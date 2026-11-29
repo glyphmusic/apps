@@ -63,7 +63,7 @@ function demoThumb(seed: string, kind: VideoKind, title: string, artist: string)
              <circle cx="242" cy="116" r="88" fill="hsla(${hueB},82%,56%,0.32)" />
              <rect x="0" y="0" width="320" height="16" fill="rgba(0,0,0,0.58)" />
              <rect x="0" y="164" width="320" height="16" fill="rgba(0,0,0,0.58)" />
-             <text x="20" y="148" fill="rgba(255,255,255,0.84)" font-family="Inter,system-ui,sans-serif" font-size="12" font-weight="600" letter-spacing="0.06em">${shortArtist.toUpperCase()}</text>`;
+             <text x="20" y="148" fill="rgba(255,255,255,0.84)" font-family="Inter,system-ui,sans-serif" font-size="12" font-weight="600" letter-spacing="0.06em">${shortArtist}</text>`;
 
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 180">
     <defs>

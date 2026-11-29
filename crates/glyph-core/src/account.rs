@@ -65,6 +65,18 @@ fn require_session(expected: &Stored) -> Result<()> {
     else { Err(anyhow!(SIGNED_OUT)) }
 }
 
+/// The server could not be reached (no network, timeout, server down), as
+/// opposed to an answer of the server such as "not found" or "signed out".
+fn unreachable_error(e: &anyhow::Error) -> bool {
+    if let Some(se) = e.downcast_ref::<crate::server_client::ServerError>() {
+        return se.status >= 500 || se.status == 408 || se.status == 429;
+    }
+    if let Some(re) = e.downcast_ref::<reqwest::Error>() {
+        return re.is_connect() || re.is_timeout() || re.is_request() || re.status().is_some_and(|s| s.is_server_error());
+    }
+    !e.to_string().contains(SIGNED_OUT) && e.chain().any(|c| c.downcast_ref::<std::io::Error>().is_some() || c.downcast_ref::<reqwest::Error>().is_some())
+}
+
 fn stored_path() -> PathBuf {
     paths::data_dir().join("account.json")
 }
@@ -1272,11 +1284,25 @@ impl Backend {
         .await?
     }
 
-    /// Songs this device should keep offline (downloaded + requested by sync).
-    pub fn sync_pending(&self, snap: &Snapshot) -> usize {
+    /// Count of local library and settings changes waiting to be pushed.
+    pub fn sync_pending(&self, snap: &Snapshot, settings: &[(Key, serde_json::Value)]) -> usize {
         let Some(acc) = self.account() else { return 0 };
-        let state = SyncState::load(&acc.account.id);
-        state.changes(snap, 0).len().max(state.outbox.len())
+        let mut st = {
+            let mut g = sync_state().lock().unwrap();
+            g.get_or_insert_with(|| SyncState::load(&acc.account.id)).clone()
+        };
+        let mut snap = snap.clone();
+        if !settings.iter().any(|(k, _)| *k == settings_sync::secret_key()) {
+            st.forget(&settings_sync::secret_key());
+        }
+        if st.pulled_once {
+            snap.items.extend(settings.iter().cloned());
+        } else {
+            let setting_prefix = format!("{}\u{1f}", glyph_protocol::sync_kind::SETTING);
+            let secret_prefix = format!("{}\u{1f}", glyph_protocol::sync_kind::SECRET);
+            st.known.retain(|j, _| !j.starts_with(&setting_prefix) && !j.starts_with(&secret_prefix));
+        }
+        st.changes(&snap, 0).len().max(st.outbox.len())
     }
 
     pub fn sync_wanted_downloads(&self) -> Vec<Track> {
@@ -1379,7 +1405,21 @@ impl Backend {
             settle_keys(&c, &acc, &mut st, &mut keys, official, now, &mut round).await?;
             let mut items = if keys.current().is_some() { crate::e2e_sync::take_locked(&mut st) } else { Vec::new() };
             items.extend(pulled);
-            round.items.extend(crate::e2e_sync::incoming(items, &keys.keys, &mut st, &mut notices));
+            let pulled_plain = crate::e2e_sync::incoming(items, &keys.keys, &mut st, &mut notices);
+            for it in pulled_plain {
+                if it.kind == glyph_protocol::sync_kind::PLAYLIST {
+                    st.known_playlist_revs.insert(it.key.clone(), it.rev);
+                }
+                let val = it.value.as_ref().filter(|_| !it.deleted);
+                let key = (it.kind.clone(), it.key.clone());
+                // Drop echoes of values this device already agreed on, so a
+                // pulled echo of our own earlier push never overwrites a newer
+                // local edit made since then.
+                if !round.bootstrap && st.matches_known(&key, val) {
+                    continue;
+                }
+                round.items.push(it);
+            }
             if notices.contains(&crate::e2e_sync::Notice::Tampered) {
                 crate::privacy::record(c.base_url(), &acc.account.id, true, "tampered", "");
             }
@@ -1431,8 +1471,11 @@ impl Backend {
                 require_session(&acc)?;
                 st.save().context("persist sync outbox before sending")?;
                 *sync_state().lock().unwrap() = Some(st.clone());
+                let mut contiguous = true;
                 for batch in crate::e2e_sync::batches(wires, 200, 512 * 1024) {
+                    let prev_rev = st.last_rev;
                     let items: Vec<SyncItem> = batch.iter().map(|w| w.item.clone()).collect();
+                    let sent_count = items.len();
                     let r = {
                         let mut attempt = 0u32;
                         loop {
@@ -1462,6 +1505,11 @@ impl Backend {
                     let stale: std::collections::BTreeSet<(String, String)> = r.stale.iter().map(|i| (i.kind.clone(), i.key.clone())).collect();
                     let accepted: Vec<_> = batch.into_iter().filter(|w| !stale.contains(&(w.item.kind.clone(), w.item.key.clone()))).collect();
                     crate::e2e_sync::accepted(&mut st, &accepted);
+                    if contiguous && r.stale.is_empty() && r.accepted as usize == sent_count {
+                        contiguous = crate::e2e_sync::advance_push_revs(&mut st, &accepted, sent_count, prev_rev, r.rev);
+                    } else {
+                        contiguous = false;
+                    }
                     round.items.extend(crate::e2e_sync::incoming(r.stale, &keys.keys, &mut st, &mut notices));
                     require_session(&acc)?;
                     st.save().context("persist sync acknowledgement")?;
@@ -1550,6 +1598,17 @@ impl Backend {
 
     /// Main-thread half for settings: apply remote settings and keys to `cfg`.
     pub fn sync_apply_settings(&self, cfg: &mut Config, round: &SyncRound) -> SettingsApplied {
+        self.sync_apply_settings_preserving(cfg, round, &std::collections::HashSet::new())
+    }
+
+    /// Like [`Self::sync_apply_settings`], but preserves any section in
+    /// `preserve` that the user edited locally while this round was in flight.
+    pub fn sync_apply_settings_preserving(
+        &self,
+        cfg: &mut Config,
+        round: &SyncRound,
+        preserve: &std::collections::HashSet<Key>,
+    ) -> SettingsApplied {
         let Some(acc) = self.account() else { return SettingsApplied::default() };
         if round.owner.as_ref() != Some(&acc) { return SettingsApplied::default(); }
         let vault = self.settings_vault();
@@ -1557,7 +1616,7 @@ impl Backend {
         let legacy = get_vault(&acc.account.id);
         let mut g = sync_state().lock().unwrap();
         let st = g.get_or_insert_with(|| SyncState::load(&acc.account.id));
-        let r = settings_sync::apply(cfg, st, &round.items, vault.as_ref(), legacy.as_ref());
+        let r = settings_sync::apply_preserving(cfg, st, &round.items, vault.as_ref(), legacy.as_ref(), preserve);
         if let Err(e) = st.save() {
             tracing::warn!("sync state: {e}");
         }
@@ -1652,6 +1711,16 @@ impl Backend {
             async move { c.mcp_claim_oauth(&t, &id).await }
         })
         .await
+    }
+
+    /// What assistants may do, as saved on the server (`None`: nothing saved yet).
+    pub async fn mcp_access(&self) -> Result<Option<glyph_protocol::mcp::Permissions>> {
+        self.profile_call(|c, t| async move { c.mcp_access(&t).await.map(|s| s.access) }).await
+    }
+
+    /// Saves what assistants may do on the server.
+    pub async fn mcp_set_access(&self, p: glyph_protocol::mcp::Permissions) -> Result<Option<glyph_protocol::mcp::Permissions>> {
+        self.profile_call(move |c, t| async move { c.mcp_set_access(&t, &p).await.map(|s| s.access) }).await
     }
 
     /// Waits (long poll) for tool calls queued on the server.
@@ -1825,9 +1894,47 @@ impl Backend {
         }).await?
     }
 
+    /// Where this account keeps the last answer of a profile call, so
+    /// profiles (and the own picture) still show without the network.
+    fn profile_saved_path(&self, name: &str) -> Option<PathBuf> {
+        let acc = self.account()?;
+        Some(library_path_for(&acc).with_file_name("profiles").join(format!("{}.json", paths::hash_hex(name))))
+    }
+
+    fn save_profile_answer<T: Serialize>(&self, name: &str, value: &T) {
+        let Some(path) = self.profile_saved_path(name) else { return };
+        if let Some(dir) = path.parent() {
+            let _ = std::fs::create_dir_all(dir);
+        }
+        if let Err(e) = paths::write_json(&path, value) {
+            tracing::debug!("could not keep profile answer: {e:#}");
+        }
+    }
+
+    /// The fresh answer (and keeps it), or the kept one when the server
+    /// cannot be reached. A real "no" of the server (gone, private, signed
+    /// out) is never covered up by an old answer.
+    fn profile_or_saved<T: Serialize + serde::de::DeserializeOwned>(&self, name: &str, fresh: Result<T>) -> Result<T> {
+        match fresh {
+            Ok(v) => {
+                self.save_profile_answer(name, &v);
+                Ok(v)
+            }
+            Err(e) if unreachable_error(&e) => match self.profile_saved_path(name).and_then(|p| paths::read_json::<T>(&p)) {
+                Some(v) => Ok(v),
+                None => Err(e),
+            },
+            Err(e) => Err(e),
+        }
+    }
+
     pub async fn profile_settings(&self) -> Result<ProfileSettings> {
-        let p = self.profile_call(|c, t| async move { c.profile_settings(&t).await }).await?;
-        self.sync_profile_playlists(&p.playlists);
+        let fresh = self.profile_call(|c, t| async move { c.profile_settings(&t).await }).await;
+        let online = fresh.is_ok();
+        let p = self.profile_or_saved("_settings", fresh)?;
+        if online {
+            self.sync_profile_playlists(&p.playlists);
+        }
         Ok(p)
     }
 
@@ -1838,15 +1945,28 @@ impl Backend {
                 async move { c.profile_patch(&t, &p).await }
             })
             .await?;
+        self.save_profile_answer("_settings", &p);
         self.sync_profile_playlists(&p.playlists);
         Ok(p)
     }
 
     /// Sets (or with `None` removes) the picture or the banner.
     pub async fn profile_set_image(&self, banner: bool, bytes: Option<Vec<u8>>) -> Result<ProfileSettings> {
+        let p = self
+            .profile_call(move |c, t| {
+                let b = bytes.clone();
+                async move { c.profile_image(&t, banner, b).await }
+            })
+            .await?;
+        self.save_profile_answer("_settings", &p);
+        Ok(p)
+    }
+
+    /// Most played songs, for profiles that show them.
+    pub async fn profile_push_top(&self, tracks: Vec<Track>) -> Result<()> {
         self.profile_call(move |c, t| {
-            let b = bytes.clone();
-            async move { c.profile_image(&t, banner, b).await }
+            let tr = tracks.clone();
+            async move { c.profile_top(&t, tr).await }
         })
         .await
     }
@@ -1862,20 +1982,24 @@ impl Backend {
 
     pub async fn profile(&self, handle: &str) -> Result<PublicProfile> {
         let h = handle.to_string();
-        self.profile_call(move |c, t| {
-            let h = h.clone();
-            async move { c.profile(&t, &h).await }
-        })
-        .await
+        let fresh = self
+            .profile_call(move |c, t| {
+                let h = h.clone();
+                async move { c.profile(&t, &h).await }
+            })
+            .await;
+        self.profile_or_saved(&format!("p:{}", handle.to_ascii_lowercase()), fresh)
     }
 
     pub async fn profile_playlist(&self, handle: &str, id: &str) -> Result<ProfilePlaylistSongs> {
-        let (h, id) = (handle.to_string(), id.to_string());
-        self.profile_call(move |c, t| {
-            let (h, id) = (h.clone(), id.clone());
-            async move { c.profile_playlist(&t, &h, &id).await }
-        })
-        .await
+        let (h, pid) = (handle.to_string(), id.to_string());
+        let fresh = self
+            .profile_call(move |c, t| {
+                let (h, id) = (h.clone(), pid.clone());
+                async move { c.profile_playlist(&t, &h, &id).await }
+            })
+            .await;
+        self.profile_or_saved(&format!("pl:{}:{id}", handle.to_ascii_lowercase()), fresh)
     }
 
     /// A profile picture, banner or playlist cover as a local file (kept with

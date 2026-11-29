@@ -301,6 +301,9 @@ public class MainActivity extends AppCompatActivity {
         }
 
         setupWebView();
+        if (isSheet()) {
+            showSheetPlaceholder();
+        }
 
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
             @Override
@@ -657,11 +660,92 @@ public class MainActivity extends AppCompatActivity {
             runOnUiThread(() -> closeSheetNow(message));
         }
 
+        /**
+         * Share sheet: a read is running (`title`/`text` for the notice
+         * shown if the sheet is closed before it is done), or null: done.
+         */
+        @JavascriptInterface
+        public void sheetBusy(String title, String text, String channelName) {
+            runOnUiThread(() -> {
+                sheetBusyNotice = title == null ? null : new String[]{title, text, channelName};
+            });
+        }
+
+        /** Share sheet: the page's own sheet is on screen. */
+        @JavascriptInterface
+        public void sheetShown() {
+            runOnUiThread(MainActivity.this::hideSheetPlaceholder);
+        }
+
         /** Share sheet: only the app can do this (a jam, a search): open it with what was shared. */
         @JavascriptInterface
         public void openInApp() {
             runOnUiThread(MainActivity.this::openShareInApp);
         }
+    }
+
+    /**
+     * Share sheet: a plain sheet at the bottom right away, while the page
+     * loads (a cold start takes a moment). Without it the screen only
+     * dimmed and looked stuck. The page's own sheet slides in over it.
+     */
+    private View sheetPlaceholder;
+
+    private void showSheetPlaceholder() {
+        float dp = getResources().getDisplayMetrics().density;
+        android.widget.LinearLayout panel = new android.widget.LinearLayout(this);
+        panel.setOrientation(android.widget.LinearLayout.VERTICAL);
+        android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable();
+        bg.setColor(0xff141414);
+        float r = 16 * dp;
+        bg.setCornerRadii(new float[]{r, r, r, r, 0, 0, 0, 0});
+        panel.setBackground(bg);
+        int pad = (int) (20 * dp);
+        panel.setPadding(pad, (int) (10 * dp), pad, (int) (48 * dp));
+        View handle = new View(this);
+        android.graphics.drawable.GradientDrawable hb = new android.graphics.drawable.GradientDrawable();
+        hb.setColor(0x40ffffff);
+        hb.setCornerRadius(2 * dp);
+        handle.setBackground(hb);
+        android.widget.LinearLayout.LayoutParams hl = new android.widget.LinearLayout.LayoutParams((int) (36 * dp), (int) (4 * dp));
+        hl.gravity = android.view.Gravity.CENTER_HORIZONTAL;
+        hl.bottomMargin = (int) (16 * dp);
+        panel.addView(handle, hl);
+        android.widget.TextView title = new android.widget.TextView(this);
+        title.setText("Glyph");
+        title.setTextColor(0xf2ffffff);
+        title.setTextSize(16);
+        title.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        panel.addView(title);
+        android.widget.ProgressBar bar = new android.widget.ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+        bar.setIndeterminate(true);
+        bar.setIndeterminateTintList(android.content.res.ColorStateList.valueOf(0x99ffffff));
+        android.widget.LinearLayout.LayoutParams bl = new android.widget.LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        bl.topMargin = (int) (18 * dp);
+        panel.addView(bar, bl);
+        android.widget.FrameLayout.LayoutParams lp = new android.widget.FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, android.view.Gravity.BOTTOM);
+        addContentView(panel, lp);
+        panel.setTranslationY(300 * dp);
+        panel.animate().translationY(0).setDuration(220).start();
+        sheetPlaceholder = panel;
+    }
+
+    /** The page is up: its own sheet takes over from the placeholder. */
+    private void hideSheetPlaceholder() {
+        View p = sheetPlaceholder;
+        if (p == null) {
+            return;
+        }
+        sheetPlaceholder = null;
+        // Gives the page's sheet a moment to slide in first.
+        p.animate().alpha(0f).setStartDelay(250).setDuration(150).withEndAction(() -> {
+            ViewParent parent = p.getParent();
+            if (parent instanceof ViewGroup) {
+                ((ViewGroup) parent).removeView(p);
+            }
+        }).start();
     }
 
     private void markBridgeReady(int token) {
@@ -1024,11 +1108,19 @@ public class MainActivity extends AppCompatActivity {
         }
     }
 
+    /** A read still runs in the sheet: what to show while it goes on without it. */
+    private String[] sheetBusyNotice;
+
     private void closeSheetNow(String message) {
         if (sheetClosing || isFinishing()) {
             return;
         }
         sheetClosing = true;
+        String[] busy = sheetBusyNotice;
+        if (busy != null) {
+            // Without a window Android would freeze Glyph before the read is done.
+            ShareWorkService.start(getApplicationContext(), busy[0], busy[1], busy[2]);
+        }
         if (message != null && !message.isEmpty()) {
             android.widget.Toast.makeText(getApplicationContext(), message, android.widget.Toast.LENGTH_SHORT).show();
         }
@@ -1214,7 +1306,17 @@ public class MainActivity extends AppCompatActivity {
             return;
         }
         String url;
-        if (Intent.ACTION_SEND.equals(intent.getAction())) {
+        if (Voice.isVoice(intent)) {
+            // A voice assistant: "play ... on Glyph", "search for ... on Glyph".
+            // Reopened from Recents, the old request is not run again.
+            if ((intent.getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0) {
+                return;
+            }
+            url = Voice.fromIntent(intent);
+            if (url == null) {
+                return;
+            }
+        } else if (Intent.ACTION_SEND.equals(intent.getAction())) {
             // Shared from another app (a Spotify / YouTube link, a song name):
             // Rust treats it like text pasted into the search bar.
             CharSequence text = intent.getCharSequenceExtra(Intent.EXTRA_TEXT);

@@ -20,8 +20,7 @@
   import IconButton from "../components/IconButton.svelte";
   import Cover from "../components/Cover.svelte";
   import EmptyState from "../components/EmptyState.svelte";
-  import PlayGlyph from "../components/PlayGlyph.svelte";
-  import SectionTitle from "../components/SectionTitle.svelte";
+  import RoundPlay from "./lists/RoundPlay.svelte";
   import SongRow from "../components/SongRow.svelte";
   import { tip } from "../ui.svelte";
   import EntryRow from "./local/EntryRow.svelte";
@@ -106,30 +105,36 @@
     return null;
   });
 
+  let pgW = $state(900);
+  const narrow = $derived(pgW < 540);
+  const heroTitleSize = $derived(
+    narrow ? "calc(24px * var(--k))"
+    : pgW < 740 ? "calc(clamp(24px, 3.6vw, 32px) * var(--k))"
+    : "calc(clamp(28px, 3.4vw, 42px) * var(--k))",
+  );
+
   function playPause() { if (here) app.togglePlay(); else playLocal(false); }
 </script>
 
-<div class="pg">
-  {#if app.history.length && !app.compact}<div class="bk"><Button kind="back" icon="arrow-left" onclick={() => app.back()}>{t("common.back")}</Button></div>{/if}
-
-  <div class="head">
-    <div class="hl">
-      {#if hasSongs}
-        <button class="play" onclick={playPause} use:tip={t(here && app.playing ? "common.pause" : "common.play")}>
-          <span class:nudge={!(here && app.playing) && !(here && app.loading)}><PlayGlyph loading={here && app.loading} playing={here && app.playing} size={18} button={44} /></span>
-        </button>
-      {/if}
-      <div class="tt">
-        <SectionTitle heading title={t("local.title")} />
-        <div class="info" use:ink>{info}</div>
-      </div>
+<div class="pg" bind:clientWidth={pgW}>
+  <header class="hero">
+    <div class="hero-bg" aria-hidden="true"></div>
+    <div class="hinfo">
+      <span class="kind" use:ink>{t("nav.library")}</span>
+      <h1 class="title" style:font-size={heroTitleSize} use:ink>{t("local.title")}</h1>
+      <div class="info" use:ink>{info}</div>
     </div>
     <div class="acts">
-      {#if hasSongs}<button class="act" onclick={() => playLocal(true)}><Icon name="shuffle" size={14} color="rgba(255,255,255,.9)" />{t("local.shuffle")}</button>{/if}
-      {#if rs.length}<button class="act" class:busy={local.scanning} onclick={rescan}><Icon name="refresh-cw" size={14} color="rgba(255,255,255,.9)" />{t("local.rescan")}</button>{/if}
-      <button class="act" onclick={addFolder}><Icon name="folder-plus" size={14} color="rgba(255,255,255,.9)" />{t("local.add")}</button>
+      <div class="acts-l">
+        {#if hasSongs}
+          <RoundPlay size={48} playing={here && app.playing} loading={here && app.loading} onclick={playPause} />
+          <IconButton name="shuffle" size={19} box={38} label={t("local.shuffle")} onclick={() => playLocal(true)} />
+        {/if}
+        {#if rs.length}<button class="act" class:busy={local.scanning} onclick={rescan}><Icon name="refresh-cw" size={14} color="rgba(255,255,255,.9)" />{t("local.rescan")}</button>{/if}
+        <button class="act" onclick={addFolder}><Icon name="folder-plus" size={14} color="rgba(255,255,255,.9)" />{t("local.add")}</button>
+      </div>
     </div>
-  </div>
+  </header>
 
   <div class="tabs">
     <div class="chips">
@@ -226,22 +231,18 @@
 </div>
 
 <style>
-  .pg { display: flex; flex-direction: column; gap: 16px; }
-  .bk { display: flex; }
-  .head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; }
-  .hl { display: flex; align-items: center; gap: 14px; }
-  .tt { display: flex; flex-direction: column; gap: 4px; }
-  .info { font-size: var(--sm); color: var(--dim); }
-  /* round_play: 44, white, hover .1 black fill */
-  .play { flex: none; width: 44px; height: 44px; border-radius: 50%; background: #fff; display: grid; place-items: center; position: relative; transition: transform .15s var(--ease); }
-  .play::after { content: ""; position: absolute; inset: 0; border-radius: 50%; background: #000; opacity: 0; transition: opacity .12s ease-out; }
-  .play:hover::after { opacity: .1; }
-  .play:active { transform: scale(.94); }
-  .nudge { padding-left: 2px; display: grid; }
-  .acts { display: flex; gap: 8px; }
-  /* action: h 32, px 14, radius 8, 1 px border, solid dark surface, sm, white 90 % */
+  .pg { display: flex; flex-direction: column; gap: 16px; min-width: 0; padding-bottom: 20px; }
+  .hero { position: relative; isolation: isolate; margin: -12px calc(-1 * var(--page-x)) 0; padding: 20px var(--page-x) 14px; border-radius: 14px 14px 0 0; display: flex; flex-direction: column; gap: 18px; }
+  .hero-bg { position: absolute; inset: 0; border-radius: inherit; pointer-events: none; z-index: 0; background: linear-gradient(180deg, rgba(255, 255, 255, .09) 0%, rgba(255, 255, 255, .025) 58%, rgba(255, 255, 255, 0) 100%); }
+  .hinfo { position: relative; z-index: 1; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+  .kind { font-size: var(--sm); font-weight: 500; line-height: 18px; color: var(--dim); }
+  .title { margin: 0; font-weight: 700; line-height: 1.12; letter-spacing: -.02em; color: var(--text); }
+  .info { font-size: var(--sm); color: var(--faint); }
+  .acts { position: relative; z-index: 1; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; min-height: 50px; padding-top: 2px; }
+  .acts-l { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+  /* action: h 32, px 14, radius 8, solid dark surface, sm, white 90 % */
   .act { display: flex; align-items: center; gap: 6px; height: 32px; padding: 0 14px; border-radius: 8px; background: #222226; font-size: var(--sm); color: rgba(255, 255, 255, .9); transition: background-color .12s ease-out, opacity .15s; }
-  .act:hover { background: #242428; }
+  .act:hover { background: #28282d; }
   .act.busy { opacity: .5; }
   .tabs { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; }
   .chips { display: flex; gap: 8px; }

@@ -495,6 +495,7 @@ fn plain_query(q: &str) -> String {
 /// Artists in the results, best matches for the query first.
 fn search_artists(tracks: &[Track], query: &str, lib: &glyph_core::Library, max: usize) -> Vec<Value> {
     let q = plain_query(query).to_lowercase();
+    let split_artist = glyph_protocol::taste::split_artist_query(&q).map(|s| s.artist.to_lowercase());
     let mut found: Vec<(String, Track, usize)> = Vec::new();
     for tr in tracks {
         let name = glyph_core::dedupe::primary_artist(&tr.artist);
@@ -508,11 +509,14 @@ fn search_artists(tracks: &[Track], query: &str, lib: &glyph_core::Library, max:
     }
     let score = |n: &str, count: usize| -> i32 {
         let l = n.to_lowercase();
-        let m = if l == q {
+        let m = if l == q || split_artist.as_deref() == Some(l.as_str()) {
             1000
-        } else if l.starts_with(&q) {
+        } else if l.starts_with(&q) || split_artist.as_deref().is_some_and(|a| l.starts_with(a)) {
             500
-        } else if l.contains(&q) || (!l.is_empty() && q.contains(&l)) {
+        } else if l.contains(&q)
+            || (!l.is_empty() && q.contains(&l))
+            || split_artist.as_deref().is_some_and(|a| l.contains(a) || a.contains(&l))
+        {
             200
         } else {
             0
@@ -576,9 +580,228 @@ fn results(core: &Core, loading: bool) -> Value {
         "artists": search_artists(&c.tracks, &c.query, &st.library, 6),
         "albums": albums, "suggestions": search_completions(&c.tracks, &c.query, 6),
         "lyric_hits": c.lyric_hits.iter().map(|(t, l)| json!({ "track": t, "line": l })).collect::<Vec<_>>(),
+        "mixes": c.mixes,
         "loading": loading, "more": !c.exhausted && c.page < 20 && !c.tracks.is_empty() && !loading,
         "error": Value::Null, "errors": c.errors,
     })
+}
+
+/// A theme mix of a search is reused this long (and only the same day).
+const THEME_MIX_TTL_S: u64 = 6 * 3600;
+/// At most this many theme mixes are kept.
+const THEME_MIX_CACHE: usize = 32;
+
+fn theme_mixes_path(scope: &std::path::Path) -> std::path::PathBuf {
+    scope.with_extension("theme-mixes.json")
+}
+
+fn theme_entry_fresh(e: &crate::controller::ThemeMixEntry, today: &str, now: u64) -> bool {
+    e.date_key == today && now.saturating_sub(e.built_at_s) < THEME_MIX_TTL_S
+}
+
+/// The taste changed: theme mixes are made again (memory and the saved file).
+pub(crate) fn forget_theme_mixes(feeds: &mut crate::controller::Feeds) {
+    feeds.theme_mixes.clear();
+    if let Some(scope) = &feeds.theme_mixes_scope {
+        let path = theme_mixes_path(scope);
+        std::thread::spawn(move || {
+            let _ = std::fs::remove_file(path);
+        });
+    }
+}
+
+/// Loads this account's saved theme mixes (once, and again after an account switch).
+fn ensure_theme_mixes(core: &Core) {
+    let scope = scope_of(core);
+    if core.st().feeds.theme_mixes_scope.as_deref() == Some(scope.as_path()) {
+        return;
+    }
+    let (today, now) = (crate::taste::today_key(), now_s());
+    let mut map: std::collections::HashMap<String, crate::controller::ThemeMixEntry> =
+        glyph_core::paths::read_json(&theme_mixes_path(&scope)).unwrap_or_default();
+    map.retain(|_, e| theme_entry_fresh(e, &today, now));
+    let mut st = core.st();
+    st.feeds.theme_mixes = map;
+    st.feeds.theme_mixes_scope = Some(scope);
+}
+
+/// Mixes made for the user that fit `query`: the Daily Mixes it names
+/// ("Today's Mix", "made for you", "morning", a tag) and, for a theme
+/// ("hip hop", "chill"), a theme mix. The theme mix comes from the cache
+/// (always kept here, per account, for the day), else from the server
+/// (Server Taste: shared songs cached there for everyone, and a personal mix
+/// cached there for this user), else it is built here from the library, the
+/// feeds, the server's songs and the search hits. Cached once everything is in.
+fn search_mixes(core: &Core, seq: u64, query: &str) {
+    use glyph_core::taste::{build_theme_mix, local_hour, mixes_for_query, MixTheme, Taste};
+    ensure_theme_mixes(core);
+    let scope = scope_of(core);
+    let mut save = None;
+    {
+        let mut st = core.st();
+        if st.search.seq != seq || st.search.mixes_final {
+            return;
+        }
+        if !st.config.taste.enabled {
+            st.search.mixes.clear();
+            st.search.mixes_final = true;
+            return;
+        }
+        let plain = plain_query(query);
+        let theme = MixTheme::from_query(&plain);
+        let mut out = mixes_for_query(&st.feeds.mixes, &plain, theme.as_ref());
+        let mut done = true;
+        if let Some(th) = &theme {
+            let key = th.key();
+            let (today, now) = (crate::taste::today_key(), now_s());
+            let cached = st
+                .feeds
+                .theme_mixes
+                .get(&key)
+                .filter(|e| theme_entry_fresh(e, &today, now))
+                .map(|e| e.mix.clone());
+            let hide = st.config.audio.hide_explicit;
+            let mix = match cached {
+                // Hidden artists and (when hidden) explicit songs stay out of saved mixes too.
+                Some(m) => m.map(|mut m| {
+                    m.tracks.retain(|t| !hidden_artist(&st.library, &t.artist) && !(hide && t.maybe_explicit()));
+                    m
+                }),
+                None => {
+                    let server_mix = st.search.theme_server.as_ref().and_then(|r| r.mix.clone()).map(|mut m| {
+                        m.tracks.retain(|t| !hidden_artist(&st.library, &t.artist) && !(hide && t.maybe_explicit()));
+                        m
+                    });
+                    let m = match server_mix {
+                        Some(m) if m.tracks.len() >= 5 => Some(m),
+                        _ => {
+                            let taste = Taste::from_library(&st.library);
+                            let pool: Vec<Track> = st
+                                .feeds
+                                .recs
+                                .iter()
+                                .chain(st.feeds.trending.iter())
+                                .chain(st.feeds.mixes.iter().flat_map(|m| m.tracks.iter()))
+                                .cloned()
+                                .collect();
+                            let trusted: &[Track] =
+                                st.search.theme_server.as_ref().map(|r| r.tracks.as_slice()).unwrap_or(&[]);
+                            let hits: Vec<Track> = if st.search.results_in {
+                                st.search.tracks.iter().take(40).cloned().collect()
+                            } else {
+                                Vec::new()
+                            };
+                            build_theme_mix(&st.library, &taste, &pool, trusted, &hits, th, &today, local_hour(), hide)
+                        }
+                    };
+                    if st.search.results_in && !st.search.theme_waiting {
+                        let cache = &mut st.feeds.theme_mixes;
+                        cache.retain(|_, e| theme_entry_fresh(e, &today, now));
+                        if cache.len() >= THEME_MIX_CACHE {
+                            if let Some(old) = cache.iter().min_by_key(|(_, e)| e.built_at_s).map(|(k, _)| k.clone()) {
+                                cache.remove(&old);
+                            }
+                        }
+                        cache.insert(
+                            key,
+                            crate::controller::ThemeMixEntry { date_key: today, built_at_s: now, mix: m.clone() },
+                        );
+                        save = Some(cache.clone());
+                    } else {
+                        done = false;
+                    }
+                    m
+                }
+            };
+            if let Some(m) = mix {
+                out.retain(|x| x.id != m.id);
+                out.insert(0, m);
+            }
+        }
+        out.truncate(4);
+        st.search.mixes = out;
+        st.search.mixes_final = done;
+    }
+    if let Some(map) = save {
+        let path = theme_mixes_path(&scope);
+        std::thread::spawn(move || {
+            let _ = glyph_core::paths::write_json(&path, &map);
+        });
+    }
+}
+
+/// Server Taste only (Local-only sends nothing): asks the server for the
+/// query's theme. Its songs are cached there for everyone; with the user's
+/// taste it also returns a personal mix it caches for this user. The answer
+/// joins the theme mix and the artists' genres join the Taste Profile.
+fn ask_server_theme(core: &Arc<Core>, seq: u64, query: &str) {
+    use glyph_core::taste::{local_hour, local_is_weekend, MixTheme, Taste, TastePurpose};
+    if crate::storage::is_offline() {
+        return;
+    }
+    let Some(b) = core.backend() else { return };
+    if !b.server_taste_theme_available() {
+        return;
+    }
+    let req = {
+        let mut st = core.st();
+        if st.search.seq != seq
+            || st.search.mixes_final
+            || !st.config.taste.enabled
+            || !st.config.taste.is_server_mode()
+        {
+            return;
+        }
+        let Some(theme) = MixTheme::from_query(&plain_query(query)) else { return };
+        let (now, hour, weekend) = (now_s(), local_hour(), local_is_weekend());
+        let hide = st.config.audio.hide_explicit;
+        let taste = Taste::from_library_context(&st.library, now, hour, weekend);
+        let personal = (!taste.is_empty()).then(|| {
+            taste.build_recommend_request(
+                &st.library,
+                TastePurpose::Discovery,
+                Vec::new(),
+                &[],
+                crate::taste::today_key(),
+                hour,
+                weekend,
+                hide,
+                now,
+                Some(25),
+            )
+        });
+        st.search.theme_waiting = true;
+        glyph_protocol::TasteThemeRequest { theme: theme.cleaned(), query: None, hide_explicit: hide, taste: personal }
+    };
+    let (core, query) = (core.clone(), query.to_string());
+    crate::rt::spawn(async move {
+        let resp = tokio::time::timeout(Duration::from_secs(8), b.taste_theme(req))
+            .await
+            .ok()
+            .and_then(Result::ok)
+            .flatten();
+        let (loading, tags_changed) = {
+            let mut st = core.st();
+            if st.search.seq != seq {
+                return;
+            }
+            st.search.theme_waiting = false;
+            let mut changed = false;
+            if let Some(r) = &resp {
+                if st.config.taste.is_server_mode() && !r.artist_tags.is_empty() {
+                    st.library.taste.merge_artist_tags(&r.artist_tags, now_s());
+                    changed = true;
+                }
+            }
+            st.search.theme_server = resp;
+            (st.search.loading, changed)
+        };
+        if tags_changed {
+            core.library_changed_soon();
+        }
+        search_mixes(&core, seq, &query);
+        emit_results(&core, loading);
+    });
 }
 
 fn emit_results(core: &Core, loading: bool) {
@@ -675,6 +898,15 @@ async fn run_search(core: &Arc<Core>, query: &str, page: usize) -> Res<Value> {
         st.search.loading = true;
         seq
     };
+    // Mixes for the query show at once (cached, or from the library and
+    // feeds); the server's theme songs come in next to the search.
+    if !crate::storage::is_offline() {
+        search_mixes(core, seq, query);
+        ask_server_theme(core, seq, query);
+        if !core.st().search.mixes.is_empty() {
+            emit_results(core, true);
+        }
+    }
     if crate::storage::is_offline() {
         search_offline(core, query);
         core.st().search.loading = false;
@@ -823,9 +1055,12 @@ async fn run_search(core: &Arc<Core>, query: &str, page: usize) -> Res<Value> {
             return Ok(Value::Null);
         }
         st.search.loading = false;
+        st.search.results_in = true;
         st.search.tracks.iter().take(2).cloned().collect()
     };
     b.warm(top);
+    // The theme mix again, now with the search hits that fit, and cached.
+    search_mixes(core, seq, query);
     let v = results(core, false);
     // AI apps (MCP) find songs from the last search.
     crate::mcp_tools::remember_search(&core.st().search.tracks);
@@ -2109,6 +2344,17 @@ pub async fn set_config(core: C<'_>, config: Value) -> Res {
 
 pub fn output_devices() -> Vec<String> {
     glyph_audio::PlayerController::output_devices()
+}
+
+/// The outputs with their kind: `[{ name, kind }]`, kind = "speaker",
+/// "bluetooth", "wired", "usb", "hdmi" or "other".
+pub fn audio_outputs() -> Value {
+    Value::Array(
+        glyph_audio::PlayerController::outputs()
+            .into_iter()
+            .map(|o| json!({ "name": o.name, "kind": o.kind.as_str() }))
+            .collect(),
+    )
 }
 
 pub fn open_url(url: String) -> Res {

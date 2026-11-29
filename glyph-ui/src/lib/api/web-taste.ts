@@ -16,6 +16,7 @@ import type {
   WeightedTag,
 } from "./types";
 import { primaryArtist, trackKey } from "./types";
+import { fuzzyWordEq } from "../fuzzy";
 
 export const VERSION_STYLES = [
   "live",
@@ -72,6 +73,10 @@ const BUILTIN_GENRES: Record<string, string[]> = {
   "kraftklub": ["Indie Rock", "Rock"],
   "annenmaykantereit": ["Indie", "Pop", "Rock"],
   "paul kalkbrenner": ["Techno", "Electronic"],
+  "mgmt": ["Psychedelic", "Indie Pop", "Synthpop"],
+  "mac demarco": ["Indie", "Dream Pop", "Lo-Fi"],
+  "unknown mortal orchestra": ["Psychedelic", "Indie", "Funk"],
+  "blood orange": ["R&B", "Indie Pop", "Soul"],
 };
 
 function lookupBuiltinGenres(k: string): string[] {
@@ -125,6 +130,12 @@ export interface WebSessionEvent {
   ts_ms: number;
 }
 
+export interface ThemeMixEntry {
+  date_key: string;
+  built_at_s: number;
+  mix: DailyMix | null;
+}
+
 export interface LocalTasteStore {
   onboarding_artists: string[];
   onboarding_tracks: Track[];
@@ -148,6 +159,7 @@ export interface LocalTasteStore {
   session_pairs?: [string, string][];
   last_server_intent?: InferredIntent | null;
   server_mixes?: DailyMix[];
+  theme_mixes?: Record<string, ThemeMixEntry>;
 }
 
 export function emptyTasteStore(): LocalTasteStore {
@@ -336,7 +348,18 @@ export function computeTasteProfile(
   }
   for (const [a, n] of Object.entries(store.artist_plays)) add(a, Math.log1p(n) * 1.3, n >= 3 ? "frequent" : undefined);
   for (const [a, n] of Object.entries(store.artist_replays ?? {})) add(a, Math.log1p(n) * 2.2, n >= 2 ? "replayed" : undefined);
-  for (const [a, n] of Object.entries(store.artist_skips)) add(a, -Math.min(10, n) * 1.0, n >= 2 ? "high_skips" : undefined);
+  // Everyone skips; an artist counts against the listener only when skipped
+  // more often than the listener's own usual rate (glyph_core::taste::skip_evidence).
+  const allSkips = Object.values(store.artist_skips).reduce((x, y) => x + y, 0);
+  const allPlays = Object.values(store.artist_plays).reduce((x, y) => x + y, 0);
+  const baseline = Math.min(0.5, Math.max(0.1, (allSkips + 0.25 * 20) / (allSkips + allPlays + 20)));
+  for (const [a, n] of Object.entries(store.artist_skips)) {
+    if (n <= 0) continue;
+    const listens = n + (store.artist_plays[a] ?? 0);
+    const rate = (n + baseline * 1.5) / (listens + 1.5);
+    const excess = Math.max(0, rate - baseline);
+    add(a, -excess * Math.log1p(listens) * 6, excess >= 0.2 && n >= 2 ? "high_skips" : undefined);
+  }
   for (const [a, p] of Object.entries(store.artist_feedback)) add(a, p > 0 ? 8 : -12, p > 0 ? "more" : "less");
 
   const hidden = new Set((lib.hidden_artists ?? []).map((h) => h.trim().toLowerCase()));
@@ -714,4 +737,324 @@ export function buildLocalDailyMixes(
   }
 
   return mixes;
+}
+
+// ---------------------------------------------------------------- search mixes & caching
+
+export const THEME_MIX_TTL_S = 6 * 3600;
+const THEME_MIX_CACHE_CAP = 32;
+
+const MIX_WORDS = [
+  "mix", "mixes", "daily mix", "daily mixes", "todays mix", "today mix", "todays mixes",
+  "today mixes", "mix today", "mix todays", "mixes today", "tagesmix", "tages mix",
+  "mix des tages", "heute mix", "mix heute", "dein mix", "deine mixes", "mein mix",
+  "meine mixes", "für dich", "fur dich", "für dich erstellt", "fur dich erstellt",
+  "made for you", "for you", "glyph mix", "glyph mixes",
+];
+
+const MIX_PHRASES = [
+  "daily mix", "daily mixes", "todays mix", "today mix", "todays mixes", "today mixes",
+  "mix today", "mix todays", "mixes today", "tages mix", "mix des tages", "heute mix",
+  "mix heute", "dein mix", "deine mixes", "mein mix", "meine mixes", "für dich", "fur dich",
+  "made for you", "for you", "glyph mix", "glyph mixes",
+];
+
+const MIX_NOUNS = new Set(["mix", "mixes", "mixe", "tagesmix", "tagesmixes", "tagesmixe"]);
+
+const MIX_QUALIFIERS = new Set([
+  "today", "todays", "heute", "heutige", "heutiger", "heutigen", "tages", "tag", "daily",
+  "täglich", "taglich", "tägliche", "tagliche", "glyph", "dein", "deine", "deinen", "mein",
+  "meine", "meinen", "my", "your", "dich", "you", "personal", "persönlich", "personlich",
+]);
+
+function mixTokens(s: string): string[] {
+  return s.match(/[\p{L}\p{N}]+/gu) ?? [];
+}
+
+const THEME_FILLER = new Set([
+  "mix", "mixes", "playlist", "playlists", "song", "songs", "music", "musik", "lieder", "beats",
+  "vibes", "vibe", "mood", "tracks", "radio", "für", "fur", "for", "zum", "to", "and", "und",
+  "&", "my", "mein", "meine", "dein", "deine", "glyph",
+]);
+
+const WEB_GENRE_RULES: [string, string][] = [
+  ["hip hop", "Hip-Hop"], ["hip-hop", "Hip-Hop"], ["hiphop", "Hip-Hop"], ["boom bap", "Hip-Hop"],
+  ["deutschrap", "Rap"], ["rap", "Rap"], ["trap", "Trap"], ["drill", "Trap"],
+  ["r&b", "R&B"], ["rnb", "R&B"], ["neo soul", "Soul"], ["soul", "Soul"],
+  ["dream pop", "Dream Pop"], ["dreampop", "Dream Pop"], ["shoegaze", "Shoegaze"],
+  ["psychedelic", "Psychedelic"], ["psych rock", "Psychedelic"], ["psych", "Psychedelic"],
+  ["indie rock", "Indie Rock"], ["indie pop", "Indie Pop"], ["indie folk", "Indie Folk"], ["indie", "Indie"],
+  ["uk garage", "UK Garage"], ["deep house", "House"], ["tech house", "House"], ["house", "House"],
+  ["techno", "Techno"], ["drum and bass", "Electronic"], ["dnb", "Electronic"], ["edm", "Electronic"], ["electronic", "Electronic"], ["electro", "Electronic"],
+  ["synthpop", "Synthpop"], ["synthwave", "Synthpop"], ["electropop", "Electropop"],
+  ["lo-fi", "Lo-Fi"], ["lofi", "Lo-Fi"], ["lo fi", "Lo-Fi"], ["chillwave", "Chillwave"], ["downtempo", "Downtempo"],
+  ["alternative", "Alternative"], ["alt rock", "Alternative"],
+  ["classic rock", "Rock"], ["hard rock", "Rock"], ["rock", "Rock"],
+  ["heavy metal", "Metal"], ["metal", "Metal"], ["punk", "Punk"],
+  ["jazz", "Jazz"], ["blues", "Blues"], ["funk", "Funk"], ["disco", "Disco"],
+  ["classical", "Classical"], ["klassik", "Classical"], ["soundtrack", "Soundtrack"], ["ost", "Soundtrack"],
+  ["folk", "Folk & Acoustic"], ["acoustic", "Folk & Acoustic"], ["akustik", "Folk & Acoustic"],
+  ["latin", "Latin"], ["reggaeton", "Latin"], ["afrobeats", "Afrobeats"], ["afrobeat", "Afrobeats"],
+  ["k-pop", "K-Pop"], ["kpop", "K-Pop"], ["pop", "Pop"], ["ambient", "Ambient"], ["reggae", "Reggae"], ["country", "Country"],
+];
+
+const WEB_MOOD_RULES: [string, string][] = [
+  ["chill", "Chill"], ["chillig", "Chill"], ["chillen", "Chill"], ["relax", "Chill"], ["entspannt", "Chill"],
+  ["late night", "Late Night"], ["nacht", "Late Night"], ["night", "Late Night"], ["midnight", "Late Night"],
+  ["focus", "Focus"], ["fokus", "Focus"], ["study", "Focus"], ["lernen", "Focus"], ["work", "Focus"],
+  ["energetic", "Energetic"], ["workout", "Energetic"], ["gym", "Energetic"], ["sport", "Energetic"], ["party", "Energetic"], ["hype", "Energetic"],
+  ["dreamy", "Dreamy"], ["atmospheric", "Atmospheric"], ["warm", "Warm"], ["groovy", "Groovy"],
+  ["upbeat", "Upbeat"], ["happy", "Upbeat"], ["summer", "Upbeat"], ["sommer", "Upbeat"],
+  ["melancholic", "Melancholic"], ["sad", "Melancholic"], ["traurig", "Melancholic"],
+  ["dark", "Dark"], ["düster", "Dark"], ["nostalgic", "Nostalgic"], ["nostalgie", "Nostalgic"], ["intense", "Intense"],
+];
+
+const WEB_ERA_RULES: [string, string][] = [
+  ["70s", "70s"], ["70er", "70s"], ["1970s", "70s"],
+  ["80s", "80s"], ["80er", "80s"], ["1980s", "80s"],
+  ["90s", "90s"], ["90er", "90s"], ["1990s", "90s"],
+  ["2000s", "2000s"], ["2000er", "2000s"], ["00s", "2000s"],
+  ["2010s", "2010s"], ["2010er", "2010s"], ["10s", "2010s"],
+  ["2020s", "2020s"], ["2020er", "2020s"],
+];
+
+export interface WebMixTheme {
+  genres: string[];
+  moods: string[];
+  eras: string[];
+  key: string;
+  name: string;
+  title: string;
+  tags: string[];
+}
+
+export function mixQueryNorm(q: string): string {
+  return q.toLowerCase().replace(/['\u2019`]/g, "").trim().replace(/\s+/g, " ");
+}
+
+export function todayDateKey(): string {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
+function phraseFuzzyIn(words: string[], needle: string): boolean {
+  const parts = needle.split(" ").filter(Boolean);
+  if (!parts.length || words.length < parts.length) return false;
+  if (parts.length === 1) {
+    const p = parts[0];
+    if (p.length < 4) return false;
+    return words.some((w) => fuzzyWordEq(w, p));
+  }
+  for (let i = 0; i <= words.length - parts.length; i++) {
+    let ok = true;
+    for (let j = 0; j < parts.length; j++) {
+      if (!fuzzyWordEq(words[i + j], parts[j])) { ok = false; break; }
+    }
+    if (ok) return true;
+  }
+  return false;
+}
+
+function extractIntentRaw(q: string): { genres: string[]; moods: string[]; eras: string[] } {
+  const clean = q.replace(/[-_/+]+/g, " ").replace(/\s+/g, " ").trim();
+  const origPadded = ` ${q} `;
+  const padded = ` ${clean} `;
+  const words = mixTokens(clean);
+  const genres: string[] = [];
+  const moods: string[] = [];
+  const eras: string[] = [];
+  const add = (arr: string[], val: string, cap: number) => {
+    if (arr.length < cap && !arr.includes(val)) arr.push(val);
+  };
+  for (const [needle, canon] of WEB_GENRE_RULES) {
+    const tok = ` ${needle} `;
+    if (origPadded.includes(tok) || padded.includes(tok) || phraseFuzzyIn(words, needle)) add(genres, canon, 4);
+  }
+  for (const [needle, canon] of WEB_MOOD_RULES) {
+    const tok = ` ${needle} `;
+    const matched =
+      origPadded.includes(tok) ||
+      padded.includes(tok) ||
+      (needle.length >= 5 && words.some((w) => w.startsWith(needle))) ||
+      phraseFuzzyIn(words, needle);
+    if (matched) add(moods, canon, 4);
+  }
+  for (const [needle, canon] of WEB_ERA_RULES) {
+    const tok = ` ${needle} `;
+    if (origPadded.includes(tok) || padded.includes(tok)) add(eras, canon, 2);
+  }
+  return { genres, moods, eras };
+}
+
+/** Recognizes a theme query ("hip hop", "hipp hop", "chilll", "90er rap") — every non-filler word must count. */
+export function extractWebTheme(query: string): WebMixTheme | null {
+  const q = mixQueryNorm(query);
+  const words = q.split(" ").filter(Boolean);
+  if (!words.length || words.length > 5) return null;
+  const intent = extractIntentRaw(q);
+  if (!intent.genres.length && !intent.moods.length && !intent.eras.length) return null;
+  const sig = JSON.stringify(intent);
+  const fillerList = [...THEME_FILLER];
+  for (let i = 0; i < words.length; i++) {
+    if (THEME_FILLER.has(words[i]) || fillerList.some((f) => f.length >= 3 && fuzzyWordEq(words[i], f))) continue;
+    const without = words.filter((_, j) => j !== i).join(" ");
+    if (JSON.stringify(extractIntentRaw(without)) === sig) return null;
+  }
+  const part = (v: string[]) => [...v].map((s) => s.toLowerCase()).sort().join(",");
+  const key = `g:${part(intent.genres)}|m:${part(intent.moods)}|e:${part(intent.eras)}`;
+  const nameParts = [intent.moods[0], intent.eras[0], intent.genres[0]].filter(Boolean) as string[];
+  const name = nameParts.join(" ");
+  const tags = [...intent.genres, ...intent.moods, ...intent.eras].slice(0, 3);
+  return { ...intent, key, name, title: `${name} Mix`, tags };
+}
+
+export function mixesForQuery(mixes: DailyMix[], query: string, theme: WebMixTheme | null): DailyMix[] {
+  const q = mixQueryNorm(query);
+  if (!q) return [];
+  const words = mixTokens(q);
+  const spaced = ` ${words.join(" ")} `;
+  const mixNounList = [...MIX_NOUNS];
+  const qualList = [...MIX_QUALIFIERS];
+  const hasMixNoun = words.some((w) => MIX_NOUNS.has(w) || mixNounList.some((n) => fuzzyWordEq(w, n)));
+  const hasTagesmix = words.some((w) => w.startsWith("tagesmix") || fuzzyWordEq(w, "tagesmix"));
+  const hasQualifier = words.some((w) => MIX_QUALIFIERS.has(w) || qualList.some((kw) => kw.length >= 4 && fuzzyWordEq(w, kw)));
+  const fuzzyPhrase =
+    phraseFuzzyIn(words, "für dich") ||
+    phraseFuzzyIn(words, "fur dich") ||
+    phraseFuzzyIn(words, "made for you") ||
+    phraseFuzzyIn(words, "for you");
+  const all =
+    MIX_WORDS.some((w) => w === q || (q.length >= 4 && w.startsWith(q))) ||
+    MIX_PHRASES.some((p) => spaced.includes(` ${p} `)) ||
+    fuzzyPhrase ||
+    hasTagesmix ||
+    (hasMixNoun && hasQualifier);
+  return mixes.filter((m) => {
+    if (all) return true;
+    const title = mixQueryNorm(m.title);
+    if (q.length >= 3 && (title.includes(q) || q.includes(title))) return true;
+    const titleWords = mixTokens(title);
+    if (titleWords.length > 0 && titleWords.every((tw) => words.some((w) => fuzzyWordEq(w, tw, true)))) return true;
+    if (!theme) return false;
+    const mTags = (m.tags ?? []).map((x) => x.toLowerCase());
+    return theme.genres.some((g) => mTags.includes(g.toLowerCase())) || theme.moods.some((md) => mTags.includes(md.toLowerCase()));
+  });
+}
+
+export function themeEntryFresh(entry: ThemeMixEntry | undefined, today: string, nowS: number): boolean {
+  return Boolean(entry && entry.date_key === today && Math.max(0, nowS - entry.built_at_s) < THEME_MIX_TTL_S);
+}
+
+export function storeThemeMix(store: LocalTasteStore, key: string, mix: DailyMix | null, today: string, nowS: number): void {
+  const cache = (store.theme_mixes ??= {});
+  for (const [k, e] of Object.entries(cache)) {
+    if (!themeEntryFresh(e, today, nowS)) delete cache[k];
+  }
+  const keys = Object.keys(cache);
+  if (keys.length >= THEME_MIX_CACHE_CAP && !cache[key]) {
+    let oldest = keys[0];
+    for (const k of keys) {
+      if ((cache[k]?.built_at_s ?? 0) < (cache[oldest]?.built_at_s ?? 0)) oldest = k;
+    }
+    delete cache[oldest];
+  }
+  cache[key] = { date_key: today, built_at_s: nowS, mix };
+}
+
+export function clearThemeMixCache(store: LocalTasteStore): void {
+  if (store.theme_mixes) store.theme_mixes = {};
+}
+
+export function filterMixTracks(mix: DailyMix, lib: Library, store: LocalTasteStore, hideExplicit: boolean): DailyMix {
+  const hidden = new Set((lib.hidden_artists ?? []).map((h) => h.trim().toLowerCase()));
+  const disliked = new Set(Object.keys(store.disliked_tracks));
+  return {
+    ...mix,
+    tracks: mix.tracks.filter(
+      (t) =>
+        !hidden.has(primaryArtist(t.artist).toLowerCase()) &&
+        !disliked.has(trackKey(t)) &&
+        !(hideExplicit && t.explicit),
+    ),
+  };
+}
+
+export function buildLocalThemeMix(
+  lib: Library,
+  store: LocalTasteStore,
+  pool: Track[],
+  trusted: Track[],
+  hits: Track[],
+  theme: WebMixTheme,
+  cfg: TasteConfig,
+  hideExplicit = false,
+  minTracks = 5,
+): DailyMix | null {
+  if (!cfg.enabled) return null;
+  const hidden = new Set((lib.hidden_artists ?? []).map((h) => h.trim().toLowerCase()));
+  const disliked = new Set(Object.keys(store.disliked_tracks));
+  const ok = (t: Track) =>
+    !hidden.has(primaryArtist(t.artist).toLowerCase()) &&
+    !disliked.has(trackKey(t)) &&
+    !(hideExplicit && t.explicit);
+
+  const prof = computeTasteProfile(lib, store, cfg, false);
+  const artistAffinity = new Map<string, number>();
+  for (const a of prof.liked_artists) artistAffinity.set(a.name.toLowerCase(), a.score);
+
+  const wantGenres = new Set(theme.genres.map((g) => g.toLowerCase()));
+  const wantMoods = new Set(theme.moods.map((m) => m.toLowerCase()));
+
+  const artistFitsTheme = (artist: string): number => {
+    const ak = primaryArtist(artist).toLowerCase();
+    const tagged = store.artist_tags[ak];
+    const gs = tagged?.genres?.length ? tagged.genres : lookupBuiltinGenres(ak);
+    const ms = tagged?.moods?.length ? tagged.moods : gs.flatMap((g) => GENRE_MOODS[g] ?? []);
+    let score = 0;
+    for (const g of gs) if (wantGenres.has(g.toLowerCase())) score += 1.0;
+    for (const m of ms) if (wantMoods.has(m.toLowerCase())) score += 0.7;
+    return score;
+  };
+
+  const scored: { track: Track; score: number }[] = [];
+  const seen = new Set<string>();
+  const add = (t: Track, baseScore: number, requireFit: boolean) => {
+    if (!ok(t)) return;
+    const k = trackKey(t);
+    if (seen.has(k)) return;
+    const fit = artistFitsTheme(t.artist);
+    if (requireFit && fit <= 0) return;
+    seen.add(k);
+    const aff = artistAffinity.get(primaryArtist(t.artist).toLowerCase()) ?? 0;
+    scored.push({ track: t, score: baseScore + fit + aff * 1.4 });
+  };
+
+  for (const t of [...lib.liked, ...store.onboarding_tracks, ...lib.playlists.flatMap((p) => p.tracks)]) add(t, 1.2, true);
+  for (const t of pool) add(t, 0.8, true);
+  for (const t of trusted) add(t, 0.9, false);
+  for (const t of hits.slice(0, 30)) add(t, 0.4, false);
+
+  scored.sort((a, b) => b.score - a.score);
+  const picked: Track[] = [];
+  const rest = scored.map((s) => s.track);
+  while (rest.length && picked.length < 18) {
+    const last = picked.length ? primaryArtist(picked[picked.length - 1].artist).toLowerCase() : "";
+    const idx = rest.findIndex((t) => primaryArtist(t.artist).toLowerCase() !== last);
+    const pickIdx = idx >= 0 ? idx : 0;
+    picked.push(rest.splice(pickIdx, 1)[0]);
+  }
+  if (picked.length < minTracks) return null;
+
+  const artists = [...new Set(picked.map((t) => primaryArtist(t.artist)))].slice(0, 3).join(", ");
+  let hue = 0;
+  for (let i = 0; i < theme.key.length; i++) hue = (hue * 31 + theme.key.charCodeAt(i)) % 360;
+  return {
+    id: `theme-${theme.key}`,
+    kind: theme.genres.length ? "genre" : "mood",
+    title: theme.title,
+    subtitle: artists ? `${theme.name} · ${artists}` : theme.name,
+    tags: theme.tags,
+    accent_hue: hue,
+    tracks: picked,
+  };
 }

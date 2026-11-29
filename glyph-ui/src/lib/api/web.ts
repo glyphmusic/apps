@@ -7,11 +7,12 @@
 // tray) is hidden in the UI (lib/web.ts `appOnly`); its commands answer
 // harmlessly here. Commands follow the lists at the top of demo.ts and
 // demo/*.ts.
+import { exportTaste, importTaste } from "./web-taste-sync";
 import type { Backend } from "./backend";
 import type { StatsRange } from "../pages/stats/types";
 import type {
-  ArtistInfo, ArtistMetaItem, ArtistPage, BackendEvents, BackendState, Config, HomeFeeds, HomeTop, Library, ListKey, Lyrics, PlayerState, ProviderId, QueueState,
-  Rating, RecentItem, Release, ReleaseKind, SearchResults, Snapshot, Track,
+  ArtistInfo, ArtistMetaItem, ArtistPage, BackendEvents, BackendState, Config, DailyMix, HomeFeeds, HomeTop, Library, ListKey, Lyrics, PlayerState, ProviderId, QueueState,
+  Rating, RecentItem, Release, ReleaseKind, SearchResults, Snapshot, TasteThemeResponse, Track,
 } from "./types";
 import { PROVIDER_NAME, isYoutubeCover, primaryArtist, rating as trackRating, sameList, trackKey } from "./types";
 import { WebAccountManager } from "./web-account";
@@ -24,18 +25,28 @@ import { WebEngine, serverAudio } from "./web-player";
 import { WebStats } from "./web-stats";
 import {
   buildLocalDailyMixes,
+  buildLocalThemeMix,
   buildServerRecommendPayload,
+  clearThemeMixCache,
   computeTasteProfile,
   detectVersions,
   emptyTasteStore,
+  extractWebTheme,
   fallbackOnboardingCatalog,
+  filterMixTracks,
+  mixesForQuery,
   recordWebSessionEvent,
+  storeThemeMix,
+  themeEntryFresh,
+  todayDateKey,
   type LocalTasteStore,
+  type WebMixTheme,
 } from "./web-taste";
 import { cancelSoon, load, loadBig, save, saveSoon } from "./web-store";
 import { bgAdd, bgList, bgRemove } from "./bg-store";
 import { filterTrackByEnabled } from "../settings/sources";
 import { folderHandlers } from "../folders";
+import { splitArtistQuery, splitMatchScore } from "../fuzzy";
 
 interface WebPlaybackSession {
   queue: QueueState;
@@ -66,7 +77,7 @@ export function webConfig(): Config {
     audio: { crossfade_s: 0, quality: "auto", download_quality: "high", download_parallelism: 3, download_adaptive: true, level: "normal", normalize: false, hide_explicit: false, channels: "stereo", eq_enabled: false, eq_preset: "flat", eq_gains: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0], eq_user_presets: [], eq_bass_db: 0, eq_headroom_db: 0, output_device: null },
     storage: { cache_limit_mb: 0, data_saver: false, download_dir: null },
     integrations: { discord_presence: false, discord_client_id: "" },
-    sharing: { glyph_links: true, profile_sections: ["playlists", "recent"] },
+    sharing: { glyph_links: true, profile_sections: ["playlists", "top", "recent"] },
     player: { volume: 0.8, shuffle: false, repeat: "off", show_queue: false, mini_on_top: false, mini_large: false },
     playback: { shuffle: "smart", skip_unplayable: true, patient_search: false },
     lists: { sort: {} },
@@ -77,7 +88,7 @@ export function webConfig(): Config {
     devices: { discovery: false },
     plugins: { auto_update: false, skip_install_warning: false, sort: "stars", disabled: [] },
     desktop: { autostart: false, start_in_tray: false },
-    ui: { wheel_seek_s: 5, wheel_volume_pct: 5, np_download: false, np_lyrics: true, np_lyric_line: true, shake_feedback: true, keys: {}, reveal_downloads: false, text_scale: 1, recommendations: true },
+    ui: { wheel_seek_s: 5, wheel_volume_pct: 5, np_download: false, np_lyrics: true, np_lyric_line: true, np_cover_color: true, shake_feedback: true, keys: {}, reveal_downloads: false, text_scale: 1, recommendations: true },
     local: { folders: [] },
   };
 }
@@ -284,6 +295,13 @@ export class WebBackend implements Backend {
       setLibrary: (l) => { this.library = l; saveSoon("library", () => this.library); this.emit("library", this.library); },
       getLyricsOffsets: () => this.lyricsOffsets,
       setLyricsOffsets: (o) => { this.lyricsOffsets = o; save("lyrics_offsets", this.lyricsOffsets); },
+      getTaste: () => this.tasteStore,
+      setTaste: (t) => {
+        this.tasteStore = t;
+        saveSoon("taste", () => this.tasteStore);
+        this.library.disliked_tracks = Object.keys(this.tasteStore.disliked_tracks);
+        this.home = null;
+      },
       stats: this.stats,
       emit: (ev, p) => this.emit(ev, p),
       toast: (key, kind, vars) => this.toast(key, kind, vars),
@@ -1110,7 +1128,7 @@ export class WebBackend implements Backend {
         return;
       }
     }
-    if (i < 0) i = 0;
+    if (i < 0) i = p.repeat === "all" && q.items.length > 1 ? q.items.length - 1 : 0;
     q.index = i;
     q.user = Math.max(0, q.user - 1);
     this.saveQueue();
@@ -1286,53 +1304,180 @@ export class WebBackend implements Backend {
   }
 
   // ---- data ----
+  private currentDailyMixes(): DailyMix[] {
+    const cfg = this.tasteCfg();
+    if (!cfg.enabled) return [];
+    if (cfg.server_collab && this.tasteStore.server_mixes?.length) return this.tasteStore.server_mixes;
+    return buildLocalDailyMixes(this.library, this.tasteStore, [...(this.home?.feeds.recs ?? []), ...(this.home?.feeds.trending ?? [])], cfg);
+  }
+
+  private computeSearchMixes(
+    query: string,
+    hits: Track[],
+    theme: WebMixTheme | null,
+    serverResp: TasteThemeResponse | null,
+    final: boolean,
+  ): DailyMix[] {
+    const cfg = this.tasteCfg();
+    if (!cfg.enabled) return [];
+    const hide = Boolean(this.config.audio.hide_explicit);
+    const out = mixesForQuery(this.currentDailyMixes(), query, theme);
+    if (theme) {
+      const today = todayDateKey();
+      const nowS = Math.floor(Date.now() / 1000);
+      const entry = this.tasteStore.theme_mixes?.[theme.key];
+      let mix: DailyMix | null = null;
+      if (themeEntryFresh(entry, today, nowS)) {
+        mix = entry?.mix ? filterMixTracks(entry.mix, this.library, this.tasteStore, hide) : null;
+        if (mix && mix.tracks.length < 3) mix = null;
+      } else {
+        const srvMix = serverResp?.mix ? filterMixTracks(serverResp.mix, this.library, this.tasteStore, hide) : null;
+        if (srvMix && srvMix.tracks.length >= 5) {
+          mix = srvMix;
+        } else {
+          const pool = [
+            ...(this.home?.feeds.recs ?? []),
+            ...(this.home?.feeds.trending ?? []),
+            ...this.currentDailyMixes().flatMap((m) => m.tracks),
+          ];
+          mix = buildLocalThemeMix(
+            this.library,
+            this.tasteStore,
+            pool,
+            serverResp?.tracks ?? [],
+            hits,
+            theme,
+            cfg,
+            hide,
+          );
+        }
+        if (final) {
+          storeThemeMix(this.tasteStore, theme.key, mix, today, nowS);
+          this.saveTaste();
+        }
+      }
+      if (mix) {
+        const filtered = out.filter((m) => m.id !== mix!.id);
+        out.length = 0;
+        out.push(mix, ...filtered);
+      }
+    }
+    return out.slice(0, 4);
+  }
+
   private async runSearch(query: string, page: number, progress: boolean): Promise<SearchResults> {
     if (!norm(query)) {
-      const empty: SearchResults = { query, tracks: [], artists: [], albums: [], suggestions: [], lyric_hits: [], loading: false, more: false, errors: [] };
+      const empty: SearchResults = { query, tracks: [], artists: [], albums: [], suggestions: [], lyric_hits: [], mixes: [], loading: false, more: false, errors: [] };
       if (progress) this.emit("search", empty);
       return empty;
     }
     const prev = this.search?.query === query ? this.search : null;
     if (!prev || page === 0) this.search?.abort.abort();
     const abort = prev && page > 0 ? prev.abort : new AbortController();
-    const base: SearchResults = prev && page > 0 ? prev.results : { query, tracks: [], artists: [], albums: [], suggestions: [], lyric_hits: [], loading: true, more: false, errors: [] };
+    const base: SearchResults = prev && page > 0 ? prev.results : { query, tracks: [], artists: [], albums: [], suggestions: [], lyric_hits: [], mixes: [], loading: true, more: false, errors: [] };
     const s = { query, page, results: { ...base, loading: true }, abort };
     this.search = s;
     let got = 0;
-    const update = () => {
+    const split = page === 0 ? splitArtistQuery(query) : null;
+    const theme = page === 0 ? extractWebTheme(query) : null;
+    let themeServer: TasteThemeResponse | null = null;
+    const today = todayDateKey();
+    const nowS = Math.floor(Date.now() / 1000);
+    const cfg = this.tasteCfg();
+    const needServerTheme = Boolean(
+      page === 0
+      && theme
+      && cfg.enabled
+      && cfg.server_collab
+      && !themeEntryFresh(this.tasteStore.theme_mixes?.[theme.key], today, nowS),
+    );
+    const update = (final = false) => {
       const r = s.results;
+      if (split && r.tracks.length > 1) {
+        r.tracks.sort((a, b) => splitMatchScore(b, split) - splitMatchScore(a, split));
+      }
       r.artists = this.artistsOf(r.tracks, query);
       r.albums = albumsOf(r.tracks).slice(0, 10);
+      if (page === 0) r.mixes = this.computeSearchMixes(query, r.tracks, theme, themeServer, final);
       if (progress && this.search === s) this.emit("search", { ...r });
     };
+    if (page === 0) {
+      const initialMixes = this.computeSearchMixes(query, [], theme, null, false);
+      if (initialMixes.length) {
+        s.results.mixes = initialMixes;
+        if (progress && this.search === s) this.emit("search", { ...s.results });
+      }
+    }
+    const themePromise: Promise<void> = needServerTheme && theme
+      ? (() => {
+          const seeds: Track[] = [];
+          for (const r of this.library.recent) if (r.kind === "song" && seeds.length < 2 && !seeds.some((x) => x.artist === r.track.artist)) seeds.push(r.track);
+          for (const t of [...this.tasteStore.onboarding_tracks, ...this.library.liked]) if (seeds.length < 4 && !seeds.some((x) => x.artist === t.artist)) seeds.push(t);
+          const taste = buildServerRecommendPayload(this.library, this.tasteStore, cfg, "home", seeds, [], 20, this.config.audio.hide_explicit);
+          return server.tasteTheme({
+            theme: { genres: theme.genres, moods: theme.moods, eras: theme.eras },
+            query,
+            hide_explicit: Boolean(this.config.audio.hide_explicit),
+            taste,
+          }, abort.signal).then((resp) => {
+            if (!resp || abort.signal.aborted) return;
+            themeServer = resp;
+            if (resp.artist_tags?.length) {
+              for (const it of resp.artist_tags) {
+                this.tasteStore.artist_tags[norm(it.artist)] = {
+                  genres: it.genres ?? [],
+                  moods: it.moods ?? [],
+                  eras: it.eras ?? [],
+                  similar: it.similar ?? [],
+                };
+              }
+              this.saveTaste();
+            }
+            if (this.search === s) update(false);
+          }).catch(() => { /* fallback builds locally */ });
+        })()
+      : Promise.resolve();
     try {
       const enabled = this.config.providers.enabled;
-      await server.search(query, page, (e: SearchEvent) => {
+      const onEv = (e: SearchEvent) => {
         if (e.event === "results") {
           const tracks = e.tracks.map((t) => filterTrackByEnabled(t, enabled)).filter((t): t is Track => t !== null);
           if (!tracks.length) return;
           got += tracks.length;
           mergeInto(s.results.tracks, tracks);
-          update();
+          update(false);
         } else if (e.event === "provider_error" && enabled.includes(e.provider)) {
           s.results.errors.push({ source: e.provider, message: e.message });
         }
-      }, abort.signal);
+      };
+      const mainSearch = server.search(query, page, onEv, abort.signal);
+      if (split && split.altQuery.toLowerCase() !== query.trim().toLowerCase()) {
+        await Promise.all([
+          mainSearch,
+          server.search(split.altQuery, 0, onEv, abort.signal).catch(() => undefined),
+        ]);
+      } else {
+        await mainSearch;
+      }
       s.results.error = null;
     } catch (e) {
       if ((e as Error)?.name === "AbortError") return s.results;
       s.results.error = String((e as Error)?.message ?? e);
     }
+    await themePromise;
+    if (abort.signal.aborted) return s.results;
     s.results.loading = false;
     s.results.more = got > 0 && page < 5;
     this.mcp.rememberSearch(s.results.tracks);
-    update();
+    update(true);
     return s.results;
   }
 
   /** Artists of the results: the ones named like the query first, then by how often they show up. */
   private artistsOf(tracks: Track[], query: string): SearchResults["artists"] {
     const q = norm(query);
+    const splitA = splitArtistQuery(query);
+    const sa = splitA ? norm(splitA.artist) : "";
     const count = new Map<string, { name: string; n: number; first: number; track: Track }>();
     tracks.forEach((t, i) => {
       const name = primaryArtist(t.artist);
@@ -1341,8 +1486,12 @@ export class WebBackend implements Backend {
       const c = count.get(k);
       if (c) c.n++; else count.set(k, { name, n: 1, first: i, track: t });
     });
+    const hits = (name: string) => {
+      const n = norm(name);
+      return Number(Boolean((q && q.includes(n)) || (sa && (n.includes(sa) || sa.includes(n)))));
+    };
     return [...count.values()]
-      .sort((a, b) => Number(!!q && q.includes(norm(b.name))) - Number(!!q && q.includes(norm(a.name))) || b.n - a.n || a.first - b.first)
+      .sort((a, b) => hits(b.name) - hits(a.name) || b.n - a.n || a.first - b.first)
       .slice(0, 8)
       .map((c) => ({ name: c.name, track: c.track, fans: null }));
   }
@@ -1489,6 +1638,7 @@ export class WebBackend implements Backend {
   private saveTaste() {
     saveSoon("taste", () => this.tasteStore);
     this.library.disliked_tracks = Object.keys(this.tasteStore.disliked_tracks);
+    this.account?.scheduleSync(4000);
   }
 
   private tasteCfg() {
@@ -1744,7 +1894,7 @@ export class WebBackend implements Backend {
       next: () => { if (!this.connect.sendCommand({ action: "next" })) this.advance(false); },
       previous: () => {
         if (this.connect.sendCommand({ action: "previous" })) return;
-        if (p().position > 3 || q().index === 0) {
+        if (p().position > 3 || (q().index === 0 && !(p().repeat === "all" && q().items.length > 1))) {
           this.engine.seek(0);
           p().position = 0;
           if (this.playTrackState) this.playTrackState.lastPos = 0;
@@ -1752,6 +1902,10 @@ export class WebBackend implements Backend {
           this.emit("player", { position: 0 });
           this.syncMediaPositionState(true);
         } else this.advance(true);
+      },
+      previous_song: () => {
+        if (this.connect.sendCommand({ action: "previous" })) return;
+        this.advance(true);
       },
       seek: (a) => {
         if (this.connect.sendCommand({ action: "seek", position_ms: Math.max(0, Math.round((a.position ?? 0) * 1000)) })) return;
@@ -1891,19 +2045,16 @@ export class WebBackend implements Backend {
           } else {
             this.tasteStore.artist_feedback[k] = Number(a.preference);
           }
+          clearThemeMixCache(this.tasteStore);
           this.saveTaste();
           this.home = null;
           void this.homeFeeds().then((f) => this.emit("home", f));
         }
       },
       taste_profile: () => computeTasteProfile(this.library, this.tasteStore, this.tasteCfg(), true),
-      taste_mixes: () => {
-        const cfg = this.tasteCfg();
-        if (!cfg.enabled) return [];
-        if (cfg.server_collab && this.tasteStore.server_mixes?.length) return this.tasteStore.server_mixes;
-        return buildLocalDailyMixes(this.library, this.tasteStore, [...(this.home?.feeds.recs ?? []), ...(this.home?.feeds.trending ?? [])], cfg);
-      },
+      taste_mixes: () => this.currentDailyMixes(),
       taste_refresh: async () => {
+        clearThemeMixCache(this.tasteStore);
         await this.refreshTasteOnline();
         this.home = null;
         void this.homeFeeds().then((f) => this.emit("home", f));
@@ -1926,6 +2077,7 @@ export class WebBackend implements Backend {
           }
           this.saveLibrary();
         }
+        clearThemeMixCache(this.tasteStore);
         this.saveTaste();
         this.home = null;
         void this.refreshTasteOnline().then(() => this.homeFeeds()).then((f) => this.emit("home", f));
@@ -1936,6 +2088,7 @@ export class WebBackend implements Backend {
         const k = trackKey(tr);
         if (a.disliked) this.tasteStore.disliked_tracks[k] = tr;
         else delete this.tasteStore.disliked_tracks[k];
+        clearThemeMixCache(this.tasteStore);
         this.saveTaste();
         this.saveLibrary();
         this.home = null;
@@ -1947,6 +2100,7 @@ export class WebBackend implements Backend {
         if (k) {
           if (a.preference == null || a.preference === 0) delete this.tasteStore.tag_feedback[k];
           else this.tasteStore.tag_feedback[k] = Math.max(-1, Math.min(1, Number(a.preference)));
+          clearThemeMixCache(this.tasteStore);
           this.saveTaste();
           this.home = null;
           void this.homeFeeds().then((f) => this.emit("home", f));
@@ -1958,11 +2112,23 @@ export class WebBackend implements Backend {
         if (k) {
           if (a.preference == null || a.preference === 0) delete this.tasteStore.version_feedback[k];
           else this.tasteStore.version_feedback[k] = Math.max(-1, Math.min(1, Number(a.preference)));
+          clearThemeMixCache(this.tasteStore);
           this.saveTaste();
           this.home = null;
           void this.homeFeeds().then((f) => this.emit("home", f));
         }
         return computeTasteProfile(this.library, this.tasteStore, this.tasteCfg(), true);
+      },
+      taste_export: () => exportTaste(this.tasteStore),
+      taste_import: (a) => {
+        const n = importTaste(this.tasteStore, String(a.text ?? ""));
+        if (!n) throw new Error("no taste data in this file");
+        clearThemeMixCache(this.tasteStore);
+        this.saveTaste();
+        this.saveLibrary();
+        this.home = null;
+        void this.homeFeeds().then((f) => this.emit("home", f));
+        return { imported: n, profile: computeTasteProfile(this.library, this.tasteStore, this.tasteCfg(), true) };
       },
       taste_reset: () => {
         this.tasteStore = emptyTasteStore();
@@ -2049,6 +2215,8 @@ export class WebBackend implements Backend {
           }
           this.home = null;
           void this.homeFeeds().then((f) => this.emit("home", f));
+          // Back on the server: the account gets what changed here meanwhile.
+          if (nextTaste.enabled && nextTaste.server_collab) this.account.scheduleSync(200);
         }
         this.mcp.sync();
       },
@@ -2278,6 +2446,7 @@ export class WebBackend implements Backend {
       },
       downloaded_bytes: () => 0,
       output_devices: () => [],
+      audio_outputs: () => [],
       playback_status: () => ({ mpd: { connected: null, error: null }, devices: null }),
       providers_cooling: () => [],
       update_state: () => ({ checking: false, installing: null, installed: false, error: null, status: { kind: "none" } }),

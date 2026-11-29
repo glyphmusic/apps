@@ -49,12 +49,31 @@ pub struct SearchCache {
     /// Counts searches: an older one stops when a newer one started.
     pub seq: u64,
     pub lyric_hits: Vec<(Track, String)>,
+    /// Mixes made for the user that fit the query (Daily Mixes, a theme mix).
+    pub mixes: Vec<glyph_core::taste::DailyMix>,
+    /// The theme mix is done (cached, or built with everything): not rebuilt.
+    pub mixes_final: bool,
+    /// The server's songs for the query's theme, once they came (Server Taste).
+    pub theme_server: Option<glyph_protocol::TasteThemeResponse>,
+    /// The server was asked for the theme and has not answered yet.
+    pub theme_waiting: bool,
+    /// All sources answered: the search hits can go into the theme mix.
+    pub results_in: bool,
     pub errors: Vec<Value>,
     pub loading: bool,
     pub loading_more: bool,
     /// When the first results came in: later better hits no longer push
     /// the first rows around.
     pub shown_at: Option<Instant>,
+}
+
+/// One cached theme mix of a search (saved next to the library, per account).
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
+pub struct ThemeMixEntry {
+    pub date_key: String,
+    pub built_at_s: u64,
+    /// `None`: not enough songs for this theme (also remembered).
+    pub mix: Option<glyph_core::taste::DailyMix>,
 }
 
 /// Home feeds as last loaded (recommended, popular, new from followed artists).
@@ -64,6 +83,11 @@ pub struct Feeds {
     pub trending: Vec<Track>,
     pub new_releases: Vec<glyph_core::providers::deezer::Release>,
     pub mixes: Vec<glyph_core::taste::DailyMix>,
+    /// Theme mixes made for searches ("Hip-Hop Mix"), by theme key: reused
+    /// for the rest of the day, so searching again is instant.
+    pub theme_mixes: HashMap<String, ThemeMixEntry>,
+    /// Whose saved theme mixes `theme_mixes` holds (the library file).
+    pub theme_mixes_scope: Option<std::path::PathBuf>,
     pub loading: bool,
     /// Counts reloads: a load started before the last reload drops its result.
     pub epoch: u64,
@@ -159,10 +183,16 @@ impl Core {
     pub fn new(host: Arc<dyn Host>) -> Arc<Self> {
         crate::host::set(host.clone());
         let first_run = !Config::path().exists();
-        let config = Config::load().unwrap_or_else(|e| {
+        let mut config = Config::load().unwrap_or_else(|e| {
             tracing::warn!(error = %e, "config: load failed, using defaults");
             Config::default()
         });
+        // A phone picks its output (speaker / Bluetooth) for now only: a new
+        // start follows Android again, so yesterday's "phone speaker" does
+        // not keep music off the Bluetooth box connected today.
+        if cfg!(target_os = "android") {
+            config.audio.output_device = None;
+        }
         let library = Library::load().unwrap_or_else(|e| {
             tracing::warn!(error = %e, "library: load failed, starting empty");
             Library::default()
@@ -571,6 +601,7 @@ impl Core {
         self.config_dirty.store(true, Ordering::Relaxed);
         let cfg = serde_json::to_value(&self.st().config).unwrap_or(Value::Null);
         self.emit("config", cfg);
+        crate::account::config_changed(self);
     }
 
     pub fn snapshot(&self) -> Value {
@@ -1456,11 +1487,12 @@ impl Core {
     }
 
     /// The song before this one, even when this one has played a while
-    /// (swiping back on a phone's cover). Remote and jam: as `previous`.
+    /// (swiping back on a phone's cover or mini bar). Remote and jam guest: as `previous`.
     pub fn previous_song(self: &Arc<Self>) {
-        let early = self.player_state().is_none_or(|s| s.position <= RESTART_AFTER);
-        if early || crate::account::controlling(self) || crate::jam::jam_active() {
-            self.previous();
+        if crate::account::control(self, glyph_protocol::playback::Command::Previous) {
+            return;
+        }
+        if crate::jam::route_previous(self) {
             return;
         }
         let prev = self.st().queue.previous().cloned();
@@ -2007,6 +2039,8 @@ impl Core {
     /// The connection went (phones): a preloaded song that is not saved on
     /// the device is dropped, so it does not start from the network.
     pub fn on_offline_changed(&self, offline: bool) {
+        // The UI greys out songs that cannot play without internet.
+        self.emit("net", serde_json::json!({ "offline": offline }));
         if !offline {
             glyph_core::outage::clear();
             if let Some(b) = self.backend() {
@@ -2064,6 +2098,10 @@ impl Core {
                                 PlayerEvent::StatusChanged(_) => core.emit_player(),
                                 PlayerEvent::NearEnd => core.preload_next(),
                                 PlayerEvent::PreloadFailed => core.on_preload_failed(),
+                                PlayerEvent::OutputReset => {
+                                    core.st().config.audio.output_device = None;
+                                    core.config_changed();
+                                }
                             }
                         }
                     }

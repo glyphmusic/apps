@@ -254,6 +254,8 @@ pub struct UiConfig {
     pub np_lyrics: bool,
     /// Single-line synced lyric between cover and title in mobile Now Playing.
     pub np_lyric_line: bool,
+    /// Cover-derived accent tint in mobile Now Playing and the mini bar.
+    pub np_cover_color: bool,
     /// Shortcuts the user changed: action id (the app's shortcut list) ->
     /// key in GPUI syntax ("ctrl-shift-z"), "" = no key. Actions not named
     /// keep their default key.
@@ -278,6 +280,7 @@ impl Default for UiConfig {
             np_download: true,
             np_lyrics: true,
             np_lyric_line: true,
+            np_cover_color: true,
             keys: BTreeMap::new(),
             reveal_downloads: true,
             text_scale: 1.0,
@@ -999,7 +1002,7 @@ mod tests {
         let c = Config::from_toml("").unwrap();
         assert_eq!(c.ui, UiConfig::default());
         assert_eq!((c.ui.wheel_seek_s, c.ui.wheel_volume_pct), (5, 5));
-        assert!(c.ui.np_lyrics && c.ui.np_lyric_line && c.ui.np_download && c.ui.reveal_downloads && c.ui.shake_feedback);
+        assert!(c.ui.np_lyrics && c.ui.np_lyric_line && c.ui.np_cover_color && c.ui.np_download && c.ui.reveal_downloads && c.ui.shake_feedback);
         assert!(c.ui.keys.is_empty());
         assert!(c.local.folders.is_empty() && c.storage.download_dir.is_none());
         assert_eq!((c.audio.eq_bass_db, c.audio.eq_headroom_db), (0.0, 0.0));

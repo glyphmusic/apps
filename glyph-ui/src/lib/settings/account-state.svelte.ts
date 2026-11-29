@@ -72,7 +72,7 @@ async function call<T>(cmd: string, args: Record<string, unknown>, done: (r: T) 
   try { done(await backend().call<T>(cmd, args)); }
   catch (e) {
     if (errText(e) === "signed_out") await loadStatus();
-    if (ac.st?.signed_in) app.toastInfo(errMessage(e));
+    if (ac.st?.signed_in) app.toastProblem(errMessage(e));
     else ac.notice = { text: errMessage(e), ok: false };
   }
   loadStatus();
@@ -151,7 +151,7 @@ export function unlockKeys(pw: string, done: () => void) {
 }
 
 export function changePassword(pw: string, pw2: string, done: () => void) {
-  if (pw !== pw2) { app.toastInfo(t("account.err.pw_mismatch")); return; }
+  if (pw !== pw2) { app.toastProblem(t("account.err.pw_mismatch")); return; }
   call("account_change_password", { password: pw }, () => { done(); app.toast(t("account.password.saved")); });
 }
 
@@ -180,7 +180,7 @@ export function approve(code: string, done: () => void) {
   const c = code.trim();
   if (!c) return;
   call<{ device_name: string; device_limit_reached: boolean }>("account_approve", { code: c }, (r) => {
-    if (r.device_limit_reached) app.toastInfo(tf("account.pair.full", { name: r.device_name }));
+    if (r.device_limit_reached) app.toastProblem(tf("account.pair.full", { name: r.device_name }));
     else app.toast(tf("account.pair.ok", { name: r.device_name }));
     done();
   });
@@ -198,7 +198,7 @@ export function downloadRecovery() {
   if (!ac.recovery) return;
   const handle = ac.st?.handle ?? "";
   try { saveText(`glyph-recovery-code-${handle}.txt`, tf("account.recovery.file", { handle, code: ac.recovery })); app.toast(t("account.recovery.saved")); }
-  catch (e) { app.toastInfo(tf("sp.transfer.error", { e: errText(e) })); }
+  catch (e) { app.toastProblem(tf("sp.transfer.error", { e: errText(e) })); }
 }
 
 export function signOut() {
@@ -246,7 +246,7 @@ export async function pickAvatar() {
     await app.ensureOwnProfile(true);
     loadStatus();
   } catch (e) {
-    app.toastInfo(errMessage(e));
+    app.toastProblem(errMessage(e));
   }
   ac.avatarBusy = false;
 }

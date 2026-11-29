@@ -217,7 +217,7 @@
   .qp { width: 100%; height: 100%; display: flex; flex-direction: column; background: rgba(12, 12, 12, .94); border-radius: 12px; overflow: hidden; }
   .head { flex: none; display: flex; align-items: center; padding: 16px 10px 8px 16px; }
   .ttl { flex: 1; font-size: var(--lg); font-weight: 600; color: #fff; }
-  .lbl { flex: none; padding: 10px 16px 6px; font-size: 11.5px; font-weight: 600; color: rgba(255, 255, 255, .45); text-transform: uppercase; letter-spacing: .02em; }
+  .lbl { flex: none; padding: 10px 16px 6px; font-size: 11.5px; font-weight: 600; color: rgba(255, 255, 255, .45); }
   .card { border-radius: 10px; background: rgba(255, 255, 255, .035); }
   .now { flex: none; margin: 0 12px 4px; padding: 10px; display: flex; align-items: center; gap: 12px; }
   .nt { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
@@ -225,7 +225,7 @@
   .n2 { font-size: var(--sm); color: var(--dim); }
   .list { display: flex; flex-direction: column; min-height: 100%; }
   .es { padding: 8px 14px; }
-  .sec { flex: none; padding: 12px 4px 6px; display: flex; align-items: center; font-size: 11.5px; font-weight: 600; color: rgba(255, 255, 255, .45); text-transform: uppercase; letter-spacing: .02em; }
+  .sec { flex: none; padding: 12px 4px 6px; display: flex; align-items: center; font-size: 11.5px; font-weight: 600; color: rgba(255, 255, 255, .45); }
   .grp { padding: 4px; display: flex; flex-direction: column; }
   .qitem { content-visibility: auto; contain-intrinsic-size: auto 44px; }
   .qitem.sep { border-top: 1px solid rgba(255, 255, 255, .06); }

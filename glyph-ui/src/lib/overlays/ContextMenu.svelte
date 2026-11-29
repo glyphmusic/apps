@@ -546,6 +546,7 @@
 
   {#if compact && m.nowPlaying && !m.save}
     {@const lyricLine = app.config.ui.np_lyric_line !== false}
+    {@const coverColor = app.config.ui.np_cover_color !== false}
     <Sep />
     <button
       class="sw-row"
@@ -556,6 +557,16 @@
       <Icon name="mic-vocal" size={18} color="rgba(255,255,255,.7)" />
       <span class="sw-lb trunc">{t("ctx.lyric_line")}</span>
       <span class="sw-tog" class:on={lyricLine} aria-hidden="true"><span class="sw-knob"></span></span>
+    </button>
+    <button
+      class="sw-row"
+      role="switch"
+      aria-checked={coverColor}
+      onclick={() => app.setConfig((c) => { c.ui.np_cover_color = !(c.ui.np_cover_color !== false); })}
+    >
+      <Icon name="palette" size={18} color="rgba(255,255,255,.7)" />
+      <span class="sw-lb trunc">{t("ctx.cover_color")}</span>
+      <span class="sw-tog" class:on={coverColor} aria-hidden="true"><span class="sw-knob"></span></span>
     </button>
   {/if}
 

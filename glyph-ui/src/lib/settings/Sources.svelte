@@ -57,7 +57,7 @@
     try {
       st = (await backend().call<YtDlpStatus>("ytdlp_install")) ?? st;
       app.toastInfo(tf("ytdlp.installed", { v: st?.version ?? "" }));
-    } catch (e) { error = errText(e); app.toastInfo(tf("ytdlp.install_error", { e: errText(e) })); }
+    } catch (e) { error = errText(e); app.toastProblem(tf("ytdlp.install_error", { e: errText(e) })); }
     installing = false;
   }
 

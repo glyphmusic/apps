@@ -175,6 +175,9 @@ pub(crate) struct Engine {
     out_device: Option<String>,
     opened_device: Option<String>,
     device_checked: Instant,
+    /// Android: the Bluetooth outputs seen at the last check (a new one
+    /// ends a "phone speaker" choice).
+    bt_seen: Option<Vec<String>>,
     use_default_buffer: bool,
     /// Set by the output's error callback when the stream died (Bluetooth
     /// or headphones gone, Android rerouting): the next tick reopens it.
@@ -234,6 +237,7 @@ impl Engine {
             out_device: None,
             opened_device: None,
             device_checked: Instant::now(),
+            bt_seen: None,
             use_default_buffer: false,
             device_lost: Arc::new(AtomicBool::new(false)),
             player: None,
@@ -492,13 +496,50 @@ impl Engine {
     /// Following the system default: switch when the default output changes
     /// (headphones plugged in, another device chosen in Windows).
     fn check_default_device(&mut self) {
-        if self.out_device.is_some() || self.device.is_none() || self.device_checked.elapsed() < Duration::from_secs(2) {
+        if self.device_checked.elapsed() < Duration::from_secs(2) {
             return;
         }
+        if self.out_device.is_some() {
+            self.check_new_bluetooth();
+            return;
+        }
+        if self.device.is_none() {
+            return;
+        }
+        self.bt_seen = None;
         self.device_checked = Instant::now();
         let now = Self::default_device_name();
         if now.is_some() && now != self.opened_device {
             self.reopen_device();
+        }
+    }
+
+    /// Android with an output chosen: a Bluetooth box or headphones
+    /// connected now take over from the phone speaker, as Android itself
+    /// would do, and a chosen box that is gone ends the choice.
+    fn check_new_bluetooth(&mut self) {
+        if !cfg!(target_os = "android") {
+            return;
+        }
+        self.device_checked = Instant::now();
+        let outs = crate::PlayerController::outputs();
+        let chosen = outs.iter().find(|o| Some(&o.name) == self.out_device.as_ref()).map(|o| o.kind);
+        let chosen_speaker = chosen == Some(crate::Kind::Speaker);
+        let outs_empty = outs.is_empty();
+        let bt: Vec<String> = outs
+            .into_iter()
+            .filter(|o| matches!(o.kind, crate::Kind::Bluetooth | crate::Kind::BluetoothCall | crate::Kind::Wired | crate::Kind::Usb))
+            .map(|o| o.name)
+            .collect();
+        let new = self.bt_seen.as_ref().is_some_and(|seen| bt.iter().any(|n| !seen.contains(n)));
+        self.bt_seen = Some(bt);
+        // The chosen box went away: follow Android again, so it comes
+        // back on its own when the box connects again.
+        if (new && chosen_speaker) || (chosen.is_none() && !outs_empty) {
+            self.out_device = None;
+            self.bt_seen = None;
+            self.reopen_device();
+            self.emit(PlayerEvent::OutputReset);
         }
     }
 

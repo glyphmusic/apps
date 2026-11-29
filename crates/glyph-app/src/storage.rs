@@ -30,11 +30,6 @@ fn toast(core: &Core, key: &str, vars: Value, kind: &str) {
     core.emit("toast", json!({ "key": key, "text": key, "vars": vars, "kind": kind }));
 }
 
-/// The key the UI uses for a song (`trackKey` in `api/types.ts`).
-fn ui_key(t: &Track) -> String {
-    format!("{}|{}", t.title.trim().to_lowercase(), t.artist.trim().to_lowercase())
-}
-
 /// Called once at start-up from `glyph_app::setup`.
 pub fn setup(core: &Arc<Core>) {
     spawn_auto_downloads(core);
@@ -305,6 +300,22 @@ pub fn download_silent(core: &Arc<Core>, tracks: Vec<Track>) {
 }
 
 pub fn download(core: C, tracks: Vec<Track>) {
+    // One or two songs saved by hand say "I want this"; a whole list says
+    // nothing new about each song (the list itself already counts).
+    if tracks.len() <= 2 && core.st().config.taste.enabled {
+        let now_s = glyph_core::paths::now_unix();
+        let mut st = core.st();
+        for t in &tracks {
+            st.library.taste.record_intent_action(
+                t,
+                glyph_core::taste::IntentAction::Saved,
+                glyph_core::taste::SessionEventContext::Explicit,
+                now_s,
+            );
+        }
+        drop(st);
+        core.library_changed();
+    }
     download_tracks(core, tracks, false);
 }
 
@@ -778,9 +789,34 @@ pub fn set_offline_now(core: Option<&Arc<Core>>, online: bool) {
 }
 
 /// Saved (downloaded, imported, local) or cached for offline play (phones).
-#[allow(dead_code)]
 pub fn available_offline(core: &Core, t: &Track) -> bool {
     core.backend().is_some_and(|b| b.is_downloaded(t)) || audio().read().unwrap_or_else(|e| e.into_inner()).contains(t)
+}
+
+/// The key the UI uses for a song (`trackKey` in glyph-ui: `title|artist`,
+/// trimmed and lower case).
+fn ui_key(t: &Track) -> String {
+    format!("{}|{}", t.title.trim().to_lowercase(), t.artist.trim().to_lowercase())
+}
+
+/// Which of `tracks` can play without internet (saved on the device or still
+/// in the play cache), as UI keys. The UI greys out the other rows while
+/// offline. Only disk checks, no network.
+pub async fn offline_playable(core: C<'_>, tracks: Vec<Track>) -> Vec<String> {
+    // Desktops never ran the phone's 15 s scan: look at the play cache once.
+    if OFFLINE_SONGS.load(Ordering::Relaxed) == 0 {
+        if let Ok(a) = crate::rt::spawn_blocking(glyph_core::OfflineAudio::scan).await {
+            *audio().write().unwrap_or_else(|e| e.into_inner()) = a;
+            OFFLINE_SONGS.fetch_add(1, Ordering::Relaxed);
+        }
+    }
+    let mut seen = HashSet::new();
+    tracks
+        .iter()
+        .filter(|t| available_offline(core, t))
+        .map(ui_key)
+        .filter(|k| seen.insert(k.clone()))
+        .collect()
 }
 
 /// Every 15 s on phones: online or not, and which cached songs can play offline.

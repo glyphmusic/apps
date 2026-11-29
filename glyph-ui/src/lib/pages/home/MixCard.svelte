@@ -28,6 +28,8 @@
       tracks: mix.tracks,
       subtitle: mix.subtitle,
       tags: mix.tags,
+      by: t("search.mix.by"),
+      accentHue: mix.accent_hue,
       canSavePlaylist: true,
     });
   }

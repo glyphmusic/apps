@@ -29,6 +29,9 @@ export const phone = $state({
   drawerOpen: false,
   settingsInPage: false,
   settingsSub: 0,
+  /** Settings search bar open (top right of the settings list) + its text. */
+  settingsSearch: false,
+  settingsQuery: "",
   libFilter: 0,
   /** How far the page is scrolled (px): the list cover shrinks, the artist photo zooms. */
   scroll: 0,
@@ -165,15 +168,22 @@ export function drag(el: HTMLElement, opts: { axis?: "x" | "y" | "any"; move?: (
   const tend = () => { touchStart = null; };
   const up = (e: PointerEvent) => {
     if (!start || e.pointerId !== start.id) return;
-    const dx = e.clientX - start.x, dy = e.clientY - start.y;
-    const stale = performance.now() - start.lt > 85;
+    const cancel = e.type === "pointercancel";
+    const dx = cancel ? 0 : e.clientX - start.x, dy = cancel ? 0 : e.clientY - start.y;
+    const stale = cancel || performance.now() - start.lt > 85;
     const vx = stale ? 0 : start.vx, vy = stale ? 0 : start.vy;
     const was = claimed;
     start = null; claimed = false;
     releaseClaim(e.pointerId);
     if (was) {
-      flush();
-      if (e.type === "pointerup") suppressClick = performance.now();
+      if (cancel) {
+        if (raf) cancelAnimationFrame(raf);
+        raf = 0;
+        pending = null;
+      } else {
+        flush();
+        suppressClick = performance.now();
+      }
       o.end?.(dx, dy, vx, vy);
       e.preventDefault();
     }
@@ -397,6 +407,7 @@ export function settingsBack() {
   if (inPage && app.settingsPage === "plugins" && pl.confirm) { cancelWarning(); return; }
   if (inPage && app.settingsPage === "plugins" && pl.detail && phone.settingsSub < 2) { closeDetail(); return; }
   if (inPage && app.settingsPage === "migrate" && mg.step !== "pick" && mg.step !== "running") { migrateBack(); return; }
+  if (!inPage && phone.settingsSearch) { phone.settingsSearch = false; phone.settingsQuery = ""; return; }
   if (inPage) phone.settingsInPage = false; else app.settingsOpen = false;
 }
 

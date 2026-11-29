@@ -246,7 +246,7 @@ export async function pickCover(id: string) {
     const data = await pickSquarePicture();
     if (data) await backend().call("playlist_set_cover", { id, data });
   } catch (e) {
-    app.toast(tf("toast.cover_error", { e: String((e as Error)?.message ?? e) }), "info");
+    app.toastProblem(tf("toast.cover_error", { e: String((e as Error)?.message ?? e) }));
   }
 }
 export const removeCover = (id: string) => backend().call("playlist_remove_cover", { id });

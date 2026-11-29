@@ -25,7 +25,7 @@ const SHUFFLE_STYLES = new Set(["smart", "random"]);
 const REPEATS = new Set(["off", "all", "one"]);
 const SORT_MODES = new Set(["custom", "title", "artist", "album", "duration"]);
 const CHANNELS = new Set(["stable", "prerelease"]);
-const PROFILE_SECTIONS: ProfileSection[] = ["playlists", "recent"];
+const PROFILE_SECTIONS: ProfileSection[] = ["playlists", "top", "recent"];
 const PROVIDERS = Object.keys(PROVIDER_NAME) as ProviderId[];
 
 const DOCS_MCP_URL = "https://docs.glyph.my/mcp";
@@ -208,9 +208,63 @@ export class WebMcpManager {
   private sleepUntil: number | null = null;
   private sleepEndOfSong = false;
 
+  // The access settings as the server has them (see syncAccess).
+  private savedAccess: string | null = null;
+  private accessCheckAt = 0;
+  private accessRetryAt = 0;
+  private accessBusy = false;
+
   constructor(private host: WebMcpHost) {
     this.serverToken = load<{ token: string; url: string }>("mcp_token") ?? null;
     setTimeout(() => this.sync(), 250);
+    setInterval(() => void this.syncAccess(), 1000);
+  }
+
+  /** Like the app (mcp_tools::sync_access): the access settings live on the
+   *  server, so all devices of the account and the server use the same ones.
+   *  A change here is saved there; one made on another device comes here. */
+  private async syncAccess() {
+    const cfg = this.host.getConfig();
+    if (!cfg.mcp.enabled || !this.host.account.isSignedIn()) {
+      this.savedAccess = null;
+      this.accessCheckAt = 0;
+      this.accessRetryAt = 0;
+      return;
+    }
+    const now = Date.now();
+    if (this.accessBusy || now < this.accessRetryAt) return;
+    const local = effectiveAccess(cfg);
+    const localKey = JSON.stringify(local);
+    const push = this.savedAccess !== null && this.savedAccess !== localKey;
+    if (!push && now < this.accessCheckAt) return;
+    this.accessBusy = true;
+    try {
+      const authToken = await this.host.account.validToken();
+      if (!push) {
+        this.accessCheckAt = now + 20_000;
+        const r = await server.mcpAccess(authToken);
+        if (r.access) {
+          const a = r.access;
+          const kept = { playback: a.playback ?? "write", library: a.library ?? "read", stats: a.stats ?? "none", settings: a.settings ?? "write" };
+          this.savedAccess = JSON.stringify(kept);
+          // Not if the user changed it meanwhile (that change is saved next).
+          if (this.savedAccess !== localKey && JSON.stringify(effectiveAccess(this.host.getConfig())) === localKey) {
+            const next: Config = JSON.parse(JSON.stringify(this.host.getConfig()));
+            next.mcp.access = { ...(next.mcp.access ?? {}), ...kept };
+            await this.host.callHandler("set_config", { config: next });
+          }
+          return;
+        }
+      }
+      // Changed here, or nothing saved yet: this device's settings go to the server.
+      await server.mcpSetAccess(authToken, local);
+      this.savedAccess = localKey;
+      this.accessRetryAt = 0;
+    } catch {
+      this.accessRetryAt = now + 30_000;
+    } finally {
+      this.accessBusy = false;
+    }
   }
 
   rememberSearch(tracks: Track[]) {
@@ -515,7 +569,7 @@ export class WebMcpManager {
       stats: { enabled: c.stats.enabled },
       sharing: {
         glyph_links: c.sharing.glyph_links,
-        profile_sections: c.sharing.profile_sections ?? ["playlists", "recent"],
+        profile_sections: c.sharing.profile_sections ?? ["playlists", "top", "recent"],
       },
       integrations: {
         discord_presence: c.integrations.discord_presence,

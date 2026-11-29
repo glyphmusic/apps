@@ -52,7 +52,7 @@ export type SearchFilter = "all" | "tracks" | "albums" | "artists";
 export type ControlMenu = "sleep" | "sort" | "mini" | "repeat" | "shuffle" | "back" | "forward" | "volume" | "account";
 
 export interface Route { view: View; list: ListKey | null; artist: string | null; profile: string | null; section: Section | null }
-export interface Section { title: string; icon: string; tracks: Track[]; subtitle?: string; tags?: string[]; canSavePlaylist?: boolean }
+export interface Section { title: string; icon: string; tracks: Track[]; subtitle?: string; tags?: string[]; canSavePlaylist?: boolean; /** Creator line ("Made for you" for mixes). */ by?: string; /** Optional accent hue (0..360) for the hero gradient before cover tint loads. */ accentHue?: number }
 
 export interface CtxMenu {
   x: number; y: number;
@@ -77,6 +77,9 @@ export interface CtxMenu {
 }
 
 /** app.rs Toast: "Title · Sub" (sub shown in caps), check or info icon, optional undo. */
+/** Backend toast keys that tell about a problem: phones show these too. */
+const PROBLEM_KEY = /fail|error|not_allowed|unsupported|offline|gone|blocked|no_source|empty|taken_over|knock|invalid|denied|unreachable|full|limit/;
+
 export interface Toast { id: number; title: string; sub?: string; kind: "ok" | "info"; at: number; life: number; undo?: { label?: string; run: () => void }; gone?: number }
 
 export interface NameDialog {
@@ -105,7 +108,7 @@ const HISTORY_CAP = 20;
 const isArtistView = (v: View) => v === "artist" || v === "releases" || v === "similar";
 const emptyLibrary = (): Library => ({ liked: [], recent: [], playlists: [], saved_albums: [], pinned: [], recent_lists: [], followed: [], downloads: [], search_history: [], hidden_sidebar: [] });
 const emptyPlayer = (): PlayerState => ({ status: "idle", current: null, position: 0, duration: null, volume: 0.8, muted: false, shuffle: false, repeat: "off", source: null, preview: false });
-const emptySearch = (): SearchResults => ({ query: "", tracks: [], artists: [], albums: [], suggestions: [], lyric_hits: [], loading: false, more: false, errors: [] });
+const emptySearch = (): SearchResults => ({ query: "", tracks: [], artists: [], albums: [], suggestions: [], lyric_hits: [], mixes: [], loading: false, more: false, errors: [] });
 
 /** Rust omits empty strings/maps/vecs via `skip_serializing_if`; fill defaults so UI bindings never see `undefined`. */
 function normalizeConfig(c: Config): Config {
@@ -113,6 +116,7 @@ function normalizeConfig(c: Config): Config {
   c.mpd.address ??= "";
   c.ui.keys ??= {};
   c.ui.np_lyric_line ??= true;
+  c.ui.np_cover_color ??= true;
   c.ui.shake_feedback ??= true;
   c.local.folders ??= [];
   c.plugins.disabled ??= [];
@@ -260,6 +264,8 @@ class App {
   private explicitAudioPlayListeners = new Set<() => void>();
 
   private searchTimer = 0;
+  private configFlushing: Promise<void> | null = null;
+  private configDirty = false;
   private toastSeq = 0;
   private toastTimers = new Map<number, ReturnType<typeof setTimeout>>();
   private toastsPaused = false;
@@ -320,7 +326,11 @@ class App {
       if (this.likeBatch.size && (!patch || patch.liked)) this.library.liked = this.withPendingLikes(this.library.liked);
       this.pruneAddSongs();
     });
-    api.on("config", (c) => (this.config = normalizeConfig(c)));
+    api.on("config", (c) => {
+      // Do not overwrite newer unsent local edits with an earlier set_config echo.
+      if (this.configDirty) return;
+      this.config = normalizeConfig(c);
+    });
     api.on("backend", (b) => {
       const was = this.backendState.kind;
       this.backendState = b;
@@ -351,7 +361,8 @@ class App {
       const text = m.key ? (m.vars ? tf(m.key, m.vars) : t(m.key)) : m.text;
       const a = m.action;
       this.toast(m.sub ? `${text} · ${m.sub}` : text, m.kind === "ok" || !m.kind ? "ok" : "info",
-        a ? { label: t(a.key), run: () => { void backend().call(a.command, a.args ?? {}); } } : undefined);
+        a ? { label: t(a.key), run: () => { void backend().call(a.command, a.args ?? {}); } } : undefined,
+        m.key ? PROBLEM_KEY.test(m.key) : m.kind !== "ok");
     });
     api.on("download", (d) => { if (d.done) delete this.downloading[d.key]; else this.downloading[d.key] = d.progress; });
     api.on("devices", (d) => (this.devices = d));
@@ -379,6 +390,9 @@ class App {
     if (!inSideWindow()) api.on("open_page", (p) => {
       if (p?.settings) { this.settingsDirect = p.settings as SettingsPage; this.openSettings(p.settings as SettingsPage); }
       else if (p?.album?.title && p.album.artist) this.openAlbum(p.album.title, p.album.artist);
+      // A voice assistant: "search for X on Glyph", "which songs does X have".
+      else if (p?.artist) this.openArtistPage(p.artist);
+      else if (p?.search) this.searchFor(p.search);
     });
     // It may have been noticed before this page listened.
     void api.call<{ outdated: boolean; min: string | null; current: string } | undefined>("app_outdated").then(setOutdated).catch(() => {});
@@ -582,6 +596,7 @@ class App {
   play(tracks: Track[], index = 0, context?: string) {
     const t0 = tracks[index];
     if (!t0) return;
+    this.skipHint = null;
     this.notifyExplicitAudioPlay();
     this.optimistic({ current: t0, status: "loading", position: 0, duration: t0.duration_ms ? t0.duration_ms / 1000 : null });
     // Started from an open list or artist page: counts for Home Recently played & sidebar.
@@ -652,8 +667,13 @@ class App {
     if (!this.playing) this.optimistic({ status: "playing" });
     return backend().call("resume");
   }
-  next() { return backend().call("next"); }
-  previous() { return backend().call("previous"); }
+  private skipHint: { dir: -1 | 1; at: number } | null = null;
+  recentSkipDir(): -1 | 0 | 1 {
+    return this.skipHint && performance.now() - this.skipHint.at < 1500 ? this.skipHint.dir : 0;
+  }
+  next() { this.skipHint = { dir: -1, at: performance.now() }; return backend().call("next"); }
+  previous() { this.skipHint = { dir: 1, at: performance.now() }; return backend().call("previous"); }
+  previousSong() { this.skipHint = { dir: 1, at: performance.now() }; return backend().call("previous_song"); }
   seek(sec: number) { this.optimistic({ position: sec }); return backend().call("seek", { position: sec }); }
   seekRelative(d: number) { return this.seek(Math.max(0, Math.min(this.player.duration ?? 0, this.position + d))); }
   setVolume(v: number) { this.optimistic({ volume: v, muted: false }); return backend().call("set_volume", { volume: v }); }
@@ -737,7 +757,7 @@ class App {
     this.queueHeld = null;
   }
   queueClear() { return backend().call("queue_clear"); }
-  queueJump(index: number) { return backend().call("queue_jump", { index }); }
+  queueJump(index: number) { this.skipHint = null; return backend().call("queue_jump", { index }); }
   /** Songs after the current one. */
   get upNext(): { track: Track; index: number }[] {
     const i = this.queue.index ?? -1;
@@ -1320,7 +1340,7 @@ class App {
   setQuery(q: string) {
     this.searchQuery = q;
     clearTimeout(this.searchTimer);
-    if (!q.trim()) { this.search = { ...this.search, query: "", tracks: [], artists: [], albums: [], lyric_hits: [], loading: false }; return; }
+    if (!q.trim()) { this.search = { ...this.search, query: "", tracks: [], artists: [], albums: [], lyric_hits: [], mixes: [], loading: false }; return; }
     if (/^(https?:\/\/|glyph:)/i.test(q.trim())) return;
     // Short pause after typing: searches start soon, without one per key.
     this.searchTimer = window.setTimeout(() => this.runSearch(q), 300);
@@ -1331,7 +1351,7 @@ class App {
     if (!q) return;
     if (/^(https?:\/\/|glyph:)/i.test(q)) return this.importText(q);
     if (this.view !== "search") this.navigate("search");
-    this.search = { query: q, tracks: [], artists: [], albums: [], suggestions: [], lyric_hits: [], loading: true, more: false, errors: [] };
+    this.search = { query: q, tracks: [], artists: [], albums: [], suggestions: [], lyric_hits: [], mixes: [], loading: true, more: false, errors: [] };
     this.scheduleClock();
     backend().call<SearchResults & { paste?: string; text?: string }>("search", { query: q, page: 0 }).then((r) => {
       if (r?.paste) return this.pasted(r.paste, r.text ?? q);
@@ -1341,7 +1361,7 @@ class App {
   /** A code or link was pasted into the search field: it is imported instead. */
   private async pasted(kind: string, text: string) {
     this.searchQuery = "";
-    this.search = { ...this.search, query: "", tracks: [], artists: [], albums: [], lyric_hits: [], loading: false, error: null };
+    this.search = { ...this.search, query: "", tracks: [], artists: [], albums: [], lyric_hits: [], mixes: [], loading: false, error: null };
     if (kind === "settings") { this.pendingSettingsCode = text; this.openSettings("transfer"); }
     else if (kind === "eq") { this.pendingEqCode = text; this.openSettings("audio"); }
     else await this.importText(text);
@@ -1373,7 +1393,7 @@ class App {
   async openShared(id: string) {
     let r: { share_kind?: string; name?: string; code?: string; link?: string; author?: string | null; tracks?: Track[] } | null = null;
     try { r = await backend().call("share_open", { id }); } catch { r = null; }
-    if (!r?.code) { this.toastInfo(t("share.gone")); return; }
+    if (!r?.code) { this.toastProblem(t("share.gone")); return; }
     if (r.share_kind === "artist" && r.name) { this.openArtistPage(r.name); return; }
     this.openListView({ kind: "album", title: r.name ?? "", artist: "", tracks: r.tracks ?? [] });
     this.sharedPreview = { code: r.code, link: r.link ?? "", author: r.author ?? null, id };
@@ -1577,17 +1597,38 @@ class App {
     }
   }
 
-  setConfig(patch: (c: Config) => void) {
+  setConfig(patch: (c: Config) => void): Promise<void> {
     patch(this.config);
     if (this.config.language) setLang(this.config.language);
-    return backend().call("set_config", { config: $state.snapshot(this.config) });
+    this.configDirty = true;
+    if (!this.configFlushing) {
+      this.configFlushing = (async () => {
+        // Coalesce back-to-back patches in the same tick and serialize writes so
+        // an older set_config call can never overwrite a newer one out of order.
+        await Promise.resolve();
+        try {
+          while (this.configDirty) {
+            this.configDirty = false;
+            await backend().call("set_config", { config: $state.snapshot(this.config) });
+          }
+        } finally {
+          this.configDirty = false;
+          this.configFlushing = null;
+        }
+      })();
+    }
+    return this.configFlushing;
   }
 
   // ---- menus, toasts ----
   openCtx(m: CtxMenu) { this.controlMenu = null; this.ctx = m; }
   closeMenus() { this.ctx = null; this.controlMenu = null; }
   openWrongSong(track: Track) { this.closeMenus(); this.wrongSong = track; }
-  toast(msg: string, kind: Toast["kind"] = "ok", undo?: Toast["undo"]) {
+  /** Phones show almost no toasts: only problems and the ones with a
+   *  button (undo, add...). Everything else is visible on screen anyway. */
+  get quietToasts() { return this.platform === "android" || this.platform === "ios" || (this.platform === "web" && this.compact); }
+  toast(msg: string, kind: Toast["kind"] = "ok", undo?: Toast["undo"], problem = false) {
+    if (this.quietToasts && !undo && !problem) return;
     const id = ++this.toastSeq;
     const cut = msg.indexOf(" · ");
     const [title, sub] = cut > 0 ? [msg.slice(0, cut), msg.slice(cut + 3)] : [msg, undefined];
@@ -1608,6 +1649,8 @@ class App {
     if (!this.toastsPaused) this.toastTimers.set(id, setTimeout(() => this.dismissToast(id), life));
   }
   toastInfo(msg: string) { this.toast(msg, "info"); }
+  /** Something went wrong: shown on phones too. */
+  toastProblem(msg: string) { this.toast(msg, "info", undefined, true); }
   /** "Copied": a toast on the computer; Android already shows its own copy
    *  note, so phones get no second one. */
   copied(msg: string) { if (this.platform !== "android") this.toast(msg); }

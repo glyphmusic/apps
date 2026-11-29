@@ -97,6 +97,7 @@ pub fn start(core: &Arc<Core>) {
         let c = core.clone();
         crate::rt::spawn(async move {
             let mut last = String::new();
+            let mut access = AccessSync::default();
             loop {
                 let fp = {
                     let m = c.st().config.mcp.clone();
@@ -106,10 +107,92 @@ pub fn start(core: &Arc<Core>) {
                     last = fp;
                     sync(&c);
                 }
+                sync_access(&c, &mut access).await;
                 tokio::time::sleep(Duration::from_secs(1)).await;
             }
         });
     });
+}
+
+/// How often the access saved on the server is read again (another device
+/// may have changed it).
+const ACCESS_CHECK: Duration = Duration::from_secs(20);
+
+/// The access settings as the server has them (server mode only).
+#[derive(Default)]
+struct AccessSync {
+    /// Last value known on the server; `None` until read.
+    saved: Option<glyph_protocol::mcp::Permissions>,
+    /// Next read of the server's value.
+    next_check: Option<Instant>,
+    /// After a failed save: not before this.
+    retry_at: Option<Instant>,
+}
+
+/// In server mode the access settings live on the server, so every device
+/// of the account (and the server itself) uses the same ones: a change here
+/// is saved there, a change made on another device comes here. The first
+/// device to turn it on saves its own settings.
+async fn sync_access(core: &Arc<Core>, s: &mut AccessSync) {
+    let cfg = core.st().config.mcp.clone();
+    if !(cfg.enabled && cfg.mode == McpMode::Server && signed_in(core)) {
+        *s = AccessSync::default();
+        return;
+    }
+    let Some(b) = core.backend() else { return };
+    let now = Instant::now();
+    if s.retry_at.is_some_and(|t| now < t) {
+        return;
+    }
+    let local = cfg.access;
+    let push = match s.saved {
+        // Changed here since the server's value was read.
+        Some(saved) => saved != local,
+        None => false,
+    };
+    if !push {
+        if s.next_check.is_some_and(|t| now < t) {
+            return;
+        }
+        s.next_check = Some(now + ACCESS_CHECK);
+        match b.mcp_access().await {
+            Ok(Some(server)) => {
+                s.saved = Some(server);
+                if server != local {
+                    let changed = {
+                        let mut st = core.st();
+                        // Not if the user changed it meanwhile (that change is saved next).
+                        let same = st.config.mcp.access == local;
+                        if same {
+                            st.config.mcp.access = server;
+                        }
+                        same
+                    };
+                    if changed {
+                        core.config_changed();
+                    }
+                }
+                return;
+            }
+            // Nothing saved yet: this device's settings become the account's.
+            Ok(None) => {}
+            Err(e) => {
+                tracing::debug!("MCP access: {e:#}");
+                return;
+            }
+        }
+    }
+    match b.mcp_set_access(local).await {
+        Ok(_) => {
+            // If the server keeps it a bit differently, the next read brings that here.
+            s.saved = Some(local);
+            s.retry_at = None;
+        }
+        Err(e) => {
+            tracing::info!("MCP access could not be saved on the server: {e:#}");
+            s.retry_at = Some(now + Duration::from_secs(30));
+        }
+    }
 }
 
 /// The songs of the search the UI shows now; an assistant can name them by `ref`
@@ -401,7 +484,7 @@ fn list_of(core: &Core, id: &str) -> Option<(String, Vec<Track>)> {
 }
 
 /// Searches and returns the songs, best first.
-async fn search(core: &Core, query: &str, limit: usize) -> Vec<Track> {
+pub(crate) async fn search(core: &Core, query: &str, limit: usize) -> Vec<Track> {
     let Some(b) = core.backend() else { return Vec::new() };
     let mut found: Vec<Track> = Vec::new();
     let mut stream = b.search(query);
@@ -447,7 +530,7 @@ fn is_playing(core: &Core) -> bool {
 }
 
 /// Plays `tracks` from the top, shuffled when asked.
-fn play_all(core: &Arc<Core>, tracks: Vec<Track>, shuffle: bool, context: Option<String>) {
+pub(crate) fn play_all(core: &Arc<Core>, tracks: Vec<Track>, shuffle: bool, context: Option<String>) {
     if shuffle {
         core.set_shuffle(true);
         let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.subsec_nanos());
@@ -1834,7 +1917,7 @@ mod tests {
         assert_eq!(cfg.audio.crossfade_s, 5);
         assert_eq!(cfg.playback.shuffle, ShuffleStyle::Random);
         assert!(cfg.playback.patient_search);
-        assert_eq!(cfg.sharing.profile_sections, vec!["recent".to_string(), "playlists".to_string()]);
+        assert_eq!(cfg.sharing.profile_sections, vec!["recent".to_string(), "playlists".to_string(), "top".to_string()]);
         assert_eq!(cfg.lists.sort.get("liked"), Some(&ListSort::Title));
 
         // Device-local settings must never be modified.

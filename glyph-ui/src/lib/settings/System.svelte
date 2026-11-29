@@ -18,7 +18,7 @@
     try {
       await backend().call("set_autostart", { on });
       app.setConfig((c) => { c.desktop.autostart = on; });
-    } catch (e) { app.toast(tf("sp.system.autostart.error", { e: errText(e) })); }
+    } catch (e) { app.toastProblem(tf("sp.system.autostart.error", { e: errText(e) })); }
   }
 </script>
 

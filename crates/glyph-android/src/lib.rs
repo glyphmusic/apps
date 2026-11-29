@@ -62,6 +62,27 @@ fn with_activity<R>(
     }
 }
 
+/// `Notifications` (found while a page starts: other threads can't look up
+/// app classes) and the app context, for notices when no page is open.
+static NOTIFY_WITHOUT_PAGE: OnceLock<(Global<JClass<'static>>, Global<JObject<'static>>)> = OnceLock::new();
+
+fn notify_without_page(json: &str) {
+    let (Some(vm), Some((class, ctx))) = (JVM.get(), NOTIFY_WITHOUT_PAGE.get()) else { return };
+    let res = vm.attach_current_thread(|env| -> jni::errors::Result<()> {
+        let s = env.new_string(json)?;
+        env.call_static_method(
+            class,
+            jni_str!("post"),
+            jni_sig!("(Landroid/content/Context;Ljava/lang/String;)V"),
+            &[JValue::Object(ctx.as_ref()), JValue::Object(&s)],
+        )?;
+        Ok(())
+    });
+    if let Err(e) = res {
+        log::warn!("jni `Notifications.post` failed: {e}");
+    }
+}
+
 fn encode_uri_component(s: &str) -> String {
     let mut enc = String::with_capacity(s.len() * 3);
     for b in s.bytes() {
@@ -369,11 +390,15 @@ impl Host for AndroidHost {
     /// Glyph's own notifications (`notify.rs`) through `MainActivity.gpuiNotify`.
     fn notify(&self, notice: &glyph_app::notify::Notice) {
         let json = serde_json::to_string(notice).unwrap_or_default();
-        with_activity("gpuiNotify", |env, activity| {
+        let shown = with_activity("gpuiNotify", |env, activity| {
             let s = env.new_string(&json)?;
             env.call_method(activity, jni_str!("gpuiNotify"), jni_sig!("(Ljava/lang/String;)V"), &[JValue::Object(&s)])?;
             Ok(())
         });
+        if shown.is_none() {
+            // No page left (a share sheet finished its work after closing).
+            notify_without_page(&json);
+        }
     }
 
     fn write_clipboard(&self, text: &str) -> Result<(), String> {
@@ -574,6 +599,10 @@ pub extern "system" fn Java_app_glyph_MainActivity_nativeInit<'local>(
                 .call_method(&activity, jni_str!("getApplicationContext"), jni_sig!("()Landroid/content/Context;"), &[])?
                 .l()?;
             let global_app = env.new_global_ref(&app_ctx)?;
+            if NOTIFY_WITHOUT_PAGE.get().is_none() {
+                let class = env.find_class(jni_str!("app/glyph/Notifications"))?;
+                let _ = NOTIFY_WITHOUT_PAGE.set((env.new_global_ref(&class)?, env.new_global_ref(&app_ctx)?));
+            }
             let dir = files_dir.try_to_string(env)?;
             Ok(Some((vm, global, global_app, dir)))
         })
@@ -693,6 +722,10 @@ pub extern "system" fn Java_app_glyph_MainActivity_nativeDetach<'local>(
             Ok(gone)
         })
         .resolve::<LogErrorAndDefault>();
+    // The last share sheet is gone: reads it started go on and are saved.
+    if !removed.is_empty() && SHEETS.lock().unwrap_or_else(|e| e.into_inner()).is_empty() {
+        glyph_app::transfer::share_sheets_gone();
+    }
     drop(removed);
 }
 
@@ -919,4 +952,32 @@ pub extern "system" fn Java_app_glyph_PlaybackService_nativeOtherAudio<'local>(
     sure: jboolean,
 ) {
     glyph_app::other_audio::report(active, music, sure);
+}
+
+/// A voice assistant asked the media session to play something
+/// (`onPlayFromSearch`): a `glyph-voice:` payload. False while Glyph's core
+/// is not running yet (the assistant woke the service alone); Java then
+/// opens the app with it.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_app_glyph_PlaybackService_nativeVoice<'local>(
+    mut env: EnvUnowned<'local>,
+    _class: JClass<'local>,
+    payload: JString<'local>,
+) -> jboolean {
+    let Some(state) = STATE.get().cloned() else {
+        return false;
+    };
+    let raw = env
+        .with_env(|env| -> jni::errors::Result<Option<String>> {
+            if payload.is_null() {
+                return Ok(None);
+            }
+            Ok(Some(payload.try_to_string(env)?))
+        })
+        .resolve::<LogErrorAndDefault>();
+    let Some(ask) = raw.as_deref().and_then(glyph_app::voice::parse) else {
+        return true;
+    };
+    glyph_app::voice::apply(&state.core, ask);
+    true
 }

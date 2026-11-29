@@ -31,6 +31,15 @@ const SYNC_DEBOUNCE: Duration = Duration::from_secs(2);
 /// Recent songs for the profile are sent this long after the last change.
 const RECENT_DEBOUNCE: Duration = Duration::from_secs(5);
 const RECENT_SHOWN: usize = 20;
+/// Most played songs sent to the profile.
+const TOP_SHOWN: usize = 10;
+
+/// The most played songs of all time (listening stats of every device).
+fn top_tracks(core: &Core) -> Vec<Track> {
+    use glyph_core::stats::{self, Range, When};
+    let summary = core.st().library.stats.summary(Range::All, When::now());
+    stats::top_tracks(&summary, TOP_SHOWN).into_iter().map(|t| t.track).collect()
+}
 /// Last report older than this: waiting commands are refused.
 const STALE_POLL: Duration = Duration::from_secs(25);
 /// A received transfer is confirmed after this at the latest.
@@ -69,6 +78,8 @@ struct Inner {
     settings: Option<ProfileSettings>,
     recent_gen: u64,
     recent_sent: Vec<String>,
+    /// Keys of the most played songs last sent to the profile.
+    top_sent: Vec<String>,
 
     // remote playback
     outputs: Vec<Output>,
@@ -152,6 +163,18 @@ pub fn library_changed(core: &Core) {
     if let Some(a) = acct(core) {
         a.schedule_sync();
         a.profile_recent_changed();
+    }
+}
+
+/// Settings changed (call from `Core::config_changed`): syncs soon if a synced
+/// setting actually differs from the last agreed state.
+pub fn config_changed(core: &Core) {
+    if let Some(a) = acct(core) {
+        if let Some(b) = core.backend() {
+            if b.account().is_some() && a.sync_pending_count(&b) > 0 {
+                a.schedule_sync();
+            }
+        }
     }
 }
 
@@ -787,6 +810,7 @@ impl Acct {
             g.own_avatar = None;
             g.settings = None;
             g.recent_sent.clear();
+            g.top_sent.clear();
             g.logins.clear();
             self.reset_remote(&mut g);
         }
@@ -858,7 +882,16 @@ impl Acct {
         });
     }
 
-    /// A library change: sync shortly after the last one.
+    fn sync_pending_count(&self, b: &Arc<Backend>) -> usize {
+        let wanted = b.sync_wanted_downloads();
+        let vault = b.settings_vault();
+        let st = self.core.st();
+        let snap = glyph_core::sync::snapshot(&st.library, &wanted).hold_taste_if(!st.config.taste.is_server_mode());
+        let settings = glyph_core::settings_sync::items(&st.config, vault.as_ref());
+        b.sync_pending(&snap, &settings)
+    }
+
+    /// A library or settings change: sync shortly after the last one.
     fn schedule_sync(self: &Arc<Self>) {
         let Some(b) = self.core.backend() else { return };
         if b.account().is_none() {
@@ -869,10 +902,7 @@ impl Acct {
             g.sync_gen += 1;
             g.sync_gen
         };
-        let pending = {
-            let st = self.core.st();
-            b.sync_pending(&glyph_core::sync::snapshot(&st.library, &b.sync_wanted_downloads()))
-        };
+        let pending = self.sync_pending_count(&b);
         self.g().sync_pending = pending;
         let debounce = if self.core.transfer().is_some_and(|tr| tr.running()) {
             Duration::from_secs(15)
@@ -906,12 +936,15 @@ impl Acct {
             g.sync_gen
         };
         let (snap, settings) = {
+            let wanted = b.sync_wanted_downloads();
+            let vault = b.settings_vault();
             let st = core.st();
             (
-                glyph_core::sync::snapshot(&st.library, &b.sync_wanted_downloads()),
-                glyph_core::settings_sync::items(&st.config, b.settings_vault().as_ref()),
+                glyph_core::sync::snapshot(&st.library, &wanted).hold_taste_if(!st.config.taste.is_server_mode()),
+                glyph_core::settings_sync::items(&st.config, vault.as_ref()),
             )
         };
+        let settings_before = settings.clone();
         let r = b.sync_exchange(snap, settings).await;
         let stale = {
             let mut g = self.g();
@@ -946,7 +979,21 @@ impl Acct {
                     (applied, merge_error, auto_before)
                 };
                 let mut cfg = core.st().config.clone();
-                let sa = b.sync_apply_settings(&mut cfg, &round);
+                // Do not let an in-flight sync round revert settings sections
+                // the user edited locally while `sync_exchange` was running.
+                let locally_edited: HashSet<glyph_core::sync::Key> = if round.bootstrap {
+                    HashSet::new()
+                } else {
+                    let vault = b.settings_vault();
+                    let now_items = glyph_core::settings_sync::items(&cfg, vault.as_ref());
+                    let before_map: HashMap<_, _> = settings_before.into_iter().collect();
+                    now_items
+                        .into_iter()
+                        .filter(|(k, v)| before_map.get(k) != Some(v))
+                        .map(|(k, _)| k)
+                        .collect()
+                };
+                let sa = b.sync_apply_settings_preserving(&mut cfg, &round, &locally_edited);
                 if sa.changed {
                     adopt_config(core, cfg, sa.providers_changed).await;
                 }
@@ -974,16 +1021,13 @@ impl Acct {
                         download_silent(core, added);
                     }
                 }
-                let pending = {
-                    let st = core.st();
-                    b.sync_pending(&glyph_core::sync::snapshot(&st.library, &b.sync_wanted_downloads()))
-                };
+                let pending = self.sync_pending_count(&b);
                 let again = {
                     let mut g = self.g();
                     g.last_sync = Some(now_ms());
                     g.sync_error = merge_error.or_else(|| round.account_full.then(|| tr(core, "account.storage.full")));
                     g.sync_pending = pending;
-                    round.bootstrap || g.sync_gen != generation || pending > 0
+                    round.bootstrap || g.sync_gen != generation || (pending > 0 && !b.library_locked())
                 };
                 if again {
                     self.schedule_sync();
@@ -1034,18 +1078,21 @@ impl Acct {
             if !ok(&me.g()) || b.account() != owner {
                 return;
             }
-            let known = me.g().settings.as_ref().map(|p| p.show_recent);
-            let on = match known {
-                Some(on) => on,
+            let known = me.g().settings.as_ref().map(|p| (p.show_recent, p.show_top));
+            let (on, top_on) = match known {
+                Some(v) => v,
                 None => match b.profile_settings().await {
                     Ok(p) => {
-                        let on = p.show_recent;
+                        let v = (p.show_recent, p.show_top);
                         me.g().settings = Some(p);
-                        on
+                        v
                     }
                     Err(_) => return,
                 },
             };
+            if top_on {
+                me.push_top(&b, generation).await;
+            }
             let tracks: Vec<Track> = {
                 let mut g = me.g();
                 if !on || g.recent_gen != generation || !ok(&g) || b.account() != owner {
@@ -1064,6 +1111,29 @@ impl Acct {
                 me.g().recent_sent.clear();
             }
         });
+    }
+
+    /// Sends the most played songs (all time, from the listening stats) to
+    /// the profile when they changed since the last time.
+    async fn push_top(self: &Arc<Self>, b: &Arc<Backend>, generation: u64) {
+        let owner = b.account();
+        let tracks: Vec<Track> = {
+            let mut g = self.g();
+            if g.recent_gen != generation || g.merge_pending || g.signing_out || owner.is_none() {
+                return;
+            }
+            let tracks = top_tracks(&self.core);
+            let keys: Vec<String> = tracks.iter().map(track_key).collect();
+            if keys == g.top_sent {
+                return;
+            }
+            g.top_sent = keys;
+            tracks
+        };
+        if let Err(e) = b.profile_push_top(tracks).await {
+            tracing::info!("profile top: {e:#}");
+            self.g().top_sent.clear();
+        }
     }
 
     // ---- remote playback (account_devices.rs) ----
@@ -2091,7 +2161,7 @@ async fn profile_value(core: &Arc<Core>, acc: &Arc<Acct>, handle: &str) -> Res<V
         "following": 0,
         "playlists": playlists,
         "top_artists": [],
-        "top_tracks": [],
+        "top_tracks": p.top,
         "is_me": p.own,
         "follows": false,
         "private": p.private,
@@ -2147,7 +2217,7 @@ async fn settings_value(core: &Arc<Core>, acc: &Arc<Acct>, s: &ProfileSettings) 
         }
     }
     json!({
-        "avatar": s.avatar, "banner": s.banner, "public": s.public, "show_recent": s.show_recent,
+        "avatar": s.avatar, "banner": s.banner, "public": s.public, "show_recent": s.show_recent, "show_top": s.show_top,
         "playlists": s.playlists, "sections": effective_sections(core, &s.sections),
         "avatar_url": avatar_url, "banner_url": banner_url,
     })
@@ -2165,7 +2235,7 @@ pub async fn profile_settings(core: C<'_>) -> Res<Value> {
 /// Sends a change and keeps the server's answer.
 async fn patch_profile(core: &Arc<Core>, acc: &Arc<Acct>, mut patch: ProfilePatch) -> Res {
     let b = need_backend(core)?;
-    let recent_on = patch.show_recent == Some(true);
+    let recent_on = patch.show_recent == Some(true) || patch.show_top == Some(true);
     if let Some(sec) = patch.sections.take() {
         let norm = glyph_core::config::normalize_profile_sections(&sec);
         let cfg = {
@@ -2184,6 +2254,9 @@ async fn patch_profile(core: &Arc<Core>, acc: &Arc<Acct>, mut patch: ProfilePatc
         if let Some(v) = patch.show_recent {
             s.show_recent = v;
         }
+        if let Some(v) = patch.show_top {
+            s.show_top = v;
+        }
         if let Some(v) = patch.playlists.clone() {
             s.playlists = v;
         }
@@ -2195,7 +2268,11 @@ async fn patch_profile(core: &Arc<Core>, acc: &Arc<Acct>, mut patch: ProfilePatc
         Ok(p) => {
             acc.g().settings = Some(p);
             if recent_on {
-                acc.g().recent_sent.clear();
+                {
+                    let mut g = acc.g();
+                    g.recent_sent.clear();
+                    g.top_sent.clear();
+                }
                 acc.profile_recent_changed();
             }
             Ok(())
@@ -2207,9 +2284,9 @@ async fn patch_profile(core: &Arc<Core>, acc: &Arc<Acct>, mut patch: ProfilePatc
     }
 }
 
-pub async fn profile_update(core: C<'_>, public: Option<bool>, show_recent: Option<bool>, playlists: Option<Vec<String>>, sections: Option<Vec<String>>) -> Res {
+pub async fn profile_update(core: C<'_>, public: Option<bool>, show_recent: Option<bool>, show_top: Option<bool>, playlists: Option<Vec<String>>, sections: Option<Vec<String>>) -> Res {
     let acc = need_acct(core)?;
-    patch_profile(core, &acc, ProfilePatch { public, show_recent, playlists, sections }).await
+    patch_profile(core, &acc, ProfilePatch { public, show_recent, show_top, playlists, sections }).await
 }
 
 async fn current_settings(core: &Arc<Core>, acc: &Arc<Acct>) -> Res<ProfileSettings> {

@@ -20,6 +20,10 @@ export const SYNC_KIND = {
   HIDDEN_SIDEBAR: "hidden_sidebar",
   HIDDEN_ARTIST: "hidden_artist",
   TASTE: "taste",
+  /** Taste signals from the apps (glyph_core::sync TASTE_*); the web reads them only. */
+  TASTE_TRACK: "taste_track",
+  TASTE_ARTIST: "taste_artist",
+  TASTE_VERSION: "taste_version",
   FEED_NEW_SEEN: "feed_new_seen",
   LYRICS_OFFSET: "lyrics_offset",
   SETTINGS: "settings",

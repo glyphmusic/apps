@@ -171,6 +171,7 @@ export const OPTIONS: [SettingsPage, number, string, string][] = [
   ["appearance", 0, "settings.visuals.intensity", "background hintergrund glow intensity intensität"],
   ["appearance", 0, "settings.visuals.ascii_covers", "ascii cover"],
   ["appearance", 0, "sp.appearance.startup", "startup start animation splash"],
+  ["appearance", 0, "sp.appearance.cover_color", "cover color farbe accent akzent glow miniplayer mini player mobile"],
   ["appearance", 0, "sp.appearance.mini", "mini player miniplayer card karte bar leiste"],
   ["appearance", 0, "sp.appearance.theme", "theme farbe color colour accent akzent farbschema orange blau blue green grün"],
   ["appearance", 0, "sp.appearance.ascii_fx", "ascii animation reveal einblenden skeleton laden loading shimmer"],

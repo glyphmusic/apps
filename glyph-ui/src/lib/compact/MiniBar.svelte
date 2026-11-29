@@ -3,43 +3,169 @@
   // title md medium / artist sm dim, like toggle + plain play icon,
   // and a 2 px progress line along the bottom. Swipe sideways to reveal &
   // skip to prev/next track, up (or tap) to open Now Playing.
+  import { onDestroy, untrack } from "svelte";
   import Cover from "../components/Cover.svelte";
   import SongTitle from "../components/SongTitle.svelte";
   import PlayGlyph from "../components/PlayGlyph.svelte";
   import ToggleButton from "../components/ToggleButton.svelte";
   import { app } from "../state.svelte";
   import { saveMenu } from "../pages/lists/actions";
-  import { press } from "../ui.svelte";
+  import { fx, press } from "../ui.svelte";
   import { rating, trackKey, type Track } from "../api/types";
   import { phone, drag, SWIPE_ACT } from "./cstate.svelte";
+  import { ensureCoverPalette, getCoverPalette, rgbCss } from "./cover-palette.svelte";
+  import { inferTrackSlideDir, makeSlideSnapshot, nextTrack, prevTrack, type TrackSlideSnapshot } from "./track-slide";
 
   type Slides = { prev: Track | null; cur: Track; next: Track | null };
+  type Frozen = Slides & { fromKey: string; fromIdx: number | null; doneAt: number; auto?: boolean; arrived?: boolean };
+  const MINI_ANIM_MS = 220;
+
   let sx = $state(0);
   let ow = $state(240);
   let settling = $state(false);
-  let frozen = $state<(Slides & { fromKey: string; doneAt: number }) | null>(null);
+  let frozen = $state<Frozen | null>(null);
+  let stripEl: HTMLElement | undefined = $state();
   let dirLock: "x" | "y" | null = null;
+  let dragging = false;
   let timer = 0;
+  let animRaf = 0;
+  let last: TrackSlideSnapshot | null = null;
 
   const cur = $derived(app.player.current!);
   const idx = $derived(app.queue.index);
-  const prev = $derived(idx != null && idx > 0 ? app.queue.items[idx - 1] ?? null : null);
-  const next = $derived(app.upNext[0]?.track ?? (app.player.repeat === "all" && app.queue.items.length > 1 ? app.queue.items[0] : null));
+  const prev = $derived(prevTrack(app.queue, app.player.repeat));
+  const next = $derived(nextTrack(app.upNext, app.queue, app.player.repeat));
   const frac = $derived(app.player.duration ? Math.min(1, app.position / app.player.duration) : 0);
   const viewPrev = $derived(frozen ? frozen.prev : prev);
   const viewCur = $derived(frozen ? frozen.cur : cur);
   const viewNext = $derived(frozen ? frozen.next : next);
   // Cross-fade while sliding: the current song fades out as the other fades in.
   const fade = $derived(Math.min(1, Math.abs(sx) / Math.max(120, ow)));
+  const useCoverColor = $derived(app.config.ui.np_cover_color !== false);
+  const coverPal = $derived(useCoverColor ? getCoverPalette(cur) : null);
+  $effect(() => {
+    if (!useCoverColor) return;
+    ensureCoverPalette(cur);
+    if (prev) ensureCoverPalette(prev);
+    if (next) ensureCoverPalette(next);
+  });
+  const miniTint = $derived.by(() => {
+    if (!coverPal) return "";
+    const dark = rgbCss(coverPal[0]);
+    const mid = rgbCss(coverPal[1]);
+    return `linear-gradient(105deg, rgba(${mid}, .34) 0%, rgba(${dark}, .42) 55%, rgba(${dark}, .24) 100%)`;
+  });
+  let tintSlots = $state<[string, string]>(["", ""]);
+  let tintSlot = $state<0 | 1>(0);
+  $effect(() => {
+    const bg = miniTint;
+    untrack(() => {
+      if (!bg) return;
+      if (!tintSlots[0] && !tintSlots[1]) {
+        tintSlots = [bg, ""];
+        tintSlot = 0;
+        return;
+      }
+      if (tintSlots[tintSlot] === bg) return;
+      const nextSlot: 0 | 1 = tintSlot === 0 ? 1 : 0;
+      const copy: [string, string] = [tintSlots[0], tintSlots[1]];
+      copy[nextSlot] = bg;
+      tintSlots = copy;
+      tintSlot = nextSlot;
+    });
+  });
+
+  function cancelAnim() {
+    if (animRaf) cancelAnimationFrame(animRaf);
+    animRaf = 0;
+    clearTimeout(timer);
+    timer = 0;
+  }
+
+  function startAutoSlide(oldCur: Track, incoming: Track, dir: -1 | 1) {
+    cancelAnim();
+    const w = Math.max(120, ow);
+    frozen = {
+      prev: dir === 1 ? incoming : null,
+      cur: oldCur,
+      next: dir === -1 ? incoming : null,
+      fromKey: trackKey(oldCur),
+      fromIdx: null,
+      doneAt: performance.now() + MINI_ANIM_MS,
+      auto: true,
+    };
+    settling = false;
+    sx = 0;
+    animRaf = requestAnimationFrame(() => {
+      animRaf = 0;
+      if (!frozen?.auto) return;
+      void stripEl?.offsetWidth;
+      settling = true;
+      sx = dir * w;
+      timer = window.setTimeout(() => {
+        timer = 0;
+        settling = false;
+        sx = 0;
+        frozen = null;
+      }, MINI_ANIM_MS + 30);
+    });
+  }
 
   $effect(() => {
-    const f = frozen;
-    if (!f) return;
-    if (trackKey(cur) !== f.fromKey) {
-      const wait = Math.max(0, f.doneAt - performance.now());
-      const t = setTimeout(() => { settling = false; sx = 0; frozen = null; }, wait);
-      return () => clearTimeout(t);
-    }
+    const c = cur;
+    const q = app.queue;
+    const p = prev;
+    const n = next;
+    const cKey = trackKey(c);
+    const qIdx = q.index;
+    const snap = makeSlideSnapshot(c, q, p, n);
+
+    untrack(() => {
+      if (!last) {
+        last = snap;
+        return;
+      }
+
+      const f = frozen;
+      if (f && !f.auto && !f.arrived && (cKey !== f.fromKey || qIdx !== f.fromIdx)) {
+        f.arrived = true;
+        last = snap;
+        cancelAnim();
+        const wait = Math.max(0, f.doneAt - performance.now());
+        timer = window.setTimeout(() => {
+          timer = 0;
+          settling = false;
+          sx = 0;
+          frozen = null;
+        }, wait);
+        return;
+      }
+
+      if (cKey !== last.curKey) {
+        const prevSnap = last;
+        last = snap;
+        const hidden = phone.npOpen && phone.npPull === 0;
+        const dir = !fx.reduce && !dragging && !hidden
+          ? inferTrackSlideDir(prevSnap, { curKey: cKey, idx: snap.idx, len: snap.len }, app.recentSkipDir())
+          : 0;
+        if (dir !== 0) {
+          startAutoSlide(prevSnap.cur, c, dir);
+        } else if (f) {
+          cancelAnim();
+          settling = false;
+          sx = 0;
+          frozen = null;
+        }
+        return;
+      }
+
+      if (snap.idx != null) last = snap;
+    });
+  });
+
+  onDestroy(() => {
+    cancelAnim();
+    phone.npRise = 0;
   });
 
   function move(dx: number, dy: number) {
@@ -49,7 +175,9 @@
       phone.npRise = Math.max(0, -dy);
       return;
     }
-    if (frozen) { clearTimeout(timer); frozen = null; }
+    dragging = true;
+    cancelAnim();
+    if (frozen) frozen = null;
     settling = false;
     const damp = (dx > 0 && !prev) || (dx < 0 && !next);
     sx = damp ? dx * 0.35 : dx;
@@ -58,25 +186,27 @@
   function end(dx: number, dy: number, vx: number, vy: number) {
     const lock = dirLock;
     dirLock = null;
-    if (lock === "x" || Math.abs(dx) > Math.abs(dy)) {
+    dragging = false;
+    if (lock === "x" || (lock === null && Math.abs(dx) > Math.abs(dy))) {
+      phone.npRise = 0;
       const goNext = !!next && (dx <= -SWIPE_ACT || (vx < -0.4 && dx < -18));
       const goPrev = !!prev && (dx >= SWIPE_ACT || (vx > 0.4 && dx > 18));
       if (goNext || goPrev) {
         const w = Math.max(120, ow);
-        frozen = { prev, cur, next, fromKey: trackKey(cur), doneAt: performance.now() + 200 };
-        settling = true;
+        const ms = fx.reduce ? 0 : MINI_ANIM_MS;
+        cancelAnim();
+        frozen = { prev, cur, next, fromKey: trackKey(cur), fromIdx: idx, doneAt: performance.now() + ms };
+        settling = !fx.reduce;
         sx = goNext ? -w : w;
-        clearTimeout(timer);
-        timer = window.setTimeout(() => { settling = false; sx = 0; frozen = null; }, 650);
+        timer = window.setTimeout(() => { timer = 0; settling = false; sx = 0; frozen = null; }, 650);
         if (goNext) app.next();
-        else if (idx != null && idx > 0) app.queueJump(idx - 1);
-        else app.previous();
+        else app.previousSong();
         return;
       }
-      settling = true;
+      cancelAnim();
+      settling = !fx.reduce;
       sx = 0;
-      clearTimeout(timer);
-      timer = window.setTimeout(() => (settling = false), 220);
+      if (!fx.reduce) timer = window.setTimeout(() => { timer = 0; settling = false; }, MINI_ANIM_MS + 20);
     } else if (dy < -SWIPE_ACT * 0.5 || (vy < -0.35 && dy < -14)) {
       phone.npOpen = true;
       phone.npRise = 0;
@@ -98,8 +228,12 @@
 
 <div class="mini" data-part="mini-bar" role="group" use:drag={{ axis: "any", move, end }}
   oncontextmenu={(e) => { e.preventDefault(); e.stopPropagation(); app.openCtx({ x: e.clientX, y: e.clientY, track: cur }); }}>
+  <span class="tint" style:opacity={miniTint ? 1 : 0}>
+    <i class="tint-l" class:on={tintSlot === 0 && !!tintSlots[0]} class:instant={fx.reduce} style:background={tintSlots[0]}></i>
+    <i class="tint-l" class:on={tintSlot === 1 && !!tintSlots[1]} class:instant={fx.reduce} style:background={tintSlots[1]}></i>
+  </span>
   <button class="open" bind:clientWidth={ow} onclick={() => (phone.npOpen = true)}>
-    <span class="strip" class:settling style:transform="translateX({sx}px)">
+    <span class="strip" bind:this={stripEl} class:settling style:transform="translateX({sx}px)">
       {#if viewPrev}{@render slide(viewPrev, "-100%", sx > 0 ? fade : 0)}{/if}
       {@render slide(viewCur, "0", 1 - fade)}
       {#if viewNext}{@render slide(viewNext, "100%", sx < 0 ? fade : 0)}{/if}
@@ -116,18 +250,22 @@
 
 <style>
   .mini { position: relative; height: 64px; padding: 0 8px; display: flex; align-items: center; gap: 8px; border-radius: 12px; background: #141414; overflow: hidden; touch-action: none; transition: transform .16s var(--ease); }
-  .open { flex: 1; min-width: 0; height: 100%; position: relative; overflow: hidden; text-align: left; }
-  .strip { position: relative; display: block; width: 100%; height: 100%; }
-  .strip.settling { transition: transform .2s var(--ease); }
-  .strip.settling .in { transition: opacity .2s var(--ease); }
+  .tint { position: absolute; inset: 0; pointer-events: none; transition: opacity .35s ease-out; }
+  .tint-l { position: absolute; inset: 0; opacity: 0; transition: opacity .48s ease-out; will-change: opacity; }
+  .tint-l.on { opacity: 1; }
+  .tint-l.instant { transition: none; }
+  .open { position: relative; z-index: 1; flex: 1; min-width: 0; height: 100%; overflow: hidden; text-align: left; }
+  .strip { position: relative; display: block; width: 100%; height: 100%; will-change: transform; }
+  .strip.settling { transition: transform .22s var(--ease); }
+  .strip.settling .in { transition: opacity .22s var(--ease); }
   .in { position: absolute; inset: 0; display: flex; align-items: center; gap: 12px; padding-right: 8px; min-width: 0; }
   .tx { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
   .t { font-size: var(--md); font-weight: 500; min-width: 0; }
   .a { font-size: var(--sm); color: var(--dim); }
-  .acts { flex: none; display: flex; align-items: center; gap: 2px; }
+  .acts { position: relative; z-index: 1; flex: none; display: flex; align-items: center; gap: 2px; }
   .play { flex: none; width: 40px; height: 44px; display: grid; place-items: center; }
   .play i { display: grid; place-items: center; }
   .play:global(.pressing) i { animation: press .25s var(--ease); }
-  .prog { position: absolute; left: 8px; right: 8px; bottom: 0; height: 2px; border-radius: 1px; background: rgba(255, 255, 255, .12); }
+  .prog { position: absolute; z-index: 1; left: 8px; right: 8px; bottom: 0; height: 2px; border-radius: 1px; background: rgba(255, 255, 255, .12); }
   .prog i { display: block; height: 100%; border-radius: inherit; background: #fff; }
 </style>

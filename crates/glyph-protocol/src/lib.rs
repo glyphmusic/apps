@@ -18,7 +18,8 @@ pub use taste::{
     OnboardingCatalogResponse, RecommendedTrack, SessionEventContext, SessionEventOutcome,
     SessionEventSignal, TasteArtistSignal, TasteCollabRequest, TasteCollabResponse, TastePurpose,
     TasteRecommendRequest, TasteRecommendResponse, TasteSeedTrack, TasteSessionContext,
-    TasteTagSignal, TasteTagsRequest, TasteTagsResponse,
+    TasteTagSignal, TasteTagsRequest, TasteTagsResponse, MixTheme, TasteThemeRequest,
+    TasteThemeResponse,
 };
 pub use trust::{cover_cache_allowed, valid_video_id, VideoId};
 
@@ -342,6 +343,9 @@ pub mod capability {
     /// Full server-side intent-aware music taste & recommendation engine
     /// (`/v1/taste/recommend` for Home feeds, Daily Mixes, and Radio).
     pub const TASTE_ENGINE: &str = "taste_engine";
+    /// Shared, server-cached songs for a searched theme plus an optional
+    /// personal theme mix (`/v1/taste/theme`).
+    pub const TASTE_THEME: &str = "taste_theme";
     /// Batch artist verification and portrait lookup (`/v1/artists/meta`).
     pub const ARTISTS_META: &str = "artists_meta";
 }
@@ -780,13 +784,16 @@ pub struct DevicePatch {
 // until the owner makes it public (server: `accounts/profile.rs`).
 
 /// Default order of sections on a user profile.
-pub const PROFILE_SECTIONS: &[&str] = &["playlists", "recent"];
+pub const PROFILE_SECTIONS: &[&str] = &["playlists", "top", "recent"];
 
 /// `GET|PATCH /v1/profile`: the owner's settings.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct ProfileSettings {
     pub public: bool,
     pub show_recent: bool,
+    /// Most played songs are shown (older servers leave it out: off).
+    #[serde(default)]
+    pub show_top: bool,
     /// Ids of the playlists shown on the profile.
     #[serde(default)]
     pub playlists: Vec<String>,
@@ -808,6 +815,8 @@ pub struct ProfilePatch {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub show_recent: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub show_top: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub playlists: Option<Vec<String>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sections: Option<Vec<String>>,
@@ -818,6 +827,10 @@ pub struct ProfilePatch {
 pub struct ProfileRecent {
     pub tracks: Vec<Track>,
 }
+
+/// `PUT /v1/profile/top`: most played songs, most first (at most 20 kept).
+/// Same body as [`ProfileRecent`].
+pub type ProfileTop = ProfileRecent;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ProfilePlaylist {
@@ -849,7 +862,10 @@ pub struct PublicProfile {
     pub playlists: Vec<ProfilePlaylist>,
     #[serde(default)]
     pub recent: Vec<Track>,
-    /// Order of profile sections (`playlists`, `recent`).
+    /// Most played songs, most first (empty unless the owner shows them).
+    #[serde(default)]
+    pub top: Vec<Track>,
+    /// Order of profile sections (`playlists`, `top`, `recent`).
     #[serde(default)]
     pub sections: Vec<String>,
 }
@@ -1379,7 +1395,7 @@ pub mod mcp {
                             "type": "object",
                             "properties": {
                                 "glyph_links": { "type": "boolean" },
-                                "profile_sections": { "type": "array", "items": { "type": "string", "enum": ["playlists", "recent"] } }
+                                "profile_sections": { "type": "array", "items": { "type": "string", "enum": ["playlists", "top", "recent"] } }
                             }
                         },
                         "integrations": {
@@ -1572,6 +1588,32 @@ pub mod mcp {
         pub fn tools(&self) -> Vec<serde_json::Value> {
             tools().into_iter().filter(|t| t["name"].as_str().is_some_and(|n| self.allows(n))).collect()
         }
+
+        /// Takes the areas a JSON object names (`{"library": "write"}`) and
+        /// keeps the rest, so an app that does not know an area (the web
+        /// player has no plugins) never resets it.
+        pub fn merge_json(&mut self, v: &serde_json::Value) {
+            for (area, key) in [
+                (Area::Playback, "playback"),
+                (Area::Library, "library"),
+                (Area::Settings, "settings"),
+                (Area::Stats, "stats"),
+                (Area::Plugins, "plugins"),
+            ] {
+                if let Some(a) = v.get(key).and_then(|x| serde_json::from_value::<Access>(x.clone()).ok()) {
+                    self.set(area, a);
+                }
+            }
+        }
+    }
+
+    /// `GET /v1/mcp/access`: what assistants may do, saved on the server for
+    /// the account (`None` until an app in server mode saved it). The server
+    /// checks every relayed call against it; `PUT /v1/mcp/access` changes it
+    /// (only the areas the body names).
+    #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+    pub struct AccessState {
+        pub access: Option<Permissions>,
     }
 
     /// The tool definitions named in an app's [`LIST_TOOLS`] answer, taken

@@ -3,7 +3,10 @@
   // and ticks songs for it. Suggestions come from the step before (picked
   // songs, songs of picked artists) and the starter catalog; a search adds
   // anything else. The playlist is made when the tour ends (Onboarding.svelte),
-  // so going back and forth never makes two.
+  // so going back and forth never makes two. Looks like the taste step: the
+  // cover is a mosaic of the first four picked songs (like playlists in the
+  // library), the name shows a pencil so it reads as editable, ticks are
+  // filled circles (no outlines), and the list fades out at the bottom.
   import { onMount } from "svelte";
   import { backend } from "../../api/backend";
   import { t, tf } from "../../i18n.svelte";
@@ -34,6 +37,7 @@
 
   const norm = (s: string) => s.trim().toLowerCase();
   const pickedKeys = $derived(new Set(picked.map(trackKey)));
+  const CS = $derived(touch ? 52 : 48);
 
   /** Picked songs first, then songs of picked artists, then the rest of the catalog. */
   const suggestions = $derived.by(() => {
@@ -93,17 +97,23 @@
 
 <div class="fp" class:touch>
   <label class="name">
-    <span class="cover" aria-hidden="true">
-      {#if picked[0]}<Cover track={picked[0]} size={touch ? 44 : 40} radius={6} />{:else}<Icon name="list-music" size={18} color="rgba(255,255,255,.6)" />{/if}
+    <span class="cover" style:width="{CS}px" style:height="{CS}px" aria-hidden="true">
+      {#if picked.length >= 4}
+        <span class="mosaic">{#each picked.slice(0, 4) as tr (trackKey(tr))}<Cover track={tr} size={CS / 2} radius={0} />{/each}</span>
+      {:else if picked[0]}<Cover track={picked[0]} size={CS} radius={8} />
+      {:else}<Icon name="list-music" size={20} color="rgba(255,255,255,.6)" />{/if}
     </span>
     <span class="nm">
-      <input bind:value={name} placeholder={t("onboarding.playlist.name_ph")} maxlength="80" aria-label={t("onboarding.playlist.name_ph")} />
-      <span class="ct mono" class:on={picked.length > 0}>{tf("common.n_songs", { n: picked.length })}</span>
+      <span class="nline">
+        <input bind:value={name} placeholder={t("onboarding.playlist.name_ph")} maxlength="80" aria-label={t("onboarding.playlist.name_ph")} />
+        <Icon name="pencil" size={13} color="rgba(255,255,255,.4)" />
+      </span>
+      <span class="ct" class:on={picked.length > 0}>{tf("common.n_songs", { n: picked.length })}</span>
     </span>
   </label>
 
   <div class="search">
-    <Icon name="search" size={15} color="rgba(255,255,255,.5)" />
+    <Icon name="search" size={14} color="var(--dim)" />
     <input bind:value={query} oninput={onInput} placeholder={t("onboarding.playlist.search")} aria-label={t("onboarding.playlist.search")} />
     {#if searching}<span class="spin" aria-hidden="true"></span>{/if}
   </div>
@@ -112,7 +122,7 @@
     {#each rows as tr (trackKey(tr))}
       {@const on = pickedKeys.has(trackKey(tr))}
       <button class="row" class:on aria-pressed={on} onclick={() => toggle(tr)}>
-        <Cover track={tr} size={touch ? 40 : 34} radius={5} />
+        <Cover track={tr} size={touch ? 42 : 38} radius={6} />
         <span class="tx">
           <span class="t trunc">{tr.title}</span>
           <span class="a trunc">{tr.artist}</span>
@@ -126,32 +136,42 @@
 </div>
 
 <style>
-  .fp { width: 100%; height: 100%; padding: 12px; display: flex; flex-direction: column; gap: 8px; font-family: var(--font); }
-  .name { flex: none; display: flex; align-items: center; gap: 10px; padding: 6px 8px; border-radius: 12px; background: rgba(255, 255, 255, .05); cursor: text; }
-  .cover { flex: none; width: 40px; height: 40px; border-radius: 6px; display: grid; place-items: center; background: rgba(255, 255, 255, .06); overflow: hidden; }
-  .touch .cover { width: 44px; height: 44px; }
-  .nm { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
-  .nm input { width: 100%; font: 600 16px var(--font); color: #fff; background: none; border: 0; outline: 0; padding: 0; }
+  .fp { width: 100%; height: 100%; padding: 12px; display: flex; flex-direction: column; gap: 10px; font-family: var(--font); }
+  .name { flex: none; display: flex; align-items: center; gap: 12px; padding: 8px; border-radius: 12px; background: rgba(255, 255, 255, .045); cursor: text; transition: background-color .14s ease-out; }
+  .name:hover, .name:focus-within { background: rgba(255, 255, 255, .07); }
+  .cover { flex: none; border-radius: 8px; display: grid; place-items: center; background: rgba(255, 255, 255, .06); overflow: hidden; }
+  .mosaic { display: grid; grid-template-columns: 1fr 1fr; width: 100%; height: 100%; }
+  .nm { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+  .nline { display: flex; align-items: center; gap: 8px; }
+  .nm input { flex: 1; min-width: 0; font: 600 16px var(--font); color: #fff; background: none; border: 0; outline: 0; padding: 0; }
   .nm input::placeholder { color: rgba(255, 255, 255, .45); }
-  .ct { font-size: 11px; color: rgba(255, 255, 255, .45); transition: color .15s; }
-  .ct.on { color: var(--accent); }
-  .search { flex: none; height: 36px; padding: 0 10px; display: flex; align-items: center; gap: 8px; border-radius: 10px; background: rgba(255, 255, 255, .05); }
+  .ct { font-size: 11.5px; color: var(--dim); transition: color .15s; }
+  .ct.on { color: var(--accent); font-weight: 500; }
+  .search { flex: none; height: 34px; padding: 0 10px; display: flex; align-items: center; gap: 7px; border-radius: 9px; background: rgba(255, 255, 255, .07); }
   .touch .search { height: 42px; }
-  .search input { flex: 1; min-width: 0; font: 400 13.5px var(--font); color: #fff; background: none; border: 0; outline: 0; }
-  .search input::placeholder { color: rgba(255, 255, 255, .45); }
+  .search input { flex: 1; min-width: 0; font: 400 13px var(--font); color: var(--text); background: none; border: 0; outline: 0; }
+  .search input::placeholder { color: var(--faint); }
   .spin { width: 12px; height: 12px; border-radius: 50%; border: 2px solid rgba(255, 255, 255, .2); border-top-color: var(--accent); animation: spin .8s linear infinite; }
   @keyframes spin { to { transform: rotate(360deg); } }
-  .list { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 2px; margin: 0 -4px; padding: 0 4px; }
-  .row { flex: none; display: flex; align-items: center; gap: 10px; padding: 5px 8px 5px 5px; border-radius: 9px; text-align: left; transition: background-color .12s; }
+  .list {
+    flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 2px;
+    margin: 0 -4px; padding: 0 4px 18px; scrollbar-width: none;
+    mask-image: linear-gradient(180deg, #000 calc(100% - 28px), transparent);
+  }
+  .list::-webkit-scrollbar { display: none; }
+  .row { flex: none; display: flex; align-items: center; gap: 11px; padding: 5px 8px 5px 5px; border-radius: 10px; text-align: left; transition: background-color .14s ease-out; }
   .row:hover { background: rgba(255, 255, 255, .05); }
-  .row.on { background: color-mix(in srgb, var(--accent) 12%, transparent); }
-  .tx { flex: 1; min-width: 0; display: flex; flex-direction: column; }
-  .t { font-size: 13.5px; font-weight: 500; color: #fff; }
-  .a { font-size: 12px; color: rgba(255, 255, 255, .55); }
+  .row.on { background: color-mix(in srgb, var(--accent) 14%, transparent); }
+  .row:active { transform: scale(.99); }
+  .tx { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+  .t { font-size: 13px; font-weight: 500; color: rgba(255, 255, 255, .86); }
+  .row.on .t { color: #fff; font-weight: 600; }
+  .a { font-size: 11.5px; color: var(--dim); }
   .touch .t { font-size: 15px; }
   .touch .a { font-size: 13px; }
-  .mark { flex: none; width: 24px; height: 24px; border-radius: 12px; display: grid; place-items: center; border: 1.5px solid rgba(255, 255, 255, .3); transition: background-color .15s, border-color .15s; }
-  .mark.on { background: var(--accent); border-color: var(--accent); animation: pop .22s var(--ease); }
+  .mark { flex: none; width: 24px; height: 24px; border-radius: 12px; display: grid; place-items: center; background: rgba(255, 255, 255, .08); transition: background-color .15s; }
+  .row:hover .mark:not(.on) { background: rgba(255, 255, 255, .14); }
+  .mark.on { background: var(--accent); animation: pop .22s var(--ease); }
   @keyframes pop { from { transform: scale(.7); } 60% { transform: scale(1.15); } to { transform: none; } }
   .empty { padding: 18px 8px; font-size: 13px; color: rgba(255, 255, 255, .5); text-align: center; }
 </style>

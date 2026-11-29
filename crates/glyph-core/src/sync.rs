@@ -7,7 +7,9 @@
 //! new agreement, so a round never echoes its own changes back.
 //!
 //! Synced: liked songs, playlists (incl. their picture), followed and hidden
-//! artists, saved albums, recent searches and which songs are downloaded.
+//! artists, saved albums, recent searches, which songs are downloaded and,
+//! with the server Taste Engine, the Taste Profile (local-only Taste holds it
+//! back and pushes it when switched back).
 
 use crate::library::{FollowedArtist, Library, ListKey, Playlist, SearchItem, SEARCH_HISTORY_LIMIT};
 use crate::paths;
@@ -143,11 +145,178 @@ pub struct Snapshot {
     pub items: Vec<(Key, Value)>,
     /// Playlist pictures by SHA-256, for uploading.
     pub cover_files: BTreeMap<String, PathBuf>,
+    /// Taste data stays on this device for now (Taste is local-only): it is
+    /// neither pushed nor deleted on the account. Switching back to the
+    /// server Taste Engine pushes whatever changed here meanwhile.
+    pub hold_taste: bool,
 }
 
 impl Snapshot {
     fn map(&self) -> BTreeMap<&Key, &Value> {
         self.items.iter().map(|(k, v)| (k, v)).collect()
+    }
+
+    /// Keeps taste items off the account when `hold` (local-only Taste).
+    pub fn hold_taste_if(mut self, hold: bool) -> Self {
+        if hold {
+            self.items.retain(|(key, _)| !is_taste_kind(&key.0));
+            self.hold_taste = true;
+        }
+        self
+    }
+}
+
+/// Taste Profile data synced with the account (server Taste Engine).
+pub const TASTE_TRACK: &str = "taste_track";
+pub const TASTE_ARTIST: &str = "taste_artist";
+pub const TASTE_VERSION: &str = "taste_version";
+/// Single values (key = field name): onboarding picks, feedback, dislikes.
+pub const TASTE: &str = "taste";
+
+pub fn is_taste_kind(kind: &str) -> bool {
+    matches!(kind, TASTE_TRACK | TASTE_ARTIST | TASTE_VERSION | TASTE)
+}
+
+fn taste_items(t: &crate::taste::TasteData, push: &mut impl FnMut(Key, Value)) {
+    for (id, s) in &t.track_signals {
+        push(k(TASTE_TRACK, id), serde_json::to_value(s).unwrap_or_default());
+    }
+    for (id, s) in &t.artist_signals {
+        push(k(TASTE_ARTIST, id), serde_json::to_value(s).unwrap_or_default());
+    }
+    for (id, s) in &t.version_signals {
+        push(k(TASTE_VERSION, id), serde_json::to_value(s).unwrap_or_default());
+    }
+    for (name, value) in [
+        ("onboarding_artists", serde_json::to_value(&t.onboarding_artists)),
+        ("onboarding_tracks", serde_json::to_value(&t.onboarding_tracks)),
+        ("onboarding_genres", serde_json::to_value(&t.onboarding_genres)),
+        ("disliked_tracks", serde_json::to_value(&t.disliked_tracks)),
+        ("tag_feedback", serde_json::to_value(&t.tag_feedback)),
+        ("version_feedback", serde_json::to_value(&t.version_feedback)),
+        ("session_pairs", serde_json::to_value(&t.session_pairs)),
+    ] {
+        let value = value.unwrap_or_default();
+        if value.as_array().is_some_and(|v| !v.is_empty()) || value.as_object().is_some_and(|v| !v.is_empty()) {
+            push(k(TASTE, name), value);
+        }
+    }
+    if t.onboarding_done {
+        push(k(TASTE, "onboarding_done"), Value::Bool(true));
+    }
+}
+
+/// Applies one remote taste item; false for an unknown key.
+fn apply_taste(t: &mut crate::taste::TasteData, kind: &str, key: &str, value: Option<&Value>) -> bool {
+    fn val<T: serde::de::DeserializeOwned + Default>(v: Option<&Value>) -> T {
+        v.and_then(|v| serde_json::from_value(v.clone()).ok()).unwrap_or_default()
+    }
+    macro_rules! entry {
+        ($map:ident) => {
+            match value.and_then(|v| serde_json::from_value(v.clone()).ok()) {
+                Some(s) => { t.$map.insert(key.to_string(), s); }
+                None => { t.$map.remove(key); }
+            }
+        };
+    }
+    match (kind, key) {
+        (TASTE_TRACK, _) => entry!(track_signals),
+        (TASTE_ARTIST, _) => entry!(artist_signals),
+        (TASTE_VERSION, _) => entry!(version_signals),
+        (TASTE, "onboarding_artists") => t.onboarding_artists = val(value),
+        (TASTE, "onboarding_tracks") => t.onboarding_tracks = val(value),
+        (TASTE, "onboarding_genres") => t.onboarding_genres = val(value),
+        (TASTE, "disliked_tracks") => t.disliked_tracks = val(value),
+        (TASTE, "tag_feedback") => t.tag_feedback = val(value),
+        (TASTE, "version_feedback") => t.version_feedback = val(value),
+        (TASTE, "session_pairs") => t.session_pairs = val(value),
+        (TASTE, "onboarding_done") => t.onboarding_done = val::<bool>(value),
+        _ => return false,
+    }
+    true
+}
+
+/// The Taste Profile as a file (Settings / Taste page export).
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct TasteExport {
+    pub glyph_taste: u32,
+    pub items: Vec<TasteExportItem>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct TasteExportItem {
+    pub kind: String,
+    pub key: String,
+    pub value: Value,
+}
+
+pub fn export_taste(t: &crate::taste::TasteData) -> TasteExport {
+    let mut items = Vec::new();
+    taste_items(t, &mut |(kind, key), value| items.push(TasteExportItem { kind, key, value }));
+    TasteExport { glyph_taste: 1, items }
+}
+
+/// Reads a Taste file: either [`export_taste`] output or a whole account
+/// export (`GET /v1/sync/export`, plain items). Merges into `t`; returns how
+/// many entries were taken. Readable taste items only (encrypted ones are
+/// skipped).
+pub fn import_taste(t: &mut crate::taste::TasteData, file: &Value) -> usize {
+    let Some(items) = file["items"].as_array() else { return 0 };
+    let mut n = 0;
+    for i in items {
+        let (Some(kind), Some(key)) = (i["kind"].as_str(), i["key"].as_str()) else { continue };
+        if !is_taste_kind(kind) || i["deleted"].as_bool() == Some(true) {
+            continue;
+        }
+        let Some(value) = i.get("value").filter(|v| !v.is_null()) else { continue };
+        let value = merge_import(t, kind, key, value.clone());
+        if apply_taste(t, kind, key, Some(&value)) {
+            n += 1;
+        }
+    }
+    n
+}
+
+/// Importing adds to what is here: counters keep the larger number, lists
+/// and maps keep both sides.
+fn merge_import(t: &crate::taste::TasteData, kind: &str, key: &str, value: Value) -> Value {
+    fn max_numbers(here: &Value, new: &mut Value) {
+        let (Some(h), Some(n)) = (here.as_object(), new.as_object_mut()) else { return };
+        for (k, hv) in h {
+            match (hv.as_f64(), n.get(k).and_then(Value::as_f64)) {
+                (Some(a), Some(b)) if a > b => { n.insert(k.clone(), hv.clone()); }
+                (Some(_), None) => { n.insert(k.clone(), hv.clone()); }
+                _ => {}
+            }
+        }
+    }
+    let here = match kind {
+        TASTE_TRACK => t.track_signals.get(key).and_then(|s| serde_json::to_value(s).ok()),
+        TASTE_ARTIST => t.artist_signals.get(key).and_then(|s| serde_json::to_value(s).ok()),
+        TASTE_VERSION => t.version_signals.get(key).and_then(|s| serde_json::to_value(s).ok()),
+        _ => {
+            let mut cur = None;
+            taste_items(t, &mut |(_, k), v| if k == key { cur = Some(v) });
+            cur
+        }
+    };
+    let Some(here) = here else { return value };
+    match (&here, value) {
+        (Value::Object(h), Value::Object(mut n)) if kind == TASTE => {
+            for (k, v) in h { n.entry(k.clone()).or_insert_with(|| v.clone()); }
+            Value::Object(n)
+        }
+        (Value::Object(_), mut v @ Value::Object(_)) => {
+            max_numbers(&here, &mut v);
+            v
+        }
+        (Value::Array(h), Value::Array(n)) => {
+            let mut joined = h.clone();
+            for v in n { if !joined.contains(&v) { joined.push(v); } }
+            Value::Array(joined)
+        }
+        (Value::Bool(true), _) => Value::Bool(true),
+        (_, v) => v,
     }
 }
 
@@ -256,6 +425,7 @@ pub fn snapshot(lib: &Library, downloads: &[Track]) -> Snapshot {
             push(k(PREFERENCE, name), value);
         }
     }
+    taste_items(&lib.taste, &mut push);
     s
 }
 
@@ -380,6 +550,10 @@ impl SyncState {
             if liked_cleared && key.0 == kind::LIKED {
                 continue;
             }
+            // Held taste data is not here on purpose: never delete it.
+            if snap.hold_taste && is_taste_kind(&key.0) {
+                continue;
+            }
             if h != DELETED && !map.contains_key(&key) {
                 let rev = if key.0 == kind::PLAYLIST { self.known_playlist_revs.get(&key.1).copied().unwrap_or(0) } else { 0 };
                 out.push(SyncItem { kind: key.0, key: key.1, value: None, updated_at: now, deleted: true, rev });
@@ -444,6 +618,18 @@ impl SyncState {
                     self.known_playlists.remove(&key.1);
                 }
             }
+        }
+    }
+
+    /// True when `value` (None = deleted) already matches the last agreed value
+    /// for `key` (e.g. a server echo of this device's own earlier push).
+    pub fn matches_known(&self, key: &Key, value: Option<&Value>) -> bool {
+        let Some(known) = self.known.get(&joined(key)) else {
+            return false;
+        };
+        match value {
+            Some(v) => known == &hash(v),
+            None => known == DELETED,
         }
     }
 
@@ -779,6 +965,11 @@ pub fn apply(lib: &mut Library, state: &mut SyncState, items: &[SyncItem], downl
                     continue;
                 }
             }
+            taste if is_taste_kind(taste) => {
+                if !apply_taste(&mut lib.taste, taste, &i.key, if gone { None } else { i.value.as_ref() }) {
+                    continue;
+                }
+            }
             // Kinds from newer app versions are left alone.
             _ => continue,
         }
@@ -810,9 +1001,13 @@ pub fn merge_guest(target: &mut Library, guest: &Library) {
     let items: Vec<_> = SyncState::default()
         .changes(&snap, target.liked_cleared_at.saturating_add(1))
         .into_iter()
-        .filter(|i| i.kind != kind::LIKED_CLEAR)
+        .filter(|i| i.kind != kind::LIKED_CLEAR && !is_taste_kind(&i.kind))
         .collect();
     apply(target, &mut SyncState::default(), &items, &[]);
+    // Taste counters keep the larger side instead of replacing the account's.
+    if let Ok(file) = serde_json::to_value(export_taste(&guest.taste)) {
+        import_taste(&mut target.taste, &file);
+    }
     // A merge keeps both sets of personal list choices.
     for item in previous.pinned { if !target.pinned.contains(&item) { target.pinned.push(item); } }
     for folder in previous.folders { if target.folder(&folder.id).is_none() { target.folders.push(folder); } }
@@ -1024,6 +1219,68 @@ mod tests {
         assert!(lib.is_liked(&alias));
     }
 
+    fn plays(lib: &Library, artist: &str) -> u32 {
+        lib.taste.artist_signals.get(artist).map_or(0, |s| s.plays)
+    }
+
+    fn set_plays(lib: &mut Library, artist: &str, n: u32) {
+        lib.taste.artist_signals.entry(artist.into()).or_default().plays = n;
+    }
+
+    #[test]
+    fn taste_syncs_in_server_mode_and_waits_while_local_only() {
+        let mut srv = Server::default();
+        let (mut a, mut sa) = (Library::default(), SyncState::default());
+        let (mut b, mut sb) = (Library::default(), SyncState::default());
+        set_plays(&mut a, "artist", 3);
+        a.taste.tag_feedback.insert("jazz".into(), 1);
+        round(&mut srv, &mut a, &mut sa, 10);
+        round(&mut srv, &mut b, &mut sb, 11);
+        assert_eq!(plays(&b, "artist"), 3);
+        assert_eq!(b.taste.tag_feedback.get("jazz"), Some(&1));
+
+        // Local-only: changes and removals stay here.
+        set_plays(&mut a, "artist", 9);
+        a.taste.tag_feedback.clear();
+        round_held(&mut srv, &mut a, &mut sa, 20, true);
+        round(&mut srv, &mut b, &mut sb, 21);
+        assert_eq!(plays(&b, "artist"), 3);
+        assert_eq!(b.taste.tag_feedback.get("jazz"), Some(&1));
+        assert_eq!(plays(&a, "artist"), 9);
+
+        // Back on the server: what changed here goes up.
+        round(&mut srv, &mut a, &mut sa, 30);
+        round(&mut srv, &mut b, &mut sb, 31);
+        assert_eq!(plays(&b, "artist"), 9);
+        assert!(b.taste.tag_feedback.is_empty());
+    }
+
+    #[test]
+    fn taste_file_round_trips_and_merges() {
+        let mut lib = Library::default();
+        set_plays(&mut lib, "artist", 5);
+        lib.taste.onboarding_genres = vec!["Rock".into()];
+        lib.taste.onboarding_done = true;
+        let file = serde_json::to_value(export_taste(&lib.taste)).unwrap();
+
+        let mut other = Library::default();
+        set_plays(&mut other, "artist", 8);
+        other.taste.onboarding_genres = vec!["Jazz".into()];
+        assert!(import_taste(&mut other.taste, &file) > 0);
+        assert_eq!(plays(&other, "artist"), 8);
+        assert_eq!(other.taste.onboarding_genres, vec!["Jazz".to_string(), "Rock".to_string()]);
+        assert!(other.taste.onboarding_done);
+
+        // A whole account export (`/v1/sync/export`) works too.
+        let export = serde_json::json!({ "account": {}, "items": [
+            { "kind": "taste_artist", "key": "new", "value": { "plays": 2 }, "updated_at": 1, "deleted": false, "rev": 1 },
+            { "kind": "liked", "key": "x", "value": {}, "updated_at": 1, "deleted": false, "rev": 2 },
+        ] });
+        assert_eq!(import_taste(&mut other.taste, &export), 1);
+        assert_eq!(plays(&other, "new"), 2);
+        assert_eq!(import_taste(&mut other.taste, &serde_json::json!({ "x": 1 })), 0);
+    }
+
     fn test_track(title: &str, artist: &str) -> Track {
         crate::dedupe::test_track(ProviderId::Audius, &title.to_lowercase(), title, artist, Some(200))
     }
@@ -1063,7 +1320,11 @@ mod tests {
     }
 
     fn round(srv: &mut Server, lib: &mut Library, st: &mut SyncState, now: u64) -> Applied {
-        let snap = snapshot(lib, &[]);
+        round_held(srv, lib, st, now, false)
+    }
+
+    fn round_held(srv: &mut Server, lib: &mut Library, st: &mut SyncState, now: u64, hold: bool) -> Applied {
+        let snap = snapshot(lib, &[]).hold_taste_if(hold);
         let ch = st.changes(&snap, now);
         let ok = srv.push(&ch);
         st.mark_pushed(&ok);

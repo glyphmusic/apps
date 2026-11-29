@@ -1,6 +1,7 @@
 <script lang="ts" module>
   import { backend as getBackend } from "../api/backend";
   import { trackKey as keyOfTrack, type Track as TrackItem } from "../api/types";
+  import { netDown as offlineNow } from "../net.svelte";
 
   // Songs without an album look it up once they show (one or two at a time).
   // The core remembers every answer on disk (album_names.rs), so the next
@@ -28,6 +29,8 @@
         if (next.signal.aborted) continue;
         const k = keyOfTrack(next.track);
         if (attemptedAlbums.has(k) || next.track.album?.trim()) continue;
+        // Offline: asked again once the row shows with a connection.
+        if (offlineNow()) continue;
         attemptedAlbums.add(k);
         if (attemptedAlbums.size > 4000) attemptedAlbums.clear();
         try {
@@ -65,6 +68,7 @@
   import { tip } from "../ui.svelte";
   import { t, tf } from "../i18n.svelte";
   import { backend } from "../api/backend";
+  import { net, netDown, checkOffline } from "../net.svelte";
   let {
     tracks, index, fromIndex, from = null, album = true, context, selected = false, draggable = false, ondragstart, number, picking = false, picked = false, onpick, lifted = false,
   }: {
@@ -78,8 +82,12 @@
   const tr = $derived(tracks[index]);
   const playing = $derived(app.isCurrent(tr));
   const liked = $derived(app.isLiked(tr));
-  const blocked = $derived(!app.allowed(tr));
   const key = $derived(trackKey(tr));
+  // No internet: only songs saved on the device (or still in the play cache) can play.
+  const saved = $derived(app.isDownloaded(tr) || net.keys.has(key));
+  const unreachable = $derived(netDown() && !saved);
+  $effect(() => { if (netDown() && !app.isDownloaded(tr)) checkOffline(tr); });
+  const blocked = $derived(!app.allowed(tr) || unreachable);
   const dl = $derived(key in app.downloading ? "busy" : app.isDownloaded(tr) ? "done" : "none");
   // ui/lists/rows.rs download_tip_one: the phase and, while bytes flow, how far it is.
   const dlTip = $derived.by(() => {
@@ -91,13 +99,13 @@
   // ui/ytdlp.rs prefetch_on_hover: after a short rest on a row the song is looked up, so a click plays at once.
   let hoverTimer: ReturnType<typeof setTimeout> | undefined;
   function hoverIn() {
-    if (lifted || blocked || playing || app.platform === "android" || app.platform === "ios") return;
+    if (lifted || blocked || playing || netDown() || app.platform === "android" || app.platform === "ios") return;
     clearTimeout(hoverTimer);
     hoverTimer = setTimeout(() => { void backend().call("prefetch_hover", { track: tr }); }, 250);
   }
   function hoverOut() { clearTimeout(hoverTimer); }
   $effect(() => {
-    if (lifted || !album || tr.album?.trim()) return;
+    if (lifted || !album || tr.album?.trim() || netDown()) return;
     const ac = new AbortController();
     const timer = setTimeout(() => scheduleAlbumBackfill(tr, ac.signal), 120);
     return () => { clearTimeout(timer); ac.abort(); };

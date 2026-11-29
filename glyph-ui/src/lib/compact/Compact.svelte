@@ -89,13 +89,16 @@
     const effTop = ownList ? Math.max(0, top - phone.listRevealH) : top;
     // Artist pages and lists with a big picture: the bar turns dark only when
     // the title comes up to it, so the photo / shrinking cover stays visible.
-    // Lists without cover art (Liked Songs, Downloads, Recent) start with their
-    // title right below the bar, so the bar stays transparent until scrolled.
+    // Lists without cover art (Liked Songs, Downloads, Recent) and profiles
+    // start with their header right below the bar, so the bar stays transparent
+    // until scrolled.
     barBgK = noArtList
       ? clamp01(effTop / 24)
-      : app.view === "artist" || app.view === "profile" || ownList
-        ? (titleEl ? clamp01((cutoff + 36 - titleEl.getBoundingClientRect().top) / 48) : clamp01((effTop - 180) / 48))
-        : clamp01(top / 24);
+      : app.view === "profile"
+        ? clamp01(top / 32)
+        : app.view === "artist" || ownList
+          ? (titleEl ? clamp01((cutoff + 36 - titleEl.getBoundingClientRect().top) / 48) : clamp01((effTop - 180) / 48))
+          : clamp01(top / 24);
     titleK = titleEl ? clamp01((cutoff - titleEl.getBoundingClientRect().bottom) / 24) : clamp01((effTop - 20) / 36);
     // Keep the bar play button hidden until the inline play button scrolls out of view.
     playK = playEl ? clamp01((cutoff - playEl.getBoundingClientRect().bottom) / 20) : 0;
@@ -183,6 +186,7 @@
     const onTouchStart = (e: TouchEvent) => {
       if (!pwa.standalone || tabView || phone.npOpen || phone.drawerOpen || phone.lyricsOpen || app.settingsOpen || app.showQueue || app.showDevices || app.shareSheet || app.feedbackOpen || pwa.sheetOpen) return;
       if (e.touches.length !== 1) return;
+      if ((e.target as Element | null)?.closest?.("[data-part='mini-bar']")) return;
       const t = e.touches[0];
       if (t.clientX > 28) return;
       startX = t.clientX;
@@ -331,6 +335,7 @@
   .backbar { flex: none; height: 52px; padding: 0 16px 0 4px; display: flex; align-items: center; gap: 4px; }
   .backbar.over { position: absolute; top: 0; left: 0; right: 0; z-index: 6; height: calc(52px + var(--safe-top, env(safe-area-inset-top))); padding-top: var(--safe-top, env(safe-area-inset-top)); pointer-events: none; }
   .backbar.over > :global(*) { pointer-events: auto; }
+  .backbar.over > .bt { pointer-events: none; }
   .backbar.over:not(.artist) { padding-left: 4px; padding-right: 4px; }
   /* Starts at the very top, so once it turns dark on scroll it covers the status bar too. */
   .backbar.over.artist { top: 0; height: calc(54px + var(--safe-top, env(safe-area-inset-top))); padding: var(--safe-top, env(safe-area-inset-top)) 12px 0; gap: 8px; }

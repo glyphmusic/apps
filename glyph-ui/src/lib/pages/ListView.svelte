@@ -49,6 +49,7 @@
   import { t, tf } from "../i18n.svelte";
   import { fx, ink, pageChrome, tip } from "../ui.svelte";
   import { listMeta } from "../fmt";
+  import { fuzzyMatchText } from "../fuzzy";
   import { listId, trackKey, type ListKey, type Track } from "../api/types";
   import {
     albumSkeletonCount, downloadTip, downloadsView, listSort, listSortDir, playShuffled, playingFrom, playlistX,
@@ -239,7 +240,7 @@
   let searchInput: HTMLInputElement | undefined = $state();
   const q = $derived(filterQ.trim().toLowerCase());
   const matchTrack = (tr: Track) =>
-    !q || tr.title.toLowerCase().includes(q) || tr.artist.toLowerCase().includes(q) || (tr.album ?? "").toLowerCase().includes(q);
+    !q || fuzzyMatchText(`${tr.title} ${tr.artist} ${tr.album ?? ""}`, q);
   function openSearch() {
     searchOpen = true;
     tick().then(() => searchInput?.focus());
@@ -267,7 +268,7 @@
     const rows: ({ kind: "song"; at: number; origAt: number } | { kind: "artist"; name: string; track: Track | null })[] = [];
     for (const r of recent.rows) {
       if (r.kind === "artist") {
-        if (r.name.toLowerCase().includes(q)) rows.push(r);
+        if (fuzzyMatchText(r.name, q)) rows.push(r);
       } else {
         const tr = recent.songs[r.at];
         if (matchTrack(tr)) {

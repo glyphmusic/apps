@@ -17,6 +17,7 @@
   import PlayGlyph from "../components/PlayGlyph.svelte";
   import { app } from "../state.svelte";
   import { thisIcon, thisName } from "../connect";
+  import { outputLabel } from "../outputs.svelte";
   import { t, tf } from "../i18n.svelte";
   import { rating, trackKey, type Track } from "../api/types";
   import { jam } from "../jam.svelte";
@@ -84,7 +85,7 @@
   const manual = $derived(Math.min(app.queue.user, up.length));
   const base = $derived((app.queue.index ?? -1) + 1);
   const remote = $derived(app.devices.find((d) => d.active && d.kind !== "this"));
-  const devName = $derived(remote?.name ?? app.config.audio.output_device ?? thisName());
+  const devName = $derived(remote?.name ?? (app.platform === "android" ? outputLabel(app.config.audio.output_device) : (app.config.audio.output_device ?? thisName())));
   const sleepLabelText = $derived.by(() => {
     void app.clock;
     const s = app.sleep;

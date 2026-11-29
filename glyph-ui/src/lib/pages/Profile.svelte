@@ -9,7 +9,8 @@
   //    (mono 11, white 55 %), @handle (36 / 40 bold, white), edit button
   //    (own) at pb 74
   //  - body gap 22: private note, playlists (176 px cards, 160 px art),
-  //    recently played (10 song rows), empty state
+  //    top songs (numbered song rows in a card), recently played (10 song
+  //    rows), empty state; the owner picks the order of the three
   // Added for the Svelte profile (types.Profile has them): name, bio, follow
   // button, top artists, top songs; own pictures can be changed right here
   // (crop dialog = pages/profile/CropDialog.svelte).
@@ -67,9 +68,9 @@
   });
 
   const p = $derived(page && page.handle === handle ? page : null);
-  // Phones: like the artist page. The top bar (Compact.svelte) has the only
-  // back button; the banner fills the top and zooms in as the page scrolls;
-  // the picture sits on the banner's edge and the name goes under it in full.
+  // Phones: full-bleed banner/gradient sits behind the top bar, side-by-side
+  // avatar + handle row, and the action row underneath, fading out into the
+  // page right above the sections; scrolling zooms the banner in.
   const compact = $derived(app.compact);
   const heroZoom = $derived.by(() => {
     if (!compact || scrollFx) return undefined;
@@ -77,15 +78,20 @@
     return y > 0 ? `translateY(${(y * 0.3).toFixed(1)}px) scale(${(1 + y * 0.000625).toFixed(4)})` : undefined;
   });
   const accent = $derived(themeColors(app.config?.visuals.theme ?? "glyph").accent);
+  const mobGrad = $derived.by(() => {
+    const top = accentTile(0.24, 0.48, accent);
+    const mid = accentTile(0.2, 0.44, accent);
+    return `linear-gradient(180deg, ${top} 0%, color-mix(in srgb, ${mid} 74%, transparent) 55%, color-mix(in srgb, ${mid} 26%, transparent) 84%, transparent 100%)`;
+  });
   const own = $derived(!!p?.is_me);
   const priv = $derived(!!p?.private);
   const recent = $derived((p?.recent ?? []).slice(0, 10));
+  const top = $derived((p?.top_tracks ?? []).slice(0, 10));
   const sections = $derived.by(() => {
     const raw = p?.sections?.length ? p.sections : own ? app.config.sharing.profile_sections : undefined;
-    const out: ("playlists" | "recent")[] = [];
-    for (const s of raw ?? []) if ((s === "playlists" || s === "recent") && !out.includes(s)) out.push(s);
-    if (!out.includes("playlists")) out.push("playlists");
-    if (!out.includes("recent")) out.push("recent");
+    const out: ("playlists" | "top" | "recent")[] = [];
+    for (const s of raw ?? []) if ((s === "playlists" || s === "top" || s === "recent") && !out.includes(s)) out.push(s);
+    for (const d of ["playlists", "top", "recent"] as const) if (!out.includes(d)) out.push(d);
     return out;
   });
   const listKeyOf = (pl: Playlist) => ({ kind: "album" as const, title: pl.name, artist: `@${p!.handle}`, tracks: pl.tracks });
@@ -113,7 +119,7 @@
       if (app.openList?.kind === "album" && app.openList.artist === `@${h}` && app.openList.title === pl.name) {
         app.openList = { ...app.openList, loading: false };
       }
-      app.toastInfo(profileError(e));
+      app.toastProblem(profileError(e));
     }
   }
 
@@ -122,7 +128,7 @@
     const on = !p.follows;
     p.follows = on;
     p.followers += on ? 1 : -1;
-    backend().call("profile_follow", { handle: p.handle, on }).catch((e) => { p!.follows = !on; p!.followers += on ? -1 : 1; app.toastInfo(profileError(e)); });
+    backend().call("profile_follow", { handle: p.handle, on }).catch((e) => { p!.follows = !on; p!.followers += on ? -1 : 1; app.toastProblem(profileError(e)); });
   }
 
   function edit() { setTab("account", 1); app.openSettings("account"); }
@@ -134,7 +140,7 @@
 
 <SkeletonSwap loading={!p && !signedOut && !error}>
   {#snippet skeleton()}
-    <div class="wrap">
+    <div class="wrap" class:mob={compact}>
       {#if app.history.length && !compact}<div class="bk">{@render backPill()}</div>{/if}
       <div class="load">
         <Skeleton w="100%" h={220} radius={14} id="profile-banner" />
@@ -143,7 +149,7 @@
     </div>
   {/snippet}
   {#if !p}
-    <div class="wrap">
+    <div class="wrap" class:mob={compact}>
       {#if app.history.length && !compact}<div class="bk">{@render backPill()}</div>{/if}
       {#if signedOut}
         <EmptyState icon="music-2" title={t("profile.signed_out")} sub={t("profile.signed_out.sub")} />
@@ -153,38 +159,80 @@
     </div>
   {:else}
   <div class="body" class:mob={compact}>
-    <div class="hero" class:mob={compact}>
-      {#if !p.banner}
-        <div class="grad" class:zoom={compact} class:sd={compact && scrollFx} style:transform={heroZoom} style:background="linear-gradient(0deg, hsla(300, 40%, 16%, 0), {accentTile(0.22, 0.45, accent)})"></div>
-      {:else}
-        <div class="bmask"><img bind:this={banEl} class="ban" class:on={bannerOk} class:zoom={compact} class:sd={compact && scrollFx} style:transform={heroZoom} src={p.banner} alt="" draggable="false" onload={() => (bannerOk = true)} /></div>
-      {/if}
-      {#if app.history.length && !compact}<div class="back">{@render backPill()}</div>{/if}
-      {#if own}
-        <div class="bedit">
-          <Button kind="round" icon="image-plus" title={t("profile.image.change")} onclick={() => pickProfileImage(true)} />
+    {#if compact}
+      <div class="mob-head">
+        <div class="mob-bg" aria-hidden="true">
+          {#if !p.banner}
+            <div class="grad zoom" class:sd={scrollFx} style:transform={heroZoom} style:background={mobGrad}></div>
+          {:else}
+            <div class="bmask mob">
+              <img bind:this={banEl} class="ban mob zoom" class:on={bannerOk} class:sd={scrollFx} style:transform={heroZoom} src={p.banner} alt="" draggable="false" onload={() => (bannerOk = true)} />
+            </div>
+            <div class="mob-scrim"></div>
+          {/if}
         </div>
-      {/if}
-    </div>
-
-    <div class="name" class:mob={compact}>
-      <div class="pic">
-        <Avatar src={p.avatar} size={compact ? 96 : 112} />
         {#if own}
-          <button class="pen" aria-label={t("profile.image.change")} onclick={() => pickProfileImage(false)}><Icon name="pencil" size={20} color="#fff" /></button>
+          <div class="bedit mob">
+            <button class="bedit-btn" aria-label={t("profile.image.change")} title={t("profile.image.change")} onclick={() => pickProfileImage(true)}>
+              <Icon name="image-plus" size={18} color="rgba(255,255,255,.92)" />
+            </button>
+          </div>
+        {/if}
+        <div class="name mob">
+          <div class="pic">
+            <Avatar src={p.avatar} size={96} />
+            {#if own}
+              <button class="pen" aria-label={t("profile.image.change")} onclick={() => pickProfileImage(false)}><Icon name="pencil" size={20} color="#fff" /></button>
+            {/if}
+          </div>
+          <div class="who">
+            <span class="badge">{t(priv ? "profile.badge.private" : "profile.badge")}</span>
+            <h1 class="handle">@{p.handle}</h1>
+            {#if p.name && p.name.toLowerCase() !== p.handle.toLowerCase()}<div class="pname">{p.name}</div>{/if}
+          </div>
+        </div>
+        <div class="mob-acts">
+          {#if own}
+            <Button onclick={edit}>{t("profile.edit")}</Button>
+          {:else}
+            <Button kind={p.follows ? "default" : "primary"} onclick={follow}>{t(p.follows ? "artist.following" : "artist.follow")}</Button>
+          {/if}
+        </div>
+      </div>
+    {:else}
+      <div class="hero">
+        {#if !p.banner}
+          <div class="grad" style:background="linear-gradient(0deg, hsla(300, 40%, 16%, 0), {accentTile(0.22, 0.45, accent)})"></div>
+        {:else}
+          <div class="bmask"><img bind:this={banEl} class="ban" class:on={bannerOk} src={p.banner} alt="" draggable="false" onload={() => (bannerOk = true)} /></div>
+        {/if}
+        {#if app.history.length}<div class="back">{@render backPill()}</div>{/if}
+        {#if own}
+          <div class="bedit">
+            <Button kind="round" icon="image-plus" title={t("profile.image.change")} onclick={() => pickProfileImage(true)} />
+          </div>
         {/if}
       </div>
-      <div class="who">
-        <span class="badge">{t(priv ? "profile.badge.private" : "profile.badge")}</span>
-        <h1 class="handle" class:trunc={!compact}>@{p.handle}</h1>
-        {#if p.name && p.name.toLowerCase() !== p.handle.toLowerCase()}<div class="pname" class:trunc={!compact}>{p.name}</div>{/if}
+
+      <div class="name">
+        <div class="pic">
+          <Avatar src={p.avatar} size={112} />
+          {#if own}
+            <button class="pen" aria-label={t("profile.image.change")} onclick={() => pickProfileImage(false)}><Icon name="pencil" size={20} color="#fff" /></button>
+          {/if}
+        </div>
+        <div class="who">
+          <span class="badge">{t(priv ? "profile.badge.private" : "profile.badge")}</span>
+          <h1 class="handle trunc">@{p.handle}</h1>
+          {#if p.name && p.name.toLowerCase() !== p.handle.toLowerCase()}<div class="pname trunc">{p.name}</div>{/if}
+        </div>
+        {#if own}
+          <div class="act"><Button onclick={edit}>{t("profile.edit")}</Button></div>
+        {:else}
+          <div class="act"><Button kind={p.follows ? "default" : "primary"} onclick={follow}>{t(p.follows ? "artist.following" : "artist.follow")}</Button></div>
+        {/if}
       </div>
-      {#if own}
-        <div class="act"><Button onclick={edit}>{t("profile.edit")}</Button></div>
-      {:else}
-        <div class="act"><Button kind={p.follows ? "default" : "primary"} onclick={follow}>{t(p.follows ? "artist.following" : "artist.follow")}</Button></div>
-      {/if}
-    </div>
+    {/if}
 
     {#if p.bio}<div class="bio" use:ink>{p.bio}</div>{/if}
     {#if own && priv}<div class="note" use:ink>{t("profile.own_private")}</div>{/if}
@@ -212,6 +260,11 @@
               {/each}
             </div>
           </section>
+        {:else if sec === "top" && top.length}
+          <section class="sec sm">
+            <SectionTitle icon="trophy" title={t("profile.top")} />
+            <div class="topcard">{#each top as _, i (i)}<SongRow tracks={top} index={i} context={`@${p.handle}`} />{/each}</div>
+          </section>
         {:else if sec === "recent" && recent.length}
           <section class="sec sm">
             <SectionTitle icon="music-2" title={t("profile.recent")} />
@@ -234,14 +287,7 @@
         </section>
       {/if}
 
-      {#if p.top_tracks.length}
-        <section class="sec">
-          <SectionTitle icon="trophy" title={t("stats.top_songs")} />
-          <div class="rows">{#each p.top_tracks.slice(0, 10) as _, i (i)}<SongRow tracks={p.top_tracks} index={i} context={`@${p.handle}`} />{/each}</div>
-        </section>
-      {/if}
-
-      {#if !p.playlists.length && !recent.length && !p.top_artists.length && !p.top_tracks.length}
+      {#if !p.playlists.length && !recent.length && !p.top_artists.length && !top.length}
         <EmptyState icon="music-2" title={t("profile.empty")} sub={t(own ? "profile.empty.own" : "profile.empty.sub")} />
       {/if}
     {/if}
@@ -254,6 +300,7 @@
 
 <style>
   .wrap { display: flex; flex-direction: column; gap: 16px; }
+  .wrap.mob { padding-top: calc(var(--safe-top, env(safe-area-inset-top, 0px)) + 54px); }
   .bk { display: flex; }
   .load { display: flex; flex-direction: column; gap: 16px; }
   .body { display: flex; flex-direction: column; gap: 22px; }
@@ -267,21 +314,6 @@
     mask-image: linear-gradient(to bottom, #000 0, #000 60%, rgba(0,0,0,.84) 70%, rgba(0,0,0,.5) 80%, rgba(0,0,0,.16) 90%, transparent 100%); }
   .ban.on { opacity: 1; }
   .bmask { position: absolute; inset: 0; overflow: hidden; }
-
-  /* Phones: full bleed from the very top (under the status bar), like the
-     artist photo; scrolling zooms in (same numbers as the artist page). */
-  .hero.mob { margin: calc(-1 * var(--page-top, 8px)) calc(-1 * var(--page-x, 16px)) 0; height: calc(min(240px, 34vh) + var(--safe-top, env(safe-area-inset-top, 0px))); border-radius: 0; }
-  .hero.mob .grad { border-radius: 0; }
-  .zoom { transform-origin: 50% 30%; will-change: transform; }
-  .sd { animation: profile-zoom linear both; animation-timeline: --page; animation-range: 0px 400px; }
-  @keyframes profile-zoom { from { transform: none; } to { transform: translateY(120px) scale(1.25); } }
-  .name.mob { flex-wrap: wrap; align-items: flex-end; gap: 14px 16px; margin-top: -56px; padding: 0; }
-  .name.mob .who { flex: 1 1 100%; order: 2; padding-bottom: 0; gap: 4px; }
-  .name.mob .act { order: 1; margin-left: auto; padding-bottom: 6px; }
-  .name.mob .handle { font-size: clamp(26px, 8vw, 34px); line-height: 1.12; overflow-wrap: anywhere; }
-  .name.mob .pname { font-size: 15px; }
-  .name.mob .pic { width: 96px; height: 96px; }
-  .body.mob { gap: 18px; }
   .back { position: absolute; top: 20px; left: 32px; }
   .bedit { position: absolute; top: 20px; right: 32px; }
 
@@ -300,6 +332,33 @@
   .bio { font-size: var(--md); color: var(--dim); max-width: 640px; line-height: 1.4; }
   .note { font-size: var(--sm); color: var(--faint); }
 
+  /* Phones: full-bleed banner/gradient behind the top bar, side-by-side avatar
+     and name row, and action row underneath, fading out cleanly into the page. */
+  .body.mob { gap: 22px; }
+  .mob-head { position: relative; margin: calc(-1 * var(--page-top, 8px)) calc(-1 * var(--page-x, 16px)) 0; padding: calc(var(--safe-top, env(safe-area-inset-top, 0px)) + 96px) var(--page-x, 16px) 22px; display: flex; flex-direction: column; gap: 18px; }
+  .mob-bg { position: absolute; inset: 0; overflow: hidden; pointer-events: none; z-index: 0; }
+  .mob-bg .grad { border-radius: 0; }
+  .bmask.mob {
+    -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 56%, rgba(0,0,0,.82) 70%, rgba(0,0,0,.44) 84%, rgba(0,0,0,.12) 93%, transparent 100%);
+    mask-image: linear-gradient(to bottom, #000 0%, #000 56%, rgba(0,0,0,.82) 70%, rgba(0,0,0,.44) 84%, rgba(0,0,0,.12) 93%, transparent 100%);
+  }
+  .ban.mob { filter: brightness(.74); -webkit-mask-image: none; mask-image: none; }
+  .mob-scrim { position: absolute; inset: 0; background: linear-gradient(to bottom, rgba(0,0,0,.18) 0%, rgba(0,0,0,.3) 55%, rgba(0,0,0,.12) 85%, transparent 100%); }
+  .zoom { transform-origin: 50% 30%; will-change: transform; }
+  .sd { animation: profile-zoom linear both; animation-timeline: --page; animation-range: 0px 400px; }
+  @keyframes profile-zoom { from { transform: none; } to { transform: translateY(120px) scale(1.25); } }
+  .bedit.mob { top: calc(var(--safe-top, env(safe-area-inset-top, 0px)) + 8px); right: 12px; z-index: 2; }
+  .bedit-btn { width: 38px; height: 38px; border-radius: 50%; background: #141414; display: grid; place-items: center; transition: background-color .12s ease-out, transform .14s var(--ease); }
+  .bedit-btn:hover { background: #1e1e22; }
+  .bedit-btn:active { transform: scale(.92); }
+  .name.mob { flex-direction: row; align-items: center; gap: 16px; margin-top: 0; padding: 0; z-index: 1; }
+  .name.mob .pic { width: 96px; height: 96px; }
+  .name.mob .who { gap: 3px; }
+  .name.mob .handle { font-size: clamp(22px, 6.5vw, 28px); line-height: 1.15; overflow-wrap: anywhere; }
+  .name.mob .pname { font-size: 14px; }
+  .mob-acts { position: relative; z-index: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+  .mob-acts :global(.btn) { height: 34px; padding: 0 18px; border-radius: 999px; font-weight: 600; }
+
   .sec { display: flex; flex-direction: column; gap: 12px; }
   .sec.sm { gap: 8px; }
   .cards { display: flex; flex-wrap: wrap; gap: 4px; margin-left: -8px; }
@@ -315,5 +374,7 @@
   .n { width: 22px; font-size: var(--sm); color: var(--faint); }
   .an { flex: 1; min-width: 0; font-size: var(--md); }
   .rows { display: flex; flex-direction: column; }
+  /* Top songs: one card (same surface as the settings cards); the row number is the rank. */
+  .topcard { display: flex; flex-direction: column; padding: 6px; border-radius: 12px; background: rgba(255, 255, 255, .035); }
   .busy { position: fixed; right: 24px; bottom: 100px; font-size: var(--xs); color: var(--faint); }
 </style>

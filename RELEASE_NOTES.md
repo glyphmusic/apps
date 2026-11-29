@@ -1,9 +1,10 @@
-# Glyph 0.14.2 - 2026-11-26
+# Glyph 0.14.3 - 2026-11-29
 
-- **No connection bar**: a thin bar at the bottom says when you are offline and offers your downloaded songs.
-- **Saved music when offline** (phone): a sheet lists Downloads and every playlist with downloaded songs.
-- **Folders on the phone**: a new "New folder" button in the library.
-- **Phone library**: Recently played, Downloads and pinned lists now show there too.
-- **Glyph on X**: a link to @glyph_my in Settings › About.
+- **Volume of the other device & speaker/Bluetooth picker**: control remote device volume in Connect, and switch between Bluetooth and phone speaker on mobile.
+- **Top songs on your profile & offline profiles**: show your most played songs on your profile, and keep opened profiles, avatars and banners cached offline.
+- **Taste sync, time-of-day suggestions & better training**: sync your music taste across devices (plus Export/Import), get genre suggestions tailored to morning/afternoon/evening/night, smarter skip weighting, and explore new genres & artists in "Good or not?".
+- **Voice assistants** (phone): control Glyph with Google Assistant, Bixby and other voice assistants.
+- **AI assistant access on all devices**: synced server-side permissions in *Through the server* mode, and Integrations back in phone Settings.
+- **Better search & offline playback**: exact matches stay on top in search, downloaded covers always work offline, failed covers retry when back online, and unplayable songs are greyed out while offline.
 
 See CHANGELOG.md for the complete changes.

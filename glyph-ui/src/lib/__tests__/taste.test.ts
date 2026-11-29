@@ -7,10 +7,12 @@ import {
   computeTasteProfile,
   detectVersions,
   emptyTasteStore,
+  extractWebTheme,
   inferWebIntent,
+  mixesForQuery,
   recordWebSessionEvent,
 } from "../api/web-taste";
-import type { OnboardingCatalogResponse, TasteProfile, DailyMix, HomeFeeds } from "../api/types";
+import type { OnboardingCatalogResponse, TasteProfile, DailyMix, HomeFeeds, SearchResults } from "../api/types";
 import { primaryArtist, trackKey } from "../api/types";
 
 describe("taste engine (web & demo)", () => {
@@ -195,5 +197,53 @@ describe("taste engine (web & demo)", () => {
     expect(Array.isArray(payload.positive_artists)).toBe(true);
     expect((payload.session as { recent_events: unknown[] }).recent_events.length).toBe(2);
     expect(payload.session_pairs).toEqual([["Daft Punk", "Justice"]]);
+  });
+
+  it("matches Daily Mixes and builds cached theme mixes in search while ignoring artist names", async () => {
+    expect(extractWebTheme("hip hop")?.title).toBe("Hip-Hop Mix");
+    expect(extractWebTheme("hipp hop")?.title).toBe("Hip-Hop Mix");
+    expect(extractWebTheme("Chill")?.title).toBe("Chill Mix");
+    expect(extractWebTheme("chilll")?.title).toBe("Chill Mix");
+    expect(extractWebTheme("elctronic")?.title).toBe("Electronic Mix");
+    expect(extractWebTheme("90er rap")?.title).toBe("90s Rap Mix");
+    expect(extractWebTheme("Daft Punk")).toBeNull();
+
+    const backend = new DemoBackend();
+    const daily = await backend.call<DailyMix[]>("taste_mixes");
+    expect(mixesForQuery(daily, "Today's Mix", null).length).toBe(daily.length);
+    expect(mixesForQuery(daily, "Mix today", null).length).toBe(daily.length);
+    expect(mixesForQuery(daily, "today Mix", null).length).toBe(daily.length);
+    expect(mixesForQuery(daily, "today Mix blabla", null).length).toBe(daily.length);
+    expect(mixesForQuery(daily, "Mix today blabla", null).length).toBe(daily.length);
+    expect(mixesForQuery(daily, "todey mxi blabla", null).length).toBe(daily.length);
+    expect(mixesForQuery(daily, "tagesmxi", null).length).toBe(daily.length);
+    expect(mixesForQuery(daily, "für dcih erstellt", null).length).toBe(daily.length);
+    expect(mixesForQuery(daily, "blabla", null)).toEqual([]);
+
+    const todaySearch = await backend.call<SearchResults>("search", { query: "todey mxi blabla" });
+    expect(todaySearch.mixes && todaySearch.mixes.length).toBeGreaterThan(0);
+
+    const fuzzyTrack = await backend.call<SearchResults>("search", { query: "tame impla" });
+    expect(fuzzyTrack.tracks.some((t) => t.artist === "Tame Impala")).toBe(true);
+
+    const vonSong = await backend.call<SearchResults>("search", { query: "Borderline von Tame Impala" });
+    expect(vonSong.tracks[0]?.title).toBe("Borderline");
+    expect(vonSong.tracks[0]?.artist).toBe("Tame Impala");
+
+    const vonSongs = await backend.call<SearchResults>("search", { query: "songs von Gorillaz" });
+    expect(vonSongs.tracks.length).toBeGreaterThan(0);
+    expect(vonSongs.tracks[0]?.artist).toBe("Gorillaz");
+    expect(vonSongs.artists.some((a) => a.name === "Gorillaz")).toBe(true);
+
+    const hipHop = await backend.call<SearchResults>("search", { query: "Hip Hop" });
+    expect(hipHop.mixes?.[0]?.title).toBe("Hip-Hop Mix");
+    expect(hipHop.mixes?.[0]?.tracks.length).toBeGreaterThanOrEqual(3);
+
+    const chill = await backend.call<SearchResults>("search", { query: "Chill" });
+    expect(chill.mixes?.[0]?.title).toBe("Chill Mix");
+    expect(chill.mixes?.[0]?.tracks.length).toBeGreaterThanOrEqual(3);
+
+    const artistSearch = await backend.call<SearchResults>("search", { query: "Daft Punk" });
+    expect(artistSearch.mixes ?? []).toEqual([]);
   });
 });

@@ -6,7 +6,8 @@ import type { BackendEvents, Config, HomeFeeds, Library, ListKey, PlayerState, Q
 import { sameList, trackKey } from "./types";
 import { bgAdd, bgList, bgRemove } from "./bg-store";
 import { ARTIST_META, ARTISTS, DEMO_NEW_RELEASES, TRACKS, byArtist, demoCover, demoLyrics, findAlbumDef, hash } from "./demo-data";
-import { demoMixes } from "./demo/taste";
+import { demoMixes, demoSearchMixes } from "./demo/taste";
+import { fuzzyMatchText, splitArtistQuery, splitMatchScore } from "../fuzzy";
 
 export interface DemoCtx {
   config: Config;
@@ -38,7 +39,7 @@ export function demoConfig(): Config {
     audio: { crossfade_s: 0, quality: "auto", download_quality: "high", download_parallelism: 3, download_adaptive: true, level: "normal", normalize: true, hide_explicit: false, channels: "stereo", eq_enabled: false, eq_preset: "flat", eq_gains: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0], eq_user_presets: [], eq_bass_db: 0, eq_headroom_db: 0, output_device: null },
     storage: { cache_limit_mb: 2048, data_saver: false, download_dir: null },
     integrations: { discord_presence: true, discord_client_id: "" },
-    sharing: { glyph_links: true, profile_sections: ["playlists", "recent"] },
+    sharing: { glyph_links: true, profile_sections: ["playlists", "top", "recent"] },
     player: { volume: 0.8, shuffle: false, repeat: "off", show_queue: false, mini_on_top: true, mini_large: false },
     playback: { shuffle: "smart", skip_unplayable: true, patient_search: false },
     lists: { sort: {} },
@@ -49,7 +50,7 @@ export function demoConfig(): Config {
     devices: { discovery: true },
     plugins: { auto_update: true, skip_install_warning: false, sort: "stars", disabled: [] },
     desktop: { autostart: false, start_in_tray: false },
-    ui: { wheel_seek_s: 5, wheel_volume_pct: 5, np_download: true, np_lyrics: true, np_lyric_line: true, shake_feedback: true, keys: {}, reveal_downloads: true, text_scale: 1, recommendations: true },
+    ui: { wheel_seek_s: 5, wheel_volume_pct: 5, np_download: true, np_lyrics: true, np_lyric_line: true, np_cover_color: true, shake_feedback: true, keys: {}, reveal_downloads: true, text_scale: 1, recommendations: true },
     local: { folders: [] },
   };
 }
@@ -165,7 +166,7 @@ export class DemoBackend implements Backend, DemoCtx {
     let i = q.index + (back ? -1 : 1);
     if (p.shuffle && !back) i = Math.floor(Math.random() * q.items.length);
     if (i >= q.items.length) { if (p.repeat === "all") i = 0; else { p.status = "paused"; this.emit("player", { status: "paused" }); return; } }
-    if (i < 0) i = 0;
+    if (i < 0) i = p.repeat === "all" && q.items.length > 1 ? q.items.length - 1 : 0;
     q.index = i; q.user = Math.max(0, q.user - 1);
     this.emit("queue", q);
     this.setCurrent(q.items[i], true);
@@ -179,9 +180,18 @@ export class DemoBackend implements Backend, DemoCtx {
   private core(): Record<string, DemoHandler> {
     const q = () => this.queue, p = () => this.player, lib = () => this.library;
     const search = (query: string): SearchResults => {
-      const s = query.toLowerCase();
-      const tracks = TRACKS.filter((t) => `${t.title} ${t.artist} ${t.album}`.toLowerCase().includes(s));
-      const artists = ARTISTS.filter((a) => a.toLowerCase().includes(s) || tracks.some((t) => t.artist === a)).map((name) => {
+      const split = splitArtistQuery(query);
+      const tracks = TRACKS.filter((t) => {
+        if (fuzzyMatchText(`${t.title} ${t.artist} ${t.album}`, query)) return true;
+        if (!split) return false;
+        return fuzzyMatchText(t.artist, split.artist) && (!split.title || fuzzyMatchText(t.title, split.title));
+      });
+      if (split && tracks.length > 1) {
+        tracks.sort((a, b) => splitMatchScore(b, split) - splitMatchScore(a, split));
+      }
+      const artists = ARTISTS.filter(
+        (a) => fuzzyMatchText(a, query) || (split ? fuzzyMatchText(a, split.artist) : false) || tracks.some((t) => t.artist === a),
+      ).map((name) => {
         const meta = ARTIST_META[name];
         const first = byArtist(name)[0];
         return { name, track: meta?.photo ? { ...first, cover_url: meta.photo } : first, fans: meta?.fans ?? (hash(name) % 90000) };
@@ -200,7 +210,8 @@ export class DemoBackend implements Backend, DemoCtx {
           tracks: albTracks.length,
         };
       });
-      return { query, tracks, artists, albums, suggestions: tracks.slice(0, 6).map((t) => `${t.artist} - ${t.title}`), lyric_hits: [], loading: false, more: false, errors: [] };
+      const mixes = demoSearchMixes(this, query, tracks);
+      return { query, tracks, artists, albums, suggestions: tracks.slice(0, 6).map((t) => `${t.artist} - ${t.title}`), lyric_hits: [], mixes, loading: false, more: false, errors: [] };
     };
     return {
       play: (_, a) => {
@@ -216,6 +227,7 @@ export class DemoBackend implements Backend, DemoCtx {
       resume: () => { const pl = p(); if (!pl.current || pl.status === "playing") return; pl.status = "playing"; this.emit("player", { status: "playing", position: pl.position }); },
       next: () => this.advance(false),
       previous: () => { if (p().position > 3) { p().position = 0; this.emit("player", { position: 0 }); } else this.advance(true); },
+      previous_song: () => this.advance(true),
       seek: (_, a) => { p().position = a.position; this.emit("player", { position: a.position }); },
       set_volume: (_, a) => { p().volume = a.volume; p().muted = false; this.emit("player", { volume: a.volume, muted: false }); },
       toggle_mute: () => { p().muted = !p().muted; this.emit("player", { muted: p().muted }); },

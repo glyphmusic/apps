@@ -3,6 +3,7 @@ import { listen } from "@tauri-apps/api/event";
 import type { Backend } from "./backend";
 import type { BackendEvents, Snapshot, Track } from "./types";
 import { trackKey } from "./types";
+import { netDown } from "../net.svelte";
 
 const MAX_COVER_CACHE = 800;
 const MAX_COVER_ACTIVE = 5;
@@ -103,6 +104,12 @@ export class TauriBackend implements Backend {
           if (local) {
             this.remember(k, Promise.resolve(local));
             item.resolve(local);
+            return;
+          }
+          // No internet: no lookup and nothing remembered; Cover asks again
+          // once the connection is back.
+          if (netDown()) {
+            item.resolve(null);
             return;
           }
           this.coverQueue.push(item);

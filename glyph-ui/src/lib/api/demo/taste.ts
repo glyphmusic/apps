@@ -1,16 +1,25 @@
 // Demo backend handlers for the hybrid taste engine, onboarding catalog,
 // Daily Mixes, and interactive Taste Profile feedback.
 import type { DemoCtx, DemoHandler } from "../demo";
-import type { TasteConfig, Track } from "../types";
+import type { DailyMix, TasteConfig, Track } from "../types";
 import { trackKey } from "../types";
 import { TRACKS } from "../demo-data";
 import {
   buildLocalDailyMixes,
+  buildLocalThemeMix,
+  clearThemeMixCache,
   computeTasteProfile,
   emptyTasteStore,
+  extractWebTheme,
   fallbackOnboardingCatalog,
+  filterMixTracks,
+  mixesForQuery,
+  storeThemeMix,
+  themeEntryFresh,
+  todayDateKey,
   type LocalTasteStore,
 } from "../web-taste";
+import { exportTaste, importTaste } from "../web-taste-sync";
 
 const stores = new WeakMap<DemoCtx, LocalTasteStore>();
 
@@ -44,6 +53,34 @@ export function demoMixes(ctx: DemoCtx) {
   return buildLocalDailyMixes(ctx.library, storeOf(ctx), TRACKS, tasteCfg(ctx));
 }
 
+export function demoSearchMixes(ctx: DemoCtx, query: string, hits: Track[]): DailyMix[] {
+  const cfg = tasteCfg(ctx);
+  if (!cfg.enabled) return [];
+  const s = storeOf(ctx);
+  const hide = Boolean(ctx.config.audio.hide_explicit);
+  const theme = extractWebTheme(query);
+  const out = mixesForQuery(demoMixes(ctx), query, theme);
+  if (theme) {
+    const today = todayDateKey();
+    const nowS = Math.floor(Date.now() / 1000);
+    const entry = s.theme_mixes?.[theme.key];
+    let mix: DailyMix | null = null;
+    if (themeEntryFresh(entry, today, nowS)) {
+      mix = entry?.mix ? filterMixTracks(entry.mix, ctx.library, s, hide) : null;
+      if (mix && mix.tracks.length < 3) mix = null;
+    } else {
+      mix = buildLocalThemeMix(ctx.library, s, TRACKS, [], hits, theme, cfg, hide, 3);
+      storeThemeMix(s, theme.key, mix, today, nowS);
+    }
+    if (mix) {
+      const rest = out.filter((m) => m.id !== mix!.id);
+      out.length = 0;
+      out.push(mix, ...rest);
+    }
+  }
+  return out.slice(0, 4);
+}
+
 export const handlers: Record<string, DemoHandler> = {
   taste_profile: (ctx) => computeTasteProfile(ctx.library, storeOf(ctx), tasteCfg(ctx), true),
   taste_mixes: (ctx) => demoMixes(ctx),
@@ -71,6 +108,7 @@ export const handlers: Record<string, DemoHandler> = {
     const k = trackKey(tr);
     if (a.disliked) s.disliked_tracks[k] = tr;
     else delete s.disliked_tracks[k];
+    clearThemeMixCache(s);
     ctx.library.disliked_tracks = Object.keys(s.disliked_tracks);
     ctx.saveLibrary();
     return computeTasteProfile(ctx.library, s, tasteCfg(ctx), true);
@@ -81,6 +119,7 @@ export const handlers: Record<string, DemoHandler> = {
     if (k) {
       if (a.preference == null || a.preference === 0) delete s.tag_feedback[k];
       else s.tag_feedback[k] = Math.max(-1, Math.min(1, Number(a.preference)));
+      clearThemeMixCache(s);
     }
     return computeTasteProfile(ctx.library, s, tasteCfg(ctx), true);
   },
@@ -90,8 +129,16 @@ export const handlers: Record<string, DemoHandler> = {
     if (k) {
       if (a.preference == null || a.preference === 0) delete s.version_feedback[k];
       else s.version_feedback[k] = Math.max(-1, Math.min(1, Number(a.preference)));
+      clearThemeMixCache(s);
     }
     return computeTasteProfile(ctx.library, s, tasteCfg(ctx), true);
+  },
+  taste_export: (ctx) => exportTaste(storeOf(ctx)),
+  taste_import: (ctx, a) => {
+    const s = storeOf(ctx);
+    const n = importTaste(s, String(a.text ?? ""));
+    if (!n) throw new Error("no taste data in this file");
+    return { imported: n, profile: computeTasteProfile(ctx.library, s, tasteCfg(ctx), true) };
   },
   taste_reset: (ctx) => {
     const fresh = emptyTasteStore();

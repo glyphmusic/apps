@@ -555,6 +555,24 @@ impl ServerClient {
         Ok(resp.json().await?)
     }
 
+    /// `POST /v1/taste/theme`: shared, server-cached songs for a searched theme
+    /// and (with the user's taste, Server Taste mode) a personal theme mix.
+    pub async fn taste_theme(
+        &self,
+        req: &glyph_protocol::TasteThemeRequest,
+    ) -> Result<glyph_protocol::TasteThemeResponse> {
+        let resp = Self::check(
+            self.member_request(self.post("/v1/taste/theme"))
+                .await
+                .timeout(Duration::from_secs(8))
+                .json(req)
+                .send()
+                .await?,
+        )
+        .await?;
+        Ok(resp.json().await?)
+    }
+
     /// `GET /v1/taste/onboarding`: genre-diverse starter artists and songs for onboarding.
     pub async fn taste_onboarding(&self) -> Result<OnboardingCatalogResponse> {
         let req = self
@@ -1095,6 +1113,16 @@ impl ServerClient {
         Self::json_of(self.authed(reqwest::Method::POST, "/v1/mcp/oauth/claim", bearer).json(&req)).await
     }
 
+    /// `GET /v1/mcp/access`: what assistants may do, saved on the server.
+    pub async fn mcp_access(&self, bearer: &str) -> Result<glyph_protocol::mcp::AccessState> {
+        Self::json_of(self.authed(reqwest::Method::GET, "/v1/mcp/access", bearer)).await
+    }
+
+    /// `PUT /v1/mcp/access`: saves what assistants may do on the server.
+    pub async fn mcp_set_access(&self, bearer: &str, p: &glyph_protocol::mcp::Permissions) -> Result<glyph_protocol::mcp::AccessState> {
+        Self::json_of(self.authed(reqwest::Method::PUT, "/v1/mcp/access", bearer).json(p)).await
+    }
+
     /// `GET /v1/mcp/pull`: tool calls waiting for this account (long poll).
     pub async fn mcp_pull(&self, token: &str) -> Result<glyph_protocol::mcp::PullResponse> {
         let wait = Duration::from_millis(glyph_protocol::mcp::PULL_WAIT_MS + 15_000);
@@ -1562,6 +1590,17 @@ impl ServerClient {
 
     pub async fn profile_recent(&self, token: &str, tracks: Vec<Track>) -> Result<()> {
         Self::check(self.authed(reqwest::Method::PUT, "/v1/profile/recent", token).json(&ProfileRecent { tracks }).send().await?).await?;
+        Ok(())
+    }
+
+    /// Most played songs. A server without this (older) answers 404: no
+    /// error then, so the app does not send them again and again.
+    pub async fn profile_top(&self, token: &str, tracks: Vec<Track>) -> Result<()> {
+        let sent = self.authed(reqwest::Method::PUT, "/v1/profile/top", token).json(&ProfileRecent { tracks }).send().await?;
+        if sent.status() == reqwest::StatusCode::NOT_FOUND {
+            return Ok(());
+        }
+        Self::check(sent).await?;
         Ok(())
     }
 

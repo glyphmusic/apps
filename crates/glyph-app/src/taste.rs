@@ -427,6 +427,11 @@ pub fn taste_dislike_track(core: C, track: Track, disliked: bool) -> Value {
                 mix.tracks
                     .retain(|t| glyph_core::dedupe::track_key(t) != k);
             }
+            for e in st.feeds.theme_mixes.values_mut() {
+                if let Some(mix) = &mut e.mix {
+                    mix.tracks.retain(|t| glyph_core::dedupe::track_key(t) != k);
+                }
+            }
         }
     }
     core.library_changed();
@@ -439,6 +444,7 @@ pub fn taste_tag_feedback(core: C, tag: String, preference: Option<i8>) -> Value
     {
         let mut st = core.st();
         st.library.taste.set_tag_feedback(&tag, preference);
+        crate::commands::forget_theme_mixes(&mut st.feeds);
     }
     core.library_changed();
     crate::commands::reload_feeds(core);
@@ -450,6 +456,7 @@ pub fn taste_version_feedback(core: C, style: String, preference: Option<i8>) ->
     {
         let mut st = core.st();
         st.library.taste.set_version_feedback(&style, preference);
+        crate::commands::forget_theme_mixes(&mut st.feeds);
     }
     core.library_changed();
     crate::commands::reload_feeds(core);
@@ -463,10 +470,34 @@ pub fn taste_reset(core: C) -> Value {
         st.library.taste.reset();
         st.library.recommendation_feedback.clear();
         st.feeds.mixes.clear();
+        crate::commands::forget_theme_mixes(&mut st.feeds);
     }
     core.library_changed();
     crate::commands::reload_feeds(core);
     taste_profile(core)
+}
+
+/// The Taste Profile as a file to save (`glyph-taste.json`).
+pub fn taste_export(core: C) -> Value {
+    let file = glyph_core::sync::export_taste(&core.st().library.taste);
+    json!({ "name": "glyph-taste.json", "text": serde_json::to_string_pretty(&file).unwrap_or_default() })
+}
+
+/// Reads a Taste file (or a whole account export) and merges it into the
+/// Taste Profile. Returns the updated profile and how many entries were taken.
+pub fn taste_import(core: C, text: &str) -> Result<Value, String> {
+    let file: Value = serde_json::from_str(text).map_err(|_| "not a Glyph taste file".to_string())?;
+    let n = {
+        let mut st = core.st();
+        crate::commands::forget_theme_mixes(&mut st.feeds);
+        glyph_core::sync::import_taste(&mut st.library.taste, &file)
+    };
+    if n == 0 {
+        return Err("no taste data in this file".into());
+    }
+    core.library_changed();
+    crate::commands::reload_feeds(core);
+    Ok(json!({ "imported": n, "profile": taste_profile(core) }))
 }
 
 /// Hook called when `config.taste` changes in Settings (including Server -> Local-only opt-out).
@@ -486,6 +517,7 @@ pub fn on_taste_config_changed(core: &Arc<Core>, old: &TasteConfig, new: &TasteC
             }
             if !new.enabled {
                 st.feeds.mixes.clear();
+                crate::commands::forget_theme_mixes(&mut st.feeds);
             }
         }
         if cleared {
@@ -493,6 +525,8 @@ pub fn on_taste_config_changed(core: &Arc<Core>, old: &TasteConfig, new: &TasteC
         }
     }
     if new.enabled && new.server_collab && (!old.server_collab || !old.enabled) {
+        // Back on the server: the account gets what changed here meanwhile.
+        crate::account::library_changed(core);
         let core_bg = core.clone();
         crate::rt::spawn(async move {
             enrich_and_sync(&core_bg, true).await;

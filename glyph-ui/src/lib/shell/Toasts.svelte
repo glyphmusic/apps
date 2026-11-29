@@ -224,7 +224,7 @@
         >
           <span class="tx-track">
             <b>{x.title}</b>
-            {#if x.sub}<i>·</i><em>{x.sub.toUpperCase()}</em>{/if}
+            {#if x.sub}<i>·</i><em>{x.sub}</em>{/if}
           </span>
         </span>
         {#if x.undo}

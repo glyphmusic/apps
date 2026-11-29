@@ -253,7 +253,7 @@ async function removePlugin(id: string, name: string) {
     setHeld(id, false);
     await loadPlugins();
     app.toast(tf("plugins.removed_toast", { name }));
-  } catch (e) { app.toastInfo(errText(e)); }
+  } catch (e) { app.toastProblem(errText(e)); }
   delete pl.busy[id];
 }
 
@@ -269,7 +269,7 @@ export async function pinPluginIcon(id: string) {
   try {
     await backend().call("plugin_pin_icon", { id });
     app.toast(t("plugins.pin_icon.asked"));
-  } catch (e) { app.toastInfo(errText(e)); }
+  } catch (e) { app.toastProblem(errText(e)); }
 }
 
 /** "Reload" for plugin makers: reads the plugins folder again. */

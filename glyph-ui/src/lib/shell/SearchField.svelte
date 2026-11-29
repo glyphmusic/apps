@@ -302,7 +302,7 @@
   .kbd { flex: none; height: 20px; padding: 0 6px; display: flex; align-items: center; border-radius: 4px; background: rgba(255, 255, 255, .08); font-size: 11px; color: rgba(255, 255, 255, .55); }
   .dd { position: absolute; top: 38px; left: 0; right: 0; border-radius: 10px; background: #18181b; box-shadow: 0 14px 36px rgba(0, 0, 0, .55); overflow: hidden; z-index: 50; cursor: default; animation: rise-in .14s ease-out; }
   .dd-in { max-height: 440px; padding: 8px; display: flex; flex-direction: column; gap: 2px; }
-  .dh { padding: 4px 8px 6px; font-size: 11.5px; font-weight: 600; text-transform: uppercase; letter-spacing: .03em; color: rgba(255, 255, 255, .45); }
+  .dh { padding: 4px 8px 6px; font-size: 11.5px; font-weight: 600; color: rgba(255, 255, 255, .45); }
   .it { display: flex; align-items: center; gap: 11px; padding: 6px 8px; border-radius: 7px; cursor: pointer; transition: background-color .1s; }
   .it:hover, .it.hi { background: rgba(255, 255, 255, .09); }
   .art { position: relative; flex: none; display: grid; place-items: center; }

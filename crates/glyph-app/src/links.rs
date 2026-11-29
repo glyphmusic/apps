@@ -19,6 +19,8 @@ pub enum IncomingAction {
     /// A page of the app (a tapped notification): `{"settings": "about"}`,
     /// `{"album": {"artist", "title"}}` or `{}` (just open Glyph).
     Page(serde_json::Value),
+    /// A voice assistant's request (`crate::voice`).
+    Voice(crate::voice::Ask),
 }
 
 /// `glyph://update` (Settings > About), `glyph://album/<artist>/<title>`
@@ -108,6 +110,9 @@ pub fn music_link(text: &str) -> Option<String> {
 /// Converts a raw Android `gpuiTakeOpenUrl()` payload (either `glyph-shared:...`
 /// or a deep link URL) into an [`IncomingAction`].
 pub fn parse_incoming(raw: &str) -> Option<IncomingAction> {
+    if raw.starts_with(crate::voice::PREFIX) {
+        return crate::voice::parse(raw).map(IncomingAction::Voice);
+    }
     if let Some(text) = raw.strip_prefix(SHARED_PREFIX) {
         return shared_query(text).map(IncomingAction::Shared);
     }
@@ -140,6 +145,7 @@ pub fn apply(core: &Arc<Core>, raw: &str) -> bool {
         IncomingAction::Plugin(id) => crate::plugins::open_plugin(core, &id),
         IncomingAction::Shared(text) => core.emit("shared", text),
         IncomingAction::Page(page) => core.emit("open_page", page),
+        IncomingAction::Voice(ask) => crate::voice::apply(core, ask),
         // The phone: the sheet asks whether to play, like or add them.
         IncomingAction::Files(paths) => {
             crate::opened::open_files(core, paths.into_iter().map(std::path::PathBuf::from).collect(), crate::opened::Then::Ask)

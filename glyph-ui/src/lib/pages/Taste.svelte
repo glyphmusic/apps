@@ -358,6 +358,19 @@
               <SectionTitle icon="clock" title={t("taste.habits.time_title")} />
               <div class="card cbox">
                 <Bars values={profile.habits.time_of_day} labels={periodLabels} highlight={peakIdx} />
+                {#if profile.habits.day_genres?.some((g) => g.length)}
+                  <div class="dayg">
+                    {#each profile.habits.day_genres as gs, i (i)}
+                      {#if gs.length}
+                        <div class="dayrow">
+                          <span class="daylbl">{periodLabels[i]}</span>
+                          <span class="daygs">{gs.join(", ")}</span>
+                        </div>
+                      {/if}
+                    {/each}
+                    <div class="subnote">{t("taste.habits.day_hint")}</div>
+                  </div>
+                {/if}
               </div>
             </section>
 
@@ -692,4 +705,8 @@
   .mlbl { display: flex; justify-content: space-between; font-size: var(--xs); color: var(--dim); }
   .eras { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; padding-top: 6px; border-top: 1px solid rgba(255, 255, 255, .06); }
   .eralbl { font-size: var(--xs); color: var(--faint); margin-right: 4px; }
+  .dayg { display: flex; flex-direction: column; gap: 6px; margin-top: 14px; }
+  .dayrow { display: flex; gap: 10px; font-size: var(--sm); min-width: 0; }
+  .daylbl { width: 84px; flex: none; color: var(--dim); }
+  .daygs { color: var(--text); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 </style>

@@ -44,7 +44,7 @@
       app.toast(t("taste.toast.saved"), "ok");
       app.tastePickerOpen = false;
     } catch {
-      app.toast(t("taste.toast.save_failed"), "info");
+      app.toastProblem(t("taste.toast.save_failed"));
     } finally {
       saving = false;
     }

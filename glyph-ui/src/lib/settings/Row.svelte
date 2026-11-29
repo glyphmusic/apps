@@ -5,7 +5,7 @@
   import RowBase from "./RowBase.svelte";
   import PluginSection from "./PluginSection.svelte";
   import { hiddenLabels, pl } from "./plugins-state.svelte";
-  import { hiddenAdvancedLabels } from "./advanced.svelte";
+  import { advGrow, hiddenAdvancedLabels } from "./advanced.svelte";
   import { t } from "../i18n.svelte";
   import type { PluginHost } from "./host";
   let { label, info, status, statusColor, leading, children }: { label: string; info?: string | null; status?: string | null; statusColor?: string; leading?: Snippet; children?: Snippet } = $props();
@@ -16,7 +16,7 @@
 </script>
 
 {#if !hidden}
-  <div class="srow">
+  <div class="srow" transition:advGrow>
     <RowBase {label} {info} {status} {statusColor} {leading} {children} />
     {#each after as s (s.plugin + s.title + s.after)}<PluginSection section={s} named />{/each}
   </div>

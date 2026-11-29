@@ -16,6 +16,8 @@
   import { drag } from "../compact/cstate.svelte";
   import Icon from "../components/Icon.svelte";
   import IconButton from "../components/IconButton.svelte";
+  import ThinBar from "../components/ThinBar.svelte";
+  import { activeOutput, loadAudioOutputs, outputIcon, outputLabel, outputs as phoneOuts, type AudioOutput } from "../outputs.svelte";
   import Button from "../components/Button.svelte";
   import Avatar from "../pages/profile/Avatar.svelte";
   import JamSection from "../pages/jam/JamSection.svelte";
@@ -53,7 +55,12 @@
   const curQuality = $derived(app.config?.audio.quality ?? "auto");
   const curQualityLabel = $derived(t(`sp.audio.q.${curQuality}`));
   const curOutput = $derived(app.config?.audio.output_device ?? null);
-  const localOut = $derived(curOutput ?? t("sp.output.default"));
+  /** Android: the phone picks speaker / Bluetooth / headphones right here. */
+  const phone = $derived(app.platform === "android");
+  const phoneActive = $derived(phone ? activeOutput(curOutput) : null);
+  const localOut = $derived(phone && phoneActive ? outputLabel(phoneActive.name) : (curOutput ?? t("sp.output.default")));
+  /** The other device can be turned louder or quieter from here. */
+  const remoteVol = $derived(remote && !!current && !current.connecting && !current.error && !current.unreachable && !current.offline);
   const outputNames = $derived([...new Set([...(outputs.length ? outputs : app.outputDevices), ...(curOutput ? [curOutput] : [])])]);
   const apps = $derived(devices.filter((d) => isGlyphApp(d) && !d.active && !d.offline));
   const network = $derived(devices.filter((d) => !isGlyphApp(d) && d.kind !== "this" && !d.active));
@@ -76,16 +83,22 @@
   onMount(() => {
     if (searchOn || (web && signedIn)) scan();
     if (!web) loadOutputs();
+    // A Bluetooth box can connect while this is open: look again now and then.
+    const outTimer = phone ? setInterval(() => void loadAudioOutputs(), 3000) : undefined;
+    if (phone) void loadAudioOutputs();
     // Rust polls the account's devices faster while this panel is open.
     backend().call("account_devices_open", { open: true });
     const stop = web ? () => {} : watchJam();
-    return () => { stop(); backend().call("account_devices_open", { open: false }); };
+    return () => { stop(); clearInterval(outTimer); backend().call("account_devices_open", { open: false }); };
   });
 
   $effect(() => { if (app.jamOpen) qualityOpen = false; else if (jam.page !== "main") jam.page = "main"; });
 
   const curSub = $derived.by((): [string, boolean] => {
-    if (!current || current.kind === "this") return [curOutput ? `${curQualityLabel} · ${curOutput}` : curQualityLabel, false];
+    if (!current || current.kind === "this") {
+      if (phone) return [phoneActive && phoneOuts.list.length > 1 ? `${curQualityLabel} · ${localOut}` : curQualityLabel, false];
+      return [curOutput ? `${curQualityLabel} · ${curOutput}` : curQualityLabel, false];
+    }
     if (current.error) return [current.error, true];
     if (isGlyphApp(current)) return [current.connecting ? t("connect.account.confirming") : current.offline ? t("connect.account.reconnecting") : t("connect.account.control"), false];
     if (current.unreachable) return [t("connect.unreachable"), false];
@@ -126,6 +139,11 @@
     error = null;
     const list = await backend().call<DeviceX[] | undefined>("device_use_local");
     if (list) app.devices = list;
+  }
+  /** Plays on this output from now on (phone speaker or the Bluetooth box). */
+  function pickOutput(o: AudioOutput) {
+    if (phoneActive?.name === o.name) return;
+    void app.setConfig((c) => { c.audio.output_device = o.name; });
   }
   function openQuality() {
     qualityOpen = true;
@@ -259,7 +277,7 @@
               {#each outputNames as name (name)}
                 {@const on = curOutput === name}
                 <button class="opt sep" class:on onclick={() => app.setConfig((c) => { c.audio.output_device = name; })}>
-                  <span class="ol trunc">{name}</span>
+                  <span class="ol trunc">{phone ? outputLabel(name) : name}</span>
                   {#if on}<Icon name="check" size={15} color="var(--accent)" />{/if}
                 </button>
               {/each}
@@ -277,6 +295,24 @@
             </span>
             <span class="chev"><Icon name="chevron-right" size={16} color="var(--dim)" /></span>
           </button>
+          {#if remoteVol}
+            <div class="volrow">
+              <IconButton name={app.volume <= 0 ? "volume-x" : "volume-2"} size={16} label={t("connect.volume")} onclick={() => app.toggleMute()} />
+              <div class="volbar"><ThinBar width="100%" value={app.volume} onpick={(f) => app.setVolume(f)} /></div>
+              <span class="volpct mono">{Math.round(app.volume * 100)}%</span>
+            </div>
+          {:else if phone && !remote && phoneOuts.list.length > 1}
+            <div class="outs">
+              {#each phoneOuts.list as o (o.name)}
+                {@const on = phoneActive?.name === o.name}
+                <button class="outopt" class:on onclick={() => pickOutput(o)}>
+                  <Icon name={outputIcon(o.kind)} size={16} color={on ? "var(--accent)" : "var(--dim)"} />
+                  <span class="ol trunc">{outputLabel(o.name)}</span>
+                  {#if on}<Icon name="check" size={15} color="var(--accent)" />{/if}
+                </button>
+              {/each}
+            </div>
+          {/if}
           {#if !web}
             {#if inJam}
               <button class="jamrow jamon" onclick={openJam}>
@@ -374,6 +410,13 @@
   .s { font-size: var(--xs); color: var(--dim); }
   .s.warn, .note.warn { color: var(--warn); }
 
+  .volrow { display: flex; align-items: center; gap: 8px; padding: 0 14px 12px 8px; margin-top: -2px; }
+  .volbar { flex: 1; min-width: 0; display: flex; align-items: center; height: 28px; }
+  .volpct { flex: none; width: 34px; text-align: right; font-size: var(--xs); color: var(--dim); }
+  .outs { padding: 0 4px 4px; display: flex; flex-direction: column; border-top: 1px solid rgba(255, 255, 255, .06); padding-top: 4px; }
+  .outopt { width: 100%; min-height: 40px; padding: 8px 10px; border-radius: 7px; display: flex; align-items: center; gap: 12px; font-size: var(--sm); font-weight: 500; color: rgba(255, 255, 255, .88); text-align: left; transition: background-color .12s; }
+  .outopt:hover { background: rgba(255, 255, 255, .055); }
+  .outopt.on { color: var(--accent); }
   .jamrow { width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 12px 12px; border-top: 1px solid rgba(255, 255, 255, .06); text-align: left; }
   .jamon { padding: 10px 12px; justify-content: flex-start; transition: background-color .12s ease-out; }
   .jamon:hover { background: rgba(255, 255, 255, .04); }
@@ -382,7 +425,7 @@
   .jampill { flex: none; height: 32px; padding: 0 12px; border-radius: 999px; background: rgba(255, 255, 255, .1); display: inline-flex; align-items: center; gap: 6px; font-size: var(--xs); font-weight: 600; color: #fff; white-space: nowrap; transition: background-color .12s, border-color .12s, color .12s; }
   .jampill:hover { background: rgba(255, 255, 255, .08); border-color: rgba(255, 255, 255, .55); }
 
-  .sec { padding: 12px 4px 6px; font-size: 11.5px; font-weight: 600; color: rgba(255, 255, 255, .45); text-transform: uppercase; letter-spacing: .02em; }
+  .sec { padding: 12px 4px 6px; font-size: 11.5px; font-weight: 600; color: rgba(255, 255, 255, .45); }
   .psec { padding: 12px 16px 6px; }
   .list { margin: 0 12px; padding: 4px; display: flex; flex-direction: column; }
   .row { position: relative; display: flex; flex-direction: row; align-items: center; gap: 12px; height: 52px; padding: 0 6px; border-radius: 7px; width: 100%; text-align: left; flex: none; transition: background-color .12s ease-out, opacity .15s; animation: fade-in .25s ease-out both; }

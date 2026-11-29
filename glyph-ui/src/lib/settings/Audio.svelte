@@ -49,7 +49,7 @@
       addEqPreset(p);
       eqToast("toast.eq_imported", p.name);
       return true;
-    } catch (e) { app.toastInfo(errText(e)); return true; }
+    } catch (e) { app.toastProblem(errText(e)); return true; }
   }
 
   // An equalizer code pasted into the search field is imported here.
@@ -64,13 +64,13 @@
       const code = await backend().call<string>("eq_code", { name: p.name, gains: p.gains });
       if (code && (await copyText(code))) app.copied(`${t("toast.eq_copied")} · ${p.name}`);
     } else if (what === "paste_code") {
-      if (!(await importText(await readClipboard()))) app.toastInfo(t("toast.eq_no_code"));
+      if (!(await importText(await readClipboard()))) app.toastProblem(t("toast.eq_no_code"));
     } else if (what === "export_file") {
       const file = await backend().call<{ name: string; text: string }>("eq_file", { name: p.name, gains: p.gains });
       if (file) { saveText(file.name, file.text); eqToast("toast.eq_exported", p.name); }
     } else {
       const [f] = await pickFiles(".glyph-eq,.json,.txt");
-      if (f && !(await importText(f.text))) app.toastInfo(t("toast.eq_no_code"));
+      if (f && !(await importText(f.text))) app.toastProblem(t("toast.eq_no_code"));
     }
   }
 

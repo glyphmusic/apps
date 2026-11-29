@@ -26,6 +26,7 @@ pub mod taste;
 pub mod theme_icon;
 pub mod transfer;
 pub mod video;
+pub mod voice;
 pub mod wrong_song;
 
 use std::sync::Arc;

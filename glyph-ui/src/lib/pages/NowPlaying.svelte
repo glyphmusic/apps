@@ -71,7 +71,7 @@
       <div class="by">
         <Badges track={cur} />
         <button class="artist trunc" onclick={() => app.openArtistPage(cur.artist)}>{cur.artist}</button>
-        {#if app.player.preview}<span class="pv mono">[PREVIEW 0:30]</span>{/if}
+        {#if app.player.preview}<span class="pv mono">Preview 0:30</span>{/if}
       </div>
     </div>
   {/if}

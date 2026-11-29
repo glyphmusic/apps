@@ -13,7 +13,7 @@
 
   const rec = recommendVisuals().perf;
   const gpu = $derived(app.config?.visuals.render_mode !== "cpu" && !app.config?.visuals.gpu_blocked);
-  const pw = $derived(Math.min(w - 32, 480));
+  const pw = $derived(Math.min(w - 24, 540));
 </script>
 
 <div class="p">
@@ -27,7 +27,7 @@
 </div>
 
 <style>
-  .p { width: 100%; height: 100%; padding: 16px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; }
+  .p { width: 100%; height: 100%; padding: 12px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; }
   .pick { max-width: 100%; }
   .dev { display: flex; align-items: center; gap: 8px; font-size: 12px; color: rgba(255, 255, 255, .55); text-align: center; }
   .chip { flex: none; padding: 1px 6px; border-radius: 4px; font-size: 10px; color: #fff; background: rgba(255, 255, 255, .12); }

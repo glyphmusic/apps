@@ -25,7 +25,8 @@
   import { backend } from "../api/backend";
   import { drag, sheetIn, sheetOut, shouldClose } from "../compact/cstate.svelte";
   import { createDraftPlaylists } from "../draft-playlists.svelte";
-  import { closeShareSheet, retryShare, shareProgress } from "../share-sheet.svelte";
+  import { onMount } from "svelte";
+  import { closeShareSheet, retryShare, shareProgress, shareSheetShown } from "../share-sheet.svelte";
 
   const empty: PickSongs = { tracks: [] };
   // Kept while the sheet slides out (app.pickSongs is null by then).
@@ -34,6 +35,8 @@
     const p = app.pickSongs;
     if (p) data = $state.snapshot(p) as PickSongs;
   });
+  // Android's placeholder sheet goes once this one is drawn.
+  onMount(() => { if (data.sheet) requestAnimationFrame(() => shareSheetShown()); });
   const tracks: Track[] = $derived(data.tracks);
   const first = $derived(tracks[0]);
   const keys = $derived(new Set(tracks.map(trackKey)));
@@ -97,7 +100,9 @@
       const add = tracks.filter((x) => !have.has(trackKey(x)));
       if (add.length) { wait.push(app.addToPlaylist(id, add, true)); n++; }
     }
-    if (data.sheet) await Promise.allSettled(wait);
+    // The share sheet does not wait: every call is with the core already
+    // and goes on after the sheet is closed.
+    if (!data.sheet) await Promise.allSettled(wait);
     return n;
   }
   async function done() {
@@ -170,6 +175,7 @@
   {#if data.error}
     <div class="err"><ErrorCard compact title={t("share_in.failed")} body={data.error} onretry={data.sheet ? retryShare : undefined} /></div>
   {:else if data.loading}
+    {#if data.sheet}<div class="bg">{t("share_in.background")}</div>{/if}
     {#each [0, 1, 2, 3] as i (i)}
       <div class="row sk-row"><Skeleton w={compact ? 40 : 32} h={compact ? 40 : 32} radius={4} id="share-row-{i}" /><Skeleton w="{46 - i * 7}%" h={12} radius={4} id="share-txt-{i}" /></div>
     {/each}
@@ -232,7 +238,7 @@
       </div>
       <div class="bs-list scroll" use:fadeEdges={{ top: 12, bottom: 12, minOverflow: 8 }}>{@render rows()}</div>
       <div class="foot">
-        {#if data.error}
+        {#if data.error || (data.sheet && data.loading)}
           <button class="done" onclick={close}>{t("share_in.close")}</button>
         {:else}
           <button class="done" onclick={done} disabled={!ready || busy}>{t("share_in.done")}</button>
@@ -284,6 +290,7 @@
   .row:disabled .chk.on { opacity: .5; }
   .sep { height: 1px; margin: 4px 8px; background: rgba(255, 255, 255, .07); }
   .err { padding: 8px 4px; }
+  .bg { padding: 6px 10px 10px; font-size: 13px; color: rgba(255, 255, 255, .55); }
 
   /* desktop dialog (NameDialog) */
   .layer { position: fixed; inset: 0; z-index: 90; }

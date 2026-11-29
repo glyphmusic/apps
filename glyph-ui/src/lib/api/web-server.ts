@@ -164,6 +164,7 @@ export interface SyncPushResponse {
 export interface ProfileSettingsWire {
   public: boolean;
   show_recent: boolean;
+  show_top?: boolean;
   playlists: string[];
   sections?: string[];
   avatar?: string | null;
@@ -187,6 +188,8 @@ export interface PublicProfile {
   own?: boolean;
   playlists: ProfilePlaylistWire[];
   recent: Track[];
+  /** Most played songs (older servers leave it out). */
+  top?: Track[];
   sections?: string[];
 }
 
@@ -424,6 +427,9 @@ export const server = {
   tasteRecommend: (req: Record<string, unknown>) =>
     sendJson<import("./types").TasteRecommendResponse>("POST", "/v1/taste/recommend", req),
 
+  tasteTheme: (req: Record<string, unknown>, signal?: AbortSignal) =>
+    sendJson<import("./types").TasteThemeResponse>("POST", "/v1/taste/theme", req, undefined, signal),
+
   tasteOnboarding: () =>
     getJson<import("./types").OnboardingCatalogResponse>("/v1/taste/onboarding"),
 
@@ -515,7 +521,7 @@ export const server = {
   profileSettingsGet: (token: string) =>
     getJson<ProfileSettingsWire>("/v1/profile", {}, undefined, token),
 
-  profileSettingsPatch: (token: string, patch: { public?: boolean; show_recent?: boolean; playlists?: string[]; sections?: string[] }) =>
+  profileSettingsPatch: (token: string, patch: { public?: boolean; show_recent?: boolean; show_top?: boolean; playlists?: string[]; sections?: string[] }) =>
     sendJson<ProfileSettingsWire>("PATCH", "/v1/profile", patch, token),
 
   async profilePutImage(token: string, kind: "avatar" | "banner", mime: string, bytes: Uint8Array): Promise<{ sha?: string; avatar?: string; banner?: string }> {
@@ -576,6 +582,13 @@ export const server = {
 
   mcpClaimOAuth: (token: string, id: string) =>
     sendJson<McpApproval>("POST", "/v1/mcp/oauth/claim", { id }, token),
+
+  mcpAccess: (token: string) =>
+    getJson<{ access: Record<string, "none" | "read" | "write"> | null }>("/v1/mcp/access", {}, undefined, token),
+
+  // Only the areas named change (the web player has no plugins area).
+  mcpSetAccess: (token: string, access: Record<string, "none" | "read" | "write">) =>
+    sendJson<{ access: Record<string, "none" | "read" | "write"> | null }>("PUT", "/v1/mcp/access", access, token),
 
   mcpPull: (token: string, signal?: AbortSignal) =>
     getJson<McpPullResponse>("/v1/mcp/pull", {}, signal, token),

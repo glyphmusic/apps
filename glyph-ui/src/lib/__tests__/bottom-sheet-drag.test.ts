@@ -196,4 +196,20 @@ describe("bottom sheet nested drag isolation", () => {
     expect(sheetMove).toHaveBeenCalledWith(0, 60);
     dBody.destroy();
   });
+
+  it("resets drag end deltas to zero on pointercancel", () => {
+    const bar = new FakeEl("div");
+    const onMove = vi.fn();
+    const onEnd = vi.fn();
+    const dBar = drag(bar as unknown as HTMLElement, { axis: "any", move: onMove, end: onEnd });
+
+    bar.dispatch(ptr("pointerdown", bar, 120, 40, 8));
+    bar.dispatch(ptr("pointermove", bar, 210, 42, 8));
+    // WebView/browser can report 0,0 coordinates on pointercancel.
+    bar.dispatch(ptr("pointercancel", bar, 0, 0, 8));
+
+    expect(onMove).toHaveBeenCalledWith(90, 2);
+    expect(onEnd).toHaveBeenCalledWith(0, 0, 0, 0);
+    dBar.destroy();
+  });
 });

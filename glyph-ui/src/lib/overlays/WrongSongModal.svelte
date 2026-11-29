@@ -154,7 +154,7 @@
       });
       app.wrongSong = null;
     } catch (err) {
-      app.toast(err instanceof Error ? err.message : String(err));
+      app.toastProblem(err instanceof Error ? err.message : String(err));
     } finally {
       saving = false;
     }

@@ -32,6 +32,7 @@ impl Inner {
         let mut server_wrong_song = false;
         let mut server_taste = false;
         let mut server_taste_engine = false;
+        let mut server_taste_theme = false;
         let url = server_client::normalize_base_url(config.effective_server_url());
         if !url.is_empty() {
             let key_url = url.clone();
@@ -46,6 +47,7 @@ impl Inner {
                     server_wrong_song = h.supports(glyph_protocol::capability::WRONG_SONG);
                     server_taste = h.supports(glyph_protocol::capability::TASTE);
                     server_taste_engine = h.supports(glyph_protocol::capability::TASTE_ENGINE);
+                    server_taste_theme = h.supports(glyph_protocol::capability::TASTE_THEME);
                     server_providers = Some(h.providers);
                     mode = BackendMode::Server { url, server_version: h.server_version };
                     server = Some(client);
@@ -67,8 +69,9 @@ impl Inner {
                 },
             }
         }
-        let covers = covers.with_server(server.clone());
-        Ok(Inner { config: Arc::new(config), mode, http, providers, cooldowns, resolver, server, server_providers, server_rates, server_wrong_song, server_taste, server_taste_engine, covers, lyrics_cache })
+        let covers = Arc::new(covers.with_server(server.clone()));
+        let lyrics_cache = Arc::new(lyrics_cache);
+        Ok(Inner { config: Arc::new(config), mode, http, providers, cooldowns, resolver, server, server_providers, server_rates, server_wrong_song, server_taste, server_taste_engine, server_taste_theme, covers, lyrics_cache })
     }
 
     /// The server, unless it is the official one and that is out (see
@@ -1000,6 +1003,25 @@ impl Inner {
             Ok(resp) => Ok(Some(resp)),
             Err(e) => {
                 tracing::info!("server taste engine unavailable: {e:#}");
+                Ok(None)
+            }
+        }
+    }
+
+    pub(super) async fn taste_theme(
+        &self,
+        req: &glyph_protocol::TasteThemeRequest,
+    ) -> Result<Option<glyph_protocol::TasteThemeResponse>> {
+        if !self.server_taste_theme {
+            return Ok(None);
+        }
+        let Some(server) = self.live_server() else {
+            return Ok(None);
+        };
+        match server.taste_theme(req).await {
+            Ok(resp) => Ok(Some(resp)),
+            Err(e) => {
+                tracing::info!("server theme songs unavailable: {e:#}");
                 Ok(None)
             }
         }

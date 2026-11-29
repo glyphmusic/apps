@@ -152,10 +152,12 @@ export interface PrivacyReport { lines: PrivacyLine[]; events: PrivacyEvent[]; h
 export interface ProfileSettingsData {
   avatar: string | null; banner: string | null;
   public: boolean; show_recent: boolean;
+  /** Most played songs are shown on the profile. */
+  show_top?: boolean;
   /** Ids of the playlists shown on the profile, in order. */
   playlists: string[];
-  /** Order of profile sections ("playlists" | "recent"). */
-  sections?: ("playlists" | "recent")[];
+  /** Order of profile sections ("playlists" | "top" | "recent"). */
+  sections?: ("playlists" | "top" | "recent")[];
   /** Picture URLs (avatar, banner), if any. */
   avatar_url?: string | null; banner_url?: string | null;
 }

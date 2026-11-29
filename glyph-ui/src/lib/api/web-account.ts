@@ -18,6 +18,7 @@ import {
 } from "./web-server";
 import type { MonthStats, WebStats } from "./web-stats";
 import { installId, load, loadBig, remove, save } from "./web-store";
+import { TASTE_SYNC_KEYS, applyTasteItem, isServerTaste, tasteSyncItems, type LocalTasteStore } from "./web-taste-sync";
 
 const MAX_PUSH_ITEMS = 500;
 const MAX_PUSH_BYTES = 1_500_000;
@@ -189,13 +190,12 @@ function pickJournalKey(journal: SyncJournal, kind: string, primary: string, fal
   return primary;
 }
 
-function normalizeSections(raw?: readonly string[] | null): ("playlists" | "recent")[] {
-  const out: ("playlists" | "recent")[] = [];
+function normalizeSections(raw?: readonly string[] | null): ("playlists" | "top" | "recent")[] {
+  const out: ("playlists" | "top" | "recent")[] = [];
   for (const s of raw ?? []) {
-    if ((s === "playlists" || s === "recent") && !out.includes(s)) out.push(s);
+    if ((s === "playlists" || s === "top" || s === "recent") && !out.includes(s)) out.push(s);
   }
-  if (!out.includes("playlists")) out.push("playlists");
-  if (!out.includes("recent")) out.push("recent");
+  for (const d of ["playlists", "top", "recent"] as const) if (!out.includes(d)) out.push(d);
   return out;
 }
 
@@ -205,6 +205,7 @@ function wireToProfileSettings(handle: string, w: Partial<ProfileSettingsWire>, 
   return {
     public: Boolean(w.public),
     show_recent: w.show_recent ?? true,
+    show_top: Boolean(w.show_top),
     playlists: w.playlists ?? [],
     sections: normalizeSections(w.sections?.length ? w.sections : fallback),
     avatar: av,
@@ -221,6 +222,9 @@ export interface WebAccountHost {
   setLibrary: (l: Library) => void;
   getLyricsOffsets: () => Record<string, number>;
   setLyricsOffsets: (o: Record<string, number>) => void;
+  /** Taste Profile (synced with the account while the server Taste Engine is on). */
+  getTaste?: () => LocalTasteStore;
+  setTaste?: (t: LocalTasteStore) => void;
   stats: WebStats;
   emit: <K extends keyof BackendEvents>(ev: K, p: BackendEvents[K]) => void;
   toast: (key: string, kind?: "ok" | "info", vars?: Record<string, string | number>) => void;
@@ -844,6 +848,8 @@ export class WebAccountManager {
     const devId = installId();
     let libChanged = false;
     let offsetsChanged = false;
+    const taste = this.host.getTaste?.();
+    let tasteChanged = false;
     const addedLikedKeys = new Set<string>();
 
     const recordKnown = (it: SyncItem, hashSource: unknown) => {
@@ -1035,6 +1041,13 @@ export class WebAccountManager {
           }
           break;
         }
+        case SYNC_KIND.TASTE:
+        case SYNC_KIND.TASTE_TRACK:
+        case SYNC_KIND.TASTE_ARTIST:
+        case SYNC_KIND.TASTE_VERSION: {
+          if (taste && applyTasteItem(taste, it.kind, it.key, it.deleted ? undefined : it.value)) tasteChanged = true;
+          break;
+        }
       }
 
       recordKnown(it, hashSource);
@@ -1042,6 +1055,7 @@ export class WebAccountManager {
 
     if (libChanged) this.host.setLibrary(lib);
     if (offsetsChanged) this.host.setLyricsOffsets(offsets);
+    if (taste && tasteChanged) this.host.setTaste?.(taste);
   }
 
   private collectLocalDiff(journal: SyncJournal): SyncItem[] {
@@ -1103,6 +1117,14 @@ export class WebAccountManager {
     for (const ha of lib.hidden_artists ?? []) put(SYNC_KIND.HIDDEN_ARTIST, norm(ha), ha);
     for (const [tk, off] of Object.entries(offsets)) put(SYNC_KIND.LYRICS_OFFSET, tk, off);
 
+    // Taste Profile: only with the server Taste Engine. Local-only Taste
+    // keeps it here and pushes what changed once switched back.
+    const holdTaste = !isServerTaste(cfg);
+    const taste = this.host.getTaste?.();
+    if (taste && !holdTaste) {
+      for (const [tKey, tValue] of tasteSyncItems(taste)) put(SYNC_KIND.TASTE, tKey, tValue);
+    }
+
     if (cfg.stats.enabled) {
       for (const [sKey, mStats] of this.host.stats.syncItems(devId)) {
         put(SYNC_KIND.STATS, sKey, mStats);
@@ -1136,9 +1158,12 @@ export class WebAccountManager {
       if (sep < 0) continue;
       const kind = kKey.slice(0, sep);
       const key = kKey.slice(sep + 1);
-      if (kind === SYNC_KIND.KEYRING || kind === SYNC_KIND.E2E || kind === SYNC_KIND.E2E_PLAYLIST || kind === SYNC_KIND.SETTINGS || kind === SYNC_KIND.TASTE || kind === SYNC_KIND.FEED_NEW_SEEN) {
+      if (kind === SYNC_KIND.KEYRING || kind === SYNC_KIND.E2E || kind === SYNC_KIND.E2E_PLAYLIST || kind === SYNC_KIND.SETTINGS || kind === SYNC_KIND.FEED_NEW_SEEN) {
         continue;
       }
+      // Taste signals belong to the apps; held or app-only taste values stay.
+      if (kind === SYNC_KIND.TASTE_TRACK || kind === SYNC_KIND.TASTE_ARTIST || kind === SYNC_KIND.TASTE_VERSION) continue;
+      if (kind === SYNC_KIND.TASTE && (holdTaste || !taste || !TASTE_SYNC_KEYS.includes(key))) continue;
       if (likedCleared && kind === SYNC_KIND.LIKED) continue;
       // App library choices the web does not keep must not be deleted.
       if (kind === SYNC_KIND.LIBRARY_PREF && key !== "folders") continue;
@@ -1479,7 +1504,7 @@ export class WebAccountManager {
           follows,
           is_me,
           top_artists: [],
-          top_tracks: (pub.recent ?? []).slice(0, 5),
+          top_tracks: pub.top ?? [],
           playlists,
           recent: pub.recent ?? [],
           sections: normalizeSections(pub.sections?.length ? pub.sections : is_me ? this.host.getConfig().sharing.profile_sections : undefined),
@@ -1521,9 +1546,10 @@ export class WebAccountManager {
       profile_update: async (a) => {
         const token = await this.validToken();
         const handle = this.session!.account.handle;
-        const patch: { public?: boolean; show_recent?: boolean; playlists?: string[]; sections?: string[] } = {};
+        const patch: { public?: boolean; show_recent?: boolean; show_top?: boolean; playlists?: string[]; sections?: string[] } = {};
         if (typeof a.public === "boolean") patch.public = a.public;
         if (typeof a.show_recent === "boolean") patch.show_recent = a.show_recent;
+        if (typeof a.show_top === "boolean") patch.show_top = a.show_top;
         if (Array.isArray(a.playlists)) patch.playlists = a.playlists;
         if (Array.isArray(a.sections)) {
           const sec = normalizeSections(a.sections as string[]);

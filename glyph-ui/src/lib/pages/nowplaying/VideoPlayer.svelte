@@ -371,7 +371,7 @@
       ctx.textAlign = "left";
       ctx.fillStyle = "rgba(255,255,255,0.58)";
       ctx.font = "600 14px Inter, system-ui, sans-serif";
-      ctx.fillText(artistText.toUpperCase(), 38, h * 0.38);
+      ctx.fillText(artistText, 38, h * 0.38);
       ctx.fillStyle = "rgba(255,255,255,0.94)";
       ctx.font = "700 36px Inter, system-ui, sans-serif";
       ctx.fillText(titleText.slice(0, 34), 38, h * 0.46);

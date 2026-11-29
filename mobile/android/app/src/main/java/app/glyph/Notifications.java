@@ -55,6 +55,9 @@ final class Notifications {
     }
 
     private static void postOne(Context ctx, JSONObject n) {
+        if (ShareWorkService.CHANNEL.equals(n.optString("channel"))) {
+            ShareWorkService.stop(ctx);
+        }
         if (Build.VERSION.SDK_INT >= 33
                 && ctx.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
             return;

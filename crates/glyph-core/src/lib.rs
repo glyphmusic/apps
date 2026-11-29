@@ -79,7 +79,7 @@ use futures::stream::BoxStream;
 use futures::StreamExt;
 use glyph_protocol::{PlaybackSource, ProviderId, SearchEvent, Track};
 use std::future::Future;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use cover::CoverCache;
@@ -391,6 +391,7 @@ impl ImportResult {
     }
 }
 
+#[derive(Clone)]
 struct Inner {
     config: Arc<Config>,
     mode: BackendMode,
@@ -409,8 +410,10 @@ struct Inner {
     server_taste: bool,
     /// The server supports the full server-side Taste Engine (`capability::TASTE_ENGINE`).
     server_taste_engine: bool,
-    covers: CoverCache,
-    lyrics_cache: LyricsCache,
+    /// The server has shared songs for searched themes (`capability::TASTE_THEME`).
+    server_taste_theme: bool,
+    covers: Arc<CoverCache>,
+    lyrics_cache: Arc<LyricsCache>,
 }
 
 pub struct Backend {
@@ -438,6 +441,14 @@ pub struct Backend {
 
 fn user_agent(config: &Config) -> String {
     format!("Glyph/{} (+https://github.com/{})", updater::current_version(), config.updates.repo)
+}
+
+fn config_needs_rebuild(old: &Config, new: &Config) -> bool {
+    old.effective_server_url() != new.effective_server_url()
+        || old.providers != new.providers
+        || old.keys != new.keys
+        || old.storage.cache_limit_mb != new.storage.cache_limit_mb
+        || old.updates.repo != new.updates.repo
 }
 
 impl Backend {
@@ -498,9 +509,30 @@ impl Backend {
     }
 
     /// Applies a changed config without restarting: provider set, priority and
-    /// server URL are re-evaluated (health check included); cooldowns and caches
-    /// are kept. In-flight calls finish on the old setup.
+    /// server URL are re-evaluated (health check included) only when relevant
+    /// backend settings changed; otherwise the active config swaps in place so
+    /// UI/audio toggles (e.g. EQ, theme, playback) never block on `/v1/health`
+    /// or wipe caches.
     pub async fn set_config(&self, config: Config) -> anyhow::Result<()> {
+        let old = self.cur();
+        if !config_needs_rebuild(&old.config, &config) {
+            let quality_changed = old.config.audio.quality != config.audio.quality;
+            self.download_queue.configure(
+                if config.storage.data_saver { 1 } else { config.audio.download_parallelism },
+                config.audio.download_adaptive,
+            );
+            let mut next = (*old).clone();
+            next.config = Arc::new(config);
+            *self.inner.write().unwrap() = Arc::new(next);
+            if quality_changed {
+                self.warm.lock().unwrap_or_else(|e| e.into_inner()).clear();
+            }
+            return Ok(());
+        }
+        self.rebuild_config(config).await
+    }
+
+    async fn rebuild_config(&self, config: Config) -> anyhow::Result<()> {
         let old = self.cur();
         old.resolver.cache().flush();
         let cooldowns = old.cooldowns.clone();
@@ -530,7 +562,7 @@ impl Backend {
                 let rates = h.supports(glyph_protocol::capability::RATINGS);
                 let providers_changed = old.server_providers.as_ref() != Some(&h.providers);
                 if was_offline || version_changed || providers_changed || old.server_rates != rates {
-                    self.set_config((*old.config).clone()).await?;
+                    self.rebuild_config((*old.config).clone()).await?;
                 }
                 Ok(true)
             }
@@ -651,27 +683,98 @@ impl Backend {
         };
         self.rt.as_ref().expect("runtime alive").spawn(async move {
             let work = async {
+                let alt = (page == 0)
+                    .then(|| glyph_protocol::taste::split_artist_query(&q).map(|s| s.alt_query))
+                    .flatten()
+                    .filter(|a| !a.eq_ignore_ascii_case(&q));
                 if let Some(server) = inner.live_server().filter(|_| !inner.config.providers.local_search) {
-                    match server.search_into(&q, page, &tx).await {
-                        Ok(true) => return,
-                        Ok(false) => {
-                            let _ = tx.send(SearchEvent::Done);
-                            return;
-                        }
-                        Err(e) => {
-                            // The official server is out: search from here instead.
-                            if outage::note(server.base_url(), &e).await.is_some() {
-                                tracing::warn!("server search failed, searching locally: {e}");
-                                server_rated.store(false, std::sync::atomic::Ordering::Relaxed);
-                            } else {
-                                tracing::warn!("server search failed: {e}");
-                                let err_provider = enabled.first().copied().unwrap_or(ProviderId::Deezer);
-                                let _ = tx.send(SearchEvent::ProviderError { provider: err_provider, message: format!("server search failed: {e}") });
+                    if let Some(alt_q) = &alt {
+                        let (sub_tx, mut sub_rx) = tokio::sync::mpsc::unbounded_channel();
+                        let s1 = server.clone();
+                        let s2 = server.clone();
+                        let q1 = q.clone();
+                        let q2 = alt_q.clone();
+                        let t1 = sub_tx.clone();
+                        let t2 = sub_tx;
+                        let fwd = async {
+                            while let Some(ev) = sub_rx.recv().await {
+                                if ev != SearchEvent::Done && tx.send(ev).is_err() {
+                                    break;
+                                }
+                            }
+                        };
+                        let run = async {
+                            let (r1, _r2) = tokio::join!(
+                                s1.search_into(&q1, 0, &t1),
+                                s2.search_into(&q2, 0, &t2),
+                            );
+                            drop(t1);
+                            drop(t2);
+                            r1
+                        };
+                        let (r1, ()) = tokio::join!(run, fwd);
+                        match r1 {
+                            Ok(_) => {
                                 let _ = tx.send(SearchEvent::Done);
                                 return;
                             }
-                        },
+                            Err(e) => {
+                                if outage::note(server.base_url(), &e).await.is_some() {
+                                    tracing::warn!("server search failed, searching locally: {e}");
+                                    server_rated.store(false, std::sync::atomic::Ordering::Relaxed);
+                                } else {
+                                    tracing::warn!("server search failed: {e}");
+                                    let err_provider = enabled.first().copied().unwrap_or(ProviderId::Deezer);
+                                    let _ = tx.send(SearchEvent::ProviderError { provider: err_provider, message: format!("server search failed: {e}") });
+                                    let _ = tx.send(SearchEvent::Done);
+                                    return;
+                                }
+                            }
+                        }
+                    } else {
+                        match server.search_into(&q, page, &tx).await {
+                            Ok(true) => return,
+                            Ok(false) => {
+                                let _ = tx.send(SearchEvent::Done);
+                                return;
+                            }
+                            Err(e) => {
+                                // The official server is out: search from here instead.
+                                if outage::note(server.base_url(), &e).await.is_some() {
+                                    tracing::warn!("server search failed, searching locally: {e}");
+                                    server_rated.store(false, std::sync::atomic::Ordering::Relaxed);
+                                } else {
+                                    tracing::warn!("server search failed: {e}");
+                                    let err_provider = enabled.first().copied().unwrap_or(ProviderId::Deezer);
+                                    let _ = tx.send(SearchEvent::ProviderError { provider: err_provider, message: format!("server search failed: {e}") });
+                                    let _ = tx.send(SearchEvent::Done);
+                                    return;
+                                }
+                            },
+                        }
                     }
+                }
+                if let Some(alt_q) = alt {
+                    let mut ev1 = inner.resolver.search_stream(&q, 0);
+                    let mut ev2 = inner.resolver.search_stream(&alt_q, 0);
+                    let (mut d1, mut d2) = (false, false);
+                    while !d1 || !d2 {
+                        let ev = tokio::select! {
+                            r = ev1.recv(), if !d1 => match r {
+                                Some(SearchEvent::Done) | None => { d1 = true; continue; }
+                                Some(e) => e,
+                            },
+                            r = ev2.recv(), if !d2 => match r {
+                                Some(SearchEvent::Done) | None => { d2 = true; continue; }
+                                Some(e) => e,
+                            },
+                        };
+                        if tx.send(ev).is_err() {
+                            return;
+                        }
+                    }
+                    let _ = tx.send(SearchEvent::Done);
+                    return;
                 }
                 let mut events = inner.resolver.search_stream(&q, page);
                 while let Some(ev) = events.recv().await {
@@ -860,6 +963,23 @@ impl Backend {
         inner.server_taste_engine && inner.live_server().is_some()
     }
 
+    /// Whether the connected server advertises `capability::TASTE_THEME` (`POST /v1/taste/theme`).
+    pub fn server_taste_theme_available(&self) -> bool {
+        let inner = self.cur();
+        inner.server_taste_theme && inner.live_server().is_some()
+    }
+
+    /// Shared songs for a searched theme and, with `req.taste`, a personal
+    /// theme mix (`POST /v1/taste/theme`). `None` on an older server.
+    pub async fn taste_theme(
+        &self,
+        req: glyph_protocol::TasteThemeRequest,
+    ) -> anyhow::Result<Option<glyph_protocol::TasteThemeResponse>> {
+        let inner = self.cur();
+        self.spawn(async move { inner.taste_theme(&req).await })
+            .await?
+    }
+
     /// Fetches canonical genres, moods, tags and similar artists for `artists`.
     pub async fn taste_tags(
         &self,
@@ -969,7 +1089,7 @@ impl Backend {
     pub async fn install_ytdlp(&self) -> anyhow::Result<ytdlp::YtDlpStatus> {
         let inner = self.cur();
         self.spawn(async move { ytdlp::install(&inner.http).await }).await??;
-        self.set_config(Config::clone(&self.config())).await?;
+        self.rebuild_config(Config::clone(&self.config())).await?;
         self.ytdlp_status().await
     }
 
@@ -1547,8 +1667,33 @@ impl Backend {
         if let Some(p) = self.own_cover(track) {
             return Ok(Some(cover::CoverResult { path: p, album: None, cover_url: None }));
         }
-        let (inner, track) = (self.cur(), track.clone());
-        self.spawn(async move { inner.covers.get_with_meta(&track).await }).await?
+        let (inner, t) = (self.cur(), track.clone());
+        let found = self.spawn(async move { inner.covers.get_with_meta(&t).await }).await??;
+        // A downloaded song whose cover was missing when it was saved keeps
+        // the one found now, so it shows offline from then on.
+        if let Some(f) = &found {
+            self.keep_download_cover(track, &f.path);
+        }
+        Ok(found)
+    }
+
+    /// Copies `src` as the kept cover of `track` when it is a downloaded song
+    /// that has none yet. Returns the kept file.
+    fn keep_download_cover(&self, track: &Track, src: &Path) -> Option<PathBuf> {
+        if !self.downloads.contains(track) {
+            return None;
+        }
+        let kept = downloads::kept_cover_path(track);
+        if kept.is_file() {
+            return Some(kept);
+        }
+        match downloads::keep_cover(track, src) {
+            Ok(()) => Some(kept),
+            Err(e) => {
+                tracing::debug!("could not keep cover of download: {e:#}");
+                None
+            }
+        }
     }
 
     /// A cover the app keeps itself: local files, imports and downloaded songs.
@@ -1567,6 +1712,11 @@ impl Backend {
             if p.is_file() {
                 return Some(p);
             }
+            // Saved before its cover was found (or while offline): any cover
+            // in the cache becomes the kept one, without the network.
+            if let Some(src) = self.cur().covers.cached_any(track) {
+                return self.keep_download_cover(track, &src).or(Some(src));
+            }
         }
         None
     }
@@ -1574,7 +1724,7 @@ impl Backend {
     /// A cover that is already on this device (own covers or the cover cache).
     /// Never asks the network, so it answers right away.
     pub fn cover_on_disk(&self, track: &Track) -> Option<PathBuf> {
-        self.own_cover(track).or_else(|| self.cur().covers.cached(track))
+        self.own_cover(track).or_else(|| self.cur().covers.cached_now(track))
     }
 
     /// How long the server still asks us to wait before the next cover lookup.

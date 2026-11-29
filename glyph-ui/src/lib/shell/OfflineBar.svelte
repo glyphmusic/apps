@@ -9,19 +9,29 @@
   import { offline, OFFLINE_AFTER_MS } from "../offline.svelte";
   import Icon from "../components/Icon.svelte";
   import Cover from "../components/Cover.svelte";
+  import { backend } from "../api/backend";
+  import { net, netDown, resetOffline } from "../net.svelte";
 
   let { phone = false }: { phone?: boolean } = $props();
 
-  let netDown = $state(typeof navigator !== "undefined" && navigator.onLine === false);
-  const down = $derived(netDown || app.backendState.kind === "offline");
+  const down = $derived(netDown() || app.backendState.kind === "offline");
   const saved = $derived(app.library.downloads);
 
+  // Shared with the song rows (net.svelte.ts): they grey out what cannot play.
   $effect(() => {
-    const on = () => (netDown = false);
-    const off = () => (netDown = true);
+    const on = () => (net.navDown = false);
+    const off = () => (net.navDown = true);
     addEventListener("online", on);
     addEventListener("offline", off);
-    return () => { removeEventListener("online", on); removeEventListener("offline", off); };
+    const unlisten = backend().on("net", (n) => (net.coreDown = !!n?.offline));
+    return () => { removeEventListener("online", on); removeEventListener("offline", off); unlisten(); };
+  });
+  // Each drop starts with a fresh look at what is saved.
+  let wasDown = false;
+  $effect(() => {
+    const d = netDown();
+    if (d && !wasDown) resetOffline();
+    wasDown = d;
   });
 
   // Short drops stay silent; the bar goes as soon as the connection is back.

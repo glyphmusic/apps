@@ -57,6 +57,11 @@
     <RenderVisual />
 
     <Rows>
+      {#if mobile}
+        <Row label={t("sp.appearance.cover_color")} info={t("sp.appearance.cover_color.desc")}>
+          <Tog on={app.config.ui.np_cover_color !== false} onchange={(x) => app.setConfig((c) => { c.ui.np_cover_color = x; })} label={t("sp.appearance.cover_color")} />
+        </Row>
+      {/if}
       {#if !mobile}
         <Row label={t("sp.appearance.throttle")} info={t("sp.appearance.throttle.desc")}>
           <Tog on={v.throttle_unfocused} onchange={(x) => app.setConfig((c) => { c.visuals.throttle_unfocused = x; })} label={t("sp.appearance.throttle")} />

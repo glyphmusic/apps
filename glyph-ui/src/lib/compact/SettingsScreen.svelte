@@ -12,15 +12,18 @@
   import { fadeEdges } from "../ui.svelte";
   import { onWeb } from "../web";
   import Tog from "../settings/Tog.svelte";
-  import { adv, setAdvanced, subHidden } from "../settings/advanced.svelte";
-  import { GROUPS, pageComponent, pageInfo, pageShown, subtabs } from "../settings/pages";
+  import { adv, advGrow, setAdvanced, subHidden } from "../settings/advanced.svelte";
+  import { GROUPS, PAGE_WORDS, pageComponent, pageInfo, pageShown, subtabs } from "../settings/pages";
+  import { crumb, findOptions, hiddenHits } from "../settings/search";
+  import { flashOption } from "../settings/settings.svelte";
+  import { onDestroy, tick } from "svelte";
 
   const order = $derived<SettingsPage[]>((onWeb() ? [
     "overview", "account",
     "playback", "appearance", "transfer", "integrations", "about",
   ] : [
     "overview", "account",
-    "playback", "audio", "appearance", "storage", "migrate", "transfer", "server", "plugins", "notifications", "about",
+    "playback", "audio", "appearance", "storage", "migrate", "transfer", "server", "integrations", "plugins", "notifications", "about",
   ]).filter((p) => pageShown(p as SettingsPage)) as SettingsPage[]);
   // The rows in cards by group (like the desktop nav: overview, then
   // preferences, then the app), so the long list reads in three parts.
@@ -42,6 +45,29 @@
   function open(p: SettingsPage) { if (p !== app.settingsPage) phone.settingsSub = 0; app.settingsPage = p; phone.settingsInPage = true; }
   // Opened for one page (a tapped notification): straight into it.
   $effect(() => { const d = app.settingsDirect; if (d) { app.settingsDirect = null; open(d); } });
+  // Search: a round button top right that grows into a bar over the title.
+  // It finds pages and single options (like the desktop nav search); an
+  // option opens its page + sub-tab and its row lights up.
+  let searchEl: HTMLInputElement | undefined = $state();
+  const q = $derived(phone.settingsQuery.trim().toLowerCase());
+  const searching = $derived(phone.settingsSearch && !phone.settingsInPage);
+  const foundPages = $derived(!q ? [] : order.filter((p) => pageInfo(p).name.toLowerCase().includes(q) || PAGE_WORDS[p].includes(q)));
+  const found = $derived(findOptions(q, 30));
+  const hiddenCount = $derived(hiddenHits(q));
+  async function openSearch() {
+    phone.settingsSearch = true;
+    await tick();
+    searchEl?.focus();
+  }
+  function closeSearch() { phone.settingsSearch = false; phone.settingsQuery = ""; }
+  function pick(f: { page: SettingsPage; sub: number; label: string }) {
+    searchEl?.blur();
+    flashOption(f.label);
+    app.settingsPage = f.page;
+    phone.settingsSub = f.sub;
+    phone.settingsInPage = true;
+  }
+  onDestroy(closeSearch);
   const quick = $derived([
     ...(onWeb() ? [
       { icon: "chart-column", label: t("sp.stats"), on: app.config.stats.enabled, run: () => app.setConfig((c) => (c.stats.enabled = !c.stats.enabled)) },
@@ -57,21 +83,63 @@
 <div class="screen" transition:fly|global={{ x: 24, duration: 200, easing: cubicOut }} onoutrostart={(e) => ((e.currentTarget as HTMLElement).style.pointerEvents = "none")}>
   <div class="head">
     <button class="bk" onclick={settingsBack} aria-label={t("tip.chevron-left")}><Icon name="arrow-left" size={22} color="#fff" /></button>
-    <h1>{phone.settingsInPage ? pageInfo(page).name : t("nav.settings")}</h1>
+    <h1 class:gone={searching}>{phone.settingsInPage ? pageInfo(page).name : t("nav.settings")}</h1>
     <span class="sp"></span>
+    {#if !phone.settingsInPage}
+      <!-- svelte-ignore a11y_click_events_have_key_events -->
+      <!-- svelte-ignore a11y_no_static_element_interactions -->
+      <div class="sbar" class:open={searching} onclick={() => { if (!searching) openSearch(); }}>
+        <span class="si"><Icon name="search" size={20} color={searching ? "rgba(255,255,255,.55)" : "#fff"} /></span>
+        <input bind:this={searchEl} bind:value={phone.settingsQuery} tabindex={searching ? 0 : -1} placeholder={t("settings.search")} spellcheck="false" autocomplete="off" aria-label={t("settings.search")} enterkeyhint="search" onkeydown={(e) => { if (e.key === "Enter") searchEl?.blur(); }} />
+        {#if searching}<button class="sx" onclick={(e) => { e.stopPropagation(); closeSearch(); }} aria-label={t("share_in.close")}><Icon name="x" size={18} color="rgba(255,255,255,.7)" /></button>{/if}
+      </div>
+    {/if}
   </div>
   {#if phone.settingsInPage}
     {#if shownTabs.length}
       <!-- Sub-pages as tabs under the title (they stay put while the page scrolls):
            equal widths when they fit, else a row that scrolls sideways. -->
       <div class="tabs" class:fit={shownTabs.length <= 3} role="tablist">
-        {#each shownTabs as { k, i }}
-          <button class="tb" class:on={i === sub} role="tab" aria-selected={i === sub} onclick={() => { phone.settingsSub = i; pageEl?.scrollTo(0, 0); }}>{t(k)}</button>
+        {#each shownTabs as { k, i } (k)}
+          <button class="tb" transition:advGrow={{ axis: "x" }} class:on={i === sub} role="tab" aria-selected={i === sub} onclick={() => { phone.settingsSub = i; pageEl?.scrollTo(0, 0); }}>{t(k)}</button>
         {/each}
       </div>
     {/if}
     <div class="scroll body page" class:tabbed={shownTabs.length > 0} bind:this={pageEl} use:fadeEdges={{ top: 18, bottom: 18 }}>
       {#if Body}<Body {sub} />{/if}
+    </div>
+  {:else if searching && q}
+    <div class="scroll body" use:fadeEdges={{ top: 18, bottom: 18 }}>
+      {#if foundPages.length}
+        <div class="gl">{t("nav.settings")}</div>
+        <div class="grp">
+          {#each foundPages as p (p)}
+            {@const info = pageInfo(p)}
+            <button class="mr" onclick={() => open(p)}>
+              <span class="mi"><Icon name={info.icon} size={20} color="rgba(255,255,255,.9)" /></span>
+              <span class="mt"><span class="trunc">{info.name}</span>{#if info.sub}<span class="ms">{info.sub}</span>{/if}</span>
+              <Icon name="chevron-right" size={18} color="rgba(255,255,255,.35)" />
+            </button>
+          {/each}
+        </div>
+      {/if}
+      {#if found.length}
+        <div class="gl">{t("sp.group.options")}</div>
+        <div class="grp">
+          {#each found as f (f.page + f.sub + f.label)}
+            <button class="mr" onclick={() => pick(f)}>
+              <span class="mt"><span class="trunc">{f.label}</span><span class="ms trunc">{crumb(f.page, f.sub)}</span></span>
+              <Icon name="chevron-right" size={18} color="rgba(255,255,255,.35)" />
+            </button>
+          {/each}
+        </div>
+      {/if}
+      {#if !foundPages.length && !found.length}
+        <div class="none">{t("search.none.title")}</div>
+      {/if}
+      {#if hiddenCount}
+        <button class="more" onclick={() => setAdvanced(true)}>{t("settings.advanced.more")}</button>
+      {/if}
     </div>
   {:else}
     <div class="scroll body" use:fadeEdges={{ top: 18, bottom: 18 }}>
@@ -84,12 +152,12 @@
           </button>
         {/each}
       </div>
-      {#each grouped as g}
+      {#each grouped as g (g.label)}
         {#if g.label}<div class="gl">{t(g.label)}</div>{/if}
         <div class="grp">
-          {#each g.pages as p}
+          {#each g.pages as p (p)}
             {@const info = pageInfo(p)}
-            <button class="mr" onclick={() => open(p)}>
+            <button class="mr" onclick={() => open(p)} transition:advGrow>
               <span class="mi"><Icon name={info.icon} size={20} color="rgba(255,255,255,.9)" /></span>
               <span class="mt"><span class="trunc">{info.name}</span>{#if info.sub}<span class="ms">{info.sub}</span>{/if}</span>
               <Icon name="chevron-right" size={18} color="rgba(255,255,255,.35)" />
@@ -107,7 +175,22 @@
 
 <style>
   .screen { position: fixed; inset: 0; z-index: 50; background: hsl(0 0% 7%); padding-top: var(--safe-top, env(safe-area-inset-top)); display: flex; flex-direction: column; --ink: 242, 242, 242; }
-  .head { flex: none; height: 60px; padding: 0 6px; display: flex; align-items: center; }
+  .head { position: relative; flex: none; height: 60px; padding: 0 6px; display: flex; align-items: center; }
+  h1.gone { opacity: 0; }
+  h1 { transition: opacity .18s ease-out; }
+  /* The search button grows from the right into a bar up to the back button. */
+  .sbar { position: absolute; top: 8px; right: 6px; width: 44px; height: 44px; border-radius: 22px; display: flex; align-items: center; overflow: hidden; background: rgba(255, 255, 255, 0); transition: width .28s cubic-bezier(.2, .8, .2, 1), background-color .2s ease-out; }
+  .sbar:not(.open):active { background: rgba(255, 255, 255, .08); }
+  .sbar.open { width: calc(100% - 62px); background: rgba(255, 255, 255, .08); }
+  .si { flex: none; width: 44px; height: 44px; display: grid; place-items: center; }
+  .sbar input { flex: 1; min-width: 0; height: 100%; border: 0; outline: 0; background: none; font-size: 15px; color: #fff; opacity: 0; pointer-events: none; transition: opacity .16s ease-out; }
+  .sbar.open input { opacity: 1; pointer-events: auto; transition-delay: .1s; }
+  .sbar input::placeholder { color: rgba(255, 255, 255, .4); }
+  .sx { flex: none; width: 40px; height: 40px; margin-right: 2px; border-radius: 50%; display: grid; place-items: center; }
+  .sx:active { background: rgba(255, 255, 255, .08); }
+  .none { padding: 28px 16px; text-align: center; font-size: 14px; color: rgba(255, 255, 255, .5); }
+  .more { display: block; margin: 12px 12px 0; padding: 12px; width: calc(100% - 24px); border-radius: 14px; background: rgba(255, 255, 255, .04); font-size: 13.5px; color: rgba(255, 255, 255, .7); text-align: left; }
+  .more:active { background: rgba(255, 255, 255, .08); }
   .bk, .sp { flex: none; width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; }
   .bk:active { background: rgba(255, 255, 255, .08); }
   h1 { flex: 1; margin: 0; text-align: center; font-size: 17px; font-weight: 700; color: #fff; }
@@ -127,7 +210,7 @@
   .qt:active { background: rgba(255, 255, 255, .18); }
   .ql { max-width: 100%; font-size: 12px; line-height: 14px; color: #fff; text-align: center; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
   .qs { font-size: 11px; color: rgba(255, 255, 255, .55); }
-  .gl { padding: 14px 28px 6px; font-size: 12px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: rgba(255, 255, 255, .45); }
+  .gl { padding: 14px 28px 6px; font-size: 12px; font-weight: 600; color: rgba(255, 255, 255, .45); }
   .grp { margin: 0 12px; border-radius: 14px; background: rgba(255, 255, 255, .04); overflow: hidden; }
   .grp + .grp { margin-top: 10px; }
   .mi { flex: none; width: 34px; height: 34px; border-radius: 9px; display: grid; place-items: center; background: rgba(255, 255, 255, .07); }

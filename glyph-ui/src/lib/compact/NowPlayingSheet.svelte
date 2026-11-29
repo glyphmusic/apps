@@ -4,10 +4,12 @@
   // small bar with cover / like / play once scrolled past the controls.
   // Cover carousel (swipe to skip), current lyric line, title 21 bold +
   // artist, like 24, seek, transport (68 px play), device / share / queue,
-  // then the lyrics card (accent tile) and the "Next in queue" card.
-  import { onDestroy } from "svelte";
+  // then the lyrics card (accent tile), artist card, "Next in queue", and
+  // song info card.
+  import { onDestroy, untrack } from "svelte";
   import { fade } from "svelte/transition";
   import Cover from "../components/Cover.svelte";
+  import Decode from "../components/Decode.svelte";
   import { cornerPx } from "../corners";
   import SongTitle from "../components/SongTitle.svelte";
   import ThinBar from "../components/ThinBar.svelte";
@@ -17,18 +19,26 @@
   import PlayGlyph from "../components/PlayGlyph.svelte";
   import Skeleton from "../components/Skeleton.svelte";
   import IconAction from "./IconAction.svelte";
+  import NpArtistCards from "./NpArtistCards.svelte";
   import VideoPlayer from "../pages/nowplaying/VideoPlayer.svelte";
   import { videoState } from "../pages/nowplaying/video-state.svelte";
   import { app } from "../state.svelte";
   import { saveMenu } from "../pages/lists/actions";
   import { jam } from "../jam.svelte";
   import { thisIcon, thisName } from "../connect";
+  import { activeOutput, loadAudioOutputs, outputIcon, outputLabel } from "../outputs.svelte";
   import { t } from "../i18n.svelte";
   import { fmtTime } from "../fmt";
   import { accentTile, themeColors } from "../theme";
-  import { rating, splitArtists } from "../api/types";
-  import { fadeEdges } from "../ui.svelte";
+  import { ensureCoverPalette, getCoverPalette, rgbCss } from "./cover-palette.svelte";
+  import { rating, splitArtists, trackKey, type Track } from "../api/types";
+  import { fadeEdges, fx } from "../ui.svelte";
   import { phone, drag, sheetIn, sheetOut, shouldClose, SIDE, SWIPE_ACT } from "./cstate.svelte";
+  import { inferTrackSlideDir, makeSlideSnapshot, nextTrack, prevTrack, type TrackSlideSnapshot } from "./track-slide";
+
+  type CarSlides = { prev: Track | null; cur: Track; next: Track | null };
+  type CarFrozen = CarSlides & { fromKey: string; fromIdx: number | null; doneAt: number; auto?: boolean; arrived?: boolean };
+  const CAR_ANIM_MS = 280;
 
   let vw = $state(390);
   let bodyH = $state(700);
@@ -36,9 +46,23 @@
   let scroller: HTMLDivElement | undefined = $state();
   let contentEl: HTMLDivElement | undefined = $state();
   let lyBox: HTMLDivElement | undefined = $state();
+  let carStrip: HTMLDivElement | undefined = $state();
   let scrolled = $state(0);
   let pull = $state(0);
   let ax = $state(0);
+  let carSettling = $state(false);
+  let carFrozen = $state<CarFrozen | null>(null);
+  let carDragging = false;
+  let carTimer = 0;
+  let carRaf = 0;
+  let carLast: TrackSlideSnapshot | null = null;
+  let metaGen = $state(0);
+  let metaDir = $state<-1 | 0 | 1>(0);
+  let lyCur = $state<{ id: number; idx: number; text: string; dir: 1 | -1; anim: boolean } | null>(null);
+  let lyOut = $state<{ id: number; text: string; dir: 1 | -1 } | null>(null);
+  let lyTrackKey = "";
+  let lySeq = 0;
+  let lyTimer = 0;
   let vh = $state(innerHeight);
   // Pulled up from the mini bar: the sheet sits under the finger (no slide-in).
   const rising = !phone.npOpen && phone.npRise > 0;
@@ -53,6 +77,7 @@
   const riseY = $derived(!phone.npOpen && phone.npRise > 0 ? Math.max(0, vh - 64 - phone.npRise) : null);
   const y = $derived(riseY ?? pull);
   const cur = $derived(app.player.current!);
+  const metaKey = $derived(metaGen > 0 ? `np-meta:${metaGen}:${trackKey(cur)}` : "");
   const lines = $derived(app.lyrics.lyrics?.synced ? app.lyrics.lyrics.lines : []);
   const showLyricLine = $derived(app.config.ui.np_lyric_line !== false);
   const active = $derived.by(() => {
@@ -74,7 +99,7 @@
   const playBtn = $derived(Math.round(lerp(56, 46, c)));
   const toolsMt = $derived(Math.round(lerp(6, 2, c)));
   const hasLyrics = $derived(app.lyrics.loading || lines.length > 0 || (app.lyrics.lyrics?.lines.length ?? 0) > 0);
-  const hasNextCard = $derived(hasLyrics || app.upNext.length > 0);
+  const hasNextCard = $derived(!phone.videoMode || app.upNext.length > 0);
   const cardMt = $derived(Math.round(hasLyrics ? lerp(22, 10, c) : lerp(12, 8, c)));
   const peek = $derived(Math.round(hasNextCard ? lerp(56, 40, c) : lerp(16, 8, c)));
   const lineReserve = $derived(showLyricLine && lines.length > 0 ? lineMt + 22 + titleGapWithLine - titleGapNoLine : 0);
@@ -87,10 +112,57 @@
   const sk = $derived(Math.min(1, Math.max(0, (scrolled - art - (180 - Math.round(c * 24))) / 40)));
   const dur = $derived(app.player.duration ?? 0);
   const frac = $derived(dur ? Math.min(1, app.position / dur) : 0);
-  const prev = $derived(app.queue.index != null && app.queue.index > 0 ? app.queue.items[app.queue.index - 1] : null);
-  const next = $derived(app.upNext[0]?.track ?? (app.player.repeat === "all" && app.queue.items.length > 1 ? app.queue.items[0] : null));
+  const prev = $derived(prevTrack(app.queue, app.player.repeat));
+  const next = $derived(nextTrack(app.upNext, app.queue, app.player.repeat));
+  const viewPrev = $derived(carFrozen ? carFrozen.prev : prev);
+  const viewCur = $derived(carFrozen ? carFrozen.cur : cur);
+  const viewNext = $derived(carFrozen ? carFrozen.next : next);
   const remote = $derived(app.devices.find((d) => d.active && d.kind !== "this"));
+  // Android: where this phone plays (speaker, Bluetooth box, headphones).
+  if (app.platform === "android") void loadAudioOutputs();
+  // The phone speaker alone stays "This phone"; a box or headphones show their name.
+  const localOut = $derived.by(() => {
+    const o = app.platform === "android" ? activeOutput(app.config.audio.output_device) : null;
+    return o && (o.kind !== "speaker" || app.config.audio.output_device) ? o : null;
+  });
   const tile = $derived(accentTile(0.24, 0.5, themeColors(app.config.visuals.theme).accent));
+  // Cover-derived ambient glow behind the artwork (toggleable via ui.np_cover_color).
+  const useCoverColor = $derived(app.config.ui.np_cover_color !== false);
+  const coverPal = $derived(useCoverColor ? getCoverPalette(cur) : null);
+  $effect(() => {
+    if (!useCoverColor) return;
+    ensureCoverPalette(cur);
+    if (prev) ensureCoverPalette(prev);
+    if (next) ensureCoverPalette(next);
+  });
+  const coverGlow = $derived.by(() => {
+    if (!coverPal) return "";
+    const dark = rgbCss(coverPal[0]);
+    const mid = rgbCss(coverPal[1]);
+    return [
+      `radial-gradient(ellipse 95% 62% at 50% 30%, rgba(${mid}, .48) 0%, rgba(${dark}, .28) 44%, transparent 78%)`,
+      `linear-gradient(180deg, rgba(${dark}, .42) 0%, rgba(${mid}, .16) 36%, transparent 72%)`,
+    ].join(", ");
+  });
+  let glowSlots = $state<[string, string]>(["", ""]);
+  let glowSlot = $state<0 | 1>(0);
+  $effect(() => {
+    const g = coverGlow;
+    untrack(() => {
+      if (!g) return;
+      if (!glowSlots[0] && !glowSlots[1]) {
+        glowSlots = [g, ""];
+        glowSlot = 0;
+        return;
+      }
+      if (glowSlots[glowSlot] === g) return;
+      const nextSlot: 0 | 1 = glowSlot === 0 ? 1 : 0;
+      const copy: [string, string] = [glowSlots[0], glowSlots[1]];
+      copy[nextSlot] = g;
+      glowSlots = copy;
+      glowSlot = nextSlot;
+    });
+  });
   // Closing keeps the choice: reopening shows the video again (not the cover).
   if (phone.videoResume && app.player.current) phone.videoMode = true;
   const close = () => {
@@ -120,7 +192,142 @@
     }
   });
 
+  function cancelCarAnim() {
+    if (carRaf) cancelAnimationFrame(carRaf);
+    carRaf = 0;
+    clearTimeout(carTimer);
+    carTimer = 0;
+  }
+
+  function startCarAutoSlide(oldCur: Track, incoming: Track, dir: -1 | 1) {
+    cancelCarAnim();
+    const step = slideStep;
+    carFrozen = {
+      prev: dir === 1 ? incoming : null,
+      cur: oldCur,
+      next: dir === -1 ? incoming : null,
+      fromKey: trackKey(oldCur),
+      fromIdx: null,
+      doneAt: performance.now() + CAR_ANIM_MS,
+      auto: true,
+    };
+    carSettling = false;
+    ax = 0;
+    carRaf = requestAnimationFrame(() => {
+      carRaf = 0;
+      if (!carFrozen?.auto) return;
+      void carStrip?.offsetWidth;
+      carSettling = true;
+      ax = dir * step;
+      carTimer = window.setTimeout(() => {
+        carTimer = 0;
+        carSettling = false;
+        ax = 0;
+        carFrozen = null;
+      }, CAR_ANIM_MS + 30);
+    });
+  }
+
+  $effect(() => {
+    const c = cur;
+    const q = app.queue;
+    const p = prev;
+    const n = next;
+    const cKey = trackKey(c);
+    const qIdx = q.index;
+    const snap = makeSlideSnapshot(c, q, p, n);
+
+    untrack(() => {
+      if (!carLast) {
+        carLast = snap;
+        return;
+      }
+
+      const f = carFrozen;
+      if (f && !f.auto && !f.arrived && (cKey !== f.fromKey || qIdx !== f.fromIdx)) {
+        f.arrived = true;
+        carLast = snap;
+        metaDir = ax < 0 ? -1 : ax > 0 ? 1 : 0;
+        metaGen += 1;
+        cancelCarAnim();
+        const wait = Math.max(0, f.doneAt - performance.now());
+        carTimer = window.setTimeout(() => {
+          carTimer = 0;
+          carSettling = false;
+          ax = 0;
+          carFrozen = null;
+        }, wait);
+        return;
+      }
+
+      if (cKey !== carLast.curKey) {
+        const prevSnap = carLast;
+        carLast = snap;
+        const dir = !fx.reduce && !carDragging && !phone.videoMode
+          ? inferTrackSlideDir(prevSnap, { curKey: cKey, idx: snap.idx, len: snap.len }, app.recentSkipDir())
+          : 0;
+        metaDir = dir;
+        metaGen += 1;
+        if (dir !== 0) {
+          startCarAutoSlide(prevSnap.cur, c, dir);
+        } else if (f) {
+          cancelCarAnim();
+          carSettling = false;
+          ax = 0;
+          carFrozen = null;
+        }
+        return;
+      }
+
+      if (snap.idx != null) carLast = snap;
+    });
+  });
+
+  // Elevator transition for the single lyric line below the cover.
+  $effect(() => {
+    const cKey = trackKey(cur);
+    const i = active;
+    const text = i >= 0 ? (lines[i]?.text ?? "") : "";
+    untrack(() => {
+      if (cKey !== lyTrackKey) {
+        lyTrackKey = cKey;
+        clearTimeout(lyTimer);
+        lyTimer = 0;
+        lyOut = null;
+        lyCur = i >= 0 ? { id: ++lySeq, idx: i, text, dir: 1, anim: false } : null;
+        return;
+      }
+      if (i < 0) {
+        clearTimeout(lyTimer);
+        lyTimer = 0;
+        lyOut = null;
+        lyCur = null;
+        return;
+      }
+      if (!lyCur) {
+        lyCur = { id: ++lySeq, idx: i, text, dir: 1, anim: !fx.reduce };
+        return;
+      }
+      if (i === lyCur.idx && text === lyCur.text) return;
+      const dir: 1 | -1 = i < lyCur.idx ? -1 : 1;
+      clearTimeout(lyTimer);
+      if (fx.reduce) {
+        lyOut = null;
+        lyCur = { id: ++lySeq, idx: i, text, dir, anim: false };
+        return;
+      }
+      lyOut = { id: lyCur.id, text: lyCur.text, dir };
+      lyCur = { id: ++lySeq, idx: i, text, dir, anim: true };
+      lyTimer = window.setTimeout(() => {
+        lyTimer = 0;
+        lyOut = null;
+      }, 320);
+    });
+  });
+
   onDestroy(() => {
+    cancelCarAnim();
+    clearTimeout(lyTimer);
     if (phone.videoMode) {
       phone.videoResume = true;
       videoState.leave(true);
@@ -157,14 +364,33 @@
     lyPlaced = lyBox;
     lyBox.scrollTo({ top: Math.max(0, el.offsetTop - (lyBox.clientHeight - el.offsetHeight) * 0.42), behavior: first ? "instant" : "smooth" });
   });
+  function carouselMove(dx: number) {
+    carDragging = true;
+    cancelCarAnim();
+    if (carFrozen) carFrozen = null;
+    carSettling = false;
+    ax = (dx > 0 && !prev) || (dx < 0 && !next) ? dx * 0.35 : dx;
+  }
+
   function carouselEnd(dx: number, _dy: number, vx: number) {
-    const can = dx < 0 ? !!next : !!prev;
-    if (can && (Math.abs(dx) >= SWIPE_ACT || (dx < 0 ? vx < -0.4 && dx < -18 : vx > 0.4 && dx > 18))) {
-      if (dx < 0) app.next();
-      else if (app.queue.index != null && app.queue.index > 0) app.queueJump(app.queue.index - 1);
-      else app.previous();
+    carDragging = false;
+    const goNext = !!next && (dx <= -SWIPE_ACT || (vx < -0.4 && dx < -18));
+    const goPrev = !!prev && (dx >= SWIPE_ACT || (vx > 0.4 && dx > 18));
+    if (goNext || goPrev) {
+      const ms = fx.reduce ? 0 : CAR_ANIM_MS;
+      cancelCarAnim();
+      carFrozen = { prev, cur, next, fromKey: trackKey(cur), fromIdx: app.queue.index, doneAt: performance.now() + ms };
+      carSettling = !fx.reduce;
+      ax = goNext ? -slideStep : slideStep;
+      carTimer = window.setTimeout(() => { carTimer = 0; carSettling = false; ax = 0; carFrozen = null; }, 650);
+      if (goNext) app.next();
+      else app.previousSong();
+      return;
     }
+    cancelCarAnim();
+    carSettling = !fx.reduce;
     ax = 0;
+    if (!fx.reduce) carTimer = window.setTimeout(() => { carTimer = 0; carSettling = false; }, CAR_ANIM_MS + 20);
   }
 </script>
 
@@ -173,6 +399,10 @@
 <div class="sheet" data-part="now-playing" style:transform="translateY({y}px)" style:border-radius={y > 0 ? `${cornerPx(22)} ${cornerPx(22)} 0 0` : undefined} class:settle={y === 0} class:dragging={y > 0}
   in:sheetIn|global={{ duration: rising ? 0 : 380 }} onintroend={() => requestAnimationFrame(() => (settled = true))} out:sheetOut|global={{ duration: 230, radius: true }}
   onoutrostart={(e) => ((e.currentTarget as HTMLElement).style.pointerEvents = "none")}>
+  <div class="glow" style:opacity={coverGlow ? (phone.videoMode ? 0.3 : Math.max(0.16, 1 - sk * 0.84)) : 0}>
+    <div class="glow-l" class:on={glowSlot === 0 && !!glowSlots[0]} class:instant={fx.reduce} style:background={glowSlots[0]}></div>
+    <div class="glow-l" class:on={glowSlot === 1 && !!glowSlots[1]} class:instant={fx.reduce} style:background={glowSlots[1]}></div>
+  </div>
   <div class="hdr" style:background="rgba(15,15,15,{0.94 * sk})"
     use:drag={{ axis: "y", move: (_, dy) => (pull = Math.max(0, dy)), end: (_, dy, _vx, vy) => { if (shouldClose(dy, vy)) { close(); return; } pull = 0; } }}>
     {#if sk < 0.5}
@@ -195,8 +425,8 @@
     {:else}
       <button class="mb" style:opacity={sk * 2 - 1} onclick={() => scroller?.scrollTo({ top: 0, behavior: "smooth" })}>
         <Cover track={cur} size={40} radius={4} />
-        <span class="mt"><span class="t"><SongTitle rating={rating(cur)}>{cur.title}</SongTitle></span>
-          {#if remote}<span class="dev"><Icon name="cast" size={12} color="var(--accent)" />{remote.name}</span>{:else}<span class="a trunc">{cur.artist}</span>{/if}</span>
+        <span class="mt"><span class="t"><SongTitle rating={rating(cur)}><Decode text={cur.title} key={metaKey} dur={0.48} /></SongTitle></span>
+          {#if remote}<span class="dev"><Icon name="cast" size={12} color="var(--accent)" />{remote.name}</span>{:else}<span class="a trunc"><Decode text={cur.artist} key={metaKey} dur={0.56} /></span>{/if}</span>
         <ToggleButton name="heart" size={20} on={app.isLiked(cur)} accent="var(--accent)" onclick={() => app.toggleLike(cur)} oncontextmenu={saveMenu(cur)} />
         <span class="p34" onclick={(e) => { e.stopPropagation(); app.togglePlay(); }} onkeydown={() => {}} role="button" tabindex="-1"><PlayGlyph loading={app.loading} playing={app.playing} size={13} button={34} /></span>
         <span class="prog"><i style:width="{frac * 100}%"></i></span>
@@ -212,24 +442,37 @@
           <VideoPlayer compact={true} onOpenPicker={() => (phone.videoPickerOpen = true)} />
         </div>
       {:else}
-        <div class="car" style:width="{art}px" style:height="{art}px" use:drag={{ axis: "x", move: (dx) => (ax = (dx > 0 && !prev) || (dx < 0 && !next) ? dx * 0.35 : dx), end: carouselEnd }}>
-          <div class="strip" class:settle={ax === 0} style:transform="translateX({ax}px)">
-            {#if prev}<span class="c" style:left="{-slideStep}px"><Cover track={prev} size={art} radius={8} /></span>{/if}
-            <span class="c" style:left="0"><Cover track={cur} size={art} radius={8} /></span>
-            {#if next}<span class="c" style:left="{slideStep}px"><Cover track={next} size={art} radius={8} /></span>{/if}
+        <div class="car" style:width="{art}px" style:height="{art}px" use:drag={{ axis: "x", move: carouselMove, end: carouselEnd }}>
+          <div class="strip" bind:this={carStrip} class:settle={carSettling} style:transform="translateX({ax}px)">
+            {#if viewPrev}<span class="c" style:left="{-slideStep}px"><Cover track={viewPrev} size={art} radius={8} /></span>{/if}
+            <span class="c" style:left="0"><Cover track={viewCur} size={art} radius={8} /></span>
+            {#if viewNext}<span class="c" style:left="{slideStep}px"><Cover track={viewNext} size={art} radius={8} /></span>{/if}
           </div>
         </div>
       {/if}
-      {#if !phone.videoMode && showLyricLine && active >= 0}<button class="line trunc" style:margin-top="{lineMt}px" onclick={() => (phone.lyricsOpen = true)}>{lines[active].text}</button>{/if}
+      {#if !phone.videoMode && showLyricLine && lyCur}
+        <button class="line" style:margin-top="{lineMt}px" onclick={() => (phone.lyricsOpen = true)}>
+          {#if lyOut}
+            {#key lyOut.id}
+              <span class="line-tx trunc" class:out-up={lyOut.dir === 1} class:out-down={lyOut.dir === -1} aria-hidden="true">{lyOut.text}</span>
+            {/key}
+          {/if}
+          {#key lyCur.id}
+            <span class="line-tx trunc" class:in-up={lyCur.anim && lyCur.dir === 1} class:in-down={lyCur.anim && lyCur.dir === -1}>{lyCur.text}</span>
+          {/key}
+        </button>
+      {/if}
       <div class="title" style:margin-top="{phone.videoMode ? 16 : titleMt}px">
-        <span class="tc">
-          <span class="tt"><SongTitle rating={rating(cur)}>{cur.title}</SongTitle></span>
-          <button class="ar trunc" onclick={() => {
-            const list = splitArtists(cur.artist);
-            if (list.length > 1) app.openCtx({ x: 0, y: 0, track: cur, artists: list });
-            else { app.openArtistPage(cur.artist); close(); }
-          }}>{cur.artist}</button>
-        </span>
+        {#key !fx.ascii && !fx.reduce ? metaGen : 0}
+          <span class="tc" class:meta-next={!fx.ascii && !fx.reduce && metaGen > 0 && metaDir === -1} class:meta-prev={!fx.ascii && !fx.reduce && metaGen > 0 && metaDir === 1} class:meta-fade={!fx.ascii && !fx.reduce && metaGen > 0 && metaDir === 0}>
+            <span class="tt"><SongTitle rating={rating(cur)}><Decode text={cur.title} key={metaKey} dur={0.48} /></SongTitle></span>
+            <button class="ar trunc" onclick={() => {
+              const list = splitArtists(cur.artist);
+              if (list.length > 1) app.openCtx({ x: 0, y: 0, track: cur, artists: list });
+              else { app.openArtistPage(cur.artist); close(); }
+            }}><Decode text={cur.artist} key={metaKey} dur={0.56} /></button>
+          </span>
+        {/key}
         <ToggleButton name="heart" size={24} on={app.isLiked(cur)} accent="var(--accent)" onclick={() => app.toggleLike(cur)} oncontextmenu={saveMenu(cur)} />
       </div>
       {#if phone.videoMode}
@@ -255,7 +498,7 @@
         </div>
       {/if}
       <div class="tools" style:margin-top="{toolsMt}px">
-        <button class="dv" class:on={!!remote || app.showDevices || app.jamOpen || !!jam.state} onclick={() => (app.showDevices = true)}><Icon name={jam.state ? "users" : remote ? "cast" : thisIcon()} size={16} /><span class="trunc">{remote?.name ?? (app.config.audio.output_device ?? thisName())}</span></button>
+        <button class="dv" class:on={!!remote || app.showDevices || app.jamOpen || !!jam.state} onclick={() => (app.showDevices = true)}><Icon name={jam.state ? "users" : remote ? "cast" : localOut ? outputIcon(localOut.kind) : thisIcon()} size={16} /><span class="trunc">{remote?.name ?? (localOut ? outputLabel(localOut.name) : (app.config.audio.output_device ?? thisName()))}</span></button>
         <IconButton name="share-2" size={20} box={40} notip onclick={() => app.share({ track: cur })} />
         <IconButton name="list-music" size={20} box={40} color={app.showQueue ? "var(--accent)" : undefined} notip onclick={() => (app.showQueue = true)} />
       </div>
@@ -275,8 +518,11 @@
           </div>
         </div>
       {/if}
+      {#if settled && !phone.videoMode}
+        <NpArtistCards track={cur} onopen={close} part="about" marginTop={!hasLyrics ? cardMt : undefined} />
+      {/if}
       {#if settled && app.upNext.length}
-        <div class="card q" in:fade={{ duration: 180 }} style:margin-top={!phone.videoMode && hasLyrics ? undefined : `${cardMt}px`}>
+        <div class="card q" in:fade={{ duration: 180 }} style:margin-top={phone.videoMode ? `${cardMt}px` : undefined}>
           <div class="ch"><b>{t("queue.next")}</b><button class="oq" onclick={() => (app.showQueue = true)}>{t("np.open_queue")}<Icon name="chevron-right" size={14} /></button></div>
           {#each app.upNext.slice(0, 4) as u}
             <button class="up" onclick={() => app.queueJump(u.index)}>
@@ -286,6 +532,9 @@
           {/each}
         </div>
       {/if}
+      {#if settled && !phone.videoMode}
+        <NpArtistCards track={cur} onopen={close} part="credits" />
+      {/if}
     </div>
   </div>
 </div>
@@ -294,7 +543,11 @@
   .sheet { position: fixed; inset: 0; z-index: 40; display: flex; flex-direction: column; overflow: hidden; background: #080808; }
   .sheet.settle { transition: transform .24s var(--ease), border-radius .22s var(--ease); }
   .sheet.dragging { will-change: transform; }
-  .hdr { position: relative; flex: none; height: calc(52px + var(--safe-top, env(safe-area-inset-top))); padding-top: var(--safe-top, env(safe-area-inset-top)); touch-action: none; }
+  .glow { position: absolute; inset: 0 0 auto; height: 78%; pointer-events: none; transition: opacity .45s ease-out; }
+  .glow-l { position: absolute; inset: 0; opacity: 0; transition: opacity .52s ease-out; will-change: opacity; }
+  .glow-l.on { opacity: 1; }
+  .glow-l.instant { transition: none; }
+  .hdr { position: relative; z-index: 1; flex: none; height: calc(52px + var(--safe-top, env(safe-area-inset-top))); padding-top: var(--safe-top, env(safe-area-inset-top)); touch-action: none; }
   .normal { position: absolute; inset: var(--safe-top, env(safe-area-inset-top)) 0 0; padding: 0 4px; display: flex; align-items: center; gap: 4px; }
   .from { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; }
   .pf { font-size: 11.5px; color: var(--dim); }
@@ -310,7 +563,7 @@
   .p34 { flex: none; width: 34px; height: 34px; border-radius: 50%; background: #fff; display: grid; place-items: center; }
   .prog { position: absolute; left: 16px; right: 16px; bottom: 0; height: 2px; border-radius: 1px; background: rgba(255, 255, 255, .12); }
   .prog i { display: block; height: 100%; background: #fff; border-radius: inherit; }
-  .body { flex: 1; min-height: 0; overscroll-behavior-y: contain; }
+  .body { position: relative; z-index: 1; flex: 1; min-height: 0; overscroll-behavior-y: contain; }
   .content { padding: 12px 24px calc(var(--safe-bottom, env(safe-area-inset-bottom)) + 32px); display: flex; flex-direction: column; }
   .vstage { margin: 2px -8px 0; }
   .vactions {
@@ -337,12 +590,27 @@
   .vact:active { background: #26262c; }
   .vact.ghost { background: #141417; color: var(--dim); }
   .car { position: relative; flex: none; align-self: center; overflow: visible; touch-action: pan-y; user-select: none; -webkit-user-select: none; }
-  .strip { position: absolute; inset: 0; }
-  .strip.settle { transition: transform .24s var(--ease); }
+  .strip { position: absolute; inset: 0; will-change: transform; }
+  .strip.settle { transition: transform .28s var(--ease); }
   .c { position: absolute; top: 0; }
-  .line { margin-top: 18px; height: 22px; font-size: 15px; font-weight: 700; color: #fff; text-align: left; }
+  .line { position: relative; margin-top: 18px; height: 22px; width: 100%; overflow: hidden; font-size: 15px; font-weight: 700; color: #fff; text-align: left; }
+  .line-tx { position: absolute; inset: 0; line-height: 22px; will-change: transform, opacity; }
+  .line-tx.in-up { animation: ly-in-up .32s var(--ease) both; }
+  .line-tx.out-up { pointer-events: none; animation: ly-out-up .28s var(--ease) both; }
+  .line-tx.in-down { animation: ly-in-down .32s var(--ease) both; }
+  .line-tx.out-down { pointer-events: none; animation: ly-out-down .28s var(--ease) both; }
+  @keyframes ly-in-up { from { transform: translateY(100%); opacity: 0; } to { transform: translateY(0); opacity: 1; } }
+  @keyframes ly-out-up { from { transform: translateY(0); opacity: 1; } to { transform: translateY(-100%); opacity: 0; } }
+  @keyframes ly-in-down { from { transform: translateY(-100%); opacity: 0; } to { transform: translateY(0); opacity: 1; } }
+  @keyframes ly-out-down { from { transform: translateY(0); opacity: 1; } to { transform: translateY(100%); opacity: 0; } }
   .title { display: flex; align-items: center; gap: 12px; }
   .tc { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+  .tc.meta-next { animation: np-meta-next .26s var(--ease) both; }
+  .tc.meta-prev { animation: np-meta-prev .26s var(--ease) both; }
+  .tc.meta-fade { animation: np-meta-fade .22s var(--ease) both; }
+  @keyframes np-meta-next { from { transform: translateX(14px); opacity: 0; } to { transform: translateX(0); opacity: 1; } }
+  @keyframes np-meta-prev { from { transform: translateX(-14px); opacity: 0; } to { transform: translateX(0); opacity: 1; } }
+  @keyframes np-meta-fade { from { opacity: 0; } to { opacity: 1; } }
   .tt { font-size: 21px; font-weight: 700; min-width: 0; }
   .ar { align-self: flex-start; max-width: 100%; font-size: 15px; color: var(--dim); text-align: left; }
   .ar:active { color: var(--text); }
@@ -355,7 +623,7 @@
   .tools :global(.ib:last-child) { margin-right: -8px; }
   .dv { flex: 1; min-width: 0; height: 40px; display: flex; align-items: center; gap: 8px; font-size: 12.5px; font-weight: 500; color: var(--dim); }
   .dv.on { color: var(--accent); }
-  .card { margin-top: 12px; padding: 16px; border-radius: 12px; background: rgba(255, 255, 255, .07); display: flex; flex-direction: column; gap: 10px; }
+  .card { margin-top: 16px; padding: 16px; border-radius: 12px; background: rgba(255, 255, 255, .07); display: flex; flex-direction: column; gap: 10px; }
   .card.ly { margin-top: 22px; height: 252px; gap: 6px; overflow: hidden; }
   .card.q { gap: 4px; }
   .ch { flex: none; display: flex; align-items: center; justify-content: space-between; }

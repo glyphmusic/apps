@@ -1,87 +1,431 @@
+<script lang="ts" module>
+  import type { Rgb } from "../glow";
+  const tintCache = new Map<string, Rgb>();
+  function rememberTint(key: string, rgb: Rgb) {
+    if (tintCache.size > 128) {
+      const first = tintCache.keys().next().value;
+      if (first !== undefined) tintCache.delete(first);
+    }
+    tintCache.set(key, rgb);
+  }
+</script>
+
 <script lang="ts">
-  // views.rs section_view: a Home section on its own page ("Show all").
-  // Column gap 16: floating Back pill (only with history), then a round
-  // white play button (44, left of the heading like Spotify) + the heading,
-  // then the song list (track rows). While one of these songs is on, the
-  // button pauses / resumes it instead of restarting.
+  // Playlist-style hero + full-width song table for Mixes (Daily Mixes, theme
+  // mixes like "Chill Mix") and Home "Show all" sections. Matches ListView's
+  // top gradient wash, mosaic artwork, compact 3-line header (kind / title /
+  // single metadata line), unified action bar, sticky scroll bar, and SongRow table.
+  import { tick } from "svelte";
   import Button from "../components/Button.svelte";
-  import SectionTitle from "../components/SectionTitle.svelte";
-  import PlayGlyph from "../components/PlayGlyph.svelte";
+  import Icon from "../components/Icon.svelte";
+  import IconButton from "../components/IconButton.svelte";
+  import Cover from "../components/Cover.svelte";
+  import SongRow from "../components/SongRow.svelte";
+  import EmptyState from "../components/EmptyState.svelte";
   import VirtualRows from "../components/VirtualRows.svelte";
-  import TrackRow from "./search/TrackRow.svelte";
+  import RoundPlay from "./lists/RoundPlay.svelte";
+  import { playShuffled } from "./lists/actions";
   import { app } from "../state.svelte";
-  import { t } from "../i18n.svelte";
+  import { registerListNav, scrollVirtualRowIntoView } from "../state/list-nav.svelte";
+  import { backend } from "../api/backend";
+  import { paletteFromImage } from "../glow";
+  import { cornerPx } from "../corners";
+  import { listMeta } from "../fmt";
+  import { fuzzyMatchText } from "../fuzzy";
+  import { ink, pageChrome } from "../ui.svelte";
+  import { t, tf } from "../i18n.svelte";
   import { trackKey } from "../api/types";
-  import { press, tip } from "../ui.svelte";
-  import { tipFor } from "../i18n.svelte";
+
+  const PITCH = 56;
+  const PIN_H = 56;
 
   const section = $derived(app.section ?? { title: "", icon: "music-2", tracks: [] });
   const tracks = $derived(section.tracks);
+  const has = $derived(tracks.length > 0);
+  const total = $derived(tracks.reduce((s, x) => s + (x.duration_ms ?? 0), 0));
+
+  let svW = $state(900);
+  const narrow = $derived(svW < 540);
+  const coverSize = $derived(svW >= 740 ? 180 : 144);
+  const showAlbumCol = $derived(svW >= 700);
+  const heroTitleSize = $derived(
+    narrow ? "calc(24px * var(--k))"
+    : svW < 740 ? "calc(clamp(24px, 3.6vw, 32px) * var(--k))"
+    : "calc(clamp(28px, 3.4vw, 42px) * var(--k))",
+  );
+
+  // Up to 4 distinct cover URLs for the 2x2 mosaic hero cover (mirrors ListCover).
+  let mosaicUrls = $state<string[]>([]);
+  const artSig = $derived(tracks.slice(0, 10).map(trackKey).join("|"));
+  $effect(() => {
+    void artSig;
+    const ts = tracks.slice(0, 12);
+    if (ts.length < 2) { mosaicUrls = []; return; }
+    let alive = true;
+    const ac = new AbortController();
+    (async () => {
+      const out: string[] = [];
+      const add = (u: string | null) => {
+        if (!alive || !u || out.includes(u) || out.length >= 4) return;
+        out.push(u);
+        if (out.length >= 2) mosaicUrls = [...out];
+      };
+      const first = await Promise.all(ts.slice(0, 4).map((tr) => backend().cover(tr, ac.signal)));
+      if (!alive) return;
+      for (const u of first) add(u);
+      for (const tr of ts.slice(4)) {
+        if (!alive || out.length >= 4) break;
+        add(await backend().cover(tr, ac.signal));
+      }
+      if (alive && out.length < 2) mosaicUrls = [];
+    })();
+    return () => { alive = false; ac.abort(); };
+  });
+
+  // Cover-derived hero gradient tint, cached by first track key.
+  let fetchedTint = $state<{ key: string; rgb: Rgb } | null>(null);
+  const firstTrack = $derived(tracks[0] ?? null);
+  const firstArtKey = $derived(firstTrack ? trackKey(firstTrack) : "");
+  const tint = $derived.by<Rgb | null>(() => {
+    if (!firstArtKey) return null;
+    const hit = tintCache.get(firstArtKey);
+    if (hit) return hit;
+    return fetchedTint?.key === firstArtKey ? fetchedTint.rgb : null;
+  });
+  $effect(() => {
+    const key = firstArtKey;
+    const tr = firstTrack;
+    if (!key || !tr || tintCache.has(key)) return;
+    let alive = true;
+    backend().cover(tr).then(async (url) => {
+      if (!alive || !url) return;
+      const pal = await paletteFromImage(url);
+      if (!alive || !pal) return;
+      const c = pal[1] ?? pal[0];
+      const maxC = Math.max(c[0], c[1], c[2], 0.01);
+      const cap = maxC > 0.72 ? 0.72 / maxC : 1;
+      const next: Rgb = [c[0] * cap, c[1] * cap, c[2] * cap];
+      rememberTint(key, next);
+      fetchedTint = { key, rgb: next };
+    });
+    return () => { alive = false; };
+  });
+
+  const heroBaseWash = $derived.by(() => {
+    if (section.accentHue != null) {
+      const h = Math.round(section.accentHue);
+      return `linear-gradient(180deg, hsla(${h}, 54%, 44%, .30) 0%, hsla(${h}, 54%, 44%, .10) 58%, hsla(${h}, 54%, 44%, 0) 100%)`;
+    }
+    return "linear-gradient(180deg, rgba(255, 255, 255, .08) 0%, rgba(255, 255, 255, .025) 58%, rgba(255, 255, 255, 0) 100%)";
+  });
+  const heroTintWash = $derived.by(() => {
+    if (!tint) return "";
+    const [r, g, b] = tint.map((v) => Math.round(v * 255));
+    return `linear-gradient(180deg, rgba(${r}, ${g}, ${b}, .34) 0%, rgba(${r}, ${g}, ${b}, .12) 58%, rgba(${r}, ${g}, ${b}, 0) 100%)`;
+  });
+  const pinBg = $derived.by(() => {
+    if (tint) {
+      const [r, g, b] = tint.map((v) => Math.round(14 + v * 46));
+      return `rgb(${r}, ${g}, ${b})`;
+    }
+    if (section.accentHue != null) {
+      return `hsl(${Math.round(section.accentHue)}, 28%, 14%)`;
+    }
+    return "#141417";
+  });
+
+  // Compact 3-line header: kind ("Made for you" / tag) -> big title -> single metadata line.
+  const kindLine = $derived(section.by || section.tags?.[0] || t("list.kind.playlist"));
+  const cleanSub = $derived.by(() => {
+    const raw = (section.subtitle ?? "").trim();
+    if (!raw) return "";
+    const parts = raw.split(/\s*·\s*/).filter(Boolean);
+    if (parts.length > 1 && section.title.toLowerCase().includes(parts[0].toLowerCase())) {
+      return parts.slice(1).join(" · ");
+    }
+    return raw;
+  });
+
+  // Inline fuzzy filter inside the section
+  let searchOpen = $state(false);
+  let filterQ = $state("");
+  let searchInput: HTMLInputElement | undefined = $state();
+  const q = $derived(filterQ.trim());
+  $effect(() => { void section.title; filterQ = ""; searchOpen = false; });
+  function openSearch() {
+    searchOpen = true;
+    tick().then(() => searchInput?.focus());
+  }
+  function clearSearch(close = true) {
+    filterQ = "";
+    if (close) searchOpen = false;
+  }
+
+  const filteredTracks = $derived.by(() => {
+    if (!q) return tracks.map((track, idx) => ({ track, idx }));
+    const out: { track: typeof tracks[number]; idx: number }[] = [];
+    for (let i = 0; i < tracks.length; i++) {
+      const tr = tracks[i];
+      if (fuzzyMatchText(`${tr.title} ${tr.artist} ${tr.album ?? ""}`, q)) out.push({ track: tr, idx: i });
+    }
+    return out;
+  });
+  const visibleTracks = $derived(q ? filteredTracks.map((e) => e.track) : tracks);
+
   const here = $derived.by(() => {
     const c = app.currentKey;
-    return !!c && tracks.some((x) => trackKey(x) === c);
+    return !!c && visibleTracks.some((x) => trackKey(x) === c) && (app.queue.context == null || app.queue.context === section.title);
   });
-  const playing = $derived(here && app.playing);
-  const loading = $derived(here && app.loading);
-  const tipText = $derived(tipFor(playing ? "pause" : "play"));
-  const go = () => (here ? app.togglePlay() : app.play(tracks, 0, section.title));
+  async function playAll() {
+    if (here) { app.togglePlay(); return; }
+    if (!visibleTracks.length) return;
+    if (app.player.shuffle) await app.setShuffle(false);
+    app.play(visibleTracks, 0, section.title);
+  }
   async function saveAsPlaylist() {
     if (!tracks.length) return;
     await app.createPlaylist(section.title, tracks);
     app.toast(t("taste.mix.saved_playlist"), "ok");
   }
+
+  // Sticky compact bar + column header on scroll
+  let actsEl: HTMLDivElement | undefined = $state();
+  let colHeadEl: HTMLDivElement | undefined = $state();
+  let listEl: HTMLDivElement | undefined = $state();
+  let stuck = $state(false);
+  let stuckCols = $state(false);
+  function syncScroll() {
+    const sc = document.getElementById("main-scroll");
+    if (!sc || !actsEl || !has) { stuck = false; stuckCols = false; return; }
+    const st = sc.getBoundingClientRect().top;
+    const nextStuck = actsEl.getBoundingClientRect().bottom <= st + 6;
+    stuck = nextStuck;
+    stuckCols = nextStuck && !!colHeadEl && colHeadEl.getBoundingClientRect().top <= st + PIN_H;
+  }
+  $effect(() => {
+    const sc = document.getElementById("main-scroll");
+    if (!sc) return;
+    sc.addEventListener("scroll", syncScroll, { passive: true });
+    addEventListener("resize", syncScroll);
+    return () => {
+      sc.removeEventListener("scroll", syncScroll);
+      removeEventListener("resize", syncScroll);
+      pageChrome.stickyTop = false;
+    };
+  });
+  $effect(() => { void [tracks.length, q, svW]; tick().then(syncScroll); });
+  $effect(() => { pageChrome.stickyTop = stuck; });
+
+  $effect(() => {
+    return registerListNav({
+      count: () => visibleTracks.length,
+      play: (i) => {
+        const tr = visibleTracks[i];
+        if (tr && app.allowed(tr)) app.play(visibleTracks, i, section.title);
+      },
+      scrollTo: (i) => scrollVirtualRowIntoView(listEl, i, PITCH),
+    });
+  });
+
+  const radius = $derived(Math.min(12, Math.max(8, coverSize * 0.06)));
 </script>
 
-<div class="sv">
-  {#if app.history.length && !app.compact}
-    <div class="back"><Button kind="back" icon="arrow-left" onclick={() => app.back()}>{t("common.back")}</Button></div>
+{#snippet colHead(pinned: boolean)}
+  <div class="colhead" class:pinned class:hidden={!pinned && stuckCols}>
+    <span class="ch ch-num">#</span>
+    <span class="ch ch-title"><span>{t("sort.by_title")}</span></span>
+    {#if showAlbumCol}<span class="ch ch-al"><span>{t("sort.by_album")}</span></span>{/if}
+    <span class="ch-like"></span>
+    <span class="ch ch-du"><Icon name="clock" size={14} /></span>
+    <span class="ch-more"></span>
+  </div>
+{/snippet}
+
+<div class="sv" class:narrow bind:clientWidth={svW}>
+  {#if stuck}
+    <div class="pin-anchor">
+      <div class="pin-bar" style:background={pinBg}>
+        <div class="pin-top">
+          {#if has}<RoundPlay size={36} playing={here && app.playing} loading={here && app.loading} onclick={playAll} />{/if}
+          <span class="pin-title trunc">{section.title}</span>
+          <span class="flex1"></span>
+          {#if q}
+            <button class="pin-chip" onclick={() => clearSearch(true)}>
+              <span class="trunc">{filterQ}</span>
+              <Icon name="x" size={12} />
+            </button>
+          {/if}
+        </div>
+        {#if stuckCols}
+          <div class="pin-cols">{@render colHead(true)}</div>
+        {/if}
+      </div>
+    </div>
   {/if}
-  <div class="head">
-    {#if tracks.length}
-      <button class="play" class:nudge={!playing && !loading} use:press use:tip={tipText} aria-label={tipText} onclick={go}>
-        <PlayGlyph {loading} {playing} size={44 * 0.42} button={44} />
-      </button>
-    {/if}
-    <div class="htx">
-      <SectionTitle heading title={section.title} />
-      {#if section.subtitle}
-        <div class="sub">{section.subtitle}</div>
-      {/if}
-      {#if section.tags?.length}
-        <div class="tags">
-          {#each section.tags as tag (tag)}
-            <span class="tag">{tag}</span>
-          {/each}
+
+  <header class="hero">
+    <div class="hero-bg hero-base" class:off={!!tint} style:background={heroBaseWash} aria-hidden="true"></div>
+    <div class="hero-bg hero-tint" class:on={!!tint} style:background={heroTintWash || undefined} aria-hidden="true"></div>
+
+    <div class="hero-main" class:narrow>
+      {#if has}
+        <div class="art" style:width="{coverSize}px" style:height="{coverSize}px" style:--r={cornerPx(radius)}>
+          {#if mosaicUrls.length >= 2}
+            <div class="mo m{Math.min(4, mosaicUrls.length)}">
+              {#each mosaicUrls.slice(0, mosaicUrls.length === 3 ? 3 : mosaicUrls.length >= 4 ? 4 : 2) as u, i}
+                <img class="q{i}" src={u} alt="" decoding="async" />
+              {/each}
+            </div>
+          {:else if firstTrack}
+            <Cover track={firstTrack} size={coverSize} {radius} />
+          {:else}
+            <div class="art-ph"><Icon name={section.icon || "sparkles"} size={48} color="rgba(255,255,255,.55)" /></div>
+          {/if}
         </div>
       {/if}
-    </div>
-    {#if section.canSavePlaylist && tracks.length}
-      <div class="acts">
-        <Button icon="plus" onclick={saveAsPlaylist}>{t("taste.mix.save_playlist")}</Button>
+
+      <div class="info">
+        <span class="kind" use:ink>{kindLine}</span>
+        <h1 class="title" style:font-size={heroTitleSize} use:ink>{section.title}</h1>
+        <div class="sub">
+          {#if cleanSub}
+            <span class="sub-tx">{cleanSub}</span>
+            {#if has}<span class="sep">·</span>{/if}
+          {/if}
+          {#if has}
+            <span class="meta" use:ink>{listMeta(tracks.length, total, t("search.kind.song"), tf("common.n_songs", { n: tracks.length }))}</span>
+          {/if}
+        </div>
       </div>
-    {/if}
-  </div>
-  <div class="list">
-    <VirtualRows count={tracks.length} pitch={58}>
-      {#snippet row(i)}<TrackRow {tracks} index={i} kind="section" context={section.title} />{/snippet}
-    </VirtualRows>
-  </div>
+    </div>
+
+    <div class="acts" bind:this={actsEl}>
+      <div class="acts-l">
+        {#if has}
+          <span class="acts-play">
+            <RoundPlay size={48} playing={here && app.playing} loading={here && app.loading} onclick={playAll} />
+            <IconButton name="shuffle" size={19} box={38} label={t("tip.shuffle")} onclick={() => playShuffled(visibleTracks, section.title)} />
+          </span>
+        {/if}
+        {#if section.canSavePlaylist && has}
+          <Button icon="plus" onclick={saveAsPlaylist}>{t("taste.mix.save_playlist")}</Button>
+        {/if}
+      </div>
+
+      <div class="acts-r">
+        {#if has}
+          {#if searchOpen || filterQ}
+            <div class="qbox" class:narrow>
+              <Icon name="search" size={14} color="var(--dim)" />
+              <input
+                bind:this={searchInput}
+                bind:value={filterQ}
+                placeholder={t("add.search")}
+                spellcheck="false"
+                onkeydown={(e) => { if (e.key === "Escape") { e.stopPropagation(); clearSearch(true); } }}
+              />
+              <button type="button" class="qclr" aria-label={t("tip.x")} onclick={() => clearSearch(true)}>
+                <Icon name="x" size={13} color="var(--dim)" />
+              </button>
+            </div>
+          {:else}
+            <IconButton name="search" size={17} box={36} label={t("add.search")} onclick={openSearch} />
+          {/if}
+        {/if}
+      </div>
+    </div>
+  </header>
+
+  {#if has && filteredTracks.length}
+    <div class="colwrap" bind:this={colHeadEl}>
+      {@render colHead(false)}
+    </div>
+    <div class="rows" bind:this={listEl}>
+      <VirtualRows count={filteredTracks.length} pitch={PITCH} overscan={4}>
+        {#snippet row(i)}
+          {@const entry = filteredTracks[i]}
+          <SongRow tracks={visibleTracks} index={i} number={entry.idx + 1} album={showAlbumCol} context={section.title} selected={app.selectedRow === i} />
+        {/snippet}
+      </VirtualRows>
+    </div>
+  {:else if has && q}
+    <div class="body-pad">
+      <EmptyState icon="search" title={t("search.none.title")} sub={t("local.none.sub")}>
+        <Button onclick={() => clearSearch(true)}>{t("lyrics.timing.reset")}</Button>
+      </EmptyState>
+    </div>
+  {/if}
 </div>
 
 <style>
-  .sv { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
-  .back { align-self: flex-start; }
-  .head { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
-  .htx { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
-  .sub { font-size: var(--sm); color: var(--dim); }
-  .tags { display: flex; flex-wrap: wrap; gap: 6px; padding-top: 2px; }
-  .tag { height: 22px; padding: 0 9px; border-radius: 999px; background: rgba(255, 255, 255, .07); font-size: 11.5px; color: var(--dim); display: inline-flex; align-items: center; }
-  .acts { flex: none; display: flex; align-items: center; gap: 8px; }
-  /* round_play: 44 px white circle, hover black 10 % */
-  .play { position: relative; flex: none; width: 44px; height: 44px; border-radius: 50%; background: #fff; display: grid; place-items: center; transition: transform .12s; }
-  .play::after { content: ""; position: absolute; inset: 0; border-radius: 50%; background: rgba(0, 0, 0, .1); opacity: 0; transition: opacity .12s; }
-  .play:hover::after { opacity: 1; }
-  .play.nudge :global(.ic) { margin-left: 2px; }
-  .play:global(.pressing) { animation: press .25s var(--ease); }
-  .list { display: flex; flex-direction: column; gap: 2px; }
+  .sv { display: flex; flex-direction: column; min-width: 0; padding-bottom: 20px; }
+
+  .pin-anchor { position: sticky; top: 0; z-index: 20; height: 0; overflow: visible; margin: 0 calc(-1 * var(--page-x)); }
+  .pin-bar { border-radius: 14px; overflow: hidden; box-shadow: 0 12px 30px rgba(0, 0, 0, .55), inset 0 -1px 0 rgba(255, 255, 255, .06); animation: pin-drop .14s var(--ease); }
+  @keyframes pin-drop { from { transform: translateY(-6px); } to { transform: none; } }
+  .pin-top { height: 56px; padding: 0 var(--page-x); display: flex; align-items: center; gap: 12px; min-width: 0; }
+  .pin-title { font-size: calc(18px * var(--k)); font-weight: 700; color: var(--text); min-width: 0; }
+  .pin-chip { display: inline-flex; align-items: center; gap: 6px; max-width: 160px; height: 26px; padding: 0 9px; border-radius: 99px; background: #202024; font-size: var(--xs); color: var(--text); }
+  .pin-chip:hover { background: #2c2c32; }
+  .pin-cols { padding: 0 var(--page-x); border-top: 1px solid rgba(255, 255, 255, .08); }
+
+  /* Playlist-style full-bleed top hero */
+  .hero { position: relative; isolation: isolate; margin: -12px calc(-1 * var(--page-x)) 0; padding: 20px var(--page-x) 16px; border-radius: 14px 14px 0 0; display: flex; flex-direction: column; gap: 18px; }
+  .hero-bg { position: absolute; inset: 0; border-radius: inherit; pointer-events: none; z-index: 0; transition: opacity .42s ease-out; }
+  .hero-base.off { opacity: 0; }
+  .hero-tint { opacity: 0; }
+  .hero-tint.on { opacity: 1; }
+  .hero-main { position: relative; z-index: 1; display: flex; align-items: flex-end; gap: 22px; min-width: 0; }
+  .hero-main.narrow { flex-direction: column; align-items: flex-start; gap: 14px; }
+  .art { position: relative; flex: none; border-radius: var(--r); overflow: hidden; box-shadow: 0 12px 32px rgba(0, 0, 0, .42); background: var(--card); }
+  .art-ph { width: 100%; height: 100%; display: grid; place-items: center; }
+  .mo { position: relative; width: 100%; height: 100%; }
+  .mo img { position: absolute; object-fit: cover; background: var(--card); }
+  .m4 img { width: 50%; height: 50%; }
+  .m4 .q0 { left: 0; top: 0; }
+  .m4 .q1 { right: 0; top: 0; }
+  .m4 .q2 { left: 0; bottom: 0; }
+  .m4 .q3 { right: 0; bottom: 0; }
+  .m2 img { top: 0; width: 50%; height: 100%; }
+  .m2 .q0 { left: 0; }
+  .m2 .q1 { right: 0; }
+  .m3 .q0 { left: 0; top: 0; width: 50%; height: 100%; }
+  .m3 .q1 { right: 0; top: 0; width: 50%; height: 50%; }
+  .m3 .q2 { right: 0; bottom: 0; width: 50%; height: 50%; }
+
+  .info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; padding-bottom: 2px; }
+  .kind { font-size: var(--sm); font-weight: 500; line-height: 18px; color: var(--dim); }
+  .title { margin: 0; font-weight: 700; line-height: 1.12; letter-spacing: -.02em; color: var(--text); overflow: hidden; display: -webkit-box; -webkit-line-clamp: 3; line-clamp: 3; -webkit-box-orient: vertical; overflow-wrap: anywhere; }
+  .sub { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-height: 20px; font-size: var(--sm); color: var(--dim); min-width: 0; }
+  .sub-tx { color: var(--dim); }
+  .sep { color: var(--faint); }
+  .meta { font-size: var(--sm); color: var(--faint); }
+
+  .acts { position: relative; z-index: 1; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; min-height: 50px; padding-top: 2px; min-width: 0; }
+  .acts-l { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; min-width: 0; }
+  .acts-play { display: inline-flex; align-items: center; gap: 8px; }
+  .acts-r { display: flex; align-items: center; gap: 8px; margin-left: auto; min-width: 0; }
+  .qbox { display: flex; align-items: center; gap: 8px; width: 204px; height: 32px; padding: 0 8px 0 10px; border-radius: 8px; background: #1a1a1d; transition: background-color .14s; }
+  .qbox.narrow { width: 156px; }
+  .qbox:focus-within { background: #242428; }
+  .qbox input { flex: 1; min-width: 0; background: none; border: 0; padding: 0; outline: none; font-size: var(--sm); color: var(--text); }
+  .qbox input::placeholder { color: var(--faint); }
+  .qclr { flex: none; width: 22px; height: 22px; border-radius: 5px; display: grid; place-items: center; transition: background-color .12s; }
+  .qclr:hover { background: rgba(255, 255, 255, .1); }
+
+  .colwrap { margin-top: 6px; }
+  .colhead { container-type: inline-size; display: flex; align-items: center; gap: 14px; height: 34px; padding: 0 10px; border-bottom: 1px solid rgba(255, 255, 255, .08); font-size: 12px; font-weight: 500; color: var(--faint); min-width: 0; }
+  .colhead.pinned { border-bottom: 0; }
+  .colhead.hidden { visibility: hidden; }
+  .ch { display: inline-flex; align-items: center; gap: 6px; text-align: left; color: inherit; white-space: nowrap; }
+  .ch-num { flex: none; width: 26px; justify-content: center; text-align: center; }
+  .ch-title { flex: 1; min-width: 0; }
+  .ch-al { flex: 0 1 200px; width: 200px; min-width: 0; }
+  .ch-like { flex: none; width: 29px; }
+  .ch-du { flex: none; width: 40px; padding-left: 6px; gap: 4px; }
+  .ch-more { flex: none; width: 28px; }
+  @container (max-width: 360px) { .ch-num { width: 20px; } .ch-du { display: none; } }
+
+  .rows { display: flex; flex-direction: column; padding-top: 4px; }
+  .body-pad { padding-top: 12px; }
 </style>

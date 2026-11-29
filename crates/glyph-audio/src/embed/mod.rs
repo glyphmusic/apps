@@ -9,7 +9,7 @@
 //!
 //! * **Webview window** (Windows): Win32 + `wry` (WebView2) on a dedicated
 //!   thread, frameless 320x180 window with the ASCII label
-//!   `[ NOW PLAYING · YT ]`, optional always-on-top. Commands go through
+//!   `Now playing · YT`, optional always-on-top. Commands go through
 //!   `evaluate_script`, events come back through the wry IPC handler.
 //! * **Browser tab** (macOS, Linux, and automatic fallback if the webview
 //!   cannot be created, e.g. WebView2 runtime missing): opens the very same
@@ -117,9 +117,9 @@ pub fn provider_key(p: ProviderId) -> Option<&'static str> {
     }
 }
 
-/// `[ NOW PLAYING · YT ]`
+/// `Now playing · YT`
 pub fn mini_label(p: ProviderId) -> String {
-    format!("[ NOW PLAYING \u{b7} {} ]", p.badge())
+    format!("Now playing \u{b7} {}", p.badge())
 }
 
 fn json_str(s: &str) -> String {
@@ -421,8 +421,8 @@ mod tests {
 
     #[test]
     fn label_is_ascii_boxed() {
-        assert_eq!(mini_label(ProviderId::YouTube), "[ NOW PLAYING \u{b7} YT ]");
-        assert_eq!(mini_label(ProviderId::SoundCloud), "[ NOW PLAYING \u{b7} SC ]");
+        assert_eq!(mini_label(ProviderId::YouTube), "Now playing \u{b7} YT");
+        assert_eq!(mini_label(ProviderId::SoundCloud), "Now playing \u{b7} SC");
     }
 
     #[test]

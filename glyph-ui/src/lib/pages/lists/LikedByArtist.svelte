@@ -1,28 +1,63 @@
 <script lang="ts">
-  // lists/list_view.rs liked_by_artist: one artist's liked songs read like a
-  // "Show all" page (no cover column): back pill, column gap 16; the round
-  // play button (44) left of the heading (gap 14), under it (gap 6) the
-  // artist link and the meta line (gap 10), then the song rows.
+  // Liked songs by one artist: Playlist-style top gradient hero matching
+  // ListView's liked view (accent wash, compact 3-line header, unified
+  // play/shuffle/filter/sort action bar, and full-width song table).
+  import { tick } from "svelte";
   import SongRow from "../../components/SongRow.svelte";
-  import SectionTitle from "../../components/SectionTitle.svelte";
   import EmptyState from "../../components/EmptyState.svelte";
+  import Button from "../../components/Button.svelte";
   import Icon from "../../components/Icon.svelte";
+  import IconButton from "../../components/IconButton.svelte";
   import RoundPlay from "./RoundPlay.svelte";
   import { app } from "../../state.svelte";
   import { registerListNav, scrollDomRowIntoView } from "../../state/list-nav.svelte";
   import { t, tf } from "../../i18n.svelte";
   import { listMeta } from "../../fmt";
-  import { tip } from "../../ui.svelte";
-  import { listSort, listSortDir, playingFrom, removeShown, setListSort, shownTracks } from "./actions";
+  import { fuzzyMatchText } from "../../fuzzy";
+  import { ink, tip } from "../../ui.svelte";
+  import { listSort, listSortDir, playShuffled, playingFrom, removeShown, setListSort, shownTracks } from "./actions";
   import type { ListKey } from "../../api/types";
+
   let { artist }: { artist: string } = $props();
   const l = $derived<ListKey>({ kind: "artist_liked", artist });
   const tracks = $derived(shownTracks(l));
   const sort = $derived(listSort(l));
   const dir = $derived(listSortDir(l));
-  const here = $derived(playingFrom(tracks));
   const total = $derived(tracks.reduce((s, x) => s + (x.duration_ms ?? 0), 0));
-  function play() { if (here) app.togglePlay(); else app.play(tracks, 0, app.listTitle(l)); }
+
+  let lbaW = $state(900);
+  const narrow = $derived(lbaW < 540);
+  const heroTitleSize = $derived(
+    narrow ? "calc(24px * var(--k))"
+    : lbaW < 740 ? "calc(clamp(24px, 3.6vw, 32px) * var(--k))"
+    : "calc(clamp(28px, 3.4vw, 42px) * var(--k))",
+  );
+
+  let searchOpen = $state(false);
+  let filterQ = $state("");
+  let searchInput: HTMLInputElement | undefined = $state();
+  const q = $derived(filterQ.trim());
+  function openSearch() {
+    searchOpen = true;
+    tick().then(() => searchInput?.focus());
+  }
+  function clearSearch(close = true) {
+    filterQ = "";
+    if (close) searchOpen = false;
+  }
+
+  const filtered = $derived.by(() => {
+    if (!q) return tracks.map((track, idx) => ({ track, idx }));
+    const out: { track: typeof tracks[number]; idx: number }[] = [];
+    for (let i = 0; i < tracks.length; i++) {
+      const tr = tracks[i];
+      if (fuzzyMatchText(`${tr.title} ${tr.artist} ${tr.album ?? ""}`, q)) out.push({ track: tr, idx: i });
+    }
+    return out;
+  });
+  const visibleTracks = $derived(q ? filtered.map((e) => e.track) : tracks);
+  const here = $derived(visibleTracks.length > 0 && playingFrom(visibleTracks));
+  function play() { if (here) app.togglePlay(); else if (visibleTracks.length) app.play(visibleTracks, 0, app.listTitle(l)); }
 
   const sortLabel = $derived.by(() => {
     switch (sort) {
@@ -47,12 +82,15 @@
   let rowsEl: HTMLDivElement | undefined = $state();
   $effect(() => {
     return registerListNav({
-      count: () => tracks.length,
+      count: () => visibleTracks.length,
       play: (i) => {
-        const tr = tracks[i];
-        if (tr && app.allowed(tr)) app.play(tracks, i, app.listTitle(l));
+        const tr = visibleTracks[i];
+        if (tr && app.allowed(tr)) app.play(visibleTracks, i, app.listTitle(l));
       },
-      remove: (i) => removeShown(l, i),
+      remove: (i) => {
+        const entry = filtered[i];
+        if (entry) removeShown(l, entry.idx);
+      },
       scrollTo: (i) => scrollDomRowIntoView(rowsEl, i),
     });
   });
@@ -70,29 +108,63 @@
   </svg>
 {/snippet}
 
-<div class="lba">
-  <div class="hd">
-    <div class="row">
-      {#if tracks.length}<RoundPlay size={44} playing={here && app.playing} loading={here && app.loading} onclick={play} />{/if}
-      <div class="titles">
-        <SectionTitle heading title={t("library.liked")} />
-        <div class="info">
-          <span class="meta">{listMeta(tracks.length, total, t("search.kind.song"), tf("common.n_songs", { n: tracks.length }))}</span>
-          <span class="sep">·</span>
-          <button class="link trunc" onclick={() => app.openArtistPage(artist)}>{artist}</button>
-        </div>
+<div class="lba" class:narrow bind:clientWidth={lbaW}>
+  <header class="hero">
+    <div class="hero-bg" aria-hidden="true"></div>
+    <div class="info">
+      <span class="kind" use:ink>{t("library.liked")}</span>
+      <h1 class="title" style:font-size={heroTitleSize}>
+        <button class="title-link" onclick={() => app.openArtistPage(artist)}>{artist}</button>
+      </h1>
+      <div class="sub">
+        <span class="meta" use:ink>{listMeta(tracks.length, total, t("search.kind.song"), tf("common.n_songs", { n: tracks.length }))}</span>
       </div>
-      {#if tracks.length}
-        <button type="button" class="sort-btn" class:on={sort !== "custom"} use:tip={t("tip.arrow-up-down")} onpointerdown={sortMenu}>
-          <span class="trunc">{sortLabel}</span>
-          {#if sort !== "custom"}{@render sortArrow(dir)}{/if}
-          <Icon name="arrow-up-down" size={15} />
-        </button>
-      {/if}
     </div>
-  </div>
+
+    <div class="acts">
+      <div class="acts-l">
+        {#if tracks.length}
+          <RoundPlay size={48} playing={here && app.playing} loading={here && app.loading} onclick={play} />
+          <IconButton name="shuffle" size={19} box={38} label={t("tip.shuffle")} onclick={() => playShuffled(visibleTracks, app.listTitle(l))} />
+        {/if}
+      </div>
+      <div class="acts-r">
+        {#if tracks.length}
+          {#if searchOpen || filterQ}
+            <div class="qbox" class:narrow>
+              <Icon name="search" size={14} color="var(--dim)" />
+              <input
+                bind:this={searchInput}
+                bind:value={filterQ}
+                placeholder={t("add.search")}
+                spellcheck="false"
+                onkeydown={(e) => { if (e.key === "Escape") { e.stopPropagation(); clearSearch(true); } }}
+              />
+              <button type="button" class="qclr" aria-label={t("tip.x")} onclick={() => clearSearch(true)}>
+                <Icon name="x" size={13} color="var(--dim)" />
+              </button>
+            </div>
+          {:else}
+            <IconButton name="search" size={17} box={36} label={t("add.search")} onclick={openSearch} />
+          {/if}
+          <button type="button" class="sort-btn" class:on={sort !== "custom"} use:tip={t("tip.arrow-up-down")} onpointerdown={sortMenu}>
+            {#if lbaW >= 440}<span class="trunc">{sortLabel}</span>{/if}
+            {#if sort !== "custom"}{@render sortArrow(dir)}{/if}
+            <Icon name="arrow-up-down" size={15} />
+          </button>
+        {/if}
+      </div>
+    </div>
+  </header>
+
   {#if !tracks.length}
-    <EmptyState title={t("library.liked.empty")} sub={t("library.liked.empty.sub")} />
+    <div class="body-pad"><EmptyState title={t("library.liked.empty")} sub={t("library.liked.empty.sub")} /></div>
+  {:else if !filtered.length}
+    <div class="body-pad">
+      <EmptyState icon="search" title={t("search.none.title")} sub={t("local.none.sub")}>
+        <Button onclick={() => clearSearch(true)}>{t("lyrics.timing.reset")}</Button>
+      </EmptyState>
+    </div>
   {:else}
     {@const titleActive = sort === "title" || sort === "artist"}
     <div class="colhead">
@@ -113,24 +185,41 @@
       <span class="ch-more"></span>
     </div>
     <div class="rows" bind:this={rowsEl}>
-      {#each tracks as _, i (i)}<SongRow {tracks} index={i} from={l} context={app.listTitle(l)} selected={app.selectedRow === i} />{/each}
+      {#each filtered as entry, i (i)}
+        <SongRow tracks={visibleTracks} index={i} fromIndex={entry.idx} number={entry.idx + 1} from={l} context={app.listTitle(l)} selected={app.selectedRow === i} />
+      {/each}
     </div>
   {/if}
 </div>
 
 <style>
-  .lba { display: flex; flex-direction: column; gap: 14px; padding-bottom: 20px; }
-  .hd { display: flex; flex-direction: column; }
-  .row { display: flex; align-items: center; gap: 14px; min-width: 0; }
-  .titles { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
-  .info { display: flex; align-items: center; gap: 8px; font-size: var(--sm); color: var(--dim); min-width: 0; }
-  .sep { color: var(--faint); }
-  .link:hover { text-decoration: underline; color: var(--text); }
+  .lba { display: flex; flex-direction: column; min-width: 0; padding-bottom: 20px; }
+
+  .hero { position: relative; isolation: isolate; margin: -12px calc(-1 * var(--page-x)) 0; padding: 20px var(--page-x) 14px; border-radius: 14px 14px 0 0; display: flex; flex-direction: column; gap: 18px; }
+  .hero-bg { position: absolute; inset: 0; border-radius: inherit; pointer-events: none; z-index: 0; background: linear-gradient(180deg, rgba(var(--accent-rgb), .24) 0%, rgba(var(--accent-rgb), .08) 58%, rgba(var(--accent-rgb), 0) 100%); }
+  .info { position: relative; z-index: 1; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+  .kind { font-size: var(--sm); font-weight: 500; line-height: 18px; color: var(--dim); }
+  .title { margin: 0; font-weight: 700; line-height: 1.12; letter-spacing: -.02em; color: var(--text); }
+  .title-link { text-align: left; font: inherit; color: inherit; letter-spacing: inherit; line-height: inherit; }
+  .title-link:hover { text-decoration: underline; }
+  .sub { display: flex; align-items: center; gap: 8px; min-height: 20px; font-size: var(--sm); color: var(--faint); }
   .meta { font-size: var(--sm); color: var(--faint); }
-  .sort-btn { margin-left: auto; flex: none; display: inline-flex; align-items: center; gap: 7px; max-width: 220px; height: 32px; padding: 0 10px; border-radius: 8px; font-size: var(--sm); color: var(--dim); transition: background-color .12s ease-out, color .12s; }
+
+  .acts { position: relative; z-index: 1; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; min-height: 50px; padding-top: 2px; min-width: 0; }
+  .acts-l { display: flex; align-items: center; gap: 8px; }
+  .acts-r { display: flex; align-items: center; gap: 8px; margin-left: auto; min-width: 0; }
+  .qbox { display: flex; align-items: center; gap: 8px; width: 204px; height: 32px; padding: 0 8px 0 10px; border-radius: 8px; background: #1a1a1d; transition: background-color .14s; }
+  .qbox.narrow { width: 156px; }
+  .qbox:focus-within { background: #242428; }
+  .qbox input { flex: 1; min-width: 0; background: none; border: 0; padding: 0; outline: none; font-size: var(--sm); color: var(--text); }
+  .qbox input::placeholder { color: var(--faint); }
+  .qclr { flex: none; width: 22px; height: 22px; border-radius: 5px; display: grid; place-items: center; transition: background-color .12s; }
+  .qclr:hover { background: rgba(255, 255, 255, .1); }
+  .sort-btn { flex: none; display: inline-flex; align-items: center; gap: 7px; max-width: 220px; height: 32px; padding: 0 10px; border-radius: 8px; font-size: var(--sm); color: var(--dim); transition: background-color .12s ease-out, color .12s; }
   .sort-btn:hover { background: var(--hover); color: var(--text); }
   .sort-btn.on { color: var(--accent); background: rgba(var(--accent-rgb), .12); }
-  .colhead { container-type: inline-size; display: flex; align-items: center; gap: 14px; height: 34px; padding: 0 10px; border-bottom: 1px solid rgba(255, 255, 255, .08); font-size: 12px; font-weight: 500; color: var(--faint); }
+
+  .colhead { margin-top: 6px; container-type: inline-size; display: flex; align-items: center; gap: 14px; height: 34px; padding: 0 10px; border-bottom: 1px solid rgba(255, 255, 255, .08); font-size: 12px; font-weight: 500; color: var(--faint); }
   .ch { display: inline-flex; align-items: center; gap: 6px; text-align: left; color: inherit; transition: color .12s; white-space: nowrap; }
   button.ch:hover, button.ch.on { color: var(--text); }
   .sarr { flex: none; fill: var(--accent); }
@@ -142,6 +231,7 @@
   .ch-du { flex: none; width: 40px; padding-left: 6px; gap: 4px; }
   .ch-more { flex: none; width: 28px; }
   @container (max-width: 360px) { .ch-num { width: 20px; } .ch-du { display: none; } }
-  .rows { display: flex; flex-direction: column; }
+  .rows { display: flex; flex-direction: column; padding-top: 4px; }
   .rows > :global(*) { content-visibility: auto; contain-intrinsic-size: auto 56px; }
+  .body-pad { padding-top: 12px; }
 </style>

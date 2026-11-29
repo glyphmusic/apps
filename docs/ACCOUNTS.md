@@ -331,7 +331,11 @@ never visible without signing in.
 Delete account: Settings -> Account -> Delete (type the handle to confirm) ->
 `DELETE /v1/account` removes users, passkeys, devices, sync items, the profile and the user's
 R2 folder in one go; the handle is held for 30 days. `GET /v1/sync/export` gives a
-JSON copy before that. The local library on each device stays.
+JSON copy before that, including the taste profile (`taste`, `taste_track`,
+`taste_artist`, `taste_version` items) while the server Taste engine is on;
+Settings -> Playback -> Taste file imports it again (or a `glyph-taste.json`).
+Local-only Taste keeps these items on the device and pushes what changed once
+the server engine is turned back on. The local library on each device stays.
 
 ## 8. Mobile clients (Android / iOS)
 

@@ -87,7 +87,7 @@
             <span class="a">
               <span class="trunc artist" role="link" tabindex="-1" onclick={(e) => { e.stopPropagation(); app.openArtistPage(cur.artist); }} onkeydown={() => {}}><Decode text={cur.artist} key="bar-meta:{key}" /></span>
               {#if app.player.source}<Badges source={app.player.source} />{/if}
-              {#if app.player.preview}<span class="pv mono">[PREVIEW 0:30]</span>{/if}
+              {#if app.player.preview}<span class="pv mono">Preview 0:30</span>{/if}
             </span>
           </span>
         </button>

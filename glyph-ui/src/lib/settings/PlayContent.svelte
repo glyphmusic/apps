@@ -19,6 +19,7 @@
   import PluginHost from "./PluginHost.svelte";
   import AppOnly from "./AppOnly.svelte";
   import { onWeb } from "../web";
+  import { errText, pickFiles, saveText } from "./util";
 
   let radio = $state<{ on: boolean; ok: boolean | null }>({ on: false, ok: null });
   let hidden = $state<string[]>([]);
@@ -47,6 +48,19 @@
         ...patch,
       };
     });
+  }
+  // Taste file: the Taste Profile to keep or to bring to another device.
+  async function exportTaste() {
+    const file = await backend().call<{ name: string; text: string }>("taste_export");
+    if (file) { saveText(file.name, file.text, "application/json"); app.toast(t("toast.taste_exported")); }
+  }
+  async function importTaste() {
+    const [f] = await pickFiles(".json");
+    if (!f) return;
+    try {
+      const r = await backend().call<{ imported: number }>("taste_import", { text: f.text });
+      if (r) app.toast(tf("toast.taste_imported", { n: r.imported }));
+    } catch (e) { app.toastProblem(`${t("toast.taste_import_failed")} · ${errText(e)}`); }
   }
   function openTasteProfile() {
     app.settingsOpen = false;
@@ -106,6 +120,12 @@
       <Row label={t("sp.taste_profile")} info={t("sp.taste_profile.desc")}>
         <Button icon="sparkles" onclick={openTasteProfile}>{t("taste.title")}</Button>
       </Row>
+      <Row label={t("sp.taste_file")} info={t("sp.taste_file.desc")}>
+        <div class="btns">
+          <Button onclick={exportTaste}>{t("sp.taste_file.export")}</Button>
+          <Button onclick={importTaste}>{t("sp.taste_file.import")}</Button>
+        </div>
+      </Row>
     </Rows>
     <div class="hid">
       <Row label={t("sp.hidden")} info={hidden.length ? t("sp.hidden.desc") : t("sp.hidden.none")}>
@@ -125,6 +145,7 @@
 
 <style>
   .col { display: flex; flex-direction: column; gap: 10px; }
+  .btns { display: flex; gap: 8px; }
   .hid { border-top: 1px solid rgba(255, 255, 255, .06); }
   .chips { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; max-width: 320px; }
   .chip { height: 28px; padding: 0 6px 0 10px; display: flex; align-items: center; gap: 6px; border-radius: 8px; background: rgba(255, 255, 255, .07); font-size: 12.5px; color: rgba(255, 255, 255, .85); }

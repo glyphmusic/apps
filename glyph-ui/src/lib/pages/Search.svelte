@@ -22,6 +22,7 @@
   import FollowButton from "./search/FollowButton.svelte";
   import ArtistName from "./search/ArtistName.svelte";
   import Skeletons from "./search/Skeletons.svelte";
+  import MixRow from "./search/MixRow.svelte";
   import Avatar from "./profile/Avatar.svelte";
   import { backend } from "../api/backend";
   import { filterSearchHistory } from "./search/history-filter";
@@ -61,7 +62,9 @@
     return () => { alive = false; clearTimeout(timer); };
   });
   const profRow = $derived(prof && (filter === "all" || filter === "artists") ? prof : null);
-  const any = $derived(s.tracks.length > 0 || s.albums.length > 0 || s.artists.length > 0 || s.lyric_hits.length > 0 || !!profRow);
+  // Mixes made for the user that fit the query ("Today's Mix", "hip hop"), All only, max 3.
+  const mixRows = $derived(filter === "all" ? (s.mixes ?? []).slice(0, 3) : []);
+  const any = $derived(s.tracks.length > 0 || s.albums.length > 0 || s.artists.length > 0 || s.lyric_hits.length > 0 || mixRows.length > 0 || !!profRow);
   function openProf(p: Profile) { app.openProfilePage(p.handle); }
   const failing = $derived(!offline && (s.errors.length > 0 || !!s.error));
   const FILTERS: [SearchFilter, string][] = [["all", "search.filter.all"], ["tracks", "search.filter.tracks"], ["albums", "search.filter.albums"], ["artists", "search.filter.artists"]];
@@ -176,7 +179,7 @@
       play: (i) => {
         const tr = s.tracks[i];
         if (!tr) return;
-        if (!app.allowed(tr)) { app.toast(t("toast.explicit_blocked"), "info"); return; }
+        if (!app.allowed(tr)) { app.toastProblem(t("toast.explicit_blocked")); return; }
         app.play(s.tracks, i);
       },
       scrollTo: (i) => scrollVirtualRowIntoView(trackListEl, i, 58, 48, 32),
@@ -351,6 +354,9 @@
               <Chip kind="kind">{t("search.kind.artist")}</Chip>
               <FollowButton name={a.name} />
             </div>
+          {/each}
+          {#each mixRows as m (m.id)}
+            <MixRow mix={m} />
           {/each}
 
           {#if s.lyric_hits.length}

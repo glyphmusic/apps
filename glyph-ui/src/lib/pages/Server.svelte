@@ -122,7 +122,7 @@
       if (ok) app.toast(ok);
       return r;
     } catch (e) {
-      app.toast(words(String((e as Error).message ?? e)), "info");
+      app.toastProblem(words(String((e as Error).message ?? e)));
       return null;
     } finally {
       busy = false;

@@ -69,7 +69,7 @@
 
   async function clear() {
     for (let i = 0; i < KINDS.length; i++) if (selected[i]) {
-      try { await backend().call("storage_clear", { kind: KINDS[i] }); } catch (e) { app.toastInfo(String((e as Error)?.message ?? e)); continue; }
+      try { await backend().call("storage_clear", { kind: KINDS[i] }); } catch (e) { app.toastProblem(String((e as Error)?.message ?? e)); continue; }
       // app.rs clear_storage: the artist pages kept in memory go with the catalog cache.
       if (KINDS[i] === "catalog") { const open = app.view === "artist" ? app.openArtist?.toLowerCase() : undefined; for (const k of Object.keys(app.artists)) if (k !== open) delete app.artists[k]; }
     }

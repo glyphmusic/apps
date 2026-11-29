@@ -1296,8 +1296,130 @@ pub fn classify_tags(
     (genres, moods, clean)
 }
 
+fn collapse_repeats(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut prev: Option<char> = None;
+    for ch in s.chars() {
+        if prev != Some(ch) {
+            out.push(ch);
+            prev = Some(ch);
+        }
+    }
+    out
+}
+
+/// Bounded optimal string alignment (Damerau-Levenshtein) distance.
+/// Returns `max_dist + 1` as soon as the bound is exceeded.
+fn damerau_levenshtein(a: &str, b: &str, max_dist: usize) -> usize {
+    if a == b {
+        return 0;
+    }
+    let ac: Vec<char> = a.chars().collect();
+    let bc: Vec<char> = b.chars().collect();
+    let (la, lb) = (ac.len(), bc.len());
+    if la.abs_diff(lb) > max_dist {
+        return max_dist + 1;
+    }
+    if la == 0 {
+        return lb;
+    }
+    if lb == 0 {
+        return la;
+    }
+    let mut prev_prev = vec![0usize; lb + 1];
+    let mut prev: Vec<usize> = (0..=lb).collect();
+    let mut cur = vec![0usize; lb + 1];
+    for i in 1..=la {
+        cur[0] = i;
+        let mut row_min = i;
+        for j in 1..=lb {
+            let cost = usize::from(ac[i - 1] != bc[j - 1]);
+            let mut val = (prev[j] + 1).min(cur[j - 1] + 1).min(prev[j - 1] + cost);
+            if i > 1 && j > 1 && ac[i - 1] == bc[j - 2] && ac[i - 2] == bc[j - 1] {
+                val = val.min(prev_prev[j - 2] + 1);
+            }
+            cur[j] = val;
+            row_min = row_min.min(val);
+        }
+        if row_min > max_dist {
+            return max_dist + 1;
+        }
+        std::mem::swap(&mut prev_prev, &mut prev);
+        std::mem::swap(&mut prev, &mut cur);
+    }
+    prev[lb]
+}
+
+/// True when `word` matches `target` exactly, via collapsed repeated letters,
+/// optional prefix (`>= 4` chars), or a small typo (transposition on 3 chars,
+/// edit distance `<= 1` on 4..=6 chars, `<= 2` on 7+ chars).
+pub fn fuzzy_word_eq(word: &str, target: &str, allow_prefix: bool) -> bool {
+    if word.is_empty() || target.is_empty() {
+        return false;
+    }
+    if word == target {
+        return true;
+    }
+    let wl = word.chars().count();
+    let tl = target.chars().count();
+    if allow_prefix && wl >= 4 && target.starts_with(word) {
+        return true;
+    }
+    let wc = collapse_repeats(word);
+    let tc = collapse_repeats(target);
+    if wc.chars().count() >= 3 && wc == tc {
+        return true;
+    }
+    let min_len = wl.min(tl);
+    let max_len = wl.max(tl);
+    if min_len < 3 {
+        return false;
+    }
+    if max_len == 3 {
+        let a: Vec<char> = word.chars().collect();
+        let b: Vec<char> = target.chars().collect();
+        return a.len() == 3
+            && b.len() == 3
+            && ((a[0] == b[1] && a[1] == b[0] && a[2] == b[2])
+                || (a[0] == b[0] && a[1] == b[2] && a[2] == b[1]));
+    }
+    let max_dist = if max_len >= 7 { 2 } else { 1 };
+    if damerau_levenshtein(word, target, max_dist) <= max_dist {
+        return true;
+    }
+    if wc != word && wc.chars().count() >= 4 && damerau_levenshtein(&wc, &tc, 1) <= 1 {
+        return true;
+    }
+    false
+}
+
+fn phrase_fuzzy_in(words: &[&str], needle: &str) -> bool {
+    let parts: Vec<&str> = needle.split_whitespace().collect();
+    if parts.is_empty() || words.len() < parts.len() {
+        return false;
+    }
+    if parts.len() == 1 {
+        let p = parts[0];
+        if p.chars().count() < 5 {
+            let pc = collapse_repeats(p);
+            return p.chars().count() >= 4
+                && words.iter().any(|w| {
+                    let wc = collapse_repeats(w);
+                    wc.chars().count() >= 3 && wc == pc
+                });
+        }
+        return words.iter().any(|w| fuzzy_word_eq(w, p, false));
+    }
+    for win in words.windows(parts.len()) {
+        if win.iter().zip(parts.iter()).all(|(w, p)| fuzzy_word_eq(w, p, false)) {
+            return true;
+        }
+    }
+    false
+}
+
 /// Extracts musical intent `(genres, moods, eras)` from a free-text search query
-/// such as `"chill late night"`, `"90s hip hop"`, `"traurig indie"`, or `"techno workout"`.
+/// such as `"chill late night"`, `"90s hip hop"`, `"hipp hop"`, `"traurig indie"`, or `"techno workout"`.
 pub fn extract_query_intent(query: &str) -> (Vec<String>, Vec<String>, Vec<String>) {
     let q = clean_tag(query);
     if q.is_empty() {
@@ -1316,7 +1438,9 @@ pub fn extract_query_intent(query: &str) -> (Vec<String>, Vec<String>, Vec<Strin
 
     for &(needle, canonical) in GENRE_RULES {
         let token = format!(" {needle} ");
-        if (orig_padded.contains(&token) || padded.contains(&token)) && seen_g.insert(canonical) {
+        if (orig_padded.contains(&token) || padded.contains(&token) || phrase_fuzzy_in(&words, needle))
+            && seen_g.insert(canonical)
+        {
             genres.push(canonical.to_string());
             if genres.len() >= 4 {
                 break;
@@ -1327,7 +1451,8 @@ pub fn extract_query_intent(query: &str) -> (Vec<String>, Vec<String>, Vec<Strin
         let token = format!(" {needle} ");
         let matched = orig_padded.contains(&token)
             || padded.contains(&token)
-            || (needle.len() >= 5 && words.iter().any(|w| w.starts_with(needle)));
+            || (needle.len() >= 5 && words.iter().any(|w| w.starts_with(needle)))
+            || phrase_fuzzy_in(&words, needle);
         if matched && seen_m.insert(mood) {
             moods.push(mood.to_string());
             if moods.len() >= 4 {
@@ -1346,6 +1471,215 @@ pub fn extract_query_intent(query: &str) -> (Vec<String>, Vec<String>, Vec<Strin
     }
 
     (genres, moods, eras)
+}
+
+// ------------------------------------------------ theme mixes (search)
+
+/// Words that do not change what a theme search asks for ("chill songs", "hip hop mix").
+const THEME_FILLER: &[&str] = &[
+    "mix", "mixes", "playlist", "playlists", "song", "songs", "music", "musik", "lieder", "beats",
+    "vibes", "vibe", "mood", "tracks", "radio", "für", "fur", "for", "zum", "to", "and", "und",
+    "&", "my", "mein", "meine", "dein", "deine", "glyph",
+];
+
+/// A search query the way mix names are compared: lower case, no apostrophes,
+/// single spaces ("Today's  Mix" -> "todays mix").
+pub fn mix_query_norm(q: &str) -> String {
+    q.to_lowercase()
+        .replace(['\'', '\u{2019}', '`'], "")
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// The theme a search asks for: canonical genres, moods and eras
+/// ("hip hop", "chill", "90er rap"). Shared by the app and the server, so
+/// both use the same cache key for it.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MixTheme {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub genres: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub moods: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub eras: Vec<String>,
+}
+
+impl MixTheme {
+    /// The theme of `query`, or `None` when the query is not only a theme.
+    /// Every word has to count: "Daft Punk" is an artist, not a punk theme.
+    pub fn from_query(query: &str) -> Option<Self> {
+        let q = mix_query_norm(query);
+        let words: Vec<&str> = q.split_whitespace().collect();
+        if words.is_empty() || words.len() > 5 {
+            return None;
+        }
+        let intent = extract_query_intent(&q);
+        let theme = Self { genres: intent.0.clone(), moods: intent.1.clone(), eras: intent.2.clone() };
+        if theme.is_empty() {
+            return None;
+        }
+        for (i, w) in words.iter().enumerate() {
+            if THEME_FILLER.contains(w)
+                || THEME_FILLER.iter().any(|f| f.chars().count() >= 3 && fuzzy_word_eq(w, f, false))
+            {
+                continue;
+            }
+            let without: Vec<&str> = words.iter().enumerate().filter(|(j, _)| *j != i).map(|(_, x)| *x).collect();
+            if extract_query_intent(&without.join(" ")) == intent {
+                return None;
+            }
+        }
+        Some(theme)
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.genres.is_empty() && self.moods.is_empty() && self.eras.is_empty()
+    }
+
+    /// Only known canonical names, at most 4 of each (what a server accepts).
+    pub fn cleaned(&self) -> Self {
+        let keep = |v: &[String], max: usize| -> Vec<String> {
+            let mut out: Vec<String> = Vec::new();
+            for x in v {
+                let x = x.trim();
+                if !x.is_empty() && x.len() <= 32 && !out.iter().any(|o| o.eq_ignore_ascii_case(x)) {
+                    out.push(x.to_string());
+                }
+                if out.len() >= max {
+                    break;
+                }
+            }
+            out
+        };
+        Self { genres: keep(&self.genres, 4), moods: keep(&self.moods, 4), eras: keep(&self.eras, 2) }
+    }
+
+    /// Stable cache key, the same for "hip hop" and "Hip-Hop".
+    pub fn key(&self) -> String {
+        let part = |v: &[String]| {
+            let mut v: Vec<String> = v.iter().map(|s| s.to_lowercase()).collect();
+            v.sort();
+            v.join(",")
+        };
+        format!("g:{}|m:{}|e:{}", part(&self.genres), part(&self.moods), part(&self.eras))
+    }
+
+    /// The words of the theme: "Chill 90s Hip-Hop".
+    pub fn name(&self) -> String {
+        let mut words: Vec<&str> = Vec::new();
+        words.extend(self.moods.first().map(String::as_str));
+        words.extend(self.eras.first().map(String::as_str));
+        words.extend(self.genres.first().map(String::as_str));
+        words.join(" ")
+    }
+
+    /// Mix title: "Chill 90s Hip-Hop Mix".
+    pub fn title(&self) -> String {
+        format!("{} Mix", self.name())
+    }
+
+    /// Tags shown on the mix (up to 3).
+    pub fn tags(&self) -> Vec<String> {
+        self.genres.iter().chain(self.moods.iter()).chain(self.eras.iter()).take(3).cloned().collect()
+    }
+}
+
+/// A natural-language search like `"Let It Happen von Tame Impala"`,
+/// `"Borderline by Tame Impala"`, or `"songs von Tame Impala"` split into
+/// optional song title, artist name, and a clean provider query (`alt_query`)
+/// without the preposition.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SplitArtistQuery {
+    pub title: Option<String>,
+    pub artist: String,
+    pub alt_query: String,
+}
+
+const SPLIT_PREPS: &[&str] = &["von", "by"];
+const SPLIT_NON_ARTISTS: &[&str] = &[
+    "me", "you", "us", "him", "her", "them", "it", "myself", "yourself",
+    "mir", "dir", "uns", "ihm", "ihr", "euch", "ihnen", "sich", "dem", "den", "der", "das",
+    "ein", "eine", "einem", "einer", "alles", "nichts", "allem", "allen",
+];
+const SPLIT_GENERIC_LEFT: &[&str] = &[
+    "song", "songs", "track", "tracks", "lied", "lieder", "titel", "musik", "music",
+    "alles", "all", "best", "beste", "besten", "top", "hit", "hits", "neu", "neue", "neuen", "new",
+    "der", "die", "das", "ein", "eine", "den", "dem", "the", "a", "an",
+];
+
+/// Splits `"<title> von <artist>"` or `"<title> by <artist>"` (and `"songs von <artist>"` / `"von <artist>"`).
+/// Returns `None` for normal titles like `"Stand by Me"` or `"Bilder von dir"`.
+pub fn split_artist_query(query: &str) -> Option<SplitArtistQuery> {
+    let raw: Vec<&str> = query.split_whitespace().collect();
+    if raw.len() < 2 {
+        return None;
+    }
+    let clean_word = |w: &str| {
+        w.trim_matches(|c: char| !c.is_alphanumeric())
+            .to_lowercase()
+    };
+    let idx = raw.iter().rposition(|w| SPLIT_PREPS.contains(&clean_word(w).as_str()))?;
+    if idx + 1 >= raw.len() {
+        return None;
+    }
+    let artist_words = &raw[idx + 1..];
+    let artist = artist_words.join(" ").trim().to_string();
+    let artist_norm = artist_words.iter().map(|w| clean_word(w)).collect::<Vec<_>>().join(" ");
+    if artist_norm.chars().count() < 2 || SPLIT_NON_ARTISTS.contains(&artist_norm.as_str()) {
+        return None;
+    }
+    let mut left_words: Vec<&str> = raw[..idx].to_vec();
+    // Strip leading generic words like "song", "lied", "track" ("song Borderline von Tame Impala").
+    while let Some(first) = left_words.first() {
+        if SPLIT_GENERIC_LEFT.contains(&clean_word(first).as_str()) {
+            left_words.remove(0);
+        } else {
+            break;
+        }
+    }
+    let title = if left_words.is_empty() {
+        None
+    } else {
+        Some(left_words.join(" "))
+    };
+    let alt_query = match &title {
+        Some(t) => format!("{artist} {t}"),
+        None => artist.clone(),
+    };
+    Some(SplitArtistQuery { title, artist, alt_query })
+}
+
+/// `POST /v1/taste/theme` (`capability::TASTE_THEME`): songs for a searched
+/// theme. The songs are the same for everyone and cached on the server, so
+/// the next user searching "hip hop" gets them at once. With `taste` (Server
+/// Taste mode only) the server also ranks a personal theme mix and caches it
+/// for this user alone.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct TasteThemeRequest {
+    #[serde(default)]
+    pub theme: MixTheme,
+    /// The raw search text, for clients that cannot read a theme out of it
+    /// themselves (the web player): the server does, with [`MixTheme::from_query`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub query: Option<String>,
+    #[serde(default)]
+    pub hide_explicit: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub taste: Option<TasteRecommendRequest>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct TasteThemeResponse {
+    /// Songs of the theme, shared by everyone.
+    #[serde(default)]
+    pub tracks: Vec<Track>,
+    /// Known genres of the songs' artists (cached or built-in, no extra lookups).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub artist_tags: Vec<ArtistTags>,
+    /// The personal theme mix (only when `taste` was sent).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mix: Option<DailyMix>,
 }
 
 #[cfg(test)]
@@ -1413,6 +1747,19 @@ mod tests {
     }
 
     #[test]
+    fn theme_search_needs_every_word_to_be_a_theme() {
+        let hh = MixTheme::from_query("hip hop").expect("hip hop is a theme");
+        assert!(hh.genres.iter().any(|g| g == "Hip-Hop"));
+        assert_eq!(hh.title(), "Hip-Hop Mix");
+        assert_eq!(MixTheme::from_query("Hip-Hop Mix").map(|t| t.key()), Some(hh.key()));
+        assert!(MixTheme::from_query("chill").is_some_and(|t| t.moods == vec!["Chill".to_string()]));
+        assert!(MixTheme::from_query("Daft Punk").is_none());
+        assert!(MixTheme::from_query("Kendrick Lamar").is_none());
+        assert!(MixTheme::from_query("Today's Mix").is_none());
+        assert_eq!(mix_query_norm("Today\u{2019}s  Mix"), "todays mix");
+    }
+
+    #[test]
     fn extract_query_intent_parses_english_and_german_moods_genres_and_eras() {
         let (g, m, e) = extract_query_intent("90er entspannt hip hop");
         assert!(g.contains(&"Hip-Hop".to_string()));
@@ -1423,5 +1770,30 @@ mod tests {
         assert!(g2.contains(&"Techno".to_string()));
         assert!(m2.contains(&"Late Night".to_string()));
         assert!(m2.contains(&"Energetic".to_string()));
+    }
+
+    #[test]
+    fn splits_von_and_by_queries_without_breaking_real_titles() {
+        let s = split_artist_query("Let It Happen von Tame Impala").unwrap();
+        assert_eq!(s.title.as_deref(), Some("Let It Happen"));
+        assert_eq!(s.artist, "Tame Impala");
+        assert_eq!(s.alt_query, "Tame Impala Let It Happen");
+
+        let s2 = split_artist_query("song Borderline by Tame Impala").unwrap();
+        assert_eq!(s2.title.as_deref(), Some("Borderline"));
+        assert_eq!(s2.artist, "Tame Impala");
+
+        let artist_only = split_artist_query("songs von Tame Impala").unwrap();
+        assert_eq!(artist_only.title, None);
+        assert_eq!(artist_only.artist, "Tame Impala");
+        assert_eq!(artist_only.alt_query, "Tame Impala");
+
+        let nested = split_artist_query("Bilder von dir von Clueso").unwrap();
+        assert_eq!(nested.title.as_deref(), Some("Bilder von dir"));
+        assert_eq!(nested.artist, "Clueso");
+
+        assert_eq!(split_artist_query("Stand by Me"), None);
+        assert_eq!(split_artist_query("Bilder von dir"), None);
+        assert_eq!(split_artist_query("Tame Impala"), None);
     }
 }

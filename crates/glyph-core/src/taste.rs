@@ -24,7 +24,7 @@ use crate::config::TasteConfig;
 use crate::dedupe::{normalize_artist, normalize_title, primary_artist, track_key};
 use crate::library::Library;
 pub use glyph_protocol::taste::{
-    DailyMix, InferredIntent, ListeningMode, RecommendedTrack, SessionEventContext,
+    mix_query_norm, DailyMix, MixTheme, InferredIntent, ListeningMode, RecommendedTrack, SessionEventContext,
     SessionEventOutcome, SessionEventSignal, TastePurpose, TasteRecommendRequest,
     TasteRecommendResponse, TasteSeedTrack, TasteSessionContext, TasteTagSignal,
 };
@@ -166,6 +166,9 @@ pub enum IntentAction {
     Queued,
     /// User curated this track into one of their playlists.
     PlaylistAdd,
+    /// User downloaded this song by itself (not a whole list): saving it
+    /// to keep is a strong "I want this" (library saves, like likes).
+    Saved,
     /// User liked this track.
     Liked,
     /// User removed a like from this track (gentle taste cooling).
@@ -213,6 +216,10 @@ pub struct TrackSignal {
     /// Manual playlist additions.
     #[serde(default)]
     pub playlist_adds: u32,
+    /// Downloaded by hand, one song at a time (whole-list downloads and
+    /// auto-downloads do not count: the list already does).
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub saves: u32,
     /// Skipped before 5 s or < 5 % of track length.
     #[serde(default)]
     pub instant_skips: u32,
@@ -268,9 +275,18 @@ pub struct ArtistSignal {
     pub mid_abandons: u32,
     #[serde(default)]
     pub consecutive_skips: u16,
+    /// Completions while Glyph chose the song (Radio, mixes, autoplay). They
+    /// show less taste than songs the listener picked, so they count less
+    /// (selection bias, Zhao et al. 2019).
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub passive_completions: u32,
     /// Weighted listens per `[Morning, Afternoon, Evening, Night]`.
     #[serde(default)]
     pub time_buckets: [f32; 4],
+    /// Weighted skips per `[Morning, Afternoon, Evening, Night]`: "not at
+    /// this time of day" (a skip from the own library counts a little).
+    #[serde(default, skip_serializing_if = "all_zero")]
+    pub bucket_skips: [f32; 4],
     /// Short-term (~7 day) exponentially decayed momentum score.
     #[serde(default)]
     pub recent_score: f32,
@@ -626,12 +642,16 @@ impl TasteData {
             }
             entry.last_event_s = now_s;
             if is_complete {
+                let passive = context == SessionEventContext::Radio;
                 entry.plays = entry.plays.saturating_add(1);
                 entry.completions = entry.completions.saturating_add(1);
+                if passive {
+                    entry.passive_completions = entry.passive_completions.saturating_add(1);
+                }
                 entry.consecutive_skips = 0;
                 entry.time_buckets[bucket] += 1.0;
                 if is_weekend { entry.weekend_plays += 1.0; } else { entry.weekday_plays += 1.0; }
-                entry.bump_recent(1.5, now_s);
+                entry.bump_recent(if passive { 1.0 } else { 1.5 }, now_s);
             } else if is_play {
                 entry.plays = entry.plays.saturating_add(1);
                 entry.consecutive_skips = 0;
@@ -639,6 +659,15 @@ impl TasteData {
                 if is_weekend { entry.weekend_plays += 0.65; } else { entry.weekday_plays += 0.65; }
                 entry.bump_recent(0.85, now_s);
             } else if !rapid_burst {
+                entry.bucket_skips[bucket] += if is_library_skip {
+                    0.5
+                } else if is_instant_skip {
+                    1.0
+                } else if is_early_skip {
+                    0.7
+                } else {
+                    0.3
+                };
                 if is_library_skip {
                     // Skipping a song from your own library is "not right now", not artist hatred.
                     entry.mid_abandons = entry.mid_abandons.saturating_add(1);
@@ -762,6 +791,11 @@ impl TasteData {
                 ts.consecutive_skips = 0;
                 (1.5, None)
             }
+            IntentAction::Saved => {
+                ts.saves = ts.saves.saturating_add(1);
+                ts.consecutive_skips = 0;
+                (1.3, None)
+            }
             IntentAction::Liked => {
                 ts.consecutive_skips = 0;
                 (2.0, Some(SessionEventOutcome::Liked))
@@ -786,7 +820,7 @@ impl TasteData {
                 IntentAction::DeliberatePick => {
                     entry.deliberate_plays = entry.deliberate_plays.saturating_add(1);
                 }
-                IntentAction::Queued | IntentAction::PlaylistAdd | IntentAction::Liked => {
+                IntentAction::Queued | IntentAction::PlaylistAdd | IntentAction::Saved | IntentAction::Liked => {
                     entry.consecutive_skips = 0;
                 }
                 IntentAction::Unliked => {}
@@ -988,12 +1022,89 @@ impl TasteData {
 }
 
 /// Time decay factor in `0.1..=1.0` with a 45-day long-term half-life.
+fn is_zero(n: &u32) -> bool {
+    *n == 0
+}
+
+fn all_zero(v: &[f32; 4]) -> bool {
+    v.iter().all(|x| *x == 0.0)
+}
+
 fn recency_decay(last_s: u64, now_s: u64) -> f32 {
     if last_s == 0 || now_s <= last_s {
         return 1.0;
     }
     let age = (now_s - last_s) as f64;
     ((-age / LONG_DECAY_HALF_LIFE_S).exp2() as f32).clamp(0.10, 1.0)
+}
+
+/// Per-genre time-of-day lift from the plays and skips of each artist per
+/// time of day. A genre that makes up 30 % of all listening but 60 % of the
+/// evenings gets a positive evening lift; skips at a time pull it down
+/// there. Few listens are pulled toward `0` (prior of 3).
+fn build_genre_time(
+    signals: &BTreeMap<String, ArtistSignal>,
+    meta: &HashMap<String, (Vec<String>, Vec<String>, Vec<String>, Vec<String>)>,
+) -> HashMap<String, [f32; 4]> {
+    let mut pos: HashMap<String, [f32; 4]> = HashMap::new();
+    let mut neg: HashMap<String, [f32; 4]> = HashMap::new();
+    let mut all = [0.0f32; 4];
+    for (k, sig) in signals {
+        for b in 0..4 {
+            all[b] += sig.time_buckets[b];
+        }
+        let Some((genres, ..)) = meta.get(k) else { continue };
+        if genres.is_empty() {
+            continue;
+        }
+        let share = 1.0 / genres.len().min(3) as f32;
+        for g in genres.iter().take(3) {
+            let p = pos.entry(g.clone()).or_default();
+            for b in 0..4 {
+                p[b] += sig.time_buckets[b] * share;
+            }
+            let n = neg.entry(g.clone()).or_default();
+            for b in 0..4 {
+                n[b] += sig.bucket_skips[b] * share;
+            }
+        }
+    }
+    let total: f32 = all.iter().sum();
+    if total < 8.0 {
+        return HashMap::new();
+    }
+    let mut out = HashMap::new();
+    for (g, p) in pos {
+        let n = neg.get(&g).copied().unwrap_or_default();
+        let g_total: f32 = p.iter().sum();
+        if g_total + n.iter().sum::<f32>() < 3.0 {
+            continue;
+        }
+        let mut lifts = [0.0f32; 4];
+        for b in 0..4 {
+            let expected = g_total * all[b] / total;
+            lifts[b] = ((p[b] - n[b] * 1.5 - expected) / (expected + 3.0)).clamp(-1.0, 1.0);
+        }
+        out.insert(g, lifts);
+    }
+    out
+}
+
+/// How much an artist's skips speak against it: `(penalty, excess rate)`.
+/// The skip rate is pulled toward the listener's own `baseline` (Bayesian,
+/// 1.5 listens of prior), only the part above it counts, and it grows with
+/// the log of the evidence. A run of skips right now adds a short-term push.
+fn skip_evidence(sig: &ArtistSignal, baseline: f32) -> (f32, f32) {
+    let sk = sig.weighted_skips();
+    let streak = sig.consecutive_skips.min(6) as f32 * 0.70;
+    if sk <= 0.0 {
+        return (streak, 0.0);
+    }
+    const PRIOR: f32 = 1.5;
+    let n = sk + sig.plays as f32;
+    let rate = (sk + baseline * PRIOR) / (n + PRIOR);
+    let excess = (rate - baseline).max(0.0);
+    (excess * (1.0 + n).ln() * 6.0 + streak, excess)
 }
 
 /// Sublinear log-power compression so a single heavily-liked artist never
@@ -1074,6 +1185,10 @@ pub struct Taste {
     artist_reasons: HashMap<String, Vec<String>>,
     /// Per-artist time-of-day normalized weights `[Morning, Afternoon, Evening, Night]`.
     artist_time: HashMap<String, [f32; 4]>,
+    /// Per-genre lift for each time of day (`-1.0..=1.0`): above `0` the
+    /// listener plays this genre more at that time than over the whole day,
+    /// below `0` less, or skips it then.
+    genre_time: HashMap<String, [f32; 4]>,
     /// Cached normalized artist -> `(genres, moods, eras, similar)`.
     artist_meta: HashMap<String, (Vec<String>, Vec<String>, Vec<String>, Vec<String>)>,
     /// Signed genre affinities (`-1.0..=1.0`), keyed by canonical genre name.
@@ -1333,31 +1448,36 @@ impl Taste {
         // --- Rich implicit behavioral & intent signals (dual-horizon!) ---
         let mut artist_time: HashMap<String, [f32; 4]> = HashMap::new();
         let mut recent_raw: HashMap<String, f32> = HashMap::new();
+        // Everyone skips: a quarter to half of all songs, in every context
+        // (Donier 2020, Meggetto et al. 2021). So an artist counts against the
+        // listener only when skipped more often than the listener's own
+        // usual rate, and counts give confidence, not preference (Hu, Koren
+        // & Volinsky 2008). Prior: 25 % over 20 listens.
+        let baseline_skip = {
+            let (sk, all) = lib.taste.artist_signals.values().fold((0.0f32, 0.0f32), |(sk, all), s| {
+                let w = s.weighted_skips();
+                (sk + w, all + w + s.plays as f32)
+            });
+            ((sk + 0.25 * 20.0) / (all + 20.0)).clamp(0.10, 0.50)
+        };
         for (norm, sig) in &lib.taste.artist_signals {
             if !sig.display.is_empty() {
                 display_map.entry(norm.clone()).or_insert_with(|| sig.display.clone());
             }
             let decay = recency_decay(sig.last_event_s, now_s);
+            let chosen_completions = sig.completions as f32 - sig.passive_completions.min(sig.completions) as f32 * 0.5;
             let pos = (1.0 + sig.plays as f32).ln() * 1.1
-                + (1.0 + sig.completions as f32).ln() * 1.45
+                + (1.0 + chosen_completions).ln() * 1.45
                 + (1.0 + sig.replays as f32).ln() * 2.15
                 + (1.0 + sig.deliberate_plays as f32).ln() * 0.85;
-            let neg = sig.instant_skips as f32 * 1.55
-                + sig.early_skips as f32 * 0.85
-                + sig.mid_abandons as f32 * 0.30
-                + (sig.consecutive_skips.min(6) as f32) * 0.70;
+            let (neg, excess_skip) = skip_evidence(sig, baseline_skip);
             let abandon = sig.abandon_rate();
-            let abandon_penalty = if abandon > 0.45 && sig.total_skips() >= 2 {
-                abandon * 4.0
-            } else {
-                0.0
-            };
             let short_momentum = sig.decayed_recent(now_s);
             if short_momentum > 0.1 {
                 recent_raw.insert(norm.clone(), short_momentum);
             }
             // Dual-horizon blend: long-term decayed signal + short-term 7-day phase momentum.
-            let delta = (pos - neg - abandon_penalty) * decay + short_momentum * 0.45;
+            let delta = (pos - neg) * decay + short_momentum * 0.45;
             *raw_w.entry(norm.clone()).or_default() += delta;
             if sig.replays >= 2 {
                 add_reason(&mut reasons, norm, "replayed");
@@ -1365,7 +1485,7 @@ impl Taste {
             if sig.completions >= 3 && abandon < 0.3 {
                 add_reason(&mut reasons, norm, "frequent");
             }
-            if abandon >= 0.45 && sig.total_skips() >= 2 {
+            if excess_skip >= 0.2 && sig.total_skips() >= 2 {
                 add_reason(&mut reasons, norm, "high_skips");
             }
             let sum_t: f32 = sig.time_buckets.iter().sum();
@@ -1492,6 +1612,7 @@ impl Taste {
             let love_raw = sig.replays as f32 * 0.45
                 + sig.queue_adds as f32 * 0.25
                 + sig.playlist_adds as f32 * 0.30
+                + sig.saves.min(1) as f32 * 0.35
                 + sig.deliberate_plays as f32 * 0.15;
             if love_raw > 0.0 {
                 track_love.insert(k.clone(), (love_raw / (love_raw + 1.2)).clamp(0.0, 1.0));
@@ -1544,6 +1665,8 @@ impl Taste {
                 }
             }
         }
+
+        let genre_time = build_genre_time(&lib.taste.artist_signals, &artist_meta);
 
         // --- Aggregate genre, mood & era scores with breadth bonus + explicit feedback ---
         let mut genre_raw: HashMap<String, f32> = HashMap::new();
@@ -1718,6 +1841,7 @@ impl Taste {
             artist_display: display_map,
             artist_reasons: reasons,
             artist_time,
+            genre_time,
             artist_meta,
             genre_scores,
             mood_scores,
@@ -2014,6 +2138,45 @@ impl Taste {
         best.clamp(0.0, 1.0)
     }
 
+    /// Whether the listener likes the genres of `t` at this time of day
+    /// (`-1.0..=1.0`, `0.0` without enough listening yet). Learned from
+    /// plays and skips per time of day, so it follows changes: songs
+    /// suggested in the morning and skipped then lower that genre for
+    /// mornings only.
+    pub fn time_genre_affinity(&self, t: &Track, bucket: TimeBucket) -> f32 {
+        if self.genre_time.is_empty() {
+            return 0.0;
+        }
+        let (gs, _, _) = self.track_genres_moods_eras(t);
+        let b = bucket.index();
+        let (mut sum, mut n) = (0.0f32, 0.0f32);
+        for g in &gs {
+            let mut best: Option<(f32, f32)> = None;
+            for (tg, lifts) in &self.genre_time {
+                let sim = genre_similarity(g, tg);
+                if sim >= 0.7 && best.is_none_or(|(s, _)| sim > s) {
+                    best = Some((sim, lifts[b]));
+                }
+            }
+            if let Some((sim, lift)) = best {
+                sum += lift * sim;
+                n += 1.0;
+            }
+        }
+        if n > 0.0 { (sum / n).clamp(-1.0, 1.0) } else { 0.0 }
+    }
+
+    /// Genres that fit each time of day best: `[Morning, Afternoon, Evening, Night]`.
+    pub fn day_genres(&self, per_bucket: usize) -> [Vec<String>; 4] {
+        let mut out: [Vec<String>; 4] = Default::default();
+        for (b, slot) in out.iter_mut().enumerate() {
+            let mut v: Vec<(&String, f32)> = self.genre_time.iter().map(|(g, l)| (g, l[b])).filter(|(_, l)| *l >= 0.15).collect();
+            v.sort_by(|x, y| y.1.total_cmp(&x.1).then_with(|| x.0.cmp(y.0)));
+            *slot = v.into_iter().take(per_bucket).map(|(g, _)| g.clone()).collect();
+        }
+        out
+    }
+
     /// Unified intent-aware score for Home recommendations, Radio / Autoplay,
     /// Daily Mixes, and playlist suggestions.
     pub fn score_recommendation(
@@ -2030,6 +2193,7 @@ impl Taste {
         let tag_aff = self.track_tag_affinity(t);
         let sess_aff = self.session_intent_affinity(t);
         let time_aff = self.time_affinity(t, bucket);
+        let day_aff = self.time_genre_affinity(t, bucket);
         let ver_aff = self.version_affinity(t);
         let skip_pen = self.track_skip_penalty(t);
         let love = self.track_love_score(t);
@@ -2051,6 +2215,7 @@ impl Taste {
         sc += tag_aff * 0.90;
         sc += sess_aff * 0.75;
         sc += time_aff * 0.35;
+        sc += day_aff * 0.7;
         sc += ver_aff * 1.1;
         sc += love * 0.45;
         sc -= skip_pen * 2.8;
@@ -2188,13 +2353,19 @@ impl Taste {
         let negative_artists = self.negative_artists(28);
         let avoided_tags = self.avoided_tags(16);
 
-        let mut genre_scores: Vec<TasteTagSignal> = self
-            .genre_scores
-            .iter()
+        // The server sees the genres as they fit this time of day.
+        let bucket = TimeBucket::from_hour(hour).index();
+        let mut timed: HashMap<String, f32> = self.genre_scores.clone();
+        for (g, lifts) in &self.genre_time {
+            let v = timed.entry(g.clone()).or_default();
+            *v = (*v + lifts[bucket] * 0.35).clamp(-1.0, 1.0);
+        }
+        let mut genre_scores: Vec<TasteTagSignal> = timed
+            .into_iter()
             .filter(|(_, s)| s.abs() > 0.08)
-            .map(|(k, s)| TasteTagSignal { tag: k.clone(), score: *s })
+            .map(|(k, s)| TasteTagSignal { tag: k, score: s })
             .collect();
-        genre_scores.sort_by(|a, b| b.score.abs().total_cmp(&a.score.abs()));
+        genre_scores.sort_by(|a, b| b.score.abs().total_cmp(&a.score.abs()).then_with(|| a.tag.cmp(&b.tag)));
         genre_scores.truncate(18);
 
         let mut mood_scores: Vec<TasteTagSignal> = self
@@ -2900,6 +3071,9 @@ pub struct VersionInsight {
 pub struct ListeningHabits {
     /// Shares `0..=100` for `[Morning, Afternoon, Evening, Night]`.
     pub time_of_day: [u8; 4],
+    /// Genres that fit each time of day best (learned from plays and skips).
+    #[serde(default)]
+    pub day_genres: [Vec<String>; 4],
     pub peak_period: TimeBucket,
     /// Completion ratio `0.0..=1.0`.
     pub completion_rate: f32,
@@ -3267,6 +3441,7 @@ pub fn build_profile(
         intent,
         habits: ListeningHabits {
             time_of_day,
+            day_genres: taste.day_genres(2),
             peak_period,
             completion_rate,
             early_skip_rate,
@@ -3655,6 +3830,272 @@ pub fn build_daily_mixes(
     mixes
 }
 
+// ---------------------------------------------------------------- mixes in search
+
+/// What searching for "Today's Mix", "mixes" or "made for you" means: every mix made for the user.
+const MIX_WORDS: &[&str] = &[
+    "mix", "mixes", "daily mix", "daily mixes", "todays mix", "today mix", "todays mixes",
+    "today mixes", "mix today", "mix todays", "mixes today", "tagesmix", "tages mix",
+    "mix des tages", "heute mix", "mix heute", "dein mix", "deine mixes", "mein mix",
+    "meine mixes", "für dich", "fur dich", "für dich erstellt", "fur dich erstellt",
+    "made for you", "for you", "glyph mix", "glyph mixes",
+];
+
+/// Multi-word phrases that identify the user's personal mixes even with extra words around them.
+const MIX_PHRASES: &[&str] = &[
+    "daily mix", "daily mixes", "todays mix", "today mix", "todays mixes", "today mixes",
+    "mix today", "mix todays", "mixes today", "tages mix", "mix des tages", "heute mix",
+    "mix heute", "dein mix", "deine mixes", "mein mix", "meine mixes", "für dich", "fur dich",
+    "made for you", "for you", "glyph mix", "glyph mixes",
+];
+
+const MIX_NOUNS: &[&str] = &["mix", "mixes", "mixe", "tagesmix", "tagesmixes", "tagesmixe"];
+
+const MIX_QUALIFIERS: &[&str] = &[
+    "today", "todays", "heute", "heutige", "heutiger", "heutigen", "tages", "tag", "daily",
+    "täglich", "taglich", "tägliche", "tagliche", "glyph", "dein", "deine", "deinen", "mein",
+    "meine", "meinen", "my", "your", "dich", "you", "personal", "persönlich", "personlich",
+];
+
+fn mix_tokens(s: &str) -> Vec<String> {
+    s.split(|c: char| !c.is_alphanumeric())
+        .filter(|w| !w.is_empty())
+        .map(str::to_string)
+        .collect()
+}
+
+/// The user's mixes a search finds: all of them for "mix", "Today's Mix",
+/// "Mix today", "today Mix blabla", "todey mxi", or "made for you", else the
+/// ones named like the query (fuzzy, any word order) or tagged with its theme.
+pub fn mixes_for_query(mixes: &[DailyMix], query: &str, theme: Option<&MixTheme>) -> Vec<DailyMix> {
+    use glyph_protocol::taste::fuzzy_word_eq;
+    let q = mix_query_norm(query);
+    if q.is_empty() {
+        return Vec::new();
+    }
+    let words = mix_tokens(&q);
+    let spaced = format!(" {} ", words.join(" "));
+    let has_mix_noun = words.iter().any(|w| {
+        MIX_NOUNS.contains(&w.as_str()) || MIX_NOUNS.iter().any(|n| fuzzy_word_eq(w, n, false))
+    });
+    let has_tagesmix =
+        words.iter().any(|w| w.starts_with("tagesmix") || fuzzy_word_eq(w, "tagesmix", false));
+    let has_qualifier = words.iter().any(|w| {
+        MIX_QUALIFIERS.contains(&w.as_str())
+            || MIX_QUALIFIERS.iter().any(|k| k.chars().count() >= 4 && fuzzy_word_eq(w, k, false))
+    });
+    let has_fuzzy_phrase = words.windows(2).any(|win| {
+        (fuzzy_word_eq(&win[0], "für", false) && fuzzy_word_eq(&win[1], "dich", false))
+            || (fuzzy_word_eq(&win[0], "fur", false) && fuzzy_word_eq(&win[1], "dich", false))
+            || (fuzzy_word_eq(&win[0], "for", false) && fuzzy_word_eq(&win[1], "you", false))
+    });
+    let all = MIX_WORDS.iter().any(|w| *w == q || (q.chars().count() >= 4 && w.starts_with(q.as_str())))
+        || MIX_PHRASES.iter().any(|p| spaced.contains(&format!(" {p} ")))
+        || has_fuzzy_phrase
+        || has_tagesmix
+        || (has_mix_noun && has_qualifier);
+    mixes
+        .iter()
+        .filter(|m| {
+            if all {
+                return true;
+            }
+            let title = mix_query_norm(&m.title);
+            if q.chars().count() >= 3 && (title.contains(&q) || q.contains(&title)) {
+                return true;
+            }
+            let title_words = mix_tokens(&title);
+            if !title_words.is_empty()
+                && title_words
+                    .iter()
+                    .all(|tw| words.iter().any(|w| fuzzy_word_eq(w, tw, true)))
+            {
+                return true;
+            }
+            theme.is_some_and(|th| {
+                m.tags.iter().any(|tag| {
+                    th.genres.iter().any(|g| genre_similarity(g, tag) >= 0.8)
+                        || th.moods.iter().any(|md| md.eq_ignore_ascii_case(tag))
+                })
+            })
+        })
+        .cloned()
+        .collect()
+}
+
+/// Songs the user already knows (likes, onboarding picks, own playlists,
+/// history without skip-only plays), as the Daily Mixes use them.
+fn familiar_mix_pool(lib: &Library, taste: &Taste, hide_explicit: bool) -> Vec<Track> {
+    let mut out: Vec<Track> = Vec::new();
+    let mut seen: HashSet<String> = HashSet::new();
+    let mut add = |t: &Track| {
+        if (hide_explicit && t.maybe_explicit()) || taste.is_hidden(&t.artist) || taste.is_disliked_track(t) {
+            return;
+        }
+        if seen.insert(track_key(t)) {
+            out.push(t.clone());
+        }
+    };
+    for t in &lib.liked {
+        add(t);
+    }
+    for t in &lib.taste.onboarding_tracks {
+        add(t);
+    }
+    for pl in &lib.playlists {
+        if pl.shared_by.is_none() {
+            for t in &pl.tracks {
+                add(t);
+            }
+        }
+    }
+    for t in lib.recent_tracks() {
+        let skipped_only = lib
+            .taste
+            .track_signals
+            .get(&song_key(t))
+            .is_some_and(|s| s.plays == 0 && s.total_skips() > 0);
+        if !skipped_only {
+            add(t);
+        }
+    }
+    out
+}
+
+/// How well `t` fits `theme` in `0.0..=1.0`; `None` when it does not fit,
+/// `Some(None)` when nothing is known about its genres.
+fn theme_fit(taste: &Taste, t: &Track, theme: &MixTheme) -> Option<Option<f32>> {
+    let (gs, ms, es) = taste.track_genres_moods_eras(t);
+    if gs.is_empty() && ms.is_empty() {
+        return Some(None);
+    }
+    let mut parts: Vec<f32> = Vec::new();
+    if !theme.genres.is_empty() {
+        let g = theme
+            .genres
+            .iter()
+            .flat_map(|q| gs.iter().map(move |g| genre_similarity(q, g)))
+            .fold(0.0f32, f32::max);
+        if g < 0.65 {
+            return None;
+        }
+        parts.push(g);
+    }
+    if !theme.moods.is_empty() {
+        let m = theme
+            .moods
+            .iter()
+            .flat_map(|q| ms.iter().map(move |m| mood_similarity(q, m)))
+            .fold(0.0f32, f32::max);
+        if theme.genres.is_empty() && m < 0.7 {
+            return None;
+        }
+        parts.push(m);
+    }
+    if !theme.eras.is_empty() {
+        let e = if es.iter().any(|e| theme.eras.iter().any(|q| q.eq_ignore_ascii_case(e))) {
+            1.0
+        } else if es.is_empty() {
+            0.4
+        } else {
+            0.0
+        };
+        if theme.genres.is_empty() && theme.moods.is_empty() && e == 0.0 {
+            return None;
+        }
+        parts.push(e);
+    }
+    Some(Some(parts.iter().sum::<f32>() / parts.len().max(1) as f32))
+}
+
+/// A mix for a searched theme ("Hip-Hop Mix", "Chill Mix"), made from the
+/// user's own songs and `candidates` (feeds, search hits) that fit the theme,
+/// ranked by the user's taste. `trusted` are the server's songs for the theme
+/// (`/v1/taste/theme`): they count as fitting when their genres are unknown.
+/// `loose` (search hits with unknown genres) fills a short mix. Built here,
+/// without requests.
+#[allow(clippy::too_many_arguments)]
+pub fn build_theme_mix(
+    lib: &Library,
+    taste: &Taste,
+    candidates: &[Track],
+    trusted: &[Track],
+    loose: &[Track],
+    theme: &MixTheme,
+    date_key: &str,
+    current_hour: u8,
+    hide_explicit: bool,
+) -> Option<DailyMix> {
+    if theme.is_empty() {
+        return None;
+    }
+    let bucket = TimeBucket::from_hour(current_hour);
+    let key = theme.key();
+    let mix_id = format!("search-{key}");
+    let familiar = familiar_mix_pool(lib, taste, hide_explicit);
+    let mut seen: HashSet<String> = familiar.iter().map(track_key).collect();
+    let usable = |t: &Track| !(hide_explicit && t.maybe_explicit()) && !taste.is_hidden(&t.artist) && !taste.is_disliked_track(t);
+
+    let score = |t: &Track, fit: f32, fam: bool| -> Option<(Track, f32)> {
+        let s = taste.score_recommendation(t, 0.6 + fit * 0.9, bucket, fam) + daily_jitter(date_key, &mix_id, &track_key(t));
+        (s.is_finite() && s > -0.5).then(|| (t.clone(), s))
+    };
+    let rank = |mut v: Vec<(Track, f32)>| -> Vec<Track> {
+        v.sort_by(|a, b| b.1.total_cmp(&a.1).then_with(|| a.0.id.cmp(&b.0.id)));
+        v.into_iter().map(|(t, _)| t).collect()
+    };
+
+    let fam = rank(
+        familiar
+            .iter()
+            .filter_map(|t| theme_fit(taste, t, theme).flatten().and_then(|f| score(t, f, true)))
+            .collect(),
+    );
+    let mut fresh_scored = Vec::new();
+    let mut unknown_scored = Vec::new();
+    let is_in = |list: &[Track], t: &Track| list.iter().any(|l| l.source == t.source && l.id == t.id);
+    for t in trusted.iter().chain(candidates.iter()).chain(loose.iter()) {
+        if !usable(t) || !seen.insert(track_key(t)) {
+            continue;
+        }
+        let server_pick = is_in(trusted, t);
+        match theme_fit(taste, t, theme) {
+            Some(Some(f)) => fresh_scored.extend(score(t, f, false)),
+            // The server picked it for this theme: its genre is just not known here.
+            Some(None) | None if server_pick => fresh_scored.extend(score(t, 0.55, false)),
+            // Unknown genres: only search hits, and only below the songs that surely fit.
+            Some(None) if is_in(loose, t) => {
+                unknown_scored.extend(score(t, 0.0, false))
+            }
+            _ => {}
+        }
+    }
+    let fresh = rank(fresh_scored);
+
+    let mut combined: Vec<Track> = Vec::new();
+    let (mut fi, mut ni) = (fam.into_iter(), fresh.into_iter());
+    for _ in 0..30 {
+        combined.extend(fi.next());
+        combined.extend(ni.next());
+    }
+    if combined.len() < 12 {
+        combined.extend(rank(unknown_scored).into_iter().take(12 - combined.len()));
+    }
+    let tracks = spread_mix_artists(combined, 3, 25);
+    if tracks.len() < 5 {
+        return None;
+    }
+    Some(DailyMix {
+        id: mix_id,
+        kind: "theme".into(),
+        title: theme.title(),
+        subtitle: mix_artists_subtitle(&tracks, None),
+        tags: theme.tags(),
+        accent_hue: (fnv1a(&key) % 360) as u16,
+        tracks,
+    })
+}
+
 fn mix_artists_subtitle(tracks: &[Track], lead_tag: Option<&str>) -> String {
     let mut names: Vec<String> = Vec::new();
     let mut seen: HashSet<String> = HashSet::new();
@@ -3741,7 +4182,10 @@ fn words(s: &str) -> Vec<String> {
         .collect()
 }
 
-const JOINERS: [&str; 8] = ["by", "von", "feat", "ft", "featuring", "x", "and", "und"];
+const JOINERS: [&str; 15] = [
+    "by", "von", "feat", "ft", "featuring", "x", "and", "und",
+    "song", "songs", "track", "tracks", "lied", "lieder", "musik",
+];
 
 fn title_artist_match(t: &Track, q: &str) -> f32 {
     let qw = words(q);
@@ -3772,6 +4216,32 @@ fn title_artist_match(t: &Track, q: &str) -> f32 {
     s - (missing as f32 * 0.6).min(2.4)
 }
 
+/// How well a search result matches the typed words.
+#[derive(Clone, Copy, PartialEq)]
+enum MatchTier {
+    /// No words, or a mood / genre / era search: taste leads.
+    Open,
+    /// Title or artist as typed, or title plus artist named.
+    Exact,
+    /// Part of the title or artist, or a close typo.
+    Partial,
+    /// Hardly matches the words.
+    Weak,
+}
+
+impl MatchTier {
+    /// Most taste can add: less than the gap to the next better tier.
+    fn taste_cap(self) -> f32 {
+        match self {
+            MatchTier::Open => f32::INFINITY,
+            MatchTier::Exact => 2.5,
+            // "starts with" is 1.0 below an exact title.
+            MatchTier::Partial => 0.8,
+            MatchTier::Weak => 0.4,
+        }
+    }
+}
+
 /// Rank of `t` for `query` (higher first): text match, search genre/mood/era
 /// intent understanding, adaptive version/style preference, artist/genre taste,
 /// replay love, negative skip/dislike signals, region, and metadata completeness.
@@ -3787,6 +4257,10 @@ pub fn score(t: &Track, query: &str, taste: &Taste) -> f32 {
         _ => title,
     };
     let mut s = 0.0;
+    // How sure the text match is: most searches name one song or artist
+    // (about 80 % on Deezer, Salamanca et al.), so taste only breaks ties
+    // between equally good matches; for a mood or genre search it leads.
+    let mut tier = MatchTier::Open;
     if !q.is_empty() {
         if title == q {
             s += 3.0;
@@ -3800,7 +4274,51 @@ pub fn score(t: &Track, query: &str, taste: &Taste) -> f32 {
         } else if !artist.is_empty() && (artist.contains(&q) || q.contains(&artist)) {
             s += 1.0;
         }
-        s += title_artist_match(t, &q);
+        let named = title_artist_match(t, &q);
+        s += named;
+        let mut split_exact = false;
+        if let Some(split) = glyph_protocol::taste::split_artist_query(query) {
+            let want_artist = squash(&split.artist);
+            let want_aw = words(&want_artist);
+            let track_aw: Vec<String> = credited(&t.artist).iter().flat_map(|a| words(a)).collect();
+            let artist_match = !want_artist.is_empty()
+                && (artist == want_artist
+                    || artist.contains(&want_artist)
+                    || (!want_aw.is_empty()
+                        && want_aw.iter().all(|w| track_aw.iter().any(|tw| word_close(w, tw)))));
+            if artist_match {
+                match split.title.as_deref().map(squash).filter(|x| !x.is_empty()) {
+                    Some(want_title) => {
+                        let want_tw = words(&want_title);
+                        let track_tw = words(&title);
+                        let exact_title = title == want_title
+                            || title.starts_with(&want_title)
+                            || title.contains(&want_title)
+                            || (!want_tw.is_empty()
+                                && want_tw.iter().all(|w| track_tw.iter().any(|tw| word_close(w, tw))));
+                        if exact_title {
+                            s += if title == want_title { 5.2 } else { 4.2 };
+                            split_exact = true;
+                        } else if want_tw.iter().any(|w| track_tw.iter().any(|tw| word_close(w, tw))) {
+                            s += 2.0;
+                        } else {
+                            s += 0.8;
+                        }
+                    }
+                    None => {
+                        s += 3.2;
+                        split_exact = true;
+                    }
+                }
+            }
+        }
+        tier = if title == q || artist == q || named >= 3.5 || split_exact {
+            MatchTier::Exact
+        } else if s > 0.0 {
+            MatchTier::Partial
+        } else {
+            MatchTier::Weak
+        };
 
         // One mistyped word ("beleiver", "metalica"): nothing matched as
         // written, but a close word in the title or the artist did.
@@ -3810,8 +4328,10 @@ pub fn score(t: &Track, query: &str, taste: &Taste) -> f32 {
             let w = &qw[0];
             if words(&title).iter().any(|x| word_close(w, x)) {
                 s += 1.5;
+                tier = MatchTier::Partial;
             } else if words(&t.artist).iter().any(|x| word_close(w, x)) {
                 s += 1.3;
+                tier = MatchTier::Partial;
             }
         }
 
@@ -3819,6 +4339,7 @@ pub fn score(t: &Track, query: &str, taste: &Taste) -> f32 {
         // boost tracks whose artist genres/moods/eras align with the queried vibe!
         let (qg, qm, qe) = extract_query_intent(&q);
         if !qg.is_empty() || !qm.is_empty() || !qe.is_empty() {
+            tier = MatchTier::Open;
             let (tg, tm, te) = taste.track_genres_moods_eras(t);
             let mut intent_hit = 0.0f32;
             for want in &qg {
@@ -3862,30 +4383,33 @@ pub fn score(t: &Track, query: &str, taste: &Taste) -> f32 {
     }
 
     // Signed artist taste + soft genre alignment + replay/like love + negative song signals.
+    let mut p = 0.0;
     let aff = taste.artist_affinity(&t.artist);
     if aff >= 0.0 {
-        s += aff * 2.0;
+        p += aff * 2.0;
     } else {
-        s += aff * 1.6;
+        p += aff * 1.6;
     }
-    s += taste.track_tag_affinity(t) * 0.50;
-    s += taste.track_love_score(t) * 0.65;
+    p += taste.track_tag_affinity(t) * 0.50;
+    p += taste.track_love_score(t) * 0.65;
     if taste.is_liked(t) {
-        s += 1.0;
+        p += 1.0;
     }
     // Picked from search before: people search the same songs again.
     if taste.is_search_pick(t) {
-        s += 0.8;
+        p += 0.8;
     }
     // New artists close to the listener's favourites rank above strangers.
     if aff >= 0.0 {
-        s += taste.graph_affinity(&t.artist) * 0.6;
+        p += taste.graph_affinity(&t.artist) * 0.6;
     }
     if taste.is_disliked_track(t) {
-        s -= 1.8;
+        p -= 1.8;
     } else {
-        s -= taste.track_skip_penalty(t) * 0.9;
+        p -= taste.track_skip_penalty(t) * 0.9;
     }
+    // A weaker match never climbs over a clearly better one on taste alone.
+    s += p.clamp(-3.5, tier.taste_cap());
 
     // Proper release (ISRC) + user region lift; never a filter.
     if let Some(isrc) = t.isrc.as_deref().filter(|i| !i.trim().is_empty()) {
@@ -4096,6 +4620,123 @@ mod tests {
     }
 
     #[test]
+    fn taste_breaks_ties_but_never_beats_a_clearly_better_match() {
+        let mut lib = Library::default();
+        for i in 0..6 {
+            lib.liked.push(tr(&format!("Song {i}"), "Favourite"));
+        }
+        lib.liked.push(tr("Hello Again", "Favourite"));
+        lib.followed.push(crate::library::FollowedArtist { name: "Favourite".into(), track: None });
+        let taste = Taste::from_library(&lib);
+        let exact_stranger = tr("Hello", "Stranger");
+        let partial_fav = tr("Hello Again", "Favourite");
+        let exact_fav = tr("Hello", "Favourite");
+        // Typed the title: the exact song wins over a loved but longer title.
+        assert!(score(&exact_stranger, "hello", &taste) > score(&partial_fav, "hello", &taste));
+        // Two exact titles: taste picks the favourite.
+        assert!(score(&exact_fav, "hello", &taste) > score(&exact_stranger, "hello", &taste));
+        // A mood search lets taste lead.
+        assert_eq!(MatchTier::Open.taste_cap(), f32::INFINITY);
+    }
+
+    #[test]
+    fn skips_count_against_an_artist_only_above_the_listeners_own_rate() {
+        let mut lib = Library::default();
+        let now = 1_750_000_000;
+        let mut at = now;
+        let mut listen = |lib: &mut Library, t: &Track, pos: u64, skip: bool| {
+            at += 300;
+            lib.taste.record_playback_outcome_ctx(t, pos, Some(200_000), skip, !skip, SessionEventContext::Explicit, 18, false, at);
+        };
+        // A favourite listened to a lot, skipped as often as everything else.
+        let fav = tr("Hit", "Heavy Rotation");
+        let other = tr("Other", "Other Band");
+        for i in 0..60 {
+            listen(&mut lib, &fav, 200_000, false);
+            listen(&mut lib, &other, 200_000, false);
+            if i % 4 == 0 {
+                listen(&mut lib, &fav, 8_000, true);
+                listen(&mut lib, &other, 8_000, true);
+                listen(&mut lib, &fav, 200_000, false);
+                listen(&mut lib, &other, 200_000, false);
+            }
+        }
+        // An artist skipped nearly every time.
+        let bad = tr("Nope", "Always Skipped");
+        for _ in 0..5 {
+            listen(&mut lib, &bad, 9_000, true);
+            listen(&mut lib, &other, 200_000, false);
+        }
+        let taste = Taste::from_library_context(&lib, at + 10, 18, false);
+        assert!(taste.artist_affinity("Heavy Rotation") > 0.5, "{}", taste.artist_affinity("Heavy Rotation"));
+        assert!(taste.artist_affinity("Always Skipped") < -0.3, "{}", taste.artist_affinity("Always Skipped"));
+    }
+
+    #[test]
+    fn genres_are_learned_per_time_of_day_and_skips_then_lower_them() {
+        let mut lib = Library::default();
+        let now = 1_750_000_000;
+        let rock = tr("Enter Sandman", "Metallica");
+        let pop = tr("Levitating", "Dua Lipa");
+        let rap = tr("DNA.", "Kendrick Lamar");
+        for i in 0..10u64 {
+            let at = now + i * 1000;
+            lib.taste.record_playback_outcome_ctx(&pop, 200_000, Some(200_000), false, true, SessionEventContext::Explicit, 8, false, at);
+            lib.taste.record_playback_outcome_ctx(&rap, 200_000, Some(200_000), false, true, SessionEventContext::Explicit, 13, false, at + 300);
+            lib.taste.record_playback_outcome_ctx(&rock, 200_000, Some(200_000), false, true, SessionEventContext::Explicit, 20, false, at + 600);
+        }
+        let taste = Taste::from_library_context(&lib, now + 20_000, 20, false);
+        assert!(taste.time_genre_affinity(&rock, TimeBucket::Evening) > 0.2);
+        assert!(taste.time_genre_affinity(&rock, TimeBucket::Morning) < 0.0);
+        assert!(taste.time_genre_affinity(&pop, TimeBucket::Morning) > 0.2);
+        assert!(
+            taste.score_recommendation(&rock, 0.5, TimeBucket::Evening, false)
+                > taste.score_recommendation(&rock, 0.5, TimeBucket::Morning, false)
+        );
+        assert!(taste.day_genres(2)[TimeBucket::Evening.index()].iter().any(|g| g.contains("Metal") || g.contains("Rock")));
+
+        // Pop suggested in the morning and skipped then: mornings learn it, evenings stay.
+        let before = taste.time_genre_affinity(&pop, TimeBucket::Morning);
+        for i in 0..6u64 {
+            lib.taste.record_playback_outcome_ctx(&pop, 3_000, Some(200_000), true, false, SessionEventContext::Radio, 8, false, now + 40_000 + i * 600);
+        }
+        let after = Taste::from_library_context(&lib, now + 50_000, 8, false);
+        assert!(after.time_genre_affinity(&pop, TimeBucket::Morning) < before);
+        assert!(after.time_genre_affinity(&rock, TimeBucket::Evening) > 0.2);
+    }
+
+    #[test]
+    fn a_song_saved_by_hand_counts_as_loved() {
+        let mut lib = Library::default();
+        let now = 1_750_000_000;
+        let kept = tr("Keeper", "Saved Artist");
+        let other = tr("Other", "Plain Artist");
+        lib.taste.record_intent_action(&kept, IntentAction::Saved, SessionEventContext::Explicit, now);
+        lib.taste.record_playback_outcome_ctx(&kept, 200_000, Some(200_000), false, true, SessionEventContext::Explicit, 18, false, now + 10);
+        lib.taste.record_playback_outcome_ctx(&other, 200_000, Some(200_000), false, true, SessionEventContext::Explicit, 18, false, now + 20);
+        let taste = Taste::from_library_context(&lib, now + 30, 18, false);
+        assert!(taste.track_love_score(&kept) > 0.0);
+        assert_eq!(taste.track_love_score(&other), 0.0);
+        assert!(taste.artist_affinity("Saved Artist") > taste.artist_affinity("Plain Artist"));
+    }
+
+    #[test]
+    fn songs_the_listener_chose_count_more_than_radio_songs() {
+        let mut lib = Library::default();
+        let now = 1_750_000_000;
+        for i in 0..4u64 {
+            let chosen = tr(&format!("Chosen {i}"), "Picked Artist");
+            let radio = tr(&format!("Radio {i}"), "Radio Artist");
+            lib.taste.record_playback_outcome_ctx(&chosen, 200_000, Some(200_000), false, true, SessionEventContext::Explicit, 18, false, now + i * 10);
+            lib.taste.record_playback_outcome_ctx(&radio, 200_000, Some(200_000), false, true, SessionEventContext::Radio, 18, false, now + i * 10 + 5);
+        }
+        assert_eq!(lib.taste.artist_signals["radio artist"].passive_completions, 4);
+        let taste = Taste::from_library_context(&lib, now + 100, 18, false);
+        assert!(taste.artist_affinity("Picked Artist") > taste.artist_affinity("Radio Artist"));
+        assert!(taste.artist_affinity("Radio Artist") > 0.0);
+    }
+
+    #[test]
     fn sublinear_compression_prevents_one_artist_from_crushing_taste_diversity() {
         let mut lib = Library::default();
         for i in 0..35 {
@@ -4302,5 +4943,84 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn mix_words_find_every_mix_and_themes_find_tagged_ones() {
+        let mix = |id: &str, title: &str, tags: &[&str]| DailyMix {
+            id: id.into(),
+            kind: "genre".into(),
+            title: title.into(),
+            subtitle: String::new(),
+            tags: tags.iter().map(|s| s.to_string()).collect(),
+            accent_hue: 0,
+            tracks: vec![],
+        };
+        let mixes = vec![
+            mix("a", "Daily Mix 1", &["Hip-Hop"]),
+            mix("b", "Morning Mix", &["Warm"]),
+            mix("c", "Discovery Mix", &["Fresh"]),
+        ];
+        assert_eq!(mixes_for_query(&mixes, "Today\u{2019}s Mix", None).len(), 3);
+        assert_eq!(mixes_for_query(&mixes, "Mix today", None).len(), 3);
+        assert_eq!(mixes_for_query(&mixes, "today Mix", None).len(), 3);
+        assert_eq!(mixes_for_query(&mixes, "today Mix blabla", None).len(), 3);
+        assert_eq!(mixes_for_query(&mixes, "Mix today blabla", None).len(), 3);
+        assert_eq!(mixes_for_query(&mixes, "todey mxi blabla", None).len(), 3);
+        assert_eq!(mixes_for_query(&mixes, "tagesmxi", None).len(), 3);
+        assert_eq!(mixes_for_query(&mixes, "für dich", None).len(), 3);
+        assert_eq!(mixes_for_query(&mixes, "für dcih blabla", None).len(), 3);
+        assert_eq!(mixes_for_query(&mixes, "morning", None)[0].id, "b");
+        assert_eq!(mixes_for_query(&mixes, "mix morning", None)[0].id, "b");
+        assert_eq!(mixes_for_query(&mixes, "mornig mxi", None)[0].id, "b");
+        let rap = MixTheme::from_query("rap");
+        let ids: Vec<String> = mixes_for_query(&mixes, "rap", rap.as_ref()).into_iter().map(|m| m.id).collect();
+        assert_eq!(ids, vec!["a".to_string()]);
+        assert!(mixes_for_query(&mixes, "metallica", None).is_empty());
+        assert!(mixes_for_query(&mixes, "blabla", None).is_empty());
+    }
+
+    #[test]
+    fn von_and_by_queries_rank_matching_artist_song_first() {
+        let taste = Taste::default();
+        let right = tr("Borderline", "Tame Impala");
+        let other_artist = tr("Borderline", "Madonna");
+        let other_song = tr("Let It Happen", "Tame Impala");
+        let s_right = score(&right, "Borderline von Tame Impala", &taste);
+        let s_other_artist = score(&other_artist, "Borderline von Tame Impala", &taste);
+        let s_other_song = score(&other_song, "Borderline von Tame Impala", &taste);
+        assert!(s_right > s_other_artist, "{s_right} vs {s_other_artist}");
+        assert!(s_right > s_other_song, "{s_right} vs {s_other_song}");
+
+        let s_artist_hit = score(&other_song, "songs von Tame Impala", &taste);
+        let s_artist_miss = score(&other_artist, "songs von Tame Impala", &taste);
+        assert!(s_artist_hit > s_artist_miss, "{s_artist_hit} vs {s_artist_miss}");
+    }
+
+    #[test]
+    fn theme_mix_keeps_only_songs_of_the_theme() {
+        let mut lib = Library::default();
+        lib.liked.push(tr("DNA.", "Kendrick Lamar"));
+        lib.liked.push(tr("HUMBLE.", "Kendrick Lamar"));
+        lib.liked.push(tr("SICKO MODE", "Travis Scott"));
+        lib.liked.push(tr("Enter Sandman", "Metallica"));
+        let candidates = vec![
+            tr("EARFQUAKE", "Tyler, The Creator"),
+            tr("See You Again", "Tyler, The Creator"),
+            tr("Aruarian Dance", "Nujabes"),
+            tr("Feel Good Inc.", "Gorillaz"),
+            tr("One", "Metallica"),
+            tr("goosebumps", "Travis Scott"),
+        ];
+        let taste = Taste::from_library(&lib);
+        let theme = MixTheme::from_query("hip hop").unwrap();
+        let a = build_theme_mix(&lib, &taste, &candidates, &[], &[], &theme, "2026-11-29", 14, false).expect("mix");
+        let b = build_theme_mix(&lib, &taste, &candidates, &[], &[], &theme, "2026-11-29", 14, false).expect("mix");
+        assert_eq!(a, b);
+        assert_eq!(a.kind, "theme");
+        assert_eq!(a.title, "Hip-Hop Mix");
+        assert!(a.tracks.len() >= 5);
+        assert!(a.tracks.iter().all(|t| t.artist != "Metallica"));
+        assert!(a.tracks.iter().any(|t| t.title == "DNA."));
     }
 }

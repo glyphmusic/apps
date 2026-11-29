@@ -307,6 +307,39 @@ pub fn accepted(st: &mut SyncState, wires: &[Wire]) {
     st.mark_pushed(&plain_items);
 }
 
+/// Advances `st.last_rev` (and server playlist revisions) after a push batch
+/// that landed contiguously right after `prev_rev` with no stale rejections,
+/// so no other device pushed in between and our own items are not pulled back
+/// on the next round. Returns `true` when contiguous.
+pub fn advance_push_revs(st: &mut SyncState, accepted: &[Wire], sent_count: usize, prev_rev: u64, new_rev: u64) -> bool {
+    if sent_count == 0 || accepted.len() != sent_count || new_rev != prev_rev.saturating_add(sent_count as u64) {
+        return false;
+    }
+    for (idx, w) in accepted.iter().enumerate() {
+        let rev = prev_rev + 1 + idx as u64;
+        if w.item.kind == kind::E2E_PLAYLIST {
+            let plain_id = w.effects.iter().find_map(|e| match e {
+                Effect::Plain(p) if p.kind == kind::PLAYLIST => Some(p.key.clone()),
+                Effect::SealedUp(j) | Effect::SealedGone(j) => split(j).filter(|(k, _)| k == kind::PLAYLIST).map(|(_, id)| id),
+                _ => None,
+            });
+            if let Some(id) = plain_id {
+                st.e2e.sealed_revs.insert(id.clone(), rev);
+                if !w.item.deleted {
+                    st.known_playlist_revs.insert(id, rev);
+                }
+            }
+        } else if w.item.kind == kind::PLAYLIST {
+            st.e2e.plain_revs.insert(w.item.key.clone(), rev);
+            if !w.item.deleted {
+                st.known_playlist_revs.insert(w.item.key.clone(), rev);
+            }
+        }
+    }
+    st.last_rev = new_rev;
+    true
+}
+
 /// Something about the encrypted items that the user should know.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Notice {
@@ -726,5 +759,28 @@ mod tests {
         assert_eq!(st.e2e.sealed, BTreeSet::from([j(kind::LIKED_CLEAR, crate::sync::LIKED_CLEAR_KEY)]));
         assert!(st.changes(&snap, 60).is_empty());
         assert!(repush(&st, &snap, 60).is_empty());
+    }
+
+    #[test]
+    fn advance_push_revs_tracks_contiguous_batches_and_stops_on_gap() {
+        let k = DataKey::generate();
+        let mut lib = crate::library::Library::default();
+        let pid = lib.create_playlist("Mix").id.clone();
+        let mut st = SyncState { last_rev: 10, ..Default::default() };
+        let snap = crate::sync::snapshot(&lib, &[]);
+        let changes = st.enqueue(&snap, 10);
+        let wires = outgoing(changes, &[k.clone()], &st.e2e);
+        assert_eq!(wires.len(), 1);
+        accepted(&mut st, &wires);
+
+        // Concurrent push from another device landed at rev 11, ours at rev 12: do not skip rev 11.
+        assert!(!advance_push_revs(&mut st, &wires, wires.len(), 10, 12));
+        assert_eq!(st.last_rev, 10);
+
+        // Contiguous push right after rev 10 -> rev 11: advances last_rev and playlist revs.
+        assert!(advance_push_revs(&mut st, &wires, wires.len(), 10, 11));
+        assert_eq!(st.last_rev, 11);
+        assert_eq!(st.e2e.sealed_revs.get(&pid), Some(&11));
+        assert_eq!(st.known_playlist_revs.get(&pid), Some(&11));
     }
 }

@@ -64,6 +64,7 @@
   // widgets/cover.rs: the song's cover; shimmer while it loads, then fade in.
   // No cover after 4 s, or none at all: a flat card with a music note.
   import { untrack } from "svelte";
+  import { netDown } from "../net.svelte";
   import Icon from "./Icon.svelte";
   import Skeleton from "./Skeleton.svelte";
   import { fx } from "../ui.svelte";
@@ -100,6 +101,8 @@
 
   $effect(() => {
     void loadSig;
+    // Back online: a cover that could not load offline is asked again.
+    void netDown();
     const t = untrack(() => track);
     const k = key;
     if (!t) {

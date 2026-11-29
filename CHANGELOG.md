@@ -1,5 +1,34 @@
 # Changelog
 
+## 0.14.3 - 2026-11-29
+
+### Added
+
+- **Volume of the other device**: when you play on another device, the Connect panel shows a volume bar under its name.
+- **Speaker or Bluetooth** (phone): when a Bluetooth box or headphones are connected, the Connect panel lets you pick where music plays: there or on the phone speaker. A newly connected box takes over again, like Android does.
+- **Top songs on your profile**: a new card shows your most played songs. Turn it on and move it in Settings › Profile, next to Playlists and Recently played.
+- **Your taste on all devices**: with the server Taste engine on, your music taste (plays, skips, likes, your start picks) now syncs with your account and is in your data export. If you switch to local-only, it stays on the device; when you switch back, the changes go up.
+- **Music for the time of day**: Glyph learns which genres you like in the morning, afternoon, evening and at night (for example pop in the morning, rock in the evening) and suggests them at that time. Skipping a suggestion at a time of day lowers that genre for that time only. Your taste profile shows what fits each time.
+- **Better taste training**: on the "Good or not?" page every 5th song is from a genre you never play, so Glyph can find new things you like, and every 7th card is an artist to get to know with 3 of their songs: "More of this" or "Less of this".
+- **Taste file**: Settings › Playback has Export and Import for your music taste. Import also reads a full data export from the server.
+- **Voice assistants** (phone): Google Assistant, Bixby and other assistants can now control Glyph. Say "play my favourite songs by … on Glyph", "play … on Glyph", "play songs like … on Glyph" or "search for … on Glyph". Pause, play on and next work by voice too.
+- **AI assistant access on all devices**: with AI assistants set to *Through the server*, what they may read or change is saved on the server, so it is the same on every device. The server also refuses what you do not allow.
+
+### Changed
+
+- **Smarter music taste**: skipping now only counts against an artist if you skip them more than you usually skip songs, so a favourite you play a lot no longer drops because of a few skips. Songs you picked yourself count more than songs radio or a mix played for you. A song you download by itself counts like a small like; downloading a whole list does not change each song's rating.
+- **Search finds what you typed**: when you type a song or artist name, the best match stays on top. Your taste only decides between equally good matches. For mood or genre searches (like "chill indie"), your taste still leads.
+- **Advanced settings grow in**: turning Advanced on or off lets the extra pages, tabs and options grow in and shrink out instead of popping up.
+- **Fewer pop-up notes on the phone**: only problems and notes with a button (like Undo) still pop up.
+- **Profiles work offline**: profiles you opened, your own picture and banner are kept on the device, so they still show without internet.
+
+### Fixed
+
+- **AI assistants on the phone**: Settings now shows Integrations on the phone again (with Advanced on), so you can manage AI assistant access there.
+- **Covers of downloaded songs offline**: a downloaded song now always uses its saved cover. If it was saved without one, the cover the app already has is kept for it, so it shows without internet and is not asked from the server again.
+- **Covers after being offline**: covers that could not load while offline are tried again once you are back online, not only after a restart.
+- **Lists without internet**: songs you can't play offline are greyed out, so you see at once what still works: downloads, your own files and songs still in the play cache. While offline, rows no longer ask the server for covers or albums.
+
 ## 0.14.2 - 2026-11-26
 
 ### Added

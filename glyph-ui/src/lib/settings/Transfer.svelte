@@ -29,7 +29,7 @@
     const f = await backend().call<{ name: string; text: string }>("settings_file");
     if (!f) return;
     try { saveText(f.name, f.text, "application/json"); app.toast(`${t("sp.transfer.saved")} · ${f.name}`); }
-    catch (e) { app.toastInfo(tf("sp.transfer.error", { e: errText(e) })); }
+    catch (e) { app.toastProblem(tf("sp.transfer.error", { e: errText(e) })); }
   }
   /** Applies a settings code or file content; the old settings stay for undo. */
   async function importText(text: string): Promise<boolean> {
@@ -37,7 +37,7 @@
       const r = await backend().call<{ changed: boolean }>("settings_import", { text });
       if (r?.changed) { undo = true; app.toast(t("sp.transfer.applied")); } else app.toastInfo(t("sp.transfer.same"));
       return true;
-    } catch (e) { app.toastInfo(tf("sp.transfer.invalid", { e: errText(e) })); return false; }
+    } catch (e) { app.toastProblem(tf("sp.transfer.invalid", { e: errText(e) })); return false; }
   }
   async function apply() { if (code.trim() && (await importText(code))) code = ""; }
   async function openFile() {

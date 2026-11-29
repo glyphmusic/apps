@@ -4,7 +4,7 @@ import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
-import android.app.Service;
+import android.app.SearchManager;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.ServiceInfo;
@@ -16,16 +16,21 @@ import android.media.AudioManager;
 import android.media.AudioPlaybackConfiguration;
 import android.net.wifi.WifiManager;
 import android.os.Build;
+import android.os.Bundle;
 import android.os.Handler;
-import android.os.IBinder;
 import android.os.Looper;
 import android.os.PowerManager;
 import android.os.SystemClock;
+import android.provider.MediaStore;
+import android.support.v4.media.MediaBrowserCompat;
 import android.support.v4.media.MediaMetadataCompat;
 import android.support.v4.media.session.MediaSessionCompat;
 import android.support.v4.media.session.PlaybackStateCompat;
 
+import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
 import androidx.core.app.NotificationCompat;
+import androidx.media.MediaBrowserServiceCompat;
 import androidx.media.VolumeProviderCompat;
 import androidx.media.app.NotificationCompat.MediaStyle;
 import androidx.media.session.MediaButtonReceiver;
@@ -62,8 +67,15 @@ import java.util.Objects;
  * music app keeps it: then the other players are counted (beyond Glyph's
  * own, which stays open while paused) to see when the other sound stops,
  * and whether it is music (no playing on after a music app).
+ *
+ * Voice assistants (Google Assistant, Bixby) and Android Auto find the
+ * session through the media browser (an empty tree), also while nothing
+ * plays: they press its buttons (pause, play on, next) or ask it to play
+ * what was said (onPlayFromSearch, see Voice.java and glyph_app::voice).
+ * Bound that way the service runs without being started; only a started
+ * one goes into the foreground.
  */
-public class PlaybackService extends Service {
+public class PlaybackService extends MediaBrowserServiceCompat {
 
     static {
         System.loadLibrary("glyph_android");
@@ -95,6 +107,16 @@ public class PlaybackService extends Service {
      * sure (Android says so, or its player was seen); see glyph_app::other_audio.
      */
     static native void nativeOtherAudio(boolean active, boolean music, boolean sure);
+
+    /**
+     * A voice request ("glyph-voice:" payload, Voice.java). False while
+     * Glyph's core is not running yet.
+     */
+    static native boolean nativeVoice(String payload);
+
+    /** Actions the session always offers: what the assistants ask for. */
+    private static final long VOICE_ACTIONS = PlaybackStateCompat.ACTION_PLAY_FROM_SEARCH
+            | PlaybackStateCompat.ACTION_PREPARE_FROM_SEARCH;
 
     /** Setting "Pause when other apps play" (from Rust). Off: no audio focus, Glyph plays along. */
     private static boolean pauseForOthers = true;
@@ -130,6 +152,11 @@ public class PlaybackService extends Service {
     private String artPath = "";
     private String metaKey, notificationKey;
     private boolean foreground;
+    /** Started (startForegroundService), not only bound by an assistant. */
+    private boolean started;
+    /** prepareFromSearch: played on the next play. */
+    private String preparedQuery;
+    private Bundle preparedExtras;
     private VolumeProviderCompat volumeProvider;
     private PowerManager.WakeLock wakeLock;
     private WifiManager.WifiLock wifiLock;
@@ -211,10 +238,14 @@ public class PlaybackService extends Service {
     private static void syncService(Context ctx) {
         Intent i = new Intent(ctx, PlaybackService.class);
         if (title.isEmpty() && !jamActive) {
+            // An assistant may keep it bound (alive): leave the foreground anyway.
+            if (instance != null) {
+                instance.halt();
+            }
             ctx.stopService(i);
             return;
         }
-        if (instance != null) {
+        if (instance != null && instance.started) {
             instance.apply(false);
             return;
         }
@@ -274,8 +305,30 @@ public class PlaybackService extends Service {
         session = new MediaSessionCompat(this, "Glyph");
         session.setCallback(new MediaSessionCompat.Callback() {
             @Override public void onPlay() {
+                if (preparedQuery != null) {
+                    String q = preparedQuery;
+                    Bundle x = preparedExtras;
+                    preparedQuery = null;
+                    preparedExtras = null;
+                    voice(q, x);
+                    return;
+                }
+                if (title.isEmpty()) {
+                    // "Play music on Glyph" with nothing loaded: Rust picks (glyph_app::voice).
+                    voice("", null);
+                    return;
+                }
                 promoteFromMediaAction();
                 nativeMediaKey(KEY_PLAY);
+            }
+            @Override public void onPlayFromSearch(String query, Bundle extras) {
+                preparedQuery = null;
+                preparedExtras = null;
+                voice(query, extras);
+            }
+            @Override public void onPrepareFromSearch(String query, Bundle extras) {
+                preparedQuery = query == null ? "" : query;
+                preparedExtras = extras;
             }
             @Override public void onPause() { nativeMediaKey(KEY_PAUSE); }
             @Override public void onSkipToNext() {
@@ -303,7 +356,10 @@ public class PlaybackService extends Service {
                 }
             }
         });
+        // Before anything plays (only bound by an assistant): ready for "play ...".
+        session.setPlaybackState(idleState());
         session.setActive(true);
+        setSessionToken(session.getSessionToken());
         audio = getSystemService(AudioManager.class);
         playbackCallback = new AudioManager.AudioPlaybackCallback() {
             @Override
@@ -451,14 +507,87 @@ public class PlaybackService extends Service {
      * does not reject background startForeground/network work before Rust ticks.
      */
     private void promoteFromMediaAction() {
+        if (!started && !title.isEmpty()) {
+            // Only bound (by an assistant): start for real; onStartCommand goes foreground.
+            try {
+                if (Build.VERSION.SDK_INT >= 26) {
+                    startForegroundService(new Intent(this, PlaybackService.class));
+                } else {
+                    startService(new Intent(this, PlaybackService.class));
+                }
+            } catch (Exception ignored) {
+                // Not allowed right now; the next update from Rust tries again.
+            }
+            return;
+        }
         if (!foreground && !title.isEmpty()) {
             buffering = true;
             apply(true);
         }
     }
 
+    /**
+     * What an assistant asked to play goes to Rust; before Glyph's core runs
+     * (the assistant woke only this service) the app opens with it.
+     */
+    private void voice(String query, Bundle extras) {
+        String payload = Voice.fromSession(query, extras);
+        if (payload == null || nativeVoice(payload)) {
+            return;
+        }
+        Intent open = new Intent(this, MainActivity.class)
+                .setAction(MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        if (extras != null) {
+            open.putExtras(extras);
+        }
+        open.putExtra(SearchManager.QUERY, query == null ? "" : query);
+        try {
+            startActivity(open);
+        } catch (Exception ignored) {
+            // Opening an app from the background may be refused.
+        }
+    }
+
+    /** The session's state while nothing is loaded: ready for "play ...". */
+    private static PlaybackStateCompat idleState() {
+        return new PlaybackStateCompat.Builder()
+                .setActions(VOICE_ACTIONS | PlaybackStateCompat.ACTION_PLAY | PlaybackStateCompat.ACTION_PLAY_PAUSE)
+                .setState(PlaybackStateCompat.STATE_NONE, 0, 0f)
+                .build();
+    }
+
+    /** Nothing to play any more (and no Jam): out of the foreground, also while still bound. */
+    private void halt() {
+        started = false;
+        handler.removeCallbacks(leaveForeground);
+        if (foreground) {
+            stopForeground(STOP_FOREGROUND_REMOVE);
+            foreground = false;
+        }
+        holdLocks(false);
+        abandonFocus();
+        metaKey = null;
+        notificationKey = null;
+        session.setPlaybackState(idleState());
+    }
+
+    // ---- Media browser: only so assistants find the session ----
+
+    @Nullable
+    @Override
+    public BrowserRoot onGetRoot(@NonNull String clientPackageName, int clientUid, @Nullable Bundle rootHints) {
+        return new BrowserRoot("glyph", null);
+    }
+
+    @Override
+    public void onLoadChildren(@NonNull String parentId, @NonNull Result<List<MediaBrowserCompat.MediaItem>> result) {
+        result.sendResult(new ArrayList<>());
+    }
+
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
+        started = true;
         String action = intent == null ? null : intent.getAction();
         if (ACTION_LIKE.equals(action)) {
             // The extra buttons of the notification itself (Android 12 and older).
@@ -494,7 +623,7 @@ public class PlaybackService extends Service {
         }
         List<Extra> extras = extraButtons();
         PlaybackStateCompat.Builder state = new PlaybackStateCompat.Builder()
-                .setActions(PlaybackStateCompat.ACTION_PLAY | PlaybackStateCompat.ACTION_PAUSE
+                .setActions(VOICE_ACTIONS | PlaybackStateCompat.ACTION_PLAY | PlaybackStateCompat.ACTION_PAUSE
                         | PlaybackStateCompat.ACTION_PLAY_PAUSE | PlaybackStateCompat.ACTION_SKIP_TO_NEXT
                         | PlaybackStateCompat.ACTION_SKIP_TO_PREVIOUS | PlaybackStateCompat.ACTION_STOP
                         // The seek bar can be dragged (only with a known length).
@@ -762,10 +891,5 @@ public class PlaybackService extends Service {
         session.setActive(false);
         session.release();
         super.onDestroy();
-    }
-
-    @Override
-    public IBinder onBind(Intent intent) {
-        return null;
     }
 }

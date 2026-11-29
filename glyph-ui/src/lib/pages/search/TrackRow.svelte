@@ -38,7 +38,7 @@
 
   function play() {
     app.selectedRow = selId;
-    if (blocked) return app.toast(t("toast.explicit_blocked"), "info");
+    if (blocked) return app.toastProblem(t("toast.explicit_blocked"));
     app.play(tracks, index, context);
   }
   function menu(e: MouseEvent) {

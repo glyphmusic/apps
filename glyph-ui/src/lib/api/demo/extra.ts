@@ -75,7 +75,7 @@ function profile(handle: string): Profile & { private?: boolean; recent?: Track[
     is_me: isMe, follows: false,
     private: h === "quiet_one",
     recent: pick(n % 7 + 2, 8),
-    sections: ["playlists", "recent"],
+    sections: ["playlists", "top", "recent"],
   };
 }
 

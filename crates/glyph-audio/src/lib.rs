@@ -123,6 +123,10 @@ pub enum PlayerEvent {
     /// A preloaded next track failed to open or decode and was dropped.
     PreloadFailed,
     Error(String),
+    /// Android: a Bluetooth output was connected while the phone speaker
+    /// was chosen, so playback follows the system again (the app clears
+    /// its saved output).
+    OutputReset,
 }
 
 /// Placement for the embed mini-player window (320×180 by default).
@@ -172,6 +176,90 @@ pub(crate) struct Shared {
 pub struct PlayerController {
     cmd: Sender<Cmd>,
     shared: Arc<Shared>,
+}
+
+/// What an audio output is, for its icon and name in the UI.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    /// The phone's or laptop's own speaker.
+    Speaker,
+    Bluetooth,
+    /// Bluetooth for calls only (SCO / headset): music sounds bad there.
+    BluetoothCall,
+    /// Headphones or a headset on a cable.
+    Wired,
+    Usb,
+    Hdmi,
+    /// Earpiece, microphone, tuner, phone line...: not for music.
+    NotMusic,
+    Other,
+}
+
+impl Kind {
+    fn of(t: rodio::cpal::DeviceType, i: rodio::cpal::InterfaceType) -> Self {
+        use rodio::cpal::{DeviceType as T, InterfaceType as I};
+        match (t, i) {
+            (T::Earpiece | T::Microphone | T::Tuner | T::Virtual | T::Handset, _) => Kind::NotMusic,
+            (T::Headset, I::Bluetooth) => Kind::BluetoothCall,
+            (_, I::Bluetooth) => Kind::Bluetooth,
+            (_, I::Usb) => Kind::Usb,
+            (_, I::Hdmi | I::DisplayPort) => Kind::Hdmi,
+            (T::Headphones | T::Headset, _) => Kind::Wired,
+            (T::Speaker, I::BuiltIn) => Kind::Speaker,
+            _ => Kind::Other,
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Kind::Speaker => "speaker",
+            Kind::Bluetooth | Kind::BluetoothCall => "bluetooth",
+            Kind::Wired => "wired",
+            Kind::Usb => "usb",
+            Kind::Hdmi => "hdmi",
+            Kind::NotMusic | Kind::Other => "other",
+        }
+    }
+}
+
+/// One audio output: its name (what `set_output_device` takes) and kind.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Output {
+    pub name: String,
+    pub kind: Kind,
+}
+
+/// The outputs to offer. `phone`: Android lists every audio port, so only
+/// the ones music plays on stay, without doubles; a call-only Bluetooth
+/// link stays only when the same device has no music link.
+fn pick_outputs(all: Vec<(String, Kind)>, phone: bool) -> Vec<Output> {
+    let mut out: Vec<Output> = Vec::new();
+    for (name, kind) in &all {
+        if out.iter().any(|o| &o.name == name) {
+            continue;
+        }
+        if phone {
+            if matches!(kind, Kind::NotMusic | Kind::Other) {
+                continue;
+            }
+            if *kind == Kind::BluetoothCall {
+                let base = base_name(name);
+                if all.iter().any(|(n, k)| *k == Kind::Bluetooth && base_name(n) == base) {
+                    continue;
+                }
+            }
+        }
+        out.push(Output { name: name.clone(), kind: *kind });
+    }
+    out
+}
+
+/// "JBL Flip 5 (Headset)" -> "JBL Flip 5".
+fn base_name(name: &str) -> &str {
+    match name.rfind(" (") {
+        Some(i) if name.ends_with(')') => &name[..i],
+        _ => name,
+    }
 }
 
 impl PlayerController {
@@ -272,11 +360,24 @@ impl PlayerController {
 
     /// Names of the audio outputs (for the settings list).
     pub fn output_devices() -> Vec<String> {
+        Self::outputs().into_iter().map(|o| o.name).collect()
+    }
+
+    /// The audio outputs with what they are (phone speaker, Bluetooth, ...).
+    /// On Android only the ones music can play on: no microphones, no
+    /// earpiece, no call-only Bluetooth links, no doubles.
+    pub fn outputs() -> Vec<Output> {
         use rodio::cpal::traits::{DeviceTrait, HostTrait};
-        rodio::cpal::default_host()
+        let all: Vec<(String, Kind)> = rodio::cpal::default_host()
             .output_devices()
-            .map(|it| it.filter_map(|d| d.description().ok().map(|x| x.name().to_string())).collect())
-            .unwrap_or_default()
+            .map(|it| {
+                it.filter_map(|d| d.description().ok())
+                    .filter(|x| !matches!(x.direction(), rodio::cpal::DeviceDirection::Input))
+                    .map(|x| (x.name().to_string(), Kind::of(x.device_type(), x.interface_type())))
+                    .collect()
+            })
+            .unwrap_or_default();
+        pick_outputs(all, cfg!(target_os = "android"))
     }
 
     /// Plays on the named output (None = system default, followed when it changes).
@@ -380,6 +481,46 @@ pub enum MediaKeyEvent {
     /// Volume 0..=100 from the phone's volume keys while a network device
     /// plays (see `MediaKeys::set_remote_volume`).
     Volume(u8),
+}
+
+#[cfg(test)]
+mod output_tests {
+    use super::*;
+
+    fn o(name: &str, kind: Kind) -> (String, Kind) {
+        (name.to_string(), kind)
+    }
+
+    #[test]
+    fn phone_keeps_only_music_outputs() {
+        let all = vec![
+            o("Pixel 7 (Speaker)", Kind::Speaker),
+            o("Pixel 7 (Speaker)", Kind::Speaker),
+            o("Pixel 7 (Earpiece)", Kind::NotMusic),
+            o("Pixel 7", Kind::Other),
+            o("JBL Flip 5", Kind::Bluetooth),
+            o("JBL Flip 5 (Headset)", Kind::BluetoothCall),
+            o("Buds (Headset)", Kind::BluetoothCall),
+        ];
+        let names: Vec<String> = pick_outputs(all, true).into_iter().map(|o| o.name).collect();
+        assert_eq!(names, ["Pixel 7 (Speaker)", "JBL Flip 5", "Buds (Headset)"]);
+    }
+
+    #[test]
+    fn computer_keeps_everything_once() {
+        let all = vec![o("Speakers", Kind::Other), o("Speakers", Kind::Other), o("Mic", Kind::NotMusic)];
+        assert_eq!(pick_outputs(all, false).len(), 2);
+    }
+
+    #[test]
+    fn kinds_from_cpal() {
+        use rodio::cpal::{DeviceType as T, InterfaceType as I};
+        assert_eq!(Kind::of(T::Speaker, I::BuiltIn), Kind::Speaker);
+        assert_eq!(Kind::of(T::Unknown, I::Bluetooth), Kind::Bluetooth);
+        assert_eq!(Kind::of(T::Headset, I::Bluetooth), Kind::BluetoothCall);
+        assert_eq!(Kind::of(T::Earpiece, I::BuiltIn), Kind::NotMusic);
+        assert_eq!(Kind::of(T::Headphones, I::Unknown), Kind::Wired);
+    }
 }
 
 #[cfg(test)]

@@ -36,10 +36,9 @@
   function normalizeSections(raw?: readonly string[] | null): ProfileSection[] {
     const out: ProfileSection[] = [];
     for (const x of raw ?? []) {
-      if ((x === "playlists" || x === "recent") && !out.includes(x)) out.push(x);
+      if ((x === "playlists" || x === "top" || x === "recent") && !out.includes(x)) out.push(x);
     }
-    if (!out.includes("playlists")) out.push("playlists");
-    if (!out.includes("recent")) out.push("recent");
+    for (const d of ["playlists", "top", "recent"] as const) if (!out.includes(d)) out.push(d);
     return out;
   }
 
@@ -65,7 +64,7 @@
     catch (e) { notice = { text: errText(e), ok: false }; }
     busy = false;
   }
-  async function update(patch: { public?: boolean; show_recent?: boolean; sections?: ProfileSection[] }) {
+  async function update(patch: { public?: boolean; show_recent?: boolean; show_top?: boolean; sections?: ProfileSection[] }) {
     if (s) Object.assign(s, patch);
     if (patch.sections) app.config = { ...app.config, sharing: { ...app.config.sharing, profile_sections: patch.sections } };
     try { await backend().call("profile_update", patch); } catch (e) { notice = { text: errText(e), ok: false }; load(); }
@@ -81,7 +80,7 @@
     A.rename(h, () => { editingHandle = false; });
   }
 
-  // Variable-height drag reordering for profile sections (Playlists, Recently played).
+  // Variable-height drag reordering for profile sections (Playlists, Top songs, Recently played).
   let secWrap: HTMLDivElement | undefined = $state();
   let secFrom = $state<number | null>(null);
   let secSlot = $state(0);
@@ -167,6 +166,7 @@
         <Skeleton w="100%" h={52} radius={8} id="ps-public" />
         <Skeleton w="100%" h={120} radius={12} id="ps-sec-0" />
         <Skeleton w="100%" h={50} radius={12} id="ps-sec-1" />
+        <Skeleton w="100%" h={50} radius={12} id="ps-sec-2" />
       </div>
     {/if}
   {:else}
@@ -299,6 +299,15 @@
                   {/snippet}
                 </DragList>
               {/if}
+            </div>
+          {:else if sec === "top"}
+            <div class="sec-head" onpointerdown={(e) => secDown(e, i)} onpointermove={secMove} onpointerup={secUp} onpointercancel={() => { secFrom = null; secDy = 0; }}>
+              <span class="sec-grip"><Icon name="grip-vertical" size={15} color="rgba(255,255,255,.5)" /></span>
+              <Icon name="trophy" size={14} color="rgba(255,255,255,.6)" />
+              <span class="sec-title">{t("profile.top")}</span>
+              <span class="sec-sub">{t("profile.show_top.desc")}</span>
+              <span class="sp"></span>
+              <span data-nodrag><Tog on={!!s.show_top} onchange={(v) => update({ show_top: v })} label={t("profile.show_top")} /></span>
             </div>
           {:else}
             <div class="sec-head" onpointerdown={(e) => secDown(e, i)} onpointermove={secMove} onpointerup={secUp} onpointercancel={() => { secFrom = null; secDy = 0; }}>

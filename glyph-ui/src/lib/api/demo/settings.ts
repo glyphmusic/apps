@@ -15,6 +15,7 @@
 //
 // Playback
 //   output_devices      {}                                   -> string[]
+//   audio_outputs       {}                                   -> { name, kind }[]
 //   playback_status     {}                                   -> { mpd: { connected: string|null, error: string|null },
 //                                                               devices: { found, searching, playing: string|null, error: string|null }|null }
 //   radio_state         {}                                   -> { on: boolean, ok: boolean|null }
@@ -64,7 +65,7 @@
 //   profile_settings    {}                                   -> ProfileSettingsData
 //   profile_pick_image  { banner }                           -> void   (file dialog + crop + upload)
 //   profile_remove_image { banner }                          -> void
-//   profile_update      { public?, show_recent? }            -> void
+//   profile_update      { public?, show_recent?, show_top? }-> void
 //   profile_toggle_playlist { id }                           -> void
 //   profile_reorder_playlist { order, from, to }             -> void
 //
@@ -138,7 +139,7 @@ const st = {
   ] as AccountDevice[],
   lastSync: null as number | null,
   polls: 0,
-  profile: { avatar: null, banner: null, public: true, show_recent: false, playlists: ["pl-1", "pl-3"], sections: ["playlists", "recent"] } as ProfileSettingsData,
+  profile: { avatar: null, banner: null, public: true, show_recent: false, show_top: true, playlists: ["pl-1", "pl-3"], sections: ["playlists", "top", "recent"] } as ProfileSettingsData,
   storage: { covers: 38_400_000, downloads: 412_000_000, lyrics: 1_900_000, catalog: 7_300_000, streams: 96_000_000, data_dir: "C:\\Users\\demo\\AppData\\Roaming\\Glyph", default_download_dir: "C:\\Users\\demo\\Music\\Glyph", local_songs: 0 } as StorageStats,
   prevTheme: null as string | null,
   update: { checking: false, installing: null as [number, number] | null, installed: false, error: null as string | null, status: { kind: "none" } as unknown },
@@ -179,13 +180,6 @@ function asInstalled(l: PluginListing, extra: Partial<PluginInstalled> = {}): Pl
   return { ...l, local: false, enabled: true, has_page: l.sections.length > 0, missing_credentials: false, stopped: null, log: [], update: cat && newer(cat.version, l.version) ? cat : null, ...extra };
 }
 st.plugins = [asInstalled(L({ id: "lyrics-tidy", name: "Lyrics Tidy", version: "1.1.0", stars: 64, strings: 4, sections: ["Lyrics (own page)"] }), { installed_at: 1793000000, latest: "1.2.0" })];
-const NEON_LOOK = { font: "rounded", radius: 1.6, backgrounds: 0, css: true, app_icon: true, icons: 2, splash: true, icon_names: ["heart", "heart-fill"],
-  splash_art: ["  *  NEON  *  ", " ~~~~~~~~~~~~ ", "  *        *  "],
-  preview: { app_icon: "https://raw.githubusercontent.com/glyphmusic/plugins/main/themes/aurora/app-icon.png", icons: { heart: "https://raw.githubusercontent.com/glyphmusic/plugins/main/themes/aurora/icons/heart.svg", "heart-fill": "https://raw.githubusercontent.com/glyphmusic/plugins/main/themes/aurora/icons/heart-fill.svg" }, backgrounds: [] } };
-st.plugins.push(
-  asInstalled(L({ id: "neon-night", name: "Neon Night", description: "Rounder corners, a rounded font, star hearts and its own app icon.", stars: 9, look: NEON_LOOK }), { installed_at: 1793500000 }),
-  asInstalled(L({ id: "big-corners", name: "Big Corners", description: "Very round corners and a serif font.", stars: 4, look: { font: "serif", radius: 2, backgrounds: 0, css: false } }), { installed_at: 1793600000 }),
-);
 st.unfit = [asInstalled(L({ id: "classic-bar", name: "Classic Bar", version: "1.0.0", max_app: "0.12", installable: "needs_older_app", description: "The old sidebar look.", stars: 5, strings: 2 }), { enabled: false, installed_at: 1780000000 })];
 
 function pluginUi(): PluginUiState {
@@ -293,6 +287,10 @@ export const handlers: Record<string, DemoHandler> = {
   prefetch_hover: () => {},
 
   output_devices: () => ["System default", "Speakers (Demo)", "Headphones (Demo)", "Desk DAC (Demo)"],
+  audio_outputs: () => [
+    { name: "Speakers (Demo)", kind: "speaker" },
+    { name: "Headphones (Demo)", kind: "wired" },
+  ],
   playback_status: (ctx) => ({
     mpd: ctx.config.mpd.enabled ? { connected: "127.0.0.1:6600", error: null } : { connected: null, error: null },
     devices: ctx.config.devices.discovery ? { found: 2, searching: false, playing: null, error: null } : null,

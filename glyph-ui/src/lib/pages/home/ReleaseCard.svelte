@@ -11,7 +11,7 @@
   const seed = $derived<Track>({ id: release.id, source: "deezer", title: release.title, artist: release.artist, album: release.title, cover_url: release.cover_url ?? undefined });
   const label = $derived.by(() => {
     const kind = t(`album.kind.${release.kind}`);
-    return (release.date ? `${kind} · ${release.date}` : kind).toUpperCase();
+    return release.date ? `${kind} · ${release.date}` : kind;
   });
   const open = () => app.openAlbum(release.title, release.artist, [], seed, { kind: release.kind, tracks: release.tracks });
   function menu(e: MouseEvent) {

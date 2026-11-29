@@ -58,7 +58,7 @@ export async function addBackground(file: File) {
     await loadBackgrounds();
     if (id) await setBackground(id);
   } catch (e) {
-    app.toastInfo(errText(e) || t("bg.add_failed"));
+    app.toastProblem(errText(e) || t("bg.add_failed"));
   }
   bgs.adding = false;
 }
@@ -69,7 +69,7 @@ export async function removeBackground(id: string) {
   try {
     await backend().call("background_remove", { id });
   } catch (e) {
-    app.toastInfo(errText(e));
+    app.toastProblem(errText(e));
   }
   await loadBackgrounds();
 }

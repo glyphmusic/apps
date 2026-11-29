@@ -93,7 +93,7 @@
         if (typed !== initial?.name) app.renamePlaylist(editId, typed);
         close();
       } catch (e) {
-        app.toast(errText(e));
+        app.toastProblem(errText(e));
       } finally {
         saving = false;
       }

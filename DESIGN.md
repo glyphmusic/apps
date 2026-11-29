@@ -40,6 +40,10 @@ and register any running animation in the app's frame loop
 - **Never use bracketed ASCII labels like `[ BADGE ]`, `[ PREVIEW 0:30 ]`, or
   `[ STATUS ]` anywhere in the UI.** Use clean, flat pills/badges or plain
   labels in normal Inter text (title/sentence case, no square brackets).
+- **No ALL-CAPS text.** Section labels, tags, badges, toasts and status lines
+  are written normally (no `text-transform: uppercase`, no `.toUpperCase()`
+  for display text, no wide letter-spacing). Only short forms (API, MP3, EQ),
+  codes the user types and key names stay upper case.
 - Everything else is a normal polished desktop UI: Glyph's own round icons
   (`docs/ICONS.md`), Inter, small sizes (about 13.5 px body).
 - One accent colour, the pink. Text stays readable on the glow.

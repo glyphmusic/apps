@@ -76,6 +76,7 @@ pub async fn dispatch(core: &Arc<Core>, cmd: &str, args: Value) -> Result<Value,
             core,
             opt(&args, "public")?,
             opt(&args, "show_recent")?,
+            opt(&args, "show_top")?,
             opt(&args, "playlists")?,
             opt(&args, "sections")?,
         )
@@ -314,6 +315,7 @@ pub async fn dispatch(core: &Arc<Core>, cmd: &str, args: Value) -> Result<Value,
         "track_album" => res(commands::track_album(core, req(&args, "track")?).await),
         "set_config" => res(commands::set_config(core, req(&args, "config")?).await),
         "output_devices" => ok(commands::output_devices()),
+        "audio_outputs" => Ok(commands::audio_outputs()),
         "open_url" => res(commands::open_url(req(&args, "url")?)),
         "reveal_data_dir" => res(commands::reveal_data_dir()),
         "downloaded_bytes" => ok(commands::downloaded_bytes(core, req(&args, "tracks")?)),
@@ -369,6 +371,8 @@ pub async fn dispatch(core: &Arc<Core>, cmd: &str, args: Value) -> Result<Value,
             opt(&args, "preference")?,
         )),
         "taste_reset" => Ok(taste::taste_reset(core)),
+        "taste_export" => Ok(taste::taste_export(core)),
+        "taste_import" => res(taste::taste_import(core, &req::<String>(&args, "text")?)),
         "lyrics_alternatives" => res(discover::lyrics_alternatives(core, req(&args, "track")?).await),
         "lyrics_pick" => res(discover::lyrics_pick(core, req(&args, "track")?, req(&args, "lyrics")?).await),
         "stats_summary" => Ok(discover::stats_summary(core, req(&args, "range")?)),
@@ -464,6 +468,7 @@ pub async fn dispatch(core: &Arc<Core>, cmd: &str, args: Value) -> Result<Value,
         "plugin_lyrics" => ok(plugins::plugin_lyrics(core, req(&args, "key")?)),
 
         // ---- storage / downloads / local library ----
+        "offline_playable" => ok(storage::offline_playable(core, req(&args, "tracks")?).await),
         "download" => {
             storage::download(core, req(&args, "tracks")?);
             Ok(Value::Null)
@@ -576,8 +581,12 @@ pub async fn dispatch(core: &Arc<Core>, cmd: &str, args: Value) -> Result<Value,
         "import_playlist_file" => res(transfer::import_playlist_file(core, opt(&args, "playlist_id")?).await),
         "import_text" => res(transfer::import_text(core, req(&args, "text")?, opt(&args, "ask")?).await),
         "share_save" => ok(transfer::share_save(core, req(&args, "code")?, opt(&args, "link")?, opt(&args, "author")?)),
-        "share_read" => res(transfer::share_read(core, req(&args, "text")?).await),
-        "share_read_files" => ok(transfer::share_read_files(core, req(&args, "paths")?).await),
+        "share_read" => res(transfer::share_read(core, req(&args, "text")?, opt(&args, "job")?).await),
+        "share_read_files" => ok(transfer::share_read_files(core, req(&args, "paths")?, opt(&args, "job")?).await),
+        "share_background" => {
+            transfer::share_background(core, req(&args, "job")?);
+            Ok(Value::Null)
+        }
         "share_save_list" => ok(transfer::share_save_list(core, req(&args, "name")?, opt(&args, "origin")?, req(&args, "tracks")?)),
         "migrate_resume_state" => Ok(ok(transfer::migrate_resume_state())?),
         "migrate_discard" => {

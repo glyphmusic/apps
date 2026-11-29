@@ -125,7 +125,7 @@
   .rc { display: flex; flex-direction: column; gap: 24px; }
   .bk { display: flex; align-self: flex-start; }
   .hd { display: flex; flex-direction: column; gap: 4px; }
-  .tag { font-size: var(--xs); font-weight: 600; text-transform: uppercase; letter-spacing: .06em; color: var(--faint); }
+  .tag { font-size: var(--xs); font-weight: 600; color: var(--faint); }
   .tiles { display: flex; flex-wrap: wrap; gap: 10px; }
   .sk { flex: 1; min-width: 150px; }
   .top { display: flex; align-items: center; gap: 20px; padding: 16px; border-radius: 12px; background: var(--card); text-align: left; transition: background-color .12s ease-out; animation: rise-in .3s var(--ease) both; }

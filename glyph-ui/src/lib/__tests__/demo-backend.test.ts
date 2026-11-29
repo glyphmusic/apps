@@ -92,4 +92,38 @@ describe("demo backend core flows", () => {
       api.destroy();
     }
   });
+
+  it("previous_song skips to the previous track even past 3 seconds and wraps on repeat all", async () => {
+    const api = new DemoBackend();
+    try {
+      const snap = await api.snapshot();
+      const tracks = snap.library.liked.slice(0, 3);
+      expect(tracks.length).toBe(3);
+
+      await api.call("play", { tracks, index: 1 });
+      await api.call("seek", { position: 25 });
+
+      // Regular previous restarts the current track past 3s.
+      await api.call("previous");
+      let cur = await api.snapshot();
+      expect(cur.queue.index).toBe(1);
+      expect(cur.player.position).toBe(0);
+
+      // previous_song skips directly to the previous track even past 3s.
+      await api.call("seek", { position: 25 });
+      await api.call("previous_song");
+      cur = await api.snapshot();
+      expect(cur.queue.index).toBe(0);
+      expect(trackKey(cur.player.current!)).toBe(trackKey(tracks[0]));
+
+      // At index 0 with repeat=all, previous_song wraps to the last track.
+      await api.call("set_repeat", { mode: "all" });
+      await api.call("previous_song");
+      cur = await api.snapshot();
+      expect(cur.queue.index).toBe(2);
+      expect(trackKey(cur.player.current!)).toBe(trackKey(tracks[2]));
+    } finally {
+      api.destroy();
+    }
+  });
 });

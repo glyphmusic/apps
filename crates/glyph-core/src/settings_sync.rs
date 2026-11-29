@@ -21,6 +21,7 @@ use glyph_protocol::{sync_kind as kind, ProviderId, SyncItem};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
+use std::collections::HashSet;
 
 /// Key of the one encrypted item.
 pub const API_KEYS: &str = "api_keys";
@@ -206,6 +207,20 @@ pub struct SettingsApplied {
 /// agreed. `legacy` opens keys sealed by older versions; those are not
 /// agreed, so the next push replaces them with the current form.
 pub fn apply(cfg: &mut Config, state: &mut SyncState, items_in: &[SyncItem], vault: Option<&Vault>, legacy: Option<&Vault>) -> SettingsApplied {
+    apply_preserving(cfg, state, items_in, vault, legacy, &HashSet::new())
+}
+
+/// Like [`apply`], but keeps any section in `preserve` untouched on `cfg`
+/// (sections edited locally while the sync round was in flight) while still
+/// recording the remote value as agreed so the local edit pushes next.
+pub fn apply_preserving(
+    cfg: &mut Config,
+    state: &mut SyncState,
+    items_in: &[SyncItem],
+    vault: Option<&Vault>,
+    legacy: Option<&Vault>,
+    preserve: &HashSet<Key>,
+) -> SettingsApplied {
     let before = cfg.clone();
     let mut out = SettingsApplied::default();
     let mut touched: Vec<Key> = Vec::new();
@@ -218,6 +233,18 @@ pub fn apply(cfg: &mut Config, state: &mut SyncState, items_in: &[SyncItem], vau
             }
             continue;
         };
+        if preserve.contains(&key) {
+            if i.kind == kind::SETTING {
+                state.agree(&key, Some(v));
+            } else if i.kind == kind::SECRET {
+                if vault.and_then(|k| k.open(v)).is_some() {
+                    state.agree(&key, Some(v));
+                } else {
+                    state.forget(&key);
+                }
+            }
+            continue;
+        }
         match (i.kind.as_str(), i.key.as_str()) {
             (kind::SETTING, "general") => {
                 let Some(g) = parse::<General>(v) else { continue };
@@ -430,5 +457,45 @@ mod tests {
         let r = apply(&mut c, &mut st, &[item(&setting("audio"), serde_json::json!({"nonsense": 1})), item(&setting("future"), serde_json::json!({}))], None, None);
         assert!(!r.changed);
         assert_eq!(c, Config::default());
+    }
+
+    #[test]
+    fn in_flight_local_edit_is_not_reverted_and_pushes_next() {
+        let mut remote_cfg = Config::default();
+        remote_cfg.audio.eq_enabled = true;
+        let remote_audio = items(&remote_cfg, None).into_iter().find(|(k, _)| *k == setting("audio")).unwrap();
+
+        // User turned EQ off locally while a sync round was in flight.
+        let mut local_cfg = Config::default();
+        local_cfg.audio.eq_enabled = false;
+        let mut st = SyncState::default();
+        let preserve = HashSet::from([setting("audio")]);
+        let r = apply_preserving(&mut local_cfg, &mut st, &[item(&remote_audio.0, remote_audio.1.clone())], None, None, &preserve);
+        assert!(!r.changed);
+        assert!(!local_cfg.audio.eq_enabled);
+        // Server's old state is recorded as agreed, so local `eq_enabled = false` will push next.
+        assert!(st.matches_known(&setting("audio"), Some(&remote_audio.1)));
+        let snap = crate::sync::Snapshot { items: items(&local_cfg, None), ..Default::default() };
+        assert!(st.changes(&snap, 10).iter().any(|i| i.kind == kind::SETTING && i.key == "audio"));
+    }
+
+    #[test]
+    fn pushed_setting_echo_matches_known_even_after_local_change() {
+        let mut cfg = Config::default();
+        cfg.audio.eq_enabled = true;
+        let mut st = SyncState::default();
+        let snap_on = crate::sync::Snapshot { items: items(&cfg, None), ..Default::default() };
+        let pushed = st.enqueue(&snap_on, 10);
+        st.mark_pushed(&pushed);
+        let echoed = pushed.into_iter().find(|i| i.kind == kind::SETTING && i.key == "audio").unwrap();
+
+        // User turns EQ off locally before the next sync pulls back the echo.
+        cfg.audio.eq_enabled = false;
+        assert!(st.matches_known(&setting("audio"), echoed.value.as_ref()));
+        // A genuinely different remote change does NOT match known.
+        let mut other = cfg.clone();
+        other.audio.eq_preset = "rock".into();
+        let other_val = items(&other, None).into_iter().find(|(k, _)| *k == setting("audio")).unwrap().1;
+        assert!(!st.matches_known(&setting("audio"), Some(&other_val)));
     }
 }

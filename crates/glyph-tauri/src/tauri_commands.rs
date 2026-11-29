@@ -351,6 +351,11 @@ pub fn output_devices() -> Vec<String> {
 }
 
 #[tauri::command(rename_all = "snake_case")]
+pub fn audio_outputs() -> serde_json::Value {
+    commands::audio_outputs()
+}
+
+#[tauri::command(rename_all = "snake_case")]
 pub fn open_url(url: String) -> Res {
     commands::open_url(url)
 }
@@ -550,6 +555,11 @@ pub fn download(core: C, tracks: Vec<Track>) {
 #[tauri::command(rename_all = "snake_case")]
 pub fn download_cancel(core: C, tracks: Vec<Track>) {
     storage::download_cancel(&core, tracks)
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub async fn offline_playable(core: C<'_>, tracks: Vec<Track>) -> Res<Vec<String>> {
+    Ok(storage::offline_playable(&core, tracks).await)
 }
 
 #[tauri::command(rename_all = "snake_case")]
@@ -918,10 +928,11 @@ pub async fn profile_update(
     core: C<'_>,
     public: Option<bool>,
     show_recent: Option<bool>,
+    show_top: Option<bool>,
     playlists: Option<Vec<String>>,
     sections: Option<Vec<String>>,
 ) -> Res {
-    account::profile_update(&core, public, show_recent, playlists, sections).await
+    account::profile_update(&core, public, show_recent, show_top, playlists, sections).await
 }
 
 #[tauri::command(rename_all = "snake_case")]

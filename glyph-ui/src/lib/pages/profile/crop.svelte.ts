@@ -137,6 +137,6 @@ export async function removeProfileImage(banner: boolean) {
     await backend().call("profile_set_image", { banner, image: null });
     crop.version++;
   } catch (e) {
-    app.toastInfo(profileError(e));
+    app.toastProblem(profileError(e));
   }
 }

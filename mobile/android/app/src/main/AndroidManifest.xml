@@ -6,6 +6,8 @@
     <!-- Background playback: media notification + foreground service. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+    <!-- A shared link still read after its sheet was closed (ShareWorkService). -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <!-- In-app updates: the release APK goes to the system installer. -->
@@ -36,6 +38,21 @@
                 <data android:scheme="glyph" android:host="jam" />
                 <data android:scheme="glyph" android:host="p" />
                 <data android:scheme="glyph" android:host="plugin" />
+            </intent-filter>
+            <!-- Voice assistants (Google Assistant, Bixby): "play my favourite songs
+                 by X on Glyph" (Voice.java, glyph_app::voice). -->
+            <intent-filter>
+                <action android:name="android.media.action.MEDIA_PLAY_FROM_SEARCH" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+            <!-- "Search for X on Glyph", "which songs does X have". -->
+            <intent-filter>
+                <action android:name="com.google.android.gms.actions.SEARCH_ACTION" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEARCH" />
+                <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
         </activity>
 
@@ -164,17 +181,29 @@
 
         <!-- Checks for a new Glyph version and new releases of followed artists
              about twice a day, also while Glyph is closed (Notifications.java). -->
+        <!-- Keeps a share read going after its sheet was closed (ShareWorkService). -->
+        <service
+            android:name=".ShareWorkService"
+            android:exported="false"
+            android:foregroundServiceType="shortService|dataSync" />
+
         <service
             android:name=".CheckJob"
             android:exported="false"
             android:permission="android.permission.BIND_JOB_SERVICE" />
 
+        <!-- Exported as a media browser so voice assistants (Google Assistant,
+             Bixby) and Android Auto find Glyph's media session, also while
+             nothing plays: play, pause, next and "play X on Glyph". -->
         <service
             android:name=".PlaybackService"
-            android:exported="false"
+            android:exported="true"
             android:foregroundServiceType="mediaPlayback">
             <intent-filter>
                 <action android:name="android.intent.action.MEDIA_BUTTON" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.media.browse.MediaBrowserService" />
             </intent-filter>
         </service>
 

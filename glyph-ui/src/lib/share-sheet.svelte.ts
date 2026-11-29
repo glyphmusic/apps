@@ -20,7 +20,7 @@ type Read =
   | { kind: "list"; name: string; tracks: Track[]; origin?: string | null; code?: string; link?: string; author?: string | null }
   | { kind: "app" }
   | { kind: "none"; error?: string };
-type Bridge = { sharePayload?: () => string | null; closeSheet?: (message: string) => void; openInApp?: () => void };
+type Bridge = { sharePayload?: () => string | null; closeSheet?: (message: string) => void; openInApp?: () => void; sheetShown?: () => void; sheetBusy?: (title: string | null, text: string | null, channel: string | null) => void };
 
 const bridge = () => (window as unknown as { __GLYPH_ANDROID__?: Bridge }).__GLYPH_ANDROID__;
 
@@ -30,6 +30,8 @@ export const shareProgress = $state({ done: 0, total: 0 });
 let last: Payload | null = null;
 let seq = 0;
 let closing = false;
+/** The read running now (Rust `share_read` job), if any. */
+let job: number | null = null;
 
 /** A short line for what was shared: the link's site, or the file name. */
 function labelOf(p: Payload): string {
@@ -45,14 +47,28 @@ function labelOf(p: Payload): string {
   return text.slice(0, 80);
 }
 
+/** The sheet up at once, reading (before the app has even started). */
+function showLoading(p: Payload) {
+  app.ctx = null;
+  app.pickSongs = { tracks: [], sheet: true, loading: true, files: !!(p.files?.length || p.loading === "files"), label: labelOf(p) };
+}
+
+function payload(): Payload | null {
+  try {
+    const raw = bridge()?.sharePayload?.();
+    return raw ? (JSON.parse(raw) as Payload) : null;
+  } catch {
+    return null;
+  }
+}
+
 async function take(p: Payload) {
   last = p;
   closing = false;
   const my = ++seq;
   shareProgress.done = 0;
   shareProgress.total = 0;
-  app.ctx = null;
-  app.pickSongs = { tracks: [], sheet: true, loading: true, files: !!(p.files?.length || p.loading === "files"), label: labelOf(p) };
+  showLoading(p);
   if (p.error) {
     // The shared files could not be copied (gone, no access, too big).
     app.pickSongs = { tracks: [], sheet: true, error: t("open.file_unreadable"), label: labelOf(p) };
@@ -60,12 +76,21 @@ async function take(p: Payload) {
   }
   if (p.loading || (!p.text && !p.files?.length)) return;
   let r: Read;
+  // Closing the sheet while this reads lets it go on: Rust saves it then.
+  const id = Math.floor(Math.random() * 2 ** 48);
+  job = id;
+  // Android keeps Glyph awake with this notice if the sheet is closed now.
+  bridge()?.sheetBusy?.(t("share_in.title"), p.files?.length ? t("share_in.reading_files") : t("share_in.reading"), t("share_in.channel"));
   try {
     r = p.files?.length
-      ? await backend().call<Read>("share_read_files", { paths: p.files })
-      : await backend().call<Read>("share_read", { text: p.text });
+      ? await backend().call<Read>("share_read_files", { paths: p.files, job: id })
+      : await backend().call<Read>("share_read", { text: p.text, job: id });
   } catch (e) {
     r = { kind: "none", error: String(e) };
+  }
+  if (job === id) {
+    job = null;
+    bridge()?.sheetBusy?.(null, null, null);
   }
   if (my !== seq) return;
   if (r.kind === "app") {
@@ -86,6 +111,21 @@ async function take(p: Payload) {
   }
 }
 
+/** The sheet is drawn: Android drops its placeholder sheet. */
+export function shareSheetShown() {
+  bridge()?.sheetShown?.();
+}
+
+/** Shows the sheet at once, while the app starts behind it. */
+export function showShareSheet() {
+  showLoading(payload() ?? { loading: "text" });
+}
+
+/** The app could not start: the sheet says so (instead of vanishing). */
+export function shareSheetFailed(error: string) {
+  app.pickSongs = { tracks: [], sheet: true, error, label: last ? labelOf(last) : "" };
+}
+
 /** Starts the sheet page: reads what was shared and listens for more. */
 export function startShareSheet() {
   (window as unknown as { __glyphShare?: (p: Payload) => void }).__glyphShare = (p) => void take(p);
@@ -93,12 +133,7 @@ export function startShareSheet() {
     shareProgress.done = pr.done;
     shareProgress.total = pr.total;
   });
-  let p: Payload | null = null;
-  try {
-    const raw = bridge()?.sharePayload?.();
-    p = raw ? (JSON.parse(raw) as Payload) : null;
-  } catch { /* nothing shared */ }
-  void take(p ?? { loading: "text" });
+  void take(payload() ?? { loading: "text" });
 }
 
 export function retryShare() {
@@ -110,6 +145,11 @@ export function closeShareSheet(message = "") {
   if (closing) return;
   closing = true;
   seq++;
+  // Still reading: it goes on and is saved without the sheet.
+  if (job !== null) {
+    void backend().call("share_background", { job }).catch(() => {});
+    job = null;
+  }
   // Let the sheet slide out first.
   setTimeout(() => bridge()?.closeSheet?.(message), 200);
 }

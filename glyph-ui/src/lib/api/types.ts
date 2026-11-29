@@ -319,6 +319,8 @@ export interface VersionInsight {
 
 export interface ListeningHabits {
   time_of_day: [number, number, number, number];
+  /** Genres that fit each time of day best (apps only). */
+  day_genres?: [string[], string[], string[], string[]];
   peak_period: "morning" | "afternoon" | "evening" | "night";
   completion_rate: number;
   early_skip_rate: number;
@@ -400,6 +402,12 @@ export interface TasteRecommendResponse {
   engine?: string;
 }
 
+export interface TasteThemeResponse {
+  tracks: Track[];
+  artist_tags?: { artist: string; genres?: string[]; moods?: string[]; eras?: string[]; tags?: string[]; similar?: string[] }[];
+  mix?: DailyMix | null;
+}
+
 export interface OnboardingArtist {
   name: string;
   genre: string;
@@ -420,6 +428,8 @@ export interface SearchResults {
   albums: Release[];
   suggestions: string[];
   lyric_hits: { track: Track; line: string }[];
+  /** Mixes made for the user that fit the query (Daily Mixes, a theme mix like "Hip-Hop Mix"). */
+  mixes?: DailyMix[];
   loading: boolean;
   more: boolean;
   error?: string | null;
@@ -450,7 +460,7 @@ export interface Account {
   last_sync?: number | null;
 }
 
-export type ProfileSection = "playlists" | "recent";
+export type ProfileSection = "playlists" | "top" | "recent";
 
 export interface Profile {
   handle: string;
@@ -524,7 +534,7 @@ export interface Config {
   desktop: { autostart: boolean; start_in_tray: boolean; close_to_tray?: boolean; clipboard_links?: boolean };
   /** Phone notifications (Android, notify.rs); missing in older configs. */
   notifications?: { app_updates: boolean; new_releases: boolean };
-  ui: { wheel_seek_s: number; wheel_volume_pct: number; np_download: boolean; np_lyrics: boolean; np_lyric_line?: boolean; shake_feedback?: boolean; keys: Record<string, string>; reveal_downloads: boolean; text_scale: number; recommendations?: boolean; zen?: boolean; reduce_motion?: boolean };
+  ui: { wheel_seek_s: number; wheel_volume_pct: number; np_download: boolean; np_lyrics: boolean; np_lyric_line?: boolean; np_cover_color?: boolean; shake_feedback?: boolean; keys: Record<string, string>; reveal_downloads: boolean; text_scale: number; recommendations?: boolean; zen?: boolean; reduce_motion?: boolean };
   local: { folders: string[] };
   [k: string]: unknown;
 }
@@ -559,6 +569,8 @@ export interface BackendEvents {
     /** A button on the toast: `key` is its i18n text, `command` the backend command it calls (e.g. "reveal_path"). */
     action?: { key: string; command: string; args?: Record<string, unknown> } };
   download: { key: string; progress: number | null; done: boolean };
+  /** The core's view of the internet (phones): rows grey out what cannot play offline. */
+  net: { offline: boolean };
   devices: Device[];
   account: Account | null;
   /** The jam changed on its own (ended, left, taken over): the Jam snapshot (`jam_state`). */
@@ -573,7 +585,7 @@ export interface BackendEvents {
   sleep: { state: "done" };
   update: UpdateInfo | null;
   /** A tapped notification (glyph://update, glyph://album/..): the page to show. */
-  open_page: { settings?: string; album?: { artist: string; title: string } };
+  open_page: { settings?: string; album?: { artist: string; title: string }; search?: string; artist?: string };
   /** The server takes this app version no more (or again): "Update Glyph". */
   app_outdated: { outdated: boolean; min: string | null; current: string };
   spectrum: [number, number, number];

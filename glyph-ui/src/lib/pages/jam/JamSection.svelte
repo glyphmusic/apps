@@ -287,7 +287,7 @@
 
 <style>
   .pad { display: flex; flex-direction: column; padding-bottom: 12px; }
-  .sec { padding: 14px 16px 6px; font-size: 11.5px; font-weight: 600; color: rgba(255, 255, 255, .45); text-transform: uppercase; letter-spacing: .02em; }
+  .sec { padding: 14px 16px 6px; font-size: 11.5px; font-weight: 600; color: rgba(255, 255, 255, .45); }
   .note { font-size: var(--xs); color: var(--dim); line-height: 1.4; }
   .err { margin: 8px 16px 0; color: var(--warn); }
   .b { font-size: var(--xs); color: var(--dim); }

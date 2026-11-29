@@ -265,6 +265,8 @@
             </Row>
           {/each}
         </Rows>
+        <!-- Through the server the access lives there (mcp_tools::sync_access). -->
+        {#if !local && signedIn}<div class="srow stat">{t("sp.mcp.access.synced")}</div>{/if}
         {#if !onWeb() && access("plugins") === "write"}<RiskNote />{/if}
 
         <SectionLabel text={t("sp.mcp.connection")} />

@@ -1,6 +1,7 @@
 <script lang="ts">
   // First start: instead of a tour of features, the user makes something
-  // right away: welcome, pick what you like (taste), your first playlist
+  // right away: welcome, with the Glyph server or fully on its own (one
+  // choice for search, Taste and YouTube; details later in Settings), pick what you like (taste), your first playlist
   // (name it, tick songs), then speed (full effects or performance mode, the
   // one that suits the device is marked) and colour. When the tour ends the
   // playlist is made and opened. It follows the
@@ -9,7 +10,7 @@
   // touch screens a sideways swipe turns the page and the sheet is full
   // screen. Closing (skip, finish) fades out over 240 ms and sets
   // `app.onboarding = false`; "Bring my music" opens Settings > Transfer.
-  // Card: w min(vw - 48, 640), p 30 (touch: full width, p 20), radius 18,
+  // Card: w min(vw - 48, 640), p 20 (touch: full width, p 16), radius 18,
   // hsla(0,0,.075,.985), gap 18; stage h clamp(vh - 400, 200, 250) (touch:
   // 36 % of vh, 220..330), radius 14, white 3.5 %. Title 22 bold (24 touch),
   // body 14 / 21 white 66 % (15 / 22), min-h 63 (88). Backdrop dim 78 %.
@@ -26,10 +27,11 @@
   import ThemePage from "../pages/onboarding/ThemePage.svelte";
   import SpeedPage from "../pages/onboarding/SpeedPage.svelte";
   import TastePage from "../pages/onboarding/TastePage.svelte";
-  import { easeOut, k, ob, resetTour } from "../pages/onboarding/anim.svelte";
+  import ServerPage from "../pages/onboarding/ServerPage.svelte";
+  import { easeOut, ob, resetTour } from "../pages/onboarding/anim.svelte";
   import type { TasteProfile, Track } from "../api/types";
 
-  const PAGES = ["welcome", "taste", "playlist", "speed", "theme"] as const;
+  const PAGES = ["welcome", "server", "taste", "playlist", "speed", "theme"] as const;
   const CLOSE = 240;
 
   let page = $state(0), prev = $state(0), dir = $state(0);
@@ -53,7 +55,7 @@
   const titleKey = (p: number) => `onb-title-${p}`;
   const s = $derived(still ? 100 : Math.max(0, (now - pageAt) / 1000));
   const cardW = $derived(touch ? vw : Math.min(vw - 48, 640));
-  const pad = $derived(touch ? 20 : 30);
+  const pad = $derived(touch ? 16 : 20);
   const stageW = $derived(cardW - pad * 2);
   const key = $derived(PAGES[page]);
   // One stage height for every step (the tallest, for the taste and playlist
@@ -180,20 +182,12 @@
     {#if key === "welcome"}<Welcome {s} h={stageH} />
     {:else if key === "playlist"}<FirstPlaylistPage bind:name={plName} bind:picked={plTracks} artists={tasteArtists} tracks={tasteTracks} {touch} />
     {:else if key === "speed"}<SpeedPage {s} w={stageW} />
+    {:else if key === "server"}<ServerPage {s} w={stageW} />
     {:else if key === "taste"}<TastePage bind:selectedArtists={tasteArtists} bind:selectedTracks={tasteTracks} bind:selectedGenres={tasteGenres} />
     {:else}<ThemePage {s} {still} w={stageW} />{/if}
   {/snippet}
 
   {#snippet content()}
-    <div class="top">
-      <div class="step">
-        <span class="no mono">{String(page + 1).padStart(2, "0")} / {String(n).padStart(2, "0")}</span>
-        {#if key !== "welcome"}
-          <span class="try" style:opacity={easeOut(k(s, 0.9, 0.4))}><Icon name="sparkles" size={12} color="var(--accent)" />{t("onboarding.try")}</span>
-        {/if}
-      </div>
-      {#if last}<span class="spacer"></span>{:else}<Button kind="text" class="skip" onclick={() => finish(false)}>{t("onboarding.skip")}</Button>{/if}
-    </div>
 
     {#key page}
       <div class="block" style:--dir={dir} class:still>
@@ -215,7 +209,8 @@
         {/each}
       </div>
       <div class="btns">
-        {#if page > 0}<Button onclick={back}>{t("onboarding.back")}</Button>{/if}
+        <!-- Skip sits where Back used to be; the dots, arrow keys and a swipe still go back. -->
+        {#if !last}<Button class="skip" onclick={() => finish(false)}>{t("onboarding.skip")}</Button>{/if}
         {#if last}<Button icon="arrow-right-left" class="migrate" onclick={() => finish(true)}>{t("onboarding.migrate")}</Button>{/if}
         <Button kind="primary" onclick={next}>{t(last ? "onboarding.start" : "onboarding.next")}<Icon name={last ? "check" : "arrow-right"} size={14} color="rgba(0,0,0,.9)" /></Button>
       </div>
@@ -234,34 +229,25 @@
 {/if}
 
 <style>
-  .card { border-radius: 18px; background: rgba(19, 19, 19, .985); display: flex; flex-direction: column; gap: 18px; font-family: var(--font); }
+  .card { border-radius: 18px; background: rgba(19, 19, 19, .985); display: flex; flex-direction: column; gap: 16px; font-family: var(--font); }
   .sheet { position: fixed; inset: 0; z-index: 85; overflow: hidden; touch-action: pan-y; }
-  .inner { height: 100%; display: flex; flex-direction: column; gap: 18px; font-family: var(--font); }
-  .top { display: flex; align-items: center; justify-content: space-between; }
-  .step { display: flex; align-items: center; gap: 10px; }
-  .no { font-size: 11.5px; color: rgba(255, 255, 255, .45); }
-  .try { display: flex; align-items: center; gap: 5px; font-size: 12px; color: rgba(255, 255, 255, .55); }
-  .spacer { height: 24px; }
-  .top :global(.skip) { font-size: 12.5px; }
-  .block { display: flex; flex-direction: column; gap: 22px; animation: onb-in .36s var(--ease) both; }
+  .inner { height: 100%; display: flex; flex-direction: column; gap: 16px; font-family: var(--font); }
+  .block { display: flex; flex-direction: column; gap: 16px; animation: onb-in .36s var(--ease) both; }
   .block.still { animation: none; }
   @keyframes onb-in { from { opacity: 0; transform: translateX(calc(var(--dir) * 36px)); } to { opacity: 1; transform: none; } }
   .stage { position: relative; border-radius: 14px; background: rgba(255, 255, 255, .035); overflow: hidden; max-width: 100%; }
   .text { display: flex; flex-direction: column; gap: 8px; }
   .title { font-size: 22px; font-weight: 700; color: rgba(255, 255, 255, .96); }
-  /* Room for the longest text (4 lines), so the card keeps its height. */
-  .body { min-height: 84px; font-size: 14px; line-height: 21px; color: rgba(255, 255, 255, .66); }
+  /* Room for the longest text (3 lines), so the card keeps its height. */
+  .body { min-height: 63px; font-size: 14px; line-height: 21px; color: rgba(255, 255, 255, .66); }
   .foot { display: flex; align-items: center; justify-content: space-between; }
   .dots { display: flex; align-items: center; }
   .dotw { padding: 8px 3px; }
   .dot { display: block; height: 6px; border-radius: 3px; }
   .btns { display: flex; align-items: center; gap: 8px; }
   /* Phones: clear of the status and navigation bars, big thumb-sized buttons
-     across the bottom (Back | Next, "Bring my music" on its own row above). */
+     across the bottom (Skip | Next, "Bring my music" on its own row above). */
   .sheet .inner { padding-top: calc(10px + var(--safe-top, env(safe-area-inset-top, 0px))); padding-bottom: calc(16px + var(--safe-bottom, env(safe-area-inset-bottom, 0px))); }
-  .sheet .no { font-size: 13px; }
-  .sheet .top :global(.skip) { font-size: 14.5px; font-weight: 500; padding: 9px 14px; border-radius: 10px; color: rgba(255, 255, 255, .72); }
-  .sheet .spacer { height: 38px; }
   .sheet .foot { margin-top: auto; flex-direction: column; gap: 14px; }
   .sheet .dotw { padding: 10px 4px; }
   .sheet .dot { height: 7px; }

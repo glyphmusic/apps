@@ -37,11 +37,11 @@
   import { backend } from "./lib/api/backend";
   import ErrorCard from "./lib/components/ErrorCard.svelte";
   import Icon from "./lib/components/Icon.svelte";
-  import { t } from "./lib/i18n.svelte";
+  import { setLang, t } from "./lib/i18n.svelte";
   import { isMac, minimize, close as closeWindow, titlebarDown, inMiniWindow, inShareSheet } from "./lib/window";
   import AddShared from "./lib/overlays/AddShared.svelte";
   import NameDialog from "./lib/overlays/NameDialog.svelte";
-  import { closeShareSheet, startShareSheet } from "./lib/share-sheet.svelte";
+  import { closeShareSheet, shareSheetFailed, showShareSheet, startShareSheet } from "./lib/share-sheet.svelte";
   import { isTauri, isWeb } from "./lib/api/backend";
   import { mcpq, type McpApproval } from "./lib/settings/plugin-events.svelte";
   import {
@@ -90,7 +90,7 @@
           }
         })
         .catch(() => {
-          app.toast(t("sp.mcp.web_connect.failed"), "info");
+          app.toastProblem(t("sp.mcp.web_connect.failed"));
         });
     }
   });
@@ -128,11 +128,15 @@
       // Only phones have it: always the phone layout.
       narrow = true;
       fx.reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
+      // The sheet is up at once; the app starts behind it (a cold start
+      // with a big library takes a while, the screen must not look stuck).
+      setLang(navigator.language);
+      showShareSheet();
+      shareStarted = true;
       app.init().then(() => {
         startShareSheet();
-        shareStarted = true;
         void backend().call("ui_ready");
-      }).catch((e) => closeShareSheet(String(e)));
+      }).catch((e) => shareSheetFailed(String(e)));
       return;
     }
     if (mini) {

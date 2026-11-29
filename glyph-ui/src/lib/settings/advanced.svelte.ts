@@ -3,6 +3,8 @@
 // The switch lives on this device only (localStorage), off by default.
 import type { SettingsPage } from "../state.svelte";
 import { t } from "../i18n.svelte";
+import { slide, type TransitionConfig } from "svelte/transition";
+import { cubicOut } from "svelte/easing";
 
 const KEY = "glyph:settings-advanced";
 
@@ -12,9 +14,26 @@ function load(): boolean {
 
 export const adv = $state({ on: load() });
 
+// When the switch last flipped: only then do rows grow in / shrink out.
+let flippedAt = 0;
+
 export function setAdvanced(on: boolean) {
+  flippedAt = performance.now();
   adv.on = on;
   try { localStorage.setItem(KEY, on ? "1" : "0"); } catch { /* memory only */ }
+}
+
+/** What Advanced shows or hides grows in and shrinks out (height or width,
+ *  a little scale and a fade) instead of popping. Only right after the
+ *  switch flips: search filtering and opening a page stay instant. */
+export function advGrow(node: Element, { axis = "y" }: { axis?: "x" | "y" } = {}): TransitionConfig {
+  if (performance.now() - flippedAt > 400 || matchMedia("(prefers-reduced-motion: reduce)").matches) return { duration: 0 };
+  const s = slide(node, { duration: 240, easing: cubicOut, axis });
+  const origin = axis === "y" ? "left center" : "center";
+  return {
+    ...s,
+    css: (t, u) => `${s.css?.(t, u) ?? ""};opacity:${t};transform:scale(${0.94 + 0.06 * t});transform-origin:${origin}`,
+  };
 }
 
 /** Whole pages that only show with Advanced on. */

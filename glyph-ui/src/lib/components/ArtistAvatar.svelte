@@ -1,28 +1,34 @@
 <script lang="ts">
   // An artist's round picture: the photo (looked up in the background the
   // first time), else the cover of `track` (e.g. the song played from the
-  // artist) or a known song of theirs, else a user-round icon.
+  // artist) or a known song of theirs, else a user-round icon (or, with
+  // `initials`, the name's first letters on a flat colour made from the name).
   import Icon from "./Icon.svelte";
   import Cover from "./Cover.svelte";
   import { app } from "../state.svelte";
   import { artistTrack } from "../pages/lists/actions";
   import type { Track } from "../api/types";
 
-  let { name, size = 32, iconSize = Math.round(size * 0.45), track = null }: {
+  let { name, size = 32, iconSize = Math.round(size * 0.45), track = null, initials = false }: {
     name: string;
     size?: number;
     iconSize?: number;
     track?: Track | null;
+    initials?: boolean;
   } = $props();
 
   const photo = $derived(app.artistPhoto(name));
   const tr = $derived(photo ? null : (track ?? artistTrack(name)));
+  const letters = $derived(name.split(/\s+/).filter((w) => /\p{L}|\p{N}/u.test(w)).slice(0, 2).map((w) => [...w][0]).join("") || "?");
+  const hue = $derived([...name].reduce((h, c) => (h * 31 + c.codePointAt(0)!) % 360, 7));
 </script>
 
 {#if photo}
   <img class="av" src={photo} alt="" draggable="false" decoding="async" style:width="{size}px" style:height="{size}px" onerror={() => app.dropArtistPhoto(name)} />
 {:else if tr}
   <Cover track={tr} {size} round />
+{:else if initials}
+  <span class="none ini" style:width="{size}px" style:height="{size}px" style:font-size="{Math.round(size * 0.36)}px" style:background="hsl({hue} 32% 24%)">{letters}</span>
 {:else}
   <span class="none" style:width="{size}px" style:height="{size}px">
     <Icon name="user-round" size={iconSize} color="rgba(255,255,255,.55)" />
@@ -33,4 +39,5 @@
   .av, .none { border-radius: 50%; flex: none; }
   .av { object-fit: cover; display: block; }
   .none { display: grid; place-items: center; background: var(--card); }
+  .ini { font-weight: 600; color: rgba(255, 255, 255, .82); letter-spacing: .02em; }
 </style>

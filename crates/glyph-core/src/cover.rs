@@ -78,6 +78,12 @@ fn is_roughly_square(path: &Path) -> bool {
     }
 }
 
+/// The device has no network (Android reports it; elsewhere unknown = online)
+/// or the server is known to be down.
+fn device_offline() -> bool {
+    crate::connectivity::platform_online() == Some(false) || crate::outage::current().is_some()
+}
+
 pub const MAX_CACHE_BYTES: u64 = 500 * 1024 * 1024;
 /// Longest edge of a cached cover.
 pub const COVER_PX: u32 = 512;
@@ -205,6 +211,32 @@ impl CoverCache {
         Some(path)
     }
 
+    /// Any cover of the song on disk, also a non-square one (a YouTube
+    /// thumbnail). Used offline and for downloaded songs: a picture that is
+    /// there beats a better one that cannot be fetched.
+    pub fn cached_any(&self, track: &Track) -> Option<PathBuf> {
+        let path = self.path_for(&paths::hash_hex(&track_key(track)));
+        if !path.is_file() || cached_truncated(&path) {
+            return None;
+        }
+        touch(&path);
+        Some(path)
+    }
+
+    /// The cover on disk without the network, also a non-square one when it
+    /// will not be upgraded right now (offline, server busy, or already tried
+    /// this session). `None` = ask [`Self::get_with_meta`].
+    pub fn cached_now(&self, track: &Track) -> Option<PathBuf> {
+        if let Some(p) = self.cached(track) {
+            return Some(p);
+        }
+        let key = paths::hash_hex(&track_key(track));
+        let settled = device_offline()
+            || self.server_cooling_down()
+            || self.upgraded.lock().unwrap_or_else(|e| e.into_inner()).contains(&key);
+        if settled { self.cached_any(track) } else { None }
+    }
+
     fn note_rate_limit(&self, retry_after_s: Option<u64>, is_abuse_block: bool) {
         let default_s = if is_abuse_block { 900 } else { SERVER_RATE_LIMIT_DEFAULT_SECS };
         let secs = retry_after_s.unwrap_or(default_s).clamp(5, 900);
@@ -328,7 +360,9 @@ impl CoverCache {
                 return Ok(Some(CoverResult { path: self.finish(path), album: None, cover_url: None }));
             }
         }
-        if !transient {
+        // Offline every lookup fails: that is no real "no cover", so it is
+        // asked again once the network is back (not only after a restart).
+        if !transient && !device_offline() {
             self.misses.lock().unwrap().insert(key);
         }
         Ok(None)
@@ -1116,5 +1150,13 @@ mod tests {
         // A wide YouTube picture still goes through the full lookup (for an upgrade).
         save(64, 36);
         assert!(cache.cached(&song).is_none());
+        // ... but it is still there for offline use, and shown at once after
+        // this session already tried to upgrade it.
+        assert_eq!(cache.cached_any(&song), Some(path.clone()));
+        if crate::connectivity::platform_online() != Some(false) && crate::outage::current().is_none() {
+            assert!(cache.cached_now(&song).is_none());
+        }
+        assert!(cache.try_claim_upgrade(&paths::hash_hex(&track_key(&song))));
+        assert_eq!(cache.cached_now(&song), Some(path.clone()));
     }
 }
