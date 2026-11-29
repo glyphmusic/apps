@@ -159,13 +159,13 @@
 
 <style>
   .col { display: flex; flex-direction: column; }
-  .lead { padding: 0 2px 8px; font-size: 12.5px; color: rgba(255, 255, 255, .55); }
-  .lv { font-size: 13px; }
+  .lead { padding: 0 2px 8px; font-size: calc(12.5px * var(--k)); color: rgba(255, 255, 255, .55); }
+  .lv { font-size: calc(13px * var(--k)); }
   .evh { display: flex; align-items: center; gap: 10px; }
   .fl { flex: 1; }
   .clr { padding-top: 16px; }
-  .none { padding: 8px 2px; font-size: 12.5px; color: rgba(255, 255, 255, .5); }
-  .ev { font-size: 12.5px; }
+  .none { padding: 8px 2px; font-size: calc(12.5px * var(--k)); color: rgba(255, 255, 255, .5); }
+  .ev { font-size: calc(12.5px * var(--k)); }
   .kh { display: flex; align-items: center; gap: 6px; }
   .ki { margin-top: 16px; width: 18px; height: 18px; border-radius: 9px; display: grid; place-items: center; }
   .ki:hover { background: rgba(255, 255, 255, .08); }

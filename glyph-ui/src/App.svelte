@@ -404,7 +404,7 @@
   .root.resizing .main, .root.resizing .right, .root.resizing :global(nav.sb) { pointer-events: none; }
   /* Blur the background UI directly so WebView2 never drops backdrop-filter after transitions settle. */
   .root.dim { pointer-events: none; filter: blur(14px) saturate(1.1); }
-  .mini-err { margin: 0; padding: 10px 12px; border-radius: 12px; background: #141414; color: var(--text); font-size: 11px; }
+  .mini-err { margin: 0; padding: 10px 12px; border-radius: 12px; background: #141414; color: var(--text); font-size: calc(11px * var(--k)); }
   .tb-space { height: var(--titlebar-h); flex: none; }
   .body { flex: 1; min-height: 0; display: flex; gap: var(--gap); padding: 0 var(--gap); }
   .body.with-bar { margin-bottom: calc(-1 * var(--gap)); }
@@ -423,7 +423,7 @@
   .fatal { position: relative; z-index: 1; height: 100%; display: flex; flex-direction: column; }
   .ftb { flex: none; height: var(--titlebar-h); padding: 0 8px 0 18px; display: flex; align-items: center; gap: 4px; }
   .ftb.mac { padding-left: 84px; }
-  .ftb .logo { font-size: 15px; font-weight: 700; color: var(--accent); }
+  .ftb .logo { font-size: calc(15px * var(--k)); font-weight: 700; color: var(--accent); }
   .ftb .sp { flex: 1; }
   .ftb .wb { width: 34px; height: 28px; border-radius: 6px; display: grid; place-items: center; color: var(--dim); transition: background-color .12s, color .12s; }
   .ftb .wb:hover { background: rgba(255, 255, 255, .08); color: var(--text); }

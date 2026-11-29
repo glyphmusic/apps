@@ -14,5 +14,5 @@
 <style>
   .rn { display: flex; align-items: flex-start; gap: 8px; padding: 4px 0 12px; }
   .i { padding-top: 1px; display: flex; }
-  .tx { flex: 1; min-width: 0; font-size: 12px; line-height: 17px; color: rgba(255, 255, 255, .44); }
+  .tx { flex: 1; min-width: 0; font-size: calc(12px * var(--k)); line-height: 17px; color: rgba(255, 255, 255, .44); }
 </style>

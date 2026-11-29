@@ -232,7 +232,7 @@
 
 <style>
   .sel { position: relative; max-width: 100%; }
-  .btn { height: 34px; padding: 0 10px 0 12px; display: flex; align-items: center; gap: 8px; max-width: 100%; border-radius: 8px; background: #1e1e20; font-size: 13.5px; color: #fff; transition: background-color .12s ease-out; }
+  .btn { height: 34px; padding: 0 10px 0 12px; display: flex; align-items: center; gap: 8px; max-width: 100%; border-radius: 8px; background: #1e1e20; font-size: calc(13.5px * var(--k)); color: #fff; transition: background-color .12s ease-out; }
   .btn:hover, .btn.open { background: #2a2a2e; }
   .v { max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .list-wrap { position: fixed; z-index: 70; min-width: 240px; }
@@ -244,15 +244,15 @@
   .sub-box .list-in { max-height: min(340px, calc(100vh - 24px)); }
   .list-in { padding: 4px; display: flex; flex-direction: column; gap: 2px; }
   .sep { flex: none; height: 1px; margin: 4px 6px; background: rgba(255, 255, 255, .07); }
-  .opt { flex: none; width: 100%; height: 36px; padding: 0 10px; display: flex; align-items: center; justify-content: space-between; gap: 12px; border-radius: 7px; font-size: 13.5px; color: rgba(255, 255, 255, .7); transition: background-color .12s, color .12s; text-align: left; }
+  .opt { flex: none; width: 100%; height: 36px; padding: 0 10px; display: flex; align-items: center; justify-content: space-between; gap: 12px; border-radius: 7px; font-size: calc(13.5px * var(--k)); color: rgba(255, 255, 255, .7); transition: background-color .12s, color .12s; text-align: left; }
   .opt.rich { height: auto; min-height: 40px; padding: 5px 10px; }
   .opt.back { color: #fff; font-weight: 500; }
   .opt-l { flex: 1; min-width: 0; display: flex; align-items: center; gap: 9px; }
   .opt-r { flex: none; display: flex; align-items: center; gap: 6px; }
   .dot { width: 5px; height: 5px; border-radius: 50%; background: #fff; }
   .opt-tx { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
-  .opt-nm { font-size: 13px; color: inherit; font-weight: 500; }
-  .opt-sub { font-size: 11.5px; color: rgba(255, 255, 255, .5); }
+  .opt-nm { font-size: calc(13px * var(--k)); color: inherit; font-weight: 500; }
+  .opt-sub { font-size: calc(11.5px * var(--k)); color: rgba(255, 255, 255, .5); }
   .opt:hover { background: rgba(255, 255, 255, .05); color: #fff; }
   .opt.on { background: rgba(255, 255, 255, .08); color: #fff; }
 </style>

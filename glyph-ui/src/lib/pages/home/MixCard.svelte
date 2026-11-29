@@ -123,7 +123,7 @@
     border-radius: 999px;
     background: rgba(14, 14, 16, .82);
     color: rgba(255, 255, 255, .92);
-    font-size: 11.5px;
+    font-size: calc(11.5px * var(--k));
     font-weight: 500;
     display: inline-flex;
     align-items: center;

@@ -328,8 +328,8 @@
 
 <style>
   .col { display: flex; flex-direction: column; }
-  .pad { padding: 10px 0; font-size: 13px; color: rgba(255, 255, 255, .6); }
-  .nt { padding-top: 8px; font-size: 12.5px; color: var(--ok); }
+  .pad { padding: 10px 0; font-size: calc(13px * var(--k)); color: rgba(255, 255, 255, .6); }
+  .nt { padding-top: 8px; font-size: calc(12.5px * var(--k)); color: var(--ok); }
   .nt.warn { color: var(--warn); }
   .ret { display: flex; padding-top: 10px; }
   .sk { display: flex; flex-direction: column; gap: 10px; }
@@ -338,8 +338,8 @@
   .pr:hover .grip { opacity: 1; }
   .cv { flex: none; width: 40px; height: 40px; display: flex; }
   .tx { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
-  .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; font-weight: 500; color: #fff; }
-  .ct { font-size: 12.5px; color: rgba(255, 255, 255, .55); }
+  .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: calc(14px * var(--k)); font-weight: 500; color: #fff; }
+  .ct { font-size: calc(12.5px * var(--k)); color: rgba(255, 255, 255, .55); }
 
   .mini { border-radius: 12px; overflow: hidden; background: rgba(255, 255, 255, .035); transition: opacity .15s ease-out; }
   .mini.busy { opacity: .7; }
@@ -366,11 +366,11 @@
   .av-rm { position: absolute; right: -3px; bottom: -3px; z-index: 2; width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; background: #181818; box-shadow: 0 0 0 2px #101010; transition: background-color .12s ease-out; }
   .av-rm:hover { background: #262626; }
   .mini-who { flex: 1; min-width: 0; padding-bottom: 4px; display: flex; flex-direction: column; align-items: flex-start; gap: 3px; }
-  .mini-badge { font-size: 10.5px; color: rgba(255, 255, 255, .52); transition: color .12s; }
+  .mini-badge { font-size: calc(10.5px * var(--k)); color: rgba(255, 255, 255, .52); transition: color .12s; }
   .mini-badge:hover { color: rgba(255, 255, 255, .85); }
   .mini-handle-btn { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; border-radius: 6px; padding: 1px 4px; margin-left: -4px; transition: background-color .12s ease-out; }
   .mini-handle-btn:hover { background: rgba(255, 255, 255, .07); }
-  .mini-handle { font-size: 20px; line-height: 24px; font-weight: 700; color: #fff; }
+  .mini-handle { font-size: calc(20px * var(--k)); line-height: 24px; font-weight: 700; color: #fff; }
   .handle-pen { opacity: 0; display: inline-flex; transition: opacity .12s ease-out; }
   .mini-handle-btn:hover .handle-pen, .mini-handle-btn:focus-visible .handle-pen { opacity: 1; }
   .handle-edit { display: flex; align-items: center; gap: 6px; padding-top: 2px; }
@@ -384,8 +384,8 @@
   .sec-card.lift .sec-head { cursor: grabbing; }
   .sec-grip { display: inline-flex; opacity: .45; transition: opacity .12s; }
   .sec-head:hover .sec-grip { opacity: 1; }
-  .sec-title { font-size: 13px; font-weight: 600; color: #fff; }
-  .sec-sub { font-size: 12px; color: rgba(255, 255, 255, .48); }
+  .sec-title { font-size: calc(13px * var(--k)); font-weight: 600; color: #fff; }
+  .sec-sub { font-size: calc(12px * var(--k)); color: rgba(255, 255, 255, .48); }
   .sp { flex: 1; }
   .sec-body { padding-top: 8px; }
 </style>

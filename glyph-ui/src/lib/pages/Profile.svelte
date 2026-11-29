@@ -326,7 +326,7 @@
   .pic:hover .pen, .pen:focus-visible { opacity: 1; }
   .who { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
   .badge { font-size: var(--sm); font-weight: 500; line-height: 18px; color: rgba(255, 255, 255, .65); }
-  .handle { margin: 0; font-size: 36px; line-height: 40px; font-weight: 700; color: #fff; }
+  .handle { margin: 0; font-size: calc(36px * var(--k)); line-height: 40px; font-weight: 700; color: #fff; }
   .pname { font-size: var(--md); color: rgba(255, 255, 255, .7); }
   .act { flex: none; }
   .bio { font-size: var(--md); color: var(--dim); max-width: 640px; line-height: 1.4; }
@@ -355,7 +355,7 @@
   .name.mob .pic { width: 96px; height: 96px; }
   .name.mob .who { gap: 3px; }
   .name.mob .handle { font-size: clamp(22px, 6.5vw, 28px); line-height: 1.15; overflow-wrap: anywhere; }
-  .name.mob .pname { font-size: 14px; }
+  .name.mob .pname { font-size: calc(14px * var(--k)); }
   .mob-acts { position: relative; z-index: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
   .mob-acts :global(.btn) { height: 34px; padding: 0 18px; border-radius: 8px; font-weight: 600; }
 
@@ -367,7 +367,7 @@
   .art { width: 160px; height: 160px; border-radius: 8px; object-fit: cover; }
   .art.ph { background: rgba(255, 255, 255, .06); display: grid; place-items: center; }
   .pn { padding-top: 4px; font-size: var(--md); font-weight: 500; color: var(--text); }
-  .pc { font-size: 11px; color: var(--faint); }
+  .pc { font-size: calc(11px * var(--k)); color: var(--faint); }
   .artists { display: flex; flex-direction: column; gap: 6px; }
   .arow { display: flex; align-items: center; gap: 12px; height: 34px; padding: 0 10px; border-radius: 8px; transition: background-color .12s ease-out; }
   .arow:hover { background: rgba(255, 255, 255, .05); }

@@ -291,10 +291,10 @@
 
 <style>
   .col { display: flex; flex-direction: column; }
-  .pad { padding: 14px 0; font-size: 13px; }
+  .pad { padding: 14px 0; font-size: calc(13px * var(--k)); }
   .pad.dim { color: rgba(255, 255, 255, .6); }
   .stack { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; }
-  .nt { padding-top: 8px; font-size: 12.5px; }
+  .nt { padding-top: 8px; font-size: calc(12.5px * var(--k)); }
   .nt.warn, .warnc { color: var(--warn); }
   .nt.okc { color: var(--ok); }
   .fl { flex: 1; }
@@ -308,41 +308,41 @@
   .ways .pb { height: 40px; }
   .pb:hover { opacity: .88; }
   .form { width: 360px; max-width: 100%; display: flex; flex-direction: column; gap: 10px; }
-  .back { align-self: flex-start; display: inline-flex; align-items: center; gap: 6px; padding: 2px 0 4px; font-size: 12.5px; color: rgba(255, 255, 255, .55); transition: color .12s; }
+  .back { align-self: flex-start; display: inline-flex; align-items: center; gap: 6px; padding: 2px 0 4px; font-size: calc(12.5px * var(--k)); color: rgba(255, 255, 255, .55); transition: color .12s; }
   .back:hover { color: rgba(255, 255, 255, .92); }
   .pw-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
   .pw-row :global(.box) { min-width: 0; }
   @media (max-width: 420px) { .pw-row { grid-template-columns: 1fr; } }
   .form.tight { gap: 8px; }
-  .rules { font-size: 12px; color: rgba(255, 255, 255, .5); }
-  .fail { font-size: 12.5px; color: var(--warn); }
+  .rules { font-size: calc(12px * var(--k)); color: rgba(255, 255, 255, .5); }
+  .fail { font-size: calc(12.5px * var(--k)); color: var(--warn); }
   .fail.c { text-align: center; }
-  .or { width: 360px; max-width: 100%; padding: 14px 0; display: flex; align-items: center; gap: 10px; font-size: 12px; color: rgba(255, 255, 255, .45); }
+  .or { width: 360px; max-width: 100%; padding: 14px 0; display: flex; align-items: center; gap: 10px; font-size: calc(12px * var(--k)); color: rgba(255, 255, 255, .45); }
   .ln { flex: 1; height: 1px; background: rgba(255, 255, 255, .08); }
-  .sm { text-align: center; font-size: 12px; color: rgba(255, 255, 255, .5); }
-  .lnk { padding-top: 14px; font-size: 12.5px; color: rgba(255, 255, 255, .5); transition: color .12s; }
+  .sm { text-align: center; font-size: calc(12px * var(--k)); color: rgba(255, 255, 255, .5); }
+  .lnk { padding-top: 14px; font-size: calc(12.5px * var(--k)); color: rgba(255, 255, 255, .5); transition: color .12s; }
   .lnk.c { padding-top: 10px; text-align: center; }
   .lnk:hover { color: rgba(255, 255, 255, .9); }
-  .warnbox { padding: 12px; border-radius: 8px; background: color-mix(in srgb, var(--warn) 12%, transparent); font-size: 12.5px; color: var(--warn); }
+  .warnbox { padding: 12px; border-radius: 8px; background: color-mix(in srgb, var(--warn) 12%, transparent); font-size: calc(12.5px * var(--k)); color: var(--warn); }
   .wb { padding-top: 4px; display: flex; gap: 8px; }
   .wait { width: 420px; max-width: 100%; display: flex; flex-direction: column; }
-  .wt { font-size: 13px; color: rgba(255, 255, 255, .75); }
-  .codebox { margin: 8px 0; padding: 14px 0; display: flex; justify-content: center; border-radius: 8px; border: 1px dashed rgba(255, 255, 255, .25); font-size: 24px; color: #fff; }
-  .hint { font-size: 12.5px; color: rgba(255, 255, 255, .55); }
+  .wt { font-size: calc(13px * var(--k)); color: rgba(255, 255, 255, .75); }
+  .codebox { margin: 8px 0; padding: 14px 0; display: flex; justify-content: center; border-radius: 8px; border: 1px dashed rgba(255, 255, 255, .25); font-size: calc(24px * var(--k)); color: #fff; }
+  .hint { font-size: calc(12.5px * var(--k)); color: rgba(255, 255, 255, .55); }
   .hint.warnc { padding-top: 8px; color: var(--warn); }
   .wf { padding-top: 12px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-  .ret { display: flex; align-items: center; gap: 12px; padding: 14px 0; font-size: 13px; }
-  .dim12 { font-size: 12.5px; color: rgba(255, 255, 255, .5); }
-  .dim13 { font-size: 13px; color: rgba(255, 255, 255, .55); }
-  .ok13 { font-size: 13px; color: var(--ok); }
-  .priv { padding-top: 14px; font-size: 12px; color: rgba(255, 255, 255, .4); }
+  .ret { display: flex; align-items: center; gap: 12px; padding: 14px 0; font-size: calc(13px * var(--k)); }
+  .dim12 { font-size: calc(12.5px * var(--k)); color: rgba(255, 255, 255, .5); }
+  .dim13 { font-size: calc(13px * var(--k)); color: rgba(255, 255, 255, .55); }
+  .ok13 { font-size: calc(13px * var(--k)); color: var(--ok); }
+  .priv { padding-top: 14px; font-size: calc(12px * var(--k)); color: rgba(255, 255, 255, .4); }
   .rc { display: flex; flex-direction: column; }
-  .rcc { flex-direction: column; align-items: center; gap: 4px; font-size: 22px; color: rgba(255, 255, 255, .55); transition: background-color .12s; }
+  .rcc { flex-direction: column; align-items: center; gap: 4px; font-size: calc(22px * var(--k)); color: rgba(255, 255, 255, .55); transition: background-color .12s; }
   .rcc:not(.shown):hover { background: rgba(255, 255, 255, .03); }
   .rcc.shown { color: #fff; cursor: default; }
-  .rcs { font-family: var(--font); font-size: 12px; color: rgba(255, 255, 255, .5); }
+  .rcs { font-family: var(--font); font-size: calc(12px * var(--k)); color: rgba(255, 255, 255, .5); }
   .rcf { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-  .once { flex: 1 1 200px; font-size: 12.5px; color: var(--warn); }
+  .once { flex: 1 1 200px; font-size: calc(12.5px * var(--k)); color: var(--warn); }
   .dicon { width: 40px; height: 40px; border-radius: 8px; background: rgba(255, 255, 255, .04); display: grid; place-items: center; }
   .dicon.cur { background: color-mix(in srgb, var(--accent) 14%, transparent); }
   .dvh { display: flex; align-items: center; gap: 10px; }

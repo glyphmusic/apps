@@ -161,6 +161,7 @@
 "update.up_to_date" = "Güncel · v{v}"
 "update.skipped" = "Son denetim 24 saatten kısa süre önce"
 "update.badge" = "Güncelleme v{v} mevcut"
+"update.tap" = "Güncellemek için dokun"
 "update.install" = "Yükle"
 "update.restart" = "Yeniden başlat"
 "update.android_confirm" = "Güncelleme indirildi – Android yükleyicisinde onayla"

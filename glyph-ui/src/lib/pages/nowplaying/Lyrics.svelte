@@ -215,14 +215,14 @@
   .frame { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
   .frame.synced { -webkit-mask-image: linear-gradient(transparent, #000 96px, #000 calc(100% - 96px), transparent); mask-image: linear-gradient(transparent, #000 96px, #000 calc(100% - 96px), transparent); }
   .frame.centered { align-items: center; }
-  .line { flex: none; width: 100%; padding: 10px 0; cursor: pointer; font-weight: 700; font-size: 28px; line-height: 38px; contain: layout style; color: rgba(var(--ink), var(--a)); transition: color .32s ease-out, font-size .28s ease-out, line-height .28s ease-out, padding .28s ease-out; }
-  .line.compact { font-size: 24px; line-height: 32px; }
+  .line { flex: none; width: 100%; padding: 10px 0; cursor: pointer; font-weight: 700; font-size: calc(28px * var(--k)); line-height: 38px; contain: layout style; color: rgba(var(--ink), var(--a)); transition: color .32s ease-out, font-size .28s ease-out, line-height .28s ease-out, padding .28s ease-out; }
+  .line.compact { font-size: calc(24px * var(--k)); line-height: 32px; }
   .centered .line { text-align: center; }
   .line:not(.on):hover { color: rgba(var(--ink), .8); }
-  .line.on { padding: 12px 0; font-size: 36px; line-height: 47px; }
-  .line.on.compact { font-size: 28px; line-height: 37px; }
+  .line.on { padding: 12px 0; font-size: calc(36px * var(--k)); line-height: 47px; }
+  .line.on.compact { font-size: calc(28px * var(--k)); line-height: 37px; }
   .sweep { color: transparent; -webkit-background-clip: text; background-clip: text; background-image: linear-gradient(90deg, rgb(var(--ink)) 0, rgb(var(--ink)) calc(var(--p) * 1% - var(--e) * 1%), rgba(var(--ink), var(--rest)) calc(var(--p) * 1% + var(--e) * 1%), rgba(var(--ink), var(--rest)) 100%); }
-  .plain { display: flex; flex-direction: column; gap: 8px; font-size: 18px; color: var(--dim); }
+  .plain { display: flex; flex-direction: column; gap: 8px; font-size: calc(18px * var(--k)); color: var(--dim); }
   .plain.centered { align-items: center; text-align: center; }
   .sk { padding-top: 24px; display: flex; flex-direction: column; gap: 26px; }
   .none { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding-top: 0; }

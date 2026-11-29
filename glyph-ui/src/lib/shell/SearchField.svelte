@@ -299,10 +299,10 @@
   .clr:hover { background: rgba(255, 255, 255, .24); }
   .clr:active { transform: scale(.92); }
   .sf.wide .clr { width: 26px; height: 26px; }
-  .kbd { flex: none; height: 20px; padding: 0 6px; display: flex; align-items: center; border-radius: 4px; background: rgba(255, 255, 255, .08); font-size: 11px; color: rgba(255, 255, 255, .55); }
+  .kbd { flex: none; height: 20px; padding: 0 6px; display: flex; align-items: center; border-radius: 4px; background: rgba(255, 255, 255, .08); font-size: calc(11px * var(--k)); color: rgba(255, 255, 255, .55); }
   .dd { position: absolute; top: 38px; left: 0; right: 0; border-radius: 10px; background: #18181b; box-shadow: 0 14px 36px rgba(0, 0, 0, .55); overflow: hidden; z-index: 50; cursor: default; animation: rise-in .14s ease-out; }
   .dd-in { max-height: 440px; padding: 8px; display: flex; flex-direction: column; gap: 2px; }
-  .dh { padding: 4px 8px 6px; font-size: 11.5px; font-weight: 600; color: rgba(255, 255, 255, .45); }
+  .dh { padding: 4px 8px 6px; font-size: calc(11.5px * var(--k)); font-weight: 600; color: rgba(255, 255, 255, .45); }
   .it { display: flex; align-items: center; gap: 11px; padding: 6px 8px; border-radius: 7px; cursor: pointer; transition: background-color .1s; }
   .it:hover, .it.hi { background: rgba(255, 255, 255, .09); }
   .art { position: relative; flex: none; display: grid; place-items: center; }
@@ -313,7 +313,7 @@
   .tx { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
   .t { font-size: var(--md); font-weight: 500; color: #fff; }
   .s { font-size: var(--xs); color: rgba(255, 255, 255, .58); }
-  .tag { flex: none; padding: 2px 7px; border-radius: 5px; background: rgba(255, 255, 255, .06); font-size: 11px; color: rgba(255, 255, 255, .52); }
+  .tag { flex: none; padding: 2px 7px; border-radius: 5px; background: rgba(255, 255, 255, .06); font-size: calc(11px * var(--k)); color: rgba(255, 255, 255, .52); }
   .dsep { height: 1px; margin: 4px 6px; background: rgba(255, 255, 255, .07); }
   .x { flex: none; width: 28px; height: 28px; border-radius: 6px; display: grid; place-items: center; opacity: 0; visibility: hidden; transition: opacity .12s; }
   .it:hover .x, .it.hi .x { opacity: 1; visibility: visible; }

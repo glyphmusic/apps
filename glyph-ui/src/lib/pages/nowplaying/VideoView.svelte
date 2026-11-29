@@ -238,7 +238,7 @@
   }
   .vmeta { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
   .vtitle-row { display: flex; align-items: center; gap: 8px; min-width: 0; }
-  .vtitle { font-size: 16px; font-weight: 600; color: var(--text); min-width: 0; }
+  .vtitle { font-size: calc(16px * var(--k)); font-weight: 600; color: var(--text); min-width: 0; }
   .kpill {
     flex: none;
     height: 20px;
@@ -246,16 +246,16 @@
     border-radius: 5px;
     background: #222227;
     color: var(--dim);
-    font-size: 11px;
+    font-size: calc(11px * var(--k));
     font-weight: 600;
     display: inline-flex;
     align-items: center;
   }
-  .vsub { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: 13px; color: var(--dim); }
+  .vsub { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: calc(13px * var(--k)); color: var(--dim); }
   .artist:hover { color: var(--text); text-decoration: underline; }
   .dot { color: var(--faint); flex: none; }
   .chan { min-width: 0; }
-  .note { color: var(--accent); font-size: 12px; min-width: 0; }
+  .note { color: var(--accent); font-size: calc(12px * var(--k)); min-width: 0; }
 
   .vacts { flex: none; display: flex; align-items: center; gap: 8px; }
   .flat-btn {
@@ -267,7 +267,7 @@
     border-radius: 8px;
     background: #1a1a1e;
     color: var(--dim);
-    font-size: 12.5px;
+    font-size: calc(12.5px * var(--k));
     font-weight: 500;
     transition: background-color .14s ease-out, color .14s ease-out;
   }
@@ -293,14 +293,14 @@
     gap: 8px;
     padding: 12px 10px 8px 14px;
   }
-  .ptitle { font-size: 14px; font-weight: 600; color: var(--text); }
+  .ptitle { font-size: calc(14px * var(--k)); font-weight: 600; color: var(--text); }
   .pcnt {
     height: 20px;
     padding: 0 7px;
     border-radius: 99px;
     background: #222227;
     color: var(--dim);
-    font-size: 11px;
+    font-size: calc(11px * var(--k));
     display: inline-flex;
     align-items: center;
     margin-right: auto;
@@ -327,7 +327,7 @@
     border: none;
     outline: none;
     color: var(--text);
-    font-size: 13px;
+    font-size: calc(13px * var(--k));
   }
   .psearch input::placeholder { color: var(--faint); }
   .sic { display: grid; place-items: center; flex: none; }
@@ -354,7 +354,7 @@
     border-radius: 7px;
     background: #1c1c21;
     color: var(--dim);
-    font-size: 12px;
+    font-size: calc(12px * var(--k));
     font-weight: 500;
     transition: background-color .14s ease-out, color .14s ease-out;
   }
@@ -402,7 +402,7 @@
     border-radius: 4px;
     background: rgba(8, 8, 10, .86);
     color: #fff;
-    font-size: 10.5px;
+    font-size: calc(10.5px * var(--k));
     line-height: 1.3;
   }
   .now-dot {
@@ -427,7 +427,7 @@
     padding-top: 1px;
   }
   .vrow-title {
-    font-size: 12.5px;
+    font-size: calc(12.5px * var(--k));
     font-weight: 500;
     line-height: 1.3;
     color: var(--text);
@@ -439,14 +439,14 @@
   }
   .vrow.active .vrow-title { color: var(--accent); font-weight: 600; }
   .vrow-meta { display: flex; align-items: center; gap: 6px; min-width: 0; }
-  .vrow-ch { font-size: 11.5px; color: var(--dim); min-width: 0; }
+  .vrow-ch { font-size: calc(11.5px * var(--k)); color: var(--dim); min-width: 0; }
   .vrow-kind {
     flex: none;
     padding: 1px 6px;
     border-radius: 4px;
     background: #1e1e23;
     color: var(--dim);
-    font-size: 10.5px;
+    font-size: calc(10.5px * var(--k));
     font-weight: 500;
   }
   .vrow.active .vrow-kind { background: rgba(255, 255, 255, .1); color: var(--text); }
@@ -459,8 +459,8 @@
     gap: 6px;
     text-align: center;
   }
-  .pe-t { font-size: 13.5px; font-weight: 600; color: var(--text); margin-top: 4px; }
-  .pe-s { font-size: 12px; color: var(--dim); }
+  .pe-t { font-size: calc(13.5px * var(--k)); font-weight: 600; color: var(--text); margin-top: 4px; }
+  .pe-s { font-size: calc(12px * var(--k)); color: var(--dim); }
 
   @media (max-width: 980px) {
     .vwrap { flex-direction: column; overflow-y: auto; }

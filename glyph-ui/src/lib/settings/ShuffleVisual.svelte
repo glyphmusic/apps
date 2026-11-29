@@ -86,9 +86,9 @@
   .opt.on .bar { background: rgba(255, 255, 255, .42); }
 
   .meta { display: flex; flex-direction: column; gap: 2px; }
-  .lbl { font-size: 13px; font-weight: 500; color: rgba(255, 255, 255, .78); }
+  .lbl { font-size: calc(13px * var(--k)); font-weight: 500; color: rgba(255, 255, 255, .78); }
   .opt.on .lbl { color: #fff; font-weight: 600; }
-  .hint { font-size: 11.5px; color: rgba(255, 255, 255, .48); }
+  .hint { font-size: calc(11.5px * var(--k)); color: rgba(255, 255, 255, .48); }
   .opt.on .hint { color: rgba(255, 255, 255, .68); }
 
   @media (max-width: 480px) {

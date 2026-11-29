@@ -155,8 +155,8 @@
   .only .col { width: 100%; max-width: 820px; height: 100%; display: flex; }
   .left { flex: none; width: 380px; display: flex; flex-direction: column; align-items: center; gap: 16px; }
   .meta { display: flex; flex-direction: column; align-items: center; gap: 4px; max-width: 100%; }
-  .title { font-size: 16px; font-weight: 600; max-width: 100%; display: flex; justify-content: center; }
-  .title.zen { font-size: 20px; }
+  .title { font-size: calc(16px * var(--k)); font-weight: 600; max-width: 100%; display: flex; justify-content: center; }
+  .title.zen { font-size: calc(20px * var(--k)); }
   .by { display: flex; align-items: center; gap: 6px; min-width: 0; max-width: 100%; font-size: var(--md); color: var(--dim); }
   .artist:hover { color: var(--text); text-decoration: underline; }
   .pv { flex: none; font-size: var(--xs); color: var(--warn); }

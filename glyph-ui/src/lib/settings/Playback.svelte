@@ -122,7 +122,7 @@
 {/if}
 
 <style>
-  .val { width: 36px; text-align: right; font-size: 13px; color: rgba(255, 255, 255, .75); }
+  .val { width: 36px; text-align: right; font-size: calc(13px * var(--k)); color: rgba(255, 255, 255, .75); }
   .gap { height: 14px; }
   .dim { opacity: .45; transition: opacity .2s ease-out; }
 </style>

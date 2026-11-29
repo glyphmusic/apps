@@ -16,5 +16,5 @@
 
 <style>
   .bs { display: flex; flex: none; gap: 2px; }
-  .b { padding: 0 4px; border-radius: 3px; font-size: 10px; font-weight: 600; line-height: 15px; color: var(--dim); background: rgba(255, 255, 255, .07); }
+  .b { padding: 0 4px; border-radius: 3px; font-size: calc(10px * var(--k)); font-weight: 600; line-height: 15px; color: var(--dim); background: rgba(255, 255, 255, .07); }
 </style>

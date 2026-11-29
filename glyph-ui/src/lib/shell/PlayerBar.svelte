@@ -163,7 +163,7 @@
   .play i:hover { opacity: .88; }
   .play:global(.pressing) i { animation: press .25s var(--ease); }
   .seekrow { display: flex; align-items: center; gap: 8px; }
-  .tm { flex: none; width: 38px; font-size: 11px; color: var(--faint); }
+  .tm { flex: none; width: 38px; font-size: calc(11px * var(--k)); color: var(--faint); }
   .tm.r { text-align: right; }
   .seek { position: relative; }
   .loop { position: absolute; top: 0; bottom: 0; background: rgba(var(--accent-rgb, 255, 95, 210), .25); pointer-events: none; }

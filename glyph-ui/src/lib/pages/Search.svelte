@@ -441,7 +441,7 @@
   .sl-fill:hover { background: rgba(255, 255, 255, .08); }
   .sl-fill:active { background: rgba(255, 255, 255, .14); }
   :global(html.compact) .sl-row { height: 44px; padding: 0 4px; }
-  :global(html.compact) .sl-tx { font-size: 14.5px; }
+  :global(html.compact) .sl-tx { font-size: calc(14.5px * var(--k)); }
   :global(html.compact) .sl-fill { width: 38px; height: 38px; }
   .list, .skel { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
   .skel { padding-top: 8px; }

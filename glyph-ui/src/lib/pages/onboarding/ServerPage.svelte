@@ -81,12 +81,12 @@
   .opt.on .line { background: color-mix(in srgb, var(--accent) 55%, transparent); }
   .rec {
     position: absolute; left: 8px; top: 6px; padding: 1px 6px; border-radius: 4px;
-    font-size: 10px; font-weight: 600; color: #000; background: var(--accent);
+    font-size: calc(10px * var(--k)); font-weight: 600; color: #000; background: var(--accent);
   }
   .meta { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-  .lbl { font-size: 13px; font-weight: 500; color: rgba(255, 255, 255, .78); }
+  .lbl { font-size: calc(13px * var(--k)); font-weight: 500; color: rgba(255, 255, 255, .78); }
   .opt.on .lbl { color: #fff; font-weight: 600; }
-  .hint { font-size: 11.5px; line-height: 15px; color: rgba(255, 255, 255, .48); }
+  .hint { font-size: calc(11.5px * var(--k)); line-height: 15px; color: rgba(255, 255, 255, .48); }
   .opt.on .hint { color: rgba(255, 255, 255, .68); }
-  .later { display: flex; align-items: center; gap: 6px; font-size: 12px; color: rgba(255, 255, 255, .55); text-align: center; }
+  .later { display: flex; align-items: center; gap: 6px; font-size: calc(12px * var(--k)); color: rgba(255, 255, 255, .55); text-align: center; }
 </style>

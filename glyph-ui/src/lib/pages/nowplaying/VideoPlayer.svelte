@@ -849,7 +849,7 @@
     background: rgba(0, 0, 0, .35);
     pointer-events: none;
   }
-  .state-txt { font-size: 13px; color: var(--dim); }
+  .state-txt { font-size: calc(13px * var(--k)); color: var(--dim); }
   .spin {
     width: 24px;
     height: 24px;
@@ -880,8 +880,8 @@
     place-items: center;
   }
   .err-copy { display: flex; flex-direction: column; gap: 4px; }
-  .err-t { font-size: 14px; font-weight: 600; color: var(--text); }
-  .err-s { font-size: 12.5px; color: var(--dim); line-height: 1.4; }
+  .err-t { font-size: calc(14px * var(--k)); font-weight: 600; color: var(--text); }
+  .err-s { font-size: calc(12.5px * var(--k)); color: var(--dim); line-height: 1.4; }
   .retry {
     display: inline-flex;
     align-items: center;
@@ -891,7 +891,7 @@
     border-radius: 8px;
     background: #26262b;
     color: var(--text);
-    font-size: 12.5px;
+    font-size: calc(12.5px * var(--k));
     font-weight: 500;
     transition: background-color .14s ease-out;
   }
@@ -925,12 +925,12 @@
     border-radius: 6px;
     background: rgba(255, 255, 255, .14);
     color: #fff;
-    font-size: 11px;
+    font-size: calc(11px * var(--k));
     font-weight: 600;
     display: inline-flex;
     align-items: center;
   }
-  .ov-title { font-size: 12.5px; font-weight: 500; color: rgba(255, 255, 255, .92); min-width: 0; }
+  .ov-title { font-size: calc(12.5px * var(--k)); font-weight: 500; color: rgba(255, 255, 255, .92); min-width: 0; }
   .ov-top-acts { flex: none; display: flex; align-items: center; gap: 6px; }
   .pill-btn {
     display: inline-flex;
@@ -941,7 +941,7 @@
     border-radius: 7px;
     background: rgba(22, 22, 26, .88);
     color: #fff;
-    font-size: 12px;
+    font-size: calc(12px * var(--k));
     font-weight: 500;
     transition: background-color .14s ease-out;
   }
@@ -988,7 +988,7 @@
   .cbtn:hover { background: rgba(255, 255, 255, .14); }
   .cbtn:active { transform: scale(.93); }
 
-  .time { font-size: 11.5px; color: rgba(255, 255, 255, .76); margin-left: 4px; white-space: nowrap; }
+  .time { font-size: calc(11.5px * var(--k)); color: rgba(255, 255, 255, .76); margin-left: 4px; white-space: nowrap; }
   .vol-bar { display: flex; align-items: center; margin-right: 4px; }
 
   .q-wrap { position: relative; }
@@ -998,7 +998,7 @@
     border-radius: 6px;
     background: rgba(255, 255, 255, .12);
     color: #fff;
-    font-size: 11.5px;
+    font-size: calc(11.5px * var(--k));
     font-weight: 600;
     transition: background-color .14s ease-out;
   }
@@ -1024,7 +1024,7 @@
     height: 28px;
     padding: 0 10px;
     border-radius: 6px;
-    font-size: 12px;
+    font-size: calc(12px * var(--k));
     color: var(--dim);
     text-align: left;
   }

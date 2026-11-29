@@ -23,7 +23,7 @@
   .rc { flex: none; padding: 8px; border-radius: 10px; display: flex; flex-direction: column; gap: 4px; transition: background-color .12s ease-out; }
   .rc:hover { background: rgba(255, 255, 255, .05); }
   .tl { padding-top: 4px; font-size: var(--md); font-weight: 500; color: var(--text); }
-  .lb { font-size: 11px; color: var(--faint); }
+  .lb { font-size: calc(11px * var(--k)); color: var(--faint); }
   /* fluid: fills a grid cell (phones: two per row). */
   .rc.fluid { min-width: 0; }
   .rc.fluid :global(.cv) { width: 100% !important; height: auto !important; aspect-ratio: 1; }

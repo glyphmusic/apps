@@ -121,7 +121,7 @@
   .tb { position: relative; flex: none; height: var(--titlebar-h); width: 100%; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 420px) minmax(0, 1fr); align-items: center; gap: 12px; padding: 0 8px 0 18px; z-index: 20; }
   .tb.mac { padding-left: 84px; }
   .left { justify-self: start; display: flex; align-items: center; gap: 14px; min-width: 0; }
-  .logo { font-size: 15px; font-weight: 700; color: var(--accent); }
+  .logo { font-size: calc(15px * var(--k)); font-weight: 700; color: var(--accent); }
   .nav { display: flex; align-items: center; gap: 2px; }
   .nb { width: 28px; height: 28px; display: grid; place-items: center; border-radius: 7px; color: var(--text); opacity: .82; transition: background-color .12s ease-out, opacity .12s ease-out, transform .12s ease-out; }
   .nb:hover:not(:disabled) { background: var(--hover); opacity: 1; }

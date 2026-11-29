@@ -90,8 +90,8 @@
   }
   .head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
   .htx { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
-  .title { font-size: 18px; font-weight: 700; color: var(--text); }
-  .sub { font-size: 13px; color: var(--dim); }
+  .title { font-size: calc(18px * var(--k)); font-weight: 700; color: var(--text); }
+  .sub { font-size: calc(13px * var(--k)); color: var(--dim); }
   .xbtn { width: 30px; height: 30px; border-radius: 8px; display: grid; place-items: center; flex: none; }
   .xbtn:hover { background: rgba(255, 255, 255, .08); }
   .stage {

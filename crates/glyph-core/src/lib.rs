@@ -1322,7 +1322,10 @@ impl Backend {
 
     /// Run network probes on the backend's runtime, never GPUI's executor.
     pub async fn internet_available(&self) -> bool {
-        if let Some(online) = connectivity::platform_online() { return online; }
+        // Android can say "no network" and then miss telling us it is back
+        // (e.g. the app was blocked in the background): when it says offline,
+        // look for ourselves.
+        if connectivity::platform_online() == Some(true) { return true; }
         self.spawn(async { outage::internet_up().await }).await.unwrap_or(true)
     }
 

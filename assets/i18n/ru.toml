@@ -173,6 +173,7 @@
 "update.up_to_date" = "Актуальная версия · v{v}"
 "update.skipped" = "Последняя проверка была меньше 24 ч назад"
 "update.badge" = "Доступно обновление v{v}"
+"update.tap" = "Нажми, чтобы обновить"
 "update.install" = "Установить"
 "update.restart" = "Перезапустить"
 "update.android_confirm" = "Обновление загружено – подтвердите его в установщике Android"

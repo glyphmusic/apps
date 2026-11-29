@@ -72,17 +72,17 @@
   .lv.settle { transition: transform .24s var(--ease), border-radius .22s var(--ease); }
   .hd { flex: none; height: 52px; padding: 0 4px; display: flex; align-items: center; gap: 4px; touch-action: none; }
   .c { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; }
-  .c b { max-width: 100%; font-size: 14px; color: #fff; }
-  .c span { max-width: 100%; font-size: 12.5px; color: rgba(255, 255, 255, .7); }
+  .c b { max-width: 100%; font-size: calc(14px * var(--k)); color: #fff; }
+  .c span { max-width: 100%; font-size: calc(12.5px * var(--k)); color: rgba(255, 255, 255, .7); }
   .sp { width: 40px; flex: none; }
   .lines { flex: 1; min-height: 0; padding: 12px 20px 40vh; display: flex; flex-direction: column; gap: 14px; }
-  .l { font-size: 24px; line-height: 1.25; font-weight: 700; color: rgba(255, 255, 255, .45); text-align: left; transition: color .3s; }
+  .l { font-size: calc(24px * var(--k)); line-height: 1.25; font-weight: 700; color: rgba(255, 255, 255, .45); text-align: left; transition: color .3s; }
   .l.past { color: rgba(255, 255, 255, .7); }
   .l.on { color: #fff; }
   .sk { height: 24px; }
   .none { color: rgba(255, 255, 255, .7); }
   .ctl { flex: none; padding: 8px 24px 0; display: flex; flex-direction: column; gap: 6px; }
-  .times { display: flex; justify-content: space-between; font-size: 11.5px; color: rgba(255, 255, 255, .6); }
+  .times { display: flex; justify-content: space-between; font-size: calc(11.5px * var(--k)); color: rgba(255, 255, 255, .6); }
   .tr { display: flex; align-items: center; justify-content: center; gap: 28px; }
   .play { width: 56px; height: 56px; border-radius: 50%; background: #fff; display: grid; place-items: center; }
 </style>

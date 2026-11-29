@@ -287,7 +287,7 @@
 
 <style>
   .pad { display: flex; flex-direction: column; padding-bottom: 12px; }
-  .sec { padding: 14px 16px 6px; font-size: 11.5px; font-weight: 600; color: rgba(255, 255, 255, .45); }
+  .sec { padding: 14px 16px 6px; font-size: calc(11.5px * var(--k)); font-weight: 600; color: rgba(255, 255, 255, .45); }
   .note { font-size: var(--xs); color: var(--dim); line-height: 1.4; }
   .err { margin: 8px 16px 0; color: var(--warn); }
   .b { font-size: var(--xs); color: var(--dim); }
@@ -327,7 +327,7 @@
   .qrwrap { display: flex; justify-content: center; }
   .qr { flex: none; padding: 10px; border-radius: 10px; background: #fff; display: block; line-height: 0; animation: fade-in .3s ease-out both; }
   .invmeta { display: flex; flex-direction: column; gap: 4px; align-items: center; }
-  .code { font-size: 22px; font-weight: 700; letter-spacing: .08em; color: var(--text); }
+  .code { font-size: calc(22px * var(--k)); font-weight: 700; letter-spacing: .08em; color: var(--text); }
   .hint { font-size: var(--xs); color: var(--faint); }
   .invacts { width: 100%; display: flex; gap: 8px; }
 
@@ -335,14 +335,14 @@
   .sgrp { margin: 0 12px; padding: 4px 12px; display: flex; flex-direction: column; }
   .srow { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 0; }
   .srow.sep, .p.sep, .q.sep, .f.sep { border-top: 1px solid rgba(255, 255, 255, .06); }
-  .slab { font-size: 13px; font-weight: 500; color: rgba(255, 255, 255, .88); min-width: 0; }
+  .slab { font-size: calc(13px * var(--k)); font-weight: 500; color: rgba(255, 255, 255, .88); min-width: 0; }
   .lnote { padding: 0 0 8px; font-size: var(--xs); color: var(--dim); line-height: 1.35; }
 
   /* guest now playing card */
   .now { margin: 8px 12px 2px; padding: 10px; display: flex; flex-direction: column; gap: 8px; }
   .nr { display: flex; align-items: center; gap: 10px; }
   .bar { display: flex; align-items: center; gap: 8px; }
-  .tm { font-size: 10px; color: var(--faint); }
+  .tm { font-size: calc(10px * var(--k)); color: var(--faint); }
   .tr { flex: 1; height: 3px; border-radius: 2px; background: var(--active); overflow: hidden; }
   .fi { display: block; height: 100%; border-radius: 2px; background: var(--dim); transition: width .25s linear; }
   .chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
@@ -354,7 +354,7 @@
   .rpill:hover { background: rgba(255, 255, 255, .09); }
   .rpill:hover .remoji { transform: scale(1.14); }
   .rpill:active { transform: scale(.93); }
-  .remoji { font-size: 16px; line-height: 1; transition: transform .12s; }
+  .remoji { font-size: calc(16px * var(--k)); line-height: 1; transition: transform .12s; }
 
   .list { margin: 0 12px; padding: 4px 8px; display: flex; flex-direction: column; }
   .emptyc { margin: 0 12px; padding: 12px; font-size: var(--sm); color: var(--dim); }
@@ -368,5 +368,5 @@
   .vn { width: 14px; font-size: var(--xs); color: var(--dim); }
   .f { display: flex; align-items: center; gap: 8px; min-height: 28px; padding: 4px 0; }
   .ft { flex: 1; min-width: 0; font-size: var(--xs); color: var(--dim); }
-  .fa { flex: none; font-size: 10px; color: var(--faint); }
+  .fa { flex: none; font-size: calc(10px * var(--k)); color: var(--faint); }
 </style>

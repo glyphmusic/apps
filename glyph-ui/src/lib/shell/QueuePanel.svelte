@@ -217,7 +217,7 @@
   .qp { width: 100%; height: 100%; display: flex; flex-direction: column; background: rgba(12, 12, 12, .94); border-radius: 12px; overflow: hidden; }
   .head { flex: none; display: flex; align-items: center; padding: 16px 10px 8px 16px; }
   .ttl { flex: 1; font-size: var(--lg); font-weight: 600; color: #fff; }
-  .lbl { flex: none; padding: 10px 16px 6px; font-size: 11.5px; font-weight: 600; color: rgba(255, 255, 255, .45); }
+  .lbl { flex: none; padding: 10px 16px 6px; font-size: calc(11.5px * var(--k)); font-weight: 600; color: rgba(255, 255, 255, .45); }
   .card { border-radius: 10px; background: rgba(255, 255, 255, .035); }
   .now { flex: none; margin: 0 12px 4px; padding: 10px; display: flex; align-items: center; gap: 12px; }
   .nt { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
@@ -225,14 +225,14 @@
   .n2 { font-size: var(--sm); color: var(--dim); }
   .list { display: flex; flex-direction: column; min-height: 100%; }
   .es { padding: 8px 14px; }
-  .sec { flex: none; padding: 12px 4px 6px; display: flex; align-items: center; font-size: 11.5px; font-weight: 600; color: rgba(255, 255, 255, .45); }
+  .sec { flex: none; padding: 12px 4px 6px; display: flex; align-items: center; font-size: calc(11.5px * var(--k)); font-weight: 600; color: rgba(255, 255, 255, .45); }
   .grp { padding: 4px; display: flex; flex-direction: column; }
   .qitem { content-visibility: auto; contain-intrinsic-size: auto 44px; }
   .qitem.sep { border-top: 1px solid rgba(255, 255, 255, .06); }
   .gap { flex: none; }
   .foot { flex: none; padding: 12px 16px 14px; border-top: 1px solid rgba(255, 255, 255, .06); }
   .frow { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-  .flab { font-size: 13px; font-weight: 500; color: rgba(255, 255, 255, .88); min-width: 0; }
+  .flab { font-size: calc(13px * var(--k)); font-weight: 500; color: rgba(255, 255, 255, .88); min-width: 0; }
   .lift { position: fixed; z-index: 70; pointer-events: none; }
   .lift.settle { transition: top .15s var(--ease); }
 </style>

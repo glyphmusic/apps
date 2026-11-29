@@ -68,7 +68,7 @@
   .hot .track { top: 4.5px; height: 5px; border-radius: 2.5px; }
   .hot .fill { background: var(--accent); }
   .knob { position: absolute; top: 1.5px; width: 11px; height: 11px; border-radius: 50%; background: #fff; pointer-events: none; }
-  .lbl { position: absolute; bottom: 21px; transform: translateX(-50%); height: 19px; padding: 0 6px; border-radius: 5px; background: rgba(31, 31, 31, .98); color: rgba(255, 255, 255, .95); font-size: 11px; line-height: 19px; white-space: nowrap; pointer-events: none; z-index: 5; }
+  .lbl { position: absolute; bottom: 21px; transform: translateX(-50%); height: 19px; padding: 0 6px; border-radius: 5px; background: rgba(31, 31, 31, .98); color: rgba(255, 255, 255, .95); font-size: calc(11px * var(--k)); line-height: 19px; white-space: nowrap; pointer-events: none; z-index: 5; }
   .vertical { width: 14px; }
   .vertical .track { left: 5px; right: auto; top: 0; bottom: 0; width: 4px; height: auto; display: flex; align-items: flex-end; }
   .vertical .fill { width: 100%; }

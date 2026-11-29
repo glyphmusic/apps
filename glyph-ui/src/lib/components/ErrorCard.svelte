@@ -43,7 +43,7 @@
   .card.compact { background: #141414; }
   .ic { width: 52px; height: 52px; margin-bottom: 4px; border-radius: 50%; background: #262016; display: grid; place-items: center; }
   .compact .ic { width: 44px; height: 44px; }
-  h2 { margin: 0; font-size: 17px; font-weight: 600; color: var(--text); }
+  h2 { margin: 0; font-size: calc(17px * var(--k)); font-weight: 600; color: var(--text); }
   p { margin: 0; max-width: 360px; font-size: var(--md); line-height: 1.45; color: var(--dim); }
   .btns { display: flex; gap: 8px; margin-top: 8px; }
   .btns:empty { display: none; }
@@ -52,17 +52,17 @@
   .chev { display: inline-flex; transition: transform .2s var(--ease); }
   .chev.open { transform: rotate(180deg); }
   .det { width: 100%; display: flex; flex-direction: column; gap: 8px; align-items: flex-end; animation: fade-in .18s ease-out; }
-  pre { width: 100%; max-height: 160px; margin: 0; padding: 10px 12px; overflow: auto; border-radius: 8px; background: rgba(255, 255, 255, .05); font-size: 11.5px; line-height: 1.5; color: var(--dim); text-align: left; white-space: pre-wrap; word-break: break-word; user-select: text; }
+  pre { width: 100%; max-height: 160px; margin: 0; padding: 10px 12px; overflow: auto; border-radius: 8px; background: rgba(255, 255, 255, .05); font-size: calc(11.5px * var(--k)); line-height: 1.5; color: var(--dim); text-align: left; white-space: pre-wrap; word-break: break-word; user-select: text; }
   .cp { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border-radius: 8px; font-size: var(--sm); color: var(--dim); transition: background-color .12s, color .12s; }
   .cp:hover { background: rgba(255, 255, 255, .06); color: var(--text); }
   /* Phones: no box, just a calm screen, with big buttons a thumb can hit and
      the details tucked away below them. */
   :global(html.compact) .card { width: 100%; max-width: 420px; padding: 24px 8px; gap: 12px; background: none; border-radius: 0; }
   :global(html.compact) .ic { width: 64px; height: 64px; margin-bottom: 8px; }
-  :global(html.compact) h2 { font-size: 20px; font-weight: 700; }
-  :global(html.compact) p { font-size: 15px; }
+  :global(html.compact) h2 { font-size: calc(20px * var(--k)); font-weight: 700; }
+  :global(html.compact) p { font-size: calc(15px * var(--k)); }
   :global(html.compact) .btns { align-self: stretch; flex-direction: column; gap: 10px; margin-top: 18px; }
-  :global(html.compact) .btns :global(.btn) { width: 100%; height: 50px; justify-content: center; border-radius: 12px; font-size: 15px; }
+  :global(html.compact) .btns :global(.btn) { width: 100%; height: 50px; justify-content: center; border-radius: 12px; font-size: calc(15px * var(--k)); }
   :global(html.compact) .tog { margin-top: 10px; min-height: 40px; }
   :global(html.compact) pre { max-height: 40vh; }
 </style>

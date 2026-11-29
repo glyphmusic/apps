@@ -172,13 +172,13 @@
 <style>
   .card { margin-top: 16px; padding: 16px; border-radius: 12px; background: rgba(255, 255, 255, .07); display: flex; flex-direction: column; gap: 4px; }
   .ch { flex: none; height: 32px; display: flex; align-items: center; }
-  .ch b { font-size: 16px; color: #fff; }
+  .ch b { font-size: calc(16px * var(--k)); color: #fff; }
   .pr { margin: 0 -8px; padding: 8px; border-radius: 8px; display: flex; align-items: center; gap: 12px; text-align: left; }
   .pr:active { background: rgba(255, 255, 255, .06); }
   .pt { flex: 1; min-width: 0; display: flex; flex-direction: column; }
-  .pn { font-size: 14px; font-weight: 600; color: #fff; }
-  .role { font-size: 12.5px; color: rgba(255, 255, 255, .6); }
-  .alb { margin-top: 4px; display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: rgba(255, 255, 255, .6); min-width: 0; }
+  .pn { font-size: calc(14px * var(--k)); font-weight: 600; color: #fff; }
+  .role { font-size: calc(12.5px * var(--k)); color: rgba(255, 255, 255, .6); }
+  .alb { margin-top: 4px; display: flex; align-items: center; gap: 8px; font-size: calc(12.5px * var(--k)); color: rgba(255, 255, 255, .6); min-width: 0; }
   .about { position: relative; aspect-ratio: 3 / 2; padding: 14px 16px 16px; gap: 0; justify-content: space-between; overflow: hidden; background: #141417; }
   .about:active::after { content: ""; position: absolute; inset: 0; z-index: 2; background: rgba(255, 255, 255, .05); pointer-events: none; }
   .bg { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; transition: opacity .3s ease-out; }
@@ -200,9 +200,9 @@
       );
   }
   .av { flex: none; width: 40px; height: 40px; border-radius: 50%; object-fit: cover; display: block; }
-  .tag { position: relative; z-index: 1; align-self: flex-start; font-size: 13px; font-weight: 700; color: #fff; }
+  .tag { position: relative; z-index: 1; align-self: flex-start; font-size: calc(13px * var(--k)); font-weight: 700; color: #fff; }
   .bar { position: relative; z-index: 1; display: flex; align-items: center; gap: 12px; }
   .bt { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
-  .bn { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: 16px; font-weight: 700; color: #fff; }
-  .bs { font-size: 12.5px; color: rgba(255, 255, 255, .72); }
+  .bn { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: calc(16px * var(--k)); font-weight: 700; color: #fff; }
+  .bs { font-size: calc(12.5px * var(--k)); color: rgba(255, 255, 255, .72); }
 </style>

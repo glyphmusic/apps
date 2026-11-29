@@ -651,13 +651,13 @@
 
 <style>
   .ctx { position: fixed; z-index: 80; width: 244px; padding: 6px; border-radius: 10px; background: #181818; display: flex; flex-direction: column; font-family: var(--font); }
-  .ah { padding: 6px 8px; font-size: 13px; font-weight: 600; color: rgba(255, 255, 255, .95); }
+  .ah { padding: 6px 8px; font-size: calc(13px * var(--k)); font-weight: 600; color: rgba(255, 255, 255, .95); }
   .hd { display: flex; align-items: center; gap: 10px; padding: 4px 6px; }
   .ht { min-width: 0; display: flex; flex-direction: column; }
-  .t1 { font-size: 13px; font-weight: 500; color: rgba(255, 255, 255, .95); }
-  .t2 { font-size: 12px; color: rgba(255, 255, 255, .55); }
-  .save-lbl { padding: 6px 10px 4px; font-size: 11.5px; font-weight: 600; color: rgba(255, 255, 255, .5); }
-  .bs-list .save-lbl { padding: 6px 16px 6px; font-size: 12.5px; }
+  .t1 { font-size: calc(13px * var(--k)); font-weight: 500; color: rgba(255, 255, 255, .95); }
+  .t2 { font-size: calc(12px * var(--k)); color: rgba(255, 255, 255, .55); }
+  .save-lbl { padding: 6px 10px 4px; font-size: calc(11.5px * var(--k)); font-weight: 600; color: rgba(255, 255, 255, .5); }
+  .bs-list .save-lbl { padding: 6px 16px 6px; font-size: calc(12.5px * var(--k)); }
   .save-list { display: flex; flex-direction: column; }
   .save-scroll { max-height: min(60vh, 420px); overflow-y: auto; }
   .mark { flex: none; width: 18px; height: 18px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, .35); display: grid; place-items: center; color: #0d0d0d; transition: background-color .14s ease-out, box-shadow .14s ease-out, transform .16s var(--ease); }
@@ -666,8 +666,8 @@
   .pl-row:hover .mark:not(.on) { box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, .6); }
   @keyframes mark-pop { 0% { transform: scale(.7); } 60% { transform: scale(1.15); } 100% { transform: scale(1); } }
   .none { display: flex; flex-direction: column; gap: 2px; padding: 8px 10px; cursor: default; }
-  .n1 { font-size: 13px; color: rgba(255, 255, 255, .75); }
-  .n2 { font-size: 12px; color: rgba(255, 255, 255, .45); }
+  .n1 { font-size: calc(13px * var(--k)); color: rgba(255, 255, 255, .75); }
+  .n2 { font-size: calc(12px * var(--k)); color: rgba(255, 255, 255, .45); }
 
   .bs-dim { position: fixed; inset: 0; z-index: 80; background: rgba(0, 0, 0, .55); }
   .bs-panel { position: absolute; left: 0; right: 0; bottom: 0; max-height: min(82vh, calc(100vh - var(--safe-top, env(safe-area-inset-top)) - 16px)); border-radius: 16px 16px 0 0; border-top: 1px solid rgba(255, 255, 255, .08); background: hsl(0 0% 8%); box-shadow: 0 -12px 40px rgba(0, 0, 0, .6); padding-bottom: max(10px, var(--safe-bottom, env(safe-area-inset-bottom)), var(--ime-bottom, 0px)); display: flex; flex-direction: column; overflow: hidden; --mi-h: 42px; --mi-px: 14px; --mi-r: 10px; --mi-fs: 15.5px; --mi-gap: 13px; }
@@ -676,10 +676,10 @@
   .bs-grab { flex: none; touch-action: none; }
   .hdl { display: block; width: 36px; height: 4px; margin: 10px auto 6px; border-radius: 2px; background: rgba(255, 255, 255, .25); }
   .bs-hd { padding: 4px 10px 10px; border-bottom: 1px solid rgba(255, 255, 255, .07); }
-  .bs-hd .t1, .bs-back .t1 { font-size: 15px; font-weight: 600; }
-  .bs-hd .t2, .bs-back .t2 { font-size: 12.5px; }
-  .bs-hd .ah { padding: 6px 8px; font-size: 16px; font-weight: 700; }
-  .bs-title { padding: 8px 16px 14px; text-align: center; font-size: 16px; font-weight: 700; color: rgba(255, 255, 255, .95); border-bottom: 1px solid rgba(255, 255, 255, .07); }
+  .bs-hd .t1, .bs-back .t1 { font-size: calc(15px * var(--k)); font-weight: 600; }
+  .bs-hd .t2, .bs-back .t2 { font-size: calc(12.5px * var(--k)); }
+  .bs-hd .ah { padding: 6px 8px; font-size: calc(16px * var(--k)); font-weight: 700; }
+  .bs-title { padding: 8px 16px 14px; text-align: center; font-size: calc(16px * var(--k)); font-weight: 700; color: rgba(255, 255, 255, .95); border-bottom: 1px solid rgba(255, 255, 255, .07); }
   .bs-back { width: 100%; padding: 8px 16px 14px; display: flex; align-items: center; gap: 10px; text-align: left; border-bottom: 1px solid rgba(255, 255, 255, .07); }
   .bs-bk-ic { flex: none; width: 36px; height: 36px; border-radius: 8px; background: rgba(255, 255, 255, .06); display: grid; place-items: center; transition: background-color .14s ease-out, transform .16s var(--ease); }
   .bs-back:active .bs-bk-ic { background: rgba(255, 255, 255, .12); transform: scale(.92); }
@@ -695,15 +695,15 @@
   .pl-row:active { background: rgba(255, 255, 255, .1); transform: scale(.975); }
   .pl-tx { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
   .pl-nm { font-size: var(--mi-fs, 13px); color: rgba(255, 255, 255, .9); font-weight: 500; }
-  .pl-ct { font-size: 11.5px; color: rgba(255, 255, 255, .5); }
-  .bs-list .pl-ct { font-size: 12.5px; }
+  .pl-ct { font-size: calc(11.5px * var(--k)); color: rgba(255, 255, 255, .5); }
+  .bs-list .pl-ct { font-size: calc(12.5px * var(--k)); }
 
   .art-row { flex: none; width: 100%; min-height: var(--mi-h, 36px); padding: 5px var(--mi-px, 10px); border-radius: var(--mi-r, 6px); display: flex; align-items: center; gap: var(--mi-gap, 10px); text-align: left; cursor: pointer; transition: background-color .12s ease-out, transform .16s var(--ease); }
   .bs-list .art-row { min-height: 58px; padding-top: 7px; padding-bottom: 7px; }
   .art-row:hover { background: rgba(255, 255, 255, .07); }
   .art-row:active { background: rgba(255, 255, 255, .1); transform: scale(.975); }
   .art-nm { flex: 1; min-width: 0; font-size: var(--mi-fs, 13px); font-weight: 500; color: rgba(255, 255, 255, .95); }
-  .bs-list .art-nm { font-size: 15.5px; }
+  .bs-list .art-nm { font-size: calc(15.5px * var(--k)); }
 
   .sw-row { flex: none; width: 100%; height: var(--mi-h, 42px); padding: 0 var(--mi-px, 14px); border-radius: var(--mi-r, 10px); display: flex; align-items: center; gap: var(--mi-gap, 13px); text-align: left; font-size: var(--mi-fs, 15.5px); color: rgba(255, 255, 255, .88); cursor: pointer; transition: background-color .12s ease-out, transform .16s var(--ease); }
   .sw-row:hover { background: rgba(255, 255, 255, .07); }

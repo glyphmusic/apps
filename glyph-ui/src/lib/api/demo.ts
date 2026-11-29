@@ -131,7 +131,9 @@ export class DemoBackend implements Backend, DemoCtx {
       account: demoAdmin() ? { handle: "demo" } : null,
       version: "0.12.4-demo", platform: "web",
       // `?onboarding` in the address shows the first-start tour.
-      first_run: typeof location !== "undefined" && new URLSearchParams(location.search).has("onboarding"), output_devices: ["System default", "Speakers (Demo)", "Headphones (Demo)"], update: null,
+      first_run: typeof location !== "undefined" && new URLSearchParams(location.search).has("onboarding"), output_devices: ["System default", "Speakers (Demo)", "Headphones (Demo)"],
+      // `?update` shows a waiting update (the mark on the picture, the drawer card).
+      update: typeof location !== "undefined" && new URLSearchParams(location.search).has("update") ? { version: "v0.15.0" } : null,
     } satisfies Snapshot);
   }
 

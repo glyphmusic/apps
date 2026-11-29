@@ -833,11 +833,16 @@ fn spawn_connectivity(core: &Arc<Core>) {
                     *audio().write().unwrap_or_else(|e| e.into_inner()) = a;
                     OFFLINE_SONGS.fetch_add(1, Ordering::Relaxed);
                 }
-                // The latest system callback beats a probe started before a network switch.
-                let online = match glyph_core::connectivity::platform_online() {
-                    Some(o) => o,
-                    None => b.internet_available().await,
-                };
+                // The system says online: trust it. It says offline (or nothing):
+                // check for ourselves, since Android can stay stuck on "offline"
+                // while the internet works.
+                let platform = glyph_core::connectivity::platform_online();
+                let online = platform == Some(true) || b.internet_available().await;
+                if online && platform == Some(false) {
+                    glyph_core::connectivity::set_platform_online(true);
+                    glyph_core::outage::clear();
+                    b.clear_cooldowns();
+                }
                 let was = OFFLINE.swap(!online, Ordering::Relaxed);
                 if was != !online {
                     core.on_offline_changed(!online);

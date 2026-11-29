@@ -237,9 +237,9 @@
   @keyframes onb-in { from { opacity: 0; transform: translateX(calc(var(--dir) * 36px)); } to { opacity: 1; transform: none; } }
   .stage { position: relative; border-radius: 14px; background: rgba(255, 255, 255, .035); overflow: hidden; max-width: 100%; }
   .text { display: flex; flex-direction: column; gap: 8px; }
-  .title { font-size: 22px; font-weight: 700; color: rgba(255, 255, 255, .96); }
+  .title { font-size: calc(22px * var(--k)); font-weight: 700; color: rgba(255, 255, 255, .96); }
   /* Room for the longest text (3 lines), so the card keeps its height. */
-  .body { min-height: 63px; font-size: 14px; line-height: 21px; color: rgba(255, 255, 255, .66); }
+  .body { min-height: 63px; font-size: calc(14px * var(--k)); line-height: 21px; color: rgba(255, 255, 255, .66); }
   .foot { display: flex; align-items: center; justify-content: space-between; }
   .dots { display: flex; align-items: center; }
   .dotw { padding: 8px 3px; }
@@ -252,9 +252,9 @@
   .sheet .dotw { padding: 10px 4px; }
   .sheet .dot { height: 7px; }
   .sheet .btns { width: 100%; flex-wrap: wrap; gap: 10px; }
-  .sheet .btns :global(.btn) { flex: 1; height: 52px; padding: 0 18px; border-radius: 12px; font-size: 15.5px; font-weight: 600; gap: 8px; }
+  .sheet .btns :global(.btn) { flex: 1; height: 52px; padding: 0 18px; border-radius: 12px; font-size: calc(15.5px * var(--k)); font-weight: 600; gap: 8px; }
   .sheet .btns :global(.btn.primary) { flex: 1.7; }
   .sheet .btns :global(.btn.migrate) { flex-basis: 100%; order: -1; }
-  .sheet .title { font-size: 26px; line-height: 1.15; }
-  .sheet .body { min-height: 115px; font-size: 15.5px; line-height: 23px; }
+  .sheet .title { font-size: calc(26px * var(--k)); line-height: 1.15; }
+  .sheet .body { min-height: 115px; font-size: calc(15.5px * var(--k)); line-height: 23px; }
 </style>

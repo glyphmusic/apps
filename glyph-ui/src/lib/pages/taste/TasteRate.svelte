@@ -452,15 +452,15 @@
   :global(html.compact) .rate { gap: 12px; }
   :global(html.compact) .card { padding: 18px 14px 12px; gap: 14px; }
   :global(html.compact) .song { gap: 12px; }
-  :global(html.compact) .ti { font-size: 17px; }
-  :global(html.compact) .ar { font-size: 14px; }
+  :global(html.compact) .ti { font-size: calc(17px * var(--k)); }
+  :global(html.compact) .ar { font-size: calc(14px * var(--k)); }
   :global(html.compact) .acts { width: 100%; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-  :global(html.compact) .act { height: 50px; justify-content: center; padding: 0 10px; border-radius: 12px; font-size: 14px; }
+  :global(html.compact) .act { height: 50px; justify-content: center; padding: 0 10px; border-radius: 12px; font-size: calc(14px * var(--k)); }
   :global(html.compact) .act.bad { order: 1; }
   :global(html.compact) .act.good { order: 2; }
   :global(html.compact) .act.skip { order: 3; grid-column: 1 / -1; height: 40px; }
   :global(html.compact) .act.skip:active { background: rgba(255, 255, 255, .06); }
-  :global(html.compact) .card > :global(.btn.pill) { width: 100%; height: 50px; border-radius: 12px; font-size: 14px; }
+  :global(html.compact) .card > :global(.btn.pill) { width: 100%; height: 50px; border-radius: 12px; font-size: calc(14px * var(--k)); }
   :global(html.compact) .srow { height: 40px; }
   :global(html.compact) .off { align-items: stretch; }
   .tag { height: 22px; padding: 0 10px; border-radius: 6px; display: inline-flex; align-items: center; font-size: var(--xs); color: var(--dim); background: rgba(255, 255, 255, .07); }

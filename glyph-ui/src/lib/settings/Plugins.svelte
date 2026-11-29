@@ -276,36 +276,36 @@
   .open:focus-visible { outline: none; }
   .px { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
   .pn, .ps { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .pn { font-size: 14px; font-weight: 500; color: #fff; }
-  .ps { font-size: 12.5px; color: rgba(255, 255, 255, .55); }
+  .pn { font-size: calc(14px * var(--k)); font-weight: 500; color: #fff; }
+  .ps { font-size: calc(12.5px * var(--k)); color: rgba(255, 255, 255, .55); }
   .pc { flex: none; display: flex; align-items: center; gap: 8px; }
-  .ins { display: flex; align-items: center; gap: 6px; font-size: 12.5px; color: rgba(255, 255, 255, .6); }
+  .ins { display: flex; align-items: center; gap: 6px; font-size: calc(12.5px * var(--k)); color: rgba(255, 255, 255, .6); }
   .none { padding: 36px 0; display: flex; flex-direction: column; align-items: center; gap: 10px; }
-  .nt { font-size: 14px; font-weight: 500; color: #fff; }
-  .nd { font-size: 12.5px; color: rgba(255, 255, 255, .55); }
+  .nt { font-size: calc(14px * var(--k)); font-weight: 500; color: #fff; }
+  .nd { font-size: calc(12.5px * var(--k)); color: rgba(255, 255, 255, .55); }
   .foot { position: relative; margin-top: 0; padding: 10px 0 0; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; border-radius: 6px; }
   .foot::before { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 1px; background: rgba(255, 255, 255, .06); pointer-events: none; }
   .foot.lit { animation: fflash 1.8s linear forwards; }
   @keyframes fflash { 0%, 39% { background: rgba(var(--accent-rgb, 255, 95, 210), .12); } 100% { background: transparent; } }
   .fgrp { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
   .fgrp.right { margin-left: auto; }
-  .fbtn { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: rgba(255, 255, 255, .48); transition: color .12s; padding: 2px 0; }
+  .fbtn { display: inline-flex; align-items: center; gap: 6px; font-size: calc(12px * var(--k)); color: rgba(255, 255, 255, .48); transition: color .12s; padding: 2px 0; }
   .fbtn:hover { color: rgba(255, 255, 255, .92); }
-  .fsep { font-size: 12px; color: rgba(255, 255, 255, .2); user-select: none; }
+  .fsep { font-size: calc(12px * var(--k)); color: rgba(255, 255, 255, .2); user-select: none; }
   .bar { padding-top: 6px; display: flex; flex-wrap: wrap; align-items: center; gap: 10px; border-radius: 8px; }
   .bar.lit { animation: fflash 1.8s linear forwards; }
-  .cat-msg { padding-top: 8px; font-size: 12px; color: rgba(255, 255, 255, .48); }
+  .cat-msg { padding-top: 8px; font-size: calc(12px * var(--k)); color: rgba(255, 255, 255, .48); }
   .srch { flex: 1 1 200px; min-width: 200px; height: 34px; padding: 0 10px; display: flex; align-items: center; gap: 8px; border-radius: 8px; background: rgba(255, 255, 255, .06); }
-  .srch input { flex: 1; min-width: 0; border: 0; outline: 0; background: none; font-size: 13px; color: #fff; }
-  .paused-desc { padding: 0 0 8px; font-size: 12.5px; line-height: 18px; color: rgba(255, 255, 255, .6); }
-  .empty { padding: 14px 0; font-size: 12.5px; color: rgba(255, 255, 255, .5); }
+  .srch input { flex: 1; min-width: 0; border: 0; outline: 0; background: none; font-size: calc(13px * var(--k)); color: #fff; }
+  .paused-desc { padding: 0 0 8px; font-size: calc(12.5px * var(--k)); line-height: 18px; color: rgba(255, 255, 255, .6); }
+  .empty { padding: 14px 0; font-size: calc(12.5px * var(--k)); color: rgba(255, 255, 255, .5); }
   .sk { padding-top: 14px; display: flex; flex-direction: column; gap: 6px; }
   .skr { display: flex; align-items: center; gap: 12px; padding: 6px 8px; }
   .skt { flex: 1; display: flex; flex-direction: column; gap: 8px; }
   .by { padding-top: 4px; display: flex; align-items: flex-start; gap: 8px; }
   .bi { padding-top: 1px; display: flex; }
-  .bt { flex: 1; min-width: 0; font-size: 12.5px; line-height: 18px; color: rgba(255, 255, 255, .5); }
-  .about { flex: none; font-size: 12.5px; color: rgba(255, 255, 255, .6); transition: color .12s; }
+  .bt { flex: 1; min-width: 0; font-size: calc(12.5px * var(--k)); line-height: 18px; color: rgba(255, 255, 255, .5); }
+  .about { flex: none; font-size: calc(12.5px * var(--k)); color: rgba(255, 255, 255, .6); transition: color .12s; }
   .about:hover { color: #fff; }
-  .wn { padding-top: 10px; font-size: 12.5px; color: var(--warn); }
+  .wn { padding-top: 10px; font-size: calc(12.5px * var(--k)); color: var(--warn); }
 </style>

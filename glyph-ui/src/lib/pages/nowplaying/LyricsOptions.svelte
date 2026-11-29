@@ -89,25 +89,25 @@
   .op-in { max-height: 440px; padding: 10px 12px; display: flex; flex-direction: column; gap: 2px; }
   @keyframes op-in { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: none; } }
   .row { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 34px; }
-  .lb { flex: none; font-size: 12.5px; color: rgba(255, 255, 255, .55); }
+  .lb { flex: none; font-size: calc(12.5px * var(--k)); color: rgba(255, 255, 255, .55); }
   .src { min-width: 0; display: flex; flex-direction: column; align-items: flex-end; }
-  .pv { font-size: 13px; font-weight: 600; }
-  .mt { font-size: 11px; color: rgba(255, 255, 255, .5); max-width: 100%; }
-  .note { font-size: 12.5px; color: rgba(255, 255, 255, .6); }
+  .pv { font-size: calc(13px * var(--k)); font-weight: 600; }
+  .mt { font-size: calc(11px * var(--k)); color: rgba(255, 255, 255, .5); max-width: 100%; }
+  .note { font-size: calc(12.5px * var(--k)); color: rgba(255, 255, 255, .6); }
   .val { display: flex; align-items: center; gap: 6px; }
-  .s12 { font-size: 12px; }
+  .s12 { font-size: calc(12px * var(--k)); }
   .off { width: 48px; display: flex; justify-content: center; }
   .tb { width: 26px; height: 26px; display: grid; place-items: center; border-radius: 7px; background: rgba(255, 255, 255, .06); color: rgba(255, 255, 255, .85); transition: background-color .12s; }
   .tb:hover { background: rgba(255, 255, 255, .10); color: #fff; }
   .tb:active { background: rgba(255, 255, 255, .14); }
   .sep { height: 1px; margin: 8px 0; background: rgba(255, 255, 255, .08); }
-  .pick { padding: 0 2px 6px; font-size: 12px; line-height: 17px; color: rgba(255, 255, 255, .5); }
+  .pick { padding: 0 2px 6px; font-size: calc(12px * var(--k)); line-height: 17px; color: rgba(255, 255, 255, .5); }
   .alts { display: flex; flex-direction: column; gap: 2px; }
   .alt { width: 100%; min-width: 0; overflow: hidden; display: flex; flex-direction: column; gap: 3px; padding: 8px 10px; border-radius: 7px; transition: background-color .12s; }
   .alt:hover { background: rgba(255, 255, 255, .05); }
   .alt.on { background: rgba(255, 255, 255, .08); }
-  .ah { display: flex; align-items: center; gap: 6px; font-size: 12px; color: rgba(255, 255, 255, .85); }
+  .ah { display: flex; align-items: center; gap: 6px; font-size: calc(12px * var(--k)); color: rgba(255, 255, 255, .85); }
   .kind { color: rgba(255, 255, 255, .5); }
   .fl { flex: 1; }
-  .pr { width: 100%; min-width: 0; font-size: 12px; line-height: 17px; color: rgba(255, 255, 255, .6); display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .pr { width: 100%; min-width: 0; font-size: calc(12px * var(--k)); line-height: 17px; color: rgba(255, 255, 255, .6); display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 </style>

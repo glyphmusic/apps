@@ -288,6 +288,10 @@ public class MainActivity extends AppCompatActivity {
                 @Override public void onAvailable(Network network) { reportConnectivity(); }
                 @Override public void onLost(Network network) { reportConnectivity(); }
                 @Override public void onCapabilitiesChanged(Network network, NetworkCapabilities caps) { reportConnectivity(); }
+                // Android blocks the network of apps in the background and lifts
+                // that later without any other call: without this, the app kept
+                // saying "No connection" while the internet worked.
+                @Override public void onBlockedStatusChanged(Network network, boolean blocked) { reportConnectivity(); }
             };
             connectivity.registerDefaultNetworkCallback(networkCallback);
             reportConnectivity();

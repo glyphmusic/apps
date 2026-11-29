@@ -154,13 +154,13 @@
   .page { height: 100%; padding: 22px 28px; scrollbar-width: none; -ms-overflow-style: none; }
   .page::-webkit-scrollbar { display: none; width: 0; height: 0; }
   .inner { display: flex; flex-direction: column; gap: 4px; padding-right: 36px; }
-  .title { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 17px; font-weight: 600; color: #fff; }
+  .title { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: calc(17px * var(--k)); font-weight: 600; color: #fff; }
   .crumb { font: inherit; color: #fff; border-radius: 5px; transition: color .12s; }
   .crumb.dim { color: rgba(255, 255, 255, .5); }
   button.crumb.dim { cursor: pointer; }
   button.crumb.dim:hover { color: #fff; }
   .crumb.cur { animation: fade-in .18s ease-out; }
-  .sub { font-size: 13px; color: rgba(255, 255, 255, .55); }
+  .sub { font-size: calc(13px * var(--k)); color: rgba(255, 255, 255, .55); }
   .body { grid-area: 1 / 1; min-width: 0; padding-top: 10px; }
   .bstack { display: grid; }
   .x { position: absolute; top: 14px; right: 14px; width: 30px; height: 30px; display: grid; place-items: center; border-radius: 8px; transition: background-color .12s; }

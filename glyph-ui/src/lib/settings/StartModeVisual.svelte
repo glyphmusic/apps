@@ -123,7 +123,7 @@
   }
 
   .lbl {
-    font-size: 13px;
+    font-size: calc(13px * var(--k));
     font-weight: 500;
     color: rgba(255, 255, 255, .72);
   }

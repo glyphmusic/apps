@@ -99,7 +99,7 @@
 <style>
   .panel { padding: 24px; border-radius: 12px; background: rgba(23, 23, 23, .99); display: flex; flex-direction: column; gap: 18px; font-family: var(--font); }
   .head { display: flex; align-items: center; }
-  .title { flex: 1; font-size: 20px; font-weight: 700; color: rgba(255, 255, 255, .95); }
+  .title { flex: 1; font-size: calc(20px * var(--k)); font-weight: 700; color: rgba(255, 255, 255, .95); }
   .stage { position: relative; border-radius: 8px; overflow: hidden; background: rgba(255, 255, 255, .04); cursor: grab; touch-action: none; }
   .stage:active { cursor: grabbing; }
   .stage img { position: absolute; max-width: none; pointer-events: none; }

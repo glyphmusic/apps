@@ -57,6 +57,71 @@
     const y = Math.min(400, Math.max(0, phone.scroll));
     return y > 0 ? `translateY(${(y * 0.3).toFixed(1)}px) scale(${(1 + y * 0.000625).toFixed(4)})` : undefined;
   });
+  // Phones: pulling down at the top of the page stretches the photo; let go
+  // past the mark and it opens almost full screen (the name stays at its
+  // bottom). Pulling up or a tap closes it again.
+  let pull = $state(0);
+  let pulling = $state(false);
+  let full = $state(false);
+  $effect(() => { void name; full = false; pull = 0; });
+  const heroH = $derived.by(() => {
+    if (!compact) return undefined;
+    if (full) return `calc(var(--app-h, 100dvh) - ${phone.bottomH + 4 - Math.min(0, pull)}px)`;
+    return pull > 0 ? `calc(min(320px, 44vh) + var(--safe-top, env(safe-area-inset-top, 0px)) + ${pull.toFixed(1)}px)` : undefined;
+  });
+  function heroPull(el: HTMLElement) {
+    let sx = 0, sy = 0, on = false, dir = 0;
+    const scroller = () => el.closest<HTMLElement>(".main");
+    const start = (e: TouchEvent) => {
+      on = false;
+      if (!app.compact || e.touches.length !== 1) return;
+      if (!full && (scroller()?.scrollTop ?? 0) > 0) return;
+      const t = e.touches[0];
+      sx = t.clientX; sy = t.clientY; dir = 0; on = true;
+    };
+    const move = (e: TouchEvent) => {
+      if (!on) return;
+      const t = e.touches[0];
+      const dx = t.clientX - sx, dy = t.clientY - sy;
+      if (!dir) {
+        if (Math.hypot(dx, dy) < 6) return;
+        dir = Math.abs(dy) > Math.abs(dx) * 1.2 ? 1 : -1;
+        if (dir < 0) { on = false; return; }
+      }
+      if (full) {
+        // Open: the page does not scroll, a drag up shrinks the photo.
+        e.preventDefault();
+        pulling = true;
+        pull = Math.min(0, dy);
+        return;
+      }
+      if (dy <= 0) { on = false; pulling = false; pull = 0; return; }
+      e.preventDefault();
+      pulling = true;
+      // Rubber band: follows the finger less the further it goes.
+      pull = 260 * (1 - Math.exp(-dy / 380));
+    };
+    const end = () => {
+      if (!on) return;
+      on = false;
+      if (pulling) {
+        if (full) { if (pull < -50) full = false; }
+        else if (pull > 70) full = true;
+      }
+      pulling = false;
+      pull = 0;
+    };
+    el.addEventListener("touchstart", start, { passive: true });
+    el.addEventListener("touchmove", move, { passive: false });
+    el.addEventListener("touchend", end, { passive: true });
+    el.addEventListener("touchcancel", end, { passive: true });
+    return { destroy() {
+      el.removeEventListener("touchstart", start);
+      el.removeEventListener("touchmove", move);
+      el.removeEventListener("touchend", end);
+      el.removeEventListener("touchcancel", end);
+    } };
+  }
   const has = $derived(tracks.length > 0);
   const totalSongs = $derived(Math.max(info?.total_songs ?? 0, tracks.length));
   const fans = $derived(info?.fans && info.fans > 0 ? info.fans : null);
@@ -153,6 +218,7 @@
   const links = $derived((info?.links ?? []).filter((x) => x.url?.trim()));
   const wiki = $derived(links.find((x) => /wikipedia/i.test(x.url) || /wikipedia/i.test(x.label))?.url ?? links[0]?.url ?? "");
   const aboutK = $derived.by(() => (about ? revealK(`artist:about:${wiki || name}`, 0.5) : 1));
+  const slimAbout = $derived(!about && !tags.length && !infoLoading && links.length > 0);
   const showAbout = $derived(!!about || links.length > 0 || tags.length > 0 || infoLoading);
 
   // Your liked songs by this artist.
@@ -186,6 +252,18 @@
 </script>
 
 {#snippet aboutCard(mobile: boolean)}
+  <!-- Only links (no bio, no tags): one slim row, title left, links right,
+       instead of a tall card with an empty middle. -->
+  {#if slimAbout}
+    <div class="about slim" class:mob={mobile}>
+      <div class="at">{t("artist.about")}</div>
+      <div class="alinks">
+        {#each links as lnk (lnk.url)}
+          <button class="wiki" onclick={() => backend().call("open_url", { url: lnk.url }).catch(() => {})}>{lnk.label}<Icon name="external-link" size={11} /></button>
+        {/each}
+      </div>
+    </div>
+  {:else}
   <div class="about" class:mob={mobile}>
     <div class="at">{t("artist.about")}</div>
     <SkeletonSwap loading={!about && !links.length && !tags.length && infoLoading}>
@@ -214,11 +292,13 @@
       {/if}
     </SkeletonSwap>
   </div>
+  {/if}
 {/snippet}
 
-<div class="ap" class:mob={compact}>
+<div class="ap" class:mob={compact} use:heroPull>
   <div class="hero-wrap" class:has-about={showAbout && !compact}>
-    <section class="hero" class:mob={compact}>
+    <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+    <section class="hero" class:mob={compact} class:full class:pulling style:height={heroH} onclick={() => { if (full) full = false; }}>
       {#if heroReady}
         <!-- The fade at the bottom sits on a still frame, so it stays at the hero's edge while the photo zooms. -->
         <div class="pmask" class:mob={compact}><img class="photo" class:mob={compact} class:sd={compact && scrollFx} src={loaded} alt="" style:opacity={0.1 + 0.9 * heroE} style:transform={heroZoom} /></div>
@@ -376,6 +456,13 @@
     -webkit-mask-image: linear-gradient(#000 60%, rgba(0,0,0,.84) 68%, rgba(0,0,0,.5) 80%, rgba(0,0,0,.16) 92%, transparent);
     mask-image: linear-gradient(#000 60%, rgba(0,0,0,.84) 68%, rgba(0,0,0,.5) 80%, rgba(0,0,0,.16) 92%, transparent); }
   .pmask.mob { border-radius: 0; }
+  /* Pulled open: grows smoothly to almost the whole screen, the photo fades
+     only at the very bottom so most of it shows. */
+  .hero.mob { transition: height .42s var(--ease); }
+  .hero.mob.pulling { transition: none; }
+  .hero.full .pmask { -webkit-mask-image: linear-gradient(#000 78%, rgba(0,0,0,.6) 90%, transparent); mask-image: linear-gradient(#000 78%, rgba(0,0,0,.6) 90%, transparent); }
+  .hero.full .photo.mob { object-position: center; filter: none; }
+  .hero.full .hinfo.mob { bottom: 18px; }
   .photo { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: center 30%; filter: brightness(.8); }
   .photo.mob { object-position: center 22%; filter: brightness(.9); transform-origin: 50% 22%; will-change: transform; }
   /* Same zoom as heroZoom, run by the browser along the phone page scroll. */
@@ -389,26 +476,28 @@
   .hinfo.mob { left: var(--page-x, 16px); right: var(--page-x, 16px); bottom: 6px; }
   .badge { font-size: var(--sm); font-weight: 500; line-height: 18px; color: rgba(255, 255, 255, .65); }
   .nrow { padding-top: 2px; display: flex; align-items: center; gap: 12px; min-width: 0; }
-  .name { margin: 0; font-size: 46px; line-height: 52px; font-weight: 700; color: #fff; }
+  .name { margin: 0; font-size: calc(46px * var(--k)); line-height: 52px; font-weight: 700; color: #fff; }
   .hinfo.mob .name { font-size: clamp(28px, 8.5vw, 38px); line-height: 1.08; display: -webkit-box; line-clamp: 2; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-  .hmeta { padding-top: 6px; font-size: 13px; color: rgba(255, 255, 255, .65); }
+  .hmeta { padding-top: 6px; font-size: calc(13px * var(--k)); color: rgba(255, 255, 255, .65); }
   .hacts { padding-top: 18px; display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
   .mob-bar { display: flex; flex-direction: column; gap: 8px; }
-  .mob-meta { font-size: 13px; color: var(--dim); font-weight: 500; }
+  .mob-meta { font-size: calc(13px * var(--k)); color: var(--dim); font-weight: 500; }
   .mob-acts { display: flex; align-items: center; gap: 12px; }
   .pl { margin-right: 6px; display: flex; }
   .about { position: absolute; right: 8px; bottom: 40px; z-index: 2; width: 340px; padding: 14px; border-radius: 12px; background: rgba(0, 0, 0, .6); display: flex; flex-direction: column; gap: 8px; }
   .about.mob { position: static; width: 100%; background: var(--card); border-color: rgba(255, 255, 255, .07); }
-  .at { font-size: 14px; font-weight: 600; color: rgba(255, 255, 255, .95); }
-  .ab { font-size: 12.5px; line-height: 18px; color: rgba(255, 255, 255, .72); max-height: 72px; overflow: hidden; user-select: text; transition: max-height .25s var(--ease); white-space: pre-line; }
+  .about.slim { flex-direction: row; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 14px; }
+  .about.slim .wiki { font-size: calc(12.5px * var(--k)); color: rgba(255, 255, 255, .6); }
+  .at { font-size: calc(14px * var(--k)); font-weight: 600; color: rgba(255, 255, 255, .95); }
+  .ab { font-size: calc(12.5px * var(--k)); line-height: 18px; color: rgba(255, 255, 255, .72); max-height: 72px; overflow: hidden; user-select: text; transition: max-height .25s var(--ease); white-space: pre-line; }
   .ab.open { max-height: 198px; overflow-y: auto; }
   .af { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
   .atags { display: flex; flex-wrap: wrap; gap: 5px; }
-  .atag { height: 22px; padding: 0 8px; border-radius: 999px; background: rgba(255, 255, 255, .09); color: rgba(255, 255, 255, .78); font-size: 11px; font-weight: 500; display: inline-flex; align-items: center; }
+  .atag { height: 22px; padding: 0 8px; border-radius: 999px; background: rgba(255, 255, 255, .09); color: rgba(255, 255, 255, .78); font-size: calc(11px * var(--k)); font-weight: 500; display: inline-flex; align-items: center; }
   .alinks { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-  .more { font-size: 12px; font-weight: 500; color: rgba(255, 255, 255, .6); transition: color .12s; }
+  .more { font-size: calc(12px * var(--k)); font-weight: 500; color: rgba(255, 255, 255, .6); transition: color .12s; }
   .more:hover { color: rgba(255, 255, 255, .95); }
-  .wiki { display: flex; align-items: center; gap: 4px; font-size: 11.5px; color: rgba(255, 255, 255, .45); transition: color .12s; }
+  .wiki { display: flex; align-items: center; gap: 4px; font-size: calc(11.5px * var(--k)); color: rgba(255, 255, 255, .45); transition: color .12s; }
   .wiki:hover { color: rgba(255, 255, 255, .85); }
   .top { display: flex; align-items: flex-start; gap: 32px; min-width: 0; }
   .top.mob { flex-direction: column; align-items: stretch; gap: 14px; }

@@ -299,21 +299,21 @@
 <style>
   .col { display: flex; flex-direction: column; }
   .top { display: flex; }
-  .back { height: 28px; padding: 0 8px; margin-left: -8px; display: flex; align-items: center; gap: 6px; border-radius: 7px; font-size: 13px; color: rgba(255, 255, 255, .7); transition: background-color .12s; }
+  .back { height: 28px; padding: 0 8px; margin-left: -8px; display: flex; align-items: center; gap: 6px; border-radius: 7px; font-size: calc(13px * var(--k)); color: rgba(255, 255, 255, .7); transition: background-color .12s; }
   .back:hover { background: rgba(255, 255, 255, .05); }
   .sk { padding-top: 14px; display: flex; flex-direction: column; gap: 10px; }
   .nf { padding: 36px 0; display: flex; flex-direction: column; align-items: center; gap: 10px; }
-  .nft { font-size: 14px; font-weight: 500; color: #fff; }
-  .nfd { font-size: 12.5px; color: rgba(255, 255, 255, .55); }
+  .nft { font-size: calc(14px * var(--k)); font-weight: 500; color: #fff; }
+  .nfd { font-size: calc(12.5px * var(--k)); color: rgba(255, 255, 255, .55); }
   .head { padding-top: 6px; display: flex; flex-wrap: wrap; align-items: center; gap: 14px 16px; }
   .hx { flex: 1 1 200px; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
   .hact { flex: none; display: flex; align-items: center; gap: 6px; margin-left: auto; }
-  .hn { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 20px; font-weight: 600; color: #fff; }
-  .hs { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; color: rgba(255, 255, 255, .55); }
+  .hn { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: calc(20px * var(--k)); font-weight: 600; color: #fff; }
+  .hs { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: calc(12.5px * var(--k)); color: rgba(255, 255, 255, .55); }
   .chips { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-  .desc { padding-top: 14px; font-size: 13.5px; line-height: 20px; color: rgba(255, 255, 255, .72); }
-  .req { padding-top: 10px; font-size: 12.5px; line-height: 18px; color: rgba(255, 255, 255, .62); }
-  .wn { padding-top: 10px; font-size: 12.5px; color: var(--warn); }
+  .desc { padding-top: 14px; font-size: calc(13.5px * var(--k)); line-height: 20px; color: rgba(255, 255, 255, .72); }
+  .req { padding-top: 10px; font-size: calc(12.5px * var(--k)); line-height: 18px; color: rgba(255, 255, 255, .62); }
+  .wn { padding-top: 10px; font-size: calc(12.5px * var(--k)); color: var(--warn); }
   .rn-wrap { padding-top: 10px; }
   .box { margin-top: 12px; padding: 12px 14px; border-radius: 10px; background: rgba(255, 255, 255, .035); display: flex; flex-direction: column; gap: 6px; }
   .ol { color: #fff; }
@@ -322,26 +322,26 @@
   .pv { display: flex; flex-wrap: wrap; gap: 18px; padding: 4px 0 10px; }
   .pvi { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
   .pvi.wide { padding-bottom: 6px; max-width: 100%; }
-  .pvl { font-size: 12px; color: rgba(255, 255, 255, .55); }
+  .pvl { font-size: calc(12px * var(--k)); color: rgba(255, 255, 255, .55); }
   .appicon { width: 64px; height: 64px; border-radius: 14px; object-fit: cover; background: rgba(255, 255, 255, .04); }
   .icons { display: flex; flex-wrap: wrap; gap: 10px; min-height: 64px; align-items: center; max-width: 320px; }
   .ic { width: 24px; height: 24px; background: #fff; mask-size: contain; mask-repeat: no-repeat; mask-position: center; -webkit-mask-size: contain; -webkit-mask-repeat: no-repeat; -webkit-mask-position: center; }
   .bgs { display: flex; gap: 8px; }
   .bg { width: 96px; height: 64px; border-radius: 8px; object-fit: cover; background: rgba(255, 255, 255, .04); }
-  .splash { margin: 0; padding: 12px 14px; border-radius: 10px; background: rgba(255, 255, 255, .035); font-size: 10px; line-height: 12px; color: var(--accent, #fff); overflow-x: auto; max-width: 100%; }
+  .splash { margin: 0; padding: 12px 14px; border-radius: 10px; background: rgba(255, 255, 255, .035); font-size: calc(10px * var(--k)); line-height: 12px; color: var(--accent, #fff); overflow-x: auto; max-width: 100%; }
   .repo-link { display: inline-flex; align-items: center; gap: 6px; text-align: right; transition: color .12s; }
   .repo-link:hover { color: #fff; }
   .warn { margin-top: 16px; padding: 18px; border-radius: 10px; background: rgba(255, 255, 255, .035); display: flex; flex-direction: column; gap: 10px; animation: rise-in .2s var(--ease); }
-  .wh { display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 600; color: #fff; }
-  .wb { font-size: 13px; line-height: 19px; color: rgba(255, 255, 255, .72); }
+  .wh { display: flex; align-items: center; gap: 8px; font-size: calc(14px * var(--k)); font-weight: 600; color: #fff; }
+  .wb { font-size: calc(13px * var(--k)); line-height: 19px; color: rgba(255, 255, 255, .72); }
   .pm { display: flex; flex-direction: column; gap: 6px; }
-  .pt { font-size: 13px; font-weight: 500; color: #fff; }
-  .pi { display: flex; align-items: center; gap: 8px; font-size: 13px; color: rgba(255, 255, 255, .75); }
-  .skip { padding-top: 4px; display: flex; align-items: center; gap: 10px; font-size: 13px; color: rgba(255, 255, 255, .75); }
+  .pt { font-size: calc(13px * var(--k)); font-weight: 500; color: #fff; }
+  .pi { display: flex; align-items: center; gap: 8px; font-size: calc(13px * var(--k)); color: rgba(255, 255, 255, .75); }
+  .skip { padding-top: 4px; display: flex; align-items: center; gap: 10px; font-size: calc(13px * var(--k)); color: rgba(255, 255, 255, .75); }
   .wa { padding-top: 6px; display: flex; flex-wrap: wrap; gap: 8px; }
-  .v { font-size: 13px; color: rgba(255, 255, 255, .75); }
-  .v2 { font-size: 12px; color: rgba(255, 255, 255, .75); overflow-wrap: anywhere; }
-  .log { font-size: 11.5px; line-height: 17px; color: rgba(255, 255, 255, .7); }
+  .v { font-size: calc(13px * var(--k)); color: rgba(255, 255, 255, .75); }
+  .v2 { font-size: calc(12px * var(--k)); color: rgba(255, 255, 255, .75); overflow-wrap: anywhere; }
+  .log { font-size: calc(11.5px * var(--k)); line-height: 17px; color: rgba(255, 255, 255, .7); }
   .sws { display: flex; align-items: center; gap: 6px; }
   .dot { width: 14px; height: 14px; border-radius: 50%; border: 1px solid rgba(255, 255, 255, .12); }
   .gl { display: flex; gap: 12px; }

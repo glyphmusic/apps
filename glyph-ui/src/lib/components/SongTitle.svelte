@@ -17,6 +17,6 @@
 
 <style>
   .st { display: flex; align-items: center; gap: 6px; min-width: 0; }
-  .e { flex: none; width: 15px; height: 15px; border-radius: 3px; background: rgba(255, 255, 255, .22); color: rgba(0, 0, 0, .85); font: 700 9.5px/15px var(--font); text-align: center; font-style: normal; }
+  .e { flex: none; width: 15px; height: 15px; border-radius: 3px; background: rgba(255, 255, 255, .22); color: rgba(0, 0, 0, .85); font: 700 calc(9.5px * var(--k))/15px var(--font); text-align: center; font-style: normal; }
   .e.unk { background: rgba(255, 255, 255, .12); color: rgba(255, 255, 255, .6); }
 </style>

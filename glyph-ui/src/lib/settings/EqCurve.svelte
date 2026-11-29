@@ -108,14 +108,14 @@
 <style>
   .eq { display: flex; flex-direction: column; gap: 10px; }
   .plot { position: relative; }
-  .ax { position: absolute; left: 0; font-size: 12px; color: rgba(255, 255, 255, .7); }
+  .ax { position: absolute; left: 0; font-size: calc(12px * var(--k)); color: rgba(255, 255, 255, .7); }
   .ax b { font-weight: 600; }
   .ax.mid { color: rgba(255, 255, 255, .4); }
   .area { position: absolute; right: 0; top: 0; bottom: 0; cursor: pointer; touch-action: none; }
   svg { display: block; overflow: visible; }
   .pt { transition: r .12s ease-out; }
   .names, .vals { display: flex; }
-  .names span { flex: 1; text-align: center; font-size: 12px; font-weight: 600; color: rgba(255, 255, 255, .65); }
-  .vals span { flex: 1; text-align: center; font-size: 11.5px; color: color-mix(in srgb, var(--accent) 90%, transparent); }
+  .names span { flex: 1; text-align: center; font-size: calc(12px * var(--k)); font-weight: 600; color: rgba(255, 255, 255, .65); }
+  .vals span { flex: 1; text-align: center; font-size: calc(11.5px * var(--k)); color: color-mix(in srgb, var(--accent) 90%, transparent); }
   .vals span.z { color: rgba(255, 255, 255, .35); }
 </style>

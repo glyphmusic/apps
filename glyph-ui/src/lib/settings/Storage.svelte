@@ -179,23 +179,23 @@
   .sk { padding-top: 6px; max-width: 520px; }
   .bd { display: flex; flex-wrap: wrap; align-items: center; gap: 16px 28px; }
   .legend { flex: 1 1 280px; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
-  .lg { height: 36px; padding: 0 10px; display: flex; align-items: center; gap: 10px; border-radius: 8px; font-size: 13.5px; transition: background-color .12s; }
+  .lg { height: 36px; padding: 0 10px; display: flex; align-items: center; gap: 10px; border-radius: 8px; font-size: calc(13.5px * var(--k)); transition: background-color .12s; }
   .lg:hover, .lg.lit { background: rgba(255, 255, 255, .06); }
   .dot { width: 8px; height: 8px; border-radius: 50%; margin-left: 4px; flex: none; }
   .nm { font-weight: 500; color: #fff; transition: color .15s; }
   .nm.off { color: rgba(255, 255, 255, .55); }
-  .pc { padding: 0 6px; border-radius: 4px; background: rgba(255, 255, 255, .08); font-size: 11px; color: rgba(255, 255, 255, .6); }
+  .pc { padding: 0 6px; border-radius: 4px; background: rgba(255, 255, 255, .08); font-size: calc(11px * var(--k)); color: rgba(255, 255, 255, .6); }
   .fl { flex: 1; }
-  .sz { font-size: 12.5px; font-weight: 500; color: rgba(255, 255, 255, .85); }
+  .sz { font-size: calc(12.5px * var(--k)); font-weight: 500; color: rgba(255, 255, 255, .85); }
   .sz.off { color: rgba(255, 255, 255, .45); }
   .ring { flex: none; padding-right: 16px; display: flex; flex-direction: column; align-items: center; gap: 8px; margin: 0 auto; }
   .don { position: relative; }
   .seg { transition: opacity .15s ease-out; cursor: default; pointer-events: stroke; }
   .mid { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; pointer-events: none; }
-  .num { font-size: 22px; font-weight: 700; color: #fff; }
-  .un { font-size: 10.5px; color: rgba(255, 255, 255, .6); }
-  .cap { font-size: 12px; color: rgba(255, 255, 255, .6); }
-  .badge { padding: 2px 8px; border-radius: 6px; background: rgba(255, 255, 255, .07); font-size: 12px; color: rgba(255, 255, 255, .75); }
+  .num { font-size: calc(22px * var(--k)); font-weight: 700; color: #fff; }
+  .un { font-size: calc(10.5px * var(--k)); color: rgba(255, 255, 255, .6); }
+  .cap { font-size: calc(12px * var(--k)); color: rgba(255, 255, 255, .6); }
+  .badge { padding: 2px 8px; border-radius: 6px; background: rgba(255, 255, 255, .07); font-size: calc(12px * var(--k)); color: rgba(255, 255, 255, .75); }
   .stops { display: flex; padding: 4px 0 2px; }
   .stop { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 10px; }
   .trk { position: relative; width: 100%; height: 18px; display: flex; align-items: center; }
@@ -215,13 +215,13 @@
   }
   .stop:hover .sdot { border-color: rgba(255, 255, 255, .8); transform: translate(-50%, -50%) scale(1.08); }
   .stop.on .sdot { width: 15px; height: 15px; border: 4px solid var(--accent); background: #0e0e0e; }
-  .sl { font-size: 11.5px; color: rgba(255, 255, 255, .52); white-space: nowrap; transition: color .15s; }
+  .sl { font-size: calc(11.5px * var(--k)); color: rgba(255, 255, 255, .52); white-space: nowrap; transition: color .15s; }
   .stop:hover .sl { color: rgba(255, 255, 255, .85); }
   .sl.on { font-weight: 600; color: #fff; }
   .act { padding-top: 2px; display: flex; flex-wrap: wrap; gap: 10px; }
-  .clr { flex: 1 1 200px; height: 40px; display: flex; align-items: center; justify-content: center; border-radius: 10px; background: #fff; font-size: 13.5px; font-weight: 500; color: #000; transition: opacity .15s; }
+  .clr { flex: 1 1 200px; height: 40px; display: flex; align-items: center; justify-content: center; border-radius: 10px; background: #fff; font-size: calc(13.5px * var(--k)); font-weight: 500; color: #000; transition: opacity .15s; }
   .clr:hover:not(:disabled) { opacity: .88; }
   .clr:disabled { opacity: .4; cursor: default; }
-  .opn { flex: none; height: 40px; padding: 0 18px; display: flex; align-items: center; gap: 8px; border-radius: 10px; background: rgba(255, 255, 255, .07); font-size: 13.5px; font-weight: 500; color: #fff; transition: background-color .12s; }
+  .opn { flex: none; height: 40px; padding: 0 18px; display: flex; align-items: center; gap: 8px; border-radius: 10px; background: rgba(255, 255, 255, .07); font-size: calc(13.5px * var(--k)); font-weight: 500; color: #fff; transition: background-color .12s; }
   .opn:hover { background: rgba(255, 255, 255, .12); }
 </style>

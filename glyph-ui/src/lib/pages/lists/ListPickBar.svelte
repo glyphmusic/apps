@@ -112,7 +112,7 @@
   /* The count stands out (accent badge that pops on every change), so it
      is clear at a glance how many songs the actions will touch. */
   .pick-n { display: inline-flex; align-items: center; gap: 8px; padding: 0 4px; font-size: var(--md); color: var(--dim); }
-  .badge { min-width: 26px; height: 26px; padding: 0 8px; display: inline-grid; place-items: center; border-radius: 13px; background: var(--accent); color: #000; font-size: 13px; font-weight: 700; animation: pick-pop .22s var(--ease); }
+  .badge { min-width: 26px; height: 26px; padding: 0 8px; display: inline-grid; place-items: center; border-radius: 13px; background: var(--accent); color: #000; font-size: calc(13px * var(--k)); font-weight: 700; animation: pick-pop .22s var(--ease); }
   .badge.zero { background: rgba(255, 255, 255, .1); color: var(--dim); }
   @keyframes pick-pop { from { transform: scale(.7); } 60% { transform: scale(1.12); } to { transform: none; } }
   .pacts { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }

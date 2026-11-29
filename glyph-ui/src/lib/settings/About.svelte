@@ -150,16 +150,16 @@
   .gap { height: 10px; }
   .card { display: flex; flex-direction: column; align-items: center; gap: 10px; }
   .nm { display: flex; align-items: center; gap: 8px; }
-  .g { font-size: 20px; font-weight: 700; color: #fff; }
+  .g { font-size: calc(20px * var(--k)); font-weight: 700; color: #fff; }
   .ver { height: 20px; padding: 0 7px; display: flex; align-items: center; gap: 5px; border-radius: 6px; background: rgba(255, 255, 255, .08); }
-  .ver .mono { font-size: 11.5px; color: rgba(255, 255, 255, .85); }
+  .ver .mono { font-size: calc(11.5px * var(--k)); color: rgba(255, 255, 255, .85); }
   .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--ok); }
   .acts { padding-top: 6px; display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 8px; }
-  .chk { height: 34px; padding: 0 14px; display: flex; align-items: center; gap: 8px; border-radius: 8px; background: rgba(255, 255, 255, .08); font-size: 13.5px; color: #fff; transition: background-color .12s; }
+  .chk { height: 34px; padding: 0 14px; display: flex; align-items: center; gap: 8px; border-radius: 8px; background: rgba(255, 255, 255, .08); font-size: calc(13.5px * var(--k)); color: #fff; transition: background-color .12s; }
   .chk:hover:not(:disabled) { background: rgba(255, 255, 255, .13); }
   .chk:disabled { opacity: .6; cursor: default; }
-  .st { font-size: 11.5px; text-align: center; }
+  .st { font-size: calc(11.5px * var(--k)); text-align: center; }
   .links { padding: 20px 0 8px; display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
-  .pwa-ok { height: 30px; padding: 0 11px; border-radius: 999px; background: rgba(255, 255, 255, .07); display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 500; color: rgba(255, 255, 255, .86); }
-  .man { padding: 12px 0; font-size: 12.5px; color: rgba(255, 255, 255, .55); }
+  .pwa-ok { height: 30px; padding: 0 11px; border-radius: 999px; background: rgba(255, 255, 255, .07); display: inline-flex; align-items: center; gap: 6px; font-size: calc(12.5px * var(--k)); font-weight: 500; color: rgba(255, 255, 255, .86); }
+  .man { padding: 12px 0; font-size: calc(12.5px * var(--k)); color: rgba(255, 255, 255, .55); }
 </style>

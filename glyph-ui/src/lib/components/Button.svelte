@@ -33,13 +33,13 @@
   .text { padding: 3px 8px; border-radius: 6px; color: var(--dim); }
   .text:hover { background: var(--hover); color: var(--text); }
   /* play pill: h 36, px 18, radius 8, white, black 12.5 semibold, gap 8 */
-  .pill { height: 36px; padding: 0 18px; gap: 8px; border-radius: 8px; background: #fff; color: #000; font-size: 12.5px; font-weight: 600; }
+  .pill { height: 36px; padding: 0 18px; gap: 8px; border-radius: 8px; background: #fff; color: #000; font-size: calc(12.5px * var(--k)); font-weight: 600; }
   .pill:hover { opacity: .88; }
   /* round icon button: 36, radius 8, solid dark fill, 1 px white 14 % */
   .round { width: 36px; height: 36px; border-radius: 8px; background: #222226; color: rgba(255, 255, 255, .9); }
   .round:hover { background: #242428; }
   /* back pill: h 30, px 12, radius 8, solid dark surface visible on dark pages and bright hero banners */
-  .back { height: 30px; padding: 0 12px; border-radius: 8px; background: #222226; font-size: 12.5px; font-weight: 500; color: rgba(255, 255, 255, .94); }
+  .back { height: 30px; padding: 0 12px; border-radius: 8px; background: #222226; font-size: calc(12.5px * var(--k)); font-weight: 500; color: rgba(255, 255, 255, .94); }
   .back:hover { background: #2e2e34; }
   .back:active { background: #3a3a40; }
 </style>

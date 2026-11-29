@@ -343,9 +343,9 @@
   }
   .trban:hover { background: rgba(255, 255, 255, .075); border-color: rgba(255, 255, 255, .13); }
   .trtop { display: flex; align-items: center; gap: 8px; min-width: 0; }
-  .trtx { flex: 1; min-width: 0; font-size: 13px; font-weight: 500; color: #fff; }
-  .trpct { font-size: 12px; color: rgba(255, 255, 255, .65); }
-  .trview { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 500; color: var(--accent); flex: none; }
+  .trtx { flex: 1; min-width: 0; font-size: calc(13px * var(--k)); font-weight: 500; color: #fff; }
+  .trpct { font-size: calc(12px * var(--k)); color: rgba(255, 255, 255, .65); }
+  .trview { display: inline-flex; align-items: center; gap: 4px; font-size: calc(12px * var(--k)); font-weight: 500; color: var(--accent); flex: none; }
   .trbar { height: 4px; width: 100%; border-radius: 999px; background: rgba(255, 255, 255, .08); overflow: hidden; }
   .trfill { height: 100%; border-radius: 999px; background: var(--accent); transition: width .18s ease-out; }
   .trfill.ind { width: 35%; animation: trslide 1.2s ease-in-out infinite; }

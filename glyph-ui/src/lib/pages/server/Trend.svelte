@@ -61,7 +61,7 @@
   .trend { position: relative; width: 100%; touch-action: pan-y; }
   svg { display: block; overflow: visible; }
   .grid { stroke: rgba(255, 255, 255, .06); stroke-width: 1; }
-  .ax { font-size: 10px; fill: var(--faint); font-family: var(--mono); }
+  .ax { font-size: calc(10px * var(--k)); fill: var(--faint); font-family: var(--mono); }
   .ln { fill: none; stroke: var(--accent); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
   .cross { stroke: rgba(255, 255, 255, .25); stroke-width: 1; }
   .tip { position: absolute; top: -6px; width: 120px; padding: 6px 10px; border-radius: 8px; background: #1c1c1e; display: flex; flex-direction: column; gap: 2px; pointer-events: none; }

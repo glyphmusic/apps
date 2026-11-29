@@ -37,5 +37,5 @@
   .a { display: flex; min-width: 0; font-size: var(--sm); color: var(--dim); }
   .link { min-width: 0; max-width: 100%; }
   .link:hover { color: var(--text); text-decoration: underline; }
-  .k { font-size: 11px; color: var(--faint); }
+  .k { font-size: calc(11px * var(--k)); color: var(--faint); }
 </style>

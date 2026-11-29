@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.14.5 - 2026-11-29
+
+### Added
+
+- **Update notice on the phone**: when a new version is available, a small badge shows on your profile picture and an update card appears in the side drawer to jump straight to Settings › About.
+
+### Fixed
+
+- **Stuck "No connection" on Android**: Glyph now listens when Android lifts background network blocks and checks connectivity itself if the system still reports offline, so the app no longer stays stuck on "No connection" while the internet works.
+- **Consistent text scaling**: text sizes across pages, overlays, settings and phone screens now all follow your text-size setting cleanly.
+
 ## 0.14.4 - 2026-11-29
 
 ### Added

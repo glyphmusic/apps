@@ -195,8 +195,8 @@
   }
   .pwa-ic { flex: none; width: 40px; height: 40px; border-radius: 10px; background: #050505; }
   .pwa-tx { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
-  .pwa-tx b { font-size: 13.5px; font-weight: 600; color: #fff; }
-  .pwa-tx span { font-size: 12px; color: var(--dim); }
+  .pwa-tx b { font-size: calc(13.5px * var(--k)); font-weight: 600; color: #fff; }
+  .pwa-tx span { font-size: calc(12px * var(--k)); color: var(--dim); }
   .pwa-go {
     flex: none;
     height: 32px;
@@ -204,7 +204,7 @@
     border-radius: 8px;
     background: var(--accent);
     color: #000;
-    font-size: 12.5px;
+    font-size: calc(12.5px * var(--k));
     font-weight: 600;
     white-space: nowrap;
     transition: opacity .12s, transform .14s var(--ease);

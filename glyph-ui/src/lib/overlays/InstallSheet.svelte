@@ -244,8 +244,8 @@
   .hero { display: flex; align-items: center; gap: 14px; }
   .appicon { flex: none; width: 56px; height: 56px; border-radius: 14px; background: #050505; }
   .ht { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
-  .ht h2 { margin: 0; font-size: 18px; font-weight: 700; color: #fff; line-height: 1.2; }
-  .ht p { margin: 0; font-size: 13px; color: var(--dim); line-height: 1.35; }
+  .ht h2 { margin: 0; font-size: calc(18px * var(--k)); font-weight: 700; color: #fff; line-height: 1.2; }
+  .ht p { margin: 0; font-size: calc(13px * var(--k)); color: var(--dim); line-height: 1.35; }
   .xbtn { flex: none; align-self: flex-start; width: 32px; height: 32px; border-radius: 8px; display: grid; place-items: center; color: var(--dim); transition: background-color .12s, color .12s; }
   .xbtn:hover { background: rgba(255, 255, 255, .08); color: #fff; }
 
@@ -258,14 +258,14 @@
     display: inline-flex;
     align-items: center;
     gap: 6px;
-    font-size: 12px;
+    font-size: calc(12px * var(--k));
     font-weight: 500;
     color: rgba(255, 255, 255, .86);
   }
 
   .cta { display: flex; flex-direction: column; gap: 8px; }
-  .cta :global(.full) { width: 100%; justify-content: center; height: 42px; font-size: 14px; }
-  .hint { margin: 0; font-size: 12px; color: var(--faint); text-align: center; }
+  .cta :global(.full) { width: 100%; justify-content: center; height: 42px; font-size: calc(14px * var(--k)); }
+  .hint { margin: 0; font-size: calc(12px * var(--k)); color: var(--faint); text-align: center; }
 
   .safari-note {
     padding: 10px 12px;
@@ -275,7 +275,7 @@
     align-items: center;
     gap: 10px;
   }
-  .sn-tx { flex: 1; font-size: 12.5px; color: rgba(255, 255, 255, .9); line-height: 1.35; }
+  .sn-tx { flex: 1; font-size: calc(12.5px * var(--k)); color: rgba(255, 255, 255, .9); line-height: 1.35; }
   .sn-copy {
     flex: none;
     height: 30px;
@@ -285,7 +285,7 @@
     display: inline-flex;
     align-items: center;
     gap: 5px;
-    font-size: 12px;
+    font-size: calc(12px * var(--k));
     font-weight: 600;
     color: #fff;
   }
@@ -322,8 +322,8 @@
     color: var(--accent);
   }
   .step-tx { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
-  .step-tx b { font-size: 13.5px; font-weight: 600; color: #fff; }
-  .step-tx span { font-size: 12.5px; color: var(--dim); line-height: 1.35; }
+  .step-tx b { font-size: calc(13.5px * var(--k)); font-weight: 600; color: #fff; }
+  .step-tx span { font-size: calc(12.5px * var(--k)); color: var(--dim); line-height: 1.35; }
 
   .foot { padding-top: 2px; }
   .native {
@@ -338,6 +338,6 @@
   .native:hover { background: rgba(255, 255, 255, .08); }
   .native:active { background: rgba(255, 255, 255, .11); }
   .nt { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
-  .nt b { font-size: 13px; font-weight: 600; color: rgba(255, 255, 255, .92); }
-  .nt span { font-size: 12px; color: var(--faint); }
+  .nt b { font-size: calc(13px * var(--k)); font-weight: 600; color: rgba(255, 255, 255, .92); }
+  .nt span { font-size: calc(12px * var(--k)); color: var(--faint); }
 </style>

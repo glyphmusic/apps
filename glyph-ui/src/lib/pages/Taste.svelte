@@ -564,7 +564,7 @@
     border-radius: 6px;
     background: rgba(255, 255, 255, .07);
     color: var(--dim);
-    font-size: 11.5px;
+    font-size: calc(11.5px * var(--k));
     font-weight: 500;
     display: inline-flex;
     align-items: center;
@@ -606,7 +606,7 @@
     border-radius: 6px;
     background: color-mix(in srgb, var(--accent) calc(12% + var(--k, 0.5) * 24%), rgba(255, 255, 255, .05));
     color: var(--text);
-    font-size: 13px;
+    font-size: calc(13px * var(--k));
     font-weight: 500;
     display: inline-flex;
     align-items: center;
@@ -616,7 +616,7 @@
   .mpill:hover { transform: translateY(-1px); }
   .mpill.liked { background: var(--accent); color: #000; font-weight: 600; }
   .mpill.liked .mpct { color: rgba(0, 0, 0, .7); }
-  .mpct { font-size: 11px; color: var(--dim); }
+  .mpct { font-size: calc(11px * var(--k)); color: var(--dim); }
   .vgrid { display: flex; flex-wrap: wrap; gap: 6px; }
   .vpill {
     height: 30px;
@@ -624,7 +624,7 @@
     border-radius: 8px;
     background: rgba(255, 255, 255, .06);
     color: var(--dim);
-    font-size: 12px;
+    font-size: calc(12px * var(--k));
     display: inline-flex;
     align-items: center;
     gap: 7px;
@@ -634,7 +634,7 @@
   .vpill.prefer { background: color-mix(in srgb, var(--accent) 22%, rgba(255, 255, 255, .06)); color: var(--text); }
   .vpill.avoid { background: rgba(255, 255, 255, .035); color: var(--faint); }
   .vn { font-weight: 500; }
-  .vs { font-size: 11px; opacity: .75; }
+  .vs { font-size: calc(11px * var(--k)); opacity: .75; }
   .arow, .drow {
     display: flex;
     align-items: center;
@@ -659,7 +659,7 @@
     border-radius: 6px;
     background: rgba(255, 255, 255, .06);
     color: var(--dim);
-    font-size: 12px;
+    font-size: calc(12px * var(--k));
     display: inline-flex;
     align-items: center;
     gap: 5px;
@@ -707,7 +707,7 @@
     border-radius: 6px;
     background: color-mix(in srgb, var(--accent) 20%, rgba(255, 255, 255, .05));
     color: var(--text);
-    font-size: 12px;
+    font-size: calc(12px * var(--k));
     font-weight: 600;
     display: inline-flex;
     align-items: center;
@@ -718,7 +718,7 @@
     border-radius: 6px;
     background: rgba(255, 255, 255, .08);
     color: var(--dim);
-    font-size: 11px;
+    font-size: calc(11px * var(--k));
     display: inline-flex;
     align-items: center;
   }
@@ -730,7 +730,7 @@
     border-radius: 6px;
     background: rgba(255, 255, 255, .06);
     color: var(--dim);
-    font-size: 11.5px;
+    font-size: calc(11.5px * var(--k));
     display: inline-flex;
     align-items: center;
   }
@@ -759,7 +759,7 @@
   :global(html.compact) .hacts :global(.tune) { flex: 1; height: 36px; }
   :global(html.compact) .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   :global(html.compact) .tiles :global(.tile) { padding: 14px; }
-  :global(html.compact) .tiles :global(.tile .v) { font-size: 22px; }
+  :global(html.compact) .tiles :global(.tile .v) { font-size: calc(22px * var(--k)); }
   :global(html.compact) .off { align-items: stretch; }
   :global(html.compact) .intent-meters { width: 100%; }
   :global(html.compact) .intent-main { min-width: 0; }

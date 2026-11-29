@@ -77,5 +77,5 @@
 
 <style>
   .col { display: flex; flex-direction: column; }
-  .note { padding-top: 14px; font-size: 12px; color: rgba(255, 255, 255, .4); }
+  .note { padding-top: 14px; font-size: calc(12px * var(--k)); color: rgba(255, 255, 255, .4); }
 </style>

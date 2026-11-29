@@ -53,8 +53,8 @@
   svg { flex: none; overflow: visible; }
   .arc { transition: stroke-width .15s var(--ease), opacity .15s; cursor: default; }
   .arc.dim { opacity: .35; }
-  .big { font-size: 17px; font-weight: 700; fill: var(--text); }
-  .sm { font-size: 11px; fill: var(--dim); font-family: var(--mono); }
+  .big { font-size: calc(17px * var(--k)); font-weight: 700; fill: var(--text); }
+  .sm { font-size: calc(11px * var(--k)); fill: var(--dim); font-family: var(--mono); }
   .legend { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
   .lg { display: flex; align-items: center; gap: 10px; height: 30px; padding: 0 8px; border-radius: 7px; transition: background-color .12s ease-out; }
   .lg:hover, .lg.on { background: rgba(255, 255, 255, .05); }

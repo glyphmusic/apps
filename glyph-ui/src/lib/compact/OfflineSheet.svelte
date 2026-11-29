@@ -66,15 +66,15 @@
   .head { width: 100%; display: flex; align-items: center; gap: 12px; }
   .ic { flex: none; width: 38px; height: 38px; border-radius: 8px; background: #1f1f25; display: grid; place-items: center; }
   .ht { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
-  .t1 { font-size: 16px; font-weight: 700; color: var(--text); }
-  .t2 { font-size: 12.5px; color: var(--dim); }
+  .t1 { font-size: calc(16px * var(--k)); font-weight: 700; color: var(--text); }
+  .t2 { font-size: calc(12.5px * var(--k)); color: var(--dim); }
   .head :global(.ib) { margin-right: -6px; }
   .list { flex: 1; min-height: 0; overflow-y: auto; padding: 4px 8px 16px; display: flex; flex-direction: column; gap: 2px; }
   .row { display: flex; align-items: center; gap: 2px; }
   .main { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; padding: 7px 8px; border-radius: 10px; text-align: left; }
   .main:active { background: #1e1e24; }
   .ri { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
-  .rt { font-size: 14.5px; font-weight: 600; color: var(--text); }
-  .rs { font-size: 12.5px; color: var(--dim); display: flex; align-items: center; gap: 5px; }
+  .rt { font-size: calc(14.5px * var(--k)); font-weight: 600; color: var(--text); }
+  .rs { font-size: calc(12.5px * var(--k)); color: var(--dim); display: flex; align-items: center; gap: 5px; }
   .pb { flex: none; width: 32px; height: 32px; border-radius: 50%; background: var(--accent); display: grid; place-items: center; padding-left: 2px; }
 </style>

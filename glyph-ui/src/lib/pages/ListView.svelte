@@ -749,7 +749,7 @@
 
   /* Column headers aligned pixel-for-pixel with SongRow */
   .colwrap { margin-top: 6px; }
-  .colhead { container-type: inline-size; display: flex; align-items: center; gap: 14px; height: 34px; padding: 0 10px; border-bottom: 1px solid rgba(255, 255, 255, .08); font-size: 12px; font-weight: 500; color: var(--faint); min-width: 0; }
+  .colhead { container-type: inline-size; display: flex; align-items: center; gap: 14px; height: 34px; padding: 0 10px; border-bottom: 1px solid rgba(255, 255, 255, .08); font-size: calc(12px * var(--k)); font-weight: 500; color: var(--faint); min-width: 0; }
   .colhead.pinned { border-bottom: 0; }
   .colhead.hidden { visibility: hidden; }
   .ch { display: inline-flex; align-items: center; gap: 6px; text-align: left; color: inherit; transition: color .12s; white-space: nowrap; }

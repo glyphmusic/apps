@@ -390,7 +390,7 @@
   .hslot { position: absolute; inset: 0; display: flex; align-items: center; gap: 2px; }
   .hslot.sub { margin-left: -8px; }
   h2 { flex: 1; min-width: 0; margin: 0; font-size: var(--lg); font-weight: 600; color: var(--text); }
-  h2.big { font-size: 21px; font-weight: 700; color: #fff; }
+  h2.big { font-size: calc(21px * var(--k)); font-weight: 700; color: #fff; }
   h2.back { padding-left: 4px; }
   h2.on { color: var(--accent); }
   h2.crumb { display: flex; align-items: center; gap: 4px; }
@@ -425,7 +425,7 @@
   .jampill { flex: none; height: 32px; padding: 0 12px; border-radius: 8px; background: rgba(255, 255, 255, .1); display: inline-flex; align-items: center; gap: 6px; font-size: var(--xs); font-weight: 600; color: #fff; white-space: nowrap; transition: background-color .12s, border-color .12s, color .12s; }
   .jampill:hover { background: rgba(255, 255, 255, .08); border-color: rgba(255, 255, 255, .55); }
 
-  .sec { padding: 12px 4px 6px; font-size: 11.5px; font-weight: 600; color: rgba(255, 255, 255, .45); }
+  .sec { padding: 12px 4px 6px; font-size: calc(11.5px * var(--k)); font-weight: 600; color: rgba(255, 255, 255, .45); }
   .psec { padding: 12px 16px 6px; }
   .list { margin: 0 12px; padding: 4px; display: flex; flex-direction: column; }
   .row { position: relative; display: flex; flex-direction: row; align-items: center; gap: 12px; height: 52px; padding: 0 6px; border-radius: 7px; width: 100%; text-align: left; flex: none; transition: background-color .12s ease-out, opacity .15s; animation: fade-in .25s ease-out both; }
@@ -443,7 +443,7 @@
   .qwrap { padding: 0 12px; display: flex; flex-direction: column; }
   .qhero { padding: 14px; display: flex; flex-direction: column; gap: 4px; }
   .qlab { font-size: var(--xs); color: rgba(255, 255, 255, .55); }
-  .qval { font-size: 18px; font-weight: 700; color: var(--accent); line-height: 1.25; }
+  .qval { font-size: calc(18px * var(--k)); font-weight: 700; color: var(--accent); line-height: 1.25; }
   .qdesc { font-size: var(--xs); color: var(--dim); line-height: 1.4; margin-top: 2px; }
   .grp { padding: 4px; display: flex; flex-direction: column; }
   .opt { position: relative; width: 100%; min-height: 40px; padding: 8px 10px; border-radius: 7px; display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: var(--sm); font-weight: 500; color: rgba(255, 255, 255, .88); transition: background-color .12s; text-align: left; }

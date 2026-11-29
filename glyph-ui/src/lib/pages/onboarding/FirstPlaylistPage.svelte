@@ -143,13 +143,13 @@
   .mosaic { display: grid; grid-template-columns: 1fr 1fr; width: 100%; height: 100%; }
   .nm { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
   .nline { display: flex; align-items: center; gap: 8px; }
-  .nm input { flex: 1; min-width: 0; font: 600 16px var(--font); color: #fff; background: none; border: 0; outline: 0; padding: 0; }
+  .nm input { flex: 1; min-width: 0; font: 600 calc(16px * var(--k)) var(--font); color: #fff; background: none; border: 0; outline: 0; padding: 0; }
   .nm input::placeholder { color: rgba(255, 255, 255, .45); }
-  .ct { font-size: 11.5px; color: var(--dim); transition: color .15s; }
+  .ct { font-size: calc(11.5px * var(--k)); color: var(--dim); transition: color .15s; }
   .ct.on { color: var(--accent); font-weight: 500; }
   .search { flex: none; height: 34px; padding: 0 10px; display: flex; align-items: center; gap: 7px; border-radius: 9px; background: rgba(255, 255, 255, .07); }
   .touch .search { height: 42px; }
-  .search input { flex: 1; min-width: 0; font: 400 13px var(--font); color: var(--text); background: none; border: 0; outline: 0; }
+  .search input { flex: 1; min-width: 0; font: 400 calc(13px * var(--k)) var(--font); color: var(--text); background: none; border: 0; outline: 0; }
   .search input::placeholder { color: var(--faint); }
   .spin { width: 12px; height: 12px; border-radius: 50%; border: 2px solid rgba(255, 255, 255, .2); border-top-color: var(--accent); animation: spin .8s linear infinite; }
   @keyframes spin { to { transform: rotate(360deg); } }
@@ -164,14 +164,14 @@
   .row.on { background: color-mix(in srgb, var(--accent) 14%, transparent); }
   .row:active { transform: scale(.99); }
   .tx { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
-  .t { font-size: 13px; font-weight: 500; color: rgba(255, 255, 255, .86); }
+  .t { font-size: calc(13px * var(--k)); font-weight: 500; color: rgba(255, 255, 255, .86); }
   .row.on .t { color: #fff; font-weight: 600; }
-  .a { font-size: 11.5px; color: var(--dim); }
-  .touch .t { font-size: 15px; }
-  .touch .a { font-size: 13px; }
+  .a { font-size: calc(11.5px * var(--k)); color: var(--dim); }
+  .touch .t { font-size: calc(15px * var(--k)); }
+  .touch .a { font-size: calc(13px * var(--k)); }
   .mark { flex: none; width: 24px; height: 24px; border-radius: 12px; display: grid; place-items: center; background: rgba(255, 255, 255, .08); transition: background-color .15s; }
   .row:hover .mark:not(.on) { background: rgba(255, 255, 255, .14); }
   .mark.on { background: var(--accent); animation: pop .22s var(--ease); }
   @keyframes pop { from { transform: scale(.7); } 60% { transform: scale(1.15); } to { transform: none; } }
-  .empty { padding: 18px 8px; font-size: 13px; color: rgba(255, 255, 255, .5); text-align: center; }
+  .empty { padding: 18px 8px; font-size: calc(13px * var(--k)); color: rgba(255, 255, 255, .5); text-align: center; }
 </style>

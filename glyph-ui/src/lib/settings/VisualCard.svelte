@@ -91,10 +91,10 @@
   }
   .head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
   .lt { display: flex; align-items: center; gap: 6px; min-width: 0; }
-  .lab { font-size: 14px; font-weight: 500; color: #fff; }
+  .lab { font-size: calc(14px * var(--k)); font-weight: 500; color: #fff; }
   .info { flex: none; width: 18px; height: 18px; border-radius: 9px; display: grid; place-items: center; transition: background-color .12s; }
   .info:hover { background: rgba(255, 255, 255, .08); }
-  .desc { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; margin-top: 2px; padding: 0; text-align: left; font: 400 13px/18px var(--font); color: rgba(255, 255, 255, .55); }
+  .desc { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; margin-top: 2px; padding: 0; text-align: left; font: 400 calc(13px * var(--k))/18px var(--font); color: rgba(255, 255, 255, .55); }
   .desc.more { -webkit-line-clamp: unset; line-clamp: unset; }
   .vcard > .desc { margin-top: -10px; }
   /* Bigger tap target on touch screens (a tap shows the explanation). */

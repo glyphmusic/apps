@@ -28,7 +28,7 @@
 
 <style>
   .tabs { display: flex; align-items: center; height: 46px; }
-  .tab { flex: 1; height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; color: rgba(242, 242, 242, .56); font-size: 10px; line-height: 1.1; transition: color .14s var(--ease), transform .16s var(--ease); }
+  .tab { flex: 1; height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; color: rgba(242, 242, 242, .56); font-size: calc(10px * var(--k)); line-height: 1.1; transition: color .14s var(--ease), transform .16s var(--ease); }
   .tab.on { color: rgba(242, 242, 242, 1); font-weight: 500; }
   .tab:active { transform: scale(.92); }
   .tab .ic { display: grid; place-items: center; }

@@ -76,13 +76,13 @@
   .bar { flex: none; height: 60px; padding: 0 16px 0 4px; display: flex; align-items: center; gap: 4px; }
   .field { padding: 0 16px 8px; transition: padding-top .22s var(--ease); }
   .field.up { padding-top: 8px; }
-  .hint { margin: 0; padding-top: 24px; font-size: 14px; color: var(--dim); }
-  h2 { margin: 0; padding-bottom: 6px; font-size: 18px; font-weight: 700; color: var(--text); }
+  .hint { margin: 0; padding-top: 24px; font-size: calc(14px * var(--k)); color: var(--dim); }
+  h2 { margin: 0; padding-bottom: 6px; font-size: calc(18px * var(--k)); font-weight: 700; color: var(--text); }
   .it { height: 64px; display: flex; align-items: center; gap: 12px; border-radius: 8px; transition: background-color .12s var(--ease), transform .16s var(--ease); }
   .it:active { background: rgba(255, 255, 255, .05); transform: scale(.98); }
   .ph { flex: none; width: 52px; height: 52px; border-radius: 4px; background: rgba(255, 255, 255, .08); display: grid; place-items: center; }
   .tx { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
-  .t { font-size: 15px; color: var(--text); }
-  .s { font-size: 12.5px; color: var(--dim); }
+  .t { font-size: calc(15px * var(--k)); color: var(--text); }
+  .s { font-size: calc(12.5px * var(--k)); color: var(--dim); }
   .x { flex: none; width: 40px; height: 40px; border-radius: 10px; display: grid; place-items: center; }
 </style>

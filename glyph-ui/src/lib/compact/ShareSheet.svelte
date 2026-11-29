@@ -201,16 +201,16 @@
   .card { flex: none; width: min(264px, max(152px, calc(100vw - 64px))); padding: 16px; border-radius: 16px; display: flex; flex-direction: column; gap: 12px; color: #fff; }
   .art { display: grid; place-items: center; }
   .meta { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
-  .meta b { font-size: 17px; font-weight: 700; min-width: 0; }
-  .meta span { font-size: 13.5px; color: rgba(255, 255, 255, .7); }
+  .meta b { font-size: calc(17px * var(--k)); font-weight: 700; min-width: 0; }
+  .meta span { font-size: calc(13.5px * var(--k)); color: rgba(255, 255, 255, .7); }
   .lhead { display: flex; align-items: center; gap: 12px; }
   .lhead .meta { flex: 1; }
   .ricon { flex: none; width: 72px; height: 72px; border-radius: 12px; display: grid; place-items: center; background: rgba(255, 255, 255, .12); color: inherit; }
   .rows { display: flex; flex-direction: column; gap: 8px; }
   .row { display: flex; align-items: center; gap: 10px; }
-  .rt { flex: 1; min-width: 0; display: flex; flex-direction: column; font-size: 13.5px; }
-  .ra { font-size: 12px; color: rgba(255, 255, 255, .62); }
-  .mark { align-self: flex-start; font-size: 13px; font-weight: 700; color: #fff; opacity: .9; }
+  .rt { flex: 1; min-width: 0; display: flex; flex-direction: column; font-size: calc(13.5px * var(--k)); }
+  .ra { font-size: calc(12px * var(--k)); color: rgba(255, 255, 255, .62); }
+  .mark { align-self: flex-start; font-size: calc(13px * var(--k)); font-weight: 700; color: #fff; opacity: .9; }
   .card { transition: background-color .25s ease-out, color .25s ease-out; }
   .card.light { color: #111; }
   .card.light .meta span, .card.light .ra { color: rgba(0, 0, 0, .62); }
@@ -224,8 +224,8 @@
   .dot { flex: none; width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; transition: transform .14s var(--ease); }
   .dot:active { transform: scale(.9); }
   .chk { display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: #fff; color: #000; animation: pop .26s var(--ease); }
-  .fail { flex: none; height: 32px; margin-top: 8px; display: flex; align-items: center; gap: 10px; font-size: 12.5px; color: var(--dim); }
-  .again { height: 28px; padding: 0 12px; border-radius: 8px; background: rgba(255, 255, 255, .1); font-size: 12.5px; font-weight: 600; color: #fff; }
+  .fail { flex: none; height: 32px; margin-top: 8px; display: flex; align-items: center; gap: 10px; font-size: calc(12.5px * var(--k)); color: var(--dim); }
+  .again { height: 28px; padding: 0 12px; border-radius: 8px; background: rgba(255, 255, 255, .1); font-size: calc(12.5px * var(--k)); font-weight: 600; color: #fff; }
 
   .targets { flex: none; align-self: stretch; margin-top: 14px; padding: 8px 16px 4px; display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; touch-action: pan-x; }
   .targets::-webkit-scrollbar { display: none; }
@@ -235,5 +235,5 @@
   .ic { width: 56px; height: 56px; border-radius: 12px; background: rgba(255, 255, 255, .08); display: grid; place-items: center; color: #fff; transition: background-color .12s ease-out, transform .14s var(--ease); }
   .tg:active .ic { background: rgba(255, 255, 255, .16); transform: scale(.94); }
   .tg.done .ic { background: var(--accent); color: #000; }
-  .tl { max-width: 100%; font-size: 12.5px; color: rgba(255, 255, 255, .85); text-align: center; line-height: 1.25; }
+  .tl { max-width: 100%; font-size: calc(12.5px * var(--k)); color: rgba(255, 255, 255, .85); text-align: center; line-height: 1.25; }
 </style>

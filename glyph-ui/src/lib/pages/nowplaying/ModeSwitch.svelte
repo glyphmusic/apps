@@ -45,7 +45,7 @@
 
 <style>
   .ms { display: inline-flex; align-items: center; gap: 2px; padding: 3px; border-radius: 9px; background: #161618; }
-  .seg { display: flex; align-items: center; gap: 6px; height: 28px; padding: 0 12px; border-radius: 7px; font-size: 13px; color: rgba(255, 255, 255, .6); transition: background-color .14s ease-out, color .14s ease-out; }
+  .seg { display: flex; align-items: center; gap: 6px; height: 28px; padding: 0 12px; border-radius: 7px; font-size: calc(13px * var(--k)); color: rgba(255, 255, 255, .6); transition: background-color .14s ease-out, color .14s ease-out; }
   .seg :global(.ic) { color: rgba(255, 255, 255, .55); transition: color .14s ease-out; }
   .seg:hover { background: #222226; color: var(--text); }
   .seg:hover :global(.ic) { color: var(--text); }

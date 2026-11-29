@@ -281,10 +281,10 @@
   .menu { position: absolute; width: 236px; border-radius: 10px; background: #181818; overflow: hidden; font-family: var(--font); }
   .menu-in { padding: 6px; display: flex; flex-direction: column; }
   .ahead { display: flex; align-items: center; gap: 8px; padding: 6px 10px; }
-  .ahandle { min-width: 0; font-size: 13px; font-weight: 500; color: rgba(255, 255, 255, .9); }
-  .cap { padding: 6px 10px 2px; font-size: 11px; color: rgba(255, 255, 255, .45); }
+  .ahandle { min-width: 0; font-size: calc(13px * var(--k)); font-weight: 500; color: rgba(255, 255, 255, .9); }
+  .cap { padding: 6px 10px 2px; font-size: calc(11px * var(--k)); color: rgba(255, 255, 255, .45); }
   .sep { height: 1px; margin: 4px 6px; background: rgba(255, 255, 255, .07); flex: none; }
-  .item { flex: none; display: flex; align-items: center; gap: 10px; height: 32px; padding: 0 10px; border-radius: 6px; font-size: 13px; color: rgba(255, 255, 255, .88); transition: background-color .12s ease-out; }
+  .item { flex: none; display: flex; align-items: center; gap: 10px; height: 32px; padding: 0 10px; border-radius: 6px; font-size: calc(13px * var(--k)); color: rgba(255, 255, 255, .88); transition: background-color .12s ease-out; }
   .item :global(.ic) { color: rgba(255, 255, 255, .7); }
   .item:hover { background: rgba(255, 255, 255, .07); }
   .item.on :global(.ic:first-child) { color: var(--accent); }
@@ -306,11 +306,11 @@
   .bs-panel.settle { transition: transform .24s var(--ease); }
   .bs-grab { flex: none; touch-action: none; }
   .hdl { display: block; width: 36px; height: 4px; margin: 10px auto 6px; border-radius: 2px; background: rgba(255, 255, 255, .25); }
-  .bs-title { padding: 4px 16px 10px; font-size: 15px; font-weight: 600; color: rgba(255, 255, 255, .95); border-bottom: 1px solid rgba(255, 255, 255, .07); }
+  .bs-title { padding: 4px 16px 10px; font-size: calc(15px * var(--k)); font-weight: 600; color: rgba(255, 255, 255, .95); border-bottom: 1px solid rgba(255, 255, 255, .07); }
   .bs-list { flex: 1; min-height: 0; padding: 6px 8px; display: flex; flex-direction: column; gap: 2px; }
-  .bs-list .cap { padding: 8px 12px 4px; font-size: 12px; }
+  .bs-list .cap { padding: 8px 12px 4px; font-size: calc(12px * var(--k)); }
   .bs-list .sep { margin: 6px 8px; }
-  .item.mob { height: 48px; padding: 0 12px; gap: 14px; border-radius: 10px; font-size: 15px; }
+  .item.mob { height: 48px; padding: 0 12px; gap: 14px; border-radius: 10px; font-size: calc(15px * var(--k)); }
   .item.mob:active { background: rgba(255, 255, 255, .09); }
   .item.mob.on { color: #fff; font-weight: 500; }
 </style>

@@ -41,14 +41,14 @@
   .lead { flex: none; display: flex; align-items: center; }
   .l { display: flex; flex-direction: column; gap: 3px; min-width: 0; flex: 1; }
   .lt { display: flex; align-items: center; gap: 6px; }
-  .lab { min-width: 0; font-size: 14px; font-weight: 500; color: #fff; }
+  .lab { min-width: 0; font-size: calc(14px * var(--k)); font-weight: 500; color: #fff; }
   .info { flex: none; width: 18px; height: 18px; border-radius: 9px; display: grid; place-items: center; transition: background-color .12s; }
   .info:hover { background: rgba(255, 255, 255, .08); }
-  .desc { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; margin-top: 2px; padding: 0; text-align: left; font: 400 13px/18px var(--font); color: rgba(255, 255, 255, .55); }
+  .desc { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; margin-top: 2px; padding: 0; text-align: left; font: 400 calc(13px * var(--k))/18px var(--font); color: rgba(255, 255, 255, .55); }
   .desc.more { -webkit-line-clamp: unset; line-clamp: unset; }
   /* Bigger tap target on touch screens (a tap shows the explanation). */
   .info { position: relative; cursor: help; }
   .info::after { content: ""; position: absolute; inset: -10px; }
-  .st { font-size: 12.5px; color: rgba(255, 255, 255, .55); overflow-wrap: anywhere; }
+  .st { font-size: calc(12.5px * var(--k)); color: rgba(255, 255, 255, .55); overflow-wrap: anywhere; }
   .c { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 8px; flex: none; max-width: 100%; margin-left: auto; }
 </style>

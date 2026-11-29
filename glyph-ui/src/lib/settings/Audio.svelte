@@ -121,8 +121,8 @@
   .col { display: flex; flex-direction: column; gap: 18px; }
   .bar { display: flex; align-items: center; gap: 12px; transition: opacity .2s ease-out; }
   .bar.dim { opacity: .45; }
-  .val { width: 56px; display: flex; justify-content: flex-end; font-size: 12px; color: rgba(255, 255, 255, .6); }
+  .val { width: 56px; display: flex; justify-content: flex-end; font-size: calc(12px * var(--k)); color: rgba(255, 255, 255, .6); }
   .foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
-  .hint { font-size: 12px; color: rgba(255, 255, 255, .45); }
+  .hint { font-size: calc(12px * var(--k)); color: rgba(255, 255, 255, .45); }
   .btns { display: flex; gap: 8px; }
 </style>

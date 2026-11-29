@@ -23,6 +23,6 @@
   .col { flex: 1; min-width: 6px; height: 100%; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; gap: 4px; }
   .bar { width: 100%; border-radius: 4px 4px 0 0; background: var(--accent); opacity: var(--a); transform-origin: bottom; animation: grow .35s var(--ease) both; }
   .bar.hl { opacity: 1; }
-  .lb { height: 14px; font-size: 10px; color: var(--faint); white-space: nowrap; }
+  .lb { height: 14px; font-size: calc(10px * var(--k)); color: var(--faint); white-space: nowrap; }
   @keyframes grow { from { transform: scaleY(0); } to { transform: scaleY(1); } }
 </style>

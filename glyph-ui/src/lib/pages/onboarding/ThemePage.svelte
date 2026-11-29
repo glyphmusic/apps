@@ -57,5 +57,5 @@
   .s { width: 38px; height: 38px; border-radius: 50%; border: 2px solid transparent; display: grid; place-items: center; transition: border-color .2s ease-out; }
   .s.on { border-color: rgba(255, 255, 255, .9); }
   .s span { display: block; border-radius: 50%; }
-  .nm { height: 16px; font-size: 12.5px; font-weight: 500; color: rgba(255, 255, 255, .6); }
+  .nm { height: 16px; font-size: calc(12.5px * var(--k)); font-weight: 500; color: rgba(255, 255, 255, .6); }
 </style>

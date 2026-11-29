@@ -168,7 +168,7 @@
     padding: 2px 8px;
     border-radius: 6px;
     background: rgba(255, 255, 255, .07);
-    font-size: 12px;
+    font-size: calc(12px * var(--k));
     color: rgba(255, 255, 255, .75);
   }
   .shapes {
@@ -226,7 +226,7 @@
   }
 
   .sl {
-    font-size: 12px;
+    font-size: calc(12px * var(--k));
     color: rgba(255, 255, 255, .68);
     text-align: center;
     white-space: nowrap;
@@ -257,13 +257,13 @@
     display: flex;
     align-items: center;
     gap: 6px;
-    font-size: 13.5px;
+    font-size: calc(13.5px * var(--k));
     font-weight: 500;
     color: rgba(255, 255, 255, .92);
   }
   .th-name {
     margin-left: 4px;
-    font-size: 12px;
+    font-size: calc(12px * var(--k));
     font-weight: 400;
     color: rgba(255, 255, 255, .48);
   }
@@ -284,7 +284,7 @@
   .th.pick .ring:not([style*="background"]) { background: conic-gradient(#ff5f6d, #ffc371, #5fff9f, #5fb8ff, #c35fff, #ff5f6d); }
   .th.pick input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; border: 0; padding: 0; }
   .bar { display: flex; align-items: center; gap: 10px; margin-left: auto; }
-  .val { width: 36px; display: flex; justify-content: flex-end; font-size: 12px; color: rgba(255, 255, 255, .6); }
+  .val { width: 36px; display: flex; justify-content: flex-end; font-size: calc(12px * var(--k)); color: rgba(255, 255, 255, .6); }
 
   @media (max-width: 400px) {
     .shapes { grid-template-columns: repeat(2, 1fr); }

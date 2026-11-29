@@ -161,6 +161,7 @@
 "update.up_to_date" = "Al día · v{v}"
 "update.skipped" = "Última comprobación hace menos de 24 h"
 "update.badge" = "Actualización v{v} disponible"
+"update.tap" = "Toca para actualizar"
 "update.install" = "Instalar"
 "update.restart" = "Reiniciar"
 "update.android_confirm" = "Actualización descargada: confírmala en el instalador de Android"

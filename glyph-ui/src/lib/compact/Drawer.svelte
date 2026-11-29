@@ -10,7 +10,7 @@
   import { app } from "../state.svelte";
   import { onWeb } from "../web";
   import { openInstallSheet, pwa } from "../pwa.svelte";
-  import { t } from "../i18n.svelte";
+  import { t, tf } from "../i18n.svelte";
   import { admin } from "../admin/admin.svelte";
   import { phone, drag, sheetIn, sheetOut, shouldClose } from "./cstate.svelte";
   let sx = $state(0);
@@ -49,6 +49,15 @@
         <span class="trunc">{r.label}</span>
       </button>
     {/each}
+    {#if app.update}
+      <button class="upd" onclick={() => go(() => { app.settingsDirect = "about"; app.openSettings("about"); })}>
+        <span class="ui"><Icon name="arrow-up" size={18} color="#000" /></span>
+        <span class="pt">
+          <span class="ut trunc">{tf("update.badge", { v: app.update.version.replace(/^v/, "") })}</span>
+          <span class="s">{t("update.tap")}</span>
+        </span>
+      </button>
+    {/if}
   </div>
 </div>
 
@@ -58,8 +67,12 @@
   .prof { display: flex; align-items: center; gap: 14px; padding: 14px 16px; text-align: left; }
   .prof:active, .mr:active { background: rgba(255, 255, 255, .06); }
   .pt { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-  .n { font-size: 19px; font-weight: 700; color: #fff; }
-  .s { font-size: 13px; color: rgba(255, 255, 255, .6); }
+  .n { font-size: calc(19px * var(--k)); font-weight: 700; color: #fff; }
+  .s { font-size: calc(13px * var(--k)); color: rgba(255, 255, 255, .6); }
   .rule { height: 1px; margin: 0 16px 6px; background: rgba(255, 255, 255, .1); }
-  .mr { display: flex; align-items: center; gap: 16px; min-height: 52px; padding: 8px 16px; font-size: 15px; color: #fff; text-align: left; }
+  .upd { margin: auto 12px 12px; display: flex; align-items: center; gap: 12px; padding: 12px; border-radius: 14px; background: rgba(255, 255, 255, .06); text-align: left; }
+  .upd:active { background: rgba(255, 255, 255, .1); }
+  .ui { flex: none; width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; background: var(--accent); }
+  .ut { font-size: calc(15px * var(--k)); font-weight: 600; color: #fff; }
+  .mr { display: flex; align-items: center; gap: 16px; min-height: 52px; padding: 8px 16px; font-size: calc(15px * var(--k)); color: #fff; text-align: left; }
 </style>

@@ -220,7 +220,7 @@
   }
   .m-title {
     margin: 0;
-    font-size: 19px;
+    font-size: calc(19px * var(--k));
     font-weight: 600;
     letter-spacing: -0.01em;
     color: rgba(255, 255, 255, .92);
@@ -245,7 +245,7 @@
     border: 0;
     outline: none;
     text-align: center;
-    font-size: 26px;
+    font-size: calc(26px * var(--k));
     font-weight: 700;
     letter-spacing: -0.02em;
     color: rgba(255, 255, 255, .98);
@@ -267,7 +267,7 @@
     height: 40px;
     padding: 0 22px;
     border-radius: 10px;
-    font-size: 14px;
+    font-size: calc(14px * var(--k));
     font-weight: 600;
     cursor: pointer;
     transition: background-color .14s ease-out, opacity .14s ease-out, transform .14s var(--ease);
@@ -296,22 +296,22 @@
   .tdim { position: absolute; left: 0; right: 0; top: 0; height: var(--titlebar-h); pointer-events: none; }
   .bd { position: absolute; top: var(--titlebar-h); left: 0; right: 0; bottom: 0; padding-bottom: var(--titlebar-h); display: flex; align-items: center; justify-content: center; }
   .panel { width: 380px; max-width: calc(100vw - 32px); padding: 20px; border-radius: 12px; background: #161616; display: flex; flex-direction: column; gap: 14px; }
-  .tt { font-size: 16px; font-weight: 600; color: rgba(255, 255, 255, .95); }
-  .field { height: 38px; padding: 0 12px; display: flex; align-items: center; gap: 8px; border-radius: 8px; background: rgba(255, 255, 255, .07); font-size: 13.5px; }
+  .tt { font-size: calc(16px * var(--k)); font-weight: 600; color: rgba(255, 255, 255, .95); }
+  .field { height: 38px; padding: 0 12px; display: flex; align-items: center; gap: 8px; border-radius: 8px; background: rgba(255, 255, 255, .07); font-size: calc(13.5px * var(--k)); }
   input { flex: 1; min-width: 0; height: 100%; background: none; border: 0; outline: none; padding: 0; }
   input::placeholder { color: rgba(255, 255, 255, .35); }
   .foot { display: flex; align-items: center; gap: 8px; }
   .foot :global(.text) { font-size: var(--sm); }
   .edit { width: 540px; padding: 24px; background: #171717; gap: 18px; }
   .eh { display: flex; align-items: center; }
-  .et { flex: 1; font-size: 20px; font-weight: 700; color: rgba(255, 255, 255, .95); }
+  .et { flex: 1; font-size: calc(20px * var(--k)); font-weight: 700; color: rgba(255, 255, 255, .95); }
   .eb { display: flex; gap: 16px; }
   .cv { position: relative; flex: none; width: 176px; height: 176px; border-radius: 8px; overflow: hidden; }
   .veil { position: absolute; inset: 0; background: rgba(0, 0, 0, .6); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; font-size: var(--sm); color: rgba(255, 255, 255, .95); opacity: 0; transition: opacity .15s ease-out; }
   .cv:hover .veil { opacity: 1; }
-  .veil.mob { inset: auto 8px 8px 8px; flex-direction: row; gap: 6px; padding: 6px 10px; border-radius: 999px; background: rgba(0, 0, 0, .72); font-size: 12px; opacity: 1; }
+  .veil.mob { inset: auto 8px 8px 8px; flex-direction: row; gap: 6px; padding: 6px 10px; border-radius: 999px; background: rgba(0, 0, 0, .72); font-size: calc(12px * var(--k)); opacity: 1; }
   .ef { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 12px; }
-  .f2 { flex: none; height: 40px; padding: 0 12px; border-radius: 8px; background: rgba(255, 255, 255, .07); font-size: 14px; }
+  .f2 { flex: none; height: 40px; padding: 0 12px; border-radius: 8px; background: rgba(255, 255, 255, .07); font-size: calc(14px * var(--k)); }
   .sw { display: flex; flex-direction: column; gap: 12px; padding-top: 4px; }
   @media (max-width: 560px) {
     .edit { padding: 18px; gap: 14px; }

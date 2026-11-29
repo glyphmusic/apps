@@ -12,6 +12,6 @@
 </button>
 
 <style>
-  .lb { flex: none; height: 32px; padding: 0 12px; display: inline-flex; align-items: center; gap: 8px; border-radius: 8px; background: rgba(255, 255, 255, .07); font-size: 13px; color: #fff; transition: background-color .12s ease-out; }
+  .lb { flex: none; height: 32px; padding: 0 12px; display: inline-flex; align-items: center; gap: 8px; border-radius: 8px; background: rgba(255, 255, 255, .07); font-size: calc(13px * var(--k)); color: #fff; transition: background-color .12s ease-out; }
   .lb:hover { background: rgba(255, 255, 255, .12); }
 </style>

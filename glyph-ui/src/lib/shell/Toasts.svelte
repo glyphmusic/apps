@@ -254,10 +254,10 @@
     72%, 88% { transform: translateX(var(--scroll-dist, 0px)); }
     100% { transform: translateX(0); }
   }
-  b { font-size: 14px; font-weight: 600; color: rgba(255, 255, 255, .95); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  i { font-style: normal; font-size: 13px; color: rgba(255, 255, 255, .3); flex: none; }
-  em { font-style: normal; font-size: 13px; font-weight: 500; color: rgba(255, 255, 255, .45); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  b { font-size: calc(14px * var(--k)); font-weight: 600; color: rgba(255, 255, 255, .95); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  i { font-style: normal; font-size: calc(13px * var(--k)); color: rgba(255, 255, 255, .3); flex: none; }
+  em { font-style: normal; font-size: calc(13px * var(--k)); font-weight: 500; color: rgba(255, 255, 255, .45); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .tx.hover b, .tx.hover em { overflow: visible; text-overflow: clip; }
-  .undo { flex: none; height: 26px; padding: 0 10px; border-radius: 6px; font-size: 13px; font-weight: 600; color: var(--accent); }
+  .undo { flex: none; height: 26px; padding: 0 10px; border-radius: 6px; font-size: calc(13px * var(--k)); font-weight: 600; color: var(--accent); }
   .undo:hover { background: rgba(255, 255, 255, .08); }
 </style>

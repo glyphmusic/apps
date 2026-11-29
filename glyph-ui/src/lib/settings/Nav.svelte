@@ -88,13 +88,13 @@
 
 <style>
   .nav { flex: none; width: 232px; height: 100%; display: flex; flex-direction: column; }
-  .search { flex: none; height: 34px; margin: 6px; padding: 0 10px; display: flex; align-items: center; gap: 8px; border-radius: 8px; background: rgba(255, 255, 255, .06); font-size: 13px; cursor: text; }
-  .search input { flex: 1; min-width: 0; border: 0; outline: 0; background: none; font-size: 13px; color: #fff; }
+  .search { flex: none; height: 34px; margin: 6px; padding: 0 10px; display: flex; align-items: center; gap: 8px; border-radius: 8px; background: rgba(255, 255, 255, .06); font-size: calc(13px * var(--k)); cursor: text; }
+  .search input { flex: 1; min-width: 0; border: 0; outline: 0; background: none; font-size: calc(13px * var(--k)); color: #fff; }
   .search input::placeholder { color: rgba(255, 255, 255, .35); }
   .list { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 2px; padding: 0 6px 6px; }
-  .gl { flex: none; padding: 10px 10px 4px; font-size: 12px; color: rgba(255, 255, 255, .45); }
+  .gl { flex: none; padding: 10px 10px 4px; font-size: calc(12px * var(--k)); color: rgba(255, 255, 255, .45); }
   .gl.found { padding-top: 14px; }
-  .pg { flex: none; height: 36px; padding: 0 10px; display: flex; align-items: center; gap: 10px; border-radius: 8px; font-size: 14px; color: rgba(255, 255, 255, .75); transition: background-color .15s ease-out, color .15s ease-out; }
+  .pg { flex: none; height: 36px; padding: 0 10px; display: flex; align-items: center; gap: 10px; border-radius: 8px; font-size: calc(14px * var(--k)); color: rgba(255, 255, 255, .75); transition: background-color .15s ease-out, color .15s ease-out; }
   .pg:hover { background: rgba(255, 255, 255, .04); color: #fff; }
   .pg.on { background: rgba(255, 255, 255, .08); color: #fff; }
   .nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; }
@@ -103,15 +103,15 @@
   .chev { display: flex; transition: transform .18s var(--ease); }
   .chev.open { transform: rotate(90deg); }
   .subs { flex: none; margin: 2px 0 2px 18px; padding-left: 8px; border-left: 1px solid rgba(255, 255, 255, .10); display: flex; flex-direction: column; gap: 2px; overflow: hidden; }
-  .sub { flex: none; height: 32px; padding: 0 10px; display: flex; align-items: center; border-radius: 7px; font-size: 13.5px; color: rgba(255, 255, 255, .6); transition: background-color .15s ease-out, color .15s ease-out; }
+  .sub { flex: none; height: 32px; padding: 0 10px; display: flex; align-items: center; border-radius: 7px; font-size: calc(13.5px * var(--k)); color: rgba(255, 255, 255, .6); transition: background-color .15s ease-out, color .15s ease-out; }
   .sub:hover { background: rgba(255, 255, 255, .04); color: #fff; }
   .sub.sel { background: rgba(255, 255, 255, .08); color: #fff; font-weight: 500; }
-  .more { flex: none; margin-top: 6px; padding: 8px 10px; border-radius: 8px; text-align: left; font-size: 12.5px; color: rgba(255, 255, 255, .55); transition: background-color .12s, color .12s; }
+  .more { flex: none; margin-top: 6px; padding: 8px 10px; border-radius: 8px; text-align: left; font-size: calc(12.5px * var(--k)); color: rgba(255, 255, 255, .55); transition: background-color .12s, color .12s; }
   .more:hover { background: rgba(255, 255, 255, .05); color: #fff; }
   .advrow { flex: none; height: 44px; margin: 0 6px 6px; padding: 0 10px; display: flex; align-items: center; gap: 10px; border-radius: 8px; background: rgba(255, 255, 255, .04); }
-  .al { flex: 1; min-width: 0; font-size: 13.5px; color: rgba(255, 255, 255, .75); }
+  .al { flex: 1; min-width: 0; font-size: calc(13.5px * var(--k)); color: rgba(255, 255, 255, .75); }
   .opt { flex: none; padding: 6px 10px; display: flex; flex-direction: column; justify-content: center; gap: 1px; border-radius: 8px; text-align: left; transition: background-color .12s; }
   .opt:hover { background: rgba(255, 255, 255, .05); }
-  .ol { font-size: 13.5px; color: rgba(255, 255, 255, .9); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .oc { font-size: 11.5px; color: rgba(255, 255, 255, .45); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .ol { font-size: calc(13.5px * var(--k)); color: rgba(255, 255, 255, .9); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .oc { font-size: calc(11.5px * var(--k)); color: rgba(255, 255, 255, .45); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 </style>

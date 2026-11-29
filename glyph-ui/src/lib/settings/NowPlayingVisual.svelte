@@ -185,7 +185,7 @@
     display: flex;
     align-items: center;
     gap: 6px;
-    font-size: 13.5px;
+    font-size: calc(13.5px * var(--k));
     font-weight: 500;
     color: rgba(255, 255, 255, .92);
   }

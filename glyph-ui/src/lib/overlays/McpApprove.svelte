@@ -45,10 +45,10 @@
   .bd { position: absolute; top: var(--titlebar-h); left: 0; right: 0; bottom: 0; padding-bottom: var(--titlebar-h); background: rgba(0, 0, 0, .55); display: flex; align-items: center; justify-content: center; }
   .panel { width: 460px; max-width: calc(100vw - 32px); padding: 24px; border-radius: 12px; background: #171717; display: flex; flex-direction: column; gap: 18px; }
   .head { display: flex; align-items: center; gap: 10px; }
-  .tt { flex: 1; font-size: 20px; font-weight: 700; color: rgba(255, 255, 255, .95); }
-  .body { font-size: 14px; line-height: 1.45; color: rgba(255, 255, 255, .7); }
+  .tt { flex: 1; font-size: calc(20px * var(--k)); font-weight: 700; color: rgba(255, 255, 255, .95); }
+  .body { font-size: calc(14px * var(--k)); line-height: 1.45; color: rgba(255, 255, 255, .7); }
   .col { display: flex; flex-direction: column; gap: 8px; }
-  .code { height: 64px; display: flex; align-items: center; justify-content: center; border-radius: 8px; background: rgba(255, 255, 255, .07); font-size: 26px; font-weight: 700; color: var(--accent); }
+  .code { height: 64px; display: flex; align-items: center; justify-content: center; border-radius: 8px; background: rgba(255, 255, 255, .07); font-size: calc(26px * var(--k)); font-weight: 700; color: var(--accent); }
   .hint { font-size: var(--sm); color: rgba(255, 255, 255, .45); }
   .foot { display: flex; align-items: center; gap: 8px; }
   .flex1 { flex: 1; }

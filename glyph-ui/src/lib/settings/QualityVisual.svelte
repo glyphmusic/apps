@@ -55,9 +55,9 @@
   .bar { width: 5px; border-radius: 2px; background: rgba(255, 255, 255, .14); }
   .bar.lit { background: rgba(255, 255, 255, .55); }
   .opt.on .bar.lit { background: var(--accent); }
-  .lbl { font-size: 12.5px; font-weight: 500; color: rgba(255, 255, 255, .78); line-height: 1.25; }
+  .lbl { font-size: calc(12.5px * var(--k)); font-weight: 500; color: rgba(255, 255, 255, .78); line-height: 1.25; }
   .opt.on .lbl { color: #fff; font-weight: 600; }
-  .hint { font-size: 11px; color: rgba(255, 255, 255, .46); line-height: 1.3; }
+  .hint { font-size: calc(11px * var(--k)); color: rgba(255, 255, 255, .46); line-height: 1.3; }
   .opt.on .hint { color: rgba(255, 255, 255, .66); }
   @media (max-width: 560px) { .grid { grid-template-columns: repeat(2, 1fr); } }
 </style>

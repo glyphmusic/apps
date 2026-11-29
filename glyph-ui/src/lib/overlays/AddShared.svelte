@@ -24,6 +24,8 @@
   import { trackKey, type Track } from "../api/types";
   import { backend } from "../api/backend";
   import { drag, sheetIn, sheetOut, shouldClose } from "../compact/cstate.svelte";
+  import RoundPlay from "../pages/lists/RoundPlay.svelte";
+  import { playingFrom } from "../pages/lists/actions";
   import { createDraftPlaylists } from "../draft-playlists.svelte";
   import { onMount } from "svelte";
   import { closeShareSheet, retryShare, shareProgress, shareSheetShown } from "../share-sheet.svelte";
@@ -131,8 +133,13 @@
     if (!ready) return;
     drafts.promptCreate({ onCreated: () => {} });
   }
+  // One of these songs is on: the button pauses / resumes it instead of
+  // starting the first song again.
+  const here = $derived(playingFrom(tracks));
   function play() {
-    if (ready) app.play(tracks, 0);
+    if (!ready) return;
+    if (here) app.togglePlay();
+    else app.play(tracks, 0);
   }
   function key(e: KeyboardEvent) {
     if (app.nameDialog) return;
@@ -164,9 +171,7 @@
       </div>
     {/if}
     {#if ready}
-      <button class="play" onclick={play} aria-label={t("common.play")}>
-        <Icon name="play" size={16} color="#000" />
-      </button>
+      <RoundPlay size={36} playing={here && app.playing} loading={here && app.loading} onclick={play} />
     {/if}
   </div>
 {/snippet}
@@ -267,10 +272,8 @@
 <style>
   .hd { display: flex; align-items: center; gap: 12px; padding: 4px 6px; }
   .ht { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
-  .t1 { font-size: 14px; font-weight: 600; color: rgba(255, 255, 255, .95); }
-  .t2 { font-size: 12.5px; color: rgba(255, 255, 255, .55); }
-  .play { flex: none; width: 36px; height: 36px; border-radius: 50%; background: #fff; display: grid; place-items: center; transition: transform .14s var(--ease); }
-  .play:active { transform: scale(.92); }
+  .t1 { font-size: calc(14px * var(--k)); font-weight: 600; color: rgba(255, 255, 255, .95); }
+  .t2 { font-size: calc(12.5px * var(--k)); color: rgba(255, 255, 255, .55); }
 
   .row { flex: none; width: 100%; min-height: 44px; padding: 6px 10px; border-radius: 8px; display: flex; align-items: center; gap: 12px; text-align: left; cursor: pointer; transition: background-color .12s ease-out, transform .16s var(--ease); }
   .row:hover { background: rgba(255, 255, 255, .07); }
@@ -280,8 +283,8 @@
   .sk-row { cursor: default; }
   .sk-row:hover, .sk-row:active { background: none; transform: none; }
   .tx { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
-  .nm { font-size: 13.5px; font-weight: 500; color: rgba(255, 255, 255, .9); }
-  .ct { font-size: 12px; color: rgba(255, 255, 255, .5); }
+  .nm { font-size: calc(13.5px * var(--k)); font-weight: 500; color: rgba(255, 255, 255, .9); }
+  .ct { font-size: calc(12px * var(--k)); color: rgba(255, 255, 255, .5); }
   .lk, .nw { flex: none; width: 32px; height: 32px; border-radius: 4px; display: grid; place-items: center; }
   .lk { background: var(--accent); }
   .nw { background: rgba(255, 255, 255, .08); }
@@ -290,14 +293,14 @@
   .row:disabled .chk.on { opacity: .5; }
   .sep { height: 1px; margin: 4px 8px; background: rgba(255, 255, 255, .07); }
   .err { padding: 8px 4px; }
-  .bg { padding: 6px 10px 10px; font-size: 13px; color: rgba(255, 255, 255, .55); }
+  .bg { padding: 6px 10px 10px; font-size: calc(13px * var(--k)); color: rgba(255, 255, 255, .55); }
 
   /* desktop dialog (NameDialog) */
   .layer { position: fixed; inset: 0; z-index: 90; }
   .tdim { position: absolute; left: 0; right: 0; top: 0; height: var(--titlebar-h); pointer-events: none; background: rgba(0, 0, 0, .45); }
   .bd { position: absolute; top: var(--titlebar-h); left: 0; right: 0; bottom: 0; padding-bottom: var(--titlebar-h); display: flex; align-items: center; justify-content: center; background: rgba(0, 0, 0, .45); }
   .panel { width: 380px; max-width: calc(100vw - 32px); max-height: calc(100vh - var(--titlebar-h) * 2 - 32px); padding: 20px; border-radius: 12px; background: #161616; display: flex; flex-direction: column; gap: 14px; }
-  .tt { font-size: 16px; font-weight: 600; color: rgba(255, 255, 255, .95); }
+  .tt { font-size: calc(16px * var(--k)); font-weight: 600; color: rgba(255, 255, 255, .95); }
   .list { flex: 0 1 auto; min-height: 0; max-height: 320px; margin: 0 -6px; padding: 0 6px; display: flex; flex-direction: column; }
   .dfoot { display: flex; align-items: center; gap: 8px; }
   .flex1 { flex: 1; }
@@ -310,15 +313,15 @@
   .bs-panel.settle { transition: transform .24s var(--ease); }
   .bs-grab { flex: none; touch-action: none; padding: 0 10px 10px; border-bottom: 1px solid rgba(255, 255, 255, .07); }
   .hdl { display: block; width: 36px; height: 4px; margin: 10px auto 6px; border-radius: 2px; background: rgba(255, 255, 255, .25); }
-  .title { padding: 2px 6px 10px; font-size: 16px; font-weight: 700; color: rgba(255, 255, 255, .95); }
-  .bs-panel .t1 { font-size: 15px; }
+  .title { padding: 2px 6px 10px; font-size: calc(16px * var(--k)); font-weight: 700; color: rgba(255, 255, 255, .95); }
+  .bs-panel .t1 { font-size: calc(15px * var(--k)); }
   .bs-list { flex: 0 1 auto; min-height: 0; padding: 6px; display: flex; flex-direction: column; }
   .bs-list .row { min-height: 56px; padding: 7px 10px; gap: 14px; }
-  .bs-list .nm { font-size: 15px; }
-  .bs-list .ct { font-size: 12.5px; }
+  .bs-list .nm { font-size: calc(15px * var(--k)); }
+  .bs-list .ct { font-size: calc(12.5px * var(--k)); }
   .bs-list .lk, .bs-list .nw { width: 40px; height: 40px; }
   .foot { flex: none; padding: 10px 14px 4px; border-top: 1px solid rgba(255, 255, 255, .07); }
-  .done { width: 100%; height: 46px; border-radius: 12px; background: #fff; color: #000; font-size: 15px; font-weight: 700; text-align: center; transition: transform .14s var(--ease), opacity .14s ease-out; }
+  .done { width: 100%; height: 46px; border-radius: 12px; background: #fff; color: #000; font-size: calc(15px * var(--k)); font-weight: 700; text-align: center; transition: transform .14s var(--ease), opacity .14s ease-out; }
   .done:active { transform: scale(.98); }
   .done:disabled { opacity: .4; }
   .done:disabled:active { transform: none; }

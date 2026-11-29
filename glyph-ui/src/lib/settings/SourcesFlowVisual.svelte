@@ -84,7 +84,7 @@
 
 <style>
   .hint {
-    font-size: 11.5px;
+    font-size: calc(11.5px * var(--k));
     color: rgba(255, 255, 255, .44);
   }
   .box {
@@ -101,7 +101,7 @@
     display: flex;
     align-items: center;
     gap: 8px;
-    font-size: 13px;
+    font-size: calc(13px * var(--k));
     color: rgba(255, 255, 255, .66);
     min-width: 0;
   }
@@ -118,7 +118,7 @@
   .num {
     width: 14px;
     text-align: center;
-    font-size: 11px;
+    font-size: calc(11px * var(--k));
     color: rgba(255, 255, 255, .36);
     flex: none;
   }
@@ -134,14 +134,14 @@
     text-overflow: ellipsis;
   }
   .sub {
-    font-size: 11px;
+    font-size: calc(11px * var(--k));
     color: rgba(255, 255, 255, .4);
     white-space: nowrap;
     flex: none;
   }
   .empty {
     padding: 6px;
-    font-size: 12.5px;
+    font-size: calc(12.5px * var(--k));
     color: rgba(255, 255, 255, .42);
   }
 </style>

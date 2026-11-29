@@ -40,5 +40,5 @@
   .strip:hover { background: rgba(255, 255, 255, .11); color: var(--text); }
   .strip.on { background: var(--accent); color: rgba(10, 10, 10, 1); }
   .strip.on:hover { background: var(--accent); color: rgba(10, 10, 10, 1); opacity: .92; }
-  .l { font-size: 11px; font-weight: 600; line-height: 1; }
+  .l { font-size: calc(11px * var(--k)); font-weight: 600; line-height: 1; }
 </style>

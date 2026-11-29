@@ -173,6 +173,7 @@
 "update.up_to_date" = "Op datum · v{v}"
 "update.skipped" = "Laaste kontrole minder as 24 h gelede"
 "update.badge" = "Opdatering v{v} beskikbaar"
+"update.tap" = "Tik om op te dateer"
 "update.install" = "Installeer"
 "update.restart" = "Herbegin"
 "update.android_confirm" = "Opdatering afgelaai – bevestig dit in die Android-installeerder"

@@ -3,7 +3,8 @@
   // field of mono characters with a band sweeping across that changes them
   // (shimmer.ts); performance mode and reduced motion keep the characters
   // still. ASCII effects off: a plain box with a soft light band sweeping
-  // across (still in performance mode and with reduced motion).
+  // across; in performance mode it gently pulses instead (cheap, but never
+  // looks stuck). Only reduced motion keeps it fully still.
   import { fx } from "../ui.svelte";
   import { seedOf, shimmer } from "../shimmer";
   import { cornerPx } from "../corners";
@@ -17,7 +18,8 @@
 <div
   class="sk"
   class:plain={!isAscii}
-  class:sweep={!isAscii && !still}
+  class:sweep={!isAscii && !fx.still && !fx.reduce}
+  class:pulse={!isAscii && fx.still && !fx.reduce}
   style:width={typeof w === "number" ? `${w}px` : w}
   style:height={typeof h === "number" ? `${h}px` : h}
   style:border-radius={round ? `${r}px` : cornerPx(r)}
@@ -32,11 +34,13 @@
     content: "";
     position: absolute;
     inset: 0;
-    background: linear-gradient(100deg, transparent 20%, rgba(255, 255, 255, .07) 50%, transparent 80%);
+    background: linear-gradient(100deg, transparent 20%, rgba(255, 255, 255, .1) 50%, transparent 80%);
     transform: translateX(-100%);
     animation: sk-sweep 1.6s ease-in-out infinite;
     pointer-events: none;
   }
   @keyframes sk-sweep { to { transform: translateX(100%); } }
+  .sk.pulse { animation: sk-pulse 1.4s ease-in-out infinite alternate; }
+  @keyframes sk-pulse { from { opacity: 1; } to { opacity: .45; } }
   canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; pointer-events: none; }
 </style>

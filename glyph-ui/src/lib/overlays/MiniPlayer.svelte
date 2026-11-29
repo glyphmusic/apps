@@ -298,8 +298,8 @@
   .exp { position: absolute; inset: 0; border-radius: 6px; background: rgba(0, 0, 0, .6); display: grid; place-items: center; opacity: 0; transition: opacity .15s; }
   .art:hover .exp { opacity: 1; }
   .tx { flex: 1; min-width: 0; display: flex; flex-direction: column; }
-  .t { font-size: 13px; line-height: 16px; font-weight: 600; cursor: grab; }
-  .a { align-self: flex-start; max-width: 100%; font-size: 11px; line-height: 13px; color: var(--dim); }
+  .t { font-size: calc(13px * var(--k)); line-height: 16px; font-weight: 600; cursor: grab; }
+  .a { align-self: flex-start; max-width: 100%; font-size: calc(11px * var(--k)); line-height: 13px; color: var(--dim); }
   .a:hover, .ia:hover { color: var(--text); text-decoration: underline; }
   .play { flex: none; display: grid; place-items: center; border-radius: 50%; background: #fff; transition: opacity .12s; }
   .play:hover { opacity: .88; }
@@ -325,10 +325,10 @@
   .ctl2 { height: 29px; margin-top: 10px; padding: 0 14px; display: flex; align-items: center; justify-content: center; gap: 16px; }
   .hvol { flex: 1; max-width: 170px; display: flex; align-items: center; animation: fade-in .12s ease-out; }
   .prog2 { display: flex; flex-direction: column; gap: 4px; padding: 0 12px 12px; }
-  .times { display: flex; justify-content: space-between; font-size: 11px; color: rgba(255, 255, 255, .8); }
+  .times { display: flex; justify-content: space-between; font-size: calc(11px * var(--k)); color: rgba(255, 255, 255, .8); }
   .info { flex: none; display: flex; align-items: center; gap: 10px; }
   .itx { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
-  .it { font-size: 17px; line-height: 22px; font-weight: 700; cursor: grab; }
-  .ia { align-self: flex-start; max-width: 100%; font-size: 12.5px; color: var(--dim); }
+  .it { font-size: calc(17px * var(--k)); line-height: 22px; font-weight: 700; cursor: grab; }
+  .ia { align-self: flex-start; max-width: 100%; font-size: calc(12.5px * var(--k)); color: var(--dim); }
   .rz { position: absolute; right: 4px; bottom: 4px; width: 18px; height: 18px; cursor: nwse-resize; z-index: 3; }
 </style>

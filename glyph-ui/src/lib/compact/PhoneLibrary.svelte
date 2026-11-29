@@ -156,18 +156,18 @@
   .fback, .fmore { flex: none; width: 40px; height: 40px; border-radius: 10px; display: grid; place-items: center; transition: background-color .12s var(--ease), transform .16s var(--ease); }
   .fback:active, .fmore:active { background: rgba(255, 255, 255, .08); transform: scale(.94); }
   .ftx { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
-  .ft { font-size: 17px; font-weight: 600; color: var(--text); }
-  .fs { font-size: 12.5px; color: var(--dim); }
+  .ft { font-size: calc(17px * var(--k)); font-weight: 600; color: var(--text); }
+  .fs { font-size: calc(12.5px * var(--k)); color: var(--dim); }
   .fempty { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 48px 32px; text-align: center; }
-  .fe1 { margin-top: 6px; font-size: 15px; font-weight: 500; color: var(--text); }
-  .fe2 { font-size: 13px; color: var(--dim); }
-  .none { padding: 28px 16px; text-align: center; font-size: 14px; color: rgba(255, 255, 255, .5); }
+  .fe1 { margin-top: 6px; font-size: calc(15px * var(--k)); font-weight: 500; color: var(--text); }
+  .fe2 { font-size: calc(13px * var(--k)); color: var(--dim); }
+  .none { padding: 28px 16px; text-align: center; font-size: calc(14px * var(--k)); color: rgba(255, 255, 255, .5); }
   .stage { display: grid; }
   .slot { grid-area: 1 / 1; min-width: 0; }
   .lr { width: 100%; display: flex; align-items: center; gap: 12px; padding: 6px 16px; text-align: left; border-radius: 8px; transition: background-color .12s var(--ease), transform .16s var(--ease); }
   .lr:active { background: rgba(255, 255, 255, .05); transform: scale(.98); }
   .tx { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
-  .t { font-size: 15px; color: var(--text); }
-  .s { display: flex; align-items: center; gap: 5px; min-width: 0; font-size: 12.5px; color: var(--dim); }
+  .t { font-size: calc(15px * var(--k)); color: var(--text); }
+  .s { display: flex; align-items: center; gap: 5px; min-width: 0; font-size: calc(12.5px * var(--k)); color: var(--dim); }
   .ph { width: 56px; height: 56px; border-radius: 50%; background: var(--card); display: grid; place-items: center; }
 </style>

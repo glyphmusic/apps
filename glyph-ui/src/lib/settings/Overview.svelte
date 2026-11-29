@@ -232,8 +232,8 @@
     place-items: center;
   }
   .qt { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; text-align: left; }
-  .ql { font-size: 13.5px; font-weight: 500; color: rgba(255, 255, 255, .92); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .qs { font-size: 12px; color: rgba(255, 255, 255, .52); }
+  .ql { font-size: calc(13.5px * var(--k)); font-weight: 500; color: rgba(255, 255, 255, .92); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .qs { font-size: calc(12px * var(--k)); color: rgba(255, 255, 255, .52); }
 
   .sw { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 5px; }
   .th { flex: none; width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; border: 2px solid transparent; transition: border-color .15s ease-out, transform .15s var(--ease); }

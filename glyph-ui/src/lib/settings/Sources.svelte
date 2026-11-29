@@ -168,7 +168,7 @@
   .flow { padding-top: 14px; }
   .dot { width: 8px; height: 8px; border-radius: 50%; background: rgba(255, 255, 255, .25); transition: background-color .2s; }
   .dot.ok { background: #fff; }
-  .inst { height: 32px; padding: 0 12px; display: flex; align-items: center; gap: 8px; border-radius: 8px; background: rgba(255, 255, 255, .07); font-size: 13px; color: #fff; transition: background-color .12s; }
+  .inst { height: 32px; padding: 0 12px; display: flex; align-items: center; gap: 8px; border-radius: 8px; background: rgba(255, 255, 255, .07); font-size: calc(13px * var(--k)); color: #fff; transition: background-color .12s; }
   .inst:hover { background: rgba(255, 255, 255, .12); }
   .inst.busy { color: rgba(255, 255, 255, .5); pointer-events: none; }
 </style>

@@ -96,7 +96,7 @@
   .ic, .tx, .tr { position: relative; }
   .ic { flex: none; width: 32px; height: 32px; border-radius: 8px; background: rgba(255, 255, 255, .06); display: grid; place-items: center; }
   .tx { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
-  .lb { font-size: 14px; font-weight: 500; color: #fff; }
-  .ds { font-size: 12.5px; color: rgba(255, 255, 255, .52); }
+  .lb { font-size: calc(14px * var(--k)); font-weight: 500; color: #fff; }
+  .ds { font-size: calc(12.5px * var(--k)); color: rgba(255, 255, 255, .52); }
   .tr { flex: none; display: grid; place-items: center; padding-right: 4px; }
 </style>

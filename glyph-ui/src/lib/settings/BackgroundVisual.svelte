@@ -82,7 +82,7 @@
 </VisualCard>
 
 <style>
-  .cur-pill { padding: 2px 8px; border-radius: 6px; background: rgba(255, 255, 255, .07); font-size: 12px; color: rgba(255, 255, 255, .75); max-width: 180px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .cur-pill { padding: 2px 8px; border-radius: 6px; background: rgba(255, 255, 255, .07); font-size: calc(12px * var(--k)); color: rgba(255, 255, 255, .75); max-width: 180px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .tiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
   .tile-wrap { position: relative; min-width: 0; }
   .tile-wrap .scard { width: 100%; }
@@ -96,7 +96,7 @@
   .scard:hover { background: #18181b; }
   .scard.on { background: #26262b; }
   .scard:active .prev { transform: scale(.97); }
-  .sl { font-size: 12px; color: rgba(255, 255, 255, .68); text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; transition: color .15s; }
+  .sl { font-size: calc(12px * var(--k)); color: rgba(255, 255, 255, .68); text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; transition: color .15s; }
   .scard:hover .sl { color: #fff; }
   .scard.on .sl { color: #fff; font-weight: 600; }
   .rm { position: absolute; top: 10px; right: 10px; width: 20px; height: 20px; border-radius: 50%; background: rgba(10, 10, 12, .78); display: grid; place-items: center; opacity: 0; transition: opacity .12s ease-out, background-color .12s ease-out; }
@@ -108,14 +108,14 @@
   .sub-rows { display: flex; flex-direction: column; border-top: 1px solid rgba(255, 255, 255, .06); padding-top: 4px; }
   .srow-inline { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 18px; padding: 10px 0; }
   .srow-inline:not(:last-child) { border-bottom: 1px solid rgba(255, 255, 255, .05); }
-  .s-lab { display: flex; align-items: center; gap: 6px; font-size: 13.5px; font-weight: 500; color: rgba(255, 255, 255, .92); }
+  .s-lab { display: flex; align-items: center; gap: 6px; font-size: calc(13.5px * var(--k)); font-weight: 500; color: rgba(255, 255, 255, .92); }
   .info { flex: none; width: 18px; height: 18px; border-radius: 9px; display: grid; place-items: center; transition: background-color .12s; }
   .info:hover { background: rgba(255, 255, 255, .08); }
   /* Bigger tap target on touch screens (a tap shows the explanation). */
   .info { position: relative; cursor: help; }
   .info::after { content: ""; position: absolute; inset: -10px; }
   .bar { display: flex; align-items: center; gap: 10px; margin-left: auto; }
-  .val { width: 36px; display: flex; justify-content: flex-end; font-size: 12px; color: rgba(255, 255, 255, .6); }
+  .val { width: 36px; display: flex; justify-content: flex-end; font-size: calc(12px * var(--k)); color: rgba(255, 255, 255, .6); }
 
   @media (max-width: 400px) {
     .tiles { grid-template-columns: repeat(2, 1fr); }

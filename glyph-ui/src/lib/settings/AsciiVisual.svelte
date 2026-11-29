@@ -163,7 +163,7 @@
     display: flex;
     align-items: center;
     gap: 5px;
-    font-size: 13.5px;
+    font-size: calc(13.5px * var(--k));
     font-weight: 500;
     color: #fff;
     min-width: 0;
@@ -204,7 +204,7 @@
     display: flex;
     flex-direction: column;
     justify-content: space-between;
-    font-size: 8px;
+    font-size: calc(8px * var(--k));
     line-height: 8px;
     font-weight: 700;
     background: #070709;

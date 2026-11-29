@@ -132,7 +132,7 @@
   .top:hover { background: var(--card-hover); }
   .tt { min-width: 0; display: flex; flex-direction: column; gap: 4px; }
   .l { font-size: var(--sm); font-weight: 500; color: var(--dim); }
-  .nm { font-size: 28px; font-weight: 700; color: var(--text); min-width: 0; }
+  .nm { font-size: calc(28px * var(--k)); font-weight: 700; color: var(--text); min-width: 0; }
   .ln { font-size: var(--sm); color: var(--dim); }
   .sec { display: flex; flex-direction: column; gap: 12px; }
   .card { background: var(--card); border-radius: 12px; }

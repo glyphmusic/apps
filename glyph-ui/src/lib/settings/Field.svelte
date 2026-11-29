@@ -22,7 +22,7 @@
   .ic-wrap { flex: none; display: inline-flex; }
   .box:focus-within { background: rgba(255, 255, 255, .1); }
   .box.dis { opacity: .5; }
-  input { width: 100%; min-width: 0; border: 0; outline: 0; background: none; font-size: 13px; color: #fff; }
+  input { width: 100%; min-width: 0; border: 0; outline: 0; background: none; font-size: calc(13px * var(--k)); color: #fff; }
   input.mono { font-family: var(--mono); font-variant-ligatures: none; }
   input::placeholder { color: rgba(255, 255, 255, .3); }
 </style>

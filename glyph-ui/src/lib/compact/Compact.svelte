@@ -361,7 +361,7 @@
   .lsbar:not(.open):active { background: rgba(255, 255, 255, .08); }
   .lsbar.open { right: 16px; width: calc(100% - 84px); background: rgba(255, 255, 255, .08); }
   .lsi { flex: none; width: 40px; height: 40px; display: grid; place-items: center; }
-  .lsbar input { flex: 1; min-width: 0; height: 100%; border: 0; outline: 0; background: none; font-size: 15px; color: #fff; opacity: 0; pointer-events: none; transition: opacity .16s ease-out; }
+  .lsbar input { flex: 1; min-width: 0; height: 100%; border: 0; outline: 0; background: none; font-size: calc(15px * var(--k)); color: #fff; opacity: 0; pointer-events: none; transition: opacity .16s ease-out; }
   .lsbar.open input { opacity: 1; pointer-events: auto; transition-delay: .1s; }
   .lsbar input::placeholder { color: rgba(255, 255, 255, .4); }
   .lsx { flex: none; width: 40px; height: 40px; border-radius: 10px; display: grid; place-items: center; }
@@ -378,11 +378,11 @@
   .backbar.over.artist { top: 0; height: calc(54px + var(--safe-top, env(safe-area-inset-top))); padding: var(--safe-top, env(safe-area-inset-top)) 12px 0; gap: 8px; }
   .pill-ic { display: grid; place-items: center; width: 38px; height: 38px; border-radius: 8px; background: color-mix(in srgb, #141414, transparent calc(var(--bar-k, 0) * 100%)); }
   .pill-ic > :global(*) { width: 38px; height: 38px; }
-  .bt { flex: 1; min-width: 0; overflow: hidden; font-size: 16px; font-weight: 700; color: var(--text); }
+  .bt { flex: 1; min-width: 0; overflow: hidden; font-size: calc(16px * var(--k)); font-weight: 700; color: var(--text); }
   .bti { display: block; will-change: transform; }
   /* Pages whose name lives in the bar (Server): as big as the tab headers (Header.svelte), centred. */
   .backbar.titled { height: 60px; }
-  .backbar.titled .bt { font-size: 22px; line-height: 60px; height: 60px; margin-left: 2px; }
+  .backbar.titled .bt { font-size: calc(22px * var(--k)); line-height: 60px; height: 60px; margin-left: 2px; }
   .bar-play { flex: none; width: 34px; height: 34px; border-radius: 50%; background: var(--accent); display: grid; place-items: center; transition: transform .12s; }
   .bar-play.nudge :global(.ic) { margin-left: 1.5px; }
   .bar-play:global(.pressing) { animation: press .25s var(--ease); }

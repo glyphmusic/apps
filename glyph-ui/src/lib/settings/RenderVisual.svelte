@@ -104,19 +104,19 @@
   .opt.locked .glow { filter: grayscale(1); }
   .chars {
     position: absolute; inset: 0; margin: 0; padding: 8px 10px;
-    font: 500 10px/12px var(--mono, ui-monospace, monospace); letter-spacing: 1px;
+    font: 500 calc(10px * var(--k))/12px var(--mono, ui-monospace, monospace); letter-spacing: 1px;
     color: rgba(255, 255, 255, .55); white-space: pre; overflow: hidden;
   }
   .chip {
     position: absolute; right: 8px; bottom: 6px; padding: 1px 6px; border-radius: 4px;
-    font-size: 10px; color: rgba(255, 255, 255, .6); background: rgba(255, 255, 255, .08);
+    font-size: calc(10px * var(--k)); color: rgba(255, 255, 255, .6); background: rgba(255, 255, 255, .08);
   }
   .opt.on .chip { color: #fff; background: rgba(255, 255, 255, .16); }
 
   .meta { display: flex; flex-direction: column; gap: 2px; }
-  .lbl { font-size: 13px; font-weight: 500; color: rgba(255, 255, 255, .78); }
+  .lbl { font-size: calc(13px * var(--k)); font-weight: 500; color: rgba(255, 255, 255, .78); }
   .opt.on .lbl { color: #fff; font-weight: 600; }
-  .hint { font-size: 11.5px; color: rgba(255, 255, 255, .48); }
+  .hint { font-size: calc(11.5px * var(--k)); color: rgba(255, 255, 255, .48); }
   .opt.on .hint { color: rgba(255, 255, 255, .68); }
 
   @media (max-width: 480px) { .grid { grid-template-columns: 1fr; } }

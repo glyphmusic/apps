@@ -801,8 +801,8 @@
   .who { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
   .hd { font-size: var(--md); font-weight: 500; color: var(--text); }
   .sub { font-size: var(--xs); color: var(--faint); }
-  .badge { flex: none; height: 20px; padding: 0 8px; border-radius: 10px; background: rgba(255, 255, 255, .08); font-size: 11px; font-weight: 600; color: var(--dim); display: inline-flex; align-items: center; white-space: nowrap; }
-  .badge.sm { height: 18px; padding: 0 7px; font-size: 10.5px; }
+  .badge { flex: none; height: 20px; padding: 0 8px; border-radius: 10px; background: rgba(255, 255, 255, .08); font-size: calc(11px * var(--k)); font-weight: 600; color: var(--dim); display: inline-flex; align-items: center; white-space: nowrap; }
+  .badge.sm { height: 18px; padding: 0 7px; font-size: calc(10.5px * var(--k)); }
   .badge.bad { color: var(--danger); }
   .badge.warn { color: #e5a93b; }
   .blk { display: flex; align-items: center; gap: 8px; font-size: var(--sm); min-width: 0; }
@@ -847,7 +847,7 @@
   :global(html.compact) .chan :global(.btn) { height: 26px; padding: 0; }
   .ct { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
   .cl { font-size: var(--sm); font-weight: 500; color: var(--dim); }
-  .cv { font-size: 22px; font-weight: 700; color: var(--text); }
+  .cv { font-size: calc(22px * var(--k)); font-weight: 700; color: var(--text); }
   .cs { font-size: var(--xs); color: var(--faint); }
   .rel { display: flex; align-items: center; gap: 12px; min-height: 52px; padding: 6px 10px; border-radius: 8px; }
   .rel:hover { background: rgba(255, 255, 255, .03); }

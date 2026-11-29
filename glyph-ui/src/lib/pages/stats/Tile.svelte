@@ -14,6 +14,6 @@
 <style>
   .tile { flex: 1; min-width: 150px; padding: 16px 18px; border-radius: 12px; background: var(--card); display: flex; flex-direction: column; gap: 6px; animation: rise-in .3s var(--ease) both; }
   .l { font-size: var(--sm); font-weight: 500; color: var(--dim); }
-  .v { font-size: 26px; font-weight: 700; color: var(--text); letter-spacing: -.01em; }
+  .v { font-size: calc(26px * var(--k)); font-weight: 700; color: var(--text); letter-spacing: -.01em; }
   .s { font-size: var(--xs); color: var(--faint); }
 </style>
