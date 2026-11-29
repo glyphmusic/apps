@@ -3,8 +3,8 @@
   // Support, Shortcuts. Version: a card (surface, centred, py 20) with the
   // mark, "Glyph" (20 bold) and the version chip (h 20, radius 6, white 8 %,
   // green dot 6, mono 11.5), Check for updates / Install / Restart buttons,
-  // the status line (mono 11.5) and links (GitHub, Releases, Support); then
-  // auto update, channel and the introduction (opens onboarding).
+  // the status line (mono 11.5); then auto update, channel and the
+  // introduction (opens onboarding); links (GitHub, X, Releases, Support) last.
   import { onMount } from "svelte";
   import { app } from "../state.svelte";
   import { backend } from "../api/backend";
@@ -107,12 +107,6 @@
             {#if u.installed && !android}<Button kind="primary" onclick={restart}>{t("update.restart")}</Button>{/if}
           </div>
           {#if !web}<div class="mono st" style:color={status[1]}>{#if u.checking}<Spin label={status[0]} />{:else}{status[0]}{/if}</div>{/if}
-          <div class="links">
-            <LinkButton icon="github" label="GitHub" url={REPO_URL} />
-            <LinkButton icon="x-logo" label="X" url={X_URL} />
-            <LinkButton icon="external-link" label={t("sp.link.releases")} url={RELEASES_URL} />
-            <LinkButton icon="life-buoy" label={t("sp.support")} url={ISSUES_URL} />
-          </div>
         </div>
       </Surface>
       <div class="gap"></div>
@@ -140,6 +134,13 @@
         </Row>
         {#if manual}<div class="srow man">{manual}</div>{/if}
       </Rows>
+      <!-- Links at the very bottom of the page. -->
+      <div class="links">
+        <LinkButton icon="github" label="GitHub" url={REPO_URL} />
+        <LinkButton icon="x-logo" label="X" url={X_URL} />
+        <LinkButton icon="external-link" label={t("sp.link.releases")} url={RELEASES_URL} />
+        <LinkButton icon="life-buoy" label={t("sp.support")} url={ISSUES_URL} />
+      </div>
     </div>
   </PluginHost>
 {/if}
@@ -158,7 +159,7 @@
   .chk:hover:not(:disabled) { background: rgba(255, 255, 255, .13); }
   .chk:disabled { opacity: .6; cursor: default; }
   .st { font-size: 11.5px; text-align: center; }
-  .links { padding-top: 14px; display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+  .links { padding: 20px 0 8px; display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
   .pwa-ok { height: 30px; padding: 0 11px; border-radius: 999px; background: rgba(255, 255, 255, .07); display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 500; color: rgba(255, 255, 255, .86); }
   .man { padding: 12px 0; font-size: 12.5px; color: rgba(255, 255, 255, .55); }
 </style>

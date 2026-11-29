@@ -2232,6 +2232,7 @@
 "taste.rate.good" = "Нравится"
 "taste.rate.bad" = "Не моё"
 "taste.rate.skip" = "Дальше"
+"taste.rate.unplayable" = "Этот трек не воспроизводится, включаю следующий"
 "taste.rate.count" = "Оценено: {n}"
 "taste.rate.done.title" = "Пока это всё"
 "taste.rate.done.sub" = "Загрузи новые песни или загляни позже."
@@ -2354,6 +2355,7 @@
 "taste.mix.daily_pill" = "Микс дня"
 "taste.mix.intent_pill" = "Под настроение"
 "taste.mix.time_pill" = "Прямо сейчас"
+"taste.mix.weekly_pill" = "На этой неделе"
 "taste.mix.discovery_pill" = "Открытия"
 "taste.mix.save_playlist" = "Сохранить как плейлист"
 "taste.mix.saved_playlist" = "Микс сохранён как плейлист"
@@ -2396,6 +2398,8 @@
 
 # Library folders
 "library.folder.new" = "Новая папка"
+"library.search" = "Поиск в медиатеке"
+"library.create" = "Создать"
 "library.folder.rename" = "Переименовать папку"
 "library.folder.delete" = "Удалить папку"
 "library.folder.delete.title" = "Удалить папку?"

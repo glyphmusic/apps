@@ -681,7 +681,7 @@
   .bs-hd .ah { padding: 6px 8px; font-size: 16px; font-weight: 700; }
   .bs-title { padding: 8px 16px 14px; text-align: center; font-size: 16px; font-weight: 700; color: rgba(255, 255, 255, .95); border-bottom: 1px solid rgba(255, 255, 255, .07); }
   .bs-back { width: 100%; padding: 8px 16px 14px; display: flex; align-items: center; gap: 10px; text-align: left; border-bottom: 1px solid rgba(255, 255, 255, .07); }
-  .bs-bk-ic { flex: none; width: 36px; height: 36px; border-radius: 50%; background: rgba(255, 255, 255, .06); display: grid; place-items: center; transition: background-color .14s ease-out, transform .16s var(--ease); }
+  .bs-bk-ic { flex: none; width: 36px; height: 36px; border-radius: 8px; background: rgba(255, 255, 255, .06); display: grid; place-items: center; transition: background-color .14s ease-out, transform .16s var(--ease); }
   .bs-back:active .bs-bk-ic { background: rgba(255, 255, 255, .12); transform: scale(.92); }
   .bs-stage { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); align-items: start; overflow: hidden; }
   .bs-body { flex: 0 1 auto; min-height: 0; transition: height .22s var(--ease); }

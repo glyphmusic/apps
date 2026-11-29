@@ -318,7 +318,7 @@
   .bs-list .ct { font-size: 12.5px; }
   .bs-list .lk, .bs-list .nw { width: 40px; height: 40px; }
   .foot { flex: none; padding: 10px 14px 4px; border-top: 1px solid rgba(255, 255, 255, .07); }
-  .done { width: 100%; height: 46px; border-radius: 999px; background: #fff; color: #000; font-size: 15px; font-weight: 700; text-align: center; transition: transform .14s var(--ease), opacity .14s ease-out; }
+  .done { width: 100%; height: 46px; border-radius: 12px; background: #fff; color: #000; font-size: 15px; font-weight: 700; text-align: center; transition: transform .14s var(--ease), opacity .14s ease-out; }
   .done:active { transform: scale(.98); }
   .done:disabled { opacity: .4; }
   .done:disabled:active { transform: none; }

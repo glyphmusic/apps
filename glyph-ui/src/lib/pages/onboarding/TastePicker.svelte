@@ -395,7 +395,7 @@
     flex: none;
     height: 25px;
     padding: 0 10px;
-    border-radius: 999px;
+    border-radius: 6px;
     background: rgba(255, 255, 255, .06);
     color: var(--dim);
     font-size: 12px;
@@ -500,7 +500,7 @@
     max-width: 110px;
     height: 22px;
     padding: 0 7px;
-    border-radius: 999px;
+    border-radius: 6px;
     background: rgba(255, 255, 255, .09);
     color: var(--text);
     font-size: 11.5px;

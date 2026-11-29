@@ -18,13 +18,15 @@
         ? t("taste.mix.time_pill")
         : mix.kind === "discovery"
           ? t("taste.mix.discovery_pill")
-          : (mix.tags?.[0] ?? t("taste.mix.daily_pill")),
+          : mix.kind === "weekly"
+            ? t("taste.mix.weekly_pill")
+            : (mix.tags?.[0] ?? t("taste.mix.daily_pill")),
   );
 
   function openMix() {
     app.openSection({
       title: mix.title,
-      icon: mix.kind === "time" ? "clock" : mix.kind === "discovery" || mix.kind === "intent" ? "sparkles" : "disc-3",
+      icon: mix.kind === "time" ? "clock" : mix.kind === "weekly" ? "calendar" : mix.kind === "discovery" || mix.kind === "intent" ? "sparkles" : "disc-3",
       tracks: mix.tracks,
       subtitle: mix.subtitle,
       tags: mix.tags,

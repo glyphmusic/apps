@@ -11,6 +11,8 @@ import {
   inferWebIntent,
   mixesForQuery,
   recordWebSessionEvent,
+  settleMixes,
+  weekKey,
 } from "../api/web-taste";
 import type { OnboardingCatalogResponse, TasteProfile, DailyMix, HomeFeeds, SearchResults } from "../api/types";
 import { primaryArtist, trackKey } from "../api/types";
@@ -197,6 +199,30 @@ describe("taste engine (web & demo)", () => {
     expect(Array.isArray(payload.positive_artists)).toBe(true);
     expect((payload.session as { recent_events: unknown[] }).recent_events.length).toBe(2);
     expect(payload.session_pairs).toEqual([["Daft Punk", "Justice"]]);
+  });
+
+  it("keeps Daily Mixes for the day and the Weekly Mix for the week", () => {
+    expect(weekKey(new Date(2026, 10, 29))).toBe("2026-W48");
+    expect(weekKey(new Date(2027, 0, 1))).toBe("2026-W53");
+    const backend = new DemoBackend();
+    const lib = backend.library;
+    lib.liked = TRACKS.slice(0, 8);
+    const store = emptyTasteStore();
+    const cfg = { enabled: true, server_collab: false, metadata_enrichment: false };
+    const monday = new Date(2026, 10, 23, 9);
+    const first = settleMixes(store, lib, buildLocalDailyMixes(lib, store, TRACKS, cfg), TRACKS, cfg, false, monday);
+    const weekly = first.mixes.find((m) => m.kind === "weekly");
+    expect(weekly).toBeTruthy();
+    expect(first.changed).toBe(true);
+    const other: DailyMix = { id: "x", kind: "genre", title: "Other", subtitle: "", accent_hue: 0, tracks: TRACKS.slice(0, 3) };
+    const later = settleMixes(store, lib, [other], TRACKS.slice(5), cfg, false, new Date(2026, 10, 23, 11));
+    expect(later.mixes.some((m) => m.id === "x")).toBe(false);
+    const nextDay = settleMixes(store, lib, [other], TRACKS.slice(5), cfg, false, new Date(2026, 10, 25, 11));
+    expect(nextDay.mixes.some((m) => m.id === "x")).toBe(true);
+    expect(nextDay.mixes.find((m) => m.kind === "weekly")?.tracks).toEqual(weekly?.tracks);
+    expect(mixesForQuery(nextDay.mixes, "Weekly Mix", null).map((m) => m.kind)).toEqual(["weekly"]);
+    expect(mixesForQuery(nextDay.mixes, "Wochenmix", null).map((m) => m.kind)).toEqual(["weekly"]);
+    expect(mixesForQuery(nextDay.mixes, "weeknd", null).some((m) => m.kind === "weekly")).toBe(false);
   });
 
   it("matches Daily Mixes and builds cached theme mixes in search while ignoring artist names", async () => {

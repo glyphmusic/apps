@@ -193,16 +193,45 @@ impl Deezer {
     }
 
     /// Official profile photo, selected by exact artist name rather than a song cover.
+    /// Rejects Deezer's auto-substituted album covers (where `images/artist/<md5>` shares
+    /// its MD5 hash with one of the artist's top track covers or the blank placeholder hash).
     pub async fn artist_picture(&self, name: &str) -> Result<Option<String>> {
+        const EMPTY_HASH: &str = "d41d8cd98f00b204e9800998ecf8427e";
+        fn dz_hash(url: &str) -> Option<&str> {
+            let rest = url
+                .split_once("/images/artist/")
+                .or_else(|| url.split_once("/images/cover/"))
+                .map(|(_, r)| r)?;
+            let h = rest.split('/').next()?;
+            (h.len() == 32 && h.bytes().all(|b| b.is_ascii_hexdigit()) && !h.eq_ignore_ascii_case(EMPTY_HASH)).then_some(h)
+        }
         let v = self.get(&format!("{API}/search/artist"), &[("q", name), ("limit", "10")]).await?;
         let want = crate::dedupe::normalize_artist(name);
-        Ok(v["data"].as_array().into_iter().flatten()
+        let best = v["data"].as_array().into_iter().flatten()
             .filter(|a| a["name"].as_str().is_some_and(|n| crate::dedupe::normalize_artist(n) == want))
             .filter_map(|a| {
+                let id = a["id"].as_u64().map(|n| n.to_string()).or_else(|| a["id"].as_str().map(str::to_string))?;
                 let url = ["picture_xl", "picture_big", "picture_medium", "picture"].into_iter()
                     .find_map(|key| a[key].as_str().filter(|u| u.starts_with("https://")))?;
-                Some((a["nb_fan"].as_u64().unwrap_or(0), url.to_string()))
-            }).max_by_key(|(fans, _)| *fans).map(|(_, url)| url))
+                Some((a["nb_fan"].as_u64().unwrap_or(0), id, url.to_string()))
+            })
+            .max_by_key(|(fans, _, _)| *fans);
+        let Some((_, id, url)) = best else { return Ok(None) };
+        if url.contains("/images/artist/") {
+            let Some(pic_hash) = dz_hash(&url) else { return Ok(None) };
+            if let Ok(top) = self.get(&format!("{API}/artist/{id}/top"), &[("limit", "10")]).await {
+                let is_cover = top["data"].as_array().into_iter().flatten().any(|tr| {
+                    tr["md5_image"].as_str().is_some_and(|h| h.eq_ignore_ascii_case(pic_hash))
+                        || tr["album"]["md5_image"].as_str().is_some_and(|h| h.eq_ignore_ascii_case(pic_hash))
+                        || tr["album"]["cover_xl"].as_str().and_then(dz_hash).is_some_and(|h| h.eq_ignore_ascii_case(pic_hash))
+                        || tr["album"]["cover_big"].as_str().and_then(dz_hash).is_some_and(|h| h.eq_ignore_ascii_case(pic_hash))
+                });
+                if is_cover {
+                    return Ok(None);
+                }
+            }
+        }
+        Ok(Some(url))
     }
 
     /// Every release of an artist (the whole discography, not only what a

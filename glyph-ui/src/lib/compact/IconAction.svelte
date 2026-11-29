@@ -8,6 +8,6 @@
 <button class="ia" aria-label={label} {onclick} style:background={bg}><Icon {name} {size} {color} /></button>
 
 <style>
-  .ia { flex: none; width: 40px; height: 40px; display: grid; place-items: center; border-radius: 50%; transition: background-color .12s; }
+  .ia { flex: none; width: 40px; height: 40px; display: grid; place-items: center; border-radius: 10px; transition: background-color .12s; }
   .ia:active { background: rgba(255, 255, 255, .08) !important; }
 </style>

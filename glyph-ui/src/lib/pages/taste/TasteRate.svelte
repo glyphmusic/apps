@@ -14,6 +14,7 @@
   import EmptyState from "../../components/EmptyState.svelte";
   import Icon from "../../components/Icon.svelte";
   import Skeleton from "../../components/Skeleton.svelte";
+  import PlayGlyph from "../../components/PlayGlyph.svelte";
 
   type Card =
     | { kind: "song"; track: Track; outside: boolean }
@@ -32,6 +33,9 @@
   let saveTimer: ReturnType<typeof setTimeout> | null = null;
 
   const card = $derived(queue[idx] ?? null);
+  /** The cover: 180 on a computer, as wide as fits (up to 260) on a phone. */
+  let vw = $state(typeof window !== "undefined" ? window.innerWidth : 400);
+  const coverSize = $derived(app.compact ? Math.max(180, Math.min(230, Math.round(vw - 150))) : 180);
   /** The song the card plays: the song itself, or the artist's first song. */
   const cardTrack = $derived(!card ? null : card.kind === "song" ? card.track : (card.tracks?.[0] ?? card.seed));
   const cardKey = $derived(card ? (card.kind === "song" ? trackKey(card.track) : `artist:${card.name.toLowerCase()}`) : "");
@@ -166,13 +170,45 @@
     void playCard();
   }
 
-  // Jump into the middle of the song once it plays (full songs only, not 30 s previews).
+  // Jump into the song once it really plays (sound is coming, not while it
+  // still loads), and not too far: a far jump makes the stream load again
+  // from there. Full songs only, not 30 s previews.
   $effect(() => {
     if (!started || !isCardPlaying || !app.playing || seekedKey === playingKey) return;
+    if (app.position < 0.8) return;
     seekedKey = playingKey;
     const dur = app.player.duration ?? 0;
-    if (!app.player.preview && dur > 60 && app.position < 5) void app.seek(Math.min(dur * 0.35, 75));
+    if (!app.player.preview && dur > 60 && app.position < 5) void app.seek(Math.min(dur * 0.3, 45));
   });
+  // The next two cards get their songs looked up now (and an artist card its
+  // songs), so they start at once instead of loading after the tap.
+  $effect(() => {
+    void idx;
+    for (const c of queue.slice(idx + 1, idx + 3)) {
+      if (c.kind === "artist") { if (!c.tracks) void loadArtist(c); }
+      else void backend().call("prefetch_hover", { track: $state.snapshot(c.track) }).catch(() => {});
+    }
+  });
+  $effect(() => {
+    const c = queue[idx + 1];
+    const first = c?.kind === "artist" ? c.tracks?.[0] : null;
+    if (first) void backend().call("prefetch_hover", { track: $state.snapshot(first) }).catch(() => {});
+  });
+  // A song that cannot play (error) or still loads after 15 s: on to the next
+  // card with a short note, instead of hanging.
+  $effect(() => {
+    if (!started || !isCardPlaying) return;
+    const key = cardKey;
+    if (app.player.status === "error") { stuck(key); return; }
+    if (!app.loading) return;
+    const id = setTimeout(() => { if (cardKey === key && app.loading) stuck(key); }, 15000);
+    return () => clearTimeout(id);
+  });
+  function stuck(key: string) {
+    if (cardKey !== key) return;
+    app.toastInfo(t("taste.rate.unplayable"));
+    advance(false);
+  }
 
   // Artist cards load their songs as soon as they are next.
   $effect(() => {
@@ -258,6 +294,8 @@
   });
 </script>
 
+<svelte:window bind:innerWidth={vw} />
+
 <div class="rate">
   <div class="intro">
     <div class="it">{t("taste.rate.title")}</div>
@@ -266,7 +304,7 @@
 
   {#if loading}
     <div class="card">
-      <Skeleton w="180px" h={180} radius={12} id="taste-rate" />
+      <Skeleton w="{coverSize}px" h={coverSize} radius={12} id="taste-rate" />
     </div>
   {:else if !queue.length}
     <div class="off">
@@ -294,12 +332,12 @@
             onclick={() => (!started ? start() : isCardPlaying ? app.togglePlay() : void playCard())}
           >
             {#if cardTrack}
-              <Cover track={cardTrack} size={180} radius={12} />
+              <Cover track={cardTrack} size={coverSize} radius={12} />
             {:else}
-              <Skeleton w="180px" h={180} radius={12} id="taste-rate-artist" />
+              <Skeleton w="{coverSize}px" h={coverSize} radius={12} id="taste-rate-artist" />
             {/if}
             <span class="pp" class:show={!started || !(isCardPlaying && app.playing)}>
-              <Icon name={isCardPlaying && app.playing ? "pause" : "play"} size={26} color="#000" />
+              <PlayGlyph loading={started && isCardPlaying && app.loading} playing={isCardPlaying && app.playing} size={20} button={46} />
             </span>
           </button>
           <div class="meta">
@@ -372,7 +410,7 @@
     bottom: 10px;
     width: 46px;
     height: 46px;
-    border-radius: 999px;
+    border-radius: 50%;
     background: #fff;
     display: grid;
     place-items: center;
@@ -405,7 +443,27 @@
   .act.good { background: var(--text); color: #000; }
   .act.good:hover { background: #e6e6e6; }
   .count { font-size: var(--xs); color: var(--faint); }
-  .tag { height: 22px; padding: 0 10px; border-radius: 999px; display: inline-flex; align-items: center; font-size: var(--xs); color: var(--dim); background: rgba(255, 255, 255, .07); }
+
+  @media (hover: none) {
+    .cv:hover .pp:not(.show) { opacity: 0; transform: scale(.9); }
+  }
+  /* Phone: big cover, Not for me / Good side by side across the card, Skip
+     as a quiet row under them. */
+  :global(html.compact) .rate { gap: 12px; }
+  :global(html.compact) .card { padding: 18px 14px 12px; gap: 14px; }
+  :global(html.compact) .song { gap: 12px; }
+  :global(html.compact) .ti { font-size: 17px; }
+  :global(html.compact) .ar { font-size: 14px; }
+  :global(html.compact) .acts { width: 100%; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  :global(html.compact) .act { height: 50px; justify-content: center; padding: 0 10px; border-radius: 12px; font-size: 14px; }
+  :global(html.compact) .act.bad { order: 1; }
+  :global(html.compact) .act.good { order: 2; }
+  :global(html.compact) .act.skip { order: 3; grid-column: 1 / -1; height: 40px; }
+  :global(html.compact) .act.skip:active { background: rgba(255, 255, 255, .06); }
+  :global(html.compact) .card > :global(.btn.pill) { width: 100%; height: 50px; border-radius: 12px; font-size: 14px; }
+  :global(html.compact) .srow { height: 40px; }
+  :global(html.compact) .off { align-items: stretch; }
+  .tag { height: 22px; padding: 0 10px; border-radius: 6px; display: inline-flex; align-items: center; font-size: var(--xs); color: var(--dim); background: rgba(255, 255, 255, .07); }
   .songs { display: flex; flex-direction: column; gap: 2px; margin-top: 8px; width: min(320px, 76vw); }
   .srow { height: 30px; padding: 0 10px; border-radius: 8px; display: flex; align-items: center; gap: 8px; font-size: var(--sm); color: var(--dim); text-align: left; min-width: 0; transition: background-color .12s ease-out, color .12s ease-out; }
   .srow:hover { background: rgba(255, 255, 255, .06); color: var(--text); }

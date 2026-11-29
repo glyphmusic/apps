@@ -5,7 +5,7 @@
   // and the tab bar at the bottom. Now Playing is a sheet; lyrics, queue,
   // Connect, the profile drawer and settings sit on top.
   import { fade } from "svelte/transition";
-  import { onMount, untrack } from "svelte";
+  import { onMount, tick, untrack } from "svelte";
   import { app } from "../state.svelte";
   import { listId } from "../api/types";
   import { onWeb } from "../web";
@@ -16,6 +16,7 @@
   import { playingFrom } from "../pages/lists/actions";
   import PlayGlyph from "../components/PlayGlyph.svelte";
   import { warmCovers } from "../components/Cover.svelte";
+  import Icon from "../components/Icon.svelte";
   import Header from "./Header.svelte";
   import IconAction from "./IconAction.svelte";
   import TabBar from "./TabBar.svelte";
@@ -64,6 +65,16 @@
   let lastView = app.view;
   $effect(() => { const v = app.view; if (v !== lastView && v !== "now_playing") phone.npOpen = false; lastView = v; });
 
+  // Library search (the header's search button grows into a bar).
+  let libSearchEl: HTMLInputElement | undefined = $state();
+  async function openLibSearch() {
+    phone.libSearch = true;
+    await tick();
+    libSearchEl?.focus();
+  }
+  function closeLibSearch() { phone.libSearch = false; phone.libQuery = ""; }
+  // Leaving the library closes its search.
+  $effect(() => { if (app.view !== "library") untrack(() => { if (phone.libSearch) closeLibSearch(); }); });
   const tabView = $derived(app.view === "home" || app.view === "search" || app.view === "library");
   const ownList = $derived(app.view === "list");
   let mainEl: HTMLElement | undefined = $state();
@@ -251,13 +262,24 @@
     </Header>
   {:else if app.view === "search"}<PhoneSearch part="bar" />
   {:else if app.view === "library"}
-    <Header title={t("nav.library")}>
-      {#snippet actions()}
-        <IconAction name="search" onclick={() => app.navigate("search")} />
-        <IconAction name="folder-plus" label={t("library.folder.new")} onclick={() => app.newFolder()} />
-        <IconAction name="plus" label={t("library.playlist.new")} onclick={() => (app.nameDialog = { tracks: [] })} />
-      {/snippet}
-    </Header>
+    <div class="lhd">
+      <Header title={t("nav.library")} titleGone={phone.libSearch}>
+        {#snippet actions()}
+          <span class="lacts" class:gone={phone.libSearch}>
+            <span class="lsp"></span>
+            <IconAction name="plus" label={t("library.create")} onclick={(e) => { app.closeMenus(); app.controlMenu = { menu: "create", x: e.clientX, y: e.clientY }; }} />
+          </span>
+        {/snippet}
+      </Header>
+      <!-- Same as the settings search: the button grows into a bar up to the profile picture. -->
+      <!-- svelte-ignore a11y_click_events_have_key_events -->
+      <!-- svelte-ignore a11y_no_static_element_interactions -->
+      <div class="lsbar" class:open={phone.libSearch} onclick={() => { if (!phone.libSearch) openLibSearch(); }}>
+        <span class="lsi"><Icon name="search" size={20} color={phone.libSearch ? "rgba(255,255,255,.55)" : "#fff"} /></span>
+        <input bind:this={libSearchEl} bind:value={phone.libQuery} tabindex={phone.libSearch ? 0 : -1} placeholder={t("library.search")} spellcheck="false" autocomplete="off" aria-label={t("library.search")} enterkeyhint="search" onkeydown={(e) => { if (e.key === "Enter") libSearchEl?.blur(); }} />
+        {#if phone.libSearch}<button class="lsx" onclick={(e) => { e.stopPropagation(); closeLibSearch(); }} aria-label={t("share_in.close")}><Icon name="x" size={18} color="rgba(255,255,255,.7)" /></button>{/if}
+      </div>
+    </div>
   {:else}
     <div class="backbar" class:titled={app.view === "server"} bind:this={barEl}>
       <IconAction name="arrow-left" onclick={back} />
@@ -329,6 +351,21 @@
      and takes its colour, artist photos and list covers start at the very top. */
   .phone { position: relative; z-index: 1; height: 100%; display: flex; flex-direction: column; }
   .top { flex: none; position: relative; z-index: 6; padding-top: var(--safe-top, env(safe-area-inset-top)); }
+  /* Library search: the button (right of the header) grows into a bar up to the profile picture (16 + 40 + 12 px). */
+  .lhd { position: relative; }
+  .lacts { display: contents; }
+  .lacts > :global(*) { transition: opacity .16s ease-out; }
+  .lacts.gone > :global(*) { opacity: 0; pointer-events: none; }
+  .lsp { flex: none; width: 40px; height: 40px; }
+  .lsbar { position: absolute; top: 10px; right: 68px; width: 40px; height: 40px; border-radius: 10px; display: flex; align-items: center; overflow: hidden; background: rgba(255, 255, 255, 0); transition: width .28s cubic-bezier(.2, .8, .2, 1), right .28s cubic-bezier(.2, .8, .2, 1), background-color .2s ease-out; }
+  .lsbar:not(.open):active { background: rgba(255, 255, 255, .08); }
+  .lsbar.open { right: 16px; width: calc(100% - 84px); background: rgba(255, 255, 255, .08); }
+  .lsi { flex: none; width: 40px; height: 40px; display: grid; place-items: center; }
+  .lsbar input { flex: 1; min-width: 0; height: 100%; border: 0; outline: 0; background: none; font-size: 15px; color: #fff; opacity: 0; pointer-events: none; transition: opacity .16s ease-out; }
+  .lsbar.open input { opacity: 1; pointer-events: auto; transition-delay: .1s; }
+  .lsbar input::placeholder { color: rgba(255, 255, 255, .4); }
+  .lsx { flex: none; width: 40px; height: 40px; border-radius: 10px; display: grid; place-items: center; }
+  .lsx:active { background: rgba(255, 255, 255, .08); }
   .phone.fading { transition: opacity .22s var(--ease); }
   .phone.under { pointer-events: none; }
   .phone::before { content: ""; position: fixed; inset: 0; z-index: -1; background: rgba(0, 0, 0, .5); pointer-events: none; }
@@ -339,7 +376,7 @@
   .backbar.over:not(.artist) { padding-left: 4px; padding-right: 4px; }
   /* Starts at the very top, so once it turns dark on scroll it covers the status bar too. */
   .backbar.over.artist { top: 0; height: calc(54px + var(--safe-top, env(safe-area-inset-top))); padding: var(--safe-top, env(safe-area-inset-top)) 12px 0; gap: 8px; }
-  .pill-ic { display: grid; place-items: center; width: 38px; height: 38px; border-radius: 50%; background: color-mix(in srgb, #141414, transparent calc(var(--bar-k, 0) * 100%)); }
+  .pill-ic { display: grid; place-items: center; width: 38px; height: 38px; border-radius: 8px; background: color-mix(in srgb, #141414, transparent calc(var(--bar-k, 0) * 100%)); }
   .pill-ic > :global(*) { width: 38px; height: 38px; }
   .bt { flex: 1; min-width: 0; overflow: hidden; font-size: 16px; font-weight: 700; color: var(--text); }
   .bti { display: block; will-change: transform; }

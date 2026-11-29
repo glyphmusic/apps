@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { trackKey, type QueueState, type Track } from "../api/types";
-import { inferTrackSlideDir, makeSlideSnapshot, nextTrack, prevTrack } from "../compact/track-slide";
+import { carouselSlides, inferTrackSlideDir, makeSlideSnapshot, nextTrack, prevTrack } from "../compact/track-slide";
 
 function tr(id: string): Track {
   return { id, title: `Song ${id}`, artist: "Artist", album: "Album", source: "youtube" };
@@ -56,5 +56,36 @@ describe("mobile track slide direction & neighbors", () => {
 
     // Even if a stale backward hint was left from a restart, advancing to `c` slides forward.
     expect(inferTrackSlideDir(before, { curKey: trackKey(c), idx: 2, len: 3 }, 1)).toBe(-1);
+  });
+
+  it("keys carousel slides by track identity so the incoming cover keeps its DOM node on handoff", () => {
+    const [a, b, c] = [tr("a"), tr("b"), tr("c")];
+
+    // Normal 3-track queue: all keys are plain trackKeys.
+    const normal = carouselSlides(a, b, c, -120);
+    expect(normal.map((s) => [s.pos, s.id])).toEqual([
+      [-1, trackKey(a)],
+      [0, trackKey(b)],
+      [1, trackKey(c)],
+    ]);
+
+    // 2-track repeat-all loop: incoming side keeps plain key matching next `cur`.
+    const loopLeft = carouselSlides(b, a, b, -120);
+    expect(loopLeft.map((s) => [s.pos, s.id])).toEqual([
+      [-1, `${trackKey(b)}:prev`],
+      [0, trackKey(a)],
+      [1, trackKey(b)],
+    ]);
+
+    const loopRight = carouselSlides(b, a, b, 120);
+    expect(loopRight.map((s) => [s.pos, s.id])).toEqual([
+      [-1, trackKey(b)],
+      [0, trackKey(a)],
+      [1, `${trackKey(b)}:next`],
+    ]);
+
+    // 1-track repeat: all 3 keys stay unique.
+    const single = carouselSlides(a, a, a, -100);
+    expect(new Set(single.map((s) => s.id)).size).toBe(3);
   });
 });

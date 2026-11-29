@@ -13,7 +13,9 @@ import {
   extractWebTheme,
   fallbackOnboardingCatalog,
   filterMixTracks,
+  forgetSavedMixes,
   mixesForQuery,
+  settleMixes,
   storeThemeMix,
   themeEntryFresh,
   todayDateKey,
@@ -50,7 +52,10 @@ function tasteCfg(ctx: DemoCtx): TasteConfig {
 }
 
 export function demoMixes(ctx: DemoCtx) {
-  return buildLocalDailyMixes(ctx.library, storeOf(ctx), TRACKS, tasteCfg(ctx));
+  const s = storeOf(ctx);
+  const cfg = tasteCfg(ctx);
+  const fresh = buildLocalDailyMixes(ctx.library, s, TRACKS, cfg);
+  return settleMixes(s, ctx.library, fresh, TRACKS, cfg, Boolean(ctx.config.audio.hide_explicit)).mixes;
 }
 
 export function demoSearchMixes(ctx: DemoCtx, query: string, hits: Track[]): DailyMix[] {
@@ -109,6 +114,7 @@ export const handlers: Record<string, DemoHandler> = {
     if (a.disliked) s.disliked_tracks[k] = tr;
     else delete s.disliked_tracks[k];
     clearThemeMixCache(s);
+    forgetSavedMixes(s);
     ctx.library.disliked_tracks = Object.keys(s.disliked_tracks);
     ctx.saveLibrary();
     return computeTasteProfile(ctx.library, s, tasteCfg(ctx), true);
@@ -120,6 +126,7 @@ export const handlers: Record<string, DemoHandler> = {
       if (a.preference == null || a.preference === 0) delete s.tag_feedback[k];
       else s.tag_feedback[k] = Math.max(-1, Math.min(1, Number(a.preference)));
       clearThemeMixCache(s);
+      forgetSavedMixes(s);
     }
     return computeTasteProfile(ctx.library, s, tasteCfg(ctx), true);
   },
@@ -130,6 +137,7 @@ export const handlers: Record<string, DemoHandler> = {
       if (a.preference == null || a.preference === 0) delete s.version_feedback[k];
       else s.version_feedback[k] = Math.max(-1, Math.min(1, Number(a.preference)));
       clearThemeMixCache(s);
+      forgetSavedMixes(s);
     }
     return computeTasteProfile(ctx.library, s, tasteCfg(ctx), true);
   },

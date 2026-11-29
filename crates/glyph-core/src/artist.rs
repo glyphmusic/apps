@@ -33,7 +33,7 @@ fn disk_cache_path(name: &str, lang: &str) -> PathBuf {
     let dir = paths::cache_dir().join("artists");
     let norm = crate::dedupe::normalize_artist(name);
     let key = format!("{}:{}", lang, norm);
-    dir.join(format!("info-v1-{}.json", paths::hash_hex(&key)))
+    dir.join(format!("info-v2-{}.json", paths::hash_hex(&key)))
 }
 
 fn load_disk_cache(name: &str, lang: &str) -> Option<ArtistInfo> {
@@ -219,6 +219,13 @@ async fn fetch_image(http: &reqwest::Client, url: &str, server: Option<&crate::s
     })
     .await??;
     Ok(path)
+}
+
+/// Downloads an artist image URL (via the server upstream proxy when available)
+/// into the local artist image cache.
+pub async fn fetch_photo_url(http: &reqwest::Client, url: &str, server: Option<&crate::server_client::ServerClient>) -> Result<PathBuf> {
+    let resolved = server.map(|s| s.upstream_url(url)).unwrap_or_else(|| url.to_string());
+    fetch_image(http, &resolved, server).await
 }
 
 /// Public catalog profile pictures also cover artists without a Wikipedia article.

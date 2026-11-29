@@ -79,6 +79,31 @@ export function pageInfo(p: SettingsPage): { name: string; sub: string; icon: st
 }
 
 /** Sub-tabs of a page (label keys); empty: the page has none (modal.rs subtabs). */
+/** The icon next to a sub-page's name (phone settings chips). */
+const SUBTAB_ICONS: Record<string, string> = {
+  "sp.sub.general": "sliders-horizontal",
+  "sp.sub.content": "list-music",
+  "settings.sources": "radio",
+  "sp.sub.player": "play",
+  "sp.sub.overview": "user-round",
+  "sp.sub.profile": "eye",
+  "sp.sub.devices": "smartphone",
+  "account.security": "lock",
+  "sp.sub.connection": "server",
+  "settings.keys": "link-2",
+  "privacy.tab": "eye-off",
+  "sp.discord.section": "message-square-more",
+  "sp.mcp.section": "bot",
+  "plugins.tab.installed": "puzzle",
+  "plugins.tab.browse": "search",
+  "sp.sub.version": "info",
+  "sp.support": "life-buoy",
+  "sp.sub.shortcuts": "monitor",
+};
+export function subtabIcon(key: string): string {
+  return SUBTAB_ICONS[key] ?? (key.startsWith("plugin-page.") ? "puzzle" : "settings");
+}
+
 export function subtabs(p: SettingsPage): string[] {
   const mobile = isMobile();
   switch (p) {

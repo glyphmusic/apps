@@ -2204,6 +2204,7 @@
 "taste.rate.good" = "Mi piace"
 "taste.rate.bad" = "Non fa per me"
 "taste.rate.skip" = "Salta"
+"taste.rate.unplayable" = "Questo brano non parte, ecco il prossimo"
 "taste.rate.count" = "{n} valutati"
 "taste.rate.done.title" = "Per ora è tutto"
 "taste.rate.done.sub" = "Carica nuovi brani o torna più tardi."
@@ -2326,6 +2327,7 @@
 "taste.mix.daily_pill" = "Daily Mix"
 "taste.mix.intent_pill" = "Per la tua atmosfera"
 "taste.mix.time_pill" = "In questo momento"
+"taste.mix.weekly_pill" = "Questa settimana"
 "taste.mix.discovery_pill" = "Scoperta"
 "taste.mix.save_playlist" = "Salva come playlist"
 "taste.mix.saved_playlist" = "Mix salvato come playlist"
@@ -2368,6 +2370,8 @@
 
 # Library folders
 "library.folder.new" = "Nuova cartella"
+"library.search" = "Cerca nella tua libreria"
+"library.create" = "Crea"
 "library.folder.rename" = "Rinomina cartella"
 "library.folder.delete" = "Elimina cartella"
 "library.folder.delete.title" = "Eliminare la cartella?"

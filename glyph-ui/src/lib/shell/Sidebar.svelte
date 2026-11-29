@@ -4,7 +4,6 @@
   // wiggles, library pops, disc spins, gear turns); under a short rule the
   // recently used lists / artists as 36 px covers; settings at the bottom.
   import Icon from "../components/Icon.svelte";
-  import Cover from "../components/Cover.svelte";
   import ListCover from "../components/ListCover.svelte";
   import ArtistAvatar from "../components/ArtistAvatar.svelte";
   import { app, type SideItem, type View } from "../state.svelte";
@@ -69,8 +68,7 @@
       <button class="it" class:on={activeItem(it)} onclick={() => openItem(it)} oncontextmenu={(e) => menu(e, it)}
         use:tip={{ label: expanded ? "" : title, side: tipSide }}>
         {#if it.kind === "list"}<ListCover list={it.list} size={expanded ? 32 : 36} />
-        {:else if app.artistPhoto(it.name) || !it.track}<ArtistAvatar name={it.name} size={expanded ? 32 : 36} iconSize={16} />
-        {:else}<Cover track={it.track} size={expanded ? 32 : 36} round />{/if}
+        {:else}<ArtistAvatar name={it.name} size={expanded ? 32 : 36} iconSize={16} track={it.track} />{/if}
         {#if expanded}<span class="lab trunc">{title}</span>{/if}
       </button>
     {/each}

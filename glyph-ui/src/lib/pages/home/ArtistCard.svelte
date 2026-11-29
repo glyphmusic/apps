@@ -6,18 +6,22 @@
   // "Artist" sm dim.
   import Cover from "../../components/Cover.svelte";
   import Icon from "../../components/Icon.svelte";
+  import Skeleton from "../../components/Skeleton.svelte";
   import ArtistName from "../lists/ArtistName.svelte";
   import { app } from "../../state.svelte";
   import { t } from "../../i18n.svelte";
   import type { Track } from "../../api/types";
   let { name, track = null }: { name: string; track?: Track | null } = $props();
   const photo = $derived(app.artistPhoto(name));
+  const loading = $derived(!photo && app.artistPhotoLoading(name));
   function menu(e: MouseEvent) { e.preventDefault(); e.stopPropagation(); app.openCtx({ x: e.clientX, y: e.clientY, track: null, artist: name }); }
 </script>
 
 <div class="card" onclick={() => app.openArtistPage(name)} oncontextmenu={menu} onkeydown={(e) => e.key === "Enter" && app.openArtistPage(name)} role="button" tabindex="-1">
   {#if photo}
     <img class="pic" src={photo} alt="" draggable="false" onerror={() => app.dropArtistPhoto(name)} />
+  {:else if loading}
+    <Skeleton w={176} h={176} radius={88} id="hac-{name.toLowerCase()}" />
   {:else if track}
     <Cover {track} size={176} radius={88} />
   {:else}

@@ -437,7 +437,7 @@
   .sl-tx { flex: 1; min-width: 0; font-size: var(--md); }
   .sl-q { color: var(--dim); }
   .sl-hi { color: var(--text); font-weight: 500; }
-  .sl-fill { flex: none; width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; transition: background-color .12s; }
+  .sl-fill { flex: none; width: 34px; height: 34px; border-radius: 8px; display: grid; place-items: center; transition: background-color .12s; }
   .sl-fill:hover { background: rgba(255, 255, 255, .08); }
   .sl-fill:active { background: rgba(255, 255, 255, .14); }
   :global(html.compact) .sl-row { height: 44px; padding: 0 4px; }
@@ -466,7 +466,7 @@
   .slot { grid-area: 1 / 1; min-width: 0; }
   .ph { flex: none; width: 44px; height: 44px; border-radius: 6px; background: rgba(255, 255, 255, .08); display: grid; place-items: center; }
   .ph.r { border-radius: 50%; }
-  .x { flex: none; width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; transition: background-color .12s; }
+  .x { flex: none; width: 32px; height: 32px; border-radius: 8px; display: grid; place-items: center; transition: background-color .12s; }
   .x:hover { background: rgba(255, 255, 255, .08); }
   .foot { display: flex; flex-direction: column; gap: 4px; }
   .spin { display: flex; align-items: center; gap: 8px; font-size: var(--sm); color: var(--dim); }

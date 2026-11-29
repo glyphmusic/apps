@@ -201,7 +201,7 @@
     flex: none;
     height: 32px;
     padding: 0 13px;
-    border-radius: 999px;
+    border-radius: 8px;
     background: var(--accent);
     color: #000;
     font-size: 12.5px;
@@ -214,7 +214,7 @@
     flex: none;
     width: 28px;
     height: 28px;
-    border-radius: 50%;
+    border-radius: 8px;
     display: grid;
     place-items: center;
     color: var(--faint);

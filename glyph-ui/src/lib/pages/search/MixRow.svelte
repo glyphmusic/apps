@@ -34,7 +34,7 @@
   function open() {
     app.openSection({
       title: mix.title,
-      icon: mix.kind === "time" ? "clock" : mix.kind === "genre" ? "disc-3" : "sparkles",
+      icon: mix.kind === "time" ? "clock" : mix.kind === "weekly" ? "calendar" : mix.kind === "genre" ? "disc-3" : "sparkles",
       tracks: mix.tracks,
       subtitle: mix.subtitle,
       tags: mix.tags,

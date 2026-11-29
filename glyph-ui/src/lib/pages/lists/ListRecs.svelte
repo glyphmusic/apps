@@ -129,7 +129,7 @@
   .rec-al { flex: 0 1 200px; width: 200px; min-width: 0; display: flex; font-size: var(--sm); color: var(--faint); }
   .link { max-width: 100%; font-weight: 500; color: var(--text); }
   .link:hover { text-decoration: underline; }
-  .rec-add { flex: none; height: 30px; padding: 0 14px; border-radius: 99px; background: #222226; font-size: var(--xs); font-weight: 600; color: var(--text); transition: background-color .12s ease-out, transform .12s ease-out; }
+  .rec-add { flex: none; height: 30px; padding: 0 14px; border-radius: 8px; background: #222226; font-size: var(--xs); font-weight: 600; color: var(--text); transition: background-color .12s ease-out, transform .12s ease-out; }
   .rec-add:hover { background: #303036; }
   .rec-add:active { transform: scale(.96); }
 </style>

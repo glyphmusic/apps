@@ -1,10 +1,11 @@
 <script lang="ts">
-  // An artist's round picture: the photo (looked up in the background the
-  // first time), else the cover of `track` (e.g. the song played from the
-  // artist) or a known song of theirs, else a user-round icon (or, with
-  // `initials`, the name's first letters on a flat colour made from the name).
+  // An artist's round picture: waits for the real artist photo lookup with a
+  // round skeleton (never flashing a song cover while loading), then shows the
+  // artist photo, falling back to a known song's cover only as a last resort,
+  // else a user-round icon (or `initials`).
   import Icon from "./Icon.svelte";
   import Cover from "./Cover.svelte";
+  import Skeleton from "./Skeleton.svelte";
   import { app } from "../state.svelte";
   import { artistTrack } from "../pages/lists/actions";
   import type { Track } from "../api/types";
@@ -18,13 +19,16 @@
   } = $props();
 
   const photo = $derived(app.artistPhoto(name));
-  const tr = $derived(photo ? null : (track ?? artistTrack(name)));
+  const loading = $derived(!photo && app.artistPhotoLoading(name));
+  const tr = $derived(photo || loading ? null : (track ?? artistTrack(name)));
   const letters = $derived(name.split(/\s+/).filter((w) => /\p{L}|\p{N}/u.test(w)).slice(0, 2).map((w) => [...w][0]).join("") || "?");
   const hue = $derived([...name].reduce((h, c) => (h * 31 + c.codePointAt(0)!) % 360, 7));
 </script>
 
 {#if photo}
   <img class="av" src={photo} alt="" draggable="false" decoding="async" style:width="{size}px" style:height="{size}px" onerror={() => app.dropArtistPhoto(name)} />
+{:else if loading}
+  <Skeleton w={size} h={size} radius={size / 2} id="av-{name.toLowerCase()}" />
 {:else if tr}
   <Cover track={tr} {size} round />
 {:else if initials}

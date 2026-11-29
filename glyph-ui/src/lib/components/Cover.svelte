@@ -73,14 +73,25 @@
   const r = $derived(round ? size / 2 : radius);
   const key = $derived(track ? trackKey(track) : "");
   const loadSig = $derived(track ? sigOf(track) : "");
-  // Known cover: ready from the first picture on.
-  const hit = untrack(() => (loadSig ? known.get(loadSig) : undefined));
-  let url = $state<string | null>(hit ?? null);
-  let phase = $state<"loading" | "ready" | "none">(hit ? "ready" : "loading");
+  let errSig = $state("");
+  // Reactive lookup in `known`: when `track` changes to a cover already cached,
+  // paint it synchronously on the first frame without waiting for `$effect` or
+  // async image decoding to swap out the old bitmap.
+  const knownUrl = $derived(loadSig && loadSig !== errSig ? (known.get(loadSig) ?? null) : null);
+  let url = $state<string | null>(untrack(() => knownUrl));
+  let phase = $state<"loading" | "ready" | "none">(untrack(() => (knownUrl ? "ready" : "loading")));
   let unveiling = $state(false);
-  let loadedKey = hit ? untrack(() => key) : "";
+  let loadedKey = $state(untrack(() => (knownUrl ? key : "")));
   let box: HTMLDivElement | undefined = $state();
-  let near = $state(!!hit);
+  let near = $state(untrack(() => !!knownUrl));
+  const displayUrl = $derived(knownUrl ?? (key === loadedKey ? url : null));
+  const displayPhase = $derived<"loading" | "ready" | "none">(
+    !track ? "none"
+    : knownUrl ? "ready"
+    : key === loadedKey ? phase
+    : "loading"
+  );
+  const showUnveil = $derived(!knownUrl && unveiling);
 
   let timedOut = $state(false);
   $effect(() => {
@@ -171,7 +182,9 @@
     }
   }
   function onImgError() {
-    known.delete(untrack(() => loadSig));
+    const sig = untrack(() => loadSig);
+    known.delete(sig);
+    errSig = sig;
     url = null;
     phase = "none";
     timedOut = false;
@@ -180,13 +193,13 @@
 </script>
 
 <div class="cv" bind:this={box} style:width="{size}px" style:height="{size}px" style:border-radius={round ? `${r}px` : cornerPx(r)}>
-  {#if (phase === "loading" && !timedOut) || unveiling}
+  {#if (displayPhase === "loading" && !timedOut) || showUnveil}
     <Skeleton w={size} h={size} radius={r} id={key} />
-  {:else if phase === "none" || (phase === "loading" && timedOut)}
+  {:else if displayPhase === "none" || (displayPhase === "loading" && timedOut)}
     <div class="ph"><Icon name="music-2" size={Math.min(64, Math.max(14, size * 0.36))} color="var(--faint)" /></div>
   {/if}
-  {#if url && phase !== "none"}
-    <img src={url} alt="" draggable="false" decoding="async" class:hidden={phase !== "ready"} class:reveal={phase === "ready" && !fx.still && !fx.reduce && unveiling} onload={onImgLoad} onerror={onImgError} />
+  {#if displayUrl && displayPhase !== "none"}
+    <img src={displayUrl} alt="" draggable="false" decoding={knownUrl ? "sync" : "async"} class:hidden={displayPhase !== "ready"} class:reveal={displayPhase === "ready" && !fx.still && !fx.reduce && showUnveil} onload={onImgLoad} onerror={onImgError} />
   {/if}
 </div>
 

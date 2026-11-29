@@ -31,6 +31,11 @@ and register any running animation in the app's frame loop
 
 - Flat UI. Gradients and glow only in the page background; panels, text and
   buttons are flat: no shadows, no glow, no coloured borders.
+- Buttons are rounded squares, not circles or pills (desktop and phone).
+  Play buttons are the one exception: they stay round. Corner by height: under 28 px 6, 28-38 px 8,
+  40-44 px 10, 46 px and up 12. Only things that are not buttons stay round:
+  artist pictures, avatars, switch knobs, dots, spinners, colour swatches,
+  radio marks and progress bars.
 - No outlines: menus, panels, dialogs and settings have no border. They stand
   out by a solid (not see-through) fill. Settings blur the page behind them.
 - Errors are shown as a calm card (round alert icon, plain sentence, details

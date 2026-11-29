@@ -14,7 +14,7 @@
   import { rating, trackKey, type Track } from "../api/types";
   import { phone, drag, SWIPE_ACT } from "./cstate.svelte";
   import { ensureCoverPalette, getCoverPalette, rgbCss } from "./cover-palette.svelte";
-  import { inferTrackSlideDir, makeSlideSnapshot, nextTrack, prevTrack, type TrackSlideSnapshot } from "./track-slide";
+  import { carouselSlides, inferTrackSlideDir, makeSlideSnapshot, nextTrack, prevTrack, type TrackSlideSnapshot } from "./track-slide";
 
   type Slides = { prev: Track | null; cur: Track; next: Track | null };
   type Frozen = Slides & { fromKey: string; fromIdx: number | null; doneAt: number; auto?: boolean; arrived?: boolean };
@@ -42,19 +42,30 @@
   // Cross-fade while sliding: the current song fades out as the other fades in.
   const fade = $derived(Math.min(1, Math.abs(sx) / Math.max(120, ow)));
   const useCoverColor = $derived(app.config.ui.np_cover_color !== false);
-  const coverPal = $derived(useCoverColor ? getCoverPalette(cur) : null);
+  function miniTintOf(pal: ReturnType<typeof getCoverPalette>): string {
+    if (!pal) return "";
+    const dark = rgbCss(pal[0]);
+    const mid = rgbCss(pal[1]);
+    return `linear-gradient(105deg, rgba(${mid}, .34) 0%, rgba(${dark}, .42) 55%, rgba(${dark}, .24) 100%)`;
+  }
+  const coverPal = $derived(useCoverColor ? getCoverPalette(viewCur) : null);
   $effect(() => {
     if (!useCoverColor) return;
     ensureCoverPalette(cur);
     if (prev) ensureCoverPalette(prev);
     if (next) ensureCoverPalette(next);
   });
-  const miniTint = $derived.by(() => {
-    if (!coverPal) return "";
-    const dark = rgbCss(coverPal[0]);
-    const mid = rgbCss(coverPal[1]);
-    return `linear-gradient(105deg, rgba(${mid}, .34) 0%, rgba(${dark}, .42) 55%, rgba(${dark}, .24) 100%)`;
+  const miniTint = $derived(miniTintOf(coverPal));
+  const peekTrack = $derived(sx < 0 ? viewNext : sx > 0 ? viewPrev : null);
+  const rawPeekTint = $derived(useCoverColor && peekTrack ? miniTintOf(getCoverPalette(peekTrack)) : "");
+  let lastPeekTint = $state("");
+  $effect(() => {
+    if (rawPeekTint) lastPeekTint = rawPeekTint;
+    else if (!useCoverColor) lastPeekTint = "";
   });
+  const peekTint = $derived(useCoverColor ? (rawPeekTint || (settling ? lastPeekTint : "")) : "");
+  const peekSpan = $derived(Math.max(120, Math.min(ow, 180)));
+  const peekK = $derived(rawPeekTint ? Math.min(1, Math.abs(sx) / peekSpan) : 0);
   let tintSlots = $state<[string, string]>(["", ""]);
   let tintSlot = $state<0 | 1>(0);
   $effect(() => {
@@ -74,6 +85,19 @@
       tintSlot = nextSlot;
     });
   });
+
+  function finishSlide() {
+    timer = 0;
+    const nextBg = useCoverColor ? miniTintOf(getCoverPalette(cur)) : "";
+    if (nextBg) {
+      const copy: [string, string] = [tintSlots[0], tintSlots[1]];
+      copy[tintSlot] = nextBg;
+      tintSlots = copy;
+    }
+    settling = false;
+    sx = 0;
+    frozen = null;
+  }
 
   function cancelAnim() {
     if (animRaf) cancelAnimationFrame(animRaf);
@@ -102,12 +126,7 @@
       void stripEl?.offsetWidth;
       settling = true;
       sx = dir * w;
-      timer = window.setTimeout(() => {
-        timer = 0;
-        settling = false;
-        sx = 0;
-        frozen = null;
-      }, MINI_ANIM_MS + 30);
+      timer = window.setTimeout(finishSlide, MINI_ANIM_MS + 30);
     });
   }
 
@@ -132,12 +151,7 @@
         last = snap;
         cancelAnim();
         const wait = Math.max(0, f.doneAt - performance.now());
-        timer = window.setTimeout(() => {
-          timer = 0;
-          settling = false;
-          sx = 0;
-          frozen = null;
-        }, wait);
+        timer = window.setTimeout(finishSlide, wait);
         return;
       }
 
@@ -198,7 +212,7 @@
         frozen = { prev, cur, next, fromKey: trackKey(cur), fromIdx: idx, doneAt: performance.now() + ms };
         settling = !fx.reduce;
         sx = goNext ? -w : w;
-        timer = window.setTimeout(() => { timer = 0; settling = false; sx = 0; frozen = null; }, 650);
+        timer = window.setTimeout(finishSlide, 1800);
         if (goNext) app.next();
         else app.previousSong();
         return;
@@ -228,15 +242,22 @@
 
 <div class="mini" data-part="mini-bar" role="group" use:drag={{ axis: "any", move, end }}
   oncontextmenu={(e) => { e.preventDefault(); e.stopPropagation(); app.openCtx({ x: e.clientX, y: e.clientY, track: cur }); }}>
-  <span class="tint" style:opacity={miniTint ? 1 : 0}>
-    <i class="tint-l" class:on={tintSlot === 0 && !!tintSlots[0]} class:instant={fx.reduce} style:background={tintSlots[0]}></i>
-    <i class="tint-l" class:on={tintSlot === 1 && !!tintSlots[1]} class:instant={fx.reduce} style:background={tintSlots[1]}></i>
+  <span class="tint" style:opacity={miniTint || peekTint ? 1 : 0}>
+    <span class="tint-base" class:settling class:instant={fx.reduce} style:opacity={1 - peekK}>
+      <i class="tint-l" class:on={tintSlot === 0 && !!tintSlots[0]} class:instant={fx.reduce} style:background={tintSlots[0]}></i>
+      <i class="tint-l" class:on={tintSlot === 1 && !!tintSlots[1]} class:instant={fx.reduce} style:background={tintSlots[1]}></i>
+    </span>
+    <i class="tint-peek" class:settling class:instant={fx.reduce} style:opacity={peekK} style:background={peekTint}></i>
   </span>
   <button class="open" bind:clientWidth={ow} onclick={() => (phone.npOpen = true)}>
     <span class="strip" bind:this={stripEl} class:settling style:transform="translateX({sx}px)">
-      {#if viewPrev}{@render slide(viewPrev, "-100%", sx > 0 ? fade : 0)}{/if}
-      {@render slide(viewCur, "0", 1 - fade)}
-      {#if viewNext}{@render slide(viewNext, "100%", sx < 0 ? fade : 0)}{/if}
+      {#each carouselSlides(viewPrev, viewCur, viewNext, sx) as s (s.id)}
+        {@render slide(
+          s.track,
+          s.pos === -1 ? "-100%" : s.pos === 1 ? "100%" : "0",
+          s.pos === 0 ? 1 - fade : (s.pos === -1 ? sx > 0 : sx < 0) ? fade : 0,
+        )}
+      {/each}
     </span>
   </button>
   <div class="acts">
@@ -251,6 +272,9 @@
 <style>
   .mini { position: relative; height: 64px; padding: 0 8px; display: flex; align-items: center; gap: 8px; border-radius: 12px; background: #141414; overflow: hidden; touch-action: none; transition: transform .16s var(--ease); }
   .tint { position: absolute; inset: 0; pointer-events: none; transition: opacity .35s ease-out; }
+  .tint-base, .tint-peek { position: absolute; inset: 0; will-change: opacity; }
+  .tint-base.settling, .tint-peek.settling { transition: opacity .22s var(--ease); }
+  .tint-base.instant, .tint-peek.instant { transition: none; }
   .tint-l { position: absolute; inset: 0; opacity: 0; transition: opacity .48s ease-out; will-change: opacity; }
   .tint-l.on { opacity: 1; }
   .tint-l.instant { transition: none; }

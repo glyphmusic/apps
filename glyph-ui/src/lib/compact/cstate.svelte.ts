@@ -33,6 +33,9 @@ export const phone = $state({
   settingsSearch: false,
   settingsQuery: "",
   libFilter: 0,
+  /** Library search bar open (grows from the search button up to the profile picture) + its text. */
+  libSearch: false,
+  libQuery: "",
   /** How far the page is scrolled (px): the list cover shrinks, the artist photo zooms. */
   scroll: 0,
   /** Resting scrollTop of PhoneListView's pull-to-reveal search/sort threshold. */
@@ -432,6 +435,7 @@ export function installAndroidBack() {
     if (app.showQueue) { app.showQueue = false; return true; }
     if (app.showDevices) { app.showDevices = false; return true; }
     if (phone.npOpen) { phone.npOpen = false; return true; }
+    if (app.view === "library" && phone.libSearch) { phone.libSearch = false; phone.libQuery = ""; return true; }
     if (app.view === "library" && app.libraryFolder) { app.libraryFolder = null; return true; }
     if (app.history.length > 0) { app.back(); return true; }
     if (app.view !== "home") { app.navigate("home"); return true; }

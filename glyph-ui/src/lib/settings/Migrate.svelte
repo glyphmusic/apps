@@ -778,7 +778,7 @@
   .chips { display: flex; flex-wrap: wrap; gap: 6px; }
   .chip {
     display: inline-flex; align-items: center; gap: 6px; max-width: 240px;
-    height: 26px; padding: 0 6px 0 9px; border-radius: 999px;
+    height: 26px; padding: 0 6px 0 9px; border-radius: 6px;
     background: rgba(255, 255, 255, .07); font-size: 12px; color: rgba(255, 255, 255, .85);
   }
   .cxbtn { width: 18px; height: 18px; border-radius: 50%; display: grid; place-items: center; opacity: .65; transition: opacity .12s, background-color .12s; }

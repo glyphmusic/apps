@@ -37,6 +37,12 @@ pub fn today_key() -> String {
     taste::local_date_key()
 }
 
+/// Saved Home mixes of this account are made again (see `commands::settle_mixes`).
+fn forget_mixes(core: &Core, what: crate::commands::ForgetMixes) {
+    let scope = core.st().library.storage_path.0.clone().unwrap_or_else(glyph_core::Library::guest_path);
+    crate::commands::forget_saved_mixes(&scope, what);
+}
+
 fn server_taste_available(core: &Core) -> bool {
     core.backend().is_some_and(|b| b.server_taste_available())
 }
@@ -94,6 +100,7 @@ pub fn taste_profile(core: C) -> Value {
 
 /// Returns the current Daily Mixes (building locally on demand if none are cached yet).
 pub fn taste_mixes(core: C) -> Value {
+    let scope = core.st().library.storage_path.0.clone().unwrap_or_else(glyph_core::Library::guest_path);
     let mut st = core.st();
     if !st.config.taste.enabled {
         return json!([]);
@@ -108,7 +115,7 @@ pub fn taste_mixes(core: C) -> Value {
             .chain(st.feeds.trending.iter())
             .cloned()
             .collect();
-        st.feeds.mixes = taste::build_daily_mixes(
+        let fresh = taste::build_daily_mixes(
             &st.library,
             &taste,
             &pool,
@@ -116,6 +123,7 @@ pub fn taste_mixes(core: C) -> Value {
             current_hour(),
             hide,
         );
+        crate::commands::settle_mixes(&scope, &mut st, fresh, &pool);
     }
     serde_json::to_value(&st.feeds.mixes).unwrap_or_else(|_| json!([]))
 }
@@ -310,6 +318,7 @@ pub async fn taste_refresh(core: C<'_>) -> Res<Value> {
     if !server_engine {
         enrich_and_sync(core, true).await;
     }
+    forget_mixes(core, crate::commands::ForgetMixes::Daily);
     crate::commands::reload_feeds(core);
     if server_engine {
         // Also eagerly update tags/collab/intent for the immediate Taste Profile return value.
@@ -404,6 +413,7 @@ pub async fn taste_onboarding_save(
             }
         }
     }
+    forget_mixes(core, crate::commands::ForgetMixes::Daily);
     core.library_changed();
     let core_bg = core.clone();
     crate::rt::spawn(async move {
@@ -446,6 +456,7 @@ pub fn taste_tag_feedback(core: C, tag: String, preference: Option<i8>) -> Value
         st.library.taste.set_tag_feedback(&tag, preference);
         crate::commands::forget_theme_mixes(&mut st.feeds);
     }
+    forget_mixes(core, crate::commands::ForgetMixes::Daily);
     core.library_changed();
     crate::commands::reload_feeds(core);
     taste_profile(core)
@@ -458,6 +469,7 @@ pub fn taste_version_feedback(core: C, style: String, preference: Option<i8>) ->
         st.library.taste.set_version_feedback(&style, preference);
         crate::commands::forget_theme_mixes(&mut st.feeds);
     }
+    forget_mixes(core, crate::commands::ForgetMixes::Daily);
     core.library_changed();
     crate::commands::reload_feeds(core);
     taste_profile(core)
@@ -472,6 +484,7 @@ pub fn taste_reset(core: C) -> Value {
         st.feeds.mixes.clear();
         crate::commands::forget_theme_mixes(&mut st.feeds);
     }
+    forget_mixes(core, crate::commands::ForgetMixes::All);
     core.library_changed();
     crate::commands::reload_feeds(core);
     taste_profile(core)
@@ -495,6 +508,7 @@ pub fn taste_import(core: C, text: &str) -> Result<Value, String> {
     if n == 0 {
         return Err("no taste data in this file".into());
     }
+    forget_mixes(core, crate::commands::ForgetMixes::All);
     core.library_changed();
     crate::commands::reload_feeds(core);
     Ok(json!({ "imported": n, "profile": taste_profile(core) }))
@@ -519,6 +533,9 @@ pub fn on_taste_config_changed(core: &Arc<Core>, old: &TasteConfig, new: &TasteC
                 st.feeds.mixes.clear();
                 crate::commands::forget_theme_mixes(&mut st.feeds);
             }
+        }
+        if !new.enabled {
+            forget_mixes(core, crate::commands::ForgetMixes::All);
         }
         if cleared {
             core.library_changed();

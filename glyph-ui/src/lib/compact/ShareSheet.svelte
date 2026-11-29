@@ -225,14 +225,14 @@
   .dot:active { transform: scale(.9); }
   .chk { display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: #fff; color: #000; animation: pop .26s var(--ease); }
   .fail { flex: none; height: 32px; margin-top: 8px; display: flex; align-items: center; gap: 10px; font-size: 12.5px; color: var(--dim); }
-  .again { height: 28px; padding: 0 12px; border-radius: 999px; background: rgba(255, 255, 255, .1); font-size: 12.5px; font-weight: 600; color: #fff; }
+  .again { height: 28px; padding: 0 12px; border-radius: 8px; background: rgba(255, 255, 255, .1); font-size: 12.5px; font-weight: 600; color: #fff; }
 
   .targets { flex: none; align-self: stretch; margin-top: 14px; padding: 8px 16px 4px; display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; touch-action: pan-x; }
   .targets::-webkit-scrollbar { display: none; }
   .tg { flex: none; width: 72px; display: flex; flex-direction: column; align-items: center; gap: 8px; transition: opacity .2s; }
   .tg.wait { opacity: .5; }
   .tg:disabled { opacity: .3; }
-  .ic { width: 56px; height: 56px; border-radius: 50%; background: rgba(255, 255, 255, .08); display: grid; place-items: center; color: #fff; transition: background-color .12s ease-out, transform .14s var(--ease); }
+  .ic { width: 56px; height: 56px; border-radius: 12px; background: rgba(255, 255, 255, .08); display: grid; place-items: center; color: #fff; transition: background-color .12s ease-out, transform .14s var(--ease); }
   .tg:active .ic { background: rgba(255, 255, 255, .16); transform: scale(.94); }
   .tg.done .ic { background: var(--accent); color: #000; }
   .tl { max-width: 100%; font-size: 12.5px; color: rgba(255, 255, 255, .85); text-align: center; line-height: 1.25; }

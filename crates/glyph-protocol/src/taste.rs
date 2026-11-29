@@ -337,7 +337,7 @@ pub struct RecommendedTrack {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct DailyMix {
     pub id: String,
-    /// `"intent"`, `"genre"`, `"time"`, or `"discovery"`.
+    /// `"intent"`, `"genre"`, `"time"`, `"discovery"`, `"weekly"` or `"theme"`.
     pub kind: String,
     pub title: String,
     pub subtitle: String,

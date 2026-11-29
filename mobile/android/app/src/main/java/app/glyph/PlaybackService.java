@@ -13,7 +13,6 @@ import android.graphics.BitmapFactory;
 import android.media.AudioAttributes;
 import android.media.AudioFocusRequest;
 import android.media.AudioManager;
-import android.media.AudioPlaybackConfiguration;
 import android.net.wifi.WifiManager;
 import android.os.Build;
 import android.os.Bundle;
@@ -63,10 +62,11 @@ import java.util.Objects;
  * Audio focus ("Pause when other apps play"): while Glyph plays it holds
  * the focus, so another app that starts playing takes it and Rust pauses
  * (glyph_app::other_audio). A short interruption (a voice message, a
- * navigation prompt) hands the focus back when it ends. A video or another
- * music app keeps it: then the other players are counted (beyond Glyph's
- * own, which stays open while paused) to see when the other sound stops,
- * and whether it is music (no playing on after a music app).
+ * navigation prompt) hands the focus back when it ends, and Glyph plays on.
+ * A video or another music app keeps it: then Glyph stays paused until the
+ * user presses play. (Counting the other apps' players to guess when they
+ * stop was tried and made Glyph start again at random: Android also lists
+ * paused players, and apps swap them between clips.)
  *
  * Voice assistants (Google Assistant, Bixby) and Android Auto find the
  * session through the media browser (an empty tree), also while nothing
@@ -104,7 +104,7 @@ public class PlaybackService extends MediaBrowserServiceCompat {
 
     /**
      * Another app plays sound now, whether it is music, and whether that is
-     * sure (Android says so, or its player was seen); see glyph_app::other_audio.
+     * sure (Android will hand the focus back); see glyph_app::other_audio.
      */
     static native void nativeOtherAudio(boolean active, boolean music, boolean sure);
 
@@ -120,11 +120,6 @@ public class PlaybackService extends MediaBrowserServiceCompat {
 
     /** Setting "Pause when other apps play" (from Rust). Off: no audio focus, Glyph plays along. */
     private static boolean pauseForOthers = true;
-    /** After the focus went to another app, it counts as playing this long even before its player shows up. */
-    private static final long OTHER_GRACE_MS = 5_000;
-    /** How long the other players are watched after the focus is gone (Rust stops playing on after 2 minutes). */
-    private static final long OTHER_WATCH_MS = 3 * 60_000;
-    private static final long OTHER_POLL_MS = 2_000;
 
     /** How long a pause keeps the foreground (and the locks). */
     private static final long PAUSE_GRACE_MS = 15_000;
@@ -169,13 +164,6 @@ public class PlaybackService extends MediaBrowserServiceCompat {
     private boolean hasFocus;
     /** Another app has the focus now. */
     private boolean focusLost;
-    /** The focus went away for good (a video, another music app): watch the players. */
-    private boolean focusGone;
-    private long lostAt;
-    /** Players (all / music) while Glyph plays alone: its own. */
-    private int ownPlayers = 1, ownMusic = 1;
-    private AudioManager.AudioPlaybackCallback playbackCallback;
-    private final Runnable watchOthers = this::watchOthers;
 
     /**
      * From Rust (MainActivity.gpuiNowPlaying), on the main thread: start,
@@ -361,17 +349,6 @@ public class PlaybackService extends MediaBrowserServiceCompat {
         session.setActive(true);
         setSessionToken(session.getSessionToken());
         audio = getSystemService(AudioManager.class);
-        playbackCallback = new AudioManager.AudioPlaybackCallback() {
-            @Override
-            public void onPlaybackConfigChanged(List<AudioPlaybackConfiguration> configs) {
-                countPlayers(configs);
-            }
-        };
-        try {
-            audio.registerAudioPlaybackCallback(playbackCallback, handler);
-        } catch (Exception ignored) {
-            playbackCallback = null;
-        }
     }
 
     // ---- Audio focus (see the class comment) ----
@@ -422,10 +399,8 @@ public class PlaybackService extends MediaBrowserServiceCompat {
     }
 
     private void otherStopped() {
-        handler.removeCallbacks(watchOthers);
         if (focusLost) {
             focusLost = false;
-            focusGone = false;
             nativeOtherAudio(false, false, false);
         }
     }
@@ -439,66 +414,18 @@ public class PlaybackService extends MediaBrowserServiceCompat {
             case AudioManager.AUDIOFOCUS_LOSS_TRANSIENT:
                 // Comes back with AUDIOFOCUS_GAIN when the other app is done.
                 focusLost = true;
-                focusGone = false;
                 nativeOtherAudio(true, false, true);
                 break;
             case AudioManager.AUDIOFOCUS_LOSS:
-                // For good: Android will not hand it back, so watch the players.
+                // For good: Android will not say when the other app is done,
+                // so Glyph stays paused until the user presses play.
                 hasFocus = false;
                 focusLost = true;
-                focusGone = true;
-                lostAt = SystemClock.uptimeMillis();
-                // Not sure yet: if its player is never seen, Glyph stays paused.
                 nativeOtherAudio(true, false, false);
-                handler.removeCallbacks(watchOthers);
-                handler.postDelayed(watchOthers, OTHER_GRACE_MS);
                 break;
             default:
                 // AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK: the system turns Glyph down.
                 break;
-        }
-    }
-
-    /** Every few seconds after the focus went away for good. */
-    private void watchOthers() {
-        if (!focusGone) {
-            return;
-        }
-        try {
-            countPlayers(audio.getActivePlaybackConfigurations());
-        } catch (Exception ignored) {
-            // Try again next time.
-        }
-        if (SystemClock.uptimeMillis() - lostAt < OTHER_WATCH_MS) {
-            handler.postDelayed(watchOthers, OTHER_POLL_MS);
-        } else {
-            otherStopped();
-        }
-    }
-
-    /** The players playing now: Glyph's own while it plays alone, the other app's after the focus went away. */
-    private void countPlayers(List<AudioPlaybackConfiguration> configs) {
-        if (configs == null) {
-            return;
-        }
-        int all = 0, music = 0;
-        for (AudioPlaybackConfiguration c : configs) {
-            AudioAttributes a = c.getAudioAttributes();
-            int usage = a.getUsage();
-            if (usage != AudioAttributes.USAGE_MEDIA && usage != AudioAttributes.USAGE_GAME
-                    && usage != AudioAttributes.USAGE_UNKNOWN) {
-                continue;
-            }
-            all++;
-            if (a.getContentType() == AudioAttributes.CONTENT_TYPE_MUSIC) {
-                music++;
-            }
-        }
-        if (hasFocus && !focusLost && playing && !buffering) {
-            ownPlayers = all;
-            ownMusic = music;
-        } else if (focusGone && SystemClock.uptimeMillis() - lostAt >= OTHER_GRACE_MS) {
-            nativeOtherAudio(all > ownPlayers, music > ownMusic, all > ownPlayers);
         }
     }
 
@@ -885,9 +812,6 @@ public class PlaybackService extends MediaBrowserServiceCompat {
         handler.removeCallbacks(leaveForeground);
         holdLocks(false);
         abandonFocus();
-        if (playbackCallback != null) {
-            audio.unregisterAudioPlaybackCallback(playbackCallback);
-        }
         session.setActive(false);
         session.release();
         super.onDestroy();

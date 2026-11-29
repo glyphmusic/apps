@@ -348,7 +348,7 @@
   .sd { animation: profile-zoom linear both; animation-timeline: --page; animation-range: 0px 400px; }
   @keyframes profile-zoom { from { transform: none; } to { transform: translateY(120px) scale(1.25); } }
   .bedit.mob { top: calc(var(--safe-top, env(safe-area-inset-top, 0px)) + 8px); right: 12px; z-index: 2; }
-  .bedit-btn { width: 38px; height: 38px; border-radius: 50%; background: #141414; display: grid; place-items: center; transition: background-color .12s ease-out, transform .14s var(--ease); }
+  .bedit-btn { width: 38px; height: 38px; border-radius: 8px; background: #141414; display: grid; place-items: center; transition: background-color .12s ease-out, transform .14s var(--ease); }
   .bedit-btn:hover { background: #1e1e22; }
   .bedit-btn:active { transform: scale(.92); }
   .name.mob { flex-direction: row; align-items: center; gap: 16px; margin-top: 0; padding: 0; z-index: 1; }
@@ -357,7 +357,7 @@
   .name.mob .handle { font-size: clamp(22px, 6.5vw, 28px); line-height: 1.15; overflow-wrap: anywhere; }
   .name.mob .pname { font-size: 14px; }
   .mob-acts { position: relative; z-index: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
-  .mob-acts :global(.btn) { height: 34px; padding: 0 18px; border-radius: 999px; font-weight: 600; }
+  .mob-acts :global(.btn) { height: 34px; padding: 0 18px; border-radius: 8px; font-weight: 600; }
 
   .sec { display: flex; flex-direction: column; gap: 12px; }
   .sec.sm { gap: 8px; }

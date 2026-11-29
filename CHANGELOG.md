@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.14.4 - 2026-11-29
+
+### Added
+
+- **Weekly Mix**: a new mix in *Made for you* with songs you know and new ones. It stays the same all week. Search "Weekly Mix" or "Wochenmix" to find it.
+
+### Changed
+
+- **Rounded-square buttons**: buttons across desktop and phone now use consistent rounded-square corners (only play buttons stay round).
+
+### Fixed
+
+- **Mixes changing during the day**: your Daily Mixes now stay the same all day (only the time-of-day mix follows the hour), and a mix you search for, like "chill jazz", stays the same that day. When Glyph knows enough songs for it, the mix shows at once without waiting for the server.
+- **Glyph starting again by itself** (phone): after another app like a video paused Glyph, it sometimes started playing again at random. Now Glyph only plays on after a short sound (a voice message, a navigation prompt). After a video or another music app it stays paused until you press play.
+- **Artist pictures and banners showing a song cover**: artists no longer get the playing song's cover as their picture or banner. While a picture loads you see a placeholder instead of a song cover, and an artist page falls back to a song cover only when no real picture exists anywhere.
+
 ## 0.14.3 - 2026-11-29
 
 ### Added

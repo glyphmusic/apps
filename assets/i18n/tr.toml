@@ -2204,6 +2204,7 @@
 "taste.rate.good" = "İyi"
 "taste.rate.bad" = "Bana göre değil"
 "taste.rate.skip" = "Geç"
+"taste.rate.unplayable" = "Bu şarkı çalmıyor, sıradaki geliyor"
 "taste.rate.count" = "{n} puanlandı"
 "taste.rate.done.title" = "Şimdilik bu kadar"
 "taste.rate.done.sub" = "Yeni şarkılar yükle ya da sonra tekrar gel."
@@ -2326,6 +2327,7 @@
 "taste.mix.daily_pill" = "Günlük Miks"
 "taste.mix.intent_pill" = "Ruh hâline göre"
 "taste.mix.time_pill" = "Şu an"
+"taste.mix.weekly_pill" = "Bu hafta"
 "taste.mix.discovery_pill" = "Keşif"
 "taste.mix.save_playlist" = "Çalma listesi olarak kaydet"
 "taste.mix.saved_playlist" = "Miks çalma listesi olarak kaydedildi"
@@ -2368,6 +2370,8 @@
 
 # Library folders
 "library.folder.new" = "Yeni klasör"
+"library.search" = "Kitaplığında ara"
+"library.create" = "Oluştur"
 "library.folder.rename" = "Klasörü yeniden adlandır"
 "library.folder.delete" = "Klasörü sil"
 "library.folder.delete.title" = "Klasör silinsin mi?"

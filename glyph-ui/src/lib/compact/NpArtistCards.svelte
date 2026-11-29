@@ -1,10 +1,11 @@
 <script module lang="ts">
-  import type { ArtistInfo, ArtistPage } from "../api/types";
+  import type { ArtistInfo, ArtistPage, Track as ArtistTrack } from "../api/types";
 
   // Shared across the artist ("about") and song-info ("credits") cards so each
   // artist is fetched at most once per session.
   const asked = new Map<string, Promise<ArtistPage | null>>();
   const fetched = $state<Record<string, ArtistInfo | null>>({});
+  const fetchedTop = $state<Record<string, ArtistTrack | null>>({});
 </script>
 
 <script lang="ts">
@@ -63,18 +64,49 @@
   // The main artist's info: from the artist cache when that page was open
   // already, else asked once here (kept for the session).
   const key = $derived(main.toLowerCase());
-  const info = $derived(app.artists[key]?.info ?? fetched[key] ?? null);
-  const loading = $derived(!info && !(key in fetched));
+  const cachedPage = $derived(app.artists[key]);
+  const info = $derived(cachedPage?.info ?? fetched[key] ?? null);
+  const loading = $derived(!info && !(key in fetched) && (!cachedPage || cachedPage.loading || !!(cachedPage as any).info_loading));
   $effect(() => {
     const k = key, n = main;
     if (app.artists[k]?.info || k in fetched || asked.has(k)) return;
-    const p = backend().call<ArtistPage>("artist", { name: n }).catch(() => null);
+    const p = backend().call<ArtistPage>("artist", { name: n, quiet: true }).catch(() => null);
     asked.set(k, p);
-    p.then((a) => { fetched[k] = a?.info ?? null; });
+    p.then((a) => {
+      fetched[k] = a?.info ?? null;
+      fetchedTop[k] = a?.tracks?.[0] ?? null;
+    });
   });
 
-  const banner = $derived(info?.banner ?? info?.photo ?? null);
+  // Last-resort song-cover fallback for the banner, only after the real artist
+  // lookup has finished with neither banner nor photo.
+  const realBanner = $derived(info?.banner ?? info?.photo ?? null);
+  let coverFallback = $state<string | null>(null);
+  let coverFallbackLoading = $state(false);
+  $effect(() => {
+    coverFallback = null;
+    coverFallbackLoading = false;
+    if (part !== "about" || loading || realBanner) return;
+    const fallbackTrack = cachedPage?.tracks?.[0] ?? fetchedTop[key] ?? track;
+    if (!fallbackTrack) return;
+    let alive = true;
+    coverFallbackLoading = true;
+    backend().cover(fallbackTrack).then((u) => {
+      if (!alive) return;
+      coverFallback = u;
+      coverFallbackLoading = false;
+    }).catch(() => {
+      if (alive) coverFallbackLoading = false;
+    });
+    return () => { alive = false; };
+  });
+
+  const banner = $derived(realBanner ?? (!loading ? coverFallback : null));
   let bannerOk = $state<string | null>(null);
+  let bannerErr = $state<string | null>(null);
+  const showBannerSkeleton = $derived(
+    loading || coverFallbackLoading || (!!banner && bannerOk !== banner && bannerErr !== banner),
+  );
   const verified = $derived(info && typeof info.verified === "boolean" ? info.verified : app.isVerifiedArtist(main));
   const stats = $derived.by(() => {
     const parts: string[] = [];
@@ -92,13 +124,19 @@
 {#if part === "about"}
   <div class="card about" in:fade={{ duration: 180 }} style:margin-top={marginTop !== undefined ? `${marginTop}px` : undefined} onclick={() => open(main)} onkeydown={() => {}} role="button" tabindex="-1">
     {#if banner}
-      <img class="bg" src={banner} alt="" draggable="false" decoding="async" class:on={bannerOk === banner} onload={() => (bannerOk = banner)} onerror={() => (bannerOk = null)} />
+      <img class="bg" src={banner} alt="" draggable="false" decoding="async" class:on={bannerOk === banner} onload={() => { bannerOk = banner; bannerErr = null; }} onerror={() => { bannerOk = null; bannerErr = banner; }} />
     {/if}
-    {#if !banner || bannerOk !== banner}<div class="ph"><Skeleton w="100%" h="100%" radius={0} /></div>{/if}
+    {#if showBannerSkeleton}<div class="ph"><Skeleton w="100%" h="100%" radius={0} /></div>{/if}
     <div class="scrim"></div>
     <span class="tag">{t("np.about_artist")}</span>
     <div class="bar">
-      {#if info?.photo}<img class="av" src={info.photo} alt="" draggable="false" decoding="async" />{:else}<ArtistAvatar name={main} size={40} track={track} />{/if}
+      {#if info?.photo}
+        <img class="av" src={info.photo} alt="" draggable="false" decoding="async" />
+      {:else if loading}
+        <Skeleton w={40} h={40} radius={20} id="np-av-{key}" />
+      {:else}
+        <ArtistAvatar name={main} size={40} track={track} />
+      {/if}
       <span class="bt">
         <span class="bn"><span class="trunc">{main}</span>{#if verified}<VerifiedBadge size={14} />{/if}</span>
         {#if loading}<Skeleton w="60%" h={12} radius={4} />{:else if stats}<span class="bs trunc">{stats}</span>{/if}
@@ -111,7 +149,13 @@
     <div class="ch"><b>{t("np.song_info")}</b></div>
     {#each people as p (p.name)}
       <div class="pr" onclick={() => open(p.name)} onkeydown={() => {}} role="button" tabindex="-1">
-        {#if p.main && info?.photo}<img class="av" style:width="44px" style:height="44px" src={info.photo} alt="" draggable="false" decoding="async" />{:else}<ArtistAvatar name={p.name} size={44} track={p.main ? track : null} />{/if}
+        {#if p.main && info?.photo}
+          <img class="av" style:width="44px" style:height="44px" src={info.photo} alt="" draggable="false" decoding="async" />
+        {:else if p.main && loading}
+          <Skeleton w={44} h={44} radius={22} id="np-cr-{key}" />
+        {:else}
+          <ArtistAvatar name={p.name} size={44} track={p.main ? track : null} />
+        {/if}
         <span class="pt">
           <span class="pn trunc">{p.name}</span>
           <span class="role">{t(p.main ? "np.role_main" : "np.role_featured")}</span>

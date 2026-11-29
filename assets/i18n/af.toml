@@ -2230,6 +2230,7 @@
 "taste.rate.good" = "Goed"
 "taste.rate.bad" = "Nie vir my nie"
 "taste.rate.skip" = "Slaan oor"
+"taste.rate.unplayable" = "Hierdie liedjie speel nie, die volgende kom"
 "taste.rate.count" = "{n} gegradeer"
 "taste.rate.done.title" = "Dis al vir nou"
 "taste.rate.done.sub" = "Laai nuwe liedjies of kom later terug."
@@ -2352,6 +2353,7 @@
 "taste.mix.daily_pill" = "Daaglikse mengsel"
 "taste.mix.intent_pill" = "Vir jou stemming"
 "taste.mix.time_pill" = "Vir nou"
+"taste.mix.weekly_pill" = "Hierdie week"
 "taste.mix.discovery_pill" = "Ontdek"
 "taste.mix.save_playlist" = "Stoor as snitlys"
 "taste.mix.saved_playlist" = "Mengsel as snitlys gestoor"
@@ -2394,6 +2396,8 @@
 
 # Library folders
 "library.folder.new" = "Nuwe vouer"
+"library.search" = "Soek in jou biblioteek"
+"library.create" = "Skep"
 "library.folder.rename" = "Hernoem vouer"
 "library.folder.delete" = "Skrap vouer"
 "library.folder.delete.title" = "Skrap vouer?"

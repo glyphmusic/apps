@@ -23,14 +23,17 @@
   };
   const folder = $derived(app.libraryFolder ? app.folder(app.libraryFolder) ?? null : null);
   $effect(() => { if (app.libraryFolder && !folder) app.libraryFolder = null; });
-  const inFolder = $derived(new Set((app.library.folders ?? []).flatMap((x) => x.playlists)));
-  const folders = $derived(!folder && f <= 1 ? app.library.folders ?? [] : []);
+  // Library search (header bar): matches names; playlists inside folders show too.
+  const q = $derived(phone.libQuery.trim().toLowerCase());
+  const hit = (name: string) => !q || name.toLowerCase().includes(q);
+  const inFolder = $derived(q ? new Set<string>() : new Set((app.library.folders ?? []).flatMap((x) => x.playlists)));
+  const folders = $derived(!folder && f <= 1 ? (app.library.folders ?? []).filter((x) => hit(x.name)) : []);
   const lists = $derived.by(() => {
     const out: { list: ListKey; sub: string }[] = [];
     const pl = t("list.kind.playlist");
     if (folder) {
       for (const p of app.folderPlaylists(folder.id)) out.push({ list: { kind: "playlist", id: p.id }, sub: `${pl} · ${tf("common.n_songs", { n: p.tracks.length })}` });
-      return out;
+      return out.filter((x) => hit(app.listTitle(x.list)));
     }
     if (f <= 1) {
       out.push({ list: { kind: "liked" }, sub: `${pl} · ${tf("common.n_songs", { n: app.library.liked.length })}` });
@@ -51,9 +54,9 @@
       out.push({ list: p, sub: p.kind === "album" ? `${t("list.kind.album")} · ${p.artist}` : `${pl} · ${tf("common.n_songs", { n })}` });
     }
     const rank = (l: ListKey) => { const i = app.library.pinned.findIndex((p) => sameList(p, l)); return i < 0 ? 1e9 : i; };
-    return out.sort((a, b) => rank(a.list) - rank(b.list));
+    return out.filter((x) => hit(app.listTitle(x.list))).sort((a, b) => rank(a.list) - rank(b.list));
   });
-  const artists = $derived(!folder && (f === 0 || f === 3) ? app.library.followed : []);
+  const artists = $derived(!folder && (f === 0 || f === 3) ? app.library.followed.filter(hit) : []);
   // Liked Songs, Recent, Downloads and pinned lists stay above the folders.
   const headN = $derived.by(() => {
     if (folder) return 0;
@@ -126,7 +129,9 @@
         </button>
       {/each}
       {#each lists.slice(headN) as it}{@render listRow(it)}{/each}
-      {#if folder && !lists.length}
+      {#if q && !lists.length && !folders.length && !artists.length}
+        <div class="none">{t("search.none.title")}</div>
+      {:else if folder && !lists.length}
         <div class="fempty">
           <Icon name="folder-open" size={28} color="rgba(255,255,255,.4)" />
           <span class="fe1">{t("library.folder.empty.title")}</span>
@@ -148,7 +153,7 @@
 <style>
   .chips { display: flex; gap: 8px; padding: 0 16px 10px; }
   .fbar { display: flex; align-items: center; gap: 6px; padding: 0 8px 10px; }
-  .fback, .fmore { flex: none; width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; transition: background-color .12s var(--ease), transform .16s var(--ease); }
+  .fback, .fmore { flex: none; width: 40px; height: 40px; border-radius: 10px; display: grid; place-items: center; transition: background-color .12s var(--ease), transform .16s var(--ease); }
   .fback:active, .fmore:active { background: rgba(255, 255, 255, .08); transform: scale(.94); }
   .ftx { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
   .ft { font-size: 17px; font-weight: 600; color: var(--text); }
@@ -156,6 +161,7 @@
   .fempty { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 48px 32px; text-align: center; }
   .fe1 { margin-top: 6px; font-size: 15px; font-weight: 500; color: var(--text); }
   .fe2 { font-size: 13px; color: var(--dim); }
+  .none { padding: 28px 16px; text-align: center; font-size: 14px; color: rgba(255, 255, 255, .5); }
   .stage { display: grid; }
   .slot { grid-area: 1 / 1; min-width: 0; }
   .lr { width: 100%; display: flex; align-items: center; gap: 12px; padding: 6px 16px; text-align: left; border-radius: 8px; transition: background-color .12s var(--ease), transform .16s var(--ease); }

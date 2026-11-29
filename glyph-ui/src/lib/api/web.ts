@@ -28,6 +28,9 @@ import {
   buildLocalThemeMix,
   buildServerRecommendPayload,
   clearThemeMixCache,
+  forgetSavedMixes,
+  settleMixes,
+  THEME_MIX_ENOUGH,
   computeTasteProfile,
   detectVersions,
   emptyTasteStore,
@@ -113,7 +116,7 @@ function saveCoverUrlsSoon(m: Map<string, { url: string | null; expiresAt: numbe
 
 const ARTIST_META_TTL_MS = 14 * 24 * 3600_000;
 function loadWebArtistMeta(): [string, ArtistMetaItem & { savedAt?: number }][] {
-  const saved = load<[string, ArtistMetaItem & { savedAt?: number }][]>("artist_meta_v1") ?? [];
+  const saved = load<[string, ArtistMetaItem & { savedAt?: number }][]>("artist_meta_v2") ?? [];
   const now = Date.now();
   return Array.isArray(saved)
     ? saved.filter((e) => Array.isArray(e) && typeof e[0] === "string" && e[1] && (!e[1].savedAt || now - e[1].savedAt < ARTIST_META_TTL_MS))
@@ -130,7 +133,7 @@ function saveWebArtistMetaSoon(m: Map<string, ArtistMetaItem & { savedAt?: numbe
         out.push([k, v]);
       }
     }
-    save("artist_meta_v1", out.slice(-1500));
+    save("artist_meta_v2", out.slice(-1500));
   }, 1000);
 }
 
@@ -1307,8 +1310,18 @@ export class WebBackend implements Backend {
   private currentDailyMixes(): DailyMix[] {
     const cfg = this.tasteCfg();
     if (!cfg.enabled) return [];
-    if (cfg.server_collab && this.tasteStore.server_mixes?.length) return this.tasteStore.server_mixes;
-    return buildLocalDailyMixes(this.library, this.tasteStore, [...(this.home?.feeds.recs ?? []), ...(this.home?.feeds.trending ?? [])], cfg);
+    const cand = [...(this.home?.feeds.recs ?? []), ...(this.home?.feeds.trending ?? [])];
+    const fresh = cfg.server_collab && this.tasteStore.server_mixes?.length
+      ? this.tasteStore.server_mixes
+      : buildLocalDailyMixes(this.library, this.tasteStore, cand, cfg);
+    return this.keptMixes(fresh, cand);
+  }
+
+  /** Today's saved Daily Mixes (else `fresh`, then saved) and this week's Weekly Mix. */
+  private keptMixes(fresh: DailyMix[], candidates: Track[]): DailyMix[] {
+    const { mixes, changed } = settleMixes(this.tasteStore, this.library, fresh, candidates, this.tasteCfg(), Boolean(this.config.audio.hide_explicit));
+    if (changed) this.saveTaste();
+    return mixes;
   }
 
   private computeSearchMixes(
@@ -1327,6 +1340,7 @@ export class WebBackend implements Backend {
       const nowS = Math.floor(Date.now() / 1000);
       const entry = this.tasteStore.theme_mixes?.[theme.key];
       let mix: DailyMix | null = null;
+      let keep = final;
       if (themeEntryFresh(entry, today, nowS)) {
         mix = entry?.mix ? filterMixTracks(entry.mix, this.library, this.tasteStore, hide) : null;
         if (mix && mix.tracks.length < 3) mix = null;
@@ -1350,8 +1364,10 @@ export class WebBackend implements Backend {
             cfg,
             hide,
           );
+          // Enough songs here already: this mix stays (no wait for the server).
+          if (mix && mix.tracks.length >= THEME_MIX_ENOUGH) keep = true;
         }
-        if (final) {
+        if (keep) {
           storeThemeMix(this.tasteStore, theme.key, mix, today, nowS);
           this.saveTaste();
         }
@@ -1384,6 +1400,8 @@ export class WebBackend implements Backend {
     const today = todayDateKey();
     const nowS = Math.floor(Date.now() / 1000);
     const cfg = this.tasteCfg();
+    // Mixes for the query at once: a theme mix made here with enough songs is kept, and then the server is not asked.
+    const initialMixes = page === 0 ? this.computeSearchMixes(query, [], theme, null, false) : [];
     const needServerTheme = Boolean(
       page === 0
       && theme
@@ -1402,7 +1420,6 @@ export class WebBackend implements Backend {
       if (progress && this.search === s) this.emit("search", { ...r });
     };
     if (page === 0) {
-      const initialMixes = this.computeSearchMixes(query, [], theme, null, false);
       if (initialMixes.length) {
         s.results.mixes = initialMixes;
         if (progress && this.search === s) this.emit("search", { ...s.results });
@@ -1561,8 +1578,8 @@ export class WebBackend implements Backend {
           tracks: r.tracks ?? null,
         }))
       : albumsOf(tracks, name);
-    const photo = infoRes?.photo ?? infoRes?.banner ?? tracks.find((t) => t.cover_url)?.cover_url ?? null;
-    const banner = infoRes?.banner ?? infoRes?.photo ?? photo;
+    const photo = infoRes?.photo ?? infoRes?.banner ?? null;
+    const banner = infoRes?.banner ?? infoRes?.photo ?? null;
     const info: ArtistInfo = {
       name: infoRes?.name ?? name,
       bio: infoRes?.bio ?? null,
@@ -1754,9 +1771,10 @@ export class WebBackend implements Backend {
           .map((r) => r.track)
           .filter((t) => !hidden.has(norm(primaryArtist(t.artist))) && !disliked.has(trackKey(t)))
           .slice(0, 16);
-        const mixes = recResp.mixes?.length
-          ? recResp.mixes
-          : buildLocalDailyMixes(this.library, this.tasteStore, [...recs, ...trending], cfg);
+        const mixes = this.keptMixes(
+          recResp.mixes?.length ? recResp.mixes : buildLocalDailyMixes(this.library, this.tasteStore, [...recs, ...trending], cfg),
+          [...recs, ...trending],
+        );
         const feeds: HomeFeeds = { recs, trending, new_releases: [], mixes, loading: false };
         if (trending.length || recs.length || mixes.length) this.home = { at: Date.now(), feeds };
         return feeds;
@@ -1786,7 +1804,9 @@ export class WebBackend implements Backend {
         recs.push(t);
       }
     }
-    const mixes = cfg.enabled ? buildLocalDailyMixes(this.library, this.tasteStore, [...recs, ...trending], cfg) : [];
+    const mixes = cfg.enabled
+      ? this.keptMixes(buildLocalDailyMixes(this.library, this.tasteStore, [...recs, ...trending], cfg), [...recs, ...trending])
+      : [];
     const feeds: HomeFeeds = { recs, trending, new_releases: [], mixes, loading: false };
     if (trending.length || recs.length || mixes.length) this.home = { at: Date.now(), feeds };
     return feeds;
@@ -2055,6 +2075,7 @@ export class WebBackend implements Backend {
       taste_mixes: () => this.currentDailyMixes(),
       taste_refresh: async () => {
         clearThemeMixCache(this.tasteStore);
+        forgetSavedMixes(this.tasteStore);
         await this.refreshTasteOnline();
         this.home = null;
         void this.homeFeeds().then((f) => this.emit("home", f));
@@ -2078,6 +2099,7 @@ export class WebBackend implements Backend {
           this.saveLibrary();
         }
         clearThemeMixCache(this.tasteStore);
+        forgetSavedMixes(this.tasteStore);
         this.saveTaste();
         this.home = null;
         void this.refreshTasteOnline().then(() => this.homeFeeds()).then((f) => this.emit("home", f));
@@ -2101,6 +2123,7 @@ export class WebBackend implements Backend {
           if (a.preference == null || a.preference === 0) delete this.tasteStore.tag_feedback[k];
           else this.tasteStore.tag_feedback[k] = Math.max(-1, Math.min(1, Number(a.preference)));
           clearThemeMixCache(this.tasteStore);
+          forgetSavedMixes(this.tasteStore);
           this.saveTaste();
           this.home = null;
           void this.homeFeeds().then((f) => this.emit("home", f));
@@ -2113,6 +2136,7 @@ export class WebBackend implements Backend {
           if (a.preference == null || a.preference === 0) delete this.tasteStore.version_feedback[k];
           else this.tasteStore.version_feedback[k] = Math.max(-1, Math.min(1, Number(a.preference)));
           clearThemeMixCache(this.tasteStore);
+          forgetSavedMixes(this.tasteStore);
           this.saveTaste();
           this.home = null;
           void this.homeFeeds().then((f) => this.emit("home", f));
@@ -2124,6 +2148,7 @@ export class WebBackend implements Backend {
         const n = importTaste(this.tasteStore, String(a.text ?? ""));
         if (!n) throw new Error("no taste data in this file");
         clearThemeMixCache(this.tasteStore);
+        forgetSavedMixes(this.tasteStore, true);
         this.saveTaste();
         this.saveLibrary();
         this.home = null;

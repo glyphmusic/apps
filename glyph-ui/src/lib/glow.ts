@@ -383,6 +383,18 @@ export function paletteFromSeed(seed: string): Palette {
   return [c(0, 0.85, 0.3), c(0.07, 0.9, 0.55), c(0.14, 0.95, 0.72)];
 }
 
+/** Same shape as paletteFromSeed, but on the hue of a colour (0xRRGGBB),
+ *  e.g. the theme accent for a list that has no cover yet. */
+export function paletteFromColor(rgb: number): Palette {
+  const r = ((rgb >> 16) & 255) / 255, g = ((rgb >> 8) & 255) / 255, b = (rgb & 255) / 255;
+  const mx = Math.max(r, g, b), d = mx - Math.min(r, g, b);
+  let h = 0;
+  if (d) h = mx === r ? ((g - b) / d + 6) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4;
+  const hue = h / 6;
+  const c = (dh: number, s: number, l: number): Rgb => hsl(((hue + dh) % 1), s, l);
+  return [c(0, 0.85, 0.3), c(0.07, 0.9, 0.55), c(0.14, 0.95, 0.72)];
+}
+
 function hsl(h: number, s: number, l: number): Rgb {
   const k = (n: number) => (n + h * 12) % 12, a = s * Math.min(l, 1 - l);
   const f = (n: number) => l - a * Math.max(-1, Math.min(k(n) - 3, Math.min(9 - k(n), 1)));

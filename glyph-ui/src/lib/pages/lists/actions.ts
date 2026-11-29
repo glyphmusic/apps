@@ -4,7 +4,7 @@
 import { app } from "../../state.svelte";
 import { listSortDirs } from "../../ui.svelte";
 import { backend } from "../../api/backend";
-import { listId, trackKey, type ArtistPage, type Library, type ListKey, type Playlist, type Track } from "../../api/types";
+import { listId, primaryArtist, splitArtists, trackKey, type ArtistPage, type Library, type ListKey, type Playlist, type Track } from "../../api/types";
 import { t, tf } from "../../i18n.svelte";
 import { pickSquarePicture } from "../../picture";
 
@@ -259,16 +259,26 @@ export function artistPage(name: string): ArtistPage | undefined {
 }
 export const isVerified = (name: string) => app.isVerifiedArtist(name);
 /** similar_artist_track: a song already known for `name` (its page, liked
- *  or recent songs) for the round picture. */
+ *  or recent songs) for the last-resort round picture fallback. Prefers songs
+ *  where `name` is the primary artist over featured/collab credits. */
 export function artistTrack(name: string): Track | null {
-  const n = name.toLowerCase();
+  const n = name.trim().toLowerCase();
+  if (!n) return null;
   const own = artistPage(name)?.tracks[0];
   if (own) return own;
+  let featured: Track | null = null;
   for (const r of app.library.recent) {
-    if (r.kind === "song" && r.track.artist.toLowerCase().includes(n)) return r.track;
-    if (r.kind === "artist" && r.name.toLowerCase() === n && r.track) return r.track;
+    if (r.kind === "artist" && r.name.trim().toLowerCase() === n && r.track) return r.track;
+    if (r.kind === "song") {
+      if (primaryArtist(r.track.artist).trim().toLowerCase() === n) return r.track;
+      if (!featured && splitArtists(r.track.artist).some((a) => a.trim().toLowerCase() === n)) featured = r.track;
+    }
   }
-  return app.library.liked.find((x) => x.artist.toLowerCase().includes(n)) ?? null;
+  for (const x of app.library.liked) {
+    if (primaryArtist(x.artist).trim().toLowerCase() === n) return x;
+    if (!featured && splitArtists(x.artist).some((a) => a.trim().toLowerCase() === n)) featured = x;
+  }
+  return featured;
 }
 export function isHiddenArtist(name: string): boolean {
   const n = name.toLowerCase();

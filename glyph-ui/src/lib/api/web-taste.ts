@@ -160,6 +160,15 @@ export interface LocalTasteStore {
   last_server_intent?: InferredIntent | null;
   server_mixes?: DailyMix[];
   theme_mixes?: Record<string, ThemeMixEntry>;
+  /** Home mixes kept for their day (Daily Mixes) and week (Weekly Mix). */
+  saved_mixes?: SavedMixes;
+}
+
+export interface SavedMixes {
+  day: string;
+  week: string;
+  daily: DailyMix[];
+  weekly: DailyMix | null;
 }
 
 export function emptyTasteStore(): LocalTasteStore {
@@ -739,10 +748,139 @@ export function buildLocalDailyMixes(
   return mixes;
 }
 
+// ---------------------------------------------------------------- weekly mix & saved mixes
+
+/** ISO week of `d` in local time (`YYYY-Www`): the Weekly Mix stays the same all week. */
+export function weekKey(d = new Date()): string {
+  const t = new Date(d.getFullYear(), d.getMonth(), d.getDate());
+  const day = (t.getDay() + 6) % 7; // Monday = 0
+  t.setDate(t.getDate() - day + 3); // Thursday of this week
+  const firstThu = new Date(t.getFullYear(), 0, 4);
+  const week = 1 + Math.round(((t.getTime() - firstThu.getTime()) / 86400000 - 3 + ((firstThu.getDay() + 6) % 7)) / 7);
+  return `${t.getFullYear()}-W${String(week).padStart(2, "0")}`;
+}
+
+/** Same number in `0..1` for the same text (FNV-1a). */
+function seeded(text: string): number {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < text.length; i++) {
+    h ^= text.charCodeAt(i);
+    h = Math.imul(h, 0x01000193) >>> 0;
+  }
+  return (h % 1000) / 1000;
+}
+
+/** The Weekly Mix: songs the user knows and new ones (about half each), by taste and shuffled by `week`. */
+export function buildLocalWeeklyMix(
+  lib: Library,
+  store: LocalTasteStore,
+  candidates: Track[],
+  cfg: TasteConfig,
+  week: string,
+  hideExplicit = false,
+): DailyMix | null {
+  if (!cfg.enabled) return null;
+  const hidden = new Set((lib.hidden_artists ?? []).map((h) => h.trim().toLowerCase()));
+  const disliked = new Set(Object.keys(store.disliked_tracks));
+  const ok = (t: Track) =>
+    !hidden.has(primaryArtist(t.artist).toLowerCase()) && !disliked.has(trackKey(t)) && !(hideExplicit && t.explicit);
+  const prof = computeTasteProfile(lib, store, cfg, false);
+  const aff = new Map<string, number>();
+  for (const a of prof.liked_artists) aff.set(a.name.toLowerCase(), a.score);
+  const score = (t: Track) => (aff.get(primaryArtist(t.artist).toLowerCase()) ?? 0) + seeded(`${week}|weekly|${trackKey(t)}`) * 0.8;
+
+  const seen = new Set<string>();
+  const fam: Track[] = [];
+  for (const t of [...lib.liked, ...store.onboarding_tracks, ...lib.playlists.flatMap((p) => p.tracks)]) {
+    const k = trackKey(t);
+    if (ok(t) && !seen.has(k)) { seen.add(k); fam.push(t); }
+  }
+  const fresh: Track[] = [];
+  for (const t of candidates) {
+    const k = trackKey(t);
+    if (ok(t) && !seen.has(k)) { seen.add(k); fresh.push(t); }
+  }
+  const byScore = (list: Track[]) => list.map((t) => ({ t, s: score(t) })).sort((a, b) => b.s - a.s).map((x) => x.t);
+  const f = byScore(fam);
+  const n = byScore(fresh);
+  const combined: Track[] = [];
+  for (let i = 0; i < 40; i++) {
+    if (f[i]) combined.push(f[i]);
+    if (n[i]) combined.push(n[i]);
+  }
+  const perArtist = new Map<string, number>();
+  const rest = combined.filter((t) => {
+    const a = primaryArtist(t.artist).toLowerCase();
+    const c = perArtist.get(a) ?? 0;
+    perArtist.set(a, c + 1);
+    return c < 2;
+  });
+  const tracks: Track[] = [];
+  while (rest.length && tracks.length < 30) {
+    const last = tracks.length ? primaryArtist(tracks[tracks.length - 1].artist).toLowerCase() : "";
+    const idx = rest.findIndex((t) => primaryArtist(t.artist).toLowerCase() !== last);
+    tracks.push(rest.splice(idx >= 0 ? idx : 0, 1)[0]);
+  }
+  if (tracks.length < 5) return null;
+  const names = [...new Set(tracks.map((t) => primaryArtist(t.artist)))].slice(0, 3).join(", ");
+  return { id: "weekly", kind: "weekly", title: "Weekly Mix", subtitle: names, tags: [], accent_hue: 152, tracks };
+}
+
+/** The Home mixes: today's saved Daily Mixes when there are some (else `fresh`,
+ *  which are then saved; the time-of-day mix follows the hour) and this week's
+ *  Weekly Mix. `changed` says the store should be saved. */
+export function settleMixes(
+  store: LocalTasteStore,
+  lib: Library,
+  fresh: DailyMix[],
+  candidates: Track[],
+  cfg: TasteConfig,
+  hideExplicit = false,
+  now = new Date(),
+): { mixes: DailyMix[]; changed: boolean } {
+  if (!cfg.enabled) return { mixes: [], changed: false };
+  const day = todayDateKey(now);
+  const week = weekKey(now);
+  const saved: SavedMixes = (store.saved_mixes ??= { day: "", week: "", daily: [], weekly: null });
+  let changed = false;
+  if (saved.day !== day || !saved.daily.length) {
+    if (fresh.length) {
+      saved.day = day;
+      saved.daily = fresh.filter((m) => m.kind !== "weekly");
+      changed = true;
+    }
+  } else {
+    const nowTime = fresh.find((m) => m.kind === "time");
+    if (nowTime) {
+      const i = saved.daily.findIndex((m) => m.kind === "time");
+      if (i < 0) { saved.daily.push(nowTime); changed = true; }
+      else if (saved.daily[i].id !== nowTime.id) { saved.daily[i] = nowTime; changed = true; }
+    }
+  }
+  if (saved.week !== week || !saved.weekly) {
+    const pool = [...candidates, ...fresh.flatMap((m) => m.tracks)];
+    const w = buildLocalWeeklyMix(lib, store, pool, cfg, week, hideExplicit);
+    if (w) { saved.week = week; saved.weekly = w; changed = true; }
+  }
+  const base = (saved.daily.length ? saved.daily : fresh).filter((m) => m.kind !== "weekly");
+  const all = saved.weekly ? [...base, saved.weekly] : base;
+  const mixes = all.map((m) => filterMixTracks(m, lib, store, hideExplicit)).filter((m) => m.tracks.length >= 2);
+  return { mixes, changed };
+}
+
+/** Saved Home mixes are made again: the Daily Mixes, or with `all` the Weekly Mix too. */
+export function forgetSavedMixes(store: LocalTasteStore, all = false): void {
+  if (!store.saved_mixes) return;
+  if (all) { delete store.saved_mixes; return; }
+  store.saved_mixes.day = "";
+  store.saved_mixes.daily = [];
+}
+
 // ---------------------------------------------------------------- search mixes & caching
 
-export const THEME_MIX_TTL_S = 6 * 3600;
 const THEME_MIX_CACHE_CAP = 32;
+/** A theme mix made here with this many songs is shown and kept at once (no wait for the server). */
+export const THEME_MIX_ENOUGH = 15;
 
 const MIX_WORDS = [
   "mix", "mixes", "daily mix", "daily mixes", "todays mix", "today mix", "todays mixes",
@@ -760,6 +898,9 @@ const MIX_PHRASES = [
 ];
 
 const MIX_NOUNS = new Set(["mix", "mixes", "mixe", "tagesmix", "tagesmixes", "tagesmixe"]);
+
+/** Words that ask for the Weekly Mix ("weekly mix", "Wochenmix", "Mix der Woche"). */
+const WEEK_WORDS = ["weekly", "week", "weeks", "woche", "wochen", "wöchentlich", "wochentlich", "wochenmix"];
 
 const MIX_QUALIFIERS = new Set([
   "today", "todays", "heute", "heutige", "heutiger", "heutigen", "tages", "tag", "daily",
@@ -832,8 +973,7 @@ export function mixQueryNorm(q: string): string {
   return q.toLowerCase().replace(/['\u2019`]/g, "").trim().replace(/\s+/g, " ");
 }
 
-export function todayDateKey(): string {
-  const d = new Date();
+export function todayDateKey(d = new Date()): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }
 
@@ -918,6 +1058,14 @@ export function mixesForQuery(mixes: DailyMix[], query: string, theme: WebMixThe
   const hasMixNoun = words.some((w) => MIX_NOUNS.has(w) || mixNounList.some((n) => fuzzyWordEq(w, n)));
   const hasTagesmix = words.some((w) => w.startsWith("tagesmix") || fuzzyWordEq(w, "tagesmix"));
   const hasQualifier = words.some((w) => MIX_QUALIFIERS.has(w) || qualList.some((kw) => kw.length >= 4 && fuzzyWordEq(w, kw)));
+  // "weekly mix", "Wochenmix": the Weekly Mix only. Typos only next to "mix", so "weeknd" stays a search.
+  const exactWeek = words.some((w) => WEEK_WORDS.includes(w) || w.startsWith("wochenmix"));
+  const fuzzyWeek = hasMixNoun && words.some((w) => WEEK_WORDS.some((k) => k.length >= 5 && fuzzyWordEq(w, k)));
+  const wantsWeek = (exactWeek && (hasMixNoun || words.length === 1 || words.some((w) => w.startsWith("wochenmix")))) || fuzzyWeek;
+  if (wantsWeek) {
+    const weekly = mixes.filter((m) => m.kind === "weekly");
+    if (weekly.length) return weekly;
+  }
   const fuzzyPhrase =
     phraseFuzzyIn(words, "für dich") ||
     phraseFuzzyIn(words, "fur dich") ||
@@ -941,8 +1089,9 @@ export function mixesForQuery(mixes: DailyMix[], query: string, theme: WebMixThe
   });
 }
 
-export function themeEntryFresh(entry: ThemeMixEntry | undefined, today: string, nowS: number): boolean {
-  return Boolean(entry && entry.date_key === today && Math.max(0, nowS - entry.built_at_s) < THEME_MIX_TTL_S);
+/** A theme mix is kept for the day it was made. */
+export function themeEntryFresh(entry: ThemeMixEntry | undefined, today: string, _nowS: number): boolean {
+  return Boolean(entry && entry.date_key === today);
 }
 
 export function storeThemeMix(store: LocalTasteStore, key: string, mix: DailyMix | null, today: string, nowS: number): void {

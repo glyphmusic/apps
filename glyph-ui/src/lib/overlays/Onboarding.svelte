@@ -252,7 +252,7 @@
   .sheet .dotw { padding: 10px 4px; }
   .sheet .dot { height: 7px; }
   .sheet .btns { width: 100%; flex-wrap: wrap; gap: 10px; }
-  .sheet .btns :global(.btn) { flex: 1; height: 52px; padding: 0 18px; border-radius: 14px; font-size: 15.5px; font-weight: 600; gap: 8px; }
+  .sheet .btns :global(.btn) { flex: 1; height: 52px; padding: 0 18px; border-radius: 12px; font-size: 15.5px; font-weight: 600; gap: 8px; }
   .sheet .btns :global(.btn.primary) { flex: 1.7; }
   .sheet .btns :global(.btn.migrate) { flex-basis: 100%; order: -1; }
   .sheet .title { font-size: 26px; line-height: 1.15; }

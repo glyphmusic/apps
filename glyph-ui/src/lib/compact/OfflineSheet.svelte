@@ -64,7 +64,7 @@
   .grab-area { flex: none; padding: 10px 16px 10px; display: flex; flex-direction: column; align-items: center; touch-action: none; }
   .grab { width: 36px; height: 4px; border-radius: 2px; background: rgba(255, 255, 255, .2); margin-bottom: 12px; }
   .head { width: 100%; display: flex; align-items: center; gap: 12px; }
-  .ic { flex: none; width: 38px; height: 38px; border-radius: 50%; background: #1f1f25; display: grid; place-items: center; }
+  .ic { flex: none; width: 38px; height: 38px; border-radius: 8px; background: #1f1f25; display: grid; place-items: center; }
   .ht { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
   .t1 { font-size: 16px; font-weight: 700; color: var(--text); }
   .t2 { font-size: 12.5px; color: var(--dim); }

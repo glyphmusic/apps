@@ -34,7 +34,7 @@
   import { rating, splitArtists, trackKey, type Track } from "../api/types";
   import { fadeEdges, fx } from "../ui.svelte";
   import { phone, drag, sheetIn, sheetOut, shouldClose, SIDE, SWIPE_ACT } from "./cstate.svelte";
-  import { inferTrackSlideDir, makeSlideSnapshot, nextTrack, prevTrack, type TrackSlideSnapshot } from "./track-slide";
+  import { carouselSlides, inferTrackSlideDir, makeSlideSnapshot, nextTrack, prevTrack, type TrackSlideSnapshot } from "./track-slide";
 
   type CarSlides = { prev: Track | null; cur: Track; next: Track | null };
   type CarFrozen = CarSlides & { fromKey: string; fromIdx: number | null; doneAt: number; auto?: boolean; arrived?: boolean };
@@ -128,22 +128,33 @@
   const tile = $derived(accentTile(0.24, 0.5, themeColors(app.config.visuals.theme).accent));
   // Cover-derived ambient glow behind the artwork (toggleable via ui.np_cover_color).
   const useCoverColor = $derived(app.config.ui.np_cover_color !== false);
-  const coverPal = $derived(useCoverColor ? getCoverPalette(cur) : null);
+  function coverGlowOf(pal: ReturnType<typeof getCoverPalette>): string {
+    if (!pal) return "";
+    const dark = rgbCss(pal[0]);
+    const mid = rgbCss(pal[1]);
+    return [
+      `radial-gradient(ellipse 95% 62% at 50% 30%, rgba(${mid}, .48) 0%, rgba(${dark}, .28) 44%, transparent 78%)`,
+      `linear-gradient(180deg, rgba(${dark}, .42) 0%, rgba(${mid}, .16) 36%, transparent 72%)`,
+    ].join(", ");
+  }
+  const coverPal = $derived(useCoverColor ? getCoverPalette(viewCur) : null);
   $effect(() => {
     if (!useCoverColor) return;
     ensureCoverPalette(cur);
     if (prev) ensureCoverPalette(prev);
     if (next) ensureCoverPalette(next);
   });
-  const coverGlow = $derived.by(() => {
-    if (!coverPal) return "";
-    const dark = rgbCss(coverPal[0]);
-    const mid = rgbCss(coverPal[1]);
-    return [
-      `radial-gradient(ellipse 95% 62% at 50% 30%, rgba(${mid}, .48) 0%, rgba(${dark}, .28) 44%, transparent 78%)`,
-      `linear-gradient(180deg, rgba(${dark}, .42) 0%, rgba(${mid}, .16) 36%, transparent 72%)`,
-    ].join(", ");
+  const coverGlow = $derived(coverGlowOf(coverPal));
+  const peekTrack = $derived(ax < 0 ? viewNext : ax > 0 ? viewPrev : null);
+  const rawPeekGlow = $derived(useCoverColor && peekTrack ? coverGlowOf(getCoverPalette(peekTrack)) : "");
+  let lastPeekGlow = $state("");
+  $effect(() => {
+    if (rawPeekGlow) lastPeekGlow = rawPeekGlow;
+    else if (!useCoverColor) lastPeekGlow = "";
   });
+  const peekGlow = $derived(useCoverColor ? (rawPeekGlow || (carSettling ? lastPeekGlow : "")) : "");
+  const peekSpan = $derived(Math.max(140, Math.min(slideStep, vw * 0.72)));
+  const peekK = $derived(rawPeekGlow ? Math.min(1, Math.abs(ax) / peekSpan) : 0);
   let glowSlots = $state<[string, string]>(["", ""]);
   let glowSlot = $state<0 | 1>(0);
   $effect(() => {
@@ -163,6 +174,19 @@
       glowSlot = nextSlot;
     });
   });
+
+  function finishCarSlide() {
+    carTimer = 0;
+    const nextBg = useCoverColor ? coverGlowOf(getCoverPalette(cur)) : "";
+    if (nextBg) {
+      const copy: [string, string] = [glowSlots[0], glowSlots[1]];
+      copy[glowSlot] = nextBg;
+      glowSlots = copy;
+    }
+    carSettling = false;
+    ax = 0;
+    carFrozen = null;
+  }
   // Closing keeps the choice: reopening shows the video again (not the cover).
   if (phone.videoResume && app.player.current) phone.videoMode = true;
   const close = () => {
@@ -219,12 +243,7 @@
       void carStrip?.offsetWidth;
       carSettling = true;
       ax = dir * step;
-      carTimer = window.setTimeout(() => {
-        carTimer = 0;
-        carSettling = false;
-        ax = 0;
-        carFrozen = null;
-      }, CAR_ANIM_MS + 30);
+      carTimer = window.setTimeout(finishCarSlide, CAR_ANIM_MS + 30);
     });
   }
 
@@ -251,12 +270,7 @@
         metaGen += 1;
         cancelCarAnim();
         const wait = Math.max(0, f.doneAt - performance.now());
-        carTimer = window.setTimeout(() => {
-          carTimer = 0;
-          carSettling = false;
-          ax = 0;
-          carFrozen = null;
-        }, wait);
+        carTimer = window.setTimeout(finishCarSlide, wait);
         return;
       }
 
@@ -382,7 +396,7 @@
       carFrozen = { prev, cur, next, fromKey: trackKey(cur), fromIdx: app.queue.index, doneAt: performance.now() + ms };
       carSettling = !fx.reduce;
       ax = goNext ? -slideStep : slideStep;
-      carTimer = window.setTimeout(() => { carTimer = 0; carSettling = false; ax = 0; carFrozen = null; }, 650);
+      carTimer = window.setTimeout(finishCarSlide, 1800);
       if (goNext) app.next();
       else app.previousSong();
       return;
@@ -399,9 +413,12 @@
 <div class="sheet" data-part="now-playing" style:transform="translateY({y}px)" style:border-radius={y > 0 ? `${cornerPx(22)} ${cornerPx(22)} 0 0` : undefined} class:settle={y === 0} class:dragging={y > 0}
   in:sheetIn|global={{ duration: rising ? 0 : 380 }} onintroend={() => requestAnimationFrame(() => (settled = true))} out:sheetOut|global={{ duration: 230, radius: true }}
   onoutrostart={(e) => ((e.currentTarget as HTMLElement).style.pointerEvents = "none")}>
-  <div class="glow" style:opacity={coverGlow ? (phone.videoMode ? 0.3 : Math.max(0.16, 1 - sk * 0.84)) : 0}>
-    <div class="glow-l" class:on={glowSlot === 0 && !!glowSlots[0]} class:instant={fx.reduce} style:background={glowSlots[0]}></div>
-    <div class="glow-l" class:on={glowSlot === 1 && !!glowSlots[1]} class:instant={fx.reduce} style:background={glowSlots[1]}></div>
+  <div class="glow" style:opacity={coverGlow || peekGlow ? (phone.videoMode ? 0.3 : Math.max(0.16, 1 - sk * 0.84)) : 0}>
+    <div class="glow-base" class:settle={carSettling} class:instant={fx.reduce} style:opacity={1 - peekK}>
+      <div class="glow-l" class:on={glowSlot === 0 && !!glowSlots[0]} class:instant={fx.reduce} style:background={glowSlots[0]}></div>
+      <div class="glow-l" class:on={glowSlot === 1 && !!glowSlots[1]} class:instant={fx.reduce} style:background={glowSlots[1]}></div>
+    </div>
+    <div class="glow-peek" class:settle={carSettling} class:instant={fx.reduce} style:opacity={peekK} style:background={peekGlow}></div>
   </div>
   <div class="hdr" style:background="rgba(15,15,15,{0.94 * sk})"
     use:drag={{ axis: "y", move: (_, dy) => (pull = Math.max(0, dy)), end: (_, dy, _vx, vy) => { if (shouldClose(dy, vy)) { close(); return; } pull = 0; } }}>
@@ -444,9 +461,9 @@
       {:else}
         <div class="car" style:width="{art}px" style:height="{art}px" use:drag={{ axis: "x", move: carouselMove, end: carouselEnd }}>
           <div class="strip" bind:this={carStrip} class:settle={carSettling} style:transform="translateX({ax}px)">
-            {#if viewPrev}<span class="c" style:left="{-slideStep}px"><Cover track={viewPrev} size={art} radius={8} /></span>{/if}
-            <span class="c" style:left="0"><Cover track={viewCur} size={art} radius={8} /></span>
-            {#if viewNext}<span class="c" style:left="{slideStep}px"><Cover track={viewNext} size={art} radius={8} /></span>{/if}
+            {#each carouselSlides(viewPrev, viewCur, viewNext, ax) as s (s.id)}
+              <span class="c" style:left="{s.pos * slideStep}px"><Cover track={s.track} size={art} radius={8} /></span>
+            {/each}
           </div>
         </div>
       {/if}
@@ -544,6 +561,9 @@
   .sheet.settle { transition: transform .24s var(--ease), border-radius .22s var(--ease); }
   .sheet.dragging { will-change: transform; }
   .glow { position: absolute; inset: 0 0 auto; height: 78%; pointer-events: none; transition: opacity .45s ease-out; }
+  .glow-base, .glow-peek { position: absolute; inset: 0; will-change: opacity; }
+  .glow-base.settle, .glow-peek.settle { transition: opacity .28s var(--ease); }
+  .glow-base.instant, .glow-peek.instant { transition: none; }
   .glow-l { position: absolute; inset: 0; opacity: 0; transition: opacity .52s ease-out; will-change: opacity; }
   .glow-l.on { opacity: 1; }
   .glow-l.instant { transition: none; }
@@ -628,7 +648,7 @@
   .card.q { gap: 4px; }
   .ch { flex: none; display: flex; align-items: center; justify-content: space-between; }
   .ch b { font-size: 16px; color: #fff; }
-  .ex { width: 32px; height: 32px; border-radius: 50%; background: rgba(0, 0, 0, .25); display: grid; place-items: center; }
+  .ex { width: 32px; height: 32px; border-radius: 8px; background: rgba(0, 0, 0, .25); display: grid; place-items: center; }
   .ly-scroll { position: relative; flex: 1; min-height: 0; padding: 12px 0 36px; display: flex; flex-direction: column; gap: 10px; scrollbar-width: none; }
   .ly-scroll::-webkit-scrollbar { display: none; }
   .ll { font-size: 19px; line-height: 1.28; font-weight: 700; color: rgba(255, 255, 255, .4); transition: color .24s; }

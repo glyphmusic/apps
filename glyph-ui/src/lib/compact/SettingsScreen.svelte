@@ -1,7 +1,8 @@
 <script lang="ts">
   // compact.rs settings: a full screen list (quick tiles for data saver,
   // equalizer, hide explicit; then one row per page with its icon and a
-  // sub line). A page opens full screen with its sub-tab chips on top.
+  // sub line). A page opens full screen with its sub-pages as chips on top
+  // (icon + name, like the library filters; the row scrolls sideways).
   // The page bodies come from the desktop settings (lib/settings/pages.ts).
   import { fly } from "svelte/transition";
   import { cubicOut } from "svelte/easing";
@@ -12,8 +13,9 @@
   import { fadeEdges } from "../ui.svelte";
   import { onWeb } from "../web";
   import Tog from "../settings/Tog.svelte";
+  import Chip from "../components/Chip.svelte";
   import { adv, advGrow, setAdvanced, subHidden } from "../settings/advanced.svelte";
-  import { GROUPS, PAGE_WORDS, pageComponent, pageInfo, pageShown, subtabs } from "../settings/pages";
+  import { GROUPS, PAGE_WORDS, pageComponent, pageInfo, pageShown, subtabIcon, subtabs } from "../settings/pages";
   import { crumb, findOptions, hiddenHits } from "../settings/search";
   import { flashOption } from "../settings/settings.svelte";
   import { onDestroy, tick } from "svelte";
@@ -43,6 +45,7 @@
     return tabs[s] && subHidden(tabs[s]) ? 0 : s;
   });
   function open(p: SettingsPage) { if (p !== app.settingsPage) phone.settingsSub = 0; app.settingsPage = p; phone.settingsInPage = true; }
+  function pickSub(i: number) { phone.settingsSub = i; pageEl?.scrollTo(0, 0); }
   // Opened for one page (a tapped notification): straight into it.
   $effect(() => { const d = app.settingsDirect; if (d) { app.settingsDirect = null; open(d); } });
   // Search: a round button top right that grows into a bar over the title.
@@ -97,11 +100,16 @@
   </div>
   {#if phone.settingsInPage}
     {#if shownTabs.length}
-      <!-- Sub-pages as tabs under the title (they stay put while the page scrolls):
-           equal widths when they fit, else a row that scrolls sideways. -->
-      <div class="tabs" class:fit={shownTabs.length <= 3} role="tablist">
+      <!-- Sub-pages as chips under the title (they stay put while the page
+           scrolls), the same chips as the library filters with an icon each. -->
+      <div class="chipbar" role="tablist">
         {#each shownTabs as { k, i } (k)}
-          <button class="tb" transition:advGrow={{ axis: "x" }} class:on={i === sub} role="tab" aria-selected={i === sub} onclick={() => { phone.settingsSub = i; pageEl?.scrollTo(0, 0); }}>{t(k)}</button>
+          <span class="cw" transition:advGrow={{ axis: "x" }}>
+            <Chip on={i === sub} onclick={() => pickSub(i)}>
+              <Icon name={subtabIcon(k)} size={15} color={i === sub ? "#000" : "rgba(255,255,255,.75)"} />
+              <span>{t(k)}</span>
+            </Chip>
+          </span>
         {/each}
       </div>
     {/if}
@@ -179,31 +187,29 @@
   h1.gone { opacity: 0; }
   h1 { transition: opacity .18s ease-out; }
   /* The search button grows from the right into a bar up to the back button. */
-  .sbar { position: absolute; top: 8px; right: 6px; width: 44px; height: 44px; border-radius: 22px; display: flex; align-items: center; overflow: hidden; background: rgba(255, 255, 255, 0); transition: width .28s cubic-bezier(.2, .8, .2, 1), background-color .2s ease-out; }
+  .sbar { position: absolute; top: 8px; right: 6px; width: 44px; height: 44px; border-radius: 10px; display: flex; align-items: center; overflow: hidden; background: rgba(255, 255, 255, 0); transition: width .28s cubic-bezier(.2, .8, .2, 1), background-color .2s ease-out; }
   .sbar:not(.open):active { background: rgba(255, 255, 255, .08); }
   .sbar.open { width: calc(100% - 62px); background: rgba(255, 255, 255, .08); }
   .si { flex: none; width: 44px; height: 44px; display: grid; place-items: center; }
   .sbar input { flex: 1; min-width: 0; height: 100%; border: 0; outline: 0; background: none; font-size: 15px; color: #fff; opacity: 0; pointer-events: none; transition: opacity .16s ease-out; }
   .sbar.open input { opacity: 1; pointer-events: auto; transition-delay: .1s; }
   .sbar input::placeholder { color: rgba(255, 255, 255, .4); }
-  .sx { flex: none; width: 40px; height: 40px; margin-right: 2px; border-radius: 50%; display: grid; place-items: center; }
+  .sx { flex: none; width: 40px; height: 40px; margin-right: 2px; border-radius: 10px; display: grid; place-items: center; }
   .sx:active { background: rgba(255, 255, 255, .08); }
   .none { padding: 28px 16px; text-align: center; font-size: 14px; color: rgba(255, 255, 255, .5); }
   .more { display: block; margin: 12px 12px 0; padding: 12px; width: calc(100% - 24px); border-radius: 14px; background: rgba(255, 255, 255, .04); font-size: 13.5px; color: rgba(255, 255, 255, .7); text-align: left; }
   .more:active { background: rgba(255, 255, 255, .08); }
-  .bk, .sp { flex: none; width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; }
+  .bk, .sp { flex: none; width: 44px; height: 44px; border-radius: 10px; display: grid; place-items: center; }
   .bk:active { background: rgba(255, 255, 255, .08); }
   h1 { flex: 1; margin: 0; text-align: center; font-size: 17px; font-weight: 700; color: #fff; }
   .body { flex: 1; min-height: 0; padding-bottom: calc(max(var(--safe-bottom, env(safe-area-inset-bottom)), var(--ime-bottom, 0px)) + 24px); }
   .page { padding-left: 16px; padding-right: 16px; }
-  .tabs { flex: none; display: flex; gap: 2px; padding: 0 10px; overflow-x: auto; scrollbar-width: none; }
-  .tabs::-webkit-scrollbar { display: none; }
-  .tb { position: relative; flex: none; height: 46px; padding: 0 14px; border-radius: 10px 10px 0 0; font-size: 14.5px; font-weight: 600; color: rgba(255, 255, 255, .5); white-space: nowrap; text-align: center; transition: color .15s ease-out; }
-  .tabs.fit .tb { flex: 1 1 0; min-width: 0; padding: 0 6px; overflow: hidden; text-overflow: ellipsis; }
-  .tb.on { color: #fff; }
-  .tb.on::after { content: ""; position: absolute; left: 22%; right: 22%; bottom: 0; height: 3px; border-radius: 3px 3px 0 0; background: var(--accent); }
-  .tb:active { background: rgba(255, 255, 255, .05); }
   .page.tabbed { padding-top: 14px; }
+  .chipbar { flex: none; display: flex; gap: 8px; padding: 2px 16px 0; overflow-x: auto; scrollbar-width: none; }
+  .chipbar::-webkit-scrollbar { display: none; }
+  .cw { flex: none; display: flex; }
+  .chipbar :global(.chip) { height: 34px; padding: 0 14px 0 11px; gap: 7px; font-size: 14px; font-weight: 500; white-space: nowrap; background: rgba(255, 255, 255, .08); }
+  .chipbar :global(.chip.on) { background: #fff; }
   .quick { display: flex; gap: 8px; padding: 0 16px 10px; }
   .qt { flex: 1; min-width: 0; height: 84px; padding: 0 6px; border-radius: 10px; background: rgba(255, 255, 255, .07); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; }
   .qt.on { background: rgba(255, 255, 255, .14); }

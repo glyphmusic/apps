@@ -49,7 +49,7 @@ export type SettingsPage =
 
 export type SearchFilter = "all" | "tracks" | "albums" | "artists";
 
-export type ControlMenu = "sleep" | "sort" | "mini" | "repeat" | "shuffle" | "back" | "forward" | "volume" | "account";
+export type ControlMenu = "sleep" | "sort" | "mini" | "repeat" | "shuffle" | "back" | "forward" | "volume" | "account" | "create";
 
 export interface Route { view: View; list: ListKey | null; artist: string | null; profile: string | null; section: Section | null }
 export interface Section { title: string; icon: string; tracks: Track[]; subtitle?: string; tags?: string[]; canSavePlaylist?: boolean; /** Creator line ("Made for you" for mixes). */ by?: string; /** Optional accent hue (0..360) for the hero gradient before cover tint loads. */ accentHue?: number }
@@ -495,6 +495,13 @@ class App {
       this.verifiedAsked.add(k);
     }
     let photosChanged = false;
+    if (a.info?.photo && this.artistPhotos[k] !== a.info.photo) {
+      this.artistPhotos[k] = a.info.photo;
+      photosChanged = true;
+    }
+    if (a.info?.photo || (!a.loading && !(a as any).info_loading)) {
+      this.artistPhotoSettled[k] = true;
+    }
     for (const sim of a.similar_artists ?? []) {
       const sk = primaryArtist(sim.name).toLowerCase();
       if (!sk) continue;
@@ -505,6 +512,7 @@ class App {
       }
       if (sim.photo && !this.artistPhotos[sk]) {
         this.artistPhotos[sk] = sim.photo;
+        this.artistPhotoSettled[sk] = true;
         photosChanged = true;
       }
     }
@@ -1439,23 +1447,34 @@ class App {
   pendingEqCode = $state<string | null>(null);
   /** Pictures of artists whose page was not opened (tiles), and verified badges. */
   artistPhotos = $state<Record<string, string | null>>(loadArtistPhotos());
+  private artistPhotoSettled = $state<Record<string, boolean>>({});
   private photoAsked = new Map<string, number>();
   verified = $state<Record<string, boolean>>(loadArtistVerified());
   private verifiedAsked = new Set<string>(Object.keys(loadArtistVerified()));
   private verifiedRetryAt = new Map<string, number>();
   private verifiedPending = new Map<string, string>();
   private verifiedTimer: ReturnType<typeof setTimeout> | null = null;
-  /** The artist's picture; looked up in the background the first time. */
   /** A cached artist photo failed to load (file gone): forget it and ask again. */
   dropArtistPhoto(name: string) {
     const k = primaryArtist(name).toLowerCase();
     if (!this.artistPhotos[k]) return;
     delete this.artistPhotos[k];
+    delete this.artistPhotoSettled[k];
     this.photoAsked.delete(k);
     saveArtistPhotos($state.snapshot(this.artistPhotos) as Record<string, string | null>);
   }
+  artistPhotoLoading(name: string): boolean {
+    const k = primaryArtist(name).toLowerCase();
+    if (!k) return false;
+    if (this.artists[k]?.info?.photo || this.artistPhotos[k]) return false;
+    if (this.artistPhotoSettled[k]) return false;
+    const pg = this.artists[k];
+    if (pg && !pg.loading && !(pg as any).info_loading) return false;
+    return this.backendState.kind === "ready" || this.backendState.kind === "connecting";
+  }
   artistPhoto(name: string): string | null {
     const k = primaryArtist(name).toLowerCase();
+    if (!k) return null;
     const page = this.artists[k]?.info?.photo;
     if (page) return page;
     if (this.artistPhotos[k]) return this.artistPhotos[k];
@@ -1463,7 +1482,15 @@ class App {
     if (this.backendState.kind === "ready" && (at === undefined || performance.now() - at > 30_000)) {
       pruneTrackedKeys(this.photoAsked, this.artistPhotos, 299);
       this.photoAsked.set(k, performance.now());
-      backend().call<string | null>("artist_photo", { name: k }).then((p) => { if (p) { this.artistPhotos[k] = p; saveArtistPhotos($state.snapshot(this.artistPhotos) as Record<string, string | null>); } }).catch(() => {});
+      backend().call<string | null>("artist_photo", { name: k }).then((p) => {
+        if (p) {
+          this.artistPhotos[k] = p;
+          saveArtistPhotos($state.snapshot(this.artistPhotos) as Record<string, string | null>);
+        }
+        this.artistPhotoSettled[k] = true;
+      }).catch(() => {
+        this.artistPhotoSettled[k] = true;
+      });
     }
     return null;
   }
@@ -1516,6 +1543,7 @@ class App {
           }
           if (item.photo && !this.artistPhotos[ik]) {
             this.artistPhotos[ik] = item.photo;
+            this.artistPhotoSettled[ik] = true;
             photosChanged = true;
           }
         }

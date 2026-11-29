@@ -112,7 +112,7 @@ pub fn trusted_link(url: &str) -> bool {
 pub fn cover_cache_allowed(url: &str) -> bool {
     const SUFFIXES: &[&str] = &[
         "dzcdn.net", "deezer.com", "audius.co", "jamendo.com", "archive.org", "sndcdn.com", "ytimg.com",
-        "ggpht.com", "scdn.co", "spotifycdn.com", "coverartarchive.org",
+        "ggpht.com", "yt3.googleusercontent.com", "scdn.co", "spotifycdn.com", "coverartarchive.org",
     ];
     https_host(url).is_some_and(|h| h == "lastfm.freetls.fastly.net" || host_in(&h, SUFFIXES))
 }

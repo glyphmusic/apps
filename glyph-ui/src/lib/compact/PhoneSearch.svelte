@@ -84,5 +84,5 @@
   .tx { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
   .t { font-size: 15px; color: var(--text); }
   .s { font-size: 12.5px; color: var(--dim); }
-  .x { flex: none; width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; }
+  .x { flex: none; width: 40px; height: 40px; border-radius: 10px; display: grid; place-items: center; }
 </style>

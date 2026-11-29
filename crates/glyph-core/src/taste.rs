@@ -93,6 +93,13 @@ pub fn local_date_key() -> String {
     chrono::Local::now().format("%Y-%m-%d").to_string()
 }
 
+/// Current local week key (`YYYY-Www`, ISO week): the Weekly Mix stays the same all week.
+pub fn local_week_key() -> String {
+    use chrono::Datelike;
+    let w = chrono::Local::now().iso_week();
+    format!("{}-W{:02}", w.year(), w.week())
+}
+
 /// Four coarse local time-of-day periods for listening habits & Time-of-Day mixes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -3830,6 +3837,65 @@ pub fn build_daily_mixes(
     mixes
 }
 
+/// The Weekly Mix: songs the user knows and new ones (about half each),
+/// ranked by taste and shuffled by `week_key`, so it stays the same all week.
+pub fn build_weekly_mix(
+    lib: &Library,
+    taste: &Taste,
+    candidates: &[Track],
+    week_key: &str,
+    hide_explicit: bool,
+) -> Option<DailyMix> {
+    let mix_id = "weekly".to_string();
+    let bucket = TimeBucket::Afternoon;
+    let familiar = familiar_mix_pool(lib, taste, hide_explicit);
+    let mut seen: HashSet<String> = familiar.iter().map(track_key).collect();
+    let rank = |v: Vec<(Track, f32)>| -> Vec<Track> {
+        let mut v: Vec<(Track, f32)> = v.into_iter().filter(|(_, s)| s.is_finite() && *s > -0.5).collect();
+        v.sort_by(|a, b| b.1.total_cmp(&a.1).then_with(|| a.0.id.cmp(&b.0.id)));
+        v.into_iter().map(|(t, _)| t).collect()
+    };
+    // Twice the usual shuffle: a week's mix should not be just the top songs again.
+    let jitter = |t: &Track| daily_jitter(week_key, &mix_id, &track_key(t)) * 2.0;
+    let fam = rank(
+        familiar
+            .iter()
+            .map(|t| (t.clone(), taste.score_recommendation(t, 1.0, bucket, true) + jitter(t)))
+            .collect(),
+    );
+    let fresh = rank(
+        candidates
+            .iter()
+            .filter(|t| {
+                !(hide_explicit && t.maybe_explicit())
+                    && !taste.is_hidden(&t.artist)
+                    && !taste.is_disliked_track(t)
+                    && seen.insert(track_key(t))
+            })
+            .map(|t| (t.clone(), taste.score_recommendation(t, 0.95, bucket, false) + jitter(t)))
+            .collect(),
+    );
+    let mut combined: Vec<Track> = Vec::new();
+    let (mut fi, mut ni) = (fam.into_iter(), fresh.into_iter());
+    for _ in 0..40 {
+        combined.extend(fi.next());
+        combined.extend(ni.next());
+    }
+    let tracks = spread_mix_artists(combined, 2, 30);
+    if tracks.len() < 5 {
+        return None;
+    }
+    Some(DailyMix {
+        id: mix_id,
+        kind: "weekly".into(),
+        title: "Weekly Mix".into(),
+        subtitle: mix_artists_subtitle(&tracks, None),
+        tags: Vec::new(),
+        accent_hue: 152,
+        tracks,
+    })
+}
+
 // ---------------------------------------------------------------- mixes in search
 
 /// What searching for "Today's Mix", "mixes" or "made for you" means: every mix made for the user.
@@ -3850,6 +3916,11 @@ const MIX_PHRASES: &[&str] = &[
 ];
 
 const MIX_NOUNS: &[&str] = &["mix", "mixes", "mixe", "tagesmix", "tagesmixes", "tagesmixe"];
+
+/// Words that ask for the Weekly Mix ("weekly mix", "Wochenmix", "Mix der Woche").
+const WEEK_WORDS: &[&str] = &[
+    "weekly", "week", "weeks", "woche", "wochen", "wöchentlich", "wochentlich", "wochenmix",
+];
 
 const MIX_QUALIFIERS: &[&str] = &[
     "today", "todays", "heute", "heutige", "heutiger", "heutigen", "tages", "tag", "daily",
@@ -3889,6 +3960,19 @@ pub fn mixes_for_query(mixes: &[DailyMix], query: &str, theme: Option<&MixTheme>
             || (fuzzy_word_eq(&win[0], "fur", false) && fuzzy_word_eq(&win[1], "dich", false))
             || (fuzzy_word_eq(&win[0], "for", false) && fuzzy_word_eq(&win[1], "you", false))
     });
+    // "weekly mix", "Wochenmix": the Weekly Mix, not every mix.
+    // Typos only next to "mix" ("weekyl mix"), so "weeknd" stays a search for The Weeknd.
+    let exact_week = words.iter().any(|w| WEEK_WORDS.contains(&w.as_str()) || w.starts_with("wochenmix"));
+    let fuzzy_week = has_mix_noun
+        && words.iter().any(|w| WEEK_WORDS.iter().any(|k| k.chars().count() >= 5 && fuzzy_word_eq(w, k, false)));
+    let wants_week = (exact_week && (has_mix_noun || words.len() == 1 || words.iter().any(|w| w.starts_with("wochenmix"))))
+        || fuzzy_week;
+    if wants_week {
+        let weekly: Vec<DailyMix> = mixes.iter().filter(|m| m.kind == "weekly").cloned().collect();
+        if !weekly.is_empty() {
+            return weekly;
+        }
+    }
     let all = MIX_WORDS.iter().any(|w| *w == q || (q.chars().count() >= 4 && w.starts_with(q.as_str())))
         || MIX_PHRASES.iter().any(|p| spaced.contains(&format!(" {p} ")))
         || has_fuzzy_phrase
@@ -4978,6 +5062,37 @@ mod tests {
         assert_eq!(ids, vec!["a".to_string()]);
         assert!(mixes_for_query(&mixes, "metallica", None).is_empty());
         assert!(mixes_for_query(&mixes, "blabla", None).is_empty());
+    }
+
+    #[test]
+    fn weekly_mix_stays_the_same_all_week_and_search_finds_it() {
+        let mut lib = Library::default();
+        for (t, a) in [
+            ("Borderline", "Tame Impala"),
+            ("Show Me How", "Men I Trust"),
+            ("One More Time", "Daft Punk"),
+            ("Delilah", "Fred again.."),
+            ("HUMBLE.", "Kendrick Lamar"),
+            ("Feels Like We Only Go Backwards", "Tame Impala"),
+        ] {
+            lib.liked.push(tr(t, a));
+        }
+        let cand = vec![tr("Get Lucky", "Daft Punk"), tr("Tadow", "Masego"), tr("Redbone", "Childish Gambino")];
+        let taste = Taste::from_library(&lib);
+        let a = build_weekly_mix(&lib, &taste, &cand, "2026-W48", false).expect("weekly mix");
+        let b = build_weekly_mix(&lib, &taste, &cand, "2026-W48", false).expect("weekly mix");
+        assert_eq!(a.kind, "weekly");
+        assert_eq!(a.tracks, b.tracks);
+        assert!(a.tracks.iter().any(|t| t.title == "Get Lucky" || t.title == "Tadow" || t.title == "Redbone"));
+
+        let daily = DailyMix { id: "d".into(), kind: "genre".into(), title: "Daily Mix 1".into(), subtitle: String::new(), tags: vec![], accent_hue: 0, tracks: vec![] };
+        let mixes = vec![daily, a];
+        for q in ["Weekly Mix", "weekly", "Wochenmix", "Mix der Woche", "weekyl mix"] {
+            let found = mixes_for_query(&mixes, q, None);
+            assert_eq!(found.len(), 1, "{q}");
+            assert_eq!(found[0].kind, "weekly", "{q}");
+        }
+        assert_eq!(mixes_for_query(&mixes, "Today's Mix", None).len(), 2);
     }
 
     #[test]

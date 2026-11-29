@@ -586,17 +586,18 @@ fn results(core: &Core, loading: bool) -> Value {
     })
 }
 
-/// A theme mix of a search is reused this long (and only the same day).
-const THEME_MIX_TTL_S: u64 = 6 * 3600;
-/// At most this many theme mixes are kept.
+/// At most this many theme mixes are kept (each one for the day it was made).
 const THEME_MIX_CACHE: usize = 32;
+/// A theme mix made here with this many songs is shown and kept at once,
+/// without waiting for the server or the search.
+const THEME_MIX_ENOUGH: usize = 15;
 
 fn theme_mixes_path(scope: &std::path::Path) -> std::path::PathBuf {
     scope.with_extension("theme-mixes.json")
 }
 
-fn theme_entry_fresh(e: &crate::controller::ThemeMixEntry, today: &str, now: u64) -> bool {
-    e.date_key == today && now.saturating_sub(e.built_at_s) < THEME_MIX_TTL_S
+fn theme_entry_fresh(e: &crate::controller::ThemeMixEntry, today: &str, _now: u64) -> bool {
+    e.date_key == today
 }
 
 /// The taste changed: theme mixes are made again (memory and the saved file).
@@ -672,6 +673,7 @@ fn search_mixes(core: &Core, seq: u64, query: &str) {
                         m.tracks.retain(|t| !hidden_artist(&st.library, &t.artist) && !(hide && t.maybe_explicit()));
                         m
                     });
+                    let from_server = server_mix.as_ref().is_some_and(|m| m.tracks.len() >= 5);
                     let m = match server_mix {
                         Some(m) if m.tracks.len() >= 5 => Some(m),
                         _ => {
@@ -694,7 +696,9 @@ fn search_mixes(core: &Core, seq: u64, query: &str) {
                             build_theme_mix(&st.library, &taste, &pool, trusted, &hits, th, &today, local_hour(), hide)
                         }
                     };
-                    if st.search.results_in && !st.search.theme_waiting {
+                    // Enough songs here already: this mix stays (no wait for the server).
+                    let enough = !from_server && m.as_ref().is_some_and(|m| m.tracks.len() >= THEME_MIX_ENOUGH);
+                    if enough || (st.search.results_in && !st.search.theme_waiting) {
                         let cache = &mut st.feeds.theme_mixes;
                         cache.retain(|_, e| theme_entry_fresh(e, &today, now));
                         if cache.len() >= THEME_MIX_CACHE {
@@ -1157,6 +1161,111 @@ fn scope_of(core: &Core) -> std::path::PathBuf {
     core.st().library.storage_path.0.clone().unwrap_or_else(glyph_core::Library::guest_path)
 }
 
+/// The mixes made for the user, kept on disk: the Daily Mixes for the day
+/// (the time-of-day mix follows the hour) and the Weekly Mix for the week.
+#[derive(Default, serde::Serialize, serde::Deserialize)]
+struct SavedMixes {
+    #[serde(default)]
+    day: String,
+    #[serde(default)]
+    week: String,
+    #[serde(default)]
+    daily: Vec<glyph_core::taste::DailyMix>,
+    #[serde(default)]
+    weekly: Option<glyph_core::taste::DailyMix>,
+}
+
+fn saved_mixes_path(scope: &std::path::Path) -> std::path::PathBuf {
+    scope.with_extension("mixes.json")
+}
+
+/// Which saved mixes are made again next time.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ForgetMixes {
+    /// The Daily Mixes (taste feedback, a refresh): the Weekly Mix stays.
+    Daily,
+    /// Every mix (taste reset, import, taste turned off).
+    All,
+}
+
+/// Forgets saved mixes. Runs before the feeds reload, so the file is changed
+/// right here (it is small).
+pub(crate) fn forget_saved_mixes(scope: &std::path::Path, what: ForgetMixes) {
+    let path = saved_mixes_path(scope);
+    if what == ForgetMixes::All {
+        let _ = std::fs::remove_file(&path);
+        return;
+    }
+    if let Some(mut saved) = glyph_core::paths::read_json::<SavedMixes>(&path) {
+        saved.day.clear();
+        saved.daily.clear();
+        let _ = glyph_core::paths::write_json(&path, &saved);
+    }
+}
+
+/// Sets the Home mixes: today's saved Daily Mixes when there are some (else
+/// `fresh`, which are then saved), and this week's Weekly Mix (made from the
+/// user's songs and `candidates` once a week). Songs hidden since stay out.
+pub(crate) fn settle_mixes(
+    scope: &std::path::Path,
+    st: &mut crate::controller::State,
+    fresh: Vec<glyph_core::taste::DailyMix>,
+    candidates: &[Track],
+) {
+    use glyph_core::taste::{build_weekly_mix, local_week_key, Taste};
+    let (day, week) = (crate::taste::today_key(), local_week_key());
+    let path = saved_mixes_path(scope);
+    let mut saved: SavedMixes = glyph_core::paths::read_json(&path).unwrap_or_default();
+    let mut changed = false;
+    if saved.day != day || saved.daily.is_empty() {
+        if !fresh.is_empty() {
+            saved.day = day;
+            saved.daily = fresh.clone();
+            changed = true;
+        }
+    } else if let Some(now_time) = fresh.iter().find(|m| m.kind == "time") {
+        // Morning, afternoon, evening, night: only this mix changes in a day.
+        match saved.daily.iter_mut().find(|m| m.kind == "time") {
+            Some(slot) if slot.id != now_time.id => {
+                *slot = now_time.clone();
+                changed = true;
+            }
+            None => {
+                saved.daily.push(now_time.clone());
+                changed = true;
+            }
+            _ => {}
+        }
+    }
+    if saved.week != week || saved.weekly.is_none() {
+        let taste = Taste::from_library(&st.library);
+        let pool: Vec<Track> = candidates.iter().chain(fresh.iter().flat_map(|m| m.tracks.iter())).cloned().collect();
+        if let Some(m) = build_weekly_mix(&st.library, &taste, &pool, &week, st.config.audio.hide_explicit) {
+            saved.week = week;
+            saved.weekly = Some(m);
+            changed = true;
+        }
+    }
+    let hide = st.config.audio.hide_explicit;
+    let lib = &st.library;
+    let keep = |t: &Track| !hidden_artist(lib, &t.artist) && !lib.taste.is_disliked_track(t) && !(hide && t.maybe_explicit());
+    let mut out: Vec<glyph_core::taste::DailyMix> = if saved.daily.is_empty() { fresh } else { saved.daily.clone() };
+    out.retain(|m| m.kind != "weekly");
+    if let Some(w) = &saved.weekly {
+        out.push(w.clone());
+    }
+    for m in &mut out {
+        m.tracks.retain(|t| keep(t));
+    }
+    out.retain(|m| m.tracks.len() >= 2);
+    st.feeds.mixes = out;
+    if changed {
+        std::thread::spawn(move || {
+            let _ = glyph_core::paths::write_json(&path, &saved);
+        });
+    }
+}
+
 fn feeds_cache_path(scope: &std::path::Path) -> std::path::PathBuf {
     scope.with_extension("feeds.json")
 }
@@ -1426,14 +1535,15 @@ pub async fn load_feeds(core: &Arc<Core>) -> Value {
                         st.feeds.recs = recs;
                         save_feeds_cache(&scope, &st.feeds.trending, &st.feeds.recs);
                     }
-                    if !resp.mixes.is_empty() {
-                        st.feeds.mixes = resp.mixes;
+                    let cand: Vec<Track> = st.feeds.recs.iter().chain(trending.iter()).cloned().collect();
+                    let fresh = if !resp.mixes.is_empty() {
+                        resp.mixes
                     } else {
                         let taste = glyph_core::taste::Taste::from_library(&st.library);
                         let hide = st.config.audio.hide_explicit;
-                        let cand: Vec<Track> = st.feeds.recs.iter().chain(trending.iter()).cloned().collect();
-                        st.feeds.mixes = glyph_core::taste::build_daily_mixes(&st.library, &taste, &cand, &date_key, hour, hide);
-                    }
+                        glyph_core::taste::build_daily_mixes(&st.library, &taste, &cand, &date_key, hour, hide)
+                    };
+                    settle_mixes(&scope, &mut st, fresh, &cand);
                     st.feeds.loading = false;
                 }
                 emit_feeds(core);
@@ -1628,7 +1738,7 @@ pub async fn load_feeds(core: &Arc<Core>) -> Value {
         }
         if taste_on {
             let hide = st.config.audio.hide_explicit;
-            st.feeds.mixes = glyph_core::taste::build_daily_mixes(
+            let fresh = glyph_core::taste::build_daily_mixes(
                 &st.library,
                 &taste,
                 &all_candidates,
@@ -1636,6 +1746,7 @@ pub async fn load_feeds(core: &Arc<Core>) -> Value {
                 hour,
                 hide,
             );
+            settle_mixes(&scope, &mut st, fresh, &all_candidates);
         } else {
             st.feeds.mixes.clear();
         }
@@ -1797,7 +1908,7 @@ pub async fn artist(core: C<'_>, name: String, quiet: Option<bool>) -> Res<Value
         core.library_changed();
     }
     let lang = core.st().config.resolved_language().to_string();
-    let cache_key = format!("v2|{}|{lang}", name.to_lowercase());
+    let cache_key = format!("v3|{}|{lang}", name.to_lowercase());
     let cached = artist_pages().get(&cache_key).filter(|(age, _)| *age < ARTIST_KEEP_S);
     if let Some((age, v)) = &cached {
         core.emit("artist", v.clone());

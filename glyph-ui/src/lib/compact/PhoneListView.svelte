@@ -21,6 +21,9 @@
   import { cachedAlbumKind } from "../pages/lists/albumMeta.svelte";
   import { phone, scrollFx } from "./cstate.svelte";
   import { REVEAL_BAR_H, REVEAL_TOP_BAR, revealHeight, revealOpacity, revealSettleScroll, revealSnapTarget } from "./list-reveal";
+  import { paletteFromColor } from "../glow";
+  import { themeColors } from "../theme";
+  import { ensureCoverPalette, ensureUrlPalette, getCoverPalette, getUrlPalette, pickMosaicPalette, rgbCss } from "./cover-palette.svelte";
 
   const readMainH = () => (typeof document !== "undefined" ? document.getElementById("main-scroll")?.clientHeight || 0 : 0);
 
@@ -57,6 +60,48 @@
     app.openCtx({ x: e.clientX, y: e.clientY, track: null, tracks: [...pickedTracks], from: { list: l, index: -1 } });
   }
   const noArt = $derived(l.kind === "liked" || l.kind === "artist_liked" || l.kind === "recent" || l.kind === "downloads");
+
+  // Top header tint derived from the playlist/album cover (custom image, single cover, or 2x2 mosaic).
+  const ownPlaylist = $derived(l.kind === "playlist" ? app.playlist(l.id) : undefined);
+  const customCover = $derived(ownPlaylist?.cover ?? null);
+  const mosaicList = $derived(l.kind === "playlist" || (l.kind === "album" && l.artist.startsWith("@")));
+  const coverTracks = $derived.by(() => {
+    if (noArt || customCover) return [] as Track[];
+    if (l.kind === "album" && !mosaicList) {
+      const first = l.cover ?? tracks[0];
+      return first ? [first] : [];
+    }
+    return tracks.slice(0, 4);
+  });
+  $effect(() => {
+    if (noArt) return;
+    if (customCover) {
+      ensureUrlPalette(customCover, lKey);
+      return;
+    }
+    for (const tr of coverTracks) ensureCoverPalette(tr);
+  });
+  const accentPal = $derived(paletteFromColor(themeColors(app.config?.visuals.theme ?? "glyph").accent));
+  const headPal = $derived.by(() => {
+    // No cover (Liked songs, Downloads, Recent, an empty playlist): tint
+    // from the theme accent, like their tiles.
+    if (noArt) return accentPal;
+    if (customCover) return getUrlPalette(customCover);
+    if (!coverTracks.length) return accentPal;
+    if (coverTracks.length === 1) return getCoverPalette(coverTracks[0]);
+    return pickMosaicPalette(coverTracks.map((tr) => getCoverPalette(tr)));
+  });
+  const headTint = $derived.by(() => {
+    if (!headPal) return "";
+    const dark = rgbCss(headPal[0]);
+    const mid = rgbCss(headPal[1]);
+    // No big cover: the glow sits higher, behind the title.
+    const cy = noArt ? (revealH > 0 ? 30 : 18) : revealH > 0 ? 48 : 38;
+    return [
+      `radial-gradient(ellipse 105% 58% at 50% ${cy}%, rgba(${mid}, .46) 0%, rgba(${dark}, .26) 50%, transparent 82%)`,
+      `linear-gradient(180deg, rgba(${dark}, .62) 0%, rgba(${dark}, .52) 48%, rgba(${dark}, .24) 76%, transparent 100%)`,
+    ].join(", ");
+  });
 
   // Pull-to-reveal search + sort bar above the resting threshold.
   const hasRevealBar = $derived(!pickMode && !albumLoading && (tracks.length > 0 || q.length > 0));
@@ -298,6 +343,13 @@
   bind:clientWidth={w}
   style:min-height={revealH > 0 ? `${Math.max(0, Math.ceil(mainH) - tailOffset + revealH + 1)}px` : undefined}
 >
+  <div
+    class="head-bg"
+    class:on={!!headTint}
+    aria-hidden="true"
+    style:height="calc(var(--safe-top, env(safe-area-inset-top, 0px)) + {revealH + (noArt ? 300 : Math.round(art) + 210)}px)"
+    style:background={headTint || undefined}
+  ></div>
   {#if hasRevealBar}
     <div
       class="reveal-slot"
@@ -468,8 +520,10 @@
 
 <style>
   /* Starts under the status bar (the bar above is see-through until scrolled). */
-  .lv { display: flex; flex-direction: column; gap: 8px; padding-top: var(--safe-top, env(safe-area-inset-top)); overflow-anchor: none; }
-  .reveal-slot { flex: none; margin-bottom: -8px; display: flex; align-items: flex-end; }
+  .lv { position: relative; display: flex; flex-direction: column; gap: 8px; padding-top: var(--safe-top, env(safe-area-inset-top)); overflow-anchor: none; }
+  .head-bg { position: absolute; top: 0; left: 0; right: 0; z-index: 0; pointer-events: none; opacity: 0; transition: opacity .35s ease-out; }
+  .head-bg.on { opacity: 1; }
+  .reveal-slot { position: relative; z-index: 1; flex: none; margin-bottom: -8px; display: flex; align-items: flex-end; }
   .reveal-bar { width: 100%; height: 56px; padding: 4px 16px 16px; display: flex; align-items: center; gap: 8px; transition: opacity .08s linear; }
   .msearch {
     flex: 1; min-width: 0; height: 36px; padding: 0 8px 0 11px; border-radius: 10px;
@@ -489,7 +543,7 @@
   }
   .msort:active { background: rgba(255, 255, 255, .14); }
   .msort.on { color: var(--accent); background: rgba(var(--accent-rgb), .14); }
-  .head { display: flex; flex-direction: column; gap: 4px; padding: 0 16px; }
+  .head { position: relative; z-index: 1; display: flex; flex-direction: column; gap: 4px; padding: 0 16px; }
   .head.no-art { padding-top: 56px; }
   .trow { display: flex; align-items: center; gap: 12px; }
   .tw { flex: 1; min-width: 0; display: flex; flex-direction: column; }
@@ -512,7 +566,7 @@
   .n { font-size: 13px; color: var(--dim); }
   .link:hover { color: var(--text); text-decoration: underline; }
   .acts { margin-top: 8px; display: flex; align-items: center; gap: 4px; }
-  .dl-act { flex: none; width: 40px; height: 40px; display: grid; place-items: center; border-radius: 50%; transition: background-color .12s; }
+  .dl-act { flex: none; width: 40px; height: 40px; display: grid; place-items: center; border-radius: 10px; transition: background-color .12s; }
   .dl-act:active { background: rgba(255, 255, 255, .08); }
   .play { flex: none; width: 52px; height: 52px; border-radius: 50%; background: var(--accent); display: grid; place-items: center; }
   /* Stays under the top bar while the rows scroll. */
@@ -530,14 +584,14 @@
   .pa:disabled { opacity: .35; }
   .pa.danger { color: var(--danger); }
   .pick-room { height: 78px; }
-  .pk { flex: none; height: 40px; padding: 0 12px; display: inline-flex; align-items: center; gap: 6px; border-radius: 20px; font-size: 14px; font-weight: 500; color: rgba(255, 255, 255, .85); }
+  .pk { flex: none; height: 40px; padding: 0 12px; display: inline-flex; align-items: center; gap: 6px; border-radius: 10px; font-size: 14px; font-weight: 500; color: rgba(255, 255, 255, .85); }
   .pk:active { background: rgba(255, 255, 255, .08); }
   .pick-more { padding: 8px 16px 2px; display: flex; flex-wrap: wrap; gap: 8px; }
-  .chip { height: 36px; padding: 0 12px 0 10px; display: inline-flex; align-items: center; gap: 6px; border-radius: 18px; font-size: 13.5px; color: rgba(255, 255, 255, .8); background: rgba(255, 255, 255, .07); }
+  .chip { height: 36px; padding: 0 12px 0 10px; display: inline-flex; align-items: center; gap: 6px; border-radius: 8px; font-size: 13.5px; color: rgba(255, 255, 255, .8); background: rgba(255, 255, 255, .07); }
   .chip:active { background: rgba(255, 255, 255, .13); }
-  .empty { margin: 0; padding: 8px 16px 0; font-size: 14px; color: var(--dim); }
-  .fempty { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; padding: 4px 16px 0; }
+  .empty { position: relative; z-index: 1; margin: 0; padding: 8px 16px 0; font-size: 14px; color: var(--dim); }
+  .fempty { position: relative; z-index: 1; display: flex; flex-direction: column; align-items: flex-start; gap: 10px; padding: 4px 16px 0; }
   .fempty .empty { padding: 0; }
-  .rows { padding: 0 16px; }
+  .rows { position: relative; z-index: 1; padding: 0 16px; }
   .rows :global(.row) { height: 60px; }
 </style>

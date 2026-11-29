@@ -1579,6 +1579,23 @@ impl Backend {
         self.spawn(async move {
             static SLOTS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(4);
             let _permit = SLOTS.acquire().await?;
+            // Prefer the server's curated artist portrait (Spotify -> real Deezer ->
+            // SoundCloud -> Audius -> YouTube), which filters out fake Deezer album covers.
+            if let Some(srv) = inner.server.as_ref() {
+                if let Ok(resp) = srv.artists_meta(std::slice::from_ref(&name)).await {
+                    if let Some(item) = resp.items.into_iter().next() {
+                        if let Some(u) = item.photo {
+                            if let Ok(path) = artist::fetch_photo_url(&inner.http, &u, Some(srv)).await {
+                                return Ok(Some(path));
+                            }
+                        }
+                        // Server resolved the artist and confirmed no real portrait exists;
+                        // check Wikipedia/full artist info cache before giving up.
+                        let fallback = artist::lookup_via(&inner.http, &name, &lang, Some(srv)).await?.and_then(|i| i.image);
+                        return Ok(fallback);
+                    }
+                }
+            }
             let catalog = artist::portrait(&inner.http, &name).await;
             if matches!(&catalog, Ok(Some(_))) { return catalog; }
             let fallback = artist::lookup_via(&inner.http, &name, &lang, inner.server.as_ref()).await?.and_then(|i| i.image);

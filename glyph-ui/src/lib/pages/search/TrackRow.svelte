@@ -109,7 +109,7 @@
   .row:hover .acts, .row.menu .acts { opacity: 1; }
   .kind-txt { flex: none; }
   .m-acts { flex: none; display: flex; align-items: center; gap: 2px; }
-  .mb { flex: none; width: 38px; height: 38px; display: grid; place-items: center; border-radius: 50%; }
+  .mb { flex: none; width: 38px; height: 38px; display: grid; place-items: center; border-radius: 8px; }
   .mb:active { background: rgba(255, 255, 255, .08); }
   :global(html.compact) .row { gap: 12px; padding: 6px 4px; }
   .du { flex: none; width: 44px; font-size: var(--sm); color: var(--faint); }

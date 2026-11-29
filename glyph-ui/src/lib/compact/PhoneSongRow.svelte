@@ -84,7 +84,7 @@
     transition: background-color .16s ease-out, color .16s ease-out;
   }
   .under.armed { background: var(--accent); color: #0d0d0d; }
-  .u-ic { width: 38px; height: 38px; border-radius: 50%; display: grid; place-items: center; transition: transform .18s var(--ease); }
+  .u-ic { width: 38px; height: 38px; border-radius: 8px; display: grid; place-items: center; transition: transform .18s var(--ease); }
   .u-ic.pop { transform: scale(1.18); }
   .row { position: relative; height: 56px; display: flex; align-items: center; gap: 12px; touch-action: pan-y; background: transparent; border-radius: 10px; transition: background-color .12s var(--ease), transform .16s var(--ease); }
   .row.swiping { transition: background-color .12s ease-out; background: #141416; }
@@ -100,6 +100,6 @@
   .t { font-size: 15px; color: var(--text); min-width: 0; }
   .t.on { color: var(--accent); }
   .a { display: flex; align-items: center; gap: 5px; min-width: 0; font-size: 12.5px; color: var(--dim); }
-  .b { flex: none; width: 40px; height: 40px; display: grid; place-items: center; border-radius: 50%; }
+  .b { flex: none; width: 40px; height: 40px; display: grid; place-items: center; border-radius: 10px; }
   .b:active { background: rgba(255, 255, 255, .08); }
 </style>

@@ -62,7 +62,7 @@
   :global(html.compact) h2 { font-size: 20px; font-weight: 700; }
   :global(html.compact) p { font-size: 15px; }
   :global(html.compact) .btns { align-self: stretch; flex-direction: column; gap: 10px; margin-top: 18px; }
-  :global(html.compact) .btns :global(.btn) { width: 100%; height: 50px; justify-content: center; border-radius: 25px; font-size: 15px; }
+  :global(html.compact) .btns :global(.btn) { width: 100%; height: 50px; justify-content: center; border-radius: 12px; font-size: 15px; }
   :global(html.compact) .tog { margin-top: 10px; min-height: 40px; }
   :global(html.compact) pre { max-height: 40vh; }
 </style>

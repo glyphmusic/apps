@@ -171,6 +171,8 @@
       };
     });
   }
+  /** Phone: the genre list shows 6 until opened. */
+  let allGenres = $state(false);
   const intentMode = $derived(profile?.intent?.mode ?? "balanced");
   const empty = $derived(
     !!profile &&
@@ -185,26 +187,35 @@
 <div class="pg">
   <BackPill />
 
+  <!-- Header: title + Easy / Advanced on the left, actions on the right.
+       Phone: the switch fills the row, the actions sit under it (a label only
+       on the main one). Where the data is kept (local / server) is shown in
+       the footer, next to its switch. -->
   <div class="head">
     <div class="hl">
       {#if !app.compact}<SectionTitle heading title={t("taste.title")} />{/if}
       {#if tasteEnabled}
-        <Segmented value={view} options={viewOptions} onpick={setView} />
+        <div class="segw"><Segmented value={view} options={viewOptions} onpick={setView} fill={app.compact} /></div>
       {/if}
-      {#if profile && view === "advanced"}
-        <button type="button" class="mode-pill" class:hybrid={isServerMode} onclick={toggleLocalOptOut}>
-          <Icon name={isServerMode ? "globe" : profile.mode === "off" ? "eye-off" : "lock"} size={12} color={isServerMode ? "var(--accent)" : "var(--dim)"} />
-          <span>{modeLabel}</span>
-        </button>
+      {#if app.compact}
+        <Button kind="round" icon="settings" title={t("nav.settings")} onclick={() => app.openSettings("playback")} />
       {/if}
     </div>
-    <div class="hacts">
-      {#if tasteEnabled && view === "advanced"}
-        <Button icon="sparkles" kind="primary" onclick={() => (app.tastePickerOpen = true)}>{t("taste.tune")}</Button>
-        <Button icon="refresh-cw" disabled={refreshing} onclick={refresh}>{t("taste.refresh")}</Button>
-      {/if}
-      <Button icon="settings" onclick={() => app.openSettings("playback")}>{t("nav.settings")}</Button>
-    </div>
+    {#if !app.compact || (tasteEnabled && view === "advanced")}
+      <div class="hacts">
+        {#if tasteEnabled && view === "advanced"}
+          <Button icon="sparkles" kind="primary" class="tune" onclick={() => (app.tastePickerOpen = true)}>{t("taste.tune")}</Button>
+          {#if app.compact}
+            <Button kind="round" icon="refresh-cw" title={t("taste.refresh")} disabled={refreshing} onclick={refresh} />
+          {:else}
+            <Button icon="refresh-cw" disabled={refreshing} onclick={refresh}>{t("taste.refresh")}</Button>
+          {/if}
+        {/if}
+        {#if !app.compact}
+          <Button icon="settings" onclick={() => app.openSettings("playback")}>{t("nav.settings")}</Button>
+        {/if}
+      </div>
+    {/if}
   </div>
 
   {#if !tasteEnabled}
@@ -299,7 +310,7 @@
                 {#if !profile.top_genres.length}
                   <div class="muted">{t("taste.genres.empty")}</div>
                 {:else}
-                  {#each profile.top_genres as g, i (g.name)}
+                  {#each app.compact && !allGenres ? profile.top_genres.slice(0, 6) : profile.top_genres as g, i (g.name)}
                     <div class="grow">
                       <span class="gn trunc">{g.name}</span>
                       <span class="track"><span class="fill" style:width="{Math.max(8, g.score * 100)}%" style:animation-delay="{i * 25}ms"></span></span>
@@ -314,6 +325,12 @@
                       </div>
                     </div>
                   {/each}
+                  {#if app.compact && profile.top_genres.length > 6}
+                    <button type="button" class="more" onclick={() => (allGenres = !allGenres)}>
+                      <span>{t(allGenres ? "artist.show_less" : "artist.show_more_n")}</span>
+                      <Icon name={allGenres ? "chevron-up" : "chevron-down"} size={14} color="var(--dim)" />
+                    </button>
+                  {/if}
                 {/if}
               </div>
             </section>
@@ -407,7 +424,7 @@
                 {:else}
                   {#each profile.liked_artists.slice(0, 10) as a, i (a.name)}
                     <button type="button" class="arow" onclick={() => app.openArtistPage(a.name)}>
-                      <ArtistAvatar name={a.name} size={32} />
+                      <ArtistAvatar name={a.name} size={app.compact ? 40 : 32} />
                       <span class="atx">
                         <span class="an"><ArtistName name={a.name} badge={13} /></span>
                         {#if a.genres.length || a.reasons.length}
@@ -431,7 +448,7 @@
                 {:else}
                   {#each profile.disliked_artists as d (d.name)}
                     <div class="drow">
-                      <ArtistAvatar name={d.name} size={30} />
+                      <ArtistAvatar name={d.name} size={app.compact ? 40 : 30} />
                       <span class="atx">
                         <span class="an"><ArtistName name={d.name} badge={13} /></span>
                         <span class="ameta trunc">
@@ -448,7 +465,7 @@
 
                   {#each profile.disliked_tracks.slice(0, 8) as tr (trackKey(tr))}
                     <div class="drow">
-                      <Cover track={tr} size={30} radius={6} />
+                      <Cover track={tr} size={app.compact ? 40 : 30} radius={6} />
                       <span class="atx">
                         <span class="an trunc">{tr.title}</span>
                         <span class="ameta trunc">{tr.artist}</span>
@@ -492,7 +509,7 @@
                 <div class="muted">{t("taste.collab.empty")}</div>
               </div>
             {:else}
-              <div class="cgrid">
+              <div class="cgrid" class:card={app.compact} class:list={app.compact}>
                 {#each profile.collab_recs.slice(0, 8) as rec (rec.artist)}
                   <button type="button" class="ccard" onclick={() => app.openArtistPage(rec.artist)}>
                     <ArtistAvatar name={rec.artist} size={40} />
@@ -510,13 +527,24 @@
             {/if}
           </section>
 
-          <div class="footer">
-            <div class="note">{t(serverCollab ? "taste.note.server" : "taste.note.local")}</div>
+          <!-- Where the data lives + switch + reset: one card, the actions as rows. -->
+          <div class="card footer">
+            <div class="note">
+              <span class="mode" class:hybrid={isServerMode}>
+                <Icon name={isServerMode ? "globe" : profile.mode === "off" ? "eye-off" : "lock"} size={12} color={isServerMode ? "var(--accent)" : "var(--dim)"} />
+                <span>{modeLabel}</span>
+              </span>
+              <span class="nt">{t(serverCollab ? "taste.note.server" : "taste.note.local")}</span>
+            </div>
             <div class="factions">
-              <Button kind="text" onclick={toggleLocalOptOut}>
-                {t(serverCollab ? "taste.switch_local" : "taste.switch_server")}
-              </Button>
-              <Button kind="text" onclick={confirmReset}>{t("taste.reset.button")}</Button>
+              <button type="button" class="frow" onclick={toggleLocalOptOut}>
+                <Icon name={serverCollab ? "lock" : "globe"} size={16} color="var(--dim)" />
+                <span>{t(serverCollab ? "taste.switch_local" : "taste.switch_server")}</span>
+              </button>
+              <button type="button" class="frow danger" onclick={confirmReset}>
+                <Icon name="rotate-ccw" size={16} color="var(--danger)" />
+                <span>{t("taste.reset.button")}</span>
+              </button>
             </div>
           </div>
         </div>
@@ -530,23 +558,23 @@
   .head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; }
   .hl { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
   .hacts { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-  .mode-pill {
-    height: 26px;
-    padding: 0 11px;
-    border-radius: 999px;
+  .mode {
+    height: 24px;
+    padding: 0 9px;
+    border-radius: 6px;
     background: rgba(255, 255, 255, .07);
     color: var(--dim);
-    font-size: 12px;
+    font-size: 11.5px;
     font-weight: 500;
     display: inline-flex;
     align-items: center;
     gap: 6px;
-    transition: background-color .14s ease-out, color .14s ease-out;
+    vertical-align: middle;
   }
-  .mode-pill:hover { background: rgba(255, 255, 255, .12); color: var(--text); }
-  .mode-pill.hybrid { background: color-mix(in srgb, var(--accent) 16%, rgba(255, 255, 255, .05)); color: var(--text); }
+  .mode.hybrid { background: color-mix(in srgb, var(--accent) 16%, rgba(255, 255, 255, .05)); color: var(--text); }
   .off { display: flex; flex-direction: column; align-items: flex-start; gap: 14px; }
-  .tiles { display: flex; flex-wrap: wrap; gap: 10px; }
+  .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 10px; }
+  .tiles > :global(*) { min-width: 0; }
   .sk { flex: 1; min-width: 150px; }
   .two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
   :global(html.compact) .two { grid-template-columns: minmax(0, 1fr); }
@@ -575,7 +603,7 @@
   .mpill {
     height: 32px;
     padding: 0 12px;
-    border-radius: 999px;
+    border-radius: 6px;
     background: color-mix(in srgb, var(--accent) calc(12% + var(--k, 0.5) * 24%), rgba(255, 255, 255, .05));
     color: var(--text);
     font-size: 13px;
@@ -628,7 +656,7 @@
   .avchip {
     height: 26px;
     padding: 0 9px;
-    border-radius: 999px;
+    border-radius: 6px;
     background: rgba(255, 255, 255, .06);
     color: var(--dim);
     font-size: 12px;
@@ -654,9 +682,15 @@
     transition: background-color .14s ease-out;
   }
   .ccard:hover { background: var(--card-hover); }
-  .footer { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; padding-top: 4px; }
-  .factions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-  .note { font-size: var(--xs); color: var(--faint); flex: 1; min-width: 240px; }
+  .footer { display: flex; flex-direction: column; gap: 10px; padding: 14px 16px 8px; }
+  .note { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; font-size: var(--xs); line-height: 1.5; color: var(--dim); }
+  .factions { display: flex; flex-wrap: wrap; gap: 2px 8px; margin: 0 -8px; }
+  .frow { height: 36px; padding: 0 8px; border-radius: 8px; display: inline-flex; align-items: center; gap: 10px; font-size: var(--sm); color: var(--text); transition: background-color .12s ease-out; }
+  .frow:hover { background: rgba(255, 255, 255, .06); }
+  .frow.danger { color: var(--danger); }
+  .more { height: 36px; margin-top: 2px; border-radius: 8px; display: flex; align-items: center; justify-content: center; gap: 6px; font-size: var(--sm); color: var(--dim); }
+  .more:active { background: rgba(255, 255, 255, .05); }
+  .meter .track { flex: none; }
   .intent-card {
     padding: 14px 16px;
     display: flex;
@@ -670,7 +704,7 @@
   .intent-pill {
     height: 24px;
     padding: 0 10px;
-    border-radius: 999px;
+    border-radius: 6px;
     background: color-mix(in srgb, var(--accent) 20%, rgba(255, 255, 255, .05));
     color: var(--text);
     font-size: 12px;
@@ -681,7 +715,7 @@
   .intent-pivot {
     height: 22px;
     padding: 0 8px;
-    border-radius: 999px;
+    border-radius: 6px;
     background: rgba(255, 255, 255, .08);
     color: var(--dim);
     font-size: 11px;
@@ -693,7 +727,7 @@
   .itag {
     height: 24px;
     padding: 0 9px;
-    border-radius: 999px;
+    border-radius: 6px;
     background: rgba(255, 255, 255, .06);
     color: var(--dim);
     font-size: 11.5px;
@@ -703,10 +737,49 @@
   .intent-meters { display: flex; flex-direction: column; gap: 10px; width: 210px; flex: none; }
   .meter { display: flex; flex-direction: column; gap: 5px; }
   .mlbl { display: flex; justify-content: space-between; font-size: var(--xs); color: var(--dim); }
-  .eras { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; padding-top: 6px; border-top: 1px solid rgba(255, 255, 255, .06); }
+  .eras { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; padding-top: 4px; }
   .eralbl { font-size: var(--xs); color: var(--faint); margin-right: 4px; }
   .dayg { display: flex; flex-direction: column; gap: 6px; margin-top: 14px; }
   .dayrow { display: flex; gap: 10px; font-size: var(--sm); min-width: 0; }
   .daylbl { width: 84px; flex: none; color: var(--dim); }
   .daygs { color: var(--text); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+  /* Hover lifts only where there is a mouse. */
+  @media (hover: none) {
+    .mpill:hover { transform: none; }
+  }
+
+  /* Phone: one column, the switch across the width, bigger touch targets. */
+  :global(html.compact) .pg { gap: 20px; padding-bottom: 24px; }
+  :global(html.compact) .body { gap: 20px; }
+  :global(html.compact) .head { flex-direction: column; align-items: stretch; gap: 8px; }
+  :global(html.compact) .hl { flex-wrap: nowrap; gap: 8px; }
+  :global(html.compact) .segw { flex: 1; min-width: 0; }
+  :global(html.compact) .hacts { flex-wrap: nowrap; }
+  :global(html.compact) .hacts :global(.tune) { flex: 1; height: 36px; }
+  :global(html.compact) .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  :global(html.compact) .tiles :global(.tile) { padding: 14px; }
+  :global(html.compact) .tiles :global(.tile .v) { font-size: 22px; }
+  :global(html.compact) .off { align-items: stretch; }
+  :global(html.compact) .intent-meters { width: 100%; }
+  :global(html.compact) .intent-main { min-width: 0; }
+  :global(html.compact) .list { padding: 6px; }
+  :global(html.compact) .grow { height: 44px; gap: 8px; }
+  :global(html.compact) .gn { width: 96px; }
+  :global(html.compact) .fbb { width: 36px; height: 36px; border-radius: 8px; }
+  :global(html.compact) .fbb:active, :global(html.compact) .undo:active { background: rgba(255, 255, 255, .09); }
+  :global(html.compact) .arow, :global(html.compact) .drow { height: 56px; }
+  :global(html.compact) .arow:active { background: rgba(255, 255, 255, .05); }
+  :global(html.compact) .mini-track { display: none; }
+  :global(html.compact) .undo { width: 36px; height: 36px; border-radius: 8px; }
+  :global(html.compact) .mpill, :global(html.compact) .vpill { height: 36px; }
+  :global(html.compact) .avchip { height: 32px; }
+  :global(html.compact) .daylbl { width: 72px; }
+  :global(html.compact) .cgrid { display: flex; gap: 2px; }
+  :global(html.compact) .ccard { height: 56px; padding: 0 8px; border-radius: 8px; background: none; }
+  :global(html.compact) .ccard:active { background: rgba(255, 255, 255, .05); }
+  :global(html.compact) .collab-off :global(.btn) { width: 100%; }
+  :global(html.compact) .factions { flex-direction: column; }
+  :global(html.compact) .frow { height: 48px; width: 100%; }
+  :global(html.compact) .frow:active { background: rgba(255, 255, 255, .05); }
 </style>

@@ -90,7 +90,7 @@ export async function fetchInitialSnapshot(api: Backend): Promise<Snapshot> {
 }
 
 // ---- artist photos (sidebar, tiles), kept across restarts ----
-const PHOTO_CACHE_KEY = "glyph.artist-photos.v1";
+const PHOTO_CACHE_KEY = "glyph.artist-photos.v2";
 
 export function loadArtistPhotos(): Record<string, string | null> {
   try {

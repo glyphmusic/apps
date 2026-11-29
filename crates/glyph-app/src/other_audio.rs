@@ -8,8 +8,9 @@
 //! - Glyph only pauses when the other sound *starts* while Glyph plays.
 //!   Pressing play in Glyph while a video runs is not undone.
 //! - It plays on when the other sound is really over, but only when that is
-//!   sure (Android handed the sound back, or the other player was seen and
-//!   then stopped). Never after a music app (Spotify, YouTube Music, ...),
+//!   sure (Android handed the sound back after a short sound). After a video
+//!   or a music app Android keeps the sound, so Glyph stays paused. Never
+//!   after a music app (Spotify, YouTube Music, ...),
 //!   never after [`RESUME_LIMIT`] (a long video: Glyph stays paused for
 //!   good), and not when the user pressed play meanwhile.
 

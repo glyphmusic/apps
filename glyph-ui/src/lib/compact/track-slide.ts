@@ -75,3 +75,42 @@ export function inferTrackSlideDir(
 
   return 0;
 }
+
+export interface CarouselSlide {
+  id: string;
+  pos: -1 | 0 | 1;
+  track: Track;
+}
+
+/**
+ * Builds keyed slide entries for a 3-slot track carousel (prev, cur, next).
+ * Keying by track identity lets Svelte keep the incoming slide's exact DOM
+ * node & decoded <img> at center when the swipe finishes and the strip resets
+ * to translateX(0), eliminating any 1-frame flash of the previous cover.
+ * When repeat-all puts the same track in multiple slots, the off-target slot
+ * gets a suffix so keys stay unique while the incoming slot still matches `cur`.
+ */
+export function carouselSlides(
+  prev: Track | null,
+  cur: Track,
+  next: Track | null,
+  offset: number,
+): CarouselSlide[] {
+  const curKey = trackKey(cur);
+  const prevKey = prev ? trackKey(prev) : null;
+  const nextKey = next ? trackKey(next) : null;
+  const out: CarouselSlide[] = [];
+
+  // Prioritize the incoming side's plain key so it matches `curKey` after handoff.
+  const samePrevNext = prevKey !== null && prevKey === nextKey;
+  if (prev && prevKey !== null) {
+    const collide = prevKey === curKey || (samePrevNext && offset <= 0);
+    out.push({ id: collide ? `${prevKey}:prev` : prevKey, pos: -1, track: prev });
+  }
+  out.push({ id: curKey, pos: 0, track: cur });
+  if (next && nextKey !== null) {
+    const collide = nextKey === curKey || (samePrevNext && offset > 0);
+    out.push({ id: collide ? `${nextKey}:next` : nextKey, pos: 1, track: next });
+  }
+  return out;
+}

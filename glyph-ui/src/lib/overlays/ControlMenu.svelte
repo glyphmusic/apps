@@ -45,6 +45,7 @@
       case "repeat": return t("tip.repeat");
       case "shuffle": return t("tip.shuffle");
       case "volume": return t("tip.volume-2");
+      case "create": return t("library.create");
       default: return "";
     }
   });
@@ -143,6 +144,12 @@
         out.push({ kind: "sep" });
         const muted = app.volume <= 0.001;
         plain(muted ? "volume-2" : "volume-x", t(muted ? "ctl.unmute" : "ctl.mute"), () => app.toggleMute());
+        break;
+      }
+      case "create": {
+        // Library + button (phone): a new playlist or a new folder.
+        plain("list-music", t("library.playlist.new"), () => (app.nameDialog = { tracks: [] }));
+        plain("folder-plus", t("library.folder.new"), () => app.newFolder());
         break;
       }
       case "account": {

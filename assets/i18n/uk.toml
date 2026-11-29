@@ -2204,6 +2204,7 @@
 "taste.rate.good" = "Подобається"
 "taste.rate.bad" = "Не моє"
 "taste.rate.skip" = "Далі"
+"taste.rate.unplayable" = "Цей трек не відтворюється, вмикаю наступний"
 "taste.rate.count" = "Оцінено: {n}"
 "taste.rate.done.title" = "Поки що це все"
 "taste.rate.done.sub" = "Завантаж нові пісні або зазирни пізніше."
@@ -2326,6 +2327,7 @@
 "taste.mix.daily_pill" = "Щоденний мікс"
 "taste.mix.intent_pill" = "Під настрій"
 "taste.mix.time_pill" = "Саме зараз"
+"taste.mix.weekly_pill" = "Цього тижня"
 "taste.mix.discovery_pill" = "Відкриття"
 "taste.mix.save_playlist" = "Зберегти як плейлист"
 "taste.mix.saved_playlist" = "Мікс збережено як плейлист"
@@ -2368,6 +2370,8 @@
 
 # Library folders
 "library.folder.new" = "Нова папка"
+"library.search" = "Пошук у медіатеці"
+"library.create" = "Створити"
 "library.folder.rename" = "Перейменувати папку"
 "library.folder.delete" = "Видалити папку"
 "library.folder.delete.title" = "Видалити папку?"
