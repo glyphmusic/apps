@@ -21,6 +21,7 @@
   import { t } from "../../i18n.svelte";
   import { fmtMs } from "../../fmt";
   import { primaryArtist, rating, trackKey, type ListKey, type Track } from "../../api/types";
+  import { isUnavailable, checkUnavailable } from "../../unavailable.svelte";
   let {
     tracks, index, kind = "section", from = null, context, lyric = null, chip,
   }: {
@@ -32,6 +33,8 @@
   const playing = $derived(app.isCurrent(tr));
   const liked = $derived(app.isLiked(tr));
   const blocked = $derived(!app.allowed(tr));
+  const unavailable = $derived(!app.isDownloaded(tr) && isUnavailable(tr));
+  $effect(() => { checkUnavailable(tr); });
   const selId = $derived(lyric != null ? -(index + 1) : index);
   const selected = $derived(app.selectedRow === selId);
   const reveal = $derived(kind === "search" ? `search:${key}` : undefined);
@@ -49,7 +52,7 @@
   const stop = (f: () => void) => (e: MouseEvent) => { e.stopPropagation(); f(); };
 </script>
 
-<div class="row" class:lyrics={!!lyric} class:off={blocked} class:sel={selected} class:menu={app.ctx?.track === tr} data-nav-row={selId} onclick={play} oncontextmenu={menu} onkeydown={(e) => e.key === "Enter" && play()} role="row" tabindex="-1">
+<div class="row" class:lyrics={!!lyric} class:off={blocked || unavailable} class:sel={selected} class:menu={app.ctx?.track === tr} title={unavailable && !blocked ? t("tip.track_unavailable") : undefined} data-nav-row={selId} onclick={play} oncontextmenu={menu} onkeydown={(e) => e.key === "Enter" && play()} role="row" tabindex="-1">
   <Cover track={tr} size={44} radius={6} />
   <div class="tx">
     <div class="tl" class:on={playing}>

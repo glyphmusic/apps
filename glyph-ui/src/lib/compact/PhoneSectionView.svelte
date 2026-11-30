@@ -11,6 +11,14 @@
   import IconAction from "./IconAction.svelte";
   import PhoneSongRow from "./PhoneSongRow.svelte";
   import { app } from "../state.svelte";
+  import {
+    clearPlaylistScroll,
+    playlistScroll,
+    scrollVirtualRowToCenter,
+    triggerPlayingFlash,
+    virtualRowMarkerRatio,
+  } from "../state/list-nav.svelte";
+  import { fx } from "../ui.svelte";
   import { onWeb } from "../web";
   import { backend } from "../api/backend";
   import { cornerPx } from "../corners";
@@ -21,6 +29,7 @@
   import { ensureCoverPalette, getCoverPalette, pickMosaicPalette, rgbCss } from "./cover-palette.svelte";
 
   let w = $state(390);
+  let listEl: HTMLDivElement | undefined = $state();
   const section = $derived(app.section ?? { title: "", icon: "music-2", tracks: [] as Track[] });
   const tracks = $derived(section.tracks);
   const art = $derived(Math.min(280, Math.max(140, w * 0.62)));
@@ -95,6 +104,42 @@
   const here = $derived.by(() => {
     const c = app.currentKey;
     return !!c && tracks.some((x) => trackKey(x) === c) && (app.queue.context == null || app.queue.context === section.title);
+  });
+  const playingIdx = $derived.by(() => {
+    const ck = app.currentKey;
+    return ck ? tracks.findIndex((x) => trackKey(x) === ck) : -1;
+  });
+  const hasPlayingInList = $derived(playingIdx >= 0);
+
+  function scrollToPlaying() {
+    const ck = app.currentKey;
+    if (!ck || playingIdx < 0) return;
+    scrollVirtualRowToCenter(listEl, playingIdx, 60, {
+      topInset: 68,
+      bottomInset: phone.bottomH + 24,
+      smooth: !fx.reduce && !fx.still,
+    });
+    triggerPlayingFlash(ck);
+  }
+
+  $effect(() => {
+    void [hasPlayingInList, playingIdx, tracks.length, w];
+    const syncMarker = () => {
+      playlistScroll.hasPlaying = hasPlayingInList;
+      playlistScroll.jump = hasPlayingInList ? scrollToPlaying : null;
+      playlistScroll.marker = playingIdx >= 0 ? virtualRowMarkerRatio(listEl, playingIdx, 60) : null;
+    };
+    syncMarker();
+    const raf = requestAnimationFrame(syncMarker);
+    const sc = document.getElementById("main-scroll");
+    const ro = sc && typeof ResizeObserver !== "undefined" ? new ResizeObserver(syncMarker) : null;
+    if (sc && ro) ro.observe(sc);
+    if (listEl && ro) ro.observe(listEl);
+    return () => {
+      cancelAnimationFrame(raf);
+      ro?.disconnect();
+      clearPlaylistScroll();
+    };
   });
   const dl = $derived(downloadsView(tracks));
   async function play() {
@@ -178,7 +223,7 @@
     </div>
   </div>
 
-  <div class="rows">
+  <div class="rows" bind:this={listEl}>
     <VirtualRows count={tracks.length} pitch={60} overscan={12}>
       {#snippet row(i)}
         <PhoneSongRow {tracks} index={i} context={section.title} />

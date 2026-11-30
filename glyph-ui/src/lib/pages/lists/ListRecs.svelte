@@ -11,6 +11,7 @@
   import { backend } from "../../api/backend";
   import { t } from "../../i18n.svelte";
   import { rating, trackKey, type Track } from "../../api/types";
+  import { isUnavailable, checkUnavailable } from "../../unavailable.svelte";
   import type { PlaylistX } from "./actions";
 
   let {
@@ -54,6 +55,7 @@
   const recTracks = $derived(rawRecs.filter((x) => !haveKeys.has(trackKey(x))).slice(0, 6));
   function addRec(tr: Track) { app.addToPlaylist(own.id, [tr]); }
   function refreshRecs() { recEpoch++; }
+  $effect(() => { for (const tr of recTracks) checkUnavailable(tr); });
 </script>
 
 <section class="recs" aria-label={t("playlist.recs.title")}>
@@ -88,7 +90,8 @@
     {#if recTracks.length}
       <div class="recs-list">
         {#each recTracks as tr, i (`${trackKey(tr)}:${i}`)}
-          <div class="rec-row" role="row" tabindex="-1" onclick={() => app.play(recTracks, i)} onkeydown={(e) => e.key === "Enter" && app.play(recTracks, i)}>
+          {@const unavail = !app.isDownloaded(tr) && isUnavailable(tr)}
+          <div class="rec-row" class:off={!app.allowed(tr) || unavail} title={unavail ? t("tip.track_unavailable") : undefined} role="row" tabindex="-1" onclick={() => app.play(recTracks, i)} onkeydown={(e) => e.key === "Enter" && app.play(recTracks, i)}>
             <Cover track={tr} size={40} radius={6} />
             <span class="rec-tx">
               <span class="rec-tl"><SongTitle rating={rating(tr)}>{tr.title}</SongTitle></span>
@@ -122,6 +125,7 @@
   .sk-tx { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 7px; }
   .recs-list { display: flex; flex-direction: column; }
   .rec-row { display: flex; align-items: center; gap: 14px; height: 56px; padding: 0 10px; border-radius: 8px; cursor: pointer; transition: background-color .12s ease-out; min-width: 0; }
+  .rec-row.off { opacity: .4; }
   .rec-row:hover { background: rgba(255, 255, 255, .05); }
   .rec-tx { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
   .rec-tl { font-size: var(--md); color: var(--text); min-width: 0; }

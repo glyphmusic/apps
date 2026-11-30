@@ -17,7 +17,7 @@
   import { backend } from "../api/backend";
   import { app } from "../state.svelte";
   import { t, tf } from "../i18n.svelte";
-  import { ink } from "../ui.svelte";
+  import { ink, setUiSuspended, suspendBackground } from "../ui.svelte";
   import { themeColors, accentTile } from "../theme";
   import type { Playlist, Profile, Track } from "../api/types";
   import Button from "../components/Button.svelte";
@@ -35,6 +35,7 @@
   import { crop, pickProfileImage, profileError } from "./profile/crop.svelte";
   import { setTab } from "../settings/settings.svelte";
   import { phone, scrollFx } from "../compact/cstate.svelte";
+  import { heroExpandBounds, heroPhotoScale, heroPullDelta, heroShouldFull } from "./artist-hero";
 
   /** What the backend sends beyond types.Profile (see api/demo/extra.ts `profile`). */
   type ProfileX = Profile & { private?: boolean; recent?: Track[] };
@@ -68,20 +69,282 @@
   });
 
   const p = $derived(page && page.handle === handle ? page : null);
-  // Phones: full-bleed banner/gradient sits behind the top bar, side-by-side
-  // avatar + handle row, and the action row underneath, fading out into the
-  // page right above the sections; scrolling zooms the banner in.
+  // Share the loaded profile's avatar with Compact.svelte's collapsed top bar.
+  $effect(() => {
+    if (p) {
+      phone.profileHandle = p.handle;
+      phone.profileAvatar = p.avatar ?? null;
+    } else {
+      phone.profileHandle = handle ?? null;
+      phone.profileAvatar = null;
+    }
+  });
+  $effect(() => () => {
+    phone.profileHandle = null;
+    phone.profileAvatar = null;
+  });
+  // Phones: full-bleed banner/gradient sits behind the top bar and avatar +
+  // handle row. Scrolling down zooms the banner in; pulling down at the top
+  // stretches it into a fullscreen banner (GPU transforms only, no reflow).
   const compact = $derived(app.compact);
   const heroZoom = $derived.by(() => {
     if (!compact || scrollFx) return undefined;
     const y = Math.min(400, Math.max(0, phone.scroll));
     return y > 0 ? `translateY(${(y * 0.3).toFixed(1)}px) scale(${(1 + y * 0.000625).toFixed(4)})` : undefined;
   });
+  const HERO_ANIM_MS = 380;
+  let pulling = $state(false);
+  let heroAnim = $state(false);
+  let full = $state(false);
+  let heroEl: HTMLElement | undefined = $state();
+  let stageEl: HTMLDivElement | undefined = $state();
+  let photoScaleEl: HTMLDivElement | undefined = $state();
+  let bodyEl: HTMLDivElement | undefined = $state();
+  let heroBaseH = 0;
+  let heroFullH = 0;
+  let heroMaxDelta = 0;
+  let currentDelta = 0;
+  let animTimer = 0;
+  let suppressClickUntil = 0;
+
+  function measureHeroBounds() {
+    if (!compact || !heroEl) return;
+    const sc = heroEl.closest<HTMLElement>(".main");
+    const b = heroExpandBounds(heroEl.offsetHeight, sc?.clientHeight ?? innerHeight, phone.bottomH);
+    heroBaseH = b.baseH;
+    heroFullH = b.fullH;
+    heroMaxDelta = b.maxDelta;
+    if (b.fullH > 0) heroEl.style.setProperty("--hero-full-h", `${b.fullH}px`);
+  }
+
+  function setHeroNoTransition(noTrans: boolean) {
+    const v = noTrans ? "none" : "";
+    if (stageEl) stageEl.style.transition = v;
+    if (photoScaleEl) photoScaleEl.style.transition = v;
+    if (bodyEl) bodyEl.style.transition = v;
+  }
+
+  function applyHeroTransform(delta: number) {
+    const d = Math.max(0, Math.min(heroMaxDelta, delta));
+    currentDelta = d;
+    const s = heroPhotoScale(heroBaseH, d);
+    const ty = `translate3d(0, ${d.toFixed(2)}px, 0)`;
+    if (stageEl) stageEl.style.transform = ty;
+    if (photoScaleEl) photoScaleEl.style.transform = `scale(${s.toFixed(5)})`;
+    if (bodyEl) bodyEl.style.transform = ty;
+  }
+
+  function clearHeroTransform() {
+    currentDelta = 0;
+    if (stageEl) stageEl.style.transform = "";
+    if (photoScaleEl) photoScaleEl.style.transform = "";
+    if (bodyEl) bodyEl.style.transform = "";
+  }
+
+  function readLiveDelta(): number {
+    if (!stageEl || typeof getComputedStyle !== "function") return currentDelta;
+    const tf = getComputedStyle(stageEl).transform;
+    if (!tf || tf === "none") return 0;
+    const m3d = tf.match(/matrix3d\(([^)]+)\)/);
+    if (m3d) {
+      const y = parseFloat(m3d[1].split(",")[13] ?? "0");
+      return Number.isFinite(y) ? Math.max(0, Math.min(heroMaxDelta, y)) : currentDelta;
+    }
+    const m2d = tf.match(/matrix\(([^)]+)\)/);
+    if (m2d) {
+      const y = parseFloat(m2d[1].split(",")[5] ?? "0");
+      return Number.isFinite(y) ? Math.max(0, Math.min(heroMaxDelta, y)) : currentDelta;
+    }
+    return currentDelta;
+  }
+
+  function finishHeroAnim() {
+    clearTimeout(animTimer);
+    animTimer = 0;
+    heroAnim = false;
+    setHeroNoTransition(false);
+    if (!full) clearHeroTransform();
+  }
+
+  function resetHeroInstant() {
+    clearTimeout(animTimer);
+    animTimer = 0;
+    pulling = false;
+    heroAnim = false;
+    full = false;
+    setUiSuspended("profile-hero", false);
+    setHeroNoTransition(true);
+    clearHeroTransform();
+    setHeroNoTransition(false);
+  }
+
+  function animateHeroTo(targetDelta: number, nextFull: boolean) {
+    clearTimeout(animTimer);
+    animTimer = 0;
+    pulling = false;
+    full = nextFull;
+    setUiSuspended("profile-hero", false);
+    if (Math.abs(targetDelta - currentDelta) < 0.5) {
+      heroAnim = false;
+      setHeroNoTransition(false);
+      if (nextFull) applyHeroTransform(targetDelta);
+      else clearHeroTransform();
+      return;
+    }
+    heroAnim = true;
+    suspendBackground(HERO_ANIM_MS + 60);
+    setHeroNoTransition(false);
+    // Commit current transform before launching the GPU transition so it never snaps.
+    void stageEl?.offsetWidth;
+    applyHeroTransform(targetDelta);
+    animTimer = window.setTimeout(finishHeroAnim, HERO_ANIM_MS + 60);
+  }
+
+  function onStageTransitionEnd(e: TransitionEvent) {
+    if (heroAnim && e.target === stageEl && e.propertyName === "transform") finishHeroAnim();
+  }
+
+  function onHeroClick() {
+    if (!compact || !full) return;
+    if (performance.now() < suppressClickUntil) return;
+    measureHeroBounds();
+    animateHeroTo(0, false);
+  }
+
+  $effect(() => { void handle; resetHeroInstant(); });
+  $effect(() => { if (!compact) resetHeroInstant(); });
+  $effect(() => {
+    if (!compact || !heroEl) return;
+    void phone.bottomH;
+    void p?.banner;
+    measureHeroBounds();
+    if (full && !pulling && !heroAnim) {
+      setHeroNoTransition(true);
+      applyHeroTransform(heroMaxDelta);
+      setHeroNoTransition(false);
+    }
+    const sc = heroEl.closest<HTMLElement>(".main");
+    const ro = new ResizeObserver(() => {
+      if (pulling || heroAnim) return;
+      measureHeroBounds();
+      if (full) {
+        setHeroNoTransition(true);
+        applyHeroTransform(heroMaxDelta);
+        setHeroNoTransition(false);
+      }
+    });
+    ro.observe(heroEl);
+    if (sc) ro.observe(sc);
+    return () => ro.disconnect();
+  });
+  $effect(() => {
+    if (compact && full && !pulling && !heroAnim && phone.scroll > 4) {
+      animateHeroTo(0, false);
+    }
+  });
+
+  function heroPull(el: HTMLElement) {
+    let sx = 0, sy = 0, on = false, dir = 0, dragged = false;
+    let startDelta = 0, lastY = 0, lastT = 0, vy = 0;
+    let pendingDelta: number | null = null;
+    let dragRaf = 0;
+    const scroller = () => el.closest<HTMLElement>(".main");
+    const flushDrag = () => {
+      dragRaf = 0;
+      const d = pendingDelta;
+      pendingDelta = null;
+      if (d != null) applyHeroTransform(d);
+    };
+    const cancelDragRaf = () => {
+      if (dragRaf) {
+        cancelAnimationFrame(dragRaf);
+        dragRaf = 0;
+      }
+      pendingDelta = null;
+    };
+    const start = (e: TouchEvent) => {
+      on = false;
+      dragged = false;
+      if (!app.compact || e.touches.length !== 1) return;
+      if (!full && !heroAnim && (scroller()?.scrollTop ?? 0) > 0) return;
+      measureHeroBounds();
+      if (heroMaxDelta <= 0) return;
+      const t = e.touches[0];
+      sx = t.clientX; sy = t.clientY;
+      lastY = sy; lastT = performance.now(); vy = 0;
+      dir = 0;
+      startDelta = heroAnim ? readLiveDelta() : (full ? heroMaxDelta : 0);
+      on = true;
+    };
+    const move = (e: TouchEvent) => {
+      if (!on) return;
+      const t = e.touches[0];
+      const dx = t.clientX - sx, dy = t.clientY - sy;
+      const now = performance.now();
+      const dt = Math.max(1, now - lastT);
+      const ivy = (t.clientY - lastY) / dt;
+      vy = vy * 0.35 + ivy * 0.65;
+      lastY = t.clientY; lastT = now;
+      if (!dir) {
+        if (Math.hypot(dx, dy) < 6) return;
+        dir = Math.abs(dy) > Math.abs(dx) * 1.2 ? 1 : -1;
+        if (dir < 0) { on = false; return; }
+      }
+      if (!full && startDelta <= 0 && !dragged && dy <= 0) { on = false; return; }
+      e.preventDefault();
+      if (!dragged) {
+        dragged = true;
+        clearTimeout(animTimer);
+        animTimer = 0;
+        heroAnim = false;
+        pulling = true;
+        setUiSuspended("profile-hero", true);
+        setHeroNoTransition(true);
+        applyHeroTransform(startDelta);
+      }
+      const nextDelta = heroAnim || (startDelta > 0 && startDelta < heroMaxDelta)
+        ? Math.max(0, Math.min(heroMaxDelta, startDelta + dy))
+        : heroPullDelta(dy, full, heroMaxDelta);
+      pendingDelta = nextDelta;
+      if (!dragRaf) dragRaf = requestAnimationFrame(flushDrag);
+    };
+    const end = (e: TouchEvent) => {
+      if (!on) return;
+      on = false;
+      if (!dragged) return;
+      const canceled = e.type === "touchcancel";
+      const stale = canceled || performance.now() - lastT > 85;
+      if (pendingDelta != null) {
+        cancelAnimationFrame(dragRaf);
+        dragRaf = 0;
+        applyHeroTransform(pendingDelta);
+        pendingDelta = null;
+      } else {
+        cancelDragRaf();
+      }
+      suppressClickUntil = performance.now() + 350;
+      const nextFull = canceled ? full : heroShouldFull(currentDelta, full, heroMaxDelta, stale ? 0 : vy);
+      animateHeroTo(nextFull ? heroMaxDelta : 0, nextFull);
+    };
+    el.addEventListener("touchstart", start, { passive: true });
+    el.addEventListener("touchmove", move, { passive: false });
+    el.addEventListener("touchend", end, { passive: true });
+    el.addEventListener("touchcancel", end, { passive: true });
+    return { destroy() {
+      cancelDragRaf();
+      resetHeroInstant();
+      el.removeEventListener("touchstart", start);
+      el.removeEventListener("touchmove", move);
+      el.removeEventListener("touchend", end);
+      el.removeEventListener("touchcancel", end);
+    } };
+  }
+
   const accent = $derived(themeColors(app.config?.visuals.theme ?? "glyph").accent);
   const mobGrad = $derived.by(() => {
     const top = accentTile(0.24, 0.48, accent);
     const mid = accentTile(0.2, 0.44, accent);
-    return `linear-gradient(180deg, ${top} 0%, color-mix(in srgb, ${mid} 74%, transparent) 55%, color-mix(in srgb, ${mid} 26%, transparent) 84%, transparent 100%)`;
+    return `linear-gradient(180deg, ${top} 0%, ${mid} 68%, color-mix(in srgb, ${mid} 55%, transparent) 100%)`;
   });
   const own = $derived(!!p?.is_me);
   const priv = $derived(!!p?.private);
@@ -158,46 +421,64 @@
       {/if}
     </div>
   {:else}
-  <div class="body" class:mob={compact}>
+  <div
+    class="body"
+    class:mob={compact}
+    class:hero-full={compact && full}
+    class:hero-pulling={compact && pulling}
+    class:hero-animating={compact && heroAnim}
+    use:heroPull
+  >
     {#if compact}
-      <div class="mob-head">
-        <div class="mob-bg" aria-hidden="true">
-          {#if !p.banner}
-            <div class="grad zoom" class:sd={scrollFx} style:transform={heroZoom} style:background={mobGrad}></div>
-          {:else}
-            <div class="bmask mob">
-              <img bind:this={banEl} class="ban mob zoom" class:on={bannerOk} class:sd={scrollFx} style:transform={heroZoom} src={p.banner} alt="" draggable="false" onload={() => (bannerOk = true)} />
+      <div class="hero-wrap">
+        <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+        <section
+          class="hero mob"
+          class:has-banner={!!p.banner}
+          class:full
+          class:pulling
+          class:animating={heroAnim}
+          style:--hero-bottom={`${phone.bottomH + 4}px`}
+          bind:this={heroEl}
+          onclick={onHeroClick}
+        >
+          <div class="hero-stage" bind:this={stageEl} ontransitionend={onStageTransitionEnd}>
+            <div class="pmask mob">
+              <div class="photo-scale" bind:this={photoScaleEl}>
+                {#if !p.banner}
+                  <div class="grad mob zoom" class:sd={scrollFx} style:transform={heroZoom} style:background={mobGrad}></div>
+                {:else}
+                  <img bind:this={banEl} class="ban mob zoom" class:on={bannerOk} class:sd={scrollFx} style:transform={heroZoom} src={p.banner} alt="" draggable="false" onload={() => (bannerOk = true)} />
+                {/if}
+              </div>
+              <div class="dim-veil"></div>
             </div>
-            <div class="mob-scrim"></div>
-          {/if}
-        </div>
-        {#if own}
-          <div class="bedit mob">
-            <button class="bedit-btn" aria-label={t("profile.image.change")} title={t("profile.image.change")} onclick={() => pickProfileImage(true)}>
-              <Icon name="image-plus" size={18} color="rgba(255,255,255,.92)" />
-            </button>
+            <div class="scrim-bot"></div>
+            <div class="hinfo mob">
+              <div class="name mob">
+                <div class="pic">
+                  <Avatar src={p.avatar} size={96} />
+                  {#if own}
+                    <button class="pen" aria-label={t("profile.image.change")} onclick={(e) => { e.stopPropagation(); pickProfileImage(false); }}><Icon name="pencil" size={20} color="#fff" /></button>
+                  {/if}
+                </div>
+                <div class="who">
+                  <span class="badge">{t(priv ? "profile.badge.private" : "profile.badge")}</span>
+                  <h1 class="handle">@{p.handle}</h1>
+                  {#if p.name && p.name.toLowerCase() !== p.handle.toLowerCase()}<div class="pname">{p.name}</div>{/if}
+                </div>
+              </div>
+            </div>
           </div>
-        {/if}
-        <div class="name mob">
-          <div class="pic">
-            <Avatar src={p.avatar} size={96} />
-            {#if own}
-              <button class="pen" aria-label={t("profile.image.change")} onclick={() => pickProfileImage(false)}><Icon name="pencil" size={20} color="#fff" /></button>
-            {/if}
-          </div>
-          <div class="who">
-            <span class="badge">{t(priv ? "profile.badge.private" : "profile.badge")}</span>
-            <h1 class="handle">@{p.handle}</h1>
-            {#if p.name && p.name.toLowerCase() !== p.handle.toLowerCase()}<div class="pname">{p.name}</div>{/if}
-          </div>
-        </div>
-        <div class="mob-acts">
+          <div class="scrim-top"></div>
           {#if own}
-            <Button onclick={edit}>{t("profile.edit")}</Button>
-          {:else}
-            <Button kind={p.follows ? "default" : "primary"} onclick={follow}>{t(p.follows ? "artist.following" : "artist.follow")}</Button>
+            <div class="bedit mob">
+              <button class="bedit-btn" aria-label={t("profile.image.change")} title={t("profile.image.change")} onclick={(e) => { e.stopPropagation(); pickProfileImage(true); }}>
+                <Icon name="image-plus" size={18} color="rgba(255,255,255,.92)" />
+              </button>
+            </div>
           {/if}
-        </div>
+        </section>
       </div>
     {:else}
       <div class="hero">
@@ -230,6 +511,17 @@
           <div class="act"><Button onclick={edit}>{t("profile.edit")}</Button></div>
         {:else}
           <div class="act"><Button kind={p.follows ? "default" : "primary"} onclick={follow}>{t(p.follows ? "artist.following" : "artist.follow")}</Button></div>
+        {/if}
+      </div>
+    {/if}
+
+    <div class="prof-body" bind:this={bodyEl}>
+    {#if compact}
+      <div class="mob-acts">
+        {#if own}
+          <Button onclick={edit}>{t("profile.edit")}</Button>
+        {:else}
+          <Button kind={p.follows ? "default" : "primary"} onclick={follow}>{t(p.follows ? "artist.following" : "artist.follow")}</Button>
         {/if}
       </div>
     {/if}
@@ -291,6 +583,7 @@
         <EmptyState icon="music-2" title={t("profile.empty")} sub={t(own ? "profile.empty.own" : "profile.empty.sub")} />
       {/if}
     {/if}
+    </div>
   </div>
   {/if}
 </SkeletonSwap>
@@ -332,21 +625,74 @@
   .bio { font-size: var(--md); color: var(--dim); max-width: 640px; line-height: 1.4; }
   .note { font-size: var(--sm); color: var(--faint); }
 
-  /* Phones: full-bleed banner/gradient behind the top bar, side-by-side avatar
-     and name row, and action row underneath, fading out cleanly into the page. */
-  .body.mob { gap: 22px; }
-  .mob-head { position: relative; margin: calc(-1 * var(--page-top, 8px)) calc(-1 * var(--page-x, 16px)) 0; padding: calc(var(--safe-top, env(safe-area-inset-top, 0px)) + 96px) var(--page-x, 16px) 22px; display: flex; flex-direction: column; gap: 18px; }
-  .mob-bg { position: absolute; inset: 0; overflow: hidden; pointer-events: none; z-index: 0; }
-  .mob-bg .grad { border-radius: 0; }
-  .bmask.mob {
-    -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 56%, rgba(0,0,0,.82) 70%, rgba(0,0,0,.44) 84%, rgba(0,0,0,.12) 93%, transparent 100%);
-    mask-image: linear-gradient(to bottom, #000 0%, #000 56%, rgba(0,0,0,.82) 70%, rgba(0,0,0,.44) 84%, rgba(0,0,0,.12) 93%, transparent 100%);
+  /* Phones: full-bleed banner/gradient hero with pull-down fullscreen and
+     scroll-up zoom, matching Artist.svelte's GPU-composited hero stage. */
+  .prof-body { display: contents; }
+  .body.mob { gap: 12px; }
+  .body.mob .prof-body { position: relative; z-index: 1; display: flex; flex-direction: column; gap: 20px; min-width: 0; transition: transform .38s var(--ease); }
+  .body.mob.hero-full .prof-body { pointer-events: none; }
+  .body.mob.hero-pulling .prof-body { transition: none; }
+  .body.mob.hero-pulling .prof-body,
+  .body.mob.hero-animating .prof-body { will-change: transform; }
+  .hero-wrap { position: relative; z-index: 2; display: flex; flex-direction: column; min-width: 0; }
+  .hero.mob {
+    --hero-base-h: max(calc(210px + var(--safe-top, env(safe-area-inset-top, 0px))), calc(min(240px, 32vh) + var(--safe-top, env(safe-area-inset-top, 0px))));
+    --hero-full-h: calc(var(--app-h, 100dvh) - var(--hero-bottom, 124px));
+    margin: calc(-1 * var(--page-top, 8px)) calc(-1 * var(--page-x, 16px)) 0;
+    height: var(--hero-base-h);
+    border-radius: 0;
+    overflow: visible;
   }
-  .ban.mob { filter: brightness(.74); -webkit-mask-image: none; mask-image: none; }
-  .mob-scrim { position: absolute; inset: 0; background: linear-gradient(to bottom, rgba(0,0,0,.18) 0%, rgba(0,0,0,.3) 55%, rgba(0,0,0,.12) 85%, transparent 100%); }
-  .zoom { transform-origin: 50% 30%; will-change: transform; }
+  .hero.mob.has-banner {
+    --hero-base-h: max(calc(240px + var(--safe-top, env(safe-area-inset-top, 0px))), calc(min(320px, 44vh) + var(--safe-top, env(safe-area-inset-top, 0px))));
+  }
+  .hero.mob .hero-stage {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: var(--hero-full-h);
+    contain: layout style;
+    pointer-events: none;
+    transition: transform .38s var(--ease);
+  }
+  .hero.mob.full .hero-stage { pointer-events: auto; }
+  .hero.mob .photo-scale {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: var(--hero-base-h);
+    overflow: hidden;
+    transform-origin: 50% 100%;
+    transition: transform .38s var(--ease);
+  }
+  .hero.mob.pulling .hero-stage,
+  .hero.mob.pulling .photo-scale { transition: none; }
+  .hero.mob.pulling .hero-stage,
+  .hero.mob.animating .hero-stage,
+  .hero.mob.pulling .photo-scale,
+  .hero.mob.animating .photo-scale { will-change: transform; }
+  .pmask.mob {
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+    contain: layout style;
+    -webkit-mask-image: linear-gradient(to top, transparent 0px, rgba(0,0,0,.16) 24px, rgba(0,0,0,.5) 58px, rgba(0,0,0,.84) 94px, #000 130px);
+    mask-image: linear-gradient(to top, transparent 0px, rgba(0,0,0,.16) 24px, rgba(0,0,0,.5) 58px, rgba(0,0,0,.84) 94px, #000 130px);
+  }
+  .grad.mob { border-radius: 0; }
+  .ban.mob { object-position: 50% 35%; filter: none; -webkit-mask-image: none; mask-image: none; }
+  .zoom { transform-origin: 50% 22%; will-change: transform; }
   .sd { animation: profile-zoom linear both; animation-timeline: --page; animation-range: 0px 400px; }
   @keyframes profile-zoom { from { transform: none; } to { transform: translateY(120px) scale(1.25); } }
+  .dim-veil { position: absolute; inset: 0; pointer-events: none; background: rgba(0, 0, 0, .14); transition: opacity .38s var(--ease); }
+  .hero.mob.full .dim-veil { opacity: 0; }
+  .scrim-top { position: absolute; top: 0; left: 0; right: 0; height: 112px; pointer-events: none; background: linear-gradient(to bottom, rgba(0,0,0,.32), transparent); }
+  .scrim-bot { position: absolute; left: 0; right: 0; bottom: 0; height: 210px; pointer-events: none; background: linear-gradient(to top, transparent 0px, rgba(0,0,0,.48) 54px, rgba(0,0,0,.34) 114px, transparent 210px); }
+  .hinfo.mob { position: absolute; left: var(--page-x, 16px); right: var(--page-x, 16px); bottom: 10px; transition: transform .38s var(--ease); }
+  .hero.mob.full .hinfo.mob { transform: translate3d(0, -12px, 0); }
+  .hinfo.mob .pen { pointer-events: auto; }
   .bedit.mob { top: calc(var(--safe-top, env(safe-area-inset-top, 0px)) + 8px); right: 12px; z-index: 2; }
   .bedit-btn { width: 38px; height: 38px; border-radius: 8px; background: #141414; display: grid; place-items: center; transition: background-color .12s ease-out, transform .14s var(--ease); }
   .bedit-btn:hover { background: #1e1e22; }

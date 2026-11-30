@@ -3,6 +3,7 @@
   // the new page in; the scroll frame fades out at its edges (fade_edges).
   import { fade } from "svelte/transition";
   import { app } from "../state.svelte";
+  import { playlistScroll } from "../state/list-nav.svelte";
   import { listId } from "../api/types";
   import { t } from "../i18n.svelte";
   import { fadeEdges, pageChrome } from "../ui.svelte";
@@ -47,7 +48,15 @@ ${e.stack ?? ""}`.trim() : String(e); }
     <div class="scroll page-scroll" bind:this={scroller} id="main-scroll" use:fadeEdges={{ top: pageChrome.stickyTop ? 0 : 28, bottom: 52, active: !app.compact }}>
       {#key key}<div class="pg" in:fade={{ duration: 200 }}><svelte:boundary onerror={report}><Current />{#snippet failed(e, reset)}{@render broken(e, reset)}{/snippet}</svelte:boundary></div>{/key}
     </div>
-    {#if !app.compact}<OverlayScrollbar el={scroller} />{/if}
+    {#if !app.compact}
+      <OverlayScrollbar
+        el={scroller}
+        framed={app.view === "list" || app.view === "section"}
+        marker={app.view === "list" || app.view === "section" ? playlistScroll.marker : null}
+        markerLabel={t("list.scroll_to_playing")}
+        onmarkerclick={() => playlistScroll.jump?.()}
+      />
+    {/if}
   </div>
 {/if}
 

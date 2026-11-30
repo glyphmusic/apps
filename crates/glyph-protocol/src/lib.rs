@@ -348,6 +348,9 @@ pub mod capability {
     pub const TASTE_THEME: &str = "taste_theme";
     /// Batch artist verification and portrait lookup (`/v1/artists/meta`).
     pub const ARTISTS_META: &str = "artists_meta";
+    /// Shared unavailable-track status and queue pre-check retries
+    /// (`/v1/tracks/availability`, `/v1/tracks/unavailable`).
+    pub const TRACK_AVAILABILITY: &str = "track_availability";
 }
 
 // ------------------------------------------------------------ /v1/artists/meta
@@ -392,6 +395,8 @@ pub enum SearchEvent {
 
 // ---------------------------------------------------------------- /v1/resolve
 
+fn is_false(b: &bool) -> bool { !*b }
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ResolveRequest {
     pub track: Track,
@@ -402,6 +407,10 @@ pub struct ResolveRequest {
     /// Require YouTube, with an extended but bounded search and no preview fallback.
     #[serde(default)]
     pub youtube_only: bool,
+    /// Pre-check for a song in an active queue: retry repeatedly on server-side
+    /// resolution failures before concluding the song cannot be obtained.
+    #[serde(default)]
+    pub queue_check: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -416,6 +425,52 @@ pub struct ResolveResponse {
     /// clients with yt-dlp play it without searching.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub youtube_hint: Option<String>,
+    /// `true` when the server concluded this song cannot currently be obtained
+    /// and recorded it as unavailable for all clients.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub unavailable: bool,
+}
+
+// ------------------------------------------------ /v1/tracks/availability & /v1/tracks/unavailable
+
+/// One track entry in a batch availability lookup (`POST /v1/tracks/availability`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TrackAvailabilityQuery {
+    /// Caller-chosen correlation key (e.g. UI track key) echoed back when unavailable.
+    pub key: String,
+    pub title: String,
+    pub artist: String,
+}
+
+/// Batch request for `POST /v1/tracks/availability`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TrackAvailabilityRequest {
+    pub tracks: Vec<TrackAvailabilityQuery>,
+}
+
+/// Batch response for `POST /v1/tracks/availability`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TrackAvailabilityResponse {
+    /// Correlation keys from the request whose songs are currently marked unavailable.
+    #[serde(default)]
+    pub unavailable: Vec<String>,
+}
+
+/// `POST /v1/tracks/unavailable`: record or clear a song's global unavailable status.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TrackUnavailableReportRequest {
+    pub track: Track,
+    /// `true` = could not obtain/play the track; `false` = found/playable again (clear).
+    pub unavailable: bool,
+    /// Optional short reason such as `"no_source"`, `"stream_failed"`, `"resolved"`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TrackUnavailableReportResponse {
+    /// Resulting global unavailable state for this song.
+    pub unavailable: bool,
 }
 
 // ---------------------------------------------------------- /v1/youtube/hint

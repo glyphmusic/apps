@@ -62,6 +62,7 @@
   import PlayingBars from "./PlayingBars.svelte";
   import DownloadBadge from "./DownloadBadge.svelte";
   import { app } from "../state.svelte";
+  import { playlistScroll } from "../state/list-nav.svelte";
   import { saveMenu } from "../pages/lists/actions";
   import { fmtMs } from "../fmt";
   import { rating, trackKey, type ListKey, type Track } from "../api/types";
@@ -69,6 +70,7 @@
   import { t, tf } from "../i18n.svelte";
   import { backend } from "../api/backend";
   import { net, netDown, checkOffline } from "../net.svelte";
+  import { isUnavailable, checkUnavailable } from "../unavailable.svelte";
   let {
     tracks, index, fromIndex, from = null, album = true, context, selected = false, draggable = false, ondragstart, number, picking = false, picked = false, onpick, lifted = false,
   }: {
@@ -83,11 +85,15 @@
   const playing = $derived(app.isCurrent(tr));
   const liked = $derived(app.isLiked(tr));
   const key = $derived(trackKey(tr));
+  const located = $derived(!lifted && playlistScroll.flashKey === key && playlistScroll.flashSeq > 0);
   // No internet: only songs saved on the device (or still in the play cache) can play.
   const saved = $derived(app.isDownloaded(tr) || net.keys.has(key));
   const unreachable = $derived(netDown() && !saved);
   $effect(() => { if (netDown() && !app.isDownloaded(tr)) checkOffline(tr); });
+  $effect(() => { if (!lifted && !netDown()) checkUnavailable(tr); });
+  const unavailable = $derived(!saved && isUnavailable(tr));
   const blocked = $derived(!app.allowed(tr) || unreachable);
+  const dimmed = $derived(blocked || unavailable);
   const dl = $derived(key in app.downloading ? "busy" : app.isDownloaded(tr) ? "done" : "none");
   // ui/lists/rows.rs download_tip_one: the phase and, while bytes flow, how far it is.
   const dlTip = $derived.by(() => {
@@ -99,7 +105,7 @@
   // ui/ytdlp.rs prefetch_on_hover: after a short rest on a row the song is looked up, so a click plays at once.
   let hoverTimer: ReturnType<typeof setTimeout> | undefined;
   function hoverIn() {
-    if (lifted || blocked || playing || netDown() || app.platform === "android" || app.platform === "ios") return;
+    if (lifted || blocked || unavailable || playing || netDown() || app.platform === "android" || app.platform === "ios") return;
     clearTimeout(hoverTimer);
     hoverTimer = setTimeout(() => { void backend().call("prefetch_hover", { track: tr }); }, 250);
   }
@@ -125,7 +131,7 @@
   }
 </script>
 
-<div class="row" class:lifted class:off={blocked && !picking} class:sel={selected && !picking && !lifted} class:picking class:picked class:menu={!lifted && app.ctx?.track === tr} data-nav-row={index} onclick={play} oncontextmenu={menu}
+<div class="row" class:lifted class:located class:off={dimmed && !picking} class:sel={selected && !picking && !lifted} class:picking class:picked class:menu={!lifted && app.ctx?.track === tr} title={unavailable && !blocked ? t("tip.track_unavailable") : undefined} data-nav-row={index} onclick={play} oncontextmenu={menu}
   onpointerenter={hoverIn} onpointerleave={hoverOut}
   onpointerdown={(e) => draggable && !picking && e.button === 0 && ondragstart?.(e)} onkeydown={(e) => e.key === "Enter" && play()} role="row" tabindex="-1" aria-selected={picking ? picked : undefined}>
   <span class="num">
@@ -175,6 +181,12 @@
   .row.sel { background: rgba(255, 255, 255, .1); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .14); }
   .row.off { opacity: .4; }
   .row.picked { background: color-mix(in srgb, var(--accent) 12%, transparent); }
+  .row.located { animation: row-locate 1.15s var(--ease); }
+  @keyframes row-locate {
+    0% { background: color-mix(in srgb, var(--accent) 26%, transparent); }
+    35% { background: color-mix(in srgb, var(--accent) 18%, transparent); }
+    100% { background: transparent; }
+  }
   .ck, .grip { position: absolute; inset: 0; display: grid; place-items: center; }
   .num { position: relative; flex: none; width: 26px; height: 20px; }
   .n, .p { position: absolute; inset: 0; display: grid; place-items: center; transition: opacity .12s; }

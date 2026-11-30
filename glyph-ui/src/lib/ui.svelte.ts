@@ -22,7 +22,8 @@ function showTip(el: HTMLElement, label: string, opts: { instant?: boolean; wrap
     if (tipEl !== el || !el.isConnected) return;
     const r = el.getBoundingClientRect();
     tipState.label = label; tipState.rect = r; tipState.wrap = !!opts.wrap;
-    tipState.side = opts.side ?? (r.bottom > innerHeight - 90 ? "above" : "below");
+    // Long wrapped tips need more room under the element before they go below.
+    tipState.side = opts.side ?? (r.bottom > innerHeight - (opts.wrap ? 180 : 90) ? "above" : "below");
     tipState.shown = true;
   };
   if (opts.instant || tipsWarm()) open(); else tipTimer = window.setTimeout(open, 500);

@@ -240,6 +240,7 @@ export class WebBackend implements Backend {
   private lastSavedPos = 0;
   private resolvedCache = new Map<string, { src: PlaybackSource | null; expiresAt: number }>();
   private resolving = new Map<string, Promise<PlaybackSource | null>>();
+  private unavailableKeys = new Set<string>();
   private warmedCovers = new Set<string>();
   private coverCache = new Map<string, { url: string | null; expiresAt: number }>(loadCoverUrls());
   private coverInflight = new Map<string, { promise: Promise<string | null>; signals: (AbortSignal | undefined)[] }>();
@@ -809,13 +810,60 @@ export class WebBackend implements Backend {
     return cached.src;
   }
 
-  private resolveTrack(t: Track, throwOnRateLimit = false): Promise<PlaybackSource | null> {
+  private markUnavailable(t: Track, reportServer = false, reason?: string) {
+    if (t.id.startsWith("local:") || t.id.startsWith("import:")) return;
+    const k = trackKey(t);
+    if (!this.unavailableKeys.has(k)) {
+      this.unavailableKeys.add(k);
+      this.emit("unavailable", { unavailable: [k], available: [] });
+    }
+    if (reportServer && (typeof navigator === "undefined" || navigator.onLine !== false)) {
+      void server.reportTrackUnavailable(t, true, reason).catch(() => {});
+    }
+  }
+
+  private clearUnavailable(t: Track, reportServer = false, reason?: string) {
+    const k = trackKey(t);
+    if (this.unavailableKeys.delete(k)) {
+      this.emit("unavailable", { unavailable: [], available: [k] });
+      if (reportServer && (typeof navigator === "undefined" || navigator.onLine !== false)) {
+        void server.reportTrackUnavailable(t, false, reason).catch(() => {});
+      }
+    }
+  }
+
+  private async queryUnavailableTracks(tracks: Track[]): Promise<string[]> {
+    const valid = tracks.filter((t) => !t.id.startsWith("local:") && !t.id.startsWith("import:") && t.title?.trim() && t.artist?.trim()).slice(0, 200);
+    if (!valid.length) return [];
+    const queries = valid.map((t) => ({ key: trackKey(t), title: t.title, artist: t.artist }));
+    try {
+      const res = await server.tracksAvailability(queries);
+      const hits = new Set(res.unavailable ?? []);
+      const added: string[] = [];
+      const removed: string[] = [];
+      for (const q of queries) {
+        if (hits.has(q.key)) {
+          if (!this.unavailableKeys.has(q.key)) { this.unavailableKeys.add(q.key); added.push(q.key); }
+        } else if (this.unavailableKeys.delete(q.key)) {
+          removed.push(q.key);
+        }
+      }
+      if (added.length || removed.length) {
+        this.emit("unavailable", { unavailable: added, available: removed });
+      }
+      return queries.filter((q) => this.unavailableKeys.has(q.key)).map((q) => q.key);
+    } catch {
+      return queries.filter((q) => this.unavailableKeys.has(q.key)).map((q) => q.key);
+    }
+  }
+
+  private resolveTrack(t: Track, throwOnRateLimit = false, queueCheck = false, skipNegativeCache = false): Promise<PlaybackSource | null> {
     const { enabled, priority, youtubeOnly } = this.resolveParams();
     if (!priority.length && !(youtubeOnly && enabled.includes("youtube"))) return Promise.resolve(null);
     const cacheKey = this.resolveCacheKey(t, priority, youtubeOnly);
     const now = Date.now();
     const cached = this.resolvedCache.get(cacheKey);
-    if (cached && cached.expiresAt > now) {
+    if (cached && cached.expiresAt > now && (cached.src !== null || !skipNegativeCache)) {
       this.resolvedCache.delete(cacheKey);
       this.resolvedCache.set(cacheKey, cached);
       return Promise.resolve(cached.src);
@@ -825,10 +873,15 @@ export class WebBackend implements Backend {
 
     const job = (async () => {
       try {
-        const r = await server.resolve(t, priority, youtubeOnly);
+        const r = await server.resolve(t, priority, youtubeOnly, queueCheck);
         let src = direct(r.source);
         if (src?.kind === "embed" && src.provider !== "youtube") src = null;
         if (src && !enabled.includes(src.provider)) src = null;
+        if (src) {
+          this.clearUnavailable(t, false);
+        } else if (r.unavailable || (!r.source && !youtubeOnly)) {
+          this.markUnavailable(t, false);
+        }
         const ttlMs = src ? 15 * 60_000 : 60_000;
         if (this.resolvedCache.size >= 120) {
           const oldest = this.resolvedCache.keys().next().value;
@@ -861,7 +914,7 @@ export class WebBackend implements Backend {
     img.src = t.cover_url;
   }
 
-  private upcomingQueueTracks(count = 3): Track[] {
+  private upcomingQueueTracks(count = 10): Track[] {
     const q = this.queue;
     if (q.index == null || q.items.length <= 1) return [];
     const seen = new Set<string>();
@@ -900,14 +953,19 @@ export class WebBackend implements Backend {
   private async preloadQueue(seq: number) {
     if (seq !== this.preloadSeq || Date.now() < this.preloadCooldownUntil) return;
     if (typeof navigator !== "undefined" && navigator.onLine === false) return;
-    const upcoming = this.upcomingQueueTracks(3);
+    const upcoming = this.upcomingQueueTracks(10);
+    if (!upcoming.length) return;
+    await this.queryUnavailableTracks(upcoming);
+    if (seq !== this.preloadSeq) return;
     const p = this.player;
     const nearEnd = p.duration != null && p.duration - p.position <= 35;
     for (let i = 0; i < upcoming.length; i++) {
       if (seq !== this.preloadSeq || Date.now() < this.preloadCooldownUntil) return;
       const tr = upcoming[i];
-      this.warmCover(tr);
-      const src = await this.resolveTrack(tr, false);
+      if (i < 3) this.warmCover(tr);
+      // Skip auto-rechecking tracks already known unavailable; clicking retries them.
+      if (this.unavailableKeys.has(trackKey(tr))) continue;
+      const src = await this.resolveTrack(tr, false, true);
       if (seq !== this.preloadSeq) return;
       if (i === 0 && src && nearEnd) this.engine.preload(src);
     }
@@ -1007,14 +1065,13 @@ export class WebBackend implements Backend {
     if (!play) return;
     this.addRecent(t);
     this.account.scheduleRecentUpdate();
-    if (cached === null) return this.unplayable("no_source");
-    if (cached !== undefined) {
+    if (cached) {
       await this.loadResolved(gen, cached, start);
       return;
     }
     let src: PlaybackSource | null = null;
     try {
-      src = await this.resolveTrack(t, true);
+      src = await this.resolveTrack(t, true, false, true);
       if (gen !== this.gen) return;
     } catch (e) {
       if (gen !== this.gen) return;
@@ -1030,6 +1087,7 @@ export class WebBackend implements Backend {
       this.engine.stop();
       return this.unplayable("no_source");
     }
+    this.clearUnavailable(t, true, "resolved");
     p.source = src.provider;
     p.preview = src.kind === "preview";
     this.emit("player", { source: p.source, preview: p.preview });
@@ -1039,6 +1097,9 @@ export class WebBackend implements Backend {
   /** No source, or the source failed: say so, then go on (sp.skip_unplayable) or stop. */
   private unplayable(reason: string) {
     const p = this.player;
+    if (p.current) {
+      this.markUnavailable(p.current, reason !== "no_source", reason === "no_source" ? "no_source" : "stream_failed");
+    }
     p.error = reason;
     this.loaded = false;
     const many = this.skips >= Math.min(5, this.queue.items.length - 1);
@@ -1529,6 +1590,20 @@ export class WebBackend implements Backend {
     return out;
   }
 
+  private syncedFollowsKey = "";
+  private syncFollowedToServer() {
+    const names = [...new Set(this.library.followed.map((a) => a.trim()).filter(Boolean))].sort((a, b) =>
+      a.toLowerCase().localeCompare(b.toLowerCase()),
+    );
+    if (!names.length) return;
+    const key = names.map((n) => n.toLowerCase()).join("\0");
+    if (key === this.syncedFollowsKey) return;
+    this.syncedFollowsKey = key;
+    server.syncArtistFollows(names).catch(() => {
+      if (this.syncedFollowsKey === key) this.syncedFollowsKey = "";
+    });
+  }
+
   private async artistPage(name: string): Promise<ArtistPage> {
     const k = norm(name);
     if (!k) return { name, tracks: [], loading: false, similar: [], releases: [], info: null };
@@ -1586,6 +1661,7 @@ export class WebBackend implements Backend {
       photo,
       banner,
       fans: infoRes?.fans ?? null,
+      glyph_fans: infoRes?.glyph_fans ?? null,
       verified: Boolean(infoRes?.verified),
       total_songs: infoRes?.total_songs ?? (tracks.length || null),
       total_releases: infoRes?.total_releases ?? (releases.length || null),
@@ -1777,6 +1853,7 @@ export class WebBackend implements Backend {
         );
         const feeds: HomeFeeds = { recs, trending, new_releases: [], mixes, loading: false };
         if (trending.length || recs.length || mixes.length) this.home = { at: Date.now(), feeds };
+        this.syncFollowedToServer();
         return feeds;
       }
     }
@@ -2041,7 +2118,21 @@ export class WebBackend implements Backend {
       pin: (a) => { lib().pinned = a.on ? [...lib().pinned, a.list] : lib().pinned.filter((l) => !sameList(l, a.list)); this.saveLibrary(); },
       ...folderHandlers(lib, () => this.saveLibrary()),
       save_album: (a) => { const l = { ...a.list, tracks: [] } as ListKey; lib().saved_albums = a.on ? [...lib().saved_albums, l] : lib().saved_albums.filter((x) => !sameList(x, l)); this.saveLibrary(); },
-      follow: (a) => { lib().followed = a.on ? [...lib().followed, a.artist] : lib().followed.filter((x) => norm(x) !== norm(a.artist)); this.saveLibrary(); },
+      follow: (a) => {
+        const wasFollowing = lib().followed.some((x) => norm(x) === norm(a.artist));
+        lib().followed = a.on
+          ? (wasFollowing ? lib().followed : [...lib().followed, a.artist])
+          : lib().followed.filter((x) => norm(x) !== norm(a.artist));
+        this.saveLibrary();
+        if (wasFollowing !== Boolean(a.on)) {
+          const cached = this.artists.get(norm(a.artist));
+          if (cached?.info) {
+            const next = Math.max(0, (cached.info.fans ?? 0) + (a.on ? 1 : -1));
+            cached.info = { ...cached.info, fans: next > 0 ? next : null };
+          }
+          server.setArtistFollow(a.artist, Boolean(a.on)).catch(() => {});
+        }
+      },
       list_opened: (a) => { lib().recent_lists = [a.list, ...lib().recent_lists.filter((l) => !sameList(l, a.list))].slice(0, 20); this.saveLibrary(); },
       recent_remove: (a) => { lib().recent.splice(a.index, 1); this.saveLibrary(); },
       recent_remove_track: (a) => { const k = trackKey(a.track); lib().recent = lib().recent.filter((r) => !(r.kind === "song" && trackKey(r.track) === k)); this.saveLibrary(); },
@@ -2181,6 +2272,8 @@ export class WebBackend implements Backend {
         return Boolean(items[0]?.verified);
       },
       artists_meta: (a) => this.fetchArtistsMeta(Array.isArray(a.names) ? a.names.map(String) : []),
+      unavailable_tracks: (a) => this.queryUnavailableTracks(Array.isArray(a.tracks) ? a.tracks : []),
+      unavailable_state: () => [...this.unavailableKeys],
       album: (a) => this.albumTracks(String(a.title), String(a.artist)),
       album_meta: () => null,
       lyrics: (a) => this.lyrics(a.track),

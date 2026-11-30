@@ -35,6 +35,7 @@
   import { fadeEdges, fx } from "../ui.svelte";
   import { phone, drag, sheetIn, sheetOut, shouldClose, SIDE, SWIPE_ACT } from "./cstate.svelte";
   import { carouselSlides, inferTrackSlideDir, makeSlideSnapshot, nextTrack, prevTrack, type TrackSlideSnapshot } from "./track-slide";
+  import { isUnavailable, checkUnavailable } from "../unavailable.svelte";
 
   type CarSlides = { prev: Track | null; cur: Track; next: Track | null };
   type CarFrozen = CarSlides & { fromKey: string; fromIdx: number | null; doneAt: number; auto?: boolean; arrived?: boolean };
@@ -411,6 +412,7 @@
     ax = 0;
     if (!fx.reduce) carTimer = window.setTimeout(() => { carTimer = 0; carSettling = false; }, CAR_ANIM_MS + 20);
   }
+  $effect(() => { for (const u of app.upNext.slice(0, 4)) checkUnavailable(u.track); });
 </script>
 
 <svelte:window bind:innerHeight={vh} />
@@ -553,7 +555,8 @@
         <div class="card q" in:fade={{ duration: 180 }} style:margin-top={phone.videoMode ? `${cardMt}px` : undefined}>
           <div class="ch"><b>{t("queue.next")}</b><button class="oq" onclick={() => (app.showQueue = true)}>{t("np.open_queue")}<Icon name="chevron-right" size={14} /></button></div>
           {#each app.upNext.slice(0, 4) as u}
-            <button class="up" onclick={() => app.queueJump(u.index)}>
+            {@const unavail = !app.isDownloaded(u.track) && isUnavailable(u.track)}
+            <button class="up" class:off={!app.allowed(u.track) || unavail} onclick={() => app.queueJump(u.index)}>
               <Cover track={u.track} size={44} radius={4} />
               <span class="ut"><span class="trunc">{u.track.title}</span><span class="trunc ua">{u.track.artist}</span></span>
             </button>
@@ -676,6 +679,7 @@
   .plain { white-space: pre-line; font-size: calc(17px * var(--k)); font-weight: 500; color: rgba(255, 255, 255, .8); }
   .oq { height: 32px; padding-left: 10px; display: flex; align-items: center; gap: 2px; font-size: calc(12.5px * var(--k)); color: rgba(255, 255, 255, .6); }
   .up { margin: 0 -8px; padding: 8px; border-radius: 8px; display: flex; align-items: center; gap: 12px; text-align: left; }
+  .up.off { opacity: .4; }
   .up:active { background: rgba(255, 255, 255, .06); }
   .ut { flex: 1; min-width: 0; display: flex; flex-direction: column; font-size: calc(14px * var(--k)); color: #fff; }
   .ua { font-size: calc(12.5px * var(--k)); color: rgba(255, 255, 255, .6); }

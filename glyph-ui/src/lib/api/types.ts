@@ -258,6 +258,7 @@ export interface ArtistInfo {
   photo?: string | null;
   banner?: string | null;
   fans?: number | null;
+  glyph_fans?: number | null;
   verified?: boolean;
   total_songs?: number | null;
   total_releases?: number | null;
@@ -270,6 +271,7 @@ export interface ArtistPage {
   name: string;
   tracks: Track[];
   loading: boolean;
+  info_loading?: boolean;
   info: ArtistInfo | null;
   similar: string[];
   similar_artists?: ArtistMetaItem[];
@@ -571,6 +573,8 @@ export interface BackendEvents {
   download: { key: string; progress: number | null; done: boolean };
   /** The core's view of the internet (phones): rows grey out what cannot play offline. */
   net: { offline: boolean };
+  /** Tracks globally marked unavailable (or cleared once found again). */
+  unavailable: { unavailable?: string[]; available?: string[] };
   devices: Device[];
   account: Account | null;
   /** The jam changed on its own (ended, left, taken over): the Jam snapshot (`jam_state`). */

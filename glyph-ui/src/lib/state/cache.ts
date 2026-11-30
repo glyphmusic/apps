@@ -6,12 +6,16 @@ export function pruneTrackedKeys(
   asked: { size: number; keys(): IterableIterator<string>; delete(key: string): boolean },
   dict: Record<string, unknown>,
   limit: number,
+  extraDicts: Record<string, unknown>[] = [],
+  protect?: ReadonlySet<string>,
 ) {
-  while (asked.size > limit) {
-    const oldest = asked.keys().next().value;
-    if (oldest === undefined) break;
-    asked.delete(oldest);
-    delete dict[oldest];
+  if (asked.size <= limit) return;
+  for (const key of [...asked.keys()]) {
+    if (asked.size <= limit) break;
+    if (protect?.has(key)) continue;
+    asked.delete(key);
+    delete dict[key];
+    for (const extra of extraDicts) delete extra[key];
   }
 }
 

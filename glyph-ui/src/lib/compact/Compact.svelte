@@ -19,6 +19,7 @@
   import Icon from "../components/Icon.svelte";
   import Header from "./Header.svelte";
   import IconAction from "./IconAction.svelte";
+  import ProfileAvatar from "../pages/profile/Avatar.svelte";
   import TabBar from "./TabBar.svelte";
   import MiniBar from "./MiniBar.svelte";
   import OfflineBar from "../shell/OfflineBar.svelte";
@@ -36,6 +37,8 @@
   import SettingsScreen from "./SettingsScreen.svelte";
   import ShareSheet from "./ShareSheet.svelte";
   import Page from "../shell/Page.svelte";
+  import OverlayScrollbar from "../shell/OverlayScrollbar.svelte";
+  import { playlistScroll } from "../state/list-nav.svelte";
   import { installCompactLongPress, phone } from "./cstate.svelte";
   import { admin } from "../admin/admin.svelte";
   // The drawer's "Server" entry is ready before the drawer opens.
@@ -106,15 +109,14 @@
     const playEl = mainEl.querySelector<HTMLElement>(".lv .head .play, .ap .mob-acts .rp, .sv .head .play");
     const noArtList = ownList && !!mainEl.querySelector(".lv .head.no-art");
     const effTop = ownList ? Math.max(0, top - phone.listRevealH) : top;
-    // Artist pages and lists with a big picture: the bar turns dark only when
-    // the title comes up to it, so the photo / shrinking cover stays visible.
-    // Lists without cover art (Liked Songs, Downloads, Recent) and profiles
-    // start with their header right below the bar, so the bar stays transparent
-    // until scrolled.
+    // Artist pages, profiles and lists with a big picture: the bar turns dark
+    // only when the title comes up to it, so the photo / banner stays visible.
+    // Lists without cover art (Liked Songs, Downloads, Recent) start with their
+    // header right below the bar, so the bar turns dark right away on scroll.
     barBgK = noArtList
       ? clamp01(effTop / 24)
       : app.view === "profile"
-        ? clamp01(top / 32)
+        ? (titleEl ? clamp01((cutoff + 12 - titleEl.getBoundingClientRect().top) / 48) : clamp01((top - 120) / 48))
         : app.view === "artist" || ownList || ownSection
           ? (titleEl ? clamp01((cutoff + 36 - titleEl.getBoundingClientRect().top) / 48) : clamp01((effTop - 180) / 48))
           : clamp01(top / 24);
@@ -140,6 +142,7 @@
     void app.view;
     void viewKey;
     void phone.listRevealH;
+    void phone.profileHandle;
     untrack(() => syncBar());
   });
   // One update per frame, read in one go: scroll events can come faster
@@ -173,6 +176,15 @@
     : app.view === "profile" ? (app.openProfile ? `@${app.openProfile}` : "")
     : app.view === "releases" || app.view === "similar" ? `${app.openArtist} · ${t(app.view === "releases" ? "artist.albums" : "artist.similar")}`
     : "",
+  );
+  const profileBarAvatar = $derived(
+    app.view === "profile" && app.openProfile
+      ? (phone.profileHandle?.toLowerCase() === app.openProfile.toLowerCase()
+          ? phone.profileAvatar
+          : app.account?.handle?.toLowerCase() === app.openProfile.toLowerCase()
+            ? (app.account?.avatar ?? null)
+            : null)
+      : null,
   );
   const artistMenuTrack = $derived(app.view === "artist" && app.openArtist ? (app.artists[app.openArtist.toLowerCase()]?.tracks[0] ?? null) : null);
   const barTracks = $derived.by(() => {
@@ -319,7 +331,16 @@
       <span class="pill-ic" style:--bar-k={barBgK}>
         <IconAction name="arrow-left" onclick={back} />
       </span>
-      <span class="bt"><span class="bti trunc" style:opacity={titleK} style:transform={lift(titleK)}>{barTitle}</span></span>
+      <span class="bt">
+        <span class="bti" class:prof={app.view === "profile"} class:trunc={app.view !== "profile"} style:opacity={titleK} style:transform={lift(titleK)}>
+          {#if app.view === "profile"}
+            <ProfileAvatar src={profileBarAvatar} size={28} flat />
+            <span class="trunc">{barTitle}</span>
+          {:else}
+            {barTitle}
+          {/if}
+        </span>
+      </span>
       {#if app.view === "artist"}
         {@render barPlayBtn()}
         <span class="pill-ic" style:--bar-k={barBgK}>
@@ -350,6 +371,18 @@
     {/key}
     <div class="tail" class:with-mini={!!app.player.current}></div>
   </main>
+  {#if ownList || ownSection}
+    <OverlayScrollbar
+      el={mainEl}
+      compact
+      framed
+      top="calc(56px + var(--safe-top, env(safe-area-inset-top, 0px)))"
+      bottom={side ? 16 : phone.bottomH + 10}
+      marker={playlistScroll.marker}
+      markerLabel={t("list.scroll_to_playing")}
+      onmarkerclick={() => playlistScroll.jump?.()}
+    />
+  {/if}
   </div>
 
   {#if !side}
@@ -410,8 +443,9 @@
   .backbar.over.artist { top: 0; height: calc(54px + var(--safe-top, env(safe-area-inset-top))); padding: var(--safe-top, env(safe-area-inset-top)) 12px 0; gap: 8px; }
   .pill-ic { display: grid; place-items: center; width: 38px; height: 38px; border-radius: 8px; background: color-mix(in srgb, #141414, transparent calc(var(--bar-k, 0) * 100%)); }
   .pill-ic > :global(*) { width: 38px; height: 38px; }
-  .bt { flex: 1; min-width: 0; overflow: hidden; font-size: calc(16px * var(--k)); font-weight: 700; color: var(--text); }
-  .bti { display: block; will-change: transform; }
+  .bt { flex: 1; min-width: 0; overflow: hidden; display: flex; align-items: center; font-size: calc(16px * var(--k)); font-weight: 700; color: var(--text); }
+  .bti { display: block; max-width: 100%; will-change: transform; }
+  .bti.prof { display: inline-flex; align-items: center; gap: 9px; }
   /* Pages whose name lives in the bar (Server): as big as the tab headers (Header.svelte), centred. */
   .backbar.titled { height: 60px; }
   .backbar.titled .bt { font-size: calc(22px * var(--k)); line-height: 60px; height: 60px; margin-left: 2px; }

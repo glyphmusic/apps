@@ -14,6 +14,14 @@
   import SkeletonSwap from "../components/SkeletonSwap.svelte";
   import Skeletons from "../pages/search/Skeletons.svelte";
   import { app } from "../state.svelte";
+  import {
+    clearPlaylistScroll,
+    playlistScroll,
+    scrollVirtualRowToCenter,
+    triggerPlayingFlash,
+    virtualRowMarkerRatio,
+  } from "../state/list-nav.svelte";
+  import { fx } from "../ui.svelte";
   import { onWeb } from "../web";
   import { t, tf } from "../i18n.svelte";
   import { listId, trackKey, type Track } from "../api/types";
@@ -33,6 +41,7 @@
   let searchFocused = $state(false);
   let searchInput: HTMLInputElement | undefined = $state();
   let lvEl: HTMLDivElement | undefined = $state();
+  let listEl: HTMLDivElement | undefined = $state();
 
   const l = $derived(app.openList!);
   const lKey = $derived(listId(l));
@@ -314,6 +323,55 @@
   }
 
   const here = $derived(app.player.current ? visibleTracks.some((x) => trackKey(x) === app.currentKey) : false);
+  const playingVisibleIdx = $derived.by(() => {
+    const ck = app.currentKey;
+    return ck ? visibleTracks.findIndex((x) => trackKey(x) === ck) : -1;
+  });
+  const playingUnfilteredIdx = $derived.by(() => {
+    const ck = app.currentKey;
+    return ck ? tracks.findIndex((x) => trackKey(x) === ck) : -1;
+  });
+  const hasPlayingInList = $derived(playingVisibleIdx >= 0 || playingUnfilteredIdx >= 0);
+
+  async function scrollToPlaying() {
+    const ck = app.currentKey;
+    if (!ck || !hasPlayingInList) return;
+    let idx = playingVisibleIdx;
+    if (idx < 0 && q) {
+      filterQ = "";
+      await tick();
+      idx = playingUnfilteredIdx;
+    }
+    if (idx < 0) return;
+    scrollVirtualRowToCenter(listEl, idx, 60, {
+      topInset: 68,
+      bottomInset: phone.bottomH + 24,
+      minScrollTop: revealH,
+      smooth: !fx.reduce && !fx.still,
+    });
+    triggerPlayingFlash(ck);
+  }
+
+  $effect(() => {
+    void [hasPlayingInList, playingVisibleIdx, visibleTracks.length, w, mainH, revealH, q, albumLoading];
+    const syncMarker = () => {
+      playlistScroll.hasPlaying = hasPlayingInList;
+      playlistScroll.jump = hasPlayingInList ? scrollToPlaying : null;
+      playlistScroll.marker = playingVisibleIdx >= 0 ? virtualRowMarkerRatio(listEl, playingVisibleIdx, 60) : null;
+    };
+    syncMarker();
+    const raf = requestAnimationFrame(syncMarker);
+    const sc = document.getElementById("main-scroll");
+    const ro = sc && typeof ResizeObserver !== "undefined" ? new ResizeObserver(syncMarker) : null;
+    if (sc && ro) ro.observe(sc);
+    if (listEl && ro) ro.observe(listEl);
+    return () => {
+      cancelAnimationFrame(raf);
+      ro?.disconnect();
+      clearPlaylistScroll();
+    };
+  });
+
   const dl = $derived(downloadsView(tracks));
   async function play() {
     if (here) return app.togglePlay();
@@ -508,7 +566,7 @@
         <button type="button" class="chip" onclick={() => (filterQ = "")}>{t("lyrics.timing.reset")}</button>
       </div>
     {:else}
-      <div class="rows">
+      <div class="rows" bind:this={listEl}>
         <VirtualRows count={visibleTracks.length} pitch={60} overscan={12}>
           {#snippet row(i)}
             <PhoneSongRow tracks={visibleTracks} index={i} from={l.kind === "album" ? null : l} context={app.listTitle(l)} />

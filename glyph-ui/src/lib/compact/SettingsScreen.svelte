@@ -22,10 +22,10 @@
 
   const order = $derived<SettingsPage[]>((onWeb() ? [
     "overview", "account",
-    "playback", "appearance", "transfer", "integrations", "about",
+    "playback", "appearance", "transfer", "integrations", "status", "about",
   ] : [
     "overview", "account",
-    "playback", "audio", "appearance", "storage", "migrate", "transfer", "server", "integrations", "plugins", "notifications", "about",
+    "playback", "audio", "appearance", "storage", "migrate", "transfer", "server", "integrations", "plugins", "notifications", "status", "about",
   ]).filter((p) => pageShown(p as SettingsPage)) as SettingsPage[]);
   // The rows in cards by group (like the desktop nav: overview, then
   // preferences, then the app), so the long list reads in three parts.

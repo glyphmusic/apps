@@ -192,6 +192,14 @@ pub struct Core {
     playback_dirty: AtomicBool,
     playback_pos_dirty: AtomicBool,
     playback_pos_saved: Mutex<Option<(u64, u64)>>,
+    /// `track_key`s currently known to be unavailable (from server or failed checks/playback).
+    unavailable: Mutex<HashSet<String>>,
+    /// Generation counter cancelling superseded debounced queue pre-checks.
+    queue_check_gen: AtomicU64,
+    /// Recently verified playable queue tracks (`track_key` -> when verified).
+    queue_checked_ok: Mutex<HashMap<String, Instant>>,
+    /// `track_key`s currently being pre-checked in the background.
+    queue_checking: Mutex<HashSet<String>>,
 }
 
 impl Core {
@@ -291,6 +299,10 @@ impl Core {
             playback_dirty: AtomicBool::new(false),
             playback_pos_dirty: AtomicBool::new(false),
             playback_pos_saved: Mutex::new(None),
+            unavailable: Mutex::new(HashSet::new()),
+            queue_check_gen: AtomicU64::new(0),
+            queue_checked_ok: Mutex::new(HashMap::new()),
+            queue_checking: Mutex::new(HashSet::new()),
         });
         core.restore_playback_session(session);
         core
@@ -1088,10 +1100,14 @@ impl Core {
             }
             match r {
                 Ok(Some(res)) => {
+                    core.clear_unavailable(&track, true, Some("resolved"));
                     core.output_load(res);
                     core.prefetch_upcoming(&backend);
+                    core.schedule_queue_availability_check();
                 }
                 Ok(None) => {
+                    let report_server = core.st().config.providers.youtube_mode == glyph_core::config::YouTubeMode::Local;
+                    core.mark_unavailable(&track, report_server, Some("no_source"));
                     {
                         let mut st = core.st();
                         st.resume_at = None;
@@ -1108,13 +1124,18 @@ impl Core {
                     }
                 }
                 Err(e) => {
+                    let e = e.to_string();
+                    if !transient_net_error(&e) && glyph_core::connectivity::platform_online() != Some(false) {
+                        let yt_only = core.st().config.providers.youtube_only;
+                        let report_server = !yt_only && e == glyph_core::ERR_YOUTUBE_FAILED;
+                        core.mark_unavailable(&track, report_server, Some("resolve_failed"));
+                    }
                     {
                         let mut st = core.st();
                         st.resume_at = None;
                         st.hold_play = false;
                         st.player_stale = true;
                     }
-                    let e = e.to_string();
                     if !core.skip_unplayable() {
                         core.st().error = Some(e.clone());
                         if let Some(p) = &core.player {
@@ -1173,6 +1194,7 @@ impl Core {
                 self.load_current(t);
             }
         }
+        self.schedule_queue_availability_check();
     }
 
     /// The backend could not start: a waiting song gives up.
@@ -1252,6 +1274,17 @@ impl Core {
             return;
         }
         let resolving = self.st().resolving;
+        if !output_error(&e)
+            && !resolving
+            && !transient_net_error(&e)
+            && glyph_core::connectivity::platform_online() != Some(false)
+        {
+            if let Some(cur) = self.st().current.clone() {
+                if self.backend().is_none_or(|b| !b.has_local_file(&cur)) {
+                    self.mark_unavailable(&cur, true, Some("stream_failed"));
+                }
+            }
+        }
         // It never started (a song that fails midway ends and moves on by
         // itself): go on with the next one.
         if !output_error(&e) && !resolving && self.player_idle() && self.skip_unplayable() {
@@ -2126,6 +2159,246 @@ impl Core {
             }
         }
         self.playback_changed();
+        if let Some(core) = self.this.upgrade() {
+            core.schedule_queue_availability_check();
+        }
+    }
+
+    /// Marks `track` as unavailable locally (emitting an immediate UI update)
+    /// and optionally reports it to the server so all users see it greyed out.
+    pub fn mark_unavailable(&self, track: &Track, report_server: bool, reason: Option<&'static str>) {
+        if self.backend().is_some_and(|b| b.has_local_file(track)) {
+            return;
+        }
+        let key = glyph_core::dedupe::track_key(track);
+        if key.is_empty() {
+            return;
+        }
+        self.queue_checked_ok
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(&key);
+        let inserted = self
+            .unavailable
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(key.clone());
+        if inserted {
+            self.emit("unavailable", json!({ "unavailable": [key], "available": [] }));
+        }
+        if report_server {
+            if let Some(b) = self.backend() {
+                b.report_track_unavailable(track.clone(), true, reason);
+            }
+        }
+    }
+
+    /// Clears the unavailable mark for `track` locally (emitting an immediate
+    /// UI update) and tells the server when the track was previously marked
+    /// unavailable so the revert propagates globally.
+    pub fn clear_unavailable(&self, track: &Track, report_server: bool, reason: Option<&'static str>) {
+        let key = glyph_core::dedupe::track_key(track);
+        if key.is_empty() {
+            return;
+        }
+        self.queue_checked_ok
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(key.clone(), Instant::now());
+        let removed = self
+            .unavailable
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(&key);
+        if removed {
+            self.emit("unavailable", json!({ "unavailable": [], "available": [key] }));
+            if report_server {
+                if let Some(b) = self.backend() {
+                    b.report_track_unavailable(track.clone(), false, reason);
+                }
+            }
+        }
+    }
+
+    /// Snapshot of all locally known unavailable `track_key`s.
+    pub fn unavailable_keys(&self) -> Vec<String> {
+        self.unavailable
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .iter()
+            .cloned()
+            .collect()
+    }
+
+    /// Batch-checks global unavailability for `tracks` against the server and
+    /// merges the result with local state. Returns the unavailable `track_key`s.
+    pub async fn query_unavailable(self: &Arc<Self>, tracks: Vec<Track>) -> Vec<String> {
+        if tracks.is_empty() {
+            return Vec::new();
+        }
+        let queried: Vec<String> = tracks
+            .iter()
+            .map(glyph_core::dedupe::track_key)
+            .collect();
+        let server_hits = if let Some(b) = self.backend() {
+            b.tracks_availability(tracks).await
+        } else {
+            None
+        };
+        let mut added = Vec::new();
+        let mut removed = Vec::new();
+        let out = {
+            let mut set = self.unavailable.lock().unwrap_or_else(|e| e.into_inner());
+            if let Some(hits) = server_hits {
+                let hit_set: HashSet<String> = hits.into_iter().collect();
+                for k in &queried {
+                    if hit_set.contains(k) {
+                        if set.insert(k.clone()) {
+                            added.push(k.clone());
+                        }
+                    } else if set.remove(k) {
+                        removed.push(k.clone());
+                    }
+                }
+            }
+            queried
+                .into_iter()
+                .filter(|k| set.contains(k))
+                .collect::<HashSet<_>>()
+                .into_iter()
+                .collect::<Vec<_>>()
+        };
+        if !added.is_empty() || !removed.is_empty() {
+            self.emit("unavailable", json!({ "unavailable": added, "available": removed }));
+        }
+        out
+    }
+
+    /// Pre-checks the next 10 upcoming songs in the queue to verify whether
+    /// Glyph can obtain them. Sends `queue_check: true` to the server so it
+    /// retries up to 5 times on failure and persists unavailable songs globally.
+    pub fn schedule_queue_availability_check(self: &Arc<Self>) {
+        let gen = self.queue_check_gen.fetch_add(1, Ordering::SeqCst) + 1;
+        let core = self.clone();
+        crate::rt::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(350)).await;
+            if core.queue_check_gen.load(Ordering::SeqCst) != gen {
+                return;
+            }
+            if glyph_core::connectivity::platform_online() == Some(false) {
+                return;
+            }
+            let Some(backend) = core.backend() else { return };
+            let upcoming: Vec<Track> = {
+                let st = core.st();
+                let mut seen = HashSet::new();
+                let mut list = Vec::with_capacity(10);
+                for t in st.queue.upcoming() {
+                    let k = glyph_core::dedupe::track_key(t);
+                    if seen.insert(k) {
+                        list.push(t.clone());
+                        if list.len() >= 10 {
+                            break;
+                        }
+                    }
+                }
+                list
+            };
+            if upcoming.is_empty() {
+                return;
+            }
+            // First pull the server's current unavailable status for these 10 tracks
+            // so already-known unavailable tracks grey out immediately in the queue view.
+            let _ = core.query_unavailable(upcoming.clone()).await;
+
+            const CHECK_OK_TTL: Duration = Duration::from_secs(10 * 60);
+            let mut to_check = Vec::new();
+            for t in upcoming {
+                if !core.playable(&t) {
+                    continue;
+                }
+                if backend.has_local_file(&t) {
+                    core.clear_unavailable(&t, false, None);
+                    continue;
+                }
+                let k = glyph_core::dedupe::track_key(&t);
+                let recently_ok = {
+                    let mut ok_map = core.queue_checked_ok.lock().unwrap_or_else(|e| e.into_inner());
+                    ok_map.retain(|_, at| at.elapsed() < CHECK_OK_TTL);
+                    ok_map.contains_key(&k)
+                };
+                if recently_ok {
+                    continue;
+                }
+                // If already known unavailable, don't auto-recheck on every queue edit;
+                // clicking it directly will retry and clear it if found.
+                if core.unavailable.lock().unwrap_or_else(|e| e.into_inner()).contains(&k) {
+                    continue;
+                }
+                let inserted = core
+                    .queue_checking
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .insert(k.clone());
+                if inserted {
+                    to_check.push((k, t));
+                }
+            }
+            if to_check.is_empty() {
+                return;
+            }
+
+            use futures::StreamExt;
+            futures::stream::iter(to_check)
+                .map(|(k, track)| {
+                    let core = core.clone();
+                    let backend = backend.clone();
+                    async move {
+                        struct Guard(Arc<Core>, String);
+                        impl Drop for Guard {
+                            fn drop(&mut self) {
+                                self.0
+                                    .queue_checking
+                                    .lock()
+                                    .unwrap_or_else(|e| e.into_inner())
+                                    .remove(&self.1);
+                            }
+                        }
+                        let _guard = Guard(core.clone(), k);
+                        if core.queue_check_gen.load(Ordering::SeqCst) != gen
+                            || glyph_core::connectivity::platform_online() == Some(false)
+                        {
+                            return;
+                        }
+                        match backend.check_queue_track(&track).await {
+                            Ok(Some(_)) => {
+                                let local_only = core.st().config.providers.youtube_mode
+                                    == glyph_core::config::YouTubeMode::Local;
+                                core.clear_unavailable(&track, local_only, Some("resolved"));
+                            }
+                            Ok(None) => {
+                                let local_only = core.st().config.providers.youtube_mode
+                                    == glyph_core::config::YouTubeMode::Local;
+                                core.mark_unavailable(&track, local_only, Some("no_source"));
+                            }
+                            Err(e) => {
+                                let msg = e.to_string();
+                                if msg == "offline" || transient_net_error(&msg) {
+                                    return;
+                                }
+                                let yt_only = core.st().config.providers.youtube_only;
+                                if msg == glyph_core::ERR_NOT_ON_YOUTUBE || msg == glyph_core::ERR_YOUTUBE_FAILED {
+                                    let report_server = !yt_only && msg == glyph_core::ERR_YOUTUBE_FAILED;
+                                    core.mark_unavailable(&track, report_server, Some("resolve_failed"));
+                                }
+                            }
+                        }
+                    }
+                })
+                .buffered(2)
+                .for_each(|()| async {})
+                .await;
+        });
     }
 
     /// The connection went (phones): a preloaded song that is not saved on
@@ -2304,13 +2577,18 @@ impl Core {
         let ended = ps.status == glyph_audio::Status::Ended;
         // A song that plays ends the skip streak (the listen itself and
         // the list it came from are counted in `discover::on_tick`).
-        let (has_current, resolving, seq) = {
+        let (has_current, resolving, seq, cur_track) = {
             let mut st = self.st();
             if playing && !st.resolving {
                 st.skip_streak = 0;
             }
-            (st.current.is_some(), st.resolving, st.playback_seq)
+            (st.current.is_some(), st.resolving, st.playback_seq, st.current.clone())
         };
+        if playing && !resolving {
+            if let Some(cur) = cur_track {
+                self.clear_unavailable(&cur, true, Some("playing"));
+            }
+        }
         if !resolving && has_current {
             if (*was_playing && !playing) || ended {
                 self.playback_pos_changed();

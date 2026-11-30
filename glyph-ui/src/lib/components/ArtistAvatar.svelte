@@ -26,7 +26,7 @@
 </script>
 
 {#if photo}
-  <img class="av" src={photo} alt="" draggable="false" decoding="async" style:width="{size}px" style:height="{size}px" onerror={() => app.dropArtistPhoto(name)} />
+  <img class="av" src={photo} alt="" draggable="false" decoding={app.isImageWarm(photo) ? "sync" : "async"} style:width="{size}px" style:height="{size}px" onload={() => app.markImageWarm(photo)} onerror={() => app.dropArtistPhoto(name, photo)} />
 {:else if loading}
   <Skeleton w={size} h={size} radius={size / 2} id="av-{name.toLowerCase()}" />
 {:else if tr}

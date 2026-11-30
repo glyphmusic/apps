@@ -154,6 +154,8 @@ struct Slot {
     id: u64,
     track: Track,
     is_preview: bool,
+    url: String,
+    mime: Option<String>,
     shared: Arc<TrackShared>,
     ctl: Arc<native::DecodeCtl>,
     rate: u32,
@@ -747,7 +749,7 @@ impl Engine {
                 self.fail("audio output not available");
                 return;
             }
-            let slot = self.make_slot(id, p.track, p.is_preview, &opened);
+            let slot = self.make_slot(id, p.track, p.is_preview, p.url, p.mime, &opened);
             let src = TrackSource::new(opened, slot.shared.clone(), self.tap.clone());
             if let Some(seek) = self.pending_seek.take() {
                 slot.ctl.request_seek(seek.as_secs_f64());
@@ -775,7 +777,7 @@ impl Engine {
                 return;
             }
             crate::loudness::analyze(loud_key(&p.track), p.url.clone(), p.mime.clone());
-            let slot = self.make_slot(id, p.track, p.is_preview, &opened);
+            let slot = self.make_slot(id, p.track, p.is_preview, p.url, p.mime, &opened);
             // Preloaded next track fills its read-ahead buffer once and parks until promoted.
             slot.ctl.set_paused(true);
             let src = TrackSource::new(opened, slot.shared.clone(), self.tap.clone());
@@ -806,7 +808,7 @@ impl Engine {
         crate::loudness::set_wanted(keys);
     }
 
-    fn make_slot(&self, id: u64, track: Track, is_preview: bool, o: &Opened) -> Slot {
+    fn make_slot(&self, id: u64, track: Track, is_preview: bool, url: String, mime: Option<String>, o: &Opened) -> Slot {
         let duration = o
             .duration
             .or_else(|| track.duration_ms.map(Duration::from_millis));
@@ -818,6 +820,8 @@ impl Engine {
             id,
             track,
             is_preview,
+            url,
+            mime,
             shared,
             ctl: o.ctl.clone(),
             rate: o.rate.get(),
@@ -1395,15 +1399,22 @@ impl Engine {
         self.step_fade();
         self.step_pause_fade();
         self.step_loop();
-        // A song's loudness measured meanwhile: it moves to its gain once,
-        // and any live measurement completed on mobile is remembered on disk.
+        // A song's loudness measured meanwhile: it moves to its gain once.
+        // Live (15 s) fallback measurements are only persisted on mobile where
+        // full-track background decoding is skipped; on desktop we wait for
+        // full-track `analyze` so a quiet intro never poisons the cache.
         for slot in [self.cur.as_ref(), self.next.as_ref()].into_iter().flatten() {
             if let Some(a) = slot.shared.loudness.take_live() {
-                crate::loudness::remember(&loud_key(&slot.track), a);
+                if cfg!(any(target_os = "android", target_os = "ios")) {
+                    crate::loudness::remember(&loud_key(&slot.track), a);
+                }
             }
             if !slot.shared.loudness.has_known() {
-                if let Some(a) = crate::loudness::lookup(&loud_key(&slot.track)) {
+                let key = loud_key(&slot.track);
+                if let Some(a) = crate::loudness::lookup(&key) {
                     slot.shared.loudness.set_known(a);
+                } else if crate::loudness::is_normalized() {
+                    crate::loudness::analyze(key, slot.url.clone(), slot.mime.clone());
                 }
             }
         }
@@ -1682,6 +1693,8 @@ mod tests {
             id: 1,
             track: mk_track("cur"),
             is_preview: false,
+            url: String::new(),
+            mime: None,
             shared: Arc::new(TrackShared::default()),
             ctl: Arc::new(native::DecodeCtl::default()),
             rate: 48_000,
@@ -1702,6 +1715,8 @@ mod tests {
             id: 43,
             track: mk_track("next2"),
             is_preview: false,
+            url: String::new(),
+            mime: None,
             shared: Arc::new(TrackShared::default()),
             ctl: ctl.clone(),
             rate: 48_000,

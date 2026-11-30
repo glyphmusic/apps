@@ -1,8 +1,8 @@
-# Glyph 0.14.6 - 2026-11-30
+# Glyph 0.14.7 - 2026-11-30
 
-- **Glyph for Wear OS**: new Wear OS 3+ watch app (`glyph-0.14.6-wearos.apk`) to control Glyph on your phone or computer with device switching, bezel/crown volume and a watch-face Tile.
-- **Local `.zip` & AI-built plugins**: install custom plugins from `.zip` in Settings › Plugins (desktop & phone) or let AI assistants validate and install local themes/plugins via `check_own_plugin` and `install_own_plugin`.
-- **Color at the top of lists & mobile mix view**: cover-tinted header glow for playlists, albums and mixes (configurable in Settings › Appearance) and a dedicated mobile view for mixes and Home sections.
-- **Lower battery & background usage**: releases idle Android audio streams/wakelocks when paused, throttles background loops and LAN discovery, and saves incremental listening stats cleanly.
+- **Glyph status in Settings**: live status, 24-hour uptime and active incidents for Glyph's services under Settings › Status.
+- **Jump to playing song**: quick locate button in lists to scroll straight to the currently playing track.
+- **Unavailable song indicator**: temporarily unplayable songs are greyed out (still clickable to retry) and clear automatically once they resolve again.
+- **Artist follower counts & caching**: aggregate Glyph follower counts on artist pages with improved artist caching and hero layout.
 
 See CHANGELOG.md for the complete changes.

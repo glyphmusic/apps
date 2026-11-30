@@ -43,6 +43,8 @@ pub struct ServerArtist {
     #[serde(default)]
     pub fans: Option<u64>,
     #[serde(default)]
+    pub glyph_fans: Option<u64>,
+    #[serde(default)]
     pub verified: bool,
     #[serde(default)]
     pub tags: Vec<String>,
@@ -438,13 +440,58 @@ impl ServerClient {
     }
 
     pub async fn resolve_with_mode(&self, track: &Track, priority: &[ProviderId], youtube_only: bool) -> Result<ResolveResponse> {
-        let body = ResolveRequest { youtube_only, track: track.clone(), priority: priority.to_vec() };
-        let resp = Self::check(self.member_request(self.post("/v1/resolve")).await.json(&body).send().await?).await?;
+        self.resolve_with_options(track, priority, youtube_only, false).await
+    }
+
+    pub async fn resolve_with_options(&self, track: &Track, priority: &[ProviderId], youtube_only: bool, queue_check: bool) -> Result<ResolveResponse> {
+        let body = ResolveRequest { youtube_only, queue_check, track: track.clone(), priority: priority.to_vec() };
+        let req = self.member_request(self.post("/v1/resolve")).await.json(&body);
+        let req = if queue_check { req.timeout(Duration::from_secs(65)) } else { req };
+        let resp = Self::check(req.send().await?).await?;
         let mut resolved: ResolveResponse = resp.json().await?;
         if let Some(PlaybackSource::Stream { url, .. } | PlaybackSource::Preview { url, .. }) = resolved.source.as_mut() {
             if url.starts_with("/v1/audio/") { *url = self.url(url); }
         }
         Ok(resolved)
+    }
+
+    /// `POST /v1/tracks/availability`: batch-query globally unavailable tracks.
+    pub async fn tracks_availability(&self, tracks: &[TrackAvailabilityQuery]) -> Result<Vec<String>> {
+        if tracks.is_empty() {
+            return Ok(Vec::new());
+        }
+        let body = TrackAvailabilityRequest { tracks: tracks.to_vec() };
+        let resp = Self::check(
+            self.member_request(self.post("/v1/tracks/availability"))
+                .await
+                .timeout(Duration::from_secs(10))
+                .json(&body)
+                .send()
+                .await?,
+        )
+        .await?;
+        let parsed: TrackAvailabilityResponse = resp.json().await?;
+        Ok(parsed.unavailable)
+    }
+
+    /// `POST /v1/tracks/unavailable`: record or clear a track's global unavailable status.
+    pub async fn report_track_unavailable(&self, track: &Track, unavailable: bool, reason: Option<&str>) -> Result<bool> {
+        let body = TrackUnavailableReportRequest {
+            track: track.clone(),
+            unavailable,
+            reason: reason.map(str::to_string),
+        };
+        let resp = Self::check(
+            self.member_request(self.post("/v1/tracks/unavailable"))
+                .await
+                .timeout(Duration::from_secs(10))
+                .json(&body)
+                .send()
+                .await?,
+        )
+        .await?;
+        let parsed: TrackUnavailableReportResponse = resp.json().await?;
+        Ok(parsed.unavailable)
     }
 
     /// `POST /v1/youtube/hint`: share "song -> video id" found by the local
@@ -674,7 +721,7 @@ impl ServerClient {
     }
 
     pub async fn download_url_with_priority(&self, track: &Track, priority: &[ProviderId], youtube_only: bool) -> Result<Option<(ProviderId, String)>> {
-        let body = ResolveRequest { youtube_only, track: track.clone(), priority: priority.to_vec() };
+        let body = ResolveRequest { youtube_only, queue_check: false, track: track.clone(), priority: priority.to_vec() };
         // A cold server first has to find the song (search + companion), which
         // can take longer than the client's normal 30 s; one retry covers a
         // dropped connection or a busy moment.
@@ -721,6 +768,41 @@ impl ServerClient {
             return Ok(None);
         }
         Ok(Some(Self::check(resp).await?.json().await?))
+    }
+
+    /// `POST /v1/artist/follow`: record or remove a Glyph artist follow so it counts toward fans.
+    pub async fn set_artist_follow(&self, name: &str, on: bool) -> Result<u64> {
+        #[derive(serde::Deserialize)]
+        struct Resp {
+            #[serde(default)]
+            glyph_fans: u64,
+        }
+        let body = serde_json::json!({ "name": name, "on": on });
+        let resp = Self::check(
+            self.member_request(self.post("/v1/artist/follow"))
+                .await
+                .timeout(Duration::from_secs(6))
+                .json(&body)
+                .send()
+                .await?,
+        )
+        .await?;
+        Ok(resp.json::<Resp>().await?.glyph_fans)
+    }
+
+    /// `POST /v1/artist/follows`: sync the listener's followed artists list for fan counting.
+    pub async fn sync_artist_follows(&self, names: &[String]) -> Result<()> {
+        let body = serde_json::json!({ "names": names });
+        let _ = Self::check(
+            self.member_request(self.post("/v1/artist/follows"))
+                .await
+                .timeout(Duration::from_secs(8))
+                .json(&body)
+                .send()
+                .await?,
+        )
+        .await?;
+        Ok(())
     }
 
     /// `POST /v1/artists/meta`: batch service-based verification & portrait URLs.

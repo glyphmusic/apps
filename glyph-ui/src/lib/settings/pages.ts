@@ -21,20 +21,21 @@ import Migrate from "./Migrate.svelte";
 import Integrations from "./Integrations.svelte";
 import Plugins from "./Plugins.svelte";
 import About from "./About.svelte";
+import Status from "./Status.svelte";
 import System from "./System.svelte";
 import Notifications from "./Notifications.svelte";
 
 /** Every page, in the order of the nav (nav.rs groups: preferences, then the app). */
 export const PAGES: SettingsPage[] = [
   "overview", "playback", "audio", "appearance",
-  "account", "server", "system", "notifications", "integrations", "plugins", "storage", "migrate", "transfer", "about",
+  "account", "server", "system", "notifications", "integrations", "plugins", "storage", "migrate", "transfer", "status", "about",
 ];
 
 /** Nav groups: label key and pages (nav.rs `groups`). */
 export const GROUPS: { label: string; pages: SettingsPage[] }[] = [
   { label: "", pages: ["overview"] },
   { label: "sp.group.prefs", pages: ["playback", "audio", "appearance"] },
-  { label: "sp.group.app", pages: ["account", "server", "system", "notifications", "integrations", "plugins", "storage", "migrate", "transfer", "about"] },
+  { label: "sp.group.app", pages: ["account", "server", "system", "notifications", "integrations", "plugins", "storage", "migrate", "transfer", "status", "about"] },
 ];
 
 /** Extra words the nav search finds a page by (nav.rs `groups`). */
@@ -52,6 +53,7 @@ export const PAGE_WORDS: Record<SettingsPage, string> = {
   storage: "cache download downloads speicher ordner folder lokal local",
   migrate: "transfer übertragen umzug move import spotify youtube soundcloud deezer last.fm lastfm apple bandcamp tidal library bibliothek playlists",
   transfer: "backup export import share teilen code datei file",
+  status: "status störung outage down offline problem problems probleme ausfall works funktioniert github server incident",
   about: "update version support hilfe help",
 };
 
@@ -67,6 +69,7 @@ const INFO: Record<SettingsPage, [string, string, string]> = {
   migrate: ["sp.migrate", "sp.migrate.sub", "arrow-right-left"],
   integrations: ["sp.integrations", "sp.integrations.sub", "link-2"],
   plugins: ["sp.plugins", "sp.plugins.sub", "puzzle"],
+  status: ["sp.status", "sp.status.sub", "activity"],
   about: ["sp.about", "sp.about.sub", "info"],
   system: ["sp.system", "sp.system.sub", "monitor"],
   notifications: ["sp.notify", "sp.notify.sub", "bell"],
@@ -129,7 +132,7 @@ export function pageComponent(p: SettingsPage): Component<{ sub?: number }> {
 }
 const COMPONENTS: Record<SettingsPage, Component<{ sub?: number }>> = {
   overview: Overview, playback: Playback, audio: Audio, appearance: Appearance, server: Server, account: Account,
-  storage: Storage, transfer: Transfer, migrate: Migrate, integrations: Integrations, plugins: Plugins, about: About, system: System,
+  storage: Storage, transfer: Transfer, migrate: Migrate, integrations: Integrations, plugins: Plugins, status: Status, about: About, system: System,
   notifications: Notifications,
 };
 
@@ -139,7 +142,7 @@ export function pageShown(p: SettingsPage): boolean {
   // The web player has no equalizer, server, storage, plugins or system settings.
   if (onWeb()) {
     if (p === "integrations") return app.account != null;
-    return p === "overview" || p === "account" || p === "playback" || p === "appearance" || p === "transfer" || p === "about";
+    return p === "overview" || p === "account" || p === "playback" || p === "appearance" || p === "transfer" || p === "status" || p === "about";
   }
   // Phones show integrations for the AI assistant settings only.
   if (p === "integrations") return onPhone() || !isMobile();

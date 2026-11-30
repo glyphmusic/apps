@@ -7,13 +7,17 @@
   import SongTitle from "../../components/SongTitle.svelte";
   import { app } from "../../state.svelte";
   import { primaryArtist, rating, type ListKey, type Track } from "../../api/types";
+  import { t } from "../../i18n.svelte";
+  import { isUnavailable, checkUnavailable } from "../../unavailable.svelte";
   let { track, onplay, from = null }: { track: Track; onplay: () => void; from?: { list: ListKey; index: number } | null } = $props();
   const blocked = $derived(!app.allowed(track));
+  const unavailable = $derived(!app.isDownloaded(track) && isUnavailable(track));
+  $effect(() => { checkUnavailable(track); });
   function menu(e: MouseEvent) { e.preventDefault(); e.stopPropagation(); app.openCtx({ x: e.clientX, y: e.clientY, track, from }); }
   function artistMenu(e: MouseEvent) { e.preventDefault(); e.stopPropagation(); app.openCtx({ x: e.clientX, y: e.clientY, track: null, artist: primaryArtist(track.artist) }); }
 </script>
 
-<div class="card" class:off={blocked} class:menu={app.ctx?.track === track} onclick={onplay} oncontextmenu={menu} onkeydown={(e) => e.key === "Enter" && onplay()} role="button" tabindex="-1">
+<div class="card" class:off={blocked || unavailable} class:menu={app.ctx?.track === track} title={unavailable && !blocked ? t("tip.track_unavailable") : undefined} onclick={onplay} oncontextmenu={menu} onkeydown={(e) => e.key === "Enter" && onplay()} role="button" tabindex="-1">
   <Cover {track} size={176} radius={8} />
   <div class="t"><SongTitle rating={rating(track)}>{track.title}</SongTitle></div>
   <div class="a">

@@ -33,7 +33,7 @@
   import { registerListNav, scrollDomRowIntoView } from "../state/list-nav.svelte";
   import { backend } from "../api/backend";
   import { t, tf } from "../i18n.svelte";
-  import { revealK, fadeEdges } from "../ui.svelte";
+  import { revealK, fadeEdges, setUiSuspended, suspendBackground } from "../ui.svelte";
   import { accentTile, themeColors } from "../theme";
   import { artistRadio, compactCount, groupAlbums, playShuffled, playingFrom, releaseKind } from "./lists/actions";
   import { albumLabel } from "./lists/albumMeta.svelte";
@@ -41,6 +41,7 @@
   import { uniqBy } from "../fmt";
   import { phone, scrollFx } from "../compact/cstate.svelte";
   import { sideScroll } from "../scroll-intent";
+  import { heroExpandBounds, heroPhotoScale, heroPullDelta, heroShouldFull } from "./artist-hero";
 
   const ROW = 6; // ARTIST_ALBUM_ROW
   const name = $derived(app.openArtist ?? "");
@@ -48,7 +49,7 @@
   const tracks = $derived(page?.tracks ?? []);
   const loading = $derived(page?.loading ?? true);
   const info = $derived(page?.info ?? null);
-  const infoLoading = $derived((page as any)?.info_loading ?? (loading && !info));
+  const infoLoading = $derived(page?.info_loading ?? (loading && !info));
   const compact = $derived(app.compact);
   // Phones: scrolling down zooms into the photo (up to 125 % over 400 px)
   // and lets it lag a little behind the page, so it feels deeper.
@@ -60,62 +61,248 @@
   // Phones: pulling down at the top of the page stretches the photo; let go
   // past the mark and it opens almost full screen (the name stays at its
   // bottom). Pulling up or a tap closes it again.
-  let pull = $state(0);
+  // All movement runs on GPU-composited transforms (stage translate + photo
+  // scale + body translate) so the layout height never reflows mid-gesture.
+  const HERO_ANIM_MS = 380;
   let pulling = $state(false);
+  let heroAnim = $state(false);
   let full = $state(false);
-  $effect(() => { void name; full = false; pull = 0; });
-  const heroH = $derived.by(() => {
-    if (!compact) return undefined;
-    if (full) return `calc(var(--app-h, 100dvh) - ${phone.bottomH + 4 - Math.min(0, pull)}px)`;
-    return pull > 0 ? `calc(min(320px, 44vh) + var(--safe-top, env(safe-area-inset-top, 0px)) + ${pull.toFixed(1)}px)` : undefined;
+  let heroEl: HTMLElement | undefined = $state();
+  let stageEl: HTMLDivElement | undefined = $state();
+  let photoScaleEl: HTMLDivElement | undefined = $state();
+  let bodyEl: HTMLDivElement | undefined = $state();
+  let heroBaseH = 0;
+  let heroFullH = 0;
+  let heroMaxDelta = 0;
+  let currentDelta = 0;
+  let animTimer = 0;
+  let suppressClickUntil = 0;
+
+  function measureHeroBounds() {
+    if (!compact || !heroEl) return;
+    const sc = heroEl.closest<HTMLElement>(".main");
+    const b = heroExpandBounds(heroEl.offsetHeight, sc?.clientHeight ?? innerHeight, phone.bottomH);
+    heroBaseH = b.baseH;
+    heroFullH = b.fullH;
+    heroMaxDelta = b.maxDelta;
+    if (b.fullH > 0) heroEl.style.setProperty("--hero-full-h", `${b.fullH}px`);
+  }
+
+  function setHeroNoTransition(noTrans: boolean) {
+    const v = noTrans ? "none" : "";
+    if (stageEl) stageEl.style.transition = v;
+    if (photoScaleEl) photoScaleEl.style.transition = v;
+    if (bodyEl) bodyEl.style.transition = v;
+  }
+
+  function applyHeroTransform(delta: number) {
+    const d = Math.max(0, Math.min(heroMaxDelta, delta));
+    currentDelta = d;
+    const s = heroPhotoScale(heroBaseH, d);
+    const ty = `translate3d(0, ${d.toFixed(2)}px, 0)`;
+    if (stageEl) stageEl.style.transform = ty;
+    if (photoScaleEl) photoScaleEl.style.transform = `scale(${s.toFixed(5)})`;
+    if (bodyEl) bodyEl.style.transform = ty;
+  }
+
+  function clearHeroTransform() {
+    currentDelta = 0;
+    if (stageEl) stageEl.style.transform = "";
+    if (photoScaleEl) photoScaleEl.style.transform = "";
+    if (bodyEl) bodyEl.style.transform = "";
+  }
+
+  function readLiveDelta(): number {
+    if (!stageEl || typeof getComputedStyle !== "function") return currentDelta;
+    const tf = getComputedStyle(stageEl).transform;
+    if (!tf || tf === "none") return 0;
+    const m3d = tf.match(/matrix3d\(([^)]+)\)/);
+    if (m3d) {
+      const y = parseFloat(m3d[1].split(",")[13] ?? "0");
+      return Number.isFinite(y) ? Math.max(0, Math.min(heroMaxDelta, y)) : currentDelta;
+    }
+    const m2d = tf.match(/matrix\(([^)]+)\)/);
+    if (m2d) {
+      const y = parseFloat(m2d[1].split(",")[5] ?? "0");
+      return Number.isFinite(y) ? Math.max(0, Math.min(heroMaxDelta, y)) : currentDelta;
+    }
+    return currentDelta;
+  }
+
+  function finishHeroAnim() {
+    clearTimeout(animTimer);
+    animTimer = 0;
+    heroAnim = false;
+    setHeroNoTransition(false);
+    if (!full) clearHeroTransform();
+  }
+
+  function resetHeroInstant() {
+    clearTimeout(animTimer);
+    animTimer = 0;
+    pulling = false;
+    heroAnim = false;
+    full = false;
+    setUiSuspended("artist-hero", false);
+    setHeroNoTransition(true);
+    clearHeroTransform();
+    setHeroNoTransition(false);
+  }
+
+  function animateHeroTo(targetDelta: number, nextFull: boolean) {
+    clearTimeout(animTimer);
+    animTimer = 0;
+    pulling = false;
+    full = nextFull;
+    setUiSuspended("artist-hero", false);
+    if (Math.abs(targetDelta - currentDelta) < 0.5) {
+      heroAnim = false;
+      setHeroNoTransition(false);
+      if (nextFull) applyHeroTransform(targetDelta);
+      else clearHeroTransform();
+      return;
+    }
+    heroAnim = true;
+    suspendBackground(HERO_ANIM_MS + 60);
+    setHeroNoTransition(false);
+    // Commit current transform before launching the GPU transition so it never snaps.
+    void stageEl?.offsetWidth;
+    applyHeroTransform(targetDelta);
+    animTimer = window.setTimeout(finishHeroAnim, HERO_ANIM_MS + 60);
+  }
+
+  function onStageTransitionEnd(e: TransitionEvent) {
+    if (heroAnim && e.target === stageEl && e.propertyName === "transform") finishHeroAnim();
+  }
+
+  function onHeroClick() {
+    if (!compact || !full) return;
+    if (performance.now() < suppressClickUntil) return;
+    measureHeroBounds();
+    animateHeroTo(0, false);
+  }
+
+  $effect(() => { void name; resetHeroInstant(); });
+  $effect(() => { if (!compact) resetHeroInstant(); });
+  $effect(() => {
+    if (!compact || !heroEl) return;
+    void phone.bottomH;
+    measureHeroBounds();
+    if (full && !pulling && !heroAnim) {
+      setHeroNoTransition(true);
+      applyHeroTransform(heroMaxDelta);
+      setHeroNoTransition(false);
+    }
+    const sc = heroEl.closest<HTMLElement>(".main");
+    const ro = new ResizeObserver(() => {
+      if (pulling || heroAnim) return;
+      measureHeroBounds();
+      if (full) {
+        setHeroNoTransition(true);
+        applyHeroTransform(heroMaxDelta);
+        setHeroNoTransition(false);
+      }
+    });
+    ro.observe(heroEl);
+    if (sc) ro.observe(sc);
+    return () => ro.disconnect();
   });
+  $effect(() => {
+    if (compact && full && !pulling && !heroAnim && phone.scroll > 4) {
+      animateHeroTo(0, false);
+    }
+  });
+
   function heroPull(el: HTMLElement) {
-    let sx = 0, sy = 0, on = false, dir = 0;
+    let sx = 0, sy = 0, on = false, dir = 0, dragged = false;
+    let startDelta = 0, lastY = 0, lastT = 0, vy = 0;
+    let pendingDelta: number | null = null;
+    let dragRaf = 0;
     const scroller = () => el.closest<HTMLElement>(".main");
+    const flushDrag = () => {
+      dragRaf = 0;
+      const d = pendingDelta;
+      pendingDelta = null;
+      if (d != null) applyHeroTransform(d);
+    };
+    const cancelDragRaf = () => {
+      if (dragRaf) {
+        cancelAnimationFrame(dragRaf);
+        dragRaf = 0;
+      }
+      pendingDelta = null;
+    };
     const start = (e: TouchEvent) => {
       on = false;
+      dragged = false;
       if (!app.compact || e.touches.length !== 1) return;
-      if (!full && (scroller()?.scrollTop ?? 0) > 0) return;
+      if (!full && !heroAnim && (scroller()?.scrollTop ?? 0) > 0) return;
+      measureHeroBounds();
+      if (heroMaxDelta <= 0) return;
       const t = e.touches[0];
-      sx = t.clientX; sy = t.clientY; dir = 0; on = true;
+      sx = t.clientX; sy = t.clientY;
+      lastY = sy; lastT = performance.now(); vy = 0;
+      dir = 0;
+      startDelta = heroAnim ? readLiveDelta() : (full ? heroMaxDelta : 0);
+      on = true;
     };
     const move = (e: TouchEvent) => {
       if (!on) return;
       const t = e.touches[0];
       const dx = t.clientX - sx, dy = t.clientY - sy;
+      const now = performance.now();
+      const dt = Math.max(1, now - lastT);
+      const ivy = (t.clientY - lastY) / dt;
+      vy = vy * 0.35 + ivy * 0.65;
+      lastY = t.clientY; lastT = now;
       if (!dir) {
         if (Math.hypot(dx, dy) < 6) return;
         dir = Math.abs(dy) > Math.abs(dx) * 1.2 ? 1 : -1;
         if (dir < 0) { on = false; return; }
       }
-      if (full) {
-        // Open: the page does not scroll, a drag up shrinks the photo.
-        e.preventDefault();
-        pulling = true;
-        pull = Math.min(0, dy);
-        return;
-      }
-      if (dy <= 0) { on = false; pulling = false; pull = 0; return; }
+      if (!full && startDelta <= 0 && !dragged && dy <= 0) { on = false; return; }
       e.preventDefault();
-      pulling = true;
-      // Rubber band: follows the finger less the further it goes.
-      pull = 260 * (1 - Math.exp(-dy / 380));
+      if (!dragged) {
+        dragged = true;
+        clearTimeout(animTimer);
+        animTimer = 0;
+        heroAnim = false;
+        pulling = true;
+        setUiSuspended("artist-hero", true);
+        setHeroNoTransition(true);
+        applyHeroTransform(startDelta);
+      }
+      const nextDelta = heroAnim || (startDelta > 0 && startDelta < heroMaxDelta)
+        ? Math.max(0, Math.min(heroMaxDelta, startDelta + dy))
+        : heroPullDelta(dy, full, heroMaxDelta);
+      pendingDelta = nextDelta;
+      if (!dragRaf) dragRaf = requestAnimationFrame(flushDrag);
     };
-    const end = () => {
+    const end = (e: TouchEvent) => {
       if (!on) return;
       on = false;
-      if (pulling) {
-        if (full) { if (pull < -50) full = false; }
-        else if (pull > 70) full = true;
+      if (!dragged) return;
+      const canceled = e.type === "touchcancel";
+      const stale = canceled || performance.now() - lastT > 85;
+      if (pendingDelta != null) {
+        cancelAnimationFrame(dragRaf);
+        dragRaf = 0;
+        applyHeroTransform(pendingDelta);
+        pendingDelta = null;
+      } else {
+        cancelDragRaf();
       }
-      pulling = false;
-      pull = 0;
+      suppressClickUntil = performance.now() + 350;
+      const nextFull = canceled ? full : heroShouldFull(currentDelta, full, heroMaxDelta, stale ? 0 : vy);
+      animateHeroTo(nextFull ? heroMaxDelta : 0, nextFull);
     };
     el.addEventListener("touchstart", start, { passive: true });
     el.addEventListener("touchmove", move, { passive: false });
     el.addEventListener("touchend", end, { passive: true });
     el.addEventListener("touchcancel", end, { passive: true });
     return { destroy() {
+      cancelDragRaf();
+      resetHeroInstant();
       el.removeEventListener("touchstart", start);
       el.removeEventListener("touchmove", move);
       el.removeEventListener("touchend", end);
@@ -132,19 +319,19 @@
     return parts.join(" · ");
   });
   const verified = $derived(info && typeof info.verified === "boolean" ? info.verified : app.isVerifiedArtist(name));
-  let visibleCount = $state(5);
+  const POP_COLLAPSED = 5;
+  const POP_MAX = 10;
+  let songsExpanded = $state(false);
   let aboutOpen = $state(false);
   /** The closed bio is cut off (more text than its three lines): only then "Show more". */
   let aboutCut = $state(false);
   $effect(() => {
     void name;
-    visibleCount = 5;
+    songsExpanded = false;
     aboutOpen = false;
   });
-  const shownCount = $derived(Math.min(visibleCount, tracks.length));
-  function showMoreSongs() {
-    visibleCount = visibleCount <= 5 ? 25 : visibleCount + 50;
-  }
+  const shownCount = $derived(Math.min(songsExpanded ? POP_MAX : POP_COLLAPSED, tracks.length));
+  const hasMoreSongs = $derived(tracks.length > POP_COLLAPSED);
   function measureCut(el: HTMLElement, _text: string | null) {
     let raf = 0;
     const check = () => {
@@ -163,21 +350,31 @@
   $effect(() => {
     const first = tracks[0];
     coverUrl = null;
-    if (!first || (info as any)?.banner || info?.photo || infoLoading) return;
+    if (!first || info?.banner || info?.photo || infoLoading) return;
     let alive = true;
     backend().cover(first).then((u) => alive && (coverUrl = u));
     return () => { alive = false; };
   });
-  const src = $derived((info as any)?.banner ?? info?.photo ?? (!infoLoading ? coverUrl : null));
+  const src = $derived(info?.banner ?? info?.photo ?? (!infoLoading ? coverUrl : null));
   let loaded = $state<string | null>(null);
   $effect(() => {
     const s = src;
+    if (!s) {
+      loaded = null;
+      return;
+    }
+    if (app.isImageWarm(s)) {
+      loaded = s;
+      return;
+    }
     loaded = null;
-    if (!s) return;
     let active = true;
     const im = new Image();
     im.onload = () => {
-      if (active) loaded = s;
+      if (active) {
+        loaded = s;
+        app.markImageWarm(s);
+      }
     };
     im.onerror = () => {
       if (active) loaded = null;
@@ -295,45 +492,63 @@
   {/if}
 {/snippet}
 
-<div class="ap" class:mob={compact} use:heroPull>
+<div class="ap" class:mob={compact} class:hero-full={compact && full} class:hero-pulling={compact && pulling} class:hero-animating={compact && heroAnim} use:heroPull>
   <div class="hero-wrap" class:has-about={showAbout && !compact}>
     <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-    <section class="hero" class:mob={compact} class:full class:pulling style:height={heroH} onclick={() => { if (full) full = false; }}>
-      {#if heroReady}
-        <!-- The fade at the bottom sits on a still frame, so it stays at the hero's edge while the photo zooms. -->
-        <div class="pmask" class:mob={compact}><img class="photo" class:mob={compact} class:sd={compact && scrollFx} src={loaded} alt="" style:opacity={0.1 + 0.9 * heroE} style:transform={heroZoom} /></div>
-        {#if heroE < 1}<div class="sk" style:opacity={1 - heroE}><Skeleton w="100%" h="100%" radius={compact ? 0 : 14} id="hero-rv-{name}" /></div>{/if}
-      {/if}
-      {#if stillLoading}<div class="sk"><Skeleton w="100%" h="100%" radius={compact ? 0 : 14} id="hero-sk-{name}" /></div>{/if}
-      {#if compact}<div class="scrim"></div>{/if}
-      <div class="back"><BackPill /></div>
-      <div class="hinfo" class:mob={compact}>
-        {#if !compact}<span class="badge">{t("artist.badge")}</span>{/if}
-        <div class="nrow">
-          <h1 class="name" class:trunc={!compact}><Decode text={name} key="artist:name:{name}" dur={0.7} /></h1>
-          {#if verified}<VerifiedBadge size={compact ? 20 : 24} />{/if}
-        </div>
-        {#if !compact}
-          {#if meta}<span class="hmeta">{meta}</span>{/if}
-          <div class="hacts">
-            {#if has}
-              <span class="pl"><RoundPlay size={48} playing={here && app.playing} loading={here && app.loading} onclick={play} /></span>
-              <HeroIcon name="shuffle" onclick={() => playShuffled(tracks, name)} />
-              <HeroIcon name="radio" onclick={() => artistRadio(name)} />
-              <FollowButton {name} />
-              <HeroIcon name="ellipsis-vertical" onpointerdown={more} />
-            {:else}
-              <FollowButton {name} />
+    <section
+      class="hero"
+      class:mob={compact}
+      class:full={compact && full}
+      class:pulling={compact && pulling}
+      class:animating={compact && heroAnim}
+      style:--hero-bottom={compact ? `${phone.bottomH + 4}px` : undefined}
+      bind:this={heroEl}
+      onclick={onHeroClick}
+    >
+      <div class="hero-stage" bind:this={stageEl} ontransitionend={onStageTransitionEnd}>
+        <div class="pmask" class:mob={compact}>
+          <div class="photo-scale" bind:this={photoScaleEl}>
+            {#if heroReady}
+              <!-- The fade at the bottom sits on a still frame, so it stays at the hero's edge while the photo zooms. -->
+              <img class="photo" class:mob={compact} class:sd={compact && scrollFx} src={loaded} alt="" style:opacity={0.1 + 0.9 * heroE} style:transform={heroZoom} />
             {/if}
           </div>
-        {/if}
+          {#if compact}<div class="dim-veil"></div>{/if}
+        </div>
+        {#if heroReady && heroE < 1}<div class="sk" class:mob={compact} style:opacity={1 - heroE}><Skeleton w="100%" h="100%" radius={compact ? 0 : 14} id="hero-rv-{name}" /></div>{/if}
+        {#if stillLoading}<div class="sk" class:mob={compact}><Skeleton w="100%" h="100%" radius={compact ? 0 : 14} id="hero-sk-{name}" /></div>{/if}
+        {#if compact}<div class="scrim-bot"></div>{/if}
+        <div class="hinfo" class:mob={compact}>
+          {#if !compact}<span class="badge">{t("artist.badge")}</span>{/if}
+          <div class="nrow">
+            <h1 class="name" class:trunc={!compact}><Decode text={name} key="artist:name:{name}" dur={0.7} /></h1>
+            {#if verified}<VerifiedBadge size={compact ? 20 : 24} />{/if}
+          </div>
+          {#if !compact}
+            {#if meta}<span class="hmeta">{meta}</span>{/if}
+            <div class="hacts">
+              {#if has}
+                <span class="pl"><RoundPlay size={48} playing={here && app.playing} loading={here && app.loading} onclick={play} /></span>
+                <HeroIcon name="shuffle" onclick={() => playShuffled(tracks, name)} />
+                <HeroIcon name="radio" onclick={() => artistRadio(name)} />
+                <FollowButton {name} />
+                <HeroIcon name="ellipsis-vertical" onpointerdown={more} />
+              {:else}
+                <FollowButton {name} />
+              {/if}
+            </div>
+          {/if}
+        </div>
       </div>
+      {#if compact}<div class="scrim-top"></div>{/if}
+      <div class="back"><BackPill /></div>
     </section>
     {#if showAbout && !compact}
       {@render aboutCard(false)}
     {/if}
   </div>
 
+  <div class="ap-body" bind:this={bodyEl}>
   {#if compact}
     <div class="mob-bar">
       {#if compactMeta}<div class="mob-meta">{compactMeta}</div>{/if}
@@ -359,25 +574,35 @@
         {#if !has}
           <EmptyState title={t("artist.empty")} sub={t("artist.empty.sub")} />
         {:else}
-          <div class="rows" bind:this={popRowsEl}>
-            {#each tracks.slice(0, shownCount) as _, i (i)}
-              {#if compact}
-                <PhoneSongRow {tracks} index={i} context={name} number={i + 1} />
-              {:else}
-                <SongRow {tracks} index={i} context={name} selected={app.selectedRow === i} />
-              {/if}
-            {/each}
-          </div>
-          {#if tracks.length > 5}
-            <div class="all">
-              {#if shownCount < tracks.length}
-                <Button onclick={showMoreSongs}>{t("artist.show_more_n")}</Button>
-              {/if}
-              {#if shownCount > 5}
-                <Button kind="text" onclick={() => (visibleCount = 5)}>{t("artist.show_less")}</Button>
-              {/if}
+          <div class="pop-list">
+            <div class="rows" bind:this={popRowsEl}>
+              {#each tracks.slice(0, shownCount) as _, i (i)}
+                {#if compact}
+                  <PhoneSongRow {tracks} index={i} context={name} number={i + 1} />
+                {:else}
+                  <SongRow {tracks} index={i} context={name} selected={app.selectedRow === i} />
+                {/if}
+              {/each}
             </div>
-          {/if}
+            {#if hasMoreSongs && !songsExpanded}
+              <div class="pop-peek">
+                <div class="peek-row" aria-hidden="true" inert>
+                  {#if compact}
+                    <PhoneSongRow {tracks} index={POP_COLLAPSED} context={name} number={POP_COLLAPSED + 1} />
+                  {:else}
+                    <SongRow {tracks} index={POP_COLLAPSED} context={name} selected={false} />
+                  {/if}
+                </div>
+                <div class="peek-btn">
+                  <Button onclick={() => (songsExpanded = true)}>{t("artist.show_more_n")}</Button>
+                </div>
+              </div>
+            {:else if hasMoreSongs && songsExpanded}
+              <div class="all">
+                <Button onclick={() => (songsExpanded = false)}>{t("artist.show_less")}</Button>
+              </div>
+            {/if}
+          </div>
         {/if}
       </SkeletonSwap>
     </div>
@@ -440,40 +665,86 @@
   {#if compact && showAbout}
     {@render aboutCard(true)}
   {/if}
+  </div>
 </div>
 
 <style>
   .ap { display: flex; flex-direction: column; gap: 22px; padding-bottom: 20px; min-width: 0; }
   .ap:not(.mob) { container: artist / inline-size; }
   .ap.mob { gap: 12px; }
+  .ap-body { display: contents; }
+  .ap.mob .ap-body { position: relative; z-index: 1; display: flex; flex-direction: column; gap: 12px; min-width: 0; transition: transform .38s var(--ease); }
+  .ap.mob.hero-full .ap-body { pointer-events: none; }
+  .ap.mob.hero-pulling .ap-body { transition: none; }
+  .ap.mob.hero-pulling .ap-body,
+  .ap.mob.hero-animating .ap-body { will-change: transform; }
   .hero-wrap { position: relative; display: flex; flex-direction: column; min-width: 0; }
+  .ap.mob .hero-wrap { z-index: 2; }
   .hero { position: relative; margin: -12px calc(-1 * var(--page-x)) 0; height: 420px; border-radius: 14px 14px 0 0; overflow: hidden; flex: none; }
   /* Phones: the photo also fills the status bar strip (Compact.svelte .bleed), so it is that much taller. */
-  .hero.mob { margin: calc(-1 * var(--page-top, 8px)) calc(-1 * var(--page-x, 16px)) 0; height: calc(min(320px, 44vh) + var(--safe-top, env(safe-area-inset-top, 0px))); min-height: calc(240px + var(--safe-top, env(safe-area-inset-top, 0px))); border-radius: 0; }
+  .hero.mob {
+    --hero-base-h: max(calc(240px + var(--safe-top, env(safe-area-inset-top, 0px))), calc(min(320px, 44vh) + var(--safe-top, env(safe-area-inset-top, 0px))));
+    --hero-full-h: calc(var(--app-h, 100dvh) - var(--hero-bottom, 124px));
+    margin: calc(-1 * var(--page-top, 8px)) calc(-1 * var(--page-x, 16px)) 0;
+    height: var(--hero-base-h);
+    border-radius: 0;
+    overflow: visible;
+  }
+  .hero-stage { position: absolute; inset: 0; }
+  .photo-scale { position: absolute; inset: 0; }
+  /* Pulled open on phones: stage and body translate while the resting-height
+     photo frame scales around its bottom edge, keeping y=0 pinned with zero
+     layout reflow or mask re-rasterization. */
+  .hero.mob .hero-stage {
+    top: auto;
+    bottom: 0;
+    height: var(--hero-full-h);
+    contain: layout style;
+    pointer-events: none;
+    transition: transform .38s var(--ease);
+  }
+  .hero.mob.full .hero-stage { pointer-events: auto; }
+  .hero.mob .photo-scale {
+    top: auto;
+    bottom: 0;
+    height: var(--hero-base-h);
+    overflow: hidden;
+    transform-origin: 50% 100%;
+    transition: transform .38s var(--ease);
+  }
+  .hero.mob.pulling .hero-stage,
+  .hero.mob.pulling .photo-scale { transition: none; }
+  .hero.mob.pulling .hero-stage,
+  .hero.mob.animating .hero-stage,
+  .hero.mob.pulling .photo-scale,
+  .hero.mob.animating .photo-scale { will-change: transform; }
   /* ascii.rs photo_fade: crop at 30 % from the top, 80 % brightness, alpha
      fades (smoothstep) from 60 % of the height to the bottom. */
   .pmask { position: absolute; inset: 0; overflow: hidden; border-radius: 14px 14px 0 0;
     -webkit-mask-image: linear-gradient(#000 60%, rgba(0,0,0,.84) 68%, rgba(0,0,0,.5) 80%, rgba(0,0,0,.16) 92%, transparent);
     mask-image: linear-gradient(#000 60%, rgba(0,0,0,.84) 68%, rgba(0,0,0,.5) 80%, rgba(0,0,0,.16) 92%, transparent); }
-  .pmask.mob { border-radius: 0; }
-  /* Pulled open: grows smoothly to almost the whole screen, the photo fades
-     only at the very bottom so most of it shows. */
-  .hero.mob { transition: height .42s var(--ease); }
-  .hero.mob.pulling { transition: none; }
-  .hero.full .pmask { -webkit-mask-image: linear-gradient(#000 78%, rgba(0,0,0,.6) 90%, transparent); mask-image: linear-gradient(#000 78%, rgba(0,0,0,.6) 90%, transparent); }
-  .hero.full .photo.mob { object-position: center; filter: none; }
-  .hero.full .hinfo.mob { bottom: 18px; }
+  .pmask.mob {
+    border-radius: 0;
+    contain: layout style;
+    -webkit-mask-image: linear-gradient(to top, transparent 0px, rgba(0,0,0,.16) 24px, rgba(0,0,0,.5) 58px, rgba(0,0,0,.84) 94px, #000 130px);
+    mask-image: linear-gradient(to top, transparent 0px, rgba(0,0,0,.16) 24px, rgba(0,0,0,.5) 58px, rgba(0,0,0,.84) 94px, #000 130px);
+  }
   .photo { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: center 30%; filter: brightness(.8); }
-  .photo.mob { object-position: center 22%; filter: brightness(.9); transform-origin: 50% 22%; will-change: transform; }
+  .photo.mob { object-position: center 22%; filter: none; transform-origin: 50% 22%; will-change: transform; }
   /* Same zoom as heroZoom, run by the browser along the phone page scroll. */
   .photo.sd { animation: hero-zoom linear both; animation-timeline: --page; animation-range: 0px 400px; }
   @keyframes hero-zoom { from { transform: none; } to { transform: translateY(120px) scale(1.25); } }
-  .scrim { position: absolute; inset: 0; pointer-events: none; background: linear-gradient(to bottom, rgba(0,0,0,.28) 0%, transparent 30%, rgba(0,0,0,.38) 64%, rgba(0,0,0,.5) 82%, transparent 100%); }
+  .dim-veil { position: absolute; inset: 0; pointer-events: none; background: rgba(0, 0, 0, .1); transition: opacity .38s var(--ease); }
+  .hero.full .dim-veil { opacity: 0; }
+  .scrim-top { position: absolute; top: 0; left: 0; right: 0; height: 112px; pointer-events: none; background: linear-gradient(to bottom, rgba(0,0,0,.32), transparent); }
+  .scrim-bot { position: absolute; left: 0; right: 0; bottom: 0; height: 210px; pointer-events: none; background: linear-gradient(to top, transparent 0px, rgba(0,0,0,.48) 54px, rgba(0,0,0,.34) 114px, transparent 210px); }
   .sk { position: absolute; inset: 0; }
+  .sk.mob { top: auto; height: var(--hero-base-h); }
   .back { position: absolute; top: 20px; left: 32px; }
   .hinfo { position: absolute; left: 32px; right: 32px; bottom: 40px; display: flex; flex-direction: column; min-width: 0; }
   .hero-wrap.has-about .hinfo { right: 400px; }
-  .hinfo.mob { left: var(--page-x, 16px); right: var(--page-x, 16px); bottom: 6px; }
+  .hinfo.mob { left: var(--page-x, 16px); right: var(--page-x, 16px); bottom: 6px; transition: transform .38s var(--ease); }
+  .hero.full .hinfo.mob { transform: translate3d(0, -12px, 0); }
   .badge { font-size: var(--sm); font-weight: 500; line-height: 18px; color: rgba(255, 255, 255, .65); }
   .nrow { padding-top: 2px; display: flex; align-items: center; gap: 12px; min-width: 0; }
   .name { margin: 0; font-size: calc(46px * var(--k)); line-height: 52px; font-weight: 700; color: #fff; }
@@ -502,8 +773,17 @@
   .top { display: flex; align-items: flex-start; gap: 32px; min-width: 0; }
   .top.mob { flex-direction: column; align-items: stretch; gap: 14px; }
   .pop { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
+  .pop-list { display: flex; flex-direction: column; min-width: 0; }
   .rows { display: flex; flex-direction: column; min-width: 0; }
-  .all { display: flex; align-items: center; gap: 10px; padding-top: 4px; }
+  .pop-peek { position: relative; min-width: 0; }
+  .peek-row {
+    pointer-events: none;
+    user-select: none;
+    -webkit-mask-image: linear-gradient(to bottom, rgba(0, 0, 0, .65) 0%, rgba(0, 0, 0, .28) 48%, transparent 94%);
+    mask-image: linear-gradient(to bottom, rgba(0, 0, 0, .65) 0%, rgba(0, 0, 0, .28) 48%, transparent 94%);
+  }
+  .peek-btn { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; }
+  .all { display: flex; align-items: center; justify-content: center; gap: 10px; padding-top: 8px; }
   .liked { flex: none; width: 300px; display: flex; flex-direction: column; gap: 12px; min-width: 0; }
   .liked.mob { order: -1; width: 100%; }
   .lcard { display: flex; align-items: center; gap: 14px; padding: 10px; border-radius: 8px; background: var(--card); transition: background-color .12s ease-out; width: 100%; min-width: 0; }

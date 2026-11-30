@@ -25,6 +25,7 @@
   import { SLEEP_MINUTES, setSleep, sleepCountdown, sleepLabel } from "../overlays/sleep.svelte";
   import ConnectView from "../shell/ConnectView.svelte";
   import { drag, sheetIn, sheetOut, shouldClose, SWIPE_ACT } from "./cstate.svelte";
+  import { isUnavailable, checkUnavailable } from "../unavailable.svelte";
 
   let pull = $state(0);
   let editing = $state(false);
@@ -220,6 +221,10 @@
     if (d.from > d.slot && i >= d.slot && i < d.from) return d.h;
     return 0;
   }
+  $effect(() => {
+    if (app.player.current) checkUnavailable(app.player.current);
+    for (const u of upShown) checkUnavailable(u.track);
+  });
 </script>
 
 <div class="dim" transition:fade|global={{ duration: 200 }} onoutrostart={(e) => ((e.currentTarget as HTMLElement).style.pointerEvents = "none")} onpointerdown={() => { eatTap(); close(); }} role="presentation">
@@ -352,6 +357,7 @@
           {/if}
           <div
             class="r tap q-row"
+            class:off={!app.allowed(u.track) || (!app.isDownloaded(u.track) && isUnavailable(u.track))}
             class:dragging
             class:swiping={sx !== 0}
             style:transform={gone ? "translateX(-110%)" : sx ? `translateX(${sx}px)` : undefined}
@@ -488,6 +494,7 @@
   .u-ic { width: 38px; height: 38px; border-radius: 8px; display: grid; place-items: center; transition: transform .18s var(--ease); }
   .u-ic.pop { transform: scale(1.18); }
   .q-row { position: relative; border-radius: 10px; background: hsl(0 0% 8%); touch-action: pan-y; transition: transform .22s var(--ease), background-color .12s ease-out; }
+  .q-row.off { opacity: .4; }
   .q-row.swiping { transition: background-color .12s ease-out; background: #161618; }
   /* Solid while pressed, so the swipe icons underneath never show through. */
   .q-row.tap:active { background: hsl(0 0% 11%); }

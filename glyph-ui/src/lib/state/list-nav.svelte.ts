@@ -41,15 +41,41 @@ export function stepRowIndex(current: number | null, delta: 1 | -1, count: numbe
 }
 
 /**
+ * Computes the vertical position (in px from the top of `#main-scroll`'s
+ * content) of a virtualized row at `index * pitch` inside `listEl`.
+ */
+export function virtualRowTop(listEl: HTMLElement | undefined, index: number, pitch = 56): number | null {
+  const sc = typeof document !== "undefined" ? document.getElementById("main-scroll") : null;
+  if (!sc || !listEl || index < 0) return null;
+  const scRect = sc.getBoundingClientRect();
+  const listRect = listEl.getBoundingClientRect();
+  return listRect.top - scRect.top + sc.scrollTop + index * pitch;
+}
+
+/**
+ * Computes the proportional `0..1` position of a virtualized row inside `#main-scroll`
+ * for the scrollbar marker, or `null` when the container isn't scrollable.
+ */
+export function virtualRowMarkerRatio(listEl: HTMLElement | undefined, index: number, pitch = 56): number | null {
+  const sc = typeof document !== "undefined" ? document.getElementById("main-scroll") : null;
+  if (!sc || !listEl || index < 0) return null;
+  const sh = sc.scrollHeight;
+  const ch = sc.clientHeight;
+  if (sh <= ch + 1 || sh <= 0) return null;
+  const rowTop = virtualRowTop(listEl, index, pitch);
+  if (rowTop == null) return null;
+  return Math.min(1, Math.max(0, (rowTop + pitch / 2) / sh));
+}
+
+/**
  * Scrolls `#main-scroll` so a virtualized row at `index * pitch` inside `listEl`
  * stays comfortably inside the viewport (respecting sticky header headroom).
  */
 export function scrollVirtualRowIntoView(listEl: HTMLElement | undefined, index: number, pitch = 56, topMargin = 104, bottomMargin = 32) {
   const sc = typeof document !== "undefined" ? document.getElementById("main-scroll") : null;
   if (!sc || !listEl) return;
-  const scRect = sc.getBoundingClientRect();
-  const listRect = listEl.getBoundingClientRect();
-  const rowTop = listRect.top - scRect.top + sc.scrollTop + index * pitch;
+  const rowTop = virtualRowTop(listEl, index, pitch);
+  if (rowTop == null) return;
   const rowBottom = rowTop + pitch;
   const viewTop = sc.scrollTop + topMargin;
   const viewBottom = sc.scrollTop + sc.clientHeight - bottomMargin;
@@ -60,8 +86,114 @@ export function scrollVirtualRowIntoView(listEl: HTMLElement | undefined, index:
   }
 }
 
+export interface CenterScrollOpts {
+  /** Reserved top chrome height (sticky header / mobile bar) in px. */
+  topInset?: number;
+  /** Reserved bottom chrome height (mini player / tab bar) in px. */
+  bottomInset?: number;
+  /** Minimum target scrollTop (e.g. mobile pull-to-reveal resting threshold). */
+  minScrollTop?: number;
+  /** Use smooth scrolling when motion is allowed. */
+  smooth?: boolean;
+}
+
+/**
+ * Smoothly scrolls `#main-scroll` so the virtualized row at `index * pitch`
+ * lands centred in the visible area between top and bottom chrome.
+ */
+export function scrollVirtualRowToCenter(
+  listEl: HTMLElement | undefined,
+  index: number,
+  pitch = 56,
+  opts: CenterScrollOpts = {},
+): boolean {
+  const sc = typeof document !== "undefined" ? document.getElementById("main-scroll") : null;
+  if (!sc || !listEl || index < 0) return false;
+  const rowTop = virtualRowTop(listEl, index, pitch);
+  if (rowTop == null) return false;
+  const topInset = opts.topInset ?? 104;
+  const bottomInset = opts.bottomInset ?? 32;
+  const visibleH = Math.max(pitch, sc.clientHeight - topInset - bottomInset);
+  const maxScroll = Math.max(0, sc.scrollHeight - sc.clientHeight);
+  const minTop = Math.min(maxScroll, Math.max(0, opts.minScrollTop ?? 0));
+  const rawTop = rowTop - topInset - (visibleH - pitch) / 2;
+  const targetTop = Math.min(maxScroll, Math.max(minTop, rawTop));
+  sc.scrollTo({ top: targetTop, behavior: opts.smooth === false ? ("instant" as ScrollBehavior) : "smooth" });
+  return true;
+}
+
 /** Scrolls a non-virtualized row element matching `[data-nav-row="i"]` into view. */
 export function scrollDomRowIntoView(container: HTMLElement | undefined, index: number) {
   const el = container?.querySelector<HTMLElement>(`[data-nav-row="${index}"]`);
   el?.scrollIntoView({ block: "nearest" });
+}
+
+/** Smoothly centres a non-virtualized row matching `[data-nav-row="i"]` in `#main-scroll`. */
+export function scrollDomRowToCenter(
+  container: HTMLElement | undefined,
+  index: number,
+  opts: CenterScrollOpts = {},
+): boolean {
+  const sc = typeof document !== "undefined" ? document.getElementById("main-scroll") : null;
+  const el = container?.querySelector<HTMLElement>(`[data-nav-row="${index}"]`);
+  if (!sc || !el) return false;
+  const scRect = sc.getBoundingClientRect();
+  const elRect = el.getBoundingClientRect();
+  const rowTop = elRect.top - scRect.top + sc.scrollTop;
+  const rowH = elRect.height || 56;
+  const topInset = opts.topInset ?? 104;
+  const bottomInset = opts.bottomInset ?? 32;
+  const visibleH = Math.max(rowH, sc.clientHeight - topInset - bottomInset);
+  const maxScroll = Math.max(0, sc.scrollHeight - sc.clientHeight);
+  const minTop = Math.min(maxScroll, Math.max(0, opts.minScrollTop ?? 0));
+  const targetTop = Math.min(maxScroll, Math.max(minTop, rowTop - topInset - (visibleH - rowH) / 2));
+  sc.scrollTo({ top: targetTop, behavior: opts.smooth === false ? ("instant" as ScrollBehavior) : "smooth" });
+  return true;
+}
+
+/**
+ * Shared state linking the currently open playlist/list view with the page
+ * scrollframe (playing-song marker), mobile top bar, and list context menu.
+ */
+export const playlistScroll = $state<{
+  /** True when the currently open list contains the playing song. */
+  hasPlaying: boolean;
+  /** Proportional `0..1` position of the playing row in `#main-scroll`. */
+  marker: number | null;
+  /** Jumps smoothly to the playing song in the open list. */
+  jump: (() => void) | null;
+  /** Active highlight flash target track key after jumping. */
+  flashKey: string | null;
+  /** Monotonic counter so clicking again re-triggers the flash animation. */
+  flashSeq: number;
+}>({
+  hasPlaying: false,
+  marker: null,
+  jump: null,
+  flashKey: null,
+  flashSeq: 0,
+});
+
+let flashTimer = 0;
+
+/** Triggers a brief accent highlight pulse on the target track row. */
+export function triggerPlayingFlash(trackKey: string | null, durationMs = 1200) {
+  if (typeof window !== "undefined") clearTimeout(flashTimer);
+  if (!trackKey) {
+    playlistScroll.flashKey = null;
+    return;
+  }
+  playlistScroll.flashKey = trackKey;
+  playlistScroll.flashSeq += 1;
+  if (typeof window !== "undefined") {
+    flashTimer = window.setTimeout(() => {
+      if (playlistScroll.flashKey === trackKey) playlistScroll.flashKey = null;
+    }, durationMs);
+  }
+}
+
+export function clearPlaylistScroll() {
+  playlistScroll.hasPlaying = false;
+  playlistScroll.marker = null;
+  playlistScroll.jump = null;
 }

@@ -22,7 +22,7 @@ export type PlaybackSource =
   | { kind: "embed"; provider: ProviderId; embed_id: string }
   | { kind: "preview"; provider: ProviderId; url: string };
 
-export interface ResolveResponse { matched: Track | null; source: PlaybackSource | null; confidence: number; youtube_hint?: string | null }
+export interface ResolveResponse { matched: Track | null; source: PlaybackSource | null; confidence: number; youtube_hint?: string | null; unavailable?: boolean }
 export interface ServerArtistRelease {
   id: string;
   title: string;
@@ -38,6 +38,7 @@ export interface ServerArtistResponse {
   photo?: string | null;
   banner?: string | null;
   fans?: number | null;
+  glyph_fans?: number | null;
   verified?: boolean;
   tags?: string[];
   similar?: string[];
@@ -335,8 +336,23 @@ export const server = {
     if (buf.trim()) { try { onEvent(JSON.parse(buf) as SearchEvent); } catch { /* ignore */ } }
   },
 
-  resolve: (track: Track, priority: ProviderId[], youtubeOnly = false) =>
-    sendJson<ResolveResponse>("POST", "/v1/resolve?direct=1", { track: wireTrack(track), priority, youtube_only: youtubeOnly }),
+  resolve: (track: Track, priority: ProviderId[], youtubeOnly = false, queueCheck = false) =>
+    sendJson<ResolveResponse>("POST", "/v1/resolve?direct=1", {
+      track: wireTrack(track),
+      priority,
+      youtube_only: youtubeOnly,
+      ...(queueCheck ? { queue_check: true } : {}),
+    }),
+
+  tracksAvailability: (tracks: { key: string; title: string; artist: string }[]) =>
+    sendJson<{ unavailable: string[] }>("POST", "/v1/tracks/availability", { tracks }),
+
+  reportTrackUnavailable: (track: Track, unavailable: boolean, reason?: string) =>
+    sendJson<{ unavailable: boolean }>("POST", "/v1/tracks/unavailable", {
+      track: wireTrack(track),
+      unavailable,
+      ...(reason ? { reason } : {}),
+    }),
 
   matchAlternatives: (track: Track, query: string | null, priority: ProviderId[]) =>
     sendJson<import("./types").MatchAlternativesResponse>("POST", "/v1/match/alternatives?direct=1", {
@@ -396,6 +412,14 @@ export const server = {
   /** Look up normalized artist metadata (bio, photo, banner, fans, etc.) cached on the server. */
   artist: (name: string, lang = "en") =>
     getJson<ServerArtistResponse>("/v1/artist", { name, lang }),
+
+  /** Record or remove a Glyph follow for one artist so it counts toward fans. */
+  setArtistFollow: (name: string, on: boolean) =>
+    sendJson<{ glyph_fans: number }>("POST", "/v1/artist/follow", { name, on }),
+
+  /** Sync the caller's followed artists list to the server for fan counting. */
+  syncArtistFollows: (names: string[]) =>
+    sendJson<{ count: number }>("POST", "/v1/artist/follows", { names }),
 
   /** Batch service-based verification + portrait URLs for multiple artists. */
   artistsMeta: (names: string[]) =>

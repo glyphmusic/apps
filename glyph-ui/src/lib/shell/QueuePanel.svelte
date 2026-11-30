@@ -19,6 +19,7 @@
   import { backend } from "../api/backend";
   import { t, tf } from "../i18n.svelte";
   import { rating, trackKey, type Track } from "../api/types";
+  import { isUnavailable, checkUnavailable } from "../unavailable.svelte";
 
   const ROW_H = 44;
 
@@ -148,6 +149,10 @@
   }
   // The switch shows what Rust has (radio is on by default there).
   $effect(() => { backend().call<{ on: boolean } | undefined>("radio_state").then((r) => { if (r) ui.radio = r.on; }); });
+  $effect(() => {
+    if (cur) checkUnavailable(cur);
+    for (const item of up) checkUnavailable(item.track);
+  });
 </script>
 
 <div class="qp" bind:this={panelEl}>
@@ -162,7 +167,7 @@
 
   {#if cur}
     <div class="lbl">{t("queue.now")}</div>
-    <div class="card now">
+    <div class="card now" class:off={!app.isDownloaded(cur) && isUnavailable(cur)}>
       <Cover track={cur} size={44} radius={6} />
       <div class="nt">
         <div class="n1"><SongTitle rating={rating(cur)}>{cur.title}</SongTitle></div>
@@ -184,9 +189,10 @@
         <div class="card grp">
           {#each g.items as en, ri (`${en.i}${trackKey(en.tr)}`)}
             {@const ggap = gaps[en.gapKey] ?? 0}
+            {@const unavail = !app.isDownloaded(en.tr) && isUnavailable(en.tr)}
             {#if drag && ggap > 0.5}<div class="gap" data-slot={en.gapKey} style:height="{ggap}px"></div>{/if}
-            <div class="qitem" class:sep={ri > 0} data-qslot={en.gapKey}>
-              <QueueRow track={en.tr} n={(en.i < manual ? en.i : en.i - manual) + 1} off={!app.allowed(en.tr)} queued={en.i < manual}
+            <div class="qitem" class:sep={ri > 0} data-qslot={en.gapKey} title={unavail ? t("tip.track_unavailable") : undefined}>
+              <QueueRow track={en.tr} n={(en.i < manual ? en.i : en.i - manual) + 1} off={!app.allowed(en.tr) || unavail} queued={en.i < manual}
                 onclick={() => jump(base + en.i)} onremove={() => app.queueRemove(base + en.i)} ondown={(e) => down(e, en.i)} />
             </div>
           {/each}
@@ -220,6 +226,7 @@
   .lbl { flex: none; padding: 10px 16px 6px; font-size: calc(11.5px * var(--k)); font-weight: 600; color: rgba(255, 255, 255, .45); }
   .card { border-radius: 10px; background: rgba(255, 255, 255, .035); }
   .now { flex: none; margin: 0 12px 4px; padding: 10px; display: flex; align-items: center; gap: 12px; }
+  .now.off { opacity: .4; }
   .nt { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
   .n1 { font-size: var(--md); font-weight: 500; color: var(--accent); min-width: 0; }
   .n2 { font-size: var(--sm); color: var(--dim); }

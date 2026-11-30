@@ -842,6 +842,98 @@ impl Backend {
         .await?
     }
 
+    /// Pre-checks a queued track: asks the server with `queue_check: true`
+    /// (so the server retries up to 5 times on failure and records unavailable
+    /// songs globally) and warms the local resolve cache when found.
+    pub async fn check_queue_track(&self, track: &Track) -> anyhow::Result<Option<Resolved>> {
+        if let Some((path, provider)) = self.local_file(track) {
+            let mime = Some(downloads::mime_of(&path).to_string());
+            let source = PlaybackSource::Stream { provider, url: path.to_string_lossy().into_owned(), mime };
+            return Ok(Some(Resolved { track: track.clone(), source, confidence: 1.0 }));
+        }
+        let pinned = self.cur().resolver.pinned_override(track);
+        let yt_cache = match &pinned {
+            Some(p) if p.source == ProviderId::YouTube => ytdlp::cached_audio(&p.id),
+            Some(_) => None,
+            None => (track.source == ProviderId::YouTube).then(|| ytdlp::cached_audio(&track.id)).flatten(),
+        };
+        if let Some(path) = stream_cached(track).or(yt_cache) {
+            let mime = Some(downloads::mime_of(&path).to_string());
+            let provider = pinned.as_ref().map(|p| p.source).unwrap_or(track.source);
+            let source = PlaybackSource::Stream { provider, url: path.to_string_lossy().into_owned(), mime };
+            return Ok(Some(Resolved { track: track.clone(), source, confidence: 1.0 }));
+        }
+        if connectivity::platform_online() == Some(false) {
+            return Err(anyhow::anyhow!("offline"));
+        }
+        let (inner, track, warm) = (self.cur(), track.clone(), self.warm.clone());
+        self.spawn(async move {
+            let r = inner.resolve_with_opts(&track, true).await?;
+            if let Some(res) = &r {
+                if !matches!(res.source, PlaybackSource::Preview { .. }) {
+                    let key = dedupe::track_key(&track);
+                    let mut w = warm.lock().unwrap_or_else(|e| e.into_inner());
+                    w.retain(|_, (at, _)| at.elapsed() < WARM_TTL);
+                    w.insert(key, (std::time::Instant::now(), Some(res.clone())));
+                }
+            }
+            Ok::<_, anyhow::Error>(r)
+        })
+        .await?
+    }
+
+    /// Queries the server for which tracks in `tracks` are currently marked
+    /// unavailable globally. Returns `Some(keys)` on server reply, `None` when
+    /// offline or unreachable.
+    pub async fn tracks_availability(&self, tracks: Vec<Track>) -> Option<Vec<String>> {
+        if tracks.is_empty() {
+            return Some(Vec::new());
+        }
+        if connectivity::platform_online() == Some(false) {
+            return None;
+        }
+        let inner = self.cur();
+        let server = inner.live_server()?.clone();
+        let queries: Vec<glyph_protocol::TrackAvailabilityQuery> = tracks
+            .into_iter()
+            .filter(|t| self.local_file(t).is_none() && !t.title.trim().is_empty() && !t.artist.trim().is_empty())
+            .take(200)
+            .map(|t| glyph_protocol::TrackAvailabilityQuery {
+                key: dedupe::track_key(&t),
+                title: t.title,
+                artist: t.artist,
+            })
+            .collect();
+        if queries.is_empty() {
+            return Some(Vec::new());
+        }
+        self.spawn(async move {
+            server.tracks_availability(&queries).await.ok()
+        })
+        .await
+        .ok()
+        .flatten()
+    }
+
+    /// Reports or clears a track's global unavailable status on the server
+    /// (best-effort, fire-and-forget).
+    pub fn report_track_unavailable(&self, track: Track, unavailable: bool, reason: Option<&'static str>) {
+        if self.local_file(&track).is_some()
+            || track.title.trim().is_empty()
+            || track.artist.trim().is_empty()
+            || connectivity::platform_online() == Some(false)
+        {
+            return;
+        }
+        let Some(rt) = self.rt.as_ref() else { return };
+        let inner = self.cur();
+        let Some(server) = inner.live_server() else { return };
+        let server = server.clone();
+        rt.spawn(async move {
+            let _ = server.report_track_unavailable(&track, unavailable, reason).await;
+        });
+    }
+
     /// Looks up the source of `tracks` in the background so that playing
     /// them starts right away (fire and forget; at most 3 at once).
     pub fn warm(&self, tracks: Vec<Track>) {
@@ -1097,6 +1189,30 @@ impl Backend {
     pub async fn artist_stats(&self, name: &str) -> anyhow::Result<Option<catalog::ArtistStats>> {
         let (inner, name) = (self.cur(), name.to_string());
         self.spawn(async move { catalog::artist_stats(&inner.http, &name).await }).await?
+    }
+
+    /// Reports a follow/unfollow to the configured Glyph server so Glyph followers count toward fans.
+    pub async fn set_artist_follow(&self, name: &str, on: bool) -> Option<u64> {
+        let (inner, name) = (self.cur(), name.to_string());
+        self.spawn(async move {
+            let srv = inner.live_server()?;
+            srv.set_artist_follow(&name, on).await.ok()
+        })
+        .await
+        .ok()
+        .flatten()
+    }
+
+    /// Syncs the user's current followed artist names to the configured Glyph server for fan counting.
+    pub async fn sync_artist_follows(&self, names: Vec<String>) {
+        let inner = self.cur();
+        let _ = self
+            .spawn(async move {
+                if let Some(srv) = inner.live_server() {
+                    let _ = srv.sync_artist_follows(&names).await;
+                }
+            })
+            .await;
     }
 
     /// Batch service-based artist verification + portraits. Uses the server's
@@ -1368,6 +1484,10 @@ impl Backend {
 
     /// The downloaded or imported file of `track`, or its file in a music
     /// folder.
+    pub fn has_local_file(&self, track: &Track) -> bool {
+        self.local_file(track).is_some()
+    }
+
     fn local_file(&self, track: &Track) -> Option<(PathBuf, ProviderId)> {
         self.downloads
             .local(track)
@@ -1573,8 +1693,22 @@ impl Backend {
 
     /// Bio + photo for the artist page (Wikipedia in `lang`, then English).
     pub async fn artist_info(&self, name: &str, lang: &str) -> anyhow::Result<Option<artist::ArtistInfo>> {
+        self.artist_info_with_server(name, lang, None).await
+    }
+
+    /// Bio + photo + banner for the artist page, reusing an already-fetched
+    /// `/v1/artist` payload when available.
+    pub async fn artist_info_with_server(
+        &self,
+        name: &str,
+        lang: &str,
+        server_info: Option<artist::ServerArtistInfo>,
+    ) -> anyhow::Result<Option<artist::ArtistInfo>> {
         let (inner, name, lang) = (self.cur(), name.to_string(), lang.to_string());
-        self.spawn(async move { artist::lookup_via(&inner.http, &name, &lang, inner.server.as_ref()).await }).await?
+        self.spawn(async move {
+            artist::lookup_with_server(&inner.http, &name, &lang, server_info, inner.server.as_ref()).await
+        })
+        .await?
     }
 
     pub async fn artist_photo(&self, name: &str, lang: &str) -> anyhow::Result<Option<PathBuf>> {

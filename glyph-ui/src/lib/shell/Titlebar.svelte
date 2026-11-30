@@ -12,6 +12,7 @@
   import { openInstallSheet, pwa } from "../pwa.svelte";
   import { isTauri } from "../api/backend";
   import { t, tf } from "../i18n.svelte";
+  import { statusLine, statusMark, watchStatus } from "../glyph-status.svelte";
   import { close, isMac, isMaximized, minimize, titlebarDown, toggleMaximize, watchMaximized } from "../window";
   let { search = $bindable() }: { search?: SearchField } = $props();
   const mac = isMac();
@@ -23,6 +24,10 @@
   const webInstall = $derived(!isTauri() && !pwa.installed);
   const canBack = $derived(app.history.length > 0);
   const canForward = $derived(app.forwardHistory.length > 0);
+  // A part of Glyph is down or the owner posted a note: a small mark next to
+  // the profile picture that opens Settings > Status.
+  const mark = $derived(statusMark());
+  onMount(() => watchStatus());
   onMount(() => {
     if (mac || !isTauri() || onWeb()) return;
     return watchMaximized((v) => (maximized = v));
@@ -90,6 +95,18 @@
         </a>
       {/if}
     {/if}
+    {#if mark}
+      <button
+        class="gs {mark}"
+        data-no-drag
+        aria-label={statusLine(t)}
+        use:tip={{ label: statusLine(t), wrap: true }}
+        onmousedown={(e) => e.stopPropagation()}
+        onclick={() => app.openSettings("status")}
+      >
+        <Icon name={mark === "info" ? "info" : "circle-alert"} size={16} />
+      </button>
+    {/if}
     <button
       class="pfp"
       class:open={app.controlMenu?.menu === "account"}
@@ -139,6 +156,13 @@
   .pfp { position: relative; flex: none; width: 32px; height: 32px; display: grid; place-items: center; border-radius: 50%; background: #141414; transition: background-color .12s, transform .12s; }
   .pfp :global(.av) { background: #1c1c1e; }
   .pfp:hover, .pfp.open { background: #222224; transform: scale(1.04); }
+  /* Status mark (glyph-status.svelte.ts): rounded square like the window pill, icon in the state's colour. */
+  .gs { flex: none; width: 32px; height: 32px; display: grid; place-items: center; border-radius: 8px; background: #141414; transition: background-color .12s, transform .12s; }
+  .gs:hover { background: #222224; }
+  .gs:active { transform: scale(.94); }
+  .gs.down { color: var(--danger); }
+  .gs.issue { color: var(--warn); }
+  .gs.info { color: var(--accent); }
   /* Window pill: 3 x 26 px buttons, 2 px gaps, 3 px padding, solid dark surface */
   .pill { position: relative; flex: none; display: flex; align-items: center; height: 32px; padding: 0 3px; gap: 2px; border-radius: 8px; background: #141414; }
   .wb { width: 26px; height: 26px; display: grid; place-items: center; border-radius: 6px; color: rgba(255, 255, 255, .7); }

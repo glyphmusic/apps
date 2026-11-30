@@ -337,8 +337,59 @@ pub fn set_follow(core: &Arc<Core>, artist: String, on: bool) {
         c
     });
     if changed {
+        // Update locally cached artist page fans count right away.
+        let lang = core.st().config.resolved_language().to_string();
+        let cache_key = format!("v4|{}|{lang}", glyph_core::dedupe::primary_artist(&artist).to_lowercase());
+        if let Some((_, mut cached)) = artist_pages().get(&cache_key) {
+            if let Some(info) = cached.get_mut("info").and_then(Value::as_object_mut) {
+                let cur = info.get("fans").and_then(Value::as_u64).unwrap_or(0);
+                let next = if on { cur.saturating_add(1) } else { cur.saturating_sub(1) };
+                info.insert("fans".into(), if next > 0 { json!(next) } else { Value::Null });
+                artist_pages().put(&cache_key, &cached);
+            }
+        }
+        // Report follow/unfollow to the Glyph server so Glyph followers count toward fans.
+        if let Some(b) = core.backend() {
+            let who = glyph_core::dedupe::primary_artist(&artist);
+            if !who.is_empty() {
+                crate::rt::spawn(async move {
+                    let _ = b.set_artist_follow(&who, on).await;
+                });
+            }
+        }
         follow_changed(core, artist, on);
     }
+}
+
+/// Syncs the user's current followed artist list to the server (at most once per distinct list)
+/// so existing Glyph followers are included in artist fan counts.
+fn sync_glyph_follows(core: &Arc<Core>) {
+    static LAST_SYNCED: std::sync::LazyLock<std::sync::Mutex<Option<Vec<String>>>> =
+        std::sync::LazyLock::new(|| std::sync::Mutex::new(None));
+    let mut names: Vec<String> = core
+        .st()
+        .library
+        .followed
+        .iter()
+        .map(|a| a.name.trim().to_string())
+        .filter(|n| !n.is_empty())
+        .collect();
+    names.sort_by_key(|a| a.to_lowercase());
+    names.dedup_by(|a, b| a.eq_ignore_ascii_case(b));
+    if names.is_empty() {
+        return;
+    }
+    let Some(b) = core.backend() else { return };
+    {
+        let mut last = LAST_SYNCED.lock().unwrap_or_else(|e| e.into_inner());
+        if last.as_ref() == Some(&names) {
+            return;
+        }
+        *last = Some(names.clone());
+    }
+    crate::rt::spawn(async move {
+        b.sync_artist_follows(names).await;
+    });
 }
 
 pub fn follow(core: C, artist: String, on: bool) {
@@ -1325,6 +1376,7 @@ fn feed_ok(st: &crate::controller::State, t: &Track) -> bool {
 async fn load_new_releases(core: &Arc<Core>) {
     const ARTISTS: usize = 40;
     const DAYS: u32 = 56;
+    sync_glyph_follows(core);
     let scope = scope_of(core);
     let artists: Vec<String> = core.st().library.followed.iter().take(ARTISTS).map(|a| a.name.clone()).collect();
     if artists.is_empty() {
@@ -1888,9 +1940,57 @@ fn artist_event(core: &Core, page: &std::sync::Mutex<ArtistBuild>, quiet: bool) 
     core.emit("artist", v);
 }
 
+/// Preserves already-cached artist media and metadata when a background refresh
+/// transiently fails to re-fetch them, so a banner, portrait, or fan count never
+/// disappears after already being displayed.
+fn preserve_cached_artist_info(fresh: &mut Value, cached: &Value) {
+    let Some(old_info) = cached.get("info").and_then(Value::as_object) else {
+        return;
+    };
+    if fresh.get("info").is_none_or(Value::is_null) {
+        fresh["info"] = Value::Object(old_info.clone());
+        return;
+    }
+    let Some(new_info) = fresh.get_mut("info").and_then(Value::as_object_mut) else {
+        return;
+    };
+    let is_empty_str = |v: Option<&Value>| match v {
+        None | Some(Value::Null) => true,
+        Some(Value::String(s)) => s.trim().is_empty(),
+        _ => false,
+    };
+    for key in ["photo", "banner", "bio"] {
+        if is_empty_str(new_info.get(key)) && !is_empty_str(old_info.get(key)) {
+            if let Some(old_v) = old_info.get(key) {
+                new_info.insert(key.into(), old_v.clone());
+            }
+        }
+    }
+    if new_info.get("fans").and_then(Value::as_u64).unwrap_or(0) == 0 {
+        if let Some(old_fans) = old_info.get("fans").and_then(Value::as_u64).filter(|n| *n > 0) {
+            new_info.insert("fans".into(), json!(old_fans));
+        }
+    }
+    for key in ["links", "tags"] {
+        let new_empty = new_info.get(key).and_then(Value::as_array).is_none_or(Vec::is_empty);
+        if new_empty {
+            if let Some(old_arr) = old_info.get(key).and_then(Value::as_array).filter(|a| !a.is_empty()) {
+                new_info.insert(key.into(), Value::Array(old_arr.clone()));
+            }
+        }
+    }
+    for key in ["total_songs", "total_releases"] {
+        if new_info.get(key).is_none_or(Value::is_null) {
+            if let Some(old_v) = old_info.get(key).filter(|v| !v.is_null()) {
+                new_info.insert(key.into(), old_v.clone());
+            }
+        }
+    }
+}
+
 /// Opens the artist profile: the songs, the facts and the discography load
 /// side by side; every part that is ready goes to the UI as an `artist` event.
-/// `quiet`: not remembered in the sidebar (restoring a page).
+/// `quiet`: not remembered in the sidebar (restoring a page or background preload).
 pub async fn artist(core: C<'_>, name: String, quiet: Option<bool>) -> Res<Value> {
     let core = core.clone();
     let backend = core.backend_or_err();
@@ -1898,8 +1998,9 @@ pub async fn artist(core: C<'_>, name: String, quiet: Option<bool>) -> Res<Value
     if name.is_empty() {
         return Err("no artist".into());
     }
+    let is_quiet = quiet.unwrap_or(false);
     // Artist pages show in the sidebar next to the lists.
-    if !quiet.unwrap_or(false) {
+    if !is_quiet {
         {
             let mut st = core.st();
             st.library.push_recent_artist_page(&name, None);
@@ -1908,7 +2009,7 @@ pub async fn artist(core: C<'_>, name: String, quiet: Option<bool>) -> Res<Value
         core.library_changed();
     }
     let lang = core.st().config.resolved_language().to_string();
-    let cache_key = format!("v3|{}|{lang}", name.to_lowercase());
+    let cache_key = format!("v4|{}|{lang}", name.to_lowercase());
     let cached = artist_pages().get(&cache_key).filter(|(age, _)| *age < ARTIST_KEEP_S);
     if let Some((age, v)) = &cached {
         core.emit("artist", v.clone());
@@ -1917,6 +2018,7 @@ pub async fn artist(core: C<'_>, name: String, quiet: Option<bool>) -> Res<Value
         }
     }
     let refresh = cached.is_some();
+    let suppress_partial = refresh || is_quiet;
     // Offline or still starting: the older copy is better than nothing.
     let b = match (backend, &cached) {
         (Ok(b), _) => b,
@@ -1943,6 +2045,12 @@ pub async fn artist(core: C<'_>, name: String, quiet: Option<bool>) -> Res<Value
     // discography, related artists, service-based verification, total song
     // count) and caches/incrementally updates it for every app.
     let from_server = tokio::time::timeout(Duration::from_secs(10), b.artist_server(&name, &lang)).await.ok().flatten();
+    let server_info = from_server.as_ref().map(|s| glyph_core::artist::ServerArtistInfo {
+        bio: s.bio.clone(),
+        url: s.url.clone(),
+        photo: s.photo.clone(),
+        banner: s.banner.clone(),
+    });
     let (mut have_songs, mut have_stats, mut have_similar, mut have_releases) = (false, false, false, false);
     if let Some(mut s) = from_server {
         // Seed persistent local verified cache (both true and false) from server.
@@ -1999,7 +2107,7 @@ pub async fn artist(core: C<'_>, name: String, quiet: Option<bool>) -> Res<Value
         }
         drop(p);
         if have_songs || have_stats || have_similar || have_releases {
-            artist_event(&core, &page, refresh);
+            artist_event(&core, &page, suppress_partial);
         }
     }
     // Songs (direct/no-server fallback only): search + fill from releases when few hits came back.
@@ -2025,7 +2133,7 @@ pub async fn artist(core: C<'_>, name: String, quiet: Option<bool>) -> Res<Value
                     }
                     if changed {
                         lock().tracks = found.clone();
-                        artist_event(&core, &page, refresh);
+                        artist_event(&core, &page, suppress_partial);
                     }
                 }
                 SearchEvent::Done => break,
@@ -2056,15 +2164,24 @@ pub async fn artist(core: C<'_>, name: String, quiet: Option<bool>) -> Res<Value
             }
             p.loading = p.info_loading;
         }
-        artist_event(&core, &page, refresh);
+        artist_event(&core, &page, suppress_partial);
     };
     let stats = async {
         if have_stats {
             return;
         }
-        if let Ok(Some(s)) = b.artist_stats(&name).await {
-            lock().stats = Some(s);
-            artist_event(&core, &page, refresh);
+        let local_follow = u64::from(core.st().library.is_following(&name));
+        match b.artist_stats(&name).await {
+            Ok(Some(mut s)) => {
+                s.fans = s.fans.saturating_add(local_follow);
+                lock().stats = Some(s);
+                artist_event(&core, &page, suppress_partial);
+            }
+            _ if local_follow > 0 => {
+                lock().stats = Some(glyph_core::catalog::ArtistStats { fans: local_follow, verified: false });
+                artist_event(&core, &page, suppress_partial);
+            }
+            _ => {}
         }
     };
     let similar = async {
@@ -2074,7 +2191,7 @@ pub async fn artist(core: C<'_>, name: String, quiet: Option<bool>) -> Res<Value
         if let Ok(v) = b.similar_artists(&name).await {
             // The artist itself is never its own suggestion.
             lock().similar = v.into_iter().filter(|n| !n.eq_ignore_ascii_case(&name)).collect();
-            artist_event(&core, &page, refresh);
+            artist_event(&core, &page, suppress_partial);
         }
     };
     let releases = async {
@@ -2083,11 +2200,11 @@ pub async fn artist(core: C<'_>, name: String, quiet: Option<bool>) -> Res<Value
         }
         if let Ok(v) = b.artist_releases(&name).await {
             lock().releases = v;
-            artist_event(&core, &page, refresh);
+            artist_event(&core, &page, suppress_partial);
         }
     };
     let info = async {
-        let res = b.artist_info(&name, &lang).await;
+        let res = b.artist_info_with_server(&name, &lang, server_info).await;
         {
             let mut p = lock();
             p.info_loading = false;
@@ -2099,7 +2216,7 @@ pub async fn artist(core: C<'_>, name: String, quiet: Option<bool>) -> Res<Value
                 p.info = Some(json!({ "name": name, "bio": i.about, "photo": photo, "banner": banner, "links": links }));
             }
         }
-        artist_event(&core, &page, refresh);
+        artist_event(&core, &page, suppress_partial);
     };
     futures::join!(songs, stats, similar, releases, info);
     {
@@ -2107,7 +2224,10 @@ pub async fn artist(core: C<'_>, name: String, quiet: Option<bool>) -> Res<Value
         p.loading = false;
         p.info_loading = false;
     }
-    let v = lock().json();
+    let mut v = lock().json();
+    if let Some((_, old)) = &cached {
+        preserve_cached_artist_info(&mut v, old);
+    }
     // A page without songs (all lookups failed, offline) is not kept, and
     // never replaces an older one that had songs.
     if v["tracks"].as_array().is_some_and(|t| !t.is_empty()) {
@@ -2115,7 +2235,7 @@ pub async fn artist(core: C<'_>, name: String, quiet: Option<bool>) -> Res<Value
     } else if let Some((_, old)) = cached {
         return Ok(old);
     }
-    if refresh {
+    if suppress_partial {
         core.emit("artist", v.clone());
     }
     Ok(v)
@@ -2286,6 +2406,16 @@ pub async fn artist_verified(core: C<'_>, name: String) -> Res<bool> {
     }
     let items = artists_meta(core, vec![who]).await?;
     Ok(items.into_iter().next().and_then(|i| i.verified).unwrap_or(false))
+}
+
+/// Batch-checks which tracks are currently marked unavailable globally.
+pub async fn unavailable_tracks(core: C<'_>, tracks: Vec<Track>) -> Vec<String> {
+    core.query_unavailable(tracks).await
+}
+
+/// Returns the locally cached set of unavailable track keys (for initial UI hydrate).
+pub fn unavailable_state(core: C<'_>) -> Vec<String> {
+    core.unavailable_keys()
 }
 
 /// The songs of an album: from the catalog, else a search for "artist album".
@@ -2514,4 +2644,70 @@ pub async fn mcp_revoke_session(core: C<'_>, id: String) -> Res {
 
 pub async fn mcp_claim_oauth(core: C<'_>, id: String) -> Res<glyph_protocol::mcp::Approval> {
     crate::mcp_tools::claim_oauth(core, id).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::preserve_cached_artist_info;
+    use serde_json::json;
+
+    #[test]
+    fn preserve_cached_artist_info_keeps_media_and_fans_when_refresh_misses_them() {
+        let cached = json!({
+            "name": "Daft Punk",
+            "info": {
+                "name": "Daft Punk",
+                "bio": "French electronic duo.",
+                "photo": "asset://photo.webp",
+                "banner": "asset://banner.webp",
+                "fans": 6900000,
+                "links": [{ "label": "Wikipedia", "url": "https://en.wikipedia.org/wiki/Daft_Punk" }],
+                "tags": ["electronic"]
+            }
+        });
+        let mut fresh = json!({
+            "name": "Daft Punk",
+            "info": {
+                "name": "Daft Punk",
+                "bio": null,
+                "photo": null,
+                "banner": null,
+                "fans": null,
+                "links": [],
+                "tags": []
+            }
+        });
+        preserve_cached_artist_info(&mut fresh, &cached);
+        assert_eq!(fresh["info"]["photo"], json!("asset://photo.webp"));
+        assert_eq!(fresh["info"]["banner"], json!("asset://banner.webp"));
+        assert_eq!(fresh["info"]["bio"], json!("French electronic duo."));
+        assert_eq!(fresh["info"]["fans"], json!(6900000));
+        assert_eq!(fresh["info"]["tags"], json!(["electronic"]));
+    }
+
+    #[test]
+    fn preserve_cached_artist_info_prefers_fresh_values_when_present() {
+        let cached = json!({
+            "name": "Daft Punk",
+            "info": {
+                "name": "Daft Punk",
+                "photo": "asset://old-photo.webp",
+                "banner": "asset://old-banner.webp",
+                "fans": 6900000
+            }
+        });
+        let mut fresh = json!({
+            "name": "Daft Punk",
+            "info": {
+                "name": "Daft Punk",
+                "photo": "asset://new-photo.webp",
+                "banner": "asset://new-banner.webp",
+                "fans": 7000000
+            }
+        });
+        preserve_cached_artist_info(&mut fresh, &cached);
+        assert_eq!(fresh["info"]["photo"], json!("asset://new-photo.webp"));
+        assert_eq!(fresh["info"]["banner"], json!("asset://new-banner.webp"));
+        assert_eq!(fresh["info"]["fans"], json!(7000000));
+    }
 }

@@ -10,6 +10,7 @@ import type {
 } from "./api/types";
 import { listId, primaryArtist, rating, sameList, trackKey } from "./api/types";
 import { setLang, t, tf } from "./i18n.svelte";
+import { applyUnavailableDelta, hydrateUnavailable } from "./unavailable.svelte";
 import { initPluginEvents } from "./settings/plugin-events.svelte";
 import { openPasted } from "./settings/migrate-state.svelte";
 import { trimReveals } from "./ui.svelte";
@@ -21,6 +22,7 @@ import {
   loadArtistPhotos, loadArtistVerified, loadWidth, pruneTrackedKeys, sameTrackKeys,
   saveArtistPhotos, saveArtistVerified, saveWidth, syncTrackRatings,
 } from "./state/cache";
+import { mergeArtistPage, trackPeople, upcomingQueueTracks } from "./state/artist-cache";
 import { pickRangeKeys, selectedTracksOf, toggleAllKeys, togglePickedKey } from "./state/pick";
 import { cleanFolderName, deleteFolder as dropFolder, folderOf, folderPlaylists, renameFolder as setFolderName, setPlaylistFolder } from "./folders";
 
@@ -45,7 +47,7 @@ export type View =
   | "home" | "search" | "library" | "now_playing" | "list" | "artist" | "profile" | "section" | "releases" | "similar" | "stats" | "taste" | "local" | "server";
 
 export type SettingsPage =
-  | "overview" | "playback" | "audio" | "appearance" | "server" | "account" | "storage" | "transfer" | "migrate" | "integrations" | "plugins" | "about" | "system" | "notifications";
+  | "overview" | "playback" | "audio" | "appearance" | "server" | "account" | "storage" | "transfer" | "migrate" | "integrations" | "plugins" | "status" | "about" | "system" | "notifications";
 
 export type SearchFilter = "all" | "tracks" | "albums" | "artists";
 
@@ -283,8 +285,9 @@ class App {
     }
     this.library = snap.library;
     this.queue = snap.queue;
-    this.setPlayer(snap.player);
     this.backendState = snap.backend;
+    this.setPlayer(snap.player);
+    this.scheduleUpcomingArtistPreload();
     this.account = snap.account;
     if (this.account && !inSideWindow()) {
       this.ensureOwnProfile();
@@ -314,6 +317,7 @@ class App {
         this.queueSettled();
       }
       this.queue = q;
+      this.scheduleUpcomingArtistPreload();
     });
     // The core sends only the parts that changed (`{ __patch: {..} }`); the
     // rest stays the same object, so lists that did not change do not redraw.
@@ -341,8 +345,13 @@ class App {
           this.ensureOwnProfile();
           admin.refresh(this.account.handle);
         }
+        void hydrateUnavailable();
       }
     });
+    api.on("unavailable", (u) => {
+      applyUnavailableDelta(u);
+    });
+    void hydrateUnavailable();
     api.on("search", (s) => {
       if (this.view === "search" && s.query === this.search.query) {
         syncTrackRatings(s.tracks);
@@ -440,7 +449,10 @@ class App {
               this.setPlayer(s.player);
               for (const fn of this.backendPlayerListeners) fn(s.player.status);
             }
-            if (s.queue) this.queue = s.queue;
+            if (s.queue) {
+              this.queue = s.queue;
+              this.scheduleUpcomingArtistPreload();
+            }
           }).catch(() => {});
         }
       });
@@ -485,25 +497,62 @@ class App {
     }, ms);
   }
 
-  private cacheArtist(a: ArtistPage) {
+  private protectedArtistKeys(): Set<string> {
+    const keep = new Set<string>();
+    const open = this.openArtist?.trim().toLowerCase();
+    if (open) keep.add(open);
+    const addTrack = (tr: Track | null | undefined) => {
+      if (!tr) return;
+      for (const p of trackPeople(tr)) {
+        const k = p.name.toLowerCase();
+        if (k) keep.add(k);
+      }
+      const primary = primaryArtist(tr.artist).trim().toLowerCase();
+      if (primary) keep.add(primary);
+    };
+    addTrack(this.player.current);
+    for (const next of upcomingQueueTracks(this.queue, this.player.repeat, 3)) {
+      addTrack(next);
+    }
+    return keep;
+  }
+
+  private cacheArtist(a: ArtistPage, aliasKey?: string) {
     syncTrackRatings(a.tracks);
     const k = a.name.toLowerCase();
-    this.artists[k] = a;
+    const alias = aliasKey?.trim().toLowerCase();
+    const prev = this.artists[k] ?? (alias ? this.artists[alias] : undefined);
+    const merged = mergeArtistPage(prev, a, this.failedPhotoUrls);
+    this.artists[k] = merged;
+    if (alias && alias !== k) this.artists[alias] = merged;
+    if (merged.info?.banner) this.warmImage(merged.info.banner);
+    if (merged.info?.photo) this.warmImage(merged.info.photo);
     let verifiedChanged = false;
-    if (a.info && typeof a.info.verified === "boolean") {
-      if (this.verified[k] !== a.info.verified) verifiedChanged = true;
-      this.verified[k] = a.info.verified;
+    if (merged.info && typeof merged.info.verified === "boolean") {
+      if (this.verified[k] !== merged.info.verified) verifiedChanged = true;
+      this.verified[k] = merged.info.verified;
       this.verifiedAsked.add(k);
+      if (alias && alias !== k) {
+        if (this.verified[alias] !== merged.info.verified) verifiedChanged = true;
+        this.verified[alias] = merged.info.verified;
+        this.verifiedAsked.add(alias);
+      }
     }
     let photosChanged = false;
-    if (a.info?.photo && this.artistPhotos[k] !== a.info.photo) {
-      this.artistPhotos[k] = a.info.photo;
+    const validPhoto = merged.info?.photo && !this.failedPhotoUrls.has(merged.info.photo) ? merged.info.photo : null;
+    if (validPhoto && this.artistPhotos[k] !== validPhoto) {
+      this.artistPhotos[k] = validPhoto;
       photosChanged = true;
     }
-    if (a.info?.photo || (!a.loading && !(a as any).info_loading)) {
-      this.artistPhotoSettled[k] = true;
+    if (alias && alias !== k && validPhoto && this.artistPhotos[alias] !== validPhoto) {
+      this.artistPhotos[alias] = validPhoto;
+      photosChanged = true;
     }
-    for (const sim of a.similar_artists ?? []) {
+    if (validPhoto || (!merged.loading && !merged.info_loading)) {
+      this.artistPhotoSettled[k] = true;
+      if (alias && alias !== k) this.artistPhotoSettled[alias] = true;
+    }
+    for (const sim of merged.similar_artists ?? []) {
       const sk = primaryArtist(sim.name).toLowerCase();
       if (!sk) continue;
       if (typeof sim.verified === "boolean") {
@@ -511,7 +560,7 @@ class App {
         this.verified[sk] = sim.verified;
         this.verifiedAsked.add(sk);
       }
-      if (sim.photo && !this.artistPhotos[sk]) {
+      if (sim.photo && !this.artistPhotos[sk] && !this.failedPhotoUrls.has(sim.photo)) {
         this.artistPhotos[sk] = sim.photo;
         this.artistPhotoSettled[sk] = true;
         photosChanged = true;
@@ -519,19 +568,23 @@ class App {
     }
     if (verifiedChanged) saveArtistVerified($state.snapshot(this.verified) as Record<string, boolean>);
     if (photosChanged) saveArtistPhotos($state.snapshot(this.artistPhotos) as Record<string, string | null>);
-    const idx = this.artistLru.indexOf(k);
-    if (idx !== -1) this.artistLru.splice(idx, 1);
-    this.artistLru.push(k);
+    for (const key of alias && alias !== k ? [k, alias] : [k]) {
+      const idx = this.artistLru.indexOf(key);
+      if (idx !== -1) this.artistLru.splice(idx, 1);
+      this.artistLru.push(key);
+    }
     this.trimArtistCache(12, k);
   }
 
   private trimArtistCache(limit: number, extraKeep?: string) {
-    const keep = this.openArtist?.toLowerCase();
+    const keep = this.protectedArtistKeys();
+    if (extraKeep) keep.add(extraKeep);
     while (this.artistLru.length > limit) {
-      const dropIdx = this.artistLru.findIndex((x) => x !== keep && x !== extraKeep);
+      const dropIdx = this.artistLru.findIndex((x) => !keep.has(x));
       if (dropIdx === -1) break;
       const victim = this.artistLru.splice(dropIdx, 1)[0];
       delete this.artists[victim];
+      delete this.artistPreloadDone[victim];
     }
   }
 
@@ -540,8 +593,10 @@ class App {
     backend().trimCovers?.(hard ? 12 : 48);
     this.trimArtistCache(hard && !isArtistView(this.view) ? 0 : hard ? 1 : 2);
     const cap = hard ? 0 : 48;
-    pruneTrackedKeys(this.photoAsked, this.artistPhotos, cap);
-    pruneTrackedKeys(this.verifiedAsked, this.verified, cap);
+    const protect = hard ? undefined : this.protectedArtistKeys();
+    pruneTrackedKeys(this.photoAsked, this.artistPhotos, cap, [this.artistPhotoSettled], protect);
+    pruneTrackedKeys(this.verifiedAsked, this.verified, cap, [], protect);
+    if (hard) this.warmedImages.clear();
     trimReveals(hard ? 0 : 64);
     if (hard && this.view !== "search") this.clearSearchState();
     if (this.view !== "list") this.openList = null;
@@ -558,10 +613,17 @@ class App {
     // effects keyed on `player.current` do not restart every 100 ms.
     if (sameTrackData(prev, p.current)) p = { ...p, current: prev };
     const prevKey = prev ? trackKey(prev) : null;
+    const prevRepeat = this.player.repeat;
     this.player = p;
     this.posAnchor = { pos: p.position, at: performance.now() };
     const key = p.current ? trackKey(p.current) : null;
-    if (key && key !== prevKey) this.loadLyrics();
+    if (key && key !== prevKey) {
+      this.loadLyrics();
+      this.preloadTrackArtists(p.current!);
+      this.scheduleUpcomingArtistPreload();
+    } else if (p.repeat !== prevRepeat && p.repeat === "all") {
+      this.scheduleUpcomingArtistPreload();
+    }
     this.scheduleClock();
   }
 
@@ -751,13 +813,17 @@ class App {
   private queueWait = 0;
   private queueShow(q: QueueState) {
     this.queue = q;
+    this.scheduleUpcomingArtistPreload();
     this.queueWant = queueSig(q);
     clearTimeout(this.queueWait);
     // The core said something else after all: its queue wins.
     this.queueWait = setTimeout(() => {
       const held = this.queueHeld;
       this.queueSettled();
-      if (held) this.queue = held;
+      if (held) {
+        this.queue = held;
+        this.scheduleUpcomingArtistPreload();
+      }
     }, 1500) as unknown as number;
   }
   private queueSettled() {
@@ -1025,6 +1091,11 @@ class App {
   toggleFollow(a: string) {
     const on = !this.follows(a);
     this.library.followed = on ? [...this.library.followed, a] : this.library.followed.filter((x) => x.toLowerCase() !== a.toLowerCase());
+    const page = this.artists[a.toLowerCase()];
+    if (page?.info) {
+      const next = Math.max(0, (page.info.fans ?? 0) + (on ? 1 : -1));
+      page.info = { ...page.info, fans: next > 0 ? next : null };
+    }
     return backend().call("follow", { artist: a, on });
   }
   isDownloaded(tr: Track) { return this.downloadedKeys.has(trackKey(tr)); }
@@ -1161,9 +1232,10 @@ class App {
     this.trimArtistCache(12);
     if (prevView === "search" && this.view !== "search") this.clearSearchState();
     if (prevView !== this.view || sameTargetChanged) {
+      const protect = this.protectedArtistKeys();
       backend().trimCovers?.(200);
-      pruneTrackedKeys(this.photoAsked, this.artistPhotos, 48);
-      pruneTrackedKeys(this.verifiedAsked, this.verified, 48);
+      pruneTrackedKeys(this.photoAsked, this.artistPhotos, 48, [this.artistPhotoSettled], protect);
+      pruneTrackedKeys(this.verifiedAsked, this.verified, 48, [], protect);
       trimReveals(128);
     }
   }
@@ -1208,17 +1280,14 @@ class App {
   }
   private fetchArtist(name: string) {
     const k = name.toLowerCase();
-    if (!this.artists[k]) this.artists[k] = { name, tracks: [], loading: true, info: null, similar: [], releases: [] };
+    if (!this.artists[k]) this.artists[k] = { name, tracks: [], loading: true, info_loading: true, info: null, similar: [], releases: [] };
     this.scheduleClock();
     backend().call<ArtistPage>("artist", { name }).then((a) => {
       if (!a) return;
-      if (isArtistView(this.view) && this.openArtist?.toLowerCase() === k) {
-        if (a.name.toLowerCase() !== k) delete this.artists[k];
-        this.cacheArtist(a);
-      }
+      this.cacheArtist(a, k);
     }).catch(() => {
       if (this.artists[k] && isArtistView(this.view) && this.openArtist?.toLowerCase() === k) {
-        this.artists[k] = { ...this.artists[k], loading: false };
+        this.artists[k] = { ...this.artists[k], loading: false, info_loading: false };
       }
     });
   }
@@ -1382,7 +1451,11 @@ class App {
       this.ensureOwnProfile();
       admin.refresh(this.account.handle);
     }
-    if (this.player.current) this.loadLyrics();
+    if (this.player.current) {
+      this.loadLyrics();
+      this.preloadTrackArtists(this.player.current);
+    }
+    this.scheduleUpcomingArtistPreload();
     if (this.view === "search" && (this.search.error || this.search.errors.length) && this.search.query.trim()) this.runSearch(this.search.query);
     for (const [k, a] of Object.entries(this.artists)) if (a.loading) delete this.artists[k];
     if (this.view === "artist" && this.openArtist) this.openArtistPage(this.openArtist);
@@ -1449,43 +1522,214 @@ class App {
   /** Pictures of artists whose page was not opened (tiles), and verified badges. */
   artistPhotos = $state<Record<string, string | null>>(loadArtistPhotos());
   private artistPhotoSettled = $state<Record<string, boolean>>({});
+  private artistPreloading = $state<Record<string, boolean>>({});
+  private artistPreloadDone = $state<Record<string, boolean>>({});
+  private artistPreloadInFlight = new Map<string, Promise<ArtistPage | null>>();
+  private artistPreloadRetryAt = new Map<string, number>();
+  private upcomingArtistTimer: ReturnType<typeof setTimeout> | null = null;
+  private upcomingArtistGen = 0;
   private photoAsked = new Map<string, number>();
+  private failedPhotoUrls = new Set<string>();
+  private photoRetries = new Map<string, number>();
+  private warmedImages = new Set<string>();
+  private warmingImages = new Set<string>();
   verified = $state<Record<string, boolean>>(loadArtistVerified());
   private verifiedAsked = new Set<string>(Object.keys(loadArtistVerified()));
   private verifiedRetryAt = new Map<string, number>();
   private verifiedPending = new Map<string, string>();
   private verifiedTimer: ReturnType<typeof setTimeout> | null = null;
-  /** A cached artist photo failed to load (file gone): forget it and ask again. */
-  dropArtistPhoto(name: string) {
+
+  /** Pre-decodes an artist banner or portrait so opening Now Playing or Artist shows it immediately. */
+  warmImage(url: string | null | undefined) {
+    if (!url || typeof Image === "undefined") return;
+    if (this.failedPhotoUrls.has(url) || this.warmedImages.has(url) || this.warmingImages.has(url)) return;
+    this.warmingImages.add(url);
+    const im = new Image();
+    im.decoding = "async";
+    const done = (ok: boolean) => {
+      this.warmingImages.delete(url);
+      if (ok) this.markImageWarm(url);
+    };
+    im.onload = () => {
+      if (typeof im.decode === "function") im.decode().then(() => done(true), () => done(true));
+      else done(true);
+    };
+    im.onerror = () => done(false);
+    im.src = url;
+  }
+
+  markImageWarm(url: string | null | undefined) {
+    if (!url || this.failedPhotoUrls.has(url)) return;
+    this.warmedImages.delete(url);
+    this.warmedImages.add(url);
+    while (this.warmedImages.size > 200) {
+      const oldest = this.warmedImages.keys().next().value;
+      if (oldest === undefined) break;
+      this.warmedImages.delete(oldest);
+    }
+  }
+
+  isImageWarm(url: string | null | undefined): boolean {
+    return !!url && this.warmedImages.has(url) && !this.failedPhotoUrls.has(url);
+  }
+
+  isArtistPreloading(name: string): boolean {
+    const k = primaryArtist(name).trim().toLowerCase();
+    return !!k && !!this.artistPreloading[k];
+  }
+
+  hasArtistPreloadDone(name: string): boolean {
+    const k = primaryArtist(name).trim().toLowerCase();
+    return !!k && !!this.artistPreloadDone[k];
+  }
+
+  /**
+   * Quietly preloads an artist's banner, portrait, and fan count in the
+   * background without pushing the artist into the sidebar's recent list.
+   */
+  preloadArtist(name: string): Promise<ArtistPage | null> {
+    if (inSideWindow() || this.backendState.kind !== "ready") return Promise.resolve(null);
+    const who = primaryArtist(name).trim();
+    const k = who.toLowerCase();
+    if (!k) return Promise.resolve(null);
+    const existing = this.artists[k];
+    if (existing && !existing.loading && !existing.info_loading) {
+      if (existing.info?.banner) this.warmImage(existing.info.banner);
+      if (existing.info?.photo) this.warmImage(existing.info.photo);
+      this.artistPreloadDone[k] = true;
+      return Promise.resolve(existing);
+    }
+    const inflight = this.artistPreloadInFlight.get(k);
+    if (inflight) return inflight;
+    const retryAt = this.artistPreloadRetryAt.get(k);
+    if (this.artistPreloadDone[k] && (retryAt === undefined || performance.now() < retryAt)) {
+      return Promise.resolve(existing ?? null);
+    }
+    this.artistPreloading[k] = true;
+    const p = backend().call<ArtistPage>("artist", { name: who, quiet: true }).then((a) => {
+      if (a) this.cacheArtist(a, k);
+      this.artistPreloadDone[k] = true;
+      this.artistPreloadRetryAt.delete(k);
+      return a ?? null;
+    }).catch(() => {
+      this.artistPreloadDone[k] = true;
+      this.artistPreloadRetryAt.set(k, performance.now() + 30_000);
+      return null;
+    }).finally(() => {
+      delete this.artistPreloading[k];
+      this.artistPreloadInFlight.delete(k);
+    });
+    this.artistPreloadInFlight.set(k, p);
+    return p;
+  }
+
+  /** Preloads the song's main artist (banner, pfp, fans) and featured artists' pfps. */
+  preloadTrackArtists(track: Track | null | undefined): Promise<ArtistPage | null> {
+    if (!track || inSideWindow() || this.backendState.kind !== "ready") return Promise.resolve(null);
+    const people = trackPeople(track);
+    const main = people[0]?.name ?? primaryArtist(track.artist);
+    for (const feat of people.slice(1)) {
+      const p = this.artistPhoto(feat.name);
+      if (p) this.warmImage(p);
+    }
+    return main ? this.preloadArtist(main) : Promise.resolve(null);
+  }
+
+  /**
+   * Debounces and sequentially preloads the artists of the next three tracks
+   * in the queue so skipping or auto-advancing already has banner, pfp, and
+   * fan count ready in memory.
+   */
+  private scheduleUpcomingArtistPreload() {
+    if (this.upcomingArtistTimer) {
+      clearTimeout(this.upcomingArtistTimer);
+      this.upcomingArtistTimer = null;
+    }
+    const gen = ++this.upcomingArtistGen;
+    if (inSideWindow() || this.backendState.kind !== "ready") return;
+    this.upcomingArtistTimer = setTimeout(() => {
+      this.upcomingArtistTimer = null;
+      if (gen !== this.upcomingArtistGen || inSideWindow() || this.backendState.kind !== "ready") return;
+      const upcoming = upcomingQueueTracks(this.queue, this.player.repeat, 3);
+      if (!upcoming.length) return;
+      void (async () => {
+        const seenMain = new Set<string>();
+        const curMain = this.player.current ? primaryArtist(this.player.current.artist).trim().toLowerCase() : "";
+        if (curMain) seenMain.add(curMain);
+        for (const tr of upcoming) {
+          if (gen !== this.upcomingArtistGen || this.backendState.kind !== "ready") return;
+          const people = trackPeople(tr);
+          const main = people[0]?.name ?? primaryArtist(tr.artist);
+          const k = primaryArtist(main).trim().toLowerCase();
+          for (const feat of people.slice(1)) {
+            const p = this.artistPhoto(feat.name);
+            if (p) this.warmImage(p);
+          }
+          if (k && !seenMain.has(k)) {
+            seenMain.add(k);
+            await this.preloadArtist(main);
+          }
+        }
+      })();
+    }, 600);
+  }
+
+  /** A cached artist photo failed to load (file gone or broken URL): forget it and retry once. */
+  dropArtistPhoto(name: string, failedUrl?: string | null) {
     const k = primaryArtist(name).toLowerCase();
-    if (!this.artistPhotos[k]) return;
-    delete this.artistPhotos[k];
-    delete this.artistPhotoSettled[k];
-    this.photoAsked.delete(k);
-    saveArtistPhotos($state.snapshot(this.artistPhotos) as Record<string, string | null>);
+    if (!k) return;
+    if (failedUrl) {
+      this.failedPhotoUrls.add(failedUrl);
+      this.warmedImages.delete(failedUrl);
+    }
+    const pg = this.artists[k];
+    if (pg?.info?.photo && (!failedUrl || pg.info.photo === failedUrl)) {
+      this.artists[k] = { ...pg, info: { ...pg.info, photo: null } };
+    }
+    let changed = false;
+    if (this.artistPhotos[k] && (!failedUrl || this.artistPhotos[k] === failedUrl)) {
+      delete this.artistPhotos[k];
+      changed = true;
+    }
+    if (changed) saveArtistPhotos($state.snapshot(this.artistPhotos) as Record<string, string | null>);
+    const tries = this.photoRetries.get(k) ?? 0;
+    if (tries < 1) {
+      this.photoRetries.set(k, tries + 1);
+      delete this.artistPhotoSettled[k];
+      this.photoAsked.delete(k);
+    } else {
+      this.artistPhotoSettled[k] = true;
+    }
   }
   artistPhotoLoading(name: string): boolean {
     const k = primaryArtist(name).toLowerCase();
     if (!k) return false;
-    if (this.artists[k]?.info?.photo || this.artistPhotos[k]) return false;
-    if (this.artistPhotoSettled[k]) return false;
+    const pagePhoto = this.artists[k]?.info?.photo;
+    if (pagePhoto && !this.failedPhotoUrls.has(pagePhoto)) return false;
+    const cachedPhoto = this.artistPhotos[k];
+    if (cachedPhoto && !this.failedPhotoUrls.has(cachedPhoto)) return false;
     const pg = this.artists[k];
-    if (pg && !pg.loading && !(pg as any).info_loading) return false;
+    if (pg?.info_loading || this.artistPreloading[k]) return true;
+    if (this.artistPhotoSettled[k]) return false;
+    if (pg && !pg.loading && !pg.info_loading) return false;
     return this.backendState.kind === "ready" || this.backendState.kind === "connecting";
   }
   artistPhoto(name: string): string | null {
     const k = primaryArtist(name).toLowerCase();
     if (!k) return null;
     const page = this.artists[k]?.info?.photo;
-    if (page) return page;
-    if (this.artistPhotos[k]) return this.artistPhotos[k];
+    if (page && !this.failedPhotoUrls.has(page)) return page;
+    const cached = this.artistPhotos[k];
+    if (cached && !this.failedPhotoUrls.has(cached)) return cached;
     const at = this.photoAsked.get(k);
     if (this.backendState.kind === "ready" && (at === undefined || performance.now() - at > 30_000)) {
-      pruneTrackedKeys(this.photoAsked, this.artistPhotos, 299);
+      const protect = this.protectedArtistKeys();
+      pruneTrackedKeys(this.photoAsked, this.artistPhotos, 299, [this.artistPhotoSettled], protect);
       this.photoAsked.set(k, performance.now());
       backend().call<string | null>("artist_photo", { name: k }).then((p) => {
-        if (p) {
+        if (p && !this.failedPhotoUrls.has(p)) {
           this.artistPhotos[k] = p;
+          this.warmImage(p);
           saveArtistPhotos($state.snapshot(this.artistPhotos) as Record<string, string | null>);
         }
         this.artistPhotoSettled[k] = true;
@@ -1542,7 +1786,7 @@ class App {
             this.verifiedRetryAt.delete(ik);
             answered.add(ik);
           }
-          if (item.photo && !this.artistPhotos[ik]) {
+          if (item.photo && !this.artistPhotos[ik] && !this.artists[ik]?.info?.photo && !this.failedPhotoUrls.has(item.photo)) {
             this.artistPhotos[ik] = item.photo;
             this.artistPhotoSettled[ik] = true;
             photosChanged = true;

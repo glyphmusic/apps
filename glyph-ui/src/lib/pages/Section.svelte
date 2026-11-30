@@ -26,13 +26,21 @@
   import RoundPlay from "./lists/RoundPlay.svelte";
   import { playShuffled } from "./lists/actions";
   import { app } from "../state.svelte";
-  import { registerListNav, scrollVirtualRowIntoView } from "../state/list-nav.svelte";
+  import {
+    clearPlaylistScroll,
+    playlistScroll,
+    registerListNav,
+    scrollVirtualRowIntoView,
+    scrollVirtualRowToCenter,
+    triggerPlayingFlash,
+    virtualRowMarkerRatio,
+  } from "../state/list-nav.svelte";
   import { backend } from "../api/backend";
   import { paletteFromImage } from "../glow";
   import { cornerPx } from "../corners";
   import { listMeta } from "../fmt";
   import { fuzzyMatchText } from "../fuzzy";
-  import { ink, pageChrome } from "../ui.svelte";
+  import { fx, ink, pageChrome } from "../ui.svelte";
   import { t, tf } from "../i18n.svelte";
   import { trackKey } from "../api/types";
 
@@ -215,6 +223,55 @@
   });
   $effect(() => { void [tracks.length, q, svW]; tick().then(syncScroll); });
   $effect(() => { pageChrome.stickyTop = stuck; });
+
+  const playingRowIndex = $derived.by(() => {
+    const ck = app.currentKey;
+    return ck ? filteredTracks.findIndex((e) => trackKey(e.track) === ck) : -1;
+  });
+  const playingUnfilteredIndex = $derived.by(() => {
+    const ck = app.currentKey;
+    return ck ? tracks.findIndex((tr) => trackKey(tr) === ck) : -1;
+  });
+  const hasPlayingInList = $derived(playingRowIndex >= 0 || playingUnfilteredIndex >= 0);
+
+  async function scrollToPlaying() {
+    const ck = app.currentKey;
+    if (!ck || !hasPlayingInList) return;
+    let idx = playingRowIndex;
+    if (idx < 0 && q) {
+      clearSearch(true);
+      await tick();
+      idx = playingUnfilteredIndex;
+    }
+    if (idx < 0) return;
+    app.selectedRow = idx;
+    scrollVirtualRowToCenter(listEl, idx, PITCH, {
+      topInset: 104,
+      bottomInset: 36,
+      smooth: !fx.reduce && !fx.still,
+    });
+    triggerPlayingFlash(ck);
+  }
+
+  $effect(() => {
+    void [hasPlayingInList, playingRowIndex, tracks.length, svW, q];
+    const syncMarker = () => {
+      playlistScroll.hasPlaying = hasPlayingInList;
+      playlistScroll.jump = hasPlayingInList ? scrollToPlaying : null;
+      playlistScroll.marker = playingRowIndex >= 0 ? virtualRowMarkerRatio(listEl, playingRowIndex, PITCH) : null;
+    };
+    syncMarker();
+    const raf = requestAnimationFrame(syncMarker);
+    const sc = document.getElementById("main-scroll");
+    const ro = sc && typeof ResizeObserver !== "undefined" ? new ResizeObserver(syncMarker) : null;
+    if (sc && ro) ro.observe(sc);
+    if (listEl && ro) ro.observe(listEl);
+    return () => {
+      cancelAnimationFrame(raf);
+      ro?.disconnect();
+      clearPlaylistScroll();
+    };
+  });
 
   $effect(() => {
     return registerListNav({

@@ -440,6 +440,10 @@ impl Inner {
 impl Inner {
 
     pub(super) async fn resolve(&self, t: &Track) -> Result<Option<Resolved>> {
+        self.resolve_with_opts(t, false).await
+    }
+
+    pub(super) async fn resolve_with_opts(&self, t: &Track, queue_check: bool) -> Result<Option<Resolved>> {
         // User explicitly selected a replacement via "Not the right one":
         // honour their choice locally immediately without waiting for server consensus.
         if let Some(pinned) = self.resolver.pinned_override(t) {
@@ -473,7 +477,7 @@ impl Inner {
             } else {
                 t
             };
-            match server.resolve_with_mode(t, &priority, self.config.providers.youtube_only).await {
+            match server.resolve_with_options(t, &priority, self.config.providers.youtube_only, queue_check).await {
                 Ok(resp) => {
                     let hint = resp.youtube_hint.as_deref();
                     if let Some(source) = resp.source.clone().filter(|s| enabled.contains(&s.provider())) {

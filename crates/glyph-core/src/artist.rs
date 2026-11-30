@@ -92,44 +92,124 @@ fn names_match(name: &str, title: &str) -> bool {
     !n.is_empty() && n == t
 }
 
+/// Subset of `/v1/artist` fields needed to resolve bio and cached images without
+/// repeating the `/v1/artist` request.
+#[derive(Debug, Clone, Default)]
+pub struct ServerArtistInfo {
+    pub bio: Option<String>,
+    pub url: Option<String>,
+    pub photo: Option<String>,
+    pub banner: Option<String>,
+}
+
 /// Looks the artist up on Wikipedia in `lang`, then English.
 pub async fn lookup(http: &reqwest::Client, name: &str, lang: &str) -> Result<Option<ArtistInfo>> {
     lookup_via(http, name, lang, None).await
 }
 
-pub async fn lookup_via(http: &reqwest::Client, name: &str, lang: &str, server: Option<&crate::server_client::ServerClient>) -> Result<Option<ArtistInfo>> {
+async fn resolve_server_info(
+    http: &reqwest::Client,
+    name: &str,
+    lang: &str,
+    sa: ServerArtistInfo,
+    server: Option<&crate::server_client::ServerClient>,
+) -> ArtistInfo {
+    let want_photo = sa.photo.as_deref().map(str::trim).filter(|u| !u.is_empty());
+    let want_banner = sa.banner.as_deref().map(str::trim).filter(|u| !u.is_empty());
+    let same_url = want_photo.is_some() && want_photo == want_banner;
+
+    let photo_fut = async {
+        match want_photo {
+            Some(u) => {
+                let resolved = server.map(|s| s.upstream_url(u)).unwrap_or_else(|| u.to_string());
+                fetch_image(http, &resolved, server).await.ok()
+            }
+            None => None,
+        }
+    };
+    let banner_fut = async {
+        if same_url {
+            return None;
+        }
+        match want_banner {
+            Some(u) => {
+                let resolved = server.map(|s| s.upstream_url(u)).unwrap_or_else(|| u.to_string());
+                fetch_image(http, &resolved, server).await.ok()
+            }
+            None => None,
+        }
+    };
+
+    let (photo, raw_banner) = tokio::join!(photo_fut, banner_fut);
+    let banner = if same_url {
+        photo.clone()
+    } else {
+        raw_banner.or_else(|| photo.clone())
+    };
+    let photo_complete = want_photo.is_none() || photo.is_some();
+    let banner_complete = want_banner.is_none() || if same_url { photo.is_some() } else { banner.is_some() };
+
+    let info = ArtistInfo {
+        about: sa.bio.unwrap_or_default(),
+        url: sa.url.unwrap_or_default(),
+        image: photo,
+        banner,
+    };
+    // Avoid poisoning the 7-day disk cache when a server-provided image URL
+    // transiently failed to download.
+    if photo_complete && banner_complete {
+        save_disk_cache(name, lang, &info);
+    }
+    info
+}
+
+/// Resolves artist bio/photo/banner, reusing an already-fetched server artist
+/// payload when available so we avoid a duplicate `/v1/artist` round-trip.
+pub async fn lookup_with_server(
+    http: &reqwest::Client,
+    name: &str,
+    lang: &str,
+    server_info: Option<ServerArtistInfo>,
+    server: Option<&crate::server_client::ServerClient>,
+) -> Result<Option<ArtistInfo>> {
     let lang = if matches!(lang, "en" | "de" | "ru") { lang } else { "en" };
-    // 1. Check local disk cache (TTL 7 days)
     if let Some(cached) = load_disk_cache(name, lang) {
-        return Ok(Some(cached));
+        let missing_expected_photo = server_info
+            .as_ref()
+            .and_then(|s| s.photo.as_deref())
+            .is_some_and(|u| !u.trim().is_empty())
+            && cached.image.is_none();
+        let missing_expected_banner = server_info
+            .as_ref()
+            .and_then(|s| s.banner.as_deref().or(s.photo.as_deref()))
+            .is_some_and(|u| !u.trim().is_empty())
+            && cached.banner.is_none();
+        if !missing_expected_photo && !missing_expected_banner {
+            return Ok(Some(cached));
+        }
+    }
+
+    if let Some(sa) = server_info {
+        return Ok(Some(resolve_server_info(http, name, lang, sa, server).await));
     }
 
     // 2. Prefer server `/v1/artist` first when ServerClient is configured:
     if let Some(srv) = server {
         match srv.artist(name, lang).await {
             Ok(Some(sa)) => {
-                let photo = match sa.photo.as_deref() {
-                    Some(u) => {
-                        let u = srv.upstream_url(u);
-                        fetch_image(http, &u, Some(srv)).await.ok()
-                    }
-                    None => None,
-                };
-                let banner = match sa.banner.as_deref() {
-                    Some(u) => {
-                        let u = srv.upstream_url(u);
-                        fetch_image(http, &u, Some(srv)).await.ok()
-                    }
-                    None => None,
-                };
-                let banner = banner.or_else(|| photo.clone());
-                let info = ArtistInfo {
-                    about: sa.bio.unwrap_or_default(),
-                    url: sa.url.unwrap_or_default(),
-                    image: photo,
-                    banner,
-                };
-                save_disk_cache(name, lang, &info);
+                let info = resolve_server_info(
+                    http,
+                    name,
+                    lang,
+                    ServerArtistInfo {
+                        bio: sa.bio,
+                        url: sa.url,
+                        photo: sa.photo,
+                        banner: sa.banner,
+                    },
+                    Some(srv),
+                )
+                .await;
                 return Ok(Some(info));
             }
             Ok(None) => {}
@@ -153,6 +233,10 @@ pub async fn lookup_via(http: &reqwest::Client, name: &str, lang: &str, server: 
         }
     }
     Ok(None)
+}
+
+pub async fn lookup_via(http: &reqwest::Client, name: &str, lang: &str, server: Option<&crate::server_client::ServerClient>) -> Result<Option<ArtistInfo>> {
+    lookup_with_server(http, name, lang, None, server).await
 }
 
 async fn lookup_in(http: &reqwest::Client, name: &str, lang: &str, server: Option<&crate::server_client::ServerClient>) -> Result<Option<ArtistInfo>> {

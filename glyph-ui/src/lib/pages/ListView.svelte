@@ -42,7 +42,15 @@
   import { cachedAlbumKind } from "./lists/albumMeta.svelte";
   import { clampDragSlot, dragShift } from "./lists/list-drag";
   import { app } from "../state.svelte";
-  import { registerListNav, scrollVirtualRowIntoView } from "../state/list-nav.svelte";
+  import {
+    clearPlaylistScroll,
+    playlistScroll,
+    registerListNav,
+    scrollVirtualRowIntoView,
+    scrollVirtualRowToCenter,
+    triggerPlayingFlash,
+    virtualRowMarkerRatio,
+  } from "../state/list-nav.svelte";
   import { onWeb } from "../web";
   import { backend } from "../api/backend";
   import { paletteFromImage } from "../glow";
@@ -353,6 +361,65 @@
     const top = listEl?.firstElementChild?.getBoundingClientRect().top ?? listEl?.getBoundingClientRect().top ?? 0;
     return clampDragSlot(y, top, tracks.length, PITCH);
   }
+
+  // ---- scroll to currently playing song in this list ----
+  const playingRowIndex = $derived.by(() => {
+    const ck = app.currentKey;
+    if (!ck) return -1;
+    if (recent) {
+      return recentRows.findIndex((r) => r.kind === "song" && trackKey(recentFiltered!.songs[r.at]) === ck);
+    }
+    return filteredTracks.findIndex((e) => trackKey(e.track) === ck);
+  });
+  const playingUnfilteredIndex = $derived.by(() => {
+    const ck = app.currentKey;
+    if (!ck) return -1;
+    if (recent) {
+      return recent.rows.findIndex((r) => r.kind === "song" && trackKey(recent.songs[r.at]) === ck);
+    }
+    return tracks.findIndex((tr) => trackKey(tr) === ck);
+  });
+  const hasPlayingInList = $derived(playingRowIndex >= 0 || playingUnfilteredIndex >= 0);
+
+  async function scrollToPlaying() {
+    const ck = app.currentKey;
+    if (!ck || !hasPlayingInList) return;
+    let idx = playingRowIndex;
+    if (idx < 0 && q) {
+      clearSearch(true);
+      await tick();
+      idx = playingUnfilteredIndex;
+    }
+    if (idx < 0) return;
+    if (!recent) app.selectedRow = idx;
+    scrollVirtualRowToCenter(listEl, idx, PITCH, {
+      topInset: 104,
+      bottomInset: 36,
+      smooth: !fx.reduce && !fx.still,
+    });
+    triggerPlayingFlash(ck);
+  }
+
+  $effect(() => {
+    if (!l || l.kind === "artist_liked") return;
+    void [hasPlayingInList, playingRowIndex, tracks.length, recentRows.length, lvW, q, albumLoading];
+    const syncMarker = () => {
+      playlistScroll.hasPlaying = hasPlayingInList;
+      playlistScroll.jump = hasPlayingInList ? scrollToPlaying : null;
+      playlistScroll.marker = playingRowIndex >= 0 ? virtualRowMarkerRatio(listEl, playingRowIndex, PITCH) : null;
+    };
+    syncMarker();
+    const raf = requestAnimationFrame(syncMarker);
+    const sc = document.getElementById("main-scroll");
+    const ro = sc && typeof ResizeObserver !== "undefined" ? new ResizeObserver(syncMarker) : null;
+    if (sc && ro) ro.observe(sc);
+    if (listEl && ro) ro.observe(listEl);
+    return () => {
+      cancelAnimationFrame(raf);
+      ro?.disconnect();
+      clearPlaylistScroll();
+    };
+  });
 
   // ---- keyboard navigation (↑ / ↓ / Enter / Delete) ----
   $effect(() => {

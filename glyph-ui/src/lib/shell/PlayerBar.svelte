@@ -79,7 +79,7 @@
   <!-- left: the song -->
   <div class="side l">
     {#if cur}
-      <div class="now">
+      <div class="now" role="group" oncontextmenu={(e) => { e.preventDefault(); e.stopPropagation(); app.openCtx({ x: e.clientX, y: e.clientY, track: cur }); }}>
         <button class="open" onclick={() => app.navigate("now_playing")}>
           <Cover track={cur} size={48} radius={6} />
           <span class="nt">

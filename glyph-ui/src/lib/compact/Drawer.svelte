@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { eatTap } from "../ui.svelte";
+  import { eatTap, fadeEdges } from "../ui.svelte";
   // compact.rs drawer: the profile menu from the left, 86 % of the width (max
   // 360), surface hsla(0 0 7%); profile row (52 px picture, @handle 19 bold),
   // a rule, then Stats, Recently played, Downloads, Transfer music, Settings.
@@ -12,10 +12,12 @@
   import { openInstallSheet, pwa } from "../pwa.svelte";
   import { t, tf } from "../i18n.svelte";
   import { admin } from "../admin/admin.svelte";
+  import { gstatus, statusMark } from "../glyph-status.svelte";
   import { phone, drag, sheetIn, sheetOut, shouldClose } from "./cstate.svelte";
   let sx = $state(0);
   $effect(() => admin.onResume(app.account?.handle, app.backendState.kind === "ready"));
   const close = () => (phone.drawerOpen = false);
+  const mark = $derived(statusMark());
   function go(f: () => void) { close(); f(); }
   const rows = $derived([
     { icon: "sparkles", label: t("taste.title"), run: () => app.navigate("taste") },
@@ -43,36 +45,56 @@
       </span>
     </button>
     <span class="rule"></span>
-    {#each rows as r}
-      <button class="mr" onclick={() => go(r.run)}>
-        <Icon name={r.icon} size={22} color="rgba(255,255,255,.85)" />
-        <span class="trunc">{r.label}</span>
-      </button>
-    {/each}
-    {#if app.update}
-      <button class="upd" onclick={() => go(() => { app.settingsDirect = "about"; app.openSettings("about"); })}>
-        <span class="ui"><Icon name="arrow-up" size={18} color="#000" /></span>
-        <span class="pt">
-          <span class="ut trunc">{tf("update.badge", { v: app.update.version.replace(/^v/, "") })}</span>
-          <span class="s">{t("update.tap")}</span>
-        </span>
-      </button>
-    {/if}
+    <div class="body scroll" use:fadeEdges={{ top: 14, bottom: 14 }}>
+      {#each rows as r}
+        <button class="mr" onclick={() => go(r.run)}>
+          <Icon name={r.icon} size={22} color="rgba(255,255,255,.85)" />
+          <span class="trunc">{r.label}</span>
+        </button>
+      {/each}
+      {#if (mark && gstatus.data) || app.update}<span class="sp"></span>{/if}
+      {#if mark && gstatus.data}
+        <button class="upd gsr" class:solo={!app.update} onclick={() => go(() => { app.settingsDirect = "status"; app.openSettings("status"); })}>
+          <span class="ui gsi {mark}"><Icon name={mark === "info" ? "info" : "circle-alert"} size={18} color="#000" /></span>
+          <span class="pt">
+            <span class="ut trunc">{t(`gstatus.overall.${gstatus.data.overall}`)}</span>
+            <span class="s gsm">{gstatus.data.message?.text ?? t("gstatus.tap")}</span>
+          </span>
+        </button>
+      {/if}
+      {#if app.update}
+        <button class="upd" onclick={() => go(() => { app.settingsDirect = "about"; app.openSettings("about"); })}>
+          <span class="ui"><Icon name="arrow-up" size={18} color="#000" /></span>
+          <span class="pt">
+            <span class="ut trunc">{tf("update.badge", { v: app.update.version.replace(/^v/, "") })}</span>
+            <span class="s">{t("update.tap")}</span>
+          </span>
+        </button>
+      {/if}
+    </div>
   </div>
 </div>
 
 <style>
   .back { position: fixed; inset: 0; z-index: 60; background: rgba(0, 0, 0, .55); touch-action: pan-y; }
-  .panel { position: absolute; top: 0; bottom: 0; left: 0; width: min(86vw, 360px); background: hsl(0 0% 7%); padding: calc(var(--safe-top, env(safe-area-inset-top)) + 8px) 0 var(--safe-bottom, env(safe-area-inset-bottom)); display: flex; flex-direction: column; transition: transform .2s var(--ease); }
-  .prof { display: flex; align-items: center; gap: 14px; padding: 14px 16px; text-align: left; }
+  .panel { position: absolute; top: 0; bottom: 0; left: 0; width: min(86vw, calc(360px + var(--safe-left, env(safe-area-inset-left, 0px)))); background: hsl(0 0% 7%); padding: calc(var(--safe-top, env(safe-area-inset-top, 0px)) + 8px) 0 0 var(--safe-left, env(safe-area-inset-left, 0px)); display: flex; flex-direction: column; overflow: hidden; transition: transform .2s var(--ease); }
+  .prof { flex: none; display: flex; align-items: center; gap: 14px; padding: 14px 16px; text-align: left; }
   .prof:active, .mr:active { background: rgba(255, 255, 255, .06); }
   .pt { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
   .n { font-size: calc(19px * var(--k)); font-weight: 700; color: #fff; }
   .s { font-size: calc(13px * var(--k)); color: rgba(255, 255, 255, .6); }
-  .rule { height: 1px; margin: 0 16px 6px; background: rgba(255, 255, 255, .1); }
-  .upd { margin: auto 12px 12px; display: flex; align-items: center; gap: 12px; padding: 12px; border-radius: 14px; background: rgba(255, 255, 255, .06); text-align: left; }
+  .rule { flex: none; height: 1px; margin: 0 16px; background: rgba(255, 255, 255, .1); }
+  .body { flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 6px 0 calc(var(--safe-bottom, env(safe-area-inset-bottom, 0px)) + 8px); touch-action: pan-y; }
+  .sp { flex: 1 0 12px; }
+  .upd { flex: none; margin: 0 12px 4px; display: flex; align-items: center; gap: 12px; padding: 12px; border-radius: 14px; background: rgba(255, 255, 255, .06); text-align: left; }
   .upd:active { background: rgba(255, 255, 255, .1); }
+  /* Status row: above the update row, both at the bottom (the spacer pushes them down). */
+  .gsr:not(.solo) { margin-bottom: 8px; }
+  .gsi.down { background: var(--danger); }
+  .gsi.issue { background: var(--warn); }
+  .gsi.info { background: var(--accent); }
+  .gsm { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
   .ui { flex: none; width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; background: var(--accent); }
   .ut { font-size: calc(15px * var(--k)); font-weight: 600; color: #fff; }
-  .mr { display: flex; align-items: center; gap: 16px; min-height: 52px; padding: 8px 16px; font-size: calc(15px * var(--k)); color: #fff; text-align: left; }
+  .mr { flex: none; display: flex; align-items: center; gap: 16px; min-height: 52px; padding: 8px 16px; font-size: calc(15px * var(--k)); color: #fff; text-align: left; }
 </style>

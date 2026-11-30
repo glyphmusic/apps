@@ -7,16 +7,21 @@
   import SongTitle from "../components/SongTitle.svelte";
   import DownloadBadge from "../components/DownloadBadge.svelte";
   import { app } from "../state.svelte";
+  import { playlistScroll } from "../state/list-nav.svelte";
   import { saveMenu } from "../pages/lists/actions";
   import { holdMenu } from "../ui.svelte";
   import { rating, trackKey, type ListKey, type Track } from "../api/types";
   import { t } from "../i18n.svelte";
   import { drag, SWIPE_ACT } from "./cstate.svelte";
+  import { isUnavailable, checkUnavailable } from "../unavailable.svelte";
   let { tracks, index, from = null, context, number }: { tracks: Track[]; index: number; from?: ListKey | null; context?: string; number?: number } = $props();
   const tr = $derived(tracks[index]);
   const key = $derived(trackKey(tr));
   const dlBusy = $derived(key in app.downloading);
   const now = $derived(app.isCurrent(tr));
+  const located = $derived(playlistScroll.flashKey === key && playlistScroll.flashSeq > 0);
+  const unavailable = $derived(!app.isDownloaded(tr) && isUnavailable(tr));
+  $effect(() => { checkUnavailable(tr); });
   // Select mode of this list: a tap picks the row (check over the cover).
   const picking = $derived(!!from && app.isPicking(from));
   const picked = $derived(picking && app.isPicked(tr));
@@ -40,7 +45,7 @@
       <span class="u-ic" class:pop={armed}><Icon name="list-plus" size={21} color={armed ? "#0d0d0d" : "var(--accent)"} /></span>
     </div>
   {/if}
-  <div class="row" class:off={!app.allowed(tr) && !picking} class:picked class:swiping={sx > 0} style:transform={sx ? `translateX(${sx}px)` : undefined} class:settle={sx === 0}
+  <div class="row" class:located class:off={(!app.allowed(tr) || unavailable) && !picking} class:picked class:swiping={sx > 0} style:transform={sx ? `translateX(${sx}px)` : undefined} class:settle={sx === 0}
     onclick={tap} oncontextmenu={(e) => (picking ? e.preventDefault() : menu(e))} onkeydown={() => {}} role="row" tabindex="-1" aria-selected={picking ? picked : undefined}
     use:drag={{ axis: "x", move: (dx) => (sx = picking ? 0 : dampSwipe(dx)), end: (dx, _dy, vx) => { if (!picking && (dx >= SWIPE_ACT || (vx > 0.5 && dx > 28))) app.queueAdd([tr], false); sx = 0; } }}>
     {#if number !== undefined}<span class="num mono">{number}</span>{/if}
@@ -92,6 +97,12 @@
   .row:active:not(:has(.b:active)) { background: rgba(255, 255, 255, .05); transform: scale(.982); }
   .row.off { opacity: .4; }
   .row.picked { background: color-mix(in srgb, var(--accent) 14%, transparent); }
+  .row.located { animation: phone-row-locate 1.15s var(--ease); }
+  @keyframes phone-row-locate {
+    0% { background: color-mix(in srgb, var(--accent) 28%, transparent); }
+    35% { background: color-mix(in srgb, var(--accent) 18%, transparent); }
+    100% { background: transparent; }
+  }
   .cvw { position: relative; flex: none; display: block; }
   .ck { position: absolute; inset: 0; display: grid; place-items: center; border-radius: 4px; background: rgba(0, 0, 0, .45); }
   .ck.on { background: color-mix(in srgb, var(--accent) 88%, transparent); }

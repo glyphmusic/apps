@@ -40,6 +40,9 @@ export const phone = $state({
   scroll: 0,
   /** Resting scrollTop of PhoneListView's pull-to-reveal search/sort threshold. */
   listRevealH: 0,
+  /** Open profile handle + avatar for the collapsed mobile top bar. */
+  profileHandle: null as string | null,
+  profileAvatar: null as string | null,
 });
 
 /** The browser moves scroll-linked effects itself (on its own thread, in

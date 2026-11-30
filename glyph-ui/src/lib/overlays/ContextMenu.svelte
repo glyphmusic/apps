@@ -32,12 +32,13 @@
   import Sep from "./menu/Sep.svelte";
   import Flyout from "./menu/Flyout.svelte";
   import { app } from "../state.svelte";
+  import { playlistScroll } from "../state/list-nav.svelte";
   import { onWeb } from "../web";
   import { t, tf } from "../i18n.svelte";
   import { fadeEdges, outside, eatTap } from "../ui.svelte";
   import { drag, phone, sheetIn, sheetOut, shouldClose } from "../compact/cstate.svelte";
   import { videoState } from "../pages/nowplaying/video-state.svelte";
-  import { splitArtists, trackKey, type ListKey, type Track } from "../api/types";
+  import { sameList, splitArtists, trackKey, type ListKey, type Track } from "../api/types";
   import {
     artistPage, artistRadio, contextOf, copyArtistLink, deletePlaylist, hideSidebar, isDownloading, isHiddenArtist, lib, listRadio,
     openNameDialog, playNextAll, playShuffled, queueAll, recommendFeedback, removeDownloads, removeShown, restoreVersion,
@@ -454,6 +455,9 @@
       <MenuItem icon="play" label={t("ctx.play")} onenter={closesSub} onclick={run(() => app.play(songs, 0, contextOf(list)))} />
       <MenuItem icon="shuffle" label={t("ctx.shuffle")} onenter={closesSub} onclick={run(() => playShuffled(songs, contextOf(list)))} />
       <MenuItem icon="list-plus" label={t("ctx.queue")} onenter={closesSub} onclick={run(() => queueAll(songs))} />
+      {#if app.view === "list" && app.openList && sameList(list, app.openList) && playlistScroll.hasPlaying && playlistScroll.jump}
+        <MenuItem icon="locate-fixed" color="var(--accent)" label={t("list.scroll_to_playing")} onenter={closesSub} onclick={run(() => playlistScroll.jump?.())} />
+      {/if}
       <Sep />
     {/if}
     {#if album}
@@ -514,6 +518,18 @@
       <MenuItem icon="circle-minus" label={t("ctx.remove")} danger onenter={closesSub} onclick={run(() => removeShown(from.list, from.index))} />
     {/if}
     <Sep />
+    {#if app.isCurrent(song) && (app.view === "list" || app.view === "section") && playlistScroll.hasPlaying && playlistScroll.jump}
+      <MenuItem
+        icon="locate-fixed"
+        color="var(--accent)"
+        label={t("list.scroll_to_playing")}
+        onenter={closesSub}
+        onclick={run(() => {
+          if (compact) phone.npOpen = false;
+          playlistScroll.jump?.();
+        })}
+      />
+    {/if}
     {#if songArtists.length > 1}
       <MenuItem icon="user-round" label={t("ctx.artist")} sub open={!compact && subOpen("artists")}
         onenter={() => { if (!compact) sub = "artists"; }} onclick={compact ? () => setSub("artists") : undefined}>

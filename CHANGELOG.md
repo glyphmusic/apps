@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.14.7 - 2026-11-30
+
+### Added
+
+- **Glyph status in Settings**: Settings › Status shows live health, 24-hour uptime and any active incidents for Glyph's website, server, docs, app updates and plugin list.
+- **Jump to playing song**: a locate button in playlists and lists scrolls straight to the currently playing song.
+- **Unavailable song indicator**: songs that currently cannot be resolved or played are greyed out with a tooltip ("Currently unavailable — click to try again") and automatically clear as soon as they play again.
+- **Artist follower counts**: artist pages show aggregate Glyph follower counts alongside improved artist page caching and hero layout.
+- **Google Play bundles**: every release now also has `glyph-<version>-play-aab.zip` with the signed phone and watch app bundles (`.aab`) for Google Play.
+
 ## 0.14.6 - 2026-11-30
 
 ### Added

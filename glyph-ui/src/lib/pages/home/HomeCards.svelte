@@ -15,6 +15,7 @@
   import { t, tf } from "../../i18n.svelte";
   import ArtistAvatar from "../../components/ArtistAvatar.svelte";
   import { listId, primaryArtist, rating, trackKey, type ListKey, type Playlist, type Track } from "../../api/types";
+  import { isUnavailable, checkUnavailable } from "../../unavailable.svelte";
 
   const MAX = 420;
   // Phones get two columns (150 px) instead of a tall stack.
@@ -142,6 +143,7 @@
   });
 
   const topSongs = $derived(cards.flatMap((c) => (c.kind === "song" ? [c.track] : [])));
+  $effect(() => { for (const tr of topSongs) checkUnavailable(tr); });
   const count = $derived(cards.length);
   const fit = $derived(Math.min(Math.max(1, Math.floor((w + GAP) / (MIN + GAP))), Math.max(1, count)));
   const rows = $derived(Math.ceil(count / fit));
@@ -192,7 +194,8 @@
         </div>
       {:else if c.kind === "song"}
         {@const si = topSongs.findIndex((x) => trackKey(x) === trackKey(c.track))}
-        <div class="c" class:off={!app.allowed(c.track)} onclick={() => app.allowed(c.track) && app.play(topSongs, Math.max(0, si))} oncontextmenu={songMenu(c.track)} onkeydown={(e) => e.key === "Enter" && app.allowed(c.track) && app.play(topSongs, Math.max(0, si))} role="button" tabindex="-1">
+        {@const unavail = !app.isDownloaded(c.track) && isUnavailable(c.track)}
+        <div class="c" class:off={!app.allowed(c.track) || unavail} title={unavail && app.allowed(c.track) ? t("tip.track_unavailable") : undefined} onclick={() => app.allowed(c.track) && app.play(topSongs, Math.max(0, si))} oncontextmenu={songMenu(c.track)} onkeydown={(e) => e.key === "Enter" && app.allowed(c.track) && app.play(topSongs, Math.max(0, si))} role="button" tabindex="-1">
           <Cover track={c.track} size={56} radius={8} />
           <div class="tx">
             <div class="tl"><SongTitle rating={rating(c.track)}>{c.track.title}</SongTitle></div>

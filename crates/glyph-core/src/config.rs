@@ -641,7 +641,7 @@ pub enum ChannelMode {
     Spatial,
 }
 
-/// Loud / Normal / Quiet (about -11 / -14 / -19 LUFS).
+/// Loud / Normal / Quiet (0 / -5 / -10 dB, or -11 / -14 / -19 LUFS when normalized).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum VolumeLevel {

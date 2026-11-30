@@ -27,6 +27,7 @@
   import { backend } from "../api/backend";
   import { t, tf } from "../i18n.svelte";
   import { rating, type SearchResults, type Track } from "../api/types";
+  import { isUnavailable, checkUnavailable } from "../unavailable.svelte";
 
   const a = $derived(app.addSongs);
   const id = $derived(a?.id ?? "");
@@ -122,6 +123,7 @@
   function setTab(n: number) { if (app.addSongs) app.addSongs.tab = n; scrollEl?.scrollTo(0, 0); }
   const TABS: [string, number][] = [["add.tab.suggested", 0], ["add.tab.liked", 1], ["add.tab.recent", 2], ["add.tab.import_short", 3]];
   const tabOptions = $derived(TABS.map(([k, v]) => ({ value: v, label: t(k) })));
+  $effect(() => { for (const tr of songs) checkUnavailable(tr); });
 </script>
 
 <div class="ap">
@@ -173,7 +175,8 @@
               {:else}
                 {#each songs as tr, i (`${tr.source}:${tr.id}:${i}`)}
                   {@const added = have.has(`${tr.source}:${tr.id}`)}
-                  <div class="row" onclick={() => app.play([tr], 0)} onkeydown={(e) => e.key === "Enter" && app.play([tr], 0)} role="row" tabindex="-1">
+                  {@const unavail = !app.isDownloaded(tr) && isUnavailable(tr)}
+                  <div class="row" class:off={!app.allowed(tr) || unavail} title={unavail ? t("tip.track_unavailable") : undefined} onclick={() => app.play([tr], 0)} onkeydown={(e) => e.key === "Enter" && app.play([tr], 0)} role="row" tabindex="-1">
                     <Cover track={tr} size={40} radius={4} />
                     <span class="tx">
                       <span class="t"><SongTitle rating={rating(tr)}>{tr.title}</SongTitle></span>
@@ -215,6 +218,7 @@
   .bad { color: var(--dim); }
   .imp-act { display: flex; flex-wrap: wrap; gap: 8px; }
   .row { display: flex; align-items: center; gap: 10px; height: 52px; padding: 0 6px; border-radius: 8px; cursor: pointer; transition: background-color .24s ease-out; }
+  .row.off { opacity: .4; }
   .row:hover { background: var(--card); transition-duration: .12s; }
   .tx { flex: 1; min-width: 0; display: flex; flex-direction: column; }
   .t { font-size: var(--sm); min-width: 0; }

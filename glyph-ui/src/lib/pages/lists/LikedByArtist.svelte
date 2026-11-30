@@ -10,13 +10,20 @@
   import IconButton from "../../components/IconButton.svelte";
   import RoundPlay from "./RoundPlay.svelte";
   import { app } from "../../state.svelte";
-  import { registerListNav, scrollDomRowIntoView } from "../../state/list-nav.svelte";
+  import {
+    clearPlaylistScroll,
+    playlistScroll,
+    registerListNav,
+    scrollDomRowIntoView,
+    scrollDomRowToCenter,
+    triggerPlayingFlash,
+  } from "../../state/list-nav.svelte";
   import { t, tf } from "../../i18n.svelte";
   import { listMeta } from "../../fmt";
   import { fuzzyMatchText } from "../../fuzzy";
-  import { ink, tip } from "../../ui.svelte";
+  import { fx, ink, tip } from "../../ui.svelte";
   import { listSort, listSortDir, playShuffled, playingFrom, removeShown, setListSort, shownTracks } from "./actions";
-  import type { ListKey } from "../../api/types";
+  import { trackKey, type ListKey } from "../../api/types";
 
   let { artist }: { artist: string } = $props();
   const l = $derived<ListKey>({ kind: "artist_liked", artist });
@@ -80,6 +87,53 @@
     else setListSort(l, "custom", "asc");
   }
   let rowsEl: HTMLDivElement | undefined = $state();
+  const playingRowIndex = $derived.by(() => {
+    const ck = app.currentKey;
+    return ck ? filtered.findIndex((e) => trackKey(e.track) === ck) : -1;
+  });
+  const playingUnfilteredIndex = $derived.by(() => {
+    const ck = app.currentKey;
+    return ck ? tracks.findIndex((tr) => trackKey(tr) === ck) : -1;
+  });
+  const hasPlayingInList = $derived(playingRowIndex >= 0 || playingUnfilteredIndex >= 0);
+
+  async function scrollToPlaying() {
+    const ck = app.currentKey;
+    if (!ck || !hasPlayingInList) return;
+    let idx = playingRowIndex;
+    if (idx < 0 && q) {
+      clearSearch(true);
+      await tick();
+      idx = playingUnfilteredIndex;
+    }
+    if (idx < 0) return;
+    app.selectedRow = idx;
+    scrollDomRowToCenter(rowsEl, idx, { topInset: 64, bottomInset: 36, smooth: !fx.reduce && !fx.still });
+    triggerPlayingFlash(ck);
+  }
+
+  $effect(() => {
+    void [hasPlayingInList, playingRowIndex, tracks.length, lbaW, q];
+    const syncMarker = () => {
+      playlistScroll.hasPlaying = hasPlayingInList;
+      playlistScroll.jump = hasPlayingInList ? scrollToPlaying : null;
+      const sc = document.getElementById("main-scroll");
+      const rowEl = playingRowIndex >= 0 ? rowsEl?.querySelector<HTMLElement>(`[data-nav-row="${playingRowIndex}"]`) : null;
+      if (sc && rowEl && sc.scrollHeight > sc.clientHeight + 1) {
+        const top = rowEl.getBoundingClientRect().top - sc.getBoundingClientRect().top + sc.scrollTop;
+        playlistScroll.marker = Math.min(1, Math.max(0, (top + (rowEl.offsetHeight || 56) / 2) / sc.scrollHeight));
+      } else {
+        playlistScroll.marker = null;
+      }
+    };
+    syncMarker();
+    const raf = requestAnimationFrame(syncMarker);
+    return () => {
+      cancelAnimationFrame(raf);
+      clearPlaylistScroll();
+    };
+  });
+
   $effect(() => {
     return registerListNav({
       count: () => visibleTracks.length,

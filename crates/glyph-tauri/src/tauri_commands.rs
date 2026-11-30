@@ -563,6 +563,16 @@ pub async fn offline_playable(core: C<'_>, tracks: Vec<Track>) -> Res<Vec<String
 }
 
 #[tauri::command(rename_all = "snake_case")]
+pub async fn unavailable_tracks(core: C<'_>, tracks: Vec<Track>) -> Res<Vec<String>> {
+    Ok(commands::unavailable_tracks(&core, tracks).await)
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub fn unavailable_state(core: C<'_>) -> Vec<String> {
+    commands::unavailable_state(&core)
+}
+
+#[tauri::command(rename_all = "snake_case")]
 pub fn download_remove(core: C, track: Track) {
     storage::download_remove(&core, track)
 }

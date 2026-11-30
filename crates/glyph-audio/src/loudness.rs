@@ -8,19 +8,26 @@
 //! * **Measured once.** [`analyze`] decodes the whole song in the background
 //!   and remembers the result on disk ([`set_store`]). Until it is known a
 //!   song starts at a careful guess and moves to its real gain once.
-//! * **Level** (Loud / Normal / Quiet) sets the target (-11 / -14 / -19
-//!   LUFS). Normal and Quiet never boost a song further than its loudest
+//! * **Level** (Loud / Normal / Quiet) always sets the overall playback
+//!   level, independent of normalization: -11 / -14 / -19 LUFS when
+//!   normalized, and 0 / -5 / -10 dB when normalization is off (aligned to a
+//!   typical -9 LUFS modern master so toggling normalization does not jump in
+//!   loudness, and Loud never boosts an un-normalized master into clipping).
+//!   Normal and Quiet never boost a normalized song further than its loudest
 //!   peak allows (-1 dBFS), like Spotify; Loud boosts and lets the limiter
 //!   catch the peaks.
 //! * **Equalizer after the gain.** The equalizer (bass boost included) runs
 //!   after the gain and never changes it. It gets the room the song has
 //!   left below the top ([`Leveller::room_db`]), so a boost is really heard:
-//!   a loud song turned down by levelling keeps its bass boost instead of
-//!   the equalizer turning everything down again to make room.
-//! * **Peaks only.** What still goes over -1 dBFS (equalizer boosts, Loud)
-//!   is caught by a look-ahead limiter in two parts: a bass peak turns only
-//!   the bass down for a moment, any other peak turns everything down for a
-//!   few milliseconds. Neither touches the rest of the song.
+//!   a song turned down by the level or levelling keeps its bass boost instead
+//!   of the equalizer turning everything down again to make room.
+//! * **Peaks only.** With normalization on, what still goes over -1 dBFS
+//!   (equalizer boosts, Loud, extreme peaks) is caught by a look-ahead limiter
+//!   in two parts: a bass-dominated peak shaves only the excess off the bass,
+//!   and any other peak is caught with an adaptive release so short transients
+//!   do not pump or dull the mix. With normalization off, the look-ahead
+//!   limiter stays idle and only a memoryless soft-clipper above -0.45 dBFS
+//!   prevents digital clipping, so surrounding audio is never ducked.
 //!
 //! Embedded players (YouTube, SoundCloud) never pass through here: their
 //! audio is not ours to touch.
@@ -48,12 +55,28 @@ impl Level {
             Level::Quiet => -19.0,
         }
     }
+
+    /// Fixed playback gain (dB) when per-song normalization is off. Aligned
+    /// with a typical -9 LUFS modern master so toggling normalization keeps
+    /// the same overall loudness, and Loud never boosts above unity.
+    pub fn fixed_db(self) -> f32 {
+        match self {
+            Level::Loud => 0.0,
+            Level::Normal => -5.0,
+            Level::Quiet => -10.0,
+        }
+    }
 }
 
 static NORMALIZE: AtomicBool = AtomicBool::new(true);
 static LEVEL: AtomicI32 = AtomicI32::new(1);
 /// Bumped by [`set`]: playing songs move to the new gain.
 static SETTINGS_GEN: AtomicU32 = AtomicU32::new(0);
+
+/// Whether per-song loudness normalization is currently enabled.
+pub fn is_normalized() -> bool {
+    NORMALIZE.load(Ordering::Relaxed)
+}
 
 /// Applies to everything playing (a short ramp, no jump).
 pub fn set(level: Level, normalize: bool) {
@@ -80,9 +103,10 @@ fn level() -> Level {
 /// Highest level a sample may reach when normalized (-1 dBFS).
 pub const CEILING_DB: f32 = -1.0;
 const CEILING: f32 = 0.891_250_9;
-/// Safety ceiling when normalization is off (-0.08 dBFS): stops digital
-/// clipping without squashing commercial 0 dBFS masters down to -1 dBFS.
-const SAFETY_CEILING: f32 = 0.99;
+/// Knee for the memoryless soft-clipper used when normalization is off
+/// (-0.45 dBFS): passes everything below unchanged and smoothly rounds only
+/// individual clipping samples into (-1, 1) with zero gain pumping.
+const SOFT_KNEE: f32 = 0.95;
 const MAX_BOOST_DB: f32 = 12.0;
 const MAX_CUT_DB: f32 = -24.0;
 /// Assumed loudness of a song not measured yet (a typical modern master):
@@ -91,11 +115,23 @@ const GUESS_LUFS: f32 = -9.0;
 /// Without a measurement from [`analyze`], the song itself is measured this
 /// long; then its gain is set once and stays.
 const LIVE_SECONDS: f32 = 15.0;
-/// How long a gain change takes (the one move to the measured gain, or a
-/// changed setting).
+/// How long a gain change takes when a song's measurement arrives.
 const RAMP_SECONDS: f32 = 1.0;
+/// How long a user setting change (Volume level / Normalize toggle) takes.
+const SETTING_RAMP_SECONDS: f32 = 0.25;
 /// Samples between two looks at the wanted gain.
 const STEP: usize = 512;
+
+#[inline]
+fn soft_clip(x: f32) -> f32 {
+    let a = x.abs();
+    if a <= SOFT_KNEE {
+        x
+    } else {
+        let room = 1.0 - SOFT_KNEE;
+        x.signum() * (SOFT_KNEE + room * ((a - SOFT_KNEE) / room).tanh())
+    }
+}
 
 /// Loudness of one whole song.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -407,13 +443,10 @@ impl Leveller {
     }
 
     fn desired_db(&self, shared: &TrackLoudness) -> f32 {
-        if !NORMALIZE.load(Ordering::Relaxed) {
-            // Normalization off: play at unity gain (Loud/Normal/Quiet only set
-            // the normalization target; boosting an un-normalized master above
-            // 0 dB just crushes it into the limiter).
-            return 0.0;
-        }
         let lvl = level();
+        if !NORMALIZE.load(Ordering::Relaxed) {
+            return lvl.fixed_db();
+        }
         let a = shared.known().or(self.live).unwrap_or(Analysis { lufs: GUESS_LUFS, peak_db: 0.0 });
         gain_db_for(lvl, a)
     }
@@ -490,9 +523,10 @@ impl Leveller {
         if (want - self.target_db).abs() < 0.05 && gen == self.gen {
             return;
         }
+        let ramp_s = if gen != self.gen { SETTING_RAMP_SECONDS } else { RAMP_SECONDS };
         self.gen = gen;
         self.target_db = want;
-        let n = ((RAMP_SECONDS * self.rate) as usize * self.channels).max(1);
+        let n = ((ramp_s * self.rate) as usize * self.channels).max(1);
         self.ramp_step = (db_to_lin(want) - self.gain) / n as f32;
         self.ramp_left = n;
     }
@@ -504,7 +538,7 @@ impl Leveller {
         if self.bypass {
             return s;
         }
-        let ceiling = if NORMALIZE.load(Ordering::Relaxed) { CEILING } else { SAFETY_CEILING };
+        let ceiling = if NORMALIZE.load(Ordering::Relaxed) { CEILING } else { f32::INFINITY };
         self.limiter.push_ceiling(s, ceiling)
     }
 }
@@ -521,21 +555,28 @@ struct Smoother {
     window: VecDeque<(u64, f32)>,
     n: u64,
     held: f32,
-    release: f32,
+    fast_release: f32,
+    slow_release: f32,
+    sustain: f32,
+    sustain_coef: f32,
     avg: Vec<f32>,
     avg_i: usize,
     avg_sum: f64,
 }
 
 impl Smoother {
-    fn new(len: usize, release_frames: f32) -> Self {
+    fn new(len: usize, fast_release_frames: f32, slow_release_frames: f32, sustain_frames: f32) -> Self {
         let len = len.max(1);
+        let coef = |frames: f32| 1.0 - (-1.0 / frames.max(1.0)).exp();
         Self {
             len,
             window: VecDeque::with_capacity(len + 1),
             n: 0,
             held: 1.0,
-            release: 1.0 - (-1.0 / release_frames.max(1.0)).exp(),
+            fast_release: coef(fast_release_frames),
+            slow_release: coef(slow_release_frames),
+            sustain: 0.0,
+            sustain_coef: coef(sustain_frames),
             avg: vec![1.0; len],
             avg_i: 0,
             avg_sum: len as f64,
@@ -553,7 +594,14 @@ impl Smoother {
         }
         self.n += 1;
         let min = self.window.front().map_or(1.0, |&(_, v)| v);
-        self.held = if min < self.held { min } else { self.held + (min - self.held) * self.release };
+        // Program-dependent release: brief transient spikes recover fast so
+        // they never duck surrounding audio, while sustained loud passages
+        // release smoothly without low-frequency modulation.
+        let gr = (1.0 - min).clamp(0.0, 1.0);
+        self.sustain += (gr - self.sustain) * self.sustain_coef;
+        let t = (self.sustain * 6.0).clamp(0.0, 1.0);
+        let release = self.fast_release + (self.slow_release - self.fast_release) * t;
+        self.held = if min < self.held { min } else { self.held + (min - self.held) * release };
         let old = std::mem::replace(&mut self.avg[self.avg_i], self.held);
         self.avg_i = (self.avg_i + 1) % self.len;
         self.avg_sum += (self.held - old) as f64;
@@ -566,9 +614,12 @@ const CROSSOVER_HZ: f32 = 150.0;
 /// The bass is never turned down more than this (-15 dB).
 const BASS_FLOOR: f32 = 0.178;
 const BASS_LOOKAHEAD_S: f32 = 0.010;
-const BASS_RELEASE_S: f32 = 0.120;
+const BASS_FAST_RELEASE_S: f32 = 0.030;
+const BASS_SLOW_RELEASE_S: f32 = 0.080;
 const FULL_LOOKAHEAD_S: f32 = 0.005;
-const FULL_RELEASE_S: f32 = 0.060;
+const FULL_FAST_RELEASE_S: f32 = 0.015;
+const FULL_SLOW_RELEASE_S: f32 = 0.060;
+const SUSTAIN_S: f32 = 0.080;
 /// Short peak envelope decay on the real input (bridges the ~3 ms lowpass group delay).
 const X_ENV_S: f32 = 0.006;
 /// Band envelope decay (>1 cycle at 50 Hz, so `hi` zero-crossings never look like bass-only peaks).
@@ -687,11 +738,11 @@ impl Limiter {
             },
             lo: vec![0.0; ch],
             hi: vec![0.0; ch],
-            bass: Smoother::new(bass_len, BASS_RELEASE_S * r),
+            bass: Smoother::new(bass_len, BASS_FAST_RELEASE_S * r, BASS_SLOW_RELEASE_S * r, SUSTAIN_S * r),
             bass_len,
             bass_delay: vec![0.0; bass_len * ch],
             bass_pos: 0,
-            full: Smoother::new(full_len, FULL_RELEASE_S * r),
+            full: Smoother::new(full_len, FULL_FAST_RELEASE_S * r, FULL_SLOW_RELEASE_S * r, SUSTAIN_S * r),
             full_len,
             full_delay: vec![0.0; full_len * ch],
             full_pos: 0,
@@ -765,12 +816,16 @@ impl Limiter {
         //    triggered on crossover phase dispersion and slammed bass to -15 dB
         //    on normal balanced loud mixes whenever `hi` was also near ceiling.
         let mut want = 1.0f32;
-        for c in 0..ch {
-            let (xe, le, he) = (self.x_env[c], self.lo_env[c], self.hi_env[c]);
-            if xe > ceiling && le > ceiling && le > 2.0 * he {
-                let need = (ceiling - he).max(0.0) / le;
-                let floor = (ceiling / le) * 0.75;
-                want = want.min(need.max(floor).clamp(BASS_FLOOR, 1.0));
+        if ceiling.is_finite() {
+            for c in 0..ch {
+                let (xe, le, he) = (self.x_env[c], self.lo_env[c], self.hi_env[c]);
+                if xe > ceiling && le > ceiling && le > 2.5 * he {
+                    // Shave only the actual excess above ceiling off the bass
+                    // band so kicks stay full instead of hollowed out.
+                    let excess = xe - ceiling;
+                    let need = (le - excess).max(0.0) / le;
+                    want = want.min(need.clamp(BASS_FLOOR, 1.0));
+                }
             }
         }
         let g = self.bass.push(want);
@@ -798,8 +853,10 @@ impl Limiter {
         self.full_delay[w..w + ch].copy_from_slice(&self.mid);
         self.full_pos = (self.full_pos + 1) % self.full_len;
         let r = self.full_pos * ch;
+        let use_soft = !ceiling.is_finite();
         for c in 0..ch {
-            self.out[c] = (g * self.full_delay[r + c]).clamp(-1.0, 1.0);
+            let v = g * self.full_delay[r + c];
+            self.out[c] = if use_soft { soft_clip(v) } else { v.clamp(-1.0, 1.0) };
         }
     }
 }
@@ -1121,7 +1178,7 @@ pub(crate) mod tests {
         let mut biggest_step = 0.0f32;
         for i in 0..rate as usize * 2 * 4 {
             if i == rate as usize * 2 {
-                set(Level::Normal, false);
+                set(Level::Loud, false);
             }
             let y = l.gain(0.5, &shared);
             if i > 0 {
@@ -1132,6 +1189,78 @@ pub(crate) mod tests {
         set(Level::Normal, true);
         assert!((l.current_gain() - 1.0).abs() < 1e-4, "{}", l.current_gain());
         assert!(biggest_step < 0.001, "jump of {biggest_step}");
+    }
+
+    #[test]
+    fn level_works_independently_when_normalize_is_off_and_matches_typical_master() {
+        let _g = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+        let shared = TrackLoudness::default();
+        // Typical modern -9 LUFS master: toggling normalize on/off at Normal or
+        // Quiet keeps the same overall loudness (0 dB jump).
+        shared.set_known(Analysis { lufs: -9.0, peak_db: -0.2 });
+        for (lvl, expected_off_db) in [(Level::Loud, 0.0f32), (Level::Normal, -5.0), (Level::Quiet, -10.0)] {
+            set(lvl, false);
+            let mut l = Leveller::new(48_000, 2);
+            let _ = l.gain(0.5, &shared);
+            assert!(
+                (lin_to_db(l.current_gain()) - expected_off_db).abs() < 0.05,
+                "{lvl:?} off gave {:.2} dB",
+                lin_to_db(l.current_gain())
+            );
+            if lvl != Level::Loud {
+                let on_db = gain_db_for(lvl, Analysis { lufs: -9.0, peak_db: -0.2 });
+                assert!((on_db - expected_off_db).abs() < 0.05, "{lvl:?} off={expected_off_db} vs on={on_db}");
+            }
+        }
+        set(Level::Normal, true);
+    }
+
+    #[test]
+    fn normalize_off_never_ducks_surrounding_audio_on_overshoot_peaks() {
+        // With normalize off on Loud (0 dB), a brief +2 dBFS codec overshoot
+        // is soft-clipped on those samples only and never ducks the audio after.
+        let _g = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+        set(Level::Loud, false);
+        let rate = 48_000u32;
+        let shared = TrackLoudness::default();
+        let mut l = Leveller::new(rate, 1);
+        let mut out = Vec::with_capacity(rate as usize);
+        let mut peak = 0.0f32;
+        for i in 0..rate as usize {
+            let t = i as f32 / rate as f32;
+            let click = if (12_000..12_024).contains(&i) { 1.3 } else { 0.0 };
+            let y = l.gain(0.25 * (TAU * 1000.0 * t).sin() + click, &shared);
+            let y = l.limit(y);
+            peak = peak.max(y.abs());
+            out.push(y);
+        }
+        set(Level::Normal, true);
+        assert!(peak <= 1.0 + 1e-5, "clipped past full scale: {peak}");
+        // Right after the overshoot + limiter delay (~15 ms), the tone is already
+        // completely untouched (no 60 ms pumping dip).
+        let after = &out[12_024 + (rate as usize / 40)..12_024 + (rate as usize / 10)];
+        assert!((tone(after, rate, 1000.0) - 0.25).abs() < 0.005, "tone ducked to {}", tone(after, rate, 1000.0));
+    }
+
+    #[test]
+    fn mild_bass_overshoot_does_not_hollow_out_bass() {
+        // A bass-heavy peak barely exceeding ceiling (+0.7 dB) should only trim
+        // the ~0.7 dB excess, not carve 3+ dB out of the bass.
+        let rate = 48_000u32;
+        let mut lim = Limiter::new(rate, 2);
+        let n = rate as usize * 2;
+        let input: Vec<f32> = (0..n).map(|i| {
+            let t = i as f32 / rate as f32;
+            0.92 * (TAU * 55.0 * t).sin() + 0.05 * (TAU * 1000.0 * t).sin()
+        }).collect();
+        let mut out = Vec::with_capacity(n);
+        for s in &input {
+            out.push(lim.push(*s));
+            let _ = lim.push(*s);
+        }
+        let bass = tone(&out[rate as usize..], rate, 55.0);
+        // Should sit close to CEILING - 0.05 (~0.84), not carved down to ~0.65.
+        assert!(bass > 0.78, "bass hollowed out to {bass} (wanted > 0.78)");
     }
 
     #[test]
@@ -1278,8 +1407,8 @@ mod eq_tests {
     }
 
     /// Plays `input` the way native.rs does (gain, equalizer, limiter).
-    fn play(rate: u32, input: &[f32], normalize: bool, eq_on: bool, bass_db: f32) -> (f32, f32) {
-        set(Level::Normal, normalize);
+    fn play_at(rate: u32, input: &[f32], lvl: Level, normalize: bool, eq_on: bool, bass_db: f32) -> (f32, f32) {
+        set(lvl, normalize);
         crate::eq::set(eq_on, [0.0; 10]);
         crate::eq::set_extras(bass_db, 0.0);
         let mut m = Meter::new(rate, 2);
@@ -1305,6 +1434,10 @@ mod eq_tests {
             .collect();
         *OVER.lock().unwrap() = over;
         bands(rate, &out[skip..])
+    }
+
+    fn play(rate: u32, input: &[f32], normalize: bool, eq_on: bool, bass_db: f32) -> (f32, f32) {
+        play_at(rate, input, Level::Normal, normalize, eq_on, bass_db)
     }
 
     /// How far the loudest sample of the last [`play`] went over -1 dBFS
@@ -1386,13 +1519,13 @@ mod eq_tests {
 
     #[test]
     fn without_room_the_equalizer_still_makes_room() {
-        // Levelling off and a song at the top: boosts still get room, so
-        // the limiter is not left to flatten them.
+        // Levelling off at Loud (0 dB) and a song at the top: boosts still get
+        // room, so clipping is avoided.
         let _g = super::tests::SERIAL.lock().unwrap_or_else(|e| e.into_inner());
         let rate = 48_000;
         let song = loud_master(rate, 4.0);
-        let (_, m0) = play(rate, &song, false, false, 0.0);
-        let (_, m1) = play(rate, &song, false, true, 6.0);
+        let (_, m0) = play_at(rate, &song, Level::Loud, false, false, 0.0);
+        let (_, m1) = play_at(rate, &song, Level::Loud, false, true, 6.0);
         crate::eq::set_extras(0.0, 0.0);
         crate::eq::set(false, [0.0; 10]);
         set(Level::Normal, true);
@@ -1402,13 +1535,13 @@ mod eq_tests {
     #[test]
     fn loud_balanced_mix_keeps_its_bass_and_tonal_balance() {
         // Hot modern master (balanced bass + mids, AAC peaks up to +2.3 dBFS):
-        // with normalization off (even when Level is Loud) and Flat EQ, the
-        // limiter must never carve bass out or overdrive into heavy pumping.
+        // with normalization off across all levels and Flat EQ, tonal balance
+        // is preserved and each level applies its own fixed gain cleanly.
         let _g = super::tests::SERIAL.lock().unwrap_or_else(|e| e.into_inner());
         let rate = 44_100;
         let song: Vec<f32> = loud_master(rate, 4.0).into_iter().map(|s| s * 1.32).collect();
         let (b_raw, m_raw) = bands(rate, &song[rate as usize * 2..]);
-        for lvl in [Level::Loud, Level::Normal] {
+        for lvl in [Level::Loud, Level::Normal, Level::Quiet] {
             set(lvl, false);
             crate::eq::set(false, [0.0; 10]);
             crate::eq::set_extras(0.0, 0.0);
@@ -1426,7 +1559,8 @@ mod eq_tests {
             let (b_out, m_out) = bands(rate, &out[rate as usize * 2..]);
             let tilt = (b_out - m_out) - (b_raw - m_raw);
             assert!(tilt.abs() < 0.6, "{lvl:?} skewed bass vs mids by {tilt:+.2} dB");
-            assert!((l.current_gain() - 1.0).abs() < 1e-4, "{lvl:?} gain {}", l.current_gain());
+            let want = db_to_lin(lvl.fixed_db());
+            assert!((l.current_gain() - want).abs() < 1e-4, "{lvl:?} gain {} vs {want}", l.current_gain());
         }
         set(Level::Normal, true);
     }
