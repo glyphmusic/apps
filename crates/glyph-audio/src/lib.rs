@@ -65,8 +65,15 @@ pub use media_keys::MediaKeys;
 
 use flume::{Receiver, Sender};
 use glyph_protocol::{PlaybackSource, ProviderId, Track};
-use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, LazyLock, Mutex};
+use std::time::{Duration, Instant};
+
+static EPOCH: LazyLock<Instant> = LazyLock::new(Instant::now);
+
+pub(crate) fn now_ms() -> u64 {
+    EPOCH.elapsed().as_millis() as u64
+}
 
 pub const SPECTRUM_BANDS: usize = 32;
 
@@ -169,8 +176,23 @@ pub(crate) struct Shared {
     pub host: Arc<embed::host::HostQueue>,
     pub state: Mutex<PlayerState>,
     pub spectrum: Mutex<[f32; SPECTRUM_BANDS]>,
+    /// Epoch-ms deadline while a consumer is reading `spectrum()`.
+    /// Zero/expired means FFT and mono tap are skipped to save battery.
+    pub spectrum_demand_until: AtomicU64,
     pub events_tx: Sender<PlayerEvent>,
     pub events_rx: Receiver<PlayerEvent>,
+}
+
+impl Shared {
+    pub(crate) fn request_spectrum(&self) {
+        self.spectrum_demand_until
+            .store(now_ms().saturating_add(1_500), Ordering::Relaxed);
+    }
+
+    pub(crate) fn spectrum_active(&self) -> bool {
+        let until = self.spectrum_demand_until.load(Ordering::Relaxed);
+        until != 0 && now_ms() < until
+    }
 }
 
 pub struct PlayerController {
@@ -278,6 +300,7 @@ impl PlayerController {
                 volume: 1.0,
             }),
             spectrum: Mutex::new([0.0; SPECTRUM_BANDS]),
+            spectrum_demand_until: AtomicU64::new(0),
             events_tx,
             events_rx,
         });
@@ -409,6 +432,7 @@ impl PlayerController {
         self.shared.events_rx.clone()
     }
     pub fn spectrum(&self) -> [f32; SPECTRUM_BANDS] {
+        self.shared.request_spectrum();
         *self.shared.spectrum.lock().unwrap()
     }
     pub fn set_mini_player_options(&self, options: MiniPlayerOptions) {

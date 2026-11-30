@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="tile_label">Glyph-Player</string>
+
+    <string name="welcome_body">Steuere Glyph auf deinem Handy oder Computer.</string>
+    <string name="sign_in">Anmelden</string>
+    <string name="code_title">Gib diesen Code in Glyph ein</string>
+    <string name="code_hint">Auf Handy oder Computer: Einstellungen › Konto › Geräte</string>
+    <string name="code_waiting">Wartet auf dich</string>
+    <string name="code_loading">Code wird geholt</string>
+    <string name="open_on_phone">Auf Handy öffnen</string>
+    <string name="opened_on_phone">Schau auf dein Handy</string>
+    <string name="code_expired">Dieser Code ist abgelaufen.</string>
+    <string name="new_code">Neuer Code</string>
+    <string name="device_limit">Dein Konto hat zu viele Geräte. Entferne eins in Glyph, dann meldet sich die Uhr von selbst an.</string>
+
+    <string name="devices">Geräte</string>
+    <string name="no_devices_title">Nichts zu steuern</string>
+    <string name="no_devices_body">Öffne Glyph auf Handy oder Computer, mit demselben Konto angemeldet.</string>
+    <string name="state_ready">Bereit</string>
+    <string name="state_paused">Pausiert</string>
+    <string name="state_offline">Offline</string>
+    <string name="state_busy">In einer Jam</string>
+    <string name="nothing_playing">Nichts läuft</string>
+    <string name="nothing_playing_body">Starte ein Lied auf diesem Gerät, dann steuerst du es hier.</string>
+    <string name="device_gone">Dieses Gerät ist gerade offline.</string>
+
+    <string name="play">Abspielen</string>
+    <string name="pause">Pause</string>
+    <string name="next">Nächstes Lied</string>
+    <string name="previous">Vorheriges Lied</string>
+    <string name="volume">Lautstärke</string>
+    <string name="volume_down">Leiser</string>
+    <string name="volume_up">Lauter</string>
+    <string name="volume_hint">Lünette oder Krone drehen</string>
+
+    <string name="settings">Einstellungen</string>
+    <string name="account">Konto</string>
+    <string name="sign_out">Abmelden</string>
+    <string name="sign_out_ask">Diese Uhr abmelden?</string>
+    <string name="sign_out_body">Du kannst dich mit einem neuen Code wieder anmelden.</string>
+    <string name="yes">Abmelden</string>
+    <string name="no">Abbrechen</string>
+    <string name="version">Version %1$s</string>
+    <string name="about">Info</string>
+
+    <string name="error_offline">Keine Verbindung zu Glyph. Prüfe WLAN oder Bluetooth an der Uhr.</string>
+    <string name="error_generic">Da ist etwas schiefgelaufen.</string>
+    <string name="error_signed_out">Diese Uhr wurde abgemeldet.</string>
+    <string name="error_unavailable">Dieses Gerät nimmt gerade keine Befehle an.</string>
+    <string name="error_rate_limited">Zu viele Versuche. Warte kurz.</string>
+    <string name="try_again">Nochmal</string>
+    <string name="details">Details</string>
+
+    <string name="tile_sign_in">Öffne Glyph zum Anmelden</string>
+    <string name="tile_pick">Öffne Glyph und wähle ein Gerät</string>
+</resources>

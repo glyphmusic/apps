@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="glyph_bg">#FF030303</color>
+    <color name="glyph_accent">#FFFF5FD2</color>
+
+    <style name="Theme.Glyph" parent="android:Theme.DeviceDefault">
+        <item name="android:windowBackground">@color/glyph_bg</item>
+        <item name="android:colorAccent">@color/glyph_accent</item>
+    </style>
+
+    <style name="Theme.Glyph.Starting" parent="Theme.SplashScreen">
+        <item name="windowSplashScreenBackground">@color/glyph_bg</item>
+        <item name="windowSplashScreenAnimatedIcon">@mipmap/ic_launcher</item>
+        <item name="postSplashScreenTheme">@style/Theme.Glyph</item>
+    </style>
+</resources>

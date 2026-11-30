@@ -117,6 +117,7 @@ function normalizeConfig(c: Config): Config {
   c.ui.keys ??= {};
   c.ui.np_lyric_line ??= true;
   c.ui.np_cover_color ??= true;
+  c.ui.list_glow ??= true;
   c.ui.shake_feedback ??= true;
   c.local.folders ??= [];
   c.plugins.disabled ??= [];

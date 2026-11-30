@@ -68,9 +68,11 @@ const MAX_MANIFEST: usize = 256 * 1024;
 mod catalog;
 mod installed;
 mod manifest;
+mod own;
 #[cfg(test)]
 mod tests;
 
 pub use catalog::*;
 pub use installed::*;
 pub use manifest::*;
+pub use own::*;

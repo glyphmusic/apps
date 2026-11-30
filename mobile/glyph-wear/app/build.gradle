@@ -1,0 +1,84 @@
+// Glyph for Wear OS (Galaxy Watch and other watches): a remote for the Glyph
+// apps of the same account. Talks to the Glyph server directly, so it works
+// over Wi-Fi or LTE without the phone nearby.
+plugins {
+    id "com.android.application"
+    id "org.jetbrains.kotlin.android"
+    id "org.jetbrains.kotlin.plugin.compose"
+    id "org.jetbrains.kotlin.plugin.serialization"
+}
+
+// Same version as the rest of Glyph (workspace Cargo.toml). The watch build
+// adds 1 to the last digit pair, so it never clashes with the phone APK
+// when both go to the store under the same app id.
+def glyphVersion = (rootProject.file("../../Cargo.toml").text =~ /(?m)^version\s*=\s*"([^"]+)"/)[0][1]
+def glyphVersionCode = glyphVersion.tokenize("-")[0].tokenize(".").collect { it as int }
+        .with { it[0] * 10000 + it[1] * 100 + it[2] }
+
+android {
+    namespace = "app.glyph.wear"
+    compileSdk = 36
+
+    defaultConfig {
+        applicationId = "app.glyph"
+        minSdk = 30
+        targetSdk = 36
+        versionCode = 100000000 + glyphVersionCode
+        versionName = glyphVersion
+        buildConfigField "String", "SERVER", '"https://api.glyph.my"'
+    }
+
+    buildTypes {
+        debug {
+            // Test against a local server: ./gradlew assembleDebug -PglyphServer=http://10.0.2.2:8799
+            def server = project.findProperty("glyphServer")
+            if (server) buildConfigField "String", "SERVER", "\"$server\""
+        }
+        release {
+            minifyEnabled = true
+            shrinkResources = true
+            proguardFiles getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro"
+            // Local builds use the debug key; CI re-signs with the Glyph release key.
+            signingConfig = signingConfigs.debug
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+    kotlinOptions {
+        jvmTarget = "17"
+    }
+    buildFeatures {
+        compose = true
+        buildConfig = true
+    }
+}
+
+dependencies {
+    def wear = "1.5.6"
+    implementation platform("androidx.compose:compose-bom:2025.10.01")
+    implementation "androidx.compose.ui:ui"
+    implementation "androidx.compose.foundation:foundation"
+    implementation "androidx.wear.compose:compose-material3:$wear"
+    implementation "androidx.wear.compose:compose-foundation:$wear"
+    implementation "androidx.wear.compose:compose-navigation:$wear"
+    implementation "androidx.activity:activity-compose:1.10.1"
+    implementation "androidx.core:core-ktx:1.16.0"
+    implementation "androidx.core:core-splashscreen:1.0.1"
+    implementation "androidx.lifecycle:lifecycle-runtime-compose:2.9.4"
+    implementation "androidx.lifecycle:lifecycle-process:2.9.4"
+    implementation "androidx.wear:wear-remote-interactions:1.1.0"
+    implementation "androidx.wear.tiles:tiles:1.5.0"
+    implementation "androidx.wear.protolayout:protolayout:1.3.0"
+    implementation "androidx.wear.protolayout:protolayout-expression:1.3.0"
+    implementation "org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2"
+    implementation "org.jetbrains.kotlinx:kotlinx-coroutines-guava:1.10.2"
+    implementation "org.jetbrains.kotlinx:kotlinx-serialization-json:1.9.0"
+    implementation "com.squareup.okhttp3:okhttp:4.12.0"
+    debugImplementation "androidx.compose.ui:ui-tooling"
+    implementation "androidx.wear.compose:compose-ui-tooling:$wear"
+
+    testImplementation "junit:junit:4.13.2"
+}

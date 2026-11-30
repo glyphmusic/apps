@@ -364,31 +364,41 @@ pub fn reveal_path(path: String) -> Res {
 // ------------------------------------------------- automatic downloads
 
 /// Liked Songs and playlists that download new songs: watches the lists and
-/// downloads what was added (here or from another device).
+/// downloads what was added (here or from another device). Driven by library
+/// change notifications instead of polling every 2 s, and only scans lists
+/// with `auto_download` enabled.
 fn spawn_auto_downloads(core: &Arc<Core>) {
     let core = core.clone();
     crate::rt::spawn(async move {
-        // Songs of each list at the last look (by core key).
+        // Songs of each enabled list at the last look (by core key).
         let mut known: HashMap<String, HashSet<String>> = HashMap::new();
-        let mut first = true;
+        let mut last_gen: Option<u64> = None;
         loop {
-            tokio::time::sleep(Duration::from_secs(2)).await;
-            if core.backend().is_none() {
+            let notified = core.library_notify().notified();
+            tokio::pin!(notified);
+            notified.as_mut().enable();
+            let gen = core.library_gen();
+            if core.backend().is_none() || last_gen == Some(gen) {
+                notified.await;
                 continue;
             }
+            last_gen = Some(gen);
             let mut fresh: Vec<Track> = Vec::new();
             {
                 let st = core.st();
                 let lib = &st.library;
                 let mut now: HashMap<String, HashSet<String>> = HashMap::new();
                 let mut scan = |id: &str, on: bool, tracks: &[Track]| {
+                    if !on {
+                        return;
+                    }
                     let old = known.get(id);
                     let keys: HashSet<String> = tracks.iter().map(glyph_core::dedupe::track_key).collect();
-                    if on && !first {
+                    if let Some(o) = old {
                         let mut seen = HashSet::new();
                         for t in tracks {
                             let k = glyph_core::dedupe::track_key(t);
-                            if old.is_some_and(|o| !o.contains(&k)) && seen.insert(k) {
+                            if !o.contains(&k) && seen.insert(k) {
                                 fresh.push(t.clone());
                             }
                         }
@@ -401,7 +411,6 @@ fn spawn_auto_downloads(core: &Arc<Core>) {
                 }
                 known = now;
             }
-            first = false;
             if !fresh.is_empty() {
                 download_tracks(&core, fresh, true);
             }
@@ -785,7 +794,13 @@ pub fn set_offline_now(core: Option<&Arc<Core>>, online: bool) {
         if let Some(c) = core {
             c.on_offline_changed(!online);
         }
+        connectivity_wake().notify_waiters();
     }
+}
+
+fn connectivity_wake() -> &'static tokio::sync::Notify {
+    static WAKE: OnceLock<tokio::sync::Notify> = OnceLock::new();
+    WAKE.get_or_init(tokio::sync::Notify::new)
 }
 
 /// Saved (downloaded, imported, local) or cached for offline play (phones).
@@ -819,7 +834,9 @@ pub async fn offline_playable(core: C<'_>, tracks: Vec<Track>) -> Vec<String> {
         .collect()
 }
 
-/// Every 15 s on phones: online or not, and which cached songs can play offline.
+/// Every 15 s on phones while visible (60 s in the background, skipping
+/// cache-dir walks when Android already reports online): online or not, and
+/// which cached songs can play offline.
 fn spawn_connectivity(core: &Arc<Core>) {
     if !cfg!(any(target_os = "android", target_os = "ios")) {
         return;
@@ -827,28 +844,37 @@ fn spawn_connectivity(core: &Arc<Core>) {
     let core = core.clone();
     crate::rt::spawn(async move {
         loop {
-            if let Some(b) = core.backend() {
-                let found = crate::rt::spawn_blocking(glyph_core::OfflineAudio::scan).await.ok();
-                if let Some(a) = found {
-                    *audio().write().unwrap_or_else(|e| e.into_inner()) = a;
-                    OFFLINE_SONGS.fetch_add(1, Ordering::Relaxed);
-                }
-                // The system says online: trust it. It says offline (or nothing):
-                // check for ourselves, since Android can stay stuck on "offline"
-                // while the internet works.
-                let platform = glyph_core::connectivity::platform_online();
-                let online = platform == Some(true) || b.internet_available().await;
-                if online && platform == Some(false) {
-                    glyph_core::connectivity::set_platform_online(true);
-                    glyph_core::outage::clear();
-                    b.clear_cooldowns();
-                }
-                let was = OFFLINE.swap(!online, Ordering::Relaxed);
-                if was != !online {
-                    core.on_offline_changed(!online);
+            let hidden = core.is_ui_hidden();
+            let platform = glyph_core::connectivity::platform_online();
+            let need_initial = OFFLINE_SONGS.load(Ordering::Relaxed) == 0;
+            if !hidden || platform != Some(true) || need_initial {
+                if let Some(b) = core.backend() {
+                    let found = crate::rt::spawn_blocking(glyph_core::OfflineAudio::scan).await.ok();
+                    if let Some(a) = found {
+                        *audio().write().unwrap_or_else(|e| e.into_inner()) = a;
+                        OFFLINE_SONGS.fetch_add(1, Ordering::Relaxed);
+                    }
+                    // The system says online: trust it. It says offline (or nothing):
+                    // check for ourselves, since Android can stay stuck on "offline"
+                    // while the internet works.
+                    let online = platform == Some(true) || b.internet_available().await;
+                    if online && platform == Some(false) {
+                        glyph_core::connectivity::set_platform_online(true);
+                        glyph_core::outage::clear();
+                        b.clear_cooldowns();
+                    }
+                    let was = OFFLINE.swap(!online, Ordering::Relaxed);
+                    if was != !online {
+                        core.on_offline_changed(!online);
+                    }
                 }
             }
-            tokio::time::sleep(Duration::from_secs(15)).await;
+            let delay = if hidden { Duration::from_secs(60) } else { Duration::from_secs(15) };
+            tokio::select! {
+                _ = tokio::time::sleep(delay) => {}
+                _ = core.wait_ui_change() => {}
+                _ = connectivity_wake().notified() => {}
+            }
         }
     });
 }

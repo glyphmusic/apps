@@ -1,0 +1,229 @@
+<script lang="ts">
+  // Phone view for mixes (Daily Mix, theme mixes) and Home "Show all"
+  // sections: same layout as PhoneListView (big centred mosaic cover that
+  // shrinks on scroll, title 24 bold, one dim line, actions with 52 px
+  // accent play, 60 px song rows), instead of the desktop song table.
+  import Icon from "../components/Icon.svelte";
+  import Cover from "../components/Cover.svelte";
+  import PlayGlyph from "../components/PlayGlyph.svelte";
+  import DownloadBadge from "../components/DownloadBadge.svelte";
+  import VirtualRows from "../components/VirtualRows.svelte";
+  import IconAction from "./IconAction.svelte";
+  import PhoneSongRow from "./PhoneSongRow.svelte";
+  import { app } from "../state.svelte";
+  import { onWeb } from "../web";
+  import { backend } from "../api/backend";
+  import { cornerPx } from "../corners";
+  import { t, tf } from "../i18n.svelte";
+  import { trackKey, type Track } from "../api/types";
+  import { downloadsView, removeDownloads } from "../pages/lists/actions";
+  import { phone, scrollFx } from "./cstate.svelte";
+  import { ensureCoverPalette, getCoverPalette, pickMosaicPalette, rgbCss } from "./cover-palette.svelte";
+
+  let w = $state(390);
+  const section = $derived(app.section ?? { title: "", icon: "music-2", tracks: [] as Track[] });
+  const tracks = $derived(section.tracks);
+  const art = $derived(Math.min(280, Math.max(140, w * 0.62)));
+  const radius = $derived(Math.min(12, Math.max(6, art * 0.06)));
+
+  // Kind line ("Made for you" / tag) and the mix's artists, then the song count.
+  const kindLine = $derived(section.by || section.tags?.[0] || "");
+  const cleanSub = $derived.by(() => {
+    const raw = (section.subtitle ?? "").trim();
+    if (!raw) return "";
+    const parts = raw.split(/\s*·\s*/).filter(Boolean);
+    if (parts.length > 1 && section.title.toLowerCase().includes(parts[0].toLowerCase())) return parts.slice(1).join(" · ");
+    return raw;
+  });
+
+  // 2x2 mosaic of distinct covers (like ListCover for playlists).
+  let mosaicUrls = $state<string[]>([]);
+  const artSig = $derived(tracks.slice(0, 10).map(trackKey).join("|"));
+  $effect(() => {
+    void artSig;
+    const ts = tracks.slice(0, 12);
+    if (ts.length < 2) { mosaicUrls = []; return; }
+    let alive = true;
+    const ac = new AbortController();
+    (async () => {
+      const out: string[] = [];
+      const add = (u: string | null) => {
+        if (!alive || !u || out.includes(u) || out.length >= 4) return;
+        out.push(u);
+        if (out.length >= 2) mosaicUrls = [...out];
+      };
+      const first = await Promise.all(ts.slice(0, 4).map((tr) => backend().cover(tr, ac.signal)));
+      if (!alive) return;
+      for (const u of first) add(u);
+      for (const tr of ts.slice(4)) {
+        if (!alive || out.length >= 4) break;
+        add(await backend().cover(tr, ac.signal));
+      }
+      if (alive && out.length < 2) mosaicUrls = [];
+    })();
+    return () => { alive = false; ac.abort(); };
+  });
+
+  // Header tint from the covers, same wash as PhoneListView.
+  const coverTracks = $derived(tracks.slice(0, 4));
+  $effect(() => { for (const tr of coverTracks) ensureCoverPalette(tr); });
+  const headTint = $derived.by(() => {
+    const pal = coverTracks.length === 1 ? getCoverPalette(coverTracks[0]) : pickMosaicPalette(coverTracks.map((tr) => getCoverPalette(tr)));
+    if (pal) {
+      const dark = rgbCss(pal[0]);
+      const mid = rgbCss(pal[1]);
+      return [
+        `radial-gradient(ellipse 105% 58% at 50% 38%, rgba(${mid}, .46) 0%, rgba(${dark}, .26) 50%, transparent 82%)`,
+        `linear-gradient(180deg, rgba(${dark}, .62) 0%, rgba(${dark}, .52) 48%, rgba(${dark}, .24) 76%, transparent 100%)`,
+      ].join(", ");
+    }
+    if (section.accentHue != null) {
+      const h = Math.round(section.accentHue);
+      return `linear-gradient(180deg, hsla(${h}, 54%, 30%, .62) 0%, hsla(${h}, 54%, 30%, .30) 60%, transparent 100%)`;
+    }
+    return "";
+  });
+
+  // Cover sinks and fades as the page scrolls (same as PhoneListView).
+  const sk = $derived(Math.min(1, phone.scroll / Math.max(1, art)));
+  const coverFx = $derived.by(() => {
+    if (sk <= 0) return { transform: undefined as string | undefined, opacity: 1 };
+    const s = 1 - 0.5 * sk;
+    return { transform: `translateY(${(art * 0.5 * sk).toFixed(1)}px) scale(${s.toFixed(4)})`, opacity: Math.min(1, Math.max(0, (1 - sk) * 2)) };
+  });
+
+  const here = $derived.by(() => {
+    const c = app.currentKey;
+    return !!c && tracks.some((x) => trackKey(x) === c) && (app.queue.context == null || app.queue.context === section.title);
+  });
+  const dl = $derived(downloadsView(tracks));
+  async function play() {
+    if (here) return app.togglePlay();
+    const i = tracks.findIndex((x) => app.allowed(x));
+    if (i < 0) return;
+    if (app.player.shuffle) await app.setShuffle(false);
+    app.play(tracks, i, section.title);
+  }
+  function shuffle() {
+    if (!tracks.length) return;
+    app.setShuffle(true);
+    app.play(tracks, Math.floor(Math.random() * tracks.length), section.title);
+  }
+  async function saveAsPlaylist() {
+    if (!tracks.length) return;
+    await app.createPlaylist(section.title, tracks);
+    app.toast(t("taste.mix.saved_playlist"), "ok");
+  }
+</script>
+
+<div class="sv" bind:clientWidth={w}>
+  {#if app.config.ui.list_glow !== false}
+  <div
+    class="head-bg"
+    data-part="list-glow"
+    class:on={!!headTint}
+    aria-hidden="true"
+    style:height="calc(var(--safe-top, env(safe-area-inset-top, 0px)) + {Math.round(art) + 262}px)"
+    style:background={headTint || undefined}
+  ></div>
+  {/if}
+
+  <div class="head">
+    <div class="art">
+      <span
+        class="cv"
+        class:sd={scrollFx}
+        style:--art={art}
+        style:transform={scrollFx ? undefined : coverFx.transform}
+        style:opacity={scrollFx ? undefined : coverFx.opacity}
+      >
+        <span class="box" style:width="{art}px" style:height="{art}px" style:--r={cornerPx(radius)}>
+          {#if mosaicUrls.length >= 2}
+            <span class="mo m{Math.min(4, mosaicUrls.length)}">
+              {#each mosaicUrls.slice(0, 4) as u, i}<img class="q{i}" src={u} alt="" decoding="async" />{/each}
+            </span>
+          {:else if tracks[0]}
+            <Cover track={tracks[0]} size={art} {radius} />
+          {:else}
+            <span class="ph"><Icon name={section.icon || "sparkles"} size={48} color="rgba(255,255,255,.55)" /></span>
+          {/if}
+        </span>
+      </span>
+    </div>
+    {#if kindLine}<div class="kind">{kindLine}</div>{/if}
+    <h1>{section.title}</h1>
+    <div class="n trunc">{tf("common.n_songs", { n: tracks.length })}{cleanSub ? ` · ${cleanSub}` : ""}</div>
+    <div class="acts">
+      {#if tracks.length && !onWeb()}
+        {#if dl.state === "busy"}
+          <button type="button" class="dl-act" aria-label={t("ctx.cancel_downloads")} onclick={() => app.cancelDownloads(tracks)}>
+            <DownloadBadge state="busy" progress={dl.progress} size={22} arrow="x" />
+          </button>
+        {:else if dl.state === "done"}
+          <button type="button" class="dl-act" aria-label={t("ctx.remove_downloads")} onclick={() => removeDownloads(tracks)}>
+            <DownloadBadge state="done" size={20} />
+          </button>
+        {:else}
+          <IconAction name="arrow-down-to-line" label={t("tip.download")} onclick={() => app.download(tracks)} />
+        {/if}
+      {/if}
+      {#if section.canSavePlaylist && tracks.length}
+        <IconAction name="list-plus" label={t("taste.mix.save_playlist")} onclick={saveAsPlaylist} />
+      {/if}
+      <span class="flex1"></span>
+      {#if tracks.length}
+        <IconAction name="shuffle" label={t("tip.shuffle")} onclick={shuffle} />
+        <button class="play" onclick={play} aria-label={t("common.play")}><PlayGlyph loading={here && app.loading} playing={here && app.playing} size={20} button={52} /></button>
+      {/if}
+    </div>
+  </div>
+
+  <div class="rows">
+    <VirtualRows count={tracks.length} pitch={60} overscan={12}>
+      {#snippet row(i)}
+        <PhoneSongRow {tracks} index={i} context={section.title} />
+      {/snippet}
+    </VirtualRows>
+  </div>
+  <div style:height="24px"></div>
+</div>
+
+<style>
+  /* Starts under the status bar; the back bar above is see-through until scrolled. */
+  .sv { position: relative; display: flex; flex-direction: column; gap: 8px; padding-top: var(--safe-top, env(safe-area-inset-top)); }
+  .head-bg { position: absolute; top: 0; left: 0; right: 0; z-index: 0; pointer-events: none; opacity: 0; transition: opacity .35s ease-out; }
+  .head-bg.on { opacity: 1; }
+  .head { position: relative; z-index: 1; display: flex; flex-direction: column; gap: 4px; padding: 0 16px; }
+  .art { display: flex; justify-content: center; padding: 60px 0 16px; }
+  .cv { display: block; transform-origin: 50% 0; will-change: transform, opacity; }
+  .cv.sd { animation: cv-sink linear both; animation-timeline: --page; animation-range: 0px calc(var(--art) * 1px); }
+  @keyframes cv-sink {
+    0% { transform: none; opacity: 1; }
+    50% { opacity: 1; }
+    100% { transform: translateY(calc(var(--art) * .5px)) scale(.5); opacity: 0; }
+  }
+  .box { position: relative; display: block; border-radius: var(--r); overflow: hidden; background: var(--card); box-shadow: 0 12px 32px rgba(0, 0, 0, .42); }
+  .ph { width: 100%; height: 100%; display: grid; place-items: center; }
+  .mo { position: absolute; inset: 0; }
+  .mo img { position: absolute; object-fit: cover; background: var(--card); }
+  .m4 img { width: 50%; height: 50%; }
+  .m4 .q0 { left: 0; top: 0; }
+  .m4 .q1 { right: 0; top: 0; }
+  .m4 .q2 { left: 0; bottom: 0; }
+  .m4 .q3 { right: 0; bottom: 0; }
+  .m2 img { top: 0; width: 50%; height: 100%; }
+  .m2 .q0 { left: 0; }
+  .m2 .q1 { right: 0; }
+  .m3 .q0 { left: 0; top: 0; width: 50%; height: 100%; }
+  .m3 .q1 { right: 0; top: 0; width: 50%; height: 50%; }
+  .m3 .q2 { right: 0; bottom: 0; width: 50%; height: 50%; }
+  .kind { font-size: calc(13px * var(--k)); color: var(--dim); }
+  h1 { margin: 0; font-size: calc(24px * var(--k)); font-weight: 700; color: var(--text); }
+  .n { font-size: calc(13px * var(--k)); color: var(--dim); }
+  .acts { margin-top: 8px; display: flex; align-items: center; gap: 4px; }
+  .dl-act { flex: none; width: 40px; height: 40px; display: grid; place-items: center; border-radius: 10px; transition: background-color .12s; }
+  .dl-act:active { background: rgba(255, 255, 255, .08); }
+  .play { flex: none; width: 52px; height: 52px; border-radius: 50%; background: var(--accent); display: grid; place-items: center; }
+  .rows { position: relative; z-index: 1; padding: 0 16px; }
+  .rows :global(.row) { height: 60px; }
+</style>

@@ -250,7 +250,8 @@ pub fn devices_json(core: &Core) -> Vec<Value> {
     let g = a.g();
     g.outputs
         .iter()
-        .filter(|o| !o.device.current)
+        // Watches only control the others and never play: not a place to send music.
+        .filter(|o| !o.device.current && !o.device.platform.eq_ignore_ascii_case("wearos"))
         .map(|o| {
             let track = o.state.track.as_ref().map(|t| format!("{} · {}", t.artist, t.title));
             json!({
@@ -593,7 +594,20 @@ impl Acct {
             self.ensure_library().await;
             self.tick_outputs();
             self.tick_resume();
-            tokio::time::sleep(Duration::from_millis(500)).await;
+            let hidden = self.core.is_ui_hidden();
+            let active = {
+                let g = self.g();
+                g.target.is_some() || g.transfer_to.is_some() || g.resume.is_some()
+            };
+            let delay = if hidden && !active {
+                Duration::from_secs(2)
+            } else {
+                Duration::from_millis(500)
+            };
+            tokio::select! {
+                _ = tokio::time::sleep(delay) => {}
+                _ = self.core.wait_ui_change() => {}
+            }
         }
     }
 
@@ -1607,7 +1621,10 @@ impl Acct {
         }
         self.report_state();
         // Poll interval: without the live line nothing wakes this app for a
-        // command, so it asks more often.
+        // command, so it asks more often. In the background, rely on the live
+        // WebSocket push line (90 s keepalive poll) or stay under STALE_POLL
+        // (20 s) when the socket is down.
+        let hidden = core.is_ui_hidden();
         let playing = core.player_state().is_some_and(|s| s.status == Status::Playing);
         let (skip, owner_state) = {
             let g = self.g();
@@ -1617,6 +1634,12 @@ impl Acct {
                 2
             } else if DEVICES_OPEN.load(Ordering::Relaxed) || controlling {
                 2
+            } else if hidden {
+                if g.live.is_some() {
+                    90
+                } else {
+                    20
+                }
             } else if g.live.is_some() && (g.live_states || !has_peers) {
                 LIVE_POLL
             } else if !has_peers && g.received.is_some() {
@@ -1653,7 +1676,13 @@ impl Acct {
 
     /// Own state over the live line when it changed.
     fn report_state(&self) {
-        let controlling = self.g().target.is_some();
+        let controlling = {
+            let g = self.g();
+            if g.live.is_none() || g.signing_out {
+                return;
+            }
+            g.target.is_some()
+        };
         let state = self.own_state(controlling);
         let mut g = self.g();
         if g.live.is_none() || g.signing_out {

@@ -343,13 +343,16 @@
   bind:clientWidth={w}
   style:min-height={revealH > 0 ? `${Math.max(0, Math.ceil(mainH) - tailOffset + revealH + 1)}px` : undefined}
 >
+  {#if app.config.ui.list_glow !== false}
   <div
     class="head-bg"
+    data-part="list-glow"
     class:on={!!headTint}
     aria-hidden="true"
     style:height="calc(var(--safe-top, env(safe-area-inset-top, 0px)) + {revealH + (noArt ? 300 : Math.round(art) + 210)}px)"
     style:background={headTint || undefined}
   ></div>
+  {/if}
   {#if hasRevealBar}
     <div
       class="reveal-slot"

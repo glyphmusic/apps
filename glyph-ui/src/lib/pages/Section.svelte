@@ -264,8 +264,10 @@
   {/if}
 
   <header class="hero">
-    <div class="hero-bg hero-base" class:off={!!tint} style:background={heroBaseWash} aria-hidden="true"></div>
-    <div class="hero-bg hero-tint" class:on={!!tint} style:background={heroTintWash || undefined} aria-hidden="true"></div>
+    {#if app.config.ui.list_glow !== false}
+    <div data-part="list-glow" class="hero-bg hero-base" class:off={!!tint} style:background={heroBaseWash} aria-hidden="true"></div>
+    <div data-part="list-glow" class="hero-bg hero-tint" class:on={!!tint} style:background={heroTintWash || undefined} aria-hidden="true"></div>
+    {/if}
 
     <div class="hero-main" class:narrow>
       {#if has}

@@ -234,6 +234,17 @@ fn fetch_cover_if_needed(core: &Arc<Core>, track: &Track, cache: &Arc<Mutex<(Opt
 
 impl Host for AndroidHost {
     fn emit(&self, event: &str, payload: Value) {
+        // While the UI is backgrounded (and no share sheet is visible), drop
+        // transient UI-only events instead of crossing JNI into a paused
+        // WebView; `nativeResumed` pushes fresh snapshots on return.
+        if matches!(
+            event,
+            "glyph://player" | "glyph://spectrum" | "glyph://queue" | "glyph://devices"
+        ) && STATE.get().is_some_and(|s| s.core.is_ui_hidden())
+            && SHEETS.lock().unwrap_or_else(|e| e.into_inner()).is_empty()
+        {
+            return;
+        }
         let json = serde_json::to_string(&payload).unwrap_or_else(|_| "null".to_string());
         call_emit_event(event, &json);
     }
@@ -261,12 +272,12 @@ impl Host for AndroidHost {
         for ev in events {
             match ev {
                 MediaKeyEvent::Play => {
-                    if core.player_dto().status != "playing" {
+                    if core.playback_status_str() != "playing" {
                         core.toggle_play();
                     }
                 }
                 MediaKeyEvent::Pause => {
-                    if core.player_dto().status == "playing" {
+                    if core.playback_status_str() == "playing" {
                         core.toggle_play();
                     }
                 }
@@ -294,7 +305,7 @@ impl Host for AndroidHost {
         // lists never loaded, the app froze).
         let remote_on = glyph_app::jam::remote_on();
         let ps = core.player_state();
-        let (current, liked, playing, buffering, position, remote_volume) = {
+        let (current, liked, playing, buffering, position, remote_volume, pause_for_others, modes, shuffle, repeat_str) = {
             let st = core.st();
             let active_ps = (!st.player_stale).then_some(ps.as_ref()).flatten();
             let current = st.current.clone().or_else(|| active_ps.and_then(|s| s.track.clone()));
@@ -318,11 +329,14 @@ impl Host for AndroidHost {
             } else {
                 None
             };
-            (current, liked, playing, buffering, pos, remote_vol)
+            let pause_for_others = st.config.playback.pause_for_others;
+            let modes = st.config.playback.media_buttons == glyph_core::config::MediaButtons::Modes;
+            let shuffle = st.queue.shuffle();
+            let repeat_str = glyph_app::dto::repeat_name(st.queue.repeat());
+            (current, liked, playing, buffering, pos, remote_vol, pause_for_others, modes, shuffle, repeat_str)
         };
 
         glyph_app::other_audio::tick(core);
-        let pause_for_others = core.st().config.playback.pause_for_others;
         let code = if pause_for_others { 2 } else { 1 };
         if LAST_PAUSE_FOR_OTHERS.swap(code, std::sync::atomic::Ordering::AcqRel) != code {
             with_activity("pause for others", |env, activity| {
@@ -333,21 +347,19 @@ impl Host for AndroidHost {
 
         // Which extra buttons the phone's media player shows (Settings >
         // Playback), with shuffle / repeat lit when on.
-        let modes = core.st().config.playback.media_buttons == glyph_core::config::MediaButtons::Modes;
-        let pd = core.player_dto();
-        let repeat: i32 = match pd.repeat {
+        let repeat: i32 = match repeat_str {
             "all" => 1,
             "one" => 2,
             _ => 0,
         };
-        let code = 1 + u8::from(modes) + (u8::from(pd.shuffle) << 1) + ((repeat as u8) << 2);
+        let code = 1 + u8::from(modes) + (u8::from(shuffle) << 1) + ((repeat as u8) << 2);
         if LAST_MEDIA_BUTTONS.swap(code, std::sync::atomic::Ordering::AcqRel) != code {
             with_activity("media buttons", |env, activity| {
                 env.call_method(
                     activity,
                     jni_str!("gpuiMediaButtons"),
                     jni_sig!("(ZZI)V"),
-                    &[JValue::Bool(modes.into()), JValue::Bool(pd.shuffle.into()), JValue::Int(repeat)],
+                    &[JValue::Bool(modes.into()), JValue::Bool(shuffle.into()), JValue::Int(repeat)],
                 )?;
                 Ok(())
             });
@@ -633,6 +645,7 @@ pub extern "system" fn Java_app_glyph_MainActivity_nativeInit<'local>(
         install_platform_hooks();
 
         let rt = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(2)
             .enable_all()
             .build()
             .expect("tokio runtime");
@@ -824,12 +837,14 @@ pub extern "system" fn Java_app_glyph_MainActivity_nativeResumed(
             core.set_ui_hidden(false);
             core.emit_player();
             core.emit_queue();
+            core.emit("devices", glyph_app::jam::devices_json(&core));
         });
     }
 }
 
 /// The app went to the background: the page is frozen, so library events
-/// wait in Rust (one whole library on return) instead of piling up.
+/// wait in Rust (one whole library on return) instead of piling up, and
+/// pending stats/position are flushed cleanly to disk.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_app_glyph_MainActivity_nativePaused(
     _env: EnvUnowned,
@@ -837,6 +852,8 @@ pub extern "system" fn Java_app_glyph_MainActivity_nativePaused(
 ) {
     if let Some(st) = STATE.get() {
         st.core.set_ui_hidden(true);
+        let core = st.core.clone();
+        st.rt.spawn_blocking(move || core.save_all_now());
     }
 }
 
@@ -921,6 +938,9 @@ pub extern "system" fn Java_app_glyph_PlaybackService_nativeMediaKey<'local>(
         _ => return,
     };
     glyph_audio::media_keys::push_event(ev);
+    if let Some(st) = STATE.get() {
+        st.core.wake_pump();
+    }
 }
 
 /// The seek bar of the phone's media player (notification, lock screen) was
@@ -932,6 +952,9 @@ pub extern "system" fn Java_app_glyph_PlaybackService_nativeSeekTo<'local>(
     ms: jlong,
 ) {
     glyph_audio::media_keys::push_event(MediaKeyEvent::SeekTo(ms.max(0) as u64));
+    if let Some(st) = STATE.get() {
+        st.core.wake_pump();
+    }
 }
 
 #[unsafe(no_mangle)]
@@ -941,6 +964,9 @@ pub extern "system" fn Java_app_glyph_PlaybackService_nativeVolume<'local>(
     volume: jint,
 ) {
     glyph_audio::media_keys::push_event(MediaKeyEvent::Volume(volume.clamp(0, 100) as u8));
+    if let Some(st) = STATE.get() {
+        st.core.wake_pump();
+    }
 }
 
 #[unsafe(no_mangle)]
@@ -952,6 +978,9 @@ pub extern "system" fn Java_app_glyph_PlaybackService_nativeOtherAudio<'local>(
     sure: jboolean,
 ) {
     glyph_app::other_audio::report(active, music, sure);
+    if let Some(st) = STATE.get() {
+        st.core.wake_pump();
+    }
 }
 
 /// A voice assistant asked the media session to play something

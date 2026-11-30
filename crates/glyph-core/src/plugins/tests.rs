@@ -562,3 +562,60 @@ fn the_user_picks_which_plugin_wins() {
     // And back: aurora over sakura.
     assert_eq!(prefer(&ids(&v), "aurora", "sakura"), ["aurora", "sakura", "citrus", "berry"]);
 }
+
+fn zip_of(files: &[(&str, &[u8])]) -> Vec<u8> {
+    use std::io::Write;
+    let mut w = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+    let opts = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
+    for (name, bytes) in files {
+        w.start_file(*name, opts).unwrap();
+        w.write_all(bytes).unwrap();
+    }
+    w.finish().unwrap().into_inner()
+}
+
+#[test]
+fn own_plugin_from_zip() {
+    let _env = crate::paths::ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let dir = tempfile::tempdir().unwrap();
+    std::env::set_var("GLYPH_DATA_DIR", dir.path());
+    let m = serde_json::to_vec(&theme("sunset", "1.0.0")).unwrap();
+    // Manifest at the root, or in the one folder of a zipped plugin folder.
+    let root = read_zip(&zip_of(&[(MANIFEST_FILE, &m), ("README.md", b"hi")])).unwrap();
+    assert_eq!(root.check().unwrap().unused, ["README.md"]);
+    let nested = read_zip(&zip_of(&[("sunset/glyph-plugin.json", &m), ("__MACOSX/sunset/._x", b"")])).unwrap();
+    assert_eq!(nested.manifest.id, "sunset");
+    // No manifest, two plugins, or not a zip at all: refused.
+    assert!(read_zip(&zip_of(&[("README.md", b"hi")])).is_err());
+    assert!(read_zip(&zip_of(&[("a/glyph-plugin.json", &m), ("b/glyph-plugin.json", &m)])).is_err());
+    assert!(read_zip(b"not a zip").is_err());
+    // Code that is missing or not WebAssembly fails the check.
+    let ext = serde_json::to_vec(&extension("scrobbler")).unwrap();
+    assert!(read_zip(&zip_of(&[(MANIFEST_FILE, &ext)])).unwrap().check().is_err());
+    assert!(read_zip(&zip_of(&[(MANIFEST_FILE, &ext), ("plugin.wasm", b"nope")])).unwrap().check().is_err());
+    let ok = read_zip(&zip_of(&[(MANIFEST_FILE, &ext), ("plugin.wasm", b"\0asm\x01\0\0\0")])).unwrap();
+    assert!(ok.check().unwrap().code);
+    // Installs as a local plugin; a second install replaces it and keeps its values.
+    let (inst, r) = root.install().unwrap();
+    assert!(inst.origin.is_local() && r.replaces.is_none());
+    let mut values = serde_json::Map::new();
+    values.insert("x".into(), serde_json::json!(1));
+    save_values("sunset", &values).unwrap();
+    let again = read_zip(&zip_of(&[(MANIFEST_FILE, &serde_json::to_vec(&theme("sunset", "1.1.0")).unwrap())])).unwrap();
+    assert_eq!(again.install().unwrap().1.replaces.as_deref(), Some("1.0.0"));
+    assert_eq!(installed()[0].manifest.version, "1.1.0");
+    assert_eq!(load_values("sunset")["x"], 1);
+    // Code lands at its `main`, where local plugins read it.
+    let (code, _) = ok.install().unwrap();
+    assert!(code.code_path().unwrap().is_file());
+    // Loose files (as an assistant sends them) work the same.
+    let files = from_text_files(vec![(MANIFEST_FILE.into(), String::from_utf8(m.clone()).unwrap())]).unwrap();
+    assert!(files.check().is_ok());
+    // An id a GitHub plugin uses is not taken over.
+    uninstall("sunset").unwrap();
+    install(&listing(theme("sunset", "1.0.0"), "a/b", false), None).unwrap();
+    assert!(root.check().is_err());
+    // A .zip in the plugins folder is found.
+    std::fs::write(plugins_dir().join("mine.zip"), b"x").unwrap();
+    assert_eq!(dropped_zips().len(), 1);
+}

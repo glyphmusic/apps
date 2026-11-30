@@ -65,8 +65,9 @@ class PublicationTests(unittest.TestCase):
 
     def test_app_inventory_includes_every_installer_and_android(self):
         names = publisher.expected_assets('apps', '0.8.0')
-        self.assertEqual(len(names), 13)
+        self.assertEqual(len(names), 14)
         self.assertIn('glyph-0.8.0-android.apk', names)
+        self.assertIn('glyph-0.8.0-wearos.apk', names)
         self.assertIn('glyph-0.8.0-windows-x64-setup.exe', names)
         self.assertTrue(all('0.8.0' in name for name in names))
 

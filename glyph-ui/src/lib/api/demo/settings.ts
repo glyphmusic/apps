@@ -98,6 +98,8 @@
 //   plugin_prefer       { id, over }                         -> void
 //   plugins_reload      {}                                   -> void
 //   plugins_folder      {}                                   -> void   (creates + reveals the plugins folder)
+//   plugin_check_zip    { data }  (base64 .zip)              -> ZipReport (rejects with what is wrong)
+//   plugin_install_zip  { data }                             -> ZipReport + enabled
 //   plugin_set_value    { plugin, item, value }              -> void
 //   plugin_action       { plugin, item }                     -> void
 //
@@ -439,6 +441,8 @@ export const handlers: Record<string, DemoHandler> = {
   },
   plugins_reload: () => {},
   plugins_folder: () => {},
+  plugin_check_zip: async () => { throw new Error("own plugins can only be installed in the app"); },
+  plugin_install_zip: async () => { throw new Error("own plugins can only be installed in the app"); },
   plugin_set_value: (_, a) => { st.pluginValues[`${a.plugin}.${a.item}`] = a.value; },
   plugin_action: () => {},
 

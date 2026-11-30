@@ -302,11 +302,20 @@ pub struct TrackLoudness {
     lufs: AtomicI32,
     /// Loudest sample (dBFS × 100).
     peak: AtomicI32,
+    /// Live-measured loudness published once `LIVE_SECONDS` finish without
+    /// offline analysis, so the engine can persist it to the store.
+    live_lufs: AtomicI32,
+    live_peak: AtomicI32,
 }
 
 impl Default for TrackLoudness {
     fn default() -> Self {
-        Self { lufs: AtomicI32::new(UNKNOWN), peak: AtomicI32::new(UNKNOWN) }
+        Self {
+            lufs: AtomicI32::new(UNKNOWN),
+            peak: AtomicI32::new(UNKNOWN),
+            live_lufs: AtomicI32::new(UNKNOWN),
+            live_peak: AtomicI32::new(UNKNOWN),
+        }
     }
 }
 
@@ -325,6 +334,19 @@ impl TrackLoudness {
             UNKNOWN => None,
             l => Some(Analysis { lufs: l as f32 / 100.0, peak_db: self.peak.load(Ordering::Relaxed) as f32 / 100.0 }),
         }
+    }
+
+    pub fn record_live(&self, a: Analysis) {
+        self.live_peak.store((a.peak_db * 100.0).round() as i32, Ordering::Relaxed);
+        self.live_lufs.store((a.lufs * 100.0).round() as i32, Ordering::Release);
+    }
+
+    pub fn take_live(&self) -> Option<Analysis> {
+        let l = self.live_lufs.swap(UNKNOWN, Ordering::AcqRel);
+        (l != UNKNOWN).then(|| Analysis {
+            lufs: l as f32 / 100.0,
+            peak_db: self.live_peak.load(Ordering::Relaxed) as f32 / 100.0,
+        })
     }
 }
 
@@ -457,6 +479,9 @@ impl Leveller {
                 self.meter = None;
             } else if self.seen >= self.live_after {
                 self.live = self.meter.take().and_then(|m| m.result());
+                if let Some(a) = self.live {
+                    shared.record_live(a);
+                }
             }
         }
         let gen = SETTINGS_GEN.load(Ordering::Relaxed);
@@ -715,6 +740,7 @@ impl Limiter {
         self.shelf_g = g;
         if g >= 0.99999 {
             self.shelf = Bq::IDENTITY;
+            self.shelf_mem.fill(BqMem::default());
             return;
         }
         let a = g.max(1e-4).sqrt();
@@ -755,8 +781,13 @@ impl Limiter {
         self.set_shelf(g);
         // 2. Everything: whatever is still over the ceiling.
         let mut want = 1.0f32;
+        let shelf_active = self.shelf_g < 0.99999;
         for c in 0..ch {
-            let v = self.shelf.run(&mut self.shelf_mem[c], self.bass_delay[r + c]);
+            let v = if shelf_active {
+                self.shelf.run(&mut self.shelf_mem[c], self.bass_delay[r + c])
+            } else {
+                self.bass_delay[r + c]
+            };
             self.mid[c] = v;
             if v.abs() > ceiling {
                 want = want.min(ceiling / v.abs());
@@ -848,10 +879,15 @@ fn wanted(key: &str) -> bool {
 }
 
 /// Measures the song at `url` in the background (once; nothing happens when
-/// it is known or already being measured). The result lands in the store,
-/// where the engine picks it up.
+/// it is known, already being measured, normalization is off, or on mobile
+/// where double-downloading and full-speed software decoding heats the phone;
+/// mobile records its loudness passively from the live playback meter).
 pub fn analyze(key: String, url: String, mime: Option<String>) {
-    if lookup(&key).is_some() || !RUNNING.lock().unwrap_or_else(|e| e.into_inner()).insert(key.clone()) {
+    if cfg!(any(target_os = "android", target_os = "ios"))
+        || !NORMALIZE.load(Ordering::Relaxed)
+        || lookup(&key).is_some()
+        || !RUNNING.lock().unwrap_or_else(|e| e.into_inner()).insert(key.clone())
+    {
         return;
     }
     let spawned = std::thread::Builder::new().name("glyph-loudness".into()).spawn({
@@ -1426,6 +1462,17 @@ mod eq_tests {
         let _ = l.gain(0.0, &shared);
         // gain = -6.83 dB, peak = +2.30 dBFS -> peak after gain = -4.53 dBFS -> room = 3.53 dB.
         assert!((l.room_db() - 3.53).abs() < 0.05, "room was {}", l.room_db());
+    }
+
+    #[test]
+    fn track_loudness_records_and_takes_live_analysis_once() {
+        let shared = TrackLoudness::default();
+        assert!(shared.take_live().is_none());
+        shared.record_live(Analysis { lufs: -12.4, peak_db: -0.5 });
+        let first = shared.take_live().expect("recorded live analysis");
+        assert!((first.lufs - -12.4).abs() < 1e-4);
+        assert!((first.peak_db - -0.5).abs() < 1e-4);
+        assert!(shared.take_live().is_none());
     }
 
     /// Real songs: `GLYPH_TEST_SONGS="a.m4a;b.mp3" cargo test -p glyph-audio

@@ -454,6 +454,8 @@ pub async fn dispatch(core: &Arc<Core>, cmd: &str, args: Value) -> Result<Value,
             Ok(Value::Null)
         }
         "plugins_folder" => res(plugins::plugins_folder()),
+        "plugin_check_zip" => res(plugins::plugin_check_zip(req(&args, "data")?)),
+        "plugin_install_zip" => res(plugins::plugin_install_zip(core, req(&args, "data")?).await),
         "backgrounds_list" => Ok(crate::backgrounds::backgrounds_list(core)),
         "background_add" => res(crate::backgrounds::background_add(req(&args, "data")?).await),
         "background_remove" => res(crate::backgrounds::background_remove(req(&args, "id")?)),

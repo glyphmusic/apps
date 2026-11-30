@@ -23,26 +23,22 @@ fn err(e: impl std::fmt::Display) -> String {
 /// Called once at start-up from `glyph_app::setup`.
 pub fn setup(core: &Arc<Core>) {
     crate::mcp_tools::start(core);
-    // Each time a (new) backend is ready: the update check of the start.
+    // Once the first backend is ready, run the startup update check if enabled
+    // and exit the polling task instead of waking every 500 ms forever.
     let core = core.clone();
     crate::rt::spawn(async move {
-        let mut last = 0usize;
         loop {
             tokio::time::sleep(Duration::from_millis(500)).await;
-            let Some(b) = core.backend() else { continue };
-            let ptr = Arc::as_ptr(&b) as usize;
-            if ptr == last {
+            if core.backend().is_none() {
                 continue;
             }
-            let first = last == 0;
-            last = ptr;
-            let on = core.st().config.updates.check_on_start;
-            if first && on {
+            if core.st().config.updates.check_on_start {
                 let c = core.clone();
                 crate::rt::spawn(async move {
                     let _ = run_check(&c, false).await;
                 });
             }
+            break;
         }
     });
 }

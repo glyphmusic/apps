@@ -8,6 +8,7 @@
   import SongTitle from "../components/SongTitle.svelte";
   import PlayGlyph from "../components/PlayGlyph.svelte";
   import ToggleButton from "../components/ToggleButton.svelte";
+  import IconButton from "../components/IconButton.svelte";
   import { app } from "../state.svelte";
   import { saveMenu } from "../pages/lists/actions";
   import { fx, press } from "../ui.svelte";
@@ -15,6 +16,10 @@
   import { phone, drag, SWIPE_ACT } from "./cstate.svelte";
   import { ensureCoverPalette, getCoverPalette, rgbCss } from "./cover-palette.svelte";
   import { carouselSlides, inferTrackSlideDir, makeSlideSnapshot, nextTrack, prevTrack, type TrackSlideSnapshot } from "./track-slide";
+
+  // stacked: the side rail of the sideways phone layout. The song sits on
+  // top, like / play / next get their own row below it.
+  let { stacked = false }: { stacked?: boolean } = $props();
 
   type Slides = { prev: Track | null; cur: Track; next: Track | null };
   type Frozen = Slides & { fromKey: string; fromIdx: number | null; doneAt: number; auto?: boolean; arrived?: boolean };
@@ -240,7 +245,7 @@
   </span>
 {/snippet}
 
-<div class="mini" data-part="mini-bar" role="group" use:drag={{ axis: "any", move, end }}
+<div class="mini" class:stacked data-part="mini-bar" role="group" use:drag={{ axis: "any", move, end }}
   oncontextmenu={(e) => { e.preventDefault(); e.stopPropagation(); app.openCtx({ x: e.clientX, y: e.clientY, track: cur }); }}>
   <span class="tint" style:opacity={miniTint || peekTint ? 1 : 0}>
     <span class="tint-base" class:settling class:instant={fx.reduce} style:opacity={1 - peekK}>
@@ -260,6 +265,16 @@
       {/each}
     </span>
   </button>
+  {#if stacked}
+    <span class="prog"><i style:width="{frac * 100}%"></i></span>
+    <div class="acts row">
+      <ToggleButton name="heart" size={22} on={app.isLiked(cur)} accent="var(--accent)" notip onclick={() => app.toggleLike(cur)} oncontextmenu={saveMenu(cur)} />
+      <button class="play big" use:press onclick={() => app.togglePlay()} aria-label="Play">
+        <i><PlayGlyph loading={app.loading} playing={app.playing} size={20} button={48} color="#0a0a0a" /></i>
+      </button>
+      <IconButton name="skip-forward" size={22} box={44} color="var(--text)" notip onclick={() => app.next()} />
+    </div>
+  {:else}
   <div class="acts">
     <ToggleButton name="heart" size={20} on={app.isLiked(cur)} accent="var(--accent)" notip onclick={() => app.toggleLike(cur)} oncontextmenu={saveMenu(cur)} />
     <button class="play" use:press onclick={() => app.togglePlay()} aria-label="Play">
@@ -267,6 +282,7 @@
     </button>
   </div>
   <span class="prog"><i style:width="{frac * 100}%"></i></span>
+  {/if}
 </div>
 
 <style>
@@ -292,4 +308,10 @@
   .play:global(.pressing) i { animation: press .25s var(--ease); }
   .prog { position: absolute; z-index: 1; left: 8px; right: 8px; bottom: 0; height: 2px; border-radius: 1px; background: rgba(255, 255, 255, .12); }
   .prog i { display: block; height: 100%; border-radius: inherit; background: #fff; }
+  /* Side rail: song on top, progress line, then like / play / next in a row. */
+  .mini.stacked { height: auto; flex-direction: column; align-items: stretch; gap: 0; padding: 0 8px 8px; }
+  .stacked .open { flex: none; height: 64px; }
+  .stacked .prog { position: relative; z-index: 1; left: 0; right: 0; bottom: auto; flex: none; margin: 0 2px 6px; }
+  .acts.row { justify-content: space-around; gap: 0; height: 52px; }
+  .play.big { width: 48px; height: 48px; border-radius: 50%; background: #fff; }
 </style>

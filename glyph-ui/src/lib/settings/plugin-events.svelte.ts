@@ -38,6 +38,8 @@ export async function initPluginEvents() {
       await loadPlugins();
       app.toast(tf(`mcp.plugins.${e.what}`, { name: e.name }), "info");
     }
+    // A .zip in the plugins folder could not be installed (it stays there).
+    else if (e.kind === "zip_failed") app.toastProblem(tf("plugins.zip.folder_failed", { name: e.name, e: e.error }));
   });
 
   // Lyrics a plugin published: shown when the song has none (or already shows plugin lyrics).

@@ -12,7 +12,14 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-const TICK: Duration = Duration::from_millis(16);
+const TICK_FAST: Duration = Duration::from_millis(16);
+/// Steady playback tick when no fade, A-B loop, or spectrum reader is active.
+const TICK_PLAY: Duration = Duration::from_millis(200);
+/// Paused / idle-with-device tick (for Android's idle AAudio release timer).
+const TICK_PAUSED: Duration = Duration::from_millis(500);
+/// Release the Android AAudio stream after this long paused/idle so AudioFlinger
+/// and the AudioMix kernel wakelock are freed.
+const IDLE_DEVICE_RELEASE: Duration = Duration::from_secs(15);
 /// Pause / resume fade of native playback (no hard cut).
 const PAUSE_FADE: Duration = Duration::from_millis(220);
 const NEAR_END: Duration = Duration::from_secs(10);
@@ -157,6 +164,12 @@ struct Slot {
     broken: Option<(String, bool)>,
 }
 
+impl Drop for Slot {
+    fn drop(&mut self) {
+        self.ctl.request_stop();
+    }
+}
+
 struct Pending {
     id: u64,
     track: Track,
@@ -224,6 +237,14 @@ pub(crate) struct Engine {
     last_tick_at: Instant,
     /// Resumes of the current song after its stream broke.
     recover_tries: u32,
+    /// True while `shared.spectrum` still has non-zero bands to decay.
+    spectrum_nonzero: bool,
+    /// Last adaptive stream-quality check.
+    quality_checked: Instant,
+    /// Android: when the output became idle/paused (released after IDLE_DEVICE_RELEASE).
+    paused_since: Option<Instant>,
+    /// Position saved when Android released an idle paused output; resumed on Play.
+    paused_resume_pos: Option<Duration>,
 }
 
 impl Engine {
@@ -271,19 +292,60 @@ impl Engine {
             stall_tries: 0,
             last_tick_at: Instant::now(),
             recover_tries: 0,
+            spectrum_nonzero: false,
+            quality_checked: Instant::now(),
+            paused_since: None,
+            paused_resume_pos: None,
         }
+    }
+
+    fn next_tick_timeout(&self) -> Option<Duration> {
+        let spectrum_on = self.shared.spectrum_active();
+        if self.fading.is_some()
+            || self.pause_fade.is_some()
+            || self.ab_loop.is_some()
+            || (spectrum_on && self.want_play && self.cur.is_some())
+            || (self.spectrum_nonzero && spectrum_on)
+        {
+            return Some(TICK_FAST);
+        }
+        if self.want_play
+            || self.pending_cur.is_some()
+            || self.pending_next.is_some()
+            || self.backend() == Some(BackendKind::Embed)
+        {
+            return Some(TICK_PLAY);
+        }
+        if self.device.is_some() || self.cur.is_some() || self.spectrum_nonzero {
+            return Some(TICK_PAUSED);
+        }
+        None
     }
 
     pub(crate) fn run(mut self) {
         let mut last_tick = Instant::now();
         loop {
-            match self.rx.recv_timeout(TICK) {
-                Ok(Cmd::Shutdown) => break,
-                Ok(cmd) => self.handle(cmd),
-                Err(flume::RecvTimeoutError::Timeout) => {}
-                Err(flume::RecvTimeoutError::Disconnected) => break,
-            }
-            if last_tick.elapsed() >= TICK {
+            let wait = self.next_tick_timeout();
+            let timed_out = match wait {
+                None => match self.rx.recv() {
+                    Ok(Cmd::Shutdown) | Err(_) => break,
+                    Ok(cmd) => {
+                        self.handle(cmd);
+                        false
+                    }
+                },
+                Some(w) => match self.rx.recv_timeout(w) {
+                    Ok(Cmd::Shutdown) => break,
+                    Ok(cmd) => {
+                        self.handle(cmd);
+                        false
+                    }
+                    Err(flume::RecvTimeoutError::Timeout) => true,
+                    Err(flume::RecvTimeoutError::Disconnected) => break,
+                },
+            };
+            let due = self.next_tick_timeout();
+            if timed_out || due.is_some_and(|w| last_tick.elapsed() >= w) {
                 last_tick = Instant::now();
                 self.tick();
             }
@@ -396,11 +458,13 @@ impl Engine {
             }
         }
         self.recover_tries = 0;
+        self.paused_resume_pos = None;
+        self.paused_since = None;
         // Next track was preloaded and queued behind the current one: switch gaplessly.
         if matches!(source, PlaybackSource::Stream { .. } | PlaybackSource::Preview { .. }) {
             if self.next.as_ref().is_some_and(|n| same_track(&n.track, &track)) && self.player.is_some() && self.next_player.is_none() {
                 if let Some(cur) = self.cur.take() {
-                    cur.ctl.stop.store(true, Ordering::SeqCst);
+                    cur.ctl.request_stop();
                 }
                 self.pause_fade = None;
                 self.pause_gain = 1.0;
@@ -421,6 +485,8 @@ impl Engine {
     /// Starts `track` afresh (stops everything else first).
     fn load(&mut self, track: Track, source: PlaybackSource) {
         self.stop_all();
+        self.paused_resume_pos = None;
+        self.paused_since = None;
         self.pause_fade = None;
         self.pause_gain = 1.0;
         self.want_play = true;
@@ -508,6 +574,11 @@ impl Engine {
         }
         self.bt_seen = None;
         self.device_checked = Instant::now();
+        // On Android with the default output, cpal/AAudio always reports the
+        // static "Default Device" and signals routing changes via `device_lost`.
+        if cfg!(target_os = "android") {
+            return;
+        }
         let now = Self::default_device_name();
         if now.is_some() && now != self.opened_device {
             self.reopen_device();
@@ -614,7 +685,7 @@ impl Engine {
             p.stop();
         }
         for s in [self.cur.take(), self.next.take()].into_iter().flatten() {
-            s.ctl.stop.store(true, Ordering::SeqCst);
+            s.ctl.request_stop();
         }
         self.pending_cur = None;
         self.pending_next = None;
@@ -645,6 +716,12 @@ impl Engine {
         self.want_play = false;
         self.last_load = None;
         self.pending_seek = None;
+        self.paused_since = None;
+        self.paused_resume_pos = None;
+        if cfg!(target_os = "android") {
+            self.device = None;
+            self.opened_device = None;
+        }
         {
             let mut st = self.shared.state.lock().unwrap();
             st.track = None;
@@ -666,7 +743,7 @@ impl Engine {
             // Measured once the decoder runs (not competing for the first bytes).
             crate::loudness::analyze(loud_key(&p.track), p.url.clone(), p.mime.clone());
             if self.new_player().is_none() {
-                opened.ctl.stop.store(true, Ordering::SeqCst);
+                opened.ctl.request_stop();
                 self.fail("audio output not available");
                 return;
             }
@@ -682,6 +759,7 @@ impl Engine {
             } else {
                 player.pause();
             }
+            slot.ctl.set_paused(!self.want_play);
             {
                 let mut st = self.shared.state.lock().unwrap();
                 if slot.duration.is_some() {
@@ -693,11 +771,13 @@ impl Engine {
         } else if self.pending_next.as_ref().is_some_and(|p| p.id == id) {
             let p = self.pending_next.take().unwrap();
             if self.cur.is_none() || self.player.is_none() {
-                opened.ctl.stop.store(true, Ordering::SeqCst);
+                opened.ctl.request_stop();
                 return;
             }
             crate::loudness::analyze(loud_key(&p.track), p.url.clone(), p.mime.clone());
             let slot = self.make_slot(id, p.track, p.is_preview, &opened);
+            // Preloaded next track fills its read-ahead buffer once and parks until promoted.
+            slot.ctl.set_paused(true);
             let src = TrackSource::new(opened, slot.shared.clone(), self.tap.clone());
             if self.crossfade.is_zero() {
                 self.player.as_ref().unwrap().append(src);
@@ -711,7 +791,7 @@ impl Engine {
             }
             self.next = Some(slot);
         } else {
-            opened.ctl.stop.store(true, Ordering::SeqCst); // cancelled meanwhile
+            opened.ctl.request_stop(); // cancelled meanwhile
         }
     }
 
@@ -810,7 +890,7 @@ impl Engine {
         if let Some(n) = self.next.take() {
             // A gapless next sits behind the current one on the same player;
             // stopped, it ends at once when reached.
-            n.ctl.stop.store(true, Ordering::SeqCst);
+            n.ctl.request_stop();
         }
         if let Some(p) = self.next_player.take() {
             p.stop();
@@ -837,6 +917,7 @@ impl Engine {
         }
         self.promoted = Some((Instant::now(), n.track.clone()));
         self.recover_tries = 0;
+        n.ctl.set_paused(!self.want_play);
         self.cur = Some(n);
     }
 
@@ -854,11 +935,20 @@ impl Engine {
                 let status = self.shared.state.lock().unwrap().status;
                 if status == Status::Ended || (self.cur.is_none() && self.pending_cur.is_none()) {
                     if let Some((t, s)) = self.last_load.clone() {
-                        self.load(t, s);
+                        if let Some(pos) = self.paused_resume_pos.take().filter(|_| status != Status::Ended) {
+                            self.want_play = true;
+                            self.resume_at(t, s, pos, false);
+                        } else {
+                            self.load(t, s);
+                        }
                     }
                     return;
                 }
                 self.want_play = true;
+                self.paused_since = None;
+                if let Some(c) = &self.cur {
+                    c.ctl.set_paused(false);
+                }
                 if self.cur.is_none() && self.pending_cur.is_some() {
                     self.set_status(Status::Loading);
                 }
@@ -937,6 +1027,8 @@ impl Engine {
                 self.finish_fade();
                 if self.pending_cur.is_some() {
                     self.pending_seek = Some(pos);
+                } else if self.cur.is_none() && !self.want_play && self.paused_resume_pos.is_some() {
+                    self.paused_resume_pos = Some(pos);
                 } else if self.cur.as_ref().is_some_and(|c| !c.ctl.done.load(Ordering::SeqCst))
                     && self.cur.as_ref().is_some_and(|c| !c.shared.finished.load(Ordering::SeqCst))
                 {
@@ -1177,6 +1269,35 @@ impl Engine {
         true
     }
 
+    /// Releases the Android AAudio output stream after `IDLE_DEVICE_RELEASE`
+    /// while paused/ended so AudioFlinger and the AudioMix wakelock are freed.
+    fn check_idle_device(&mut self) {
+        if !cfg!(target_os = "android") {
+            return;
+        }
+        let idle = self.device.is_some()
+            && !self.want_play
+            && self.pause_fade.is_none()
+            && self.fading.is_none()
+            && self.pending_cur.is_none();
+        if !idle {
+            self.paused_since = None;
+            return;
+        }
+        let since = *self.paused_since.get_or_insert_with(Instant::now);
+        if since.elapsed() < IDLE_DEVICE_RELEASE {
+            return;
+        }
+        if self.cur.is_some() {
+            self.paused_resume_pos = Some(self.shared.state.lock().unwrap().position);
+        }
+        self.stop_native();
+        self.device = None;
+        self.opened_device = None;
+        self.paused_since = None;
+        tracing::info!("audio output released after idle pause");
+    }
+
     fn tick(&mut self) {
         // At most once a second: an output that fails again right away must
         // not turn into a reopen loop.
@@ -1189,9 +1310,23 @@ impl Engine {
         if self.check_output() {
             return;
         }
-        self.stream_quality(None);
+        if self.quality_checked.elapsed() >= Duration::from_secs(2) {
+            self.quality_checked = Instant::now();
+            self.stream_quality(None);
+        }
+        let spectrum_on = self.shared.spectrum_active();
+        let want_tap = spectrum_on && self.want_play;
+        if self.tap.active.swap(want_tap, Ordering::Relaxed) && !want_tap {
+            if let Ok(mut g) = self.tap.samples.try_lock() {
+                g.clear();
+            }
+        }
         let mut analysed = false;
         if let Some(cur) = self.cur.as_mut() {
+            cur.ctl.set_paused(!self.want_play && self.pause_fade.is_none());
+            if cur.ctl.need_fill.swap(false, Ordering::AcqRel) {
+                cur.ctl.notify();
+            }
             let finished = cur.shared.finished.load(Ordering::SeqCst);
             let started = cur.shared.started.load(Ordering::Relaxed)
                 && cur.shared.playback_gen.load(Ordering::Acquire) == cur.ctl.gen.load(Ordering::SeqCst);
@@ -1232,7 +1367,7 @@ impl Engine {
                 if due {
                     self.emit(PlayerEvent::NearEnd);
                 }
-                if self.want_play && started {
+                if spectrum_on && self.want_play && started {
                     let mut recent = [0.0; crate::spectrum::FFT_SIZE];
                     let count = {
                         let g = self.tap.samples.lock().unwrap();
@@ -1242,6 +1377,7 @@ impl Engine {
                     };
                     let bands = self.analyzer.process(&recent[..count], rate);
                     *self.shared.spectrum.lock().unwrap() = bands;
+                    self.spectrum_nonzero = bands.iter().any(|&b| b > 0.0);
                     analysed = true;
                 }
                 if fade_due {
@@ -1251,11 +1387,20 @@ impl Engine {
                 self.on_current_finished();
             }
         }
+        if let Some((_, old, _)) = &self.fading {
+            if old.ctl.need_fill.swap(false, Ordering::AcqRel) {
+                old.ctl.notify();
+            }
+        }
         self.step_fade();
         self.step_pause_fade();
         self.step_loop();
-        // A song's loudness measured meanwhile: it moves to its gain once.
+        // A song's loudness measured meanwhile: it moves to its gain once,
+        // and any live measurement completed on mobile is remembered on disk.
         for slot in [self.cur.as_ref(), self.next.as_ref()].into_iter().flatten() {
+            if let Some(a) = slot.shared.loudness.take_live() {
+                crate::loudness::remember(&loud_key(&slot.track), a);
+            }
             if !slot.shared.loudness.has_known() {
                 if let Some(a) = crate::loudness::lookup(&loud_key(&slot.track)) {
                     slot.shared.loudness.set_known(a);
@@ -1279,10 +1424,17 @@ impl Engine {
         } else {
             self.embed_gain = 1.0;
         }
-        if !analysed {
-            let bands = self.analyzer.decay();
-            *self.shared.spectrum.lock().unwrap() = bands;
+        if !analysed && self.spectrum_nonzero {
+            if spectrum_on {
+                let bands = self.analyzer.decay();
+                *self.shared.spectrum.lock().unwrap() = bands;
+                self.spectrum_nonzero = bands.iter().any(|&b| b > 0.0);
+            } else {
+                *self.shared.spectrum.lock().unwrap() = [0.0; crate::SPECTRUM_BANDS];
+                self.spectrum_nonzero = false;
+            }
         }
+        self.check_idle_device();
     }
 
     // ---- A-B loop
@@ -1366,7 +1518,7 @@ impl Engine {
     /// Drops the faded-out track and puts the new one at full volume.
     fn finish_fade(&mut self) {
         if let Some((old_player, old, _)) = self.fading.take() {
-            old.ctl.stop.store(true, Ordering::SeqCst);
+            old.ctl.request_stop();
             old_player.stop();
             if let Some(p) = &self.player {
                 p.set_volume(self.out_volume());
@@ -1507,6 +1659,7 @@ mod tests {
             host: Arc::new(crate::embed::host::HostQueue::default()),
             state: std::sync::Mutex::new(st()),
             spectrum: std::sync::Mutex::new([0.0; crate::SPECTRUM_BANDS]),
+            spectrum_demand_until: std::sync::atomic::AtomicU64::new(0),
             events_tx,
             events_rx: events_rx.clone(),
         });

@@ -534,7 +534,7 @@ export interface Config {
   desktop: { autostart: boolean; start_in_tray: boolean; close_to_tray?: boolean; clipboard_links?: boolean };
   /** Phone notifications (Android, notify.rs); missing in older configs. */
   notifications?: { app_updates: boolean; new_releases: boolean };
-  ui: { wheel_seek_s: number; wheel_volume_pct: number; np_download: boolean; np_lyrics: boolean; np_lyric_line?: boolean; np_cover_color?: boolean; shake_feedback?: boolean; keys: Record<string, string>; reveal_downloads: boolean; text_scale: number; recommendations?: boolean; zen?: boolean; reduce_motion?: boolean };
+  ui: { wheel_seek_s: number; wheel_volume_pct: number; np_download: boolean; np_lyrics: boolean; np_lyric_line?: boolean; np_cover_color?: boolean; list_glow?: boolean; shake_feedback?: boolean; keys: Record<string, string>; reveal_downloads: boolean; text_scale: number; recommendations?: boolean; zen?: boolean; reduce_motion?: boolean };
   local: { folders: string[] };
   [k: string]: unknown;
 }
@@ -606,7 +606,9 @@ export interface BackendEvents {
     | { kind: "artist"; name: string }
     | { kind: "install"; id: string }
     /** An AI assistant changed the plugins (mcp_tools.rs plugins_changed). */
-    | { kind: "changed"; what: "install" | "uninstall" | "enable" | "disable"; name: string };
+    | { kind: "changed"; what: "install" | "uninstall" | "enable" | "disable" | "own"; name: string }
+    /** A .zip in the plugins folder could not be installed (plugins.rs watch_zips). */
+    | { kind: "zip_failed"; name: string; error: string };
   /** Lyrics a plugin published for the song with this key (the UI's trackKey). */
   plugin_lyrics: { key: string; lyrics: Lyrics };
   /** Plugins started or stopped: plugin lyrics may be gone. */

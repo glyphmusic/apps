@@ -19,7 +19,7 @@ pub struct Origin {
 pub const LOCAL_REPO: &str = "local";
 
 impl Origin {
-    fn local() -> Self {
+    pub(super) fn local() -> Self {
         Self { repo: LOCAL_REPO.into(), path: String::new(), rev: "local".into(), checked: false, installed_at: 0 }
     }
 

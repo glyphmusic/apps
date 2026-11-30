@@ -57,6 +57,9 @@
     <RenderVisual />
 
     <Rows>
+      <Row label={t("sp.appearance.list_glow")} info={t("sp.appearance.list_glow.desc")}>
+        <Tog on={app.config.ui.list_glow !== false} onchange={(x) => app.setConfig((c) => { c.ui.list_glow = x; })} label={t("sp.appearance.list_glow")} />
+      </Row>
       {#if mobile}
         <Row label={t("sp.appearance.cover_color")} info={t("sp.appearance.cover_color.desc")}>
           <Tog on={app.config.ui.np_cover_color !== false} onchange={(x) => app.setConfig((c) => { c.ui.np_cover_color = x; })} label={t("sp.appearance.cover_color")} />

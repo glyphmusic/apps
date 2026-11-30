@@ -619,7 +619,13 @@ public class PlaybackService extends MediaBrowserServiceCompat {
         }
     }
 
-    /** Keeps the CPU and Wi-Fi awake while playing (network streams, device control). */
+    /**
+     * Keeps the CPU awake while playing (and Wi-Fi on Android 9 and older).
+     * On Android 10+ (API 29+), acquiring WIFI_MODE_FULL_LOW_LATENCY disables
+     * 802.11 power-save in firmware and heats the phone / drains battery during
+     * buffered background playback; a foreground service with a partial CPU
+     * wake lock keeps buffered HTTP streaming and media controls alive without it.
+     */
     @SuppressWarnings("deprecation")
     private void holdLocks(boolean hold) {
         try {
@@ -631,18 +637,17 @@ public class PlaybackService extends MediaBrowserServiceCompat {
                 if (!wakeLock.isHeld()) {
                     wakeLock.acquire();
                 }
-                if (wifiLock == null) {
-                    WifiManager wm = (WifiManager) getApplicationContext().getSystemService(Context.WIFI_SERVICE);
-                    if (wm != null) {
-                        int mode = Build.VERSION.SDK_INT >= 29
-                                ? WifiManager.WIFI_MODE_FULL_LOW_LATENCY
-                                : WifiManager.WIFI_MODE_FULL_HIGH_PERF;
-                        wifiLock = wm.createWifiLock(mode, "glyph:playback");
-                        wifiLock.setReferenceCounted(false);
+                if (Build.VERSION.SDK_INT < 29) {
+                    if (wifiLock == null) {
+                        WifiManager wm = (WifiManager) getApplicationContext().getSystemService(Context.WIFI_SERVICE);
+                        if (wm != null) {
+                            wifiLock = wm.createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "glyph:playback");
+                            wifiLock.setReferenceCounted(false);
+                        }
                     }
-                }
-                if (wifiLock != null && !wifiLock.isHeld()) {
-                    wifiLock.acquire();
+                    if (wifiLock != null && !wifiLock.isHeld()) {
+                        wifiLock.acquire();
+                    }
                 }
             } else {
                 if (wakeLock != null && wakeLock.isHeld()) {

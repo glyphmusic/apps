@@ -106,7 +106,12 @@
   const overhead = $derived(
     padTop + titleGapNoLine + 52 + lineReserve + seekMt + 34 + trMt + playBtn + toolsMt + 40 + (hasNextCard ? cardMt : 0) + peek
   );
-  const art = $derived(Math.max(96, Math.min(vw - SIDE * 2, availH - overhead)));
+  // Low screens (phone turned sideways): the cover moves to the left and the
+  // song, seek bar and buttons sit next to it instead of below.
+  const low = $derived(bodyH < 470 && vw > bodyH * 1.2);
+  const art = $derived(low
+    ? Math.max(120, Math.min(Math.round(vw * 0.42), availH - padTop - 28))
+    : Math.max(96, Math.min(vw - SIDE * 2, availH - overhead)));
   // Side covers start fully off screen (a safe gap so no edge peeks in).
   const slideStep = $derived(Math.max(art + SIDE, Math.ceil((vw + art) / 2)) + 16);
   const sk = $derived(Math.min(1, Math.max(0, (scrolled - art - (180 - Math.round(c * 24))) / 40)));
@@ -454,6 +459,8 @@
   <div class="scroll body" bind:this={scroller} bind:clientWidth={vw} bind:clientHeight={bodyH} use:fadeEdges={{ top: 18, bottom: 18 }} onscroll={() => (scrolled = scroller?.scrollTop ?? 0)}
     use:drag={{ axis: "y", onlyAtTop: () => (scroller?.scrollTop ?? 0) <= 0, move: (_, dy) => (pull = Math.max(0, dy)), end: (_, dy, _vx, vy) => { if (shouldClose(dy, vy)) { close(); return; } pull = 0; } }}>
     <div class="content" bind:this={contentEl} style:padding-top="{padTop}px">
+      <div class="hero" class:low>
+      <div class="art">
       {#if phone.videoMode}
         <div class="vstage">
           <VideoPlayer compact={true} onOpenPicker={() => (phone.videoPickerOpen = true)} />
@@ -467,6 +474,8 @@
           </div>
         </div>
       {/if}
+      </div>
+      <div class="info">
       {#if !phone.videoMode && showLyricLine && lyCur}
         <button class="line" style:margin-top="{lineMt}px" onclick={() => (phone.lyricsOpen = true)}>
           {#if lyOut}
@@ -518,6 +527,8 @@
         <button class="dv" class:on={!!remote || app.showDevices || app.jamOpen || !!jam.state} onclick={() => (app.showDevices = true)}><Icon name={jam.state ? "users" : remote ? "cast" : localOut ? outputIcon(localOut.kind) : thisIcon()} size={16} /><span class="trunc">{remote?.name ?? (localOut ? outputLabel(localOut.name) : (app.config.audio.output_device ?? thisName()))}</span></button>
         <IconButton name="share-2" size={20} box={40} notip onclick={() => app.share({ track: cur })} />
         <IconButton name="list-music" size={20} box={40} color={app.showQueue ? "var(--accent)" : undefined} notip onclick={() => (app.showQueue = true)} />
+      </div>
+      </div>
       </div>
       {#if settled && !phone.videoMode && hasLyrics}
         <div class="card ly" in:fade={{ duration: 180 }} style:margin-top="{cardMt}px" style:background={tile} onclick={() => (phone.lyricsOpen = true)} onkeydown={() => {}} role="button" tabindex="-1">
@@ -586,6 +597,14 @@
   .body { position: relative; z-index: 1; flex: 1; min-height: 0; overscroll-behavior-y: contain; }
   .content { padding: 12px 24px calc(var(--safe-bottom, env(safe-area-inset-bottom)) + 32px); display: flex; flex-direction: column; }
   .vstage { margin: 2px -8px 0; }
+  /* Tall screens: the wrappers do nothing. Low screens: cover left, the rest right. */
+  .hero, .art, .info { display: contents; }
+  .hero.low { display: flex; align-items: center; gap: 28px; }
+  .low .art { display: block; flex: none; }
+  .low .art:has(.vstage) { flex: 0 0 50%; }
+  .low .car { overflow: hidden; border-radius: 8px; }
+  .low .info { display: flex; flex-direction: column; flex: 1; min-width: 0; }
+  .low .info > :first-child { margin-top: 0 !important; }
   .vactions {
     margin-top: 12px;
     display: flex;

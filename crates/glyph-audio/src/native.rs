@@ -15,7 +15,7 @@ use rodio::{ChannelCount, SampleRate, Source};
 use std::io::{Read, Seek, SeekFrom};
 use std::num::{NonZeroU16, NonZeroU32};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
 use symphonia::core::audio::SampleBuffer;
 use symphonia::core::codecs::{DecoderOptions, CODEC_TYPE_NULL};
@@ -62,6 +62,14 @@ pub struct DecodeCtl {
     pub seek: Mutex<Option<f64>>,
     /// Decode thread has exited (EOF or error); seeks need a reload.
     pub done: AtomicBool,
+    /// Set by the audio thread (lock-free) when buffered chunks drop to half
+    /// capacity; consumed by the engine thread to wake the decode condvar.
+    pub need_fill: AtomicBool,
+    /// True while playback is paused (or this track is a preloaded next track):
+    /// the decode thread parks cleanly on `wake_cv` once the buffer is full.
+    pub paused: AtomicBool,
+    wake_mu: Mutex<()>,
+    wake_cv: Condvar,
     /// Recycled sample buffers returned from the real-time audio callback so
     /// heap deallocation and per-packet allocation are avoided during playback.
     recycle_tx: Sender<Vec<f32>>,
@@ -78,6 +86,10 @@ impl Default for DecodeCtl {
             gen: AtomicU64::new(0),
             seek: Mutex::new(None),
             done: AtomicBool::new(false),
+            need_fill: AtomicBool::new(false),
+            paused: AtomicBool::new(false),
+            wake_mu: Mutex::new(()),
+            wake_cv: Condvar::new(),
             recycle_tx,
             recycle_rx,
         }
@@ -85,10 +97,27 @@ impl Default for DecodeCtl {
 }
 
 impl DecodeCtl {
+    pub fn notify(&self) {
+        let _g = self.wake_mu.lock().unwrap_or_else(|e| e.into_inner());
+        self.wake_cv.notify_all();
+    }
+
+    pub fn request_stop(&self) {
+        self.stop.store(true, Ordering::SeqCst);
+        self.notify();
+    }
+
+    pub fn set_paused(&self, paused: bool) {
+        if self.paused.swap(paused, Ordering::AcqRel) && !paused {
+            self.notify();
+        }
+    }
+
     pub fn request_seek(&self, secs: f64) {
         // Bump generation first so chunks decoded before the seek are dropped.
         self.gen.fetch_add(1, Ordering::SeqCst);
         *self.seek.lock().unwrap() = Some(secs);
+        self.notify();
     }
 
     /// Returns a buffer from the real-time audio thread without freeing it there.
@@ -126,15 +155,19 @@ pub struct TrackShared {
     pub loudness: crate::loudness::TrackLoudness,
 }
 
-/// Rolling mono tap for the FFT.
+/// Rolling mono tap for the FFT (only populated while a consumer reads `spectrum()`).
 pub struct Tap {
+    pub active: AtomicBool,
     pub samples: Mutex<Vec<f32>>,
 }
 
 impl Default for Tap {
     fn default() -> Self {
         // The real-time callback must not allocate when publishing FFT samples.
-        Self { samples: Mutex::new(Vec::with_capacity(TAP_KEEP * 2)) }
+        Self {
+            active: AtomicBool::new(false),
+            samples: Mutex::new(Vec::with_capacity(TAP_KEEP * 2)),
+        }
     }
 }
 
@@ -413,7 +446,8 @@ fn decode_thread(
             }
             continue;
         }
-        // Backpressure: wait for room, but stay responsive to stop/seek.
+        // Backpressure: batch-wait until half the buffer (~6 s) has drained or
+        // stop/seek wakes us, instead of polling every 15 ms (67 wakeups/sec).
         let mut chunk = Some(chunk);
         while let Some(c) = chunk.take() {
             if ctl.stop.load(Ordering::SeqCst) {
@@ -426,7 +460,25 @@ fn decode_thread(
                 Ok(()) => {}
                 Err(TrySendError::Full(c)) => {
                     chunk = Some(c);
-                    std::thread::sleep(Duration::from_millis(15));
+                    let mut g = ctl.wake_mu.lock().unwrap_or_else(|e| e.into_inner());
+                    while !ctl.stop.load(Ordering::SeqCst)
+                        && ctl.seek.lock().unwrap().is_none()
+                        && !tx.is_disconnected()
+                        && tx.len() > CHUNK_CAP / 2
+                    {
+                        if ctl.paused.load(Ordering::Acquire) {
+                            g = ctl.wake_cv.wait(g).unwrap_or_else(|e| e.into_inner());
+                        } else {
+                            let (guard, timeout) = ctl
+                                .wake_cv
+                                .wait_timeout(g, Duration::from_secs(1))
+                                .unwrap_or_else(|e| e.into_inner());
+                            g = guard;
+                            if timeout.timed_out() && !tx.is_full() {
+                                break;
+                            }
+                        }
+                    }
                 }
                 Err(TrySendError::Disconnected(_)) => return Ok(()),
             }
@@ -646,10 +698,14 @@ impl TrackSource {
                         self.base_frame = c.start_frame;
                         self.gen = c.gen;
                         self.shared.started.store(true, Ordering::Relaxed);
+                        if self.rx.len() <= CHUNK_CAP / 2 {
+                            self.ctl.need_fill.store(true, Ordering::Release);
+                        }
                         self.publish_pos();
                         break;
                     }
                     Err(flume::TryRecvError::Empty) => {
+                        self.ctl.need_fill.store(true, Ordering::Release);
                         if !self.starving {
                             self.shared.underruns.fetch_add(1, Ordering::Relaxed);
                             #[cfg(test)]
@@ -670,16 +726,22 @@ impl TrackSource {
         let ch = self.channels.get() as usize;
         let s = self.cur[self.idx];
         self.idx += 1;
-        // mono tap
-        self.tap_acc += s;
-        self.tap_n += 1;
-        if self.tap_n == ch {
-            self.tap_local.push(self.tap_acc / ch as f32);
+        // mono tap (only when a consumer is actively reading spectrum())
+        if self.tap.active.load(Ordering::Relaxed) {
+            self.tap_acc += s;
+            self.tap_n += 1;
+            if self.tap_n == ch {
+                self.tap_local.push(self.tap_acc / ch as f32);
+                self.tap_acc = 0.0;
+                self.tap_n = 0;
+                if self.tap_local.len() >= TAP_FLUSH {
+                    self.flush_tap();
+                }
+            }
+        } else if !self.tap_local.is_empty() || self.tap_n != 0 {
+            self.tap_local.clear();
             self.tap_acc = 0.0;
             self.tap_n = 0;
-            if self.tap_local.len() >= TAP_FLUSH {
-                self.flush_tap();
-            }
         }
         self.counter = self.counter.wrapping_add(1);
         if self.counter % 1024 == 0 {

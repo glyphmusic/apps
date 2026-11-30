@@ -35,6 +35,8 @@ export const pl = $state({
   confirmSkip: false,
   /** The waiting install is an earlier version picked by hand (kept afterwards). */
   confirmHold: false,
+  /** A dropped or picked .zip is being read and checked. */
+  zipBusy: false,
   ui: emptyUi(),
   /** The home screen can get a shortcut with a plugin's app icon (Android). */
   canPinIcon: false,
@@ -305,4 +307,75 @@ export async function setValue(plugin: string, item: string, value: unknown) {
 
 export function pluginAction(plugin: string, item: string) {
   return backend().call("plugin_action", { plugin, item });
+}
+
+// ---- own plugins (.zip) ----
+
+/** What the backend found in a packed plugin (plugins::Report). */
+interface ZipReport {
+  id: string; name: string; version: string; author: string; description: string; kind: string;
+  code: boolean; permissions: string[]; network: string[]; replaces: string | null; unused: string[];
+}
+
+async function fileBase64(f: Blob): Promise<string> {
+  const bytes = new Uint8Array(await f.arrayBuffer());
+  let s = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(s);
+}
+
+/** Lets the user pick a plugin .zip, then installs it like a dropped one. */
+export function pickPluginZip() {
+  const input = document.createElement("input");
+  input.type = "file";
+  input.accept = ".zip,application/zip";
+  input.onchange = () => {
+    const f = input.files?.[0];
+    if (f) void installZipFile(f);
+  };
+  input.click();
+}
+
+/** A packed plugin the user dropped or picked: checked first, then the
+ *  own-risk warning (with what its code may do), then installed. */
+export async function installZipFile(f: File) {
+  if (!f.name.toLowerCase().endsWith(".zip")) { app.toastProblem(t("plugins.zip.not_zip")); return; }
+  if (pl.zipBusy) return;
+  pl.zipBusy = true;
+  let data = "";
+  let r: ZipReport;
+  try {
+    data = await fileBase64(f);
+    r = await backend().call<ZipReport>("plugin_check_zip", { data });
+  } catch (e) {
+    pl.zipBusy = false;
+    app.toastProblem(tf("plugins.zip.bad", { e: errText(e) }));
+    return;
+  }
+  pl.zipBusy = false;
+  const parts = [tf("plugins.warn.body", { author: r.author.trim() || t("plugins.warn.someone") }), t("plugins.zip.unchecked")];
+  if (r.code) {
+    const may = [t("plugins.perm.code"), ...r.permissions.filter((p) => p !== "network").map((p) => t(`plugins.perm.${p}`)), ...r.network.map((h) => tf("plugins.perm.network", { host: h }))];
+    parts.push(`${t("plugins.warn.may")} ${may.join(", ")}.`);
+  }
+  if (r.replaces) parts.push(tf("plugins.zip.replaces", { v: r.replaces }));
+  app.ask({
+    title: tf("plugins.zip.confirm.title", { name: `${r.name} ${r.version}` }),
+    body: parts.join("\n\n"),
+    ok: t("plugins.warn.accept"),
+    run: () => void installZipNow(data, r),
+  });
+}
+
+async function installZipNow(data: string, r: ZipReport) {
+  if (pl.busy[r.id]) return;
+  pl.busy[r.id] = true;
+  try {
+    await backend().call("plugin_install_zip", { data });
+    await loadPlugins();
+    if (r.kind === "theme" && !r.replaces) app.setConfig((c) => { c.visuals.theme = themeId(r.id); });
+    app.toast(tf(r.replaces ? "plugins.updated_toast" : "plugins.installed_toast", { name: r.name }));
+    if (pl.installed.find((p) => p.id === r.id)?.missing_credentials) openOwnPage(r.id);
+  } catch (e) { app.toastProblem(tf("plugins.zip.bad", { e: errText(e) })); }
+  delete pl.busy[r.id];
 }

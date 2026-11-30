@@ -151,7 +151,7 @@ pub fn recv_all(socks: &[std::net::UdpSocket], until: Instant, mut f: impl FnMut
             }
         }
         if !got {
-            std::thread::sleep(Duration::from_millis(15));
+            std::thread::sleep(Duration::from_millis(50));
         }
     }
 }
@@ -170,6 +170,9 @@ struct Shared {
     searching: AtomicBool,
     generation: AtomicU64,
     stop: AtomicBool,
+    paused: AtomicBool,
+    force_rescan: AtomicBool,
+    last_scan: Mutex<Option<Instant>>,
 }
 
 /// Background search, repeated every minute and on demand.
@@ -181,20 +184,54 @@ pub struct Discovery {
 
 impl Discovery {
     pub fn start() -> Self {
+        Self::start_paused(false)
+    }
+
+    pub fn start_paused(paused: bool) -> Self {
         let shared = Arc::new(Shared {
             devices: Mutex::new(Vec::new()),
             descriptions: Mutex::new(HashMap::new()),
-            searching: AtomicBool::new(true),
+            searching: AtomicBool::new(!paused),
             generation: AtomicU64::new(1),
             stop: AtomicBool::new(false),
+            paused: AtomicBool::new(paused),
+            force_rescan: AtomicBool::new(false),
+            last_scan: Mutex::new(None),
         });
         let (wake, rx) = flume::unbounded::<()>();
         let sh = shared.clone();
         let _ = std::thread::Builder::new().name("glyph-discovery".into()).spawn(move || {
             while !sh.stop.load(Ordering::Relaxed) {
+                if sh.paused.load(Ordering::Acquire) {
+                    if sh.searching.swap(false, Ordering::Relaxed) {
+                        sh.generation.fetch_add(1, Ordering::Relaxed);
+                    }
+                    match rx.recv() {
+                        Ok(()) => while rx.try_recv().is_ok() {},
+                        Err(_) => break,
+                    }
+                    continue;
+                }
+                if !sh.force_rescan.swap(false, Ordering::AcqRel) {
+                    let rem = sh
+                        .last_scan
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .map(|t| SCAN_EVERY.saturating_sub(t.elapsed()))
+                        .unwrap_or(Duration::ZERO);
+                    if !rem.is_zero() {
+                        match rx.recv_timeout(rem) {
+                            Ok(()) => while rx.try_recv().is_ok() {},
+                            Err(flume::RecvTimeoutError::Timeout) => {}
+                            Err(flume::RecvTimeoutError::Disconnected) => break,
+                        }
+                        continue;
+                    }
+                }
                 sh.searching.store(true, Ordering::Relaxed);
                 sh.generation.fetch_add(1, Ordering::Relaxed);
                 scan(&sh);
+                *sh.last_scan.lock().unwrap_or_else(|e| e.into_inner()) = Some(Instant::now());
                 sh.searching.store(false, Ordering::Relaxed);
                 sh.generation.fetch_add(1, Ordering::Relaxed);
                 match rx.recv_timeout(SCAN_EVERY) {
@@ -207,11 +244,21 @@ impl Discovery {
         Self { shared, wake, last_rescan: Mutex::new(Instant::now()) }
     }
 
+    /// Pauses periodic LAN multicast scans while the UI is hidden in the
+    /// background, eliminating Wi-Fi multicast wakeups and socket polling.
+    pub fn set_paused(&self, paused: bool) {
+        let prev = self.shared.paused.swap(paused, Ordering::AcqRel);
+        if prev != paused {
+            let _ = self.wake.send(());
+        }
+    }
+
     /// Searches again now (the output menu opened); at most every 10 s.
     pub fn rescan(&self) {
         let mut last = self.last_rescan.lock().unwrap();
         if last.elapsed() > Duration::from_secs(10) && !self.searching() {
             *last = Instant::now();
+            self.shared.force_rescan.store(true, Ordering::Release);
             let _ = self.wake.send(());
         }
     }
@@ -220,6 +267,7 @@ impl Discovery {
     pub fn rescan_now(&self) {
         if !self.searching() {
             *self.last_rescan.lock().unwrap() = Instant::now();
+            self.shared.force_rescan.store(true, Ordering::Release);
             let _ = self.wake.send(());
         }
     }
@@ -664,6 +712,9 @@ mod tests {
             searching: AtomicBool::new(true),
             generation: AtomicU64::new(0),
             stop: AtomicBool::new(false),
+            paused: AtomicBool::new(false),
+            force_rescan: AtomicBool::new(false),
+            last_scan: Mutex::new(None),
         };
         println!("adapters: {}", lan_sockets(1).len());
         scan(&sh);

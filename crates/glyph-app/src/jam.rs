@@ -84,6 +84,24 @@ struct Rt {
 }
 
 static RT: OnceLock<Rt> = OnceLock::new();
+static UI_HIDDEN: AtomicBool = AtomicBool::new(false);
+static NET_WAKE: OnceLock<flume::Sender<()>> = OnceLock::new();
+
+fn wake_net() {
+    if let Some(tx) = NET_WAKE.get() {
+        let _ = tx.try_send(());
+    }
+}
+
+/// Pauses LAN device discovery and relaxes `glyph-net` polling while the UI is
+/// hidden in the background (when no Jam or remote output is active).
+pub fn set_ui_hidden(hidden: bool) {
+    UI_HIDDEN.store(hidden, Ordering::Release);
+    if let Some(d) = &lock(&rt().out).discovery {
+        d.set_paused(hidden);
+    }
+    wake_net();
+}
 
 fn rt() -> &'static Rt {
     RT.get_or_init(Rt::default)
@@ -279,7 +297,7 @@ impl Out {
         if want == self.discovery.is_some() {
             return;
         }
-        self.discovery = want.then(Discovery::start);
+        self.discovery = want.then(|| Discovery::start_paused(UI_HIDDEN.load(Ordering::Acquire)));
     }
 }
 
@@ -621,8 +639,10 @@ pub fn open_link(core: &Arc<Core>, link: &str) {
     }
     if core.backend().is_none() {
         lock(&rt().jam).pending = Some(link.to_string());
+        wake_net();
         return;
     }
+    wake_net();
     let (core, link) = (core.clone(), link.to_string());
     crate::rt::spawn(async move {
         // The Connect panel shows the Jam page, as in the GPUI app.
@@ -665,8 +685,28 @@ pub fn setup(core: &Arc<Core>) {
         lock(&rt().jam).resume = Some(saved);
     }
     let core = core.clone();
+    let (wake_tx, wake_rx) = flume::bounded::<()>(1);
+    let _ = NET_WAKE.set(wake_tx);
     let _ = std::thread::Builder::new().name("glyph-net".into()).spawn(move || loop {
-        std::thread::sleep(Duration::from_millis(100));
+        let active = {
+            let j = lock(&rt().jam);
+            let jam_busy = j.jam.is_some()
+                || j.busy
+                || j.waiting.is_some()
+                || j.pending.is_some()
+                || j.resume.is_some();
+            drop(j);
+            jam_busy || lock(&rt().out).chosen()
+        };
+        let delay = if active {
+            Duration::from_millis(100)
+        } else if UI_HIDDEN.load(Ordering::Acquire) {
+            Duration::from_secs(2)
+        } else {
+            Duration::from_millis(500)
+        };
+        let _ = wake_rx.recv_timeout(delay);
+        while wake_rx.try_recv().is_ok() {}
         tick(&core);
     });
 }
@@ -933,6 +973,7 @@ pub fn select_device(core: C<'_>, id: String) -> Res {
 }
 
 pub fn select_output_id(core: &Core, id: String) -> Res {
+    wake_net();
     if is_account_device(core, &id) {
         crate::account::connect_output(core, id);
         let v = devices_json(core);
@@ -963,6 +1004,7 @@ pub fn use_local_output_now(core: &Core) -> Res {
 }
 
 fn use_local(core: &Core) {
+    wake_net();
     let (pos, playing) = (position(core).as_secs_f64(), is_playing(core));
     let mut out = lock(&rt().out);
     if !out.chosen() {

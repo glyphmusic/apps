@@ -17,7 +17,8 @@ def expected_assets(kind, version):
     if kind == 'server':
         names.add(f'glyph-server-{version}.tgz')
     elif kind == 'apps':
-        names.update({f'glyph-{version}-windows-x64-setup.exe', f'glyph-{version}-android.apk'})
+        names.update({f'glyph-{version}-windows-x64-setup.exe', f'glyph-{version}-android.apk',
+                      f'glyph-{version}-wearos.apk'})
         names.update(f'glyph-{version}-macos-{arch}.dmg' for arch in ['x64', 'arm64'])
         names.update(f'glyph-{version}-linux-{arch}.{ext}'
                      for arch in ['x64', 'arm64'] for ext in ['deb', 'rpm'])

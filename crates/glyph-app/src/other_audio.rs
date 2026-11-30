@@ -134,7 +134,7 @@ pub fn tick(core: &Arc<Core>) {
     };
     // Sound on another device or another Glyph is none of the phone's business.
     let here = !crate::account::controlling(core) && !crate::jam::remote_on();
-    let status = core.player_dto().status;
+    let status = core.playback_status_str();
     let playing = status == "playing";
     let action = STATE.lock().unwrap_or_else(|e| e.into_inner()).step(
         Instant::now(),

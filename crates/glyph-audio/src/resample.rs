@@ -54,8 +54,13 @@ pub struct Resampler {
     /// Where the next output sits between input frame `HALF - 1` and `HALF`
     /// of the window (0..1).
     t: f64,
-    /// The last `TAPS` input frames, interleaved.
+    /// Deinterleaved doubled ring buffer: `ch` channels × `2 * TAPS` samples
+    /// so every channel's `TAPS`-sample window is contiguous without memmove.
     buf: Vec<f32>,
+    /// Next write offset in `0..TAPS` (also the start of the chronological window).
+    head: usize,
+    /// Scratch buffer for one pulled interleaved input frame.
+    frame: Vec<f32>,
     /// `PHASES + 1` rows of `TAPS` filter weights.
     table: Vec<f32>,
     primed: bool,
@@ -101,7 +106,9 @@ impl Resampler {
             ch: channels,
             step: from as f64 / to as f64,
             t: 0.0,
-            buf: vec![0.0; TAPS * channels],
+            buf: vec![0.0; channels * TAPS * 2],
+            head: 0,
+            frame: vec![0.0; channels],
             table,
             primed: false,
             tail: HALF,
@@ -113,13 +120,25 @@ impl Resampler {
     /// returns `false` at the end of the song.
     fn shift(&mut self, pull: &mut impl FnMut(&mut [f32]) -> bool) -> bool {
         let ch = self.ch;
-        self.buf.copy_within(ch.., 0);
-        let last = &mut self.buf[(TAPS - 1) * ch..];
-        if !self.ended && pull(last) {
+        let stride = TAPS * 2;
+        let pos = self.head;
+        if !self.ended && pull(&mut self.frame) {
+            for c in 0..ch {
+                let s = self.frame[c];
+                let base = c * stride;
+                self.buf[base + pos] = s;
+                self.buf[base + pos + TAPS] = s;
+            }
+            self.head = (pos + 1) % TAPS;
             return true;
         }
         self.ended = true;
-        last.fill(0.0);
+        for c in 0..ch {
+            let base = c * stride;
+            self.buf[base + pos] = 0.0;
+            self.buf[base + pos + TAPS] = 0.0;
+        }
+        self.head = (pos + 1) % TAPS;
         if self.tail == 0 {
             return false;
         }
@@ -149,14 +168,19 @@ impl Resampler {
         let pos = self.t * PHASES as f64;
         let p = (pos as usize).min(PHASES - 1);
         let f = (pos - p as f64) as f32;
-        let (a, b) = (&self.table[p * TAPS..(p + 1) * TAPS], &self.table[(p + 1) * TAPS..(p + 2) * TAPS]);
+        let a = &self.table[p * TAPS..(p + 1) * TAPS];
+        let b = &self.table[(p + 1) * TAPS..(p + 2) * TAPS];
+        let stride = TAPS * 2;
+        let head = self.head;
         for (c, o) in out.iter_mut().enumerate().take(ch) {
-            let mut acc = 0.0f32;
+            let x = &self.buf[c * stride + head..c * stride + head + TAPS];
+            let (mut acc_a, mut acc_b) = (0.0f32, 0.0f32);
             for k in 0..TAPS {
-                let w = a[k] + (b[k] - a[k]) * f;
-                acc += w * self.buf[k * ch + c];
+                let s = x[k];
+                acc_a += a[k] * s;
+                acc_b += b[k] * s;
             }
-            *o = acc;
+            *o = acc_a + (acc_b - acc_a) * f;
         }
         self.t += self.step;
         true

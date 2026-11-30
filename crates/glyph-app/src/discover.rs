@@ -86,15 +86,28 @@ pub fn setup(core: &Arc<Core>) {
     let probe_core = core.clone();
     crate::rt::spawn(async move {
         loop {
-            tokio::time::sleep(Duration::from_secs(1)).await;
-            let Some(b) = probe_core.backend() else { continue };
+            let Some(b) = probe_core.backend() else {
+                tokio::time::sleep(Duration::from_secs(5)).await;
+                continue;
+            };
             let ptr = Arc::as_ptr(&b) as usize;
-            let Some(d) = probe_core.discover() else { continue };
-            if d.g().radio_ok.is_some_and(|(_, at, p)| p == ptr && at.elapsed() < RADIO_PROBE_TTL) {
+            let Some(d) = probe_core.discover() else {
+                tokio::time::sleep(Duration::from_secs(5)).await;
+                continue;
+            };
+            let wait = {
+                let g = d.g();
+                g.radio_ok
+                    .filter(|&(_, _, p)| p == ptr)
+                    .map(|(_, at, _)| RADIO_PROBE_TTL.saturating_sub(at.elapsed()))
+            };
+            if let Some(rem) = wait.filter(|r| !r.is_zero()) {
+                tokio::time::sleep(rem.max(Duration::from_secs(5))).await;
                 continue;
             }
             let ok = b.radio_available().await.unwrap_or(false);
             d.g().radio_ok = Some((ok, Instant::now(), ptr));
+            tokio::time::sleep(RADIO_PROBE_TTL).await;
         }
     });
     let (playing_from, activity_recorded) = {
@@ -1151,6 +1164,7 @@ fn months_json(months: Vec<(String, u64)>) -> Vec<Value> {
 }
 
 pub fn stats_summary(core: C, range: String) -> Value {
+    flush_stats(core);
     let r = match range.as_str() {
         "last_month" => Range::LastMonth,
         "year" => Range::Year,
@@ -1172,6 +1186,7 @@ pub fn stats_summary(core: C, range: String) -> Value {
 }
 
 pub fn stats_recap(core: C, year: String) -> Value {
+    flush_stats(core);
     let st = core.st();
     let s = st.library.stats.year(&year);
     let months: Vec<(String, u64)> = st.library.stats.by_month().into_iter().filter(|(m, _)| m.starts_with(year.as_str())).collect();
@@ -1197,13 +1212,25 @@ pub fn on_stats_toggle(core: &Arc<Core>, on: bool) {
     }
 }
 
-/// Time counted so far is written now (an output change, signing out).
-pub fn flush_stats(core: &Arc<Core>) {
+/// Time counted so far is written now (an output change, signing out,
+/// backgrounding or opening stats).
+pub fn flush_stats(core: &Core) {
     let Some(d) = core.discover() else { return };
     let pending = d.g().stats_pending.take();
     if let Some((t, ms)) = pending {
         add_time(core, &t, ms);
     }
+}
+
+/// True while a sleep timer is within its final fade window (plus a small lead
+/// margin) so the pump keeps 100 ms ticks for smooth volume ramping even when
+/// the UI is hidden.
+pub fn sleep_fading(core: &Core) -> bool {
+    let Some(d) = core.discover() else { return false };
+    matches!(
+        d.g().sleep,
+        Some(Sleep::At(until)) if until.saturating_duration_since(Instant::now()) < FADE + Duration::from_secs(5)
+    )
 }
 
 /// Signing out: what was counted belongs to the old library.
@@ -1542,16 +1569,17 @@ pub fn on_track_started(core: &Arc<Core>, _track: &Track) {
     prefetch_radio(core, &d);
 }
 
-fn add_time(core: &Arc<Core>, t: &Track, ms: u64) {
+fn add_time(core: &Core, t: &Track, ms: u64) {
     if ms == 0 {
         return;
     }
     core.st().library.stats.add_time(t, ms, When::now());
-    core.library_changed();
+    core.activity_changed();
 }
 
-/// Hook: call every pump tick (100 ms). Counts listening time and plays for
-/// the statistics and runs the sleep timer with its fade-out.
+/// Hook: call every pump tick (100 ms in foreground, slower in background).
+/// Counts listening time and plays for the statistics and runs the sleep timer
+/// with its fade-out.
 pub fn on_tick(core: &Arc<Core>) {
     let Some(d) = core.discover() else { return };
     let ps = core.player_state();
@@ -1566,6 +1594,11 @@ pub fn on_tick(core: &Arc<Core>) {
 
 fn tick_stats(core: &Arc<Core>, d: &Discover, ps: Option<&glyph_audio::PlayerState>, cur: Option<&Track>, playing: bool, on: bool) {
     let now = Instant::now();
+    let flush_every = if core.is_ui_hidden() {
+        Duration::from_secs(120)
+    } else {
+        Duration::from_secs(60)
+    };
     let mut flush: Vec<(Track, u64)> = Vec::new();
     let mut listen: Option<Track> = None;
     {
@@ -1574,8 +1607,9 @@ fn tick_stats(core: &Arc<Core>, d: &Discover, ps: Option<&glyph_audio::PlayerSta
         if !on {
             g.stats_pending = None;
         } else if let (true, Some(cur), Some(last)) = (playing, cur, last) {
-            // Long gaps (sleep, a stalled frame) are not listening.
-            let dt = now.duration_since(last).min(Duration::from_millis(500)).as_millis() as u64;
+            // Long gaps (sleep, a stalled frame) are not listening; cap accommodates
+            // 500 ms background pump ticks without undercounting.
+            let dt = now.duration_since(last).min(Duration::from_millis(1500)).as_millis() as u64;
             let key = track_key(cur);
             match &mut g.stats_pending {
                 Some((t, ms)) if track_key(t) == key => *ms += dt,
@@ -1585,7 +1619,7 @@ fn tick_stats(core: &Arc<Core>, d: &Discover, ps: Option<&glyph_audio::PlayerSta
                 }
             }
         }
-        if on && g.stats_flushed.elapsed() > Duration::from_secs(15) {
+        if on && g.stats_pending.is_some() && (!playing || g.stats_flushed.elapsed() > flush_every) {
             g.stats_flushed = now;
             flush.extend(g.stats_pending.take());
         }

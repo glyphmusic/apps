@@ -29,7 +29,7 @@
   import { tip } from "../ui.svelte";
   import { sui } from "./settings.svelte";
   import { pluginConflicts } from "./plugins-state.svelte";
-  import { pl, loadPlugins, refreshCatalog, pluginUpdates, installPlugin, uninstallPlugin, setEnabled, reloadPlugins, showPlugin, themeId, findInstalled, newer, isHeld, atVersion } from "./plugins-state.svelte";
+  import { pl, loadPlugins, refreshCatalog, pluginUpdates, installPlugin, uninstallPlugin, setEnabled, reloadPlugins, showPlugin, themeId, findInstalled, newer, isHeld, atVersion, installZipFile, pickPluginZip } from "./plugins-state.svelte";
   import { setTab } from "./settings.svelte";
   import { isMobile, openUrl } from "./util";
   import type { PluginListing, PluginInstalled } from "./types";
@@ -95,7 +95,46 @@
   const ownInstalled = $derived(ownPlugin ? pl.installed.find((p) => p.id === ownPlugin.id) : undefined);
   const ownSections = $derived(ownPlugin ? pl.ui.sections.filter((s) => s.plugin === ownPlugin.id && s.page === "own") : []);
   const by = $derived(ownInstalled?.author.trim() ? ownInstalled.author : t("plugins.warn.someone"));
+
+  // A plugin .zip dragged onto this page installs it (own plugins, no GitHub).
+  let dragDepth = 0;
+  let dropping = $state(false);
+  const hasFiles = (e: DragEvent) => !!e.dataTransfer?.types?.includes("Files");
+  function dragEnter(e: DragEvent) {
+    if (!hasFiles(e) || e.defaultPrevented) return;
+    dragDepth++;
+    dropping = true;
+  }
+  function dragOver(e: DragEvent) {
+    if (!dropping || e.defaultPrevented) return;
+    e.preventDefault();
+    if (e.dataTransfer) e.dataTransfer.dropEffect = "copy";
+  }
+  function dragLeave(e: DragEvent) {
+    if (!dropping) return;
+    dragDepth = Math.max(0, dragDepth - 1);
+    if (!dragDepth || !e.relatedTarget) { dragDepth = 0; dropping = false; }
+  }
+  function dropFile(e: DragEvent) {
+    if (!dropping) return;
+    dragDepth = 0;
+    dropping = false;
+    if (e.defaultPrevented) return;
+    e.preventDefault();
+    const f = e.dataTransfer?.files?.[0];
+    if (f) void installZipFile(f);
+  }
 </script>
+
+<svelte:window ondragenter={dragEnter} ondragover={dragOver} ondragleave={dragLeave} ondrop={dropFile} />
+
+{#if dropping}
+  <div class="dropzone" aria-hidden="true">
+    <Icon name="download" size={22} color="rgba(255,255,255,.8)" />
+    <span class="dt">{t("plugins.zip.drop")}</span>
+    <span class="dd">{t("plugins.zip.drop.desc")}</span>
+  </div>
+{/if}
 
 {#snippet prow(m: PluginListing | PluginInstalled, status: string, installed: boolean)}
   <div class="srow pr">
@@ -122,6 +161,11 @@
         <button class="fbtn" onclick={reloadPlugins}>
           <Icon name="refresh-cw" size={12} color="currentColor" />
           <span>{t("plugins.reload")}</span>
+        </button>
+        <span class="fsep" aria-hidden="true">·</span>
+        <button class="fbtn" onclick={pickPluginZip} disabled={pl.zipBusy} use:tip={{ label: t("plugins.zip.pick.desc"), wrap: true }}>
+          <Icon name="source-archive" size={12} color="currentColor" />
+          <span>{t("plugins.zip.pick")}</span>
         </button>
       </div>
     {/if}
@@ -307,5 +351,8 @@
   .bt { flex: 1; min-width: 0; font-size: calc(12.5px * var(--k)); line-height: 18px; color: rgba(255, 255, 255, .5); }
   .about { flex: none; font-size: calc(12.5px * var(--k)); color: rgba(255, 255, 255, .6); transition: color .12s; }
   .about:hover { color: #fff; }
+  .dropzone { position: fixed; inset: 12px; z-index: 50; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; border-radius: 14px; border: 1.5px dashed rgba(var(--accent-rgb, 255, 95, 210), .7); background: rgba(10, 10, 12, .82); pointer-events: none; }
+  .dt { font-size: calc(14px * var(--k)); font-weight: 500; color: #fff; }
+  .dd { font-size: calc(12.5px * var(--k)); color: rgba(255, 255, 255, .55); }
   .wn { padding-top: 10px; font-size: calc(12.5px * var(--k)); color: var(--warn); }
 </style>

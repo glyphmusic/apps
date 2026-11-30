@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Glyph</string>
+    <string name="tile_label">Glyph player</string>
+
+    <string name="welcome_body">Control Glyph on your phone or computer.</string>
+    <string name="sign_in">Sign in</string>
+    <string name="code_title">Enter this code in Glyph</string>
+    <string name="code_hint">On your phone or computer: Settings › Account › Devices</string>
+    <string name="code_waiting">Waiting for you</string>
+    <string name="code_loading">Getting a code</string>
+    <string name="open_on_phone">Open on phone</string>
+    <string name="opened_on_phone">Look at your phone</string>
+    <string name="code_expired">This code ran out.</string>
+    <string name="new_code">New code</string>
+    <string name="device_limit">Your account has too many devices. Remove one in Glyph and this watch signs in by itself.</string>
+
+    <string name="devices">Devices</string>
+    <string name="no_devices_title">Nothing to control</string>
+    <string name="no_devices_body">Open Glyph on your phone or computer, signed in with the same account.</string>
+    <string name="state_ready">Ready</string>
+    <string name="state_paused">Paused</string>
+    <string name="state_offline">Offline</string>
+    <string name="state_busy">In a Jam</string>
+    <string name="nothing_playing">Nothing playing</string>
+    <string name="nothing_playing_body">Start a song on this device, then control it here.</string>
+    <string name="device_gone">This device is offline right now.</string>
+
+    <string name="play">Play</string>
+    <string name="pause">Pause</string>
+    <string name="next">Next song</string>
+    <string name="previous">Previous song</string>
+    <string name="volume">Volume</string>
+    <string name="volume_down">Quieter</string>
+    <string name="volume_up">Louder</string>
+    <string name="volume_hint">Turn the bezel or crown</string>
+
+    <string name="settings">Settings</string>
+    <string name="signed_in_as">\@%1$s</string>
+    <string name="account">Account</string>
+    <string name="sign_out">Sign out</string>
+    <string name="sign_out_ask">Sign out this watch?</string>
+    <string name="sign_out_body">You can sign in again with a new code.</string>
+    <string name="yes">Sign out</string>
+    <string name="no">Cancel</string>
+    <string name="version">Version %1$s</string>
+    <string name="about">About</string>
+
+    <string name="error_offline">No connection to Glyph. Check Wi-Fi or Bluetooth on your watch.</string>
+    <string name="error_generic">Something went wrong.</string>
+    <string name="error_signed_out">This watch was signed out.</string>
+    <string name="error_unavailable">This device can\'t take commands right now.</string>
+    <string name="error_rate_limited">Too many tries. Wait a moment.</string>
+    <string name="try_again">Try again</string>
+    <string name="details">Details</string>
+
+    <string name="tile_sign_in">Open Glyph to sign in</string>
+    <string name="tile_pick">Open Glyph to pick a device</string>
+</resources>

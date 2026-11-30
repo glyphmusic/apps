@@ -131,6 +131,10 @@ public class MainActivity extends AppCompatActivity {
     /** The file chosen in gpuiPickFile (a copy in the cache), or null. */
     private static native void nativeFilePicked(String path);
 
+    /** Started activities (MainActivity / ShareActivity) on the main thread; pauseTimers only when 0. */
+    private static int visibleActivities;
+    private static boolean webTimersPaused;
+    private boolean countedVisible;
     private volatile boolean activityPaused;
     /** The page has been in the background (onStop): check it is still alive on return. */
     private boolean checkOnResume;
@@ -480,6 +484,10 @@ public class MainActivity extends AppCompatActivity {
         });
 
         webView = view;
+        if (webTimersPaused && visibleActivities > 0) {
+            view.resumeTimers();
+            webTimersPaused = false;
+        }
         setContentView(view);
         ViewCompat.requestApplyInsets(view);
         loadAppPage();
@@ -1164,12 +1172,29 @@ public class MainActivity extends AppCompatActivity {
         closeSheetNow("");
     }
 
+    @Override
+    protected void onStart() {
+        super.onStart();
+        if (!countedVisible) {
+            countedVisible = true;
+            visibleActivities++;
+        }
+        if (webTimersPaused && webView != null) {
+            webView.resumeTimers();
+            webTimersPaused = false;
+        }
+    }
+
     /** Back from the permission screen: go on with the update once allowed. */
     @Override
     protected void onResume() {
         activityPaused = false;
         super.onResume();
         if (webView != null) {
+            if (webTimersPaused) {
+                webView.resumeTimers();
+                webTimersPaused = false;
+            }
             webView.onResume();
             // Hand over what waited while the app was in the background.
             if (pageReady) {
@@ -1211,7 +1236,13 @@ public class MainActivity extends AppCompatActivity {
     @Override
     protected void onStop() {
         activityPaused = true;
-        nativePaused();
+        if (countedVisible) {
+            countedVisible = false;
+            visibleActivities = Math.max(0, visibleActivities - 1);
+        }
+        if (visibleActivities == 0) {
+            nativePaused();
+        }
         if (isSheet() && !isChangingConfigurations()) {
             // The sheet belongs to the moment of sharing: once it is out of
             // sight it is done.
@@ -1220,6 +1251,12 @@ public class MainActivity extends AppCompatActivity {
         checkOnResume = true;
         if (webView != null) {
             webView.onPause();
+            if (visibleActivities == 0 && !webTimersPaused) {
+                // onPause alone does not suspend JS setTimeout/setInterval loops
+                // (Glow canvas, clock, ink polling) in Android WebView.
+                webView.pauseTimers();
+                webTimersPaused = true;
+            }
         }
         super.onStop();
         if (pendingAlias != null) {
@@ -1230,6 +1267,13 @@ public class MainActivity extends AppCompatActivity {
 
     @Override
     protected void onDestroy() {
+        if (countedVisible) {
+            countedVisible = false;
+            visibleActivities = Math.max(0, visibleActivities - 1);
+            if (visibleActivities == 0) {
+                nativePaused();
+            }
+        }
         themeHandler.removeCallbacksAndMessages(null);
         if (connectivity != null && networkCallback != null) {
             try {

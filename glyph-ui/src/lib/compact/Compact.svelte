@@ -27,6 +27,7 @@
   import Drawer from "./Drawer.svelte";
   import PhoneLibrary from "./PhoneLibrary.svelte";
   import PhoneListView from "./PhoneListView.svelte";
+  import PhoneSectionView from "./PhoneSectionView.svelte";
   import PhoneSearch from "./PhoneSearch.svelte";
   import NowPlayingSheet from "./NowPlayingSheet.svelte";
   import LyricsView from "./LyricsView.svelte";
@@ -75,8 +76,15 @@
   function closeLibSearch() { phone.libSearch = false; phone.libQuery = ""; }
   // Leaving the library closes its search.
   $effect(() => { if (app.view !== "library") untrack(() => { if (phone.libSearch) closeLibSearch(); }); });
+  // Phone turned sideways: a side rail (tabs + mini player) on the left and
+  // the page on the right, like a tablet, instead of bars at the bottom.
+  let winW = $state(innerWidth);
+  let winH = $state(innerHeight);
+  const side = $derived(winW > winH && winW >= 560);
+  $effect(() => { if (side) phone.bottomH = 0; });
   const tabView = $derived(app.view === "home" || app.view === "search" || app.view === "library");
   const ownList = $derived(app.view === "list");
+  const ownSection = $derived(app.view === "section" && !!app.section);
   let mainEl: HTMLElement | undefined = $state();
   let barEl: HTMLElement | undefined = $state();
   let scrollTop = $state(0);
@@ -107,7 +115,7 @@
       ? clamp01(effTop / 24)
       : app.view === "profile"
         ? clamp01(top / 32)
-        : app.view === "artist" || ownList
+        : app.view === "artist" || ownList || ownSection
           ? (titleEl ? clamp01((cutoff + 36 - titleEl.getBoundingClientRect().top) / 48) : clamp01((effTop - 180) / 48))
           : clamp01(top / 24);
     titleK = titleEl ? clamp01((cutoff - titleEl.getBoundingClientRect().bottom) / 24) : clamp01((effTop - 20) / 36);
@@ -242,14 +250,26 @@
   {/if}
 {/snippet}
 
+<svelte:window bind:innerWidth={winW} bind:innerHeight={winH} />
+
 <div
   class="phone"
+  class:side
   data-skin
   class:under={phone.npOpen || hideShell}
   class:fading={hideShell || !phone.npOpen || phone.npPull === 0}
   style:opacity={hideShell ? 0 : phone.npOpen ? Math.min(1, phone.npPull / 140) : 1}
 >
-  {#if app.view !== "artist" && app.view !== "profile" && !ownList}
+  {#if side}
+    <aside class="rail" data-part="side-rail">
+      <TabBar vertical />
+      <span class="rsp"></span>
+      {#if app.player.current}<MiniBar stacked />{/if}
+      <div class="roff"><OfflineBar phone /></div>
+    </aside>
+  {/if}
+  <div class="pane">
+  {#if app.view !== "artist" && app.view !== "profile" && !ownList && !ownSection}
   <div class="top" style:background="rgba(10, 10, 10, {topK})">
   {#if app.view === "home"}
     <Header title={t("home.greeting")}>
@@ -323,18 +343,22 @@
       <div in:fade={{ duration: 180 }}>
         {#if app.view === "library"}<PhoneLibrary />
         {:else if ownList}<PhoneListView />
+        {:else if ownSection}<PhoneSectionView />
         {:else if app.view === "search" && !app.searchQuery.trim()}<div class="pad"><PhoneSearch part="recent" /></div>
         {:else}<div class="desk"><Page /></div>{/if}
       </div>
     {/key}
     <div class="tail" class:with-mini={!!app.player.current}></div>
   </main>
+  </div>
 
+  {#if !side}
   <div class="bottom" class:has-mini={!!app.player.current} bind:offsetHeight={phone.bottomH}>
     {#if app.player.current}<MiniBar />{/if}
     <TabBar />
     <div class="offrow"><OfflineBar phone /></div>
   </div>
+  {/if}
 </div>
 
 {#if (phone.npOpen || phone.npRise > 0) && app.player.current}<NowPlayingSheet />{/if}
@@ -350,6 +374,14 @@
   /* Pages run up under the status bar: the top bar holds the status-bar space
      and takes its colour, artist photos and list covers start at the very top. */
   .phone { position: relative; z-index: 1; height: 100%; display: flex; flex-direction: column; }
+  .pane { position: relative; flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+  /* Sideways: rail on the left, page on the right; nothing sits over the page bottom. */
+  .phone.side { flex-direction: row; }
+  .rail { flex: none; width: clamp(240px, 33vw, 320px); height: 100%; display: flex; flex-direction: column; gap: 10px; padding: calc(10px + var(--safe-top, env(safe-area-inset-top))) 10px calc(10px + var(--safe-bottom, env(safe-area-inset-bottom))) calc(10px + var(--safe-left, env(safe-area-inset-left))); background: rgba(10, 10, 10, .72); border-right: 1px solid rgba(255, 255, 255, .06); }
+  .rsp { flex: 1; min-height: 0; }
+  .roff:empty { display: none; }
+  .side .pane { padding-right: var(--safe-right, env(safe-area-inset-right)); }
+  .side .tail, .side .tail.with-mini { height: calc(24px + var(--safe-bottom, env(safe-area-inset-bottom))); }
   .top { flex: none; position: relative; z-index: 6; padding-top: var(--safe-top, env(safe-area-inset-top)); }
   /* Library search: the button (right of the header) grows into a bar up to the profile picture (16 + 40 + 12 px). */
   .lhd { position: relative; }

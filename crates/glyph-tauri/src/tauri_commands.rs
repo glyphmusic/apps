@@ -1204,6 +1204,16 @@ pub fn plugins_folder() -> Res {
 }
 
 #[tauri::command(rename_all = "snake_case")]
+pub async fn plugin_check_zip(data: String) -> Res<Value> {
+    glyph_app::rt::spawn_blocking(move || plugins::plugin_check_zip(data)).await.map_err(|e| e.to_string())?
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub async fn plugin_install_zip(core: C<'_>, data: String) -> Res<Value> {
+    plugins::plugin_install_zip(&core, data).await
+}
+
+#[tauri::command(rename_all = "snake_case")]
 pub fn backgrounds_list(core: C<'_>) -> Value {
     glyph_app::backgrounds::backgrounds_list(&core)
 }

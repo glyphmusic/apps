@@ -10,7 +10,7 @@ use glyph_core::plugins::{self, Catalog, Installed, Invalid, Listing, SettingIte
 use serde_json::{json, Map, Value};
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 type Res<T = ()> = Result<T, String>;
 type C<'a> = &'a Arc<Core>;
@@ -142,9 +142,22 @@ pub fn setup(core: &Arc<Core>) {
             load(&core, &st);
             sync_code(&core, &st);
             crate::theme_icon::sync_host_icon(&core);
+            let mut last_zip = Instant::now();
             loop {
-                std::thread::sleep(Duration::from_millis(100));
-                poll(&core, &st);
+                let has_running = !st.lock().running.is_empty();
+                let hidden = core.is_ui_hidden();
+                let delay = match (has_running, hidden) {
+                    (true, false) => Duration::from_millis(250),
+                    (true, true) => Duration::from_millis(1000),
+                    (false, false) => Duration::from_secs(2),
+                    (false, true) => Duration::from_secs(5),
+                };
+                let first = st.rx.recv_timeout(delay).ok();
+                poll(&core, &st, first);
+                if !hidden && last_zip.elapsed() >= Duration::from_secs(2) {
+                    last_zip = Instant::now();
+                    watch_zips(&core);
+                }
             }
         })
         .expect("spawn plugins thread");
@@ -750,6 +763,110 @@ pub fn plugins_reload(core: C<'_>) {
     crate::theme_icon::sync_host_icon(core);
 }
 
+// ---- own plugins (.zip) ----
+
+/// A packed plugin from base64 text (the UI and AI assistants send it so).
+fn zip_from_base64(data: &str) -> Res<plugins::Package> {
+    plugins::read_zip_base64(data).map_err(|e| format!("{e:#}"))
+}
+
+/// What Glyph tells about a checked package (for the UI and assistants).
+pub fn report_json(r: &plugins::Report) -> Value {
+    serde_json::to_value(r).unwrap_or(Value::Null)
+}
+
+/// Checks a packed plugin without installing it.
+pub fn plugin_check_zip(data: String) -> Res<Value> {
+    let pkg = zip_from_base64(&data)?;
+    pkg.check().map(|r| report_json(&r)).map_err(|e| format!("{e:#}"))
+}
+
+/// Installs a packed plugin the user picked or dropped in Settings > Plugins.
+pub async fn plugin_install_zip(core: C<'_>, data: String) -> Res<Value> {
+    let pkg = crate::rt::spawn_blocking(move || zip_from_base64(&data)).await.map_err(|e| e.to_string())??;
+    install_package(core, pkg, true).await
+}
+
+/// Installs an own plugin (from a .zip or loose files) and turns it on,
+/// except code when `code_on` is false: then it waits, off, for the user.
+pub async fn install_package(core: C<'_>, pkg: plugins::Package, code_on: bool) -> Res<Value> {
+    let st = need_plugins(core)?;
+    let id = pkg.manifest.id.clone();
+    // A running copy stops before its folder is replaced.
+    st.lock().running.remove(&id);
+    let report = crate::rt::spawn_blocking(move || pkg.install().map(|(_, r)| r).map_err(|e| format!("{e:#}"))).await.map_err(|e| e.to_string())??;
+    let on = !report.code || code_on;
+    {
+        let mut s = core.st();
+        s.config.plugins.disabled.retain(|d| *d != id);
+        if !on {
+            s.config.plugins.disabled.push(id.clone());
+        }
+    }
+    core.config_changed();
+    load(core, &st);
+    sync_code(core, &st);
+    crate::theme_icon::sync_host_icon(core);
+    let mut v = report_json(&report);
+    v["enabled"] = json!(on);
+    Ok(v)
+}
+
+/// .zip files seen in the plugins folder: size when last looked, and
+/// whether installing it failed (then it waits until the file changes).
+fn zip_seen() -> MutexGuard<'static, HashMap<std::path::PathBuf, (u64, std::time::SystemTime, bool)>> {
+    static S: OnceLock<Mutex<HashMap<std::path::PathBuf, (u64, std::time::SystemTime, bool)>>> = OnceLock::new();
+    S.get_or_init(Default::default).lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// A .zip put into the plugins folder is installed (once it stopped
+/// growing), then removed. One that fails stays and is said once.
+fn watch_zips(core: &Arc<Core>) {
+    let zips = plugins::dropped_zips();
+    let mut seen = zip_seen();
+    seen.retain(|p, _| zips.contains(p));
+    let mut ready = Vec::new();
+    for p in zips {
+        let Ok(meta) = std::fs::metadata(&p) else { continue };
+        let stamp = (meta.len(), meta.modified().unwrap_or(std::time::UNIX_EPOCH));
+        match seen.get(&p) {
+            // Same as last look: still copying stopped. Not again after a failure.
+            Some(&(len, at, failed)) if (len, at) == stamp => {
+                if !failed {
+                    ready.push(p.clone());
+                }
+            }
+            _ => {
+                seen.insert(p.clone(), (stamp.0, stamp.1, false));
+            }
+        }
+    }
+    drop(seen);
+    for p in ready {
+        let file = p.file_name().and_then(|n| n.to_str()).unwrap_or("").to_string();
+        let res = std::fs::read(&p)
+            .map_err(|e| e.to_string())
+            .and_then(|b| plugins::read_zip(&b).map_err(|e| format!("{e:#}")))
+            .and_then(|pkg| crate::rt::block_on(install_package(core, pkg, true)));
+        match res {
+            Ok(r) => {
+                let _ = std::fs::remove_file(&p);
+                zip_seen().remove(&p);
+                let name = r["name"].as_str().unwrap_or(&file).to_string();
+                tracing::info!(file = %file, "installed a plugin from the plugins folder");
+                core.emit("plugin_ui", json!({ "kind": "changed", "what": "own", "name": name }));
+            }
+            Err(e) => {
+                tracing::warn!(file = %file, "plugin .zip in the plugins folder: {e}");
+                if let Some(s) = zip_seen().get_mut(&p) {
+                    s.2 = true;
+                }
+                core.emit("plugin_ui", json!({ "kind": "zip_failed", "name": file, "error": e }));
+            }
+        }
+    }
+}
+
 /// Creates the plugins folder and shows it.
 pub fn plugins_folder() -> Res {
     let dir = plugins::plugins_dir();
@@ -901,13 +1018,17 @@ fn merge(base: &Value, patch: &Value) -> Value {
     }
 }
 
-/// Answers calls that arrived and tells plugins what changed (10 times a second).
-fn poll(core: &Arc<Core>, st: &Arc<PluginState>) {
+/// Answers calls that arrived and tells plugins what changed.
+fn poll(core: &Arc<Core>, st: &Arc<PluginState>, first: Option<HostCall>) {
     let url = core.st().config.effective_server_url().to_string();
     if st.lock().server_url != url {
         sync_code(core, st);
     }
-    let calls: Vec<HostCall> = st.rx.try_iter().take(32).collect();
+    let mut calls: Vec<HostCall> = Vec::new();
+    if let Some(c) = first {
+        calls.push(c);
+    }
+    calls.extend(st.rx.try_iter().take(32 - calls.len()));
     for c in calls {
         call(core, st, c);
     }

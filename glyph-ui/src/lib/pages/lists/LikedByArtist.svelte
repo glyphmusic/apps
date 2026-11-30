@@ -110,7 +110,7 @@
 
 <div class="lba" class:narrow bind:clientWidth={lbaW}>
   <header class="hero">
-    <div class="hero-bg" aria-hidden="true"></div>
+    {#if app.config.ui.list_glow !== false}<div class="hero-bg" data-part="list-glow" aria-hidden="true"></div>{/if}
     <div class="info">
       <span class="kind" use:ink>{t("library.liked")}</span>
       <h1 class="title" style:font-size={heroTitleSize}>

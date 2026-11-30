@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.14.6 - 2026-11-30
+
+### Added
+
+- **Glyph for Wear OS**: a new Wear OS 3+ watch app (`glyph-0.14.6-wearos.apk`) to control Glyph on your phone or computer over Wi-Fi, LTE or Bluetooth, with device selection, bezel/crown volume control and a watch-face Tile.
+- **Install local plugins from `.zip`**: drag a `.zip` onto Settings › Plugins, use **Install from .zip** (also on phones), or drop it into the plugins folder to install and update your own plugins locally.
+- **AI assistants can build & install plugins**: with plugin access allowed, AI assistants can validate (`check_own_plugin`) and install (`install_own_plugin`) custom local themes and plugins directly.
+- **Color at the top of lists**: optional cover-tinted colour wash at the top of playlists, albums and mixes (toggleable in Settings › Appearance and themeable via `[data-part="list-glow"]`).
+- **Mobile layout for mixes & sections**: Daily Mixes, theme mixes and Home "Show all" sections on phones now open in a dedicated mobile layout with a shrinking mosaic cover.
+
+### Changed
+
+- **Lower battery & background usage**: releases Android's idle audio stream and wakelock while paused, slows background timers and LAN discovery when in the background, saves incremental listening stats without rewriting the whole library, and wakes auto-download watchers on demand.
+
 ## 0.14.5 - 2026-11-29
 
 ### Added

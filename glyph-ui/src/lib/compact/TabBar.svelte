@@ -6,6 +6,8 @@
   import { t } from "../i18n.svelte";
   import { press } from "../ui.svelte";
   import { arrange, layout } from "../layout.svelte";
+  // vertical: the side rail of the landscape phone layout (big icon + label per row).
+  let { vertical = false }: { vertical?: boolean } = $props();
   const ALL = {
     home: { view: "home" as View, icon: "house", label: "nav.home" },
     search: { view: "search" as View, icon: "search", label: "nav.search" },
@@ -16,11 +18,11 @@
   function go(v: View) { app.settingsOpen = false; if (app.view === v) { document.getElementById("main-scroll")?.scrollTo({ top: 0, behavior: "smooth" }); return; } app.navigate(v); }
 </script>
 
-<nav class="tabs" data-no-longpress data-part="tab-bar">
+<nav class="tabs" class:vertical data-no-longpress data-part="tab-bar">
   {#each tabs as tb}
     {@const on = app.view === tb.view && !app.settingsOpen}
     <button class="tab" class:on use:press onclick={() => go(tb.view)}>
-      <span class="ic"><Icon name={tb.icon} size={22} /></span>
+      <span class="ic"><Icon name={tb.icon} size={vertical ? 26 : 22} /></span>
       <span>{t(tb.label)}</span>
     </button>
   {/each}
@@ -33,5 +35,9 @@
   .tab:active { transform: scale(.92); }
   .tab .ic { display: grid; place-items: center; }
   .tab:global(.pressing) .ic { animation: tab-bounce .3s cubic-bezier(.34, 1.56, .64, 1); }
+  .tabs.vertical { flex-direction: column; align-items: stretch; height: auto; gap: 2px; }
+  .vertical .tab { flex: none; height: 52px; flex-direction: row; justify-content: flex-start; gap: 16px; padding: 0 14px; border-radius: 10px; font-size: calc(16px * var(--k)); font-weight: 500; }
+  .vertical .tab:active { transform: scale(.97); background: rgba(255, 255, 255, .06); }
+  .vertical .tab.on { font-weight: 600; }
   @keyframes tab-bounce { 0% { transform: scale(.82); } 50% { transform: scale(1.16); } 100% { transform: scale(1); } }
 </style>

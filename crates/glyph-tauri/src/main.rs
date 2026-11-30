@@ -335,6 +335,8 @@ fn main() {
             tauri_commands::plugin_uninstall,
             tauri_commands::plugins_catalog,
             tauri_commands::plugins_folder,
+            tauri_commands::plugin_check_zip,
+            tauri_commands::plugin_install_zip,
             tauri_commands::plugins_reload,
             tauri_commands::plugins_state,
             tauri_commands::backgrounds_list,

@@ -8,7 +8,7 @@ use glyph_protocol::Track;
 use std::ffi::c_void;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// What the shell shows.
 pub struct NowPlaying<'a> {
@@ -49,6 +49,7 @@ struct Shown {
     playing: bool,
     buffering: bool,
     position: Duration,
+    sent_at: Option<Instant>,
     cover: Option<PathBuf>,
     liked: bool,
     remote_volume: Option<u8>,
@@ -78,14 +79,33 @@ impl MediaKeys {
     /// Keep background playback alive while loading without claiming audio is playing.
     pub fn set_playback_state(&self, track: Option<&Track>, playing: bool, buffering: bool, position: Duration) {
         let mut shown = self.shown.lock().unwrap();
-        if shown.track.as_ref() == track && shown.playing == playing
-            && shown.buffering == buffering && shown.position.as_secs() / 5 == position.as_secs() / 5 {
-            return;
+        let now = Instant::now();
+        let same_core = shown.track.as_ref() == track
+            && shown.playing == playing
+            && shown.buffering == buffering;
+        if same_core {
+            if let Some(at) = shown.sent_at {
+                if playing && !buffering {
+                    // Android/iOS media sessions extrapolate the seekbar at 1.0x speed:
+                    // only resync on seeks/drifts (> 1.5 s) or once per minute instead of
+                    // waking SystemUI via Binder IPC every 5 s.
+                    let elapsed = now.saturating_duration_since(at);
+                    let expected = shown.position + elapsed;
+                    if position.abs_diff(expected) < Duration::from_millis(1500)
+                        && elapsed < Duration::from_secs(60)
+                    {
+                        return;
+                    }
+                } else if position.abs_diff(shown.position) < Duration::from_secs(1) {
+                    return;
+                }
+            }
         }
         shown.track = track.cloned();
         shown.playing = playing;
         shown.buffering = buffering;
         shown.position = position;
+        shown.sent_at = Some(now);
         send(&shown);
     }
 
@@ -98,6 +118,7 @@ impl MediaKeys {
         shown.cover = cover.map(Path::to_path_buf);
         shown.liked = liked;
         if shown.track.is_some() {
+            shown.sent_at = Some(Instant::now());
             send(&shown);
         }
     }
@@ -109,6 +130,7 @@ impl MediaKeys {
             return;
         }
         shown.remote_volume = volume;
+        shown.sent_at = Some(Instant::now());
         send(&shown);
     }
 }
@@ -144,6 +166,23 @@ mod tests {
         keys.set_playback_state(None, true, false, Duration::from_millis(200));
         keys.set_playback_state(None, false, false, Duration::from_millis(200));
         assert_eq!(*states.lock().unwrap(), [(false, true), (true, false), (false, false)]);
+        *SINK.lock().unwrap() = None;
+    }
+
+    #[test]
+    fn steady_playback_suppresses_redundant_ipc_but_seeks_publish_immediately() {
+        let positions = std::sync::Arc::new(Mutex::new(Vec::new()));
+        let captured = positions.clone();
+        set_now_playing_sink(Box::new(move |now| {
+            captured.lock().unwrap().push(now.position);
+        }));
+        let keys = MediaKeys::new(None).unwrap();
+        keys.set_playback_state(None, true, false, Duration::from_secs(10));
+        // Small drift under 1.5 s while playing does not emit another IPC update.
+        keys.set_playback_state(None, true, false, Duration::from_millis(10_500));
+        // A user seek (> 1.5 s jump) publishes immediately.
+        keys.set_playback_state(None, true, false, Duration::from_secs(42));
+        assert_eq!(*positions.lock().unwrap(), [Duration::from_secs(10), Duration::from_secs(42)]);
         *SINK.lock().unwrap() = None;
     }
 }

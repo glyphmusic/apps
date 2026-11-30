@@ -99,16 +99,27 @@ pub fn start(core: &Arc<Core>) {
             let mut last = String::new();
             let mut access = AccessSync::default();
             loop {
-                let fp = {
+                let (enabled, fp) = {
                     let m = c.st().config.mcp.clone();
-                    format!("{}|{:?}|{}|{}|{}|{}", m.enabled, m.mode, m.port, m.token, signed_in(&c), c.backend().is_some())
+                    let en = m.enabled;
+                    (en, format!("{}|{:?}|{}|{}|{}|{}", en, m.mode, m.port, m.token, signed_in(&c), c.backend().is_some()))
                 };
                 if fp != last {
                     last = fp;
                     sync(&c);
                 }
                 sync_access(&c, &mut access).await;
-                tokio::time::sleep(Duration::from_secs(1)).await;
+                let delay = if enabled {
+                    Duration::from_secs(1)
+                } else if c.is_ui_hidden() {
+                    Duration::from_secs(15)
+                } else {
+                    Duration::from_secs(3)
+                };
+                tokio::select! {
+                    _ = tokio::time::sleep(delay) => {}
+                    _ = c.wait_ui_change() => {}
+                }
             }
         });
     });
@@ -1343,6 +1354,46 @@ pub async fn call(core: &Arc<Core>, name: &str, args: &Value) -> Value {
             let setup = l["setup"].as_array().filter(|v| !v.is_empty()).cloned();
             ok(json!({ "installed": id, "name": name, "kind": l["kind"], "theme_applied": applied, "needs_setup": setup }))
         }
+        "check_own_plugin" => match own_package(args).await {
+            Ok(pkg) => match pkg.check() {
+                Ok(r) => ok(json!({ "ok": true, "plugin": crate::plugins::report_json(&r), "next": "install_own_plugin with the same input installs it." })),
+                Err(e) => fail(format!("Not ready to install: {e:#}")),
+            },
+            Err(e) => fail(e),
+        },
+        "install_own_plugin" => {
+            let pkg = match own_package(args).await {
+                Ok(p) => p,
+                Err(e) => return fail(e),
+            };
+            if let Err(e) = pkg.check() {
+                return fail(format!("Not installed: {e:#}"));
+            }
+            let theme = pkg.manifest.theme.is_some();
+            let id = pkg.manifest.id.clone();
+            // Code an assistant brought runs only once the user turned it on.
+            let r = match crate::plugins::install_package(core, pkg, false).await {
+                Ok(r) => r,
+                Err(e) => return fail(format!("Installing \"{id}\" failed: {e}")),
+            };
+            let mut applied = false;
+            if theme && args["apply"].as_bool().unwrap_or(true) {
+                let themes = core.plugins().as_deref().map(crate::plugins::installed_theme_ids).unwrap_or_default();
+                let mut cfg = core.st().config.clone();
+                if apply_settings_patch_with(&mut cfg, &themes, &json!({ "theme": format!("plugin:{id}") })).is_ok()
+                    && crate::commands::commit_config(core, cfg, false).await.is_ok()
+                {
+                    applied = true;
+                }
+            }
+            let name = r["name"].as_str().unwrap_or(&id).to_string();
+            plugins_changed(core, "own", &name);
+            let mut note = "Installed as a local plugin; the user sees it in Glyph: Settings > Plugins.".to_string();
+            if r["enabled"] == false {
+                note.push_str(" It runs code, so it stays off until the user turns it on there.");
+            }
+            ok(json!({ "installed": id, "plugin": r, "theme_applied": applied, "note": note }))
+        }
         "uninstall_plugin" => {
             let Some(id) = args["id"].as_str().map(str::trim).filter(|s| !s.is_empty()) else { return fail("id is missing") };
             let Some(p) = installed_plugin(core, id) else { return fail(format!("\"{id}\" is not installed; use list_plugins.")) };
@@ -1377,6 +1428,42 @@ pub async fn call(core: &Arc<Core>, name: &str, args: &Value) -> Value {
         }
         other => fail(format!("unknown tool {other}")),
     }
+}
+
+/// The own plugin an assistant sends: `zip_base64`, `files` (path -> text,
+/// binary as `base64:<data>`) or `path` of a .zip on this device.
+async fn own_package(args: &Value) -> Result<glyph_core::plugins::Package, String> {
+    if let Some(data) = args["zip_base64"].as_str().filter(|s| !s.trim().is_empty()) {
+        let data = data.to_string();
+        return crate::rt::spawn_blocking(move || glyph_core::plugins::read_zip_base64(&data).map_err(|e| format!("{e:#}")))
+            .await
+            .map_err(|e| e.to_string())?;
+    }
+    if let Some(files) = args["files"].as_object().filter(|m| !m.is_empty()) {
+        let mut out = Vec::new();
+        for (path, v) in files {
+            let Some(text) = v.as_str() else { return Err(format!("files.{path} must be a string")) };
+            out.push((path.clone(), text.to_string()));
+        }
+        return glyph_core::plugins::from_text_files(out).map_err(|e| format!("{e:#}"));
+    }
+    if let Some(path) = args["path"].as_str().map(str::trim).filter(|s| !s.is_empty()) {
+        let p = std::path::PathBuf::from(path);
+        if !p.extension().and_then(|e| e.to_str()).is_some_and(|e| e.eq_ignore_ascii_case("zip")) {
+            return Err("path must name a .zip file".into());
+        }
+        return crate::rt::spawn_blocking(move || {
+            let meta = std::fs::metadata(&p).map_err(|_| format!("no file at {}", p.display()))?;
+            if meta.len() as usize > glyph_core::plugins::MAX_ZIP {
+                return Err(format!("the .zip is larger than {} MB", glyph_core::plugins::MAX_ZIP / (1024 * 1024)));
+            }
+            let bytes = std::fs::read(&p).map_err(|e| format!("{}: {e}", p.display()))?;
+            glyph_core::plugins::read_zip(&bytes).map_err(|e| format!("{e:#}"))
+        })
+        .await
+        .map_err(|e| e.to_string())?;
+    }
+    Err("send the plugin as zip_base64, files or path".into())
 }
 
 /// The parts of a plugin listing an assistant needs.

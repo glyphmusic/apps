@@ -14,7 +14,7 @@ use glyph_protocol::Track;
 use serde::Serialize;
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, RwLock, Weak};
 use std::time::{Duration, Instant};
 
@@ -23,8 +23,10 @@ const RESTART_AFTER: Duration = Duration::from_secs(3);
 
 /// Unplayable songs skipped in a row before Glyph stops and says so.
 const MAX_SKIPS: u32 = 5;
-/// Periodic interval during active playback between position sidecar writes.
-const PLAYBACK_POS_INTERVAL_MS: u64 = 5_000;
+/// Periodic interval during active playback between position sidecar writes
+/// (pauses, track changes, end-of-song and app backgrounding still write at once).
+const PLAYBACK_POS_INTERVAL_MS: u64 = 15_000;
+const PLAYBACK_POS_BG_INTERVAL_MS: u64 = 30_000;
 
 /// Where a song was started from (the open page); the UI says it with `play`.
 #[derive(Debug, Clone, Default, serde::Deserialize)]
@@ -163,14 +165,27 @@ pub struct Core {
     transfer: OnceLock<Arc<crate::transfer::Transfer>>,
     plugins: OnceLock<Arc<crate::plugins::PluginState>>,
     library_dirty: AtomicBool,
+    /// Incremental activity/stats time changed: persisted via lightweight
+    /// `library.activity.json` without rewriting playlists or triggering an
+    /// immediate cloud sync round.
+    activity_dirty: AtomicBool,
+    /// Bumped whenever the library changes so watchers (auto-downloads) wake
+    /// on demand instead of polling every 2 seconds.
+    library_gen: AtomicU64,
+    library_notify: tokio::sync::Notify,
     /// A batched library event is due at this time (`library_changed_soon`).
     library_emit_at: Mutex<Option<Instant>>,
     /// Hash of each part of the library the UI was last sent (`None`: it
     /// has nothing yet, the next event is whole). Held while sending, so
     /// events never overtake each other.
     library_sent: Mutex<Option<HashMap<String, u64>>>,
-    /// The UI is in the background (Android): library events wait.
+    /// The UI is in the background (Android): library events wait and
+    /// background timers slow down.
     ui_hidden: AtomicBool,
+    ui_notify: tokio::sync::Notify,
+    /// Wakes `glyph-pump` immediately on media keys, UI resume, or state events.
+    pump_wake_tx: flume::Sender<()>,
+    pump_wake_rx: flume::Receiver<()>,
     /// A library event waited while the UI was in the background.
     library_unsent: AtomicBool,
     config_dirty: AtomicBool,
@@ -216,6 +231,7 @@ impl Core {
         if let Some(p) = &player {
             p.set_volume(config.player.volume);
         }
+        let (pump_wake_tx, pump_wake_rx) = flume::bounded(4);
         let core = Arc::new_cyclic(|this| Self {
             this: this.clone(),
             host,
@@ -261,9 +277,15 @@ impl Core {
             transfer: OnceLock::new(),
             plugins: OnceLock::new(),
             library_dirty: AtomicBool::new(false),
+            activity_dirty: AtomicBool::new(false),
+            library_gen: AtomicU64::new(1),
+            library_notify: tokio::sync::Notify::new(),
             library_emit_at: Mutex::new(None),
             library_sent: Mutex::new(None),
             ui_hidden: AtomicBool::new(false),
+            ui_notify: tokio::sync::Notify::new(),
+            pump_wake_tx,
+            pump_wake_rx,
             library_unsent: AtomicBool::new(false),
             config_dirty: AtomicBool::new(false),
             playback_dirty: AtomicBool::new(false),
@@ -310,6 +332,7 @@ impl Core {
                     *core.backend.write().unwrap_or_else(|e| e.into_inner()) = Some(Arc::new(b));
                     core.set_backend_state(json!({ "kind": "ready", "mode": mode }));
                     core.on_backend_ready();
+                    core.library_notify.notify_waiters();
                     crate::account::wake_reconnect(&core);
                 }
                 Err(e) => {
@@ -333,13 +356,14 @@ impl Core {
         crate::rt::spawn(async move {
             let mut backoff_secs = 5u64;
             loop {
-                tokio::time::sleep(Duration::from_secs(2)).await;
                 let connecting = core.backend_state.lock().unwrap_or_else(|e| e.into_inner())["kind"] == "connecting";
                 if connecting {
+                    tokio::time::sleep(Duration::from_secs(2)).await;
                     continue;
                 }
                 let Some(b) = core.backend() else {
                     if core.st().config.effective_server_url().trim().is_empty() {
+                        tokio::time::sleep(Duration::from_secs(10)).await;
                         continue;
                     }
                     tokio::time::sleep(Duration::from_secs(backoff_secs)).await;
@@ -360,6 +384,7 @@ impl Core {
                     .is_some_and(|o| o.kind == glyph_core::outage::Kind::Offline);
                 if !server_offline && !outage_offline {
                     backoff_secs = 5;
+                    tokio::time::sleep(Duration::from_secs(10)).await;
                     continue;
                 }
                 tokio::time::sleep(Duration::from_secs(backoff_secs)).await;
@@ -444,6 +469,28 @@ impl Core {
         crate::jam::player_state(self)
     }
 
+    /// Lightweight playback status check without cloning track metadata.
+    pub fn playback_status_str(&self) -> &'static str {
+        if let Some(r) = crate::account::remote_player(self) {
+            return if r.playing { "playing" } else { "paused" };
+        }
+        let ps = self.player_state();
+        let st = self.st();
+        if st.resolving || st.radio_loading {
+            return "loading";
+        }
+        if st.player_stale {
+            return if st.current.is_some() { "paused" } else { "idle" };
+        }
+        match ps.as_ref().map(|s| s.status) {
+            Some(glyph_audio::Status::Playing) => "playing",
+            Some(glyph_audio::Status::Loading) => "loading",
+            Some(glyph_audio::Status::Paused) => "paused",
+            Some(glyph_audio::Status::Ended) => "ended",
+            _ => if st.current.is_some() && st.restored_pos.is_some() { "paused" } else { "idle" },
+        }
+    }
+
     pub fn player_dto(&self) -> dto::Player {
         // Another Glyph app of the account plays: show that one.
         if let Some(r) = crate::account::remote_player(self) {
@@ -510,6 +557,7 @@ impl Core {
     /// every such step sent the whole library (all liked songs and
     /// playlists), which made phones wait on every page.
     pub fn emit_library(&self) {
+        self.bump_library_gen();
         if self.ui_hidden.load(Ordering::Acquire) {
             // The page is frozen in the background: one whole event on return.
             self.library_unsent.store(true, Ordering::Release);
@@ -543,12 +591,54 @@ impl Core {
     }
 
     /// The UI went to the background (`true`) or came back. While away,
-    /// library events wait and one whole library is sent on return.
+    /// library events wait, periodic LAN discovery pauses, and background loops
+    /// slow down to preserve battery.
     pub fn set_ui_hidden(&self, hidden: bool) {
-        self.ui_hidden.store(hidden, Ordering::Release);
+        let prev = self.ui_hidden.swap(hidden, Ordering::AcqRel);
+        if prev != hidden {
+            crate::jam::set_ui_hidden(hidden);
+            self.wake_pump();
+            self.ui_notify.notify_waiters();
+        }
         if !hidden && self.library_unsent.swap(false, Ordering::AcqRel) {
             self.emit_library();
         }
+    }
+
+    pub fn is_ui_hidden(&self) -> bool {
+        self.ui_hidden.load(Ordering::Acquire)
+    }
+
+    pub fn library_gen(&self) -> u64 {
+        self.library_gen.load(Ordering::Acquire)
+    }
+
+    pub fn library_notify(&self) -> &tokio::sync::Notify {
+        &self.library_notify
+    }
+
+    pub async fn wait_library_change(&self) {
+        self.library_notify.notified().await;
+    }
+
+    pub async fn wait_ui_change(&self) {
+        self.ui_notify.notified().await;
+    }
+
+    pub fn wake_pump(&self) {
+        let _ = self.pump_wake_tx.try_send(());
+    }
+
+    fn bump_library_gen(&self) {
+        self.library_gen.fetch_add(1, Ordering::AcqRel);
+        self.library_notify.notify_waiters();
+    }
+
+    /// Incremental activity / listening-time update: persisted via lightweight
+    /// `library.activity.json` without rewriting playlists or triggering an
+    /// immediate cloud sync round (synced on the next play or periodic sync).
+    pub fn activity_changed(&self) {
+        self.activity_dirty.store(true, Ordering::Relaxed);
     }
 
     /// The UI lost library events (Android, too many waited while away):
@@ -566,6 +656,7 @@ impl Core {
 
     /// Library changed: tell the UI now, write the file soon (`pump`).
     pub fn library_changed(&self) {
+        self.bump_library_gen();
         crate::account::library_changed(self);
         self.library_dirty.store(true, Ordering::Relaxed);
         self.emit_library();
@@ -575,6 +666,7 @@ impl Core {
     /// covers found while covers load): many of them in a row send the UI
     /// one library event a second later instead of one per cover.
     pub fn library_changed_soon(&self) {
+        self.bump_library_gen();
         crate::account::library_changed(self);
         self.library_dirty.store(true, Ordering::Relaxed);
         let mut at = self.library_emit_at.lock().unwrap_or_else(|e| e.into_inner());
@@ -2066,48 +2158,88 @@ impl Core {
 
     // ---- background work ----
 
-    /// Player events, state changes and delayed saves, ten times a second.
+    /// Player events, state changes and delayed saves. Runs at 10 Hz while
+    /// visible (or during a sleep fade) and slows down in the background while
+    /// waking immediately on player events or media-key input.
     pub fn spawn_pump(self: &Arc<Self>) {
         let core = self.clone();
         std::thread::Builder::new()
             .name("glyph-pump".into())
             .spawn(move || {
-                let events = core.player.as_ref().map(|p| p.events());
+                let mut events = core.player.as_ref().map(|p| p.events());
                 let mut last: Option<PlayerState> = None;
                 // What the UI was last told, and when: it counts the time on
                 // its own, so a moving position alone is not sent ten times a
                 // second (each report redrew the player everywhere).
                 let mut sent: Option<(PlayerState, Instant)> = None;
-                let mut ticks: u32 = 0;
+                let mut last_sec = Instant::now();
+                let mut last_downloads = Instant::now();
                 let mut outage_seen: u64 = 0;
                 let mut outdated_seen: u64 = 0;
                 let mut was_playing = false;
                 loop {
-                    std::thread::sleep(Duration::from_millis(100));
-                    ticks = ticks.wrapping_add(1);
+                    let hidden = core.is_ui_hidden();
+                    let delay = if !hidden || crate::discover::sleep_fading(&core) {
+                        Duration::from_millis(100)
+                    } else if last.as_ref().is_some_and(|s| {
+                        matches!(s.status, glyph_audio::Status::Playing | glyph_audio::Status::Loading)
+                    }) || core.st().resolving
+                    {
+                        Duration::from_millis(500)
+                    } else {
+                        Duration::from_millis(1000)
+                    };
+                    let mut first_ev: Option<PlayerEvent> = None;
+                    if let Some(rx) = &events {
+                        enum Wake {
+                            Ev(PlayerEvent),
+                            EvClosed,
+                            Woken,
+                        }
+                        match flume::Selector::new()
+                            .recv(rx, |r| match r {
+                                Ok(ev) => Wake::Ev(ev),
+                                Err(_) => Wake::EvClosed,
+                            })
+                            .recv(&core.pump_wake_rx, |_| Wake::Woken)
+                            .wait_timeout(delay)
+                        {
+                            Ok(Wake::Ev(ev)) => first_ev = Some(ev),
+                            Ok(Wake::EvClosed) => events = None,
+                            Ok(Wake::Woken) | Err(_) => {}
+                        }
+                    } else {
+                        let _ = core.pump_wake_rx.recv_timeout(delay);
+                    }
+                    while core.pump_wake_rx.try_recv().is_ok() {}
+
                     core.flush_library_soon();
+                    let handle_ev = |ev: PlayerEvent| match ev {
+                        PlayerEvent::Ended => {
+                            core.playback_pos_changed();
+                            crate::discover::on_song_ended(&core);
+                            core.next(true);
+                        }
+                        PlayerEvent::Error(e) => core.on_player_error(e),
+                        PlayerEvent::StatusChanged(_) => core.emit_player(),
+                        PlayerEvent::NearEnd => core.preload_next(),
+                        PlayerEvent::PreloadFailed => core.on_preload_failed(),
+                        PlayerEvent::OutputReset => {
+                            core.st().config.audio.output_device = None;
+                            core.config_changed();
+                        }
+                    };
+                    if let Some(ev) = first_ev {
+                        handle_ev(ev);
+                    }
                     if let Some(rx) = &events {
                         while let Ok(ev) = rx.try_recv() {
-                            match ev {
-                                PlayerEvent::Ended => {
-                                    core.playback_pos_changed();
-                                    crate::discover::on_song_ended(&core);
-                                    core.next(true);
-                                }
-                                PlayerEvent::Error(e) => core.on_player_error(e),
-                                PlayerEvent::StatusChanged(_) => core.emit_player(),
-                                PlayerEvent::NearEnd => core.preload_next(),
-                                PlayerEvent::PreloadFailed => core.on_preload_failed(),
-                                PlayerEvent::OutputReset => {
-                                    core.st().config.audio.output_device = None;
-                                    core.config_changed();
-                                }
-                            }
+                            handle_ev(ev);
                         }
                     }
                     if let Some(p) = &core.player {
                         if let Some(s) = p.state_if_changed(last.as_ref()) {
-                            if player_report_due(sent.as_ref(), &s) {
+                            if !core.is_ui_hidden() && player_report_due(sent.as_ref(), &s) {
                                 sent = Some((s.clone(), Instant::now()));
                                 core.emit_player();
                             }
@@ -2122,13 +2254,17 @@ impl Core {
                         }
                     }
                     core.tick_playback(last.as_ref(), &mut was_playing);
+                    let now = Instant::now();
                     // Every minute: songs deleted or added outside Glyph.
-                    if ticks % 600 == 0 {
+                    if now.duration_since(last_downloads) >= Duration::from_secs(60) {
+                        last_downloads = now;
                         if let Some(b) = core.backend() {
                             b.refresh_downloads();
                         }
                     }
-                    if ticks % 10 == 0 {
+                    let sec_due = now.duration_since(last_sec) >= Duration::from_secs(1);
+                    if sec_due {
+                        last_sec = now;
                         core.announce_outage(&mut outage_seen);
                         let seq = glyph_core::app_outdated::seq();
                         if seq != outdated_seen {
@@ -2148,7 +2284,7 @@ impl Core {
                     // Remote commands from the account wait while a jam runs.
                     crate::account::set_jam_active(crate::jam::jam_active());
                     // Writes wait a moment so a burst of changes is one save.
-                    if ticks % 10 == 0 {
+                    if sec_due {
                         core.save_if_dirty();
                     }
                 }
@@ -2181,9 +2317,14 @@ impl Core {
             } else if playing {
                 let pos_ms = ps.position.as_millis() as u64;
                 let saved = *self.playback_pos_saved.lock().unwrap_or_else(|e| e.into_inner());
+                let interval = if self.is_ui_hidden() {
+                    PLAYBACK_POS_BG_INTERVAL_MS
+                } else {
+                    PLAYBACK_POS_INTERVAL_MS
+                };
                 let due = match saved {
-                    Some((s, saved_ms)) if s == seq => pos_ms.abs_diff(saved_ms) >= PLAYBACK_POS_INTERVAL_MS,
-                    _ => pos_ms >= PLAYBACK_POS_INTERVAL_MS,
+                    Some((s, saved_ms)) if s == seq => pos_ms.abs_diff(saved_ms) >= interval,
+                    _ => pos_ms >= interval,
                 };
                 if due {
                     self.playback_pos_dirty.store(true, Ordering::Relaxed);
@@ -2374,12 +2515,14 @@ impl Core {
     }
 
     pub fn save_all_now(&self) {
+        crate::discover::flush_stats(self);
         self.save_if_dirty();
         self.save_playback_now();
     }
 
     pub fn save_if_dirty(&self) {
         if self.library_dirty.swap(false, Ordering::Relaxed) {
+            self.activity_dirty.store(false, Ordering::Relaxed);
             let lib = {
                 let mut st = self.st();
                 st.library.checkpoint_playlists();
@@ -2387,6 +2530,15 @@ impl Core {
             };
             if let Err(e) = lib.save() {
                 tracing::warn!(error = %e, "library: save failed");
+            }
+        } else if self.activity_dirty.swap(false, Ordering::Relaxed) {
+            let (path, act) = {
+                let st = self.st();
+                let path = st.library.storage_path.0.clone().unwrap_or_else(Library::path);
+                (path, st.library.activity_snapshot())
+            };
+            if let Err(e) = act.save_to(&Library::activity_path_for(&path)) {
+                tracing::warn!(error = %e, "library activity: save failed");
             }
         }
         if self.config_dirty.swap(false, Ordering::Relaxed) {

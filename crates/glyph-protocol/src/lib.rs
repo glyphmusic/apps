@@ -1448,6 +1448,25 @@ pub mod mcp {
                 "Install (or update) a checked plugin or theme from the marketplace by id (from browse_plugins). With `apply`, a theme is also switched on right away.",
                 obj(json!({ "id": { "type": "string" }, "apply": { "type": "boolean", "description": "For themes: use it as the app theme now (default true)." } }), &["id"]),
             ),
+            tool(
+                "check_own_plugin",
+                "Check a plugin you made yourself before installing it: Glyph reads its glyph-plugin.json, the code and every file of its look the same way it does when installing, and says what is wrong or what the plugin is. Send it in one of three ways: `zip_base64`, `files` or `path`. For the format of glyph-plugin.json use docs_search (\"plugin manifest\", \"theme plugin\", \"plugin look\").",
+                obj(json!({
+                    "zip_base64": { "type": "string", "description": "The plugin as a .zip file, base64 encoded. glyph-plugin.json at the top of the .zip or of its one folder." },
+                    "files": { "type": "object", "additionalProperties": { "type": "string" }, "description": "Or the plugin file by file: path -> text (e.g. {\"glyph-plugin.json\": \"{...}\", \"look/style.css\": \"...\"}). Binary files (fonts, pictures, .wasm) as \"base64:<data>\"." },
+                    "path": { "type": "string", "description": "Or the full path of a .zip file on the device Glyph runs on." }
+                }), &[]),
+            ),
+            tool(
+                "install_own_plugin",
+                "Install a plugin you made yourself (not from the marketplace) on this Glyph so the user can see it at once; it shows as local in Settings > Plugins and replaces an earlier own plugin with the same id. Same input as check_own_plugin, which runs first. A plugin with code (`main`) is installed but stays off until the user turns it on. With `apply`, a theme is switched on right away.",
+                obj(json!({
+                    "zip_base64": { "type": "string", "description": "The plugin as a .zip file, base64 encoded. glyph-plugin.json at the top of the .zip or of its one folder." },
+                    "files": { "type": "object", "additionalProperties": { "type": "string" }, "description": "Or the plugin file by file: path -> text (e.g. {\"glyph-plugin.json\": \"{...}\", \"look/style.css\": \"...\"}). Binary files (fonts, pictures, .wasm) as \"base64:<data>\"." },
+                    "path": { "type": "string", "description": "Or the full path of a .zip file on the device Glyph runs on." },
+                    "apply": { "type": "boolean", "description": "For themes: use it as the app theme now (default true)." }
+                }), &[]),
+            ),
             tool("uninstall_plugin", "Remove an installed plugin or theme by id.", obj(json!({ "id": { "type": "string" } }), &["id"])),
             tool("enable_plugin", "Turn an installed plugin on or off without removing it.", obj(json!({ "id": { "type": "string" }, "on": { "type": "boolean" } }), &["id", "on"])),
             tool(
@@ -1520,8 +1539,8 @@ pub mod mcp {
             "listening_stats" => (Area::Stats, false),
             "get_settings" => (Area::Settings, false),
             "set_settings" => (Area::Settings, true),
-            "list_plugins" | "browse_plugins" => (Area::Plugins, false),
-            "install_plugin" | "uninstall_plugin" | "enable_plugin" => (Area::Plugins, true),
+            "list_plugins" | "browse_plugins" | "check_own_plugin" => (Area::Plugins, false),
+            "install_plugin" | "install_own_plugin" | "uninstall_plugin" | "enable_plugin" => (Area::Plugins, true),
             _ => return None,
         })
     }
@@ -1645,7 +1664,7 @@ pub mod mcp {
                 "protocolVersion": PROTOCOL_VERSION,
                 "capabilities": { "tools": { "listChanged": false } },
                 "serverInfo": { "name": server_name, "title": "Glyph", "version": version },
-                "instructions": "Controls the Glyph music app: playback, devices & remote playback, queue, radio, sleep timer, search, playlists, likes, followed artists, lyrics, cross-device settings (appearance, audio/EQ, playback, sources, etc.), and plugins & themes from the marketplace (if the user allows it). Songs are passed between tools by their `ref`. Use list_devices before play_on_device or select_device when targeting another device. Use get_settings before set_settings to inspect current cross-device settings and valid options. To change how Glyph looks, try a theme: browse_plugins (kind theme), then install_plugin. For how-to questions about Glyph itself (shortcuts, local setup) use docs_search, then docs_read."
+                "instructions": "Controls the Glyph music app: playback, devices & remote playback, queue, radio, sleep timer, search, playlists, likes, followed artists, lyrics, cross-device settings (appearance, audio/EQ, playback, sources, etc.), and plugins & themes from the marketplace (if the user allows it). Songs are passed between tools by their `ref`. Use list_devices before play_on_device or select_device when targeting another device. Use get_settings before set_settings to inspect current cross-device settings and valid options. To change how Glyph looks, try a theme: browse_plugins (kind theme), then install_plugin. To make the user a plugin or theme of your own, write it (docs_search for the format), check it with check_own_plugin, then install it with install_own_plugin. For how-to questions about Glyph itself (shortcuts, local setup) use docs_search, then docs_read."
             }))),
             "ping" => Some(Ok(serde_json::json!({}))),
             "tools/list" => Some(Ok(serde_json::json!({ "tools": tools() }))),
