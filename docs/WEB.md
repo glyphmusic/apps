@@ -29,10 +29,13 @@ sample catalogue out of `dist-web/`.
     30-second previews (iTunes, Deezer) play straight from the provider in an
     `<audio>` element.
   - YouTube tracks play through the official YouTube IFrame API
-    (`youtube-nocookie.com`). A compact video frame appears in the bottom-right
-    corner while a YouTube track is active, as required by the YouTube ToS.
-  - **No audio goes through `glyph-server`.** The server only returns metadata
-    and provider URLs (`?direct=1`).
+    (`youtube-nocookie.com`) in a hidden player.
+  - **Backup through `glyph-server`:** if the browser blocks the hidden
+    YouTube player (Safari) or it plays no sound for 15 seconds, the song
+    plays from `glyph-server`'s `/v1/audio/youtube/<id>` instead. Once the
+    browser has blocked it, later YouTube songs in that visit go straight to
+    the server. Otherwise the server only returns metadata and provider URLs
+    (`?direct=1`).
 - **Browser storage (`src/lib/api/web-store.ts`):** settings, liked songs,
   playlists, followed artists, saved albums, queue, listening statistics, and
   recent items live in `localStorage` under `glyph.web.*`.

@@ -24,6 +24,7 @@
   import Page from "./lib/shell/Page.svelte";
   import Overlays from "./lib/shell/Overlays.svelte";
   import Outdated from "./lib/overlays/Outdated.svelte";
+  import PlaybackHelp from "./lib/overlays/PlaybackHelp.svelte";
   import SettingsModal from "./lib/settings/SettingsModal.svelte";
   import Compact from "./lib/compact/Compact.svelte";
   import { loadPlugins, pl } from "./lib/settings/plugins-state.svelte";
@@ -397,6 +398,7 @@
   <Toasts />
   <TooltipLayer />
   {#if app.outdated}<Outdated />{/if}
+  {#if app.playbackHelp}<PlaybackHelp />{/if}
 {/if}
 
 <style>

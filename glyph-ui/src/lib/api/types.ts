@@ -567,7 +567,8 @@ export interface BackendEvents {
   artist: ArtistPage;
   lyrics: { key: string; lyrics: Lyrics | null; loading: boolean };
   /** `key`: an i18n key the UI translates (the Rust side sends keys, not words). */
-  toast: { text: string; key?: string; vars?: Record<string, string | number>; sub?: string; kind?: "ok" | "info" | "warn";
+  /** `sub_key`: an i18n key for the second line. `kind` "plain": title and text only, no icon. */
+  toast: { text: string; key?: string; vars?: Record<string, string | number>; sub?: string; sub_key?: string; kind?: "ok" | "info" | "warn" | "plain";
     /** A button on the toast: `key` is its i18n text, `command` the backend command it calls (e.g. "reveal_path"). */
     action?: { key: string; command: string; args?: Record<string, unknown> } };
   download: { key: string; progress: number | null; done: boolean };
@@ -592,6 +593,8 @@ export interface BackendEvents {
   open_page: { settings?: string; album?: { artist: string; title: string }; search?: string; artist?: string };
   /** The server takes this app version no more (or again): "Update Glyph". */
   app_outdated: { outdated: boolean; min: string | null; current: string };
+  /** Web player: neither YouTube nor the glyph-server backup plays here: point to the app. */
+  web_playback_help: Record<string, never>;
   spectrum: [number, number, number];
   /** Text or link shared to Glyph (deep link, share sheet). */
   shared: string;

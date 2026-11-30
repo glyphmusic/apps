@@ -82,7 +82,7 @@ export interface CtxMenu {
 /** Backend toast keys that tell about a problem: phones show these too. */
 const PROBLEM_KEY = /fail|error|not_allowed|unsupported|offline|gone|blocked|no_source|empty|taken_over|knock|invalid|denied|unreachable|full|limit/;
 
-export interface Toast { id: number; title: string; sub?: string; kind: "ok" | "info"; at: number; life: number; undo?: { label?: string; run: () => void }; gone?: number }
+export interface Toast { id: number; title: string; sub?: string; kind: "ok" | "info" | "plain"; at: number; life: number; undo?: { label?: string; run: () => void }; gone?: number }
 
 export interface NameDialog {
   tracks: Track[];
@@ -186,6 +186,8 @@ class App {
   /** The server takes this version no more: "Update Glyph" covers the app
    *  (overlays/Outdated.svelte). `min`: the oldest version it takes, if known. */
   outdated = $state<{ min: string | null; current: string } | null>(null);
+  /** Web player: "Glyph can't play here" dialog (web_playback_help). */
+  playbackHelp = $state(false);
   /** Phones: open the settings right at this page, not at the list. */
   settingsDirect = $state<SettingsPage | null>(null);
   outputDevices = $state<string[]>([]);
@@ -370,7 +372,8 @@ class App {
     api.on("toast", (m) => {
       const text = m.key ? (m.vars ? tf(m.key, m.vars) : t(m.key)) : m.text;
       const a = m.action;
-      this.toast(m.sub ? `${text} · ${m.sub}` : text, m.kind === "ok" || !m.kind ? "ok" : "info",
+      const sub = m.sub_key ? t(m.sub_key) : m.sub;
+      this.toast(sub ? `${text} · ${sub}` : text, m.kind === "ok" || !m.kind ? "ok" : m.kind === "plain" ? "plain" : "info",
         a ? { label: t(a.key), run: () => { void backend().call(a.command, a.args ?? {}); } } : undefined,
         m.key ? PROBLEM_KEY.test(m.key) : m.kind !== "ok");
     });
@@ -396,6 +399,7 @@ class App {
       this.outdated = o?.outdated ? { min: o.min ?? null, current: o.current } : null;
     };
     api.on("app_outdated", setOutdated);
+    api.on("web_playback_help", () => (this.playbackHelp = true));
     // A tapped notification: Settings > About for a new version, the album for a release.
     if (!inSideWindow()) api.on("open_page", (p) => {
       if (p?.settings) { this.settingsDirect = p.settings as SettingsPage; this.openSettings(p.settings as SettingsPage); }

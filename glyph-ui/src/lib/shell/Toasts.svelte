@@ -213,7 +213,7 @@
       tabindex="-1"
     >
       <span class="body" style:opacity={Math.max(0, 1 - depth)}>
-        <Icon name={x.kind === "ok" ? "check" : "info"} size={15} color={x.kind === "ok" ? "hsl(145 55% 52%)" : "rgba(255,255,255,.6)"} />
+        {#if x.kind !== "plain"}<Icon name={x.kind === "ok" ? "check" : "info"} size={15} color={x.kind === "ok" ? "hsl(145 55% 52%)" : "rgba(255,255,255,.6)"} />{/if}
         <span
           class="tx"
           class:hover={open}

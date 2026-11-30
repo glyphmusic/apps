@@ -424,13 +424,18 @@ export class WebBackend implements Backend {
       },
       playing: (on) => {
         if (this.connect.isControlling()) return;
+        if (on) { this.everPlayed = true; this.serverFails = 0; }
         this.setStatus(on ? "playing" : "paused");
         if (on) this.skips = 0;
         else this.saveSessionNow();
       },
       waiting: () => { if (!this.connect.isControlling() && this.player.status === "playing") this.setStatus("loading"); },
       ended: () => { if (!this.connect.isControlling()) this.advance(false, true); },
-      error: (m) => { if (!this.connect.isControlling()) this.unplayable(m); },
+      error: (m) => {
+        if (this.connect.isControlling()) return;
+        if (m === "server_failed") this.serverFailed();
+        this.unplayable(m);
+      },
     });
     this.engine.setVolume(this.player.volume, false);
     this.handlers = this.makeHandlers();
@@ -684,6 +689,11 @@ export class WebBackend implements Backend {
   private libraryWithTop(): Library {
     return { ...this.library, home_top: this.computeHomeTop() };
   }
+
+  /** Playback help ("Glyph can't play here"): what this visit saw. */
+  private everPlayed = false;
+  private serverFails = 0;
+  private playbackHelpShown = false;
 
   private emit<K extends keyof BackendEvents>(ev: K, p: BackendEvents[K]) {
     this.subs.get(ev)?.forEach((cb) => cb(wire(p)));
@@ -1094,6 +1104,15 @@ export class WebBackend implements Backend {
     await this.loadResolved(gen, src, start);
   }
 
+  /** YouTube and the glyph-server backup both gave no sound: after it happens twice
+   * (or before any song played in this visit), point to the app, which plays everything on the device. */
+  private serverFailed() {
+    this.serverFails++;
+    if (this.playbackHelpShown || (this.everPlayed && this.serverFails < 2)) return;
+    this.playbackHelpShown = true;
+    this.emit("web_playback_help", {});
+  }
+
   /** No source, or the source failed: say so, then go on (sp.skip_unplayable) or stop. */
   private unplayable(reason: string) {
     const p = this.player;
@@ -1105,13 +1124,15 @@ export class WebBackend implements Backend {
     const many = this.skips >= Math.min(5, this.queue.items.length - 1);
     if (this.config.playback.skip_unplayable && !many && this.hasNext()) {
       this.skips++;
-      this.toast("toast.skipped", "info");
+      if (reason === "server_failed") this.emit("toast", { text: "toast.web_server_failed", key: "toast.web_server_failed", sub_key: "toast.web_server_failed_sub", kind: "plain" });
+      else this.toast("toast.skipped", "info");
       this.advance(false, true);
       return;
     }
     this.skips = 0;
     this.engine.stop();
-    this.toast(reason === "no_source" ? "toast.no_source" : "toast.skipped", "info");
+    if (reason === "server_failed") this.emit("toast", { text: "toast.web_server_failed", key: "toast.web_server_failed", sub_key: "toast.web_server_failed_sub", kind: "plain" });
+    else this.toast(reason === "no_source" ? "toast.no_source" : "toast.skipped", "info");
     p.position = 0;
     p.status = "error";
     this.emit("player", { status: "error", error: reason, position: 0 });

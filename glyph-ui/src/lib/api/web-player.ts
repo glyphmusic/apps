@@ -1,9 +1,11 @@
 // Sound for the web player. Streams and previews play in an <audio> element
 // straight from the provider's URL; YouTube plays only in YouTube's official
 // IFrame player (privacy host youtube-nocookie.com), which stays visible in a
-// small box while it plays, as YouTube asks. No audio ever goes through
-// glyph-server.
-import type { PlaybackSource } from "./web-server";
+// small box while it plays, as YouTube asks. Audio goes through glyph-server
+// only as a backup: when the browser (Safari) blocks the hidden YouTube
+// player, or it plays no sound for 15 seconds, the song plays from
+// glyph-server's `/v1/audio/youtube/<id>` instead.
+import { serverOrigin, type PlaybackSource } from "./web-server";
 
 export interface EngineHooks {
   /** Seconds. */
@@ -37,6 +39,10 @@ declare global {
 }
 
 const YT_API = "https://www.youtube.com/iframe_api";
+/** Time the YouTube player gets to start sound before glyph-server takes over. */
+const YT_FALLBACK_MS = 15_000;
+/** Time glyph-server's backup gets to start sound. */
+const SERVER_WAIT_MS = 12_000;
 
 /** Builds a 1-second silent 16-bit mono PCM WAV Blob URL (allowed by `media-src blob:`). */
 function createSilentWavUrl(): string | null {
@@ -120,6 +126,16 @@ export class WebEngine {
   private ytAutoResumeUsed = false;
   private ytResumeTimer = 0;
   private hiddenAt = 0;
+  /** True once YouTube sound has started at least once (the browser let the player play). */
+  private ytUnlocked = false;
+  /** The browser blocks the YouTube player: YouTube songs play from glyph-server for the rest of the visit. */
+  private ytBlocked = false;
+  private ytStarted = false;
+  private ytBlockTimer = 0;
+  private ytSong: { id: string; gen: number } | null = null;
+  /** The `<audio>` element plays the glyph-server backup (so its failure means nothing could play). */
+  private fromServer = false;
+  private serverTimer = 0;
 
   constructor(private hooks: EngineHooks) {
     this.bindAudio(this.audio);
@@ -158,6 +174,7 @@ export class WebEngine {
     a.addEventListener("durationchange", () => !this.keepalive && this.mode === "audio" && this.hooks.time(a.currentTime, Number.isFinite(a.duration) ? a.duration : null));
     a.addEventListener("playing", () => {
       this.loadingAudio = false;
+      clearTimeout(this.serverTimer);
       if (!this.keepalive && this.mode === "audio") this.hooks.playing(true);
     });
     a.addEventListener("pause", () => !this.keepalive && !this.loadingAudio && this.mode === "audio" && !a.ended && this.hooks.playing(false));
@@ -169,6 +186,8 @@ export class WebEngine {
     a.addEventListener("error", () => {
       this.loadingAudio = false;
       if (this.keepalive || this.mode !== "audio" || !a.src) return;
+      clearTimeout(this.serverTimer);
+      if (this.fromServer) { this.hooks.error("server_failed"); return; }
       this.hooks.error(a.error?.code === MediaError.MEDIA_ERR_SRC_NOT_SUPPORTED ? "format_unsupported" : "playback_failed");
     });
   }
@@ -222,6 +241,7 @@ export class WebEngine {
     clearTimeout(this.ytResumeTimer);
     if (src.kind === "embed") {
       if (src.provider !== "youtube") throw new Error("embed_unsupported");
+      if (this.ytBlocked) return this.playFromServer(src.embed_id, autoplay, start, gen);
       this.stopAudio();
       this.mode = "youtube";
       this.ytWantedPlaying = autoplay;
@@ -230,17 +250,38 @@ export class WebEngine {
       if (gen !== this.gen) return;
       this.showBox(true);
       const o = { videoId: src.embed_id, startSeconds: start || undefined };
+      this.ytSong = { id: src.embed_id, gen };
+      this.ytStarted = false;
       if (autoplay) yt.loadVideoById(o); else yt.cueVideoById(o);
       this.applyVolume();
+      if (autoplay) this.watchYouTubeStart(gen);
       return;
     }
-    // A server audio path: the web player never plays audio through the server.
+    // A server audio path: the web player plays server audio only as the YouTube backup.
     if (serverAudio(src.url)) throw new Error("server_audio");
+    this.fromServer = false;
+    return this.startAudio(src.url, autoplay, start, gen);
+  }
+
+  /** The YouTube backup: the same song as audio from glyph-server. */
+  private playFromServer(id: string, autoplay: boolean, start: number, gen: number) {
+    this.fromServer = true;
+    clearTimeout(this.serverTimer);
+    // No sound from the server in time either: the browser or network blocks it too.
+    // (Cleared by the first "playing" event, a pause or the next song.)
+    if (autoplay) this.serverTimer = window.setTimeout(() => {
+      if (gen === this.gen && this.fromServer && this.mode === "audio") this.hooks.error("server_failed");
+    }, SERVER_WAIT_MS);
+    // `quality=standard` (96 kbps AAC): served from the R2 cache when someone played it lately, else made once by the companion.
+    return this.startAudio(`${serverOrigin()}/v1/audio/youtube/${encodeURIComponent(id)}?quality=standard`, autoplay, start, gen);
+  }
+
+  private async startAudio(url: string, autoplay: boolean, start: number, gen: number) {
     this.stopYouTube();
     this.mode = "audio";
     this.keepalive = false;
     this.loadingAudio = true;
-    if (this.preloadedUrl === src.url) {
+    if (this.preloadedUrl === url) {
       this.preloadedUrl = null;
       this.nextAudio.removeAttribute("src");
       this.nextAudio.load();
@@ -248,8 +289,8 @@ export class WebEngine {
     const a = this.audio;
     a.loop = false;
     this.pendingStart = start > 0 ? start : 0;
-    if (a.src !== src.url) {
-      a.src = src.url;
+    if (a.src !== url) {
+      a.src = url;
     }
     if (start > 0) {
       try { a.currentTime = start; } catch { /* applied on loadedmetadata */ }
@@ -273,10 +314,12 @@ export class WebEngine {
     } else if (this.mode === "youtube") {
       this.ytWantedPlaying = true;
       this.yt?.playVideo();
+      if (!this.ytStarted) this.watchYouTubeStart(this.gen);
     }
   }
   pause() {
     clearTimeout(this.ytResumeTimer);
+    clearTimeout(this.serverTimer);
     if (this.mode === "audio") {
       this.keepalive = false;
       this.audio.loop = false;
@@ -298,6 +341,7 @@ export class WebEngine {
   }
   stop() {
     this.gen++;
+    clearTimeout(this.serverTimer);
     clearTimeout(this.ytResumeTimer);
     this.stopAudio();
     this.stopYouTube();
@@ -331,8 +375,29 @@ export class WebEngine {
     a.load();
   }
 
+  /** No YouTube sound 15 seconds after a play request: play the song from glyph-server instead. */
+  private watchYouTubeStart(gen: number) {
+    clearTimeout(this.ytBlockTimer);
+    this.ytBlockTimer = window.setTimeout(() => {
+      if (gen !== this.gen || this.mode !== "youtube" || !this.ytWantedPlaying || this.ytStarted) return;
+      this.fallBackToServer(!this.ytUnlocked);
+    }, YT_FALLBACK_MS);
+  }
+
+  /** Swap the current YouTube song to glyph-server audio. `blocked`: the browser never let YouTube play, so later songs skip YouTube too. */
+  private fallBackToServer(blocked: boolean) {
+    const song = this.ytSong;
+    if (!song || song.gen !== this.gen || this.mode !== "youtube") return;
+    if (blocked) this.ytBlocked = true;
+    let at = 0;
+    try { at = this.yt?.getCurrentTime() ?? 0; } catch { /* player not ready */ }
+    this.stopYouTube();
+    void this.playFromServer(song.id, true, at > 0 ? at : 0, this.gen);
+  }
+
   private stopYouTube() {
     clearInterval(this.poll);
+    clearTimeout(this.ytBlockTimer);
     clearTimeout(this.ytResumeTimer);
     this.ytWantedPlaying = false;
     this.ytAutoResumeUsed = false;
@@ -390,6 +455,9 @@ export class WebEngine {
     switch (s) {
       case 1: // playing
         this.ytAutoResumeUsed = false;
+        this.ytUnlocked = true;
+        this.ytStarted = true;
+        clearTimeout(this.ytBlockTimer);
         report();
         this.poll = window.setInterval(report, 250);
         this.hooks.playing(true);
@@ -411,6 +479,8 @@ export class WebEngine {
           }, 120);
           return;
         }
+        // Safari stops a play it did not allow right away: play from glyph-server instead.
+        if (this.ytWantedPlaying && !this.ytUnlocked && !document.hidden) { this.fallBackToServer(true); break; }
         this.ytWantedPlaying = false;
         report();
         this.hooks.playing(false);
