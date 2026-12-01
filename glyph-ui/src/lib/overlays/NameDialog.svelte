@@ -202,12 +202,19 @@
     position: fixed;
     inset: 0;
     z-index: 95;
-    background: rgba(8, 8, 9, .28);
+    background: rgba(8, 8, 10, .42);
+    backdrop-filter: blur(18px);
+    -webkit-backdrop-filter: blur(18px);
     padding: max(24px, var(--safe-top, env(safe-area-inset-top))) 28px max(28px, var(--safe-bottom, env(safe-area-inset-bottom)), var(--ime-bottom, 0px));
     display: flex;
     align-items: center;
     justify-content: center;
     font-family: var(--font);
+  }
+  :global(html.share-sheet) .m-stage {
+    background: #0a0a0c;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
   }
   .m-inner {
     width: 100%;

@@ -53,6 +53,7 @@
     requestWebMiniSync,
   } from "./lib/web-mini.svelte";
   import MiniPlayer from "./lib/overlays/MiniPlayer.svelte";
+  import VideoHost from "./lib/pages/nowplaying/VideoHost.svelte";
   import type SearchField from "./lib/shell/SearchField.svelte";
 
   let search: SearchField | undefined = $state();
@@ -394,6 +395,7 @@
     </div>
     {#if app.settingsOpen}<SettingsModal />{/if}
   {/if}
+  <VideoHost />
   <Overlays />
   <Toasts />
   <TooltipLayer />

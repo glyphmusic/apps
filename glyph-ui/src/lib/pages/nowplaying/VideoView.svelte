@@ -1,7 +1,6 @@
 <script lang="ts">
   // Desktop Now Playing video mode: 16:9 Glyph video player on the left,
   // collapsible search & video picker panel on the right.
-  import { onDestroy } from "svelte";
   import Icon from "../../components/Icon.svelte";
   import IconButton from "../../components/IconButton.svelte";
   import ToggleButton from "../../components/ToggleButton.svelte";
@@ -10,6 +9,7 @@
   import VideoPlayer from "./VideoPlayer.svelte";
   import { videoState, type VideoFilter } from "./video-state.svelte";
   import { app } from "../../state.svelte";
+  import { lowQualityUrl } from "../../images";
   import { saveMenu } from "../lists/actions";
   import { t } from "../../i18n.svelte";
   import { fmtTime } from "../../fmt";
@@ -25,13 +25,6 @@
     { id: "live", label: "video.filter.live" },
     { id: "lyric", label: "video.filter.lyric" },
   ];
-
-  // Auto-search videos whenever the playing track changes while in Video mode.
-  $effect(() => {
-    const track = cur;
-    if (!track) return;
-    void videoState.ensureForTrack(track);
-  });
 
   function submitSearch(e?: Event) {
     e?.preventDefault();
@@ -49,13 +42,8 @@
   }
 
   function backToSong() {
-    videoState.leave(true);
     app.videoMode = false;
   }
-
-  onDestroy(() => {
-    videoState.leave(true);
-  });
 </script>
 
 {#if cur}
@@ -172,7 +160,7 @@
                 <button type="button" class="vrow" class:active onclick={() => pick(v)}>
                   <div class="thumb">
                     {#if v.thumbnail}
-                      <img src={v.thumbnail} alt="" loading="lazy" />
+                      <img src={app.config.storage.data_saver ? lowQualityUrl(v.thumbnail) : v.thumbnail} alt="" loading="lazy" />
                     {:else}
                       <div class="thumb-ph"><Icon name="tv" size={18} color="var(--faint)" /></div>
                     {/if}

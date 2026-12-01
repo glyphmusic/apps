@@ -11,6 +11,7 @@
   function pick(isLocal: boolean) {
     app.setConfig((c) => {
       c.mcp.mode = isLocal ? "local" : "server";
+      c.mcp.local_override = isLocal;
     });
   }
 </script>

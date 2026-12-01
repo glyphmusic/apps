@@ -25,7 +25,7 @@
   import { onWeb } from "../web";
   import { t, tf } from "../i18n.svelte";
   import { listId, trackKey, type Track } from "../api/types";
-  import { albumSkeletonCount, downloadsView, listSort, openNameDialog, removeDownloads, shownTracks, sortId } from "../pages/lists/actions";
+  import { albumSkeletonCount, downloadsView, listSort, openNameDialog, playListTracks, removeDownloads, shownTracks, sortId, toggleListShuffle } from "../pages/lists/actions";
   import { cachedAlbumKind } from "../pages/lists/albumMeta.svelte";
   import { phone, scrollFx } from "./cstate.svelte";
   import { REVEAL_BAR_H, REVEAL_TOP_BAR, revealHeight, revealOpacity, revealSettleScroll, revealSnapTarget } from "./list-reveal";
@@ -373,18 +373,12 @@
   });
 
   const dl = $derived(downloadsView(tracks));
-  async function play() {
-    if (here) return app.togglePlay();
-    const i = visibleTracks.findIndex((x) => app.allowed(x));
-    if (i >= 0) {
-      if (app.player.shuffle) await app.setShuffle(false);
-      app.play(visibleTracks, i, app.listTitle(l));
-    }
+  function play() {
+    playListTracks(visibleTracks, app.listTitle(l), here);
   }
   function shuffle() {
     if (!visibleTracks.length) return;
-    app.setShuffle(true);
-    app.play(visibleTracks, Math.floor(Math.random() * visibleTracks.length), app.listTitle(l));
+    toggleListShuffle(visibleTracks, app.listTitle(l), here);
   }
   const emptySub = $derived(
     l.kind === "liked" || l.kind === "artist_liked" ? t("library.liked.empty.sub")
@@ -488,7 +482,7 @@
     {/snippet}
     {#snippet playActs()}
       {#if visibleTracks.length}
-        <IconAction name="shuffle" label={t("tip.shuffle")} onclick={shuffle} />
+        <IconAction name="shuffle" label={t("tip.shuffle")} color={app.player.shuffle ? "var(--accent)" : "var(--dim)"} pressed={app.player.shuffle} onclick={shuffle} />
         <button class="play" onclick={play} aria-label={t("common.play")}><PlayGlyph loading={here && app.loading} playing={here && app.playing} size={20} button={52} /></button>
       {/if}
     {/snippet}

@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.15.0 - 2026-12-01
+
+### Added
+
+- **Android home screen widgets**: five home screen widgets for Android (Player, Mini player, Cover, Liked Songs and Playlists), localized in all supported languages.
+- **Synced plugins across devices**: keep installed marketplace and local/AI `.zip` plugins synced across all signed-in devices, with a per-plugin *Sync across devices* toggle in Settings › Plugins. AI assistants can also install plugins through the server even while your devices are offline — they apply automatically on reconnect.
+- **Progressive image loading**: covers and artist portraits load progressively at the right resolution for each surface.
+
+### Changed
+
+- **Improved video playback, list shuffle & scrollbar**: refactored music video hosting (`VideoHost`) for smoother playback transitions, unified list shuffle behaviour, and refined the overlay scrollbar.
+- **Clearer offline & share messages**: clearer guidance when opening artist pages or shared links without an internet connection, plus a quick-paste MCP server URL hint in Settings › Integrations.
+
 ## 0.14.7 - 2026-11-30
 
 ### Added

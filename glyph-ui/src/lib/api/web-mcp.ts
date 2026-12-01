@@ -169,6 +169,7 @@ function clientConfig(url: string, token: string): string {
     {
       mcpServers: {
         glyph: {
+          type: "http",
           url,
           headers: { Authorization: `Bearer ${token}` },
         },
@@ -220,12 +221,12 @@ export class WebMcpManager {
     setInterval(() => void this.syncAccess(), 1000);
   }
 
-  /** Like the app (mcp_tools::sync_access): the access settings live on the
-   *  server, so all devices of the account and the server use the same ones.
-   *  A change here is saved there; one made on another device comes here. */
+  /** Like the app (mcp_tools::sync_access): account-wide MCP enabled + access
+   *  live on the server, so turning MCP on/off or changing rules on Desktop/Phone
+   *  syncs automatically to the web player and vice versa. */
   private async syncAccess() {
     const cfg = this.host.getConfig();
-    if (!cfg.mcp.enabled || !this.host.account.isSignedIn()) {
+    if (!this.host.account.isSignedIn()) {
       this.savedAccess = null;
       this.accessCheckAt = 0;
       this.accessRetryAt = 0;
@@ -234,7 +235,8 @@ export class WebMcpManager {
     const now = Date.now();
     if (this.accessBusy || now < this.accessRetryAt) return;
     const local = effectiveAccess(cfg);
-    const localKey = JSON.stringify(local);
+    const localState = { enabled: Boolean(cfg.mcp.enabled), ...local };
+    const localKey = JSON.stringify(localState);
     const push = this.savedAccess !== null && this.savedAccess !== localKey;
     if (!push && now < this.accessCheckAt) return;
     this.accessBusy = true;
@@ -243,21 +245,36 @@ export class WebMcpManager {
       if (!push) {
         this.accessCheckAt = now + 20_000;
         const r = await server.mcpAccess(authToken);
-        if (r.access) {
-          const a = r.access;
-          const kept = { playback: a.playback ?? "write", library: a.library ?? "read", stats: a.stats ?? "none", settings: a.settings ?? "write" };
-          this.savedAccess = JSON.stringify(kept);
+        if (r.access || typeof r.enabled === "boolean") {
+          const a = r.access ?? local;
+          const kept = {
+            playback: a.playback ?? "write",
+            library: a.library ?? "read",
+            stats: a.stats ?? "none",
+            settings: a.settings ?? "write",
+          };
+          const effEnabled = typeof r.enabled === "boolean" ? r.enabled : Boolean(cfg.mcp.enabled);
+          const remoteState = { enabled: effEnabled, ...kept };
+          this.savedAccess = JSON.stringify(remoteState);
           // Not if the user changed it meanwhile (that change is saved next).
-          if (this.savedAccess !== localKey && JSON.stringify(effectiveAccess(this.host.getConfig())) === localKey) {
-            const next: Config = JSON.parse(JSON.stringify(this.host.getConfig()));
+          const curCfg = this.host.getConfig();
+          const curKey = JSON.stringify({ enabled: Boolean(curCfg.mcp.enabled), ...effectiveAccess(curCfg) });
+          if (this.savedAccess !== localKey && curKey === localKey) {
+            const next: Config = JSON.parse(JSON.stringify(curCfg));
+            next.mcp.enabled = effEnabled;
+            next.mcp.mode = "server";
             next.mcp.access = { ...(next.mcp.access ?? {}), ...kept };
             await this.host.callHandler("set_config", { config: next });
           }
           return;
         }
+        if (!cfg.mcp.enabled) {
+          this.savedAccess = localKey;
+          return;
+        }
       }
-      // Changed here, or nothing saved yet: this device's settings go to the server.
-      await server.mcpSetAccess(authToken, local);
+      // Changed here, or nothing saved yet while enabled: save to server.
+      await server.mcpSetAccess(authToken, localState);
       this.savedAccess = localKey;
       this.accessRetryAt = 0;
     } catch {
@@ -400,7 +417,8 @@ export class WebMcpManager {
         this.relayAbort = ctl;
         try {
           const authToken = await this.host.account.validToken();
-          const pull = await server.mcpPull(authToken, ctl.signal);
+          const seen = this.approvals.map((a) => a.id);
+          const pull = await server.mcpPull(authToken, ctl.signal, seen);
           if (this.relayGen !== gen) break;
           failures = 0;
           this.error = null;
@@ -482,7 +500,7 @@ export class WebMcpManager {
       position_ms: Math.max(0, Math.round((p.position || 0) * 1000)),
       duration_ms: p.duration != null ? Math.round(p.duration * 1000) : null,
       volume: Math.max(0, Math.min(1, p.volume ?? 0.8)),
-      available: false,
+      available: true,
     });
     return res.devices ?? [];
   }
@@ -998,8 +1016,13 @@ export class WebMcpManager {
       }
       case "set_shuffle": {
         const on = Boolean(args.on);
+        if (args.style === "smart" || args.style === "random") {
+          const next: Config = JSON.parse(JSON.stringify(this.host.getConfig()));
+          next.playback.shuffle = args.style;
+          await this.host.callHandler("set_config", { config: next });
+        }
         await this.host.callHandler("set_shuffle", { on });
-        return { shuffle: on };
+        return { shuffle: on, style: this.host.getConfig().playback.shuffle };
       }
       case "set_repeat": {
         const mode = args.mode === "all" || args.mode === "one" ? args.mode : "off";
@@ -1241,6 +1264,10 @@ export class WebMcpManager {
         const id = String(args.id ?? "");
         if (id === "liked") {
           return { id: "liked", name: "Liked Songs", songs: lib.liked.map((t) => this.rememberTrack(t)) };
+        }
+        if (id === "recent") {
+          const recent = lib.recent.flatMap((x) => (x.kind === "song" ? [x.track] : []));
+          return { id: "recent", name: "Recently Played", songs: recent.map((t) => this.rememberTrack(t)) };
         }
         const pl = lib.playlists.find((x) => x.id === id || norm(x.name) === norm(id));
         if (!pl) throw new Error(`Playlist not found: ${id}`);

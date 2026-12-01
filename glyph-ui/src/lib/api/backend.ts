@@ -5,6 +5,9 @@
 // Anywhere else (`npm run dev`) the demo backend stands in, so the whole UI
 // can be looked at without the Rust side.
 import type { BackendEvents, Snapshot, Track } from "./types";
+import type { ImagePair } from "../images";
+
+export type { ImagePair };
 
 export interface Backend {
   readonly kind: "tauri" | "web" | "demo";
@@ -13,6 +16,12 @@ export interface Backend {
   on<K extends keyof BackendEvents>(ev: K, cb: (payload: BackendEvents[K]) => void): () => void;
   /** URL of a song's cover picture (cached by the backend), or null. */
   cover(t: Track, signal?: AbortSignal): Promise<string | null>;
+  /** Fast low-resolution cover (~256 px) for immediate display and Data Saver. */
+  coverLow?(t: Track, signal?: AbortSignal): Promise<string | null>;
+  /** High-resolution cover (up to 1000 px); resolves to null under Data Saver. */
+  coverHigh?(t: Track, signal?: AbortSignal): Promise<string | null>;
+  /** Instant zero-network local cache lookup for low and high cover paths. */
+  coverLocalPair?(t: Track): Promise<ImagePair>;
   /** Trims cached cover URL lookups down to at most `keep` recent entries. */
   trimCovers?(keep: number): void;
 }

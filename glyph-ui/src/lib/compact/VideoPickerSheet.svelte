@@ -5,6 +5,7 @@
   import IconButton from "../components/IconButton.svelte";
   import Skeleton from "../components/Skeleton.svelte";
   import { app } from "../state.svelte";
+  import { lowQualityUrl } from "../images";
   import { t } from "../i18n.svelte";
   import { fmtTime } from "../fmt";
   import type { VideoCandidate } from "../api/types";
@@ -136,7 +137,7 @@
         <button type="button" class="row" class:active onclick={() => pick(v)}>
           <div class="thumb">
             {#if v.thumbnail}
-              <img src={v.thumbnail} alt="" loading="lazy" />
+              <img src={app.config.storage.data_saver ? lowQualityUrl(v.thumbnail) : v.thumbnail} alt="" loading="lazy" />
             {:else}
               <div class="tph"><Icon name="tv" size={18} color="var(--faint)" /></div>
             {/if}

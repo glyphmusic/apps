@@ -161,6 +161,16 @@ export function setHeld(id: string, on: boolean) {
   app.setConfig((c) => { c.plugins.held = (c.plugins.held ?? []).filter((x) => x !== id).concat(on ? [id] : []); });
 }
 
+/** Keep a plugin strictly on this device (`localOnly = true`) or sync across all signed-in devices. */
+export async function setLocalOnly(id: string, localOnly: boolean) {
+  try {
+    await backend().call("plugin_set_local_only", { id, local_only: localOnly });
+    await loadPlugins();
+  } catch (e) {
+    app.toast(errText(e));
+  }
+}
+
 /** Installed plugins (paused ones too) with an update to take, except kept ones. */
 export function pluginUpdates(): PluginListing[] {
   return [...pl.installed, ...pl.unfit].flatMap((p) => (p.update && !isHeld(p.id) ? [p.update] : []));

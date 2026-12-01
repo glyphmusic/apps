@@ -37,7 +37,6 @@
   import { t, tf } from "../i18n.svelte";
   import { fadeEdges, outside, eatTap } from "../ui.svelte";
   import { drag, phone, sheetIn, sheetOut, shouldClose } from "../compact/cstate.svelte";
-  import { videoState } from "../pages/nowplaying/video-state.svelte";
   import { sameList, splitArtists, trackKey, type ListKey, type Track } from "../api/types";
   import {
     artistPage, artistRadio, contextOf, copyArtistLink, deletePlaylist, hideSidebar, isDownloading, isHiddenArtist, lib, listRadio,
@@ -185,13 +184,12 @@
   function openVideo(song: Track) {
     close();
     const isCurrent = app.player.current && trackKey(app.player.current) === trackKey(song);
+    app.videoMode = true;
     if (!isCurrent) void app.play([song], 0);
     if (compact) {
       phone.npOpen = true;
-      phone.videoMode = true;
     } else {
       app.lyricsOnly = false;
-      app.videoMode = true;
       app.navigate("now_playing");
     }
   }
@@ -306,7 +304,7 @@
     {/if}
   {/if}
   <MenuItem icon={app.compact ? "share-2" : "link-2"} label={t(app.compact ? "share.title" : "ctx.copy_link")} onclick={run(() => app.share({ track: song }))} />
-  {#if !(compact && m.nowPlaying && phone.videoMode)}
+  {#if !(compact && m.nowPlaying && app.videoMode)}
     <MenuItem icon="tv" label={t("ctx.watch_video")} onclick={() => openVideo(song)} />
   {/if}
   <Sep />
@@ -542,9 +540,9 @@
       <MenuItem icon="disc-3" label={t("ctx.album")} onenter={closesSub} onclick={() => openAlbum(song.album!, song.artist, song)} />
     {/if}
     <MenuItem icon="radio" label={t("ctx.radio")} onenter={closesSub} onclick={run(() => songRadio(song))} />
-    {#if compact && m.nowPlaying && phone.videoMode}
+    {#if compact && m.nowPlaying && app.videoMode}
       <MenuItem icon="search" label={t("video.switch")} onenter={closesSub} onclick={run(() => (phone.videoPickerOpen = true))} />
-      <MenuItem icon="music-2" label={t("video.back_to_song")} onenter={closesSub} onclick={run(() => { videoState.leave(true); phone.videoMode = false; phone.videoResume = false; phone.videoPickerOpen = false; })} />
+      <MenuItem icon="music-2" label={t("video.back_to_song")} onenter={closesSub} onclick={run(() => { app.videoMode = false; phone.videoPickerOpen = false; })} />
     {/if}
     {#if !onWeb() && isDownloading(song)}
       <MenuItem icon="x" label={t("ctx.cancel_download")} danger onenter={closesSub} onclick={run(() => app.cancelDownloads([song]))} />

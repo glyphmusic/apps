@@ -50,7 +50,7 @@
 </script>
 
 <div class="rc">
-  <div class="bk"><Button kind="back" icon="arrow-left" onclick={onback}>{t("stats.title")}</Button></div>
+  {#if !app.compact}<div class="bk"><Button kind="back" icon="arrow-left" onclick={onback}>{t("stats.title")}</Button></div>{/if}
   <div class="hd">
     <div class="tag" use:ink>Recap</div>
     <SectionTitle heading title={tf("recap.title", { year })} />

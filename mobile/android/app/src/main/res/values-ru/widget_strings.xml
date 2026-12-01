@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Home screen widgets (GlyphWidget, GlyphWidgets). Same keys in every values-* folder. -->
+<resources>
+    <string name="widget_player_label">Плеер</string>
+    <string name="widget_player_description">Трек, обложка и управление</string>
+    <string name="widget_mini_label">Мини-плеер</string>
+    <string name="widget_mini_description">Трек с кнопками «играть» и «далее»</string>
+    <string name="widget_cover_label">Обложка</string>
+    <string name="widget_cover_description">Обложка с кнопками «играть» и «далее»</string>
+    <string name="widget_playlists_label">Плейлисты</string>
+    <string name="widget_playlists_description">Любимые треки, плейлисты и быстрый поиск</string>
+    <string name="widget_liked_label">Любимые треки</string>
+    <string name="widget_liked_description">Включайте любимые треки в одно касание</string>
+    <string name="widget_idle">Ничего не играет</string>
+    <string name="widget_play">Играть</string>
+    <string name="widget_pause">Пауза</string>
+    <string name="widget_next">Далее</string>
+    <string name="widget_previous">Назад</string>
+    <string name="widget_like">Добавить в любимые треки</string>
+    <string name="widget_unlike">Удалить из любимых треков</string>
+    <string name="widget_recent">Недавние</string>
+    <string name="widget_search">Поиск</string>
+    <string name="widget_songs_count">%1$d треков</string>
+</resources>

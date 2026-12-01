@@ -53,32 +53,48 @@
       if (!visible) urls = [];
     });
   });
+  const dataSaver = $derived(Boolean(app.config?.storage?.data_saver));
   $effect(() => {
+    const ds = dataSaver;
     if (!mosaic || own?.cover || !near) return;
     const ts = tracks;
     if (ts.length < 2) { urls = []; return; }
     let alive = true;
     const ac = new AbortController();
+    const b = backend();
     (async () => {
-      // The first four asked side by side (one round trip, not four), the
-      // rest only when some of them have no cover or repeat one.
-      // Kept in song order, so the mosaic looks the same every time.
-      const out: string[] = [];
-      const add = (u: string | null) => {
-        if (!alive || !u || out.includes(u) || out.length >= 4) return;
-        out.push(u);
-        if (out.length >= 2) urls = [...out];
+      // Phase 1: fast low-res previews so the mosaic paints immediately.
+      const lowOut: string[] = [];
+      const lowTracks: typeof ts = [];
+      const addLow = (t: (typeof ts)[number], u: string | null) => {
+        if (!alive || !u || lowOut.includes(u) || lowOut.length >= 4) return;
+        lowOut.push(u);
+        lowTracks.push(t);
+        if (lowOut.length >= 2) urls = [...lowOut];
       };
-      const first = await Promise.all(ts.slice(0, 4).map((t) => backend().cover(t, ac.signal)));
+      const askLow = (t: (typeof ts)[number]) => (b.coverLow ? b.coverLow(t, ac.signal) : b.cover(t, ac.signal));
+      const first = await Promise.all(ts.slice(0, 4).map(askLow));
       if (!alive) return;
-      for (const u of first) add(u);
+      first.forEach((u, i) => addLow(ts[i], u));
       for (const t of ts.slice(4)) {
-        if (!alive || out.length >= 4) break;
-        add(await backend().cover(t, ac.signal));
+        if (!alive || lowOut.length >= 4) break;
+        addLow(t, await askLow(t));
       }
-      // Fewer than two covers left (songs removed): drop the old mosaic, so
-      // the single song's cover shows again.
-      if (alive && out.length < 2) urls = [];
+      if (alive && lowOut.length < 2) {
+        urls = [];
+        return;
+      }
+      // Phase 2: upgrade mosaic tiles to high quality in the background unless Data Saver is on.
+      if (ds || !b.coverHigh) return;
+      const upgraded = [...lowOut];
+      await Promise.all(
+        lowTracks.map(async (t, idx) => {
+          const high = await b.coverHigh!(t, ac.signal).catch(() => null);
+          if (!alive || !high || high === upgraded[idx]) return;
+          upgraded[idx] = high;
+          urls = [...upgraded];
+        }),
+      );
     })();
     return () => { alive = false; ac.abort(); };
   });

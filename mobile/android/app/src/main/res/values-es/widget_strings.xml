@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Home screen widgets (GlyphWidget, GlyphWidgets). Same keys in every values-* folder. -->
+<resources>
+    <string name="widget_player_label">Reproductor</string>
+    <string name="widget_player_description">Canción, portada y controles</string>
+    <string name="widget_mini_label">Minirreproductor</string>
+    <string name="widget_mini_description">Canción con reproducir y siguiente</string>
+    <string name="widget_cover_label">Portada</string>
+    <string name="widget_cover_description">Portada con reproducir y siguiente</string>
+    <string name="widget_playlists_label">Playlists</string>
+    <string name="widget_playlists_description">Canciones que te gustan, playlists y búsqueda</string>
+    <string name="widget_liked_label">Canciones que te gustan</string>
+    <string name="widget_liked_description">Reproduce tus canciones favoritas con un toque</string>
+    <string name="widget_idle">No suena nada</string>
+    <string name="widget_play">Reproducir</string>
+    <string name="widget_pause">Pausa</string>
+    <string name="widget_next">Siguiente</string>
+    <string name="widget_previous">Anterior</string>
+    <string name="widget_like">Añadir a Canciones que te gustan</string>
+    <string name="widget_unlike">Quitar de Canciones que te gustan</string>
+    <string name="widget_recent">Escuchado hace poco</string>
+    <string name="widget_search">Buscar</string>
+    <string name="widget_songs_count">%1$d canciones</string>
+</resources>

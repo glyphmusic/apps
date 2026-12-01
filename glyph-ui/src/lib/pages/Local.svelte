@@ -29,6 +29,7 @@
     addFolder, displayName, emptyPage, local, LOCAL_ALBUMS, LOCAL_ARTISTS, LOCAL_FOLDERS, LOCAL_SONGS, openAlbum, openArtist, openDir, openLocal, pageArgs, playLocal,
     removeFolder, rescan, roots, setTab, up, type LocalPage,
   } from "./local/local.svelte";
+  import { listShuffleAction } from "./lists/shuffle-action";
 
   let page = $state<LocalPage>(emptyPage());
   let loaded = $state(false);
@@ -113,7 +114,13 @@
     : "calc(clamp(28px, 3.4vw, 42px) * var(--k))",
   );
 
-  function playPause() { if (here) app.togglePlay(); else playLocal(false); }
+  function playPause() { if (here) app.togglePlay(); else playLocal(app.player.shuffle); }
+  function toggleShuffle() {
+    const action = listShuffleAction(here, app.player.shuffle);
+    if (action === "turn_off") app.setShuffle(false);
+    else if (action === "turn_on") app.setShuffle(true);
+    else playLocal(true);
+  }
 </script>
 
 <div class="pg" bind:clientWidth={pgW}>
@@ -128,7 +135,7 @@
       <div class="acts-l">
         {#if hasSongs}
           <RoundPlay size={48} playing={here && app.playing} loading={here && app.loading} onclick={playPause} />
-          <IconButton name="shuffle" size={19} box={38} label={t("local.shuffle")} onclick={() => playLocal(true)} />
+          <IconButton name="shuffle" size={19} box={38} label={t("local.shuffle")} color={app.player.shuffle ? "var(--accent)" : undefined} pressed={app.player.shuffle} onclick={toggleShuffle} />
         {/if}
         {#if rs.length}<button class="act" class:busy={local.scanning} onclick={rescan}><Icon name="refresh-cw" size={14} color="rgba(255,255,255,.9)" />{t("local.rescan")}</button>{/if}
         <button class="act" onclick={addFolder}><Icon name="folder-plus" size={14} color="rgba(255,255,255,.9)" />{t("local.add")}</button>

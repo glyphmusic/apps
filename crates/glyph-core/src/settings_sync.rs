@@ -74,6 +74,12 @@ struct Player {
     mini_large: Option<bool>,
 }
 
+#[derive(Serialize, Deserialize)]
+struct McpSynced {
+    enabled: bool,
+    access: glyph_protocol::mcp::Permissions,
+}
+
 fn json<T: Serialize>(v: &T) -> Value {
     serde_json::to_value(v).unwrap_or_default()
 }
@@ -181,6 +187,11 @@ pub fn items(cfg: &Config, vault: Option<&Vault>) -> Vec<(Key, Value)> {
             }),
         ),
     ];
+    // Sync account-wide MCP rules (enabled + permissions) across all devices,
+    // unless this computer explicitly opted into separate "On this computer" mode.
+    if !cfg.mcp.local_override {
+        v.push((setting("mcp"), json(&McpSynced { enabled: cfg.mcp.enabled, access: cfg.mcp.access })));
+    }
     if let Some(vault) = vault {
         let plain = serde_json::to_vec(&cfg.persisted_keys()).unwrap_or_default();
         v.push((secret_key(), vault.seal(&plain)));
@@ -328,6 +339,19 @@ pub fn apply_preserving(
                 cfg.player.show_queue = x.show_queue;
                 if let Some(big) = x.mini_large {
                     cfg.player.mini_large = big;
+                }
+            }
+            (kind::SETTING, "mcp") => {
+                // Devices that opted into separate "On this computer" mode keep
+                // their own local MCP rules untouched.
+                if cfg.mcp.local_override {
+                    continue;
+                }
+                let Some(x) = parse::<McpSynced>(v) else { continue };
+                cfg.mcp.enabled = x.enabled;
+                cfg.mcp.access = x.access;
+                if x.enabled {
+                    cfg.mcp.mode = crate::config::McpMode::Server;
                 }
             }
             (kind::SECRET, API_KEYS) => {

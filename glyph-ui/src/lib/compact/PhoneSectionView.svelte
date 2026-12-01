@@ -24,7 +24,7 @@
   import { cornerPx } from "../corners";
   import { t, tf } from "../i18n.svelte";
   import { trackKey, type Track } from "../api/types";
-  import { downloadsView, removeDownloads } from "../pages/lists/actions";
+  import { downloadsView, playListTracks, removeDownloads, toggleListShuffle } from "../pages/lists/actions";
   import { phone, scrollFx } from "./cstate.svelte";
   import { ensureCoverPalette, getCoverPalette, pickMosaicPalette, rgbCss } from "./cover-palette.svelte";
 
@@ -48,27 +48,43 @@
   // 2x2 mosaic of distinct covers (like ListCover for playlists).
   let mosaicUrls = $state<string[]>([]);
   const artSig = $derived(tracks.slice(0, 10).map(trackKey).join("|"));
+  const dataSaver = $derived(Boolean(app.config?.storage?.data_saver));
   $effect(() => {
     void artSig;
+    const ds = dataSaver;
     const ts = tracks.slice(0, 12);
     if (ts.length < 2) { mosaicUrls = []; return; }
     let alive = true;
     const ac = new AbortController();
+    const b = backend();
     (async () => {
-      const out: string[] = [];
-      const add = (u: string | null) => {
-        if (!alive || !u || out.includes(u) || out.length >= 4) return;
-        out.push(u);
-        if (out.length >= 2) mosaicUrls = [...out];
+      const lowOut: string[] = [];
+      const lowTracks: typeof ts = [];
+      const addLow = (tr: (typeof ts)[number], u: string | null) => {
+        if (!alive || !u || lowOut.includes(u) || lowOut.length >= 4) return;
+        lowOut.push(u);
+        lowTracks.push(tr);
+        if (lowOut.length >= 2) mosaicUrls = [...lowOut];
       };
-      const first = await Promise.all(ts.slice(0, 4).map((tr) => backend().cover(tr, ac.signal)));
+      const askLow = (tr: (typeof ts)[number]) => (b.coverLow ? b.coverLow(tr, ac.signal) : b.cover(tr, ac.signal));
+      const first = await Promise.all(ts.slice(0, 4).map(askLow));
       if (!alive) return;
-      for (const u of first) add(u);
+      first.forEach((u, i) => addLow(ts[i], u));
       for (const tr of ts.slice(4)) {
-        if (!alive || out.length >= 4) break;
-        add(await backend().cover(tr, ac.signal));
+        if (!alive || lowOut.length >= 4) break;
+        addLow(tr, await askLow(tr));
       }
-      if (alive && out.length < 2) mosaicUrls = [];
+      if (alive && lowOut.length < 2) { mosaicUrls = []; return; }
+      if (ds || !b.coverHigh) return;
+      const upgraded = [...lowOut];
+      await Promise.all(
+        lowTracks.map(async (tr, idx) => {
+          const high = await b.coverHigh!(tr, ac.signal).catch(() => null);
+          if (!alive || !high || high === upgraded[idx]) return;
+          upgraded[idx] = high;
+          mosaicUrls = [...upgraded];
+        }),
+      );
     })();
     return () => { alive = false; ac.abort(); };
   });
@@ -142,17 +158,12 @@
     };
   });
   const dl = $derived(downloadsView(tracks));
-  async function play() {
-    if (here) return app.togglePlay();
-    const i = tracks.findIndex((x) => app.allowed(x));
-    if (i < 0) return;
-    if (app.player.shuffle) await app.setShuffle(false);
-    app.play(tracks, i, section.title);
+  function play() {
+    playListTracks(tracks, section.title, here);
   }
   function shuffle() {
     if (!tracks.length) return;
-    app.setShuffle(true);
-    app.play(tracks, Math.floor(Math.random() * tracks.length), section.title);
+    toggleListShuffle(tracks, section.title, here);
   }
   async function saveAsPlaylist() {
     if (!tracks.length) return;
@@ -217,7 +228,7 @@
       {/if}
       <span class="flex1"></span>
       {#if tracks.length}
-        <IconAction name="shuffle" label={t("tip.shuffle")} onclick={shuffle} />
+        <IconAction name="shuffle" label={t("tip.shuffle")} color={app.player.shuffle ? "var(--accent)" : "var(--dim)"} pressed={app.player.shuffle} onclick={shuffle} />
         <button class="play" onclick={play} aria-label={t("common.play")}><PlayGlyph loading={here && app.loading} playing={here && app.playing} size={20} button={52} /></button>
       {/if}
     </div>

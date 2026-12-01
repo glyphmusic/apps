@@ -10,6 +10,7 @@
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
+pub mod images;
 pub mod release;
 pub mod taste;
 pub mod trust;
@@ -367,6 +368,9 @@ pub struct ArtistMetaItem {
     pub name: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub photo: Option<String>,
+    /// Fast low-resolution portrait URL (~160-250 px) for instant preview & data saver.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub photo_low: Option<String>,
     /// `Some(true/false)` when determined by services; `None` on transient error.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub verified: Option<bool>,
@@ -684,6 +688,9 @@ pub const INSTALL_ID_HEADER: &str = "x-glyph-install-id";
 /// Hex SHA-256 of the device's machine id and a Glyph-only salt: survives
 /// reinstalls, so an operator can ban a device; it reveals nothing else.
 pub const HARDWARE_ID_HEADER: &str = "x-glyph-hardware-id";
+/// `"1"` when the client has Data Saver enabled: the server returns only low-resolution
+/// image URLs so the client never downloads high-resolution covers or artist art.
+pub const DATA_SAVER_HEADER: &str = "x-glyph-data-saver";
 
 // ---------------------------------------------------------------- accounts & sync
 //
@@ -1207,6 +1214,8 @@ pub mod mcp {
 
     /// MCP revision both ends speak (Streamable HTTP, JSON responses).
     pub const PROTOCOL_VERSION: &str = "2025-06-18";
+    /// MCP revisions this server accepts, newest first.
+    pub const SUPPORTED_PROTOCOLS: &[&str] = &["2025-06-18", "2025-03-26", "2024-11-05"];
     /// Name of the call that asks the app for the tools its user allows
     /// (`tools/list` through the server relay). The app answers
     /// `{"tools": [...]}` with [`Permissions::tools`].
@@ -1235,6 +1244,13 @@ pub mod mcp {
         /// the app asks the user and answers with [`Decision`].
         #[serde(default)]
         pub approvals: Vec<Approval>,
+        /// When true, the server queued a synced or device-targeted plugin
+        /// change that this device should sync right away.
+        #[serde(default)]
+        pub plugin_sync: bool,
+        /// Latest account-wide MCP access & enabled state, if available.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub access_state: Option<AccessState>,
     }
 
     /// An assistant asks to control Glyph; the same code shows on its sign-in page.
@@ -1343,7 +1359,7 @@ pub mod mcp {
             tool("start_radio", "Start radio (similar songs) from the current song, a given song, an artist, or a playlist.", obj(json!({ "ref": song, "query": query, "artist": { "type": "string" }, "playlist_id": { "type": "string" } }), &[])),
             tool("sleep_timer", "Set, inspect, or turn off the sleep timer.", obj(json!({ "minutes": { "type": "integer", "minimum": 0, "maximum": 480 }, "end_of_song": { "type": "boolean" }, "off": { "type": "boolean" } }), &[])),
             tool("recent_songs", "Recently played songs (most recent first).", obj(json!({ "limit": { "type": "integer", "minimum": 1, "maximum": 50 } }), &[])),
-            tool("list_devices", "List signed-in account devices (online status, current song, playing state, volume, platform) and discovered network devices (Cast, AirPlay, Sonos, DLNA, MPD), plus the active output.", none()),
+            tool("list_devices", "List signed-in account devices (including offline registered devices, online/MCP status, current song, playing state, volume, platform) and discovered network devices (Cast, AirPlay, Sonos, DLNA, MPD), plus the active output. Works even when no device is currently online.", none()),
             tool("play_on_device", "Play a song, artist, or playlist on another signed-in account device (by id or name), a network device, or \"local\".", obj(json!({
                 "device": { "type": "string", "description": "Target device id or name from list_devices, or \"local\"." },
                 "ref": song,
@@ -1489,7 +1505,7 @@ pub mod mcp {
                     &[],
                 ),
             ),
-            tool("list_plugins", "Installed Glyph plugins and themes (id, name, kind, version, on/off) and the theme in use. Plugins change how Glyph looks (themes, fonts, backgrounds, icons) and add features.", none()),
+            tool("list_plugins", "Installed and account-synced Glyph plugins and themes (id, name, kind, version, on/off, sync/delivery status) and the theme in use. Works even when no device is currently online.", none()),
             tool(
                 "browse_plugins",
                 "Search the Glyph plugin marketplace. Only `checked` entries (reviewed by Glyph) can be installed with install_plugin; community entries must be installed by the user in the app.",
@@ -1500,12 +1516,17 @@ pub mod mcp {
             ),
             tool(
                 "install_plugin",
-                "Install (or update) a checked plugin or theme from the marketplace by id (from browse_plugins). With `apply`, a theme is also switched on right away.",
-                obj(json!({ "id": { "type": "string" }, "apply": { "type": "boolean", "description": "For themes: use it as the app theme now (default true)." } }), &["id"]),
+                "Install (or update) a checked plugin or theme from the marketplace by id (from browse_plugins). Syncs across all signed-in devices by default (or targets specific registered `devices`, queuing offline devices until they reconnect). Works even when no device is currently online. With `apply`, a theme is switched on right away.",
+                obj(json!({
+                    "id": { "type": "string" },
+                    "apply": { "type": "boolean", "description": "For themes: use it as the app theme now (default true)." },
+                    "devices": { "type": "array", "items": { "type": "string" }, "description": "Optional target device ids or names (from list_devices). Omit for all signed-in devices (synced). Offline devices receive it automatically when they reconnect." },
+                    "local_only": { "type": "boolean", "description": "Keep only on the local device without syncing to other devices in the account (default false)." }
+                }), &["id"]),
             ),
             tool(
                 "check_own_plugin",
-                "Check a plugin you made yourself before installing it: Glyph reads its glyph-plugin.json, the code and every file of its look the same way it does when installing, and says what is wrong or what the plugin is. Send it in one of three ways: `zip_base64`, `files` or `path`. For the format of glyph-plugin.json use docs_search (\"plugin manifest\", \"theme plugin\", \"plugin look\").",
+                "Check a plugin you made yourself before installing it: Glyph reads its glyph-plugin.json, the code and every file of its look the same way it does when installing, and says what is wrong or what the plugin is. Send it in one of three ways: `zip_base64`, `files` or `path`. Works even when no device is online (for `zip_base64` / `files`). For the format of glyph-plugin.json use docs_search (\"plugin manifest\", \"theme plugin\", \"plugin look\").",
                 obj(json!({
                     "zip_base64": { "type": "string", "description": "The plugin as a .zip file, base64 encoded. glyph-plugin.json at the top of the .zip or of its one folder." },
                     "files": { "type": "object", "additionalProperties": { "type": "string" }, "description": "Or the plugin file by file: path -> text (e.g. {\"glyph-plugin.json\": \"{...}\", \"look/style.css\": \"...\"}). Binary files (fonts, pictures, .wasm) as \"base64:<data>\"." },
@@ -1514,15 +1535,24 @@ pub mod mcp {
             ),
             tool(
                 "install_own_plugin",
-                "Install a plugin you made yourself (not from the marketplace) on this Glyph so the user can see it at once; it shows as local in Settings > Plugins and replaces an earlier own plugin with the same id. Same input as check_own_plugin, which runs first. A plugin with code (`main`) is installed but stays off until the user turns it on. With `apply`, a theme is switched on right away.",
+                "Install a plugin you made yourself (not from the marketplace). When connected through the server, no device needs to be online: by default the plugin is saved to the account and synced to all devices (or pass `devices` to target specific registered devices; offline devices receive it automatically as soon as they come online). Pass `local_only: true` to install only locally without syncing. Same input as check_own_plugin, which runs first. A plugin with code (`main`) is installed off until the user turns it on. With `apply`, a theme is switched on right away.",
                 obj(json!({
                     "zip_base64": { "type": "string", "description": "The plugin as a .zip file, base64 encoded. glyph-plugin.json at the top of the .zip or of its one folder." },
                     "files": { "type": "object", "additionalProperties": { "type": "string" }, "description": "Or the plugin file by file: path -> text (e.g. {\"glyph-plugin.json\": \"{...}\", \"look/style.css\": \"...\"}). Binary files (fonts, pictures, .wasm) as \"base64:<data>\"." },
                     "path": { "type": "string", "description": "Or the full path of a .zip file on the device Glyph runs on." },
-                    "apply": { "type": "boolean", "description": "For themes: use it as the app theme now (default true)." }
+                    "apply": { "type": "boolean", "description": "For themes: use it as the app theme now (default true)." },
+                    "devices": { "type": "array", "items": { "type": "string" }, "description": "Optional target device ids or names (from list_devices). Omit for all signed-in devices (synced). Offline devices receive the plugin automatically as soon as they come online." },
+                    "local_only": { "type": "boolean", "description": "Install only locally on one device without syncing to other devices in the account (default false)." }
                 }), &[]),
             ),
-            tool("uninstall_plugin", "Remove an installed plugin or theme by id.", obj(json!({ "id": { "type": "string" } }), &["id"])),
+            tool(
+                "uninstall_plugin",
+                "Remove an installed plugin or theme by id (syncs removal across devices unless `local_only` is true).",
+                obj(json!({
+                    "id": { "type": "string" },
+                    "local_only": { "type": "boolean", "description": "Remove only locally without removing from other synced devices (default false)." }
+                }), &["id"]),
+            ),
             tool("enable_plugin", "Turn an installed plugin on or off without removing it.", obj(json!({ "id": { "type": "string" }, "on": { "type": "boolean" } }), &["id", "on"])),
             tool(
                 "docs_search",
@@ -1684,10 +1714,17 @@ pub mod mcp {
     /// `GET /v1/mcp/access`: what assistants may do, saved on the server for
     /// the account (`None` until an app in server mode saved it). The server
     /// checks every relayed call against it; `PUT /v1/mcp/access` changes it
-    /// (only the areas the body names).
+    /// (only the areas the body names, plus optional `enabled`).
     #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
     pub struct AccessState {
         pub access: Option<Permissions>,
+        /// Account-wide MCP enabled toggle synced across devices (devices that
+        /// explicitly chose "On this computer" keep their own local settings).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub enabled: Option<bool>,
+        /// Server timestamp (ms) of the last change.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub updated_at: Option<u64>,
     }
 
     /// The tool definitions named in an app's [`LIST_TOOLS`] answer, taken
@@ -1714,15 +1751,32 @@ pub mod mcp {
     /// Answers the protocol-level JSON-RPC methods; `None` for `tools/call`
     /// (the caller runs the tool) and notifications (no answer).
     pub fn handle_meta(method: &str, server_name: &str, version: &str) -> Option<Result<serde_json::Value, (i64, String)>> {
+        handle_meta_with_params(method, &serde_json::Value::Null, server_name, version)
+    }
+
+    /// Like [`handle_meta`], negotiating `protocolVersion` from `params` on `initialize`.
+    pub fn handle_meta_with_params(
+        method: &str,
+        params: &serde_json::Value,
+        server_name: &str,
+        version: &str,
+    ) -> Option<Result<serde_json::Value, (i64, String)>> {
         match method {
-            "initialize" => Some(Ok(serde_json::json!({
-                "protocolVersion": PROTOCOL_VERSION,
-                "capabilities": { "tools": { "listChanged": false } },
-                "serverInfo": { "name": server_name, "title": "Glyph", "version": version },
-                "instructions": "Controls the Glyph music app: playback, devices & remote playback, queue, radio, sleep timer, search, playlists, likes, followed artists, lyrics, cross-device settings (appearance, audio/EQ, playback, sources, etc.), and plugins & themes from the marketplace (if the user allows it). Songs are passed between tools by their `ref`. Use list_devices before play_on_device or select_device when targeting another device. Use get_settings before set_settings to inspect current cross-device settings and valid options. To change how Glyph looks, try a theme: browse_plugins (kind theme), then install_plugin. To make the user a plugin or theme of your own, write it (docs_search for the format), check it with check_own_plugin, then install it with install_own_plugin. For how-to questions about Glyph itself (shortcuts, local setup) use docs_search, then docs_read."
-            }))),
+            "initialize" => {
+                let asked = params.get("protocolVersion").and_then(serde_json::Value::as_str).unwrap_or("");
+                let protocol_version = SUPPORTED_PROTOCOLS.iter().find(|v| **v == asked).copied().unwrap_or(PROTOCOL_VERSION);
+                Some(Ok(serde_json::json!({
+                    "protocolVersion": protocol_version,
+                    "capabilities": { "tools": { "listChanged": false } },
+                    "serverInfo": { "name": server_name, "title": "Glyph", "version": version },
+                    "instructions": "Controls the Glyph music app: playback, devices & remote playback, queue, radio, sleep timer, search, playlists, likes, followed artists, lyrics, cross-device settings (appearance, audio/EQ, playback, sources, etc.), and plugins & themes (if the user allows it). Songs are passed between tools by their `ref`. Use list_devices before play_on_device, select_device, or targeting specific devices in install_own_plugin / install_plugin. Use get_settings before set_settings to inspect current cross-device settings and valid options. To change how Glyph looks, try a theme: browse_plugins (kind theme), then install_plugin. To make the user a plugin or theme of your own, write it (docs_search for the format), check it with check_own_plugin, then install it with install_own_plugin — through the server this works even when no Glyph device is online (synced to all devices by default, or queued for specific `devices` until they come online). For how-to questions about Glyph itself (shortcuts, local setup) use docs_search, then docs_read."
+                })))
+            }
             "ping" => Some(Ok(serde_json::json!({}))),
             "tools/list" => Some(Ok(serde_json::json!({ "tools": tools() }))),
+            "resources/list" => Some(Ok(serde_json::json!({ "resources": [] }))),
+            "resources/templates/list" => Some(Ok(serde_json::json!({ "resourceTemplates": [] }))),
+            "prompts/list" => Some(Ok(serde_json::json!({ "prompts": [] }))),
             "tools/call" => None,
             m if m.starts_with("notifications/") => None,
             _ => Some(Err((-32601, format!("method not found: {method}")))),
@@ -1794,6 +1848,87 @@ pub mod mcp {
             assert!(listed[0]["inputSchema"].is_object());
             assert!(super::listed_tools(&super::text_result(&"error".into(), true)).is_none());
         }
+    }
+}
+
+// ---------------------------------------------------------------- /v1/plugins
+
+/// Synced plugins & offline device delivery (`GET/PUT /v1/plugins/sync`,
+/// `PUT/GET /v1/sync/plugins/{sha256}`).
+///
+/// Plugins installed by the user or an AI assistant sync across all signed-in
+/// devices by default (unless marked `local_only` on a device), or target a
+/// specific set of registered devices — offline devices receive queued plugins
+/// automatically as soon as they reconnect.
+pub mod plugin_sync {
+    use serde::{Deserialize, Serialize};
+
+    /// Largest packed `.zip` blob accepted for a synced own plugin (8 MiB).
+    pub const MAX_PLUGIN_BLOB: usize = 8 * 1024 * 1024;
+
+    /// One plugin synced through the user's account.
+    #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+    pub struct SyncedPlugin {
+        pub id: String,
+        #[serde(default)]
+        pub name: String,
+        #[serde(default)]
+        pub version: String,
+        #[serde(default)]
+        pub author: String,
+        #[serde(default)]
+        pub description: String,
+        #[serde(default)]
+        pub kind: String,
+        /// Whether the plugin runs WASM code (`main`).
+        #[serde(default)]
+        pub code: bool,
+        /// `"own"` (packed `.zip` blob on the server) or `"marketplace"` (GitHub).
+        pub source: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub blob_sha256: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub repo: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub path: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub rev: Option<String>,
+        #[serde(default)]
+        pub checked: bool,
+        #[serde(default)]
+        pub enabled: bool,
+        #[serde(default)]
+        pub apply_theme: bool,
+        /// `None` / empty => synced across ALL signed-in devices.
+        /// `Some(ids)` => only install on those specific registered devices.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub target_devices: Option<Vec<String>>,
+        /// Registered device IDs that confirmed applying `updated_at`.
+        #[serde(default)]
+        pub delivered_devices: Vec<String>,
+        #[serde(default)]
+        pub deleted: bool,
+        #[serde(default)]
+        pub updated_at: u64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub source_device: Option<String>,
+    }
+
+    impl SyncedPlugin {
+        /// Whether `device_id` should install/sync this entry.
+        pub fn applies_to(&self, device_id: &str) -> bool {
+            match &self.target_devices {
+                None => true,
+                Some(list) if list.is_empty() => true,
+                Some(list) => list.iter().any(|d| d == device_id),
+            }
+        }
+    }
+
+    /// `POST /v1/plugins/sync/{id}/ack`.
+    #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+    pub struct AckRequest {
+        pub updated_at: u64,
     }
 }
 

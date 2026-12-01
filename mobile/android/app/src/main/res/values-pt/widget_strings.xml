@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Home screen widgets (GlyphWidget, GlyphWidgets). Same keys in every values-* folder. -->
+<resources>
+    <string name="widget_player_label">Player</string>
+    <string name="widget_player_description">Música, capa e controles</string>
+    <string name="widget_mini_label">Miniplayer</string>
+    <string name="widget_mini_description">Música com tocar e próxima</string>
+    <string name="widget_cover_label">Capa</string>
+    <string name="widget_cover_description">Capa com tocar e próxima</string>
+    <string name="widget_playlists_label">Playlists</string>
+    <string name="widget_playlists_description">Músicas curtidas, playlists e busca rápida</string>
+    <string name="widget_liked_label">Músicas curtidas</string>
+    <string name="widget_liked_description">Toque suas músicas curtidas em um toque</string>
+    <string name="widget_idle">Nada tocando</string>
+    <string name="widget_play">Tocar</string>
+    <string name="widget_pause">Pausar</string>
+    <string name="widget_next">Próxima</string>
+    <string name="widget_previous">Anterior</string>
+    <string name="widget_like">Adicionar às músicas curtidas</string>
+    <string name="widget_unlike">Remover das músicas curtidas</string>
+    <string name="widget_recent">Tocadas recentemente</string>
+    <string name="widget_search">Buscar</string>
+    <string name="widget_songs_count">%1$d músicas</string>
+</resources>

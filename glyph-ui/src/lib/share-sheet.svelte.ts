@@ -15,11 +15,12 @@ import { t } from "./i18n.svelte";
 import type { Track } from "./api/types";
 
 type Payload = { text?: string; files?: string[]; loading?: string; error?: string };
+type ErrorKind = "offline" | "unreadable" | "unavailable";
 type Read =
   | { kind: "songs"; tracks: Track[] }
   | { kind: "list"; name: string; tracks: Track[]; origin?: string | null; code?: string; link?: string; author?: string | null }
   | { kind: "app" }
-  | { kind: "none"; error?: string };
+  | { kind: "none"; error?: string; error_kind?: ErrorKind };
 type Bridge = { sharePayload?: () => string | null; closeSheet?: (message: string) => void; openInApp?: () => void; sheetShown?: () => void; sheetBusy?: (title: string | null, text: string | null, channel: string | null) => void };
 
 const bridge = () => (window as unknown as { __GLYPH_ANDROID__?: Bridge }).__GLYPH_ANDROID__;
@@ -71,10 +72,15 @@ async function take(p: Payload) {
   showLoading(p);
   if (p.error) {
     // The shared files could not be copied (gone, no access, too big).
-    app.pickSongs = { tracks: [], sheet: true, error: t("open.file_unreadable"), label: labelOf(p) };
+    app.pickSongs = { tracks: [], sheet: true, error: t("open.file_unreadable"), errorKind: "unreadable", label: labelOf(p) };
     return;
   }
   if (p.loading || (!p.text && !p.files?.length)) return;
+  const isOfflineCode = !p.files?.length && /^glyph:/i.test((p.text ?? "").trim());
+  if (!p.files?.length && !isOfflineCode && typeof navigator !== "undefined" && navigator.onLine === false && backend().kind === "web") {
+    app.pickSongs = { tracks: [], sheet: true, error: t("share_in.offline"), errorKind: "offline", label: labelOf(p) };
+    return;
+  }
   let r: Read;
   // Closing the sheet while this reads lets it go on: Rust saves it then.
   const id = Math.floor(Math.random() * 2 ** 48);
@@ -86,7 +92,10 @@ async function take(p: Payload) {
       ? await backend().call<Read>("share_read_files", { paths: p.files, job: id })
       : await backend().call<Read>("share_read", { text: p.text, job: id });
   } catch (e) {
-    r = { kind: "none", error: String(e) };
+    const off = !p.files?.length && typeof navigator !== "undefined" && navigator.onLine === false;
+    r = off
+      ? { kind: "none", error: t("share_in.offline"), error_kind: "offline" }
+      : { kind: "none", error: String(e), error_kind: "unavailable" };
   }
   if (job === id) {
     job = null;
@@ -106,8 +115,12 @@ async function take(p: Payload) {
       list: { name: r.name, origin: r.origin ?? null, code: r.code, link: r.link, author: r.author ?? null },
     };
   } else {
-    const error = r.kind === "none" && r.error ? r.error : t("import.empty");
-    app.pickSongs = { tracks: [], sheet: true, error, label: labelOf(p) };
+    const offlineFallback = !p.files?.length && !isOfflineCode && typeof navigator !== "undefined" && navigator.onLine === false;
+    const errorKind = r.kind === "none" && r.error_kind ? r.error_kind : offlineFallback ? "offline" : undefined;
+    const error = errorKind === "offline"
+      ? (r.kind === "none" && r.error ? r.error : t("share_in.offline"))
+      : (r.kind === "none" && r.error ? r.error : t("import.empty"));
+    app.pickSongs = { tracks: [], sheet: true, error, errorKind, label: labelOf(p) };
   }
 }
 

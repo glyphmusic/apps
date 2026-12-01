@@ -627,9 +627,9 @@
 
   /* Phones: full-bleed banner/gradient hero with pull-down fullscreen and
      scroll-up zoom, matching Artist.svelte's GPU-composited hero stage. */
-  .prof-body { display: contents; }
+  .prof-body { display: flex; flex-direction: column; gap: 20px; min-width: 0; }
   .body.mob { gap: 12px; }
-  .body.mob .prof-body { position: relative; z-index: 1; display: flex; flex-direction: column; gap: 20px; min-width: 0; transition: transform .38s var(--ease); }
+  .body.mob .prof-body { position: relative; z-index: 1; transition: transform .38s var(--ease); }
   .body.mob.hero-full .prof-body { pointer-events: none; }
   .body.mob.hero-pulling .prof-body { transition: none; }
   .body.mob.hero-pulling .prof-body,
@@ -652,7 +652,6 @@
     right: 0;
     bottom: 0;
     height: var(--hero-full-h);
-    contain: layout style;
     pointer-events: none;
     transition: transform .38s var(--ease);
   }
@@ -677,7 +676,6 @@
     position: absolute;
     inset: 0;
     overflow: hidden;
-    contain: layout style;
     -webkit-mask-image: linear-gradient(to top, transparent 0px, rgba(0,0,0,.16) 24px, rgba(0,0,0,.5) 58px, rgba(0,0,0,.84) 94px, #000 130px);
     mask-image: linear-gradient(to top, transparent 0px, rgba(0,0,0,.16) 24px, rgba(0,0,0,.5) 58px, rgba(0,0,0,.84) 94px, #000 130px);
   }

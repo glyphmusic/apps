@@ -137,6 +137,7 @@ pub fn wake_reconnect(core: &Core) {
         }
         acc.sync_wake.notify_one();
     }
+    crate::mcp_tools::wake_reconnect();
 }
 
 fn acct(core: &Core) -> Option<Arc<Acct>> {
@@ -169,6 +170,7 @@ pub fn library_changed(core: &Core) {
 /// Settings changed (call from `Core::config_changed`): syncs soon if a synced
 /// setting actually differs from the last agreed state.
 pub fn config_changed(core: &Core) {
+    crate::mcp_tools::wake_reconnect();
     if let Some(a) = acct(core) {
         if let Some(b) = core.backend() {
             if b.account().is_some() && a.sync_pending_count(&b) > 0 {
@@ -1051,6 +1053,11 @@ impl Acct {
                     let (b2, owner) = (b.clone(), owner.clone());
                     self.sync_later(Duration::from_secs(5), Box::new(move |_| b2.account() == owner));
                 }
+                // Sync account-wide & device-targeted plugins in the background.
+                let c_plug = core.clone();
+                crate::rt::spawn(async move {
+                    crate::plugins::sync_account_plugins(&c_plug).await;
+                });
             }
             Err(e) => {
                 let failures = {

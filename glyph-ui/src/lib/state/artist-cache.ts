@@ -69,7 +69,9 @@ export function mergeArtistPage(
     mergedInfo = null;
   } else {
     const photo = nonEmptyUrl(nextInfo?.photo, failedUrls) ?? nonEmptyUrl(prevInfo?.photo, failedUrls);
+    const photoLow = nonEmptyUrl(nextInfo?.photo_low, failedUrls) ?? nonEmptyUrl(prevInfo?.photo_low, failedUrls);
     const banner = nonEmptyUrl(nextInfo?.banner, failedUrls) ?? nonEmptyUrl(prevInfo?.banner, failedUrls);
+    const bannerLow = nonEmptyUrl(nextInfo?.banner_low, failedUrls) ?? nonEmptyUrl(prevInfo?.banner_low, failedUrls);
     const fans =
       nextInfo?.fans != null && nextInfo.fans > 0
         ? nextInfo.fans
@@ -97,7 +99,9 @@ export function mergeArtistPage(
       name: nextInfo?.name || prevInfo?.name || next.name || prev?.name || "",
       bio,
       photo,
+      photo_low: photoLow,
       banner,
+      banner_low: bannerLow,
       fans,
       glyph_fans: glyphFans,
       ...(verified !== undefined ? { verified } : {}),

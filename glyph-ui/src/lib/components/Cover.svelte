@@ -1,38 +1,43 @@
 <script lang="ts" module>
   import { backend } from "../api/backend";
+  import { app } from "../state.svelte";
   import { trackKey, type Track } from "../api/types";
   // Shared observer so offscreen covers do not decode until near the viewport,
   // and scrolled-far-away thumbnails unload cleanly to bound memory.
   const callbacks = new WeakMap<Element, (visible: boolean) => void>();
   let observer: IntersectionObserver | null = null;
   /**
-   * Covers already shown once (song -> picture address): shown again at
-   * once, without the shimmer and the fade. Rows that come back (a sheet
-   * opens, a list scrolls back) then draw nothing new while they move.
+   * Low- and high-resolution covers already shown once (kept separately so a
+   * low preview or Data Saver fetch never prevents upgrading to high quality).
    */
-  const known = new Map<string, string>();
-  function remember(sig: string, url: string) {
-    known.delete(sig);
-    known.set(sig, url);
-    if (known.size > 1500) known.delete(known.keys().next().value!);
+  const knownLow = new Map<string, string>();
+  const knownHigh = new Map<string, string>();
+  function rememberIn(map: Map<string, string>, sig: string, url: string) {
+    map.delete(sig);
+    map.set(sig, url);
+    if (map.size > 1500) map.delete(map.keys().next().value!);
   }
   const sigOf = (t: Track) => `${trackKey(t)}|${t.source}|${t.id}|${t.cover_url ?? ""}`;
   const warming = new Set<string>();
   /**
    * Fetches and decodes these songs' covers ahead of time (e.g. the next
    * songs of the queue), so a sheet that shows them later has them at once.
+   * Skipped when Data Saver is enabled.
    */
   export function warmCovers(tracks: Track[]) {
+    if (app.config?.storage?.data_saver) return;
+    const b = backend();
     for (const t of tracks) {
       const sig = sigOf(t);
-      if (known.has(sig) || warming.has(sig)) continue;
+      if (knownHigh.has(sig) || warming.has(sig)) continue;
       warming.add(sig);
-      void backend().cover(t).then((u) => {
+      const ask = b.coverHigh ? b.coverHigh(t) : b.cover(t);
+      void ask.then((u) => {
         if (!u) return;
         const im = new Image();
         im.decoding = "async";
         im.src = u;
-        return im.decode().then(() => remember(sig, u), () => {});
+        return im.decode().then(() => rememberIn(knownHigh, sig, u), () => {});
       }).catch(() => {}).finally(() => warming.delete(sig));
     }
   }
@@ -62,7 +67,8 @@
 
 <script lang="ts">
   // widgets/cover.rs: the song's cover; shimmer while it loads, then fade in.
-  // No cover after 4 s, or none at all: a flat card with a music note.
+  // Shows low quality immediately so the user never waits on a blank card,
+  // then upgrades seamlessly to high quality once decoded (skipped under Data Saver).
   import { untrack } from "svelte";
   import { netDown } from "../net.svelte";
   import Icon from "./Icon.svelte";
@@ -73,18 +79,30 @@
   const r = $derived(round ? size / 2 : radius);
   const key = $derived(track ? trackKey(track) : "");
   const loadSig = $derived(track ? sigOf(track) : "");
+  const dataSaver = $derived(Boolean(app.config?.storage?.data_saver));
   let errSig = $state("");
-  // Reactive lookup in `known`: when `track` changes to a cover already cached,
-  // paint it synchronously on the first frame without waiting for `$effect` or
-  // async image decoding to swap out the old bitmap.
-  const knownUrl = $derived(loadSig && loadSig !== errSig ? (known.get(loadSig) ?? null) : null);
-  let url = $state<string | null>(untrack(() => knownUrl));
+
+  const knownHighUrl = $derived(!dataSaver && loadSig && loadSig !== errSig ? (knownHigh.get(loadSig) ?? null) : null);
+  const knownLowUrl = $derived(loadSig && loadSig !== errSig ? (knownLow.get(loadSig) ?? null) : null);
+  const knownUrl = $derived(knownHighUrl ?? knownLowUrl);
+
+  let lowUrl = $state<string | null>(untrack(() => knownLowUrl));
+  let highUrl = $state<string | null>(untrack(() => knownHighUrl));
   let phase = $state<"loading" | "ready" | "none">(untrack(() => (knownUrl ? "ready" : "loading")));
   let unveiling = $state(false);
   let loadedKey = $state(untrack(() => (knownUrl ? key : "")));
   let box: HTMLDivElement | undefined = $state();
   let near = $state(untrack(() => !!knownUrl));
-  const displayUrl = $derived(knownUrl ?? (key === loadedKey ? url : null));
+
+  const displayUrl = $derived.by(() => {
+    if (!track) return null;
+    if (dataSaver) {
+      return knownLowUrl ?? (key === loadedKey ? lowUrl : null);
+    }
+    if (knownHighUrl) return knownHighUrl;
+    if (key === loadedKey && highUrl) return highUrl;
+    return knownLowUrl ?? (key === loadedKey ? lowUrl : null);
+  });
   const displayPhase = $derived<"loading" | "ready" | "none">(
     !track ? "none"
     : knownUrl ? "ready"
@@ -102,7 +120,8 @@
       near = visible;
       if (!visible) {
         loadedKey = "";
-        url = null;
+        lowUrl = null;
+        highUrl = null;
         phase = "loading";
         timedOut = false;
         unveiling = false;
@@ -112,64 +131,177 @@
 
   $effect(() => {
     void loadSig;
+    const ds = dataSaver;
     // Back online: a cover that could not load offline is asked again.
     void netDown();
     const t = untrack(() => track);
     const k = key;
     if (!t) {
       loadedKey = "";
-      url = null;
+      lowUrl = null;
+      highUrl = null;
       phase = "none";
       timedOut = false;
       unveiling = false;
       return;
     }
     if (!near) return;
-    const sameTrack = k === loadedKey;
-    if (sameTrack && untrack(() => phase === "ready" && url !== null)) return;
     const sig = untrack(() => loadSig);
-    const seen = known.get(sig);
-    if (seen) {
-      loadedKey = k;
-      url = seen;
-      phase = "ready";
-      timedOut = false;
-      unveiling = false;
-      return;
-    }
+    const seenHigh = !ds ? knownHigh.get(sig) ?? null : null;
+    const seenLow = knownLow.get(sig) ?? null;
+
+    const sameTrack = k === loadedKey;
     if (!sameTrack) {
       loadedKey = k;
-      url = null;
-      phase = "loading";
+      lowUrl = seenLow;
+      highUrl = seenHigh;
+      phase = (seenHigh || seenLow) ? "ready" : "loading";
       timedOut = false;
       unveiling = false;
+    } else if (ds) {
+      highUrl = null;
+      if (seenLow && !lowUrl) lowUrl = seenLow;
+    } else {
+      if (seenHigh && !highUrl) highUrl = seenHigh;
+      if (seenLow && !lowUrl) lowUrl = seenLow;
     }
+
+    // Already have what we need for the current mode!
+    if (ds && (seenLow || (sameTrack && untrack(() => lowUrl !== null)))) {
+      phase = "ready";
+      return;
+    }
+    if (!ds && (seenHigh || (sameTrack && untrack(() => highUrl !== null)))) {
+      phase = "ready";
+      return;
+    }
+
     let alive = true;
     const ac = new AbortController();
     const late = setTimeout(() => { if (alive && phase === "loading") timedOut = true; }, 7000);
     let again: ReturnType<typeof setTimeout> | undefined;
-    const ask = (retry: boolean) => backend().cover(t, ac.signal).then((u) => {
-      if (!alive) return;
-      if (!u) {
-        clearTimeout(late);
-        phase = "none";
-        // One more try a bit later (after the "no cover" answer expires):
-        // a slow network or a busy server should not leave a note for good.
-        if (!retry) again = setTimeout(() => { if (alive) ask(true); }, 16_000);
+    let highImg: HTMLImageElement | null = null;
+    const b = backend();
+
+    const promoteHigh = (u: string) => {
+      if (!alive || ds) return;
+      if (typeof Image === "undefined") {
+        highUrl = u;
+        rememberIn(knownHigh, sig, u);
+        if (phase !== "ready") phase = "ready";
         return;
       }
-      // Found on the second try: keep the note until the picture is decoded.
-      if (phase === "none") { phase = "loading"; timedOut = true; }
-      url = u;
-      remember(sig, u);
-    });
+      const im = new Image();
+      highImg = im;
+      im.decoding = "async";
+      const commit = () => {
+        if (!alive) return;
+        highUrl = u;
+        rememberIn(knownHigh, sig, u);
+        if (phase === "none") { phase = "loading"; timedOut = true; }
+      };
+      im.onload = () => {
+        if (typeof im.decode === "function") im.decode().then(commit, commit);
+        else commit();
+      };
+      im.onerror = () => {
+        // Keep low preview visible if high fails to decode.
+      };
+      im.src = u;
+    };
+
+    const ask = (retry: boolean) => {
+      const fetchLow = () => (b.coverLow ? b.coverLow(t, ac.signal) : b.cover(t, ac.signal));
+      const fetchHigh = () => (b.coverHigh ? b.coverHigh(t, ac.signal) : b.cover(t, ac.signal));
+
+      const startNetwork = (hasLocalLow: boolean) => {
+        if (!alive) return;
+        let lowDone = hasLocalLow;
+        let highDone = ds;
+        let anyFound = hasLocalLow;
+        const finishCheck = () => {
+          if (!alive || !lowDone || !highDone || anyFound) return;
+          clearTimeout(late);
+          phase = "none";
+          if (!retry) again = setTimeout(() => { if (alive) ask(true); }, 16_000);
+        };
+
+        if (!hasLocalLow) {
+          void fetchLow().then((u) => {
+            if (!alive) return;
+            lowDone = true;
+            if (u) {
+              anyFound = true;
+              if (phase === "none") { phase = "loading"; timedOut = true; }
+              lowUrl = u;
+              rememberIn(knownLow, sig, u);
+            }
+            finishCheck();
+          }).catch(() => {
+            lowDone = true;
+            finishCheck();
+          });
+        }
+
+        if (!ds) {
+          void fetchHigh().then((u) => {
+            if (!alive) return;
+            highDone = true;
+            if (u) {
+              anyFound = true;
+              if (u === lowUrl) {
+                highUrl = u;
+                rememberIn(knownHigh, sig, u);
+              } else {
+                promoteHigh(u);
+              }
+            }
+            finishCheck();
+          }).catch(() => {
+            highDone = true;
+            finishCheck();
+          });
+        }
+      };
+
+      // Check local cache synchronously/without network first (Tauri/Android).
+      if (b.coverLocalPair && !seenLow && !seenHigh) {
+        void b.coverLocalPair(t).then((pair) => {
+          if (!alive) return;
+          if (!ds && pair.high) {
+            highUrl = pair.high;
+            rememberIn(knownHigh, sig, pair.high);
+            if (pair.low) { lowUrl = pair.low; rememberIn(knownLow, sig, pair.low); }
+            return;
+          }
+          if (pair.low) {
+            lowUrl = pair.low;
+            rememberIn(knownLow, sig, pair.low);
+            if (ds) return;
+            startNetwork(true);
+            return;
+          }
+          startNetwork(false);
+        }).catch(() => startNetwork(false));
+      } else {
+        startNetwork(Boolean(seenLow || lowUrl));
+      }
+    };
+
     ask(false);
-    return () => { alive = false; ac.abort(); clearTimeout(late); clearTimeout(again); clearTimeout(veilTimer); };
+    return () => {
+      alive = false;
+      ac.abort();
+      clearTimeout(late);
+      clearTimeout(again);
+      clearTimeout(veilTimer);
+      if (highImg) { highImg.onload = null; highImg.onerror = null; highImg.src = ""; highImg = null; }
+    };
   });
 
   let veilTimer: ReturnType<typeof setTimeout> | undefined;
   function onImgLoad() {
-    // A known cover was ready from the start: no shimmer, no fade.
+    // A known cover or an in-place low->high upgrade was already visible: no shimmer, no fade.
     if (phase === "ready") return;
     phase = "ready";
     timedOut = false;
@@ -183,9 +315,16 @@
   }
   function onImgError() {
     const sig = untrack(() => loadSig);
-    known.delete(sig);
+    if (displayUrl && displayUrl === highUrl && lowUrl && lowUrl !== highUrl) {
+      knownHigh.delete(sig);
+      highUrl = null;
+      return;
+    }
+    knownLow.delete(sig);
+    knownHigh.delete(sig);
     errSig = sig;
-    url = null;
+    lowUrl = null;
+    highUrl = null;
     phase = "none";
     timedOut = false;
     unveiling = false;

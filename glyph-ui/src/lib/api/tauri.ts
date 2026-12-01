@@ -1,12 +1,14 @@
 import { invoke, convertFileSrc } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import type { Backend } from "./backend";
+import type { Backend, ImagePair } from "./backend";
 import type { BackendEvents, Snapshot, Track } from "./types";
 import { trackKey } from "./types";
 import { netDown } from "../net.svelte";
 
 const MAX_COVER_CACHE = 800;
 const MAX_COVER_ACTIVE = 5;
+const MAX_COVER_LOW_ACTIVE = 6;
+const MAX_COVER_HIGH_ACTIVE = 4;
 /** Asked before the backend is up: tried again for this long instead of answering "no cover". */
 const OFFLINE_RETRY_MS = 30_000;
 /** After this long a slow cover request no longer blocks the others. */
@@ -48,9 +50,17 @@ export function coverRetryDelay(tries: number, busyMs = 0, spread = Math.random(
 export class TauriBackend implements Backend {
   readonly kind = "tauri" as const;
   private covers = new Map<string, Promise<string | null>>();
+  private coversLow = new Map<string, Promise<string | null>>();
+  private coversHigh = new Map<string, Promise<string | null>>();
   private coverQueue: CoverItem[] = [];
+  private coverLowQueue: CoverItem[] = [];
+  private coverHighQueue: CoverItem[] = [];
   private coverAsks = new Map<string, Promise<CoverAnswer>>();
+  private coverLowAsks = new Map<string, Promise<CoverAnswer>>();
+  private coverHighAsks = new Map<string, Promise<CoverAnswer>>();
   private coverActive = 0;
+  private coverLowActive = 0;
+  private coverHighActive = 0;
 
   snapshot(): Promise<Snapshot> {
     return invoke<Snapshot>("snapshot");
@@ -216,12 +226,167 @@ export class TauriBackend implements Backend {
     item.resolve(a.url);
   }
 
+  /** Instant zero-network local cache check for low and high cover files. */
+  async coverLocalPair(t: Track): Promise<ImagePair> {
+    try {
+      const res = await invoke<{ low?: string | null; high?: string | null }>("cover_local_pair", { track: t });
+      const low = res?.low ? convertFileSrc(res.low) : null;
+      const high = res?.high ? convertFileSrc(res.high) : null;
+      const k = trackKey(t);
+      if (low) this.rememberIn(this.coversLow, k, Promise.resolve(low));
+      if (high) this.rememberIn(this.coversHigh, k, Promise.resolve(high));
+      return { low, high };
+    } catch {
+      const local = await invoke<string | null>("cover_local", { track: t })
+        .then((p) => (p ? convertFileSrc(p) : null))
+        .catch(() => null);
+      return { low: local, high: null };
+    }
+  }
+
+  /** Fast low-resolution cover (~256 px) for immediate display & Data Saver. */
+  coverLow(t: Track, signal?: AbortSignal): Promise<string | null> {
+    return this.coverTier(t, "low", signal);
+  }
+
+  /** Full high-resolution cover (up to 1000 px); resolves to null under Data Saver. */
+  coverHigh(t: Track, signal?: AbortSignal): Promise<string | null> {
+    return this.coverTier(t, "high", signal);
+  }
+
+  private coverTier(t: Track, tier: "low" | "high", signal?: AbortSignal): Promise<string | null> {
+    if (signal?.aborted) return Promise.resolve(null);
+    const k = trackKey(t);
+    const map = tier === "low" ? this.coversLow : this.coversHigh;
+    const cached = map.get(k);
+    if (cached) {
+      map.delete(k);
+      map.set(k, cached);
+      return cached;
+    }
+    if (netDown()) return Promise.resolve(null);
+    return new Promise<string | null>((resolve) => {
+      const item: CoverItem = {
+        t, k, signal, since: performance.now(), tries: 0, done: false,
+        resolve: (v) => {
+          if (item.done) return;
+          item.done = true;
+          resolve(v);
+        },
+      };
+      signal?.addEventListener("abort", () => item.resolve(null), { once: true });
+      if (tier === "low") {
+        this.coverLowQueue.push(item);
+        this.drainTier("low");
+      } else {
+        this.coverHighQueue.push(item);
+        this.drainTier("high");
+      }
+    });
+  }
+
+  private rememberIn(map: Map<string, Promise<string | null>>, k: string, p: Promise<string | null>) {
+    map.delete(k);
+    if (map.size >= MAX_COVER_CACHE) {
+      const oldest = map.keys().next().value;
+      if (oldest !== undefined) map.delete(oldest);
+    }
+    map.set(k, p);
+  }
+
+  private drainTier(tier: "low" | "high") {
+    const isLow = tier === "low";
+    const limit = isLow ? MAX_COVER_LOW_ACTIVE : MAX_COVER_HIGH_ACTIVE;
+    const queue = isLow ? this.coverLowQueue : this.coverHighQueue;
+    const map = isLow ? this.coversLow : this.coversHigh;
+    const asks = isLow ? this.coverLowAsks : this.coverHighAsks;
+    const cmd = isLow ? "cover_low_path" : "cover_high_path";
+    const getActive = () => (isLow ? this.coverLowActive : this.coverHighActive);
+    const bumpActive = (d: number) => { if (isLow) this.coverLowActive += d; else this.coverHighActive += d; };
+
+    while (getActive() < limit && queue.length > 0) {
+      const item = queue.pop()!;
+      if (item.done || item.signal?.aborted) {
+        item.resolve(null);
+        continue;
+      }
+      const existing = map.get(item.k);
+      if (existing) {
+        this.rememberIn(map, item.k, existing);
+        void existing.then(item.resolve);
+        continue;
+      }
+      const running = asks.get(item.k);
+      if (running) {
+        void running.then((a) => this.settleTier(tier, item, a));
+        continue;
+      }
+      bumpActive(1);
+      let released = false;
+      const release = () => {
+        if (released) return;
+        released = true;
+        bumpActive(-1);
+        this.drainTier(tier);
+      };
+      const slot = setTimeout(release, COVER_SLOT_MS);
+      const ask: Promise<CoverAnswer> = Promise.race([
+        invoke<string | null>(cmd, { track: item.t })
+          .then((path): CoverAnswer => ({ url: path ? convertFileSrc(path) : null }))
+          .catch((e): CoverAnswer => {
+            if (/backend_offline/.test(String(e))) return { url: null, offline: true };
+            const busyMs = coverBusyMs(e);
+            return busyMs !== undefined ? { url: null, busyMs } : { url: null };
+          }),
+        new Promise<CoverAnswer>((r) => setTimeout(() => r({ url: null, busyMs: 0 }), COVER_GIVE_UP_MS)),
+      ]).finally(() => {
+        clearTimeout(slot);
+        release();
+      });
+      asks.set(item.k, ask);
+      void ask.then((a) => {
+        if (asks.get(item.k) === ask) asks.delete(item.k);
+        if (a.url) {
+          this.rememberIn(map, item.k, Promise.resolve(a.url));
+        } else if (isLow && a.offline === undefined && a.busyMs === undefined) {
+          const miss = Promise.resolve(null);
+          this.rememberIn(map, item.k, miss);
+          setTimeout(() => { if (map.get(item.k) === miss) map.delete(item.k); }, 15_000);
+        }
+        this.settleTier(tier, item, a);
+      });
+    }
+  }
+
+  private settleTier(tier: "low" | "high", item: CoverItem, a: CoverAnswer) {
+    if (item.done) return;
+    const waited = performance.now() - item.since;
+    const queue = tier === "low" ? this.coverLowQueue : this.coverHighQueue;
+    if (a.offline) {
+      if (waited < OFFLINE_RETRY_MS) {
+        setTimeout(() => { if (!item.done) { queue.unshift(item); this.drainTier(tier); } }, 800);
+        return;
+      }
+    } else if (a.busyMs !== undefined && waited < COVER_RETRY_FOR_MS) {
+      item.tries++;
+      setTimeout(() => {
+        if (item.done || item.signal?.aborted) return item.resolve(null);
+        queue.push(item);
+        this.drainTier(tier);
+      }, coverRetryDelay(item.tries, a.busyMs));
+      return;
+    }
+    item.resolve(a.url);
+  }
+
   trimCovers(keep: number): void {
     const cap = Math.max(0, keep);
-    while (this.covers.size > cap) {
-      const oldest = this.covers.keys().next().value;
-      if (oldest === undefined) break;
-      this.covers.delete(oldest);
+    for (const m of [this.covers, this.coversLow, this.coversHigh]) {
+      while (m.size > cap) {
+        const oldest = m.keys().next().value;
+        if (oldest === undefined) break;
+        m.delete(oldest);
+      }
     }
   }
 }

@@ -30,6 +30,7 @@ fn level_of(l: VolumeLevel) -> glyph_audio::loudness::Level {
 }
 
 pub fn apply_to_player(core: &Core, cfg: &Config) {
+    glyph_core::cover::set_data_saver(cfg.storage.data_saver);
     let Some(p) = &core.player else { return };
     p.set_crossfade(Duration::from_secs(cfg.audio.crossfade_s as u64));
     p.set_loudness(level_of(cfg.audio.level), cfg.audio.normalize);
@@ -37,11 +38,15 @@ pub fn apply_to_player(core: &Core, cfg: &Config) {
     p.set_eq_extras(cfg.audio.eq_bass_db, cfg.audio.eq_headroom_db);
     p.set_channel_mode(channels_of(cfg.audio.channels));
     p.set_output_device(cfg.audio.output_device.clone());
-    p.set_stream_quality(match cfg.audio.quality {
-        glyph_core::config::AudioQuality::Auto => "auto",
-        glyph_core::config::AudioQuality::Low => "low",
-        glyph_core::config::AudioQuality::Standard => "standard",
-        glyph_core::config::AudioQuality::High => "high",
-    });
-    glyph_core::cover::set_data_saver(cfg.storage.data_saver);
+    let stream_quality = if cfg.storage.data_saver {
+        "low"
+    } else {
+        match cfg.audio.quality {
+            glyph_core::config::AudioQuality::Auto => "auto",
+            glyph_core::config::AudioQuality::Low => "low",
+            glyph_core::config::AudioQuality::Standard => "standard",
+            glyph_core::config::AudioQuality::High => "high",
+        }
+    };
+    p.set_stream_quality(stream_quality);
 }

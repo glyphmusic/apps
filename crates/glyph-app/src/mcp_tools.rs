@@ -33,6 +33,10 @@ pub struct McpState {
     search: Vec<Track>,
     /// Bumped to stop a running relay loop.
     relay_gen: u64,
+    /// Cancels an in-flight `mcp_pull` long-poll immediately on stop/switch.
+    relay_abort: Option<tokio::sync::watch::Sender<bool>>,
+    /// `(server_url, account_id)` the active relay is bound to.
+    relay_target: String,
     pub relay_running: bool,
     /// Last problem (port taken, server refused), for the settings page.
     pub error: Option<String>,
@@ -54,6 +58,8 @@ impl Default for McpState {
             refs: Default::default(),
             search: Vec::new(),
             relay_gen: 0,
+            relay_abort: None,
+            relay_target: String::new(),
             relay_running: false,
             error: None,
             server_token: None,
@@ -61,6 +67,17 @@ impl Default for McpState {
             approvals: Vec::new(),
         }
     }
+}
+
+fn wake_signal() -> &'static tokio::sync::Notify {
+    static W: OnceLock<tokio::sync::Notify> = OnceLock::new();
+    W.get_or_init(tokio::sync::Notify::new)
+}
+
+/// Wakes the MCP watcher & relay backoff immediately (called on config change,
+/// Android resume, or connectivity restored).
+pub fn wake_reconnect() {
+    wake_signal().notify_waiters();
 }
 
 pub fn state() -> MutexGuard<'static, McpState> {
@@ -78,6 +95,13 @@ fn fail(msg: impl Into<String>) -> Value {
 
 fn signed_in(core: &Core) -> bool {
     core.backend().is_some_and(|b| b.account().is_some())
+}
+
+fn account_target(core: &Core) -> String {
+    match core.backend().and_then(|b| b.account()) {
+        Some(a) => format!("{}|{}", a.server, a.account.id),
+        None => String::new(),
+    }
 }
 
 /// Starts the dispatcher of tool calls and the watcher that starts / stops
@@ -102,62 +126,120 @@ pub fn start(core: &Arc<Core>) {
                 let (enabled, fp) = {
                     let m = c.st().config.mcp.clone();
                     let en = m.enabled;
-                    (en, format!("{}|{:?}|{}|{}|{}|{}", en, m.mode, m.port, m.token, signed_in(&c), c.backend().is_some()))
+                    let target = account_target(&c);
+                    (
+                        en,
+                        format!(
+                            "{}|{:?}|{}|{}|{}|{}|{}",
+                            en,
+                            m.mode,
+                            m.local_override,
+                            m.port,
+                            m.token,
+                            target,
+                            c.backend().is_some()
+                        ),
+                    )
                 };
                 if fp != last {
                     last = fp;
                     sync(&c);
                 }
                 sync_access(&c, &mut access).await;
-                let delay = if enabled {
-                    Duration::from_secs(1)
-                } else if c.is_ui_hidden() {
-                    Duration::from_secs(15)
+                let delay = if c.is_ui_hidden() {
+                    Duration::from_secs(if enabled { 10 } else { 25 })
+                } else if enabled {
+                    Duration::from_secs(2)
                 } else {
-                    Duration::from_secs(3)
+                    Duration::from_secs(5)
                 };
                 tokio::select! {
                     _ = tokio::time::sleep(delay) => {}
                     _ = c.wait_ui_change() => {}
+                    _ = wake_signal().notified() => {}
                 }
             }
         });
     });
 }
 
-/// How often the access saved on the server is read again (another device
-/// may have changed it).
+/// How often the account-wide MCP settings saved on the server are read again.
 const ACCESS_CHECK: Duration = Duration::from_secs(20);
+const ACCESS_CHECK_HIDDEN: Duration = Duration::from_secs(60);
 
-/// The access settings as the server has them (server mode only).
+/// Account-wide MCP state (`enabled` + `access`) synced with the server.
 #[derive(Default)]
 struct AccessSync {
-    /// Last value known on the server; `None` until read.
-    saved: Option<glyph_protocol::mcp::Permissions>,
+    /// Last `(enabled, access)` known on the server; `None` until read.
+    saved: Option<(bool, glyph_protocol::mcp::Permissions)>,
     /// Next read of the server's value.
     next_check: Option<Instant>,
     /// After a failed save: not before this.
     retry_at: Option<Instant>,
+    /// Account target this state belongs to.
+    target: String,
 }
 
-/// In server mode the access settings live on the server, so every device
-/// of the account (and the server itself) uses the same ones: a change here
-/// is saved there, a change made on another device comes here. The first
-/// device to turn it on saves its own settings.
+/// Applies an incoming `AccessState` from the server unless this computer
+/// explicitly opted into separate "On this computer" mode (`local_override`).
+fn apply_remote_access_state(core: &Arc<Core>, remote: &glyph_protocol::mcp::AccessState, expected: Option<(bool, glyph_protocol::mcp::Permissions)>) {
+    let changed = {
+        let mut st = core.st();
+        if st.config.mcp.local_override {
+            return;
+        }
+        if let Some((exp_en, exp_perm)) = expected {
+            if st.config.mcp.enabled != exp_en || st.config.mcp.access != exp_perm {
+                // User edited locally while request was in flight; let next push win.
+                return;
+            }
+        }
+        let mut ch = false;
+        if let Some(perm) = remote.access {
+            if st.config.mcp.access != perm {
+                st.config.mcp.access = perm;
+                ch = true;
+            }
+        }
+        if let Some(en) = remote.enabled {
+            if st.config.mcp.enabled != en {
+                st.config.mcp.enabled = en;
+                ch = true;
+            }
+            if en && st.config.mcp.mode != McpMode::Server {
+                st.config.mcp.mode = McpMode::Server;
+                ch = true;
+            }
+        }
+        ch
+    };
+    if changed {
+        core.config_changed();
+        sync(core);
+    }
+}
+
+/// Syncs account-wide MCP settings (`enabled` + `access`) across all signed-in
+/// devices — including turning MCP ON/OFF on phones and other PCs automatically
+/// — except on a computer that explicitly chose "On this computer" (`local_override`).
 async fn sync_access(core: &Arc<Core>, s: &mut AccessSync) {
     let cfg = core.st().config.mcp.clone();
-    if !(cfg.enabled && cfg.mode == McpMode::Server && signed_in(core)) {
+    let target = account_target(core);
+    if target.is_empty() || cfg.local_override {
         *s = AccessSync::default();
         return;
+    }
+    if s.target != target {
+        *s = AccessSync { target, ..Default::default() };
     }
     let Some(b) = core.backend() else { return };
     let now = Instant::now();
     if s.retry_at.is_some_and(|t| now < t) {
         return;
     }
-    let local = cfg.access;
+    let local = (cfg.enabled, cfg.access);
     let push = match s.saved {
-        // Changed here since the server's value was read.
+        // Changed locally since the server's value was read.
         Some(saved) => saved != local,
         None => false,
     };
@@ -165,38 +247,34 @@ async fn sync_access(core: &Arc<Core>, s: &mut AccessSync) {
         if s.next_check.is_some_and(|t| now < t) {
             return;
         }
-        s.next_check = Some(now + ACCESS_CHECK);
+        let interval = if core.is_ui_hidden() { ACCESS_CHECK_HIDDEN } else { ACCESS_CHECK };
+        s.next_check = Some(now + interval);
         match b.mcp_access().await {
-            Ok(Some(server)) => {
-                s.saved = Some(server);
-                if server != local {
-                    let changed = {
-                        let mut st = core.st();
-                        // Not if the user changed it meanwhile (that change is saved next).
-                        let same = st.config.mcp.access == local;
-                        if same {
-                            st.config.mcp.access = server;
-                        }
-                        same
-                    };
-                    if changed {
-                        core.config_changed();
-                    }
-                }
+            Ok(remote) if remote.access.is_some() || remote.enabled.is_some() => {
+                let eff_en = remote.enabled.unwrap_or(cfg.enabled);
+                let eff_perm = remote.access.unwrap_or(cfg.access);
+                s.saved = Some((eff_en, eff_perm));
+                apply_remote_access_state(core, &remote, Some(local));
                 return;
             }
-            // Nothing saved yet: this device's settings become the account's.
-            Ok(None) => {}
+            // Nothing saved on the server yet: if MCP is enabled here, push it.
+            Ok(_) => {
+                if !cfg.enabled {
+                    s.saved = Some(local);
+                    return;
+                }
+            }
             Err(e) => {
                 tracing::debug!("MCP access: {e:#}");
                 return;
             }
         }
     }
-    match b.mcp_set_access(local).await {
-        Ok(_) => {
-            // If the server keeps it a bit differently, the next read brings that here.
-            s.saved = Some(local);
+    match b.mcp_set_access(local.1, Some(local.0)).await {
+        Ok(saved_state) => {
+            let eff_en = saved_state.enabled.unwrap_or(local.0);
+            let eff_perm = saved_state.access.unwrap_or(local.1);
+            s.saved = Some((eff_en, eff_perm));
             s.retry_at = None;
         }
         Err(e) => {
@@ -249,11 +327,38 @@ fn dispatch(core: &Arc<Core>, r: McpRequest) {
     });
 }
 
+/// Direct async tool dispatch (used by server relay so calls run straight on
+/// Tokio without bouncing through `spawn_blocking` + `flume` + OS thread).
+async fn dispatch_async(core: &Arc<Core>, name: &str, args: &Value) -> Value {
+    let access = core.st().config.mcp.access;
+    if name == glyph_protocol::mcp::LIST_TOOLS {
+        return json!({ "tools": access.tools() });
+    }
+    if !access.allows(name) {
+        tracing::info!(tool = %name, "MCP tool call refused by the AI assistant settings");
+        return fail(format!(
+            "The user does not allow AI assistants to use `{}` (Glyph: Settings › Integrations › AI assistants).",
+            name
+        ));
+    }
+    tracing::info!(tool = %name, "MCP tool call");
+    call(core, name, args).await
+}
+
 /// Starts / stops the local server and the server relay as the settings say.
 pub fn sync(core: &Arc<Core>) {
+    #[cfg(target_os = "android")]
+    {
+        let mut st = core.st();
+        if st.config.mcp.mode != McpMode::Server || st.config.mcp.local_override {
+            st.config.mcp.mode = McpMode::Server;
+            st.config.mcp.local_override = false;
+        }
+    }
     let cfg = core.st().config.mcp.clone();
     let want_local = cfg.enabled && cfg.mode == McpMode::Local;
-    let want_relay = cfg.enabled && cfg.mode == McpMode::Server && signed_in(core);
+    let target = account_target(core);
+    let want_relay = cfg.enabled && cfg.mode == McpMode::Server && !target.is_empty();
     if want_local {
         let mut token = cfg.token.clone();
         if token.is_empty() {
@@ -263,6 +368,7 @@ pub fn sync(core: &Arc<Core>) {
         }
         let mut s = state();
         if s.local.as_ref().map(|l| l.port) != Some(cfg.port) || s.local_token != token {
+            // `Drop` wakes & joins the old listener thread cleanly -> zero EADDRINUSE!
             s.local = None;
             match crate::mcp::start_local(cfg.port, token.clone(), s.tx.clone()) {
                 Ok(l) => {
@@ -279,13 +385,25 @@ pub fn sync(core: &Arc<Core>) {
     } else {
         state().local = None;
     }
-    let running = state().relay_running;
-    if want_relay && !running {
-        start_relay(core);
+    let (running, cur_target) = {
+        let s = state();
+        (s.relay_running, s.relay_target.clone())
+    };
+    if want_relay && (!running || cur_target != target) {
+        stop_relay();
+        start_relay(core, target);
     } else if !want_relay && running {
-        let mut s = state();
-        s.relay_gen += 1;
-        s.relay_running = false;
+        stop_relay();
+    }
+}
+
+fn stop_relay() {
+    let mut s = state();
+    s.relay_gen += 1;
+    s.relay_running = false;
+    s.relay_target.clear();
+    if let Some(abort) = s.relay_abort.take() {
+        let _ = abort.send(true);
     }
 }
 
@@ -311,6 +429,8 @@ pub fn info(core: &Core) -> Value {
     json!({
         "url": url, "token": token, "config": config, "error": s.error,
         "relay_running": s.relay_running, "token_loading": s.token_loading,
+        "local_override": cfg.local_override,
+        "synced": signed && !cfg.local_override,
     })
 }
 
@@ -371,31 +491,57 @@ pub async fn mcp_approve(core: &Arc<Core>, id: String, allow: bool) -> Result<()
     core.emit("mcp_approvals", state().approvals.clone());
     let b = core.backend_or_err()?;
     b.mcp_approve(glyph_protocol::mcp::Decision { id, allow }).await.map_err(|e| format!("{e:#}"))?;
+    if allow {
+        // Approving a server assistant turns MCP on across devices (unless this PC is local-only).
+        let changed = {
+            let mut st = core.st();
+            if !st.config.mcp.local_override && (!st.config.mcp.enabled || st.config.mcp.mode != McpMode::Server) {
+                st.config.mcp.enabled = true;
+                st.config.mcp.mode = McpMode::Server;
+                true
+            } else {
+                false
+            }
+        };
+        if changed {
+            core.config_changed();
+            sync(core);
+            wake_reconnect();
+        }
+    }
     core.toast_key(if allow { "mcp.allowed" } else { "mcp.denied" }, if allow { "ok" } else { "info" });
     Ok(())
 }
 
 /// Fetches tool calls queued on the server (long poll), runs them and sends
-/// the results back, until MCP is turned off or the mode changes.
-fn start_relay(core: &Arc<Core>) {
+/// the results back, until MCP is turned off or the mode/account changes.
+fn start_relay(core: &Arc<Core>, target: String) {
     let Some(b) = core.backend() else { return };
-    let (gen, calls) = {
+    let (abort_tx, mut abort_rx) = tokio::sync::watch::channel(false);
+    let gen = {
         let mut s = state();
         s.relay_gen += 1;
         s.relay_running = true;
-        (s.relay_gen, s.tx.clone())
+        s.relay_target = target;
+        s.relay_abort = Some(abort_tx);
+        s.relay_gen
     };
     let core = core.clone();
+    let platform = if cfg!(target_os = "android") { "android" } else { "desktop" }.to_string();
     crate::rt::spawn(async move {
         let mut failures = 0u32;
         loop {
-            if state().relay_gen != gen {
+            if state().relay_gen != gen || *abort_rx.borrow() {
                 break;
             }
-            match b.mcp_pull().await {
+            let seen: Vec<String> = state().approvals.iter().map(|a| a.id.clone()).collect();
+            let pull_res = tokio::select! {
+                r = b.mcp_pull(platform.clone(), true, seen) => r,
+                _ = abort_rx.changed() => break,
+            };
+            match pull_res {
                 Ok(pull) => {
                     failures = 0;
-                    // A poll may end after MCP was turned off or the mode changed.
                     {
                         let mut s = state();
                         if s.relay_gen != gen {
@@ -411,27 +557,51 @@ fn start_relay(core: &Arc<Core>) {
                         }
                         if new {
                             core.emit("mcp_approvals", s.approvals.clone());
-                            // Like GPUI's `cx.activate`: bring the window up so the question is seen.
                             core.host.focus_main_window();
                         }
                     }
-                    for call in pull.calls {
-                        let (b, calls) = (b.clone(), calls.clone());
-                        // `crate::mcp::call` waits for the answer: its own thread.
+                    if let Some(acc) = pull.access_state {
+                        apply_remote_access_state(&core, &acc, None);
+                    }
+                    if pull.plugin_sync {
+                        let c2 = core.clone();
                         crate::rt::spawn(async move {
-                            let result = crate::rt::spawn_blocking(move || crate::mcp::call(call.name, call.arguments, &calls)).await;
-                            if let Ok(result) = result {
-                                let _ = b.mcp_result(glyph_protocol::mcp::ResultRequest { id: call.id, result }).await;
+                            crate::plugins::sync_account_plugins(&c2).await;
+                        });
+                    }
+                    for call in pull.calls {
+                        let (b, core) = (b.clone(), core.clone());
+                        crate::rt::spawn(async move {
+                            let result = tokio::time::timeout(
+                                Duration::from_millis(glyph_protocol::mcp::CALL_TIMEOUT_MS),
+                                dispatch_async(&core, &call.name, &call.arguments),
+                            )
+                            .await
+                            .unwrap_or_else(|_| fail("Glyph did not answer in time."));
+                            let req = glyph_protocol::mcp::ResultRequest { id: call.id, result };
+                            if let Err(e) = b.mcp_result(req.clone()).await {
+                                // Retry once on transient network blip.
+                                tokio::time::sleep(Duration::from_millis(250)).await;
+                                if let Err(e2) = b.mcp_result(req).await {
+                                    tracing::warn!("MCP result delivery failed: {e:#}; retry: {e2:#}");
+                                }
                             }
                         });
                     }
                 }
                 Err(e) => {
+                    if *abort_rx.borrow() || state().relay_gen != gen {
+                        break;
+                    }
                     failures += 1;
                     tracing::info!("MCP relay: {e}");
                     state().error = Some(format!("{e:#}"));
-                    // Back off: 2, 4, 8 ... 60 s.
-                    tokio::time::sleep(Duration::from_secs((1u64 << failures.min(6)).min(60))).await;
+                    let wait = Duration::from_secs((1u64 << failures.min(6)).min(60));
+                    tokio::select! {
+                        _ = tokio::time::sleep(wait) => {}
+                        _ = abort_rx.changed() => break,
+                        _ = wake_signal().notified() => { failures = 0; }
+                    }
                 }
             }
         }
@@ -1355,9 +1525,10 @@ pub async fn call(core: &Arc<Core>, name: &str, args: &Value) -> Value {
             ok(json!({ "installed": id, "name": name, "kind": l["kind"], "theme_applied": applied, "needs_setup": setup }))
         }
         "check_own_plugin" => match own_package(args).await {
-            Ok(pkg) => match pkg.check() {
-                Ok(r) => ok(json!({ "ok": true, "plugin": crate::plugins::report_json(&r), "next": "install_own_plugin with the same input installs it." })),
-                Err(e) => fail(format!("Not ready to install: {e:#}")),
+            Ok(pkg) => match crate::rt::spawn_blocking(move || pkg.check().map_err(|e| format!("{e:#}"))).await {
+                Ok(Ok(r)) => ok(json!({ "ok": true, "plugin": crate::plugins::report_json(&r), "next": "install_own_plugin with the same input installs it." })),
+                Ok(Err(e)) => fail(format!("Not ready to install: {e}")),
+                Err(e) => fail(format!("Not ready to install: {e}")),
             },
             Err(e) => fail(e),
         },
@@ -1366,13 +1537,21 @@ pub async fn call(core: &Arc<Core>, name: &str, args: &Value) -> Value {
                 Ok(p) => p,
                 Err(e) => return fail(e),
             };
-            if let Err(e) = pkg.check() {
-                return fail(format!("Not installed: {e:#}"));
-            }
+            let local_only = args["local_only"].as_bool().unwrap_or(false);
+            let target_devices: Option<Vec<String>> = args["devices"]
+                .as_array()
+                .map(|a| a.iter().filter_map(Value::as_str).map(str::trim).filter(|s| !s.is_empty() && !s.eq_ignore_ascii_case("all")).map(String::from).collect::<Vec<_>>())
+                .filter(|v| !v.is_empty());
             let theme = pkg.manifest.theme.is_some();
             let id = pkg.manifest.id.clone();
+            if local_only {
+                let mut st = core.st();
+                if !st.config.plugins.local_only.contains(&id) {
+                    st.config.plugins.local_only.push(id.clone());
+                }
+            }
             // Code an assistant brought runs only once the user turned it on.
-            let r = match crate::plugins::install_package(core, pkg, false).await {
+            let r = match crate::plugins::install_package_opts(core, pkg, false, !local_only, target_devices).await {
                 Ok(r) => r,
                 Err(e) => return fail(format!("Installing \"{id}\" failed: {e}")),
             };
@@ -1388,15 +1567,27 @@ pub async fn call(core: &Arc<Core>, name: &str, args: &Value) -> Value {
             }
             let name = r["name"].as_str().unwrap_or(&id).to_string();
             plugins_changed(core, "own", &name);
-            let mut note = "Installed as a local plugin; the user sees it in Glyph: Settings > Plugins.".to_string();
+            let synced = signed_in(core) && !local_only;
+            let mut note = if synced {
+                "Installed and synced across your signed-in devices; visible in Glyph: Settings > Plugins.".to_string()
+            } else {
+                "Installed as a local-only plugin on this device; visible in Glyph: Settings > Plugins.".to_string()
+            };
             if r["enabled"] == false {
                 note.push_str(" It runs code, so it stays off until the user turns it on there.");
             }
-            ok(json!({ "installed": id, "plugin": r, "theme_applied": applied, "note": note }))
+            ok(json!({ "installed": id, "plugin": r, "theme_applied": applied, "synced": synced, "local_only": local_only, "note": note }))
         }
         "uninstall_plugin" => {
             let Some(id) = args["id"].as_str().map(str::trim).filter(|s| !s.is_empty()) else { return fail("id is missing") };
             let Some(p) = installed_plugin(core, id) else { return fail(format!("\"{id}\" is not installed; use list_plugins.")) };
+            let local_only = args["local_only"].as_bool().unwrap_or(false);
+            if local_only {
+                let mut st = core.st();
+                if !st.config.plugins.local_only.iter().any(|x| x == id) {
+                    st.config.plugins.local_only.push(id.to_string());
+                }
+            }
             // A theme in use goes back to the default first.
             if core.st().config.visuals.theme == format!("plugin:{id}") {
                 let mut cfg = core.st().config.clone();
@@ -1407,12 +1598,16 @@ pub async fn call(core: &Arc<Core>, name: &str, args: &Value) -> Value {
                 return fail(format!("Removing \"{id}\" failed: {e}"));
             }
             plugins_changed(core, "uninstall", p["name"].as_str().unwrap_or(id));
-            ok(json!({ "removed": id }))
+            ok(json!({ "removed": id, "local_only": local_only }))
         }
         "enable_plugin" => {
             let Some(id) = args["id"].as_str().map(str::trim).filter(|s| !s.is_empty()) else { return fail("id is missing") };
             let Some(on) = args["on"].as_bool() else { return fail("on is missing") };
             let Some(p) = installed_plugin(core, id) else { return fail(format!("\"{id}\" is not installed; use list_plugins.")) };
+            // Security: an assistant must never enable arbitrary own WASM code without user approval.
+            if on && p["local"] == true && p["code"] == true {
+                return fail("Own plugins that run code can only be enabled by the user directly in Glyph: Settings > Plugins.");
+            }
             crate::plugins::plugin_enable(core, id.to_string(), on);
             plugins_changed(core, if on { "enable" } else { "disable" }, p["name"].as_str().unwrap_or(id));
             ok(json!({ "id": id, "on": on }))
@@ -1440,12 +1635,14 @@ async fn own_package(args: &Value) -> Result<glyph_core::plugins::Package, Strin
             .map_err(|e| e.to_string())?;
     }
     if let Some(files) = args["files"].as_object().filter(|m| !m.is_empty()) {
-        let mut out = Vec::new();
+        let mut out = Vec::with_capacity(files.len());
         for (path, v) in files {
             let Some(text) = v.as_str() else { return Err(format!("files.{path} must be a string")) };
             out.push((path.clone(), text.to_string()));
         }
-        return glyph_core::plugins::from_text_files(out).map_err(|e| format!("{e:#}"));
+        return crate::rt::spawn_blocking(move || glyph_core::plugins::from_text_files(out).map_err(|e| format!("{e:#}")))
+            .await
+            .map_err(|e| e.to_string())?;
     }
     if let Some(path) = args["path"].as_str().map(str::trim).filter(|s| !s.is_empty()) {
         let p = std::path::PathBuf::from(path);
@@ -1475,6 +1672,15 @@ fn plugin_brief(l: &Value) -> Value {
     });
     if let Some(on) = l.get("enabled") {
         v["enabled"] = on.clone();
+    }
+    if let Some(loc) = l.get("local") {
+        v["local"] = loc.clone();
+    }
+    if let Some(lo) = l.get("local_only") {
+        v["local_only"] = lo.clone();
+    }
+    if let Some(sy) = l.get("synced") {
+        v["synced"] = sy.clone();
     }
     v
 }

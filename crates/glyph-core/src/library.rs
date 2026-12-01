@@ -57,6 +57,9 @@ pub struct Playlist {
     /// Handle of whoever shared it (opened from a short link); shown as the author.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub shared_by: Option<String>,
+    /// Unix ms when each song was added to this playlist, keyed by `sync::track_id`.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub track_added_at: BTreeMap<String, u64>,
 }
 
 /// A folder in the library that holds own playlists (by id), so the user can
@@ -267,6 +270,10 @@ pub struct Library {
     #[serde(skip)]
     pub storage_path: LibraryPath,
     pub liked: Vec<Track>,
+    /// Unix ms when each song was added to Liked Songs, keyed by `sync::track_id`.
+    /// Synced with each liked song so ordering stays consistent across devices.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub liked_at: BTreeMap<String, u64>,
     /// Unix ms of the last "Clear Liked Songs" action (0 = never).
     /// Synced as a single `liked_clear` signal instead of per-song tombstones.
     #[serde(default, skip_serializing_if = "is_zero_u64")]
@@ -567,10 +574,28 @@ impl Library {
         *self.liked_cache.0.get_mut().unwrap() = None;
     }
 
+    /// Position in `self.liked` for a song with `liked_at = ts` (newest first,
+    /// deterministic tie-break by `sync::track_id`).
+    pub(crate) fn liked_insert_pos(&self, id: &str, ts: u64) -> usize {
+        self.liked
+            .iter()
+            .position(|t| {
+                let tid = crate::sync::track_id(t);
+                let t_ts = self.liked_at.get(&tid).copied().unwrap_or(0);
+                t_ts < ts || (t_ts == ts && tid.as_str() > id)
+            })
+            .unwrap_or(self.liked.len())
+    }
+
     pub fn toggle_like(&mut self, track: &Track) {
         if let Some(i) = self.liked.iter().position(|t| same_entry(t, track)) {
-            self.liked.remove(i);
+            let removed = self.liked.remove(i);
+            self.liked_at.remove(&crate::sync::track_id(&removed));
+            self.liked_at.remove(&crate::sync::track_id(track));
         } else {
+            let max_ts = self.liked_at.values().copied().max().unwrap_or(0);
+            let ts = paths::now_ms().max(max_ts.saturating_add(1));
+            self.liked_at.insert(crate::sync::track_id(track), ts);
             self.liked.insert(0, track.clone());
         }
         if let Ok(mut g) = self.liked_cache.0.lock() {
@@ -582,6 +607,7 @@ impl Library {
     /// sends a single `liked_clear` signal instead of one deletion per song.
     pub fn clear_liked(&mut self, now_ms: u64) {
         self.liked.clear();
+        self.liked_at.clear();
         self.liked_cleared_at = now_ms.max(self.liked_cleared_at.saturating_add(1));
         if let Ok(mut g) = self.liked_cache.0.lock() {
             *g = None;
@@ -871,6 +897,7 @@ impl Library {
             cover: None,
             auto_download: false,
             shared_by: None,
+            track_added_at: BTreeMap::new(),
         });
         self.playlists.last_mut().expect("just pushed")
     }
@@ -1004,6 +1031,9 @@ impl Library {
         if p.tracks.len() >= playlist_track_limit() || p.tracks.iter().any(|t| same_entry(t, &track)) {
             return false;
         }
+        let max_ts = p.track_added_at.values().copied().max().unwrap_or(0);
+        let ts = paths::now_ms().max(max_ts.saturating_add(1));
+        p.track_added_at.insert(crate::sync::track_id(&track), ts);
         p.tracks.push(track);
         true
     }
@@ -1011,7 +1041,11 @@ impl Library {
     pub fn remove_from_playlist(&mut self, id: &str, index: usize) {
         if let Some(p) = self.playlist_mut(id) {
             if index < p.tracks.len() {
-                p.tracks.remove(index);
+                let removed = p.tracks.remove(index);
+                let tid = crate::sync::track_id(&removed);
+                if !p.tracks.iter().any(|t| crate::sync::track_id(t) == tid) {
+                    p.track_added_at.remove(&tid);
+                }
             }
         }
     }
@@ -1023,7 +1057,17 @@ impl Library {
             return false;
         }
         let at = index.min(p.tracks.len());
+        let tid = crate::sync::track_id(&track);
         p.tracks.insert(at, track);
+        let prev = if at > 0 { p.track_added_at.get(&crate::sync::track_id(&p.tracks[at - 1])).copied() } else { None };
+        let next = p.tracks.get(at + 1).and_then(|t| p.track_added_at.get(&crate::sync::track_id(t)).copied());
+        let ts = match (prev, next) {
+            (Some(a), Some(b)) if b > a + 1 => a + (b - a) / 2,
+            (Some(a), _) => paths::now_ms().max(a.saturating_add(1)),
+            (None, Some(b)) => b.saturating_sub(1).max(1),
+            (None, None) => paths::now_ms(),
+        };
+        p.track_added_at.insert(tid, ts);
         true
     }
 
@@ -1033,7 +1077,18 @@ impl Library {
             return;
         }
         let at = index.min(self.liked.len());
+        let tid = crate::sync::track_id(&track);
         self.liked.insert(at, track);
+        let above = if at > 0 { self.liked_at.get(&crate::sync::track_id(&self.liked[at - 1])).copied() } else { None };
+        let below = self.liked.get(at + 1).and_then(|t| self.liked_at.get(&crate::sync::track_id(t)).copied());
+        let ts = match (above, below) {
+            (Some(a), Some(b)) if a > b + 1 => b + (a - b) / 2,
+            (None, Some(b)) => paths::now_ms().max(b.saturating_add(1)),
+            (Some(a), None) => a.saturating_sub(1).max(1),
+            (Some(a), Some(_)) => a,
+            (None, None) => paths::now_ms(),
+        };
+        self.liked_at.insert(tid, ts);
         if let Ok(mut g) = self.liked_cache.0.lock() {
             *g = None;
         }
@@ -1332,18 +1387,37 @@ impl Library {
         added
     }
 
-    /// Adds imported tracks to Liked Songs (no duplicates). Returns how many were added.
+    /// Adds imported tracks to Liked Songs (no duplicates), assigning descending
+    /// `liked_at` timestamps in input (link) order so synced devices keep the
+    /// exact same order. Returns how many were added.
     pub fn like_all(&mut self, tracks: Vec<Track>) -> usize {
         let mut seen = TrackIndex::from_tracks(&self.liked);
-        let mut added = 0;
+        let mut to_add = Vec::new();
         for t in tracks {
             if !seen.contains(&t) {
                 seen.insert(&t);
-                self.liked.push(t);
-                added += 1;
+                to_add.push(t);
             }
         }
+        let added = to_add.len();
         if added > 0 {
+            let n = added as u64;
+            let now = paths::now_ms();
+            let min_existing = self
+                .liked
+                .iter()
+                .filter_map(|t| self.liked_at.get(&crate::sync::track_id(t)).copied())
+                .filter(|&ts| ts > 0)
+                .min();
+            let top = match min_existing {
+                Some(min_ts) if min_ts > n => min_ts - 1,
+                _ => now.max(n),
+            };
+            for (i, t) in to_add.into_iter().enumerate() {
+                let ts = top.saturating_sub(i as u64).max(1);
+                self.liked_at.insert(crate::sync::track_id(&t), ts);
+                self.liked.push(t);
+            }
             if let Ok(mut g) = self.liked_cache.0.lock() {
                 *g = None;
             }
@@ -1368,15 +1442,24 @@ impl Library {
 
 fn append_unique_tracks(p: &mut Playlist, tracks: Vec<Track>) -> usize {
     let mut seen = TrackIndex::from_tracks(&p.tracks);
-    let mut added = 0;
+    let mut to_add = Vec::new();
+    let limit = playlist_track_limit();
     for t in tracks {
-        if p.tracks.len() >= playlist_track_limit() {
+        if p.tracks.len() + to_add.len() >= limit {
             break;
         }
         if !seen.contains(&t) {
             seen.insert(&t);
+            to_add.push(t);
+        }
+    }
+    let added = to_add.len();
+    if added > 0 {
+        let max_ts = p.track_added_at.values().copied().max().unwrap_or(0);
+        let base = paths::now_ms().max(max_ts.saturating_add(1));
+        for (i, t) in to_add.into_iter().enumerate() {
+            p.track_added_at.insert(crate::sync::track_id(&t), base.saturating_add(i as u64));
             p.tracks.push(t);
-            added += 1;
         }
     }
     added
@@ -1516,7 +1599,7 @@ mod tests {
         lib.push_recent_list(ListKey::Playlist { id: "5".into() });
         assert_eq!(lib.recent_lists.len(), RECENT_LISTS_LIMIT);
         assert_eq!(lib.recent_lists[0], ListKey::Playlist { id: "5".into() });
-        lib.playlists.push(Playlist { local_only: false, id: "5".into(), name: "x".into(), tracks: vec![], origin: None, cover: None, auto_download: false, shared_by: None });
+        lib.playlists.push(Playlist { local_only: false, id: "5".into(), name: "x".into(), tracks: vec![], origin: None, cover: None, auto_download: false, shared_by: None, track_added_at: BTreeMap::new() });
         lib.delete_playlist("5");
         assert!(!lib.recent_lists.contains(&ListKey::Playlist { id: "5".into() }));
     }

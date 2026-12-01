@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Flat rounded-square search button in widget header (DESIGN.md: corner 8 at 32 dp). -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="rectangle">
+    <solid android:color="#FF222222" />
+    <corners android:radius="8dp" />
+</shape>

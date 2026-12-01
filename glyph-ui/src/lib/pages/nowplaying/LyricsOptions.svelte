@@ -14,7 +14,7 @@
   import { lyr, loadAlternatives, altIndex, pick, cycle, offset, shiftOffset, setOffset } from "./lyrics-state.svelte";
   import type { Lyrics } from "../../api/types";
 
-  let { l }: { l: Lyrics } = $props();
+  let { l, sheet = false }: { l: Lyrics; sheet?: boolean } = $props();
   const off = $derived(offset());
   const idx = $derived(altIndex() ?? 0);
   const n = $derived(Math.max(1, lyr.alts.length));
@@ -30,7 +30,7 @@
   onDestroy(() => { spinTick = 0; });
 </script>
 
-<div class="op" onpointerdown={(e) => e.stopPropagation()} onmousedown={(e) => e.stopPropagation()} onclick={(e) => e.stopPropagation()} onkeydown={(e) => e.stopPropagation()} role="dialog" tabindex="-1">
+<div class="op" class:sheet onpointerdown={(e) => e.stopPropagation()} onmousedown={(e) => e.stopPropagation()} onclick={(e) => e.stopPropagation()} onkeydown={(e) => e.stopPropagation()} role="dialog" tabindex="-1">
   <div class="op-in scroll" use:fadeEdges={{ top: 10, bottom: 10, minOverflow: 8 }}>
     <div class="row">
       <span class="lb">{t("lyrics.source")}</span>
@@ -86,18 +86,27 @@
 
 <style>
   .op { width: 340px; max-width: calc(100vw - 32px); border-radius: 10px; background: #1f1f1f; box-shadow: 0 12px 32px rgba(0, 0, 0, .55); overflow: hidden; animation: op-in .18s var(--ease); }
+  .op.sheet { width: 100%; max-width: none; border-radius: 0; background: none; box-shadow: none; animation: none; }
   .op-in { max-height: 440px; padding: 10px 12px; display: flex; flex-direction: column; gap: 2px; }
+  .op.sheet .op-in { max-height: 62vh; padding: 4px 16px 14px; gap: 6px; }
   @keyframes op-in { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: none; } }
   .row { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 34px; }
+  .op.sheet .row { min-height: 44px; }
   .lb { flex: none; font-size: calc(12.5px * var(--k)); color: rgba(255, 255, 255, .55); }
+  .op.sheet .lb { font-size: calc(14px * var(--k)); }
   .src { min-width: 0; display: flex; flex-direction: column; align-items: flex-end; }
   .pv { font-size: calc(13px * var(--k)); font-weight: 600; }
+  .op.sheet .pv { font-size: calc(14.5px * var(--k)); }
   .mt { font-size: calc(11px * var(--k)); color: rgba(255, 255, 255, .5); max-width: 100%; }
+  .op.sheet .mt { font-size: calc(12px * var(--k)); }
   .note { font-size: calc(12.5px * var(--k)); color: rgba(255, 255, 255, .6); }
   .val { display: flex; align-items: center; gap: 6px; }
+  .op.sheet .val { gap: 8px; }
   .s12 { font-size: calc(12px * var(--k)); }
+  .op.sheet .s12 { font-size: calc(13.5px * var(--k)); }
   .off { width: 48px; display: flex; justify-content: center; }
   .tb { width: 26px; height: 26px; display: grid; place-items: center; border-radius: 7px; background: rgba(255, 255, 255, .06); color: rgba(255, 255, 255, .85); transition: background-color .12s; }
+  .op.sheet .tb { width: 34px; height: 34px; border-radius: 8px; background: rgba(255, 255, 255, .08); }
   .tb:hover { background: rgba(255, 255, 255, .10); color: #fff; }
   .tb:active { background: rgba(255, 255, 255, .14); }
   .sep { height: 1px; margin: 8px 0; background: rgba(255, 255, 255, .08); }

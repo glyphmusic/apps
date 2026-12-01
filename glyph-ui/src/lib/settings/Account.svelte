@@ -99,7 +99,7 @@
         </div>
       {:else}
         <div class="form">
-          {#if st.official}
+          {#if st.official && !app.compact}
             <button class="back" onclick={() => { ac.inApp = false; ac.login = { kind: "idle" }; }}>
               <Icon name="arrow-left" size={14} color="rgba(255,255,255,.55)" />
               <span>{t("account.browser.back")}</span>

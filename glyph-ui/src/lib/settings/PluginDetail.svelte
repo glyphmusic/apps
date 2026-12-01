@@ -23,7 +23,7 @@
   import Tog from "./Tog.svelte";
   import PluginPreview from "./PluginPreview.svelte";
   import RiskNote from "./RiskNote.svelte";
-  import { pinPluginIcon, pluginConflicts, pluginOverrides, preferPlugin } from "./plugins-state.svelte";
+  import { pinPluginIcon, pluginConflicts, pluginOverrides, preferPlugin, setLocalOnly } from "./plugins-state.svelte";
   import { acceptWarning, allPermissions, atVersion, cancelWarning, closeDetail, findInstalled, findListing, installPlugin, isHeld, pl, refreshCatalog, setEnabled, setHeld, uninstallPlugin, themeId } from "./plugins-state.svelte";
   import type { PluginVersion } from "./types";
   import { openUrl } from "./util";
@@ -91,12 +91,6 @@
 {#snippet sw(hex: number)}<span class="sws"><span class="dot" style:background={css(hex)}></span><span class="mono v2">{css(hex)}</span></span>{/snippet}
 
 <div class="col">
-  {#if app.compact}
-    <div class="top">
-      <button class="back" onclick={closeDetail}><Icon name="chevron-left" size={14} color="rgba(255,255,255,.7)" /><span>{t("plugins.back")}</span></button>
-    </div>
-  {/if}
-
   {#if !m}
     {#if pl.loading || !pl.catalog}
       <div class="sk"><Skeleton w="100%" h={44} radius={6} id="pd1" /><Skeleton w="70%" h={44} radius={6} id="pd2" /><Skeleton w="85%" h={44} radius={6} id="pd3" /></div>
@@ -233,6 +227,13 @@
 
     <SectionLabel text={t("plugins.details")} />
     <Rows>
+      {#if installed && app.account}
+        <div class="srow">
+          <RowBase label={t("plugins.sync")} info={t("plugins.sync.desc")}>
+            <Tog on={!installed.local_only} onchange={(v) => setLocalOnly(id, !v)} label={t("plugins.sync")} />
+          </RowBase>
+        </div>
+      {/if}
       <div class="srow"><RowBase label={t("plugins.version")}><span class="v">{m.version}</span></RowBase></div>
       {#if installed && installed.version !== m.version}<div class="srow"><RowBase label={t("plugins.installed_version")}><span class="v">{installed.version}</span></RowBase></div>{/if}
       <div class="srow"><RowBase label={t("plugins.author")}><span class="v">{dash(m.author)}</span></RowBase></div>
@@ -298,9 +299,6 @@
 
 <style>
   .col { display: flex; flex-direction: column; }
-  .top { display: flex; }
-  .back { height: 28px; padding: 0 8px; margin-left: -8px; display: flex; align-items: center; gap: 6px; border-radius: 7px; font-size: calc(13px * var(--k)); color: rgba(255, 255, 255, .7); transition: background-color .12s; }
-  .back:hover { background: rgba(255, 255, 255, .05); }
   .sk { padding-top: 14px; display: flex; flex-direction: column; gap: 10px; }
   .nf { padding: 36px 0; display: flex; flex-direction: column; align-items: center; gap: 10px; }
   .nft { font-size: calc(14px * var(--k)); font-weight: 500; color: #fff; }

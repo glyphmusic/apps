@@ -210,4 +210,86 @@ describe("VideoState audio-video handoff", () => {
     unregister();
     expect(video.handlePlayPauseShortcut()).toBe(false);
   });
+
+  it("keeps video playing across viewport detach/reattach without resuming audio", () => {
+    const audio = createAudioHarness("playing");
+    const video = new VideoState(audio.bridge);
+    const attachViewport = vi.fn();
+    const detachViewport = vi.fn();
+    const slot1 = {} as HTMLElement;
+    const slot2 = {} as HTMLElement;
+
+    // Viewport can attach even before the persistent host registers its controller.
+    const detach1 = video.attachViewport(slot1);
+    video.registerController({
+      pause: vi.fn(),
+      togglePlay: vi.fn(),
+      attachViewport,
+      detachViewport,
+    });
+    expect(attachViewport).toHaveBeenCalledWith(slot1);
+
+    video.setActive(true);
+    video.stream = { id: "vid1", url: "https://example.invalid/v.mp4" };
+    video.duration = 210;
+    video.position = 42;
+    video.notifyVideoPlaying();
+    audio.emitBackend("paused");
+    expect(video.playing).toBe(true);
+    expect(audio.pause).toHaveBeenCalledTimes(1);
+
+    // Minimizing NowPlayingSheet detaches the viewport only: video keeps playing, audio stays paused.
+    detach1();
+    expect(detachViewport).toHaveBeenCalledWith(slot1);
+    expect(video.playing).toBe(true);
+    expect(video.position).toBe(42);
+    expect(audio.resume).not.toHaveBeenCalled();
+
+    // Reopening NowPlayingSheet attaches a new viewport slot seamlessly.
+    const detach2 = video.attachViewport(slot2);
+    expect(attachViewport).toHaveBeenCalledWith(slot2);
+    expect(video.playing).toBe(true);
+    expect(video.position).toBe(42);
+    expect(audio.resume).not.toHaveBeenCalled();
+
+    // Explicitly leaving video mode resumes audio once.
+    detach2();
+    video.leave(true);
+    expect(video.playing).toBe(false);
+    expect(audio.resume).toHaveBeenCalledTimes(1);
+  });
+
+  it("suppresses backend audio bleed-through when switching tracks while video mode is active", () => {
+    let clock = 8000;
+    const audio = createAudioHarness("paused");
+    const video = new VideoState(audio.bridge, () => clock);
+    const pauseVideo = vi.fn();
+    video.registerController({ pause: pauseVideo, togglePlay: vi.fn() });
+
+    // Playing track 1 in active video mode.
+    const t1 = { id: "t1", title: "Track 1", artist: "Artist", source: "youtube" as const };
+    const t2 = { id: "t2", title: "Track 2", artist: "Artist", source: "youtube" as const };
+    video.setActive(true);
+    video.forTrackKey = "track 1|artist";
+    video.results = [{ id: "v1", title: "V1", channel: "Ch", kind: "official" }];
+    video.selected = video.results[0];
+    video.stream = { id: "v1", url: "https://example.invalid/v1.mp4" };
+    // Prime activeTrackKey by calling ensureForTrack with matching cached track.
+    void video.ensureForTrack(t1);
+    video.notifyVideoPlaying();
+    audio.emitBackend("paused");
+    expect(audio.pause).not.toHaveBeenCalled();
+
+    // Skip to track 2: backend starts loading/playing track 2 while video_search is pending.
+    audio.setStatus("loading");
+    const pending = video.ensureForTrack(t2);
+    expect(audio.pause).toHaveBeenCalledTimes(1);
+
+    // Even if backend briefly emits "playing" before the new video resolves, audio is paused again.
+    clock += 100;
+    audio.emitBackend("playing");
+    expect(audio.pause).toHaveBeenCalledTimes(2);
+    expect(pauseVideo).not.toHaveBeenCalled();
+    void pending.catch(() => {});
+  });
 });

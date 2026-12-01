@@ -130,6 +130,8 @@ export interface Playlist {
   auto_download?: boolean;
   /** Name of the person who shared it. */
   shared_by?: string | null;
+  /** Unix ms when each song was added to this playlist, keyed by sync track id. */
+  track_added_at?: Record<string, number>;
 }
 
 export type RecentItem =
@@ -161,6 +163,8 @@ export interface LibraryFolder {
 
 export interface Library {
   liked: Track[];
+  /** Unix ms when each song was added to Liked Songs, keyed by sync track id. */
+  liked_at?: Record<string, number>;
   /** Unix ms of the last "Clear Liked Songs" action (0 / unset = never). */
   liked_cleared_at?: number;
   recent: RecentItem[];
@@ -243,12 +247,14 @@ export interface Release {
   year?: number | null;
   date?: string | null;
   cover_url?: string | null;
+  cover_low_url?: string | null;
   tracks?: number | null;
 }
 
 export interface ArtistMetaItem {
   name: string;
   photo?: string | null;
+  photo_low?: string | null;
   verified?: boolean | null;
 }
 
@@ -256,7 +262,9 @@ export interface ArtistInfo {
   name: string;
   bio?: string | null;
   photo?: string | null;
+  photo_low?: string | null;
   banner?: string | null;
+  banner_low?: string | null;
   fans?: number | null;
   glyph_fans?: number | null;
   verified?: boolean;
@@ -529,10 +537,10 @@ export interface Config {
   lists: { sort: Record<string, string> };
   stats: { enabled: boolean };
   taste?: TasteConfig;
-  mcp: { enabled: boolean; mode: string; port: number; token: string; access?: Partial<Record<"playback" | "library" | "stats" | "settings" | "plugins", "none" | "read" | "write">> };
+  mcp: { enabled: boolean; mode: string; local_override?: boolean; port: number; token: string; access?: Partial<Record<"playback" | "library" | "stats" | "settings" | "plugins", "none" | "read" | "write">> };
   mpd: { enabled: boolean; address: string };
   devices: { discovery: boolean };
-  plugins: { auto_update: boolean; skip_install_warning: boolean; sort: string; disabled: string[]; held?: string[]; order?: string[] };
+  plugins: { auto_update: boolean; skip_install_warning: boolean; sort: string; disabled: string[]; held?: string[]; order?: string[]; local_only?: string[] };
   desktop: { autostart: boolean; start_in_tray: boolean; close_to_tray?: boolean; clipboard_links?: boolean };
   /** Phone notifications (Android, notify.rs); missing in older configs. */
   notifications?: { app_updates: boolean; new_releases: boolean };

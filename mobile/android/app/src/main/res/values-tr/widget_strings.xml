@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Home screen widgets (GlyphWidget, GlyphWidgets). Same keys in every values-* folder. -->
+<resources>
+    <string name="widget_player_label">Oynatıcı</string>
+    <string name="widget_player_description">Şarkı, kapak ve kontroller</string>
+    <string name="widget_mini_label">Mini oynatıcı</string>
+    <string name="widget_mini_description">Oynat ve sonraki ile şarkı</string>
+    <string name="widget_cover_label">Kapak</string>
+    <string name="widget_cover_description">Oynat ve sonraki ile kapak</string>
+    <string name="widget_playlists_label">Çalma listeleri</string>
+    <string name="widget_playlists_description">Beğenilenler, çalma listeleri ve hızlı arama</string>
+    <string name="widget_liked_label">Beğenilen Şarkılar</string>
+    <string name="widget_liked_description">Beğenilen Şarkılarını tek dokunuşla çal</string>
+    <string name="widget_idle">Hiçbir şey çalmıyor</string>
+    <string name="widget_play">Oynat</string>
+    <string name="widget_pause">Duraklat</string>
+    <string name="widget_next">Sonraki</string>
+    <string name="widget_previous">Önceki</string>
+    <string name="widget_like">Beğenilen Şarkılara ekle</string>
+    <string name="widget_unlike">Beğenilen Şarkılardan kaldır</string>
+    <string name="widget_recent">Son çalınanlar</string>
+    <string name="widget_search">Ara</string>
+    <string name="widget_songs_count">%1$d şarkı</string>
+</resources>

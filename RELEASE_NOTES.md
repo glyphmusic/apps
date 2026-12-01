@@ -1,8 +1,9 @@
-# Glyph 0.14.7 - 2026-11-30
+# Glyph 0.15.0 - 2026-12-01
 
-- **Glyph status in Settings**: live status, 24-hour uptime and active incidents for Glyph's services under Settings › Status.
-- **Jump to playing song**: quick locate button in lists to scroll straight to the currently playing track.
-- **Unavailable song indicator**: temporarily unplayable songs are greyed out (still clickable to retry) and clear automatically once they resolve again.
-- **Artist follower counts & caching**: aggregate Glyph follower counts on artist pages with improved artist caching and hero layout.
+- **Android home screen widgets**: Player, Mini player, Cover, Liked Songs and Playlists widgets, localized in all supported languages.
+- **Synced plugins across devices**: sync marketplace and local/AI `.zip` plugins across all signed-in devices (with per-plugin sync toggle and offline delivery from AI assistants).
+- **Progressive image loading**: faster, sharper covers and artist portraits across desktop, mobile and web.
+- **Improved video playback, list shuffle & scrollbar**: smoother music video hosting, unified list shuffle and refined overlay scrollbar.
+- **Clearer offline & share messages**: helpful messages when opening artists or shared links offline.
 
 See CHANGELOG.md for the complete changes.

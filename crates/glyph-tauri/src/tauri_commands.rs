@@ -305,6 +305,11 @@ pub async fn artist_photo(core: C<'_>, name: String) -> Res<Option<String>> {
 }
 
 #[tauri::command(rename_all = "snake_case")]
+pub async fn artist_photo_pair(core: C<'_>, name: String) -> Res<Value> {
+    commands::artist_photo_pair(&core, name).await
+}
+
+#[tauri::command(rename_all = "snake_case")]
 pub async fn artist_verified(core: C<'_>, name: String) -> Res<bool> {
     commands::artist_verified(&core, name).await
 }
@@ -330,9 +335,24 @@ pub async fn cover_path(core: C<'_>, track: Track) -> Res<Option<String>> {
 }
 
 #[tauri::command(rename_all = "snake_case")]
+pub async fn cover_low_path(core: C<'_>, track: Track) -> Res<Option<String>> {
+    commands::cover_low_path(&core, track).await
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub async fn cover_high_path(core: C<'_>, track: Track) -> Res<Option<String>> {
+    commands::cover_high_path(&core, track).await
+}
+
+#[tauri::command(rename_all = "snake_case")]
 pub async fn cover_local(core: C<'_>, track: Track) -> Res<Option<String>> {
     // Async so many quick disk checks never block the window's thread.
     Ok(commands::cover_local(&core, track))
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub async fn cover_local_pair(core: C<'_>, track: Track) -> Res<Value> {
+    Ok(commands::cover_local_pair(&core, track))
 }
 
 #[tauri::command(rename_all = "snake_case")]
@@ -1191,6 +1211,11 @@ pub async fn plugin_uninstall(core: C<'_>, id: String) -> Res {
 #[tauri::command(rename_all = "snake_case")]
 pub fn plugin_enable(core: C<'_>, id: String, on: bool) {
     plugins::plugin_enable(&core, id, on)
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub async fn plugin_set_local_only(core: C<'_>, id: String, local_only: bool) -> Res {
+    plugins::plugin_set_local_only(&core, id, local_only).await
 }
 
 #[tauri::command(rename_all = "snake_case")]

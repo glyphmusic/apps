@@ -461,6 +461,7 @@ impl Backend {
             .enable_all()
             .build()?;
         storage::set_downloads_dir(config.storage.download_dir.as_deref().map(PathBuf::from));
+        cover::set_data_saver(config.storage.data_saver);
         let inner = rt.spawn(Inner::build(config, None)).await.map_err(|e| anyhow!("backend start failed: {e}"))??;
         let downloads = Arc::new(downloads::Downloads::load(storage::downloads_dir()));
         let imports = Arc::new(downloads::Downloads::load(storage::imports_dir()));
@@ -514,9 +515,11 @@ impl Backend {
     /// UI/audio toggles (e.g. EQ, theme, playback) never block on `/v1/health`
     /// or wipe caches.
     pub async fn set_config(&self, config: Config) -> anyhow::Result<()> {
+        cover::set_data_saver(config.storage.data_saver);
         let old = self.cur();
         if !config_needs_rebuild(&old.config, &config) {
-            let quality_changed = old.config.audio.quality != config.audio.quality;
+            let quality_changed = old.config.audio.quality != config.audio.quality
+                || old.config.storage.data_saver != config.storage.data_saver;
             self.download_queue.configure(
                 if config.storage.data_saver { 1 } else { config.audio.download_parallelism },
                 config.audio.download_adaptive,
@@ -825,7 +828,12 @@ impl Backend {
             }};
             if let (Some(server), Some(resolved)) = (inner.live_server(), r.as_mut()) {
                 if let PlaybackSource::Stream { url, .. } | PlaybackSource::Preview { url, .. } = &mut resolved.source {
-                    *url = server.audio_quality_url(url, inner.config.audio.quality);
+                    let effective_q = if inner.config.storage.data_saver {
+                        config::AudioQuality::Low
+                    } else {
+                        inner.config.audio.quality
+                    };
+                    *url = server.audio_quality_url(url, effective_q);
                 }
             }
             // Keep a copy of what plays now for replays (YouTube has its own cache).
@@ -996,7 +1004,12 @@ impl Backend {
             let mut r = inner.resolve_exact(&candidate).await?;
             if let (Some(server), Some(resolved)) = (inner.live_server(), r.as_mut()) {
                 if let PlaybackSource::Stream { url, .. } | PlaybackSource::Preview { url, .. } = &mut resolved.source {
-                    *url = server.audio_quality_url(url, inner.config.audio.quality);
+                    let effective_q = if inner.config.storage.data_saver {
+                        config::AudioQuality::Low
+                    } else {
+                        inner.config.audio.quality
+                    };
+                    *url = server.audio_quality_url(url, effective_q);
                 }
             }
             Ok::<_, anyhow::Error>(r)
@@ -1445,6 +1458,12 @@ impl Backend {
         self.spawn(async { outage::internet_up().await }).await.unwrap_or(true)
     }
 
+    /// Actively checks whether the device can reach the internet right now,
+    /// even when the OS still reports a network interface as online.
+    pub async fn probe_internet(&self) -> bool {
+        self.spawn(async { outage::internet_up().await }).await.unwrap_or(true)
+    }
+
     /// Slow maintenance stays entirely separate from the local playback path.
     pub fn refresh_downloads(&self) {
         use std::sync::atomic::{AtomicBool, Ordering};
@@ -1711,7 +1730,23 @@ impl Backend {
         .await?
     }
 
+    pub async fn artist_info_low_with_server(
+        &self,
+        server_info: artist::ServerArtistInfo,
+    ) -> anyhow::Result<artist::ArtistInfo> {
+        let inner = self.cur();
+        self.spawn(async move {
+            artist::resolve_server_info_low(&inner.http, &server_info, inner.server.as_ref()).await
+        })
+        .await
+    }
+
     pub async fn artist_photo(&self, name: &str, lang: &str) -> anyhow::Result<Option<PathBuf>> {
+        let pair = self.artist_photo_pair(name, lang).await?;
+        Ok(if cover::data_saver() { pair.low } else { pair.high.or(pair.low) })
+    }
+
+    pub async fn artist_photo_pair(&self, name: &str, lang: &str) -> anyhow::Result<artist::ArtistPhotoPair> {
         let (inner, name, lang) = (self.cur(), name.to_string(), lang.to_string());
         self.spawn(async move {
             static SLOTS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(4);
@@ -1722,22 +1757,27 @@ impl Backend {
                 if let Ok(resp) = srv.artists_meta(std::slice::from_ref(&name)).await {
                     if let Some(item) = resp.items.into_iter().next() {
                         if let Some(u) = item.photo {
-                            if let Ok(path) = artist::fetch_photo_url(&inner.http, &u, Some(srv)).await {
-                                return Ok(Some(path));
+                            let pair = artist::fetch_photo_pair(&inner.http, &u, item.photo_low.as_deref(), Some(srv)).await;
+                            if pair.low.is_some() || pair.high.is_some() {
+                                return Ok(pair);
                             }
                         }
-                        // Server resolved the artist and confirmed no real portrait exists;
-                        // check Wikipedia/full artist info cache before giving up.
-                        let fallback = artist::lookup_via(&inner.http, &name, &lang, Some(srv)).await?.and_then(|i| i.image);
-                        return Ok(fallback);
+                        if let Some(info) = artist::lookup_via(&inner.http, &name, &lang, Some(srv)).await? {
+                            return Ok(artist::ArtistPhotoPair { low: info.image_low, high: info.image });
+                        }
+                        return Ok(artist::ArtistPhotoPair::default());
                     }
                 }
             }
-            let catalog = artist::portrait(&inner.http, &name).await;
-            if matches!(&catalog, Ok(Some(_))) { return catalog; }
-            let fallback = artist::lookup_via(&inner.http, &name, &lang, inner.server.as_ref()).await?.and_then(|i| i.image);
-            if fallback.is_some() { return Ok(fallback); }
-            catalog
+            if let Ok(pair) = artist::portrait_pair(&inner.http, &name).await {
+                if pair.low.is_some() || pair.high.is_some() {
+                    return Ok(pair);
+                }
+            }
+            if let Some(info) = artist::lookup_via(&inner.http, &name, &lang, inner.server.as_ref()).await? {
+                return Ok(artist::ArtistPhotoPair { low: info.image_low, high: info.image });
+            }
+            Ok(artist::ArtistPhotoPair::default())
         }).await?
     }
 
@@ -1829,6 +1869,44 @@ impl Backend {
             self.keep_download_cover(track, &f.path);
         }
         Ok(found)
+    }
+
+    pub async fn cover_low_with_meta(&self, track: &Track) -> anyhow::Result<Option<cover::CoverResult>> {
+        if let Some(p) = self.own_cover(track) {
+            return Ok(Some(cover::CoverResult { path: p, album: None, cover_url: None }));
+        }
+        let (inner, t) = (self.cur(), track.clone());
+        let found = self.spawn(async move { inner.covers.get_low_with_meta(&t).await }).await??;
+        if let Some(f) = &found {
+            self.keep_download_cover(track, &f.path);
+        }
+        Ok(found)
+    }
+
+    pub async fn cover_high_with_meta(&self, track: &Track) -> anyhow::Result<Option<cover::CoverResult>> {
+        if cover::data_saver() {
+            return Ok(None);
+        }
+        if let Some(p) = self.own_cover(track) {
+            return Ok(Some(cover::CoverResult { path: p, album: None, cover_url: None }));
+        }
+        let (inner, t) = (self.cur(), track.clone());
+        let found = self.spawn(async move { inner.covers.get_high_with_meta(&t).await }).await??;
+        if let Some(f) = &found {
+            self.keep_download_cover(track, &f.path);
+        }
+        Ok(found)
+    }
+
+    pub fn cover_pair_on_disk(&self, track: &Track) -> cover::CoverPair {
+        if let Some(p) = self.own_cover(track) {
+            return if cover::data_saver() {
+                cover::CoverPair { low: Some(p), high: None }
+            } else {
+                cover::CoverPair { low: Some(p.clone()), high: Some(p) }
+            };
+        }
+        self.cur().covers.cached_pair(track)
     }
 
     /// Copies `src` as the kept cover of `track` when it is a downloaded song

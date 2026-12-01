@@ -106,7 +106,10 @@ fn convert(t: ATrack) -> Option<Track> {
         artist,
         album: None,
         duration_ms: t.duration.and_then(secs_to_ms),
-        cover_url: t.artwork.and_then(|a| a.medium.or(a.large).or(a.small)),
+        cover_url: t
+            .artwork
+            .and_then(|a| a.large.or(a.medium).or(a.small))
+            .map(|u| glyph_protocol::images::high_quality_url(&u)),
         isrc: t.isrc.filter(|s| !s.is_empty()),
         permalink: t.permalink.map(|p| format!("https://audius.co{p}")),
         external_ids: Default::default(),

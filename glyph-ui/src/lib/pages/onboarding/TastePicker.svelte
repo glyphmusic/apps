@@ -12,6 +12,9 @@
   import Icon from "../../components/Icon.svelte";
   import Cover from "../../components/Cover.svelte";
   import ArtistAvatar from "../../components/ArtistAvatar.svelte";
+  import ProgressiveImg from "../../components/ProgressiveImg.svelte";
+  import { app } from "../../state.svelte";
+  import { highQualityUrl, lowQualityUrl } from "../../images";
 
   let {
     selectedArtists = $bindable<string[]>([]),
@@ -264,7 +267,11 @@
           <button type="button" class="bub" class:on aria-pressed={on} onclick={() => toggleArtist(a.name, a.genre)}>
             <span class="pic">
               {#if a.photo}
-                <img src={a.photo} alt="" loading="lazy" />
+                <ProgressiveImg
+                  low={lowQualityUrl(a.photo)}
+                  high={app.config.storage.data_saver ? null : highQualityUrl(a.photo)}
+                  dataSaver={Boolean(app.config.storage.data_saver)}
+                />
               {:else}
                 <ArtistAvatar name={a.name} track={a.sample_track ?? null} size={AV} initials />
               {/if}
@@ -428,8 +435,8 @@
   .bub:hover { background: rgba(255, 255, 255, .05); }
   .pic { position: relative; display: grid; place-items: center; margin-bottom: 5px; transition: transform .18s var(--ease); }
   .bub:active .pic { transform: scale(.93); }
-  .pic img { width: 60px; height: 60px; border-radius: 50%; object-fit: cover; display: block; }
-  .compact .pic img { width: 54px; height: 54px; }
+  .pic :global(img) { width: 60px; height: 60px; border-radius: 50%; object-fit: cover; display: block; }
+  .compact .pic :global(img) { width: 54px; height: 54px; }
   .tint {
     position: absolute; inset: 0; border-radius: 50%; display: grid; place-items: center;
     background: color-mix(in srgb, var(--accent) 82%, transparent);

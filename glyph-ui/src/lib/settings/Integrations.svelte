@@ -204,7 +204,17 @@
     {:else}
       <Rows>
         <Row label={t("sp.mcp")} info={onWeb() || phone ? modeDesc : t("sp.mcp.desc")}>
-          <Tog on={mcp.enabled} onchange={(v) => app.setConfig((c) => { c.mcp.enabled = v; if (phone) c.mcp.mode = "server"; })} label={t("sp.mcp")} />
+          <Tog
+            on={mcp.enabled}
+            onchange={(v) => app.setConfig((c) => {
+              c.mcp.enabled = v;
+              if (phone || (v && signedIn && !c.mcp.local_override)) {
+                c.mcp.mode = "server";
+                c.mcp.local_override = false;
+              }
+            })}
+            label={t("sp.mcp")}
+          />
         </Row>
       </Rows>
       {#if mcp.enabled}
@@ -265,14 +275,18 @@
             </Row>
           {/each}
         </Rows>
-        <!-- Through the server the access lives there (mcp_tools::sync_access). -->
-        {#if !local && signedIn}<div class="srow stat">{t("sp.mcp.access.synced")}</div>{/if}
+        <!-- Through the server, MCP enabled + permissions sync across all devices; "On this computer" stays separate. -->
+        {#if !local && signedIn}
+          <div class="srow stat">{t("sp.mcp.access.synced")}</div>
+        {:else if local && signedIn}
+          <div class="srow stat">{t("sp.mcp.access.local_only")}</div>
+        {/if}
         {#if !onWeb() && access("plugins") === "write"}<RiskNote />{/if}
 
         <SectionLabel text={t("sp.mcp.connection")} />
         <Rows>
           {#if info.url}
-            <Row label={t("sp.mcp.url")} info={info.url}>
+            <Row label={t("sp.mcp.url")} info={!local ? `${info.url} — ${t("sp.mcp.url.quick")}` : info.url}>
               <Button onclick={() => copy(info.url)}>{t("sp.mcp.copy")}</Button>
             </Row>
           {/if}

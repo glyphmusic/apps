@@ -88,7 +88,9 @@
     glow.setTheme(c.glow ? (c.glow.map(hex) as Palette) : null);
   });
 
-  const videoActive = $derived((app.view === "now_playing" && app.videoMode) || phone.videoMode);
+  const videoActive = $derived(
+    app.videoMode && (app.compact ? (phone.npOpen || phone.npRise > 0) : app.view === "now_playing"),
+  );
   $effect(() => { glow?.setPaused(app.splash || app.settingsOpen || app.onboarding || videoActive); });
   $effect(() => { if (glow) glow.playing = app.playing; });
 

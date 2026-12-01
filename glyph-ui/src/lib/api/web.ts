@@ -18,7 +18,8 @@ import { PROVIDER_NAME, isYoutubeCover, primaryArtist, rating as trackRating, sa
 import { WebAccountManager } from "./web-account";
 import { WebConnectManager } from "./web-connect";
 import { WebMcpManager } from "./web-mcp";
-import { ApiError, server, serverOrigin, type PlaybackCommandWire, type PlaybackSource, type SearchEvent } from "./web-server";
+import { ApiError, server, serverOrigin, setServerDataSaver, type PlaybackCommandWire, type PlaybackSource, type SearchEvent } from "./web-server";
+import { highQualityUrl, lowBannerUrl, lowQualityUrl } from "../images";
 import { PREFIX as SHARE_PREFIX, decodeShare, encodeShare, shareLinkId } from "./share-code";
 import { SETTINGS_FILE_NAME, applySharedSettings, decodeSettings, encodeSettings, isSettingsCode, settingsToJson } from "./settings-share";
 import { WebEngine, serverAudio } from "./web-player";
@@ -261,6 +262,7 @@ export class WebBackend implements Backend {
 
   constructor() {
     this.config = { ...webConfig(), ...(load<Config>("config") ?? {}) };
+    setServerDataSaver(Boolean(this.config.storage?.data_saver));
     this.config.taste = {
       enabled: this.config.taste?.enabled ?? true,
       server_collab: this.config.taste?.server_collab ?? true,
@@ -294,7 +296,15 @@ export class WebBackend implements Backend {
     this.stats = new WebStats(() => this.account?.scheduleSync(4000));
     this.account = new WebAccountManager({
       getConfig: () => this.config,
-      setConfig: (c) => { this.config = c; save("config", this.config); this.emit("config", this.config); },
+      setConfig: (c) => {
+        const dsChanged = Boolean(this.config.storage?.data_saver) !== Boolean(c.storage?.data_saver);
+        this.config = c;
+        setServerDataSaver(Boolean(c.storage?.data_saver));
+        this.engine?.setDataSaver(Boolean(c.storage?.data_saver));
+        if (dsChanged) this.artists.clear();
+        save("config", this.config);
+        this.emit("config", this.config);
+      },
       getLibrary: () => this.library,
       setLibrary: (l) => { this.library = l; saveSoon("library", () => this.library); this.emit("library", this.library); },
       getLyricsOffsets: () => this.lyricsOffsets,
@@ -438,6 +448,7 @@ export class WebBackend implements Backend {
       },
     });
     this.engine.setVolume(this.player.volume, false);
+    this.engine.setDataSaver(Boolean(this.config.storage?.data_saver));
     this.handlers = this.makeHandlers();
     this.mediaSession();
     if (this.player.current) this.metadata(this.player.current);
@@ -493,7 +504,7 @@ export class WebBackend implements Backend {
     return () => this.subs.get(ev)?.delete(cb);
   }
 
-  async cover(t: Track, signal?: AbortSignal): Promise<string | null> {
+  private async coverRaw(t: Track, signal?: AbortSignal): Promise<string | null> {
     if (signal?.aborted) return null;
     if (t.cover_url && !isYoutubeCover(t.cover_url)) return t.cover_url;
     if (!this.coversAvailable || Date.now() < this.preloadCooldownUntil || !t.title?.trim() || !t.artist?.trim()) {
@@ -522,6 +533,21 @@ export class WebBackend implements Backend {
     });
     this.coverInflight.set(key, { promise, signals });
     return promise;
+  }
+
+  async coverLow(t: Track, signal?: AbortSignal): Promise<string | null> {
+    const raw = await this.coverRaw(t, signal);
+    return raw ? lowQualityUrl(raw) : null;
+  }
+
+  async coverHigh(t: Track, signal?: AbortSignal): Promise<string | null> {
+    if (this.config.storage.data_saver) return null;
+    const raw = await this.coverRaw(t, signal);
+    return raw ? highQualityUrl(raw) : null;
+  }
+
+  async cover(t: Track, signal?: AbortSignal): Promise<string | null> {
+    return this.config.storage.data_saver ? this.coverLow(t, signal) : this.coverHigh(t, signal);
   }
 
   trimCovers(keep = 48) {
@@ -961,6 +987,7 @@ export class WebBackend implements Backend {
   }
 
   private async preloadQueue(seq: number) {
+    if (this.config.storage.data_saver) return;
     if (seq !== this.preloadSeq || Date.now() < this.preloadCooldownUntil) return;
     if (typeof navigator !== "undefined" && navigator.onLine === false) return;
     const upcoming = this.upcomingQueueTracks(10);
@@ -982,7 +1009,7 @@ export class WebBackend implements Backend {
   }
 
   private prefetchTrack(t: Track | undefined) {
-    if (!t || Date.now() < this.preloadCooldownUntil) return;
+    if (this.config.storage.data_saver || !t || Date.now() < this.preloadCooldownUntil) return;
     this.warmCover(t);
     void this.resolveTrack(t, false);
   }
@@ -1674,13 +1701,20 @@ export class WebBackend implements Backend {
           tracks: r.tracks ?? null,
         }))
       : albumsOf(tracks, name);
-    const photo = infoRes?.photo ?? infoRes?.banner ?? null;
-    const banner = infoRes?.banner ?? infoRes?.photo ?? null;
+    const ds = Boolean(this.config.storage.data_saver);
+    const rawPhoto = infoRes?.photo ?? infoRes?.banner ?? null;
+    const rawBanner = infoRes?.banner ?? infoRes?.photo ?? null;
+    const photoLow = infoRes?.photo_low ?? (rawPhoto ? lowQualityUrl(rawPhoto) : null);
+    const bannerLow = infoRes?.banner_low ?? (rawBanner ? lowBannerUrl(rawBanner) : photoLow);
+    const photo = ds ? photoLow : (rawPhoto ? highQualityUrl(rawPhoto) : null);
+    const banner = ds ? bannerLow : (rawBanner ? highQualityUrl(rawBanner) : photo);
     const info: ArtistInfo = {
       name: infoRes?.name ?? name,
       bio: infoRes?.bio ?? null,
       photo,
+      photo_low: photoLow,
       banner,
+      banner_low: bannerLow,
       fans: infoRes?.fans ?? null,
       glyph_fans: infoRes?.glyph_fans ?? null,
       verified: Boolean(infoRes?.verified),
@@ -1691,7 +1725,13 @@ export class WebBackend implements Backend {
       links: infoRes?.links ?? (infoRes?.url ? [{ label: "Wikipedia", url: infoRes.url }] : []),
     };
     if (infoRes) {
-      this.artistMetaCache.set(k, { name: info.name, photo: info.photo ?? null, verified: Boolean(info.verified), savedAt: Date.now() });
+      this.artistMetaCache.set(k, {
+        name: info.name,
+        photo: rawPhoto ? highQualityUrl(rawPhoto) : null,
+        photo_low: photoLow,
+        verified: Boolean(info.verified),
+        savedAt: Date.now(),
+      });
       saveWebArtistMetaSoon(this.artistMetaCache);
     }
     const page: ArtistPage = {
@@ -1711,6 +1751,7 @@ export class WebBackend implements Backend {
     const out: ArtistMetaItem[] = [];
     const missing: string[] = [];
     const seen = new Set<string>();
+    const ds = Boolean(this.config.storage.data_saver);
     for (const raw of names) {
       const n = primaryArtist(String(raw)).trim();
       const k = norm(n);
@@ -1718,12 +1759,16 @@ export class WebBackend implements Backend {
       seen.add(k);
       const pg = this.artists.get(k);
       if (pg?.info) {
-        out.push({ name: n, photo: pg.info.photo ?? null, verified: Boolean(pg.info.verified) });
+        const low = pg.info.photo_low ?? (pg.info.photo ? lowQualityUrl(pg.info.photo) : null);
+        const high = ds ? low : (pg.info.photo ? highQualityUrl(pg.info.photo) : null);
+        out.push({ name: n, photo: high, photo_low: low, verified: Boolean(pg.info.verified) });
         continue;
       }
       const hit = this.artistMetaCache.get(k);
       if (hit && hit.verified != null) {
-        out.push({ name: n, photo: hit.photo ?? null, verified: hit.verified });
+        const low = hit.photo_low ?? (hit.photo ? lowQualityUrl(hit.photo) : null);
+        const high = ds ? low : (hit.photo ? highQualityUrl(hit.photo) : null);
+        out.push({ name: n, photo: high, photo_low: low, verified: hit.verified });
       } else {
         missing.push(n);
       }
@@ -1733,11 +1778,13 @@ export class WebBackend implements Backend {
     let metaDirty = false;
     for (const item of resp?.items ?? []) {
       const k = norm(primaryArtist(item.name));
+      const low = item.photo_low ?? (item.photo ? lowQualityUrl(item.photo) : null);
+      const high = item.photo ? highQualityUrl(item.photo) : null;
       if (k && item.verified != null) {
-        this.artistMetaCache.set(k, { ...item, savedAt: Date.now() });
+        this.artistMetaCache.set(k, { ...item, photo: ds ? (this.artistMetaCache.get(k)?.photo ?? high) : high, photo_low: low, savedAt: Date.now() });
         metaDirty = true;
       }
-      out.push(item);
+      out.push({ ...item, photo: ds ? low : high, photo_low: low });
     }
     if (metaDirty) saveWebArtistMetaSoon(this.artistMetaCache);
     return out;
@@ -1847,7 +1894,8 @@ export class WebBackend implements Backend {
   }
 
   private async homeFeeds(): Promise<HomeFeeds> {
-    if (this.home && Date.now() - this.home.at < HOME_TTL) return this.home.feeds;
+    const ttl = this.config.storage.data_saver ? 12 * 3600_000 : HOME_TTL;
+    if (this.home && Date.now() - this.home.at < ttl) return this.home.feeds;
     const cfg = this.tasteCfg();
     const seeds: Track[] = [];
     for (const r of this.library.recent) if (r.kind === "song" && seeds.length < 2 && !seeds.some((s) => s.artist === r.track.artist)) seeds.push(r.track);
@@ -2074,26 +2122,53 @@ export class WebBackend implements Backend {
       queue_jump: (a) => { const qq = q(); if (!qq.items[a.index]) return; qq.index = a.index; this.saveQueue(); void this.start(qq.items[a.index], true); },
       // ---- library ----
       like: (a) => {
+        const l = lib();
         const k = trackKey(a.track);
-        lib().liked = a.on ? [a.track, ...lib().liked.filter((t) => trackKey(t) !== k)] : lib().liked.filter((t) => trackKey(t) !== k);
+        const tid = `${a.track.source}:${a.track.id}`;
+        l.liked = a.on ? [a.track, ...l.liked.filter((t) => trackKey(t) !== k)] : l.liked.filter((t) => trackKey(t) !== k);
+        l.liked_at = l.liked_at ?? {};
+        if (a.on) {
+          const maxTs = Object.values(l.liked_at).reduce((m, v) => (v > m ? v : m), 0);
+          l.liked_at[tid] = Math.max(Date.now(), maxTs + 1);
+        } else {
+          delete l.liked_at[tid];
+        }
         this.saveLibrary();
       },
       like_many: (a) => {
-        const ks = new Set((a.tracks as Track[]).map(trackKey));
-        const rest = lib().liked.filter((t) => !ks.has(trackKey(t)));
-        lib().liked = a.on ? [...(a.tracks as Track[]), ...rest] : rest;
+        const l = lib();
+        const tracks = a.tracks as Track[];
+        const ks = new Set(tracks.map(trackKey));
+        const rest = l.liked.filter((t) => !ks.has(trackKey(t)));
+        l.liked = a.on ? [...tracks, ...rest] : rest;
+        l.liked_at = l.liked_at ?? {};
+        if (a.on) {
+          const maxTs = Object.values(l.liked_at).reduce((m, v) => (v > m ? v : m), 0);
+          const top = Math.max(Date.now(), maxTs + tracks.length);
+          tracks.forEach((t, i) => { l.liked_at![`${t.source}:${t.id}`] = Math.max(1, top - i); });
+        } else {
+          for (const t of tracks) delete l.liked_at[`${t.source}:${t.id}`];
+        }
         this.saveLibrary();
       },
       clear_liked: () => {
         const l = lib();
         if (!l.liked.length) return;
         l.liked = [];
+        l.liked_at = {};
         l.liked_cleared_at = Math.max(Date.now(), (l.liked_cleared_at ?? 0) + 1);
         this.saveLibrary();
       },
       playlist_create: (a) => {
         const id = `pl-${Date.now().toString(36)}`;
-        lib().playlists.unshift({ id, name: a.name, tracks: a.tracks ?? [], created_at: Date.now(), local_only: !this.account.isSignedIn() });
+        const tracks: Track[] = a.tracks ?? [];
+        const base = Date.now();
+        const track_added_at: Record<string, number> = {};
+        tracks.forEach((t, i) => { track_added_at[`${t.source}:${t.id}`] = base + i; });
+        lib().playlists.unshift({
+          id, name: a.name, tracks, created_at: base, local_only: !this.account.isSignedIn(),
+          ...(tracks.length ? { track_added_at } : {}),
+        });
         this.saveLibrary();
         return id;
       },
@@ -2113,13 +2188,38 @@ export class WebBackend implements Backend {
         this.saveLibrary();
       },
       playlist_purge: (a) => { lib().playlist_trash = (lib().playlist_trash ?? []).filter((x) => x.id !== a.id); this.saveLibrary(); },
-      playlist_add: (a) => { playlist(a.id)?.tracks.push(...a.tracks); this.saveLibrary(); },
-      playlist_remove: (a) => { playlist(a.id)?.tracks.splice(a.index, 1); this.saveLibrary(); },
+      playlist_add: (a) => {
+        const x = playlist(a.id);
+        if (x) {
+          const added = a.tracks as Track[];
+          x.track_added_at = x.track_added_at ?? {};
+          const maxTs = Object.values(x.track_added_at).reduce((m, v) => (v > m ? v : m), 0);
+          const base = Math.max(Date.now(), maxTs + 1);
+          added.forEach((t, i) => { x.track_added_at![`${t.source}:${t.id}`] = base + i; });
+          x.tracks.push(...added);
+        }
+        this.saveLibrary();
+      },
+      playlist_remove: (a) => {
+        const x = playlist(a.id);
+        if (x) {
+          const [removed] = x.tracks.splice(a.index, 1);
+          if (removed && x.track_added_at) {
+            const tid = `${removed.source}:${removed.id}`;
+            if (!x.tracks.some((t) => `${t.source}:${t.id}` === tid)) delete x.track_added_at[tid];
+          }
+        }
+        this.saveLibrary();
+      },
       playlist_remove_many: (a) => {
         const x = playlist(a.id);
         if (!x) return;
         const drop = new Set<number>(a.indices);
         x.tracks = x.tracks.filter((_, i) => !drop.has(i));
+        if (x.track_added_at) {
+          const present = new Set(x.tracks.map((t) => `${t.source}:${t.id}`));
+          for (const tid of Object.keys(x.track_added_at)) if (!present.has(tid)) delete x.track_added_at[tid];
+        }
         this.saveLibrary();
       },
       playlist_move: (a) => { const x = playlist(a.id); if (x) { const [it] = x.tracks.splice(a.from, 1); x.tracks.splice(a.to, 0, it); } this.saveLibrary(); },
@@ -2281,12 +2381,25 @@ export class WebBackend implements Backend {
       home: () => this.homeFeeds(),
       artist: (a) => this.artistPage(String(a.name)),
       artist_photo: async (a) => {
+        const pair = await this.handlers.artist_photo_pair(a) as { low?: string | null; high?: string | null };
+        return this.config.storage.data_saver ? (pair?.low ?? null) : (pair?.high ?? pair?.low ?? null);
+      },
+      artist_photo_pair: async (a) => {
         const name = String(a.name);
         const k = norm(primaryArtist(name));
-        const direct = this.artists.get(k)?.info?.photo ?? this.artistMetaCache.get(k)?.photo;
-        if (direct) return direct;
-        const items = await this.fetchArtistsMeta([name]);
-        return items[0]?.photo ?? null;
+        const ds = Boolean(this.config.storage.data_saver);
+        const pgInfo = this.artists.get(k)?.info;
+        const meta = this.artistMetaCache.get(k);
+        let rawHigh = pgInfo?.photo ?? meta?.photo ?? null;
+        let rawLow = pgInfo?.photo_low ?? meta?.photo_low ?? null;
+        if (!rawHigh && !rawLow) {
+          const items = await this.fetchArtistsMeta([name]);
+          rawHigh = items[0]?.photo ?? null;
+          rawLow = items[0]?.photo_low ?? null;
+        }
+        const high = !ds && rawHigh ? highQualityUrl(rawHigh) : null;
+        const low = rawLow ?? (rawHigh ? lowQualityUrl(rawHigh) : null);
+        return { low, high };
       },
       artist_verified: async (a) => {
         const items = await this.fetchArtistsMeta([String(a.name)]);
@@ -2321,8 +2434,15 @@ export class WebBackend implements Backend {
       },
       set_config: (a) => {
         const wasStats = this.config.stats.enabled;
+        const wasDataSaver = Boolean(this.config.storage?.data_saver);
         const prevTaste = { ...this.tasteCfg() };
         this.config = a.config;
+        const nextDataSaver = Boolean(this.config.storage?.data_saver);
+        setServerDataSaver(nextDataSaver);
+        this.engine.setDataSaver(nextDataSaver);
+        if (wasDataSaver !== nextDataSaver) {
+          this.artists.clear();
+        }
         this.config.mcp = {
           enabled: Boolean(this.config.mcp?.enabled),
           mode: "server",

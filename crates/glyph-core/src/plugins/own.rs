@@ -202,6 +202,12 @@ impl Package {
     /// Its settings values and data stay.
     pub fn install(&self) -> Result<(Installed, Report)> {
         let report = self.check()?;
+        self.install_checked(report)
+    }
+
+    /// Installs an already-checked package (avoids running `check()` twice)
+    /// with a rollback-safe swap on Windows.
+    pub fn install_checked(&self, report: Report) -> Result<(Installed, Report)> {
         let m = &self.manifest;
         let root = plugins_dir();
         std::fs::create_dir_all(&root)?;
@@ -223,7 +229,12 @@ impl Package {
             }
             std::fs::write(to, &self.files[&name])?;
         }
-        if dir.exists() {
+        let backup = root.join(format!("{}.old", m.id));
+        if backup.exists() {
+            let _ = std::fs::remove_dir_all(&backup);
+        }
+        let had_old = dir.exists();
+        if had_old {
             // A key whose destination changed is not reused.
             if let Some(old) = paths::read_json::<Manifest>(&dir.join(MANIFEST_FILE)).filter(|o| o.id == m.id) {
                 for item in old.settings.iter().flat_map(|s| &s.items).filter(|i| i.secret && i.credential.is_some()) {
@@ -238,11 +249,81 @@ impl Package {
                     std::fs::copy(&from, fresh.join(keep))?;
                 }
             }
-            std::fs::remove_dir_all(&dir)?;
+            // Move old aside first so a failed rename never leaves the plugin deleted on Windows.
+            if std::fs::rename(&dir, &backup).is_err() {
+                std::fs::remove_dir_all(&dir)?;
+            }
         }
-        std::fs::rename(&fresh, &dir)?;
+        if let Err(e) = std::fs::rename(&fresh, &dir) {
+            if backup.exists() && !dir.exists() {
+                let _ = std::fs::rename(&backup, &dir);
+            }
+            return Err(e.into());
+        }
+        if backup.exists() {
+            let _ = std::fs::remove_dir_all(&backup);
+        }
         Ok((Installed { manifest: m.clone(), origin: Origin::local() }, report))
     }
+
+    /// Packs this package's manifest and used files into a `.zip` byte vector
+    /// for syncing across the user's devices.
+    pub fn to_zip_bytes(&self) -> Result<Vec<u8>> {
+        use std::io::Write;
+        let mut cur = std::io::Cursor::new(Vec::new());
+        {
+            let mut z = zip::ZipWriter::new(&mut cur);
+            let opts = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
+            z.start_file(MANIFEST_FILE, opts)?;
+            z.write_all(&self.manifest_bytes)?;
+            for name in self.used() {
+                if let Some(bytes) = self.files.get(&name) {
+                    z.start_file(&name, opts)?;
+                    z.write_all(bytes)?;
+                }
+            }
+            z.finish()?;
+        }
+        Ok(cur.into_inner())
+    }
+}
+
+/// Packs an already-installed own plugin directory (manifest + used files,
+/// excluding `values.json` / `storage.json`) into a `.zip` for account sync.
+pub fn pack_installed_dir(dir: &std::path::Path) -> Result<Vec<u8>> {
+    use std::io::Write;
+    let manifest_bytes = std::fs::read(dir.join(MANIFEST_FILE))?;
+    let manifest: Manifest = serde_json::from_slice(&manifest_bytes)?;
+    let mut used: Vec<String> = manifest.main.iter().cloned().collect();
+    if let Some(look) = &manifest.look {
+        used.extend(look.files().into_iter().cloned());
+    }
+    let mut cur = std::io::Cursor::new(Vec::new());
+    {
+        let mut z = zip::ZipWriter::new(&mut cur);
+        let opts = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
+        z.start_file(MANIFEST_FILE, opts)?;
+        z.write_all(&manifest_bytes)?;
+        for name in used {
+            if !valid_path(&name) {
+                continue;
+            }
+            let p = dir.join(&name);
+            if p.is_file() {
+                let bytes = std::fs::read(&p)?;
+                z.start_file(&name, opts)?;
+                z.write_all(&bytes)?;
+            }
+        }
+        z.finish()?;
+    }
+    Ok(cur.into_inner())
+}
+
+/// Hex-encoded SHA-256 of `bytes` (for synced plugin blobs).
+pub fn sha256_hex(bytes: &[u8]) -> String {
+    use sha2::{Digest, Sha256};
+    Sha256::digest(bytes).iter().map(|b| format!("{b:02x}")).collect()
 }
 
 /// `.zip` files lying in the plugins folder (put there to be installed).

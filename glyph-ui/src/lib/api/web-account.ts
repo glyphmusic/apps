@@ -142,13 +142,27 @@ function canonicalTrack(t: Track): Track {
 }
 
 function playlistSyncValue(p: Playlist) {
-  return {
+  const out: Record<string, unknown> = {
     id: p.id,
     name: p.name,
     description: p.description ?? "",
     tracks: p.tracks.map(canonicalTrack),
     created_at: p.created_at ?? 0,
   };
+  if (p.track_added_at && Object.keys(p.track_added_at).length > 0) {
+    out.track_added_at = p.track_added_at;
+  }
+  return out;
+}
+
+function likedInsertPos(lib: Library, id: string, ts: number): number {
+  const map = lib.liked_at ?? {};
+  const idx = lib.liked.findIndex((t) => {
+    const tid = trackSyncId(t);
+    const tTs = map[tid] ?? 0;
+    return tTs < ts || (tTs === ts && tid > id);
+  });
+  return idx >= 0 ? idx : lib.liked.length;
 }
 
 function listSyncKey(l: ListKey): string {
@@ -876,6 +890,7 @@ export class WebAccountManager {
           if (at > curCleared) {
             lib.liked_cleared_at = at;
             lib.liked = [];
+            lib.liked_at = {};
             const likedPrefix = `${SYNC_KIND.LIKED}\0`;
             for (const k of Object.keys(journal.known)) {
               if (k.startsWith(likedPrefix)) delete journal.known[k];
@@ -886,7 +901,10 @@ export class WebAccountManager {
           } else if (at === curCleared) {
             if (addedLikedKeys.size > 0) {
               lib.liked = lib.liked.filter((t) => !addedLikedKeys.has(trackSyncId(t)) && !addedLikedKeys.has(trackKey(t)));
-              for (const k of addedLikedKeys) delete journal.known[`${SYNC_KIND.LIKED}\0${k}`];
+              for (const k of addedLikedKeys) {
+                delete journal.known[`${SYNC_KIND.LIKED}\0${k}`];
+                if (lib.liked_at) delete lib.liked_at[k];
+              }
               addedLikedKeys.clear();
               libChanged = true;
             }
@@ -902,16 +920,25 @@ export class WebAccountManager {
             delete journal.known[`${SYNC_KIND.LIKED}\0${it.key}`];
             continue;
           }
-          // A known song keeps its place (like the apps); a new one goes on top.
+          const remoteLikedAt = typeof it.value?.liked_at === "number" && it.value.liked_at > 0 ? it.value.liked_at : 0;
           const pos = lib.liked.findIndex((t) => trackSyncId(t) === it.key || trackKey(t) === it.key);
           lib.liked = lib.liked.filter((t) => trackSyncId(t) !== it.key && trackKey(t) !== it.key);
           if (!it.deleted && it.value?.id && it.value?.title) {
             const tr = canonicalTrack(it.value as Track);
-            if (pos >= 0) lib.liked.splice(pos, 0, tr);
-            else lib.liked.unshift(tr);
-            hashSource = tr;
+            const tid = trackSyncId(tr);
+            if (remoteLikedAt > 0) {
+              lib.liked_at = lib.liked_at ?? {};
+              lib.liked_at[tid] = remoteLikedAt;
+              lib.liked.splice(likedInsertPos(lib, tid, remoteLikedAt), 0, tr);
+              hashSource = { ...tr, liked_at: remoteLikedAt };
+            } else {
+              if (pos >= 0) lib.liked.splice(pos, 0, tr);
+              else lib.liked.unshift(tr);
+              hashSource = tr;
+            }
             addedLikedKeys.add(it.key);
           } else {
+            if (lib.liked_at) delete lib.liked_at[it.key];
             addedLikedKeys.delete(it.key);
           }
           libChanged = true;
@@ -920,15 +947,28 @@ export class WebAccountManager {
         case SYNC_KIND.PLAYLIST: {
           // Update in place so a changed playlist keeps its spot in the library.
           const at = lib.playlists.findIndex((p) => p.id === it.key);
+          const prevAddedAt = at >= 0 ? lib.playlists[at].track_added_at : undefined;
           lib.playlists = lib.playlists.filter((p) => p.id !== it.key);
           if (!it.deleted && it.value?.name) {
+            const tracks = Array.isArray(it.value.tracks) ? it.value.tracks.map(canonicalTrack) : [];
+            const present = new Set(tracks.map(trackSyncId));
+            const mergedAdded: Record<string, number> = { ...(prevAddedAt ?? {}) };
+            if (it.value.track_added_at && typeof it.value.track_added_at === "object") {
+              for (const [k, v] of Object.entries(it.value.track_added_at as Record<string, unknown>)) {
+                if (typeof v === "number" && v > 0) mergedAdded[k] = v;
+              }
+            }
+            for (const k of Object.keys(mergedAdded)) {
+              if (!present.has(k)) delete mergedAdded[k];
+            }
             const pl: Playlist = {
               id: it.key,
               name: String(it.value.name),
               description: it.value.description ?? "",
-              tracks: Array.isArray(it.value.tracks) ? it.value.tracks.map(canonicalTrack) : [],
+              tracks,
               created_at: Number(it.value.created_at) || 0,
               local_only: false,
+              ...(Object.keys(mergedAdded).length > 0 ? { track_added_at: mergedAdded } : {}),
             };
             if (at >= 0) lib.playlists.splice(at, 0, pl);
             else lib.playlists.push(pl);
@@ -1081,8 +1121,11 @@ export class WebAccountManager {
     // Oldest first, like the apps: other devices put each new liked song on
     // top in arrival order, so newest-first would flip the list there.
     for (const t of [...lib.liked].reverse()) {
-      const k = pickJournalKey(journal, SYNC_KIND.LIKED, trackSyncId(t), trackKey(t));
-      put(SYNC_KIND.LIKED, k, canonicalTrack(t));
+      const tid = trackSyncId(t);
+      const k = pickJournalKey(journal, SYNC_KIND.LIKED, tid, trackKey(t));
+      const at = lib.liked_at?.[tid];
+      const val = at && at > 0 ? { ...canonicalTrack(t), liked_at: at } : canonicalTrack(t);
+      put(SYNC_KIND.LIKED, k, val);
     }
     for (const p of lib.playlists) {
       if (p.local_only) continue;

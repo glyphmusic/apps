@@ -22,7 +22,7 @@
   import { listMeta } from "../../fmt";
   import { fuzzyMatchText } from "../../fuzzy";
   import { fx, ink, tip } from "../../ui.svelte";
-  import { listSort, listSortDir, playShuffled, playingFrom, removeShown, setListSort, shownTracks } from "./actions";
+  import { listSort, listSortDir, playListTracks, playingFrom, removeShown, setListSort, shownTracks, toggleListShuffle } from "./actions";
   import { trackKey, type ListKey } from "../../api/types";
 
   let { artist }: { artist: string } = $props();
@@ -64,7 +64,7 @@
   });
   const visibleTracks = $derived(q ? filtered.map((e) => e.track) : tracks);
   const here = $derived(visibleTracks.length > 0 && playingFrom(visibleTracks));
-  function play() { if (here) app.togglePlay(); else if (visibleTracks.length) app.play(visibleTracks, 0, app.listTitle(l)); }
+  function play() { playListTracks(visibleTracks, app.listTitle(l), here); }
 
   const sortLabel = $derived.by(() => {
     switch (sort) {
@@ -179,7 +179,7 @@
       <div class="acts-l">
         {#if tracks.length}
           <RoundPlay size={48} playing={here && app.playing} loading={here && app.loading} onclick={play} />
-          <IconButton name="shuffle" size={19} box={38} label={t("tip.shuffle")} onclick={() => playShuffled(visibleTracks, app.listTitle(l))} />
+          <IconButton name="shuffle" size={19} box={38} label={t("tip.shuffle")} color={app.player.shuffle ? "var(--accent)" : undefined} pressed={app.player.shuffle} onclick={() => toggleListShuffle(visibleTracks, app.listTitle(l), here)} />
         {/if}
       </div>
       <div class="acts-r">

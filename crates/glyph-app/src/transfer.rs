@@ -303,7 +303,13 @@ async fn import_song_links(
 
 /// An import error as words: ours are i18n keys, the core's are already text.
 fn say(core: &Core, e: &str) -> String {
-    if e.starts_with("import.") || e.starts_with("status.") || e.starts_with("migrate.") {
+    if e.starts_with("import.")
+        || e.starts_with("status.")
+        || e.starts_with("migrate.")
+        || e.starts_with("share_in.")
+        || e.starts_with("offline.")
+        || e.starts_with("toast.")
+    {
         crate::i18n::tr(core, e)
     } else {
         e.to_string()
@@ -435,6 +441,16 @@ pub async fn import_text(core: C<'_>, text: String, ask: Option<bool>) -> Res<Va
 
 /// The song behind one song link, for the "add shared song" sheet.
 async fn read_song_link(core: &Arc<Core>, link: &str) -> Option<glyph_protocol::Track> {
+    if crate::storage::is_offline() {
+        let online = match core.backend() {
+            Some(b) => b.internet_available().await,
+            None => false,
+        };
+        if !online {
+            core.toast_key("share_in.offline", "info");
+            return None;
+        }
+    }
     let Ok(b) = core.backend_or_err() else {
         core.toast_key("status.backend_offline", "info");
         return None;
@@ -443,11 +459,19 @@ async fn read_song_link(core: &Arc<Core>, link: &str) -> Option<glyph_protocol::
     match guard_async(b.songs_from_links(link)).await.map(|s| s.into_iter().next()) {
         Ok(Some(song)) => Some(song),
         Ok(None) => {
-            core.toast_key("import.song.unreadable", "info");
+            if crate::storage::is_offline() || !b.probe_internet().await {
+                core.toast_key("share_in.offline", "info");
+            } else {
+                core.toast_key("share_in.link_unavailable", "info");
+            }
             None
         }
         Err(e) => {
-            toast(core, "import.failed", json!({ "e": e }), None, "info");
+            if crate::storage::is_offline() || !b.probe_internet().await {
+                core.toast_key("share_in.offline", "info");
+            } else {
+                toast(core, "import.failed", json!({ "e": e }), None, "info");
+            }
             None
         }
     }
@@ -455,6 +479,16 @@ async fn read_song_link(core: &Arc<Core>, link: &str) -> Option<glyph_protocol::
 
 /// One song link: the song goes into Liked Songs.
 async fn import_song_link(core: &Arc<Core>, link: &str) {
+    if crate::storage::is_offline() {
+        let online = match core.backend() {
+            Some(b) => b.internet_available().await,
+            None => false,
+        };
+        if !online {
+            core.toast_key("share_in.offline", "info");
+            return;
+        }
+    }
     let Ok(b) = core.backend_or_err() else {
         core.toast_key("status.backend_offline", "info");
         return;
@@ -476,8 +510,20 @@ async fn import_song_link(core: &Arc<Core>, link: &str) {
                 }
             }
         }
-        Ok(None) => core.toast_key("import.song.unreadable", "info"),
-        Err(e) => toast(core, "import.failed", json!({ "e": e }), None, "info"),
+        Ok(None) => {
+            if crate::storage::is_offline() || !b.probe_internet().await {
+                core.toast_key("share_in.offline", "info");
+            } else {
+                core.toast_key("share_in.link_unavailable", "info");
+            }
+        }
+        Err(e) => {
+            if crate::storage::is_offline() || !b.probe_internet().await {
+                core.toast_key("share_in.offline", "info");
+            } else {
+                toast(core, "import.failed", json!({ "e": e }), None, "info");
+            }
+        }
     }
 }
 
@@ -571,6 +617,25 @@ fn sheet_error(core: &Core, e: &str) -> Value {
     json!({ "kind": "none", "error": say(core, e) })
 }
 
+fn sheet_error_kind(core: &Core, error_kind: &str, e: &str) -> Value {
+    json!({ "kind": "none", "error": say(core, e), "error_kind": error_kind })
+}
+
+/// True when the device is confirmed offline (checked quickly when the OS
+/// already flags offline, or via an active probe after a network call fails).
+async fn is_confirmed_offline(core: &Arc<Core>, backend: Option<&Arc<Backend>>, probe_always: bool) -> bool {
+    if !probe_always && !crate::storage::is_offline() {
+        return false;
+    }
+    if let Some(b) = backend {
+        return if probe_always { !b.probe_internet().await } else { !b.internet_available().await };
+    }
+    if let Some(b) = core.backend() {
+        return if probe_always { !b.probe_internet().await } else { !b.internet_available().await };
+    }
+    crate::storage::is_offline()
+}
+
 /// What text shared to Glyph holds, read for the phone's share sheet
 /// without saving anything: the sheet saves what is ticked.
 ///
@@ -588,7 +653,7 @@ pub async fn share_read(core: C<'_>, text: String, job: Option<u64>) -> Res<Valu
 async fn share_read_now(core: C<'_>, text: String) -> Res<Value> {
     let core = core.clone();
     let Some(q) = crate::links::shared_query(&text) else {
-        return Ok(sheet_error(&core, "import.unknown_link"));
+        return Ok(sheet_error_kind(&core, "unreadable", "import.unknown_link"));
     };
     let jam_like = q.contains("/jam/") || q.starts_with(glyph_protocol::jam::CODE_PREFIX);
     if jam_like && glyph_protocol::jam::normalize_code(&q).is_some() {
@@ -611,14 +676,32 @@ async fn share_read_now(core: C<'_>, text: String) -> Res<Value> {
         // Plain text or an unknown link: searched for in the app.
         return Ok(json!({ "kind": "app" }));
     }
+    if is_confirmed_offline(&core, None, false).await {
+        return Ok(sheet_error_kind(&core, "offline", "share_in.offline"));
+    }
     let Some(b) = backend_soon(&core).await else {
-        return Ok(sheet_error(&core, "status.backend_offline"));
+        if crate::storage::is_offline() {
+            return Ok(sheet_error_kind(&core, "offline", "share_in.offline"));
+        }
+        return Ok(sheet_error_kind(&core, "offline", "status.backend_offline"));
     };
     if song {
         return Ok(match guard_async(b.songs_from_links(&q)).await {
             Ok(tracks) if !tracks.is_empty() => json!({ "kind": "songs", "tracks": tracks }),
-            Ok(_) => sheet_error(&core, "import.song.unreadable"),
-            Err(e) => sheet_error(&core, &e),
+            Ok(_) => {
+                if is_confirmed_offline(&core, Some(&b), true).await {
+                    sheet_error_kind(&core, "offline", "share_in.offline")
+                } else {
+                    sheet_error_kind(&core, "unavailable", "share_in.link_unavailable")
+                }
+            }
+            Err(e) => {
+                if is_confirmed_offline(&core, Some(&b), true).await {
+                    sheet_error_kind(&core, "offline", "share_in.offline")
+                } else {
+                    sheet_error_kind(&core, "unavailable", &e)
+                }
+            }
         });
     }
     let (tx, mut rx) = flume_like::channel::<ImportProgress>();
@@ -634,8 +717,20 @@ async fn share_read_now(core: C<'_>, text: String) -> Res<Value> {
         Ok(res) if !res.ordered.is_empty() => {
             json!({ "kind": "list", "name": res.name, "tracks": res.ordered, "origin": res.origin })
         }
-        Ok(_) => sheet_error(&core, "import.empty"),
-        Err(e) => sheet_error(&core, &e),
+        Ok(_) => {
+            if is_confirmed_offline(&core, Some(&b), true).await {
+                sheet_error_kind(&core, "offline", "share_in.offline")
+            } else {
+                sheet_error_kind(&core, "unavailable", "import.empty")
+            }
+        }
+        Err(e) => {
+            if is_confirmed_offline(&core, Some(&b), true).await {
+                sheet_error_kind(&core, "offline", "share_in.offline")
+            } else {
+                sheet_error_kind(&core, "unavailable", &e)
+            }
+        }
     })
 }
 
@@ -769,12 +864,18 @@ async fn read_share(core: &Arc<Core>, text: &str) -> Value {
     let Some(id) = glyph_core::share::link_id(text) else {
         return match glyph_core::share::decode(text) {
             Ok((name, tracks)) => json!({ "kind": "list", "name": name, "tracks": tracks, "code": text }),
-            Err(_) => sheet_error(core, "toast.share_link_failed"),
+            Err(_) => sheet_error_kind(core, "unreadable", "toast.share_link_failed"),
         };
     };
     let link = format!("https://glyph.my/p/{id}");
+    if is_confirmed_offline(core, None, false).await {
+        return sheet_error_kind(core, "offline", "share_in.offline");
+    }
     let Some(b) = backend_soon(core).await else {
-        return sheet_error(core, "status.backend_offline");
+        if crate::storage::is_offline() {
+            return sheet_error_kind(core, "offline", "share_in.offline");
+        }
+        return sheet_error_kind(core, "offline", "status.backend_offline");
     };
     match guard_async(b.resolve_share_link(&link)).await {
         Ok(p) if p.kind == "artist" => json!({ "kind": "app" }),
@@ -783,12 +884,16 @@ async fn read_share(core: &Arc<Core>, text: &str) -> Value {
                 let author = p.author.filter(|_| p.kind != "album");
                 json!({ "kind": "list", "name": name, "tracks": tracks, "code": p.code, "link": link, "author": author })
             }
-            Err(_) => json!({ "kind": "none", "error": crate::i18n::tr(core, "toast.share_link_failed") }),
+            Err(_) => sheet_error_kind(core, "unreadable", "toast.share_link_failed"),
         },
-        Ok(_) => json!({ "kind": "none", "error": crate::i18n::tr(core, "toast.share_link_failed") }),
+        Ok(_) => sheet_error_kind(core, "unavailable", "toast.share_link_failed"),
         Err(e) => {
             tracing::info!(error = %e, "playlist link failed");
-            json!({ "kind": "none", "error": crate::i18n::tr(core, "toast.share_link_failed") })
+            if is_confirmed_offline(core, Some(&b), true).await {
+                sheet_error_kind(core, "offline", "share_in.offline")
+            } else {
+                sheet_error_kind(core, "unavailable", "toast.share_link_failed")
+            }
         }
     }
 }

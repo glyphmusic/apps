@@ -13,13 +13,14 @@
   import { jam } from "../jam.svelte";
   import { press } from "../ui.svelte";
   import { t, tf } from "../i18n.svelte";
-  import { playingFrom } from "../pages/lists/actions";
+  import { playListTracks, playingFrom } from "../pages/lists/actions";
   import PlayGlyph from "../components/PlayGlyph.svelte";
   import { warmCovers } from "../components/Cover.svelte";
   import Icon from "../components/Icon.svelte";
   import Header from "./Header.svelte";
   import IconAction from "./IconAction.svelte";
   import ProfileAvatar from "../pages/profile/Avatar.svelte";
+  import VerifiedBadge from "../pages/lists/VerifiedBadge.svelte";
   import TabBar from "./TabBar.svelte";
   import MiniBar from "./MiniBar.svelte";
   import OfflineBar from "../shell/OfflineBar.svelte";
@@ -38,9 +39,9 @@
   import ShareSheet from "./ShareSheet.svelte";
   import Page from "../shell/Page.svelte";
   import OverlayScrollbar from "../shell/OverlayScrollbar.svelte";
-  import { playlistScroll } from "../state/list-nav.svelte";
   import { installCompactLongPress, phone } from "./cstate.svelte";
   import { admin } from "../admin/admin.svelte";
+  import { statsState } from "../pages/stats/stats.svelte";
   // The drawer's "Server" entry is ready before the drawer opens.
   $effect(() => admin.check(app.account?.handle, app.backendState.kind === "ready"));
 
@@ -53,7 +54,7 @@
       if (app.player.current) phone.npOpen = true;
     }
   });
-  $effect(() => { if (!app.player.current) { phone.npOpen = false; phone.lyricsOpen = false; phone.videoMode = false; phone.videoResume = false; phone.videoPickerOpen = false; } });
+  $effect(() => { if (!app.player.current) { phone.npOpen = false; phone.lyricsOpen = false; phone.videoPickerOpen = false; app.videoMode = false; } });
   $effect(() => { if (!app.settingsOpen) phone.settingsInPage = false; });
   // The next songs' covers are ready before the queue or Now Playing opens,
   // so those sheets slide in without loading pictures on the way.
@@ -96,7 +97,7 @@
   /** Bar title rises in from below like a lift as the page title scrolls away. */
   const lift = (k: number) => (k >= 1 ? undefined : `translateY(${((1 - k) * 18).toFixed(1)}px)`);
   let playK = $state(0);
-  const viewKey = $derived(app.view + (app.openList ? listId(app.openList) : "") + app.openArtist + (app.openProfile ?? "") + (app.section?.title ?? ""));
+  const viewKey = $derived(app.view + (app.openList ? listId(app.openList) : "") + app.openArtist + (app.openProfile ?? "") + (app.section?.title ?? "") + (app.view === "stats" ? (statsState.recap ?? "") : ""));
   const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
 
   function syncBar(top = mainEl?.scrollTop ?? 0) {
@@ -166,10 +167,16 @@
     addEventListener("resize", onResize);
     return () => { removeEventListener("resize", onResize); cancelAnimationFrame(scrollRaf); };
   });
-  function back() { if (!app.history.length) app.navigate("home"); else app.back(); }
+  function back() {
+    if (app.view === "stats" && statsState.recap) { statsState.recap = null; return; }
+    if (app.view === "server" && admin.sub) { admin.sub = ""; return; }
+    if (!app.history.length) app.navigate("home"); else app.back();
+  }
+  const barAlwaysTitled = $derived(app.view === "server" || (app.view === "stats" && !statsState.recap));
   const barTitle = $derived(
     app.view === "list" && app.openList ? app.listTitle(app.openList)
     : app.view === "section" ? app.section?.title ?? ""
+    : app.view === "stats" ? (statsState.recap ? tf("recap.title", { year: statsState.recap }) : t("stats.title"))
     : app.view === "taste" ? t("taste.title")
     : app.view === "server" ? t({ "": "admin.title", people: "admin.people.title", settings: "admin.limits", versions: "admin.versions" }[admin.sub])
     : app.view === "artist" ? app.openArtist ?? ""
@@ -187,6 +194,11 @@
       : null,
   );
   const artistMenuTrack = $derived(app.view === "artist" && app.openArtist ? (app.artists[app.openArtist.toLowerCase()]?.tracks[0] ?? null) : null);
+  const barArtistVerified = $derived.by(() => {
+    if (app.view !== "artist" || !app.openArtist) return false;
+    const info = app.artists[app.openArtist.toLowerCase()]?.info;
+    return info && typeof info.verified === "boolean" ? info.verified : app.isVerifiedArtist(app.openArtist);
+  });
   const barTracks = $derived.by(() => {
     if (app.view === "list" && app.openList) return app.listTracks(app.openList);
     if (app.view === "section" && app.section) return app.section.tracks;
@@ -202,11 +214,8 @@
   const barPlaying = $derived(barHere && app.playing);
   const barLoading = $derived(barHere && app.loading);
   function playBar() {
-    if (barHere) return app.togglePlay();
-    const i = barTracks.findIndex((x) => app.allowed(x));
-    if (i < 0) return;
     const ctx = app.view === "list" && app.openList ? app.listTitle(app.openList) : app.view === "section" ? app.section?.title : app.openArtist ?? undefined;
-    app.play(barTracks, i, ctx);
+    playListTracks(barTracks, ctx, barHere);
   }
   const connectActive = $derived(app.devices.some((d) => d.active && d.kind !== "this") || app.jamOpen || jam.state != null);
   const hideShell = $derived(!!(app.nameDialog && !app.nameDialog.rename && !app.nameDialog.eqPreset));
@@ -313,9 +322,9 @@
       </div>
     </div>
   {:else}
-    <div class="backbar" class:titled={app.view === "server"} bind:this={barEl}>
+    <div class="backbar" class:titled={barAlwaysTitled} bind:this={barEl}>
       <IconAction name="arrow-left" onclick={back} />
-      <span class="bt"><span class="bti trunc" style:opacity={app.view === "server" ? 1 : titleK} style:transform={app.view === "server" ? undefined : lift(titleK)}>{barTitle}</span></span>
+      <span class="bt"><span class="bti trunc" style:opacity={barAlwaysTitled ? 1 : titleK} style:transform={barAlwaysTitled ? undefined : lift(titleK)}>{barTitle}</span></span>
       {@render barPlayBtn()}
       {#if app.view === "server" && admin.me}
         <span class="admin-role trunc">{admin.me.owner ? t("admin.role.owner") : tf("admin.role.admin", { handle: admin.me.handle ?? "" })}</span>
@@ -332,12 +341,13 @@
         <IconAction name="arrow-left" onclick={back} />
       </span>
       <span class="bt">
-        <span class="bti" class:prof={app.view === "profile"} class:trunc={app.view !== "profile"} style:opacity={titleK} style:transform={lift(titleK)}>
+        <span class="bti" class:prof={app.view === "profile"} class:art={app.view === "artist"} style:opacity={titleK} style:transform={lift(titleK)}>
           {#if app.view === "profile"}
             <ProfileAvatar src={profileBarAvatar} size={28} flat />
             <span class="trunc">{barTitle}</span>
           {:else}
-            {barTitle}
+            <span class="trunc">{barTitle}</span>
+            {#if barArtistVerified}<VerifiedBadge size={15} />{/if}
           {/if}
         </span>
       </span>
@@ -375,12 +385,9 @@
     <OverlayScrollbar
       el={mainEl}
       compact
-      framed
+      minScroll={ownList ? phone.listRevealH : 0}
       top="calc(56px + var(--safe-top, env(safe-area-inset-top, 0px)))"
       bottom={side ? 16 : phone.bottomH + 10}
-      marker={playlistScroll.marker}
-      markerLabel={t("list.scroll_to_playing")}
-      onmarkerclick={() => playlistScroll.jump?.()}
     />
   {/if}
   </div>
@@ -394,19 +401,23 @@
   {/if}
 </div>
 
-{#if (phone.npOpen || phone.npRise > 0) && app.player.current}<NowPlayingSheet />{/if}
-{#if phone.lyricsOpen && app.player.current}<LyricsView />{/if}
-{#if phone.videoPickerOpen && app.player.current}<VideoPickerSheet />{/if}
-{#if app.showQueue || app.showDevices}<BottomSheet />{/if}
-{#if offline.sheetOpen}<OfflineSheet />{/if}
-{#if phone.drawerOpen}<Drawer />{/if}
-{#if app.settingsOpen}<SettingsScreen />{/if}
-{#if app.shareSheet}<ShareSheet />{/if}
+<div class="compact-overlays" class:hidden={hideShell}>
+  {#if (phone.npOpen || phone.npRise > 0) && app.player.current}<NowPlayingSheet />{/if}
+  {#if phone.lyricsOpen && app.player.current}<LyricsView />{/if}
+  {#if phone.videoPickerOpen && app.player.current}<VideoPickerSheet />{/if}
+  {#if app.showQueue || app.showDevices}<BottomSheet />{/if}
+  {#if offline.sheetOpen}<OfflineSheet />{/if}
+  {#if phone.drawerOpen}<Drawer />{/if}
+  {#if app.settingsOpen}<SettingsScreen />{/if}
+  {#if app.shareSheet}<ShareSheet />{/if}
+</div>
 
 <style>
   /* Pages run up under the status bar: the top bar holds the status-bar space
      and takes its colour, artist photos and list covers start at the very top. */
   .phone { position: relative; z-index: 1; height: 100%; display: flex; flex-direction: column; }
+  .compact-overlays { position: relative; z-index: 40; transition: opacity .22s var(--ease); }
+  .compact-overlays.hidden { opacity: 0; pointer-events: none; }
   .pane { position: relative; flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
   /* Sideways: rail on the left, page on the right; nothing sits over the page bottom. */
   .phone.side { flex-direction: row; }
@@ -445,7 +456,8 @@
   .pill-ic > :global(*) { width: 38px; height: 38px; }
   .bt { flex: 1; min-width: 0; overflow: hidden; display: flex; align-items: center; font-size: calc(16px * var(--k)); font-weight: 700; color: var(--text); }
   .bti { display: block; max-width: 100%; will-change: transform; }
-  .bti.prof { display: inline-flex; align-items: center; gap: 9px; }
+  .bti.prof { display: inline-flex; align-items: center; gap: 9px; min-width: 0; }
+  .bti.art { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
   /* Pages whose name lives in the bar (Server): as big as the tab headers (Header.svelte), centred. */
   .backbar.titled { height: 60px; }
   .backbar.titled .bt { font-size: calc(22px * var(--k)); line-height: 60px; height: 60px; margin-left: 2px; }

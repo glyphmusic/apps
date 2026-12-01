@@ -523,15 +523,18 @@ fn unfit_json(core: &Core, rt: &Rt) -> Vec<Value> {
     rt.unfit.iter().map(|(p, _)| installed_base(core, rt, p)).collect()
 }
 
-fn installed_json(core: &Core, rt: &Rt, dis: &[String]) -> Vec<Value> {
+fn installed_json(core: &Core, rt: &Rt, dis: &[String], local_only: &[String], signed_in: bool) -> Vec<Value> {
     rt.installed
         .iter()
         .map(|p| {
             let m = &p.manifest;
             let mut v = installed_base(core, rt, p);
             let has_page = m.main.is_some() && !dis.contains(&m.id) && (p.origin.checked || p.origin.is_local()) && m.sections_on("own").next().is_some();
+            let is_local_only = local_only.contains(&m.id);
             let o = v.as_object_mut().expect("object");
             o.insert("enabled".into(), json!(!dis.contains(&m.id)));
+            o.insert("local_only".into(), json!(is_local_only));
+            o.insert("synced".into(), json!(signed_in && !is_local_only));
             o.insert("has_page".into(), json!(has_page));
             o.insert("missing_credentials".into(), json!(rt.missing_credentials.contains_key(&m.id)));
             o.insert("stopped".into(), json!(rt.stopped.get(&m.id)));
@@ -634,13 +637,16 @@ pub fn plugins_state(core: C<'_>) -> Value {
     let Some(st) = core.plugins() else {
         return json!({ "installed": [], "unfit": [], "ui": {} });
     };
-    let (dis, lang) = {
+    let (dis, local_only, lang) = {
         let s = core.st();
-        (s.config.plugins.disabled.clone(), s.config.resolved_language())
+        (s.config.plugins.disabled.clone(), s.config.plugins.local_only.clone(), s.config.resolved_language())
     };
+    let signed_in = core.backend().is_some_and(|b| b.account().is_some());
     let rt = st.lock();
     json!({
-        "installed": installed_json(&core, &rt, &dis), "unfit": unfit_json(&core, &rt), "ui": ui_json(&rt, &dis, lang),
+        "installed": installed_json(&core, &rt, &dis, &local_only, signed_in),
+        "unfit": unfit_json(&core, &rt),
+        "ui": ui_json(&rt, &dis, lang),
         "can_pin_icon": core.host.can_pin_app_icon(),
     })
 }
@@ -691,35 +697,89 @@ pub async fn plugin_install(core: C<'_>, id: String, repo: String, path: Option<
     load(&core, &st);
     sync_code(&core, &st);
     crate::theme_icon::sync_host_icon(&core);
+    let c2 = core.clone();
+    let id2 = id.clone();
+    crate::rt::spawn(async move {
+        push_plugin_to_account(&c2, &id2, false, None).await;
+    });
     Ok(())
 }
 
 pub async fn plugin_uninstall(core: C<'_>, id: String) -> Res {
+    plugin_uninstall_inner(core, id, true).await
+}
+
+async fn plugin_uninstall_inner(core: C<'_>, id: String, sync_remote: bool) -> Res {
     let st = need_plugins(core)?;
     let core = core.clone();
+    let is_local_only = core.st().config.plugins.local_only.contains(&id);
     // Stopped before its folder goes.
     st.lock().running.remove(&id);
     let gone = id.clone();
     tokio::task::spawn_blocking(move || plugins::uninstall(&gone).map_err(|e| format!("{e:#}"))).await.map_err(|e| e.to_string())??;
-    load(&core, &st);
-    sync_code(&core, &st);
-    crate::theme_icon::sync_host_icon(&core);
-    Ok(())
-}
-
-pub fn plugin_enable(core: C<'_>, id: String, on: bool) {
-    let Some(st) = core.plugins() else { return };
     {
         let mut s = core.st();
         s.config.plugins.disabled.retain(|d| *d != id);
-        if !on {
-            s.config.plugins.disabled.push(id);
-        }
+        s.config.plugins.local_only.retain(|d| *d != id);
     }
     core.config_changed();
     load(&core, &st);
     sync_code(&core, &st);
+    crate::theme_icon::sync_host_icon(&core);
+    if sync_remote && !is_local_only {
+        let c2 = core.clone();
+        let id2 = id.clone();
+        crate::rt::spawn(async move {
+            delete_plugin_from_account(&c2, &id2).await;
+        });
+    }
+    Ok(())
+}
+
+pub fn plugin_enable(core: C<'_>, id: String, on: bool) {
+    plugin_enable_inner(core, id, on, true);
+}
+
+fn plugin_enable_inner(core: C<'_>, id: String, on: bool, sync_remote: bool) {
+    let Some(st) = core.plugins() else { return };
+    let is_local_only = {
+        let mut s = core.st();
+        s.config.plugins.disabled.retain(|d| *d != id);
+        if !on {
+            s.config.plugins.disabled.push(id.clone());
+        }
+        s.config.plugins.local_only.contains(&id)
+    };
+    core.config_changed();
+    load(&core, &st);
+    sync_code(&core, &st);
     crate::theme_icon::sync_host_icon(core);
+    if sync_remote && !is_local_only {
+        let c2 = core.clone();
+        let id2 = id.clone();
+        crate::rt::spawn(async move {
+            push_plugin_to_account(&c2, &id2, false, None).await;
+        });
+    }
+}
+
+/// Toggle whether a plugin stays strictly on this device (`local_only = true`)
+/// or syncs across all signed-in devices (`local_only = false`).
+pub async fn plugin_set_local_only(core: C<'_>, id: String, local_only: bool) -> Res {
+    let Some(_) = core.plugins() else { return Err("plugins not ready".into()) };
+    {
+        let mut s = core.st();
+        s.config.plugins.local_only.retain(|d| *d != id);
+        if local_only {
+            s.config.plugins.local_only.push(id.clone());
+        }
+    }
+    core.config_changed();
+    if !local_only {
+        push_plugin_to_account(core, &id, false, None).await;
+    }
+    core.emit("plugin_ui", json!({ "kind": "changed", "what": "sync", "name": id }));
+    Ok(())
 }
 
 /// The user picked `id` to win its conflict with `over` (both change the
@@ -790,26 +850,303 @@ pub async fn plugin_install_zip(core: C<'_>, data: String) -> Res<Value> {
 /// Installs an own plugin (from a .zip or loose files) and turns it on,
 /// except code when `code_on` is false: then it waits, off, for the user.
 pub async fn install_package(core: C<'_>, pkg: plugins::Package, code_on: bool) -> Res<Value> {
+    install_package_opts(core, pkg, code_on, true, None).await
+}
+
+/// Like [`install_package`], controlling whether the installed plugin syncs
+/// to the signed-in account (and optional target devices).
+pub async fn install_package_opts(
+    core: C<'_>,
+    pkg: plugins::Package,
+    code_on: bool,
+    sync_remote: bool,
+    target_devices: Option<Vec<String>>,
+) -> Res<Value> {
     let st = need_plugins(core)?;
     let id = pkg.manifest.id.clone();
+    let is_theme = pkg.manifest.theme.is_some();
     // A running copy stops before its folder is replaced.
     st.lock().running.remove(&id);
-    let report = crate::rt::spawn_blocking(move || pkg.install().map(|(_, r)| r).map_err(|e| format!("{e:#}"))).await.map_err(|e| e.to_string())??;
+    let report = crate::rt::spawn_blocking(move || pkg.install().map(|(_, r)| r).map_err(|e| format!("{e:#}")))
+        .await
+        .map_err(|e| e.to_string())??;
     let on = !report.code || code_on;
-    {
+    let is_local_only = {
         let mut s = core.st();
         s.config.plugins.disabled.retain(|d| *d != id);
         if !on {
             s.config.plugins.disabled.push(id.clone());
         }
-    }
+        if !sync_remote {
+            // Keep explicit local-only flag if caller requested local_only, unless
+            // this install came from remote sync itself (handled by sync_account_plugins).
+        }
+        s.config.plugins.local_only.contains(&id)
+    };
     core.config_changed();
-    load(core, &st);
-    sync_code(core, &st);
+    let c_load = core.clone();
+    let st_load = st.clone();
+    let _ = crate::rt::spawn_blocking(move || {
+        load(&c_load, &st_load);
+        sync_code(&c_load, &st_load);
+    })
+    .await;
     crate::theme_icon::sync_host_icon(core);
+    if sync_remote && !is_local_only {
+        let c2 = core.clone();
+        let id2 = id.clone();
+        crate::rt::spawn(async move {
+            push_plugin_to_account(&c2, &id2, is_theme, target_devices).await;
+        });
+    }
     let mut v = report_json(&report);
     v["enabled"] = json!(on);
+    v["local_only"] = json!(is_local_only);
     Ok(v)
+}
+
+// ---- cross-device plugin sync ----
+
+fn synced_revs() -> MutexGuard<'static, HashMap<String, u64>> {
+    static S: OnceLock<Mutex<HashMap<String, u64>>> = OnceLock::new();
+    S.get_or_init(Default::default).lock().unwrap_or_else(|e| e.into_inner())
+}
+
+fn plugin_sync_lock() -> &'static tokio::sync::Mutex<()> {
+    static L: OnceLock<tokio::sync::Mutex<()>> = OnceLock::new();
+    L.get_or_init(|| tokio::sync::Mutex::new(()))
+}
+
+fn sha256_hex(bytes: &[u8]) -> String {
+    plugins::sha256_hex(bytes)
+}
+
+/// Uploads an installed plugin's metadata (and packed `.zip` blob for own plugins)
+/// to the user's account so other signed-in devices install/update it.
+pub async fn push_plugin_to_account(core: &Arc<Core>, id: &str, apply_theme: bool, target_devices: Option<Vec<String>>) {
+    let Some(b) = core.backend() else { return };
+    if b.account().is_none() {
+        return;
+    }
+    if core.st().config.plugins.local_only.iter().any(|x| x == id) {
+        return;
+    }
+    let Some(st) = core.plugins() else { return };
+    let inst = { st.lock().installed.iter().find(|p| p.manifest.id == id).cloned() };
+    let Some(inst) = inst else { return };
+    let enabled = !core.st().config.plugins.disabled.iter().any(|d| d == id);
+    let m = &inst.manifest;
+    let is_own = inst.origin.is_local();
+    let blob_sha256 = if is_own {
+        let dir = inst.dir();
+        let Ok(Ok(zip_bytes)) = crate::rt::spawn_blocking(move || plugins::pack_installed_dir(&dir)).await else {
+            tracing::debug!(id, "plugin sync: could not pack own plugin dir");
+            return;
+        };
+        if zip_bytes.len() > glyph_protocol::plugin_sync::MAX_PLUGIN_BLOB {
+            tracing::info!(id, bytes = zip_bytes.len(), "plugin sync: own plugin exceeds 8 MB sync cap; staying local");
+            return;
+        }
+        let sha = sha256_hex(&zip_bytes);
+        if let Err(e) = b.plugin_blob_put(sha.clone(), zip_bytes).await {
+            tracing::debug!(id, "plugin sync blob upload failed: {e:#}");
+            return;
+        }
+        Some(sha)
+    } else {
+        None
+    };
+    let entry = glyph_protocol::plugin_sync::SyncedPlugin {
+        id: m.id.clone(),
+        name: m.name.clone(),
+        version: m.version.clone(),
+        author: m.author.clone(),
+        description: m.description.clone(),
+        kind: m.kind.clone(),
+        code: m.main.is_some(),
+        source: if is_own { "own".into() } else { "marketplace".into() },
+        blob_sha256,
+        repo: (!is_own).then(|| inst.origin.repo.clone()),
+        path: (!is_own && !inst.origin.path.is_empty()).then(|| inst.origin.path.clone()),
+        rev: (!is_own && !inst.origin.rev.is_empty()).then(|| inst.origin.rev.clone()),
+        checked: inst.origin.checked,
+        enabled,
+        apply_theme,
+        target_devices,
+        delivered_devices: Vec::new(),
+        deleted: false,
+        updated_at: 0,
+        source_device: None,
+    };
+    match b.plugins_sync_put(entry).await {
+        Ok(saved) => {
+            synced_revs().insert(saved.id, saved.updated_at);
+        }
+        Err(e) => tracing::debug!(id, "plugin sync put failed: {e:#}"),
+    }
+}
+
+pub async fn delete_plugin_from_account(core: &Arc<Core>, id: &str) {
+    let Some(b) = core.backend() else { return };
+    if b.account().is_none() {
+        return;
+    }
+    if let Err(e) = b.plugins_sync_delete(id.to_string()).await {
+        tracing::debug!(id, "plugin sync delete failed: {e:#}");
+    } else {
+        synced_revs().remove(id);
+    }
+}
+
+/// Pulls account-synced and device-targeted plugins from the server and applies
+/// any pending installs, updates, or removals on this device. Also pushes any
+/// local non-`local_only` plugins not yet registered on the server.
+pub async fn sync_account_plugins(core: &Arc<Core>) {
+    let _guard = plugin_sync_lock().lock().await;
+    let Some(b) = core.backend() else { return };
+    let Some(acct) = b.account() else { return };
+    let my_device_id = acct.device_id;
+    let Some(st) = core.plugins() else { return };
+    let remote = match b.plugins_sync_list().await {
+        Ok(r) => r,
+        Err(e) => {
+            tracing::debug!("plugin sync list: {e:#}");
+            return;
+        }
+    };
+    let local_only = core.st().config.plugins.local_only.clone();
+    let mut remote_ids = std::collections::HashSet::new();
+    let mut changed_any = false;
+
+    for p in &remote {
+        remote_ids.insert(p.id.clone());
+        if local_only.contains(&p.id) || !p.applies_to(&my_device_id) {
+            continue;
+        }
+        let already_acked = p.delivered_devices.iter().any(|d| d == &my_device_id);
+        let last_seen = synced_revs().get(&p.id).copied().unwrap_or(0);
+        let is_installed = st.lock().installed.iter().any(|inst| inst.manifest.id == p.id);
+
+        if p.deleted {
+            if is_installed && p.updated_at > last_seen {
+                if plugin_uninstall_inner(core, p.id.clone(), false).await.is_ok() {
+                    synced_revs().insert(p.id.clone(), p.updated_at);
+                    let _ = b.plugins_sync_ack(p.id.clone(), p.updated_at).await;
+                    changed_any = true;
+                }
+            } else if !already_acked {
+                synced_revs().insert(p.id.clone(), p.updated_at);
+                let _ = b.plugins_sync_ack(p.id.clone(), p.updated_at).await;
+            }
+            continue;
+        }
+
+        if is_installed && already_acked && p.updated_at <= last_seen {
+            continue;
+        }
+
+        let need_install = !is_installed || p.updated_at > last_seen;
+        if need_install {
+            let installed_ok = if p.source == "own" {
+                if let Some(sha) = p.blob_sha256.as_deref() {
+                    match b.plugin_blob_get(sha.to_string()).await {
+                        Ok(bytes) => {
+                            let pkg_res = crate::rt::spawn_blocking(move || plugins::read_zip(&bytes).map_err(|e| format!("{e:#}")))
+                                .await
+                                .map_err(|e| e.to_string())
+                                .and_then(|r| r);
+                            match pkg_res {
+                                Ok(pkg) => {
+                                    // Own code plugins stay off until the user turns them on here.
+                                    let code_on = !p.code && p.enabled;
+                                    install_package_opts(core, pkg, code_on, false, None).await.is_ok()
+                                }
+                                Err(e) => {
+                                    tracing::warn!(id = %p.id, "synced own plugin invalid: {e}");
+                                    false
+                                }
+                            }
+                        }
+                        Err(e) => {
+                            tracing::debug!(id = %p.id, "synced plugin blob fetch failed: {e:#}");
+                            false
+                        }
+                    }
+                } else {
+                    false
+                }
+            } else if let Some(repo) = p.repo.clone() {
+                // Marketplace plugin: install from GitHub.
+                let st2 = st.clone();
+                let c2 = core.clone();
+                let res = async {
+                    let known = st2.lock().catalog.clone();
+                    let find = |c: &Catalog| {
+                        c.all()
+                            .find(|l| {
+                                l.manifest.id == p.id
+                                    && l.repo.eq_ignore_ascii_case(&repo)
+                                    && p.path.as_ref().is_none_or(|x| *x == l.path)
+                            })
+                            .cloned()
+                    };
+                    let listing = match known.as_ref().and_then(find) {
+                        Some(l) => l,
+                        None => {
+                            let c = crate::guard::guard_async(b.plugin_catalog(false)).await?;
+                            let l = find(&c).ok_or_else(|| "not in catalog".to_string())?;
+                            st2.lock().catalog = Some(c);
+                            l
+                        }
+                    };
+                    let code = crate::guard::guard_async(b.plugin_code(listing.clone())).await?;
+                    let look = crate::guard::guard_async(b.plugin_look(listing.clone())).await?;
+                    let l2 = listing.clone();
+                    tokio::task::spawn_blocking(move || plugins::install_with_look(&l2, code.as_deref(), &look).map(|_| ()).map_err(|e| format!("{e:#}")))
+                        .await
+                        .map_err(|e| e.to_string())??;
+                    load(&c2, &st2);
+                    sync_code(&c2, &st2);
+                    crate::theme_icon::sync_host_icon(&c2);
+                    Ok::<(), String>(())
+                }
+                .await;
+                res.is_ok()
+            } else {
+                false
+            };
+
+            if installed_ok {
+                let desired_on = if p.source == "own" && p.code { false } else { p.enabled };
+                plugin_enable_inner(core, p.id.clone(), desired_on, false);
+                if p.apply_theme && p.kind == "theme" {
+                    let mut cfg = core.st().config.clone();
+                    cfg.visuals.theme = format!("plugin:{}", p.id);
+                    let _ = crate::commands::commit_config(core, cfg, false).await;
+                }
+                synced_revs().insert(p.id.clone(), p.updated_at);
+                let _ = b.plugins_sync_ack(p.id.clone(), p.updated_at).await;
+                changed_any = true;
+            }
+        }
+    }
+
+    // Push locally installed plugins that are NOT local_only and not yet on the server.
+    let local_to_push: Vec<String> = {
+        st.lock()
+            .installed
+            .iter()
+            .map(|p| p.manifest.id.clone())
+            .filter(|id| !local_only.contains(id) && !remote_ids.contains(id))
+            .collect()
+    };
+    for id in local_to_push {
+        push_plugin_to_account(core, &id, false, None).await;
+    }
+
+    if changed_any {
+        core.emit("plugin_ui", json!({ "kind": "changed", "what": "sync", "name": "" }));
+    }
 }
 
 /// .zip files seen in the plugins folder: size when last looked, and

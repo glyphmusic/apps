@@ -14,6 +14,7 @@
   import PlayGlyph from "../components/PlayGlyph.svelte";
   import StatusStrip from "./StatusStrip.svelte";
   import { app, type ControlMenu } from "../state.svelte";
+  import { videoState } from "../pages/nowplaying/video-state.svelte";
   import { saveMenu } from "../pages/lists/actions";
   import { jam } from "../jam.svelte";
   import { onWeb } from "../web";
@@ -29,8 +30,9 @@
   const folded = $derived(barW < 1072);
   const cur = $derived(app.player.current);
   const pos = $derived(app.position);
-  const dur = $derived(app.player.duration);
+  const dur = $derived(app.duration);
   const frac = $derived(dur ? pos / dur : 0);
+  const volVal = $derived(app.videoMode ? (videoState.muted ? 0 : videoState.volume) : app.volume);
   const key = $derived(cur ? trackKey(cur) : "");
   const elsewhere = $derived(app.devices.some((d) => d.active && d.kind !== "this") || app.jamOpen);
 
@@ -38,10 +40,25 @@
     return (e: MouseEvent) => { e.preventDefault(); e.stopPropagation(); app.closeMenus(); app.controlMenu = { menu: m, x: e.clientX, y: e.clientY }; };
   }
   function wheelSeek(n: number) { const s = app.config.ui.wheel_seek_s; if (s && dur) app.seekRelative(n * s); }
+  function setBarVolume(f: number) {
+    if (app.videoMode) {
+      videoState.volume = f;
+      videoState.muted = f <= 0.01;
+    } else {
+      app.setVolume(f);
+    }
+  }
+  function toggleBarMute() {
+    if (app.videoMode) {
+      videoState.muted = !videoState.muted;
+    } else {
+      app.toggleMute();
+    }
+  }
   function wheelVol(n: number) {
     const s = app.config.ui.wheel_volume_pct / 100;
     if (!s) return;
-    app.setVolume(Math.min(1, Math.max(0, Math.round((app.volume + n * s) / s) * s)));
+    setBarVolume(Math.min(1, Math.max(0, Math.round((volVal + n * s) / s) * s)));
   }
   // A-B loop ends: drag along the seek bar.
   let seekEl: HTMLDivElement | undefined = $state();
@@ -127,7 +144,7 @@
   <!-- right: the controls pill -->
   <div class="side r">
     <div class="pill">
-      <ToggleButton name="tv" label={t("np.mode.video")} on={app.view === "now_playing" && app.videoMode} accent="var(--accent)" onclick={() => {
+      <ToggleButton name="tv" label={t("np.mode.video")} on={app.videoMode} accent="var(--accent)" onclick={() => {
         if (!cur) return;
         if (app.view === "now_playing" && app.videoMode) { app.videoMode = false; }
         else { app.lyricsOnly = false; app.videoMode = true; app.navigate("now_playing"); }
@@ -135,15 +152,15 @@
       <ToggleButton name="monitor-speaker" on={app.showDevices || elsewhere} accent="var(--accent)" onclick={() => { app.showDevices = !app.showDevices; if (app.showDevices) app.showQueue = false; }} />
       {#if folded}
         <div class="vfold" role="group" onpointerenter={() => (volHover = true)} onpointerleave={() => (volHover = false)}>
-          <IconButton name={app.volume <= 0.001 ? "volume-x" : "volume-2"} size={15} color={app.controlMenu?.menu === "volume" ? "var(--accent)" : undefined} notip onclick={() => app.toggleMute()} oncontextmenu={menu("volume")} />
+          <IconButton name={volVal <= 0.001 ? "volume-x" : "volume-2"} size={15} color={app.controlMenu?.menu === "volume" ? "var(--accent)" : undefined} notip onclick={toggleBarMute} oncontextmenu={menu("volume")} />
           {#if volHover}
-            <div class="vpop"><ThinBar vertical width={84} value={app.volume} onpick={(f) => app.setVolume(f)} onwheelstep={wheelVol} /></div>
+            <div class="vpop"><ThinBar vertical width={84} value={volVal} onpick={setBarVolume} onwheelstep={wheelVol} /></div>
           {/if}
         </div>
       {:else}
         <div class="vgroup">
-          <IconButton name={app.volume <= 0.001 ? "volume-x" : "volume-2"} size={15} color={app.controlMenu?.menu === "volume" ? "var(--accent)" : undefined} onclick={() => app.toggleMute()} oncontextmenu={menu("volume")} />
-          <ThinBar width={80} value={app.volume} onpick={(f) => app.setVolume(f)} label={(f) => `${Math.round(f * 100)}%`} onwheelstep={wheelVol} />
+          <IconButton name={volVal <= 0.001 ? "volume-x" : "volume-2"} size={15} color={app.controlMenu?.menu === "volume" ? "var(--accent)" : undefined} onclick={toggleBarMute} oncontextmenu={menu("volume")} />
+          <ThinBar width={80} value={volVal} onpick={setBarVolume} label={(f) => `${Math.round(f * 100)}%`} onwheelstep={wheelVol} />
         </div>
       {/if}
       <ToggleButton name="timer" on={app.sleep != null || app.controlMenu?.menu === "sleep"} accent="var(--accent)" onclick={menu("sleep")} oncontextmenu={menu("sleep")} />

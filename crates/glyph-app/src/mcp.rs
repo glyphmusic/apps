@@ -24,15 +24,22 @@ pub struct McpRequest {
     pub reply: flume::Sender<serde_json::Value>,
 }
 
-/// The running local server; dropping it stops it.
+/// The running local server; dropping it wakes the accept loop and joins its
+/// thread so rebinding the same port (e.g. token rotation) never hits EADDRINUSE.
 pub struct LocalServer {
     pub port: u16,
     stop: Arc<AtomicBool>,
+    thread: Option<std::thread::JoinHandle<()>>,
 }
 
 impl Drop for LocalServer {
     fn drop(&mut self) {
         self.stop.store(true, Ordering::SeqCst);
+        // Unblock `listener.accept()` immediately so the thread exits in <1 ms.
+        let _ = TcpStream::connect_timeout(&std::net::SocketAddr::from(([127, 0, 0, 1], self.port)), Duration::from_millis(100));
+        if let Some(t) = self.thread.take() {
+            let _ = t.join();
+        }
     }
 }
 
@@ -44,16 +51,18 @@ pub fn new_token() -> String {
 /// Starts the local server. Calls arrive on `calls`.
 pub fn start_local(port: u16, token: String, calls: flume::Sender<McpRequest>) -> std::io::Result<LocalServer> {
     let listener = TcpListener::bind(("127.0.0.1", port))?;
-    listener.set_nonblocking(true)?;
     let port = listener.local_addr()?.port();
     let stop = Arc::new(AtomicBool::new(false));
     let stop2 = stop.clone();
     let token = Arc::new(token);
-    std::thread::Builder::new().name("glyph-mcp".into()).spawn(move || {
+    let thread = std::thread::Builder::new().name("glyph-mcp".into()).spawn(move || {
         tracing::info!(port, "MCP server listening on 127.0.0.1");
         while !stop2.load(Ordering::SeqCst) {
             match listener.accept() {
                 Ok((stream, _)) => {
+                    if stop2.load(Ordering::SeqCst) {
+                        break;
+                    }
                     let (token, calls) = (token.clone(), calls.clone());
                     let _ = std::thread::Builder::new().name("glyph-mcp-conn".into()).spawn(move || {
                         if let Err(e) = handle(stream, &token, &calls) {
@@ -61,8 +70,10 @@ pub fn start_local(port: u16, token: String, calls: flume::Sender<McpRequest>) -
                         }
                     });
                 }
-                Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => std::thread::sleep(Duration::from_millis(60)),
                 Err(e) => {
+                    if stop2.load(Ordering::SeqCst) {
+                        break;
+                    }
                     tracing::warn!("MCP accept failed: {e}");
                     std::thread::sleep(Duration::from_millis(250));
                 }
@@ -70,10 +81,10 @@ pub fn start_local(port: u16, token: String, calls: flume::Sender<McpRequest>) -
         }
         tracing::info!("MCP server stopped");
     })?;
-    Ok(LocalServer { port, stop })
+    Ok(LocalServer { port, stop, thread: Some(thread) })
 }
 
-const MAX_BODY: usize = 1024 * 1024;
+const MAX_BODY: usize = 16 * 1024 * 1024;
 
 fn respond(mut s: &TcpStream, status: &str, body: &[u8], ctype: &str) -> std::io::Result<()> {
     write!(
@@ -188,7 +199,8 @@ pub fn answer(m: &serde_json::Value, calls: &flume::Sender<McpRequest>) -> Optio
         let listed = call(mcp::LIST_TOOLS.into(), serde_json::json!({}), calls);
         return Some(if listed["tools"].is_array() { ok(listed) } else { err(-32603, "Glyph did not answer".into()) });
     }
-    if let Some(r) = mcp::handle_meta(method, "glyph", env!("CARGO_PKG_VERSION")) {
+    let params = m.get("params").cloned().unwrap_or(serde_json::Value::Null);
+    if let Some(r) = mcp::handle_meta_with_params(method, &params, "glyph", env!("CARGO_PKG_VERSION")) {
         return Some(match r {
             Ok(v) => ok(v),
             Err((c, msg)) => err(c, msg),

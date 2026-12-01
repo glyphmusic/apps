@@ -77,6 +77,7 @@
   function installedStatus(p: PluginInstalled) {
     let s = metaLine(p, !p.checked && !p.local);
     if (p.local) s += ` · ${t("plugins.local")}`;
+    if (app.account) s += ` · ${t(p.local_only ? "plugins.local_only" : "plugins.synced")}`;
     if (isHeld(p.id)) s += ` · ${t("plugins.held.short")}`;
     const lost = p.enabled && (p.kind !== "theme" || curTheme === themeId(p.id)) ? pluginConflicts(p).find((c) => !c.wins) : undefined;
     if (lost) s = `${tf("plugins.conflict.short", { name: lost.other.name })} · ${s}`;

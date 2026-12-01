@@ -24,7 +24,7 @@
   import EmptyState from "../components/EmptyState.svelte";
   import VirtualRows from "../components/VirtualRows.svelte";
   import RoundPlay from "./lists/RoundPlay.svelte";
-  import { playShuffled } from "./lists/actions";
+  import { playListTracks, toggleListShuffle } from "./lists/actions";
   import { app } from "../state.svelte";
   import {
     clearPlaylistScroll,
@@ -65,27 +65,43 @@
   // Up to 4 distinct cover URLs for the 2x2 mosaic hero cover (mirrors ListCover).
   let mosaicUrls = $state<string[]>([]);
   const artSig = $derived(tracks.slice(0, 10).map(trackKey).join("|"));
+  const dataSaver = $derived(Boolean(app.config?.storage?.data_saver));
   $effect(() => {
     void artSig;
+    const ds = dataSaver;
     const ts = tracks.slice(0, 12);
     if (ts.length < 2) { mosaicUrls = []; return; }
     let alive = true;
     const ac = new AbortController();
+    const b = backend();
     (async () => {
-      const out: string[] = [];
-      const add = (u: string | null) => {
-        if (!alive || !u || out.includes(u) || out.length >= 4) return;
-        out.push(u);
-        if (out.length >= 2) mosaicUrls = [...out];
+      const lowOut: string[] = [];
+      const lowTracks: typeof ts = [];
+      const addLow = (tr: (typeof ts)[number], u: string | null) => {
+        if (!alive || !u || lowOut.includes(u) || lowOut.length >= 4) return;
+        lowOut.push(u);
+        lowTracks.push(tr);
+        if (lowOut.length >= 2) mosaicUrls = [...lowOut];
       };
-      const first = await Promise.all(ts.slice(0, 4).map((tr) => backend().cover(tr, ac.signal)));
+      const askLow = (tr: (typeof ts)[number]) => (b.coverLow ? b.coverLow(tr, ac.signal) : b.cover(tr, ac.signal));
+      const first = await Promise.all(ts.slice(0, 4).map(askLow));
       if (!alive) return;
-      for (const u of first) add(u);
+      first.forEach((u, i) => addLow(ts[i], u));
       for (const tr of ts.slice(4)) {
-        if (!alive || out.length >= 4) break;
-        add(await backend().cover(tr, ac.signal));
+        if (!alive || lowOut.length >= 4) break;
+        addLow(tr, await askLow(tr));
       }
-      if (alive && out.length < 2) mosaicUrls = [];
+      if (alive && lowOut.length < 2) { mosaicUrls = []; return; }
+      if (ds || !b.coverHigh) return;
+      const upgraded = [...lowOut];
+      await Promise.all(
+        lowTracks.map(async (tr, idx) => {
+          const high = await b.coverHigh!(tr, ac.signal).catch(() => null);
+          if (!alive || !high || high === upgraded[idx]) return;
+          upgraded[idx] = high;
+          mosaicUrls = [...upgraded];
+        }),
+      );
     })();
     return () => { alive = false; ac.abort(); };
   });
@@ -184,11 +200,8 @@
     const c = app.currentKey;
     return !!c && visibleTracks.some((x) => trackKey(x) === c) && (app.queue.context == null || app.queue.context === section.title);
   });
-  async function playAll() {
-    if (here) { app.togglePlay(); return; }
-    if (!visibleTracks.length) return;
-    if (app.player.shuffle) await app.setShuffle(false);
-    app.play(visibleTracks, 0, section.title);
+  function playAll() {
+    playListTracks(visibleTracks, section.title, here);
   }
   async function saveAsPlaylist() {
     if (!tracks.length) return;
@@ -363,7 +376,7 @@
         {#if has}
           <span class="acts-play">
             <RoundPlay size={48} playing={here && app.playing} loading={here && app.loading} onclick={playAll} />
-            <IconButton name="shuffle" size={19} box={38} label={t("tip.shuffle")} onclick={() => playShuffled(visibleTracks, section.title)} />
+            <IconButton name="shuffle" size={19} box={38} label={t("tip.shuffle")} color={app.player.shuffle ? "var(--accent)" : undefined} pressed={app.player.shuffle} onclick={() => toggleListShuffle(visibleTracks, section.title, here)} />
           </span>
         {/if}
         {#if section.canSavePlaylist && has}

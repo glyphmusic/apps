@@ -59,6 +59,10 @@ export interface PluginVersion {
 export interface PluginInstalled extends PluginListing {
   /** Dropped into the plugins folder by hand (a maker's plugin). */
   local: boolean;
+  /** Kept strictly on this device (not synced across account devices). */
+  local_only?: boolean;
+  /** Synced across signed-in devices. */
+  synced?: boolean;
   enabled: boolean;
   /** Has its own settings page (a tab under Plugins). */
   has_page: boolean;
@@ -194,7 +198,7 @@ export interface McpSession {
   created_at: number;
   last_used_at?: number | null;
 }
-export interface McpInfo { url: string | null; token: string | null; config: string | null; error: string | null; relay_running: boolean; token_loading: boolean; sessions?: McpSession[] }
+export interface McpInfo { url: string | null; token: string | null; config: string | null; error: string | null; relay_running: boolean; token_loading: boolean; local_override?: boolean; synced?: boolean; sessions?: McpSession[] }
 
 // ---- migrate (glyph_core::import::accounts) --------------------------
 export type MigrateService = "spotify" | "youtube" | "soundcloud" | "deezer" | "lastfm" | "files";

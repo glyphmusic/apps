@@ -1608,6 +1608,9 @@ public class MainActivity extends AppCompatActivity {
         if (activityPaused && "glyph://spectrum".equals(ev)) {
             return;
         }
+        if ("glyph://library".equals(ev)) {
+            GlyphWidgets.onLibrary(this, payloadJson);
+        }
         evalEventJs(ev, "window.__glyphEmit(" + JSONObject.quote(ev)
                 + "," + toSafeJsLiteral(payloadJson) + ");", isLibraryPatch(payloadJson));
     }

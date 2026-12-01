@@ -104,6 +104,16 @@ export class WebEngine {
   private audio = new Audio();
   private nextAudio = new Audio();
   private preloadedUrl: string | null = null;
+  private dataSaver = false;
+
+  setDataSaver(on: boolean) {
+    this.dataSaver = on;
+    if (on && this.preloadedUrl) {
+      this.preloadedUrl = null;
+      this.nextAudio.removeAttribute("src");
+      this.nextAudio.load();
+    }
+  }
   private mode: "audio" | "youtube" | null = null;
   private yt: YTPlayer | null = null;
   private ytReady: Promise<YTPlayer> | null = null;
@@ -199,7 +209,7 @@ export class WebEngine {
 
   /** Pre-buffer the next direct audio stream (or warm the YouTube API) without interrupting playback. */
   preload(src: PlaybackSource | null) {
-    if (!src) return;
+    if (!src || this.dataSaver) return;
     if (src.kind === "embed") {
       if (src.provider === "youtube") void loadYouTubeApi().catch(() => {});
       return;
@@ -272,8 +282,9 @@ export class WebEngine {
     if (autoplay) this.serverTimer = window.setTimeout(() => {
       if (gen === this.gen && this.fromServer && this.mode === "audio") this.hooks.error("server_failed");
     }, SERVER_WAIT_MS);
-    // `quality=standard` (96 kbps AAC): served from the R2 cache when someone played it lately, else made once by the companion.
-    return this.startAudio(`${serverOrigin()}/v1/audio/youtube/${encodeURIComponent(id)}?quality=standard`, autoplay, start, gen);
+    // `quality=low` (48 kbps) under Data Saver, else `quality=standard` (96 kbps AAC).
+    const q = this.dataSaver ? "low" : "standard";
+    return this.startAudio(`${serverOrigin()}/v1/audio/youtube/${encodeURIComponent(id)}?quality=${q}`, autoplay, start, gen);
   }
 
   private async startAudio(url: string, autoplay: boolean, start: number, gen: number) {

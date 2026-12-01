@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Home screen widgets (GlyphWidget, GlyphWidgets). Same keys in every values-* folder. -->
+<resources>
+    <string name="widget_player_label">Speler</string>
+    <string name="widget_player_description">Liedjie, omslag en kontroles</string>
+    <string name="widget_mini_label">Minispeler</string>
+    <string name="widget_mini_description">Liedjie met speel en volgende</string>
+    <string name="widget_cover_label">Omslag</string>
+    <string name="widget_cover_description">Omslag met speel en volgende</string>
+    <string name="widget_playlists_label">Speellyste</string>
+    <string name="widget_playlists_description">Gunstelingliedjies, speellyste en vinnige soektog</string>
+    <string name="widget_liked_label">Gunstelingliedjies</string>
+    <string name="widget_liked_description">Speel jou gunstelingliedjies met een tik</string>
+    <string name="widget_idle">Niks speel nie</string>
+    <string name="widget_play">Speel</string>
+    <string name="widget_pause">Pouse</string>
+    <string name="widget_next">Volgende</string>
+    <string name="widget_previous">Vorige</string>
+    <string name="widget_like">Voeg by gunstelingliedjies</string>
+    <string name="widget_unlike">Verwyder uit gunstelingliedjies</string>
+    <string name="widget_recent">Onlangs gespeel</string>
+    <string name="widget_search">Soek</string>
+    <string name="widget_songs_count">%1$d liedjies</string>
+</resources>

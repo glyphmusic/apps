@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Home screen widgets (GlyphWidget, GlyphWidgets). Same keys in every values-* folder. -->
+<resources>
+    <string name="widget_player_label">Player</string>
+    <string name="widget_player_description">Song, Cover und Steuerung</string>
+    <string name="widget_mini_label">Mini-Player</string>
+    <string name="widget_mini_description">Song mit Play und Weiter</string>
+    <string name="widget_cover_label">Cover</string>
+    <string name="widget_cover_description">Cover mit Play und Weiter</string>
+    <string name="widget_playlists_label">Playlists</string>
+    <string name="widget_playlists_description">Lieblingssongs, Playlists und Schnellsuche</string>
+    <string name="widget_liked_label">Lieblingssongs</string>
+    <string name="widget_liked_description">Lieblingssongs mit einem Tipp starten</string>
+    <string name="widget_idle">Gerade läuft nichts</string>
+    <string name="widget_play">Abspielen</string>
+    <string name="widget_pause">Pause</string>
+    <string name="widget_next">Weiter</string>
+    <string name="widget_previous">Zurück</string>
+    <string name="widget_like">Zu Lieblingssongs hinzufügen</string>
+    <string name="widget_unlike">Aus Lieblingssongs entfernen</string>
+    <string name="widget_recent">Zuletzt gehört</string>
+    <string name="widget_search">Suche</string>
+    <string name="widget_songs_count">%1$d Songs</string>
+</resources>

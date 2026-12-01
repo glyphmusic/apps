@@ -17,7 +17,6 @@
   import ListCover from "../components/ListCover.svelte";
   import Button from "../components/Button.svelte";
   import Skeleton from "../components/Skeleton.svelte";
-  import ErrorCard from "../components/ErrorCard.svelte";
   import { app, type PickSongs } from "../state.svelte";
   import { t, tf } from "../i18n.svelte";
   import { fadeEdges, eatTap } from "../ui.svelte";
@@ -45,6 +44,10 @@
   const list = $derived(data.list ?? null);
   const ready = $derived(!data.loading && !data.error && tracks.length > 0);
   const compact = $derived(app.compact || !!data.sheet);
+  const hasHead = $derived(!data.error && (!!data.loading || !!list || !!first));
+  const canRetry = $derived(!!data.sheet && data.errorKind !== "unreadable");
+  const errorTitle = $derived(data.errorKind === "offline" ? t("offline.bar") : t("share_in.failed"));
+  const hideForName = $derived(!!(app.nameDialog && compact && !app.nameDialog.rename && !app.nameDialog.eqPreset));
 
   const allLiked = $derived(ready && tracks.every((x) => app.isLiked(x)));
   // Liked Songs is ticked at the start for songs (what sharing a song did
@@ -178,7 +181,11 @@
 
 {#snippet rows()}
   {#if data.error}
-    <div class="err"><ErrorCard compact title={t("share_in.failed")} body={data.error} onretry={data.sheet ? retryShare : undefined} /></div>
+    <div class="err" role="alert">
+      <div class="err-t">{errorTitle}</div>
+      <p class="err-b">{data.error}</p>
+      {#if data.label}<div class="err-l trunc">{data.label}</div>{/if}
+    </div>
   {:else if data.loading}
     {#if data.sheet}<div class="bg">{t("share_in.background")}</div>{/if}
     {#each [0, 1, 2, 3] as i (i)}
@@ -234,17 +241,26 @@
 {/snippet}
 
 {#if compact}
-  <div class="bs-dim" class:sheet={data.sheet} transition:fade|global={{ duration: 180 }} onoutrostart={(e) => ((e.currentTarget as HTMLElement).style.pointerEvents = "none")} onpointerdown={() => { eatTap(); close(); }} role="presentation">
+  <div class="bs-dim" class:sheet={data.sheet} class:under-name={hideForName} transition:fade|global={{ duration: 180 }} onoutrostart={(e) => ((e.currentTarget as HTMLElement).style.pointerEvents = "none")} onpointerdown={() => { eatTap(); close(); }} role="presentation">
     <div class="bs-panel" style:transform="translateY({pull}px)" class:settle={pull === 0} in:sheetIn|global={{ duration: 340 }} out:sheetOut|global={{ duration: 210 }} onpointerdown={(e) => e.stopPropagation()} role="dialog" tabindex="-1">
       <div class="bs-grab" use:drag={{ axis: "y", move: (_, dy) => (pull = Math.max(0, dy)), end: (_, dy, _vx, vy) => { if (shouldClose(dy, vy)) { close(); return; } pull = 0; } }}>
         <span class="hdl"></span>
-        <div class="title">{t("share_in.title")}</div>
-        {@render head()}
+        <div class="title" class:tight={!hasHead}>{t("share_in.title")}</div>
+        {#if hasHead}{@render head()}{/if}
       </div>
       <div class="bs-list scroll" use:fadeEdges={{ top: 12, bottom: 12, minOverflow: 8 }}>{@render rows()}</div>
       <div class="foot">
-        {#if data.error || (data.sheet && data.loading)}
-          <button class="done" onclick={close}>{t("share_in.close")}</button>
+        {#if data.error}
+          {#if canRetry}
+            <div class="foot-row">
+              <button class="act sec" onclick={close}>{t("share_in.close")}</button>
+              <button class="act pri" onclick={retryShare}>{t("common.retry")}</button>
+            </div>
+          {:else}
+            <button class="done" onclick={close}>{t("share_in.close")}</button>
+          {/if}
+        {:else if data.sheet && data.loading}
+          <button class="done sec" onclick={close}>{t("share_in.close")}</button>
         {:else}
           <button class="done" onclick={done} disabled={!ready || busy}>{t("share_in.done")}</button>
         {/if}
@@ -257,12 +273,17 @@
     <div class="bd" onpointerdown={(e) => { if (e.target === e.currentTarget) { eatTap(); close(); } }} role="presentation">
       <div class="panel" transition:scale|global={{ start: 0.97, duration: 180, easing: cubicOut }} role="dialog" tabindex="-1">
         <div class="tt">{t("share_in.title")}</div>
-        {@render head()}
+        {#if hasHead}{@render head()}{/if}
         <div class="list scroll" use:fadeEdges={{ top: 10, bottom: 10, minOverflow: 8 }}>{@render rows()}</div>
         <div class="dfoot">
           <span class="flex1"></span>
-          <Button onclick={close}>{t("dialog.cancel")}</Button>
-          <Button kind="primary" onclick={done} disabled={!ready || busy}>{t("share_in.done")}</Button>
+          {#if data.error}
+            <Button onclick={close}>{t("share_in.close")}</Button>
+            {#if canRetry}<Button kind="primary" onclick={retryShare}>{t("common.retry")}</Button>{/if}
+          {:else}
+            <Button onclick={close}>{t("dialog.cancel")}</Button>
+            <Button kind="primary" onclick={done} disabled={!ready || busy}>{t("share_in.done")}</Button>
+          {/if}
         </div>
       </div>
     </div>
@@ -292,7 +313,10 @@
   .chk.on { background: var(--accent); }
   .row:disabled .chk.on { opacity: .5; }
   .sep { height: 1px; margin: 4px 8px; background: rgba(255, 255, 255, .07); }
-  .err { padding: 8px 4px; }
+  .err { padding: 18px 14px 20px; display: flex; flex-direction: column; gap: 6px; }
+  .err-t { font-size: calc(16px * var(--k)); font-weight: 700; color: rgba(255, 255, 255, .95); }
+  .err-b { margin: 0; font-size: calc(14px * var(--k)); line-height: 1.45; color: rgba(255, 255, 255, .64); }
+  .err-l { margin-top: 4px; align-self: flex-start; max-width: 100%; padding: 4px 10px; border-radius: 8px; background: rgba(255, 255, 255, .07); font-size: calc(12px * var(--k)); color: rgba(255, 255, 255, .58); }
   .bg { padding: 6px 10px 10px; font-size: calc(13px * var(--k)); color: rgba(255, 255, 255, .55); }
 
   /* desktop dialog (NameDialog) */
@@ -300,20 +324,23 @@
   .tdim { position: absolute; left: 0; right: 0; top: 0; height: var(--titlebar-h); pointer-events: none; background: rgba(0, 0, 0, .45); }
   .bd { position: absolute; top: var(--titlebar-h); left: 0; right: 0; bottom: 0; padding-bottom: var(--titlebar-h); display: flex; align-items: center; justify-content: center; background: rgba(0, 0, 0, .45); }
   .panel { width: 380px; max-width: calc(100vw - 32px); max-height: calc(100vh - var(--titlebar-h) * 2 - 32px); padding: 20px; border-radius: 12px; background: #161616; display: flex; flex-direction: column; gap: 14px; }
+  .panel .err { padding: 4px 2px 6px; }
   .tt { font-size: calc(16px * var(--k)); font-weight: 600; color: rgba(255, 255, 255, .95); }
   .list { flex: 0 1 auto; min-height: 0; max-height: 320px; margin: 0 -6px; padding: 0 6px; display: flex; flex-direction: column; }
   .dfoot { display: flex; align-items: center; gap: 8px; }
   .flex1 { flex: 1; }
 
   /* phone sheet (ContextMenu bs-*) */
-  .bs-dim { position: fixed; inset: 0; z-index: 80; background: rgba(0, 0, 0, .55); }
+  .bs-dim { position: fixed; inset: 0; z-index: 80; background: rgba(0, 0, 0, .55); transition: opacity .2s var(--ease); }
   /* Over another app the window itself is dimmed (it shows before the page). */
   .bs-dim.sheet { background: transparent; }
+  .bs-dim.under-name { opacity: 0; pointer-events: none; }
   .bs-panel { position: absolute; left: 0; right: 0; bottom: 0; max-height: min(82vh, calc(100vh - var(--safe-top, env(safe-area-inset-top)) - 16px)); border-radius: 16px 16px 0 0; border-top: 1px solid rgba(255, 255, 255, .08); background: hsl(0 0% 8%); box-shadow: 0 -12px 40px rgba(0, 0, 0, .6); padding-bottom: max(10px, var(--safe-bottom, env(safe-area-inset-bottom)), var(--ime-bottom, 0px)); display: flex; flex-direction: column; overflow: hidden; }
   .bs-panel.settle { transition: transform .24s var(--ease); }
   .bs-grab { flex: none; touch-action: none; padding: 0 10px 10px; border-bottom: 1px solid rgba(255, 255, 255, .07); }
   .hdl { display: block; width: 36px; height: 4px; margin: 10px auto 6px; border-radius: 2px; background: rgba(255, 255, 255, .25); }
   .title { padding: 2px 6px 10px; font-size: calc(16px * var(--k)); font-weight: 700; color: rgba(255, 255, 255, .95); }
+  .title.tight { padding-bottom: 4px; }
   .bs-panel .t1 { font-size: calc(15px * var(--k)); }
   .bs-list { flex: 0 1 auto; min-height: 0; padding: 6px; display: flex; flex-direction: column; }
   .bs-list .row { min-height: 56px; padding: 7px 10px; gap: 14px; }
@@ -321,7 +348,14 @@
   .bs-list .ct { font-size: calc(12.5px * var(--k)); }
   .bs-list .lk, .bs-list .nw { width: 40px; height: 40px; }
   .foot { flex: none; padding: 10px 14px 4px; border-top: 1px solid rgba(255, 255, 255, .07); }
+  .foot-row { display: flex; align-items: center; gap: 10px; }
+  .act { flex: 1; height: 46px; border-radius: 12px; font-size: calc(15px * var(--k)); font-weight: 700; text-align: center; transition: transform .14s var(--ease), background-color .12s ease-out, opacity .14s ease-out; }
+  .act:active { transform: scale(.98); }
+  .act.pri { background: #fff; color: #000; }
+  .act.sec { background: #202022; color: rgba(255, 255, 255, .9); }
+  .act.sec:active { background: #2c2c30; }
   .done { width: 100%; height: 46px; border-radius: 12px; background: #fff; color: #000; font-size: calc(15px * var(--k)); font-weight: 700; text-align: center; transition: transform .14s var(--ease), opacity .14s ease-out; }
+  .done.sec { background: #202022; color: rgba(255, 255, 255, .9); }
   .done:active { transform: scale(.98); }
   .done:disabled { opacity: .4; }
   .done:disabled:active { transform: none; }

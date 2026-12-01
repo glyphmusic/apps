@@ -39,7 +39,11 @@ pub struct ServerArtist {
     #[serde(default)]
     pub photo: Option<String>,
     #[serde(default)]
+    pub photo_low: Option<String>,
+    #[serde(default)]
     pub banner: Option<String>,
+    #[serde(default)]
+    pub banner_low: Option<String>,
     #[serde(default)]
     pub fans: Option<u64>,
     #[serde(default)]
@@ -82,6 +86,8 @@ pub struct ServerRelease {
     #[serde(default)]
     pub cover_url: Option<String>,
     #[serde(default)]
+    pub cover_low_url: Option<String>,
+    #[serde(default)]
     pub released: Option<String>,
     #[serde(default)]
     pub record_type: Option<String>,
@@ -100,7 +106,9 @@ pub enum LiveEvent {
 #[derive(Debug, Clone, Default)]
 pub struct CoverMeta {
     pub url: Option<String>,
+    pub low_url: Option<String>,
     pub raw_url: Option<String>,
+    pub raw_low_url: Option<String>,
     pub album: Option<String>,
 }
 
@@ -304,6 +312,11 @@ impl ServerClient {
         let request = match crate::hardware::id() {
             Some(id) => request.header(glyph_protocol::HARDWARE_ID_HEADER, id),
             None => request,
+        };
+        let request = if crate::cover::data_saver() {
+            request.header(glyph_protocol::DATA_SAVER_HEADER, "1")
+        } else {
+            request
         };
         // Account authorization is owned by member_request/authed. Appending
         // it here as well creates duplicate Authorization headers (HTTP 400).
@@ -706,10 +719,21 @@ impl ServerClient {
     pub async fn cover_meta(&self, track: &Track) -> Result<CoverMeta> {
         let resp = Self::check(self.member_request(self.post("/v1/cover")).await.json(track).send().await?).await?;
         let value: serde_json::Value = resp.json().await?;
-        let raw_url = value["url"].as_str().map(str::trim).filter(|s| !s.is_empty()).map(str::to_string);
+        let raw_url = value["url"]
+            .as_str()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(|s| if crate::cover::data_saver() { glyph_protocol::images::low_quality_url(s) } else { glyph_protocol::images::high_quality_url(s) });
+        let raw_low_url = value["low_url"]
+            .as_str()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string)
+            .or_else(|| raw_url.as_deref().map(glyph_protocol::images::low_quality_url));
         let url = raw_url.as_deref().map(|u| self.upstream_url(u));
+        let low_url = raw_low_url.as_deref().map(|u| self.upstream_url(u));
         let album = value["album"].as_str().map(str::trim).filter(|s| !s.is_empty()).map(str::to_string);
-        Ok(CoverMeta { url, raw_url, album })
+        Ok(CoverMeta { url, low_url, raw_url, raw_low_url, album })
     }
 
     pub async fn cover_url(&self, track: &Track) -> Result<Option<String>> {
@@ -1200,15 +1224,82 @@ impl ServerClient {
         Self::json_of(self.authed(reqwest::Method::GET, "/v1/mcp/access", bearer)).await
     }
 
-    /// `PUT /v1/mcp/access`: saves what assistants may do on the server.
-    pub async fn mcp_set_access(&self, bearer: &str, p: &glyph_protocol::mcp::Permissions) -> Result<glyph_protocol::mcp::AccessState> {
-        Self::json_of(self.authed(reqwest::Method::PUT, "/v1/mcp/access", bearer).json(p)).await
+    /// `PUT /v1/mcp/access`: saves account-wide MCP permissions and enabled state on the server.
+    pub async fn mcp_set_access(
+        &self,
+        bearer: &str,
+        p: &glyph_protocol::mcp::Permissions,
+        enabled: Option<bool>,
+    ) -> Result<glyph_protocol::mcp::AccessState> {
+        let mut body = serde_json::to_value(p).unwrap_or_else(|_| serde_json::json!({}));
+        if let (Some(en), Some(obj)) = (enabled, body.as_object_mut()) {
+            obj.insert("enabled".into(), serde_json::Value::Bool(en));
+        }
+        Self::json_of(self.authed(reqwest::Method::PUT, "/v1/mcp/access", bearer).json(&body)).await
     }
 
     /// `GET /v1/mcp/pull`: tool calls waiting for this account (long poll).
-    pub async fn mcp_pull(&self, token: &str) -> Result<glyph_protocol::mcp::PullResponse> {
+    pub async fn mcp_pull(&self, token: &str, platform: &str, plugins: bool, seen: &[String]) -> Result<glyph_protocol::mcp::PullResponse> {
         let wait = Duration::from_millis(glyph_protocol::mcp::PULL_WAIT_MS + 15_000);
-        Self::json_of(self.authed(reqwest::Method::GET, "/v1/mcp/pull", token).timeout(wait)).await
+        let mut path = format!("/v1/mcp/pull?platform={platform}&plugins={}", if plugins { 1 } else { 0 });
+        if !seen.is_empty() {
+            path.push_str("&seen=");
+            path.push_str(&seen.join(","));
+        }
+        Self::json_of(self.authed(reqwest::Method::GET, &path, token).timeout(wait)).await
+    }
+
+    /// `GET /v1/plugins/sync`: synced & device-targeted plugins for this account.
+    pub async fn plugins_sync_list(&self, bearer: &str) -> Result<Vec<glyph_protocol::plugin_sync::SyncedPlugin>> {
+        Self::json_of(self.authed(reqwest::Method::GET, "/v1/plugins/sync", bearer)).await
+    }
+
+    /// `PUT /v1/plugins/sync/{id}`: upsert a synced plugin.
+    pub async fn plugins_sync_put(
+        &self,
+        bearer: &str,
+        p: &glyph_protocol::plugin_sync::SyncedPlugin,
+    ) -> Result<glyph_protocol::plugin_sync::SyncedPlugin> {
+        Self::json_of(self.authed(reqwest::Method::PUT, &format!("/v1/plugins/sync/{}", p.id), bearer).json(p)).await
+    }
+
+    /// `POST /v1/plugins/sync/{id}/ack`: confirm this device applied `updated_at`.
+    pub async fn plugins_sync_ack(&self, bearer: &str, id: &str, updated_at: u64) -> Result<()> {
+        let body = glyph_protocol::plugin_sync::AckRequest { updated_at };
+        Self::check(self.authed(reqwest::Method::POST, &format!("/v1/plugins/sync/{id}/ack"), bearer).json(&body).send().await?).await?;
+        Ok(())
+    }
+
+    /// `DELETE /v1/plugins/sync/{id}`: remove a synced plugin across devices.
+    pub async fn plugins_sync_delete(&self, bearer: &str, id: &str) -> Result<()> {
+        Self::check(self.authed(reqwest::Method::DELETE, &format!("/v1/plugins/sync/{id}"), bearer).send().await?).await?;
+        Ok(())
+    }
+
+    /// `PUT /v1/sync/plugins/{sha256}`: upload packed `.zip` blob for a synced own plugin.
+    pub async fn plugin_blob_put(&self, bearer: &str, sha256: &str, bytes: Vec<u8>) -> Result<()> {
+        Self::check(
+            self.authed(reqwest::Method::PUT, &format!("/v1/sync/plugins/{sha256}"), bearer)
+                .header(reqwest::header::CONTENT_TYPE, "application/zip")
+                .timeout(Duration::from_secs(60))
+                .body(bytes)
+                .send()
+                .await?,
+        )
+        .await?;
+        Ok(())
+    }
+
+    /// `GET /v1/sync/plugins/{sha256}`: download packed `.zip` blob for a synced own plugin.
+    pub async fn plugin_blob_get(&self, bearer: &str, sha256: &str) -> Result<Vec<u8>> {
+        let r = Self::check(
+            self.authed(reqwest::Method::GET, &format!("/v1/sync/plugins/{sha256}"), bearer)
+                .timeout(Duration::from_secs(60))
+                .send()
+                .await?,
+        )
+        .await?;
+        Ok(r.bytes().await?.to_vec())
     }
 
     /// `POST /v1/mcp/approve`: the user's answer to an assistant asking for access.

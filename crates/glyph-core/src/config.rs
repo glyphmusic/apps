@@ -395,11 +395,22 @@ pub struct PluginsConfig {
     /// same thing): earlier wins. Plugins not listed come after, by name.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub order: Vec<String>,
+    /// Plugin ids kept strictly on this device (not synced to or from the account).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub local_only: Vec<String>,
 }
 
 impl Default for PluginsConfig {
     fn default() -> Self {
-        Self { auto_update: true, skip_install_warning: false, sort: crate::plugins::Sort::default(), disabled: Vec::new(), held: Vec::new(), order: Vec::new() }
+        Self {
+            auto_update: true,
+            skip_install_warning: false,
+            sort: crate::plugins::Sort::default(),
+            disabled: Vec::new(),
+            held: Vec::new(),
+            order: Vec::new(),
+            local_only: Vec::new(),
+        }
     }
 }
 
@@ -408,6 +419,11 @@ impl Default for PluginsConfig {
 pub struct McpConfig {
     pub enabled: bool,
     pub mode: McpMode,
+    /// When true (desktop "On this computer" mode), this device keeps its own
+    /// separate MCP enabled/access settings and neither overwrites nor adopts
+    /// the account-synced MCP settings.
+    #[serde(default)]
+    pub local_override: bool,
     /// Local port (loopback only).
     pub port: u16,
     /// Bearer token clients must send (generated on first use).
@@ -420,7 +436,17 @@ pub struct McpConfig {
 
 impl Default for McpConfig {
     fn default() -> Self {
-        Self { enabled: false, mode: McpMode::Local, port: 39_571, token: String::new(), access: Default::default() }
+        Self {
+            enabled: false,
+            #[cfg(target_os = "android")]
+            mode: McpMode::Server,
+            #[cfg(not(target_os = "android"))]
+            mode: McpMode::Local,
+            local_override: false,
+            port: 39_571,
+            token: String::new(),
+            access: Default::default(),
+        }
     }
 }
 

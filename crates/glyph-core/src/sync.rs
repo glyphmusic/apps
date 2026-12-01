@@ -354,10 +354,18 @@ pub fn snapshot(lib: &Library, downloads: &[Track]) -> Snapshot {
         push(k(kind::LIKED_CLEAR, LIKED_CLEAR_KEY), serde_json::json!({ "at": lib.liked_cleared_at }));
     }
     for t in lib.liked.iter().rev() {
-        push(k(kind::LIKED, track_id(t)), serde_json::to_value(t).unwrap_or_default());
+        let id = track_id(t);
+        let mut v = serde_json::to_value(t).unwrap_or_default();
+        if let Some(&at) = lib.liked_at.get(&id).filter(|&&at| at > 0) {
+            if let Some(obj) = v.as_object_mut() {
+                obj.insert("liked_at".into(), serde_json::json!(at));
+            }
+        }
+        push(k(kind::LIKED, id), v);
     }
     for p in lib.playlists.iter().filter(|p| !p.local_only) {
         let mut v = serde_json::json!({ "name": p.name, "tracks": p.tracks, "origin": p.origin, "shared_by": p.shared_by });
+        if !p.track_added_at.is_empty() { v["track_added_at"] = serde_json::to_value(&p.track_added_at).unwrap_or_default(); }
         if let Some(membership) = lib.playlist_membership.get(&p.id) { v["membership"] = serde_json::to_value(membership).unwrap_or_default(); }
         if let Some(bytes) = p.cover.as_deref().and_then(|c| std::fs::read(c).ok()) {
             let sha = sha_hex(&bytes);
@@ -755,6 +763,7 @@ pub fn apply(lib: &mut Library, state: &mut SyncState, items: &[SyncItem], downl
                 if at > lib.liked_cleared_at {
                     lib.liked_cleared_at = at;
                     lib.liked.clear();
+                    lib.liked_at.clear();
                     lib.invalidate_liked_index();
                     state.known.retain(|j, _| !is_liked_joined(j));
                     state.outbox.retain(|j, it| !is_liked_joined(j) || (!it.deleted && it.updated_at > at));
@@ -768,6 +777,7 @@ pub fn apply(lib: &mut Library, state: &mut SyncState, items: &[SyncItem], downl
                         lib.liked.retain(|t| !added_liked_in_batch.contains(&track_id(t)));
                         lib.invalidate_liked_index();
                         for id in &added_liked_in_batch {
+                            lib.liked_at.remove(id);
                             let j = joined(&(kind::LIKED.to_string(), id.clone()));
                             state.known.remove(&j);
                             state.e2e.plain.remove(&j);
@@ -793,19 +803,34 @@ pub fn apply(lib: &mut Library, state: &mut SyncState, items: &[SyncItem], downl
                     state.e2e.reseal.remove(&j);
                     continue;
                 }
+                let remote_liked_at = i.value.as_ref().and_then(|v| v.get("liked_at")).and_then(|v| v.as_u64()).filter(|&n| n > 0);
                 lib.invalidate_liked_index();
                 let pos = lib.liked.iter().position(|t| track_id(t) == i.key);
                 match (gone, pos, from::<Track>(&i.value)) {
                     (true, Some(p), _) => {
                         lib.liked.remove(p);
+                        lib.liked_at.remove(&i.key);
                         added_liked_in_batch.remove(&i.key);
                     }
                     (false, Some(p), Some(t)) => {
-                        lib.liked[p] = t;
+                        if let Some(ts) = remote_liked_at {
+                            lib.liked.remove(p);
+                            lib.liked_at.insert(i.key.clone(), ts);
+                            let at = lib.liked_insert_pos(&i.key, ts);
+                            lib.liked.insert(at, t);
+                        } else {
+                            lib.liked[p] = t;
+                        }
                         added_liked_in_batch.insert(i.key.clone());
                     }
                     (false, None, Some(t)) => {
-                        lib.liked.insert(0, t);
+                        if let Some(ts) = remote_liked_at {
+                            lib.liked_at.insert(i.key.clone(), ts);
+                            let at = lib.liked_insert_pos(&i.key, ts);
+                            lib.liked.insert(at, t);
+                        } else {
+                            lib.liked.insert(0, t);
+                        }
                         added_liked_in_batch.insert(i.key.clone());
                     }
                     _ => continue,
@@ -852,6 +877,15 @@ pub fn apply(lib: &mut Library, state: &mut SyncState, items: &[SyncItem], downl
                     } else {
                         state.known_playlists.insert(i.key.clone(), remote_ids);
                     }
+                    let remote_added_at: BTreeMap<String, u64> = v.get("track_added_at").and_then(|v| serde_json::from_value(v.clone()).ok()).unwrap_or_default();
+                    let mut track_added_at = pos.map(|p| lib.playlists[p].track_added_at.clone()).unwrap_or_default();
+                    for (id, &at) in &remote_added_at {
+                        if at > 0 {
+                            track_added_at.insert(id.clone(), at);
+                        }
+                    }
+                    let present_ids: BTreeSet<String> = tracks.iter().map(track_id).collect();
+                    track_added_at.retain(|id, _| present_ids.contains(id));
                     let pl = Playlist {
                         local_only: false,
                         id: i.key.clone(),
@@ -863,6 +897,7 @@ pub fn apply(lib: &mut Library, state: &mut SyncState, items: &[SyncItem], downl
                         // Device setting, never part of the synced value.
                         auto_download: pos.is_some_and(|p| lib.playlists[p].auto_download),
                         shared_by: v["shared_by"].as_str().map(str::to_string),
+                        track_added_at,
                     };
                     match pos {
                         Some(p) => lib.playlists[p] = pl,
@@ -1590,5 +1625,103 @@ mod tests {
         merge_guest(&mut c, &guest);
         assert_eq!(c.liked.len(), 1);
         assert_eq!(c.liked[0].title, "GuestSong");
+    }
+
+    #[test]
+    fn liked_at_survives_metadata_update_and_reorders_diverged_devices() {
+        let mut srv = Server::default();
+        let (mut a, mut sa) = (Library::default(), SyncState::default());
+        let (mut b, mut sb) = (Library::default(), SyncState::default());
+
+        let old = test_track("OldSong", "Artist");
+        let mid = test_track("MidSong", "Artist");
+        let new = test_track("NewSong", "Artist");
+        a.toggle_like(&old);
+        a.toggle_like(&mid);
+        a.toggle_like(&new);
+        round(&mut srv, &mut a, &mut sa, 100);
+        round(&mut srv, &mut b, &mut sb, 110);
+        assert_eq!(b.liked.iter().map(|t| t.title.as_str()).collect::<Vec<_>>(), vec!["NewSong", "MidSong", "OldSong"]);
+
+        // Metadata update (e.g. album backfill) on the oldest song re-pushes it with a newer server rev.
+        a.liked[2].album = Some("Backfilled Album".into());
+        round(&mut srv, &mut a, &mut sa, 200);
+
+        // A brand-new device pulling from rev 0 must still see OldSong at the bottom, not jumped to top!
+        let (mut fresh, mut sf) = (Library::default(), SyncState::default());
+        round(&mut srv, &mut fresh, &mut sf, 210);
+        assert_eq!(fresh.liked.iter().map(|t| t.title.as_str()).collect::<Vec<_>>(), vec!["NewSong", "MidSong", "OldSong"]);
+        assert_eq!(fresh.liked[2].album.as_deref(), Some("Backfilled Album"));
+
+        // Existing device B also keeps exact order.
+        round(&mut srv, &mut b, &mut sb, 220);
+        assert_eq!(b.liked.iter().map(|t| t.title.as_str()).collect::<Vec<_>>(), vec!["NewSong", "MidSong", "OldSong"]);
+    }
+
+    #[test]
+    fn concurrent_offline_likes_converge_to_same_liked_at_order() {
+        let mut srv = Server::default();
+        let (mut a, mut sa) = (Library::default(), SyncState::default());
+        let (mut b, mut sb) = (Library::default(), SyncState::default());
+
+        let older = test_track("OlderOffline", "Artist");
+        let newer = test_track("NewerOnline", "Artist");
+
+        // Device A likes OlderOffline at t=1000 (offline).
+        a.liked.insert(0, older.clone());
+        a.liked_at.insert(track_id(&older), 1000);
+
+        // Device B likes NewerOnline at t=2000 and pushes first.
+        b.liked.insert(0, newer.clone());
+        b.liked_at.insert(track_id(&newer), 2000);
+        round(&mut srv, &mut b, &mut sb, 2000);
+
+        // Device A comes online and syncs; then Device B syncs.
+        round(&mut srv, &mut a, &mut sa, 3000);
+        round(&mut srv, &mut b, &mut sb, 3100);
+
+        let order_a: Vec<&str> = a.liked.iter().map(|t| t.title.as_str()).collect();
+        let order_b: Vec<&str> = b.liked.iter().map(|t| t.title.as_str()).collect();
+        assert_eq!(order_a, vec!["NewerOnline", "OlderOffline"]);
+        assert_eq!(order_b, vec!["NewerOnline", "OlderOffline"]);
+    }
+
+    #[test]
+    fn imported_liked_and_playlist_tracks_preserve_link_order_and_added_at() {
+        let mut srv = Server::default();
+        let (mut a, mut sa) = (Library::default(), SyncState::default());
+        let (mut b, mut sb) = (Library::default(), SyncState::default());
+
+        // Existing liked song on A.
+        let existing = test_track("Existing", "Artist");
+        a.toggle_like(&existing);
+        round(&mut srv, &mut a, &mut sa, 100);
+        round(&mut srv, &mut b, &mut sb, 110);
+
+        // Import 3 songs in link order [First, Second, Third] into Liked Songs and into a playlist.
+        let imported = vec![test_track("First", "A"), test_track("Second", "B"), test_track("Third", "C")];
+        a.like_all(imported.clone());
+        let (pl, added) = a.save_import("Links", None, imported.clone());
+        assert_eq!(added, 3);
+        let pl_id = pl.id.clone();
+        // Playlist track_added_at increases in link order.
+        let t0 = pl.track_added_at[&track_id(&imported[0])];
+        let t1 = pl.track_added_at[&track_id(&imported[1])];
+        let t2 = pl.track_added_at[&track_id(&imported[2])];
+        assert!(t0 < t1 && t1 < t2);
+
+        round(&mut srv, &mut a, &mut sa, 200);
+        round(&mut srv, &mut b, &mut sb, 210);
+
+        // Both devices have [Existing, First, Second, Third].
+        let expected = vec!["Existing", "First", "Second", "Third"];
+        assert_eq!(a.liked.iter().map(|t| t.title.as_str()).collect::<Vec<_>>(), expected);
+        assert_eq!(b.liked.iter().map(|t| t.title.as_str()).collect::<Vec<_>>(), expected);
+
+        // Playlist track_added_at synced to B as well.
+        let pl_b = b.playlist(&pl_id).unwrap();
+        assert_eq!(pl_b.track_added_at.get(&track_id(&imported[0])).copied(), Some(t0));
+        assert_eq!(pl_b.track_added_at.get(&track_id(&imported[1])).copied(), Some(t1));
+        assert_eq!(pl_b.track_added_at.get(&track_id(&imported[2])).copied(), Some(t2));
     }
 }

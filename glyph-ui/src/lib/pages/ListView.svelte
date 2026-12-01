@@ -60,8 +60,8 @@
   import { fuzzyMatchText } from "../fuzzy";
   import { listId, trackKey, type ListKey, type Track } from "../api/types";
   import {
-    albumSkeletonCount, downloadTip, downloadsView, listSort, listSortDir, playShuffled, playingFrom, playlistX,
-    removeDownloads, removeShown, scopeKey, setListSort, shownTracks, sortId, openNameDialog,
+    albumSkeletonCount, downloadTip, downloadsView, listSort, listSortDir, playListTracks, playingFrom, playlistX,
+    removeDownloads, removeShown, scopeKey, setListSort, shownTracks, sortId, openNameDialog, toggleListShuffle,
   } from "./lists/actions";
 
   const PITCH = 56;
@@ -298,11 +298,8 @@
   const visibleTracks = $derived(recentFiltered ? recentFiltered.songs : q ? filteredTracks.map((e) => e.track) : tracks);
   // Playing from this list (or its active filter): the button pauses / resumes it.
   const here = $derived(visibleTracks.length > 0 && playingFrom(visibleTracks) && (app.queue.context == null || app.queue.context === title));
-  async function playAll() {
-    if (here) { app.togglePlay(); return; }
-    if (!visibleTracks.length) return;
-    if (app.player.shuffle) await app.setShuffle(false);
-    app.play(visibleTracks, 0, title);
+  function playAll() {
+    playListTracks(visibleTracks, title, here);
   }
   $effect(() => { void q; app.selectedRow = null; });
 
@@ -678,7 +675,7 @@
           {#if has}
             <span class="acts-play" in:fade={{ duration: fadeMs, easing: cubicOut }}>
               <RoundPlay size={48} playing={here && app.playing} loading={here && app.loading} onclick={playAll} />
-              <IconButton name="shuffle" size={19} box={38} label={t("tip.shuffle")} onclick={() => playShuffled(visibleTracks, title)} />
+              <IconButton name="shuffle" size={19} box={38} label={t("tip.shuffle")} color={app.player.shuffle ? "var(--accent)" : undefined} pressed={app.player.shuffle} onclick={() => toggleListShuffle(visibleTracks, title, here)} />
             </span>
           {/if}
           {#if !onWeb() && has && l.kind !== "downloads"}

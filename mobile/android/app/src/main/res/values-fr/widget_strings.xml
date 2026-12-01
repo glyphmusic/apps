@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Home screen widgets (GlyphWidget, GlyphWidgets). Same keys in every values-* folder. -->
+<resources>
+    <string name="widget_player_label">Lecteur</string>
+    <string name="widget_player_description">Titre, pochette et commandes</string>
+    <string name="widget_mini_label">Mini-lecteur</string>
+    <string name="widget_mini_description">Titre avec lecture et suivant</string>
+    <string name="widget_cover_label">Pochette</string>
+    <string name="widget_cover_description">Pochette avec lecture et suivant</string>
+    <string name="widget_playlists_label">Playlists</string>
+    <string name="widget_playlists_description">Titres likés, playlists et recherche rapide</string>
+    <string name="widget_liked_label">Titres likés</string>
+    <string name="widget_liked_description">Lancez vos titres likés en un geste</string>
+    <string name="widget_idle">Aucune lecture en cours</string>
+    <string name="widget_play">Lire</string>
+    <string name="widget_pause">Pause</string>
+    <string name="widget_next">Suivant</string>
+    <string name="widget_previous">Précédent</string>
+    <string name="widget_like">Ajouter aux titres likés</string>
+    <string name="widget_unlike">Retirer des titres likés</string>
+    <string name="widget_recent">Écoutés récemment</string>
+    <string name="widget_search">Rechercher</string>
+    <string name="widget_songs_count">%1$d titres</string>
+</resources>

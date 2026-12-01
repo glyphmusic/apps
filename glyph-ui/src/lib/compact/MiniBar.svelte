@@ -40,7 +40,7 @@
   const idx = $derived(app.queue.index);
   const prev = $derived(prevTrack(app.queue, app.player.repeat));
   const next = $derived(nextTrack(app.upNext, app.queue, app.player.repeat));
-  const frac = $derived(app.player.duration ? Math.min(1, app.position / app.player.duration) : 0);
+  const frac = $derived(app.duration ? Math.min(1, app.position / app.duration) : 0);
   const viewPrev = $derived(frozen ? frozen.prev : prev);
   const viewCur = $derived(frozen ? frozen.cur : cur);
   const viewNext = $derived(frozen ? frozen.next : next);

@@ -3,12 +3,14 @@
 // backend events; everything else (which page, open menus, dialogs) is UI
 // state kept here.
 import { admin } from "./admin/admin.svelte";
+import { statsState } from "./pages/stats/stats.svelte";
 import { backend, connect, type Backend } from "./api/backend";
 import type {
   Account, ArtistMetaItem, ArtistPage, BackendState, Config, Device, HomeFeeds, Library, ListKey, Lyrics, PlayerState, Playlist,
   QueueState, RecentItem, ReleaseKind, RepeatMode, SearchResults, Snapshot, Track, UpdateInfo,
 } from "./api/types";
 import { listId, primaryArtist, rating, sameList, trackKey } from "./api/types";
+import { highQualityUrl, lowQualityUrl, type ImagePair } from "./images";
 import { setLang, t, tf } from "./i18n.svelte";
 import { applyUnavailableDelta, hydrateUnavailable } from "./unavailable.svelte";
 import { initPluginEvents } from "./settings/plugin-events.svelte";
@@ -55,6 +57,16 @@ export type ControlMenu = "sleep" | "sort" | "mini" | "repeat" | "shuffle" | "ba
 
 export interface Route { view: View; list: ListKey | null; artist: string | null; profile: string | null; section: Section | null }
 export interface Section { title: string; icon: string; tracks: Track[]; subtitle?: string; tags?: string[]; canSavePlaylist?: boolean; /** Creator line ("Made for you" for mixes). */ by?: string; /** Optional accent hue (0..360) for the hero gradient before cover tint loads. */ accentHue?: number }
+
+export interface VideoPlaybackProxy {
+  readonly playing: boolean;
+  readonly loading: boolean;
+  readonly position: number;
+  readonly duration: number;
+  togglePlay(): void;
+  seek(sec: number): void;
+  restart(): void;
+}
 
 export interface CtxMenu {
   x: number; y: number;
@@ -163,6 +175,7 @@ export type PickSongs = {
   files?: boolean;
   label?: string;
   error?: string;
+  errorKind?: "offline" | "unreadable" | "unavailable";
 };
 
 /** How long hearts wait to be sent together (see App.flushLikes). */
@@ -213,6 +226,7 @@ class App {
   showLyrics = $state(true);
   lyricsOnly = $state(false);
   videoMode = $state(false);
+  videoPlayback = $state<VideoPlaybackProxy | null>(null);
   zen = $state(false);
   miniShown = $state(inMiniWindow());
   compact = $state(false);
@@ -477,12 +491,12 @@ class App {
     if (typeof document !== "undefined" && document.hidden) return 0;
     const now = performance.now();
     // Short animations (spinners, the follow button) want smooth frames.
-    if (this.loading || this.search.loading || this.jamOpen || now < this.clockUntil) {
+    if (this.audioLoading || this.search.loading || this.jamOpen || now < this.clockUntil) {
       return 33;
     }
     // A playing song only moves the time and the progress bar: ten steps a
     // second look the same and cost a third of the work.
-    if (this.playing) return 100;
+    if (this.audioPlaying) return 100;
     if (this.sleep?.until != null) return 1000;
     return 0;
   }
@@ -529,8 +543,16 @@ class App {
     const merged = mergeArtistPage(prev, a, this.failedPhotoUrls);
     this.artists[k] = merged;
     if (alias && alias !== k) this.artists[alias] = merged;
-    if (merged.info?.banner) this.warmImage(merged.info.banner);
-    if (merged.info?.photo) this.warmImage(merged.info.photo);
+    const ds = Boolean(this.config.storage?.data_saver);
+    if (ds) {
+      if (merged.info?.banner_low) this.warmImage(merged.info.banner_low);
+      if (merged.info?.photo_low) this.warmImage(merged.info.photo_low);
+    } else {
+      if (merged.info?.banner_low) this.warmImage(merged.info.banner_low);
+      if (merged.info?.banner) this.warmImage(merged.info.banner);
+      if (merged.info?.photo_low) this.warmImage(merged.info.photo_low);
+      if (merged.info?.photo) this.warmImage(merged.info.photo);
+    }
     let verifiedChanged = false;
     if (merged.info && typeof merged.info.verified === "boolean") {
       if (this.verified[k] !== merged.info.verified) verifiedChanged = true;
@@ -543,7 +565,16 @@ class App {
       }
     }
     let photosChanged = false;
-    const validPhoto = merged.info?.photo && !this.failedPhotoUrls.has(merged.info.photo) ? merged.info.photo : null;
+    const validPhotoLow = merged.info?.photo_low && !this.failedPhotoUrls.has(merged.info.photo_low)
+      ? merged.info.photo_low
+      : (merged.info?.photo && !this.failedPhotoUrls.has(merged.info.photo) ? lowQualityUrl(merged.info.photo) : null);
+    const validPhoto = !ds && merged.info?.photo && !this.failedPhotoUrls.has(merged.info.photo)
+      ? merged.info.photo
+      : null;
+    if (validPhotoLow) {
+      this.artistPhotosLow[k] = validPhotoLow;
+      if (alias && alias !== k) this.artistPhotosLow[alias] = validPhotoLow;
+    }
     if (validPhoto && this.artistPhotos[k] !== validPhoto) {
       this.artistPhotos[k] = validPhoto;
       photosChanged = true;
@@ -552,7 +583,7 @@ class App {
       this.artistPhotos[alias] = validPhoto;
       photosChanged = true;
     }
-    if (validPhoto || (!merged.loading && !merged.info_loading)) {
+    if (validPhoto || validPhotoLow || (!merged.loading && !merged.info_loading)) {
       this.artistPhotoSettled[k] = true;
       if (alias && alias !== k) this.artistPhotoSettled[alias] = true;
     }
@@ -564,8 +595,13 @@ class App {
         this.verified[sk] = sim.verified;
         this.verifiedAsked.add(sk);
       }
-      if (sim.photo && !this.artistPhotos[sk] && !this.failedPhotoUrls.has(sim.photo)) {
-        this.artistPhotos[sk] = sim.photo;
+      const simLow = sim.photo_low ?? (sim.photo ? lowQualityUrl(sim.photo) : null);
+      if (simLow && !this.artistPhotosLow[sk] && !this.failedPhotoUrls.has(simLow)) {
+        this.artistPhotosLow[sk] = simLow;
+        this.artistPhotoSettled[sk] = true;
+      }
+      if (!ds && sim.photo && !this.artistPhotos[sk] && !this.failedPhotoUrls.has(sim.photo)) {
+        this.artistPhotos[sk] = highQualityUrl(sim.photo);
         this.artistPhotoSettled[sk] = true;
         photosChanged = true;
       }
@@ -632,8 +668,16 @@ class App {
   }
 
   get currentKey() { return this.player.current ? trackKey(this.player.current) : null; }
-  get playing() { return this.player.status === "playing"; }
-  get loading() { return this.player.status === "loading"; }
+  /** Backend audio engine status (ignores active video playback). */
+  get audioPlaying() { return this.player.status === "playing"; }
+  get audioLoading() { return this.player.status === "loading"; }
+  /** Active playback status (delegates to persistent video playback when in video mode). */
+  get playing() { return this.videoMode && this.videoPlayback ? this.videoPlayback.playing : this.audioPlaying; }
+  get loading() { return this.videoMode && this.videoPlayback ? this.videoPlayback.loading : this.audioLoading; }
+  get duration(): number | null {
+    if (this.videoMode && this.videoPlayback && this.videoPlayback.duration > 0) return this.videoPlayback.duration;
+    return this.player.duration;
+  }
 
   /** Non-reactive interpolated playback position (ms) for rAF loops like synced lyrics. */
   positionMsNow(): number {
@@ -643,8 +687,9 @@ class App {
     return Math.min(d, pos + (performance.now() - at) / 1000) * 1000;
   }
 
-  /** Smooth position between reports. */
+  /** Smooth position between reports (delegates to video position while in video mode). */
   get position(): number {
+    if (this.videoMode && this.videoPlayback) return this.videoPlayback.position;
     void this.clock;
     const { pos, at } = this.posAnchor;
     if (this.player.status !== "playing") return pos;
@@ -672,7 +717,12 @@ class App {
     const t0 = tracks[index];
     if (!t0) return;
     this.skipHint = null;
-    this.notifyExplicitAudioPlay();
+    const sameTrack = !!this.player.current && trackKey(this.player.current) === trackKey(t0);
+    if (this.videoMode && sameTrack && this.videoPlayback) {
+      this.videoPlayback.restart();
+    } else {
+      this.notifyExplicitAudioPlay();
+    }
     this.optimistic({ current: t0, status: "loading", position: 0, duration: t0.duration_ms ? t0.duration_ms / 1000 : null });
     // Started from an open list or artist page: counts for Home Recently played & sidebar.
     const l = this.view === "list" ? this.openList : null;
@@ -723,23 +773,27 @@ class App {
   }
   playOne(t: Track) { return this.play([t], 0); }
   togglePlay() {
+    if (this.videoMode && this.videoPlayback && this.player.current) {
+      this.videoPlayback.togglePlay();
+      return Promise.resolve();
+    }
     if (!this.player.current) {
       this.notifyExplicitAudioPlay();
       return backend().call("play_recent");
     }
-    const willPlay = !this.playing && !this.loading;
+    const willPlay = !this.audioPlaying && !this.audioLoading;
     if (willPlay) this.notifyExplicitAudioPlay();
     this.optimistic({ status: willPlay ? "playing" : "paused" });
     return backend().call("toggle_play");
   }
   pause() {
     if (!this.player.current) return Promise.resolve();
-    if (this.playing || this.loading) this.optimistic({ status: "paused" });
+    if (this.audioPlaying || this.audioLoading) this.optimistic({ status: "paused" });
     return backend().call("pause");
   }
   resume() {
     if (!this.player.current) return Promise.resolve();
-    if (!this.playing) this.optimistic({ status: "playing" });
+    if (!this.audioPlaying) this.optimistic({ status: "playing" });
     return backend().call("resume");
   }
   private skipHint: { dir: -1 | 1; at: number } | null = null;
@@ -749,8 +803,15 @@ class App {
   next() { this.skipHint = { dir: -1, at: performance.now() }; return backend().call("next"); }
   previous() { this.skipHint = { dir: 1, at: performance.now() }; return backend().call("previous"); }
   previousSong() { this.skipHint = { dir: 1, at: performance.now() }; return backend().call("previous_song"); }
-  seek(sec: number) { this.optimistic({ position: sec }); return backend().call("seek", { position: sec }); }
-  seekRelative(d: number) { return this.seek(Math.max(0, Math.min(this.player.duration ?? 0, this.position + d))); }
+  seek(sec: number) {
+    if (this.videoMode && this.videoPlayback) {
+      this.videoPlayback.seek(sec);
+      return Promise.resolve();
+    }
+    this.optimistic({ position: sec });
+    return backend().call("seek", { position: sec });
+  }
+  seekRelative(d: number) { return this.seek(Math.max(0, Math.min(this.duration ?? 0, this.position + d))); }
   setVolume(v: number) { this.optimistic({ volume: v, muted: false }); return backend().call("set_volume", { volume: v }); }
   toggleMute() { this.optimistic({ muted: !this.player.muted }); return backend().call("toggle_mute"); }
   toggleShuffle() { this.optimistic({ shuffle: !this.player.shuffle }); return backend().call("set_shuffle", { on: this.player.shuffle }); }
@@ -1284,16 +1345,34 @@ class App {
   }
   private fetchArtist(name: string) {
     const k = name.toLowerCase();
-    if (!this.artists[k]) this.artists[k] = { name, tracks: [], loading: true, info_loading: true, info: null, similar: [], releases: [] };
+    const cur = this.artists[k];
+    if (!cur) {
+      this.artists[k] = { name, tracks: [], loading: true, info_loading: true, info: null, similar: [], releases: [] };
+    } else if (!cur.tracks.length && !cur.loading) {
+      this.artists[k] = { ...cur, loading: true };
+    }
     this.scheduleClock();
     backend().call<ArtistPage>("artist", { name }).then((a) => {
-      if (!a) return;
+      if (!a) {
+        if (this.artists[k]?.loading) this.artists[k] = { ...this.artists[k], loading: false, info_loading: false };
+        return;
+      }
       this.cacheArtist(a, k);
     }).catch(() => {
-      if (this.artists[k] && isArtistView(this.view) && this.openArtist?.toLowerCase() === k) {
+      if (this.artists[k]) {
         this.artists[k] = { ...this.artists[k], loading: false, info_loading: false };
       }
     });
+  }
+  retryArtist(name: string) {
+    name = primaryArtist(name);
+    if (!name) return;
+    const k = name.toLowerCase();
+    const cur = this.artists[k];
+    this.artists[k] = cur
+      ? { ...cur, loading: true, info_loading: !cur.info }
+      : { name, tracks: [], loading: true, info_loading: true, info: null, similar: [], releases: [] };
+    this.fetchArtist(name);
   }
   private applyRoute(r: Route) {
     const prev = this.view;
@@ -1324,6 +1403,7 @@ class App {
     this.trimOffscreen(prev);
   }
   back() {
+    if (this.view === "stats" && statsState.recap && !this.settingsOpen) { statsState.recap = null; return; }
     if (this.view === "server" && admin.sub && !this.settingsOpen) { admin.sub = ""; return; }
     this.sharedPreview = null;
     const r = this.history.pop();
@@ -1525,6 +1605,7 @@ class App {
   pendingEqCode = $state<string | null>(null);
   /** Pictures of artists whose page was not opened (tiles), and verified badges. */
   artistPhotos = $state<Record<string, string | null>>(loadArtistPhotos());
+  artistPhotosLow = $state<Record<string, string | null>>({});
   private artistPhotoSettled = $state<Record<string, boolean>>({});
   private artistPreloading = $state<Record<string, boolean>>({});
   private artistPreloadDone = $state<Record<string, boolean>>({});
@@ -1592,7 +1673,7 @@ class App {
    * background without pushing the artist into the sidebar's recent list.
    */
   preloadArtist(name: string): Promise<ArtistPage | null> {
-    if (inSideWindow() || this.backendState.kind !== "ready") return Promise.resolve(null);
+    if (inSideWindow() || this.backendState.kind !== "ready" || this.config.storage.data_saver) return Promise.resolve(null);
     const who = primaryArtist(name).trim();
     const k = who.toLowerCase();
     if (!k) return Promise.resolve(null);
@@ -1687,13 +1768,27 @@ class App {
       this.warmedImages.delete(failedUrl);
     }
     const pg = this.artists[k];
-    if (pg?.info?.photo && (!failedUrl || pg.info.photo === failedUrl)) {
-      this.artists[k] = { ...pg, info: { ...pg.info, photo: null } };
+    if (pg?.info) {
+      const dropHigh = pg.info.photo && (!failedUrl || pg.info.photo === failedUrl);
+      const dropLow = pg.info.photo_low && (!failedUrl || pg.info.photo_low === failedUrl);
+      if (dropHigh || dropLow) {
+        this.artists[k] = {
+          ...pg,
+          info: {
+            ...pg.info,
+            ...(dropHigh ? { photo: null } : {}),
+            ...(dropLow ? { photo_low: null } : {}),
+          },
+        };
+      }
     }
     let changed = false;
     if (this.artistPhotos[k] && (!failedUrl || this.artistPhotos[k] === failedUrl)) {
       delete this.artistPhotos[k];
       changed = true;
+    }
+    if (this.artistPhotosLow[k] && (!failedUrl || this.artistPhotosLow[k] === failedUrl)) {
+      delete this.artistPhotosLow[k];
     }
     if (changed) saveArtistPhotos($state.snapshot(this.artistPhotos) as Record<string, string | null>);
     const tries = this.photoRetries.get(k) ?? 0;
@@ -1708,8 +1803,13 @@ class App {
   artistPhotoLoading(name: string): boolean {
     const k = primaryArtist(name).toLowerCase();
     if (!k) return false;
-    const pagePhoto = this.artists[k]?.info?.photo;
-    if (pagePhoto && !this.failedPhotoUrls.has(pagePhoto)) return false;
+    const ds = Boolean(this.config.storage?.data_saver);
+    const pageLow = this.artists[k]?.info?.photo_low;
+    const pageHigh = this.artists[k]?.info?.photo;
+    if (pageLow && !this.failedPhotoUrls.has(pageLow)) return false;
+    if (!ds && pageHigh && !this.failedPhotoUrls.has(pageHigh)) return false;
+    const cachedLow = this.artistPhotosLow[k];
+    if (cachedLow && !this.failedPhotoUrls.has(cachedLow)) return false;
     const cachedPhoto = this.artistPhotos[k];
     if (cachedPhoto && !this.failedPhotoUrls.has(cachedPhoto)) return false;
     const pg = this.artists[k];
@@ -1718,22 +1818,44 @@ class App {
     if (pg && !pg.loading && !pg.info_loading) return false;
     return this.backendState.kind === "ready" || this.backendState.kind === "connecting";
   }
-  artistPhoto(name: string): string | null {
+
+  /**
+   * Returns both low- and high-resolution portrait URLs for an artist.
+   * Under Data Saver, `high` is always `null` so only low-res images are fetched.
+   */
+  artistPhotoPair(name: string): ImagePair {
     const k = primaryArtist(name).toLowerCase();
-    if (!k) return null;
-    const page = this.artists[k]?.info?.photo;
-    if (page && !this.failedPhotoUrls.has(page)) return page;
-    const cached = this.artistPhotos[k];
-    if (cached && !this.failedPhotoUrls.has(cached)) return cached;
+    if (!k) return { low: null, high: null };
+    const ds = Boolean(this.config.storage?.data_saver);
+    const ok = (u: string | null | undefined) => (u && !this.failedPhotoUrls.has(u) ? u : null);
+    const pgInfo = this.artists[k]?.info;
+    const knownHigh = ok(pgInfo?.photo) ?? ok(this.artistPhotos[k]);
+    const knownLow = ok(pgInfo?.photo_low)
+      ?? ok(this.artistPhotosLow[k])
+      ?? (knownHigh && /^https?:\/\//i.test(knownHigh) ? ok(lowQualityUrl(knownHigh)) : null);
+
+    const needFetch = ds ? !knownLow : (!knownHigh);
     const at = this.photoAsked.get(k);
-    if (this.backendState.kind === "ready" && (at === undefined || performance.now() - at > 30_000)) {
+    if (needFetch && this.backendState.kind === "ready" && (at === undefined || performance.now() - at > 30_000)) {
       const protect = this.protectedArtistKeys();
-      pruneTrackedKeys(this.photoAsked, this.artistPhotos, 299, [this.artistPhotoSettled], protect);
+      pruneTrackedKeys(this.photoAsked, this.artistPhotos, 299, [this.artistPhotosLow, this.artistPhotoSettled], protect);
       this.photoAsked.set(k, performance.now());
-      backend().call<string | null>("artist_photo", { name: k }).then((p) => {
-        if (p && !this.failedPhotoUrls.has(p)) {
-          this.artistPhotos[k] = p;
-          this.warmImage(p);
+      backend().call<{ low?: string | null; high?: string | null } | undefined>("artist_photo_pair", { name: k }).then(async (pair) => {
+        let low = pair?.low ?? null;
+        let high = pair?.high ?? null;
+        if (pair === undefined) {
+          const single = await backend().call<string | null>("artist_photo", { name: k }).catch(() => null);
+          if (single) {
+            low = /^https?:\/\//i.test(single) ? lowQualityUrl(single) : single;
+            high = ds ? null : (/^https?:\/\//i.test(single) ? highQualityUrl(single) : single);
+          }
+        }
+        if (low && !this.failedPhotoUrls.has(low)) {
+          this.artistPhotosLow[k] = low;
+        }
+        if (!ds && high && !this.failedPhotoUrls.has(high)) {
+          this.artistPhotos[k] = high;
+          this.warmImage(high);
           saveArtistPhotos($state.snapshot(this.artistPhotos) as Record<string, string | null>);
         }
         this.artistPhotoSettled[k] = true;
@@ -1741,7 +1863,15 @@ class App {
         this.artistPhotoSettled[k] = true;
       });
     }
-    return null;
+    if (ds) {
+      return { low: knownLow, high: null };
+    }
+    return { low: knownLow ?? knownHigh, high: knownHigh };
+  }
+
+  artistPhoto(name: string): string | null {
+    const pair = this.artistPhotoPair(name);
+    return this.config.storage?.data_saver ? pair.low : (pair.high ?? pair.low);
   }
   /** Is the artist verified? Coalesced into batch `/v1/artists/meta` calls; transient failures retry after a cooldown. */
   isVerifiedArtist(name: string): boolean {
@@ -1790,8 +1920,14 @@ class App {
             this.verifiedRetryAt.delete(ik);
             answered.add(ik);
           }
-          if (item.photo && !this.artistPhotos[ik] && !this.artists[ik]?.info?.photo && !this.failedPhotoUrls.has(item.photo)) {
-            this.artistPhotos[ik] = item.photo;
+          const ds = Boolean(this.config.storage?.data_saver);
+          const low = item.photo_low ?? (item.photo ? lowQualityUrl(item.photo) : null);
+          if (low && !this.artistPhotosLow[ik] && !this.failedPhotoUrls.has(low)) {
+            this.artistPhotosLow[ik] = low;
+            this.artistPhotoSettled[ik] = true;
+          }
+          if (!ds && item.photo && !this.artistPhotos[ik] && !this.artists[ik]?.info?.photo && !this.failedPhotoUrls.has(item.photo)) {
+            this.artistPhotos[ik] = highQualityUrl(item.photo);
             this.artistPhotoSettled[ik] = true;
             photosChanged = true;
           }
@@ -1875,8 +2011,18 @@ class App {
   }
 
   setConfig(patch: (c: Config) => void): Promise<void> {
+    const wasDataSaver = Boolean(this.config.storage?.data_saver);
     patch(this.config);
+    const nextDataSaver = Boolean(this.config.storage?.data_saver);
     if (this.config.language) setLang(this.config.language);
+    if (wasDataSaver !== nextDataSaver) {
+      this.photoAsked.clear();
+      this.artistPreloadDone = {};
+      for (const k of Object.keys(this.artists)) {
+        if (k !== this.openArtist?.toLowerCase()) delete this.artists[k];
+      }
+      this.artistLru = this.artistLru.filter((k) => k === this.openArtist?.toLowerCase());
+    }
     this.configDirty = true;
     if (!this.configFlushing) {
       this.configFlushing = (async () => {
@@ -1887,6 +2033,12 @@ class App {
           while (this.configDirty) {
             this.configDirty = false;
             await backend().call("set_config", { config: $state.snapshot(this.config) });
+          }
+          if (wasDataSaver !== nextDataSaver && this.openArtist) {
+            const open = this.openArtist;
+            void backend().call<ArtistPage>("artist", { name: open, quiet: true }).then((a) => {
+              if (a) this.cacheArtist(a, open.toLowerCase());
+            }).catch(() => {});
           }
         } finally {
           this.configDirty = false;

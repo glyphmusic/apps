@@ -21,7 +21,6 @@
   import IconAction from "./IconAction.svelte";
   import NpArtistCards from "./NpArtistCards.svelte";
   import VideoPlayer from "../pages/nowplaying/VideoPlayer.svelte";
-  import { videoState } from "../pages/nowplaying/video-state.svelte";
   import { app } from "../state.svelte";
   import { saveMenu } from "../pages/lists/actions";
   import { jam } from "../jam.svelte";
@@ -100,7 +99,7 @@
   const playBtn = $derived(Math.round(lerp(56, 46, c)));
   const toolsMt = $derived(Math.round(lerp(6, 2, c)));
   const hasLyrics = $derived(app.lyrics.loading || lines.length > 0 || (app.lyrics.lyrics?.lines.length ?? 0) > 0);
-  const hasNextCard = $derived(!phone.videoMode || app.upNext.length > 0);
+  const hasNextCard = $derived(!app.videoMode || app.upNext.length > 0);
   const cardMt = $derived(Math.round(hasLyrics ? lerp(22, 10, c) : lerp(12, 8, c)));
   const peek = $derived(Math.round(hasNextCard ? lerp(56, 40, c) : lerp(16, 8, c)));
   const lineReserve = $derived(showLyricLine && lines.length > 0 ? lineMt + 22 + titleGapWithLine - titleGapNoLine : 0);
@@ -116,7 +115,7 @@
   // Side covers start fully off screen (a safe gap so no edge peeks in).
   const slideStep = $derived(Math.max(art + SIDE, Math.ceil((vw + art) / 2)) + 16);
   const sk = $derived(Math.min(1, Math.max(0, (scrolled - art - (180 - Math.round(c * 24))) / 40)));
-  const dur = $derived(app.player.duration ?? 0);
+  const dur = $derived(app.duration ?? 0);
   const frac = $derived(dur ? Math.min(1, app.position / dur) : 0);
   const prev = $derived(prevTrack(app.queue, app.player.repeat));
   const next = $derived(nextTrack(app.upNext, app.queue, app.player.repeat));
@@ -193,34 +192,20 @@
     ax = 0;
     carFrozen = null;
   }
-  // Closing keeps the choice: reopening shows the video again (not the cover).
-  if (phone.videoResume && app.player.current) phone.videoMode = true;
+  // Minimizing keeps video mode active so playback continues in the background.
   const close = () => {
-    phone.videoResume = phone.videoMode;
-    if (phone.videoMode) {
-      videoState.leave(true);
-      phone.videoMode = false;
-      phone.videoPickerOpen = false;
-    }
+    phone.videoPickerOpen = false;
     phone.npOpen = false;
   };
   const fromTarget = $derived(app.playingFromTarget());
 
   function setVideoMode(on: boolean) {
-    if (phone.videoMode === on) return;
+    if (app.videoMode === on) return;
     if (!on) {
-      phone.videoResume = false;
-      videoState.leave(true);
       phone.videoPickerOpen = false;
     }
-    phone.videoMode = on;
+    app.videoMode = on;
   }
-
-  $effect(() => {
-    if (phone.videoMode && cur) {
-      void videoState.ensureForTrack(cur);
-    }
-  });
 
   function cancelCarAnim() {
     if (carRaf) cancelAnimationFrame(carRaf);
@@ -283,7 +268,7 @@
       if (cKey !== carLast.curKey) {
         const prevSnap = carLast;
         carLast = snap;
-        const dir = !fx.reduce && !carDragging && !phone.videoMode
+        const dir = !fx.reduce && !carDragging && !app.videoMode
           ? inferTrackSlideDir(prevSnap, { curKey: cKey, idx: snap.idx, len: snap.len }, app.recentSkipDir())
           : 0;
         metaDir = dir;
@@ -348,12 +333,7 @@
   onDestroy(() => {
     cancelCarAnim();
     clearTimeout(lyTimer);
-    if (phone.videoMode) {
-      phone.videoResume = true;
-      videoState.leave(true);
-      phone.videoMode = false;
-      phone.videoPickerOpen = false;
-    }
+    phone.videoPickerOpen = false;
   });
   // Measured right away (before the first picture): sizes that arrive a
   // frame later would change the cover size while the sheet slides up.
@@ -420,7 +400,7 @@
 <div class="sheet" data-part="now-playing" style:transform="translateY({y}px)" style:border-radius={y > 0 ? `${cornerPx(22)} ${cornerPx(22)} 0 0` : undefined} class:settle={y === 0} class:dragging={y > 0}
   in:sheetIn|global={{ duration: rising ? 0 : 380 }} onintroend={() => requestAnimationFrame(() => (settled = true))} out:sheetOut|global={{ duration: 230, radius: true }}
   onoutrostart={(e) => ((e.currentTarget as HTMLElement).style.pointerEvents = "none")}>
-  <div class="glow" style:opacity={coverGlow || peekGlow ? (phone.videoMode ? 0.3 : Math.max(0.16, 1 - sk * 0.84)) : 0}>
+  <div class="glow" style:opacity={coverGlow || peekGlow ? (app.videoMode ? 0.3 : Math.max(0.16, 1 - sk * 0.84)) : 0}>
     <div class="glow-base" class:settle={carSettling} class:instant={fx.reduce} style:opacity={1 - peekK}>
       <div class="glow-l" class:on={glowSlot === 0 && !!glowSlots[0]} class:instant={fx.reduce} style:background={glowSlots[0]}></div>
       <div class="glow-l" class:on={glowSlot === 1 && !!glowSlots[1]} class:instant={fx.reduce} style:background={glowSlots[1]}></div>
@@ -463,7 +443,7 @@
     <div class="content" bind:this={contentEl} style:padding-top="{padTop}px">
       <div class="hero" class:low>
       <div class="art">
-      {#if phone.videoMode}
+      {#if app.videoMode}
         <div class="vstage">
           <VideoPlayer compact={true} onOpenPicker={() => (phone.videoPickerOpen = true)} />
         </div>
@@ -478,7 +458,7 @@
       {/if}
       </div>
       <div class="info">
-      {#if !phone.videoMode && showLyricLine && lyCur}
+      {#if !app.videoMode && showLyricLine && lyCur}
         <button class="line" style:margin-top="{lineMt}px" onclick={() => (phone.lyricsOpen = true)}>
           {#if lyOut}
             {#key lyOut.id}
@@ -490,7 +470,7 @@
           {/key}
         </button>
       {/if}
-      <div class="title" style:margin-top="{phone.videoMode ? 16 : titleMt}px">
+      <div class="title" style:margin-top="{app.videoMode ? 16 : titleMt}px">
         {#key !fx.ascii && !fx.reduce ? metaGen : 0}
           <span class="tc" class:meta-next={!fx.ascii && !fx.reduce && metaGen > 0 && metaDir === -1} class:meta-prev={!fx.ascii && !fx.reduce && metaGen > 0 && metaDir === 1} class:meta-fade={!fx.ascii && !fx.reduce && metaGen > 0 && metaDir === 0}>
             <span class="tt"><SongTitle rating={rating(cur)}><Decode text={cur.title} key={metaKey} dur={0.48} /></SongTitle></span>
@@ -503,7 +483,7 @@
         {/key}
         <ToggleButton name="heart" size={24} on={app.isLiked(cur)} accent="var(--accent)" onclick={() => app.toggleLike(cur)} oncontextmenu={saveMenu(cur)} />
       </div>
-      {#if phone.videoMode}
+      {#if app.videoMode}
         <div class="vactions">
           <button type="button" class="vact" onclick={() => (phone.videoPickerOpen = true)}>
             <Icon name="search" size={14} />{t("video.switch")}
@@ -532,7 +512,7 @@
       </div>
       </div>
       </div>
-      {#if settled && !phone.videoMode && hasLyrics}
+      {#if settled && !app.videoMode && hasLyrics}
         <div class="card ly" in:fade={{ duration: 180 }} style:margin-top="{cardMt}px" style:background={tile} onclick={() => (phone.lyricsOpen = true)} onkeydown={() => {}} role="button" tabindex="-1">
           <div class="ch"><b>{t("np.mode.lyrics")}</b><span class="ex"><Icon name="maximize-2" size={15} color="#fff" /></span></div>
           <div class="ly-scroll scroll" bind:this={lyBox} use:fadeEdges={{ top: 20, bottom: 20, minOverflow: 8 }}>
@@ -548,11 +528,11 @@
           </div>
         </div>
       {/if}
-      {#if settled && !phone.videoMode}
+      {#if settled && !app.videoMode}
         <NpArtistCards track={cur} onopen={close} part="about" marginTop={!hasLyrics ? cardMt : undefined} />
       {/if}
       {#if settled && app.upNext.length}
-        <div class="card q" in:fade={{ duration: 180 }} style:margin-top={phone.videoMode ? `${cardMt}px` : undefined}>
+        <div class="card q" in:fade={{ duration: 180 }} style:margin-top={app.videoMode ? `${cardMt}px` : undefined}>
           <div class="ch"><b>{t("queue.next")}</b><button class="oq" onclick={() => (app.showQueue = true)}>{t("np.open_queue")}<Icon name="chevron-right" size={14} /></button></div>
           {#each app.upNext.slice(0, 4) as u}
             {@const unavail = !app.isDownloaded(u.track) && isUnavailable(u.track)}
@@ -563,7 +543,7 @@
           {/each}
         </div>
       {/if}
-      {#if settled && !phone.videoMode}
+      {#if settled && !app.videoMode}
         <NpArtistCards track={cur} onopen={close} part="credits" />
       {/if}
     </div>

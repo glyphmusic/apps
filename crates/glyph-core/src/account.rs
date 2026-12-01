@@ -1714,18 +1714,73 @@ impl Backend {
     }
 
     /// What assistants may do, as saved on the server (`None`: nothing saved yet).
-    pub async fn mcp_access(&self) -> Result<Option<glyph_protocol::mcp::Permissions>> {
-        self.profile_call(|c, t| async move { c.mcp_access(&t).await.map(|s| s.access) }).await
+    pub async fn mcp_access(&self) -> Result<glyph_protocol::mcp::AccessState> {
+        self.profile_call(|c, t| async move { c.mcp_access(&t).await }).await
     }
 
-    /// Saves what assistants may do on the server.
-    pub async fn mcp_set_access(&self, p: glyph_protocol::mcp::Permissions) -> Result<Option<glyph_protocol::mcp::Permissions>> {
-        self.profile_call(move |c, t| async move { c.mcp_set_access(&t, &p).await.map(|s| s.access) }).await
+    /// Saves account-wide MCP permissions and enabled state on the server.
+    pub async fn mcp_set_access(
+        &self,
+        p: glyph_protocol::mcp::Permissions,
+        enabled: Option<bool>,
+    ) -> Result<glyph_protocol::mcp::AccessState> {
+        self.profile_call(move |c, t| async move { c.mcp_set_access(&t, &p, enabled).await }).await
     }
 
     /// Waits (long poll) for tool calls queued on the server.
-    pub async fn mcp_pull(&self) -> Result<glyph_protocol::mcp::PullResponse> {
-        self.profile_call(|c, t| async move { c.mcp_pull(&t).await }).await
+    pub async fn mcp_pull(&self, platform: String, plugins: bool, seen: Vec<String>) -> Result<glyph_protocol::mcp::PullResponse> {
+        self.profile_call(move |c, t| {
+            let (platform, seen) = (platform.clone(), seen.clone());
+            async move { c.mcp_pull(&t, &platform, plugins, &seen).await }
+        })
+        .await
+    }
+
+    pub async fn plugins_sync_list(&self) -> Result<Vec<glyph_protocol::plugin_sync::SyncedPlugin>> {
+        self.profile_call(|c, t| async move { c.plugins_sync_list(&t).await }).await
+    }
+
+    pub async fn plugins_sync_put(
+        &self,
+        p: glyph_protocol::plugin_sync::SyncedPlugin,
+    ) -> Result<glyph_protocol::plugin_sync::SyncedPlugin> {
+        self.profile_call(move |c, t| {
+            let p = p.clone();
+            async move { c.plugins_sync_put(&t, &p).await }
+        })
+        .await
+    }
+
+    pub async fn plugins_sync_ack(&self, id: String, updated_at: u64) -> Result<()> {
+        self.profile_call(move |c, t| {
+            let id = id.clone();
+            async move { c.plugins_sync_ack(&t, &id, updated_at).await }
+        })
+        .await
+    }
+
+    pub async fn plugins_sync_delete(&self, id: String) -> Result<()> {
+        self.profile_call(move |c, t| {
+            let id = id.clone();
+            async move { c.plugins_sync_delete(&t, &id).await }
+        })
+        .await
+    }
+
+    pub async fn plugin_blob_put(&self, sha256: String, bytes: Vec<u8>) -> Result<()> {
+        self.profile_call(move |c, t| {
+            let (sha256, bytes) = (sha256.clone(), bytes.clone());
+            async move { c.plugin_blob_put(&t, &sha256, bytes).await }
+        })
+        .await
+    }
+
+    pub async fn plugin_blob_get(&self, sha256: String) -> Result<Vec<u8>> {
+        self.profile_call(move |c, t| {
+            let sha256 = sha256.clone();
+            async move { c.plugin_blob_get(&t, &sha256).await }
+        })
+        .await
     }
 
     pub async fn mcp_approve(&self, d: glyph_protocol::mcp::Decision) -> Result<()> {

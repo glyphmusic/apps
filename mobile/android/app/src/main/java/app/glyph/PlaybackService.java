@@ -23,6 +23,7 @@ import android.os.SystemClock;
 import android.provider.MediaStore;
 import android.support.v4.media.MediaBrowserCompat;
 import android.support.v4.media.MediaMetadataCompat;
+import android.support.v4.media.session.MediaControllerCompat;
 import android.support.v4.media.session.MediaSessionCompat;
 import android.support.v4.media.session.PlaybackStateCompat;
 
@@ -185,6 +186,52 @@ public class PlaybackService extends MediaBrowserServiceCompat {
             remoteVolume = remote;
         }
         syncService(ctx);
+        GlyphWidgets.onState(ctx, title, artist, coverPath, playing || buffering, liked, positionMs, durationMs);
+    }
+
+    /**
+     * A button of a home screen widget (GlyphWidget), as if pressed in the
+     * media notification. False while Glyph has no song here (not running):
+     * then the widget opens Glyph.
+     */
+    static boolean widgetAction(String action) {
+        if (title.isEmpty()) {
+            return false;
+        }
+        int key;
+        switch (action) {
+            case GlyphWidget.ACTION_TOGGLE:
+                key = playing || buffering ? KEY_PAUSE : KEY_PLAY;
+                break;
+            case GlyphWidget.ACTION_NEXT:
+                key = KEY_NEXT;
+                break;
+            case GlyphWidget.ACTION_PREVIOUS:
+                key = KEY_PREVIOUS;
+                break;
+            case GlyphWidget.ACTION_LIKE:
+                key = KEY_LIKE;
+                break;
+            default:
+                return false;
+        }
+        if (instance == null || key == KEY_LIKE) {
+            nativeMediaKey(key);
+            return true;
+        }
+        // Through the session: it goes into the foreground at once (allowed
+        // right after a widget tap), as for the notification's buttons.
+        MediaControllerCompat.TransportControls controls = instance.session.getController().getTransportControls();
+        if (key == KEY_PAUSE) {
+            controls.pause();
+        } else if (key == KEY_PLAY) {
+            controls.play();
+        } else if (key == KEY_NEXT) {
+            controls.skipToNext();
+        } else {
+            controls.skipToPrevious();
+        }
+        return true;
     }
 
     /**

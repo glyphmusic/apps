@@ -30,18 +30,20 @@
   import ReleaseCard from "./lists/ReleaseCard.svelte";
   import SkeletonRows from "./lists/SkeletonRows.svelte";
   import { app } from "../state.svelte";
+  import { offline } from "../offline.svelte";
   import { registerListNav, scrollDomRowIntoView } from "../state/list-nav.svelte";
   import { backend } from "../api/backend";
   import { t, tf } from "../i18n.svelte";
   import { revealK, fadeEdges, setUiSuspended, suspendBackground } from "../ui.svelte";
   import { accentTile, themeColors } from "../theme";
-  import { artistRadio, compactCount, groupAlbums, playShuffled, playingFrom, releaseKind } from "./lists/actions";
+  import { artistRadio, compactCount, groupAlbums, playListTracks, playingFrom, releaseKind, toggleListShuffle } from "./lists/actions";
   import { albumLabel } from "./lists/albumMeta.svelte";
   import type { ListKey, Release, Track } from "../api/types";
   import { uniqBy } from "../fmt";
   import { phone, scrollFx } from "../compact/cstate.svelte";
   import { sideScroll } from "../scroll-intent";
   import { heroExpandBounds, heroPhotoScale, heroPullDelta, heroShouldFull } from "./artist-hero";
+  import { lowBannerUrl } from "../images";
 
   const ROW = 6; // ARTIST_ALBUM_ROW
   const name = $derived(app.openArtist ?? "");
@@ -192,6 +194,8 @@
       setHeroNoTransition(true);
       applyHeroTransform(heroMaxDelta);
       setHeroNoTransition(false);
+    } else if (!full && !pulling && !heroAnim) {
+      clearHeroTransform();
     }
     const sc = heroEl.closest<HTMLElement>(".main");
     const ro = new ResizeObserver(() => {
@@ -310,6 +314,7 @@
     } };
   }
   const has = $derived(tracks.length > 0);
+  const isOffline = $derived(offline.shown || app.backendState.kind === "offline" || (typeof navigator !== "undefined" && navigator.onLine === false));
   const totalSongs = $derived(Math.max(info?.total_songs ?? 0, tracks.length));
   const fans = $derived(info?.fans && info.fans > 0 ? info.fans : null);
   const compactMeta = $derived.by(() => {
@@ -331,6 +336,8 @@
     aboutOpen = false;
   });
   const shownCount = $derived(Math.min(songsExpanded ? POP_MAX : POP_COLLAPSED, tracks.length));
+  const baseCount = $derived(Math.min(POP_COLLAPSED, tracks.length));
+  const extraTracks = $derived(tracks.slice(POP_COLLAPSED + 1, POP_MAX));
   const hasMoreSongs = $derived(tracks.length > POP_COLLAPSED);
   function measureCut(el: HTMLElement, _text: string | null) {
     let raf = 0;
@@ -344,51 +351,98 @@
     return { update: check, destroy() { cancelAnimationFrame(raf); ro.disconnect(); } };
   }
 
-  // Hero picture: the photo/banner, else the top song's cover (only once the info
-  // is in, so it never flashes before the photo).
-  let coverUrl = $state<string | null>(null);
+  // Hero picture: progressive low -> high banner/photo, else the top song's
+  // cover (only once info is settled). Under Data Saver, only low quality loads.
+  const dataSaver = $derived(Boolean(app.config?.storage?.data_saver));
+  let coverLowUrl = $state<string | null>(null);
+  let coverHighUrl = $state<string | null>(null);
   $effect(() => {
     const first = tracks[0];
-    coverUrl = null;
-    if (!first || info?.banner || info?.photo || infoLoading) return;
+    const ds = dataSaver;
+    coverLowUrl = null;
+    coverHighUrl = null;
+    if (!first || info?.banner || info?.banner_low || info?.photo || info?.photo_low || infoLoading) return;
     let alive = true;
-    backend().cover(first).then((u) => alive && (coverUrl = u));
+    const b = backend();
+    void (b.coverLow ? b.coverLow(first) : b.cover(first)).then((u) => { if (alive) coverLowUrl = u; });
+    if (!ds) {
+      void (b.coverHigh ? b.coverHigh(first) : b.cover(first)).then((u) => { if (alive) coverHighUrl = u; });
+    }
     return () => { alive = false; };
   });
-  const src = $derived(info?.banner ?? info?.photo ?? (!infoLoading ? coverUrl : null));
+  const lowSrc = $derived.by(() => {
+    if (info?.banner_low) return info.banner_low;
+    if (info?.photo_low) return info.photo_low;
+    const raw = info?.banner ?? info?.photo;
+    if (raw) return /^https?:\/\//i.test(raw) ? lowBannerUrl(raw) : raw;
+    return !infoLoading ? coverLowUrl : null;
+  });
+  const highSrc = $derived(dataSaver ? null : (info?.banner ?? info?.photo ?? (!infoLoading ? coverHighUrl : null)));
+  const src = $derived(highSrc ?? lowSrc);
   let loaded = $state<string | null>(null);
+  let loadedArtist = $state("");
   $effect(() => {
-    const s = src;
-    if (!s) {
+    const who = name;
+    if (loadedArtist !== who) {
+      loadedArtist = who;
+      loaded = null;
+    }
+    const low = lowSrc;
+    const high = highSrc;
+    if (!low && !high) {
       loaded = null;
       return;
     }
-    if (app.isImageWarm(s)) {
-      loaded = s;
+    if (high && app.isImageWarm(high)) {
+      loaded = high;
       return;
     }
-    loaded = null;
+    if (low && app.isImageWarm(low) && loaded !== high) {
+      loaded = low;
+    }
     let active = true;
-    const im = new Image();
-    im.onload = () => {
-      if (active) {
-        loaded = s;
-        app.markImageWarm(s);
-      }
-    };
-    im.onerror = () => {
-      if (active) loaded = null;
-    };
-    im.src = s;
+    let lowIm: HTMLImageElement | null = null;
+    let highIm: HTMLImageElement | null = null;
+    let highDone = false;
+
+    if (low && loaded !== high && loaded !== low) {
+      lowIm = new Image();
+      lowIm.decoding = "async";
+      lowIm.onload = () => {
+        if (active && !highDone) {
+          app.markImageWarm(low);
+          loaded = low;
+        }
+      };
+      lowIm.src = low;
+    }
+
+    if (high && high !== loaded) {
+      highIm = new Image();
+      highIm.decoding = "async";
+      const promote = () => {
+        if (!active) return;
+        highDone = true;
+        app.markImageWarm(high);
+        loaded = high;
+      };
+      highIm.onload = () => {
+        if (highIm && typeof highIm.decode === "function") highIm.decode().then(promote, promote);
+        else promote();
+      };
+      highIm.onerror = () => {
+        if (active && !low) loaded = null;
+      };
+      highIm.src = high;
+    }
+
     return () => {
       active = false;
-      im.onload = null;
-      im.onerror = null;
-      im.src = "";
-      loaded = null;
+      if (lowIm) { lowIm.onload = null; lowIm.onerror = null; lowIm.src = ""; }
+      if (highIm) { highIm.onload = null; highIm.onerror = null; highIm.src = ""; }
     };
   });
-  const heroReady = $derived(!!src && loaded === src);
+  const heroReady = $derived(!!loaded && (loaded === highSrc || loaded === lowSrc));
   const stillLoading = $derived(!heroReady && (!!src || infoLoading || loading));
   const heroE = $derived.by(() => {
     if (!heroReady) return 0;
@@ -404,7 +458,7 @@
   });
   // One of this artist's songs is on: the button pauses / resumes it.
   const here = $derived(!!app.player.current && (app.player.current.artist.toLowerCase() === name.toLowerCase() || playingFrom(tracks)));
-  function play() { if (here) app.togglePlay(); else app.play(tracks, 0, name); }
+  function play() { playListTracks(tracks, name, here); }
   function more(e: PointerEvent) {
     e.stopPropagation();
     app.openCtx({ x: e.clientX, y: e.clientY, track: tracks[0] ?? null, artist: name });
@@ -529,7 +583,7 @@
             <div class="hacts">
               {#if has}
                 <span class="pl"><RoundPlay size={48} playing={here && app.playing} loading={here && app.loading} onclick={play} /></span>
-                <HeroIcon name="shuffle" onclick={() => playShuffled(tracks, name)} />
+                <HeroIcon name="shuffle" color={app.player.shuffle ? "var(--accent)" : "rgba(255,255,255,.72)"} pressed={app.player.shuffle} onclick={() => toggleListShuffle(tracks, name, here)} />
                 <HeroIcon name="radio" onclick={() => artistRadio(name)} />
                 <FollowButton {name} />
                 <HeroIcon name="ellipsis-vertical" onpointerdown={more} />
@@ -557,7 +611,7 @@
         {#if has}
           <HeroIcon name="radio" onclick={() => artistRadio(name)} />
           <span class="flex1"></span>
-          <HeroIcon name="shuffle" onclick={() => playShuffled(tracks, name)} />
+          <HeroIcon name="shuffle" color={app.player.shuffle ? "var(--accent)" : "rgba(255,255,255,.72)"} pressed={app.player.shuffle} onclick={() => toggleListShuffle(tracks, name, here)} />
           <RoundPlay size={48} accent playing={here && app.playing} loading={here && app.loading} onclick={play} />
         {/if}
       </div>
@@ -572,36 +626,55 @@
           <SkeletonRows prefix="artist" n={5} />
         {/snippet}
         {#if !has}
-          <EmptyState title={t("artist.empty")} sub={t("artist.empty.sub")} />
+          <EmptyState
+            icon={isOffline ? "wifi-off" : "music-2"}
+            title={isOffline ? t("offline.bar") : t("artist.empty")}
+            sub={isOffline ? t("artist.offline.sub") : t("artist.empty.sub")}
+          >
+            <Button onclick={() => app.retryArtist(name)}>{t("common.retry")}</Button>
+          </EmptyState>
         {:else}
           <div class="pop-list">
             <div class="rows" bind:this={popRowsEl}>
-              {#each tracks.slice(0, shownCount) as _, i (i)}
+              {#each tracks.slice(0, baseCount) as _, i (i)}
                 {#if compact}
                   <PhoneSongRow {tracks} index={i} context={name} number={i + 1} />
                 {:else}
                   <SongRow {tracks} index={i} context={name} selected={app.selectedRow === i} />
                 {/if}
               {/each}
+              {#if hasMoreSongs}
+                <div class="pop-peek" class:expanded={songsExpanded}>
+                  <div class="peek-row" aria-hidden={!songsExpanded} inert={!songsExpanded}>
+                    {#if compact}
+                      <PhoneSongRow {tracks} index={POP_COLLAPSED} context={name} number={POP_COLLAPSED + 1} />
+                    {:else}
+                      <SongRow {tracks} index={POP_COLLAPSED} context={name} selected={songsExpanded && app.selectedRow === POP_COLLAPSED} />
+                    {/if}
+                  </div>
+                  <div class="peek-btn" aria-hidden={songsExpanded} inert={songsExpanded}>
+                    <Button onclick={() => (songsExpanded = true)}>{t("artist.show_more_n")}</Button>
+                  </div>
+                </div>
+                <div class="pop-more" class:open={songsExpanded} aria-hidden={!songsExpanded} inert={!songsExpanded}>
+                  <div class="pop-more-in">
+                    {#each extraTracks as _, j (j)}
+                      {@const idx = POP_COLLAPSED + 1 + j}
+                      <div class="extra-row" style:--i={j}>
+                        {#if compact}
+                          <PhoneSongRow {tracks} index={idx} context={name} number={idx + 1} />
+                        {:else}
+                          <SongRow {tracks} index={idx} context={name} selected={songsExpanded && app.selectedRow === idx} />
+                        {/if}
+                      </div>
+                    {/each}
+                    <div class="all">
+                      <Button onclick={() => (songsExpanded = false)}>{t("artist.show_less")}</Button>
+                    </div>
+                  </div>
+                </div>
+              {/if}
             </div>
-            {#if hasMoreSongs && !songsExpanded}
-              <div class="pop-peek">
-                <div class="peek-row" aria-hidden="true" inert>
-                  {#if compact}
-                    <PhoneSongRow {tracks} index={POP_COLLAPSED} context={name} number={POP_COLLAPSED + 1} />
-                  {:else}
-                    <SongRow {tracks} index={POP_COLLAPSED} context={name} selected={false} />
-                  {/if}
-                </div>
-                <div class="peek-btn">
-                  <Button onclick={() => (songsExpanded = true)}>{t("artist.show_more_n")}</Button>
-                </div>
-              </div>
-            {:else if hasMoreSongs && songsExpanded}
-              <div class="all">
-                <Button onclick={() => (songsExpanded = false)}>{t("artist.show_less")}</Button>
-              </div>
-            {/if}
           </div>
         {/if}
       </SkeletonSwap>
@@ -672,8 +745,8 @@
   .ap { display: flex; flex-direction: column; gap: 22px; padding-bottom: 20px; min-width: 0; }
   .ap:not(.mob) { container: artist / inline-size; }
   .ap.mob { gap: 12px; }
-  .ap-body { display: contents; }
-  .ap.mob .ap-body { position: relative; z-index: 1; display: flex; flex-direction: column; gap: 12px; min-width: 0; transition: transform .38s var(--ease); }
+  .ap-body { display: flex; flex-direction: column; gap: 22px; min-width: 0; }
+  .ap.mob .ap-body { position: relative; z-index: 1; gap: 12px; transition: transform .38s var(--ease); }
   .ap.mob.hero-full .ap-body { pointer-events: none; }
   .ap.mob.hero-pulling .ap-body { transition: none; }
   .ap.mob.hero-pulling .ap-body,
@@ -699,7 +772,6 @@
     top: auto;
     bottom: 0;
     height: var(--hero-full-h);
-    contain: layout style;
     pointer-events: none;
     transition: transform .38s var(--ease);
   }
@@ -725,7 +797,6 @@
     mask-image: linear-gradient(#000 60%, rgba(0,0,0,.84) 68%, rgba(0,0,0,.5) 80%, rgba(0,0,0,.16) 92%, transparent); }
   .pmask.mob {
     border-radius: 0;
-    contain: layout style;
     -webkit-mask-image: linear-gradient(to top, transparent 0px, rgba(0,0,0,.16) 24px, rgba(0,0,0,.5) 58px, rgba(0,0,0,.84) 94px, #000 130px);
     mask-image: linear-gradient(to top, transparent 0px, rgba(0,0,0,.16) 24px, rgba(0,0,0,.5) 58px, rgba(0,0,0,.84) 94px, #000 130px);
   }
@@ -775,15 +846,85 @@
   .pop { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
   .pop-list { display: flex; flex-direction: column; min-width: 0; }
   .rows { display: flex; flex-direction: column; min-width: 0; }
+  @property --peek-top { syntax: "<number>"; inherits: true; initial-value: 0.65; }
+  @property --peek-mid { syntax: "<number>"; inherits: true; initial-value: 0.28; }
+  @property --peek-bot { syntax: "<number>"; inherits: true; initial-value: 0; }
   .pop-peek { position: relative; min-width: 0; }
   .peek-row {
+    --peek-top: 0.65;
+    --peek-mid: 0.28;
+    --peek-bot: 0;
     pointer-events: none;
     user-select: none;
-    -webkit-mask-image: linear-gradient(to bottom, rgba(0, 0, 0, .65) 0%, rgba(0, 0, 0, .28) 48%, transparent 94%);
-    mask-image: linear-gradient(to bottom, rgba(0, 0, 0, .65) 0%, rgba(0, 0, 0, .28) 48%, transparent 94%);
+    -webkit-mask-image: linear-gradient(to bottom, rgba(0, 0, 0, var(--peek-top)) 0%, rgba(0, 0, 0, var(--peek-mid)) 48%, rgba(0, 0, 0, var(--peek-bot)) 94%);
+    mask-image: linear-gradient(to bottom, rgba(0, 0, 0, var(--peek-top)) 0%, rgba(0, 0, 0, var(--peek-mid)) 48%, rgba(0, 0, 0, var(--peek-bot)) 94%);
+    transition: --peek-top .32s var(--ease), --peek-mid .32s var(--ease), --peek-bot .32s var(--ease);
   }
-  .peek-btn { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; }
-  .all { display: flex; align-items: center; justify-content: center; gap: 10px; padding-top: 8px; }
+  .pop-peek.expanded .peek-row {
+    --peek-top: 1;
+    --peek-mid: 1;
+    --peek-bot: 1;
+    pointer-events: auto;
+    user-select: auto;
+  }
+  .peek-btn {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    transition: opacity .22s ease-out .08s, transform .28s var(--ease) .08s;
+  }
+  .pop-peek.expanded .peek-btn {
+    opacity: 0;
+    transform: scale(.92);
+    pointer-events: none;
+    transition: opacity .16s ease-out, transform .2s var(--ease);
+  }
+  .pop-more {
+    display: grid;
+    grid-template-rows: 0fr;
+    opacity: 0;
+    transition: grid-template-rows .34s var(--ease), opacity .24s ease-out;
+  }
+  .pop-more.open {
+    grid-template-rows: 1fr;
+    opacity: 1;
+    transition: grid-template-rows .38s var(--ease), opacity .28s ease-out;
+  }
+  .pop-more-in {
+    overflow: hidden;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+  }
+  .extra-row {
+    min-width: 0;
+    opacity: 0;
+    transform: translateY(-6px);
+    transition: opacity .2s ease-out, transform .26s var(--ease);
+  }
+  .pop-more.open .extra-row {
+    opacity: 1;
+    transform: none;
+    transition: opacity .26s ease-out, transform .34s var(--ease);
+    transition-delay: calc(var(--i, 0) * 32ms);
+  }
+  .all {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    padding: 8px 0 4px;
+    opacity: 0;
+    transform: translateY(-4px);
+    transition: opacity .18s ease-out, transform .22s var(--ease);
+  }
+  .pop-more.open .all {
+    opacity: 1;
+    transform: none;
+    transition: opacity .26s ease-out .1s, transform .32s var(--ease) .1s;
+  }
   .liked { flex: none; width: 300px; display: flex; flex-direction: column; gap: 12px; min-width: 0; }
   .liked.mob { order: -1; width: 100%; }
   .lcard { display: flex; align-items: center; gap: 14px; padding: 10px; border-radius: 8px; background: var(--card); transition: background-color .12s ease-out; width: 100%; min-width: 0; }

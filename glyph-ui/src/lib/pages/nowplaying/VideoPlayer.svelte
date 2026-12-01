@@ -1,7 +1,8 @@
 <script lang="ts">
-  // Custom Glyph video player shared by Desktop Now Playing and Mobile NowPlayingSheet.
-  // Supports progressive MP4, dual-stream HD (video + synced AAC audio), and the
-  // interactive Demo canvas player when `stream.url` starts with `demo://`.
+  // Custom Glyph video player viewport & overlay controls shared by Desktop
+  // Now Playing and Mobile NowPlayingSheet. Actual <video>/<audio> elements
+  // live in the persistent root VideoHost.svelte so playback continues
+  // uninterrupted when minimized or navigating away.
   import { onDestroy } from "svelte";
   import Icon from "../../components/Icon.svelte";
   import ThinBar from "../../components/ThinBar.svelte";
@@ -20,18 +21,9 @@
   } = $props();
 
   let stageEl: HTMLDivElement | undefined = $state();
-  let videoEl: HTMLVideoElement | undefined = $state();
-  let audioEl: HTMLAudioElement | undefined = $state();
+  let slotEl: HTMLDivElement | undefined = $state();
   let canvasEl: HTMLCanvasElement | undefined = $state();
 
-  let playing = $state(false);
-  let buffering = $state(false);
-  let pos = $state(0);
-  let dur = $state(0);
-  let muted = $state(false);
-  let vol = $state(0.85);
-  let mediaError = $state<string | null>(null);
-  let failedUrls = $state<string[]>([]);
   let controlsShown = $state(true);
   let qualityOpen = $state(false);
   let pseudoFullscreen = $state(false);
@@ -39,41 +31,28 @@
 
   let hideTimer = 0;
   let demoRaf = 0;
-  let demoLastTs = 0;
-  let pendingRestore: { pos: number; resume: boolean } | null = null;
-  let resumeOnFallback = false;
-  let lastStreamId = "";
-  let destroyed = false;
-
-  const unregisterController = videoState.registerController({
-    pause: () => pausePlayback(),
-    togglePlay: () => togglePlay(),
-  });
 
   const isFullscreen = $derived(nativeFullscreen || pseudoFullscreen);
-  const qualities = $derived(videoState.stream?.qualities ?? []);
-  const activeQ = $derived.by(() => {
-    const pref = videoState.activeQuality;
-    if (!qualities.length) return pref;
-    if (pref && !failedUrls.includes(pref.url)) return pref;
-    const untried = qualities.filter((q) => !failedUrls.includes(q.url));
-    if (!untried.length) return pref;
-    return untried.find((q) => !q.audio_url) ?? untried[0];
-  });
-  const srcUrl = $derived(activeQ?.url ?? videoState.stream?.url ?? "");
-  const audioUrl = $derived(activeQ?.audio_url ?? videoState.stream?.audio_url ?? null);
-  const isDemo = $derived(srcUrl.startsWith("demo://"));
+  const playing = $derived(videoState.playing);
+  const buffering = $derived(videoState.buffering);
+  const pos = $derived(videoState.position);
+  const dur = $derived(videoState.duration);
+  const muted = $derived(videoState.muted);
+  const vol = $derived(videoState.volume);
+  const mediaError = $derived(videoState.mediaError);
+  const qualities = $derived(videoState.qualities);
+  const activeQ = $derived(videoState.resolvedQuality);
+  const srcUrl = $derived(videoState.srcUrl);
+  const isDemo = $derived(videoState.isDemo);
   const curTrack = $derived(app.player.current);
   const sel = $derived(videoState.selected);
   const frac = $derived(dur > 0 ? Math.min(1, Math.max(0, pos / dur)) : 0);
 
-  // Clear per-stream fallback failures whenever a new video is resolved.
+  // Attach the persistent <video> host into this visible viewport slot while mounted.
   $effect(() => {
-    const id = videoState.stream?.id ?? "";
-    if (id !== lastStreamId) {
-      lastStreamId = id;
-      failedUrls = [];
-    }
+    const s = slotEl;
+    if (!s || isDemo) return;
+    return videoState.attachViewport(s);
   });
 
   function bumpControls() {
@@ -96,109 +75,13 @@
     }
   });
 
-  // Reset player state when switching stream / quality (and once <video> is mounted).
-  let lastStreamKey = "";
+  // Close quality menu when stream changes.
   $effect(() => {
-    const streamId = videoState.stream?.id ?? "";
-    const url = srcUrl;
-    const aUrl = audioUrl;
-    const demo = isDemo;
-    const v = videoEl;
-    const a = audioEl;
-
-    if (!url) {
-      lastStreamKey = "";
-      pendingRestore = null;
-      playing = false;
-      buffering = false;
-      pos = 0;
-      dur = 0;
-      v?.pause();
-      a?.pause();
-      videoState.notifyVideoPaused();
-      return;
-    }
-
-    // Wait until the real <video> element is actually mounted before consuming
-    // the stream transition so metadata & autoplay hooks can never be missed.
-    if (!demo && !v) return;
-
-    const key = `${streamId}|${url}|${aUrl ?? ""}`;
-    if (key === lastStreamKey) return;
-    const sameVideo = !!streamId && lastStreamKey.startsWith(`${streamId}|`);
-    const keepPos = sameVideo ? pos : 0;
-    const shouldResume = sameVideo ? (playing || resumeOnFallback) : true;
-    resumeOnFallback = false;
-    lastStreamKey = key;
-    mediaError = null;
+    void srcUrl;
     qualityOpen = false;
-
-    if (demo) {
-      pendingRestore = null;
-      dur = (videoState.stream?.duration_ms ?? sel?.duration_ms ?? 228_000) / 1000;
-      pos = sameVideo ? keepPos : Math.min(dur * 0.18, 42);
-      buffering = false;
-      playing = shouldResume;
-      if (playing) videoState.notifyVideoPlaying();
-      return;
-    }
-
-    // Real <video> element load & optional quality-switch position restore.
-    pendingRestore = { pos: keepPos, resume: shouldResume };
-    buffering = true;
-    playing = false;
-    if (!sameVideo) {
-      pos = 0;
-      dur = (videoState.stream?.duration_ms ?? sel?.duration_ms ?? 0) / 1000;
-    }
-    if (v) {
-      v.volume = muted ? 0 : vol;
-      v.muted = !!aUrl || muted;
-      if (a) {
-        a.volume = muted ? 0 : vol;
-        a.muted = muted;
-      }
-      if (v.currentSrc === url && v.readyState >= 1) {
-        onVideoLoadedMetadata();
-      } else {
-        v.load();
-        a?.load();
-      }
-    }
   });
 
-  function releaseMedia(el: HTMLMediaElement | undefined) {
-    if (!el) return;
-    el.pause();
-    el.removeAttribute("src");
-    el.load();
-  }
-
-  // Always pause & release detached <video>/<audio> elements when switching between
-  // dual-stream HD and muxed qualities or when entering loading/error states.
-  $effect(() => {
-    const el = videoEl;
-    return () => releaseMedia(el);
-  });
-  $effect(() => {
-    const el = audioEl;
-    return () => releaseMedia(el);
-  });
-
-  // Sync volume & mute to real media elements.
-  $effect(() => {
-    if (isDemo) return;
-    if (audioEl) {
-      audioEl.volume = muted ? 0 : vol;
-      audioEl.muted = muted;
-      if (videoEl) videoEl.muted = true;
-    } else if (videoEl) {
-      videoEl.volume = muted ? 0 : vol;
-      videoEl.muted = muted;
-    }
-  });
-
-  // Demo cinema renderer loop.
+  // Demo cinema renderer loop (time itself advances in VideoHost).
   $effect(() => {
     if (!isDemo || !canvasEl) {
       cancelAnimationFrame(demoRaf);
@@ -209,19 +92,9 @@
     if (!ctx) return;
 
     let running = true;
-    demoLastTs = performance.now();
-
-    const draw = (now: number) => {
+    const draw = () => {
       if (!running) return;
-      const dt = Math.min(0.1, (now - demoLastTs) / 1000);
-      demoLastTs = now;
-      if (playing && dur > 0) {
-        pos += dt;
-        if (pos >= dur) {
-          pos = 0;
-        }
-      }
-      renderDemoFrame(ctx, canvas.width, canvas.height, pos, dur);
+      renderDemoFrame(ctx, canvas.width, canvas.height, videoState.position, videoState.duration);
       demoRaf = requestAnimationFrame(draw);
     };
     demoRaf = requestAnimationFrame(draw);
@@ -384,170 +257,19 @@
     }
   }
 
-  function onVideoLoadedMetadata() {
-    if (destroyed) return;
-    const v = videoEl;
-    if (!v || isDemo) return;
-    // Reject streams without a video track (e.g., audio-only MP4 returned by an outdated server).
-    if (v.videoWidth === 0 && v.videoHeight === 0) {
-      onVideoError();
-      return;
-    }
-    dur = Number.isFinite(v.duration) && v.duration > 0 ? v.duration : (videoState.stream?.duration_ms ?? sel?.duration_ms ?? 0) / 1000;
-    const restore = pendingRestore;
-    pendingRestore = null;
-    if (restore && restore.pos > 0 && restore.pos < dur) {
-      v.currentTime = restore.pos;
-      if (audioEl && audioUrl) audioEl.currentTime = restore.pos;
-    }
-    buffering = false;
-    if (restore?.resume) {
-      void startPlayback();
-    }
-  }
-
-  function onVideoCanPlay() {
-    if (destroyed) return;
-    const v = videoEl;
-    if (!v || isDemo) return;
-    if (v.videoWidth === 0 && v.videoHeight === 0) return;
-    if (Number.isFinite(v.duration) && v.duration > 0) dur = v.duration;
-    buffering = false;
-  }
-
-  async function startPlayback() {
-    if (destroyed) return;
-    if (isDemo) {
-      playing = true;
-      videoState.notifyVideoPlaying();
-      bumpControls();
-      return;
-    }
-    const v = videoEl;
-    if (!v) return;
-    mediaError = null;
-    try {
-      await v.play();
-      if (destroyed) {
-        v.pause();
-        return;
-      }
-      if (audioEl && audioUrl) {
-        audioEl.currentTime = v.currentTime;
-        try {
-          await audioEl.play();
-        } catch {
-          // Browser autoplay policy blocked unmuted audio: pause video cleanly
-          // so one click starts both video and audio together instead of silent video.
-          v.pause();
-          playing = false;
-          videoState.notifyVideoPaused();
-          return;
-        }
-      }
-      if (destroyed) {
-        v.pause();
-        audioEl?.pause();
-        return;
-      }
-      playing = true;
-      videoState.notifyVideoPlaying();
-      bumpControls();
-    } catch {
-      playing = false;
-      videoState.notifyVideoPaused();
-    }
-  }
-
-  function pausePlayback() {
-    playing = false;
-    videoState.notifyVideoPaused();
-    if (!isDemo) {
-      videoEl?.pause();
-      audioEl?.pause();
-    }
-  }
-
   function togglePlay() {
-    if (playing) pausePlayback();
-    else void startPlayback();
+    videoState.togglePlay();
+    bumpControls();
   }
 
   function seekTo(fraction: number) {
     if (!dur) return;
-    const target = Math.max(0, Math.min(dur, fraction * dur));
-    pos = target;
-    if (!isDemo && videoEl) {
-      videoEl.currentTime = target;
-      if (audioEl && audioUrl) audioEl.currentTime = target;
-    }
+    videoState.seek(fraction * dur);
     bumpControls();
   }
 
-  function onVideoTimeUpdate() {
-    if (destroyed) return;
-    const v = videoEl;
-    if (!v || isDemo) return;
-    pos = v.currentTime || 0;
-    if (Number.isFinite(v.duration) && v.duration > 0) dur = v.duration;
-    // Keep adaptive HD audio stream tightly locked to video clock.
-    if (audioEl && audioUrl && !v.paused) {
-      if (Math.abs(audioEl.currentTime - v.currentTime) > 0.22) {
-        audioEl.currentTime = v.currentTime;
-      }
-      if (audioEl.paused && audioEl.readyState >= 2) {
-        void audioEl.play().catch(() => {});
-      }
-    }
-  }
-
-  function onVideoWaiting() {
-    if (destroyed) return;
-    buffering = true;
-    if (audioEl && audioUrl) audioEl.pause();
-  }
-
-  function onVideoPlaying() {
-    if (destroyed) return;
-    buffering = false;
-    playing = true;
-    videoState.notifyVideoPlaying();
-    if (audioEl && audioUrl && audioEl.paused) {
-      audioEl.currentTime = videoEl?.currentTime ?? 0;
-      void audioEl.play().catch(() => {});
-    }
-  }
-
-  function onAudioError() {
-    if (destroyed || !audioEl?.isConnected || !audioUrl || isDemo) return;
-    onVideoError();
-  }
-
-  function onVideoError() {
-    if (destroyed || !videoEl?.isConnected) return;
-    const wantsResume = playing || !!pendingRestore?.resume;
-    buffering = false;
-    playing = false;
-    pendingRestore = null;
-    videoEl?.pause();
-    audioEl?.pause();
-    videoState.notifyVideoPaused();
-    // Mark current quality URL as failed for this stream and try the next untried quality.
-    if (srcUrl && !failedUrls.includes(srcUrl)) {
-      const nextFailed = [...failedUrls, srcUrl];
-      if (qualities.some((q) => !nextFailed.includes(q.url))) {
-        resumeOnFallback = wantsResume;
-        failedUrls = nextFailed;
-        return;
-      }
-      failedUrls = nextFailed;
-    }
-    mediaError = t("video.error.sub");
-  }
-
   function pickQuality(label: string) {
-    failedUrls = [];
-    videoState.quality = label;
+    videoState.pickQuality(label);
     qualityOpen = false;
   }
 
@@ -581,19 +303,12 @@
   }
 
   function retry() {
-    mediaError = null;
-    failedUrls = [];
-    lastStreamKey = "";
-    if (sel) void videoState.resolve(sel);
+    videoState.retry();
   }
 
   onDestroy(() => {
-    destroyed = true;
-    unregisterController();
     clearTimeout(hideTimer);
     cancelAnimationFrame(demoRaf);
-    releaseMedia(videoEl);
-    releaseMedia(audioEl);
   });
 </script>
 
@@ -641,27 +356,13 @@
         onclick={() => (compact ? (controlsShown = !controlsShown) : togglePlay())}
       ></canvas>
     {:else}
-      <!-- svelte-ignore a11y_media_has_caption -->
-      <video
-        class="media"
-        bind:this={videoEl}
-        src={srcUrl}
-        muted={!!audioUrl || muted}
-        playsinline
-        preload="auto"
-        onloadedmetadata={onVideoLoadedMetadata}
-        oncanplay={onVideoCanPlay}
-        ontimeupdate={onVideoTimeUpdate}
-        onwaiting={onVideoWaiting}
-        onplaying={onVideoPlaying}
-        onpause={() => { if (destroyed || !videoEl?.isConnected) return; playing = false; audioEl?.pause(); videoState.notifyVideoPaused(); }}
-        onended={() => { if (destroyed || !videoEl?.isConnected) return; playing = false; audioEl?.pause(); videoState.notifyVideoPaused(); }}
-        onerror={onVideoError}
+      <div
+        class="media-slot"
+        bind:this={slotEl}
         onclick={() => (compact ? (controlsShown = !controlsShown) : togglePlay())}
-      ></video>
-      {#if audioUrl}
-        <audio bind:this={audioEl} src={audioUrl} preload="auto" onerror={onAudioError}></audio>
-      {/if}
+        onkeydown={() => {}}
+        role="presentation"
+      ></div>
     {/if}
 
     {#if buffering}
@@ -726,12 +427,12 @@
           </div>
 
           <div class="ctrl-r">
-            <button type="button" class="cbtn" aria-label="Mute" onclick={() => (muted = !muted)}>
+            <button type="button" class="cbtn" aria-label="Mute" onclick={() => (videoState.muted = !videoState.muted)}>
               <Icon name={muted || vol <= 0.01 ? "volume-x" : "volume-2"} size={15} color="#fff" />
             </button>
             {#if !compact}
               <div class="vol-bar">
-                <ThinBar width={74} value={muted ? 0 : vol} onpick={(f) => { vol = f; muted = f <= 0.01; }} />
+                <ThinBar width={74} value={muted ? 0 : vol} onpick={(f) => { videoState.volume = f; videoState.muted = f <= 0.01; }} />
               </div>
             {/if}
 
@@ -826,12 +527,14 @@
   }
   .stage.idle { cursor: none; }
 
-  .media {
+  .media, .media-slot {
     width: 100%;
     height: 100%;
-    object-fit: contain;
     display: block;
     background: #050506;
+  }
+  .media {
+    object-fit: contain;
   }
 
   .center-state {

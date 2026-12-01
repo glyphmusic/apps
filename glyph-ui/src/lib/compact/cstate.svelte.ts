@@ -6,6 +6,9 @@ import { pwa } from "../pwa.svelte";
 import { cornerK } from "../corners";
 import { cancelWarning, closeDetail, pl } from "../settings/plugins-state.svelte";
 import { back as migrateBack, mg } from "../settings/migrate-state.svelte";
+import { ac } from "../settings/account-state.svelte";
+import { statsState } from "../pages/stats/stats.svelte";
+import { admin } from "../admin/admin.svelte";
 import { offline } from "../offline.svelte";
 
 // Phone layout state (compact.rs / compact/now_playing.rs): Now Playing is a
@@ -22,10 +25,7 @@ export const phone = $state({
   /** Height of the bottom stack (mini player + tabs), for bars that sit above it. */
   bottomH: 120,
   lyricsOpen: false,
-  videoMode: false,
   videoPickerOpen: false,
-  /** Now Playing was closed while showing the video: open it on the video again. */
-  videoResume: false,
   drawerOpen: false,
   settingsInPage: false,
   settingsSub: 0,
@@ -410,6 +410,7 @@ export function installCompactLongPress(holdMs = 360): () => void {
  */
 export function settingsBack() {
   const inPage = phone.settingsInPage;
+  if (inPage && app.settingsPage === "account" && ac.inApp) { ac.inApp = false; ac.login = { kind: "idle" }; return; }
   if (inPage && app.settingsPage === "plugins" && pl.confirm) { cancelWarning(); return; }
   if (inPage && app.settingsPage === "plugins" && pl.detail && phone.settingsSub < 2) { closeDetail(); return; }
   if (inPage && app.settingsPage === "migrate" && mg.step !== "pick" && mg.step !== "running") { migrateBack(); return; }
@@ -434,12 +435,15 @@ export function installAndroidBack() {
     if (offline.sheetOpen) { offline.sheetOpen = false; return true; }
     if (phone.drawerOpen) { phone.drawerOpen = false; return true; }
     if (phone.lyricsOpen) { phone.lyricsOpen = false; return true; }
+    if (phone.videoPickerOpen) { phone.videoPickerOpen = false; return true; }
     if (app.settingsOpen) { settingsBack(); return true; }
     if (app.showQueue) { app.showQueue = false; return true; }
     if (app.showDevices) { app.showDevices = false; return true; }
     if (phone.npOpen) { phone.npOpen = false; return true; }
     if (app.view === "library" && phone.libSearch) { phone.libSearch = false; phone.libQuery = ""; return true; }
     if (app.view === "library" && app.libraryFolder) { app.libraryFolder = null; return true; }
+    if (app.view === "stats" && statsState.recap) { statsState.recap = null; return true; }
+    if (app.view === "server" && admin.sub) { admin.sub = ""; return true; }
     if (app.history.length > 0) { app.back(); return true; }
     if (app.view !== "home") { app.navigate("home"); return true; }
     return false;

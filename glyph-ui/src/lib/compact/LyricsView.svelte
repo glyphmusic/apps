@@ -3,24 +3,31 @@
   // header (chevron, title / artist), the synced lyrics following the song
   // (tap a line to jump there), seek and transport at the bottom. Pull down
   // to close.
+  import { fade } from "svelte/transition";
   import ThinBar from "../components/ThinBar.svelte";
   import IconButton from "../components/IconButton.svelte";
   import PlayGlyph from "../components/PlayGlyph.svelte";
   import Skeleton from "../components/Skeleton.svelte";
   import IconAction from "./IconAction.svelte";
+  import LyricsOptions from "../pages/nowplaying/LyricsOptions.svelte";
+  import { syncKey } from "../pages/nowplaying/lyrics-state.svelte";
   import { app } from "../state.svelte";
   import { t } from "../i18n.svelte";
   import { fmtTime } from "../fmt";
   import { accentTile, themeColors } from "../theme";
-  import { fadeEdges } from "../ui.svelte";
+  import { eatTap, fadeEdges } from "../ui.svelte";
   import { cornerPx } from "../corners";
   import { phone, drag, sheetIn, sheetOut, shouldClose } from "./cstate.svelte";
   let pull = $state(0);
+  let optsOpen = $state(false);
+  let optsPull = $state(0);
   let box: HTMLDivElement | undefined = $state();
   let userScroll = 0;
   const cur = $derived(app.player.current!);
   const ly = $derived(app.lyrics.lyrics);
   const dur = $derived(app.player.duration ?? 0);
+  $effect(() => { void app.lyrics.key; syncKey(); optsOpen = false; optsPull = 0; });
+  $effect(() => { if (!ly || app.lyrics.loading) { optsOpen = false; optsPull = 0; } });
   const active = $derived.by(() => {
     if (!ly?.synced) return -1;
     const ms = app.position * 1000 + (ly.offset_ms ?? 0);
@@ -34,17 +41,62 @@
     const el = box.children[i] as HTMLElement | undefined;
     el?.scrollIntoView({ block: "center", behavior: "smooth" });
   });
-  const close = () => (phone.lyricsOpen = false);
+  const closeOpts = () => { optsOpen = false; optsPull = 0; };
+  const close = () => { closeOpts(); phone.lyricsOpen = false; };
+  function onKey(e: KeyboardEvent) {
+    if (optsOpen && e.key === "Escape") { e.stopPropagation(); closeOpts(); }
+  }
 </script>
+
+<svelte:window onkeydown={onKey} />
 
 <div class="lv" style:background={accentTile(0.24, 0.5, themeColors(app.config.visuals.theme).accent)} style:transform="translateY({pull}px)" style:border-radius={pull > 0 ? `${cornerPx(Math.min(22, 10 + pull * 0.3))} ${cornerPx(Math.min(22, 10 + pull * 0.3))} 0 0` : undefined} class:settle={pull === 0}
   in:sheetIn|global={{ duration: 360 }} out:sheetOut|global={{ duration: 230, radius: true }}
   onoutrostart={(e) => ((e.currentTarget as HTMLElement).style.pointerEvents = "none")}>
-  <div class="hd" use:drag={{ axis: "y", move: (_, dy) => (pull = Math.max(0, dy)), end: (_, dy, _vx, vy) => { if (shouldClose(dy, vy)) { close(); return; } pull = 0; } }}>
+  <div class="hd" use:drag={{ axis: "y", move: (_, dy) => { if (!optsOpen) pull = Math.max(0, dy); }, end: (_, dy, _vx, vy) => { if (optsOpen) { pull = 0; return; } if (shouldClose(dy, vy)) { close(); return; } pull = 0; } }}>
     <IconAction name="chevron-down" onclick={close} />
     <div class="c"><b class="trunc">{cur.title}</b><span class="trunc">{cur.artist}</span></div>
-    <span class="sp"></span>
+    {#if ly && !app.lyrics.loading}
+      <span class="opt-btn" class:on={optsOpen} data-no-sheet-drag>
+        <IconAction name="sliders-horizontal" label={t("lyrics.source")} onclick={(e) => { e.stopPropagation(); if (optsOpen) closeOpts(); else { optsPull = 0; optsOpen = true; } }} />
+      </span>
+    {:else}
+      <span class="sp"></span>
+    {/if}
   </div>
+  {#if optsOpen && ly && !app.lyrics.loading}
+    <div
+      class="bs-dim"
+      transition:fade|global={{ duration: 180 }}
+      onoutrostart={(e) => ((e.currentTarget as HTMLElement).style.pointerEvents = "none")}
+      onpointerdown={(e) => { e.stopPropagation(); eatTap(); closeOpts(); }}
+      role="presentation"
+    >
+      <div
+        class="bs-panel"
+        style:transform="translateY({optsPull}px)"
+        class:settle={optsPull === 0}
+        in:sheetIn|global={{ duration: 320 }}
+        out:sheetOut|global={{ duration: 200 }}
+        onpointerdown={(e) => e.stopPropagation()}
+        role="dialog"
+        tabindex="-1"
+        data-no-sheet-drag
+      >
+        <div
+          class="bs-grab"
+          use:drag={{
+            axis: "y",
+            move: (_, dy) => (optsPull = Math.max(0, dy)),
+            end: (_, dy, _vx, vy) => { if (shouldClose(dy, vy)) { closeOpts(); return; } optsPull = 0; },
+          }}
+        >
+          <span class="hdl"></span>
+        </div>
+        <LyricsOptions l={ly} sheet />
+      </div>
+    </div>
+  {/if}
   <div class="scroll lines" bind:this={box} use:fadeEdges={{ top: 32, bottom: 32 }} onwheel={() => (userScroll = performance.now())} ontouchmove={() => (userScroll = performance.now())} role="presentation">
     {#if app.lyrics.loading}
       {#each [0.62, 0.48, 0.7, 0.4, 0.56, 0.66, 0.44] as w}<div class="sk"><Skeleton w="{w * 100}%" h={24} radius={6} /></div>{/each}
@@ -75,6 +127,13 @@
   .c b { max-width: 100%; font-size: calc(14px * var(--k)); color: #fff; }
   .c span { max-width: 100%; font-size: calc(12.5px * var(--k)); color: rgba(255, 255, 255, .7); }
   .sp { width: 40px; flex: none; }
+  .opt-btn { flex: none; border-radius: 10px; transition: background-color .14s ease-out; }
+  .opt-btn.on { background: rgba(255, 255, 255, .14); }
+  .bs-dim { position: fixed; inset: 0; z-index: 60; background: rgba(0, 0, 0, .55); }
+  .bs-panel { position: absolute; left: 0; right: 0; bottom: 0; border-radius: 16px 16px 0 0; background: hsl(0 0% 8%); padding-bottom: max(12px, var(--safe-bottom, env(safe-area-inset-bottom))); display: flex; flex-direction: column; overflow: hidden; }
+  .bs-panel.settle { transition: transform .24s var(--ease); }
+  .bs-grab { flex: none; touch-action: none; padding: 10px 0 6px; display: flex; justify-content: center; }
+  .hdl { display: block; width: 36px; height: 4px; border-radius: 2px; background: rgba(255, 255, 255, .25); }
   .lines { flex: 1; min-height: 0; padding: 12px 20px 40vh; display: flex; flex-direction: column; gap: 14px; }
   .l { font-size: calc(24px * var(--k)); line-height: 1.25; font-weight: 700; color: rgba(255, 255, 255, .45); text-align: left; transition: color .3s; }
   .l.past { color: rgba(255, 255, 255, .7); }

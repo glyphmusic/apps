@@ -7,6 +7,7 @@ import { backend } from "../../api/backend";
 import { listId, primaryArtist, splitArtists, trackKey, type ArtistPage, type Library, type ListKey, type Playlist, type Track } from "../../api/types";
 import { t, tf } from "../../i18n.svelte";
 import { pickSquarePicture } from "../../picture";
+import { listShuffleAction } from "./shuffle-action";
 
 export type PlaylistX = Playlist;
 export type LibraryX = Library;
@@ -90,9 +91,24 @@ export function playShuffled(tracks: Track[], context?: string) {
   if (!ok.length) return;
   const l = app.view === "list" ? app.openList : null;
   const fromList = l && l.kind === "album" ? { ...l, tracks: [] } : l;
+  app.player = { ...app.player, shuffle: true };
   backend().call("set_playing_from", { list: fromList });
   const from = { list: fromList, artist: app.view === "artist" ? app.openArtist : null, search: app.view === "search" };
   return backend().call("play_shuffled", { tracks: ok, context: context ?? null, from });
+}
+/** Shuffle button beside Play: toggles shuffle when active or playing here, else starts shuffled. */
+export function toggleListShuffle(tracks: Track[], context: string | undefined, here: boolean) {
+  const action = listShuffleAction(here, app.player.shuffle);
+  if (action === "turn_off") return app.setShuffle(false);
+  if (action === "turn_on") return app.setShuffle(true);
+  return playShuffled(tracks, context);
+}
+/** Play button beside Shuffle: pauses/resumes when here, otherwise respects current shuffle mode. */
+export function playListTracks(tracks: Track[], context: string | undefined, here: boolean) {
+  if (here) return app.togglePlay();
+  if (app.player.shuffle) return playShuffled(tracks, context);
+  const i = tracks.findIndex((x) => app.allowed(x));
+  if (i >= 0) return app.play(tracks, i, context);
 }
 /** menus.rs queue_all. */
 export function queueAll(tracks: Track[]) {

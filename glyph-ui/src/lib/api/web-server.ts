@@ -27,6 +27,7 @@ export interface ServerArtistRelease {
   id: string;
   title: string;
   cover_url?: string | null;
+  cover_low_url?: string | null;
   released?: string | null;
   record_type?: string | null;
   tracks?: number | null;
@@ -36,7 +37,9 @@ export interface ServerArtistResponse {
   bio?: string | null;
   url?: string | null;
   photo?: string | null;
+  photo_low?: string | null;
   banner?: string | null;
+  banner_low?: string | null;
   fans?: number | null;
   glyph_fans?: number | null;
   verified?: boolean;
@@ -237,15 +240,22 @@ export class ApiError extends Error {
 }
 
 let optionalAuth: (() => string | undefined) | null = null;
+let dataSaverHeader = false;
 
 /** Registers a provider for the signed-in access token on public/member endpoints. */
 export function setOptionalAuth(fn: (() => string | undefined) | null) {
   optionalAuth = fn;
 }
 
+/** Tells the server whether Data Saver is enabled (returns low-res image URLs only). */
+export function setServerDataSaver(on: boolean) {
+  dataSaverHeader = on;
+}
+
 function headers(json = false, token?: string): HeadersInit {
   const h: Record<string, string> = { "x-glyph-install-id": installId(), accept: "application/json" };
   if (APP_VERSION) h["x-glyph-app-version"] = APP_VERSION;
+  if (dataSaverHeader) h["x-glyph-data-saver"] = "1";
   if (json) h["content-type"] = "application/json";
   if (token) h.authorization = `Bearer ${token}`;
   return h;
@@ -393,7 +403,7 @@ export const server = {
   },
 
   cover: (track: Track) =>
-    sendJson<{ url?: string | null; album?: string | null }>("POST", "/v1/cover", wireTrack(track)),
+    sendJson<{ url?: string | null; low_url?: string | null; album?: string | null }>("POST", "/v1/cover", wireTrack(track)),
 
   async lyrics(t: Track): Promise<LyricsResponse | null> {
     try {
@@ -608,14 +618,19 @@ export const server = {
     sendJson<McpApproval>("POST", "/v1/mcp/oauth/claim", { id }, token),
 
   mcpAccess: (token: string) =>
-    getJson<{ access: Record<string, "none" | "read" | "write"> | null }>("/v1/mcp/access", {}, undefined, token),
+    getJson<{ access: Record<string, "none" | "read" | "write"> | null; enabled?: boolean | null; updated_at?: number | null }>("/v1/mcp/access", {}, undefined, token),
 
-  // Only the areas named change (the web player has no plugins area).
-  mcpSetAccess: (token: string, access: Record<string, "none" | "read" | "write">) =>
-    sendJson<{ access: Record<string, "none" | "read" | "write"> | null }>("PUT", "/v1/mcp/access", access, token),
+  // Only the areas named change (the web player has no plugins area), plus optional `enabled`.
+  mcpSetAccess: (token: string, body: Record<string, "none" | "read" | "write" | boolean>) =>
+    sendJson<{ access: Record<string, "none" | "read" | "write"> | null; enabled?: boolean | null; updated_at?: number | null }>("PUT", "/v1/mcp/access", body, token),
 
-  mcpPull: (token: string, signal?: AbortSignal) =>
-    getJson<McpPullResponse>("/v1/mcp/pull", {}, signal, token),
+  mcpPull: (token: string, signal?: AbortSignal, seen?: string[]) =>
+    getJson<McpPullResponse>(
+      "/v1/mcp/pull",
+      { platform: "web", plugins: "0", ...(seen?.length ? { seen: seen.join(",") } : {}) },
+      signal,
+      token,
+    ),
 
   mcpApprove: (token: string, req: { id: string; allow: boolean }) =>
     sendJson<void>("POST", "/v1/mcp/approve", req, token),

@@ -76,9 +76,15 @@ function run(id: string, focusSearch: () => void) {
     case "seek_forward": return app.seekRelative(5);
     case "prev": return app.previous();
     case "next": return app.next();
-    case "volume_up": return app.setVolume(Math.min(1, app.volume + 0.05));
-    case "volume_down": return app.setVolume(Math.max(0, app.volume - 0.05));
-    case "mute": return app.toggleMute();
+    case "volume_up":
+      if (app.videoMode) { videoState.volume = Math.min(1, videoState.volume + 0.05); videoState.muted = false; return; }
+      return app.setVolume(Math.min(1, app.volume + 0.05));
+    case "volume_down":
+      if (app.videoMode) { videoState.volume = Math.max(0, videoState.volume - 0.05); videoState.muted = videoState.volume <= 0.01; return; }
+      return app.setVolume(Math.max(0, app.volume - 0.05));
+    case "mute":
+      if (app.videoMode) { videoState.muted = !videoState.muted; return; }
+      return app.toggleMute();
     case "like": return app.player.current && app.toggleLike(app.player.current);
     case "shuffle": return app.toggleShuffle();
     case "repeat": return app.cycleRepeat();
@@ -92,7 +98,7 @@ function run(id: string, focusSearch: () => void) {
     case "loop_clear": return app.setLoop(null, null);
     case "search": if (app.view !== "search") app.navigate("search"); return focusSearch();
     case "lyrics": if (app.view !== "now_playing") app.navigate("now_playing"); else app.showLyrics = !app.showLyrics; return;
-    case "zen": app.zen = !app.zen; if (app.zen && app.view !== "now_playing") app.navigate("now_playing"); return;
+    case "zen": app.zen = !app.zen; if (app.zen) { app.videoMode = false; if (app.view !== "now_playing") app.navigate("now_playing"); } return;
     case "queue": app.showQueue = !app.showQueue; if (app.showQueue) app.showDevices = false; return;
     case "settings": return app.navigate("settings");
     case "plugins": return app.openSettings("plugins");
