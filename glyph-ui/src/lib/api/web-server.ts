@@ -8,6 +8,7 @@ import type { ArtistMetaItem, ProviderId, Track } from "./types";
 import type { SyncItem } from "./web-e2e";
 import type { McpSession } from "../settings/types";
 import { installId } from "./web-store";
+import { errorCodeFromApi } from "../errors";
 
 const BASE = String(import.meta.env.VITE_GLYPH_SERVER ?? "").replace(/\/+$/, "");
 const APP_VERSION = String(import.meta.env.VITE_GLYPH_VERSION ?? "").trim();
@@ -28,6 +29,7 @@ export interface ServerArtistRelease {
   title: string;
   cover_url?: string | null;
   cover_low_url?: string | null;
+  cover_medium_url?: string | null;
   released?: string | null;
   record_type?: string | null;
   tracks?: number | null;
@@ -38,8 +40,10 @@ export interface ServerArtistResponse {
   url?: string | null;
   photo?: string | null;
   photo_low?: string | null;
+  photo_medium?: string | null;
   banner?: string | null;
   banner_low?: string | null;
+  banner_medium?: string | null;
   fans?: number | null;
   glyph_fans?: number | null;
   verified?: boolean;
@@ -232,10 +236,20 @@ export interface McpPullResponse {
   approvals: McpApproval[];
 }
 
-/** An API error: the message starts with the server's code (`rate_limited: ...`). */
+/** An API error: the message starts with the server's code (`rate_limited: ...`)
+ *  and carries the canonical `GX-AREA-NNN` code in `errorCode`. */
 export class ApiError extends Error {
-  constructor(readonly status: number, readonly code: string, message: string, readonly retryAfter?: number) {
-    super(`${code}: ${message}`);
+  readonly errorCode: string;
+  constructor(
+    readonly status: number,
+    readonly code: string,
+    message: string,
+    readonly retryAfter?: number,
+    explicitErrorCode?: string,
+  ) {
+    const gx = errorCodeFromApi(status, code, explicitErrorCode);
+    super(`${code}: ${message} (${gx})`);
+    this.errorCode = gx;
   }
 }
 
@@ -262,14 +276,16 @@ function headers(json = false, token?: string): HeadersInit {
 }
 
 async function fail(r: Response): Promise<never> {
-  let code = "http_" + r.status, message = r.statusText || "request failed", retry: number | undefined;
+  let code = "http_" + r.status, message = r.statusText || "request failed", retry: number | undefined, explicitGx: string | undefined;
   try {
     const e = await r.json();
     if (e?.code) code = String(e.code);
+    if (e?.error_code) explicitGx = String(e.error_code);
     if (e?.message) message = String(e.message);
+    else if (e?.error && typeof e.error === "string") message = e.error;
     if (typeof e?.retry_after_s === "number") retry = e.retry_after_s;
   } catch { /* not JSON */ }
-  throw new ApiError(r.status, code, message, retry);
+  throw new ApiError(r.status, code, message, retry, explicitGx);
 }
 
 async function getJson<T>(
@@ -403,7 +419,7 @@ export const server = {
   },
 
   cover: (track: Track) =>
-    sendJson<{ url?: string | null; low_url?: string | null; album?: string | null }>("POST", "/v1/cover", wireTrack(track)),
+    sendJson<{ url?: string | null; low_url?: string | null; medium_url?: string | null; album?: string | null }>("POST", "/v1/cover", wireTrack(track)),
 
   async lyrics(t: Track): Promise<LyricsResponse | null> {
     try {

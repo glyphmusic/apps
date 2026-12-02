@@ -133,7 +133,7 @@ fn handle(stream: TcpStream, token: &str, calls: &flume::Sender<McpRequest>) -> 
     if let Some(origin) = header("origin") {
         let host = origin.split("://").nth(1).unwrap_or("").split([':', '/']).next().unwrap_or("");
         if !matches!(host, "localhost" | "127.0.0.1" | "[::1]") {
-            return respond(&stream, "403 Forbidden", b"{\"error\":\"origin not allowed\"}", "application/json");
+            return respond(&stream, "403 Forbidden", b"{\"error\":\"origin not allowed\",\"code\":\"GX-MCP-001\"}", "application/json");
         }
     }
     if path.split('?').next() != Some("/mcp") {
@@ -141,7 +141,7 @@ fn handle(stream: TcpStream, token: &str, calls: &flume::Sender<McpRequest>) -> 
     }
     let auth = header("authorization").and_then(|a| a.strip_prefix("Bearer ").or_else(|| a.strip_prefix("bearer "))).unwrap_or("");
     if !same(auth.trim(), token) {
-        return respond(&stream, "401 Unauthorized", b"{\"error\":\"missing or wrong bearer token\"}", "application/json");
+        return respond(&stream, "401 Unauthorized", b"{\"error\":\"missing or wrong bearer token\",\"code\":\"GX-MCP-002\"}", "application/json");
     }
     if method != "POST" {
         // No server-initiated event stream: answers come with each POST.

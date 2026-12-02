@@ -2148,7 +2148,7 @@ checksum = "e4eba85ea1d0a966a983acd07deee566e67395d2d96b6fb39e62b5a833f1eb0b"
 
 [[package]]
 name = "glyph-android"
-version = "0.15.0"
+version = "0.15.1"
 dependencies = [
  "android_logger",
  "anyhow",
@@ -2157,6 +2157,7 @@ dependencies = [
  "glyph-app",
  "glyph-audio",
  "glyph-core",
+ "glyph-errors",
  "glyph-protocol",
  "jni 0.22.4",
  "log",
@@ -2170,13 +2171,14 @@ dependencies = [
 
 [[package]]
 name = "glyph-app"
-version = "0.15.0"
+version = "0.15.1"
 dependencies = [
  "anyhow",
  "flume",
  "futures",
  "glyph-audio",
  "glyph-core",
+ "glyph-errors",
  "glyph-protocol",
  "if-addrs",
  "image",
@@ -2193,11 +2195,12 @@ dependencies = [
 
 [[package]]
 name = "glyph-audio"
-version = "0.15.0"
+version = "0.15.1"
 dependencies = [
  "anyhow",
  "cpal",
  "flume",
+ "glyph-errors",
  "glyph-protocol",
  "raw-window-handle",
  "reqwest 0.12.28",
@@ -2217,7 +2220,7 @@ dependencies = [
 
 [[package]]
 name = "glyph-core"
-version = "0.15.0"
+version = "0.15.1"
 dependencies = [
  "anyhow",
  "argon2",
@@ -2229,6 +2232,7 @@ dependencies = [
  "flate2",
  "flume",
  "futures",
+ "glyph-errors",
  "glyph-protocol",
  "hkdf",
  "hmac",
@@ -2264,8 +2268,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "glyph-errors"
+version = "0.15.1"
+dependencies = [
+ "reqwest 0.12.28",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "glyph-protocol"
-version = "0.15.0"
+version = "0.15.1"
 dependencies = [
  "minisign-verify",
  "serde",
@@ -2274,13 +2287,14 @@ dependencies = [
 
 [[package]]
 name = "glyph-tauri"
-version = "0.15.0"
+version = "0.15.1"
 dependencies = [
  "anyhow",
  "flume",
  "glyph-app",
  "glyph-audio",
  "glyph-core",
+ "glyph-errors",
  "glyph-protocol",
  "objc2",
  "objc2-app-kit",

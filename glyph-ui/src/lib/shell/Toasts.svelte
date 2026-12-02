@@ -4,6 +4,7 @@
   // deck (each 30 px narrower, fainter); hovering fans them out. Fade in
   // 200 ms, lift 8 px while fading out; swipe up or sideways / click to dismiss.
   import Icon from "../components/Icon.svelte";
+  import ErrorCode from "../components/ErrorCode.svelte";
   import { app } from "../state.svelte";
   import { t } from "../i18n.svelte";
   const H = 40, GAP = 8, PEEK = 9, SHRINK = 30, DECK = 3;
@@ -35,7 +36,7 @@
 
     const down = (e: PointerEvent) => {
       if (e.pointerType === "mouse" && e.button !== 0) return;
-      if ((e.target as HTMLElement | null)?.closest(".undo")) return;
+      if ((e.target as HTMLElement | null)?.closest(".undo, .gx-code, .gx-help")) return;
       suppressClick = 0;
       const now = performance.now();
       start = { x: e.clientX, y: e.clientY, pid: e.pointerId, lx: e.clientX, ly: e.clientY, lt: now, vx: 0, vy: 0 };
@@ -227,6 +228,9 @@
             {#if x.sub}<i>·</i><em>{x.sub}</em>{/if}
           </span>
         </span>
+        {#if x.code}
+          <ErrorCode code={x.code} compact />
+        {/if}
         {#if x.undo}
           <button class="undo" onclick={(e) => { e.stopPropagation(); x.undo?.run(); app.dismissToast(x.id); }}>{x.undo.label ?? t("toast.undo")}</button>
         {/if}

@@ -161,6 +161,9 @@
     {#if cur || n > 0}
       <IconButton name="list-plus" size={15} label={t("queue.save_playlist")} onclick={saveQueueAsPlaylist} />
     {/if}
+    {#if n > 0}
+      <IconButton name="trash-2" size={15} label={t("queue.clear")} onclick={() => app.queueClear()} />
+    {/if}
     <ToggleButton name="shuffle" size={15} on={app.player.shuffle} accent="var(--accent)" onclick={() => app.toggleShuffle()} />
     <IconButton name="x" size={16} onclick={() => (app.showQueue = false)} />
   </div>

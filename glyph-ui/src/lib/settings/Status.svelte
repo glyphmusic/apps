@@ -10,6 +10,8 @@
   import { tip } from "../ui.svelte";
   import Icon from "../components/Icon.svelte";
   import Button from "../components/Button.svelte";
+  import ErrorCode from "../components/ErrorCode.svelte";
+  import { ERROR_CODES } from "../errors";
   import Surface from "./Surface.svelte";
   import Rows from "./Rows.svelte";
   import SectionLabel from "./SectionLabel.svelte";
@@ -106,7 +108,7 @@
   {#if !st && failed}
     <div class="err">
       <Icon name="circle-alert" size={18} color="rgba(255,255,255,.7)" />
-      <div class="et">{t("gstatus.error")}</div>
+      <div class="et">{t("gstatus.error")} <ErrorCode code={ERROR_CODES.GX_NET_009} compact /></div>
       <Button onclick={press} disabled={loading || coolLeft > 0}>{coolLeft > 0 ? tf("gstatus.wait", { t: coolLeft < 60 ? `${coolLeft} s` : `${Math.ceil(coolLeft / 60)} min` }) : t("gstatus.retry")}</Button>
     </div>
   {:else if !st}

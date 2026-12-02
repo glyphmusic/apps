@@ -340,6 +340,11 @@ pub async fn cover_low_path(core: C<'_>, track: Track) -> Res<Option<String>> {
 }
 
 #[tauri::command(rename_all = "snake_case")]
+pub async fn cover_medium_path(core: C<'_>, track: Track) -> Res<Option<String>> {
+    commands::cover_medium_path(&core, track).await
+}
+
+#[tauri::command(rename_all = "snake_case")]
 pub async fn cover_high_path(core: C<'_>, track: Track) -> Res<Option<String>> {
     commands::cover_high_path(&core, track).await
 }

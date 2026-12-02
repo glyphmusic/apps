@@ -31,6 +31,7 @@ pub mod e2e;
 pub mod e2e_sync;
 pub mod downloads;
 pub mod eq;
+pub mod errors;
 pub mod hardware;
 pub mod import;
 pub mod jam;
@@ -1741,9 +1742,20 @@ impl Backend {
         .await
     }
 
+    pub async fn artist_info_medium_with_server(
+        &self,
+        server_info: artist::ServerArtistInfo,
+    ) -> anyhow::Result<artist::ArtistInfo> {
+        let inner = self.cur();
+        self.spawn(async move {
+            artist::resolve_server_info_medium(&inner.http, &server_info, inner.server.as_ref()).await
+        })
+        .await
+    }
+
     pub async fn artist_photo(&self, name: &str, lang: &str) -> anyhow::Result<Option<PathBuf>> {
         let pair = self.artist_photo_pair(name, lang).await?;
-        Ok(if cover::data_saver() { pair.low } else { pair.high.or(pair.low) })
+        Ok(if cover::data_saver() { pair.low } else { pair.high.or(pair.medium).or(pair.low) })
     }
 
     pub async fn artist_photo_pair(&self, name: &str, lang: &str) -> anyhow::Result<artist::ArtistPhotoPair> {
@@ -1751,33 +1763,40 @@ impl Backend {
         self.spawn(async move {
             static SLOTS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(4);
             let _permit = SLOTS.acquire().await?;
-            // Prefer the server's curated artist portrait (Spotify -> real Deezer ->
-            // SoundCloud -> Audius -> YouTube), which filters out fake Deezer album covers.
+            // 1. Prefer the server's curated artist portrait (Spotify -> real Deezer ->
+            // YouTube Music -> YouTube -> SoundCloud -> Audius -> Wikipedia).
             if let Some(srv) = inner.server.as_ref() {
                 if let Ok(resp) = srv.artists_meta(std::slice::from_ref(&name)).await {
                     if let Some(item) = resp.items.into_iter().next() {
                         if let Some(u) = item.photo {
-                            let pair = artist::fetch_photo_pair(&inner.http, &u, item.photo_low.as_deref(), Some(srv)).await;
-                            if pair.low.is_some() || pair.high.is_some() {
+                            let pair = artist::fetch_photo_pair(
+                                &inner.http,
+                                &u,
+                                item.photo_low.as_deref(),
+                                item.photo_medium.as_deref(),
+                                Some(srv),
+                            ).await;
+                            if pair.low.is_some() || pair.medium.is_some() || pair.high.is_some() {
                                 return Ok(pair);
                             }
                         }
-                        if let Some(info) = artist::lookup_via(&inner.http, &name, &lang, Some(srv)).await? {
-                            return Ok(artist::ArtistPhotoPair { low: info.image_low, high: info.image });
-                        }
-                        return Ok(artist::ArtistPhotoPair::default());
                     }
                 }
             }
+            // 2. Direct real portrait fallback (Deezer, then Wikipedia).
             if let Ok(pair) = artist::portrait_pair(&inner.http, &name).await {
-                if pair.low.is_some() || pair.high.is_some() {
+                if pair.low.is_some() || pair.medium.is_some() || pair.high.is_some() {
                     return Ok(pair);
                 }
             }
-            if let Some(info) = artist::lookup_via(&inner.http, &name, &lang, inner.server.as_ref()).await? {
-                return Ok(artist::ArtistPhotoPair { low: info.image_low, high: info.image });
+            if let Ok(Some(info)) = artist::lookup(&inner.http, &name, &lang).await {
+                let pair = artist::ArtistPhotoPair { low: info.image_low, medium: info.image_medium, high: info.image };
+                if pair.low.is_some() || pair.medium.is_some() || pair.high.is_some() {
+                    return Ok(pair);
+                }
             }
-            Ok(artist::ArtistPhotoPair::default())
+            // 3. Last-resort release/song artwork fallback so the artist tile is never blank.
+            Ok(artist::fallback_cover_pair(&inner.http, &name).await)
         }).await?
     }
 
@@ -1883,6 +1902,21 @@ impl Backend {
         Ok(found)
     }
 
+    pub async fn cover_medium_with_meta(&self, track: &Track) -> anyhow::Result<Option<cover::CoverResult>> {
+        if cover::data_saver() {
+            return Ok(None);
+        }
+        if let Some(p) = self.own_cover(track) {
+            return Ok(Some(cover::CoverResult { path: p, album: None, cover_url: None }));
+        }
+        let (inner, t) = (self.cur(), track.clone());
+        let found = self.spawn(async move { inner.covers.get_medium_with_meta(&t).await }).await??;
+        if let Some(f) = &found {
+            self.keep_download_cover(track, &f.path);
+        }
+        Ok(found)
+    }
+
     pub async fn cover_high_with_meta(&self, track: &Track) -> anyhow::Result<Option<cover::CoverResult>> {
         if cover::data_saver() {
             return Ok(None);
@@ -1900,11 +1934,7 @@ impl Backend {
 
     pub fn cover_pair_on_disk(&self, track: &Track) -> cover::CoverPair {
         if let Some(p) = self.own_cover(track) {
-            return if cover::data_saver() {
-                cover::CoverPair { low: Some(p), high: None }
-            } else {
-                cover::CoverPair { low: Some(p.clone()), high: Some(p) }
-            };
+            return cover::CoverPair { low: Some(p.clone()), medium: Some(p.clone()), high: Some(p) };
         }
         self.cur().covers.cached_pair(track)
     }

@@ -16,11 +16,13 @@ export interface Backend {
   on<K extends keyof BackendEvents>(ev: K, cb: (payload: BackendEvents[K]) => void): () => void;
   /** URL of a song's cover picture (cached by the backend), or null. */
   cover(t: Track, signal?: AbortSignal): Promise<string | null>;
-  /** Fast low-resolution cover (~256 px) for immediate display and Data Saver. */
+  /** Fast low-resolution cover (~200 px) for immediate display and Data Saver. */
   coverLow?(t: Track, signal?: AbortSignal): Promise<string | null>;
+  /** Medium-resolution cover (~512 px) between low and high; resolves to null under Data Saver. */
+  coverMedium?(t: Track, signal?: AbortSignal): Promise<string | null>;
   /** High-resolution cover (up to 1000 px); resolves to null under Data Saver. */
   coverHigh?(t: Track, signal?: AbortSignal): Promise<string | null>;
-  /** Instant zero-network local cache lookup for low and high cover paths. */
+  /** Instant zero-network local cache lookup for low, medium, and high cover paths. */
   coverLocalPair?(t: Track): Promise<ImagePair>;
   /** Trims cached cover URL lookups down to at most `keep` recent entries. */
   trimCovers?(keep: number): void;

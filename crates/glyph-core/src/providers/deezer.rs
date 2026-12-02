@@ -68,6 +68,20 @@ pub(crate) struct DList {
     pub total: Option<usize>,
 }
 
+const EMPTY_DEEZER_HASH: &str = "d41d8cd98f00b204e9800998ecf8427e";
+
+fn is_valid_deezer_cover(url: &str) -> bool {
+    let trimmed = url.trim();
+    if trimmed.is_empty() {
+        return false;
+    }
+    if let Some((_, rest)) = trimmed.split_once("/images/cover/") {
+        let Some(hash) = rest.split('/').next() else { return false };
+        return !hash.is_empty() && !hash.eq_ignore_ascii_case(EMPTY_DEEZER_HASH);
+    }
+    true
+}
+
 pub(crate) fn convert(t: DTrack) -> Option<Track> {
     if t.readable == Some(false) || t.title.is_empty() {
         return None;
@@ -86,7 +100,13 @@ pub(crate) fn convert(t: DTrack) -> Option<Track> {
         source: ProviderId::Deezer,
         title: t.title,
         artist: t.artist.map(|a| a.name).unwrap_or_else(|| "Unknown".into()),
-        cover_url: album.as_ref().and_then(|a| a.cover_xl.clone().or(a.cover_big.clone()).or(a.cover_medium.clone())),
+        cover_url: album.as_ref().and_then(|a| {
+            [&a.cover_xl, &a.cover_big, &a.cover_medium]
+                .into_iter()
+                .flatten()
+                .find(|u| is_valid_deezer_cover(u))
+                .cloned()
+        }),
         album: album.and_then(|a| a.title),
         duration_ms: t.duration.and_then(secs_to_ms),
         isrc: t.isrc.filter(|s| !s.is_empty()),
@@ -232,6 +252,44 @@ impl Deezer {
             }
         }
         Ok(Some(url))
+    }
+
+    /// Last-resort non-blank Deezer picture or top track cover for an artist
+    /// when every real portrait source returned nothing.
+    pub async fn artist_cover_fallback(&self, name: &str) -> Result<Option<String>> {
+        fn dz_non_blank(url: &str) -> bool {
+            if let Some((_, rest)) = url.split_once("/images/artist/").or_else(|| url.split_once("/images/cover/")) {
+                let Some(h) = rest.split('/').next() else { return false };
+                return h.len() == 32 && h.bytes().all(|b| b.is_ascii_hexdigit()) && !h.eq_ignore_ascii_case(EMPTY_DEEZER_HASH);
+            }
+            url.starts_with("https://")
+        }
+        let v = self.get(&format!("{API}/search/artist"), &[("q", name), ("limit", "10")]).await?;
+        let want = crate::dedupe::normalize_artist(name);
+        let best = v["data"].as_array().into_iter().flatten()
+            .filter(|a| a["name"].as_str().is_some_and(|n| crate::dedupe::normalize_artist(n) == want))
+            .max_by_key(|a| a["nb_fan"].as_u64().unwrap_or(0));
+        let Some(artist) = best else { return Ok(None) };
+        if let Some(u) = ["picture_xl", "picture_big", "picture_medium", "picture"]
+            .into_iter()
+            .find_map(|key| artist[key].as_str().filter(|u| dz_non_blank(u)))
+        {
+            return Ok(Some(u.to_string()));
+        }
+        let id = artist["id"].as_u64().map(|n| n.to_string()).or_else(|| artist["id"].as_str().map(str::to_string));
+        if let Some(id) = id {
+            if let Ok(top) = self.get(&format!("{API}/artist/{id}/top"), &[("limit", "10")]).await {
+                for tr in top["data"].as_array().into_iter().flatten() {
+                    if let Some(u) = ["cover_xl", "cover_big", "cover_medium"]
+                        .into_iter()
+                        .find_map(|key| tr["album"][key].as_str().filter(|u| dz_non_blank(u)))
+                    {
+                        return Ok(Some(u.to_string()));
+                    }
+                }
+            }
+        }
+        Ok(None)
     }
 
     /// Every release of an artist (the whole discography, not only what a

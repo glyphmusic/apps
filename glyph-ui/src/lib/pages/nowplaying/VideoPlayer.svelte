@@ -5,9 +5,11 @@
   // uninterrupted when minimized or navigating away.
   import { onDestroy } from "svelte";
   import Icon from "../../components/Icon.svelte";
+  import ErrorCode from "../../components/ErrorCode.svelte";
   import ThinBar from "../../components/ThinBar.svelte";
   import { app } from "../../state.svelte";
   import { t } from "../../i18n.svelte";
+  import { ERROR_CODES, extractErrorCode, stripErrorCode } from "../../errors";
   import { fmtTime } from "../../fmt";
   import { hash } from "../../api/demo-data";
   import { videoState } from "./video-state.svelte";
@@ -335,7 +337,10 @@
       <span class="err-ic"><Icon name="circle-alert" size={20} color="var(--accent)" /></span>
       <div class="err-copy">
         <div class="err-t">{t("video.error.title")}</div>
-        <div class="err-s">{mediaError ?? videoState.error ?? t("video.error.sub")}</div>
+        <div class="err-s">
+          {stripErrorCode(mediaError ?? videoState.error ?? t("video.error.sub"))}
+          <ErrorCode code={extractErrorCode(mediaError ?? videoState.error) ?? ERROR_CODES.GX_PLAY_020} compact />
+        </div>
       </div>
       <button type="button" class="retry" onclick={retry}>
         <Icon name="refresh-cw" size={14} />{t("video.retry")}

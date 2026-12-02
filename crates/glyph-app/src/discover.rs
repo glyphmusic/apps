@@ -29,7 +29,9 @@ const FADE: Duration = Duration::from_secs(30);
 const RADIO_PROBE_TTL: Duration = Duration::from_secs(300);
 
 fn err(e: impl std::fmt::Display) -> String {
-    e.to_string()
+    let msg = e.to_string();
+    let code = glyph_core::errors::classify_message(&msg, glyph_errors::codes::GX_SRC_004);
+    glyph_errors::append_code(&msg, code)
 }
 
 #[derive(Clone, Copy, PartialEq)]

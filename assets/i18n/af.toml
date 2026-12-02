@@ -2199,6 +2199,7 @@
 "library.sort.name" = "A–Z"
 "library.sort.songs" = "Meeste liedjies"
 "queue.save_playlist" = "Stoor waglys as snitlys"
+"queue.clear" = "Maak waglys leeg"
 "ctx.wrong_song" = "Nie die regte een nie?"
 "wrong_song.title" = "Nie die regte liedjie nie?"
 "wrong_song.sub" = "Luister na 'n voorskou van 30 sekondes en kies die regte weergawe. Jou keuse word dadelik vir jou afgelaai."
@@ -2483,3 +2484,15 @@
 "plugins.sync.desc" = "Hou hierdie inprop geïnstalleer en op datum op al jou aangemelde toestelle. Skakel af om dit net op hierdie toestel te hou."
 "plugins.local_only" = "net hierdie toestel"
 "plugins.synced" = "gesinchroniseer"
+
+# Error codes & recent errors
+"error.help" = "Hulp"
+"error.code.copy" = "Kopieer foutkode"
+"error.code.copied" = "Gekopieer"
+"about.recent_errors" = "Onlangse foute"
+"about.recent_errors.desc" = "Word net op hierdie toestel gestoor; niks word gestuur nie."
+"about.recent_errors.empty" = "Geen onlangse foute nie."
+"about.recent_errors.clear" = "Maak skoon"
+"about.recent_errors.copy_all" = "Kopieer alles"
+"about.recent_errors.show" = "Wys"
+"about.recent_errors.hide" = "Versteek"

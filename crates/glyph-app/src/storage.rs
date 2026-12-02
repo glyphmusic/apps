@@ -22,12 +22,14 @@ type Res<T = ()> = Result<T, String>;
 type C<'a> = &'a Arc<Core>;
 
 fn err(e: impl std::fmt::Display) -> String {
-    e.to_string()
+    let msg = e.to_string();
+    let code = glyph_core::errors::classify_message(&msg, glyph_errors::codes::GX_FS_005);
+    glyph_errors::append_code(&msg, code)
 }
 
 /// A toast with values in it (`Core::toast_key` has none).
 fn toast(core: &Core, key: &str, vars: Value, kind: &str) {
-    core.emit("toast", json!({ "key": key, "text": key, "vars": vars, "kind": kind }));
+    core.toast_vars(key, vars, kind);
 }
 
 /// Called once at start-up from `glyph_app::setup`.

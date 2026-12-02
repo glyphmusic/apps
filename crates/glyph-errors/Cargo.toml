@@ -1,0 +1,18 @@
+[package]
+name = "glyph-errors"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Canonical error code catalog and GlyphError type shared across Glyph apps, server, and tools"
+
+[features]
+default = ["serde"]
+serde = ["dep:serde"]
+serde_json = ["dep:serde_json"]
+reqwest = ["dep:reqwest"]
+
+[dependencies]
+serde = { workspace = true, optional = true }
+serde_json = { workspace = true, optional = true }
+reqwest = { workspace = true, optional = true }

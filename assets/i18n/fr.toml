@@ -2173,6 +2173,7 @@
 "library.sort.name" = "A–Z"
 "library.sort.songs" = "Plus de titres"
 "queue.save_playlist" = "Enregistrer la file en playlist"
+"queue.clear" = "Vider la file"
 "ctx.wrong_song" = "Pas le bon titre ?"
 "wrong_song.title" = "Pas le bon titre ?"
 "wrong_song.sub" = "Écoutez un extrait de 30 secondes et choisissez la bonne version. Votre choix est téléchargé immédiatement."
@@ -2457,3 +2458,15 @@
 "plugins.sync.desc" = "Garde cette extension installée et à jour sur tous vos appareils connectés. Désactivez pour la garder uniquement sur cet appareil."
 "plugins.local_only" = "cet appareil uniquement"
 "plugins.synced" = "synchronisé"
+
+# Error codes & recent errors
+"error.help" = "Aide"
+"error.code.copy" = "Copier le code d’erreur"
+"error.code.copied" = "Copié"
+"about.recent_errors" = "Erreurs récentes"
+"about.recent_errors.desc" = "Stockées uniquement sur cet appareil ; rien n’est envoyé."
+"about.recent_errors.empty" = "Aucune erreur récente."
+"about.recent_errors.clear" = "Effacer"
+"about.recent_errors.copy_all" = "Tout copier"
+"about.recent_errors.show" = "Afficher"
+"about.recent_errors.hide" = "Masquer"

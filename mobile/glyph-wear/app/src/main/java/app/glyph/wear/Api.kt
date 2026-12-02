@@ -90,7 +90,7 @@ data class LoginPoll(val status: String, val session: Session? = null)
 data class LiveMessage(val t: String, val device: String? = null, val state: PlayState? = null)
 
 @Serializable
-private data class ApiErrorBody(val code: String = "", val message: String = "")
+private data class ApiErrorBody(val code: String = "", val error_code: String? = null, val message: String = "")
 
 /** A command for another Glyph app (`glyph_protocol::playback::Command`). */
 sealed interface Command {
@@ -109,8 +109,13 @@ sealed interface Command {
 
 private fun action(name: String) = buildJsonObject { put("action", name) }
 
-/** The server said no: HTTP status and its error code (`device_unavailable`, ...). */
-class ApiException(val status: Int, val code: String, message: String) : IOException("$status $code: $message")
+/** The server said no: HTTP status, legacy slug, and canonical `GX-AREA-NNN` code. */
+class ApiException(
+    val status: Int,
+    val code: String,
+    message: String,
+    val errorCode: String? = null,
+) : IOException("$status $code: $message" + (errorCode?.let { " ($it)" } ?: ""))
 
 val json = Json {
     ignoreUnknownKeys = true
@@ -145,7 +150,12 @@ class Api(private val base: String, private val installId: String, private val u
             val body = it.body?.string().orEmpty()
             if (!it.isSuccessful) {
                 val err = runCatching { json.decodeFromString<ApiErrorBody>(body) }.getOrNull()
-                throw ApiException(it.code, err?.code?.ifEmpty { null } ?: it.code.toString(), err?.message.orEmpty())
+                throw ApiException(
+                    it.code,
+                    err?.code?.ifEmpty { null } ?: it.code.toString(),
+                    err?.message.orEmpty(),
+                    err?.error_code?.ifEmpty { null }
+                )
             }
             body
         }

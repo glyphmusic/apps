@@ -2205,6 +2205,7 @@
 "library.sort.name" = "A–Z"
 "library.sort.songs" = "Most songs"
 "queue.save_playlist" = "Save queue as playlist"
+"queue.clear" = "Clear queue"
 "ctx.wrong_song" = "Not the right one?"
 "wrong_song.title" = "Not the right song?"
 "wrong_song.sub" = "Listen to a 30-second preview and pick the right version. Your choice is downloaded for you right away."
@@ -2490,3 +2491,15 @@
 "plugins.sync.desc" = "Keep this plugin installed and updated on all your signed-in devices. Turn off to keep it only on this device."
 "plugins.local_only" = "this device only"
 "plugins.synced" = "synced"
+
+# Error codes & recent errors
+"error.help" = "Help"
+"error.code.copy" = "Copy error code"
+"error.code.copied" = "Copied"
+"about.recent_errors" = "Recent errors"
+"about.recent_errors.desc" = "Stored on this device only; nothing is sent."
+"about.recent_errors.empty" = "No recent errors."
+"about.recent_errors.clear" = "Clear"
+"about.recent_errors.copy_all" = "Copy all"
+"about.recent_errors.show" = "Show"
+"about.recent_errors.hide" = "Hide"

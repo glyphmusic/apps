@@ -171,12 +171,14 @@ fn need_transfer(core: &Core) -> Res<Arc<Transfer>> {
 }
 
 fn err(e: impl std::fmt::Display) -> String {
-    e.to_string()
+    let msg = e.to_string();
+    let code = glyph_core::errors::classify_message(&msg, glyph_errors::codes::GX_IMP_004);
+    glyph_errors::append_code(&msg, code)
 }
 
 /// A toast with a key the UI translates, `{vars}` and a second line.
 fn toast(core: &Core, key: &str, vars: Value, sub: Option<String>, kind: &str) {
-    core.emit("toast", json!({ "key": key, "text": key, "vars": vars, "sub": sub, "kind": kind }));
+    core.emit_toast(key, Some(vars), sub.as_deref(), kind);
 }
 
 // ---- links and files ----

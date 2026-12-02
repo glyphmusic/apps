@@ -7,6 +7,7 @@ repository.workspace = true
 description = "Shared cross-platform Glyph application controller, devices, jam, and JSON/Tauri command backend."
 
 [dependencies]
+glyph-errors.workspace = true
 glyph-protocol.workspace = true
 glyph-core.workspace = true
 glyph-audio.workspace = true

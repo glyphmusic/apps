@@ -12,6 +12,8 @@
   import { createDraftPlaylists, draftIdOf, draftValue, isDraftValue, type DraftPlaylist } from "../draft-playlists.svelte";
   import Button from "../components/Button.svelte";
   import Icon from "../components/Icon.svelte";
+  import ErrorCode from "../components/ErrorCode.svelte";
+  import { ERROR_CODES, extractErrorCode, stripErrorCode } from "../errors";
   import Skeleton from "../components/Skeleton.svelte";
   import SkeletonSwap from "../components/SkeletonSwap.svelte";
   import Row from "./Row.svelte";
@@ -716,7 +718,7 @@
       {/if}
 
       {#if mg.error}
-        <div class="err"><span class="ei"><Icon name="info" size={14} color={ICON} /></span><div>{mg.error}</div></div>
+        <div class="err"><span class="ei"><Icon name="info" size={14} color={ICON} /></span><div>{stripErrorCode(mg.error)} <ErrorCode code={extractErrorCode(mg.error) ?? ERROR_CODES.GX_IMP_004} compact /></div></div>
       {/if}
     </div>
   {/key}

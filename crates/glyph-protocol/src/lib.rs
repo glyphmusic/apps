@@ -371,6 +371,9 @@ pub struct ArtistMetaItem {
     /// Fast low-resolution portrait URL (~160-250 px) for instant preview & data saver.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub photo_low: Option<String>,
+    /// Medium-resolution portrait URL (~480-544 px) loaded between low and high.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub photo_medium: Option<String>,
     /// `Some(true/false)` when determined by services; `None` on transient error.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub verified: Option<bool>,
@@ -679,6 +682,10 @@ pub struct ImportResponse {
 pub struct ApiError {
     pub code: String,
     pub message: String,
+    /// Stable user-facing Glyph error code (`GX-AREA-NNN`), shown in the UI and
+    /// linked in the docs. Optional on the wire for backwards compatibility.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error_code: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub retry_after_s: Option<u64>,
 }
@@ -1224,6 +1231,8 @@ pub mod mcp {
     pub const CALL_TIMEOUT_MS: u64 = 25_000;
     /// The docs' own MCP server; the app's `docs_search` / `docs_read` ask it.
     pub const DOCS_MCP_URL: &str = "https://docs.glyph.my/mcp";
+    /// Public error-code MCP server (`errors.glyph.my/mcp`).
+    pub const ERRORS_MCP_URL: &str = "https://errors.glyph.my/mcp";
     /// How long one `pull` waits for a call before answering empty (ms).
     pub const PULL_WAIT_MS: u64 = 20_000;
 
@@ -1564,13 +1573,30 @@ pub mod mcp {
                 "Read one page of Glyph's documentation (or one section) as Markdown; `path` comes from docs_search, e.g. `using-glyph/local-files.md#add-a-folder`.",
                 obj(json!({ "path": { "type": "string" }, "section": { "type": "string" } }), &["path"]),
             ),
+            tool(
+                "error_lookup",
+                "Look up one or more Glyph error codes (e.g. `GX-PLAY-012` or `gx-sync-003`). Returns what happened, how to fix it, when to open an issue, and direct docs links.",
+                obj(json!({
+                    "code": { "type": "string", "description": "Error code in GX-AREA-NNN format (case-insensitive)." },
+                    "codes": { "type": "array", "items": { "type": "string" }, "description": "Optional list of multiple error codes to look up at once." }
+                }), &[]),
+            ),
+            tool(
+                "error_search",
+                "Search Glyph's error code directory by symptom, keywords, or area (PLAY, SRC, SRCH, LIB, IMP, SYNC, AUTH, JAM, DEV, DL, UPD, PLG, NET, CFG, FS, MOB, WEB, MCP, SRV, CMP, RDLP).",
+                obj(json!({
+                    "query": { "type": "string", "description": "Keywords or symptom in English, or a partial code." },
+                    "area": { "type": "string", "description": "Optional area filter (e.g. PLAY, SYNC, SRV)." },
+                    "limit": { "type": "integer", "minimum": 1, "maximum": 25 }
+                }), &["query"]),
+            ),
         ]
     }
 
     /// Tools every assistant may use whatever the settings say: they read
-    /// the public docs, nothing of the user's.
+    /// the public docs and error catalog, nothing of the user's.
     pub fn always_allowed(name: &str) -> bool {
-        matches!(name, "docs_search" | "docs_read")
+        matches!(name, "docs_search" | "docs_read" | "error_lookup" | "error_search")
     }
 
     /// How much assistants may do in one [`Area`] (Settings › Integrations ›

@@ -248,6 +248,7 @@ export interface Release {
   date?: string | null;
   cover_url?: string | null;
   cover_low_url?: string | null;
+  cover_medium_url?: string | null;
   tracks?: number | null;
 }
 
@@ -255,6 +256,7 @@ export interface ArtistMetaItem {
   name: string;
   photo?: string | null;
   photo_low?: string | null;
+  photo_medium?: string | null;
   verified?: boolean | null;
 }
 
@@ -263,8 +265,10 @@ export interface ArtistInfo {
   bio?: string | null;
   photo?: string | null;
   photo_low?: string | null;
+  photo_medium?: string | null;
   banner?: string | null;
   banner_low?: string | null;
+  banner_medium?: string | null;
   fans?: number | null;
   glyph_fans?: number | null;
   verified?: boolean;
@@ -576,7 +580,7 @@ export interface BackendEvents {
   lyrics: { key: string; lyrics: Lyrics | null; loading: boolean };
   /** `key`: an i18n key the UI translates (the Rust side sends keys, not words). */
   /** `sub_key`: an i18n key for the second line. `kind` "plain": title and text only, no icon. */
-  toast: { text: string; key?: string; vars?: Record<string, string | number>; sub?: string; sub_key?: string; kind?: "ok" | "info" | "warn" | "plain";
+  toast: { text: string; key?: string; vars?: Record<string, string | number>; sub?: string; sub_key?: string; code?: string; kind?: "ok" | "info" | "warn" | "plain";
     /** A button on the toast: `key` is its i18n text, `command` the backend command it calls (e.g. "reveal_path"). */
     action?: { key: string; command: string; args?: Record<string, unknown> } };
   download: { key: string; progress: number | null; done: boolean };

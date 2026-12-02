@@ -10,7 +10,7 @@ import type {
   QueueState, RecentItem, ReleaseKind, RepeatMode, SearchResults, Snapshot, Track, UpdateInfo,
 } from "./api/types";
 import { listId, primaryArtist, rating, sameList, trackKey } from "./api/types";
-import { highQualityUrl, lowQualityUrl, type ImagePair } from "./images";
+import { highQualityUrl, lowQualityUrl, mediumQualityUrl, type ImagePair } from "./images";
 import { setLang, t, tf } from "./i18n.svelte";
 import { applyUnavailableDelta, hydrateUnavailable } from "./unavailable.svelte";
 import { initPluginEvents } from "./settings/plugin-events.svelte";
@@ -27,6 +27,8 @@ import {
 import { mergeArtistPage, trackPeople, upcomingQueueTracks } from "./state/artist-cache";
 import { pickRangeKeys, selectedTracksOf, toggleAllKeys, togglePickedKey } from "./state/pick";
 import { cleanFolderName, deleteFolder as dropFolder, folderOf, folderPlaylists, renameFolder as setFolderName, setPlaylistFolder } from "./folders";
+import { extractErrorCode, inferErrorCodeFromKey, normalizeErrorCode, stripErrorCode } from "./errors";
+import { recentErrors } from "./recent-errors.svelte";
 
 /** Which songs in which order, and which one plays (to match the core's queue to one on screen). */
 function queueSig(q: QueueState): string {
@@ -94,7 +96,7 @@ export interface CtxMenu {
 /** Backend toast keys that tell about a problem: phones show these too. */
 const PROBLEM_KEY = /fail|error|not_allowed|unsupported|offline|gone|blocked|no_source|empty|taken_over|knock|invalid|denied|unreachable|full|limit/;
 
-export interface Toast { id: number; title: string; sub?: string; kind: "ok" | "info" | "plain"; at: number; life: number; undo?: { label?: string; run: () => void }; gone?: number }
+export interface Toast { id: number; title: string; sub?: string; code?: string; kind: "ok" | "info" | "plain"; at: number; life: number; undo?: { label?: string; run: () => void }; gone?: number }
 
 export interface NameDialog {
   tracks: Track[];
@@ -387,9 +389,15 @@ class App {
       const text = m.key ? (m.vars ? tf(m.key, m.vars) : t(m.key)) : m.text;
       const a = m.action;
       const sub = m.sub_key ? t(m.sub_key) : m.sub;
+      const isProblem = m.key ? PROBLEM_KEY.test(m.key) : m.kind !== "ok";
+      const code = normalizeErrorCode(m.code)
+        ?? extractErrorCode(text)
+        ?? extractErrorCode(sub)
+        ?? (isProblem ? inferErrorCodeFromKey(m.key) : null)
+        ?? undefined;
       this.toast(sub ? `${text} · ${sub}` : text, m.kind === "ok" || !m.kind ? "ok" : m.kind === "plain" ? "plain" : "info",
         a ? { label: t(a.key), run: () => { void backend().call(a.command, a.args ?? {}); } } : undefined,
-        m.key ? PROBLEM_KEY.test(m.key) : m.kind !== "ok");
+        isProblem, code);
     });
     api.on("download", (d) => { if (d.done) delete this.downloading[d.key]; else this.downloading[d.key] = d.progress; });
     api.on("devices", (d) => (this.devices = d));
@@ -549,9 +557,16 @@ class App {
       if (merged.info?.photo_low) this.warmImage(merged.info.photo_low);
     } else {
       if (merged.info?.banner_low) this.warmImage(merged.info.banner_low);
+      if (merged.info?.banner_medium) this.warmImage(merged.info.banner_medium);
       if (merged.info?.banner) this.warmImage(merged.info.banner);
       if (merged.info?.photo_low) this.warmImage(merged.info.photo_low);
+      if (merged.info?.photo_medium) this.warmImage(merged.info.photo_medium);
       if (merged.info?.photo) this.warmImage(merged.info.photo);
+    }
+    if (!merged.loading && !merged.info_loading && merged.tracks.length > 0 && merged.info) {
+      const stamp = `${ds ? "1" : "0"}:${Date.now()}`;
+      this.artistFreshAt.set(k, stamp);
+      if (alias && alias !== k) this.artistFreshAt.set(alias, stamp);
     }
     let verifiedChanged = false;
     if (merged.info && typeof merged.info.verified === "boolean") {
@@ -568,12 +583,19 @@ class App {
     const validPhotoLow = merged.info?.photo_low && !this.failedPhotoUrls.has(merged.info.photo_low)
       ? merged.info.photo_low
       : (merged.info?.photo && !this.failedPhotoUrls.has(merged.info.photo) ? lowQualityUrl(merged.info.photo) : null);
+    const validPhotoMedium = !ds && merged.info?.photo_medium && !this.failedPhotoUrls.has(merged.info.photo_medium)
+      ? merged.info.photo_medium
+      : (!ds && merged.info?.photo && !this.failedPhotoUrls.has(merged.info.photo) ? mediumQualityUrl(merged.info.photo) : null);
     const validPhoto = !ds && merged.info?.photo && !this.failedPhotoUrls.has(merged.info.photo)
       ? merged.info.photo
       : null;
     if (validPhotoLow) {
       this.artistPhotosLow[k] = validPhotoLow;
       if (alias && alias !== k) this.artistPhotosLow[alias] = validPhotoLow;
+    }
+    if (validPhotoMedium) {
+      this.artistPhotosMedium[k] = validPhotoMedium;
+      if (alias && alias !== k) this.artistPhotosMedium[alias] = validPhotoMedium;
     }
     if (validPhoto && this.artistPhotos[k] !== validPhoto) {
       this.artistPhotos[k] = validPhoto;
@@ -583,7 +605,7 @@ class App {
       this.artistPhotos[alias] = validPhoto;
       photosChanged = true;
     }
-    if (validPhoto || validPhotoLow || (!merged.loading && !merged.info_loading)) {
+    if (validPhoto || validPhotoMedium || validPhotoLow || (!merged.loading && !merged.info_loading)) {
       this.artistPhotoSettled[k] = true;
       if (alias && alias !== k) this.artistPhotoSettled[alias] = true;
     }
@@ -596,8 +618,13 @@ class App {
         this.verifiedAsked.add(sk);
       }
       const simLow = sim.photo_low ?? (sim.photo ? lowQualityUrl(sim.photo) : null);
+      const simMed = !ds ? (sim.photo_medium ?? (sim.photo ? mediumQualityUrl(sim.photo) : null)) : null;
       if (simLow && !this.artistPhotosLow[sk] && !this.failedPhotoUrls.has(simLow)) {
         this.artistPhotosLow[sk] = simLow;
+        this.artistPhotoSettled[sk] = true;
+      }
+      if (simMed && !this.artistPhotosMedium[sk] && !this.failedPhotoUrls.has(simMed)) {
+        this.artistPhotosMedium[sk] = simMed;
         this.artistPhotoSettled[sk] = true;
       }
       if (!ds && sim.photo && !this.artistPhotos[sk] && !this.failedPhotoUrls.has(sim.photo)) {
@@ -613,7 +640,7 @@ class App {
       if (idx !== -1) this.artistLru.splice(idx, 1);
       this.artistLru.push(key);
     }
-    this.trimArtistCache(12, k);
+    this.trimArtistCache(32, k);
   }
 
   private trimArtistCache(limit: number, extraKeep?: string) {
@@ -1294,14 +1321,14 @@ class App {
     if (this.view !== "section") this.section = null;
     // Artist pages opened lately stay, so going back to one is instant
     // (memory pressure still empties them: trimMemory).
-    this.trimArtistCache(12);
+    this.trimArtistCache(32);
     if (prevView === "search" && this.view !== "search") this.clearSearchState();
     if (prevView !== this.view || sameTargetChanged) {
       const protect = this.protectedArtistKeys();
-      backend().trimCovers?.(200);
-      pruneTrackedKeys(this.photoAsked, this.artistPhotos, 48, [this.artistPhotoSettled], protect);
-      pruneTrackedKeys(this.verifiedAsked, this.verified, 48, [], protect);
-      trimReveals(128);
+      backend().trimCovers?.(320);
+      pruneTrackedKeys(this.photoAsked, this.artistPhotos, 256, [this.artistPhotosLow, this.artistPhotosMedium, this.artistPhotoSettled], protect);
+      pruneTrackedKeys(this.verifiedAsked, this.verified, 256, [], protect);
+      trimReveals(256);
     }
   }
   private pushView(v: View): View {
@@ -1343,9 +1370,27 @@ class App {
       }
     });
   }
-  private fetchArtist(name: string) {
+  private artistFreshAt = new Map<string, string>();
+  private isArtistClientFresh(k: string): boolean {
+    const cur = this.artists[k];
+    if (!cur || cur.loading || cur.info_loading || !cur.tracks.length || !cur.info) return false;
+    const raw = this.artistFreshAt.get(k);
+    if (!raw) return false;
+    const ds = this.config.storage?.data_saver ? "1" : "0";
+    if (!raw.startsWith(`${ds}:`)) return false;
+    const ts = Number(raw.slice(2));
+    return Number.isFinite(ts) && Date.now() - ts < 5 * 60_000;
+  }
+  private fetchArtist(name: string, force = false) {
     const k = name.toLowerCase();
     const cur = this.artists[k];
+    if (!force && this.isArtistClientFresh(k)) {
+      // Recently visited & already warm in RAM: touch LRU and skip redundant IPC round-trip.
+      const idx = this.artistLru.indexOf(k);
+      if (idx !== -1) this.artistLru.splice(idx, 1);
+      this.artistLru.push(k);
+      return;
+    }
     if (!cur) {
       this.artists[k] = { name, tracks: [], loading: true, info_loading: true, info: null, similar: [], releases: [] };
     } else if (!cur.tracks.length && !cur.loading) {
@@ -1368,11 +1413,12 @@ class App {
     name = primaryArtist(name);
     if (!name) return;
     const k = name.toLowerCase();
+    this.artistFreshAt.delete(k);
     const cur = this.artists[k];
     this.artists[k] = cur
       ? { ...cur, loading: true, info_loading: !cur.info }
       : { name, tracks: [], loading: true, info_loading: true, info: null, similar: [], releases: [] };
-    this.fetchArtist(name);
+    this.fetchArtist(name, true);
   }
   private applyRoute(r: Route) {
     const prev = this.view;
@@ -1606,6 +1652,7 @@ class App {
   /** Pictures of artists whose page was not opened (tiles), and verified badges. */
   artistPhotos = $state<Record<string, string | null>>(loadArtistPhotos());
   artistPhotosLow = $state<Record<string, string | null>>({});
+  artistPhotosMedium = $state<Record<string, string | null>>({});
   private artistPhotoSettled = $state<Record<string, boolean>>({});
   private artistPreloading = $state<Record<string, boolean>>({});
   private artistPreloadDone = $state<Record<string, boolean>>({});
@@ -1647,7 +1694,7 @@ class App {
     if (!url || this.failedPhotoUrls.has(url)) return;
     this.warmedImages.delete(url);
     this.warmedImages.add(url);
-    while (this.warmedImages.size > 200) {
+    while (this.warmedImages.size > 500) {
       const oldest = this.warmedImages.keys().next().value;
       if (oldest === undefined) break;
       this.warmedImages.delete(oldest);
@@ -1770,24 +1817,32 @@ class App {
     const pg = this.artists[k];
     if (pg?.info) {
       const dropHigh = pg.info.photo && (!failedUrl || pg.info.photo === failedUrl);
+      const dropMed = pg.info.photo_medium && (!failedUrl || pg.info.photo_medium === failedUrl);
       const dropLow = pg.info.photo_low && (!failedUrl || pg.info.photo_low === failedUrl);
-      if (dropHigh || dropLow) {
+      if (dropHigh || dropMed || dropLow) {
         this.artists[k] = {
           ...pg,
           info: {
             ...pg.info,
             ...(dropHigh ? { photo: null } : {}),
+            ...(dropMed ? { photo_medium: null } : {}),
             ...(dropLow ? { photo_low: null } : {}),
           },
         };
       }
     }
     let changed = false;
-    if (this.artistPhotos[k] && (!failedUrl || this.artistPhotos[k] === failedUrl)) {
+    if (this.artistPhotos[k]) {
+      this.failedPhotoUrls.add(this.artistPhotos[k]!);
       delete this.artistPhotos[k];
       changed = true;
     }
-    if (this.artistPhotosLow[k] && (!failedUrl || this.artistPhotosLow[k] === failedUrl)) {
+    if (this.artistPhotosMedium[k]) {
+      this.failedPhotoUrls.add(this.artistPhotosMedium[k]!);
+      delete this.artistPhotosMedium[k];
+    }
+    if (this.artistPhotosLow[k]) {
+      this.failedPhotoUrls.add(this.artistPhotosLow[k]!);
       delete this.artistPhotosLow[k];
     }
     if (changed) saveArtistPhotos($state.snapshot(this.artistPhotos) as Record<string, string | null>);
@@ -1820,16 +1875,21 @@ class App {
   }
 
   /**
-   * Returns both low- and high-resolution portrait URLs for an artist.
-   * Under Data Saver, `high` is always `null` so only low-res images are fetched.
+   * Returns 3-tier (low / medium / high) portrait URLs for an artist.
+   * Under Data Saver, `medium` and `high` are always `null` so only low-res images are fetched.
    */
   artistPhotoPair(name: string): ImagePair {
     const k = primaryArtist(name).toLowerCase();
-    if (!k) return { low: null, high: null };
+    if (!k) return { low: null, medium: null, high: null };
     const ds = Boolean(this.config.storage?.data_saver);
     const ok = (u: string | null | undefined) => (u && !this.failedPhotoUrls.has(u) ? u : null);
     const pgInfo = this.artists[k]?.info;
     const knownHigh = ok(pgInfo?.photo) ?? ok(this.artistPhotos[k]);
+    const knownMedium = !ds
+      ? (ok(pgInfo?.photo_medium)
+        ?? ok(this.artistPhotosMedium[k])
+        ?? (knownHigh && /^https?:\/\//i.test(knownHigh) ? ok(mediumQualityUrl(knownHigh)) : null))
+      : null;
     const knownLow = ok(pgInfo?.photo_low)
       ?? ok(this.artistPhotosLow[k])
       ?? (knownHigh && /^https?:\/\//i.test(knownHigh) ? ok(lowQualityUrl(knownHigh)) : null);
@@ -1838,20 +1898,26 @@ class App {
     const at = this.photoAsked.get(k);
     if (needFetch && this.backendState.kind === "ready" && (at === undefined || performance.now() - at > 30_000)) {
       const protect = this.protectedArtistKeys();
-      pruneTrackedKeys(this.photoAsked, this.artistPhotos, 299, [this.artistPhotosLow, this.artistPhotoSettled], protect);
+      pruneTrackedKeys(this.photoAsked, this.artistPhotos, 299, [this.artistPhotosLow, this.artistPhotosMedium, this.artistPhotoSettled], protect);
       this.photoAsked.set(k, performance.now());
-      backend().call<{ low?: string | null; high?: string | null } | undefined>("artist_photo_pair", { name: k }).then(async (pair) => {
+      const reqName = primaryArtist(name).trim() || k;
+      backend().call<{ low?: string | null; medium?: string | null; high?: string | null } | undefined>("artist_photo_pair", { name: reqName }).then(async (pair) => {
         let low = pair?.low ?? null;
+        let medium = pair?.medium ?? null;
         let high = pair?.high ?? null;
         if (pair === undefined) {
-          const single = await backend().call<string | null>("artist_photo", { name: k }).catch(() => null);
+          const single = await backend().call<string | null>("artist_photo", { name: reqName }).catch(() => null);
           if (single) {
             low = /^https?:\/\//i.test(single) ? lowQualityUrl(single) : single;
+            medium = ds ? null : (/^https?:\/\//i.test(single) ? mediumQualityUrl(single) : single);
             high = ds ? null : (/^https?:\/\//i.test(single) ? highQualityUrl(single) : single);
           }
         }
         if (low && !this.failedPhotoUrls.has(low)) {
           this.artistPhotosLow[k] = low;
+        }
+        if (!ds && medium && !this.failedPhotoUrls.has(medium)) {
+          this.artistPhotosMedium[k] = medium;
         }
         if (!ds && high && !this.failedPhotoUrls.has(high)) {
           this.artistPhotos[k] = high;
@@ -1864,9 +1930,9 @@ class App {
       });
     }
     if (ds) {
-      return { low: knownLow, high: null };
+      return { low: knownLow, medium: null, high: null };
     }
-    return { low: knownLow ?? knownHigh, high: knownHigh };
+    return { low: knownLow ?? knownMedium ?? knownHigh, medium: knownMedium ?? knownHigh, high: knownHigh };
   }
 
   artistPhoto(name: string): string | null {
@@ -1922,8 +1988,13 @@ class App {
           }
           const ds = Boolean(this.config.storage?.data_saver);
           const low = item.photo_low ?? (item.photo ? lowQualityUrl(item.photo) : null);
+          const med = !ds ? (item.photo_medium ?? (item.photo ? mediumQualityUrl(item.photo) : null)) : null;
           if (low && !this.artistPhotosLow[ik] && !this.failedPhotoUrls.has(low)) {
             this.artistPhotosLow[ik] = low;
+            this.artistPhotoSettled[ik] = true;
+          }
+          if (med && !this.artistPhotosMedium[ik] && !this.failedPhotoUrls.has(med)) {
+            this.artistPhotosMedium[ik] = med;
             this.artistPhotoSettled[ik] = true;
           }
           if (!ds && item.photo && !this.artistPhotos[ik] && !this.artists[ik]?.info?.photo && !this.failedPhotoUrls.has(item.photo)) {
@@ -2017,6 +2088,7 @@ class App {
     if (this.config.language) setLang(this.config.language);
     if (wasDataSaver !== nextDataSaver) {
       this.photoAsked.clear();
+      this.artistFreshAt.clear();
       this.artistPreloadDone = {};
       for (const k of Object.keys(this.artists)) {
         if (k !== this.openArtist?.toLowerCase()) delete this.artists[k];
@@ -2056,14 +2128,21 @@ class App {
   /** Phones show almost no toasts: only problems and the ones with a
    *  button (undo, add...). Everything else is visible on screen anyway. */
   get quietToasts() { return this.platform === "android" || this.platform === "ios" || (this.platform === "web" && this.compact); }
-  toast(msg: string, kind: Toast["kind"] = "ok", undo?: Toast["undo"], problem = false) {
+  toast(msg: string, kind: Toast["kind"] = "ok", undo?: Toast["undo"], problem = false, explicitCode?: string) {
+    const resolvedCode = normalizeErrorCode(explicitCode) ?? extractErrorCode(msg) ?? undefined;
+    const cut = msg.indexOf(" · ");
+    const rawTitle = cut > 0 ? msg.slice(0, cut) : msg;
+    const rawSub = cut > 0 ? msg.slice(cut + 3) : undefined;
+    const title = resolvedCode ? stripErrorCode(rawTitle) : rawTitle;
+    const sub = rawSub ? (resolvedCode ? stripErrorCode(rawSub) : rawSub) : undefined;
+    if (resolvedCode) {
+      recentErrors.record(resolvedCode, sub ? `${title} · ${sub}` : title);
+    }
     if (this.quietToasts && !undo && !problem) return;
     const id = ++this.toastSeq;
-    const cut = msg.indexOf(" · ");
-    const [title, sub] = cut > 0 ? [msg.slice(0, cut), msg.slice(cut + 3)] : [msg, undefined];
-    const life = undo ? 6000 : 3500;
+    const life = undo || resolvedCode ? 6000 : 3500;
     // The same message again: bring the old toast to the front instead of stacking copies.
-    const old = this.toasts.find((x) => !x.gone && x.title === title && x.sub === sub);
+    const old = this.toasts.find((x) => !x.gone && x.title === title && x.sub === sub && x.code === resolvedCode);
     if (old) {
       old.at = performance.now();
       old.life = life;
@@ -2074,12 +2153,12 @@ class App {
       if (!this.toastsPaused) this.toastTimers.set(old.id, setTimeout(() => this.dismissToast(old.id), life));
       return;
     }
-    this.toasts = [{ id, title, sub, kind, at: performance.now(), life, undo }, ...this.toasts].slice(0, 6);
+    this.toasts = [{ id, title, sub, code: resolvedCode, kind, at: performance.now(), life, undo }, ...this.toasts].slice(0, 6);
     if (!this.toastsPaused) this.toastTimers.set(id, setTimeout(() => this.dismissToast(id), life));
   }
-  toastInfo(msg: string) { this.toast(msg, "info"); }
+  toastInfo(msg: string, code?: string) { this.toast(msg, "info", undefined, false, code); }
   /** Something went wrong: shown on phones too. */
-  toastProblem(msg: string) { this.toast(msg, "info", undefined, true); }
+  toastProblem(msg: string, code?: string) { this.toast(msg, "info", undefined, true, code); }
   /** "Copied": a toast on the computer; Android already shows its own copy
    *  note, so phones get no second one. */
   copied(msg: string) { if (this.platform !== "android") this.toast(msg); }

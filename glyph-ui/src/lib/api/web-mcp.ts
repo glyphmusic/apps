@@ -13,6 +13,7 @@ import { server, serverOrigin, wireTrack, type McpApproval, type PlaybackOutputW
 import type { McpSession } from "../settings/types";
 import type { WebStats } from "./web-stats";
 import { load, save } from "./web-store";
+import { ERROR_CATALOG, displayErrorCode, errorDocsUrl, lookupError } from "../errors";
 
 type Area = "playback" | "library" | "stats" | "settings";
 type McpAccess = "none" | "read" | "write";
@@ -129,6 +130,8 @@ const ALL_TOOLS = [
   "set_settings",
   "docs_search",
   "docs_read",
+  "error_lookup",
+  "error_search",
 ];
 
 function effectiveAccess(cfg: Config): { playback: McpAccess; library: McpAccess; stats: McpAccess; settings: McpAccess } {
@@ -142,7 +145,7 @@ function effectiveAccess(cfg: Config): { playback: McpAccess; library: McpAccess
 }
 
 function allowsTool(cfg: Config, name: string): boolean {
-  if (name === "docs_search" || name === "docs_read") return true;
+  if (name === "docs_search" || name === "docs_read" || name === "error_lookup" || name === "error_search") return true;
   const info = toolArea(name);
   if (!info) return false;
   const [area, writes] = info;
@@ -1364,6 +1367,72 @@ export class WebMcpManager {
         await this.host.callHandler("set_config", { config: next });
         if (this.host.account.isSignedIn()) this.host.account.scheduleSync();
         return { updated, settings: this.settingsSnapshot(next).settings };
+      }
+      case "error_lookup": {
+        const codes: string[] = [];
+        if (typeof args.code === "string" && args.code.trim()) codes.push(args.code.trim());
+        if (Array.isArray(args.codes)) {
+          for (const c of args.codes.slice(0, 20)) if (typeof c === "string" && c.trim()) codes.push(c.trim());
+        }
+        if (!codes.length) throw new Error("Provide `code` or `codes`.");
+        const results = [];
+        const missing: string[] = [];
+        for (const raw of codes) {
+          const spec = lookupError(raw);
+          if (spec) {
+            results.push({
+              code: spec.code,
+              display_code: displayErrorCode(spec.code),
+              area: spec.area,
+              title: spec.title,
+              what_happened: spec.whatHappened,
+              what_to_do: spec.whatToDo,
+              url: `https://errors.glyph.my/${spec.docsAnchor}`,
+              docs_url: errorDocsUrl(spec.code),
+            });
+          } else {
+            missing.push(raw);
+          }
+        }
+        if (!results.length) throw new Error(`Unknown Glyph error code(s): ${missing.join(", ")}`);
+        return { results, missing };
+      }
+      case "error_search": {
+        const q = String(args.query ?? "").trim().toLowerCase();
+        if (!q) throw new Error("Provide a non-empty `query`.");
+        const area = typeof args.area === "string" && args.area.trim() ? args.area.trim().toUpperCase() : null;
+        const limit = typeof args.limit === "number" ? Math.max(1, Math.min(25, Math.floor(args.limit))) : 8;
+        const toks = q.split(/[^a-z0-9-]+/).filter((t) => t.length >= 2);
+        const hits: { score: number; spec: (typeof ERROR_CATALOG)[string] }[] = [];
+        for (const spec of Object.values(ERROR_CATALOG)) {
+          if (area && spec.area !== area) continue;
+          const cl = spec.code.toLowerCase(), tl = spec.title.toLowerCase(), wl = spec.whatHappened.toLowerCase(), dl = spec.whatToDo.toLowerCase();
+          let score = 0;
+          if (cl === q) score += 100; else if (cl.includes(q)) score += 40;
+          if (tl.includes(q)) score += 25;
+          if (wl.includes(q) || dl.includes(q)) score += 12;
+          for (const tok of toks) {
+            if (cl.includes(tok)) score += 15;
+            if (tl.includes(tok)) score += 8;
+            if (wl.includes(tok)) score += 4;
+            if (dl.includes(tok)) score += 3;
+          }
+          if (score > 0) hits.push({ score, spec });
+        }
+        hits.sort((a, b) => b.score - a.score || a.spec.code.localeCompare(b.spec.code));
+        return {
+          query: args.query,
+          results: hits.slice(0, limit).map(({ spec }) => ({
+            code: spec.code,
+            display_code: displayErrorCode(spec.code),
+            area: spec.area,
+            title: spec.title,
+            what_happened: spec.whatHappened,
+            what_to_do: spec.whatToDo,
+            url: `https://errors.glyph.my/${spec.docsAnchor}`,
+            docs_url: errorDocsUrl(spec.code),
+          })),
+        };
       }
       case "docs_search":
       case "docs_read":

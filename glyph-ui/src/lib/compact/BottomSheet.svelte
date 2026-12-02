@@ -265,7 +265,12 @@
           {#if editing}
             <IconButton name="x" size={20} box={36} notip onclick={() => { editing = false; selected = []; }} />
           {:else if up.length}
-            <button class="edit-pill" onclick={() => { editing = true; selected = []; }}>{t("list.edit")}</button>
+            <div class="q-acts">
+              <button class="clear-btn" aria-label={t("queue.clear")} onclick={() => app.queueClear()}>
+                <Icon name="trash-2" size={15} color="rgba(255,255,255,.85)" />
+              </button>
+              <button class="edit-pill" onclick={() => { editing = true; selected = []; }}>{t("list.edit")}</button>
+            </div>
           {/if}
         </div>
         {#if app.player.current}
@@ -446,6 +451,9 @@
   .ecnt { font-size: calc(13px * var(--k)); font-weight: 600; color: var(--accent); }
   .sub { font-size: calc(13px * var(--k)); color: var(--dim); }
   .dev-line { align-self: flex-start; max-width: 100%; margin-top: 2px; display: flex; align-items: center; gap: 5px; font-size: calc(12px * var(--k)); font-weight: 500; color: var(--accent); }
+  .q-acts { flex: none; display: flex; align-items: center; gap: 6px; }
+  .clear-btn { flex: none; width: 32px; height: 32px; border-radius: 8px; background: rgba(255, 255, 255, .1); display: grid; place-items: center; transition: background-color .14s ease-out, transform .14s var(--ease); }
+  .clear-btn:active { background: rgba(255, 255, 255, .18); transform: scale(.96); }
   .edit-pill { flex: none; height: 32px; padding: 0 14px; border-radius: 8px; background: rgba(255, 255, 255, .1); font-size: calc(13px * var(--k)); font-weight: 600; color: #fff; transition: background-color .14s ease-out, transform .14s var(--ease); }
   .edit-pill:active { background: rgba(255, 255, 255, .18); transform: scale(.96); }
 

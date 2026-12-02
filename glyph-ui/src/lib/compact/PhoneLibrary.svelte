@@ -8,9 +8,10 @@
   import { fade } from "svelte/transition";
   import Icon from "../components/Icon.svelte";
   import Chip from "../components/Chip.svelte";
-  import Cover from "../components/Cover.svelte";
+  import ArtistAvatar from "../components/ArtistAvatar.svelte";
   import ListCover from "../components/ListCover.svelte";
   import FolderCover from "../components/FolderCover.svelte";
+  import { artistTrack } from "../pages/lists/actions";
   import { app } from "../state.svelte";
   import { t, tf } from "../i18n.svelte";
   import { sameList, type ListKey } from "../api/types";
@@ -68,14 +69,13 @@
     e.preventDefault(); e.stopPropagation();
     app.openCtx({ x: e.clientX, y: e.clientY, track: app.folderTracks(id)[0] ?? null, folder: id });
   }
-  const artTrack = (name: string) => app.library.liked.find((x) => x.artist === name) ?? null;
   function listMenu(e: MouseEvent, l: ListKey) {
     e.preventDefault(); e.stopPropagation();
     app.openCtx({ x: e.clientX, y: e.clientY, track: app.listTracks(l)[0] ?? null, list: l });
   }
   function artistMenu(e: MouseEvent, name: string) {
     e.preventDefault(); e.stopPropagation();
-    app.openCtx({ x: e.clientX, y: e.clientY, track: artTrack(name), artist: name });
+    app.openCtx({ x: e.clientX, y: e.clientY, track: artistTrack(name), artist: name });
   }
 </script>
 
@@ -138,10 +138,9 @@
           <span class="fe2">{t("library.folder.empty.sub_touch")}</span>
         </div>
       {/if}
-      {#each artists as name}
-        {@const tr = artTrack(name)}
+      {#each artists as name (name)}
         <button class="lr" onclick={() => app.openArtistPage(name)} oncontextmenu={(e) => artistMenu(e, name)}>
-          {#if tr}<Cover track={tr} size={56} round />{:else}<span class="ph"><Icon name="user-round" size={22} color="rgba(255,255,255,.5)" /></span>{/if}
+          <ArtistAvatar {name} size={56} iconSize={22} />
           <span class="tx"><span class="t trunc">{name}</span><span class="s">{t("search.kind.artist")}</span></span>
         </button>
       {/each}
@@ -169,5 +168,4 @@
   .tx { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
   .t { font-size: calc(15px * var(--k)); color: var(--text); }
   .s { display: flex; align-items: center; gap: 5px; min-width: 0; font-size: calc(12.5px * var(--k)); color: var(--dim); }
-  .ph { width: 56px; height: 56px; border-radius: 50%; background: var(--card); display: grid; place-items: center; }
 </style>

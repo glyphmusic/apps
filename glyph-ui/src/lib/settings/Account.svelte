@@ -12,6 +12,8 @@
   import Button from "../components/Button.svelte";
   import Icon from "../components/Icon.svelte";
   import IconButton from "../components/IconButton.svelte";
+  import ErrorCode from "../components/ErrorCode.svelte";
+  import { ERROR_CODES, extractErrorCode, stripErrorCode } from "../errors";
   import Row from "./Row.svelte";
   import Rows from "./Rows.svelte";
   import RowBase from "./RowBase.svelte";
@@ -116,7 +118,7 @@
           {:else}
             <Field bind:value={pw} width="100%" height={38} icon="lock" masked placeholder={t("account.form.password")} onenter={submit} />
           {/if}
-          {#if failed}<div class="fail">{failed}</div>{/if}
+          {#if failed}<div class="fail">{stripErrorCode(failed)} <ErrorCode code={extractErrorCode(failed) ?? ERROR_CODES.GX_AUTH_001} compact /></div>{/if}
           <button class="pb" onclick={submit}>{ac.busy ? `| ${t("account.form.working")}` : ac.register ? t("account.form.create") : t("account.signin.button")}</button>
         </div>
         <div class="or"><span class="ln"></span><span>{t("account.form.or")}</span><span class="ln"></span></div>
@@ -156,7 +158,7 @@
     </div>
     <Rows>
       {#if st.devices_error && !st.devices}
-        <div class="srow ret"><span class="warnc">{st.devices_error}</span><Button onclick={A.pageOpened}>{t("common.retry")}</Button></div>
+        <div class="srow ret"><span class="warnc">{stripErrorCode(st.devices_error)} <ErrorCode code={extractErrorCode(st.devices_error) ?? ERROR_CODES.GX_AUTH_024} compact /></span><Button onclick={A.pageOpened}>{t("common.retry")}</Button></div>
       {:else if !st.devices}
         <div class="srow pad"><Spin label={t("account.devices.loading")} /></div>
       {:else}

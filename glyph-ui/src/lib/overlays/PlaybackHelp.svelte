@@ -9,12 +9,15 @@
   import { fade, scale } from "svelte/transition";
   import { cubicOut } from "svelte/easing";
   import Button from "../components/Button.svelte";
+  import ErrorCode from "../components/ErrorCode.svelte";
   import { app } from "../state.svelte";
   import { t } from "../i18n.svelte";
+  import { ERROR_CODES } from "../errors";
+  import { recentErrors } from "../recent-errors.svelte";
   import { GET_APP_URL } from "../web";
 
   let ok: HTMLDivElement | undefined = $state();
-  $effect(() => { ok?.querySelector("button")?.focus(); });
+  $effect(() => { ok?.querySelector("button")?.focus(); recentErrors.record(ERROR_CODES.GX_WEB_001, t("playback_help.title")); });
   function close() { app.playbackHelp = false; }
   function getApp() { window.open(GET_APP_URL, "_blank", "noopener"); close(); }
   function key(e: KeyboardEvent) { if (e.key === "Escape") { e.preventDefault(); close(); } }
@@ -27,7 +30,7 @@
   <div class="bd" onpointerdown={(e) => { if (e.target === e.currentTarget) { eatTap(); close(); } }} role="presentation">
     <div class="panel" data-part="dialog" transition:scale|global={{ start: 0.97, duration: 180, easing: cubicOut }} role="alertdialog" aria-modal="true" aria-labelledby="playback-help-title" tabindex="-1">
       <div class="tt" id="playback-help-title">{t("playback_help.title")}</div>
-      <div class="body">{t("playback_help.body")}</div>
+      <div class="body">{t("playback_help.body")} <ErrorCode code={ERROR_CODES.GX_WEB_001} compact /></div>
       <div class="foot">
         <span class="flex1"></span>
         <Button onclick={close}>{t("playback_help.close")}</Button>

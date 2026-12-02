@@ -14,12 +14,15 @@ use std::time::Duration;
 pub enum ArtistImageQuality {
     LowPhoto,
     LowBanner,
+    MediumPhoto,
+    MediumBanner,
     High,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ArtistPhotoPair {
     pub low: Option<PathBuf>,
+    pub medium: Option<PathBuf>,
     pub high: Option<PathBuf>,
 }
 
@@ -34,12 +37,18 @@ pub struct ArtistInfo {
     /// Fast low-resolution cached photo for immediate preview & Data Saver.
     #[serde(default)]
     pub image_low: Option<PathBuf>,
+    /// Medium-resolution cached photo (~512 px) loaded between low and high.
+    #[serde(default)]
+    pub image_medium: Option<PathBuf>,
     /// High-resolution banner image, if available (omitted under Data Saver).
     #[serde(default)]
     pub banner: Option<PathBuf>,
     /// Fast low-resolution cached banner for immediate preview & Data Saver.
     #[serde(default)]
     pub banner_low: Option<PathBuf>,
+    /// Medium-resolution cached banner (~1060 px) loaded between low and high.
+    #[serde(default)]
+    pub banner_medium: Option<PathBuf>,
 }
 
 #[derive(serde::Serialize, serde::Deserialize)]
@@ -55,19 +64,37 @@ fn disk_cache_path(name: &str, lang: &str) -> PathBuf {
     dir.join(format!("info-v3-{}.json", paths::hash_hex(&key)))
 }
 
+fn device_offline() -> bool {
+    crate::connectivity::platform_online() == Some(false) || crate::outage::current().is_some()
+}
+
 fn load_disk_cache(name: &str, lang: &str) -> Option<ArtistInfo> {
     let path = disk_cache_path(name, lang);
     let data = std::fs::read(&path).ok()?;
-    let entry: DiskCacheEntry = serde_json::from_slice(&data).ok()?;
+    let mut entry: DiskCacheEntry = serde_json::from_slice(&data).ok()?;
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).ok()?.as_secs();
-    if now.saturating_sub(entry.cached_at_s) > 7 * 86_400 {
+    let has_any_art = entry.info.image.is_some()
+        || entry.info.image_medium.is_some()
+        || entry.info.image_low.is_some()
+        || entry.info.banner.is_some()
+        || entry.info.banner_medium.is_some()
+        || entry.info.banner_low.is_some();
+    let max_age = if has_any_art { 7 * 86_400 } else { 6 * 3_600 };
+    if !device_offline() && now.saturating_sub(entry.cached_at_s) > max_age {
         return None;
     }
-    for p in [&entry.info.image, &entry.info.image_low, &entry.info.banner, &entry.info.banner_low] {
-        if let Some(ref img) = p {
-            if !img.is_file() {
-                return None;
-            }
+    // Clear any individually evicted cached files instead of discarding the
+    // entire artist record (so offline views still show surviving tiers).
+    for p in [
+        &mut entry.info.image,
+        &mut entry.info.image_medium,
+        &mut entry.info.image_low,
+        &mut entry.info.banner,
+        &mut entry.info.banner_medium,
+        &mut entry.info.banner_low,
+    ] {
+        if p.as_ref().is_some_and(|img| !img.is_file()) {
+            *p = None;
         }
     }
     Some(entry.info)
@@ -116,8 +143,10 @@ pub struct ServerArtistInfo {
     pub url: Option<String>,
     pub photo: Option<String>,
     pub photo_low: Option<String>,
+    pub photo_medium: Option<String>,
     pub banner: Option<String>,
     pub banner_low: Option<String>,
+    pub banner_medium: Option<String>,
 }
 
 /// Looks the artist up on Wikipedia in `lang`, then English.
@@ -173,8 +202,61 @@ pub async fn resolve_server_info_low(
         url: sa.url.clone().unwrap_or_default(),
         image: None,
         image_low: photo_low,
+        image_medium: None,
         banner: None,
         banner_low,
+        banner_medium: None,
+    }
+}
+
+/// Intermediate medium-quality pass (~512 px photo / ~1060 px banner) emitted
+/// between low and high. Skipped when Data Saver is enabled.
+pub async fn resolve_server_info_medium(
+    http: &reqwest::Client,
+    sa: &ServerArtistInfo,
+    server: Option<&crate::server_client::ServerClient>,
+) -> ArtistInfo {
+    if crate::cover::data_saver() {
+        return resolve_server_info_low(http, sa, server).await;
+    }
+    let want_photo_med = trim_non_empty(&sa.photo_medium)
+        .map(str::to_string)
+        .or_else(|| trim_non_empty(&sa.photo).map(glyph_protocol::images::medium_quality_url));
+    let want_banner_med = trim_non_empty(&sa.banner_medium)
+        .map(str::to_string)
+        .or_else(|| trim_non_empty(&sa.banner).map(glyph_protocol::images::medium_banner_url));
+    let same_url = want_photo_med.is_some() && want_photo_med == want_banner_med;
+
+    let photo_fut = async {
+        match want_photo_med.as_deref() {
+            Some(u) => fetch_image_with_quality(http, u, server, ArtistImageQuality::MediumPhoto).await.ok(),
+            None => None,
+        }
+    };
+    let banner_fut = async {
+        if same_url {
+            return None;
+        }
+        match want_banner_med.as_deref() {
+            Some(u) => fetch_image_with_quality(http, u, server, ArtistImageQuality::MediumBanner).await.ok(),
+            None => None,
+        }
+    };
+    let (photo_med, raw_banner_med) = tokio::join!(photo_fut, banner_fut);
+    let banner_med = if same_url {
+        photo_med.clone()
+    } else {
+        raw_banner_med.or_else(|| photo_med.clone())
+    };
+    ArtistInfo {
+        about: sa.bio.clone().unwrap_or_default(),
+        url: sa.url.clone().unwrap_or_default(),
+        image: None,
+        image_low: None,
+        image_medium: photo_med,
+        banner: None,
+        banner_low: None,
+        banner_medium: banner_med,
     }
 }
 
@@ -232,8 +314,12 @@ async fn resolve_server_info(
         }
     };
 
-    let (photo, raw_banner, photo_low, raw_banner_low) =
-        tokio::join!(photo_fut, banner_fut, photo_low_fut, banner_low_fut);
+    let (photo, raw_banner, photo_low, raw_banner_low) = tokio::join!(
+        photo_fut,
+        banner_fut,
+        photo_low_fut,
+        banner_low_fut
+    );
     let banner = if same_high {
         photo.clone()
     } else {
@@ -252,8 +338,10 @@ async fn resolve_server_info(
         url: sa.url.unwrap_or_default(),
         image: photo,
         image_low: photo_low,
+        image_medium: None,
         banner,
         banner_low,
+        banner_medium: None,
     };
     // Avoid poisoning the 7-day disk cache when a server-provided image URL
     // transiently failed to download.
@@ -274,14 +362,23 @@ pub async fn lookup_with_server(
 ) -> Result<Option<ArtistInfo>> {
     let lang = if matches!(lang, "en" | "de" | "ru") { lang } else { "en" };
     let data_saver = crate::cover::data_saver();
-    if let Some(mut cached) = load_disk_cache(name, lang) {
+    if let Some(cached) = load_disk_cache(name, lang) {
         if data_saver {
-            // Under Data Saver only expose low-quality assets (never high).
-            let has_low = cached.image_low.is_some() || cached.banner_low.is_some()
-                || (cached.image.is_none() && cached.banner.is_none());
-            if has_low {
-                cached.image = None;
-                cached.banner = None;
+            // Under Data Saver, reuse any locally cached artwork (including
+            // high-res files already on disk, costing 0 network bytes).
+            let has_any = cached.image.is_some()
+                || cached.image_low.is_some()
+                || cached.banner.is_some()
+                || cached.banner_low.is_some()
+                || !cached.about.is_empty();
+            if has_any {
+                return Ok(Some(cached));
+            }
+        } else if device_offline() {
+            if cached.image.is_some() || cached.image_medium.is_some() || cached.image_low.is_some()
+                || cached.banner.is_some() || cached.banner_medium.is_some() || cached.banner_low.is_some()
+                || !cached.about.is_empty()
+            {
                 return Ok(Some(cached));
             }
         } else {
@@ -318,8 +415,10 @@ pub async fn lookup_with_server(
                         url: sa.url,
                         photo: sa.photo,
                         photo_low: sa.photo_low,
+                        photo_medium: sa.photo_medium,
                         banner: sa.banner,
                         banner_low: sa.banner_low,
+                        banner_medium: sa.banner_medium,
                     },
                     Some(srv),
                 )
@@ -397,6 +496,14 @@ async fn lookup_in(http: &reqwest::Client, name: &str, lang: &str, server: Optio
             Some(u) => fetch_image_with_quality(http, u, server, ArtistImageQuality::LowPhoto).await.ok(),
             None => None,
         };
+        let image_medium = if data_saver {
+            None
+        } else {
+            match low_src {
+                Some(u) => fetch_image_with_quality(http, u, server, ArtistImageQuality::MediumPhoto).await.ok(),
+                None => None,
+            }
+        };
         let image = if data_saver {
             None
         } else {
@@ -406,15 +513,27 @@ async fn lookup_in(http: &reqwest::Client, name: &str, lang: &str, server: Optio
             }
         };
         let banner = image.clone();
+        let banner_medium = image_medium.clone();
         let banner_low = image_low.clone();
-        return Ok(Some(ArtistInfo { about, url: page, image, image_low, banner, banner_low }));
+        return Ok(Some(ArtistInfo {
+            about,
+            url: page,
+            image,
+            image_low,
+            image_medium,
+            banner,
+            banner_low,
+            banner_medium,
+        }));
     }
     Ok(None)
 }
 
 /// Downloads an artist image into the cache at the requested quality tier:
-/// - `LowPhoto`: max 256 px, WebP q=72
-/// - `LowBanner`: max 480 px, WebP q=72
+/// - `LowPhoto`: max 200 px, WebP q=70
+/// - `LowBanner`: max 480 px, WebP q=70
+/// - `MediumPhoto`: max 512 px, WebP q=78
+/// - `MediumBanner`: max 1060 px, WebP q=78
 /// - `High`: max 1920 px, WebP q=85
 pub async fn fetch_image_with_quality(
     http: &reqwest::Client,
@@ -426,11 +545,15 @@ pub async fn fetch_image_with_quality(
     let target_raw = match quality {
         ArtistImageQuality::LowPhoto => glyph_protocol::images::low_quality_url(url),
         ArtistImageQuality::LowBanner => glyph_protocol::images::low_banner_url(url),
+        ArtistImageQuality::MediumPhoto => glyph_protocol::images::medium_quality_url(url),
+        ArtistImageQuality::MediumBanner => glyph_protocol::images::medium_banner_url(url),
         ArtistImageQuality::High => glyph_protocol::images::high_quality_url(url),
     };
     let (prefix, max_px, webp_q) = match quality {
-        ArtistImageQuality::LowPhoto => ("validated-v3-low", 256u32, 72.0f32),
-        ArtistImageQuality::LowBanner => ("validated-v3-low-ban", 480u32, 72.0f32),
+        ArtistImageQuality::LowPhoto => ("validated-v3-low", 200u32, 70.0f32),
+        ArtistImageQuality::LowBanner => ("validated-v3-low-ban", 480u32, 70.0f32),
+        ArtistImageQuality::MediumPhoto => ("validated-v3-med", 512u32, 78.0f32),
+        ArtistImageQuality::MediumBanner => ("validated-v3-med-ban", 1060u32, 78.0f32),
         ArtistImageQuality::High => ("validated-v3-high", 1920u32, 85.0f32),
     };
     let resolved = server.map(|s| s.upstream_url(&target_raw)).unwrap_or_else(|| target_raw.clone());
@@ -438,13 +561,37 @@ pub async fn fetch_image_with_quality(
     if path.is_file() {
         return Ok(path);
     }
-    let img = match crate::cover::download_image(http, &resolved, server).await {
-        Ok(img) => img,
-        Err(_) if target_raw != url => {
-            let orig = server.map(|s| s.upstream_url(url)).unwrap_or_else(|| url.to_string());
-            crate::cover::download_image(http, &orig, server).await?
+    let mut attempts: Vec<(String, bool)> = vec![(resolved.clone(), server.is_some())];
+    if target_raw != url {
+        let orig = server.map(|s| s.upstream_url(url)).unwrap_or_else(|| url.to_string());
+        if !attempts.iter().any(|(u, _)| u == &orig) {
+            attempts.push((orig, server.is_some()));
         }
-        Err(e) => return Err(e),
+    }
+    if server.is_some() {
+        // Fall back to direct HTTPS when the server proxy denies a newly-added CDN host
+        // (e.g. lh3.googleusercontent.com / mzstatic.com on an older server) or rate-limits.
+        if target_raw.starts_with("https://") && !attempts.iter().any(|(u, _)| u == &target_raw) {
+            attempts.push((target_raw.clone(), false));
+        }
+        if url.starts_with("https://") && !attempts.iter().any(|(u, _)| u == url) {
+            attempts.push((url.to_string(), false));
+        }
+    }
+    let mut last_err = None;
+    let mut img_opt = None;
+    for (cand, use_srv) in attempts {
+        match crate::cover::download_image(http, &cand, if use_srv { server } else { None }).await {
+            Ok(img) => {
+                img_opt = Some(img);
+                break;
+            }
+            Err(e) => last_err = Some(e),
+        }
+    }
+    let img = match img_opt {
+        Some(img) => img,
+        None => return Err(last_err.unwrap_or_else(|| anyhow::anyhow!("artist image unavailable"))),
     };
     let dest = path.clone();
     tokio::task::spawn_blocking(move || -> Result<()> {
@@ -472,23 +619,60 @@ pub async fn fetch_photo_url(http: &reqwest::Client, url: &str, server: Option<&
     fetch_image_with_quality(http, url, server, quality).await
 }
 
-/// Downloads low (and, unless Data Saver is on, high) artist portrait variants.
+/// Returns the disk cache path if already downloaded, without touching the network.
+fn cached_image_path(
+    url: &str,
+    server: Option<&crate::server_client::ServerClient>,
+    quality: ArtistImageQuality,
+) -> PathBuf {
+    let dir = paths::cache_dir().join("artists");
+    let target_raw = match quality {
+        ArtistImageQuality::LowPhoto => glyph_protocol::images::low_quality_url(url),
+        ArtistImageQuality::LowBanner => glyph_protocol::images::low_banner_url(url),
+        ArtistImageQuality::MediumPhoto => glyph_protocol::images::medium_quality_url(url),
+        ArtistImageQuality::MediumBanner => glyph_protocol::images::medium_banner_url(url),
+        ArtistImageQuality::High => glyph_protocol::images::high_quality_url(url),
+    };
+    let prefix = match quality {
+        ArtistImageQuality::LowPhoto => "validated-v3-low",
+        ArtistImageQuality::LowBanner => "validated-v3-low-ban",
+        ArtistImageQuality::MediumPhoto => "validated-v3-med",
+        ArtistImageQuality::MediumBanner => "validated-v3-med-ban",
+        ArtistImageQuality::High => "validated-v3-high",
+    };
+    let resolved = server.map(|s| s.upstream_url(&target_raw)).unwrap_or(target_raw);
+    dir.join(format!("{prefix}-{}.webp", paths::hash_hex(&resolved)))
+}
+
+/// Downloads low + high artist portrait variants for the local disk cache.
+/// Under Data Saver, only `low` is downloaded from the network, while any
+/// already-cached local `high` file is still returned immediately (0 bytes).
 pub async fn fetch_photo_pair(
     http: &reqwest::Client,
     high_url: &str,
     low_url: Option<&str>,
+    _medium_url: Option<&str>,
     server: Option<&crate::server_client::ServerClient>,
 ) -> ArtistPhotoPair {
     let low_src = low_url.filter(|s| !s.trim().is_empty()).unwrap_or(high_url);
+    let cached_high = cached_image_path(high_url, server, ArtistImageQuality::High);
     if crate::cover::data_saver() {
+        if cached_high.is_file() {
+            let cached_low = cached_image_path(low_src, server, ArtistImageQuality::LowPhoto);
+            return ArtistPhotoPair {
+                low: cached_low.is_file().then_some(cached_low).or_else(|| Some(cached_high.clone())),
+                medium: None,
+                high: Some(cached_high),
+            };
+        }
         let low = fetch_image_with_quality(http, low_src, server, ArtistImageQuality::LowPhoto).await.ok();
-        return ArtistPhotoPair { low, high: None };
+        return ArtistPhotoPair { low, medium: None, high: None };
     }
     let (low, high) = tokio::join!(
         fetch_image_with_quality(http, low_src, server, ArtistImageQuality::LowPhoto),
         fetch_image_with_quality(http, high_url, server, ArtistImageQuality::High),
     );
-    ArtistPhotoPair { low: low.ok(), high: high.ok() }
+    ArtistPhotoPair { low: low.ok(), medium: None, high: high.ok() }
 }
 
 /// Public catalog profile pictures also cover artists without a Wikipedia article.
@@ -498,13 +682,72 @@ pub async fn portrait(http: &reqwest::Client, name: &str) -> Result<Option<PathB
     fetch_photo_url(http, &url, None).await.map(Some)
 }
 
-/// Public catalog profile picture pair (low + high, or low-only under Data Saver).
+/// Public catalog profile picture variants (low + medium + high, or low-only under Data Saver).
 pub async fn portrait_pair(http: &reqwest::Client, name: &str) -> Result<ArtistPhotoPair> {
     let provider = crate::providers::deezer::Deezer::new(http.clone());
     let Some(url) = provider.artist_picture(name).await? else {
         return Ok(ArtistPhotoPair::default());
     };
-    Ok(fetch_photo_pair(http, &url, None, None).await)
+    Ok(fetch_photo_pair(http, &url, None, None, None).await)
+}
+
+/// Last-resort artist artwork when every real portrait source returned nothing:
+/// checks Deezer's non-blank picture / top-track cover, then keyless Apple Music / iTunes.
+pub async fn fallback_cover_pair(http: &reqwest::Client, name: &str) -> ArtistPhotoPair {
+    let dz = crate::providers::deezer::Deezer::new(http.clone());
+    if let Ok(Some(url)) = dz.artist_cover_fallback(name).await {
+        let pair = fetch_photo_pair(http, &url, None, None, None).await;
+        if pair.low.is_some() || pair.medium.is_some() || pair.high.is_some() {
+            return pair;
+        }
+    }
+    if let Some(url) = itunes_artist_cover(http, name).await {
+        return fetch_photo_pair(http, &url, None, None, None).await;
+    }
+    ArtistPhotoPair::default()
+}
+
+async fn itunes_artist_cover(http: &reqwest::Client, name: &str) -> Option<String> {
+    #[derive(serde::Deserialize)]
+    struct Resp {
+        #[serde(default)]
+        results: Vec<Item>,
+    }
+    #[derive(serde::Deserialize)]
+    struct Item {
+        #[serde(rename = "artistName", default)]
+        artist_name: String,
+        #[serde(rename = "artworkUrl100")]
+        artwork_url_100: Option<String>,
+    }
+    let want = crate::dedupe::normalize_artist(name);
+    if want.is_empty() {
+        return None;
+    }
+    let url = reqwest::Url::parse_with_params(
+        "https://itunes.apple.com/search",
+        &[("term", name.trim()), ("media", "music"), ("entity", "song"), ("limit", "8")],
+    )
+    .ok()?;
+    let resp: Resp = http
+        .get(url)
+        .timeout(Duration::from_secs(6))
+        .send()
+        .await
+        .ok()?
+        .error_for_status()
+        .ok()?
+        .json()
+        .await
+        .ok()?;
+    resp.results
+        .into_iter()
+        .find(|i| {
+            crate::dedupe::normalize_artist(&i.artist_name) == want
+                && i.artwork_url_100.as_deref().is_some_and(|u| u.starts_with("https://"))
+        })
+        .and_then(|i| i.artwork_url_100)
+        .map(|u| glyph_protocol::images::high_quality_url(&u))
 }
 
 #[cfg(test)]
@@ -534,8 +777,10 @@ mod tests {
             url: "https://en.wikipedia.org/wiki/Daft_Punk".into(),
             image: None,
             image_low: None,
+            image_medium: None,
             banner: None,
             banner_low: None,
+            banner_medium: None,
         };
         save_disk_cache("Daft Punk", "en", &info);
         let loaded = load_disk_cache("Daft Punk", "en");

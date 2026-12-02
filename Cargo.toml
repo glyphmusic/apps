@@ -1,14 +1,15 @@
 [workspace]
 resolver = "2"
-members = ["crates/glyph-protocol", "crates/glyph-core", "crates/glyph-audio", "crates/glyph-app", "crates/glyph-android", "crates/glyph-tauri"]
+members = ["crates/glyph-errors", "crates/glyph-protocol", "crates/glyph-core", "crates/glyph-audio", "crates/glyph-app", "crates/glyph-android", "crates/glyph-tauri"]
 
 [workspace.package]
-version = "0.15.0"
+version = "0.15.1"
 edition = "2021"
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/glyphmusic/apps"
 
 [workspace.dependencies]
+glyph-errors = { path = "crates/glyph-errors" }
 glyph-protocol = { path = "crates/glyph-protocol" }
 glyph-core = { path = "crates/glyph-core" }
 glyph-audio = { path = "crates/glyph-audio" }

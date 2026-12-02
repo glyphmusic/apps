@@ -274,27 +274,64 @@ export function artistPage(name: string): ArtistPage | undefined {
   return app.artists[name.toLowerCase()];
 }
 export const isVerified = (name: string) => app.isVerifiedArtist(name);
-/** similar_artist_track: a song already known for `name` (its page, liked
- *  or recent songs) for the last-resort round picture fallback. Prefers songs
- *  where `name` is the primary artist over featured/collab credits. */
+/** similar_artist_track: a song already known for `name` (its page, recent,
+ *  liked, playlists, saved albums or downloads) for the last-resort round picture
+ *  fallback. Prefers primary-artist tracks (and tracks with a cover) over features. */
 export function artistTrack(name: string): Track | null {
   const n = name.trim().toLowerCase();
   if (!n) return null;
-  const own = artistPage(name)?.tracks[0];
-  if (own) return own;
+  const ownTracks = artistPage(name)?.tracks;
+  if (ownTracks?.length) {
+    return ownTracks.find((x) => Boolean(x.cover_url)) ?? ownTracks[0];
+  }
+  let primaryNoCover: Track | null = null;
   let featured: Track | null = null;
+  const check = (x: Track): Track | null => {
+    const cleanArtist = x.artist.replace(/\s*-\s*topic$/i, "").trim();
+    if (primaryArtist(cleanArtist).trim().toLowerCase() === n) {
+      if (x.cover_url) return x;
+      if (!primaryNoCover) primaryNoCover = x;
+      return null;
+    }
+    if (!featured && splitArtists(cleanArtist).some((a) => a.trim().toLowerCase() === n)) {
+      featured = x;
+    }
+    return null;
+  };
   for (const r of app.library.recent) {
     if (r.kind === "artist" && r.name.trim().toLowerCase() === n && r.track) return r.track;
     if (r.kind === "song") {
-      if (primaryArtist(r.track.artist).trim().toLowerCase() === n) return r.track;
-      if (!featured && splitArtists(r.track.artist).some((a) => a.trim().toLowerCase() === n)) featured = r.track;
+      const hit = check(r.track);
+      if (hit) return hit;
     }
   }
   for (const x of app.library.liked) {
-    if (primaryArtist(x.artist).trim().toLowerCase() === n) return x;
-    if (!featured && splitArtists(x.artist).some((a) => a.trim().toLowerCase() === n)) featured = x;
+    const hit = check(x);
+    if (hit) return hit;
   }
-  return featured;
+  for (const pl of app.library.playlists) {
+    for (const x of pl.tracks) {
+      const hit = check(x);
+      if (hit) return hit;
+    }
+  }
+  for (const al of app.library.saved_albums) {
+    if (al.kind === "album") {
+      if (al.cover) {
+        const hit = check(al.cover);
+        if (hit) return hit;
+      }
+      for (const x of al.tracks) {
+        const hit = check(x);
+        if (hit) return hit;
+      }
+    }
+  }
+  for (const x of app.library.downloads) {
+    const hit = check(x);
+    if (hit) return hit;
+  }
+  return primaryNoCover ?? featured;
 }
 export function isHiddenArtist(name: string): boolean {
   const n = name.toLowerCase();

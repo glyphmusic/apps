@@ -4,11 +4,19 @@
   // away (copyable), and buttons to try again or go back.
   import Icon from "./Icon.svelte";
   import Button from "./Button.svelte";
+  import ErrorCode from "./ErrorCode.svelte";
   import { t } from "../i18n.svelte";
+  import { extractErrorCode, normalizeErrorCode } from "../errors";
+  import { recentErrors } from "../recent-errors.svelte";
 
-  let { title, body, detail = "", onretry, onback, compact = false }: {
-    title: string; body: string; detail?: string; onretry?: () => void; onback?: () => void; compact?: boolean;
+  let { title, body, detail = "", code, onretry, onback, compact = false }: {
+    title: string; body: string; detail?: string; code?: string; onretry?: () => void; onback?: () => void; compact?: boolean;
   } = $props();
+
+  const resolvedCode = $derived(normalizeErrorCode(code) ?? extractErrorCode(detail) ?? extractErrorCode(body));
+  $effect(() => {
+    if (resolvedCode) recentErrors.record(resolvedCode, title);
+  });
 
   let open = $state(false);
   let copied = $state(false);
@@ -21,6 +29,7 @@
   <span class="ic"><Icon name="circle-alert" size={compact ? 22 : 26} color="var(--warn)" /></span>
   <h2>{title}</h2>
   <p>{body}</p>
+  {#if resolvedCode}<div class="ec"><ErrorCode code={resolvedCode} separator={false} /></div>{/if}
   <div class="btns">
     {#if onretry}<Button kind="primary" icon="refresh-cw" onclick={onretry}>{t("common.retry")}</Button>{/if}
     {#if onback}<Button onclick={onback} icon="arrow-left">{t("common.back")}</Button>{/if}

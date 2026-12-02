@@ -13,6 +13,7 @@
   import Chip from "../components/Chip.svelte";
   import Icon from "../components/Icon.svelte";
   import Cover from "../components/Cover.svelte";
+  import ArtistAvatar from "../components/ArtistAvatar.svelte";
   import Button from "../components/Button.svelte";
   import EmptyState from "../components/EmptyState.svelte";
   import Decode from "../components/Decode.svelte";
@@ -279,11 +280,7 @@
                         {#if it.kind === "song"}
                           <Cover track={it.track} size={44} radius={6} />
                         {:else if it.kind === "artist"}
-                          {#if it.track}
-                            <Cover track={it.track} size={44} round />
-                          {:else}
-                            <span class="ph r"><Icon name="user-round" size={20} color="rgba(255,255,255,.6)" /></span>
-                          {/if}
+                          <ArtistAvatar name={it.name} track={it.track ?? null} size={44} iconSize={20} />
                         {:else}
                           <span class="ph"><Icon name="search" size={20} color="rgba(255,255,255,.6)" /></span>
                         {/if}
@@ -349,7 +346,7 @@
           {#each artistRows as a, i (a.name)}
             {@const tr = artistTrack(a)}
             <div class="arow" onclick={() => pickArtist(a)} oncontextmenu={artistMenu(a.name)} onkeydown={(e) => e.key === "Enter" && pickArtist(a)} role="button" tabindex="-1">
-              <Cover track={tr} size={48} radius={24} />
+              <ArtistAvatar name={a.name} track={tr} size={48} iconSize={20} />
               <span class="an"><ArtistName name={a.name} badge={15}><Decode text={a.name} key="search:artist:{a.name}" /></ArtistName></span>
               <Chip kind="kind">{t("search.kind.artist")}</Chip>
               <FollowButton name={a.name} />
@@ -403,7 +400,7 @@
               {@const a = s.artists[i]}
               {@const n = songsOf(a.name)}
               <div class="grow" onclick={() => pickArtist(a)} oncontextmenu={artistMenu(a.name)} onkeydown={(e) => e.key === "Enter" && pickArtist(a)} role="button" tabindex="-1">
-                <Cover track={artistTrack(a)} size={44} radius={22} />
+                <ArtistAvatar name={a.name} track={artistTrack(a)} size={44} iconSize={18} />
                 <div class="gt"><div class="g1"><ArtistName name={a.name} badge={14} /></div></div>
                 {#if n}<div class="gn">{tf("common.n_songs", { n })}</div>{/if}
               </div>
@@ -465,7 +462,6 @@
   .stage { display: grid; }
   .slot { grid-area: 1 / 1; min-width: 0; }
   .ph { flex: none; width: 44px; height: 44px; border-radius: 6px; background: rgba(255, 255, 255, .08); display: grid; place-items: center; }
-  .ph.r { border-radius: 50%; }
   .x { flex: none; width: 32px; height: 32px; border-radius: 8px; display: grid; place-items: center; transition: background-color .12s; }
   .x:hover { background: rgba(255, 255, 255, .08); }
   .foot { display: flex; flex-direction: column; gap: 4px; }

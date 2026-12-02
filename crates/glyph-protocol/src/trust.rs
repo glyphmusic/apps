@@ -111,8 +111,9 @@ pub fn trusted_link(url: &str) -> bool {
 /// these through `/v1/covers/`; everything else is loaded directly.
 pub fn cover_cache_allowed(url: &str) -> bool {
     const SUFFIXES: &[&str] = &[
-        "dzcdn.net", "deezer.com", "audius.co", "jamendo.com", "archive.org", "sndcdn.com", "ytimg.com",
-        "ggpht.com", "yt3.googleusercontent.com", "scdn.co", "spotifycdn.com", "coverartarchive.org",
+        "dzcdn.net", "deezer.com", "audius.co", "audiuscontent.net", "jamendo.com", "jamendo.net",
+        "archive.org", "sndcdn.com", "ytimg.com", "ggpht.com", "yt3.googleusercontent.com",
+        "lh3.googleusercontent.com", "scdn.co", "spotifycdn.com", "coverartarchive.org", "mzstatic.com",
     ];
     https_host(url).is_some_and(|h| h == "lastfm.freetls.fastly.net" || host_in(&h, SUFFIXES))
 }

@@ -364,7 +364,7 @@
       {/if}
     </div>
     <div class="fbody">
-      <ErrorCard title={t("error.start.title")} body={t("error.start.body")} detail={error} onretry={() => location.reload()} />
+      <ErrorCard title={t("error.start.title")} body={t("error.start.body")} detail={error} code="GX-WEB-005" onretry={() => location.reload()} />
     </div>
   </div>
 {:else if app.ready}

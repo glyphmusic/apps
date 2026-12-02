@@ -41,9 +41,13 @@ pub struct ServerArtist {
     #[serde(default)]
     pub photo_low: Option<String>,
     #[serde(default)]
+    pub photo_medium: Option<String>,
+    #[serde(default)]
     pub banner: Option<String>,
     #[serde(default)]
     pub banner_low: Option<String>,
+    #[serde(default)]
+    pub banner_medium: Option<String>,
     #[serde(default)]
     pub fans: Option<u64>,
     #[serde(default)]
@@ -88,6 +92,8 @@ pub struct ServerRelease {
     #[serde(default)]
     pub cover_low_url: Option<String>,
     #[serde(default)]
+    pub cover_medium_url: Option<String>,
+    #[serde(default)]
     pub released: Option<String>,
     #[serde(default)]
     pub record_type: Option<String>,
@@ -107,17 +113,20 @@ pub enum LiveEvent {
 pub struct CoverMeta {
     pub url: Option<String>,
     pub low_url: Option<String>,
+    pub medium_url: Option<String>,
     pub raw_url: Option<String>,
     pub raw_low_url: Option<String>,
+    pub raw_medium_url: Option<String>,
     pub album: Option<String>,
 }
 
 /// Non-2xx answer of the server.
 #[derive(Debug, thiserror::Error)]
-#[error("server error {status}: {code} {message}")]
+#[error("server error {status}: {code} {message} ({error_code})")]
 pub struct ServerError {
     pub status: u16,
     pub code: String,
+    pub error_code: String,
     pub message: String,
     pub retry_after_s: Option<u64>,
 }
@@ -379,9 +388,17 @@ impl ServerClient {
         }
         // Cloudflare's own page (not JSON) when the Worker's daily requests are used up.
         let edge = api.is_none() && crate::outage::is_daily_limit_page(status.as_u16(), &body);
+        let code = api.as_ref().map(|a| a.code.clone()).unwrap_or_else(|| if edge { crate::outage::EDGE_DAILY_LIMIT.into() } else { status.to_string() });
+        let error_code = glyph_errors::from_api_error(
+            status.as_u16(),
+            &code,
+            api.as_ref().and_then(|a| a.error_code.as_deref()),
+        )
+        .into_owned();
         Err(ServerError {
             status: status.as_u16(),
-            code: api.as_ref().map(|a| a.code.clone()).unwrap_or_else(|| if edge { crate::outage::EDGE_DAILY_LIMIT.into() } else { status.to_string() }),
+            code,
+            error_code,
             message: api.as_ref().map(|a| a.message.clone()).unwrap_or_default(),
             retry_after_s: api.and_then(|a| a.retry_after_s).or(retry_header),
         }
@@ -730,10 +747,21 @@ impl ServerClient {
             .filter(|s| !s.is_empty())
             .map(str::to_string)
             .or_else(|| raw_url.as_deref().map(glyph_protocol::images::low_quality_url));
+        let raw_medium_url = if crate::cover::data_saver() {
+            raw_low_url.clone()
+        } else {
+            value["medium_url"]
+                .as_str()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_string)
+                .or_else(|| raw_url.as_deref().map(glyph_protocol::images::medium_quality_url))
+        };
         let url = raw_url.as_deref().map(|u| self.upstream_url(u));
         let low_url = raw_low_url.as_deref().map(|u| self.upstream_url(u));
+        let medium_url = raw_medium_url.as_deref().map(|u| self.upstream_url(u));
         let album = value["album"].as_str().map(str::trim).filter(|s| !s.is_empty()).map(str::to_string);
-        Ok(CoverMeta { url, low_url, raw_url, raw_low_url, album })
+        Ok(CoverMeta { url, low_url, medium_url, raw_url, raw_low_url, raw_medium_url, album })
     }
 
     pub async fn cover_url(&self, track: &Track) -> Result<Option<String>> {
@@ -1411,9 +1439,18 @@ impl ServerClient {
             Ok(Err(WsError::Http(resp))) => {
                 let body = resp.body().as_deref().unwrap_or_default();
                 let api: Option<ApiError> = serde_json::from_slice(body).ok();
+                let status = resp.status().as_u16();
+                let code = api.as_ref().map(|a| a.code.clone()).unwrap_or_else(|| resp.status().to_string());
+                let error_code = glyph_errors::from_api_error(
+                    status,
+                    &code,
+                    api.as_ref().and_then(|a| a.error_code.as_deref()),
+                )
+                .into_owned();
                 return Err(ServerError {
-                    status: resp.status().as_u16(),
-                    code: api.as_ref().map(|a| a.code.clone()).unwrap_or_else(|| resp.status().to_string()),
+                    status,
+                    code,
+                    error_code,
                     message: api.as_ref().map(|a| a.message.clone()).unwrap_or_default(),
                     retry_after_s: api.and_then(|a| a.retry_after_s),
                 }
@@ -1498,9 +1535,18 @@ impl ServerClient {
             Ok(Err(WsError::Http(resp))) => {
                 let body = resp.body().as_deref().unwrap_or_default();
                 let api: Option<ApiError> = serde_json::from_slice(body).ok();
+                let status = resp.status().as_u16();
+                let code = api.as_ref().map(|a| a.code.clone()).unwrap_or_else(|| resp.status().to_string());
+                let error_code = glyph_errors::from_api_error(
+                    status,
+                    &code,
+                    api.as_ref().and_then(|a| a.error_code.as_deref()),
+                )
+                .into_owned();
                 return Err(ServerError {
-                    status: resp.status().as_u16(),
-                    code: api.as_ref().map(|a| a.code.clone()).unwrap_or_else(|| resp.status().to_string()),
+                    status,
+                    code,
+                    error_code,
                     message: api.as_ref().map(|a| a.message.clone()).unwrap_or_default(),
                     retry_after_s: api.and_then(|a| a.retry_after_s),
                 }
@@ -1840,7 +1886,8 @@ mod account_tests {
     #[test]
     fn metadata_retries_only_transient_errors_and_honours_retry_after() {
         let error = |status, code: &str, retry_after_s| {
-            anyhow::Error::new(ServerError { status, retry_after_s, code: code.into(), message: String::new() })
+            let error_code = glyph_errors::from_api_error(status, code, None).into_owned();
+            anyhow::Error::new(ServerError { status, retry_after_s, code: code.into(), error_code, message: String::new() })
         };
         for status in [400, 401, 403, 404, 409] { assert_eq!(retry_delay(&error(status, "", None), 0), None); }
         for code in ["temporarily_blocked", "banned", "youtube_daily_limit"] {

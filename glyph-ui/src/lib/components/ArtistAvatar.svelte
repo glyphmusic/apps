@@ -22,7 +22,7 @@
 
   const dataSaver = $derived(Boolean(app.config?.storage?.data_saver));
   const pair = $derived(app.artistPhotoPair(name));
-  const hasPhoto = $derived(Boolean(pair.low || pair.high));
+  const hasPhoto = $derived(Boolean(pair.low || pair.medium || pair.high));
   const loading = $derived(!hasPhoto && app.artistPhotoLoading(name));
   const tr = $derived(hasPhoto || loading ? null : (track ?? artistTrack(name)));
   const letters = $derived(name.split(/\s+/).filter((w) => /\p{L}|\p{N}/u.test(w)).slice(0, 2).map((w) => [...w][0]).join("") || "?");
@@ -33,6 +33,7 @@
   <ProgressiveImg
     class="av"
     low={pair.low}
+    medium={pair.medium}
     high={pair.high}
     {dataSaver}
     style="width:{size}px;height:{size}px"

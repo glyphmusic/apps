@@ -13,6 +13,7 @@ name = "glyph_android"
 crate-type = ["cdylib"]
 
 [target.'cfg(target_os = "android")'.dependencies]
+glyph-errors.workspace = true
 glyph-app.workspace = true
 glyph-protocol.workspace = true
 glyph-core.workspace = true

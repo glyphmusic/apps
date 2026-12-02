@@ -7,10 +7,11 @@
   const callbacks = new WeakMap<Element, (visible: boolean) => void>();
   let observer: IntersectionObserver | null = null;
   /**
-   * Low- and high-resolution covers already shown once (kept separately so a
-   * low preview or Data Saver fetch never prevents upgrading to high quality).
+   * Low-, medium-, and high-resolution covers already shown once (kept
+   * separately so a low/medium preview never prevents upgrading to high).
    */
   const knownLow = new Map<string, string>();
+  const knownMed = new Map<string, string>();
   const knownHigh = new Map<string, string>();
   function rememberIn(map: Map<string, string>, sig: string, url: string) {
     map.delete(sig);
@@ -81,12 +82,15 @@
   const loadSig = $derived(track ? sigOf(track) : "");
   const dataSaver = $derived(Boolean(app.config?.storage?.data_saver));
   let errSig = $state("");
+  let stripCoverForSig = $state("");
 
-  const knownHighUrl = $derived(!dataSaver && loadSig && loadSig !== errSig ? (knownHigh.get(loadSig) ?? null) : null);
+  const knownHighUrl = $derived(loadSig && loadSig !== errSig ? (knownHigh.get(loadSig) ?? null) : null);
+  const knownMedUrl = $derived(!dataSaver && loadSig && loadSig !== errSig ? (knownMed.get(loadSig) ?? null) : null);
   const knownLowUrl = $derived(loadSig && loadSig !== errSig ? (knownLow.get(loadSig) ?? null) : null);
-  const knownUrl = $derived(knownHighUrl ?? knownLowUrl);
+  const knownUrl = $derived(knownHighUrl ?? knownMedUrl ?? knownLowUrl);
 
   let lowUrl = $state<string | null>(untrack(() => knownLowUrl));
+  let medUrl = $state<string | null>(untrack(() => knownMedUrl));
   let highUrl = $state<string | null>(untrack(() => knownHighUrl));
   let phase = $state<"loading" | "ready" | "none">(untrack(() => (knownUrl ? "ready" : "loading")));
   let unveiling = $state(false);
@@ -94,13 +98,21 @@
   let box: HTMLDivElement | undefined = $state();
   let near = $state(untrack(() => !!knownUrl));
 
+  const isLocalAsset = (u: string | null) => Boolean(u && !/^https?:\/\//i.test(u)) || Boolean(u && /^https?:\/\/(?:asset\.localhost|127\.0\.0\.1|localhost)(?::\d+)?\//i.test(u));
+
   const displayUrl = $derived.by(() => {
     if (!track) return null;
     if (dataSaver) {
+      // Under Data Saver, display already-cached local high-res art (0 network bytes),
+      // otherwise stay strictly on low quality.
+      if (knownHighUrl && isLocalAsset(knownHighUrl)) return knownHighUrl;
+      if (key === loadedKey && highUrl && isLocalAsset(highUrl)) return highUrl;
       return knownLowUrl ?? (key === loadedKey ? lowUrl : null);
     }
     if (knownHighUrl) return knownHighUrl;
     if (key === loadedKey && highUrl) return highUrl;
+    if (knownMedUrl) return knownMedUrl;
+    if (key === loadedKey && medUrl) return medUrl;
     return knownLowUrl ?? (key === loadedKey ? lowUrl : null);
   });
   const displayPhase = $derived<"loading" | "ready" | "none">(
@@ -121,6 +133,7 @@
       if (!visible) {
         loadedKey = "";
         lowUrl = null;
+        medUrl = null;
         highUrl = null;
         phase = "loading";
         timedOut = false;
@@ -139,6 +152,7 @@
     if (!t) {
       loadedKey = "";
       lowUrl = null;
+      medUrl = null;
       highUrl = null;
       phase = "none";
       timedOut = false;
@@ -147,22 +161,28 @@
     }
     if (!near) return;
     const sig = untrack(() => loadSig);
-    const seenHigh = !ds ? knownHigh.get(sig) ?? null : null;
-    const seenLow = knownLow.get(sig) ?? null;
+    const useStripped = stripCoverForSig === sig && Boolean(t.cover_url);
+    const reqTrack: Track = useStripped ? { ...t, cover_url: undefined } : t;
+    const seenHigh = !ds && !useStripped ? knownHigh.get(sig) ?? null : null;
+    const seenMed = !ds && !useStripped ? knownMed.get(sig) ?? null : null;
+    const seenLow = !useStripped ? knownLow.get(sig) ?? null : null;
 
     const sameTrack = k === loadedKey;
     if (!sameTrack) {
       loadedKey = k;
       lowUrl = seenLow;
+      medUrl = seenMed;
       highUrl = seenHigh;
-      phase = (seenHigh || seenLow) ? "ready" : "loading";
+      phase = (seenHigh || seenMed || seenLow) ? "ready" : "loading";
       timedOut = false;
       unveiling = false;
     } else if (ds) {
+      medUrl = null;
       highUrl = null;
       if (seenLow && !lowUrl) lowUrl = seenLow;
     } else {
       if (seenHigh && !highUrl) highUrl = seenHigh;
+      if (seenMed && !medUrl) medUrl = seenMed;
       if (seenLow && !lowUrl) lowUrl = seenLow;
     }
 
@@ -180,47 +200,55 @@
     const ac = new AbortController();
     const late = setTimeout(() => { if (alive && phase === "loading") timedOut = true; }, 7000);
     let again: ReturnType<typeof setTimeout> | undefined;
+    let medImg: HTMLImageElement | null = null;
     let highImg: HTMLImageElement | null = null;
     const b = backend();
 
-    const promoteHigh = (u: string) => {
+    const promote = (tier: "med" | "high", u: string, onFail?: () => void) => {
       if (!alive || ds) return;
+      const commit = () => {
+        if (!alive) return;
+        if (tier === "high") {
+          highUrl = u;
+          rememberIn(knownHigh, sig, u);
+        } else {
+          medUrl = u;
+          rememberIn(knownMed, sig, u);
+        }
+        if (phase === "none") { phase = "loading"; timedOut = true; }
+      };
       if (typeof Image === "undefined") {
-        highUrl = u;
-        rememberIn(knownHigh, sig, u);
+        commit();
         if (phase !== "ready") phase = "ready";
         return;
       }
       const im = new Image();
-      highImg = im;
+      if (tier === "high") highImg = im;
+      else medImg = im;
       im.decoding = "async";
-      const commit = () => {
-        if (!alive) return;
-        highUrl = u;
-        rememberIn(knownHigh, sig, u);
-        if (phase === "none") { phase = "loading"; timedOut = true; }
-      };
       im.onload = () => {
         if (typeof im.decode === "function") im.decode().then(commit, commit);
         else commit();
       };
       im.onerror = () => {
-        // Keep low preview visible if high fails to decode.
+        if (alive) onFail?.();
       };
       im.src = u;
     };
 
     const ask = (retry: boolean) => {
-      const fetchLow = () => (b.coverLow ? b.coverLow(t, ac.signal) : b.cover(t, ac.signal));
-      const fetchHigh = () => (b.coverHigh ? b.coverHigh(t, ac.signal) : b.cover(t, ac.signal));
+      const fetchLow = () => (b.coverLow ? b.coverLow(reqTrack, ac.signal) : b.cover(reqTrack, ac.signal));
+      const fetchMed = () => (b.coverMedium ? b.coverMedium(reqTrack, ac.signal) : Promise.resolve(null));
+      const fetchHigh = () => (b.coverHigh ? b.coverHigh(reqTrack, ac.signal) : b.cover(reqTrack, ac.signal));
 
-      const startNetwork = (hasLocalLow: boolean) => {
+      const startNetwork = (hasLocalLow: boolean, hasLocalMed: boolean) => {
         if (!alive) return;
         let lowDone = hasLocalLow;
+        let medDone = ds || hasLocalMed || !b.coverMedium;
         let highDone = ds;
-        let anyFound = hasLocalLow;
+        let anyFound = hasLocalLow || hasLocalMed;
         const finishCheck = () => {
-          if (!alive || !lowDone || !highDone || anyFound) return;
+          if (!alive || !lowDone || !medDone || !highDone || anyFound) return;
           clearTimeout(late);
           phase = "none";
           if (!retry) again = setTimeout(() => { if (alive) ask(true); }, 16_000);
@@ -243,17 +271,47 @@
           });
         }
 
+        if (!ds && !hasLocalMed && b.coverMedium) {
+          void fetchMed().then((u) => {
+            if (!alive) return;
+            medDone = true;
+            if (u && !highUrl) {
+              anyFound = true;
+              if (u === lowUrl) {
+                medUrl = u;
+                rememberIn(knownMed, sig, u);
+              } else {
+                promote("med", u, () => {
+                  if (!lowUrl && !medUrl && !highUrl) {
+                    anyFound = false;
+                    finishCheck();
+                  }
+                });
+              }
+            }
+            finishCheck();
+          }).catch(() => {
+            medDone = true;
+            finishCheck();
+          });
+        }
+
         if (!ds) {
           void fetchHigh().then((u) => {
             if (!alive) return;
             highDone = true;
             if (u) {
               anyFound = true;
-              if (u === lowUrl) {
+              if (u === lowUrl || u === medUrl) {
                 highUrl = u;
                 rememberIn(knownHigh, sig, u);
               } else {
-                promoteHigh(u);
+                promote("high", u, () => {
+                  if (!lowUrl && !medUrl && !highUrl) {
+                    anyFound = false;
+                    finishCheck();
+                  }
+                });
               }
             }
             finishCheck();
@@ -265,26 +323,34 @@
       };
 
       // Check local cache synchronously/without network first (Tauri/Android).
-      if (b.coverLocalPair && !seenLow && !seenHigh) {
-        void b.coverLocalPair(t).then((pair) => {
+      if (b.coverLocalPair && !useStripped && !seenLow && !seenMed && !seenHigh) {
+        void b.coverLocalPair(reqTrack).then((pair) => {
           if (!alive) return;
-          if (!ds && pair.high) {
+          if (pair.high) {
             highUrl = pair.high;
             rememberIn(knownHigh, sig, pair.high);
+            if (pair.medium) { medUrl = pair.medium; rememberIn(knownMed, sig, pair.medium); }
             if (pair.low) { lowUrl = pair.low; rememberIn(knownLow, sig, pair.low); }
+            return;
+          }
+          if (!ds && pair.medium) {
+            medUrl = pair.medium;
+            rememberIn(knownMed, sig, pair.medium);
+            if (pair.low) { lowUrl = pair.low; rememberIn(knownLow, sig, pair.low); }
+            startNetwork(true, true);
             return;
           }
           if (pair.low) {
             lowUrl = pair.low;
             rememberIn(knownLow, sig, pair.low);
             if (ds) return;
-            startNetwork(true);
+            startNetwork(true, false);
             return;
           }
-          startNetwork(false);
-        }).catch(() => startNetwork(false));
+          startNetwork(false, false);
+        }).catch(() => startNetwork(false, false));
       } else {
-        startNetwork(Boolean(seenLow || lowUrl));
+        startNetwork(Boolean(seenLow || lowUrl), Boolean(seenMed || medUrl));
       }
     };
 
@@ -295,6 +361,7 @@
       clearTimeout(late);
       clearTimeout(again);
       clearTimeout(veilTimer);
+      if (medImg) { medImg.onload = null; medImg.onerror = null; medImg.src = ""; medImg = null; }
       if (highImg) { highImg.onload = null; highImg.onerror = null; highImg.src = ""; highImg = null; }
     };
   });
@@ -315,19 +382,33 @@
   }
   function onImgError() {
     const sig = untrack(() => loadSig);
-    if (displayUrl && displayUrl === highUrl && lowUrl && lowUrl !== highUrl) {
+    if (displayUrl && displayUrl === highUrl && ((medUrl && medUrl !== highUrl) || (lowUrl && lowUrl !== highUrl))) {
       knownHigh.delete(sig);
       highUrl = null;
       return;
     }
+    if (displayUrl && displayUrl === medUrl && lowUrl && lowUrl !== medUrl) {
+      knownMed.delete(sig);
+      medUrl = null;
+      return;
+    }
     knownLow.delete(sig);
+    knownMed.delete(sig);
     knownHigh.delete(sig);
-    errSig = sig;
     lowUrl = null;
+    medUrl = null;
     highUrl = null;
-    phase = "none";
     timedOut = false;
     unveiling = false;
+    // If the track carried a stale/broken cover_url, retry once without it so the
+    // server/core searches a fresh working cover instead of showing a blank icon.
+    if (track?.cover_url && stripCoverForSig !== sig) {
+      stripCoverForSig = sig;
+      phase = "loading";
+      return;
+    }
+    errSig = sig;
+    phase = "none";
   }
 </script>
 

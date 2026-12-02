@@ -2201,6 +2201,7 @@
 "library.sort.name" = "А–Я"
 "library.sort.songs" = "Больше песен"
 "queue.save_playlist" = "Сохранить очередь как плейлист"
+"queue.clear" = "Очистить очередь"
 "ctx.wrong_song" = "Не та песня?"
 "wrong_song.title" = "Не та песня?"
 "wrong_song.sub" = "Послушайте 30-секундное превью и выберите нужную версию. Выбранный вариант сразу загрузится для вас."
@@ -2485,3 +2486,15 @@
 "plugins.sync.desc" = "Держит этот плагин установленным и обновлённым на всех ваших устройствах. Выключите, чтобы оставить его только на этом устройстве."
 "plugins.local_only" = "только на этом устройстве"
 "plugins.synced" = "синхронизировано"
+
+# Error codes & recent errors
+"error.help" = "Справка"
+"error.code.copy" = "Скопировать код ошибки"
+"error.code.copied" = "Скопировано"
+"about.recent_errors" = "Последние ошибки"
+"about.recent_errors.desc" = "Хранятся только на этом устройстве и никуда не отправляются."
+"about.recent_errors.empty" = "Недавних ошибок нет."
+"about.recent_errors.clear" = "Очистить"
+"about.recent_errors.copy_all" = "Копировать все"
+"about.recent_errors.show" = "Показать"
+"about.recent_errors.hide" = "Скрыть"

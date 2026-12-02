@@ -9,7 +9,7 @@ use crate::provider::MusicProvider;
 use crate::providers::Providers;
 use anyhow::{anyhow, Result};
 use glyph_protocol::{ProviderId, Track};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -29,6 +29,11 @@ pub fn data_saver() -> bool {
 /// The same picture in a small size (~200-250 px) where the host supports it.
 pub fn small_cover_url(url: &str) -> String {
     glyph_protocol::images::low_quality_url(url)
+}
+
+/// The same picture in medium resolution (~480-544 px) where the host supports it.
+pub fn medium_cover_url(url: &str) -> String {
+    glyph_protocol::images::medium_quality_url(url)
 }
 
 /// The same picture in high resolution (up to 1000 px) where the host supports it.
@@ -75,19 +80,23 @@ fn device_offline() -> bool {
 pub const MAX_CACHE_BYTES: u64 = 500 * 1024 * 1024;
 /// Longest edge of a high-quality cached cover.
 pub const COVER_PX: u32 = 1000;
+/// Longest edge of a medium-quality cached cover.
+pub const COVER_MED_PX: u32 = 512;
 /// Longest edge of a low-quality / data-saver cached cover.
-pub const COVER_LOW_PX: u32 = 256;
+pub const COVER_LOW_PX: u32 = 200;
 pub(crate) const MAX_DOWNLOAD: usize = 12 * 1024 * 1024;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CoverQuality {
     Low,
+    Medium,
     High,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct CoverPair {
     pub low: Option<PathBuf>,
+    pub medium: Option<PathBuf>,
     pub high: Option<PathBuf>,
 }
 /// Cap simultaneous full-res cover/artist image decodes to keep peak heap small.
@@ -114,6 +123,11 @@ const SERVER_META_REQ_GAP_BASE_MS: u64 = 450;
 const SERVER_META_REQ_GAP_MAX_MS: u64 = 1_200;
 const SERVER_RATE_LIMIT_DEFAULT_SECS: u64 = 30;
 
+/// How long a track whose entire cover chain failed is skipped before retrying.
+const MISS_TTL: Duration = Duration::from_secs(120);
+/// How long an in-memory `POST /v1/cover` answer is reused across Low/Medium/High tiers.
+const SERVER_META_CACHE_TTL: Duration = Duration::from_secs(600);
+
 pub struct CoverCache {
     server: Option<crate::server_client::ServerClient>,
     server_musicbrainz: Option<Arc<crate::providers::musicbrainz::MusicBrainz>>,
@@ -121,8 +135,11 @@ pub struct CoverCache {
     max_bytes: u64,
     http: reqwest::Client,
     providers: Arc<Providers>,
-    /// Songs for which the whole chain failed (this session only).
-    misses: Mutex<HashSet<String>>,
+    /// Songs for which the whole chain failed recently (expires after `MISS_TTL`).
+    misses: Mutex<HashMap<String, std::time::Instant>>,
+    /// Coalesces concurrent Low/Medium/High `POST /v1/cover` lookups for the same song.
+    server_meta_cache: Mutex<HashMap<String, (std::time::Instant, crate::server_client::CoverMeta)>>,
+    meta_locks: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
     /// Tracks whose album metadata was already checked cleanly this session.
     meta_checked: Mutex<HashSet<String>>,
     /// Non-square cached covers already checked for a non-YouTube upgrade this session.
@@ -148,7 +165,9 @@ impl CoverCache {
             max_bytes: MAX_CACHE_BYTES,
             http,
             providers,
-            misses: Mutex::new(HashSet::new()),
+            misses: Mutex::new(HashMap::new()),
+            server_meta_cache: Mutex::new(HashMap::new()),
+            meta_locks: Mutex::new(HashMap::new()),
             meta_checked: Mutex::new(HashSet::new()),
             upgraded: Mutex::new(HashSet::new()),
             last_prune: Mutex::new(None),
@@ -182,6 +201,10 @@ impl CoverCache {
         self.dir.join(format!("validated-v3-low-{key}.jpg"))
     }
 
+    fn path_for_medium(&self, key: &str) -> PathBuf {
+        self.dir.join(format!("validated-v3-med-{key}.jpg"))
+    }
+
     fn path_for_high(&self, key: &str) -> PathBuf {
         self.dir.join(format!("validated-v3-high-{key}.jpg"))
     }
@@ -193,6 +216,7 @@ impl CoverCache {
     fn path_for_quality(&self, key: &str, quality: CoverQuality) -> PathBuf {
         match quality {
             CoverQuality::Low => self.path_for_low(key),
+            CoverQuality::Medium => self.path_for_medium(key),
             CoverQuality::High => self.path_for_high(key),
         }
     }
@@ -236,15 +260,16 @@ impl CoverCache {
     }
 
     /// Any cover of the song on disk, also a non-square one (a YouTube
-    /// thumbnail). Used offline and for downloaded songs: a picture that is
-    /// there beats a better one that cannot be fetched.
+    /// thumbnail). Always prefers the sharpest file already cached locally
+    /// (zero network bytes, even under Data Saver).
     pub fn cached_any(&self, track: &Track) -> Option<PathBuf> {
         let key = paths::hash_hex(&track_key(track));
-        let candidates = if data_saver() {
-            [self.path_for_low(&key), self.path_for_legacy(&key), self.path_for_high(&key)]
-        } else {
-            [self.path_for_high(&key), self.path_for_low(&key), self.path_for_legacy(&key)]
-        };
+        let candidates = [
+            self.path_for_high(&key),
+            self.path_for_medium(&key),
+            self.path_for_low(&key),
+            self.path_for_legacy(&key),
+        ];
         for path in candidates {
             if path.is_file() && !cached_truncated(&path) {
                 touch(&path);
@@ -254,9 +279,9 @@ impl CoverCache {
         None
     }
 
-    /// Cached low- and high-quality cover paths already on disk without touching
-    /// the network. Under Data Saver, `high` is always `None` so Data Saver users
-    /// only receive low-quality artwork.
+    /// Cached low-, medium-, and high-quality cover paths already on disk
+    /// without touching the network. Even under Data Saver, locally cached
+    /// high-resolution files are returned since displaying them costs 0 bytes.
     pub fn cached_pair(&self, track: &Track) -> CoverPair {
         let key = paths::hash_hex(&track_key(track));
         let settled = device_offline()
@@ -274,9 +299,13 @@ impl CoverCache {
         } else {
             None
         };
-        if data_saver() {
-            return CoverPair { low, high: None };
-        }
+        let med_p = self.path_for_medium(&key);
+        let medium = if valid(&med_p) {
+            touch(&med_p);
+            Some(med_p)
+        } else {
+            None
+        };
         let high_p = self.path_for_high(&key);
         let high = if valid(&high_p) {
             touch(&high_p);
@@ -284,7 +313,7 @@ impl CoverCache {
         } else {
             None
         };
-        CoverPair { low, high }
+        CoverPair { low, medium, high }
     }
 
     /// The cover on disk without the network, also a non-square one when it
@@ -378,46 +407,134 @@ impl CoverCache {
         self.get_quality_with_meta(track, quality).await
     }
 
-    /// Fast low-quality cover (~256 px) for immediate display and Data Saver.
-    /// If the full-resolution cover is already cached on disk (and Data Saver is
-    /// off), returns it immediately without an extra network fetch.
+    /// Fast low-quality cover (~200 px) for immediate display and Data Saver.
+    /// If a higher-resolution cover is already cached locally on disk, returns
+    /// it immediately without an extra network fetch (even under Data Saver).
     pub async fn get_low_with_meta(&self, track: &Track) -> Result<Option<CoverResult>> {
         let key = paths::hash_hex(&track_key(track));
-        if !data_saver() {
-            let high = self.path_for_high(&key);
-            if high.is_file() && !cached_truncated(&high) && is_roughly_square(&high) {
-                touch(&high);
-                return Ok(Some(CoverResult { path: high, album: None, cover_url: None }));
+        for better in [self.path_for_high(&key), self.path_for_medium(&key)] {
+            if better.is_file() && !cached_truncated(&better) && is_roughly_square(&better) {
+                touch(&better);
+                return Ok(Some(CoverResult { path: better, album: None, cover_url: None }));
             }
         }
         self.get_quality_with_meta(track, CoverQuality::Low).await
     }
 
-    /// Full high-quality cover (up to 1000 px). Returns `Ok(None)` immediately
-    /// when Data Saver is enabled so high-res covers are never downloaded.
+    /// Medium-quality cover (~512 px) loaded between low and high. Returns
+    /// locally cached high/medium if present; otherwise returns `Ok(None)` under
+    /// Data Saver without touching the network.
+    pub async fn get_medium_with_meta(&self, track: &Track) -> Result<Option<CoverResult>> {
+        let key = paths::hash_hex(&track_key(track));
+        for better in [self.path_for_high(&key), self.path_for_medium(&key)] {
+            if better.is_file() && !cached_truncated(&better) && is_roughly_square(&better) {
+                touch(&better);
+                return Ok(Some(CoverResult { path: better, album: None, cover_url: None }));
+            }
+        }
+        if data_saver() {
+            return Ok(None);
+        }
+        self.get_quality_with_meta(track, CoverQuality::Medium).await
+    }
+
+    /// Full high-quality cover (up to 1000 px). Returns a locally cached high
+    /// file if already on disk (even under Data Saver), otherwise returns
+    /// `Ok(None)` under Data Saver so high-res covers are never downloaded.
     pub async fn get_high_with_meta(&self, track: &Track) -> Result<Option<CoverResult>> {
+        let key = paths::hash_hex(&track_key(track));
+        let high = self.path_for_high(&key);
+        if high.is_file() && !cached_truncated(&high) && is_roughly_square(&high) {
+            touch(&high);
+            return Ok(Some(CoverResult { path: high, album: None, cover_url: None }));
+        }
         if data_saver() {
             return Ok(None);
         }
         self.get_quality_with_meta(track, CoverQuality::High).await
     }
 
+    fn is_recent_miss(&self, key: &str) -> bool {
+        let mut g = self.misses.lock().unwrap_or_else(|e| e.into_inner());
+        match g.get(key).copied() {
+            Some(at) if at.elapsed() < MISS_TTL => true,
+            Some(_) => {
+                g.remove(key);
+                false
+            }
+            None => false,
+        }
+    }
+
+    fn record_miss(&self, key: String) {
+        let mut g = self.misses.lock().unwrap_or_else(|e| e.into_inner());
+        if g.len() > 2048 {
+            g.retain(|_, at| at.elapsed() < MISS_TTL);
+        }
+        g.insert(key, std::time::Instant::now());
+    }
+
+    async fn fetch_server_meta_coalesced(
+        &self,
+        server: &crate::server_client::ServerClient,
+        key: &str,
+        candidate: &Track,
+    ) -> Result<crate::server_client::CoverMeta> {
+        {
+            let mut cache = self.server_meta_cache.lock().unwrap_or_else(|e| e.into_inner());
+            if let Some((at, meta)) = cache.get(key) {
+                if at.elapsed() < SERVER_META_CACHE_TTL {
+                    return Ok(meta.clone());
+                }
+                cache.remove(key);
+            }
+        }
+        let lock = {
+            let mut locks = self.meta_locks.lock().unwrap_or_else(|e| e.into_inner());
+            if locks.len() > 1024 {
+                locks.retain(|_, l| Arc::strong_count(l) > 1);
+            }
+            locks
+                .entry(key.to_string())
+                .or_insert_with(|| Arc::new(tokio::sync::Mutex::new(())))
+                .clone()
+        };
+        let _guard = lock.lock().await;
+        {
+            let cache = self.server_meta_cache.lock().unwrap_or_else(|e| e.into_inner());
+            if let Some((at, meta)) = cache.get(key) {
+                if at.elapsed() < SERVER_META_CACHE_TTL {
+                    return Ok(meta.clone());
+                }
+            }
+        }
+        self.pace_server_meta().await;
+        let meta = server.cover_meta(candidate).await?;
+        let mut cache = self.server_meta_cache.lock().unwrap_or_else(|e| e.into_inner());
+        if cache.len() > 1024 {
+            cache.retain(|_, (at, _)| at.elapsed() < SERVER_META_CACHE_TTL);
+        }
+        cache.insert(key.to_string(), (std::time::Instant::now(), meta.clone()));
+        Ok(meta)
+    }
+
     async fn get_quality_with_meta(&self, track: &Track, quality: CoverQuality) -> Result<Option<CoverResult>> {
-        if quality == CoverQuality::High && data_saver() {
+        if quality != CoverQuality::Low && data_saver() {
             return Ok(None);
         }
         let key = paths::hash_hex(&track_key(track));
         let path = self.path_for_quality(&key, quality);
-        let low_sidecar = (quality == CoverQuality::High).then(|| self.path_for_low(&key));
+        let low_sidecar = (quality != CoverQuality::Low).then(|| self.path_for_low(&key));
+        let med_sidecar = (quality == CoverQuality::High).then(|| self.path_for_medium(&key));
         if path.is_file() {
             // Covers cached before cut-off downloads were rejected may be
             // half grey: fetch those again.
             if cached_truncated(&path) {
                 let _ = std::fs::remove_file(&path);
             } else if !is_roughly_square(&path) && !self.server_cooling_down() && self.try_claim_upgrade(&key) {
-                let sem = match quality { CoverQuality::Low => &self.fetch_low_sem, CoverQuality::High => &self.fetch_sem };
+                let sem = match quality { CoverQuality::Low => &self.fetch_low_sem, CoverQuality::Medium | CoverQuality::High => &self.fetch_sem };
                 let _permit = sem.acquire().await?;
-                let (ok, _, album, cover_url) = self.fetch_non_youtube_meta(track, &path, quality, low_sidecar.as_deref()).await;
+                let (ok, _, album, cover_url) = self.fetch_non_youtube_meta(track, &key, &path, quality, low_sidecar.as_deref(), med_sidecar.as_deref()).await;
                 if ok {
                     return Ok(Some(self.found(track, path, album, cover_url)));
                 }
@@ -428,20 +545,20 @@ impl CoverCache {
                 return Ok(Some(CoverResult { path, album: None, cover_url: None }));
             }
         }
-        if self.misses.lock().unwrap().contains(&key) {
+        if self.is_recent_miss(&key) {
             return Ok(None);
         }
         tokio::fs::create_dir_all(&self.dir).await?;
-        let sem = match quality { CoverQuality::Low => &self.fetch_low_sem, CoverQuality::High => &self.fetch_sem };
+        let sem = match quality { CoverQuality::Low => &self.fetch_low_sem, CoverQuality::Medium | CoverQuality::High => &self.fetch_sem };
         let _permit = sem.acquire().await?;
-        if quality == CoverQuality::High && data_saver() {
+        if quality != CoverQuality::Low && data_saver() {
             return Ok(None);
         }
         if path.is_file() && !cached_truncated(&path) {
             touch(&path);
             return Ok(Some(CoverResult { path, album: None, cover_url: None }));
         }
-        let (ok, mut transient, album, cover_url) = self.fetch_non_youtube_meta(track, &path, quality, low_sidecar.as_deref()).await;
+        let (ok, mut transient, album, cover_url) = self.fetch_non_youtube_meta(track, &key, &path, quality, low_sidecar.as_deref(), med_sidecar.as_deref()).await;
         if ok {
             return Ok(Some(self.found(track, path, album, cover_url)));
         }
@@ -452,22 +569,25 @@ impl CoverCache {
                     transient = true;
                 } else {
                     self.pace_server().await;
-                    let target = match quality { CoverQuality::Low => small_cover_url(u), CoverQuality::High => high_cover_url(u) };
-                    match self.download_and_store(&server.upstream_url(&target), &path, quality, low_sidecar.as_deref()).await {
+                    let target = match quality {
+                        CoverQuality::Low => small_cover_url(u),
+                        CoverQuality::Medium => medium_cover_url(u),
+                        CoverQuality::High => high_cover_url(u),
+                    };
+                    match self.download_and_store(&server.upstream_url(&target), &path, quality, low_sidecar.as_deref(), med_sidecar.as_deref()).await {
                         Ok(()) => return Ok(Some(CoverResult { path: self.finish(path), album: None, cover_url: None })),
                         Err(e) => { transient |= self.note_server_error(&e); }
                     }
                 }
             }
             let mut tried = Vec::new();
-            if self.try_url(u, &path, quality, low_sidecar.as_deref(), &mut tried).await {
+            if self.try_url(u, &path, quality, low_sidecar.as_deref(), med_sidecar.as_deref(), &mut tried, &mut transient).await {
                 return Ok(Some(CoverResult { path: self.finish(path), album: None, cover_url: None }));
             }
         }
-        // Offline every lookup fails: that is no real "no cover", so it is
-        // asked again once the network is back (not only after a restart).
+        // Offline or transient network error: never treat as a real "no cover".
         if !transient && !device_offline() {
-            self.misses.lock().unwrap().insert(key);
+            self.record_miss(key);
         }
         Ok(None)
     }
@@ -539,19 +659,23 @@ impl CoverCache {
     }
 
     /// Fetch a non-YouTube cover into `path`: non-YouTube provider URL,
-    /// Spotify/Deezer (via server or directly), then MusicBrainz Cover Art Archive.
+    /// server metadata / Spotify / Deezer / Apple Music / SoundCloud / Audius,
+    /// then MusicBrainz Cover Art Archive.
     async fn fetch_non_youtube_meta(
         &self,
         track: &Track,
+        key: &str,
         path: &Path,
         quality: CoverQuality,
         low_sidecar: Option<&Path>,
+        med_sidecar: Option<&Path>,
     ) -> (bool, bool, Option<String>, Option<String>) {
         let mut server_mb_checked = false;
         let mut transient = false;
         if let Some(u) = track.cover_url.as_deref().filter(|u| !is_youtube_cover(u)) {
             let scaled = match quality {
                 CoverQuality::Low => small_cover_url(u),
+                CoverQuality::Medium => medium_cover_url(u),
                 CoverQuality::High => high_cover_url(u),
             };
             if let Some(server) = &self.server {
@@ -559,12 +683,12 @@ impl CoverCache {
                     transient = true;
                 } else {
                     self.pace_server().await;
-                    match self.download_and_store(&server.upstream_url(&scaled), path, quality, low_sidecar).await {
+                    match self.download_and_store(&server.upstream_url(&scaled), path, quality, low_sidecar, med_sidecar).await {
                         Ok(()) => return (true, false, None, None),
                         Err(e) => { transient |= self.note_server_error(&e); }
                     }
                 }
-            } else if self.download_and_store(&scaled, path, quality, low_sidecar).await.is_ok() {
+            } else if self.download_and_store(&scaled, path, quality, low_sidecar, med_sidecar).await.is_ok() {
                 return (true, false, None, None);
             }
         }
@@ -575,22 +699,36 @@ impl CoverCache {
                 let mut candidate = track.clone();
                 // Own non-YouTube URL was already tried above; ask server to search metadata if missing/failed.
                 candidate.cover_url = None;
-                self.pace_server_meta().await;
                 let mut server_ok = true;
-                match server.cover_meta(&candidate).await {
+                match self.fetch_server_meta_coalesced(server, key, &candidate).await {
                     Ok(meta) => {
                         let chosen = match quality {
                             CoverQuality::Low => meta.low_url.or(meta.url),
+                            CoverQuality::Medium => meta.medium_url.or(meta.url),
                             CoverQuality::High => meta.url,
+                        };
+                        let raw_chosen = match quality {
+                            CoverQuality::Low => meta.raw_low_url.or_else(|| meta.raw_url.clone()),
+                            CoverQuality::Medium => meta.raw_medium_url.or_else(|| meta.raw_url.clone()),
+                            CoverQuality::High => meta.raw_url.clone(),
                         };
                         if let Some(url) = chosen.filter(|u| !is_youtube_cover(u)) {
                             self.pace_server().await;
-                            match self.download_and_store(&url, path, quality, low_sidecar).await {
+                            match self.download_and_store(&url, path, quality, low_sidecar, med_sidecar).await {
                                 Ok(()) => {
                                     let clean_cover = meta.raw_url.filter(|u| !is_youtube_cover(u));
                                     return (true, false, meta.album, clean_cover);
                                 }
-                                Err(e) => { transient |= self.note_server_error(&e); }
+                                Err(e) => {
+                                    transient |= self.note_server_error(&e);
+                                    // If the proxy denied or failed on a newly-added CDN host, try direct HTTPS once.
+                                    if let Some(raw_u) = raw_chosen.filter(|u| !is_youtube_cover(u)) {
+                                        if self.download_and_store(&raw_u, path, quality, low_sidecar, med_sidecar).await.is_ok() {
+                                            let clean_cover = meta.raw_url.filter(|u| !is_youtube_cover(u));
+                                            return (true, false, meta.album, clean_cover);
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
@@ -607,9 +745,10 @@ impl CoverCache {
                             self.pace_server().await;
                             let scaled = match quality {
                                 CoverQuality::Low => small_cover_url(&url),
+                                CoverQuality::Medium => medium_cover_url(&url),
                                 CoverQuality::High => high_cover_url(&url),
                             };
-                            match self.download_and_store(&server.upstream_url(&scaled), path, quality, low_sidecar).await {
+                            match self.download_and_store(&server.upstream_url(&scaled), path, quality, low_sidecar, med_sidecar).await {
                                 Ok(()) => return (true, false, None, None),
                                 Err(e) => {
                                     if self.note_server_error(&e) {
@@ -625,15 +764,15 @@ impl CoverCache {
         }
 
         let mut tried: Vec<String> = Vec::new();
-        // 1. Non-YouTube provider cover
+        // 1. Non-YouTube provider cover (direct fallback)
         if let Some(u) = track.cover_url.as_deref().filter(|u| !is_youtube_cover(u)) {
-            if self.try_url(u, path, quality, low_sidecar, &mut tried).await {
+            if self.try_url(u, path, quality, low_sidecar, med_sidecar, &mut tried, &mut transient).await {
                 return (true, false, None, None);
             }
         }
-        // 2. Spotify / Deezer
+        // 2. Deezer / Spotify / Apple Music / SoundCloud / Audius
         for (u, album) in self.metadata_cover_hits(track).await {
-            if !is_youtube_cover(&u) && self.try_url(&u, path, quality, low_sidecar, &mut tried).await {
+            if !is_youtube_cover(&u) && self.try_url(&u, path, quality, low_sidecar, med_sidecar, &mut tried, &mut transient).await {
                 return (true, false, album, Some(high_cover_url(&u)));
             }
         }
@@ -641,7 +780,7 @@ impl CoverCache {
         if !server_mb_checked {
             if let Some(mb) = &self.providers.musicbrainz {
                 for u in Self::mb_cover_urls(mb, track).await {
-                    if self.try_url(&u, path, quality, low_sidecar, &mut tried).await {
+                    if self.try_url(&u, path, quality, low_sidecar, med_sidecar, &mut tried, &mut transient).await {
                         return (true, false, None, None);
                     }
                 }
@@ -693,17 +832,35 @@ impl CoverCache {
         path
     }
 
-    /// Cover URLs and album names from Spotify / Deezer (known ids first, then a text/ISRC match).
+    /// Cover URLs and album names from Deezer / Spotify / Apple Music (iTunes) /
+    /// SoundCloud / Audius (known ids first, then ISRC / text match).
     async fn metadata_cover_hits(&self, track: &Track) -> Vec<(String, Option<String>)> {
         let mut hits_out = Vec::new();
-        let wants: [(ProviderId, Option<Arc<dyn MusicProvider>>); 2] = [
+        let clean_title_raw = track
+            .title
+            .split_once(" - ")
+            .filter(|(prefix, rest)| !rest.trim().is_empty() && artist_similarity(&track.artist, prefix) >= 0.8)
+            .map(|(_, rest)| rest.trim())
+            .unwrap_or(track.title.trim());
+        let wants: [(ProviderId, Option<Arc<dyn MusicProvider>>); 4] = [
             (ProviderId::Deezer, self.providers.get(ProviderId::Deezer)),
             (ProviderId::Spotify, self.providers.get(ProviderId::Spotify)),
+            (ProviderId::SoundCloud, self.providers.get(ProviderId::SoundCloud)),
+            (ProviderId::Audius, self.providers.get(ProviderId::Audius)),
         ];
-        let matches_track = |h: &Track| {
-            h.cover_url.as_deref().is_some_and(|u| !is_youtube_cover(u))
-                && title_similarity(&track.title, &h.title) >= 0.85
-                && artist_similarity(&track.artist, &h.artist) >= 0.8
+        let pick_best = |hits: Vec<Track>| -> Option<Track> {
+            hits.into_iter()
+                .filter(|h| {
+                    h.cover_url.as_deref().is_some_and(|u| !is_youtube_cover(u))
+                        && artist_similarity(&track.artist, &h.artist) >= 0.75
+                })
+                .map(|h| {
+                    let sim = title_similarity(clean_title_raw, &h.title);
+                    (sim, h)
+                })
+                .filter(|(sim, _)| *sim >= 0.72)
+                .max_by(|a, b| a.0.total_cmp(&b.0))
+                .map(|(_, h)| h)
         };
         for (id, provider) in wants {
             let Some(p) = provider else { continue };
@@ -732,17 +889,17 @@ impl CoverCache {
                         }
                     }
                 }
-                let q = format!("{} {}", track.artist, track.title);
+                let q = format!("{} {}", track.artist, clean_title_raw);
                 if let Ok(hits) = p.search(&q).await {
-                    if let Some(hit) = hits.into_iter().find(matches_track) {
+                    if let Some(hit) = pick_best(hits) {
                         return Some(hit);
                     }
                 }
-                let (na, nt) = (normalize_artist(&track.artist), normalize_title(&track.title));
+                let (na, nt) = (normalize_artist(&track.artist), normalize_title(clean_title_raw));
                 let clean_q = format!("{na} {nt}");
                 if !na.is_empty() && !nt.is_empty() && !clean_q.eq_ignore_ascii_case(&q) {
                     if let Ok(hits) = p.search(&clean_q).await {
-                        if let Some(hit) = hits.into_iter().find(matches_track) {
+                        if let Some(hit) = pick_best(hits) {
                             return Some(hit);
                         }
                     }
@@ -756,7 +913,70 @@ impl CoverCache {
                 }
             }
         }
+        // Keyless Apple Music / iTunes catalog lookup when Deezer/Spotify had no match.
+        if hits_out.is_empty() {
+            if let Some(hit) = self.itunes_cover_hit(&track.artist, clean_title_raw).await {
+                hits_out.push(hit);
+            }
+        }
         hits_out
+    }
+
+    /// Direct keyless iTunes/Apple Music cover search fallback (runs only if Deezer/Spotify missed).
+    async fn itunes_cover_hit(&self, artist: &str, title: &str) -> Option<(String, Option<String>)> {
+        #[derive(serde::Deserialize)]
+        struct ItResp {
+            #[serde(default)]
+            results: Vec<ItSong>,
+        }
+        #[derive(serde::Deserialize)]
+        struct ItSong {
+            #[serde(rename = "trackName", default)]
+            track_name: String,
+            #[serde(rename = "artistName", default)]
+            artist_name: String,
+            #[serde(rename = "collectionName")]
+            collection_name: Option<String>,
+            #[serde(rename = "artworkUrl100")]
+            artwork_url_100: Option<String>,
+        }
+        let na = normalize_artist(artist);
+        let nt = normalize_title(title);
+        if na.is_empty() || nt.is_empty() {
+            return None;
+        }
+        let q = format!("{na} {nt}");
+        let url = reqwest::Url::parse_with_params(
+            "https://itunes.apple.com/search",
+            &[("term", q.as_str()), ("media", "music"), ("entity", "song"), ("limit", "6")],
+        )
+        .ok()?;
+        let resp: ItResp = self
+            .http
+            .get(url)
+            .timeout(Duration::from_secs(6))
+            .send()
+            .await
+            .ok()?
+            .error_for_status()
+            .ok()?
+            .json()
+            .await
+            .ok()?;
+        resp.results
+            .into_iter()
+            .filter(|s| {
+                s.artwork_url_100.as_deref().is_some_and(|u| u.starts_with("https://"))
+                    && artist_similarity(artist, &s.artist_name) >= 0.75
+            })
+            .map(|s| (title_similarity(title, &s.track_name), s))
+            .filter(|(sim, _)| *sim >= 0.72)
+            .max_by(|a, b| a.0.total_cmp(&b.0))
+            .and_then(|(_, s)| {
+                let u = high_cover_url(&s.artwork_url_100?);
+                let album = s.collection_name.map(|a| a.trim().to_string()).filter(|a| !a.is_empty());
+                Some((u, album))
+            })
     }
 
     /// Downloads + normalises one URL into `dest`. Returns `true` on success.
@@ -766,15 +986,18 @@ impl CoverCache {
         dest: &Path,
         quality: CoverQuality,
         low_sidecar: Option<&Path>,
+        med_sidecar: Option<&Path>,
         tried: &mut Vec<String>,
+        transient: &mut bool,
     ) -> bool {
         if tried.iter().any(|t| t == url) || !(url.starts_with("https://") || url.starts_with("http://")) {
             return false;
         }
         tried.push(url.to_string());
-        match self.download_and_store(url, dest, quality, low_sidecar).await {
+        match self.download_and_store(url, dest, quality, low_sidecar, med_sidecar).await {
             Ok(()) => true,
             Err(e) => {
+                *transient |= self.note_server_error(&e);
                 tracing::debug!(%url, "cover download failed: {e}");
                 false
             }
@@ -787,28 +1010,76 @@ impl CoverCache {
         dest: &Path,
         quality: CoverQuality,
         low_sidecar: Option<&Path>,
+        med_sidecar: Option<&Path>,
     ) -> Result<()> {
         let target_url = match quality {
             CoverQuality::Low => small_cover_url(url),
+            CoverQuality::Medium => medium_cover_url(url),
             CoverQuality::High => high_cover_url(url),
         };
-        let img = match download_image(&self.http, &target_url, self.server.as_ref()).await {
-            Ok(img) => img,
-            // If a rewritten CDN URL (e.g. upgraded 1000x1000 or downgraded 250x250) 404s,
-            // fall back once to the original URL so artwork never disappears.
-            Err(_) if target_url != url => download_image(&self.http, url, self.server.as_ref()).await?,
-            Err(e) => return Err(e),
+        // Try the requested size first, then fall back to original / medium / low
+        // CDN variants when a rewritten size (e.g. 1000x1000, t500x500, maxresdefault)
+        // 404s on the upstream host.
+        let mut candidates = vec![target_url];
+        for alt in [
+            url.to_string(),
+            medium_cover_url(url),
+            small_cover_url(url),
+        ] {
+            if !candidates.contains(&alt) {
+                candidates.push(alt);
+            }
+        }
+        if url.contains("maxresdefault.") || url.contains("sddefault.") {
+            let hq = url.replace("maxresdefault.", "hqdefault.").replace("sddefault.", "hqdefault.");
+            if !candidates.contains(&hq) {
+                candidates.push(hq);
+            }
+        }
+        if url.contains("-t500x500.") {
+            let lg = url.replace("-t500x500.", "-large.");
+            if !candidates.contains(&lg) {
+                candidates.push(lg);
+            }
+        }
+        let mut last_err = None;
+        let mut img_opt = None;
+        for cand in candidates {
+            match download_image(&self.http, &cand, self.server.as_ref()).await {
+                Ok(img) => {
+                    img_opt = Some(img);
+                    break;
+                }
+                Err(e) => {
+                    let is_rate_or_server = self.note_server_error(&e);
+                    last_err = Some(e);
+                    if is_rate_or_server && self.server_cooling_down() {
+                        break;
+                    }
+                }
+            }
+        }
+        let img = match img_opt {
+            Some(img) => img,
+            None => return Err(last_err.unwrap_or_else(|| anyhow!("image unavailable"))),
         };
         let dest = dest.to_path_buf();
         let low_sidecar = low_sidecar.filter(|p| !p.is_file()).map(Path::to_path_buf);
+        let med_sidecar = med_sidecar.filter(|p| !p.is_file()).map(Path::to_path_buf);
         tokio::task::spawn_blocking(move || -> Result<()> {
             if let Some(low_dest) = low_sidecar {
-                if let Ok(low_jpeg) = encode_cover_sized(&img, COVER_LOW_PX, 76) {
+                if let Ok(low_jpeg) = encode_cover_sized(&img, COVER_LOW_PX, 72) {
                     let _ = paths::write_atomic(&low_dest, &low_jpeg);
                 }
             }
+            if let Some(med_dest) = med_sidecar {
+                if let Ok(med_jpeg) = encode_cover_sized(&img, COVER_MED_PX, 82) {
+                    let _ = paths::write_atomic(&med_dest, &med_jpeg);
+                }
+            }
             let jpeg = match quality {
-                CoverQuality::Low => encode_cover_sized(&img, COVER_LOW_PX, 76)?,
+                CoverQuality::Low => encode_cover_sized(&img, COVER_LOW_PX, 72)?,
+                CoverQuality::Medium => encode_cover_sized(&img, COVER_MED_PX, 82)?,
                 CoverQuality::High => encode_cover_sized(&img, COVER_PX, 90)?,
             };
             paths::write_atomic(&dest, &jpeg)
@@ -1255,6 +1526,7 @@ mod tests {
         let soft_429 = anyhow::Error::new(crate::server_client::ServerError {
             status: 429,
             code: "rate_limited".into(),
+            error_code: glyph_errors::codes::GX_SRV_005.into(),
             message: "slow down".into(),
             retry_after_s: Some(25),
         });
@@ -1265,6 +1537,7 @@ mod tests {
         let hard_block = anyhow::Error::new(crate::server_client::ServerError {
             status: 429,
             code: "temporarily_blocked".into(),
+            error_code: glyph_errors::codes::GX_SRV_006.into(),
             message: "abuse".into(),
             retry_after_s: Some(900),
         });

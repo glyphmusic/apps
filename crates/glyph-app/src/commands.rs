@@ -17,7 +17,9 @@ type Res<T = ()> = Result<T, String>;
 type C<'a> = &'a Arc<Core>;
 
 fn err(e: impl std::fmt::Display) -> String {
-    e.to_string()
+    let msg = e.to_string();
+    let code = glyph_core::errors::classify_message(&msg, glyph_errors::codes::GX_CFG_002);
+    glyph_errors::append_code(&msg, code)
 }
 
 // ---- start ----
@@ -1967,7 +1969,7 @@ fn preserve_cached_artist_info(fresh: &mut Value, cached: &Value) {
         Some(Value::String(s)) => s.trim().is_empty(),
         _ => false,
     };
-    for key in ["photo", "photo_low", "banner", "banner_low", "bio"] {
+    for key in ["photo", "photo_medium", "photo_low", "banner", "banner_medium", "banner_low", "bio"] {
         if is_empty_str(new_info.get(key)) && !is_empty_str(old_info.get(key)) {
             if let Some(old_v) = old_info.get(key) {
                 new_info.insert(key.into(), old_v.clone());
@@ -2014,17 +2016,17 @@ pub async fn artist(core: C<'_>, name: String, quiet: Option<bool>) -> Res<Value
             st.library.push_recent_artist_page(&name, None);
             st.library.record_use(&glyph_core::Library::artist_id(&name), 0.25, now_s());
         }
-        core.library_changed();
+        core.library_changed_soon();
     }
     let lang = core.st().config.resolved_language().to_string();
     let data_saver = core.st().config.storage.data_saver;
-    let cache_key = format!("v5|{}|{lang}|ds={}", name.to_lowercase(), u8::from(data_saver));
+    let cache_key = format!("v6|{}|{lang}|ds={}", name.to_lowercase(), u8::from(data_saver));
     let cached = artist_pages().get(&cache_key).filter(|(age, _)| *age < ARTIST_KEEP_S);
     if let Some((age, v)) = &cached {
-        core.emit("artist", v.clone());
         if *age < ARTIST_FRESH_S {
             return Ok(v.clone());
         }
+        core.emit("artist", v.clone());
     }
     let refresh = cached.is_some();
     let suppress_partial = refresh || is_quiet;
@@ -2060,8 +2062,10 @@ pub async fn artist(core: C<'_>, name: String, quiet: Option<bool>) -> Res<Value
         url: s.url.clone(),
         photo: s.photo.clone(),
         photo_low: s.photo_low.clone(),
+        photo_medium: s.photo_medium.clone(),
         banner: s.banner.clone(),
         banner_low: s.banner_low.clone(),
+        banner_medium: s.banner_medium.clone(),
     });
     let (mut have_songs, mut have_stats, mut have_similar, mut have_releases) = (false, false, false, false);
     if let Some(mut s) = from_server {
@@ -2243,7 +2247,8 @@ pub async fn artist(core: C<'_>, name: String, quiet: Option<bool>) -> Res<Value
     };
     let info = async {
         // Phase 1: fast low-quality preview so the hero banner & portrait appear
-        // almost immediately. Under Data Saver this is the only fetch.
+        // almost immediately. Under Data Saver this is the only network fetch
+        // (while any locally cached high-res files are still reused in Phase 2).
         if let Some(sa) = server_info.clone() {
             if let Ok(low_info) = b.artist_info_low_with_server(sa).await {
                 let photo_low = low_info.image_low.as_ref().map(|p| crate::host::asset_url(p));
@@ -2251,28 +2256,22 @@ pub async fn artist(core: C<'_>, name: String, quiet: Option<bool>) -> Res<Value
                 let links: Vec<Value> = if low_info.url.is_empty() { vec![] } else { vec![json!({ "label": "Wikipedia", "url": low_info.url })] };
                 {
                     let mut p = lock();
-                    if data_saver {
-                        p.info_loading = false;
-                        p.loading = !p.songs_done && p.tracks.is_empty();
-                    }
                     p.info = Some(json!({
                         "name": name,
                         "bio": low_info.about,
-                        "photo": if data_saver { photo_low.clone() } else { None },
+                        "photo": Value::Null,
                         "photo_low": photo_low,
-                        "banner": if data_saver { banner_low.clone() } else { None },
+                        "banner": Value::Null,
                         "banner_low": banner_low,
                         "links": links,
                     }));
                 }
                 artist_event(&core, &page, suppress_partial);
-                if data_saver {
-                    return;
-                }
             }
         }
 
-        // Phase 2: full high-resolution photo & banner (skipped under Data Saver).
+        // Phase 2: full high-resolution photo & banner (under Data Saver this
+        // never downloads high-res, but still surfaces locally cached high-res).
         let res = b.artist_info_with_server(&name, &lang, server_info).await;
         {
             let mut p = lock();
@@ -2281,24 +2280,20 @@ pub async fn artist(core: C<'_>, name: String, quiet: Option<bool>) -> Res<Value
             if let Ok(Some(i)) = res {
                 let photo_low = i.image_low.as_ref().map(|p| crate::host::asset_url(p));
                 let banner_low = i.banner_low.as_ref().map(|p| crate::host::asset_url(p)).or_else(|| photo_low.clone());
-                let photo = if data_saver {
-                    photo_low.clone()
-                } else {
-                    i.image.as_ref().map(|p| crate::host::asset_url(p)).or_else(|| photo_low.clone())
-                };
-                let banner = if data_saver {
-                    banner_low.clone()
-                } else {
-                    i.banner.as_ref().map(|p| crate::host::asset_url(p)).or_else(|| photo.clone()).or_else(|| banner_low.clone())
-                };
+                let photo_medium = i.image_medium.as_ref().map(|p| crate::host::asset_url(p));
+                let banner_medium = i.banner_medium.as_ref().map(|p| crate::host::asset_url(p));
+                let photo = i.image.as_ref().map(|p| crate::host::asset_url(p)).or_else(|| photo_medium.clone()).or_else(|| photo_low.clone());
+                let banner = i.banner.as_ref().map(|p| crate::host::asset_url(p)).or_else(|| photo.clone()).or_else(|| banner_medium.clone()).or_else(|| banner_low.clone());
                 let links: Vec<Value> = if i.url.is_empty() { vec![] } else { vec![json!({ "label": "Wikipedia", "url": i.url })] };
                 p.info = Some(json!({
                     "name": name,
                     "bio": i.about,
                     "photo": photo,
                     "photo_low": photo_low,
+                    "photo_medium": photo_medium,
                     "banner": banner,
                     "banner_low": banner_low,
+                    "banner_medium": banner_medium,
                     "links": links,
                 }));
             }
@@ -2336,7 +2331,7 @@ pub async fn artist_photo(core: C<'_>, name: String) -> Res<Option<String>> {
     Ok(b.artist_photo(&name, &lang).await.map_err(err)?.map(|p| crate::host::asset_url(&p)))
 }
 
-/// Low and high resolution cached artist portraits (`high` is `null` under Data Saver).
+/// Low, medium, and high resolution cached artist portraits (`medium`/`high` are `null` under Data Saver).
 pub async fn artist_photo_pair(core: C<'_>, name: String) -> Res<Value> {
     let b = core.backend_or_err()?;
     let lang = core.st().config.resolved_language().to_string();
@@ -2344,6 +2339,7 @@ pub async fn artist_photo_pair(core: C<'_>, name: String) -> Res<Value> {
     let pair = b.artist_photo_pair(&name, &lang).await.map_err(err)?;
     Ok(json!({
         "low": pair.low.as_ref().map(|p| crate::host::asset_url(p)),
+        "medium": pair.medium.as_ref().map(|p| crate::host::asset_url(p)),
         "high": pair.high.as_ref().map(|p| crate::host::asset_url(p)),
     }))
 }
@@ -2467,7 +2463,7 @@ pub async fn artists_meta(core: C<'_>, names: Vec<String>) -> Res<Vec<glyph_prot
         let k = verified_cache().lock().unwrap_or_else(|e| e.into_inner());
         for (who, key) in &cleaned {
             if let Some(v) = k.get(key).filter(|e| verified_is_fresh(e, now)).map(|e| e.verified) {
-                out.push(glyph_protocol::ArtistMetaItem { name: who.clone(), photo: None, photo_low: None, verified: Some(v) });
+                out.push(glyph_protocol::ArtistMetaItem { name: who.clone(), photo: None, photo_low: None, photo_medium: None, verified: Some(v) });
             } else {
                 missing.push(who.clone());
             }
@@ -2489,7 +2485,13 @@ pub async fn artists_meta(core: C<'_>, names: Vec<String>) -> Res<Vec<glyph_prot
                 .clone()
                 .filter(|s| !s.trim().is_empty())
                 .unwrap_or_else(|| glyph_protocol::images::low_quality_url(&high));
+            let medium = item
+                .photo_medium
+                .clone()
+                .filter(|s| !s.trim().is_empty())
+                .unwrap_or_else(|| glyph_protocol::images::medium_quality_url(&high));
             item.photo_low = Some(low.clone());
+            item.photo_medium = Some(if data_saver { low.clone() } else { medium });
             item.photo = Some(if data_saver { low } else { high });
         }
         if let Some(v) = item.verified {
@@ -2615,11 +2617,12 @@ pub fn cover_local(core: C, track: Track) -> Option<String> {
     b.cover_on_disk(&track).map(|p| p.to_string_lossy().into_owned())
 }
 
-/// Low and high resolution covers already cached on disk (zero network).
+/// Low, medium, and high resolution covers already cached on disk (zero network).
 pub fn cover_local_pair(core: C, track: Track) -> Value {
     let pair = core.backend().map(|b| b.cover_pair_on_disk(&track)).unwrap_or_default();
     json!({
         "low": pair.low.map(|p| p.to_string_lossy().into_owned()),
+        "medium": pair.medium.map(|p| p.to_string_lossy().into_owned()),
         "high": pair.high.map(|p| p.to_string_lossy().into_owned()),
     })
 }
@@ -2652,10 +2655,25 @@ pub async fn cover_path(core: C<'_>, track: Track) -> Res<Option<String>> {
     Ok(Some(finish_cover_res(core, &track, res)))
 }
 
-/// Fast low-quality cover (~256 px) for immediate display and Data Saver.
+/// Fast low-quality cover (~200 px) for immediate display and Data Saver.
 pub async fn cover_low_path(core: C<'_>, track: Track) -> Res<Option<String>> {
     let b = core.backend_or_err()?;
     let Some(res) = b.cover_low_with_meta(&track).await.map_err(err)? else {
+        if let Some(wait) = b.covers_busy_for() {
+            return Err(format!("{COVER_BUSY}:{}", wait.as_millis()));
+        }
+        return Ok(None);
+    };
+    Ok(Some(finish_cover_res(core, &track, res)))
+}
+
+/// Medium-quality cover (~512 px) loaded between low and high. Returns `None` under Data Saver.
+pub async fn cover_medium_path(core: C<'_>, track: Track) -> Res<Option<String>> {
+    if core.st().config.storage.data_saver {
+        return Ok(None);
+    }
+    let b = core.backend_or_err()?;
+    let Some(res) = b.cover_medium_with_meta(&track).await.map_err(err)? else {
         if let Some(wait) = b.covers_busy_for() {
             return Err(format!("{COVER_BUSY}:{}", wait.as_millis()));
         }

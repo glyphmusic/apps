@@ -609,10 +609,14 @@ public class MainActivity extends AppCompatActivity {
                 + "border-radius:16px;padding:20px;text-align:center}"
                 + "h1{margin:0 0 8px;font-size:17px;font-weight:600}"
                 + "p{margin:0 0 16px;font-size:13px;color:#a3a3a3;word-break:break-word}"
-                + "a{display:inline-block;padding:10px 20px;border-radius:999px;background:#fff;"
-                + "color:#000;text-decoration:none;font-size:14px;font-weight:600}</style></head>"
+                + "a{display:inline-block;padding:10px 20px;border-radius:10px;background:#fff;"
+                + "color:#000;text-decoration:none;font-size:14px;font-weight:600}"
+                + ".code{margin:0 0 14px;font-family:ui-monospace,monospace;font-size:12px;color:#d4d4d4}"
+                + ".help{display:inline-block;margin-left:8px;padding:10px 14px;border-radius:10px;background:#1f1f1f;color:#ff5fd2;text-decoration:none;font-size:13px;font-weight:500}</style></head>"
                 + "<body><div class='card'><h1>Glyph</h1><p>" + safe + "</p>"
-                + "<a href='" + APP_ORIGIN + "/index.html'>Retry</a></div></body></html>";
+                + "<div class='code'>gx-mob-004</div>"
+                + "<a href='" + APP_ORIGIN + "/index.html'>Retry</a>"
+                + "<a class='help' href='https://docs.glyph.my/help/error-codes#gx-mob-004'>Help</a></div></body></html>";
         webView.loadDataWithBaseURL(APP_ORIGIN + "/", html, "text/html", "utf-8", null);
     }
 

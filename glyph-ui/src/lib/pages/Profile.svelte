@@ -1,3 +1,19 @@
+<script lang="ts" module>
+  import type { Profile as ProfileType, Track as TrackType } from "../api/types";
+  type CachedProfileX = ProfileType & { private?: boolean; recent?: TrackType[] };
+  const PROFILE_FRESH_MS = 60_000;
+  const profileCache = new Map<string, { page: CachedProfileX; at: number; cropVersion: number }>();
+  function rememberProfile(handle: string, page: CachedProfileX, cropVersion: number) {
+    const k = handle.toLowerCase();
+    profileCache.delete(k);
+    profileCache.set(k, { page, at: Date.now(), cropVersion });
+    if (profileCache.size > 32) {
+      const oldest = profileCache.keys().next().value;
+      if (oldest !== undefined) profileCache.delete(oldest);
+    }
+  }
+</script>
+
 <script lang="ts">
   // ui/profile.rs view(): the page of a profile (opened by handle).
   //  - not loaded: back pill + skeleton (banner 220 high radius 14 + 5 rows),
@@ -14,6 +30,7 @@
   // Added for the Svelte profile (types.Profile has them): name, bio, follow
   // button, top artists, top songs; own pictures can be changed right here
   // (crop dialog = pages/profile/CropDialog.svelte).
+  import { untrack } from "svelte";
   import { backend } from "../api/backend";
   import { app } from "../state.svelte";
   import { t, tf } from "../i18n.svelte";
@@ -41,8 +58,12 @@
   type ProfileX = Profile & { private?: boolean; recent?: Track[] };
 
   const handle = $derived(app.openProfile);
-  let page = $state<ProfileX | null>(null);
-  let loading = $state(true);
+  const initialHit = untrack(() => {
+    const h = app.openProfile?.toLowerCase();
+    return h ? profileCache.get(h) ?? null : null;
+  });
+  let page = $state<ProfileX | null>(initialHit?.page ?? null);
+  let loading = $state(!initialHit);
   let error = $state<string | null>(null);
   let signedOut = $state(false);
   let bannerOk = $state(false);
@@ -51,18 +72,39 @@
 
   $effect(() => {
     const h = handle;
-    void crop.version;
+    const cv = crop.version;
     if (!h) return;
+    const k = h.toLowerCase();
+    const hit = profileCache.get(k);
+    if (hit) {
+      page = hit.page;
+      loading = false;
+      error = null;
+      signedOut = false;
+      if (hit.cropVersion === cv && Date.now() - hit.at < PROFILE_FRESH_MS) return;
+    } else {
+      if (page && page.handle.toLowerCase() !== k) page = null;
+      loading = true;
+      error = null;
+      signedOut = false;
+    }
     let alive = true;
-    if (page && page.handle !== h) page = null;
-    loading = true; error = null; signedOut = false;
     backend().call<ProfileX | null>("profile", { handle: h }).then(
-      (p) => { if (!alive) return; loading = false; page = p ?? null; if (!p) error = t("profile.not_found"); },
+      (p) => {
+        if (!alive) return;
+        loading = false;
+        page = p ?? null;
+        if (p) rememberProfile(h, p, cv);
+        else error = t("profile.not_found");
+      },
       (e) => {
         if (!alive) return;
-        loading = false; page = null;
-        signedOut = String((e as Error)?.message ?? e).includes("signed_out");
-        error = profileError(e);
+        loading = false;
+        if (!hit) {
+          page = null;
+          signedOut = String((e as Error)?.message ?? e).includes("signed_out");
+          error = profileError(e);
+        }
       },
     );
     return () => { alive = false; };
@@ -131,14 +173,22 @@
     const ty = `translate3d(0, ${d.toFixed(2)}px, 0)`;
     if (stageEl) stageEl.style.transform = ty;
     if (photoScaleEl) photoScaleEl.style.transform = `scale(${s.toFixed(5)})`;
-    if (bodyEl) bodyEl.style.transform = ty;
+    if (bodyEl) {
+      bodyEl.style.transform = ty;
+      const fadeSpan = Math.max(1, heroMaxDelta * 0.65);
+      const op = Math.max(0, 1 - d / fadeSpan);
+      bodyEl.style.opacity = op.toFixed(3);
+    }
   }
 
   function clearHeroTransform() {
     currentDelta = 0;
     if (stageEl) stageEl.style.transform = "";
     if (photoScaleEl) photoScaleEl.style.transform = "";
-    if (bodyEl) bodyEl.style.transform = "";
+    if (bodyEl) {
+      bodyEl.style.transform = "";
+      bodyEl.style.opacity = "";
+    }
   }
 
   function readLiveDelta(): number {
@@ -391,7 +441,13 @@
     const on = !p.follows;
     p.follows = on;
     p.followers += on ? 1 : -1;
-    backend().call("profile_follow", { handle: p.handle, on }).catch((e) => { p!.follows = !on; p!.followers += on ? -1 : 1; app.toastProblem(profileError(e)); });
+    rememberProfile(p.handle, p, crop.version);
+    backend().call("profile_follow", { handle: p.handle, on }).catch((e) => {
+      p!.follows = !on;
+      p!.followers += on ? -1 : 1;
+      rememberProfile(p!.handle, p!, crop.version);
+      app.toastProblem(profileError(e));
+    });
   }
 
   function edit() { setTab("account", 1); app.openSettings("account"); }
@@ -629,11 +685,11 @@
      scroll-up zoom, matching Artist.svelte's GPU-composited hero stage. */
   .prof-body { display: flex; flex-direction: column; gap: 20px; min-width: 0; }
   .body.mob { gap: 12px; }
-  .body.mob .prof-body { position: relative; z-index: 1; transition: transform .38s var(--ease); }
-  .body.mob.hero-full .prof-body { pointer-events: none; }
+  .body.mob .prof-body { position: relative; z-index: 1; transition: transform .38s var(--ease), opacity .32s var(--ease); }
+  .body.mob.hero-full .prof-body { opacity: 0; pointer-events: none; }
   .body.mob.hero-pulling .prof-body { transition: none; }
   .body.mob.hero-pulling .prof-body,
-  .body.mob.hero-animating .prof-body { will-change: transform; }
+  .body.mob.hero-animating .prof-body { will-change: transform, opacity; }
   .hero-wrap { position: relative; z-index: 2; display: flex; flex-direction: column; min-width: 0; }
   .hero.mob {
     --hero-base-h: max(calc(210px + var(--safe-top, env(safe-area-inset-top, 0px))), calc(min(240px, 32vh) + var(--safe-top, env(safe-area-inset-top, 0px))));

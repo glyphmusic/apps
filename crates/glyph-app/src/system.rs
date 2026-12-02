@@ -17,7 +17,9 @@ type Res<T = ()> = Result<T, String>;
 type C<'a> = &'a Arc<Core>;
 
 fn err(e: impl std::fmt::Display) -> String {
-    format!("{e:#}")
+    let msg = format!("{e:#}");
+    let code = glyph_core::errors::classify_message(&msg, glyph_errors::codes::GX_UPD_001);
+    glyph_errors::append_code(&msg, code)
 }
 
 /// Called once at start-up from `glyph_app::setup`.

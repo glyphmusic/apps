@@ -2173,6 +2173,7 @@
 "library.sort.name" = "A–Z"
 "library.sort.songs" = "Mais músicas"
 "queue.save_playlist" = "Salvar fila como playlist"
+"queue.clear" = "Limpar fila"
 "ctx.wrong_song" = "Não é a música certa?"
 "wrong_song.title" = "Não é a música certa?"
 "wrong_song.sub" = "Ouça uma prévia de 30 segundos e escolha a versão certa. Ela é baixada na hora para você."
@@ -2457,3 +2458,15 @@
 "plugins.sync.desc" = "Mantém este plugin instalado e atualizado em todos os seus dispositivos com sessão iniciada. Desative para o manter apenas neste dispositivo."
 "plugins.local_only" = "apenas este dispositivo"
 "plugins.synced" = "sincronizado"
+
+# Error codes & recent errors
+"error.help" = "Ajuda"
+"error.code.copy" = "Copiar código de erro"
+"error.code.copied" = "Copiado"
+"about.recent_errors" = "Erros recentes"
+"about.recent_errors.desc" = "Guardados apenas neste dispositivo; nada é enviado."
+"about.recent_errors.empty" = "Sem erros recentes."
+"about.recent_errors.clear" = "Limpar"
+"about.recent_errors.copy_all" = "Copiar tudo"
+"about.recent_errors.show" = "Mostrar"
+"about.recent_errors.hide" = "Ocultar"

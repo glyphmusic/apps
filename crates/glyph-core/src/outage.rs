@@ -164,7 +164,8 @@ mod tests {
     use super::*;
 
     fn server_error(status: u16, code: &str, message: &str) -> anyhow::Error {
-        anyhow::Error::new(ServerError { status, code: code.into(), message: message.into(), retry_after_s: None })
+        let error_code = glyph_errors::from_api_error(status, code, None).into_owned();
+        anyhow::Error::new(ServerError { status, code: code.into(), error_code, message: message.into(), retry_after_s: None })
     }
 
     #[test]

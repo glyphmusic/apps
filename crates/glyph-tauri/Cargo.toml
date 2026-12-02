@@ -18,6 +18,7 @@ custom-protocol = ["tauri/custom-protocol"]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
+glyph-errors.workspace = true
 glyph-app.workspace = true
 glyph-protocol.workspace = true
 glyph-core.workspace = true

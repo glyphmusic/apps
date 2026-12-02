@@ -11,6 +11,7 @@
   import { t, tf } from "../i18n.svelte";
   import Button from "../components/Button.svelte";
   import Icon from "../components/Icon.svelte";
+  import ErrorCode from "../components/ErrorCode.svelte";
   import Surface from "./Surface.svelte";
   import Row from "./Row.svelte";
   import Rows from "./Rows.svelte";
@@ -26,6 +27,8 @@
   import { onWeb } from "../web";
   import { openInstallSheet, pwa } from "../pwa.svelte";
   import { copyText, errText, isMobile } from "./util";
+  import { ERROR_CODES, displayErrorCode, extractErrorCode, stripErrorCode } from "../errors";
+  import { recentErrors } from "../recent-errors.svelte";
   import type { UpdateState } from "./types";
   let { sub = 0 }: { sub?: number } = $props();
 
@@ -64,7 +67,7 @@
     if (u.checking) return [t("update.checking"), "rgba(255,255,255,.6)"];
     if (u.installing) { const [d, n] = u.installing; return [tf("update.downloading", { p: n > 0 ? Math.floor((d * 100) / n) : 0 }), "#fff"]; }
     if (u.installed) return [t(android ? "update.android_confirm" : "update.installed"), "var(--ok)"];
-    if (u.error) return [tf("update.error", { e: u.error }), "var(--warn)"];
+    if (u.error) return [tf("update.error", { e: stripErrorCode(u.error) }), "var(--warn)"];
     const s = u.status;
     if (s.kind === "up_to_date") return [tf("update.up_to_date", { v: s.current }), "var(--ok)"];
     if (s.kind === "skipped") return [t("update.skipped"), "rgba(255,255,255,.55)"];
@@ -72,6 +75,30 @@
     if (s.kind === "available") return [tf("update.badge", { v: s.version.replace(/^v/, "") }), "var(--ok)"];
     return [t("update.not_checked"), "rgba(255,255,255,.55)"];
   });
+  const updateErrCode = $derived(u.error ? (extractErrorCode(u.error) ?? ERROR_CODES.GX_UPD_001) : null);
+  $effect(() => {
+    if (u.error && updateErrCode) recentErrors.record(updateErrCode, stripErrorCode(u.error));
+  });
+  let showErrors = $state(false);
+  let copiedAll = $state(false);
+  let copiedId = $state<number | null>(null);
+  function fmtErrTime(at: number): string {
+    try {
+      return new Date(at).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+    } catch { return ""; }
+  }
+  async function copyOne(id: number, code: string) {
+    if (await copyText(code)) {
+      copiedId = id;
+      setTimeout(() => { if (copiedId === id) copiedId = null; }, 1400);
+    }
+  }
+  async function copyAllErrors() {
+    if (await copyText(recentErrors.formatAll())) {
+      copiedAll = true;
+      setTimeout(() => (copiedAll = false), 1500);
+    }
+  }
   const avail = $derived(u.status.kind === "available" ? u.status : null);
   const installable = $derived(!!avail && avail.can_self_install && (!u.installed || android) && !u.installing);
   const prerelease = $derived(app.config.updates.channel === "prerelease");
@@ -106,7 +133,7 @@
             {#if installable}<Button kind="primary" onclick={install}>{avail?.downgrade ? tf("update.install_stable", { v: avail.version.replace(/^v/, "") }) : t("update.install")}</Button>{/if}
             {#if u.installed && !android}<Button kind="primary" onclick={restart}>{t("update.restart")}</Button>{/if}
           </div>
-          {#if !web}<div class="mono st" style:color={status[1]}>{#if u.checking}<Spin label={status[0]} />{:else}{status[0]}{/if}</div>{/if}
+          {#if !web}<div class="mono st" style:color={status[1]}>{#if u.checking}<Spin label={status[0]} />{:else}{status[0]}{#if updateErrCode} <ErrorCode code={updateErrCode} compact />{/if}{/if}</div>{/if}
         </div>
       </Surface>
       <div class="gap"></div>
@@ -132,6 +159,41 @@
         <Row label={t("sp.about.intro")} info={t("sp.about.intro.desc")}>
           <Button onclick={intro}>{t("sp.about.intro.open")}</Button>
         </Row>
+        <Row label={t("about.recent_errors")} info={t("about.recent_errors.desc")}>
+          <Button onclick={() => (showErrors = !showErrors)}>
+            {showErrors ? t("about.recent_errors.hide") : t("about.recent_errors.show")}{#if recentErrors.items.length > 0} ({recentErrors.items.length}){/if}
+          </Button>
+        </Row>
+        {#if showErrors}
+          <div class="re-box">
+            {#if recentErrors.items.length === 0}
+              <div class="re-empty">{t("about.recent_errors.empty")}</div>
+            {:else}
+              <div class="re-head">
+                <button type="button" class="re-act" onclick={copyAllErrors}>
+                  <Icon name={copiedAll ? "check" : "copy"} size={13} />
+                  <span>{copiedAll ? t("error.code.copied") : t("about.recent_errors.copy_all")}</span>
+                </button>
+                <button type="button" class="re-act" onclick={() => recentErrors.clear()}>
+                  <Icon name="trash-2" size={13} />
+                  <span>{t("about.recent_errors.clear")}</span>
+                </button>
+              </div>
+              <div class="re-list">
+                {#each recentErrors.items as item (item.id)}
+                  <div class="re-row">
+                    <span class="re-time mono">{fmtErrTime(item.at)}</span>
+                    <span class="re-msg" title={item.message}>{item.message || displayErrorCode(item.code)}</span>
+                    <ErrorCode code={item.code} compact separator={false} />
+                    <button type="button" class="re-cp" onclick={() => copyOne(item.id, item.code)} title={t("error.code.copy")} aria-label={t("error.code.copy")}>
+                      <Icon name={copiedId === item.id ? "check" : "copy"} size={13} color={copiedId === item.id ? "var(--ok)" : undefined} />
+                    </button>
+                  </div>
+                {/each}
+              </div>
+            {/if}
+          </div>
+        {/if}
         {#if manual}<div class="srow man">{manual}</div>{/if}
       </Rows>
       <!-- Links at the very bottom of the page. -->
@@ -162,4 +224,15 @@
   .links { padding: 20px 0 8px; display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
   .pwa-ok { height: 30px; padding: 0 11px; border-radius: 999px; background: rgba(255, 255, 255, .07); display: inline-flex; align-items: center; gap: 6px; font-size: calc(12.5px * var(--k)); font-weight: 500; color: rgba(255, 255, 255, .86); }
   .man { padding: 12px 0; font-size: calc(12.5px * var(--k)); color: rgba(255, 255, 255, .55); }
+  .re-box { padding: 10px 12px; border-radius: 10px; background: rgba(255, 255, 255, .04); display: flex; flex-direction: column; gap: 8px; }
+  .re-empty { font-size: calc(12.5px * var(--k)); color: rgba(255, 255, 255, .5); padding: 4px 2px; }
+  .re-head { display: flex; align-items: center; justify-content: flex-end; gap: 6px; }
+  .re-act { display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 8px; border-radius: 6px; background: rgba(255, 255, 255, .06); font-size: calc(12px * var(--k)); color: rgba(255, 255, 255, .8); transition: background-color .12s; }
+  .re-act:hover { background: rgba(255, 255, 255, .12); color: #fff; }
+  .re-list { display: flex; flex-direction: column; gap: 6px; max-height: 220px; overflow: auto; }
+  .re-row { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 8px; background: rgba(255, 255, 255, .03); min-width: 0; }
+  .re-time { font-size: calc(11px * var(--k)); color: rgba(255, 255, 255, .45); flex: none; }
+  .re-msg { flex: 1; min-width: 0; font-size: calc(12.5px * var(--k)); color: rgba(255, 255, 255, .82); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .re-cp { flex: none; width: 26px; height: 26px; border-radius: 6px; display: grid; place-items: center; color: rgba(255, 255, 255, .65); transition: background-color .12s, color .12s; }
+  .re-cp:hover { background: rgba(255, 255, 255, .08); color: #fff; }
 </style>

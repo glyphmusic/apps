@@ -1,3 +1,17 @@
+<script lang="ts" module>
+  // Remembers the best loaded hero URL per artist across mount/unmount so
+  // leaving and re-entering an artist page renders the hero on Frame 0.
+  const knownHero = new Map<string, string>();
+  function rememberHero(key: string, url: string) {
+    knownHero.delete(key);
+    knownHero.set(key, url);
+    if (knownHero.size > 64) {
+      const oldest = knownHero.keys().next().value;
+      if (oldest !== undefined) knownHero.delete(oldest);
+    }
+  }
+</script>
+
 <script lang="ts">
   // lists/artist.rs artist_view (desktop). Column gap 22:
   // Hero: full bleed (mx -24, mt -12), h 420, rounded top 14; the photo (or
@@ -43,7 +57,8 @@
   import { phone, scrollFx } from "../compact/cstate.svelte";
   import { sideScroll } from "../scroll-intent";
   import { heroExpandBounds, heroPhotoScale, heroPullDelta, heroShouldFull } from "./artist-hero";
-  import { lowBannerUrl } from "../images";
+  import { untrack } from "svelte";
+  import { lowBannerUrl, mediumBannerUrl } from "../images";
 
   const ROW = 6; // ARTIST_ALBUM_ROW
   const name = $derived(app.openArtist ?? "");
@@ -104,14 +119,22 @@
     const ty = `translate3d(0, ${d.toFixed(2)}px, 0)`;
     if (stageEl) stageEl.style.transform = ty;
     if (photoScaleEl) photoScaleEl.style.transform = `scale(${s.toFixed(5)})`;
-    if (bodyEl) bodyEl.style.transform = ty;
+    if (bodyEl) {
+      bodyEl.style.transform = ty;
+      const fadeSpan = Math.max(1, heroMaxDelta * 0.65);
+      const op = Math.max(0, 1 - d / fadeSpan);
+      bodyEl.style.opacity = op.toFixed(3);
+    }
   }
 
   function clearHeroTransform() {
     currentDelta = 0;
     if (stageEl) stageEl.style.transform = "";
     if (photoScaleEl) photoScaleEl.style.transform = "";
-    if (bodyEl) bodyEl.style.transform = "";
+    if (bodyEl) {
+      bodyEl.style.transform = "";
+      bodyEl.style.opacity = "";
+    }
   }
 
   function readLiveDelta(): number {
@@ -351,87 +374,211 @@
     return { update: check, destroy() { cancelAnimationFrame(raf); ro.disconnect(); } };
   }
 
-  // Hero picture: progressive low -> high banner/photo, else the top song's
-  // cover (only once info is settled). Under Data Saver, only low quality loads.
+  // Hero picture: progressive 3-tier (low -> medium -> high) banner/photo,
+  // falling back cleanly through banner -> photo -> top song cover when any
+  // source fails (e.g. offline). Under Data Saver, only low quality loads.
   const dataSaver = $derived(Boolean(app.config?.storage?.data_saver));
+  let failedHeroUrls = $state<Set<string>>(new Set());
+  let failedForArtist = $state("");
+  $effect(() => {
+    const who = name;
+    if (failedForArtist !== who) {
+      failedForArtist = who;
+      failedHeroUrls = new Set();
+    }
+  });
+  function markHeroFailed(url: string) {
+    if (!url || failedHeroUrls.has(url)) return;
+    const next = new Set(failedHeroUrls);
+    next.add(url);
+    failedHeroUrls = next;
+    const k = name.toLowerCase();
+    if (knownHero.get(k) === url) knownHero.delete(k);
+  }
+  function liveUrl(u: string | null | undefined): string | null {
+    const s = u?.trim() || "";
+    return s && !failedHeroUrls.has(s) ? s : null;
+  }
+
+  const hasArtistArt = $derived(
+    Boolean(
+      liveUrl(info?.banner) ||
+      liveUrl(info?.banner_medium) ||
+      liveUrl(info?.banner_low) ||
+      liveUrl(info?.photo) ||
+      liveUrl(info?.photo_medium) ||
+      liveUrl(info?.photo_low),
+    ),
+  );
   let coverLowUrl = $state<string | null>(null);
+  let coverMedUrl = $state<string | null>(null);
   let coverHighUrl = $state<string | null>(null);
   $effect(() => {
     const first = tracks[0];
     const ds = dataSaver;
     coverLowUrl = null;
+    coverMedUrl = null;
     coverHighUrl = null;
-    if (!first || info?.banner || info?.banner_low || info?.photo || info?.photo_low || infoLoading) return;
+    if (!first || hasArtistArt || infoLoading) return;
     let alive = true;
     const b = backend();
     void (b.coverLow ? b.coverLow(first) : b.cover(first)).then((u) => { if (alive) coverLowUrl = u; });
     if (!ds) {
+      if (b.coverMedium) void b.coverMedium(first).then((u) => { if (alive) coverMedUrl = u; });
       void (b.coverHigh ? b.coverHigh(first) : b.cover(first)).then((u) => { if (alive) coverHighUrl = u; });
     }
     return () => { alive = false; };
   });
   const lowSrc = $derived.by(() => {
-    if (info?.banner_low) return info.banner_low;
-    if (info?.photo_low) return info.photo_low;
-    const raw = info?.banner ?? info?.photo;
-    if (raw) return /^https?:\/\//i.test(raw) ? lowBannerUrl(raw) : raw;
-    return !infoLoading ? coverLowUrl : null;
+    const bLow = liveUrl(info?.banner_low);
+    if (bLow) return bLow;
+    const bRaw = liveUrl(info?.banner);
+    if (bRaw) {
+      const derived = /^https?:\/\//i.test(bRaw) ? lowBannerUrl(bRaw) : bRaw;
+      if (!failedHeroUrls.has(derived)) return derived;
+      return bRaw;
+    }
+    const pLow = liveUrl(info?.photo_low);
+    if (pLow) return pLow;
+    const pRaw = liveUrl(info?.photo);
+    if (pRaw) {
+      const derived = /^https?:\/\//i.test(pRaw) ? lowBannerUrl(pRaw) : pRaw;
+      if (!failedHeroUrls.has(derived)) return derived;
+      return pRaw;
+    }
+    return !infoLoading ? liveUrl(coverLowUrl) : null;
   });
-  const highSrc = $derived(dataSaver ? null : (info?.banner ?? info?.photo ?? (!infoLoading ? coverHighUrl : null)));
-  const src = $derived(highSrc ?? lowSrc);
-  let loaded = $state<string | null>(null);
-  let loadedArtist = $state("");
+  const medSrc = $derived.by(() => {
+    if (dataSaver) return null;
+    const bMed = liveUrl(info?.banner_medium);
+    if (bMed) return bMed;
+    const bRaw = liveUrl(info?.banner);
+    if (bRaw) {
+      const derived = /^https?:\/\//i.test(bRaw) ? mediumBannerUrl(bRaw) : bRaw;
+      if (!failedHeroUrls.has(derived)) return derived;
+    }
+    const pMed = liveUrl(info?.photo_medium);
+    if (pMed) return pMed;
+    const pRaw = liveUrl(info?.photo);
+    if (pRaw) {
+      const derived = /^https?:\/\//i.test(pRaw) ? mediumBannerUrl(pRaw) : pRaw;
+      if (!failedHeroUrls.has(derived)) return derived;
+    }
+    return !infoLoading ? liveUrl(coverMedUrl) : null;
+  });
+  const isLocalAsset = (u: string | null) =>
+    Boolean(u && (!/^https?:\/\//i.test(u) || /^https?:\/\/(?:asset\.localhost|127\.0\.0\.1|localhost)(?::\d+)?\//i.test(u)));
+  const highSrc = $derived.by(() => {
+    const candidate = liveUrl(info?.banner) ?? liveUrl(info?.photo) ?? (!infoLoading ? liveUrl(coverHighUrl) : null);
+    if (dataSaver) {
+      // Under Data Saver, still display locally cached high-res files (0 network bytes).
+      return candidate && isLocalAsset(candidate) ? candidate : null;
+    }
+    return candidate;
+  });
+  const src = $derived(highSrc ?? medSrc ?? lowSrc);
+  const initialWarmHero = untrack(() => {
+    const k = name.toLowerCase();
+    const remembered = knownHero.get(k) ?? null;
+    const candidates = [highSrc, medSrc, lowSrc].filter((u): u is string => Boolean(u));
+    for (const c of candidates) {
+      if (c === remembered || app.isImageWarm(c)) return c;
+    }
+    return null;
+  });
+  let loaded = $state<string | null>(initialWarmHero);
+  let loadedArtist = $state(untrack(() => name));
+  let heroInstant = $state(Boolean(initialWarmHero));
   $effect(() => {
     const who = name;
+    const k = who.toLowerCase();
     if (loadedArtist !== who) {
       loadedArtist = who;
-      loaded = null;
+      const remembered = knownHero.get(k) ?? null;
+      const candidates = [highSrc, medSrc, lowSrc].filter((u): u is string => Boolean(u));
+      const warm = candidates.find((c) => c === remembered || app.isImageWarm(c)) ?? null;
+      loaded = warm;
+      heroInstant = Boolean(warm);
     }
     const low = lowSrc;
+    const med = medSrc && medSrc !== low && medSrc !== highSrc ? medSrc : null;
     const high = highSrc;
-    if (!low && !high) {
+    if (!low && !med && !high) {
       loaded = null;
       return;
     }
-    if (high && app.isImageWarm(high)) {
+    if (high && (app.isImageWarm(high) || knownHero.get(k) === high)) {
       loaded = high;
+      rememberHero(k, high);
       return;
     }
-    if (low && app.isImageWarm(low) && loaded !== high) {
+    if (med && (app.isImageWarm(med) || knownHero.get(k) === med) && loaded !== high) {
+      loaded = med;
+    } else if (low && (app.isImageWarm(low) || knownHero.get(k) === low) && loaded !== high && loaded !== med) {
       loaded = low;
     }
     let active = true;
     let lowIm: HTMLImageElement | null = null;
+    let medIm: HTMLImageElement | null = null;
     let highIm: HTMLImageElement | null = null;
-    let highDone = false;
+    let medDone = loaded === med || loaded === high;
+    let highDone = loaded === high;
 
-    if (low && loaded !== high && loaded !== low) {
+    if (low && loaded !== high && loaded !== med && loaded !== low) {
       lowIm = new Image();
       lowIm.decoding = "async";
       lowIm.onload = () => {
-        if (active && !highDone) {
+        if (active && !medDone && !highDone) {
           app.markImageWarm(low);
+          rememberHero(k, low);
           loaded = low;
         }
+      };
+      lowIm.onerror = () => {
+        if (active) markHeroFailed(low);
       };
       lowIm.src = low;
     }
 
-    if (high && high !== loaded) {
+    if (med && !medDone && !highDone) {
+      medIm = new Image();
+      medIm.decoding = "async";
+      const promoteMed = () => {
+        if (!active || highDone) return;
+        medDone = true;
+        app.markImageWarm(med);
+        rememberHero(k, med);
+        loaded = med;
+      };
+      medIm.onload = () => {
+        if (medIm && typeof medIm.decode === "function") medIm.decode().then(promoteMed, promoteMed);
+        else promoteMed();
+      };
+      medIm.onerror = () => {
+        if (active) markHeroFailed(med);
+      };
+      medIm.src = med;
+    }
+
+    if (high && !highDone) {
       highIm = new Image();
       highIm.decoding = "async";
-      const promote = () => {
+      const promoteHigh = () => {
         if (!active) return;
         highDone = true;
         app.markImageWarm(high);
+        rememberHero(k, high);
         loaded = high;
       };
       highIm.onload = () => {
-        if (highIm && typeof highIm.decode === "function") highIm.decode().then(promote, promote);
-        else promote();
+        if (highIm && typeof highIm.decode === "function") highIm.decode().then(promoteHigh, promoteHigh);
+        else promoteHigh();
       };
       highIm.onerror = () => {
-        if (active && !low) loaded = null;
+        if (active) {
+          markHeroFailed(high);
+          if (!low && !med) loaded = null;
+        }
       };
       highIm.src = high;
     }
@@ -439,13 +586,15 @@
     return () => {
       active = false;
       if (lowIm) { lowIm.onload = null; lowIm.onerror = null; lowIm.src = ""; }
+      if (medIm) { medIm.onload = null; medIm.onerror = null; medIm.src = ""; }
       if (highIm) { highIm.onload = null; highIm.onerror = null; highIm.src = ""; }
     };
   });
-  const heroReady = $derived(!!loaded && (loaded === highSrc || loaded === lowSrc));
+  const heroReady = $derived(!!loaded && (loaded === highSrc || loaded === medSrc || loaded === lowSrc) && !failedHeroUrls.has(loaded));
   const stillLoading = $derived(!heroReady && (!!src || infoLoading || loading));
   const heroE = $derived.by(() => {
     if (!heroReady) return 0;
+    if (heroInstant) return 1;
     const k = revealK(`artist:hero:${name}`, 0.8);
     return 1 - (1 - k) * (1 - k);
   });
@@ -564,13 +713,13 @@
           <div class="photo-scale" bind:this={photoScaleEl}>
             {#if heroReady}
               <!-- The fade at the bottom sits on a still frame, so it stays at the hero's edge while the photo zooms. -->
-              <img class="photo" class:mob={compact} class:sd={compact && scrollFx} src={loaded} alt="" style:opacity={0.1 + 0.9 * heroE} style:transform={heroZoom} />
+              <img class="photo" class:mob={compact} class:sd={compact && scrollFx} src={loaded} alt="" style:opacity={0.1 + 0.9 * heroE} style:transform={heroZoom} onerror={() => { if (loaded) markHeroFailed(loaded); }} />
             {/if}
           </div>
+          {#if heroReady && heroE < 1}<div class="sk" style:opacity={1 - heroE}><Skeleton w="100%" h="100%" radius={compact ? 0 : 14} id="hero-rv-{name}" /></div>{/if}
+          {#if stillLoading}<div class="sk"><Skeleton w="100%" h="100%" radius={compact ? 0 : 14} id="hero-sk-{name}" /></div>{/if}
           {#if compact}<div class="dim-veil"></div>{/if}
         </div>
-        {#if heroReady && heroE < 1}<div class="sk" class:mob={compact} style:opacity={1 - heroE}><Skeleton w="100%" h="100%" radius={compact ? 0 : 14} id="hero-rv-{name}" /></div>{/if}
-        {#if stillLoading}<div class="sk" class:mob={compact}><Skeleton w="100%" h="100%" radius={compact ? 0 : 14} id="hero-sk-{name}" /></div>{/if}
         {#if compact}<div class="scrim-bot"></div>{/if}
         <div class="hinfo" class:mob={compact}>
           {#if !compact}<span class="badge">{t("artist.badge")}</span>{/if}
@@ -746,11 +895,11 @@
   .ap:not(.mob) { container: artist / inline-size; }
   .ap.mob { gap: 12px; }
   .ap-body { display: flex; flex-direction: column; gap: 22px; min-width: 0; }
-  .ap.mob .ap-body { position: relative; z-index: 1; gap: 12px; transition: transform .38s var(--ease); }
-  .ap.mob.hero-full .ap-body { pointer-events: none; }
+  .ap.mob .ap-body { position: relative; z-index: 1; gap: 12px; transition: transform .38s var(--ease), opacity .32s var(--ease); }
+  .ap.mob.hero-full .ap-body { opacity: 0; pointer-events: none; }
   .ap.mob.hero-pulling .ap-body { transition: none; }
   .ap.mob.hero-pulling .ap-body,
-  .ap.mob.hero-animating .ap-body { will-change: transform; }
+  .ap.mob.hero-animating .ap-body { will-change: transform, opacity; }
   .hero-wrap { position: relative; display: flex; flex-direction: column; min-width: 0; }
   .ap.mob .hero-wrap { z-index: 2; }
   .hero { position: relative; margin: -12px calc(-1 * var(--page-x)) 0; height: 420px; border-radius: 14px 14px 0 0; overflow: hidden; flex: none; }
@@ -810,7 +959,6 @@
   .scrim-top { position: absolute; top: 0; left: 0; right: 0; height: 112px; pointer-events: none; background: linear-gradient(to bottom, rgba(0,0,0,.32), transparent); }
   .scrim-bot { position: absolute; left: 0; right: 0; bottom: 0; height: 210px; pointer-events: none; background: linear-gradient(to top, transparent 0px, rgba(0,0,0,.48) 54px, rgba(0,0,0,.34) 114px, transparent 210px); }
   .sk { position: absolute; inset: 0; }
-  .sk.mob { top: auto; height: var(--hero-base-h); }
   .back { position: absolute; top: 20px; left: 32px; }
   .hinfo { position: absolute; left: 32px; right: 32px; bottom: 40px; display: flex; flex-direction: column; min-width: 0; }
   .hero-wrap.has-about .hinfo { right: 400px; }

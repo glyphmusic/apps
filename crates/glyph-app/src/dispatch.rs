@@ -11,14 +11,15 @@ use std::sync::Arc;
 
 fn req<T: DeserializeOwned>(args: &Value, key: &str) -> Result<T, String> {
     let v = args.get(key).cloned().unwrap_or(Value::Null);
-    serde_json::from_value(v).map_err(|e| format!("invalid arg `{key}`: {e}"))
+    serde_json::from_value(v)
+        .map_err(|e| glyph_errors::append_code(format!("invalid arg `{key}`: {e}"), glyph_errors::codes::GX_CFG_008))
 }
 
 fn opt<T: DeserializeOwned>(args: &Value, key: &str) -> Result<Option<T>, String> {
     match args.get(key) {
         None | Some(Value::Null) => Ok(None),
         Some(v) => serde_json::from_value::<Option<T>>(v.clone())
-            .map_err(|e| format!("invalid arg `{key}`: {e}")),
+            .map_err(|e| glyph_errors::append_code(format!("invalid arg `{key}`: {e}"), glyph_errors::codes::GX_CFG_008)),
     }
 }
 
@@ -317,6 +318,7 @@ pub async fn dispatch(core: &Arc<Core>, cmd: &str, args: Value) -> Result<Value,
         "cover_local_pair" => Ok(commands::cover_local_pair(core, req(&args, "track")?)),
         "cover_path" => res(commands::cover_path(core, req(&args, "track")?).await),
         "cover_low_path" => res(commands::cover_low_path(core, req(&args, "track")?).await),
+        "cover_medium_path" => res(commands::cover_medium_path(core, req(&args, "track")?).await),
         "cover_high_path" => res(commands::cover_high_path(core, req(&args, "track")?).await),
         "track_album" => res(commands::track_album(core, req(&args, "track")?).await),
         "set_config" => res(commands::set_config(core, req(&args, "config")?).await),

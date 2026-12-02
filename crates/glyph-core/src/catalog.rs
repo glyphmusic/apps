@@ -155,7 +155,7 @@ fn evaluate_service_verified(
 pub async fn verify_artist_direct(http: &reqwest::Client, name: &str) -> glyph_protocol::ArtistMetaItem {
     let want = normalize_artist(name);
     if want.is_empty() {
-        return glyph_protocol::ArtistMetaItem { name: name.to_string(), photo: None, photo_low: None, verified: Some(false) };
+        return glyph_protocol::ArtistMetaItem { name: name.to_string(), photo: None, photo_low: None, photo_medium: None, verified: Some(false) };
     }
     let dz_fut = send_json::<List<DArtist>>(
         http.get(format!("{DEEZER_API}/search/artist")).query(&[("q", name), ("limit", "10")]),
@@ -199,9 +199,14 @@ pub async fn verify_artist_direct(http: &reqwest::Client, name: &str) -> glyph_p
         })
         .map(|u| glyph_protocol::images::high_quality_url(&u));
     let photo_low = photo.as_deref().map(glyph_protocol::images::low_quality_url);
+    let photo_medium = if crate::cover::data_saver() {
+        photo_low.clone()
+    } else {
+        photo.as_deref().map(glyph_protocol::images::medium_quality_url)
+    };
     let photo = if crate::cover::data_saver() { photo_low.clone() } else { photo };
     let verified = evaluate_service_verified(audius_verified, deezer_official, itunes_official);
-    glyph_protocol::ArtistMetaItem { name: name.to_string(), photo, photo_low, verified }
+    glyph_protocol::ArtistMetaItem { name: name.to_string(), photo, photo_low, photo_medium, verified }
 }
 
 fn parse_compact_count(raw: &str) -> Option<u64> {

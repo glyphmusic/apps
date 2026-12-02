@@ -1,3 +1,9 @@
+<script lang="ts" module>
+  import type { TasteProfile as TP } from "../api/types";
+  const TASTE_FRESH_MS = 60_000;
+  let cachedTaste: { profile: TP; at: number; sig: string } | null = null;
+</script>
+
 <script lang="ts">
   // Visible Taste Profile page (/taste): genres, moods, listening habits
   // (time-of-day, completion/skip rate, version/style preferences), interactive
@@ -36,18 +42,31 @@
     { value: "advanced" as const, label: t("taste.view.advanced") },
   ]);
 
-  let profile = $state<TasteProfile | null>(null);
-  let loading = $state(true);
+  let profile = $state<TasteProfile | null>(cachedTaste?.profile ?? null);
+  let loading = $state(!cachedTaste);
   let refreshing = $state(false);
 
   const tasteEnabled = $derived(app.config?.taste?.enabled !== false);
   const serverCollab = $derived(app.config?.taste?.server_collab !== false);
+  const tasteSig = $derived(
+    `${tasteEnabled ? 1 : 0}|${serverCollab ? 1 : 0}|${app.tastePickerOpen ? 1 : 0}|${app.library.liked.length}|${app.library.followed.length}|${app.library.hidden_artists?.length ?? 0}|${app.library.disliked_tracks?.length ?? 0}`,
+  );
 
-  async function loadProfile() {
+  function setProfile(next: TasteProfile, sig = tasteSig) {
+    profile = next;
+    cachedTaste = { profile: next, at: Date.now(), sig };
+  }
+
+  async function loadProfile(sig = tasteSig, force = false) {
+    if (!force && cachedTaste && cachedTaste.sig === sig && Date.now() - cachedTaste.at < TASTE_FRESH_MS) {
+      profile = cachedTaste.profile;
+      loading = false;
+      return;
+    }
     loading = !profile;
     try {
       const res = await backend().call<TasteProfile>("taste_profile");
-      if (res) profile = res;
+      if (res) setProfile(res, sig);
     } catch {
       /* ignore */
     } finally {
@@ -57,14 +76,8 @@
 
   // Reload whenever Taste opens, config toggles, or library changes after Taste Picker closes.
   $effect(() => {
-    void tasteEnabled;
-    void serverCollab;
-    void app.tastePickerOpen;
-    void app.library.liked.length;
-    void app.library.followed.length;
-    void app.library.hidden_artists?.length;
-    void app.library.disliked_tracks?.length;
-    void loadProfile();
+    const sig = tasteSig;
+    void loadProfile(sig);
   });
 
   async function refresh() {
@@ -72,7 +85,7 @@
     refreshing = true;
     try {
       const res = await backend().call<TasteProfile>("taste_refresh");
-      if (res) profile = res;
+      if (res) setProfile(res);
       app.toast(t("taste.toast.refreshed"), "ok");
     } finally {
       refreshing = false;
@@ -82,7 +95,7 @@
   async function setTagPref(tag: string, cur: number, target: 1 | -1) {
     const next = cur === target ? null : target;
     const res = await backend().call<TasteProfile>("taste_tag_feedback", { tag, preference: next });
-    if (res) profile = res;
+    if (res) setProfile(res);
   }
 
   const DEFAULT_ODD_STYLES = new Set(["karaoke", "instrumental", "8d", "nightcore", "sped_up", "slowed", "cover"]);
@@ -107,7 +120,7 @@
       next = curFeedback < 0 && !defaultIsAvoid ? null : 1;
     }
     const res = await backend().call<TasteProfile>("taste_version_feedback", { style, preference: next });
-    if (res) profile = res;
+    if (res) setProfile(res);
   }
 
   async function restoreArtist(name: string, kind: string) {
@@ -115,12 +128,12 @@
       await backend().call("toggle_hidden_artist", { name });
     }
     await backend().call("recommend_feedback", { artist: name, preference: null });
-    await loadProfile();
+    await loadProfile(tasteSig, true);
   }
 
   async function restoreTrack(track: Track) {
     const res = await backend().call<TasteProfile>("taste_dislike_track", { track, disliked: false });
-    if (res) profile = res;
+    if (res) setProfile(res);
   }
 
   function confirmReset() {
@@ -131,7 +144,7 @@
       danger: true,
       run: async () => {
         const res = await backend().call<TasteProfile>("taste_reset");
-        if (res) profile = res;
+        if (res) setProfile(res);
         app.toast(t("taste.toast.reset"), "info");
       },
     };

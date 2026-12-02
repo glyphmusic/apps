@@ -398,11 +398,12 @@
   .stage { position: relative; flex: 1; min-height: 0; }
   .body { position: absolute; inset: 0; padding-bottom: 12px; display: flex; flex-direction: column; }
   .body.sheet { padding-bottom: 16px; }
+  .body > :not(.spacer) { flex-shrink: 0; }
   .card { border-radius: 10px; background: rgba(255, 255, 255, .035); }
   .tile { flex: none; width: 40px; height: 40px; border-radius: 8px; background: rgba(255, 255, 255, .05); display: grid; place-items: center; transition: background-color .15s; }
   .tx { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
 
-  .curcard { margin: 0 12px 6px; display: flex; flex-direction: column; overflow: hidden; animation: fade-in .25s ease-out both; }
+  .curcard { flex: none; margin: 0 12px 6px; display: flex; flex-direction: column; overflow: hidden; animation: fade-in .25s ease-out both; }
   .cur { width: 100%; padding: 10px; display: flex; align-items: center; gap: 12px; transition: background-color .12s ease-out; text-align: left; }
   .cur:hover { background: rgba(255, 255, 255, .04); }
   .chev { flex: none; display: inline-flex; padding-right: 2px; }

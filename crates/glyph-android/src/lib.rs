@@ -391,7 +391,7 @@ impl Host for AndroidHost {
         if called.is_some() {
             Ok(())
         } else {
-            Err("activity unavailable".into())
+            Err("activity unavailable (GX-MOB-003)".into())
         }
     }
 
@@ -422,7 +422,7 @@ impl Host for AndroidHost {
         if called.is_some() {
             Ok(())
         } else {
-            Err("activity unavailable".into())
+            Err("activity unavailable (GX-MOB-003)".into())
         }
     }
 
@@ -448,7 +448,7 @@ impl Host for AndroidHost {
         });
         Box::pin(async move {
             if called.is_none() {
-                return Err("activity unavailable".into());
+                return Err("activity unavailable (GX-MOB-003)".into());
             }
             Ok(rx.recv_async().await.ok().flatten().map(PathBuf::from))
         })
@@ -464,7 +464,7 @@ impl Host for AndroidHost {
         if called.is_some() {
             Ok(())
         } else {
-            Err("activity unavailable".into())
+            Err("activity unavailable (GX-MOB-003)".into())
         }
     }
 
@@ -767,7 +767,7 @@ pub extern "system" fn Java_app_glyph_MainActivity_nativeInvoke<'local>(
     }
 
     let Some(state) = STATE.get().cloned() else {
-        let err_json = serde_json::to_string("app not initialized").unwrap_or_else(|_| "\"init error\"".into());
+        let err_json = serde_json::to_string("app not initialized (GX-MOB-001)").unwrap_or_else(|_| "\"init error (GX-MOB-001)\"".into());
         call_complete_invoke(&page, id as i64, false, &err_json);
         return;
     };
@@ -799,7 +799,8 @@ pub extern "system" fn Java_app_glyph_MainActivity_nativeInvoke<'local>(
                     format!("panic in command `{cmd}`")
                 };
                 log::error!("command `{cmd}` panicked: {msg}");
-                (false, serde_json::to_string(&msg).unwrap_or_else(|_| "\"panic\"".into()))
+                let tagged = glyph_errors::append_code(&msg, glyph_errors::codes::GX_MOB_002);
+                (false, serde_json::to_string(&tagged).unwrap_or_else(|_| "\"panic (GX-MOB-002)\"".into()))
             }
         };
         call_complete_invoke(&page, id as i64, ok, &json);

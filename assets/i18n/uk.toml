@@ -2173,6 +2173,7 @@
 "library.sort.name" = "А–Я"
 "library.sort.songs" = "Найбільше пісень"
 "queue.save_playlist" = "Зберегти чергу як плейлист"
+"queue.clear" = "Очистити чергу"
 "ctx.wrong_song" = "Не та пісня?"
 "wrong_song.title" = "Не та пісня?"
 "wrong_song.sub" = "Прослухай 30-секундне прев’ю та обери правильну версію. Обраний варіант одразу завантажиться для тебе."
@@ -2457,3 +2458,15 @@
 "plugins.sync.desc" = "Тримає цей плагін встановленим і оновленим на всіх ваших пристроях. Вимкніть, щоб залишити його лише на цьому пристрої."
 "plugins.local_only" = "лише цей пристрій"
 "plugins.synced" = "синхронізовано"
+
+# Error codes & recent errors
+"error.help" = "Довідка"
+"error.code.copy" = "Скопіювати код помилки"
+"error.code.copied" = "Скопійовано"
+"about.recent_errors" = "Останні помилки"
+"about.recent_errors.desc" = "Зберігаються лише на цьому пристрої; нічого не надсилається."
+"about.recent_errors.empty" = "Немає останніх помилок."
+"about.recent_errors.clear" = "Очистити"
+"about.recent_errors.copy_all" = "Копіювати все"
+"about.recent_errors.show" = "Показати"
+"about.recent_errors.hide" = "Сховати"

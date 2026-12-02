@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.15.1 - 2026-12-02
+
+### Added
+
+- **Glyph error codes**: errors across the app now carry structured Glyph error codes (with a shared `glyph-errors` catalog, clickable error code badges, and recent error tracking) so troubleshooting and support reports pinpoint the exact cause.
+
+### Fixed
+
+- **Progressive images & artist pages**: improved cover and artist portrait variant selection, caching and fallback handling across desktop, mobile and web.
+
 ## 0.15.0 - 2026-12-01
 
 ### Added

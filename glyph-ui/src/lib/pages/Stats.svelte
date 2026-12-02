@@ -1,3 +1,9 @@
+<script lang="ts" module>
+  import type { StatsRange as SR, StatsSummary as SS } from "./stats/types";
+  const STATS_FRESH_MS = 30_000;
+  const statsCache = new Map<SR, { data: SS; at: number }>();
+</script>
+
 <script lang="ts">
   // ui/stats.rs view(): listening statistics (opt-in).
   //  page: gap 28; back pill, head (heading + range chips: this month / last
@@ -8,6 +14,7 @@
   //   top songs (song rows + "n plays · time") → when you listen: by hour and
   //   by weekday bars (peak bar in accent) → month by month (last 12) → note.
   //  A recap card opens the year view (stats/Recap.svelte) in place.
+  import { untrack } from "svelte";
   import { backend } from "../api/backend";
   import { app } from "../state.svelte";
   import { t, tf } from "../i18n.svelte";
@@ -33,16 +40,33 @@
   const RANGES: [StatsRange, string][] = [["month", "stats.range.month"], ["last_month", "stats.range.last_month"], ["year", "stats.range.year"], ["all", "stats.range.all"]];
   const WD = ["stats.mon", "stats.tue", "stats.wed", "stats.thu", "stats.fri", "stats.sat", "stats.sun"];
 
-  let data = $state<StatsSummary | null>(null);
-  let loading = $state(true);
+  const initialHit = untrack(() => statsCache.get(statsState.range) ?? null);
+  let data = $state<StatsSummary | null>(initialHit?.data ?? null);
+  let loading = $state(!initialHit);
   const enabled = $derived(app.config?.stats.enabled ?? false);
 
   $effect(() => {
     const r = statsState.range;
     if (!enabled) { loading = false; return; }
+    const hit = statsCache.get(r);
+    if (hit) {
+      data = hit.data;
+      loading = false;
+      if (Date.now() - hit.at < STATS_FRESH_MS) return;
+    } else {
+      loading = true;
+    }
     let alive = true;
-    loading = true;
-    backend().call<StatsSummary>("stats_summary", { range: r }).then((s) => { if (alive) { data = s ?? null; loading = false; } });
+    backend().call<StatsSummary>("stats_summary", { range: r }).then((s) => {
+      if (!alive) return;
+      if (s) {
+        statsCache.set(r, { data: s, at: Date.now() });
+        data = s;
+      } else if (!hit) {
+        data = null;
+      }
+      loading = false;
+    });
     return () => { alive = false; };
   });
 

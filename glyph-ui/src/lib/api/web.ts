@@ -19,7 +19,7 @@ import { WebAccountManager } from "./web-account";
 import { WebConnectManager } from "./web-connect";
 import { WebMcpManager } from "./web-mcp";
 import { ApiError, server, serverOrigin, setServerDataSaver, type PlaybackCommandWire, type PlaybackSource, type SearchEvent } from "./web-server";
-import { highQualityUrl, lowBannerUrl, lowQualityUrl } from "../images";
+import { highQualityUrl, lowBannerUrl, lowQualityUrl, mediumBannerUrl, mediumQualityUrl } from "../images";
 import { PREFIX as SHARE_PREFIX, decodeShare, encodeShare, shareLinkId } from "./share-code";
 import { SETTINGS_FILE_NAME, applySharedSettings, decodeSettings, encodeSettings, isSettingsCode, settingsToJson } from "./settings-share";
 import { WebEngine, serverAudio } from "./web-player";
@@ -538,6 +538,12 @@ export class WebBackend implements Backend {
   async coverLow(t: Track, signal?: AbortSignal): Promise<string | null> {
     const raw = await this.coverRaw(t, signal);
     return raw ? lowQualityUrl(raw) : null;
+  }
+
+  async coverMedium(t: Track, signal?: AbortSignal): Promise<string | null> {
+    if (this.config.storage.data_saver) return null;
+    const raw = await this.coverRaw(t, signal);
+    return raw ? mediumQualityUrl(raw) : null;
   }
 
   async coverHigh(t: Track, signal?: AbortSignal): Promise<string | null> {
@@ -1698,6 +1704,8 @@ export class WebBackend implements Backend {
           year: r.released ? Number(r.released.slice(0, 4)) || null : null,
           date: r.released ?? null,
           cover_url: r.cover_url ?? null,
+          cover_low_url: r.cover_low_url ?? null,
+          cover_medium_url: r.cover_medium_url ?? null,
           tracks: r.tracks ?? null,
         }))
       : albumsOf(tracks, name);
@@ -1706,6 +1714,8 @@ export class WebBackend implements Backend {
     const rawBanner = infoRes?.banner ?? infoRes?.photo ?? null;
     const photoLow = infoRes?.photo_low ?? (rawPhoto ? lowQualityUrl(rawPhoto) : null);
     const bannerLow = infoRes?.banner_low ?? (rawBanner ? lowBannerUrl(rawBanner) : photoLow);
+    const photoMedium = ds ? photoLow : (infoRes?.photo_medium ?? (rawPhoto ? mediumQualityUrl(rawPhoto) : null));
+    const bannerMedium = ds ? bannerLow : (infoRes?.banner_medium ?? (rawBanner ? mediumBannerUrl(rawBanner) : photoMedium));
     const photo = ds ? photoLow : (rawPhoto ? highQualityUrl(rawPhoto) : null);
     const banner = ds ? bannerLow : (rawBanner ? highQualityUrl(rawBanner) : photo);
     const info: ArtistInfo = {
@@ -1713,8 +1723,10 @@ export class WebBackend implements Backend {
       bio: infoRes?.bio ?? null,
       photo,
       photo_low: photoLow,
+      photo_medium: photoMedium,
       banner,
       banner_low: bannerLow,
+      banner_medium: bannerMedium,
       fans: infoRes?.fans ?? null,
       glyph_fans: infoRes?.glyph_fans ?? null,
       verified: Boolean(infoRes?.verified),
@@ -1729,6 +1741,7 @@ export class WebBackend implements Backend {
         name: info.name,
         photo: rawPhoto ? highQualityUrl(rawPhoto) : null,
         photo_low: photoLow,
+        photo_medium: rawPhoto ? mediumQualityUrl(rawPhoto) : null,
         verified: Boolean(info.verified),
         savedAt: Date.now(),
       });
@@ -1760,15 +1773,17 @@ export class WebBackend implements Backend {
       const pg = this.artists.get(k);
       if (pg?.info) {
         const low = pg.info.photo_low ?? (pg.info.photo ? lowQualityUrl(pg.info.photo) : null);
+        const medium = ds ? low : (pg.info.photo_medium ?? (pg.info.photo ? mediumQualityUrl(pg.info.photo) : null));
         const high = ds ? low : (pg.info.photo ? highQualityUrl(pg.info.photo) : null);
-        out.push({ name: n, photo: high, photo_low: low, verified: Boolean(pg.info.verified) });
+        out.push({ name: n, photo: high, photo_low: low, photo_medium: medium, verified: Boolean(pg.info.verified) });
         continue;
       }
       const hit = this.artistMetaCache.get(k);
       if (hit && hit.verified != null) {
         const low = hit.photo_low ?? (hit.photo ? lowQualityUrl(hit.photo) : null);
+        const medium = ds ? low : (hit.photo_medium ?? (hit.photo ? mediumQualityUrl(hit.photo) : null));
         const high = ds ? low : (hit.photo ? highQualityUrl(hit.photo) : null);
-        out.push({ name: n, photo: high, photo_low: low, verified: hit.verified });
+        out.push({ name: n, photo: high, photo_low: low, photo_medium: medium, verified: hit.verified });
       } else {
         missing.push(n);
       }
@@ -1779,12 +1794,19 @@ export class WebBackend implements Backend {
     for (const item of resp?.items ?? []) {
       const k = norm(primaryArtist(item.name));
       const low = item.photo_low ?? (item.photo ? lowQualityUrl(item.photo) : null);
+      const medium = item.photo_medium ?? (item.photo ? mediumQualityUrl(item.photo) : null);
       const high = item.photo ? highQualityUrl(item.photo) : null;
       if (k && item.verified != null) {
-        this.artistMetaCache.set(k, { ...item, photo: ds ? (this.artistMetaCache.get(k)?.photo ?? high) : high, photo_low: low, savedAt: Date.now() });
+        this.artistMetaCache.set(k, {
+          ...item,
+          photo: ds ? (this.artistMetaCache.get(k)?.photo ?? high) : high,
+          photo_low: low,
+          photo_medium: ds ? (this.artistMetaCache.get(k)?.photo_medium ?? medium) : medium,
+          savedAt: Date.now(),
+        });
         metaDirty = true;
       }
-      out.push({ ...item, photo: ds ? low : high, photo_low: low });
+      out.push({ ...item, photo: ds ? low : high, photo_low: low, photo_medium: ds ? low : medium });
     }
     if (metaDirty) saveWebArtistMetaSoon(this.artistMetaCache);
     return out;
@@ -2381,8 +2403,8 @@ export class WebBackend implements Backend {
       home: () => this.homeFeeds(),
       artist: (a) => this.artistPage(String(a.name)),
       artist_photo: async (a) => {
-        const pair = await this.handlers.artist_photo_pair(a) as { low?: string | null; high?: string | null };
-        return this.config.storage.data_saver ? (pair?.low ?? null) : (pair?.high ?? pair?.low ?? null);
+        const pair = await this.handlers.artist_photo_pair(a) as { low?: string | null; medium?: string | null; high?: string | null };
+        return this.config.storage.data_saver ? (pair?.low ?? null) : (pair?.high ?? pair?.medium ?? pair?.low ?? null);
       },
       artist_photo_pair: async (a) => {
         const name = String(a.name);
@@ -2392,14 +2414,17 @@ export class WebBackend implements Backend {
         const meta = this.artistMetaCache.get(k);
         let rawHigh = pgInfo?.photo ?? meta?.photo ?? null;
         let rawLow = pgInfo?.photo_low ?? meta?.photo_low ?? null;
-        if (!rawHigh && !rawLow) {
+        let rawMed = pgInfo?.photo_medium ?? meta?.photo_medium ?? null;
+        if (!rawHigh && !rawLow && !rawMed) {
           const items = await this.fetchArtistsMeta([name]);
           rawHigh = items[0]?.photo ?? null;
           rawLow = items[0]?.photo_low ?? null;
+          rawMed = items[0]?.photo_medium ?? null;
         }
         const high = !ds && rawHigh ? highQualityUrl(rawHigh) : null;
+        const medium = !ds ? (rawMed ?? (rawHigh ? mediumQualityUrl(rawHigh) : null)) : null;
         const low = rawLow ?? (rawHigh ? lowQualityUrl(rawHigh) : null);
-        return { low, high };
+        return { low, medium, high };
       },
       artist_verified: async (a) => {
         const items = await this.fetchArtistsMeta([String(a.name)]);

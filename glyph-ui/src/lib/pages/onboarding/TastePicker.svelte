@@ -14,7 +14,7 @@
   import ArtistAvatar from "../../components/ArtistAvatar.svelte";
   import ProgressiveImg from "../../components/ProgressiveImg.svelte";
   import { app } from "../../state.svelte";
-  import { highQualityUrl, lowQualityUrl } from "../../images";
+  import { highQualityUrl, lowQualityUrl, mediumQualityUrl } from "../../images";
 
   let {
     selectedArtists = $bindable<string[]>([]),
@@ -269,6 +269,7 @@
               {#if a.photo}
                 <ProgressiveImg
                   low={lowQualityUrl(a.photo)}
+                  medium={app.config.storage.data_saver ? null : mediumQualityUrl(a.photo)}
                   high={app.config.storage.data_saver ? null : highQualityUrl(a.photo)}
                   dataSaver={Boolean(app.config.storage.data_saver)}
                 />

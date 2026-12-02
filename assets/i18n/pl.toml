@@ -2173,6 +2173,7 @@
 "library.sort.name" = "A–Z"
 "library.sort.songs" = "Najwięcej utworów"
 "queue.save_playlist" = "Zapisz kolejkę jako playlistę"
+"queue.clear" = "Wyczyść kolejkę"
 "ctx.wrong_song" = "Nie ten utwór?"
 "wrong_song.title" = "Nie ten utwór?"
 "wrong_song.sub" = "Posłuchaj 30-sekundowego podglądu i wybierz właściwą wersję. Twój wybór zostanie od razu pobrany."
@@ -2457,3 +2458,15 @@
 "plugins.sync.desc" = "Utrzymuje tę wtyczkę zainstalowaną i aktualną na wszystkich zalogowanych urządzeniach. Wyłącz, aby zachować ją tylko na tym urządzeniu."
 "plugins.local_only" = "tylko to urządzenie"
 "plugins.synced" = "zsynchronizowane"
+
+# Error codes & recent errors
+"error.help" = "Pomoc"
+"error.code.copy" = "Skopiuj kod błędu"
+"error.code.copied" = "Skopiowano"
+"about.recent_errors" = "Ostatnie błędy"
+"about.recent_errors.desc" = "Zapisywane tylko na tym urządzeniu; nic nie jest wysyłane."
+"about.recent_errors.empty" = "Brak ostatnich błędów."
+"about.recent_errors.clear" = "Wyczyść"
+"about.recent_errors.copy_all" = "Kopiuj wszystko"
+"about.recent_errors.show" = "Pokaż"
+"about.recent_errors.hide" = "Ukryj"

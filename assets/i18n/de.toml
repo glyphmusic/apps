@@ -2205,6 +2205,7 @@
 "library.sort.name" = "A–Z"
 "library.sort.songs" = "Meiste Songs"
 "queue.save_playlist" = "Warteschlange als Playlist speichern"
+"queue.clear" = "Warteschlange leeren"
 "ctx.wrong_song" = "Nicht der richtige Song?"
 "wrong_song.title" = "Nicht der richtige Song?"
 "wrong_song.sub" = "Hör dir 30-Sekunden-Previews an und wähle die richtige Version. Deine Auswahl wird direkt für dich heruntergeladen."
@@ -2490,3 +2491,15 @@
 "plugins.sync.desc" = "Hält dieses Plugin auf allen angemeldeten Geräten installiert und aktuell. Ausschalten, um es nur auf diesem Gerät zu behalten."
 "plugins.local_only" = "nur auf diesem Gerät"
 "plugins.synced" = "synchronisiert"
+
+# Error codes & recent errors
+"error.help" = "Hilfe"
+"error.code.copy" = "Fehlercode kopieren"
+"error.code.copied" = "Kopiert"
+"about.recent_errors" = "Letzte Fehler"
+"about.recent_errors.desc" = "Nur lokal auf diesem Gerät; nichts wird gesendet."
+"about.recent_errors.empty" = "Keine aktuellen Fehler."
+"about.recent_errors.clear" = "Leeren"
+"about.recent_errors.copy_all" = "Alle kopieren"
+"about.recent_errors.show" = "Anzeigen"
+"about.recent_errors.hide" = "Ausblenden"

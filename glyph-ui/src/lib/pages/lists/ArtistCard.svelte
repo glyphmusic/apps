@@ -15,7 +15,7 @@
   let { name, fluid = false }: { name: string; fluid?: boolean } = $props();
   const dataSaver = $derived(Boolean(app.config?.storage?.data_saver));
   const pair = $derived(app.artistPhotoPair(name));
-  const hasPhoto = $derived(Boolean(pair.low || pair.high));
+  const hasPhoto = $derived(Boolean(pair.low || pair.medium || pair.high));
   const loading = $derived(!hasPhoto && app.artistPhotoLoading(name));
   const tr = $derived(hasPhoto || loading ? null : artistTrack(name));
   function menu(e: MouseEvent) {
@@ -25,7 +25,7 @@
 </script>
 
 <button class="ac" class:fluid onclick={() => app.openArtistPage(name)} oncontextmenu={menu}>
-  {#if hasPhoto}<ProgressiveImg class="lac-ph" low={pair.low} high={pair.high} {dataSaver} onerror={(u) => app.dropArtistPhoto(name, u)} />
+  {#if hasPhoto}<ProgressiveImg class="lac-ph" low={pair.low} medium={pair.medium} high={pair.high} {dataSaver} onerror={(u) => app.dropArtistPhoto(name, u)} />
   {:else if loading}<span class="none sk-wrap"><Skeleton w="100%" h="100%" radius={999} id="lac-{name.toLowerCase()}" /></span>
   {:else if tr}<Cover track={tr} size={168} round />
   {:else}<span class="none"><Icon name="user-round" size={48} color="rgba(255,255,255,.5)" /></span>{/if}

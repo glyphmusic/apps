@@ -161,6 +161,7 @@ fn main() {
             tauri_commands::lyrics,
             tauri_commands::cover_path,
             tauri_commands::cover_low_path,
+            tauri_commands::cover_medium_path,
             tauri_commands::cover_high_path,
             tauri_commands::cover_local,
             tauri_commands::cover_local_pair,

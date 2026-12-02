@@ -12,7 +12,9 @@
   import IconButton from "../../components/IconButton.svelte";
   import ToggleButton from "../../components/ToggleButton.svelte";
   import Button from "../../components/Button.svelte";
+  import ErrorCode from "../../components/ErrorCode.svelte";
   import Cover from "../../components/Cover.svelte";
+  import { ERROR_CODES, extractErrorCode, stripErrorCode } from "../../errors";
   import Chip from "../../components/Chip.svelte";
   import SongTitle from "../../components/SongTitle.svelte";
   import Avatar from "../profile/Avatar.svelte";
@@ -105,7 +107,7 @@
           <Button kind="default" type="submit" disabled={!code.trim()}>{t("jam.join")}</Button>
         </form>
       </div>
-      {#if jam.error}<div class="err note">{jam.error}</div>{/if}
+      {#if jam.error}<div class="err note">{stripErrorCode(jam.error)} <ErrorCode code={extractErrorCode(jam.error) ?? ERROR_CODES.GX_JAM_002} compact /></div>{/if}
     </div>
   {/if}
 {:else if jam.page === "invite"}

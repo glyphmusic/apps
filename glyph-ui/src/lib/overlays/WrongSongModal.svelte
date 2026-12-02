@@ -456,18 +456,19 @@
   .hdl { display: block; width: 36px; height: 4px; margin: 0 auto; border-radius: 2px; background: rgba(255, 255, 255, .25); }
   .bs-inner { flex: 1; min-height: 0; padding: 6px 16px 10px; display: flex; flex-direction: column; gap: 14px; }
   .bs-inner .search { margin: 2px 0 4px; }
+  .bs-inner .list { min-height: 0; }
 
-  .head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+  .head { flex: none; display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
   .head-tx { min-width: 0; display: flex; flex-direction: column; gap: 3px; }
   .title { font-size: calc(16px * var(--k)); font-weight: 600; color: rgba(255, 255, 255, .96); }
   .sub { font-size: calc(12.5px * var(--k)); line-height: 1.4; color: var(--dim); }
 
-  .orig { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 8px; background: rgba(255, 255, 255, .045); }
+  .orig { flex: none; display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 8px; background: rgba(255, 255, 255, .045); }
   .orig-tx { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
   .orig-t { font-size: calc(13.5px * var(--k)); font-weight: 600; color: rgba(255, 255, 255, .94); }
   .orig-a { display: flex; align-items: center; gap: 6px; font-size: calc(12px * var(--k)); color: var(--dim); min-width: 0; }
 
-  .search { display: flex; align-items: center; gap: 8px; height: 36px; padding: 0 6px 0 10px; border-radius: 8px; background: rgba(255, 255, 255, .055); }
+  .search { flex: none; display: flex; align-items: center; gap: 8px; height: 36px; padding: 0 6px 0 10px; border-radius: 8px; background: rgba(255, 255, 255, .055); }
   .search:focus-within { background: rgba(255, 255, 255, .08); }
   .s-ic { flex: none; display: grid; place-items: center; }
   .search input { flex: 1; min-width: 0; height: 100%; background: none; border: 0; outline: 0; color: rgba(255, 255, 255, .94); font-size: calc(13px * var(--k)); font-family: inherit; }
@@ -524,9 +525,9 @@
   .pv-tm { flex: none; font-size: calc(11px * var(--k)); color: var(--dim); font-variant-numeric: tabular-nums; }
   .pv-err { font-size: calc(11.5px * var(--k)); color: var(--warn); }
 
-  .notice { display: flex; align-items: flex-start; gap: 8px; padding: 8px 10px; border-radius: 8px; background: rgba(255, 255, 255, .035); font-size: calc(11.5px * var(--k)); line-height: 1.4; color: var(--dim); }
+  .notice { flex: none; display: flex; align-items: flex-start; gap: 8px; padding: 8px 10px; border-radius: 8px; background: rgba(255, 255, 255, .035); font-size: calc(11.5px * var(--k)); line-height: 1.4; color: var(--dim); }
   .n-ic { flex: none; margin-top: 1px; display: grid; place-items: center; }
 
-  .foot { display: flex; align-items: center; gap: 8px; padding-top: 2px; }
+  .foot { flex: none; display: flex; align-items: center; gap: 8px; padding-top: 2px; }
   .foot :global(button) { display: inline-flex; align-items: center; gap: 6px; }
 </style>

@@ -1,50 +1,75 @@
-//! Canonical high- and low-quality image URL derivation shared by the server
-//! and native apps.
+//! Canonical 3-tier (`low`, `medium`, `high`) image URL derivation shared by
+//! the server and native apps.
 //!
 //! Every image shown in Glyph (track covers, album covers, artist portraits,
-//! artist banners) can be delivered as a fast low-resolution preview plus a
-//! full-resolution image. Data-saver clients only ever request the low variant;
-//! standard clients display the low variant immediately and upgrade smoothly
-//! to the high variant once loaded.
+//! artist banners) can be delivered across three quality tiers:
+//! - `low`: fast tiny preview (~150-250 px; banners ~480 px) shown immediately
+//!   and used exclusively when Data Saver is enabled.
+//! - `medium`: crisp intermediate tier (~480-544 px; banners ~1060 px) loaded
+//!   next for fast visual clarity before the full asset finishes decoding.
+//! - `high`: full-resolution artwork (~1000 px covers/portraits, ~2560 px
+//!   banners) swapped in seamlessly once decoded.
 
 use serde::{Deserialize, Serialize};
 
-/// A low/high pair of URLs for the same image asset.
+/// A three-tier (`low` -> `medium` -> `high`) set of URLs for the same image.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct ImageVariants {
     pub low: String,
+    #[serde(default)]
+    pub medium: String,
     pub high: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Tier {
+    Low,
+    Medium,
+    High,
 }
 
 /// Returns the best available high-resolution URL for known music/image CDNs.
 /// Unknown hosts are returned unchanged.
 pub fn high_quality_url(url: &str) -> String {
-    transform_maybe_upstream(url, |inner| transform_high(inner))
+    transform_maybe_upstream(url, |inner| transform_tier(inner, Tier::High, false))
 }
 
-/// Returns a small, fast-loading (~176-300 px) URL for known music/image CDNs
+/// Returns a medium-resolution (~480-544 px) URL for known music/image CDNs
+/// (covers and portraits). Unknown hosts are returned unchanged.
+pub fn medium_quality_url(url: &str) -> String {
+    transform_maybe_upstream(url, |inner| transform_tier(inner, Tier::Medium, false))
+}
+
+/// Returns a medium-resolution (~1060 px wide) URL for wide artist banners.
+pub fn medium_banner_url(url: &str) -> String {
+    transform_maybe_upstream(url, |inner| transform_tier(inner, Tier::Medium, true))
+}
+
+/// Returns a small, fast-loading (~150-250 px) URL for known music/image CDNs
 /// (covers and portraits). Unknown hosts are returned unchanged.
 pub fn low_quality_url(url: &str) -> String {
-    transform_maybe_upstream(url, |inner| transform_low(inner, false))
+    transform_maybe_upstream(url, |inner| transform_tier(inner, Tier::Low, false))
 }
 
 /// Returns a small, fast-loading (~480 px wide) URL for wide artist banners.
 pub fn low_banner_url(url: &str) -> String {
-    transform_maybe_upstream(url, |inner| transform_low(inner, true))
+    transform_maybe_upstream(url, |inner| transform_tier(inner, Tier::Low, true))
 }
 
-/// Returns both low and high quality URLs for a cover or artist portrait.
+/// Returns all three quality tier URLs for a cover or artist portrait.
 pub fn variants_for(url: &str) -> ImageVariants {
     ImageVariants {
         low: low_quality_url(url),
+        medium: medium_quality_url(url),
         high: high_quality_url(url),
     }
 }
 
-/// Returns both low and high quality URLs for a wide artist banner.
+/// Returns all three quality tier URLs for a wide artist banner.
 pub fn banner_variants_for(url: &str) -> ImageVariants {
     ImageVariants {
         low: low_banner_url(url),
+        medium: medium_banner_url(url),
         high: high_quality_url(url),
     }
 }
@@ -94,220 +119,222 @@ fn host_is(host: &str, suffix: &str) -> bool {
             && host.as_bytes()[host.len() - suffix.len() - 1] == b'.')
 }
 
-fn transform_high(url: &str) -> String {
+fn transform_tier(url: &str, tier: Tier, banner: bool) -> String {
     let Some(host) = host_of(url) else {
         return url.to_string();
     };
 
-    // Deezer CDN: upgrade 56/120/250/500 to 1000x1000.
+    // Deezer CDN: 250x250 (low) / 500x500 (medium) / 1000x1000 (high).
     if host_is(host, "dzcdn.net") || host_is(host, "deezer.com") {
+        let target = match tier {
+            Tier::Low => "250x250",
+            Tier::Medium => "500x500",
+            Tier::High => "1000x1000",
+        };
         let mut u = url.to_string();
-        for small in ["/56x56-", "/120x120-", "/250x250-", "/500x500-"] {
-            if u.contains(small) {
-                u = u.replace(small, "/1000x1000-");
+        for dim in ["56x56", "120x120", "250x250", "500x500", "1000x1000"] {
+            if dim == target {
+                continue;
+            }
+            let dash = format!("/{dim}-");
+            if u.contains(&dash) {
+                u = u.replace(&dash, &format!("/{target}-"));
                 break;
             }
-        }
-        for small in ["/56x56.jpg", "/120x120.jpg", "/250x250.jpg", "/500x500.jpg"] {
-            if u.contains(small) {
-                u = u.replace(small, "/1000x1000.jpg");
+            let jpg = format!("/{dim}.jpg");
+            if u.contains(&jpg) {
+                u = u.replace(&jpg, &format!("/{target}.jpg"));
                 break;
             }
         }
         return u;
     }
 
-    // Spotify CDN: upgrade album/artist hash prefixes to 640x640.
+    // Spotify CDN:
+    // - Albums: 300px (low/medium `00001e02`) / 640px (high `0000b273`).
+    // - Artists: 160px (low `0000f178`) / 320px (medium `00005174`) / 640px (high `0000e5eb`).
     if host_is(host, "scdn.co") {
-        let mut u = url.to_string();
-        for small in ["ab67616d00001e02", "ab67616d00004851"] {
-            if u.contains(small) {
-                u = u.replace(small, "ab67616d0000b273");
-                return u;
+        let album_target = match tier {
+            Tier::Low | Tier::Medium => "ab67616d00001e02",
+            Tier::High => "ab67616d0000b273",
+        };
+        for code in ["ab67616d00004851", "ab67616d00001e02", "ab67616d0000b273"] {
+            if url.contains(code) {
+                return if code == album_target {
+                    url.to_string()
+                } else {
+                    url.replace(code, album_target)
+                };
             }
         }
-        for small in ["ab6761610000f178", "ab67616100005174"] {
-            if u.contains(small) {
-                u = u.replace(small, "ab6761610000e5eb");
-                return u;
+        let artist_target = match tier {
+            Tier::Low => "ab6761610000f178",
+            Tier::Medium => "ab67616100005174",
+            Tier::High => "ab6761610000e5eb",
+        };
+        for code in ["ab6761610000f178", "ab67616100005174", "ab6761610000e5eb"] {
+            if url.contains(code) {
+                return if code == artist_target {
+                    url.to_string()
+                } else {
+                    url.replace(code, artist_target)
+                };
             }
         }
-        return u;
+        return url.to_string();
     }
 
     // Google / YouTube avatars & banners (yt3.ggpht.com, lh3.googleusercontent.com, ...).
     if host_is(host, "ggpht.com") || host_is(host, "googleusercontent.com") {
-        return rewrite_google_size(url, true, false);
+        return rewrite_google_size(url, tier, banner);
     }
 
-    // YouTube video thumbnails: upgrade mqdefault/default to hqdefault (always exists).
+    // YouTube video thumbnails: mqdefault (low) / hqdefault (medium & high).
     if host_is(host, "ytimg.com") || host_is(host, "youtube.com") {
         let mut u = url.to_string();
-        for small in ["/mqdefault.", "/default."] {
-            if u.contains(small) {
-                u = u.replace(small, "/hqdefault.");
-                break;
+        match tier {
+            Tier::Low => {
+                for big in ["maxresdefault", "sddefault", "hqdefault"] {
+                    if u.contains(big) {
+                        u = u.replace(big, "mqdefault");
+                        break;
+                    }
+                }
+            }
+            Tier::Medium | Tier::High => {
+                for small in ["/mqdefault.", "/default."] {
+                    if u.contains(small) {
+                        u = u.replace(small, "/hqdefault.");
+                        break;
+                    }
+                }
             }
         }
         return u;
     }
 
-    // SoundCloud CDN: upgrade -large / -t200x200 / -t300x300 to -t500x500.
+    // SoundCloud CDN: -t200x200 (low) / -t300x300 (medium) / -t500x500 (high).
     if host_is(host, "sndcdn.com") {
+        let target = match tier {
+            Tier::Low => "-t200x200.",
+            Tier::Medium => "-t300x300.",
+            Tier::High => "-t500x500.",
+        };
         let mut u = url.to_string();
-        for small in ["-large.", "-t200x200.", "-t300x300.", "-badge.", "-small.", "-tiny."] {
-            if u.contains(small) {
-                u = u.replace(small, "-t500x500.");
+        for tok in [
+            "-t500x500.",
+            "-original.",
+            "-t300x300.",
+            "-t200x200.",
+            "-large.",
+            "-badge.",
+            "-small.",
+            "-tiny.",
+        ] {
+            if u.contains(tok) {
+                if tok != target {
+                    u = u.replace(tok, target);
+                }
                 break;
             }
         }
         return u;
     }
 
-    // Apple / iTunes CDN: upgrade <W>x<H>bb to 1000x1000bb.
+    // Apple / iTunes CDN: 200x200bb (low) / 500x500bb (medium) / 1000x1000bb (high).
     if host_is(host, "mzstatic.com") {
-        return rewrite_mzstatic(url, 1000, true);
+        return match tier {
+            Tier::Low => rewrite_mzstatic(url, 200, SizeMode::Cap),
+            Tier::Medium => rewrite_mzstatic(url, 500, SizeMode::Set),
+            Tier::High => rewrite_mzstatic(url, 1000, SizeMode::Floor),
+        };
     }
 
-    // Cover Art Archive: upgrade /front-250 to /front.
+    // Cover Art Archive: /front-250 (low) / /front-500 (medium) / /front (high).
     if host_is(host, "coverartarchive.org") {
-        if let Some(base) = url.strip_suffix("/front-250") {
-            return format!("{base}/front");
+        let base = url
+            .strip_suffix("/front-1200")
+            .or_else(|| url.strip_suffix("/front-500"))
+            .or_else(|| url.strip_suffix("/front-250"))
+            .or_else(|| url.strip_suffix("/front"));
+        if let Some(base) = base {
+            return match tier {
+                Tier::Low => format!("{base}/front-250"),
+                Tier::Medium => format!("{base}/front-500"),
+                Tier::High => format!("{base}/front"),
+            };
         }
         return url.to_string();
     }
 
-    // Jamendo: upgrade width=<small> to width=600.
+    // Jamendo: width=200 (low) / width=400 (medium) / width=600 (high).
     if host_is(host, "jamendo.com") {
-        return rewrite_query_int(url, "width", 600, true);
+        return match tier {
+            Tier::Low => rewrite_query_int(url, "width", 200, SizeMode::Cap),
+            Tier::Medium => rewrite_query_int(url, "width", 400, SizeMode::Set),
+            Tier::High => rewrite_query_int(url, "width", 600, SizeMode::Floor),
+        };
+    }
+
+    // Wikimedia Commons thumbnails: cap thumb width for low/medium.
+    if host_is(host, "wikimedia.org") && url.contains("/thumb/") {
+        return match tier {
+            Tier::Low => rewrite_wikimedia_thumb(url, if banner { 480 } else { 240 }),
+            Tier::Medium => rewrite_wikimedia_thumb(url, if banner { 960 } else { 512 }),
+            Tier::High => url.to_string(),
+        };
     }
 
     // Audius (distributed content nodes, matched by filename suffix).
-    let mut u = url.to_string();
-    for small in ["/150x150.jpg", "/480x480.jpg"] {
-        if u.ends_with(small) {
-            u = format!("{}/1000x1000.jpg", &u[..u.len() - small.len()]);
-            return u;
+    let square_target = match tier {
+        Tier::Low => "/150x150.jpg",
+        Tier::Medium => "/480x480.jpg",
+        Tier::High => "/1000x1000.jpg",
+    };
+    for suffix in ["/150x150.jpg", "/480x480.jpg", "/1000x1000.jpg"] {
+        if url.ends_with(suffix) {
+            return if suffix == square_target {
+                url.to_string()
+            } else {
+                format!("{}{square_target}", &url[..url.len() - suffix.len()])
+            };
         }
     }
-    if u.ends_with("/640x.jpg") {
-        u = format!("{}/2000x.jpg", &u[..u.len() - "/640x.jpg".len()]);
-        return u;
+    let banner_target = match tier {
+        Tier::Low | Tier::Medium => "/640x.jpg",
+        Tier::High => "/2000x.jpg",
+    };
+    for suffix in ["/640x.jpg", "/2000x.jpg"] {
+        if url.ends_with(suffix) {
+            return if suffix == banner_target {
+                url.to_string()
+            } else {
+                format!("{}{banner_target}", &url[..url.len() - suffix.len()])
+            };
+        }
     }
-    u
+    url.to_string()
 }
 
-fn transform_low(url: &str, banner: bool) -> String {
-    let Some(host) = host_of(url) else {
-        return url.to_string();
-    };
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum SizeMode {
+    Cap,
+    Set,
+    Floor,
+}
 
-    // Deezer CDN: 250x250.
-    if host_is(host, "dzcdn.net") || host_is(host, "deezer.com") {
-        let mut u = url.to_string();
-        for big in ["/1000x1000-", "/500x500-"] {
-            if u.contains(big) {
-                u = u.replace(big, "/250x250-");
-                break;
-            }
-        }
-        for big in ["/1000x1000.jpg", "/500x500.jpg"] {
-            if u.contains(big) {
-                u = u.replace(big, "/250x250.jpg");
-                break;
-            }
-        }
-        return u;
-    }
-
-    // Spotify CDN: 300x300 for covers, 160x160 for artist portraits.
-    if host_is(host, "scdn.co") {
-        if url.contains("ab67616d0000b273") {
-            return url.replace("ab67616d0000b273", "ab67616d00001e02");
-        }
-        for big in ["ab6761610000e5eb", "ab67616100005174"] {
-            if url.contains(big) {
-                return url.replace(big, "ab6761610000f178");
-            }
-        }
-        return url.to_string();
-    }
-
-    // Google / YouTube avatars & banners.
-    if host_is(host, "ggpht.com") || host_is(host, "googleusercontent.com") {
-        return rewrite_google_size(url, false, banner);
-    }
-
-    // YouTube video thumbnails: mqdefault (320x180).
-    if host_is(host, "ytimg.com") || host_is(host, "youtube.com") {
-        let mut u = url.to_string();
-        for big in ["maxresdefault", "sddefault", "hqdefault"] {
-            if u.contains(big) {
-                u = u.replace(big, "mqdefault");
-                break;
-            }
-        }
-        return u;
-    }
-
-    // SoundCloud CDN: -t200x200.
-    if host_is(host, "sndcdn.com") {
-        let mut u = url.to_string();
-        for big in ["-t500x500.", "-original.", "-t300x300."] {
-            if u.contains(big) {
-                u = u.replace(big, "-t200x200.");
-                break;
-            }
-        }
-        return u;
-    }
-
-    // Apple / iTunes CDN: 200x200bb.
-    if host_is(host, "mzstatic.com") {
-        return rewrite_mzstatic(url, 200, false);
-    }
-
-    // Cover Art Archive: /front-250.
-    if host_is(host, "coverartarchive.org") {
-        if url.ends_with("/front") {
-            return format!("{url}-250");
-        }
-        for big in ["/front-1200", "/front-500"] {
-            if let Some(base) = url.strip_suffix(big) {
-                return format!("{base}/front-250");
-            }
-        }
-        return url.to_string();
-    }
-
-    // Jamendo: width=200.
-    if host_is(host, "jamendo.com") {
-        return rewrite_query_int(url, "width", 200, false);
-    }
-
-    // Wikimedia Commons thumbnails: cap thumb width.
-    if host_is(host, "wikimedia.org") && url.contains("/thumb/") {
-        let target = if banner { 480 } else { 240 };
-        return rewrite_wikimedia_thumb(url, target);
-    }
-
-    // Audius covers / banners.
-    let mut u = url.to_string();
-    for big in ["/1000x1000.jpg", "/480x480.jpg"] {
-        if u.ends_with(big) {
-            u = format!("{}/150x150.jpg", &u[..u.len() - big.len()]);
-            return u;
+impl SizeMode {
+    fn apply(self, cur: u32, target: u32) -> u32 {
+        match self {
+            Self::Cap => cur.min(target),
+            Self::Set => target,
+            Self::Floor => cur.max(target),
         }
     }
-    if u.ends_with("/2000x.jpg") {
-        u = format!("{}/640x.jpg", &u[..u.len() - "/2000x.jpg".len()]);
-        return u;
-    }
-    u
 }
 
 /// Rewrites `=s<N>`, `=w<W>-h<H>`, or `=w<W>` trailing parameters on Google image URLs.
-fn rewrite_google_size(url: &str, high: bool, banner: bool) -> String {
+fn rewrite_google_size(url: &str, tier: Tier, banner: bool) -> String {
     let (base_no_q, query) = match url.split_once('?') {
         Some((a, b)) => (a, Some(b)),
         None => (url, None),
@@ -322,7 +349,6 @@ fn rewrite_google_size(url: &str, high: bool, banner: bool) -> String {
     let mut parts: Vec<String> = params.split('-').map(str::to_string).collect();
     let mut modified = false;
 
-    // Check for paired w<N>-h<N> (square YouTube Music thumbnails).
     let mut w_idx = None;
     let mut h_idx = None;
     let mut s_idx = None;
@@ -338,7 +364,11 @@ fn rewrite_google_size(url: &str, high: bool, banner: bool) -> String {
 
     if let Some(si) = s_idx {
         if let Ok(cur) = parts[si][1..].parse::<u32>() {
-            let target = if high { cur.max(900) } else { cur.min(176) };
+            let target = match tier {
+                Tier::Low => cur.min(176),
+                Tier::Medium => 480,
+                Tier::High => cur.max(900),
+            };
             if target != cur {
                 parts[si] = format!("s{target}");
                 modified = true;
@@ -347,7 +377,11 @@ fn rewrite_google_size(url: &str, high: bool, banner: bool) -> String {
     } else if let (Some(wi), Some(hi)) = (w_idx, h_idx) {
         if let (Ok(w), Ok(h)) = (parts[wi][1..].parse::<u32>(), parts[hi][1..].parse::<u32>()) {
             if w == h {
-                let target = if high { w.max(1000) } else { w.min(226) };
+                let target = match tier {
+                    Tier::Low => w.min(226),
+                    Tier::Medium => 544,
+                    Tier::High => w.max(1000),
+                };
                 if target != w {
                     parts[wi] = format!("w{target}");
                     parts[hi] = format!("h{target}");
@@ -357,12 +391,10 @@ fn rewrite_google_size(url: &str, high: bool, banner: bool) -> String {
         }
     } else if let Some(wi) = w_idx {
         if let Ok(cur) = parts[wi][1..].parse::<u32>() {
-            let target = if high {
-                cur.max(2560)
-            } else if banner {
-                cur.min(480)
-            } else {
-                cur.min(240)
+            let target = match tier {
+                Tier::Low => if banner { cur.min(480) } else { cur.min(240) },
+                Tier::Medium => if banner { 1060 } else { 544 },
+                Tier::High => cur.max(2560),
             };
             if target != cur {
                 parts[wi] = format!("w{target}");
@@ -383,7 +415,7 @@ fn rewrite_google_size(url: &str, high: bool, banner: bool) -> String {
 }
 
 /// Rewrites `/<W>x<H>bb.<ext>` in Apple/iTunes `mzstatic.com` URLs.
-fn rewrite_mzstatic(url: &str, target: u32, only_upgrade: bool) -> String {
+fn rewrite_mzstatic(url: &str, target: u32, mode: SizeMode) -> String {
     let Some(slash) = url.rfind('/') else {
         return url.to_string();
     };
@@ -400,7 +432,7 @@ fn rewrite_mzstatic(url: &str, target: u32, only_upgrade: bool) -> String {
     if w != h {
         return url.to_string();
     }
-    let next = if only_upgrade { w.max(target) } else { w.min(target) };
+    let next = mode.apply(w, target);
     if next == w {
         return url.to_string();
     }
@@ -426,7 +458,7 @@ fn rewrite_wikimedia_thumb(url: &str, max_px: u32) -> String {
 }
 
 /// Rewrites an integer query parameter like `width=200`.
-fn rewrite_query_int(url: &str, key: &str, target: u32, only_upgrade: bool) -> String {
+fn rewrite_query_int(url: &str, key: &str, target: u32, mode: SizeMode) -> String {
     let Some((base, query)) = url.split_once('?') else {
         return url.to_string();
     };
@@ -437,7 +469,7 @@ fn rewrite_query_int(url: &str, key: &str, target: u32, only_upgrade: bool) -> S
         .map(|p| {
             if let Some(val) = p.strip_prefix(&prefix) {
                 if let Ok(cur) = val.parse::<u32>() {
-                    let next = if only_upgrade { cur.max(target) } else { cur.min(target) };
+                    let next = mode.apply(cur, target);
                     if next != cur {
                         changed = true;
                         return format!("{prefix}{next}");
@@ -505,79 +537,118 @@ mod tests {
     use super::*;
 
     #[test]
-    fn deezer_low_and_high_variants() {
+    fn deezer_three_tier_variants() {
         let u = "https://e-cdns-images.dzcdn.net/images/cover/abc/500x500-000000-80-0-0.jpg";
+        let v = variants_for(u);
         assert_eq!(
-            high_quality_url(u),
-            "https://e-cdns-images.dzcdn.net/images/cover/abc/1000x1000-000000-80-0-0.jpg"
-        );
-        assert_eq!(
-            low_quality_url(u),
+            v.low,
             "https://e-cdns-images.dzcdn.net/images/cover/abc/250x250-000000-80-0-0.jpg"
         );
-        let plain = "https://cdn-images.dzcdn.net/images/artist/abc/500x500.jpg";
-        assert_eq!(high_quality_url(plain), "https://cdn-images.dzcdn.net/images/artist/abc/1000x1000.jpg");
+        assert_eq!(
+            v.medium,
+            "https://e-cdns-images.dzcdn.net/images/cover/abc/500x500-000000-80-0-0.jpg"
+        );
+        assert_eq!(
+            v.high,
+            "https://e-cdns-images.dzcdn.net/images/cover/abc/1000x1000-000000-80-0-0.jpg"
+        );
+        let plain = "https://cdn-images.dzcdn.net/images/artist/abc/1000x1000.jpg";
         assert_eq!(low_quality_url(plain), "https://cdn-images.dzcdn.net/images/artist/abc/250x250.jpg");
+        assert_eq!(medium_quality_url(plain), "https://cdn-images.dzcdn.net/images/artist/abc/500x500.jpg");
+        assert_eq!(high_quality_url(plain), plain);
     }
 
     #[test]
-    fn spotify_album_and_artist_variants() {
+    fn spotify_album_and_artist_three_tiers() {
         let album = "https://i.scdn.co/image/ab67616d00001e02deadbeef";
         assert_eq!(high_quality_url(album), "https://i.scdn.co/image/ab67616d0000b273deadbeef");
+        assert_eq!(medium_quality_url("https://i.scdn.co/image/ab67616d0000b273deadbeef"), album);
         assert_eq!(low_quality_url("https://i.scdn.co/image/ab67616d0000b273deadbeef"), album);
 
         let artist = "https://i.scdn.co/image/ab6761610000f178deadbeef";
-        assert_eq!(high_quality_url(artist), "https://i.scdn.co/image/ab6761610000e5ebdeadbeef");
         assert_eq!(low_quality_url("https://i.scdn.co/image/ab6761610000e5ebdeadbeef"), artist);
+        assert_eq!(
+            medium_quality_url("https://i.scdn.co/image/ab6761610000e5ebdeadbeef"),
+            "https://i.scdn.co/image/ab67616100005174deadbeef"
+        );
+        assert_eq!(high_quality_url(artist), "https://i.scdn.co/image/ab6761610000e5ebdeadbeef");
     }
 
     #[test]
-    fn google_youtube_avatars_and_banners() {
+    fn google_youtube_avatars_and_banners_three_tiers() {
         let av = "https://yt3.ggpht.com/abc=s176-c-k-c0x00ffffff-no-rj";
-        assert_eq!(high_quality_url(av), "https://yt3.ggpht.com/abc=s900-c-k-c0x00ffffff-no-rj");
         assert_eq!(low_quality_url("https://yt3.ggpht.com/abc=s900-c-k-c0x00ffffff-no-rj"), av);
+        assert_eq!(
+            medium_quality_url("https://yt3.ggpht.com/abc=s900-c-k-c0x00ffffff-no-rj"),
+            "https://yt3.ggpht.com/abc=s480-c-k-c0x00ffffff-no-rj"
+        );
+        assert_eq!(high_quality_url(av), "https://yt3.ggpht.com/abc=s900-c-k-c0x00ffffff-no-rj");
 
-        let ban = "https://yt3.ggpht.com/ban=w1060-fcrop64=1,0000-no-rj";
-        assert_eq!(high_quality_url(ban), "https://yt3.ggpht.com/ban=w2560-fcrop64=1,0000-no-rj");
-        assert_eq!(low_banner_url(ban), "https://yt3.ggpht.com/ban=w480-fcrop64=1,0000-no-rj");
+        let ban = "https://yt3.ggpht.com/ban=w2560-fcrop64=1,0000-no-rj";
+        let bv = banner_variants_for(ban);
+        assert_eq!(bv.low, "https://yt3.ggpht.com/ban=w480-fcrop64=1,0000-no-rj");
+        assert_eq!(bv.medium, "https://yt3.ggpht.com/ban=w1060-fcrop64=1,0000-no-rj");
+        assert_eq!(bv.high, "https://yt3.ggpht.com/ban=w2560-fcrop64=1,0000-no-rj");
 
-        let ytm = "https://lh3.googleusercontent.com/xyz=w544-h544-l90-rj";
-        assert_eq!(high_quality_url(ytm), "https://lh3.googleusercontent.com/xyz=w1000-h1000-l90-rj");
+        let ytm = "https://lh3.googleusercontent.com/xyz=w1000-h1000-l90-rj";
         assert_eq!(low_quality_url(ytm), "https://lh3.googleusercontent.com/xyz=w226-h226-l90-rj");
+        assert_eq!(medium_quality_url(ytm), "https://lh3.googleusercontent.com/xyz=w544-h544-l90-rj");
+        assert_eq!(high_quality_url(ytm), ytm);
     }
 
     #[test]
     fn soundcloud_audius_itunes_caa_and_upstream_wrapper() {
         assert_eq!(
-            high_quality_url("https://i1.sndcdn.com/art-large.jpg"),
-            "https://i1.sndcdn.com/art-t500x500.jpg"
-        );
-        assert_eq!(
             low_quality_url("https://i1.sndcdn.com/art-t500x500.jpg"),
             "https://i1.sndcdn.com/art-t200x200.jpg"
         );
         assert_eq!(
-            high_quality_url("https://node.audius.co/content/abc/480x480.jpg"),
-            "https://node.audius.co/content/abc/1000x1000.jpg"
+            medium_quality_url("https://i1.sndcdn.com/art-t500x500.jpg"),
+            "https://i1.sndcdn.com/art-t300x300.jpg"
+        );
+        assert_eq!(
+            high_quality_url("https://i1.sndcdn.com/art-large.jpg"),
+            "https://i1.sndcdn.com/art-t500x500.jpg"
         );
         assert_eq!(
             low_quality_url("https://node.audius.co/content/abc/1000x1000.jpg"),
             "https://node.audius.co/content/abc/150x150.jpg"
         );
         assert_eq!(
-            high_quality_url("https://is1-ssl.mzstatic.com/image/thumb/x/100x100bb.jpg"),
-            "https://is1-ssl.mzstatic.com/image/thumb/x/1000x1000bb.jpg"
+            medium_quality_url("https://node.audius.co/content/abc/1000x1000.jpg"),
+            "https://node.audius.co/content/abc/480x480.jpg"
+        );
+        assert_eq!(
+            high_quality_url("https://node.audius.co/content/abc/150x150.jpg"),
+            "https://node.audius.co/content/abc/1000x1000.jpg"
         );
         assert_eq!(
             low_quality_url("https://is1-ssl.mzstatic.com/image/thumb/x/1000x1000bb.jpg"),
             "https://is1-ssl.mzstatic.com/image/thumb/x/200x200bb.jpg"
         );
         assert_eq!(
+            medium_quality_url("https://is1-ssl.mzstatic.com/image/thumb/x/1000x1000bb.jpg"),
+            "https://is1-ssl.mzstatic.com/image/thumb/x/500x500bb.jpg"
+        );
+        assert_eq!(
+            high_quality_url("https://is1-ssl.mzstatic.com/image/thumb/x/100x100bb.jpg"),
+            "https://is1-ssl.mzstatic.com/image/thumb/x/1000x1000bb.jpg"
+        );
+        assert_eq!(
             low_quality_url("https://coverartarchive.org/release/123/front"),
             "https://coverartarchive.org/release/123/front-250"
         );
+        assert_eq!(
+            medium_quality_url("https://coverartarchive.org/release/123/front"),
+            "https://coverartarchive.org/release/123/front-500"
+        );
+        assert_eq!(
+            high_quality_url("https://coverartarchive.org/release/123/front-250"),
+            "https://coverartarchive.org/release/123/front"
+        );
         let proxied = "https://glyph.my/v1/upstream?url=https%3A%2F%2Fe-cdns-images.dzcdn.net%2Fimages%2Fcover%2Fx%2F500x500-000000-80-0-0.jpg";
-        assert!(high_quality_url(proxied).contains("1000x1000"));
         assert!(low_quality_url(proxied).contains("250x250"));
+        assert!(medium_quality_url(proxied).contains("500x500"));
+        assert!(high_quality_url(proxied).contains("1000x1000"));
     }
 }

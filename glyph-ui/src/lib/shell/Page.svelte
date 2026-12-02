@@ -37,7 +37,7 @@ ${e.stack ?? ""}`.trim() : String(e); }
 
 {#snippet broken(e: unknown, reset: () => void)}
   <div class="broken">
-    <ErrorCard compact title={t("error.page.title")} body={t("error.page.body")} detail={errText(e)} onretry={reset} onback={app.history.length ? () => app.back() : undefined} />
+    <ErrorCard compact title={t("error.page.title")} body={t("error.page.body")} detail={errText(e)} code="GX-WEB-004" onretry={reset} onback={app.history.length ? () => app.back() : undefined} />
   </div>
 {/snippet}
 

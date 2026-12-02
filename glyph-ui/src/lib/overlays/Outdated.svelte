@@ -10,10 +10,13 @@
   import { cubicOut } from "svelte/easing";
   import Button from "../components/Button.svelte";
   import Icon from "../components/Icon.svelte";
+  import ErrorCode from "../components/ErrorCode.svelte";
   import { app } from "../state.svelte";
   import { backend } from "../api/backend";
   import { t, tf } from "../i18n.svelte";
   import { errText } from "../settings/util";
+  import { ERROR_CODES, extractErrorCode, stripErrorCode } from "../errors";
+  import { recentErrors } from "../recent-errors.svelte";
   import type { UpdateState } from "../settings/types";
 
   const DOWNLOAD_URL = "https://glyph.my/download";
@@ -69,8 +72,15 @@
       return tf("update.downloading", { p: n > 0 ? Math.floor((d * 100) / n) : 0 });
     }
     if (installed) return t(android ? "update.android_confirm" : "update.installed");
-    if (error) return tf("update.error", { e: error });
+    if (error) return tf("update.error", { e: stripErrorCode(error) });
     return null;
+  });
+  const errCode = $derived(error ? (extractErrorCode(error) ?? ERROR_CODES.GX_UPD_001) : null);
+  $effect(() => {
+    recentErrors.record(ERROR_CODES.GX_UPD_002, t("outdated.title"));
+  });
+  $effect(() => {
+    if (error && errCode) recentErrors.record(errCode, stripErrorCode(error));
   });
 </script>
 
@@ -78,8 +88,8 @@
   <div class="panel" transition:scale|global={{ start: 0.97, duration: 180, easing: cubicOut }} role="alertdialog" aria-modal="true" aria-labelledby="outdated-title" tabindex="-1">
     <span class="ic"><Icon name="arrow-down-to-line" size={22} /></span>
     <div class="tt" id="outdated-title">{t("outdated.title")}</div>
-    <div class="body">{o.min ? tf("outdated.body", { min: o.min, current: o.current }) : tf("outdated.body_any", { current: o.current })}</div>
-    {#if line}<div class="line" class:err={!!error} class:ok={installed}>{line}</div>{/if}
+    <div class="body">{o.min ? tf("outdated.body", { min: o.min, current: o.current }) : tf("outdated.body_any", { current: o.current })} <ErrorCode code={ERROR_CODES.GX_UPD_002} compact /></div>
+    {#if line}<div class="line" class:err={!!error} class:ok={installed}>{line}{#if errCode} <ErrorCode code={errCode} compact />{/if}</div>{/if}
     <div class="foot">
       {#if page}<Button onclick={openPage}>{t("outdated.download")}</Button>{/if}
       <span class="flex1"></span>

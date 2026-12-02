@@ -470,9 +470,35 @@ impl Core {
         }
     }
 
+    /// Emits a toast event and automatically attaches a `GX-AREA-NNN` code when
+    /// the toast represents an error or problem.
+    pub fn emit_toast(&self, key: &str, vars: Option<Value>, sub: Option<&str>, kind: &str) {
+        let detail = vars
+            .as_ref()
+            .and_then(|v| v.get("e").or_else(|| v.get("detail")).and_then(|s| s.as_str()))
+            .or(sub);
+        let code = toast_code_for(key, detail);
+        let mut obj = serde_json::Map::new();
+        obj.insert("key".into(), json!(key));
+        obj.insert("text".into(), json!(key));
+        obj.insert("kind".into(), json!(kind));
+        if let Some(v) = vars {
+            if !v.is_null() {
+                obj.insert("vars".into(), v);
+            }
+        }
+        if let Some(s) = sub {
+            obj.insert("sub".into(), json!(s));
+        }
+        if let Some(c) = code {
+            obj.insert("code".into(), json!(c));
+        }
+        self.emit("toast", Value::Object(obj));
+    }
+
     /// A short message; `key` is an i18n key the UI translates.
     pub fn toast_key(&self, key: &str, kind: &str) {
-        self.emit("toast", json!({ "key": key, "text": key, "kind": kind }));
+        self.emit_toast(key, None, None, kind);
     }
 
     /// What plays: the network device's or the jam host's state when one
@@ -781,12 +807,12 @@ impl Core {
 
     /// A toast with values in it.
     pub fn toast_vars(&self, key: &str, vars: Value, kind: &str) {
-        self.emit("toast", json!({ "key": key, "text": key, "vars": vars, "kind": kind }));
+        self.emit_toast(key, Some(vars), None, kind);
     }
 
     /// A toast "Title · sub" (sub is shown as it is).
     pub fn toast_sub(&self, key: &str, sub: &str, kind: &str) {
-        self.emit("toast", json!({ "key": key, "text": key, "sub": sub, "kind": kind }));
+        self.emit_toast(key, None, Some(sub), kind);
     }
 
     // ---- playback (src/app/playback.rs) ----
@@ -1292,14 +1318,16 @@ impl Core {
             return;
         }
         let ended = self.player_state().is_some_and(|s| s.status == glyph_audio::Status::Ended);
+        let err_code = glyph_core::errors::classify_message(&e, glyph_errors::codes::GX_PLAY_012);
+        let tagged = glyph_errors::append_code(&e, err_code);
         if output_error(&e) || self.player_idle() || ended {
             let mut st = self.st();
-            st.error = Some(e.clone());
+            st.error = Some(tagged.clone());
             if ended {
                 st.player_stale = true;
             }
         }
-        self.toast_vars("toast.player_error", json!({ "e": e }), "info");
+        self.toast_vars("toast.player_error", json!({ "e": tagged }), "info");
         self.emit_player();
     }
 
@@ -2635,7 +2663,7 @@ impl Core {
             Kind::DailyLimit => ("toast.server_out.limit", "toast.server_out.local"),
             Kind::NoInternet => ("toast.no_internet", "toast.no_internet.sub"),
         };
-        self.emit("toast", json!({ "key": key, "text": key, "sub": crate::i18n::tr(self, sub), "kind": "info" }));
+        self.emit_toast(key, None, Some(&crate::i18n::tr(self, sub)), "info");
     }
 
     fn can_persist_playback(&self) -> bool {
@@ -2907,6 +2935,81 @@ fn resolve_error(e: &str) -> (&'static str, Value) {
     } else {
         ("toast.resolve_error", json!({ "e": e }))
     }
+}
+
+/// Maps an error toast i18n key + optional error detail to a canonical `GX-*` code.
+/// If `detail` already carries a `GX-*` code (such as from a `ServerError`), that code wins.
+fn toast_code_for(key: &str, detail: Option<&str>) -> Option<String> {
+    use glyph_errors::codes;
+    if let Some(d) = detail {
+        if let Some(found) = glyph_errors::extract_code(d) {
+            return Some(found);
+        }
+    }
+    let fallback: &'static str = match key {
+        "toast.player_error" => codes::GX_PLAY_012,
+        "toast.player_not_ready" => codes::GX_PLAY_008,
+        "toast.skipped" => codes::GX_PLAY_013,
+        "toast.explicit_blocked" => codes::GX_PLAY_014,
+        "offline.unavailable" => codes::GX_PLAY_015,
+        "toast.queue_end" => codes::GX_PLAY_023,
+        "toast.no_source" => codes::GX_SRC_001,
+        "toast.not_on_youtube" => codes::GX_SRC_002,
+        "toast.youtube_failed" => codes::GX_SRC_003,
+        "toast.resolve_error" => codes::GX_SRC_004,
+        "toast.radio_error" => codes::GX_SRC_014,
+        "toast.radio_empty" => codes::GX_SRC_015,
+        "toast.voice_not_found" => codes::GX_SRC_020,
+        "toast.playlist_limit" => codes::GX_LIB_003,
+        "toast.cover_error" => codes::GX_LIB_007,
+        "toast.share_link_failed" => codes::GX_LIB_008,
+        "toast.share_empty" => codes::GX_LIB_009,
+        "status.library_offline" => codes::GX_LIB_011,
+        "import.busy" => codes::GX_IMP_006,
+        "import.empty" => codes::GX_IMP_007,
+        "import.failed" | "toast.import_error" | "toast.import_failed" => codes::GX_IMP_004,
+        "toast.import_none" => codes::GX_IMP_011,
+        "share_in.failed" => codes::GX_IMP_013,
+        "migrate.error.resume" | "migrate.error.busy" | "migrate.error.choose" | "migrate.error.pick" => codes::GX_IMP_014,
+        "privacy.event.bad_salt" => codes::GX_SYNC_008,
+        "jam.err.ended" => codes::GX_JAM_003,
+        "jam.err.full" => codes::GX_JAM_004,
+        "jam.err.removed" => codes::GX_JAM_005,
+        "jam.err.denied" => codes::GX_JAM_006,
+        "jam.err.own" => codes::GX_JAM_008,
+        "jam.err.server" => codes::GX_JAM_002,
+        "jam.not_allowed" => codes::GX_JAM_014,
+        "jam.sign_in" => codes::GX_AUTH_001,
+        "toast.device_unsupported" => codes::GX_DEV_005,
+        "toast.device_failed" => codes::GX_DEV_006,
+        "toast.mpd_unsupported" => codes::GX_DEV_011,
+        "toast.dl_failed" => codes::GX_DL_001,
+        "offline.download_online" => codes::GX_DL_002,
+        "toast.dl_unready" => codes::GX_DL_003,
+        "toast.dl_already" => codes::GX_DL_004,
+        "toast.dl_none" | "toast.dl_unavailable" => codes::GX_DL_005,
+        "toast.dl_dir_busy" => codes::GX_DL_009,
+        "toast.dl_dir_failed" => codes::GX_DL_010,
+        "toast.dl_broken_retry" | "toast.dl_broken_removed" => codes::GX_DL_011,
+        "plugins.err.offline" => codes::GX_PLG_001,
+        "plugins.stopped_toast" => codes::GX_PLG_007,
+        "plugins.setup.save_failed" => codes::GX_PLG_012,
+        "plugins.pin_icon.failed" => codes::GX_PLG_013,
+        "toast.no_internet" => codes::GX_NET_001,
+        "toast.server_out.offline" | "status.backend_offline" => codes::GX_NET_002,
+        "status.incompatible" => codes::GX_NET_006,
+        "toast.server_out.limit" => codes::GX_NET_007,
+        "toast.config_error" => codes::GX_CFG_002,
+        "toast.eq_no_code" => codes::GX_CFG_004,
+        "toast.no_link" => codes::GX_CFG_007,
+        "open.file_unreadable" => codes::GX_FS_004,
+        _ if key.starts_with("privacy.event.") => codes::GX_SYNC_007,
+        _ => return None,
+    };
+    if let Some(d) = detail {
+        return Some(glyph_core::errors::classify_message(d, fallback).to_string());
+    }
+    Some(fallback.to_string())
 }
 
 

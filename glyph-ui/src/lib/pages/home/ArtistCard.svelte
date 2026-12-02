@@ -8,24 +8,26 @@
   import Skeleton from "../../components/Skeleton.svelte";
   import ProgressiveImg from "../../components/ProgressiveImg.svelte";
   import ArtistName from "../lists/ArtistName.svelte";
+  import { artistTrack } from "../lists/actions";
   import { app } from "../../state.svelte";
   import { t } from "../../i18n.svelte";
   import type { Track } from "../../api/types";
   let { name, track = null }: { name: string; track?: Track | null } = $props();
   const dataSaver = $derived(Boolean(app.config?.storage?.data_saver));
   const pair = $derived(app.artistPhotoPair(name));
-  const hasPhoto = $derived(Boolean(pair.low || pair.high));
+  const hasPhoto = $derived(Boolean(pair.low || pair.medium || pair.high));
   const loading = $derived(!hasPhoto && app.artistPhotoLoading(name));
+  const fallbackTrack = $derived(hasPhoto || loading ? null : (track ?? artistTrack(name)));
   function menu(e: MouseEvent) { e.preventDefault(); e.stopPropagation(); app.openCtx({ x: e.clientX, y: e.clientY, track: null, artist: name }); }
 </script>
 
 <div class="card" onclick={() => app.openArtistPage(name)} oncontextmenu={menu} onkeydown={(e) => e.key === "Enter" && app.openArtistPage(name)} role="button" tabindex="-1">
   {#if hasPhoto}
-    <ProgressiveImg class="hac-pic" low={pair.low} high={pair.high} {dataSaver} onerror={(u) => app.dropArtistPhoto(name, u)} />
+    <ProgressiveImg class="hac-pic" low={pair.low} medium={pair.medium} high={pair.high} {dataSaver} onerror={(u) => app.dropArtistPhoto(name, u)} />
   {:else if loading}
     <Skeleton w={176} h={176} radius={88} id="hac-{name.toLowerCase()}" />
-  {:else if track}
-    <Cover {track} size={176} radius={88} />
+  {:else if fallbackTrack}
+    <Cover track={fallbackTrack} size={176} radius={88} />
   {:else}
     <div class="ph"><Icon name="user-round" size={56} color="rgba(255,255,255,.55)" /></div>
   {/if}

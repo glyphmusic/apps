@@ -2173,6 +2173,7 @@
 "library.sort.name" = "A–Z"
 "library.sort.songs" = "En çok şarkı"
 "queue.save_playlist" = "Sırayı çalma listesi olarak kaydet"
+"queue.clear" = "Sırayı temizle"
 "ctx.wrong_song" = "Doğru şarkı değil mi?"
 "wrong_song.title" = "Doğru şarkı değil mi?"
 "wrong_song.sub" = "30 saniyelik önizlemeyi dinle ve doğru sürümü seç. Seçimin senin için hemen indirilir."
@@ -2457,3 +2458,15 @@
 "plugins.sync.desc" = "Bu eklentiyi oturum açtığınız tüm cihazlarda kurulu ve güncel tutar. Yalnızca bu cihazda tutmak için kapatın."
 "plugins.local_only" = "yalnızca bu cihaz"
 "plugins.synced" = "eşitlendi"
+
+# Error codes & recent errors
+"error.help" = "Yardım"
+"error.code.copy" = "Hata kodunu kopyala"
+"error.code.copied" = "Kopyalandı"
+"about.recent_errors" = "Son hatalar"
+"about.recent_errors.desc" = "Yalnızca bu cihazda saklanır; hiçbir şey gönderilmez."
+"about.recent_errors.empty" = "Yakın zamanda hata yok."
+"about.recent_errors.clear" = "Temizle"
+"about.recent_errors.copy_all" = "Tümünü kopyala"
+"about.recent_errors.show" = "Göster"
+"about.recent_errors.hide" = "Gizle"

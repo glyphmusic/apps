@@ -8,6 +8,7 @@ import { netDown } from "../net.svelte";
 const MAX_COVER_CACHE = 800;
 const MAX_COVER_ACTIVE = 5;
 const MAX_COVER_LOW_ACTIVE = 6;
+const MAX_COVER_MED_ACTIVE = 4;
 const MAX_COVER_HIGH_ACTIVE = 4;
 /** Asked before the backend is up: tried again for this long instead of answering "no cover". */
 const OFFLINE_RETRY_MS = 30_000;
@@ -51,15 +52,19 @@ export class TauriBackend implements Backend {
   readonly kind = "tauri" as const;
   private covers = new Map<string, Promise<string | null>>();
   private coversLow = new Map<string, Promise<string | null>>();
+  private coversMed = new Map<string, Promise<string | null>>();
   private coversHigh = new Map<string, Promise<string | null>>();
   private coverQueue: CoverItem[] = [];
   private coverLowQueue: CoverItem[] = [];
+  private coverMedQueue: CoverItem[] = [];
   private coverHighQueue: CoverItem[] = [];
   private coverAsks = new Map<string, Promise<CoverAnswer>>();
   private coverLowAsks = new Map<string, Promise<CoverAnswer>>();
+  private coverMedAsks = new Map<string, Promise<CoverAnswer>>();
   private coverHighAsks = new Map<string, Promise<CoverAnswer>>();
   private coverActive = 0;
   private coverLowActive = 0;
+  private coverMedActive = 0;
   private coverHighActive = 0;
 
   snapshot(): Promise<Snapshot> {
@@ -226,27 +231,34 @@ export class TauriBackend implements Backend {
     item.resolve(a.url);
   }
 
-  /** Instant zero-network local cache check for low and high cover files. */
+  /** Instant zero-network local cache check for low, medium, and high cover files. */
   async coverLocalPair(t: Track): Promise<ImagePair> {
     try {
-      const res = await invoke<{ low?: string | null; high?: string | null }>("cover_local_pair", { track: t });
+      const res = await invoke<{ low?: string | null; medium?: string | null; high?: string | null }>("cover_local_pair", { track: t });
       const low = res?.low ? convertFileSrc(res.low) : null;
+      const medium = res?.medium ? convertFileSrc(res.medium) : null;
       const high = res?.high ? convertFileSrc(res.high) : null;
       const k = trackKey(t);
       if (low) this.rememberIn(this.coversLow, k, Promise.resolve(low));
+      if (medium) this.rememberIn(this.coversMed, k, Promise.resolve(medium));
       if (high) this.rememberIn(this.coversHigh, k, Promise.resolve(high));
-      return { low, high };
+      return { low, medium, high };
     } catch {
       const local = await invoke<string | null>("cover_local", { track: t })
         .then((p) => (p ? convertFileSrc(p) : null))
         .catch(() => null);
-      return { low: local, high: null };
+      return { low: local, medium: null, high: null };
     }
   }
 
-  /** Fast low-resolution cover (~256 px) for immediate display & Data Saver. */
+  /** Fast low-resolution cover (~200 px) for immediate display & Data Saver. */
   coverLow(t: Track, signal?: AbortSignal): Promise<string | null> {
     return this.coverTier(t, "low", signal);
+  }
+
+  /** Medium-resolution cover (~512 px); resolves to null under Data Saver. */
+  coverMedium(t: Track, signal?: AbortSignal): Promise<string | null> {
+    return this.coverTier(t, "medium", signal);
   }
 
   /** Full high-resolution cover (up to 1000 px); resolves to null under Data Saver. */
@@ -254,10 +266,44 @@ export class TauriBackend implements Backend {
     return this.coverTier(t, "high", signal);
   }
 
-  private coverTier(t: Track, tier: "low" | "high", signal?: AbortSignal): Promise<string | null> {
+  private tierState(tier: "low" | "medium" | "high") {
+    if (tier === "low") {
+      return {
+        limit: MAX_COVER_LOW_ACTIVE,
+        queue: this.coverLowQueue,
+        map: this.coversLow,
+        asks: this.coverLowAsks,
+        cmd: "cover_low_path",
+        getActive: () => this.coverLowActive,
+        bumpActive: (d: number) => { this.coverLowActive += d; },
+      };
+    }
+    if (tier === "medium") {
+      return {
+        limit: MAX_COVER_MED_ACTIVE,
+        queue: this.coverMedQueue,
+        map: this.coversMed,
+        asks: this.coverMedAsks,
+        cmd: "cover_medium_path",
+        getActive: () => this.coverMedActive,
+        bumpActive: (d: number) => { this.coverMedActive += d; },
+      };
+    }
+    return {
+      limit: MAX_COVER_HIGH_ACTIVE,
+      queue: this.coverHighQueue,
+      map: this.coversHigh,
+      asks: this.coverHighAsks,
+      cmd: "cover_high_path",
+      getActive: () => this.coverHighActive,
+      bumpActive: (d: number) => { this.coverHighActive += d; },
+    };
+  }
+
+  private coverTier(t: Track, tier: "low" | "medium" | "high", signal?: AbortSignal): Promise<string | null> {
     if (signal?.aborted) return Promise.resolve(null);
     const k = trackKey(t);
-    const map = tier === "low" ? this.coversLow : this.coversHigh;
+    const { map, queue } = this.tierState(tier);
     const cached = map.get(k);
     if (cached) {
       map.delete(k);
@@ -275,13 +321,8 @@ export class TauriBackend implements Backend {
         },
       };
       signal?.addEventListener("abort", () => item.resolve(null), { once: true });
-      if (tier === "low") {
-        this.coverLowQueue.push(item);
-        this.drainTier("low");
-      } else {
-        this.coverHighQueue.push(item);
-        this.drainTier("high");
-      }
+      queue.push(item);
+      this.drainTier(tier);
     });
   }
 
@@ -294,15 +335,9 @@ export class TauriBackend implements Backend {
     map.set(k, p);
   }
 
-  private drainTier(tier: "low" | "high") {
+  private drainTier(tier: "low" | "medium" | "high") {
     const isLow = tier === "low";
-    const limit = isLow ? MAX_COVER_LOW_ACTIVE : MAX_COVER_HIGH_ACTIVE;
-    const queue = isLow ? this.coverLowQueue : this.coverHighQueue;
-    const map = isLow ? this.coversLow : this.coversHigh;
-    const asks = isLow ? this.coverLowAsks : this.coverHighAsks;
-    const cmd = isLow ? "cover_low_path" : "cover_high_path";
-    const getActive = () => (isLow ? this.coverLowActive : this.coverHighActive);
-    const bumpActive = (d: number) => { if (isLow) this.coverLowActive += d; else this.coverHighActive += d; };
+    const { limit, queue, map, asks, cmd, getActive, bumpActive } = this.tierState(tier);
 
     while (getActive() < limit && queue.length > 0) {
       const item = queue.pop()!;
@@ -358,10 +393,10 @@ export class TauriBackend implements Backend {
     }
   }
 
-  private settleTier(tier: "low" | "high", item: CoverItem, a: CoverAnswer) {
+  private settleTier(tier: "low" | "medium" | "high", item: CoverItem, a: CoverAnswer) {
     if (item.done) return;
     const waited = performance.now() - item.since;
-    const queue = tier === "low" ? this.coverLowQueue : this.coverHighQueue;
+    const { queue } = this.tierState(tier);
     if (a.offline) {
       if (waited < OFFLINE_RETRY_MS) {
         setTimeout(() => { if (!item.done) { queue.unshift(item); this.drainTier(tier); } }, 800);
@@ -381,7 +416,7 @@ export class TauriBackend implements Backend {
 
   trimCovers(keep: number): void {
     const cap = Math.max(0, keep);
-    for (const m of [this.covers, this.coversLow, this.coversHigh]) {
+    for (const m of [this.covers, this.coversLow, this.coversMed, this.coversHigh]) {
       while (m.size > cap) {
         const oldest = m.keys().next().value;
         if (oldest === undefined) break;

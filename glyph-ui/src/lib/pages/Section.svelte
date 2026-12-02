@@ -92,8 +92,19 @@
         addLow(tr, await askLow(tr));
       }
       if (alive && lowOut.length < 2) { mosaicUrls = []; return; }
-      if (ds || !b.coverHigh) return;
+      if (ds) return;
       const upgraded = [...lowOut];
+      if (b.coverMedium) {
+        await Promise.all(
+          lowTracks.map(async (tr, idx) => {
+            const med = await b.coverMedium!(tr, ac.signal).catch(() => null);
+            if (!alive || !med || med === upgraded[idx]) return;
+            upgraded[idx] = med;
+            mosaicUrls = [...upgraded];
+          }),
+        );
+      }
+      if (!b.coverHigh) return;
       await Promise.all(
         lowTracks.map(async (tr, idx) => {
           const high = await b.coverHigh!(tr, ac.signal).catch(() => null);

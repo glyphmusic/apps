@@ -84,9 +84,20 @@
         urls = [];
         return;
       }
-      // Phase 2: upgrade mosaic tiles to high quality in the background unless Data Saver is on.
-      if (ds || !b.coverHigh) return;
+      // Phase 2 & 3: upgrade mosaic tiles medium -> high in the background unless Data Saver is on.
+      if (ds) return;
       const upgraded = [...lowOut];
+      if (b.coverMedium) {
+        await Promise.all(
+          lowTracks.map(async (t, idx) => {
+            const med = await b.coverMedium!(t, ac.signal).catch(() => null);
+            if (!alive || !med || med === upgraded[idx]) return;
+            upgraded[idx] = med;
+            urls = [...upgraded];
+          }),
+        );
+      }
+      if (!b.coverHigh) return;
       await Promise.all(
         lowTracks.map(async (t, idx) => {
           const high = await b.coverHigh!(t, ac.signal).catch(() => null);

@@ -17,6 +17,8 @@
   import ListCover from "../components/ListCover.svelte";
   import Button from "../components/Button.svelte";
   import Skeleton from "../components/Skeleton.svelte";
+  import ErrorCode from "../components/ErrorCode.svelte";
+  import { ERROR_CODES, extractErrorCode, stripErrorCode } from "../errors";
   import { app, type PickSongs } from "../state.svelte";
   import { t, tf } from "../i18n.svelte";
   import { fadeEdges, eatTap } from "../ui.svelte";
@@ -183,7 +185,7 @@
   {#if data.error}
     <div class="err" role="alert">
       <div class="err-t">{errorTitle}</div>
-      <p class="err-b">{data.error}</p>
+      <p class="err-b">{stripErrorCode(data.error)} <ErrorCode code={extractErrorCode(data.error) ?? ERROR_CODES.GX_IMP_013} compact /></p>
       {#if data.label}<div class="err-l trunc">{data.label}</div>{/if}
     </div>
   {:else if data.loading}

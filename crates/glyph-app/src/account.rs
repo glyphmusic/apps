@@ -474,7 +474,8 @@ fn err_text(core: &Core, e: &anyhow::Error) -> String {
         "account_full" => "account.storage.full",
         _ => "account.err.generic",
     };
-    tr(core, key)
+    let gx = glyph_core::errors::classify(e, glyph_errors::codes::GX_SYNC_001);
+    glyph_errors::append_code(tr(core, key), &gx)
 }
 
 const B64: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
