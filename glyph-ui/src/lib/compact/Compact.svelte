@@ -23,6 +23,7 @@
   import VerifiedBadge from "../pages/lists/VerifiedBadge.svelte";
   import TabBar from "./TabBar.svelte";
   import MiniBar from "./MiniBar.svelte";
+  import CoachMark from "../components/CoachMark.svelte";
   import OfflineBar from "../shell/OfflineBar.svelte";
   import OfflineSheet from "./OfflineSheet.svelte";
   import { offline } from "../offline.svelte";
@@ -40,6 +41,7 @@
   import Page from "../shell/Page.svelte";
   import OverlayScrollbar from "../shell/OverlayScrollbar.svelte";
   import { installCompactLongPress, phone } from "./cstate.svelte";
+  import { restoreScrollPosition } from "../state/list-nav.svelte";
   import { admin } from "../admin/admin.svelte";
   import { statsState } from "../pages/stats/stats.svelte";
   // The drawer's "Server" entry is ready before the drawer opens.
@@ -128,9 +130,17 @@
 
   $effect(() => {
     void viewKey;
-    untrack(() => {
+    return untrack(() => {
       if (!ownList) {
         phone.listRevealH = 0;
+        const target = app.consumePendingScroll();
+        if (mainEl && target != null && target > 0) {
+          return restoreScrollPosition(mainEl, target, (top) => {
+            scrollTop = top;
+            phone.scroll = top;
+            syncBar(top);
+          });
+        }
         scrollTop = 0;
         phone.scroll = 0;
         mainEl?.scrollTo(0, 0);
@@ -298,7 +308,7 @@
         {#if onWeb() && !pwa.installed}
           <IconAction name="download" label={t("web.install_app")} onclick={openInstallSheet} />
         {/if}
-        <IconAction name="monitor-speaker" label={t("connect.title")} color={connectActive ? "var(--accent)" : undefined} onclick={() => { app.showQueue = false; app.showDevices = true; }} />
+        <span data-guide="mobile-devices"><IconAction name="monitor-speaker" label={t("connect.title")} color={connectActive ? "var(--accent)" : undefined} onclick={() => { app.showQueue = false; app.showDevices = true; }} /></span>
       {/snippet}
     </Header>
   {:else if app.view === "search"}<PhoneSearch part="bar" />
@@ -395,11 +405,24 @@
   {#if !side}
   <div class="bottom" class:has-mini={!!app.player.current} bind:offsetHeight={phone.bottomH}>
     {#if app.player.current}<MiniBar />{/if}
-    <TabBar />
+    <div data-guide="mobile-tabs"><TabBar /></div>
     <div class="offrow"><OfflineBar phone /></div>
   </div>
   {/if}
 </div>
+{#if app.view === "home" && !app.onboarding && !app.splash}
+  <CoachMark
+    storageKey="glyph.guide.mobile_v1"
+    delay={750}
+    paused={phone.npOpen || phone.drawerOpen || phone.lyricsOpen || app.settingsOpen || app.showDevices || app.showQueue}
+    steps={[
+      { selector: '[data-guide="mobile-drawer"]', titleKey: "guide.mobile.drawer.title", bodyKey: "guide.mobile.drawer.body", placement: "bottom" },
+      { selector: '[data-guide="mobile-devices"]', titleKey: "guide.mobile.devices.title", bodyKey: "guide.mobile.devices.body", placement: "bottom" },
+      { selector: '[data-part="mini-bar"]', titleKey: "guide.mobile.bar.title", bodyKey: "guide.mobile.bar.body", placement: "top" },
+      { selector: '[data-guide="mobile-tabs"]', titleKey: "guide.mobile.nav.title", bodyKey: "guide.mobile.nav.body", placement: "top" },
+    ]}
+  />
+{/if}
 
 <div class="compact-overlays" class:hidden={hideShell}>
   {#if (phone.npOpen || phone.npRise > 0) && app.player.current}<NowPlayingSheet />{/if}

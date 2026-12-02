@@ -19,6 +19,7 @@
   import AsciiVisual from "./AsciiVisual.svelte";
   import PerformanceVisual from "./PerformanceVisual.svelte";
   import RenderVisual from "./RenderVisual.svelte";
+  import AdvHint from "./AdvHint.svelte";
   import { loadPlugins, pl } from "./plugins-state.svelte";
   import { onWeb } from "../web";
   import { isMobile } from "./util";
@@ -60,11 +61,9 @@
       <Row label={t("sp.appearance.list_glow")} info={t("sp.appearance.list_glow.desc")}>
         <Tog on={app.config.ui.list_glow !== false} onchange={(x) => app.setConfig((c) => { c.ui.list_glow = x; })} label={t("sp.appearance.list_glow")} />
       </Row>
-      {#if mobile}
-        <Row label={t("sp.appearance.cover_color")} info={t("sp.appearance.cover_color.desc")}>
-          <Tog on={app.config.ui.np_cover_color !== false} onchange={(x) => app.setConfig((c) => { c.ui.np_cover_color = x; })} label={t("sp.appearance.cover_color")} />
-        </Row>
-      {/if}
+      <Row label={t("sp.appearance.cover_color")} info={t("sp.appearance.cover_color.desc")}>
+        <Tog on={app.config.ui.np_cover_color !== false} onchange={(x) => app.setConfig((c) => { c.ui.np_cover_color = x; })} label={t("sp.appearance.cover_color")} />
+      </Row>
       {#if !mobile}
         <Row label={t("sp.appearance.throttle")} info={t("sp.appearance.throttle.desc")}>
           <Tog on={v.throttle_unfocused} onchange={(x) => app.setConfig((c) => { c.visuals.throttle_unfocused = x; })} label={t("sp.appearance.throttle")} />
@@ -74,6 +73,7 @@
         <Tog on={v.startup_animation} onchange={(x) => app.setConfig((c) => { c.visuals.startup_animation = x; })} label={t("sp.appearance.startup")} />
       </Row>
     </Rows>
+    <AdvHint />
   </div>
 </PluginHost>
 

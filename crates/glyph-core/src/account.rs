@@ -1539,10 +1539,100 @@ impl Backend {
                 }
             }
 
+            // Sync custom background pictures (`own:<name>`) across devices.
+            if let Some(bg_id) = snap
+                .items
+                .iter()
+                .find(|((k, id), _)| k == glyph_protocol::sync_kind::SETTING && id == "visuals")
+                .and_then(|(_, v)| v.get("bg_image"))
+                .and_then(|v| v.as_str())
+            {
+                if let Some(name) = bg_id.strip_prefix("own:") {
+                    let marker = format!("bg:{name}");
+                    if !st.uploaded_covers.contains(&marker) {
+                        if let Some(path) = crate::backgrounds::path(name) {
+                            if let Ok(bytes) = std::fs::read(&path) {
+                                let (nm, cc) = (name.to_string(), c.clone());
+                                match with_auth(&c, move |t| {
+                                    let (c, n, b) = (cc.clone(), nm.clone(), bytes.clone());
+                                    async move { c.upload_background(&t, &n, b).await }
+                                })
+                                .await
+                                {
+                                    Ok(()) => {
+                                        st.uploaded_covers.insert(marker);
+                                    }
+                                    Err(e) => tracing::info!("background upload skipped: {e:#}"),
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            for item in &round.items {
+                if item.kind != glyph_protocol::sync_kind::SETTING || item.key != "visuals" || item.deleted {
+                    continue;
+                }
+                let Some(bg_id) = item.value.as_ref().and_then(|d| d.get("bg_image")).and_then(|v| v.as_str()) else { continue };
+                let Some(name) = bg_id.strip_prefix("own:") else { continue };
+                if crate::backgrounds::path(name).is_some() {
+                    continue;
+                }
+                let nm = name.to_string();
+                match with_auth(&c, |t| {
+                    let (c, n) = (c.clone(), nm.clone());
+                    async move { c.download_background(&t, &n).await }
+                })
+                .await
+                {
+                    Ok(bytes) => {
+                        if let Err(e) = crate::backgrounds::add(&bytes) {
+                            tracing::info!("background save failed: {e:#}");
+                        }
+                    }
+                    Err(e) => tracing::info!("background download skipped: {e:#}"),
+                }
+            }
+
             require_session(&acc)?;
             st.save().context("save sync state")?;
             *sync_state().lock().unwrap() = Some(st);
             Ok(round)
+        })
+        .await?
+    }
+
+    /// Uploads a local background picture (`<16 hex>.<ext>`) to the user's account
+    /// so other signed-in devices can download it automatically.
+    pub async fn upload_background(&self, name: &str) -> Result<()> {
+        let Some(_) = self.account() else { return Ok(()) };
+        let c = self.account_client()?;
+        let Some(path) = crate::backgrounds::path(name) else { return Ok(()) };
+        let bytes = std::fs::read(&path)?;
+        let nm = name.to_string();
+        self.spawn(async move {
+            let cc = c.clone();
+            with_auth(&c, move |t| {
+                let (c, n, b) = (cc.clone(), nm.clone(), bytes.clone());
+                async move { c.upload_background(&t, &n, b).await }
+            })
+            .await
+        })
+        .await?
+    }
+
+    /// Removes a synced background picture from the user's account.
+    pub async fn delete_background(&self, name: &str) -> Result<()> {
+        let Some(_) = self.account() else { return Ok(()) };
+        let c = self.account_client()?;
+        let nm = name.to_string();
+        self.spawn(async move {
+            let cc = c.clone();
+            with_auth(&c, move |t| {
+                let (c, n) = (cc.clone(), nm.clone());
+                async move { c.delete_background(&t, &n).await }
+            })
+            .await
         })
         .await?
     }

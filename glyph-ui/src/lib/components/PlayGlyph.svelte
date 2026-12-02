@@ -2,7 +2,7 @@
   // widgets/indicators.rs play_glyph: pause / play in black, or a ~100° arc
   // turning once every 0.8 s while a song loads.
   import Icon from "./Icon.svelte";
-  let { loading = false, playing = false, size = 15, button = 34, color = "#000" }: { loading?: boolean; playing?: boolean; size?: number; button?: number; color?: string } = $props();
+  let { loading = false, playing = false, size = 15, button = 34, color = "rgb(var(--ink-inv, 13, 13, 13))" }: { loading?: boolean; playing?: boolean; size?: number; button?: number; color?: string } = $props();
   const ring = $derived(button * 0.56);
   const stroke = $derived(Math.max(2, button / 16));
 </script>

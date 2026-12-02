@@ -28,16 +28,17 @@
   import SpeedPage from "../pages/onboarding/SpeedPage.svelte";
   import TastePage from "../pages/onboarding/TastePage.svelte";
   import ServerPage from "../pages/onboarding/ServerPage.svelte";
+  import ReadyPage from "../pages/onboarding/ReadyPage.svelte";
   import { easeOut, ob, resetTour } from "../pages/onboarding/anim.svelte";
   import type { TasteProfile, Track } from "../api/types";
 
-  const PAGES = ["welcome", "server", "taste", "playlist", "speed", "theme"] as const;
+  const PAGES = ["welcome", "server", "taste", "playlist", "speed", "theme", "ready"] as const;
   const CLOSE = 240;
 
   let page = $state(0), prev = $state(0), dir = $state(0);
   let now = $state(performance.now());
   let pageAt = $state(performance.now()), shownAt = $state<number | null>(null);
-  let closing = $state(0), thenMigrate = $state(false);
+  let closing = $state(0), thenAction = $state<"none" | "migrate" | "guide">("none");
   let vw = $state(innerWidth), vh = $state(innerHeight);
   let swipe: number | null = null;
   let tasteArtists = $state<string[]>([]);
@@ -122,9 +123,10 @@
   // Closed: the tour is over, then what the last page asked for.
   $effect(() => {
     if (closing && now - closing >= (still ? 0 : CLOSE)) {
-      const migrate = thenMigrate;
+      const action = thenAction;
       app.onboarding = false;
-      if (migrate) app.openSettings("migrate");
+      if (action === "migrate") app.openSettings("migrate");
+      else if (action === "guide") app.openFeatureGuide(0);
     }
   });
 
@@ -145,15 +147,15 @@
     // Coming back replays the page's intro.
     revealRestart(titleKey(to));
   }
-  function next() { if (last) finish(false); else go(page + 1); }
+  function next() { if (last) finish("none"); else go(page + 1); }
   function back() { if (page > 0) go(page - 1); }
   /** Escape skips the tour; the phones' back gesture goes one page back. */
-  function escape() { if (touch && page > 0) back(); else finish(false); }
-  function finish(migrate: boolean) {
+  function escape() { if (touch && page > 0) back(); else finish("none"); }
+  function finish(action: "none" | "migrate" | "guide") {
     if (closing) return;
     commitTasteIfPicked();
-    makePlaylist(!migrate);
-    closing = performance.now(); thenMigrate = migrate;
+    makePlaylist(action === "none");
+    closing = performance.now(); thenAction = action;
     backend().call("onboarding_seen").catch(() => {});
   }
 
@@ -184,7 +186,8 @@
     {:else if key === "speed"}<SpeedPage {s} w={stageW} />
     {:else if key === "server"}<ServerPage {s} w={stageW} />
     {:else if key === "taste"}<TastePage bind:selectedArtists={tasteArtists} bind:selectedTracks={tasteTracks} bind:selectedGenres={tasteGenres} />
-    {:else}<ThemePage {s} {still} w={stageW} />{/if}
+    {:else if key === "theme"}<ThemePage {s} {still} w={stageW} />
+    {:else}<ReadyPage {s} w={stageW} onmigrate={() => finish("migrate")} onguide={() => finish("guide")} />{/if}
   {/snippet}
 
   {#snippet content()}
@@ -210,8 +213,7 @@
       </div>
       <div class="btns">
         <!-- Skip sits where Back used to be; the dots, arrow keys and a swipe still go back. -->
-        {#if !last}<Button class="skip" onclick={() => finish(false)}>{t("onboarding.skip")}</Button>{/if}
-        {#if last}<Button icon="arrow-right-left" class="migrate" onclick={() => finish(true)}>{t("onboarding.migrate")}</Button>{/if}
+        {#if !last}<Button class="skip" onclick={() => finish("none")}>{t("onboarding.skip")}</Button>{/if}
         <Button kind="primary" onclick={next}>{t(last ? "onboarding.start" : "onboarding.next")}<Icon name={last ? "check" : "arrow-right"} size={14} color="rgba(0,0,0,.9)" /></Button>
       </div>
     </div>
@@ -254,7 +256,6 @@
   .sheet .btns { width: 100%; flex-wrap: wrap; gap: 10px; }
   .sheet .btns :global(.btn) { flex: 1; height: 52px; padding: 0 18px; border-radius: 12px; font-size: calc(15.5px * var(--k)); font-weight: 600; gap: 8px; }
   .sheet .btns :global(.btn.primary) { flex: 1.7; }
-  .sheet .btns :global(.btn.migrate) { flex-basis: 100%; order: -1; }
   .sheet .title { font-size: calc(26px * var(--k)); line-height: 1.15; }
   .sheet .body { min-height: 115px; font-size: calc(15.5px * var(--k)); line-height: 23px; }
 </style>

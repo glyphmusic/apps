@@ -18,6 +18,7 @@
   import ShuffleVisual from "./ShuffleVisual.svelte";
   import PluginHost from "./PluginHost.svelte";
   import AppOnly from "./AppOnly.svelte";
+  import AdvHint from "./AdvHint.svelte";
   import { onWeb } from "../web";
   import { errText, pickFiles, saveText } from "./util";
 
@@ -140,6 +141,7 @@
       </Row>
     </div>
     {#if onWeb()}<AppOnly />{/if}
+    <AdvHint />
   </div>
 </PluginHost>
 

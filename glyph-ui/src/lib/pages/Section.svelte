@@ -38,6 +38,7 @@
   import { backend } from "../api/backend";
   import { paletteFromImage } from "../glow";
   import { cornerPx } from "../corners";
+  import { asciiCoverSrc } from "../ascii-cover.svelte";
   import { listMeta } from "../fmt";
   import { fuzzyMatchText } from "../fuzzy";
   import { fx, ink, pageChrome } from "../ui.svelte";
@@ -356,7 +357,7 @@
           {#if mosaicUrls.length >= 2}
             <div class="mo m{Math.min(4, mosaicUrls.length)}">
               {#each mosaicUrls.slice(0, mosaicUrls.length === 3 ? 3 : mosaicUrls.length >= 4 ? 4 : 2) as u, i}
-                <img class="q{i}" src={u} alt="" decoding="async" />
+                <img class="q{i}" src={asciiCoverSrc(u, Math.ceil(coverSize / 2)) ?? u} alt="" decoding="async" />
               {/each}
             </div>
           {:else if firstTrack}

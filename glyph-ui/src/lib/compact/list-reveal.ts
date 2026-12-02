@@ -64,9 +64,12 @@ export function revealSettleScroll(opts: {
   prevRevealH: number;
   nextRevealH: number;
   currentScrollTop: number;
+  restoredScrollTop?: number | null;
 }): number | null {
-  const { isNewList, prevRevealH, nextRevealH, currentScrollTop } = opts;
-  if (isNewList) return nextRevealH;
+  const { isNewList, prevRevealH, nextRevealH, currentScrollTop, restoredScrollTop } = opts;
+  if (isNewList) {
+    return restoredScrollTop != null && restoredScrollTop > nextRevealH ? restoredScrollTop : nextRevealH;
+  }
   if (prevRevealH === nextRevealH) return null;
   return Math.max(0, currentScrollTop + (nextRevealH - prevRevealH));
 }

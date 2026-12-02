@@ -76,6 +76,7 @@
   import Skeleton from "./Skeleton.svelte";
   import { fx } from "../ui.svelte";
   import { cornerPx } from "../corners";
+  import { asciiCoverSrc } from "../ascii-cover.svelte";
   let { track, size = 40, radius = 6, round = false }: { track: Track | null | undefined; size?: number; radius?: number; round?: boolean } = $props();
   const r = $derived(round ? size / 2 : radius);
   const key = $derived(track ? trackKey(track) : "");
@@ -114,6 +115,26 @@
     if (knownMedUrl) return knownMedUrl;
     if (key === loadedKey && medUrl) return medUrl;
     return knownLowUrl ?? (key === loadedKey ? lowUrl : null);
+  });
+  const asciiMode = $derived(Boolean(app.config?.visuals?.ascii_covers));
+  const renderSrc = $derived.by(() => {
+    if (!displayUrl) return null;
+    if (!asciiMode) return displayUrl;
+    const direct = asciiCoverSrc(displayUrl, size, true);
+    if (direct) return direct;
+    // While an upgraded tier (medium/high) is rendering to ASCII, keep the
+    // already-rendered lower tier visible so there is no skeleton flash.
+    const med = knownMedUrl ?? (key === loadedKey ? medUrl : null);
+    if (med && med !== displayUrl) {
+      const m = asciiCoverSrc(med, size, true);
+      if (m) return m;
+    }
+    const low = knownLowUrl ?? (key === loadedKey ? lowUrl : null);
+    if (low && low !== displayUrl) {
+      const l = asciiCoverSrc(low, size, true);
+      if (l) return l;
+    }
+    return null;
   });
   const displayPhase = $derived<"loading" | "ready" | "none">(
     !track ? "none"
@@ -413,13 +434,13 @@
 </script>
 
 <div class="cv" bind:this={box} style:width="{size}px" style:height="{size}px" style:border-radius={round ? `${r}px` : cornerPx(r)}>
-  {#if (displayPhase === "loading" && !timedOut) || showUnveil}
+  {#if (displayPhase === "loading" && !timedOut) || showUnveil || (asciiMode && displayUrl && !renderSrc)}
     <Skeleton w={size} h={size} radius={r} id={key} />
   {:else if displayPhase === "none" || (displayPhase === "loading" && timedOut)}
     <div class="ph"><Icon name="music-2" size={Math.min(64, Math.max(14, size * 0.36))} color="var(--faint)" /></div>
   {/if}
-  {#if displayUrl && displayPhase !== "none"}
-    <img src={displayUrl} alt="" draggable="false" decoding={knownUrl ? "sync" : "async"} class:hidden={displayPhase !== "ready"} class:reveal={displayPhase === "ready" && !fx.still && !fx.reduce && showUnveil} onload={onImgLoad} onerror={onImgError} />
+  {#if renderSrc && displayPhase !== "none"}
+    <img src={renderSrc} alt="" draggable="false" decoding={knownUrl ? "sync" : "async"} class:hidden={displayPhase !== "ready"} class:reveal={displayPhase === "ready" && !fx.still && !fx.reduce && showUnveil} onload={onImgLoad} onerror={onImgError} />
   {/if}
 </div>
 

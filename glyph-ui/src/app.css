@@ -15,8 +15,9 @@
   --accent: #ff5fd2;
   --accent-h: 316;
   --accent-s: 100%;
-  /* text ink (light; on bright glow, `.ink-dark` flips it) */
+  /* text ink (light; on bright backgrounds, `.ink-dark` flips it) */
   --ink: 242, 242, 242;
+  --ink-inv: 13, 13, 13;
   --text: rgba(var(--ink), 1);
   --dim: rgba(var(--ink), .72);
   --faint: rgba(var(--ink), .56);
@@ -91,15 +92,42 @@ input:focus-visible, textarea:focus-visible, [tabindex="-1"]:focus-visible { out
 .row-c { display: flex; align-items: center; }
 .col { display: flex; flex-direction: column; }
 
-/* Text that sits on a bright spot of the glow flips to dark ink
-   (theme.rs adaptive ink). */
-.ink-dark { --ink: 13, 13, 13; --dim: rgba(13, 13, 13, .82); --faint: rgba(13, 13, 13, .70); --ghost: rgba(13, 13, 13, .3); }
+/* Text that sits on a bright background flips to dark ink
+   (theme.rs / Background.svelte adaptive ink). */
+.ink-dark {
+  --ink: 13, 13, 13;
+  --ink-inv: 245, 245, 245;
+  --text: rgba(13, 13, 13, 1);
+  --dim: rgba(13, 13, 13, .78);
+  --faint: rgba(13, 13, 13, .64);
+  --ghost: rgba(13, 13, 13, .28);
+  --hover: rgba(0, 0, 0, .07);
+  --active: rgba(0, 0, 0, .12);
+  --border: rgba(0, 0, 0, .14);
+  --border-strong: rgba(0, 0, 0, .2);
+  --border-faint: rgba(0, 0, 0, .09);
+}
+
+/* Panels & dark overlays always stay light-inked over their own dark fill. */
+.panel, .app-card, .ink-light {
+  --ink: 242, 242, 242;
+  --ink-inv: 13, 13, 13;
+  --text: rgba(242, 242, 242, 1);
+  --dim: rgba(242, 242, 242, .72);
+  --faint: rgba(242, 242, 242, .56);
+  --ghost: rgba(242, 242, 242, .22);
+  --hover: rgba(255, 255, 255, .06);
+  --active: rgba(255, 255, 255, .10);
+  --border: rgba(255, 255, 255, .12);
+  --border-strong: rgba(255, 255, 255, .15);
+  --border-faint: rgba(255, 255, 255, .10);
+}
 
 /* Panels (widgets/buttons.rs panel / card / pill) */
 /* No outlines: panels stand out by their fill only (user wish, 2026-11-15). */
-.panel { background: var(--panel); border-radius: var(--radius); }
+.panel { background: var(--panel); border-radius: var(--radius); color: var(--text); }
 /* Named app-card so a component's own scoped .card does not pick it up. */
-.app-card { background: var(--card); border-radius: 8px; overflow: hidden; }
+.app-card { background: var(--card); border-radius: 8px; overflow: hidden; color: var(--text); }
 
 /* Scrollbars: thin, flat, arrow-less (widgets/scroll.rs) */
 .scroll { overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; }

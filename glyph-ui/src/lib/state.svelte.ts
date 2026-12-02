@@ -57,7 +57,7 @@ export type SearchFilter = "all" | "tracks" | "albums" | "artists";
 
 export type ControlMenu = "sleep" | "sort" | "mini" | "repeat" | "shuffle" | "back" | "forward" | "volume" | "account" | "create";
 
-export interface Route { view: View; list: ListKey | null; artist: string | null; profile: string | null; section: Section | null }
+export interface Route { view: View; list: ListKey | null; artist: string | null; profile: string | null; section: Section | null; scrollTop?: number }
 export interface Section { title: string; icon: string; tracks: Track[]; subtitle?: string; tags?: string[]; canSavePlaylist?: boolean; /** Creator line ("Made for you" for mixes). */ by?: string; /** Optional accent hue (0..360) for the hero gradient before cover tint loads. */ accentHue?: number }
 
 export interface VideoPlaybackProxy {
@@ -219,6 +219,7 @@ class App {
   section = $state<Section | null>(null);
   history = $state<Route[]>([]);
   forwardHistory = $state<Route[]>([]);
+  private pendingScrollTop: number | null = null;
   settingsOpen = $state(false);
   settingsPage = $state<SettingsPage>("overview");
 
@@ -257,6 +258,9 @@ class App {
   /** Standalone Taste Picker modal (opened from Taste Profile to retrain picks). */
   tastePickerOpen = $state(false);
   onboarding = $state(false);
+  /** Optional interactive feature guide modal (overlays/FeatureGuide.svelte). */
+  featureGuide = $state(false);
+  featureGuideTab = $state(0);
   splash = $state(false);
   jamOpen = $state(false);
   sleep = $state<{ until: number | null; mins: number | null; endOfSong: boolean } | null>(null);
@@ -1282,6 +1286,18 @@ class App {
       ?? this.search.albums.find(match);
     return hit ? { kind: hit.kind, tracks: hit.tracks } : null;
   }
+  private readMainScrollTop(): number {
+    const sc = typeof document !== "undefined" ? document.getElementById("main-scroll") : null;
+    return sc ? Math.max(0, Math.round(sc.scrollTop)) : 0;
+  }
+  setPendingScroll(top: number | null | undefined) {
+    this.pendingScrollTop = top != null && Number.isFinite(top) && top > 0 ? Math.max(0, Math.round(top)) : null;
+  }
+  consumePendingScroll(): number | null {
+    const top = this.pendingScrollTop;
+    this.pendingScrollTop = null;
+    return top;
+  }
   private route(): Route {
     const artistView = isArtistView(this.view);
     const list = this.view === "list" && this.openList
@@ -1301,6 +1317,7 @@ class App {
       artist: artistView ? this.openArtist : null,
       profile: this.view === "profile" ? this.openProfile : null,
       section: this.view === "section" ? this.section : null,
+      scrollTop: this.readMainScrollTop(),
     };
   }
   private clearSearchState() {
@@ -1337,6 +1354,7 @@ class App {
     this.history.push(this.route());
     if (this.history.length > HISTORY_CAP) this.history.shift();
     this.forwardHistory = [];
+    this.pendingScrollTop = null;
     this.view = v;
     this.selectedRow = null;
     this.pruneAddSongs();
@@ -1422,6 +1440,7 @@ class App {
   }
   private applyRoute(r: Route) {
     const prev = this.view;
+    this.setPendingScroll(r.scrollTop);
     this.view = r.view;
     this.openList = r.list;
     this.openArtist = r.artist;
@@ -1456,6 +1475,7 @@ class App {
     this.settingsOpen = false;
     if (!r) {
       const prev = this.view;
+      this.pendingScrollTop = null;
       this.view = "home";
       this.pruneAddSongs();
       this.trimOffscreen(prev);
@@ -2125,6 +2145,7 @@ class App {
   openCtx(m: CtxMenu) { this.controlMenu = null; this.ctx = m; }
   closeMenus() { this.ctx = null; this.controlMenu = null; }
   openWrongSong(track: Track) { this.closeMenus(); this.wrongSong = track; }
+  openFeatureGuide(tab = 0) { this.closeMenus(); this.settingsOpen = false; this.featureGuideTab = tab; this.featureGuide = true; }
   /** Phones show almost no toasts: only problems and the ones with a
    *  button (undo, add...). Everything else is visible on screen anyway. */
   get quietToasts() { return this.platform === "android" || this.platform === "ios" || (this.platform === "web" && this.compact); }

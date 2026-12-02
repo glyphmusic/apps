@@ -1,6 +1,5 @@
 <script lang="ts">
   import { app } from "../state.svelte";
-  import { onWeb } from "../web";
   import { t } from "../i18n.svelte";
   import Icon from "../components/Icon.svelte";
   import Tog from "./Tog.svelte";
@@ -12,14 +11,11 @@
     app.setConfig((c) => { c.ui.np_lyrics = v; });
     app.showLyrics = v;
   }
-  function setDl(v: boolean) {
-    app.setConfig((c) => { c.ui.np_download = v; });
-  }
 </script>
 
 <VisualCard
   label={t("sp.player.np_preview")}
-  extraLabels={[t("sp.player.lyrics"), t("sp.player.np_download")]}
+  extraLabels={[t("sp.player.lyrics")]}
 >
   <div class="stage">
     <div class="np-win" class:lyrics={ui.np_lyrics}>
@@ -27,19 +23,16 @@
         <div class="np-cov">
           <Icon name="music-2" size={18} color="rgba(255,255,255,.78)" />
         </div>
-        <div class="np-meta">
-          <span class="t1"></span>
-          <span class="t2"></span>
+        <div class="np-meta-row">
+          <div class="np-meta">
+            <span class="t1"></span>
+            <span class="t2"></span>
+          </div>
+          <span class="ic fav"><Icon name="heart" size={11} color="var(--accent)" /></span>
         </div>
         <div class="np-seek"><i></i></div>
         <div class="np-acts">
-          <span class="ic"><Icon name="heart" size={11} color="var(--accent)" /></span>
           <span class="ic"><Icon name="clock" size={11} color="rgba(255,255,255,.55)" /></span>
-          {#if !onWeb()}
-            <span class="ic dl" class:on={ui.np_download}>
-              <Icon name="download" size={11} color={ui.np_download ? "var(--accent)" : "rgba(255,255,255,.22)"} />
-            </span>
-          {/if}
           <span class="ic"><Icon name="maximize-2" size={11} color="rgba(255,255,255,.55)" /></span>
         </div>
       </div>
@@ -66,18 +59,6 @@
       </div>
       <Tog on={ui.np_lyrics} onchange={setLyrics} label={t("sp.player.lyrics")} />
     </div>
-
-    {#if !onWeb()}
-      <div class="trow">
-        <div class="tlab">
-          <span>{t("sp.player.np_download")}</span>
-          <span class="info" use:tip={{ label: t("sp.player.np_download.desc"), wrap: true }}>
-            <Icon name="info" size={13} color="rgba(255,255,255,.42)" />
-          </span>
-        </div>
-        <Tog on={ui.np_download} onchange={setDl} label={t("sp.player.np_download")} />
-      </div>
-    {/if}
   </div>
 </VisualCard>
 
@@ -114,17 +95,25 @@
     display: grid;
     place-items: center;
   }
-  .np-meta {
+  .np-meta-row {
     width: 100%;
     display: flex;
-    flex-direction: column;
     align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+  }
+  .np-meta {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
     gap: 3px;
   }
-  .t1 { width: 72%; height: 4.5px; border-radius: 2px; background: rgba(255, 255, 255, .6); }
-  .t2 { width: 46%; height: 3.5px; border-radius: 2px; background: rgba(255, 255, 255, .28); }
+  .t1 { width: 82%; height: 4.5px; border-radius: 2px; background: rgba(255, 255, 255, .6); }
+  .t2 { width: 54%; height: 3.5px; border-radius: 2px; background: rgba(255, 255, 255, .28); }
   .np-seek {
-    width: 86%;
+    width: 100%;
     height: 2.5px;
     border-radius: 2px;
     background: rgba(255, 255, 255, .14);
@@ -138,6 +127,7 @@
     padding-top: 2px;
   }
   .ic {
+    flex: none;
     width: 20px;
     height: 20px;
     border-radius: 6px;
@@ -146,8 +136,7 @@
     place-items: center;
     transition: opacity .15s, background-color .15s, transform .15s var(--ease);
   }
-  .ic.dl:not(.on) { opacity: .28; transform: scale(.86); background: transparent; }
-  .ic.dl.on { background: color-mix(in srgb, var(--accent) 18%, transparent); }
+  .ic.fav { width: 18px; height: 18px; }
 
   .np-lyrics {
     flex: 1;

@@ -5,15 +5,15 @@ import { app } from "../../state.svelte";
 import { backend } from "../../api/backend";
 import type { Lyrics } from "../../api/types";
 
-export const lyr = $state<{ key: string | null; alts: Lyrics[]; loading: boolean; loaded: boolean; error: string | null }>({ key: null, alts: [], loading: false, loaded: false, error: null });
+export const lyr = $state<{ key: string | null; alts: Lyrics[]; loading: boolean; loaded: boolean; error: string | null; editing: boolean; saving: boolean }>({ key: null, alts: [], loading: false, loaded: false, error: null, editing: false, saving: false });
 
 /** Starts over for the song whose lyrics are in `app.lyrics`. */
 export function syncKey() {
   if (lyr.key === app.lyrics.key) return;
-  lyr.key = app.lyrics.key; lyr.alts = []; lyr.loading = false; lyr.loaded = false; lyr.error = null;
+  lyr.key = app.lyrics.key; lyr.alts = []; lyr.loading = false; lyr.loaded = false; lyr.error = null; lyr.editing = false; lyr.saving = false;
 }
 
-const same = (a: Lyrics, b: Lyrics) => a.source === b.source && a.synced === b.synced && a.lines.length === b.lines.length && a.lines[0]?.text === b.lines[0]?.text;
+const same = (a: Lyrics, b: Lyrics) => a.source === b.source && a.synced === b.synced && !!a.word_synced === !!b.word_synced && a.lines.length === b.lines.length && a.lines[0]?.text === b.lines[0]?.text;
 
 export async function loadAlternatives() {
   const cur = app.player.current, key = app.lyrics.key;
@@ -58,3 +58,51 @@ export function setOffset(ms: number) {
   backend().call("lyrics_offset", { track: cur, offset_ms: ms });
 }
 export const shiftOffset = (d: number) => setOffset(offset() + d);
+
+export function formatLrcTime(ms: number): string {
+  const clamped = Math.max(0, Math.round(ms));
+  const mins = Math.floor(clamped / 60000);
+  const secs = Math.floor((clamped % 60000) / 1000);
+  const cs = Math.floor((clamped % 1000) / 10);
+  return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}.${String(cs).padStart(2, "0")}`;
+}
+
+export function lyricsToLrc(l: Lyrics | null | undefined): string {
+  if (!l?.lines?.length) return "";
+  if (!l.synced) return l.lines.map((x) => x.text).join("\n");
+  return l.lines
+    .map((line) => {
+      if (line.time_ms == null) return line.text;
+      const prefix = `[${formatLrcTime(line.time_ms)}]`;
+      if (line.words?.length) {
+        const body = line.words.map((w) => `<${formatLrcTime(w.time_ms)}>${w.text}`).join("");
+        return `${prefix} ${body}`;
+      }
+      return line.text ? `${prefix} ${line.text}` : prefix;
+    })
+    .join("\n");
+}
+
+export async function saveEditedLyrics(text: string): Promise<boolean> {
+  const cur = app.player.current;
+  if (!cur || lyr.saving) return false;
+  lyr.saving = true;
+  try {
+    const saved = await backend().call<Lyrics>("lyrics_save", { track: cur, text });
+    if (saved) {
+      app.lyrics = { ...app.lyrics, lyrics: saved };
+      // Keep the edited version at the front of alternatives if loaded.
+      if (lyr.loaded) {
+        lyr.alts = [saved, ...lyr.alts.filter((a) => !same(a, saved))];
+      }
+    }
+    lyr.editing = false;
+    lyr.error = null;
+    return true;
+  } catch (e) {
+    lyr.error = e instanceof Error ? e.message : String(e);
+    return false;
+  } finally {
+    lyr.saving = false;
+  }
+}

@@ -8,13 +8,17 @@
   import { backend } from "../api/backend";
   import { t } from "../i18n.svelte";
   import Button from "../components/Button.svelte";
+  import Icon from "../components/Icon.svelte";
   import ThinBar from "../components/ThinBar.svelte";
   import Row from "./Row.svelte";
   import Rows from "./Rows.svelte";
   import Tog from "./Tog.svelte";
   import Select from "./Select.svelte";
   import EqCurve from "./EqCurve.svelte";
+  import VisualCard from "./VisualCard.svelte";
   import PluginHost from "./PluginHost.svelte";
+  import AdvHint from "./AdvHint.svelte";
+  import { adv, advGrow } from "./advanced.svelte";
   import { EQ_PRESETS, addEqPreset, currentEqPreset, dbLabel, deleteEqPreset, eqGains, eqPresetLabel, eqToast, setEq, setEqExtras } from "./eq";
   import { copyText, errText, pickFiles, readClipboard, saveText } from "./util";
   import type { EqPreset } from "../api/types";
@@ -33,6 +37,24 @@
     { value: "copy_code", label: t("sp.eq.copy_code") }, { value: "paste_code", label: t("sp.eq.paste_code") },
     { value: "export_file", label: t("sp.eq.export_file") }, { value: "import_file", label: t("sp.eq.import_file") },
   ]);
+
+  const PRESET_ICONS: Record<string, string> = {
+    flat: "minus",
+    bass_boost: "speaker",
+    bass_reducer: "circle-minus",
+    treble_boost: "sparkles",
+    treble_reducer: "arrow-down",
+    vocal: "mic-vocal",
+    rock: "flame",
+    pop: "heart",
+    hiphop: "headphones",
+    electronic: "activity",
+    acoustic: "music-2",
+    classical: "audio-lines",
+    jazz: "disc-3",
+    small_speakers: "smartphone",
+  };
+  const presetIcon = (key: string) => PRESET_ICONS[key] ?? "sliders-horizontal";
 
   function pick(key: string) {
     if (key === "custom") return;
@@ -84,9 +106,11 @@
       <Row label={t("sp.eq.enable")} info={t("sp.eq.enable.desc")}>
         <Tog on={on} onchange={(v) => setEq(v, preset, eqGains(a.eq_gains))} label={t("sp.eq.enable")} />
       </Row>
-      <Row label={t("sp.eq.preset")} info={t("sp.eq.preset.desc")}>
-        <Select value={preset} options={presetOptions} label={eqPresetLabel(preset)} onpick={pick} />
-      </Row>
+      {#if adv.on}
+        <Row label={t("sp.eq.preset")} info={t("sp.eq.preset.desc")}>
+          <Select value={preset} options={presetOptions} label={eqPresetLabel(preset)} onpick={pick} />
+        </Row>
+      {/if}
       <Row label={t("sp.eq.bass")} info={t("sp.eq.bass.desc")}>
         <div class="bar" class:dim={!on}>
           <ThinBar width={180} value={(a.eq_bass_db + 12) / 24} step={0.5 / 24} live={false} label={(f) => dbLabel(Math.round((f * 24 - 12) * 2) / 2)}
@@ -105,15 +129,35 @@
         <Select value="" options={share} label={t("sp.eq.share.button")} onpick={doShare} />
       </Row>
     </Rows>
-    <EqCurve {on} />
-    <div class="foot">
-      <div class="hint">{t("sp.eq.hint")}</div>
-      <div class="btns">
-        <Button onclick={reset}>{t("sp.eq.reset")}</Button>
-        {#if own}<Button onclick={() => deleteEqPreset(own)}>{t("sp.eq.delete")}</Button>{/if}
-        <Button kind="primary" onclick={save}>{t("sp.eq.save")}</Button>
+    {#if !adv.on}
+      <div transition:advGrow>
+        <VisualCard label={t("sp.eq.preset")} info={t("sp.eq.preset.desc")} dim={!on}>
+          {#snippet right()}<AdvHint variant="pill" />{/snippet}
+          <div class="presets" role="radiogroup" aria-label={t("sp.eq.preset")}>
+            {#each presetOptions as opt (opt.value)}
+              {@const active = preset === opt.value}
+              <button class="pchip" class:on={active} role="radio" aria-checked={active} disabled={opt.value === "custom"} onclick={() => pick(opt.value)}>
+                <span class="pic"><Icon name={presetIcon(opt.value)} size={15} color={active && on ? "var(--accent)" : active ? "#fff" : "rgba(255,255,255,.52)"} /></span>
+                <span class="plab">{opt.label}</span>
+              </button>
+            {/each}
+          </div>
+        </VisualCard>
+        <AdvHint />
       </div>
-    </div>
+    {:else}
+      <div class="adv-eq" transition:advGrow>
+        <EqCurve {on} />
+        <div class="foot">
+          <div class="hint">{t("sp.eq.hint")}</div>
+          <div class="btns">
+            <Button onclick={reset}>{t("sp.eq.reset")}</Button>
+            {#if own}<Button onclick={() => deleteEqPreset(own)}>{t("sp.eq.delete")}</Button>{/if}
+            <Button kind="primary" onclick={save}>{t("sp.eq.save")}</Button>
+          </div>
+        </div>
+      </div>
+    {/if}
   </div>
 </PluginHost>
 
@@ -125,4 +169,18 @@
   .foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
   .hint { font-size: calc(12px * var(--k)); color: rgba(255, 255, 255, .45); }
   .btns { display: flex; gap: 8px; }
+  .adv-eq { display: flex; flex-direction: column; gap: 18px; }
+  .presets { display: grid; grid-template-columns: repeat(auto-fill, minmax(144px, 1fr)); gap: 8px; }
+  .pchip {
+    height: 38px; padding: 0 12px; border-radius: 9px; background: #0b0b0b;
+    display: flex; align-items: center; gap: 8px; text-align: left; min-width: 0;
+    font-size: calc(13px * var(--k)); color: rgba(255, 255, 255, .75);
+    transition: background-color .15s ease-out, color .15s ease-out, transform .15s var(--ease);
+  }
+  .pchip:hover:not(:disabled) { background: #18181b; color: #fff; }
+  .pchip.on { background: #26262b; color: #fff; font-weight: 500; }
+  .pchip:active:not(:disabled) { transform: scale(.98); }
+  .pchip:disabled { opacity: .65; cursor: default; }
+  .pic { flex: none; display: grid; place-items: center; }
+  .plab { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 </style>

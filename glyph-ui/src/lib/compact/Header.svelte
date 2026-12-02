@@ -14,7 +14,7 @@
 </script>
 
 <header class="hd" use:drag={{ axis: "x", end: (dx) => dx > SWIPE_ACT && (phone.drawerOpen = true) }}>
-  <button class="pfp" onclick={() => (phone.drawerOpen = true)} aria-label="Profile"><Avatar size={40} />{#if app.update}<span class="up"><Icon name="arrow-up" size={10} color="#000" /></span>{/if}{#if mark}<span class="gs {mark}"><Icon name={mark === "info" ? "info" : "circle-alert"} size={12} color="#000" /></span>{/if}</button>
+  <button class="pfp" data-guide="mobile-drawer" onclick={() => (phone.drawerOpen = true)} aria-label="Profile"><Avatar size={40} />{#if app.update}<span class="up"><Icon name="arrow-up" size={10} color="#000" /></span>{/if}{#if mark}<span class="gs {mark}"><Icon name={mark === "info" ? "info" : "circle-alert"} size={12} color="#000" /></span>{/if}</button>
   {#if title}<h1 class="t trunc" class:gone={titleGone}>{title}</h1>{:else}<span class="flex1"></span>{/if}
   {#if actions}{@render actions()}{/if}
 </header>

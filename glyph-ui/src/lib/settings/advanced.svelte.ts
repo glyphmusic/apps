@@ -37,7 +37,7 @@ export function advGrow(node: Element, { axis = "y" }: { axis?: "x" | "y" } = {}
 }
 
 /** Whole pages that only show with Advanced on. */
-export const ADVANCED_PAGES = new Set<SettingsPage>(["server", "integrations", "transfer"]);
+export const ADVANCED_PAGES = new Set<SettingsPage>(["server"]);
 
 /** Sub-tabs (label keys) that only show with Advanced on. */
 export const ADVANCED_SUBTABS = new Set<string>(["settings.sources"]);
@@ -45,10 +45,31 @@ export const ADVANCED_SUBTABS = new Set<string>(["settings.sources"]);
 /** Rows (label keys) that only show with Advanced on. */
 export const ADVANCED_ROWS = new Set<string>([
   "sp.audio.channels",
+  "sp.level",
+  "sp.mpd",
+  "sp.skip_unplayable",
+  "sp.patient_search",
+  "sp.drift",
+  "sp.taste_server",
+  "sp.taste_meta",
+  "sp.taste_file",
   "sp.eq.headroom",
+  "sp.eq.share",
+  "sp.render",
   "sp.appearance.startup",
   "sp.appearance.throttle",
   "sp.storage.limit",
+  "sp.discord.id",
+  "sp.mcp.access.playback",
+  "sp.mcp.access.settings",
+  "sp.mcp.sessions",
+  "sp.transfer.file",
+  "sp.transfer.open",
+  "sp.system.start_mode",
+  "sp.support.diag",
+  "sp.support.repo",
+  "sp.support.data",
+  "about.recent_errors",
   "update.channel",
   "sp.player.wheel_seek",
   "sp.player.wheel_volume",

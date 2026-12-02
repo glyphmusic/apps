@@ -181,6 +181,25 @@ let glow: Glow | null = null;
 const inked = new Set<HTMLElement>();
 let inkTimer = 0;
 let staticDarkInk = false;
+let contrastMode: "auto" | "light" | "dark" = "auto";
+
+function applyRootInk() {
+  const rootDark = contrastMode === "dark" ? true : contrastMode === "light" ? false : (!glow && staticDarkInk);
+  if (typeof document !== "undefined") {
+    document.documentElement.classList.toggle("ink-dark", rootDark);
+  }
+  if (contrastMode !== "auto" || !glow) {
+    for (const el of inked) el.classList.toggle("ink-dark", rootDark);
+  }
+}
+
+export function setContrastMode(mode: string | undefined) {
+  contrastMode = mode === "light" || mode === "dark" ? mode : "auto";
+  applyRootInk();
+  if (contrastMode === "auto" && glow) {
+    updateInks();
+  }
+}
 const glowSuspensions = new Set<string>();
 const uiResumeListeners = new Set<() => void>();
 let glowSuspendTimer = 0;
@@ -223,27 +242,30 @@ export function setGlow(g: Glow | null, solidDarkInk = false) {
   staticDarkInk = g ? false : solidDarkInk;
   clearInterval(inkTimer);
   inkTimer = 0;
+  applyRootInk();
   if (g) {
     syncGlowSuspension();
     inkTimer = window.setInterval(updateInks, 450);
-  } else {
-    for (const el of inked) el.classList.toggle("ink-dark", staticDarkInk);
   }
 }
 function updateInks() {
+  if (contrastMode !== "auto") return;
   if (!glow || document.hidden || glow.isPaused() || holdingStill() || inked.size === 0) return;
   for (const el of inked) {
     const lum = glow.lumAt(el.getBoundingClientRect());
     if (lum == null) continue;
     const v = Math.min(1, Math.max(0, lum)), lin = v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
-    el.classList.toggle("ink-dark", lin > 0.3);
+    el.classList.toggle("ink-dark", lin > 0.22);
   }
 }
 /** `use:ink` on text that sits on the background. */
 export function ink(el: HTMLElement) {
   inked.add(el);
   el.style.transition = "color .3s ease-out";
-  if (!glow) el.classList.toggle("ink-dark", staticDarkInk);
+  if (contrastMode !== "auto" || !glow) {
+    const dark = contrastMode === "dark" ? true : contrastMode === "light" ? false : staticDarkInk;
+    el.classList.toggle("ink-dark", dark);
+  }
   return { destroy() { inked.delete(el); } };
 }
 

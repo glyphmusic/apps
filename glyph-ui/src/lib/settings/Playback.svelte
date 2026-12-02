@@ -21,6 +21,9 @@
   import Sources from "./Sources.svelte";
   import PlayerOpts from "./PlayerOpts.svelte";
   import QualityVisual from "./QualityVisual.svelte";
+  import PlaybackModeVisual from "./PlaybackModeVisual.svelte";
+  import AdvHint from "./AdvHint.svelte";
+  import { adv, advGrow } from "./advanced.svelte";
   import { isMobile } from "./util";
   import type { DeviceDiscovery, MpdStatus } from "./types";
   let { sub = 0 }: { sub?: number } = $props();
@@ -74,6 +77,12 @@
 {:else}
   <PluginHost page="playback">
     <QualityVisual />
+    {#if !adv.on && !onWeb()}
+      <div class="mode-wrap" transition:advGrow>
+        <div class="gap"></div>
+        <PlaybackModeVisual />
+      </div>
+    {/if}
     <div class="gap"></div>
     <Rows>
       <Row label={t("sp.audio.dl_quality")} info={t("sp.audio.dl_quality.desc")}>
@@ -116,6 +125,7 @@
         <Segmented value={au.channels} options={channelOptions} onpick={(v) => app.setConfig((c) => { c.audio.channels = v; })} />
       </Row>
     </Rows>
+    <AdvHint />
   </PluginHost>
 {/if}
 

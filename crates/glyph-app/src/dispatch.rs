@@ -383,6 +383,7 @@ pub async fn dispatch(core: &Arc<Core>, cmd: &str, args: Value) -> Result<Value,
         "taste_import" => res(taste::taste_import(core, &req::<String>(&args, "text")?)),
         "lyrics_alternatives" => res(discover::lyrics_alternatives(core, req(&args, "track")?).await),
         "lyrics_pick" => res(discover::lyrics_pick(core, req(&args, "track")?, req(&args, "lyrics")?).await),
+        "lyrics_save" => res(discover::lyrics_save(core, req(&args, "track")?, req(&args, "text")?).await),
         "stats_summary" => Ok(discover::stats_summary(core, req(&args, "range")?)),
         "stats_recap" => Ok(discover::stats_recap(core, req(&args, "year")?)),
         "set_playing_from" => {
@@ -466,8 +467,8 @@ pub async fn dispatch(core: &Arc<Core>, cmd: &str, args: Value) -> Result<Value,
         "plugin_check_zip" => res(plugins::plugin_check_zip(req(&args, "data")?)),
         "plugin_install_zip" => res(plugins::plugin_install_zip(core, req(&args, "data")?).await),
         "backgrounds_list" => Ok(crate::backgrounds::backgrounds_list(core)),
-        "background_add" => res(crate::backgrounds::background_add(req(&args, "data")?).await),
-        "background_remove" => res(crate::backgrounds::background_remove(req(&args, "id")?)),
+        "background_add" => res(crate::backgrounds::background_add(core, req(&args, "data")?).await),
+        "background_remove" => res(crate::backgrounds::background_remove(core, req(&args, "id")?)),
         "plugin_set_value" => {
             plugins::plugin_set_value(core, req(&args, "plugin")?, req(&args, "item")?, req(&args, "value")?);
             Ok(Value::Null)

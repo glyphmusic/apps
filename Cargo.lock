@@ -2148,7 +2148,7 @@ checksum = "e4eba85ea1d0a966a983acd07deee566e67395d2d96b6fb39e62b5a833f1eb0b"
 
 [[package]]
 name = "glyph-android"
-version = "0.15.1"
+version = "0.15.2"
 dependencies = [
  "android_logger",
  "anyhow",
@@ -2171,7 +2171,7 @@ dependencies = [
 
 [[package]]
 name = "glyph-app"
-version = "0.15.1"
+version = "0.15.2"
 dependencies = [
  "anyhow",
  "flume",
@@ -2195,7 +2195,7 @@ dependencies = [
 
 [[package]]
 name = "glyph-audio"
-version = "0.15.1"
+version = "0.15.2"
 dependencies = [
  "anyhow",
  "cpal",
@@ -2220,7 +2220,7 @@ dependencies = [
 
 [[package]]
 name = "glyph-core"
-version = "0.15.1"
+version = "0.15.2"
 dependencies = [
  "anyhow",
  "argon2",
@@ -2269,7 +2269,7 @@ dependencies = [
 
 [[package]]
 name = "glyph-errors"
-version = "0.15.1"
+version = "0.15.2"
 dependencies = [
  "reqwest 0.12.28",
  "serde",
@@ -2278,7 +2278,7 @@ dependencies = [
 
 [[package]]
 name = "glyph-protocol"
-version = "0.15.1"
+version = "0.15.2"
 dependencies = [
  "minisign-verify",
  "serde",
@@ -2287,7 +2287,7 @@ dependencies = [
 
 [[package]]
 name = "glyph-tauri"
-version = "0.15.1"
+version = "0.15.2"
 dependencies = [
  "anyhow",
  "flume",

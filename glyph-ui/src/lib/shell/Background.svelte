@@ -5,13 +5,13 @@
   // plugin's, backgrounds.svelte.ts) replaces the glow: darkened and
   // optionally blurred, text ink from its brightness.
   import { untrack } from "svelte";
-  import { Glow, paletteFromImage, paletteFromSeed, presetFromSeed, hex, solidIsDarkInk, type GlowShape, type Palette, type RenderMode } from "../glow";
+  import { Glow, paletteFromImage, paletteFromSeed, presetFromSeed, hex, type GlowShape, type Palette, type RenderMode } from "../glow";
   import { app } from "../state.svelte";
   import { phone } from "../compact/cstate.svelte";
   import { THEMES, solidBase, themeColors } from "../theme";
   import { backend } from "../api/backend";
   import { trackKey } from "../api/types";
-  import { fx, setGlow } from "../ui.svelte";
+  import { fx, setGlow, setContrastMode } from "../ui.svelte";
   import { t } from "../i18n.svelte";
   import { bgUrl, bgs, loadBackgrounds, pictureLuma } from "../backgrounds.svelte";
 
@@ -23,7 +23,14 @@
 
   // The picture picked in Settings > Appearance (null while unknown or gone).
   const picId = $derived(app.config?.visuals.bg_image || "");
-  $effect(() => { if (picId && !bgs.loaded) void loadBackgrounds(); });
+  let lastRefreshedPic = "";
+  $effect(() => {
+    if (!picId) { lastRefreshedPic = ""; return; }
+    if (!bgs.loaded || (!bgUrl(picId) && lastRefreshedPic !== picId)) {
+      lastRefreshedPic = picId;
+      void loadBackgrounds();
+    }
+  });
   const picUrl = $derived(picId ? bgUrl(picId) : null);
   const picDim = $derived(Math.min(0.9, Math.max(0, app.config?.visuals.bg_dim ?? 0.35)));
   const picBlur = $derived(Math.min(1, Math.max(0, app.config?.visuals.bg_blur ?? 0)));
@@ -58,7 +65,8 @@
     };
   });
 
-  // Text ink on a picture: dark only when it stays bright after darkening.
+  // Text ink on a picture: dark when effective brightness (after dimming)
+  // crosses the WCAG dark-vs-light contrast midpoint (~0.45 sRGB / ~0.22 linear).
   let picLuma = $state<number | null>(null);
   $effect(() => {
     const u = picUrl;
@@ -68,7 +76,14 @@
     void pictureLuma(u).then((l) => { if (alive) picLuma = l; });
     return () => { alive = false; };
   });
-  const staticInk = $derived(picUrl ? (picLuma ?? 0) * (1 - picDim) > 0.62 : solidIsDarkInk(baseColor));
+  const effectivePicLin = $derived.by(() => {
+    if (picLuma == null) return 0;
+    const srgb = Math.min(1, Math.max(0, picLuma * (1 - picDim)));
+    return srgb <= 0.04045 ? srgb / 12.92 : Math.pow((srgb + 0.055) / 1.055, 2.4);
+  });
+  const staticInk = $derived(picUrl ? effectivePicLin > 0.22 : false);
+  const contrastPref = $derived(picUrl ? (app.config?.visuals.contrast || "auto") : "light");
+  $effect(() => { setContrastMode(contrastPref); });
 
   $effect(() => {
     if (solid) setGlow(null, staticInk);

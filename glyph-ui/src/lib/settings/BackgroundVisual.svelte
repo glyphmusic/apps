@@ -11,7 +11,10 @@
   import { debounced } from "./util";
   import Icon from "../components/Icon.svelte";
   import ThinBar from "../components/ThinBar.svelte";
+  import Segmented from "./Segmented.svelte";
   import VisualCard from "./VisualCard.svelte";
+  import AdvHint from "./AdvHint.svelte";
+  import { adv, advGrow } from "./advanced.svelte";
 
   onMount(() => { void loadBackgrounds(); });
 
@@ -24,11 +27,23 @@
     app.config.visuals[key] = Math.min(key === "bg_dim" ? 0.9 : 1, Math.max(0, f));
     saveSoon();
   }
+  const contrastVal = $derived((v.contrast === "light" || v.contrast === "dark" ? v.contrast : "auto") as "auto" | "light" | "dark");
+  const contrastOptions = $derived([
+    { value: "auto" as const, label: t("bg.contrast.auto") },
+    { value: "light" as const, label: t("bg.contrast.light") },
+    { value: "dark" as const, label: t("bg.contrast.dark") },
+  ]);
+  function pickContrast(mode: "auto" | "light" | "dark") {
+    void app.setConfig((c) => { c.visuals.contrast = mode === "auto" ? "" : mode; });
+  }
 </script>
 
-<VisualCard label={t("bg.title")} info={t("bg.desc")} extraLabels={[t("bg.dim"), t("bg.blur")]}>
+<VisualCard label={t("bg.title")} info={t("bg.desc")} extraLabels={[t("bg.dim"), t("bg.blur"), t("bg.contrast")]}>
   {#snippet right()}
-    <span class="cur-pill">{curItem ? (curItem.plugin ?? t("bg.own")) : t("bg.none")}</span>
+    <div class="hr-pills">
+      <span class="cur-pill">{curItem ? (curItem.plugin ?? t("bg.own")) : t("bg.none")}</span>
+      <AdvHint variant="pill" />
+    </div>
   {/snippet}
 
   <div class="tiles" role="radiogroup" aria-label={t("bg.title")}>
@@ -58,8 +73,17 @@
     </button>
   </div>
 
-  {#if cur}
-    <div class="sub-rows">
+  {#if adv.on && cur}
+    <div class="sub-rows" transition:advGrow>
+      <div class="srow-inline">
+        <div class="s-lab">
+          <span>{t("bg.contrast")}</span>
+          <span class="info" use:tip={{ label: t("bg.contrast.desc"), wrap: true }}><Icon name="info" size={13} color="rgba(255,255,255,.42)" /></span>
+        </div>
+        <div class="bar">
+          <Segmented value={contrastVal} options={contrastOptions} onpick={pickContrast} />
+        </div>
+      </div>
       <div class="srow-inline">
         <div class="s-lab">
           <span>{t("bg.dim")}</span>
@@ -82,6 +106,7 @@
 </VisualCard>
 
 <style>
+  .hr-pills { display: flex; align-items: center; gap: 6px; }
   .cur-pill { padding: 2px 8px; border-radius: 6px; background: rgba(255, 255, 255, .07); font-size: calc(12px * var(--k)); color: rgba(255, 255, 255, .75); max-width: 180px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .tiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
   .tile-wrap { position: relative; min-width: 0; }
@@ -105,8 +130,9 @@
   @media (hover: none) { .rm { opacity: 1; } }
   @keyframes spin { to { transform: rotate(360deg); } }
 
-  .sub-rows { display: flex; flex-direction: column; border-top: 1px solid rgba(255, 255, 255, .06); padding-top: 4px; }
+  .sub-rows { display: flex; flex-direction: column; border-top: 1px solid rgba(255, 255, 255, .06); padding-top: 2px; }
   .srow-inline { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 18px; padding: 10px 0; }
+  .srow-inline:last-child { padding-bottom: 0; }
   .srow-inline:not(:last-child) { border-bottom: 1px solid rgba(255, 255, 255, .05); }
   .s-lab { display: flex; align-items: center; gap: 6px; font-size: calc(13.5px * var(--k)); font-weight: 500; color: rgba(255, 255, 255, .92); }
   .info { flex: none; width: 18px; height: 18px; border-radius: 9px; display: grid; place-items: center; transition: background-color .12s; }

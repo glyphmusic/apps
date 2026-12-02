@@ -8,11 +8,11 @@ import { isMobile } from "./util";
 import { adv, ADVANCED_ROWS, ADVANCED_SUBTABS, pageAdvanced } from "./advanced.svelte";
 
 const WEB_HIDDEN_KEYS = new Set([
+  "sp.playback.mode",
   "sp.patient_search",
   "sp.search.mode",
   "sp.extractor",
   "ytdlp.title",
-  "sp.player.np_download",
   "sp.appearance.mini",
   "sp.discord",
   "sp.discord.id",
@@ -24,7 +24,6 @@ const MOBILE_HIDDEN_KEYS = new Set([
   "sp.extractor",
   "ytdlp.title",
   "sp.player.lyrics",
-  "sp.player.np_download",
   "sp.player.keys",
   "sp.appearance.mini",
   "sp.appearance.throttle",
@@ -56,7 +55,7 @@ export function findOptions(q: string, limit = 14): Found[] {
   const mobile = isMobile();
   return OPTIONS
     .filter(([p]) => p !== "account" || signedIn)
-    .filter(([p, s, key]) => adv.on || !advOpt(p, s, key))
+    .filter(([p, s, key]) => (adv.on ? key !== "sp.playback.mode" : !advOpt(p, s, key)))
     .filter(([p]) => pageShown(p))
     // Web player: only its own pages, supported Playback sub-tabs, and browser-supported options.
     .filter(([p, s, key]) => !onWeb() || (!WEB_HIDDEN_KEYS.has(key) && (p !== "playback" || s === 1 || s === 2 || (!mobile && s === 3))))

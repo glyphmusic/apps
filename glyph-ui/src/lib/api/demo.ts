@@ -328,7 +328,34 @@ export class DemoBackend implements Backend, DemoCtx {
           }),
         };
       },
-      lyrics: (_, a) => ({ synced: true, lines: demoLyrics(a.track), score: 0.92, source: "LRCLIB", offset_ms: 0 }),
+      lyrics: (_, a) => {
+        const raw = demoLyrics(a.track);
+        const lines = raw.map((l, i) => {
+          const next = raw[i + 1]?.time_ms ?? l.time_ms + 3600;
+          const parts = l.text.split(/(\s+)/).filter(Boolean);
+          const span = Math.max(400, next - l.time_ms);
+          let cur = l.time_ms;
+          const words = parts.map((p, wi) => {
+            const dur = Math.round(span / Math.max(1, parts.length));
+            const w = { time_ms: cur, end_ms: wi === parts.length - 1 ? next : cur + dur, text: p };
+            cur = w.end_ms;
+            return w;
+          });
+          return { ...l, end_ms: next, words };
+        });
+        return { synced: true, word_synced: true, lines, score: 0.99, source: "Apple Music", offset_ms: 0 };
+      },
+      lyrics_save: (_, a) => {
+        const raw = String(a.text ?? "");
+        const lines = raw.split(/\r?\n/).map((line) => {
+          const m = line.match(/^\s*\[(\d{1,3}):(\d{2})(?:[.:](\d{1,3}))?\]\s*(.*)$/);
+          if (!m) return { time_ms: null, text: line };
+          const ms = Number(m[1]) * 60000 + Number(m[2]) * 1000 + Number((m[3] ?? "0").padEnd(3, "0").slice(0, 3));
+          return { time_ms: ms, text: m[4] };
+        });
+        const synced = lines.some((x) => x.time_ms != null);
+        return { synced, word_synced: false, lines, score: 1, source: "Custom", offset_ms: 0 };
+      },
       set_config: (_, a) => { this.config = a.config; this.emit("config", this.config); },
       download: (_, a) => {
         for (const t of a.tracks as Track[]) {

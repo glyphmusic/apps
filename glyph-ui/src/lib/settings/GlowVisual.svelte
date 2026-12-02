@@ -9,6 +9,8 @@
   import Icon from "../components/Icon.svelte";
   import ThinBar from "../components/ThinBar.svelte";
   import VisualCard from "./VisualCard.svelte";
+  import AdvHint from "./AdvHint.svelte";
+  import { adv, advGrow } from "./advanced.svelte";
   import { bgUrl } from "../backgrounds.svelte";
 
   const SHAPES: GlowShape[] = ["", "strahl", "band", "sonnenaufgang", "horizont", "solid"];
@@ -61,7 +63,10 @@
   extraLabels={[t("sp.appearance.theme"), t("settings.visuals.intensity"), t("settings.visuals.music_reactivity")]}
 >
   {#snippet right()}
-    <span class="cur-pill">{shapeFullLabel(v.glow_shape)}</span>
+    <div class="hr-pills">
+      <span class="cur-pill">{shapeFullLabel(v.glow_shape)}</span>
+      <AdvHint variant="pill" />
+    </div>
   {/snippet}
 
   <div class="shapes" role="radiogroup" aria-label={t("sp.appearance.shape")}>
@@ -135,35 +140,38 @@
       </div>
     </div>
 
-    <div class="srow-inline">
-      <div class="s-lab">
-        <span>{t("settings.visuals.intensity")}</span>
-        <span class="info" use:tip={{ label: t("sp.appearance.intensity.desc"), wrap: true }}>
-          <Icon name="info" size={13} color="rgba(255,255,255,.42)" />
-        </span>
+    {#if adv.on}
+      <div class="srow-inline" transition:advGrow>
+        <div class="s-lab">
+          <span>{t("settings.visuals.intensity")}</span>
+          <span class="info" use:tip={{ label: t("sp.appearance.intensity.desc"), wrap: true }}>
+            <Icon name="info" size={13} color="rgba(255,255,255,.42)" />
+          </span>
+        </div>
+        <div class="bar">
+          <ThinBar width={160} value={v.intensity} onpick={(f) => slide("intensity", f)} />
+          <span class="mono val">{Math.round(v.intensity * 100)}%</span>
+        </div>
       </div>
-      <div class="bar">
-        <ThinBar width={160} value={v.intensity} onpick={(f) => slide("intensity", f)} />
-        <span class="mono val">{Math.round(v.intensity * 100)}%</span>
-      </div>
-    </div>
 
-    <div class="srow-inline">
-      <div class="s-lab">
-        <span>{t("settings.visuals.music_reactivity")}</span>
-        <span class="info" use:tip={{ label: t("sp.appearance.music_reactivity.desc"), wrap: true }}>
-          <Icon name="info" size={13} color="rgba(255,255,255,.42)" />
-        </span>
+      <div class="srow-inline" transition:advGrow>
+        <div class="s-lab">
+          <span>{t("settings.visuals.music_reactivity")}</span>
+          <span class="info" use:tip={{ label: t("sp.appearance.music_reactivity.desc"), wrap: true }}>
+            <Icon name="info" size={13} color="rgba(255,255,255,.42)" />
+          </span>
+        </div>
+        <div class="bar">
+          <ThinBar width={160} value={v.music_reactivity} onpick={(f) => slide("music_reactivity", f)} />
+          <span class="mono val">{Math.round(v.music_reactivity * 100)}%</span>
+        </div>
       </div>
-      <div class="bar">
-        <ThinBar width={160} value={v.music_reactivity} onpick={(f) => slide("music_reactivity", f)} />
-        <span class="mono val">{Math.round(v.music_reactivity * 100)}%</span>
-      </div>
-    </div>
+    {/if}
   </div>
 </VisualCard>
 
 <style>
+  .hr-pills { display: flex; align-items: center; gap: 6px; }
   .cur-pill {
     padding: 2px 8px;
     border-radius: 6px;

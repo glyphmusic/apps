@@ -269,8 +269,9 @@ const privacy = (): PrivacyReport => ({
   has_password: st.hasPassword,
   lines: [
     { area: "library", level: st.signedIn ? "encrypted" : "local", note: null },
-    { area: "settings", level: "visible", note: null },
+    { area: "api_keys", level: st.signedIn ? "encrypted" : "local", note: null },
     { area: "profile", level: "public", note: st.hasPassword ? null : "no_password" },
+    { area: "requests", level: "visible", note: st.signedIn ? "linked" : "anonymous" },
   ],
   events: st.events,
 });

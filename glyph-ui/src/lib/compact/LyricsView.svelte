@@ -101,8 +101,15 @@
     {#if app.lyrics.loading}
       {#each [0.62, 0.48, 0.7, 0.4, 0.56, 0.66, 0.44] as w}<div class="sk"><Skeleton w="{w * 100}%" h={24} radius={6} /></div>{/each}
     {:else if ly?.lines.length}
+      {@const nowMs = app.position * 1000 + (ly.offset_ms ?? 0)}
       {#each ly.lines as l, i}
-        <button class="l" class:on={i === active} class:past={ly.synced && i < active} onclick={() => l.time_ms != null && app.seek(l.time_ms / 1000)}>{l.text.trim() || "♪"}</button>
+        <button class="l" class:on={i === active} class:past={ly.synced && i < active} onclick={() => l.time_ms != null && app.seek(Math.max(0, (l.time_ms - (ly.offset_ms ?? 0)) / 1000))}>
+          {#if i === active && l.words && l.words.length > 0}
+            {#each l.words as w}<span class="mw" class:sung={nowMs >= w.time_ms}>{w.text}</span>{/each}
+          {:else}
+            {l.text.trim() || "♪"}
+          {/if}
+        </button>
       {/each}
     {:else}
       <p class="none">{t("lyrics.none.title")}</p>
@@ -138,6 +145,8 @@
   .l { font-size: calc(24px * var(--k)); line-height: 1.25; font-weight: 700; color: rgba(255, 255, 255, .45); text-align: left; transition: color .3s; }
   .l.past { color: rgba(255, 255, 255, .7); }
   .l.on { color: #fff; }
+  .mw { white-space: pre-wrap; color: rgba(255, 255, 255, .42); transition: color .14s ease-out; }
+  .mw.sung { color: #fff; }
   .sk { height: 24px; }
   .none { color: rgba(255, 255, 255, .7); }
   .ctl { flex: none; padding: 8px 24px 0; display: flex; flex-direction: column; gap: 6px; }

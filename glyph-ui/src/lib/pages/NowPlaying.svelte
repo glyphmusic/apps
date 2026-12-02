@@ -20,10 +20,7 @@
   import Badges from "../components/Badges.svelte";
   import EmptyState from "../components/EmptyState.svelte";
   import PlayGlyph from "../components/PlayGlyph.svelte";
-  import DownloadBadge from "../components/DownloadBadge.svelte";
   import Lyrics from "./nowplaying/Lyrics.svelte";
-  import ModeSwitch from "./nowplaying/ModeSwitch.svelte";
-  import LyricsSource from "./nowplaying/LyricsSource.svelte";
   import VideoView from "./nowplaying/VideoView.svelte";
   import { app, type ControlMenu } from "../state.svelte";
   import { saveMenu } from "./lists/actions";
@@ -31,23 +28,20 @@
   import { fmtTime } from "../fmt";
   import { keyLabel, keyOf } from "../keys";
   import { press, tip } from "../ui.svelte";
-  import { rating, trackKey } from "../api/types";
+  import { rating } from "../api/types";
 
   let vw = $state(1200), vh = $state(800);
+  let moreOpen = $state(false);
   const cur = $derived(app.player.current);
+  $effect(() => { void cur?.id; moreOpen = false; });
+  function onWinKey(e: KeyboardEvent) {
+    if (moreOpen && e.key === "Escape") { e.stopPropagation(); moreOpen = false; }
+  }
   const zen = $derived(app.zen);
   const cover = $derived(zen ? Math.min(Math.max(Math.min(vh - 290, vw * 0.6), 240), 640) : Math.min(360, Math.max(280, vh * 0.36)));
   const pos = $derived(app.position);
   const dur = $derived(app.player.duration);
   const frac = $derived(dur ? pos / dur : 0);
-  const key = $derived(cur ? trackKey(cur) : "");
-  const dl = $derived(key in app.downloading ? "busy" : cur && app.isDownloaded(cur) ? "done" : "none");
-  const prog = $derived(app.downloading[key] ?? null);
-  const dlTip = $derived(
-    dl === "busy"
-      ? `${prog == null ? t("tip.dl_song_prepare") : prog >= 0.995 ? t("tip.dl_song_finish") : tf("tip.dl_song_busy", { pct: Math.round(prog * 100) })} · ${t("ctx.cancel_download")}`
-      : dl === "done" ? t("tip.dl_song_done") : (keyOf("download") ? tf("np.download.key", { key: keyLabel(keyOf("download")) }) : t("tip.download")),
-  );
   const zenKey = $derived(keyLabel(keyOf("zen")));
   const zenTip = $derived(zen ? (zenKey ? tf("np.zen.exit_key", { key: zenKey }) : t("np.zen.exit")) : (zenKey ? tf("np.zen.key", { key: zenKey }) : t("np.zen")));
 
@@ -62,7 +56,7 @@
   }
 </script>
 
-<svelte:window bind:innerWidth={vw} bind:innerHeight={vh} />
+<svelte:window bind:innerWidth={vw} bind:innerHeight={vh} onkeydown={onWinKey} />
 
 {#snippet meta()}
   {#if cur}
@@ -87,14 +81,6 @@
   </div>
 {:else}
   <div class="page">
-    {#if !app.compact}
-      <div class="top">
-        <ModeSwitch />
-        {#if app.showLyrics && !app.videoMode}
-          <LyricsSource />
-        {/if}
-      </div>
-    {/if}
     {#if app.videoMode}
       <VideoView />
     {:else if app.showLyrics && app.lyricsOnly}
@@ -102,43 +88,84 @@
     {:else}
       <div class="root">
         <div class="wrap">
-          <div class="left">
-        <Cover track={cur} size={cover} radius={12} />
-        {@render meta()}
-        <div class="seek">
-          <span class="tm mono">{fmtTime(pos)}</span>
-          <ThinBar width={cover - 30} value={frac} live={false} onpick={(f) => dur && app.seek(f * dur)} label={dur ? (f) => fmtTime(f * dur) : undefined} onwheelstep={wheelSeek} />
-          <span class="tm mono">{dur != null ? fmtTime(dur) : "-:--"}</span>
-        </div>
-        <div class="tr">
-          <ToggleButton name="shuffle" size={17} on={app.player.shuffle || app.controlMenu?.menu === "shuffle"} accent="var(--accent)" onclick={() => app.toggleShuffle()} oncontextmenu={menu("shuffle")} />
-          <span use:press><IconButton name="skip-back" size={19} color="var(--text)" onclick={() => app.previous()} oncontextmenu={menu("back")} /></span>
-          <button class="play" use:press aria-label={app.playing ? t("common.pause") : t("common.play")} onclick={() => app.togglePlay()}>
-            <PlayGlyph loading={app.loading} playing={app.playing} size={18} button={44} />
-          </button>
-          <span use:press><IconButton name="skip-forward" size={19} color="var(--text)" onclick={() => app.next()} oncontextmenu={menu("forward")} /></span>
-          <ToggleButton name={app.player.repeat === "one" ? "repeat-1" : "repeat"} size={17} on={app.player.repeat !== "off" || app.controlMenu?.menu === "repeat"} accent="var(--accent)" onclick={() => app.cycleRepeat()} oncontextmenu={menu("repeat")} />
-        </div>
-        <div class="vol">
-          <IconButton name={app.volume <= 0.001 ? "volume-x" : "volume-2"} size={16} color={app.controlMenu?.menu === "volume" ? "var(--accent)" : undefined} onclick={() => app.toggleMute()} oncontextmenu={menu("volume")} />
-          <ThinBar width={150} value={app.volume} onpick={(f) => app.setVolume(f)} label={(f) => `${Math.round(f * 100)}%`} onwheelstep={wheelVol} />
-          <ToggleButton name="heart" size={16} on={app.isLiked(cur)} accent="var(--accent)" onclick={() => app.toggleLike(cur)} oncontextmenu={saveMenu(cur)} />
-          <ToggleButton name="timer" size={16} on={app.sleep != null || app.controlMenu?.menu === "sleep"} accent="var(--accent)" onclick={menu("sleep")} oncontextmenu={menu("sleep")} />
-          <IconButton name="tv" size={16} label={t("np.mode.video")} onclick={() => { app.lyricsOnly = false; app.videoMode = true; }} />
-          <IconButton name="arrow-right-left" size={15} label={t("tip.wrong_song")} onclick={() => app.openWrongSong(cur)} />
-          {#if app.config.ui.np_download}
-            {#if dl === "busy"}
-              <button type="button" class="dl dl-cancel" use:tip={dlTip} aria-label={t("ctx.cancel_download")} onclick={() => app.cancelDownloads([cur])}><DownloadBadge state="busy" progress={prog} size={16} arrow="arrow-down" cancellable /></button>
-            {:else if dl === "done"}
-              <span class="dl" use:tip={dlTip}><DownloadBadge state="done" size={16} /></span>
-            {:else}
-              <IconButton name="download" size={16} label={dlTip} onclick={() => app.download([cur])} />
-            {/if}
-          {/if}
-          <IconButton name="maximize-2" size={15} label={zenTip} onclick={() => (app.zen = true)} />
-        </div>
-      </div>
-      {#if app.showLyrics}<Lyrics compact={app.compact} />{/if}
+          <div class="left" style:--cov="{cover}px">
+            <Cover track={cur} size={cover} radius={14} />
+            <div class="meta-row">
+              <div class="meta left-align">
+                <div class="title"><SongTitle rating={rating(cur)}>{cur.title}</SongTitle></div>
+                <div class="by">
+                  <Badges track={cur} />
+                  <button class="artist trunc" onclick={() => app.openArtistPage(cur.artist)}>{cur.artist}</button>
+                  {#if app.player.preview}<span class="pv mono">Preview 0:30</span>{/if}
+                </div>
+              </div>
+              <div class="meta-acts">
+                <ToggleButton name="heart" size={17} on={app.isLiked(cur)} accent="var(--accent)" onclick={() => app.toggleLike(cur)} oncontextmenu={saveMenu(cur)} />
+              </div>
+            </div>
+            <div class="seek-col">
+              <ThinBar width={cover} value={frac} live={false} onpick={(f) => dur && app.seek(f * dur)} label={dur ? (f) => fmtTime(f * dur) : undefined} onwheelstep={wheelSeek} />
+              <div class="seek-times">
+                <span class="tm mono">{fmtTime(pos)}</span>
+                <span class="tm mono">{dur != null ? fmtTime(dur) : "-:--"}</span>
+              </div>
+            </div>
+            <div class="tr">
+              <ToggleButton name="shuffle" size={17} on={app.player.shuffle || app.controlMenu?.menu === "shuffle"} accent="var(--accent)" onclick={() => app.toggleShuffle()} oncontextmenu={menu("shuffle")} />
+              <span use:press><IconButton name="skip-back" size={19} color="var(--text)" onclick={() => app.previous()} oncontextmenu={menu("back")} /></span>
+              <button class="play" use:press aria-label={app.playing ? t("common.pause") : t("common.play")} onclick={() => app.togglePlay()}>
+                <PlayGlyph loading={app.loading} playing={app.playing} size={18} button={44} />
+              </button>
+              <span use:press><IconButton name="skip-forward" size={19} color="var(--text)" onclick={() => app.next()} oncontextmenu={menu("forward")} /></span>
+              <ToggleButton name={app.player.repeat === "one" ? "repeat-1" : "repeat"} size={17} on={app.player.repeat !== "off" || app.controlMenu?.menu === "repeat"} accent="var(--accent)" onclick={() => app.cycleRepeat()} oncontextmenu={menu("repeat")} />
+            </div>
+            <div class="vol">
+              <IconButton name={app.volume <= 0.001 ? "volume-x" : "volume-2"} size={16} color={app.controlMenu?.menu === "volume" ? "var(--accent)" : undefined} onclick={() => app.toggleMute()} oncontextmenu={menu("volume")} />
+              <ThinBar width={Math.max(140, Math.round(cover * 0.5))} value={app.volume} onpick={(f) => app.setVolume(f)} label={(f) => `${Math.round(f * 100)}%`} onwheelstep={wheelVol} />
+              <div class="more-wrap">
+                {#if moreOpen}
+                  <div
+                    class="more-back"
+                    onpointerdown={(e) => { e.stopPropagation(); e.preventDefault(); }}
+                    onclick={(e) => { e.stopPropagation(); moreOpen = false; }}
+                    role="presentation"
+                  ></div>
+                {/if}
+                <button
+                  type="button"
+                  class="more-btn"
+                  class:open={moreOpen}
+                  aria-label={t("tip.ellipsis-vertical")}
+                  use:tip={moreOpen ? undefined : t("tip.ellipsis-vertical")}
+                  onclick={(e) => { e.stopPropagation(); moreOpen = !moreOpen; }}
+                >
+                  <Icon name="ellipsis" size={16} color={app.sleep != null || moreOpen ? "var(--accent)" : undefined} />
+                </button>
+                {#if moreOpen}
+                  <div class="more-menu ink-light" role="menu" tabindex="-1" onclick={(e) => e.stopPropagation()} onkeydown={(e) => e.stopPropagation()}>
+                    <button type="button" class="mi" class:on={app.sleep != null} role="menuitem" onclick={(e) => { moreOpen = false; menu("sleep")(e); }}>
+                      <Icon name="timer" size={15} color={app.sleep != null ? "var(--accent)" : undefined} />
+                      <span>{t("tip.timer")}</span>
+                    </button>
+                    <button type="button" class="mi" role="menuitem" onclick={() => { moreOpen = false; app.lyricsOnly = false; app.videoMode = true; }}>
+                      <Icon name="tv" size={15} />
+                      <span>{t("np.mode.video")}</span>
+                    </button>
+                    <button type="button" class="mi" role="menuitem" onclick={() => { moreOpen = false; app.openWrongSong(cur); }}>
+                      <Icon name="arrow-right-left" size={15} />
+                      <span>{t("tip.wrong_song")}</span>
+                    </button>
+                    <button type="button" class="mi" role="menuitem" onclick={() => { moreOpen = false; app.zen = true; }}>
+                      <Icon name="maximize-2" size={15} />
+                      <span>{t("np.zen")}</span>
+                      {#if zenKey}<span class="mk mono">{zenKey}</span>{/if}
+                    </button>
+                  </div>
+                {/if}
+              </div>
+            </div>
+          </div>
+          {#if app.showLyrics}<Lyrics compact={app.compact} />{/if}
         </div>
       </div>
     {/if}
@@ -149,26 +176,77 @@
   .empty { width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; }
   .empty :global(.es) { align-self: center; }
   .page { width: 100%; height: 100%; display: flex; flex-direction: column; min-height: 0; }
-  .top { position: relative; z-index: 20; flex: none; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 16px var(--page-x) 4px; }
+  .top { position: relative; z-index: 20; flex: none; display: flex; align-items: center; justify-content: center; padding: 12px var(--page-x) 0; }
+  .dock {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 3px 5px;
+    border-radius: 10px;
+    background: rgba(18, 18, 20, .74);
+    backdrop-filter: blur(14px);
+    opacity: .72;
+    transition: opacity .2s ease-out, background-color .2s ease-out;
+  }
+  .dock:hover, .dock:focus-within { opacity: 1; background: rgba(22, 22, 26, .92); }
+  .dock-sep { width: 1px; height: 15px; background: rgba(255, 255, 255, .12); margin: 0 3px; }
   .root { flex: 1; min-height: 0; width: 100%; display: flex; justify-content: center; padding: 0 40px; }
-  .wrap { width: 100%; max-width: 1180px; height: 100%; display: flex; align-items: center; gap: 56px; }
+  .wrap { width: 100%; max-width: 1180px; height: 100%; display: flex; align-items: center; gap: 64px; }
   .only .col { width: 100%; max-width: 820px; height: 100%; display: flex; }
-  .left { flex: none; width: 380px; display: flex; flex-direction: column; align-items: center; gap: 16px; }
-  .meta { display: flex; flex-direction: column; align-items: center; gap: 4px; max-width: 100%; }
-  .title { font-size: calc(16px * var(--k)); font-weight: 600; max-width: 100%; display: flex; justify-content: center; }
+  .left { flex: none; width: var(--cov, 340px); display: flex; flex-direction: column; align-items: center; gap: 15px; }
+  .meta-row { width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 2px; }
+  .meta { display: flex; flex-direction: column; align-items: center; gap: 3px; min-width: 0; max-width: 100%; }
+  .meta.left-align { align-items: flex-start; flex: 1; }
+  .meta-acts { flex: none; display: flex; align-items: center; gap: 2px; }
+  .title { font-size: calc(17px * var(--k)); font-weight: 600; max-width: 100%; display: flex; justify-content: center; }
+  .meta.left-align .title { justify-content: flex-start; }
   .title.zen { font-size: calc(20px * var(--k)); }
   .by { display: flex; align-items: center; gap: 6px; min-width: 0; max-width: 100%; font-size: var(--md); color: var(--dim); }
   .artist:hover { color: var(--text); text-decoration: underline; }
   .pv { flex: none; font-size: var(--xs); color: var(--warn); }
-  .seek { display: flex; align-items: center; gap: 10px; }
+  .seek-col { width: 100%; display: flex; flex-direction: column; gap: 3px; }
+  .seek-times { display: flex; justify-content: space-between; }
   .tm { font-size: var(--xs); color: var(--dim); }
-  .tr { display: flex; align-items: center; gap: 14px; }
+  .tr { display: flex; align-items: center; gap: 16px; }
   .play { flex: none; width: 44px; height: 44px; border-radius: 50%; background: var(--text); display: grid; place-items: center; transition: opacity .12s; }
   .play:hover { opacity: .88; }
   .play:global(.pressing) { animation: press .25s var(--ease); }
   .vol { display: flex; align-items: center; gap: 10px; }
-  .dl { flex: none; width: 30px; height: 30px; display: grid; place-items: center; border-radius: 8px; transition: background-color .12s; }
-  .dl:hover { background: var(--hover); }
+  .more-wrap { position: relative; flex: none; }
+  .more-back { position: fixed; inset: 0; z-index: 29; }
+  .more-btn { width: 30px; height: 30px; display: grid; place-items: center; border-radius: 8px; color: var(--dim); transition: background-color .12s ease-out, color .12s ease-out; }
+  .more-btn:hover, .more-btn.open { background: var(--hover); color: var(--text); }
+  .more-menu {
+    position: absolute;
+    right: 0;
+    bottom: 38px;
+    z-index: 31;
+    min-width: 210px;
+    padding: 5px;
+    border-radius: 10px;
+    background: #1f1f1f;
+    box-shadow: 0 12px 32px rgba(0, 0, 0, .55);
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    animation: rise-in .14s var(--ease);
+  }
+  .mi {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: 100%;
+    height: 34px;
+    padding: 0 10px;
+    border-radius: 7px;
+    font-size: calc(13px * var(--k));
+    color: rgba(255, 255, 255, .86);
+    white-space: nowrap;
+    transition: background-color .12s ease-out, color .12s ease-out;
+  }
+  .mi:hover { background: rgba(255, 255, 255, .08); color: #fff; }
+  .mi.on { color: var(--accent); }
+  .mk { margin-left: auto; font-size: calc(11px * var(--k)); color: rgba(255, 255, 255, .45); }
   .zen { position: relative; width: 100%; height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 20px; }
   .exit { position: absolute; top: 8px; right: 16px; }
   /* phones: the cover column stacks over the lyrics */

@@ -2,8 +2,12 @@
   // chrome.rs titlebar: 44 px, "glyph" in accent mono 15 bold, the search
   // field centred on the window, backend status / update notice, and the
   // window pill (min / max / close) on Windows and Linux.
-  import { onMount } from "svelte";
+  import { onMount, tick } from "svelte";
+  import { fade } from "svelte/transition";
   import SearchField from "./SearchField.svelte";
+  import ModeSwitch from "../pages/nowplaying/ModeSwitch.svelte";
+  import LyricsSource from "../pages/nowplaying/LyricsSource.svelte";
+  import NpGuide from "../pages/nowplaying/NpGuide.svelte";
   import Icon from "../components/Icon.svelte";
   import Avatar from "../pages/profile/Avatar.svelte";
   import { app } from "../state.svelte";
@@ -17,6 +21,36 @@
   let { search = $bindable() }: { search?: SearchField } = $props();
   const mac = isMac();
   let maximized = $state(false);
+  let searchReveal = $state(false);
+  let searchWrap: HTMLDivElement | undefined = $state();
+  const npMode = $derived(app.view === "now_playing" && !!app.player.current && !app.settingsOpen);
+  $effect(() => { if (!npMode) searchReveal = false; });
+
+  export function revealSearch() {
+    if (npMode && !searchReveal) {
+      searchReveal = true;
+      void tick().then(() => search?.focus());
+    } else {
+      search?.focus();
+    }
+  }
+  function onSearchFocusOut(e: FocusEvent) {
+    if (!npMode || !searchReveal) return;
+    const next = e.relatedTarget as Node | null;
+    if (!next || !searchWrap?.contains(next)) {
+      searchReveal = false;
+    }
+  }
+  function onSearchKey(e: KeyboardEvent) {
+    if (npMode && searchReveal && e.key === "Escape") {
+      e.stopPropagation();
+      searchReveal = false;
+    }
+  }
+  function leaveNp() {
+    if (app.history.length) app.back();
+    else app.navigate("home");
+  }
   const desktop = $derived(
     isTauri() && app.platform !== "android" && app.platform !== "ios" && app.platform !== "web" && !onWeb(),
   );
@@ -47,9 +81,30 @@
 
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <header class="tb" class:mac onmousedown={titlebarDown} data-part="titlebar">
-  <div class="left">
-    <span class="logo mono">glyph</span>
-    {#if desktop}
+  <div class="left" data-guide="np-back">
+    {#if npMode}
+      <button
+        class="nb"
+        type="button"
+        data-no-drag
+        aria-label={t("nav.back")}
+        use:tip={t("nav.back")}
+        onmousedown={(e) => e.stopPropagation()}
+        onclick={leaveNp}
+      >
+        <Icon name="chevron-down" size={18} />
+      </button>
+    {/if}
+    <button
+      class="logo mono"
+      type="button"
+      data-no-drag
+      aria-label={t("nav.home")}
+      use:tip={t("nav.home")}
+      onmousedown={(e) => e.stopPropagation()}
+      onclick={() => { app.settingsOpen = false; app.navigate("home"); }}
+    >glyph</button>
+    {#if desktop && !npMode}
       <div class="nav" data-no-drag>
         <button
           class="nb"
@@ -74,7 +129,34 @@
       </div>
     {/if}
   </div>
-  <div class="center"><SearchField bind:this={search} /></div>
+  <div class="center">
+    {#if npMode && !searchReveal}
+      <div
+        class="np-dock ink-light"
+        data-no-drag
+        data-guide="np-dock"
+        onmousedown={(e) => e.stopPropagation()}
+        transition:fade={{ duration: 150 }}
+      >
+        <ModeSwitch minimal />
+        {#if app.showLyrics && !app.videoMode && app.lyrics.lyrics && !app.lyrics.loading}
+          <span class="np-sep" aria-hidden="true"></span>
+          <LyricsSource inline />
+        {/if}
+      </div>
+    {:else}
+      <div
+        class="search-wrap"
+        data-guide="search"
+        bind:this={searchWrap}
+        onfocusout={onSearchFocusOut}
+        onkeydown={onSearchKey}
+        transition:fade={{ duration: 150 }}
+      >
+        <SearchField bind:this={search} />
+      </div>
+    {/if}
+  </div>
   <div class="right">
     {#if status}
       <button class="st mono" class:warn={status.warn} onclick={() => !onWeb() && app.openSettings("server")}>{status.text}</button>
@@ -84,12 +166,12 @@
     {/if}
     {#if webInstall}
       {#if onWeb()}
-        <button type="button" class="install" onclick={openInstallSheet} data-no-drag>
+        <button type="button" class="install ink-light" onclick={openInstallSheet} data-no-drag>
           <Icon name="download" size={14} />
           <span>{t("web.install_app")}</span>
         </button>
       {:else}
-        <a class="install" href={GET_APP_URL} target="_blank" rel="noopener noreferrer" data-no-drag>
+        <a class="install ink-light" href={GET_APP_URL} target="_blank" rel="noopener noreferrer" data-no-drag>
           <Icon name="download" size={14} />
           <span>{t("web.install_app")}</span>
         </a>
@@ -133,18 +215,37 @@
     {/if}
   </div>
 </header>
+{#if npMode}
+  <NpGuide />
+{/if}
 
 <style>
   .tb { position: relative; flex: none; height: var(--titlebar-h); width: 100%; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 420px) minmax(0, 1fr); align-items: center; gap: 12px; padding: 0 8px 0 18px; z-index: 20; }
   .tb.mac { padding-left: 84px; }
   .left { justify-self: start; display: flex; align-items: center; gap: 14px; min-width: 0; }
-  .logo { font-size: calc(15px * var(--k)); font-weight: 700; color: var(--accent); }
+  .logo { font-size: calc(15px * var(--k)); font-weight: 700; color: var(--accent); cursor: pointer; transition: opacity .14s ease-out; }
+  .logo:hover { opacity: .82; }
   .nav { display: flex; align-items: center; gap: 2px; }
   .nb { width: 28px; height: 28px; display: grid; place-items: center; border-radius: 7px; color: var(--text); opacity: .82; transition: background-color .12s ease-out, opacity .12s ease-out, transform .12s ease-out; }
   .nb:hover:not(:disabled) { background: var(--hover); opacity: 1; }
   .nb:active:not(:disabled) { background: var(--active); transform: scale(.94); }
   .nb:disabled { opacity: .28; pointer-events: none; }
-  .center { justify-self: center; width: 100%; max-width: 420px; min-width: 0; display: flex; align-items: center; justify-content: center; }
+  .center { justify-self: center; width: 100%; max-width: 460px; min-width: 0; display: grid; place-items: center; }
+  .center > * { grid-area: 1 / 1; }
+  .search-wrap { width: 100%; max-width: 420px; display: flex; justify-content: center; }
+  .np-dock {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 3px 6px;
+    border-radius: 10px;
+    background: rgba(18, 18, 20, .74);
+    backdrop-filter: blur(14px);
+    opacity: .78;
+    transition: opacity .2s ease-out, background-color .2s ease-out;
+  }
+  .np-dock:hover, .np-dock:focus-within { opacity: 1; background: rgba(22, 22, 26, .92); }
+  .np-sep { width: 1px; height: 15px; background: rgba(255, 255, 255, .12); margin: 0 3px; }
   .right { justify-self: end; display: flex; align-items: center; gap: 12px; min-width: 0; }
   .st, .up { flex: none; white-space: nowrap; font-size: var(--xs); color: var(--faint); position: relative; }
   .st.warn { color: var(--warn); }

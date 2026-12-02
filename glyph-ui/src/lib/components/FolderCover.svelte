@@ -7,6 +7,7 @@
   import Cover from "./Cover.svelte";
   import { app } from "../state.svelte";
   import { cornerPx } from "../corners";
+  import { asciiCoverSrc } from "../ascii-cover.svelte";
   let { id, size = 36, open = false }: { id: string; size?: number; open?: boolean } = $props();
   const r = $derived(Math.min(12, Math.max(6, size * 0.06)));
   const lists = $derived(app.folderPlaylists(id).slice(0, 4));
@@ -23,7 +24,7 @@
       {#each [0, 1, 2, 3] as i (i)}
         {@const p = lists[i]}
         {#if p?.cover}
-          <img src={p.cover} alt="" decoding="async" style:width="{cell}px" style:height="{cell}px" style:border-radius={cornerPx(cr)} />
+          <img src={asciiCoverSrc(p.cover, cell) ?? p.cover} alt="" decoding="async" style:width="{cell}px" style:height="{cell}px" style:border-radius={cornerPx(cr)} />
         {:else if p?.tracks[0]}
           <Cover track={p.tracks[0]} size={cell} radius={cr} />
         {:else}

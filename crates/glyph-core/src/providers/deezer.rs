@@ -373,7 +373,13 @@ impl Deezer {
     }
 
     pub(crate) async fn get(&self, url: &str, query: &[(&str, &str)]) -> Result<serde_json::Value> {
-        let v: serde_json::Value = send_json(self.http.get(url).query(query)).await?;
+        let v: serde_json::Value = send_json(
+            self.http
+                .get(url)
+                .header(reqwest::header::ACCEPT_LANGUAGE, "en-US,en;q=0.9")
+                .query(query),
+        )
+        .await?;
         check_error(&v)?;
         Ok(v)
     }
@@ -382,7 +388,14 @@ impl Deezer {
     /// error code 4) for bulk playlist / profile transfers.
     pub(crate) async fn get_retry(&self, url: &str, query: &[(&str, &str)]) -> Result<serde_json::Value> {
         for attempt in 0..5u32 {
-            let v: serde_json::Value = send_json_with_retry(self.http.get(url).query(query), 3).await?;
+            let v: serde_json::Value = send_json_with_retry(
+                self.http
+                    .get(url)
+                    .header(reqwest::header::ACCEPT_LANGUAGE, "en-US,en;q=0.9")
+                    .query(query),
+                3,
+            )
+            .await?;
             match check_error(&v) {
                 Ok(()) => return Ok(v),
                 Err(e) if matches!(e.downcast_ref::<ProviderError>(), Some(ProviderError::Quota)) && attempt < 4 => {

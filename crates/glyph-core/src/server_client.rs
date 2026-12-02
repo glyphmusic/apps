@@ -1787,6 +1787,21 @@ impl ServerClient {
         Ok(resp.bytes().await?.to_vec())
     }
 
+    pub async fn upload_background(&self, token: &str, name: &str, bytes: Vec<u8>) -> Result<()> {
+        Self::check(self.authed(reqwest::Method::PUT, &format!("/v1/sync/backgrounds/{name}"), token).body(bytes).send().await?).await?;
+        Ok(())
+    }
+
+    pub async fn download_background(&self, token: &str, name: &str) -> Result<Vec<u8>> {
+        let resp = Self::check(self.authed(reqwest::Method::GET, &format!("/v1/sync/backgrounds/{name}"), token).send().await?).await?;
+        Ok(resp.bytes().await?.to_vec())
+    }
+
+    pub async fn delete_background(&self, token: &str, name: &str) -> Result<()> {
+        Self::check(self.authed(reqwest::Method::DELETE, &format!("/v1/sync/backgrounds/{name}"), token).send().await?).await?;
+        Ok(())
+    }
+
     // ---------------------------------------------------------- profiles
 
     pub async fn profile_settings(&self, token: &str) -> Result<ProfileSettings> {

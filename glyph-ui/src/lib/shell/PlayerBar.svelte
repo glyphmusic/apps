@@ -3,6 +3,7 @@
   // (cover 48, title / artist + source badge, like), transport (shuffle, prev,
   // play, next, repeat) + seek row centred on the whole bar, right pill
   // (connect, volume, sleep, mini, queue). Right click on a control opens its menu.
+  import { untrack } from "svelte";
   import Icon from "../components/Icon.svelte";
   import IconButton from "../components/IconButton.svelte";
   import ToggleButton from "../components/ToggleButton.svelte";
@@ -21,11 +22,49 @@
   import { toggleWebMini } from "../web-mini.svelte";
   import { t } from "../i18n.svelte";
   import { fmtTime } from "../fmt";
-  import { press } from "../ui.svelte";
+  import { fx, press } from "../ui.svelte";
   import { rating, trackKey } from "../api/types";
+  import { ensureCoverPalette, getCoverPalette, rgbCss } from "../compact/cover-palette.svelte";
 
   let barW = $state(1200);
   let volHover = $state(false);
+  let barMenu = $state<{ x: number; y: number; kind: "bar" | "loop"; at: number | null } | null>(null);
+  function openBarMenu(e: MouseEvent) {
+    e.preventDefault();
+    app.closeMenus();
+    const x = Math.min(window.innerWidth - 236, Math.max(8, e.clientX));
+    const y = Math.min(window.innerHeight - 16, Math.max(48, e.clientY));
+    const pad = 5;
+    if (seekEl && cur && dur) {
+      const r = seekEl.getBoundingClientRect();
+      if (e.clientX >= r.left - pad && e.clientX <= r.right + pad && e.clientY >= r.top - pad && e.clientY <= r.bottom + pad) {
+        const at = Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)) * dur;
+        barMenu = { x, y, kind: "loop", at };
+        return;
+      }
+    }
+    barMenu = { x, y, kind: "bar", at: null };
+  }
+  function setLoopFromMenu(kind: "a" | "b" | "clear") {
+    const at = barMenu?.at ?? pos;
+    barMenu = null;
+    if (kind === "clear") { app.setLoop(null, null); return; }
+    if (!dur) return;
+    if (kind === "a") {
+      const b = app.player.loop_b;
+      app.setLoop(b != null ? Math.min(at, b) : at, b != null ? Math.max(at, b) : null);
+    } else {
+      const a = app.player.loop_a;
+      app.setLoop(a != null ? Math.min(a, at) : null, a != null ? Math.max(a, at) : at);
+    }
+  }
+  function onWinKey(e: KeyboardEvent) {
+    if (barMenu && e.key === "Escape") { e.stopPropagation(); barMenu = null; }
+  }
+  function toggleCoverColor() {
+    const next = !useCoverColor;
+    void app.setConfig((c) => { c.ui.np_cover_color = next; });
+  }
   const SEEK_W = $derived(Math.min(340, Math.max(160, barW - 460)));
   const folded = $derived(barW < 1072);
   const cur = $derived(app.player.current);
@@ -35,6 +74,38 @@
   const volVal = $derived(app.videoMode ? (videoState.muted ? 0 : videoState.volume) : app.volume);
   const key = $derived(cur ? trackKey(cur) : "");
   const elsewhere = $derived(app.devices.some((d) => d.active && d.kind !== "this") || app.jamOpen);
+
+  // Cover-derived accent tint along the player bar (same palette & cross-fade as mobile MiniBar).
+  const useCoverColor = $derived(app.config.ui.np_cover_color !== false);
+  const coverPal = $derived(useCoverColor && cur ? getCoverPalette(cur) : null);
+  $effect(() => {
+    if (useCoverColor && cur) ensureCoverPalette(cur);
+  });
+  const barTint = $derived.by(() => {
+    if (!coverPal) return "";
+    const dark = rgbCss(coverPal[0]);
+    const mid = rgbCss(coverPal[1]);
+    return `linear-gradient(105deg, rgba(${mid}, .34) 0%, rgba(${dark}, .42) 55%, rgba(${dark}, .24) 100%)`;
+  });
+  let tintSlots = $state<[string, string]>(["", ""]);
+  let tintSlot = $state<0 | 1>(0);
+  $effect(() => {
+    const bg = barTint;
+    untrack(() => {
+      if (!bg) return;
+      if (!tintSlots[0] && !tintSlots[1]) {
+        tintSlots = [bg, ""];
+        tintSlot = 0;
+        return;
+      }
+      if (tintSlots[tintSlot] === bg) return;
+      const nextSlot: 0 | 1 = tintSlot === 0 ? 1 : 0;
+      const copy: [string, string] = [tintSlots[0], tintSlots[1]];
+      copy[nextSlot] = bg;
+      tintSlots = copy;
+      tintSlot = nextSlot;
+    });
+  });
 
   function menu(m: ControlMenu) {
     return (e: MouseEvent) => { e.preventDefault(); e.stopPropagation(); app.closeMenus(); app.controlMenu = { menu: m, x: e.clientX, y: e.clientY }; };
@@ -81,7 +152,14 @@
   const lb = $derived(dur && app.player.loop_b != null ? (app.player.loop_b / dur) * SEEK_W : null);
 </script>
 
-<div class="bar" bind:clientWidth={barW} data-part="player-bar">
+<svelte:window onkeydown={onWinKey} />
+
+<!-- svelte-ignore a11y_no_static_element_interactions -->
+<div class="bar ink-light" bind:clientWidth={barW} data-part="player-bar" oncontextmenu={openBarMenu}>
+  <span class="tint" aria-hidden="true" style:opacity={barTint ? 1 : 0}>
+    <i class="tint-l" class:on={tintSlot === 0 && !!tintSlots[0]} class:instant={fx.reduce} style:background={tintSlots[0]}></i>
+    <i class="tint-l" class:on={tintSlot === 1 && !!tintSlots[1]} class:instant={fx.reduce} style:background={tintSlots[1]}></i>
+  </span>
   {#if jam.bursts.length}
     <div class="bursts" aria-hidden="true">
       {#each jam.bursts as b (b.id)}
@@ -171,9 +249,64 @@
   </div>
 </div>
 
+{#if barMenu}
+  <div
+    class="bm-back"
+    onpointerdown={(e) => { e.stopPropagation(); e.preventDefault(); }}
+    onclick={() => (barMenu = null)}
+    oncontextmenu={(e) => { e.preventDefault(); barMenu = null; }}
+    role="presentation"
+  ></div>
+  <div
+    class="bm ink-light"
+    role="menu"
+    tabindex="-1"
+    style:left="{barMenu.x}px"
+    style:bottom="{Math.max(12, window.innerHeight - barMenu.y + 6)}px"
+    onclick={(e) => e.stopPropagation()}
+    onkeydown={(e) => e.stopPropagation()}
+  >
+    {#if barMenu.kind === "loop"}
+      <button type="button" class="bmi" role="menuitem" onclick={() => setLoopFromMenu("a")}>
+        <Icon name="repeat" size={15} color={app.player.loop_a != null ? "var(--accent)" : undefined} />
+        <span class="bml">{t("sp.keys.loop_start")}</span>
+        {#if app.player.loop_a != null}<span class="bmt mono">{fmtTime(app.player.loop_a)}</span>{/if}
+      </button>
+      <button type="button" class="bmi" role="menuitem" onclick={() => setLoopFromMenu("b")}>
+        <Icon name="repeat" size={15} color={app.player.loop_b != null ? "var(--accent)" : undefined} />
+        <span class="bml">{t("sp.keys.loop_end")}</span>
+        {#if app.player.loop_b != null}<span class="bmt mono">{fmtTime(app.player.loop_b)}</span>{/if}
+      </button>
+      {#if app.player.loop_a != null || app.player.loop_b != null}
+        <div class="bm-sep"></div>
+        <button type="button" class="bmi" role="menuitem" onclick={() => setLoopFromMenu("clear")}>
+          <Icon name="x" size={15} />
+          <span class="bml">{t("sp.keys.loop_clear")}</span>
+        </button>
+      {/if}
+    {:else}
+      <button type="button" class="bmi" role="menuitemcheckbox" aria-checked={useCoverColor} onclick={toggleCoverColor}>
+        <Icon name="sparkles" size={15} color={useCoverColor ? "var(--accent)" : undefined} />
+        <span class="bml">{t("sp.appearance.cover_color")}</span>
+        <span class="bmc">{#if useCoverColor}<Icon name="check" size={14} color="var(--accent)" />{/if}</span>
+      </button>
+      <div class="bm-sep"></div>
+      <button type="button" class="bmi" role="menuitem" onclick={() => { barMenu = null; app.openSettings("appearance"); }}>
+        <Icon name="sliders-horizontal" size={15} />
+        <span class="bml">{t("sp.appearance")}</span>
+      </button>
+    {/if}
+  </div>
+{/if}
+
 <style>
-  .bar { position: relative; flex: none; height: var(--player-h); width: 100%; padding: 0 12px; display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 12px; border-radius: 12px; background: rgba(15, 15, 15, .94); --ink: 242, 242, 242; }
-  .center { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; min-width: 0; }
+  .bar { position: relative; flex: none; height: var(--player-h); width: 100%; padding: 0 12px; display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 12px; border-radius: 12px; background: rgba(15, 15, 15, .94); }
+  .tint { position: absolute; inset: 0; border-radius: inherit; overflow: hidden; pointer-events: none; z-index: 0; transition: opacity .45s ease-out; }
+  .tint-l { position: absolute; inset: 0; opacity: 0; transition: opacity .65s ease-out; }
+  .tint-l.on { opacity: 1; }
+  .tint-l.instant { transition: none; }
+  .center, .side { z-index: 1; }
+  .center { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; min-width: 0; }
   .tr { display: flex; align-items: center; gap: 14px; }
   .play { width: 34px; height: 34px; display: grid; place-items: center; }
   .play i { width: 34px; height: 34px; border-radius: 50%; background: #fff; display: grid; place-items: center; transition: opacity .12s, transform .12s; }
@@ -207,6 +340,38 @@
   .bursts { position: absolute; left: 0; right: 0; bottom: calc(100% + 4px); height: 0; pointer-events: none; overflow: visible; z-index: 25; }
   .burst { position: absolute; bottom: 0; display: inline-flex; color: rgba(255, 255, 255, .92); user-select: none; will-change: transform, opacity; animation: jam-float 1.6s cubic-bezier(.2, .8, .25, 1) both; }
   .burst.ac { color: var(--accent); }
+  .bm-back { position: fixed; inset: 0; z-index: 90; }
+  .bm {
+    position: fixed;
+    z-index: 91;
+    min-width: 224px;
+    padding: 5px;
+    border-radius: 10px;
+    background: #1f1f1f;
+    box-shadow: 0 12px 32px rgba(0, 0, 0, .58);
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    animation: rise-in .14s var(--ease);
+  }
+  .bmi {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: 100%;
+    height: 34px;
+    padding: 0 10px;
+    border-radius: 7px;
+    font-size: calc(13px * var(--k));
+    color: rgba(255, 255, 255, .88);
+    white-space: nowrap;
+    transition: background-color .12s ease-out, color .12s ease-out;
+  }
+  .bmi:hover { background: rgba(255, 255, 255, .08); color: #fff; }
+  .bml { flex: 1; text-align: left; }
+  .bmt { flex: none; font-size: calc(11px * var(--k)); color: var(--accent); }
+  .bmc { width: 16px; display: grid; place-items: center; flex: none; }
+  .bm-sep { height: 1px; margin: 3px 6px; background: rgba(255, 255, 255, .08); }
   @keyframes jam-float {
     0% { opacity: 0; transform: translate3d(-50%, 8px, 0) rotate(var(--r0)) scale(calc(var(--s) * .72)); }
     14% { opacity: 1; }

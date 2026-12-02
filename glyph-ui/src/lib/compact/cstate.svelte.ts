@@ -423,6 +423,10 @@ export function installAndroidBack() {
   (window as unknown as { __glyphBack?: () => boolean }).__glyphBack = () => {
     if (pwa.sheetOpen) { pwa.sheetOpen = false; return true; }
     if (app.feedbackOpen) { app.feedbackOpen = false; return true; }
+    if (app.playbackHelp) { app.playbackHelp = false; return true; }
+    if (app.tastePickerOpen) { app.tastePickerOpen = false; return true; }
+    if (app.featureGuide) { app.featureGuide = false; return true; }
+    if (app.wrongSong) { app.wrongSong = null; return true; }
     if (app.confirm) { app.confirm = null; return true; }
     if (app.shareSheet) { app.shareSheet = null; return true; }
     if (app.pickSongs) { app.pickSongs = null; return true; }
@@ -440,6 +444,7 @@ export function installAndroidBack() {
     if (app.showQueue) { app.showQueue = false; return true; }
     if (app.showDevices) { app.showDevices = false; return true; }
     if (phone.npOpen) { phone.npOpen = false; return true; }
+    if (app.view === "list" && app.picking) { app.stopPicking(); return true; }
     if (app.view === "library" && phone.libSearch) { phone.libSearch = false; phone.libQuery = ""; return true; }
     if (app.view === "library" && app.libraryFolder) { app.libraryFolder = null; return true; }
     if (app.view === "stats" && statsState.recap) { statsState.recap = null; return true; }

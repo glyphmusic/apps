@@ -22,6 +22,8 @@
   import Tog from "./Tog.svelte";
   import Check from "./Check.svelte";
   import PluginHost from "./PluginHost.svelte";
+  import AdvHint from "./AdvHint.svelte";
+  import { adv } from "./advanced.svelte";
   import { formatBytes, isMobile } from "./util";
   import type { StorageStats } from "./types";
 
@@ -51,6 +53,8 @@
     return vals.map((v) => { const len = total > 0 ? (v / total) * CIRC : 0; const s = { len, off: -acc }; acc += len; return s; });
   });
   const selBytes = $derived(vals.reduce((a, v, i) => a + (selected[i] ? v : 0), 0));
+  const dlBytes = $derived(stats?.downloads ?? 0);
+  const cacheBytes = $derived(Math.max(0, total - dlBytes));
 
   const cur = $derived(app.config.storage.cache_limit_mb);
   const curI = $derived(LIMITS.indexOf(cur));
@@ -75,6 +79,13 @@
     }
     refresh();
   }
+  async function clearCache() {
+    for (const k of ["covers", "lyrics", "catalog", "streams"] as const) {
+      try { await backend().call("storage_clear", { kind: k }); } catch (e) { app.toastProblem(String((e as Error)?.message ?? e)); continue; }
+      if (k === "catalog") { const open = app.view === "artist" ? app.openArtist?.toLowerCase() : undefined; for (const a of Object.keys(app.artists)) if (a !== open) delete app.artists[a]; }
+    }
+    refresh();
+  }
   async function pickDir() { await backend().call("storage_set_download_dir", { pick: true }); refresh(); }
   async function resetDir() { await backend().call("storage_set_download_dir", { dir: null }); refresh(); }
   const dlDir = $derived(app.config.storage.download_dir ?? stats?.default_download_dir ?? "");
@@ -90,18 +101,36 @@
     <div class="col">
       <Surface pad={14}>
         <div class="bd">
-          <div class="legend">
-            {#each KINDS as k, i (k)}
-              <button class="lg" class:lit={hover === i} onclick={() => (selected[i] = !selected[i])} onpointerenter={() => (hover = i)} onpointerleave={() => (hover = null)}>
-                <Check on={selected[i]} />
-                <span class="dot" style:background={COLORS[i]}></span>
-                <span class="nm" class:off={!selected[i]}>{t(LABELS[k])}</span>
-                <span class="mono pc">{pct(vals[i])}</span>
+          {#if adv.on}
+            <div class="legend">
+              {#each KINDS as k, i (k)}
+                <button class="lg" class:lit={hover === i} onclick={() => (selected[i] = !selected[i])} onpointerenter={() => (hover = i)} onpointerleave={() => (hover = null)}>
+                  <Check on={selected[i]} />
+                  <span class="dot" style:background={COLORS[i]}></span>
+                  <span class="nm" class:off={!selected[i]}>{t(LABELS[k])}</span>
+                  <span class="mono pc">{pct(vals[i])}</span>
+                  <span class="fl"></span>
+                  <span class="mono sz" class:off={!selected[i]}>{formatBytes(vals[i])}</span>
+                </button>
+              {/each}
+            </div>
+          {:else}
+            <div class="simple-sum">
+              <div class="srow-st">
+                <span class="dot" style:background={COLORS[1]}></span>
+                <span class="nm">{t("sp.storage.downloads")}</span>
                 <span class="fl"></span>
-                <span class="mono sz" class:off={!selected[i]}>{formatBytes(vals[i])}</span>
-              </button>
-            {/each}
-          </div>
+                <span class="mono sz">{formatBytes(dlBytes)}</span>
+              </div>
+              <div class="srow-st">
+                <span class="dot" style:background={COLORS[0]}></span>
+                <span class="nm">{t("sp.storage.cache")}</span>
+                <span class="fl"></span>
+                <span class="mono sz">{formatBytes(cacheBytes)}</span>
+              </div>
+              <div class="s-hint">{t("sp.storage.cache.desc")}</div>
+            </div>
+          {/if}
           <div class="ring">
             <div class="don" style:width="{SIZE}px" style:height="{SIZE}px">
               <svg width={SIZE} height={SIZE} viewBox="0 0 {SIZE} {SIZE}" aria-hidden="true">
@@ -110,7 +139,8 @@
                 {:else}
                   {#each segs as s, i}
                     {#if vals[i] > 0}
-                      <circle class="seg" cx={SIZE / 2} cy={SIZE / 2} r={R} fill="none" stroke={COLORS[i]} stroke-width={TH}
+                      {@const off = adv.on && !selected[i]}
+                      <circle class="seg" cx={SIZE / 2} cy={SIZE / 2} r={R} fill="none" stroke={off ? "rgba(255,255,255,.16)" : COLORS[i]} stroke-width={TH}
                         stroke-dasharray="{Math.max(0, s.len - 0.5)} {CIRC}" stroke-dashoffset={s.off} transform="rotate(-90 {SIZE / 2} {SIZE / 2})"
                         opacity={hover != null && hover !== i ? 0.35 : 1} role="presentation" onpointerenter={() => (hover = i)} onpointerleave={() => (hover = null)} />
                     {/if}
@@ -125,7 +155,11 @@
       </Surface>
 
       <div class="act">
-        <button class="clr" disabled={selBytes <= 0} onclick={clear}>{tf("sp.storage.clearsel", { size: formatBytes(selBytes) })}</button>
+        {#if adv.on}
+          <button class="clr" disabled={selBytes <= 0} onclick={clear}>{tf("sp.storage.clearsel", { size: formatBytes(selBytes) })}</button>
+        {:else}
+          <button class="clr" disabled={cacheBytes <= 0} onclick={clearCache}>{tf("sp.storage.clearcache", { size: formatBytes(cacheBytes) })}</button>
+        {/if}
         {#if !touch}
           <button class="opn" onclick={() => backend().call("reveal_data_dir")}>
             <Icon name="folder-open" size={15} color="rgba(255,255,255,.85)" /><span>{t("sp.storage.openfolder")}</span>
@@ -170,6 +204,7 @@
           </Row>
         {/if}
       </Rows>
+      <AdvHint />
     </div>
   {/if}
 </PluginHost>
@@ -179,6 +214,9 @@
   .sk { padding-top: 6px; max-width: 520px; }
   .bd { display: flex; flex-wrap: wrap; align-items: center; gap: 16px 28px; }
   .legend { flex: 1 1 280px; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+  .simple-sum { flex: 1 1 240px; min-width: 0; display: flex; flex-direction: column; gap: 8px; padding: 4px 6px; }
+  .srow-st { display: flex; align-items: center; gap: 10px; font-size: calc(13.5px * var(--k)); }
+  .s-hint { padding-top: 4px; font-size: calc(12px * var(--k)); color: rgba(255, 255, 255, .48); line-height: 1.4; }
   .lg { height: 36px; padding: 0 10px; display: flex; align-items: center; gap: 10px; border-radius: 8px; font-size: calc(13.5px * var(--k)); transition: background-color .12s; }
   .lg:hover, .lg.lit { background: rgba(255, 255, 255, .06); }
   .dot { width: 8px; height: 8px; border-radius: 50%; margin-left: 4px; flex: none; }
@@ -190,7 +228,7 @@
   .sz.off { color: rgba(255, 255, 255, .45); }
   .ring { flex: none; padding-right: 16px; display: flex; flex-direction: column; align-items: center; gap: 8px; margin: 0 auto; }
   .don { position: relative; }
-  .seg { transition: opacity .15s ease-out; cursor: default; pointer-events: stroke; }
+  .seg { transition: opacity .15s ease-out, stroke .15s ease-out; cursor: default; pointer-events: stroke; }
   .mid { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; pointer-events: none; }
   .num { font-size: calc(22px * var(--k)); font-weight: 700; color: #fff; }
   .un { font-size: calc(10.5px * var(--k)); color: rgba(255, 255, 255, .6); }

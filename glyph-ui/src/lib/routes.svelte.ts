@@ -182,6 +182,7 @@ function restore(e: Entry) {
   app.forwardHistory = [];
   app.settingsOpen = false;
   const r = e.route;
+  app.setPendingScroll(r.scrollTop);
   app.view = r.view; app.openList = r.list; app.openArtist = r.artist; app.openProfile = r.profile; app.section = r.section;
   const search = e.path.split("?")[1] ?? "";
   applyParams(r.view, r.list, search);
@@ -251,6 +252,11 @@ export function installRoutes(): () => void {
         if (prev != null && path === prev) { popping++; history.back(); return; }
         // Changing tabs, filters, queries, or sub-views on the same page updates the current entry.
         if (baseOf(path) === baseOf(cur)) { history.replaceState(entry(prev), "", BASE + path + hash); return; }
+        const curState = history.state as Entry | null;
+        const leftScroll = back[back.length - 1]?.scrollTop;
+        if (curState?.route && leftScroll != null && curState.route.scrollTop !== leftScroll) {
+          history.replaceState({ ...curState, route: { ...curState.route, scrollTop: leftScroll } }, "");
+        }
         prev = cur;
         history.pushState(entry(cur), "", BASE + path + hash);
       });

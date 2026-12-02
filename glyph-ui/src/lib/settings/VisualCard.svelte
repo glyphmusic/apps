@@ -8,6 +8,7 @@
   import { sui } from "./settings.svelte";
   import { app } from "../state.svelte";
   import { hiddenLabels, pl } from "./plugins-state.svelte";
+  import { advGrow, hiddenAdvancedLabels } from "./advanced.svelte";
   import { t } from "../i18n.svelte";
   import type { PluginHost } from "./host";
   import PluginSection from "./PluginSection.svelte";
@@ -34,7 +35,7 @@
   let el: HTMLDivElement | undefined = $state();
 
   const allLabels = $derived([label, ...extraLabels]);
-  const hidden = $derived(hiddenLabels().has(label));
+  const hidden = $derived(hiddenLabels().has(label) || hiddenAdvancedLabels().has(label));
   const lit = $derived(sui.flash != null && allLabels.includes(sui.flash.label));
   const after = $derived(
     host
@@ -54,7 +55,7 @@
 </script>
 
 {#if !hidden}
-  <div class="vcard" class:lit class:dim bind:this={el}>
+  <div class="vcard" class:lit class:dim bind:this={el} transition:advGrow>
     <div class="head">
       <div class="lt">
         <span class="lab">{label}</span>

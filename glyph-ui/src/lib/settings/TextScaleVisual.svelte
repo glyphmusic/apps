@@ -2,6 +2,8 @@
   import { app } from "../state.svelte";
   import { t } from "../i18n.svelte";
   import VisualCard from "./VisualCard.svelte";
+  import AdvHint from "./AdvHint.svelte";
+  import { adv, advGrow } from "./advanced.svelte";
 
   const STEPS = [0.9, 0.95, 1.0, 1.05, 1.1, 1.15, 1.2, 1.25, 1.3] as const;
 
@@ -39,7 +41,10 @@
 
 <VisualCard label={t("sp.appearance.text")} info={t("sp.appearance.text.desc")}>
   {#snippet right()}
-    <span class="mono pct">{Math.round(scale * 100)} %</span>
+    <div class="hr-pills">
+      <span class="mono pct">{Math.round(scale * 100)} %</span>
+      <AdvHint variant="pill" />
+    </div>
   {/snippet}
 
   <div class="thumbs" role="group" aria-label={t("sp.appearance.text")}>
@@ -87,36 +92,42 @@
     </button>
   </div>
 
-  <!-- svelte-ignore a11y_no_static_element_interactions -->
-  <div class="stops" onwheel={wheel} role="radiogroup" aria-label={t("sp.appearance.text")}>
-    {#each STEPS as step, i (step)}
-      {@const on = i === activeIdx}
-      <button
-        class="stop"
-        class:on
-        class:minor={i % 2 === 1}
-        role="radio"
-        aria-checked={on}
-        onclick={() => pick(step)}
-      >
-        <span class="trk">
-          <span class="seg" class:vis={i > 0}></span>
-          <span class="seg" class:vis={i + 1 < STEPS.length}></span>
-          <span class="dot"></span>
-        </span>
-        <span class="sl">{Math.round(step * 100)} %</span>
-      </button>
-    {/each}
-  </div>
+  {#if adv.on}
+    <div class="fine" transition:advGrow>
+      <!-- svelte-ignore a11y_no_static_element_interactions -->
+      <div class="stops" onwheel={wheel} role="radiogroup" aria-label={t("sp.appearance.text")}>
+        {#each STEPS as step, i (step)}
+          {@const on = i === activeIdx}
+          <button
+            class="stop"
+            class:on
+            class:minor={i % 2 === 1}
+            role="radio"
+            aria-checked={on}
+            onclick={() => pick(step)}
+          >
+            <span class="trk">
+              <span class="seg" class:vis={i > 0}></span>
+              <span class="seg" class:vis={i + 1 < STEPS.length}></span>
+              <span class="dot"></span>
+            </span>
+            <span class="sl">{Math.round(step * 100)} %</span>
+          </button>
+        {/each}
+      </div>
 
-  <div class="foot">
-    <button class="reset" disabled={isDefault} onclick={() => pick(1.0)}>
-      {t("sp.appearance.text.reset")}
-    </button>
-  </div>
+      <div class="foot">
+        <button class="reset" disabled={isDefault} onclick={() => pick(1.0)}>
+          {t("sp.appearance.text.reset")}
+        </button>
+      </div>
+    </div>
+  {/if}
 </VisualCard>
 
 <style>
+  .hr-pills { display: flex; align-items: center; gap: 6px; }
+  .fine { display: flex; flex-direction: column; gap: 10px; }
   .pct {
     padding: 2px 8px;
     border-radius: 6px;
@@ -247,7 +258,7 @@
   .reset {
     height: 32px;
     padding: 0 18px;
-    border-radius: 999px;
+    border-radius: 8px;
     background: rgba(255, 255, 255, .1);
     font-size: 13px;
     font-weight: 600;

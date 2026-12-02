@@ -154,6 +154,7 @@
       });
     }
     const sc = document.getElementById("main-scroll");
+    const restoredScrollTop = isNewList ? untrack(() => app.consumePendingScroll()) : null;
     if (!sc) {
       settledKey = key;
       settledRevealH = targetH;
@@ -164,11 +165,14 @@
       prevRevealH: prevH,
       nextRevealH: targetH,
       currentScrollTop: sc.scrollTop,
+      restoredScrollTop,
     });
     if (nextScroll == null) return;
 
     let cancelled = false;
     let raf = 0;
+    let timer = 0;
+    let ro: ResizeObserver | null = null;
     const finish = () => {
       settledKey = key;
       settledRevealH = targetH;
@@ -184,7 +188,7 @@
       }
       sc.scrollTop = nextScroll;
       phone.scroll = sc.scrollTop;
-      return targetH <= 0 || sc.scrollTop >= targetH - 1;
+      return nextScroll <= 0 || sc.scrollTop >= nextScroll - 1;
     };
 
     if (apply()) {
@@ -192,6 +196,15 @@
       return;
     }
 
+    const detach = () => {
+      clearTimeout(timer);
+      timer = 0;
+      ro?.disconnect();
+      ro = null;
+      sc.removeEventListener("touchstart", onUserScroll);
+      sc.removeEventListener("wheel", onUserScroll);
+      sc.removeEventListener("pointerdown", onUserScroll);
+    };
     const onUserScroll = () => {
       cancelled = true;
       cancelAnimationFrame(raf);
@@ -199,14 +212,27 @@
       finish();
       detach();
     };
-    const detach = () => {
-      sc.removeEventListener("touchstart", onUserScroll);
-      sc.removeEventListener("wheel", onUserScroll);
-      sc.removeEventListener("pointerdown", onUserScroll);
+    const retry = () => {
+      if (cancelled) return;
+      if (apply()) {
+        detach();
+        finish();
+      }
     };
     sc.addEventListener("touchstart", onUserScroll, { passive: true });
     sc.addEventListener("wheel", onUserScroll, { passive: true });
     sc.addEventListener("pointerdown", onUserScroll, { passive: true });
+    if (typeof ResizeObserver !== "undefined") {
+      ro = new ResizeObserver(retry);
+      ro.observe(sc);
+      if (lvEl) ro.observe(lvEl);
+    }
+    timer = window.setTimeout(() => {
+      if (cancelled) return;
+      apply();
+      detach();
+      finish();
+    }, 1200);
 
     void tick().then(() => {
       if (cancelled) return;
@@ -218,9 +244,10 @@
       raf = requestAnimationFrame(() => {
         raf = 0;
         if (cancelled) return;
-        apply();
-        detach();
-        finish();
+        if (apply() || restoredScrollTop == null) {
+          detach();
+          finish();
+        }
       });
     });
 

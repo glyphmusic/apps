@@ -12,6 +12,7 @@
   import Rows from "./Rows.svelte";
   import SectionLabel from "./SectionLabel.svelte";
   import Field from "./Field.svelte";
+  import AdvHint from "./AdvHint.svelte";
   import { copyText, errText, pickFiles, saveText } from "./util";
 
   let {}: { sub?: number } = $props();
@@ -73,6 +74,7 @@
     {/if}
   </Rows>
   <div class="note">{t("sp.transfer.note")}</div>
+  <AdvHint />
 </div>
 
 <style>

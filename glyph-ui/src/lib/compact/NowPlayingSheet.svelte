@@ -18,6 +18,7 @@
   import ToggleButton from "../components/ToggleButton.svelte";
   import PlayGlyph from "../components/PlayGlyph.svelte";
   import Skeleton from "../components/Skeleton.svelte";
+  import CoachMark from "../components/CoachMark.svelte";
   import IconAction from "./IconAction.svelte";
   import NpArtistCards from "./NpArtistCards.svelte";
   import VideoPlayer from "../pages/nowplaying/VideoPlayer.svelte";
@@ -117,6 +118,35 @@
   const sk = $derived(Math.min(1, Math.max(0, (scrolled - art - (180 - Math.round(c * 24))) / 40)));
   const dur = $derived(app.duration ?? 0);
   const frac = $derived(dur ? Math.min(1, app.position / dur) : 0);
+  // Mobile A-B section loop: long-press the seekbar to set A, then B, then clear.
+  let seekWrap: HTMLDivElement | undefined = $state();
+  const loopA = $derived(app.player.loop_a);
+  const loopB = $derived(app.player.loop_b);
+  const laPct = $derived(dur && loopA != null ? Math.min(100, Math.max(0, (loopA / dur) * 100)) : null);
+  const lbPct = $derived(dur && loopB != null ? Math.min(100, Math.max(0, (loopB / dur) * 100)) : null);
+  function holdSeek(f: number) {
+    if (!dur) return;
+    const pos = f * dur;
+    if (loopA == null) app.setLoop(pos, null);
+    else if (loopB == null) app.setLoop(Math.min(loopA, pos), Math.max(loopA, pos));
+    else app.setLoop(null, null);
+  }
+  function dragLoop(start: boolean) {
+    return (e: PointerEvent) => {
+      e.stopPropagation();
+      const el = e.currentTarget as HTMLElement;
+      el.setPointerCapture(e.pointerId);
+      const move = (ev: PointerEvent) => {
+        if (!seekWrap || !dur) return;
+        const r = seekWrap.getBoundingClientRect();
+        const pos = Math.min(1, Math.max(0, (ev.clientX - r.left) / r.width)) * dur;
+        if (start) app.setLoop(Math.min(pos, app.player.loop_b ?? dur), app.player.loop_b ?? null);
+        else app.setLoop(app.player.loop_a ?? null, Math.max(pos, app.player.loop_a ?? 0));
+      };
+      el.addEventListener("pointermove", move);
+      el.addEventListener("pointerup", () => el.removeEventListener("pointermove", move), { once: true });
+    };
+  }
   const prev = $derived(prevTrack(app.queue, app.player.repeat));
   const next = $derived(nextTrack(app.upNext, app.queue, app.player.repeat));
   const viewPrev = $derived(carFrozen ? carFrozen.prev : prev);
@@ -494,8 +524,22 @@
         </div>
       {:else}
         <div class="seek" style:margin-top="{seekMt}px">
-          <ThinBar width="100%" value={frac} live={false} onpick={(f) => dur && app.seek(f * dur)} />
-          <div class="times mono"><span>{fmtTime(app.position)}</span><span>{dur ? fmtTime(dur) : ""}</span></div>
+          <div class="seek-bar" bind:this={seekWrap} data-no-longpress>
+            <ThinBar width="100%" value={frac} live={false} onpick={(f) => dur && app.seek(f * dur)} onhold={holdSeek} />
+            {#if laPct != null && lbPct != null}<span class="loop-band" style:left="{laPct}%" style:width="{Math.max(0, lbPct - laPct)}%"></span>{/if}
+            {#if laPct != null}<span class="lh" style:left="calc({laPct}% - 10px)" onpointerdown={dragLoop(true)} role="slider" aria-valuenow={Math.round(laPct)} tabindex="-1"><i></i></span>{/if}
+            {#if lbPct != null}<span class="lh" style:left="calc({lbPct}% - 10px)" onpointerdown={dragLoop(false)} role="slider" aria-valuenow={Math.round(lbPct)} tabindex="-1"><i></i></span>{/if}
+          </div>
+          <div class="times mono">
+            <span>{fmtTime(app.position)}</span>
+            {#if loopA != null}
+              <button type="button" class="loop-pill" onclick={() => app.setLoop(null, null)}>
+                <span>A {fmtTime(loopA)}{loopB != null ? ` – B ${fmtTime(loopB)}` : " …"}</span>
+                <Icon name="x" size={11} color="var(--accent)" />
+              </button>
+            {/if}
+            <span>{dur ? fmtTime(dur) : ""}</span>
+          </div>
         </div>
         <div class="transport" style:margin-top="{trMt}px">
           <button class="side" onclick={() => app.toggleShuffle()} aria-label={t("tip.shuffle")}><Icon name="shuffle" size={19} color={app.player.shuffle ? "var(--accent)" : "var(--dim)"} /></button>
@@ -548,6 +592,16 @@
       {/if}
     </div>
   </div>
+  {#if settled && phone.npOpen && !phone.lyricsOpen}
+    <CoachMark
+      storageKey="glyph.guide.mobile_np_v1"
+      delay={550}
+      steps={[
+        { selector: ".sheet .hd", titleKey: "guide.mobile.np.close.title", bodyKey: "guide.mobile.np.close.body", placement: "bottom" },
+        { selector: ".sheet .line, .sheet .card.ly", titleKey: "guide.mobile.np.lyrics.title", bodyKey: "guide.mobile.np.lyrics.body", placement: "top" },
+      ]}
+    />
+  {/if}
 </div>
 
 <style>
@@ -637,7 +691,12 @@
   .ar { align-self: flex-start; max-width: 100%; font-size: calc(15px * var(--k)); color: var(--dim); text-align: left; }
   .ar:active { color: var(--text); }
   .seek { margin-top: 16px; display: flex; flex-direction: column; gap: 4px; }
-  .times { display: flex; justify-content: space-between; font-size: calc(11.5px * var(--k)); color: var(--faint); }
+  .seek-bar { position: relative; }
+  .loop-band { position: absolute; top: 4px; height: 6px; border-radius: 3px; background: color-mix(in srgb, var(--accent) 32%, transparent); pointer-events: none; }
+  .lh { position: absolute; top: -6px; width: 20px; height: 26px; display: grid; place-items: center; touch-action: none; }
+  .lh i { width: 3px; height: 14px; border-radius: 2px; background: var(--accent); }
+  .times { display: flex; align-items: center; justify-content: space-between; font-size: calc(11.5px * var(--k)); color: var(--faint); }
+  .loop-pill { display: inline-flex; align-items: center; gap: 5px; height: 20px; padding: 0 7px; border-radius: 6px; background: color-mix(in srgb, var(--accent) 18%, rgba(255, 255, 255, .06)); color: var(--accent); font-size: calc(10.5px * var(--k)); font-weight: 600; }
   .transport { margin-top: 10px; display: flex; align-items: center; justify-content: space-between; }
   .side { width: 40px; height: 40px; display: grid; place-items: center; }
   .big { width: 56px; height: 56px; border-radius: 50%; background: #fff; display: grid; place-items: center; }

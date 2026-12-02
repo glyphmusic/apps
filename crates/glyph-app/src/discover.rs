@@ -1117,26 +1117,64 @@ pub async fn lyrics_alternatives(core: C<'_>, track: Track) -> Res<Vec<Value>> {
     Ok(alts.iter().map(|l| dto::lyrics(l, offset)).collect())
 }
 
-/// Keeps the chosen version for this song. The UI sends the wire shape; the
-/// real candidate (with its id) is found again before it is pinned.
+/// Keeps the chosen version for this song. The UI sends the wire shape;
+/// we reconstruct it directly (including word-level timing) so picking works
+/// even for cached or plugin candidates without re-fetching.
 pub async fn lyrics_pick(core: C<'_>, track: Track, lyrics: Value) -> Res {
     let b = core.backend_or_err()?;
-    let source = lyrics["source"].as_str().unwrap_or_default().to_string();
-    let synced = lyrics["synced"].as_bool().unwrap_or(false);
-    let lines: Vec<(Option<u64>, String)> = lyrics["lines"]
-        .as_array()
-        .map(|a| a.iter().map(|l| (l["time_ms"].as_u64(), l["text"].as_str().unwrap_or_default().to_string())).collect())
-        .unwrap_or_default();
-    let alts = b.lyrics_candidates(&track).await.map_err(err)?;
-    let hit: Option<Lyrics> = alts.into_iter().find(|c| {
-        let n = if c.synced.is_empty() { c.plain.as_deref().unwrap_or_default().lines().count() } else { c.synced.len() };
-        let first = c.synced.first().map(|l| l.text.clone()).or_else(|| c.plain.as_deref().and_then(|p| p.lines().next().map(str::to_string)));
-        c.provider == source && !c.synced.is_empty() == synced && n == lines.len() && first == lines.first().map(|l| l.1.clone())
-    });
-    if let Some(l) = hit {
-        b.pin_lyrics(&track, &l);
+    let source = lyrics["source"].as_str().unwrap_or("LRCLIB").to_string();
+    let score = lyrics["score"].as_f64().unwrap_or(1.0) as f32;
+    let synced_flag = lyrics["synced"].as_bool().unwrap_or(false);
+    let instrumental = lyrics["instrumental"].as_bool().unwrap_or(false);
+    let mut synced = Vec::new();
+    let mut plain_lines = Vec::new();
+    if let Some(arr) = lyrics["lines"].as_array() {
+        for item in arr {
+            let text = item["text"].as_str().unwrap_or_default().to_string();
+            plain_lines.push(text.clone());
+            if synced_flag {
+                if let Some(time_ms) = item["time_ms"].as_u64() {
+                    let end_ms = item["end_ms"].as_u64();
+                    let words = item["words"]
+                        .as_array()
+                        .map(|ws| {
+                            ws.iter()
+                                .filter_map(|w| {
+                                    Some(glyph_protocol::LyricWord {
+                                        time_ms: w["time_ms"].as_u64()?,
+                                        end_ms: w["end_ms"].as_u64().unwrap_or_else(|| w["time_ms"].as_u64().unwrap_or(0)),
+                                        text: w["text"].as_str()?.to_string(),
+                                    })
+                                })
+                                .collect()
+                        })
+                        .unwrap_or_default();
+                    synced.push(glyph_protocol::LyricLine { time_ms, text, end_ms, words });
+                }
+            }
+        }
     }
+    let plain = (!plain_lines.is_empty()).then(|| plain_lines.join("\n"));
+    let picked = Lyrics {
+        provider: source,
+        match_score: score,
+        synced,
+        plain,
+        instrumental,
+        source_id: String::new(),
+    };
+    b.pin_lyrics(&track, &picked);
     Ok(())
+}
+
+/// Saves user-edited lyrics (LRC, Enhanced LRC, or plain text) for this song
+/// and returns the parsed DTO so the UI updates immediately.
+pub async fn lyrics_save(core: C<'_>, track: Track, text: String) -> Res<Value> {
+    let b = core.backend_or_err()?;
+    let offset = core.st().library.lyrics_offset(&track);
+    let saved = Lyrics::from_user_text(&text);
+    b.pin_lyrics(&track, &saved);
+    Ok(dto::lyrics(&saved, offset))
 }
 
 // ---- statistics (ui/stats.rs) ----

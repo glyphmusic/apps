@@ -51,6 +51,15 @@ describe("mobile list pull-to-reveal threshold", () => {
     // Unchanged list + revealH leaves user scroll (including pulled-open 0) alone.
     expect(revealSettleScroll({ isNewList: false, prevRevealH: 98, nextRevealH: 98, currentScrollTop: 0 })).toBeNull();
   });
+
+  it("restores saved scroll position when returning to a list via back/forward", () => {
+    // Deep scroll position is restored directly instead of snapping back to threshold.
+    expect(revealSettleScroll({ isNewList: true, prevRevealH: 0, nextRevealH: 108, currentScrollTop: 0, restoredScrollTop: 840 })).toBe(840);
+    // Saved position inside the reveal band settles cleanly at the resting threshold.
+    expect(revealSettleScroll({ isNewList: true, prevRevealH: 0, nextRevealH: 108, currentScrollTop: 0, restoredScrollTop: 40 })).toBe(108);
+    expect(revealSettleScroll({ isNewList: true, prevRevealH: 0, nextRevealH: 108, currentScrollTop: 0, restoredScrollTop: 0 })).toBe(108);
+    expect(revealSettleScroll({ isNewList: true, prevRevealH: 0, nextRevealH: 108, currentScrollTop: 0, restoredScrollTop: null })).toBe(108);
+  });
 });
 
 describe("playlist drag-reorder math", () => {

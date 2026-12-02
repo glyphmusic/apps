@@ -1678,8 +1678,8 @@ impl Backend {
         .await?
     }
 
-    /// Other versions of a song's lyrics (LRCLIB), best match first, for when
-    /// the shown ones are wrong.
+    /// Other versions of a song's lyrics (LyricsPlus word-synced + LRCLIB),
+    /// best match first, for when the shown ones are wrong.
     pub async fn lyrics_candidates(&self, track: &Track) -> anyhow::Result<Vec<Lyrics>> {
         let (inner, track) = (self.cur(), track.clone());
         self.spawn(async move {
@@ -1687,7 +1687,32 @@ impl Backend {
                 Some(l) => l.clone(),
                 None => Arc::new(providers::lrclib::LrcLib::new(inner.http.clone())),
             };
-            l.candidates(&track.title, &track.artist, track.duration_ms).await
+            let (lp, lrc_res) = futures::join!(
+                providers::lyricsplus::candidates(
+                    &inner.http,
+                    &track.title,
+                    &track.artist,
+                    track.album.as_deref(),
+                    track.duration_ms,
+                ),
+                l.candidates(&track.title, &track.artist, track.duration_ms),
+            );
+            let mut out = lp;
+            match lrc_res {
+                Ok(v) => out.extend(v),
+                Err(e) if !out.is_empty() => {
+                    tracing::debug!("LRCLIB candidates failed, returning LyricsPlus candidates: {e:#}");
+                }
+                Err(e) => return Err(e),
+            }
+            // Word-synced first, then line-synced, then by match score.
+            out.sort_by(|a, b| {
+                let rank = |x: &Lyrics| -> f32 {
+                    x.match_score + if x.has_word_sync() { 0.15 } else if x.is_synced() { 0.05 } else { 0.0 }
+                };
+                rank(b).partial_cmp(&rank(a)).unwrap_or(std::cmp::Ordering::Equal)
+            });
+            Ok(out)
         })
         .await?
     }

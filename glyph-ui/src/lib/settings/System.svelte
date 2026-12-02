@@ -9,6 +9,7 @@
   import Tog from "./Tog.svelte";
   import PluginHost from "./PluginHost.svelte";
   import StartModeVisual from "./StartModeVisual.svelte";
+  import AdvHint from "./AdvHint.svelte";
   import { errText } from "./util";
 
   let {}: { sub?: number } = $props();
@@ -33,6 +34,7 @@
       </Row>
     </Rows>
     <StartModeVisual />
+    <AdvHint />
   </div>
 </PluginHost>
 

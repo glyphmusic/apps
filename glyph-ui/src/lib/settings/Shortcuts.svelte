@@ -18,6 +18,8 @@
   import Rows from "./Rows.svelte";
   import SectionLabel from "./SectionLabel.svelte";
   import Select from "./Select.svelte";
+  import AdvHint from "./AdvHint.svelte";
+  import { adv, advGrow } from "./advanced.svelte";
 
   const web = onWeb();
   const editable = $derived(app.platform !== "android" && app.platform !== "ios" && !app.compact);
@@ -136,8 +138,8 @@
     <SectionLabel text={t("sp.keys.group.fixed")} />
     <Rows>{#each fixed as [label, k] (label)}<Row label={t(label)}>{@render combo(k)}</Row>{/each}</Rows>
   </div>
-  {#if editable}
-    <div class="grp">
+  {#if editable && adv.on}
+    <div class="grp" transition:advGrow>
       <SectionLabel text={t("sp.keys.group.mouse")} />
       <Rows>
         <Row label={t("sp.player.wheel_seek")} info={t("sp.player.wheel_seek.desc")}>
@@ -149,6 +151,7 @@
       </Rows>
     </div>
   {/if}
+  {#if editable}<AdvHint />{/if}
 </div>
 
 <style>

@@ -197,3 +197,76 @@ export function clearPlaylistScroll() {
   playlistScroll.marker = null;
   playlistScroll.jump = null;
 }
+
+/**
+ * Restores a scroll container to `target` px (e.g. when navigating Back/Forward).
+ * Applies immediately to avoid flashing at 0; if the container isn't tall enough yet
+ * (async content or layout still settling), retries across frames / ResizeObserver
+ * until reached or cancelled by user scroll input or timeout.
+ */
+export function restoreScrollPosition(
+  sc: HTMLElement,
+  target: number,
+  onApply?: (scrollTop: number) => void,
+  timeoutMs = 1200,
+): () => void {
+  const goal = Math.max(0, Math.round(target));
+  let cancelled = false;
+  let raf = 0;
+  let timer = 0;
+  let ro: ResizeObserver | null = null;
+
+  const apply = (): boolean => {
+    if (cancelled) return true;
+    sc.scrollTop = goal;
+    onApply?.(sc.scrollTop);
+    return goal <= 0 || sc.scrollTop >= goal - 1;
+  };
+
+  if (apply()) return () => {};
+
+  const stop = () => {
+    if (cancelled) return;
+    cancelled = true;
+    if (raf && typeof cancelAnimationFrame === "function") cancelAnimationFrame(raf);
+    raf = 0;
+    if (timer) clearTimeout(timer);
+    timer = 0;
+    ro?.disconnect();
+    ro = null;
+    sc.removeEventListener("touchstart", stop);
+    sc.removeEventListener("wheel", stop);
+    sc.removeEventListener("pointerdown", stop);
+  };
+
+  const retry = () => {
+    if (cancelled) return;
+    if (apply()) stop();
+  };
+
+  sc.addEventListener("touchstart", stop, { passive: true });
+  sc.addEventListener("wheel", stop, { passive: true });
+  sc.addEventListener("pointerdown", stop, { passive: true });
+
+  if (typeof ResizeObserver !== "undefined") {
+    ro = new ResizeObserver(retry);
+    ro.observe(sc);
+    if (sc.firstElementChild) ro.observe(sc.firstElementChild);
+  }
+  if (typeof requestAnimationFrame === "function") {
+    raf = requestAnimationFrame(() => {
+      raf = 0;
+      retry();
+      if (!cancelled && typeof requestAnimationFrame === "function") {
+        raf = requestAnimationFrame(() => {
+          raf = 0;
+          retry();
+        });
+      }
+    });
+  }
+  if (typeof window !== "undefined") {
+    timer = window.setTimeout(stop, timeoutMs);
+  }
+  return stop;
+}

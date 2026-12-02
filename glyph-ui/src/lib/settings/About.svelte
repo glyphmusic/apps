@@ -23,12 +23,14 @@
   import Support from "./Support.svelte";
   import Shortcuts from "./Shortcuts.svelte";
   import AppOnly from "./AppOnly.svelte";
+  import AdvHint from "./AdvHint.svelte";
   import NoteLogo from "../overlays/NoteLogo.svelte";
   import { onWeb } from "../web";
   import { openInstallSheet, pwa } from "../pwa.svelte";
   import { copyText, errText, isMobile } from "./util";
   import { ERROR_CODES, displayErrorCode, extractErrorCode, stripErrorCode } from "../errors";
   import { recentErrors } from "../recent-errors.svelte";
+  import { replayAllGuides } from "../guides.svelte";
   import type { UpdateState } from "./types";
   let { sub = 0 }: { sub?: number } = $props();
 
@@ -114,6 +116,7 @@
   }
 
   function intro() { app.settingsOpen = false; app.onboarding = true; }
+  function guide() { app.openFeatureGuide(0); }
   void copyText;
 </script>
 
@@ -159,6 +162,12 @@
         <Row label={t("sp.about.intro")} info={t("sp.about.intro.desc")}>
           <Button onclick={intro}>{t("sp.about.intro.open")}</Button>
         </Row>
+        <Row label={t("sp.about.guide")} info={t("sp.about.guide.desc")}>
+          <Button onclick={guide}>{t("sp.about.intro.open")}</Button>
+        </Row>
+        <Row label={t("sp.about.tips")} info={t("sp.about.tips.desc")}>
+          <Button onclick={() => { replayAllGuides(); app.settingsOpen = false; app.navigate("home"); }}>{t("sp.about.tips.replay")}</Button>
+        </Row>
         <Row label={t("about.recent_errors")} info={t("about.recent_errors.desc")}>
           <Button onclick={() => (showErrors = !showErrors)}>
             {showErrors ? t("about.recent_errors.hide") : t("about.recent_errors.show")}{#if recentErrors.items.length > 0} ({recentErrors.items.length}){/if}
@@ -196,6 +205,7 @@
         {/if}
         {#if manual}<div class="srow man">{manual}</div>{/if}
       </Rows>
+      {#if !web}<AdvHint />{/if}
       <!-- Links at the very bottom of the page. -->
       <div class="links">
         <LinkButton icon="github" label="GitHub" url={REPO_URL} />

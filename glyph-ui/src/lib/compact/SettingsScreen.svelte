@@ -150,7 +150,7 @@
       {/if}
     </div>
   {:else}
-    <div class="scroll body" use:fadeEdges={{ top: 18, bottom: 18 }}>
+    <div class="scroll body with-dock" use:fadeEdges={{ top: 18, bottom: 18 }}>
       <div class="quick">
         {#each quick as q}
           <button class="qt" class:on={q.on} onclick={q.run}>
@@ -173,6 +173,8 @@
           {/each}
         </div>
       {/each}
+    </div>
+    <div class="adv-dock">
       <div class="adv">
         <span class="mt"><span class="trunc">{t("settings.advanced")}</span><span class="ms">{t("settings.advanced.sub")}</span></span>
         <Tog on={adv.on} label={t("settings.advanced")} onchange={setAdvanced} />
@@ -203,6 +205,7 @@
   .bk:active { background: rgba(255, 255, 255, .08); }
   h1 { flex: 1; margin: 0; text-align: center; font-size: calc(17px * var(--k)); font-weight: 700; color: #fff; }
   .body { flex: 1; min-height: 0; padding-bottom: calc(max(var(--safe-bottom, env(safe-area-inset-bottom)), var(--ime-bottom, 0px)) + 24px); }
+  .body.with-dock { padding-bottom: 16px; }
   .page { padding-left: 16px; padding-right: 16px; }
   .page.tabbed { padding-top: 14px; }
   .chipbar { flex: none; display: flex; gap: 8px; padding: 2px 16px 0; overflow-x: auto; scrollbar-width: none; }
@@ -224,6 +227,7 @@
   .mr + .mr { border-top: 1px solid rgba(255, 255, 255, .05); }
   .mr:active { background: rgba(255, 255, 255, .06); }
   .mt { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; font-size: calc(15px * var(--k)); color: #fff; }
-  .adv { display: flex; align-items: center; gap: 16px; min-height: 52px; margin: 12px 12px 0; padding: 8px 12px; border-radius: 14px; background: rgba(255, 255, 255, .04); }
+  .adv-dock { flex: none; padding: 10px 12px calc(max(var(--safe-bottom, env(safe-area-inset-bottom)), 0px) + 10px); background: hsl(0 0% 7%); border-top: 1px solid rgba(255, 255, 255, .06); }
+  .adv { display: flex; align-items: center; gap: 16px; min-height: 50px; padding: 8px 14px; border-radius: 12px; background: rgba(255, 255, 255, .05); }
   .ms { font-size: calc(12.5px * var(--k)); color: rgba(255, 255, 255, .55); }
 </style>

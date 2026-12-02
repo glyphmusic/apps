@@ -512,6 +512,10 @@ pub struct VisualsConfig {
     /// Blur of the picture, 0..=1 (1 = very soft).
     #[serde(default)]
     pub bg_blur: f32,
+    /// Text contrast mode over the background: "" / "auto" (adapts to background
+    /// brightness), "light" (light text), or "dark" (dark text).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub contrast: String,
 }
 
 fn default_bg_dim() -> f32 {
@@ -805,7 +809,7 @@ impl Default for ProvidersConfig {
 
 impl Default for VisualsConfig {
     fn default() -> Self {
-        Self { intensity: 0.8, music_reactivity: 1.0, ascii_covers: false, startup_animation: true, ascii_effects: true, theme: "glyph".into(), throttle_unfocused: true, glow_shape: String::new(), solid_color: String::new(), performance_mode: false, render_mode: String::new(), gpu_blocked: false, bg_image: String::new(), bg_dim: default_bg_dim(), bg_blur: 0.0 }
+        Self { intensity: 0.8, music_reactivity: 1.0, ascii_covers: false, startup_animation: true, ascii_effects: true, theme: "glyph".into(), throttle_unfocused: true, glow_shape: String::new(), solid_color: String::new(), performance_mode: false, render_mode: String::new(), gpu_blocked: false, bg_image: String::new(), bg_dim: default_bg_dim(), bg_blur: 0.0, contrast: String::new() }
     }
 }
 

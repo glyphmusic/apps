@@ -16,6 +16,7 @@
   import Background from "./lib/shell/Background.svelte";
   import Titlebar from "./lib/shell/Titlebar.svelte";
   import Sidebar from "./lib/shell/Sidebar.svelte";
+  import CoachMark from "./lib/components/CoachMark.svelte";
   import PlayerBar from "./lib/shell/PlayerBar.svelte";
   import OfflineBar from "./lib/shell/OfflineBar.svelte";
   import Toasts from "./lib/shell/Toasts.svelte";
@@ -57,6 +58,7 @@
   import type SearchField from "./lib/shell/SearchField.svelte";
 
   let search: SearchField | undefined = $state();
+  let titlebar: Titlebar | undefined = $state();
   let error = $state<string | null>(null);
   let narrow = $state(false);
   let winW = $state(typeof window !== "undefined" ? window.innerWidth : 1280);
@@ -207,7 +209,7 @@
     mq.addEventListener("change", sync);
     const rm = matchMedia("(prefers-reduced-motion: reduce)");
     fx.reduce = rm.matches;
-    const offKeys = installKeys(() => search?.focus());
+    const offKeys = installKeys(() => (titlebar ? titlebar.revealSearch() : search?.focus()));
     const offShake = installShakeFeedback(() => {
       if (!app.ready || app.splash || app.onboarding || app.feedbackOpen) return;
       if (!app.compact && app.platform !== "android" && app.platform !== "ios") return;
@@ -372,9 +374,9 @@
     <Compact />
   {:else}
     <div class="root" class:dim={app.settingsOpen || app.onboarding} class:resizing={resizing !== null} data-skin>
-      {#if zen}<div class="tb-space"></div>{:else}<Titlebar bind:search />{/if}
+      {#if zen}<div class="tb-space"></div>{:else}<Titlebar bind:this={titlebar} bind:search />{/if}
       <div class="body" class:with-bar={showBar} class:flip>
-        {#if !zen}
+        {#if !zen && !fullNp}
           <Sidebar width={leftW} />
           <div class="sash left" class:on={resizing === "left"} role="separator" aria-orientation="vertical" aria-label="Resize left sidebar"
             onpointerdown={(e) => startResize(e, "left")} ondblclick={() => app.setLeftSidebarW(app.leftSidebarW > 64 ? 64 : 210, true)}></div>
@@ -390,6 +392,19 @@
       </div>
       {#if showBar}
         <div class="barslot" transition:slide={{ duration: 250 }}><PlayerBar /></div>
+      {/if}
+      {#if app.view === "home" && !app.onboarding && !app.splash}
+        <CoachMark
+          storageKey="glyph.guide.home_v1"
+          delay={700}
+          paused={app.settingsOpen}
+          steps={[
+            { selector: '[data-guide="search"]', titleKey: "guide.search.title", bodyKey: "guide.search.body", placement: "bottom" },
+            { selector: '[data-part="sidebar"] [data-item="library"]', titleKey: "guide.library.title", bodyKey: "guide.library.body", placement: "right" },
+            { selector: '[data-part="player-bar"]', titleKey: "guide.bar.title", bodyKey: "guide.bar.body", placement: "top" },
+            { selector: '[data-part="sidebar"] button.turn', titleKey: "guide.settings.title", bodyKey: "guide.settings.body", placement: "right" },
+          ]}
+        />
       {/if}
       <OfflineBar />
     </div>

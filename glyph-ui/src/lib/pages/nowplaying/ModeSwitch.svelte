@@ -7,6 +7,8 @@
   import Icon from "../../components/Icon.svelte";
   import { app } from "../../state.svelte";
   import { t } from "../../i18n.svelte";
+  import { tip } from "../../ui.svelte";
+  let { minimal = false }: { minimal?: boolean } = $props();
   const segs = $derived([
     {
       icon: app.showLyrics ? "layout-split" : "music-2",
@@ -37,18 +39,28 @@
   ]);
 </script>
 
-<div class="ms" onpointerdown={(e) => e.stopPropagation()} onmousedown={(e) => e.stopPropagation()} onclick={(e) => e.stopPropagation()} role="presentation">
+<div class="ms ink-light" class:minimal onpointerdown={(e) => e.stopPropagation()} onmousedown={(e) => e.stopPropagation()} onclick={(e) => e.stopPropagation()} role="presentation">
   {#each segs as s}
-    <button class="seg" class:on={s.on} type="button" onpointerdown={(e) => e.stopPropagation()} onclick={(e) => { e.stopPropagation(); s.run(); }}><Icon name={s.icon} size={14} />{s.label}</button>
+    <button
+      class="seg"
+      class:on={s.on}
+      type="button"
+      aria-label={s.label}
+      use:tip={minimal ? s.label : undefined}
+      onpointerdown={(e) => e.stopPropagation()}
+      onclick={(e) => { e.stopPropagation(); s.run(); }}
+    ><Icon name={s.icon} size={14} />{#if !minimal}{s.label}{/if}</button>
   {/each}
 </div>
 
 <style>
   .ms { display: inline-flex; align-items: center; gap: 2px; padding: 3px; border-radius: 9px; background: #161618; }
-  .seg { display: flex; align-items: center; gap: 6px; height: 28px; padding: 0 12px; border-radius: 7px; font-size: calc(13px * var(--k)); color: rgba(255, 255, 255, .6); transition: background-color .14s ease-out, color .14s ease-out; }
+  .ms.minimal { padding: 0; background: transparent; gap: 2px; }
+  .seg { display: flex; align-items: center; justify-content: center; gap: 6px; height: 28px; padding: 0 12px; border-radius: 7px; font-size: calc(13px * var(--k)); color: rgba(255, 255, 255, .6); transition: background-color .14s ease-out, color .14s ease-out; }
+  .ms.minimal .seg { width: 28px; padding: 0; border-radius: 7px; }
   .seg :global(.ic) { color: rgba(255, 255, 255, .55); transition: color .14s ease-out; }
-  .seg:hover { background: #222226; color: var(--text); }
+  .seg:hover { background: rgba(255, 255, 255, .09); color: var(--text); }
   .seg:hover :global(.ic) { color: var(--text); }
-  .seg.on, .seg.on:hover { background: #2c2c32; color: var(--text); font-weight: 500; }
+  .seg.on, .seg.on:hover { background: rgba(255, 255, 255, .14); color: var(--text); font-weight: 500; }
   .seg.on :global(.ic), .seg.on:hover :global(.ic) { color: var(--text); }
 </style>

@@ -21,11 +21,12 @@ export const PRESETS: Preset[] = ["strahl", "band", "sonnenaufgang", "horizont"]
 /** Who draws the background (`visuals.render_mode`). */
 export type RenderMode = "gpu" | "cpu";
 
-const FONT = [
+export const ASCII_FONT = [
   [0, 0, 0, 0, 0, 0, 0], [0, 0, 0, 0, 0, 4, 0], [0, 0, 0, 14, 0, 0, 0], [0, 0, 31, 0, 31, 0, 0],
   [0, 4, 4, 31, 4, 4, 0], [0, 0, 17, 10, 4, 10, 17], [17, 17, 10, 4, 10, 17, 17], [14, 17, 19, 21, 25, 17, 14],
   [15, 16, 16, 14, 1, 1, 30], [14, 17, 17, 14, 17, 17, 14], [10, 10, 31, 10, 31, 10, 10], [14, 17, 23, 21, 23, 16, 15],
 ];
+const FONT = ASCII_FONT;
 const RAMP_LEN = 12, PITCH = 8, CW = 10, CH = 16, TITLEBAR_H = 44;
 const PRESET_FADE = 1.5, PALETTE_FADE = 1.5;
 
@@ -33,9 +34,10 @@ export const hex = (h: number): Rgb => [(h >> 16 & 255) / 255, (h >> 8 & 255) / 
 const luma = (c: Rgb) => 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
 /** Whether adaptive ink on a solid background of `base` (`0xRRGGBB`) should turn dark. */
 export const solidIsDarkInk = (base: number): boolean => {
-  const v = Math.min(1, Math.max(0, luma(hex(base))));
-  const lin = v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
-  return lin > 0.3;
+  const [r, g, b] = hex(base);
+  const toLin = (c: number) => (c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4));
+  const lin = 0.2126 * toLin(r) + 0.7152 * toLin(g) + 0.0722 * toLin(b);
+  return lin > 0.22;
 };
 const lerp = (a: Rgb, b: Rgb, t: number): Rgb => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
 const scale = (a: Rgb, k: number): Rgb => [a[0] * k, a[1] * k, a[2] * k];

@@ -890,25 +890,55 @@ impl Inner {
         if let Some(hit) = self.lyrics_cache.get(&key) {
             return Ok(hit);
         }
-        let mut found: Option<Lyrics> = None;
-        let mut server_answered = false;
-        if let Some(server) = self.live_server() {
-            match server.lyrics(&t.title, &t.artist, t.album.as_deref(), t.duration_ms.map(|d| d / 1000)).await {
-                Ok(r) => {
-                    server_answered = true;
-                    // The wire type carries no match score.
-                    found = r.map(|r| Lyrics::from_response(&r, 1.0));
+        // Query word/syllable-synced LyricsPlus in parallel with the server/LRCLIB
+        // so tracks with Apple Music / Musixmatch word timing get true word sync
+        // without adding latency when LyricsPlus misses.
+        let lp_fut = crate::providers::lyricsplus::lookup(
+            &self.http,
+            &t.title,
+            &t.artist,
+            t.album.as_deref(),
+            t.duration_ms,
+            None,
+        );
+        let fallback_fut = async {
+            let mut found: Option<Lyrics> = None;
+            let mut server_answered = false;
+            if let Some(server) = self.live_server() {
+                match server.lyrics(&t.title, &t.artist, t.album.as_deref(), t.duration_ms.map(|d| d / 1000)).await {
+                    Ok(r) => {
+                        server_answered = true;
+                        found = r.map(|r| Lyrics::from_response(&r, 1.0));
+                    }
+                    Err(e) => tracing::info!("server lyrics unavailable, falling back: {e:#}"),
                 }
-                // A missing/busy lyrics provider must not break the song view:
-                // the local LRCLIB lookup below still has a chance.
-                Err(e) => tracing::info!("server lyrics unavailable, falling back: {e:#}"),
             }
-        }
-        if !server_answered {
-            if let Some(l) = &self.providers.lrclib {
-                found = l.lookup(&t.title, &t.artist, t.album.as_deref(), t.duration_ms).await?;
+            if !server_answered {
+                if let Some(l) = &self.providers.lrclib {
+                    found = l.lookup(&t.title, &t.artist, t.album.as_deref(), t.duration_ms).await?;
+                }
             }
-        }
+            Ok::<Option<Lyrics>, anyhow::Error>(found)
+        };
+
+        let (lp, fb_res) = futures::join!(lp_fut, fallback_fut);
+        let fb = match fb_res {
+            Ok(v) => v,
+            Err(e) if lp.is_some() => {
+                tracing::debug!("fallback lyrics error ignored because LyricsPlus succeeded: {e:#}");
+                None
+            }
+            Err(e) => return Err(e),
+        };
+
+        let found = match (lp, fb) {
+            // Prefer word-synced LyricsPlus whenever available (unless track is marked instrumental).
+            (Some(w), Some(f)) if !f.instrumental && w.has_word_sync() => Some(w),
+            (Some(w), Some(f)) if !f.instrumental && !f.is_synced() && w.is_synced() => Some(w),
+            (_, Some(f)) => Some(f),
+            (Some(w), None) => Some(w),
+            (None, None) => None,
+        };
         self.lyrics_cache.put(&key, found.as_ref());
         Ok(found)
     }

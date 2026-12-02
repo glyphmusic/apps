@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.15.2 - 2026-12-02
+
+### Added
+
+- **Word-synced lyrics & lyrics editor**: synced lyrics now follow each word (Enhanced LRC, plus the new LyricsPlus source with Apple Music, Musixmatch and Spotify versions). In Now Playing > Lyrics you can switch between alternative versions, nudge the timing in 0.1 s steps, and edit lyrics yourself with line stamps (`[mm:ss.xx]`) or word stamps (`<mm:ss.xx>`), saved per song.
+- **Feature guide and first-run hints**: Settings > About > Feature guide walks through the hidden tools (wrong song, lyrics sync, A-B loop and Zen Mode, taste mixes, Now Playing modes, plugins and AI assistants, Jam and Connect). Short hints point out the player bar, search, library, settings and the phone gestures, and onboarding ends with a "You're all set" page.
+- **Synced background pictures**: custom background pictures upload to the account automatically and show up on every signed-in device (needs server 0.13.2).
+- **ASCII covers throughout**: ASCII cover art can now be shown on covers in lists, folders and Now Playing, not just as a background effect.
+- **Simpler settings**: most options move behind Advanced, Playback starts with one choice between "Glyph server" and "This device", and Storage shows cache versus downloads with a Clear cache button that keeps offline downloads.
+- **Automatic text contrast**: Appearance can switch text between light and dark based on the background picture.
+- **Drag to reorder**: drag rows into place in the queue, your own playlists and the source priority list.
+- **Phone gestures**: swipe the player bar to skip a track, or swipe up to open Now Playing and lyrics.
+
+### Fixed
+
+- **Deezer titles in other scripts** (with server 0.13.2): provider requests ask for English, so servers in other regions no longer cache katakana or other transliterated Western titles; artist pages refresh under new cache keys.
+- **Changelog formatting**: bold text that contains code spans, like **Glyph error codes (`errors.glyph.my`, `/errors`)**, now renders correctly on the changelog page.
+
 ## 0.15.1 - 2026-12-02
 
 ### Added

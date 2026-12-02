@@ -22,6 +22,7 @@
   import { onWeb } from "../web";
   import { backend } from "../api/backend";
   import { cornerPx } from "../corners";
+  import { asciiCoverSrc } from "../ascii-cover.svelte";
   import { t, tf } from "../i18n.svelte";
   import { trackKey, type Track } from "../api/types";
   import { downloadsView, playListTracks, removeDownloads, toggleListShuffle } from "../pages/lists/actions";
@@ -207,7 +208,7 @@
         <span class="box" style:width="{art}px" style:height="{art}px" style:--r={cornerPx(radius)}>
           {#if mosaicUrls.length >= 2}
             <span class="mo m{Math.min(4, mosaicUrls.length)}">
-              {#each mosaicUrls.slice(0, 4) as u, i}<img class="q{i}" src={u} alt="" decoding="async" />{/each}
+              {#each mosaicUrls.slice(0, 4) as u, i}<img class="q{i}" src={asciiCoverSrc(u, Math.ceil(art / 2)) ?? u} alt="" decoding="async" />{/each}
             </span>
           {:else if tracks[0]}
             <Cover track={tracks[0]} size={art} {radius} />

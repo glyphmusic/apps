@@ -14,7 +14,7 @@
   import { lyr, loadAlternatives, altIndex, pick, cycle, offset, shiftOffset, setOffset } from "./lyrics-state.svelte";
   import type { Lyrics } from "../../api/types";
 
-  let { l, sheet = false }: { l: Lyrics; sheet?: boolean } = $props();
+  let { l, sheet = false, onclose }: { l: Lyrics; sheet?: boolean; onclose?: () => void } = $props();
   const off = $derived(offset());
   const idx = $derived(altIndex() ?? 0);
   const n = $derived(Math.max(1, lyr.alts.length));
@@ -30,13 +30,13 @@
   onDestroy(() => { spinTick = 0; });
 </script>
 
-<div class="op" class:sheet onpointerdown={(e) => e.stopPropagation()} onmousedown={(e) => e.stopPropagation()} onclick={(e) => e.stopPropagation()} onkeydown={(e) => e.stopPropagation()} role="dialog" tabindex="-1">
+<div class="op ink-light" class:sheet onpointerdown={(e) => e.stopPropagation()} onmousedown={(e) => e.stopPropagation()} onclick={(e) => e.stopPropagation()} onkeydown={(e) => e.stopPropagation()} role="dialog" tabindex="-1">
   <div class="op-in scroll" use:fadeEdges={{ top: 10, bottom: 10, minOverflow: 8 }}>
     <div class="row">
       <span class="lb">{t("lyrics.source")}</span>
       <span class="src">
         <span class="pv">{l.source ?? ""}</span>
-        <span class="mt mono trunc">{tf(l.synced ? "lyrics.match_synced" : "lyrics.match_plain", { p: pct })}</span>
+        <span class="mt mono trunc">{tf(l.word_synced ? "lyrics.match_word" : l.synced ? "lyrics.match_synced" : "lyrics.match_plain", { p: pct })}</span>
       </span>
     </div>
     <div class="row">
@@ -64,6 +64,12 @@
         {#if off !== 0}<Button kind="text" onclick={() => setOffset(0)}>{t("lyrics.timing.reset")}</Button>{/if}
       </span>
     </div>
+    {#if !sheet}
+      <div class="row">
+        <span class="lb">{t("lyrics.edit")}</span>
+        <Button onclick={() => { lyr.editing = true; onclose?.(); }}>{t("lyrics.edit.open")}</Button>
+      </div>
+    {/if}
     {#if lyr.alts.length >= 2}
       <div class="sep"></div>
       <div class="pick">{t("lyrics.alts.pick")}</div>
@@ -72,7 +78,7 @@
           <button class="alt" class:on={i === idx} onclick={() => pick(i)}>
             <span class="ah">
               <span class="mono">{Math.round((a.score ?? 0) * 100)}%</span>
-              <span class="kind">{a.synced ? t("lyrics.synced") : t("lyrics.plain")}</span>
+              <span class="kind">{a.source ? `${a.source} · ` : ""}{a.word_synced ? t("lyrics.word_synced") : a.synced ? t("lyrics.synced") : t("lyrics.plain")}</span>
               <span class="fl"></span>
               {#if i === idx}<Icon name="check" size={13} color="var(--accent)" />{/if}
             </span>

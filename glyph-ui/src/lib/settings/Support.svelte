@@ -9,6 +9,8 @@
   import Icon from "../components/Icon.svelte";
   import Rows from "./Rows.svelte";
   import Tog from "./Tog.svelte";
+  import AdvHint from "./AdvHint.svelte";
+  import { adv, advGrow } from "./advanced.svelte";
   import { sui } from "./settings.svelte";
   import { onWeb } from "../web";
   import { copyText, isMobile, openUrl } from "./util";
@@ -78,13 +80,18 @@
     </div>
   {/if}
   {@render actionRow("life-buoy", t("sp.support.issue"), t("sp.support.issue.desc"), "external-link", () => openUrl(ISSUES_URL))}
-  {@render actionRow(copied ? "check" : "copy", t("sp.support.diag"), t("sp.support.diag.desc"), copied ? "check" : "copy", diag, copied)}
   {@render actionRow("book-open", t("sp.docs"), t("sp.support.docs.desc"), "external-link", () => openUrl(DOCS_URL))}
-  {@render actionRow("github", t("sp.support.repo"), t("sp.support.repo.desc"), "external-link", () => openUrl(REPO_URL))}
-  {#if !onWeb() && !isMobile()}
-    {@render actionRow("folder-open", t("sp.support.data"), t("sp.support.data.desc"), "chevron-right", () => backend().call("reveal_data_dir"))}
+  {#if adv.on}
+    <div transition:advGrow>
+      {@render actionRow(copied ? "check" : "copy", t("sp.support.diag"), t("sp.support.diag.desc"), copied ? "check" : "copy", diag, copied)}
+      {@render actionRow("github", t("sp.support.repo"), t("sp.support.repo.desc"), "external-link", () => openUrl(REPO_URL))}
+      {#if !onWeb() && !isMobile()}
+        {@render actionRow("folder-open", t("sp.support.data"), t("sp.support.data.desc"), "chevron-right", () => backend().call("reveal_data_dir"))}
+      {/if}
+    </div>
   {/if}
 </Rows>
+<AdvHint />
 
 <style>
   .item { position: relative; width: 100%; display: flex; align-items: center; gap: 14px; padding: 14px 0; text-align: left; }

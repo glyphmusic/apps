@@ -1,9 +1,10 @@
 <script lang="ts">
   // The page for `app.view` (ui/mod.rs main match). Every page switch fades
   // the new page in; the scroll frame fades out at its edges (fade_edges).
+  import { untrack } from "svelte";
   import { fade } from "svelte/transition";
   import { app } from "../state.svelte";
-  import { playlistScroll } from "../state/list-nav.svelte";
+  import { playlistScroll, restoreScrollPosition } from "../state/list-nav.svelte";
   import { listId } from "../api/types";
   import { t } from "../i18n.svelte";
   import { fadeEdges, pageChrome } from "../ui.svelte";
@@ -28,7 +29,18 @@
   const key = $derived(JSON.stringify([app.view, app.openList ? listId(app.openList) : null, app.openArtist, app.openProfile, app.section?.title]));
   const Current = $derived(pages[app.view]);
   let scroller: HTMLDivElement | undefined = $state();
-  $effect(() => { void key; void app.libraryTab; scroller?.scrollTo(0, 0); });
+  $effect(() => {
+    void key;
+    void app.libraryTab;
+    const compact = app.compact;
+    const sc = scroller;
+    if (compact || !sc) return;
+    return untrack(() => {
+      const target = app.consumePendingScroll();
+      if (target != null && target > 0) return restoreScrollPosition(sc, target);
+      sc.scrollTo(0, 0);
+    });
+  });
   // A page that throws while drawing shows a card; the rest of the app keeps working.
   function report(e: unknown) { console.error("[page]", e); }
   function errText(e: unknown) { return e instanceof Error ? `${e.name}: ${e.message}

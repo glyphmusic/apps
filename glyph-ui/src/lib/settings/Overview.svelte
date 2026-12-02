@@ -13,9 +13,11 @@
   import Select from "./Select.svelte";
   import Segmented from "./Segmented.svelte";
   import SectionLabel from "./SectionLabel.svelte";
+  import AdvHint from "./AdvHint.svelte";
   import { setTab } from "./settings.svelte";
   import { loadPlugins, pl } from "./plugins-state.svelte";
   import { eqPresetLabel } from "./eq";
+  import { adv } from "./advanced.svelte";
   import { isMobile } from "./util";
 
   let {}: { sub?: number } = $props();
@@ -66,6 +68,31 @@
   ]);
 
   const embed = $derived(web ? pv.enabled.includes("youtube") : (pv.enabled.includes("youtube") || pv.enabled.includes("soundcloud")));
+  const serverCollab = $derived(app.config.taste?.server_collab !== false);
+  const routeMode = $derived<"server" | "device" | "custom">(
+    !pv.local_search && pv.youtube_mode === "server" && serverCollab
+      ? "server"
+      : pv.local_search && pv.youtube_mode !== "server" && !serverCollab
+        ? "device"
+        : "custom",
+  );
+  const routeOptions = $derived([
+    { value: "server", label: t("sp.playback.mode.server") },
+    { value: "device", label: t("sp.playback.mode.device") },
+  ]);
+  function setRouteMode(next: string) {
+    const useServer = next === "server";
+    app.setConfig((c) => {
+      c.providers.local_search = !useServer;
+      c.providers.youtube_mode = useServer ? "server" : "local";
+      c.taste = {
+        ...c.taste,
+        enabled: c.taste?.enabled ?? true,
+        server_collab: useServer,
+        metadata_enrichment: c.taste?.metadata_enrichment ?? true,
+      };
+    });
+  }
   function toggleEmbed(on: boolean) {
     app.setConfig((c) => {
       c.providers.enabled = c.providers.enabled.filter((p) => p !== "youtube" && p !== "soundcloud");
@@ -160,7 +187,11 @@
         <Row label={t("sp.normalize")} info={t("sp.normalize.desc")}>
           <Tog on={au.normalize} onchange={(x) => app.setConfig((c) => { c.audio.normalize = x; })} label={t("sp.normalize")} />
         </Row>
-        {#if !touch}
+        {#if !adv.on}
+          <Row label={t("sp.playback.mode")} info={t("sp.playback.mode.desc")}>
+            <Segmented value={routeMode} options={routeOptions} onpick={setRouteMode} />
+          </Row>
+        {:else if !touch}
           <Row label={t("sp.extractor")} info={t("sp.extractor.desc")}>
             <Segmented
               value={pv.extractor === "yt_dlp"}
@@ -189,6 +220,7 @@
       </Row>
     </Rows>
   </div>
+  <AdvHint />
 </div>
 
 <style>

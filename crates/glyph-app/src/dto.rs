@@ -219,8 +219,25 @@ pub fn library(lib: &Library, downloads: &[Track]) -> Value {
 
 pub fn lyrics(l: &Lyrics, offset_ms: i64) -> Value {
     let synced = !l.synced.is_empty();
+    let word_synced = l.has_word_sync();
     let lines: Vec<Value> = if synced {
-        l.synced.iter().map(|x| json!({ "time_ms": x.time_ms, "text": x.text })).collect()
+        l.synced
+            .iter()
+            .map(|x| {
+                let mut obj = json!({ "time_ms": x.time_ms, "text": x.text });
+                if let Some(end_ms) = x.end_ms {
+                    obj["end_ms"] = json!(end_ms);
+                }
+                if !x.words.is_empty() {
+                    obj["words"] = json!(x
+                        .words
+                        .iter()
+                        .map(|w| json!({ "time_ms": w.time_ms, "end_ms": w.end_ms, "text": w.text }))
+                        .collect::<Vec<_>>());
+                }
+                obj
+            })
+            .collect()
     } else {
         l.plain
             .as_deref()
@@ -229,7 +246,15 @@ pub fn lyrics(l: &Lyrics, offset_ms: i64) -> Value {
             .map(|t| json!({ "time_ms": Value::Null, "text": t }))
             .collect()
     };
-    json!({ "synced": synced, "lines": lines, "score": l.match_score, "source": l.provider, "offset_ms": offset_ms, "instrumental": l.instrumental })
+    json!({
+        "synced": synced,
+        "word_synced": word_synced,
+        "lines": lines,
+        "score": l.match_score,
+        "source": l.provider,
+        "offset_ms": offset_ms,
+        "instrumental": l.instrumental,
+    })
 }
 
 pub fn release(r: &glyph_core::providers::deezer::Release) -> Value {

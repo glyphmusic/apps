@@ -22,6 +22,8 @@
   import Spin from "./Spin.svelte";
   import PluginHost from "./PluginHost.svelte";
   import McpModeVisual from "./McpModeVisual.svelte";
+  import AdvHint from "./AdvHint.svelte";
+  import { adv, advGrow } from "./advanced.svelte";
   import { copyText, onPhone, openUrl, whenMs } from "./util";
   import { onWeb } from "../web";
   import type { McpInfo, McpSession, ServerInfo } from "./types";
@@ -201,6 +203,7 @@
           <Field bind:value={discordId} onenter={(v) => app.setConfig((c) => { c.integrations.discord_client_id = v.trim(); })} onblur={(v) => v.trim() !== app.config.integrations.discord_client_id && app.setConfig((c) => { c.integrations.discord_client_id = v.trim(); })} label={t("sp.discord.id")} />
         </Row>
       </Rows>
+      <AdvHint />
     {:else}
       <Rows>
         <Row label={t("sp.mcp")} info={onWeb() || phone ? modeDesc : t("sp.mcp.desc")}>
@@ -218,139 +221,163 @@
         </Row>
       </Rows>
       {#if mcp.enabled}
-        {#if !onWeb() && !phone}
-          <div class="vis">
-            <McpModeVisual />
+        {#if !adv.on}
+          <div class="simple-mcp" transition:advGrow>
+            <Rows>
+              {#if info.url}
+                <Row label={t("sp.mcp.url")} info={!local ? `${info.url} — ${t("sp.mcp.url.quick")}` : info.url}>
+                  <Button onclick={() => copy(info.url)}>{t("sp.mcp.copy")}</Button>
+                </Row>
+              {/if}
+              {#if info.url && info.token}
+                <Row label={t("sp.mcp.token")} info={t("sp.mcp.token.desc")}>
+                  <Button onclick={() => copy(info.config)}>{t("sp.mcp.copy_config")}</Button>
+                  <Button onclick={() => copy(info.token)}>{t("sp.mcp.copy_token")}</Button>
+                </Row>
+              {:else if !local && signedIn}
+                <Row label={t("sp.mcp.token")} info={t("sp.mcp.token.server_desc")}>
+                  <Button onclick={create}>{info.token_loading ? t("sp.mcp.creating") : t("sp.mcp.create_token")}</Button>
+                </Row>
+              {/if}
+              <div class="srow stat" class:warn={!!info.error}>{status}</div>
+            </Rows>
           </div>
-        {/if}
+        {:else}
+          {#if !onWeb() && !phone}
+            <div class="vis" transition:advGrow>
+              <McpModeVisual />
+            </div>
+          {/if}
 
-        <SectionLabel text={t("sp.mcp.access")} />
-        <Rows>
-          {#each AREAS as [area, label, desc, write] (area)}
-            <Row label={t(label)} info={t(desc)}>
-              {#if area === "settings"}
-                <div class="row-controls">
-                  <Tog
-                    on={access("settings") !== "none"}
-                    onchange={(on) => {
-                      const next = on ? lastNonNoneSettings : "none";
-                      app.setConfig((c) => {
-                        const m = c.mcp as typeof mcp;
-                        m.access = { ...(m.access ?? {}), settings: next };
-                      });
-                    }}
-                    label={t("sp.mcp.access.settings")}
-                  />
+          <SectionLabel text={t("sp.mcp.access")} />
+          <Rows>
+            {#each AREAS as [area, label, desc, write] (area)}
+              <Row label={t(label)} info={t(desc)}>
+                {#if area === "settings"}
+                  <div class="row-controls">
+                    <Tog
+                      on={access("settings") !== "none"}
+                      onchange={(on) => {
+                        const next = on ? lastNonNoneSettings : "none";
+                        app.setConfig((c) => {
+                          const m = c.mcp as typeof mcp;
+                          m.access = { ...(m.access ?? {}), settings: next };
+                        });
+                      }}
+                      label={t("sp.mcp.access.settings")}
+                    />
+                    <Segmented
+                      value={access(area)}
+                      options={[
+                        { value: "none" as Access, label: t("sp.mcp.access.none") },
+                        { value: "read" as Access, label: t("sp.mcp.access.read") },
+                        { value: "write" as Access, label: t("sp.mcp.access.write") }
+                      ]}
+                      onpick={(v) => {
+                        if (v !== "none") lastNonNoneSettings = v;
+                        app.setConfig((c) => {
+                          const m = c.mcp as typeof mcp;
+                          m.access = { ...(m.access ?? {}), [area]: v };
+                        });
+                      }}
+                    />
+                  </div>
+                {:else}
                   <Segmented
                     value={access(area)}
                     options={[
                       { value: "none" as Access, label: t("sp.mcp.access.none") },
                       { value: "read" as Access, label: t("sp.mcp.access.read") },
-                      { value: "write" as Access, label: t("sp.mcp.access.write") }
+                      ...(write ? [{ value: "write" as Access, label: t("sp.mcp.access.write") }] : [])
                     ]}
-                    onpick={(v) => {
-                      if (v !== "none") lastNonNoneSettings = v;
+                    onpick={(v) =>
                       app.setConfig((c) => {
                         const m = c.mcp as typeof mcp;
                         m.access = { ...(m.access ?? {}), [area]: v };
-                      });
-                    }}
+                      })}
                   />
-                </div>
-              {:else}
-                <Segmented
-                  value={access(area)}
-                  options={[
-                    { value: "none" as Access, label: t("sp.mcp.access.none") },
-                    { value: "read" as Access, label: t("sp.mcp.access.read") },
-                    ...(write ? [{ value: "write" as Access, label: t("sp.mcp.access.write") }] : [])
-                  ]}
-                  onpick={(v) =>
-                    app.setConfig((c) => {
-                      const m = c.mcp as typeof mcp;
-                      m.access = { ...(m.access ?? {}), [area]: v };
-                    })}
-                />
-              {/if}
-            </Row>
-          {/each}
-        </Rows>
-        <!-- Through the server, MCP enabled + permissions sync across all devices; "On this computer" stays separate. -->
-        {#if !local && signedIn}
-          <div class="srow stat">{t("sp.mcp.access.synced")}</div>
-        {:else if local && signedIn}
-          <div class="srow stat">{t("sp.mcp.access.local_only")}</div>
-        {/if}
-        {#if !onWeb() && access("plugins") === "write"}<RiskNote />{/if}
-
-        <SectionLabel text={t("sp.mcp.connection")} />
-        <Rows>
-          {#if info.url}
-            <Row label={t("sp.mcp.url")} info={!local ? `${info.url} — ${t("sp.mcp.url.quick")}` : info.url}>
-              <Button onclick={() => copy(info.url)}>{t("sp.mcp.copy")}</Button>
-            </Row>
-          {/if}
-          {#if info.url && info.token}
-            <Row label={t("sp.mcp.token")} info={t("sp.mcp.token.desc")}>
-              <Button onclick={() => copy(info.token)}>{t("sp.mcp.copy_token")}</Button>
-              <Button onclick={() => copy(info.config)}>{t("sp.mcp.copy_config")}</Button>
-              {#if !local && signedIn}
-                <Field bind:value={tokenName} placeholder={t("sp.mcp.token.name_placeholder")} width={180} />
-              {/if}
-              <Button onclick={rotate}>{t("sp.mcp.rotate")}</Button>
-              {#if !onWeb() && !local}
-                <Button onclick={openWeb}>{t("sp.mcp.open_web")}</Button>
-              {/if}
-            </Row>
-          {:else if !local && signedIn}
-            <Row label={t("sp.mcp.token")} info={t("sp.mcp.token.server_desc")}>
-              <Field bind:value={tokenName} placeholder={t("sp.mcp.token.name_placeholder")} width={180} />
-              <Button onclick={create}>{info.token_loading ? t("sp.mcp.creating") : t("sp.mcp.create_token")}</Button>
-              {#if !onWeb()}
-                <Button onclick={openWeb}>{t("sp.mcp.open_web")}</Button>
-              {/if}
-            </Row>
-          {/if}
-          <div class="srow stat" class:warn={!!info.error}>{status}</div>
-        </Rows>
-
-        {#if signedIn && (!local || onWeb())}
-          <SectionLabel text={t("sp.mcp.sessions")} />
-          <Rows>
-            {#if sessions === null}
-              <div class="srow pad"><Spin label={t("sp.mcp.sessions.loading")} /></div>
-            {:else if sessions.length === 0}
-              <div class="srow dim13">{t("sp.mcp.sessions.empty")}</div>
-            {:else}
-              {#each sessions as s (s.id)}
-                <div class="srow">
-                  {#if editingId === s.id}
-                    <div class="inline-edit">
-                      <Field bind:value={editName} placeholder={t("sp.mcp.sessions.rename")} width={180} onenter={() => saveRename(s.id)} />
-                      <Button onclick={() => saveRename(s.id)}>{t("sp.mcp.sessions.save")}</Button>
-                      <Button onclick={() => (editingId = null)}>{t("dialog.cancel")}</Button>
-                    </div>
-                  {:else}
-                    <RowBase label={s.name} status={sessionStatus(s)}>
-                      {#snippet leading()}
-                        <span class="dicon">
-                          {#if favicon(s.site) && !badIcon[s.id]}
-                            <img src={favicon(s.site)} alt="" width="22" height="22" loading="lazy" referrerpolicy="no-referrer" onerror={() => (badIcon[s.id] = true)} />
-                          {:else}
-                            <Icon name="bot" size={20} color="rgba(255,255,255,.55)" />
-                          {/if}
-                        </span>
-                      {/snippet}
-                      <IconButton name="pencil" size={14} label={t("sp.mcp.sessions.rename")} onclick={() => startRename(s)} />
-                      <IconButton name="trash-2" size={15} color="var(--danger)" label={t("sp.mcp.sessions.revoke")} onclick={() => revoke(s.id)} />
-                    </RowBase>
-                  {/if}
-                </div>
-              {/each}
-            {/if}
+                {/if}
+              </Row>
+            {/each}
           </Rows>
+          <!-- Through the server, MCP enabled + permissions sync across all devices; "On this computer" stays separate. -->
+          {#if !local && signedIn}
+            <div class="srow stat">{t("sp.mcp.access.synced")}</div>
+          {:else if local && signedIn}
+            <div class="srow stat">{t("sp.mcp.access.local_only")}</div>
+          {/if}
+          {#if !onWeb() && access("plugins") === "write"}<RiskNote />{/if}
+
+          <SectionLabel text={t("sp.mcp.connection")} />
+          <Rows>
+            {#if info.url}
+              <Row label={t("sp.mcp.url")} info={!local ? `${info.url} — ${t("sp.mcp.url.quick")}` : info.url}>
+                <Button onclick={() => copy(info.url)}>{t("sp.mcp.copy")}</Button>
+              </Row>
+            {/if}
+            {#if info.url && info.token}
+              <Row label={t("sp.mcp.token")} info={t("sp.mcp.token.desc")}>
+                <Button onclick={() => copy(info.token)}>{t("sp.mcp.copy_token")}</Button>
+                <Button onclick={() => copy(info.config)}>{t("sp.mcp.copy_config")}</Button>
+                {#if !local && signedIn}
+                  <Field bind:value={tokenName} placeholder={t("sp.mcp.token.name_placeholder")} width={180} />
+                {/if}
+                <Button onclick={rotate}>{t("sp.mcp.rotate")}</Button>
+                {#if !onWeb() && !local}
+                  <Button onclick={openWeb}>{t("sp.mcp.open_web")}</Button>
+                {/if}
+              </Row>
+            {:else if !local && signedIn}
+              <Row label={t("sp.mcp.token")} info={t("sp.mcp.token.server_desc")}>
+                <Field bind:value={tokenName} placeholder={t("sp.mcp.token.name_placeholder")} width={180} />
+                <Button onclick={create}>{info.token_loading ? t("sp.mcp.creating") : t("sp.mcp.create_token")}</Button>
+                {#if !onWeb()}
+                  <Button onclick={openWeb}>{t("sp.mcp.open_web")}</Button>
+                {/if}
+              </Row>
+            {/if}
+            <div class="srow stat" class:warn={!!info.error}>{status}</div>
+          </Rows>
+
+          {#if signedIn && (!local || onWeb())}
+            <SectionLabel text={t("sp.mcp.sessions")} />
+            <Rows>
+              {#if sessions === null}
+                <div class="srow pad"><Spin label={t("sp.mcp.sessions.loading")} /></div>
+              {:else if sessions.length === 0}
+                <div class="srow dim13">{t("sp.mcp.sessions.empty")}</div>
+              {:else}
+                {#each sessions as s (s.id)}
+                  <div class="srow">
+                    {#if editingId === s.id}
+                      <div class="inline-edit">
+                        <Field bind:value={editName} placeholder={t("sp.mcp.sessions.rename")} width={180} onenter={() => saveRename(s.id)} />
+                        <Button onclick={() => saveRename(s.id)}>{t("sp.mcp.sessions.save")}</Button>
+                        <Button onclick={() => (editingId = null)}>{t("dialog.cancel")}</Button>
+                      </div>
+                    {:else}
+                      <RowBase label={s.name} status={sessionStatus(s)}>
+                        {#snippet leading()}
+                          <span class="dicon">
+                            {#if favicon(s.site) && !badIcon[s.id]}
+                              <img src={favicon(s.site)} alt="" width="22" height="22" loading="lazy" referrerpolicy="no-referrer" onerror={() => (badIcon[s.id] = true)} />
+                            {:else}
+                              <Icon name="bot" size={20} color="rgba(255,255,255,.55)" />
+                            {/if}
+                          </span>
+                        {/snippet}
+                        <IconButton name="pencil" size={14} label={t("sp.mcp.sessions.rename")} onclick={() => startRename(s)} />
+                        <IconButton name="trash-2" size={15} color="var(--danger)" label={t("sp.mcp.sessions.revoke")} onclick={() => revoke(s.id)} />
+                      </RowBase>
+                    {/if}
+                  </div>
+                {/each}
+              {/if}
+            </Rows>
+          {/if}
         {/if}
       {/if}
+      <AdvHint />
     {/if}
   </div>
 </PluginHost>

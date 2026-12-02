@@ -3,7 +3,7 @@
 
 use crate::dedupe::track_key;
 use crate::paths;
-use glyph_protocol::{LyricLine, LyricsResponse, ProviderId, Track};
+use glyph_protocol::{LyricLine, LyricWord, LyricsResponse, ProviderId, Track};
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
@@ -26,8 +26,8 @@ pub struct Lyrics {
 const LAST_LINE_MS: i64 = 5_000;
 
 impl Lyrics {
-    /// Parses `[mm:ss.xx] text` LRC. Ignores metadata tags, supports multiple
-    /// timestamps per line, sorts by time.
+    /// Parses `[mm:ss.xx] text` LRC and Enhanced LRC (`<mm:ss.xx>` word tags).
+    /// Ignores metadata tags, supports multiple timestamps per line, sorts by time.
     pub fn parse_lrc(src: &str) -> Vec<LyricLine> {
         let mut out: Vec<LyricLine> = Vec::new();
         for raw in src.lines() {
@@ -51,13 +51,85 @@ impl Lyrics {
             if times.is_empty() {
                 continue;
             }
-            let text = strip_word_tags(rest);
+            let (text, raw_words) = parse_word_tags(rest);
             for t in times {
-                out.push(LyricLine { time_ms: t, text: text.clone() });
+                let words = if raw_words.is_empty() {
+                    Vec::new()
+                } else {
+                    raw_words.clone()
+                };
+                let end_ms = words.last().map(|w| w.end_ms).filter(|&e| e > t);
+                out.push(LyricLine { time_ms: t, text: text.clone(), end_ms, words });
             }
         }
         out.sort_by_key(|l| l.time_ms); // stable
+        // Fill in trailing word end times from the next line's start time.
+        let len = out.len();
+        for i in 0..len {
+            let next_start = out.get(i + 1).map(|l| l.time_ms);
+            if let Some(last_w) = out[i].words.last_mut() {
+                if last_w.end_ms <= last_w.time_ms {
+                    last_w.end_ms = next_start.unwrap_or(last_w.time_ms + 800).max(last_w.time_ms);
+                }
+            }
+            if out[i].end_ms.is_none() && !out[i].words.is_empty() {
+                out[i].end_ms = out[i].words.last().map(|w| w.end_ms);
+            }
+        }
         out
+    }
+
+    pub fn has_word_sync(&self) -> bool {
+        self.synced.iter().any(|l| !l.words.is_empty())
+    }
+
+    /// Serializes synced (or enhanced word-synced) lyrics to LRC/ELRC text for editing.
+    pub fn to_lrc(&self) -> String {
+        if self.synced.is_empty() {
+            return self.plain.clone().unwrap_or_default();
+        }
+        let mut out = String::new();
+        for line in &self.synced {
+            if !out.is_empty() {
+                out.push('\n');
+            }
+            out.push('[');
+            out.push_str(&format_timestamp(line.time_ms));
+            out.push(']');
+            if !line.words.is_empty() {
+                out.push(' ');
+                for w in &line.words {
+                    out.push('<');
+                    out.push_str(&format_timestamp(w.time_ms));
+                    out.push('>');
+                    out.push_str(&w.text);
+                }
+            } else if !line.text.is_empty() {
+                out.push(' ');
+                out.push_str(&line.text);
+            }
+        }
+        out
+    }
+
+    /// Builds a `Lyrics` value from user-edited LRC / Enhanced LRC / plain text.
+    pub fn from_user_text(raw: &str) -> Self {
+        let synced = Self::parse_lrc(raw);
+        let plain = if synced.is_empty() {
+            let trimmed = raw.trim();
+            (!trimmed.is_empty()).then(|| trimmed.to_string())
+        } else {
+            let joined = synced.iter().map(|l| l.text.as_str()).collect::<Vec<_>>().join("\n");
+            (!joined.trim().is_empty()).then_some(joined)
+        };
+        Lyrics {
+            provider: "Custom".into(),
+            match_score: 1.0,
+            synced,
+            plain,
+            instrumental: false,
+            source_id: "custom".into(),
+        }
     }
 
     fn effective(position_ms: u64, offset_ms: i64) -> i64 {
@@ -156,9 +228,20 @@ fn parse_timestamp(tag: &str) -> Option<u64> {
     Some(min * 60_000 + sec * 1000 + frac_ms)
 }
 
-/// Removes enhanced-LRC word tags (`<00:12.34>`).
-fn strip_word_tags(s: &str) -> String {
-    let mut out = String::with_capacity(s.len());
+fn format_timestamp(ms: u64) -> String {
+    let mins = ms / 60_000;
+    let secs = (ms % 60_000) / 1000;
+    let cs = (ms % 1000) / 10;
+    format!("{mins:02}:{secs:02}.{cs:02}")
+}
+
+/// Parses enhanced-LRC word tags (`<00:12.34>word`) into plain text + timed words.
+fn parse_word_tags(s: &str) -> (String, Vec<LyricWord>) {
+    let mut plain = String::with_capacity(s.len());
+    let mut segments: Vec<(Option<u64>, String)> = Vec::new();
+    let mut cur_time: Option<u64> = None;
+    let mut cur_text = String::new();
+    let mut has_word_tag = false;
     let mut chars = s.chars().peekable();
     while let Some(c) = chars.next() {
         if c == '<' {
@@ -171,19 +254,50 @@ fn strip_word_tags(s: &str) -> String {
                 }
                 tag.push(n);
             }
-            if closed && parse_timestamp(&tag).is_some() {
-                continue;
-            }
-            out.push('<');
-            out.push_str(&tag);
             if closed {
-                out.push('>');
+                if let Some(t) = parse_timestamp(&tag) {
+                    has_word_tag = true;
+                    if !cur_text.is_empty() {
+                        segments.push((cur_time, std::mem::take(&mut cur_text)));
+                    }
+                    cur_time = Some(t);
+                    continue;
+                }
+            }
+            cur_text.push('<');
+            cur_text.push_str(&tag);
+            plain.push('<');
+            plain.push_str(&tag);
+            if closed {
+                cur_text.push('>');
+                plain.push('>');
             }
         } else {
-            out.push(c);
+            cur_text.push(c);
+            plain.push(c);
         }
     }
-    out.split_whitespace().collect::<Vec<_>>().join(" ")
+    if !cur_text.is_empty() {
+        segments.push((cur_time, cur_text));
+    }
+    let clean = plain.split_whitespace().collect::<Vec<_>>().join(" ");
+    if !has_word_tag {
+        return (clean, Vec::new());
+    }
+    let mut words: Vec<LyricWord> = Vec::new();
+    for (time, text) in segments {
+        let Some(t) = time else { continue };
+        if text.is_empty() {
+            continue;
+        }
+        words.push(LyricWord { time_ms: t, end_ms: t, text });
+    }
+    for i in 0..words.len() {
+        if let Some(next) = words.get(i + 1) {
+            words[i].end_ms = next.time_ms.max(words[i].time_ms);
+        }
+    }
+    (clean, words)
 }
 
 /// Cache file key for a song's lyrics (normalised title|artist + duration in s).
@@ -198,6 +312,8 @@ const NEGATIVE_TTL_SECS: u64 = 24 * 3600;
 struct CacheEntry {
     fetched: u64,
     score: f32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    provider_name: Option<String>,
     lyrics: Option<LyricsResponse>,
 }
 
@@ -215,7 +331,13 @@ impl LyricsCache {
     pub fn get(&self, key: &str) -> Option<Option<Lyrics>> {
         let e: CacheEntry = paths::read_json(&self.dir.join(format!("{key}.json")))?;
         match e.lyrics {
-            Some(r) => Some(Some(Lyrics::from_response(&r, e.score))),
+            Some(r) => {
+                let mut l = Lyrics::from_response(&r, e.score);
+                if let Some(name) = e.provider_name.filter(|s| !s.trim().is_empty()) {
+                    l.provider = name;
+                }
+                Some(Some(l))
+            }
             None if paths::now_unix().saturating_sub(e.fetched) < NEGATIVE_TTL_SECS => Some(None),
             None => None,
         }
@@ -225,6 +347,7 @@ impl LyricsCache {
         let e = CacheEntry {
             fetched: paths::now_unix(),
             score: lyrics.map(|l| l.match_score).unwrap_or(0.0),
+            provider_name: lyrics.map(|l| l.provider.clone()),
             lyrics: lyrics.map(Lyrics::to_response),
         };
         if let Err(err) = paths::write_json(&self.dir.join(format!("{key}.json")), &e) {
@@ -253,7 +376,7 @@ mod tests {
         let src = "[ar:Artist]\n[ti:Title]\n[offset:+100]\n[00:12.00] Hello\n[00:15.5]World\n[01:02:25] Third";
         let l = Lyrics::parse_lrc(src);
         assert_eq!(l.len(), 3);
-        assert_eq!(l[0], LyricLine { time_ms: 12_000, text: "Hello".into() });
+        assert_eq!(l[0], LyricLine { time_ms: 12_000, text: "Hello".into(), end_ms: None, words: vec![] });
         assert_eq!(l[1].time_ms, 15_500);
         assert_eq!(l[2].time_ms, 62_250);
     }
