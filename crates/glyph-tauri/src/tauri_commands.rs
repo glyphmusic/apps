@@ -1259,13 +1259,13 @@ pub fn backgrounds_list(core: C<'_>) -> Value {
 }
 
 #[tauri::command(rename_all = "snake_case")]
-pub async fn background_add(data: String) -> Res<String> {
-    glyph_app::backgrounds::background_add(data).await
+pub async fn background_add(core: C<'_>, data: String) -> Res<String> {
+    glyph_app::backgrounds::background_add(&core, data).await
 }
 
 #[tauri::command(rename_all = "snake_case")]
-pub fn background_remove(id: String) -> Res {
-    glyph_app::backgrounds::background_remove(id)
+pub fn background_remove(core: C<'_>, id: String) -> Res {
+    glyph_app::backgrounds::background_remove(&core, id)
 }
 
 #[tauri::command(rename_all = "snake_case")]
