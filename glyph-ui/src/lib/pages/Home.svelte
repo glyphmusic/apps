@@ -2,10 +2,10 @@
   // views.rs home: page column gap 24 (greeting heading, home cards, then
   // sections with gap 10): Recently played (songs and artists, newest
   // first, 12), New from artists you follow, Recommended, Popular. "Show
-  // all" opens the full list (Recent) or a Section page. Nothing played
-  // yet: empty state. While the feeds load: ASCII skeleton cards.
+  // all" opens the full list (Recent) or a Section page. Empty parts are
+  // left out (no greeting/cards for a new library, no empty Recently
+  // played). While the feeds load: ASCII skeleton cards.
   import SectionTitle from "../components/SectionTitle.svelte";
-  import EmptyState from "../components/EmptyState.svelte";
   import SkeletonSwap from "../components/SkeletonSwap.svelte";
   import HomeCards from "./home/HomeCards.svelte";
   import HomeSection from "./home/HomeSection.svelte";
@@ -78,6 +78,11 @@
     return out;
   });
   /** Recently played songs only (what a click on a song plays from). */
+  // A new library (no likes, playlists, albums or history) shows no greeting,
+  // no quick cards and no "Recently played": only what is actually there.
+  const hasLibrary = $derived(
+    app.library.liked.length > 0 || app.library.playlists.length > 0 || app.library.saved_albums.length > 0 || recent.length > 0,
+  );
   const recentSongs = $derived(app.library.recent.flatMap((r) => (r.kind === "song" ? [r.track] : [])));
   // Settings > Playback > Content "Song suggestions" off: no Recommended row.
   const showRecs = $derived(app.config.ui.recommendations !== false);
@@ -119,14 +124,12 @@
   {#each parts as part (part)}
     {#if part === "greeting"}
       <!-- Phones: the greeting sits in the compact header (views.rs TOUCH). -->
-      {#if !app.compact}<SectionTitle heading title={t("home.greeting")} />{/if}
+      {#if !app.compact && hasLibrary}<SectionTitle heading title={t("home.greeting")} />{/if}
     {:else if part === "cards"}
-      <HomeCards />
+      {#if hasLibrary}<HomeCards />{/if}
     {:else if part === "recent"}
-      <HomeSection icon="disc-3" title={t("home.recent")} more={recent.length ? () => app.openListView({ kind: "recent" }) : undefined}>
-        {#if !recent.length}
-          <EmptyState title={t("home.empty.title")} sub={t("home.empty.sub")} />
-        {:else}
+      {#if recent.length}
+        <HomeSection icon="disc-3" title={t("home.recent")} more={() => app.openListView({ kind: "recent" })}>
           <HScroll>
             {#each recent as it, i (it.key)}
               {#if it.kind === "song"}
@@ -138,8 +141,8 @@
               {/if}
             {/each}
           </HScroll>
-        {/if}
-      </HomeSection>
+        </HomeSection>
+      {/if}
     {:else if part === "new_releases"}
       {#if releases.length}
         <HomeSection icon="sparkles" title={t("home.new_releases")}>
@@ -149,7 +152,7 @@
     {:else if part === "mixes"}
       {#if mixes.length && !loading}
         <HomeSection icon="sparkles" title={t("taste.home.mixes")} more={() => app.navigate("taste")} moreLabel={t("taste.title")}>
-          <HScroll>{#each mixes as mix (mix.id)}<MixCard {mix} />{/each}</HScroll>
+          <HScroll>{#each mixes as mix, i (mix.id)}<MixCard {mix} n={i + 1} />{/each}</HScroll>
         </HomeSection>
       {/if}
     {:else if part === "recs"}
@@ -183,8 +186,8 @@
 </div>
 
 <style>
-  .home { display: flex; flex-direction: column; gap: 24px; min-width: 0; }
-  :global(html.compact) .home { gap: 20px; }
+  .home { display: flex; flex-direction: column; gap: 32px; min-width: 0; }
+  :global(html.compact) .home { gap: 24px; }
   .pwa-banner {
     display: flex;
     align-items: center;

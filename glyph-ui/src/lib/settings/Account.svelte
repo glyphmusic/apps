@@ -29,6 +29,7 @@
   import { platformIconFor } from "../connect";
   import { tip } from "../ui.svelte";
   import { copyText, whenMs } from "./util";
+  import { adv, advGrow } from "./advanced.svelte";
   let { sub = 0 }: { sub?: number } = $props();
 
   onMount(() => { A.pageOpened(); });
@@ -48,6 +49,16 @@
   const shownCode = $derived(ac.recoveryVisible ? ac.recovery : ac.recovery?.replace(/./g, (c) => (c === "-" ? "-" : "•")));
   const failed = $derived(ac.login.kind === "failed" ? ac.login.text : null);
   const ICON = "rgba(255,255,255,.6)";
+
+  // Settings groups that can stay on this device (settings_sync.rs GROUPS).
+  const SYNC_GROUPS = ["background", "look", "eq", "sound", "playback", "sources", "language", "privacy", "apps"];
+  const kept = $derived(app.config.sync?.local ?? []);
+  function setSynced(g: string, on: boolean) {
+    app.setConfig((c) => {
+      const local = (c.sync?.local ?? []).filter((x) => x !== g);
+      c.sync = { ...c.sync, local: on ? local : [...local, g] };
+    });
+  }
 
   async function submit() { if (await A.submitPassword(user, pw, pw2)) { pw = ""; pw2 = ""; } }
 </script>
@@ -184,6 +195,20 @@
         <Button onclick={() => A.approve(code, () => (code = ""))}>{t("account.pair.approve")}</Button>
       </Row>
     </Rows>
+    <!-- What this device syncs: off = it keeps its own (settings_sync.rs GROUPS). -->
+    {#if adv.on}
+      <div transition:advGrow>
+        <SectionLabel text={t("account.sync.what")} />
+        <div class="sdesc">{t("account.sync.what.desc")}</div>
+        <Rows>
+          {#each SYNC_GROUPS as g (g)}
+            <Row label={t(`account.sync.g.${g}`)}>
+              <Tog on={!kept.includes(g)} onchange={(v) => setSynced(g, v)} label={t(`account.sync.g.${g}`)} />
+            </Row>
+          {/each}
+        </Rows>
+      </div>
+    {/if}
   {:else if sub === 3}
     <!-- ------------------------------------------------------------- security -->
     <Rows>
@@ -349,6 +374,7 @@
   .dicon.cur { background: color-mix(in srgb, var(--accent) 14%, transparent); }
   .dvh { display: flex; align-items: center; gap: 10px; }
   .dva { padding-top: 16px; }
+  .sdesc { padding-bottom: 6px; font-size: calc(12.5px * var(--k)); color: rgba(255, 255, 255, .5); }
   .pfp-btn { position: relative; flex: none; width: 40px; height: 40px; border-radius: 50%; overflow: hidden; cursor: pointer; padding: 0; }
   .pfp-btn:disabled { cursor: wait; }
   .pfp-ov { position: absolute; inset: 0; display: grid; place-items: center; background: rgba(0, 0, 0, .55); opacity: 0; transition: opacity .12s ease-out; pointer-events: none; }

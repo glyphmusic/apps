@@ -3,7 +3,7 @@
   // Settings > About). Keeps first-run onboarding short while letting curious
   // listeners explore non-obvious features like "Not the right song", lyrics
   // sync/offset, Now Playing modes, drag-to-reorder, multi-source fallback,
-  // and Jam / Connect — each with an animated mini-UI graphic.
+  // and Jam / Connect, each with an animated mini-UI graphic.
   import { onMount } from "svelte";
   import { app } from "../state.svelte";
   import { t } from "../i18n.svelte";

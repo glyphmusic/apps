@@ -24,6 +24,8 @@
   import { errText } from "./util";
   import type { ProfileSettingsData } from "./types";
   import type { Playlist, ProfileSection } from "../api/types";
+  import { LINK_KINDS, PROFILE_COLORS, colorNum, linkIcon, linkLabel } from "../pages/profile/links";
+  import { crop } from "../pages/profile/crop.svelte";
 
   let s = $state<ProfileSettingsData | null>(null);
   let notice = $state<{ text: string; ok: boolean } | null>(null);
@@ -64,6 +66,41 @@
     catch (e) { notice = { text: errText(e), ok: false }; }
     busy = false;
   }
+  /** Links: the one being added or edited (service + text), and the service picker. */
+  let linkEdit = $state<{ kind: string; value: string } | null>(null);
+  let linkPick = $state(false);
+  let colorOpen = $state(false);
+  const freeKinds = $derived(LINK_KINDS.filter((k) => !(s?.links ?? []).some((l) => l.kind === k.kind)));
+  async function saveLinks(links: { kind: string; value: string }[]) {
+    if (!s) return;
+    const prev = s.links ?? [];
+    s.links = links;
+    try {
+      await backend().call("profile_update", { links });
+      // The open profile page reloads on this (it counts own profile changes).
+      crop.version++;
+      await load();
+    } catch (e) { s.links = prev; notice = { text: errText(e), ok: false }; }
+  }
+  function commitLink() {
+    const e = linkEdit;
+    linkEdit = null;
+    if (!e || !s) return;
+    const v = e.value.trim();
+    const rest = (s.links ?? []).filter((l) => l.kind !== e.kind);
+    const at = (s.links ?? []).findIndex((l) => l.kind === e.kind);
+    const next = v ? (at < 0 ? [...rest, { kind: e.kind, value: v }] : (s.links ?? []).map((l) => (l.kind === e.kind ? { kind: e.kind, value: v } : l))) : rest;
+    if (JSON.stringify(next) !== JSON.stringify(s.links ?? [])) void saveLinks(next);
+  }
+  /** Focus the field as soon as a link is being added or edited. */
+  function focusField(el: HTMLElement) { requestAnimationFrame(() => el.querySelector("input")?.focus()); }
+  const removeLink = (kind: string) => saveLinks((s?.links ?? []).filter((l) => l.kind !== kind));
+  async function setColor(c: string | null) {
+    if (!s) return;
+    s.color = c;
+    try { await backend().call("profile_update", { color: c ?? "" }); crop.version++; } catch (e) { notice = { text: errText(e), ok: false }; load(); }
+  }
+
   async function update(patch: { public?: boolean; show_recent?: boolean; show_top?: boolean; sections?: ProfileSection[] }) {
     if (s) Object.assign(s, patch);
     if (patch.sections) app.config = { ...app.config, sharing: { ...app.config.sharing, profile_sections: patch.sections } };
@@ -175,7 +212,7 @@
         {#if s.banner_url}
           <img class="mini-ban" src={s.banner_url} alt="" draggable="false" />
         {:else}
-          <div class="mini-grad" style:background="linear-gradient(0deg, hsla(300, 40%, 16%, 0), {accentTile(0.22, 0.45, accent)})"></div>
+          <div class="mini-grad" style:background="linear-gradient(0deg, hsla(300, 40%, 16%, 0), {accentTile(0.22, 0.45, colorNum(s.color) ?? accent)})"></div>
         {/if}
         <button
           class="hero-hit"
@@ -186,6 +223,15 @@
           <span class="hero-ov"><Icon name="image-plus" size={20} color="#fff" /></span>
         </button>
         <div class="hero-acts">
+          <button
+            class="act-ic"
+            class:on={colorOpen}
+            onclick={() => (colorOpen = !colorOpen)}
+            use:tip={t("profile.color")}
+            aria-label={t("profile.color")}
+          >
+            <Icon name="palette" size={14} color="rgba(255,255,255,.88)" />
+          </button>
           <button
             class="act-ic"
             onclick={() => image(true, false)}
@@ -207,6 +253,18 @@
             </button>
           {/if}
         </div>
+        {#if colorOpen}
+          <div class="swatches">
+            <button class="sw" style:background={accentTile(0.5, 0.7, accent)} onclick={() => setColor(null)} use:tip={t("profile.color.auto")} aria-label={t("profile.color.auto")}>
+              {#if !s.color}<Icon name="check" size={12} color="#fff" />{/if}
+            </button>
+            {#each PROFILE_COLORS as c (c)}
+              <button class="sw" style:background={accentTile(0.5, 0.7, colorNum(c) ?? accent)} onclick={() => setColor(c)} aria-label={c}>
+                {#if s.color === c}<Icon name="check" size={12} color="#fff" />{/if}
+              </button>
+            {/each}
+          </div>
+        {/if}
       </div>
 
       <div class="mini-name">
@@ -258,6 +316,47 @@
           {/if}
         </div>
         <Button onclick={() => { app.settingsOpen = false; app.openProfilePage(handle); }}>{t("profile.view.button")}</Button>
+      </div>
+
+      <!-- Links to other services: chips (click to edit, x to remove), then "+ Link". -->
+      <div class="mini-links">
+        {#each s.links ?? [] as l (l.kind)}
+          {#if linkEdit?.kind !== l.kind}
+            <span class="lchip">
+              <button class="lmain" onclick={() => { linkPick = false; linkEdit = { kind: l.kind, value: l.value }; }} use:tip={t("profile.link.edit")}>
+                <Icon name={linkIcon(l.kind)} size={13} />
+                <span class="trunc">{linkLabel(l.kind, l.value)}</span>
+              </button>
+              <button class="lx" onclick={() => removeLink(l.kind)} use:tip={t("profile.image.remove")} aria-label={t("profile.image.remove")}><Icon name="x" size={11} /></button>
+            </span>
+          {/if}
+        {/each}
+        {#if linkEdit}
+          <!-- svelte-ignore a11y_no_static_element_interactions -->
+          <div class="ledit" use:focusField onkeydown={(e) => { if (e.key === "Escape") { e.stopPropagation(); linkEdit = null; } }}>
+            <Field
+              bind:value={linkEdit.value}
+              icon={linkIcon(linkEdit.kind)}
+              width={200}
+              height={30}
+              placeholder={linkEdit.kind === "website" ? "https://…" : (LINK_KINDS.find((k) => k.kind === linkEdit?.kind)?.name ?? "")}
+              onenter={commitLink}
+            />
+            <Button onclick={commitLink}>{t("account.handle.save")}</Button>
+            <button class="act-ic cancel" onclick={() => (linkEdit = null)} use:tip={t("account.login.cancel")} aria-label={t("account.login.cancel")}>
+              <Icon name="x" size={14} color="rgba(255,255,255,.7)" />
+            </button>
+          </div>
+        {:else if linkPick}
+          {#each freeKinds as k (k.kind)}
+            <button class="lchip pick" onclick={() => { linkPick = false; linkEdit = { kind: k.kind, value: "" }; }}>
+              <Icon name={k.icon} size={13} /><span>{k.name}</span>
+            </button>
+          {/each}
+          <button class="act-ic cancel" onclick={() => (linkPick = false)} aria-label={t("account.login.cancel")}><Icon name="x" size={14} color="rgba(255,255,255,.7)" /></button>
+        {:else if freeKinds.length}
+          <button class="lchip add" onclick={() => (linkPick = true)}><Icon name="plus" size={13} /><span>{t("profile.link.add")}</span></button>
+        {/if}
       </div>
     </div>
 
@@ -377,6 +476,21 @@
   .act-ic:disabled, .hero-hit:disabled, .mini-pen:disabled, .av-rm:disabled { pointer-events: none; }
 
   .priv-box { padding-top: 6px; }
+  /* Colour picker: a solid strip under the hero buttons. */
+  .swatches { position: absolute; z-index: 3; top: 46px; right: 10px; display: flex; gap: 6px; padding: 7px; border-radius: 10px; background: #161616; }
+  .act-ic.on { background: rgba(48, 48, 48, .95); }
+  .mini-links { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 0 16px 14px; min-height: 30px; }
+  .lchip { height: 30px; max-width: 220px; display: inline-flex; align-items: center; border-radius: 8px; background: rgba(255, 255, 255, .07); color: rgba(255, 255, 255, .85); font-size: var(--sm); transition: background-color .12s ease-out; }
+  .lchip:hover { background: rgba(255, 255, 255, .11); }
+  .lmain { display: inline-flex; align-items: center; gap: 7px; min-width: 0; height: 100%; padding: 0 4px 0 10px; }
+  .lx { width: 24px; height: 100%; display: grid; place-items: center; color: rgba(255, 255, 255, .45); }
+  .lx:hover { color: #fff; }
+  .lchip.add, .lchip.pick { gap: 7px; padding: 0 11px; }
+  .lchip.add { color: rgba(255, 255, 255, .6); }
+  .ledit { display: flex; align-items: center; gap: 6px; }
+  .sw { width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; transition: transform .14s var(--ease); }
+  .sw:hover { transform: scale(1.12); }
+  .sw:active { transform: scale(.92); }
   .sections { display: flex; flex-direction: column; gap: 10px; padding-top: 10px; }
   .sec-card { position: relative; border-radius: 12px; background: rgba(255, 255, 255, .035); padding: 10px 14px; transition: transform .15s var(--ease), background-color .12s; }
   .sec-card.lift { z-index: 4; transition: none; background: rgba(34, 34, 34, .98); }

@@ -4,6 +4,7 @@
   // shrinks on scroll, title 24 bold, one dim line, actions with 52 px
   // accent play, 60 px song rows), instead of the desktop song table.
   import Icon from "../components/Icon.svelte";
+  import MixCover from "../brand/MixCover.svelte";
   import Cover from "../components/Cover.svelte";
   import PlayGlyph from "../components/PlayGlyph.svelte";
   import DownloadBadge from "../components/DownloadBadge.svelte";
@@ -54,7 +55,7 @@
     void artSig;
     const ds = dataSaver;
     const ts = tracks.slice(0, 12);
-    if (ts.length < 2) { mosaicUrls = []; return; }
+    if (ts.length < 2 || section.mix) { mosaicUrls = []; return; }
     let alive = true;
     const ac = new AbortController();
     const b = backend();
@@ -105,10 +106,13 @@
   const coverTracks = $derived(tracks.slice(0, 4));
   $effect(() => { for (const tr of coverTracks) ensureCoverPalette(tr); });
   const headTint = $derived.by(() => {
-    const pal = coverTracks.length === 1 ? getCoverPalette(coverTracks[0]) : pickMosaicPalette(coverTracks.map((tr) => getCoverPalette(tr)));
+    const pal = section.mix ? null : coverTracks.length === 1 ? getCoverPalette(coverTracks[0]) : pickMosaicPalette(coverTracks.map((tr) => getCoverPalette(tr)));
     if (pal) {
-      const dark = rgbCss(pal[0]);
-      const mid = rgbCss(pal[1]);
+      // Main cover colour for both layers: the darkest slot gets boosted into
+      // strong red on most photos, so every header looked red.
+      const main = pal[1];
+      const dark = rgbCss([main[0] * .6, main[1] * .6, main[2] * .6]);
+      const mid = rgbCss(main);
       return [
         `radial-gradient(ellipse 105% 58% at 50% 38%, rgba(${mid}, .46) 0%, rgba(${dark}, .26) 50%, transparent 82%)`,
         `linear-gradient(180deg, rgba(${dark}, .62) 0%, rgba(${dark}, .52) 48%, rgba(${dark}, .24) 76%, transparent 100%)`,
@@ -206,7 +210,9 @@
         style:opacity={scrollFx ? undefined : coverFx.opacity}
       >
         <span class="box" style:width="{art}px" style:height="{art}px" style:--r={cornerPx(radius)}>
-          {#if mosaicUrls.length >= 2}
+          {#if section.mix}
+            <MixCover size={art} hue={section.accentHue ?? 316} id={section.mix.id} label={section.mix.label} radius={cornerPx(radius)} />
+          {:else if mosaicUrls.length >= 2}
             <span class="mo m{Math.min(4, mosaicUrls.length)}">
               {#each mosaicUrls.slice(0, 4) as u, i}<img class="q{i}" src={asciiCoverSrc(u, Math.ceil(art / 2)) ?? u} alt="" decoding="async" />{/each}
             </span>

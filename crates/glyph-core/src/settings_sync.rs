@@ -140,8 +140,145 @@ fn unb64(s: &str) -> Option<Vec<u8>> {
     base64::engine::general_purpose::URL_SAFE_NO_PAD.decode(s).ok()
 }
 
-/// The synced parts of `cfg`. The API keys only with a vault.
+/// A group of settings the user can keep on one device (Settings > Account >
+/// Sync): parts of sections, as (section, fields); no fields = the whole
+/// section.
+pub struct Group {
+    pub id: &'static str,
+    pub parts: &'static [(&'static str, &'static [&'static str])],
+}
+
+/// Every group the user can keep on one device.
+pub const GROUPS: &[Group] = &[
+    Group { id: "background", parts: &[("visuals", &["bg_image", "bg_dim", "bg_blur", "contrast"])] },
+    Group {
+        id: "look",
+        parts: &[(
+            "visuals",
+            &["theme", "intensity", "music_reactivity", "ascii_covers", "startup_animation", "ascii_effects", "throttle_unfocused", "glow_shape", "solid_color"],
+        )],
+    },
+    Group { id: "eq", parts: &[("audio", &["eq_enabled", "eq_preset", "eq_gains", "eq_bass_db", "eq_headroom_db"])] },
+    Group { id: "sound", parts: &[("audio", &["crossfade_s", "quality", "download_quality", "level", "normalize", "hide_explicit"])] },
+    Group { id: "playback", parts: &[("playback", &[]), ("player", &[]), ("lists", &[])] },
+    Group { id: "sources", parts: &[("providers", &[])] },
+    Group { id: "language", parts: &[("general", &[])] },
+    Group { id: "privacy", parts: &[("stats", &[]), ("taste", &[]), ("sharing", &[])] },
+    Group { id: "apps", parts: &[("updates", &[]), ("integrations", &[])] },
+];
+
+fn group(id: &str) -> Option<&'static Group> {
+    GROUPS.iter().find(|g| g.id == id)
+}
+
+/// The groups this device keeps, with their parts.
+fn kept(cfg: &Config) -> impl Iterator<Item = &'static Group> + '_ {
+    cfg.sync.local.iter().filter_map(|id| group(id))
+}
+
+/// `fields` of `v` (all of it for no fields).
+fn extract(v: &Value, fields: &[&str]) -> Value {
+    if fields.is_empty() {
+        return v.clone();
+    }
+    let mut out = serde_json::Map::new();
+    for f in fields {
+        if let Some(x) = v.get(*f) {
+            out.insert((*f).to_string(), x.clone());
+        }
+    }
+    Value::Object(out)
+}
+
+/// Puts `part` (from [`extract`]) into `target`. A field missing in `part`
+/// is removed (its default then applies).
+fn overlay(target: &mut Value, part: &Value, fields: &[&str]) {
+    if fields.is_empty() {
+        *target = part.clone();
+        return;
+    }
+    let Some(obj) = target.as_object_mut() else { return };
+    for f in fields {
+        match part.get(*f) {
+            Some(x) => {
+                obj.insert((*f).to_string(), x.clone());
+            }
+            None => {
+                obj.remove(*f);
+            }
+        }
+    }
+}
+
+fn held_part<'a>(cfg: &'a Config, group: &str, section: &str) -> Option<&'a Value> {
+    cfg.sync.held.get(group)?.get(section)
+}
+
+/// The synced parts of `cfg`. The API keys only with a vault. Groups this
+/// device keeps carry the account's values, not this device's.
 pub fn items(cfg: &Config, vault: Option<&Vault>) -> Vec<(Key, Value)> {
+    let mut v = raw_items(cfg, vault);
+    for g in kept(cfg) {
+        for (section, fields) in g.parts {
+            let Some(part) = held_part(cfg, g.id, section) else { continue };
+            if let Some((_, val)) = v.iter_mut().find(|(k, _)| *k == setting(section)) {
+                overlay(val, part, fields);
+            }
+        }
+    }
+    v
+}
+
+/// After the user changed which groups this device keeps (`old` -> `cfg`):
+/// a newly kept group remembers the account's values (this device's, which
+/// still matched them); a group synced again takes the account's values.
+pub fn update_kept(cfg: &mut Config, old: &Config) {
+    let mut seen = HashSet::new();
+    cfg.sync.local.retain(|id| group(id).is_some() && seen.insert(id.clone()));
+    let mut held = old.sync.held.clone();
+    held.retain(|id, _| cfg.sync.local.contains(id));
+    let old_raw = raw_items(old, None);
+    for g in kept(cfg) {
+        if held.contains_key(g.id) {
+            continue;
+        }
+        let mut parts = serde_json::Map::new();
+        for (section, fields) in g.parts {
+            if let Some((_, v)) = old_raw.iter().find(|(k, _)| *k == setting(section)) {
+                parts.insert((*section).to_string(), extract(v, fields));
+            }
+        }
+        held.insert(g.id.to_string(), Value::Object(parts));
+    }
+    cfg.sync.held = held;
+    // Synced again: take the account's values as they were last seen.
+    let back: Vec<&Group> = old.sync.local.iter().filter(|id| !cfg.sync.local.contains(id)).filter_map(|id| group(id)).collect();
+    if back.is_empty() {
+        return;
+    }
+    // Kept groups go in with the account's values too, so applying leaves
+    // their remembered values as they are.
+    let mut raw = items(cfg, None);
+    let mut wire = Vec::new();
+    for g in back {
+        for (section, fields) in g.parts {
+            let Some(part) = held_part(old, g.id, section) else { continue };
+            if let Some((_, v)) = raw.iter_mut().find(|(k, _)| *k == setting(section)) {
+                overlay(v, part, fields);
+                wire.push(setting(section));
+            }
+        }
+    }
+    let wire: Vec<SyncItem> = raw
+        .into_iter()
+        .filter(|(k, _)| wire.contains(k))
+        .map(|((kind, key), value)| SyncItem { kind, key, value: Some(value), updated_at: 0, deleted: false, rev: 0 })
+        .collect();
+    apply(cfg, &mut SyncState::default(), &wire, None, None);
+}
+
+/// Like [`items`], with this device's own values everywhere.
+fn raw_items(cfg: &Config, vault: Option<&Vault>) -> Vec<(Key, Value)> {
     let a = &cfg.audio;
     let mut v = vec![
         (setting("general"), json(&General { language: cfg.language.clone() })),
@@ -244,9 +381,35 @@ pub fn apply_preserving(
             }
             continue;
         };
+        // Groups this device keeps: remember the account's values, and go on
+        // with this device's own in their place.
+        let mut own = None;
+        if i.kind == kind::SETTING {
+            let mut mixed = v.clone();
+            let mut any = false;
+            let local_raw = raw_items(cfg, None);
+            for g in kept(cfg).collect::<Vec<_>>() {
+                for (section, fields) in g.parts.iter().filter(|(s, _)| *s == i.key) {
+                    let part = extract(v, fields);
+                    let slot = cfg.sync.held.entry(g.id.to_string()).or_insert_with(|| Value::Object(Default::default()));
+                    if let Some(obj) = slot.as_object_mut() {
+                        obj.insert((*section).to_string(), part);
+                    }
+                    if let Some((_, lv)) = local_raw.iter().find(|(k, _)| *k == key) {
+                        overlay(&mut mixed, &extract(lv, fields), fields);
+                    }
+                    any = true;
+                }
+            }
+            if any {
+                own = Some(mixed);
+            }
+        }
+        let v = own.as_ref().unwrap_or(v);
         if preserve.contains(&key) {
             if i.kind == kind::SETTING {
-                state.agree(&key, Some(v));
+                // The account's value as it came, kept groups included.
+                state.agree(&key, i.value.as_ref());
             } else if i.kind == kind::SECRET {
                 if vault.and_then(|k| k.open(v)).is_some() {
                     state.agree(&key, Some(v));
@@ -470,6 +633,48 @@ mod tests {
         assert_eq!(d.keys.lastfm.as_deref(), Some("lastfm-secret"));
         let snap = crate::sync::Snapshot { items: items(&d, Some(&vault(3))), ..Default::default() };
         assert!(st.changes(&snap, 2).iter().any(|i| i.kind == kind::SECRET));
+    }
+
+    #[test]
+    fn kept_groups_stay_on_this_device_and_never_overwrite_the_others() {
+        // This device keeps its own background and equalizer.
+        let mut mine = Config::default();
+        mine.visuals.bg_image = "own:a.jpg".into();
+        mine.audio.eq_preset = "rock".into();
+        let old = mine.clone();
+        mine.sync.local = vec!["background".into(), "eq".into()];
+        update_kept(&mut mine, &old);
+        mine.visuals.bg_image = "own:mine.jpg".into();
+        mine.audio.eq_preset = "jazz".into();
+
+        // What it pushes carries the account's values for those, not its own.
+        let pushed = items(&mine, None);
+        let visuals = &pushed.iter().find(|(k, _)| *k == setting("visuals")).unwrap().1;
+        let audio = &pushed.iter().find(|(k, _)| *k == setting("audio")).unwrap().1;
+        assert_eq!(visuals["bg_image"], "own:a.jpg");
+        assert_eq!(audio["eq_preset"], "rock");
+
+        // Another device changes background, EQ and theme: only the theme arrives.
+        let mut other = Config::default();
+        other.visuals.bg_image = "own:b.jpg".into();
+        other.visuals.theme = "blue".into();
+        other.audio.eq_preset = "pop".into();
+        let mut st = SyncState::default();
+        let remote: Vec<SyncItem> = items(&other, None).iter().map(|(k, v)| item(k, v.clone())).collect();
+        apply(&mut mine, &mut st, &remote, None, None);
+        assert_eq!(mine.visuals.bg_image, "own:mine.jpg");
+        assert_eq!(mine.audio.eq_preset, "jazz");
+        assert_eq!(mine.visuals.theme, "blue");
+        // Agreed with the account: nothing goes back up.
+        let snap = crate::sync::Snapshot { items: items(&mine, None), ..Default::default() };
+        assert!(st.changes(&snap, 2).iter().all(|i| i.key != "visuals" && i.key != "audio"));
+
+        // Syncing the EQ again takes the account's EQ.
+        let old = mine.clone();
+        mine.sync.local = vec!["background".into()];
+        update_kept(&mut mine, &old);
+        assert_eq!(mine.audio.eq_preset, "pop");
+        assert_eq!(mine.visuals.bg_image, "own:mine.jpg");
     }
 
     #[test]

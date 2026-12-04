@@ -1,10 +1,10 @@
 <script lang="ts">
   // Bottom cards of the phone now-playing sheet:
-  // - part="about": "About the artist" (above "Next in queue") — full-bleed
+  // - part="about": "About the artist" (above "Next in queue"), full-bleed
   //   main artist banner (photo as fallback, 3:2) with a smooth dark gradient
   //   scrim behind the bottom bar (picture 40, name + verified, fans /
   //   listeners and Follow).
-  // - part="credits": "Song info" (under "Next in queue") — everyone on the
+  // - part="credits": "Song info" (under "Next in queue"), everyone on the
   //   song (main artist, then the ones in "A, B", "A feat. B" or "(feat. B)"
   //   in the title), each row: round picture 44, name + role, Follow pill.
   import { fade } from "svelte/transition";

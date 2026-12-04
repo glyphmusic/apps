@@ -37,7 +37,7 @@ impl Lyrics {
                 let Some(end) = stripped.find(']') else { break };
                 match parse_timestamp(&stripped[..end]) {
                     Some(t) => times.push(t),
-                    // Metadata tag ([ar:..], [ti:..], [offset:..]) — drop the line if no time tags.
+                    // Metadata tag ([ar:..], [ti:..], [offset:..]), drop the line if no time tags.
                     None => {
                         if times.is_empty() {
                             rest = "";

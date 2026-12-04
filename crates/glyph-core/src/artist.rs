@@ -550,11 +550,11 @@ pub async fn fetch_image_with_quality(
         ArtistImageQuality::High => glyph_protocol::images::high_quality_url(url),
     };
     let (prefix, max_px, webp_q) = match quality {
-        ArtistImageQuality::LowPhoto => ("validated-v3-low", 200u32, 70.0f32),
-        ArtistImageQuality::LowBanner => ("validated-v3-low-ban", 480u32, 70.0f32),
-        ArtistImageQuality::MediumPhoto => ("validated-v3-med", 512u32, 78.0f32),
-        ArtistImageQuality::MediumBanner => ("validated-v3-med-ban", 1060u32, 78.0f32),
-        ArtistImageQuality::High => ("validated-v3-high", 1920u32, 85.0f32),
+        ArtistImageQuality::LowPhoto => ("validated-v4-low", 200u32, 70.0f32),
+        ArtistImageQuality::LowBanner => ("validated-v4-low-ban", 480u32, 70.0f32),
+        ArtistImageQuality::MediumPhoto => ("validated-v4-med", 512u32, 78.0f32),
+        ArtistImageQuality::MediumBanner => ("validated-v4-med-ban", 1060u32, 78.0f32),
+        ArtistImageQuality::High => ("validated-v4-high", 1920u32, 85.0f32),
     };
     let resolved = server.map(|s| s.upstream_url(&target_raw)).unwrap_or_else(|| target_raw.clone());
     let path = dir.join(format!("{prefix}-{}.webp", paths::hash_hex(&resolved)));
@@ -634,11 +634,11 @@ fn cached_image_path(
         ArtistImageQuality::High => glyph_protocol::images::high_quality_url(url),
     };
     let prefix = match quality {
-        ArtistImageQuality::LowPhoto => "validated-v3-low",
-        ArtistImageQuality::LowBanner => "validated-v3-low-ban",
-        ArtistImageQuality::MediumPhoto => "validated-v3-med",
-        ArtistImageQuality::MediumBanner => "validated-v3-med-ban",
-        ArtistImageQuality::High => "validated-v3-high",
+        ArtistImageQuality::LowPhoto => "validated-v4-low",
+        ArtistImageQuality::LowBanner => "validated-v4-low-ban",
+        ArtistImageQuality::MediumPhoto => "validated-v4-med",
+        ArtistImageQuality::MediumBanner => "validated-v4-med-ban",
+        ArtistImageQuality::High => "validated-v4-high",
     };
     let resolved = server.map(|s| s.upstream_url(&target_raw)).unwrap_or(target_raw);
     dir.join(format!("{prefix}-{}.webp", paths::hash_hex(&resolved)))
@@ -695,7 +695,7 @@ pub async fn portrait_pair(http: &reqwest::Client, name: &str) -> Result<ArtistP
 /// checks Deezer's non-blank picture / top-track cover, then keyless Apple Music / iTunes.
 pub async fn fallback_cover_pair(http: &reqwest::Client, name: &str) -> ArtistPhotoPair {
     let dz = crate::providers::deezer::Deezer::new(http.clone());
-    if let Ok(Some(url)) = dz.artist_cover_fallback(name).await {
+    for url in dz.artist_cover_candidates(name).await.unwrap_or_default() {
         let pair = fetch_photo_pair(http, &url, None, None, None).await;
         if pair.low.is_some() || pair.medium.is_some() || pair.high.is_some() {
             return pair;

@@ -150,6 +150,15 @@ pub struct CoverCache {
     fetch_sem: tokio::sync::Semaphore,
     /// Separate higher-concurrency pool for fast low-res previews so they never stall behind high-res.
     fetch_low_sem: tokio::sync::Semaphore,
+    /// Medium covers (grids) get their own pool, so they never hold up the big
+    /// now-playing cover.
+    fetch_med_sem: tokio::sync::Semaphore,
+    /// One medium/high download per song at a time: the high download also
+    /// writes the medium file, so the medium ask waits and reads it instead of
+    /// downloading the same picture again.
+    fetch_locks: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
+    /// The server has no `POST /v1/cover/img` (older version): not asked again.
+    server_img_unsupported: AtomicBool,
     last_server_req: tokio::sync::Mutex<Option<std::time::Instant>>,
     last_server_meta_req: tokio::sync::Mutex<Option<std::time::Instant>>,
     server_meta_gap_ms: std::sync::atomic::AtomicU64,
@@ -174,6 +183,9 @@ impl CoverCache {
             pruning: Arc::new(AtomicBool::new(false)),
             fetch_sem: tokio::sync::Semaphore::new(3),
             fetch_low_sem: tokio::sync::Semaphore::new(6),
+            fetch_med_sem: tokio::sync::Semaphore::new(3),
+            fetch_locks: Mutex::new(HashMap::new()),
+            server_img_unsupported: AtomicBool::new(false),
             last_server_req: tokio::sync::Mutex::new(None),
             last_server_meta_req: tokio::sync::Mutex::new(None),
             server_meta_gap_ms: std::sync::atomic::AtomicU64::new(SERVER_META_REQ_GAP_BASE_MS),
@@ -454,6 +466,62 @@ impl CoverCache {
         self.get_quality_with_meta(track, CoverQuality::High).await
     }
 
+    /// The cover straight from the server (`POST /v1/cover/img`), stored as
+    /// `path`. `None`: not there, server busy or too old; the lookup goes on.
+    async fn from_server_picture(&self, track: &Track, path: &Path, quality: CoverQuality) -> Option<CoverResult> {
+        let server = self.server.as_ref()?;
+        if self.server_img_unsupported.load(Ordering::Relaxed) || self.server_cooling_down() {
+            return None;
+        }
+        let size = match quality {
+            CoverQuality::Low => "low",
+            CoverQuality::Medium => "medium",
+            CoverQuality::High => "high",
+        };
+        let picture = match server.cover_image(track, size).await {
+            Ok(Some(p)) => p,
+            Ok(None) => return None,
+            Err(e) => {
+                if e.downcast_ref::<crate::server_client::CoverImageUnsupported>().is_some() {
+                    self.server_img_unsupported.store(true, Ordering::Relaxed);
+                } else {
+                    self.note_server_error(&e);
+                }
+                return None;
+            }
+        };
+        // Checked like any download: a cut-off or broken file is never kept.
+        if is_truncated_jpeg(&picture.bytes) {
+            return None;
+        }
+        let bytes = picture.bytes;
+        let dest = path.to_path_buf();
+        let stored = tokio::task::spawn_blocking(move || -> Result<()> {
+            decode_image(&bytes)?;
+            paths::write_atomic(&dest, &bytes)
+        })
+        .await
+        .ok()?;
+        stored.ok()?;
+        Some(self.found(track, path.to_path_buf(), picture.album, picture.cover_url))
+    }
+
+    fn sem_for(&self, quality: CoverQuality) -> &tokio::sync::Semaphore {
+        match quality {
+            CoverQuality::Low => &self.fetch_low_sem,
+            CoverQuality::Medium => &self.fetch_med_sem,
+            CoverQuality::High => &self.fetch_sem,
+        }
+    }
+
+    fn fetch_lock(&self, key: &str) -> Arc<tokio::sync::Mutex<()>> {
+        let mut locks = self.fetch_locks.lock().unwrap_or_else(|e| e.into_inner());
+        if locks.len() > 1024 {
+            locks.retain(|_, l| Arc::strong_count(l) > 1);
+        }
+        locks.entry(key.to_string()).or_insert_with(|| Arc::new(tokio::sync::Mutex::new(()))).clone()
+    }
+
     fn is_recent_miss(&self, key: &str) -> bool {
         let mut g = self.misses.lock().unwrap_or_else(|e| e.into_inner());
         match g.get(key).copied() {
@@ -532,7 +600,7 @@ impl CoverCache {
             if cached_truncated(&path) {
                 let _ = std::fs::remove_file(&path);
             } else if !is_roughly_square(&path) && !self.server_cooling_down() && self.try_claim_upgrade(&key) {
-                let sem = match quality { CoverQuality::Low => &self.fetch_low_sem, CoverQuality::Medium | CoverQuality::High => &self.fetch_sem };
+                let sem = self.sem_for(quality);
                 let _permit = sem.acquire().await?;
                 let (ok, _, album, cover_url) = self.fetch_non_youtube_meta(track, &key, &path, quality, low_sidecar.as_deref(), med_sidecar.as_deref()).await;
                 if ok {
@@ -549,14 +617,34 @@ impl CoverCache {
             return Ok(None);
         }
         tokio::fs::create_dir_all(&self.dir).await?;
-        let sem = match quality { CoverQuality::Low => &self.fetch_low_sem, CoverQuality::Medium | CoverQuality::High => &self.fetch_sem };
+        let key_lock = (quality != CoverQuality::Low).then(|| self.fetch_lock(&key));
+        let _key_guard = match &key_lock {
+            Some(l) => Some(l.lock().await),
+            None => None,
+        };
+        let sem = self.sem_for(quality);
         let _permit = sem.acquire().await?;
         if quality != CoverQuality::Low && data_saver() {
             return Ok(None);
         }
+        // Another ask of this song finished while this one waited.
+        if quality == CoverQuality::Medium {
+            let high = self.path_for_high(&key);
+            if high.is_file() && !cached_truncated(&high) {
+                touch(&high);
+                return Ok(Some(CoverResult { path: high, album: None, cover_url: None }));
+            }
+        }
         if path.is_file() && !cached_truncated(&path) {
             touch(&path);
             return Ok(Some(CoverResult { path, album: None, cover_url: None }));
+        }
+        if self.is_recent_miss(&key) {
+            return Ok(None);
+        }
+        // One request: the server made this size from the big picture and keeps it.
+        if let Some(found) = self.from_server_picture(track, &path, quality).await {
+            return Ok(Some(found));
         }
         let (ok, mut transient, album, cover_url) = self.fetch_non_youtube_meta(track, &key, &path, quality, low_sidecar.as_deref(), med_sidecar.as_deref()).await;
         if ok {
@@ -1182,6 +1270,7 @@ pub(crate) async fn download_image(http: &reqwest::Client, url: &str, server: Op
             let request = server.map(|s| s.authorize_url(http.get(url), url)).unwrap_or_else(|| http.get(url));
             let response = request.timeout(Duration::from_secs(15)).send().await?.error_for_status()?;
             if response.status() != reqwest::StatusCode::OK { return Err(anyhow!("incomplete image response")); }
+            if is_deezer_blank_placeholder(response.url().as_str()) { return Err(anyhow!(BLANK_PLACEHOLDER)); }
             let expected = response.content_length();
             if expected.is_some_and(|n| n > MAX_DOWNLOAD as u64) { return Err(anyhow!("image too large")); }
             let mut bytes = Vec::new();
@@ -1195,9 +1284,29 @@ pub(crate) async fn download_image(http: &reqwest::Client, url: &str, server: Op
             let _permit = image_decode_semaphore().acquire().await?;
             tokio::task::spawn_blocking(move || decode_image(&bytes)).await?
         }.await;
-        match result { Ok(image) => return Ok(image), Err(error) => last = Some(error) }
+        match result {
+            Ok(image) => return Ok(image),
+            Err(error) if error.to_string() == BLANK_PLACEHOLDER => return Err(error),
+            Err(error) => last = Some(error),
+        }
     }
     Err(last.unwrap_or_else(|| anyhow!("image unavailable")))
+}
+
+const BLANK_PLACEHOLDER: &str = "blank placeholder image";
+
+/// Deezer keeps a picture hash for artists without a photo, but its CDN
+/// redirects that hash to the empty-file hash, which serves a grey person icon.
+pub(crate) fn is_deezer_blank_placeholder(final_url: &str) -> bool {
+    const EMPTY: &str = "d41d8cd98f00b204e9800998ecf8427e";
+    let Ok(u) = reqwest::Url::parse(final_url) else { return false };
+    u.host_str().is_some_and(|h| h == "dzcdn.net" || h.ends_with(".dzcdn.net"))
+        && ["/images/artist/", "/images/cover/"].iter().any(|p| {
+            u.path().strip_prefix(p).is_some_and(|rest| {
+                let hash = rest.split('/').next().unwrap_or("");
+                hash.is_empty() || hash.eq_ignore_ascii_case(EMPTY)
+            })
+        })
 }
 
 /// A JPEG without its end-of-image marker (FF D9) near the end.
@@ -1262,6 +1371,14 @@ pub fn prune(dir: &Path, max_bytes: u64) -> std::io::Result<usize> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn spots_deezer_blank_placeholder_after_redirect() {
+        assert!(is_deezer_blank_placeholder("https://cdn-images.dzcdn.net/images/artist/d41d8cd98f00b204e9800998ecf8427e/250x250-000000-80-0-0.jpg"));
+        assert!(is_deezer_blank_placeholder("https://e-cdns-images.dzcdn.net/images/artist//500x500-000000-80-0-0.jpg"));
+        assert!(!is_deezer_blank_placeholder("https://cdn-images.dzcdn.net/images/artist/92983f13e1302db5d683f9bf7b519609/250x250-000000-80-0-0.jpg"));
+        assert!(!is_deezer_blank_placeholder("https://example.com/images/artist/d41d8cd98f00b204e9800998ecf8427e/1.jpg"));
+    }
 
     #[test]
     fn truncated_jpeg_is_rejected() {

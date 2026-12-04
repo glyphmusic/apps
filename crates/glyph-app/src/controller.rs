@@ -1204,8 +1204,16 @@ impl Core {
 
     /// The next songs of the queue: their sources are looked up in one batch
     /// (local yt-dlp only), instead of one wait per song.
+    /// Prepares the next songs so they start at once. Not under Data Saver
+    /// (it costs data for songs that may never play).
     fn prefetch_upcoming(&self, backend: &Arc<Backend>) {
-        let upcoming: Vec<Track> = self.st().queue.upcoming().into_iter().take(3).cloned().collect();
+        let upcoming: Vec<Track> = {
+            let st = self.st();
+            if st.config.storage.data_saver {
+                return;
+            }
+            st.queue.upcoming().into_iter().take(glyph_core::UPCOMING_WARM).cloned().collect()
+        };
         backend.prefetch(upcoming);
     }
 
@@ -1213,6 +1221,8 @@ impl Core {
     pub fn on_backend_ready(self: &Arc<Self>) {
         // Feeds and everything that failed while it started load now.
         crate::commands::reload_feeds(self);
+        // Versions picked on other devices (kept in the synced library).
+        crate::wrong_song::apply_synced(self);
         let waiting = std::mem::take(&mut self.st().pending_start);
         if waiting {
             let cur = self.st().current.clone();

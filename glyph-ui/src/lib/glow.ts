@@ -301,6 +301,26 @@ function cpuFieldMs(): number {
  * mode when the processor is slow, there are few cores or little memory,
  * or the processor has to draw everything and is not fast.
  */
+/**
+ * How often the background is drawn each second. It depends on who draws it
+ * (the graphics card is cheaper than the processor), performance mode, the
+ * device (phones draw less: every frame makes the whole screen be put
+ * together again, which warms the phone) and whether a song plays (the glow
+ * moves with the music) or not. The motion keeps its speed at every rate;
+ * fewer frames only make it a little less smooth.
+ */
+export function glowFps(o: { phone: boolean; gpu: boolean; perf: boolean; playing: boolean; unfocused: boolean }): number {
+  //                  playing, idle
+  const table: Record<string, [number, number]> = {
+    "desk gpu": [24, 12], "desk cpu": [16, 8], "desk gpu perf": [12, 6], "desk cpu perf": [8, 4],
+    "phone gpu": [12, 6], "phone cpu": [8, 4], "phone gpu perf": [8, 4], "phone cpu perf": [6, 3],
+  };
+  const key = `${o.phone ? "phone" : "desk"} ${o.gpu ? "gpu" : "cpu"}${o.perf ? " perf" : ""}`;
+  const fps = table[key][o.playing ? 0 : 1];
+  // A window in the background is half as lively.
+  return o.unfocused ? Math.max(3, Math.round(fps / 2)) : fps;
+}
+
 export function recommendVisuals(): VisualsPick {
   if (pickCache) return pickCache;
   const g = gpuProbe();
@@ -742,8 +762,13 @@ export class Glow {
         this.timer = window.setTimeout(tick, SCROLL_QUIET);
         return;
       }
-      const slow = this.opts.throttleUnfocused && !document.hasFocus();
-      const fps = this.opts.perf ? (slow ? 3 : this.playing ? 12 : 6) : slow ? 6 : this.playing ? 24 : 12;
+      const fps = glowFps({
+        phone: document.documentElement.classList.contains("compact"),
+        gpu: this.gpuOn,
+        perf: !!this.opts.perf,
+        playing: this.playing,
+        unfocused: this.opts.throttleUnfocused && !document.hasFocus(),
+      });
       this.draw();
       if (!this.paused && !this.resizing && !this.uiPaused && !this.opts.solid && !document.hidden) {
         this.timer = window.setTimeout(tick, 1000 / fps);

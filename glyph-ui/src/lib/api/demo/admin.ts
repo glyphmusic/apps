@@ -18,6 +18,7 @@ const accounts = NAMES.map((handle, i) => ({
   created_at: Date.now() - (40 - i * 3) * DAY,
   device_limit: 5,
   device_limit_set: null as number | null,
+  badges: (i === 0 ? ["team"] : []) as string[],
   devices: 1 + Math.floor(seed(i) * 3),
   last_seen: Date.now() - Math.floor(seed(i + 3) * 6 * DAY),
   sync_bytes: Math.floor(seed(i + 7) ** 2 * 38_000_000) + 200_000,
@@ -147,13 +148,16 @@ const call: DemoHandler = (_ctx, a) => {
   if (root === "cache/clear") return { cleared: true };
   if (root.startsWith("accounts/")) {
     const rest = root.slice(9);
-    const handle = rest.replace(/\/(profile\/reset|revoke|admin)$/, "");
+    const handle = rest.replace(/\/(profile\/reset|revoke|admin|badges)$/, "");
     const acc = accounts.find((x) => x.handle === handle);
     if (acc && rest.endsWith("/profile/reset")) {
       const b = (a.body as { avatar?: boolean; banner?: boolean } | null) ?? {};
       if (!b.avatar && !b.banner) throw new Error("bad_request: set avatar and/or banner to true");
       if (b.avatar) acc.avatar = null;
       if (b.banner) acc.banner = null;
+    } else if (acc && rest.endsWith("/badges")) {
+      const want = ((a.body as { badges?: string[] } | null)?.badges ?? []);
+      acc.badges = ["team", "plugin", "supporter"].filter((b) => want.includes(b));
     } else if (acc && rest.endsWith("/revoke")) {
       const dev = (a.body as { device?: string } | undefined)?.device;
       acc.devices = dev ? Math.max(0, acc.devices - 1) : 0;

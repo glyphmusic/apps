@@ -1,7 +1,7 @@
 // Temporary ("draft") playlists created from "+ New playlist" inside
 // destination pickers (Transfer music, By link, Add shared). They behave like
 // selectable playlists in the picker, open the standard NameDialog modal for
-// naming, and disappear automatically as soon as nothing references them —
+// naming, and disappear automatically as soon as nothing references them,
 // so unused empty playlists are never left behind in the library.
 import { app } from "./state.svelte";
 import { t, tf } from "./i18n.svelte";

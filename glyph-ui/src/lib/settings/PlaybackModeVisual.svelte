@@ -2,37 +2,19 @@
   // Simplified Playback > General mode picker (shown when Advanced settings are
   // off): one central choice between Glyph server and This device that sets
   // search routing, YouTube playback and server-backed taste together.
-  import { app } from "../state.svelte";
-  import { t } from "../i18n.svelte";
+  import { t, tf } from "../i18n.svelte";
   import Icon from "../components/Icon.svelte";
   import VisualCard from "./VisualCard.svelte";
   import AdvHint from "./AdvHint.svelte";
   import { isMobile } from "./util";
+  import { PLAY_PARTS, partLocal, playMode, setPlayMode } from "../play-mode.svelte";
 
-  const pv = $derived(app.config.providers);
   const touch = $derived(isMobile());
-  const serverCollab = $derived(app.config.taste?.server_collab !== false);
-  const mode = $derived<"server" | "device" | "custom">(
-    !pv.local_search && pv.youtube_mode === "server" && serverCollab
-      ? "server"
-      : pv.local_search && pv.youtube_mode !== "server" && !serverCollab
-        ? "device"
-        : "custom",
-  );
-
-  function pick(next: "server" | "device") {
-    const useServer = next === "server";
-    app.setConfig((c) => {
-      c.providers.local_search = !useServer;
-      c.providers.youtube_mode = useServer ? "server" : "local";
-      c.taste = {
-        ...c.taste,
-        enabled: c.taste?.enabled ?? true,
-        server_collab: useServer,
-        metadata_enrichment: c.taste?.metadata_enrichment ?? true,
-      };
-    });
-  }
+  const mode = $derived(playMode());
+  const pick = setPlayMode;
+  // A mix (set one by one under Advanced): shown as a third, picked card so
+  // the picker never looks like nothing is chosen.
+  const localParts = $derived(PLAY_PARTS.filter(partLocal).map((p) => t(`mode.part.${p}`)).join(", "));
 
   const OPTIONS = ["server", "device"] as const;
 </script>
@@ -40,13 +22,10 @@
 <VisualCard label={t("sp.playback.mode")} info={t("sp.playback.mode.desc")}>
   {#snippet right()}
     <div class="hr-pills">
-      {#if mode === "custom"}
-        <span class="custom-pill">{t("sp.playback.mode.custom")}</span>
-      {/if}
       <AdvHint variant="pill" />
     </div>
   {/snippet}
-  <div class="grid" role="radiogroup" aria-label={t("sp.playback.mode")}>
+  <div class="grid" class:three={mode === "custom"} role="radiogroup" aria-label={t("sp.playback.mode")}>
     {#each OPTIONS as opt (opt)}
       {@const on = mode === opt}
       {@const accent = on ? "var(--accent)" : "rgba(255,255,255,.55)"}
@@ -75,23 +54,35 @@
         </div>
       </button>
     {/each}
+    {#if mode === "custom"}
+      <button class="opt on mixed" role="radio" aria-checked="true">
+        <div class="stage" aria-hidden="true">
+          <div class="flow">
+            <span class="node"><Icon name={touch ? "smartphone" : "monitor"} size={14} color="var(--accent)" /></span>
+            <span class="line"></span>
+            <span class="node main"><Icon name="sliders-horizontal" size={15} color="var(--accent)" /></span>
+            <span class="line dashed"></span>
+            <span class="node"><Icon name="server" size={14} color="var(--accent)" /></span>
+          </div>
+        </div>
+        <div class="meta">
+          <span class="lbl">{t("mode.mixed")}</span>
+          <span class="hint">{tf("mode.mixed.hint", { parts: localParts })}</span>
+        </div>
+      </button>
+    {/if}
   </div>
 </VisualCard>
 
 <style>
   .hr-pills { display: flex; align-items: center; gap: 6px; }
-  .custom-pill {
-    padding: 2px 8px;
-    border-radius: 6px;
-    background: rgba(255, 255, 255, .07);
-    font-size: calc(12px * var(--k));
-    color: rgba(255, 255, 255, .7);
-  }
   .grid {
     display: grid;
     grid-template-columns: repeat(2, 1fr);
     gap: 12px;
   }
+  /* The mix card takes its own full row under the two choices. */
+  .grid.three .opt.mixed { grid-column: 1 / -1; }
   .opt {
     display: flex;
     flex-direction: column;

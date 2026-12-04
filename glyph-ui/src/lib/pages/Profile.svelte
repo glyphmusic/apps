@@ -1,6 +1,6 @@
 <script lang="ts" module>
   import type { Profile as ProfileType, Track as TrackType } from "../api/types";
-  type CachedProfileX = ProfileType & { private?: boolean; recent?: TrackType[] };
+  type CachedProfileX = ProfileType & { private?: boolean; recent?: TrackType[]; now?: { track: TrackType; at: number } | null };
   const PROFILE_FRESH_MS = 60_000;
   const profileCache = new Map<string, { page: CachedProfileX; at: number; cropVersion: number }>();
   function rememberProfile(handle: string, page: CachedProfileX, cropVersion: number) {
@@ -29,18 +29,22 @@
   //    rows), empty state; the owner picks the order of the three
   // Added for the Svelte profile (types.Profile has them): name, bio, follow
   // button, top artists, top songs; own pictures can be changed right here
-  // (crop dialog = pages/profile/CropDialog.svelte).
+  // (crop dialog = pages/profile/CropDialog.svelte). Also: badges next to the
+  // handle, a quiet followers / following line under it (joined on hover;
+  // the "Profile" label only when private), the song playing now,
+  // top artists as numbered chips (from the top and recent songs when the
+  // server sends none), and song lists that open with "Show more" like the
+  // artist page (pages/profile/MoreRows.svelte).
   import { untrack } from "svelte";
   import { backend } from "../api/backend";
   import { app } from "../state.svelte";
   import { t, tf } from "../i18n.svelte";
-  import { ink, setUiSuspended, suspendBackground } from "../ui.svelte";
+  import { ink, setUiSuspended, suspendBackground, tip } from "../ui.svelte";
   import { themeColors, accentTile } from "../theme";
   import type { Playlist, Profile, Track } from "../api/types";
   import Button from "../components/Button.svelte";
   import EmptyState from "../components/EmptyState.svelte";
   import SectionTitle from "../components/SectionTitle.svelte";
-  import SongRow from "../components/SongRow.svelte";
   import ListCover from "../components/ListCover.svelte";
   import Skeleton from "../components/Skeleton.svelte";
   import SkeletonSwap from "../components/SkeletonSwap.svelte";
@@ -48,6 +52,12 @@
   import ArtistName from "./lists/ArtistName.svelte";
   import Avatar from "./profile/Avatar.svelte";
   import SkeletonRows from "./profile/SkeletonRows.svelte";
+  import MoreRows from "./profile/MoreRows.svelte";
+  import ArtistAvatar from "../components/ArtistAvatar.svelte";
+  import SongRow from "../components/SongRow.svelte";
+  import PhoneSongRow from "../compact/PhoneSongRow.svelte";
+  import { compactCount } from "./lists/actions";
+  import { colorNum, linkIcon, linkLabel, linkUrl } from "./profile/links";
   import CropDialog from "./profile/CropDialog.svelte";
   import { crop, pickProfileImage, profileError } from "./profile/crop.svelte";
   import { setTab } from "../settings/settings.svelte";
@@ -55,7 +65,7 @@
   import { heroExpandBounds, heroPhotoScale, heroPullDelta, heroShouldFull } from "./artist-hero";
 
   /** What the backend sends beyond types.Profile (see api/demo/extra.ts `profile`). */
-  type ProfileX = Profile & { private?: boolean; recent?: Track[] };
+  type ProfileX = Profile & { private?: boolean; recent?: Track[]; now?: { track: Track; at: number } | null };
 
   const handle = $derived(app.openProfile);
   const initialHit = untrack(() => {
@@ -390,7 +400,9 @@
     } };
   }
 
-  const accent = $derived(themeColors(app.config?.visuals.theme ?? "glyph").accent);
+  const themeAccent = $derived(themeColors(app.config?.visuals.theme ?? "glyph").accent);
+  /** The owner's profile colour, else the app's accent: tints the hero when there is no banner. */
+  const accent = $derived(colorNum(p?.color) ?? themeAccent);
   const mobGrad = $derived.by(() => {
     const top = accentTile(0.24, 0.48, accent);
     const mid = accentTile(0.2, 0.44, accent);
@@ -398,8 +410,25 @@
   });
   const own = $derived(!!p?.is_me);
   const priv = $derived(!!p?.private);
-  const recent = $derived((p?.recent ?? []).slice(0, 10));
-  const top = $derived((p?.top_tracks ?? []).slice(0, 10));
+  const recent = $derived(p?.recent ?? []);
+  const top = $derived(p?.top_tracks ?? []);
+  /** The song playing now; the server drops it after 10 minutes, so an older one is a stale copy. */
+  const nowTrack = $derived(p?.now?.track && (!p.now.at || Date.now() - p.now.at < 12 * 60_000) ? p.now.track : null);
+  const BADGE_ICON: Record<string, string> = { team: "badge-check", plugin: "puzzle", supporter: "heart-fill", early: "sparkles" };
+  const badges = $derived((p?.badges ?? []).filter((b) => BADGE_ICON[b]));
+  const joined = $derived(p?.created_at ? new Date(p.created_at).toLocaleDateString(undefined, { month: "short", year: "numeric" }) : "");
+  /** Top artists: from the server, else counted from the top songs (weighted by rank) and recent songs. */
+  const topArtists = $derived.by(() => {
+    if (p?.top_artists?.length) return p.top_artists.slice(0, 5);
+    const score = new Map<string, number>();
+    const add = (tr: Track, w: number) => {
+      const a = (tr.artist ?? "").split(/,\s*|\s+&\s+|\s+feat\.?\s+/i)[0]?.trim();
+      if (a && !a.startsWith("@")) score.set(a, (score.get(a) ?? 0) + w);
+    };
+    top.forEach((tr, i) => add(tr, 2 + (top.length - i) / Math.max(1, top.length)));
+    recent.forEach((tr) => add(tr, 1));
+    return [...score.entries()].filter(([, v]) => v >= 2).sort((a, b) => b[1] - a[1]).slice(0, 5).map(([a]) => a);
+  });
   const sections = $derived.by(() => {
     const raw = p?.sections?.length ? p.sections : own ? app.config.sharing.profile_sections : undefined;
     const out: ("playlists" | "top" | "recent")[] = [];
@@ -438,20 +467,57 @@
 
   function follow() {
     if (!p) return;
-    const on = !p.follows;
-    p.follows = on;
-    p.followers += on ? 1 : -1;
-    rememberProfile(p.handle, p, crop.version);
-    backend().call("profile_follow", { handle: p.handle, on }).catch((e) => {
-      p!.follows = !on;
-      p!.followers += on ? -1 : 1;
-      rememberProfile(p!.handle, p!, crop.version);
-      app.toastProblem(profileError(e));
-    });
+    const prof = p;
+    const on = !prof.follows;
+    prof.follows = on;
+    prof.followers = Math.max(0, prof.followers + (on ? 1 : -1));
+    rememberProfile(prof.handle, prof, crop.version);
+    backend().call<{ followers: number; following: number; follows: boolean } | null>("profile_follow", { handle: prof.handle, on }).then(
+      (r) => {
+        if (!r) return;
+        prof.followers = r.followers;
+        prof.follows = r.follows;
+        rememberProfile(prof.handle, prof, crop.version);
+      },
+      (e) => {
+        prof.follows = !on;
+        prof.followers = Math.max(0, prof.followers + (on ? -1 : 1));
+        rememberProfile(prof.handle, prof, crop.version);
+        app.toastProblem(profileError(e));
+      },
+    );
+  }
+
+  function openLink(kind: string, value: string) {
+    const url = linkUrl(kind, value);
+    if (url) { void backend().call("open_url", { url }); return; }
+    void backend().call("copy_text", { text: value }).then(() => app.toast(t("profile.link.copied")));
   }
 
   function edit() { setTab("account", 1); app.openSettings("account"); }
 </script>
+
+{#snippet badgeRow()}
+  {#if badges.length}
+    <span class="bdgs">
+      {#each badges as b (b)}<span class="bdg" use:tip={t(`profile.badge.${b}`)}><Icon name={BADGE_ICON[b]} size={12} /></span>{/each}
+    </span>
+  {/if}
+{/snippet}
+
+{#snippet stats()}
+  {#if p}
+    <div class="stats" use:tip={joined ? tf("profile.joined", { date: joined }) : undefined}>
+      {compactCount(p.followers)} {t("profile.followers")} · {compactCount(p.following)} {t("profile.following")}
+    </div>
+  {/if}
+{/snippet}
+
+{#snippet linkButtons()}
+  {#each p?.links ?? [] as l (l.kind)}
+    <Button icon={linkIcon(l.kind)} title={linkUrl(l.kind, l.value) ?? t("profile.link.copy")} onclick={() => openLink(l.kind, l.value)}>{linkLabel(l.kind, l.value)}</Button>
+  {/each}
+{/snippet}
 
 {#snippet backPill()}
   {#if app.history.length && !compact}<Button kind="back" icon="arrow-left" onclick={() => app.back()}>{t("common.back")}</Button>{/if}
@@ -519,9 +585,10 @@
                   {/if}
                 </div>
                 <div class="who">
-                  <span class="badge">{t(priv ? "profile.badge.private" : "profile.badge")}</span>
-                  <h1 class="handle">@{p.handle}</h1>
+                  {#if priv}<span class="badge">{t("profile.badge.private")}</span>{/if}
+                  <div class="hrow"><h1 class="handle">@{p.handle}</h1>{@render badgeRow()}</div>
                   {#if p.name && p.name.toLowerCase() !== p.handle.toLowerCase()}<div class="pname">{p.name}</div>{/if}
+                  {@render stats()}
                 </div>
               </div>
             </div>
@@ -559,9 +626,10 @@
           {/if}
         </div>
         <div class="who">
-          <span class="badge">{t(priv ? "profile.badge.private" : "profile.badge")}</span>
-          <h1 class="handle trunc">@{p.handle}</h1>
+          {#if priv}<span class="badge">{t("profile.badge.private")}</span>{/if}
+          <div class="hrow"><h1 class="handle trunc">@{p.handle}</h1>{@render badgeRow()}</div>
           {#if p.name && p.name.toLowerCase() !== p.handle.toLowerCase()}<div class="pname trunc">{p.name}</div>{/if}
+          {@render stats()}
         </div>
         {#if own}
           <div class="act"><Button onclick={edit}>{t("profile.edit")}</Button></div>
@@ -579,15 +647,31 @@
         {:else}
           <Button kind={p.follows ? "default" : "primary"} onclick={follow}>{t(p.follows ? "artist.following" : "artist.follow")}</Button>
         {/if}
+        {@render linkButtons()}
       </div>
     {/if}
 
+    {#if !compact && p.links?.length}<div class="links">{@render linkButtons()}</div>{/if}
     {#if p.bio}<div class="bio" use:ink>{p.bio}</div>{/if}
     {#if own && priv}<div class="note" use:ink>{t("profile.own_private")}</div>{/if}
 
     {#if priv && !own}
       <EmptyState icon="music-2" title={t("profile.private")} sub={t("profile.private.sub")} />
     {:else}
+      {#if nowTrack}
+        <section class="sec sm">
+          <SectionTitle icon="audio-lines" title={t("profile.now")} />
+          <div class="topcard bgcard">
+            {#if nowTrack.cover_url}<img class="cardbg" src={nowTrack.cover_url} alt="" draggable="false" />{/if}
+            {#if compact}
+              <PhoneSongRow tracks={[nowTrack]} index={0} context={`@${p.handle}`} />
+            {:else}
+              <SongRow tracks={[nowTrack]} index={0} context={`@${p.handle}`} />
+            {/if}
+          </div>
+        </section>
+      {/if}
+
       {#each sections as sec (sec)}
         {#if sec === "playlists" && p.playlists.length}
           <section class="sec">
@@ -611,31 +695,40 @@
         {:else if sec === "top" && top.length}
           <section class="sec sm">
             <SectionTitle icon="trophy" title={t("profile.top")} />
-            <div class="topcard">{#each top as _, i (i)}<SongRow tracks={top} index={i} context={`@${p.handle}`} />{/each}</div>
+            <div class="topcard bgcard">
+              {#if top[0]?.cover_url}<img class="cardbg" src={top[0].cover_url} alt="" draggable="false" />{/if}
+              <MoreRows tracks={top} context={`@${p.handle}`} />
+            </div>
           </section>
         {:else if sec === "recent" && recent.length}
           <section class="sec sm">
             <SectionTitle icon="music-2" title={t("profile.recent")} />
-            <div class="rows">{#each recent as _, i (i)}<SongRow tracks={recent} index={i} context={`@${p.handle}`} />{/each}</div>
+            <MoreRows tracks={recent} context={`@${p.handle}`} />
           </section>
         {/if}
       {/each}
 
-      {#if p.top_artists.length}
+      {#if topArtists.length}
         <section class="sec">
           <SectionTitle icon="users" title={t("stats.top_artists")} />
-          <div class="artists">
-            {#each p.top_artists as a, i (a)}
-              <button class="arow" onclick={() => app.openArtistPage(a)}>
-                <span class="n mono">{String(i + 1).padStart(2, "0")}</span>
-                <span class="an"><ArtistName name={a} badge={14} /></span>
+          <div class="topcard bgcard acard">
+            <div class="cardbg pics" aria-hidden="true">
+              {#each topArtists.slice(0, 3) as a (a)}<ArtistAvatar name={a} size={140} />{/each}
+            </div>
+            <div class="artists">
+            {#each topArtists as a, i (a)}
+              <button class="achip" style:animation-delay="{i * 30}ms" onclick={() => app.openArtistPage(a)}>
+                <span class="n">{i + 1}</span>
+                <ArtistAvatar name={a} size={28} />
+                <span class="an trunc"><ArtistName name={a} badge={14} /></span>
               </button>
             {/each}
+            </div>
           </div>
         </section>
       {/if}
 
-      {#if !p.playlists.length && !recent.length && !p.top_artists.length && !top.length}
+      {#if !p.playlists.length && !recent.length && !topArtists.length && !top.length && !nowTrack}
         <EmptyState icon="music-2" title={t("profile.empty")} sub={t(own ? "profile.empty.own" : "profile.empty.sub")} />
       {/if}
     {/if}
@@ -653,6 +746,7 @@
   .bk { display: flex; }
   .load { display: flex; flex-direction: column; gap: 16px; }
   .body { display: flex; flex-direction: column; gap: 22px; }
+  .links { display: flex; flex-wrap: wrap; gap: 8px; }
 
   /* hero: full frame bleed, mt -12, h 260, rounded top 14 */
   .hero { position: relative; margin: -12px calc(-1 * var(--page-x)) 0; height: 260px; border-radius: 14px 14px 0 0; overflow: hidden; flex: none; }
@@ -756,7 +850,7 @@
   .name.mob .who { gap: 3px; }
   .name.mob .handle { font-size: clamp(22px, 6.5vw, 28px); line-height: 1.15; overflow-wrap: anywhere; }
   .name.mob .pname { font-size: calc(14px * var(--k)); }
-  .mob-acts { position: relative; z-index: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+  .mob-acts { position: relative; z-index: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
   .mob-acts :global(.btn) { height: 34px; padding: 0 18px; border-radius: 8px; font-weight: 600; }
 
   .sec { display: flex; flex-direction: column; gap: 12px; }
@@ -768,12 +862,26 @@
   .art.ph { background: rgba(255, 255, 255, .06); display: grid; place-items: center; }
   .pn { padding-top: 4px; font-size: var(--md); font-weight: 500; color: var(--text); }
   .pc { font-size: calc(11px * var(--k)); color: var(--faint); }
-  .artists { display: flex; flex-direction: column; gap: 6px; }
-  .arow { display: flex; align-items: center; gap: 12px; height: 34px; padding: 0 10px; border-radius: 8px; transition: background-color .12s ease-out; }
-  .arow:hover { background: rgba(255, 255, 255, .05); }
-  .n { width: 22px; font-size: var(--sm); color: var(--faint); }
-  .an { flex: 1; min-width: 0; font-size: var(--md); }
-  .rows { display: flex; flex-direction: column; }
+  /* Top artists: numbered chips with the artist picture, wrapping. */
+  .artists { display: flex; flex-wrap: wrap; gap: 8px; }
+  .achip { display: flex; align-items: center; gap: 10px; height: 44px; max-width: 100%; padding: 0 14px 0 12px; border-radius: 10px; background: rgba(255, 255, 255, .06); transition: background-color .12s ease-out; animation: rise-in .3s var(--ease) both; }
+  .achip:hover { background: rgba(255, 255, 255, .1); }
+  /* Cards with a soft colour from their pictures behind (like Liner): the
+     picture blurred far out and faded, only in the background; rows stay flat. */
+  .bgcard { position: relative; overflow: hidden; isolation: isolate; }
+  .cardbg { position: absolute; z-index: -1; pointer-events: none; }
+  img.cardbg { inset: -40%; width: 180%; height: 180%; object-fit: cover; filter: blur(48px) saturate(1.3); opacity: .28; }
+  .cardbg.pics { inset: -30px; display: flex; align-items: center; justify-content: flex-end; filter: blur(36px) saturate(1.4); opacity: .55;
+    -webkit-mask-image: radial-gradient(60% 75% at 78% 50%, #000 25%, transparent 80%); mask-image: radial-gradient(60% 75% at 78% 50%, #000 25%, transparent 80%); }
+  .acard { padding: 12px; }
+  .n { min-width: 10px; font-size: var(--md); font-weight: 600; color: var(--dim); text-align: center; }
+  .an { min-width: 0; font-size: var(--md); font-weight: 500; }
+  /* Badges next to the handle, and followers / following / joined under it. */
+  .hrow { display: flex; align-items: center; gap: 10px; min-width: 0; }
+  .hrow .handle { min-width: 0; }
+  .bdgs { display: flex; flex: none; gap: 4px; }
+  .bdg { width: 22px; height: 22px; border-radius: 6px; display: grid; place-items: center; background: rgba(255, 255, 255, .08); color: rgba(255, 255, 255, .7); }
+  .stats { align-self: flex-start; font-size: var(--sm); color: rgba(255, 255, 255, .5); }
   /* Top songs: one card (same surface as the settings cards); the row number is the rank. */
   .topcard { display: flex; flex-direction: column; padding: 6px; border-radius: 12px; background: rgba(255, 255, 255, .035); }
   .busy { position: fixed; right: 24px; bottom: 100px; font-size: var(--xs); color: var(--faint); }

@@ -949,8 +949,8 @@ pub async fn profile_playlist(core: C<'_>, handle: String, id: String) -> Res<Ve
 }
 
 #[tauri::command(rename_all = "snake_case")]
-pub fn profile_follow(handle: String, on: bool) {
-    account::profile_follow(handle, on)
+pub async fn profile_follow(core: C<'_>, handle: String, on: bool) -> Res<Value> {
+    account::profile_follow(&core, handle, on).await
 }
 
 #[tauri::command(rename_all = "snake_case")]
@@ -966,8 +966,10 @@ pub async fn profile_update(
     show_top: Option<bool>,
     playlists: Option<Vec<String>>,
     sections: Option<Vec<String>>,
+    links: Option<Vec<glyph_protocol::ProfileLink>>,
+    color: Option<String>,
 ) -> Res {
-    account::profile_update(&core, public, show_recent, show_top, playlists, sections).await
+    account::profile_update(&core, public, show_recent, show_top, playlists, sections, links, color).await
 }
 
 #[tauri::command(rename_all = "snake_case")]

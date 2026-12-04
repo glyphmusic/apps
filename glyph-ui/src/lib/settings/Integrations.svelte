@@ -225,7 +225,7 @@
           <div class="simple-mcp" transition:advGrow>
             <Rows>
               {#if info.url}
-                <Row label={t("sp.mcp.url")} info={!local ? `${info.url} — ${t("sp.mcp.url.quick")}` : info.url}>
+                <Row label={t("sp.mcp.url")} info={!local ? `${info.url}: ${t("sp.mcp.url.quick")}` : info.url}>
                   <Button onclick={() => copy(info.url)}>{t("sp.mcp.copy")}</Button>
                 </Row>
               {/if}
@@ -311,7 +311,7 @@
           <SectionLabel text={t("sp.mcp.connection")} />
           <Rows>
             {#if info.url}
-              <Row label={t("sp.mcp.url")} info={!local ? `${info.url} — ${t("sp.mcp.url.quick")}` : info.url}>
+              <Row label={t("sp.mcp.url")} info={!local ? `${info.url}: ${t("sp.mcp.url.quick")}` : info.url}>
                 <Button onclick={() => copy(info.url)}>{t("sp.mcp.copy")}</Button>
               </Row>
             {/if}

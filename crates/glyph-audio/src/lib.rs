@@ -1,6 +1,6 @@
 //! Playback for Glyph.
 //!
-//! CONTRACT (the UI depends on exactly these public items — extend, but do not
+//! CONTRACT (the UI depends on exactly these public items, extend, but do not
 //! rename or change signatures without updating `docs/INTERFACES.md`):
 //!
 //! * [`PlayerController`] drives two backends behind one interface:

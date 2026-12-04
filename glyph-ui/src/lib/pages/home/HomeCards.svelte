@@ -40,7 +40,7 @@
       return true;
     };
 
-    if (app.library.liked.length > 0 || !app.library.playlists.length) {
+    if (app.library.liked.length > 0) {
       add({ kind: "liked", key: "liked" });
     }
 

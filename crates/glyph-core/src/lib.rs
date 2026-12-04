@@ -1,6 +1,6 @@
 //! GPUI-free core of Glyph.
 //!
-//! CONTRACT (the UI depends on exactly these public items — extend, but do not
+//! CONTRACT (the UI depends on exactly these public items, extend, but do not
 //! rename or change signatures without updating `docs/INTERFACES.md`):
 //!
 //! * [`Backend`] is the single entry point the UI talks to.
@@ -280,6 +280,9 @@ async fn cache_stream(http: reqwest::Client, t: Track, url: String, mime: Option
         Err(e) => tracing::debug!("stream cache skipped: {e:#}"),
     }
 }
+
+/// How many of the next songs in the queue are prepared ahead of time.
+pub const UPCOMING_WARM: usize = 5;
 
 /// How long a source found ahead of time is trusted (stream URLs expire).
 const WARM_TTL: std::time::Duration = std::time::Duration::from_secs(8 * 60);
@@ -946,8 +949,13 @@ impl Backend {
     /// Looks up the source of `tracks` in the background so that playing
     /// them starts right away (fire and forget; at most 3 at once).
     pub fn warm(&self, tracks: Vec<Track>) {
+        self.warm_n(tracks, 3);
+    }
+
+    /// [`Self::warm`] for up to `n` songs.
+    fn warm_n(&self, tracks: Vec<Track>, n: usize) {
         let Some(rt) = self.rt.as_ref() else { return };
-        for t in tracks.into_iter().filter(|t| self.local_file(t).is_none()).take(3) {
+        for t in tracks.into_iter().filter(|t| self.local_file(t).is_none()).take(n) {
             let key = dedupe::track_key(&t);
             {
                 let mut w = self.warm.lock().unwrap_or_else(|e| e.into_inner());
@@ -1133,6 +1141,11 @@ impl Backend {
         self.clear_stream_cache_for(original);
     }
 
+    /// The version the user picked for `original` on this device, if any.
+    pub fn pinned_match(&self, original: &Track) -> Option<Track> {
+        self.cur().resolver.pinned_override(original)
+    }
+
     /// Drops any warm-resolved entry or cached audio stream file for `track`.
     pub fn clear_stream_cache_for(&self, track: &Track) {
         let key = dedupe::track_key(track);
@@ -1168,6 +1181,12 @@ impl Backend {
     pub fn prefetch(&self, tracks: Vec<Track>) {
         let inner = self.cur();
         if !inner.local_youtube_on() {
+            // Playing through the server: find the next songs' sources now and
+            // load the start of each, so pressing next or a click plays at once.
+            // Downloaded songs are skipped (they are on the disk already).
+            if !inner.config.storage.data_saver {
+                self.warm_n(tracks, UPCOMING_WARM);
+            }
             return;
         }
         let tracks: Vec<Track> =

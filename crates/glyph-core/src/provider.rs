@@ -3,7 +3,7 @@
 //!
 //! Hard rules: official APIs only, no scraping, no Innertube. The one
 //! exception (user decision, 2026-10-17): YouTube may run through the user's
-//! own yt-dlp on their machine (`crate::ytdlp`) — validated video ids and
+//! own yt-dlp on their machine (`crate::ytdlp`), validated video ids and
 //! search queries only, no cookies, no login, never on a server.
 
 use anyhow::Result;

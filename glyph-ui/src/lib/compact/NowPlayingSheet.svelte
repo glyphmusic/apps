@@ -32,7 +32,7 @@
   import { accentTile, themeColors } from "../theme";
   import { ensureCoverPalette, getCoverPalette, rgbCss } from "./cover-palette.svelte";
   import { rating, splitArtists, trackKey, type Track } from "../api/types";
-  import { fadeEdges, fx } from "../ui.svelte";
+  import { fadeEdges, fx, setUiSuspended } from "../ui.svelte";
   import { phone, drag, sheetIn, sheetOut, shouldClose, SIDE, SWIPE_ACT } from "./cstate.svelte";
   import { carouselSlides, inferTrackSlideDir, makeSlideSnapshot, nextTrack, prevTrack, type TrackSlideSnapshot } from "./track-slide";
   import { isUnavailable, checkUnavailable } from "../unavailable.svelte";
@@ -77,6 +77,15 @@
   });
   const riseY = $derived(!phone.npOpen && phone.npRise > 0 ? Math.max(0, vh - 64 - phone.npRise) : null);
   const y = $derived(riseY ?? pull);
+  // The open sheet covers the whole screen with its own opaque background:
+  // stop drawing the app's glow behind it (it drew up to 24 times a second
+  // while a song played and kept phones warm). It runs again as soon as the
+  // sheet is pulled down or closes.
+  const covers = $derived(settled && phone.npOpen && y === 0);
+  $effect(() => {
+    setUiSuspended("np-sheet", covers);
+    return () => setUiSuspended("np-sheet", false);
+  });
   const cur = $derived(app.player.current!);
   const metaKey = $derived(metaGen > 0 ? `np-meta:${metaGen}:${trackKey(cur)}` : "");
   const lines = $derived(app.lyrics.lyrics?.synced ? app.lyrics.lyrics.lines : []);

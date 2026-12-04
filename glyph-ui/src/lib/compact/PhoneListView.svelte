@@ -102,8 +102,11 @@
   });
   const headTint = $derived.by(() => {
     if (!headPal) return "";
-    const dark = rgbCss(headPal[0]);
-    const mid = rgbCss(headPal[1]);
+    // Main cover colour for both layers: the darkest slot gets boosted into
+    // strong red on most photos, so every header looked red.
+    const main = headPal[1];
+    const dark = rgbCss([main[0] * .6, main[1] * .6, main[2] * .6]);
+    const mid = rgbCss(main);
     // No big cover: the glow sits higher, behind the title.
     const cy = noArt ? (revealH > 0 ? 30 : 18) : revealH > 0 ? 48 : 38;
     return [

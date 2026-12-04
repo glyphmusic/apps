@@ -88,7 +88,7 @@ impl Inner {
 
     /// YouTube through the local yt-dlp (home IP, no bot check): the song's
     /// own video id, a cached mapping, the id other users shared through the
-    /// server (`hint`), else a search for "Artist - Title" — a sure search
+    /// server (`hint`), else a search for "Artist - Title", a sure search
     /// hit is shared back so the next user skips the search.
     pub(super) async fn local_youtube_match(&self, t: &Track, hint: Option<&str>) -> Option<(Track, f32)> {
         if !self.local_youtube_on() { return None; }
@@ -142,12 +142,15 @@ impl Inner {
     /// `t` with a YouTube video id attached when a quick search here finds a
     /// sure match (`None`: it has one already, or nothing sure was found).
     pub(super) async fn youtube_id_hint(&self, t: &Track) -> Option<Track> {
+        const HINT_MAX_AGE_S: u64 = 7 * 24 * 3600;
         // Songs that already have a full source (or a YouTube id) need no search.
         let full = [ProviderId::YouTube, ProviderId::Audius, ProviderId::Jamendo, ProviderId::Archive, ProviderId::SoundCloud];
         if full.contains(&t.source) || t.external_ids.contains_key(&ProviderId::YouTube) {
             return None;
         }
-        let id = match self.resolver.cached_at(t, ProviderId::YouTube) {
+        // An old guess of this device is not sent: it would win over the
+        // match the server shares with the account's other devices.
+        let id = match self.resolver.cached_fresh_at(t, ProviderId::YouTube, HINT_MAX_AGE_S) {
             Some((m, c)) if c >= 0.7 && ytdlp::valid_video_id(&m.id) => m.id,
             _ => {
                 let q = format!("{} - {}", t.artist, t.title);
@@ -582,7 +585,7 @@ impl Inner {
             };
             // Fast path: when YouTube is wanted and the server serves YouTube,
             // reuse an already-known/cached video id or resolve a sure match
-            // locally in a few hundred ms — skipping the slow `POST /v1/download`
+            // locally in a few hundred ms, skipping the slow `POST /v1/download`
             // Worker + companion search round-trip altogether.
             let mut hinted: Option<Track> = None;
             if youtube_wanted {

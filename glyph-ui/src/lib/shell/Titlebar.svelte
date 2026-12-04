@@ -1,5 +1,5 @@
 <script lang="ts">
-  // chrome.rs titlebar: 44 px, "glyph" in accent mono 15 bold, the search
+  // chrome.rs titlebar: 44 px, the brand logo (ASCII mark + "glyph"), the search
   // field centred on the window, backend status / update notice, and the
   // window pill (min / max / close) on Windows and Linux.
   import { onMount, tick } from "svelte";
@@ -9,6 +9,7 @@
   import LyricsSource from "../pages/nowplaying/LyricsSource.svelte";
   import NpGuide from "../pages/nowplaying/NpGuide.svelte";
   import Icon from "../components/Icon.svelte";
+  import Logo from "../brand/Logo.svelte";
   import Avatar from "../pages/profile/Avatar.svelte";
   import { app } from "../state.svelte";
   import { tip } from "../ui.svelte";
@@ -17,6 +18,8 @@
   import { isTauri } from "../api/backend";
   import { t, tf } from "../i18n.svelte";
   import { statusLine, statusMark, watchStatus } from "../glyph-status.svelte";
+  import { anyLocal, playMode } from "../play-mode.svelte";
+  import TitlePopover from "./TitlePopover.svelte";
   import { close, isMac, isMaximized, minimize, titlebarDown, toggleMaximize, watchMaximized } from "../window";
   let { search = $bindable() }: { search?: SearchField } = $props();
   const mac = isMac();
@@ -62,6 +65,16 @@
   // the profile picture that opens Settings > Status.
   const mark = $derived(statusMark());
   onMount(() => watchStatus());
+  // Local mode is on (everything runs on this device): a blue mark next to
+  // the profile picture, so a switch never goes unseen. Both marks open a
+  // small card under them (TitlePopover).
+  const local = $derived(!onWeb() && anyLocal());
+  const localLabel = $derived(t(playMode() === "device" ? "mode.local.title" : "mode.mixed.title"));
+  let pop = $state<{ kind: "mode" | "status"; anchor: HTMLElement } | null>(null);
+  $effect(() => { if ((pop?.kind === "mode" && !local) || (pop?.kind === "status" && !mark)) pop = null; });
+  function togglePop(kind: "mode" | "status", e: MouseEvent) {
+    pop = pop?.kind === kind ? null : { kind, anchor: e.currentTarget as HTMLElement };
+  }
   onMount(() => {
     if (mac || !isTauri() || onWeb()) return;
     return watchMaximized((v) => (maximized = v));
@@ -96,14 +109,14 @@
       </button>
     {/if}
     <button
-      class="logo mono"
+      class="logo"
       type="button"
       data-no-drag
       aria-label={t("nav.home")}
       use:tip={t("nav.home")}
       onmousedown={(e) => e.stopPropagation()}
       onclick={() => { app.settingsOpen = false; app.navigate("home"); }}
-    >glyph</button>
+    ><Logo size={15} /></button>
     {#if desktop && !npMode}
       <div class="nav" data-no-drag>
         <button
@@ -181,12 +194,28 @@
       <button
         class="gs {mark}"
         data-no-drag
+        class:open={pop?.kind === "status"}
         aria-label={statusLine(t)}
-        use:tip={{ label: statusLine(t), wrap: true }}
+        aria-expanded={pop?.kind === "status"}
+        use:tip={pop?.kind === "status" ? undefined : { label: statusLine(t), wrap: true }}
         onmousedown={(e) => e.stopPropagation()}
-        onclick={() => app.openSettings("status")}
+        onclick={(e) => togglePop("status", e)}
       >
         <Icon name={mark === "info" ? "info" : "circle-alert"} size={16} />
+      </button>
+    {/if}
+    {#if local}
+      <button
+        class="gs local"
+        class:open={pop?.kind === "mode"}
+        data-no-drag
+        aria-label={localLabel}
+        aria-expanded={pop?.kind === "mode"}
+        use:tip={pop?.kind === "mode" ? undefined : localLabel}
+        onmousedown={(e) => e.stopPropagation()}
+        onclick={(e) => togglePop("mode", e)}
+      >
+        <Icon name="monitor" size={16} />
       </button>
     {/if}
     <button
@@ -218,12 +247,15 @@
 {#if npMode}
   <NpGuide />
 {/if}
+{#if pop}
+  <TitlePopover kind={pop.kind} anchor={pop.anchor} onclose={() => (pop = null)} />
+{/if}
 
 <style>
   .tb { position: relative; flex: none; height: var(--titlebar-h); width: 100%; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 420px) minmax(0, 1fr); align-items: center; gap: 12px; padding: 0 8px 0 18px; z-index: 20; }
   .tb.mac { padding-left: 84px; }
   .left { justify-self: start; display: flex; align-items: center; gap: 14px; min-width: 0; }
-  .logo { font-size: calc(15px * var(--k)); font-weight: 700; color: var(--accent); cursor: pointer; transition: opacity .14s ease-out; }
+  .logo { display: inline-flex; align-items: center; cursor: pointer; transition: opacity .14s ease-out; }
   .logo:hover { opacity: .82; }
   .nav { display: flex; align-items: center; gap: 2px; }
   .nb { width: 28px; height: 28px; display: grid; place-items: center; border-radius: 7px; color: var(--text); opacity: .82; transition: background-color .12s ease-out, opacity .12s ease-out, transform .12s ease-out; }
@@ -259,11 +291,12 @@
   .pfp:hover, .pfp.open { background: #222224; transform: scale(1.04); }
   /* Status mark (glyph-status.svelte.ts): rounded square like the window pill, icon in the state's colour. */
   .gs { flex: none; width: 32px; height: 32px; display: grid; place-items: center; border-radius: 8px; background: #141414; transition: background-color .12s, transform .12s; }
-  .gs:hover { background: #222224; }
+  .gs:hover, .gs.open { background: #222224; }
   .gs:active { transform: scale(.94); }
   .gs.down { color: var(--danger); }
   .gs.issue { color: var(--warn); }
   .gs.info { color: var(--accent); }
+  .gs.local { color: hsl(212 95% 62%); }
   /* Window pill: 3 x 26 px buttons, 2 px gaps, 3 px padding, solid dark surface */
   .pill { position: relative; flex: none; display: flex; align-items: center; height: 32px; padding: 0 3px; gap: 2px; border-radius: 8px; background: #141414; }
   .wb { width: 26px; height: 26px; display: grid; place-items: center; border-radius: 6px; color: rgba(255, 255, 255, .7); }

@@ -14,7 +14,7 @@ use anyhow::{anyhow, Context, Result};
 use glyph_protocol::{
     password_kdf, Account, AccountPatch, ApproveResponse, DevicesResponse, HandleCheck, LinkStartResponse,
     LoginPollResponse, LoginStartResponse, PasswordLoginRequest, PasswordRegisterRequest, PasswordSetRequest,
-    ProfilePatch, ProfilePlaylistSongs, ProfileSettings, PublicProfile, Session, SyncItem, Track,
+    ProfileFollow, ProfilePatch, ProfilePlaylistSongs, ProfileSettings, PublicProfile, Session, SyncItem, Track,
 };
 use serde::{Deserialize, Serialize};
 use std::future::Future;
@@ -928,7 +928,9 @@ impl Backend {
     /// server, else (or when that fails) the `glyph:playlist:` code. A list
     /// opened from a link and not changed since shares that same link, so its
     /// author stays the original one. `kind` is "album" for an artist's album.
-    pub async fn share_text(&self, name: &str, tracks: &[Track], kind: &str, origin: Option<String>) -> String {
+    /// `style` puts the playlist's own picture and the theme colour on the
+    /// link card.
+    pub async fn share_text(&self, name: &str, tracks: &[Track], kind: &str, origin: Option<String>, style: crate::share::ShareStyle) -> String {
         let code = crate::share::encode(name, tracks);
         let official = self.cur().config.effective_server_url().trim_end_matches('/').eq_ignore_ascii_case(crate::config::DEFAULT_SERVER_URL);
         if !official || self.account().is_none() {
@@ -936,6 +938,9 @@ impl Backend {
         }
         let Ok(c) = self.account_client() else { return code };
         let (code2, name, songs, kind) = (code.clone(), name.to_string(), tracks.len(), kind.to_string());
+        let color = style.color;
+        // Same limit as synced playlist pictures.
+        let picture = style.cover.and_then(|p| std::fs::read(p).ok()).filter(|b| !b.is_empty() && b.len() <= 512 * 1024);
         let r = self
             .spawn(async move {
                 if let Some(link) = origin.filter(|o| crate::share::link_id(o).is_some()) {
@@ -944,9 +949,23 @@ impl Backend {
                         return Ok(link);
                     }
                 }
+                // The picture first; without it the card shows the first song's cover.
+                let mut cover = None;
+                if let Some(bytes) = picture {
+                    let sha = crate::sync::sha_hex(&bytes);
+                    let up = with_auth(&c, |t| {
+                        let (c, s, b) = (c.clone(), sha.clone(), bytes.clone());
+                        async move { c.upload_cover(&t, &s, b).await }
+                    })
+                    .await;
+                    match up {
+                        Ok(()) => cover = Some(sha),
+                        Err(e) => tracing::info!("share picture skipped: {e:#}"),
+                    }
+                }
                 with_auth(&c, |t| {
-                    let (c, code, name, kind) = (c.clone(), code2.clone(), name.clone(), kind.clone());
-                    async move { c.share_playlist(&t, &code, &name, songs, &kind).await }
+                    let (c, code, name, kind, cover, color) = (c.clone(), code2.clone(), name.clone(), kind.clone(), cover.clone(), color.clone());
+                    async move { c.share_playlist(&t, &code, &name, songs, &kind, cover.as_deref(), color.as_deref()).await }
                 })
                 .await
             })
@@ -2121,6 +2140,24 @@ impl Backend {
         self.profile_call(move |c, t| {
             let tr = tracks.clone();
             async move { c.profile_recent(&t, tr).await }
+        })
+        .await
+    }
+
+    /// The song playing now (`None`: stopped), for profiles that show recent songs.
+    pub async fn profile_push_now(&self, track: Option<Track>) -> Result<()> {
+        self.profile_call(move |c, t| {
+            let tr = track.clone();
+            async move { c.profile_now(&t, tr).await }
+        })
+        .await
+    }
+
+    pub async fn profile_follow(&self, handle: &str, on: bool) -> Result<ProfileFollow> {
+        let h = handle.to_string();
+        self.profile_call(move |c, t| {
+            let h = h.clone();
+            async move { c.profile_follow(&t, &h, on).await }
         })
         .await
     }

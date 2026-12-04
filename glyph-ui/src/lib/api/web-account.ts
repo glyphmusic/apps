@@ -226,6 +226,8 @@ function wireToProfileSettings(handle: string, w: Partial<ProfileSettingsWire>, 
     banner: bn,
     avatar_url: av ? server.profileImageUrl(handle, av) : null,
     banner_url: bn ? server.profileImageUrl(handle, bn) : null,
+    links: w.links ?? [],
+    color: w.color ?? null,
   };
 }
 
@@ -1522,7 +1524,6 @@ export class WebAccountManager {
           throw e;
         }
         const is_me = Boolean(pub.own || (this.session && norm(this.session.account.handle) === norm(pub.handle)));
-        const follows = this.host.getLibrary().followed.some((f) => norm(f) === norm(`@${pub.handle}`) || norm(f) === norm(pub.handle));
         const playlists: Playlist[] = (pub.playlists ?? []).map((pl) => ({
           id: pl.id,
           name: pl.name,
@@ -1542,9 +1543,14 @@ export class WebAccountManager {
           bio: "",
           avatar: pub.avatar ? server.profileImageUrl(pub.handle, pub.avatar) : null,
           banner: pub.banner ? server.profileImageUrl(pub.handle, pub.banner) : null,
-          followers: 0,
-          following: 0,
-          follows,
+          created_at: pub.created_at,
+          followers: pub.followers ?? 0,
+          following: pub.following ?? 0,
+          follows: Boolean(pub.follows),
+          badges: pub.badges ?? [],
+          now: pub.now ?? null,
+          links: pub.links ?? [],
+          color: pub.color ?? null,
           is_me,
           top_artists: [],
           top_tracks: pub.top ?? [],
@@ -1571,12 +1577,9 @@ export class WebAccountManager {
         return server.profileImageUrl(handle, sha);
       },
 
-      profile_follow: (a) => {
-        const h = `@${String(a.handle ?? "").replace(/^@/, "")}`;
-        const lib = this.host.getLibrary();
-        lib.followed = a.on ? [...lib.followed.filter((x) => norm(x) !== norm(h)), h] : lib.followed.filter((x) => norm(x) !== norm(h));
-        this.host.setLibrary(lib);
-        this.scheduleSync();
+      profile_follow: async (a) => {
+        const handle = String(a.handle ?? "").trim().replace(/^@/, "");
+        return this.runAuthed((token) => server.profileFollow(handle, Boolean(a.on), token));
       },
 
       profile_settings: async () => {
@@ -1589,7 +1592,9 @@ export class WebAccountManager {
       profile_update: async (a) => {
         const token = await this.validToken();
         const handle = this.session!.account.handle;
-        const patch: { public?: boolean; show_recent?: boolean; show_top?: boolean; playlists?: string[]; sections?: string[] } = {};
+        const patch: { public?: boolean; show_recent?: boolean; show_top?: boolean; playlists?: string[]; sections?: string[]; links?: { kind: string; value: string }[]; color?: string } = {};
+        if (Array.isArray(a.links)) patch.links = a.links as { kind: string; value: string }[];
+        if (typeof a.color === "string") patch.color = a.color;
         if (typeof a.public === "boolean") patch.public = a.public;
         if (typeof a.show_recent === "boolean") patch.show_recent = a.show_recent;
         if (typeof a.show_top === "boolean") patch.show_top = a.show_top;

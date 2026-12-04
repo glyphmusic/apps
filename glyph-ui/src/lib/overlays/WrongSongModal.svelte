@@ -2,8 +2,8 @@
   // "Not the right one?" candidate picker modal (desktop dialog + mobile bottom
   // sheet). Lets the listener audition 30-second previews of alternative matches,
   // records their wrong-song vote without switching everyone else globally until
-  // consensus + server verification confirm it, and immediately downloads their
-  // selected version locally.
+  // consensus + server verification confirm it. The pick is kept with the
+  // account (every device plays it); a downloaded song is downloaded again.
   import { fade, scale, slide } from "svelte/transition";
   import { cubicOut } from "svelte/easing";
   import Cover from "../components/Cover.svelte";
@@ -371,7 +371,8 @@
     <Button kind="primary" onclick={confirm} disabled={!selected || saving}>
       {#if saving}
         {t("wrong_song.saving")}
-      {:else if onWeb()}
+      {:else if onWeb() || !app.isDownloaded(track)}
+        <!-- Not downloaded: the new version is only used, not downloaded. -->
         {t("wrong_song.confirm_web")}
       {:else}
         <Icon name="download" size={14} />

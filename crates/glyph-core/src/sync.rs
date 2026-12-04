@@ -7,7 +7,8 @@
 //! new agreement, so a round never echoes its own changes back.
 //!
 //! Synced: liked songs, playlists (incl. their picture), followed and hidden
-//! artists, saved albums, recent searches, which songs are downloaded and,
+//! artists, saved albums, recent searches, which songs are downloaded, the
+//! versions picked with "Not the right one" and,
 //! with the server Taste Engine, the Taste Profile (local-only Taste holds it
 //! back and pushes it when switched back).
 
@@ -112,7 +113,7 @@ fn merge_playlist_tracks(
     out
 }
 
-fn sha_hex(bytes: &[u8]) -> String {
+pub(crate) fn sha_hex(bytes: &[u8]) -> String {
     Sha256::digest(bytes).iter().map(|b| format!("{b:02x}")).collect()
 }
 
@@ -415,6 +416,9 @@ pub fn snapshot(lib: &Library, downloads: &[Track]) -> Snapshot {
     }
     for (id, activity) in &lib.song_activity {
         push(k(ACTIVITY, id), serde_json::to_value(activity).unwrap_or_default());
+    }
+    for (id, m) in &lib.song_matches {
+        push(k(kind::SONG_MATCH, id), serde_json::to_value(m).unwrap_or_default());
     }
     for (name, value) in [
         ("pinned", serde_json::to_value(&lib.pinned)),
@@ -729,6 +733,12 @@ pub fn apply(lib: &mut Library, state: &mut SyncState, items: &[SyncItem], downl
                     if let Some(item) = from::<RecentItem>(&i.value) { lib.recent.insert(0, item); }
                 }
                 lib.recent.truncate(crate::library::RECENT_LIMIT);
+            }
+            kind::SONG_MATCH => {
+                if gone { lib.song_matches.remove(&i.key); }
+                else if let Some(m) = from::<crate::library::SongMatch>(&i.value) {
+                    lib.song_matches.insert(i.key.clone(), m);
+                }
             }
             ACTIVITY => {
                 if gone { lib.song_activity.remove(&i.key); }
@@ -1050,6 +1060,7 @@ pub fn merge_guest(target: &mut Library, guest: &Library) {
     for item in previous.recent_lists { if !target.recent_lists.contains(&item) { target.recent_lists.push(item); } }
     target.recent_lists.truncate(crate::library::RECENT_LISTS_LIMIT);
     for (key, value) in previous.lyrics_offsets { target.lyrics_offsets.entry(key).or_insert(value); }
+    for (key, value) in previous.song_matches { target.song_matches.entry(key).or_insert(value); }
     for (key, value) in previous.artist_plays { let e = target.artist_plays.entry(key).or_default(); *e = (*e).max(value); }
     for (key, value) in previous.artist_skips { let e = target.artist_skips.entry(key).or_default(); *e = (*e).max(value); }
     for (key, value) in previous.list_activity { target.list_activity.entry(key).or_insert(value); }

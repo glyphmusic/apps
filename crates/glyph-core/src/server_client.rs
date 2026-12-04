@@ -1,6 +1,6 @@
 //! Client for `glyph-server` (`/v1/health|search|resolve|lyrics|similar|import/spotify`).
 //!
-//! Only metadata goes through the server — audio and embeds are always fetched
+//! Only metadata goes through the server, audio and embeds are always fetched
 //! directly from the platform. Every request carries an anonymous, random,
 //! locally persisted install id (rate limiting only).
 
@@ -107,6 +107,26 @@ pub enum LiveEvent {
     Msg(glyph_protocol::jam::Live),
     /// The socket closed (with the server's close code, if it sent one).
     Closed(Option<u16>),
+}
+
+/// The server has no `POST /v1/cover/img` (older version).
+#[derive(Debug, Clone, Copy)]
+pub struct CoverImageUnsupported;
+
+impl std::fmt::Display for CoverImageUnsupported {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("server has no cover pictures")
+    }
+}
+impl std::error::Error for CoverImageUnsupported {}
+
+/// A cover picture from `POST /v1/cover/img`.
+#[derive(Debug, Clone)]
+pub struct CoverImage {
+    pub bytes: Vec<u8>,
+    pub album: Option<String>,
+    /// The original cover address the server used.
+    pub cover_url: Option<String>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -762,6 +782,49 @@ impl ServerClient {
         let medium_url = raw_medium_url.as_deref().map(|u| self.upstream_url(u));
         let album = value["album"].as_str().map(str::trim).filter(|s| !s.is_empty()).map(str::to_string);
         Ok(CoverMeta { url, low_url, medium_url, raw_url, raw_low_url, raw_medium_url, album })
+    }
+
+    /// `POST /v1/cover/img?size=low|medium|high`: the cover as a ready
+    /// picture in one request (the server made all sizes once and keeps them).
+    /// `Ok(None)`: no cover. `Err(CoverImageUnsupported)`: an older server
+    /// without this route (the app then looks the cover up itself).
+    pub async fn cover_image(&self, track: &Track, size: &str) -> Result<Option<CoverImage>> {
+        let resp = self
+            .member_request(self.post(&format!("/v1/cover/img?size={size}")))
+            .await
+            .json(track)
+            .send()
+            .await?;
+        if matches!(resp.status().as_u16(), 404 | 405) {
+            let status = resp.status().as_u16();
+            let body = resp.text().await.unwrap_or_default();
+            if status == 405 || body.contains("unknown endpoint") {
+                return Err(CoverImageUnsupported.into());
+            }
+            return Ok(None);
+        }
+        let resp = Self::check(resp).await?;
+        let is_picture = resp
+            .headers()
+            .get(reqwest::header::CONTENT_TYPE)
+            .and_then(|v| v.to_str().ok())
+            .is_some_and(|v| v.starts_with("image/"));
+        if !is_picture {
+            return Err(CoverImageUnsupported.into());
+        }
+        let header = |name: &str| {
+            let raw = resp.headers().get(name)?.to_str().ok()?;
+            let url = reqwest::Url::parse(&format!("http://x/?v={raw}")).ok()?;
+            let value = url.query_pairs().next()?.1.trim().to_string();
+            (!value.is_empty()).then_some(value)
+        };
+        let album = header("x-glyph-album");
+        let cover_url = header("x-glyph-cover-url");
+        let bytes = resp.bytes().await?.to_vec();
+        if bytes.is_empty() {
+            return Ok(None);
+        }
+        Ok(Some(CoverImage { bytes, album, cover_url }))
     }
 
     pub async fn cover_url(&self, track: &Track) -> Result<Option<String>> {
@@ -1659,9 +1722,10 @@ impl ServerClient {
     }
 
     /// `POST /v1/share` (signed in): stores a playlist code under the
-    /// account and returns its short link.
-    pub async fn share_playlist(&self, token: &str, code: &str, name: &str, songs: usize, kind: &str) -> Result<String> {
-        let body = serde_json::json!({ "code": code, "name": name, "songs": songs, "kind": kind });
+    /// account and returns its short link. `cover` (sha256 of a picture sent
+    /// with [`Self::upload_cover`]) and `color` (`#rrggbb`) style link cards.
+    pub async fn share_playlist(&self, token: &str, code: &str, name: &str, songs: usize, kind: &str, cover: Option<&str>, color: Option<&str>) -> Result<String> {
+        let body = serde_json::json!({ "code": code, "name": name, "songs": songs, "kind": kind, "cover": cover, "color": color });
         let value: serde_json::Value = Self::json_of(self.authed(reqwest::Method::POST, "/v1/share", token).json(&body)).await?;
         value["url"].as_str().map(str::to_string).ok_or_else(|| anyhow!("server sent no link"))
     }
@@ -1838,6 +1902,21 @@ impl ServerClient {
         Ok(())
     }
 
+    /// The song playing now (`None`: stopped). An older server answers 404: no error.
+    pub async fn profile_now(&self, token: &str, track: Option<Track>) -> Result<()> {
+        let sent = self.authed(reqwest::Method::PUT, "/v1/profile/now", token).json(&ProfileNow { track }).send().await?;
+        if sent.status() == reqwest::StatusCode::NOT_FOUND {
+            return Ok(());
+        }
+        Self::check(sent).await?;
+        Ok(())
+    }
+
+    pub async fn profile_follow(&self, token: &str, handle: &str, on: bool) -> Result<ProfileFollow> {
+        let m = if on { reqwest::Method::PUT } else { reqwest::Method::DELETE };
+        Self::json_of(self.authed(m, &format!("/v1/profiles/{}/follow", clean_handle(handle)), token)).await
+    }
+
     pub async fn profile(&self, token: &str, handle: &str) -> Result<PublicProfile> {
         Self::json_of(self.authed(reqwest::Method::GET, &format!("/v1/profiles/{}", clean_handle(handle)), token)).await
     }
@@ -1881,7 +1960,7 @@ fn retry_delay(error: &anyhow::Error, attempt: u32) -> Option<Duration> {
     if attempt >= 2 { return None; }
     let fallback = 1 << attempt;
     if let Some(error) = error.downcast_ref::<ServerError>() {
-        // Never retry an active abuse block, ban or daily quota — retrying
+        // Never retry an active abuse block, ban or daily quota, retrying
         // only wastes time and can accumulate extra hits.
         if matches!(error.code.as_str(), "temporarily_blocked" | "banned" | "youtube_daily_limit") {
             return None;

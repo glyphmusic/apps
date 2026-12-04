@@ -257,7 +257,7 @@
           <div class="tiles">
             <Tile
               label={t("taste.tile.completion")}
-              value={profile.habits.total_plays + profile.habits.total_skips > 0 ? `${Math.round(profile.habits.completion_rate * 100)}%` : "—"}
+              value={profile.habits.total_plays + profile.habits.total_skips > 0 ? `${Math.round(profile.habits.completion_rate * 100)}%` : "-"}
               sub={tf("taste.tile.skip_rate", { pct: Math.round(profile.habits.early_skip_rate * 100) })}
             />
             <Tile

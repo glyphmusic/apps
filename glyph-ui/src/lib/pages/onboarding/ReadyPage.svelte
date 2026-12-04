@@ -1,7 +1,7 @@
 <script lang="ts">
   // Final onboarding slide: replaces the crowded footer buttons with two calm,
-  // spacious optional cards — "Bring my music" (opens Settings > Migrate) and
-  // "Explore Glyph" (opens the optional Feature Guide) — while the footer keeps
+  // spacious optional cards: "Bring my music" (opens Settings > Migrate) and
+  // "Explore Glyph" (opens the optional Feature Guide), while the footer keeps
   // a single primary "Let's go" button.
   import Icon from "../../components/Icon.svelte";
   import { t } from "../../i18n.svelte";

@@ -8,6 +8,7 @@
   import { fly, slide } from "svelte/transition";
   import { cubicOut } from "svelte/easing";
   import { app } from "./lib/state.svelte";
+  import Logo from "./lib/brand/Logo.svelte";
   import { applyTheme } from "./lib/theme";
   import { activeLooks, applyLooks } from "./lib/skin";
   import { fx, setUiSuspended, startRevealClock, suspendBackground } from "./lib/ui.svelte";
@@ -358,7 +359,7 @@
 {:else if error}
   <div class="fatal">
     <div class="ftb" class:mac={isMac()} onmousedown={titlebarDown} role="presentation" data-tauri-drag-region>
-      <span class="logo mono">glyph</span>
+      <span class="logo"><Logo size={15} /></span>
       <span class="sp"></span>
       {#if isTauri() && !isMac() && app.platform !== "android" && app.platform !== "ios"}
         <button class="wb" aria-label="Minimize" onclick={minimize}><Icon name="minus" size={13} /></button>
@@ -442,7 +443,7 @@
   .fatal { position: relative; z-index: 1; height: 100%; display: flex; flex-direction: column; }
   .ftb { flex: none; height: var(--titlebar-h); padding: 0 8px 0 18px; display: flex; align-items: center; gap: 4px; }
   .ftb.mac { padding-left: 84px; }
-  .ftb .logo { font-size: calc(15px * var(--k)); font-weight: 700; color: var(--accent); }
+  .ftb .logo { display: inline-flex; align-items: center; }
   .ftb .sp { flex: 1; }
   .ftb .wb { width: 34px; height: 28px; border-radius: 6px; display: grid; place-items: center; color: var(--dim); transition: background-color .12s, color .12s; }
   .ftb .wb:hover { background: rgba(255, 255, 255, .08); color: var(--text); }

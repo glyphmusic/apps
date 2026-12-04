@@ -249,6 +249,13 @@ fn is_zero_u64(v: &u64) -> bool {
     *v == 0
 }
 
+/// A song and the version the listener picked for it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SongMatch {
+    pub original: Track,
+    pub chosen: Track,
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Library {
     #[serde(default)]
@@ -287,6 +294,10 @@ pub struct Library {
     /// Lyrics offsets in ms, keyed by normalised `title|artist`.
     #[serde(default)]
     pub lyrics_offsets: BTreeMap<String, i64>,
+    /// Versions picked with "Not the right one", keyed by the song's
+    /// `source:id`. Synced, so every device of the account plays them.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub song_matches: BTreeMap<String, SongMatch>,
     /// Songs picked from search, newest first (the search bar's dropdown).
     #[serde(default)]
     pub search_history: Vec<Track>,

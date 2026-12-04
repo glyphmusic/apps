@@ -177,7 +177,12 @@ export interface ProfileSettingsWire {
   sections?: string[];
   avatar?: string | null;
   banner?: string | null;
+  links?: ProfileLink[];
+  color?: string | null;
 }
+
+/** A link on a profile (`discord`, `website`, `github`, `x`, `instagram`). */
+export interface ProfileLink { kind: string; value: string }
 
 export interface ProfilePlaylistWire {
   id: string;
@@ -199,6 +204,14 @@ export interface PublicProfile {
   /** Most played songs (older servers leave it out). */
   top?: Track[];
   sections?: string[];
+  /** The song playing now, if shared (older servers leave these out). */
+  now?: { track: Track; at: number } | null;
+  badges?: string[];
+  followers?: number;
+  following?: number;
+  follows?: boolean;
+  links?: ProfileLink[];
+  color?: string | null;
 }
 
 export interface PublicPlaylistFull {
@@ -571,7 +584,7 @@ export const server = {
   profileSettingsGet: (token: string) =>
     getJson<ProfileSettingsWire>("/v1/profile", {}, undefined, token),
 
-  profileSettingsPatch: (token: string, patch: { public?: boolean; show_recent?: boolean; show_top?: boolean; playlists?: string[]; sections?: string[] }) =>
+  profileSettingsPatch: (token: string, patch: { public?: boolean; show_recent?: boolean; show_top?: boolean; playlists?: string[]; sections?: string[]; links?: ProfileLink[]; color?: string }) =>
     sendJson<ProfileSettingsWire>("PATCH", "/v1/profile", patch, token),
 
   async profilePutImage(token: string, kind: "avatar" | "banner", mime: string, bytes: Uint8Array): Promise<{ sha?: string; avatar?: string; banner?: string }> {
@@ -603,6 +616,9 @@ export const server = {
   publicProfile: (handle: string, token?: string) =>
     getJson<PublicProfile>(`/v1/profiles/${encodeURIComponent(handle.replace(/^@/, ""))}`, {}, undefined, token),
 
+  profileFollow: (handle: string, on: boolean, token: string) =>
+    sendJson<{ followers: number; following: number; follows: boolean }>(on ? "PUT" : "DELETE", `/v1/profiles/${encodeURIComponent(handle.replace(/^@/, ""))}/follow`, undefined, token),
+
   publicProfilePlaylist: (handle: string, id: string, token?: string) =>
     getJson<PublicPlaylistFull>(`/v1/profiles/${encodeURIComponent(handle.replace(/^@/, ""))}/playlists/${encodeURIComponent(id)}`, {}, undefined, token),
 
@@ -611,8 +627,20 @@ export const server = {
 
   // ---- Share ----
   /** Short link for a share code (needs an account, like the app). */
-  shareCreate: (req: { code: string; name: string; songs: number; kind: "song" | "track" | "playlist" | "album" }, token?: string) =>
+  /** `cover`: sha256 of a picture sent with `syncCoverPut`; `color`: `#rrggbb`. Both style the link card. */
+  shareCreate: (req: { code: string; name: string; songs: number; kind: "song" | "track" | "playlist" | "album"; cover?: string; color?: string }, token?: string) =>
     sendJson<{ id: string; url: string }>("POST", "/v1/share", req, token),
+
+  /** `PUT /v1/sync/covers/<sha256>`: a playlist picture (max 512 KB). */
+  async syncCoverPut(token: string, sha: string, mime: string, bytes: Uint8Array): Promise<void> {
+    const r = await fetch(`${BASE}/v1/sync/covers/${encodeURIComponent(sha)}`, {
+      method: "PUT",
+      headers: { ...headers(false, token), "content-type": mime || "image/jpeg" },
+      body: bytes as BufferSource,
+      credentials: "omit",
+    });
+    if (!r.ok) return fail(r);
+  },
 
   shareGet: (id: string) =>
     getJson<SharedItem>(`/v1/share/${encodeURIComponent(id)}`),

@@ -1,0 +1,42 @@
+// Brand cover for generated lists (docs/BRAND.md): a halftone dot field in
+// the list's hue on a dark tint of it. Same seed, same cover. The mark and
+// the label sit on top in markup (MixCard).
+
+const hash = (s: string) => {
+  let h = 2166136261;
+  for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619);
+  return (h >>> 0) % 2147483646 + 1;
+};
+
+export const mixBg = (hue: number) => `hsl(${hue} 42% 9%)`;
+
+export function drawMixCover(cv: HTMLCanvasElement, size: number, hue: number, seed: string) {
+  const dpr = Math.min(2, devicePixelRatio || 1);
+  const px = Math.round(size * dpr);
+  if (cv.width !== px) { cv.width = px; cv.height = px; }
+  const ctx = cv.getContext("2d");
+  if (!ctx) return;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, size, size);
+  let s = hash(seed);
+  const r = () => (s = (s * 16807) % 2147483647) / 2147483647;
+  const blobs = Array.from({ length: 3 }, () => ({ x: 0.15 + r() * 0.8, y: r() * 0.6, w: 0.14 + r() * 0.18 }));
+  const n = 22;
+  const step = size / n;
+  ctx.fillStyle = `hsl(${hue} 70% 64%)`;
+  for (let gy = 0; gy < n; gy++) {
+    for (let gx = 0; gx < n; gx++) {
+      const x = (gx + 0.5) / n, y = (gy + 0.5) / n;
+      let v = 0;
+      for (const b of blobs) v += Math.exp(-((x - b.x) ** 2 + (y - b.y) ** 2) / (b.w * b.w));
+      // fade out towards the bottom so the label stays readable
+      v = Math.min(1, v * 0.85) * (1 - 0.8 * Math.max(0, (y - 0.55) / 0.45));
+      if (v < 0.06) continue;
+      ctx.globalAlpha = 0.18 + v * 0.55;
+      ctx.beginPath();
+      ctx.arc((gx + 0.5) * step, (gy + 0.5) * step, step * 0.46 * Math.sqrt(v), 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+  ctx.globalAlpha = 1;
+}

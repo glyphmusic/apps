@@ -13,7 +13,7 @@ use glyph_core::account::{is_signed_out, Stored};
 use glyph_core::server_client::{server_error, PlaybackLive};
 use glyph_core::{Backend, Config, Library};
 use glyph_protocol::playback::{Command, Live, Output, Receipt, Send as PlaySend, State as PlayState};
-use glyph_protocol::{AccountPatch, LoginPollResponse, LoginStartResponse, ProfilePatch, ProfileSettings, Track};
+use glyph_protocol::{AccountPatch, LoginPollResponse, LoginStartResponse, ProfileLink, ProfilePatch, ProfileSettings, Track};
 use serde::Serialize;
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -33,6 +33,8 @@ const RECENT_DEBOUNCE: Duration = Duration::from_secs(5);
 const RECENT_SHOWN: usize = 20;
 /// Most played songs sent to the profile.
 const TOP_SHOWN: usize = 10;
+/// The song playing now is sent again this often (the server keeps it 10 min).
+const NOW_REFRESH: Duration = Duration::from_secs(4 * 60);
 
 /// The most played songs of all time (listening stats of every device).
 fn top_tracks(core: &Core) -> Vec<Track> {
@@ -80,6 +82,8 @@ struct Inner {
     recent_sent: Vec<String>,
     /// Keys of the most played songs last sent to the profile.
     top_sent: Vec<String>,
+    /// Song playing now last sent to the profile ("" = stopped) and when.
+    now_sent: Option<(String, Instant)>,
 
     // remote playback
     outputs: Vec<Output>,
@@ -597,6 +601,7 @@ impl Acct {
             self.ensure_library().await;
             self.tick_outputs();
             self.tick_resume();
+            self.tick_profile_now();
             let hidden = self.core.is_ui_hidden();
             let active = {
                 let g = self.g();
@@ -828,6 +833,7 @@ impl Acct {
             g.settings = None;
             g.recent_sent.clear();
             g.top_sent.clear();
+            g.now_sent = None;
             g.logins.clear();
             self.reset_remote(&mut g);
         }
@@ -1016,6 +1022,8 @@ impl Acct {
                 }
                 self.alarms();
                 if applied.library_changed {
+                    // A version picked on another device plays here too.
+                    crate::wrong_song::apply_synced(core);
                     core.library_changed();
                 }
                 if !applied.download.is_empty() {
@@ -1131,6 +1139,39 @@ impl Acct {
             if let Err(e) = b.profile_push_recent(tracks).await {
                 tracing::info!("profile recent: {e:#}");
                 me.g().recent_sent.clear();
+            }
+        });
+    }
+
+    /// Sends the song playing now to the profile when it changed, again every
+    /// few minutes while it plays (the server forgets it after 10), and once
+    /// "stopped" when playback ends. Only while recent songs are shown.
+    fn tick_profile_now(self: &Arc<Self>) {
+        let Some(b) = self.core.backend() else { return };
+        let owner = b.account();
+        let playing = self.core.player_state().is_some_and(|s| s.status == Status::Playing);
+        let track = if playing && !JAM_ACTIVE.load(Ordering::Relaxed) { self.core.st().current.clone() } else { None };
+        let key = track.as_ref().map(track_key).unwrap_or_default();
+        {
+            let mut g = self.g();
+            if owner.is_none() || g.merge_pending || g.signing_out || !g.settings.as_ref().is_some_and(|s| s.show_recent) {
+                return;
+            }
+            let fresh = match &g.now_sent {
+                Some((k, at)) => *k == key && (key.is_empty() || at.elapsed() < NOW_REFRESH),
+                // Nothing sent yet: nothing to clear either.
+                None => key.is_empty(),
+            };
+            if fresh {
+                return;
+            }
+            g.now_sent = Some((key, Instant::now()));
+        }
+        let me = self.clone();
+        crate::rt::spawn(async move {
+            if let Err(e) = b.profile_push_now(track).await {
+                tracing::info!("profile now playing: {e:#}");
+                me.g().now_sent = None;
             }
         });
     }
@@ -2194,13 +2235,18 @@ async fn profile_value(core: &Arc<Core>, acc: &Arc<Acct>, handle: &str) -> Res<V
         "avatar": avatar,
         "banner": banner,
         "bio": null,
-        "followers": 0,
-        "following": 0,
+        "created_at": p.created_at,
+        "followers": p.followers,
+        "following": p.following,
+        "badges": p.badges,
+        "links": p.links,
+        "color": p.color,
+        "now": p.now,
         "playlists": playlists,
         "top_artists": [],
         "top_tracks": p.top,
         "is_me": p.own,
-        "follows": false,
+        "follows": p.follows,
         "private": p.private,
         "recent": p.recent,
         "sections": sections,
@@ -2230,9 +2276,12 @@ pub async fn profile_playlist(core: C<'_>, handle: String, id: String) -> Res<Ve
     Ok(p.tracks)
 }
 
-/// The server has no follow for people (the GPUI app has none): nothing to do.
-pub fn profile_follow(handle: String, on: bool) {
-    let _ = (handle, on);
+/// Follows a person (or stops); answers the new counts.
+pub async fn profile_follow(core: C<'_>, handle: String, on: bool) -> Res<Value> {
+    need_acct(core)?;
+    let b = need_backend(core)?;
+    let f = b.profile_follow(handle.trim().trim_start_matches('@'), on).await.map_err(err)?;
+    Ok(json!(f))
 }
 
 fn effective_sections(core: &Core, remote: &[String]) -> Vec<String> {
@@ -2256,6 +2305,7 @@ async fn settings_value(core: &Arc<Core>, acc: &Arc<Acct>, s: &ProfileSettings) 
     json!({
         "avatar": s.avatar, "banner": s.banner, "public": s.public, "show_recent": s.show_recent, "show_top": s.show_top,
         "playlists": s.playlists, "sections": effective_sections(core, &s.sections),
+        "links": s.links, "color": s.color,
         "avatar_url": avatar_url, "banner_url": banner_url,
     })
 }
@@ -2300,6 +2350,12 @@ async fn patch_profile(core: &Arc<Core>, acc: &Arc<Acct>, mut patch: ProfilePatc
         if let Some(v) = patch.sections.clone() {
             s.sections = v;
         }
+        if let Some(v) = patch.links.clone() {
+            s.links = v;
+        }
+        if let Some(v) = patch.color.clone() {
+            s.color = (!v.is_empty()).then_some(v);
+        }
     }
     match b.profile_update(patch).await {
         Ok(p) => {
@@ -2309,6 +2365,7 @@ async fn patch_profile(core: &Arc<Core>, acc: &Arc<Acct>, mut patch: ProfilePatc
                     let mut g = acc.g();
                     g.recent_sent.clear();
                     g.top_sent.clear();
+                    g.now_sent = None;
                 }
                 acc.profile_recent_changed();
             }
@@ -2321,9 +2378,19 @@ async fn patch_profile(core: &Arc<Core>, acc: &Arc<Acct>, mut patch: ProfilePatc
     }
 }
 
-pub async fn profile_update(core: C<'_>, public: Option<bool>, show_recent: Option<bool>, show_top: Option<bool>, playlists: Option<Vec<String>>, sections: Option<Vec<String>>) -> Res {
+#[allow(clippy::too_many_arguments)]
+pub async fn profile_update(
+    core: C<'_>,
+    public: Option<bool>,
+    show_recent: Option<bool>,
+    show_top: Option<bool>,
+    playlists: Option<Vec<String>>,
+    sections: Option<Vec<String>>,
+    links: Option<Vec<ProfileLink>>,
+    color: Option<String>,
+) -> Res {
     let acc = need_acct(core)?;
-    patch_profile(core, &acc, ProfilePatch { public, show_recent, show_top, playlists, sections }).await
+    patch_profile(core, &acc, ProfilePatch { public, show_recent, show_top, playlists, sections, links, color }).await
 }
 
 async fn current_settings(core: &Arc<Core>, acc: &Arc<Acct>) -> Res<ProfileSettings> {

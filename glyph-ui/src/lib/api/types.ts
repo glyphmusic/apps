@@ -492,6 +492,16 @@ export interface Profile {
   sections?: ProfileSection[];
   is_me: boolean;
   follows: boolean;
+  /** Account creation (ms). */
+  created_at?: number;
+  /** `team`, `plugin`, `supporter`, `early`. */
+  badges?: string[];
+  /** The song playing now, if the owner shares it. */
+  now?: { track: Track; at: number } | null;
+  /** Links to other services (`discord`, `website`, `github`, `x`, `instagram`). */
+  links?: { kind: string; value: string }[];
+  /** Profile colour, `#rrggbb`. */
+  color?: string | null;
 }
 
 export interface PluginInfo {
@@ -550,6 +560,8 @@ export interface Config {
   desktop: { autostart: boolean; start_in_tray: boolean; close_to_tray?: boolean; clipboard_links?: boolean };
   /** Phone notifications (Android, notify.rs); missing in older configs. */
   notifications?: { app_updates: boolean; new_releases: boolean };
+  /** Settings groups this device keeps for itself instead of syncing (Settings > Account > Devices). */
+  sync?: { local: string[] };
   ui: { wheel_seek_s: number; wheel_volume_pct: number; np_download: boolean; np_lyrics: boolean; np_lyric_line?: boolean; np_cover_color?: boolean; list_glow?: boolean; shake_feedback?: boolean; keys: Record<string, string>; reveal_downloads: boolean; text_scale: number; recommendations?: boolean; zen?: boolean; reduce_motion?: boolean };
   local: { folders: string[] };
   [k: string]: unknown;

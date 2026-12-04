@@ -220,8 +220,8 @@ fn apply_remote_access_state(core: &Arc<Core>, remote: &glyph_protocol::mcp::Acc
 }
 
 /// Syncs account-wide MCP settings (`enabled` + `access`) across all signed-in
-/// devices — including turning MCP ON/OFF on phones and other PCs automatically
-/// — except on a computer that explicitly chose "On this computer" (`local_override`).
+/// devices, including turning MCP ON/OFF on phones and other PCs automatically
+///, except on a computer that explicitly chose "On this computer" (`local_override`).
 async fn sync_access(core: &Arc<Core>, s: &mut AccessSync) {
     let cfg = core.st().config.mcp.clone();
     let target = account_target(core);

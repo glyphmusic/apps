@@ -21,6 +21,7 @@ import { WebMcpManager } from "./web-mcp";
 import { ApiError, server, serverOrigin, setServerDataSaver, type PlaybackCommandWire, type PlaybackSource, type SearchEvent } from "./web-server";
 import { highQualityUrl, lowBannerUrl, lowQualityUrl, mediumBannerUrl, mediumQualityUrl } from "../images";
 import { PREFIX as SHARE_PREFIX, decodeShare, encodeShare, shareLinkId } from "./share-code";
+import { css, themeColors } from "../theme";
 import { SETTINGS_FILE_NAME, applySharedSettings, decodeSettings, encodeSettings, isSettingsCode, settingsToJson } from "./settings-share";
 import { WebEngine, serverAudio } from "./web-player";
 import { WebStats } from "./web-stats";
@@ -2012,14 +2013,30 @@ export class WebBackend implements Backend {
     return `${location.origin}${import.meta.env.BASE_URL.replace(/\/$/, "")}/${path}`;
   }
   /** A glyph.my/p/<id> link for `tracks` (signed in only, like the app);
-   *  null when there is no account or the server said no. */
-  private async shortLink(name: string, tracks: Track[], kind: "track" | "playlist" | "album"): Promise<string | null> {
+   *  null when there is no account or the server said no. The link card
+   *  shows `cover` (the playlist's own picture) and the theme's accent. */
+  private async shortLink(name: string, tracks: Track[], kind: "track" | "playlist" | "album", cover?: string | null): Promise<string | null> {
     if (!this.account.isSignedIn() || !tracks.length) return null;
     try {
       const token = await this.account.validToken();
       const code = await encodeShare(name, tracks);
-      const res = await server.shareCreate({ code, name, songs: tracks.length, kind }, token);
+      const color = css(themeColors(this.config.visuals.theme).accent);
+      const sha = cover ? await this.uploadSharePicture(cover, token) : null;
+      const res = await server.shareCreate({ code, name, songs: tracks.length, kind, color, ...(sha ? { cover: sha } : {}) }, token);
       return res?.url || null;
+    } catch {
+      return null;
+    }
+  }
+  /** Sends a playlist picture for a link card; its sha256, or null. */
+  private async uploadSharePicture(url: string, token: string): Promise<string | null> {
+    try {
+      const blob = await (await fetch(url)).blob();
+      if (!blob.size || blob.size > 512 * 1024) return null;
+      const bytes = new Uint8Array(await blob.arrayBuffer());
+      const sha = [...new Uint8Array(await crypto.subtle.digest("SHA-256", bytes))].map((b) => b.toString(16).padStart(2, "0")).join("");
+      await server.syncCoverPut(token, sha, blob.type, bytes);
+      return sha;
     } catch {
       return null;
     }
@@ -2519,7 +2536,7 @@ export class WebBackend implements Backend {
         const own = l?.kind === "playlist" ? playlist(l.id) : null;
         const tracks = own ? own.tracks : l?.kind === "liked" ? lib().liked : [];
         if (tracks.length) {
-          const link = await this.shortLink(own?.name ?? "Liked Songs", tracks, "playlist");
+          const link = await this.shortLink(own?.name ?? "Liked Songs", tracks, "playlist", own?.cover);
           if (link) return out(link);
         }
         this.toast("web.app_only", "info");

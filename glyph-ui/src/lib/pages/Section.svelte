@@ -18,6 +18,7 @@
   import { tick } from "svelte";
   import Button from "../components/Button.svelte";
   import Icon from "../components/Icon.svelte";
+  import MixCover from "../brand/MixCover.svelte";
   import IconButton from "../components/IconButton.svelte";
   import Cover from "../components/Cover.svelte";
   import SongRow from "../components/SongRow.svelte";
@@ -71,7 +72,7 @@
     void artSig;
     const ds = dataSaver;
     const ts = tracks.slice(0, 12);
-    if (ts.length < 2) { mosaicUrls = []; return; }
+    if (ts.length < 2 || section.mix) { mosaicUrls = []; return; }
     let alive = true;
     const ac = new AbortController();
     const b = backend();
@@ -123,6 +124,7 @@
   const firstTrack = $derived(tracks[0] ?? null);
   const firstArtKey = $derived(firstTrack ? trackKey(firstTrack) : "");
   const tint = $derived.by<Rgb | null>(() => {
+    if (section.mix) return null;
     if (!firstArtKey) return null;
     const hit = tintCache.get(firstArtKey);
     if (hit) return hit;
@@ -354,7 +356,9 @@
     <div class="hero-main" class:narrow>
       {#if has}
         <div class="art" style:width="{coverSize}px" style:height="{coverSize}px" style:--r={cornerPx(radius)}>
-          {#if mosaicUrls.length >= 2}
+          {#if section.mix}
+            <MixCover size={coverSize} hue={section.accentHue ?? 316} id={section.mix.id} label={section.mix.label} radius={cornerPx(radius)} />
+          {:else if mosaicUrls.length >= 2}
             <div class="mo m{Math.min(4, mosaicUrls.length)}">
               {#each mosaicUrls.slice(0, mosaicUrls.length === 3 ? 3 : mosaicUrls.length >= 4 ? 4 : 2) as u, i}
                 <img class="q{i}" src={asciiCoverSrc(u, Math.ceil(coverSize / 2)) ?? u} alt="" decoding="async" />

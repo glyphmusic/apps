@@ -76,7 +76,7 @@
   const cleanCompletion = (t: string) =>
     t.replace(/[\(\[]\s*(?:official|lyrics?|audio|video|visualizer|explicit|hd|4k|hq|mv)[^\)\]]*[\)\]]/gi, "")
       .replace(/[\(\[]\s*([^\)\]]+)\s*[\)\]]/g, " $1")
-      .replace(/\s*[-–—]\s*/g, " ")
+      .replace(/\s*[-–]\s*/g, " ")
       .replace(/\s+/g, " ")
       .trim();
 
@@ -90,7 +90,7 @@
     const add = (cand: string) => {
       const clean = cand.replace(/\s+/g, " ").trim();
       const l = clean.toLowerCase();
-      const norm = l.replace(/[-–—]/g, " ").replace(/\s+/g, " ").trim();
+      const norm = l.replace(/[-–]/g, " ").replace(/\s+/g, " ").trim();
       if (!l || l === q || norm === q || l.length <= q.length || !l.includes(q) || [...clean].length > 48) return;
       if (seen.has(norm)) return;
       seen.add(norm);

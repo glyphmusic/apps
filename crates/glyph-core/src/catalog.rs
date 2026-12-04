@@ -198,6 +198,11 @@ pub async fn verify_artist_direct(http: &reqwest::Client, name: &str) -> glyph_p
                 .or_else(|| d.picture_medium.clone())
         })
         .map(|u| glyph_protocol::images::high_quality_url(&u));
+    let photo_blank = match photo.as_deref() {
+        Some(u) => crate::providers::deezer::picture_is_blank(http, u).await,
+        None => false,
+    };
+    let photo = if photo_blank { None } else { photo };
     let photo_low = photo.as_deref().map(glyph_protocol::images::low_quality_url);
     let photo_medium = if crate::cover::data_saver() {
         photo_low.clone()

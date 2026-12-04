@@ -3520,7 +3520,7 @@ fn spread_mix_artists(tracks: Vec<Track>, max_per_artist: usize, limit: usize) -
 }
 
 /// Generates personalized Daily Mixes locally (Intent/Session Mix, soft
-/// genre-family mixes, Time-of-Day Mix, and Discovery Mix) — used in Local-only
+/// genre-family mixes, Time-of-Day Mix, and Discovery Mix), used in Local-only
 /// opt-out mode or when offline / server unavailable.
 pub fn build_daily_mixes(
     lib: &Library,

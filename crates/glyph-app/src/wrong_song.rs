@@ -227,16 +227,23 @@ pub async fn select(
     preview_stop(core);
     let backend = core.backend_or_err()?;
 
-    // 1. Save personal pinned override so playback & downloads use `chosen` right away.
+    // 1. Save personal pinned override so playback & downloads use `chosen` right away,
+    //    and remember it with the account so every device plays it.
     backend.set_pinned_match(&original, &chosen);
+    core.st().library.song_matches.insert(
+        glyph_core::sync::track_id(&original),
+        glyph_core::library::SongMatch { original: original.clone(), chosen: chosen.clone() },
+    );
+    core.library_changed();
 
-    // 2. Drop any previously downloaded wrong audio file & cached stream.
-    let _ = backend.remove_download(&original);
+    // 2. A downloaded song is downloaded again in the new version; one that
+    //    was not downloaded is only played from the new version (no download).
+    let was_downloaded = backend.remove_download(&original);
     backend.clear_stream_cache_for(&original);
     core.emit_library();
-
-    // 3. Download the newly selected version right away.
-    crate::storage::download_tracks(core, vec![original.clone()], false);
+    if was_downloaded {
+        crate::storage::download_tracks(core, vec![original.clone()], false);
+    }
 
     // 4. If this track is currently playing/loaded, switch playback seamlessly.
     let is_current = core
@@ -269,9 +276,36 @@ pub async fn select(
 
     if report.promoted {
         core.toast_sub("toast.wrong_song_promoted", &original.title, "ok");
-    } else {
+    } else if was_downloaded {
         core.toast_sub("toast.wrong_song_saved", &original.title, "ok");
+    } else {
+        core.toast_sub("toast.wrong_song_used", &original.title, "ok");
     }
 
     Ok(report)
+}
+
+/// Versions picked on other devices of the account (synced in the library)
+/// are used here too: playback, and a download of that song if there is one.
+/// Songs already set to that version are left alone.
+pub fn apply_synced(core: &Arc<Core>) {
+    let Some(backend) = core.backend() else { return };
+    let matches: Vec<glyph_core::library::SongMatch> = core.st().library.song_matches.values().cloned().collect();
+    let mut redownload = Vec::new();
+    for m in matches {
+        let same = backend
+            .pinned_match(&m.original)
+            .is_some_and(|p| p.source == m.chosen.source && p.id == m.chosen.id);
+        if same {
+            continue;
+        }
+        backend.set_pinned_match(&m.original, &m.chosen);
+        if backend.remove_download(&m.original) {
+            redownload.push(m.original.clone());
+        }
+    }
+    if !redownload.is_empty() {
+        core.emit_library();
+        crate::storage::download_tracks(core, redownload, false);
+    }
 }

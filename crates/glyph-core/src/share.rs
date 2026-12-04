@@ -17,6 +17,15 @@ pub const PREFIX: &str = "glyph:playlist:";
 /// Bigger codes are refused on import (a playlist of ~10 000 songs).
 const MAX_JSON: usize = 4 * 1024 * 1024;
 
+/// How a short link's card looks in chat apps (see `Backend::share_text`).
+#[derive(Debug, Clone, Default)]
+pub struct ShareStyle {
+    /// The playlist's own picture (file path); else the first song's cover.
+    pub cover: Option<String>,
+    /// `#rrggbb` accent of the theme in use.
+    pub color: Option<String>,
+}
+
 #[derive(Serialize, Deserialize)]
 struct Code {
     v: u8,

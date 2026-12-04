@@ -1317,10 +1317,18 @@ fn glyph_links(core: &Core) -> bool {
     core.st().config.sharing.glyph_links && core.backend().is_some_and(|b| b.account().is_some())
 }
 
+/// The link card's look: `cover` (the playlist's own picture) and the
+/// accent of the theme in use.
+fn share_style(core: &Core, cover: Option<String>) -> glyph_core::share::ShareStyle {
+    let theme = core.st().config.visuals.theme.clone();
+    let color = format!("#{:06x}", crate::theme_icon::resolve_accent(core, &theme) & 0xff_ffff);
+    glyph_core::share::ShareStyle { cover, color: Some(color) }
+}
+
 /// Copies a Glyph link of `tracks` and says so; false when it failed.
 async fn copy_glyph_link(core: &Core, title: &str, tracks: &[Track], kind: &str, quiet: bool) -> String {
     let Some(b) = core.backend() else { return String::new() };
-    let text = b.share_text(title, tracks, kind, None).await;
+    let text = b.share_text(title, tracks, kind, None, share_style(core, None)).await;
     if glyph_core::share::link_id(&text).is_some() {
         if !quiet {
             copy(core, &text);
@@ -1335,7 +1343,7 @@ async fn copy_glyph_link(core: &Core, title: &str, tracks: &[Track], kind: &str,
 
 /// Copies a short link (public server) or a share code for `tracks`.
 /// `quiet` only returns it (the phone share menu copies or sends it itself).
-async fn share_songs_inner(core: &Core, title: String, tracks: Vec<Track>, kind: &str, origin: Option<String>, quiet: bool) -> String {
+async fn share_songs_inner(core: &Core, title: String, tracks: Vec<Track>, kind: &str, origin: Option<String>, cover: Option<String>, quiet: bool) -> String {
     // Glyph links turned off in Settings > Account: always the code.
     let b = core.backend().filter(|_| core.st().config.sharing.glyph_links);
     let Some(b) = b else {
@@ -1347,7 +1355,7 @@ async fn share_songs_inner(core: &Core, title: String, tracks: Vec<Track>, kind:
         return code;
     };
     let signed_in = b.account().is_some();
-    let text = b.share_text(&title, &tracks, kind, origin).await;
+    let text = b.share_text(&title, &tracks, kind, origin, share_style(core, cover)).await;
     let is_link = glyph_core::share::link_id(&text).is_some();
     if signed_in && !is_link {
         toast(core, "toast.share_link_failed", None, None, "info");
@@ -1362,7 +1370,7 @@ async fn share_songs_inner(core: &Core, title: String, tracks: Vec<Track>, kind:
 
 /// `copy: Some(false)` returns the link without copying it or saying so.
 pub async fn share_songs(core: C<'_>, title: String, tracks: Vec<Track>, kind: Option<String>, copy: Option<bool>) -> Res<String> {
-    Ok(share_songs_inner(&core, title, tracks, kind.as_deref().unwrap_or("playlist"), None, copy == Some(false)).await)
+    Ok(share_songs_inner(&core, title, tracks, kind.as_deref().unwrap_or("playlist"), None, None, copy == Some(false)).await)
 }
 
 /// `copy: Some(false)` returns the link without copying it or saying so.
@@ -1393,11 +1401,11 @@ pub async fn share(core: C<'_>, track: Option<Track>, list: Option<ListKey>, cop
         return Ok(String::new());
     }
     let kind = if matches!(l, ListKey::Album { .. }) { "album" } else { "playlist" };
-    let origin = match &l {
-        ListKey::Playlist { id } => core.st().library.playlist(id).and_then(|p| p.origin.clone()),
-        _ => None,
+    let (origin, cover) = match &l {
+        ListKey::Playlist { id } => core.st().library.playlist(id).map_or((None, None), |p| (p.origin.clone(), p.cover.clone())),
+        _ => (None, None),
     };
-    Ok(share_songs_inner(&core, title, tracks, kind, origin, quiet).await)
+    Ok(share_songs_inner(&core, title, tracks, kind, origin, cover, quiet).await)
 }
 
 /// A few songs of `name`: known ones first, else a short search.

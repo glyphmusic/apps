@@ -71,7 +71,7 @@ class RecentErrorsStore {
       .map((e) => {
         const ts = new Date(e.at).toISOString();
         const code = displayErrorCode(e.code);
-        return e.message ? `[${ts}] ${code} — ${e.message}` : `[${ts}] ${code}`;
+        return e.message ? `[${ts}] ${code}: ${e.message}` : `[${ts}] ${code}`;
       })
       .join("\n");
   }

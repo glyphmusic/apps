@@ -286,7 +286,7 @@ async fn server_download_skips_resolve_roundtrip_when_youtube_id_is_known_or_cac
     let (provider2, url2) = downloads::run_job(job2, inner.download_url(&deezer)).await.unwrap().unwrap();
     assert_eq!(provider2, ProviderId::YouTube);
     assert_eq!(url2, format!("{base}/v1/download/youtube/abcdefghijk?quality=standard"));
-    // Only `/v1/health` was requested — zero `POST /v1/download` roundtrips!
+    // Only `/v1/health` was requested, zero `POST /v1/download` roundtrips!
     assert_eq!(fixture.join().unwrap(), ["GET /v1/health HTTP/1.1"]);
     std::env::remove_var("GLYPH_DATA_DIR");
     std::env::remove_var("GLYPH_CACHE_DIR");

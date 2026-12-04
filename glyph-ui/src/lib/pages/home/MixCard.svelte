@@ -1,27 +1,22 @@
 <script lang="ts">
   // Flat Daily Mix card for Home ("Made for you"): 192 px wide like SongCard,
-  // 176 px 2x2 mosaic cover of top mix tracks with subtle hue tint and hover
-  // play button. Clicking opens the full mix; play button starts it at once.
-  import Cover from "../../components/Cover.svelte";
+  // 176 px brand cover (docs/BRAND.md): dot field in the mix hue, the ASCII
+  // mark top left, a big lowercase label ("mix 1") bottom left, hover play
+  // button. Clicking opens the full mix; play button starts it at once.
   import Icon from "../../components/Icon.svelte";
+  import MixCover from "../../brand/MixCover.svelte";
   import { app } from "../../state.svelte";
   import { t } from "../../i18n.svelte";
   import type { DailyMix } from "../../api/types";
 
-  let { mix }: { mix: DailyMix } = $props();
+  let { mix, n }: { mix: DailyMix; n?: number } = $props();
 
-  const tiles = $derived(mix.tracks.slice(0, 4));
-  const kindLabel = $derived(
-    mix.kind === "intent"
-      ? (mix.tags?.[0] ?? t("taste.mix.intent_pill"))
-      : mix.kind === "time"
-        ? t("taste.mix.time_pill")
-        : mix.kind === "discovery"
-          ? t("taste.mix.discovery_pill")
-          : mix.kind === "weekly"
-            ? t("taste.mix.weekly_pill")
-            : (mix.tags?.[0] ?? t("taste.mix.daily_pill")),
-  );
+  const ART = 176;
+
+  // Cover label: "mix 1", "mix 2", ... by place in the row (or the number
+  // at the end of the title); the mix's own name sits under the cover.
+  const label = $derived(`mix ${n ?? /(\d+)\s*$/.exec(mix.title)?.[1] ?? 1}`);
+
 
   function openMix() {
     app.openSection({
@@ -32,6 +27,7 @@
       tags: mix.tags,
       by: t("search.mix.by"),
       accentHue: mix.accent_hue,
+      mix: { id: mix.id, label },
       canSavePlaylist: true,
     });
   }
@@ -49,22 +45,8 @@
   role="button"
   tabindex="-1"
 >
-  <div class="art" style:--hue={mix.accent_hue}>
-    {#if tiles.length >= 4}
-      <div class="mosaic">
-        {#each tiles as tr, i (`${tr.id}-${i}`)}
-          <Cover track={tr} size={88} radius={0} />
-        {/each}
-      </div>
-    {:else if tiles.length > 0}
-      <Cover track={tiles[0]} size={176} radius={8} />
-    {:else}
-      <div class="ph"><Icon name="sparkles" size={32} color="rgba(255,255,255,.55)" /></div>
-    {/if}
-    <div class="tint"></div>
-    {#if kindLabel}
-      <span class="pill trunc">{kindLabel}</span>
-    {/if}
+  <div class="art">
+    <MixCover size={ART} hue={mix.accent_hue} id={mix.id} {label} />
     <button
       type="button"
       class="play"
@@ -97,37 +79,6 @@
     height: 176px;
     border-radius: 8px;
     overflow: hidden;
-    background: hsl(var(--hue, 328) 28% 16%);
-  }
-  .mosaic {
-    width: 176px;
-    height: 176px;
-    display: grid;
-    grid-template-columns: 88px 88px;
-    grid-template-rows: 88px 88px;
-  }
-  .ph { width: 100%; height: 100%; display: grid; place-items: center; }
-  .tint {
-    position: absolute;
-    inset: 0;
-    background: linear-gradient(180deg, hsla(var(--hue, 328) 55% 32% / .16) 0%, rgba(0, 0, 0, .42) 100%);
-    pointer-events: none;
-  }
-  .pill {
-    position: absolute;
-    left: 8px;
-    bottom: 8px;
-    max-width: 114px;
-    height: 22px;
-    padding: 0 8px;
-    border-radius: 999px;
-    background: rgba(14, 14, 16, .82);
-    color: rgba(255, 255, 255, .92);
-    font-size: calc(11.5px * var(--k));
-    font-weight: 500;
-    display: inline-flex;
-    align-items: center;
-    pointer-events: none;
   }
   .play {
     position: absolute;

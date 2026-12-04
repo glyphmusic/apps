@@ -130,7 +130,7 @@ export function mergeArtistPage(
 }
 
 /**
- * True while the artist's banner/photo/bio lookup is still in flight — even if
+ * True while the artist's banner/photo/bio lookup is still in flight, even if
  * an intermediate event already populated partial stats like `fans`/`verified`.
  */
 export function isArtistInfoLoading(

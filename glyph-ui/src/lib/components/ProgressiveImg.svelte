@@ -4,6 +4,8 @@
   // cleanly to `high` with zero flicker once decoded. Under Data Saver
   // (`dataSaver = true`), `medium` and `high` are never requested.
   import { app } from "../state.svelte";
+  import { untrack } from "svelte";
+  import { fx } from "../ui.svelte";
 
   let {
     low = null,
@@ -127,8 +129,31 @@
     return low ?? medium ?? high;
   });
 
+  // First picture comes out of a blur; a sharper tier un-blurs in place.
+  // Pictures already shown before skip the first part.
+  let el: HTMLImageElement | undefined = $state();
+  let seen = $state(untrack(() => Boolean(activeSrc && app.isImageWarm(activeSrc))));
+  let look = $state<"" | "in" | "sharpen">("");
+  let lastSrc: string | null = null;
+  const still = $derived(fx.still || fx.reduce);
+  $effect(() => {
+    const src = activeSrc;
+    untrack(() => {
+      if (src && lastSrc && src !== lastSrc && seen && !still) look = "sharpen";
+      lastSrc = src;
+    });
+  });
+  $effect(() => {
+    // Loaded before the handler was attached (cache): show it.
+    if (el && el.complete && el.naturalWidth > 0 && !seen) seen = true;
+  });
+
   function handleLoad() {
     if (activeSrc) app.markImageWarm(activeSrc);
+    if (!seen) {
+      seen = true;
+      if (!still) look = "in";
+    }
   }
 
   function handleError() {
@@ -147,7 +172,12 @@
 
 {#if activeSrc}
   <img
-    class={className}
+    bind:this={el}
+    class="{className} pi"
+    class:pi-wait={!seen && !still}
+    class:pi-in={look === "in"}
+    class:pi-sharpen={look === "sharpen"}
+    onanimationend={() => (look = "")}
     {style}
     src={activeSrc}
     {alt}
@@ -157,3 +187,15 @@
     onerror={handleError}
   />
 {/if}
+
+<style>
+  .pi-wait { opacity: 0; }
+  .pi-in { animation: pi-in .46s cubic-bezier(.22, 1, .36, 1) both; }
+  .pi-sharpen { animation: pi-sharpen .45s cubic-bezier(.22, 1, .36, 1) both; }
+  @keyframes pi-in {
+    from { opacity: 0; filter: blur(12px); }
+    60% { opacity: 1; }
+    to { opacity: 1; filter: blur(0); }
+  }
+  @keyframes pi-sharpen { from { filter: blur(5px); } to { filter: blur(0); } }
+</style>

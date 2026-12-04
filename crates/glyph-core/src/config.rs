@@ -65,6 +65,9 @@ pub struct Config {
     /// Phone notifications (Android): a new Glyph version, new releases of
     /// artists you follow.
     pub notifications: NotificationsConfig,
+    /// Which settings this device keeps for itself instead of syncing them
+    /// with the account (Settings > Account > Sync). Never synced.
+    pub sync: SyncPrefs,
     /// Keys as they stand in the file (before env overrides), so `save()` never
     /// writes env-provided secrets to disk.
     #[serde(skip)]
@@ -516,6 +519,20 @@ pub struct VisualsConfig {
     /// brightness), "light" (light text), or "dark" (dark text).
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub contrast: String,
+}
+
+/// Settings groups this device keeps for itself (see
+/// `settings_sync::GROUPS`). Stays on this device.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SyncPrefs {
+    /// Group ids kept on this device ("background", "eq", ...).
+    pub local: Vec<String>,
+    /// The account's values of the kept groups, as last seen: pushed in
+    /// their place so this device never overwrites the others. Kept by the
+    /// app, not the UI.
+    #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub held: std::collections::BTreeMap<String, serde_json::Value>,
 }
 
 fn default_bg_dim() -> f32 {

@@ -30,6 +30,12 @@ fn spawn_bg(job: impl FnOnce() + Send + 'static) -> bool {
     tx.try_send(Box::new(job)).is_ok()
 }
 
+/// Start of a song loaded ahead of time: about 15 s at high quality, enough
+/// for it to start at once while the rest streams in.
+const PREWARM_BYTES: u64 = 512 * 1024;
+/// Songs whose start is loaded at the same time (the next few in the queue).
+const PREWARM_AT_ONCE: usize = 3;
+
 /// Speculation is bounded independently of playback and never queues work.
 /// The same persistent range cache serves the subsequent foreground open.
 pub fn prewarm(url: String) {
@@ -38,7 +44,7 @@ pub fn prewarm(url: String) {
     static ACTIVE: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
     static SEEN: std::sync::OnceLock<Mutex<HashMap<String, Instant>>> = std::sync::OnceLock::new();
     if ACTIVE.try_update(std::sync::atomic::Ordering::SeqCst, std::sync::atomic::Ordering::SeqCst,
-        |n| (n < 2).then_some(n + 1)).is_err() { return; }
+        |n| (n < PREWARM_AT_ONCE).then_some(n + 1)).is_err() { return; }
     let mut seen = SEEN.get_or_init(Default::default).lock().unwrap();
     seen.retain(|_, at| at.elapsed() < Duration::from_secs(300));
     if seen.contains_key(&url) {
@@ -54,7 +60,7 @@ pub fn prewarm(url: String) {
         let _active = Active;
         if let Ok(mut source) = HttpSource::open(&url) {
             source.prefetch_enabled = false;
-            let _ = io::copy(&mut source.take(64 * 1024), &mut io::sink());
+            let _ = io::copy(&mut source.take(PREWARM_BYTES), &mut io::sink());
         }
     }) { ACTIVE.fetch_sub(1, std::sync::atomic::Ordering::SeqCst); }
 }

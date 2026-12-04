@@ -2725,6 +2725,8 @@ pub(crate) async fn commit_config(core: &Arc<Core>, mut cfg: Config, preserve_pl
             cfg.player.shuffle = st.config.player.shuffle;
             cfg.player.repeat = st.config.player.repeat.clone();
         }
+        // What this device keeps for itself (Settings > Account > Sync).
+        glyph_core::settings_sync::update_kept(&mut cfg, &st.config);
         st.config = cfg.clone();
         was
     };

@@ -361,6 +361,13 @@ public class MainActivity extends AppCompatActivity {
         settings.setMediaPlaybackRequiresUserGesture(false);
         settings.setAllowFileAccess(false);
         settings.setAllowContentAccess(false);
+        // The app is a fixed-size UI: no pinch / double-tap zoom and no
+        // zoom-out to fit wide content, so the layout never shrinks or grows.
+        settings.setSupportZoom(false);
+        settings.setBuiltInZoomControls(false);
+        settings.setDisplayZoomControls(false);
+        settings.setUseWideViewPort(false);
+        settings.setLoadWithOverviewMode(false);
 
         view.addJavascriptInterface(new Bridge(), "__GLYPH_ANDROID__");
         view.setWebChromeClient(new WebChromeClient() {

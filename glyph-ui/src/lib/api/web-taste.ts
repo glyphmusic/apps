@@ -1026,7 +1026,7 @@ function extractIntentRaw(q: string): { genres: string[]; moods: string[]; eras:
   return { genres, moods, eras };
 }
 
-/** Recognizes a theme query ("hip hop", "hipp hop", "chilll", "90er rap") — every non-filler word must count. */
+/** Recognizes a theme query ("hip hop", "hipp hop", "chilll", "90er rap"), every non-filler word must count. */
 export function extractWebTheme(query: string): WebMixTheme | null {
   const q = mixQueryNorm(query);
   const words = q.split(" ").filter(Boolean);

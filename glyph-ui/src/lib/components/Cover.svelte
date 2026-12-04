@@ -82,6 +82,10 @@
   const key = $derived(track ? trackKey(track) : "");
   const loadSig = $derived(track ? sigOf(track) : "");
   const dataSaver = $derived(Boolean(app.config?.storage?.data_saver));
+  // Largest tier worth loading for this size: a 40 px row never needs the
+  // 1000 px picture (it only filled the slow queue in front of the big covers).
+  const dpr = typeof window !== "undefined" ? Math.min(3, window.devicePixelRatio || 1) : 1;
+  const maxTier = $derived<"low" | "med" | "high">(size * dpr <= 220 ? "low" : size * dpr <= 560 ? "med" : "high");
   let errSig = $state("");
   let stripCoverForSig = $state("");
 
@@ -166,6 +170,7 @@
   $effect(() => {
     void loadSig;
     const ds = dataSaver;
+    const tier = maxTier;
     // Back online: a cover that could not load offline is asked again.
     void netDown();
     const t = untrack(() => track);
@@ -216,6 +221,14 @@
       phase = "ready";
       return;
     }
+    if (!ds && tier === "low" && (seenMed || seenLow || (sameTrack && untrack(() => lowUrl !== null || medUrl !== null)))) {
+      phase = "ready";
+      return;
+    }
+    if (!ds && tier === "med" && b0Medium() && (seenMed || (sameTrack && untrack(() => medUrl !== null)))) {
+      phase = "ready";
+      return;
+    }
 
     let alive = true;
     const ac = new AbortController();
@@ -224,6 +237,9 @@
     let medImg: HTMLImageElement | null = null;
     let highImg: HTMLImageElement | null = null;
     const b = backend();
+    // What this size still needs from the network.
+    const wantMed = !ds && tier !== "low" && Boolean(b.coverMedium);
+    const wantHigh = !ds && (tier === "high" || (tier === "med" && !b.coverMedium));
 
     const promote = (tier: "med" | "high", u: string, onFail?: () => void) => {
       if (!alive || ds) return;
@@ -265,8 +281,8 @@
       const startNetwork = (hasLocalLow: boolean, hasLocalMed: boolean) => {
         if (!alive) return;
         let lowDone = hasLocalLow;
-        let medDone = ds || hasLocalMed || !b.coverMedium;
-        let highDone = ds;
+        let medDone = !wantMed || hasLocalMed;
+        let highDone = !wantHigh;
         let anyFound = hasLocalLow || hasLocalMed;
         const finishCheck = () => {
           if (!alive || !lowDone || !medDone || !highDone || anyFound) return;
@@ -292,7 +308,7 @@
           });
         }
 
-        if (!ds && !hasLocalMed && b.coverMedium) {
+        if (wantMed && !hasLocalMed) {
           void fetchMed().then((u) => {
             if (!alive) return;
             medDone = true;
@@ -317,7 +333,7 @@
           });
         }
 
-        if (!ds) {
+        if (wantHigh) {
           void fetchHigh().then((u) => {
             if (!alive) return;
             highDone = true;
@@ -358,13 +374,14 @@
             medUrl = pair.medium;
             rememberIn(knownMed, sig, pair.medium);
             if (pair.low) { lowUrl = pair.low; rememberIn(knownLow, sig, pair.low); }
+            if (!wantHigh) return;
             startNetwork(true, true);
             return;
           }
           if (pair.low) {
             lowUrl = pair.low;
             rememberIn(knownLow, sig, pair.low);
-            if (ds) return;
+            if (!wantMed && !wantHigh) return;
             startNetwork(true, false);
             return;
           }
@@ -387,6 +404,36 @@
     };
   });
 
+  function b0Medium() {
+    return Boolean(backend().coverMedium);
+  }
+
+  // A sharper tier replaces the shown one: the old picture stays below while
+  // the new one fades in out of a blur, so the cover sharpens instead of jumping.
+  let under = $state<string | null>(null);
+  let swap = $state(0);
+  let prevSrc: string | null = null;
+  let prevKey = "";
+  let underTimer: ReturnType<typeof setTimeout> | undefined;
+  $effect(() => {
+    const src = renderSrc;
+    const k = key;
+    untrack(() => {
+      if (src && prevSrc && src !== prevSrc && k === prevKey && displayPhase === "ready" && !unveiling && !fx.still && !fx.reduce) {
+        under = prevSrc;
+        swap++;
+        clearTimeout(underTimer);
+        underTimer = setTimeout(() => { under = null; }, 520);
+      } else if (k !== prevKey) {
+        clearTimeout(underTimer);
+        under = null;
+      }
+      prevSrc = src;
+      prevKey = k;
+    });
+  });
+  $effect(() => () => clearTimeout(underTimer));
+
   let veilTimer: ReturnType<typeof setTimeout> | undefined;
   function onImgLoad() {
     // A known cover or an in-place low->high upgrade was already visible: no shimmer, no fade.
@@ -396,7 +443,7 @@
     clearTimeout(veilTimer);
     if (!fx.still && !fx.reduce) {
       unveiling = true;
-      veilTimer = setTimeout(() => { unveiling = false; }, 300);
+      veilTimer = setTimeout(() => { unveiling = false; }, 480);
     } else {
       unveiling = false;
     }
@@ -433,14 +480,19 @@
   }
 </script>
 
-<div class="cv" bind:this={box} style:width="{size}px" style:height="{size}px" style:border-radius={round ? `${r}px` : cornerPx(r)}>
+<div class="cv" bind:this={box} style:width="{size}px" style:height="{size}px" style:border-radius={round ? `${r}px` : cornerPx(r)} style:--cv-blur="{Math.round(Math.min(14, Math.max(3, size * 0.08)))}px">
   {#if (displayPhase === "loading" && !timedOut) || showUnveil || (asciiMode && displayUrl && !renderSrc)}
     <Skeleton w={size} h={size} radius={r} id={key} />
   {:else if displayPhase === "none" || (displayPhase === "loading" && timedOut)}
     <div class="ph"><Icon name="music-2" size={Math.min(64, Math.max(14, size * 0.36))} color="var(--faint)" /></div>
   {/if}
+  {#if under && renderSrc && displayPhase === "ready"}
+    <img src={under} alt="" draggable="false" decoding="sync" />
+  {/if}
   {#if renderSrc && displayPhase !== "none"}
-    <img src={renderSrc} alt="" draggable="false" decoding={knownUrl ? "sync" : "async"} class:hidden={displayPhase !== "ready"} class:reveal={displayPhase === "ready" && !fx.still && !fx.reduce && showUnveil} onload={onImgLoad} onerror={onImgError} />
+    {#key swap}
+      <img src={renderSrc} alt="" draggable="false" decoding={knownUrl ? "sync" : "async"} class:hidden={displayPhase !== "ready"} class:reveal={displayPhase === "ready" && !fx.still && !fx.reduce && showUnveil} class:sharpen={swap > 0 && under !== null} onload={onImgLoad} onerror={onImgError} />
+    {/key}
   {/if}
 </div>
 
@@ -448,7 +500,18 @@
   .cv { position: relative; flex: none; overflow: hidden; background: var(--card); }
   img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
   img.hidden { opacity: 0; }
-  img.reveal { animation: cv-in .26s cubic-bezier(.22, 1, .36, 1) both; }
-  @keyframes cv-in { from { opacity: 0; } to { opacity: 1; } }
+  /* Loaded: comes out of a blur instead of popping in. */
+  img.reveal { animation: cv-in .46s cubic-bezier(.22, 1, .36, 1) both; }
+  @keyframes cv-in {
+    from { opacity: 0; filter: blur(var(--cv-blur)); transform: scale(1.06); }
+    60% { opacity: 1; }
+    to { opacity: 1; filter: blur(0); transform: none; }
+  }
+  /* Sharper tier over the old one: a short un-blur, no jump. */
+  img.sharpen { animation: cv-sharpen .5s cubic-bezier(.22, 1, .36, 1) both; }
+  @keyframes cv-sharpen {
+    from { opacity: 0; filter: blur(calc(var(--cv-blur) * .6)); }
+    to { opacity: 1; filter: blur(0); }
+  }
   .ph { width: 100%; height: 100%; display: grid; place-items: center; }
 </style>

@@ -417,7 +417,7 @@ if (checkOnly) {
   ]) {
     const actual = existsSync(url) ? normalize(readFileSync(url, "utf8")) : null;
     if (actual !== normalize(expected)) {
-      console.error(`Out of date: ${label} — run \`node scripts/generate-errors.mjs\``);
+      console.error(`Out of date: ${label}, run \`node scripts/generate-errors.mjs\``);
       failed = true;
     }
   }

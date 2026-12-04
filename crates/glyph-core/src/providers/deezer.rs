@@ -70,6 +70,23 @@ pub(crate) struct DList {
 
 const EMPTY_DEEZER_HASH: &str = "d41d8cd98f00b204e9800998ecf8427e";
 
+/// Deezer keeps a normal-looking picture hash for many artists without a
+/// photo; its CDN then redirects to the blank picture (grey person icon).
+/// Load the tiny 56x56 variant and see where it lands. Errors count as
+/// "not blank" so a network hiccup never drops a real photo.
+pub(crate) async fn picture_is_blank(http: &reqwest::Client, url: &str) -> bool {
+    let Some((_, rest)) = url.split_once("/images/artist/") else { return false };
+    let hash = rest.split('/').next().unwrap_or("");
+    if hash.is_empty() || hash.eq_ignore_ascii_case(EMPTY_DEEZER_HASH) {
+        return true;
+    }
+    let small = format!("https://cdn-images.dzcdn.net/images/artist/{hash}/56x56-000000-80-0-0.jpg");
+    match http.head(&small).timeout(std::time::Duration::from_secs(4)).send().await {
+        Ok(r) => crate::cover::is_deezer_blank_placeholder(r.url().as_str()),
+        Err(_) => false,
+    }
+}
+
 fn is_valid_deezer_cover(url: &str) -> bool {
     let trimmed = url.trim();
     if trimmed.is_empty() {
@@ -239,6 +256,9 @@ impl Deezer {
         let Some((_, id, url)) = best else { return Ok(None) };
         if url.contains("/images/artist/") {
             let Some(pic_hash) = dz_hash(&url) else { return Ok(None) };
+            if picture_is_blank(&self.http, &url).await {
+                return Ok(None);
+            }
             if let Ok(top) = self.get(&format!("{API}/artist/{id}/top"), &[("limit", "10")]).await {
                 let is_cover = top["data"].as_array().into_iter().flatten().any(|tr| {
                     tr["md5_image"].as_str().is_some_and(|h| h.eq_ignore_ascii_case(pic_hash))
@@ -254,9 +274,11 @@ impl Deezer {
         Ok(Some(url))
     }
 
-    /// Last-resort non-blank Deezer picture or top track cover for an artist
-    /// when every real portrait source returned nothing.
-    pub async fn artist_cover_fallback(&self, name: &str) -> Result<Option<String>> {
+    /// Last-resort non-blank Deezer pictures for an artist when every real
+    /// portrait source returned nothing: the artist picture first, then top
+    /// track covers. A picture can still turn out blank on download (the CDN
+    /// redirects it to the placeholder), so callers try them in order.
+    pub async fn artist_cover_candidates(&self, name: &str) -> Result<Vec<String>> {
         fn dz_non_blank(url: &str) -> bool {
             if let Some((_, rest)) = url.split_once("/images/artist/").or_else(|| url.split_once("/images/cover/")) {
                 let Some(h) = rest.split('/').next() else { return false };
@@ -269,12 +291,13 @@ impl Deezer {
         let best = v["data"].as_array().into_iter().flatten()
             .filter(|a| a["name"].as_str().is_some_and(|n| crate::dedupe::normalize_artist(n) == want))
             .max_by_key(|a| a["nb_fan"].as_u64().unwrap_or(0));
-        let Some(artist) = best else { return Ok(None) };
+        let Some(artist) = best else { return Ok(Vec::new()) };
+        let mut out: Vec<String> = Vec::new();
         if let Some(u) = ["picture_xl", "picture_big", "picture_medium", "picture"]
             .into_iter()
             .find_map(|key| artist[key].as_str().filter(|u| dz_non_blank(u)))
         {
-            return Ok(Some(u.to_string()));
+            out.push(u.to_string());
         }
         let id = artist["id"].as_u64().map(|n| n.to_string()).or_else(|| artist["id"].as_str().map(str::to_string));
         if let Some(id) = id {
@@ -284,12 +307,17 @@ impl Deezer {
                         .into_iter()
                         .find_map(|key| tr["album"][key].as_str().filter(|u| dz_non_blank(u)))
                     {
-                        return Ok(Some(u.to_string()));
+                        if !out.iter().any(|o| o == u) {
+                            out.push(u.to_string());
+                        }
+                    }
+                    if out.len() >= 3 {
+                        break;
                     }
                 }
             }
         }
-        Ok(None)
+        Ok(out)
     }
 
     /// Every release of an artist (the whole discography, not only what a

@@ -13,11 +13,16 @@
   import { t, tf } from "../i18n.svelte";
   import { admin } from "../admin/admin.svelte";
   import { gstatus, statusMark } from "../glyph-status.svelte";
+  import { anyLocal, playMode } from "../play-mode.svelte";
   import { phone, drag, sheetIn, sheetOut, shouldClose } from "./cstate.svelte";
   let sx = $state(0);
   $effect(() => admin.onResume(app.account?.handle, app.backendState.kind === "ready"));
   const close = () => (phone.drawerOpen = false);
   const mark = $derived(statusMark());
+  // Something runs on this device (local mode, or a mix): a row at the
+  // bottom that opens Settings > Playback to switch.
+  const local = $derived(!onWeb() && anyLocal());
+  const localKey = $derived(playMode() === "device" ? "mode.local.title" : "mode.mixed.title");
   function go(f: () => void) { close(); f(); }
   const rows = $derived([
     { icon: "sparkles", label: t("taste.title"), run: () => app.navigate("taste") },
@@ -52,13 +57,22 @@
           <span class="trunc">{r.label}</span>
         </button>
       {/each}
-      {#if (mark && gstatus.data) || app.update}<span class="sp"></span>{/if}
+      {#if (mark && gstatus.data) || local || app.update}<span class="sp"></span>{/if}
       {#if mark && gstatus.data}
-        <button class="upd gsr" class:solo={!app.update} onclick={() => go(() => { app.settingsDirect = "status"; app.openSettings("status"); })}>
+        <button class="upd gsr" class:solo={!app.update && !local} onclick={() => go(() => { app.settingsDirect = "status"; app.openSettings("status"); })}>
           <span class="ui gsi {mark}"><Icon name={mark === "info" ? "info" : "circle-alert"} size={18} color="#000" /></span>
           <span class="pt">
             <span class="ut trunc">{t(`gstatus.overall.${gstatus.data.overall}`)}</span>
             <span class="s gsm">{gstatus.data.message?.text ?? t("gstatus.tap")}</span>
+          </span>
+        </button>
+      {/if}
+      {#if local}
+        <button class="upd gsr" class:solo={!app.update} onclick={() => go(() => { app.settingsDirect = "playback"; app.openSettings("playback"); })}>
+          <span class="ui lmi"><Icon name="monitor" size={18} color="#000" /></span>
+          <span class="pt">
+            <span class="ut trunc">{t(localKey)}</span>
+            <span class="s">{t("mode.local.tap")}</span>
           </span>
         </button>
       {/if}
@@ -93,6 +107,7 @@
   .gsi.down { background: var(--danger); }
   .gsi.issue { background: var(--warn); }
   .gsi.info { background: var(--accent); }
+  .ui.lmi { background: hsl(212 95% 62%); }
   .gsm { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
   .ui { flex: none; width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; background: var(--accent); }
   .ut { font-size: calc(15px * var(--k)); font-weight: 600; color: #fff; }

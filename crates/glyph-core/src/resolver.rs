@@ -284,7 +284,7 @@ impl Resolver {
     ///
     /// A batch contains new tracks and, for songs that were already sent by an
     /// earlier provider, the *updated* merged track (same `source`+`id` as before,
-    /// now with more `external_ids`) — the UI replaces by `(source, id)`.
+    /// now with more `external_ids`), the UI replaces by `(source, id)`.
     pub fn search_stream(self: &Arc<Self>, query: &str, page: usize) -> mpsc::UnboundedReceiver<SearchEvent> {
         let (tx, rx) = mpsc::unbounded_channel();
         let this = self.clone();
@@ -417,6 +417,14 @@ impl Resolver {
     pub fn cached_at(&self, track: &Track, provider: ProviderId) -> Option<(Track, f32)> {
         let (_, m) = self.cache.get(&mapping_keys(track))?;
         (m.provider == provider).then_some((m.track, m.confidence))
+    }
+
+    /// [`Self::cached_at`], but an automatic match older than `max_age_s` does
+    /// not count (a pick by the user always does).
+    pub fn cached_fresh_at(&self, track: &Track, provider: ProviderId, max_age_s: u64) -> Option<(Track, f32)> {
+        let (_, m) = self.cache.get(&mapping_keys(track))?;
+        let fresh = m.pinned || paths::now_unix().saturating_sub(m.ts) <= max_age_s;
+        (m.provider == provider && fresh).then_some((m.track, m.confidence))
     }
 
     /// True if `p` can play full songs on its own (not metadata- or preview-only).

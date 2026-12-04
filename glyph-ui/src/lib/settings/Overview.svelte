@@ -19,6 +19,7 @@
   import { eqPresetLabel } from "./eq";
   import { adv } from "./advanced.svelte";
   import { isMobile } from "./util";
+  import { playMode, setPlayMode } from "../play-mode.svelte";
 
   let {}: { sub?: number } = $props();
 
@@ -68,30 +69,15 @@
   ]);
 
   const embed = $derived(web ? pv.enabled.includes("youtube") : (pv.enabled.includes("youtube") || pv.enabled.includes("soundcloud")));
-  const serverCollab = $derived(app.config.taste?.server_collab !== false);
-  const routeMode = $derived<"server" | "device" | "custom">(
-    !pv.local_search && pv.youtube_mode === "server" && serverCollab
-      ? "server"
-      : pv.local_search && pv.youtube_mode !== "server" && !serverCollab
-        ? "device"
-        : "custom",
-  );
+  const routeMode = $derived(playMode());
   const routeOptions = $derived([
     { value: "server", label: t("sp.playback.mode.server") },
     { value: "device", label: t("sp.playback.mode.device") },
+    // A mix set under Advanced shows as its own picked choice, never as nothing picked.
+    ...(routeMode === "custom" ? [{ value: "custom", label: t("mode.mixed") }] : []),
   ]);
   function setRouteMode(next: string) {
-    const useServer = next === "server";
-    app.setConfig((c) => {
-      c.providers.local_search = !useServer;
-      c.providers.youtube_mode = useServer ? "server" : "local";
-      c.taste = {
-        ...c.taste,
-        enabled: c.taste?.enabled ?? true,
-        server_collab: useServer,
-        metadata_enrichment: c.taste?.metadata_enrichment ?? true,
-      };
-    });
+    if (next === "server" || next === "device") setPlayMode(next);
   }
   function toggleEmbed(on: boolean) {
     app.setConfig((c) => {

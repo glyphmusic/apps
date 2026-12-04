@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.15.3 - 2026-12-04
+
+### Added
+
+- **New Glyph mark and mix covers**: the note drawn in ASCII dots is now the Glyph mark in the titlebar, and each mix has its own cover (a dot field in the mix colour with "mix 1") on Home, on the mix page and in search.
+- **Better profiles**: you can follow people, and a profile shows followers, following and since when someone is on Glyph. Badges sit next to the name (Glyph team, plugin maker, supporter, early user). A "Listening now" card shows the song someone plays right now (only when they show recently played songs). Top artists show as numbered chips with pictures. Top songs and recently played show 6 songs first, with "Show more" and "Show less" like on artist pages. You can add links (Discord, website, GitHub, X, Instagram), which show as buttons on your profile, and pick a profile colour for the top of your profile. Cards like "Listening now", top songs and top artists get a soft colour from their pictures in the background. Needs server 0.13.3.
+
+- **Shared links look like your playlist**: when you share a Glyph link, the preview in Discord, WhatsApp and other apps now shows your playlist's own picture (if it has one) in big, and the colour of the theme you picked instead of always pink. Needs server 0.13.3.
+
+### Fixed
+
+- **Slow covers**: small covers in lists only load the small picture, and the medium and big picture of a song are no longer downloaded twice, so the big Now Playing cover no longer waits seconds behind the list. With server 0.13.3 a cover is one request: the server makes all sizes once and sends the right one from its cache (older servers keep the old way).
+
+- **Songs start faster**: when playing through the Glyph server, the next 5 songs in the queue are now prepared ahead of time (source found, first seconds loaded), so next and clicks in the queue play at once. Downloaded songs are skipped, and nothing is loaded ahead under Data Saver.
+- **Right version on every device**: a version picked with "Not the right one" is saved with your account and used on all your devices. Only a song you had downloaded is downloaded again in the new version; otherwise the button just says "Use this version" and nothing is downloaded.
+- **Faster server dashboard**: each part of the dashboard shows as soon as it arrives instead of waiting for the slowest one.
+
+### Changed
+
+- **Local mode is visible**: when search, YouTube playback or recommendations run on this device, a blue monitor mark sits next to the profile picture. Tapping it, or the status dot, says what runs where, or what of Glyph is down.
+- **Softer pictures**: covers and artist pictures come out of a soft blur when they load and sharpen smoothly when the better version arrives, instead of popping in.
+
 ## 0.15.2 - 2026-12-02
 
 ### Added

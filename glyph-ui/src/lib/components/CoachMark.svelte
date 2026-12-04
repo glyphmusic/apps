@@ -31,6 +31,9 @@
 
   let step = $state<number | null>(null);
   let ready = $state(false);
+  // Slide the card only when the step changes, not while following a scroll.
+  let anim = $state(false);
+  let animTimer = 0;
   let cardEl: HTMLDivElement | undefined = $state();
   let pos = $state<{ left: number; top: number; arrowOffset: number; placement: "bottom" | "top" | "right" }>({
     left: 20,
@@ -84,11 +87,15 @@
     const pad = 4;
     const cs = getComputedStyle(el);
     const br = parseFloat(cs.borderTopLeftRadius) || 10;
+    // Keep the cutout on screen: a target that is partly scrolled away only
+    // lights up its visible part.
+    const sl = Math.max(2, r.left - pad), st = Math.max(2, r.top - pad);
+    const sr = Math.min(window.innerWidth - 2, r.right + pad), sb = Math.min(window.innerHeight - 2, r.bottom + pad);
     spot = {
-      left: Math.max(2, r.left - pad),
-      top: Math.max(2, r.top - pad),
-      width: r.width + pad * 2,
-      height: r.height + pad * 2,
+      left: sl,
+      top: st,
+      width: Math.max(0, sr - sl),
+      height: Math.max(0, sb - st),
       radius: Math.min(18, br + 3),
     };
     const cardW = Math.min(308, window.innerWidth - 32);
@@ -111,9 +118,25 @@
     pos = { left, top, arrowOffset, placement };
   }
 
+  // Bring a target that sits off screen into view; the follow loop below
+  // moves the card and cutout along while it scrolls.
+  function reveal(idx: number) {
+    const s = steps[idx];
+    const el = s ? document.querySelector<HTMLElement>(s.selector) : null;
+    if (!el) return;
+    const r = el.getBoundingClientRect();
+    if (r.top < 0 || r.bottom > window.innerHeight) {
+      el.scrollIntoView({ block: r.height > window.innerHeight * 0.6 ? "start" : "center", inline: "nearest", behavior: "smooth" });
+    }
+  }
+
   function goTo(idx: number) {
     if (!isValid(idx)) return;
+    anim = true;
+    clearTimeout(animTimer);
+    animTimer = window.setTimeout(() => { anim = false; }, 360);
     step = idx;
+    reveal(idx);
     measure(idx);
     void tick().then(() => { if (step === idx) measure(idx); });
   }
@@ -138,6 +161,7 @@
     const first = findNextValid(0);
     if (first !== null) {
       step = first;
+      reveal(first);
       measure(first);
       void tick().then(() => {
         if (step === first) {
@@ -169,16 +193,31 @@
     window.addEventListener("keydown", onKey);
     return () => {
       clearTimeout(timer);
+      clearTimeout(animTimer);
       window.removeEventListener("resize", onResize);
       window.removeEventListener("keydown", onKey);
     };
   });
 
+  // Follow the target every frame while a step shows: it can scroll, slide in
+  // with a sheet or change size, and the card must stay on it.
   $effect(() => {
-    if (!paused && step !== null) {
-      const s = step;
-      void tick().then(() => { if (step === s && !paused) measure(s); });
-    }
+    if (paused || step === null) return;
+    const s = step;
+    let raf = 0;
+    let last = "";
+    const loop = () => {
+      const sel = steps[s]?.selector;
+      const el = sel ? document.querySelector<HTMLElement>(sel) : null;
+      if (el) {
+        const r = el.getBoundingClientRect();
+        const key = `${Math.round(r.left)},${Math.round(r.top)},${Math.round(r.width)},${Math.round(r.height)},${window.innerWidth},${window.innerHeight},${cardEl?.offsetHeight ?? 0}`;
+        if (key !== last) { last = key; measure(s); }
+      }
+      raf = requestAnimationFrame(loop);
+    };
+    raf = requestAnimationFrame(loop);
+    return () => cancelAnimationFrame(raf);
   });
 
   const cur = $derived(step !== null && !paused ? steps[step] : null);
@@ -190,6 +229,7 @@
   <div
     class="gd-spot"
     class:ready
+    class:anim
     aria-hidden="true"
     style:left="{spot.left}px"
     style:top="{spot.top}px"
@@ -201,6 +241,7 @@
   <div
     class="gd ink-light"
     class:ready
+    class:anim
     bind:this={cardEl}
     role="dialog"
     aria-live="polite"
@@ -211,6 +252,7 @@
     <svg
       class="arrow"
       class:ready
+    class:anim
       class:bottom={pos.placement === "top"}
       class:left-side={pos.placement === "right"}
       style:left={pos.placement === "right" ? undefined : `${pos.arrowOffset}px`}
@@ -265,7 +307,7 @@
     pointer-events: none;
     box-shadow: 0 0 0 9999px rgba(0, 0, 0, .52);
   }
-  .gd-spot.ready {
+  .gd-spot.ready.anim {
     transition: left .32s var(--ease), top .32s var(--ease), width .32s var(--ease), height .32s var(--ease), border-radius .32s var(--ease);
   }
   .gd {
@@ -281,7 +323,7 @@
     flex-direction: column;
     gap: 8px;
   }
-  .gd.ready {
+  .gd.ready.anim {
     transition: left .32s var(--ease), top .32s var(--ease);
   }
   .arrow {
@@ -292,7 +334,7 @@
     overflow: visible;
     pointer-events: none;
   }
-  .arrow.ready {
+  .arrow.ready.anim {
     transition: left .32s var(--ease), top .32s var(--ease), transform .24s var(--ease);
   }
   .arrow.bottom {

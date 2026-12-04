@@ -344,7 +344,7 @@ impl Queue {
 
     /// Advance (auto-next or user). Honors repeat; `None` = queue finished
     /// (UI may then start radio). With `RepeatMode::One` this replays the
-    /// current track — use [`Queue::skip_next`] for the user's "next" button.
+    /// current track, use [`Queue::skip_next`] for the user's "next" button.
     pub fn next(&mut self) -> Option<&Track> {
         if self.repeat == RepeatMode::One && self.current().is_some() {
             return self.current();

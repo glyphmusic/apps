@@ -68,10 +68,7 @@ pub async fn dispatch(core: &Arc<Core>, cmd: &str, args: Value) -> Result<Value,
         "profile" => res(account::profile(core, req(&args, "handle")?).await),
         "profile_image" => res(account::profile_image(core, req(&args, "handle")?, req(&args, "sha")?).await),
         "profile_playlist" => res(account::profile_playlist(core, req(&args, "handle")?, req(&args, "id")?).await),
-        "profile_follow" => {
-            account::profile_follow(req(&args, "handle")?, req(&args, "on")?);
-            Ok(Value::Null)
-        }
+        "profile_follow" => res(account::profile_follow(core, req(&args, "handle")?, req(&args, "on")?).await),
         "profile_settings" => res(account::profile_settings(core).await),
         "profile_update" => res(account::profile_update(
             core,
@@ -80,6 +77,8 @@ pub async fn dispatch(core: &Arc<Core>, cmd: &str, args: Value) -> Result<Value,
             opt(&args, "show_top")?,
             opt(&args, "playlists")?,
             opt(&args, "sections")?,
+            opt(&args, "links")?,
+            opt(&args, "color")?,
         )
         .await),
         "profile_reorder_playlist" => res(account::profile_reorder_playlist(

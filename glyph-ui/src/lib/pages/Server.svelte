@@ -13,6 +13,7 @@
   import Button from "../components/Button.svelte";
   import IconButton from "../components/IconButton.svelte";
   import Icon from "../components/Icon.svelte";
+  import Chip from "../components/Chip.svelte";
   import EmptyState from "../components/EmptyState.svelte";
   import ErrorCard from "../components/ErrorCard.svelte";
   import SectionTitle from "../components/SectionTitle.svelte";
@@ -67,32 +68,28 @@
   async function load() {
     loading = true;
     error = null;
+    // Each part shows as soon as it is there; the page no longer waits for
+    // the slowest call (GitHub releases, table counts) before showing anything.
+    const parts = [
+      adminCall<{ days: DayStats[] }>("GET", "history").then((h) => { days = h.days ?? []; }, () => { days = []; }),
+      adminCall<{ accounts: AdminAccountRow[]; total: number }>("GET", "accounts?limit=500").then((a) => {
+        people = a.accounts ?? [];
+        total = a.total ?? people.length;
+      }, () => { people = []; total = 0; }),
+      adminCall<Limits>("GET", "limits").then((l) => { limits = l; draft = l ? { ...l } : null; }, () => { limits = null; draft = null; }),
+      adminCall<{ bans: Ban[] }>("GET", "bans").then((b) => { bans = b.bans ?? []; }, () => { bans = []; }),
+      adminCall<{ blocks: ActiveBlock[] }>("GET", "blocks").then((bl) => { blocks = bl.blocks ?? []; }, () => { blocks = []; }),
+      adminCall<{ jams: AdminJam[]; total: number }>("GET", "jams").then((jm) => { jams = jm.jams ?? []; }, () => { jams = []; }),
+      adminCall<{ releases: AppRelease[] }>("GET", "app-releases").then((r) => { releases = r.releases ?? []; }, () => { releases = []; }),
+    ];
     try {
-      const [s, h, a, l, b, bl, jm, r] = await Promise.all([
-        adminCall<ServerStats>("GET", "stats"),
-        adminCall<{ days: DayStats[] }>("GET", "history").catch(() => ({ days: [] })),
-        adminCall<{ accounts: AdminAccountRow[]; total: number }>("GET", "accounts?limit=500").catch(() => ({ accounts: [], total: 0 })),
-        adminCall<Limits>("GET", "limits").catch(() => null),
-        adminCall<{ bans: Ban[] }>("GET", "bans").catch(() => ({ bans: [] })),
-        adminCall<{ blocks: ActiveBlock[] }>("GET", "blocks").catch(() => ({ blocks: [] })),
-        adminCall<{ jams: AdminJam[]; total: number }>("GET", "jams").catch(() => ({ jams: [], total: 0 })),
-        adminCall<{ releases: AppRelease[] }>("GET", "app-releases").catch(() => ({ releases: [] })),
-      ]);
-      stats = s;
-      days = h.days ?? [];
-      people = a.accounts ?? [];
-      total = a.total ?? people.length;
-      limits = l;
-      draft = l ? { ...l } : null;
-      bans = b.bans ?? [];
-      blocks = bl.blocks ?? [];
-      jams = jm.jams ?? [];
-      releases = r.releases ?? [];
+      stats = await adminCall<ServerStats>("GET", "stats");
     } catch (e) {
       error = String((e as Error).message ?? e);
     } finally {
       loading = false;
     }
+    await Promise.all(parts);
   }
   $effect(() => admin.check(app.account?.handle, app.backendState.kind === "ready"));
   // `admin.reload` is bumped by the refresh button (also the phone's top bar).
@@ -289,6 +286,13 @@
     }
     return [...rows.values()];
   });
+  const GIVEN_BADGES = ["team", "plugin", "supporter"] as const;
+  async function toggleBadge(p: AdminAccountRow, b: string) {
+    const cur = detail?.badges ?? [];
+    const next = cur.includes(b) ? cur.filter((x) => x !== b) : [...cur, b];
+    const a = await act(() => adminCall<AdminAccount>("POST", `accounts/${encodeURIComponent(p.handle)}/badges`, { badges: next }));
+    if (a) updateRow(a);
+  }
   async function setDevices(p: AdminAccountRow, n: number | null) {
     const a = await act(() => adminCall<AdminAccount>("PUT", `accounts/${encodeURIComponent(p.handle)}`, { device_limit: n }));
     if (a) updateRow(a);
@@ -453,6 +457,12 @@
             <span class="lv mono">{detail.device_limit}</span>
             <IconButton name="plus" label={t("admin.people.more")} disabled={busy || detail.device_limit >= 100} onclick={() => setDevices(p, detail!.device_limit + 1)} />
             {#if detail.device_limit_set != null}<Button kind="text" onclick={() => setDevices(p, null)} disabled={busy}>{t("admin.people.default")}</Button>{/if}
+          </div>
+          <div class="lim">
+            <span class="ll">{t("admin.people.badges")}</span>
+            {#each GIVEN_BADGES as b (b)}
+              <Chip on={(detail.badges ?? []).includes(b)} onclick={() => { if (!busy) void toggleBadge(p, b); }}>{t(`profile.badge.${b}`)}</Chip>
+            {/each}
           </div>
           <div class="acts">
             <Button icon="log-out" onclick={() => signOut(p)} disabled={busy || !detail.devices.length}>{t("admin.signout.ok")}</Button>

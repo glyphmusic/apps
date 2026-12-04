@@ -15,6 +15,7 @@
   // shows its own copy note too): no toast on top.
   import { fade } from "svelte/transition";
   import Cover from "../components/Cover.svelte";
+  import Logo from "../brand/Logo.svelte";
   import ListCover from "../components/ListCover.svelte";
   import SongTitle from "../components/SongTitle.svelte";
   import Icon from "../components/Icon.svelte";
@@ -166,7 +167,7 @@
           {/each}
         </div>
       {/if}
-      <span class="mark mono">glyph</span>
+      <span class="mark"><Logo size={13} /></span>
     </div>
 
     <div class="dots">
@@ -210,11 +211,12 @@
   .row { display: flex; align-items: center; gap: 10px; }
   .rt { flex: 1; min-width: 0; display: flex; flex-direction: column; font-size: calc(13.5px * var(--k)); }
   .ra { font-size: calc(12px * var(--k)); color: rgba(255, 255, 255, .62); }
-  .mark { align-self: flex-start; font-size: calc(13px * var(--k)); font-weight: 700; color: #fff; opacity: .9; }
+  .mark { align-self: flex-start; display: inline-flex; opacity: .95; }
+  .mark :global(.lk) { color: #fff; }
   .card { transition: background-color .25s ease-out, color .25s ease-out; }
   .card.light { color: #111; }
   .card.light .meta span, .card.light .ra { color: rgba(0, 0, 0, .62); }
-  .card.light .mark { color: #111; }
+  .card.light .mark :global(.lk) { color: #111; }
 
   .dots { flex: none; align-self: stretch; margin-top: 14px; padding: 0 16px; display: flex; gap: 10px; overflow-x: auto; scrollbar-width: none; touch-action: pan-x; }
   /* Centred while they fit, scrollable from the first dot once they do not. */

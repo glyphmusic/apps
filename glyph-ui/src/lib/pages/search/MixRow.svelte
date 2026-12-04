@@ -1,11 +1,11 @@
 <script lang="ts">
   // A mix made for the user in the search results (Daily Mix, "Hip-Hop
   // Mix"): row like the album rows (gap 14, px 10, py 6, radius 8), 44 px
-  // 2x2 mosaic of the mix's songs on its hue, title, "Made for you" as the
+  // brand mix cover (lib/brand/MixCover), title, "Made for you" as the
   // creator line, "Mix" chip. Click opens the mix; play button starts it.
-  import Cover from "../../components/Cover.svelte";
   import Chip from "../../components/Chip.svelte";
   import Icon from "../../components/Icon.svelte";
+  import MixCover from "../../brand/MixCover.svelte";
   import Decode from "../../components/Decode.svelte";
   import { app } from "../../state.svelte";
   import { t } from "../../i18n.svelte";
@@ -13,22 +13,6 @@
 
   let { mix }: { mix: DailyMix } = $props();
 
-  const tiles = $derived.by(() => {
-    const out: typeof mix.tracks = [];
-    const seen = new Set<string>();
-    for (const tr of mix.tracks) {
-      const key = tr.cover_url || `${tr.artist}|${tr.album}`;
-      if (seen.has(key)) continue;
-      seen.add(key);
-      out.push(tr);
-      if (out.length === 4) return out;
-    }
-    for (const tr of mix.tracks) {
-      if (out.length === 4) break;
-      if (!out.includes(tr)) out.push(tr);
-    }
-    return out;
-  });
   const by = $derived(t("search.mix.by"));
 
   function open() {
@@ -40,6 +24,7 @@
       tags: mix.tags,
       by,
       accentHue: mix.accent_hue,
+      mix: { id: mix.id, label: `mix ${/(\d+)\s*$/.exec(mix.title)?.[1] ?? 1}` },
       canSavePlaylist: true,
     });
   }
@@ -52,17 +37,7 @@
 
 <div class="mrow" onclick={open} onkeydown={(e) => e.key === "Enter" && open()} role="button" tabindex="-1">
   <div class="art" style:--hue={mix.accent_hue}>
-    {#if tiles.length >= 4}
-      <div class="mosaic">
-        {#each tiles as tr, i (`${tr.id}-${i}`)}
-          <Cover track={tr} size={22} radius={0} />
-        {/each}
-      </div>
-    {:else if tiles.length}
-      <Cover track={tiles[0]} size={44} radius={6} />
-    {:else}
-      <Icon name="sparkles" size={20} color="rgba(255,255,255,.6)" />
-    {/if}
+    <MixCover size={44} hue={mix.accent_hue} id={mix.id} radius={6} />
   </div>
   <div class="gt">
     <div class="g1 trunc"><Decode text={mix.title} key="search:mix:{mix.id}" /></div>
@@ -80,7 +55,6 @@
   .mrow:active:not(:has(.pl:active)) { background: rgba(255, 255, 255, .08); transition-duration: .08s; }
   :global(html.compact) .mrow { padding: 6px 4px; }
   .art { flex: none; width: 44px; height: 44px; border-radius: 6px; overflow: hidden; display: grid; place-items: center; background: hsl(var(--hue, 328) 28% 16%); }
-  .mosaic { width: 44px; height: 44px; display: grid; grid-template-columns: 22px 22px; grid-template-rows: 22px 22px; }
   .gt { flex: 1; min-width: 0; display: flex; flex-direction: column; }
   .g1 { font-size: var(--md); }
   .g2 { font-size: var(--sm); color: var(--dim); }

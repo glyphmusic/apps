@@ -8,7 +8,7 @@
 // Profile (ui/profile.rs)
 //   profile            { handle }                     -> Profile & { private?: boolean; recent?: Track[] } ; errors: signed_out, not_found, rate_limited
 //   profile_playlist   { handle, id }                 -> Track[]  (songs of a profile playlist)
-//   profile_follow     { handle, on }                 -> void
+//   profile_follow     { handle, on }                 -> { followers, following, follows }
 //   profile_set_image  { banner: boolean, image: string | null }  -> void  (image = cropped JPEG data URL: 512x512 picture, 1500x500 banner; null removes) ; errors: too_big
 // Statistics (ui/stats.rs; types in lib/pages/stats/types.ts)
 //   stats_summary      { range: "month"|"last_month"|"year"|"all" } -> StatsSummary
@@ -41,6 +41,7 @@
 import type { DemoCtx, DemoHandler } from "../demo";
 import type { Playlist, Profile, Track } from "../types";
 import { ARTISTS, TRACKS, byArtist, demoCover, hash } from "../demo-data";
+import { st as demoSettings } from "./settings";
 import type { StatsRange, StatsRecap, StatsSummary } from "../../pages/stats/types";
 import type { LocalPage } from "../../pages/local/local.svelte";
 import type { DeviceX } from "../../connect";
@@ -52,6 +53,8 @@ const OWN = "demo_user";
 const own: { avatar: string | null; banner: string | null } = { avatar: demoCover("own-avatar"), banner: null };
 const NAMES = ["Rowan Fell", "Ida Marsh", "Teo Lindqvist", "Nora Kade", "Pim Okafor", "Sol Varga"];
 /** Handles that exist in the demo (search finds people by exact handle). */
+/** People the demo user follows. */
+const follows = new Set<string>();
 const KNOWN = new Set([OWN, "demo", "quiet_one", "rowan", "ida_m", "teo", "nora", "pim", "sol_v", "maria", "mailo"]);
 
 function profile(handle: string): Profile & { private?: boolean; recent?: Track[] } {
@@ -69,12 +72,21 @@ function profile(handle: string): Profile & { private?: boolean; recent?: Track[
     avatar: isMe ? own.avatar : n % 4 === 0 ? null : demoCover(`${h}-avatar`),
     banner: isMe ? own.banner : n % 3 === 0 ? null : demoCover(`${h}-banner`),
     bio: n % 2 === 0 ? "Analog synths, late night drives, and old records." : null,
-    followers: n % 900, following: n % 120, playlists,
-    top_artists: ARTISTS.slice(n % 4, (n % 4) + 4),
-    top_tracks: pick(n % 11, 6),
-    is_me: isMe, follows: false,
+    followers: (n % 900) + (follows.has(h) ? 1 : 0), following: n % 120, playlists,
+    created_at: Date.UTC(2026, n % 12, 1 + (n % 27)),
+    badges: [["team", "early"], ["plugin", "early"], ["supporter"], ["early"], []][n % 5],
+    now: n % 2 === 0 ? { track: TRACKS[n % TRACKS.length], at: Date.now() } : null,
+    links: isMe ? demoSettings.profile.links ?? [] : [
+      { kind: "discord", value: h },
+      { kind: "website", value: `https://${h}.example.com` },
+      { kind: "github", value: h },
+    ].slice(0, 1 + (n % 3)),
+    color: isMe ? demoSettings.profile.color ?? null : ["#ff4fa3", "#7c5cff", "#2bb3a3", "#f0a030", null][n % 5],
+    top_artists: n % 2 ? ARTISTS.slice(n % 4, (n % 4) + 5) : [],
+    top_tracks: pick(n % 11, 10),
+    is_me: isMe, follows: follows.has(h),
     private: h === "quiet_one",
-    recent: pick(n % 7 + 2, 8),
+    recent: pick(n % 7 + 2, 12),
     sections: ["playlists", "top", "recent"],
   };
 }
@@ -237,7 +249,13 @@ export const handlers: Record<string, DemoHandler> = {
   artists_meta: () => [],
   profile: (_, a) => profile(String(a.handle).trim().replace(/^@/, "")),
   profile_playlist: (_, a) => profile(String(a.handle)).playlists.find((p) => p.id === a.id)?.tracks ?? [],
-  profile_follow: () => {},
+  profile_follow: (_, a) => {
+    const h = String(a.handle).trim().replace(/^@/, "").toLowerCase();
+    if (a.on) follows.add(h);
+    else follows.delete(h);
+    const p = profile(h);
+    return { followers: p.followers, following: p.following, follows: p.follows };
+  },
   profile_set_image: (_, a) => { if (a.banner) own.banner = a.image; else own.avatar = a.image; },
   stats_summary: (_, a) => summary(a.range as StatsRange),
   stats_recap: (_, a) => recap(String(a.year)),

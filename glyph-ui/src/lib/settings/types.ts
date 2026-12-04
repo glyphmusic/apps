@@ -164,7 +164,14 @@ export interface ProfileSettingsData {
   sections?: ("playlists" | "top" | "recent")[];
   /** Picture URLs (avatar, banner), if any. */
   avatar_url?: string | null; banner_url?: string | null;
+  /** Links to other services, in order. */
+  links?: ProfileLink[];
+  /** Profile colour, `#rrggbb`. */
+  color?: string | null;
 }
+
+/** A link on a profile (`discord`, `website`, `github`, `x`, `instagram`). */
+export interface ProfileLink { kind: string; value: string }
 
 // ---- storage ---------------------------------------------------------
 export interface StorageStats {

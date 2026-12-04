@@ -885,6 +885,20 @@ pub struct ProfileSettings {
     pub avatar: Option<String>,
     #[serde(default)]
     pub banner: Option<String>,
+    /// Links to other services, in order.
+    #[serde(default)]
+    pub links: Vec<ProfileLink>,
+    /// Profile colour, `#rrggbb`.
+    #[serde(default)]
+    pub color: Option<String>,
+}
+
+/// A link on a profile: `kind` is `discord`, `website`, `github`, `x` or
+/// `instagram`; `value` a username, or an `https://` address for `website`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProfileLink {
+    pub kind: String,
+    pub value: String,
 }
 
 /// `PATCH /v1/profile`
@@ -900,6 +914,12 @@ pub struct ProfilePatch {
     pub playlists: Option<Vec<String>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sections: Option<Vec<String>>,
+    /// Replaces all links.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub links: Option<Vec<ProfileLink>>,
+    /// `""` removes the colour.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color: Option<String>,
 }
 
 /// `PUT /v1/profile/recent`: songs played last, newest first (at most 20 kept).
@@ -911,6 +931,29 @@ pub struct ProfileRecent {
 /// `PUT /v1/profile/top`: most played songs, most first (at most 20 kept).
 /// Same body as [`ProfileRecent`].
 pub type ProfileTop = ProfileRecent;
+
+/// `PUT /v1/profile/now`: the song playing now (`None` when playback stops).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ProfileNow {
+    pub track: Option<Track>,
+}
+
+/// The song playing now on a profile.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ProfileNowPlaying {
+    pub track: Track,
+    /// When it was sent (ms).
+    #[serde(default)]
+    pub at: u64,
+}
+
+/// `PUT|DELETE /v1/profiles/{handle}/follow`
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct ProfileFollow {
+    pub followers: u64,
+    pub following: u64,
+    pub follows: bool,
+}
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ProfilePlaylist {
@@ -948,6 +991,23 @@ pub struct PublicProfile {
     /// Order of profile sections (`playlists`, `top`, `recent`).
     #[serde(default)]
     pub sections: Vec<String>,
+    /// The song playing now, if the owner shares it.
+    #[serde(default)]
+    pub now: Option<ProfileNowPlaying>,
+    /// `team`, `plugin`, `supporter`, `early`.
+    #[serde(default)]
+    pub badges: Vec<String>,
+    #[serde(default)]
+    pub followers: u64,
+    #[serde(default)]
+    pub following: u64,
+    /// The viewer follows this person.
+    #[serde(default)]
+    pub follows: bool,
+    #[serde(default)]
+    pub links: Vec<ProfileLink>,
+    #[serde(default)]
+    pub color: Option<String>,
 }
 
 /// `GET /v1/profiles/{handle}/playlists/{id}`
@@ -977,6 +1037,10 @@ pub mod sync_kind {
     pub const SETTING: &str = "setting";
     /// A list downloads its new songs by itself (key: `liked` or a playlist id).
     pub const AUTO_DOWNLOAD: &str = "autodl";
+    /// The version the listener picked with "Not the right one" (key: the
+    /// song's `source:id`, value: `{ original, chosen }`), so every device of
+    /// the account plays it.
+    pub const SONG_MATCH: &str = "song_match";
     /// End-to-end encrypted on the device; the server only stores the blob.
     pub const SECRET: &str = "secret";
     /// Any other item, end-to-end encrypted with the account's data key: the
@@ -1806,7 +1870,7 @@ pub mod mcp {
                     "protocolVersion": protocol_version,
                     "capabilities": { "tools": { "listChanged": false } },
                     "serverInfo": { "name": server_name, "title": "Glyph", "version": version },
-                    "instructions": "Controls the Glyph music app: playback, devices & remote playback, queue, radio, sleep timer, search, playlists, likes, followed artists, lyrics, cross-device settings (appearance, audio/EQ, playback, sources, etc.), and plugins & themes (if the user allows it). Songs are passed between tools by their `ref`. Use list_devices before play_on_device, select_device, or targeting specific devices in install_own_plugin / install_plugin. Use get_settings before set_settings to inspect current cross-device settings and valid options. To change how Glyph looks, try a theme: browse_plugins (kind theme), then install_plugin. To make the user a plugin or theme of your own, write it (docs_search for the format), check it with check_own_plugin, then install it with install_own_plugin — through the server this works even when no Glyph device is online (synced to all devices by default, or queued for specific `devices` until they come online). For how-to questions about Glyph itself (shortcuts, local setup) use docs_search, then docs_read."
+                    "instructions": "Controls the Glyph music app: playback, devices & remote playback, queue, radio, sleep timer, search, playlists, likes, followed artists, lyrics, cross-device settings (appearance, audio/EQ, playback, sources, etc.), and plugins & themes (if the user allows it). Songs are passed between tools by their `ref`. Use list_devices before play_on_device, select_device, or targeting specific devices in install_own_plugin / install_plugin. Use get_settings before set_settings to inspect current cross-device settings and valid options. To change how Glyph looks, try a theme: browse_plugins (kind theme), then install_plugin. To make the user a plugin or theme of your own, write it (docs_search for the format), check it with check_own_plugin, then install it with install_own_plugin, through the server this works even when no Glyph device is online (synced to all devices by default, or queued for specific `devices` until they come online). For how-to questions about Glyph itself (shortcuts, local setup) use docs_search, then docs_read."
                 })))
             }
             "ping" => Some(Ok(serde_json::json!({}))),
@@ -1895,7 +1959,7 @@ pub mod mcp {
 ///
 /// Plugins installed by the user or an AI assistant sync across all signed-in
 /// devices by default (unless marked `local_only` on a device), or target a
-/// specific set of registered devices — offline devices receive queued plugins
+/// specific set of registered devices, offline devices receive queued plugins
 /// automatically as soon as they reconnect.
 pub mod plugin_sync {
     use serde::{Deserialize, Serialize};
