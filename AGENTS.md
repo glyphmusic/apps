@@ -1,6 +1,10 @@
 # Build retention
 
 - Every release must update `CHANGELOG.md` with its version, date and user-visible changes. Keep `RELEASE_NOTES.md` consistent with that version's changelog entry.
+- Before tagging/pushing a release:
+  - Run `npm run check` in `glyph-ui/` (`svelte-check` + `i18n.test.ts`).
+  - Run `node scripts/generate-error-codes.mjs` in `glyph-docs/` if error codes changed.
+  - Deploy the Cloudflare Worker (`npx wrangler deploy` in `glyph-server/crates/glyph-server-worker/`) when `glyph-server` changed.
 
 - Build caches of every profile (debug, fast, release, Android) are kept, so unchanged crates are never compiled again. Only stale outputs are deleted to save disk space: old executables and artifacts nobody used for a while.
 - After every local Cargo build/test (including `fast`), run `./scripts/clean-builds.ps1 -KeepProfile debug` (use `fast` or `release` for that profile). Never start a build just to clean outputs.
