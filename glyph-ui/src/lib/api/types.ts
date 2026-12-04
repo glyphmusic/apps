@@ -644,6 +644,8 @@ export interface BackendEvents {
   /** A plugin (or a glyph://plugin link) asks the window to open something. */
   plugin_ui:
     | { kind: "page"; id: string }
+    | { kind: "view"; id: string }
+    | { kind: "open_url"; url: string; name: string }
     | { kind: "search"; query: string }
     | { kind: "artist"; name: string }
     | { kind: "install"; id: string }
@@ -651,6 +653,8 @@ export interface BackendEvents {
     | { kind: "changed"; what: "install" | "uninstall" | "enable" | "disable" | "own"; name: string }
     /** A .zip in the plugins folder could not be installed (plugins.rs watch_zips). */
     | { kind: "zip_failed"; name: string; error: string };
+  /** A plugin updated its custom view. */
+  plugin_view: { plugin: string; view: import("../settings/types").PluginView };
   /** Lyrics a plugin published for the song with this key (the UI's trackKey). */
   plugin_lyrics: { key: string; lyrics: Lyrics };
   /** Plugins started or stopped: plugin lyrics may be gone. */
