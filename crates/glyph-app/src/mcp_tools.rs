@@ -876,6 +876,104 @@ async fn send_remote_transfer(core: &Arc<Core>, target: &glyph_protocol::playbac
     }
 }
 
+/// This device's id in the account (`None` when signed out).
+fn this_device_id(core: &Core) -> Option<String> {
+    core.backend().and_then(|b| b.account()).map(|a| a.device_id)
+}
+
+/// Songs a download call names: a song (`ref` / `query`), a playlist
+/// (`playlist_id`) or an album (`album` + `artist`); with what they are.
+async fn songs_for(core: &Arc<Core>, args: &Value) -> Result<(Vec<Track>, String), String> {
+    if let Some(id) = args["playlist_id"].as_str().map(str::trim).filter(|s| !s.is_empty()) {
+        let Some((title, tracks)) = list_of(core, id) else { return Err(format!("No playlist {id}.")) };
+        if tracks.is_empty() {
+            return Err("The playlist is empty.".into());
+        }
+        return Ok((tracks, title));
+    }
+    if let (Some(title), Some(artist)) = (
+        args["album"].as_str().map(str::trim).filter(|s| !s.is_empty()),
+        args["artist"].as_str().map(str::trim).filter(|s| !s.is_empty()),
+    ) {
+        return match crate::commands::album(core, title.to_string(), artist.to_string()).await {
+            Ok(t) if !t.is_empty() => Ok((t, format!("{title} by {artist}"))),
+            _ => Err(format!("No album \"{title}\" by {artist} found.")),
+        };
+    }
+    match song(core, args).await {
+        Some(t) => {
+            let what = format!("{} - {}", t.artist, t.title);
+            Ok((vec![t], what))
+        }
+        None => Err("Give ref, query, playlist_id, or album + artist.".into()),
+    }
+}
+
+/// Code, invite link and members of the running Jam (`code: null` without one).
+fn jam_brief(core: &Arc<Core>) -> Value {
+    let v = crate::jam::jam_state(core, None);
+    let j = &v["jam"];
+    if j.is_null() {
+        return json!({ "code": null, "waiting": v["waiting"] });
+    }
+    json!({
+        "code": j["code"], "link": j["link"], "host": j["host"],
+        "share_text": j["code"].as_str().map(glyph_protocol::jam::share_text),
+        "members": j["members"].as_array().map(|m| m.iter().map(|x| x["handle"].clone()).collect::<Vec<_>>()),
+    })
+}
+
+/// A picture an assistant sends for a playlist cover, as the data URL
+/// `storage::playlist_set_cover` takes; checked the same way first.
+fn checked_cover(input: &str) -> Result<String, String> {
+    let b64 = match input.split_once(";base64,") {
+        Some((head, b64)) if head.starts_with("data:image/") => b64,
+        Some(_) => return Err("cover must be a picture (data:image/...;base64,...).".into()),
+        None => input,
+    };
+    let bytes = crate::account::b64_decode(b64.trim()).ok_or("cover is not valid base64.")?;
+    if bytes.len() > 512 * 1024 {
+        return Err("The picture is larger than 512 KB.".into());
+    }
+    match image::load_from_memory(&bytes) {
+        Ok(img) if img.width() <= 1024 && img.height() <= 1024 => {}
+        Ok(_) => return Err("The picture is larger than 1024x1024.".into()),
+        Err(_) => return Err("The picture could not be read (use PNG, JPEG or WebP).".into()),
+    }
+    Ok(format!("data:image/png;base64,{}", b64.trim()))
+}
+
+/// The `open_page` event the app understands, for an `open_page` call.
+fn page_request(args: &Value) -> Result<Value, String> {
+    let text = |k: &str| args[k].as_str().map(str::trim).filter(|s| !s.is_empty()).map(String::from);
+    Ok(match args["page"].as_str().unwrap_or("") {
+        v @ ("home" | "library" | "stats" | "now_playing") => json!({ "view": v }),
+        "search" => match text("query") {
+            Some(q) => json!({ "search": q }),
+            None => json!({ "view": "search" }),
+        },
+        "downloads" => json!({ "list": { "kind": "downloads" } }),
+        "liked" => json!({ "list": { "kind": "liked" } }),
+        "playlist" => match text("id") {
+            Some(id) if id == "liked" => json!({ "list": { "kind": "liked" } }),
+            Some(id) => json!({ "list": { "kind": "playlist", "id": id } }),
+            None => return Err("page playlist needs `id`.".into()),
+        },
+        "artist" => json!({ "artist": text("name").ok_or("page artist needs `name`.")? }),
+        "album" => json!({ "album": { "title": text("name").ok_or("page album needs `name`.")?, "artist": text("artist").ok_or("page album needs `artist`.")? } }),
+        "profile" => json!({ "profile": text("name").ok_or("page profile needs `name` (the handle).")?.trim_start_matches('@').to_string() }),
+        "settings" => {
+            let page = text("settings").unwrap_or_else(|| "overview".into());
+            const PAGES: &[&str] = &["overview", "playback", "audio", "appearance", "account", "storage", "integrations", "plugins", "notifications", "about"];
+            if !PAGES.contains(&page.as_str()) {
+                return Err(format!("Unknown settings page \"{page}\"."));
+            }
+            json!({ "settings": page })
+        }
+        other => return Err(format!("Unknown page \"{other}\".")),
+    })
+}
+
 /// Runs one tool and returns its answer (an MCP `CallToolResult`). No access
 /// check: the caller (assistant dispatcher, plugin host) does its own.
 pub async fn call(core: &Arc<Core>, name: &str, args: &Value) -> Value {
@@ -1405,8 +1503,9 @@ pub async fn call(core: &Arc<Core>, name: &str, args: &Value) -> Value {
         }
         "get_settings" => {
             let installed = core.plugins().as_deref().map(crate::plugins::installed_theme_ids).unwrap_or_default();
+            let backgrounds = background_ids(core);
             let cfg = core.st().config.clone();
-            match settings_snapshot_from(&cfg, &installed, args["section"].as_str()) {
+            match settings_snapshot_from(&cfg, &installed, &backgrounds, args["section"].as_str()) {
                 Ok(v) => ok(v),
                 Err(e) => fail(e),
             }
@@ -1417,7 +1516,8 @@ pub async fn call(core: &Arc<Core>, name: &str, args: &Value) -> Value {
                 let st = core.st();
                 (st.config.clone(), st.config.player.shuffle, st.config.player.repeat.clone())
             };
-            let updated = match apply_settings_patch_with(&mut cfg, &installed, args) {
+            let backgrounds = background_ids(core);
+            let updated = match apply_settings_patch_with(&mut cfg, &installed, &backgrounds, args) {
                 Ok(u) => u,
                 Err(e) => return fail(e),
             };
@@ -1433,11 +1533,561 @@ pub async fn call(core: &Arc<Core>, name: &str, args: &Value) -> Value {
                 crate::commands::set_repeat(core, new_repeat);
             }
             let final_cfg = core.st().config.clone();
-            match settings_snapshot_from(&final_cfg, &installed, None) {
+            match settings_snapshot_from(&final_cfg, &installed, &backgrounds, None) {
                 Ok(mut v) => {
                     v["updated"] = json!(updated);
                     ok(v)
                 }
+                Err(e) => fail(e),
+            }
+        }
+        // ---------------------------------------------------- downloads
+        "list_downloads" => {
+            let Some(b) = core.backend() else { return fail("Glyph is still starting; try again in a moment.") };
+            let limit = args["limit"].as_u64().unwrap_or(100).clamp(1, 500) as usize;
+            let saved = b.downloaded_tracks();
+            let total = saved.len();
+            let songs = tracks_json(core, &saved[..total.min(limit)]);
+            let running: Vec<Value> = crate::storage::active_downloads(core)
+                .into_iter()
+                .map(|(t, p)| json!({ "song": track_json(core, &t), "progress": p }))
+                .collect();
+            let (outputs, _) = crate::account::outputs_snapshot(core);
+            let waiting: Vec<Value> = crate::storage::waiting_device_downloads(core)
+                .into_iter()
+                .map(|(id, n)| {
+                    let name = outputs.iter().find(|o| o.device.id == id).map(|o| o.device.name.clone());
+                    json!({ "device_id": id, "device": name, "songs": n })
+                })
+                .collect();
+            ok(json!({ "downloaded": songs, "total": total, "downloading": running, "waiting_for_devices": waiting }))
+        }
+        "download" => {
+            let (tracks, what) = match songs_for(core, args).await {
+                Ok(r) => r,
+                Err(e) => return fail(e),
+            };
+            let n = tracks.len();
+            crate::storage::download(core, tracks);
+            ok(json!({ "downloading": n, "from": what, "note": "Progress: list_downloads." }))
+        }
+        "download_on_device" => {
+            let target = match resolve_device(core, args["device"].as_str().unwrap_or("")) {
+                Ok(t) => t,
+                Err(e) => return fail(e),
+            };
+            let id = match target {
+                ResolvedDevice::Account(o) => o.device.id,
+                ResolvedDevice::Local => match this_device_id(core) {
+                    Some(id) => id,
+                    None => {
+                        let (tracks, what) = match songs_for(core, args).await {
+                            Ok(r) => r,
+                            Err(e) => return fail(e),
+                        };
+                        let n = tracks.len();
+                        crate::storage::download(core, tracks);
+                        return ok(json!({ "device": "This device", "songs": n, "from": what, "started": true }));
+                    }
+                },
+                ResolvedDevice::Network { name, .. } => {
+                    return fail(format!("{name} is a speaker or player on the network; only devices signed in to the Glyph account can download."))
+                }
+            };
+            let (tracks, what) = match songs_for(core, args).await {
+                Ok(r) => r,
+                Err(e) => return fail(e),
+            };
+            let n = tracks.len();
+            match crate::storage::download_on_device(core, &id, tracks, true).await {
+                Ok((crate::storage::DeviceDownloadOutcome::Started, name)) => {
+                    ok(json!({ "device": name, "songs": n, "from": what, "started": true }))
+                }
+                Ok((crate::storage::DeviceDownloadOutcome::Waiting, name)) => ok(json!({
+                    "device": name, "songs": n, "from": what, "started": false, "waiting": true,
+                    "note": format!("{name} is offline or busy right now. The download waits in the account and starts as soon as {name} is online."),
+                })),
+                Err(e) => fail(e),
+            }
+        }
+        "delete_download" => {
+            let Some(b) = core.backend() else { return fail("Glyph is still starting; try again in a moment.") };
+            let mut songs = refs_of(core, args);
+            if let Some(id) = args["playlist_id"].as_str().map(str::trim).filter(|s| !s.is_empty()) {
+                let Some((_, tracks)) = list_of(core, id) else { return fail(format!("No playlist {id}.")) };
+                songs.extend(tracks);
+            }
+            if songs.is_empty() {
+                return fail("Give `refs` (from list_downloads) or `playlist_id`.");
+            }
+            let mut removed = 0;
+            for t in songs.into_iter().filter(|t| b.is_downloaded(t)) {
+                if b.remove_download(&t) {
+                    removed += 1;
+                }
+            }
+            if removed > 0 {
+                core.emit_library();
+            }
+            ok(json!({ "removed": removed }))
+        }
+        "cancel_download" => {
+            let songs: Vec<Track> = if args["all"].as_bool() == Some(true) {
+                crate::storage::active_downloads(core).into_iter().map(|(t, _)| t).collect()
+            } else {
+                refs_of(core, args)
+            };
+            if songs.is_empty() {
+                return ok(json!({ "cancelled": 0 }));
+            }
+            let n = songs.len();
+            crate::storage::download_cancel(core, songs);
+            ok(json!({ "cancelled": n }))
+        }
+        "set_auto_download" => {
+            let id = args["playlist_id"].as_str().unwrap_or("").trim().to_string();
+            let Some(on) = args["on"].as_bool() else { return fail("on is missing") };
+            if id == "liked" {
+                crate::storage::liked_auto_download(core, on);
+                if on {
+                    let liked = core.st().library.liked.clone();
+                    crate::storage::download_tracks(core, liked, true);
+                }
+            } else if core.st().library.playlist(&id).is_some() {
+                crate::storage::playlist_auto_download(core, id.clone(), on);
+            } else {
+                return fail(format!("No playlist {id}."));
+            }
+            ok(json!({ "playlist_id": id, "auto_download": on }))
+        }
+        // ---------------------------------------------------------- jam
+        "jam_status" => ok(crate::jam::jam_state(core, None)),
+        "jam_start" => match crate::jam::jam_start(core).await {
+            Ok(_) => ok(jam_brief(core)),
+            Err(e) => fail(e),
+        },
+        "jam_join" => {
+            let code = args["code"].as_str().unwrap_or("").trim().to_string();
+            if glyph_protocol::jam::normalize_code(&code).is_none() {
+                return fail("That is not a Jam code or invite link.");
+            }
+            match crate::jam::jam_join(core, code).await {
+                Ok(_) => ok(jam_brief(core)),
+                Err(e) => fail(e),
+            }
+        }
+        "jam_stop" => {
+            if crate::jam::jam_state(core, None)["jam"].is_null() {
+                return ok(json!("Not in a Jam."));
+            }
+            crate::jam::jam_leave(core, None);
+            ok(json!("Left the Jam."))
+        }
+        "jam_invite_link" => {
+            let v = jam_brief(core);
+            if v["code"].is_null() {
+                return fail("There is no Jam right now; start one with jam_start.");
+            }
+            ok(v)
+        }
+        // ------------------------------------------------ eq presets
+        "list_eq_presets" => {
+            let a = core.st().config.audio.clone();
+            let builtin: Vec<Value> = glyph_core::eq::BUILTIN_PRESETS.iter().map(|(k, g)| json!({ "key": k, "gains": g })).collect();
+            let own: Vec<Value> = a.eq_user_presets.iter().map(|p| json!({ "key": format!("user:{}", p.name), "name": p.name, "gains": p.gains() })).collect();
+            ok(json!({ "enabled": a.eq_enabled, "current": a.eq_preset, "gains": glyph_core::eq::sanitize(&a.eq_gains), "builtin": builtin, "own": own }))
+        }
+        "save_eq_preset" => {
+            let name = args["name"].as_str().unwrap_or("").trim().to_string();
+            let mut cfg = core.st().config.clone();
+            let gains = match args.get("gains").filter(|g| !g.is_null()) {
+                Some(g) => {
+                    let Some(arr) = g.as_array().filter(|a| a.len() == glyph_core::eq::BANDS) else {
+                        return fail(format!("gains must be {} numbers", glyph_core::eq::BANDS));
+                    };
+                    let mut raw = Vec::with_capacity(arr.len());
+                    for (i, v) in arr.iter().enumerate() {
+                        match parse_clamped_f32(v, &format!("gains[{i}]"), -glyph_core::eq::MAX_DB, glyph_core::eq::MAX_DB) {
+                            Ok(x) => raw.push(x),
+                            Err(e) => return fail(e),
+                        }
+                    }
+                    glyph_core::eq::sanitize(&raw)
+                }
+                None => glyph_core::eq::sanitize(&cfg.audio.eq_gains),
+            };
+            let p = glyph_core::eq::EqPreset::new(&name, gains);
+            if p.name.is_empty() {
+                return fail("name is empty");
+            }
+            let a = &mut cfg.audio;
+            match a.eq_user_presets.iter_mut().find(|e| e.name.eq_ignore_ascii_case(&p.name)) {
+                Some(e) => *e = p.clone(),
+                None => a.eq_user_presets.push(p.clone()),
+            }
+            a.eq_enabled = true;
+            a.eq_preset = format!("user:{}", p.name);
+            a.eq_gains = p.gains().to_vec();
+            if let Err(e) = crate::commands::commit_config(core, cfg, true).await {
+                return fail(e);
+            }
+            ok(json!({ "saved": p.name, "key": format!("user:{}", p.name), "gains": p.gains() }))
+        }
+        "delete_eq_preset" => {
+            let name = args["name"].as_str().unwrap_or("").trim().trim_start_matches("user:").to_string();
+            let mut cfg = core.st().config.clone();
+            let before = cfg.audio.eq_user_presets.len();
+            cfg.audio.eq_user_presets.retain(|p| !p.name.eq_ignore_ascii_case(&name));
+            if cfg.audio.eq_user_presets.len() == before {
+                return fail(format!("No own preset \"{name}\"; see list_eq_presets."));
+            }
+            if cfg.audio.eq_preset.strip_prefix("user:").is_some_and(|n| n.eq_ignore_ascii_case(&name)) {
+                cfg.audio.eq_preset = "custom".into();
+            }
+            if let Err(e) = crate::commands::commit_config(core, cfg, true).await {
+                return fail(e);
+            }
+            ok(json!({ "deleted": name }))
+        }
+        // ----------------------------------------------------- playlists
+        "move_in_playlist" => {
+            let id = args["id"].as_str().unwrap_or("").to_string();
+            let from = args["from"].as_u64().unwrap_or(u64::MAX) as usize;
+            let to = args["to"].as_u64().unwrap_or(u64::MAX) as usize;
+            let len = match core.st().library.playlist(&id) {
+                Some(p) => p.tracks.len(),
+                None => return fail("No such playlist."),
+            };
+            if from >= len || to >= len {
+                return fail(format!("Index out of range ({len} songs)."));
+            }
+            crate::commands::playlist_move(core, id.clone(), from, to);
+            ok(json!({ "id": id, "from": from, "to": to }))
+        }
+        "set_playlist_details" => {
+            let id = args["id"].as_str().unwrap_or("").to_string();
+            if core.st().library.playlist(&id).is_none() {
+                return fail("No such playlist (Liked Songs has no description or picture).");
+            }
+            let mut changed = Vec::new();
+            if let Some(cover) = args["cover"].as_str().map(str::trim).filter(|s| !s.is_empty()) {
+                let data = match checked_cover(cover) {
+                    Ok(d) => d,
+                    Err(e) => return fail(e),
+                };
+                if let Err(e) = crate::storage::playlist_set_cover(core, id.clone(), data) {
+                    return fail(format!("The picture could not be saved: {e}"));
+                }
+                changed.push("cover");
+            } else if args["remove_cover"].as_bool() == Some(true) {
+                crate::storage::playlist_remove_cover(core, id.clone());
+                changed.push("cover");
+            }
+            if let Some(text) = args["description"].as_str() {
+                let text = glyph_core::library::clean_description(text);
+                if let Some(p) = core.st().library.playlist_mut(&id) {
+                    p.description = text;
+                }
+                core.library_changed();
+                changed.push("description");
+            }
+            if changed.is_empty() {
+                return fail("Give description, cover or remove_cover.");
+            }
+            let (description, has_cover) = {
+                let st = core.st();
+                let p = st.library.playlist(&id);
+                (p.map(|p| p.description.clone()), p.is_some_and(|p| p.cover.is_some()))
+            };
+            ok(json!({ "id": id, "changed": changed, "description": description, "has_cover": has_cover }))
+        }
+        "copy_playlist" => {
+            let id = args["id"].as_str().unwrap_or("");
+            let Some((title, tracks)) = list_of(core, id) else { return fail(format!("No playlist {id}.")) };
+            let name = args["name"].as_str().map(glyph_core::library::clean_playlist_name).filter(|n| !n.is_empty()).unwrap_or_else(|| {
+                glyph_core::library::clean_playlist_name(&format!("{title} ({})", crate::i18n::tr(core, "playlist.copy_suffix")))
+            });
+            let n = tracks.len();
+            let description = core.st().library.playlist(id).map(|p| p.description.clone()).unwrap_or_default();
+            let new_id = crate::commands::playlist_create(core, name.clone(), tracks);
+            if !description.is_empty() {
+                if let Some(p) = core.st().library.playlist_mut(&new_id) {
+                    p.description = description;
+                }
+                core.library_changed();
+            }
+            ok(json!({ "id": new_id, "name": name, "songs": n }))
+        }
+        "merge_playlists" => {
+            let ids: Vec<String> = args["ids"].as_array().map(|a| a.iter().filter_map(Value::as_str).map(String::from).collect()).unwrap_or_default();
+            if ids.is_empty() {
+                return fail("ids is empty");
+            }
+            let mut songs: Vec<Track> = Vec::new();
+            let mut seen = std::collections::HashSet::new();
+            for id in &ids {
+                let Some((_, tracks)) = list_of(core, id) else { return fail(format!("No playlist {id}.")) };
+                songs.extend(tracks.into_iter().filter(|t| seen.insert(key(t))));
+            }
+            let into = args["into"].as_str().map(str::trim).filter(|s| !s.is_empty()).map(String::from);
+            let (target, added) = match into {
+                Some(target) => {
+                    if core.st().library.playlist(&target).is_none() {
+                        return fail(format!("No playlist {target} to merge into."));
+                    }
+                    let n = crate::commands::playlist_add(core, target.clone(), songs);
+                    (target, n)
+                }
+                None => {
+                    let name = glyph_core::library::clean_playlist_name(args["name"].as_str().unwrap_or(""));
+                    if name.is_empty() {
+                        return fail("Give `into` (a playlist id) or `name` for a new playlist.");
+                    }
+                    let n = songs.len();
+                    (crate::commands::playlist_create(core, name, songs), n)
+                }
+            };
+            let mut deleted = Vec::new();
+            if args["delete_sources"].as_bool() == Some(true) {
+                for id in ids.iter().filter(|id| **id != target && id.as_str() != "liked" && id.as_str() != "recent") {
+                    crate::commands::playlist_delete(core, id.clone());
+                    deleted.push(id.clone());
+                }
+            }
+            ok(json!({ "into": target, "added": added, "deleted": deleted }))
+        }
+        "remove_duplicates" => {
+            let id = args["id"].as_str().unwrap_or("").to_string();
+            let dupes: Vec<usize> = {
+                let st = core.st();
+                let Some(p) = st.library.playlist(&id) else { return fail("No such playlist.") };
+                let mut seen = std::collections::HashSet::new();
+                p.tracks.iter().enumerate().filter(|(_, t)| !seen.insert(key(t))).map(|(i, _)| i).collect()
+            };
+            let n = dupes.len();
+            crate::commands::playlist_remove_many(core, id.clone(), dupes);
+            ok(json!({ "id": id, "removed": n }))
+        }
+        // ------------------------------------------------------- library
+        "list_saved_albums" => {
+            let albums: Vec<Value> = core
+                .st()
+                .library
+                .saved_albums
+                .iter()
+                .filter_map(|l| match l {
+                    glyph_core::ListKey::Album { title, artist, tracks } => Some(json!({ "album": title, "artist": artist, "songs": tracks.len() })),
+                    _ => None,
+                })
+                .collect();
+            ok(json!({ "albums": albums }))
+        }
+        "save_album" => {
+            let (title, artist) = (args["album"].as_str().unwrap_or("").trim().to_string(), args["artist"].as_str().unwrap_or("").trim().to_string());
+            if title.is_empty() || artist.is_empty() {
+                return fail("album and artist are needed");
+            }
+            let save = args["save"].as_bool().unwrap_or(true);
+            let tracks = if save {
+                match crate::commands::album(core, title.clone(), artist.clone()).await {
+                    Ok(t) if !t.is_empty() => t,
+                    _ => return fail(format!("No album \"{title}\" by {artist} found.")),
+                }
+            } else {
+                Vec::new()
+            };
+            crate::commands::save_album(core, glyph_core::ListKey::Album { title: title.clone(), artist: artist.clone(), tracks }, save);
+            ok(json!({ "album": title, "artist": artist, "saved": save }))
+        }
+        "list_hidden_artists" => ok(json!({ "artists": core.st().library.hidden_artists.clone() })),
+        "hide_artist" => {
+            let name = args["name"].as_str().unwrap_or("").trim().to_string();
+            if name.is_empty() {
+                return fail("name is empty");
+            }
+            let hide = args["hide"].as_bool().unwrap_or(true);
+            crate::commands::hide_artist(core, name.clone(), hide);
+            ok(json!({ "artist": name, "hidden": hide }))
+        }
+        "clear_history" => {
+            let what = args["what"].as_str().unwrap_or("all");
+            let (played, searches) = match what {
+                "played" => (true, false),
+                "searches" => (false, true),
+                "all" => (true, true),
+                other => return fail(format!("Unknown `what` \"{other}\".")),
+            };
+            {
+                let mut st = core.st();
+                if played {
+                    st.library.recent.clear();
+                    st.library.recent_lists.clear();
+                    st.library.recent_artists.clear();
+                }
+                if searches {
+                    st.library.search_items.clear();
+                }
+            }
+            core.library_changed();
+            ok(json!({ "cleared": what }))
+        }
+        // ------------------------------------------------------ discover
+        "get_recommendations" => {
+            let limit = args["limit"].as_u64().unwrap_or(20).clamp(1, 50) as usize;
+            crate::commands::load_feeds(core).await;
+            let (recs, trending, mixes) = {
+                let st = core.st();
+                (st.feeds.recs.clone(), st.feeds.trending.clone(), st.feeds.mixes.clone())
+            };
+            let mixes: Vec<Value> = mixes
+                .iter()
+                .take(10)
+                .map(|m| json!({ "title": m.title, "subtitle": m.subtitle, "songs": tracks_json(core, &m.tracks[..m.tracks.len().min(limit)]) }))
+                .collect();
+            ok(json!({
+                "recommended": tracks_json(core, &recs[..recs.len().min(limit)]),
+                "popular_now": tracks_json(core, &trending[..trending.len().min(limit)]),
+                "mixes": mixes,
+            }))
+        }
+        "new_releases" => {
+            let limit = args["limit"].as_u64().unwrap_or(20).clamp(1, 50) as usize;
+            if core.st().library.followed.is_empty() {
+                return ok(json!({ "releases": [], "note": "The user follows no artists yet (follow_artist)." }));
+            }
+            crate::commands::load_feeds(core).await;
+            let releases: Vec<Value> = core.st().feeds.new_releases.iter().take(limit).map(crate::dto::release).collect();
+            ok(json!({ "releases": releases }))
+        }
+        "similar_artists" => {
+            let name = args["artist"].as_str().unwrap_or("").trim().to_string();
+            if name.is_empty() {
+                return fail("artist is empty");
+            }
+            let page = match crate::commands::artist(core, name.clone(), Some(true)).await {
+                Ok(v) => v,
+                Err(e) => return fail(e),
+            };
+            let artists: Vec<Value> = page["similar_artists"]
+                .as_array()
+                .map(|a| a.iter().take(20).map(|x| x.get("name").cloned().unwrap_or_else(|| x.clone())).collect())
+                .unwrap_or_default();
+            let songs: Vec<Track> = serde_json::from_value(page["similar"].clone()).unwrap_or_default();
+            ok(json!({ "artist": name, "similar_artists": artists, "similar_songs": tracks_json(core, &songs[..songs.len().min(15)]) }))
+        }
+        "get_album" | "play_album" => {
+            let (title, artist) = (args["album"].as_str().unwrap_or("").trim().to_string(), args["artist"].as_str().unwrap_or("").trim().to_string());
+            if title.is_empty() || artist.is_empty() {
+                return fail("album and artist are needed");
+            }
+            let tracks = match crate::commands::album(core, title.clone(), artist.clone()).await {
+                Ok(t) if !t.is_empty() => t,
+                Ok(_) => return fail(format!("No album \"{title}\" by {artist} found.")),
+                Err(e) => return fail(e),
+            };
+            if name == "get_album" {
+                ok(json!({ "album": title, "artist": artist, "songs": tracks_json(core, &tracks) }))
+            } else {
+                let n = tracks.len();
+                play_all(core, tracks, args["shuffle"].as_bool().unwrap_or(false), Some(title.clone()));
+                ok(json!(format!("Playing {title} by {artist} ({n} songs).")))
+            }
+        }
+        "set_radio" => {
+            let Some(on) = args["on"].as_bool() else { return fail("on is missing") };
+            crate::discover::set_radio(core, on);
+            ok(json!({ "radio": on }))
+        }
+        // --------------------------------------------------------- share
+        "share_link" => {
+            let link = if let Some(id) = args["playlist_id"].as_str().map(str::trim).filter(|s| !s.is_empty()) {
+                let list = match id {
+                    "liked" => glyph_core::ListKey::Liked,
+                    id if core.st().library.playlist(id).is_some() => glyph_core::ListKey::Playlist { id: id.to_string() },
+                    _ => return fail(format!("No playlist {id}.")),
+                };
+                crate::discover::share(core, None, Some(list), Some(false)).await
+            } else if let (Some(title), Some(artist)) = (
+                args["album"].as_str().map(str::trim).filter(|s| !s.is_empty()),
+                args["artist"].as_str().map(str::trim).filter(|s| !s.is_empty()),
+            ) {
+                let tracks = crate::commands::album(core, title.to_string(), artist.to_string()).await.unwrap_or_default();
+                if tracks.is_empty() {
+                    return fail(format!("No album \"{title}\" by {artist} found."));
+                }
+                let list = glyph_core::ListKey::Album { title: title.to_string(), artist: artist.to_string(), tracks };
+                crate::discover::share(core, None, Some(list), Some(false)).await
+            } else if args["ref"].as_str().is_some() || args["query"].as_str().is_some() {
+                match song(core, args).await {
+                    Some(t) => crate::discover::share(core, Some(t), None, Some(false)).await,
+                    None => return fail("No such song (give a ref from another answer, or a query)."),
+                }
+            } else if let Some(artist) = args["artist"].as_str().map(str::trim).filter(|s| !s.is_empty()) {
+                crate::discover::copy_artist_link(core, artist.to_string(), Some(false)).await
+            } else {
+                return fail("Give ref/query, playlist_id, album + artist, or artist.");
+            };
+            match link {
+                Ok(l) if !l.is_empty() => ok(json!({ "link": l })),
+                Ok(_) => fail("Glyph could not make a link for this."),
+                Err(e) => fail(e),
+            }
+        }
+        // ----------------------------------------------------------- app
+        "open_page" => match page_request(args) {
+            Ok(p) => {
+                core.emit("open_page", p.clone());
+                core.host.focus_main_window();
+                ok(json!({ "opened": p }))
+            }
+            Err(e) => fail(e),
+        },
+        "mini_player" => {
+            let Some(on) = args["on"].as_bool() else { return fail("on is missing") };
+            if cfg!(target_os = "android") {
+                return fail("The phone app has no mini player.");
+            }
+            core.emit("mini", on);
+            ok(json!({ "mini_player": on }))
+        }
+        "storage_info" => match crate::storage::storage_stats(core).await {
+            Ok(v) => {
+                let mb = |k: &str| v[k].as_u64().map(|b| (b as f64 / 1_048_576.0 * 10.0).round() / 10.0);
+                ok(json!({
+                    "downloads_mb": mb("downloads"), "covers_mb": mb("covers"), "lyrics_mb": mb("lyrics"),
+                    "catalog_mb": mb("catalog"), "streams_mb": mb("streams"), "local_songs": v["local_songs"],
+                }))
+            }
+            Err(e) => fail(e),
+        },
+        "clear_cache" => {
+            let what = args["what"].as_str().unwrap_or("all");
+            let kinds: Vec<&str> = match what {
+                "all" => vec!["covers", "lyrics", "catalog", "streams"],
+                k @ ("covers" | "lyrics" | "catalog" | "streams") => vec![k],
+                other => return fail(format!("Unknown cache \"{other}\" (downloads are deleted with delete_download).")),
+            };
+            for k in &kinds {
+                if let Err(e) = crate::storage::storage_clear(core, (*k).to_string()).await {
+                    return fail(format!("Clearing {k} failed: {e}"));
+                }
+            }
+            ok(json!({ "cleared": kinds }))
+        }
+        // ------------------------------------------------------- devices
+        "rename_device" => {
+            let new_name = args["name"].as_str().unwrap_or("").to_string();
+            let id = match resolve_device(core, args["device"].as_str().unwrap_or("")) {
+                Ok(ResolvedDevice::Account(o)) => o.device.id,
+                Ok(ResolvedDevice::Local) => match this_device_id(core) {
+                    Some(id) => id,
+                    None => return fail("This device is not signed in to a Glyph account."),
+                },
+                Ok(ResolvedDevice::Network { name, .. }) => return fail(format!("{name} is a network speaker; only account devices can be renamed here.")),
+                Err(e) => return fail(e),
+            };
+            match crate::account::account_rename_device(core, id.clone(), new_name).await {
+                Ok(d) => ok(json!({ "id": id, "name": d["name"] })),
                 Err(e) => fail(e),
             }
         }
@@ -1514,7 +2164,7 @@ pub async fn call(core: &Arc<Core>, name: &str, args: &Value) -> Value {
             if l["kind"] == "theme" && args["apply"].as_bool().unwrap_or(true) {
                 let themes = core.plugins().as_deref().map(crate::plugins::installed_theme_ids).unwrap_or_default();
                 let mut cfg = core.st().config.clone();
-                if apply_settings_patch_with(&mut cfg, &themes, &json!({ "theme": format!("plugin:{id}") })).is_ok()
+                if apply_settings_patch_with(&mut cfg, &themes, &[], &json!({ "theme": format!("plugin:{id}") })).is_ok()
                     && crate::commands::commit_config(core, cfg, false).await.is_ok()
                 {
                     applied = true;
@@ -1559,7 +2209,7 @@ pub async fn call(core: &Arc<Core>, name: &str, args: &Value) -> Value {
             if theme && args["apply"].as_bool().unwrap_or(true) {
                 let themes = core.plugins().as_deref().map(crate::plugins::installed_theme_ids).unwrap_or_default();
                 let mut cfg = core.st().config.clone();
-                if apply_settings_patch_with(&mut cfg, &themes, &json!({ "theme": format!("plugin:{id}") })).is_ok()
+                if apply_settings_patch_with(&mut cfg, &themes, &[], &json!({ "theme": format!("plugin:{id}") })).is_ok()
                     && crate::commands::commit_config(core, cfg, false).await.is_ok()
                 {
                     applied = true;
@@ -1792,8 +2442,38 @@ fn plugins_changed(core: &Core, what: &str, name: &str) {
 const SUPPORTED_LANGS: &[&str] = &["en", "af", "de", "es", "fr", "it", "pl", "pt", "ru", "tr", "uk"];
 const BUILTIN_THEMES: &[&str] = &["glyph", "ember", "ocean", "forest", "violet", "crimson", "mono"];
 const GLOW_SHAPES: &[&str] = &["auto", "strahl", "band", "sonnenaufgang", "horizont", "solid"];
+/// Settings `get_settings` shows that stay on the device that answers
+/// (`settings_sync` does not sync them).
+const THIS_DEVICE_FIELDS: &[&str] = &[
+    "appearance.text_size",
+    "appearance.list_glow",
+    "audio.channels",
+    "audio.data_saver",
+    "player.np_download",
+    "player.np_lyrics",
+    "player.np_lyric_line",
+    "player.np_cover_color",
+    "recommendations.suggestions",
+    "notifications.app_updates",
+    "notifications.new_releases",
+    "plugins.auto_update",
+];
 
-fn settings_snapshot_from(cfg: &glyph_core::config::Config, installed_themes: &[String], section: Option<&str>) -> Result<Value, String> {
+/// Background pictures the user can pick (`own:<name>`, `plugin:<id>/<n>`).
+fn background_ids(core: &Arc<Core>) -> Vec<String> {
+    crate::backgrounds::backgrounds_list(core)["items"]
+        .as_array()
+        .map(|v| v.iter().filter_map(|i| i["id"].as_str().map(String::from)).collect())
+        .unwrap_or_default()
+}
+
+/// `#rrggbb` (lower case), or `None`.
+fn parse_hex_color(s: &str) -> Option<String> {
+    let h = s.trim().strip_prefix('#')?;
+    (h.len() == 6 && h.chars().all(|c| c.is_ascii_hexdigit())).then(|| format!("#{}", h.to_ascii_lowercase()))
+}
+
+fn settings_snapshot_from(cfg: &glyph_core::config::Config, installed_themes: &[String], backgrounds: &[String], section: Option<&str>) -> Result<Value, String> {
     let pick = section.unwrap_or("all").trim().to_ascii_lowercase();
     let sections = serde_json::Map::from_iter([
         ("general".to_string(), json!({ "language": if cfg.language.is_empty() { "system" } else { cfg.language.as_str() } })),
@@ -1808,6 +2488,13 @@ fn settings_snapshot_from(cfg: &glyph_core::config::Config, installed_themes: &[
                 "ascii_effects": cfg.visuals.ascii_effects,
                 "startup_animation": cfg.visuals.startup_animation,
                 "throttle_unfocused": cfg.visuals.throttle_unfocused,
+                "solid_color": cfg.visuals.solid_color,
+                "background_image": cfg.visuals.bg_image,
+                "background_dim": cfg.visuals.bg_dim,
+                "background_blur": cfg.visuals.bg_blur,
+                "contrast": if cfg.visuals.contrast.is_empty() { "auto" } else { cfg.visuals.contrast.as_str() },
+                "text_size": cfg.ui.text_scale(),
+                "list_glow": cfg.ui.list_glow,
             }),
         ),
         (
@@ -1825,6 +2512,8 @@ fn settings_snapshot_from(cfg: &glyph_core::config::Config, installed_themes: &[
                 "eq_bass_db": cfg.audio.eq_bass_db,
                 "eq_headroom_db": cfg.audio.eq_headroom_db,
                 "eq_user_presets": cfg.audio.eq_user_presets.iter().map(|p| &p.name).collect::<Vec<_>>(),
+                "channels": cfg.audio.channels,
+                "data_saver": cfg.storage.data_saver,
             }),
         ),
         (
@@ -1833,6 +2522,9 @@ fn settings_snapshot_from(cfg: &glyph_core::config::Config, installed_themes: &[
                 "shuffle_style": cfg.playback.shuffle,
                 "skip_unplayable": cfg.playback.skip_unplayable,
                 "patient_search": cfg.playback.patient_search,
+                "pause_for_others": cfg.playback.pause_for_others,
+                "resume_after_others": cfg.playback.resume_after_others,
+                "media_buttons": cfg.playback.media_buttons,
             }),
         ),
         (
@@ -1842,8 +2534,27 @@ fn settings_snapshot_from(cfg: &glyph_core::config::Config, installed_themes: &[
                 "repeat": cfg.player.repeat,
                 "show_queue": cfg.player.show_queue,
                 "mini_large": cfg.player.mini_large,
+                "np_download": cfg.ui.np_download,
+                "np_lyrics": cfg.ui.np_lyrics,
+                "np_lyric_line": cfg.ui.np_lyric_line,
+                "np_cover_color": cfg.ui.np_cover_color,
             }),
         ),
+        (
+            "recommendations".to_string(),
+            json!({
+                "taste": cfg.taste.enabled,
+                "server_taste": cfg.taste.server_collab,
+                "artist_tags": cfg.taste.metadata_enrichment,
+                "drift_radio": cfg.taste.drift_radio,
+                "suggestions": cfg.ui.recommendations,
+            }),
+        ),
+        (
+            "notifications".to_string(),
+            json!({ "app_updates": cfg.notifications.app_updates, "new_releases": cfg.notifications.new_releases }),
+        ),
+        ("plugins".to_string(), json!({ "auto_update": cfg.plugins.auto_update })),
         ("stats".to_string(), json!({ "enabled": cfg.stats.enabled })),
         (
             "sharing".to_string(),
@@ -1895,7 +2606,13 @@ fn settings_snapshot_from(cfg: &glyph_core::config::Config, installed_themes: &[
 
     Ok(json!({
         "settings": selected,
+        "this_device": THIS_DEVICE_FIELDS,
         "available": {
+            "backgrounds": backgrounds,
+            "contrasts": ["auto", "light", "dark"],
+            "channels": ["mono", "stereo", "spatial"],
+            "media_buttons": ["like", "modes"],
+            "text_size": { "min": 0.9, "max": 1.3 },
             "languages": langs,
             "themes": themes,
             "glow_shapes": GLOW_SHAPES,
@@ -1942,7 +2659,7 @@ fn parse_provider_list(v: &Value, field: &str) -> Result<Vec<glyph_protocol::Pro
     Ok(out)
 }
 
-fn apply_settings_patch_with(cfg: &mut glyph_core::config::Config, installed_themes: &[String], args: &Value) -> Result<Vec<String>, String> {
+fn apply_settings_patch_with(cfg: &mut glyph_core::config::Config, installed_themes: &[String], backgrounds: &[String], args: &Value) -> Result<Vec<String>, String> {
     let mut updated = Vec::new();
 
     if let Some(v) = args.get("general").and_then(|g| g.get("language")).or_else(|| args.get("language")) {
@@ -2006,6 +2723,48 @@ fn apply_settings_patch_with(cfg: &mut glyph_core::config::Config, installed_the
         if let Some(v) = a.get("throttle_unfocused") {
             cfg.visuals.throttle_unfocused = parse_bool(v, "appearance.throttle_unfocused")?;
             updated.push("appearance.throttle_unfocused".into());
+        }
+        if let Some(v) = a.get("solid_color") {
+            let c = v.as_str().ok_or("appearance.solid_color must be a string")?.trim();
+            cfg.visuals.solid_color = if c.is_empty() {
+                String::new()
+            } else {
+                parse_hex_color(c).ok_or_else(|| format!("Invalid appearance.solid_color \"{c}\" (expected #rrggbb)."))?
+            };
+            updated.push("appearance.solid_color".into());
+        }
+        if let Some(v) = a.get("background_image") {
+            let id = v.as_str().ok_or("appearance.background_image must be a string")?.trim();
+            if !id.is_empty() && !backgrounds.iter().any(|b| b == id) {
+                return Err(format!("Unknown background \"{id}\"; pick one from available.backgrounds or ''."));
+            }
+            cfg.visuals.bg_image = id.to_string();
+            updated.push("appearance.background_image".into());
+        }
+        if let Some(v) = a.get("background_dim") {
+            cfg.visuals.bg_dim = parse_clamped_f32(v, "appearance.background_dim", 0.0, 0.9)?;
+            updated.push("appearance.background_dim".into());
+        }
+        if let Some(v) = a.get("background_blur") {
+            cfg.visuals.bg_blur = parse_clamped_f32(v, "appearance.background_blur", 0.0, 1.0)?;
+            updated.push("appearance.background_blur".into());
+        }
+        if let Some(v) = a.get("contrast") {
+            let c = v.as_str().ok_or("appearance.contrast must be a string")?.trim().to_ascii_lowercase();
+            cfg.visuals.contrast = match c.as_str() {
+                "" | "auto" => String::new(),
+                "light" | "dark" => c,
+                _ => return Err(format!("Invalid appearance.contrast \"{c}\" (expected auto, light or dark).")),
+            };
+            updated.push("appearance.contrast".into());
+        }
+        if let Some(v) = a.get("text_size") {
+            cfg.ui.text_scale = (parse_clamped_f32(v, "appearance.text_size", 0.9, 1.3)? * 20.0).round() / 20.0;
+            updated.push("appearance.text_size".into());
+        }
+        if let Some(v) = a.get("list_glow") {
+            cfg.ui.list_glow = parse_bool(v, "appearance.list_glow")?;
+            updated.push("appearance.list_glow".into());
         }
     }
 
@@ -2082,6 +2841,15 @@ fn apply_settings_patch_with(cfg: &mut glyph_core::config::Config, installed_the
             cfg.audio.eq_headroom_db = (parse_clamped_f32(v, "audio.eq_headroom_db", 0.0, 12.0)? * 2.0).round() / 2.0;
             updated.push("audio.eq_headroom_db".into());
         }
+        if let Some(v) = a.get("channels") {
+            let c = v.as_str().ok_or("audio.channels must be a string")?.trim().to_ascii_lowercase();
+            cfg.audio.channels = serde_json::from_value(json!(c)).map_err(|_| format!("Invalid audio.channels \"{c}\" (expected mono, stereo or spatial)."))?;
+            updated.push("audio.channels".into());
+        }
+        if let Some(v) = a.get("data_saver") {
+            cfg.storage.data_saver = parse_bool(v, "audio.data_saver")?;
+            updated.push("audio.data_saver".into());
+        }
     }
 
     if let Some(pb) = args.get("playback").and_then(Value::as_object) {
@@ -2097,6 +2865,19 @@ fn apply_settings_patch_with(cfg: &mut glyph_core::config::Config, installed_the
         if let Some(v) = pb.get("patient_search") {
             cfg.playback.patient_search = parse_bool(v, "playback.patient_search")?;
             updated.push("playback.patient_search".into());
+        }
+        if let Some(v) = pb.get("pause_for_others") {
+            cfg.playback.pause_for_others = parse_bool(v, "playback.pause_for_others")?;
+            updated.push("playback.pause_for_others".into());
+        }
+        if let Some(v) = pb.get("resume_after_others") {
+            cfg.playback.resume_after_others = parse_bool(v, "playback.resume_after_others")?;
+            updated.push("playback.resume_after_others".into());
+        }
+        if let Some(v) = pb.get("media_buttons") {
+            let m = v.as_str().ok_or("playback.media_buttons must be a string")?.trim().to_ascii_lowercase();
+            cfg.playback.media_buttons = serde_json::from_value(json!(m)).map_err(|_| format!("Invalid playback.media_buttons \"{m}\" (expected like or modes)."))?;
+            updated.push("playback.media_buttons".into());
         }
     }
 
@@ -2121,6 +2902,46 @@ fn apply_settings_patch_with(cfg: &mut glyph_core::config::Config, installed_the
             cfg.player.mini_large = parse_bool(v, "player.mini_large")?;
             updated.push("player.mini_large".into());
         }
+        for (field, slot) in [
+            ("np_download", &mut cfg.ui.np_download),
+            ("np_lyrics", &mut cfg.ui.np_lyrics),
+            ("np_lyric_line", &mut cfg.ui.np_lyric_line),
+            ("np_cover_color", &mut cfg.ui.np_cover_color),
+        ] {
+            if let Some(v) = pl.get(field) {
+                *slot = parse_bool(v, &format!("player.{field}"))?;
+                updated.push(format!("player.{field}"));
+            }
+        }
+    }
+
+    if let Some(r) = args.get("recommendations").and_then(Value::as_object) {
+        for (field, slot) in [
+            ("taste", &mut cfg.taste.enabled),
+            ("server_taste", &mut cfg.taste.server_collab),
+            ("artist_tags", &mut cfg.taste.metadata_enrichment),
+            ("drift_radio", &mut cfg.taste.drift_radio),
+            ("suggestions", &mut cfg.ui.recommendations),
+        ] {
+            if let Some(v) = r.get(field) {
+                *slot = parse_bool(v, &format!("recommendations.{field}"))?;
+                updated.push(format!("recommendations.{field}"));
+            }
+        }
+    }
+
+    if let Some(n) = args.get("notifications").and_then(Value::as_object) {
+        for (field, slot) in [("app_updates", &mut cfg.notifications.app_updates), ("new_releases", &mut cfg.notifications.new_releases)] {
+            if let Some(v) = n.get(field) {
+                *slot = parse_bool(v, &format!("notifications.{field}"))?;
+                updated.push(format!("notifications.{field}"));
+            }
+        }
+    }
+
+    if let Some(v) = args.get("plugins").and_then(|p| p.get("auto_update")) {
+        cfg.plugins.auto_update = parse_bool(v, "plugins.auto_update")?;
+        updated.push("plugins.auto_update".into());
     }
 
     if let Some(v) = args.get("stats").and_then(|s| s.get("enabled")) {
@@ -2242,15 +3063,15 @@ mod tests {
     fn settings_snapshot_filters_and_exposes_available() {
         let cfg = Config::default();
         let installed = vec!["plugin:midnight".to_string()];
-        let all = settings_snapshot_from(&cfg, &installed, None).unwrap();
+        let all = settings_snapshot_from(&cfg, &installed, &[], None).unwrap();
         assert!(all["settings"]["appearance"].is_object());
         assert!(all["settings"]["audio"].is_object());
         assert!(all["available"]["themes"].as_array().unwrap().iter().any(|t| t == "plugin:midnight"));
 
-        let only = settings_snapshot_from(&cfg, &installed, Some("appearance")).unwrap();
+        let only = settings_snapshot_from(&cfg, &installed, &[], Some("appearance")).unwrap();
         assert_eq!(only["settings"].as_object().unwrap().len(), 1);
         assert!(only["settings"]["appearance"].is_object());
-        assert!(settings_snapshot_from(&cfg, &installed, Some("nope")).is_err());
+        assert!(settings_snapshot_from(&cfg, &installed, &[], Some("nope")).is_err());
     }
 
     #[test]
@@ -2264,6 +3085,7 @@ mod tests {
         let updated = apply_settings_patch_with(
             &mut cfg,
             &installed,
+            &[],
             &json!({
                 "general": { "language": "de" },
                 "appearance": {
@@ -2297,7 +3119,7 @@ mod tests {
         assert_eq!(cfg.audio.crossfade_s, 5);
         assert_eq!(cfg.playback.shuffle, ShuffleStyle::Random);
         assert!(cfg.playback.patient_search);
-        assert_eq!(cfg.sharing.profile_sections, vec!["recent".to_string(), "playlists".to_string(), "top".to_string()]);
+        assert_eq!(cfg.sharing.profile_sections, vec!["recent".to_string(), "playlists".to_string(), "top".to_string(), "now".to_string(), "artists".to_string()]);
         assert_eq!(cfg.lists.sort.get("liked"), Some(&ListSort::Title));
 
         // Device-local settings must never be modified.
@@ -2307,10 +3129,58 @@ mod tests {
     }
 
     #[test]
+    fn new_settings_read_back_as_written() {
+        let mut cfg = Config::default();
+        let bgs = vec!["own:sky.jpg".to_string()];
+        apply_settings_patch_with(
+            &mut cfg,
+            &[],
+            &bgs,
+            &json!({
+                "appearance": { "background_image": "own:sky.jpg", "background_dim": 2.0, "contrast": "light", "text_size": 1.13, "solid_color": "#AABBCC" },
+                "audio": { "channels": "spatial", "data_saver": true },
+                "playback": { "pause_for_others": false, "media_buttons": "modes" },
+                "player": { "np_lyrics": false },
+                "recommendations": { "drift_radio": true, "suggestions": false },
+                "notifications": { "new_releases": false },
+                "plugins": { "auto_update": false }
+            }),
+        )
+        .unwrap();
+        let v = settings_snapshot_from(&cfg, &[], &bgs, None).unwrap()["settings"].clone();
+        assert_eq!(v["appearance"]["background_image"], "own:sky.jpg");
+        assert_eq!(v["appearance"]["background_dim"].as_f64().unwrap() as f32, 0.9);
+        assert_eq!(v["appearance"]["contrast"], "light");
+        assert_eq!(v["appearance"]["text_size"].as_f64().unwrap() as f32, 1.15);
+        assert_eq!(v["appearance"]["solid_color"], "#aabbcc");
+        assert_eq!((v["audio"]["channels"].as_str(), v["audio"]["data_saver"].as_bool()), (Some("spatial"), Some(true)));
+        assert_eq!((v["playback"]["pause_for_others"].as_bool(), v["playback"]["media_buttons"].as_str()), (Some(false), Some("modes")));
+        assert_eq!(v["player"]["np_lyrics"], false);
+        assert_eq!((v["recommendations"]["drift_radio"].as_bool(), v["recommendations"]["suggestions"].as_bool()), (Some(true), Some(false)));
+        assert_eq!(v["notifications"]["new_releases"], false);
+        assert_eq!(v["plugins"]["auto_update"], false);
+        // Device-bound settings stay out.
+        assert!(v["audio"].get("output_device").is_none() && v.get("storage").is_none());
+        // Bad values are refused (set_settings then commits nothing).
+        assert!(apply_settings_patch_with(&mut cfg, &[], &bgs, &json!({ "appearance": { "background_image": "own:nope.jpg" } })).is_err());
+        assert!(apply_settings_patch_with(&mut cfg, &[], &bgs, &json!({ "audio": { "channels": "quad" } })).is_err());
+        assert!(apply_settings_patch_with(&mut cfg, &[], &bgs, &json!({ "appearance": { "solid_color": "red" } })).is_err());
+    }
+
+    #[test]
+    fn page_requests_match_the_app() {
+        assert_eq!(page_request(&json!({ "page": "playlist", "id": "p1" })).unwrap(), json!({ "list": { "kind": "playlist", "id": "p1" } }));
+        assert_eq!(page_request(&json!({ "page": "settings" })).unwrap(), json!({ "settings": "overview" }));
+        assert_eq!(page_request(&json!({ "page": "profile", "name": "@ana" })).unwrap(), json!({ "profile": "ana" }));
+        assert!(page_request(&json!({ "page": "album", "name": "x" })).is_err());
+        assert!(page_request(&json!({ "page": "nowhere" })).is_err());
+    }
+
+    #[test]
     fn settings_patch_rejects_invalid_values() {
         let mut cfg = Config::default();
-        assert!(apply_settings_patch_with(&mut cfg, &[], &json!({})).is_err());
-        assert!(apply_settings_patch_with(&mut cfg, &[], &json!({ "appearance": { "theme": "nonexistent" } })).is_err());
-        assert!(apply_settings_patch_with(&mut cfg, &[], &json!({ "audio": { "eq_gains": [1.0, 2.0] } })).is_err());
+        assert!(apply_settings_patch_with(&mut cfg, &[], &[], &json!({})).is_err());
+        assert!(apply_settings_patch_with(&mut cfg, &[], &[], &json!({ "appearance": { "theme": "nonexistent" } })).is_err());
+        assert!(apply_settings_patch_with(&mut cfg, &[], &[], &json!({ "audio": { "eq_gains": [1.0, 2.0] } })).is_err());
     }
 }

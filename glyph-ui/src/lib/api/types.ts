@@ -476,7 +476,16 @@ export interface Account {
   last_sync?: number | null;
 }
 
-export type ProfileSection = "playlists" | "top" | "recent";
+/** Sections a profile can show, in the default order (glyph_protocol::PROFILE_SECTIONS). */
+export const PROFILE_SECTIONS = ["now", "playlists", "top", "recent", "artists"] as const;
+export type ProfileSection = (typeof PROFILE_SECTIONS)[number];
+/** Known sections in the given order without duplicates, then the missing ones. */
+export function normalizeProfileSections(raw?: readonly string[] | null): ProfileSection[] {
+  const out: ProfileSection[] = [];
+  for (const s of raw ?? []) if ((PROFILE_SECTIONS as readonly string[]).includes(s) && !out.includes(s as ProfileSection)) out.push(s as ProfileSection);
+  for (const d of PROFILE_SECTIONS) if (!out.includes(d)) out.push(d);
+  return out;
+}
 
 export interface Profile {
   handle: string;
@@ -499,7 +508,7 @@ export interface Profile {
   /** The song playing now, if the owner shares it. */
   now?: { track: Track; at: number } | null;
   /** Links to other services (`discord`, `website`, `github`, `x`, `instagram`). */
-  links?: { kind: string; value: string }[];
+  links?: { kind: string; value: string; plate?: boolean }[];
   /** Profile colour, `#rrggbb`. */
   color?: string | null;
 }
@@ -616,7 +625,7 @@ export interface BackendEvents {
   sleep: { state: "done" };
   update: UpdateInfo | null;
   /** A tapped notification (glyph://update, glyph://album/..): the page to show. */
-  open_page: { settings?: string; album?: { artist: string; title: string }; search?: string; artist?: string };
+  open_page: { settings?: string; album?: { artist: string; title: string }; search?: string; artist?: string; list?: ListKey; profile?: string; view?: string };
   /** The server takes this app version no more (or again): "Update Glyph". */
   app_outdated: { outdated: boolean; min: string | null; current: string };
   /** Web player: neither YouTube nor the glyph-server backup plays here: point to the app. */

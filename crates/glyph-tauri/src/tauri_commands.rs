@@ -578,6 +578,21 @@ pub fn download(core: C, tracks: Vec<Track>) {
 }
 
 #[tauri::command(rename_all = "snake_case")]
+pub async fn download_on_device(core: C<'_>, device: String, tracks: Vec<Track>) -> Res<Value> {
+    let (outcome, name) = storage::download_on_device(&core, &device, tracks, true).await?;
+    let waiting = matches!(outcome, storage::DeviceDownloadOutcome::Waiting);
+    Ok(serde_json::json!({ "started": !waiting, "waiting": waiting, "device": name }))
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub fn device_downloads_waiting(core: C) -> Value {
+    serde_json::json!(storage::waiting_device_downloads(&core)
+        .into_iter()
+        .map(|(id, n)| serde_json::json!({ "device": id, "songs": n }))
+        .collect::<Vec<_>>())
+}
+
+#[tauri::command(rename_all = "snake_case")]
 pub fn download_cancel(core: C, tracks: Vec<Track>) {
     storage::download_cancel(&core, tracks)
 }
@@ -904,6 +919,11 @@ pub async fn admin_call(core: C<'_>, method: String, path: String, body: Option<
 }
 
 #[tauri::command(rename_all = "snake_case")]
+pub async fn account_rename_device(core: C<'_>, id: String, name: String) -> Res<Value> {
+    account::account_rename_device(&core, id, name).await
+}
+
+#[tauri::command(rename_all = "snake_case")]
 pub async fn account_remove_device(core: C<'_>, id: String) -> Res {
     account::account_remove_device(&core, id).await
 }
@@ -939,6 +959,11 @@ pub async fn profile(core: C<'_>, handle: String) -> Res<Value> {
 }
 
 #[tauri::command(rename_all = "snake_case")]
+pub async fn profile_favicon(core: C<'_>, host: String) -> Res<Option<String>> {
+    account::profile_favicon(&core, host).await
+}
+
+#[tauri::command(rename_all = "snake_case")]
 pub async fn profile_image(core: C<'_>, handle: String, sha: String) -> Res<Option<String>> {
     account::profile_image(&core, handle, sha).await
 }
@@ -964,12 +989,14 @@ pub async fn profile_update(
     public: Option<bool>,
     show_recent: Option<bool>,
     show_top: Option<bool>,
+    show_now: Option<bool>,
+    show_artists: Option<bool>,
     playlists: Option<Vec<String>>,
     sections: Option<Vec<String>>,
     links: Option<Vec<glyph_protocol::ProfileLink>>,
     color: Option<String>,
 ) -> Res {
-    account::profile_update(&core, public, show_recent, show_top, playlists, sections, links, color).await
+    account::profile_update(&core, public, show_recent, show_top, show_now, show_artists, playlists, sections, links, color).await
 }
 
 #[tauri::command(rename_all = "snake_case")]
@@ -1278,6 +1305,26 @@ pub fn plugin_set_value(core: C<'_>, plugin: String, item: String, value: Value)
 #[tauri::command(rename_all = "snake_case")]
 pub fn plugin_action(core: C<'_>, plugin: String, item: String) {
     plugins::plugin_action(&core, plugin, item)
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub fn plugin_menu(core: C<'_>, plugin: String, id: String, target: Option<Value>) -> Res {
+    plugins::plugin_menu(&core, plugin, id, target.unwrap_or(Value::Null))
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub fn plugin_command(core: C<'_>, plugin: String, id: String) -> Res {
+    plugins::plugin_command(&core, plugin, id)
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub fn plugin_view(core: C<'_>, plugin: String) -> Res<Value> {
+    plugins::plugin_view(&core, plugin)
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub fn plugin_view_action(core: C<'_>, plugin: String, row: String, action: String) -> Res {
+    plugins::plugin_view_action(&core, plugin, row, action)
 }
 
 #[tauri::command(rename_all = "snake_case")]

@@ -129,7 +129,7 @@
       {#if hasLibrary}<HomeCards />{/if}
     {:else if part === "recent"}
       {#if recent.length}
-        <HomeSection icon="disc-3" title={t("home.recent")} more={() => app.openListView({ kind: "recent" })}>
+        <HomeSection icon="disc-3" title={t("home.recent")} accent={t("home.recent.hl")} more={() => app.openListView({ kind: "recent" })}>
           <HScroll>
             {#each recent as it, i (it.key)}
               {#if it.kind === "song"}
@@ -145,13 +145,13 @@
       {/if}
     {:else if part === "new_releases"}
       {#if releases.length}
-        <HomeSection icon="sparkles" title={t("home.new_releases")}>
+        <HomeSection icon="sparkles" title={t("home.new_releases")} accent={t("home.new_releases.hl")}>
           <HScroll>{#each releases as r (r.id)}<ReleaseCard release={r} />{/each}</HScroll>
         </HomeSection>
       {/if}
     {:else if part === "mixes"}
       {#if mixes.length && !loading}
-        <HomeSection icon="sparkles" title={t("taste.home.mixes")} more={() => app.navigate("taste")} moreLabel={t("taste.title")}>
+        <HomeSection icon="sparkles" title={t("taste.home.mixes")} accent={t("home.for_you")} more={() => app.navigate("taste")} moreLabel={t("taste.title")}>
           <HScroll>{#each mixes as mix, i (mix.id)}<MixCard {mix} n={i + 1} />{/each}</HScroll>
         </HomeSection>
       {/if}
@@ -159,11 +159,11 @@
       {#if showRecs && (loading || recs.length)}
         <SkeletonSwap {loading}>
           {#snippet skeleton()}
-            <HomeSection icon="heart" title={t("home.recs")}>
+            <HomeSection icon="heart" title={t("home.recs")} accent={t("home.for_you")}>
               <HScroll>{#each Array(7) as _, i}<CardSkeleton id="home-recs" {i} />{/each}</HScroll>
             </HomeSection>
           {/snippet}
-          <HomeSection icon="heart" title={t("home.recs")} more={showAll(t("home.recs"), "heart", recs)}>
+          <HomeSection icon="heart" title={t("home.recs")} accent={t("home.for_you")} more={showAll(t("home.recs"), "heart", recs)}>
             <HScroll>{#each recs as tr, i (trackKey(tr))}<SongCard track={tr} onplay={() => app.play(recs, i)} />{/each}</HScroll>
           </HomeSection>
         </SkeletonSwap>
@@ -172,11 +172,11 @@
       {#if loading || trending.length}
         <SkeletonSwap {loading}>
           {#snippet skeleton()}
-            <HomeSection icon="headphones" title={t("home.trending")}>
+            <HomeSection icon="headphones" title={t("home.trending")} accent={t("home.trending.hl")}>
               <HScroll>{#each Array(7) as _, i}<CardSkeleton id="home-trend" {i} />{/each}</HScroll>
             </HomeSection>
           {/snippet}
-          <HomeSection icon="headphones" title={t("home.trending")} more={showAll(t("home.trending"), "headphones", trending)}>
+          <HomeSection icon="headphones" title={t("home.trending")} accent={t("home.trending.hl")} more={showAll(t("home.trending"), "headphones", trending)}>
             <HScroll>{#each trending as tr, i (trackKey(tr))}<SongCard track={tr} onplay={() => app.play(trending, i)} />{/each}</HScroll>
           </HomeSection>
         </SkeletonSwap>

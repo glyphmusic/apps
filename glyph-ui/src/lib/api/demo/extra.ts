@@ -42,6 +42,7 @@ import type { DemoCtx, DemoHandler } from "../demo";
 import type { Playlist, Profile, Track } from "../types";
 import { ARTISTS, TRACKS, byArtist, demoCover, hash } from "../demo-data";
 import { st as demoSettings } from "./settings";
+import { DEMO_FAVICONS } from "./favicons";
 import type { StatsRange, StatsRecap, StatsSummary } from "../../pages/stats/types";
 import type { LocalPage } from "../../pages/local/local.svelte";
 import type { DeviceX } from "../../connect";
@@ -75,19 +76,19 @@ function profile(handle: string): Profile & { private?: boolean; recent?: Track[
     followers: (n % 900) + (follows.has(h) ? 1 : 0), following: n % 120, playlists,
     created_at: Date.UTC(2026, n % 12, 1 + (n % 27)),
     badges: [["team", "early"], ["plugin", "early"], ["supporter"], ["early"], []][n % 5],
-    now: n % 2 === 0 ? { track: TRACKS[n % TRACKS.length], at: Date.now() } : null,
+    now: (isMe ? demoSettings.profile.show_now : n % 2 === 0) ? { track: TRACKS[n % TRACKS.length], at: Date.now() } : null,
     links: isMe ? demoSettings.profile.links ?? [] : [
       { kind: "discord", value: h },
-      { kind: "website", value: `https://${h}.example.com` },
+      { kind: "website", value: "https://glyph.my" },
       { kind: "github", value: h },
-    ].slice(0, 1 + (n % 3)),
+    ],
     color: isMe ? demoSettings.profile.color ?? null : ["#ff4fa3", "#7c5cff", "#2bb3a3", "#f0a030", null][n % 5],
-    top_artists: n % 2 ? ARTISTS.slice(n % 4, (n % 4) + 5) : [],
+    top_artists: (isMe ? demoSettings.profile.show_artists : n % 2) ? ARTISTS.slice(n % 4, (n % 4) + 5) : [],
     top_tracks: pick(n % 11, 10),
     is_me: isMe, follows: follows.has(h),
     private: h === "quiet_one",
     recent: pick(n % 7 + 2, 12),
-    sections: ["playlists", "top", "recent"],
+    sections: isMe ? demoSettings.profile.sections ?? [] : ["now", "playlists", "top", "recent", "artists"],
   };
 }
 
@@ -183,7 +184,7 @@ function localPage(ctx: DemoCtx, a: Record<string, any>): LocalPage {
 let devs: DeviceX[] = [
   { id: "this", name: "This computer", kind: "this", active: true },
   { id: "acc-1", name: "Studio laptop", kind: "account", active: false, platform: "windows", playing: true, track: "Tame Impala · Let It Happen" },
-  { id: "acc-2", name: "Pocket phone", kind: "account", active: false, platform: "android", playing: false },
+  { id: "acc-2", name: "Pocket phone", kind: "account", active: false, platform: "android", playing: false, offline: true },
   { id: "net-1", name: "Living room TV", kind: "cast", active: false, protocol: "Google Cast", icon: "tv" },
   { id: "net-2", name: "Kitchen speaker", kind: "upnp", active: false, protocol: "DLNA", icon: "speaker" },
   { id: "net-3", name: "Bedroom stereo", kind: "airplay", active: false, protocol: "AirPlay", icon: "speaker" },
@@ -219,6 +220,16 @@ function newJam(host: boolean, code: string, ctx: DemoCtx): void {
 const jamHandlers: Record<string, DemoHandler> = {
   jam_state: (_, a) => snap(!!a.queue_all),
   account_devices_open: () => undefined,
+  download_on_device: (ctx, a) => {
+    const d = devs.find((x) => x.id === a.device);
+    const n = (a.tracks as unknown[]).length;
+    if (!d || d.kind === "this") { ctx.emit("toast", { text: "Downloading", kind: "info" }); return { started: true, waiting: false, device: "this" }; }
+    const waiting = !!d.offline;
+    const key = waiting ? "dl_device.offline" : "dl_device.started";
+    ctx.emit("toast", { key, text: key, vars: { device: d.name, n }, sub: waiting ? `The download starts as soon as ${d.name} is online.` : "It starts there right away.", kind: waiting ? "info" : "ok" });
+    return { started: !waiting, waiting, device: d.name };
+  },
+  device_downloads_waiting: () => [],
   set_playing_from: () => undefined,
   jam_start: (ctx) => { newJam(true, "K7P2QX", ctx); return snap(); },
   jam_join: (ctx, a) => { newJam(false, String(a.code), ctx); return snap(); },
@@ -249,6 +260,8 @@ export const handlers: Record<string, DemoHandler> = {
   artists_meta: () => [],
   profile: (_, a) => profile(String(a.handle).trim().replace(/^@/, "")),
   profile_playlist: (_, a) => profile(String(a.handle)).playlists.find((p) => p.id === a.id)?.tracks ?? [],
+  // The real app asks the server (GET /v1/favicon), never the site.
+  profile_favicon: (_, a) => DEMO_FAVICONS[String(a.host)] ?? null,
   profile_follow: (_, a) => {
     const h = String(a.handle).trim().replace(/^@/, "").toLowerCase();
     if (a.on) follows.add(h);

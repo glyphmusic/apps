@@ -6,7 +6,7 @@ import type {
   Account, BackendEvents, Config, Library, LibraryFolder, ListKey, Playlist, Profile, RecentItem, SearchItem, Track,
 } from "./types";
 import type { ProfileSettingsData } from "../settings/types";
-import { listId, sameList, trackKey } from "./types";
+import { listId, normalizeProfileSections, sameList, trackKey } from "./types";
 import { adminPathOk } from "../admin/api";
 import {
   b64url, DataKey, deriveLoginKey, derivePasswordKey, DeviceKey, openFromDevice, randomBytes,
@@ -91,7 +91,7 @@ interface GuestSnapshot {
 const norm = (s: string) => s.trim().toLowerCase();
 const nowSec = () => Math.floor(Date.now() / 1000);
 
-function detectPlatform(): string {
+export function detectPlatform(): string {
   const ua = typeof navigator !== "undefined" ? navigator.userAgent.toLowerCase() : "";
   if (ua.includes("android")) return "android";
   if (ua.includes("iphone") || ua.includes("ipad") || ua.includes("ipod")) return "ios";
@@ -101,7 +101,7 @@ function detectPlatform(): string {
   return "other";
 }
 
-function detectDeviceName(): string {
+export function detectDeviceName(): string {
   const ua = typeof navigator !== "undefined" ? navigator.userAgent : "";
   const nav = typeof navigator !== "undefined" ? (navigator as Navigator & { standalone?: boolean }) : undefined;
   const standalone = nav?.standalone === true
@@ -204,14 +204,7 @@ function pickJournalKey(journal: SyncJournal, kind: string, primary: string, fal
   return primary;
 }
 
-function normalizeSections(raw?: readonly string[] | null): ("playlists" | "top" | "recent")[] {
-  const out: ("playlists" | "top" | "recent")[] = [];
-  for (const s of raw ?? []) {
-    if ((s === "playlists" || s === "top" || s === "recent") && !out.includes(s)) out.push(s);
-  }
-  for (const d of ["playlists", "top", "recent"] as const) if (!out.includes(d)) out.push(d);
-  return out;
-}
+const normalizeSections = normalizeProfileSections;
 
 function wireToProfileSettings(handle: string, w: Partial<ProfileSettingsWire>, fallback?: string[]): ProfileSettingsData {
   const av = w.avatar ?? null;
@@ -220,6 +213,8 @@ function wireToProfileSettings(handle: string, w: Partial<ProfileSettingsWire>, 
     public: Boolean(w.public),
     show_recent: w.show_recent ?? true,
     show_top: Boolean(w.show_top),
+    show_now: Boolean(w.show_now),
+    show_artists: Boolean(w.show_artists),
     playlists: w.playlists ?? [],
     sections: normalizeSections(w.sections?.length ? w.sections : fallback),
     avatar: av,
@@ -267,6 +262,9 @@ export class WebAccountManager {
   private resyncPending = false;
   private webLogins: { domain: string; at: number }[] = [];
   private refreshing: Promise<string | null> | null = null;
+
+  /** Website icons by host (object URLs; null = none). */
+  private favicons = new Map<string, string | null>();
 
   constructor(private host: WebAccountHost) {
     this.session = load<StoredAccountSession>("account") ?? null;
@@ -1552,7 +1550,7 @@ export class WebAccountManager {
           links: pub.links ?? [],
           color: pub.color ?? null,
           is_me,
-          top_artists: [],
+          top_artists: pub.artists ?? [],
           top_tracks: pub.top ?? [],
           playlists,
           recent: pub.recent ?? [],
@@ -1577,6 +1575,17 @@ export class WebAccountManager {
         return server.profileImageUrl(handle, sha);
       },
 
+      profile_favicon: async (a) => {
+        const host = String(a.host ?? "").trim().toLowerCase();
+        if (!/^[a-z0-9.-]+\.[a-z]{2,}$/.test(host)) return null;
+        const hit = this.favicons.get(host);
+        if (hit !== undefined) return hit;
+        const blob = await this.runAuthed((token) => server.favicon(host, token)).catch(() => null);
+        const url = blob ? URL.createObjectURL(blob) : null;
+        this.favicons.set(host, url);
+        return url;
+      },
+
       profile_follow: async (a) => {
         const handle = String(a.handle ?? "").trim().replace(/^@/, "");
         return this.runAuthed((token) => server.profileFollow(handle, Boolean(a.on), token));
@@ -1592,12 +1601,14 @@ export class WebAccountManager {
       profile_update: async (a) => {
         const token = await this.validToken();
         const handle = this.session!.account.handle;
-        const patch: { public?: boolean; show_recent?: boolean; show_top?: boolean; playlists?: string[]; sections?: string[]; links?: { kind: string; value: string }[]; color?: string } = {};
+        const patch: { public?: boolean; show_recent?: boolean; show_top?: boolean; show_now?: boolean; show_artists?: boolean; playlists?: string[]; sections?: string[]; links?: { kind: string; value: string }[]; color?: string } = {};
         if (Array.isArray(a.links)) patch.links = a.links as { kind: string; value: string }[];
         if (typeof a.color === "string") patch.color = a.color;
         if (typeof a.public === "boolean") patch.public = a.public;
         if (typeof a.show_recent === "boolean") patch.show_recent = a.show_recent;
         if (typeof a.show_top === "boolean") patch.show_top = a.show_top;
+        if (typeof a.show_now === "boolean") patch.show_now = a.show_now;
+        if (typeof a.show_artists === "boolean") patch.show_artists = a.show_artists;
         if (Array.isArray(a.playlists)) patch.playlists = a.playlists;
         if (Array.isArray(a.sections)) {
           const sec = normalizeSections(a.sections as string[]);

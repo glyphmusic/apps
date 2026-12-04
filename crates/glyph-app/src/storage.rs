@@ -321,6 +321,153 @@ pub fn download(core: C, tracks: Vec<Track>) {
     download_tracks(core, tracks, false);
 }
 
+/// Songs another device of the account asked this one to download ("Download
+/// on another device"): a short note says where it came from, then they
+/// download like any download started here.
+pub fn download_from_device(core: &Arc<Core>, tracks: Vec<Track>, from: &str) {
+    if tracks.is_empty() {
+        return;
+    }
+    let from = if from.trim().is_empty() { crate::i18n::tr(core, "dl_device.another") } else { from.trim().to_string() };
+    let n = tracks.len().to_string();
+    let text = crate::i18n::trf(core, "dl_device.received.text", &[("n", &n)]);
+    core.emit_toast("dl_device.received", Some(json!({ "device": from, "n": tracks.len() })), Some(&text), "info");
+    download_tracks(core, tracks, false);
+}
+
+/// Download requests that waited in the account for this device (it was
+/// offline or busy when they were sent): downloads them and removes them,
+/// so the other devices see them done. Called after every sync round.
+pub fn take_device_downloads(core: &Arc<Core>) {
+    let Some(me) = core.backend().and_then(|b| b.account()).map(|a| a.device_id) else { return };
+    let mine: Vec<glyph_core::library::DeviceDownload> = {
+        let mut st = core.st();
+        if !st.library.device_downloads.iter().any(|d| d.target == me) {
+            return;
+        }
+        let (mine, rest): (Vec<_>, Vec<_>) = std::mem::take(&mut st.library.device_downloads).into_iter().partition(|d| d.target == me);
+        st.library.device_downloads = rest;
+        mine
+    };
+    core.library_changed();
+    for d in mine {
+        download_from_device(core, d.tracks, &d.from);
+    }
+}
+
+/// Puts a download for another device of the account into the account: it
+/// starts there the next time that device is online.
+pub fn queue_device_download(core: &Arc<Core>, target: &str, tracks: Vec<Track>) {
+    let from = crate::account::outputs_snapshot(core)
+        .0
+        .iter()
+        .find(|o| o.device.current)
+        .map(|o| o.device.name.clone())
+        .unwrap_or_else(glyph_core::account::device_name);
+    let id = {
+        let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos());
+        format!("{:x}{:x}", nanos, std::process::id())
+    };
+    let mut tracks = tracks;
+    tracks.truncate(glyph_core::sync::DEVICE_DOWNLOAD_MAX);
+    core.st().library.device_downloads.push(glyph_core::library::DeviceDownload {
+        id,
+        target: target.to_string(),
+        from,
+        tracks,
+        at: glyph_core::paths::now_unix() * 1000,
+    });
+    core.library_changed();
+}
+
+/// How a download for another device went.
+pub enum DeviceDownloadOutcome {
+    /// It runs on that device now (or here, for this device).
+    Started,
+    /// That device is offline or busy: it starts there once it is online.
+    Waiting,
+}
+
+/// "Download on another device": sends the songs to account device `id`
+/// like remote playback sends a queue (`Command::Download`). When that
+/// device is offline, busy or does not confirm, the songs wait in the
+/// account (`queue_device_download`) and download there once it is online.
+/// `toast`: tell the user here what happened (title and text).
+pub async fn download_on_device(core: &Arc<Core>, id: &str, tracks: Vec<Track>, toast_here: bool) -> Res<(DeviceDownloadOutcome, String)> {
+    use glyph_protocol::playback::{Command, Send as PlaySend};
+    if tracks.is_empty() {
+        return Err("no songs".into());
+    }
+    let b = core.backend_or_err()?;
+    if b.account().is_none() {
+        return Err(crate::i18n::tr(core, "dl_device.signed_out"));
+    }
+    let (outputs, _) = crate::account::outputs_snapshot(core);
+    let Some(target) = outputs.iter().find(|o| o.device.id == id).cloned() else {
+        return Err(crate::i18n::tr(core, "dl_device.unknown"));
+    };
+    let name = target.device.name.clone();
+    if target.device.current {
+        download(core, tracks);
+        return Ok((DeviceDownloadOutcome::Started, name));
+    }
+    let n = tracks.len();
+    let mut sent = false;
+    if target.online && target.state.available {
+        let from = outputs.iter().find(|o| o.device.current).map(|o| o.device.name.clone()).unwrap_or_else(glyph_core::account::device_name);
+        let send = PlaySend { request_id: None, target: target.device.id.clone(), command: Command::Download { tracks: tracks.clone(), from } };
+        sent = if target.state.acknowledgements {
+            matches!(tokio::time::timeout(Duration::from_secs(18), b.playback_command(send)).await, Ok(Ok(())))
+        } else {
+            let rx = b.playback_send(send);
+            matches!(crate::rt::spawn_blocking(move || rx.recv_timeout(Duration::from_secs(10))).await, Ok(Ok(Ok(()))))
+        };
+    }
+    let outcome = if sent {
+        DeviceDownloadOutcome::Started
+    } else {
+        queue_device_download(core, &target.device.id, tracks);
+        DeviceDownloadOutcome::Waiting
+    };
+    if toast_here {
+        let count = n.to_string();
+        match outcome {
+            DeviceDownloadOutcome::Started => {
+                let text = crate::i18n::trf(core, "dl_device.started.text", &[("n", &count)]);
+                core.emit_toast("dl_device.started", Some(json!({ "device": name, "n": n })), Some(&text), "ok");
+            }
+            DeviceDownloadOutcome::Waiting => {
+                let text = crate::i18n::trf(core, "dl_device.offline.text", &[("device", &name)]);
+                core.emit_toast("dl_device.offline", Some(json!({ "device": name, "n": n })), Some(&text), "info");
+            }
+        }
+    }
+    Ok((outcome, name))
+}
+
+/// Requests still waiting for other devices: `(device id, songs)`.
+pub fn waiting_device_downloads(core: &Core) -> Vec<(String, usize)> {
+    let mut out: Vec<(String, usize)> = Vec::new();
+    for d in &core.st().library.device_downloads {
+        match out.iter_mut().find(|(t, _)| *t == d.target) {
+            Some((_, n)) => *n += d.tracks.len(),
+            None => out.push((d.target.clone(), d.tracks.len())),
+        }
+    }
+    out
+}
+
+/// Songs downloading or waiting for their turn, with their progress (0..1)
+/// where it is known.
+pub fn active_downloads(core: &Core) -> Vec<(Track, Option<f32>)> {
+    let list: Vec<Track> = active_lock().values().filter(|e| !e.cancel.is_cancelled()).map(|e| e.track.clone()).collect();
+    let b = core.backend();
+    list.into_iter().map(|t| {
+        let p = b.as_ref().and_then(|b| b.download_progress(&t)).flatten();
+        (t, p)
+    }).collect()
+}
+
 /// Cancels running or queued downloads for `tracks`.
 pub fn download_cancel(core: C, tracks: Vec<Track>) {
     let mut cancelled: Vec<(String, String)> = Vec::new();

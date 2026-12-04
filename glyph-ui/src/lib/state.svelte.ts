@@ -48,16 +48,18 @@ function moveIn(q: QueueState, from: number, to: number) {
 }
 
 export type View =
-  | "home" | "search" | "library" | "now_playing" | "list" | "artist" | "profile" | "section" | "releases" | "similar" | "stats" | "taste" | "local" | "server";
+  | "home" | "search" | "library" | "now_playing" | "list" | "artist" | "profile" | "section" | "releases" | "similar" | "stats" | "taste" | "local" | "server"
+  /** A plugin's own page (`openPlugin` names the plugin). */
+  | "plugin";
 
 export type SettingsPage =
   | "overview" | "playback" | "audio" | "appearance" | "server" | "account" | "storage" | "transfer" | "migrate" | "integrations" | "plugins" | "status" | "about" | "system" | "notifications";
 
 export type SearchFilter = "all" | "tracks" | "albums" | "artists";
 
-export type ControlMenu = "sleep" | "sort" | "mini" | "repeat" | "shuffle" | "back" | "forward" | "volume" | "account" | "create";
+export type ControlMenu = "sleep" | "sort" | "mini" | "repeat" | "shuffle" | "back" | "forward" | "volume" | "account" | "create" | "download";
 
-export interface Route { view: View; list: ListKey | null; artist: string | null; profile: string | null; section: Section | null; scrollTop?: number }
+export interface Route { view: View; list: ListKey | null; artist: string | null; profile: string | null; section: Section | null; scrollTop?: number; plugin?: string | null }
 export interface Section { title: string; icon: string; tracks: Track[]; subtitle?: string; tags?: string[]; canSavePlaylist?: boolean; /** Creator line ("Made for you" for mixes). */ by?: string; /** Optional accent hue (0..360) for the hero gradient before cover tint loads. */ accentHue?: number; /** Generated mix: draw the brand cover (lib/brand/MixCover). */ mix?: { id: string; label: string } }
 
 export interface VideoPlaybackProxy {
@@ -216,6 +218,8 @@ class App {
   /** The list or artist page the queue was last started from (`play`), for the "Playing from" link. */
   playOrigin = $state<{ context: string | null; list: ListKey | null; artist: string | null } | null>(null);
   openProfile = $state<string | null>(null);
+  /** The plugin whose page is open (view "plugin"). */
+  openPlugin = $state<string | null>(null);
   section = $state<Section | null>(null);
   history = $state<Route[]>([]);
   forwardHistory = $state<Route[]>([]);
@@ -238,7 +242,8 @@ class App {
 
   // ---- menus, dialogs, toasts ----
   ctx = $state<CtxMenu | null>(null);
-  controlMenu = $state<{ menu: ControlMenu; x: number; y: number } | null>(null);
+  /** `tracks`: the songs of the "download" menu (this device or another device of the account). */
+  controlMenu = $state<{ menu: ControlMenu; x: number; y: number; tracks?: Track[] } | null>(null);
   nameDialog = $state<NameDialog | null>(null);
   addSongs = $state<{ id: string; tab: number } | null>(null);
   toasts = $state<Toast[]>([]);
@@ -339,6 +344,7 @@ class App {
         this.queueSettled();
       }
       this.queue = q;
+      if (this.radioActive && this.radioActive.context === undefined && q.context !== this.radioCtxBefore) this.radioActive = { ...this.radioActive, context: q.context ?? null };
       this.scheduleUpcomingArtistPreload();
     });
     // The core sends only the parts that changed (`{ __patch: {..} }`); the
@@ -390,6 +396,7 @@ class App {
     api.on("artist", (a) => this.cacheArtist(a));
     api.on("lyrics", (l) => { if (l.key === this.lyrics.key || l.key === this.currentKey) this.lyrics = l; });
     api.on("toast", (m) => {
+      if (m.key === "toast.radio_empty" || m.key === "toast.radio_error") this.radioPending = null;
       const text = m.key ? (m.vars ? tf(m.key, m.vars) : t(m.key)) : m.text;
       const a = m.action;
       const sub = m.sub_key ? t(m.sub_key) : m.sub;
@@ -433,6 +440,10 @@ class App {
       // A voice assistant: "search for X on Glyph", "which songs does X have".
       else if (p?.artist) this.openArtistPage(p.artist);
       else if (p?.search) this.searchFor(p.search);
+      // An AI assistant (MCP open_page): a list, a profile or a main page.
+      else if (p?.list) { this.settingsOpen = false; this.openListView(p.list); }
+      else if (p?.profile) { this.settingsOpen = false; this.openProfilePage(p.profile); }
+      else if (p?.view) this.navigate(p.view as View);
     });
     // It may have been noticed before this page listened.
     void api.call<{ outdated: boolean; min: string | null; current: string } | undefined>("app_outdated").then(setOutdated).catch(() => {});
@@ -687,6 +698,10 @@ class App {
     const prevRepeat = this.player.repeat;
     this.player = p;
     this.posAnchor = { pos: p.position, at: performance.now() };
+    if (this.radioPending) {
+      if (p.status === "loading") this.radioSawLoading = true;
+      else if (this.radioSawLoading || (p.current && trackKey(p.current) !== prevKey)) this.radioStarted();
+    }
     const key = p.current ? trackKey(p.current) : null;
     if (key && key !== prevKey) {
       this.loadLyrics();
@@ -698,13 +713,48 @@ class App {
     this.scheduleClock();
   }
 
+  // ---- radio buttons: spinner while the station is built, accent while it plays ----
+  /** The radio button whose station is being built (e.g. "artist:name"). */
+  radioPending = $state<string | null>(null);
+  /** The radio that plays now; `context` is the queue name it runs under (undefined until known). */
+  radioActive = $state<{ key: string; context: string | null | undefined } | null>(null);
+  private radioSawLoading = false;
+  private radioCtxBefore: string | null | undefined = undefined;
+  private radioTimer = 0;
+  /** Starts a radio from a button: it spins until the first song plays. */
+  startRadio(key: string, call: () => unknown) {
+    this.radioPending = key;
+    this.radioSawLoading = false;
+    this.radioCtxBefore = this.queue.context;
+    clearTimeout(this.radioTimer);
+    this.radioTimer = window.setTimeout(() => { if (this.radioPending === key) this.radioPending = null; }, 60_000);
+    const stop = () => { if (this.radioPending === key) this.radioPending = null; };
+    // Call done and the player never started loading: nothing came of it.
+    Promise.resolve().then(call).then(() => window.setTimeout(() => { if (!this.radioSawLoading) stop(); }, 1500), stop);
+  }
+  private radioStarted() {
+    const key = this.radioPending!;
+    this.radioPending = null;
+    clearTimeout(this.radioTimer);
+    const ctx = this.queue.context;
+    // Same radio started again: the queue name stays the same, still this radio.
+    const again = this.radioActive?.key === key;
+    this.radioActive = { key, context: ctx !== this.radioCtxBefore || again ? ctx ?? null : undefined };
+  }
+  isRadioLoading(key: string) { return this.radioPending === key; }
+  /** The radio from this button still plays (its queue is still the one playing). */
+  isRadioOn(key: string) {
+    const a = this.radioActive;
+    return !!a && a.key === key && a.context !== undefined && a.context === (this.queue.context ?? null) && !!this.player.current;
+  }
+
   get currentKey() { return this.player.current ? trackKey(this.player.current) : null; }
   /** Backend audio engine status (ignores active video playback). */
   get audioPlaying() { return this.player.status === "playing"; }
   get audioLoading() { return this.player.status === "loading"; }
   /** Active playback status (delegates to persistent video playback when in video mode). */
   get playing() { return this.videoMode && this.videoPlayback ? this.videoPlayback.playing : this.audioPlaying; }
-  get loading() { return this.videoMode && this.videoPlayback ? this.videoPlayback.loading : this.audioLoading; }
+  get loading() { return this.videoMode && this.videoPlayback ? this.videoPlayback.loading : this.audioLoading || !!this.radioPending; }
   get duration(): number | null {
     if (this.videoMode && this.videoPlayback && this.videoPlayback.duration > 0) return this.videoPlayback.duration;
     return this.player.duration;
@@ -1202,6 +1252,22 @@ class App {
     }
     return backend().call("download", { tracks });
   }
+  /** Other devices of the signed-in account that can download (watches cannot). */
+  get downloadDevices(): Device[] {
+    return this.account ? this.devices.filter((d) => d.kind === "account" && (d as Device & { platform?: string }).platform !== "wearos") : [];
+  }
+  /** Download button, right-click or long press: pick this device or another one of the account. */
+  openDownloadMenu(e: MouseEvent, tracks: Track[]) {
+    if (!tracks.length || !this.downloadDevices.length) return;
+    e.preventDefault();
+    this.closeMenus();
+    this.controlMenu = { menu: "download", x: e.clientX, y: e.clientY, tracks };
+  }
+  /** "Download on another device": Rust sends it there, or keeps it in the account until that device is online (it says which in a toast). */
+  downloadOn(device: string, tracks: Track[]) {
+    if (!tracks.length) return Promise.resolve();
+    return backend().call("download_on_device", { device, tracks }).catch((e) => this.toast(String(e), "info"));
+  }
   cancelDownloads(tracks: Track[]) {
     const busy = tracks.filter((tr) => trackKey(tr) in this.downloading);
     const list = busy.length ? busy : tracks;
@@ -1317,6 +1383,7 @@ class App {
       artist: artistView ? this.openArtist : null,
       profile: this.view === "profile" ? this.openProfile : null,
       section: this.view === "section" ? this.section : null,
+      plugin: this.view === "plugin" ? this.openPlugin : null,
       scrollTop: this.readMainScrollTop(),
     };
   }
@@ -1336,6 +1403,7 @@ class App {
     if (!isArtistView(this.view)) this.openArtist = null;
     if (this.view !== "profile") this.openProfile = null;
     if (this.view !== "section") this.section = null;
+    if (this.view !== "plugin") this.openPlugin = null;
     // Artist pages opened lately stay, so going back to one is instant
     // (memory pressure still empties them: trimMemory).
     this.trimArtistCache(32);
@@ -1445,6 +1513,7 @@ class App {
     this.openList = r.list;
     this.openArtist = r.artist;
     this.openProfile = r.profile;
+    this.openPlugin = r.plugin ?? null;
     this.section = r.section;
     this.selectedRow = null;
     this.pruneAddSongs();
@@ -1555,6 +1624,13 @@ class App {
   openProfilePage(handle: string) {
     const prev = this.pushView("profile");
     this.openProfile = handle;
+    this.trimOffscreen(prev, true);
+  }
+  /** A plugin's own page (from the sidebar, the quick search or the plugin). */
+  openPluginPage(id: string) {
+    if (this.view === "plugin" && this.openPlugin === id && !this.settingsOpen) return;
+    const prev = this.pushView("plugin");
+    this.openPlugin = id;
     this.trimOffscreen(prev, true);
   }
   openSection(s: Section) {

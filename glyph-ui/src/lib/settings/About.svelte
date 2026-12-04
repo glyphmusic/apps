@@ -129,7 +129,7 @@
     <div class="col">
       <Surface gap={10} pad={20}>
         <div class="card">
-          <NoteLogo rowH={4} />
+          <NoteLogo rowH={9} mark />
           <div class="nm"><span class="g">Glyph</span><span class="ver"><span class="dot"></span><span class="mono">v{app.version}</span></span></div>
           <div class="acts">
             {#if !web}<button class="chk" onclick={check} disabled={u.checking}><Icon name="refresh-cw" size={14} color="rgba(255,255,255,.85)" /><span>{t("update.check")}</span></button>{/if}

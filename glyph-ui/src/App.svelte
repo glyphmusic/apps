@@ -359,7 +359,7 @@
 {:else if error}
   <div class="fatal">
     <div class="ftb" class:mac={isMac()} onmousedown={titlebarDown} role="presentation" data-tauri-drag-region>
-      <span class="logo"><Logo size={15} /></span>
+      <span class="logo"><Logo size={15} mark={false} /></span>
       <span class="sp"></span>
       {#if isTauri() && !isMac() && app.platform !== "android" && app.platform !== "ios"}
         <button class="wb" aria-label="Minimize" onclick={minimize}><Icon name="minus" size={13} /></button>

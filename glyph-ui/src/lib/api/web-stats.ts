@@ -4,18 +4,61 @@
 import type { StatsRange, StatsRecap, StatsSummary } from "../pages/stats/types";
 import { primaryArtist, trackKey, type Track } from "./types";
 import { load, loadBig, remove, saveSoon } from "./web-store";
+import { detectDeviceName, detectPlatform } from "./web-account";
 
-const MAX_ARTISTS = 150;
-const MAX_TRACKS = 200;
+const MAX_ARTISTS = 500;
+const MAX_TRACKS = 1000;
+const MAX_ALBUMS = 300;
 const KEEP_MONTHS = 25;
 
 export interface ArtistStat {
   ms: number;
   plays: number;
+  /** First and last time heard this month (unix seconds, 0 = unknown). */
+  first?: number;
+  last?: number;
 }
 
 export interface TrackStat {
   track: Track;
+  ms: number;
+  plays: number;
+  /** Skipped within 30 s. */
+  skips?: number;
+  first?: number;
+  last?: number;
+}
+
+/** The device a month was counted on (one month = one device). */
+export interface DeviceInfo {
+  /** "phone" or "desktop". */
+  kind: string;
+  /** "web" here; the apps write "android", "windows", ... */
+  platform: string;
+  name: string;
+}
+
+/** Listening of one device over a time range. */
+export interface DeviceUse {
+  /** "this" for this browser, else the synced device id. */
+  id: string;
+  device: DeviceInfo | null;
+  stats: MonthStats;
+}
+
+let thisDevice: DeviceInfo | null = null;
+function deviceInfo(): DeviceInfo {
+  if (!thisDevice) {
+    const p = detectPlatform();
+    thisDevice = { kind: p === "android" || p === "ios" ? "phone" : "desktop", platform: "web", name: detectDeviceName() };
+  }
+  return thisDevice;
+}
+
+export interface AlbumStat {
+  name: string;
+  artist: string;
+  cover?: string | null;
   ms: number;
   plays: number;
 }
@@ -29,6 +72,11 @@ export interface MonthStats {
   hours: number[];
   weekdays: number[];
   days: number[];
+  /** `album|artist` -> stats. */
+  albums: Record<string, AlbumStat>;
+  /** Listening time per source ("deezer", "local", ...). */
+  sources: Record<string, number>;
+  device?: DeviceInfo | null;
 }
 
 interface StatsData {
@@ -46,7 +94,29 @@ function emptyMonth(): MonthStats {
     hours: new Array<number>(24).fill(0),
     weekdays: new Array<number>(7).fill(0),
     days: new Array<number>(31).fill(0),
+    albums: {},
+    sources: {},
   };
+}
+
+const num = (v: unknown) => Number(v) || 0;
+/** Earliest of two times, 0 meaning unknown. */
+const earliest = (a = 0, b = 0) => (!a ? b : !b ? a : Math.min(a, b));
+function seen(e: { first?: number; last?: number }, at: number) {
+  e.first = earliest(e.first, at);
+  e.last = Math.max(e.last ?? 0, at);
+}
+function mergeSeen(e: { first?: number; last?: number }, o: { first?: number; last?: number }) {
+  e.first = earliest(e.first, o.first);
+  e.last = Math.max(e.last ?? 0, o.last ?? 0);
+}
+const unixNow = () => Math.floor(Date.now() / 1000);
+
+function albumKey(track: Track): [string, string, string] | null {
+  const album = track.album?.trim();
+  if (!album) return null;
+  const [ak, an] = creditedArtists(track.artist)[0] ?? ["", ""];
+  return [`${album.toLowerCase()}|${ak}`, album, an];
 }
 
 function normalizeMonth(raw: Partial<MonthStats> | null | undefined): MonthStats {
@@ -58,16 +128,30 @@ function normalizeMonth(raw: Partial<MonthStats> | null | undefined): MonthStats
   if (raw.artists && typeof raw.artists === "object") {
     for (const [k, v] of Object.entries(raw.artists)) {
       if (Array.isArray(v) && v.length === 2 && typeof v[0] === "string" && v[1]) {
-        m.artists[k] = [v[0], { ms: Number(v[1].ms) || 0, plays: Number(v[1].plays) || 0 }];
+        m.artists[k] = [v[0], { ms: num(v[1].ms), plays: num(v[1].plays), first: num(v[1].first), last: num(v[1].last) }];
       }
     }
   }
   if (raw.tracks && typeof raw.tracks === "object") {
     for (const [k, v] of Object.entries(raw.tracks)) {
       if (v && typeof v === "object" && v.track) {
-        m.tracks[k] = { track: v.track, ms: Number(v.ms) || 0, plays: Number(v.plays) || 0 };
+        m.tracks[k] = { track: v.track, ms: num(v.ms), plays: num(v.plays), skips: num(v.skips), first: num(v.first), last: num(v.last) };
       }
     }
+  }
+  if (raw.albums && typeof raw.albums === "object") {
+    for (const [k, v] of Object.entries(raw.albums)) {
+      if (v && typeof v === "object" && typeof v.name === "string") {
+        m.albums[k] = { name: v.name, artist: String(v.artist ?? ""), cover: v.cover ?? null, ms: num(v.ms), plays: num(v.plays) };
+      }
+    }
+  }
+  if (raw.sources && typeof raw.sources === "object") {
+    for (const [k, v] of Object.entries(raw.sources)) m.sources[k] = num(v);
+  }
+  const d = raw.device;
+  if (d && typeof d === "object" && typeof d.kind === "string") {
+    m.device = { kind: d.kind, platform: String(d.platform ?? ""), name: String(d.name ?? "") };
   }
   if (Array.isArray(raw.hours)) for (let i = 0; i < 24; i++) m.hours[i] = Number(raw.hours[i]) || 0;
   if (Array.isArray(raw.weekdays)) for (let i = 0; i < 7; i++) m.weekdays[i] = Number(raw.weekdays[i]) || 0;
@@ -86,6 +170,11 @@ function trimMonth(m: MonthStats) {
     tk.sort((a, b) => b[1].ms - a[1].ms);
     m.tracks = Object.fromEntries(tk.slice(0, MAX_TRACKS));
   }
+  const al = Object.entries(m.albums);
+  if (al.length > MAX_ALBUMS) {
+    al.sort((a, b) => b[1].ms - a[1].ms);
+    m.albums = Object.fromEntries(al.slice(0, MAX_ALBUMS));
+  }
 }
 
 function addInto(dst: MonthStats, src: MonthStats) {
@@ -96,16 +185,30 @@ function addInto(dst: MonthStats, src: MonthStats) {
     const cur = dst.artists[k] ?? (dst.artists[k] = [name, { ms: 0, plays: 0 }]);
     cur[1].ms += a.ms;
     cur[1].plays += a.plays;
+    mergeSeen(cur[1], a);
   }
   for (const [k, t] of Object.entries(src.tracks)) {
     const cur = dst.tracks[k];
     if (cur) {
       cur.ms += t.ms;
       cur.plays += t.plays;
+      cur.skips = (cur.skips ?? 0) + (t.skips ?? 0);
+      mergeSeen(cur, t);
     } else {
-      dst.tracks[k] = { track: t.track, ms: t.ms, plays: t.plays };
+      dst.tracks[k] = { ...t };
     }
   }
+  for (const [k, a] of Object.entries(src.albums ?? {})) {
+    const cur = dst.albums[k];
+    if (cur) {
+      cur.ms += a.ms;
+      cur.plays += a.plays;
+      cur.cover ??= a.cover;
+    } else {
+      dst.albums[k] = { ...a };
+    }
+  }
+  for (const [k, ms] of Object.entries(src.sources ?? {})) dst.sources[k] = (dst.sources[k] ?? 0) + ms;
   for (let i = 0; i < 24; i++) dst.hours[i] = (dst.hours[i] ?? 0) + (src.hours[i] ?? 0);
   for (let i = 0; i < 7; i++) dst.weekdays[i] = (dst.weekdays[i] ?? 0) + (src.weekdays[i] ?? 0);
   for (let i = 0; i < 31; i++) dst.days[i] = (dst.days[i] ?? 0) + (src.days[i] ?? 0);
@@ -119,16 +222,30 @@ function mergeMaxInto(dst: MonthStats, src: MonthStats) {
     const cur = dst.artists[k] ?? (dst.artists[k] = [name, { ms: 0, plays: 0 }]);
     cur[1].ms = Math.max(cur[1].ms, a.ms);
     cur[1].plays = Math.max(cur[1].plays, a.plays);
+    mergeSeen(cur[1], a);
   }
   for (const [k, t] of Object.entries(src.tracks)) {
     const cur = dst.tracks[k];
     if (cur) {
       cur.ms = Math.max(cur.ms, t.ms);
       cur.plays = Math.max(cur.plays, t.plays);
+      cur.skips = Math.max(cur.skips ?? 0, t.skips ?? 0);
+      mergeSeen(cur, t);
     } else {
-      dst.tracks[k] = { track: t.track, ms: t.ms, plays: t.plays };
+      dst.tracks[k] = { ...t };
     }
   }
+  for (const [k, a] of Object.entries(src.albums ?? {})) {
+    const cur = dst.albums[k];
+    if (cur) {
+      cur.ms = Math.max(cur.ms, a.ms);
+      cur.plays = Math.max(cur.plays, a.plays);
+    } else {
+      dst.albums[k] = { ...a };
+    }
+  }
+  for (const [k, ms] of Object.entries(src.sources ?? {})) dst.sources[k] = Math.max(dst.sources[k] ?? 0, ms);
+  dst.device ??= src.device ?? null;
   for (let i = 0; i < 24; i++) dst.hours[i] = Math.max(dst.hours[i] ?? 0, src.hours[i] ?? 0);
   for (let i = 0; i < 7; i++) dst.weekdays[i] = Math.max(dst.weekdays[i] ?? 0, src.weekdays[i] ?? 0);
   for (let i = 0; i < 31; i++) dst.days[i] = Math.max(dst.days[i] ?? 0, src.days[i] ?? 0);
@@ -237,20 +354,31 @@ export class WebStats {
     if (add <= 0) return;
     const { ym, hour, weekday, day } = nowParts();
     const m = this.monthMut(ym);
+    m.device ??= deviceInfo();
     m.ms += add;
     m.hours[hour] = (m.hours[hour] ?? 0) + add;
     m.weekdays[weekday] = (m.weekdays[weekday] ?? 0) + add;
     m.days[day] = (m.days[day] ?? 0) + add;
+    const at = unixNow();
     for (const [ak, display] of creditedArtists(track.artist)) {
       const e = m.artists[ak] ?? (m.artists[ak] = [display, { ms: 0, plays: 0 }]);
       e[1].ms += add;
+      seen(e[1], at);
     }
     const tk = trackKey(track);
     if (tk) {
-      const t = m.tracks[tk];
-      if (t) t.ms += add;
-      else m.tracks[tk] = { track, ms: add, plays: 0 };
+      const t = m.tracks[tk] ?? (m.tracks[tk] = { track, ms: 0, plays: 0 });
+      t.ms += add;
+      seen(t, at);
     }
+    const ak = albumKey(track);
+    if (ak) {
+      const a = m.albums[ak[0]] ?? (m.albums[ak[0]] = { name: ak[1], artist: ak[2], cover: track.cover_url ?? null, ms: 0, plays: 0 });
+      a.ms += add;
+      a.cover ??= track.cover_url ?? null;
+    }
+    const src = String(track.source ?? "");
+    m.sources[src] = (m.sources[src] ?? 0) + add;
     trimMonth(m);
     this.persist();
   }
@@ -259,25 +387,56 @@ export class WebStats {
     const { ym } = nowParts();
     const m = this.monthMut(ym);
     m.plays += 1;
+    const at = unixNow();
     for (const [ak, display] of creditedArtists(track.artist)) {
       const e = m.artists[ak] ?? (m.artists[ak] = [display, { ms: 0, plays: 0 }]);
       e[1].plays += 1;
+      seen(e[1], at);
     }
     const tk = trackKey(track);
     if (tk) {
-      const t = m.tracks[tk];
-      if (t) t.plays += 1;
-      else m.tracks[tk] = { track, ms: 0, plays: 1 };
+      const t = m.tracks[tk] ?? (m.tracks[tk] = { track, ms: 0, plays: 0 });
+      t.plays += 1;
+      seen(t, at);
+    }
+    const ak = albumKey(track);
+    if (ak) {
+      const a = m.albums[ak[0]] ?? (m.albums[ak[0]] = { name: ak[1], artist: ak[2], cover: track.cover_url ?? null, ms: 0, plays: 0 });
+      a.plays += 1;
     }
     trimMonth(m);
     this.persist();
   }
 
-  addSkip() {
+  /** A song skipped within 30 s (counted per song only if it is already in
+   *  this month's list, so skips alone never fill it). */
+  addSkip(track?: Track | null) {
     const { ym } = nowParts();
     const m = this.monthMut(ym);
     m.skips += 1;
+    const tk = track ? trackKey(track) : "";
+    const t = tk ? m.tracks[tk] : undefined;
+    if (t) t.skips = (t.skips ?? 0) + 1;
     this.persist();
+  }
+
+  /** Listening per device for months starting with `prefix` ("2026",
+   *  "2026-10", "" = all), most listened first. */
+  byDevice(prefix: string): DeviceUse[] {
+    const out = new Map<string, DeviceUse>();
+    const add = (id: string, ym: string, s: MonthStats) => {
+      if (!ym.startsWith(prefix)) return;
+      let e = out.get(id);
+      if (!e) out.set(id, (e = { id, device: null, stats: emptyMonth() }));
+      addInto(e.stats, s);
+      if (s.device) e.device = s.device;
+    };
+    for (const [ym, s] of Object.entries(this.months)) add("this", ym, s);
+    for (const [k, s] of Object.entries(this.remote)) {
+      const i = k.lastIndexOf(":");
+      if (i > 0) add(k.slice(0, i), k.slice(i + 1), s);
+    }
+    return [...out.values()].sort((a, b) => b.stats.ms - a.stats.ms);
   }
 
   /** Sync items for this browser install (`<install_id>:<YYYY-MM>`). */

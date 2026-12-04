@@ -33,8 +33,9 @@ pub struct Manifest {
     pub kind: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub theme: Option<ThemeSpec>,
-    /// WebAssembly module (path in the repo, next to the manifest); the
-    /// plugin's code. Without it the plugin is pure data.
+    /// The plugin's code (path in the repo, next to the manifest): a
+    /// WebAssembly module (`.wasm`) or a JavaScript file (`.js`, see
+    /// [`crate::plugin_script`]). Without it the plugin is pure data.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub main: Option<String>,
     /// What the code may use (see [`PERMISSIONS`]).
@@ -54,9 +55,15 @@ pub struct Manifest {
     /// Settings the plugin adds: its own page and sections on Glyph's pages.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub settings: Vec<SettingsSection>,
-    /// Entries the plugin adds to menus (song menu).
+    /// Entries the plugin adds to menus (see [`MENUS`]).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub menus: Vec<MenuEntry>,
+    /// Commands for the quick search, optionally with a keyboard shortcut.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub commands: Vec<Command>,
+    /// The plugin's own page in the sidebar; its code fills it (`ui.page`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub page: Option<PageSpec>,
     /// Font, corners, background pictures, icons and a style sheet (pure data).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub look: Option<LookSpec>,
@@ -670,13 +677,70 @@ pub struct CredentialSpec {
 pub struct MenuEntry {
     pub id: String,
     pub label: Text,
-    /// Which menu: `"song"`.
+    /// Which menu (one of [`MENUS`]); `"song"` when left out.
     #[serde(default = "song_menu")]
     pub menu: String,
 }
 
 fn song_menu() -> String {
     "song".into()
+}
+
+/// Menus plugins can add entries to: a song (anywhere, also in the
+/// queue), a playlist, an artist, an album.
+pub const MENUS: &[&str] = &["song", "playlist", "artist", "album"];
+
+/// A command of a plugin: found in the quick search (Ctrl+K), optionally
+/// on a keyboard shortcut; running it sends the plugin a `command` event.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Command {
+    pub id: String,
+    pub label: Text,
+    /// Like `ctrl+shift+l` or `alt+s`: at least one of ctrl, alt and shift
+    /// (`ctrl` is Cmd on macOS) and one key a-z, 0-9 or f1-f12. Glyph's own
+    /// shortcuts win over a plugin's.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub shortcut: String,
+}
+
+/// Most commands one plugin may add.
+pub const MAX_COMMANDS: usize = 20;
+
+/// A plugin's page: an entry in the sidebar that opens a list the plugin's
+/// code fills and updates with `ui.page`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PageSpec {
+    pub title: Text,
+}
+
+/// A shortcut as plugins write it, normalised (`ctrl+shift+l`); `None`
+/// when it is not one.
+pub fn parse_shortcut(s: &str) -> Option<String> {
+    let parts: Vec<String> = s.split('+').map(|p| p.trim().to_ascii_lowercase()).collect();
+    let (key, mods) = parts.split_last()?;
+    let key_ok = (key.len() == 1 && key.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit()))
+        || key.strip_prefix('f').and_then(|n| n.parse::<u8>().ok()).is_some_and(|n| (1..=12).contains(&n));
+    let mut out: Vec<&str> = Vec::new();
+    for m in mods {
+        let m = match m.as_str() {
+            "ctrl" | "cmd" | "mod" => "ctrl",
+            "alt" | "option" => "alt",
+            "shift" => "shift",
+            _ => return None,
+        };
+        if out.contains(&m) {
+            return None;
+        }
+        out.push(m);
+    }
+    // Shift alone would steal typing.
+    if !key_ok || out.is_empty() || out == ["shift"] {
+        return None;
+    }
+    out.sort_by_key(|m| ["ctrl", "alt", "shift"].iter().position(|x| x == m));
+    Some(format!("{}+{key}", out.join("+")))
 }
 
 /// Two-letter language code (`en`, `de`).
@@ -856,7 +920,7 @@ impl Manifest {
                 if self.theme.is_none() {
                     return bad("a theme plugin needs a \"theme\" object");
                 }
-                if self.main.is_some() || !self.strings.is_empty() || !self.hide.is_empty() || !self.settings.is_empty() || !self.menus.is_empty() {
+                if self.main.is_some() || !self.strings.is_empty() || !self.hide.is_empty() || !self.settings.is_empty() || !self.menus.is_empty() || !self.commands.is_empty() || self.page.is_some() {
                     return bad("a theme has colours and a look only; use \"kind\": \"extension\" for more");
                 }
                 Ok(())
@@ -877,11 +941,11 @@ impl Manifest {
             return bad("an extension needs code (\"main\"), \"strings\", \"hide\", a \"theme\" or a \"look\"".into());
         }
         if let Some(main) = &self.main {
-            if !valid_path(main) || main.is_empty() || !main.ends_with(".wasm") {
-                return bad("main must be the path of a .wasm file in the repo".into());
+            if !valid_path(main) || main.is_empty() || !(main.ends_with(".wasm") || main.ends_with(".js")) {
+                return bad("main must be the path of a .js or .wasm file in the repo".into());
             }
-        } else if !self.settings.is_empty() || !self.menus.is_empty() || !self.permissions.is_empty() {
-            return bad("settings, menus and permissions need code (\"main\")".into());
+        } else if !self.settings.is_empty() || !self.menus.is_empty() || !self.permissions.is_empty() || !self.commands.is_empty() || self.page.is_some() {
+            return bad("settings, menus, commands, a page and permissions need code (\"main\")".into());
         }
         // A permission this build does not know comes from a newer plugin API.
         if self.permissions.iter().any(|p| !PERMISSIONS.contains(&p.as_str())) {
@@ -965,11 +1029,35 @@ impl Manifest {
             if !valid_key(&m.id) || self.menus[..i].iter().any(|o| o.id == m.id) {
                 return bad(format!("menus: id \"{}\" must be unique, 1-40 of a-z, 0-9, _ and -", m.id));
             }
-            if m.menu != "song" {
+            if !MENUS.contains(&m.menu.as_str()) {
                 return Err(Invalid::NeedsNewerApp);
             }
             if m.label.is_empty() || m.label.longest() > 40 || !m.label.langs_ok() {
                 return bad(format!("menus: \"{}\" needs a label of 1-40 characters", m.id));
+            }
+        }
+        if self.commands.len() > MAX_COMMANDS {
+            return bad(format!("commands: at most {MAX_COMMANDS}"));
+        }
+        for (i, c) in self.commands.iter().enumerate() {
+            if !valid_key(&c.id) || self.commands[..i].iter().any(|o| o.id == c.id) {
+                return bad(format!("commands: id \"{}\" must be unique, 1-40 of a-z, 0-9, _ and -", c.id));
+            }
+            if c.label.is_empty() || c.label.longest() > 60 || !c.label.langs_ok() {
+                return bad(format!("commands: \"{}\" needs a label of 1-60 characters", c.id));
+            }
+            if !c.shortcut.is_empty() {
+                let Some(s) = parse_shortcut(&c.shortcut) else {
+                    return bad(format!("commands: \"{}\": shortcut must be like ctrl+shift+l (ctrl, alt or shift, then a-z, 0-9 or f1-f12)", c.id));
+                };
+                if self.commands[..i].iter().any(|o| parse_shortcut(&o.shortcut).as_deref() == Some(s.as_str())) {
+                    return bad(format!("commands: the shortcut {s} is used twice"));
+                }
+            }
+        }
+        if let Some(p) = &self.page {
+            if p.title.is_empty() || p.title.longest() > 30 || !p.title.langs_ok() {
+                return bad("page: needs a title of 1-30 characters".into());
             }
         }
         Ok(())

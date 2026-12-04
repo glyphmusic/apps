@@ -18,6 +18,7 @@
   import { backend } from "../api/backend";
   import { app } from "../state.svelte";
   import { t, tf } from "../i18n.svelte";
+  import { adv } from "../settings/advanced.svelte";
   import { ink } from "../ui.svelte";
   import Button from "../components/Button.svelte";
   import Icon from "../components/Icon.svelte";
@@ -36,6 +37,10 @@
   import Recap from "./stats/Recap.svelte";
   import { statsState } from "./stats/stats.svelte";
   import { fmtListen, peakOf, type StatsRange, type StatsSummary } from "./stats/types";
+
+  // Statistics only show with Advanced settings on (a link or turning
+  // Advanced off while here goes back home; counting goes on).
+  $effect(() => { if (!adv.on) app.navigate("home"); });
 
   const RANGES: [StatsRange, string][] = [["month", "stats.range.month"], ["last_month", "stats.range.last_month"], ["year", "stats.range.year"], ["all", "stats.range.all"]];
   const WD = ["stats.mon", "stats.tue", "stats.wed", "stats.thu", "stats.fri", "stats.sat", "stats.sun"];

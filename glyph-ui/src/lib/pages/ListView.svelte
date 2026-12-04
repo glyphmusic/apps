@@ -667,6 +667,7 @@
               <span class="meta" use:ink in:fade={{ duration: fadeMs, easing: cubicOut }}>{listMeta(tracks.length, total, t("search.kind.song"), tf("common.n_songs", { n: tracks.length }))}</span>
             {/if}
           </div>
+          {#if own?.description}<p class="desc" use:ink>{own.description}</p>{/if}
         </div>
       </div>
 
@@ -688,7 +689,7 @@
                 <DownloadBadge state="done" size={20} />
               </button>
             {:else}
-              <IconButton name="arrow-down-to-line" size={18} box={38} label={downloadTip(tracks)} onclick={() => app.download(tracks)} />
+              <IconButton name="arrow-down-to-line" size={18} box={38} label={downloadTip(tracks)} onclick={() => app.download(tracks)} oncontextmenu={(e) => app.openDownloadMenu(e, tracks)} hold />
             {/if}
           {:else if !onWeb() && has && dl.state === "busy"}
             <button type="button" class="dlb act-btn dl-cancel" use:tip={downloadTip(tracks)} aria-label={t("ctx.cancel_downloads")} onclick={() => app.cancelDownloads(tracks)}>
@@ -788,6 +789,7 @@
   .title { margin: 0; font-weight: 700; line-height: 1.12; letter-spacing: -.02em; color: var(--text); overflow: hidden; display: -webkit-box; -webkit-line-clamp: 3; line-clamp: 3; -webkit-box-orient: vertical; overflow-wrap: anywhere; }
   .author { font-size: var(--sm); color: var(--faint); transition: color .12s; }
   .author:hover { color: var(--text); }
+  .desc { margin: 6px 0 0; font-size: var(--sm); line-height: 1.4; color: var(--dim); max-width: 640px; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow-wrap: anywhere; }
   .sub { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-height: 20px; font-size: var(--sm); color: var(--dim); min-width: 0; }
   .sep { color: var(--faint); }
   .link { max-width: 100%; font-weight: 500; color: var(--text); }

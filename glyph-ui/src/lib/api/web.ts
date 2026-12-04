@@ -86,7 +86,7 @@ export function webConfig(): Config {
     player: { volume: 0.8, shuffle: false, repeat: "off", show_queue: false, mini_on_top: false, mini_large: false },
     playback: { shuffle: "smart", skip_unplayable: true, patient_search: false },
     lists: { sort: {} },
-    stats: { enabled: false },
+    stats: { enabled: true },
     taste: { enabled: true, server_collab: true, metadata_enrichment: true },
     mcp: { enabled: false, mode: "server", port: 0, token: "", access: { playback: "write", library: "read", stats: "none", settings: "write" } },
     mpd: { enabled: false, address: "" },
@@ -1184,7 +1184,7 @@ export class WebBackend implements Backend {
     if (q.index == null || !q.items.length) return;
     if (!auto && !back && this.playTrackState) {
       if (this.playTrackState.listenedMs > 1000 && this.playTrackState.listenedMs < 30_000 && !this.playTrackState.countedPlay) {
-        if (this.config.stats.enabled) this.stats.addSkip();
+        if (this.config.stats.enabled) this.stats.addSkip(p.current);
         if (this.tasteCfg().enabled && p.current) {
           const ak = norm(primaryArtist(p.current.artist));
           if (ak) this.tasteStore.artist_skips[ak] = (this.tasteStore.artist_skips[ak] ?? 0) + 1;

@@ -7,6 +7,9 @@
 //! Must stay dependency-light and compile for `wasm32-unknown-unknown`
 //! (Cloudflare Workers) as well as every desktop target.
 
+// The MCP tool list is one large `json!` literal.
+#![recursion_limit = "512"]
+
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -864,7 +867,7 @@ pub struct DevicePatch {
 // until the owner makes it public (server: `accounts/profile.rs`).
 
 /// Default order of sections on a user profile.
-pub const PROFILE_SECTIONS: &[&str] = &["playlists", "top", "recent"];
+pub const PROFILE_SECTIONS: &[&str] = &["now", "playlists", "top", "recent", "artists"];
 
 /// `GET|PATCH /v1/profile`: the owner's settings.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
@@ -874,6 +877,12 @@ pub struct ProfileSettings {
     /// Most played songs are shown (older servers leave it out: off).
     #[serde(default)]
     pub show_top: bool,
+    /// The song playing now is shown.
+    #[serde(default)]
+    pub show_now: bool,
+    /// The top artists are shown.
+    #[serde(default)]
+    pub show_artists: bool,
     /// Ids of the playlists shown on the profile.
     #[serde(default)]
     pub playlists: Vec<String>,
@@ -899,6 +908,9 @@ pub struct ProfileSettings {
 pub struct ProfileLink {
     pub kind: String,
     pub value: String,
+    /// A light plate behind the site's icon (the owner turns it on for dark logos).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub plate: bool,
 }
 
 /// `PATCH /v1/profile`
@@ -910,6 +922,10 @@ pub struct ProfilePatch {
     pub show_recent: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub show_top: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub show_now: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub show_artists: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub playlists: Option<Vec<String>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1008,6 +1024,15 @@ pub struct PublicProfile {
     pub links: Vec<ProfileLink>,
     #[serde(default)]
     pub color: Option<String>,
+    /// Top artist names (when the owner shows them).
+    #[serde(default)]
+    pub artists: Vec<String>,
+}
+
+/// `PUT /v1/profile/artists`: the top artist names, most first (at most 10 kept).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ProfileArtists {
+    pub names: Vec<String>,
 }
 
 /// `GET /v1/profiles/{handle}/playlists/{id}`
@@ -1472,12 +1497,12 @@ pub mod mcp {
             tool("listening_stats", "Listening statistics, if the user turned them on.", obj(json!({ "range": { "type": "string", "enum": ["month", "last_month", "year", "all"] } }), &[])),
             tool(
                 "get_settings",
-                "Read Glyph's cross-device synced settings (general language, appearance/theme/glow/ASCII, audio & equalizer, playback behavior, player UI, stats toggle, sharing, Discord integration, source providers, updates, and list sorting), along with available choices for themes, glow shapes, languages, and EQ presets. Excludes device-local settings (audio output device, volume, download folder, cache limit, server URL, shortcuts).",
+                "Read Glyph's settings: language, look (theme, glow, background picture, contrast, text size), sound and equalizer, playback (pausing for other apps, phone media buttons), player and Now Playing, music taste and suggestions (Drift Radio), notifications, plugin updates, data saver, statistics, sharing, Discord, sources, updates and list sorting. Also lists the valid choices (themes, backgrounds, languages, EQ presets). `this_device` names the fields that stay on the device that answers; all others sync across the user's devices. Never shows device-bound settings (output device, volume, download folder, cache size, server address, shortcuts) or API keys.",
                 obj(
                     json!({
                         "section": {
                             "type": "string",
-                            "enum": ["all", "general", "appearance", "audio", "playback", "player", "stats", "sharing", "integrations", "providers", "updates", "lists"],
+                            "enum": ["all", "general", "appearance", "audio", "playback", "player", "recommendations", "notifications", "plugins", "stats", "sharing", "integrations", "providers", "updates", "lists"],
                             "description": "Optional section filter (default: all)."
                         }
                     }),
@@ -1486,7 +1511,7 @@ pub mod mcp {
             ),
             tool(
                 "set_settings",
-                "Update one or more cross-device synced Glyph settings and sync them across the user's signed-in devices. Only include the fields you want to change. Excludes device-local settings (audio output device, volume, download folder, cache limit, server URL, shortcuts).",
+                "Change one or more Glyph settings; synced ones reach all the user's signed-in devices. Send only the fields to change (same names as get_settings). Every value is checked; one bad value changes nothing. Output device, volume, download folder, cache size, server address, shortcuts and API keys cannot be changed.",
                 obj(
                     json!({
                         "general": {
@@ -1506,7 +1531,14 @@ pub mod mcp {
                                 "ascii_covers": { "type": "boolean" },
                                 "ascii_effects": { "type": "boolean" },
                                 "startup_animation": { "type": "boolean" },
-                                "throttle_unfocused": { "type": "boolean" }
+                                "throttle_unfocused": { "type": "boolean" },
+                                "solid_color": { "type": "string", "description": "Colour of the 'solid' background glow as #rrggbb; empty for the theme's own." },
+                                "background_image": { "type": "string", "description": "Picture behind the app: '' for none, or an id from get_settings available.backgrounds (`own:<name>` or `plugin:<id>/<n>`)." },
+                                "background_dim": { "type": "number", "minimum": 0, "maximum": 0.9, "description": "How much the picture is darkened." },
+                                "background_blur": { "type": "number", "minimum": 0, "maximum": 1 },
+                                "contrast": { "type": "string", "enum": ["auto", "light", "dark"], "description": "Text colour over the background." },
+                                "text_size": { "type": "number", "minimum": 0.9, "maximum": 1.3, "description": "Text size factor (1 = normal). Kept on the device that answers." },
+                                "list_glow": { "type": "boolean", "description": "Colour wash from the cover behind the top of playlists and albums. Kept on the device that answers." }
                             }
                         },
                         "audio": {
@@ -1522,7 +1554,9 @@ pub mod mcp {
                                 "eq_preset": { "type": "string", "description": "Built-in EQ preset key (e.g. 'flat', 'bass_boost', 'rock', 'vocal'), 'user:<name>', or 'custom'." },
                                 "eq_gains": { "type": "array", "items": { "type": "number", "minimum": -12, "maximum": 12 }, "minItems": 10, "maxItems": 10 },
                                 "eq_bass_db": { "type": "number", "minimum": -12, "maximum": 12 },
-                                "eq_headroom_db": { "type": "number", "minimum": 0, "maximum": 12 }
+                                "eq_headroom_db": { "type": "number", "minimum": 0, "maximum": 12 },
+                                "channels": { "type": "string", "enum": ["mono", "stereo", "spatial"], "description": "Mono, stereo or spatial sound. Kept on the device that answers." },
+                                "data_saver": { "type": "boolean", "description": "Data saver: smaller pictures and lower stream quality. Kept on the device that answers." }
                             }
                         },
                         "playback": {
@@ -1530,7 +1564,10 @@ pub mod mcp {
                             "properties": {
                                 "shuffle_style": { "type": "string", "enum": ["smart", "random"] },
                                 "skip_unplayable": { "type": "boolean" },
-                                "patient_search": { "type": "boolean" }
+                                "patient_search": { "type": "boolean" },
+                                "pause_for_others": { "type": "boolean", "description": "Pause when another app plays sound." },
+                                "resume_after_others": { "type": "boolean", "description": "Play on when that other sound stops." },
+                                "media_buttons": { "type": "string", "enum": ["like", "modes"], "description": "Extra buttons in the phone's media player: like, or shuffle and repeat." }
                             }
                         },
                         "player": {
@@ -1539,7 +1576,36 @@ pub mod mcp {
                                 "shuffle": { "type": "boolean" },
                                 "repeat": { "type": "string", "enum": ["off", "all", "one"] },
                                 "show_queue": { "type": "boolean" },
-                                "mini_large": { "type": "boolean" }
+                                "mini_large": { "type": "boolean" },
+                                "np_download": { "type": "boolean", "description": "Download button in Now Playing. Kept on the device that answers." },
+                                "np_lyrics": { "type": "boolean", "description": "Lyrics next to the cover in Now Playing. Kept on the device that answers." },
+                                "np_lyric_line": { "type": "boolean", "description": "One synced lyric line in phone Now Playing. Kept on the device that answers." },
+                                "np_cover_color": { "type": "boolean", "description": "Colour from the cover in phone Now Playing. Kept on the device that answers." }
+                            }
+                        },
+                        "recommendations": {
+                            "type": "object",
+                            "description": "Music taste, suggestions and radio.",
+                            "properties": {
+                                "taste": { "type": "boolean", "description": "Learn the user's music taste (mixes, radio, search order)." },
+                                "server_taste": { "type": "boolean", "description": "Let the Glyph server help with suggestions (off: only on the device)." },
+                                "artist_tags": { "type": "boolean", "description": "Use genre, mood and era tags of artists." },
+                                "drift_radio": { "type": "boolean", "description": "Beta: Drift Radio keeps playing from Glyph's own artist map when the queue ends." },
+                                "suggestions": { "type": "boolean", "description": "Show 'Recommended' rows on Home and under own playlists. Kept on the device that answers." }
+                            }
+                        },
+                        "notifications": {
+                            "type": "object",
+                            "description": "Phone notifications. Kept on the device that answers.",
+                            "properties": {
+                                "app_updates": { "type": "boolean" },
+                                "new_releases": { "type": "boolean", "description": "New songs from followed artists." }
+                            }
+                        },
+                        "plugins": {
+                            "type": "object",
+                            "properties": {
+                                "auto_update": { "type": "boolean", "description": "Update installed plugins by themselves. Kept on the device that answers." }
                             }
                         },
                         "stats": {
@@ -1550,7 +1616,7 @@ pub mod mcp {
                             "type": "object",
                             "properties": {
                                 "glyph_links": { "type": "boolean" },
-                                "profile_sections": { "type": "array", "items": { "type": "string", "enum": ["playlists", "top", "recent"] } }
+                                "profile_sections": { "type": "array", "items": { "type": "string", "enum": ["now", "playlists", "top", "recent", "artists"] } }
                             }
                         },
                         "integrations": {
@@ -1589,6 +1655,93 @@ pub mod mcp {
                     &[],
                 ),
             ),
+            // ---- downloads
+            tool("list_downloads", "Songs saved for offline use on the device that answers, plus downloads running now with their progress (0-1) and downloads waiting for another device of the account.", obj(json!({ "limit": { "type": "integer", "minimum": 1, "maximum": 500, "description": "Most downloaded songs to list (default 100)." } }), &[])),
+            tool("download", "Download songs for offline use on the device that answers: one song (ref or query), a playlist (`playlist_id`, `liked` for Liked Songs) or an album (`album` + `artist`). For another device of the account use download_on_device.", obj(json!({
+                "ref": song,
+                "query": query,
+                "playlist_id": { "type": "string", "description": "Playlist id from list_playlists, or \"liked\"." },
+                "album": { "type": "string", "description": "Album title (with `artist`)." },
+                "artist": { "type": "string", "description": "Album artist (with `album`)." }
+            }), &[])),
+            tool("download_on_device", "Start a download on another device of the user's account (by id or name from list_devices): a song, a playlist or an album, like download. If that device is offline or busy, the download waits in the account and starts there as soon as the device is online again.", obj(json!({
+                "device": { "type": "string", "description": "Device id or name from list_devices (account_devices)." },
+                "ref": song,
+                "query": query,
+                "playlist_id": { "type": "string", "description": "Playlist id from list_playlists, or \"liked\"." },
+                "album": { "type": "string", "description": "Album title (with `artist`)." },
+                "artist": { "type": "string", "description": "Album artist (with `album`)." }
+            }), &["device"])),
+            tool("delete_download", "Delete downloaded songs from the device that answers (the songs stay in playlists and Liked Songs). Give `refs`, or `playlist_id` to delete the downloads of a whole playlist.", obj(json!({
+                "refs": { "type": "array", "items": song },
+                "playlist_id": { "type": "string", "description": "Playlist id, or \"liked\"." }
+            }), &[])),
+            tool("cancel_download", "Stop downloads that are running or waiting (`refs`), or all of them (`all: true`).", obj(json!({ "refs": { "type": "array", "items": song }, "all": { "type": "boolean" } }), &[])),
+            tool("set_auto_download", "Let a playlist (or Liked Songs, id `liked`) download new songs by itself, or stop that.", obj(json!({ "playlist_id": { "type": "string" }, "on": { "type": "boolean" } }), &["playlist_id", "on"])),
+            // ---- jam
+            tool("jam_status", "The Jam (listening together) this device is in: code, invite link, host, members, what plays and the shared queue. `jam: null` when there is none.", none()),
+            tool("jam_start", "Start a Jam (listen together with friends). Needs a signed-in account. Answers the code and the invite link to send to friends.", none()),
+            tool("jam_join", "Join a friend's Jam by its code or invite link.", obj(json!({ "code": { "type": "string", "description": "Jam code (6 letters/digits) or invite link." } }), &["code"])),
+            tool("jam_stop", "Leave the Jam; if this device hosts it, the Jam ends for everyone.", none()),
+            tool("jam_invite_link", "The invite link and code of the running Jam, to send to friends.", none()),
+            // ---- equalizer presets
+            tool("list_eq_presets", "Equalizer presets: the built-in ones and the user's own (with their 10 band gains in dB, 32 Hz to 16 kHz), and which one is on.", none()),
+            tool("save_eq_preset", "Save an own equalizer preset under `name` (an existing own preset of that name is replaced) and switch to it. Without `gains` the current equalizer curve is saved.", obj(json!({
+                "name": { "type": "string", "maxLength": 40 },
+                "gains": { "type": "array", "items": { "type": "number", "minimum": -12, "maximum": 12 }, "minItems": 10, "maxItems": 10, "description": "10 band gains in dB, 32 Hz to 16 kHz." }
+            }), &["name"])),
+            tool("delete_eq_preset", "Delete one of the user's own equalizer presets by name. If it was on, the equalizer keeps its curve as 'custom'.", obj(json!({ "name": { "type": "string" } }), &["name"])),
+            // ---- playlists
+            tool("move_in_playlist", "Move the song at `from` to `to` in a playlist (0-based, as get_playlist lists them).", obj(json!({ "id": { "type": "string" }, "from": { "type": "integer", "minimum": 0 }, "to": { "type": "integer", "minimum": 0 } }), &["id", "from", "to"])),
+            tool("set_playlist_details", "Change a playlist's description and/or cover picture. `cover` is a picture as a data URL or base64 (PNG, JPEG or WebP, at most 1024x1024 and 512 KB); `remove_cover: true` goes back to the cover made from its songs.", obj(json!({
+                "id": { "type": "string" },
+                "description": { "type": "string", "maxLength": 300, "description": "Empty text removes the description." },
+                "cover": { "type": "string" },
+                "remove_cover": { "type": "boolean" }
+            }), &["id"])),
+            tool("copy_playlist", "Make a copy of a playlist (or of Liked Songs, id `liked`) as a new playlist.", obj(json!({ "id": { "type": "string" }, "name": { "type": "string", "maxLength": 100, "description": "Name of the copy (default: \"<name> (copy)\")." } }), &["id"])),
+            tool("merge_playlists", "Put the songs of several playlists together: into the playlist `into`, or into a new playlist called `name`. Songs that are already there are not added twice. With `delete_sources` the other playlists are deleted afterwards (they can be restored from the trash in the app).", obj(json!({
+                "ids": { "type": "array", "items": { "type": "string" }, "minItems": 1, "description": "Playlists to take the songs from (`liked` allowed)." },
+                "into": { "type": "string", "description": "Existing playlist to add them to." },
+                "name": { "type": "string", "maxLength": 100, "description": "Or: name of a new playlist." },
+                "delete_sources": { "type": "boolean" }
+            }), &["ids"])),
+            tool("remove_duplicates", "Remove songs that are in a playlist more than once (the first one stays). Answers how many were removed.", obj(json!({ "id": { "type": "string" } }), &["id"])),
+            // ---- library
+            tool("list_saved_albums", "Albums saved in the user's library.", none()),
+            tool("save_album", "Save an album to the library, or remove it (`save: false`).", obj(json!({ "album": { "type": "string" }, "artist": { "type": "string" }, "save": { "type": "boolean" } }), &["album", "artist"])),
+            tool("list_hidden_artists", "Artists the user hid (their songs never show in search, radio or suggestions).", none()),
+            tool("hide_artist", "Hide an artist everywhere (search, radio, suggestions), or show them again (`hide: false`).", obj(json!({ "name": { "type": "string" }, "hide": { "type": "boolean" } }), &["name"])),
+            tool("clear_history", "Delete the history: recently played songs, recent searches, or both (`all`, default). Liked songs, playlists and statistics stay.", obj(json!({ "what": { "type": "string", "enum": ["all", "played", "searches"] } }), &[])),
+            // ---- discover
+            tool("get_recommendations", "Songs Glyph recommends for the user, popular songs right now and the user's daily mixes. Results carry a `ref`.", obj(json!({ "limit": { "type": "integer", "minimum": 1, "maximum": 50 } }), &[])),
+            tool("new_releases", "New albums and songs from the artists the user follows (newest first).", obj(json!({ "limit": { "type": "integer", "minimum": 1, "maximum": 50 } }), &[])),
+            tool("similar_artists", "Artists similar to `artist`, and a few similar songs.", obj(json!({ "artist": { "type": "string" } }), &["artist"])),
+            tool("get_album", "Songs of an album (by title and artist). Results carry a `ref`.", obj(json!({ "album": { "type": "string" }, "artist": { "type": "string" } }), &["album", "artist"])),
+            tool("play_album", "Play an album from its first song (or shuffled).", obj(json!({ "album": { "type": "string" }, "artist": { "type": "string" }, "shuffle": { "type": "boolean" } }), &["album", "artist"])),
+            tool("set_radio", "Keep playing similar songs when the queue ends (radio), or stop when it ends.", obj(json!({ "on": { "type": "boolean" } }), &["on"])),
+            // ---- sharing
+            tool("share_link", "Make a link to share a song (`ref`/`query`), a playlist (`playlist_id`), an album (`album` + `artist`) or an artist (`artist` alone). Glyph links open in Glyph and on the web; the link is not copied anywhere.", obj(json!({
+                "ref": song,
+                "query": query,
+                "playlist_id": { "type": "string" },
+                "album": { "type": "string" },
+                "artist": { "type": "string" }
+            }), &[])),
+            // ---- app
+            tool("open_page", "Open a page in the Glyph app on the device that answers: home, search (with `query`), library, stats, downloads, liked, a playlist (`id`), an artist (`name`), an album (`name` + `artist`), a profile (`name` = handle) or a settings page (`settings`).", obj(json!({
+                "page": { "type": "string", "enum": ["home", "search", "library", "stats", "downloads", "liked", "playlist", "artist", "album", "profile", "settings", "now_playing"] },
+                "id": { "type": "string", "description": "Playlist id for page playlist." },
+                "name": { "type": "string", "description": "Artist name, album title or profile handle." },
+                "artist": { "type": "string", "description": "Album artist for page album." },
+                "query": { "type": "string", "description": "Search text for page search." },
+                "settings": { "type": "string", "enum": ["overview", "playback", "audio", "appearance", "account", "storage", "integrations", "plugins", "notifications", "about"], "description": "Settings page for page settings (default overview)." }
+            }), &["page"])),
+            tool("mini_player", "Show or hide the mini player (desktop: the small window that stays on top).", obj(json!({ "on": { "type": "boolean" } }), &["on"])),
+            tool("storage_info", "How much space Glyph uses on the device that answers: downloads, cover pictures, lyrics, catalog and stream cache.", none()),
+            tool("clear_cache", "Free space on the device that answers: delete cached cover pictures, lyrics, catalog data or stream pieces (`all` = all of them). Downloads are never touched; they come back by themselves when needed.", obj(json!({ "what": { "type": "string", "enum": ["all", "covers", "lyrics", "catalog", "streams"] } }), &[])),
+            // ---- devices
+            tool("rename_device", "Rename a device of the user's account (by id or name from list_devices).", obj(json!({ "device": { "type": "string" }, "name": { "type": "string", "maxLength": 64 } }), &["device", "name"])),
             tool("list_plugins", "Installed and account-synced Glyph plugins and themes (id, name, kind, version, on/off, sync/delivery status) and the theme in use. Works even when no device is currently online.", none()),
             tool(
                 "browse_plugins",
@@ -1687,11 +1840,14 @@ pub mod mcp {
     /// Groups of tools, each with its own [`Access`].
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
     pub enum Area {
-        /// What plays, the queue, lyrics and search; writing controls playback.
+        /// What plays, the queue, lyrics, search, recommendations, devices and
+        /// the Jam; writing controls playback, the Jam, devices and app pages.
         Playback,
-        /// Playlists and liked songs; writing changes them.
+        /// Playlists, liked songs, albums, hidden artists, history, downloads
+        /// and share links; writing changes them.
         Library,
-        /// Cross-device synced app settings (appearance, audio/EQ, playback, sources, etc.).
+        /// App settings (appearance, audio/EQ, playback, sources, etc.),
+        /// equalizer presets and the cache.
         Settings,
         /// Listening statistics (read only).
         Stats,
@@ -1713,18 +1869,22 @@ pub mod mcp {
     /// name that is not a tool.
     pub fn tool_area(name: &str) -> Option<(Area, bool)> {
         Some(match name {
-            "now_playing" | "get_queue" | "get_lyrics" | "search" | "list_devices" | "recent_songs" => (Area::Playback, false),
+            "now_playing" | "get_queue" | "get_lyrics" | "search" | "list_devices" | "recent_songs" | "jam_status" | "jam_invite_link"
+            | "get_recommendations" | "new_releases" | "similar_artists" | "get_album" => (Area::Playback, false),
             "play" | "pause" | "toggle_play" | "next" | "previous" | "seek" | "set_volume" | "set_shuffle" | "set_repeat"
             | "play_song" | "play_artist" | "queue_add" | "queue_remove" | "queue_move" | "queue_jump" | "queue_clear"
-            | "play_playlist" | "start_radio" | "sleep_timer" | "play_on_device" | "select_device" => (Area::Playback, true),
-            "list_playlists" | "get_playlist" | "list_followed" => (Area::Library, false),
-            "create_playlist" | "rename_playlist" | "delete_playlist" | "add_to_playlist" | "remove_from_playlist" | "like" | "unlike"
-            | "follow_artist" => {
-                (Area::Library, true)
+            | "play_playlist" | "start_radio" | "sleep_timer" | "play_on_device" | "select_device" | "jam_start" | "jam_join"
+            | "jam_stop" | "play_album" | "set_radio" | "open_page" | "mini_player" | "rename_device" => (Area::Playback, true),
+            "list_playlists" | "get_playlist" | "list_followed" | "list_downloads" | "list_saved_albums" | "list_hidden_artists" => {
+                (Area::Library, false)
             }
+            "create_playlist" | "rename_playlist" | "delete_playlist" | "add_to_playlist" | "remove_from_playlist" | "like" | "unlike"
+            | "follow_artist" | "download" | "download_on_device" | "delete_download" | "cancel_download" | "set_auto_download"
+            | "move_in_playlist" | "set_playlist_details" | "copy_playlist" | "merge_playlists" | "remove_duplicates" | "save_album"
+            | "hide_artist" | "clear_history" | "share_link" => (Area::Library, true),
             "listening_stats" => (Area::Stats, false),
-            "get_settings" => (Area::Settings, false),
-            "set_settings" => (Area::Settings, true),
+            "get_settings" | "list_eq_presets" | "storage_info" => (Area::Settings, false),
+            "set_settings" | "save_eq_preset" | "delete_eq_preset" | "clear_cache" => (Area::Settings, true),
             "list_plugins" | "browse_plugins" | "check_own_plugin" => (Area::Plugins, false),
             "install_plugin" | "install_own_plugin" | "uninstall_plugin" | "enable_plugin" => (Area::Plugins, true),
             _ => return None,
@@ -1870,7 +2030,7 @@ pub mod mcp {
                     "protocolVersion": protocol_version,
                     "capabilities": { "tools": { "listChanged": false } },
                     "serverInfo": { "name": server_name, "title": "Glyph", "version": version },
-                    "instructions": "Controls the Glyph music app: playback, devices & remote playback, queue, radio, sleep timer, search, playlists, likes, followed artists, lyrics, cross-device settings (appearance, audio/EQ, playback, sources, etc.), and plugins & themes (if the user allows it). Songs are passed between tools by their `ref`. Use list_devices before play_on_device, select_device, or targeting specific devices in install_own_plugin / install_plugin. Use get_settings before set_settings to inspect current cross-device settings and valid options. To change how Glyph looks, try a theme: browse_plugins (kind theme), then install_plugin. To make the user a plugin or theme of your own, write it (docs_search for the format), check it with check_own_plugin, then install it with install_own_plugin, through the server this works even when no Glyph device is online (synced to all devices by default, or queued for specific `devices` until they come online). For how-to questions about Glyph itself (shortcuts, local setup) use docs_search, then docs_read."
+                    "instructions": "Controls the Glyph music app: playback, devices & remote playback, queue, radio, sleep timer, search, recommendations, albums, playlists, likes, followed and hidden artists, downloads (also on other devices of the account), Jam, share links, lyrics, equalizer presets, settings (appearance, audio/EQ, playback, sources, etc.), app pages and the mini player, and plugins & themes (if the user allows it). Songs are passed between tools by their `ref`. Use list_devices before play_on_device, select_device, download_on_device, rename_device, or targeting specific devices in install_own_plugin / install_plugin. Use get_settings before set_settings to inspect current cross-device settings and valid options. To change how Glyph looks, try a theme: browse_plugins (kind theme), then install_plugin. To make the user a plugin or theme of your own, write it (docs_search for the format), check it with check_own_plugin, then install it with install_own_plugin, through the server this works even when no Glyph device is online (synced to all devices by default, or queued for specific `devices` until they come online). For how-to questions about Glyph itself (shortcuts, local setup) use docs_search, then docs_read."
                 })))
             }
             "ping" => Some(Ok(serde_json::json!({}))),

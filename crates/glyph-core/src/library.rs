@@ -60,6 +60,38 @@ pub struct Playlist {
     /// Unix ms when each song was added to this playlist, keyed by `sync::track_id`.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub track_added_at: BTreeMap<String, u64>,
+    /// A few words about the playlist, shown under its name. Synced.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub description: String,
+}
+
+/// Longest playlist description (characters).
+pub const DESCRIPTION_MAX: usize = 300;
+
+/// A description as it is kept: one paragraph, trimmed, at most
+/// [`DESCRIPTION_MAX`] characters, no control characters.
+pub fn clean_description(text: &str) -> String {
+    let flat: String = text.chars().map(|c| if c.is_control() { ' ' } else { c }).collect();
+    flat.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(DESCRIPTION_MAX).collect()
+}
+
+/// Songs one device asked another device of the account to download
+/// ("Download on another device") while that device was offline or busy.
+/// Synced (kind `device_download`); the target downloads them when it next
+/// syncs and then removes the request.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct DeviceDownload {
+    /// Random id of the request (the sync key).
+    pub id: String,
+    /// Account device id of the device that downloads.
+    pub target: String,
+    /// Name of the sending device (for the toast on the target).
+    #[serde(default)]
+    pub from: String,
+    pub tracks: Vec<Track>,
+    /// Unix ms when it was asked.
+    #[serde(default)]
+    pub at: u64,
 }
 
 /// A folder in the library that holds own playlists (by id), so the user can
@@ -348,6 +380,9 @@ pub struct Library {
     /// Local music taste profile signals, onboarding favorites, and tag cache.
     #[serde(default, skip_serializing_if = "crate::taste::TasteData::is_empty")]
     pub taste: crate::taste::TasteData,
+    /// Downloads waiting for another device of the account (see [`DeviceDownload`]).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub device_downloads: Vec<DeviceDownload>,
     /// Transient lookup index for `liked` so `is_liked` is O(1) during UI rendering.
     #[serde(skip)]
     liked_cache: LikedCache,
@@ -909,6 +944,7 @@ impl Library {
             auto_download: false,
             shared_by: None,
             track_added_at: BTreeMap::new(),
+            description: String::new(),
         });
         self.playlists.last_mut().expect("just pushed")
     }
@@ -1610,7 +1646,7 @@ mod tests {
         lib.push_recent_list(ListKey::Playlist { id: "5".into() });
         assert_eq!(lib.recent_lists.len(), RECENT_LISTS_LIMIT);
         assert_eq!(lib.recent_lists[0], ListKey::Playlist { id: "5".into() });
-        lib.playlists.push(Playlist { local_only: false, id: "5".into(), name: "x".into(), tracks: vec![], origin: None, cover: None, auto_download: false, shared_by: None, track_added_at: BTreeMap::new() });
+        lib.playlists.push(Playlist { local_only: false, id: "5".into(), name: "x".into(), tracks: vec![], origin: None, cover: None, auto_download: false, shared_by: None, track_added_at: BTreeMap::new(), description: String::new() });
         lib.delete_playlist("5");
         assert!(!lib.recent_lists.contains(&ListKey::Playlist { id: "5".into() }));
     }

@@ -4,7 +4,17 @@
   import type { Snippet } from "svelte";
   import Icon from "./Icon.svelte";
   import { ink } from "../ui.svelte";
-  let { icon, title, heading = false, children }: { icon?: string; title: string; heading?: boolean; children?: Snippet } = $props();
+  // `accent`: phrases ("for you", several split by "|"); the first one found
+  // in the title is drawn in the accent colour.
+  let { icon, title, heading = false, accent, children }: { icon?: string; title: string; heading?: boolean; accent?: string; children?: Snippet } = $props();
+  const parts = $derived.by(() => {
+    const low = title.toLocaleLowerCase();
+    for (const p of accent?.split("|") ?? []) {
+      const i = p ? low.indexOf(p.toLocaleLowerCase()) : -1;
+      if (i >= 0) return [title.slice(0, i), title.slice(i, i + p.length), title.slice(i + p.length)];
+    }
+    return null;
+  });
 </script>
 
 {#if heading}
@@ -13,7 +23,7 @@
   <div class="row">
     <h2 class="sec" use:ink>
       {#if icon}<Icon name={icon} size={18} />{/if}
-      <span>{title}</span>
+      <span>{#if parts}{parts[0]}<span class="acc">{parts[1]}</span>{parts[2]}{:else}{title}{/if}</span>
     </h2>
     {#if children}<div class="extra">{@render children()}</div>{/if}
   </div>
@@ -23,5 +33,6 @@
   .hd { margin: 0; align-self: flex-start; font-size: calc(24px * var(--k)); line-height: 1.25; font-weight: 700; color: var(--text); }
   .row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
   .sec { margin: 0; display: flex; align-items: center; gap: 10px; font-size: var(--lg); font-weight: 600; color: var(--text); }
+  .acc { color: var(--accent); }
   .extra { display: flex; align-items: center; gap: 6px; }
 </style>

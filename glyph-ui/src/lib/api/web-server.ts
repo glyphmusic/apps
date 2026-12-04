@@ -173,6 +173,8 @@ export interface ProfileSettingsWire {
   public: boolean;
   show_recent: boolean;
   show_top?: boolean;
+  show_now?: boolean;
+  show_artists?: boolean;
   playlists: string[];
   sections?: string[];
   avatar?: string | null;
@@ -182,7 +184,7 @@ export interface ProfileSettingsWire {
 }
 
 /** A link on a profile (`discord`, `website`, `github`, `x`, `instagram`). */
-export interface ProfileLink { kind: string; value: string }
+export interface ProfileLink { kind: string; value: string; plate?: boolean }
 
 export interface ProfilePlaylistWire {
   id: string;
@@ -212,6 +214,8 @@ export interface PublicProfile {
   follows?: boolean;
   links?: ProfileLink[];
   color?: string | null;
+  /** Top artist names (when the owner shows them). */
+  artists?: string[];
 }
 
 export interface PublicPlaylistFull {
@@ -584,7 +588,7 @@ export const server = {
   profileSettingsGet: (token: string) =>
     getJson<ProfileSettingsWire>("/v1/profile", {}, undefined, token),
 
-  profileSettingsPatch: (token: string, patch: { public?: boolean; show_recent?: boolean; show_top?: boolean; playlists?: string[]; sections?: string[]; links?: ProfileLink[]; color?: string }) =>
+  profileSettingsPatch: (token: string, patch: { public?: boolean; show_recent?: boolean; show_top?: boolean; show_now?: boolean; show_artists?: boolean; playlists?: string[]; sections?: string[]; links?: ProfileLink[]; color?: string }) =>
     sendJson<ProfileSettingsWire>("PATCH", "/v1/profile", patch, token),
 
   async profilePutImage(token: string, kind: "avatar" | "banner", mime: string, bytes: Uint8Array): Promise<{ sha?: string; avatar?: string; banner?: string }> {
@@ -615,6 +619,13 @@ export const server = {
 
   publicProfile: (handle: string, token?: string) =>
     getJson<PublicProfile>(`/v1/profiles/${encodeURIComponent(handle.replace(/^@/, ""))}`, {}, undefined, token),
+
+  /** A website's small icon via the server (it fetches it, so the site never sees the viewer). Null: none. */
+  async favicon(host: string, token: string): Promise<Blob | null> {
+    const r = await fetch(`${BASE}/v1/favicon?host=${encodeURIComponent(host)}`, { headers: headers(false, token), credentials: "omit" });
+    if (!r.ok) return null;
+    return r.blob();
+  },
 
   profileFollow: (handle: string, on: boolean, token: string) =>
     sendJson<{ followers: number; following: number; follows: boolean }>(on ? "PUT" : "DELETE", `/v1/profiles/${encodeURIComponent(handle.replace(/^@/, ""))}/follow`, undefined, token),

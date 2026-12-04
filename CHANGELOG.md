@@ -1,11 +1,21 @@
 # Changelog
 
+## 0.15.4 - 2026-12-04
+
+### Added
+
+- **Plugins can do much more**: plugins can now be a plain JavaScript file, so making one needs no compiler or build step. Plugins can add commands to the quick search (Ctrl+K) with their own keyboard shortcut, entries in the playlist, artist and album menus, and their own page in the sidebar. They can skip songs by artist, words in the title, length or explicit (Glyph shows a short note each time), sort playlists and remove doubles, copy text, and open a link after you say yes. New plugin events tell when a song ends, the queue changes or a song is liked.
+- **Download on another device**: right-click (computer) or press and hold (phone) the download button of a playlist, album or selection to download it on this device or on another device of your account. A single song has "Download on another device" in its menu, and the devices panel can download the song playing now on any of your devices. If that device is offline, Glyph says so and the download starts there as soon as it is back online.
+- **AI assistants can do much more**: new tools for downloads (also on other devices), the Jam, equalizer presets, playlists (order, description, cover, copy, merge, remove doubles), saved albums, hidden artists, history, recommendations, new releases, similar artists, albums, share links, opening app pages, the mini player, the cache and renaming devices. They can also read and change more settings: background picture, contrast, text size, Now Playing options, music taste and Drift Radio, notifications, plugin updates, data saver, audio channels, and pausing for other apps. Over the Glyph server the new tools need the next server version.
+- **Playlist descriptions**: a playlist can have a short description under its name (set by an AI assistant for now); it syncs with your account.
+- **Rules plugin**: a plugin by the Glyph team with a sleep timer, quiet hours, a block list for artists and songs, and skipping short or explicit songs.
+
 ## 0.15.3 - 2026-12-04
 
 ### Added
 
 - **New Glyph mark and mix covers**: the note drawn in ASCII dots is now the Glyph mark in the titlebar, and each mix has its own cover (a dot field in the mix colour with "mix 1") on Home, on the mix page and in search.
-- **Better profiles**: you can follow people, and a profile shows followers, following and since when someone is on Glyph. Badges sit next to the name (Glyph team, plugin maker, supporter, early user). A "Listening now" card shows the song someone plays right now (only when they show recently played songs). Top artists show as numbered chips with pictures. Top songs and recently played show 6 songs first, with "Show more" and "Show less" like on artist pages. You can add links (Discord, website, GitHub, X, Instagram), which show as buttons on your profile, and pick a profile colour for the top of your profile. Cards like "Listening now", top songs and top artists get a soft colour from their pictures in the background. Needs server 0.13.3.
+- **Better profiles**: you can follow people, and a profile shows followers, following and since when someone is on Glyph. Badges sit next to the name (Glyph team, plugin maker, supporter, early user). A "Listening now" card shows the song someone plays right now. "Listening now" and top artists each have their own switch under Settings > Profile and can be moved like the other sections, and other people now see your section order too (it used to be saved only on your device). Top artists show as numbered chips with pictures. Top songs and recently played show 6 songs first, with "Show more" and "Show less" like on artist pages. You can add links (Discord, website, GitHub, X, Instagram), which show as buttons with the site's own icon on your profile, and pick a profile colour for the top of your profile. Cards like "Listening now", top songs and top artists get a soft colour from their pictures in the background. Needs server 0.13.3.
 
 - **Shared links look like your playlist**: when you share a Glyph link, the preview in Discord, WhatsApp and other apps now shows your playlist's own picture (if it has one) in big, and the colour of the theme you picked instead of always pink. Needs server 0.13.3.
 
@@ -15,6 +25,7 @@
 
 - **Songs start faster**: when playing through the Glyph server, the next 5 songs in the queue are now prepared ahead of time (source found, first seconds loaded), so next and clicks in the queue play at once. Downloaded songs are skipped, and nothing is loaded ahead under Data Saver.
 - **Right version on every device**: a version picked with "Not the right one" is saved with your account and used on all your devices. Only a song you had downloaded is downloaded again in the new version; otherwise the button just says "Use this version" and nothing is downloaded.
+- **Pause when headphones go away**: when the headphones, Bluetooth box or other output the music plays on is unplugged or disconnects, Glyph pauses instead of going on out loud from the next speaker. Works on the computer and on the phone.
 - **Faster server dashboard**: each part of the dashboard shows as soon as it arrives instead of waiting for the slowest one.
 
 ### Changed

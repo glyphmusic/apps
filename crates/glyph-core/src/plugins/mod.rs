@@ -19,7 +19,7 @@
 //! The catalog is cached in `<data>/plugins/catalog.json` for an hour (the
 //! unauthenticated search API allows 10 calls a minute). Installed plugins
 //! live in `<data>/plugins/<id>/` (`glyph-plugin.json` + `origin.json`, the
-//! code as `code.wasm`, the files of its look in `look/`, the plugin's
+//! code as `code.wasm` or `code.js`, the files of its look in `look/`, the plugin's
 //! settings in `values.json` and its own data in `storage.json`).
 //!
 //! A **look** (`look`, any kind, no code) can change the whole interface:
@@ -49,10 +49,24 @@ pub const GUIDE_URL: &str = "https://github.com/glyphmusic/plugins#readme";
 pub const WEB_URL: &str = "https://glyph.my/plugins";
 /// Highest manifest schema this build understands (1: themes, 2: extensions).
 pub const SCHEMA: u32 = 2;
-/// Installed plugin code, next to the manifest.
+/// Installed plugin code, next to the manifest: a WebAssembly module...
 pub const CODE_FILE: &str = "code.wasm";
+/// ...or a JavaScript file (see [`crate::plugin_script`]).
+pub const SCRIPT_FILE: &str = "code.js";
 /// Plugin code bigger than this is refused.
 pub const MAX_CODE: usize = 16 * 1024 * 1024;
+/// A JavaScript plugin bigger than this is refused.
+pub const MAX_SCRIPT: usize = 2 * 1024 * 1024;
+
+/// `main` names JavaScript (`.js`), not WebAssembly.
+pub fn is_script(main: &str) -> bool {
+    main.ends_with(".js")
+}
+
+/// Where installed code is kept, by the kind `main` names.
+pub fn code_file(main: &str) -> &'static str {
+    if is_script(main) { SCRIPT_FILE } else { CODE_FILE }
+}
 /// Placeholder id of glyphmusic/plugin-template; never a real plugin.
 pub const TEMPLATE_ID: &str = "change-me";
 

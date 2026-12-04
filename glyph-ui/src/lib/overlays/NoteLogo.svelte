@@ -5,16 +5,20 @@
   // box; then they react to the mouse: characters near the cursor are
   // pushed out of a bubble (4.5 rows), a spring (0.06) pulls them home and
   // they push each other apart; now and then one flickers in the accent.
+  // `mark`: the brand mark (big characters on square cells) instead of the note.
   import { onMount } from "svelte";
   import { fx } from "../ui.svelte";
-  import { CELL_ASPECT, COLS, easeInOut, makeParticles, pathAt, REST, ROWS, rnd, TRAIL, charColor } from "./splash-art";
+  import { CELL_ASPECT, easeInOut, GLYPH_MARK, GLYPH_SPLASH, makeParticles, pathAt, REST, rnd, TRAIL, charColor } from "./splash-art";
 
-  let { rowH, flyIn = false }: { rowH: number; flyIn?: boolean } = $props();
-  const cellW = $derived(rowH / CELL_ASPECT);
+  let { rowH, flyIn = false, mark = false }: { rowH: number; flyIn?: boolean; mark?: boolean } = $props();
+  const src = mark ? GLYPH_MARK : GLYPH_SPLASH;
+  const COLS = src.cols, ROWS = src.rows;
+  const ASPECT = mark ? 1 : CELL_ASPECT, FONT = mark ? 1.5 : 0.95;
+  const cellW = $derived(rowH / ASPECT);
   const pad = $derived(rowH * 2);
   const W = $derived(COLS * cellW + pad * 2), H = $derived(ROWS * rowH + pad * 2);
   let cv = $state<HTMLCanvasElement>();
-  const parts = makeParticles();
+  const parts = makeParticles(src);
   const settled = Math.max(...parts.map((p) => p.delay + p.dur));
   const FLICKER = [".", "-", "+", "#", "0"];
 
@@ -37,7 +41,7 @@
     c.addEventListener("pointerleave", leave);
 
     const frame = () => {
-      const rh = rowH, cw = rh / CELL_ASPECT, w = COLS * cw + rh * 4, h = ROWS * rh + rh * 4;
+      const rh = rowH, cw = rh / ASPECT, w = COLS * cw + rh * 4, h = ROWS * rh + rh * 4;
       const dpr = devicePixelRatio || 1;
       if (c.width !== Math.round(w * dpr)) { c.width = Math.round(w * dpr); c.height = Math.round(h * dpr); }
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -53,7 +57,7 @@
           glitch[i] = { until: t + 0.12 + rnd(seed, 9) * 0.2, ch: FLICKER[(seed >>> 13) % FLICKER.length] };
         }
         // Spring home, cursor bubble, characters pushing each other apart.
-        const bubble = rh * 4.5, gap = cw * 0.95;
+        const bubble = rh * (mark ? 2.5 : 4.5), gap = cw * 0.95;
         const pos = parts.map((p, i) => {
           const e = easeInOut(Math.min(1, Math.max(0, (t - p.delay) / p.dur)));
           const [x, y] = pathAt(p, e, o);
@@ -83,8 +87,11 @@
         }
       }
 
-      ctx.font = `700 ${rh * 0.95}px "JetBrains Mono", Consolas, monospace`;
-      ctx.textBaseline = "top";
+      ctx.font = `700 ${rh * FONT}px "JetBrains Mono", Consolas, monospace`;
+      // Mark: characters centred in their square cell (bigger than the cell).
+      ctx.textBaseline = mark ? "middle" : "top";
+      ctx.textAlign = mark ? "center" : "left";
+      const dx = mark ? cw / 2 : 0, dy = mark ? rh / 2 : 0;
       parts.forEach((p, i) => {
         const raw = Math.min(1, Math.max(0, (t - p.delay) / p.dur));
         if (raw <= 0) return;
@@ -95,7 +102,7 @@
           if (!col) continue;
           const [x, y] = pathAt(p, Math.max(0, e - back), o);
           ctx.fillStyle = col;
-          ctx.fillText(ch, x + off[i * 4], y + off[i * 4 + 1]);
+          ctx.fillText(ch, x + dx + off[i * 4], y + dy + off[i * 4 + 1]);
         }
       });
       if (!still) raf = requestAnimationFrame(frame);

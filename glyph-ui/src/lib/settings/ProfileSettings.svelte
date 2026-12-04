@@ -24,7 +24,9 @@
   import { errText } from "./util";
   import type { ProfileSettingsData } from "./types";
   import type { Playlist, ProfileSection } from "../api/types";
+  import { normalizeProfileSections } from "../api/types";
   import { LINK_KINDS, PROFILE_COLORS, colorNum, linkIcon, linkLabel } from "../pages/profile/links";
+  import LinkIcon from "../pages/profile/LinkIcon.svelte";
   import { crop } from "../pages/profile/crop.svelte";
 
   let s = $state<ProfileSettingsData | null>(null);
@@ -35,14 +37,7 @@
   const handle = $derived(app.account?.handle ?? "");
   const accent = $derived(themeColors(app.config?.visuals.theme ?? "glyph").accent);
 
-  function normalizeSections(raw?: readonly string[] | null): ProfileSection[] {
-    const out: ProfileSection[] = [];
-    for (const x of raw ?? []) {
-      if ((x === "playlists" || x === "top" || x === "recent") && !out.includes(x)) out.push(x);
-    }
-    for (const d of ["playlists", "top", "recent"] as const) if (!out.includes(d)) out.push(d);
-    return out;
-  }
+  const normalizeSections = normalizeProfileSections;
 
   const sections = $derived(normalizeSections(s?.sections ?? app.config.sharing.profile_sections));
 
@@ -67,7 +62,7 @@
     busy = false;
   }
   /** Links: the one being added or edited (service + text), and the service picker. */
-  let linkEdit = $state<{ kind: string; value: string } | null>(null);
+  let linkEdit = $state<{ kind: string; value: string; plate?: boolean } | null>(null);
   let linkPick = $state(false);
   let colorOpen = $state(false);
   const freeKinds = $derived(LINK_KINDS.filter((k) => !(s?.links ?? []).some((l) => l.kind === k.kind)));
@@ -89,11 +84,14 @@
     const v = e.value.trim();
     const rest = (s.links ?? []).filter((l) => l.kind !== e.kind);
     const at = (s.links ?? []).findIndex((l) => l.kind === e.kind);
-    const next = v ? (at < 0 ? [...rest, { kind: e.kind, value: v }] : (s.links ?? []).map((l) => (l.kind === e.kind ? { kind: e.kind, value: v } : l))) : rest;
+    const link = { kind: e.kind, value: v, plate: !!e.plate };
+    const next = v ? (at < 0 ? [...rest, link] : (s.links ?? []).map((l) => (l.kind === e.kind ? link : l))) : rest;
     if (JSON.stringify(next) !== JSON.stringify(s.links ?? [])) void saveLinks(next);
   }
   /** Focus the field as soon as a link is being added or edited. */
-  function focusField(el: HTMLElement) { requestAnimationFrame(() => el.querySelector("input")?.focus()); }
+  function focusField(el: HTMLElement) { setTimeout(() => el.querySelector("input")?.focus(), 40); }
+  /** Click on a link's icon: light plate behind it on/off (for dark logos). */
+  const togglePlate = (kind: string) => saveLinks((s?.links ?? []).map((l) => (l.kind === kind ? { ...l, plate: !l.plate } : l)));
   const removeLink = (kind: string) => saveLinks((s?.links ?? []).filter((l) => l.kind !== kind));
   async function setColor(c: string | null) {
     if (!s) return;
@@ -101,7 +99,7 @@
     try { await backend().call("profile_update", { color: c ?? "" }); crop.version++; } catch (e) { notice = { text: errText(e), ok: false }; load(); }
   }
 
-  async function update(patch: { public?: boolean; show_recent?: boolean; show_top?: boolean; sections?: ProfileSection[] }) {
+  async function update(patch: { public?: boolean; show_recent?: boolean; show_top?: boolean; show_now?: boolean; show_artists?: boolean; sections?: ProfileSection[] }) {
     if (s) Object.assign(s, patch);
     if (patch.sections) app.config = { ...app.config, sharing: { ...app.config.sharing, profile_sections: patch.sections } };
     try { await backend().call("profile_update", patch); } catch (e) { notice = { text: errText(e), ok: false }; load(); }
@@ -323,8 +321,10 @@
         {#each s.links ?? [] as l (l.kind)}
           {#if linkEdit?.kind !== l.kind}
             <span class="lchip">
-              <button class="lmain" onclick={() => { linkPick = false; linkEdit = { kind: l.kind, value: l.value }; }} use:tip={t("profile.link.edit")}>
-                <Icon name={linkIcon(l.kind)} size={13} />
+              <button class="lfav" onclick={() => togglePlate(l.kind)} use:tip={t("profile.link.plate")} aria-label={t("profile.link.plate")}>
+                <LinkIcon kind={l.kind} value={l.value} size={16} plate={!!l.plate} />
+              </button>
+              <button class="lmain" onclick={() => { linkPick = false; linkEdit = { kind: l.kind, value: l.value, plate: !!l.plate }; }} use:tip={t("profile.link.edit")}>
                 <span class="trunc">{linkLabel(l.kind, l.value)}</span>
               </button>
               <button class="lx" onclick={() => removeLink(l.kind)} use:tip={t("profile.image.remove")} aria-label={t("profile.image.remove")}><Icon name="x" size={11} /></button>
@@ -350,7 +350,7 @@
         {:else if linkPick}
           {#each freeKinds as k (k.kind)}
             <button class="lchip pick" onclick={() => { linkPick = false; linkEdit = { kind: k.kind, value: "" }; }}>
-              <Icon name={k.icon} size={13} /><span>{k.name}</span>
+              <LinkIcon kind={k.kind} value="" size={16} /><span>{k.name}</span>
             </button>
           {/each}
           <button class="act-ic cancel" onclick={() => (linkPick = false)} aria-label={t("account.login.cancel")}><Icon name="x" size={14} color="rgba(255,255,255,.7)" /></button>
@@ -407,6 +407,24 @@
               <span class="sec-sub">{t("profile.show_top.desc")}</span>
               <span class="sp"></span>
               <span data-nodrag><Tog on={!!s.show_top} onchange={(v) => update({ show_top: v })} label={t("profile.show_top")} /></span>
+            </div>
+          {:else if sec === "now"}
+            <div class="sec-head" onpointerdown={(e) => secDown(e, i)} onpointermove={secMove} onpointerup={secUp} onpointercancel={() => { secFrom = null; secDy = 0; }}>
+              <span class="sec-grip"><Icon name="grip-vertical" size={15} color="rgba(255,255,255,.5)" /></span>
+              <Icon name="audio-lines" size={14} color="rgba(255,255,255,.6)" />
+              <span class="sec-title">{t("profile.now")}</span>
+              <span class="sec-sub">{t("profile.show_now.desc")}</span>
+              <span class="sp"></span>
+              <span data-nodrag><Tog on={!!s.show_now} onchange={(v) => update({ show_now: v })} label={t("profile.show_now")} /></span>
+            </div>
+          {:else if sec === "artists"}
+            <div class="sec-head" onpointerdown={(e) => secDown(e, i)} onpointermove={secMove} onpointerup={secUp} onpointercancel={() => { secFrom = null; secDy = 0; }}>
+              <span class="sec-grip"><Icon name="grip-vertical" size={15} color="rgba(255,255,255,.5)" /></span>
+              <Icon name="users" size={14} color="rgba(255,255,255,.6)" />
+              <span class="sec-title">{t("stats.top_artists")}</span>
+              <span class="sec-sub">{t("profile.show_artists.desc")}</span>
+              <span class="sp"></span>
+              <span data-nodrag><Tog on={!!s.show_artists} onchange={(v) => update({ show_artists: v })} label={t("profile.show_artists")} /></span>
             </div>
           {:else}
             <div class="sec-head" onpointerdown={(e) => secDown(e, i)} onpointermove={secMove} onpointerup={secUp} onpointercancel={() => { secFrom = null; secDy = 0; }}>
@@ -482,7 +500,9 @@
   .mini-links { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 0 16px 14px; min-height: 30px; }
   .lchip { height: 30px; max-width: 220px; display: inline-flex; align-items: center; border-radius: 8px; background: rgba(255, 255, 255, .07); color: rgba(255, 255, 255, .85); font-size: var(--sm); transition: background-color .12s ease-out; }
   .lchip:hover { background: rgba(255, 255, 255, .11); }
-  .lmain { display: inline-flex; align-items: center; gap: 7px; min-width: 0; height: 100%; padding: 0 4px 0 10px; }
+  .lfav { height: 100%; display: grid; place-items: center; padding: 0 2px 0 8px; border-radius: 8px 0 0 8px; transition: opacity .12s; }
+  .lfav:hover { opacity: .75; }
+  .lmain { display: inline-flex; align-items: center; gap: 7px; min-width: 0; height: 100%; padding: 0 4px 0 5px; }
   .lx { width: 24px; height: 100%; display: grid; place-items: center; color: rgba(255, 255, 255, .45); }
   .lx:hover { color: #fff; }
   .lchip.add, .lchip.pick { gap: 7px; padding: 0 11px; }

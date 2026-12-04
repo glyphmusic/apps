@@ -83,7 +83,7 @@
       {#if pickedBusy.length}
         <IconButton name="x" size={16} box={32} color="var(--danger)" label={t(pickedBusy.length === 1 ? "ctx.cancel_download" : "ctx.cancel_downloads")} onclick={cancelPickedDownloads} />
       {:else}
-        <IconButton name="arrow-down-to-line" size={16} box={32} disabled={!pickedN} label={t("pick.download")} onclick={downloadPicked} />
+        <IconButton name="arrow-down-to-line" size={16} box={32} disabled={!pickedN} label={t("pick.download")} onclick={downloadPicked} oncontextmenu={(e) => app.openDownloadMenu(e, pickedTracks)} hold />
       {/if}
     {/if}
     {#if list.kind === "liked"}

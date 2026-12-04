@@ -39,7 +39,7 @@ export function demoConfig(): Config {
     audio: { crossfade_s: 0, quality: "auto", download_quality: "high", download_parallelism: 3, download_adaptive: true, level: "normal", normalize: true, hide_explicit: false, channels: "stereo", eq_enabled: false, eq_preset: "flat", eq_gains: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0], eq_user_presets: [], eq_bass_db: 0, eq_headroom_db: 0, output_device: null },
     storage: { cache_limit_mb: 2048, data_saver: false, download_dir: null },
     integrations: { discord_presence: true, discord_client_id: "" },
-    sharing: { glyph_links: true, profile_sections: ["playlists", "top", "recent"] },
+    sharing: { glyph_links: true, profile_sections: ["now", "playlists", "top", "recent", "artists"] },
     player: { volume: 0.8, shuffle: false, repeat: "off", show_queue: false, mini_on_top: true, mini_large: false },
     playback: { shuffle: "smart", skip_unplayable: true, patient_search: false },
     lists: { sort: {} },

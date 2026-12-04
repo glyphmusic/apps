@@ -116,7 +116,7 @@
       use:tip={t("nav.home")}
       onmousedown={(e) => e.stopPropagation()}
       onclick={() => { app.settingsOpen = false; app.navigate("home"); }}
-    ><Logo size={15} /></button>
+    ><Logo size={15} mark={false} /></button>
     {#if desktop && !npMode}
       <div class="nav" data-no-drag>
         <button

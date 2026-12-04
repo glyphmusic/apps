@@ -5,8 +5,10 @@ import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.app.SearchManager;
+import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
+import android.content.IntentFilter;
 import android.content.pm.ServiceInfo;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
@@ -396,7 +398,27 @@ public class PlaybackService extends MediaBrowserServiceCompat {
         session.setActive(true);
         setSessionToken(session.getSessionToken());
         audio = getSystemService(AudioManager.class);
+        IntentFilter noisyFilter = new IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY);
+        if (Build.VERSION.SDK_INT >= 33) {
+            registerReceiver(noisy, noisyFilter, Context.RECEIVER_NOT_EXPORTED);
+        } else {
+            registerReceiver(noisy, noisyFilter);
+        }
     }
+
+    /**
+     * Headphones pulled out or the Bluetooth device the music played on
+     * disconnected: pause, so the song does not go on out loud from the
+     * phone speaker. Not while a network device plays.
+     */
+    private final BroadcastReceiver noisy = new BroadcastReceiver() {
+        @Override public void onReceive(Context ctx, Intent intent) {
+            if (AudioManager.ACTION_AUDIO_BECOMING_NOISY.equals(intent.getAction())
+                    && (playing || buffering) && remoteVolume < 0) {
+                nativeMediaKey(KEY_PAUSE);
+            }
+        }
+    };
 
     // ---- Audio focus (see the class comment) ----
 
@@ -861,6 +883,11 @@ public class PlaybackService extends MediaBrowserServiceCompat {
     @Override
     public void onDestroy() {
         instance = null;
+        try {
+            unregisterReceiver(noisy);
+        } catch (IllegalArgumentException ignored) {
+            // Not registered.
+        }
         handler.removeCallbacks(leaveForeground);
         holdLocks(false);
         abandonFocus();

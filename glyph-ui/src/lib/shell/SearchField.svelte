@@ -9,10 +9,13 @@
   import { app } from "../state.svelte";
   import { onWeb } from "../web";
   import { t, tf } from "../i18n.svelte";
+  import { adv } from "../settings/advanced.svelte";
   import { shortcut } from "../window";
   import { fadeEdges } from "../ui.svelte";
   import type { SearchItem } from "../api/types";
   import { buildQuickJump, type QuickJumpItem, type QuickJumpPage } from "./quick-jump";
+  import { pl } from "../settings/plugins-state.svelte";
+  import { runCommand } from "../settings/plugin-extras.svelte";
 
   let { width = 420 as number | null }: { width?: number | null } = $props();
   let input: HTMLInputElement;
@@ -45,16 +48,19 @@
       { id: "home", label: t("nav.home"), keywords: ["home", "start"], icon: "house" },
       { id: "library", label: t("nav.library"), keywords: ["library", "bibliothek"], icon: "library" },
       { id: "now_playing", label: t("nav.now_playing"), keywords: ["now playing", "lyrics", "player"], icon: "disc-3" },
-      { id: "stats", label: t("stats.title"), keywords: ["stats", "statistiken", "recap"], icon: "chart-column" },
       { id: "taste", label: t("taste.title"), keywords: ["taste", "geschmack", "mixes", "genres", "moods", "empfehlungen"], icon: "sparkles" },
       { id: "settings", label: t("nav.settings"), keywords: ["settings", "einstellungen", "config"], icon: "settings" },
     ];
+    if (adv.on) out.push({ id: "stats", label: t("stats.title"), keywords: ["stats", "statistiken", "recap"], icon: "chart-column" });
     if (!onWeb()) {
       out.push({ id: "migrate", label: t("library.migrate"), keywords: ["transfer", "import", "spotify", "übertragen"], icon: "arrow-right-left" });
       if (app.platform !== "android" && app.platform !== "ios") {
         out.push({ id: "local", label: t("local.title"), keywords: ["local", "files", "lokal", "dateien"], icon: "hard-drive" });
       }
     }
+    // Pages and commands of running plugins (found by their label or the plugin's name).
+    for (const v of pl.ui.views ?? []) out.push({ id: `view:${v.id}`, label: v.title, keywords: [v.id], icon: "puzzle" });
+    for (const c of pl.ui.commands ?? []) out.push({ id: `cmd:${c.plugin}:${c.id}`, label: c.label, keywords: [c.plugin_name], icon: "puzzle" });
     return out;
   });
 
@@ -125,7 +131,11 @@
     } else if (item.kind === "song") {
       app.playOne(item.track);
     } else if (item.kind === "page") {
-      if (item.id === "migrate") app.openSettings("migrate");
+      if (item.id.startsWith("view:")) app.openPluginPage(item.id.slice(5));
+      else if (item.id.startsWith("cmd:")) {
+        const [, plugin, ...rest] = item.id.split(":");
+        runCommand({ plugin, id: rest.join(":") });
+      } else if (item.id === "migrate") app.openSettings("migrate");
       else if (item.id === "settings") app.navigate("settings");
       else app.navigate(item.id as import("../state.svelte").View);
     }

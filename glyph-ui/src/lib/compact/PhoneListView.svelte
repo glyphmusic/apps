@@ -503,7 +503,7 @@
               <DownloadBadge state="done" size={20} />
             </button>
           {:else}
-            <IconAction name="arrow-down-to-line" label={t("tip.download")} onclick={() => app.download(tracks)} />
+            <IconAction name="arrow-down-to-line" label={t("tip.download")} onclick={() => app.download(tracks)} oncontextmenu={(e) => app.openDownloadMenu(e, tracks)} />
           {/if}
         {/if}
       {/if}
@@ -542,6 +542,7 @@
         {tf("common.n_songs", { n: tracks.length })}{#if l.kind === "artist_liked"} · <button class="link" onclick={() => app.openArtistPage(l.artist)}>{l.artist}</button>{/if}
       {/if}
     </div>
+    {#if ownPlaylist?.description}<p class="desc">{ownPlaylist.description}</p>{/if}
     {#if !pickMode}
     <div class="acts">
       {@render smallActs()}
@@ -649,6 +650,7 @@
   }
   h1 { margin: 0; font-size: calc(24px * var(--k)); font-weight: 700; color: var(--text); }
   .n { font-size: calc(13px * var(--k)); color: var(--dim); }
+  .desc { margin: 4px 0 0; font-size: calc(13px * var(--k)); line-height: 1.4; color: var(--dim); overflow: hidden; display: -webkit-box; -webkit-line-clamp: 3; line-clamp: 3; -webkit-box-orient: vertical; overflow-wrap: anywhere; }
   .link:hover { color: var(--text); text-decoration: underline; }
   .acts { margin-top: 8px; display: flex; align-items: center; gap: 4px; }
   .dl-act { flex: none; width: 40px; height: 40px; display: grid; place-items: center; border-radius: 10px; transition: background-color .12s; }

@@ -38,6 +38,7 @@
   import BottomSheet from "./BottomSheet.svelte";
   import SettingsScreen from "./SettingsScreen.svelte";
   import ShareSheet from "./ShareSheet.svelte";
+  import { pl } from "../settings/plugins-state.svelte";
   import Page from "../shell/Page.svelte";
   import OverlayScrollbar from "../shell/OverlayScrollbar.svelte";
   import { installCompactLongPress, phone } from "./cstate.svelte";
@@ -99,7 +100,7 @@
   /** Bar title rises in from below like a lift as the page title scrolls away. */
   const lift = (k: number) => (k >= 1 ? undefined : `translateY(${((1 - k) * 18).toFixed(1)}px)`);
   let playK = $state(0);
-  const viewKey = $derived(app.view + (app.openList ? listId(app.openList) : "") + app.openArtist + (app.openProfile ?? "") + (app.section?.title ?? "") + (app.view === "stats" ? (statsState.recap ?? "") : ""));
+  const viewKey = $derived(app.view + (app.openList ? listId(app.openList) : "") + app.openArtist + (app.openProfile ?? "") + (app.section?.title ?? "") + (app.openPlugin ?? "") + (app.view === "stats" ? (statsState.recap ?? "") : ""));
   const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
 
   function syncBar(top = mainEl?.scrollTop ?? 0) {
@@ -188,6 +189,7 @@
     : app.view === "section" ? app.section?.title ?? ""
     : app.view === "stats" ? (statsState.recap ? tf("recap.title", { year: statsState.recap }) : t("stats.title"))
     : app.view === "taste" ? t("taste.title")
+    : app.view === "plugin" ? (pl.ui.views ?? []).find((v) => v.id === app.openPlugin)?.title ?? ""
     : app.view === "server" ? t({ "": "admin.title", people: "admin.people.title", settings: "admin.limits", versions: "admin.versions" }[admin.sub])
     : app.view === "artist" ? app.openArtist ?? ""
     : app.view === "profile" ? (app.openProfile ? `@${app.openProfile}` : "")

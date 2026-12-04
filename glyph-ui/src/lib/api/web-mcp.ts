@@ -7,7 +7,7 @@ import { LANGS } from "../i18n.svelte";
 import { EQ_PRESETS, eqGains } from "../settings/eq";
 import { THEMES } from "../theme";
 import type { BackendEvents, Config, Library, Lyrics, PlayerState, ProfileSection, ProviderId, QueueState, Track } from "./types";
-import { PROVIDER_NAME, primaryArtist, trackKey } from "./types";
+import { PROFILE_SECTIONS as ALL_PROFILE_SECTIONS, PROVIDER_NAME, primaryArtist, trackKey } from "./types";
 import type { WebAccountManager } from "./web-account";
 import { server, serverOrigin, wireTrack, type McpApproval, type PlaybackOutputWire } from "./web-server";
 import type { McpSession } from "../settings/types";
@@ -26,7 +26,7 @@ const SHUFFLE_STYLES = new Set(["smart", "random"]);
 const REPEATS = new Set(["off", "all", "one"]);
 const SORT_MODES = new Set(["custom", "title", "artist", "album", "duration"]);
 const CHANNELS = new Set(["stable", "prerelease"]);
-const PROFILE_SECTIONS: ProfileSection[] = ["playlists", "top", "recent"];
+const PROFILE_SECTIONS: ProfileSection[] = [...ALL_PROFILE_SECTIONS];
 const PROVIDERS = Object.keys(PROVIDER_NAME) as ProviderId[];
 
 const DOCS_MCP_URL = "https://docs.glyph.my/mcp";

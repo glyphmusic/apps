@@ -78,7 +78,97 @@ struct Rt {
     last_playing: bool,
     /// Lyrics plugins published: plugin id -> (song key as the UI writes it, lyrics).
     lyrics: HashMap<String, (String, glyph_core::lyrics::Lyrics)>,
+    /// Songs plugins want skipped (`player.skip`), per plugin.
+    skip: HashMap<String, SkipRules>,
+    /// When plugins last skipped a song (stops a loop when every song matches).
+    auto_skips: std::collections::VecDeque<Instant>,
+    /// The song that plays (as plugins see it), its last position and
+    /// length in seconds: for `track_end` when it changes.
+    last_song: Option<Value>,
+    last_pos: (u64, Option<u64>),
+    /// Upcoming songs: how many and the first few keys (for `queue`).
+    last_queue: Option<(usize, Vec<String>)>,
+    /// Liked songs: how many and the newest key, then all keys (for `like`).
+    liked_sig: Option<(usize, String)>,
+    liked_keys: HashSet<String>,
+    /// What plugin pages show (`ui.page`), per plugin.
+    views: HashMap<String, Value>,
 }
+
+/// Songs one plugin wants skipped. Matching is case-insensitive.
+#[derive(Clone, Default, Debug, PartialEq)]
+struct SkipRules {
+    /// Artists, by name (any of a song's artists).
+    artists: Vec<String>,
+    /// Words or phrases in the title (`live`, `remix`).
+    words: Vec<String>,
+    /// Songs by their `ref`.
+    refs: HashSet<String>,
+    /// Shorter / longer songs than this many seconds.
+    min_s: Option<u64>,
+    max_s: Option<u64>,
+    /// Songs marked explicit.
+    explicit: bool,
+}
+
+impl SkipRules {
+    /// The rules in `v` (`player.skip`); `None` clears them.
+    fn parse(v: &Value) -> Result<Option<SkipRules>, String> {
+        if v.is_null() {
+            return Ok(None);
+        }
+        let o = v.as_object().ok_or("rules must be an object (or null to clear them)")?;
+        if let Some(k) = o.keys().find(|k| !matches!(k.as_str(), "artists" | "words" | "refs" | "min_s" | "max_s" | "explicit")) {
+            return Err(format!("unknown skip rule \"{k}\" (artists, words, refs, min_s, max_s, explicit)"));
+        }
+        let list = |k: &str, max: usize| -> Result<Vec<String>, String> {
+            let Some(v) = o.get(k) else { return Ok(Vec::new()) };
+            let a = v.as_array().ok_or(format!("{k} must be a list of texts"))?;
+            if a.len() > max {
+                return Err(format!("{k}: at most {max}"));
+            }
+            Ok(a.iter().filter_map(Value::as_str).map(|s| s.trim().to_lowercase()).filter(|s| !s.is_empty() && s.chars().count() <= 200).collect())
+        };
+        let secs = |k: &str| o.get(k).and_then(Value::as_u64).filter(|s| *s <= 24 * 3600);
+        let r = SkipRules {
+            artists: list("artists", 500)?,
+            words: list("words", 100)?,
+            refs: list("refs", 2000)?.into_iter().collect(),
+            min_s: secs("min_s"),
+            max_s: secs("max_s"),
+            explicit: o.get("explicit").and_then(Value::as_bool).unwrap_or(false),
+        };
+        Ok((r != SkipRules::default()).then_some(r))
+    }
+
+    /// Why `t` is skipped, if it is.
+    fn matches(&self, t: &glyph_protocol::Track) -> Option<&'static str> {
+        let artist = t.artist.to_lowercase();
+        let names: Vec<&str> = artist.split([',', '&', ';', '/']).flat_map(|a| a.split(" feat").next()).map(|a| a.trim().trim_end_matches('.')).collect();
+        if self.artists.iter().any(|a| artist == *a || names.contains(&a.as_str())) {
+            return Some("artist");
+        }
+        let title = t.title.to_lowercase();
+        if self.words.iter().any(|w| title.contains(w.as_str())) {
+            return Some("word");
+        }
+        if !self.refs.is_empty() && self.refs.contains(&glyph_core::dedupe::track_key(t).to_lowercase()) {
+            return Some("ref");
+        }
+        let secs = t.duration_ms.map(|ms| ms / 1000);
+        if secs.is_some_and(|s| self.min_s.is_some_and(|m| s < m) || self.max_s.is_some_and(|m| s > m)) {
+            return Some("length");
+        }
+        if self.explicit && t.explicit {
+            return Some("explicit");
+        }
+        None
+    }
+}
+
+/// Most songs plugins may skip in [`SKIP_WINDOW`]; past it Glyph plays on.
+const MAX_SKIPS: usize = 12;
+const SKIP_WINDOW: Duration = Duration::from_secs(20);
 
 pub struct PluginState {
     rt: Mutex<Rt>,
@@ -130,6 +220,14 @@ pub fn setup(core: &Arc<Core>) {
             last_track: None,
             last_playing: false,
             lyrics: HashMap::new(),
+            skip: HashMap::new(),
+            auto_skips: Default::default(),
+            last_song: None,
+            last_pos: (0, None),
+            last_queue: None,
+            liked_sig: None,
+            liked_keys: HashSet::new(),
+            views: HashMap::new(),
         }),
         tx,
         rx,
@@ -334,6 +432,9 @@ fn listing_json(core: &Core, l: &Listing, installable: &str) -> Value {
         "installable": installable, "code": !m.data_only(),
         "permissions": permission_list(m), "theme": theme_json(m),
         "sections": sections, "menus": menus,
+        "commands": m.commands.iter().map(|c| c.label.get(lang).to_string()).collect::<Vec<_>>(),
+        "page": m.page.as_ref().map(|p| p.title.get(lang).to_string()),
+        "script": m.main.as_deref().is_some_and(plugins::is_script),
         "strings": m.strings.values().map(|s| s.len()).max().unwrap_or(0),
         "hide": m.hide, "setup": setup, "look": look_json(m, raw_base(&l.repo, &l.rev, &l.path).as_deref()),
         "replaces": replaced_texts(m),
@@ -624,7 +725,11 @@ fn ui_json(rt: &Rt, dis: &[String], lang: &str) -> Value {
             }))
         })
         .collect();
-    json!({ "hidden": plugins::hidden_rows(&manifests), "sections": sections, "pages": pages, "strings": strings, "looks": looks })
+    let extras = extras_json(rt, dis, lang);
+    json!({
+        "hidden": plugins::hidden_rows(&manifests), "sections": sections, "pages": pages, "strings": strings, "looks": looks,
+        "menus": extras["menus"], "commands": extras["commands"], "views": extras["views"],
+    })
 }
 
 // ---- commands ----
@@ -1374,29 +1479,131 @@ fn poll(core: &Arc<Core>, st: &Arc<PluginState>, first: Option<HostCall>) {
     }
     let cur = core.st().current.clone();
     let key = cur.as_ref().map(glyph_core::dedupe::track_key);
-    let playing = core.player_state().is_some_and(|s| s.status == glyph_audio::Status::Playing);
-    let (track_changed, play_changed) = {
+    let ps = core.player_state();
+    let playing = ps.as_ref().is_some_and(|s| s.status == glyph_audio::Status::Playing);
+    let pos = ps.as_ref().map_or((0, None), |s| (s.position.as_secs(), s.duration.map(|d| d.as_secs())));
+    let song = cur.as_ref().map(|t| track_json(core, t));
+    let (track_changed, play_changed, ended) = {
         let mut rt = st.lock();
         let t = rt.last_track != key;
         rt.last_track = key;
         let p = rt.last_playing != playing;
         rt.last_playing = playing;
-        (t, p)
+        let ended = if t { rt.last_song.take().map(|s| (s, rt.last_pos)) } else { None };
+        if t {
+            rt.last_song = song.clone();
+            rt.last_pos = (0, None);
+        } else if cur.is_some() && ps.is_some() {
+            rt.last_pos = pos;
+        }
+        (t, p, ended)
     };
+    if let Some((old, (played, length))) = ended {
+        // Finished: played to (nearly) the end; otherwise left early.
+        let finished = length.is_some_and(|d| played + 5 >= d || played * 10 >= d * 9);
+        broadcast(st, json!({
+            "type": "track_end", "song": old, "reason": if finished { "finished" } else { "skipped" },
+            "played_s": played, "duration_s": length,
+        }));
+    }
     if track_changed {
-        let song = cur.as_ref().map(|t| track_json(core, t));
         broadcast(st, json!({ "type": "track", "song": song }));
+        if let Some(t) = &cur {
+            apply_skip_rules(core, st, t);
+        }
     }
     if play_changed {
         broadcast(st, json!({ "type": "playback", "playing": playing }));
+    }
+    queue_and_likes(core, st);
+}
+
+/// A song a plugin's skip rules match: on to the next one, and the plugin
+/// and the user learn why.
+fn apply_skip_rules(core: &Arc<Core>, st: &PluginState, t: &glyph_protocol::Track) {
+    let hit = {
+        let mut rt = st.lock();
+        let hit = rt.skip.iter().filter(|(id, _)| rt.running.contains_key(*id)).find_map(|(id, r)| r.matches(t).map(|why| (id.clone(), why)));
+        let now = Instant::now();
+        while rt.auto_skips.front().is_some_and(|at| now.duration_since(*at) > SKIP_WINDOW) {
+            rt.auto_skips.pop_front();
+        }
+        if hit.is_some() && rt.auto_skips.len() >= MAX_SKIPS {
+            tracing::warn!("plugins skipped {MAX_SKIPS} songs in a row; playing on");
+            return;
+        }
+        if hit.is_some() {
+            rt.auto_skips.push_back(now);
+        }
+        hit
+    };
+    let Some((plugin, why)) = hit else { return };
+    if !control_allowed(core) {
+        return;
+    }
+    let name = st.lock().installed.iter().find(|p| p.manifest.id == plugin).map(|p| p.manifest.name.clone()).unwrap_or_default();
+    core.next(true);
+    let song = track_json(core, t);
+    send(&st.lock(), &plugin, json!({ "type": "skipped", "song": song, "rule": why }));
+    core.toast_vars("plugins.skipped_toast", json!({ "name": name, "title": t.title }), "info");
+}
+
+/// `queue` when the upcoming songs change, `like` when liked songs do.
+fn queue_and_likes(core: &Core, st: &PluginState) {
+    let (queue, liked) = {
+        let s = core.st();
+        let up = s.queue.upcoming();
+        let q = (up.len(), up.iter().take(5).map(|t| glyph_core::dedupe::track_key(t)).collect::<Vec<_>>());
+        let l = (s.library.liked.len(), s.library.liked.last().map(glyph_core::dedupe::track_key).unwrap_or_default());
+        (q, l)
+    };
+    let (queue_changed, liked_changed) = {
+        let mut rt = st.lock();
+        let q = rt.last_queue.as_ref().is_some_and(|old| *old != queue);
+        rt.last_queue = Some(queue.clone());
+        let first = rt.liked_sig.is_none();
+        let l = !first && rt.liked_sig.as_ref() != Some(&liked);
+        if first || l {
+            rt.liked_sig = Some(liked);
+        }
+        (q, l || first)
+    };
+    if queue_changed {
+        broadcast(st, json!({ "type": "queue", "total": queue.0 }));
+    }
+    if !liked_changed {
+        return;
+    }
+    let (now, tracks): (HashSet<String>, Vec<glyph_protocol::Track>) = {
+        let s = core.st();
+        (s.library.liked.iter().map(glyph_core::dedupe::track_key).collect(), s.library.liked.iter().rev().take(50).cloned().collect())
+    };
+    let before = std::mem::replace(&mut st.lock().liked_keys, now.clone());
+    if before.is_empty() {
+        return; // the first look: nothing changed yet
+    }
+    let mut events = Vec::new();
+    for t in tracks.iter().filter(|t| !before.contains(&glyph_core::dedupe::track_key(t))).take(20) {
+        events.push(json!({ "type": "like", "song": track_json(core, t), "liked": true }));
+    }
+    for r in before.difference(&now).take(20) {
+        events.push(json!({ "type": "like", "song": { "ref": r }, "liked": false }));
+    }
+    for e in events {
+        broadcast_to(st, "library", e);
     }
 }
 
 /// Sends a playback event to the plugins allowed to see it.
 fn broadcast(st: &PluginState, event: Value) {
+    broadcast_to(st, "playback", event);
+}
+
+/// Sends `event` to the running plugins with `permission`.
+fn broadcast_to(st: &PluginState, permission: &str, event: Value) {
     let rt = st.lock();
     for (id, (r, _, _)) in &rt.running {
-        if rt.installed.iter().any(|p| &p.manifest.id == id && p.manifest.grants("playback")) {
+        if rt.installed.iter().any(|p| &p.manifest.id == id && p.manifest.grants(permission)) {
             r.event(event.clone());
         }
     }
@@ -1436,7 +1643,8 @@ fn call(core: &Arc<Core>, st: &Arc<PluginState>, c: HostCall) {
             return;
         }
     }
-    if (func.starts_with("player.") && func != "player.state" || func.starts_with("queue.") && func != "queue.get" || func == "library.play_playlist") && !control_allowed(core) {
+    // Skip rules may be set any time; they only act outside a Jam.
+    if (func.starts_with("player.") && func != "player.state" && func != "player.skip" || func.starts_with("queue.") && func != "queue.get" || func == "library.play_playlist") && !control_allowed(core) {
         let _ = reply.send(err("plugin playback control is unavailable during a Jam"));
         return;
     }
@@ -1444,7 +1652,9 @@ fn call(core: &Arc<Core>, st: &Arc<PluginState>, c: HostCall) {
         let _ = reply.send(err("combined plugin call limit reached; try again later"));
         return;
     }
-    if let Some((_, tool)) = MCP_FUNCS.iter().find(|(f, _)| *f == func) {
+    // Several songs at once: answered here, not by the MCP tool.
+    let many = func == "library.remove_from_playlist" && args.get("indexes").is_some();
+    if let Some((_, tool)) = MCP_FUNCS.iter().find(|(f, _)| *f == func).filter(|_| !many) {
         // A tool may search (seconds): its own thread, the plugin loop goes on.
         let (core, tool, func) = (core.clone(), tool.to_string(), func.clone());
         crate::rt::spawn_blocking(move || {
@@ -1598,6 +1808,60 @@ fn other_call(core: &Arc<Core>, st: &Arc<PluginState>, p: &Installed, func: &str
             }
             None => err("no settings item with this id"),
         },
+        "ui.open_url" => match args["url"].as_str().map(str::trim).filter(|u| u.len() <= 2000).and_then(|u| reqwest::Url::parse(u).ok()) {
+            // Never opened by itself: the UI asks the user first, naming the plugin.
+            Some(u) if u.scheme() == "https" && u.username().is_empty() && u.password().is_none() => {
+                ui_event(core, json!({ "kind": "open_url", "url": u.as_str(), "plugin": id, "name": p.manifest.name }));
+                ok(Value::Null)
+            }
+            _ => err("ui.open_url needs an https address"),
+        },
+        "ui.copy" => {
+            let text: String = args["text"].as_str().unwrap_or("").chars().take(10_000).collect();
+            if text.is_empty() {
+                return err("ui.copy needs a text");
+            }
+            match crate::host::get().write_clipboard(&text) {
+                Ok(()) => {
+                    core.toast_vars("plugins.copied_toast", json!({ "name": p.manifest.name }), "ok");
+                    ok(Value::Null)
+                }
+                Err(e) => err(format!("could not copy: {e}")),
+            }
+        }
+        "ui.page" => {
+            if p.manifest.page.is_none() {
+                return err("ui.page needs a \"page\" in glyph-plugin.json");
+            }
+            match view_of(args) {
+                Ok(view) => {
+                    st.lock().views.insert(id.clone(), view.clone());
+                    core.emit("plugin_view", json!({ "plugin": id, "view": view }));
+                    ok(Value::Null)
+                }
+                Err(e) => err(e),
+            }
+        }
+        "ui.open_page" => {
+            if p.manifest.page.is_some() {
+                ui_event(core, json!({ "kind": "view", "id": id }));
+                ok(Value::Null)
+            } else {
+                err("ui.open_page needs a \"page\" in glyph-plugin.json")
+            }
+        }
+        "player.skip" => match SkipRules::parse(args.get("rules").unwrap_or(&Value::Null)) {
+            Ok(Some(r)) => {
+                st.lock().skip.insert(id.clone(), r);
+                ok(Value::Null)
+            }
+            Ok(None) => {
+                st.lock().skip.remove(id);
+                ok(Value::Null)
+            }
+            Err(e) => err(e),
+        },
+        "library.move_in_playlist" | "library.sort_playlist" | "library.dedupe_playlist" | "library.remove_from_playlist" => playlist_tool(core, func, args),
         "ui.open" => {
             if !disabled(core).contains(id) && p.manifest.sections_on("own").next().is_some() {
                 ui_event(core, json!({ "kind": "page", "id": id }));
@@ -1725,5 +1989,260 @@ fn other_call(core: &Arc<Core>, st: &Arc<PluginState>, p: &Installed, func: &str
             ok(json!({ "changed": r.changed }))
         }
         other => err(format!("unknown function {other}")),
+    }
+}
+
+// ---- plugin pages, commands and menus ----
+
+/// Most rows a plugin page shows, and buttons per row.
+const MAX_VIEW_ROWS: usize = 500;
+const MAX_ROW_ACTIONS: usize = 4;
+
+fn clip(v: &Value, max: usize) -> String {
+    v.as_str().unwrap_or("").trim().chars().take(max).collect()
+}
+
+/// What a plugin page shows, from `ui.page`: an optional title and text,
+/// rows (title, second line, a value on the right, buttons) and a text for
+/// when there are none. Everything is plain text; nothing is HTML.
+fn view_of(args: &Value) -> Result<Value, String> {
+    let rows = match args.get("rows") {
+        None | Some(Value::Null) => Vec::new(),
+        Some(Value::Array(a)) => a.clone(),
+        Some(_) => return Err("rows must be a list".into()),
+    };
+    if rows.len() > MAX_VIEW_ROWS {
+        return Err(format!("a page shows at most {MAX_VIEW_ROWS} rows"));
+    }
+    let mut out = Vec::new();
+    for (i, r) in rows.iter().enumerate() {
+        let o = r.as_object().ok_or("each row is an object with at least a title")?;
+        let title = clip(&r["title"], 120);
+        if title.is_empty() {
+            return Err(format!("row {i} needs a title"));
+        }
+        let rid = match o.get("id") {
+            Some(v) => clip(v, 60),
+            None => i.to_string(),
+        };
+        let actions: Vec<Value> = r["actions"]
+            .as_array()
+            .map(|a| a.iter().take(MAX_ROW_ACTIONS).filter_map(|b| {
+                let label = clip(&b["label"], 30);
+                let id = clip(&b["id"], 40);
+                (!label.is_empty() && !id.is_empty()).then(|| json!({ "id": id, "label": label }))
+            }).collect())
+            .unwrap_or_default();
+        out.push(json!({
+            "id": rid, "title": title, "subtitle": clip(&r["subtitle"], 200), "value": clip(&r["value"], 40),
+            "song": r.get("song").filter(|s| s.is_object()).map(|s| json!({ "title": clip(&s["title"], 200), "artist": clip(&s["artist"], 200) })),
+            "actions": actions,
+        }));
+    }
+    Ok(json!({ "title": clip(&args["title"], 60), "text": clip(&args["text"], 500), "empty": clip(&args["empty"], 200), "rows": out }))
+}
+
+/// Running, enabled plugins, in the user's order.
+fn running_with<'a>(rt: &'a Rt, dis: &'a [String]) -> impl Iterator<Item = &'a Installed> + 'a {
+    rt.installed.iter().filter(move |p| rt.running.contains_key(&p.manifest.id) && !dis.contains(&p.manifest.id))
+}
+
+/// Menu entries, commands and pages of running plugins, for the UI.
+fn extras_json(rt: &Rt, dis: &[String], lang: &str) -> Value {
+    let mut menus = Vec::new();
+    let mut commands = Vec::new();
+    let mut views = Vec::new();
+    for p in running_with(rt, dis) {
+        let m = &p.manifest;
+        for e in &m.menus {
+            menus.push(json!({ "plugin": m.id, "plugin_name": m.name, "id": e.id, "label": e.label.get(lang), "menu": e.menu }));
+        }
+        for c in &m.commands {
+            commands.push(json!({
+                "plugin": m.id, "plugin_name": m.name, "id": c.id, "label": c.label.get(lang),
+                "shortcut": plugins::parse_shortcut(&c.shortcut),
+            }));
+        }
+        if let Some(page) = &m.page {
+            views.push(json!({ "id": m.id, "title": page.title.get(lang) }));
+        }
+    }
+    json!({ "menus": menus, "commands": commands, "views": views })
+}
+
+fn running_plugin(st: &PluginState, plugin: &str) -> Option<Installed> {
+    let rt = st.lock();
+    rt.running.contains_key(plugin).then(|| rt.installed.iter().find(|p| p.manifest.id == plugin).cloned()).flatten()
+}
+
+/// The user picked a plugin's menu entry. `target` is what the menu is
+/// for: `{ "song": Track }`, `{ "playlist": { id, name } }`,
+/// `{ "artist": name }` or `{ "album": { title, artist } }`.
+pub fn plugin_menu(core: C<'_>, plugin: String, id: String, target: Value) -> Res {
+    let st = need_plugins(core)?;
+    let p = running_plugin(&st, &plugin).ok_or("the plugin is not running")?;
+    let entry = p.manifest.menus.iter().find(|e| e.id == id).ok_or("no such menu entry")?;
+    let mut event = json!({ "type": "menu", "id": id, "menu": entry.menu });
+    match entry.menu.as_str() {
+        "song" => {
+            let t: glyph_protocol::Track = serde_json::from_value(target["song"].clone()).map_err(|_| "the menu is not for a song")?;
+            event["song"] = track_json(core, &t);
+        }
+        "playlist" => event["playlist"] = json!({ "id": clip(&target["playlist"]["id"], 100), "name": clip(&target["playlist"]["name"], 200) }),
+        "artist" => event["artist"] = json!({ "name": clip(&target["artist"], 200) }),
+        "album" => event["album"] = json!({ "title": clip(&target["album"]["title"], 200), "artist": clip(&target["album"]["artist"], 200) }),
+        _ => return Err("unknown menu".into()),
+    }
+    send(&st.lock(), &plugin, event);
+    Ok(())
+}
+
+/// The user ran a plugin's command (quick search or its shortcut).
+pub fn plugin_command(core: C<'_>, plugin: String, id: String) -> Res {
+    let st = need_plugins(core)?;
+    let p = running_plugin(&st, &plugin).ok_or("the plugin is not running")?;
+    if !p.manifest.commands.iter().any(|c| c.id == id) {
+        return Err("no such command".into());
+    }
+    send(&st.lock(), &plugin, json!({ "type": "command", "id": id }));
+    Ok(())
+}
+
+/// A plugin page was opened: what it shows now (the plugin gets `page`
+/// with `action: "open"` and may update it).
+pub fn plugin_view(core: C<'_>, plugin: String) -> Res<Value> {
+    let st = need_plugins(core)?;
+    let p = running_plugin(&st, &plugin).ok_or("the plugin is not running")?;
+    let page = p.manifest.page.as_ref().ok_or("the plugin has no page")?;
+    let lang = core.st().config.resolved_language();
+    let rt = st.lock();
+    send(&rt, &plugin, json!({ "type": "page", "action": "open" }));
+    Ok(json!({
+        "plugin": plugin, "name": p.manifest.name, "title": page.title.get(&lang),
+        "view": rt.views.get(&plugin).cloned().unwrap_or(Value::Null),
+    }))
+}
+
+/// A button on a plugin page was pressed (`row`: the row's id).
+pub fn plugin_view_action(core: C<'_>, plugin: String, row: String, action: String) -> Res {
+    let st = need_plugins(core)?;
+    running_plugin(&st, &plugin).ok_or("the plugin is not running")?;
+    send(&st.lock(), &plugin, json!({ "type": "page", "action": clip(&json!(action), 40), "row": clip(&json!(row), 60) }));
+    Ok(())
+}
+
+// ---- playlist tools ----
+
+/// `library.move_in_playlist`, `sort_playlist`, `dedupe_playlist` and
+/// `remove_from_playlist` with several `indexes`: the user's own playlists only.
+fn playlist_tool(core: &Arc<Core>, func: &str, args: &Value) -> Value {
+    let id = args["id"].as_str().unwrap_or("").to_string();
+    let answer = {
+        let mut st = core.st();
+        let lib = &mut st.library;
+        let Some(n) = lib.playlist(&id).map(|p| p.tracks.len()) else {
+            return err("no playlist with this id (liked and recent songs can't be changed this way)");
+        };
+        match func {
+            "library.move_in_playlist" => match (args["from"].as_u64(), args["to"].as_u64()) {
+                (Some(a), Some(b)) if (a as usize) < n && (b as usize) < n => {
+                    lib.move_in_playlist(&id, a as usize, b as usize);
+                    ok(Value::Null)
+                }
+                _ => err("from and to must be song positions in the playlist (from 0)"),
+            },
+            "library.remove_from_playlist" => {
+                let Some(list) = args["indexes"].as_array() else { return err("indexes must be a list of positions") };
+                let mut idx: Vec<usize> = list.iter().filter_map(Value::as_u64).map(|i| i as usize).filter(|i| *i < n).collect();
+                idx.sort_unstable();
+                idx.dedup();
+                for i in idx.iter().rev() {
+                    lib.remove_from_playlist(&id, *i);
+                }
+                ok(json!({ "removed": idx.len() }))
+            }
+            "library.dedupe_playlist" => {
+                let tracks = lib.playlist(&id).map(|p| p.tracks.clone()).unwrap_or_default();
+                let mut seen = HashSet::new();
+                let doubles: Vec<usize> = tracks.iter().enumerate().filter(|(_, t)| !seen.insert(glyph_core::dedupe::track_key(t))).map(|(i, _)| i).collect();
+                for i in doubles.iter().rev() {
+                    lib.remove_from_playlist(&id, *i);
+                }
+                ok(json!({ "removed": doubles.len() }))
+            }
+            "library.sort_playlist" => {
+                let by = args["by"].as_str().unwrap_or("title");
+                let desc = args["desc"].as_bool().unwrap_or(false);
+                let Some(p) = lib.playlist_mut(&id) else { return err("no playlist with this id") };
+                let added = p.track_added_at.clone();
+                let text = |s: &str| s.trim().to_lowercase();
+                match by {
+                    "title" => p.tracks.sort_by_key(|t| text(&t.title)),
+                    "artist" => p.tracks.sort_by_key(|t| (text(&t.artist), text(&t.title))),
+                    "album" => p.tracks.sort_by_key(|t| (text(t.album.as_deref().unwrap_or("")), text(&t.title))),
+                    "duration" => p.tracks.sort_by_key(|t| t.duration_ms.unwrap_or(0)),
+                    "added" => p.tracks.sort_by_key(|t| added.get(&glyph_core::sync::track_id(t)).copied().unwrap_or(0)),
+                    _ => return err("by must be title, artist, album, duration or added"),
+                }
+                if desc {
+                    p.tracks.reverse();
+                }
+                ok(Value::Null)
+            }
+            _ => err("unknown playlist tool"),
+        }
+    };
+    if answer.get("ok").is_some() {
+        core.library_changed();
+    }
+    answer
+}
+
+#[cfg(test)]
+mod plugin_extra_tests {
+    use super::*;
+
+    fn track(title: &str, artist: &str, secs: u64, explicit: bool) -> glyph_protocol::Track {
+        glyph_protocol::Track {
+            id: title.into(),
+            source: glyph_protocol::ProviderId::Deezer,
+            title: title.into(),
+            artist: artist.into(),
+            album: None,
+            duration_ms: Some(secs * 1000),
+            cover_url: None,
+            isrc: None,
+            permalink: None,
+            external_ids: Default::default(),
+            explicit, explicit_rating: None,
+        }
+    }
+
+    #[test]
+    fn skip_rules_match_artists_words_length_and_explicit() {
+        let r = SkipRules::parse(&json!({ "artists": ["Nickelback"], "words": ["live"], "min_s": 60, "explicit": true })).unwrap().unwrap();
+        assert_eq!(r.matches(&track("Photograph", "Nickelback", 200, false)), Some("artist"));
+        assert_eq!(r.matches(&track("Song", "Someone, nickelback", 200, false)), Some("artist"));
+        assert_eq!(r.matches(&track("Song (Live at Wembley)", "Band", 200, false)), Some("word"));
+        assert_eq!(r.matches(&track("Intro", "Band", 30, false)), Some("length"));
+        assert_eq!(r.matches(&track("Song", "Band", 200, true)), Some("explicit"));
+        assert_eq!(r.matches(&track("Song", "Band", 200, false)), None);
+        assert_eq!(SkipRules::parse(&Value::Null), Ok(None));
+        assert_eq!(SkipRules::parse(&json!({})), Ok(None));
+        assert!(SkipRules::parse(&json!({ "genre": ["x"] })).is_err());
+    }
+
+    #[test]
+    fn pages_are_plain_and_bounded() {
+        let v = view_of(&json!({ "title": "Mine", "rows": [
+            { "id": "a", "title": "First", "subtitle": "x", "actions": [{ "id": "play", "label": "Play" }, { "id": "", "label": "no id" }] },
+            { "title": "Second" },
+        ] })).unwrap();
+        assert_eq!(v["rows"][0]["actions"].as_array().unwrap().len(), 1);
+        assert_eq!(v["rows"][1]["id"], "1");
+        assert!(view_of(&json!({ "rows": [{ "subtitle": "no title" }] })).is_err());
+        assert!(view_of(&json!({ "rows": "nope" })).is_err());
+        let many: Vec<Value> = (0..=MAX_VIEW_ROWS).map(|i| json!({ "title": i.to_string() })).collect();
+        assert!(view_of(&json!({ "rows": many })).is_err());
     }
 }

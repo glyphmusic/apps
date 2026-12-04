@@ -8,6 +8,7 @@ import { openPlugin, setTab } from "./settings.svelte";
 import { loadPlugins, pl } from "./plugins-state.svelte";
 import { lyr } from "../pages/nowplaying/lyrics-state.svelte";
 import type { Lyrics } from "../api/types";
+import { askOpenUrl, initPluginExtras } from "./plugin-extras.svelte";
 
 /** An AI assistant asking for access (oldest first); the dialog answers the first. */
 export interface McpApproval { id: string; client: string; code: string }
@@ -24,13 +25,18 @@ export async function initPluginEvents() {
   if (started) return;
   started = true;
   const api = backend();
+  initPluginExtras();
 
   api.on("plugin_ui", async (e) => {
     if (e.kind === "page") {
       if (!pl.loaded) await loadPlugins();
       const i = pl.ui.pages.findIndex((p) => p.id === e.id);
       if (i >= 0) { app.settingsOpen = true; setTab("plugins", 2 + i); }
-    } else if (e.kind === "search") app.searchFor(e.query);
+    }
+    // A plugin's own page (ui.open_page), a link it wants opened (asked first).
+    else if (e.kind === "view") app.openPluginPage(e.id);
+    else if (e.kind === "open_url") askOpenUrl(e);
+    else if (e.kind === "search") app.searchFor(e.query);
     else if (e.kind === "artist") app.openArtistPage(e.name);
     else if (e.kind === "install") openPlugin(e.id);
     // An AI assistant installed, removed or switched a plugin: show the new list and say so.

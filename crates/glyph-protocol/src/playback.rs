@@ -76,6 +76,13 @@ pub enum Command {
     Volume {
         volume: f32,
     },
+    /// Download these songs on the target device ("Download on another
+    /// device"). `from` is the sending device's name, for the toast there.
+    Download {
+        tracks: Vec<Track>,
+        #[serde(default)]
+        from: String,
+    },
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

@@ -1,5 +1,5 @@
 <script lang="ts">
-  // Brand mix cover (docs/BRAND.md): dot field in the mix hue, the small
+  // Brand mix cover (docs/BRAND.md): ASCII field in the mix hue, the small
   // ASCII mark top left, "mix 1" bottom left. Same look at every size
   // (Home card, mix page, search row); below 96 px only the mark shows.
   import BrandMark from "./BrandMark.svelte";

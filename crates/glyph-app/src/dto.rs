@@ -85,7 +85,8 @@ pub fn player(i: PlayerInput) -> Player {
         .or(i.restored_duration)
         .map(|d| d.as_secs_f64())
         .or_else(|| i.current.and_then(|t| t.duration_ms).map(|ms| ms as f64 / 1000.0));
-    let position = if loading_track {
+    // A radio being built keeps the playing song's position (no jump to 0).
+    let position = if i.resolving {
         i.resume_at.map_or(0.0, |d| d.as_secs_f64())
     } else if i.error.is_some() {
         match i.state {

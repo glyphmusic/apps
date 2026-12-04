@@ -13,6 +13,7 @@
   import { admin } from "../admin/admin.svelte";
   import { mg, migrateRunning, serviceOf } from "../settings/migrate-state.svelte";
   import { arrange, layout } from "../layout.svelte";
+  import { pl } from "../settings/plugins-state.svelte";
 
   const trRun = $derived(migrateRunning());
   const trTip = $derived(
@@ -76,6 +77,14 @@
     {/if}
   {/each}
   <span class="flex1"></span>
+  <!-- Pages of running plugins (manifest "page"), above Glyph's own entries. -->
+  {#each pl.ui.views ?? [] as v (v.id)}
+    {@const on = app.view === "plugin" && app.openPlugin === v.id && !app.settingsOpen}
+    <button class="it" class:on onclick={() => app.openPluginPage(v.id)} use:tip={{ label: expanded ? "" : v.title, side: tipSide }} aria-label={v.title}>
+      <span class="ico"><Icon name="puzzle" size={20} color={on ? "var(--text)" : "var(--dim)"} /></span>
+      {#if expanded}<span class="lab trunc">{v.title}</span>{/if}
+    </button>
+  {/each}
   {#if admin.on}
     <button class="it pulse" class:on={active("server")} onclick={() => { admin.sub = ""; app.navigate("server"); }} use:tip={{ label: expanded ? "" : t("admin.title"), side: tipSide }} aria-label={t("admin.title")}>
       <span class="ico"><Icon name="server" size={20} color={active("server") ? "var(--text)" : "var(--dim)"} /></span>

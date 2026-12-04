@@ -28,6 +28,8 @@ export interface PluginListing {
   theme: PluginThemeColors | null;
   /** Settings sections it adds ("Title (page)"), menu names, number of texts, hidden row names. */
   sections: string[]; menus: string[]; strings: number; hide: string[];
+  /** Command names, the title of its own page, and whether its code is JavaScript. */
+  commands?: string[]; page?: string | null; script?: boolean;
   /** Credentials it needs, as readable lines. */
   setup: string[];
   /** What its look changes (font, corners, pictures, style sheet, app icon), if it has one. */
@@ -117,6 +119,24 @@ export interface PluginUiState {
   strings: Record<string, Record<string, string>>;
   /** Looks of the enabled plugins (skin.ts). */
   looks?: import("../skin").PluginLook[];
+  /** Menu entries, commands and pages of running plugins (plugin-extras.svelte.ts). */
+  menus?: PluginMenuEntry[];
+  commands?: PluginCommand[];
+  views?: { id: string; title: string }[];
+}
+
+/** A plugin's entry in a menu; picking it sends the plugin a `menu` event. */
+export interface PluginMenuEntry { plugin: string; plugin_name: string; id: string; label: string; menu: "song" | "playlist" | "artist" | "album" }
+
+/** A plugin command: in the quick search, optionally on a shortcut (`ctrl+shift+l`). */
+export interface PluginCommand { plugin: string; plugin_name: string; id: string; label: string; shortcut: string | null }
+
+/** What a plugin page shows (`ui.page`): plain texts only. */
+export interface PluginView {
+  title: string;
+  text: string;
+  empty: string;
+  rows: { id: string; title: string; subtitle: string; value: string; actions: { id: string; label: string }[] }[];
 }
 
 // ---- account (glyph_core::account, glyph_protocol) -------------------
@@ -158,10 +178,14 @@ export interface ProfileSettingsData {
   public: boolean; show_recent: boolean;
   /** Most played songs are shown on the profile. */
   show_top?: boolean;
+  /** The song playing now is shown on the profile. */
+  show_now?: boolean;
+  /** The top artists are shown on the profile. */
+  show_artists?: boolean;
   /** Ids of the playlists shown on the profile, in order. */
   playlists: string[];
-  /** Order of profile sections ("playlists" | "top" | "recent"). */
-  sections?: ("playlists" | "top" | "recent")[];
+  /** Order of profile sections. */
+  sections?: import("../api/types").ProfileSection[];
   /** Picture URLs (avatar, banner), if any. */
   avatar_url?: string | null; banner_url?: string | null;
   /** Links to other services, in order. */
@@ -171,7 +195,7 @@ export interface ProfileSettingsData {
 }
 
 /** A link on a profile (`discord`, `website`, `github`, `x`, `instagram`). */
-export interface ProfileLink { kind: string; value: string }
+export interface ProfileLink { kind: string; value: string; plate?: boolean }
 
 // ---- storage ---------------------------------------------------------
 export interface StorageStats {

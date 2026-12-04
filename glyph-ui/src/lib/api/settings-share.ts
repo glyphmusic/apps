@@ -3,6 +3,7 @@
 // base64url(raw deflate(JSON)), or the same JSON saved as `glyph-settings.json`.
 // Never exports API keys, server addresses, or device-bound values.
 import type { Config, EqPreset, ProfileSection, ProviderId } from "./types";
+import { PROFILE_SECTIONS } from "./types";
 
 export const SETTINGS_PREFIX = "glyph:settings:";
 export const SETTINGS_FILE_NAME = "glyph-settings.json";
@@ -185,7 +186,7 @@ export function applySharedSettings(cfg: Config, sections: Record<string, unknow
     if (typeof s.glyph_links === "boolean") cfg.sharing.glyph_links = s.glyph_links;
     if (Array.isArray(s.profile_sections)) {
       cfg.sharing.profile_sections = s.profile_sections.filter(
-        (x): x is ProfileSection => x === "playlists" || x === "recent",
+        (x): x is ProfileSection => (PROFILE_SECTIONS as readonly unknown[]).includes(x),
       );
     }
   }

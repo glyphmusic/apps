@@ -90,6 +90,28 @@ export function splashArt(spec: SplashSpec | null | undefined): SplashArt | null
 /** Glyph's own note. */
 export const GLYPH_SPLASH: SplashArt = { art: ART, tint: TINT, cols: ART[0].length, rows: ART.length, speed: 1 };
 
+/** The brand mark (docs/BRAND.md, brand/grid.txt; same as the website hero):
+ * big characters on square cells, white like the app icon, the "0"s are pink glints. */
+const MARK_ART: string[] = [
+  "      :+#0#",
+  "   :+##0###",
+  "   #0##+:##",
+  "   ##+:  ##",
+  "   ##    ##",
+  "   #0    #0",
+  "   ##   :##",
+  "   ##  +#0#",
+  " :+## :####",
+  "+#0##  ##0+",
+  "###0+  +#+ ",
+  "+##+       ",
+];
+export const GLYPH_MARK: SplashArt = {
+  art: MARK_ART,
+  tint: MARK_ART.map((l) => l.replace(/0/g, "p").replace(/[^ p]/g, "w")),
+  cols: MARK_ART[0].length, rows: MARK_ART.length, speed: 1,
+};
+
 /**
  * Remembers the look's startup animation for the next start (looks arrive
  * after the animation began); null brings Glyph's note back.

@@ -6,6 +6,7 @@ import { videoState } from "./pages/nowplaying/video-state.svelte";
 import { trackKey } from "./api/types";
 import { currentListNav, stepRowIndex } from "./state/list-nav.svelte";
 import { isMac, close } from "./window";
+import { runPluginShortcut } from "./settings/plugin-extras.svelte";
 
 export interface Shortcut { id: string; label: string; key: string; scope: "main" | "window" | "global"; group: "playback" | "navigation" | "app" }
 
@@ -185,6 +186,8 @@ export function installKeys(focusSearch: () => void): () => void {
       run(sc.id, focusSearch);
       return;
     }
+    // Then the shortcuts of plugin commands (Glyph's own always win).
+    if (runPluginShortcut(k, typing)) e.preventDefault();
   };
   const mouse = (e: MouseEvent) => {
     if (e.button === 3) app.back();

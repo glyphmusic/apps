@@ -33,6 +33,8 @@
   import Flyout from "./menu/Flyout.svelte";
   import { app } from "../state.svelte";
   import { playlistScroll } from "../state/list-nav.svelte";
+  import { pluginMenu, runMenu, type MenuTarget } from "../settings/plugin-extras.svelte";
+  import type { PluginMenuEntry } from "../settings/types";
   import { onWeb } from "../web";
   import { t, tf } from "../i18n.svelte";
   import { fadeEdges, outside, eatTap } from "../ui.svelte";
@@ -42,6 +44,7 @@
     artistPage, artistRadio, contextOf, copyArtistLink, deletePlaylist, hideSidebar, isDownloading, isHiddenArtist, lib, listRadio,
     openNameDialog, playNextAll, playShuffled, queueAll, recommendFeedback, removeDownloads, removeShown, restoreVersion,
     setPlaylistStorage, shareList, shownTracks, songRadio, toggleHiddenArtist, indexInPlaylist, toggleInPlaylist,
+    artistRadioKey, listRadioKey, songRadioKey,
   } from "../pages/lists/actions";
 
   const MENU_W = 244, SUB_W = 228, SUB_GAP = 5;
@@ -302,6 +305,9 @@
     {:else}
       <MenuItem icon="download" label={t("ctx.download")} onclick={run(() => app.download([song]))} />
     {/if}
+    {#if app.downloadDevices.length}
+      <MenuItem icon="smartphone" label={t("dl_device.menu")} onclick={(e) => { const x = e.clientX, y = e.clientY; close(); app.controlMenu = { menu: "download", x, y, tracks: [song] }; }} />
+    {/if}
   {/if}
   <MenuItem icon={app.compact ? "share-2" : "link-2"} label={t(app.compact ? "share.title" : "ctx.copy_link")} onclick={run(() => app.share({ track: song }))} />
   {#if !(compact && m.nowPlaying && app.videoMode)}
@@ -314,7 +320,7 @@
 {#snippet listMoreBody(k: ListKey)}
   {@const pinned = app.isPinned(k)}
   {#if has}
-    <MenuItem icon="radio" label={t("ctx.radio")} onenter={() => (moreSub = null)} onclick={run(() => listRadio(k))} />
+    <MenuItem icon="radio" label={t("ctx.radio")} color={app.isRadioOn(listRadioKey(k)) ? "var(--accent)" : undefined} onenter={() => (moreSub = null)} onclick={run(() => listRadio(k))} />
     {#if !onWeb()}
       {#if allDl}
         <MenuItem icon="trash-2" label={t("ctx.remove_downloads")} danger onenter={() => (moreSub = null)} onclick={run(() => removeDownloads(songs))} />
@@ -417,6 +423,17 @@
   {/if}
 {/snippet}
 
+<!-- Entries running plugins add to this kind of menu (manifest "menus"). -->
+{#snippet pluginItems(kind: PluginMenuEntry["menu"], target: MenuTarget)}
+  {@const entries = pluginMenu(kind)}
+  {#if entries.length}
+    <Sep />
+    {#each entries as e (e.plugin + ":" + e.id)}
+      <MenuItem icon="puzzle" label={e.label} onenter={closesSub} onclick={run(() => runMenu(e, target))} />
+    {/each}
+  {/if}
+{/snippet}
+
 {#snippet rootItems()}
   {#if m.save && tr}
     {@render saveBody(tr)}
@@ -425,7 +442,7 @@
       <MenuItem icon="list-plus" label={t("ctx.queue")} onenter={closesSub} onclick={run(() => queueAll(aSongs))} />
       <MenuItem icon="list-start" label={t("ctx.play_next")} onenter={closesSub} onclick={run(() => playNextAll(aSongs))} />
     {/if}
-    <MenuItem icon="radio" label={t("ctx.artist_radio")} onenter={closesSub} onclick={run(() => artistRadio(artist))} />
+    <MenuItem icon="radio" label={t("ctx.artist_radio")} color={app.isRadioOn(artistRadioKey(artist)) ? "var(--accent)" : undefined} onenter={closesSub} onclick={run(() => artistRadio(artist))} />
     <MenuItem icon={app.follows(artist) ? "check" : "user-round"} label={t(app.follows(artist) ? "artist.unfollow" : "artist.follow")} onenter={closesSub} onclick={run(() => app.toggleFollow(artist))} />
     <MenuItem icon={app.compact ? "share-2" : "link-2"} label={t(app.compact ? "share.title" : "ctx.copy_link")} onenter={closesSub} onclick={run(() => copyArtistLink(artist))} />
     <Sep />
@@ -434,6 +451,7 @@
     {:else}
       <MenuItem icon="eye-off" label={t("ctx.hide_artist")} danger onenter={closesSub} onclick={run(() => toggleHiddenArtist(artist))} />
     {/if}
+    {@render pluginItems("artist", { artist })}
   {:else if fold}
     {@const fid = fold.id}
     {#if has}
@@ -494,6 +512,8 @@
         </Flyout>
       {/if}
     </MenuItem>
+    {#if own}{@render pluginItems("playlist", { playlist: { id: own, name: app.listTitle(list) } })}{/if}
+    {#if list.kind === "album"}{@render pluginItems("album", { album: { title: list.title, artist: list.artist } })}{/if}
     {#if own}
       {@const id = own}
       <Sep />
@@ -539,7 +559,7 @@
     {#if song.album?.trim()}
       <MenuItem icon="disc-3" label={t("ctx.album")} onenter={closesSub} onclick={() => openAlbum(song.album!, song.artist, song)} />
     {/if}
-    <MenuItem icon="radio" label={t("ctx.radio")} onenter={closesSub} onclick={run(() => songRadio(song))} />
+    <MenuItem icon="radio" label={t("ctx.radio")} color={app.isRadioOn(songRadioKey(song)) ? "var(--accent)" : undefined} onenter={closesSub} onclick={run(() => songRadio(song))} />
     {#if compact && m.nowPlaying && app.videoMode}
       <MenuItem icon="search" label={t("video.switch")} onenter={closesSub} onclick={run(() => (phone.videoPickerOpen = true))} />
       <MenuItem icon="music-2" label={t("video.back_to_song")} onenter={closesSub} onclick={run(() => { app.videoMode = false; phone.videoPickerOpen = false; })} />
@@ -547,6 +567,7 @@
     {#if !onWeb() && isDownloading(song)}
       <MenuItem icon="x" label={t("ctx.cancel_download")} danger onenter={closesSub} onclick={run(() => app.cancelDownloads([song]))} />
     {/if}
+    {@render pluginItems("song", { song })}
     <Sep />
     <MenuItem icon="sliders-horizontal" label={t("ctx.recommend")} sub open={!compact && subOpen("recommend")}
       onenter={() => { if (!compact) sub = "recommend"; }} onclick={compact ? () => setSub("recommend") : undefined}>

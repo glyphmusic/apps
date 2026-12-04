@@ -1,6 +1,8 @@
-//! Runs plugin code: one WebAssembly module per plugin (see
-//! [`crate::plugins`]), each on its own thread, in an interpreter
-//! ([`wasmi`]) with no access to anything but the functions below.
+//! Runs plugin code: one WebAssembly module or one JavaScript file per
+//! plugin (see [`crate::plugins`]), each on its own thread, in an
+//! interpreter ([`wasmi`], or QuickJS in [`crate::plugin_script`]) with no
+//! access to anything but the functions below. Both kinds share the
+//! requests, permissions, storage, timers and limits of this file.
 //!
 //! # ABI (module `glyph`)
 //!
@@ -55,7 +57,7 @@ const MAX_FETCH: usize = 4 * 1024 * 1024;
 /// to 10 s).
 const CALL_TIMEOUT: Duration = Duration::from_secs(20);
 /// Traps in a row after which the plugin is stopped.
-const MAX_STRIKES: u32 = 3;
+pub(crate) const MAX_STRIKES: u32 = 3;
 const LOG_LINES: usize = 100;
 
 /// A call the app answers (player, library, settings, UI ...). The answer
@@ -72,7 +74,7 @@ pub struct HostCall {
 /// says why); nobody waits for its answer.
 pub const STOPPED: &str = "host.stopped";
 
-enum Msg {
+pub(crate) enum Msg {
     Event(Value),
     Stop,
 }
@@ -115,7 +117,9 @@ pub fn start(plugin: &Installed, calls: flume::Sender<HostCall>, server_url: &st
         .iter().filter_map(|s| reqwest::Url::parse(s).ok()?.host_str().map(str::to_string)).collect::<Vec<_>>();
     let path = plugin.code_path().ok_or_else(|| anyhow!("{} has no code", plugin.manifest.id))?;
     let bytes = std::fs::read(&path).with_context(|| format!("reading {}", path.display()))?;
-    plugins::check_code(&bytes)?;
+    let main = plugin.manifest.main.clone().unwrap_or_default();
+    plugins::check_code(&main, &bytes)?;
+    let script = plugins::is_script(&main);
     let (tx, rx) = flume::bounded(64);
     let logs = Arc::new(Mutex::new(VecDeque::new()));
     let manifest = plugin.manifest.clone();
@@ -123,11 +127,16 @@ pub fn start(plugin: &Installed, calls: flume::Sender<HostCall>, server_url: &st
     let logs2 = logs.clone();
     std::thread::Builder::new().name(format!("glyph-plugin-{}", manifest.id)).spawn(move || {
         let id = manifest.id.clone();
-        // Compiled on the plugin's thread: a big module never stalls the UI.
-        let engine = engine();
-        let started = Module::new(&engine, &bytes[..])
-            .map_err(|e| anyhow!("not a valid WebAssembly module: {e}"))
-            .and_then(|module| run(engine, module, manifest, dir, rx, calls.clone(), logs2.clone(), generation, thread_active.clone(), blocked_hosts));
+        let state = State::new(manifest, &dir, calls.clone(), logs2.clone(), generation, thread_active.clone(), blocked_hosts);
+        let started = if script {
+            crate::plugin_script::run(String::from_utf8_lossy(&bytes).into_owned(), state, rx)
+        } else {
+            // Compiled on the plugin's thread: a big module never stalls the UI.
+            let engine = engine();
+            Module::new(&engine, &bytes[..])
+                .map_err(|e| anyhow!("not a valid WebAssembly module: {e}"))
+                .and_then(|module| run(engine, module, state, rx))
+        };
         thread_active.store(false, Ordering::Release);
         if let Err(e) = started {
             tracing::warn!(plugin = %id, "plugin stopped: {e:#}");
@@ -145,7 +154,7 @@ fn engine() -> Engine {
     Engine::new(&config)
 }
 
-fn push_log(logs: &Mutex<VecDeque<String>>, line: String) {
+pub(crate) fn push_log(logs: &Mutex<VecDeque<String>>, line: String) {
     if let Ok(mut l) = logs.lock() {
         if l.len() >= LOG_LINES {
             l.pop_front();
@@ -155,10 +164,10 @@ fn push_log(logs: &Mutex<VecDeque<String>>, line: String) {
 }
 
 /// What the host functions see.
-struct State {
-    id: String,
+pub(crate) struct State {
+    pub(crate) id: String,
     generation: u64,
-    active: Arc<AtomicBool>,
+    pub(crate) active: Arc<AtomicBool>,
     blocked_hosts: Vec<String>,
     budget: crate::plugin_policy::CallBudget,
     manifest: Manifest,
@@ -167,42 +176,44 @@ struct State {
     pending: Vec<u8>,
     storage: Map<String, Value>,
     storage_path: PathBuf,
-    timers: Vec<Timer>,
-    logs: Arc<Mutex<VecDeque<String>>>,
+    pub(crate) timers: Vec<Timer>,
+    pub(crate) logs: Arc<Mutex<VecDeque<String>>>,
     limits: StoreLimits,
 }
 
-struct Timer {
+impl State {
+    pub(crate) fn new(
+        manifest: Manifest,
+        dir: &std::path::Path,
+        calls: flume::Sender<HostCall>,
+        logs: Arc<Mutex<VecDeque<String>>>,
+        generation: u64,
+        active: Arc<AtomicBool>,
+        blocked_hosts: Vec<String>,
+    ) -> State {
+        let storage_path = dir.join("storage.json");
+        State {
+            id: manifest.id.clone(),
+            generation, active, blocked_hosts, budget: Default::default(),
+            storage: crate::paths::read_json(&storage_path).unwrap_or_default(),
+            storage_path,
+            manifest,
+            calls,
+            pending: Vec::new(),
+            timers: Vec::new(),
+            logs,
+            limits: StoreLimitsBuilder::new().memory_size(MAX_MEMORY).instances(1).memories(1).tables(4).build(),
+        }
+    }
+}
+
+pub(crate) struct Timer {
     id: String,
-    due: Instant,
+    pub(crate) due: Instant,
     every: Option<Duration>,
 }
 
-fn run(
-    engine: Engine,
-    module: Module,
-    manifest: Manifest,
-    dir: PathBuf,
-    rx: flume::Receiver<Msg>,
-    calls: flume::Sender<HostCall>,
-    logs: Arc<Mutex<VecDeque<String>>>,
-    generation: u64,
-    active: Arc<AtomicBool>,
-    blocked_hosts: Vec<String>,
-) -> Result<()> {
-    let storage_path = dir.join("storage.json");
-    let state = State {
-        id: manifest.id.clone(),
-        generation, active, blocked_hosts, budget: Default::default(),
-        storage: crate::paths::read_json(&storage_path).unwrap_or_default(),
-        storage_path,
-        manifest,
-        calls,
-        pending: Vec::new(),
-        timers: Vec::new(),
-        logs,
-        limits: StoreLimitsBuilder::new().memory_size(MAX_MEMORY).instances(1).memories(1).tables(4).build(),
-    };
+fn run(engine: Engine, module: Module, state: State, rx: flume::Receiver<Msg>) -> Result<()> {
     let mut store = Store::new(&engine, state);
     store.limiter(|s| &mut s.limits);
     let mut linker = Linker::<State>::new(&engine);
@@ -311,7 +322,7 @@ fn read_memory(caller: &Caller<'_, State>, ptr: i32, len: i32) -> Result<Vec<u8>
     Ok(buf)
 }
 
-fn due_timers(s: &mut State) -> Vec<Value> {
+pub(crate) fn due_timers(s: &mut State) -> Vec<Value> {
     let now = Instant::now();
     let mut out = Vec::new();
     s.timers.retain_mut(|t| {
@@ -355,7 +366,7 @@ fn err(msg: impl Into<String>) -> Value {
 }
 
 /// One request from the plugin.
-fn handle(s: &mut State, req: &[u8]) -> Value {
+pub(crate) fn handle(s: &mut State, req: &[u8]) -> Value {
     let Ok(req) = serde_json::from_slice::<Value>(req) else { return err("the request is not JSON") };
     let Some(func) = req["fn"].as_str().map(str::to_string) else { return err("the request has no \"fn\"") };
     let args = match req.get("args") {
@@ -780,7 +791,8 @@ mod tests {
         let path = dir.path().to_path_buf();
         let (tx, rx) = flume::unbounded();
         let (calls, _calls_rx) = flume::unbounded();
-        let h = std::thread::spawn(move || run(engine, module, manifest(), path, rx, calls, Default::default(), 1, Arc::new(AtomicBool::new(true)), Vec::new()));
+        let state = State::new(manifest(), &path, calls, Default::default(), 1, Arc::new(AtomicBool::new(true)), Vec::new());
+        let h = std::thread::spawn(move || run(engine, module, state, rx));
         for _ in 0..MAX_STRIKES {
             tx.send(Msg::Event(json!({ "type": "x" }))).unwrap();
         }

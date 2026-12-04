@@ -1189,6 +1189,18 @@ impl Backend {
         .await?
     }
 
+    pub async fn account_rename_device(&self, id: &str, name: &str) -> Result<glyph_protocol::Device> {
+        let (c, id, name) = (self.account_client()?, id.to_string(), name.to_string());
+        self.spawn(async move {
+            with_auth(&c, |t| {
+                let (c, id, name) = (c.clone(), id.clone(), name.clone());
+                async move { c.rename_device(&t, &id, &name).await }
+            })
+            .await
+        })
+        .await?
+    }
+
     pub async fn account_remove_device(&self, id: &str) -> Result<()> {
         let (c, id) = (self.account_client()?, id.to_string());
         self.spawn(async move {
@@ -2144,7 +2156,16 @@ impl Backend {
         .await
     }
 
-    /// The song playing now (`None`: stopped), for profiles that show recent songs.
+    /// Top artist names, for profiles that show them.
+    pub async fn profile_push_artists(&self, names: Vec<String>) -> Result<()> {
+        self.profile_call(move |c, t| {
+            let n = names.clone();
+            async move { c.profile_artists(&t, n).await }
+        })
+        .await
+    }
+
+    /// The song playing now (`None`: stopped), for profiles that show it.
     pub async fn profile_push_now(&self, track: Option<Track>) -> Result<()> {
         self.profile_call(move |c, t| {
             let tr = track.clone();
@@ -2182,6 +2203,16 @@ impl Backend {
             })
             .await;
         self.profile_or_saved(&format!("pl:{}:{id}", handle.to_ascii_lowercase()), fresh)
+    }
+
+    /// A website's small icon (WebP bytes), for link buttons on profiles.
+    pub async fn favicon(&self, host: &str) -> Result<Option<Vec<u8>>> {
+        let h = host.to_string();
+        self.profile_call(move |c, t| {
+            let h = h.clone();
+            async move { c.favicon(&t, &h).await }
+        })
+        .await
     }
 
     /// A profile picture, banner or playlist cover as a local file (kept with

@@ -260,12 +260,14 @@
       </Rows>
     {/if}
 
-    {#if allPermissions(m).length || m.sections.length || m.menus.length || m.strings || m.hide.length || m.look}
+    {#if allPermissions(m).length || m.sections.length || m.menus.length || m.commands?.length || m.page || m.strings || m.hide.length || m.look}
       <SectionLabel text={t("plugins.does")} />
       <Rows>
         {#each allPermissions(m) as p (p)}<div class="srow"><RowBase label={permLabel(p)} /></div>{/each}
         {#if m.sections.length}<div class="srow"><RowBase label={t("plugins.does.settings")}><span class="v">{m.sections.join(", ")}</span></RowBase></div>{/if}
         {#if m.menus.length}<div class="srow"><RowBase label={t("plugins.does.menus")}><span class="v">{m.menus.join(", ")}</span></RowBase></div>{/if}
+        {#if m.commands?.length}<div class="srow"><RowBase label={t("plugins.does.commands")} info={t("plugins.does.commands.desc")}><span class="v">{m.commands.join(", ")}</span></RowBase></div>{/if}
+        {#if m.page}<div class="srow"><RowBase label={t("plugins.does.page")}><span class="v">{m.page}</span></RowBase></div>{/if}
         {#if m.strings}<div class="srow"><RowBase label={t("plugins.does.strings")}><span class="v">{m.strings}</span></RowBase></div>{/if}
         {#if m.hide.length}<div class="srow"><RowBase label={t("plugins.does.hide")}><span class="v">{m.hide.map((k) => t(k)).join(", ")}</span></RowBase></div>{/if}
         {#if m.look?.font}<div class="srow"><RowBase label={t("plugins.does.font")}><span class="v">{t(`plugins.font.${m.look.font}`)}</span></RowBase></div>{/if}

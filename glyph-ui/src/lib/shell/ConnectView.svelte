@@ -11,7 +11,7 @@
   import { t, tf } from "../i18n.svelte";
   import { jam, watchJam } from "../jam.svelte";
   import { onWeb } from "../web";
-  import { fadeEdges } from "../ui.svelte";
+  import { fadeEdges, tip } from "../ui.svelte";
   import { deviceIcon, isGlyphApp, kindLabel, thisIcon, thisName, type DeviceX } from "../connect";
   import { drag } from "../compact/cstate.svelte";
   import Icon from "../components/Icon.svelte";
@@ -65,6 +65,13 @@
   const apps = $derived(devices.filter((d) => isGlyphApp(d) && !d.active && !d.offline));
   const network = $derived(devices.filter((d) => !isGlyphApp(d) && d.kind !== "this" && !d.active));
   const signedIn = $derived(app.account != null);
+  /** "Download on a device": the song playing now, to any device of the
+   *  account (offline ones get it as soon as they are back). Not on the web. */
+  const dlSong = $derived(app.player.current);
+  const dlDevices = $derived(!web && signedIn && dlSong ? (app.downloadDevices as DeviceX[]) : []);
+  function dlSub(d: DeviceX): string {
+    return d.offline ? t("dl_device.sub_offline") : t("dl_device.sub_ready");
+  }
 
   async function scan(now = false) {
     searching = true;
@@ -360,6 +367,21 @@
           </div>
         {/if}
         {#if signedIn && apps.length === 0}<div class="note">{t("connect.account.none")}</div>{/if}
+        {#if dlDevices.length && dlSong}
+          <div class="sec psec">{t("dl_device.section")}</div>
+          <div class="card list">
+            {#each dlDevices as d (d.id)}
+              <button class="row" class:dim={d.offline} onclick={() => app.downloadOn(d.id, dlSong ? [dlSong] : [])} use:tip={tf("dl_device.tip", { title: dlSong.title, name: d.name })}>
+                {@render tile(deviceIcon(d), false)}
+                <span class="tx">
+                  <span class="n trunc">{d.name}</span>
+                  <span class="s trunc">{dlSub(d)}</span>
+                </span>
+                <span class="pl"><Icon name="arrow-down-to-line" size={16} color="var(--dim)" /></span>
+              </button>
+            {/each}
+          </div>
+        {/if}
         {#if error}<div class="note warn">{error}</div>{/if}
         {#if searchOn && searching}<div class="note">{t("ctl.output.searching")}</div>{/if}
         {#if searchOn && !searching && network.length === 0}<div class="note">{t("ctl.output.none")}</div>{/if}
@@ -436,6 +458,7 @@
   .row.off { opacity: .45; cursor: default; }
   .row .n { font-size: var(--sm); font-weight: 500; color: var(--text); }
   .pl { flex: none; padding-right: 6px; display: inline-flex; }
+  .row.dim .tile, .row.dim .tx { opacity: .6; }
   .note { padding: 8px 16px; font-size: var(--sm); color: var(--dim); }
   .disc-off { margin: 4px 12px 0; padding: 12px; display: flex; flex-direction: column; gap: 10px; }
   .nopad { padding: 0; }

@@ -141,7 +141,7 @@ export const st = {
   ] as AccountDevice[],
   lastSync: null as number | null,
   polls: 0,
-  profile: { avatar: null, banner: null, public: true, show_recent: false, show_top: true, playlists: ["pl-1", "pl-3"], sections: ["playlists", "top", "recent"], links: [{ kind: "discord", value: "demo_user" }], color: "#7c5cff" } as ProfileSettingsData,
+  profile: { avatar: null, banner: null, public: true, show_recent: false, show_top: true, show_now: true, show_artists: true, playlists: ["pl-1", "pl-3"], sections: ["now", "playlists", "top", "recent", "artists"], links: [{ kind: "discord", value: "demo_user" }], color: "#7c5cff" } as ProfileSettingsData,
   storage: { covers: 38_400_000, downloads: 412_000_000, lyrics: 1_900_000, catalog: 7_300_000, streams: 96_000_000, data_dir: "C:\\Users\\demo\\AppData\\Roaming\\Glyph", default_download_dir: "C:\\Users\\demo\\Music\\Glyph", local_songs: 0 } as StorageStats,
   prevTheme: null as string | null,
   update: { checking: false, installing: null as [number, number] | null, installed: false, error: null as string | null, status: { kind: "none" } as unknown },
@@ -368,8 +368,8 @@ export const handlers: Record<string, DemoHandler> = {
   profile_pick_image: (_, a) => { const p = st.profile; if (a.banner) { p.banner = "demo-banner"; p.banner_url = "data:image/svg+xml," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 40"><rect width="120" height="40" fill="hsl(300 50% 35%)"/><circle cx="90" cy="20" r="14" fill="hsl(330 80% 70%)"/></svg>'); } else { p.avatar = "demo-avatar"; p.avatar_url = "data:image/svg+xml," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40"><rect width="40" height="40" fill="hsl(200 60% 40%)"/><circle cx="20" cy="16" r="7" fill="hsl(40 90% 75%)"/></svg>'); } },
   profile_remove_image: (_, a) => { if (a.banner) { st.profile.banner = null; st.profile.banner_url = null; } else { st.profile.avatar = null; st.profile.avatar_url = null; } },
   profile_update: (_, a) => {
-    const links = a.links as { kind: string; value: string }[] | undefined;
-    if (links) a = { ...a, links: links.map((l) => ({ kind: l.kind, value: l.kind === "website" && !/^https?:\/\//.test(l.value) ? `https://${l.value}` : l.value.replace(/^@/, "") })) };
+    const links = a.links as { kind: string; value: string; plate?: boolean }[] | undefined;
+    if (links) a = { ...a, links: links.map((l) => ({ kind: l.kind, plate: !!l.plate, value: l.kind === "website" && !/^https?:\/\//.test(l.value) ? `https://${l.value}` : l.value.replace(/^@/, "") })) };
     if (a.color === "") a = { ...a, color: null };
     Object.assign(st.profile, a);
   },

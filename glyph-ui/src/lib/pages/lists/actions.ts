@@ -120,9 +120,13 @@ export function queueAll(tracks: Track[]) {
 export function playNextAll(tracks: Track[]) {
   return app.queueAdd(tracks.filter((x) => app.allowed(x)), true);
 }
-export const listRadio = (l: ListKey) => backend().call("list_radio", { list: l });
-export const artistRadio = (artist: string) => backend().call("artist_radio", { artist, page_tracks: app.artists[artist.toLowerCase()]?.tracks?.slice(0, 5) ?? null });
-export const songRadio = (track: Track) => backend().call("song_radio", { track, title: track.title });
+/** Keys for the radio buttons: spinner while loading, accent while it plays (app.isRadioLoading / isRadioOn). */
+export const listRadioKey = (l: ListKey) => `list:${listId(l) ?? l.kind}`;
+export const artistRadioKey = (artist: string) => `artist:${artist.toLowerCase()}`;
+export const songRadioKey = (track: Track) => `song:${trackKey(track)}`;
+export const listRadio = (l: ListKey) => app.startRadio(listRadioKey(l), () => backend().call("list_radio", { list: l }));
+export const artistRadio = (artist: string) => app.startRadio(artistRadioKey(artist), () => backend().call("artist_radio", { artist, page_tracks: app.artists[artist.toLowerCase()]?.tracks?.slice(0, 5) ?? null }));
+export const songRadio = (track: Track) => app.startRadio(songRadioKey(track), () => backend().call("song_radio", { track, title: track.title }));
 /** One of `tracks` is the current song. */
 export function playingFrom(tracks: Track[]): boolean {
   const k = app.currentKey;

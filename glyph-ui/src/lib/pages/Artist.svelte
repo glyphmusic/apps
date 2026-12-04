@@ -50,7 +50,7 @@
   import { t, tf } from "../i18n.svelte";
   import { revealK, fadeEdges, setUiSuspended, suspendBackground } from "../ui.svelte";
   import { accentTile, themeColors } from "../theme";
-  import { artistRadio, compactCount, groupAlbums, playListTracks, playingFrom, releaseKind, toggleListShuffle } from "./lists/actions";
+  import { artistRadio, artistRadioKey, compactCount, groupAlbums, playListTracks, playingFrom, releaseKind, toggleListShuffle } from "./lists/actions";
   import { albumLabel } from "./lists/albumMeta.svelte";
   import type { ListKey, Release, Track } from "../api/types";
   import { uniqBy } from "../fmt";
@@ -607,6 +607,7 @@
   });
   // One of this artist's songs is on: the button pauses / resumes it.
   const here = $derived(!!app.player.current && (app.player.current.artist.toLowerCase() === name.toLowerCase() || playingFrom(tracks)));
+  const radioOn = $derived(app.isRadioOn(artistRadioKey(name)));
   function play() { playListTracks(tracks, name, here); }
   function more(e: PointerEvent) {
     e.stopPropagation();
@@ -733,7 +734,7 @@
               {#if has}
                 <span class="pl"><RoundPlay size={48} playing={here && app.playing} loading={here && app.loading} onclick={play} /></span>
                 <HeroIcon name="shuffle" color={app.player.shuffle ? "var(--accent)" : "rgba(255,255,255,.72)"} pressed={app.player.shuffle} onclick={() => toggleListShuffle(tracks, name, here)} />
-                <HeroIcon name="radio" onclick={() => artistRadio(name)} />
+                <HeroIcon name="radio" color={radioOn ? "var(--accent)" : undefined} pressed={radioOn} loading={app.isRadioLoading(artistRadioKey(name))} onclick={() => artistRadio(name)} />
                 <FollowButton {name} />
                 <HeroIcon name="ellipsis-vertical" onpointerdown={more} />
               {:else}
@@ -758,7 +759,7 @@
       <div class="mob-acts">
         <FollowButton {name} h={34} />
         {#if has}
-          <HeroIcon name="radio" onclick={() => artistRadio(name)} />
+          <HeroIcon name="radio" color={radioOn ? "var(--accent)" : undefined} pressed={radioOn} loading={app.isRadioLoading(artistRadioKey(name))} onclick={() => artistRadio(name)} />
           <span class="flex1"></span>
           <HeroIcon name="shuffle" color={app.player.shuffle ? "var(--accent)" : "rgba(255,255,255,.72)"} pressed={app.player.shuffle} onclick={() => toggleListShuffle(tracks, name, here)} />
           <RoundPlay size={48} accent playing={here && app.playing} loading={here && app.loading} onclick={play} />

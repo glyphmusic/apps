@@ -14,7 +14,7 @@ import type { PluginCatalog, PluginInstalled, PluginListing, PluginUiState, Plug
 export const THEME_PREFIX = "plugin:";
 export const themeId = (id: string) => `${THEME_PREFIX}${id}`;
 
-const emptyUi = (): PluginUiState => ({ hidden: [], sections: [], pages: [], strings: {}, looks: [] });
+const emptyUi = (): PluginUiState => ({ hidden: [], sections: [], pages: [], strings: {}, looks: [], menus: [], commands: [], views: [] });
 
 export const pl = $state({
   loaded: false,

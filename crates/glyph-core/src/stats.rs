@@ -1,8 +1,12 @@
-//! Listening statistics (opt-in, Settings > Playback > Content).
+//! Listening statistics (on by default, Settings > Playback > Content).
 //!
 //! Only kept while the user has turned them on. Each device sums up what it
 //! played per calendar month (listening time, plays, per artist, per song,
-//! per hour of the day and per weekday). Signed in, every device's months
+//! per hour of the day and per weekday, plus per album, per source, skips per
+//! song and when a song or artist was first and last heard; enough for a
+//! yearly recap). Each month also names the device it was counted on (phone
+//! or desktop, platform, name), so a recap can say where you listened most.
+//! Signed in, every device's months
 //! sync as `stats` items keyed `<device>:<YYYY-MM>`; the statistics page adds
 //! all devices up. Nothing is sent anywhere else, and turning the switch off
 //! deletes them on this device and from the account.
@@ -14,9 +18,10 @@ use std::collections::BTreeMap;
 
 /// Sync kind of a device's month.
 pub const SYNC_KIND: &str = "stats";
-/// Kept per month: the most-played artists and songs.
-const MAX_ARTISTS: usize = 150;
-const MAX_TRACKS: usize = 200;
+/// Kept per month: the most-played artists, songs and albums.
+const MAX_ARTISTS: usize = 500;
+const MAX_TRACKS: usize = 1000;
+const MAX_ALBUMS: usize = 300;
 /// Months kept on this device (older ones fold into `earlier`).
 const KEEP_MONTHS: usize = 25;
 
@@ -24,6 +29,11 @@ const KEEP_MONTHS: usize = 25;
 pub struct ArtistStat {
     pub ms: u64,
     pub plays: u32,
+    /// First and last time heard this month (unix seconds, 0 = unknown).
+    #[serde(default)]
+    pub first: u64,
+    #[serde(default)]
+    pub last: u64,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -31,6 +41,96 @@ pub struct TrackStat {
     pub track: Track,
     pub ms: u64,
     pub plays: u32,
+    /// Skipped within 30 s.
+    #[serde(default)]
+    pub skips: u32,
+    /// First and last time heard this month (unix seconds, 0 = unknown).
+    #[serde(default)]
+    pub first: u64,
+    #[serde(default)]
+    pub last: u64,
+}
+
+impl TrackStat {
+    fn new(track: &Track) -> Self {
+        TrackStat { track: track.clone(), ms: 0, plays: 0, skips: 0, first: 0, last: 0 }
+    }
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct AlbumStat {
+    pub name: String,
+    pub artist: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cover: Option<String>,
+    pub ms: u64,
+    pub plays: u32,
+}
+
+/// The device a month was counted on.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct DeviceInfo {
+    /// `"phone"` or `"desktop"`.
+    pub kind: String,
+    /// `"android"`, `"windows"`, `"web"`, ...
+    pub platform: String,
+    pub name: String,
+}
+
+impl DeviceInfo {
+    /// This device.
+    pub fn this() -> Self {
+        static THIS: std::sync::OnceLock<DeviceInfo> = std::sync::OnceLock::new();
+        THIS.get_or_init(|| {
+            let platform = crate::account::platform();
+            let kind = if matches!(platform, "android" | "ios") { "phone" } else { "desktop" };
+            DeviceInfo { kind: kind.into(), platform: platform.into(), name: crate::account::device_name() }
+        })
+        .clone()
+    }
+}
+
+/// Listening of one device over a time range.
+#[derive(Debug, Clone, PartialEq)]
+pub struct DeviceUse {
+    /// `"this"` for this device, else the synced device id.
+    pub id: String,
+    pub device: Option<DeviceInfo>,
+    /// Time, plays, and when (hours, weekdays, days) on this device.
+    pub stats: MonthStats,
+}
+
+/// Earliest of two times, 0 meaning unknown.
+fn earliest(a: u64, b: u64) -> u64 {
+    match (a, b) {
+        (0, x) | (x, 0) => x,
+        (x, y) => x.min(y),
+    }
+}
+
+fn seen(first: &mut u64, last: &mut u64, at: u64) {
+    if at == 0 {
+        return;
+    }
+    *first = earliest(*first, at);
+    *last = (*last).max(at);
+}
+
+fn merge_seen(first: &mut u64, last: &mut u64, of_first: u64, of_last: u64) {
+    *first = earliest(*first, of_first);
+    *last = (*last).max(of_last);
+}
+
+/// Key of a track's album (`album|artist`), if it has one.
+fn album_key(track: &Track) -> Option<(String, String)> {
+    let album = track.album.as_deref().map(str::trim).filter(|a| !a.is_empty())?;
+    let (akey, aname) = crate::taste::credited_named(&track.artist).into_iter().next().unwrap_or_default();
+    Some((format!("{}|{}", album.to_lowercase(), akey), aname))
+}
+
+/// The provider a track was played from (`"deezer"`, `"local"`, ...).
+fn source_key(track: &Track) -> String {
+    serde_json::to_value(track.source).ok().and_then(|v| v.as_str().map(str::to_string)).unwrap_or_default()
 }
 
 /// One month of one device.
@@ -58,6 +158,15 @@ pub struct MonthStats {
     /// Listening time per day of the month (1-based index - 1).
     #[serde(default)]
     pub days: Vec<u64>,
+    /// `album|artist` -> stats.
+    #[serde(default)]
+    pub albums: BTreeMap<String, AlbumStat>,
+    /// Listening time per source (`"deezer"`, `"local"`, ...).
+    #[serde(default)]
+    pub sources: BTreeMap<String, u64>,
+    /// The device this month was counted on (one month = one device).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub device: Option<DeviceInfo>,
 }
 
 impl MonthStats {
@@ -70,7 +179,13 @@ impl MonthStats {
             if let Some((_, old)) = baseline.artists.get(key) { stat.ms = stat.ms.saturating_sub(old.ms); stat.plays = stat.plays.saturating_sub(old.plays); }
         }
         for (key, stat) in &mut delta.tracks {
-            if let Some(old) = baseline.tracks.get(key) { stat.ms = stat.ms.saturating_sub(old.ms); stat.plays = stat.plays.saturating_sub(old.plays); }
+            if let Some(old) = baseline.tracks.get(key) { stat.ms = stat.ms.saturating_sub(old.ms); stat.plays = stat.plays.saturating_sub(old.plays); stat.skips = stat.skips.saturating_sub(old.skips); }
+        }
+        for (key, stat) in &mut delta.albums {
+            if let Some(old) = baseline.albums.get(key) { stat.ms = stat.ms.saturating_sub(old.ms); stat.plays = stat.plays.saturating_sub(old.plays); }
+        }
+        for (key, ms) in &mut delta.sources {
+            *ms = ms.saturating_sub(baseline.sources.get(key).copied().unwrap_or(0));
         }
         for (dst, old) in [(&mut delta.hours, &baseline.hours), (&mut delta.weekdays, &baseline.weekdays), (&mut delta.days, &baseline.days)] {
             for (i, d) in dst.iter_mut().enumerate() { *d = d.saturating_sub(old.get(i).copied().unwrap_or(0)); }
@@ -84,10 +199,23 @@ impl MonthStats {
         for (k, (name, value)) in &other.artists {
             let e = self.artists.entry(k.clone()).or_insert_with(|| (name.clone(), ArtistStat::default()));
             e.1.ms = e.1.ms.max(value.ms); e.1.plays = e.1.plays.max(value.plays);
+            merge_seen(&mut e.1.first, &mut e.1.last, value.first, value.last);
         }
         for (k, value) in &other.tracks {
             let e = self.tracks.entry(k.clone()).or_insert_with(|| value.clone());
+            e.ms = e.ms.max(value.ms); e.plays = e.plays.max(value.plays); e.skips = e.skips.max(value.skips);
+            merge_seen(&mut e.first, &mut e.last, value.first, value.last);
+        }
+        for (k, value) in &other.albums {
+            let e = self.albums.entry(k.clone()).or_insert_with(|| value.clone());
             e.ms = e.ms.max(value.ms); e.plays = e.plays.max(value.plays);
+        }
+        for (k, ms) in &other.sources {
+            let e = self.sources.entry(k.clone()).or_default();
+            *e = (*e).max(*ms);
+        }
+        if self.device.is_none() {
+            self.device = other.device.clone();
         }
         for (dst, src) in [(&mut self.hours, &other.hours), (&mut self.weekdays, &other.weekdays), (&mut self.days, &other.days)] {
             dst.resize(dst.len().max(src.len()), 0);
@@ -110,6 +238,12 @@ impl MonthStats {
             v.truncate(MAX_TRACKS);
             self.tracks = v.into_iter().collect();
         }
+        if self.albums.len() > MAX_ALBUMS {
+            let mut v: Vec<_> = std::mem::take(&mut self.albums).into_iter().collect();
+            v.sort_by(|a, b| b.1.ms.cmp(&a.1.ms));
+            v.truncate(MAX_ALBUMS);
+            self.albums = v.into_iter().collect();
+        }
     }
 
     fn add(&mut self, other: &MonthStats) {
@@ -120,17 +254,37 @@ impl MonthStats {
             let e = self.artists.entry(k.clone()).or_insert_with(|| (name.clone(), ArtistStat::default()));
             e.1.ms += a.ms;
             e.1.plays += a.plays;
+            merge_seen(&mut e.1.first, &mut e.1.last, a.first, a.last);
         }
         for (k, t) in &other.tracks {
             match self.tracks.get_mut(k) {
                 Some(e) => {
                     e.ms += t.ms;
                     e.plays += t.plays;
+                    e.skips += t.skips;
+                    merge_seen(&mut e.first, &mut e.last, t.first, t.last);
                 }
                 None => {
                     self.tracks.insert(k.clone(), t.clone());
                 }
             }
+        }
+        for (k, a) in &other.albums {
+            match self.albums.get_mut(k) {
+                Some(e) => {
+                    e.ms += a.ms;
+                    e.plays += a.plays;
+                    if e.cover.is_none() {
+                        e.cover = a.cover.clone();
+                    }
+                }
+                None => {
+                    self.albums.insert(k.clone(), a.clone());
+                }
+            }
+        }
+        for (k, ms) in &other.sources {
+            *self.sources.entry(k.clone()).or_default() += ms;
         }
         for (dst, src) in [(&mut self.hours, &other.hours), (&mut self.weekdays, &other.weekdays), (&mut self.days, &other.days)] {
             if dst.len() < src.len() {
@@ -151,6 +305,8 @@ pub struct When {
     pub hour: u8,
     pub weekday: u8,
     pub day: u8,
+    /// Unix seconds (first / last heard).
+    pub unix: u64,
 }
 
 impl When {
@@ -160,7 +316,7 @@ impl When {
         let m = format!("{:04}-{:02}", t.year(), t.month());
         let mut month = [0u8; 7];
         month.copy_from_slice(&m.as_bytes()[..7]);
-        When { month, hour: t.hour() as u8, weekday: t.weekday().num_days_from_monday() as u8, day: t.day() as u8 }
+        When { month, hour: t.hour() as u8, weekday: t.weekday().num_days_from_monday() as u8, day: t.day() as u8, unix: t.timestamp().max(0) as u64 }
     }
 
     pub fn month(&self) -> &str {
@@ -213,6 +369,9 @@ impl Stats {
             return;
         }
         let m = self.month_mut(&when);
+        if m.device.is_none() {
+            m.device = Some(DeviceInfo::this());
+        }
         m.ms += ms;
         m.hours[when.hour as usize % 24] += ms;
         m.weekdays[when.weekday as usize % 7] += ms;
@@ -220,14 +379,24 @@ impl Stats {
         for (key, name) in crate::taste::credited_named(&track.artist).into_iter().take(3) {
             let e = m.artists.entry(key).or_insert_with(|| (name, ArtistStat::default()));
             e.1.ms += ms;
+            seen(&mut e.1.first, &mut e.1.last, when.unix);
         }
         let key = dedupe::track_key(track);
-        match m.tracks.get_mut(&key) {
-            Some(t) => t.ms += ms,
-            None => {
-                m.tracks.insert(key, TrackStat { track: track.clone(), ms, plays: 0 });
+        let t = m.tracks.entry(key).or_insert_with(|| TrackStat::new(track));
+        t.ms += ms;
+        seen(&mut t.first, &mut t.last, when.unix);
+        if let Some((key, artist)) = album_key(track) {
+            let a = m.albums.entry(key).or_insert_with(|| AlbumStat {
+                name: track.album.clone().unwrap_or_default().trim().to_string(),
+                artist,
+                ..Default::default()
+            });
+            a.ms += ms;
+            if a.cover.is_none() {
+                a.cover = track.cover_url.clone();
             }
         }
+        *m.sources.entry(source_key(track)).or_default() += ms;
         m.trim();
         self.prune();
     }
@@ -237,15 +406,36 @@ impl Stats {
         let m = self.month_mut(&when);
         m.plays += 1;
         for (key, name) in crate::taste::credited_named(&track.artist).into_iter().take(3) {
-            m.artists.entry(key).or_insert_with(|| (name, ArtistStat::default())).1.plays += 1;
+            let e = m.artists.entry(key).or_insert_with(|| (name, ArtistStat::default()));
+            e.1.plays += 1;
+            seen(&mut e.1.first, &mut e.1.last, when.unix);
         }
         let key = dedupe::track_key(track);
-        m.tracks.entry(key).or_insert_with(|| TrackStat { track: track.clone(), ms: 0, plays: 0 }).plays += 1;
+        let t = m.tracks.entry(key).or_insert_with(|| TrackStat::new(track));
+        t.plays += 1;
+        seen(&mut t.first, &mut t.last, when.unix);
+        if let Some((key, artist)) = album_key(track) {
+            m.albums
+                .entry(key)
+                .or_insert_with(|| AlbumStat {
+                    name: track.album.clone().unwrap_or_default().trim().to_string(),
+                    artist,
+                    cover: track.cover_url.clone(),
+                    ..Default::default()
+                })
+                .plays += 1;
+        }
         m.trim();
     }
 
-    pub fn add_skip(&mut self, when: When) {
-        self.month_mut(&when).skips += 1;
+    /// A song skipped within 30 s (the song is counted only if it was
+    /// already in this month's list, so skips alone never fill it).
+    pub fn add_skip(&mut self, track: Option<&Track>, when: When) {
+        let m = self.month_mut(&when);
+        m.skips += 1;
+        if let Some(t) = track.and_then(|t| m.tracks.get_mut(&dedupe::track_key(t))) {
+            t.skips += 1;
+        }
     }
 
     fn prune(&mut self) {
@@ -302,6 +492,27 @@ impl Stats {
         ys.dedup();
         ys.reverse();
         ys
+    }
+
+    /// Listening per device for months starting with `prefix` (`"2026"`,
+    /// `"2026-10"`, `""` = all), most listened first.
+    pub fn by_device(&self, prefix: &str) -> Vec<DeviceUse> {
+        let mut out: BTreeMap<String, DeviceUse> = BTreeMap::new();
+        let own = self.months.iter().map(|(m, s)| ("this", m.as_str(), s));
+        let remote = self.remote.iter().filter_map(|(k, s)| k.rsplit_once(':').map(|(d, m)| (d, m, s)));
+        for (id, month, s) in own.chain(remote) {
+            if !month.starts_with(prefix) {
+                continue;
+            }
+            let e = out.entry(id.to_string()).or_insert_with(|| DeviceUse { id: id.to_string(), device: None, stats: MonthStats::default() });
+            e.stats.add(s);
+            if s.device.is_some() {
+                e.device = s.device.clone();
+            }
+        }
+        let mut v: Vec<DeviceUse> = out.into_values().collect();
+        v.sort_by(|a, b| b.stats.ms.cmp(&a.stats.ms));
+        v
     }
 
     /// Listening time per month (oldest first), all devices.
@@ -377,7 +588,7 @@ mod tests {
     fn when(month: &str, hour: u8) -> When {
         let mut m = [0u8; 7];
         m.copy_from_slice(month.as_bytes());
-        When { month: m, hour, weekday: 2, day: 15 }
+        When { month: m, hour, weekday: 2, day: 15, unix: 1_000 + hour as u64 }
     }
 
     #[test]
@@ -425,6 +636,43 @@ mod tests {
     }
 
     #[test]
+    fn keeps_albums_sources_skips_and_first_last() {
+        let mut t = test_track(ProviderId::Audius, "1", "Song", "Artist", None);
+        t.album = Some("Album".into());
+        let mut s = Stats::default();
+        s.add_time(&t, 60_000, when("2026-10", 8));
+        s.add_play(&t, when("2026-10", 9));
+        s.add_time(&t, 10_000, when("2026-10", 20));
+        s.add_skip(Some(&t), when("2026-10", 21));
+        let m = s.summary(Range::ThisMonth, when("2026-10", 0));
+        let ts = top_tracks(&m, 1).remove(0);
+        assert_eq!((ts.plays, ts.skips, ts.first, ts.last), (1, 1, 1_008, 1_020));
+        let a = m.albums.values().next().unwrap();
+        assert_eq!((a.name.as_str(), a.ms, a.plays), ("Album", 70_000, 1));
+        assert_eq!(m.sources.get("audius"), Some(&70_000));
+        assert_eq!(m.skips, 1);
+    }
+
+    #[test]
+    fn splits_listening_by_device() {
+        let t = test_track(ProviderId::Audius, "1", "Song", "Artist", None);
+        let mut phone = Stats::default();
+        phone.add_time(&t, 50_000, when("2026-10", 8));
+        phone.months.get_mut("2026-10").unwrap().device = Some(DeviceInfo { kind: "phone".into(), platform: "android".into(), name: "P".into() });
+        let mut s = Stats::default();
+        s.add_time(&t, 20_000, when("2026-10", 20));
+        for (k, v) in phone.sync_items("dev2") {
+            s.apply_remote("dev1", &k, Some(&v));
+        }
+        let d = s.by_device("2026");
+        assert_eq!(d.len(), 2);
+        assert_eq!((d[0].id.as_str(), d[0].stats.ms, d[0].stats.hours[8]), ("dev2", 50_000, 50_000));
+        assert_eq!(d[0].device.as_ref().unwrap().kind, "phone");
+        assert_eq!((d[1].id.as_str(), d[1].stats.ms), ("this", 20_000));
+        assert!(s.by_device("2025").is_empty());
+    }
+
+    #[test]
     fn months_roll_over() {
         assert_eq!(previous_month("2026-01"), "2025-12");
         assert_eq!(previous_month("2026-10"), "2026-09");
@@ -446,9 +694,9 @@ mod tests {
         // Before the credited names were stored, every credit of "A feat. B"
         // was shown as "A"; strip the duplicates instead of breaking the page.
         let mut s = MonthStats::default();
-        s.artists.insert("a".into(), ("A".into(), ArtistStat { ms: 90_000, plays: 3 }));
-        s.artists.insert("b".into(), ("A".into(), ArtistStat { ms: 30_000, plays: 1 }));
-        s.artists.insert("c".into(), ("C".into(), ArtistStat { ms: 10_000, plays: 1 }));
+        s.artists.insert("a".into(), ("A".into(), ArtistStat { ms: 90_000, plays: 3, ..Default::default() }));
+        s.artists.insert("b".into(), ("A".into(), ArtistStat { ms: 30_000, plays: 1, ..Default::default() }));
+        s.artists.insert("c".into(), ("C".into(), ArtistStat { ms: 10_000, plays: 1, ..Default::default() }));
         let top = top_artists(&s, 10);
         assert_eq!(top.iter().map(|(n, _)| n.as_str()).collect::<Vec<_>>(), vec!["A", "C"]);
         assert_eq!(top[0].1.ms, 90_000);

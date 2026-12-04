@@ -11,10 +11,12 @@
   import { onWeb } from "../web";
   import { openInstallSheet, pwa } from "../pwa.svelte";
   import { t, tf } from "../i18n.svelte";
+  import { adv } from "../settings/advanced.svelte";
   import { admin } from "../admin/admin.svelte";
   import { gstatus, statusMark } from "../glyph-status.svelte";
   import { anyLocal, playMode } from "../play-mode.svelte";
   import { phone, drag, sheetIn, sheetOut, shouldClose } from "./cstate.svelte";
+  import { pl } from "../settings/plugins-state.svelte";
   let sx = $state(0);
   $effect(() => admin.onResume(app.account?.handle, app.backendState.kind === "ready"));
   const close = () => (phone.drawerOpen = false);
@@ -26,7 +28,8 @@
   function go(f: () => void) { close(); f(); }
   const rows = $derived([
     { icon: "sparkles", label: t("taste.title"), run: () => app.navigate("taste") },
-    { icon: "chart-column", label: t("stats.title"), run: () => app.navigate("stats") },
+    // Statistics only show with Advanced settings on (still counted while off).
+    ...(adv.on ? [{ icon: "chart-column", label: t("stats.title"), run: () => app.navigate("stats") }] : []),
     { icon: "history", label: t("home.recent"), run: () => app.openListView({ kind: "recent" }) },
     ...(app.library.downloads.length ? [{ icon: "arrow-down-to-line", label: t("library.downloads"), run: () => app.openListView({ kind: "downloads" }) }] : []),
     ...(onWeb() ? [] : [
@@ -35,6 +38,8 @@
     ]),
     ...(onWeb() && !pwa.installed ? [{ icon: "smartphone", label: t(pwa.ios ? "web.pwa.add_home" : "web.install_app"), run: openInstallSheet }] : []),
     ...(admin.on ? [{ icon: "server", label: t("admin.title"), run: () => { admin.sub = ""; app.navigate("server"); } }] : []),
+    // Pages of running plugins.
+    ...(pl.ui.views ?? []).map((v) => ({ icon: "puzzle", label: v.title, run: () => app.openPluginPage(v.id) })),
     { icon: "settings", label: t("nav.settings"), run: () => app.openSettings() },
   ]);
 </script>

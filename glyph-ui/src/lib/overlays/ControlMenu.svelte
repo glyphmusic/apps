@@ -18,6 +18,7 @@
   import { fadeEdges } from "../ui.svelte";
   import { drag, sheetIn, sheetOut, shouldClose } from "../compact/cstate.svelte";
   import { t, tf } from "../i18n.svelte";
+  import { adv } from "../settings/advanced.svelte";
   import { SLEEP_MINUTES, setSleep, sleepCountdown, sleepLabel } from "./sleep.svelte";
   import { setTab } from "../settings/settings.svelte";
   import { requestSignOut } from "../settings/account-state.svelte";
@@ -25,6 +26,7 @@
   import type { RepeatMode } from "../api/types";
   import { onWeb } from "../web";
   import { openWebMini } from "../web-mini.svelte";
+  import { deviceIcon, thisIcon, thisName, type DeviceX } from "../connect";
 
   type Row = { kind: "row"; icon: string; label: string; on?: boolean; danger?: boolean; run: () => void } | { kind: "account_head"; handle: string; avatar: string | null } | { kind: "caption"; text: string } | { kind: "sep" };
   // Kept after the menu closed so the fade-out can still draw it.
@@ -46,6 +48,7 @@
       case "shuffle": return t("tip.shuffle");
       case "volume": return t("tip.volume-2");
       case "create": return t("library.create");
+      case "download": return t("dl_device.title");
       default: return "";
     }
   });
@@ -146,6 +149,17 @@
         plain(muted ? "volume-2" : "volume-x", t(muted ? "ctl.unmute" : "ctl.mute"), () => app.toggleMute());
         break;
       }
+      case "download": {
+        // Download button, right-click / long press: this device or another
+        // device of the account (offline ones get it once they are back).
+        const songs = m.tracks ?? [];
+        if (!songs.length) break;
+        out.push({ kind: "caption", text: songs.length === 1 ? t("dl_device.title") : tf("dl_device.title_n", { n: songs.length }) });
+        plain(thisIcon(), thisName(), () => app.download(songs));
+        for (const d of app.downloadDevices as DeviceX[])
+          plain(deviceIcon(d), d.offline ? tf("dl_device.row_offline", { name: d.name }) : d.name, () => app.downloadOn(d.id, songs));
+        break;
+      }
       case "create": {
         // Library + button (phone): a new playlist or a new folder.
         plain("list-music", t("library.playlist.new"), () => (app.nameDialog = { tracks: [] }));
@@ -161,7 +175,7 @@
           plain("eye", t("menu.profile"), () => app.openProfilePage(acc.handle));
           plain("history", t("menu.recent"), () => app.openListView({ kind: "recent" }));
           plain("sparkles", t("taste.title"), () => app.navigate("taste"));
-          plain("chart-column", t("menu.stats"), () => app.navigate("stats"));
+          if (adv.on) plain("chart-column", t("menu.stats"), () => app.navigate("stats"));
           out.push({ kind: "sep" });
           plain("life-buoy", t("menu.support"), () => { setTab("about", 1); app.openSettings("about"); });
           plain("settings", t("menu.settings"), () => app.openSettings());
@@ -172,7 +186,7 @@
           out.push({ kind: "sep" });
           plain("history", t("menu.recent"), () => app.openListView({ kind: "recent" }));
           plain("sparkles", t("taste.title"), () => app.navigate("taste"));
-          plain("chart-column", t("menu.stats"), () => app.navigate("stats"));
+          if (adv.on) plain("chart-column", t("menu.stats"), () => app.navigate("stats"));
           plain("life-buoy", t("menu.support"), () => { setTab("about", 1); app.openSettings("about"); });
           plain("settings", t("menu.settings"), () => app.openSettings());
         }

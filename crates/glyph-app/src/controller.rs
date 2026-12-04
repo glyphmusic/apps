@@ -1463,6 +1463,7 @@ impl Core {
         let mut offline_blocked: Option<Track> = None;
         let did_skip;
         let did_manual_leave;
+        let mut skipped: Option<Track> = None;
         let (next, preloaded) = {
             let mut st = self.st();
             let active_ps = (!st.player_stale).then_some(ps_now.as_ref()).flatten();
@@ -1480,6 +1481,7 @@ impl Core {
             if did_skip {
                 if let Some(cur) = st.current.clone() {
                     st.library.record_skip(&cur);
+                    skipped = Some(cur);
                 }
             }
             if did_manual_leave && st.config.taste.enabled && !st.outcome_recorded {
@@ -1561,7 +1563,7 @@ impl Core {
         };
         if offline_blocked.is_some() {
             if did_skip {
-                crate::discover::on_skip(self);
+                crate::discover::on_skip(self, skipped.as_ref());
                 self.library_changed();
             }
             if let Some(p) = &self.player {
@@ -1575,7 +1577,7 @@ impl Core {
             return;
         }
         if did_skip {
-            crate::discover::on_skip(self);
+            crate::discover::on_skip(self, skipped.as_ref());
             self.library_changed_soon();
         } else if did_manual_leave {
             self.library_changed_soon();

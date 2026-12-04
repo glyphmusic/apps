@@ -29,6 +29,11 @@ const RECENT: &str = "recent";
 const ACTIVITY: &str = "song_activity";
 const PREFERENCE: &str = "library_pref";
 pub const LIKED_CLEAR_KEY: &str = "all";
+/// Songs one device asked another to download while it was away
+/// (`library::DeviceDownload`, key: the request id).
+pub const DEVICE_DOWNLOAD: &str = "device_download";
+/// Most songs one such request holds.
+pub const DEVICE_DOWNLOAD_MAX: usize = 500;
 
 fn liked_clear_at(v: Option<&Value>, fallback: u64) -> u64 {
     v.and_then(|v| v["at"].as_u64()).unwrap_or(fallback)
@@ -366,6 +371,7 @@ pub fn snapshot(lib: &Library, downloads: &[Track]) -> Snapshot {
     }
     for p in lib.playlists.iter().filter(|p| !p.local_only) {
         let mut v = serde_json::json!({ "name": p.name, "tracks": p.tracks, "origin": p.origin, "shared_by": p.shared_by });
+        if !p.description.is_empty() { v["description"] = Value::String(p.description.clone()); }
         if !p.track_added_at.is_empty() { v["track_added_at"] = serde_json::to_value(&p.track_added_at).unwrap_or_default(); }
         if let Some(membership) = lib.playlist_membership.get(&p.id) { v["membership"] = serde_json::to_value(membership).unwrap_or_default(); }
         if let Some(bytes) = p.cover.as_deref().and_then(|c| std::fs::read(c).ok()) {
@@ -392,6 +398,10 @@ pub fn snapshot(lib: &Library, downloads: &[Track]) -> Snapshot {
     }
     for t in downloads.iter().rev() {
         push(k(kind::DOWNLOAD, track_id(t)), serde_json::to_value(t).unwrap_or_default());
+    }
+    // Downloads waiting for another device of the account.
+    for d in &lib.device_downloads {
+        push(k(DEVICE_DOWNLOAD, d.id.clone()), serde_json::to_value(d).unwrap_or_default());
     }
     // Lists that download new songs by themselves (absent = off).
     if lib.liked_auto_download {
@@ -908,6 +918,7 @@ pub fn apply(lib: &mut Library, state: &mut SyncState, items: &[SyncItem], downl
                         auto_download: pos.is_some_and(|p| lib.playlists[p].auto_download),
                         shared_by: v["shared_by"].as_str().map(str::to_string),
                         track_added_at,
+                        description: crate::library::clean_description(v["description"].as_str().unwrap_or("")),
                     };
                     match pos {
                         Some(p) => lib.playlists[p] = pl,
@@ -979,6 +990,17 @@ pub fn apply(lib: &mut Library, state: &mut SyncState, items: &[SyncItem], downl
                 }
                 touched.push((i.kind.clone(), i.key.clone()));
                 continue;
+            }
+            DEVICE_DOWNLOAD => {
+                let pos = lib.device_downloads.iter().position(|d| d.id == i.key);
+                match (gone, pos, from::<crate::library::DeviceDownload>(&i.value)) {
+                    (true, Some(p), _) => {
+                        lib.device_downloads.remove(p);
+                    }
+                    (false, Some(p), Some(d)) => lib.device_downloads[p] = d,
+                    (false, None, Some(d)) if !d.tracks.is_empty() && d.tracks.len() <= DEVICE_DOWNLOAD_MAX => lib.device_downloads.push(d),
+                    _ => continue,
+                }
             }
             kind::AUTO_DOWNLOAD => {
                 let on = !gone;

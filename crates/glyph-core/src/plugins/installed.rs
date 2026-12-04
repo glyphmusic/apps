@@ -125,12 +125,12 @@ fn scan() -> Vec<(Installed, Result<(), Invalid>)> {
 }
 
 impl Installed {
-    /// The plugin's WebAssembly module, if it has code: `code.wasm` for
+    /// The plugin's code, if it has some: `code.wasm` / `code.js` for
     /// installed plugins, the manifest's `main` for local ones.
     pub fn code_path(&self) -> Option<PathBuf> {
         let main = self.manifest.main.as_ref()?;
         let dir = plugins_dir().join(&self.manifest.id);
-        Some(if self.origin.is_local() { dir.join(main) } else { dir.join(CODE_FILE) })
+        Some(if self.origin.is_local() { dir.join(main) } else { dir.join(code_file(main)) })
     }
 
     pub fn dir(&self) -> PathBuf {
@@ -235,8 +235,19 @@ impl Installed {
 /// Folder of an installed plugin's look files.
 pub const LOOK_DIR: &str = "look";
 
-/// Checks that `bytes` look like a WebAssembly module of acceptable size.
-pub fn check_code(bytes: &[u8]) -> Result<()> {
+/// Checks that `bytes` are the code `main` names: a WebAssembly module or a
+/// JavaScript file (UTF-8 text), of acceptable size.
+pub fn check_code(main: &str, bytes: &[u8]) -> Result<()> {
+    if is_script(main) {
+        if bytes.len() > MAX_SCRIPT {
+            bail!("the script is larger than {} MiB", MAX_SCRIPT / (1024 * 1024));
+        }
+        let text = std::str::from_utf8(bytes).map_err(|_| anyhow!("the script is not UTF-8 text"))?;
+        if text.contains('\0') {
+            bail!("the script contains a NUL character");
+        }
+        return Ok(());
+    }
     if bytes.len() > MAX_CODE {
         bail!("plugin code is larger than {} MiB", MAX_CODE / (1024 * 1024));
     }
@@ -267,7 +278,7 @@ pub async fn fetch_code(http: &reqwest::Client, listing: &Listing) -> Result<Opt
             bail!("plugin code is larger than {} MiB", MAX_CODE / (1024 * 1024));
         }
     }
-    check_code(&bytes)?;
+    check_code(main, &bytes)?;
     Ok(Some(bytes))
 }
 
@@ -368,7 +379,7 @@ pub fn install_with_look(listing: &Listing, code: Option<&[u8]>, look: &[(String
         }
     }
     match (&listing.manifest.main, code) {
-        (Some(_), Some(code)) => check_code(code)?,
+        (Some(main), Some(code)) => check_code(main, code)?,
         (Some(_), None) => bail!("{id}: the plugin's code is missing"),
         (None, _) => {}
     }
@@ -398,16 +409,18 @@ pub fn install_with_look(listing: &Listing, code: Option<&[u8]>, look: &[(String
         installed_at: paths::now_unix(),
     };
     std::fs::create_dir_all(&dir)?;
-    let code_file = dir.join(CODE_FILE);
-    match code.filter(|_| listing.manifest.main.is_some()) {
-        Some(code) => {
-            // Written beside, then moved: a running copy never reads half a file.
-            let tmp = dir.join("code.wasm.part");
-            std::fs::write(&tmp, code)?;
-            std::fs::rename(&tmp, &code_file)?;
+    // One kind of code at a time: the other file goes.
+    let keep = listing.manifest.main.as_deref().map(code_file);
+    for f in [CODE_FILE, SCRIPT_FILE] {
+        if Some(f) != keep && dir.join(f).exists() {
+            std::fs::remove_file(dir.join(f))?;
         }
-        None if code_file.exists() => std::fs::remove_file(&code_file)?,
-        None => {}
+    }
+    if let (Some(code), Some(file)) = (code, keep) {
+        // Written beside, then moved: a running copy never reads half a file.
+        let tmp = dir.join(format!("{file}.part"));
+        std::fs::write(&tmp, code)?;
+        std::fs::rename(&tmp, dir.join(file))?;
     }
     // The look's files replace the old ones (written beside, then swapped).
     let look_dir = dir.join(LOOK_DIR);

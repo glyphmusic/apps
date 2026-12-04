@@ -154,7 +154,7 @@ impl Package {
         m.validate(app_version()).map_err(|e| anyhow!("{MANIFEST_FILE}: {e}"))?;
         if let Some(main) = &m.main {
             let code = self.files.get(main).ok_or_else(|| anyhow!("the code file {main} (\"main\") is missing"))?;
-            check_code(code).map_err(|e| anyhow!("{main}: {e}"))?;
+            check_code(main, code).map_err(|e| anyhow!("{main}: {e}"))?;
         }
         if let Some(look) = &m.look {
             let mut total = 0usize;

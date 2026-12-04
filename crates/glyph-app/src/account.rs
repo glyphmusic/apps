@@ -37,6 +37,13 @@ const TOP_SHOWN: usize = 10;
 const NOW_REFRESH: Duration = Duration::from_secs(4 * 60);
 
 /// The most played songs of all time (listening stats of every device).
+/// Most listened artists (all time), for the profile.
+fn top_artist_names(core: &Core) -> Vec<String> {
+    use glyph_core::stats::{self, Range, When};
+    let summary = core.st().library.stats.summary(Range::All, When::now());
+    stats::top_artists(&summary, TOP_SHOWN).into_iter().map(|(name, _)| name).collect()
+}
+
 fn top_tracks(core: &Core) -> Vec<Track> {
     use glyph_core::stats::{self, Range, When};
     let summary = core.st().library.stats.summary(Range::All, When::now());
@@ -76,12 +83,16 @@ struct Inner {
     logins: HashMap<String, LoginStartResponse>,
     /// Profile pictures as data URLs, by hash.
     images: HashMap<String, String>,
+    /// Website icons as data URLs by host (`None`: the site has none).
+    favicons: HashMap<String, Option<String>>,
     own_avatar: Option<String>,
     settings: Option<ProfileSettings>,
     recent_gen: u64,
     recent_sent: Vec<String>,
     /// Keys of the most played songs last sent to the profile.
     top_sent: Vec<String>,
+    /// Top artist names last sent to the profile.
+    artists_sent: Vec<String>,
     /// Song playing now last sent to the profile ("" = stopped) and when.
     now_sent: Option<(String, Instant)>,
 
@@ -834,6 +845,7 @@ impl Acct {
             g.recent_sent.clear();
             g.top_sent.clear();
             g.now_sent = None;
+            g.artists_sent.clear();
             g.logins.clear();
             self.reset_remote(&mut g);
         }
@@ -1029,6 +1041,8 @@ impl Acct {
                 if !applied.download.is_empty() {
                     download_silent(core, applied.download);
                 }
+                // Downloads another device asked this one for while it was away.
+                crate::storage::take_device_downloads(core);
                 let removed = applied.remove_downloads.iter().filter(|t| b.remove_download(t)).count();
                 if removed > 0 {
                     core.emit_library();
@@ -1108,12 +1122,12 @@ impl Acct {
             if !ok(&me.g()) || b.account() != owner {
                 return;
             }
-            let known = me.g().settings.as_ref().map(|p| (p.show_recent, p.show_top));
-            let (on, top_on) = match known {
+            let known = me.g().settings.as_ref().map(|p| (p.show_recent, p.show_top, p.show_artists));
+            let (on, top_on, artists_on) = match known {
                 Some(v) => v,
                 None => match b.profile_settings().await {
                     Ok(p) => {
-                        let v = (p.show_recent, p.show_top);
+                        let v = (p.show_recent, p.show_top, p.show_artists);
                         me.g().settings = Some(p);
                         v
                     }
@@ -1122,6 +1136,9 @@ impl Acct {
             };
             if top_on {
                 me.push_top(&b, generation).await;
+            }
+            if artists_on {
+                me.push_artists(&b, generation).await;
             }
             let tracks: Vec<Track> = {
                 let mut g = me.g();
@@ -1154,7 +1171,7 @@ impl Acct {
         let key = track.as_ref().map(track_key).unwrap_or_default();
         {
             let mut g = self.g();
-            if owner.is_none() || g.merge_pending || g.signing_out || !g.settings.as_ref().is_some_and(|s| s.show_recent) {
+            if owner.is_none() || g.merge_pending || g.signing_out || !g.settings.as_ref().is_some_and(|s| s.show_now) {
                 return;
             }
             let fresh = match &g.now_sent {
@@ -1174,6 +1191,26 @@ impl Acct {
                 me.g().now_sent = None;
             }
         });
+    }
+
+    /// Sends the most listened artists to the profile when they changed.
+    async fn push_artists(self: &Arc<Self>, b: &Arc<Backend>, generation: u64) {
+        let names: Vec<String> = {
+            let mut g = self.g();
+            if g.recent_gen != generation || g.merge_pending || g.signing_out || b.account().is_none() {
+                return;
+            }
+            let names = top_artist_names(&self.core);
+            if names == g.artists_sent {
+                return;
+            }
+            g.artists_sent = names.clone();
+            names
+        };
+        if let Err(e) = b.profile_push_artists(names).await {
+            tracing::info!("profile artists: {e:#}");
+            self.g().artists_sent.clear();
+        }
     }
 
     /// Sends the most played songs (all time, from the listening stats) to
@@ -1498,6 +1535,12 @@ impl Acct {
 
     fn apply_command(self: &Arc<Self>, command: Command) {
         let core = &self.core;
+        // A download sent from another device ("Download on another
+        // device"): it never touches what plays here.
+        if let Command::Download { tracks, from } = command {
+            crate::storage::download_from_device(core, tracks, &from);
+            return;
+        }
         self.g().target = None;
         let is_playing = || core.player_state().is_some_and(|s| s.status == Status::Playing);
         match command {
@@ -1543,6 +1586,7 @@ impl Acct {
             Command::Previous => core.previous(),
             Command::Seek { position_ms } => core.seek(position_ms as f64 / 1000.0),
             Command::Volume { volume } => core.set_volume(volume),
+            Command::Download { .. } => {}
         }
     }
 
@@ -1829,9 +1873,10 @@ impl Acct {
                 self.ack(d.id, error);
                 continue;
             }
+            let download = matches!(d.command, Command::Download { .. });
             let error = if stale {
                 Some("Command expired".to_string())
-            } else if JAM_ACTIVE.load(Ordering::Relaxed) || self.g().target.is_some() {
+            } else if !download && (JAM_ACTIVE.load(Ordering::Relaxed) || self.g().target.is_some()) {
                 Some("Device is busy".to_string())
             } else {
                 None
@@ -2123,6 +2168,19 @@ pub async fn admin_call(core: C<'_>, method: String, path: String, body: Option<
     Ok(out)
 }
 
+/// Renames a device of the account (Devices tab, `rename_device` tool).
+pub async fn account_rename_device(core: C<'_>, id: String, name: String) -> Res<Value> {
+    let name: String = name.trim().chars().filter(|c| !c.is_control()).take(64).collect();
+    if name.is_empty() {
+        return Err(tr(core, "dl_device.name_empty"));
+    }
+    let b = need_backend(&core)?;
+    let d = b.account_rename_device(&id, &name).await.map_err(err)?;
+    wake_reconnect(core);
+    devices_changed();
+    Ok(serde_json::to_value(d).unwrap_or_default())
+}
+
 pub async fn account_remove_device(core: C<'_>, id: String) -> Res {
     let b = need_backend(&core)?;
     b.account_remove_device(&id).await.map_err(err)
@@ -2243,7 +2301,7 @@ async fn profile_value(core: &Arc<Core>, acc: &Arc<Acct>, handle: &str) -> Res<V
         "color": p.color,
         "now": p.now,
         "playlists": playlists,
-        "top_artists": [],
+        "top_artists": p.artists,
         "top_tracks": p.top,
         "is_me": p.own,
         "follows": p.follows,
@@ -2276,6 +2334,24 @@ pub async fn profile_playlist(core: C<'_>, handle: String, id: String) -> Res<Ve
     Ok(p.tracks)
 }
 
+/// A website's small icon as a data URL (the server fetches it, so the site
+/// never sees who looks at a profile). `None`: no icon; the app shows its own.
+pub async fn profile_favicon(core: C<'_>, host: String) -> Res<Option<String>> {
+    let acc = need_acct(core)?;
+    let host = host.trim().to_ascii_lowercase();
+    if let Some(v) = acc.g().favicons.get(&host) {
+        return Ok(v.clone());
+    }
+    let b = need_backend(core)?;
+    let url = b.favicon(&host).await.map_err(err)?.map(|bytes| format!("data:image/webp;base64,{}", b64_encode(&bytes)));
+    let mut g = acc.g();
+    if g.favicons.len() > 256 {
+        g.favicons.clear();
+    }
+    g.favicons.insert(host, url.clone());
+    Ok(url)
+}
+
 /// Follows a person (or stops); answers the new counts.
 pub async fn profile_follow(core: C<'_>, handle: String, on: bool) -> Res<Value> {
     need_acct(core)?;
@@ -2304,6 +2380,7 @@ async fn settings_value(core: &Arc<Core>, acc: &Arc<Acct>, s: &ProfileSettings) 
     }
     json!({
         "avatar": s.avatar, "banner": s.banner, "public": s.public, "show_recent": s.show_recent, "show_top": s.show_top,
+        "show_now": s.show_now, "show_artists": s.show_artists,
         "playlists": s.playlists, "sections": effective_sections(core, &s.sections),
         "links": s.links, "color": s.color,
         "avatar_url": avatar_url, "banner_url": banner_url,
@@ -2322,7 +2399,7 @@ pub async fn profile_settings(core: C<'_>) -> Res<Value> {
 /// Sends a change and keeps the server's answer.
 async fn patch_profile(core: &Arc<Core>, acc: &Arc<Acct>, mut patch: ProfilePatch) -> Res {
     let b = need_backend(core)?;
-    let recent_on = patch.show_recent == Some(true) || patch.show_top == Some(true);
+    let recent_on = patch.show_recent == Some(true) || patch.show_top == Some(true) || patch.show_artists == Some(true) || patch.show_now == Some(true);
     if let Some(sec) = patch.sections.take() {
         let norm = glyph_core::config::normalize_profile_sections(&sec);
         let cfg = {
@@ -2343,6 +2420,12 @@ async fn patch_profile(core: &Arc<Core>, acc: &Arc<Acct>, mut patch: ProfilePatc
         }
         if let Some(v) = patch.show_top {
             s.show_top = v;
+        }
+        if let Some(v) = patch.show_now {
+            s.show_now = v;
+        }
+        if let Some(v) = patch.show_artists {
+            s.show_artists = v;
         }
         if let Some(v) = patch.playlists.clone() {
             s.playlists = v;
@@ -2366,6 +2449,7 @@ async fn patch_profile(core: &Arc<Core>, acc: &Arc<Acct>, mut patch: ProfilePatc
                     g.recent_sent.clear();
                     g.top_sent.clear();
                     g.now_sent = None;
+                    g.artists_sent.clear();
                 }
                 acc.profile_recent_changed();
             }
@@ -2384,13 +2468,15 @@ pub async fn profile_update(
     public: Option<bool>,
     show_recent: Option<bool>,
     show_top: Option<bool>,
+    show_now: Option<bool>,
+    show_artists: Option<bool>,
     playlists: Option<Vec<String>>,
     sections: Option<Vec<String>>,
     links: Option<Vec<ProfileLink>>,
     color: Option<String>,
 ) -> Res {
     let acc = need_acct(core)?;
-    patch_profile(core, &acc, ProfilePatch { public, show_recent, show_top, playlists, sections, links, color }).await
+    patch_profile(core, &acc, ProfilePatch { public, show_recent, show_top, show_now, show_artists, playlists, sections, links, color }).await
 }
 
 async fn current_settings(core: &Arc<Core>, acc: &Arc<Acct>) -> Res<ProfileSettings> {

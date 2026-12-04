@@ -6,11 +6,11 @@
   import SectionTitle from "../../components/SectionTitle.svelte";
   import Button from "../../components/Button.svelte";
   import { t } from "../../i18n.svelte";
-  let { icon, title, more, moreLabel, children }: { icon: string; title: string; more?: () => void; moreLabel?: string; children: Snippet } = $props();
+  let { icon, title, accent, more, moreLabel, children }: { icon: string; title: string; accent?: string; more?: () => void; moreLabel?: string; children: Snippet } = $props();
 </script>
 
 <section class="sec">
-  <SectionTitle {icon} {title}>
+  <SectionTitle {icon} {title} {accent}>
     {#if more}<span class="all"><Button kind="text" onclick={more}>{moreLabel ?? t("home.show_all")}</Button></span>{/if}
   </SectionTitle>
   {@render children()}

@@ -20,6 +20,7 @@
   import { onWeb } from "../web";
   import { ink } from "../ui.svelte";
   import { t, tf } from "../i18n.svelte";
+  import { adv } from "../settings/advanced.svelte";
   import { sameList, type ListKey } from "../api/types";
   import { playlistX, scopeKey } from "./lists/actions";
   import { filterAndSortTiles, filterArtists, type LibrarySort, type LibraryTile } from "./lists/library-filter";
@@ -161,7 +162,7 @@
     if (!touch && !onWeb()) opts.push({ value: "local", label: t("local.title"), icon: "hard-drive" });
     if (!onWeb()) opts.push({ value: "migrate", label: t("library.migrate"), icon: "arrow-right-left" });
     opts.push({ value: "taste", label: t("taste.title"), icon: "sparkles" });
-    opts.push({ value: "stats", label: t("stats.title"), icon: "chart-column" });
+    if (adv.on) opts.push({ value: "stats", label: t("stats.title"), icon: "chart-column" });
     opts.push({ sep: true });
     opts.push({ value: "new", label: t("library.playlist.new"), icon: "plus" });
     opts.push({ value: "folder", label: t("library.folder.new"), icon: "folder-plus" });

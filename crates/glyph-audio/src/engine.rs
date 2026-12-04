@@ -193,6 +193,8 @@ pub(crate) struct Engine {
     /// Android: the Bluetooth outputs seen at the last check (a new one
     /// ends a "phone speaker" choice).
     bt_seen: Option<Vec<String>>,
+    /// Desktop: the default output an embedded player was playing on.
+    embed_output: Option<String>,
     use_default_buffer: bool,
     /// Set by the output's error callback when the stream died (Bluetooth
     /// or headphones gone, Android rerouting): the next tick reopens it.
@@ -261,6 +263,7 @@ impl Engine {
             opened_device: None,
             device_checked: Instant::now(),
             bt_seen: None,
+            embed_output: None,
             use_default_buffer: false,
             device_lost: Arc::new(AtomicBool::new(false)),
             player: None,
@@ -567,6 +570,11 @@ impl Engine {
         if self.device_checked.elapsed() < Duration::from_secs(2) {
             return;
         }
+        // Embedded players play on the system default: when it is gone, they
+        // pause like the native output.
+        if self.device.is_none() {
+            self.check_embed_output();
+        }
         if self.out_device.is_some() {
             self.check_new_bluetooth();
             return;
@@ -583,7 +591,51 @@ impl Engine {
         }
         let now = Self::default_device_name();
         if now.is_some() && now != self.opened_device {
-            self.reopen_device();
+            // The old output is gone (not just a new one plugged in): pause.
+            let lost = self.opened_device.as_deref().is_some_and(|n| !Self::output_exists(n));
+            self.reopen_output(lost);
+        }
+    }
+
+    /// Desktop, embedded player playing: pauses when the output it played on
+    /// went away.
+    fn check_embed_output(&mut self) {
+        if cfg!(target_os = "android") || self.backend() != Some(BackendKind::Embed) {
+            self.embed_output = None;
+            return;
+        }
+        self.device_checked = Instant::now();
+        let now = Self::default_device_name();
+        if self.want_play {
+            if let Some(old) = self.embed_output.as_deref() {
+                if now.as_deref() != Some(old) && !Self::output_exists(old) {
+                    tracing::info!(device = old, "audio output gone; pausing");
+                    self.pause();
+                }
+            }
+        }
+        self.embed_output = now;
+    }
+
+    fn output_exists(name: &str) -> bool {
+        crate::PlayerController::output_devices().iter().any(|n| n == name)
+    }
+
+    /// Opens the output again. `lost`: the output the music played on is
+    /// gone (headphones pulled out, Bluetooth off), so it pauses, as phones
+    /// do, instead of going on out loud from the next speaker. Android gets
+    /// this from its own "becoming noisy" signal (PlaybackService).
+    fn reopen_output(&mut self, lost: bool) {
+        let pause = lost && self.want_play && !cfg!(target_os = "android");
+        if pause {
+            tracing::info!(device = ?self.opened_device, "audio output gone; pausing");
+            self.want_play = false;
+            self.pause_fade = None;
+        }
+        self.reopen_device();
+        if pause {
+            // Not "loading" while the song opens again on the new output.
+            self.set_status(Status::Paused);
         }
     }
 
@@ -1308,7 +1360,8 @@ impl Engine {
         if self.device.is_some() && self.device_checked.elapsed() >= Duration::from_secs(1) && self.device_lost.swap(false, Ordering::Relaxed) {
             tracing::info!(device = ?self.opened_device, "reopening the audio output");
             self.device_checked = Instant::now();
-            self.reopen_device();
+            let lost = self.opened_device.as_deref().is_some_and(|n| !Self::output_exists(n));
+            self.reopen_output(lost);
         }
         self.check_default_device();
         if self.check_output() {

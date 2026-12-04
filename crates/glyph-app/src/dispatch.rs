@@ -59,6 +59,7 @@ pub async fn dispatch(core: &Arc<Core>, cmd: &str, args: Value) -> Result<Value,
         "account_approve" => res(account::account_approve(core, req(&args, "code")?).await),
         "account_recovery" => res(account::account_recovery(core).await),
         "account_remove_device" => res(account::account_remove_device(core, req(&args, "id")?).await),
+        "account_rename_device" => res(account::account_rename_device(core, req(&args, "id")?, req(&args, "name")?).await),
         "admin_call" => res(account::admin_call(core, req(&args, "method")?, req(&args, "path")?, opt(&args, "body")?).await),
         "account_sign_out" => res(account::account_sign_out(core).await),
         "account_sign_out_all" => res(account::account_sign_out_all(core).await),
@@ -66,6 +67,7 @@ pub async fn dispatch(core: &Arc<Core>, cmd: &str, args: Value) -> Result<Value,
         "account_sync_now" => res(account::account_sync_now(core).await),
         "account_merge" => res(account::account_merge(core, req(&args, "yes")?).await),
         "profile" => res(account::profile(core, req(&args, "handle")?).await),
+        "profile_favicon" => res(account::profile_favicon(core, req(&args, "host")?).await),
         "profile_image" => res(account::profile_image(core, req(&args, "handle")?, req(&args, "sha")?).await),
         "profile_playlist" => res(account::profile_playlist(core, req(&args, "handle")?, req(&args, "id")?).await),
         "profile_follow" => res(account::profile_follow(core, req(&args, "handle")?, req(&args, "on")?).await),
@@ -75,6 +77,8 @@ pub async fn dispatch(core: &Arc<Core>, cmd: &str, args: Value) -> Result<Value,
             opt(&args, "public")?,
             opt(&args, "show_recent")?,
             opt(&args, "show_top")?,
+            opt(&args, "show_now")?,
+            opt(&args, "show_artists")?,
             opt(&args, "playlists")?,
             opt(&args, "sections")?,
             opt(&args, "links")?,
@@ -476,6 +480,10 @@ pub async fn dispatch(core: &Arc<Core>, cmd: &str, args: Value) -> Result<Value,
             plugins::plugin_action(core, req(&args, "plugin")?, req(&args, "item")?);
             Ok(Value::Null)
         }
+        "plugin_menu" => res(plugins::plugin_menu(core, req(&args, "plugin")?, req(&args, "id")?, opt(&args, "target")?.unwrap_or(Value::Null))),
+        "plugin_command" => res(plugins::plugin_command(core, req(&args, "plugin")?, req(&args, "id")?)),
+        "plugin_view" => res(plugins::plugin_view(core, req(&args, "plugin")?)),
+        "plugin_view_action" => res(plugins::plugin_view_action(core, req(&args, "plugin")?, req(&args, "row")?, req(&args, "action")?)),
         "plugin_lyrics" => ok(plugins::plugin_lyrics(core, req(&args, "key")?)),
 
         // ---- storage / downloads / local library ----
@@ -484,6 +492,15 @@ pub async fn dispatch(core: &Arc<Core>, cmd: &str, args: Value) -> Result<Value,
             storage::download(core, req(&args, "tracks")?);
             Ok(Value::Null)
         }
+        "download_on_device" => {
+            let (outcome, name) = storage::download_on_device(core, &req::<String>(&args, "device")?, req(&args, "tracks")?, true).await?;
+            let waiting = matches!(outcome, storage::DeviceDownloadOutcome::Waiting);
+            Ok(serde_json::json!({ "started": !waiting, "waiting": waiting, "device": name }))
+        }
+        "device_downloads_waiting" => Ok(serde_json::json!(storage::waiting_device_downloads(core)
+            .into_iter()
+            .map(|(id, n)| serde_json::json!({ "device": id, "songs": n }))
+            .collect::<Vec<_>>())),
         "download_cancel" => {
             storage::download_cancel(core, req(&args, "tracks")?);
             Ok(Value::Null)

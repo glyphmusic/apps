@@ -475,21 +475,21 @@ fn finish_radio(core: &Arc<Core>, tracks: Vec<Track>, error: Option<String>, tit
         },
         (true, e) => {
             let err_msg = e.as_deref().unwrap_or("radio_empty").to_string();
-            if append {
+            {
                 let mut st = core.st();
                 st.radio_loading = false;
-                if st.current.as_ref().map(track_key) == ended_on && st.queue.peek_next().is_none() {
+                if append && st.current.as_ref().map(track_key) == ended_on && st.queue.peek_next().is_none() {
                     st.error = Some(err_msg.clone());
                 }
             }
+            // Toast first: the UI stops the button's spinner on it, before
+            // the player update below ends the loading state.
             if let Some(e) = e {
                 toast(core, "toast.radio_error", Some(json!({ "e": e })), None, "info");
             } else {
                 toast(core, "toast.radio_empty", None, None, "info");
             }
-            if append {
-                core.emit_player();
-            }
+            core.emit_player();
         }
     }
 }
@@ -526,6 +526,7 @@ fn song_radio_playlist(core: &Arc<Core>, seed: Track, tracks: Vec<Track>) {
             st.queue.set(all, 0);
             st.context = Some(name);
             st.playing_from = Some(list);
+            st.radio_loading = false;
         }
         core.playback_changed();
         core.emit_queue();
@@ -551,13 +552,16 @@ fn radio_from_seeds(core: &Arc<Core>, seeds: Vec<Track>, exclude: HashSet<String
     let mut skip = exclude;
     skip.extend(seeds.iter().map(track_key));
     let ended_on = core.st().current.as_ref().map(track_key);
-    if append {
+    // The player shows loading until the first radio song starts (every
+    // radio, not only the one that follows an ended queue).
+    {
         let mut st = core.st();
         st.radio_loading = true;
-        st.error = None;
-        drop(st);
-        core.emit_player();
+        if append {
+            st.error = None;
+        }
     }
+    core.emit_player();
     toast(core, "toast.radio", Some(json!({ "title": title })), None, "ok");
     let core = core.clone();
     crate::rt::spawn(async move {
@@ -1302,10 +1306,10 @@ pub fn set_playing_from(core: C, list: Option<ListKey>) {
 }
 
 /// Hook: a song was skipped within 30 s (next to `library.record_skip`).
-pub fn on_skip(core: &Arc<Core>) {
+pub fn on_skip(core: &Arc<Core>, track: Option<&Track>) {
     let mut st = core.st();
     if st.config.stats.enabled {
-        st.library.stats.add_skip(When::now());
+        st.library.stats.add_skip(track, When::now());
         drop(st);
         core.library_changed();
     }

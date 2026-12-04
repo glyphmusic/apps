@@ -116,12 +116,13 @@ item, deletions are tombstones.
 | kind | key | value |
 | --- | --- | --- |
 | `liked` | track key (provider:id, else isrc) | `Track` |
-| `playlist` | playlist id | `{name, tracks, origin, cover?}` (whole playlist; its share code is derived from it as today) |
+| `playlist` | playlist id | `{name, tracks, origin, cover?, description?}` (whole playlist; its share code is derived from it as today) |
 | `followed` | artist name, lowercase | `{name, track?}` |
 | `hidden` | artist name, lowercase | `{name}` |
 | `album` | `title\|artist`, lowercase | `{title, artist, tracks}` |
 | `search` | song track key or `artist:name` | `SearchItem` |
 | `download` | track key | `Track` (only *which* songs; every device downloads the files itself) |
+| `device_download` | request id | `{id, target, from, tracks, at}`: "Download on another device" sent while the target (an account device id) was offline or busy. The target downloads the songs at its next sync and removes the item. When the target is online, the songs go straight to it as a playback `download` command instead. |
 | `setting` | name | small JSON (later: theme, sources order) |
 
 Wire format (`glyph-protocol`, all new fields optional so old clients ignore them):

@@ -42,3 +42,16 @@ export function colorNum(c?: string | null): number | null {
 /** Colours the owner can pick (null = the app's accent). */
 export const PROFILE_COLORS = ["#ff4fa3", "#ff6b4a", "#f0a030", "#e4d04a", "#3ccf7a", "#2bb3a3", "#3a9cff", "#7c5cff", "#c85cff"];
 
+
+/** The site whose icon a link shows: the website's own host, else the service's domain. */
+export function faviconHost(kind: string, value: string): string | null {
+  switch (kind) {
+    case "website":
+      try { return new URL(value).hostname.toLowerCase(); } catch { return null; }
+    case "discord": return "discord.com";
+    case "github": return "github.com";
+    case "x": return "x.com";
+    case "instagram": return "instagram.com";
+    default: return null;
+  }
+}

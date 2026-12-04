@@ -6,6 +6,8 @@ pub fn known_function(f: &str) -> bool {
     matches!(f,
         "app.info" | "app.text" | "app.now" | "ui.get" | "ui.values" | "ui.set" | "ui.update" |
         "ui.toast" | "ui.open" | "ui.search" | "ui.open_artist" |
+        "ui.open_url" | "ui.copy" | "ui.page" | "ui.open_page" | "player.skip" |
+        "library.move_in_playlist" | "library.sort_playlist" | "library.dedupe_playlist" |
         "storage.get" | "storage.keys" | "storage.set" | "storage.delete" | "storage.clear" |
         "timer.set" | "timer.clear" | "net.fetch" |
         "player.state" | "player.play" | "player.pause" | "player.toggle" | "player.next" |
@@ -78,6 +80,7 @@ mod tests {
         }
         assert!(known_function("audio.spectrum"));
         assert!(known_function("lyrics.publish"));
+        assert!(known_function("ui.open_url") && known_function("player.skip") && known_function("library.dedupe_playlist"));
     }
     #[test]
     fn private_and_metadata_destinations_are_blocked() {

@@ -21,6 +21,8 @@ fn theme(id: &str, version: &str) -> Manifest {
         hide: Vec::new(),
         settings: Vec::new(),
         menus: Vec::new(),
+        commands: Vec::new(),
+        page: None,
         look: None,
     }
 }
@@ -618,4 +620,40 @@ fn own_plugin_from_zip() {
     // A .zip in the plugins folder is found.
     std::fs::write(plugins_dir().join("mine.zip"), b"x").unwrap();
     assert_eq!(dropped_zips().len(), 1);
+}
+
+#[test]
+fn script_plugins_commands_menus_and_pages() {
+    let m: Manifest = serde_json::from_value(serde_json::json!({
+        "schema": 2, "id": "helper", "name": "Helper", "version": "1.0.0", "kind": "extension",
+        "main": "main.js", "permissions": ["playback"],
+        "commands": [{ "id": "sleep", "label": { "en": "Sleep timer", "de": "Schlaf-Timer" }, "shortcut": "Shift+Ctrl+S" }],
+        "menus": [{ "id": "dedupe", "label": "Remove doubles", "menu": "playlist" }],
+        "page": { "title": "Helper" }
+    }))
+    .unwrap();
+    assert!(m.validate("99.0.0").is_ok());
+    assert!(is_script("main.js") && !is_script("main.wasm"));
+    assert_eq!(code_file("x/main.js"), SCRIPT_FILE);
+    assert!(check_code("main.js", b"glyph.toast('hi');").is_ok());
+    assert!(check_code("main.js", &[0xff, 0xfe]).is_err());
+    assert!(check_code("main.wasm", b"glyph").is_err());
+    assert_eq!(parse_shortcut("Shift+Ctrl+S").as_deref(), Some("ctrl+shift+s"));
+    assert_eq!(parse_shortcut("cmd+f5").as_deref(), Some("ctrl+f5"));
+    for bad in ["s", "shift+s", "ctrl+ctrl+s", "ctrl+space", "hyper+s", "ctrl+f13"] {
+        assert!(parse_shortcut(bad).is_none(), "{bad}");
+    }
+    let mut twice = m.clone();
+    twice.commands.push(Command { id: "other".into(), label: Text::Plain("Other".into()), shortcut: "ctrl+shift+s".into() });
+    assert!(twice.validate("99.0.0").is_err());
+    let mut unknown = m.clone();
+    unknown.menus[0].menu = "folder".into();
+    assert_eq!(unknown.validate("99.0.0"), Err(Invalid::NeedsNewerApp));
+    let mut no_code = m.clone();
+    no_code.main = None;
+    no_code.permissions.clear();
+    no_code.menus.clear();
+    no_code.commands.clear();
+    no_code.strings.insert("en".into(), [("helper.x".to_string(), "X".to_string())].into());
+    assert!(no_code.validate("99.0.0").is_err(), "a page needs code");
 }

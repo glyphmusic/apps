@@ -44,6 +44,7 @@ pub mod paths;
 pub mod playback_session;
 pub mod plugins;
 pub mod plugin_host;
+pub mod plugin_script;
 pub mod plugin_credentials;
 pub mod plugin_policy;
 pub mod privacy;

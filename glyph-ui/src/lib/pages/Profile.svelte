@@ -57,7 +57,9 @@
   import SongRow from "../components/SongRow.svelte";
   import PhoneSongRow from "../compact/PhoneSongRow.svelte";
   import { compactCount } from "./lists/actions";
-  import { colorNum, linkIcon, linkLabel, linkUrl } from "./profile/links";
+  import { normalizeProfileSections } from "../api/types";
+  import { colorNum, linkLabel, linkUrl } from "./profile/links";
+  import LinkIcon from "./profile/LinkIcon.svelte";
   import CropDialog from "./profile/CropDialog.svelte";
   import { crop, pickProfileImage, profileError } from "./profile/crop.svelte";
   import { setTab } from "../settings/settings.svelte";
@@ -417,25 +419,9 @@
   const BADGE_ICON: Record<string, string> = { team: "badge-check", plugin: "puzzle", supporter: "heart-fill", early: "sparkles" };
   const badges = $derived((p?.badges ?? []).filter((b) => BADGE_ICON[b]));
   const joined = $derived(p?.created_at ? new Date(p.created_at).toLocaleDateString(undefined, { month: "short", year: "numeric" }) : "");
-  /** Top artists: from the server, else counted from the top songs (weighted by rank) and recent songs. */
-  const topArtists = $derived.by(() => {
-    if (p?.top_artists?.length) return p.top_artists.slice(0, 5);
-    const score = new Map<string, number>();
-    const add = (tr: Track, w: number) => {
-      const a = (tr.artist ?? "").split(/,\s*|\s+&\s+|\s+feat\.?\s+/i)[0]?.trim();
-      if (a && !a.startsWith("@")) score.set(a, (score.get(a) ?? 0) + w);
-    };
-    top.forEach((tr, i) => add(tr, 2 + (top.length - i) / Math.max(1, top.length)));
-    recent.forEach((tr) => add(tr, 1));
-    return [...score.entries()].filter(([, v]) => v >= 2).sort((a, b) => b[1] - a[1]).slice(0, 5).map(([a]) => a);
-  });
-  const sections = $derived.by(() => {
-    const raw = p?.sections?.length ? p.sections : own ? app.config.sharing.profile_sections : undefined;
-    const out: ("playlists" | "top" | "recent")[] = [];
-    for (const s of raw ?? []) if ((s === "playlists" || s === "top" || s === "recent") && !out.includes(s)) out.push(s);
-    for (const d of ["playlists", "top", "recent"] as const) if (!out.includes(d)) out.push(d);
-    return out;
-  });
+  /** Top artists, as the owner shares them (most listened, from their stats). */
+  const topArtists = $derived((p?.top_artists ?? []).slice(0, 5));
+  const sections = $derived(normalizeProfileSections(p?.sections?.length ? p.sections : own ? app.config.sharing.profile_sections : undefined));
   const listKeyOf = (pl: Playlist) => ({ kind: "album" as const, title: pl.name, artist: `@${p!.handle}`, tracks: pl.tracks });
 
   $effect(() => {
@@ -490,6 +476,16 @@
 
   function openLink(kind: string, value: string) {
     const url = linkUrl(kind, value);
+    // A website someone typed in: Glyph cannot vouch for it, so ask first.
+    if (url && kind === "website") {
+      app.ask({
+        title: t("profile.link.unknown.title"),
+        body: tf("profile.link.unknown.body", { url }),
+        ok: t("profile.link.unknown.ok"),
+        run: () => { void backend().call("open_url", { url }); },
+      });
+      return;
+    }
     if (url) { void backend().call("open_url", { url }); return; }
     void backend().call("copy_text", { text: value }).then(() => app.toast(t("profile.link.copied")));
   }
@@ -500,7 +496,7 @@
 {#snippet badgeRow()}
   {#if badges.length}
     <span class="bdgs">
-      {#each badges as b (b)}<span class="bdg" use:tip={t(`profile.badge.${b}`)}><Icon name={BADGE_ICON[b]} size={12} /></span>{/each}
+      {#each badges as b (b)}<span class="bdg" role="img" aria-label={t(`profile.badge.${b}`)} use:tip={{ label: `${t(`profile.badge.${b}`)} · ${t(`profile.badge.${b}.desc`)}`, wrap: true, tap: true }}><Icon name={BADGE_ICON[b]} size={12} /></span>{/each}
     </span>
   {/if}
 {/snippet}
@@ -515,7 +511,7 @@
 
 {#snippet linkButtons()}
   {#each p?.links ?? [] as l (l.kind)}
-    <Button icon={linkIcon(l.kind)} title={linkUrl(l.kind, l.value) ?? t("profile.link.copy")} onclick={() => openLink(l.kind, l.value)}>{linkLabel(l.kind, l.value)}</Button>
+    <Button class="lbtn" title={linkUrl(l.kind, l.value) ?? t("profile.link.copy")} onclick={() => openLink(l.kind, l.value)}><span class="lnk"><LinkIcon kind={l.kind} value={l.value} size={18} plate={!!l.plate} />{linkLabel(l.kind, l.value)}</span></Button>
   {/each}
 {/snippet}
 
@@ -658,20 +654,6 @@
     {#if priv && !own}
       <EmptyState icon="music-2" title={t("profile.private")} sub={t("profile.private.sub")} />
     {:else}
-      {#if nowTrack}
-        <section class="sec sm">
-          <SectionTitle icon="audio-lines" title={t("profile.now")} />
-          <div class="topcard bgcard">
-            {#if nowTrack.cover_url}<img class="cardbg" src={nowTrack.cover_url} alt="" draggable="false" />{/if}
-            {#if compact}
-              <PhoneSongRow tracks={[nowTrack]} index={0} context={`@${p.handle}`} />
-            {:else}
-              <SongRow tracks={[nowTrack]} index={0} context={`@${p.handle}`} />
-            {/if}
-          </div>
-        </section>
-      {/if}
-
       {#each sections as sec (sec)}
         {#if sec === "playlists" && p.playlists.length}
           <section class="sec">
@@ -700,6 +682,36 @@
               <MoreRows tracks={top} context={`@${p.handle}`} />
             </div>
           </section>
+        {:else if sec === "now" && nowTrack}
+          <section class="sec sm">
+            <SectionTitle icon="audio-lines" title={t("profile.now")} />
+            <div class="topcard bgcard nowcard">
+              {#if nowTrack.cover_url}<img class="cardbg" src={nowTrack.cover_url} alt="" draggable="false" />{/if}
+              {#if compact}
+                <PhoneSongRow tracks={[nowTrack]} index={0} context={`@${p.handle}`} />
+              {:else}
+                <SongRow tracks={[nowTrack]} index={0} context={`@${p.handle}`} />
+              {/if}
+            </div>
+          </section>
+        {:else if sec === "artists" && topArtists.length}
+          <section class="sec">
+            <SectionTitle icon="users" title={t("stats.top_artists")} />
+            <div class="topcard bgcard acard">
+              <div class="cardbg pics" aria-hidden="true">
+                {#each topArtists.slice(0, 3) as a (a)}<ArtistAvatar name={a} size={140} />{/each}
+              </div>
+              <div class="artists">
+              {#each topArtists as a, i (a)}
+                <button class="achip" style:animation-delay="{i * 30}ms" onclick={() => app.openArtistPage(a)}>
+                  <span class="n">{i + 1}</span>
+                  <ArtistAvatar name={a} size={28} />
+                  <span class="an trunc"><ArtistName name={a} badge={14} /></span>
+                </button>
+              {/each}
+              </div>
+            </div>
+          </section>
         {:else if sec === "recent" && recent.length}
           <section class="sec sm">
             <SectionTitle icon="music-2" title={t("profile.recent")} />
@@ -707,26 +719,6 @@
           </section>
         {/if}
       {/each}
-
-      {#if topArtists.length}
-        <section class="sec">
-          <SectionTitle icon="users" title={t("stats.top_artists")} />
-          <div class="topcard bgcard acard">
-            <div class="cardbg pics" aria-hidden="true">
-              {#each topArtists.slice(0, 3) as a (a)}<ArtistAvatar name={a} size={140} />{/each}
-            </div>
-            <div class="artists">
-            {#each topArtists as a, i (a)}
-              <button class="achip" style:animation-delay="{i * 30}ms" onclick={() => app.openArtistPage(a)}>
-                <span class="n">{i + 1}</span>
-                <ArtistAvatar name={a} size={28} />
-                <span class="an trunc"><ArtistName name={a} badge={14} /></span>
-              </button>
-            {/each}
-            </div>
-          </div>
-        </section>
-      {/if}
 
       {#if !p.playlists.length && !recent.length && !topArtists.length && !top.length && !nowTrack}
         <EmptyState icon="music-2" title={t("profile.empty")} sub={t(own ? "profile.empty.own" : "profile.empty.sub")} />
@@ -747,6 +739,9 @@
   .load { display: flex; flex-direction: column; gap: 16px; }
   .body { display: flex; flex-direction: column; gap: 22px; }
   .links { display: flex; flex-wrap: wrap; gap: 8px; }
+  .lnk { display: inline-flex; align-items: center; gap: 8px; }
+  /* Link pills: tight sides, the logo sits close to the edge. */
+  .links :global(.btn.lbtn), .mob-acts :global(.btn.lbtn) { padding: 0 12px 0 9px; }
 
   /* hero: full frame bleed, mt -12, h 260, rounded top 14 */
   .hero { position: relative; margin: -12px calc(-1 * var(--page-x)) 0; height: 260px; border-radius: 14px 14px 0 0; overflow: hidden; flex: none; }
@@ -840,7 +835,7 @@
   .scrim-bot { position: absolute; left: 0; right: 0; bottom: 0; height: 210px; pointer-events: none; background: linear-gradient(to top, transparent 0px, rgba(0,0,0,.48) 54px, rgba(0,0,0,.34) 114px, transparent 210px); }
   .hinfo.mob { position: absolute; left: var(--page-x, 16px); right: var(--page-x, 16px); bottom: 10px; transition: transform .38s var(--ease); }
   .hero.mob.full .hinfo.mob { transform: translate3d(0, -12px, 0); }
-  .hinfo.mob .pen { pointer-events: auto; }
+  .hinfo.mob .pen, .hinfo.mob .bdg { pointer-events: auto; }
   .bedit.mob { top: calc(var(--safe-top, env(safe-area-inset-top, 0px)) + 8px); right: 12px; z-index: 2; }
   .bedit-btn { width: 38px; height: 38px; border-radius: 8px; background: #141414; display: grid; place-items: center; transition: background-color .12s ease-out, transform .14s var(--ease); }
   .bedit-btn:hover { background: #1e1e22; }
@@ -874,6 +869,8 @@
   .cardbg.pics { inset: -30px; display: flex; align-items: center; justify-content: flex-end; filter: blur(36px) saturate(1.4); opacity: .55;
     -webkit-mask-image: radial-gradient(60% 75% at 78% 50%, #000 25%, transparent 80%); mask-image: radial-gradient(60% 75% at 78% 50%, #000 25%, transparent 80%); }
   .acard { padding: 12px; }
+  /* Listening now: a little room left of the cover. */
+  .topcard.nowcard { padding: 8px 6px 8px 10px; }
   .n { min-width: 10px; font-size: var(--md); font-weight: 600; color: var(--dim); text-align: center; }
   .an { min-width: 0; font-size: var(--md); font-weight: 500; }
   /* Badges next to the handle, and followers / following / joined under it. */

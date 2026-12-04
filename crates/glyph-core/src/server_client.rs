@@ -1817,6 +1817,12 @@ impl ServerClient {
         Ok(())
     }
 
+    pub async fn rename_device(&self, token: &str, id: &str, name: &str) -> Result<glyph_protocol::Device> {
+        let id: String = id.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '_').collect();
+        let body = glyph_protocol::DevicePatch { name: name.to_string() };
+        Self::json_of(self.authed(reqwest::Method::PATCH, &format!("/v1/devices/{id}"), token).json(&body)).await
+    }
+
     pub async fn remove_device(&self, token: &str, id: &str) -> Result<()> {
         let id: String = id.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '_').collect();
         Self::check(self.authed(reqwest::Method::DELETE, &format!("/v1/devices/{id}"), token).send().await?).await?;
@@ -1902,6 +1908,16 @@ impl ServerClient {
         Ok(())
     }
 
+    /// Top artist names. An older server answers 404: no error.
+    pub async fn profile_artists(&self, token: &str, names: Vec<String>) -> Result<()> {
+        let sent = self.authed(reqwest::Method::PUT, "/v1/profile/artists", token).json(&ProfileArtists { names }).send().await?;
+        if sent.status() == reqwest::StatusCode::NOT_FOUND {
+            return Ok(());
+        }
+        Self::check(sent).await?;
+        Ok(())
+    }
+
     /// The song playing now (`None`: stopped). An older server answers 404: no error.
     pub async fn profile_now(&self, token: &str, track: Option<Track>) -> Result<()> {
         let sent = self.authed(reqwest::Method::PUT, "/v1/profile/now", token).json(&ProfileNow { track }).send().await?;
@@ -1927,6 +1943,18 @@ impl ServerClient {
         // Another account's playlist: its tracks are claims.
         list.tracks.iter_mut().for_each(Track::sanitize);
         Ok(list)
+    }
+
+    /// A website's small icon, fetched and cleaned by the server
+    /// (`GET /v1/favicon?host=`). `None`: the site has none (or an older server).
+    pub async fn favicon(&self, token: &str, host: &str) -> Result<Option<Vec<u8>>> {
+        let host: String = host.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '.' || *c == '-').collect();
+        let sent = self.authed(reqwest::Method::GET, &format!("/v1/favicon?host={host}"), token).send().await?;
+        if sent.status() == reqwest::StatusCode::NOT_FOUND {
+            return Ok(None);
+        }
+        let resp = Self::check(sent).await?;
+        Ok(Some(resp.bytes().await?.to_vec()))
     }
 
     pub async fn profile_image_bytes(&self, token: &str, handle: &str, sha256: &str) -> Result<Vec<u8>> {

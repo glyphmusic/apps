@@ -238,7 +238,7 @@
             <DownloadBadge state="done" size={20} />
           </button>
         {:else}
-          <IconAction name="arrow-down-to-line" label={t("tip.download")} onclick={() => app.download(tracks)} />
+          <IconAction name="arrow-down-to-line" label={t("tip.download")} onclick={() => app.download(tracks)} oncontextmenu={(e) => app.openDownloadMenu(e, tracks)} />
         {/if}
       {/if}
       {#if section.canSavePlaylist && tracks.length}
