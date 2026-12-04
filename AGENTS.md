@@ -4,6 +4,8 @@
 - Before tagging/pushing a release:
   - Run `npm run check` in `glyph-ui/` (`svelte-check` + `i18n.test.ts`).
   - Run `node scripts/generate-error-codes.mjs` in `glyph-docs/` if error codes changed.
+  - If `glyph-server` changed, check D1 migrations first: `npx wrangler d1 migrations list glyph --remote` in `glyph-server/crates/glyph-server-worker/`, then `npx wrangler d1 migrations apply glyph --remote`. Never edit a migration that was already applied; add a new numbered one (a changed old migration is not run again and the live database misses the columns).
+  - Check that the live database has every column the worker code reads (e.g. `npx wrangler d1 execute glyph --remote --command "PRAGMA table_info(profiles)"`), and list the migrations in the server `CHANGELOG.md`.
   - Deploy the Cloudflare Worker (`npx wrangler deploy` in `glyph-server/crates/glyph-server-worker/`) when `glyph-server` changed.
 
 - Build caches of every profile (debug, fast, release, Android) are kept, so unchanged crates are never compiled again. Only stale outputs are deleted to save disk space: old executables and artifacts nobody used for a while.
