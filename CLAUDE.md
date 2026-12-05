@@ -1,3 +1,9 @@
+# Claude
+
+Also read and follow `AGENTS.md` in this folder. It has more rules than this file (for example release steps, translations, pull requests). If the two files disagree, `AGENTS.md` is newer.
+
+@AGENTS.md
+
 # Build retention
 
 - After every local Cargo build/test (including `fast`), run `./scripts/clean-builds.ps1 -KeepProfile debug` (use `fast` or `release` for that profile). Never start a build just to clean outputs.
