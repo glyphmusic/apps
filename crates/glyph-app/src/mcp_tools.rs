@@ -986,7 +986,7 @@ fn checked_cover(input: &str) -> Result<String, String> {
 }
 
 /// The `open_page` event the app understands, for an `open_page` call.
-fn page_request(args: &Value) -> Result<Value, String> {
+pub(crate) fn page_request(args: &Value) -> Result<Value, String> {
     let text = |k: &str| args[k].as_str().map(str::trim).filter(|s| !s.is_empty()).map(String::from);
     Ok(match args["page"].as_str().unwrap_or("") {
         v @ ("home" | "library" | "stats" | "now_playing") => json!({ "view": v }),
@@ -2429,6 +2429,9 @@ pub async fn call(core: &Arc<Core>, name: &str, args: &Value) -> Value {
             }).collect();
             ok(json!({ "query": query, "results": results }))
         }
+        // Making plugins: what they can use, and how the app looks now (plugin_api.rs).
+        "plugin_api_search" => crate::plugin_api::api_search(core, args).await,
+        "screenshot" => crate::plugin_api::screenshot(core, args).await,
         // The docs: answered by their own MCP server (docs.glyph.my).
         "docs_search" | "docs_read" => {
             let Some(b) = core.backend() else { return fail("Glyph is still starting; try again in a moment.") };
@@ -2533,6 +2536,7 @@ const THIS_DEVICE_FIELDS: &[&str] = &[
     "player.np_lyrics",
     "player.np_lyric_line",
     "player.np_cover_color",
+    "player.np_cover_bg",
     "recommendations.suggestions",
     "notifications.app_updates",
     "notifications.new_releases",
@@ -2619,6 +2623,7 @@ fn settings_snapshot_from(cfg: &glyph_core::config::Config, installed_themes: &[
                 "np_lyrics": cfg.ui.np_lyrics,
                 "np_lyric_line": cfg.ui.np_lyric_line,
                 "np_cover_color": cfg.ui.np_cover_color,
+                "np_cover_bg": cfg.ui.np_cover_bg,
             }),
         ),
         (
@@ -2992,6 +2997,7 @@ fn apply_settings_patch_with(cfg: &mut glyph_core::config::Config, installed_the
             ("np_lyrics", &mut cfg.ui.np_lyrics),
             ("np_lyric_line", &mut cfg.ui.np_lyric_line),
             ("np_cover_color", &mut cfg.ui.np_cover_color),
+            ("np_cover_bg", &mut cfg.ui.np_cover_bg),
         ] {
             if let Some(v) = pl.get(field) {
                 *slot = parse_bool(v, &format!("player.{field}"))?;
@@ -3204,7 +3210,7 @@ mod tests {
         assert_eq!(cfg.audio.crossfade_s, 5);
         assert_eq!(cfg.playback.shuffle, ShuffleStyle::Random);
         assert!(cfg.playback.patient_search);
-        assert_eq!(cfg.sharing.profile_sections, vec!["recent".to_string(), "playlists".to_string(), "top".to_string(), "now".to_string(), "artists".to_string()]);
+        assert_eq!(cfg.sharing.profile_sections, vec!["recent".to_string(), "now".to_string(), "playlists".to_string(), "top".to_string(), "artists".to_string()]);
         assert_eq!(cfg.lists.sort.get("liked"), Some(&ListSort::Title));
 
         // Device-local settings must never be modified.

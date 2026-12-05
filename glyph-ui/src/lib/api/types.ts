@@ -359,8 +359,9 @@ export type ListeningMode =
 
 export interface InferredIntent {
   mode: ListeningMode;
-  focus_genres: string[];
-  focus_moods: string[];
+  /** Left out by the Rust core when empty. */
+  focus_genres?: string[];
+  focus_moods?: string[];
   energy: number;
   novelty: number;
   vibe_pivot: boolean;
@@ -382,8 +383,9 @@ export interface ArtistDislikeInsight {
 export interface CollabArtistRec {
   artist: string;
   score: number;
-  because_of: string[];
-  genres: string[];
+  /** Left out by the Rust core when empty. */
+  because_of?: string[];
+  genres?: string[];
   collaborative: boolean;
 }
 
@@ -548,7 +550,7 @@ export interface Config {
   language: string;
   keys: Record<string, string | null>;
   providers: { local_search: boolean; youtube_mode: string; youtube_only: boolean; enabled: ProviderId[]; priority: ProviderId[]; extractor: string; ytdlp_path?: string | null; rdlp_path?: string | null };
-  visuals: { intensity: number; music_reactivity: number; ascii_covers: boolean; startup_animation: boolean; ascii_effects: boolean; theme: string; throttle_unfocused: boolean; glow_shape: string; solid_color?: string; performance_mode?: boolean; render_mode?: string; gpu_blocked?: boolean; bg_image?: string; bg_dim?: number; bg_blur?: number; contrast?: "auto" | "light" | "dark" | ""; inline_tips?: boolean };
+  visuals: { intensity: number; music_reactivity: number; ascii_covers: boolean; startup_animation: boolean; ascii_effects: boolean; theme: string; throttle_unfocused: boolean; glow_shape: string; solid_color?: string; performance_mode?: boolean; render_mode?: string; gpu_blocked?: boolean; bg_image?: string; bg_dim?: number; bg_blur?: number; contrast?: "auto" | "light" | "dark" | ""; inline_tips?: boolean; plugin_hidden?: string[] };
   updates: { repo: string; check_on_start: boolean; auto_install: boolean; channel: string };
   audio: {
     crossfade_s: number; quality: string; download_quality: string; download_parallelism: number; download_adaptive: boolean; level: string; normalize: boolean;
@@ -565,13 +567,13 @@ export interface Config {
   mcp: { enabled: boolean; mode: string; local_override?: boolean; port: number; token: string; access?: Partial<Record<"playback" | "library" | "stats" | "settings" | "plugins", "none" | "read" | "write">> };
   mpd: { enabled: boolean; address: string };
   devices: { discovery: boolean };
-  plugins: { auto_update: boolean; skip_install_warning: boolean; sort: string; disabled: string[]; held?: string[]; order?: string[]; local_only?: string[] };
+  plugins: { auto_update: boolean; skip_install_warning: boolean; sort: string; disabled: string[]; held?: string[]; order?: string[]; local_only?: string[]; own?: string[] };
   desktop: { autostart: boolean; start_in_tray: boolean; close_to_tray?: boolean; clipboard_links?: boolean };
   /** Phone notifications (Android, notify.rs); missing in older configs. */
   notifications?: { app_updates: boolean; new_releases: boolean };
   /** Settings groups this device keeps for itself instead of syncing (Settings > Account > Devices). */
   sync?: { local: string[] };
-  ui: { wheel_seek_s: number; wheel_volume_pct: number; np_download: boolean; np_lyrics: boolean; np_lyric_line?: boolean; np_cover_color?: boolean; list_glow?: boolean; shake_feedback?: boolean; keys: Record<string, string>; reveal_downloads: boolean; text_scale: number; recommendations?: boolean; zen?: boolean; reduce_motion?: boolean };
+  ui: { wheel_seek_s: number; wheel_volume_pct: number; np_download: boolean; np_lyrics: boolean; np_lyric_line?: boolean; np_cover_color?: boolean; np_cover_bg?: boolean; list_glow?: boolean; shake_feedback?: boolean; keys: Record<string, string>; reveal_downloads: boolean; text_scale: number; recommendations?: boolean; zen?: boolean; reduce_motion?: boolean };
   local: { folders: string[] };
   [k: string]: unknown;
 }
@@ -588,6 +590,14 @@ export interface Snapshot {
   first_run: boolean;
   output_devices: string[];
   update: UpdateInfo | null;
+}
+
+/** A picture an AI assistant asked for (plugin_api.rs `screenshot`): the
+ *  other pages come as `open_page` right before. */
+export interface McpScreenshot {
+  id: number;
+  page: { plugin?: string; plugin_settings?: string; plugin_options?: string };
+  wait_ms: number;
 }
 
 /** Events the backend pushes (Tauri `listen`). */
@@ -646,7 +656,9 @@ export interface BackendEvents {
     | { kind: "page"; id: string }
     | { kind: "view"; id: string }
     | { kind: "open_url"; url: string; name: string }
-    | { kind: "search"; query: string }
+    | { kind: "search"; query: string; filter?: "all" | "tracks" | "albums" | "artists"; run?: boolean }
+    /** A page a plugin opens (ui.navigate); `id` for a playlist. */
+    | { kind: "navigate"; to: string; id?: string }
     | { kind: "artist"; name: string }
     | { kind: "install"; id: string }
     /** An AI assistant changed the plugins (mcp_tools.rs plugins_changed). */
@@ -659,6 +671,8 @@ export interface BackendEvents {
   plugin_status: { plugin: string; status: import("../settings/types").PluginTopView["status"] };
   /** A plugin updated its custom view. */
   plugin_view: { plugin: string; view: import("../settings/types").PluginView };
+  /** A plugin changed what one of its slots shows (ui.slot; null: empty). */
+  plugin_slot: { plugin: string; id: string; html: string | null };
   /** Lyrics a plugin published for the song with this key (the UI's trackKey). */
   plugin_lyrics: { key: string; lyrics: Lyrics };
   /** Plugins started or stopped: plugin lyrics may be gone. */
@@ -675,6 +689,8 @@ export interface BackendEvents {
   memory_pressure: { level: "soft" | "hard" };
   /** 30-second preview playback state inside the "Not the right one" modal. */
   wrong_song_preview: WrongSongPreviewState;
+  /** An AI assistant asks for a picture of the app (plugin_api.rs `screenshot`). */
+  mcp_screenshot: McpScreenshot;
 }
 
 export interface MatchAlternative {

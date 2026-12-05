@@ -59,7 +59,23 @@ impl VersionRef {
 /// Most earlier versions kept per plugin.
 pub const MAX_VERSIONS: usize = 10;
 
+/// GitHub org of Glyph itself: plugins whose code lives there are Glyph's own.
+pub const OFFICIAL_OWNER: &str = "glyphmusic";
+
+/// `repo` (`owner/name`) belongs to [`OFFICIAL_OWNER`]. Only the repo owner
+/// counts (GitHub lets only org members create repos there), never the
+/// manifest's free-text `author`.
+pub fn official_repo(repo: &str) -> bool {
+    repo.split_once('/').is_some_and(|(owner, name)| owner.eq_ignore_ascii_case(OFFICIAL_OWNER) && !name.is_empty() && !name.contains('/'))
+}
+
 impl Listing {
+    /// Made by Glyph: its repo is in the `glyphmusic` org. Installs without
+    /// the own-risk warning.
+    pub fn official(&self) -> bool {
+        official_repo(&self.repo)
+    }
+
     pub fn repo_url(&self) -> String {
         if self.path.is_empty() {
             format!("https://github.com/{}", self.repo)

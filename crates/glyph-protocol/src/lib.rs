@@ -1591,7 +1591,8 @@ pub mod mcp {
                                 "np_download": { "type": "boolean", "description": "Download button in Now Playing. Kept on the device that answers." },
                                 "np_lyrics": { "type": "boolean", "description": "Lyrics next to the cover in Now Playing. Kept on the device that answers." },
                                 "np_lyric_line": { "type": "boolean", "description": "One synced lyric line in phone Now Playing. Kept on the device that answers." },
-                                "np_cover_color": { "type": "boolean", "description": "Colour from the cover in phone Now Playing. Kept on the device that answers." }
+                                "np_cover_color": { "type": "boolean", "description": "Colour from the cover in phone Now Playing. Kept on the device that answers." },
+                                "np_cover_bg": { "type": "boolean", "description": "Moving cover colour behind desktop Now Playing. Kept on the device that answers." }
                             }
                         },
                         "recommendations": {
@@ -1803,6 +1804,28 @@ pub mod mcp {
             ),
             tool("enable_plugin", "Turn an installed plugin on or off without removing it.", obj(json!({ "id": { "type": "string" }, "on": { "type": "boolean" } }), &["id", "on"])),
             tool(
+                "plugin_api_search",
+                "Search everything a Glyph plugin can use or change before you write one: glyph-plugin.json fields, permissions, script functions (glyph.*) with their arguments and permission, events, look parts (spacing, corners, home, sidebar, tabs), style sheet hooks and variables, icon names for look.icons, Glyph's text keys for `strings` and `hide`, and the plugin docs. Use a few English words; `kind` narrows it (function, event, field, permission, script, part, css, icon, text, doc).",
+                obj(json!({
+                    "query": { "type": "string", "description": "Words to look for, like \"spacing\", \"toast\" or \"liked songs\"." },
+                    "kind": { "type": "string", "description": "Only this kind (or the start of it)." },
+                    "limit": { "type": "integer", "minimum": 1, "maximum": 100 }
+                }), &["query"]),
+            ),
+            tool(
+                "screenshot",
+                "A picture of the Glyph app as it shows now (an image), to see how a plugin or theme looks and fix it: after install_own_plugin, open its pages and look. `page` first opens a page like open_page does, or a plugin's own page (`plugin`), its card in Settings › Plugins (`plugin_settings`) or its own settings page (`plugin_options`), each with the plugin's `id`. Plugin code runs here. Shows the user's library, so it needs the plugins right.",
+                obj(json!({
+                    "page": { "type": "string", "enum": ["home", "library", "stats", "now_playing", "search", "downloads", "liked", "playlist", "artist", "album", "profile", "settings", "plugin", "plugin_settings", "plugin_options"], "description": "Open this page first (default: take the picture as it is)." },
+                    "id": { "type": "string", "description": "For playlist: its id; for plugin, plugin_settings, plugin_options: the plugin id." },
+                    "name": { "type": "string", "description": "For artist, album, profile." },
+                    "artist": { "type": "string", "description": "For album." },
+                    "query": { "type": "string", "description": "For search." },
+                    "settings": { "type": "string", "description": "For settings: overview, playback, audio, appearance, account, storage, integrations, plugins, notifications, about." },
+                    "wait_ms": { "type": "integer", "minimum": 0, "maximum": 10000, "description": "Wait this long after opening the page (default 1500)." }
+                }), &[]),
+            ),
+            tool(
                 "docs_search",
                 "Search Glyph's documentation for how to do something in Glyph (settings, keyboard shortcuts, local files, downloads, equalizer, accounts, devices, plugins, self-hosting). Returns the best sections with their address and the path for docs_read. Use a few English keywords.",
                 obj(json!({ "query": { "type": "string" }, "limit": { "type": "integer", "minimum": 1, "maximum": 10 } }), &["query"]),
@@ -1835,7 +1858,7 @@ pub mod mcp {
     /// Tools every assistant may use whatever the settings say: they read
     /// the public docs and error catalog, nothing of the user's.
     pub fn always_allowed(name: &str) -> bool {
-        matches!(name, "docs_search" | "docs_read" | "error_lookup" | "error_search")
+        matches!(name, "docs_search" | "docs_read" | "error_lookup" | "error_search" | "plugin_api_search")
     }
 
     /// How much assistants may do in one [`Area`] (Settings › Integrations ›
@@ -1896,7 +1919,7 @@ pub mod mcp {
             "listening_stats" => (Area::Stats, false),
             "get_settings" | "list_eq_presets" | "storage_info" => (Area::Settings, false),
             "set_settings" | "save_eq_preset" | "delete_eq_preset" | "clear_cache" => (Area::Settings, true),
-            "list_plugins" | "browse_plugins" | "check_own_plugin" => (Area::Plugins, false),
+            "list_plugins" | "browse_plugins" | "check_own_plugin" | "screenshot" => (Area::Plugins, false),
             "install_plugin" | "install_own_plugin" | "uninstall_plugin" | "enable_plugin" => (Area::Plugins, true),
             _ => return None,
         })
@@ -2041,7 +2064,7 @@ pub mod mcp {
                     "protocolVersion": protocol_version,
                     "capabilities": { "tools": { "listChanged": false } },
                     "serverInfo": { "name": server_name, "title": "Glyph", "version": version },
-                    "instructions": "Controls the Glyph music app: playback, devices & remote playback, queue, radio, sleep timer, search, recommendations, albums, playlists, likes, followed and hidden artists, downloads (also on other devices of the account), Jam, share links, lyrics, equalizer presets, settings (appearance, audio/EQ, playback, sources, etc.), app pages and the mini player, and plugins & themes (if the user allows it). Songs are passed between tools by their `ref`. Use list_devices before play_on_device, select_device, download_on_device, rename_device, or targeting specific devices in install_own_plugin / install_plugin. Use get_settings before set_settings to inspect current cross-device settings and valid options. To change how Glyph looks, try a theme: browse_plugins (kind theme), then install_plugin. To make the user a plugin or theme of your own, write it (docs_search for the format), check it with check_own_plugin, then install it with install_own_plugin, through the server this works even when no Glyph device is online (synced to all devices by default, or queued for specific `devices` until they come online). For how-to questions about Glyph itself (shortcuts, local setup) use docs_search, then docs_read."
+                    "instructions": "Controls the Glyph music app: playback, devices & remote playback, queue, radio, sleep timer, search, recommendations, albums, playlists, likes, followed and hidden artists, downloads (also on other devices of the account), Jam, share links, lyrics, equalizer presets, settings (appearance, audio/EQ, playback, sources, etc.), app pages and the mini player, and plugins & themes (if the user allows it). Songs are passed between tools by their `ref`. Use list_devices before play_on_device, select_device, download_on_device, rename_device, or targeting specific devices in install_own_plugin / install_plugin. Use get_settings before set_settings to inspect current cross-device settings and valid options. To change how Glyph looks, try a theme: browse_plugins (kind theme), then install_plugin. To make the user a plugin or theme of your own, look up what it can use with plugin_api_search (and docs_search), check it with check_own_plugin, install it with install_own_plugin, then look at it with screenshot (page plugin / plugin_settings / home) and fix what looks wrong, through the server this works even when no Glyph device is online (synced to all devices by default, or queued for specific `devices` until they come online). For how-to questions about Glyph itself (shortcuts, local setup) use docs_search, then docs_read."
                 })))
             }
             "ping" => Some(Ok(serde_json::json!({}))),

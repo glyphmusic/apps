@@ -16,6 +16,9 @@ export interface PluginListing {
   kind: string;
   repo: string; path: string; rev: string;
   checked: boolean;
+  /** Made by Glyph: the repo is in the glyphmusic org (decided in Rust from
+   *  the repo owner, never the author text; local plugins never). */
+  official?: boolean;
   stars?: number | null;
   /** ISO date of the last update. */
   updated?: string | null;
@@ -32,6 +35,8 @@ export interface PluginListing {
   commands?: string[]; page?: string | null; script?: boolean;
   /** Its page has a button in the title bar. */
   topbar?: boolean;
+  /** Places where its code shows its own HTML (plugins/slots.rs), with their titles. */
+  slots?: { place: string; title: string }[];
   /** Credentials it needs, as readable lines. */
   setup: string[];
   /** What its look changes (font, corners, pictures, style sheet, app icon), if it has one. */
@@ -61,7 +66,7 @@ export interface PluginListing {
 export interface PluginBundleMember {
   id: string; repo: string; name: string | null; kind: string | null;
   found: boolean; installed: boolean; installable: PluginListing["installable"] | null;
-  code: boolean; checked: boolean; permissions: string[];
+  code: boolean; checked: boolean; official?: boolean; permissions: string[];
 }
 
 export interface PluginVersion {
@@ -136,6 +141,8 @@ export interface PluginUiState {
   menus?: PluginMenuEntry[];
   commands?: PluginCommand[];
   views?: PluginTopView[];
+  /** Slots of running plugins and what they show (plugin-slots.svelte.ts). */
+  slots?: PluginSlot[];
   /** How plugins change song rows (plugins/decor.rs, plugin-songs.svelte.ts). */
   songs?: import("../plugin-songs.svelte").SongDecos;
   /** A running plugin hears which songs show (`songs_shown`). */
@@ -151,6 +158,15 @@ export interface PluginTopView {
   icon?: string | null;
   /** What its code shows beside the button (`ui.status`). */
   status?: { text?: string | null; icon?: string | null; color?: string | null; tip?: string } | null;
+}
+
+/** A place where a running plugin shows its own HTML in a locked box
+ *  (`ui.slot`, PluginSlot.svelte); `html` null: empty, nothing is shown. */
+export interface PluginSlot {
+  plugin: string; plugin_name: string; id: string; place: string; title: string;
+  /** Tallest it grows, in CSS pixels. */
+  max_height: number;
+  html: string | null;
 }
 
 /** A plugin's entry in a menu; picking it sends the plugin a `menu` event. */

@@ -23,6 +23,7 @@
   import Spin from "./Spin.svelte";
   import PluginHost from "./PluginHost.svelte";
   import PluginSection from "./PluginSection.svelte";
+  import PluginSlot from "../components/PluginSlot.svelte";
   import PluginPreview from "./PluginPreview.svelte";
   import PluginDetail from "./PluginDetail.svelte";
   import RiskNote from "./RiskNote.svelte";
@@ -32,6 +33,8 @@
   import { pl, loadPlugins, refreshCatalog, pluginUpdates, installPlugin, uninstallPlugin, setEnabled, reloadPlugins, showPlugin, themeId, findInstalled, newer, isHeld, atVersion, installZipFile, pickPluginZip } from "./plugins-state.svelte";
   import { setTab } from "./settings.svelte";
   import { isMobile, openUrl } from "./util";
+  import { onWeb } from "../web";
+  import { codeOnly } from "../api/plugin-load";
   import type { PluginListing, PluginInstalled } from "./types";
   let { sub = 0 }: { sub?: number } = $props();
 
@@ -141,6 +144,7 @@
     <button class="open" onclick={() => showPlugin(m.id)}>
       <PluginPreview theme={m.theme} size={28} icon={m.icon ?? m.look?.preview?.app_icon} />
       <span class="px"><span class="pn">{m.name}</span><span class="ps">{status}</span></span>
+      {#if m.official}<Chip kind="kind">{t("plugins.official")}</Chip>{/if}
     </button>
     <div class="pc">{#if installed}{@render ictl(m as PluginInstalled)}{:else}{@render listingControls(m)}{/if}</div>
   </div>
@@ -149,7 +153,7 @@
 {#snippet guide(installed: boolean)}
   {@const lit = sui.flash?.label === t("plugins.publish")}
   <div class="foot" class:lit>
-    {#if installed}
+    {#if installed && !onWeb()}
       <div class="fgrp">
         {#if !isMobile()}
           <button class="fbtn" onclick={() => backend().call("plugins_folder")} use:tip={{ label: t("plugins.maker.desc"), wrap: true }}>
@@ -196,6 +200,7 @@
   {:else if foreign}<Chip kind="kind">{t("plugins.id_taken")}</Chip>
   {:else if inst && newer(l.version, inst.version) && !isHeld(l.id)}<Button kind="primary" onclick={() => installPlugin(l)}>{tf("plugins.update_to", { v: l.version })}</Button>
   {:else if inst}<span class="ins"><Icon name="check" size={14} color="rgba(255,255,255,.55)" />{t("plugins.installed")}</span>
+  {:else if onWeb() && codeOnly(l)}<Chip kind="kind">{t("plugins.web.app_only")}</Chip>
   {:else}<IconButton name="download" size={15} color={ICON} label={t("plugins.install")} onclick={() => installPlugin(l)} />{/if}
 {/snippet}
 
@@ -212,6 +217,7 @@
       </div>
       {#if ownInstalled.missing_credentials}<div class="wn">{t("plugins.setup.missing")}</div>{/if}
       {#if ownInstalled.stopped}<div class="wn">{tf("plugins.stopped", { e: ownInstalled.stopped })}</div>{/if}
+      <PluginSlot place="settings" plugin={ownPlugin.id} />
       {#each ownSections as s (s.title + s.after)}<PluginSection section={s} named={false} />{/each}
     </div>
   {/if}

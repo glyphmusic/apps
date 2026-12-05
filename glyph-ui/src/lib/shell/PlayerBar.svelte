@@ -24,6 +24,7 @@
   import { fmtTime } from "../fmt";
   import { fx, press } from "../ui.svelte";
   import { rating, trackKey } from "../api/types";
+  import PluginSlot from "../components/PluginSlot.svelte";
   import { ensureCoverPalette, getCoverPalette, rgbCss } from "../compact/cover-palette.svelte";
 
   let barW = $state(1200);
@@ -194,6 +195,7 @@
         <span class="nt"><span class="t">{t("player.idle.title")}</span><span class="a trunc faint">{t("player.idle.sub")}</span></span>
       </div>
     {/if}
+    <div class="pslot"><PluginSlot place="player" /></div>
   </div>
 
   <!-- centre: transport + seek, centred on the bar itself -->
@@ -225,7 +227,7 @@
       <ToggleButton name="tv" label={t("np.mode.video")} on={app.videoMode} accent="var(--accent)" onclick={() => {
         if (!cur) return;
         if (app.view === "now_playing" && app.videoMode) { app.videoMode = false; }
-        else { app.lyricsOnly = false; app.videoMode = true; app.navigate("now_playing"); }
+        else { app.zen = false; app.lyricsOnly = false; app.videoMode = true; app.navigate("now_playing"); }
       }} />
       <ToggleButton name="monitor-speaker" on={app.showDevices || elsewhere} accent="var(--accent)" onclick={() => { app.showDevices = !app.showDevices; if (app.showDevices) app.showQueue = false; }} />
       {#if folded}
@@ -321,7 +323,9 @@
   .lh i { width: 2px; height: 12px; border-radius: 2px; background: var(--accent); transition: width .12s, height .12s; }
   .lh:hover i { width: 4px; height: 18px; }
   .side { position: relative; width: 100%; max-width: 300px; min-width: 0; display: flex; }
-  .side.l { justify-self: start; }
+  .side.l { justify-self: start; align-items: center; }
+  .pslot { flex: 0 1 180px; min-width: 0; margin-left: 10px; }
+  .pslot:empty { display: none; }
   .side.r { justify-self: end; flex-direction: column; align-items: flex-end; justify-content: center; gap: 5px; }
   .now { display: flex; align-items: center; gap: 10px; min-width: 0; max-width: 100%; }
   .open { display: flex; align-items: center; gap: 12px; min-width: 0; flex: 1; }

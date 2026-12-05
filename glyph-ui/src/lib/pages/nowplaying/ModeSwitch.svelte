@@ -13,27 +13,27 @@
     {
       icon: app.showLyrics ? "layout-split" : "music-2",
       label: app.showLyrics ? t("np.mode.split") : t("np.mode.song"),
-      on: !app.lyricsOnly && !app.videoMode,
-      run: () => { app.videoMode = false; app.lyricsOnly = false; },
+      on: !app.zen && !app.lyricsOnly && !app.videoMode,
+      run: () => { app.zen = false; app.videoMode = false; app.lyricsOnly = false; },
     },
     ...(app.showLyrics
       ? [{
           icon: "text-center",
           label: t("np.mode.lyrics"),
-          on: app.lyricsOnly && !app.videoMode,
-          run: () => { app.videoMode = false; app.lyricsOnly = true; },
+          on: !app.zen && app.lyricsOnly && !app.videoMode,
+          run: () => { app.zen = false; app.videoMode = false; app.lyricsOnly = true; },
         }]
       : []),
     {
       icon: "tv",
       label: t("np.mode.video"),
-      on: app.videoMode,
-      run: () => { app.lyricsOnly = false; app.videoMode = true; },
+      on: !app.zen && app.videoMode,
+      run: () => { app.zen = false; app.lyricsOnly = false; app.videoMode = true; },
     },
     {
       icon: "maximize-2",
       label: t("np.mode.zen"),
-      on: false,
+      on: app.zen,
       run: () => { app.videoMode = false; app.zen = true; },
     },
   ]);

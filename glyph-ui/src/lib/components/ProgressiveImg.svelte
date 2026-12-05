@@ -152,7 +152,7 @@
     // Loaded before the handler was attached (cache): show it.
     if (el && el.complete && el.naturalWidth > 0 && !seen) {
       seen = true;
-      if (!still) look = "in";
+      if (!fx.reduce) look = "in";
     }
   });
 
@@ -160,7 +160,7 @@
     if (activeSrc) app.markImageWarm(activeSrc);
     if (!seen) {
       seen = true;
-      if (!still) look = "in";
+      if (!fx.reduce) look = "in";
     }
   }
 
@@ -182,8 +182,9 @@
   <img
     bind:this={el}
     class="{className} pi"
-    class:pi-wait={!seen && !still}
+    class:pi-wait={!seen && !fx.reduce}
     class:pi-in={look === "in"}
+    class:pi-flat={look === "in" && fx.still}
     class:pi-sharpen={look === "sharpen"}
     onanimationend={() => (look = "")}
     {style}
@@ -199,6 +200,9 @@
 <style>
   .pi-wait { opacity: 0; }
   .pi-in { animation: pi-in .46s cubic-bezier(.22, 1, .36, 1) both; }
+  /* Performance mode: a plain fade, no blur. */
+  .pi-in.pi-flat { animation: pi-flat .3s ease-out both; }
+  @keyframes pi-flat { from { opacity: 0; } to { opacity: 1; } }
   .pi-sharpen { animation: pi-sharpen .45s cubic-bezier(.22, 1, .36, 1) both; }
   @keyframes pi-in {
     from { opacity: 0; filter: blur(12px); }

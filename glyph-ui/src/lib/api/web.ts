@@ -49,6 +49,7 @@ import {
 } from "./web-taste";
 import { cancelSoon, load, loadBig, save, saveSoon } from "./web-store";
 import { bgAdd, bgList, bgRemove } from "./bg-store";
+import { webPluginHandlers } from "./web-plugins";
 import { filterTrackByEnabled } from "../settings/sources";
 import { folderHandlers } from "../folders";
 import { splitArtistQuery, splitMatchScore } from "../fuzzy";
@@ -93,7 +94,7 @@ export function webConfig(): Config {
     devices: { discovery: false },
     plugins: { auto_update: false, skip_install_warning: false, sort: "stars", disabled: [] },
     desktop: { autostart: false, start_in_tray: false },
-    ui: { wheel_seek_s: 5, wheel_volume_pct: 5, np_download: false, np_lyrics: true, np_lyric_line: true, np_cover_color: true, list_glow: true, shake_feedback: true, keys: {}, reveal_downloads: false, text_scale: 1, recommendations: true },
+    ui: { wheel_seek_s: 5, wheel_volume_pct: 5, np_download: false, np_lyrics: true, np_lyric_line: true, np_cover_color: true, np_cover_bg: false, list_glow: true, shake_feedback: true, keys: {}, reveal_downloads: false, text_scale: 1, recommendations: true },
     local: { folders: [] },
   };
 }
@@ -2051,6 +2052,12 @@ export class WebBackend implements Backend {
     const playlist = (id: string) => lib().playlists.find((x) => x.id === id);
     const enc = encodeURIComponent;
     return {
+      // ---- plugins (web-plugins.ts: looks, themes and texts; code needs the app) ----
+      ...webPluginHandlers({
+        config: () => this.config,
+        setConfig: (f) => { f(this.config); save("config", this.config); this.emit("config", this.config); },
+        toast: (key, kind) => this.toast(key, kind),
+      }),
       // ---- background pictures (kept in this browser) ----
       backgrounds_list: () => bgList(),
       background_add: (a) => bgAdd(a.data),

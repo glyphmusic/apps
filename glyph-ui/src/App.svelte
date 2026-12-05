@@ -15,6 +15,7 @@
   import { installKeys } from "./lib/keys";
   import { installShakeFeedback } from "./lib/feedback";
   import Background from "./lib/shell/Background.svelte";
+  import CoverBackdrop from "./lib/pages/nowplaying/CoverBackdrop.svelte";
   import Titlebar from "./lib/shell/Titlebar.svelte";
   import Sidebar from "./lib/shell/Sidebar.svelte";
   import CoachMark from "./lib/components/CoachMark.svelte";
@@ -56,6 +57,8 @@
   } from "./lib/web-mini.svelte";
   import MiniPlayer from "./lib/overlays/MiniPlayer.svelte";
   import VideoHost from "./lib/pages/nowplaying/VideoHost.svelte";
+  import Restarting from "./lib/overlays/Restarting.svelte";
+  import { restartApp, restartDone, restarting } from "./lib/restart.svelte";
   import type SearchField from "./lib/shell/SearchField.svelte";
 
   let search: SearchField | undefined = $state();
@@ -63,6 +66,7 @@
   let error = $state<string | null>(null);
   let narrow = $state(false);
   let winW = $state(typeof window !== "undefined" ? window.innerWidth : 1280);
+  let winH = $state(typeof window !== "undefined" ? window.innerHeight : 820);
   let resizing = $state<"left" | "right" | null>(null);
   let pendingMcpConnectId = $state<string | null>(null);
 
@@ -197,12 +201,16 @@
       if (backend().kind !== "web") installMigrateEvents();
       if (backend().kind === "tauri" || backend().kind === "web") installAccountEvents();
       await reveal();
+      restartDone();
     }).catch(async (e) => {
       if (dead) return;
       clearStartupListeners();
       error = String(e);
       await reveal();
+      restartDone();
     });
+    // Started by a restart: show the window at once with "Glyph is restarting".
+    if (restarting.on && isTauri()) void tick().then(() => backend().call("ui_ready"));
     startRevealClock();
     const mq = matchMedia("(max-width: 760px), (pointer: coarse) and (max-width: 1024px)");
     const sync = () => (narrow = mq.matches);
@@ -210,7 +218,17 @@
     mq.addEventListener("change", sync);
     const rm = matchMedia("(prefers-reduced-motion: reduce)");
     fx.reduce = rm.matches;
-    const offKeys = installKeys(() => (titlebar ? titlebar.revealSearch() : search?.focus()));
+    // Ctrl+K: focus the titlebar search (its dropdown opens) without leaving the page.
+    // No titlebar (phone layout, zen): go to the search page and focus its field there.
+    const offKeys = installKeys(() => {
+      if (titlebar) return titlebar.revealSearch();
+      if (app.view !== "search") app.navigate("search");
+      void tick().then(() => {
+        const el = document.getElementById("search-input") as HTMLInputElement | null;
+        el?.focus();
+        el?.select();
+      });
+    });
     const offShake = installShakeFeedback(() => {
       if (!app.ready || app.splash || app.onboarding || app.feedbackOpen) return;
       if (!app.compact && app.platform !== "android" && app.platform !== "ios") return;
@@ -257,14 +275,14 @@
   // turned off, and the plugin warnings always look like Glyph.
   $effect(() => {
     const paused = (app.settingsOpen && app.settingsPage === "plugins") || !!pl.confirm;
-    applyLooks(app.config && !paused ? activeLooks(pl.ui.looks ?? [], app.config.visuals.theme) : []);
+    applyLooks(app.config && !paused ? activeLooks(pl.ui.looks ?? [], app.config.visuals.theme, app.config.plugins?.own) : []);
   });
   // A look's startup animation plays from the next start on (looks arrive
   // after it began). Saved right away, also on Settings > Plugins, so a
   // restart straight after installing already shows it.
   $effect(() => {
     if (!app.config || !pl.loaded) return;
-    rememberSplash(activeLooks(pl.ui.looks ?? [], app.config.visuals.theme).find((l) => l.splash)?.splash);
+    rememberSplash(activeLooks(pl.ui.looks ?? [], app.config.visuals.theme, app.config.plugins?.own).find((l) => l.splash)?.splash);
   });
   // A look can put the sidebar on the right; the side panel then opens on the left.
   const flip = $derived(layout.sidebarRight);
@@ -285,6 +303,14 @@
   const showBar = $derived(!fullNp && !!app.player.current);
   const rightOpen = $derived(!app.zen && (app.showQueue || app.showDevices || app.addSongsOpen));
   const zen = $derived(app.zen && app.view === "now_playing" && !!app.player.current && !app.settingsOpen);
+  // Lyrics only: no sidebar either (the player bar stays for transport).
+  const lyricsOnlyNp = $derived(app.view === "now_playing" && !!app.player.current && app.showLyrics && app.lyricsOnly && !app.videoMode && !app.zen);
+  // Short windows: the sidebar runs all the way down and the player bar is
+  // shortened at the sides, so it sits beside the sidebar (and the queue
+  // panel) instead of squeezing the sidebar above it. Without a sidebar the
+  // player keeps its full width.
+  const noSide = $derived(zen || fullNp || lyricsOnlyNp);
+  const tight = $derived(winH < 660 && showBar && !noSide);
   const leftW = $derived(Math.min(app.leftSidebarW, Math.max(64, winW - (rightOpen ? 260 : 0) - 340)));
   const rightW = $derived(Math.min(app.rightSidebarW, Math.max(260, winW - leftW - 340)));
 
@@ -347,9 +373,10 @@
   }
 </script>
 
-<svelte:window bind:innerWidth={winW} />
+<svelte:window bind:innerWidth={winW} bind:innerHeight={winH} />
 
 {#if !mini && !share && (app.ready || error)}<Background blurred={app.settingsOpen || app.onboarding} />{/if}
+{#if app.ready && !app.compact}<CoverBackdrop blurred={app.settingsOpen || app.onboarding} />{/if}
 
 {#if share}
   {#if app.pickSongs}<AddShared />{/if}
@@ -367,20 +394,24 @@
       {/if}
     </div>
     <div class="fbody">
-      <ErrorCard title={t("error.start.title")} body={t("error.start.body")} detail={error} code="GX-WEB-005" onretry={() => location.reload()} />
+      <ErrorCard title={t("error.start.title")} body={t("error.start.body")} detail={error} code="GX-WEB-005" onretry={() => restartApp()} />
     </div>
   </div>
 {:else if app.ready}
   {#if app.compact}
     <Compact />
   {:else}
-    <div class="root" class:dim={app.settingsOpen || app.onboarding} class:resizing={resizing !== null} data-skin>
-      {#if zen}<div class="tb-space"></div>{:else}<Titlebar bind:this={titlebar} bind:search />{/if}
+    <div class="root" class:tight class:flip class:dim={app.settingsOpen || app.onboarding} class:resizing={resizing !== null}
+      style:--side-w="{leftW}px" data-skin>
+      <Titlebar bind:this={titlebar} bind:search />
       <div class="body" class:with-bar={showBar} class:flip>
-        {#if !zen && !fullNp}
+        {#if !zen && !fullNp && !lyricsOnlyNp}
+          <!-- Slides and fades out / in (lyrics only, full Now Playing) instead of popping. -->
+          <div class="side" transition:slide={{ axis: "x", duration: 260, easing: cubicOut }}>
           <Sidebar width={leftW} />
           <div class="sash left" class:on={resizing === "left"} role="separator" aria-orientation="vertical" aria-label="Resize left sidebar"
             onpointerdown={(e) => startResize(e, "left")} ondblclick={() => app.setLeftSidebarW(app.leftSidebarW > 64 ? 64 : 210, true)}></div>
+          </div>
         {/if}
         <main class="main" data-part="page">
           <Page />
@@ -418,6 +449,7 @@
   {#if app.outdated}<Outdated />{/if}
   {#if app.playbackHelp}<PlaybackHelp />{/if}
 {/if}
+{#if restarting.on && !share && !mini}<Restarting />{/if}
 
 <style>
   .root { position: relative; z-index: 1; height: 100%; display: flex; flex-direction: column; transition: opacity .2s ease-out, filter .18s ease-out; }
@@ -425,10 +457,11 @@
   /* Blur the background UI directly so WebView2 never drops backdrop-filter after transitions settle. */
   .root.dim { pointer-events: none; filter: blur(14px) saturate(1.1); }
   .mini-err { margin: 0; padding: 10px 12px; border-radius: 12px; background: #141414; color: var(--text); font-size: calc(11px * var(--k)); }
-  .tb-space { height: var(--titlebar-h); flex: none; }
   .body { flex: 1; min-height: 0; display: flex; gap: var(--gap); padding: 0 var(--gap); }
   .body.with-bar { margin-bottom: calc(-1 * var(--gap)); }
-  .body > :global(nav) { padding-bottom: calc(12px + var(--gap)); }
+  .side { flex: none; display: flex; gap: var(--gap); min-height: 0; }
+  .body.flip .side { flex-direction: row-reverse; }
+  .side > :global(nav) { padding-bottom: calc(12px + var(--gap)); }
   .main { position: relative; flex: 1; min-width: 0; height: 100%; }
   .right { flex: none; width: 320px; height: 100%; padding: var(--gap) 0 var(--gap); overflow: hidden; }
   .sash { position: relative; flex: none; width: 10px; margin: 12px -10px; z-index: 20; cursor: col-resize; touch-action: none; }
@@ -439,6 +472,13 @@
   .sash:hover::after, .sash.on::after { opacity: 1; transform: translate(-50%, -50%) scaleY(1); }
   .sash.on::after { height: 56px; background: var(--accent); }
   .barslot { flex: none; padding: var(--gap); }
+  /* Short windows: only the sidebar reaches the bottom and only the player's
+     sidebar side is shortened, so the bar sits beside it. The page and the
+     queue still stop above the player, like in a tall window. */
+  .root.tight .body.with-bar { margin-bottom: calc(-1 * (var(--player-h) + 2 * var(--gap))); }
+  .root.tight .main, .root.tight .right { padding-bottom: calc(var(--player-h) + 2 * var(--gap)); }
+  .root.tight .barslot { margin-left: calc(var(--side-w) + var(--gap)); }
+  .root.tight.flip .barslot { margin-left: 0; margin-right: calc(var(--side-w) + var(--gap)); }
 
   .fatal { position: relative; z-index: 1; height: 100%; display: flex; flex-direction: column; }
   .ftb { flex: none; height: var(--titlebar-h); padding: 0 8px 0 18px; display: flex; align-items: center; gap: 4px; }

@@ -1,5 +1,45 @@
 # Changelog
 
+## Unreleased
+
+## 0.16.1 - 2026-12-05
+
+### Added
+
+- **Plugins can add their own content to Glyph**: a plugin can now show its own buttons, cards and small forms in fixed places: on Home, in the sidebar, in the player bar, on Now Playing, on Search, in the Library and on its own pages. Each piece sits in a locked box that can't see the rest of Glyph, your account or the internet; its buttons only talk to the plugin. The plugin's details list every place it uses.
+- **Plugins can do more**: with your permission a plugin can now save songs or whole playlists for offline listening (new downloads permission), put songs right after the playing one, start a radio, search with a filter, and open pages like the library or a playlist.
+
+- **Plugins made by Glyph**: plugins from Glyph's own GitHub organisation (glyphmusic) now show "By Glyph" and install without the warning. What they may do is still listed.
+- **Make plugins with an AI assistant**: Glyph's MCP server has two new tools. `plugin_api_search` searches everything a plugin can use or change (manifest fields, permissions, functions, events, look parts, style sheets, icons, Glyph's texts and the plugin docs). `screenshot` gives a picture of Glyph as it shows now, after opening any page or the plugin's own page, its card or its settings. So an assistant can make a plugin, look at it and fix what is wrong without leaving Glyph.
+- **Moving cover background**: a new switch (palette button above the lyrics, or Settings > Appearance) fills Now Playing on the computer with the song's cover colours, slowly moving.
+- **Word-by-word lyrics on the phone flow**: on the phone, each word now fills smoothly while it is sung, like on the computer.
+- **"Glyph is restarting" screen**: when Glyph restarts or reloads by itself (after an update, a reset, or when the phone app recovers its screen), it now shows "Glyph is restarting" until it is ready again, instead of a blank or black window.
+- **Hide plugin parts**: right-click (long press on the phone) a plugin's sidebar entry, title bar button or search result and pick "Hide". Hidden parts come back from the same menu or from Settings > Plugins > the plugin > Hidden parts. This syncs with your other settings.
+- **Plugins on the web**: the web player now has Settings > Plugins too. Themes, looks, icons, fonts and texts of plugins work there, straight from GitHub, and stay in your browser. Plugin code only runs in the app: such plugins say so, and ones that are only code show "Only in the app".
+- **Take back single settings from a plugin**: under "Replaces your own settings" in a plugin's details, each part (font, corners, icons, startup animation, layout, texts, background) now has "Reset", which gives you your own setting back while the plugin stays on. "Use the plugin's" undoes it, "Reset all" does every part at once. This syncs with your other settings.
+- **What a plugin does, at a glance**: a plugin's details show its first five points, then "Show all" opens a page with every point, grouped (what it may do, what it adds, how it looks) and searchable. Each command, menu entry, setting and hidden row is its own line now.
+- **Plugins in search**: searching on the phone now also finds plugin pages and commands, like on the computer. When a plugin adds any, a new "Plugins" filter next to All, Songs, Albums and Artists shows only those.
+- **Add to library on the phone**: albums, online playlists and shared playlists now have a button next to download that adds them to your library (a heart, filled when saved).
+
+### Fixed
+
+- **Sidebar in short windows**: the four main icons stay at the top, recent lists and plugin content scroll below them, and plugin and server entries now sit in a "More" menu above Settings instead of running under the player bar.
+- **Taste starts right after picking favourites**: artists picked in the welcome tour are now used as soon as you go to the next step, not only at the end, so your mixes and Home picks are already being made while you finish the tour.
+- **"Your taste" crashed after saving**: picking favourite artists under Tune taste and pressing Save could show an error page instead of the taste page. It now opens normally.
+- **Pictures pop in on phones**: with performance mode on (which many phones pick by themselves), covers, artist photos and other pictures now fade in softly instead of appearing all at once.
+- **Plugin messages showed code words**: script plugins like Rules showed text keys such as `glyph-rules.sleep_set` instead of their message. Plugins now use their own texts, and English when your language has none. Plugin checks now also need an English text for every own text.
+
+### Changed
+
+- **Zen is a Now Playing mode**: choose it alongside Song + lyrics, Lyrics and Video; selecting another mode leaves Zen, and the Zen shortcut now opens it without toggling it off.
+- **Title bar on narrow windows**: the update notice becomes a green icon with a tooltip; plugin and server entries move into the sidebar's overflow menu sooner.
+- **Title bar on narrow windows**: the install button becomes an icon first, then the search bar shifts left to keep the controls from overlapping.
+- **Lyrics only is really only lyrics**: the sidebar on the left is hidden in the lyrics-only view too.
+- **Word-by-word wins**: when a song has word-by-word lyrics from any source, Glyph shows them before line-only Apple Music lyrics. Glyph now also asks Musixmatch for word-by-word lyrics.
+- **New logo everywhere on Android**: the notification icon, the widget and the watch app now show the new Glyph note too.
+
+- **No replay when you come back**: a page you already opened (like Home) no longer lets all its cards rise in again each time you return to it.
+
 ## 0.16.0 - 2026-12-05
 
 ### Added

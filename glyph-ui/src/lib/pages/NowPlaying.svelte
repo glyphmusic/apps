@@ -24,11 +24,11 @@
   import VideoView from "./nowplaying/VideoView.svelte";
   import { app, type ControlMenu } from "../state.svelte";
   import { saveMenu } from "./lists/actions";
-  import { t, tf } from "../i18n.svelte";
+  import { t } from "../i18n.svelte";
   import { fmtTime } from "../fmt";
-  import { keyLabel, keyOf } from "../keys";
   import { press, tip } from "../ui.svelte";
   import { rating } from "../api/types";
+  import PluginSlot from "../components/PluginSlot.svelte";
 
   let vw = $state(1200), vh = $state(800);
   let moreOpen = $state(false);
@@ -46,8 +46,6 @@
   const pos = $derived(app.position);
   const dur = $derived(app.player.duration);
   const frac = $derived(dur ? pos / dur : 0);
-  const zenKey = $derived(keyLabel(keyOf("zen")));
-  const zenTip = $derived(zen ? (zenKey ? tf("np.zen.exit_key", { key: zenKey }) : t("np.zen.exit")) : (zenKey ? tf("np.zen.key", { key: zenKey }) : t("np.zen")));
 
   function menu(m: ControlMenu) {
     return (e: MouseEvent) => { e.preventDefault(); e.stopPropagation(); app.closeMenus(); app.controlMenu = { menu: m, x: e.clientX, y: e.clientY }; };
@@ -81,7 +79,6 @@
   <div class="zen">
     <Cover track={cur} size={cover} radius={12} />
     {@render meta()}
-    <div class="exit"><IconButton name="minimize-2" size={16} label={zenTip} onclick={() => (app.zen = false)} /></div>
   </div>
 {:else}
   <div class="page">
@@ -151,7 +148,7 @@
                       <Icon name="timer" size={15} color={app.sleep != null ? "var(--accent)" : undefined} />
                       <span>{t("tip.timer")}</span>
                     </button>
-                    <button type="button" class="mi" role="menuitem" onclick={() => { moreOpen = false; app.lyricsOnly = false; app.videoMode = true; }}>
+                    <button type="button" class="mi" role="menuitem" onclick={() => { moreOpen = false; app.zen = false; app.lyricsOnly = false; app.videoMode = true; }}>
                       <Icon name="tv" size={15} />
                       <span>{t("np.mode.video")}</span>
                     </button>
@@ -159,15 +156,11 @@
                       <Icon name="arrow-right-left" size={15} />
                       <span>{t("tip.wrong_song")}</span>
                     </button>
-                    <button type="button" class="mi" role="menuitem" onclick={() => { moreOpen = false; app.zen = true; }}>
-                      <Icon name="maximize-2" size={15} />
-                      <span>{t("np.zen")}</span>
-                      {#if zenKey}<span class="mk mono">{zenKey}</span>{/if}
-                    </button>
                   </div>
                 {/if}
               </div>
             </div>
+            <div class="np-slot" style:width="{cover}px"><PluginSlot place="now_playing" /></div>
           </div>
           {#if app.showLyrics}<Lyrics compact={app.compact} />{/if}
         </div>
@@ -178,6 +171,8 @@
 
 <style>
   .empty { width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; }
+  .np-slot { max-width: 100%; }
+  .np-slot:empty { display: none; }
   .empty :global(.es) { align-self: center; }
   .page { width: 100%; height: 100%; display: flex; flex-direction: column; min-height: 0; }
   .top { position: relative; z-index: 20; flex: none; display: flex; align-items: center; justify-content: center; padding: 12px var(--page-x) 0; }
@@ -253,7 +248,6 @@
   .mi.on { color: var(--accent); }
   .mk { margin-left: auto; font-size: calc(11px * var(--k)); color: rgba(255, 255, 255, .45); }
   .zen { position: relative; width: 100%; height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 20px; }
-  .exit { position: absolute; top: 8px; right: 16px; }
   /* phones: the cover column stacks over the lyrics */
   @media (max-width: 760px) {
     .root { padding: 0 16px; }

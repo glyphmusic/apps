@@ -15,6 +15,7 @@
   import SkeletonSwap from "../components/SkeletonSwap.svelte";
   import Skeletons from "../pages/search/Skeletons.svelte";
   import { app } from "../state.svelte";
+  import { backend } from "../api/backend";
   import {
     clearPlaylistScroll,
     playlistScroll,
@@ -59,6 +60,16 @@
 
   // Select mode (Liked Songs, own playlists): tap rows, then remove them together.
   const pickable = $derived(app.canPick(l));
+  // Add to library, next to download: a shared playlist is copied into the
+  // library, an album or online playlist is saved (heart) like on desktop.
+  const saveable = $derived(l.kind === "album" && !app.sharedPreview);
+  async function addShared() {
+    const sp = app.sharedPreview;
+    if (!sp) return;
+    const id = await backend().call<string | null>("share_save", { code: sp.code, link: sp.link || null, author: sp.author });
+    app.sharedPreview = null;
+    if (id) app.openListView({ kind: "playlist", id });
+  }
   const pickMode = $derived(app.isPicking(l));
   const pickedN = $derived(pickMode ? tracks.filter((x) => app.isPicked(x)).length : 0);
   const allPicked = $derived(pickMode && pickedN === tracks.length && tracks.length > 0);
@@ -493,6 +504,12 @@
       {/if}
     {/if}
     {#snippet smallActs()}
+      {#if app.sharedPreview}
+        <IconAction name="circle-plus" label={t("list.add_shared")} onclick={addShared} />
+      {:else if saveable}
+        {@const saved = app.isSavedAlbum(l)}
+        <IconAction name={saved ? "heart-fill" : "heart"} label={t(saved ? "ctx.unsave" : "ctx.save")} color={saved ? "var(--accent)" : "var(--text)"} pressed={saved} onclick={() => app.toggleSaveAlbum(l)} />
+      {/if}
       {#if tracks.length && !onWeb()}
         {#if dl.state === "busy"}
           <button type="button" class="dl-act" aria-label={t("ctx.cancel_downloads")} onclick={() => app.cancelDownloads(tracks)}>

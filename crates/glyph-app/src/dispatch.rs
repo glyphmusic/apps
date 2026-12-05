@@ -483,7 +483,12 @@ pub async fn dispatch(core: &Arc<Core>, cmd: &str, args: Value) -> Result<Value,
         "plugin_menu" => res(plugins::plugin_menu(core, req(&args, "plugin")?, req(&args, "id")?, opt(&args, "target")?.unwrap_or(Value::Null))),
         "plugin_command" => res(plugins::plugin_command(core, req(&args, "plugin")?, req(&args, "id")?)),
         "plugin_view" => res(plugins::plugin_view(core, req(&args, "plugin")?)),
+        "mcp_screenshot_done" => {
+            crate::plugin_api::screenshot_done(req(&args, "id")?, req(&args, "data")?, req(&args, "error")?);
+            Ok(Value::Null)
+        }
         "plugin_view_action" => res(plugins::plugin_view_action(core, req(&args, "plugin")?, req(&args, "row")?, req(&args, "action")?)),
+        "plugin_slot_action" => res(plugins::plugin_slot_action(core, req(&args, "plugin")?, req(&args, "slot")?, req(&args, "action")?, opt(&args, "value")?, opt(&args, "values")?)),
         "plugin_lyrics" => ok(plugins::plugin_lyrics(core, req(&args, "key")?)),
         "plugin_songs_shown" => {
             plugins::plugin_songs_shown(core, req(&args, "tracks")?);

@@ -12,6 +12,7 @@
   import FolderCover from "../components/FolderCover.svelte";
   import SectionTitle from "../components/SectionTitle.svelte";
   import Chip from "../components/Chip.svelte";
+  import PluginSlot from "../components/PluginSlot.svelte";
   import Select from "../settings/Select.svelte";
   import Spin from "../settings/Spin.svelte";
   import ArtistCard from "./lists/ArtistCard.svelte";
@@ -256,6 +257,8 @@
       <div class="trbar"><div class="trfill" class:ind={running.total === 0} style:width={running.total > 0 ? `${runPct}%` : undefined}></div></div>
     </button>
   {/if}
+
+  <PluginSlot place="library" />
 
   {#if app.compact && !folder}
     <div class="chips">

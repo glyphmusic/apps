@@ -42,8 +42,25 @@ export interface PluginLook {
 }
 
 /** The looks in use: extensions' always, a theme's only while it is the theme. */
-export function activeLooks(looks: PluginLook[], theme: string): PluginLook[] {
-  return looks.filter((l) => !l.theme || theme === `plugin:${l.plugin}`);
+export function activeLooks(looks: PluginLook[], theme: string, own: string[] = []): PluginLook[] {
+  return looks.filter((l) => !l.theme || theme === `plugin:${l.plugin}`).map((l) => withoutOwn(l, own));
+}
+
+/** A look without the parts where the user keeps their own setting
+ *  (config.plugins.own, "<plugin>/<part>"; plugins-state overrideParts). */
+function withoutOwn(l: PluginLook, own: string[]): PluginLook {
+  const has = (part: string) => own.includes(`${l.plugin}/${part}`);
+  if (!own.some((k) => k.startsWith(`${l.plugin}/`))) return l;
+  const c: PluginLook = { ...l };
+  if (has("font")) { c.font = ""; c.font_data = null; }
+  if (has("mono")) { c.mono = ""; c.mono_data = null; }
+  if (has("corners")) { c.radius = null; c.radii = {}; }
+  if (has("splash")) c.splash = null;
+  if (has("sidebar_position")) c.sidebar_position = "";
+  if (has("layout")) { c.home = null; c.sidebar = null; c.tabs = null; }
+  if (has("icons")) c.icons = {};
+  if (has("background")) c.css = "";
+  return c;
 }
 
 /** System font stacks; a style sheet can bring its own with @font-face. */

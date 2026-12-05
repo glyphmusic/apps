@@ -148,7 +148,11 @@ impl Host for TauriHost {
         crate::autostart::set(on).map_err(|e| format!("{e:#}"))
     }
 
+    /// The one way the desktop app restarts itself. The UI already shows
+    /// "Glyph is restarting" (`restart.svelte.ts`); the new process inherits
+    /// this mark and shows the same screen until its UI is ready (main.rs).
     fn restart(&self) {
+        std::env::set_var(crate::RESTART_ENV, "1");
         self.app.restart();
     }
 

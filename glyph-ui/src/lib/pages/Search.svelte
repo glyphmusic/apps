@@ -24,6 +24,10 @@
   import ArtistName from "./search/ArtistName.svelte";
   import Skeletons from "./search/Skeletons.svelte";
   import MixRow from "./search/MixRow.svelte";
+  import PluginSlot from "../components/PluginSlot.svelte";
+  import PhoneSearch from "../compact/PhoneSearch.svelte";
+  import { matchPluginItems, partMenu, pluginSearchItems } from "../settings/plugin-parts.svelte";
+  import { pl } from "../settings/plugins-state.svelte";
   import Avatar from "./profile/Avatar.svelte";
   import { backend } from "../api/backend";
   import { filterSearchHistory } from "./search/history-filter";
@@ -68,7 +72,12 @@
   const any = $derived(s.tracks.length > 0 || s.albums.length > 0 || s.artists.length > 0 || s.lyric_hits.length > 0 || mixRows.length > 0 || !!profRow);
   function openProf(p: Profile) { app.openProfilePage(p.handle); }
   const failing = $derived(!offline && (s.errors.length > 0 || !!s.error));
-  const FILTERS: [SearchFilter, string][] = [["all", "search.filter.all"], ["tracks", "search.filter.tracks"], ["albums", "search.filter.albums"], ["artists", "search.filter.artists"]];
+  // "Plugins" only while running plugins add pages or commands (plugin-parts.svelte.ts).
+  const hasPlugins = $derived(pluginSearchItems().length > 0);
+  const FILTERS = $derived<[SearchFilter, string][]>([["all", "search.filter.all"], ["tracks", "search.filter.tracks"], ["albums", "search.filter.albums"], ["artists", "search.filter.artists"], ...(hasPlugins ? [["plugins", "search.filter.plugins"] as [SearchFilter, string]] : [])]);
+  const pluginRows = $derived(filter === "plugins" ? matchPluginItems(query, 100, true) : []);
+  // The last plugin with pages or commands went away: back to All.
+  $effect(() => { if (filter === "plugins" && !hasPlugins && pl.loaded) app.searchFilter = "all"; });
 
   // Matching artists on top (search_artists).
   const artistRows = $derived(filter === "all" ? uniqBy(s.artists, (a) => a.name).slice(0, 3) : []);
@@ -209,6 +218,9 @@
     </div>
   {/if}
 
+  <!-- Phones: plugin pages and commands that match (desktop: the quick search). -->
+  {#if app.compact && filter === "all" && matchPluginItems(query).length}<div><PhoneSearch part="plugins" /></div>{/if}
+
   {#if completions.length}
     {@const q = query.trim().toLowerCase()}
     <div class="sugg-list">
@@ -230,13 +242,30 @@
     </div>
   {/if}
 
-  {#if offline && !any}
+  {#if filter === "plugins"}
+    <!-- Only what plugins add: phones use their own rows, the computer the result rows. -->
+    {#if !pluginRows.length}
+      <EmptyState icon="search" title={t("search.none.title")} sub={query.trim() ? curly(query) : ""} />
+    {:else if app.compact}
+      <div><PhoneSearch part="plugins" /></div>
+    {:else}
+      <div class="list">
+        {#each pluginRows as p (p.plugin + "/" + p.part)}
+          <div class="grow" onclick={p.run} oncontextmenu={(e) => partMenu(e, p.plugin, p.part, p.label)} onkeydown={(e) => e.key === "Enter" && p.run()} role="button" tabindex="-1">
+            <span class="ph"><Icon name={p.icon} size={20} color="rgba(255,255,255,.6)" /></span>
+            <div class="gt"><div class="g1 trunc">{p.label}</div><div class="g2 trunc">{p.sub}</div></div>
+          </div>
+        {/each}
+      </div>
+    {/if}
+  {:else if offline && !any}
     <EmptyState icon="refresh-cw" title={t("offline.title")} sub={t("offline.search")} />
   {:else if s.error && !any}
     <EmptyState icon="refresh-cw" title={t("search.unavailable")} sub={t("search.retry_sources")} />
   {:else if !query.trim() && app.compact}
     <!-- phone: compact.rs search_recent is drawn by the phone layout -->
   {:else if !query.trim()}
+    <PluginSlot place="search" />
     {#if hasAnyHistory}
       <div class="hist">
         <div class="lh"><Icon name="clock" size={15} color="var(--dim)" /><span>{t("search.history")}</span></div>

@@ -3,6 +3,7 @@
   // the new page in; the scroll frame fades out at its edges (fade_edges).
   import { untrack } from "svelte";
   import { fade } from "svelte/transition";
+  import { isRevisit } from "../revisit";
   import { app } from "../state.svelte";
   import { playlistScroll, restoreScrollPosition } from "../state/list-nav.svelte";
   import { listId } from "../api/types";
@@ -66,7 +67,7 @@
 {:else}
   <div class="frame">
     <div class="scroll page-scroll" bind:this={scroller} id={app.compact ? undefined : "main-scroll"} use:fadeEdges={{ top: pageChrome.stickyTop ? 0 : 28, bottom: 52, active: !app.compact }}>
-      {#key key}<div class="pg" in:fade={{ duration: app.compact ? 0 : 200 }}><svelte:boundary onerror={report}><Current />{#snippet failed(e, reset)}{@render broken(e, reset)}{/snippet}</svelte:boundary></div>{/key}
+      {#key key}<div class="pg" class:revisit={isRevisit(key)} in:fade={{ duration: app.compact ? 0 : 200 }}><svelte:boundary onerror={report}><Current />{#snippet failed(e, reset)}{@render broken(e, reset)}{/snippet}</svelte:boundary></div>{/key}
     </div>
     {#if !app.compact}
       <OverlayScrollbar

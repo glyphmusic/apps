@@ -29,7 +29,7 @@ const enc = encodeURIComponent;
 
 const LOCAL_TABS = ["folders", "artists", "albums", "songs"] as const;
 const LIB_FILTERS = ["all", "playlists", "albums", "artists"] as const;
-const SEARCH_FILTERS: SearchFilter[] = ["all", "tracks", "albums", "artists"];
+const SEARCH_FILTERS: SearchFilter[] = ["all", "tracks", "albums", "artists", "plugins"];
 const STATS_RANGES: StatsRange[] = ["month", "last_month", "year", "all"];
 const ADD_TABS = ["suggested", "liked", "recent", "import"] as const;
 

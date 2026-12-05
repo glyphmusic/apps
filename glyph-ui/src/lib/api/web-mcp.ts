@@ -14,6 +14,7 @@ import type { McpSession } from "../settings/types";
 import type { WebStats } from "./web-stats";
 import { load, save } from "./web-store";
 import { ERROR_CATALOG, displayErrorCode, errorDocsUrl, lookupError } from "../errors";
+import { pluginApiSearch } from "../plugin-api-search";
 
 type Area = "playback" | "library" | "stats" | "settings";
 type McpAccess = "none" | "read" | "write";
@@ -132,6 +133,7 @@ const ALL_TOOLS = [
   "docs_read",
   "error_lookup",
   "error_search",
+  "plugin_api_search",
 ];
 
 function effectiveAccess(cfg: Config): { playback: McpAccess; library: McpAccess; stats: McpAccess; settings: McpAccess } {
@@ -145,7 +147,7 @@ function effectiveAccess(cfg: Config): { playback: McpAccess; library: McpAccess
 }
 
 function allowsTool(cfg: Config, name: string): boolean {
-  if (name === "docs_search" || name === "docs_read" || name === "error_lookup" || name === "error_search") return true;
+  if (name === "docs_search" || name === "docs_read" || name === "error_lookup" || name === "error_search" || name === "plugin_api_search") return true;
   const info = toolArea(name);
   if (!info) return false;
   const [area, writes] = info;
@@ -1456,6 +1458,8 @@ export class WebMcpManager {
       case "docs_search":
       case "docs_read":
         return this.forwardDocsTool(name, args);
+      case "plugin_api_search":
+        return pluginApiSearch(args);
       default:
         throw new Error(`Unknown tool: ${name}`);
     }

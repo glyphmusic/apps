@@ -13,6 +13,7 @@
   import ErrorCode from "../components/ErrorCode.svelte";
   import { app } from "../state.svelte";
   import { backend } from "../api/backend";
+  import { restartApp } from "../restart.svelte";
   import { t, tf } from "../i18n.svelte";
   import { errText } from "../settings/util";
   import { ERROR_CODES, extractErrorCode, stripErrorCode } from "../errors";
@@ -62,7 +63,7 @@
     busy = null;
     progress = null;
   }
-  const restart = () => backend().call("update_restart");
+  const restart = () => restartApp("app");
   const openPage = () => backend().call("open_url", { url: page ?? DOWNLOAD_URL });
 
   const line = $derived.by(() => {

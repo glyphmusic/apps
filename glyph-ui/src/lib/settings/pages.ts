@@ -139,10 +139,11 @@ const COMPONENTS: Record<SettingsPage, Component<{ sub?: number }>> = {
 /** A page is shown at all (phones have no autostart/tray or integrations; Web player shows a smaller set). */
 export function pageShown(p: SettingsPage): boolean {
   if (!adv.on && pageAdvanced(p)) return false;
-  // The web player has no equalizer, server, storage, plugins or system settings.
+  // The web player has no equalizer, server, storage or system settings; its
+  // plugins bring looks, themes and texts (web-plugins.ts).
   if (onWeb()) {
     if (p === "integrations") return app.account != null;
-    return p === "overview" || p === "account" || p === "playback" || p === "appearance" || p === "transfer" || p === "status" || p === "about";
+    return p === "overview" || p === "account" || p === "playback" || p === "appearance" || p === "plugins" || p === "transfer" || p === "status" || p === "about";
   }
   // Phones show integrations for the AI assistant settings only.
   if (p === "integrations") return onPhone() || !isMobile();
@@ -201,6 +202,7 @@ export const OPTIONS: [SettingsPage, number, string, string][] = [
   ["appearance", 0, "sp.appearance.startup", "startup start animation splash"],
   ["appearance", 0, "sp.appearance.list_glow", "playlist album mix gradient verlauf farbe color glow oben top header"],
   ["appearance", 0, "sp.appearance.cover_color", "cover color farbe accent akzent glow miniplayer mini player mobile"],
+  ["appearance", 0, "sp.appearance.cover_bg", "cover background hintergrund farbe color lyrics songtext now playing bewegt moving animated"],
   ["appearance", 0, "sp.appearance.mini", "mini player miniplayer card karte bar leiste"],
   ["appearance", 0, "sp.appearance.theme", "theme farbe color colour accent akzent farbschema orange blau blue green grün"],
   ["appearance", 0, "sp.appearance.ascii_fx", "ascii animation reveal einblenden skeleton laden loading shimmer"],

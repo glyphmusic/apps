@@ -8,6 +8,7 @@
   import { onMount } from "svelte";
   import { app } from "../state.svelte";
   import { backend } from "../api/backend";
+  import { restartApp } from "../restart.svelte";
   import { t, tf } from "../i18n.svelte";
   import Button from "../components/Button.svelte";
   import Icon from "../components/Icon.svelte";
@@ -63,7 +64,7 @@
     u.installing = null;
     sync();
   }
-  const restart = () => backend().call("update_restart");
+  const restart = () => restartApp("app");
 
   const status = $derived.by((): [string, string] => {
     if (u.checking) return [t("update.checking"), "rgba(255,255,255,.6)"];

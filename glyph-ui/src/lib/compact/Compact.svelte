@@ -5,6 +5,7 @@
   // and the tab bar at the bottom. Now Playing is a sheet; lyrics, queue,
   // Connect, the profile drawer and settings sit on top.
   import { fade } from "svelte/transition";
+  import { isRevisit } from "../revisit";
   import { onMount, tick, untrack } from "svelte";
   import { app } from "../state.svelte";
   import { listId } from "../api/types";
@@ -383,7 +384,7 @@
 
   <main class="main scroll" id="main-scroll" bind:this={mainEl} onscroll={onScroll}>
     {#key viewKey}
-      <div in:fade={{ duration: 180 }}>
+      <div in:fade={{ duration: 180 }} class:revisit={isRevisit(viewKey)}>
         {#if app.view === "library"}<PhoneLibrary />
         {:else if ownList}<PhoneListView />
         {:else if ownSection}<PhoneSectionView />

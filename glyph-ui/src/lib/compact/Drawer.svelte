@@ -17,6 +17,8 @@
   import { anyLocal, playMode } from "../play-mode.svelte";
   import { phone, drag, sheetIn, sheetOut, shouldClose } from "./cstate.svelte";
   import { pl } from "../settings/plugins-state.svelte";
+  import { isPartHidden, partMenu } from "../settings/plugin-parts.svelte";
+  import { holdMenu } from "../ui.svelte";
   let sx = $state(0);
   $effect(() => admin.onResume(app.account?.handle, app.backendState.kind === "ready"));
   const close = () => (phone.drawerOpen = false);
@@ -26,7 +28,7 @@
   const local = $derived(!onWeb() && anyLocal());
   const localKey = $derived(playMode() === "device" ? "mode.local.title" : "mode.mixed.title");
   function go(f: () => void) { close(); f(); }
-  const rows = $derived([
+  const rows = $derived<{ icon: string; label: string; run: () => void; menu?: (e: MouseEvent) => void }[]>([
     { icon: "sparkles", label: t("taste.title"), run: () => app.navigate("taste") },
     // Statistics only show with Advanced settings on (still counted while off).
     ...(adv.on ? [{ icon: "chart-column", label: t("stats.title"), run: () => app.navigate("stats") }] : []),
@@ -38,8 +40,8 @@
     ]),
     ...(onWeb() && !pwa.installed ? [{ icon: "smartphone", label: t(pwa.ios ? "web.pwa.add_home" : "web.install_app"), run: openInstallSheet }] : []),
     ...(admin.on ? [{ icon: "server", label: t("admin.title"), run: () => { admin.sub = ""; app.navigate("server"); } }] : []),
-    // Pages of running plugins.
-    ...(pl.ui.views ?? []).map((v) => ({ icon: v.icon ?? "puzzle", label: v.title, run: () => app.openPluginPage(v.id) })),
+    // Pages of running plugins; long press: "Hide" (plugin-parts.svelte.ts).
+    ...(pl.ui.views ?? []).filter((v) => !isPartHidden(v.id, "page")).map((v) => ({ icon: v.icon ?? "puzzle", label: v.title, run: () => app.openPluginPage(v.id), menu: (e: MouseEvent) => partMenu(e, v.id, "page", v.title) })),
     { icon: "settings", label: t("nav.settings"), run: () => app.openSettings() },
   ]);
 </script>
@@ -57,7 +59,7 @@
     <span class="rule"></span>
     <div class="body scroll" use:fadeEdges={{ top: 14, bottom: 14 }}>
       {#each rows as r}
-        <button class="mr" onclick={() => go(r.run)}>
+        <button class="mr" onclick={() => go(r.run)} oncontextmenu={r.menu} use:holdMenu={r.menu}>
           <Icon name={r.icon} size={22} color="rgba(255,255,255,.85)" />
           <span class="trunc">{r.label}</span>
         </button>

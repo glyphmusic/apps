@@ -12,26 +12,27 @@
   // Short forms: glyph.ui.toast("Hi") is glyph.call("ui.toast", { text: "Hi" }).
   const FIRST = {
     "app.text": "key", "ui.toast": "text", "ui.search": "query", "ui.open_artist": "name", "ui.open_url": "url",
-    "ui.copy": "text", "ui.status": "text", "ui.get": "id", "ui.set": "id", "ui.update": "id", "ui.page": "rows",
+    "ui.copy": "text", "ui.status": "text", "ui.slot": "id", "ui.navigate": "to", "ui.get": "id", "ui.set": "id", "ui.update": "id", "ui.page": "rows",
     "storage.get": "key", "storage.set": "key", "storage.delete": "key",
     "timer.clear": "id", "net.fetch": "url",
     "player.seek": "seconds", "player.volume": "volume", "player.shuffle": "on", "player.repeat": "mode",
     "player.play_song": "query", "player.play_artist": "name", "player.skip": "rules",
-    "queue.add": "query", "queue.remove": "index",
+    "queue.add": "query", "queue.remove": "index", "queue.play_next": "ref", "player.radio": "ref",
     "search": "query", "library.playlist": "id", "library.play_playlist": "id", "library.create_playlist": "name",
     "library.delete_playlist": "id", "library.dedupe_playlist": "id", "library.sort_playlist": "id",
-    "library.like": "ref", "library.unlike": "ref",
+    "library.like": "ref", "library.unlike": "ref", "library.download": "ref",
     "stats.get": "range", "settings.get": "section", "settings.set": "section",
     "songs.info": "ref", "songs.mark": "ref", "songs.rules": "rules",
   };
-  const SECOND = { "storage.set": "value", "settings.set": "value", "ui.set": "value", "ui.toast": "error", "search": "limit", "library.sort_playlist": "by", "songs.mark": "deco" };
+  const SECOND = { "ui.slot": "html", "storage.set": "value", "settings.set": "value", "ui.set": "value", "ui.toast": "error", "search": "limit", "library.sort_playlist": "by", "songs.mark": "deco" };
   const plain = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
   const args = (fn, a, b) => {
     if (a === undefined) return {};
     if (plain(a) && b === undefined && !(fn in FIRST && FIRST[fn] === "rules")) return a;
     const out = {};
-    // A list of songs: glyph.songs.mark([ref1, ref2], deco).
-    out[Array.isArray(a) && fn.startsWith("songs.") ? "refs" : FIRST[fn] || "value"] = a;
+    // A list of songs: glyph.songs.mark([ref1, ref2], deco), glyph.library.download([ref1, ref2]).
+    const many = Array.isArray(a) && (fn.startsWith("songs.") || fn === "library.download" || fn === "queue.play_next");
+    out[many ? "refs" : FIRST[fn] || "value"] = a;
     if (b !== undefined) {
       if (SECOND[fn]) out[SECOND[fn]] = b;
       else if (plain(b)) Object.assign(out, b);
@@ -79,6 +80,9 @@
     onCommand: byId("command"),
     onSetting: byId("setting"),
     onPage: (f) => on("page", f),
+    // A press in one of the plugin's slots: glyph.onSlot("save", (e) => e.action ...).
+    onSlot: byId("slot"),
+    slot: (id, html) => call("ui.slot", { id: String(id), html: html === undefined || html === null ? null : String(html) }),
     onSongs: (f) => on("songs_shown", f),
     after: (ms, f) => timer(ms, f, false),
     every: (ms, f) => timer(ms, f, true),

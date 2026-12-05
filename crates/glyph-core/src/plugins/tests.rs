@@ -23,6 +23,7 @@ fn theme(id: &str, version: &str) -> Manifest {
         menus: Vec::new(),
         commands: Vec::new(),
         page: None,
+        slots: Vec::new(),
         look: None,
         icon: None,
         bundle: Vec::new(),
@@ -720,4 +721,67 @@ fn plugin_icons_are_checked() {
     assert!(check_plugin_file(&m, "icon.svg", b"<svg xmlns='http://www.w3.org/2000/svg'/>").is_ok());
     assert!(check_plugin_file(&m, "icon.svg", b"<svg><script>alert(1)</script></svg>").is_err());
     assert!(check_plugin_file(&m, "other.svg", b"<svg/>").is_err());
+}
+
+#[test]
+fn glyphmusic_plugins_are_official() {
+    // Only the repo owner counts, any case.
+    assert!(listing(theme("a", "1.0.0"), "glyphmusic/sunset", true).official());
+    assert!(listing(theme("a", "1.0.0"), "GlyphMusic/sunset", false).official());
+    // Other owners and look-alike names are not.
+    assert!(!listing(theme("a", "1.0.0"), "someone/glyphmusic", true).official());
+    assert!(!listing(theme("a", "1.0.0"), "glyphmusic-fake/sunset", true).official());
+    assert!(!listing(theme("a", "1.0.0"), "fake-glyphmusic/sunset", true).official());
+    assert!(!listing(theme("a", "1.0.0"), "glyphmusic", true).official());
+    assert!(!listing(theme("a", "1.0.0"), "glyphmusic/", true).official());
+    // The free-text author never counts.
+    let mut m = theme("a", "1.0.0");
+    m.author = "glyphmusic".into();
+    assert!(!listing(m, "someone/sunset", true).official());
+    // Installed: from the org yes, local never.
+    let origin = |repo: &str| Origin { repo: repo.into(), path: String::new(), rev: "HEAD".into(), checked: true, installed_at: 0 };
+    assert!(origin("glyphmusic/sunset").official());
+    assert!(!origin("glyphmusic-fake/sunset").official());
+    assert!(!Origin::local().official());
+}
+
+#[test]
+fn slots_validate() {
+    let slot = |id: &str, place: &str| -> SlotSpec { serde_json::from_value(serde_json::json!({ "id": id, "place": place })).unwrap() };
+    let mut m = extension("saver");
+    m.slots = vec![slot("save", "player"), slot("tips", "home.top")];
+    assert_eq!(m.validate("0.7.0"), Ok(()));
+    // Unknown fields of a slot are refused, unknown places come from a newer Glyph.
+    assert!(serde_json::from_value::<SlotSpec>(serde_json::json!({ "id": "a", "place": "player", "script": "x" })).is_err());
+    let mut bad = m.clone();
+    bad.slots.push(slot("later", "lyrics.top"));
+    assert_eq!(bad.validate("0.7.0"), Err(Invalid::NeedsNewerApp));
+    // Ids and places only once, a valid id, at most MAX_SLOTS.
+    for slots in [
+        vec![slot("save", "player"), slot("save", "sidebar")],
+        vec![slot("a", "player"), slot("b", "player")],
+        vec![slot("Bad Id", "player")],
+        vec![slot("own", "page")],
+    ] {
+        let mut bad = m.clone();
+        bad.slots = slots;
+        assert!(matches!(bad.validate("0.7.0"), Err(Invalid::Bad(_))), "{:?}", bad.slots);
+    }
+    let mut bad = m.clone();
+    bad.slots = SLOT_PLACES.iter().take(MAX_SLOTS).enumerate().map(|(i, p)| slot(&format!("s{i}"), p)).collect();
+    bad.page = Some(PageSpec { title: Text::Plain("Mine".into()), topbar: false, icon: String::new() });
+    assert_eq!(bad.validate("0.7.0"), Ok(()));
+    bad.slots.push(slot("one-more", SLOT_PLACES[MAX_SLOTS]));
+    assert!(matches!(bad.validate("0.7.0"), Err(Invalid::Bad(_))));
+    // Slots need code; themes and bundles have none.
+    let mut bad = m.clone();
+    bad.main = None;
+    bad.settings.clear();
+    bad.menus.clear();
+    bad.permissions.clear();
+    bad.network.clear();
+    assert!(matches!(bad.validate("0.7.0"), Err(Invalid::Bad(_))));
+    let mut t = theme("sunset", "1.0.0");
+    t.slots = vec![slot("x", "player")];
+    assert!(matches!(t.validate("0.7.0"), Err(Invalid::Bad(_))));
 }

@@ -169,12 +169,15 @@ impl Lyrics {
         self.provider == "Apple Music"
     }
 
-    /// Which lyrics win: synced Apple Music first, then any word-synced,
-    /// then line-synced, then plain text.
+    /// Which lyrics win: word-synced Apple Music first, then any other
+    /// word-synced, then line-synced Apple Music, then line-synced, then
+    /// plain text. Word timing beats the source.
     pub fn tier(&self) -> u8 {
-        if self.is_apple() && self.is_synced() {
-            3
+        if self.is_apple() && self.has_word_sync() {
+            4
         } else if self.has_word_sync() {
+            3
+        } else if self.is_apple() && self.is_synced() {
             2
         } else if self.is_synced() {
             1
@@ -544,12 +547,24 @@ mod tests {
     }
 
     #[test]
-    fn apple_ranks_first() {
+    fn word_sync_ranks_first_then_apple() {
         let mut apple = lyrics("[00:01.00] a\n[00:02.00] b");
         apple.provider = "Apple Music".into();
         apple.match_score = 0.6;
+        let line = lyrics("[00:01.00] a\n[00:02.00] b");
         let word = lyrics("[00:01.00] <00:01.00>a\n[00:02.00] <00:02.00>b");
-        let mut v = vec![word, apple];
+        let mut apple_word = word.clone();
+        apple_word.provider = "Apple Music".into();
+        apple_word.match_score = 0.6;
+        // Word timing beats a line-only Apple Music version.
+        let mut v = vec![apple.clone(), word.clone()];
+        v.sort_by(Lyrics::better_first);
+        assert!(v[0].has_word_sync() && !v[0].is_apple());
+        // Among word-synced, and among line-synced, Apple Music wins.
+        let mut v = vec![word, apple_word];
+        v.sort_by(Lyrics::better_first);
+        assert!(v[0].is_apple());
+        let mut v = vec![line, apple];
         v.sort_by(Lyrics::better_first);
         assert!(v[0].is_apple());
     }

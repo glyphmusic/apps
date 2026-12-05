@@ -105,6 +105,8 @@ struct Rt {
     decos_dirty: bool,
     /// What plugins show beside their title bar button (`ui.status`).
     status: HashMap<String, Value>,
+    /// HTML in plugin slots (`ui.slot`), by plugin and slot id.
+    slots: HashMap<(String, String), String>,
 }
 
 /// One plugin's song decorations, checked (see `plugins::decor`).
@@ -275,6 +277,7 @@ pub fn setup(core: &Arc<Core>) {
             shown: Vec::new(),
             decos_dirty: false,
             status: HashMap::new(),
+            slots: HashMap::new(),
         }),
         tx,
         rx,
@@ -519,7 +522,7 @@ fn listing_json(core: &Core, l: &Listing, installable: &str) -> Value {
     json!({
         "id": m.id, "name": m.name, "author": m.author, "description": m.description, "version": m.version,
         "license": m.license, "min_app": m.min_app, "max_app": m.max_app, "changes": m.changes, "kind": m.kind,
-        "repo": l.repo, "path": l.path, "rev": l.rev, "checked": l.checked,
+        "repo": l.repo, "path": l.path, "rev": l.rev, "checked": l.checked, "official": l.official(),
         "stars": l.stars, "updated": l.updated,
         "installable": installable, "code": !m.data_only(),
         "permissions": permission_list(m), "theme": theme_json(m),
@@ -528,6 +531,7 @@ fn listing_json(core: &Core, l: &Listing, installable: &str) -> Value {
         "commands": m.commands.iter().map(|c| c.label.get(lang).to_string()).collect::<Vec<_>>(),
         "page": m.page.as_ref().map(|p| p.title.get(lang).to_string()),
         "topbar": m.page.as_ref().is_some_and(|p| p.topbar),
+        "slots": m.slots.iter().map(|s| json!({ "place": s.place, "title": s.title.get(lang) })).collect::<Vec<_>>(),
         "script": m.main.as_deref().is_some_and(plugins::is_script),
         "strings": m.strings.values().map(|s| s.len()).max().unwrap_or(0),
         "hide": m.hide, "setup": setup, "look": look_json(m, raw_base(&l.repo, &l.rev, &l.path).as_deref()),
@@ -555,6 +559,7 @@ fn bundle_json(m: &plugins::Manifest) -> Value {
             "found": l.is_some(), "installed": have.contains(&b.id),
             "installable": l.map(installable_of),
             "code": l.is_some_and(|l| !l.manifest.data_only()), "checked": l.is_some_and(|l| l.checked),
+            "official": l.is_some_and(|l| l.official()),
             "permissions": l.map(|l| permission_list(&l.manifest)).unwrap_or_default(),
         })
     }).collect();
@@ -736,6 +741,8 @@ fn installed_base(core: &Core, rt: &Rt, p: &Installed) -> Value {
         o.insert("icon".into(), json!(icon));
     }
     o.insert("local".into(), json!(p.origin.is_local()));
+    // Made by Glyph: from the org on GitHub, never a local plugin.
+    o.insert("official".into(), json!(p.origin.official()));
     o.insert("installed_at".into(), json!(p.origin.installed_at));
     v
 }
@@ -751,7 +758,7 @@ fn installed_json(core: &Core, rt: &Rt, dis: &[String], local_only: &[String], s
         .map(|p| {
             let m = &p.manifest;
             let mut v = installed_base(core, rt, p);
-            let has_page = m.main.is_some() && !dis.contains(&m.id) && (p.origin.checked || p.origin.is_local()) && m.sections_on("own").next().is_some();
+            let has_page = m.main.is_some() && !dis.contains(&m.id) && (p.origin.checked || p.origin.is_local()) && m.has_own_page();
             let is_local_only = local_only.contains(&m.id);
             let o = v.as_object_mut().expect("object");
             o.insert("enabled".into(), json!(!dis.contains(&m.id)));
@@ -817,7 +824,7 @@ fn ui_json(rt: &Rt, dis: &[String], lang: &str) -> Value {
     }
     let pages: Vec<Value> = enabled
         .iter()
-        .filter(|p| p.manifest.main.is_some() && (p.origin.checked || p.origin.is_local()) && p.manifest.sections_on("own").next().is_some())
+        .filter(|p| p.manifest.main.is_some() && (p.origin.checked || p.origin.is_local()) && p.manifest.has_own_page())
         .map(|p| json!({ "id": p.manifest.id, "name": p.manifest.name }))
         .collect();
     // Rows of plugins whose code runs.
@@ -852,7 +859,7 @@ fn ui_json(rt: &Rt, dis: &[String], lang: &str) -> Value {
     let icons: Map<String, Value> = enabled.iter().filter_map(|p| Some((p.manifest.id.clone(), Value::String(p.icon_data_url()?)))).collect();
     json!({
         "hidden": plugins::hidden_rows(&manifests), "sections": sections, "pages": pages, "strings": strings, "looks": looks,
-        "menus": extras["menus"], "commands": extras["commands"], "views": extras["views"],
+        "menus": extras["menus"], "commands": extras["commands"], "views": extras["views"], "slots": extras["slots"],
         "songs": songs_json(rt, dis), "icons": icons,
         // A running plugin hears which songs show (the UI reports them only then).
         "songs_listen": running_with(rt, dis).any(|p| p.manifest.grants("songs")),
@@ -1964,7 +1971,12 @@ fn other_call(core: &Arc<Core>, st: &Arc<PluginState>, p: &Installed, func: &str
             "plugin": { "id": id, "version": p.manifest.version },
         })),
         "app.text" => match args["key"].as_str().filter(|k| !k.is_empty() && k.len() <= 100) {
-            Some(k) => ok(Value::String(crate::i18n::tr(core, k))),
+            // The plugin's own texts first (its language, else English), then Glyph's.
+            Some(k) => {
+                let lang = core.st().config.resolved_language().to_string();
+                let own = |l: &str| p.manifest.strings.get(l).and_then(|t| t.get(k)).cloned();
+                ok(Value::String(own(&lang).or_else(|| own("en")).unwrap_or_else(|| crate::i18n::tr_in(&lang, k))))
+            }
             None => err("app.text needs a key"),
         },
         "ui.toast" => {
@@ -2214,20 +2226,116 @@ fn other_call(core: &Arc<Core>, st: &Arc<PluginState>, p: &Installed, func: &str
         },
         "library.move_in_playlist" | "library.sort_playlist" | "library.dedupe_playlist" | "library.remove_from_playlist" => playlist_tool(core, func, args),
         "ui.open" => {
-            if !disabled(core).contains(id) && p.manifest.sections_on("own").next().is_some() {
+            if !disabled(core).contains(id) && p.manifest.has_own_page() {
                 ui_event(core, json!({ "kind": "page", "id": id }));
                 ok(Value::Null)
             } else {
                 err("the plugin has no settings page")
             }
         }
-        "ui.search" => match args["query"].as_str().map(str::trim).filter(|q| !q.is_empty() && q.len() <= 200) {
-            Some(q) => {
-                ui_event(core, json!({ "kind": "search", "query": q }));
-                ok(Value::Null)
+        "ui.search" => {
+            let filter = args["filter"].as_str().unwrap_or("all");
+            if !matches!(filter, "all" | "tracks" | "albums" | "artists") {
+                return err("ui.search: filter must be all, tracks, albums or artists");
             }
-            None => err("ui.search needs a query"),
+            // run: false only fills the search field (and picks the filter).
+            let run = args["run"].as_bool().unwrap_or(true);
+            match args["query"].as_str().map(str::trim).filter(|q| !q.is_empty() && q.len() <= 200) {
+                Some(q) => {
+                    ui_event(core, json!({ "kind": "search", "query": q, "filter": filter, "run": run }));
+                    ok(Value::Null)
+                }
+                None => err("ui.search needs a query"),
+            }
+        }
+        "ui.slot" => {
+            let Some(slot) = args["id"].as_str().and_then(|s| p.manifest.slots.iter().find(|x| x.id == s)) else {
+                return err("ui.slot needs the id of one of the plugin's \"slots\" in glyph-plugin.json");
+            };
+            let html = match args.get("html") {
+                None | Some(Value::Null) => None,
+                Some(Value::String(h)) if h.trim().is_empty() => None,
+                Some(Value::String(h)) => match plugins::check_slot_html(h) {
+                    Ok(()) => Some(h.clone()),
+                    Err(e) => return err(format!("ui.slot: {e}")),
+                },
+                Some(_) => return err("ui.slot: html must be a text (or null to empty the slot)"),
+            };
+            {
+                let key = (id.clone(), slot.id.clone());
+                let mut rt = st.lock();
+                match &html {
+                    Some(h) => rt.slots.insert(key, h.clone()),
+                    None => rt.slots.remove(&key),
+                };
+            }
+            core.emit("plugin_slot", json!({ "plugin": id, "id": slot.id, "html": html }));
+            ok(Value::Null)
+        }
+        "ui.navigate" => {
+            let to = args["to"].as_str().unwrap_or("");
+            if !NAV_PAGES.contains(&to) {
+                return err(format!("ui.navigate: to must be one of {}", NAV_PAGES.join(", ")));
+            }
+            if to == "playlist" {
+                let pid = args["id"].as_str().unwrap_or("");
+                if core.st().library.playlist(pid).is_none() {
+                    return err("ui.navigate: no own playlist with this id");
+                }
+                ui_event(core, json!({ "kind": "navigate", "to": to, "id": pid }));
+            } else {
+                ui_event(core, json!({ "kind": "navigate", "to": to }));
+            }
+            ok(Value::Null)
+        }
+        "queue.play_next" => match tracks_of(core, st, args, 100) {
+            Ok(tracks) => {
+                let n = tracks.len();
+                core.queue_add(tracks, true);
+                ok(json!({ "added": n }))
+            }
+            Err(e) => err(format!("queue.play_next: {e}")),
         },
+        "player.radio" => {
+            if let Some(a) = args["artist"].as_str().map(str::trim).filter(|a| !a.is_empty() && a.len() <= 200) {
+                crate::discover::artist_radio(core, a.to_string(), None);
+            } else if let Some(pid) = args["playlist"].as_str() {
+                if core.st().library.playlist(pid).is_none() {
+                    return err("player.radio: no own playlist with this id");
+                }
+                crate::discover::start_list_radio(core, &glyph_core::ListKey::Playlist { id: pid.to_string() });
+            } else {
+                match tracks_of(core, st, args, 1) {
+                    Ok(t) => {
+                        let t = t.into_iter().next().expect("one song");
+                        let title = t.title.clone();
+                        crate::discover::song_radio(core, t, title);
+                    }
+                    Err(e) => return err(format!("player.radio: {e}")),
+                }
+            }
+            ok(Value::Null)
+        }
+        "library.download" => {
+            let tracks = if let Some(pid) = args["playlist"].as_str() {
+                match core.st().library.playlist(pid) {
+                    Some(pl) => pl.tracks.clone(),
+                    None => return err("library.download: no own playlist with this id"),
+                }
+            } else {
+                match tracks_of(core, st, args, 500) {
+                    Ok(t) => t,
+                    Err(e) => return err(format!("library.download: {e}")),
+                }
+            };
+            let b = core.backend();
+            let todo: Vec<_> = tracks.into_iter().filter(|t| !b.as_ref().is_some_and(|b| b.is_downloaded(t))).collect();
+            let n = todo.len();
+            if n > 0 {
+                crate::storage::download_tracks(core, todo, false);
+            }
+            ok(json!({ "started": n }))
+        }
         "ui.open_artist" => match args["name"].as_str().map(str::trim).filter(|n| !n.is_empty() && n.len() <= 200) {
             Some(n) => {
                 ui_event(core, json!({ "kind": "artist", "name": n }));
@@ -2410,6 +2518,7 @@ fn extras_json(rt: &Rt, dis: &[String], lang: &str) -> Value {
     let mut menus = Vec::new();
     let mut commands = Vec::new();
     let mut views = Vec::new();
+    let mut slots = Vec::new();
     for p in running_with(rt, dis) {
         let m = &p.manifest;
         for e in &m.menus {
@@ -2428,8 +2537,15 @@ fn extras_json(rt: &Rt, dis: &[String], lang: &str) -> Value {
                 "status": rt.status.get(&m.id),
             }));
         }
+        for s in &m.slots {
+            slots.push(json!({
+                "plugin": m.id, "plugin_name": m.name, "id": s.id, "place": s.place,
+                "title": s.title.get(lang), "max_height": plugins::slot_max_height(&s.place),
+                "html": rt.slots.get(&(m.id.clone(), s.id.clone())),
+            }));
+        }
     }
-    json!({ "menus": menus, "commands": commands, "views": views })
+    json!({ "menus": menus, "commands": commands, "views": views, "slots": slots })
 }
 
 fn running_plugin(st: &PluginState, plugin: &str) -> Option<Installed> {
@@ -2484,6 +2600,64 @@ pub fn plugin_view(core: C<'_>, plugin: String) -> Res<Value> {
         "view": rt.views.get(&plugin).cloned().unwrap_or(Value::Null),
     }))
 }
+
+/// A press in a plugin's slot (an element with `data-action`, see
+/// `plugins::slots`): the plugin gets a `slot` event with the action, the
+/// pressed element's `data-value` and the values of the slot's named fields.
+pub fn plugin_slot_action(core: C<'_>, plugin: String, slot: String, action: String, value: Option<String>, values: Option<Value>) -> Res {
+    let st = need_plugins(core)?;
+    let p = running_plugin(&st, &plugin).ok_or("the plugin is not running")?;
+    if !p.manifest.slots.iter().any(|s| s.id == slot) {
+        return Err("no such slot".into());
+    }
+    let action = clip(&json!(action), 40);
+    if action.is_empty() {
+        return Err("the press has no action".into());
+    }
+    send(&st.lock(), &plugin, json!({
+        "type": "slot", "id": slot, "action": action,
+        "value": clip(&json!(value.unwrap_or_default()), 500),
+        "values": slot_values(values.as_ref()),
+    }));
+    Ok(())
+}
+
+/// The named fields of a slot as the plugin gets them: up to 50, names of
+/// 40 characters, texts of 500, or true/false.
+fn slot_values(v: Option<&Value>) -> Value {
+    let Some(o) = v.and_then(Value::as_object) else { return json!({}) };
+    let out: Map<String, Value> = o
+        .iter()
+        .filter(|(k, _)| !k.is_empty() && k.chars().count() <= 40)
+        .filter_map(|(k, v)| match v {
+            Value::Bool(b) => Some((k.clone(), Value::Bool(*b))),
+            Value::String(_) | Value::Number(_) => Some((k.clone(), Value::String(clip(&json!(v.as_str().map(str::to_string).unwrap_or_else(|| v.to_string())), 500)))),
+            _ => None,
+        })
+        .take(50)
+        .collect();
+    Value::Object(out)
+}
+
+/// The songs a call names (`ref` or `refs`, songs plugins saw), or the
+/// playing song when it names none.
+fn tracks_of(core: &Core, st: &PluginState, args: &Value, max: usize) -> Result<Vec<glyph_protocol::Track>, String> {
+    let cur = core.st().current.clone();
+    if args.get("ref").is_none() && args.get("refs").is_none() {
+        return cur.map(|t| vec![t]).ok_or_else(|| "no song is playing (or give a \"ref\")".into());
+    }
+    let refs = refs_of(args, max)?;
+    let rt = st.lock();
+    refs.iter()
+        .map(|r| {
+            rt.seen.get(r).cloned().or_else(|| cur.clone().filter(|c| glyph_core::dedupe::track_key(c) == *r))
+                .ok_or_else(|| format!("unknown song {r} (use a ref from player.state, songs or events)"))
+        })
+        .collect()
+}
+
+/// Pages `ui.navigate` can open.
+const NAV_PAGES: &[&str] = &["home", "search", "library", "now_playing", "queue", "lyrics", "stats", "releases", "liked", "recent", "downloads", "playlist"];
 
 /// A button on a plugin page was pressed (`row`: the row's id).
 pub fn plugin_view_action(core: C<'_>, plugin: String, row: String, action: String) -> Res {

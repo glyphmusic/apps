@@ -11,6 +11,7 @@
   import BackPill from "./lists/BackPill.svelte";
   import RowBase from "../settings/RowBase.svelte";
   import RiskNote from "../settings/RiskNote.svelte";
+  import PluginSlot from "../components/PluginSlot.svelte";
   import { app } from "../state.svelte";
   import { t, tf } from "../i18n.svelte";
   import { openPluginView, pageAction, views } from "../settings/plugin-extras.svelte";
@@ -30,6 +31,7 @@
   <BackPill />
   <SectionTitle heading {title} />
   {#if page?.view?.text}<p class="tx">{page.view.text}</p>{/if}
+  <PluginSlot place="page" plugin={id} />
   {#if page === undefined}
     <EmptyState icon="puzzle" title={t("plugins.view.loading")} />
   {:else if page === null}

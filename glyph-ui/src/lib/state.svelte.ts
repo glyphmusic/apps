@@ -55,7 +55,7 @@ export type View =
 export type SettingsPage =
   | "overview" | "playback" | "audio" | "appearance" | "server" | "account" | "storage" | "transfer" | "migrate" | "integrations" | "plugins" | "status" | "about" | "system" | "notifications";
 
-export type SearchFilter = "all" | "tracks" | "albums" | "artists";
+export type SearchFilter = "all" | "tracks" | "albums" | "artists" | "plugins";
 
 export type ControlMenu = "sleep" | "sort" | "mini" | "repeat" | "shuffle" | "back" | "forward" | "volume" | "account" | "create" | "download";
 
@@ -92,6 +92,8 @@ export interface CtxMenu {
   nowPlaying?: boolean;
   /** Several picked songs (select mode on phones): opens right on "Add to playlist". */
   tracks?: Track[] | null;
+  /** A part a plugin added (sidebar entry, title bar button, search row): "Hide" (plugin-parts.svelte.ts). */
+  pluginPart?: { plugin: string; part: string; label: string } | null;
 }
 
 /** app.rs Toast: "Title · Sub" (sub shown in caps), check or info icon, optional undo. */

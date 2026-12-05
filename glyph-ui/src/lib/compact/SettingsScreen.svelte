@@ -18,7 +18,7 @@
   import { GROUPS, PAGE_WORDS, pageComponent, pageInfo, pageShown, subtabIcon, subtabs } from "../settings/pages";
   import { crumb, findOptions, hiddenHits } from "../settings/search";
   import { flashOption } from "../settings/settings.svelte";
-  import { closeDetail } from "../settings/plugins-state.svelte";
+  import { closeDetail, pl } from "../settings/plugins-state.svelte";
   import { onDestroy, tick } from "svelte";
 
   const order = $derived<SettingsPage[]>((onWeb() ? [
@@ -48,6 +48,8 @@
   function open(p: SettingsPage) { rememberList(); if (p !== app.settingsPage) { phone.settingsSub = 0; closeDetail(); } app.settingsPage = p; phone.settingsInPage = true; }
   // A chip tap leaves a plugin's detail view, like a tab click on the computer.
   function pickSub(i: number) { closeDetail(); phone.settingsSub = i; pageEl?.scrollTo(0, 0); }
+  // A plugin's full "What it does" list opens and closes at the top.
+  $effect(() => { void pl.doesAll; pageEl?.scrollTo(0, 0); });
   // Opened for one page (a tapped notification): straight into it.
   $effect(() => { const d = app.settingsDirect; if (d) { app.settingsDirect = null; open(d); } });
   // Search: a round button top right that grows into a bar over the title.

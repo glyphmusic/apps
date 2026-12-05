@@ -1322,9 +1322,20 @@ pub fn plugin_view(core: C<'_>, plugin: String) -> Res<Value> {
     plugins::plugin_view(&core, plugin)
 }
 
+/// The UI's picture for an assistant's `screenshot` (glyph_app::plugin_api).
+#[tauri::command(rename_all = "snake_case")]
+pub fn mcp_screenshot_done(id: u64, data: Option<String>, error: Option<String>) {
+    glyph_app::plugin_api::screenshot_done(id, data, error)
+}
+
 #[tauri::command(rename_all = "snake_case")]
 pub fn plugin_songs_shown(core: C<'_>, tracks: Vec<glyph_protocol::Track>) {
     plugins::plugin_songs_shown(&core, tracks)
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub fn plugin_slot_action(core: C<'_>, plugin: String, slot: String, action: String, value: Option<String>, values: Option<Value>) -> Res {
+    plugins::plugin_slot_action(&core, plugin, slot, action, value, values)
 }
 
 #[tauri::command(rename_all = "snake_case")]

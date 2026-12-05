@@ -47,6 +47,8 @@ pub const TOPIC: &str = "glyph-plugin";
 pub const MANIFEST_FILE: &str = "glyph-plugin.json";
 /// Checked plugins (built by CI in `glyphmusic/plugins`).
 pub const INDEX_URL: &str = "https://raw.githubusercontent.com/glyphmusic/plugins/main/index.json";
+/// Everything plugins can use or change, for assistants (scripts/build-reference.mjs there).
+pub const REFERENCE_URL: &str = "https://raw.githubusercontent.com/glyphmusic/plugins/main/reference.json";
 /// Where authors read how to publish a plugin.
 pub const GUIDE_URL: &str = "https://github.com/glyphmusic/plugins#readme";
 /// The catalog on the website (each plugin at `/plugins/<id>`).
@@ -89,10 +91,12 @@ pub mod decor;
 mod installed;
 mod manifest;
 mod own;
+pub mod slots;
 #[cfg(test)]
 mod tests;
 
 pub use catalog::*;
 pub use installed::*;
 pub use manifest::*;
+pub use slots::{check_slot_html, slot_max_height, SlotSpec, MAX_SLOTS, MAX_SLOT_HTML, SLOT_PLACES};
 pub use own::*;

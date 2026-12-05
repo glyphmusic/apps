@@ -111,7 +111,7 @@
 import type { DemoCtx, DemoHandler } from "../demo";
 import type {
   AccountDevice, AccountStatus, MigrateCollection, MigrateOverview, MigrateProgress, MigrateResume, PluginCatalog, PluginInstalled, PluginListing, PluginVersion,
-  PluginSection, PluginUiState, PrivacyReport, ProfileSettingsData, StorageStats, YtDlpStatus,
+  PluginSection, PluginUiState, PluginView, PrivacyReport, ProfileSettingsData, StorageStats, YtDlpStatus,
 } from "../../settings/types";
 
 const lag = (ms = 250) => new Promise((r) => setTimeout(r, ms));
@@ -181,7 +181,10 @@ function asInstalled(l: PluginListing, extra: Partial<PluginInstalled> = {}): Pl
   const cat = findL(l.id);
   return { ...l, local: false, enabled: true, has_page: l.sections.length > 0, missing_credentials: false, stopped: null, log: [], update: cat && newer(cat.version, l.version) ? cat : null, ...extra };
 }
-st.plugins = [asInstalled(L({ id: "lyrics-tidy", name: "Lyrics Tidy", version: "1.1.0", stars: 64, strings: 4, sections: ["Lyrics (own page)"] }), { installed_at: 1793000000, latest: "1.2.0" })];
+st.plugins = [
+  asInstalled(L({ id: "lyrics-tidy", name: "Lyrics Tidy", version: "1.1.0", stars: 64, strings: 4, sections: ["Lyrics (own page)"] }), { installed_at: 1793000000, latest: "1.2.0" }),
+  asInstalled(L({ id: "sidebar-demo", name: "Sidebar Demo", description: "A sample plugin with its own sidebar page.", code: true, permissions: ["playback"], page: "Demo Page" }), { installed_at: 1793000000 }),
+];
 st.unfit = [asInstalled(L({ id: "classic-bar", name: "Classic Bar", version: "1.0.0", max_app: "0.12", installable: "needs_older_app", description: "The old sidebar look.", stars: 5, strings: 2 }), { enabled: false, installed_at: 1780000000 })];
 
 function pluginUi(): PluginUiState {
@@ -210,7 +213,8 @@ function pluginUi(): PluginUiState {
   }
   // Looks: font and corners of the demo plugins (sorted by name, like the app).
   const looks = active.filter((p) => p.look).sort((a, b) => a.name.localeCompare(b.name)).map((p) => ({ plugin: p.id, font: p.look!.font, radius: p.look!.radius, css: "" }));
-  return { hidden: [], sections, pages, strings: {}, looks };
+  const views = active.filter((p) => p.id === "sidebar-demo" && p.page).map((p) => ({ id: p.id, title: p.page!, icon: "puzzle", topbar: false }));
+  return { hidden: [], sections, pages, strings: {}, looks, views };
 }
 
 // ---- migrate -----------------------------------------------------------------
@@ -425,6 +429,15 @@ export const handlers: Record<string, DemoHandler> = {
   migrate_cancel: () => { if (st.run) st.run.cancelled = true; },
 
   plugins_state: () => ({ installed: st.plugins, unfit: st.unfit, ui: pluginUi(), can_pin_icon: true }),
+  plugin_view: (_, a) => a.plugin === "sidebar-demo" ? {
+    plugin: "sidebar-demo", name: "Sidebar Demo", title: "Demo Page",
+    view: {
+      title: "Demo Page",
+      text: "This sample plugin has its own page in the sidebar.",
+      empty: "",
+      rows: [{ id: "status", title: "Plugin status", subtitle: "Installed in the local test server", value: "Active", actions: [] }],
+    } satisfies PluginView,
+  } : null,
   plugin_pin_icon: () => {},
   plugins_catalog: async (_, a) => { await lag(a.force ? 700 : 300); return CATALOG; },
   plugin_install: async (_, a) => {

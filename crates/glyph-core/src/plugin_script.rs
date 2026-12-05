@@ -220,6 +220,30 @@ mod tests {
     }
 
     #[test]
+    fn slot_presses_reach_the_script_and_it_answers() {
+        let (tx, calls, h, _logs) = start(r#"
+            glyph.onSlot("save", (e) => {
+                glyph.slot("save", "<b>" + e.action + "</b>");
+                glyph.queue.play_next(["a|b", "c|d"]);
+                glyph.ui.navigate("playlist", { id: "p1" });
+            });
+        "#);
+        tx.send(Msg::Event(json!({ "type": "slot", "id": "other", "action": "x" }))).unwrap();
+        tx.send(Msg::Event(json!({ "type": "slot", "id": "save", "action": "save", "value": "", "values": {} }))).unwrap();
+        let c = calls.recv_timeout(Duration::from_secs(5)).unwrap();
+        assert_eq!((c.func.as_str(), c.args["id"].as_str(), c.args["html"].as_str()), ("ui.slot", Some("save"), Some("<b>save</b>")));
+        let _ = c.reply.send(json!({ "ok": null }));
+        let c = calls.recv_timeout(Duration::from_secs(5)).unwrap();
+        assert_eq!((c.func.as_str(), c.args["refs"].as_array().map(Vec::len)), ("queue.play_next", Some(2)));
+        let _ = c.reply.send(json!({ "ok": { "added": 2 } }));
+        let c = calls.recv_timeout(Duration::from_secs(5)).unwrap();
+        assert_eq!((c.func.as_str(), c.args["to"].as_str(), c.args["id"].as_str()), ("ui.navigate", Some("playlist"), Some("p1")));
+        let _ = c.reply.send(json!({ "ok": null }));
+        tx.send(Msg::Stop).unwrap();
+        h.join().unwrap().unwrap();
+    }
+
+    #[test]
     fn storage_and_permissions_work_like_wasm() {
         let (tx, _calls, h, logs) = start(r#"
             glyph.storage.set("n", 41);

@@ -8,17 +8,20 @@
 const MARK = "glyph.reset";
 const KNOWN_DBS = ["glyph-web", "glyph-backgrounds"];
 
-/** Marks the browser for a wipe and reloads the page. */
-export function askReset() {
+/** Marks the browser for a wipe; the caller reloads (restart.svelte.ts `restartApp`). */
+export function markReset() {
   try { localStorage.setItem(MARK, "1"); } catch { /* blocked storage: nothing to wipe */ }
-  location.reload();
 }
 
 /** Wipes the browser's Glyph data when askReset left the mark. */
 export async function wipeIfAsked() {
   try { if (localStorage.getItem(MARK) !== "1") return; } catch { return; }
+  // Keep the "Glyph is restarting" mark (restart.svelte.ts): the screen stays up until the app is ready.
+  let restarting: string | null = null;
+  try { restarting = sessionStorage.getItem("glyph.restarting"); } catch { /* ignore */ }
   try { localStorage.clear(); } catch { /* ignore */ }
   try { sessionStorage.clear(); } catch { /* ignore */ }
+  try { if (restarting) sessionStorage.setItem("glyph.restarting", restarting); } catch { /* ignore */ }
   const jobs: Promise<unknown>[] = [];
   try {
     let names = KNOWN_DBS;

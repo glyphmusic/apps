@@ -4,11 +4,13 @@
   // text 12.5 / 18, white 50 %, pt 12.
   import Icon from "../components/Icon.svelte";
   import { t } from "../i18n.svelte";
+  // Glyph's own plugins (glyphmusic org) get a note saying so instead.
+  let { official = false }: { official?: boolean } = $props();
 </script>
 
 <div class="rn">
   <span class="i"><Icon name="info" size={14} color="rgba(255,255,255,.45)" /></span>
-  <div class="tx">{t("plugins.risk_note")}</div>
+  <div class="tx">{official ? t("plugins.risk_note.official") : t("plugins.risk_note")}</div>
 </div>
 
 <style>

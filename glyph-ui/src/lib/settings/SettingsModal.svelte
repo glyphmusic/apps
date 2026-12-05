@@ -73,7 +73,8 @@
     if (tab || detailName) out.push({ label: info.name, onclick: () => setTab(page, 0) });
     else out.push({ label: info.name });
     if (tab) out.push(detailName ? { label: t(tab), onclick: closeDetail } : { label: t(tab) });
-    if (detailName) out.push({ label: detailName });
+    if (detailName && pl.doesAll) out.push({ label: detailName, onclick: () => (pl.doesAll = false) }, { label: t("plugins.does") });
+    else if (detailName) out.push({ label: detailName });
     return out;
   });
   const pageSub = $derived(
@@ -90,7 +91,7 @@
   const C = $derived(pageComponent(page));
   let scroller: HTMLDivElement | undefined = $state();
   let closing = $state(false);
-  $effect(() => { void page; void sui.sub; void detailName; void mg.step; if (scroller) scroller.scrollTop = 0; });
+  $effect(() => { void page; void sui.sub; void detailName; void pl.doesAll; void mg.step; if (scroller) scroller.scrollTop = 0; });
   const close = () => (app.settingsOpen = false);
 
   // Dim the background without backdrop-filter: App.svelte blurs .root and

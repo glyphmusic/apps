@@ -2,6 +2,8 @@
   // compact.rs search_bar + search_recent: idle, the "Search" header with the
   // full-width field under it; while typing a back arrow + the field. Without
   // a query: recent searches (or recently played), 64 px rows, 52 px art.
+  // "plugins": pages and commands of running plugins matching the query, in
+  // the same rows (the desktop shows them in the quick search); long press: Hide.
   import Icon from "../components/Icon.svelte";
   import Cover from "../components/Cover.svelte";
   import ArtistAvatar from "../components/ArtistAvatar.svelte";
@@ -12,7 +14,10 @@
   import { phone } from "./cstate.svelte";
   import { t } from "../i18n.svelte";
   import type { SearchItem } from "../api/types";
-  let { part, bg = 0 }: { part: "bar" | "recent"; bg?: number } = $props();
+  import { matchPluginItems, partMenu } from "../settings/plugin-parts.svelte";
+  let { part, bg = 0 }: { part: "bar" | "recent" | "plugins"; bg?: number } = $props();
+  // The "Plugins" filter lists all that match; "All" shows the best few on top.
+  const pluginItems = $derived(part === "plugins" ? (app.searchFilter === "plugins" ? matchPluginItems(app.searchQuery, 100, true) : matchPluginItems(app.searchQuery)) : []);
   const active = $derived(app.searchFocused || app.searchQuery.trim() !== "");
   const history = $derived(app.library.search_history.length > 0);
   const items = $derived<SearchItem[]>(history ? app.library.search_history : app.library.recent.flatMap((r): SearchItem[] => (r.kind === "song" ? [{ kind: "song", track: r.track }] : r.kind === "artist" ? [{ kind: "artist", name: r.name, track: r.track }] : [])).slice(0, 12));
@@ -51,6 +56,16 @@
       <div class:flex1={active}><SearchField width={null} /></div>
     </div>
   </div>
+{:else if part === "plugins"}
+  {#each pluginItems as it (it.plugin + "/" + it.part)}
+    <div class="it" onclick={it.run} oncontextmenu={(e) => partMenu(e, it.plugin, it.part, it.label)} onkeydown={() => {}} role="button" tabindex="-1">
+      <span class="ph"><Icon name={it.icon} size={22} color="rgba(255,255,255,.6)" /></span>
+      <span class="tx">
+        <span class="t trunc">{it.label}</span>
+        <span class="s trunc">{it.sub}</span>
+      </span>
+    </div>
+  {/each}
 {:else if !items.length}
   <p class="hint">{t("search.empty.sub")}</p>
 {:else}

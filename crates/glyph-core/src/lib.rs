@@ -2302,6 +2302,20 @@ impl Backend {
         self.spawn(async move { plugins::catalog(&inner.http, force).await }).await?
     }
 
+    /// Everything a plugin can use or change (`reference.json` of the
+    /// plugins repo on GitHub, built by its scripts/build-reference.mjs),
+    /// for the assistants' `plugin_api_search`.
+    pub async fn plugin_reference(&self) -> anyhow::Result<serde_json::Value> {
+        let inner = self.cur();
+        self.spawn(async move {
+            let r = inner.http.get(plugins::REFERENCE_URL).timeout(std::time::Duration::from_secs(20)).send().await?.error_for_status()?;
+            let bytes = r.bytes().await?;
+            anyhow::ensure!(bytes.len() <= 8 << 20, "reference.json too large");
+            Ok::<serde_json::Value, anyhow::Error>(serde_json::from_slice(&bytes)?)
+        })
+        .await?
+    }
+
     /// An earlier version of a checked plugin (its manifest read at that commit).
     pub async fn plugin_listing_at(&self, listing: plugins::Listing, version: plugins::VersionRef) -> anyhow::Result<plugins::Listing> {
         let inner = self.cur();

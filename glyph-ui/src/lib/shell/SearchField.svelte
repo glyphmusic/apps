@@ -16,8 +16,8 @@
   import { fade, scale } from "svelte/transition";
   import type { SearchItem } from "../api/types";
   import { buildQuickJump, type QuickJumpItem, type QuickJumpPage } from "./quick-jump";
-  import { pl } from "../settings/plugins-state.svelte";
   import { runCommand } from "../settings/plugin-extras.svelte";
+  import { partMenu, pluginSearchItems, type PluginSearchItem } from "../settings/plugin-parts.svelte";
 
   let { width = 420 as number | null }: { width?: number | null } = $props();
   let input: HTMLInputElement;
@@ -60,11 +60,17 @@
         out.push({ id: "local", label: t("local.title"), keywords: ["local", "files", "lokal", "dateien"], icon: "hard-drive" });
       }
     }
-    // Pages and commands of running plugins (found by their label or the plugin's name).
-    for (const v of pl.ui.views ?? []) out.push({ id: `view:${v.id}`, label: v.title, keywords: [v.id], icon: "puzzle" });
-    for (const c of pl.ui.commands ?? []) out.push({ id: `cmd:${c.plugin}:${c.id}`, label: c.label, keywords: [c.plugin_name], icon: "puzzle" });
+    // Pages and commands of running plugins (found by their label or the
+    // plugin's name), without the ones the user hid.
+    for (const [id, p] of pluginRows) out.push({ id, label: p.label, keywords: p.keywords, icon: "puzzle" });
     return out;
   });
+  const pluginRows = $derived(new Map<string, PluginSearchItem>(pluginSearchItems().map((p) => [p.part === "search" ? `view:${p.plugin}` : `cmd:${p.plugin}:${p.part.slice(4)}`, p])));
+  /** Right-click on a plugin's row: the app menu with "Hide". */
+  function quickMenu(e: MouseEvent, item: QuickJumpItem) {
+    const p = item.kind === "page" ? pluginRows.get(item.id) : undefined;
+    if (p) { dismissed = true; partMenu(e, p.plugin, p.part, p.label); }
+  }
 
   const builtInLists = $derived.by(() => {
     const out = [
@@ -214,7 +220,8 @@
               aria-selected={activeIdx === i}
               tabindex="-1"
               onpointerenter={() => (activeIdx = i)}
-              onpointerdown={(e) => { e.preventDefault(); pickQuick(item); }}
+              onpointerdown={(e) => { e.preventDefault(); if (e.button === 0) pickQuick(item); }}
+              oncontextmenu={(e) => quickMenu(e, item)}
             >
               <span class="art">
                 {#if item.kind === "list"}

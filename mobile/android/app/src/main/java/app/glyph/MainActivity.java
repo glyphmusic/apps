@@ -203,6 +203,8 @@ public class MainActivity extends AppCompatActivity {
     private WebView webView;
     private boolean pageReady;
     private boolean showingFallbackError;
+    /** The next page load is a self-restart (restartUi): the page shows "Glyph is restarting". */
+    private boolean restartingLoad;
     private boolean mainFrameErrorThisLoad;
     private int mainFrameRetries;
     private int readyPageToken;
@@ -433,7 +435,7 @@ public class MainActivity extends AppCompatActivity {
                 }
                 pageReady = false;
                 mainFrameRetries = 0;
-                recreateWebView();
+                restartUi(true);
                 return true;
             }
 
@@ -507,7 +509,24 @@ public class MainActivity extends AppCompatActivity {
         showingFallbackError = false;
         mainFrameErrorThisLoad = false;
         pageReady = false;
-        webView.loadUrl(APP_ORIGIN + "/index.html" + (isSheet() ? "#share" : ""));
+        boolean restarting = restartingLoad && !isSheet();
+        restartingLoad = false;
+        webView.loadUrl(APP_ORIGIN + "/index.html" + (restarting ? "?restarting=1" : "") + (isSheet() ? "#share" : ""));
+    }
+
+    /**
+     * The one way the app reloads its page by itself (dead renderer, empty
+     * app root, no answer after resume). The new page shows "Glyph is
+     * restarting" until the UI is ready (glyph-ui restart.svelte.ts reads
+     * `?restarting=1`), instead of a black screen.
+     */
+    private void restartUi(boolean recreate) {
+        restartingLoad = true;
+        if (recreate) {
+            recreateWebView();
+        } else {
+            loadAppPage();
+        }
     }
 
     /**
@@ -537,7 +556,7 @@ public class MainActivity extends AppCompatActivity {
                         if (v.contains("empty") && v.contains("complete")) {
                             Log.w("glyph-web", "App root empty after resume; reloading page");
                             mainFrameRetries = 0;
-                            loadAppPage();
+                            restartUi(false);
                         } else {
                             // Alive: repaint once, in case the surface came back blank.
                             wv.invalidate();
@@ -545,14 +564,14 @@ public class MainActivity extends AppCompatActivity {
                     });
         } catch (Throwable t) {
             Log.w("glyph-web", "Health check failed", t);
-            recreateWebView();
+            restartUi(true);
             return;
         }
         themeHandler.postDelayed(() -> {
             if (!answered[0] && wv == webView && seq == healthSeq && !isFinishing() && !isDestroyed() && !activityPaused) {
                 Log.w("glyph-web", "WebView did not answer after resume; recreating");
                 mainFrameRetries = 0;
-                recreateWebView();
+                restartUi(true);
             }
         }, HEALTH_TIMEOUT_MS);
     }

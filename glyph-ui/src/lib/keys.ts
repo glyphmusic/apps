@@ -97,9 +97,10 @@ function run(id: string, focusSearch: () => void) {
     case "loop_start": return app.setLoop(app.position, app.player.loop_b ?? null);
     case "loop_end": return app.setLoop(app.player.loop_a ?? 0, app.position);
     case "loop_clear": return app.setLoop(null, null);
-    case "search": if (app.view !== "search") app.navigate("search"); return focusSearch();
+    // Opens the search field's dropdown where it is; App falls back to the search page.
+    case "search": return focusSearch();
     case "lyrics": if (app.view !== "now_playing") app.navigate("now_playing"); else app.showLyrics = !app.showLyrics; return;
-    case "zen": app.zen = !app.zen; if (app.zen) { app.videoMode = false; if (app.view !== "now_playing") app.navigate("now_playing"); } return;
+    case "zen": app.zen = true; app.videoMode = false; if (app.view !== "now_playing") app.navigate("now_playing"); return;
     case "queue": app.showQueue = !app.showQueue; if (app.showQueue) app.showDevices = false; return;
     case "settings": return app.navigate("settings");
     case "plugins": return app.openSettings("plugins");

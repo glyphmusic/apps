@@ -22,12 +22,15 @@
   import TitlePopover from "./TitlePopover.svelte";
   import PluginTopButton from "./PluginTopButton.svelte";
   import { pl } from "../settings/plugins-state.svelte";
+  import { isPartHidden } from "../settings/plugin-parts.svelte";
   import { close, isMac, isMaximized, minimize, titlebarDown, toggleMaximize, watchMaximized } from "../window";
   let { search = $bindable() }: { search?: SearchField } = $props();
   const mac = isMac();
   let maximized = $state(false);
   let searchReveal = $state(false);
   let searchWrap: HTMLDivElement | undefined = $state();
+  let titlebar: HTMLElement | undefined = $state();
+  let compactActions = $state(false);
   const npMode = $derived(app.view === "now_playing" && !!app.player.current && !app.settingsOpen);
   $effect(() => { if (!npMode) searchReveal = false; });
 
@@ -67,6 +70,12 @@
   // the profile picture that opens Settings > Status.
   const mark = $derived(statusMark());
   onMount(() => watchStatus());
+  onMount(() => {
+    if (!titlebar) return;
+    const observer = new ResizeObserver(([entry]) => { compactActions = entry.contentRect.width < 1360; });
+    observer.observe(titlebar);
+    return () => observer.disconnect();
+  });
   // Local mode is on (everything runs on this device): a blue mark next to
   // the profile picture, so a switch never goes unseen. Both marks open a
   // small card under them (TitlePopover).
@@ -95,7 +104,7 @@
 </script>
 
 <!-- svelte-ignore a11y_no_static_element_interactions -->
-<header class="tb" class:mac onmousedown={titlebarDown} data-part="titlebar">
+<header class="tb" class:mac bind:this={titlebar} onmousedown={titlebarDown} data-part="titlebar">
   <div class="left" data-guide="np-back">
     {#if npMode}
       <button
@@ -154,6 +163,20 @@
         transition:fade={{ duration: 150 }}
       >
         <ModeSwitch minimal />
+        {#if !app.videoMode}
+          {@const coverBg = app.config.ui.np_cover_bg === true}
+          <button
+            type="button"
+            class="np-tog"
+            transition:fade={{ duration: 150 }}
+            class:on={coverBg}
+            role="switch"
+            aria-checked={coverBg}
+            aria-label={t("np.cover_bg")}
+            use:tip={t("np.cover_bg")}
+            onclick={(e) => { e.stopPropagation(); app.setConfig((c) => { c.ui.np_cover_bg = !coverBg; }); }}
+          ><Icon name="palette" size={14} /></button>
+        {/if}
         {#if app.showLyrics && !app.videoMode && app.lyrics.lyrics && !app.lyrics.loading}
           <span class="np-sep" aria-hidden="true"></span>
           <LyricsSource inline />
@@ -173,26 +196,29 @@
     {/if}
   </div>
   <div class="right">
+    {#if app.update}
+      {@const updateLabel = tf("update.badge", { v: app.update.version.replace(/^v/, "") })}
+      <button type="button" class="up mono" class:icon-only={compactActions} aria-label={updateLabel} use:tip={updateLabel} onclick={() => app.openSettings("about")}>
+        {#if compactActions}<Icon name="arrow-up" size={15} color="var(--ok)" />{:else}{updateLabel}{/if}
+      </button>
+    {/if}
     {#if status}
       <button class="st mono" class:warn={status.warn} onclick={() => !onWeb() && app.openSettings("server")}>{status.text}</button>
     {/if}
-    {#if app.update}
-      <button class="up mono" onclick={() => app.openSettings("about")}>{tf("update.badge", { v: app.update.version.replace(/^v/, "") })}</button>
-    {/if}
     {#if webInstall}
       {#if onWeb()}
-        <button type="button" class="install ink-light" onclick={openInstallSheet} data-no-drag>
+        <button type="button" class="install ink-light" aria-label={t("web.install_app")} use:tip={t("web.install_app")} onclick={openInstallSheet} data-no-drag>
           <Icon name="download" size={14} />
-          <span>{t("web.install_app")}</span>
+          <span class="install-label">{t("web.install_app")}</span>
         </button>
       {:else}
-        <a class="install ink-light" href={GET_APP_URL} target="_blank" rel="noopener noreferrer" data-no-drag>
+        <a class="install ink-light" href={GET_APP_URL} target="_blank" rel="noopener noreferrer" aria-label={t("web.install_app")} use:tip={t("web.install_app")} data-no-drag>
           <Icon name="download" size={14} />
-          <span>{t("web.install_app")}</span>
+          <span class="install-label">{t("web.install_app")}</span>
         </a>
       {/if}
     {/if}
-    {#each (pl.ui.views ?? []).filter((v) => v.topbar) as v (v.id)}<PluginTopButton view={v} />{/each}
+    {#each (pl.ui.views ?? []).filter((v) => v.topbar && !isPartHidden(v.id, "topbar")) as v (v.id)}<PluginTopButton view={v} />{/each}
     {#if mark}
       <button
         class="gs {mark}"
@@ -255,7 +281,7 @@
 {/if}
 
 <style>
-  .tb { position: relative; flex: none; height: var(--titlebar-h); width: 100%; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 420px) minmax(0, 1fr); align-items: center; gap: 12px; padding: 0 8px 0 18px; z-index: 20; }
+  .tb { position: relative; flex: none; height: var(--titlebar-h); width: 100%; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 420px) minmax(0, 1fr); align-items: center; gap: 12px; padding: 0 8px 0 18px; z-index: 20; container-type: inline-size; }
   .tb.mac { padding-left: 84px; }
   .left { justify-self: start; display: flex; align-items: center; gap: 14px; min-width: 0; }
   .logo { display: inline-flex; align-items: center; cursor: pointer; transition: opacity .14s ease-out; }
@@ -272,7 +298,7 @@
     display: inline-flex;
     align-items: center;
     gap: 4px;
-    padding: 3px 6px;
+    padding: 3px;
     border-radius: 10px;
     background: rgba(18, 18, 20, .74);
     backdrop-filter: blur(14px);
@@ -280,13 +306,19 @@
     transition: opacity .2s ease-out, background-color .2s ease-out;
   }
   .np-dock:hover, .np-dock:focus-within { opacity: 1; background: rgba(22, 22, 26, .92); }
+  .np-tog { width: 28px; height: 28px; display: grid; place-items: center; border-radius: 7px; color: rgba(255, 255, 255, .55); transition: background-color .14s ease-out, color .14s ease-out; }
+  .np-tog:hover { background: rgba(255, 255, 255, .09); color: var(--text); }
+  .np-tog.on, .np-tog.on:hover { background: rgba(255, 255, 255, .14); color: var(--text); }
   .np-sep { width: 1px; height: 15px; background: rgba(255, 255, 255, .12); margin: 0 3px; }
   .right { justify-self: end; display: flex; align-items: center; gap: 12px; min-width: 0; }
   .st, .up { flex: none; white-space: nowrap; font-size: var(--xs); color: var(--faint); position: relative; }
   .st.warn { color: var(--warn); }
   .up { color: var(--ok); }
   .up:hover { color: var(--text); }
+  .up.icon-only { width: 32px; height: 32px; display: grid; place-items: center; padding: 0; border-radius: 8px; background: #141414; }
+  .up.icon-only:hover { background: #222224; }
   .install { flex: none; height: 32px; padding: 0 11px; display: inline-flex; align-items: center; gap: 6px; border-radius: 8px; background: #141414; font-size: var(--sm); font-weight: 500; color: var(--dim); white-space: nowrap; transition: background-color .12s ease-out, color .12s ease-out; }
+  .install-label { max-width: 220px; overflow: hidden; transition: max-width .18s ease-out, opacity .14s ease-out; }
   .install:hover { background: #222224; color: var(--text); }
   .install:active { background: rgba(255, 255, 255, .1); }
   .pfp { position: relative; flex: none; width: 32px; height: 32px; display: grid; place-items: center; border-radius: 50%; background: #141414; transition: background-color .12s, transform .12s; }
@@ -307,4 +339,14 @@
   .wb.close:hover { background: #e81123; }
   .ico { display: inline-flex; }
   .ico.restore { transform: scaleX(-1); }
+
+  @container (max-width: 960px) {
+    .install { width: 32px; justify-content: center; gap: 0; padding: 0; }
+    .install-label { max-width: 0; opacity: 0; }
+  }
+  @media (max-width: 800px) {
+    .tb { grid-template-columns: auto minmax(0, 1fr) auto; gap: 8px; }
+    .center { justify-self: start; max-width: 420px; }
+    .search-wrap { max-width: 100%; }
+  }
 </style>

@@ -893,16 +893,18 @@ impl Inner {
         if let Some(hit) = self.lyrics_cache.get(&key) {
             return Ok(hit);
         }
-        // Query the word-synced sources (Apple Music first, other LyricsPlus
-        // sources, lrc.red) in parallel with the server/LRCLIB, so tracks with
-        // word timing get true word sync without extra latency on a miss.
+        // Query the word-synced sources (Apple Music, Musixmatch word sync,
+        // other LyricsPlus sources, lrc.red) in parallel with the
+        // server/LRCLIB, so tracks with word timing get true word sync
+        // without extra latency on a miss.
         let lp_fut = async {
-            let (apple, other, red) = futures::join!(
+            let (apple, mxm, other, red) = futures::join!(
                 crate::providers::lyricsplus::lookup(&self.http, &t.title, &t.artist, t.album.as_deref(), t.duration_ms, Some("apple")),
+                crate::providers::lyricsplus::lookup(&self.http, &t.title, &t.artist, t.album.as_deref(), t.duration_ms, Some("musixmatch-word")),
                 crate::providers::lyricsplus::lookup(&self.http, &t.title, &t.artist, t.album.as_deref(), t.duration_ms, None),
                 crate::providers::lrcred::lookup(&self.http, &t.title, &t.artist, t.isrc.as_deref(), t.duration_ms),
             );
-            let mut all: Vec<Lyrics> = [apple, other, red].into_iter().flatten().collect();
+            let mut all: Vec<Lyrics> = [apple, mxm, other, red].into_iter().flatten().collect();
             all.sort_by(Lyrics::better_first);
             all
         };

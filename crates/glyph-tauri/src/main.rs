@@ -34,6 +34,21 @@ use glyph_app::controller::Core;
 use std::sync::Arc;
 use tauri::Manager;
 
+/// Set before the app restarts itself (host.rs); the new process inherits it.
+pub const RESTART_ENV: &str = "GLYPH_RESTARTING";
+
+/// Started by a self-restart: the page shows "Glyph is restarting" (in the
+/// user's language) at once, until the UI is ready (restart.svelte.ts).
+fn restart_script(core: &Core) -> Option<String> {
+    std::env::var_os(RESTART_ENV)?;
+    std::env::remove_var(RESTART_ENV);
+    let text = serde_json::json!({
+        "title": glyph_app::i18n::tr(core, "restart.title"),
+        "body": glyph_app::i18n::tr(core, "restart.body"),
+    });
+    Some(format!("window.__GLYPH_RESTARTING__ = {text};"))
+}
+
 fn main() {
     tracing_subscriber::fmt()
         .with_env_filter(tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()))
@@ -72,7 +87,10 @@ fn main() {
             }
             let core = Core::new(Arc::new(host::TauriHost::new(app.handle().clone())));
             let win_cfg = app.config().app.windows[0].clone();
-            let wb = tauri::WebviewWindowBuilder::from_config(app.handle(), &win_cfg)?;
+            let mut wb = tauri::WebviewWindowBuilder::from_config(app.handle(), &win_cfg)?;
+            if let Some(js) = restart_script(&core) {
+                wb = wb.initialization_script(&js);
+            }
             #[cfg(target_os = "macos")]
             let wb = wb
                 .decorations(true)
@@ -342,7 +360,9 @@ fn main() {
             tauri_commands::plugin_menu,
             tauri_commands::plugin_command,
             tauri_commands::plugin_view,
+            tauri_commands::mcp_screenshot_done,
             tauri_commands::plugin_view_action,
+            tauri_commands::plugin_slot_action,
             tauri_commands::plugin_songs_shown,
             tauri_commands::plugin_enable,
             tauri_commands::plugin_set_local_only,

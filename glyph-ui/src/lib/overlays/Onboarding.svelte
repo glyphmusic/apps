@@ -30,7 +30,7 @@
   import ServerPage from "../pages/onboarding/ServerPage.svelte";
   import ReadyPage from "../pages/onboarding/ReadyPage.svelte";
   import { easeOut, ob, resetTour } from "../pages/onboarding/anim.svelte";
-  import type { TasteProfile, Track } from "../api/types";
+  import { trackKey, type TasteProfile, type Track } from "../api/types";
 
   const PAGES = ["welcome", "server", "taste", "playlist", "speed", "theme", "ready"] as const;
   const CLOSE = 240;
@@ -44,7 +44,8 @@
   let tasteArtists = $state<string[]>([]);
   let tasteTracks = $state<Track[]>([]);
   let tasteGenres = $state<string[]>([]);
-  let tasteSaved = false;
+  /** What was last sent to Taste, so a changed pick is sent again. */
+  let tasteSaved = "";
   let plName = $state("");
   let plTracks = $state<Track[]>([]);
   let plMade = false;
@@ -68,10 +69,13 @@
   const switchK = $derived(still ? 1 : easeOut(s / 0.3));
   const title = $derived(t(`onboarding.${key}.title`));
 
+  // Runs as soon as the taste step is left (not only at the end), so Taste
+  // already builds mixes and Home picks while the rest of the tour is shown.
   function commitTasteIfPicked() {
-    if (tasteSaved) return;
     if (!tasteArtists.length && !tasteTracks.length && !tasteGenres.length) return;
-    tasteSaved = true;
+    const sig = JSON.stringify([tasteArtists, tasteTracks.map((t) => trackKey(t)), tasteGenres]);
+    if (sig === tasteSaved) return;
+    tasteSaved = sig;
     backend()
       .call("taste_onboarding_save", {
         artists: $state.snapshot(tasteArtists),
@@ -142,6 +146,7 @@
 
   function go(to: number) {
     if (to === page || to < 0 || to >= n || closing) return;
+    if (PAGES[page] === "taste") commitTasteIfPicked();
     dir = to > page ? 1 : -1;
     prev = page; page = to; pageAt = performance.now();
     // Coming back replays the page's intro.

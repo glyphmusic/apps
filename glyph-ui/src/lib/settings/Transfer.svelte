@@ -15,7 +15,8 @@
   import AdvHint from "./AdvHint.svelte";
   import { copyText, errText, pickFiles, saveText } from "./util";
   import { onWeb } from "../web";
-  import { askReset } from "../api/web-reset";
+  import { markReset } from "../api/web-reset";
+  import { restartApp } from "../restart.svelte";
 
   let {}: { sub?: number } = $props();
   // A code pasted into the search field lands here.
@@ -57,7 +58,7 @@
       danger: true,
       run: async () => {
         if (app.account) { try { await backend().call("account_sign_out"); } catch { /* offline: the wipe still signs out here */ } }
-        askReset();
+        await restartApp("reload", markReset);
       },
     });
   }

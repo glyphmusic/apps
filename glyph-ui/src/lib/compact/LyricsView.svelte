@@ -4,6 +4,7 @@
   // (tap a line to jump there), seek and transport at the bottom. Pull down
   // to close.
   import { fade } from "svelte/transition";
+  import { untrack } from "svelte";
   import ThinBar from "../components/ThinBar.svelte";
   import IconButton from "../components/IconButton.svelte";
   import PlayGlyph from "../components/PlayGlyph.svelte";
@@ -40,6 +41,32 @@
     if (i < 0 || !box || performance.now() - userScroll < 3000) return;
     const el = box.children[i] as HTMLElement | undefined;
     el?.scrollIntoView({ block: "center", behavior: "smooth" });
+  });
+  // Word-synced lines: each word fills left to right while it is sung (same
+  // sweep as desktop), driven by rAF straight on the spans, no re-render.
+  let wordsHost: HTMLSpanElement | undefined = $state();
+  $effect(() => {
+    const host = wordsHost, i = active, l = ly;
+    const words = l && i >= 0 ? l.lines[i]?.words : undefined;
+    if (!host || !words?.length) return;
+    const off = l?.offset_ms ?? 0;
+    let raf = 0;
+    const step = () => {
+      const now = app.positionMsNow() + off;
+      const spans = host.children;
+      const n = Math.min(spans.length, words.length);
+      for (let wi = 0; wi < n; wi++) {
+        const w = words[wi];
+        const wp = now >= w.end_ms ? 100 : now <= w.time_ms ? 0 : Math.round(((now - w.time_ms) / Math.max(1, w.end_ms - w.time_ms)) * 200) / 2;
+        const el = spans[wi] as HTMLElement;
+        const v = String(wp);
+        if (el.dataset.wp !== v) { el.dataset.wp = v; el.style.setProperty("--wp", v); }
+      }
+      if (app.playing && !document.hidden) raf = requestAnimationFrame(step);
+    };
+    void app.playing;
+    untrack(step);
+    return () => cancelAnimationFrame(raf);
   });
   const closeOpts = () => { optsOpen = false; optsPull = 0; };
   const close = () => { closeOpts(); phone.lyricsOpen = false; };
@@ -101,11 +128,10 @@
     {#if app.lyrics.loading}
       {#each [0.62, 0.48, 0.7, 0.4, 0.56, 0.66, 0.44] as w}<div class="sk"><Skeleton w="{w * 100}%" h={24} radius={6} /></div>{/each}
     {:else if ly?.lines.length}
-      {@const nowMs = app.position * 1000 + (ly.offset_ms ?? 0)}
       {#each ly.lines as l, i}
         <button class="l" class:on={i === active} class:past={ly.synced && i < active} onclick={() => l.time_ms != null && app.seek(Math.max(0, (l.time_ms - (ly.offset_ms ?? 0)) / 1000))}>
           {#if i === active && l.words && l.words.length > 0}
-            {#each l.words as w}<span class="mw" class:sung={nowMs >= w.time_ms}>{w.text}</span>{/each}
+            <span bind:this={wordsHost}>{#each l.words as w}<span class="mw" style:--wp={0}>{w.text}</span>{/each}</span>
           {:else}
             {l.text.trim() || "♪"}
           {/if}
@@ -145,8 +171,13 @@
   .l { font-size: calc(24px * var(--k)); line-height: 1.25; font-weight: 700; color: rgba(255, 255, 255, .45); text-align: left; transition: color .3s; }
   .l.past { color: rgba(255, 255, 255, .7); }
   .l.on { color: #fff; }
-  .mw { white-space: pre-wrap; color: rgba(255, 255, 255, .42); transition: color .14s ease-out; }
-  .mw.sung { color: #fff; }
+  .mw {
+    white-space: pre-wrap;
+    color: transparent;
+    -webkit-background-clip: text;
+    background-clip: text;
+    background-image: linear-gradient(90deg, #fff calc(var(--wp, 0) * 1.1% - 10%), rgba(255, 255, 255, .42) calc(var(--wp, 0) * 1.1%), rgba(255, 255, 255, .42) 100%);
+  }
   .sk { height: 24px; }
   .none { color: rgba(255, 255, 255, .7); }
   .ctl { flex: none; padding: 8px 24px 0; display: flex; flex-direction: column; gap: 6px; }

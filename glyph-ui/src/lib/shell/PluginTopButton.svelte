@@ -6,6 +6,7 @@
   import { app } from "../state.svelte";
   import { tip } from "../ui.svelte";
   import { pl } from "../settings/plugins-state.svelte";
+  import { partMenu } from "../settings/plugin-parts.svelte";
   import type { PluginTopView } from "../settings/types";
   let { view }: { view: PluginTopView } = $props();
   const s = $derived(view.status ?? null);
@@ -15,7 +16,7 @@
 </script>
 
 <button class="pb" class:wide={!!s?.text} class:on data-no-drag data-part="plugin-topbar" aria-label={label} use:tip={label}
-  onmousedown={(e) => e.stopPropagation()} onclick={() => app.openPluginPage(view.id)} style:color={s?.color ?? undefined}>
+  onmousedown={(e) => e.stopPropagation()} onclick={() => app.openPluginPage(view.id)} oncontextmenu={(e) => partMenu(e, view.id, "topbar", view.title)} style:color={s?.color ?? undefined}>
   {#if s?.icon}<Icon name={s.icon} size={16} />
   {:else if own}<img src={own} alt="" width="16" height="16" />
   {:else}<Icon name={view.icon ?? "puzzle"} size={16} />{/if}

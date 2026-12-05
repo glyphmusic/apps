@@ -18,6 +18,7 @@ pub mod notify;
 pub mod opened;
 pub mod other_audio;
 pub mod page_cache;
+pub mod plugin_api;
 pub mod plugins;
 pub mod settings;
 pub mod storage;

@@ -31,6 +31,8 @@ export const pl = $state({
   failed: {} as Record<string, string>,
   /** Plugin shown in the detail view. */
   detail: null as string | null,
+  /** The detail shows its full "What it does" list (a sub-page with search). */
+  doesAll: false,
   /** First install waiting for the user to accept the warning. */
   confirm: null as PluginListing | null,
   confirmSkip: false,
@@ -55,9 +57,7 @@ export async function loadPlugins() {
   pl.loaded = true;
   const themes: Theme[] = st.installed.filter((p) => p.theme).map((p) => ({ id: themeId(p.id), name: p.name, ...p.theme! }));
   setPluginThemes(themes);
-  const texts: Record<string, Record<string, string>> = JSON.parse(JSON.stringify(st.ui.strings));
-  for (const p of st.ui.pages) (texts.en ??= {})[`plugin-page.${p.id}`] = p.name;
-  setOverrides(texts);
+  applyTexts();
   // Their pictures join the background picker (App.svelte applies the looks).
   void loadBackgrounds();
 }
@@ -101,6 +101,51 @@ export function pluginSlots(m: PluginListing): Slot[] {
   for (const n of l?.icon_names ?? []) out.push({ key: `icon:${n}`, label: "plugins.part.icons" });
   for (const k of m.replaces ?? []) out.push({ key: `text:${k}`, label: "plugins.part.texts" });
   return out;
+}
+
+/** The parts of your own settings `m` replaces, each one you can take back
+ *  while the plugin stays on (config.plugins.own; skin.ts withoutOwn). The app
+ *  icon has its own button (pin), so it is not here. */
+export function overrideParts(m: PluginListing): { part: string; label: string }[] {
+  const l = m.look, out: { part: string; label: string }[] = [];
+  const add = (part: string, label: string) => { if (!out.some((x) => x.part === part)) out.push({ part, label }); };
+  if (l?.css) add("background", "plugins.part.background");
+  if (l?.font) add("font", "plugins.part.font");
+  if (l?.mono) add("mono", "plugins.part.mono");
+  if (l?.radius != null || Object.keys(l?.radii ?? {}).length) add("corners", "plugins.part.corners");
+  if (l?.splash) add("splash", "plugins.part.splash");
+  if (l?.sidebar_position) add("sidebar_position", "plugins.part.sidebar_position");
+  if (l?.home || l?.sidebar || l?.tabs) add("layout", "plugins.part.layout");
+  if (l?.icon_names?.length) add("icons", "plugins.part.icons");
+  if (m.replaces?.length) add("texts", "plugins.part.texts");
+  return out;
+}
+
+/** Parts of `plugin` where you keep your own setting. */
+export function ownParts(plugin: string): string[] {
+  const p = `${plugin}/`;
+  return (app.config?.plugins?.own ?? []).filter((k) => k.startsWith(p)).map((k) => k.slice(p.length));
+}
+
+/** Keeps your own setting for one part of a plugin (or gives it back to the plugin). */
+export async function setOwnPart(plugin: string, part: string, own: boolean) {
+  const k = `${plugin}/${part}`;
+  await app.setConfig((c) => {
+    const rest = (c.plugins.own ?? []).filter((x) => x !== k);
+    c.plugins.own = own ? [...rest, k] : rest;
+  });
+  applyTexts();
+}
+
+/** Plugin texts for i18n, without the Glyph texts of plugins whose "texts" part you took back. */
+function applyTexts() {
+  const texts: Record<string, Record<string, string>> = JSON.parse(JSON.stringify(pl.ui.strings));
+  for (const p of pl.installed) {
+    if (!ownParts(p.id).includes("texts")) continue;
+    for (const map of Object.values(texts)) for (const k of p.replaces ?? []) delete map[k];
+  }
+  for (const p of pl.ui.pages) (texts.en ??= {})[`plugin-page.${p.id}`] = p.name;
+  setOverrides(texts);
 }
 
 /** Your own settings `m` replaces while it is on (labels, i18n keys). */
@@ -202,16 +247,22 @@ function newPermissions(l: PluginListing, old: PluginListing): string[] {
 }
 
 function silentUpdates(): PluginListing[] {
-  return pluginUpdates().filter((l) => { const o = findInstalled(l.id); return o && newPermissions(l, o).length === 0; });
+  return pluginUpdates().filter((l) => { const o = findInstalled(l.id); return o && (isOfficial(l) || newPermissions(l, o).length === 0); });
+}
+
+/** Made by Glyph (glyphmusic org), and so is every plugin it brings along. */
+export function isOfficial(m: PluginListing): boolean {
+  return !!m.official && (m.bundle ?? []).every((b) => b.installed || b.official);
 }
 
 /** Installs or updates `l`. A first install shows the warning first (plugins
  *  are made by other people, installed at your own risk), unless turned off;
  *  plugins with code always show it. Updates go straight through unless they
- *  ask for more permissions. */
+ *  ask for more permissions. Glyph's own plugins never show it. */
 export function installPlugin(l: PluginListing, hold = false) {
   const old = findInstalled(l.id);
   const fresh = !old;
+  if (isOfficial(l)) return installNow(l, hold);
   const asksMore = old ? newPermissions(l, old).length > 0 : hasCode(l);
   if (asksMore || (fresh && !app.config.plugins.skip_install_warning)) {
     pl.detail = l.id;
@@ -303,9 +354,10 @@ export async function reloadPlugins() {
 
 export function showPlugin(id: string) {
   if (pl.confirm && pl.confirm.id !== id) pl.confirm = null;
+  if (pl.detail !== id) pl.doesAll = false;
   pl.detail = id;
 }
-export function closeDetail() { pl.detail = null; pl.confirm = null; }
+export function closeDetail() { pl.detail = null; pl.confirm = null; pl.doesAll = false; }
 
 /** Opens the own settings page of a plugin (set by settings.svelte.ts). */
 let ownPageHook: ((id: string) => void) | null = null;

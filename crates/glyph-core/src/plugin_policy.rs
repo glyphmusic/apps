@@ -7,6 +7,7 @@ pub fn known_function(f: &str) -> bool {
         "app.info" | "app.text" | "app.now" | "ui.get" | "ui.values" | "ui.set" | "ui.update" |
         "ui.toast" | "ui.open" | "ui.search" | "ui.open_artist" |
         "ui.open_url" | "ui.copy" | "ui.page" | "ui.open_page" | "ui.status" | "player.skip" |
+        "ui.slot" | "ui.navigate" | "queue.play_next" | "player.radio" | "library.download" |
         "library.move_in_playlist" | "library.sort_playlist" | "library.dedupe_playlist" |
         "storage.get" | "storage.keys" | "storage.set" | "storage.delete" | "storage.clear" |
         "timer.set" | "timer.clear" | "net.fetch" |
@@ -23,7 +24,7 @@ pub fn known_function(f: &str) -> bool {
 
 /// Service calls can consume server/provider quota even when initiated through UI.
 fn service_call(f: &str) -> bool {
-    matches!(f, "search" | "ui.search" | "ui.open_artist" | "player.play_song" | "player.play_artist" | "queue.add")
+    matches!(f, "search" | "ui.search" | "ui.open_artist" | "player.play_song" | "player.play_artist" | "queue.add" | "player.radio" | "library.download")
 }
 
 #[derive(Default)]
@@ -82,6 +83,10 @@ mod tests {
         assert!(known_function("audio.spectrum"));
         assert!(known_function("lyrics.publish"));
         assert!(known_function("ui.open_url") && known_function("player.skip") && known_function("library.dedupe_playlist"));
+        assert!(known_function("ui.slot") && known_function("library.download") && known_function("player.radio"));
+        for f in ["library.download_url", "ui.slot_eval", "account.downloads"] {
+            assert!(!known_function(f), "{f}");
+        }
     }
     #[test]
     fn private_and_metadata_destinations_are_blocked() {

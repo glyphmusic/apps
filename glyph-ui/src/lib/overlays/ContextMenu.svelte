@@ -37,6 +37,7 @@
   import { playlistScroll } from "../state/list-nav.svelte";
   import { pluginMenu, runMenu, type MenuTarget } from "../settings/plugin-extras.svelte";
   import type { PluginMenuEntry } from "../settings/types";
+  import { hiddenPartsOf, hidePart, openPluginDetail, showPart, showPartLabel } from "../settings/plugin-parts.svelte";
   import { onWeb } from "../web";
   import { t, tf } from "../i18n.svelte";
   import { fadeEdges, outside, eatTap } from "../ui.svelte";
@@ -408,7 +409,9 @@
 {/snippet}
 
 {#snippet header()}
-  {#if artist}
+  {#if m.pluginPart}
+    <div class="ah trunc">{m.pluginPart.label}</div>
+  {:else if artist}
     <div class="ah trunc">{artist}</div>
   {:else if fold}
     {@const n = app.folderPlaylists(fold.id).length}
@@ -449,8 +452,21 @@
   {/if}
 {/snippet}
 
+<!-- A part a plugin added (sidebar entry, title bar button, search row):
+     hide it, show its other hidden parts again, open the plugin in Settings. -->
+{#snippet pluginPartItems(pp: NonNullable<typeof m.pluginPart>)}
+  <MenuItem icon="eye-off" label={t("ctx.hide")} onclick={run(() => hidePart(pp.plugin, pp.part))} />
+  {#each hiddenPartsOf(pp.plugin).filter((p) => p !== pp.part) as part (part)}
+    <MenuItem icon="eye" label={showPartLabel(pp.plugin, part)} onclick={run(() => showPart(pp.plugin, part))} />
+  {/each}
+  <Sep />
+  <MenuItem icon="puzzle" label={t("ctx.plugin_settings")} onclick={run(() => openPluginDetail(pp.plugin))} />
+{/snippet}
+
 {#snippet rootItems()}
-  {#if m.save && tr}
+  {#if m.pluginPart}
+    {@render pluginPartItems(m.pluginPart)}
+  {:else if m.save && tr}
     {@render saveBody(tr)}
   {:else if artist}
     {#if aSongs.length}
@@ -648,7 +664,7 @@
                     {#if subContext}<span class="t2 trunc">{subContext}</span>{/if}
                   </span>
                 </button>
-              {:else if artist || list || tr || fold}
+              {:else if artist || list || tr || fold || m.pluginPart}
                 <div class="bs-hd">{@render header()}</div>
               {/if}
             </div>
@@ -688,7 +704,7 @@
   <div class="ctx" data-part="menu" bind:this={el} bind:clientWidth={w} bind:clientHeight={h} style:left="{left}px" style:top="{top}px" use:outside={close}
     oncontextmenu={(e) => e.preventDefault()} role="menu" tabindex="-1"
     in:fly|global={{ y: -6, duration: 140, easing: cubicOut }} out:fly|global={{ y: -6, duration: 110, easing: cubicOut }}>
-    {#if artist || list || tr || fold}{@render header()}<Sep />{/if}
+    {#if artist || list || tr || fold || m.pluginPart}{@render header()}<Sep />{/if}
     {@render rootItems()}
   </div>
 {/if}

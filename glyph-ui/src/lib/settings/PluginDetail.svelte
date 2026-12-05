@@ -23,11 +23,14 @@
   import Tog from "./Tog.svelte";
   import PluginPreview from "./PluginPreview.svelte";
   import RiskNote from "./RiskNote.svelte";
-  import { pinPluginIcon, pluginConflicts, pluginOverrides, preferPlugin, setLocalOnly } from "./plugins-state.svelte";
+  import PluginHiddenParts from "./PluginHiddenParts.svelte";
+  import { overrideParts, ownParts, pinPluginIcon, pluginConflicts, pluginOverrides, preferPlugin, setLocalOnly, setOwnPart } from "./plugins-state.svelte";
   import { openPlugin } from "./settings.svelte";
   import { acceptWarning, allPermissions, hasCode, atVersion, cancelWarning, closeDetail, findInstalled, findListing, installPlugin, isHeld, pl, refreshCatalog, setEnabled, setHeld, uninstallPlugin, themeId } from "./plugins-state.svelte";
   import type { PluginVersion } from "./types";
   import { openUrl } from "./util";
+  import { onWeb } from "../web";
+  import { codeOnly } from "../api/plugin-load";
   import { setTab } from "./settings.svelte";
   let { id }: { id: string } = $props();
 
@@ -64,6 +67,8 @@
   const busy = $derived(!!pl.busy[id]);
   const stars = $derived(listing?.stars ?? null);
   const checked = $derived(m?.checked ?? false);
+  // Made by Glyph (repo in the glyphmusic org, decided in Rust).
+  const official = $derived(m?.official ?? false);
   const curTheme = $derived(app.config.visuals.theme);
   const asks = $derived.by(() => {
     if (!m) return [] as string[];
@@ -81,13 +86,66 @@
   const ICON = "rgba(255,255,255,.7)";
   const sub = $derived(m ? [`v${m.version}`, ...(m.author.trim() ? [m.author] : []), ...(stars != null ? [`★ ${compact(stars)}`] : [])].join(" · ") : "");
   const overrides = $derived(m ? pluginOverrides(m) : []);
+  /** The parts you can take back one by one, and the ones you already did. */
+  const parts = $derived(m ? overrideParts(m) : []);
+  const own = $derived(app.config ? ownParts(id) : []);
+  async function resetAll() { for (const p of parts) if (!own.includes(p.part)) await setOwnPart(id, p.part, true); }
   const conflicts = $derived(m ? pluginConflicts(m) : []);
   const preview = $derived(m?.look?.preview ?? null);
   const previewIcons = $derived(Object.entries(preview?.icons ?? {}));
   const splashArt = $derived(m?.look?.splash_art ?? null);
   const hasPreview = $derived(!!preview?.app_icon || previewIcons.length > 0 || !!preview?.backgrounds.length || !!splashArt?.length);
   const what = (parts: string[]) => parts.map((p) => t(p)).join(", ");
+
+  // "What it does": the first rows here, all of them (grouped, searchable) on a sub-page.
+  const DOES_SHOWN = 5;
+  const DOES_GROUPS = ["may", "adds", "look"] as const;
+  type Does = { id: string; group: (typeof DOES_GROUPS)[number]; label: string; info?: string; value?: string; appIcon?: boolean };
+  const does = $derived.by((): Does[] => {
+    if (!m) return [];
+    const pct = (k: number) => tf("plugins.corners.value", { p: Math.round(k * 100) });
+    const out: Does[] = allPermissions(m).map((p) => ({ id: `p:${p}`, group: "may", label: permLabel(p) }));
+    const add = (d: Does) => out.push(d);
+    // One row per thing it adds, its kind on the right (like the look's parts).
+    if (m.page) add({ id: "page", group: "adds", label: m.page, value: t("plugins.does.kind.page") });
+    if (m.topbar) add({ id: "topbar", group: "adds", label: t("plugins.does.topbar") });
+    // Its own content in a locked box (manifest slots): where, and what it is.
+    (m.slots ?? []).forEach((s) => add({ id: `slot:${s.place}`, group: "adds", label: s.title || t(`plugins.slot.place.${s.place}`), info: tf("plugins.does.slot.desc", { place: t(`plugins.slot.place.${s.place}`) }), value: t("plugins.does.kind.slot") }));
+    m.sections.forEach((s, i) => add({ id: `set:${i}`, group: "adds", label: s, value: t("plugins.does.kind.settings") }));
+    m.menus.forEach((s, i) => add({ id: `menu:${i}`, group: "adds", label: s, value: t("plugins.does.kind.menu") }));
+    (m.commands ?? []).forEach((s, i) => add({ id: `cmd:${i}`, group: "adds", label: s, info: t("plugins.does.commands.desc"), value: t("plugins.does.kind.command") }));
+    m.hide.forEach((k) => add({ id: `hide:${k}`, group: "adds", label: t(k), value: t("plugins.does.kind.hidden") }));
+    if (m.strings) add({ id: "strings", group: "adds", label: t("plugins.does.strings"), value: String(m.strings) });
+    const l = m.look;
+    if (l?.font) add({ id: "font", group: "look", label: t("plugins.does.font"), value: t(`plugins.font.${l.font}`) });
+    if (l?.mono) add({ id: "mono", group: "look", label: t("plugins.does.mono"), value: t(`plugins.font.${l.mono}`) });
+    if (l?.layout) add({ id: "layout", group: "look", label: t("plugins.does.layout") });
+    if (l?.splash) add({ id: "splash", group: "look", label: t("plugins.does.splash"), info: t("plugins.does.splash.desc") });
+    if (l?.app_icon) add({ id: "app_icon", group: "look", label: t("plugins.does.app_icon"), info: t("plugins.does.app_icon.desc"), appIcon: true });
+    if (l?.radius != null) add({ id: "corners", group: "look", label: t("plugins.does.corners"), value: pct(l.radius) });
+    if (l?.spacing != null) add({ id: "spacing", group: "look", label: t("plugins.does.spacing"), value: pct(l.spacing) });
+    for (const [part, k] of Object.entries(l?.spacings ?? {})) add({ id: `sp:${part}`, group: "look", label: t(`plugins.spacing.part.${part}`), value: pct(k) });
+    for (const [part, k] of Object.entries(l?.radii ?? {})) add({ id: `r:${part}`, group: "look", label: t(`plugins.corners.part.${part}`), value: pct(k) });
+    if (l?.backgrounds) add({ id: "backgrounds", group: "look", label: t("plugins.does.backgrounds"), value: String(l.backgrounds) });
+    if (l?.icons) add({ id: "icons", group: "look", label: t("plugins.does.icons"), value: String(l.icons) });
+    if (l?.css) add({ id: "css", group: "look", label: t("plugins.does.css"), info: tf("plugins.does.css.desc", { key: keyLabel(keyOf("plugins")) }) });
+    return out;
+  });
+  let doesQuery = $state("");
+  const doesFound = $derived.by(() => {
+    const q = doesQuery.trim().toLowerCase();
+    return q ? does.filter((d) => `${d.label} ${d.value ?? ""} ${d.info ?? ""}`.toLowerCase().includes(q)) : does;
+  });
+  function openDoesAll() { doesQuery = ""; pl.doesAll = true; }
 </script>
+
+{#snippet doesRow(d: Does)}
+  <div class="srow"><RowBase label={d.label} info={d.info}>
+    {#if d.appIcon}
+      {#if m?.kind === "theme" && curTheme !== themeId(id)}<span class="v">{t("plugins.app_icon.pick_theme")}</span>{:else if pl.canPinIcon && installed?.enabled}<Button onclick={() => pinPluginIcon(id)}>{t("plugins.pin_icon")}</Button>{/if}
+    {:else if d.value}<span class="v">{d.value}</span>{/if}
+  </RowBase></div>
+{/snippet}
 
 {#snippet sw(hex: number)}<span class="sws"><span class="dot" style:background={css(hex)}></span><span class="mono v2">{css(hex)}</span></span>{/snippet}
 
@@ -103,6 +161,17 @@
         <Button onclick={() => refreshCatalog(true)}>{t("plugins.refresh")}</Button>
       </div>
     {/if}
+  {:else if pl.doesAll}
+    <!-- Sub-page: everything the plugin does, grouped and searchable. -->
+    <div class="bar"><label class="srch"><Icon name="search" size={14} color="rgba(255,255,255,.5)" /><input bind:value={doesQuery} placeholder={t("plugins.does.search")} spellcheck="false" autocomplete="off" /></label></div>
+    {#each DOES_GROUPS as g (g)}
+      {@const rows = doesFound.filter((d) => d.group === g)}
+      {#if rows.length}
+        <SectionLabel text={t(`plugins.does.group.${g}`)} />
+        <Rows>{#each rows as d (d.id)}{@render doesRow(d)}{/each}</Rows>
+      {/if}
+    {/each}
+    {#if !doesFound.length}<div class="none">{t("plugins.does.none")}</div>{/if}
   {:else}
     <div class="head">
       <PluginPreview theme={m.theme} size={64} icon={m.icon ?? m.look?.preview?.app_icon} />
@@ -110,7 +179,7 @@
         <div class="hn">{m.name}</div>
         <div class="hs">{sub}</div>
         <div class="chips">
-          <Chip kind="kind">{checked ? t("plugins.checked") : t("plugins.community")}</Chip>
+          <Chip kind="kind">{official ? t("plugins.official") : checked ? t("plugins.checked") : t("plugins.community")}</Chip>
           <Chip kind="kind">{t(`plugins.kind.${["theme", "plugin", "bundle"].includes(m.kind) ? m.kind : "extension"}`)}</Chip>
           {#if m.code}<Chip kind="kind">{t("plugins.kind.code")}</Chip>{/if}
         </div>
@@ -127,6 +196,7 @@
               {:else if listing.installable === "needs_newer_app" && !installed}<Chip kind="kind">{t("plugins.needs_update")}</Chip>
               {:else if listing.installable === "needs_older_app" && !installed}<Chip kind="kind">{t("plugins.needs_older")}</Chip>
               {:else if listing.installable === "broken"}<Chip kind="kind">{t("plugins.broken")}</Chip>
+              {:else if !installed && onWeb() && codeOnly(listing)}<Chip kind="kind">{t("plugins.web.app_only")}</Chip>
               {:else if !installed}<Button kind="primary" onclick={() => installPlugin(listing!)}>{t("plugins.install")}</Button>{/if}
             {/if}
             {#if paused}<Chip kind="kind">{t("plugins.paused")}</Chip>{/if}
@@ -174,7 +244,7 @@
         <div class="wa"><Button kind="primary" onclick={acceptWarning}>{t("plugins.warn.accept")}</Button><Button onclick={cancelWarning}>{t("plugins.warn.cancel")}</Button></div>
       </div>
     {:else}
-      <div class="rn-wrap"><RiskNote /></div>
+      <div class="rn-wrap"><RiskNote {official} /></div>
     {/if}
     {#if !confirming && conflicts.length}
       <div class="box">
@@ -193,7 +263,21 @@
       <div class="box">
         <div class="wh"><Icon name="info" size={15} color="rgba(255,255,255,.6)" /><span>{t("plugins.overrides.title")}</span></div>
         <div class="wb">{t("plugins.overrides.desc")}</div>
-        <div class="wb ol">{what(overrides)}</div>
+        {#if installed && parts.length}
+          <!-- Each part on its own: take your setting back, the plugin stays on. -->
+          {#each parts as p (p.part)}
+            {@const mine = own.includes(p.part)}
+            <div class="cr">
+              <div class="wb" class:ol={!mine}>{t(p.label)}{#if mine}&nbsp;<span class="ownv">· {t("plugins.overrides.own")}</span>{/if}</div>
+              <Button onclick={() => setOwnPart(id, p.part, !mine)}>{mine ? t("plugins.overrides.use_plugin") : t("plugins.overrides.reset")}</Button>
+            </div>
+          {/each}
+          {#if parts.filter((p) => !own.includes(p.part)).length > 1}
+            <div class="cr"><span></span><Button onclick={resetAll}>{t("plugins.overrides.reset_all")}</Button></div>
+          {/if}
+        {:else}
+          <div class="wb ol">{what(overrides)}</div>
+        {/if}
       </div>
     {/if}
     {#if installed?.look_problems?.length}
@@ -226,6 +310,7 @@
       {/if}
     {/if}
 
+    {#if installed}<PluginHiddenParts {id} />{/if}
     <SectionLabel text={t("plugins.details")} />
     <Rows>
       {#if installed && app.account}
@@ -272,31 +357,20 @@
       </Rows>
     {/if}
 
-    {#if allPermissions(m).length || m.sections.length || m.menus.length || m.commands?.length || m.page || m.strings || m.hide.length || m.look}
+    {#if does.length}
       <SectionLabel text={t("plugins.does")} />
       <Rows>
-        {#each allPermissions(m) as p (p)}<div class="srow"><RowBase label={permLabel(p)} /></div>{/each}
-        {#if m.sections.length}<div class="srow"><RowBase label={t("plugins.does.settings")}><span class="v">{m.sections.join(", ")}</span></RowBase></div>{/if}
-        {#if m.menus.length}<div class="srow"><RowBase label={t("plugins.does.menus")}><span class="v">{m.menus.join(", ")}</span></RowBase></div>{/if}
-        {#if m.commands?.length}<div class="srow"><RowBase label={t("plugins.does.commands")} info={t("plugins.does.commands.desc")}><span class="v">{m.commands.join(", ")}</span></RowBase></div>{/if}
-        {#if m.page}<div class="srow"><RowBase label={t("plugins.does.page")}><span class="v">{m.page}</span></RowBase></div>{/if}
-        {#if m.topbar}<div class="srow"><RowBase label={t("plugins.does.topbar")} /></div>{/if}
-        {#if m.strings}<div class="srow"><RowBase label={t("plugins.does.strings")}><span class="v">{m.strings}</span></RowBase></div>{/if}
-        {#if m.hide.length}<div class="srow"><RowBase label={t("plugins.does.hide")}><span class="v">{m.hide.map((k) => t(k)).join(", ")}</span></RowBase></div>{/if}
-        {#if m.look?.font}<div class="srow"><RowBase label={t("plugins.does.font")}><span class="v">{t(`plugins.font.${m.look.font}`)}</span></RowBase></div>{/if}
-        {#if m.look?.mono}<div class="srow"><RowBase label={t("plugins.does.mono")}><span class="v">{t(`plugins.font.${m.look.mono}`)}</span></RowBase></div>{/if}
-        {#if m.look?.layout}<div class="srow"><RowBase label={t("plugins.does.layout")} /></div>{/if}
-        {#if m.look?.splash}<div class="srow"><RowBase label={t("plugins.does.splash")} info={t("plugins.does.splash.desc")} /></div>{/if}
-        {#if m.look?.app_icon}<div class="srow"><RowBase label={t("plugins.does.app_icon")} info={t("plugins.does.app_icon.desc")}>{#if m.kind === "theme" && curTheme !== themeId(id)}<span class="v">{t("plugins.app_icon.pick_theme")}</span>{:else if pl.canPinIcon && installed?.enabled}<Button onclick={() => pinPluginIcon(id)}>{t("plugins.pin_icon")}</Button>{/if}</RowBase></div>{/if}
-        {#if m.look?.radius != null}<div class="srow"><RowBase label={t("plugins.does.corners")}><span class="v">{tf("plugins.corners.value", { p: Math.round(m.look.radius * 100) })}</span></RowBase></div>{/if}
-        {#if m.look?.spacing != null}<div class="srow"><RowBase label={t("plugins.does.spacing")}><span class="v">{tf("plugins.corners.value", { p: Math.round(m.look.spacing * 100) })}</span></RowBase></div>{/if}
-        {#each Object.entries(m.look?.spacings ?? {}) as [part, k] (part)}<div class="srow"><RowBase label={t(`plugins.spacing.part.${part}`)}><span class="v">{tf("plugins.corners.value", { p: Math.round(k * 100) })}</span></RowBase></div>{/each}
-        {#each Object.entries(m.look?.radii ?? {}) as [part, k] (part)}<div class="srow"><RowBase label={t(`plugins.corners.part.${part}`)}><span class="v">{tf("plugins.corners.value", { p: Math.round(k * 100) })}</span></RowBase></div>{/each}
-        {#if m.look?.backgrounds}<div class="srow"><RowBase label={t("plugins.does.backgrounds")}><span class="v">{m.look.backgrounds}</span></RowBase></div>{/if}
-        {#if m.look?.icons}<div class="srow"><RowBase label={t("plugins.does.icons")}><span class="v">{m.look.icons}</span></RowBase></div>{/if}
-        {#if m.look?.css}<div class="srow"><RowBase label={t("plugins.does.css")} info={tf("plugins.does.css.desc", { key: keyLabel(keyOf("plugins")) })} /></div>{/if}
+        {#each does.slice(0, DOES_SHOWN) as d (d.id)}{@render doesRow(d)}{/each}
+        {#if does.length > DOES_SHOWN}
+          <!-- The next row faded, the button on it: like the artist page's popular songs (MoreRows.svelte). -->
+          <div class="srow peek">
+            <div class="peek-row" aria-hidden="true" inert>{@render doesRow(does[DOES_SHOWN])}</div>
+            <div class="peek-btn"><Button onclick={openDoesAll}>{tf("plugins.does.all", { n: does.length })}</Button></div>
+          </div>
+        {/if}
       </Rows>
     {/if}
+    {#if onWeb() && m.code}<div class="req">{t(codeOnly(m) ? "plugins.web.app_only.desc" : "plugins.web.code_off")}</div>{/if}
 
     {#if installed?.local && installed.log.length}
       <SectionLabel text={t("plugins.log")} />
@@ -332,6 +406,7 @@
   .rn-wrap { padding-top: 10px; }
   .box { margin-top: 12px; padding: 12px 14px; border-radius: 10px; background: rgba(255, 255, 255, .035); display: flex; flex-direction: column; gap: 6px; }
   .ol { color: #fff; }
+  .ownv { color: rgba(255, 255, 255, .5); }
   .cf { color: var(--warn); }
   .cr { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
   .pv { display: flex; flex-wrap: wrap; gap: 18px; padding: 4px 0 10px; }
@@ -360,4 +435,11 @@
   .sws { display: flex; align-items: center; gap: 6px; }
   .dot { width: 14px; height: 14px; border-radius: 50%; border: 1px solid rgba(255, 255, 255, .12); }
   .gl { display: flex; gap: 12px; }
+  .peek { position: relative; }
+  .peek-row { pointer-events: none; user-select: none; -webkit-mask-image: linear-gradient(to bottom, rgba(0, 0, 0, .65) 0%, rgba(0, 0, 0, .28) 48%, transparent 94%); mask-image: linear-gradient(to bottom, rgba(0, 0, 0, .65) 0%, rgba(0, 0, 0, .28) 48%, transparent 94%); }
+  .peek-btn { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; }
+  .bar { padding-top: 6px; display: flex; }
+  .srch { flex: 1 1 200px; min-width: 0; height: 34px; padding: 0 10px; display: flex; align-items: center; gap: 8px; border-radius: 8px; background: rgba(255, 255, 255, .06); }
+  .srch input { flex: 1; min-width: 0; border: 0; outline: 0; background: none; font-size: calc(13px * var(--k)); color: #fff; }
+  .none { padding: 24px 0; font-size: calc(13px * var(--k)); color: rgba(255, 255, 255, .55); }
 </style>

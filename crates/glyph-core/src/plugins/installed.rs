@@ -27,6 +27,11 @@ impl Origin {
     pub fn is_local(&self) -> bool {
         self.repo == LOCAL_REPO
     }
+
+    /// Installed from a repo of the `glyphmusic` org; local plugins never.
+    pub fn official(&self) -> bool {
+        !self.is_local() && official_repo(&self.repo)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]

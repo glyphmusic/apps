@@ -17,6 +17,7 @@
   import MixCard from "./home/MixCard.svelte";
   import CardSkeleton from "./home/CardSkeleton.svelte";
   import Icon from "../components/Icon.svelte";
+  import PluginSlot from "../components/PluginSlot.svelte";
   import { app } from "../state.svelte";
   import { onWeb } from "../web";
   import { dismissInstallBanner, openInstallSheet, pwa, triggerNativeInstall } from "../pwa.svelte";
@@ -27,7 +28,7 @@
   import { arrange, layout } from "../layout.svelte";
 
   // Plugin looks can put the sections in order or hide them (layout.svelte.ts).
-  const PARTS = ["greeting", "cards", "recent", "new_releases", "mixes", "recs", "trending"] as const;
+  const PARTS = ["greeting", "cards", "new_releases", "mixes", "recs", "recent", "trending"] as const;
   const parts = $derived(arrange(PARTS, layout.areas.home));
 
   type HomeRecentEntry =
@@ -121,6 +122,7 @@
       <button class="pwa-x" onclick={dismissInstallBanner} aria-label={t("tip.x")}><Icon name="x" size={15} /></button>
     </div>
   {/if}
+  <PluginSlot place="home.top" />
   {#each parts as part (part)}
     {#if part === "greeting"}
       <!-- Phones: the greeting sits in the compact header (views.rs TOUCH). -->
@@ -183,6 +185,7 @@
       {/if}
     {/if}
   {/each}
+  <PluginSlot place="home.bottom" />
 </div>
 
 <style>

@@ -460,7 +460,7 @@
     phase = "ready";
     timedOut = false;
     clearTimeout(veilTimer);
-    if (!fx.still && !fx.reduce) {
+    if (!fx.reduce) {
       unveiling = true;
       veilTimer = setTimeout(() => { unveiling = false; }, 480);
     } else {
@@ -510,7 +510,7 @@
   {/if}
   {#if renderSrc && displayPhase !== "none"}
     {#key swap}
-      <img src={renderSrc} alt="" draggable="false" decoding={knownUrl ? "sync" : "async"} class:hidden={displayPhase !== "ready"} class:reveal={displayPhase === "ready" && !fx.still && !fx.reduce && showUnveil} class:sharpen={swap > 0 && under !== null} onload={onImgLoad} onerror={onImgError} />
+      <img src={renderSrc} alt="" draggable="false" decoding={knownUrl ? "sync" : "async"} class:hidden={displayPhase !== "ready"} class:reveal={displayPhase === "ready" && !fx.reduce && showUnveil} class:flat={fx.still} class:sharpen={swap > 0 && under !== null} onload={onImgLoad} onerror={onImgError} />
     {/key}
   {/if}
 </div>
@@ -526,6 +526,9 @@
     60% { opacity: 1; }
     to { opacity: 1; filter: blur(0); transform: none; }
   }
+  /* Performance mode: a plain fade, no blur or zoom (cheap to draw). */
+  img.reveal.flat { animation: cv-fade .3s ease-out both; }
+  @keyframes cv-fade { from { opacity: 0; } to { opacity: 1; } }
   /* Sharper tier over the old one: a short un-blur, no jump. */
   img.sharpen { animation: cv-sharpen .5s cubic-bezier(.22, 1, .36, 1) both; }
   @keyframes cv-sharpen {

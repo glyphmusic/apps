@@ -1,7 +1,8 @@
 // Every picture fades in out of a soft blur the first time it loads, instead of
 // popping in. Pictures that were already shown once appear at once. Images
 // with their own reveal (song covers, progressive images, hero photos,
-// banners) are left alone. Off in performance mode and reduced motion.
+// banners) are left alone. Performance mode fades without the blur; off with
+// reduced motion.
 import { fx } from "./ui.svelte";
 
 const SKIP = ".cv img, img.pi, img.photo, img.ban, img.no-fade";
@@ -18,11 +19,13 @@ export function installImgFade() {
       const first = !seen.has(src);
       seen.add(src);
       if (seen.size > 3000) seen.delete(seen.values().next().value!);
-      if (!first || fx.still || fx.reduce) return;
-      img.classList.remove("img-in");
+      if (!first || fx.reduce) return;
+      // Performance mode: a plain fade (cheap), not the blur.
+      const cls = fx.still ? "img-in-flat" : "img-in";
+      img.classList.remove(cls);
       void img.offsetWidth;
-      img.classList.add("img-in");
-      img.addEventListener("animationend", () => img.classList.remove("img-in"), { once: true });
+      img.classList.add(cls);
+      img.addEventListener("animationend", () => img.classList.remove(cls), { once: true });
     },
     true,
   );

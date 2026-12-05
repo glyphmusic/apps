@@ -187,6 +187,11 @@
   /** Phone: the genre list shows 6 until opened. */
   let allGenres = $state(false);
   const intentMode = $derived(profile?.intent?.mode ?? "balanced");
+  // The Rust core leaves out empty lists, so both may be missing; a genre and
+  // a mood can share a name, so dedupe for the keyed each.
+  const intentTags = $derived(
+    [...new Set([...(profile?.intent?.focus_genres ?? []), ...(profile?.intent?.focus_moods ?? [])])].slice(0, 5),
+  );
   const empty = $derived(
     !!profile &&
       profile.signals_count === 0 &&
@@ -293,9 +298,9 @@
                     {/if}
                   </div>
                   <div class="intent-desc">{t(`taste.intent.desc.${intentMode}`)}</div>
-                  {#if profile.intent.focus_genres.length || profile.intent.focus_moods.length}
+                  {#if intentTags.length}
                     <div class="intent-tags">
-                      {#each [...profile.intent.focus_genres, ...profile.intent.focus_moods].slice(0, 5) as tag (tag)}
+                      {#each intentTags as tag (tag)}
                         <span class="itag">{tag}</span>
                       {/each}
                     </div>
@@ -528,9 +533,9 @@
                     <ArtistAvatar name={rec.artist} size={40} />
                     <span class="atx">
                       <span class="an"><ArtistName name={rec.artist} badge={13} /></span>
-                      {#if rec.because_of.length}
+                      {#if rec.because_of?.length}
                         <span class="ameta trunc">{tf("taste.collab.because", { artists: rec.because_of.slice(0, 2).join(", ") })}</span>
-                      {:else if rec.genres.length}
+                      {:else if rec.genres?.length}
                         <span class="ameta trunc">{rec.genres.slice(0, 2).join(" · ")}</span>
                       {/if}
                     </span>

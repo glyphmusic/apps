@@ -168,6 +168,16 @@ img.img-in { animation: img-in .46s cubic-bezier(.22, 1, .36, 1) both; }
 .rise-list > :nth-child(7) { animation-delay: 180ms; }
 .rise-list > :nth-child(8) { animation-delay: 210ms; }
 .rise-list > :nth-child(n+9) { animation-delay: 240ms; }
+/* A page opened before (lib/revisit.ts): its items are there at once. */
+.revisit .rise-list > *,
+.revisit .sec > :first-child,
+.revisit .slot.intro,
+.revisit .tile,
+.revisit .card,
+.revisit .achip,
+.revisit .rcard { animation: none !important; }
+/* Performance mode: pictures still fade in, only without the blur. */
+img.img-in-flat { animation: fade-in .3s ease-out both; }
 @keyframes spin { to { transform: rotate(360deg); } }
 
 @media (prefers-reduced-motion: reduce) {

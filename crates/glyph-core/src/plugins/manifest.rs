@@ -66,6 +66,10 @@ pub struct Manifest {
     /// The plugin's own page in the sidebar; its code fills it (`ui.page`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub page: Option<PageSpec>,
+    /// Places in Glyph where the code shows its own HTML, each in a locked
+    /// box (see [`super::slots`]).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub slots: Vec<super::slots::SlotSpec>,
     /// Font, corners, background pictures, icons and a style sheet (pure data).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub look: Option<LookSpec>,
@@ -222,7 +226,7 @@ pub struct LayoutSpec {
 }
 
 /// Home page sections a look can order and hide.
-pub const HOME_PARTS: &[&str] = &["greeting", "cards", "recent", "new_releases", "mixes", "recs", "trending"];
+pub const HOME_PARTS: &[&str] = &["greeting", "cards", "new_releases", "mixes", "recs", "recent", "trending"];
 /// Sidebar entries a look can order and hide (Settings always stays).
 pub const SIDEBAR_PARTS: &[&str] = &["home", "search", "library", "now_playing", "lists"];
 /// Phone tabs a look can order and hide.
@@ -572,7 +576,7 @@ fn schema_one() -> u32 {
 }
 
 /// Permissions a plugin's code can ask for.
-pub const PERMISSIONS: &[&str] = &["playback", "library", "search", "settings", "network", "audio", "lyrics_provider", "songs"];
+pub const PERMISSIONS: &[&str] = &["playback", "library", "search", "settings", "network", "audio", "lyrics_provider", "songs", "downloads"];
 
 /// Glyph's settings pages plugins can add sections to (`page.subtab`), plus
 /// `"own"`: the plugin's own page under Settings â€º Plugins.
@@ -627,14 +631,14 @@ impl Text {
         }
     }
 
-    fn longest(&self) -> usize {
+    pub(super) fn longest(&self) -> usize {
         match self {
             Text::Plain(s) => s.chars().count(),
             Text::ByLang(m) => m.values().map(|s| s.chars().count()).max().unwrap_or(0),
         }
     }
 
-    fn langs_ok(&self) -> bool {
+    pub(super) fn langs_ok(&self) -> bool {
         match self {
             Text::Plain(_) => true,
             Text::ByLang(m) => m.keys().all(|k| valid_lang(k)),
@@ -989,7 +993,7 @@ impl Manifest {
                 if self.theme.is_none() {
                     return bad("a theme plugin needs a \"theme\" object");
                 }
-                if self.main.is_some() || !self.strings.is_empty() || !self.hide.is_empty() || !self.settings.is_empty() || !self.menus.is_empty() || !self.commands.is_empty() || self.page.is_some() {
+                if self.main.is_some() || !self.strings.is_empty() || !self.hide.is_empty() || !self.settings.is_empty() || !self.menus.is_empty() || !self.commands.is_empty() || self.page.is_some() || !self.slots.is_empty() {
                     return bad("a theme has colours and a look only; use \"kind\": \"extension\" for more");
                 }
                 Ok(())
@@ -1020,7 +1024,7 @@ impl Manifest {
     fn validate_bundle(&self) -> Result<(), Invalid> {
         let bad = |s: &str| Err(Invalid::Bad(s.to_string()));
         if self.main.is_some() || self.theme.is_some() || self.look.is_some() || !self.strings.is_empty() || !self.hide.is_empty()
-            || !self.settings.is_empty() || !self.menus.is_empty() || !self.commands.is_empty() || self.page.is_some() || !self.permissions.is_empty() || !self.network.is_empty()
+            || !self.settings.is_empty() || !self.menus.is_empty() || !self.commands.is_empty() || self.page.is_some() || !self.slots.is_empty() || !self.permissions.is_empty() || !self.network.is_empty()
         {
             return bad("a bundle only lists plugins (\"bundle\"); put colours, a look or code in one of them");
         }
@@ -1050,8 +1054,8 @@ impl Manifest {
             if !valid_path(main) || main.is_empty() || !(main.ends_with(".wasm") || main.ends_with(".js")) {
                 return bad("main must be the path of a .js or .wasm file in the repo".into());
             }
-        } else if !self.settings.is_empty() || !self.menus.is_empty() || !self.permissions.is_empty() || !self.commands.is_empty() || self.page.is_some() {
-            return bad("settings, menus, commands, a page and permissions need code (\"main\")".into());
+        } else if !self.settings.is_empty() || !self.menus.is_empty() || !self.permissions.is_empty() || !self.commands.is_empty() || self.page.is_some() || !self.slots.is_empty() {
+            return bad("settings, menus, commands, a page, slots and permissions need code (\"main\")".into());
         }
         // A permission this build does not know comes from a newer plugin API.
         if self.permissions.iter().any(|p| !PERMISSIONS.contains(&p.as_str())) {
@@ -1082,6 +1086,10 @@ impl Manifest {
                 }
                 if text.chars().count() > 500 {
                     return bad(format!("strings: \"{key}\" is longer than 500 characters"));
+                }
+                // English is the fallback for every other language, so own texts need it.
+                if key.starts_with(&own) && !self.strings.get("en").is_some_and(|en| en.contains_key(key)) {
+                    return bad(format!("strings: \"{key}\" needs an English text (\"en\"), used when a language has none"));
                 }
             }
         }
@@ -1167,6 +1175,22 @@ impl Manifest {
             }
             if !p.icon.is_empty() && !valid_icon_name(&p.icon) {
                 return bad("page.icon must be an icon name like \"radio\"".into());
+            }
+        }
+        if self.slots.len() > super::slots::MAX_SLOTS {
+            return bad(format!("slots: at most {}", super::slots::MAX_SLOTS));
+        }
+        for (i, s) in self.slots.iter().enumerate() {
+            if !super::slots::SLOT_PLACES.contains(&s.place.as_str()) {
+                // A place this build does not know: newer Glyph.
+                return Err(Invalid::NeedsNewerApp);
+            }
+            s.validate(self.page.is_some()).map_err(Invalid::Bad)?;
+            if self.slots[..i].iter().any(|o| o.id == s.id) {
+                return bad(format!("slots: id \"{}\" is used twice", s.id));
+            }
+            if self.slots[..i].iter().any(|o| o.place == s.place) {
+                return bad(format!("slots: one slot per place (\"{}\" is used twice)", s.place));
             }
         }
         Ok(())
@@ -1280,6 +1304,12 @@ impl Manifest {
     /// Settings sections of `page` (one of [`PAGES`]).
     pub fn sections_on<'a>(&'a self, page: &'a str) -> impl Iterator<Item = &'a SettingsSection> + 'a {
         self.settings.iter().filter(move |s| s.page == page)
+    }
+
+    /// Has its own page under Settings > Plugins: own settings sections or
+    /// a `settings` slot.
+    pub fn has_own_page(&self) -> bool {
+        self.sections_on("own").next().is_some() || self.slots.iter().any(|s| s.place == "settings")
     }
 
     /// Every settings item, by id.

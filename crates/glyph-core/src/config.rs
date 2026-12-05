@@ -259,6 +259,9 @@ pub struct UiConfig {
     pub np_lyric_line: bool,
     /// Cover-derived accent tint in mobile Now Playing and the mini bar.
     pub np_cover_color: bool,
+    /// Slowly moving colour from the playing song's cover behind desktop
+    /// Now Playing (song + lyrics, lyrics only, zen). Off: the normal background.
+    pub np_cover_bg: bool,
     /// Colour wash behind the top of playlists, albums and mixes (from
     /// their cover). Off: the top stays plain.
     pub list_glow: bool,
@@ -287,6 +290,7 @@ impl Default for UiConfig {
             np_lyrics: true,
             np_lyric_line: true,
             np_cover_color: true,
+            np_cover_bg: false,
             list_glow: true,
             keys: BTreeMap::new(),
             reveal_downloads: true,
@@ -407,6 +411,12 @@ pub struct PluginsConfig {
     /// Plugin ids kept strictly on this device (not synced to or from the account).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub local_only: Vec<String>,
+    /// Parts of a plugin where the user keeps their own setting while the
+    /// plugin is on ("<plugin>/<part>": font, mono, corners, splash,
+    /// sidebar_position, layout, icons, texts, background); the UI leaves
+    /// those parts of its look and texts out.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub own: Vec<String>,
 }
 
 impl Default for PluginsConfig {
@@ -419,6 +429,7 @@ impl Default for PluginsConfig {
             held: Vec::new(),
             order: Vec::new(),
             local_only: Vec::new(),
+            own: Vec::new(),
         }
     }
 }
@@ -530,6 +541,12 @@ pub struct VisualsConfig {
     /// helpers (`settings.set` / `set_settings`); phones always do this.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub inline_tips: bool,
+    /// Parts plugins add that the user hid (right-click > Hide), as
+    /// `<plugin id>/<part>`: `page` (sidebar entry), `topbar` (title bar
+    /// button), `search` (its page in search), `cmd:<id>` (a command in
+    /// search). Shown again from the menu or Settings > Plugins.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub plugin_hidden: Vec<String>,
 }
 
 /// Settings groups this device keeps for itself (see
@@ -837,7 +854,7 @@ impl Default for ProvidersConfig {
 
 impl Default for VisualsConfig {
     fn default() -> Self {
-        Self { intensity: 0.8, music_reactivity: 1.0, ascii_covers: false, startup_animation: true, ascii_effects: true, theme: "glyph".into(), throttle_unfocused: true, glow_shape: String::new(), solid_color: String::new(), performance_mode: false, render_mode: String::new(), gpu_blocked: false, bg_image: String::new(), bg_dim: default_bg_dim(), bg_blur: 0.0, contrast: String::new(), inline_tips: false }
+        Self { intensity: 0.8, music_reactivity: 1.0, ascii_covers: false, startup_animation: true, ascii_effects: true, theme: "glyph".into(), throttle_unfocused: true, glow_shape: String::new(), solid_color: String::new(), performance_mode: false, render_mode: String::new(), gpu_blocked: false, bg_image: String::new(), bg_dim: default_bg_dim(), bg_blur: 0.0, contrast: String::new(), inline_tips: false, plugin_hidden: Vec::new() }
     }
 }
 

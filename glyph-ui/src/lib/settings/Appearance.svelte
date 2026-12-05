@@ -65,6 +65,9 @@
         <Tog on={app.config.ui.np_cover_color !== false} onchange={(x) => app.setConfig((c) => { c.ui.np_cover_color = x; })} label={t("sp.appearance.cover_color")} />
       </Row>
       {#if !mobile}
+        <Row label={t("sp.appearance.cover_bg")} info={t("sp.appearance.cover_bg.desc")}>
+          <Tog on={app.config.ui.np_cover_bg === true} onchange={(x) => app.setConfig((c) => { c.ui.np_cover_bg = x; })} label={t("sp.appearance.cover_bg")} />
+        </Row>
         <Row label={t("sp.appearance.throttle")} info={t("sp.appearance.throttle.desc")}>
           <Tog on={v.throttle_unfocused} onchange={(x) => app.setConfig((c) => { c.visuals.throttle_unfocused = x; })} label={t("sp.appearance.throttle")} />
         </Row>

@@ -48,7 +48,8 @@
   import { registerListNav, scrollDomRowIntoView } from "../state/list-nav.svelte";
   import { backend } from "../api/backend";
   import { t, tf } from "../i18n.svelte";
-  import { revealK, fadeEdges, setUiSuspended, suspendBackground } from "../ui.svelte";
+  import { fx, revealK, fadeEdges, setUiSuspended, suspendBackground } from "../ui.svelte";
+  import { fade } from "svelte/transition";
   import { accentTile, themeColors } from "../theme";
   import { artistRadio, artistRadioKey, compactCount, groupAlbums, playListTracks, playingFrom, releaseKind, toggleListShuffle } from "./lists/actions";
   import { albumLabel } from "./lists/albumMeta.svelte";
@@ -714,7 +715,7 @@
           <div class="photo-scale" bind:this={photoScaleEl}>
             {#if heroReady}
               <!-- The fade at the bottom sits on a still frame, so it stays at the hero's edge while the photo zooms. -->
-              <img class="photo" class:mob={compact} class:sd={compact && scrollFx} src={loaded} alt="" style:opacity={0.1 + 0.9 * heroE} style:transform={heroZoom} onerror={() => { if (loaded) markHeroFailed(loaded); }} />
+              <img class="photo" in:fade={{ duration: !heroInstant && !fx.reduce && (fx.still || !fx.ascii) ? 350 : 0 }} class:mob={compact} class:sd={compact && scrollFx} src={loaded} alt="" style:opacity={0.1 + 0.9 * heroE} style:transform={heroZoom} onerror={() => { if (loaded) markHeroFailed(loaded); }} />
             {/if}
           </div>
           {#if heroReady && heroE < 1}<div class="sk" style:opacity={1 - heroE}><Skeleton w="100%" h="100%" radius={compact ? 0 : 14} id="hero-rv-{name}" /></div>{/if}
