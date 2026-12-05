@@ -15,7 +15,7 @@ Server: [glyphmusic/server](https://github.com/glyphmusic/server) — the app us
 
 <table>
   <tr>
-    <td><img src="docs/shots/lyrics.jpg" alt="Now playing with synced lyrics" /></td>
+    <td><img src="docs/shots/lyrics.jpg" alt="Now playing with word-by-word lyrics" /></td>
     <td><img src="docs/shots/search.jpg" alt="Search results from several sources" /></td>
     <td><img src="docs/shots/list.jpg" alt="Liked songs list" /></td>
   </tr>
