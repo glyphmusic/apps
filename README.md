@@ -34,7 +34,7 @@ Server: [glyphmusic/server](https://github.com/glyphmusic/server) — the app us
 - **Library**: liked songs, playlists with mosaic covers, share codes (`glyph:playlist:…`) to send a playlist as text, downloads for offline play (only where the source permits it).
 - **Artist and album pages** with verified badge, fan count, releases (Single / EP / Album).
 - **Playback**: crossfade (0–20 s), volume levels (Loud / Normal / Quiet), loudness normalization, 10-band equalizer with presets, output device selection, radio from a song.
-- **Lyrics**: synced, smooth auto-scrolling (LRCLIB).
+- **Lyrics**: word-by-word where possible (Apple Music first, then Musixmatch, lrc.red), else line-synced (LRCLIB), smooth auto-scrolling.
 - **Explicit** "E" badges and an option to hide explicit songs.
 - **Accounts** (optional): an `@handle` account syncs library, playlists and settings across up to 5 or 10 devices.
 - **Windows** taskbar buttons (like / previous / play / next), in-app updater.

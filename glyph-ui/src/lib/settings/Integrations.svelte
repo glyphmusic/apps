@@ -23,6 +23,7 @@
   import PluginHost from "./PluginHost.svelte";
   import McpModeVisual from "./McpModeVisual.svelte";
   import AdvHint from "./AdvHint.svelte";
+  import { favicon as siteFavicon } from "../pages/profile/LinkIcon.svelte";
   import { adv, advGrow } from "./advanced.svelte";
   import { copyText, onPhone, openUrl, whenMs } from "./util";
   import { onWeb } from "../web";
@@ -160,14 +161,30 @@
     }
   }
 
-  // Sessions whose site icon did not load show the bot icon instead.
+  // Icons (by address) that did not load: the bot icon shows instead.
   let badIcon = $state<Record<string, boolean>>({});
 
-  /** The site's own favicon (straight from the site, no lookup service). */
-  function favicon(site?: string | null): string | null {
+  function siteHost(site?: string | null): string | null {
     const host = (site ?? "").trim().replace(/^[a-z]+:\/\//i, "").split(/[/?#]/)[0].toLowerCase();
-    if (!/^[a-z0-9.-]+\.[a-z]{2,}(:\d+)?$/.test(host)) return null;
-    return `https://${host}/favicon.ico`;
+    return /^[a-z0-9.-]+\.[a-z]{2,}(:\d+)?$/.test(host) ? host : null;
+  }
+  // Icons the server found by reading the site's page (its icon links), like
+  // profile links do. Needed for sites without /favicon.ico (chatgpt.com).
+  let siteIcons = $state<Record<string, string>>({});
+  const askedIcons = new Set<string>();
+  $effect(() => {
+    for (const s of sessions ?? []) {
+      const host = siteHost(s.site);
+      if (!host || askedIcons.has(host)) continue;
+      askedIcons.add(host);
+      siteFavicon(host).then((u) => { if (u) siteIcons[host] = u; });
+    }
+  });
+  /** The server's icon for the site, else the site's own /favicon.ico. */
+  function favicon(site?: string | null): string | null {
+    const host = siteHost(site);
+    if (!host) return null;
+    return siteIcons[host] ?? `https://${host}/favicon.ico`;
   }
 
   function sessionStatus(s: McpSession): string {
@@ -359,8 +376,8 @@
                       <RowBase label={s.name} status={sessionStatus(s)}>
                         {#snippet leading()}
                           <span class="dicon">
-                            {#if favicon(s.site) && !badIcon[s.id]}
-                              <img src={favicon(s.site)} alt="" width="22" height="22" loading="lazy" referrerpolicy="no-referrer" onerror={() => (badIcon[s.id] = true)} />
+                            {#if favicon(s.site) && !badIcon[favicon(s.site) ?? ""]}
+                              <img src={favicon(s.site)} alt="" width="22" height="22" loading="lazy" referrerpolicy="no-referrer" onerror={(e) => (badIcon[(e.currentTarget as HTMLImageElement).getAttribute("src") ?? ""] = true)} />
                             {:else}
                               <Icon name="bot" size={20} color="rgba(255,255,255,.55)" />
                             {/if}

@@ -12,7 +12,7 @@ export interface PluginListing {
   max_app?: string | null;
   /** What changed in this version. */
   changes?: string;
-  /** "theme" or "extension". */
+  /** "theme", "extension", "plugin" (everything in one) or "bundle" (other plugins together). */
   kind: string;
   repo: string; path: string; rev: string;
   checked: boolean;
@@ -30,13 +30,15 @@ export interface PluginListing {
   sections: string[]; menus: string[]; strings: number; hide: string[];
   /** Command names, the title of its own page, and whether its code is JavaScript. */
   commands?: string[]; page?: string | null; script?: boolean;
+  /** Its page has a button in the title bar. */
+  topbar?: boolean;
   /** Credentials it needs, as readable lines. */
   setup: string[];
   /** What its look changes (font, corners, pictures, style sheet, app icon), if it has one. */
   look?: {
     /** Glyph's font name, "file" for the plugin's own font, or "". */
     font: string; mono?: string; app_icon?: boolean; layout?: boolean; splash?: boolean;
-    radius: number | null; radii?: Record<string, number>; backgrounds: number; css: boolean; assets?: number; icons?: number;
+    radius: number | null; radii?: Record<string, number>; spacing?: number | null; spacings?: Record<string, number>; backgrounds: number; css: boolean; assets?: number; icons?: number;
     home?: boolean; sidebar?: boolean; tabs?: boolean; sidebar_position?: string;
     /** Names of the icons it replaces, and its startup animation picture. */
     icon_names?: string[]; splash_art?: string[] | null;
@@ -49,6 +51,17 @@ export interface PluginListing {
   versions?: PluginVersion[];
   /** The newest earlier version that fits this Glyph when the newest does not. */
   fitting?: string | null;
+  /** The plugin's own picture: on GitHub for the catalog, a data: address once installed. */
+  icon?: string | null;
+  /** kind "bundle": the plugins it installs with it, as the catalog knows them. */
+  bundle?: PluginBundleMember[] | null;
+}
+
+/** One plugin of a bundle (plugins.rs bundle_json). */
+export interface PluginBundleMember {
+  id: string; repo: string; name: string | null; kind: string | null;
+  found: boolean; installed: boolean; installable: PluginListing["installable"] | null;
+  code: boolean; checked: boolean; permissions: string[];
 }
 
 export interface PluginVersion {
@@ -122,7 +135,22 @@ export interface PluginUiState {
   /** Menu entries, commands and pages of running plugins (plugin-extras.svelte.ts). */
   menus?: PluginMenuEntry[];
   commands?: PluginCommand[];
-  views?: { id: string; title: string }[];
+  views?: PluginTopView[];
+  /** How plugins change song rows (plugins/decor.rs, plugin-songs.svelte.ts). */
+  songs?: import("../plugin-songs.svelte").SongDecos;
+  /** A running plugin hears which songs show (`songs_shown`). */
+  songs_listen?: boolean;
+  /** Own pictures of the enabled plugins, by id (data: addresses). */
+  icons?: Record<string, string>;
+}
+
+/** A plugin's own page; `topbar`: it has a button in the title bar (PluginTopButton.svelte). */
+export interface PluginTopView {
+  id: string; title: string; topbar?: boolean;
+  /** Glyph icon name of its button and sidebar entry (null: the plugin's own picture). */
+  icon?: string | null;
+  /** What its code shows beside the button (`ui.status`). */
+  status?: { text?: string | null; icon?: string | null; color?: string | null; tip?: string } | null;
 }
 
 /** A plugin's entry in a menu; picking it sends the plugin a `menu` event. */
@@ -137,6 +165,8 @@ export interface PluginView {
   text: string;
   empty: string;
   rows: { id: string; title: string; subtitle: string; value: string; actions: { id: string; label: string }[] }[];
+  /** Free content, already rewritten into safe tags by the backend (plugins/decor.rs). */
+  html?: string;
 }
 
 // ---- account (glyph_core::account, glyph_protocol) -------------------

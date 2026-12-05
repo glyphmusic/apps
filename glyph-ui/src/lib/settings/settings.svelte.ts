@@ -3,6 +3,7 @@
 // FLASH of settings.rs). The page itself is `app.settingsPage`.
 import { app, type SettingsPage } from "../state.svelte";
 import { closeDetail, onOpenOwnPage, pl, refreshCatalog, showPlugin } from "./plugins-state.svelte";
+import { phone } from "../compact/cstate.svelte";
 
 export const sui = $state({
   /** Sub-tab of the open page (`app.settings_sub`). */
@@ -19,6 +20,13 @@ export const sui = $state({
 
 export const FLASH_S = 1.8;
 
+/** Explanations sit under the label as small text instead of behind a
+ *  hover (i): always on phones, on desktop when `visuals.inline_tips` is on
+ *  (a plugin or an AI helper can switch it). */
+export function inlineTips(): boolean {
+  return app.compact || !!app.config.visuals.inline_tips;
+}
+
 /** Highlights the row labelled `label` on the next page shown (settings.rs flash_option). */
 export function flashOption(label: string) {
   sui.flash = { label, at: performance.now() };
@@ -33,6 +41,9 @@ export function setTab(page: SettingsPage, sub = 0) {
   sui.lastPage = page;
   sui.sub = sub;
   sui.collapsed[page] = false;
+  // Phones keep their own sub-tab (compact SettingsScreen).
+  phone.settingsSub = sub;
+  if (app.compact && app.settingsOpen) phone.settingsInPage = true;
 }
 
 /** Nav click on a page: open it, or fold / unfold its sub-tabs when it is open. */

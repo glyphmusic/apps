@@ -353,6 +353,7 @@ pub fn permission_for(func: &str) -> Option<&'static str> {
         "settings" => Some("settings"),
         "net" => Some("network"),
         "audio" => Some("audio"),
+        "songs" => Some("songs"),
         _ => None,
     }
 }

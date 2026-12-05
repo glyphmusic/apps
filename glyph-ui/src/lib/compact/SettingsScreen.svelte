@@ -18,6 +18,7 @@
   import { GROUPS, PAGE_WORDS, pageComponent, pageInfo, pageShown, subtabIcon, subtabs } from "../settings/pages";
   import { crumb, findOptions, hiddenHits } from "../settings/search";
   import { flashOption } from "../settings/settings.svelte";
+  import { closeDetail } from "../settings/plugins-state.svelte";
   import { onDestroy, tick } from "svelte";
 
   const order = $derived<SettingsPage[]>((onWeb() ? [
@@ -44,8 +45,9 @@
     const s = Math.min(phone.settingsSub, Math.max(0, tabs.length - 1));
     return tabs[s] && subHidden(tabs[s]) ? 0 : s;
   });
-  function open(p: SettingsPage) { if (p !== app.settingsPage) phone.settingsSub = 0; app.settingsPage = p; phone.settingsInPage = true; }
-  function pickSub(i: number) { phone.settingsSub = i; pageEl?.scrollTo(0, 0); }
+  function open(p: SettingsPage) { rememberList(); if (p !== app.settingsPage) { phone.settingsSub = 0; closeDetail(); } app.settingsPage = p; phone.settingsInPage = true; }
+  // A chip tap leaves a plugin's detail view, like a tab click on the computer.
+  function pickSub(i: number) { closeDetail(); phone.settingsSub = i; pageEl?.scrollTo(0, 0); }
   // Opened for one page (a tapped notification): straight into it.
   $effect(() => { const d = app.settingsDirect; if (d) { app.settingsDirect = null; open(d); } });
   // Search: a round button top right that grows into a bar over the title.
@@ -71,6 +73,19 @@
     phone.settingsInPage = true;
   }
   onDestroy(closeSearch);
+  // The list of pages keeps its place when you come back from a page (it is
+  // built anew each time). Forgotten when Settings closes.
+  let listScroll = 0;
+  let listEl: HTMLElement | null = null;
+  function keepScroll(el: HTMLElement) {
+    listEl = el;
+    const put = () => { if (listScroll && el.scrollTop !== listScroll) el.scrollTop = listScroll; };
+    put();
+    requestAnimationFrame(put);
+    return { destroy: () => { if (listEl === el) listEl = null; } };
+  }
+  /** Read when a page opens from the list (its rows are gone right after). */
+  const rememberList = () => { if (listEl) listScroll = listEl.scrollTop; };
   const quick = $derived([
     ...(onWeb() ? [
       { icon: "chart-column", label: t("sp.stats"), on: app.config.stats.enabled, run: () => app.setConfig((c) => (c.stats.enabled = !c.stats.enabled)) },
@@ -102,7 +117,7 @@
     {#if shownTabs.length}
       <!-- Sub-pages as chips under the title (they stay put while the page
            scrolls), the same chips as the library filters with an icon each. -->
-      <div class="chipbar" role="tablist">
+      <div class="chipbar" role="tablist" use:fadeEdges={{ axis: "x", size: 24, minOverflow: 8 }}>
         {#each shownTabs as { k, i } (k)}
           <span class="cw" transition:advGrow={{ axis: "x" }}>
             <Chip on={i === sub} onclick={() => pickSub(i)}>
@@ -150,7 +165,7 @@
       {/if}
     </div>
   {:else}
-    <div class="scroll body with-dock" use:fadeEdges={{ top: 18, bottom: 18 }}>
+    <div class="scroll body with-dock" use:keepScroll use:fadeEdges={{ top: 18, bottom: 18 }}>
       <div class="quick">
         {#each quick as q}
           <button class="qt" class:on={q.on} onclick={q.run}>

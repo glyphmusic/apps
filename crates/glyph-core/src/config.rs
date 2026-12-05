@@ -525,6 +525,11 @@ pub struct VisualsConfig {
     /// brightness), "light" (light text), or "dark" (dark text).
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub contrast: String,
+    /// Explanations of settings show as small text under the label, like on
+    /// phones, instead of behind an (i) you hover. Meant for plugins and AI
+    /// helpers (`settings.set` / `set_settings`); phones always do this.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub inline_tips: bool,
 }
 
 /// Settings groups this device keeps for itself (see
@@ -832,7 +837,7 @@ impl Default for ProvidersConfig {
 
 impl Default for VisualsConfig {
     fn default() -> Self {
-        Self { intensity: 0.8, music_reactivity: 1.0, ascii_covers: false, startup_animation: true, ascii_effects: true, theme: "glyph".into(), throttle_unfocused: true, glow_shape: String::new(), solid_color: String::new(), performance_mode: false, render_mode: String::new(), gpu_blocked: false, bg_image: String::new(), bg_dim: default_bg_dim(), bg_blur: 0.0, contrast: String::new() }
+        Self { intensity: 0.8, music_reactivity: 1.0, ascii_covers: false, startup_animation: true, ascii_effects: true, theme: "glyph".into(), throttle_unfocused: true, glow_shape: String::new(), solid_color: String::new(), performance_mode: false, render_mode: String::new(), gpu_blocked: false, bg_image: String::new(), bg_dim: default_bg_dim(), bg_blur: 0.0, contrast: String::new(), inline_tips: false }
     }
 }
 

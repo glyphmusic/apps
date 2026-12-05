@@ -93,6 +93,47 @@ struct Rt {
     liked_keys: HashSet<String>,
     /// What plugin pages show (`ui.page`), per plugin.
     views: HashMap<String, Value>,
+    /// How plugins change song rows (`songs.mark` / `songs.rules`), per plugin.
+    decos: HashMap<String, Decos>,
+    /// Songs plugins may ask about (`songs.info`): shown in lists or played
+    /// lately, by ref, oldest first in `seen_order`.
+    seen: HashMap<String, glyph_protocol::Track>,
+    seen_order: std::collections::VecDeque<String>,
+    /// Refs of the songs the UI showed last (`songs.shown`).
+    shown: Vec<String>,
+    /// The decorations changed: the UI hears it on the next poll.
+    decos_dirty: bool,
+    /// What plugins show beside their title bar button (`ui.status`).
+    status: HashMap<String, Value>,
+}
+
+/// One plugin's song decorations, checked (see `plugins::decor`).
+#[derive(Default)]
+struct Decos {
+    rules: Vec<Value>,
+    /// ref -> decoration.
+    marks: HashMap<String, Value>,
+}
+
+/// Songs kept for `songs.info`.
+const MAX_SEEN: usize = 3000;
+/// Marked songs and rules per plugin.
+const MAX_MARKS: usize = 5000;
+const MAX_RULES: usize = 50;
+
+impl Rt {
+    /// Keeps `t` for `songs.info`.
+    fn remember(&mut self, t: &glyph_protocol::Track) {
+        let r = glyph_core::dedupe::track_key(t);
+        if self.seen.insert(r.clone(), t.clone()).is_none() {
+            self.seen_order.push_back(r);
+            while self.seen_order.len() > MAX_SEEN {
+                if let Some(old) = self.seen_order.pop_front() {
+                    self.seen.remove(&old);
+                }
+            }
+        }
+    }
 }
 
 /// Songs one plugin wants skipped. Matching is case-insensitive.
@@ -228,6 +269,12 @@ pub fn setup(core: &Arc<Core>) {
             liked_sig: None,
             liked_keys: HashSet::new(),
             views: HashMap::new(),
+            decos: HashMap::new(),
+            seen: HashMap::new(),
+            seen_order: Default::default(),
+            shown: Vec::new(),
+            decos_dirty: false,
+            status: HashMap::new(),
         }),
         tx,
         rx,
@@ -377,12 +424,57 @@ fn send(rt: &Rt, id: &str, event: Value) {
 /// The song as plugins see it.
 fn track_json(core: &Core, t: &glyph_protocol::Track) -> Value {
     let liked = core.st().library.is_liked(t);
+    let b = core.backend();
     json!({
         "ref": glyph_core::dedupe::track_key(t),
         "title": t.title, "artist": t.artist, "album": t.album,
         "duration_s": t.duration_ms.map(|ms| ms / 1000),
         "explicit": t.explicit, "liked": liked,
+        "downloaded": b.as_ref().is_some_and(|b| b.is_downloaded(t)),
+        // 0..1 while it downloads (null while its size is unknown); absent otherwise.
+        "downloading": b.as_ref().and_then(|b| b.download_progress(t)),
+        "cover": t.cover_url, "source": t.source, "isrc": t.isrc, "link": t.permalink,
     })
+}
+
+/// Decorations of running plugins for the UI: rules, and marks by the
+/// song key the UI uses (marks of songs not seen yet wait for them).
+fn songs_json(rt: &Rt, dis: &[String]) -> Value {
+    let mut rules = Vec::new();
+    let mut marks: Map<String, Value> = Map::new();
+    for p in running_with(rt, dis).filter(|p| p.manifest.grants("songs")) {
+        let Some(d) = rt.decos.get(&p.manifest.id) else { continue };
+        for r in &d.rules {
+            let mut when = r["when"].clone();
+            // Refs as the UI keys songs (once a song with that ref was seen).
+            if let Some(refs) = when.get_mut("refs").and_then(Value::as_array_mut) {
+                for v in refs.iter_mut() {
+                    if let Some(t) = v.as_str().and_then(|r| rt.seen.get(r)) {
+                        *v = json!(ui_key(t));
+                    }
+                }
+            }
+            rules.push(json!({ "plugin": p.manifest.id, "when": when, "deco": r["deco"] }));
+        }
+        for (r, deco) in &d.marks {
+            let Some(t) = rt.seen.get(r) else { continue };
+            if let Value::Array(a) = marks.entry(ui_key(t)).or_insert_with(|| json!([])) {
+                a.push(json!({ "plugin": p.manifest.id, "deco": deco }));
+            }
+        }
+    }
+    json!({ "rules": rules, "marks": marks })
+}
+
+/// The refs a `songs.*` call names (`ref` or `refs`), lowercased.
+fn refs_of(args: &Value, max: usize) -> Result<Vec<String>, String> {
+    let list: Vec<&Value> = match (args.get("ref"), args.get("refs")) {
+        (Some(r), None) => vec![r],
+        (None, Some(Value::Array(a))) if a.len() <= max => a.iter().collect(),
+        (None, Some(Value::Array(_))) => return Err(format!("refs: at most {max}")),
+        _ => return Err("needs a \"ref\" or a list \"refs\"".into()),
+    };
+    list.into_iter().map(|r| r.as_str().map(|s| s.trim().to_lowercase()).filter(|s| !s.is_empty() && s.len() <= 500).ok_or_else(|| "a ref is a text (a song's \"ref\")".to_string())).collect()
 }
 
 // ---- JSON for the UI ----
@@ -431,16 +523,42 @@ fn listing_json(core: &Core, l: &Listing, installable: &str) -> Value {
         "stars": l.stars, "updated": l.updated,
         "installable": installable, "code": !m.data_only(),
         "permissions": permission_list(m), "theme": theme_json(m),
+        "icon_name": m.icon,
         "sections": sections, "menus": menus,
         "commands": m.commands.iter().map(|c| c.label.get(lang).to_string()).collect::<Vec<_>>(),
         "page": m.page.as_ref().map(|p| p.title.get(lang).to_string()),
+        "topbar": m.page.as_ref().is_some_and(|p| p.topbar),
         "script": m.main.as_deref().is_some_and(plugins::is_script),
         "strings": m.strings.values().map(|s| s.len()).max().unwrap_or(0),
         "hide": m.hide, "setup": setup, "look": look_json(m, raw_base(&l.repo, &l.rev, &l.path).as_deref()),
         "replaces": replaced_texts(m),
         "versions": l.versions.iter().map(version_json).collect::<Vec<_>>(),
         "fitting": l.fitting_version().map(|v| v.version.clone()),
+        "icon": m.icon.as_ref().and_then(|f| raw_base(&l.repo, &l.rev, &l.path).map(|b| format!("{b}{f}"))),
+        "bundle": bundle_json(m),
     })
+}
+
+/// A bundle's plugins as the catalog knows them (for its card and the
+/// install warning, which covers their code and permissions), or null.
+fn bundle_json(m: &plugins::Manifest) -> Value {
+    if m.kind != "bundle" {
+        return Value::Null;
+    }
+    let catalog = plugins::cached_catalog();
+    let have: HashSet<String> = plugins::installed().into_iter().map(|p| p.manifest.id).collect();
+    let members: Vec<Value> = m.bundle.iter().map(|b| {
+        let l = catalog.as_ref().and_then(|c| member_listing(c, b));
+        json!({
+            "id": b.id, "repo": l.map(|l| l.repo.clone()).unwrap_or_else(|| b.repo.clone()),
+            "name": l.map(|l| l.manifest.name.clone()), "kind": l.map(|l| l.manifest.kind.clone()),
+            "found": l.is_some(), "installed": have.contains(&b.id),
+            "installable": l.map(installable_of),
+            "code": l.is_some_and(|l| !l.manifest.data_only()), "checked": l.is_some_and(|l| l.checked),
+            "permissions": l.map(|l| permission_list(&l.manifest)).unwrap_or_default(),
+        })
+    }).collect();
+    json!(members)
 }
 
 fn version_json(v: &VersionRef) -> Value {
@@ -486,7 +604,7 @@ fn look_json(m: &plugins::Manifest, base: Option<&str>) -> Value {
         "layout": l.home.is_some() || l.sidebar.is_some() || l.tabs.is_some() || !l.sidebar_position.is_empty(),
         "home": l.home.is_some(), "sidebar": l.sidebar.is_some(), "tabs": l.tabs.is_some(), "sidebar_position": l.sidebar_position,
         "splash": l.splash.is_some(), "splash_art": l.splash.as_ref().map(|s| s.art.clone()),
-        "radius": l.radius, "radii": l.radii, "backgrounds": l.backgrounds.len(), "css": l.css.is_some(), "assets": l.assets.len(), "icons": l.icons.len(),
+        "radius": l.radius, "radii": l.radii, "spacing": l.spacing, "spacings": l.spacings, "backgrounds": l.backgrounds.len(), "css": l.css.is_some(), "assets": l.assets.len(), "icons": l.icons.len(),
         "icon_names": l.icons.keys().collect::<Vec<_>>(),
         "preview": preview,
     })
@@ -614,6 +732,9 @@ fn installed_base(core: &Core, rt: &Rt, p: &Installed) -> Value {
         look.insert("preview".into(), json!({ "app_icon": app_icon, "icons": icons, "backgrounds": backgrounds }));
     }
     o.insert("look_problems".into(), json!(p.look_problems()));
+    if let Some(icon) = p.icon_data_url() {
+        o.insert("icon".into(), json!(icon));
+    }
     o.insert("local".into(), json!(p.origin.is_local()));
     o.insert("installed_at".into(), json!(p.origin.installed_at));
     v
@@ -721,14 +842,20 @@ fn ui_json(rt: &Rt, dis: &[String], lang: &str) -> Value {
                 "font_data": p.look_font_data(&l.font), "mono": font_name(&l.mono), "mono_data": p.look_font_data(&l.mono),
                 "home": l.home, "sidebar": l.sidebar, "tabs": l.tabs,
                 "sidebar_position": l.sidebar_position, "splash": l.splash,
+                "spacing": l.spacing, "spacings": l.spacings,
                 "css": p.look_css().unwrap_or_default(), "icons": p.look_icons(),
             }))
         })
         .collect();
     let extras = extras_json(rt, dis, lang);
+    // Own pictures of the enabled plugins (sidebar pages, menus).
+    let icons: Map<String, Value> = enabled.iter().filter_map(|p| Some((p.manifest.id.clone(), Value::String(p.icon_data_url()?)))).collect();
     json!({
         "hidden": plugins::hidden_rows(&manifests), "sections": sections, "pages": pages, "strings": strings, "looks": looks,
         "menus": extras["menus"], "commands": extras["commands"], "views": extras["views"],
+        "songs": songs_json(rt, dis), "icons": icons,
+        // A running plugin hears which songs show (the UI reports them only then).
+        "songs_listen": running_with(rt, dis).any(|p| p.manifest.grants("songs")),
     })
 }
 
@@ -792,13 +919,9 @@ pub async fn plugin_install(core: C<'_>, id: String, repo: String, path: Option<
         Ok(l) => l,
         Err((l, v)) => crate::guard::guard_async(b.plugin_listing_at(l, v)).await?,
     };
-    // Code and the look's files come from GitHub first (the same commit as the manifest).
-    let code = crate::guard::guard_async(b.plugin_code(listing.clone())).await?;
-    let look = crate::guard::guard_async(b.plugin_look(listing.clone())).await?;
-    let l2 = listing.clone();
-    tokio::task::spawn_blocking(move || plugins::install_with_look(&l2, code.as_deref(), &look).map(|_| ()).map_err(|e| format!("{e:#}")))
-        .await
-        .map_err(|e| e.to_string())??;
+    install_listing(&b, &listing).await?;
+    // A bundle brings its plugins along (each checked like on its own).
+    let failed = if listing.manifest.kind == "bundle" { install_bundle_members(&core, &st, &b, &listing).await } else { Vec::new() };
     load(&core, &st);
     sync_code(&core, &st);
     crate::theme_icon::sync_host_icon(&core);
@@ -807,7 +930,74 @@ pub async fn plugin_install(core: C<'_>, id: String, repo: String, path: Option<
     crate::rt::spawn(async move {
         push_plugin_to_account(&c2, &id2, false, None).await;
     });
+    if !failed.is_empty() {
+        return Err(failed.join("; "));
+    }
     Ok(())
+}
+
+/// Fetches the code and files of `listing` from GitHub (the same commit as
+/// the manifest) and installs it.
+async fn install_listing(b: &Arc<glyph_core::Backend>, listing: &Listing) -> Res {
+    let code = crate::guard::guard_async(b.plugin_code(listing.clone())).await?;
+    let look = crate::guard::guard_async(b.plugin_look(listing.clone())).await?;
+    let l2 = listing.clone();
+    tokio::task::spawn_blocking(move || plugins::install_with_look(&l2, code.as_deref(), &look).map(|_| ()).map_err(|e| format!("{e:#}")))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+/// Where a bundle notes the plugins it installed (removed with it).
+const BUNDLE_FILE: &str = "bundle.json";
+
+/// The catalog listing of a bundle's member: by id, from `repo` when the
+/// bundle names one (checked listings first).
+fn member_listing<'a>(c: &'a Catalog, m: &plugins::BundleMember) -> Option<&'a Listing> {
+    c.all().find(|l| l.manifest.id == m.id && (m.repo.is_empty() || l.repo.eq_ignore_ascii_case(&m.repo)))
+}
+
+/// Installs the plugins of `bundle` that are not installed yet; returns
+/// what could not be installed, one line each.
+async fn install_bundle_members(core: &Arc<Core>, st: &Arc<PluginState>, b: &Arc<glyph_core::Backend>, bundle: &Listing) -> Vec<String> {
+    let (catalog, have): (Option<Catalog>, HashSet<String>) = {
+        let rt = st.lock();
+        (rt.catalog.clone(), rt.installed.iter().map(|p| p.manifest.id.clone()).collect())
+    };
+    let mut added = Vec::new();
+    let mut failed = Vec::new();
+    for m in &bundle.manifest.bundle {
+        if have.contains(&m.id) {
+            continue;
+        }
+        let Some(l) = catalog.as_ref().and_then(|c| member_listing(c, m)) else {
+            failed.push(format!("{}: {}", m.id, crate::i18n::tr(core, "plugins.err.not_found")));
+            continue;
+        };
+        if l.manifest.kind == "bundle" {
+            failed.push(format!("{}: a bundle in a bundle is not installed", m.id));
+            continue;
+        }
+        if let Err(e) = l.installable() {
+            failed.push(format!("{}: {e}", m.id));
+            continue;
+        }
+        match install_listing(b, l).await {
+            Ok(()) => added.push(m.id.clone()),
+            Err(e) => failed.push(format!("{}: {e}", m.id)),
+        }
+    }
+    if let Some(dir) = plugins::plugin_dir(&bundle.manifest.id) {
+        let mut all: Vec<String> = glyph_core::paths::read_json(&dir.join(BUNDLE_FILE)).unwrap_or_default();
+        all.extend(added);
+        all.sort();
+        all.dedup();
+        let _ = glyph_core::paths::write_json(&dir.join(BUNDLE_FILE), &all);
+    }
+    for id in bundle.manifest.bundle.iter().map(|m| m.id.clone()) {
+        let c2 = core.clone();
+        crate::rt::spawn(async move { push_plugin_to_account(&c2, &id, false, None).await });
+    }
+    failed
 }
 
 pub async fn plugin_uninstall(core: C<'_>, id: String) -> Res {
@@ -818,6 +1008,13 @@ async fn plugin_uninstall_inner(core: C<'_>, id: String, sync_remote: bool) -> R
     let st = need_plugins(core)?;
     let core = core.clone();
     let is_local_only = core.st().config.plugins.local_only.contains(&id);
+    // A bundle takes the plugins it installed along.
+    let members: Vec<String> = plugins::plugin_dir(&id).and_then(|d| glyph_core::paths::read_json(&d.join(BUNDLE_FILE))).unwrap_or_default();
+    for m in members.iter().filter(|m| **m != id) {
+        if st.lock().installed.iter().any(|p| p.manifest.id == *m) {
+            Box::pin(plugin_uninstall_inner(&core, m.clone(), sync_remote)).await?;
+        }
+    }
     // Stopped before its folder goes.
     st.lock().running.remove(&id);
     let gone = id.clone();
@@ -1364,6 +1561,37 @@ pub fn open_plugin(core: &Arc<Core>, id: &str) {
     ui_event(core, json!({ "kind": "install", "id": id }));
 }
 
+/// The UI showed these songs (a list, search results, an album): plugins
+/// with the `songs` permission hear it (`songs_shown`) and may mark them.
+pub fn plugin_songs_shown(core: C<'_>, tracks: Vec<glyph_protocol::Track>) {
+    let Some(st) = core.plugins() else { return };
+    let tracks: Vec<glyph_protocol::Track> = tracks.into_iter().take(200).collect();
+    let listening = {
+        let mut rt = st.lock();
+        let before: HashSet<String> = rt.seen.keys().cloned().collect();
+        for t in &tracks {
+            rt.remember(t);
+        }
+        rt.shown = tracks.iter().map(glyph_core::dedupe::track_key).collect();
+        // Marks made before their song showed can be drawn now.
+        let fresh: Vec<String> = rt.shown.iter().filter(|r| !before.contains(*r)).cloned().collect();
+        if rt.decos.values().any(|d| fresh.iter().any(|r| d.marks.contains_key(r))) {
+            rt.decos_dirty = true;
+        }
+        rt.running.keys().any(|id| rt.installed.iter().any(|p| &p.manifest.id == id && p.manifest.grants("songs")))
+    };
+    if listening && !tracks.is_empty() {
+        let songs: Vec<Value> = tracks.iter().map(|t| track_json(core, t)).collect();
+        broadcast_to(&st, "songs", json!({ "type": "songs_shown", "songs": songs }));
+    }
+}
+
+/// A picture among the plugin's look assets as a `data:` address (for
+/// `<img>` in its song HTML).
+fn look_asset(p: &Installed, name: &str) -> Option<String> {
+    p.manifest.look.as_ref()?.assets.iter().any(|a| a == name).then(|| p.look_data_url(name)).flatten()
+}
+
 /// The song key the UI uses (`trackKey` in types.ts).
 fn ui_key(t: &glyph_protocol::Track) -> String {
     format!("{}|{}", t.title.trim().to_lowercase(), t.artist.trim().to_lowercase())
@@ -1474,6 +1702,11 @@ fn poll(core: &Arc<Core>, st: &Arc<PluginState>, first: Option<HostCall>) {
     for c in calls {
         call(core, st, c);
     }
+    if std::mem::take(&mut st.lock().decos_dirty) {
+        let dis = disabled(core);
+        let songs = songs_json(&st.lock(), &dis);
+        core.emit("plugin_songs", songs);
+    }
     if st.lock().running.is_empty() {
         return;
     }
@@ -1507,6 +1740,9 @@ fn poll(core: &Arc<Core>, st: &Arc<PluginState>, first: Option<HostCall>) {
         }));
     }
     if track_changed {
+        if let Some(t) = &cur {
+            st.lock().remember(t);
+        }
         broadcast(st, json!({ "type": "track", "song": song }));
         if let Some(t) = &cur {
             apply_skip_rules(core, st, t);
@@ -1833,7 +2069,7 @@ fn other_call(core: &Arc<Core>, st: &Arc<PluginState>, p: &Installed, func: &str
             if p.manifest.page.is_none() {
                 return err("ui.page needs a \"page\" in glyph-plugin.json");
             }
-            match view_of(args) {
+            match view_of(args, &|a| look_asset(p, a)) {
                 Ok(view) => {
                     st.lock().views.insert(id.clone(), view.clone());
                     core.emit("plugin_view", json!({ "plugin": id, "view": view }));
@@ -1841,6 +2077,121 @@ fn other_call(core: &Arc<Core>, st: &Arc<PluginState>, p: &Installed, func: &str
                 }
                 Err(e) => err(e),
             }
+        }
+        "songs.info" => match refs_of(args, 500) {
+            Ok(refs) => {
+                let tracks: Vec<Option<glyph_protocol::Track>> = {
+                    let rt = st.lock();
+                    refs.iter().map(|r| rt.seen.get(r).cloned()).collect()
+                };
+                let cur = core.st().current.clone();
+                let songs: Vec<Value> = refs.iter().zip(tracks).map(|(r, t)| {
+                    let t = t.or_else(|| cur.clone().filter(|c| glyph_core::dedupe::track_key(c) == *r));
+                    t.map(|t| track_json(core, &t)).unwrap_or(Value::Null)
+                }).collect();
+                if args.get("ref").is_some() { ok(songs.into_iter().next().unwrap_or(Value::Null)) } else { ok(json!({ "songs": songs })) }
+            }
+            Err(e) => err(format!("songs.info {e}")),
+        },
+        "songs.shown" => {
+            let tracks: Vec<glyph_protocol::Track> = {
+                let rt = st.lock();
+                rt.shown.iter().filter_map(|r| rt.seen.get(r).cloned()).collect()
+            };
+            ok(json!({ "songs": tracks.iter().map(|t| track_json(core, t)).collect::<Vec<_>>() }))
+        }
+        "songs.mark" => {
+            let refs = match refs_of(args, MAX_MARKS) {
+                Ok(r) => r,
+                Err(e) => return err(format!("songs.mark {e}")),
+            };
+            let deco = match args.get("deco") {
+                None | Some(Value::Null) => None,
+                Some(d) => match plugins::decor::check_deco(d, &|a| look_asset(p, a)) {
+                    Ok(d) => Some(d),
+                    Err(e) => return err(format!("songs.mark: {e}")),
+                },
+            };
+            let mut rt = st.lock();
+            let d = rt.decos.entry(id.clone()).or_default();
+            match deco {
+                Some(deco) => {
+                    if d.marks.len() + refs.iter().filter(|r| !d.marks.contains_key(*r)).count() > MAX_MARKS {
+                        return err(format!("songs.mark: at most {MAX_MARKS} marked songs (unmark some with deco: null)"));
+                    }
+                    for r in refs {
+                        d.marks.insert(r, deco.clone());
+                    }
+                }
+                None => {
+                    for r in &refs {
+                        d.marks.remove(r);
+                    }
+                }
+            }
+            rt.decos_dirty = true;
+            ok(Value::Null)
+        }
+        "songs.rules" => {
+            let rules = match args.get("rules") {
+                None | Some(Value::Null) => Vec::new(),
+                Some(Value::Array(a)) if a.len() <= MAX_RULES => {
+                    match a.iter().enumerate().map(|(i, r)| plugins::decor::check_rule(r, &|f| look_asset(p, f)).map_err(|e| format!("songs.rules[{i}]: {e}"))).collect::<Result<Vec<_>, _>>() {
+                        Ok(r) => r,
+                        Err(e) => return err(e),
+                    }
+                }
+                Some(_) => return err(format!("songs.rules: rules must be a list of up to {MAX_RULES} (or null to clear them)")),
+            };
+            let mut rt = st.lock();
+            rt.decos.entry(id.clone()).or_default().rules = rules;
+            rt.decos_dirty = true;
+            ok(Value::Null)
+        }
+        "songs.clear" => {
+            let mut rt = st.lock();
+            rt.decos.remove(id);
+            rt.decos_dirty = true;
+            ok(Value::Null)
+        }
+        "ui.status" => {
+            if !p.manifest.page.as_ref().is_some_and(|pg| pg.topbar) {
+                return err("ui.status needs \"page\": { \"topbar\": true } in glyph-plugin.json");
+            }
+            let v = args.get("status").unwrap_or(args);
+            let blank = |k: &str| v.get(k).is_none_or(|x| x.is_null() || x.as_str().is_some_and(|s| s.trim().is_empty()));
+            let status = if v.is_null() || (blank("text") && blank("icon")) {
+                None
+            } else {
+                let o = match v.as_object() {
+                    Some(o) => o,
+                    None => return err("ui.status takes { text, icon, color, tip } (or null to clear it)"),
+                };
+                if let Some(k) = o.keys().find(|k| !matches!(k.as_str(), "text" | "icon" | "color" | "tip" | "status")) {
+                    return err(format!("ui.status: unknown \"{k}\" (text, icon, color, tip)"));
+                }
+                // Checked like a song tag: short text, an icon name, a colour.
+                let chip = json!({ "text": o.get("text"), "icon": o.get("icon"), "color": o.get("color") });
+                let chip = match plugins::decor::check_deco(&json!({ "tag": chip }), &|_| None) {
+                    Ok(d) => d["tag"].clone(),
+                    Err(e) => return err(format!("ui.status: {}", e.trim_start_matches("tag"))),
+                };
+                let mut c = chip.as_object().cloned().unwrap_or_default();
+                c.insert("tip".into(), json!(clip(o.get("tip").unwrap_or(&Value::Null), 200)));
+                Some(Value::Object(c))
+            };
+            let mut rt = st.lock();
+            match &status {
+                Some(v) => {
+                    rt.status.insert(id.clone(), v.clone());
+                }
+                None => {
+                    rt.status.remove(id);
+                }
+            }
+            drop(rt);
+            core.emit("plugin_status", json!({ "plugin": id, "status": status }));
+            ok(Value::Null)
         }
         "ui.open_page" => {
             if p.manifest.page.is_some() {
@@ -2004,8 +2355,9 @@ fn clip(v: &Value, max: usize) -> String {
 
 /// What a plugin page shows, from `ui.page`: an optional title and text,
 /// rows (title, second line, a value on the right, buttons) and a text for
-/// when there are none. Everything is plain text; nothing is HTML.
-fn view_of(args: &Value) -> Result<Value, String> {
+/// when there are none, all plain text; and `html` for free content,
+/// rewritten into safe tags (`plugins::decor::sanitize_page_html`).
+fn view_of(args: &Value, asset: &dyn Fn(&str) -> Option<String>) -> Result<Value, String> {
     let rows = match args.get("rows") {
         None | Some(Value::Null) => Vec::new(),
         Some(Value::Array(a)) => a.clone(),
@@ -2039,7 +2391,13 @@ fn view_of(args: &Value) -> Result<Value, String> {
             "actions": actions,
         }));
     }
-    Ok(json!({ "title": clip(&args["title"], 60), "text": clip(&args["text"], 500), "empty": clip(&args["empty"], 200), "rows": out }))
+    // Free content of the page: HTML rewritten into safe tags (plugins/decor.rs).
+    let html = match args.get("html") {
+        None | Some(Value::Null) => String::new(),
+        Some(Value::String(h)) => plugins::decor::sanitize_page_html(h, asset).map_err(|e| format!("html: {e}"))?,
+        Some(_) => return Err("html must be a text".into()),
+    };
+    Ok(json!({ "title": clip(&args["title"], 60), "text": clip(&args["text"], 500), "empty": clip(&args["empty"], 200), "rows": out, "html": html }))
 }
 
 /// Running, enabled plugins, in the user's order.
@@ -2064,7 +2422,11 @@ fn extras_json(rt: &Rt, dis: &[String], lang: &str) -> Value {
             }));
         }
         if let Some(page) = &m.page {
-            views.push(json!({ "id": m.id, "title": page.title.get(lang) }));
+            views.push(json!({
+                "id": m.id, "title": page.title.get(lang), "topbar": page.topbar,
+                "icon": (!page.icon.is_empty()).then(|| page.icon.clone()),
+                "status": rt.status.get(&m.id),
+            }));
         }
     }
     json!({ "menus": menus, "commands": commands, "views": views })
@@ -2237,12 +2599,15 @@ mod plugin_extra_tests {
         let v = view_of(&json!({ "title": "Mine", "rows": [
             { "id": "a", "title": "First", "subtitle": "x", "actions": [{ "id": "play", "label": "Play" }, { "id": "", "label": "no id" }] },
             { "title": "Second" },
-        ] })).unwrap();
+        ] }), &|_| None).unwrap();
         assert_eq!(v["rows"][0]["actions"].as_array().unwrap().len(), 1);
         assert_eq!(v["rows"][1]["id"], "1");
-        assert!(view_of(&json!({ "rows": [{ "subtitle": "no title" }] })).is_err());
-        assert!(view_of(&json!({ "rows": "nope" })).is_err());
+        assert!(view_of(&json!({ "rows": [{ "subtitle": "no title" }] }), &|_| None).is_err());
+        assert!(view_of(&json!({ "rows": "nope" }), &|_| None).is_err());
+        let h = view_of(&json!({ "html": "<h2>Now</h2><button data-action=\"refresh\">Refresh</button>" }), &|_| None).unwrap();
+        assert!(h["html"].as_str().unwrap().contains("data-action=\"refresh\""));
+        assert!(view_of(&json!({ "html": "<script>x</script>" }), &|_| None).is_err());
         let many: Vec<Value> = (0..=MAX_VIEW_ROWS).map(|i| json!({ "title": i.to_string() })).collect();
-        assert!(view_of(&json!({ "rows": many })).is_err());
+        assert!(view_of(&json!({ "rows": many }), &|_| None).is_err());
     }
 }

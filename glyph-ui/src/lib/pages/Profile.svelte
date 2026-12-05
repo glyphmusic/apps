@@ -676,7 +676,7 @@
           </section>
         {:else if sec === "top" && top.length}
           <section class="sec sm">
-            <SectionTitle icon="trophy" title={t("profile.top")} />
+            <SectionTitle icon="trophy" title={t("profile.top")} accent={t("hl.top")} />
             <div class="topcard bgcard">
               {#if top[0]?.cover_url}<img class="cardbg" src={top[0].cover_url} alt="" draggable="false" />{/if}
               <MoreRows tracks={top} context={`@${p.handle}`} />
@@ -684,7 +684,7 @@
           </section>
         {:else if sec === "now" && nowTrack}
           <section class="sec sm">
-            <SectionTitle icon="audio-lines" title={t("profile.now")} />
+            <SectionTitle icon="audio-lines" title={t("profile.now")} accent={t("hl.now")} />
             <div class="topcard bgcard nowcard">
               {#if nowTrack.cover_url}<img class="cardbg" src={nowTrack.cover_url} alt="" draggable="false" />{/if}
               {#if compact}
@@ -696,7 +696,7 @@
           </section>
         {:else if sec === "artists" && topArtists.length}
           <section class="sec">
-            <SectionTitle icon="users" title={t("stats.top_artists")} />
+            <SectionTitle icon="users" title={t("stats.top_artists")} accent={t("hl.top")} />
             <div class="topcard bgcard acard">
               <div class="cardbg pics" aria-hidden="true">
                 {#each topArtists.slice(0, 3) as a (a)}<ArtistAvatar name={a} size={140} />{/each}
@@ -714,7 +714,7 @@
           </section>
         {:else if sec === "recent" && recent.length}
           <section class="sec sm">
-            <SectionTitle icon="music-2" title={t("profile.recent")} />
+            <SectionTitle icon="music-2" title={t("profile.recent")} accent={t("home.recent.hl")} />
             <MoreRows tracks={recent} context={`@${p.handle}`} />
           </section>
         {/if}

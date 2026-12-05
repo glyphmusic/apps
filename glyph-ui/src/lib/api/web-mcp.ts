@@ -207,6 +207,10 @@ export class WebMcpManager {
   private serverToken: { token: string; url: string } | null = null;
   private tokenLoading = false;
   private approvals: McpApproval[] = [];
+  /** Requests closed here (answered or expired): never shown again. */
+  private closedApprovals: string[] = [];
+  /** Ids the server last listed as open. */
+  private serverPending: string[] = [];
   private sleepTimerId: ReturnType<typeof setTimeout> | null = null;
   private sleepPollId: ReturnType<typeof setInterval> | null = null;
   private sleepUntil: number | null = null;
@@ -420,15 +424,28 @@ export class WebMcpManager {
         this.relayAbort = ctl;
         try {
           const authToken = await this.host.account.validToken();
-          const seen = this.approvals.map((a) => a.id);
+          // Open prompts, plus closed ones the server still lists.
+          const seen = [...this.approvals.map((a) => a.id), ...this.closedApprovals.filter((c) => this.serverPending.includes(c))];
           const pull = await server.mcpPull(authToken, ctl.signal, seen);
           if (this.relayGen !== gen) break;
           failures = 0;
           this.error = null;
 
           let addedApproval = false;
+          // Answered on another device or expired: close it here too.
+          if (pull.pending) {
+            const pending = pull.pending;
+            const gone = this.approvals.filter((a) => !pending.includes(a.id)).map((a) => a.id);
+            if (gone.length) {
+              this.approvals = this.approvals.filter((a) => pending.includes(a.id));
+              this.closedApprovals.push(...gone);
+              addedApproval = true;
+            }
+            this.closedApprovals = this.closedApprovals.filter((c) => pending.includes(c));
+            this.serverPending = pending;
+          }
           for (const a of pull.approvals ?? []) {
-            if (!this.approvals.some((x) => x.id === a.id)) {
+            if (!this.approvals.some((x) => x.id === a.id) && !this.closedApprovals.includes(a.id)) {
               this.approvals.push(a);
               addedApproval = true;
             }
@@ -561,6 +578,7 @@ export class WebMcpManager {
         ascii_effects: c.visuals.ascii_effects,
         startup_animation: c.visuals.startup_animation,
         throttle_unfocused: c.visuals.throttle_unfocused,
+        inline_tips: !!c.visuals.inline_tips,
       },
       audio: {
         quality: c.audio.quality,
@@ -673,6 +691,7 @@ export class WebMcpManager {
       if (app.ascii_effects !== undefined) { c.visuals.ascii_effects = bool(app.ascii_effects, "appearance.ascii_effects"); updated.push("appearance.ascii_effects"); }
       if (app.startup_animation !== undefined) { c.visuals.startup_animation = bool(app.startup_animation, "appearance.startup_animation"); updated.push("appearance.startup_animation"); }
       if (app.throttle_unfocused !== undefined) { c.visuals.throttle_unfocused = bool(app.throttle_unfocused, "appearance.throttle_unfocused"); updated.push("appearance.throttle_unfocused"); }
+      if (app.inline_tips !== undefined) { c.visuals.inline_tips = bool(app.inline_tips, "appearance.inline_tips"); updated.push("appearance.inline_tips"); }
     }
 
     const aud = obj(args.audio);
@@ -1481,6 +1500,7 @@ export class WebMcpManager {
         const id = String(a.id ?? "");
         const allow = Boolean(a.allow);
         this.approvals = this.approvals.filter((x) => x.id !== id);
+        this.closedApprovals.push(id);
         this.host.emit("mcp_approvals", [...this.approvals]);
         const authToken = await this.host.account.validToken();
         await server.mcpApprove(authToken, { id, allow });

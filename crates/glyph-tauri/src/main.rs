@@ -54,6 +54,7 @@ fn main() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_clipboard_manager::init())
+        .plugin(tauri_plugin_notification::init())
         // glyph:// links: macOS hands them to the running app; Windows and
         // Linux start Glyph again with the link (instance.rs forwards it).
         .plugin(tauri_plugin_deep_link::init())
@@ -342,6 +343,7 @@ fn main() {
             tauri_commands::plugin_command,
             tauri_commands::plugin_view,
             tauri_commands::plugin_view_action,
+            tauri_commands::plugin_songs_shown,
             tauri_commands::plugin_enable,
             tauri_commands::plugin_set_local_only,
             tauri_commands::plugin_install,

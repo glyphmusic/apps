@@ -45,6 +45,10 @@ pub struct McpState {
     pub token_loading: bool,
     /// Assistants asking for access (oldest first).
     pub approvals: Vec<glyph_protocol::mcp::Approval>,
+    /// Requests closed here (answered or expired): never shown again.
+    closed: Vec<String>,
+    /// Ids the server last listed as open (`PullResponse::pending`).
+    server_pending: Vec<String>,
 }
 
 impl Default for McpState {
@@ -65,6 +69,8 @@ impl Default for McpState {
             server_token: None,
             token_loading: false,
             approvals: Vec::new(),
+            closed: Vec::new(),
+            server_pending: Vec::new(),
         }
     }
 }
@@ -487,8 +493,13 @@ pub async fn claim_oauth(core: &Arc<Core>, id: String) -> Result<glyph_protocol:
 
 /// The user answers an assistant's access request (relay mode).
 pub async fn mcp_approve(core: &Arc<Core>, id: String, allow: bool) -> Result<(), String> {
-    state().approvals.retain(|a| a.id != id);
-    core.emit("mcp_approvals", state().approvals.clone());
+    let list = {
+        let mut s = state();
+        s.approvals.retain(|a| a.id != id);
+        s.closed.push(id.clone());
+        s.approvals.clone()
+    };
+    core.emit("mcp_approvals", list);
     let b = core.backend_or_err()?;
     b.mcp_approve(glyph_protocol::mcp::Decision { id, allow }).await.map_err(|e| format!("{e:#}"))?;
     if allow {
@@ -534,7 +545,14 @@ fn start_relay(core: &Arc<Core>, target: String) {
             if state().relay_gen != gen || *abort_rx.borrow() {
                 break;
             }
-            let seen: Vec<String> = state().approvals.iter().map(|a| a.id.clone()).collect();
+            // Open prompts, plus closed ones the server still lists (so it
+            // does not send them again and tells us once they are gone).
+            let seen: Vec<String> = {
+                let s = state();
+                let mut v: Vec<String> = s.approvals.iter().map(|a| a.id.clone()).collect();
+                v.extend(s.closed.iter().filter(|c| s.server_pending.contains(c)).cloned());
+                v
+            };
             let pull_res = tokio::select! {
                 r = b.mcp_pull(platform.clone(), true, seen) => r,
                 _ = abort_rx.changed() => break,
@@ -542,22 +560,46 @@ fn start_relay(core: &Arc<Core>, target: String) {
             match pull_res {
                 Ok(pull) => {
                     failures = 0;
+                    let mut fresh = Vec::new();
                     {
                         let mut s = state();
                         if s.relay_gen != gen {
                             break;
                         }
                         s.error = None;
-                        let mut new = false;
+                        let mut changed = false;
+                        // Answered on another device or expired: close it here too,
+                        // and never open it again.
+                        if let Some(pending) = pull.pending {
+                            let gone: Vec<String> = s.approvals.iter().filter(|a| !pending.contains(&a.id)).map(|a| a.id.clone()).collect();
+                            if !gone.is_empty() {
+                                s.approvals.retain(|a| pending.contains(&a.id));
+                                s.closed.extend(gone);
+                                changed = true;
+                            }
+                            s.closed.retain(|c| pending.contains(c));
+                            s.server_pending = pending;
+                        }
                         for a in pull.approvals {
-                            if !s.approvals.iter().any(|x| x.id == a.id) {
+                            if !s.approvals.iter().any(|x| x.id == a.id) && !s.closed.contains(&a.id) {
+                                fresh.push(a.clone());
                                 s.approvals.push(a);
-                                new = true;
                             }
                         }
-                        if new {
+                        if changed && fresh.is_empty() {
+                            core.emit("mcp_approvals", s.approvals.clone());
+                        }
+                        if !fresh.is_empty() {
                             core.emit("mcp_approvals", s.approvals.clone());
                             core.host.focus_main_window();
+                        }
+                    }
+                    // A system notification too (desktop and phone), so the request
+                    // is seen with Glyph in the background. Outside the MCP lock.
+                    if !fresh.is_empty() {
+                        let lang = core.st().config.resolved_language().to_string();
+                        for a in &fresh {
+                            core.host.notify(&crate::notify::access_request(&lang, &a.id, &a.client, &a.code));
                         }
                     }
                     if let Some(acc) = pull.access_state {
@@ -1467,23 +1509,61 @@ pub async fn call(core: &Arc<Core>, name: &str, args: &Value) -> Value {
         "get_lyrics" => {
             let Some(t) = core.st().current.clone() else { return fail("Nothing is playing.") };
             let Some(b) = core.backend() else { return fail("Glyph is still starting; try again in a moment.") };
-            match b.lyrics(&t).await {
-                Ok(Some(l)) => {
-                    let text = if l.synced.is_empty() {
-                        l.plain.clone().unwrap_or_default()
-                    } else {
-                        l.synced.iter().map(|x| x.text.clone()).collect::<Vec<_>>().join("\n")
-                    };
-                    ok(json!({ "title": t.title, "artist": t.artist, "source": l.provider, "lyrics": text }))
+            // `timed`: LRC with [mm:ss.xx] line and <mm:ss.xx> word stamps.
+            let timed = args["timed"].as_bool().unwrap_or(false);
+            let as_text = |l: &glyph_core::lyrics::Lyrics| {
+                if timed && l.is_synced() {
+                    l.to_lrc()
+                } else if l.synced.is_empty() {
+                    l.plain.clone().unwrap_or_default()
+                } else {
+                    l.synced.iter().map(|x| x.text.clone()).collect::<Vec<_>>().join("
+")
                 }
-                _ => match crate::plugins::first_lyrics(core) {
-                    Some(l) => {
-                        let text = if l.synced.is_empty() { l.plain.clone().unwrap_or_default() } else { l.synced.iter().map(|x| x.text.clone()).collect::<Vec<_>>().join("\n") };
-                        ok(json!({ "title": t.title, "artist": t.artist, "source": l.provider, "lyrics": text }))
-                    }
-                    None => fail("No lyrics found for this song."),
-                },
+            };
+            let found = match b.lyrics(&t).await {
+                Ok(Some(l)) => Some(l),
+                _ => crate::plugins::first_lyrics(core),
+            };
+            match found {
+                Some(l) => ok(json!({
+                    "title": t.title, "artist": t.artist, "duration_ms": t.duration_ms,
+                    "source": l.provider, "synced": l.is_synced(), "word_synced": l.has_word_sync(),
+                    "lyrics": as_text(&l),
+                })),
+                None => fail("No lyrics found for this song."),
             }
+        }
+        "set_lyrics" => {
+            let text = args["lyrics"].as_str().unwrap_or("").trim().to_string();
+            if text.is_empty() {
+                return fail("`lyrics` is empty.");
+            }
+            if text.len() > 128 * 1024 || text.lines().count() > 2000 || text.lines().any(|l| l.len() > 4000) {
+                return fail("Lyrics are too long (at most 128 KiB, 2000 lines).");
+            }
+            let t = match args["ref"].as_str() {
+                Some(r) => find_ref(core, r),
+                None => core.st().current.clone(),
+            };
+            let Some(t) = t else { return fail("No such song (nothing is playing and no valid ref).") };
+            let Some(b) = core.backend() else { return fail("Glyph is still starting; try again in a moment.") };
+            let mut l = glyph_core::lyrics::Lyrics::from_user_text(&text);
+            if l.synced.iter().any(|x| x.time_ms > 24 * 3600 * 1000) {
+                return fail("A timestamp is out of range.");
+            }
+            l.provider = "AI".into();
+            l.source_id = "ai".into();
+            b.pin_lyrics(&t, &l);
+            let ui_key = format!("{}|{}", t.title.trim().to_lowercase(), t.artist.trim().to_lowercase());
+            let offset = core.st().library.lyrics_offset(&t);
+            core.emit("lyrics", json!({ "key": ui_key, "lyrics": crate::dto::lyrics(&l, offset), "loading": false }));
+            ok(json!({
+                "song": track_json(core, &t),
+                "lines": if l.is_synced() { l.synced.len() } else { l.plain.as_deref().map_or(0, |p| p.lines().count()) },
+                "synced": l.is_synced(),
+                "word_synced": l.has_word_sync(),
+            }))
         }
         "listening_stats" => {
             use glyph_core::stats::{self, Range};
@@ -2495,6 +2575,7 @@ fn settings_snapshot_from(cfg: &glyph_core::config::Config, installed_themes: &[
                 "contrast": if cfg.visuals.contrast.is_empty() { "auto" } else { cfg.visuals.contrast.as_str() },
                 "text_size": cfg.ui.text_scale(),
                 "list_glow": cfg.ui.list_glow,
+                "inline_tips": cfg.visuals.inline_tips,
             }),
         ),
         (
@@ -2765,6 +2846,10 @@ fn apply_settings_patch_with(cfg: &mut glyph_core::config::Config, installed_the
         if let Some(v) = a.get("list_glow") {
             cfg.ui.list_glow = parse_bool(v, "appearance.list_glow")?;
             updated.push("appearance.list_glow".into());
+        }
+        if let Some(v) = a.get("inline_tips") {
+            cfg.visuals.inline_tips = parse_bool(v, "appearance.inline_tips")?;
+            updated.push("appearance.inline_tips".into());
         }
     }
 

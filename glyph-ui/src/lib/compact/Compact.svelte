@@ -492,7 +492,9 @@
   /* The page runs on under the tab bar and mini player, so it stays visible
      there; the tail lets the last row scroll up above them. */
   /* --page: the scroll timeline the cover shrink and photo zoom follow. */
-  .main { flex: 1; min-height: 0; scroll-timeline: --page block; }
+  /* No scroll anchoring: while the old page leaves, the browser moved the
+     restored position (Back, tab switch) down by the height it removed. */
+  .main { flex: 1; min-height: 0; scroll-timeline: --page block; overflow-anchor: none; }
   .pad { padding: 0 16px; }
   /* Desktop pages inside the phone frame: the frame scrolls, not the page. */
   .desk :global(.frame), .desk :global(.page-scroll) { position: static; height: auto; overflow: visible; }

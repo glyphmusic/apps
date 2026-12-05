@@ -81,7 +81,7 @@
   {#each pl.ui.views ?? [] as v (v.id)}
     {@const on = app.view === "plugin" && app.openPlugin === v.id && !app.settingsOpen}
     <button class="it" class:on onclick={() => app.openPluginPage(v.id)} use:tip={{ label: expanded ? "" : v.title, side: tipSide }} aria-label={v.title}>
-      <span class="ico"><Icon name="puzzle" size={20} color={on ? "var(--text)" : "var(--dim)"} /></span>
+      <span class="ico">{#if !v.icon && pl.ui.icons?.[v.id]}<img class="pi" src={pl.ui.icons[v.id]} alt="" width="20" height="20" />{:else}<Icon name={v.icon ?? "puzzle"} size={20} color={on ? "var(--text)" : "var(--dim)"} />{/if}</span>
       {#if expanded}<span class="lab trunc">{v.title}</span>{/if}
     </button>
   {/each}
@@ -133,4 +133,5 @@
   .trbadge { position: absolute; top: 0; right: 0; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); animation: sbtrpulse 1.5s ease-in-out infinite; }
   .trlab { color: var(--text); }
   @keyframes sbtrpulse { 0%, 100% { opacity: 1; } 50% { opacity: .4; } }
+  .pi { border-radius: 5px; object-fit: cover; }
 </style>

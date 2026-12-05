@@ -8,6 +8,7 @@
   import { fly } from "svelte/transition";
   import { cubicOut } from "svelte/easing";
   import Icon from "../components/Icon.svelte";
+  import SwapText from "../components/SwapText.svelte";
   import ListCover from "../components/ListCover.svelte";
   import { fadeEdges } from "../ui.svelte";
   import type { ListKey } from "../api/types";
@@ -175,7 +176,7 @@
 
 <div class="sel" bind:this={wrap}>
   <button class="btn" class:open bind:this={btn} onclick={toggle} aria-haspopup="listbox" aria-expanded={open}>
-    <span class="v">{shown}</span>
+    <SwapText text={shown} />
     <Icon name="chevron-down" size={14} color="rgba(255,255,255,.6)" />
   </button>
   {#if open}
@@ -234,7 +235,6 @@
   .sel { position: relative; max-width: 100%; }
   .btn { height: 34px; padding: 0 10px 0 12px; display: flex; align-items: center; gap: 8px; max-width: 100%; border-radius: 8px; background: #1e1e20; font-size: calc(13.5px * var(--k)); color: #fff; transition: background-color .12s ease-out; }
   .btn:hover, .btn.open { background: #2a2a2e; }
-  .v { max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .list-wrap { position: fixed; z-index: 70; min-width: 240px; }
   .list { border-radius: 10px; background: #1f1f1f; overflow: hidden; }
   .sub-list { position: absolute; left: calc(100% + 6px); width: 256px; z-index: 1; }

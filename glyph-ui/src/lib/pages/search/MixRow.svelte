@@ -6,6 +6,7 @@
   import Chip from "../../components/Chip.svelte";
   import Icon from "../../components/Icon.svelte";
   import MixCover from "../../brand/MixCover.svelte";
+  import { mixLabel } from "../../brand/mix-cover";
   import Decode from "../../components/Decode.svelte";
   import { app } from "../../state.svelte";
   import { t } from "../../i18n.svelte";
@@ -24,7 +25,7 @@
       tags: mix.tags,
       by,
       accentHue: mix.accent_hue,
-      mix: { id: mix.id, label: `mix ${/(\d+)\s*$/.exec(mix.title)?.[1] ?? 1}` },
+      mix: { id: mix.id, label: mixLabel(mix) },
       canSavePlaylist: true,
     });
   }

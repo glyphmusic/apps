@@ -723,7 +723,6 @@
         </div>
         {#if compact}<div class="scrim-bot"></div>{/if}
         <div class="hinfo" class:mob={compact}>
-          {#if !compact}<span class="badge">{t("artist.badge")}</span>{/if}
           <div class="nrow">
             <h1 class="name" class:trunc={!compact}><Decode text={name} key="artist:name:{name}" dur={0.7} /></h1>
             {#if verified}<VerifiedBadge size={compact ? 20 : 24} />{/if}
@@ -770,7 +769,7 @@
 
   <div class="top" class:mob={compact}>
     <div class="pop">
-      <SectionTitle icon="music-2" title={t("artist.popular")} />
+      <SectionTitle icon="music-2" title={t("artist.popular")} accent={t("hl.popular")} />
       <SkeletonSwap loading={!has && loading}>
         {#snippet skeleton()}
           <SkeletonRows prefix="artist" n={5} />
@@ -785,7 +784,7 @@
           </EmptyState>
         {:else}
           <div class="pop-list">
-            <div class="rows" bind:this={popRowsEl}>
+            <div class="rows rise-list" bind:this={popRowsEl}>
               {#each tracks.slice(0, baseCount) as _, i (i)}
                 {#if compact}
                   <PhoneSongRow {tracks} index={i} context={name} number={i + 1} />
@@ -830,8 +829,8 @@
       </SkeletonSwap>
     </div>
     {#if liked.length}
-      <div class="liked" class:mob={compact}>
-        {#if !compact}<SectionTitle icon="heart" title={t("artist.liked")} />{/if}
+      <div class="liked rise-list" class:mob={compact}>
+        {#if !compact}<SectionTitle icon="heart" title={t("artist.liked")} accent={t("hl.liked")} />{/if}
         <button class="lcard" class:mob={compact} onclick={() => app.openListView(likedList)} oncontextmenu={listMenu}>
           {#if compact}
             <span class="l-av">
@@ -858,7 +857,7 @@
         <span class="flex1"></span>
         <Button kind="text" onclick={() => app.navigate("releases")}>{t("artist.show_all")}</Button>
       </div>
-      <div class="side" use:sideScroll use:fadeEdges={{ axis: "x", size: 28, minOverflow: 16 }}>
+      <div class="side rise-list" use:sideScroll use:fadeEdges={{ axis: "x", size: 28, minOverflow: 16 }}>
         {#if releases.length}
           {#each releases.slice(0, ROW) as r (r.id)}
             <ReleaseCard title={r.title} artist={r.artist} tracks={[seed(r)]} label={r.year ? `${r.year} · ${releaseKind(r.kind)}` : releaseKind(r.kind)} onopen={() => app.openAlbum(r.title, r.artist, [], seed(r), { kind: r.kind, tracks: r.tracks })} />
@@ -875,11 +874,11 @@
   {#if similar.length}
     <div class="sect sim">
       <div class="sh">
-        <SectionTitle icon="user-round" title={t("artist.similar")} />
+        <SectionTitle icon="user-round" title={t("artist.similar")} accent={t("hl.similar")} />
         <span class="flex1"></span>
         <Button kind="text" onclick={() => app.navigate("similar")}>{t("artist.show_all")}</Button>
       </div>
-      <div class="side" use:sideScroll use:fadeEdges={{ axis: "x", size: 28, minOverflow: 16 }}>
+      <div class="side rise-list" use:sideScroll use:fadeEdges={{ axis: "x", size: 28, minOverflow: 16 }}>
         {#each similar as n (n)}<ArtistCard name={n} />{/each}
       </div>
     </div>
@@ -965,7 +964,6 @@
   .hero-wrap.has-about .hinfo { right: 400px; }
   .hinfo.mob { left: var(--page-x, 16px); right: var(--page-x, 16px); bottom: 6px; transition: transform .38s var(--ease); }
   .hero.full .hinfo.mob { transform: translate3d(0, -12px, 0); }
-  .badge { font-size: var(--sm); font-weight: 500; line-height: 18px; color: rgba(255, 255, 255, .65); }
   .nrow { padding-top: 2px; display: flex; align-items: center; gap: 12px; min-width: 0; }
   .name { margin: 0; font-size: calc(46px * var(--k)); line-height: 52px; font-weight: 700; color: #fff; }
   .hinfo.mob .name { font-size: clamp(28px, 8.5vw, 38px); line-height: 1.08; display: -webkit-box; line-clamp: 2; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }

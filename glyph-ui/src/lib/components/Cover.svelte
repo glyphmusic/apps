@@ -20,6 +20,15 @@
   }
   const sigOf = (t: Track) => `${trackKey(t)}|${t.source}|${t.id}|${t.cover_url ?? ""}`;
   const warming = new Set<string>();
+  /** Cover URLs whose picture really loaded once (a URL alone is not enough:
+   *  a cover shown "ready" before its picture loaded popped in without a fade). */
+  const painted = new Set<string>();
+  function markPainted(u: string | null | undefined) {
+    if (!u) return;
+    painted.delete(u);
+    painted.add(u);
+    if (painted.size > 3000) painted.delete(painted.values().next().value!);
+  }
   /**
    * Fetches and decodes these songs' covers ahead of time (e.g. the next
    * songs of the queue), so a sheet that shows them later has them at once.
@@ -38,7 +47,7 @@
         const im = new Image();
         im.decoding = "async";
         im.src = u;
-        return im.decode().then(() => rememberIn(knownHigh, sig, u), () => {});
+        return im.decode().then(() => { rememberIn(knownHigh, sig, u); markPainted(u); }, () => {});
       }).catch(() => {}).finally(() => warming.delete(sig));
     }
   }
@@ -93,13 +102,14 @@
   const knownMedUrl = $derived(!dataSaver && loadSig && loadSig !== errSig ? (knownMed.get(loadSig) ?? null) : null);
   const knownLowUrl = $derived(loadSig && loadSig !== errSig ? (knownLow.get(loadSig) ?? null) : null);
   const knownUrl = $derived(knownHighUrl ?? knownMedUrl ?? knownLowUrl);
+  const knownReady = $derived(!!knownUrl && painted.has(knownUrl));
 
   let lowUrl = $state<string | null>(untrack(() => knownLowUrl));
   let medUrl = $state<string | null>(untrack(() => knownMedUrl));
   let highUrl = $state<string | null>(untrack(() => knownHighUrl));
-  let phase = $state<"loading" | "ready" | "none">(untrack(() => (knownUrl ? "ready" : "loading")));
+  let phase = $state<"loading" | "ready" | "none">(untrack(() => (knownReady ? "ready" : "loading")));
   let unveiling = $state(false);
-  let loadedKey = $state(untrack(() => (knownUrl ? key : "")));
+  let loadedKey = $state(untrack(() => (knownReady ? key : "")));
   let box: HTMLDivElement | undefined = $state();
   let near = $state(untrack(() => !!knownUrl));
 
@@ -142,11 +152,11 @@
   });
   const displayPhase = $derived<"loading" | "ready" | "none">(
     !track ? "none"
-    : knownUrl ? "ready"
+    : knownReady ? "ready"
     : key === loadedKey ? phase
     : "loading"
   );
-  const showUnveil = $derived(!knownUrl && unveiling);
+  const showUnveil = $derived(!knownReady && unveiling);
 
   let timedOut = $state(false);
   $effect(() => {
@@ -199,7 +209,7 @@
       lowUrl = seenLow;
       medUrl = seenMed;
       highUrl = seenHigh;
-      phase = (seenHigh || seenMed || seenLow) ? "ready" : "loading";
+      phase = painted.has(seenHigh ?? seenMed ?? seenLow ?? "") ? "ready" : "loading";
       timedOut = false;
       unveiling = false;
     } else if (ds) {
@@ -214,19 +224,19 @@
 
     // Already have what we need for the current mode!
     if (ds && (seenLow || (sameTrack && untrack(() => lowUrl !== null)))) {
-      phase = "ready";
+      if (painted.has(untrack(() => displayUrl) ?? "")) phase = "ready";
       return;
     }
     if (!ds && (seenHigh || (sameTrack && untrack(() => highUrl !== null)))) {
-      phase = "ready";
+      if (painted.has(untrack(() => displayUrl) ?? "")) phase = "ready";
       return;
     }
     if (!ds && tier === "low" && (seenMed || seenLow || (sameTrack && untrack(() => lowUrl !== null || medUrl !== null)))) {
-      phase = "ready";
+      if (painted.has(untrack(() => displayUrl) ?? "")) phase = "ready";
       return;
     }
     if (!ds && tier === "med" && b0Medium() && (seenMed || (sameTrack && untrack(() => medUrl !== null)))) {
-      phase = "ready";
+      if (painted.has(untrack(() => displayUrl) ?? "")) phase = "ready";
       return;
     }
 
@@ -245,6 +255,7 @@
       if (!alive || ds) return;
       const commit = () => {
         if (!alive) return;
+        markPainted(u);
         if (tier === "high") {
           highUrl = u;
           rememberIn(knownHigh, sig, u);
@@ -424,6 +435,13 @@
         swap++;
         clearTimeout(underTimer);
         underTimer = setTimeout(() => { under = null; }, 520);
+      } else if (k !== prevKey && src && prevSrc && src !== prevSrc && displayPhase === "ready" && !fx.still && !fx.reduce) {
+        // Another song whose cover is already loaded: the old cover stays
+        // below while the new one fades in, instead of switching at once.
+        under = prevSrc;
+        swap++;
+        clearTimeout(underTimer);
+        underTimer = setTimeout(() => { under = null; }, 520);
       } else if (k !== prevKey) {
         clearTimeout(underTimer);
         under = null;
@@ -436,6 +454,7 @@
 
   let veilTimer: ReturnType<typeof setTimeout> | undefined;
   function onImgLoad() {
+    markPainted(untrack(() => displayUrl));
     // A known cover or an in-place low->high upgrade was already visible: no shimmer, no fade.
     if (phase === "ready") return;
     phase = "ready";

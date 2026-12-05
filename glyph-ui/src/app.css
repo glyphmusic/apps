@@ -153,7 +153,21 @@ html.compact *::-webkit-scrollbar { display: none; width: 0; height: 0; }
 .lp-hold { transform: scale(.965) !important; transition: transform .18s var(--ease) !important; }
 .lp-pop { animation: lp-pop .32s cubic-bezier(.34, 1.56, .64, 1); }
 @keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
+/* Pictures loading for the first time (lib/img-fade.ts). */
+img.img-in { animation: img-in .46s cubic-bezier(.22, 1, .36, 1) both; }
+@keyframes img-in { from { opacity: 0; filter: blur(8px); } 60% { opacity: 1; } to { opacity: 1; filter: blur(0); } }
 @keyframes rise-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+/* Lists that appear (top songs, liked songs, cards): items rise in one after
+   another, like the Profile cards. `backwards` so hover/press transforms stay free. */
+.rise-list > * { animation: rise-in .36s var(--ease) backwards; }
+.rise-list > :nth-child(2) { animation-delay: 30ms; }
+.rise-list > :nth-child(3) { animation-delay: 60ms; }
+.rise-list > :nth-child(4) { animation-delay: 90ms; }
+.rise-list > :nth-child(5) { animation-delay: 120ms; }
+.rise-list > :nth-child(6) { animation-delay: 150ms; }
+.rise-list > :nth-child(7) { animation-delay: 180ms; }
+.rise-list > :nth-child(8) { animation-delay: 210ms; }
+.rise-list > :nth-child(n+9) { animation-delay: 240ms; }
 @keyframes spin { to { transform: rotate(360deg); } }
 
 @media (prefers-reduced-motion: reduce) {

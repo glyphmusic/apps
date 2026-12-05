@@ -20,6 +20,7 @@
   import Icon from "../components/Icon.svelte";
   import MixCover from "../brand/MixCover.svelte";
   import IconButton from "../components/IconButton.svelte";
+  import SearchToggle from "../components/SearchToggle.svelte";
   import Cover from "../components/Cover.svelte";
   import SongRow from "../components/SongRow.svelte";
   import EmptyState from "../components/EmptyState.svelte";
@@ -187,13 +188,8 @@
   // Inline fuzzy filter inside the section
   let searchOpen = $state(false);
   let filterQ = $state("");
-  let searchInput: HTMLInputElement | undefined = $state();
   const q = $derived(filterQ.trim());
   $effect(() => { void section.title; filterQ = ""; searchOpen = false; });
-  function openSearch() {
-    searchOpen = true;
-    tick().then(() => searchInput?.focus());
-  }
   function clearSearch(close = true) {
     filterQ = "";
     if (close) searchOpen = false;
@@ -402,23 +398,7 @@
 
       <div class="acts-r">
         {#if has}
-          {#if searchOpen || filterQ}
-            <div class="qbox" class:narrow>
-              <Icon name="search" size={14} color="var(--dim)" />
-              <input
-                bind:this={searchInput}
-                bind:value={filterQ}
-                placeholder={t("add.search")}
-                spellcheck="false"
-                onkeydown={(e) => { if (e.key === "Escape") { e.stopPropagation(); clearSearch(true); } }}
-              />
-              <button type="button" class="qclr" aria-label={t("tip.x")} onclick={() => clearSearch(true)}>
-                <Icon name="x" size={13} color="var(--dim)" />
-              </button>
-            </div>
-          {:else}
-            <IconButton name="search" size={17} box={36} label={t("add.search")} onclick={openSearch} />
-          {/if}
+          <SearchToggle bind:value={filterQ} bind:open={searchOpen} placeholder={t("add.search")} {narrow} />
         {/if}
       </div>
     </div>
@@ -493,13 +473,6 @@
   .acts-l { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; min-width: 0; }
   .acts-play { display: inline-flex; align-items: center; gap: 8px; }
   .acts-r { display: flex; align-items: center; gap: 8px; margin-left: auto; min-width: 0; }
-  .qbox { display: flex; align-items: center; gap: 8px; width: 204px; height: 32px; padding: 0 8px 0 10px; border-radius: 8px; background: #1a1a1d; transition: background-color .14s; }
-  .qbox.narrow { width: 156px; }
-  .qbox:focus-within { background: #242428; }
-  .qbox input { flex: 1; min-width: 0; background: none; border: 0; padding: 0; outline: none; font-size: var(--sm); color: var(--text); }
-  .qbox input::placeholder { color: var(--faint); }
-  .qclr { flex: none; width: 22px; height: 22px; border-radius: 5px; display: grid; place-items: center; transition: background-color .12s; }
-  .qclr:hover { background: rgba(255, 255, 255, .1); }
 
   .colwrap { margin-top: 6px; }
   .colhead { container-type: inline-size; display: flex; align-items: center; gap: 14px; height: 34px; padding: 0 10px; border-bottom: 1px solid rgba(255, 255, 255, .08); font-size: calc(12px * var(--k)); font-weight: 500; color: var(--faint); min-width: 0; }

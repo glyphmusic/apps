@@ -4,7 +4,7 @@
   // mode is on, says so and switches. "status": what of Glyph is down, with a
   // way to the full Settings > Status page. Closes on a click outside or Esc.
   import { onMount } from "svelte";
-  import { fade } from "svelte/transition";
+  import { drop } from "../motion";
   import Icon from "../components/Icon.svelte";
   import { app } from "../state.svelte";
   import { t } from "../i18n.svelte";
@@ -56,7 +56,8 @@
   style:left="{pos.left}px"
   style:top="{pos.top}px"
   style:width="{W}px"
-  transition:fade={{ duration: 120 }}
+  in:drop={{ duration: 220, y: -8, from: 0.94 }}
+  out:drop={{ duration: 130 }}
 >
   <svg class="arrow" style:left="{pos.arrow}px" width="32" height="13" viewBox="0 0 32 13" aria-hidden="true">
     <path d="M0 13.5 L0 12.5 C7 12.5 11 1.5 16 1.5 C21 1.5 25 12.5 32 12.5 L32 13.5 Z" fill="#202024" />

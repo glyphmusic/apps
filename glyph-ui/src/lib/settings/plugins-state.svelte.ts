@@ -8,13 +8,14 @@ import { setOverrides, t, tf } from "../i18n.svelte";
 import { setPluginThemes, type Theme } from "../theme";
 import { loadBackgrounds } from "../backgrounds.svelte";
 import { errText } from "./util";
+import { resetLiveDecos } from "../plugin-songs.svelte";
 import { preferOrder, sortLikeGlyph, type Named } from "./plugin-order";
 import type { PluginCatalog, PluginInstalled, PluginListing, PluginUiState, PluginVersion } from "./types";
 
 export const THEME_PREFIX = "plugin:";
 export const themeId = (id: string) => `${THEME_PREFIX}${id}`;
 
-const emptyUi = (): PluginUiState => ({ hidden: [], sections: [], pages: [], strings: {}, looks: [], menus: [], commands: [], views: [] });
+const emptyUi = (): PluginUiState => ({ hidden: [], sections: [], pages: [], strings: {}, looks: [], menus: [], commands: [], views: [], songs: { rules: [], marks: {} }, icons: {} });
 
 export const pl = $state({
   loaded: false,
@@ -50,6 +51,7 @@ export async function loadPlugins() {
   pl.installed = st.installed;
   pl.unfit = st.unfit ?? [];
   pl.ui = st.ui;
+  resetLiveDecos();
   pl.loaded = true;
   const themes: Theme[] = st.installed.filter((p) => p.theme).map((p) => ({ id: themeId(p.id), name: p.name, ...p.theme! }));
   setPluginThemes(themes);
@@ -183,7 +185,15 @@ export function atVersion(base: PluginListing, v: PluginVersion): PluginListing 
 
 /** Permissions as the warning lists them: `code`, then each permission. */
 export function allPermissions(m: PluginListing): string[] {
-  return [...(m.code ? ["code"] : []), ...m.permissions];
+  // A bundle asks for what the plugins it brings ask for.
+  const members = (m.bundle ?? []).filter((b) => !b.installed);
+  const code = m.code || members.some((b) => b.code);
+  return [...new Set([...(code ? ["code"] : []), ...m.permissions, ...members.flatMap((b) => b.permissions)])];
+}
+
+/** Runs code itself or brings a plugin that does (bundles). */
+export function hasCode(m: PluginListing): boolean {
+  return m.code || (m.bundle ?? []).some((b) => !b.installed && b.code);
 }
 
 function newPermissions(l: PluginListing, old: PluginListing): string[] {
@@ -202,7 +212,7 @@ function silentUpdates(): PluginListing[] {
 export function installPlugin(l: PluginListing, hold = false) {
   const old = findInstalled(l.id);
   const fresh = !old;
-  const asksMore = old ? newPermissions(l, old).length > 0 : l.code;
+  const asksMore = old ? newPermissions(l, old).length > 0 : hasCode(l);
   if (asksMore || (fresh && !app.config.plugins.skip_install_warning)) {
     pl.detail = l.id;
     pl.confirm = l;
@@ -218,7 +228,7 @@ export function acceptWarning() {
   const l = pl.confirm;
   if (!l) return;
   pl.confirm = null;
-  if (pl.confirmSkip && !l.code) app.setConfig((c) => { c.plugins.skip_install_warning = true; });
+  if (pl.confirmSkip && !hasCode(l)) app.setConfig((c) => { c.plugins.skip_install_warning = true; });
   return installNow(l, pl.confirmHold);
 }
 export function cancelWarning() { pl.confirm = null; }

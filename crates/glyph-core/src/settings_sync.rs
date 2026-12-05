@@ -155,7 +155,7 @@ pub const GROUPS: &[Group] = &[
         id: "look",
         parts: &[(
             "visuals",
-            &["theme", "intensity", "music_reactivity", "ascii_covers", "startup_animation", "ascii_effects", "throttle_unfocused", "glow_shape", "solid_color"],
+            &["theme", "intensity", "music_reactivity", "ascii_covers", "startup_animation", "ascii_effects", "throttle_unfocused", "glow_shape", "solid_color", "inline_tips"],
         )],
     },
     Group { id: "eq", parts: &[("audio", &["eq_enabled", "eq_preset", "eq_gains", "eq_bass_db", "eq_headroom_db"])] },

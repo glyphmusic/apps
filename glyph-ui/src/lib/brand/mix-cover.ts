@@ -44,3 +44,13 @@ export function drawMixCover(cv: HTMLCanvasElement, size: number, hue: number, s
   }
   ctx.globalAlpha = 1;
 }
+
+/** Short cover label that says what is in the mix: its genre or mood tag,
+ *  else its name without "mix" ("Morning Mix" -> "morning"), else its first
+ *  artist. Lowercase like the brand cover. */
+export function mixLabel(mix: { title: string; tags?: string[]; tracks: { artist: string }[] }): string {
+  const tag = mix.tags?.find((t) => t && t.toLowerCase() !== "fresh");
+  const name = mix.title.replace(/\bdaily\b|\bmix\b|\d+/gi, "").replace(/\s+/g, " ").trim();
+  const artist = mix.tracks[0]?.artist.split(/,|&| feat\.? | x /i)[0].trim();
+  return (tag || name || artist || "mix").toLowerCase();
+}

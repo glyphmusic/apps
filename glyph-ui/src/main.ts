@@ -1,17 +1,5 @@
-import { mount } from "svelte";
-import "./app.css";
-import App from "./App.svelte";
-import { installAndroidBack } from "./lib/compact/cstate.svelte";
-import { isTauri } from "./lib/api/backend";
-import { installBrowserKeyBlocker } from "./lib/keys";
+// Entry: a reset asked for in the web player wipes the browser's data first,
+// before any module (several read localStorage when they load) starts.
+import { wipeIfAsked } from "./lib/api/web-reset";
 
-installAndroidBack();
-if (isTauri()) installBrowserKeyBlocker();
-
-// Right click belongs to Glyph's own menus, not the webview's.
-addEventListener("contextmenu", (e) => {
-  const el = e.target as HTMLElement;
-  if (!el.closest("input, textarea, [contenteditable]")) e.preventDefault();
-});
-
-export default mount(App, { target: document.getElementById("app")! });
+void wipeIfAsked().finally(() => import("./boot"));

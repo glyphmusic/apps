@@ -86,10 +86,9 @@
     else if (!p.enabled && p.kind !== "theme") s = `${t("plugins.off")} · ${s}`;
     return s;
   }
-  /** Why a paused plugin waits: the Glyph versions it fits. */
-  function pausedStatus(p: PluginInstalled) {
-    const why = p.installable === "needs_older_app" && p.max_app ? tf("plugins.paused.older", { v: p.max_app }) : p.min_app ? tf("plugins.paused.newer", { v: p.min_app }) : t("plugins.needs_update");
-    return `${why} · ${metaLine(p, !p.checked && !p.local)}`;
+  /** Why a paused plugin waits: the Glyph versions it fits (shown in red). */
+  function pausedWhy(p: PluginInstalled) {
+    return p.installable === "needs_older_app" && p.max_app ? tf("plugins.paused.older", { v: p.max_app }) : p.min_app ? tf("plugins.paused.newer", { v: p.min_app }) : t("plugins.needs_update");
   }
   const catalogStatus = $derived(pl.loading ? t("plugins.loading") : pl.error ? tf("plugins.error", { e: pl.error }) : pl.catalog?.partial ? t("plugins.partial") : t("plugins.source"));
   const ownPlugin = $derived(ownIndex >= 0 ? pl.ui.pages[ownIndex] : undefined);
@@ -140,7 +139,7 @@
 {#snippet prow(m: PluginListing | PluginInstalled, status: string, installed: boolean)}
   <div class="srow pr">
     <button class="open" onclick={() => showPlugin(m.id)}>
-      <PluginPreview theme={m.theme} size={28} icon={m.look?.preview?.app_icon} />
+      <PluginPreview theme={m.theme} size={28} icon={m.icon ?? m.look?.preview?.app_icon} />
       <span class="px"><span class="pn">{m.name}</span><span class="ps">{status}</span></span>
     </button>
     <div class="pc">{#if installed}{@render ictl(m as PluginInstalled)}{:else}{@render listingControls(m)}{/if}</div>
@@ -275,10 +274,11 @@
           <div class="paused-desc">{t("plugins.paused.desc")}</div>
           <Rows>
             {#each pl.unfit as p (p.id)}
-              <div class="srow pr">
+              <!-- Greyed out at a glance; the Glyph version it needs in red. -->
+              <div class="srow pr paused">
                 <button class="open" onclick={() => showPlugin(p.id)}>
-                  <PluginPreview theme={p.theme} size={28} icon={p.look?.preview?.app_icon} />
-                  <span class="px"><span class="pn">{p.name}</span><span class="ps">{pausedStatus(p)}</span></span>
+                  <span class="pv"><PluginPreview theme={p.theme} size={28} icon={p.icon ?? p.look?.preview?.app_icon} /></span>
+                  <span class="px"><span class="pn">{p.name}</span><span class="ps"><span class="why">{pausedWhy(p)}</span> · {metaLine(p, !p.checked && !p.local)}</span></span>
                 </button>
                 <div class="pc">
                   {#if pl.busy[p.id]}<Spin />
@@ -342,6 +342,10 @@
   .cat-msg { padding-top: 8px; font-size: calc(12px * var(--k)); color: rgba(255, 255, 255, .48); }
   .srch { flex: 1 1 200px; min-width: 200px; height: 34px; padding: 0 10px; display: flex; align-items: center; gap: 8px; border-radius: 8px; background: rgba(255, 255, 255, .06); }
   .srch input { flex: 1; min-width: 0; border: 0; outline: 0; background: none; font-size: calc(13px * var(--k)); color: #fff; }
+  .paused .pv { display: flex; opacity: .4; filter: grayscale(1); }
+  .paused .pn { color: rgba(255, 255, 255, .45); }
+  .paused .ps { color: rgba(255, 255, 255, .35); }
+  .paused .why { color: var(--danger); }
   .paused-desc { padding: 0 0 8px; font-size: calc(12.5px * var(--k)); line-height: 18px; color: rgba(255, 255, 255, .6); }
   .empty { padding: 14px 0; font-size: calc(12.5px * var(--k)); color: rgba(255, 255, 255, .5); }
   .sk { padding-top: 14px; display: flex; flex-direction: column; gap: 6px; }

@@ -140,8 +140,7 @@ impl Installed {
     /// A file of the plugin's look on disk: in `look/` for installed
     /// plugins, next to the manifest for local ones.
     pub fn look_file(&self, name: &str) -> Option<PathBuf> {
-        let look = self.manifest.look.as_ref()?;
-        if !look.files().iter().any(|f| *f == name) || !valid_path(name) {
+        if !self.manifest.files().iter().any(|f| *f == name) || !valid_path(name) {
             return None;
         }
         let dir = self.dir();
@@ -150,9 +149,8 @@ impl Installed {
 
     /// A look file's bytes when they pass [`check_look_file`].
     fn look_bytes(&self, name: &str) -> Option<Vec<u8>> {
-        let look = self.manifest.look.as_ref()?;
         let bytes = std::fs::read(self.look_file(name)?).ok()?;
-        match check_look_file(look, name, &bytes) {
+        match check_plugin_file(&self.manifest, name, &bytes) {
             Ok(()) => Some(bytes),
             Err(e) => {
                 tracing::warn!(plugin = %self.manifest.id, "look: {e:#}");
@@ -213,15 +211,19 @@ impl Installed {
     /// app icon of the wrong size …), for the plugin page. Glyph skips
     /// these parts and uses its own.
     pub fn look_problems(&self) -> Vec<String> {
-        let Some(look) = &self.manifest.look else { return Vec::new() };
-        look.files()
+        self.manifest.files()
             .into_iter()
             .filter_map(|name| {
                 let Some(path) = self.look_file(name) else { return Some(format!("{name}: not a file of the plugin")) };
                 let Ok(bytes) = std::fs::read(&path) else { return Some(format!("{name}: missing")) };
-                check_look_file(look, name, &bytes).err().map(|e| format!("{e:#}"))
+                check_plugin_file(&self.manifest, name, &bytes).err().map(|e| format!("{e:#}"))
             })
             .collect()
+    }
+
+    /// The plugin's own picture as a `data:` address, checked.
+    pub fn icon_data_url(&self) -> Option<String> {
+        self.look_data_url(self.manifest.icon.as_ref()?)
     }
 
     /// The look's background pictures that are on disk, in manifest order
@@ -311,6 +313,49 @@ pub fn check_look_file(look: &LookSpec, name: &str, bytes: &[u8]) -> Result<()> 
     Ok(())
 }
 
+/// Checks one file of the plugin (from [`Manifest::files`]): as a file of
+/// its look, and as its icon.
+pub fn check_plugin_file(m: &Manifest, name: &str, bytes: &[u8]) -> Result<()> {
+    if let Some(look) = m.look.as_ref().filter(|l| l.files().iter().any(|f| *f == name)) {
+        check_look_file(look, name, bytes)?;
+    }
+    if m.icon.as_deref() == Some(name) {
+        check_icon(name, bytes)?;
+    }
+    if !m.files().iter().any(|f| *f == name) {
+        bail!("{name}: not a file of the plugin");
+    }
+    Ok(())
+}
+
+/// Checks a plugin's own picture: small, a square PNG ([`ICON_SIDES`]
+/// pixels), a WebP or an SVG.
+pub fn check_icon(name: &str, bytes: &[u8]) -> Result<()> {
+    if bytes.len() > MAX_PLUGIN_ICON {
+        bail!("{name}: the icon may have {} KB", MAX_PLUGIN_ICON / 1024);
+    }
+    match name.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase()).as_deref() {
+        Some("png") => {
+            let (w, h) = png_size(bytes).ok_or_else(|| anyhow!("{name}: not a PNG file"))?;
+            if w != h || !ICON_SIDES.contains(&w) {
+                bail!("{name}: the icon must be square, {} to {} pixels (it is {w} x {h})", ICON_SIDES.start(), ICON_SIDES.end());
+            }
+        }
+        Some("webp") if bytes.len() > 12 && &bytes[..4] == b"RIFF" && &bytes[8..12] == b"WEBP" => {}
+        Some("svg") if std::str::from_utf8(bytes).is_ok_and(|s| s.contains("<svg") && !s.to_ascii_lowercase().contains("<script")) => {}
+        _ => bail!("{name}: the icon is not a .png, .webp or .svg file"),
+    }
+    Ok(())
+}
+
+/// Width and height of a PNG.
+fn png_size(bytes: &[u8]) -> Option<(u32, u32)> {
+    if !bytes.starts_with(b"\x89PNG\r\n\x1a\n") || bytes.len() < 24 || &bytes[12..16] != b"IHDR" {
+        return None;
+    }
+    Some((u32::from_be_bytes(bytes[16..20].try_into().ok()?), u32::from_be_bytes(bytes[20..24].try_into().ok()?)))
+}
+
 /// Checks an app icon: a PNG, square, [`APP_ICON_SIDES`] pixels.
 pub fn check_app_icon(bytes: &[u8]) -> Result<()> {
     if !bytes.starts_with(b"\x89PNG\r\n\x1a\n") || bytes.len() < 24 || &bytes[12..16] != b"IHDR" {
@@ -327,20 +372,23 @@ pub fn check_app_icon(bytes: &[u8]) -> Result<()> {
 /// Downloads the files of `listing`'s look (style sheet, pictures, fonts,
 /// icons, at the listed commit), checked; empty without a look.
 pub async fn fetch_look(http: &reqwest::Client, listing: &Listing) -> Result<Vec<(String, Vec<u8>)>> {
-    let Some(look) = &listing.manifest.look else { return Ok(Vec::new()) };
+    let m = &listing.manifest;
+    if m.files().is_empty() {
+        return Ok(Vec::new());
+    }
     if !valid_repo(&listing.repo) || !valid_path(&listing.path) || !listing.rev.bytes().all(|b| b.is_ascii_alphanumeric() || b"-_./".contains(&b)) {
         bail!("invalid plugin location");
     }
     let mut out = Vec::new();
     let mut total = 0usize;
-    for name in look.files() {
+    for name in m.files() {
         if !valid_path(name) {
             bail!("invalid look file");
         }
         let file = if listing.path.is_empty() { name.clone() } else { format!("{}/{name}", listing.path) };
         let url = format!("https://raw.githubusercontent.com/{}/{}/{file}", listing.repo, listing.rev);
         let r = http.get(url).send().await?.error_for_status()?;
-        let max = look.max_size(name);
+        let max = m.max_file_size(name);
         if r.content_length().is_some_and(|n| n as usize > max) {
             bail!("{name} is too large");
         }
@@ -356,7 +404,7 @@ pub async fn fetch_look(http: &reqwest::Client, listing: &Listing) -> Result<Vec
         if total > MAX_LOOK_TOTAL {
             bail!("the look's files are larger than {} MB together", MAX_LOOK_TOTAL / (1024 * 1024));
         }
-        check_look_file(look, name, &bytes)?;
+        check_plugin_file(m, name, &bytes)?;
         out.push((name.clone(), bytes));
     }
     Ok(out)
@@ -384,14 +432,13 @@ pub fn install_with_look(listing: &Listing, code: Option<&[u8]>, look: &[(String
         (None, _) => {}
     }
     // Every file the look names, checked, and nothing else.
-    let spec = listing.manifest.look.as_ref();
-    let wanted: Vec<&String> = spec.map(|l| l.files()).unwrap_or_default();
+    let wanted: Vec<&String> = listing.manifest.files();
     if look.iter().map(|(_, b)| b.len()).sum::<usize>() > MAX_LOOK_TOTAL {
         bail!("{id}: the look's files are too large together");
     }
     for name in &wanted {
         let Some((_, bytes)) = look.iter().find(|(n, _)| n == *name) else { bail!("{id}: {name} of the look is missing") };
-        check_look_file(spec.expect("files come from the look"), name, bytes)?;
+        check_plugin_file(&listing.manifest, name, bytes)?;
     }
     // An update cannot reuse a key under a changed destination declaration.
     if let Some(old) = paths::read_json::<Manifest>(&dir.join(MANIFEST_FILE)).filter(|m| m.id == *id) {

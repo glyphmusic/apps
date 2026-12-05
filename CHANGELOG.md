@@ -1,5 +1,39 @@
 # Changelog
 
+## 0.16.0 - 2026-12-05
+
+### Added
+
+- **More word-by-word lyrics**: Glyph now also gets lyrics from lrc.red, so many more songs light up word by word. Apple Music lyrics always come first when there are some, also in the list of other versions.
+- **Other versions open at once**: every lyrics version Glyph finds for a song is saved, so "Other versions" shows them right away. Saved versions are looked up again in the background once a day (not under Data Saver).
+- **AI assistants can write lyrics**: the new tool `set_lyrics` writes or replaces a song's lyrics, plain or timed per line or per word, and they show right away. `get_lyrics` can now give the timed lyrics too.
+- **Notification for AI access requests**: when an AI app asks to control Glyph, you also get a system notification on the computer and on the phone, with the app's name and the code.
+- **Plugins and themes in one, bundles and own icons**: a plugin can now hold colours, a look, code, settings and menus in one file (kind `plugin`). A bundle installs several plugins together and removes them together. Every plugin can have its own picture, shown in the store, the plugin list and the sidebar.
+- **Plugins can see and mark songs**: a plugin with the new songs permission can read song details (like downloaded) and change how songs look in lists: a badge on the cover, a tag, its own text, colours or small safe HTML pieces. It can also hide or fade songs by rule.
+- **Plugins can change spacing and add a title bar button**: a plugin can make everything tighter or airier, everywhere or for single parts. It can also add a button to the title bar, with a short status next to it, that opens its own full page.
+
+### Fixed
+
+- **Lyrics all at 0:00**: some Apple Music lyrics came without real timing and every line showed at 0:00. These now show as plain text, and Glyph keeps looking for a timed version.
+- **AI access requests close everywhere**: once a request is answered on one device or runs out, its prompt closes on all your devices and does not come back. Needs the next server version.
+- **ChatGPT icon**: connected AI sessions from sites without a plain `/favicon.ico` (like chatgpt.com) now show their icon.
+- **Scroll position on phones**: going Back no longer lands a bit lower than where you were. Home, Search and Library also keep their place when you come back by tapping the tab, and the Settings list keeps its place when you come back from a page.
+- **Settings links on phones**: buttons that open one settings page (for example Sign in, Support or Plugins) now open that page, not only the Settings list.
+- **Plugin details on phones**: tapping Browse or Installed now closes the plugin you were looking at.
+
+### Changed
+
+- **Mix covers say what is inside**: instead of "mix 1", a mix cover now shows its genre, mood or time of day (like "dream pop" or "late night"). Long words get smaller so they are never cut off.
+- **Smoother lists**: songs, albums, artists and cards on Artist, Profile, Stats and Recap pages and in Liked Songs now fade in one after another.
+- **Cleaner artist page**: the small "Artist" label above the artist name is gone.
+- **More coloured words in titles**: like "for you" on Home, one word of the section titles on Artist, Profile, Stats and Recap pages is now in your accent colour.
+- **Calmer line lyrics**: lyrics that only know when a line starts (not each word) no longer get a fill running from left to right. The line just lights up.
+- **Access requests as a sheet on phones**: the prompt where an AI app asks for access now comes up from the bottom on phones.
+- **Long notes scroll on phones**: a Glyph note too long for its box now scrolls by itself on phones, the same way it does on the computer when you hover it.
+- **Recent errors for everyone**: Settings > About > Recent errors now shows on every device, also without Advanced.
+- **Settings tabs fade at the edges on phones**: the row of tabs on a settings page fades out left and right when there are more to scroll to.
+- **Paused plugins stand out**: paused plugins are greyed out, and the Glyph version they need shows in red.
+
 ## 0.15.4 - 2026-12-04
 
 ### Added

@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Android 12+ start screen: the launcher icon is a plain PNG (no adaptive
+         icon), so Android puts it on a light plate. Make that plate and the
+         screen the app's black so only the icon shows. -->
+    <style name="Theme.Glyph" parent="Theme.AppCompat.NoActionBar">
+        <item name="android:windowBackground">#030303</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowSplashScreenBackground">#030303</item>
+        <item name="android:windowSplashScreenIconBackgroundColor">#030303</item>
+    </style>
+</resources>

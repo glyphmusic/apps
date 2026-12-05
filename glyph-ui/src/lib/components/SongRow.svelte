@@ -61,6 +61,8 @@
   import ToggleButton from "./ToggleButton.svelte";
   import PlayingBars from "./PlayingBars.svelte";
   import DownloadBadge from "./DownloadBadge.svelte";
+  import SongDeco from "./SongDeco.svelte";
+  import { decoOf, reportShown } from "../plugin-songs.svelte";
   import { app } from "../state.svelte";
   import { playlistScroll } from "../state/list-nav.svelte";
   import { saveMenu } from "../pages/lists/actions";
@@ -82,6 +84,9 @@
     lifted?: boolean;
   } = $props();
   const tr = $derived(tracks[index]);
+  // What plugins put on this song (badge, tag, own texts, HTML).
+  const deco = $derived(lifted ? null : decoOf(tr));
+  $effect(() => { if (!lifted) reportShown(tr); });
   const playing = $derived(app.isCurrent(tr));
   const liked = $derived(app.isLiked(tr));
   const key = $derived(trackKey(tr));
@@ -131,7 +136,7 @@
   }
 </script>
 
-<div class="row" class:lifted class:located class:off={dimmed && !picking} class:sel={selected && !picking && !lifted} class:picking class:picked class:menu={!lifted && app.ctx?.track === tr} title={unavailable && !blocked ? t("tip.track_unavailable") : undefined} data-nav-row={index} onclick={play} oncontextmenu={menu}
+<div class="row {deco?.class ?? ''}" class:gone={deco?.hide && !picking} class:deco-row={!!deco?.html?.row} class:lifted class:located class:off={(dimmed || deco?.dim) && !picking} style:--deco-tint={deco?.tint} class:sel={selected && !picking && !lifted} class:picking class:picked class:menu={!lifted && app.ctx?.track === tr} title={unavailable && !blocked ? t("tip.track_unavailable") : undefined} data-nav-row={index} onclick={play} oncontextmenu={menu}
   onpointerenter={hoverIn} onpointerleave={hoverOut}
   onpointerdown={(e) => draggable && !picking && e.button === 0 && ondragstart?.(e)} onkeydown={(e) => e.key === "Enter" && play()} role="row" tabindex="-1" aria-selected={picking ? picked : undefined}>
   <span class="num">
@@ -144,9 +149,12 @@
       <span class="p"><Icon name="play" size={13} color="var(--text)" /></span>
     {/if}
   </span>
-  <Cover track={tr} size={40} radius={6} />
+  <span class="cvw">
+    <Cover track={tr} size={40} radius={6} />
+    {#if deco}<SongDeco {deco} part="cover" />{/if}
+  </span>
   <span class="tx">
-    <span class="tl" class:on={playing}><SongTitle rating={rating(tr)}>{tr.title}</SongTitle></span>
+    <span class="tl" class:on={playing}><SongTitle rating={rating(tr)}>{deco?.title ?? tr.title}</SongTitle>{#if deco}<SongDeco {deco} part="title" />{/if}</span>
     <span class="ar">
       {#if dl === "busy"}
         <button
@@ -162,13 +170,14 @@
       {:else if dl === "done"}
         <span class="dl" use:tip={dlTip}><DownloadBadge state="done" size={14} /></span>
       {/if}
-      <button class="link trunc" onclick={(e) => { e.stopPropagation(); app.openArtistPage(tr.artist); }}>{tr.artist}</button>
+      {#if deco?.subtitle}<span class="trunc">{deco.subtitle}</span>{:else}<button class="link trunc" onclick={(e) => { e.stopPropagation(); app.openArtistPage(tr.artist); }}>{tr.artist}</button>{/if}
     </span>
   </span>
   {#if album}
     <span class="al trunc">{#if tr.album}<button class="link trunc" onclick={(e) => { e.stopPropagation(); app.openAlbum(tr.album!, tr.artist, [], tr); }}>{tr.album}</button>{/if}</span>
   {/if}
   <span class="like" class:keep={liked}><ToggleButton name="heart" size={15} on={liked} accent="var(--accent)" onclick={() => app.toggleLike(tr)} oncontextmenu={saveMenu(tr)} /></span>
+  {#if deco?.html?.row}<SongDeco {deco} part="row" />{/if}
   <span class="du mono">{fmtMs(tr.duration_ms)}</span>
   <button class="more" aria-label={t("tip.ellipsis-vertical")} onclick={menu}><Icon name="ellipsis-vertical" size={16} color="var(--dim)" /></button>
 </div>
@@ -180,6 +189,11 @@
   .row.lifted { background: hsl(0 0% 18%); cursor: grabbing; }
   .row.sel { background: rgba(255, 255, 255, .1); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .14); }
   .row.off { opacity: .4; }
+  .row.gone { display: none; }
+  /* A plugin's row HTML takes its room from the title, not the album column. */
+  .row.deco-row .al { flex-shrink: 0; }
+  .row[style*="--deco-tint"] { box-shadow: inset 2px 0 0 var(--deco-tint); }
+  .cvw { position: relative; flex: none; display: flex; border-radius: 6px; }
   .row.picked { background: color-mix(in srgb, var(--accent) 12%, transparent); }
   .row.located { animation: row-locate 1.15s var(--ease); }
   @keyframes row-locate {
@@ -195,7 +209,7 @@
   .row:hover .n { opacity: 0; }
   .row:hover .p { opacity: 1; }
   .tx { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
-  .tl { font-size: var(--md); color: var(--text); min-width: 0; }
+  .tl { display: flex; align-items: center; gap: 6px; font-size: var(--md); color: var(--text); min-width: 0; }
   .tl.on { color: var(--accent); font-weight: 600; }
   .ar { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: var(--sm); color: var(--dim); }
   .dl { flex: none; width: 16px; height: 16px; display: grid; place-items: center; }

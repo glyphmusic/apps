@@ -39,7 +39,7 @@
     ...(onWeb() && !pwa.installed ? [{ icon: "smartphone", label: t(pwa.ios ? "web.pwa.add_home" : "web.install_app"), run: openInstallSheet }] : []),
     ...(admin.on ? [{ icon: "server", label: t("admin.title"), run: () => { admin.sub = ""; app.navigate("server"); } }] : []),
     // Pages of running plugins.
-    ...(pl.ui.views ?? []).map((v) => ({ icon: "puzzle", label: v.title, run: () => app.openPluginPage(v.id) })),
+    ...(pl.ui.views ?? []).map((v) => ({ icon: v.icon ?? "puzzle", label: v.title, run: () => app.openPluginPage(v.id) })),
     { icon: "settings", label: t("nav.settings"), run: () => app.openSettings() },
   ]);
 </script>

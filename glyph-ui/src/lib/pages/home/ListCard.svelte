@@ -1,5 +1,6 @@
 <script lang="ts">
   import ListCover from "../../components/ListCover.svelte";
+  import CardPlay from "./CardPlay.svelte";
   import { app } from "../../state.svelte";
   import { t, tf } from "../../i18n.svelte";
   import type { ListKey } from "../../api/types";
@@ -30,6 +31,10 @@
       app.openListView(list);
     }
   }
+  function play() {
+    if (tracks.length) app.play(tracks, 0, title);
+    else if (list.kind === "album" && !list.artist.startsWith("@")) app.playAlbum(list.title, list.artist);
+  }
   function menu(e: MouseEvent) {
     e.preventDefault();
     e.stopPropagation();
@@ -38,7 +43,10 @@
 </script>
 
 <div class="card" onclick={open} oncontextmenu={menu} onkeydown={(e) => e.key === "Enter" && open()} role="button" tabindex="-1">
-  <ListCover {list} size={176} />
+  <div class="art">
+    <ListCover {list} size={176} />
+    <CardPlay onplay={play} />
+  </div>
   <div class="t trunc">{title}</div>
   {#if sub}<div class="a trunc">{sub}</div>{/if}
 </div>
@@ -46,6 +54,7 @@
 <style>
   .card { flex: none; width: 192px; padding: 8px; border-radius: 10px; display: flex; flex-direction: column; gap: 4px; cursor: pointer; transition: background-color .24s ease-out; }
   .card:hover { background: rgba(255, 255, 255, .05); transition-duration: .12s; }
+  .art { position: relative; width: 176px; height: 176px; }
   .t { padding-top: 4px; font-size: var(--md); font-weight: 500; }
   .a { font-size: var(--sm); color: var(--dim); }
 </style>

@@ -24,7 +24,8 @@
   import PluginPreview from "./PluginPreview.svelte";
   import RiskNote from "./RiskNote.svelte";
   import { pinPluginIcon, pluginConflicts, pluginOverrides, preferPlugin, setLocalOnly } from "./plugins-state.svelte";
-  import { acceptWarning, allPermissions, atVersion, cancelWarning, closeDetail, findInstalled, findListing, installPlugin, isHeld, pl, refreshCatalog, setEnabled, setHeld, uninstallPlugin, themeId } from "./plugins-state.svelte";
+  import { openPlugin } from "./settings.svelte";
+  import { acceptWarning, allPermissions, hasCode, atVersion, cancelWarning, closeDetail, findInstalled, findListing, installPlugin, isHeld, pl, refreshCatalog, setEnabled, setHeld, uninstallPlugin, themeId } from "./plugins-state.svelte";
   import type { PluginVersion } from "./types";
   import { openUrl } from "./util";
   import { setTab } from "./settings.svelte";
@@ -74,7 +75,7 @@
   const dash = (s: string | null | undefined) => (s && s.trim() ? s : "–");
   const source = $derived(m ? (m.path ? `${m.repo}/${m.path}` : m.repo) : "");
   const pinned = $derived(m && m.rev.length === 40 ? `${source} @ ${m.rev.slice(0, 7)}` : source);
-  const canSkip = $derived(!!m && !m.code && !installed);
+  const canSkip = $derived(!!m && !hasCode(m) && !installed);
   const newer = $derived(!!update);
   const ownPage = $derived(pl.ui.pages.findIndex((p) => p.id === id));
   const ICON = "rgba(255,255,255,.7)";
@@ -104,13 +105,13 @@
     {/if}
   {:else}
     <div class="head">
-      <PluginPreview theme={m.theme} size={64} icon={m.look?.preview?.app_icon} />
+      <PluginPreview theme={m.theme} size={64} icon={m.icon ?? m.look?.preview?.app_icon} />
       <div class="hx">
         <div class="hn">{m.name}</div>
         <div class="hs">{sub}</div>
         <div class="chips">
           <Chip kind="kind">{checked ? t("plugins.checked") : t("plugins.community")}</Chip>
-          <Chip kind="kind">{m.kind === "theme" ? t("plugins.kind.theme") : t("plugins.kind.extension")}</Chip>
+          <Chip kind="kind">{t(`plugins.kind.${["theme", "plugin", "bundle"].includes(m.kind) ? m.kind : "extension"}`)}</Chip>
           {#if m.code}<Chip kind="kind">{t("plugins.kind.code")}</Chip>{/if}
         </div>
       </div>
@@ -260,6 +261,17 @@
       </Rows>
     {/if}
 
+    {#if m.bundle?.length}
+      <SectionLabel text={t("plugins.bundle.title")} />
+      <Rows>
+        {#each m.bundle as b (b.id)}
+          <div class="srow"><RowBase label={b.name ?? b.id} status={!b.found ? t("plugins.bundle.missing") : b.installed ? t("plugins.bundle.installed") : b.code ? t("plugins.kind.code") : undefined}>
+            {#if b.found}<Button onclick={() => openPlugin(b.id)}>{t("plugins.bundle.open")}</Button>{/if}
+          </RowBase></div>
+        {/each}
+      </Rows>
+    {/if}
+
     {#if allPermissions(m).length || m.sections.length || m.menus.length || m.commands?.length || m.page || m.strings || m.hide.length || m.look}
       <SectionLabel text={t("plugins.does")} />
       <Rows>
@@ -268,6 +280,7 @@
         {#if m.menus.length}<div class="srow"><RowBase label={t("plugins.does.menus")}><span class="v">{m.menus.join(", ")}</span></RowBase></div>{/if}
         {#if m.commands?.length}<div class="srow"><RowBase label={t("plugins.does.commands")} info={t("plugins.does.commands.desc")}><span class="v">{m.commands.join(", ")}</span></RowBase></div>{/if}
         {#if m.page}<div class="srow"><RowBase label={t("plugins.does.page")}><span class="v">{m.page}</span></RowBase></div>{/if}
+        {#if m.topbar}<div class="srow"><RowBase label={t("plugins.does.topbar")} /></div>{/if}
         {#if m.strings}<div class="srow"><RowBase label={t("plugins.does.strings")}><span class="v">{m.strings}</span></RowBase></div>{/if}
         {#if m.hide.length}<div class="srow"><RowBase label={t("plugins.does.hide")}><span class="v">{m.hide.map((k) => t(k)).join(", ")}</span></RowBase></div>{/if}
         {#if m.look?.font}<div class="srow"><RowBase label={t("plugins.does.font")}><span class="v">{t(`plugins.font.${m.look.font}`)}</span></RowBase></div>{/if}
@@ -276,6 +289,8 @@
         {#if m.look?.splash}<div class="srow"><RowBase label={t("plugins.does.splash")} info={t("plugins.does.splash.desc")} /></div>{/if}
         {#if m.look?.app_icon}<div class="srow"><RowBase label={t("plugins.does.app_icon")} info={t("plugins.does.app_icon.desc")}>{#if m.kind === "theme" && curTheme !== themeId(id)}<span class="v">{t("plugins.app_icon.pick_theme")}</span>{:else if pl.canPinIcon && installed?.enabled}<Button onclick={() => pinPluginIcon(id)}>{t("plugins.pin_icon")}</Button>{/if}</RowBase></div>{/if}
         {#if m.look?.radius != null}<div class="srow"><RowBase label={t("plugins.does.corners")}><span class="v">{tf("plugins.corners.value", { p: Math.round(m.look.radius * 100) })}</span></RowBase></div>{/if}
+        {#if m.look?.spacing != null}<div class="srow"><RowBase label={t("plugins.does.spacing")}><span class="v">{tf("plugins.corners.value", { p: Math.round(m.look.spacing * 100) })}</span></RowBase></div>{/if}
+        {#each Object.entries(m.look?.spacings ?? {}) as [part, k] (part)}<div class="srow"><RowBase label={t(`plugins.spacing.part.${part}`)}><span class="v">{tf("plugins.corners.value", { p: Math.round(k * 100) })}</span></RowBase></div>{/each}
         {#each Object.entries(m.look?.radii ?? {}) as [part, k] (part)}<div class="srow"><RowBase label={t(`plugins.corners.part.${part}`)}><span class="v">{tf("plugins.corners.value", { p: Math.round(k * 100) })}</span></RowBase></div>{/each}
         {#if m.look?.backgrounds}<div class="srow"><RowBase label={t("plugins.does.backgrounds")}><span class="v">{m.look.backgrounds}</span></RowBase></div>{/if}
         {#if m.look?.icons}<div class="srow"><RowBase label={t("plugins.does.icons")}><span class="v">{m.look.icons}</span></RowBase></div>{/if}

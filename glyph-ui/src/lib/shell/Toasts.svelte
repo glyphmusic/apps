@@ -15,6 +15,9 @@
   let enteredMap = $state<Record<number, boolean>>({});
   let scrollMap = $state<Record<number, { dist: number; dur: number }>>({});
   const expanded = $derived(open || drag !== null);
+  /** Phones and tablets cannot hover: there the front toast scrolls its
+   *  long text by itself, the same way a hovered toast does on a computer. */
+  const touch = typeof matchMedia !== "undefined" && matchMedia("(hover: none)").matches;
   const live = $derived(app.toasts.filter((x) => !x.gone));
   const height = $derived(expanded ? live.length * (H + GAP) : H + Math.min(DECK, Math.max(0, live.length - 1)) * PEEK);
 
@@ -195,6 +198,7 @@
     {@const baseOpacity = slot < 0 ? 0 : Math.max(0, 1 - depth * 0.22) * (depth > DECK ? 0 : 1)}
     {@const dragFade = isDragging ? Math.max(0.25, 1 - Math.max(Math.abs(dx) / 220, Math.max(0, -dy) / 60) * 0.65) : 1}
     {@const m = scrollMap[x.id]}
+    {@const roll = open || (touch && slot === 0)}
     <div
       class="toast"
       class:entering={!enteredMap[x.id]}
@@ -217,11 +221,11 @@
         {#if x.kind !== "plain"}<Icon name={x.kind === "ok" ? "check" : "info"} size={15} color={x.kind === "ok" ? "hsl(145 55% 52%)" : "rgba(255,255,255,.6)"} />{/if}
         <span
           class="tx"
-          class:hover={open}
-          class:animate={open && !!m}
+          class:hover={roll}
+          class:animate={roll && !!m}
           style:--scroll-dist={m ? `${-m.dist}px` : "0px"}
           style:--scroll-dur={m ? `${m.dur}s` : "4s"}
-          use:measure={{ id: x.id, open, key: `${x.title}\0${x.sub ?? ""}` }}
+          use:measure={{ id: x.id, open: roll, key: `${x.title}\0${x.sub ?? ""}` }}
         >
           <span class="tx-track">
             <b>{x.title}</b>

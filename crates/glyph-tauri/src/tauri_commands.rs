@@ -1323,6 +1323,11 @@ pub fn plugin_view(core: C<'_>, plugin: String) -> Res<Value> {
 }
 
 #[tauri::command(rename_all = "snake_case")]
+pub fn plugin_songs_shown(core: C<'_>, tracks: Vec<glyph_protocol::Track>) {
+    plugins::plugin_songs_shown(&core, tracks)
+}
+
+#[tauri::command(rename_all = "snake_case")]
 pub fn plugin_view_action(core: C<'_>, plugin: String, row: String, action: String) -> Res {
     plugins::plugin_view_action(&core, plugin, row, action)
 }

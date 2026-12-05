@@ -194,6 +194,9 @@ pub struct Core {
     playback_pos_saved: Mutex<Option<(u64, u64)>>,
     /// `track_key`s currently known to be unavailable (from server or failed checks/playback).
     unavailable: Mutex<HashSet<String>>,
+    /// `track_key` -> the UI's own keys (`title|artist`, trimmed + lowercased)
+    /// seen for it, so updates reach the screen, which keys songs differently.
+    ui_keys: Mutex<HashMap<String, HashSet<String>>>,
     /// Generation counter cancelling superseded debounced queue pre-checks.
     queue_check_gen: AtomicU64,
     /// Recently verified playable queue tracks (`track_key` -> when verified).
@@ -300,6 +303,7 @@ impl Core {
             playback_pos_dirty: AtomicBool::new(false),
             playback_pos_saved: Mutex::new(None),
             unavailable: Mutex::new(HashSet::new()),
+            ui_keys: Mutex::new(HashMap::new()),
             queue_check_gen: AtomicU64::new(0),
             queue_checked_ok: Mutex::new(HashMap::new()),
             queue_checking: Mutex::new(HashSet::new()),
@@ -2218,13 +2222,14 @@ impl Core {
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .remove(&key);
+        self.remember_ui_key(track);
         let inserted = self
             .unavailable
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .insert(key.clone());
         if inserted {
-            self.emit("unavailable", json!({ "unavailable": [key], "available": [] }));
+            self.emit("unavailable", json!({ "unavailable": self.to_ui_keys(&[key]), "available": [] }));
         }
         if report_server {
             if let Some(b) = self.backend() {
@@ -2250,8 +2255,9 @@ impl Core {
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .remove(&key);
+        self.remember_ui_key(track);
         if removed {
-            self.emit("unavailable", json!({ "unavailable": [], "available": [key] }));
+            self.emit("unavailable", json!({ "unavailable": [], "available": self.to_ui_keys(&[key]) }));
             if report_server {
                 if let Some(b) = self.backend() {
                     b.report_track_unavailable(track.clone(), false, reason);
@@ -2260,14 +2266,47 @@ impl Core {
         }
     }
 
-    /// Snapshot of all locally known unavailable `track_key`s.
+    /// Snapshot of all locally known unavailable songs, as UI keys.
     pub fn unavailable_keys(&self) -> Vec<String> {
-        self.unavailable
+        let keys: Vec<String> = self
+            .unavailable
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .iter()
             .cloned()
-            .collect()
+            .collect();
+        self.to_ui_keys(&keys)
+    }
+
+    /// The UI's key for a song (see `trackKey` in `glyph-ui/src/lib/api/types.ts`).
+    fn ui_key(t: &Track) -> String {
+        format!("{}|{}", t.title.trim().to_lowercase(), t.artist.trim().to_lowercase())
+    }
+
+    /// Remembers which UI key belongs to `t`'s `track_key`.
+    fn remember_ui_key(&self, t: &Track) {
+        let key = glyph_core::dedupe::track_key(t);
+        if key.is_empty() {
+            return;
+        }
+        let mut map = self.ui_keys.lock().unwrap_or_else(|e| e.into_inner());
+        if map.len() > 20_000 {
+            map.clear();
+        }
+        map.entry(key).or_default().insert(Self::ui_key(t));
+    }
+
+    /// `track_key`s -> every UI key seen for them (plus the key itself).
+    fn to_ui_keys(&self, keys: &[String]) -> Vec<String> {
+        let map = self.ui_keys.lock().unwrap_or_else(|e| e.into_inner());
+        let mut out: HashSet<String> = HashSet::new();
+        for k in keys {
+            out.insert(k.clone());
+            if let Some(ui) = map.get(k) {
+                out.extend(ui.iter().cloned());
+            }
+        }
+        out.into_iter().collect()
     }
 
     /// Batch-checks global unavailability for `tracks` against the server and
@@ -2276,10 +2315,14 @@ impl Core {
         if tracks.is_empty() {
             return Vec::new();
         }
+        for t in &tracks {
+            self.remember_ui_key(t);
+        }
         let queried: Vec<String> = tracks
             .iter()
             .map(glyph_core::dedupe::track_key)
             .collect();
+        let ui_of: Vec<String> = tracks.iter().map(Self::ui_key).collect();
         let server_hits = if let Some(b) = self.backend() {
             b.tracks_availability(tracks).await
         } else {
@@ -2301,15 +2344,21 @@ impl Core {
                     }
                 }
             }
+            // Answer with the UI's keys: the screen matches rows by those.
             queried
-                .into_iter()
-                .filter(|k| set.contains(k))
+                .iter()
+                .zip(ui_of)
+                .filter(|(k, _)| set.contains(*k))
+                .map(|(_, ui)| ui)
                 .collect::<HashSet<_>>()
                 .into_iter()
                 .collect::<Vec<_>>()
         };
         if !added.is_empty() || !removed.is_empty() {
-            self.emit("unavailable", json!({ "unavailable": added, "available": removed }));
+            self.emit(
+                "unavailable",
+                json!({ "unavailable": self.to_ui_keys(&added), "available": self.to_ui_keys(&removed) }),
+            );
         }
         out
     }

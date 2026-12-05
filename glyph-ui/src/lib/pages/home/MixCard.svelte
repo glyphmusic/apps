@@ -1,21 +1,22 @@
 <script lang="ts">
   // Flat Daily Mix card for Home ("Made for you"): 192 px wide like SongCard,
   // 176 px brand cover (docs/BRAND.md): dot field in the mix hue, the ASCII
-  // mark top left, a big lowercase label ("mix 1") bottom left, hover play
+  // mark top left, a big lowercase label (what is in the mix) bottom left, hover play
   // button. Clicking opens the full mix; play button starts it at once.
-  import Icon from "../../components/Icon.svelte";
+  import CardPlay from "./CardPlay.svelte";
   import MixCover from "../../brand/MixCover.svelte";
+  import { mixLabel } from "../../brand/mix-cover";
   import { app } from "../../state.svelte";
   import { t } from "../../i18n.svelte";
   import type { DailyMix } from "../../api/types";
 
-  let { mix, n }: { mix: DailyMix; n?: number } = $props();
+  let { mix }: { mix: DailyMix; n?: number } = $props();
 
   const ART = 176;
 
-  // Cover label: "mix 1", "mix 2", ... by place in the row (or the number
-  // at the end of the title); the mix's own name sits under the cover.
-  const label = $derived(`mix ${n ?? /(\d+)\s*$/.exec(mix.title)?.[1] ?? 1}`);
+  // Cover label: what is in the mix (genre, mood, time of day, first
+  // artist); the mix's own name sits under the cover.
+  const label = $derived(mixLabel(mix));
 
 
   function openMix() {
@@ -32,8 +33,7 @@
     });
   }
 
-  function playMix(e: MouseEvent) {
-    e.stopPropagation();
+  function playMix() {
     if (mix.tracks.length) app.play(mix.tracks, 0, mix.title);
   }
 </script>
@@ -47,14 +47,7 @@
 >
   <div class="art">
     <MixCover size={ART} hue={mix.accent_hue} id={mix.id} {label} />
-    <button
-      type="button"
-      class="play"
-      onclick={playMix}
-      aria-label={t("tip.play")}
-    >
-      <Icon name="play" size={16} color="#000" />
-    </button>
+    <CardPlay onplay={playMix} />
   </div>
   <div class="t trunc">{mix.title}</div>
   <div class="sub trunc">{mix.subtitle}</div>
@@ -80,23 +73,6 @@
     border-radius: 8px;
     overflow: hidden;
   }
-  .play {
-    position: absolute;
-    right: 8px;
-    bottom: 8px;
-    width: 36px;
-    height: 36px;
-    border-radius: 50%;
-    background: #fff;
-    display: grid;
-    place-items: center;
-    padding-left: 2px;
-    opacity: 0;
-    transform: translateY(4px);
-    transition: opacity .18s ease-out, transform .18s var(--ease);
-  }
-  .card:hover .play, .play:focus-visible { opacity: 1; transform: none; }
-  .play:active { transform: scale(.93); }
   .t { padding-top: 4px; font-size: var(--md); font-weight: 600; color: var(--text); }
   .sub { font-size: var(--sm); color: var(--dim); }
 </style>

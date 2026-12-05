@@ -144,14 +144,20 @@ fn parse_response(resp: ApiResponse, title: &str, artist: &str, duration_ms: Opt
     let provider = display_source(&resp.metadata.source);
     let source_id = format!("lyricsplus:{}:{}", provider.to_lowercase(), resp.kind.to_lowercase());
 
-    Some(Lyrics {
+    let mut out = Lyrics {
         provider,
         match_score: score,
         synced,
         plain: (!plain_lines.is_empty()).then(|| plain_lines.join("\n")),
         instrumental: false,
         source_id,
-    })
+    };
+    // Unsynced versions ("type": "None"/"Static") come with every line at 0.
+    if matches!(resp.kind.to_ascii_lowercase().as_str(), "none" | "static" | "plain" | "unsynced") {
+        out.synced.clear();
+    }
+    out.drop_fake_timing();
+    Some(out)
 }
 
 fn compute_score(meta: &ApiMeta, title: &str, artist: &str, duration_ms: Option<u64>) -> f32 {

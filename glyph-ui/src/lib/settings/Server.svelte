@@ -11,9 +11,8 @@
   import { backend } from "../api/backend";
   import { t, tf } from "../i18n.svelte";
   import Button from "../components/Button.svelte";
-  import Icon from "../components/Icon.svelte";
-  import { tip } from "../ui.svelte";
   import Row from "./Row.svelte";
+  import InfoTip from "./InfoTip.svelte";
   import Rows from "./Rows.svelte";
   import RowBase from "./RowBase.svelte";
   import SectionLabel from "./SectionLabel.svelte";
@@ -127,8 +126,9 @@
   <div class="col">
     <div class="kh">
       <SectionLabel text={t("settings.keys")} />
-      <span class="ki" use:tip={{ label: t("settings.keys.hint"), wrap: true }}><Icon name="info" size={13} color="rgba(255,255,255,.42)" /></span>
+      <span class="ki"><InfoTip text={t("settings.keys.hint")} /></span>
     </div>
+    <InfoTip text={t("settings.keys.hint")} under />
     <Rows>
       {#each KEYS as k (k)}
         <Row label={t(`settings.keys.${k}`)}>
@@ -167,7 +167,6 @@
   .none { padding: 8px 2px; font-size: calc(12.5px * var(--k)); color: rgba(255, 255, 255, .5); }
   .ev { font-size: calc(12.5px * var(--k)); }
   .kh { display: flex; align-items: center; gap: 6px; }
-  .ki { margin-top: 16px; width: 18px; height: 18px; border-radius: 9px; display: grid; place-items: center; }
-  .ki:hover { background: rgba(255, 255, 255, .08); }
+  .ki { margin-top: 16px; display: flex; }
   .cn { padding: 0 0 12px; }
 </style>

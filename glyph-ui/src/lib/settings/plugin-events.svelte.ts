@@ -1,6 +1,7 @@
 // Things the backend asks the UI to do for plugins, AI assistants and imports
 // (src/app/plugin_api.rs ui.open / ui.search / ui.open_artist / lyrics.publish,
 // controls.rs mcp_approval, import.rs open_list after an import).
+import { initPluginSongs } from "../plugin-songs.svelte";
 import { backend } from "../api/backend";
 import { app } from "../state.svelte";
 import { tf } from "../i18n.svelte";
@@ -26,6 +27,7 @@ export async function initPluginEvents() {
   started = true;
   const api = backend();
   initPluginExtras();
+  initPluginSongs();
 
   api.on("plugin_ui", async (e) => {
     if (e.kind === "page") {

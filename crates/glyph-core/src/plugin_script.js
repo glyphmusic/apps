@@ -12,7 +12,7 @@
   // Short forms: glyph.ui.toast("Hi") is glyph.call("ui.toast", { text: "Hi" }).
   const FIRST = {
     "app.text": "key", "ui.toast": "text", "ui.search": "query", "ui.open_artist": "name", "ui.open_url": "url",
-    "ui.copy": "text", "ui.get": "id", "ui.set": "id", "ui.update": "id", "ui.page": "rows",
+    "ui.copy": "text", "ui.status": "text", "ui.get": "id", "ui.set": "id", "ui.update": "id", "ui.page": "rows",
     "storage.get": "key", "storage.set": "key", "storage.delete": "key",
     "timer.clear": "id", "net.fetch": "url",
     "player.seek": "seconds", "player.volume": "volume", "player.shuffle": "on", "player.repeat": "mode",
@@ -22,14 +22,16 @@
     "library.delete_playlist": "id", "library.dedupe_playlist": "id", "library.sort_playlist": "id",
     "library.like": "ref", "library.unlike": "ref",
     "stats.get": "range", "settings.get": "section", "settings.set": "section",
+    "songs.info": "ref", "songs.mark": "ref", "songs.rules": "rules",
   };
-  const SECOND = { "storage.set": "value", "settings.set": "value", "ui.set": "value", "ui.toast": "error", "search": "limit", "library.sort_playlist": "by" };
+  const SECOND = { "storage.set": "value", "settings.set": "value", "ui.set": "value", "ui.toast": "error", "search": "limit", "library.sort_playlist": "by", "songs.mark": "deco" };
   const plain = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
   const args = (fn, a, b) => {
     if (a === undefined) return {};
     if (plain(a) && b === undefined && !(fn in FIRST && FIRST[fn] === "rules")) return a;
     const out = {};
-    out[FIRST[fn] || "value"] = a;
+    // A list of songs: glyph.songs.mark([ref1, ref2], deco).
+    out[Array.isArray(a) && fn.startsWith("songs.") ? "refs" : FIRST[fn] || "value"] = a;
     if (b !== undefined) {
       if (SECOND[fn]) out[SECOND[fn]] = b;
       else if (plain(b)) Object.assign(out, b);
@@ -77,6 +79,7 @@
     onCommand: byId("command"),
     onSetting: byId("setting"),
     onPage: (f) => on("page", f),
+    onSongs: (f) => on("songs_shown", f),
     after: (ms, f) => timer(ms, f, false),
     every: (ms, f) => timer(ms, f, true),
     cancel,
@@ -88,6 +91,7 @@
     app: ns("app"), ui: ns("ui"), storage: ns("storage"), timer: ns("timer"), net: ns("net"),
     player: ns("player"), queue: ns("queue"), library: ns("library"), lyrics: ns("lyrics"),
     stats: ns("stats"), settings: ns("settings"), audio: ns("audio"),
+    songs: ns("songs"),
   };
 
   Object.defineProperty(globalThis, "glyph", { value: Object.freeze(glyph), enumerable: true });

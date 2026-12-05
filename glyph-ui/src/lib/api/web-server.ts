@@ -251,6 +251,8 @@ export interface McpApproval {
 export interface McpPullResponse {
   calls: McpCall[];
   approvals: McpApproval[];
+  /** Ids of every access request still open; others are closed everywhere. */
+  pending?: string[];
 }
 
 /** An API error: the message starts with the server's code (`rate_limited: ...`)
@@ -682,7 +684,7 @@ export const server = {
   mcpPull: (token: string, signal?: AbortSignal, seen?: string[]) =>
     getJson<McpPullResponse>(
       "/v1/mcp/pull",
-      { platform: "web", plugins: "0", ...(seen?.length ? { seen: seen.join(",") } : {}) },
+      { platform: "web", plugins: "0", pending: "1", ...(seen?.length ? { seen: seen.join(",") } : {}) },
       signal,
       token,
     ),

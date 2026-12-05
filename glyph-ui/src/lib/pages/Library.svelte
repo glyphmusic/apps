@@ -3,9 +3,9 @@
   // tiles (Liked, Recent, Downloads, own playlists, saved albums), followed
   // artists below. Phones (compact.rs library): filter chips Playlists / Albums / Artists.
   import { slide } from "svelte/transition";
-  import { tick } from "svelte";
   import Icon from "../components/Icon.svelte";
   import IconButton from "../components/IconButton.svelte";
+  import SearchToggle from "../components/SearchToggle.svelte";
   import Button from "../components/Button.svelte";
   import EmptyState from "../components/EmptyState.svelte";
   import ListCover from "../components/ListCover.svelte";
@@ -40,7 +40,6 @@
 
   let filterOpen = $state(false);
   let filterQ = $state("");
-  let filterInput: HTMLInputElement | undefined = $state();
   let sort = $state<LibrarySort>("default");
 
   const sortOptions = $derived([
@@ -49,10 +48,6 @@
     { value: "songs" as LibrarySort, label: t("library.sort.songs"), icon: "list-music" },
   ]);
 
-  function openFilter() {
-    filterOpen = true;
-    tick().then(() => filterInput?.focus());
-  }
   function clearFilter(close = true) {
     filterQ = "";
     if (close) filterOpen = false;
@@ -233,25 +228,7 @@
     {/if}
     <div class="hacts">
       {#if !app.compact}
-        {#if filterOpen || filterQ}
-          <div class="qbox">
-            <Icon name="search" size={14} color="var(--dim)" />
-            <input
-              bind:this={filterInput}
-              bind:value={filterQ}
-              placeholder={t("library.filter.placeholder")}
-              spellcheck="false"
-              onkeydown={(e) => {
-                if (e.key === "Escape") { e.stopPropagation(); clearFilter(true); }
-              }}
-            />
-            <button type="button" class="qclr" aria-label={t("tip.x")} onclick={() => clearFilter(true)}>
-              <Icon name="x" size={13} color="var(--dim)" />
-            </button>
-          </div>
-        {:else}
-          <IconButton name="search" size={16} box={32} label={t("library.filter.placeholder")} onclick={openFilter} />
-        {/if}
+        <SearchToggle bind:value={filterQ} bind:open={filterOpen} placeholder={t("library.filter.placeholder")} size={16} box={32} />
         <Select value={sort} options={sortOptions} onpick={(v) => (sort = v)} />
       {/if}
       {#if folder}
@@ -330,12 +307,6 @@
   .lib { display: flex; flex-direction: column; gap: 18px; }
   .head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; }
   .hacts { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
-  .qbox { display: flex; align-items: center; gap: 8px; width: 204px; height: 32px; padding: 0 8px 0 10px; border-radius: 8px; background: #1a1a1d; transition: background-color .14s; }
-  .qbox:focus-within { background: #242428; }
-  .qbox input { flex: 1; min-width: 0; background: none; border: 0; padding: 0; outline: none; font-size: var(--sm); color: var(--text); }
-  .qbox input::placeholder { color: var(--faint); }
-  .qclr { flex: none; width: 22px; height: 22px; border-radius: 5px; display: grid; place-items: center; transition: background-color .12s; }
-  .qclr:hover { background: rgba(255, 255, 255, .1); }
   .empty-wrap { padding-top: 12px; }
   .trban {
     display: flex; flex-direction: column; gap: 8px; padding: 11px 14px; border-radius: 10px;

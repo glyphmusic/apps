@@ -44,8 +44,15 @@
   });
   // A page that throws while drawing shows a card; the rest of the app keeps working.
   function report(e: unknown) { console.error("[page]", e); }
-  function errText(e: unknown) { return e instanceof Error ? `${e.name}: ${e.message}
-${e.stack ?? ""}`.trim() : String(e); }
+  // Readable details: one header line, then the stack with long origins,
+  // dev-server cache tags and Svelte's internal frames cut away.
+  function errText(e: unknown) {
+    if (!(e instanceof Error)) return String(e);
+    const head = `${e.name}: ${e.message}`;
+    const frames = (e.stack ?? "").split("\n").map((l) => l.trim()).filter((l) => l && l !== head && !l.includes("node_modules"))
+      .map((l) => l.replace(/https?:\/\/[^/\s)]+\/(?:web\/)?/g, "").replace(/\?t=\d+/g, "").replace(/\$\.add_svelte_meta\.componentTag\s*/g, ""));
+    return [head, ...frames].join("\n");
+  }
 </script>
 
 {#snippet broken(e: unknown, reset: () => void)}
@@ -75,6 +82,14 @@ ${e.stack ?? ""}`.trim() : String(e); }
 
 <style>
   .broken { min-height: 60vh; display: grid; place-items: center; padding: 24px; }
+  /* Phones: the frame scrolls, not the page, so the card is centred in the
+     part of the frame not covered by the tab bar (and mini player). */
+  :global(html.compact .main:has(.broken)) { container-type: size; }
+  :global(html.compact) .broken { min-height: calc(100cqh - 2 * var(--page-top) - 58px - var(--safe-bottom, env(safe-area-inset-bottom))); padding: 0; }
+  :global(html.compact .main:has(.with-mini)) .broken { min-height: calc(100cqh - 2 * var(--page-top) - 124px - var(--safe-bottom, env(safe-area-inset-bottom))); }
+  /* A broken page fills the whole page area, so the card sits in its middle. */
+  .pg:has(> .broken), .fill:has(> .broken) { display: flex; flex-direction: column; }
+  .pg > :global(.broken), .fill > :global(.broken) { flex: 1; }
   .fill, .frame { position: relative; width: 100%; height: 100%; }
   .page-scroll { position: absolute; inset: 0; scrollbar-width: none; -ms-overflow-style: none; }
   .page-scroll::-webkit-scrollbar { display: none; width: 0; height: 0; }

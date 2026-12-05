@@ -8,6 +8,8 @@
   import Button from "../../components/Button.svelte";
   import Icon from "../../components/Icon.svelte";
   import IconButton from "../../components/IconButton.svelte";
+  import SwapText from "../../components/SwapText.svelte";
+  import SearchToggle from "../../components/SearchToggle.svelte";
   import RoundPlay from "./RoundPlay.svelte";
   import { app } from "../../state.svelte";
   import {
@@ -42,12 +44,7 @@
 
   let searchOpen = $state(false);
   let filterQ = $state("");
-  let searchInput: HTMLInputElement | undefined = $state();
   const q = $derived(filterQ.trim());
-  function openSearch() {
-    searchOpen = true;
-    tick().then(() => searchInput?.focus());
-  }
   function clearSearch(close = true) {
     filterQ = "";
     if (close) searchOpen = false;
@@ -184,25 +181,9 @@
       </div>
       <div class="acts-r">
         {#if tracks.length}
-          {#if searchOpen || filterQ}
-            <div class="qbox" class:narrow>
-              <Icon name="search" size={14} color="var(--dim)" />
-              <input
-                bind:this={searchInput}
-                bind:value={filterQ}
-                placeholder={t("add.search")}
-                spellcheck="false"
-                onkeydown={(e) => { if (e.key === "Escape") { e.stopPropagation(); clearSearch(true); } }}
-              />
-              <button type="button" class="qclr" aria-label={t("tip.x")} onclick={() => clearSearch(true)}>
-                <Icon name="x" size={13} color="var(--dim)" />
-              </button>
-            </div>
-          {:else}
-            <IconButton name="search" size={17} box={36} label={t("add.search")} onclick={openSearch} />
-          {/if}
+          <SearchToggle bind:value={filterQ} bind:open={searchOpen} placeholder={t("add.search")} {narrow} />
           <button type="button" class="sort-btn" class:on={sort !== "custom"} use:tip={t("tip.arrow-up-down")} onpointerdown={sortMenu}>
-            {#if lbaW >= 440}<span class="trunc">{sortLabel}</span>{/if}
+            {#if lbaW >= 440}<SwapText text={sortLabel} />{/if}
             {#if sort !== "custom"}{@render sortArrow(dir)}{/if}
             <Icon name="arrow-up-down" size={15} />
           </button>
@@ -262,14 +243,7 @@
   .acts { position: relative; z-index: 1; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; min-height: 50px; padding-top: 2px; min-width: 0; }
   .acts-l { display: flex; align-items: center; gap: 8px; }
   .acts-r { display: flex; align-items: center; gap: 8px; margin-left: auto; min-width: 0; }
-  .qbox { display: flex; align-items: center; gap: 8px; width: 204px; height: 32px; padding: 0 8px 0 10px; border-radius: 8px; background: #1a1a1d; transition: background-color .14s; }
-  .qbox.narrow { width: 156px; }
-  .qbox:focus-within { background: #242428; }
-  .qbox input { flex: 1; min-width: 0; background: none; border: 0; padding: 0; outline: none; font-size: var(--sm); color: var(--text); }
-  .qbox input::placeholder { color: var(--faint); }
-  .qclr { flex: none; width: 22px; height: 22px; border-radius: 5px; display: grid; place-items: center; transition: background-color .12s; }
-  .qclr:hover { background: rgba(255, 255, 255, .1); }
-  .sort-btn { flex: none; display: inline-flex; align-items: center; gap: 7px; max-width: 220px; height: 32px; padding: 0 10px; border-radius: 8px; font-size: var(--sm); color: var(--dim); transition: background-color .12s ease-out, color .12s; }
+  .sort-btn { flex: none; display: inline-flex; align-items: center; gap: 7px; height: 32px; padding: 0 10px; border-radius: 8px; font-size: var(--sm); color: var(--dim); transition: background-color .12s ease-out, color .12s; }
   .sort-btn:hover { background: var(--hover); color: var(--text); }
   .sort-btn.on { color: var(--accent); background: rgba(var(--accent-rgb), .12); }
 

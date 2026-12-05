@@ -8,6 +8,7 @@
   import Skeleton from "../../components/Skeleton.svelte";
   import ProgressiveImg from "../../components/ProgressiveImg.svelte";
   import ArtistName from "../lists/ArtistName.svelte";
+  import CardPlay from "./CardPlay.svelte";
   import { artistTrack } from "../lists/actions";
   import { app } from "../../state.svelte";
   import { t } from "../../i18n.svelte";
@@ -22,15 +23,18 @@
 </script>
 
 <div class="card" onclick={() => app.openArtistPage(name)} oncontextmenu={menu} onkeydown={(e) => e.key === "Enter" && app.openArtistPage(name)} role="button" tabindex="-1">
-  {#if hasPhoto}
-    <ProgressiveImg class="hac-pic" low={pair.low} medium={pair.medium} high={pair.high} {dataSaver} onerror={(u) => app.dropArtistPhoto(name, u)} />
-  {:else if loading}
-    <Skeleton w={176} h={176} radius={88} id="hac-{name.toLowerCase()}" />
-  {:else if fallbackTrack}
-    <Cover track={fallbackTrack} size={176} radius={88} />
-  {:else}
-    <div class="ph"><Icon name="user-round" size={56} color="rgba(255,255,255,.55)" /></div>
-  {/if}
+  <div class="art">
+    {#if hasPhoto}
+      <ProgressiveImg class="hac-pic" low={pair.low} medium={pair.medium} high={pair.high} {dataSaver} onerror={(u) => app.dropArtistPhoto(name, u)} />
+    {:else if loading}
+      <Skeleton w={176} h={176} radius={88} id="hac-{name.toLowerCase()}" />
+    {:else if fallbackTrack}
+      <Cover track={fallbackTrack} size={176} radius={88} />
+    {:else}
+      <div class="ph"><Icon name="user-round" size={56} color="rgba(255,255,255,.55)" /></div>
+    {/if}
+    <CardPlay onplay={() => app.playArtist(name)} />
+  </div>
   <div class="t"><ArtistName {name} badge={14} /></div>
   <div class="a">{t("search.kind.artist")}</div>
 </div>
@@ -40,6 +44,7 @@
   .card:hover { background: rgba(255, 255, 255, .05); transition-duration: .12s; }
   .card :global(.hac-pic), .ph { flex: none; width: 176px; height: 176px; border-radius: 50%; }
   .card :global(.hac-pic) { display: block; object-fit: cover; background: var(--card); }
+  .art { position: relative; width: 176px; height: 176px; }
   .ph { background: var(--card); display: grid; place-items: center; }
   .t { padding-top: 4px; font-size: var(--md); font-weight: 500; min-width: 0; }
   .a { font-size: var(--sm); color: var(--dim); }

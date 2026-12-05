@@ -19,12 +19,15 @@
   // cover in the top hero with extracted subtle header tinting. Scrolling past
   // the action bar docks a frosted compact bar + column header at the top of
   // `#main-scroll`.
+  import { decoOf } from "../plugin-songs.svelte";
   import { tick } from "svelte";
   import { fade } from "svelte/transition";
   import { cubicOut } from "svelte/easing";
   import Icon from "../components/Icon.svelte";
   import VirtualRows from "../components/VirtualRows.svelte";
   import IconButton from "../components/IconButton.svelte";
+  import SwapText from "../components/SwapText.svelte";
+  import SearchToggle from "../components/SearchToggle.svelte";
   import ToggleButton from "../components/ToggleButton.svelte";
   import Button from "../components/Button.svelte";
   import ListCover from "../components/ListCover.svelte";
@@ -245,14 +248,9 @@
   // Inline list filter ("Search songs")
   let searchOpen = $state(false);
   let filterQ = $state("");
-  let searchInput: HTMLInputElement | undefined = $state();
   const q = $derived(filterQ.trim().toLowerCase());
   const matchTrack = (tr: Track) =>
     !q || fuzzyMatchText(`${tr.title} ${tr.artist} ${tr.album ?? ""}`, q);
-  function openSearch() {
-    searchOpen = true;
-    tick().then(() => searchInput?.focus());
-  }
   function clearSearch(close = true) {
     filterQ = "";
     if (close) searchOpen = false;
@@ -291,11 +289,12 @@
   const filteredTracks = $derived.by(() => {
     const out: { track: Track; idx: number }[] = [];
     for (let i = 0; i < tracks.length; i++) {
-      if (matchTrack(tracks[i])) out.push({ track: tracks[i], idx: i });
+      // Songs a plugin hides (songs.mark / songs.rules: hide) are left out.
+      if (matchTrack(tracks[i]) && !decoOf(tracks[i])?.hide) out.push({ track: tracks[i], idx: i });
     }
     return out;
   });
-  const visibleTracks = $derived(recentFiltered ? recentFiltered.songs : q ? filteredTracks.map((e) => e.track) : tracks);
+  const visibleTracks = $derived(recentFiltered ? recentFiltered.songs : q || filteredTracks.length !== tracks.length ? filteredTracks.map((e) => e.track) : tracks);
   // Playing from this list (or its active filter): the button pauses / resumes it.
   const here = $derived(visibleTracks.length > 0 && playingFrom(visibleTracks) && (app.queue.context == null || app.queue.context === title));
   function playAll() {
@@ -481,6 +480,18 @@
     addEventListener("pointerup", up);
     addEventListener("pointercancel", up);
   }
+  // The first rows rise in one after another when a list opens (like
+  // .rise-list); later rows from scrolling show at once. Restarts when the
+  // songs arrive after the title (slow loads), so they never pop in.
+  let intro = $state(true);
+  const shown = $derived(filteredTracks.length > 0 && !albumLoading);
+  $effect(() => {
+    void title;
+    if (!shown) return;
+    intro = true;
+    const id = setTimeout(() => (intro = false), 700);
+    return () => clearTimeout(id);
+  });
 </script>
 
 {#snippet sortArrow(d: "asc" | "desc")}
@@ -588,7 +599,7 @@
         <VirtualRows count={filteredTracks.length} pitch={PITCH} overscan={4}>
           {#snippet row(i)}
             {@const entry = filteredTracks[i]}
-            <div class="slot">
+            <div class="slot" class:intro style:animation-delay={intro ? `${Math.min(i, 8) * 30}ms` : undefined}>
               <div class="mover" class:lifted={drag?.from === entry.idx} style:transform="translateY({shift(entry.idx)}px)">
                 <SongRow tracks={visibleTracks} index={i} fromIndex={entry.idx} number={entry.idx + 1} from={l} album={l.kind !== "album" || !!author} context={title} selected={app.selectedRow === i}
                   draggable={!!reorder && !pickMode} ondragstart={(e) => startDrag(entry.idx, e)} picking={pickMode} picked={pickMode && app.isPicked(entry.track)}
@@ -717,29 +728,11 @@
 
         <div class="acts-r">
           {#if has}
-            {#if searchOpen || filterQ}
-              <div class="qbox" class:narrow>
-                <Icon name="search" size={14} color="var(--dim)" />
-                <input
-                  bind:this={searchInput}
-                  bind:value={filterQ}
-                  placeholder={t("add.search")}
-                  spellcheck="false"
-                  onkeydown={(e) => {
-                    if (e.key === "Escape") { e.stopPropagation(); clearSearch(true); }
-                  }}
-                />
-                <button type="button" class="qclr" aria-label={t("tip.x")} onclick={() => clearSearch(true)}>
-                  <Icon name="x" size={13} color="var(--dim)" />
-                </button>
-              </div>
-            {:else}
-              <IconButton name="search" size={17} box={36} label={t("add.search")} onclick={openSearch} />
-            {/if}
+            <SearchToggle bind:value={filterQ} bind:open={searchOpen} placeholder={t("add.search")} {narrow} />
           {/if}
           {#if sortId(l) && has}
             <button type="button" class="sort-btn" class:on={sort !== "custom"} use:tip={t("tip.arrow-up-down")} onpointerdown={sortMenu}>
-              {#if lvW >= 440}<span class="trunc">{sortLabel}</span>{/if}
+              {#if lvW >= 440}<SwapText text={sortLabel} />{/if}
               {#if sort !== "custom"}{@render sortArrow(dir)}{/if}
               <Icon name="arrow-up-down" size={15} />
             </button>
@@ -804,14 +797,7 @@
   .dlb { flex: none; width: 38px; height: 38px; display: grid; place-items: center; border-radius: 8px; transition: background-color .12s ease-out; }
   .act-btn:hover { background: var(--hover); }
   .act-btn:active { background: var(--active); }
-  .qbox { display: flex; align-items: center; gap: 8px; width: 204px; height: 32px; padding: 0 8px 0 10px; border-radius: 8px; background: #1a1a1d; transition: background-color .14s; }
-  .qbox.narrow { width: 156px; }
-  .qbox:focus-within { background: #242428; }
-  .qbox input { flex: 1; min-width: 0; background: none; border: 0; padding: 0; outline: none; font-size: var(--sm); color: var(--text); }
-  .qbox input::placeholder { color: var(--faint); }
-  .qclr { flex: none; width: 22px; height: 22px; border-radius: 5px; display: grid; place-items: center; transition: background-color .12s; }
-  .qclr:hover { background: rgba(255, 255, 255, .1); }
-  .sort-btn { display: inline-flex; align-items: center; gap: 7px; max-width: 220px; height: 32px; padding: 0 10px; border-radius: 8px; font-size: var(--sm); color: var(--dim); transition: background-color .12s ease-out, color .12s; }
+  .sort-btn { display: inline-flex; align-items: center; gap: 7px; height: 32px; padding: 0 10px; border-radius: 8px; font-size: var(--sm); color: var(--dim); transition: background-color .12s ease-out, color .12s; }
   .sort-btn:hover { background: var(--hover); color: var(--text); }
   .sort-btn.on { color: var(--accent); background: rgba(var(--accent-rgb), .12); }
 
@@ -843,6 +829,7 @@
   .sk-more { flex: none; width: 28px; }
 
   .slot { position: relative; height: 56px; }
+  .slot.intro { animation: rise-in .36s var(--ease) backwards; }
   .mover { position: absolute; left: 0; right: 0; top: 0; transition: transform .18s var(--ease); }
   .settle .mover { transition: none; }
   .mover.lifted { opacity: 0; }

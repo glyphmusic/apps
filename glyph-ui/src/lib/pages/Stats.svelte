@@ -133,8 +133,8 @@
       </div>
 
       <section class="sec">
-        <SectionTitle icon="users" title={t("stats.top_artists")} />
-        <div class="card list">
+        <SectionTitle icon="users" title={t("stats.top_artists")} accent={t("hl.top")} />
+        <div class="card list rise-list">
           {#each data.top_artists.slice(0, 10) as a, i (a.name)}
             <button class="arow" onclick={() => app.openArtistPage(a.name)}>
               <span class="n mono">{String(i + 1).padStart(2, "0")}</span>
@@ -148,8 +148,8 @@
       </section>
 
       <section class="sec">
-        <SectionTitle icon="music-2" title={t("stats.top_songs")} />
-        <div class="card rows">
+        <SectionTitle icon="music-2" title={t("stats.top_songs")} accent={t("hl.top")} />
+        <div class="card rows rise-list">
           {#each data.top_tracks.slice(0, 10) as x, i (i)}
             {#if app.compact}
               <PhoneSongRow tracks={songs} index={i} context={t("stats.top_songs")} number={i + 1} />

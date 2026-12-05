@@ -139,13 +139,21 @@
   $effect(() => {
     const src = activeSrc;
     untrack(() => {
-      if (src && lastSrc && src !== lastSrc && seen && !still) look = "sharpen";
+      // A sharper tier is decoded ahead (warm): un-blur in place. A picture
+      // not loaded yet is another one: hide it and fade it in once it loads.
+      if (src && lastSrc && src !== lastSrc && seen) {
+        if (app.isImageWarm(src)) { if (!still) look = "sharpen"; }
+        else { seen = false; look = ""; }
+      }
       lastSrc = src;
     });
   });
   $effect(() => {
     // Loaded before the handler was attached (cache): show it.
-    if (el && el.complete && el.naturalWidth > 0 && !seen) seen = true;
+    if (el && el.complete && el.naturalWidth > 0 && !seen) {
+      seen = true;
+      if (!still) look = "in";
+    }
   });
 
   function handleLoad() {

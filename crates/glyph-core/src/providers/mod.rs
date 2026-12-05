@@ -7,6 +7,7 @@ pub mod deezer;
 pub mod jamendo;
 pub mod lastfm;
 pub mod lrclib;
+pub mod lrcred;
 pub mod lyricsplus;
 pub mod musicbrainz;
 pub mod soundcloud;

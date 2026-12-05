@@ -3,6 +3,7 @@
   // title 24 bold, "n songs" 13 dim, actions (download, shuffle, 52 px
   // accent play), then the song rows (60 px pitch). Above the default resting
   // scroll threshold sits a pull-to-reveal bar with inline search + sort.
+  import { decoOf } from "../plugin-songs.svelte";
   import { tick, untrack } from "svelte";
   import ListCover from "../components/ListCover.svelte";
   import PlayGlyph from "../components/PlayGlyph.svelte";
@@ -49,8 +50,8 @@
   const q = $derived(filterQ.trim().toLowerCase());
   const visibleTracks = $derived<Track[]>(
     q
-      ? tracks.filter((tr) => tr.title.toLowerCase().includes(q) || tr.artist.toLowerCase().includes(q) || (tr.album ?? "").toLowerCase().includes(q))
-      : tracks,
+      ? tracks.filter((tr) => !decoOf(tr)?.hide && (tr.title.toLowerCase().includes(q) || tr.artist.toLowerCase().includes(q) || (tr.album ?? "").toLowerCase().includes(q)))
+      : tracks.some((tr) => decoOf(tr)?.hide) ? tracks.filter((tr) => !decoOf(tr)?.hide) : tracks,
   );
   const albumLoading = $derived(l.kind === "album" && !!l.loading && !tracks.length);
   const skCount = $derived(albumSkeletonCount(l, l.kind === "album" ? cachedAlbumKind(l.title, l.artist) : undefined));

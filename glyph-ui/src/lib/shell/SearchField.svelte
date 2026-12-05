@@ -12,6 +12,8 @@
   import { adv } from "../settings/advanced.svelte";
   import { shortcut } from "../window";
   import { fadeEdges } from "../ui.svelte";
+  import { drop } from "../motion";
+  import { fade, scale } from "svelte/transition";
   import type { SearchItem } from "../api/types";
   import { buildQuickJump, type QuickJumpItem, type QuickJumpPage } from "./quick-jump";
   import { pl } from "../settings/plugins-state.svelte";
@@ -189,22 +191,23 @@
     onblur={() => setTimeout(() => (focused = false), 120)}
     onkeydown={key} />
   {#if app.searchQuery}
-    <button class="clr" type="button" aria-label={t("tip.x")}
+    <button class="clr" type="button" aria-label={t("tip.x")} transition:scale={{ duration: 160, start: 0.6 }}
       onpointerdown={(e) => e.preventDefault()}
       onclick={() => { app.setQuery(""); input?.focus(); }}>
       <Icon name="x" size={width == null ? 13 : 12} />
     </button>
   {/if}
-  {#if width && !app.searchQuery}<span class="kbd mono">{shortcut()}</span>{/if}
+  {#if width && !app.searchQuery}<span class="kbd mono" in:fade={{ duration: 140 }}>{shortcut()}</span>{/if}
 
   {#if open}
-    <div class="dd" role="listbox" bind:this={ddEl}>
+    <div class="dd" role="listbox" bind:this={ddEl} in:drop out:drop={{ duration: 130 }}>
       <div class="dd-in scroll" use:fadeEdges={{ top: 10, bottom: 10, minOverflow: 8 }}>
         {#if typingMode}
           <div class="dh">{t("search.quick_jump")}</div>
           {#each quickItems as item, i}
             <div
               class="it"
+              style:--i={i}
               class:hi={activeIdx === i}
               data-dd-idx={i}
               role="option"
@@ -266,6 +269,7 @@
           {#each idleItems as item, i}
             <div
               class="it"
+              style:--i={i}
               class:hi={activeIdx === i}
               data-dd-idx={i}
               role="option"
@@ -300,9 +304,12 @@
 </div>
 
 <style>
-  .sf { position: relative; display: flex; align-items: center; gap: 10px; max-width: 100%; height: 32px; padding: 0 6px 0 12px; border-radius: 8px; background: #141414; border: 1px solid transparent; font-size: var(--sm); cursor: text; }
+  .sf { position: relative; display: flex; align-items: center; gap: 10px; max-width: 100%; height: 32px; padding: 0 6px 0 12px; border-radius: 8px; background: #141414; border: 1px solid transparent; font-size: var(--sm); cursor: text; transition: border-color .18s var(--ease), background-color .18s var(--ease), box-shadow .22s var(--ease); }
+  .sf:hover { background: #18181a; }
+  .sf > :global(svg:first-child) { transition: transform .22s var(--ease); }
+  .sf.focused > :global(svg:first-child) { transform: scale(1.1); }
   .sf.wide { width: 100%; height: 40px; padding: 0 12px 0 14px; }
-  .sf.focused { border-color: rgba(255, 255, 255, .22); }
+  .sf.focused { border-color: rgba(255, 255, 255, .22); background: #18181a; box-shadow: 0 0 0 3px rgba(255, 255, 255, .04); }
   input { flex: 1; min-width: 0; height: 100%; background: none; border: 0; outline: none; color: rgba(255, 255, 255, .95); font-size: var(--sm); line-height: normal; padding: 0; }
   input::placeholder { color: rgba(255, 255, 255, .55); }
   .clr { flex: none; width: 22px; height: 22px; border-radius: 6px; display: grid; place-items: center; background: rgba(255, 255, 255, .14); color: rgba(255, 255, 255, .88); transition: background-color .12s, transform .12s; }
@@ -310,10 +317,13 @@
   .clr:active { transform: scale(.92); }
   .sf.wide .clr { width: 26px; height: 26px; }
   .kbd { flex: none; height: 20px; padding: 0 6px; display: flex; align-items: center; border-radius: 4px; background: rgba(255, 255, 255, .08); font-size: calc(11px * var(--k)); color: rgba(255, 255, 255, .55); }
-  .dd { position: absolute; top: 38px; left: 0; right: 0; border-radius: 10px; background: #18181b; box-shadow: 0 14px 36px rgba(0, 0, 0, .55); overflow: hidden; z-index: 50; cursor: default; animation: rise-in .14s ease-out; }
+  .dd { position: absolute; top: 38px; left: 0; right: 0; border-radius: 10px; background: #18181b; box-shadow: 0 14px 36px rgba(0, 0, 0, .55); overflow: hidden; z-index: 50; cursor: default; }
   .dd-in { max-height: 440px; padding: 8px; display: flex; flex-direction: column; gap: 2px; }
+  /* Rows slide in one after another when the list opens. */
+  .dh, .it { animation: rise-in .26s var(--ease) backwards; animation-delay: calc(min(var(--i, 0), 8) * 22ms + 40ms); }
   .dh { padding: 4px 8px 6px; font-size: calc(11.5px * var(--k)); font-weight: 600; color: rgba(255, 255, 255, .45); }
-  .it { display: flex; align-items: center; gap: 11px; padding: 6px 8px; border-radius: 7px; cursor: pointer; transition: background-color .1s; }
+  .it { display: flex; align-items: center; gap: 11px; padding: 6px 8px; border-radius: 7px; cursor: pointer; transition: background-color .1s, transform .16s var(--ease); }
+  .it:active { transform: scale(.985); }
   .it:hover, .it.hi { background: rgba(255, 255, 255, .09); }
   .art { position: relative; flex: none; display: grid; place-items: center; }
   .po { position: absolute; inset: 0; border-radius: 4px; display: grid; place-items: center; background: rgba(0, 0, 0, .45); opacity: 0; transition: opacity .12s; }

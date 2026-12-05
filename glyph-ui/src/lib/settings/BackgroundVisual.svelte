@@ -13,6 +13,7 @@
   import ThinBar from "../components/ThinBar.svelte";
   import Segmented from "./Segmented.svelte";
   import VisualCard from "./VisualCard.svelte";
+  import InfoTip from "./InfoTip.svelte";
   import AdvHint from "./AdvHint.svelte";
   import { adv, advGrow } from "./advanced.svelte";
 
@@ -76,18 +77,24 @@
   {#if adv.on && cur}
     <div class="sub-rows" transition:advGrow>
       <div class="srow-inline">
-        <div class="s-lab">
-          <span>{t("bg.contrast")}</span>
-          <span class="info" use:tip={{ label: t("bg.contrast.desc"), wrap: true }}><Icon name="info" size={13} color="rgba(255,255,255,.42)" /></span>
+        <div class="s-col">
+          <div class="s-lab">
+            <span>{t("bg.contrast")}</span>
+            <InfoTip text={t("bg.contrast.desc")} />
+          </div>
+          <InfoTip text={t("bg.contrast.desc")} under />
         </div>
         <div class="bar">
           <Segmented value={contrastVal} options={contrastOptions} onpick={pickContrast} />
         </div>
       </div>
       <div class="srow-inline">
-        <div class="s-lab">
-          <span>{t("bg.dim")}</span>
-          <span class="info" use:tip={{ label: t("bg.dim.desc"), wrap: true }}><Icon name="info" size={13} color="rgba(255,255,255,.42)" /></span>
+        <div class="s-col">
+          <div class="s-lab">
+            <span>{t("bg.dim")}</span>
+            <InfoTip text={t("bg.dim.desc")} />
+          </div>
+          <InfoTip text={t("bg.dim.desc")} under />
         </div>
         <div class="bar">
           <ThinBar width={160} value={(v.bg_dim ?? 0.35) / 0.9} onpick={(f) => slide("bg_dim", f * 0.9)} />
@@ -135,11 +142,7 @@
   .srow-inline:last-child { padding-bottom: 0; }
   .srow-inline:not(:last-child) { border-bottom: 1px solid rgba(255, 255, 255, .05); }
   .s-lab { display: flex; align-items: center; gap: 6px; font-size: calc(13.5px * var(--k)); font-weight: 500; color: rgba(255, 255, 255, .92); }
-  .info { flex: none; width: 18px; height: 18px; border-radius: 9px; display: grid; place-items: center; transition: background-color .12s; }
-  .info:hover { background: rgba(255, 255, 255, .08); }
-  /* Bigger tap target on touch screens (a tap shows the explanation). */
-  .info { position: relative; cursor: help; }
-  .info::after { content: ""; position: absolute; inset: -10px; }
+  .s-col { display: flex; flex-direction: column; min-width: 0; flex: 1 1 180px; }
   .bar { display: flex; align-items: center; gap: 10px; margin-left: auto; }
   .val { width: 36px; display: flex; justify-content: flex-end; font-size: calc(12px * var(--k)); color: rgba(255, 255, 255, .6); }
 

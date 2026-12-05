@@ -3,6 +3,7 @@
   // medium, artist link, mono 11 faint "SINGLE · 2026-10-12"); click opens
   // the release's song list, right click = album menu.
   import Cover from "../../components/Cover.svelte";
+  import CardPlay from "./CardPlay.svelte";
   import { app } from "../../state.svelte";
   import { t } from "../../i18n.svelte";
   import { primaryArtist, type Release, type Track } from "../../api/types";
@@ -22,7 +23,10 @@
 </script>
 
 <div class="card" onclick={open} oncontextmenu={menu} onkeydown={(e) => e.key === "Enter" && open()} role="button" tabindex="-1">
-  <Cover track={seed} size={176} radius={8} />
+  <div class="art">
+    <Cover track={seed} size={176} radius={8} />
+    <CardPlay onplay={() => app.playAlbum(release.title, release.artist)} />
+  </div>
   <div class="t trunc">{release.title}</div>
   <div class="a">
     <button class="link trunc" onclick={(e) => { e.stopPropagation(); app.openArtistPage(release.artist); }} oncontextmenu={artistMenu}>{release.artist}</button>
@@ -33,6 +37,7 @@
 <style>
   .card { flex: none; width: 192px; padding: 8px; border-radius: 10px; display: flex; flex-direction: column; gap: 4px; cursor: pointer; transition: background-color .24s ease-out; }
   .card:hover { background: rgba(255, 255, 255, .05); transition-duration: .12s; }
+  .art { position: relative; width: 176px; height: 176px; }
   .t { padding-top: 4px; font-size: var(--md); font-weight: 500; color: var(--text); }
   .a { display: flex; min-width: 0; font-size: var(--sm); color: var(--dim); }
   .link { min-width: 0; max-width: 100%; }

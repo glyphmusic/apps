@@ -237,6 +237,7 @@ export const OPTIONS: [SettingsPage, number, string, string][] = [
   ["transfer", 0, "sp.transfer.code", "share teilen export code copy kopieren"],
   ["transfer", 0, "sp.transfer.file", "export file datei save speichern backup"],
   ["transfer", 0, "sp.transfer.import", "import apply übernehmen paste einfügen"],
+  ["transfer", 0, "sp.transfer.reset", "reset zurücksetzen delete löschen clear wipe alles everything browser"],
   ["migrate", 0, "migrate.link", "link playlist import einfügen paste spotify soundcloud deezer apple bandcamp"],
   ["migrate", 0, "migrate.file", "file datei csv m3u xspf json export"],
   ["system", 0, "sp.system.autostart", "autostart start startup boot login anmelden hochfahren pc computer windows autorun"],

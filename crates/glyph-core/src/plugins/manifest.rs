@@ -29,7 +29,9 @@ pub struct Manifest {
     /// [`MAX_CHANGES`] characters.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub changes: String,
-    /// `"theme"` or `"extension"`; other kinds need a newer Glyph.
+    /// `"theme"`, `"extension"`, `"plugin"` (everything in one: colours,
+    /// a look, code, settings) or `"bundle"` (other plugins installed
+    /// together); other kinds need a newer Glyph.
     pub kind: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub theme: Option<ThemeSpec>,
@@ -67,7 +69,32 @@ pub struct Manifest {
     /// Font, corners, background pictures, icons and a style sheet (pure data).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub look: Option<LookSpec>,
+    /// The plugin's own picture (store, plugin list, its page in the
+    /// sidebar): a square .png ([`ICON_SIDES`] pixels), .webp or .svg in the
+    /// repo, next to the manifest.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub icon: Option<String>,
+    /// `kind: "bundle"`: the plugins installed (and removed) with it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub bundle: Vec<BundleMember>,
 }
+
+/// One plugin of a bundle, found in the catalog by its id (and, when
+/// given, its repo).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BundleMember {
+    pub id: String,
+    /// `owner/name` on GitHub; empty = whichever listing has the id.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub repo: String,
+}
+
+/// Most plugins in one bundle.
+pub const MAX_BUNDLE: usize = 20;
+/// A plugin's own picture at most this big, and a .png's side in pixels.
+pub const MAX_PLUGIN_ICON: usize = 256 * 1024;
+pub const ICON_SIDES: std::ops::RangeInclusive<u32> = 32..=1024;
 
 /// How a plugin changes Glyph's look beyond colours. Files are paths in the
 /// repo, next to the manifest.
@@ -123,7 +150,20 @@ pub struct LookSpec {
     /// The startup animation: the picture its characters fly together into.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub splash: Option<SplashSpec>,
+    /// Space between and inside things (padding, gaps, margins): 0.5 tight,
+    /// 1 Glyph's, 2 very airy.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub spacing: Option<f32>,
+    /// Space of single parts ([`SPACING_PARTS`] -> 0.5 to 2, like
+    /// `spacing`); parts not named here follow `spacing`.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub spacings: BTreeMap<String, f32>,
 }
+
+/// Parts whose space a look can set one by one (`spacings`).
+pub const SPACING_PARTS: &[&str] = &["page", "rows", "grids", "cards", "sidebar", "player", "menus", "dialogs", "buttons", "fields", "settings"];
+/// Range of `spacing` and `spacings`.
+pub const SPACING_RANGE: std::ops::RangeInclusive<f32> = 0.5..=2.0;
 
 /// A look's startup animation: ASCII art the characters assemble into.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -377,7 +417,7 @@ pub(super) fn valid_icon_name(n: &str) -> bool {
 
 impl LookSpec {
     fn is_empty(&self) -> bool {
-        self.font.is_empty() && self.mono.is_empty() && self.app_icon.is_none() && self.home.is_none() && self.sidebar.is_none() && self.tabs.is_none() && self.sidebar_position.is_empty() && self.splash.is_none() && self.radius.is_none() && self.radii.is_empty() && self.backgrounds.is_empty() && self.css.is_none() && self.assets.is_empty() && self.icons.is_empty()
+        self.font.is_empty() && self.mono.is_empty() && self.app_icon.is_none() && self.home.is_none() && self.sidebar.is_none() && self.tabs.is_none() && self.sidebar_position.is_empty() && self.splash.is_none() && self.radius.is_none() && self.radii.is_empty() && self.backgrounds.is_empty() && self.css.is_none() && self.assets.is_empty() && self.icons.is_empty() && self.spacing.is_none() && self.spacings.is_empty()
     }
 
     /// Every file the look needs from the repo, each once.
@@ -420,7 +460,19 @@ impl LookSpec {
     fn validate(&self) -> Result<(), Invalid> {
         let bad = |s: &str| Err(Invalid::Bad(format!("look: {s}")));
         if self.is_empty() {
-            return bad("needs a font, mono, app_icon, radius, radii, backgrounds, css, assets, icons, home, sidebar, tabs, sidebar_position or splash");
+            return bad("needs a font, mono, app_icon, radius, radii, spacing, spacings, backgrounds, css, assets, icons, home, sidebar, tabs, sidebar_position or splash");
+        }
+        if self.spacing.is_some_and(|s| !(s.is_finite() && SPACING_RANGE.contains(&s))) {
+            return bad("spacing must be between 0.5 and 2");
+        }
+        for (part, s) in &self.spacings {
+            if !(s.is_finite() && SPACING_RANGE.contains(s)) {
+                return bad(&format!("spacings.{part} must be between 0.5 and 2"));
+            }
+        }
+        // A part this build does not know comes from a newer Glyph.
+        if self.spacings.keys().any(|k| !SPACING_PARTS.contains(&k.as_str())) {
+            return Err(Invalid::NeedsNewerApp);
         }
         if !self.sidebar_position.is_empty() && !SIDEBAR_POSITIONS.contains(&self.sidebar_position.as_str()) {
             return bad("sidebar_position must be \"left\" or \"right\"");
@@ -520,7 +572,7 @@ fn schema_one() -> u32 {
 }
 
 /// Permissions a plugin's code can ask for.
-pub const PERMISSIONS: &[&str] = &["playback", "library", "search", "settings", "network", "audio", "lyrics_provider"];
+pub const PERMISSIONS: &[&str] = &["playback", "library", "search", "settings", "network", "audio", "lyrics_provider", "songs"];
 
 /// Glyph's settings pages plugins can add sections to (`page.subtab`), plus
 /// `"own"`: the plugin's own page under Settings â€º Plugins.
@@ -713,6 +765,14 @@ pub const MAX_COMMANDS: usize = 20;
 #[serde(deny_unknown_fields)]
 pub struct PageSpec {
     pub title: Text,
+    /// A button in the title bar (next to the status marks) that opens the
+    /// page; the code can put a short status beside it (`ui.status`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub topbar: bool,
+    /// The button's icon: a Glyph icon name (or one the look adds); empty =
+    /// the plugin's own `icon`, else Glyph's puzzle.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub icon: String,
 }
 
 /// A shortcut as plugins write it, normalised (`ctrl+shift+l`); `None`
@@ -888,7 +948,7 @@ impl Manifest {
             return Err(Invalid::NeedsNewerApp);
         }
         if self.schema == 0 {
-            return bad("schema must be 1 or 2");
+            return bad("schema must be 1, 2 or 3");
         }
         if !valid_id(&self.id) {
             return bad("id must be 2-40 characters of a-z, 0-9 and single dashes");
@@ -915,6 +975,15 @@ impl Manifest {
         if let Some(l) = &self.look {
             l.validate()?;
         }
+        if let Some(icon) = &self.icon {
+            let low = icon.to_ascii_lowercase();
+            if icon.is_empty() || !valid_path(icon) || !(low.ends_with(".png") || low.ends_with(".webp") || low.ends_with(".svg")) {
+                return bad("icon must be the path of a .png, .webp or .svg file in the repo");
+            }
+        }
+        if !self.bundle.is_empty() && self.kind != "bundle" {
+            return bad("only a \"kind\": \"bundle\" lists other plugins in \"bundle\"");
+        }
         match self.kind.as_str() {
             "theme" => {
                 if self.theme.is_none() {
@@ -931,14 +1000,51 @@ impl Manifest {
                 }
                 self.validate_extension()
             }
+            // Everything in one: what a theme and an extension can do.
+            "plugin" => {
+                if self.schema < 3 {
+                    return bad("\"kind\": \"plugin\" needs \"schema\": 3");
+                }
+                self.validate_extension()
+            }
+            "bundle" => {
+                if self.schema < 3 {
+                    return bad("bundles need \"schema\": 3");
+                }
+                self.validate_bundle()
+            }
             _ => Err(Invalid::NeedsNewerApp),
         }
+    }
+
+    fn validate_bundle(&self) -> Result<(), Invalid> {
+        let bad = |s: &str| Err(Invalid::Bad(s.to_string()));
+        if self.main.is_some() || self.theme.is_some() || self.look.is_some() || !self.strings.is_empty() || !self.hide.is_empty()
+            || !self.settings.is_empty() || !self.menus.is_empty() || !self.commands.is_empty() || self.page.is_some() || !self.permissions.is_empty() || !self.network.is_empty()
+        {
+            return bad("a bundle only lists plugins (\"bundle\"); put colours, a look or code in one of them");
+        }
+        if self.bundle.is_empty() || self.bundle.len() > MAX_BUNDLE {
+            return Err(Invalid::Bad(format!("a bundle lists 1 to {MAX_BUNDLE} plugins")));
+        }
+        for (i, b) in self.bundle.iter().enumerate() {
+            if !valid_id(&b.id) || b.id == self.id || b.id == TEMPLATE_ID {
+                return bad("bundle: each id is another plugin's id (2-40 of a-z, 0-9 and single dashes)");
+            }
+            if self.bundle[..i].iter().any(|o| o.id == b.id) {
+                return bad("bundle: each plugin only once");
+            }
+            if !b.repo.is_empty() && !valid_repo(&b.repo) {
+                return bad("bundle: repo must be like owner/name");
+            }
+        }
+        Ok(())
     }
 
     fn validate_extension(&self) -> Result<(), Invalid> {
         let bad = |s: String| Err(Invalid::Bad(s));
         if self.theme.is_none() && self.look.is_none() && self.main.is_none() && self.strings.is_empty() && self.hide.is_empty() {
-            return bad("an extension needs code (\"main\"), \"strings\", \"hide\", a \"theme\" or a \"look\"".into());
+            return bad(format!("{} needs code (\"main\"), \"strings\", \"hide\", a \"theme\" or a \"look\"", if self.kind == "plugin" { "a plugin" } else { "an extension" }));
         }
         if let Some(main) = &self.main {
             if !valid_path(main) || main.is_empty() || !(main.ends_with(".wasm") || main.ends_with(".js")) {
@@ -1059,6 +1165,9 @@ impl Manifest {
             if p.title.is_empty() || p.title.longest() > 30 || !p.title.langs_ok() {
                 return bad("page: needs a title of 1-30 characters".into());
             }
+            if !p.icon.is_empty() && !valid_icon_name(&p.icon) {
+                return bad("page.icon must be an icon name like \"radio\"".into());
+            }
         }
         Ok(())
     }
@@ -1134,6 +1243,22 @@ impl Manifest {
     /// Without code: safe to install from unchecked repos.
     pub fn data_only(&self) -> bool {
         self.main.is_none()
+    }
+
+    /// Every file the plugin needs from the repo besides its code (the
+    /// look's and its icon), each once.
+    pub fn files(&self) -> Vec<&String> {
+        let mut v: Vec<&String> = self.look.as_ref().map(|l| l.files()).unwrap_or_default();
+        v.extend(&self.icon);
+        v.sort();
+        v.dedup();
+        v
+    }
+
+    /// Largest size file `name` may have, by what it is used for.
+    pub fn max_file_size(&self, name: &str) -> usize {
+        let look = self.look.as_ref().map(|l| l.max_size(name)).unwrap_or(0);
+        if self.icon.as_deref() == Some(name) { look.max(MAX_PLUGIN_ICON) } else { look }
     }
 
     /// The code may use `permission`.

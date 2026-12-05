@@ -6,7 +6,7 @@ pub fn known_function(f: &str) -> bool {
     matches!(f,
         "app.info" | "app.text" | "app.now" | "ui.get" | "ui.values" | "ui.set" | "ui.update" |
         "ui.toast" | "ui.open" | "ui.search" | "ui.open_artist" |
-        "ui.open_url" | "ui.copy" | "ui.page" | "ui.open_page" | "player.skip" |
+        "ui.open_url" | "ui.copy" | "ui.page" | "ui.open_page" | "ui.status" | "player.skip" |
         "library.move_in_playlist" | "library.sort_playlist" | "library.dedupe_playlist" |
         "storage.get" | "storage.keys" | "storage.set" | "storage.delete" | "storage.clear" |
         "timer.set" | "timer.clear" | "net.fetch" |
@@ -17,7 +17,8 @@ pub fn known_function(f: &str) -> bool {
         "library.create_playlist" | "library.rename_playlist" | "library.delete_playlist" |
         "library.add_to_playlist" | "library.remove_from_playlist" | "library.like" | "library.unlike" |
         "lyrics.get" | "lyrics.publish" | "stats.get" | "settings.get" | "settings.set" |
-        "audio.spectrum" | "audio.equalizer" | "audio.set_equalizer")
+        "audio.spectrum" | "audio.equalizer" | "audio.set_equalizer" |
+        "songs.info" | "songs.shown" | "songs.mark" | "songs.rules" | "songs.clear")
 }
 
 /// Service calls can consume server/provider quota even when initiated through UI.

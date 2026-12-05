@@ -24,6 +24,8 @@ fn theme(id: &str, version: &str) -> Manifest {
         commands: Vec::new(),
         page: None,
         look: None,
+        icon: None,
+        bundle: Vec::new(),
     }
 }
 
@@ -656,4 +658,66 @@ fn script_plugins_commands_menus_and_pages() {
     no_code.commands.clear();
     no_code.strings.insert("en".into(), [("helper.x".to_string(), "X".to_string())].into());
     assert!(no_code.validate("99.0.0").is_err(), "a page needs code");
+}
+
+#[test]
+fn plugin_kind_holds_theme_look_and_code() {
+    let m: Manifest = serde_json::from_str(r##"{"schema":3,"id":"all-in-one","name":"All","version":"1.0.0","kind":"plugin",
+        "theme":{"accent":"#ff7a6b"},"look":{"spacing":1.4,"spacings":{"rows":0.8}},"main":"main.js","permissions":["songs"],"icon":"icon.svg"}"##).unwrap();
+    assert!(m.validate("1.0.0").is_ok());
+    assert_eq!(m.files(), vec![&"icon.svg".to_string()]);
+    let mut old = m.clone();
+    old.schema = 2;
+    assert!(matches!(old.validate("1.0.0"), Err(Invalid::Bad(_))));
+    let mut bad = m.clone();
+    bad.look.as_mut().unwrap().spacing = Some(3.0);
+    assert!(matches!(bad.validate("1.0.0"), Err(Invalid::Bad(_))));
+    let mut newer = m.clone();
+    newer.look.as_mut().unwrap().spacings.insert("hologram".into(), 1.0);
+    assert_eq!(newer.validate("1.0.0"), Err(Invalid::NeedsNewerApp));
+    let mut icon = m.clone();
+    icon.icon = Some("icon.gif".into());
+    assert!(matches!(icon.validate("1.0.0"), Err(Invalid::Bad(_))));
+}
+
+#[test]
+fn bundles_only_list_other_plugins() {
+    let b: Manifest = serde_json::from_str(r##"{"schema":3,"id":"pack","name":"Pack","version":"1.0.0","kind":"bundle","icon":"pack.png",
+        "bundle":[{"id":"sakura"},{"id":"glyph-rules","repo":"glyphmusic/plugins"}]}"##).unwrap();
+    assert!(b.validate("1.0.0").is_ok());
+    assert!(b.data_only());
+    let mut twice = b.clone();
+    twice.bundle.push(BundleMember { id: "sakura".into(), repo: String::new() });
+    assert!(twice.validate("1.0.0").is_err());
+    let mut own = b.clone();
+    own.bundle.push(BundleMember { id: "pack".into(), repo: String::new() });
+    assert!(own.validate("1.0.0").is_err());
+    let mut code = b.clone();
+    code.main = Some("main.js".into());
+    assert!(code.validate("1.0.0").is_err());
+    let mut empty = b.clone();
+    empty.bundle.clear();
+    assert!(empty.validate("1.0.0").is_err());
+    let mut ext = extension("not-a-bundle");
+    ext.bundle = b.bundle.clone();
+    assert!(ext.validate("1.0.0").is_err());
+}
+
+#[test]
+fn plugin_icons_are_checked() {
+    let png = |w: u32, h: u32| {
+        let mut b = b"\x89PNG\r\n\x1a\n\x00\x00\x00\x0dIHDR".to_vec();
+        b.extend_from_slice(&w.to_be_bytes());
+        b.extend_from_slice(&h.to_be_bytes());
+        b
+    };
+    let mut m = extension("with-icon");
+    m.icon = Some("icon.png".into());
+    assert!(check_plugin_file(&m, "icon.png", &png(64, 64)).is_ok());
+    assert!(check_plugin_file(&m, "icon.png", &png(64, 32)).is_err());
+    assert!(check_plugin_file(&m, "icon.png", &png(16, 16)).is_err());
+    m.icon = Some("icon.svg".into());
+    assert!(check_plugin_file(&m, "icon.svg", b"<svg xmlns='http://www.w3.org/2000/svg'/>").is_ok());
+    assert!(check_plugin_file(&m, "icon.svg", b"<svg><script>alert(1)</script></svg>").is_err());
+    assert!(check_plugin_file(&m, "other.svg", b"<svg/>").is_err());
 }

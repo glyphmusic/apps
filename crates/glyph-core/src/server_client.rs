@@ -1332,7 +1332,7 @@ impl ServerClient {
     /// `GET /v1/mcp/pull`: tool calls waiting for this account (long poll).
     pub async fn mcp_pull(&self, token: &str, platform: &str, plugins: bool, seen: &[String]) -> Result<glyph_protocol::mcp::PullResponse> {
         let wait = Duration::from_millis(glyph_protocol::mcp::PULL_WAIT_MS + 15_000);
-        let mut path = format!("/v1/mcp/pull?platform={platform}&plugins={}", if plugins { 1 } else { 0 });
+        let mut path = format!("/v1/mcp/pull?platform={platform}&plugins={}&pending=1", if plugins { 1 } else { 0 });
         if !seen.is_empty() {
             path.push_str("&seen=");
             path.push_str(&seen.join(","));

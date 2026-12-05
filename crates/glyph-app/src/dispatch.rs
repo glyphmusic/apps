@@ -485,6 +485,10 @@ pub async fn dispatch(core: &Arc<Core>, cmd: &str, args: Value) -> Result<Value,
         "plugin_view" => res(plugins::plugin_view(core, req(&args, "plugin")?)),
         "plugin_view_action" => res(plugins::plugin_view_action(core, req(&args, "plugin")?, req(&args, "row")?, req(&args, "action")?)),
         "plugin_lyrics" => ok(plugins::plugin_lyrics(core, req(&args, "key")?)),
+        "plugin_songs_shown" => {
+            plugins::plugin_songs_shown(core, req(&args, "tracks")?);
+            Ok(Value::Null)
+        }
 
         // ---- storage / downloads / local library ----
         "offline_playable" => ok(storage::offline_playable(core, req(&args, "tracks")?).await),

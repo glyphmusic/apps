@@ -69,7 +69,6 @@ export const ADVANCED_ROWS = new Set<string>([
   "sp.support.diag",
   "sp.support.repo",
   "sp.support.data",
-  "about.recent_errors",
   "update.channel",
   "sp.player.wheel_seek",
   "sp.player.wheel_volume",

@@ -9,6 +9,7 @@
   import Icon from "../components/Icon.svelte";
   import ThinBar from "../components/ThinBar.svelte";
   import VisualCard from "./VisualCard.svelte";
+  import InfoTip from "./InfoTip.svelte";
   import AdvHint from "./AdvHint.svelte";
   import { adv, advGrow } from "./advanced.svelte";
   import { bgUrl } from "../backgrounds.svelte";
@@ -115,12 +116,13 @@
       </div>
     {/if}
     <div class="srow-inline">
-      <div class="s-lab">
-        <span>{t("sp.appearance.theme")}</span>
-        <span class="info" use:tip={{ label: t("sp.appearance.theme.desc"), wrap: true }}>
-          <Icon name="info" size={13} color="rgba(255,255,255,.42)" />
-        </span>
-        <span class="th-name">{t(curThemeObj.name)}</span>
+      <div class="s-col">
+        <div class="s-lab">
+          <span>{t("sp.appearance.theme")}</span>
+          <InfoTip text={t("sp.appearance.theme.desc")} />
+          <span class="th-name">{t(curThemeObj.name)}</span>
+        </div>
+        <InfoTip text={t("sp.appearance.theme.desc")} under />
       </div>
       <div class="sw">
         {#each themes as th (th.id)}
@@ -142,11 +144,12 @@
 
     {#if adv.on}
       <div class="srow-inline" transition:advGrow>
-        <div class="s-lab">
-          <span>{t("settings.visuals.intensity")}</span>
-          <span class="info" use:tip={{ label: t("sp.appearance.intensity.desc"), wrap: true }}>
-            <Icon name="info" size={13} color="rgba(255,255,255,.42)" />
-          </span>
+        <div class="s-col">
+          <div class="s-lab">
+            <span>{t("settings.visuals.intensity")}</span>
+            <InfoTip text={t("sp.appearance.intensity.desc")} />
+          </div>
+          <InfoTip text={t("sp.appearance.intensity.desc")} under />
         </div>
         <div class="bar">
           <ThinBar width={160} value={v.intensity} onpick={(f) => slide("intensity", f)} />
@@ -155,11 +158,12 @@
       </div>
 
       <div class="srow-inline" transition:advGrow>
-        <div class="s-lab">
-          <span>{t("settings.visuals.music_reactivity")}</span>
-          <span class="info" use:tip={{ label: t("sp.appearance.music_reactivity.desc"), wrap: true }}>
-            <Icon name="info" size={13} color="rgba(255,255,255,.42)" />
-          </span>
+        <div class="s-col">
+          <div class="s-lab">
+            <span>{t("settings.visuals.music_reactivity")}</span>
+            <InfoTip text={t("sp.appearance.music_reactivity.desc")} />
+          </div>
+          <InfoTip text={t("sp.appearance.music_reactivity.desc")} under />
         </div>
         <div class="bar">
           <ThinBar width={160} value={v.music_reactivity} onpick={(f) => slide("music_reactivity", f)} />
@@ -275,11 +279,7 @@
     font-weight: 400;
     color: rgba(255, 255, 255, .48);
   }
-  .info { flex: none; width: 18px; height: 18px; border-radius: 9px; display: grid; place-items: center; transition: background-color .12s; }
-  .info:hover { background: rgba(255, 255, 255, .08); }
-  /* Bigger tap target on touch screens (a tap shows the explanation). */
-  .info { position: relative; cursor: help; }
-  .info::after { content: ""; position: absolute; inset: -10px; }
+  .s-col { display: flex; flex-direction: column; min-width: 0; flex: 1 1 180px; }
   .sw { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 6px; }
   .th { flex: none; width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; border: 2px solid transparent; transition: border-color .15s ease-out, transform .15s var(--ease); }
   .th:hover { transform: scale(1.08); }

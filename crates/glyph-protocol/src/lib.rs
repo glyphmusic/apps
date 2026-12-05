@@ -1353,6 +1353,11 @@ pub mod mcp {
         /// the app asks the user and answers with [`Decision`].
         #[serde(default)]
         pub approvals: Vec<Approval>,
+        /// Ids of every access request still open (answered and expired
+        /// ones are gone). The app closes prompts that are not listed here,
+        /// on every device. `None` from older servers.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub pending: Option<Vec<String>>,
         /// When true, the server queued a synced or device-targeted plugin
         /// change that this device should sync right away.
         #[serde(default)]
@@ -1493,7 +1498,12 @@ pub mod mcp {
             tool("unlike", "Remove a song from Liked Songs (the current one without ref).", obj(json!({ "ref": song }), &[])),
             tool("list_followed", "Followed artists in the user's library.", none()),
             tool("follow_artist", "Follow or unfollow an artist.", obj(json!({ "name": { "type": "string" }, "follow": { "type": "boolean" } }), &["name"])),
-            tool("get_lyrics", "Lyrics of the current song (plain text).", none()),
+            tool("get_lyrics", "Lyrics of the current song: plain text, or with `timed` as LRC with [mm:ss.xx] line and <mm:ss.xx> word stamps. Also gives the song length (`duration_ms`).", obj(json!({ "timed": { "type": "boolean" } }), &[])),
+            tool(
+                "set_lyrics",
+                "Write or replace the lyrics of a song (the current one without ref); they stay that song's lyrics and show at once. Send plain text, LRC with a [mm:ss.xx] stamp per line for line sync, or add <mm:ss.xx> before each word for word sync. Lines must have real times within the song length (see get_lyrics `duration_ms`).",
+                obj(json!({ "lyrics": { "type": "string", "maxLength": 131072 }, "ref": song }), &["lyrics"]),
+            ),
             tool("listening_stats", "Listening statistics, if the user turned them on.", obj(json!({ "range": { "type": "string", "enum": ["month", "last_month", "year", "all"] } }), &[])),
             tool(
                 "get_settings",
@@ -1538,7 +1548,8 @@ pub mod mcp {
                                 "background_blur": { "type": "number", "minimum": 0, "maximum": 1 },
                                 "contrast": { "type": "string", "enum": ["auto", "light", "dark"], "description": "Text colour over the background." },
                                 "text_size": { "type": "number", "minimum": 0.9, "maximum": 1.3, "description": "Text size factor (1 = normal). Kept on the device that answers." },
-                                "list_glow": { "type": "boolean", "description": "Colour wash from the cover behind the top of playlists and albums. Kept on the device that answers." }
+                                "list_glow": { "type": "boolean", "description": "Colour wash from the cover behind the top of playlists and albums. Kept on the device that answers." },
+                                "inline_tips": { "type": "boolean", "description": "Show setting explanations as small text under each label (like on phones) instead of hover (i) tooltips on desktop." }
                             }
                         },
                         "audio": {
@@ -1874,7 +1885,7 @@ pub mod mcp {
             "play" | "pause" | "toggle_play" | "next" | "previous" | "seek" | "set_volume" | "set_shuffle" | "set_repeat"
             | "play_song" | "play_artist" | "queue_add" | "queue_remove" | "queue_move" | "queue_jump" | "queue_clear"
             | "play_playlist" | "start_radio" | "sleep_timer" | "play_on_device" | "select_device" | "jam_start" | "jam_join"
-            | "jam_stop" | "play_album" | "set_radio" | "open_page" | "mini_player" | "rename_device" => (Area::Playback, true),
+            | "jam_stop" | "play_album" | "set_radio" | "open_page" | "mini_player" | "rename_device" | "set_lyrics" => (Area::Playback, true),
             "list_playlists" | "get_playlist" | "list_followed" | "list_downloads" | "list_saved_albums" | "list_hidden_artists" => {
                 (Area::Library, false)
             }

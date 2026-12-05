@@ -10,16 +10,21 @@
 // plugin warnings always look like Glyph.
 //
 // Hooks for plugin makers that stay stable: `[data-skin]` (the main window),
+// `[data-part="song-deco-cover" | "song-deco-title" | "song-deco-row"]` (what
+// plugins put on songs, plugin-songs.svelte.ts), the root's `--space-k`,
 // `[data-part="titlebar" | "sidebar" | "page" | "side-panel" | "player-bar" |
 // "settings" | "menu" | "dialog" | "toasts" | "tooltip" | "mini-player" |
 // "tab-bar" | "mini-bar" | "now-playing"]`.
 import { setIconOverrides } from "./icon-overrides.svelte";
 import { setCornerScale, type CornerPart } from "./corners";
+import { setSpacingScale, type SpacingPart } from "./spacing";
 import { setLayouts, type LayoutArea, type LayoutSpec } from "./layout.svelte";
 import type { SplashSpec } from "./overlays/splash-art";
 
 export interface PluginLook {
   plugin: string; font: string; radius: number | null; radii?: Record<string, number>; css: string;
+  /** Space between and inside things: 0.5 tight, 1 Glyph's, 2 airy; and per part (spacing.ts). */
+  spacing?: number | null; spacings?: Record<string, number>;
   /** The plugin's own text font as a data: address (font: ""). */
   font_data?: string | null;
   /** Monospaced font: Glyph's font name, or the plugin's own as mono_data. */
@@ -104,6 +109,13 @@ export function applyLooks(looks: PluginLook[]) {
     for (const [p, v] of Object.entries(l.radii ?? {})) if (Number.isFinite(v)) parts[p as CornerPart] = v;
   }
   setCornerScale(radius ?? 1, parts);
+  // Space works like corners: the first look that sets it wins, parts one by one.
+  const spacing = looks.find((l) => l.spacing != null && Number.isFinite(l.spacing))?.spacing;
+  const spaceParts: Partial<Record<SpacingPart, number>> = {};
+  for (const l of [...looks].reverse()) {
+    for (const [p, v] of Object.entries(l.spacings ?? {})) if (Number.isFinite(v)) spaceParts[p as SpacingPart] = v;
+  }
+  setSpacingScale(spacing ?? 1, spaceParts);
   const icons: Record<string, string> = {};
   for (const l of [...looks].reverse()) Object.assign(icons, l.icons ?? {});
   setIconOverrides(icons);

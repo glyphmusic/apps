@@ -4,7 +4,7 @@
   import Icon from "../components/Icon.svelte";
   import Tog from "./Tog.svelte";
   import VisualCard from "./VisualCard.svelte";
-  import { tip } from "../ui.svelte";
+  import InfoTip from "./InfoTip.svelte";
 
   const ui = $derived(app.config.ui);
   function setLyrics(v: boolean) {
@@ -51,11 +51,12 @@
 
   <div class="togs">
     <div class="trow">
-      <div class="tlab">
-        <span>{t("sp.player.lyrics")}</span>
-        <span class="info" use:tip={{ label: t("sp.player.lyrics.desc"), wrap: true }}>
-          <Icon name="info" size={13} color="rgba(255,255,255,.42)" />
-        </span>
+      <div class="tcol">
+        <div class="tlab">
+          <span>{t("sp.player.lyrics")}</span>
+          <InfoTip text={t("sp.player.lyrics.desc")} />
+        </div>
+        <InfoTip text={t("sp.player.lyrics.desc")} under />
       </div>
       <Tog on={ui.np_lyrics} onchange={setLyrics} label={t("sp.player.lyrics")} />
     </div>
@@ -178,9 +179,5 @@
     font-weight: 500;
     color: rgba(255, 255, 255, .92);
   }
-  .info { flex: none; width: 18px; height: 18px; border-radius: 9px; display: grid; place-items: center; }
-  .info:hover { background: rgba(255, 255, 255, .08); }
-  /* Bigger tap target on touch screens (a tap shows the explanation). */
-  .info { position: relative; cursor: help; }
-  .info::after { content: ""; position: absolute; inset: -10px; }
+  .tcol { display: flex; flex-direction: column; min-width: 0; }
 </style>

@@ -180,6 +180,7 @@ export function applySharedSettings(cfg: Config, sections: Record<string, unknow
     else if (v.bg_image === null) delete cfg.visuals.bg_image;
     if (typeof v.bg_dim === "number") cfg.visuals.bg_dim = v.bg_dim;
     if (typeof v.bg_blur === "number") cfg.visuals.bg_blur = v.bg_blur;
+    if (typeof v.inline_tips === "boolean") cfg.visuals.inline_tips = v.inline_tips;
   }
   if (isObj(sections.sharing)) {
     const s = sections.sharing;

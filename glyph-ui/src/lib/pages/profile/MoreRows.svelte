@@ -28,7 +28,7 @@
   {/if}
 {/snippet}
 
-<div class="rows">
+<div class="rows rise-list">
   {#each list.slice(0, baseCount) as _, i (i)}{@render row(i)}{/each}
   {#if hasMore}
     <div class="pop-peek" class:expanded={open}>

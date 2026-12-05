@@ -8,7 +8,7 @@ import { tf } from "../i18n.svelte";
 import { pl } from "./plugins-state.svelte";
 import { errText } from "./util";
 import type { Track } from "../api/types";
-import type { PluginCommand, PluginMenuEntry, PluginView } from "./types";
+import type { PluginCommand, PluginMenuEntry, PluginTopView, PluginView } from "./types";
 
 /** What an open plugin page shows; `null`: the plugin does not run (anymore). */
 export interface PluginPageState { plugin: string; name: string; title: string; view: PluginView | null }
@@ -71,6 +71,11 @@ let started = false;
 export function initPluginExtras() {
   if (started) return;
   started = true;
+  // A plugin changed what its title bar button shows (ui.status).
+  backend().on("plugin_status", (e: { plugin: string; status: PluginTopView["status"] }) => {
+    const v = (pl.ui.views ?? []).find((x) => x.id === e.plugin);
+    if (v) v.status = e.status;
+  });
   backend().on("plugin_view", (e: { plugin: string; view: PluginView }) => {
     const cur = views.byId[e.plugin];
     if (cur) views.byId[e.plugin] = { ...cur, view: e.view };

@@ -17,6 +17,8 @@
 </section>
 
 <style>
+  /* The title comes in a moment before its cards (.rise-list). */
+  .sec > :global(:first-child) { animation: rise-in .32s var(--ease) backwards; }
   .sec { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
   .all { display: contents; }
   .all :global(.btn) { font-size: var(--sm); font-weight: 500; }

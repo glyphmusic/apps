@@ -7,8 +7,7 @@
   import type { Snippet } from "svelte";
   import Icon from "../components/Icon.svelte";
   import { tip } from "../ui.svelte";
-  import { sui } from "./settings.svelte";
-  import { app } from "../state.svelte";
+  import { sui, inlineTips } from "./settings.svelte";
   let { label, info, status, statusColor, leading, children }: { label: string; info?: string | null; status?: string | null; statusColor?: string; leading?: Snippet; children?: Snippet } = $props();
   let el: HTMLDivElement | undefined = $state();
   const lit = $derived(sui.flash != null && sui.flash.label === label);
@@ -24,9 +23,9 @@
     <div class="l">
       <div class="lt">
         <span class="lab">{label}</span>
-        {#if info && !app.compact}<span class="info" use:tip={{ label: info, wrap: true }}><Icon name="info" size={13} color="rgba(255,255,255,.42)" /></span>{/if}
+        {#if info && !inlineTips()}<span class="info" use:tip={{ label: info, wrap: true }}><Icon name="info" size={13} color="rgba(255,255,255,.42)" /></span>{/if}
       </div>
-      {#if info && app.compact}<button class="desc" class:more onclick={() => (more = !more)} aria-expanded={more}>{info}</button>{/if}
+      {#if info && inlineTips()}<button class="desc" class:more onclick={() => (more = !more)} aria-expanded={more}>{info}</button>{/if}
       {#if status}<div class="st" style:color={statusColor}>{status}</div>{/if}
     </div>
   </div>

@@ -548,7 +548,7 @@ export interface Config {
   language: string;
   keys: Record<string, string | null>;
   providers: { local_search: boolean; youtube_mode: string; youtube_only: boolean; enabled: ProviderId[]; priority: ProviderId[]; extractor: string; ytdlp_path?: string | null; rdlp_path?: string | null };
-  visuals: { intensity: number; music_reactivity: number; ascii_covers: boolean; startup_animation: boolean; ascii_effects: boolean; theme: string; throttle_unfocused: boolean; glow_shape: string; solid_color?: string; performance_mode?: boolean; render_mode?: string; gpu_blocked?: boolean; bg_image?: string; bg_dim?: number; bg_blur?: number; contrast?: "auto" | "light" | "dark" | "" };
+  visuals: { intensity: number; music_reactivity: number; ascii_covers: boolean; startup_animation: boolean; ascii_effects: boolean; theme: string; throttle_unfocused: boolean; glow_shape: string; solid_color?: string; performance_mode?: boolean; render_mode?: string; gpu_blocked?: boolean; bg_image?: string; bg_dim?: number; bg_blur?: number; contrast?: "auto" | "light" | "dark" | ""; inline_tips?: boolean };
   updates: { repo: string; check_on_start: boolean; auto_install: boolean; channel: string };
   audio: {
     crossfade_s: number; quality: string; download_quality: string; download_parallelism: number; download_adaptive: boolean; level: string; normalize: boolean;
@@ -653,6 +653,10 @@ export interface BackendEvents {
     | { kind: "changed"; what: "install" | "uninstall" | "enable" | "disable" | "own"; name: string }
     /** A .zip in the plugins folder could not be installed (plugins.rs watch_zips). */
     | { kind: "zip_failed"; name: string; error: string };
+  /** Plugins changed how song rows look (songs.mark / songs.rules). */
+  plugin_songs: import("../plugin-songs.svelte").SongDecos;
+  /** A plugin changed what its title bar button shows (ui.status). */
+  plugin_status: { plugin: string; status: import("../settings/types").PluginTopView["status"] };
   /** A plugin updated its custom view. */
   plugin_view: { plugin: string; view: import("../settings/types").PluginView };
   /** Lyrics a plugin published for the song with this key (the UI's trackKey). */

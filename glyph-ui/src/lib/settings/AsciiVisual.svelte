@@ -5,10 +5,10 @@
   import Icon from "../components/Icon.svelte";
   import Skeleton from "../components/Skeleton.svelte";
   import Tog from "./Tog.svelte";
+  import InfoTip from "./InfoTip.svelte";
   import PluginSection from "./PluginSection.svelte";
   import { hiddenLabels, pl } from "./plugins-state.svelte";
   import { sui } from "./settings.svelte";
-  import { tip } from "../ui.svelte";
   import type { PluginHost } from "./host";
 
   const v = $derived(app.config.visuals);
@@ -64,14 +64,13 @@
         <div class="chead">
           <div class="clab">
             <span>{coverLabel}</span>
-            <span class="info" use:tip={{ label: t("sp.appearance.ascii.desc"), wrap: true }} onclick={(e) => e.stopPropagation()}>
-              <Icon name="info" size={13} color="rgba(255,255,255,.42)" />
-            </span>
+            <InfoTip text={t("sp.appearance.ascii.desc")} />
           </div>
           <span onclick={(e) => e.stopPropagation()}>
             <Tog on={v.ascii_covers} onchange={toggleCovers} label={coverLabel} />
           </span>
         </div>
+        <InfoTip text={t("sp.appearance.ascii.desc")} under />
         <div class="preview">
           <div class="cover-box" class:ascii={v.ascii_covers}>
             {#if v.ascii_covers}
@@ -104,14 +103,13 @@
         <div class="chead">
           <div class="clab">
             <span>{fxLabel}</span>
-            <span class="info" use:tip={{ label: t("sp.appearance.ascii_fx.desc"), wrap: true }} onclick={(e) => e.stopPropagation()}>
-              <Icon name="info" size={13} color="rgba(255,255,255,.42)" />
-            </span>
+            <InfoTip text={t("sp.appearance.ascii_fx.desc")} />
           </div>
           <span onclick={(e) => e.stopPropagation()}>
             <Tog on={v.ascii_effects} onchange={toggleFx} label={fxLabel} />
           </span>
         </div>
+        <InfoTip text={t("sp.appearance.ascii_fx.desc")} under />
         <div class="preview sk-row" aria-hidden="true">
           <Skeleton w={44} h={44} radius={6} id="ascii-prev-c" ascii={v.ascii_effects} />
           <div class="sk-bars">
@@ -168,12 +166,6 @@
     color: #fff;
     min-width: 0;
   }
-  .info { flex: none; width: 18px; height: 18px; border-radius: 9px; display: grid; place-items: center; }
-  .info:hover { background: rgba(255, 255, 255, .08); }
-  /* Bigger tap target on touch screens (a tap shows the explanation). */
-  .info { position: relative; cursor: help; }
-  .info::after { content: ""; position: absolute; inset: -10px; }
-
   .preview {
     display: flex;
     align-items: center;

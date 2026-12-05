@@ -1,6 +1,10 @@
 ﻿//! Plugins people publish on GitHub. Two kinds share one manifest, catalog
 //! and install flow:
 //! - **theme**: colours and a look (pure data).
+//! - **plugin** (schema 3): everything in one manifest: colours, a look,
+//!   code, settings, an icon. Works like an extension that may also be a theme.
+//! - **bundle** (schema 3): a list of other plugins (`bundle`) installed and
+//!   removed together; each keeps its own checks and warnings.
 //! - **extension**: anything else. Without code it can rename texts
 //!   (`strings`), hide settings rows (`hide`), bring a theme and a look. With code
 //!   (`main`, a WebAssembly module run in a sandbox by
@@ -47,8 +51,9 @@ pub const INDEX_URL: &str = "https://raw.githubusercontent.com/glyphmusic/plugin
 pub const GUIDE_URL: &str = "https://github.com/glyphmusic/plugins#readme";
 /// The catalog on the website (each plugin at `/plugins/<id>`).
 pub const WEB_URL: &str = "https://glyph.my/plugins";
-/// Highest manifest schema this build understands (1: themes, 2: extensions).
-pub const SCHEMA: u32 = 2;
+/// Highest manifest schema this build understands (1: themes, 2:
+/// extensions, 3: plugins with everything in one, bundles, icons).
+pub const SCHEMA: u32 = 3;
 /// Installed plugin code, next to the manifest: a WebAssembly module...
 pub const CODE_FILE: &str = "code.wasm";
 /// ...or a JavaScript file (see [`crate::plugin_script`]).
@@ -80,6 +85,7 @@ const MAX_MANIFEST: usize = 256 * 1024;
 
 
 mod catalog;
+pub mod decor;
 mod installed;
 mod manifest;
 mod own;

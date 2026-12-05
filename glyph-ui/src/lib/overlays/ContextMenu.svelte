@@ -6,12 +6,14 @@
   // Artist menu: name header → queue, play next, artist radio, follow,
   // copy link | hide artist. List menu: cover header → save (albums), add
   // all to playlist | play, shuffle, queue, radio, download all | pin, open,
-  // share, go to artist; own playlists: edit, storage, versions, delete.
+  // go to artist; own playlists: edit, storage, versions, delete.
   // Song menu: cover header → play, play next, queue | like, add to
-  // playlist (+ remove in playlists) | artist, album, radio | recommendations
-  // (+ remove recent), more (download, copy link, video, wrong song).
-  // List menu: play, shuffle, queue | save / add to playlist, (own: add songs,
-  // edit) | more | delete. Sidebar entries add "Hide from sidebar".
+  // playlist (+ remove in playlists) | artist, album, radio, share |
+  // recommendations, more (jump to playing, download, video, wrong song).
+  // List menu: play, shuffle, queue | save / add to playlist, share, (own: add
+  // songs, edit) | more (jump to playing, radio, downloads, pin, open, ...) |
+  // delete. When "More" would only hold pin + open, they sit in the menu itself.
+  // Share is never inside "More". Sidebar entries add "Hide from sidebar".
   // Flyouts (add to playlist, recommendations, storage, versions) open on
   // hover, right of the menu or left when they would not fit.
   // Own playlists: "Move to folder" flyout (folders with a round check,
@@ -299,6 +301,18 @@
 {/snippet}
 
 {#snippet moreBody(song: Track)}
+  {#if app.isCurrent(song) && (app.view === "list" || app.view === "section") && playlistScroll.hasPlaying && playlistScroll.jump}
+    <MenuItem
+      icon="locate-fixed"
+      color="var(--accent)"
+      label={t("list.scroll_to_playing")}
+      onclick={run(() => {
+        if (compact) phone.npOpen = false;
+        playlistScroll.jump?.();
+      })}
+    />
+    <Sep />
+  {/if}
   {#if !onWeb() && !isDownloading(song)}
     {#if app.isDownloaded(song)}
       <MenuItem icon="trash-2" label={t("ctx.remove_download")} danger onclick={run(() => removeDownloads([song]))} />
@@ -309,7 +323,6 @@
       <MenuItem icon="smartphone" label={t("dl_device.menu")} onclick={(e) => { const x = e.clientX, y = e.clientY; close(); app.controlMenu = { menu: "download", x, y, tracks: [song] }; }} />
     {/if}
   {/if}
-  <MenuItem icon={app.compact ? "share-2" : "link-2"} label={t(app.compact ? "share.title" : "ctx.copy_link")} onclick={run(() => app.share({ track: song }))} />
   {#if !(compact && m.nowPlaying && app.videoMode)}
     <MenuItem icon="tv" label={t("ctx.watch_video")} onclick={() => openVideo(song)} />
   {/if}
@@ -320,6 +333,9 @@
 {#snippet listMoreBody(k: ListKey)}
   {@const pinned = app.isPinned(k)}
   {#if has}
+    {#if app.view === "list" && app.openList && sameList(k, app.openList) && playlistScroll.hasPlaying && playlistScroll.jump}
+      <MenuItem icon="locate-fixed" color="var(--accent)" label={t("list.scroll_to_playing")} onenter={() => (moreSub = null)} onclick={run(() => playlistScroll.jump?.())} />
+    {/if}
     <MenuItem icon="radio" label={t("ctx.radio")} color={app.isRadioOn(listRadioKey(k)) ? "var(--accent)" : undefined} onenter={() => (moreSub = null)} onclick={run(() => listRadio(k))} />
     {#if !onWeb()}
       {#if allDl}
@@ -334,7 +350,6 @@
   {/if}
   <MenuItem icon={pinned ? "pin-fill" : "pin"} label={t(pinned ? "ctx.unpin" : "ctx.pin")} onenter={() => (moreSub = null)} onclick={run(() => app.togglePin(k))} />
   <MenuItem icon="list-music" label={t("ctx.open")} onenter={() => (moreSub = null)} onclick={() => openList(k)} />
-  {#if has}<MenuItem icon={app.compact ? "share-2" : "link-2"} label={t("ctx.share_list")} onenter={() => (moreSub = null)} onclick={run(() => shareList(k))} />{/if}
   {#if k.kind === "album" || k.kind === "artist_liked"}
     {@const a = k.artist}
     {@const listArtists = splitArtists(a)}
@@ -471,9 +486,6 @@
       <MenuItem icon="play" label={t("ctx.play")} onenter={closesSub} onclick={run(() => app.play(songs, 0, contextOf(list)))} />
       <MenuItem icon="shuffle" label={t("ctx.shuffle")} onenter={closesSub} onclick={run(() => playShuffled(songs, contextOf(list)))} />
       <MenuItem icon="list-plus" label={t("ctx.queue")} onenter={closesSub} onclick={run(() => queueAll(songs))} />
-      {#if app.view === "list" && app.openList && sameList(list, app.openList) && playlistScroll.hasPlaying && playlistScroll.jump}
-        <MenuItem icon="locate-fixed" color="var(--accent)" label={t("list.scroll_to_playing")} onenter={closesSub} onclick={run(() => playlistScroll.jump?.())} />
-      {/if}
       <Sep />
     {/if}
     {#if album}
@@ -481,6 +493,7 @@
       <MenuItem icon={saved ? "heart-fill" : "heart"} color={saved ? "var(--accent)" : undefined} label={t(saved ? "ctx.unsave" : "ctx.save")} onenter={closesSub} onclick={run(() => app.toggleSaveAlbum(list))} />
     {/if}
     {#if has}{@render playlistSub()}{/if}
+    {#if has}<MenuItem icon={app.compact ? "share-2" : "link-2"} label={t("ctx.share_list")} onenter={closesSub} onclick={run(() => shareList(list))} />{/if}
     {#if own}
       {@const id = own}
       <MenuItem icon="circle-plus" label={t("add.title")} onenter={closesSub} onclick={run(() => openAddSongs(id))} />
@@ -494,6 +507,12 @@
     {#if !onWeb() && anyDlBusy}
       <MenuItem icon="x" label={t("ctx.cancel_downloads")} danger onenter={closesSub} onclick={run(() => app.cancelDownloads(songs))} />
     {/if}
+    {#if !has && list.kind !== "album" && list.kind !== "artist_liked" && !(own && (app.account || versions.length))}
+      <!-- Only pin + open would be left: a "More" with two rows is not worth the extra step. -->
+      {@const pinned = app.isPinned(list)}
+      <MenuItem icon={pinned ? "pin-fill" : "pin"} label={t(pinned ? "ctx.unpin" : "ctx.pin")} onenter={closesSub} onclick={run(() => app.togglePin(list))} />
+      <MenuItem icon="list-music" label={t("ctx.open")} onenter={closesSub} onclick={() => openList(list)} />
+    {:else}
     <MenuItem icon="ellipsis" label={t("ctx.more")} sub open={!compact && subOpen("more")}
       onenter={() => { if (!compact) { sub = "more"; moreSub = null; } }} onclick={compact ? () => setSub("more") : undefined}>
       {#if !compact && subOpen("more")}
@@ -512,6 +531,7 @@
         </Flyout>
       {/if}
     </MenuItem>
+    {/if}
     {#if own}{@render pluginItems("playlist", { playlist: { id: own, name: app.listTitle(list) } })}{/if}
     {#if list.kind === "album"}{@render pluginItems("album", { album: { title: list.title, artist: list.artist } })}{/if}
     {#if own}
@@ -536,18 +556,6 @@
       <MenuItem icon="circle-minus" label={t("ctx.remove")} danger onenter={closesSub} onclick={run(() => removeShown(from.list, from.index))} />
     {/if}
     <Sep />
-    {#if app.isCurrent(song) && (app.view === "list" || app.view === "section") && playlistScroll.hasPlaying && playlistScroll.jump}
-      <MenuItem
-        icon="locate-fixed"
-        color="var(--accent)"
-        label={t("list.scroll_to_playing")}
-        onenter={closesSub}
-        onclick={run(() => {
-          if (compact) phone.npOpen = false;
-          playlistScroll.jump?.();
-        })}
-      />
-    {/if}
     {#if songArtists.length > 1}
       <MenuItem icon="user-round" label={t("ctx.artist")} sub open={!compact && subOpen("artists")}
         onenter={() => { if (!compact) sub = "artists"; }} onclick={compact ? () => setSub("artists") : undefined}>
@@ -560,6 +568,7 @@
       <MenuItem icon="disc-3" label={t("ctx.album")} onenter={closesSub} onclick={() => openAlbum(song.album!, song.artist, song)} />
     {/if}
     <MenuItem icon="radio" label={t("ctx.radio")} color={app.isRadioOn(songRadioKey(song)) ? "var(--accent)" : undefined} onenter={closesSub} onclick={run(() => songRadio(song))} />
+    <MenuItem icon={app.compact ? "share-2" : "link-2"} label={t(app.compact ? "share.title" : "ctx.copy_link")} onenter={closesSub} onclick={run(() => app.share({ track: song }))} />
     {#if compact && m.nowPlaying && app.videoMode}
       <MenuItem icon="search" label={t("video.switch")} onenter={closesSub} onclick={run(() => (phone.videoPickerOpen = true))} />
       <MenuItem icon="music-2" label={t("video.back_to_song")} onenter={closesSub} onclick={run(() => { app.videoMode = false; phone.videoPickerOpen = false; })} />

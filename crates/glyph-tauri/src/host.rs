@@ -63,6 +63,15 @@ impl Host for TauriHost {
         }
     }
 
+    /// Glyph's own notifications as a system notification (Windows toast,
+    /// macOS Notification Center, Linux notification daemon).
+    fn notify(&self, notice: &glyph_app::notify::Notice) {
+        use tauri_plugin_notification::NotificationExt;
+        if let Err(e) = self.app.notification().builder().title(&notice.title).body(&notice.body).show() {
+            tracing::warn!(error = %e, "notification failed");
+        }
+    }
+
     fn open_url(&self, url: &str) -> Result<(), String> {
         tauri_plugin_opener::open_url(url, None::<&str>).map_err(|e| e.to_string())
     }

@@ -123,6 +123,7 @@ export interface ShareTarget {
 export type SideItem = { kind: "list"; list: ListKey } | { kind: "artist"; name: string; track: Track | null };
 
 const HISTORY_CAP = 20;
+const TAB_ROOTS = new Set<string>(["home", "search", "library"]);
 const isArtistView = (v: View) => v === "artist" || v === "releases" || v === "similar";
 const emptyLibrary = (): Library => ({ liked: [], recent: [], playlists: [], saved_albums: [], pinned: [], recent_lists: [], followed: [], downloads: [], search_history: [], hidden_sidebar: [] });
 const emptyPlayer = (): PlayerState => ({ status: "idle", current: null, position: 0, duration: null, volume: 0.8, muted: false, shuffle: false, repeat: "off", source: null, preview: false });
@@ -224,6 +225,8 @@ class App {
   history = $state<Route[]>([]);
   forwardHistory = $state<Route[]>([]);
   private pendingScrollTop: number | null = null;
+  /** Last scroll position of each tab page (Home, Search, Library). */
+  private tabScroll: Partial<Record<View, number>> = {};
   settingsOpen = $state(false);
   settingsPage = $state<SettingsPage>("overview");
 
@@ -1003,6 +1006,8 @@ class App {
       if (this.section?.canSavePlaylist) {
         this.section = { ...this.section, tracks: this.section.tracks.filter((x) => trackKey(x) !== k) };
       }
+      // Not interested in the song that is playing right now: skip it at once.
+      if (this.currentKey === k) this.next().catch(() => {});
     }
     this.toast(t(on ? "taste.toast.track_disliked" : "taste.toast.track_restored"), "info");
     return backend().call("taste_dislike_track", { track, disliked: on }).catch(() => {});
@@ -1419,10 +1424,15 @@ class App {
   private pushView(v: View): View {
     const prev = this.view;
     this.settingsOpen = false;
-    this.history.push(this.route());
+    const r = this.route();
+    // Tab pages keep their place: Home, Search and Library open where you
+    // left them, also when you come back by tapping the tab (not only Back).
+    if (TAB_ROOTS.has(prev)) this.tabScroll[prev] = r.scrollTop ?? 0;
+    this.history.push(r);
     if (this.history.length > HISTORY_CAP) this.history.shift();
     this.forwardHistory = [];
     this.pendingScrollTop = null;
+    if (TAB_ROOTS.has(v)) this.setPendingScroll(this.tabScroll[v]);
     this.view = v;
     this.selectedRow = null;
     this.pruneAddSongs();
@@ -1621,6 +1631,26 @@ class App {
     this.trimOffscreen(prev, true);
     this.fetchArtist(name);
   }
+  /** Card play button: plays an album or release without opening it. */
+  async playAlbum(title: string, artist: string) {
+    let tracks = albumCacheGet(title, artist) ?? [];
+    if (!tracks.length) {
+      tracks = (await backend().call<Track[]>("album", { title, artist }).catch(() => null)) ?? [];
+      if (tracks.length) albumCachePut(title, artist, $state.snapshot(tracks) as Track[]);
+    }
+    if (tracks.length) this.play(tracks, 0, title);
+  }
+  /** Card play button: plays an artist's top songs without opening the page. */
+  async playArtist(name: string) {
+    name = primaryArtist(name);
+    if (!name) return;
+    let tracks = this.artists[name.toLowerCase()]?.tracks ?? [];
+    if (!tracks.length) {
+      const a = await backend().call<ArtistPage>("artist", { name }).catch(() => null);
+      tracks = a?.tracks ?? [];
+    }
+    if (tracks.length) this.play(tracks, 0, name);
+  }
   openProfilePage(handle: string) {
     const prev = this.pushView("profile");
     this.openProfile = handle;
@@ -1638,7 +1668,15 @@ class App {
     this.section = s;
     this.trimOffscreen(prev, true);
   }
-  openSettings(page?: SettingsPage) { if (page) this.settingsPage = page; this.settingsOpen = true; }
+  /** On phones a named page opens straight away (SettingsScreen picks up
+   *  `settingsDirect`), not the list of pages. */
+  openSettings(page?: SettingsPage) {
+    if (page) {
+      if (this.compact) this.settingsDirect = page;
+      else this.settingsPage = page;
+    }
+    this.settingsOpen = true;
+  }
 
   // ---- search (app/search.rs) ----
   setQuery(q: string) {

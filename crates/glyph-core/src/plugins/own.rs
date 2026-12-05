@@ -156,16 +156,14 @@ impl Package {
             let code = self.files.get(main).ok_or_else(|| anyhow!("the code file {main} (\"main\") is missing"))?;
             check_code(main, code).map_err(|e| anyhow!("{main}: {e}"))?;
         }
-        if let Some(look) = &m.look {
-            let mut total = 0usize;
-            for name in look.files() {
-                let bytes = self.files.get(name.as_str()).ok_or_else(|| anyhow!("{name} of the look is missing"))?;
-                check_look_file(look, name, bytes)?;
-                total += bytes.len();
-            }
-            if total > MAX_LOOK_TOTAL {
-                bail!("the look's files are larger than {} MB together", MAX_LOOK_TOTAL / (1024 * 1024));
-            }
+        let mut total = 0usize;
+        for name in m.files() {
+            let bytes = self.files.get(name.as_str()).ok_or_else(|| anyhow!("{name} (look or icon) is missing"))?;
+            check_plugin_file(m, name, bytes)?;
+            total += bytes.len();
+        }
+        if total > MAX_LOOK_TOTAL {
+            bail!("the look's files are larger than {} MB together", MAX_LOOK_TOTAL / (1024 * 1024));
         }
         let dir = plugins_dir().join(&m.id);
         if let Some(origin) = paths::read_json::<Origin>(&dir.join("origin.json")) {
@@ -192,9 +190,7 @@ impl Package {
     /// The files the plugin uses: its code and its look's files.
     fn used(&self) -> Vec<String> {
         let mut v: Vec<String> = self.manifest.main.iter().cloned().collect();
-        if let Some(look) = &self.manifest.look {
-            v.extend(look.files().into_iter().cloned());
-        }
+        v.extend(self.manifest.files().into_iter().cloned());
         v
     }
 
@@ -295,9 +291,7 @@ pub fn pack_installed_dir(dir: &std::path::Path) -> Result<Vec<u8>> {
     let manifest_bytes = std::fs::read(dir.join(MANIFEST_FILE))?;
     let manifest: Manifest = serde_json::from_slice(&manifest_bytes)?;
     let mut used: Vec<String> = manifest.main.iter().cloned().collect();
-    if let Some(look) = &manifest.look {
-        used.extend(look.files().into_iter().cloned());
-    }
+    used.extend(manifest.files().into_iter().cloned());
     let mut cur = std::io::Cursor::new(Vec::new());
     {
         let mut z = zip::ZipWriter::new(&mut cur);

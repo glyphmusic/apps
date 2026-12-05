@@ -60,6 +60,7 @@ export function findOptions(q: string, limit = 14): Found[] {
     // Web player: only its own pages, supported Playback sub-tabs, and browser-supported options.
     .filter(([p, s, key]) => !onWeb() || (!WEB_HIDDEN_KEYS.has(key) && (p !== "playback" || s === 1 || s === 2 || (!mobile && s === 3))))
     .filter(([, , key]) => !onWeb() || signedIn || key !== "sp.mcp")
+    .filter(([, , key]) => onWeb() || key !== "sp.transfer.reset")
     .filter(([, , key]) => !mobile || !MOBILE_HIDDEN_KEYS.has(key))
     .filter(([, , key]) => key !== "sp.other_apps" || app.platform === "android")
     .filter(([, , key, words]) => hit(q, t(key)) || words.includes(q))

@@ -5,8 +5,7 @@
   import { getContext, onMount, type Snippet } from "svelte";
   import Icon from "../components/Icon.svelte";
   import { tip } from "../ui.svelte";
-  import { sui } from "./settings.svelte";
-  import { app } from "../state.svelte";
+  import { sui, inlineTips } from "./settings.svelte";
   import { hiddenLabels, pl } from "./plugins-state.svelte";
   import { advGrow, hiddenAdvancedLabels } from "./advanced.svelte";
   import { t } from "../i18n.svelte";
@@ -59,7 +58,7 @@
     <div class="head">
       <div class="lt">
         <span class="lab">{label}</span>
-        {#if info && !app.compact}
+        {#if info && !inlineTips()}
           <span class="info" use:tip={{ label: info, wrap: true }}>
             <Icon name="info" size={13} color="rgba(255,255,255,.42)" />
           </span>
@@ -67,7 +66,7 @@
       </div>
       {#if right}<div class="hr">{@render right()}</div>{/if}
     </div>
-    {#if info && app.compact}<button class="desc" class:more onclick={() => (more = !more)} aria-expanded={more}>{info}</button>{/if}
+    {#if info && inlineTips()}<button class="desc" class:more onclick={() => (more = !more)} aria-expanded={more}>{info}</button>{/if}
     <div class="body">{@render children()}</div>
   </div>
   {#each after as s (s.plugin + s.title + s.after)}<PluginSection section={s} named />{/each}

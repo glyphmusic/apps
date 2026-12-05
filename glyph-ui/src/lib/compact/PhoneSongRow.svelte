@@ -6,6 +6,8 @@
   import Cover from "../components/Cover.svelte";
   import SongTitle from "../components/SongTitle.svelte";
   import DownloadBadge from "../components/DownloadBadge.svelte";
+  import SongDeco from "../components/SongDeco.svelte";
+  import { decoOf, reportShown } from "../plugin-songs.svelte";
   import { app } from "../state.svelte";
   import { playlistScroll } from "../state/list-nav.svelte";
   import { saveMenu } from "../pages/lists/actions";
@@ -17,6 +19,9 @@
   let { tracks, index, from = null, context, number }: { tracks: Track[]; index: number; from?: ListKey | null; context?: string; number?: number } = $props();
   const tr = $derived(tracks[index]);
   const key = $derived(trackKey(tr));
+  // What plugins put on this song (badge, tag, own texts, HTML).
+  const deco = $derived(decoOf(tr));
+  $effect(() => { reportShown(tr); });
   const dlBusy = $derived(key in app.downloading);
   const now = $derived(app.isCurrent(tr));
   const located = $derived(playlistScroll.flashKey === key && playlistScroll.flashSeq > 0);
@@ -45,21 +50,23 @@
       <span class="u-ic" class:pop={armed}><Icon name="list-plus" size={21} color={armed ? "#0d0d0d" : "var(--accent)"} /></span>
     </div>
   {/if}
-  <div class="row" class:located class:off={(!app.allowed(tr) || unavailable) && !picking} class:picked class:swiping={sx > 0} style:transform={sx ? `translateX(${sx}px)` : undefined} class:settle={sx === 0}
+  <div class="row {deco?.class ?? ''}" class:gone={deco?.hide && !picking} style:--deco-tint={deco?.tint} class:located class:off={(!app.allowed(tr) || unavailable || deco?.dim) && !picking} class:picked class:swiping={sx > 0} style:transform={sx ? `translateX(${sx}px)` : undefined} class:settle={sx === 0}
     onclick={tap} oncontextmenu={(e) => (picking ? e.preventDefault() : menu(e))} onkeydown={() => {}} role="row" tabindex="-1" aria-selected={picking ? picked : undefined}
     use:drag={{ axis: "x", move: (dx) => (sx = picking ? 0 : dampSwipe(dx)), end: (dx, _dy, vx) => { if (!picking && (dx >= SWIPE_ACT || (vx > 0.5 && dx > 28))) app.queueAdd([tr], false); sx = 0; } }}>
     {#if number !== undefined}<span class="num mono">{number}</span>{/if}
     <span class="cvw">
       <Cover track={tr} size={48} radius={4} />
+      {#if deco && !picking}<SongDeco {deco} part="cover" />{/if}
       {#if picking}<span class="ck" class:on={picked}><Icon name={picked ? "check" : "circle"} size={picked ? 20 : 22} color={picked ? "#000" : "rgba(255,255,255,.9)"} /></span>{/if}
     </span>
     <span class="tx">
-      <span class="t" class:on={now}><SongTitle rating={rating(tr)}>{tr.title}</SongTitle></span>
+      <span class="t" class:on={now}><SongTitle rating={rating(tr)}>{deco?.title ?? tr.title}</SongTitle>{#if deco}<SongDeco {deco} part="title" />{/if}</span>
       <span class="a">
         {#if app.isDownloaded(tr)}<Icon name="arrow-down-to-line" size={12} color="var(--accent)" />{/if}
-        <span class="trunc">{tr.artist}</span>
+        <span class="trunc">{deco?.subtitle ?? tr.artist}</span>
       </span>
     </span>
+    {#if deco?.html?.row && !picking}<SongDeco {deco} part="row" />{/if}
     {#if dlBusy && !picking}
       <button type="button" class="b" aria-label={t("ctx.cancel_download")} onpointerdown={(e) => e.stopPropagation()} onclick={(e) => { e.stopPropagation(); app.cancelDownloads([tr]); }}>
         <DownloadBadge state="busy" progress={app.downloading[key] ?? null} size={18} arrow="x" />
@@ -96,6 +103,8 @@
   .row.settle { transition: transform .22s var(--ease); }
   .row:active:not(:has(.b:active)) { background: rgba(255, 255, 255, .05); transform: scale(.982); }
   .row.off { opacity: .4; }
+  .row.gone { display: none; }
+  .row[style*="--deco-tint"] { box-shadow: inset 2px 0 0 var(--deco-tint); }
   .row.picked { background: color-mix(in srgb, var(--accent) 14%, transparent); }
   .row.located { animation: phone-row-locate 1.15s var(--ease); }
   @keyframes phone-row-locate {
@@ -103,12 +112,12 @@
     35% { background: color-mix(in srgb, var(--accent) 18%, transparent); }
     100% { background: transparent; }
   }
-  .cvw { position: relative; flex: none; display: block; }
+  .cvw { position: relative; flex: none; display: block; border-radius: 4px; }
   .ck { position: absolute; inset: 0; display: grid; place-items: center; border-radius: 4px; background: rgba(0, 0, 0, .45); }
   .ck.on { background: color-mix(in srgb, var(--accent) 88%, transparent); }
   .num { flex: none; width: 20px; text-align: center; font-size: calc(13px * var(--k)); color: var(--dim); }
   .tx { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
-  .t { font-size: calc(15px * var(--k)); color: var(--text); min-width: 0; }
+  .t { display: flex; align-items: center; gap: 6px; font-size: calc(15px * var(--k)); color: var(--text); min-width: 0; }
   .t.on { color: var(--accent); }
   .a { display: flex; align-items: center; gap: 5px; min-width: 0; font-size: calc(12.5px * var(--k)); color: var(--dim); }
   .b { flex: none; width: 40px; height: 40px; display: grid; place-items: center; border-radius: 10px; }

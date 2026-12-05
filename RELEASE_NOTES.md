@@ -1,8 +1,8 @@
-# Glyph 0.15.3 - 2026-12-04
+# Glyph 0.16.0 - 2026-12-05
 
-- **Better profiles**: follow people, followers and following, badges, a "Listening now" card, links to Discord, GitHub, X and Instagram, and a profile colour (server 0.13.3).
-- **Shared links look like your playlist**: link previews show the playlist's own picture big and your theme colour instead of pink (server 0.13.3).
-- **Faster covers and playback**: covers are one request from the server, the next 5 songs in the queue are prepared ahead of time, and covers blur in softly instead of popping.
-- **New Glyph mark and mix covers**, plus a blue monitor mark that shows when Local mode is on.
+- **More word-by-word lyrics**: lyrics now also come from lrc.red, other versions open at once, and AI assistants can write lyrics.
+- **Plugins grow up**: one plugin can hold colours, a look, code and settings; bundles, own icons, song badges, spacing and a title bar button.
+- **AI access requests** show as a system notification and close on every device once answered (server 0.14.0).
+- **Mix covers say what is inside**, smoother lists and many fixes on phones.
 
 See CHANGELOG.md for the complete changes.

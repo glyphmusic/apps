@@ -20,6 +20,8 @@
   import { statusLine, statusMark, watchStatus } from "../glyph-status.svelte";
   import { anyLocal, playMode } from "../play-mode.svelte";
   import TitlePopover from "./TitlePopover.svelte";
+  import PluginTopButton from "./PluginTopButton.svelte";
+  import { pl } from "../settings/plugins-state.svelte";
   import { close, isMac, isMaximized, minimize, titlebarDown, toggleMaximize, watchMaximized } from "../window";
   let { search = $bindable() }: { search?: SearchField } = $props();
   const mac = isMac();
@@ -190,6 +192,7 @@
         </a>
       {/if}
     {/if}
+    {#each (pl.ui.views ?? []).filter((v) => v.topbar) as v (v.id)}<PluginTopButton view={v} />{/each}
     {#if mark}
       <button
         class="gs {mark}"

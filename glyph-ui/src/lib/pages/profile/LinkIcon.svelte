@@ -2,7 +2,7 @@
   import { backend } from "../../api/backend";
   /** One request per site for the whole app run (null = the site has no icon). */
   const cache = new Map<string, Promise<string | null>>();
-  function favicon(host: string): Promise<string | null> {
+  export function favicon(host: string): Promise<string | null> {
     let p = cache.get(host);
     if (!p) {
       p = backend().call<string | null>("profile_favicon", { host }).then((u) => u ?? null, () => null);

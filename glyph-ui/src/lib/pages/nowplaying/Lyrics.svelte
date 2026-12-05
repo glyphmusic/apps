@@ -1,7 +1,7 @@
 <script lang="ts">
   // Synced lyrics view: zero-reflow GPU-scaled active line, true word/syllable
-  // highlighting when word timings are available (LyricsPlus / Enhanced LRC),
-  // smooth line-sweep fallback for line-synced LRC, and a critically damped
+  // highlighting when word timings are available (LyricsPlus / lrc.red / Enhanced LRC),
+  // the whole line lights up for line-synced LRC, and a critically damped
   // scroll spring that never thrashes layout or mutates Svelte state in rAF.
   import Button from "../../components/Button.svelte";
   import EmptyState from "../../components/EmptyState.svelte";
@@ -21,7 +21,6 @@
   let frame: HTMLDivElement | undefined = $state();
   let frameH = $state(600);
   let lineEls: (HTMLElement | undefined)[] = [];
-  let sweepEl: HTMLSpanElement | undefined = $state();
   let activeLineHost: HTMLSpanElement | undefined = $state();
   let userAt = -1e9;
 
@@ -58,7 +57,7 @@
   });
 
   // ---- persistent, zero-reflow rAF loop for word/line fill + scroll spring ----
-  let fillV = 0, fillLine = -1, lastPct = -1;
+  let fillLine = -1;
   let vel = 0, lastT = 0;
   let cachedLine = -1, cachedFrameH = -1, cachedTarget = 0, curScroll = 0, scrollInit = false;
 
@@ -116,9 +115,7 @@
       const f = rt.frame;
       const a = rt.active;
       if (!f || !rt.synced || a == null) {
-        fillV = 0;
         fillLine = -1;
-        lastPct = -1;
         vel = 0;
         scrollInit = false;
         return;
@@ -170,19 +167,8 @@
           fillLine = a;
           fillBusy = rt.playing;
         } else {
-          // Line-synced smooth sweep fallback.
-          const pNow = (nowSongMs - t0) / Math.max(1, rt.nextMs[a] - t0);
-          const p = Math.min(1, Math.max(0, pNow));
-          const lineChanged = fillLine !== a;
-          const nextFill = lineChanged || p < fillV - 0.2 ? p : fillV + (p - fillV) * 0.35;
-          fillV = nextFill;
+          // Line-synced only: the whole active line lights up, no sweep.
           fillLine = a;
-          const pct = Math.round(fillV * 200) / 2;
-          if (lineChanged || Math.abs(pct - lastPct) >= 0.5) {
-            lastPct = pct;
-            if (sweepEl) sweepEl.style.setProperty("--p", String(pct));
-          }
-          fillBusy = rt.playing || Math.abs(p - fillV) > 0.005;
         }
       }
 
@@ -239,7 +225,6 @@
   };
   const SK = [0.62, 0.48, 0.7, 0.4, 0.56, 0.66, 0.44];
   const half = $derived(Math.max(120, frameH / 2 - 30));
-  const n = $derived(Math.max(1, (lines[active ?? 0]?.text ?? "").length));
 </script>
 
 <div class="ly">
@@ -293,8 +278,6 @@
               <span class="words" bind:this={activeLineHost}>
                 {#each ln.words as w, wi (wi)}<span class="w" style:--wp={0}>{w.text}</span>{/each}
               </span>
-            {:else if on}
-              <span class="sweep" bind:this={sweepEl} style:--p={0} style:--e={(3 / n) * 50} style:--rest={0.42}>{ln.text.trim() ? ln.text : "♪"}</span>
             {:else}
               {ln.text.trim() ? ln.text : "♪"}
             {/if}
@@ -313,7 +296,8 @@
   .ly { position: relative; flex: 1; min-width: 0; height: 100%; display: flex; flex-direction: column; }
   .info { flex: none; z-index: 20; padding: 12px 0 8px; display: flex; align-items: center; gap: 8px; }
   .fl { flex: 1; }
-  .frame { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; padding-right: 12px; }
+  .frame { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; padding-right: 12px; scrollbar-width: none; }
+  .frame::-webkit-scrollbar { display: none; width: 0; height: 0; }
   .frame.synced { -webkit-mask-image: linear-gradient(transparent, #000 96px, #000 calc(100% - 96px), transparent); mask-image: linear-gradient(transparent, #000 96px, #000 calc(100% - 96px), transparent); }
   .frame.centered { align-items: center; padding-right: 0; }
   /* GPU-composited scale instead of animating font-size/line-height/padding: zero layout reflow on line switch. */
@@ -323,7 +307,7 @@
     padding: 13px 0;
     cursor: pointer;
     font-weight: 700;
-    font-size: calc(31px * var(--k));
+    font-size: calc(31px * var(--k) * var(--np-s, 1));
     line-height: 1.32;
     color: rgba(var(--ink), var(--a));
     transform-origin: left center;
@@ -331,23 +315,11 @@
     transition: color .28s ease-out, transform .3s var(--ease);
     will-change: transform;
   }
-  .line.compact { font-size: calc(24px * var(--k)); }
+  .line.compact { font-size: calc(24px * var(--k) * var(--np-s, 1)); }
   .centered .line { text-align: center; transform-origin: center center; }
   .line:not(.on):hover { color: rgba(var(--ink), .82); }
   .line.on { transform: scale(1.08); color: rgb(var(--ink)); }
   .line.on.compact { transform: scale(1.06); }
-  .sweep {
-    color: transparent;
-    -webkit-background-clip: text;
-    background-clip: text;
-    background-image: linear-gradient(
-      90deg,
-      rgb(var(--ink)) 0,
-      rgb(var(--ink)) calc(var(--p) * 1% - var(--e) * 1%),
-      rgba(var(--ink), var(--rest)) calc(var(--p) * 1% + var(--e) * 1%),
-      rgba(var(--ink), var(--rest)) 100%
-    );
-  }
   .words { display: inline; }
   .w {
     white-space: pre-wrap;
@@ -361,7 +333,7 @@
       rgba(var(--ink), .38) 100%
     );
   }
-  .plain { display: flex; flex-direction: column; gap: 8px; font-size: calc(18px * var(--k)); color: var(--dim); }
+  .plain { margin: auto 0; display: flex; flex-direction: column; gap: .45em; font-size: calc(18px * var(--k) * var(--np-s, 1)); color: var(--dim); }
   .plain.centered { align-items: center; text-align: center; }
   .sk { padding-top: 24px; display: flex; flex-direction: column; gap: 26px; }
   .none { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding-top: 0; }

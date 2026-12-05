@@ -165,6 +165,31 @@ impl Lyrics {
         !self.synced.is_empty()
     }
 
+    pub fn is_apple(&self) -> bool {
+        self.provider == "Apple Music"
+    }
+
+    /// Which lyrics win: synced Apple Music first, then any word-synced,
+    /// then line-synced, then plain text.
+    pub fn tier(&self) -> u8 {
+        if self.is_apple() && self.is_synced() {
+            3
+        } else if self.has_word_sync() {
+            2
+        } else if self.is_synced() {
+            1
+        } else {
+            0
+        }
+    }
+
+    /// Best first: higher tier, then the better match.
+    pub fn better_first(a: &Lyrics, b: &Lyrics) -> std::cmp::Ordering {
+        b.tier()
+            .cmp(&a.tier())
+            .then(b.match_score.partial_cmp(&a.match_score).unwrap_or(std::cmp::Ordering::Equal))
+    }
+
     /// `LRCLIB · 99.4% Match`
     pub fn match_label(&self) -> String {
         format!("{} · {:.1}% Match", self.provider, self.match_score * 100.0)
@@ -179,6 +204,25 @@ impl Lyrics {
             instrumental: r.instrumental,
             source_id: String::new(),
         }
+    }
+
+    /// "Synced" lyrics whose lines all sit at the same time (often all at
+    /// 0:00) carry no real timing: turns them into plain text. `true` when
+    /// something was changed.
+    pub fn drop_fake_timing(&mut self) -> bool {
+        if self.synced.len() < 2 {
+            return false;
+        }
+        let first = self.synced[0].time_ms;
+        if !self.synced.iter().all(|l| l.time_ms == first) {
+            return false;
+        }
+        let text = self.synced.iter().map(|l| l.text.as_str()).collect::<Vec<_>>().join("\n");
+        if self.plain.as_deref().is_none_or(|p| p.trim().is_empty()) {
+            self.plain = (!text.trim().is_empty()).then_some(text);
+        }
+        self.synced.clear();
+        true
     }
 
     /// Short text of the first lines (the version picker shows it).
@@ -277,8 +321,12 @@ fn parse_word_tags(s: &str) -> (String, Vec<LyricWord>) {
             plain.push(c);
         }
     }
+    // A time tag after the last word (`word <00:05.32>`) is that word's end.
+    let mut trailing_end: Option<u64> = None;
     if !cur_text.is_empty() {
         segments.push((cur_time, cur_text));
+    } else if !segments.is_empty() {
+        trailing_end = cur_time;
     }
     let clean = plain.split_whitespace().collect::<Vec<_>>().join(" ");
     if !has_word_tag {
@@ -295,6 +343,11 @@ fn parse_word_tags(s: &str) -> (String, Vec<LyricWord>) {
     for i in 0..words.len() {
         if let Some(next) = words.get(i + 1) {
             words[i].end_ms = next.time_ms.max(words[i].time_ms);
+        }
+    }
+    if let (Some(end), Some(last)) = (trailing_end, words.last_mut()) {
+        if end > last.time_ms {
+            last.end_ms = end;
         }
     }
     (clean, words)
@@ -314,8 +367,46 @@ struct CacheEntry {
     score: f32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     provider_name: Option<String>,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    source_id: String,
     lyrics: Option<LyricsResponse>,
 }
+
+impl CacheEntry {
+    fn of(l: &Lyrics) -> Self {
+        CacheEntry {
+            fetched: paths::now_unix(),
+            score: l.match_score,
+            provider_name: Some(l.provider.clone()),
+            source_id: l.source_id.clone(),
+            lyrics: Some(l.to_response()),
+        }
+    }
+
+    fn lyrics(&self) -> Option<Lyrics> {
+        let mut l = Lyrics::from_response(self.lyrics.as_ref()?, self.score);
+        if let Some(name) = self.provider_name.as_ref().filter(|s| !s.trim().is_empty()) {
+            l.provider = name.clone();
+        }
+        l.source_id = self.source_id.clone();
+        l.drop_fake_timing();
+        Some(l)
+    }
+}
+
+/// Every version of a song's lyrics found so far ("Other versions").
+#[derive(Serialize, Deserialize, Default)]
+struct AltsEntry {
+    fetched: u64,
+    /// The full search ran (not only the quick one while loading the song).
+    #[serde(default)]
+    complete: bool,
+    #[serde(default)]
+    items: Vec<CacheEntry>,
+}
+
+/// Saved versions: shown at once, then looked up again after this long.
+pub const ALTS_RECHECK_SECS: u64 = 24 * 3600;
 
 /// Local lyrics cache (one JSON file per song in the data dir).
 pub struct LyricsCache {
@@ -336,6 +427,10 @@ impl LyricsCache {
                 if let Some(name) = e.provider_name.filter(|s| !s.trim().is_empty()) {
                     l.provider = name;
                 }
+                // Saved by an older version with broken timing: look again.
+                if l.drop_fake_timing() && l.provider != "Custom" && l.provider != "AI" {
+                    return None;
+                }
                 Some(Some(l))
             }
             None if paths::now_unix().saturating_sub(e.fetched) < NEGATIVE_TTL_SECS => Some(None),
@@ -348,10 +443,47 @@ impl LyricsCache {
             fetched: paths::now_unix(),
             score: lyrics.map(|l| l.match_score).unwrap_or(0.0),
             provider_name: lyrics.map(|l| l.provider.clone()),
+            source_id: lyrics.map(|l| l.source_id.clone()).unwrap_or_default(),
             lyrics: lyrics.map(Lyrics::to_response),
         };
         if let Err(err) = paths::write_json(&self.dir.join(format!("{key}.json")), &e) {
             tracing::debug!("lyrics cache write failed: {err}");
+        }
+    }
+
+    /// Saved versions of this song: (versions, full search done, age in s).
+    pub fn get_alts(&self, key: &str) -> Option<(Vec<Lyrics>, bool, u64)> {
+        let e: AltsEntry = paths::read_json(&self.dir.join(format!("{key}.alts.json")))?;
+        let items: Vec<Lyrics> = e.items.iter().filter_map(CacheEntry::lyrics).collect();
+        (!items.is_empty()).then(|| (items, e.complete, paths::now_unix().saturating_sub(e.fetched)))
+    }
+
+    /// Saves found versions. A full search replaces the list; a quick one
+    /// only adds to it.
+    pub fn put_alts(&self, key: &str, found: &[Lyrics], complete: bool) {
+        let path = self.dir.join(format!("{key}.alts.json"));
+        let mut e: AltsEntry = if complete { AltsEntry::default() } else { paths::read_json(&path).unwrap_or_default() };
+        for l in found {
+            let same = |c: &CacheEntry| {
+                c.provider_name.as_deref() == Some(l.provider.as_str())
+                    && if !c.source_id.is_empty() && !l.source_id.is_empty() {
+                        c.source_id == l.source_id
+                    } else {
+                        c.lyrics.as_ref().is_some_and(|r| r.synced.len() == l.synced.len())
+                    }
+            };
+            e.items.retain(|c| !same(c));
+            e.items.push(CacheEntry::of(l));
+        }
+        if e.items.is_empty() {
+            return;
+        }
+        if complete || e.fetched == 0 {
+            e.fetched = paths::now_unix();
+        }
+        e.complete |= complete;
+        if let Err(err) = paths::write_json(&path, &e) {
+            tracing::debug!("lyrics versions cache write failed: {err}");
         }
     }
 }
@@ -389,6 +521,52 @@ mod tests {
             l.iter().map(|x| (x.time_ms, x.text.as_str())).collect::<Vec<_>>(),
             vec![(10_000, "Chorus la la"), (20_000, "Verse"), (25_000, ""), (30_000, "Chorus la la")]
         );
+    }
+
+    #[test]
+    fn trailing_word_tag_is_word_end() {
+        let l = Lyrics::parse_lrc("[00:02.04]<00:02.04>Ooh <00:05.32>\n[00:08.87]<00:08.87>I <00:09.05>saw <00:09.46>");
+        assert_eq!(l[0].text, "Ooh");
+        assert_eq!(l[0].words.len(), 1);
+        assert_eq!(l[0].words[0].end_ms, 5_320);
+        assert_eq!(l[0].end_ms, Some(5_320));
+        assert_eq!(l[1].words[1].end_ms, 9_460);
+    }
+
+    #[test]
+    fn all_lines_at_zero_become_plain() {
+        let mut l = lyrics("[00:00.00] a\n[00:00.00] b\n[00:00.00] c");
+        assert!(l.drop_fake_timing());
+        assert!(!l.is_synced());
+        assert_eq!(l.plain.as_deref(), Some("a\nb\nc"));
+        let mut ok = lyrics("[00:01.00] a\n[00:02.00] b");
+        assert!(!ok.drop_fake_timing());
+    }
+
+    #[test]
+    fn apple_ranks_first() {
+        let mut apple = lyrics("[00:01.00] a\n[00:02.00] b");
+        apple.provider = "Apple Music".into();
+        apple.match_score = 0.6;
+        let word = lyrics("[00:01.00] <00:01.00>a\n[00:02.00] <00:02.00>b");
+        let mut v = vec![word, apple];
+        v.sort_by(Lyrics::better_first);
+        assert!(v[0].is_apple());
+    }
+
+    #[test]
+    fn versions_cache_roundtrip() {
+        let dir = tempfile::tempdir().unwrap();
+        let c = LyricsCache::new(dir.path().to_path_buf());
+        let a = lyrics("[00:01.00] x");
+        c.put_alts("k", std::slice::from_ref(&a), false);
+        let (items, complete, _) = c.get_alts("k").unwrap();
+        assert_eq!(items.len(), 1);
+        assert!(!complete);
+        c.put_alts("k", &[a.clone(), lyrics("[00:01.00] x\n[00:02.00] y")], true);
+        let (items, complete, _) = c.get_alts("k").unwrap();
+        assert_eq!(items.len(), 2);
+        assert!(complete);
     }
 
     #[test]

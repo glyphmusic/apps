@@ -108,6 +108,23 @@ fn release_id(id: &str) -> i32 {
     3 + (h % 1_000_000) as i32
 }
 
+/// Channel of "an AI app asks for access" notifications.
+pub const CHANNEL_ACCESS: &str = "access";
+
+/// "<client> wants to control Glyph": an AI app asks for access (MCP
+/// approval), so the user sees it even with Glyph in the background. Not
+/// tied to the settings switches: an access request always needs an answer.
+pub fn access_request(lang: &str, approval_id: &str, client: &str, code: &str) -> Notice {
+    Notice {
+        id: release_id(approval_id),
+        channel: CHANNEL_ACCESS.into(),
+        channel_name: tr(lang, "notify.channel.access", &[]),
+        title: tr(lang, "mcp.approve.title", &[("client", client)]),
+        body: tr(lang, "notify.access.body", &[("code", code)]),
+        url: "glyph://open".into(),
+    }
+}
+
 /// What Glyph knows now and the user has not been told yet.
 struct Found {
     update: Option<String>,

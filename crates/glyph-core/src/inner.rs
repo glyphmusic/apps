@@ -893,17 +893,19 @@ impl Inner {
         if let Some(hit) = self.lyrics_cache.get(&key) {
             return Ok(hit);
         }
-        // Query word/syllable-synced LyricsPlus in parallel with the server/LRCLIB
-        // so tracks with Apple Music / Musixmatch word timing get true word sync
-        // without adding latency when LyricsPlus misses.
-        let lp_fut = crate::providers::lyricsplus::lookup(
-            &self.http,
-            &t.title,
-            &t.artist,
-            t.album.as_deref(),
-            t.duration_ms,
-            None,
-        );
+        // Query the word-synced sources (Apple Music first, other LyricsPlus
+        // sources, lrc.red) in parallel with the server/LRCLIB, so tracks with
+        // word timing get true word sync without extra latency on a miss.
+        let lp_fut = async {
+            let (apple, other, red) = futures::join!(
+                crate::providers::lyricsplus::lookup(&self.http, &t.title, &t.artist, t.album.as_deref(), t.duration_ms, Some("apple")),
+                crate::providers::lyricsplus::lookup(&self.http, &t.title, &t.artist, t.album.as_deref(), t.duration_ms, None),
+                crate::providers::lrcred::lookup(&self.http, &t.title, &t.artist, t.isrc.as_deref(), t.duration_ms),
+            );
+            let mut all: Vec<Lyrics> = [apple, other, red].into_iter().flatten().collect();
+            all.sort_by(Lyrics::better_first);
+            all
+        };
         let fallback_fut = async {
             let mut found: Option<Lyrics> = None;
             let mut server_answered = false;
@@ -911,7 +913,11 @@ impl Inner {
                 match server.lyrics(&t.title, &t.artist, t.album.as_deref(), t.duration_ms.map(|d| d / 1000)).await {
                     Ok(r) => {
                         server_answered = true;
-                        found = r.map(|r| Lyrics::from_response(&r, 1.0));
+                        found = r.map(|r| {
+                            let mut l = Lyrics::from_response(&r, 1.0);
+                            l.drop_fake_timing();
+                            l
+                        });
                     }
                     Err(e) => tracing::info!("server lyrics unavailable, falling back: {e:#}"),
                 }
@@ -924,7 +930,10 @@ impl Inner {
             Ok::<Option<Lyrics>, anyhow::Error>(found)
         };
 
-        let (lp, fb_res) = futures::join!(lp_fut, fallback_fut);
+        let (lp_all, fb_res) = futures::join!(lp_fut, fallback_fut);
+        // Remember every version found, so "Other versions" opens at once.
+        self.lyrics_cache.put_alts(&key, &lp_all, false);
+        let lp = lp_all.into_iter().next();
         let fb = match fb_res {
             Ok(v) => v,
             Err(e) if lp.is_some() => {
@@ -933,10 +942,13 @@ impl Inner {
             }
             Err(e) => return Err(e),
         };
+        if let Some(f) = &fb {
+            self.lyrics_cache.put_alts(&key, std::slice::from_ref(f), false);
+        }
 
         let found = match (lp, fb) {
-            // Prefer word-synced LyricsPlus whenever available (unless track is marked instrumental).
-            (Some(w), Some(f)) if !f.instrumental && w.has_word_sync() => Some(w),
+            // Prefer Apple Music, then word-synced lyrics (unless the track is marked instrumental).
+            (Some(w), Some(f)) if !f.instrumental && w.tier() > f.tier() => Some(w),
             (Some(w), Some(f)) if !f.instrumental && !f.is_synced() && w.is_synced() => Some(w),
             (_, Some(f)) => Some(f),
             (Some(w), None) => Some(w),

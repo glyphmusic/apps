@@ -39,6 +39,10 @@
   }
   const zen = $derived(app.zen);
   const cover = $derived(zen ? Math.min(Math.max(Math.min(vh - 290, vw * 0.6), 240), 640) : Math.min(360, Math.max(280, vh * 0.36)));
+  // Big monitors: the whole page (cover column, gap, lyrics) grows together,
+  // like Liner's fullscreenColumnScale. 1 up to 1600x1000, at most 1.6, and
+  // the column (cover + ~260 of controls) always fits the height.
+  const npScale = $derived(Math.max(1, Math.min(vw / 1600, vh / 1000, (vh - 120) / (cover + 260), 1.6)));
   const pos = $derived(app.position);
   const dur = $derived(app.player.duration);
   const frac = $derived(dur ? pos / dur : 0);
@@ -84,9 +88,9 @@
     {#if app.videoMode}
       <VideoView />
     {:else if app.showLyrics && app.lyricsOnly}
-      <div class="root only"><div class="col"><Lyrics compact={app.compact} /></div></div>
+      <div class="root only" style:--np-s={npScale}><div class="col"><Lyrics compact={app.compact} /></div></div>
     {:else}
-      <div class="root">
+      <div class="root" style:--np-s={npScale}>
         <div class="wrap">
           <div class="left" style:--cov="{cover}px">
             <Cover track={cur} size={cover} radius={14} />
@@ -191,9 +195,10 @@
   .dock:hover, .dock:focus-within { opacity: 1; background: rgba(22, 22, 26, .92); }
   .dock-sep { width: 1px; height: 15px; background: rgba(255, 255, 255, .12); margin: 0 3px; }
   .root { flex: 1; min-height: 0; width: 100%; display: flex; justify-content: center; padding: 0 40px; }
-  .wrap { width: 100%; max-width: 1180px; height: 100%; display: flex; align-items: center; gap: 64px; }
-  .only .col { width: 100%; max-width: 820px; height: 100%; display: flex; }
-  .left { flex: none; width: var(--cov, 340px); display: flex; flex-direction: column; align-items: center; gap: 15px; }
+  .wrap { width: 100%; max-width: calc(1180px * var(--np-s, 1)); height: 100%; display: flex; align-items: center; gap: calc(64px * var(--np-s, 1)); }
+  .only .col { width: 100%; max-width: calc(820px * var(--np-s, 1)); height: 100%; display: flex; }
+  /* zoom grows cover, title, seek bar and buttons as one block (ThinBar reads its rect, so picking stays right). */
+  .left { flex: none; zoom: var(--np-s, 1); width: var(--cov, 340px); display: flex; flex-direction: column; align-items: center; gap: 15px; }
   .meta-row { width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 2px; }
   .meta { display: flex; flex-direction: column; align-items: center; gap: 3px; min-width: 0; max-width: 100%; }
   .meta.left-align { align-items: flex-start; flex: 1; }

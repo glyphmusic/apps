@@ -14,6 +14,8 @@
   import Field from "./Field.svelte";
   import AdvHint from "./AdvHint.svelte";
   import { copyText, errText, pickFiles, saveText } from "./util";
+  import { onWeb } from "../web";
+  import { askReset } from "../api/web-reset";
 
   let {}: { sub?: number } = $props();
   // A code pasted into the search field lands here.
@@ -46,6 +48,19 @@
     if (f) await importText(f.text);
   }
   async function undoImport() { await backend().call("settings_undo"); undo = false; app.toast(t("sp.transfer.undone")); }
+  /** Web player only: sign out (so the server drops this device), then wipe the browser's data. */
+  function reset() {
+    app.ask({
+      title: t("sp.transfer.reset.title"),
+      body: t("sp.transfer.reset.body"),
+      ok: t("sp.transfer.reset.ok"),
+      danger: true,
+      run: async () => {
+        if (app.account) { try { await backend().call("account_sign_out"); } catch { /* offline: the wipe still signs out here */ } }
+        askReset();
+      },
+    });
+  }
 </script>
 
 <div class="col">
@@ -74,6 +89,14 @@
     {/if}
   </Rows>
   <div class="note">{t("sp.transfer.note")}</div>
+  {#if onWeb()}
+    <SectionLabel text={t("sp.transfer.reset.section")} />
+    <Rows>
+      <Row label={t("sp.transfer.reset")} info={t("sp.transfer.reset.desc")}>
+        <Button kind="danger" onclick={reset}>{t("sp.transfer.reset.button")}</Button>
+      </Row>
+    </Rows>
+  {/if}
   <AdvHint />
 </div>
 

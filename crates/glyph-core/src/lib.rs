@@ -1682,6 +1682,11 @@ impl Backend {
             }
             rating::remember_lyrics(&ratings, track, &text, ly.instrumental);
         }
+        let complete = self.cur().lyrics_cache.get_alts(&lyrics::cache_key(track)).is_some_and(|(_, c, _)| c);
+        // Not under Data Saver: that would load every version of every song.
+        if !complete && !self.config().storage.data_saver {
+            self.refresh_lyrics_versions(track);
+        }
         Ok(res)
     }
 
@@ -1698,43 +1703,39 @@ impl Backend {
         .await?
     }
 
-    /// Other versions of a song's lyrics (LyricsPlus word-synced + LRCLIB),
-    /// best match first, for when the shown ones are wrong.
+    /// Other versions of a song's lyrics (LyricsPlus, lrc.red, LRCLIB),
+    /// Apple Music first, then word-synced, for when the shown ones are wrong.
+    /// Saved versions show at once; they are looked up again in the
+    /// background once a day.
     pub async fn lyrics_candidates(&self, track: &Track) -> anyhow::Result<Vec<Lyrics>> {
         let (inner, track) = (self.cur(), track.clone());
-        self.spawn(async move {
-            let l = match &inner.providers.lrclib {
-                Some(l) => l.clone(),
-                None => Arc::new(providers::lrclib::LrcLib::new(inner.http.clone())),
-            };
-            let (lp, lrc_res) = futures::join!(
-                providers::lyricsplus::candidates(
-                    &inner.http,
-                    &track.title,
-                    &track.artist,
-                    track.album.as_deref(),
-                    track.duration_ms,
-                ),
-                l.candidates(&track.title, &track.artist, track.duration_ms),
-            );
-            let mut out = lp;
-            match lrc_res {
-                Ok(v) => out.extend(v),
-                Err(e) if !out.is_empty() => {
-                    tracing::debug!("LRCLIB candidates failed, returning LyricsPlus candidates: {e:#}");
-                }
-                Err(e) => return Err(e),
+        let key = lyrics::cache_key(&track);
+        let saved = inner.lyrics_cache.get_alts(&key);
+        if let Some((mut items, true, age)) = saved.clone() {
+            if age >= lyrics::ALTS_RECHECK_SECS {
+                self.refresh_lyrics_versions(&track);
             }
-            // Word-synced first, then line-synced, then by match score.
-            out.sort_by(|a, b| {
-                let rank = |x: &Lyrics| -> f32 {
-                    x.match_score + if x.has_word_sync() { 0.15 } else if x.is_synced() { 0.05 } else { 0.0 }
-                };
-                rank(b).partial_cmp(&rank(a)).unwrap_or(std::cmp::Ordering::Equal)
-            });
-            Ok(out)
-        })
-        .await?
+            items.sort_by(Lyrics::better_first);
+            return Ok(items);
+        }
+        let res = self.spawn(fetch_lyrics_versions(inner, track)).await?;
+        match (res, saved) {
+            (Ok(v), _) => Ok(v),
+            (Err(e), Some((mut items, _, _))) => {
+                tracing::debug!("lyrics versions lookup failed, showing saved ones: {e:#}");
+                items.sort_by(Lyrics::better_first);
+                Ok(items)
+            }
+            (Err(e), None) => Err(e),
+        }
+    }
+
+    /// Looks up every version of the song's lyrics in the background and
+    /// saves them, so "Other versions" needs no waiting.
+    fn refresh_lyrics_versions(&self, track: &Track) {
+        if let Some(rt) = self.rt.as_ref() {
+            rt.spawn(fetch_lyrics_versions(self.cur(), track.clone()));
+        }
     }
 
     /// The user picked these lyrics for `track`: they stay its lyrics.
@@ -2575,4 +2576,30 @@ async fn save_download_extras(inner: Arc<Inner>, dl: Arc<downloads::Downloads>, 
     if let Err(e) = inner.lyrics(&full).await {
         tracing::debug!("lyrics for download failed: {e:#}");
     }
+}
+
+/// Every version of a song's lyrics, best first; saved for "Other versions".
+async fn fetch_lyrics_versions(inner: Arc<Inner>, track: Track) -> anyhow::Result<Vec<Lyrics>> {
+    let l = match &inner.providers.lrclib {
+        Some(l) => l.clone(),
+        None => Arc::new(providers::lrclib::LrcLib::new(inner.http.clone())),
+    };
+    let (lp, red, lrc_res) = futures::join!(
+        providers::lyricsplus::candidates(&inner.http, &track.title, &track.artist, track.album.as_deref(), track.duration_ms),
+        providers::lrcred::lookup(&inner.http, &track.title, &track.artist, track.isrc.as_deref(), track.duration_ms),
+        l.candidates(&track.title, &track.artist, track.duration_ms),
+    );
+    let mut out = lp;
+    out.extend(red);
+    match lrc_res {
+        Ok(v) => out.extend(v),
+        Err(e) if !out.is_empty() => {
+            tracing::debug!("LRCLIB candidates failed, keeping the others: {e:#}");
+        }
+        Err(e) => return Err(e),
+    }
+    // Apple Music first, then word-synced, then line-synced, then by match score.
+    out.sort_by(Lyrics::better_first);
+    inner.lyrics_cache.put_alts(&lyrics::cache_key(&track), &out, true);
+    Ok(out)
 }
