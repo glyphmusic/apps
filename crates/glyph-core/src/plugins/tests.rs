@@ -201,7 +201,8 @@ fn looks_validate() {
     assert!(matches!(parse(r#"{"radii":{"covers":2.5}}"#).validate("1.0.0"), Err(Invalid::Bad(_))));
     assert!(matches!(parse(r#"{"radii":{"wobble":1}}"#).validate("1.0.0"), Err(Invalid::NeedsNewerApp)));
     assert!(matches!(parse(r#"{"backgrounds":["../x.png"]}"#).validate("1.0.0"), Err(Invalid::Bad(_))));
-    assert!(matches!(parse(r#"{"backgrounds":["x.gif"]}"#).validate("1.0.0"), Err(Invalid::Bad(_))));
+    assert!(parse(r#"{"backgrounds":["x.gif","x.mp4","x.webm"]}"#).validate("1.0.0").is_ok());
+    assert!(matches!(parse(r#"{"backgrounds":["x.bmp"]}"#).validate("1.0.0"), Err(Invalid::Bad(_))));
     assert!(matches!(parse(r#"{"css":"x.js"}"#).validate("1.0.0"), Err(Invalid::Bad(_))));
     assert!(matches!(parse(r#"{"css":"a.css","backgrounds":["a.css"]}"#).validate("1.0.0"), Err(Invalid::Bad(_))));
     assert!(parse(r#"{"assets":["fonts/a.woff2","img/b.svg"],"icons":{"heart":"icons/heart.svg","heart-fill":"icons/heart.svg"}}"#).validate("1.0.0").is_ok());
