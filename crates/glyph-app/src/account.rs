@@ -1093,7 +1093,7 @@ impl Acct {
                     g.sync_failures
                 };
                 tracing::info!("sync: {e:#}");
-                if is_signed_out(&e) {
+                if is_signed_out(&e) && b.account().is_none() {
                     self.leave().await;
                 }
                 self.g().sync_error = Some(err_text(core, &e));

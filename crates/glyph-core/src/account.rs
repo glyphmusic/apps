@@ -33,11 +33,12 @@ pub struct Stored {
 struct Live {
     stored: Stored,
     access: Option<(String, Instant)>,
+    refresh: Option<String>,
 }
 
 fn session() -> &'static Mutex<Option<Live>> {
     static S: OnceLock<Mutex<Option<Live>>> = OnceLock::new();
-    S.get_or_init(|| Mutex::new(load_stored().map(|stored| Live { stored, access: None })))
+    S.get_or_init(|| Mutex::new(load_stored().map(|stored| Live { stored, access: None, refresh: None })))
 }
 
 #[cfg(test)]
@@ -49,7 +50,7 @@ pub(crate) fn with_test_access<T>(base: &str, token: &str, f: impl FnOnce() -> T
     let stored = Stored { server: base.into(), device_id: "header-test".into(),
         account: Account { id: "header-test".into(), handle: "header_test".into(), device_limit: 5, created_at: 0, has_password: false } };
     let _restore = Restore(session().lock().unwrap().replace(Live {
-        stored, access: Some((token.into(), Instant::now() + Duration::from_secs(60))),
+        stored, access: Some((token.into(), Instant::now() + Duration::from_secs(60))), refresh: None,
     }));
     f()
 }
@@ -59,9 +60,15 @@ fn sync_state() -> &'static Mutex<Option<SyncState>> {
     S.get_or_init(|| Mutex::new(None))
 }
 
+/// Same device session on the same server, even if mutable account metadata
+/// (`handle`, `device_limit`, `has_password`) changed while a request was in flight.
+fn same_session(a: &Stored, b: &Stored) -> bool {
+    a.server == b.server && a.account.id == b.account.id && a.device_id == b.device_id
+}
+
 fn require_session(expected: &Stored) -> Result<()> {
     let guard = session().lock().unwrap();
-    if guard.as_ref().is_some_and(|s| &s.stored == expected) { Ok(()) }
+    if guard.as_ref().is_some_and(|s| same_session(&s.stored, expected)) { Ok(()) }
     else { Err(anyhow!(SIGNED_OUT)) }
 }
 
@@ -167,6 +174,15 @@ fn put_refresh(device_id: &str, token: &str) {
 }
 
 fn get_refresh(device_id: &str) -> Option<String> {
+    // A fallback file only stays on disk when the latest keychain/secret-store
+    // write failed, so if present it is newer than any stale keychain entry.
+    if let Some(t) = std::fs::read_to_string(fallback_path(device_id))
+        .ok()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+    {
+        return Some(t);
+    }
     if let Some(t) = secret_store().and_then(|s| s.get(&format!("account:{device_id}"))) {
         return Some(t);
     }
@@ -177,7 +193,7 @@ fn get_refresh(device_id: &str) -> Option<String> {
             return Some(t);
         }
     }
-    std::fs::read_to_string(fallback_path(device_id)).ok().map(|s| s.trim().to_string()).filter(|s| !s.is_empty())
+    None
 }
 
 fn forget_refresh(device_id: &str) {
@@ -363,7 +379,7 @@ fn adopt(server: &str, s: &Session) {
 
 fn adopt_if_current(server: &str, s: &Session, expected: Option<&Stored>) -> Result<()> {
     let mut current = session().lock().unwrap();
-    if expected.is_some_and(|expected| current.as_ref().is_none_or(|live| live.stored != *expected)) {
+    if expected.is_some_and(|expected| current.as_ref().is_none_or(|live| !same_session(&live.stored, expected))) {
         return Err(anyhow!(SIGNED_OUT));
     }
     let stored = Stored { server: server.to_string(), account: s.account.clone(), device_id: s.device_id.clone() };
@@ -372,7 +388,7 @@ fn adopt_if_current(server: &str, s: &Session, expected: Option<&Stored>) -> Res
         tracing::warn!("could not save account: {e}");
     }
     let exp = Instant::now() + Duration::from_secs(s.access_expires_in_s.saturating_sub(60));
-    *current = Some(Live { stored, access: Some((s.access_token.clone(), exp)) });
+    *current = Some(Live { stored, access: Some((s.access_token.clone(), exp)), refresh: Some(s.refresh_token.clone()) });
     Ok(())
 }
 
@@ -383,7 +399,7 @@ fn drop_local() {
 
 fn drop_local_if_current(expected: Option<&Stored>) {
     let mut current = session().lock().unwrap();
-    if expected.is_some_and(|expected| current.as_ref().is_none_or(|live| live.stored != *expected)) { return; }
+    if expected.is_some_and(|expected| current.as_ref().is_none_or(|live| !same_session(&live.stored, expected))) { return; }
     if let Some(live) = current.take() {
         forget_refresh(&live.stored.device_id);
         forget_account_keys(&live.stored.account.id);
@@ -770,37 +786,74 @@ pub fn media_access(url: &str) -> Option<String> {
     cached_access(&base)
 }
 
-async fn access_token(client: &ServerClient, force: bool) -> Result<String> {
+/// An HTTP 401 from account authentication (as opposed to a private server's
+/// `server_auth_required` access-token gate).
+fn is_account_unauthorized(e: &anyhow::Error) -> bool {
+    matches!(server_error(e), Some((401, code)) if code != "server_auth_required")
+}
+
+async fn access_token(client: &ServerClient, failed_token: Option<&str>) -> Result<String> {
     // Concurrent metadata/cover requests must not race rotating refresh tokens.
     static REFRESH: OnceLock<tokio::sync::Mutex<()>> = OnceLock::new();
-    if !force {
-        if let Some(token) = cached_access(client.base_url()) { return Ok(token); }
+    if let Some(token) = cached_access(client.base_url()) {
+        if failed_token != Some(token.as_str()) {
+            return Ok(token);
+        }
     }
     let _refresh = tokio::time::timeout(Duration::from_secs(15), REFRESH.get_or_init(|| tokio::sync::Mutex::new(())).lock())
         .await.map_err(|_| anyhow!("Account refresh is taking too long. Please try again."))?;
-    let (expected, cached) = {
+    let (expected, cached, mem_refresh) = {
         let g = session().lock().unwrap();
         let live = g.as_ref().ok_or_else(|| anyhow!(SIGNED_OUT))?;
         if live.stored.server != client.base_url() {
             return Err(anyhow!(SIGNED_OUT));
         }
-        (live.stored.clone(), live.access.clone())
+        (live.stored.clone(), live.access.clone(), live.refresh.clone())
     };
-    if let (false, Some((tok, exp))) = (force, cached) {
-        if exp > Instant::now() {
+    if let Some((tok, exp)) = cached {
+        if exp > Instant::now() && failed_token != Some(tok.as_str()) {
             return Ok(tok);
         }
     }
-    let device_id = expected.device_id.clone();
-    let refresh = tokio::task::spawn_blocking(move || get_refresh(&device_id)).await?
-        .ok_or_else(|| anyhow!(SIGNED_OUT))?;
+    let refresh = match mem_refresh {
+        Some(r) => r,
+        None => {
+            let device_id = expected.device_id.clone();
+            let loaded = tokio::task::spawn_blocking(move || get_refresh(&device_id)).await?;
+            match loaded {
+                Some(r) => {
+                    let mut g = session().lock().unwrap();
+                    if let Some(live) = g.as_mut().filter(|l| same_session(&l.stored, &expected)) {
+                        live.refresh = Some(r.clone());
+                    }
+                    r
+                }
+                None => return Err(anyhow!(SIGNED_OUT)),
+            }
+        }
+    };
     match client.refresh_session(&refresh).await {
         Ok(s) => {
             let (base, fresh) = (client.base_url().to_string(), s.clone());
             tokio::task::spawn_blocking(move || adopt_if_current(&base, &fresh, Some(&expected))).await??;
             Ok(s.access_token)
         }
-        Err(e) if matches!(server_error(&e), Some((401, _))) => {
+        Err(e) if is_account_unauthorized(&e) => {
+            // Another Glyph process sharing this data dir may have rotated the
+            // refresh token since we cached it in memory; try it once first.
+            let device_id = expected.device_id.clone();
+            let disk_refresh = tokio::task::spawn_blocking(move || get_refresh(&device_id)).await?;
+            if let Some(other) = disk_refresh.filter(|r| r != &refresh) {
+                match client.refresh_session(&other).await {
+                    Ok(s) => {
+                        let (base, fresh) = (client.base_url().to_string(), s.clone());
+                        tokio::task::spawn_blocking(move || adopt_if_current(&base, &fresh, Some(&expected))).await??;
+                        return Ok(s.access_token);
+                    }
+                    Err(e2) if is_account_unauthorized(&e2) => {}
+                    Err(e2) => return Err(e2),
+                }
+            }
             drop_local_if_current(Some(&expected));
             Err(anyhow!(SIGNED_OUT))
         }
@@ -808,26 +861,34 @@ async fn access_token(client: &ServerClient, force: bool) -> Result<String> {
     }
 }
 
-/// Run `f` with a valid access token; refresh once on expiry, sign out locally
-/// when the server no longer knows this device.
+/// Run `f` with a valid access token; recover seamlessly if a concurrent task
+/// rotated the token while `f` was in flight, and only sign out locally when
+/// `/v1/account/token/refresh` itself confirms the device was revoked.
 async fn with_auth<T, F, Fut>(client: &ServerClient, f: F) -> Result<T>
 where
     F: Fn(String) -> Fut,
     Fut: Future<Output = Result<T>>,
 {
     let expected = session().lock().unwrap().as_ref().map(|s| s.stored.clone()).ok_or_else(|| anyhow!(SIGNED_OUT))?;
-    let tok = access_token(client, false).await?;
+    let tok = access_token(client, None).await?;
     require_session(&expected)?;
-    match f(tok).await {
-        Err(e) if matches!(server_error(&e), Some((401, "token_expired"))) => {
+    match f(tok.clone()).await {
+        Err(e) if is_account_unauthorized(&e) => {
             require_session(&expected)?;
-            let token = access_token(client, true).await?;
+            let token = access_token(client, Some(&tok)).await?;
             require_session(&expected)?;
-            f(token).await
-        }
-        Err(e) if matches!(server_error(&e), Some((401, _))) => {
-            drop_local_if_current(Some(&expected));
-            Err(anyhow!(SIGNED_OUT))
+            match f(token.clone()).await {
+                Err(e2) if is_account_unauthorized(&e2) => {
+                    // `token` may have come from cache after another task's refresh
+                    // (and then been rotated or revoked). One last refresh resolves
+                    // either case: returns the newest token or signs out if revoked.
+                    require_session(&expected)?;
+                    let token2 = access_token(client, Some(&token)).await?;
+                    require_session(&expected)?;
+                    f(token2).await
+                }
+                r => r,
+            }
         }
         r => r,
     }
@@ -2367,6 +2428,190 @@ mod tests {
             // A stale callback must not clear a newer session.
             drop_local_if_current(Some(&a));
             assert!(session().lock().unwrap().is_some());
+        });
+    }
+
+    #[test]
+    fn with_auth_survives_concurrent_refresh_and_only_drops_on_revoked_refresh() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+        let _env = crate::paths::ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        struct Restore {
+            env: Vec<(&'static str, Option<std::ffi::OsString>)>,
+            sess: Option<Live>,
+        }
+        impl Drop for Restore {
+            fn drop(&mut self) {
+                *session().lock().unwrap() = self.sess.take();
+                for (key, value) in &self.env {
+                    match value {
+                        Some(v) => std::env::set_var(key, v),
+                        None => std::env::remove_var(key),
+                    }
+                }
+            }
+        }
+        let prev = session().lock().unwrap().take();
+        let _restore = Restore {
+            env: ["GLYPH_DATA_DIR", "GLYPH_CONFIG", "GLYPH_DEMO"]
+                .into_iter()
+                .map(|key| (key, std::env::var_os(key)))
+                .collect(),
+            sess: prev,
+        };
+        let dir = tempfile::tempdir().unwrap();
+        std::env::remove_var("GLYPH_DEMO");
+        std::env::set_var("GLYPH_DATA_DIR", dir.path().join("data"));
+        std::env::set_var("GLYPH_CONFIG", dir.path().join("config.toml"));
+
+        let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        rt.block_on(async {
+            // Mock server with strict single-token rotation (no server grace window)
+            // so we prove the client alone handles concurrent refresh races safely.
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let addr = listener.local_addr().unwrap();
+            let base = format!("http://{addr}");
+
+            #[derive(Clone)]
+            struct State {
+                access: String,
+                refresh: String,
+                revoked: bool,
+                refresh_calls: usize,
+            }
+            let state = std::sync::Arc::new(std::sync::Mutex::new(State {
+                access: "ga_1".into(),
+                refresh: "gr_1".into(),
+                revoked: false,
+                refresh_calls: 0,
+            }));
+            let srv_state = state.clone();
+            let server = tokio::spawn(async move {
+                loop {
+                    let Ok((mut sock, _)) = listener.accept().await else { break };
+                    let st = srv_state.clone();
+                    tokio::spawn(async move {
+                        let mut buf = vec![0u8; 4096];
+                        let n = sock.read(&mut buf).await.unwrap_or(0);
+                        let req = String::from_utf8_lossy(&buf[..n]);
+                        let first = req.lines().next().unwrap_or("");
+                        let (status, body) = if first.starts_with("POST /v1/account/token/refresh ") {
+                            let body_str = req.split("\r\n\r\n").nth(1).unwrap_or("");
+                            let parsed: serde_json::Value = serde_json::from_str(body_str).unwrap_or_default();
+                            let sent = parsed["refresh_token"].as_str().unwrap_or("");
+                            let mut g = st.lock().unwrap();
+                            g.refresh_calls += 1;
+                            if g.revoked || sent != g.refresh {
+                                ("401 Unauthorized", serde_json::json!({"code": "unauthorized", "message": "sign in again"}).to_string())
+                            } else {
+                                let n = g.refresh_calls + 1;
+                                g.access = format!("ga_{n}");
+                                g.refresh = format!("gr_{n}");
+                                let sess = Session {
+                                    access_token: g.access.clone(),
+                                    refresh_token: g.refresh.clone(),
+                                    access_expires_in_s: 3600,
+                                    device_id: "d_race".into(),
+                                    account: Account {
+                                        id: "u_race".into(),
+                                        handle: "racer_renamed".into(),
+                                        device_limit: 5,
+                                        created_at: 0,
+                                        has_password: true,
+                                    },
+                                };
+                                ("200 OK", serde_json::to_string(&sess).unwrap())
+                            }
+                        } else {
+                            let auth = req
+                                .lines()
+                                .find_map(|l| l.strip_prefix("authorization: Bearer ").or_else(|| l.strip_prefix("Authorization: Bearer ")))
+                                .unwrap_or("")
+                                .trim();
+                            let g = st.lock().unwrap();
+                            if !g.revoked && auth == g.access {
+                                ("200 OK", serde_json::json!({"id": "u_race", "handle": "racer", "device_limit": 5, "created_at": 0, "has_password": false}).to_string())
+                            } else {
+                                ("401 Unauthorized", serde_json::json!({"code": "unauthorized", "message": "sign in again"}).to_string())
+                            }
+                        };
+                        let resp = format!("HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
+                        let _ = sock.write_all(resp.as_bytes()).await;
+                    });
+                }
+            });
+
+            let stored = Stored {
+                server: base.clone(),
+                device_id: "d_race".into(),
+                account: Account { id: "u_race".into(), handle: "racer".into(), device_limit: 5, created_at: 0, has_password: false },
+            };
+            *session().lock().unwrap() = Some(Live {
+                stored: stored.clone(),
+                access: Some(("ga_1".into(), Instant::now() + Duration::from_secs(60))),
+                refresh: Some("gr_1".into()),
+            });
+
+            let client = ServerClient::new(&base, reqwest::Client::new(), "test-install-id-1234".into());
+
+            // 1) Simulate an in-flight call whose `ga_1` was superseded by another task refreshing
+            // to `ga_2` (and server also changed account handle/has_password in the response).
+            // Two concurrent callers fail on `ga_1` and must trigger only ONE refresh total,
+            // never dropping the local session.
+            state.lock().unwrap().access = "ga_expired_on_server".into();
+            let hits = std::sync::Arc::new(AtomicUsize::new(0));
+            let c1 = client.clone();
+            let c2 = client.clone();
+            let h1 = hits.clone();
+            let h2 = hits.clone();
+            let (r1, r2) = tokio::join!(
+                with_auth(&c1, |t| {
+                    let (c, h) = (c1.clone(), h1.clone());
+                    async move {
+                        h.fetch_add(1, Ordering::SeqCst);
+                        c.account_get(&t).await
+                    }
+                }),
+                with_auth(&c2, |t| {
+                    let (c, h) = (c2.clone(), h2.clone());
+                    async move {
+                        h.fetch_add(1, Ordering::SeqCst);
+                        c.account_get(&t).await
+                    }
+                }),
+            );
+            assert!(r1.is_ok(), "r1 failed: {r1:?}");
+            assert!(r2.is_ok(), "r2 failed: {r2:?}");
+            assert_eq!(state.lock().unwrap().refresh_calls, 1, "concurrent 401s must share one refresh");
+            assert!(session().lock().unwrap().is_some(), "session must stay signed in");
+
+            // 2) A private-server `server_auth_required` 401 must never clear the account session.
+            let err_gate: Result<()> = with_auth(&client, |_| async {
+                Err(crate::server_client::ServerError {
+                    status: 401,
+                    code: "server_auth_required".into(),
+                    error_code: "GX-AUTH-001".into(),
+                    message: "gate".into(),
+                    retry_after_s: None,
+                }
+                .into())
+            })
+            .await;
+            assert!(err_gate.is_err());
+            assert!(session().lock().unwrap().is_some(), "server_auth_required must not sign out account");
+
+            // 3) When the device is genuinely revoked on the server, refresh returns 401 and drops locally.
+            state.lock().unwrap().revoked = true;
+            let revoked = with_auth(&client, |t| {
+                let c = client.clone();
+                async move { c.account_get(&t).await }
+            })
+            .await;
+            assert!(revoked.as_ref().is_err_and(is_signed_out), "expected SIGNED_OUT, got {revoked:?}");
+            assert!(session().lock().unwrap().is_none(), "revoked device must clear local session");
+
+            server.abort();
         });
     }
 

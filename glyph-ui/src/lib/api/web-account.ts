@@ -303,21 +303,58 @@ export class WebAccountManager {
   }
 
   /** Refreshes the access token once (deduped) or clears a revoked session cleanly. */
-  private async refreshSessionToken(): Promise<string | null> {
-    if (this.refreshing) return this.refreshing;
+  private async refreshSessionToken(failedAccessToken?: string): Promise<string | null> {
+    // Another browser tab may already have refreshed the session in storage.
+    const fromStorage = load<StoredAccountSession>("account");
+    if (
+      fromStorage &&
+      this.session &&
+      fromStorage.device_id === this.session.device_id &&
+      fromStorage.access_token !== failedAccessToken &&
+      fromStorage.expires_at - nowSec() > 60
+    ) {
+      this.session = fromStorage;
+      return fromStorage.access_token;
+    }
+    if (this.refreshing) {
+      const pending = await this.refreshing;
+      if (pending && pending !== failedAccessToken) return pending;
+      if (this.session && this.session.access_token !== failedAccessToken && this.session.expires_at - nowSec() > 60) {
+        return this.session.access_token;
+      }
+      if (!this.session) return null;
+    }
     const job = (async () => {
       const s = this.session;
       if (!s) return null;
-      try {
-        const next = await server.tokenRefresh(s.refresh_token);
+      if (failedAccessToken && s.access_token !== failedAccessToken && s.expires_at - nowSec() > 60) {
+        return s.access_token;
+      }
+      const attempt = async (refreshToken: string) => {
+        const next = await server.tokenRefresh(refreshToken);
         this.saveSession(next);
         return next.access_token;
+      };
+      try {
+        return await attempt(s.refresh_token);
       } catch (e) {
-        if (e instanceof ApiError && (e.status === 401 || e.code === "unauthorized")) {
+        if (this.isUnauthorized(e)) {
+          const latest = load<StoredAccountSession>("account");
+          if (latest && latest.device_id === s.device_id && latest.refresh_token !== s.refresh_token) {
+            this.session = latest;
+            if (latest.access_token !== failedAccessToken && latest.expires_at - nowSec() > 60) {
+              return latest.access_token;
+            }
+            try {
+              return await attempt(latest.refresh_token);
+            } catch (e2) {
+              if (!this.isUnauthorized(e2)) throw e2;
+            }
+          }
           this.clearSessionAndRestoreGuest();
           return null;
         }
-        return s.access_token;
+        throw e;
       } finally {
         this.refreshing = null;
       }
@@ -342,7 +379,7 @@ export class WebAccountManager {
   }
 
   private isUnauthorized(e: unknown): boolean {
-    return e instanceof ApiError && (e.status === 401 || e.code === "unauthorized");
+    return e instanceof ApiError && e.status === 401 && e.code !== "server_auth_required";
   }
 
   private async runAuthed<T>(fn: (token: string) => Promise<T>): Promise<T> {
@@ -351,21 +388,15 @@ export class WebAccountManager {
       return await fn(token);
     } catch (e) {
       if (!this.isUnauthorized(e)) throw e;
-      const prevToken = token;
-      const fresh = await this.refreshSessionToken();
+      const fresh = await this.refreshSessionToken(token);
       if (!fresh || !this.session) throw new Error("signed_out");
-      if (fresh === prevToken) {
-        this.clearSessionAndRestoreGuest();
-        throw new Error("signed_out");
-      }
       try {
         return await fn(fresh);
       } catch (e2) {
-        if (this.isUnauthorized(e2)) {
-          this.clearSessionAndRestoreGuest();
-          throw new Error("signed_out");
-        }
-        throw e2;
+        if (!this.isUnauthorized(e2)) throw e2;
+        const fresh2 = await this.refreshSessionToken(fresh);
+        if (!fresh2 || !this.session) throw new Error("signed_out");
+        return await fn(fresh2);
       }
     }
   }
