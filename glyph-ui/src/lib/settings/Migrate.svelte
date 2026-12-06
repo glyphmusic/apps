@@ -3,7 +3,7 @@
   // screen, accumulative paste & drag-drop on Connect, SkeletonSwap chooser with
   // covers/counts/rename, live event-driven progress queue, and Done summary.
   import { onDestroy, onMount } from "svelte";
-  import { fade, fly } from "svelte/transition";
+  import { fade, fly, slide } from "svelte/transition";
   import { cubicOut } from "svelte/easing";
   import { app } from "../state.svelte";
   import { backend } from "../api/backend";
@@ -718,7 +718,7 @@
       {/if}
 
       {#if mg.error}
-        <div class="err"><span class="ei"><Icon name="info" size={14} color={ICON} /></span><div>{stripErrorCode(mg.error)} <ErrorCode code={extractErrorCode(mg.error) ?? ERROR_CODES.GX_IMP_004} compact /></div></div>
+        <div class="err" transition:slide={{ duration: 180 }}><span class="ei"><Icon name="info" size={14} color={ICON} /></span><div>{stripErrorCode(mg.error)} <ErrorCode code={extractErrorCode(mg.error) ?? ERROR_CODES.GX_IMP_004} compact /></div></div>
       {/if}
     </div>
   {/key}
@@ -780,10 +780,10 @@
   .chips { display: flex; flex-wrap: wrap; gap: 6px; }
   .chip {
     display: inline-flex; align-items: center; gap: 6px; max-width: 240px;
-    height: 26px; padding: 0 6px 0 9px; border-radius: 6px;
+    height: 26px; padding: 0 4px 0 9px; border-radius: 6px;
     background: rgba(255, 255, 255, .07); font-size: calc(12px * var(--k)); color: rgba(255, 255, 255, .85);
   }
-  .cxbtn { width: 18px; height: 18px; border-radius: 50%; display: grid; place-items: center; opacity: .65; transition: opacity .12s, background-color .12s; }
+  .cxbtn { width: 18px; height: 18px; border-radius: 4px; display: grid; place-items: center; opacity: .65; transition: opacity .12s, background-color .12s; }
   .cxbtn:hover { opacity: 1; background: rgba(255, 255, 255, .12); }
 
   /* Connect guide & accumulative drop card */

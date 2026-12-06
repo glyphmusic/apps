@@ -617,6 +617,27 @@ impl Downloads {
         changed
     }
 
+    /// Fills a missing or zero `duration_ms` on an already-saved track entry.
+    /// `true` if updated.
+    pub fn update_duration(&self, t: &Track, duration_ms: u64) -> bool {
+        if duration_ms < 1_000 {
+            return false;
+        }
+        let changed = {
+            let mut map = self.map.lock().unwrap();
+            let Some(e) = map.get_mut(&track_key(t)) else { return false };
+            if e.track.duration_ms.is_some_and(|d| d >= 1_000) {
+                return false;
+            }
+            e.track.duration_ms = Some(duration_ms);
+            true
+        };
+        if changed {
+            self.save();
+        }
+        changed
+    }
+
     /// Saved songs that still miss their kept cover or album, oldest first.
     pub fn missing_extras(&self, limit: usize) -> Vec<Track> {
         let mut v: Vec<Entry> = self.map.lock().unwrap().values()
@@ -1172,6 +1193,7 @@ mod tests {
             permalink: None,
             external_ids: Default::default(),
             explicit: false, explicit_rating: None,
+            popularity: None,
         }
     }
 

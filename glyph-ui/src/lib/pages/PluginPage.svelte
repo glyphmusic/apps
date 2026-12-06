@@ -29,7 +29,7 @@
 
 <div class="pp">
   <BackPill />
-  <SectionTitle heading {title} />
+  {#if !app.compact}<SectionTitle heading {title} />{/if}
   {#if page?.view?.text}<p class="tx">{page.view.text}</p>{/if}
   <PluginSlot place="page" plugin={id} />
   {#if page === undefined}

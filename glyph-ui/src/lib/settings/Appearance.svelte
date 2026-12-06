@@ -11,6 +11,7 @@
   import Rows from "./Rows.svelte";
   import Tog from "./Tog.svelte";
   import Select from "./Select.svelte";
+  import Segmented from "./Segmented.svelte";
   import PluginHost from "./PluginHost.svelte";
   import TextScaleVisual from "./TextScaleVisual.svelte";
   import GlowVisual from "./GlowVisual.svelte";
@@ -31,6 +32,17 @@
   const v = $derived(app.config.visuals);
   const langOptions = LANGS.map(([code, name]) => ({ value: code as string, label: name }));
   const lang = $derived(LANGS.find(([c]) => c === (app.config.language || ""))?.[0] ?? LANGS.find(([c]) => c === document.documentElement.lang)?.[0] ?? "en");
+  const uiFont = $derived<"figtree" | "onest" | "inter">(app.config.ui.font === "onest" || app.config.ui.font === "inter" ? app.config.ui.font : "figtree");
+  const iconStyle = $derived<"filled" | "outline">(app.config.ui.icon_style === "outline" ? "outline" : "filled");
+  const fontOptions: { value: "figtree" | "onest" | "inter"; label: string }[] = [
+    { value: "figtree", label: "Figtree" },
+    { value: "onest", label: "Onest" },
+    { value: "inter", label: "Inter" },
+  ];
+  const iconOptions = $derived<{ value: "filled" | "outline"; label: string }[]>([
+    { value: "filled", label: t("sp.appearance.icons.filled") },
+    { value: "outline", label: t("sp.appearance.icons.outline") },
+  ]);
 </script>
 
 <PluginHost page="appearance">
@@ -38,6 +50,12 @@
     <Rows>
       <Row label={t("settings.language")} info={t("sp.appearance.lang.desc")}>
         <Select value={lang} options={langOptions} onpick={(c) => app.setConfig((cfg) => { cfg.language = c; })} />
+      </Row>
+      <Row label={t("sp.appearance.font")} info={t("sp.appearance.font.desc")}>
+        <Segmented value={uiFont} options={fontOptions} onpick={(f) => app.setConfig((cfg) => { cfg.ui.font = f; })} />
+      </Row>
+      <Row label={t("sp.appearance.icons")} info={t("sp.appearance.icons.desc")}>
+        <Segmented value={iconStyle} options={iconOptions} onpick={(s) => app.setConfig((cfg) => { cfg.ui.icon_style = s; })} />
       </Row>
     </Rows>
 

@@ -8,7 +8,7 @@
   // to search, skeleton rows while loading, nothing found. Footer: spinner
   // line while more sources answer and a retry for failing sources. Near the
   // end of the page the next page is requested (app.searchMore).
-  import { fade } from "svelte/transition";
+  import { fade, slide } from "svelte/transition";
   import SectionTitle from "../components/SectionTitle.svelte";
   import Chip from "../components/Chip.svelte";
   import Icon from "../components/Icon.svelte";
@@ -63,7 +63,7 @@
         (p) => { if (alive) { prof = p ?? null; profBusy = false; } },
         (e) => { if (alive) { prof = null; profBusy = false; profSignedOut = String((e as Error)?.message ?? e).includes("signed_out"); } },
       );
-    }, 250);
+    }, 120);
     return () => { alive = false; clearTimeout(timer); };
   });
   const profRow = $derived(prof && (filter === "all" || filter === "artists") ? prof : null);
@@ -79,8 +79,10 @@
   // The last plugin with pages or commands went away: back to All.
   $effect(() => { if (filter === "plugins" && !hasPlugins && pl.loaded) app.searchFilter = "all"; });
 
-  // Matching artists on top (search_artists).
+  // Matching artists on top (search_artists), unless top song(s) outrank them.
   const artistRows = $derived(filter === "all" ? uniqBy(s.artists, (a) => a.name).slice(0, 3) : []);
+  const leadCount = $derived(filter === "all" && artistRows.length > 0 ? Math.min(s.lead_tracks ?? 0, s.tracks.length, 3) : 0);
+  const leadIndices = $derived(Array.from({ length: leadCount }, (_, i) => i));
   /** Query completions from history, suggestions, artists, and tracks. */
   const cleanCompletion = (t: string) =>
     t.replace(/[\(\[]\s*(?:official|lyrics?|audio|video|visualizer|explicit|hd|4k|hq|mv)[^\)\]]*[\)\]]/gi, "")
@@ -89,18 +91,19 @@
       .replace(/\s+/g, " ")
       .trim();
 
+  const normAmp = (v: string) => v.replace(/&/g, " and ").toLowerCase().replace(/[-–]/g, " ").replace(/\s+/g, " ").trim();
+
   const completions = $derived.by(() => {
     const rawQ = query.trim();
-    const q = rawQ.toLowerCase();
+    const q = normAmp(rawQ);
     if (q.length < 2) return [];
     const out: string[] = [];
     const seen = new Set<string>();
     const max = app.compact ? 5 : 8;
     const add = (cand: string) => {
       const clean = cand.replace(/\s+/g, " ").trim();
-      const l = clean.toLowerCase();
-      const norm = l.replace(/[-–]/g, " ").replace(/\s+/g, " ").trim();
-      if (!l || l === q || norm === q || l.length <= q.length || !l.includes(q) || [...clean].length > 48) return;
+      const norm = normAmp(clean);
+      if (!norm || norm === q || norm.length <= q.length || !norm.includes(q) || [...clean].length > 48) return;
       if (seen.has(norm)) return;
       seen.add(norm);
       out.push(clean);
@@ -211,7 +214,7 @@
   {#if !app.compact}<SectionTitle heading title={query.trim() ? curly(query) : t("nav.search")} />{/if}
 
   {#if !app.compact || query.trim()}
-    <div class="chips">
+    <div class="chips" transition:slide={{ duration: 160 }}>
       {#each FILTERS as [f, key]}
         <Chip on={filter === f} onclick={() => (app.searchFilter = f)}>{t(key)}</Chip>
       {/each}
@@ -223,7 +226,7 @@
 
   {#if completions.length}
     {@const q = query.trim().toLowerCase()}
-    <div class="sugg-list">
+    <div class="sugg-list" transition:slide={{ duration: 150 }}>
       {#each completions as c (c)}
         <div class="sl-row" onclick={() => app.searchFor(c)} onkeydown={(e) => e.key === "Enter" && app.searchFor(c)} role="button" tabindex="-1">
           <Icon name="search" size={16} color="var(--dim)" />
@@ -372,6 +375,9 @@
               <Chip kind="kind">{t("search.kind.profile")}</Chip>
             </div>
           {/if}
+          {#each leadIndices as i (s.tracks[i].source + ":" + s.tracks[i].id)}
+            <div class="r"><TrackRow tracks={s.tracks} index={i} kind="search" /></div>
+          {/each}
           {#each artistRows as a, i (a.name)}
             {@const tr = artistTrack(a)}
             <div class="arow" onclick={() => pickArtist(a)} oncontextmenu={artistMenu(a.name)} onkeydown={(e) => e.key === "Enter" && pickArtist(a)} role="button" tabindex="-1">
@@ -396,8 +402,8 @@
           {/if}
 
           <div bind:this={trackListEl}>
-            <VirtualRows count={s.tracks.length} pitch={58}>
-              {#snippet row(i)}<TrackRow tracks={s.tracks} index={i} kind="search" />{/snippet}
+            <VirtualRows count={Math.max(0, s.tracks.length - leadCount)} pitch={58}>
+              {#snippet row(i)}<TrackRow tracks={s.tracks} index={i + leadCount} kind="search" />{/snippet}
             </VirtualRows>
           </div>
         </div>
@@ -442,10 +448,10 @@
 
   <div class="foot">
     {#if s.loading && any}
-      <div class="spin"><span class="mono">{spin}</span><span>{t("search.more")}</span></div>
+      <div class="spin" transition:fade={{ duration: 140 }}><span class="mono">{spin}</span><span>{t("search.more")}</span></div>
     {/if}
     {#if failing}
-      <div class="part">
+      <div class="part" transition:slide={{ duration: 160 }}>
         <div class="pt">{s.errors.length ? tf("search.partial_sources", { names: s.errors.map((e) => PROVIDER_NAME[e.source]).join(", ") }) : t("search.retry_sources")}</div>
         <div><Button onclick={() => app.searchFor(query)}>{t("common.retry")}</Button></div>
       </div>
@@ -472,8 +478,8 @@
   .list, .skel { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
   .skel { padding-top: 8px; }
   .r { content-visibility: auto; contain-intrinsic-size: auto 56px; }
-  /* artist row: gap 14, px 10, py 6, radius 8, hover card colour */
-  .arow, .grow { display: flex; align-items: center; gap: 14px; padding: 6px 10px; border-radius: 8px; cursor: pointer; transition: background-color .24s ease-out; }
+  /* artist row: gap 14, py 6, pl 6, pr 10, radius 8, hover card colour */
+  .arow, .grow { display: flex; align-items: center; gap: 14px; padding: 6px 10px 6px 6px; border-radius: 8px; cursor: pointer; transition: background-color .24s ease-out; }
   .arow:hover:not(:has(.fb:hover, .fb:active)), .grow:hover { background: var(--card); transition-duration: .12s; }
   .arow:active:not(:has(.fb:active)), .grow:active { background: rgba(255, 255, 255, .08); transition-duration: .08s; }
   :global(html.compact) .arow, :global(html.compact) .grow { padding: 6px 4px; }

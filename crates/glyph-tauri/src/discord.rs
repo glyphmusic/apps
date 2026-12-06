@@ -25,6 +25,11 @@ pub const APP_ID: &str = "1561796441783935017";
 const RETRY: Duration = Duration::from_secs(10);
 /// Discord cuts "details" and "state" to 128 characters each.
 const MAX_TEXT: usize = 128;
+/// Discord accepts button URLs up to 512 bytes.
+const MAX_URL: usize = 512;
+const DOWNLOAD_URL: &str = "https://glyph.my/download";
+const WEB_URL: &str = "https://glyph.my/web/";
+const WEB_SEARCH_PREFIX: &str = "https://glyph.my/web/search?q=";
 
 /// The client ID to use: `GLYPH_DISCORD_CLIENT_ID`, else the settings, else
 /// the ID built into this build. `None`: the presence cannot be shown.
@@ -42,11 +47,22 @@ pub fn client_id(config: &glyph_core::Config) -> Option<String> {
     (!APP_ID.is_empty()).then(|| APP_ID.to_string())
 }
 
+/// Active Jam details for Discord Rich Presence.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Party {
+    pub id: String,
+    pub members: usize,
+    pub max: usize,
+    /// Public join link (`https://...`), only set when the user opted in to
+    /// sharing the Jam join button on Discord.
+    pub join_url: Option<String>,
+}
+
 enum Msg {
     /// What the player is doing now.
     Now { track: Option<Track>, playing: bool, position: Duration },
-    /// In a jam: party id, people, room for.
-    Party(Option<(String, usize, usize)>),
+    /// In a jam: party id, people, room for, and optional join link.
+    Party(Option<Party>),
     Quit,
 }
 
@@ -73,9 +89,9 @@ impl DiscordPresence {
         let _ = self.tx.send(Msg::Now { track: track.cloned(), playing, position });
     }
 
-    /// Listening together (a jam): party id, people in it, room for. Discord
-    /// shows it as "(3 of 20)"; `None` when not in a jam.
-    pub fn set_party(&self, party: Option<(String, usize, usize)>) {
+    /// Listening together (a jam): party id, people in it, room for, and an
+    /// optional public join link. `None` when not in a jam.
+    pub fn set_party(&self, party: Option<Party>) {
         let _ = self.tx.send(Msg::Party(party));
     }
 }
@@ -97,11 +113,15 @@ struct Now {
 
 impl Now {
     /// The activity to send; `None` clears the presence.
-    fn activity(&self) -> Option<Value> {
+    fn activity(&self, party: Option<&Party>) -> Option<Value> {
         let track = self.track.as_ref()?;
+        let state = match party {
+            Some(_) => self.jam_state_text(track),
+            None => self.state_text(track),
+        };
         let mut act = json!({
             "details": clip(&track.title),
-            "state": clip(&self.state_text(track)),
+            "state": clip(&state),
             // 2 = "Listening to", the fitting line for a music player.
             "type": 2,
         });
@@ -125,6 +145,10 @@ impl Now {
             let label = track.album.clone().unwrap_or_else(|| track.artist.clone());
             act["assets"] = json!({ "large_image": url, "large_text": clip(&label) });
         }
+        if let Some(p) = party {
+            act["party"] = json!({ "id": p.id, "size": [p.members, p.max] });
+        }
+        act["buttons"] = buttons_for(track, party);
         Some(act)
     }
 
@@ -134,12 +158,68 @@ impl Now {
             None => track.artist.clone(),
         }
     }
+
+    fn jam_state_text(&self, track: &Track) -> String {
+        let artist = track.artist.trim();
+        if artist.is_empty() {
+            "In a Jam".to_string()
+        } else {
+            format!("{artist} · In a Jam")
+        }
+    }
+}
+
+fn buttons_for(track: &Track, party: Option<&Party>) -> Value {
+    let primary = match party.and_then(|p| p.join_url.as_deref()).and_then(valid_https_url) {
+        Some(url) => json!({ "label": "Join Jam", "url": url }),
+        None => json!({ "label": "Listen on Glyph", "url": listen_url(track) }),
+    };
+    json!([
+        primary,
+        { "label": "Download Glyph", "url": DOWNLOAD_URL },
+    ])
+}
+
+fn valid_https_url(url: &str) -> Option<&str> {
+    let u = url.trim();
+    (u.starts_with("https://") && u.len() <= MAX_URL && !u.chars().any(char::is_control)).then_some(u)
+}
+
+fn listen_url(track: &Track) -> String {
+    let artist = track.artist.trim();
+    let title = track.title.trim();
+    let query = match (artist.is_empty(), title.is_empty()) {
+        (false, false) => format!("{artist} {title}"),
+        (false, true) => artist.to_string(),
+        (true, false) => title.to_string(),
+        (true, true) => return WEB_URL.to_string(),
+    };
+    let encoded = percent_encode(&query);
+    if WEB_SEARCH_PREFIX.len() + encoded.len() > MAX_URL {
+        return WEB_URL.to_string();
+    }
+    format!("{WEB_SEARCH_PREFIX}{encoded}")
+}
+
+fn percent_encode(s: &str) -> String {
+    const HEX: &[u8; 16] = b"0123456789ABCDEF";
+    let mut out = String::with_capacity(s.len());
+    for b in s.bytes() {
+        if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'~') {
+            out.push(b as char);
+        } else {
+            out.push('%');
+            out.push(HEX[(b >> 4) as usize] as char);
+            out.push(HEX[(b & 0x0f) as usize] as char);
+        }
+    }
+    out
 }
 
 fn worker(client_id: String, rx: flume::Receiver<Msg>) {
     let mut conn: Option<Conn> = None;
     let mut now: Option<Now> = None;
-    let mut party: Option<(String, usize, usize)> = None;
+    let mut party: Option<Party> = None;
     loop {
         let dirty = match rx.recv_timeout(RETRY) {
             Ok(Msg::Quit) => break,
@@ -170,7 +250,7 @@ fn worker(client_id: String, rx: flume::Receiver<Msg>) {
         // Send through a temporary so the `conn` borrow ends before a failed
         // write drops the connection.
         let send_failed = match conn.as_mut() {
-            Some(c) => c.set_activity(with_party(now.activity(), party.as_ref())).is_err(),
+            Some(c) => c.set_activity(now.activity(party.as_ref())).is_err(),
             None => false,
         };
         if send_failed {
@@ -180,15 +260,6 @@ fn worker(client_id: String, rx: flume::Receiver<Msg>) {
     if let Some(c) = conn.as_mut() {
         c.close();
     }
-}
-
-/// Adds the jam ("party") to an activity: Discord shows "(3 of 20)".
-fn with_party(activity: Option<Value>, party: Option<&(String, usize, usize)>) -> Option<Value> {
-    let mut a = activity?;
-    if let Some((id, n, max)) = party {
-        a["party"] = json!({ "id": id, "size": [n, max] });
-    }
-    Some(a)
 }
 
 struct Conn {
@@ -317,20 +388,11 @@ mod tests {
         assert_eq!(&f[8..], br#"{"a":1}"#);
     }
 
-    #[test]
-    fn jam_shows_as_party() {
-        let a = with_party(Some(json!({"type": 2})), Some(&("jam-1".to_string(), 3, 20))).unwrap();
-        assert_eq!(a["party"], json!({"id": "jam-1", "size": [3, 20]}));
-        assert!(with_party(Some(json!({})), None).unwrap().get("party").is_none());
-        assert!(with_party(None, Some(&("x".to_string(), 1, 2))).is_none());
-    }
-
-    #[test]
-    fn activity_clips_and_reports_progress() {
-        let track = Track {
+    fn sample_track(title: &str) -> Track {
+        Track {
             id: "1".into(),
             source: glyph_protocol::ProviderId::Audius,
-            title: "T".repeat(200),
+            title: title.into(),
             artist: "A".into(),
             album: Some("Album".into()),
             duration_ms: Some(180_000),
@@ -339,9 +401,51 @@ mod tests {
             permalink: None,
             external_ids: Default::default(),
             explicit: false, explicit_rating: None,
+            popularity: None,
+        }
+    }
+
+    #[test]
+    fn jam_shows_status_party_and_optional_join_button() {
+        let now = Now {
+            track: Some(sample_track("Song")),
+            playing: true,
+            position: Duration::from_secs(10),
+            captured: Instant::now(),
         };
-        let now = Now { track: Some(track), playing: true, position: Duration::from_secs(30), captured: Instant::now() };
-        let a = now.activity().unwrap();
+        // In a jam without invite sharing: shows "In a Jam" + party, keeps Listen on Glyph button.
+        let private_jam = Party { id: "jam-1".into(), members: 3, max: 20, join_url: None };
+        let a = now.activity(Some(&private_jam)).unwrap();
+        assert_eq!(a["state"].as_str(), Some("A · In a Jam"));
+        assert_eq!(a["party"], json!({"id": "jam-1", "size": [3, 20]}));
+        assert_eq!(a["buttons"][0]["label"].as_str(), Some("Listen on Glyph"));
+        assert_eq!(a["buttons"][0]["url"].as_str(), Some("https://glyph.my/web/search?q=A%20Song"));
+        assert_eq!(a["buttons"][1]["label"].as_str(), Some("Download Glyph"));
+        assert_eq!(a["buttons"][1]["url"].as_str(), Some(DOWNLOAD_URL));
+
+        // In a jam with invite sharing enabled: primary button becomes "Join Jam".
+        let open_jam = Party {
+            id: "jam-1".into(),
+            members: 3,
+            max: 20,
+            join_url: Some("https://glyph.my/jam/K7P2QX".into()),
+        };
+        let a = now.activity(Some(&open_jam)).unwrap();
+        assert_eq!(a["state"].as_str(), Some("A · In a Jam"));
+        assert_eq!(a["party"], json!({"id": "jam-1", "size": [3, 20]}));
+        assert_eq!(a["buttons"][0], json!({"label": "Join Jam", "url": "https://glyph.my/jam/K7P2QX"}));
+        assert_eq!(a["buttons"][1], json!({"label": "Download Glyph", "url": DOWNLOAD_URL}));
+    }
+
+    #[test]
+    fn activity_clips_reports_progress_and_adds_buttons() {
+        let now = Now {
+            track: Some(sample_track(&"T".repeat(200))),
+            playing: true,
+            position: Duration::from_secs(30),
+            captured: Instant::now(),
+        };
+        let a = now.activity(None).unwrap();
         let details = a["details"].as_str().unwrap();
         assert_eq!(details.chars().count(), 128);
         assert!(details.ends_with('…'));
@@ -350,14 +454,17 @@ mod tests {
         let start = a["timestamps"]["start"].as_u64().unwrap();
         assert_eq!(a["timestamps"]["end"].as_u64().unwrap() - start, 180);
         assert_eq!(a["assets"]["large_image"].as_str(), Some("https://covers.example/x.jpg"));
+        assert_eq!(a["buttons"][0]["label"].as_str(), Some("Listen on Glyph"));
+        assert_eq!(a["buttons"][1]["label"].as_str(), Some("Download Glyph"));
+        assert_eq!(a["buttons"][1]["url"].as_str(), Some(DOWNLOAD_URL));
         // Paused: a position would be a lie, so no timestamps.
         let paused = Now { playing: false, ..now };
-        assert!(paused.activity().unwrap().get("timestamps").is_none());
+        assert!(paused.activity(None).unwrap().get("timestamps").is_none());
     }
 
     #[test]
     fn no_track_clears() {
         let now = Now { track: None, playing: false, position: Duration::ZERO, captured: Instant::now() };
-        assert!(now.activity().is_none());
+        assert!(now.activity(None).is_none());
     }
 }

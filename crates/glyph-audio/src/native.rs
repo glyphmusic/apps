@@ -57,7 +57,7 @@ fn sample_reaper() -> &'static Sender<Vec<f32>> {
 
 /// Control block shared between engine and decode thread.
 pub struct DecodeCtl {
-    pub stop: AtomicBool,
+    pub stop: Arc<AtomicBool>,
     pub gen: AtomicU64,
     pub seek: Mutex<Option<f64>>,
     /// Decode thread has exited (EOF or error); seeks need a reload.
@@ -82,7 +82,7 @@ impl Default for DecodeCtl {
         sample_reaper();
         let (recycle_tx, recycle_rx) = flume::bounded(CHUNK_CAP * 2);
         Self {
-            stop: AtomicBool::new(false),
+            stop: Arc::new(AtomicBool::new(false)),
             gen: AtomicU64::new(0),
             seek: Mutex::new(None),
             done: AtomicBool::new(false),
@@ -237,9 +237,11 @@ pub fn hint_for(url: &str, mime: Option<&str>) -> Hint {
 }
 
 /// Spawn the open+decode thread. Result is delivered as `Cmd::Opened` /
-/// `Cmd::OpenFailed` to the engine.
-pub fn spawn_decoder(id: u64, url: String, mime: Option<String>, engine: Sender<Cmd>) {
-    let ctl2 = Arc::new(DecodeCtl::default());
+/// `Cmd::DecodeError` to the engine. Returns the control block so the engine
+/// can cancel an in-flight open immediately if the track is superseded.
+pub fn spawn_decoder(id: u64, url: String, mime: Option<String>, engine: Sender<Cmd>) -> Arc<DecodeCtl> {
+    let ctl = Arc::new(DecodeCtl::default());
+    let ctl2 = ctl.clone();
     let spawned = std::thread::Builder::new().name(format!("glyph-decode-{id}")).spawn(move || {
         let res = decode_thread(id, &url, mime.as_deref(), &engine, ctl2.clone());
         ctl2.done.store(true, Ordering::SeqCst);
@@ -252,6 +254,7 @@ pub fn spawn_decoder(id: u64, url: String, mime: Option<String>, engine: Sender<
     if let Err(e) = spawned {
         tracing::error!("cannot spawn decode thread: {e}");
     }
+    ctl
 }
 
 /// Keeps HTTP Range seeks available after incremental MP4 initialization.
@@ -304,7 +307,15 @@ fn streamable_http_mp4(src: &mut AudioSource) -> bool {
 
 /// Opens `url` and probes its container.
 pub(crate) fn open_format(url: &str, mime: Option<&str>) -> Result<Box<dyn FormatReader>, String> {
-    let mut src = AudioSource::open(url).map_err(|e| format!("cannot open stream: {e} [url={url}]"))?;
+    open_format_cancellable(url, mime, None)
+}
+
+pub(crate) fn open_format_cancellable(
+    url: &str,
+    mime: Option<&str>,
+    cancel: Option<Arc<AtomicBool>>,
+) -> Result<Box<dyn FormatReader>, String> {
+    let mut src = AudioSource::open_cancellable(url, cancel).map_err(|e| format!("cannot open stream: {e} [url={url}]"))?;
     // Step over an empty ID3v2 tag (Deezer previews) that symphonia cannot parse.
     if let Some(off) = degenerate_id3v2_offset(&mut src) {
         tracing::debug!("skipping degenerate ID3v2 header ({off} bytes) in {url}");
@@ -326,6 +337,24 @@ pub(crate) fn open_format(url: &str, mime: Option<&str>) -> Result<Box<dyn Forma
     Ok(probed.format)
 }
 
+/// Probes the container header of a local audio file for its duration (fast, no decode).
+pub fn probe_file_duration(path: &std::path::Path) -> Option<Duration> {
+    let url = path.to_str()?;
+    let format = open_format(url, None).ok()?;
+    let track = format
+        .tracks()
+        .iter()
+        .find(|t| t.codec_params.codec != CODEC_TYPE_NULL)?;
+    match (track.codec_params.n_frames, track.codec_params.time_base) {
+        (Some(n), Some(tb)) if n > 0 => {
+            let t = tb.calc_time(n);
+            let secs = t.seconds as f64 + t.frac;
+            (secs.is_finite() && secs > 0.0).then(|| Duration::from_secs_f64(secs))
+        }
+        _ => None,
+    }
+}
+
 fn decode_thread(
     id: u64,
     url: &str,
@@ -333,7 +362,7 @@ fn decode_thread(
     engine: &Sender<Cmd>,
     ctl: Arc<DecodeCtl>,
 ) -> Result<(), String> {
-    let mut format = open_format(url, mime)?;
+    let mut format = open_format_cancellable(url, mime, Some(ctl.stop.clone()))?;
     let started = std::time::Instant::now();
     tracing::info!(track_id = id, local = !url.starts_with("http"), "playback: decoder format opened");
     let track = format

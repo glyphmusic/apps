@@ -1,7 +1,12 @@
 // Icons a plugin's look replaces (skin.ts): icon name -> CSS mask address.
 // Icon.svelte reads these before Glyph's own set. Drawn as a mask in the text
 // colour, like Glyph's icons; an SVG used as a mask never runs anything.
-export const iconOv = $state<{ masks: Record<string, string> }>({ masks: {} });
+export const iconOv = $state<{ masks: Record<string, string>; style: "filled" | "outline" }>({ masks: {}, style: "filled" });
+
+/** Sets the built-in icon style ("filled" or "outline"). */
+export function setIconStyle(style: "filled" | "outline") {
+  iconOv.style = style;
+}
 
 /** Sets the replaced icons (name -> SVG text); empty brings Glyph's back. */
 export function setIconOverrides(svgs: Record<string, string>) {

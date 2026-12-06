@@ -800,6 +800,11 @@ pub fn prefetch_hover(core: C, track: Track) {
 }
 
 #[tauri::command(rename_all = "snake_case")]
+pub async fn warm_track(core: C<'_>, track: Track) -> Res<bool> {
+    Ok(system::warm_track(&core, track).await)
+}
+
+#[tauri::command(rename_all = "snake_case")]
 pub fn app_outdated() -> Value {
     system::app_outdated()
 }
@@ -1371,6 +1376,11 @@ pub async fn wrong_song_preview(
 #[tauri::command(rename_all = "snake_case")]
 pub fn wrong_song_preview_stop(core: C<'_>) {
     wrong_song::preview_stop(&core)
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub fn wrong_song_preview_seek(core: C<'_>, position: f64) {
+    wrong_song::preview_seek(&core, position)
 }
 
 #[tauri::command(rename_all = "snake_case")]

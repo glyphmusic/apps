@@ -1,9 +1,12 @@
 <script lang="ts">
-  // player_bar.rs: 80 px, radius 12, px 12, hsla(0 0 6% / .94). Left 300 px
+  // player_bar.rs: 80 px, radius 12, px 16, hsla(0 0 6% / .94). Left 300 px
   // (cover 48, title / artist + source badge, like), transport (shuffle, prev,
   // play, next, repeat) + seek row centred on the whole bar, right pill
   // (connect, volume, sleep, mini, queue). Right click on a control opens its menu.
   import { untrack } from "svelte";
+  import { fade, fly } from "svelte/transition";
+  import { cubicOut } from "svelte/easing";
+  import ArtistHoverLink from "../components/ArtistHoverLink.svelte";
   import Icon from "../components/Icon.svelte";
   import IconButton from "../components/IconButton.svelte";
   import ToggleButton from "../components/ToggleButton.svelte";
@@ -26,6 +29,7 @@
   import { rating, trackKey } from "../api/types";
   import PluginSlot from "../components/PluginSlot.svelte";
   import { ensureCoverPalette, getCoverPalette, rgbCss } from "../compact/cover-palette.svelte";
+  import { smoothSize } from "../motion";
 
   let barW = $state(1200);
   let volHover = $state(false);
@@ -181,7 +185,7 @@
           <span class="nt">
             <span class="t"><SongTitle rating={rating(cur)}><Decode text={cur.title} key="bar-meta:{key}" /></SongTitle></span>
             <span class="a">
-              <span class="trunc artist" role="link" tabindex="-1" onclick={(e) => { e.stopPropagation(); app.openArtistPage(cur.artist); }} onkeydown={() => {}}><Decode text={cur.artist} key="bar-meta:{key}" /></span>
+              <ArtistHoverLink name={cur.artist} track={cur} asSpan trunc delay={180} class="artist"><Decode text={cur.artist} key="bar-meta:{key}" /></ArtistHoverLink>
               {#if app.player.source}<Badges source={app.player.source} />{/if}
               {#if app.player.preview}<span class="pv mono">Preview 0:30</span>{/if}
             </span>
@@ -202,11 +206,11 @@
   <div class="center">
     <div class="tr">
       <ToggleButton name="shuffle" on={app.player.shuffle || app.controlMenu?.menu === "shuffle"} accent="var(--accent)" onclick={() => app.toggleShuffle()} oncontextmenu={menu("shuffle")} />
-      <span use:press><IconButton name="skip-back" size={17} box={31} color="var(--text)" onclick={() => app.previous()} oncontextmenu={menu("back")} /></span>
+      <IconButton name="skip-back" size={19} box={32} color="var(--text)" onclick={() => app.previous()} oncontextmenu={menu("back")} />
       <button class="play" use:press aria-label={app.playing ? t("common.pause") : t("common.play")} onclick={() => app.togglePlay()}>
         <i><PlayGlyph loading={app.loading} playing={app.playing} size={15} button={34} /></i>
       </button>
-      <span use:press><IconButton name="skip-forward" size={17} box={31} color="var(--text)" onclick={() => app.next()} oncontextmenu={menu("forward")} /></span>
+      <IconButton name="skip-forward" size={19} box={32} color="var(--text)" onclick={() => app.next()} oncontextmenu={menu("forward")} />
       <ToggleButton name={app.player.repeat === "one" ? "repeat-1" : "repeat"} on={app.player.repeat !== "off" || app.controlMenu?.menu === "repeat"} accent="var(--accent)" onclick={() => app.cycleRepeat()} oncontextmenu={menu("repeat")} />
     </div>
     <div class="seekrow">
@@ -223,7 +227,7 @@
 
   <!-- right: the controls pill -->
   <div class="side r">
-    <div class="pill">
+    <div class="pill" use:smoothSize={{ axis: "x" }}>
       <ToggleButton name="tv" label={t("np.mode.video")} on={app.videoMode} accent="var(--accent)" onclick={() => {
         if (!cur) return;
         if (app.view === "now_playing" && app.videoMode) { app.videoMode = false; }
@@ -232,14 +236,14 @@
       <ToggleButton name="monitor-speaker" on={app.showDevices || elsewhere} accent="var(--accent)" onclick={() => { app.showDevices = !app.showDevices; if (app.showDevices) app.showQueue = false; }} />
       {#if folded}
         <div class="vfold" role="group" onpointerenter={() => (volHover = true)} onpointerleave={() => (volHover = false)}>
-          <IconButton name={volVal <= 0.001 ? "volume-x" : "volume-2"} size={15} color={app.controlMenu?.menu === "volume" ? "var(--accent)" : undefined} notip onclick={toggleBarMute} oncontextmenu={menu("volume")} />
+          <IconButton name={volVal <= 0.001 ? "volume-x" : "volume-2"} size={17} color={app.controlMenu?.menu === "volume" ? "var(--accent)" : undefined} notip onclick={toggleBarMute} oncontextmenu={menu("volume")} />
           {#if volHover}
-            <div class="vpop"><ThinBar vertical width={84} value={volVal} onpick={setBarVolume} onwheelstep={wheelVol} /></div>
+            <div class="vpop" transition:fade={{ duration: 120 }}><ThinBar vertical width={84} value={volVal} onpick={setBarVolume} onwheelstep={wheelVol} /></div>
           {/if}
         </div>
       {:else}
         <div class="vgroup">
-          <IconButton name={volVal <= 0.001 ? "volume-x" : "volume-2"} size={15} color={app.controlMenu?.menu === "volume" ? "var(--accent)" : undefined} onclick={toggleBarMute} oncontextmenu={menu("volume")} />
+          <IconButton name={volVal <= 0.001 ? "volume-x" : "volume-2"} size={17} color={app.controlMenu?.menu === "volume" ? "var(--accent)" : undefined} onclick={toggleBarMute} oncontextmenu={menu("volume")} />
           <ThinBar width={80} value={volVal} onpick={setBarVolume} label={(f) => `${Math.round(f * 100)}%`} onwheelstep={wheelVol} />
         </div>
       {/if}
@@ -254,6 +258,7 @@
 {#if barMenu}
   <div
     class="bm-back"
+    transition:fade={{ duration: 110 }}
     onpointerdown={(e) => { e.stopPropagation(); e.preventDefault(); }}
     onclick={() => (barMenu = null)}
     oncontextmenu={(e) => { e.preventDefault(); barMenu = null; }}
@@ -263,6 +268,8 @@
     class="bm ink-light"
     role="menu"
     tabindex="-1"
+    in:fly={{ y: 6, duration: 140, easing: cubicOut }}
+    out:fly={{ y: 6, duration: 110, easing: cubicOut }}
     style:left="{barMenu.x}px"
     style:bottom="{Math.max(12, window.innerHeight - barMenu.y + 6)}px"
     onclick={(e) => e.stopPropagation()}
@@ -302,7 +309,7 @@
 {/if}
 
 <style>
-  .bar { position: relative; flex: none; height: var(--player-h); width: 100%; padding: 0 12px; display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 12px; border-radius: 12px; background: rgba(15, 15, 15, .94); }
+  .bar { position: relative; flex: none; height: var(--player-h); width: 100%; padding: 0 16px; display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 12px; border-radius: 12px; background: rgba(15, 15, 15, .94); }
   .tint { position: absolute; inset: 0; border-radius: inherit; overflow: hidden; pointer-events: none; z-index: 0; transition: opacity .45s ease-out; }
   .tint-l { position: absolute; inset: 0; opacity: 0; transition: opacity .65s ease-out; }
   .tint-l.on { opacity: 1; }
@@ -311,9 +318,9 @@
   .center { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; min-width: 0; }
   .tr { display: flex; align-items: center; gap: 14px; }
   .play { width: 34px; height: 34px; display: grid; place-items: center; }
-  .play i { width: 34px; height: 34px; border-radius: 50%; background: #fff; display: grid; place-items: center; transition: opacity .12s, transform .12s; }
+  .play i { width: 34px; height: 34px; border-radius: 50%; background: #fff; display: grid; place-items: center; transition: opacity .12s, transform .26s var(--ease-spring); }
   .play i:hover { opacity: .88; }
-  .play:global(.pressing) i { animation: press .25s var(--ease); }
+  .play:global(.pressing) i { transform: scale(.86); transition-duration: .09s; transition-timing-function: var(--ease); }
   .seekrow { display: flex; align-items: center; gap: 8px; }
   .tm { flex: none; width: 38px; font-size: calc(11px * var(--k)); color: var(--faint); }
   .tm.r { text-align: right; }
@@ -333,12 +340,11 @@
   .nt { display: flex; flex-direction: column; justify-content: center; gap: 2px; min-width: 0; }
   .t { font-size: var(--md); font-weight: 500; min-width: 0; }
   .a { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: var(--sm); color: var(--dim); }
-  .artist:hover { color: var(--text); text-decoration: underline; cursor: pointer; }
   .pv { flex: none; font-size: var(--xs); color: var(--warn); }
   .pill { flex: none; display: flex; align-items: center; gap: 2px; height: 36px; padding: 0 4px; border-radius: 10px; background: rgba(255, 255, 255, .04); }
   .vgroup { display: flex; align-items: center; gap: 6px; padding: 0 4px; }
   .vfold { position: relative; }
-  .vpop { position: absolute; bottom: 29px; left: 1px; width: 28px; height: 108px; padding: 10px 0 18px; display: flex; justify-content: center; z-index: 30; animation: fade-in .12s ease-out; }
+  .vpop { position: absolute; bottom: 29px; left: 1px; width: 28px; height: 108px; padding: 10px 0 18px; display: flex; justify-content: center; z-index: 30; }
   .vpop::before { content: ""; position: absolute; inset: 0 0 4px; border-radius: 8px; background: rgba(26, 26, 26, .98); }
   .vpop :global(.thin) { position: relative; }
   .bursts { position: absolute; left: 0; right: 0; bottom: calc(100% + 4px); height: 0; pointer-events: none; overflow: visible; z-index: 25; }
@@ -356,7 +362,6 @@
     display: flex;
     flex-direction: column;
     gap: 2px;
-    animation: rise-in .14s var(--ease);
   }
   .bmi {
     display: flex;

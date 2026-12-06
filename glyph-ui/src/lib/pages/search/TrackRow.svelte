@@ -1,12 +1,13 @@
 <script lang="ts">
-  // widgets/track_row.rs track_row: quiet track row, gap 14, px 10, py 6,
+  // widgets/track_row.rs track_row: quiet track row, gap 14, py 6, pl 6, pr 10,
   // radius 8, hover card colour. Cover 44 radius 6 → [bars] [E] title md
   // (playing: pink + semibold) over "artist · album" sm dim → kind chip
   // "Song" (search only) → [DZ] source badges → play next / add to queue /
   // copy link (visible on hover) → heart (pink) → duration mono sm faint
   // (44 px). Search results decode in (ASCII, 0.9 s). The selected row
-  // (clicked last) has white 8 % + a 1 px white 16 % ring. Hidden explicit
+  // (clicked last) has a flat white 10 % fill (no outline). Hidden explicit
   // songs are dimmed and do not play.
+  import ArtistHoverLink from "../../components/ArtistHoverLink.svelte";
   import Icon from "../../components/Icon.svelte";
   import Cover from "../../components/Cover.svelte";
   import SongTitle from "../../components/SongTitle.svelte";
@@ -64,7 +65,7 @@
         <span class="kind-txt">{chip ?? t("search.kind.song")}</span>
         <span class="dot">·</span>
       {/if}
-      <button class="link trunc" onclick={stop(() => app.openArtistPage(tr.artist))} oncontextmenu={artistMenu}><Decode text={tr.artist} key={reveal} /></button>
+      <ArtistHoverLink name={tr.artist} track={tr} trunc delay={320} oncontextmenu={artistMenu}><Decode text={tr.artist} key={reveal} /></ArtistHoverLink>
       {#if tr.album && !app.compact}
         <span class="dot">·</span>
         <button class="link trunc al" onclick={stop(() => app.openAlbum(tr.album!, tr.artist, [], tr))}>{tr.album}</button>
@@ -93,10 +94,10 @@
 </div>
 
 <style>
-  .row { position: relative; display: flex; align-items: center; gap: 14px; padding: 6px 10px; border-radius: 8px; cursor: pointer; transition: background-color .24s ease-out; }
-  .row.lyrics { padding: 8px 10px; }
+  .row { position: relative; display: flex; align-items: center; gap: 14px; padding: 6px 10px 6px 6px; border-radius: 8px; cursor: pointer; transition: background-color .24s ease-out; }
+  .row.lyrics { padding: 8px 10px 8px 6px; }
   .row:hover, .row.menu { background: var(--card); transition-duration: .12s; }
-  .row.sel { background: rgba(255, 255, 255, .1); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .14); }
+  .row.sel { background: rgba(255, 255, 255, .1); }
   .row.off { opacity: .4; }
   .tx { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
   .tl { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: var(--md); color: var(--text); }

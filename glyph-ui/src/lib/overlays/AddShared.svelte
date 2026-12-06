@@ -18,6 +18,7 @@
   import Button from "../components/Button.svelte";
   import Skeleton from "../components/Skeleton.svelte";
   import ErrorCode from "../components/ErrorCode.svelte";
+  import { smoothSize } from "../motion";
   import { ERROR_CODES, extractErrorCode, stripErrorCode } from "../errors";
   import { app, type PickSongs } from "../state.svelte";
   import { t, tf } from "../i18n.svelte";
@@ -205,7 +206,7 @@
       </button>
     {/if}
     <button class="row" onclick={() => { if (!allLiked) likeSet = !like; }} disabled={allLiked}>
-      <span class="lk"><Icon name="heart-fill" size={compact ? 18 : 15} color="#fff" /></span>
+      <ListCover list={{ kind: "liked" }} size={compact ? 40 : 32} />
       <span class="tx">
         <span class="nm trunc">{t("library.liked")}</span>
         {#if allLiked}<span class="ct trunc">{t("share_in.already")}</span>{/if}
@@ -273,7 +274,7 @@
   <div class="layer" transition:fade|global={{ duration: 160 }}>
     <div class="tdim"></div>
     <div class="bd" onpointerdown={(e) => { if (e.target === e.currentTarget) { eatTap(); close(); } }} role="presentation">
-      <div class="panel" transition:scale|global={{ start: 0.97, duration: 180, easing: cubicOut }} role="dialog" tabindex="-1">
+      <div class="panel" use:smoothSize={{ axis: "y" }} transition:scale|global={{ start: 0.97, duration: 180, easing: cubicOut }} role="dialog" tabindex="-1">
         <div class="tt">{t("share_in.title")}</div>
         {#if hasHead}{@render head()}{/if}
         <div class="list scroll" use:fadeEdges={{ top: 10, bottom: 10, minOverflow: 8 }}>{@render rows()}</div>
@@ -308,8 +309,7 @@
   .tx { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
   .nm { font-size: calc(13.5px * var(--k)); font-weight: 500; color: rgba(255, 255, 255, .9); }
   .ct { font-size: calc(12px * var(--k)); color: rgba(255, 255, 255, .5); }
-  .lk, .nw { flex: none; width: 32px; height: 32px; border-radius: 4px; display: grid; place-items: center; }
-  .lk { background: var(--accent); }
+  .nw { flex: none; width: 32px; height: 32px; border-radius: 4px; display: grid; place-items: center; }
   .nw { background: rgba(255, 255, 255, .08); }
   .chk { flex: none; width: 20px; height: 20px; border-radius: 5px; background: rgba(255, 255, 255, .16); display: grid; place-items: center; transition: background-color .12s ease-out; }
   .chk.on { background: var(--accent); }
@@ -348,7 +348,7 @@
   .bs-list .row { min-height: 56px; padding: 7px 10px; gap: 14px; }
   .bs-list .nm { font-size: calc(15px * var(--k)); }
   .bs-list .ct { font-size: calc(12.5px * var(--k)); }
-  .bs-list .lk, .bs-list .nw { width: 40px; height: 40px; }
+  .bs-list .nw { width: 40px; height: 40px; }
   .foot { flex: none; padding: 10px 14px 4px; border-top: 1px solid rgba(255, 255, 255, .07); }
   .foot-row { display: flex; align-items: center; gap: 10px; }
   .act { flex: 1; height: 46px; border-radius: 12px; font-size: calc(15px * var(--k)); font-weight: 700; text-align: center; transition: transform .14s var(--ease), background-color .12s ease-out, opacity .14s ease-out; }

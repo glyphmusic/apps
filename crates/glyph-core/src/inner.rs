@@ -812,30 +812,44 @@ impl Inner {
             resp.current_id = Some(cur.id);
         }
 
-        // Fill/augment with local providers & native YouTube search when the server
-        // isn't used or returned few candidates.
+        // Fill/augment with local providers & native YouTube search in parallel
+        // when the server isn't used or returned few candidates.
         if resp.alternatives.len() < 6 {
             let mut seen: std::collections::HashSet<(ProviderId, String)> = resp
                 .alternatives
                 .iter()
                 .map(|a| (a.track.source, a.track.id.clone()))
                 .collect();
-            let local_alts = self.resolver.search_alternatives(track, query.as_deref()).await;
+            let yt_enabled = enabled.contains(&ProviderId::YouTube);
+            let q = query
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_string)
+                .unwrap_or_else(|| format!("{} {}", track.artist, track.title));
+            let (local_alts, yt_res) = tokio::join!(
+                self.resolver.search_alternatives(track, query.as_deref()),
+                async {
+                    if yt_enabled {
+                        tokio::time::timeout(
+                            std::time::Duration::from_millis(3500),
+                            ytnative::search(&self.http, &q, 10),
+                        )
+                        .await
+                        .ok()
+                        .and_then(Result::ok)
+                    } else {
+                        None
+                    }
+                }
+            );
             for alt in local_alts {
                 if seen.insert((alt.track.source, alt.track.id.clone())) {
                     resp.alternatives.push(alt);
                 }
             }
-            if enabled.contains(&ProviderId::YouTube) && resp.alternatives.len() < 8 {
-                let q = query
-                    .as_deref()
-                    .map(str::trim)
-                    .filter(|s| !s.is_empty())
-                    .map(str::to_string)
-                    .unwrap_or_else(|| format!("{} {}", track.artist, track.title));
-                if let Ok(Ok(yt_cands)) =
-                    tokio::time::timeout(std::time::Duration::from_secs(5), ytnative::search(&self.http, &q, 10)).await
-                {
+            if let Some(yt_cands) = yt_res {
+                if resp.alternatives.len() < 15 {
                     let cur_pair = resp.current_source.zip(resp.current_id.as_deref());
                     for c in yt_cands {
                         if !seen.insert((ProviderId::YouTube, c.track.id.clone())) {

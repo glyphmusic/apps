@@ -30,7 +30,7 @@
 
 <style>
   .col { display: flex; flex-direction: column; gap: 2px; }
-  .row { display: flex; align-items: center; gap: 12px; padding: 6px 8px; }
-  .row.art { gap: 14px; padding: 6px 10px; }
+  .row { display: flex; align-items: center; gap: 12px; padding: 6px 10px 6px 6px; }
+  .row.art { gap: 14px; padding: 6px 10px 6px 6px; }
   .bars { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
 </style>

@@ -1,0 +1,5 @@
+<!-- Glyph icon set, see docs/ICONS.md -->
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+  <path fill="currentColor" stroke="none" fill-rule="evenodd" d="M5.9 4h12.2a2.4 2.4 0 0 1 2.4 2.4v7.7a2.4 2.4 0 0 1-2.4 2.4H5.9a2.4 2.4 0 0 1-2.4-2.4V6.4A2.4 2.4 0 0 1 5.9 4Zm.8 2.6a.85.85 0 0 0-.85.85v1.9a.85.85 0 1 0 1.7 0v-1.05h1.5a.85.85 0 1 0 0-1.7Z"/>
+  <path d="M2 19.5h20"/>
+</svg>

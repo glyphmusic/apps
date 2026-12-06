@@ -21,8 +21,9 @@
   // `#main-scroll`.
   import { decoOf } from "../plugin-songs.svelte";
   import { tick } from "svelte";
-  import { fade } from "svelte/transition";
+  import { fade, fly, slide } from "svelte/transition";
   import { cubicOut } from "svelte/easing";
+  import ArtistHoverLink from "../components/ArtistHoverLink.svelte";
   import Icon from "../components/Icon.svelte";
   import VirtualRows from "../components/VirtualRows.svelte";
   import IconButton from "../components/IconButton.svelte";
@@ -221,6 +222,21 @@
     e.stopPropagation();
     app.openCtx({ x: e.clientX, y: e.clientY, track: tracks[0] ?? null, list: l });
   }
+  let lvEl: HTMLDivElement | undefined = $state();
+  function openListBgMenu(e: MouseEvent) {
+    if (!l || e.defaultPrevented) return;
+    const target = e.target as HTMLElement | null;
+    if (target?.closest("input, textarea, [contenteditable], button:not(.art), a, [role='button'], [role='menuitem'], [role='row'], [data-part='menu']")) return;
+    e.preventDefault();
+    e.stopPropagation();
+    app.openCtx({ x: e.clientX, y: e.clientY, track: tracks[0] ?? null, list: l });
+  }
+  $effect(() => {
+    const host = (lvEl?.closest(".page-scroll") as HTMLElement | null) ?? lvEl;
+    if (!host) return;
+    host.addEventListener("contextmenu", openListBgMenu);
+    return () => host.removeEventListener("contextmenu", openListBgMenu);
+  });
   const sortLabel = $derived.by(() => {
     switch (sort) {
       case "title": return t("sort.by_title");
@@ -360,20 +376,18 @@
 
   // ---- scroll to currently playing song in this list ----
   const playingRowIndex = $derived.by(() => {
-    const ck = app.currentKey;
-    if (!ck) return -1;
+    if (!app.player.current) return -1;
     if (recent) {
-      return recentRows.findIndex((r) => r.kind === "song" && trackKey(recentFiltered!.songs[r.at]) === ck);
+      return recentRows.findIndex((r) => r.kind === "song" && app.isCurrent(recentFiltered!.songs[r.at]));
     }
-    return filteredTracks.findIndex((e) => trackKey(e.track) === ck);
+    return filteredTracks.findIndex((e) => app.isCurrent(e.track));
   });
   const playingUnfilteredIndex = $derived.by(() => {
-    const ck = app.currentKey;
-    if (!ck) return -1;
+    if (!app.player.current) return -1;
     if (recent) {
-      return recent.rows.findIndex((r) => r.kind === "song" && trackKey(recent.songs[r.at]) === ck);
+      return recent.rows.findIndex((r) => r.kind === "song" && app.isCurrent(recent.songs[r.at]));
     }
-    return tracks.findIndex((tr) => trackKey(tr) === ck);
+    return tracks.findIndex((tr) => app.isCurrent(tr));
   });
   const hasPlayingInList = $derived(playingRowIndex >= 0 || playingUnfilteredIndex >= 0);
 
@@ -562,7 +576,9 @@
 {#snippet listBody()}
   {#if !recent && !empty && !filterEmpty}
     {#if pickMode && l && !albumLoading}
-      <ListPickBar list={l} tracks={visibleTracks} canRemove={canRemovePicked} />
+      <div transition:slide={{ duration: 180, easing: cubicOut }}>
+        <ListPickBar list={l} tracks={visibleTracks} canRemove={canRemovePicked} />
+      </div>
     {/if}
     <div class="colwrap" bind:this={colHeadEl}>
       {@render colHead(false)}
@@ -617,16 +633,16 @@
 {#if l?.kind === "artist_liked"}
   <LikedByArtist artist={l.artist} />
 {:else if l}
-  <div class="lv" class:narrow bind:clientWidth={lvW}>
+  <div class="lv" class:narrow bind:this={lvEl} bind:clientWidth={lvW}>
     {#if stuck}
-      <div class="pin-anchor">
+      <div class="pin-anchor" out:fly={{ y: -6, duration: 140, easing: cubicOut }}>
         <div class="pin-bar" style:background={pinBg}>
           <div class="pin-top">
             {#if has}<RoundPlay size={36} playing={here && app.playing} loading={here && app.loading} onclick={playAll} />{/if}
             <span class="pin-title trunc">{title}</span>
             <span class="flex1"></span>
             {#if q}
-              <button class="pin-chip" onclick={() => clearSearch(true)}>
+              <button class="pin-chip" transition:fade={{ duration: 140 }} onclick={() => clearSearch(true)}>
                 <span class="trunc">{filterQ}</span>
                 <Icon name="x" size={12} />
               </button>
@@ -634,7 +650,7 @@
             <IconButton name="ellipsis-vertical" size={16} box={34} label={t("ctx.more")} onpointerdown={more} />
           </div>
           {#if stuckCols}
-            <div class="pin-cols">{@render colHead(true)}</div>
+            <div class="pin-cols" transition:slide={{ duration: 140 }}>{@render colHead(true)}</div>
           {/if}
         </div>
       </div>
@@ -668,7 +684,7 @@
               <!-- A shared playlist before it is saved: who shared it, not an empty artist. -->
               {#if app.sharedPreview.author}<span>{tf("list.shared_by", { handle: app.sharedPreview.author })}</span><span class="sep">·</span>{/if}
             {:else if l.kind === "album" && !author}
-              <button class="link trunc" onclick={() => app.openArtistPage(l.artist)}>{l.artist}</button>
+              <ArtistHoverLink name={l.artist} track={l.cover ?? tracks[0] ?? null} trunc delay={160} />
               {#if !albumLoading}<span class="sep" in:fade={{ duration: fadeMs, easing: cubicOut }}>·</span>{/if}
             {:else if own?.shared_by}
               <span>{tf("list.shared_by", { handle: own.shared_by })}</span>
@@ -685,7 +701,7 @@
       <div class="acts" bind:this={actsEl}>
         <div class="acts-l">
           {#if has}
-            <span class="acts-play" in:fade={{ duration: fadeMs, easing: cubicOut }}>
+            <span class="acts-play" transition:fade={{ duration: fadeMs, easing: cubicOut }}>
               <RoundPlay size={48} playing={here && app.playing} loading={here && app.loading} onclick={playAll} />
               <IconButton name="shuffle" size={19} box={38} label={t("tip.shuffle")} color={app.player.shuffle ? "var(--accent)" : undefined} pressed={app.player.shuffle} onclick={() => toggleListShuffle(visibleTracks, title, here)} />
             </span>
@@ -785,8 +801,7 @@
   .desc { margin: 6px 0 0; font-size: var(--sm); line-height: 1.4; color: var(--dim); max-width: 640px; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow-wrap: anywhere; }
   .sub { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-height: 20px; font-size: var(--sm); color: var(--dim); min-width: 0; }
   .sep { color: var(--faint); }
-  .link { max-width: 100%; font-weight: 500; color: var(--text); }
-  .link:hover { text-decoration: underline; }
+  .sub :global(.artist-link) { font-weight: 500; color: var(--text); }
   .meta { font-size: var(--sm); color: var(--faint); }
 
   /* Unified options & filter/sort bar */

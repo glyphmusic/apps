@@ -2205,14 +2205,40 @@ impl Backend {
         self.profile_or_saved(&format!("pl:{}:{id}", handle.to_ascii_lowercase()), fresh)
     }
 
-    /// A website's small icon (WebP bytes), for link buttons on profiles.
+    /// A website's small icon (WebP bytes), cached locally on disk for a week
+    /// and refreshed from the server (`GET /v1/favicon?host=`) when missing or stale.
     pub async fn favicon(&self, host: &str) -> Result<Option<Vec<u8>>> {
-        let h = host.to_string();
-        self.profile_call(move |c, t| {
-            let h = h.clone();
-            async move { c.favicon(&t, &h).await }
-        })
-        .await
+        let Some(clean) = clean_favicon_host(host) else {
+            return Ok(None);
+        };
+        let stale = match read_cached_favicon(&clean) {
+            Some((bytes, true)) => return Ok(Some(bytes)),
+            Some((bytes, false)) => Some(bytes),
+            None => None,
+        };
+        let h = clean.clone();
+        let fetched = self
+            .profile_call(move |c, t| {
+                let h = h.clone();
+                async move { c.favicon(&t, &h).await }
+            })
+            .await;
+        match fetched {
+            Ok(Some(bytes)) => {
+                write_cached_favicon(&clean, &bytes);
+                Ok(Some(bytes))
+            }
+            Ok(None) => {
+                if stale.is_some() {
+                    remove_cached_favicon(&clean);
+                }
+                Ok(None)
+            }
+            Err(e) => match stale {
+                Some(bytes) => Ok(Some(bytes)),
+                None => Err(e),
+            },
+        }
     }
 
     /// A profile picture, banner or playlist cover as a local file (kept with
@@ -2233,6 +2259,61 @@ impl Backend {
         paths::write_atomic(&path, &bytes)?;
         Ok(path)
     }
+}
+
+const FAVICON_CACHE_TTL_S: u64 = 7 * 24 * 3600;
+
+fn clean_favicon_host(raw: &str) -> Option<String> {
+    let h = raw.trim().trim_end_matches('.').to_ascii_lowercase();
+    if h.is_empty() || h.len() > 253 || !h.contains('.') || h.contains("..") {
+        return None;
+    }
+    if !h.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'-') {
+        return None;
+    }
+    if h.starts_with('.') || h.starts_with('-') || h.ends_with('-') {
+        return None;
+    }
+    Some(h)
+}
+
+fn favicon_cache_path(clean_host: &str) -> PathBuf {
+    crate::storage::favicons_dir().join(format!("{clean_host}.webp"))
+}
+
+/// Returns `(bytes, is_fresh)` if a cached favicon exists on disk.
+fn read_cached_favicon(clean_host: &str) -> Option<(Vec<u8>, bool)> {
+    let path = favicon_cache_path(clean_host);
+    let meta = std::fs::metadata(&path).ok()?;
+    let bytes = std::fs::read(&path).ok()?;
+    if bytes.is_empty() {
+        return None;
+    }
+    let fresh = meta
+        .modified()
+        .ok()
+        .and_then(|t| t.elapsed().ok())
+        .is_some_and(|age| age.as_secs() < FAVICON_CACHE_TTL_S);
+    Some((bytes, fresh))
+}
+
+/// Reads any locally cached favicon bytes for `host` (used as offline/signed-out fallback).
+pub fn cached_favicon_bytes(host: &str) -> Option<Vec<u8>> {
+    let clean = clean_favicon_host(host)?;
+    read_cached_favicon(&clean).map(|(b, _)| b)
+}
+
+fn write_cached_favicon(clean_host: &str, bytes: &[u8]) {
+    if bytes.is_empty() {
+        return;
+    }
+    let dir = crate::storage::favicons_dir();
+    let _ = std::fs::create_dir_all(&dir);
+    let _ = paths::write_atomic(&favicon_cache_path(clean_host), bytes);
+}
+
+fn remove_cached_favicon(clean_host: &str) {
+    let _ = std::fs::remove_file(favicon_cache_path(clean_host));
 }
 
 #[cfg(test)]

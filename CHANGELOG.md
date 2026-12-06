@@ -1,6 +1,19 @@
 # Changelog
 
-## Unreleased
+## 0.16.2 - 2026-12-06
+
+### Added
+
+- **Most played and most saved on Glyph**: Home now has two community sections showing the most played and most saved songs across all Glyph listeners (both signed-in and anonymous listeners are counted with a hashed id).
+- **New look with Figtree and filled icons**: Glyph now uses Figtree and filled icons by default, with options in Settings > Appearance to switch the font and icon style anytime.
+- **Discord Jam join button**: optionally share a join button in your Discord status while hosting a Jam.
+
+### Changed
+
+- **Faster and cleaner "Good or not?" taste rating**: the Easy view on Your Taste now pre-warms upcoming songs (including the first card before it appears) so playback starts right away, skips unplayable songs automatically, and uses a compact two-column card layout with a seekable progress bar and keyboard shortcuts.
+- **Profile colour from banner or profile picture**: when no profile colour is picked, Glyph now automatically pulls one from your banner or profile picture. The colour picker in Settings > Account > Profile also offers direct options to pick the colour from your banner or profile picture.
+- **Smooth icon morph transitions**: when a button's icon changes state (such as play/pause, loading spinner to play/pause, repeat/repeat-1, mute/unmute, copy/check, or outline-to-fill toggles like like and queue), the old icon smoothly morphs into the new one instead of swapping in a single frame. Button press/pop feedback is also calmer, and floating toolbars/menus (like the Now Playing dock, mode switch, lyrics controls and popovers) smoothly animate their size when items appear or hide. Respects reduced motion and performance mode.
+- **Better "Not the right one?" version picker**: listen to other versions, scrub through them and switch immediately.
 
 ## 0.16.1 - 2026-12-05
 

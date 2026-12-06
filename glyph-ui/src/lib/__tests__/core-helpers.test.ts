@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { registerListNav, currentListNav, stepRowIndex } from "../state/list-nav.svelte";
 import { compact, fmtMs, fmtTime, fmtTotal, listMeta, uniqBy } from "../fmt";
-import { listId, primaryArtist, rating, sameList, splitArtists, trackKey, type Track } from "../api/types";
+import { listId, primaryArtist, rating, sameList, sameTrack, splitArtists, trackKey, type Track } from "../api/types";
 import { filterTrackByEnabled } from "../settings/sources";
 import { pruneTrackedKeys, sameTrackKeys } from "../state/cache";
 
@@ -47,6 +47,28 @@ describe("formatters, wire types, and cache helpers", () => {
     expect(primaryArtist("Daft Punk feat. Pharrell Williams")).toBe("Daft Punk");
     expect(sameList({ kind: "playlist", id: "pl-1" }, { kind: "playlist", id: "pl-1" })).toBe(true);
     expect(listId({ kind: "liked" })).toBe("liked");
+  });
+
+  it("distinguishes different editions of the same song in sameTrack", () => {
+    const fanmail: Track = {
+      id: "3135556", source: "deezer", title: "No Scrubs", artist: "TLC",
+      album: "Fanmail", duration_ms: 214_000, external_ids: { youtube: "FrLequ6dUdM" },
+    };
+    const hits: Track = {
+      id: "9876543", source: "deezer", title: "No Scrubs", artist: "TLC",
+      album: "Now & Forever - The Hits", duration_ms: 219_000, external_ids: { youtube: "FrLequ6dUdM" },
+    };
+    const fanmailSwappedYt: Track = { ...fanmail, external_ids: { youtube: "otherYtId" } };
+    const ytMatch: Track = { id: "FrLequ6dUdM", source: "youtube", title: "No Scrubs", artist: "TLC" };
+    const spFanmail: Track = { id: "sp-1", source: "spotify", title: "No Scrubs", artist: "TLC", album: "Fanmail", duration_ms: 214_500 };
+    const spHits: Track = { id: "sp-2", source: "spotify", title: "No Scrubs", artist: "TLC", album: "Now & Forever - The Hits", duration_ms: 219_000 };
+
+    expect(sameTrack(fanmail, fanmail)).toBe(true);
+    expect(sameTrack(fanmail, hits)).toBe(false);
+    expect(sameTrack(fanmail, fanmailSwappedYt)).toBe(true);
+    expect(sameTrack(fanmail, ytMatch)).toBe(true);
+    expect(sameTrack(fanmail, spFanmail)).toBe(true);
+    expect(sameTrack(fanmail, spHits)).toBe(false);
   });
 
   it("prunes oldest tracked cache keys beyond limit", () => {

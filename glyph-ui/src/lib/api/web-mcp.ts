@@ -614,6 +614,7 @@ export class WebMcpManager {
       },
       integrations: {
         discord_presence: c.integrations.discord_presence,
+        discord_jam_invite: c.integrations.discord_jam_invite,
         discord_client_id: c.integrations.discord_client_id,
       },
       providers: {
@@ -795,6 +796,7 @@ export class WebMcpManager {
     const intg = obj(args.integrations);
     if (intg) {
       if (intg.discord_presence !== undefined) { c.integrations.discord_presence = bool(intg.discord_presence, "integrations.discord_presence"); updated.push("integrations.discord_presence"); }
+      if (intg.discord_jam_invite !== undefined) { c.integrations.discord_jam_invite = bool(intg.discord_jam_invite, "integrations.discord_jam_invite"); updated.push("integrations.discord_jam_invite"); }
       if (intg.discord_client_id !== undefined) { c.integrations.discord_client_id = String(intg.discord_client_id).trim(); updated.push("integrations.discord_client_id"); }
     }
 

@@ -36,6 +36,8 @@ pub(crate) struct DTrack {
     explicit_lyrics: Option<bool>,
     #[serde(default, deserialize_with = "de_opt_f64")]
     explicit_content_lyrics: Option<f64>,
+    #[serde(default, deserialize_with = "de_opt_f64")]
+    rank: Option<f64>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -130,6 +132,7 @@ pub(crate) fn convert(t: DTrack) -> Option<Track> {
         external_ids: Default::default(),
         explicit: explicit_rating == Some(glyph_protocol::ExplicitRating::Explicit),
         explicit_rating,
+        popularity: t.rank.filter(|&r| r > 0.0).map(|r| (r.min(1_000_000.0) / 10_000.0).round() as u32),
     })
 }
 
@@ -186,6 +189,7 @@ impl Release {
             external_ids: Default::default(),
             explicit: false,
             explicit_rating: None,
+            popularity: None,
         }
     }
 }

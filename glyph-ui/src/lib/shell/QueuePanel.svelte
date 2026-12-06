@@ -7,6 +7,7 @@
   // Settings-styled queue side panel (320 px). Sections use clean uppercase
   // labels (no bracketed monospace headers) and surface cards; tracks show
   // explicit ratings via SongTitle, and the radio toggle matches Settings rows.
+  import { fade, scale, slide } from "svelte/transition";
   import Cover from "../components/Cover.svelte";
   import IconButton from "../components/IconButton.svelte";
   import ToggleButton from "../components/ToggleButton.svelte";
@@ -147,6 +148,26 @@
     if (!tracks.length) return;
     app.nameDialog = { tracks, rename: null, initial: app.queue.context ?? "" };
   }
+  function openQueueMenu(e: MouseEvent) {
+    if (e.defaultPrevented) return;
+    const target = e.target as HTMLElement | null;
+    if (target?.closest("input, textarea, [contenteditable], button, a, [role='button'], [role='menuitem'], [role='row'], [role='switch'], [data-part='menu']")) return;
+    e.preventDefault();
+    e.stopPropagation();
+    app.openCtx({
+      x: e.clientX,
+      y: e.clientY,
+      track: null,
+      queueMenu: {
+        canSave: Boolean(cur || n > 0),
+        canClear: n > 0,
+        radioOn: ui.radio,
+        onSave: saveQueueAsPlaylist,
+        onClear: () => app.queueClear(),
+        onToggleRadio: () => setRadio(!ui.radio),
+      },
+    });
+  }
   // The switch shows what Rust has (radio is on by default there).
   $effect(() => { backend().call<{ on: boolean } | undefined>("radio_state").then((r) => { if (r) ui.radio = r.on; }); });
   $effect(() => {
@@ -155,26 +176,31 @@
   });
 </script>
 
-<div class="qp" bind:this={panelEl}>
+<!-- svelte-ignore a11y_no_static_element_interactions -->
+<div class="qp" bind:this={panelEl} oncontextmenu={openQueueMenu}>
   <div class="head">
     <div class="ttl">{t("queue.title")}</div>
     {#if cur || n > 0}
-      <IconButton name="list-plus" size={15} label={t("queue.save_playlist")} onclick={saveQueueAsPlaylist} />
+      <span transition:scale={{ duration: 140, start: 0.8 }}><IconButton name="list-plus" size={15} label={t("queue.save_playlist")} onclick={saveQueueAsPlaylist} /></span>
     {/if}
     {#if n > 0}
-      <IconButton name="trash-2" size={15} label={t("queue.clear")} onclick={() => app.queueClear()} />
+      <span transition:scale={{ duration: 140, start: 0.8 }}><IconButton name="trash-2" size={15} label={t("queue.clear")} onclick={() => app.queueClear()} /></span>
     {/if}
     <ToggleButton name="shuffle" size={15} on={app.player.shuffle} accent="var(--accent)" onclick={() => app.toggleShuffle()} />
     <IconButton name="x" size={16} onclick={() => (app.showQueue = false)} />
   </div>
 
   {#if cur}
-    <div class="lbl">{t("queue.now")}</div>
-    <div class="card now" class:off={!app.isDownloaded(cur) && isUnavailable(cur)}>
-      <Cover track={cur} size={44} radius={6} />
-      <div class="nt">
-        <div class="n1"><SongTitle rating={rating(cur)}>{cur.title}</SongTitle></div>
-        <div class="n2 trunc">{cur.artist}</div>
+    <div transition:slide={{ duration: 160 }}>
+      <div class="lbl">{t("queue.now")}</div>
+      <!-- svelte-ignore a11y_no_static_element_interactions -->
+      <div class="card now" class:off={!app.isDownloaded(cur) && isUnavailable(cur)}
+        oncontextmenu={(e) => { e.preventDefault(); e.stopPropagation(); app.openCtx({ x: e.clientX, y: e.clientY, track: cur }); }}>
+        <Cover track={cur} size={44} radius={6} />
+        <div class="nt">
+          <div class="n1"><SongTitle rating={rating(cur)}>{cur.title}</SongTitle></div>
+          <div class="n2 trunc">{cur.artist}</div>
+        </div>
       </div>
     </div>
   {/if}
@@ -183,9 +209,9 @@
   <FadeScroll bind:el={scrollEl} pad="0 12px 12px">
     <div class="list" bind:this={listEl}>
       {#if offline}
-        <div class="card es"><EmptyState icon="refresh-cw" title={t("status.queue_offline")} /></div>
+        <div class="card es" transition:fade={{ duration: 160 }}><EmptyState icon="refresh-cw" title={t("status.queue_offline")} /></div>
       {:else if n === 0}
-        <div class="card es"><EmptyState title={t("queue.empty")} sub={ui.radio ? t("queue.radio_next") : ""} /></div>
+        <div class="card es" transition:fade={{ duration: 160 }}><EmptyState title={t("queue.empty")} sub={ui.radio ? t("queue.radio_next") : ""} /></div>
       {/if}
       {#each groups as g, gi (g.head)}
         <div class="sec"><span class="trunc">{g.head}</span></div>
@@ -196,7 +222,8 @@
             {#if drag && ggap > 0.5}<div class="gap" data-slot={en.gapKey} style:height="{ggap}px"></div>{/if}
             <div class="qitem" class:sep={ri > 0} data-qslot={en.gapKey} title={unavail ? t("tip.track_unavailable") : undefined}>
               <QueueRow track={en.tr} n={(en.i < manual ? en.i : en.i - manual) + 1} off={!app.allowed(en.tr) || unavail} queued={en.i < manual}
-                onclick={() => jump(base + en.i)} onremove={() => app.queueRemove(base + en.i)} ondown={(e) => down(e, en.i)} />
+                onclick={() => jump(base + en.i)} onremove={() => app.queueRemove(base + en.i)} ondown={(e) => down(e, en.i)}
+                oncontextmenu={(e) => { e.preventDefault(); e.stopPropagation(); app.openCtx({ x: e.clientX, y: e.clientY, track: en.tr, queueIndex: base + en.i }); }} />
             </div>
           {/each}
           {#if drag && gi === groups.length - 1}

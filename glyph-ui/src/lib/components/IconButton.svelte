@@ -1,7 +1,7 @@
 <script lang="ts">
   // widgets/buttons.rs icon_button: box = icon size + 14, radius 8, hover 6 %, active 10 %.
   import Icon from "./Icon.svelte";
-  import { holdMenu, tip } from "../ui.svelte";
+  import { holdMenu, press, tip } from "../ui.svelte";
   import { tipFor } from "../i18n.svelte";
   let {
     name, size = 16, color = "var(--dim)", label, box, onclick, oncontextmenu, onpointerdown, notip = false, class: cls = "", disabled = false, pressed, hold = false,
@@ -13,9 +13,10 @@
   } = $props();
   const b = $derived(box ?? size + 14);
   const text = $derived(label ?? tipFor(name));
+  const nudge = $derived(name === "skip-back" ? "nudge-l" : name === "skip-forward" ? "nudge-r" : "");
 </script>
 
-<button class="ib {cls}" style:width="{b}px" style:height="{b}px" style:color={color} use:tip={notip ? undefined : text} aria-label={text ?? name} aria-pressed={pressed} {onclick} {oncontextmenu} {onpointerdown} {disabled} use:holdMenu={hold ? oncontextmenu : undefined}>
+<button class="ib {nudge} {cls}" style:width="{b}px" style:height="{b}px" style:color={color} use:press use:tip={notip ? undefined : text} aria-label={text ?? name} aria-pressed={pressed} {onclick} {oncontextmenu} {onpointerdown} {disabled} use:holdMenu={hold ? oncontextmenu : undefined}>
   <Icon {name} {size} />
 </button>
 
@@ -24,5 +25,8 @@
   .ib:hover { background: var(--hover); }
   .ib:active { background: var(--active); }
   .ib:disabled { opacity: .4; pointer-events: none; }
-  .ib:global(.pressing) :global(.ic) { animation: press .25s var(--ease); }
+  .ib :global(.ic) { transition: transform .26s var(--ease-spring); }
+  .ib:global(.pressing) :global(.ic) { transform: scale(.86); transition-duration: .09s; transition-timing-function: var(--ease); }
+  .ib.nudge-l:global(.pressing) :global(.ic) { transform: translateX(-4.5px) scale(.9); transition-duration: .09s; transition-timing-function: var(--ease); }
+  .ib.nudge-r:global(.pressing) :global(.ic) { transform: translateX(4.5px) scale(.9); transition-duration: .09s; transition-timing-function: var(--ease); }
 </style>

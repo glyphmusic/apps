@@ -82,6 +82,15 @@ pub struct ServerArtistLink {
     pub url: String,
 }
 
+/// Community charts returned by `GET /v1/community/charts`.
+#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize, PartialEq)]
+pub struct CommunityCharts {
+    #[serde(default)]
+    pub most_liked: Vec<Track>,
+    #[serde(default)]
+    pub most_played: Vec<Track>,
+}
+
 /// One release in `ServerArtist::releases` (Deezer album id).
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq)]
 pub struct ServerRelease {
@@ -912,6 +921,67 @@ impl ServerClient {
             self.member_request(self.post("/v1/artist/follows"))
                 .await
                 .timeout(Duration::from_secs(8))
+                .json(&body)
+                .send()
+                .await?,
+        )
+        .await?;
+        Ok(())
+    }
+
+    /// `GET /v1/community/charts`: most liked and most listened-to songs across Glyph users.
+    pub async fn community_charts(&self, limit: usize) -> Result<CommunityCharts> {
+        let lim = limit.to_string();
+        let resp = self
+            .member_request(self.get("/v1/community/charts"))
+            .await
+            .query(&[("limit", lim.as_str())])
+            .timeout(Duration::from_secs(8))
+            .send()
+            .await?;
+        if resp.status() == reqwest::StatusCode::NOT_FOUND {
+            return Ok(CommunityCharts::default());
+        }
+        Ok(Self::check(resp).await?.json().await?)
+    }
+
+    /// `POST /v1/community/like`: record or remove a like for community charts.
+    pub async fn set_community_like(&self, track: &Track, on: bool) -> Result<()> {
+        let body = serde_json::json!({ "track": track, "on": on });
+        let _ = Self::check(
+            self.member_request(self.post("/v1/community/like"))
+                .await
+                .timeout(Duration::from_secs(6))
+                .json(&body)
+                .send()
+                .await?,
+        )
+        .await?;
+        Ok(())
+    }
+
+    /// `POST /v1/community/likes`: sync the listener's liked songs for community charts.
+    pub async fn sync_community_likes(&self, tracks: &[Track]) -> Result<()> {
+        let body = serde_json::json!({ "tracks": tracks });
+        let _ = Self::check(
+            self.member_request(self.post("/v1/community/likes"))
+                .await
+                .timeout(Duration::from_secs(10))
+                .json(&body)
+                .send()
+                .await?,
+        )
+        .await?;
+        Ok(())
+    }
+
+    /// `POST /v1/community/play`: record a listen for community charts.
+    pub async fn record_community_play(&self, track: &Track) -> Result<()> {
+        let body = serde_json::json!({ "track": track });
+        let _ = Self::check(
+            self.member_request(self.post("/v1/community/play"))
+                .await
+                .timeout(Duration::from_secs(6))
                 .json(&body)
                 .send()
                 .await?,

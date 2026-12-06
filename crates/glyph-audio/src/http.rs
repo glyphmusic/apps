@@ -2,7 +2,8 @@
 //! sequential (non-seekable) fallback for servers that ignore `Range`.
 
 use std::io::{self, Read, Seek, SeekFrom};
-use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 #[path = "range_cache.rs"]
@@ -30,11 +31,32 @@ fn spawn_bg(job: impl FnOnce() + Send + 'static) -> bool {
     tx.try_send(Box::new(job)).is_ok()
 }
 
+/// Separate low-priority pool for speculative `prewarm` downloads so they
+/// never queue ahead of active playback `HttpSource::prefetch` chunk refills.
+fn spawn_prewarm(job: impl FnOnce() + Send + 'static) -> bool {
+    static POOL: std::sync::OnceLock<flume::Sender<Box<dyn FnOnce() + Send>>> = std::sync::OnceLock::new();
+    let tx = POOL.get_or_init(|| {
+        let (tx, rx) = flume::bounded::<Box<dyn FnOnce() + Send>>(8);
+        for i in 0..2 {
+            let rx = rx.clone();
+            let _ = std::thread::Builder::new()
+                .name(format!("glyph-audio-warm-{i}"))
+                .spawn(move || {
+                    while let Ok(task) = rx.recv() {
+                        task();
+                    }
+                });
+        }
+        tx
+    });
+    tx.try_send(Box::new(job)).is_ok()
+}
+
 /// Start of a song loaded ahead of time: about 15 s at high quality, enough
 /// for it to start at once while the rest streams in.
 const PREWARM_BYTES: u64 = 512 * 1024;
 /// Songs whose start is loaded at the same time (the next few in the queue).
-const PREWARM_AT_ONCE: usize = 3;
+const PREWARM_AT_ONCE: usize = 2;
 
 /// Speculation is bounded independently of playback and never queues work.
 /// The same persistent range cache serves the subsequent foreground open.
@@ -54,7 +76,7 @@ pub fn prewarm(url: String) {
     if seen.len() >= 64 { seen.clear(); }
     seen.insert(url.clone(), Instant::now());
     drop(seen);
-    if !spawn_bg(move || {
+    if !spawn_prewarm(move || {
         struct Active;
         impl Drop for Active { fn drop(&mut self) { ACTIVE.fetch_sub(1, std::sync::atomic::Ordering::SeqCst); } }
         let _active = Active;
@@ -165,6 +187,15 @@ pub struct HttpSource {
     initial: Option<(reqwest::blocking::Response, u64)>,
     cache: Option<range_cache::Entry>,
     prefetch_enabled: bool,
+    cancel: Option<Arc<AtomicBool>>,
+}
+
+fn is_cancelled(cancel: Option<&Arc<AtomicBool>>) -> bool {
+    cancel.is_some_and(|c| c.load(Ordering::Relaxed))
+}
+
+fn cancelled_err() -> io::Error {
+    io::Error::new(io::ErrorKind::Interrupted, "cancelled")
 }
 
 fn io_err(e: impl std::fmt::Display) -> io::Error {
@@ -184,6 +215,13 @@ fn read_progress(reader: &mut impl Read, limit: u64, out: &mut Vec<u8>, transfer
 
 impl HttpSource {
     pub fn open(url: &str) -> io::Result<Self> {
+        Self::open_cancellable(url, None)
+    }
+
+    pub fn open_cancellable(url: &str, cancel: Option<Arc<AtomicBool>>) -> io::Result<Self> {
+        if is_cancelled(cancel.as_ref()) {
+            return Err(cancelled_err());
+        }
         let bearer = credential(url);
         let account = account_credential(url);
         let client = if bearer.is_some() || account.is_some() { reqwest::blocking::Client::builder().redirect(reqwest::redirect::Policy::none()).connect_timeout(Duration::from_secs(10)).build() } else { client() }.map_err(io_err)?;
@@ -191,13 +229,19 @@ impl HttpSource {
             if let Some(buf) = cache.read(0, FIRST_CHUNK) {
                 return Ok(Self { client, url: url.into(), pos: 0, buf, buf_start: 0,
                     mode: Mode::Ranged { total: cache.total }, bearer, account, ahead: None,
-                    initial: None, cache: Some(cache), prefetch_enabled: true });
+                    initial: None, cache: Some(cache), prefetch_enabled: true, cancel });
             }
         }
         let mut last = None;
         for attempt in 0..RETRIES {
+            if is_cancelled(cancel.as_ref()) {
+                return Err(cancelled_err());
+            }
             if attempt > 0 {
                 std::thread::sleep(Duration::from_millis(300 * attempt as u64));
+                if is_cancelled(cancel.as_ref()) {
+                    return Err(cancelled_err());
+                }
             }
             let request = client.get(url).headers(local_headers(url));
             let request = if let Some(value) = &account { request.header(reqwest::header::AUTHORIZATION, value.clone()) } else { request };
@@ -207,7 +251,7 @@ impl HttpSource {
                 .timeout(Duration::from_secs(20))
                 .send()
             {
-                Ok(resp) => return Self::from_first_response(client, url, resp, account),
+                Ok(resp) => return Self::from_first_response(client, url, resp, account, cancel),
                 Err(e) => last = Some(e),
             }
         }
@@ -219,6 +263,7 @@ impl HttpSource {
         url: &str,
         mut resp: reqwest::blocking::Response,
         account: Option<reqwest::header::HeaderValue>,
+        cancel: Option<Arc<AtomicBool>>,
     ) -> io::Result<Self> {
         let status = resp.status();
         #[cfg(test)]
@@ -245,6 +290,7 @@ impl HttpSource {
                 initial: Some((resp, end + 1)),
                 cache: range_cache::Entry::open(url, Some(total)),
                 prefetch_enabled: true,
+                cancel,
             })
         } else if status.is_success() {
             let total = resp.content_length();
@@ -258,7 +304,7 @@ impl HttpSource {
                 let cache = range_cache::Entry::open(url, Some(size));
                 if let Some(cache) = &cache { cache.write(0, &buf); }
                 return Ok(Self { client, bearer: credential(url), account, url: url.into(),
-                    pos: 0, buf, buf_start: 0, ahead: None, initial: None, cache, prefetch_enabled: true, mode: Mode::Ranged { total: size } });
+                    pos: 0, buf, buf_start: 0, ahead: None, initial: None, cache, prefetch_enabled: true, cancel, mode: Mode::Ranged { total: size } });
             }
             Ok(Self {
                 client,
@@ -273,6 +319,7 @@ impl HttpSource {
                 initial: None,
                 cache: total.and_then(|size| range_cache::Entry::open(url, Some(size))),
                 prefetch_enabled: true,
+                cancel,
             })
         } else {
             Err(io_err(format!("HTTP {status}")))
@@ -305,6 +352,7 @@ impl HttpSource {
             initial: None,
             cache: self.cache.clone(),
             prefetch_enabled: true,
+            cancel: self.cancel.clone(),
         };
         let (tx, rx) = flume::bounded(1);
         if spawn_bg(move || {
@@ -353,8 +401,14 @@ impl HttpSource {
         }
         let mut last = None;
         for (attempt, pause) in REFILL_BACKOFF_MS.iter().enumerate() {
+            if is_cancelled(self.cancel.as_ref()) {
+                return Err(cancelled_err());
+            }
             if attempt > 0 {
                 std::thread::sleep(Duration::from_millis(*pause));
+                if is_cancelled(self.cancel.as_ref()) {
+                    return Err(cancelled_err());
+                }
             }
             let transfer = glyph_protocol::network::Transfer::start();
             let request = self.client.get(&self.url).headers(local_headers(&self.url));
@@ -503,8 +557,12 @@ pub enum AudioSource {
 
 impl AudioSource {
     pub fn open(url: &str) -> io::Result<Self> {
+        Self::open_cancellable(url, None)
+    }
+
+    pub fn open_cancellable(url: &str, cancel: Option<Arc<AtomicBool>>) -> io::Result<Self> {
         if url.starts_with("http://") || url.starts_with("https://") {
-            HttpSource::open(url).map(Self::Http)
+            HttpSource::open_cancellable(url, cancel).map(Self::Http)
         } else {
             let path = url.strip_prefix("file://").unwrap_or(url);
             // `file:///C:/x` -> `/C:/x` -> `C:/x` on Windows

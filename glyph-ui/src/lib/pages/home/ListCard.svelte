@@ -6,7 +6,7 @@
   import type { ListKey } from "../../api/types";
 
   let { list }: { list: ListKey } = $props();
-  const title = $derived(app.listTitle(list));
+  const title = $derived(list.kind === "artist_liked" ? list.artist : app.listTitle(list));
   const tracks = $derived(app.listTracks(list));
   const sub = $derived.by(() => {
     switch (list.kind) {
@@ -18,7 +18,7 @@
       case "album":
         return list.artist ? `${t("list.kind.album")} · ${list.artist}` : t("list.kind.album");
       case "artist_liked":
-        return `${t("library.liked")} · ${list.artist}`;
+        return `${t("library.liked")} · ${tracks.length === 1 ? `1 ${t("search.kind.song")}` : tf("common.n_songs", { n: tracks.length })}`;
       default:
         return "";
     }
@@ -32,7 +32,7 @@
     }
   }
   function play() {
-    if (tracks.length) app.play(tracks, 0, title);
+    if (tracks.length) app.play(tracks, 0, app.listTitle(list), list);
     else if (list.kind === "album" && !list.artist.startsWith("@")) app.playAlbum(list.title, list.artist);
   }
   function menu(e: MouseEvent) {
@@ -55,6 +55,7 @@
   .card { flex: none; width: 192px; padding: 8px; border-radius: 10px; display: flex; flex-direction: column; gap: 4px; cursor: pointer; transition: background-color .24s ease-out; }
   .card:hover { background: rgba(255, 255, 255, .05); transition-duration: .12s; }
   .art { position: relative; width: 176px; height: 176px; }
+  .card:hover .art :global(.artist-badge) { opacity: 0; transform: scale(.85); }
   .t { padding-top: 4px; font-size: var(--md); font-weight: 500; }
   .a { font-size: var(--sm); color: var(--dim); }
 </style>

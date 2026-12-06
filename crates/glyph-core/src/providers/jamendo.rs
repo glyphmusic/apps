@@ -58,6 +58,7 @@ fn convert(t: &JTrack) -> Track {
         permalink: t.shareurl.clone(),
         external_ids: Default::default(),
         explicit: false, explicit_rating: None,
+        popularity: None,
     }
 }
 

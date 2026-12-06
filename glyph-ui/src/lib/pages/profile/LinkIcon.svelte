@@ -1,11 +1,33 @@
 <script lang="ts" module>
   import { backend } from "../../api/backend";
-  /** One request per site for the whole app run (null = the site has no icon). */
+  /** One request per site for the app run; transient errors are evicted so retries work. */
   const cache = new Map<string, Promise<string | null>>();
-  export function favicon(host: string): Promise<string | null> {
+  const resolved = new Map<string, string | null>();
+  const norm = (raw: string) => raw.trim().replace(/\.+$/, "").toLowerCase();
+
+  export function cachedFavicon(raw: string): string | null | undefined {
+    const host = norm(raw);
+    return host ? resolved.get(host) : null;
+  }
+
+  export function favicon(raw: string): Promise<string | null> {
+    const host = norm(raw);
+    if (!host) return Promise.resolve(null);
     let p = cache.get(host);
     if (!p) {
-      p = backend().call<string | null>("profile_favicon", { host }).then((u) => u ?? null, () => null);
+      p = backend()
+        .call<string | null>("profile_favicon", { host })
+        .then(
+          (u) => {
+            const val = u ?? null;
+            resolved.set(host, val);
+            return val;
+          },
+          () => {
+            cache.delete(host);
+            return null;
+          },
+        );
       cache.set(host, p);
     }
     return p;
@@ -13,8 +35,8 @@
 </script>
 
 <script lang="ts">
-  // A link's icon: the site's favicon (fetched by the server, see
-  // accounts/favicon.rs), or Glyph's own icon while it loads or when none.
+  // A link's icon: the site's favicon (fetched by the server and cached locally,
+  // see accounts/favicon.rs), or Glyph's own icon while it loads or when none.
   // `plate`: the owner turned on a light plate behind it (for dark logos).
   import Icon from "../../components/Icon.svelte";
   import { faviconHost, linkIcon } from "./links";
@@ -24,9 +46,17 @@
   let failed = $state(false);
   $effect(() => {
     const host = faviconHost(kind, value);
-    src = null;
     failed = false;
-    if (!host) return;
+    if (!host) {
+      src = null;
+      return;
+    }
+    const hit = cachedFavicon(host);
+    if (hit !== undefined) {
+      src = hit;
+      return;
+    }
+    src = null;
     let alive = true;
     favicon(host).then((u) => { if (alive) src = u; });
     return () => { alive = false; };

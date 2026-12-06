@@ -13,7 +13,7 @@
   // photo, a ready link (Jam invite) its icon, title and code.
   // Copying says so on its own button only ("Copied" with a check; Android
   // shows its own copy note too): no toast on top.
-  import { fade } from "svelte/transition";
+  import { fade, scale, slide } from "svelte/transition";
   import Cover from "../components/Cover.svelte";
   import Logo from "../brand/Logo.svelte";
   import ListCover from "../components/ListCover.svelte";
@@ -173,13 +173,13 @@
     <div class="dots">
       {#each swatches as c (c)}
         <button class="dot" class:on={c === bg} style:background={c} onclick={() => (picked = c)} aria-label={t("share.colour")}>
-          {#if c === bg}<span class="chk"><Icon name="check" size={16} /></span>{/if}
+          {#if c === bg}<span class="chk" transition:scale={{ duration: 180, start: 0.5 }}><Icon name="check" size={16} /></span>{/if}
         </button>
       {/each}
     </div>
 
     {#if failed}
-      <div class="fail"><span>{t("share.failed")}</span><button class="again" onclick={retry}>{t("common.retry")}</button></div>
+      <div class="fail" transition:slide={{ duration: 160 }}><span>{t("share.failed")}</span><button class="again" onclick={retry}>{t("common.retry")}</button></div>
     {/if}
 
     <div class="targets scroll">
@@ -225,7 +225,7 @@
   .dots::-webkit-scrollbar { display: none; }
   .dot { flex: none; width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; transition: transform .14s var(--ease); }
   .dot:active { transform: scale(.9); }
-  .chk { display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: #fff; color: #000; animation: pop .26s var(--ease); }
+  .chk { display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: #fff; color: #000; }
   .fail { flex: none; height: 32px; margin-top: 8px; display: flex; align-items: center; gap: 10px; font-size: calc(12.5px * var(--k)); color: var(--dim); }
   .again { height: 28px; padding: 0 12px; border-radius: 8px; background: rgba(255, 255, 255, .1); font-size: calc(12.5px * var(--k)); font-weight: 600; color: #fff; }
 

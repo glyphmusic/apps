@@ -6,7 +6,7 @@
   // listening time & activity (falling back to recent items when stats empty).
   // The listening time itself is not shown. Artist cards are round on the
   // left, like their picture.
-  import Icon from "../../components/Icon.svelte";
+  import ArtistHoverLink from "../../components/ArtistHoverLink.svelte";
   import ListCover from "../../components/ListCover.svelte";
   import Cover from "../../components/Cover.svelte";
   import SongTitle from "../../components/SongTitle.svelte";
@@ -161,7 +161,7 @@
     {#each cards as c (c.key)}
       {#if c.kind === "liked"}
         <div class="c" onclick={() => open({ kind: "liked" })} oncontextmenu={listMenu({ kind: "liked" })} onkeydown={(e) => e.key === "Enter" && open({ kind: "liked" })} role="button" tabindex="-1">
-          <div class="liked"><Icon name="heart" size={20} color="var(--text)" /></div>
+          <ListCover list={{ kind: "liked" }} size={56} />
           <div class="tx">
             <div class="tl trunc">{t("library.liked")}</div>
             <div class="sub trunc">{tf("common.n_songs", { n: app.library.liked.length })}</div>
@@ -200,7 +200,7 @@
           <div class="tx">
             <div class="tl"><SongTitle rating={rating(c.track)}>{c.track.title}</SongTitle></div>
             <div class="sub">
-              <button class="link trunc" onclick={(e) => { e.stopPropagation(); app.openArtistPage(c.track.artist); }} oncontextmenu={artistMenu(c.track.artist)}>{c.track.artist}</button>
+              <ArtistHoverLink name={c.track.artist} track={c.track} trunc delay={300} oncontextmenu={artistMenu(c.track.artist)} />
             </div>
           </div>
         </div>
@@ -216,11 +216,8 @@
   .c::before { content: ""; position: absolute; inset: 0; background: rgba(255, 255, 255, .04); opacity: 0; transition: opacity .24s ease-out; pointer-events: none; }
   .c:hover::before { opacity: 1; transition-duration: .12s; }
   .c.off { opacity: .4; }
-  .liked { flex: none; width: 56px; height: 56px; display: grid; place-items: center; background: var(--active); }
   .c.artist { border-radius: 28px 8px 8px 28px; }
   .tx { position: relative; min-width: 0; display: flex; flex-direction: column; gap: 2px; padding-right: 10px; }
   .tl { font-size: var(--md); font-weight: 500; min-width: 0; }
   .sub { display: flex; min-width: 0; font-size: var(--sm); color: var(--dim); }
-  .link { min-width: 0; max-width: 100%; }
-  .link:hover { color: var(--text); text-decoration: underline; }
 </style>

@@ -6,6 +6,7 @@
   // own settings page. A plugin's detail view replaces either. Plugins are
   // other people's work: the own-risk note shows on the catalog and detail.
   import { onMount } from "svelte";
+  import { fade, slide } from "svelte/transition";
   import { app } from "../state.svelte";
   import { backend } from "../api/backend";
   import { t, tf } from "../i18n.svelte";
@@ -132,7 +133,7 @@
 <svelte:window ondragenter={dragEnter} ondragover={dragOver} ondragleave={dragLeave} ondrop={dropFile} />
 
 {#if dropping}
-  <div class="dropzone" aria-hidden="true">
+  <div class="dropzone" aria-hidden="true" transition:fade={{ duration: 140 }}>
     <Icon name="download" size={22} color="rgba(255,255,255,.8)" />
     <span class="dt">{t("plugins.zip.drop")}</span>
     <span class="dd">{t("plugins.zip.drop.desc")}</span>
@@ -231,7 +232,7 @@
       <IconButton name="refresh-cw" size={14} color="rgba(255,255,255,.55)" label={`${t("plugins.refresh")} · ${catalogStatus}`} onclick={() => refreshCatalog(true)} />
     </div>
     {#if pl.error || pl.catalog?.partial}
-      <div class="cat-msg">{catalogStatus}</div>
+      <div class="cat-msg" transition:slide={{ duration: 160 }}>{catalogStatus}</div>
     {/if}
     {#if !pl.catalog}
       <div class="sk">{#each [0, 1, 2, 3] as i}<div class="skr"><Skeleton w={44} h={44} radius={6} id={`pl-c${i}`} /><div class="skt"><Skeleton w="45%" h={12} radius={4} id={`pl-t${i}`} /><Skeleton w="25%" h={10} radius={4} id={`pl-a${i}`} /></div></div>{/each}</div>
@@ -267,35 +268,39 @@
             <Tog on={app.config.plugins.auto_update} onchange={(v) => app.setConfig((c) => { c.plugins.auto_update = v; })} label={t("plugins.auto_update")} />
           </Row>
           {#if updates.length > 1}
-            <Row label={tf("plugins.updates", { n: updates.length })}>
-              <Button onclick={() => updates.forEach((l) => installPlugin(l))}>{t("plugins.update_all")}</Button>
-            </Row>
+            <div transition:slide={{ duration: 180 }}>
+              <Row label={tf("plugins.updates", { n: updates.length })}>
+                <Button onclick={() => updates.forEach((l) => installPlugin(l))}>{t("plugins.update_all")}</Button>
+              </Row>
+            </div>
           {/if}
           {#each pl.installed as p (p.id)}
             {@render prow(p, installedStatus(p), true)}
           {/each}
         </Rows>
         {#if pl.unfit.length}
-          <SectionLabel text={t("plugins.paused")} />
-          <div class="paused-desc">{t("plugins.paused.desc")}</div>
-          <Rows>
-            {#each pl.unfit as p (p.id)}
-              <!-- Greyed out at a glance; the Glyph version it needs in red. -->
-              <div class="srow pr paused">
-                <button class="open" onclick={() => showPlugin(p.id)}>
-                  <span class="pv"><PluginPreview theme={p.theme} size={28} icon={p.icon ?? p.look?.preview?.app_icon} /></span>
-                  <span class="px"><span class="pn">{p.name}</span><span class="ps"><span class="why">{pausedWhy(p)}</span> · {metaLine(p, !p.checked && !p.local)}</span></span>
-                </button>
-                <div class="pc">
-                  {#if pl.busy[p.id]}<Spin />
-                  {:else}
-                    {#if p.update && !isHeld(p.id)}<Button kind="primary" onclick={() => installPlugin(p.update!)}>{tf("plugins.update_to", { v: p.update.version })}</Button>{/if}
-                    <IconButton name="trash-2" size={15} color={ICON} label={t("plugins.remove")} onclick={() => uninstallPlugin(p.id)} />
-                  {/if}
+          <div transition:slide={{ duration: 180 }}>
+            <SectionLabel text={t("plugins.paused")} />
+            <div class="paused-desc">{t("plugins.paused.desc")}</div>
+            <Rows>
+              {#each pl.unfit as p (p.id)}
+                <!-- Greyed out at a glance; the Glyph version it needs in red. -->
+                <div class="srow pr paused">
+                  <button class="open" onclick={() => showPlugin(p.id)}>
+                    <span class="pv"><PluginPreview theme={p.theme} size={28} icon={p.icon ?? p.look?.preview?.app_icon} /></span>
+                    <span class="px"><span class="pn">{p.name}</span><span class="ps"><span class="why">{pausedWhy(p)}</span> · {metaLine(p, !p.checked && !p.local)}</span></span>
+                  </button>
+                  <div class="pc">
+                    {#if pl.busy[p.id]}<Spin />
+                    {:else}
+                      {#if p.update && !isHeld(p.id)}<Button kind="primary" onclick={() => installPlugin(p.update!)}>{tf("plugins.update_to", { v: p.update.version })}</Button>{/if}
+                      <IconButton name="trash-2" size={15} color={ICON} label={t("plugins.remove")} onclick={() => uninstallPlugin(p.id)} />
+                    {/if}
+                  </div>
                 </div>
-              </div>
-            {/each}
-          </Rows>
+              {/each}
+            </Rows>
+          </div>
         {/if}
       {/if}
       {@render guide(true)}

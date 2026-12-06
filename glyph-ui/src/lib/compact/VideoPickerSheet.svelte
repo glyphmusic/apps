@@ -1,6 +1,6 @@
 <script lang="ts">
   // Mobile bottom sheet for searching and switching music videos for the playing song.
-  import { fade } from "svelte/transition";
+  import { fade, scale } from "svelte/transition";
   import Icon from "../components/Icon.svelte";
   import IconButton from "../components/IconButton.svelte";
   import Skeleton from "../components/Skeleton.svelte";
@@ -68,7 +68,7 @@
     <div class="head">
       <span class="ht">{t("video.results_title")}</span>
       {#if !videoState.loading && list.length > 0}
-        <span class="cnt mono">{list.length}</span>
+        <span class="cnt mono" transition:scale={{ duration: 140, start: 0.8 }}>{list.length}</span>
       {/if}
       <IconButton name="x" size={18} box={34} notip onclick={close} />
     </div>
@@ -83,7 +83,7 @@
       aria-label={t("video.search_placeholder")}
     />
     {#if videoState.query}
-      <button type="button" class="clr" aria-label="Clear" onclick={clearSearch}>
+      <button type="button" class="clr" transition:scale={{ duration: 120, start: 0.7 }} aria-label="Clear" onclick={clearSearch}>
         <Icon name="x" size={14} />
       </button>
     {/if}
@@ -205,7 +205,7 @@
     flex: none;
     margin: 4px 16px 10px;
     height: 38px;
-    padding: 0 10px 0 12px;
+    padding: 0 6px 0 12px;
     border-radius: 10px;
     background: #1c1c21;
     display: flex;

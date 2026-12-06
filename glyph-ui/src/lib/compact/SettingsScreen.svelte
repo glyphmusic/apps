@@ -4,7 +4,7 @@
   // sub line). A page opens full screen with its sub-pages as chips on top
   // (icon + name, like the library filters; the row scrolls sideways).
   // The page bodies come from the desktop settings (lib/settings/pages.ts).
-  import { fly } from "svelte/transition";
+  import { fade, fly } from "svelte/transition";
   import { cubicOut } from "svelte/easing";
   import Icon from "../components/Icon.svelte";
   import { app, type SettingsPage } from "../state.svelte";
@@ -108,10 +108,10 @@
     {#if !phone.settingsInPage}
       <!-- svelte-ignore a11y_click_events_have_key_events -->
       <!-- svelte-ignore a11y_no_static_element_interactions -->
-      <div class="sbar" class:open={searching} onclick={() => { if (!searching) openSearch(); }}>
+      <div class="sbar" class:open={searching} transition:fade={{ duration: 150 }} onclick={() => { if (!searching) openSearch(); }}>
         <span class="si"><Icon name="search" size={20} color={searching ? "rgba(255,255,255,.55)" : "#fff"} /></span>
         <input bind:this={searchEl} bind:value={phone.settingsQuery} tabindex={searching ? 0 : -1} placeholder={t("settings.search")} spellcheck="false" autocomplete="off" aria-label={t("settings.search")} enterkeyhint="search" onkeydown={(e) => { if (e.key === "Enter") searchEl?.blur(); }} />
-        {#if searching}<button class="sx" onclick={(e) => { e.stopPropagation(); closeSearch(); }} aria-label={t("share_in.close")}><Icon name="x" size={18} color="rgba(255,255,255,.7)" /></button>{/if}
+        {#if searching}<button class="sx" transition:fade={{ duration: 140 }} onclick={(e) => { e.stopPropagation(); closeSearch(); }} aria-label={t("share_in.close")}><Icon name="x" size={18} color="rgba(255,255,255,.7)" /></button>{/if}
       </div>
     {/if}
   </div>

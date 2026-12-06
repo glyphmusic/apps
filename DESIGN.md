@@ -13,7 +13,9 @@ moves in a single frame.
   something is dragged over them, and items glide to their new place when the
   order changes.
 - **Every press answers.** Buttons give feedback on click: transport
-  controls shrink a little and spring back, toggles pop and fill.
+  controls shrink a little and spring back, toggles pop and fill, and icons
+  that change state (`Icon.svelte`) morph smoothly from the old glyph into the
+  new one.
 - **Text arrives.** Titles and labels decode in from ASCII noise; covers
   rise out of an ASCII shimmer while they load.
 - **Short and eased.** 150 to 350 ms, ease-out. Motion supports the action,
@@ -54,6 +56,11 @@ and register any running animation in the app's frame loop
 - One accent colour, the pink. Text stays readable on the glow.
 - Toggleable things show their state in the icon itself: filled when on.
 - Centre things properly; keep spacing tight and consistent.
+- **Even edge insets for nested controls.** When a button, clear `x`, badge or
+  keycap sits at the edge of an input, chip or bar, its right/left edge inset
+  must equal its top/bottom inset (`(innerHeight - controlHeight) / 2`), never
+  wider on one side than the other (e.g. a 22 px clear button inside a 32 px
+  field gets 5 px right padding, or 4 px when the field has a 1 px border).
 - Settings are split into categories (modal with a left nav), never one long
   page.
 

@@ -32,12 +32,11 @@
   .tabs { display: flex; align-items: center; height: 46px; }
   .tab { flex: 1; height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; color: rgba(242, 242, 242, .56); font-size: calc(10px * var(--k)); line-height: 1.1; transition: color .14s var(--ease), transform .16s var(--ease); }
   .tab.on { color: rgba(242, 242, 242, 1); font-weight: 500; }
-  .tab:active { transform: scale(.92); }
-  .tab .ic { display: grid; place-items: center; }
-  .tab:global(.pressing) .ic { animation: tab-bounce .3s cubic-bezier(.34, 1.56, .64, 1); }
+  .tab:active { transform: scale(.94); }
+  .tab .ic { display: grid; place-items: center; transition: transform .26s var(--ease-spring); }
+  .tab:global(.pressing) .ic { transform: scale(.84); transition-duration: .09s; transition-timing-function: var(--ease); }
   .tabs.vertical { flex-direction: column; align-items: stretch; height: auto; gap: 2px; }
   .vertical .tab { flex: none; height: 52px; flex-direction: row; justify-content: flex-start; gap: 16px; padding: 0 14px; border-radius: 10px; font-size: calc(16px * var(--k)); font-weight: 500; }
   .vertical .tab:active { transform: scale(.97); background: rgba(255, 255, 255, .06); }
   .vertical .tab.on { font-weight: 600; }
-  @keyframes tab-bounce { 0% { transform: scale(.82); } 50% { transform: scale(1.16); } 100% { transform: scale(1); } }
 </style>

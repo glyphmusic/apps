@@ -236,7 +236,7 @@
     style:width="{spot.width}px"
     style:height="{spot.height}px"
     style:border-radius="{spot.radius}px"
-    transition:fade={{ duration: 150 }}
+    transition:fade|global={{ duration: 150 }}
   ></div>
   <div
     class="gd ink-light"
@@ -247,7 +247,7 @@
     aria-live="polite"
     style:left="{pos.left}px"
     style:top="{pos.top}px"
-    transition:fade={{ duration: 150 }}
+    transition:fade|global={{ duration: 150 }}
   >
     <svg
       class="arrow"
@@ -290,7 +290,7 @@
       {/if}
       <div class="acts">
         {#if hasPrev}
-          <button type="button" class="back" onclick={prev}>{t("nav.back")}</button>
+          <button type="button" class="back" transition:fade={{ duration: 140 }} onclick={prev}>{t("nav.back")}</button>
         {/if}
         <button type="button" class="ok" onclick={next}>
           {t(isLast ? "np.guide.done" : "np.guide.next")}

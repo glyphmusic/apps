@@ -604,6 +604,7 @@ pub async fn dispatch(core: &Arc<Core>, cmd: &str, args: Value) -> Result<Value,
             system::prefetch_hover(core, req(&args, "track")?);
             Ok(Value::Null)
         }
+        "warm_track" => Ok(Value::Bool(system::warm_track(core, req(&args, "track")?).await)),
         "update_state" => Ok(system::update_state()),
         "app_outdated" => Ok(system::app_outdated()),
         "update_check" => res(system::update_check(core, opt(&args, "manual")?).await),
@@ -662,6 +663,10 @@ pub async fn dispatch(core: &Arc<Core>, cmd: &str, args: Value) -> Result<Value,
         }
         "wrong_song_preview_stop" => {
             wrong_song::preview_stop(core);
+            Ok(Value::Null)
+        }
+        "wrong_song_preview_seek" => {
+            wrong_song::preview_seek(core, req(&args, "position")?);
             Ok(Value::Null)
         }
         "wrong_song_select" => res(

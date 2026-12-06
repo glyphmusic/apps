@@ -152,6 +152,7 @@ pub fn read_track(path: &Path) -> Result<(Track, Option<Vec<u8>>)> {
         permalink: None,
         external_ids: Default::default(),
         explicit: false, explicit_rating: None,
+        popularity: None,
     };
     track.id = format!("local:{}", paths::hash_hex(&track_key(&track)));
     Ok((track, tags.cover))

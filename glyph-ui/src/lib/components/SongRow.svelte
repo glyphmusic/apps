@@ -55,6 +55,7 @@
   // → title / artist (download badge) → album 200 (only when the row is at
   // least 700 px wide) → heart (on hover unless liked) → duration 40 → ⋮.
   // Click plays the list from this row; right click / ⋮ opens the menu.
+  import ArtistHoverLink from "./ArtistHoverLink.svelte";
   import Icon from "./Icon.svelte";
   import Cover from "./Cover.svelte";
   import SongTitle from "./SongTitle.svelte";
@@ -170,7 +171,7 @@
       {:else if dl === "done"}
         <span class="dl" use:tip={dlTip}><DownloadBadge state="done" size={14} /></span>
       {/if}
-      {#if deco?.subtitle}<span class="trunc">{deco.subtitle}</span>{:else}<button class="link trunc" onclick={(e) => { e.stopPropagation(); app.openArtistPage(tr.artist); }}>{tr.artist}</button>{/if}
+      {#if deco?.subtitle}<span class="trunc">{deco.subtitle}</span>{:else}<ArtistHoverLink name={tr.artist} track={tr} trunc delay={320} preview={!lifted} />{/if}
     </span>
   </span>
   {#if album}
@@ -187,7 +188,7 @@
   .row:not(.lifted):hover, .row.menu { background: rgba(255, 255, 255, .05); transition-duration: .12s; }
   .row:not(:hover) { transition-duration: .24s; }
   .row.lifted { background: hsl(0 0% 18%); cursor: grabbing; }
-  .row.sel { background: rgba(255, 255, 255, .1); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .14); }
+  .row.sel { background: rgba(255, 255, 255, .1); }
   .row.off { opacity: .4; }
   .row.gone { display: none; }
   /* A plugin's row HTML takes its room from the title, not the album column. */

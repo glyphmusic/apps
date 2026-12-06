@@ -2653,6 +2653,7 @@ fn settings_snapshot_from(cfg: &glyph_core::config::Config, installed_themes: &[
             "integrations".to_string(),
             json!({
                 "discord_presence": cfg.integrations.discord_presence,
+                "discord_jam_invite": cfg.integrations.discord_jam_invite,
                 "discord_client_id": cfg.integrations.discord_client_id,
             }),
         ),
@@ -3064,6 +3065,10 @@ fn apply_settings_patch_with(cfg: &mut glyph_core::config::Config, installed_the
         if let Some(v) = intg.get("discord_presence") {
             cfg.integrations.discord_presence = parse_bool(v, "integrations.discord_presence")?;
             updated.push("integrations.discord_presence".into());
+        }
+        if let Some(v) = intg.get("discord_jam_invite") {
+            cfg.integrations.discord_jam_invite = parse_bool(v, "integrations.discord_jam_invite")?;
+            updated.push("integrations.discord_jam_invite".into());
         }
         if let Some(v) = intg.get("discord_client_id") {
             cfg.integrations.discord_client_id = v.as_str().ok_or("integrations.discord_client_id must be a string")?.trim().to_string();

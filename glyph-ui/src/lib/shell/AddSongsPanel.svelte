@@ -10,7 +10,7 @@
   // after typing, up to 50 songs. Suggestions: songs similar to the
   // playlist's own (backend `add_suggestions`), liked songs / Home feeds
   // when the playlist is empty.
-  import { fade } from "svelte/transition";
+  import { fade, slide } from "svelte/transition";
   import Icon from "../components/Icon.svelte";
   import IconButton from "../components/IconButton.svelte";
   import ToggleButton from "../components/ToggleButton.svelte";
@@ -132,10 +132,10 @@
     <IconButton name="x" size={16} onclick={() => (app.addSongs = null)} />
   </div>
   {#if !q}
-    <div class="tabs"><Segmented fill value={tab} options={tabOptions} onpick={setTab} /></div>
+    <div class="tabs" transition:slide={{ duration: 160 }}><Segmented fill value={tab} options={tabOptions} onpick={setTab} /></div>
   {/if}
   {#if tab !== 3}
-    <label class="search">
+    <label class="search" transition:slide={{ duration: 160 }}>
       <Icon name="search" size={14} color="var(--dim)" />
       <input bind:value={query} oninput={onInput} placeholder={t("add.search")} spellcheck="false" />
     </label>

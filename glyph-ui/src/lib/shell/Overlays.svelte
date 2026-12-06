@@ -20,6 +20,7 @@
   import InstallSheet from "../overlays/InstallSheet.svelte";
   import FeedbackModal from "../overlays/FeedbackModal.svelte";
   import TastePickerModal from "../overlays/TastePickerModal.svelte";
+  import UiRefreshModal from "../overlays/UiRefreshModal.svelte";
   import CropDialog from "../pages/profile/CropDialog.svelte";
 </script>
 
@@ -31,6 +32,7 @@
 {#if app.wrongSong}<WrongSongModal />{/if}
 {#if app.feedbackOpen}<FeedbackModal />{/if}
 {#if app.tastePickerOpen}<TastePickerModal />{/if}
+{#if app.uiRefreshOpen}<UiRefreshModal />{/if}
 {#if app.nameDialog}<NameDialog />{/if}
 {#if app.confirm}<ConfirmDialog />{/if}
 {#if app.jamOpen}<Jam />{/if}

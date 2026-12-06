@@ -18,6 +18,7 @@
   import { backend } from "../api/backend";
   import { app } from "../state.svelte";
   import { t } from "../i18n.svelte";
+  import { smoothSize } from "../motion";
   import { decode, fx, revealK, revealRestart } from "../ui.svelte";
   import Icon from "../components/Icon.svelte";
   import Button from "../components/Button.svelte";
@@ -230,7 +231,7 @@
     </div>
   {:else}
     <ModalLayer dim={0.45} blur={16} {vis} z={85} onbackdrop={() => {}}>
-      <div class="card" style:width="{cardW}px" style:padding="{pad}px" style:opacity={vis} style:transform="translateY({16 * (1 - vis)}px)" role="dialog">{@render content()}</div>
+      <div class="card" use:smoothSize={{ axis: "y" }} style:width="{cardW}px" style:padding="{pad}px" style:opacity={vis} style:transform="translateY({16 * (1 - vis)}px)" role="dialog">{@render content()}</div>
     </ModalLayer>
   {/if}
 {/if}

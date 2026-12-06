@@ -11,6 +11,9 @@
   // (ring / pink check), zen. Lyrics only: a centred column (max 820, the
   // player bar does transport). Zen: only cover + meta, exit button top
   // right. Nothing playing: empty state.
+  import { fly } from "svelte/transition";
+  import { cubicOut } from "svelte/easing";
+  import ArtistHoverLink from "../components/ArtistHoverLink.svelte";
   import Icon from "../components/Icon.svelte";
   import IconButton from "../components/IconButton.svelte";
   import ToggleButton from "../components/ToggleButton.svelte";
@@ -50,6 +53,22 @@
   function menu(m: ControlMenu) {
     return (e: MouseEvent) => { e.preventDefault(); e.stopPropagation(); app.closeMenus(); app.controlMenu = { menu: m, x: e.clientX, y: e.clientY }; };
   }
+  function trackMenu(e: MouseEvent) {
+    if (!cur) return;
+    e.preventDefault();
+    e.stopPropagation();
+    moreOpen = false;
+    app.openCtx({ x: e.clientX, y: e.clientY, track: cur });
+  }
+  function npMenu(e: MouseEvent) {
+    if (e.defaultPrevented) return;
+    const target = e.target as HTMLElement | null;
+    if (target?.closest("input, textarea, [contenteditable], button, a, [role='menuitem'], [role='slider'], [data-part='menu'], video")) return;
+    e.preventDefault();
+    e.stopPropagation();
+    moreOpen = false;
+    app.openCtx({ x: e.clientX, y: e.clientY, track: cur ?? null, nowPlayingMenu: { inView: true } });
+  }
   function wheelSeek(n: number) { const s = app.config.ui.wheel_seek_s; if (s && dur) app.seekRelative(n * s); }
   function wheelVol(n: number) {
     const s = app.config.ui.wheel_volume_pct / 100;
@@ -66,7 +85,7 @@
       <div class="title" class:zen><SongTitle rating={rating(cur)}>{cur.title}</SongTitle></div>
       <div class="by">
         <Badges track={cur} />
-        <button class="artist trunc" onclick={() => app.openArtistPage(cur.artist)}>{cur.artist}</button>
+        <ArtistHoverLink name={cur.artist} track={cur} trunc delay={180} class="artist" />
         {#if app.player.preview}<span class="pv mono">Preview 0:30</span>{/if}
       </div>
     </div>
@@ -74,14 +93,19 @@
 {/snippet}
 
 {#if !cur}
-  <div class="empty"><EmptyState title={t("np.empty.title")} sub={t("np.empty.sub")} /></div>
+  <!-- svelte-ignore a11y_no_static_element_interactions -->
+  <div class="empty" oncontextmenu={npMenu}><EmptyState title={t("np.empty.title")} sub={t("np.empty.sub")} /></div>
 {:else if zen}
-  <div class="zen">
-    <Cover track={cur} size={cover} radius={12} />
-    {@render meta()}
+  <!-- svelte-ignore a11y_no_static_element_interactions -->
+  <div class="zen" oncontextmenu={npMenu}>
+    <div class="np-song" oncontextmenu={trackMenu}>
+      <Cover track={cur} size={cover} radius={12} />
+      {@render meta()}
+    </div>
   </div>
 {:else}
-  <div class="page">
+  <!-- svelte-ignore a11y_no_static_element_interactions -->
+  <div class="page" oncontextmenu={npMenu}>
     {#if app.videoMode}
       <VideoView />
     {:else if app.showLyrics && app.lyricsOnly}
@@ -90,13 +114,13 @@
       <div class="root" style:--np-s={npScale}>
         <div class="wrap">
           <div class="left" style:--cov="{cover}px">
-            <Cover track={cur} size={cover} radius={14} />
+            <div class="cov-wrap" oncontextmenu={trackMenu}><Cover track={cur} size={cover} radius={14} /></div>
             <div class="meta-row">
-              <div class="meta left-align">
+              <div class="meta left-align" oncontextmenu={trackMenu}>
                 <div class="title"><SongTitle rating={rating(cur)}>{cur.title}</SongTitle></div>
                 <div class="by">
                   <Badges track={cur} />
-                  <button class="artist trunc" onclick={() => app.openArtistPage(cur.artist)}>{cur.artist}</button>
+                  <ArtistHoverLink name={cur.artist} track={cur} trunc delay={180} class="artist" />
                   {#if app.player.preview}<span class="pv mono">Preview 0:30</span>{/if}
                 </div>
               </div>
@@ -113,11 +137,11 @@
             </div>
             <div class="tr">
               <ToggleButton name="shuffle" size={17} on={app.player.shuffle || app.controlMenu?.menu === "shuffle"} accent="var(--accent)" onclick={() => app.toggleShuffle()} oncontextmenu={menu("shuffle")} />
-              <span use:press><IconButton name="skip-back" size={19} color="var(--text)" onclick={() => app.previous()} oncontextmenu={menu("back")} /></span>
+              <IconButton name="skip-back" size={19} color="var(--text)" onclick={() => app.previous()} oncontextmenu={menu("back")} />
               <button class="play" use:press aria-label={app.playing ? t("common.pause") : t("common.play")} onclick={() => app.togglePlay()}>
                 <PlayGlyph loading={app.loading} playing={app.playing} size={18} button={44} />
               </button>
-              <span use:press><IconButton name="skip-forward" size={19} color="var(--text)" onclick={() => app.next()} oncontextmenu={menu("forward")} /></span>
+              <IconButton name="skip-forward" size={19} color="var(--text)" onclick={() => app.next()} oncontextmenu={menu("forward")} />
               <ToggleButton name={app.player.repeat === "one" ? "repeat-1" : "repeat"} size={17} on={app.player.repeat !== "off" || app.controlMenu?.menu === "repeat"} accent="var(--accent)" onclick={() => app.cycleRepeat()} oncontextmenu={menu("repeat")} />
             </div>
             <div class="vol">
@@ -143,7 +167,7 @@
                   <Icon name="ellipsis" size={16} color={app.sleep != null || moreOpen ? "var(--accent)" : undefined} />
                 </button>
                 {#if moreOpen}
-                  <div class="more-menu ink-light" role="menu" tabindex="-1" onclick={(e) => e.stopPropagation()} onkeydown={(e) => e.stopPropagation()}>
+                  <div class="more-menu ink-light" role="menu" tabindex="-1" in:fly={{ y: 6, duration: 140, easing: cubicOut }} out:fly={{ y: 6, duration: 110, easing: cubicOut }} onclick={(e) => e.stopPropagation()} onkeydown={(e) => e.stopPropagation()}>
                     <button type="button" class="mi" class:on={app.sleep != null} role="menuitem" onclick={(e) => { moreOpen = false; menu("sleep")(e); }}>
                       <Icon name="timer" size={15} color={app.sleep != null ? "var(--accent)" : undefined} />
                       <span>{t("tip.timer")}</span>
@@ -171,6 +195,8 @@
 
 <style>
   .empty { width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; }
+  .np-song { display: flex; flex-direction: column; align-items: center; gap: 20px; }
+  .cov-wrap { flex: none; display: flex; }
   .np-slot { max-width: 100%; }
   .np-slot:empty { display: none; }
   .empty :global(.es) { align-self: center; }
@@ -202,15 +228,14 @@
   .meta.left-align .title { justify-content: flex-start; }
   .title.zen { font-size: calc(20px * var(--k)); }
   .by { display: flex; align-items: center; gap: 6px; min-width: 0; max-width: 100%; font-size: var(--md); color: var(--dim); }
-  .artist:hover { color: var(--text); text-decoration: underline; }
   .pv { flex: none; font-size: var(--xs); color: var(--warn); }
   .seek-col { width: 100%; display: flex; flex-direction: column; gap: 3px; }
   .seek-times { display: flex; justify-content: space-between; }
   .tm { font-size: var(--xs); color: var(--dim); }
   .tr { display: flex; align-items: center; gap: 16px; }
-  .play { flex: none; width: 44px; height: 44px; border-radius: 50%; background: var(--text); display: grid; place-items: center; transition: opacity .12s; }
+  .play { flex: none; width: 44px; height: 44px; border-radius: 50%; background: var(--text); display: grid; place-items: center; transition: opacity .12s, transform .26s var(--ease-spring); }
   .play:hover { opacity: .88; }
-  .play:global(.pressing) { animation: press .25s var(--ease); }
+  .play:global(.pressing) { transform: scale(.87); transition-duration: .09s; transition-timing-function: var(--ease); }
   .vol { display: flex; align-items: center; gap: 10px; }
   .more-wrap { position: relative; flex: none; }
   .more-back { position: fixed; inset: 0; z-index: 29; }
@@ -229,7 +254,6 @@
     display: flex;
     flex-direction: column;
     gap: 2px;
-    animation: rise-in .14s var(--ease);
   }
   .mi {
     display: flex;

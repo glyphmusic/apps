@@ -45,7 +45,7 @@ struct Desk {
     media_sent: Option<(Option<String>, bool, u64)>,
     discord: Option<crate::discord::DiscordPresence>,
     discord_id: Option<String>,
-    discord_sent: Option<(Option<String>, bool, u64)>,
+    discord_sent: Option<(Option<String>, bool, u64, Option<crate::discord::Party>)>,
     title: String,
     dock_keys: Vec<String>,
     tray: bool,
@@ -579,7 +579,7 @@ pub fn tick(core: &Arc<Core>) {
 
     // Runs ten times a second: only the few settings it needs, not a copy
     // of the whole config.
-    let (current, liked, playing, position, discord_want) = {
+    let (current, liked, playing, position, discord_want, discord_jam_invite) = {
         let st = core.st();
         let liked = st.current.as_ref().is_some_and(|c| st.library.is_liked(c));
         let ps = core.player_state();
@@ -589,7 +589,8 @@ pub fn tick(core: &Arc<Core>) {
             || (st.resolving && !glyph_app::jam::hold_play());
         let pos = ps.map_or(Duration::ZERO, |s| s.position);
         let discord_want = st.config.integrations.discord_presence.then(|| crate::discord::client_id(&st.config)).flatten();
-        (st.current.clone(), liked, playing, pos, discord_want)
+        let discord_jam_invite = st.config.integrations.discord_jam_invite;
+        (st.current.clone(), liked, playing, pos, discord_want, discord_jam_invite)
     };
     // The mini players always stay on top: they must never slip behind
     // other windows (the old "mini_on_top" setting no longer turns it off).
@@ -618,12 +619,19 @@ pub fn tick(core: &Arc<Core>) {
             d.discord_sent = None;
         }
         // 15 s steps keep us far below Discord's rate limit.
-        let k = key(15);
+        let party = glyph_app::jam::discord_party().map(|(id, members, max, link)| crate::discord::Party {
+            id,
+            members,
+            max,
+            join_url: discord_jam_invite.then_some(link),
+        });
+        let (kt, kp, ks) = key(15);
+        let k = (kt, kp, ks, party.clone());
         if d.discord.is_some() && d.discord_sent.as_ref() != Some(&k) {
             if let Some(dp) = &d.discord {
                 dp.set(current.as_ref(), playing, position);
-                // In a jam Discord shows it as a party.
-                dp.set_party(glyph_app::jam::discord_party());
+                // In a jam Discord shows it as a party (and a Join button if enabled).
+                dp.set_party(party);
             }
             d.discord_sent = Some(k);
         }

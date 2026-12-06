@@ -2,6 +2,7 @@
   // widgets/indicators.rs download_badge: while downloading a ring fills
   // around the arrow (accent, clockwise from 12; a spinning arc while the
   // size is unknown); done = the accent check that pops in.
+  import { scale } from "svelte/transition";
   import Icon from "./Icon.svelte";
   let {
     state,
@@ -23,7 +24,7 @@
 </script>
 
 {#if state === "busy"}
-  <span class="db" class:cancellable style:width="{size}px" style:height="{size}px">
+  <span class="db" class:cancellable transition:scale={{ duration: 150, start: 0.7 }} style:width="{size}px" style:height="{size}px">
     <svg width={size} height={size} class:spin={progress == null}>
       <circle cx={size / 2} cy={size / 2} {r} fill="none" stroke="rgba(255,255,255,.16)" stroke-width={stroke} />
       <circle cx={size / 2} cy={size / 2} {r} fill="none" stroke="var(--accent)" stroke-width={stroke} stroke-dasharray="{c * (progress ?? 0.28)} {c}" transform="rotate(-90 {size / 2} {size / 2})" />
@@ -34,7 +35,7 @@
     {/if}
   </span>
 {:else if state === "done"}
-  <span class="db pop" style:width="{size}px" style:height="{size}px"><Icon name="circle-check" {size} color="var(--accent)" /></span>
+  <span class="db pop" out:scale={{ duration: 140, start: 0.7 }} style:width="{size}px" style:height="{size}px"><Icon name="circle-check" {size} color="var(--accent)" /></span>
 {/if}
 
 <style>

@@ -4,6 +4,7 @@
   // of the saved songs and a button that plays them. A tap on the text opens
   // Downloads (phone: the sheet with the saved playlists). Desktop mounts it
   // under the player bar, the phone under the mini bar.
+  import { slide } from "svelte/transition";
   import { app } from "../state.svelte";
   import { t, tf } from "../i18n.svelte";
   import { offline, OFFLINE_AFTER_MS } from "../offline.svelte";
@@ -53,7 +54,7 @@
 </script>
 
 {#if offline.shown}
-  <div class="ob" class:phone role="status">
+  <div class="ob" class:phone role="status" transition:slide|global={{ duration: 180 }}>
     <button class="info" onclick={saved.length ? openSaved : undefined} disabled={!saved.length}>
       <Icon name="wifi-off" size={13} color="var(--dim)" />
       <span class="l">{t("offline.bar")}</span>
@@ -75,7 +76,7 @@
 {/if}
 
 <style>
-  .ob { width: 100%; height: 28px; padding: 0 6px 0 14px; display: flex; align-items: center; gap: 8px; background: hsla(0, 0%, 6%, .98); border-top: 1px solid rgba(255, 255, 255, .07); animation: rise-in .2s var(--ease) both; }
+  .ob { width: 100%; height: 28px; padding: 0 6px 0 14px; display: flex; align-items: center; gap: 8px; background: hsla(0, 0%, 6%, .98); border-top: 1px solid rgba(255, 255, 255, .07); }
   .ob.phone { height: 32px; padding: 0 8px 0 16px; }
   .info { flex: 1; min-width: 0; overflow: hidden; height: 100%; display: flex; align-items: center; gap: 8px; color: var(--text); text-align: left; }
   .info:disabled { cursor: default; }

@@ -77,6 +77,22 @@
     e.preventDefault(); e.stopPropagation();
     app.openCtx({ x: e.clientX, y: e.clientY, track: artistTrack(name), artist: name });
   }
+  const touch = $derived(app.platform === "android" || app.platform === "ios");
+  let stageEl: HTMLDivElement | undefined = $state();
+  function openLibraryMenu(e: MouseEvent) {
+    if (touch || e.defaultPrevented) return;
+    const target = e.target as HTMLElement | null;
+    if (target?.closest("input, textarea, [contenteditable], button, a, [role='button'], [role='menuitem'], [data-part='menu']")) return;
+    e.preventDefault();
+    e.stopPropagation();
+    app.openCtx({ x: e.clientX, y: e.clientY, track: null, library: { folder: folder?.id ?? null } });
+  }
+  $effect(() => {
+    const host = (stageEl?.closest(".main") as HTMLElement | null) ?? stageEl;
+    if (!host) return;
+    host.addEventListener("contextmenu", openLibraryMenu);
+    return () => host.removeEventListener("contextmenu", openLibraryMenu);
+  });
 </script>
 
 {#snippet listRow(it: { list: ListKey; sub: string })}
@@ -109,7 +125,7 @@
     <Chip on={f === 3} onclick={() => set(3)}>{t("search.filter.artists")}</Chip>
   </div>
 {/if}
-<div class="stage">
+<div class="stage" bind:this={stageEl}>
   {#key `${f}:${folder?.id ?? ""}`}
     <div
       class="slot"

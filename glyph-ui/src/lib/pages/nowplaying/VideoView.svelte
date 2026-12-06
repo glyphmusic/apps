@@ -1,6 +1,9 @@
 <script lang="ts">
   // Desktop Now Playing video mode: 16:9 Glyph video player on the left,
   // collapsible search & video picker panel on the right.
+  import { fly, scale } from "svelte/transition";
+  import { cubicOut } from "svelte/easing";
+  import ArtistHoverLink from "../../components/ArtistHoverLink.svelte";
   import Icon from "../../components/Icon.svelte";
   import IconButton from "../../components/IconButton.svelte";
   import ToggleButton from "../../components/ToggleButton.svelte";
@@ -61,9 +64,7 @@
               {/if}
             </div>
             <div class="vsub">
-              <button type="button" class="artist" onclick={() => app.openArtistPage(cur.artist)}>
-                {cur.artist}
-              </button>
+              <ArtistHoverLink name={cur.artist} track={cur} trunc delay={180} class="artist" />
               {#if sel?.channel && sel.channel.toLowerCase() !== cur.artist.toLowerCase()}
                 <span class="dot">·</span>
                 <span class="chan trunc">{sel.channel}</span>
@@ -100,7 +101,7 @@
       </div>
 
       {#if videoState.listOpen}
-        <aside class="vpanel" aria-label={t("video.results_title")}>
+        <aside class="vpanel" aria-label={t("video.results_title")} transition:fly={{ x: 20, duration: 180, easing: cubicOut }}>
           <div class="phead">
             <span class="ptitle">{t("video.results_title")}</span>
             {#if !videoState.loading && videoState.results.length > 0}
@@ -118,7 +119,7 @@
               aria-label={t("video.search_placeholder")}
             />
             {#if videoState.query}
-              <button type="button" class="clr" aria-label="Clear" onclick={clearSearch}>
+              <button type="button" class="clr" transition:scale={{ duration: 120, start: 0.7 }} aria-label="Clear" onclick={clearSearch}>
                 <Icon name="x" size={13} />
               </button>
             {/if}
@@ -240,7 +241,6 @@
     align-items: center;
   }
   .vsub { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: calc(13px * var(--k)); color: var(--dim); }
-  .artist:hover { color: var(--text); text-decoration: underline; }
   .dot { color: var(--faint); flex: none; }
   .chan { min-width: 0; }
   .note { color: var(--accent); font-size: calc(12px * var(--k)); min-width: 0; }
@@ -305,7 +305,7 @@
     background: #1c1c21;
     border-radius: 8px;
     height: 34px;
-    padding: 0 8px 0 10px;
+    padding: 0 6px 0 10px;
     gap: 8px;
   }
   .psearch input {

@@ -24,11 +24,39 @@ export interface Track {
   external_ids?: Partial<Record<ProviderId, string>>;
   explicit?: boolean;
   explicit_rating?: Rating;
+  popularity?: number | null;
 }
 
 /** Track identity across sources (glyph_core::dedupe::track_key). */
 export function trackKey(t: Track): string {
   return `${t.title.trim().toLowerCase()}|${t.artist.trim().toLowerCase()}`;
+}
+
+/**
+ * Whether two Track objects represent the same recording/release, so two
+ * editions of the same song (e.g. album vs compilation) do not both match
+ * as currently playing.
+ */
+export function sameTrack(a: Track, b: Track): boolean {
+  if (a === b) return true;
+  if (a.source === b.source && a.id && b.id) return a.id === b.id;
+  const aIds: Partial<Record<ProviderId, string>> = { ...(a.external_ids ?? {}), ...(a.id ? { [a.source]: a.id } : {}) };
+  const bIds: Partial<Record<ProviderId, string>> = { ...(b.external_ids ?? {}), ...(b.id ? { [b.source]: b.id } : {}) };
+  let shared = false;
+  for (const p of Object.keys(aIds) as ProviderId[]) {
+    const ai = aIds[p], bi = bIds[p];
+    if (ai && bi) {
+      if (ai !== bi) return false;
+      shared = true;
+    }
+  }
+  if (shared) return true;
+  if (a.isrc?.trim() && b.isrc?.trim()) return a.isrc.trim().toLowerCase() === b.isrc.trim().toLowerCase();
+  if (trackKey(a) !== trackKey(b)) return false;
+  const aa = a.album?.trim().toLowerCase(), ba = b.album?.trim().toLowerCase();
+  if (aa && ba && aa !== ba) return false;
+  if (a.duration_ms && b.duration_ms && Math.abs(a.duration_ms - b.duration_ms) > 2000) return false;
+  return true;
 }
 
 /** True when `url` (or its `/v1/upstream?url=` target) points to a YouTube image host. */
@@ -305,6 +333,8 @@ export interface DailyMix {
 export interface HomeFeeds {
   recs: Track[];
   trending: Track[];
+  community_liked?: Track[];
+  community_played?: Track[];
   new_releases: Release[];
   mixes?: DailyMix[];
   loading: boolean;
@@ -448,6 +478,8 @@ export interface SearchResults {
   lyric_hits: { track: Track; line: string }[];
   /** Mixes made for the user that fit the query (Daily Mixes, a theme mix like "Hip-Hop Mix"). */
   mixes?: DailyMix[];
+  /** Number of top songs shown above artist rows when a song outranks artists. */
+  lead_tracks?: number;
   loading: boolean;
   more: boolean;
   error?: string | null;
@@ -557,7 +589,7 @@ export interface Config {
     hide_explicit: boolean; channels: string; eq_enabled: boolean; eq_preset: string; eq_gains: number[]; eq_user_presets: EqPreset[]; eq_bass_db: number; eq_headroom_db: number; output_device: string | null;
   };
   storage: { cache_limit_mb: number; data_saver: boolean; download_dir: string | null };
-  integrations: { discord_presence: boolean; discord_client_id: string };
+  integrations: { discord_presence: boolean; discord_jam_invite: boolean; discord_client_id: string };
   sharing: { glyph_links: boolean; profile_sections?: ProfileSection[] };
   player: { volume: number; shuffle: boolean; repeat: string; show_queue: boolean; mini_on_top: boolean; mini_large: boolean; mini_card_w?: number; mini_card_h?: number };
   playback: { shuffle: ShuffleStyle; skip_unplayable: boolean; patient_search: boolean; pause_for_others?: boolean; resume_after_others?: boolean; media_buttons?: "like" | "modes"; autoplay?: boolean; gapless?: boolean };
@@ -573,7 +605,7 @@ export interface Config {
   notifications?: { app_updates: boolean; new_releases: boolean };
   /** Settings groups this device keeps for itself instead of syncing (Settings > Account > Devices). */
   sync?: { local: string[] };
-  ui: { wheel_seek_s: number; wheel_volume_pct: number; np_download: boolean; np_lyrics: boolean; np_lyric_line?: boolean; np_cover_color?: boolean; np_cover_bg?: boolean; list_glow?: boolean; shake_feedback?: boolean; keys: Record<string, string>; reveal_downloads: boolean; text_scale: number; recommendations?: boolean; zen?: boolean; reduce_motion?: boolean };
+  ui: { wheel_seek_s: number; wheel_volume_pct: number; np_download: boolean; np_lyrics: boolean; np_lyric_line?: boolean; np_cover_color?: boolean; np_cover_bg?: boolean; list_glow?: boolean; shake_feedback?: boolean; keys: Record<string, string>; reveal_downloads: boolean; text_scale: number; recommendations?: boolean; zen?: boolean; reduce_motion?: boolean; font?: "figtree" | "onest" | "inter"; icon_style?: "filled" | "outline"; ui_style_notice_seen?: boolean };
   local: { folders: string[] };
   [k: string]: unknown;
 }

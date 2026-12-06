@@ -59,6 +59,10 @@ pub fn covers_dir() -> PathBuf {
     paths::cache_dir().join("covers")
 }
 
+pub fn favicons_dir() -> PathBuf {
+    paths::cache_dir().join("favicons")
+}
+
 /// Folder the user picked for downloads (Settings > Storage).
 static DOWNLOADS_OVERRIDE: std::sync::RwLock<Option<PathBuf>> = std::sync::RwLock::new(None);
 
@@ -140,7 +144,7 @@ fn dir_size(dir: &Path) -> u64 {
 
 pub fn stats() -> StorageStats {
     StorageStats {
-        covers: dir_size(&covers_dir()),
+        covers: dir_size(&covers_dir()) + dir_size(&favicons_dir()),
         downloads: downloads_size(),
         lyrics: dir_size(&lyrics_dir()),
         catalog: catalog_files().iter().filter_map(|p| std::fs::metadata(p).ok()).map(|m| m.len()).sum(),
@@ -159,7 +163,10 @@ pub fn clear(kind: StorageKind) -> anyhow::Result<()> {
         }
     };
     match kind {
-        StorageKind::Covers => remove_dir(covers_dir()),
+        StorageKind::Covers => {
+            remove_dir(covers_dir())?;
+            remove_dir(favicons_dir())
+        }
         StorageKind::Downloads => match custom_downloads_dir() {
             // The user's own folder: only Glyph's downloads go.
             Some(dir) => {

@@ -5,6 +5,7 @@
   // the label only when the two would collide. A row picked in the settings
   // search lights up (accent 14 %) for FLASH_S and scrolls into view.
   import type { Snippet } from "svelte";
+  import { slide } from "svelte/transition";
   import Icon from "../components/Icon.svelte";
   import { tip } from "../ui.svelte";
   import { sui, inlineTips } from "./settings.svelte";
@@ -26,7 +27,7 @@
         {#if info && !inlineTips()}<span class="info" use:tip={{ label: info, wrap: true }}><Icon name="info" size={13} color="rgba(255,255,255,.42)" /></span>{/if}
       </div>
       {#if info && inlineTips()}<button class="desc" class:more onclick={() => (more = !more)} aria-expanded={more}>{info}</button>{/if}
-      {#if status}<div class="st" style:color={statusColor}>{status}</div>{/if}
+      {#if status}<div class="st" transition:slide={{ duration: 160 }} style:color={statusColor}>{status}</div>{/if}
     </div>
   </div>
   {#if children}<div class="c">{@render children()}</div>{/if}

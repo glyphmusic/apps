@@ -1,0 +1,12 @@
+<!-- Glyph icon set, see docs/ICONS.md -->
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+  <path d="M3 6h8.5"/>
+  <path d="M16.5 6H21"/>
+  <circle fill="currentColor" cx="14" cy="6" r="2.5"/>
+  <path d="M3 12h3.5"/>
+  <path d="M11.5 12H21"/>
+  <circle fill="currentColor" cx="9" cy="12" r="2.5"/>
+  <path d="M3 18h10.5"/>
+  <path d="M18.5 18H21"/>
+  <circle fill="currentColor" cx="16" cy="18" r="2.5"/>
+</svg>

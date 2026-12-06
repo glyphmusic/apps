@@ -83,6 +83,8 @@ pub struct ThemeMixEntry {
 pub struct Feeds {
     pub recs: Vec<Track>,
     pub trending: Vec<Track>,
+    pub community_liked: Vec<Track>,
+    pub community_played: Vec<Track>,
     pub new_releases: Vec<glyph_core::providers::deezer::Release>,
     pub mixes: Vec<glyph_core::taste::DailyMix>,
     /// Theme mixes made for searches ("Hip-Hop Mix"), by theme key: reused
@@ -149,6 +151,10 @@ pub struct State {
     pub player_stale: bool,
     /// Radio tracks are being fetched asynchronously after the queue ended.
     pub radio_loading: bool,
+    /// Whether `prefetch_upcoming` has already been triggered for the current track
+    /// (deferred until the current song is audibly playing so prewarming never
+    /// competes with first-packet startup).
+    pub upcoming_prefetched: bool,
     pub search: SearchCache,
     pub feeds: Feeds,
 }
@@ -203,6 +209,84 @@ pub struct Core {
     queue_checked_ok: Mutex<HashMap<String, Instant>>,
     /// `track_key`s currently being pre-checked in the background.
     queue_checking: Mutex<HashSet<String>>,
+    /// Coalescing background persistence channel so disk writes never stall `glyph-pump`.
+    save_tx: flume::Sender<SaveJob>,
+}
+
+enum SaveJob {
+    Library(Box<Library>),
+    Activity(std::path::PathBuf, glyph_core::library::LibraryActivity),
+    Config(Box<Config>),
+    Playback(std::path::PathBuf, Box<glyph_core::PlaybackSession>),
+    PlaybackPos(std::path::PathBuf, glyph_core::PlaybackPosition),
+    Flush(flume::Sender<()>),
+}
+
+fn spawn_saver() -> flume::Sender<SaveJob> {
+    let (tx, rx) = flume::unbounded::<SaveJob>();
+    let _ = std::thread::Builder::new().name("glyph-save".into()).spawn(move || {
+        while let Ok(first) = rx.recv() {
+            let mut library: Option<Box<Library>> = None;
+            let mut activity: Option<(std::path::PathBuf, glyph_core::library::LibraryActivity)> = None;
+            let mut config: Option<Box<Config>> = None;
+            let mut playback: Option<(std::path::PathBuf, Box<glyph_core::PlaybackSession>)> = None;
+            let mut playback_pos: Option<(std::path::PathBuf, glyph_core::PlaybackPosition)> = None;
+            let mut flushes: Vec<flume::Sender<()>> = Vec::new();
+            let mut absorb = |job: SaveJob| match job {
+                SaveJob::Library(l) => {
+                    library = Some(l);
+                    activity = None;
+                }
+                SaveJob::Activity(p, a) => {
+                    if library.is_none() {
+                        activity = Some((p, a));
+                    }
+                }
+                SaveJob::Config(c) => config = Some(c),
+                SaveJob::Playback(p, s) => {
+                    playback = Some((p, s));
+                    playback_pos = None;
+                }
+                SaveJob::PlaybackPos(p, pos) => {
+                    if playback.is_none() {
+                        playback_pos = Some((p, pos));
+                    }
+                }
+                SaveJob::Flush(done) => flushes.push(done),
+            };
+            absorb(first);
+            while let Ok(job) = rx.try_recv() {
+                absorb(job);
+            }
+            if let Some(lib) = library {
+                if let Err(e) = lib.save() {
+                    tracing::warn!(error = %e, "library: save failed");
+                }
+            } else if let Some((path, act)) = activity {
+                if let Err(e) = act.save_to(&Library::activity_path_for(&path)) {
+                    tracing::warn!(error = %e, "library activity: save failed");
+                }
+            }
+            if let Some(cfg) = config {
+                if let Err(e) = cfg.save() {
+                    tracing::warn!(error = %e, "config: save failed");
+                }
+            }
+            if let Some((path, snap)) = playback {
+                if let Err(e) = snap.save_to(&path) {
+                    tracing::warn!(error = %e, "playback session: save failed");
+                }
+            } else if let Some((path, pos)) = playback_pos {
+                if let Err(e) = pos.save_to(&path) {
+                    tracing::warn!(error = %e, "playback position: save failed");
+                }
+            }
+            for done in flushes {
+                let _ = done.send(());
+            }
+        }
+    });
+    tx
 }
 
 impl Core {
@@ -223,6 +307,7 @@ impl Core {
             tracing::warn!(error = %e, "library: load failed, starting empty");
             Library::default()
         });
+        let compacted_on_load = library.compacted_on_load.0;
         let session = library
             .storage_path
             .0
@@ -243,6 +328,7 @@ impl Core {
             p.set_volume(config.player.volume);
         }
         let (pump_wake_tx, pump_wake_rx) = flume::bounded(4);
+        let save_tx = spawn_saver();
         let core = Arc::new_cyclic(|this| Self {
             this: this.clone(),
             host,
@@ -280,6 +366,7 @@ impl Core {
                 hold_play: false,
                 player_stale: false,
                 radio_loading: false,
+                upcoming_prefetched: false,
                 search: SearchCache::default(),
                 feeds: Feeds::default(),
             }),
@@ -287,7 +374,7 @@ impl Core {
             discover: OnceLock::new(),
             transfer: OnceLock::new(),
             plugins: OnceLock::new(),
-            library_dirty: AtomicBool::new(false),
+            library_dirty: AtomicBool::new(compacted_on_load),
             activity_dirty: AtomicBool::new(false),
             library_gen: AtomicU64::new(1),
             library_notify: tokio::sync::Notify::new(),
@@ -307,6 +394,7 @@ impl Core {
             queue_check_gen: AtomicU64::new(0),
             queue_checked_ok: Mutex::new(HashMap::new()),
             queue_checking: Mutex::new(HashSet::new()),
+            save_tx,
         });
         core.restore_playback_session(session);
         core
@@ -854,7 +942,13 @@ impl Core {
         if self.blocked_explicit(&track) {
             return;
         }
-        let keep: Vec<bool> = tracks.iter().map(|t| self.playable(t)).collect();
+        let hide_explicit = self.st().config.audio.hide_explicit;
+        let offline = crate::storage::is_offline();
+        let relaxed = crate::account::controlling(self) || crate::jam::remote_on();
+        let keep: Vec<bool> = tracks
+            .iter()
+            .map(|t| !(t.maybe_explicit() && hide_explicit) && (!offline || relaxed || crate::storage::available_offline(self, t)))
+            .collect();
         let index = keep[..index].iter().filter(|k| **k).count();
         let tracks: Vec<Track> = tracks.into_iter().zip(keep).filter(|(_, k)| *k).map(|(t, _)| t).collect();
         let mut library_touched = false;
@@ -913,7 +1007,13 @@ impl Core {
     /// Plays `tracks` from a random song with shuffle on: the whole list is
     /// dealt, the first song included.
     pub fn play_shuffled(self: &Arc<Self>, tracks: Vec<Track>, context: Option<String>, from: PlayFrom) {
-        let tracks: Vec<Track> = tracks.into_iter().filter(|t| self.playable(t)).collect();
+        let hide_explicit = self.st().config.audio.hide_explicit;
+        let offline = crate::storage::is_offline();
+        let relaxed = crate::account::controlling(self) || crate::jam::remote_on();
+        let tracks: Vec<Track> = tracks
+            .into_iter()
+            .filter(|t| !(t.maybe_explicit() && hide_explicit) && (!offline || relaxed || crate::storage::available_offline(self, t)))
+            .collect();
         if tracks.is_empty() {
             return;
         }
@@ -948,10 +1048,8 @@ impl Core {
         if adopted.is_none() && crate::account::route_play(self, &track) {
             return;
         }
-        crate::jam::on_track_changed(self);
-        crate::discover::on_track_started(self, &track);
         let ps_prev = if adopted.is_none() { self.player_state() } else { None };
-        {
+        let seq = {
             let mut st = self.st();
             // Record the outgoing track's playback outcome when the user manually
             // switches to a different song (instead of pressing Next or letting it end).
@@ -1003,10 +1101,12 @@ impl Core {
             st.resume_at = None;
             st.hold_play = false;
             st.playback_seq += 1;
+            let seq = st.playback_seq;
             st.current = Some(track.clone());
             st.resolving = adopted.is_none();
             st.radio_loading = false;
             st.player_stale = adopted.is_none();
+            st.upcoming_prefetched = adopted.is_some();
             st.error = None;
             st.loop_ab = None;
             st.listen_counted = false;
@@ -1015,6 +1115,13 @@ impl Core {
             st.retried_expired = None;
             st.repaired_file = None;
             st.pending_start = false;
+            if adopted.is_none() {
+                if let Some(p) = &self.player {
+                    // Ordered with `playback_seq` under `st` so an older in-flight
+                    // `output_load` can never land after `prepare_switch`.
+                    p.prepare_switch();
+                }
+            }
             let artist_ctx = st.pending_recent_artist.take();
             // Played from an artist's page: the artist entry in "recently
             // played" stands for their songs (no row per song on top of it).
@@ -1044,6 +1151,18 @@ impl Core {
             if let Some((name, art)) = artist_ctx {
                 st.library.push_recent_artist(&name, art);
             }
+            seq
+        };
+        crate::jam::on_track_changed(self);
+        crate::discover::on_track_started(self, &track);
+        // Report listen to the Glyph server for anonymous community charts.
+        if !track.id.starts_with("local:") {
+            if let Some(b) = self.backend() {
+                let tr = track.clone();
+                crate::rt::spawn(async move {
+                    b.record_community_play(tr).await;
+                });
+            }
         }
         // Only "recently played" and play counts changed: the whole library
         // goes to the UI a moment later (one event), not before the song starts.
@@ -1058,18 +1177,11 @@ impl Core {
             }
             return;
         }
-        if let Some(p) = &self.player {
-            // Fade the old song out right away instead of letting it run
-            // until the new one has loaded.
-            p.pause();
-            p.set_loop(None);
-            p.drop_next();
-        }
         *self.playback_pos_saved.lock().unwrap_or_else(|e| e.into_inner()) = None;
         self.playback_changed();
         self.emit_player();
         // Look up the source first; the rest of the UI updates meanwhile.
-        self.load_current(track);
+        self.load_current(track, seq);
         self.emit_queue();
         self.library_changed_soon();
     }
@@ -1077,7 +1189,7 @@ impl Core {
     /// Finds the source of the current song, then plays it. Before the
     /// backend is up the song waits (`pending_start`) instead of failing:
     /// a click right after the start used to do nothing.
-    fn load_current(self: &Arc<Self>, track: Track) {
+    fn load_current(self: &Arc<Self>, track: Track, seq: u64) {
         let Some(backend) = self.backend() else {
             let connecting = self.backend_state.lock().unwrap_or_else(|e| e.into_inner())["kind"] == "connecting";
             if connecting {
@@ -1086,6 +1198,9 @@ impl Core {
             }
             {
                 let mut st = self.st();
+                if st.playback_seq != seq {
+                    return;
+                }
                 st.resolving = false;
                 st.resume_at = None;
                 st.hold_play = false;
@@ -1114,8 +1229,7 @@ impl Core {
                 }
                 tracing::info!(wait_s = wait, "playback: network gap while resolving, retrying");
                 tokio::time::sleep(Duration::from_secs(wait)).await;
-                let still = core.st().current.as_ref().map(glyph_core::dedupe::track_key).as_deref() == Some(key.as_str());
-                if !still {
+                if core.st().playback_seq != seq {
                     return; // another song was started meanwhile
                 }
                 r = backend.resolve(&track).await;
@@ -1123,7 +1237,7 @@ impl Core {
             tracing::info!(elapsed_ms = started.elapsed().as_millis() as u64, success = r.is_ok(), "playback: source resolved");
             {
                 let mut st = core.st();
-                if st.current.as_ref().map(glyph_core::dedupe::track_key).as_deref() != Some(key.as_str()) {
+                if st.playback_seq != seq {
                     return; // another song was started meanwhile
                 }
                 st.resolving = false;
@@ -1131,25 +1245,40 @@ impl Core {
             match r {
                 Ok(Some(res)) => {
                     core.clear_unavailable(&track, true, Some("resolved"));
-                    core.output_load(res);
-                    core.prefetch_upcoming(&backend);
-                    core.schedule_queue_availability_check();
+                    if track.duration_ms.is_none_or(|d| d < 1_000) {
+                        if let Some(ms) = res.track.duration_ms.filter(|&d| d >= 1_000) {
+                            core.backfill_duration(&track, ms);
+                        }
+                    }
+                    if core.output_load(seq, res) {
+                        core.schedule_queue_availability_check();
+                    } else {
+                        return;
+                    }
                 }
                 Ok(None) => {
                     let report_server = core.st().config.providers.youtube_mode == glyph_core::config::YouTubeMode::Local;
                     core.mark_unavailable(&track, report_server, Some("no_source"));
                     {
                         let mut st = core.st();
+                        if st.playback_seq != seq {
+                            return;
+                        }
                         st.resume_at = None;
                         st.hold_play = false;
                         st.player_stale = true;
                     }
                     crate::jam::no_source(&core, &key);
                     if !core.skip_unplayable() {
-                        core.st().error = Some("no_source".into());
+                        let mut st = core.st();
+                        if st.playback_seq != seq {
+                            return;
+                        }
+                        st.error = Some("no_source".into());
                         if let Some(p) = &core.player {
                             p.stop();
                         }
+                        drop(st);
                         core.toast_key("toast.no_source", "info");
                     }
                 }
@@ -1162,15 +1291,23 @@ impl Core {
                     }
                     {
                         let mut st = core.st();
+                        if st.playback_seq != seq {
+                            return;
+                        }
                         st.resume_at = None;
                         st.hold_play = false;
                         st.player_stale = true;
                     }
                     if !core.skip_unplayable() {
-                        core.st().error = Some(e.clone());
+                        let mut st = core.st();
+                        if st.playback_seq != seq {
+                            return;
+                        }
+                        st.error = Some(e.clone());
                         if let Some(p) = &core.player {
                             p.stop();
                         }
+                        drop(st);
                         let (key, vars) = resolve_error(&e);
                         core.toast_vars(key, vars, "info");
                     } else {
@@ -1183,27 +1320,44 @@ impl Core {
     }
 
     /// Hands a found source to MPD / a network device, or this player.
-    fn output_load(&self, res: glyph_core::Resolved) {
-        let (resume_at, hold) = {
+    /// Returns `false` if a newer song superseded `seq` meanwhile.
+    fn output_load(&self, seq: u64, res: glyph_core::Resolved) -> bool {
+        if self.st().playback_seq != seq {
+            return false;
+        }
+        if crate::jam::route_load(self, &res.track, &res.source) {
             let mut st = self.st();
+            if st.playback_seq != seq {
+                return false;
+            }
             st.player_stale = false;
-            (st.resume_at.take(), std::mem::take(&mut st.hold_play))
-        };
-        if !crate::jam::route_load(self, &res.track, &res.source) {
-            if let Some(p) = &self.player {
-                p.load(res.track, res.source);
-                if crate::jam::start_paused() || hold {
-                    p.pause();
-                } else {
-                    p.play();
-                }
-                if let Some(at) = resume_at {
-                    if at > Duration::ZERO {
-                        p.seek(at);
-                    }
+            st.resume_at = None;
+            st.hold_play = false;
+            return true;
+        }
+        let mut st = self.st();
+        if st.playback_seq != seq {
+            return false;
+        }
+        st.player_stale = false;
+        let resume_at = st.resume_at.take();
+        let hold = std::mem::take(&mut st.hold_play);
+        if let Some(p) = &self.player {
+            // Sent under `st` so this is strictly ordered against `start_track_with`
+            // bumping `playback_seq` and calling `prepare_switch()`.
+            p.load(res.track, res.source);
+            if crate::jam::start_paused() || hold {
+                p.pause();
+            } else {
+                p.play();
+            }
+            if let Some(at) = resume_at {
+                if at > Duration::ZERO {
+                    p.seek(at);
                 }
             }
         }
+        true
     }
 
     /// The next songs of the queue: their sources are looked up in one batch
@@ -1227,14 +1381,109 @@ impl Core {
         crate::commands::reload_feeds(self);
         // Versions picked on other devices (kept in the synced library).
         crate::wrong_song::apply_synced(self);
-        let waiting = std::mem::take(&mut self.st().pending_start);
-        if waiting {
-            let cur = self.st().current.clone();
-            if let Some(t) = cur {
-                self.load_current(t);
+        let pending = {
+            let mut st = self.st();
+            if std::mem::take(&mut st.pending_start) {
+                st.current.clone().map(|t| (t, st.playback_seq))
+            } else {
+                None
             }
+        };
+        if let Some((t, seq)) = pending {
+            self.load_current(t, seq);
         }
         self.schedule_queue_availability_check();
+        self.backfill_local_durations();
+    }
+
+    /// Persists a discovered duration for `track` across the current playback
+    /// state, the library, and the download index (only filling missing/zero values).
+    pub fn backfill_duration(&self, track: &Track, duration_ms: u64) {
+        if duration_ms < 1_000 {
+            return;
+        }
+        let (cur_changed, lib_changed) = {
+            let mut st = self.st();
+            let cur_changed = if let Some(cur) = st.current.as_mut() {
+                if cur.duration_ms.is_none_or(|d| d < 1_000)
+                    && glyph_core::dedupe::track_key(cur) == glyph_core::dedupe::track_key(track)
+                {
+                    cur.duration_ms = Some(duration_ms);
+                    true
+                } else {
+                    false
+                }
+            } else {
+                false
+            };
+            let lib_changed = st.library.backfill_duration(track, duration_ms);
+            (cur_changed, lib_changed)
+        };
+        let dl_changed = self
+            .backend()
+            .is_some_and(|b| b.backfill_download_duration(track, duration_ms));
+        if cur_changed {
+            self.emit_player();
+        }
+        if lib_changed || dl_changed {
+            self.library_changed_soon();
+        }
+    }
+
+    /// Probes already-downloaded local audio files whose library entries are
+    /// missing `duration_ms` so rows stop showing `-:--`.
+    fn backfill_local_durations(self: &Arc<Self>) {
+        let Some(backend) = self.backend() else { return };
+        let missing: Vec<Track> = {
+            let st = self.st();
+            let mut seen = HashSet::new();
+            let mut out = Vec::new();
+            let mut consider = |t: &Track| {
+                if t.duration_ms.is_none_or(|d| d < 1_000) && seen.insert(glyph_core::dedupe::track_key(t)) {
+                    out.push(t.clone());
+                }
+            };
+            for t in &st.library.liked {
+                consider(t);
+            }
+            for pl in &st.library.playlists {
+                for t in &pl.tracks {
+                    consider(t);
+                }
+            }
+            for t in st.library.recent_tracks() {
+                consider(t);
+            }
+            out
+        };
+        if missing.is_empty() {
+            return;
+        }
+        let core = self.clone();
+        crate::rt::spawn(async move {
+            let pairs: Vec<(Track, std::path::PathBuf)> = missing
+                .into_iter()
+                .filter_map(|t| backend.local_file_path(&t).map(|p| (t, p)))
+                .collect();
+            if pairs.is_empty() {
+                return;
+            }
+            let probed = tokio::task::spawn_blocking(move || {
+                pairs
+                    .into_iter()
+                    .filter_map(|(t, p)| {
+                        let dur = glyph_audio::probe_file_duration(&p)?;
+                        let ms = dur.as_millis() as u64;
+                        (ms >= 1_000).then_some((t, ms))
+                    })
+                    .collect::<Vec<_>>()
+            })
+            .await
+            .unwrap_or_default();
+            for (t, ms) in probed {
+                core.backfill_duration(&t, ms);
+            }
+        });
     }
 
     /// The backend could not start: a waiting song gives up.
@@ -1355,7 +1604,7 @@ impl Core {
         }
         let Some(backend) = self.backend() else { return false };
         let at = self.playing_position();
-        let (current, key) = {
+        let (current, key, seq) = {
             let mut st = self.st();
             let Some(cur) = st.current.clone() else { return false };
             let key = glyph_core::dedupe::track_key(&cur);
@@ -1365,7 +1614,7 @@ impl Core {
             st.retried_expired = Some(key.clone());
             // Expired midway: the new link goes on from here.
             st.resume_at = at;
-            (cur, key)
+            (cur, key, st.playback_seq)
         };
         // Local YouTube URLs expire too (after hours): fetch fresh ones
         // instead of dropping to a preview.
@@ -1380,7 +1629,7 @@ impl Core {
                     _ => backend.resolve(&current).await,
                 }
             };
-            core.reload_after_repair(&key, r);
+            core.reload_after_repair(seq, &key, r);
         });
         true
     }
@@ -1397,14 +1646,14 @@ impl Core {
             return false;
         }
         let Some(backend) = self.backend() else { return false };
-        let (current, key) = {
+        let (current, key, seq) = {
             let st = self.st();
             let Some(cur) = st.current.clone() else { return false };
             let key = glyph_core::dedupe::track_key(&cur);
             if st.repaired_file.as_deref() == Some(key.as_str()) {
                 return false;
             }
-            (cur, key)
+            (cur, key, st.playback_seq)
         };
         let at = self.playing_position();
         let Some(kind) = backend.forget_broken_file(&current) else { return false };
@@ -1428,18 +1677,27 @@ impl Core {
         let core = self.clone();
         crate::rt::spawn(async move {
             let r = backend.resolve(&current).await;
-            core.reload_after_repair(&key, r);
+            core.reload_after_repair(seq, &key, r);
         });
         true
     }
 
     /// A fresh source for the current song after a repair: load it.
-    fn reload_after_repair(self: &Arc<Self>, key: &str, r: anyhow::Result<Option<glyph_core::Resolved>>) {
-        if self.st().current.as_ref().map(glyph_core::dedupe::track_key).as_deref() != Some(key) {
-            return;
+    fn reload_after_repair(self: &Arc<Self>, seq: u64, key: &str, r: anyhow::Result<Option<glyph_core::Resolved>>) {
+        {
+            let st = self.st();
+            if st.playback_seq != seq
+                || st.current.as_ref().map(glyph_core::dedupe::track_key).as_deref() != Some(key)
+            {
+                return;
+            }
         }
         match r {
-            Ok(Some(res)) => self.output_load(res),
+            Ok(Some(res)) => {
+                if !self.output_load(seq, res) {
+                    return;
+                }
+            }
             Ok(None) => self.toast_key("toast.no_source", "info"),
             Err(e) => self.toast_vars("toast.resolve_error", json!({ "e": e.to_string() }), "info"),
         }
@@ -1694,7 +1952,7 @@ impl Core {
                 st.resolving = true;
                 st.hold_play = false;
                 st.error = None;
-                (st.current.clone(), false)
+                (st.current.clone().map(|t| (t, st.playback_seq)), false)
             } else {
                 if st.resolving {
                     st.hold_play = !st.hold_play;
@@ -1702,9 +1960,9 @@ impl Core {
                 (None, st.resolving)
             }
         };
-        if let Some(t) = resume {
+        if let Some((t, seq)) = resume {
             self.emit_player();
-            self.load_current(t);
+            self.load_current(t, seq);
             return;
         }
         if resolving {
@@ -1794,7 +2052,7 @@ impl Core {
                 st.resolving = true;
                 st.hold_play = false;
                 st.error = None;
-                (st.current.clone(), false)
+                (st.current.clone().map(|t| (t, st.playback_seq)), false)
             } else {
                 if st.resolving {
                     st.hold_play = false;
@@ -1802,9 +2060,9 @@ impl Core {
                 (None, st.resolving)
             }
         };
-        if let Some(t) = resume {
+        if let Some((t, seq)) = resume {
             self.emit_player();
-            self.load_current(t);
+            self.load_current(t, seq);
             return;
         }
         if resolving {
@@ -2578,6 +2836,13 @@ impl Core {
                     core.flush_library_soon();
                     let handle_ev = |ev: PlayerEvent| match ev {
                         PlayerEvent::Ended => {
+                            let stale = {
+                                let st = core.st();
+                                st.resolving || st.player_stale
+                            };
+                            if stale {
+                                return;
+                            }
                             core.playback_pos_changed();
                             crate::discover::on_song_ended(&core);
                             core.next(true);
@@ -2666,16 +2931,33 @@ impl Core {
         let ended = ps.status == glyph_audio::Status::Ended;
         // A song that plays ends the skip streak (the listen itself and
         // the list it came from are counted in `discover::on_tick`).
-        let (has_current, resolving, seq, cur_track) = {
+        let (has_current, resolving, seq, cur_track, need_prefetch) = {
             let mut st = self.st();
+            let mut need_prefetch = false;
             if playing && !st.resolving {
                 st.skip_streak = 0;
+                if !st.upcoming_prefetched {
+                    st.upcoming_prefetched = true;
+                    need_prefetch = true;
+                }
             }
-            (st.current.is_some(), st.resolving, st.playback_seq, st.current.clone())
+            (st.current.is_some(), st.resolving, st.playback_seq, st.current.clone(), need_prefetch)
         };
         if playing && !resolving {
-            if let Some(cur) = cur_track {
-                self.clear_unavailable(&cur, true, Some("playing"));
+            if let Some(cur) = cur_track.as_ref() {
+                self.clear_unavailable(cur, true, Some("playing"));
+                if cur.duration_ms.is_none_or(|d| d < 1_000) {
+                    if let Some(d) = ps.duration.filter(|d| *d >= Duration::from_secs(1)) {
+                        if ps.track.as_ref().is_some_and(|t| t.id == cur.id && t.source == cur.source) {
+                            self.backfill_duration(cur, d.as_millis() as u64);
+                        }
+                    }
+                }
+            }
+            if need_prefetch {
+                if let Some(b) = self.backend() {
+                    self.prefetch_upcoming(&b);
+                }
             }
         }
         if !resolving && has_current {
@@ -2885,6 +3167,10 @@ impl Core {
         crate::discover::flush_stats(self);
         self.save_if_dirty();
         self.save_playback_now();
+        let (tx, rx) = flume::bounded(1);
+        if self.save_tx.send(SaveJob::Flush(tx)).is_ok() {
+            let _ = rx.recv_timeout(Duration::from_secs(5));
+        }
     }
 
     pub fn save_if_dirty(&self) {
@@ -2895,24 +3181,18 @@ impl Core {
                 st.library.checkpoint_playlists();
                 st.library.clone()
             };
-            if let Err(e) = lib.save() {
-                tracing::warn!(error = %e, "library: save failed");
-            }
+            let _ = self.save_tx.send(SaveJob::Library(Box::new(lib)));
         } else if self.activity_dirty.swap(false, Ordering::Relaxed) {
             let (path, act) = {
                 let st = self.st();
                 let path = st.library.storage_path.0.clone().unwrap_or_else(Library::path);
                 (path, st.library.activity_snapshot())
             };
-            if let Err(e) = act.save_to(&Library::activity_path_for(&path)) {
-                tracing::warn!(error = %e, "library activity: save failed");
-            }
+            let _ = self.save_tx.send(SaveJob::Activity(path, act));
         }
         if self.config_dirty.swap(false, Ordering::Relaxed) {
             let cfg = self.st().config.clone();
-            if let Err(e) = cfg.save() {
-                tracing::warn!(error = %e, "config: save failed");
-            }
+            let _ = self.save_tx.send(SaveJob::Config(Box::new(cfg)));
         }
         if self.playback_dirty.swap(false, Ordering::Relaxed) {
             self.playback_pos_dirty.store(false, Ordering::Relaxed);
@@ -2921,17 +3201,13 @@ impl Core {
                     *self.playback_pos_saved.lock().unwrap_or_else(|e| e.into_inner()) =
                         Some((snap.seq, snap.position_ms));
                 }
-                if let Err(e) = snap.save_to(&path) {
-                    tracing::warn!(error = %e, "playback session: save failed");
-                }
+                let _ = self.save_tx.send(SaveJob::Playback(path, Box::new(snap)));
             }
         } else if self.playback_pos_dirty.swap(false, Ordering::Relaxed) {
             if let Some((path, pos)) = self.playback_position_snapshot() {
                 *self.playback_pos_saved.lock().unwrap_or_else(|e| e.into_inner()) =
                     Some((pos.seq, pos.position_ms));
-                if let Err(e) = pos.save_to(&path) {
-                    tracing::warn!(error = %e, "playback position: save failed");
-                }
+                let _ = self.save_tx.send(SaveJob::PlaybackPos(path, pos));
             }
         }
     }
@@ -2954,6 +3230,8 @@ impl Core {
             st.search.scores.shrink_to_fit();
             st.feeds.recs.shrink_to_fit();
             st.feeds.trending.shrink_to_fit();
+            st.feeds.community_liked.shrink_to_fit();
+            st.feeds.community_played.shrink_to_fit();
             st.feeds.new_releases.shrink_to_fit();
         }
         self.emit(

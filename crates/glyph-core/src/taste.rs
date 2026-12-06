@@ -4240,7 +4240,85 @@ pub fn parse_query(query: &str) -> (String, Vec<String>) {
 }
 
 fn squash(s: &str) -> String {
-    s.to_lowercase().split_whitespace().collect::<Vec<_>>().join(" ")
+    crate::dedupe::squash(s)
+}
+
+/// Strips a leading `"Artist - "` or `"Artist – "` prefix before squashing.
+fn strip_artist_prefix(title: &str, artist: &str) -> String {
+    let t_low = title.trim().to_lowercase();
+    let a_low = artist.trim().to_lowercase();
+    if !a_low.is_empty() {
+        if let Some(rest) = t_low
+            .strip_prefix(&format!("{a_low} - "))
+            .or_else(|| t_low.strip_prefix(&format!("{a_low} – ")))
+        {
+            if !rest.trim().is_empty() {
+                return squash(rest);
+            }
+        }
+    }
+    squash(title)
+}
+
+/// Penalty for noisy / long-titled YouTube-only videos (reactions, compilations,
+/// tutorials, clickbait, 1-hour loops) that are not verified catalog releases.
+fn youtube_video_noise_penalty(t: &Track, query: &str) -> f32 {
+    if t.source != glyph_protocol::ProviderId::YouTube
+        || t.sources().iter().any(|p| matches!(p, glyph_protocol::ProviderId::Deezer | glyph_protocol::ProviderId::Spotify))
+    {
+        return 0.0;
+    }
+    let q_low = query.to_lowercase();
+    let t_low = t.title.to_lowercase();
+    let mut pen = 0.0f32;
+
+    // Long noisy video titles (unless the user themselves typed a long query).
+    let t_chars = t.title.chars().count();
+    let q_chars = query.chars().count();
+    if t_chars > 52 {
+        let extra = t_chars.saturating_sub(q_chars.max(38));
+        if extra > 12 {
+            pen += ((extra - 12) as f32 * 0.045).min(2.0);
+        }
+    }
+
+    // Many extra words in the title not present in the query or artist name.
+    let qw = words(query);
+    let aw = words(&t.artist);
+    let tw = words(&t.title);
+    let extra_words = tw
+        .iter()
+        .filter(|w| !JOINERS.contains(&w.as_str()) && !qw.iter().any(|q| word_close(q, w)) && !aw.iter().any(|a| word_close(a, w)))
+        .count();
+    if extra_words > 6 {
+        pen += ((extra_words - 6) as f32 * 0.22).min(1.2);
+    }
+
+    // Non-song / clickbait YouTube video markers (unless explicitly queried).
+    const VIDEO_MARKERS: &[&str] = &[
+        "reaction", "reacts to", "review", "tutorial", "how to", "podcast", "interview",
+        "full album", "1 hour", "10 hours", "hour loop", "compilation", "playlist",
+        "mashup", "behind the scenes", "making of", "vlog", "tier list", "explained",
+        "analysis", "gameplay", "amv", "#shorts", "lyrics on screen", "sub español",
+        "traducida", "type beat", "karaoke",
+    ];
+    if VIDEO_MARKERS.iter().any(|m| t_low.contains(m) && !q_low.contains(m)) {
+        pen += 1.6;
+    }
+
+    // Cluttered YouTube formatting (pipes, hashtags, CJK brackets).
+    let sep_count = t.title.matches('|').count() + t.title.matches('#').count() + t.title.matches("//").count();
+    if sep_count >= 2 || t.title.contains('【') || t.title.contains('】') {
+        pen += 0.6;
+    }
+
+    // Very long YouTube uploads (>10 min) unless the user asked for a mix/album/set/live.
+    const LONG_OK: &[&str] = &["mix", "album", "set", "hour", "live", "concert", "podcast", "medley", "symphony"];
+    if t.duration_ms.is_some_and(|d| d > 10 * 60_000) && !LONG_OK.iter().any(|w| q_low.contains(w)) {
+        pen += 1.5;
+    }
+
+    pen.min(4.2)
 }
 
 /// Every quoted phrase appears in the title, artist or album.
@@ -4331,15 +4409,8 @@ impl MatchTier {
 /// replay love, negative skip/dislike signals, region, and metadata completeness.
 pub fn score(t: &Track, query: &str, taste: &Taste) -> f32 {
     let q = squash(query);
-    let title = squash(&t.title);
     let artist = squash(&t.artist);
-    let title = match title
-        .strip_prefix(&format!("{artist} - "))
-        .or_else(|| title.strip_prefix(&format!("{artist} – ")))
-    {
-        Some(rest) if !artist.is_empty() && !rest.is_empty() => rest.to_string(),
-        _ => title,
-    };
+    let title = strip_artist_prefix(&t.title, &t.artist);
     let mut s = 0.0;
     // How sure the text match is: most searches name one song or artist
     // (about 80 % on Deezer, Salamanca et al.), so taste only breaks ties
@@ -4495,6 +4566,25 @@ pub fn score(t: &Track, query: &str, taste: &Taste) -> f32 {
     // A weaker match never climbs over a clearly better one on taste alone.
     s += p.clamp(-3.5, tier.taste_cap());
 
+    // Popularity & recent search demand lift (Deezer rank, Spotify popularity,
+    // and server rolling-window demand boost).
+    if let Some(pop) = t.popularity.filter(|&p| p > 0) {
+        let p = (pop.min(100) as f32) / 100.0;
+        let weight = match tier {
+            MatchTier::Weak => 0.4,
+            _ => 1.4,
+        };
+        s += p * weight;
+    }
+
+    // Multi-source confirmation: found on more than one provider.
+    if t.sources().len() >= 2 {
+        s += 0.25;
+    }
+
+    // Demote noisy / long-titled YouTube videos that aren't verified catalog tracks.
+    s -= youtube_video_noise_penalty(t, query);
+
     // Proper release (ISRC) + user region lift; never a filter.
     if let Some(isrc) = t.isrc.as_deref().filter(|i| !i.trim().is_empty()) {
         s += 0.3;
@@ -4530,6 +4620,7 @@ mod tests {
             permalink: None,
             external_ids: Default::default(),
             explicit: false, explicit_rating: None,
+            popularity: None,
         }
     }
 
@@ -4546,6 +4637,7 @@ mod tests {
             permalink: None,
             external_ids: Default::default(),
             explicit: false, explicit_rating: None,
+            popularity: None,
         }
     }
 
@@ -5137,5 +5229,35 @@ mod tests {
         assert!(a.tracks.len() >= 5);
         assert!(a.tracks.iter().all(|t| t.artist != "Metallica"));
         assert!(a.tracks.iter().any(|t| t.title == "DNA."));
+    }
+
+    #[test]
+    fn ampersand_and_word_and_match_equally() {
+        let taste = Taste::default();
+        let amp = tr("Black & Yellow", "Wiz Khalifa");
+        let word = tr("Black and Yellow", "Wiz Khalifa");
+        let s_amp = score(&amp, "black and yellow", &taste);
+        let s_word = score(&word, "black and yellow", &taste);
+        assert!((s_amp - s_word).abs() < 0.01, "expected equal scores: {s_amp} vs {s_word}");
+        assert!(matches_phrases(&amp, &["black and yellow".to_string()]));
+        assert!(matches_phrases(&word, &["black & yellow".to_string()]));
+    }
+
+    #[test]
+    fn popularity_and_youtube_noise_ranking() {
+        let taste = Taste::default();
+        let mut hit = tr("Believer", "Imagine Dragons");
+        hit.popularity = Some(92);
+        let mut obscure = tr("Believer", "Random Cover Band");
+        obscure.popularity = Some(12);
+        assert!(score(&hit, "believer", &taste) > score(&obscure, "believer", &taste));
+
+        let mut yt_noisy = tr(
+            "Imagine Dragons - Believer REACTION & Full Breakdown Analysis | 1 Hour Loop #shorts",
+            "ReactChannel",
+        );
+        yt_noisy.source = ProviderId::YouTube;
+        yt_noisy.duration_ms = Some(3_600_000);
+        assert!(score(&hit, "believer", &taste) > score(&yt_noisy, "believer", &taste) + 3.0);
     }
 }

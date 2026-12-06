@@ -15,6 +15,7 @@ const WEB_HIDDEN_KEYS = new Set([
   "ytdlp.title",
   "sp.appearance.mini",
   "sp.discord",
+  "sp.discord.jam",
   "sp.discord.id",
   "sp.mcp.mode",
   "sp.support.data",

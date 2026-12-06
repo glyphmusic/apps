@@ -188,7 +188,7 @@ pub fn config_changed(core: &Core) {
     crate::mcp_tools::wake_reconnect();
     if let Some(a) = acct(core) {
         if let Some(b) = core.backend() {
-            if b.account().is_some() && a.sync_pending_count(&b) > 0 {
+            if b.account().is_some() {
                 a.schedule_sync();
             }
         }
@@ -935,10 +935,9 @@ impl Acct {
         let generation = {
             let mut g = self.g();
             g.sync_gen += 1;
+            g.sync_pending = g.sync_pending.max(1);
             g.sync_gen
         };
-        let pending = self.sync_pending_count(&b);
-        self.g().sync_pending = pending;
         let debounce = if self.core.transfer().is_some_and(|tr| tr.running()) {
             Duration::from_secs(15)
         } else {
@@ -947,7 +946,12 @@ impl Acct {
         let me = self.clone();
         crate::rt::spawn(async move {
             tokio::time::sleep(debounce).await;
-            if me.g().sync_gen == generation {
+            if me.g().sync_gen != generation {
+                return;
+            }
+            let pending = me.sync_pending_count(&b);
+            me.g().sync_pending = pending;
+            if pending > 0 && me.g().sync_gen == generation {
                 me.sync_now().await;
             }
         });
@@ -2195,7 +2199,8 @@ async fn sign_out_with(core: Arc<Core>, acc: Arc<Acct>, all: bool) -> Res {
         }
         g.signing_out = true;
     }
-    if let Err(e) = core.st().library.save() {
+    let lib = core.st().library.clone();
+    if let Err(e) = lib.save() {
         tracing::warn!(error = %e, "library: save failed");
     }
     let res = if all { b.account_sign_out_all().await } else { b.account_sign_out().await };
@@ -2335,20 +2340,36 @@ pub async fn profile_playlist(core: C<'_>, handle: String, id: String) -> Res<Ve
 }
 
 /// A website's small icon as a data URL (the server fetches it, so the site
-/// never sees who looks at a profile). `None`: no icon; the app shows its own.
+/// never sees who looks at a profile; kept on disk locally too). `None`: no
+/// icon; the app shows its own.
 pub async fn profile_favicon(core: C<'_>, host: String) -> Res<Option<String>> {
-    let acc = need_acct(core)?;
-    let host = host.trim().to_ascii_lowercase();
-    if let Some(v) = acc.g().favicons.get(&host) {
-        return Ok(v.clone());
+    let host = host.trim().trim_end_matches('.').to_ascii_lowercase();
+    if host.is_empty() {
+        return Ok(None);
     }
-    let b = need_backend(core)?;
-    let url = b.favicon(&host).await.map_err(err)?.map(|bytes| format!("data:image/webp;base64,{}", b64_encode(&bytes)));
-    let mut g = acc.g();
-    if g.favicons.len() > 256 {
-        g.favicons.clear();
+    if let Ok(acc) = need_acct(core) {
+        if let Some(v) = acc.g().favicons.get(&host) {
+            return Ok(v.clone());
+        }
     }
-    g.favicons.insert(host, url.clone());
+    let bytes = match need_backend(core) {
+        Ok(b) => match b.favicon(&host).await {
+            Ok(v) => v,
+            Err(e) => match glyph_core::account::cached_favicon_bytes(&host) {
+                Some(v) => Some(v),
+                None => return Err(err(e)),
+            },
+        },
+        Err(_) => glyph_core::account::cached_favicon_bytes(&host),
+    };
+    let url = bytes.map(|b| format!("data:image/webp;base64,{}", b64_encode(&b)));
+    if let Ok(acc) = need_acct(core) {
+        let mut g = acc.g();
+        if g.favicons.len() > 256 {
+            g.favicons.clear();
+        }
+        g.favicons.insert(host, url.clone());
+    }
     Ok(url)
 }
 

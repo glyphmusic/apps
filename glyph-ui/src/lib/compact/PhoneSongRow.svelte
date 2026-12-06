@@ -2,6 +2,7 @@
   // compact.rs song_row: h 56, gap 12, cover 48 (radius 4), title 15 (accent
   // while it plays), artist 12.5 dim with a downloaded mark; a pink heart
   // when liked; ⋮ 44 px. Swipe right adds it to the queue.
+  import { fade, scale } from "svelte/transition";
   import Icon from "../components/Icon.svelte";
   import Cover from "../components/Cover.svelte";
   import SongTitle from "../components/SongTitle.svelte";
@@ -46,7 +47,7 @@
 
 <div class="wrap" class:swiping-wrap={sx > 0}>
   {#if sx > 0}
-    <div class="under" class:armed style:opacity={Math.min(1, sx / 22)}>
+    <div class="under" class:armed out:fade|local={{ duration: 180 }} style:opacity={Math.min(1, sx / 22)}>
       <span class="u-ic" class:pop={armed}><Icon name="list-plus" size={21} color={armed ? "#0d0d0d" : "var(--accent)"} /></span>
     </div>
   {/if}
@@ -57,7 +58,7 @@
     <span class="cvw">
       <Cover track={tr} size={48} radius={4} />
       {#if deco && !picking}<SongDeco {deco} part="cover" />{/if}
-      {#if picking}<span class="ck" class:on={picked}><Icon name={picked ? "check" : "circle"} size={picked ? 20 : 22} color={picked ? "#000" : "rgba(255,255,255,.9)"} /></span>{/if}
+      {#if picking}<span class="ck" class:on={picked} transition:scale|local={{ duration: 150, start: 0.7 }}><Icon name={picked ? "check" : "circle"} size={picked ? 20 : 22} color={picked ? "#000" : "rgba(255,255,255,.9)"} /></span>{/if}
     </span>
     <span class="tx">
       <span class="t" class:on={now}><SongTitle rating={rating(tr)}>{deco?.title ?? tr.title}</SongTitle>{#if deco}<SongDeco {deco} part="title" />{/if}</span>

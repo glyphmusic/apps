@@ -3,6 +3,7 @@
   // sections: same layout as PhoneListView (big centred mosaic cover that
   // shrinks on scroll, title 24 bold, one dim line, actions with 52 px
   // accent play, 60 px song rows), instead of the desktop song table.
+  import ArtistHoverLink from "../components/ArtistHoverLink.svelte";
   import Icon from "../components/Icon.svelte";
   import MixCover from "../brand/MixCover.svelte";
   import Cover from "../components/Cover.svelte";
@@ -27,6 +28,7 @@
   import { t, tf } from "../i18n.svelte";
   import { trackKey, type Track } from "../api/types";
   import { downloadsView, playListTracks, removeDownloads, toggleListShuffle } from "../pages/lists/actions";
+  import { parseSectionSubtitle } from "../pages/section-subtitle";
   import { phone, scrollFx } from "./cstate.svelte";
   import { ensureCoverPalette, getCoverPalette, pickMosaicPalette, rgbCss } from "./cover-palette.svelte";
 
@@ -39,13 +41,7 @@
 
   // Kind line ("Made for you" / tag) and the mix's artists, then the song count.
   const kindLine = $derived(section.by || section.tags?.[0] || "");
-  const cleanSub = $derived.by(() => {
-    const raw = (section.subtitle ?? "").trim();
-    if (!raw) return "";
-    const parts = raw.split(/\s*·\s*/).filter(Boolean);
-    if (parts.length > 1 && section.title.toLowerCase().includes(parts[0].toLowerCase())) return parts.slice(1).join(" · ");
-    return raw;
-  });
+  const subSegments = $derived(parseSectionSubtitle(section.subtitle, section.title, tracks));
 
   // 2x2 mosaic of distinct covers (like ListCover for playlists).
   let mosaicUrls = $state<string[]>([]);
@@ -133,14 +129,12 @@
     return { transform: `translateY(${(art * 0.5 * sk).toFixed(1)}px) scale(${s.toFixed(4)})`, opacity: Math.min(1, Math.max(0, (1 - sk) * 2)) };
   });
 
-  const here = $derived.by(() => {
-    const c = app.currentKey;
-    return !!c && tracks.some((x) => trackKey(x) === c) && (app.queue.context == null || app.queue.context === section.title);
-  });
-  const playingIdx = $derived.by(() => {
-    const ck = app.currentKey;
-    return ck ? tracks.findIndex((x) => trackKey(x) === ck) : -1;
-  });
+  const here = $derived.by(() => (
+    !!app.player.current && tracks.some((x) => app.isCurrent(x)) && (app.queue.context == null || app.queue.context === section.title)
+  ));
+  const playingIdx = $derived.by(() => (
+    app.player.current ? tracks.findIndex((x) => app.isCurrent(x)) : -1
+  ));
   const hasPlayingInList = $derived(playingIdx >= 0);
 
   function scrollToPlaying() {
@@ -226,7 +220,9 @@
     </div>
     {#if kindLine}<div class="kind">{kindLine}</div>{/if}
     <h1>{section.title}</h1>
-    <div class="n trunc">{tf("common.n_songs", { n: tracks.length })}{cleanSub ? ` · ${cleanSub}` : ""}</div>
+    <div class="n trunc">
+      {tf("common.n_songs", { n: tracks.length })}{#each subSegments as seg} · {#if seg.kind === "artists"}{#each seg.names as artist, j (artist)}{#if j > 0}, {/if}<ArtistHoverLink name={artist} preview={false} />{/each}{:else}{seg.value}{/if}{/each}
+    </div>
     <div class="acts">
       {#if tracks.length && !onWeb()}
         {#if dl.state === "busy"}

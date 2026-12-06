@@ -35,7 +35,6 @@
   import SkeletonSwap from "../components/SkeletonSwap.svelte";
   import Button from "../components/Button.svelte";
   import Decode from "../components/Decode.svelte";
-  import BackPill from "./lists/BackPill.svelte";
   import VerifiedBadge from "./lists/VerifiedBadge.svelte";
   import RoundPlay from "./lists/RoundPlay.svelte";
   import HeroIcon from "./lists/HeroIcon.svelte";
@@ -50,7 +49,7 @@
   import { t, tf } from "../i18n.svelte";
   import { fx, revealK, fadeEdges, setUiSuspended, suspendBackground } from "../ui.svelte";
   import { fade } from "svelte/transition";
-  import { accentTile, themeColors } from "../theme";
+  import { themeColors } from "../theme";
   import { artistRadio, artistRadioKey, compactCount, groupAlbums, playListTracks, playingFrom, releaseKind, toggleListShuffle } from "./lists/actions";
   import { albumLabel } from "./lists/albumMeta.svelte";
   import type { ListKey, Release, Track } from "../api/types";
@@ -719,7 +718,7 @@
             {/if}
           </div>
           {#if heroReady && heroE < 1}<div class="sk" style:opacity={1 - heroE}><Skeleton w="100%" h="100%" radius={compact ? 0 : 14} id="hero-rv-{name}" /></div>{/if}
-          {#if stillLoading}<div class="sk"><Skeleton w="100%" h="100%" radius={compact ? 0 : 14} id="hero-sk-{name}" /></div>{/if}
+          {#if stillLoading}<div class="sk" out:fade={{ duration: 200 }}><Skeleton w="100%" h="100%" radius={compact ? 0 : 14} id="hero-sk-{name}" /></div>{/if}
           {#if compact}<div class="dim-veil"></div>{/if}
         </div>
         {#if compact}<div class="scrim-bot"></div>{/if}
@@ -745,7 +744,6 @@
         </div>
       </div>
       {#if compact}<div class="scrim-top"></div>{/if}
-      <div class="back"><BackPill /></div>
     </section>
     {#if showAbout && !compact}
       {@render aboutCard(false)}
@@ -833,14 +831,10 @@
       <div class="liked rise-list" class:mob={compact}>
         {#if !compact}<SectionTitle icon="heart" title={t("artist.liked")} accent={t("hl.liked")} />{/if}
         <button class="lcard" class:mob={compact} onclick={() => app.openListView(likedList)} oncontextmenu={listMenu}>
-          {#if compact}
-            <span class="l-av">
-              <ArtistAvatar {name} size={48} />
-              <span class="l-badge"><Icon name="heart-fill" size={11} color="#0a0a0a" /></span>
-            </span>
-          {:else}
-            <span class="ltile" style:background={accentTile(0.22, 0.45, accent)}><Icon name="heart-fill" size={20} color="var(--accent)" /></span>
-          {/if}
+          <span class="l-av">
+            <ArtistAvatar {name} size={compact ? 48 : 56} />
+            <span class="l-badge"><Icon name="heart-fill" size={compact ? 11 : 12} color="#0a0a0a" /></span>
+          </span>
           <span class="ltx">
             <span class="ln">{compact ? t("artist.liked") : tf("artist.liked_n", { n: liked.length })}</span>
             <span class="lb trunc">{compact ? `${tf("common.n_songs", { n: liked.length })} · ${name}` : tf("artist.by", { name })}</span>
@@ -903,7 +897,7 @@
   .ap.mob.hero-animating .ap-body { will-change: transform, opacity; }
   .hero-wrap { position: relative; display: flex; flex-direction: column; min-width: 0; }
   .ap.mob .hero-wrap { z-index: 2; }
-  .hero { position: relative; margin: -12px calc(-1 * var(--page-x)) 0; height: 420px; border-radius: 14px 14px 0 0; overflow: hidden; flex: none; }
+  .hero { position: relative; margin: -12px calc(-1 * var(--page-x)) 0; height: 480px; border-radius: 14px 14px 0 0; overflow: hidden; flex: none; }
   /* Phones: the photo also fills the status bar strip (Compact.svelte .bleed), so it is that much taller. */
   .hero.mob {
     --hero-base-h: max(calc(240px + var(--safe-top, env(safe-area-inset-top, 0px))), calc(min(320px, 44vh) + var(--safe-top, env(safe-area-inset-top, 0px))));
@@ -960,7 +954,6 @@
   .scrim-top { position: absolute; top: 0; left: 0; right: 0; height: 112px; pointer-events: none; background: linear-gradient(to bottom, rgba(0,0,0,.32), transparent); }
   .scrim-bot { position: absolute; left: 0; right: 0; bottom: 0; height: 210px; pointer-events: none; background: linear-gradient(to top, transparent 0px, rgba(0,0,0,.48) 54px, rgba(0,0,0,.34) 114px, transparent 210px); }
   .sk { position: absolute; inset: 0; }
-  .back { position: absolute; top: 20px; left: 32px; }
   .hinfo { position: absolute; left: 32px; right: 32px; bottom: 40px; display: flex; flex-direction: column; min-width: 0; }
   .hero-wrap.has-about .hinfo { right: 400px; }
   .hinfo.mob { left: var(--page-x, 16px); right: var(--page-x, 16px); bottom: 6px; transition: transform .38s var(--ease); }
@@ -1080,7 +1073,6 @@
   .l-av { position: relative; flex: none; }
   .l-badge { position: absolute; right: -3px; bottom: -3px; width: 20px; height: 20px; border-radius: 50%; background: var(--accent); border: 2px solid #0e0e0e; display: grid; place-items: center; }
   .lcard:hover { background: linear-gradient(rgba(255, 255, 255, .04), rgba(255, 255, 255, .04)), var(--card); }
-  .ltile { flex: none; width: 56px; height: 56px; border-radius: 8px; display: grid; place-items: center; }
   .ltx { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 2px; }
   .ln { font-size: var(--md); font-weight: 500; color: rgba(255, 255, 255, .95); }
   .lb { font-size: var(--sm); color: rgba(255, 255, 255, .55); }
@@ -1096,15 +1088,14 @@
   /* Cramped desktop (e.g. narrow window or right side panel open): move About below hero and stack Liked songs below Popular songs. */
   @container artist (max-width: 780px) {
     .hero-wrap.has-about { gap: 16px; }
-    .hero { height: 350px; }
+    .hero { height: 400px; }
     .hero-wrap.has-about .hinfo { right: 32px; }
     .hero-wrap > .about { position: static; width: 100%; background: var(--card); }
     .top { flex-direction: column; align-items: stretch; gap: 20px; }
     .liked { width: 100%; }
   }
   @container artist (max-width: 560px) {
-    .hero { height: 320px; }
-    .back { top: 16px; left: 20px; }
+    .hero { height: 360px; }
     .hinfo, .hero-wrap.has-about .hinfo { left: 20px; right: 20px; bottom: 24px; }
     .name { font-size: clamp(26px, 8cqi, 40px); line-height: 1.12; }
   }

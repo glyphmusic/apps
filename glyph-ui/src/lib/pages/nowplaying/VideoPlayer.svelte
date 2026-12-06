@@ -4,6 +4,8 @@
   // live in the persistent root VideoHost.svelte so playback continues
   // uninterrupted when minimized or navigating away.
   import { onDestroy } from "svelte";
+  import { fade, fly, scale } from "svelte/transition";
+  import { cubicOut } from "svelte/easing";
   import Icon from "../../components/Icon.svelte";
   import ErrorCode from "../../components/ErrorCode.svelte";
   import ThinBar from "../../components/ThinBar.svelte";
@@ -11,6 +13,7 @@
   import { t } from "../../i18n.svelte";
   import { ERROR_CODES, extractErrorCode, stripErrorCode } from "../../errors";
   import { fmtTime } from "../../fmt";
+  import { press } from "../../ui.svelte";
   import { hash } from "../../api/demo-data";
   import { videoState } from "./video-state.svelte";
 
@@ -371,7 +374,7 @@
     {/if}
 
     {#if buffering}
-      <div class="center-state over"><div class="spin"></div></div>
+      <div class="center-state over" transition:fade={{ duration: 150 }}><div class="spin"></div></div>
     {/if}
 
     <!-- Overlay controls -->
@@ -400,6 +403,7 @@
         <button
           type="button"
           class="center-play"
+          transition:scale={{ duration: 140, start: 0.88 }}
           aria-label={t("common.play")}
           onclick={(e) => { e.stopPropagation(); togglePlay(); }}
         >
@@ -422,10 +426,10 @@
             <button type="button" class="cbtn" aria-label={playing ? t("common.pause") : t("common.play")} onclick={togglePlay}>
               <Icon name={playing ? "pause" : "play"} size={16} color="#fff" />
             </button>
-            <button type="button" class="cbtn" aria-label="Previous" onclick={() => app.previous()}>
+            <button type="button" class="cbtn nudge-l" use:press aria-label="Previous" onclick={() => app.previous()}>
               <Icon name="skip-back" size={15} color="#fff" />
             </button>
-            <button type="button" class="cbtn" aria-label="Next" onclick={() => app.next()}>
+            <button type="button" class="cbtn nudge-r" use:press aria-label="Next" onclick={() => app.next()}>
               <Icon name="skip-forward" size={15} color="#fff" />
             </button>
             <span class="time mono">{fmtTime(pos)} / {dur ? fmtTime(dur) : "-:--"}</span>
@@ -452,7 +456,7 @@
                   {activeQ?.label ?? (videoState.quality === "auto" ? t("video.quality.auto") : videoState.quality)}
                 </button>
                 {#if qualityOpen}
-                  <div class="q-menu">
+                  <div class="q-menu" in:fly={{ y: 6, duration: 150, easing: cubicOut }} out:fly={{ y: 6, duration: 110, easing: cubicOut }}>
                     <button
                       type="button"
                       class="q-item"
@@ -693,8 +697,11 @@
     color: #fff;
     transition: background-color .14s ease-out, transform .14s ease-out;
   }
+  .cbtn :global(.ic) { transition: transform .26s var(--ease-spring); }
   .cbtn:hover { background: rgba(255, 255, 255, .14); }
-  .cbtn:active { transform: scale(.93); }
+  .cbtn:active { transform: scale(.89); transition-duration: .06s; }
+  .cbtn.nudge-l:global(.pressing) :global(.ic) { transform: translateX(-4.5px) scale(.9); transition-duration: .09s; transition-timing-function: var(--ease); }
+  .cbtn.nudge-r:global(.pressing) :global(.ic) { transform: translateX(4.5px) scale(.9); transition-duration: .09s; transition-timing-function: var(--ease); }
 
   .time { font-size: calc(11.5px * var(--k)); color: rgba(255, 255, 255, .76); margin-left: 4px; white-space: nowrap; }
   .vol-bar { display: flex; align-items: center; margin-right: 4px; }

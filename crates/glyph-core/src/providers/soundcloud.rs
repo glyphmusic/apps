@@ -103,6 +103,7 @@ fn convert_meta(t: SCTrack) -> Track {
         permalink: t.permalink_url,
         external_ids: Default::default(),
         explicit: false, explicit_rating: None,
+        popularity: None,
     }
 }
 

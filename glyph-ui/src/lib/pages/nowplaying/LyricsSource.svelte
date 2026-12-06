@@ -4,6 +4,7 @@
   import { app } from "../../state.svelte";
   import { t } from "../../i18n.svelte";
   import { tip } from "../../ui.svelte";
+  import { drop, smoothSize } from "../../motion";
   import { offset, shiftOffset } from "./lyrics-state.svelte";
 
   let { inline = false }: { inline?: boolean } = $props();
@@ -33,7 +34,7 @@
     ></div>
   {/if}
   <div class="optw" class:open class:inline>
-    <div class="grp">
+    <div class="grp" use:smoothSize={{ axis: "x" }}>
       <button
         class="ob"
         class:open
@@ -57,7 +58,7 @@
         </div>
       {/if}
     </div>
-    {#if open}<div class="pop" class:center={inline}><LyricsOptions {l} onclose={() => (open = false)} /></div>{/if}
+    {#if open}<div class="pop" class:center={inline} use:smoothSize={{ axis: "both" }} in:drop={{ duration: 180 }} out:drop={{ duration: 130 }}><LyricsOptions {l} onclose={() => (open = false)} /></div>{/if}
   </div>
 {/if}
 

@@ -2,6 +2,8 @@
   // Standalone Taste Picker modal opened from Taste Profile ("Tune taste")
   // so users can add or change their favorite seed artists and songs anytime.
   import { onMount } from "svelte";
+  import { fade, scale } from "svelte/transition";
+  import { cubicOut } from "svelte/easing";
   import { app } from "../state.svelte";
   import { backend } from "../api/backend";
   import { t } from "../i18n.svelte";
@@ -51,8 +53,9 @@
   }
 </script>
 
-<ModalLayer dim={0.5} blur={16} vis={1} z={82} onbackdrop={close}>
-  <div class="card" role="dialog" aria-label={t("taste.picker.modal_title")}>
+<div transition:fade|global={{ duration: 160 }}>
+  <ModalLayer dim={0.5} blur={16} vis={1} z={82} onbackdrop={close}>
+    <div class="card" role="dialog" aria-label={t("taste.picker.modal_title")} transition:scale|global={{ start: 0.97, duration: 180, easing: cubicOut }}>
     <div class="head">
       <div class="htx">
         <div class="title">{t("taste.picker.modal_title")}</div>
@@ -73,8 +76,9 @@
         {t("taste.picker.save")}
       </Button>
     </div>
-  </div>
-</ModalLayer>
+    </div>
+  </ModalLayer>
+</div>
 
 <style>
   .card {

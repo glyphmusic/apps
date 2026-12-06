@@ -32,7 +32,7 @@
   import { accentTile, themeColors } from "../theme";
   import { ensureCoverPalette, getCoverPalette, rgbCss } from "./cover-palette.svelte";
   import { rating, splitArtists, trackKey, type Track } from "../api/types";
-  import { fadeEdges, fx, setUiSuspended } from "../ui.svelte";
+  import { fadeEdges, fx, press, setUiSuspended } from "../ui.svelte";
   import { phone, drag, sheetIn, sheetOut, shouldClose, SIDE, SWIPE_ACT } from "./cstate.svelte";
   import { carouselSlides, inferTrackSlideDir, makeSlideSnapshot, nextTrack, prevTrack, type TrackSlideSnapshot } from "./track-slide";
   import { isUnavailable, checkUnavailable } from "../unavailable.svelte";
@@ -498,7 +498,7 @@
       </div>
       <div class="info">
       {#if !app.videoMode && showLyricLine && lyCur}
-        <button class="line" style:margin-top="{lineMt}px" onclick={() => (phone.lyricsOpen = true)}>
+        <button class="line" transition:fade={{ duration: 150 }} style:margin-top="{lineMt}px" onclick={() => (phone.lyricsOpen = true)}>
           {#if lyOut}
             {#key lyOut.id}
               <span class="line-tx trunc" class:out-up={lyOut.dir === 1} class:out-down={lyOut.dir === -1} aria-hidden="true">{lyOut.text}</span>
@@ -535,14 +535,14 @@
         <div class="seek" style:margin-top="{seekMt}px">
           <div class="seek-bar" bind:this={seekWrap} data-no-longpress>
             <ThinBar width="100%" value={frac} live={false} onpick={(f) => dur && app.seek(f * dur)} onhold={holdSeek} />
-            {#if laPct != null && lbPct != null}<span class="loop-band" style:left="{laPct}%" style:width="{Math.max(0, lbPct - laPct)}%"></span>{/if}
-            {#if laPct != null}<span class="lh" style:left="calc({laPct}% - 10px)" onpointerdown={dragLoop(true)} role="slider" aria-valuenow={Math.round(laPct)} tabindex="-1"><i></i></span>{/if}
-            {#if lbPct != null}<span class="lh" style:left="calc({lbPct}% - 10px)" onpointerdown={dragLoop(false)} role="slider" aria-valuenow={Math.round(lbPct)} tabindex="-1"><i></i></span>{/if}
+            {#if laPct != null && lbPct != null}<span class="loop-band" transition:fade={{ duration: 140 }} style:left="{laPct}%" style:width="{Math.max(0, lbPct - laPct)}%"></span>{/if}
+            {#if laPct != null}<span class="lh" transition:fade={{ duration: 140 }} style:left="calc({laPct}% - 10px)" onpointerdown={dragLoop(true)} role="slider" aria-valuenow={Math.round(laPct)} tabindex="-1"><i></i></span>{/if}
+            {#if lbPct != null}<span class="lh" transition:fade={{ duration: 140 }} style:left="calc({lbPct}% - 10px)" onpointerdown={dragLoop(false)} role="slider" aria-valuenow={Math.round(lbPct)} tabindex="-1"><i></i></span>{/if}
           </div>
           <div class="times mono">
             <span>{fmtTime(app.position)}</span>
             {#if loopA != null}
-              <button type="button" class="loop-pill" onclick={() => app.setLoop(null, null)}>
+              <button type="button" class="loop-pill" transition:fade={{ duration: 140 }} onclick={() => app.setLoop(null, null)}>
                 <span>A {fmtTime(loopA)}{loopB != null ? ` – B ${fmtTime(loopB)}` : " …"}</span>
                 <Icon name="x" size={11} color="var(--accent)" />
               </button>
@@ -551,11 +551,11 @@
           </div>
         </div>
         <div class="transport" style:margin-top="{trMt}px">
-          <button class="side" onclick={() => app.toggleShuffle()} aria-label={t("tip.shuffle")}><Icon name="shuffle" size={19} color={app.player.shuffle ? "var(--accent)" : "var(--dim)"} /></button>
+          <button class="side" use:press onclick={() => app.toggleShuffle()} aria-label={t("tip.shuffle")}><Icon name="shuffle" size={19} color={app.player.shuffle ? "var(--accent)" : "var(--dim)"} /></button>
           <IconButton name="skip-back" size={22} box={46} color="var(--text)" notip onclick={() => app.previous()} />
-          <button class="big" style:width="{playBtn}px" style:height="{playBtn}px" onclick={() => app.togglePlay()} aria-label={t("common.play")}><PlayGlyph loading={app.loading} playing={app.playing} size={Math.round(playBtn * 0.39)} button={playBtn} /></button>
+          <button class="big" use:press style:width="{playBtn}px" style:height="{playBtn}px" onclick={() => app.togglePlay()} aria-label={t("common.play")}><PlayGlyph loading={app.loading} playing={app.playing} size={Math.round(playBtn * 0.39)} button={playBtn} /></button>
           <IconButton name="skip-forward" size={22} box={46} color="var(--text)" notip onclick={() => app.next()} />
-          <button class="side" onclick={() => app.cycleRepeat()} aria-label={t("tip.repeat")}><Icon name={app.player.repeat === "one" ? "repeat-1" : "repeat"} size={19} color={app.player.repeat !== "off" ? "var(--accent)" : "var(--dim)"} /></button>
+          <button class="side" use:press onclick={() => app.cycleRepeat()} aria-label={t("tip.repeat")}><Icon name={app.player.repeat === "one" ? "repeat-1" : "repeat"} size={19} color={app.player.repeat !== "off" ? "var(--accent)" : "var(--dim)"} /></button>
         </div>
       {/if}
       <div class="tools" style:margin-top="{toolsMt}px">
@@ -566,7 +566,7 @@
       </div>
       </div>
       {#if settled && !app.videoMode && hasLyrics}
-        <div class="card ly" in:fade={{ duration: 180 }} style:margin-top="{cardMt}px" style:background={tile} onclick={() => (phone.lyricsOpen = true)} onkeydown={() => {}} role="button" tabindex="-1">
+        <div class="card ly" transition:fade={{ duration: 180 }} style:margin-top="{cardMt}px" style:background={tile} onclick={() => (phone.lyricsOpen = true)} onkeydown={() => {}} role="button" tabindex="-1">
           <div class="ch"><b>{t("np.mode.lyrics")}</b><span class="ex"><Icon name="maximize-2" size={15} color="#fff" /></span></div>
           <div class="ly-scroll scroll" bind:this={lyBox} use:fadeEdges={{ top: 20, bottom: 20, minOverflow: 8 }}>
             {#if app.lyrics.loading}
@@ -585,7 +585,7 @@
         <NpArtistCards track={cur} onopen={close} part="about" marginTop={!hasLyrics ? cardMt : undefined} />
       {/if}
       {#if settled && app.upNext.length}
-        <div class="card q" in:fade={{ duration: 180 }} style:margin-top={app.videoMode ? `${cardMt}px` : undefined}>
+        <div class="card q" transition:fade={{ duration: 180 }} style:margin-top={app.videoMode ? `${cardMt}px` : undefined}>
           <div class="ch"><b>{t("queue.next")}</b><button class="oq" onclick={() => (app.showQueue = true)}>{t("np.open_queue")}<Icon name="chevron-right" size={14} /></button></div>
           {#each app.upNext.slice(0, 4) as u}
             {@const unavail = !app.isDownloaded(u.track) && isUnavailable(u.track)}
@@ -707,8 +707,10 @@
   .times { display: flex; align-items: center; justify-content: space-between; font-size: calc(11.5px * var(--k)); color: var(--faint); }
   .loop-pill { display: inline-flex; align-items: center; gap: 5px; height: 20px; padding: 0 7px; border-radius: 6px; background: color-mix(in srgb, var(--accent) 18%, rgba(255, 255, 255, .06)); color: var(--accent); font-size: calc(10.5px * var(--k)); font-weight: 600; }
   .transport { margin-top: 10px; display: flex; align-items: center; justify-content: space-between; }
-  .side { width: 40px; height: 40px; display: grid; place-items: center; }
-  .big { width: 56px; height: 56px; border-radius: 50%; background: #fff; display: grid; place-items: center; }
+  .side { width: 40px; height: 40px; display: grid; place-items: center; transition: transform .26s var(--ease-spring); }
+  .side:global(.pressing) { transform: scale(.86); transition-duration: .09s; transition-timing-function: var(--ease); }
+  .big { width: 56px; height: 56px; border-radius: 50%; background: #fff; display: grid; place-items: center; transition: transform .26s var(--ease-spring); }
+  .big:global(.pressing) { transform: scale(.88); transition-duration: .09s; transition-timing-function: var(--ease); }
   .tools { margin-top: 6px; display: flex; align-items: center; gap: 4px; }
   .tools :global(.ib:last-child) { margin-right: -8px; }
   .dv { flex: 1; min-width: 0; height: 40px; display: flex; align-items: center; gap: 8px; font-size: calc(12.5px * var(--k)); font-weight: 500; color: var(--dim); }

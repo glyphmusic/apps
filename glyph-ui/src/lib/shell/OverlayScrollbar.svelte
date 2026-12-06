@@ -4,6 +4,7 @@
   // Supports a subtle desktop playlist rail (`framed`), a minimal thumb-only
   // touch mode (`compact`) that widens on press and lingers briefly after release,
   // and an optional accent marker showing where the playing song sits.
+  import { fade } from "svelte/transition";
   import { tip } from "../ui.svelte";
   import { COMPACT_RELEASE_HOLD_MS, computeThumbHeight, SCROLL_IDLE_MS } from "./overlay-scrollbar";
 
@@ -238,6 +239,7 @@
       type="button"
       class="marker"
       tabindex="-1"
+      transition:fade={{ duration: 120 }}
       style:transform="translateY({markerY}px)"
       aria-label={markerLabel}
       use:tip={compact ? undefined : { label: markerLabel, side: "left" }}

@@ -1,6 +1,7 @@
 <script lang="ts">
   // Bottom "Recommended" songs section for own playlists (same suggestion engine
   // as AddSongsPanel). Extracted from ListView.svelte to keep list layout modular.
+  import ArtistHoverLink from "../../components/ArtistHoverLink.svelte";
   import IconButton from "../../components/IconButton.svelte";
   import Button from "../../components/Button.svelte";
   import Cover from "../../components/Cover.svelte";
@@ -96,7 +97,7 @@
             <span class="rec-tx">
               <span class="rec-tl"><SongTitle rating={rating(tr)}>{tr.title}</SongTitle></span>
               <span class="rec-ar">
-                <button class="link trunc" onclick={(e) => { e.stopPropagation(); app.openArtistPage(tr.artist); }}>{tr.artist}</button>
+                <ArtistHoverLink name={tr.artist} track={tr} trunc delay={320} />
               </span>
             </span>
             {#if showAlbumCol}

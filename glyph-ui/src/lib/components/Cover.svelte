@@ -86,6 +86,7 @@
   import { fx } from "../ui.svelte";
   import { cornerPx } from "../corners";
   import { asciiCoverSrc } from "../ascii-cover.svelte";
+  import { drawTileField } from "../brand/mix-cover";
   let { track, size = 40, radius = 6, round = false }: { track: Track | null | undefined; size?: number; radius?: number; round?: boolean } = $props();
   const r = $derived(round ? size / 2 : radius);
   const key = $derived(track ? trackKey(track) : "");
@@ -497,13 +498,21 @@
     errSig = sig;
     phase = "none";
   }
+  const phIconSize = $derived(Math.min(64, Math.max(14, size * 0.36)));
+  function paintPh(cv: HTMLCanvasElement, k: { s: number; seed: string; isz: number }) {
+    drawTileField(cv, k.s, "track", 0, 0, k.seed, k.isz);
+    return { update: (n: typeof k) => drawTileField(cv, n.s, "track", 0, 0, n.seed, n.isz) };
+  }
 </script>
 
 <div class="cv" bind:this={box} style:width="{size}px" style:height="{size}px" style:border-radius={round ? `${r}px` : cornerPx(r)} style:--cv-blur="{Math.round(Math.min(14, Math.max(3, size * 0.08)))}px">
   {#if (displayPhase === "loading" && !timedOut) || showUnveil || (asciiMode && displayUrl && !renderSrc)}
     <Skeleton w={size} h={size} radius={r} id={key} />
   {:else if displayPhase === "none" || (displayPhase === "loading" && timedOut)}
-    <div class="ph"><Icon name="music-2" size={Math.min(64, Math.max(14, size * 0.36))} color="var(--faint)" /></div>
+    <div class="ph">
+      {#if size >= 28}<canvas use:paintPh={{ s: size, seed: key || track?.title || "track", isz: phIconSize }} aria-hidden="true"></canvas>{/if}
+      <span class="ic"><Icon name="music-2" size={phIconSize} color="var(--faint)" /></span>
+    </div>
   {/if}
   {#if under && renderSrc && displayPhase === "ready"}
     <img src={under} alt="" draggable="false" decoding="sync" />
@@ -535,5 +544,7 @@
     from { opacity: 0; filter: blur(calc(var(--cv-blur) * .6)); }
     to { opacity: 1; filter: blur(0); }
   }
-  .ph { width: 100%; height: 100%; display: grid; place-items: center; }
+  .ph { position: relative; width: 100%; height: 100%; display: grid; place-items: center; }
+  .ph canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .ph .ic { position: relative; display: grid; place-items: center; }
 </style>

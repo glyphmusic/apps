@@ -6,6 +6,7 @@
   // Glyph's bridge. The bridge reports the content's height (the frame grows
   // with it, up to the place's limit) and presses on `data-action` elements,
   // which go to the plugin. Flat and borderless, like the page around it.
+  import { fade } from "svelte/transition";
   import { slotAction, slotDoc, slotsIn } from "../plugin-slots.svelte";
   import { tf } from "../i18n.svelte";
   import type { PluginSlot } from "../settings/types";
@@ -36,7 +37,7 @@
 <svelte:window onmessage={onMessage} />
 
 {#if list.length}
-  <div class="slots" data-part="plugin-slot" data-place={place}>
+  <div class="slots" data-part="plugin-slot" data-place={place} transition:fade={{ duration: 160 }}>
     {#each list as s (key(s))}
       <iframe
         bind:this={frames[key(s)]}

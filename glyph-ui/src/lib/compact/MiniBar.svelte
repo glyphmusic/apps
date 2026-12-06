@@ -304,8 +304,8 @@
   .a { font-size: var(--sm); color: var(--dim); }
   .acts { position: relative; z-index: 1; flex: none; display: flex; align-items: center; gap: 2px; }
   .play { flex: none; width: 40px; height: 44px; display: grid; place-items: center; }
-  .play i { display: grid; place-items: center; }
-  .play:global(.pressing) i { animation: press .25s var(--ease); }
+  .play i { display: grid; place-items: center; transition: transform .26s var(--ease-spring); }
+  .play:global(.pressing) i { transform: scale(.86); transition-duration: .09s; transition-timing-function: var(--ease); }
   .prog { position: absolute; z-index: 1; left: 8px; right: 8px; bottom: 0; height: 2px; border-radius: 1px; background: rgba(255, 255, 255, .12); }
   .prog i { display: block; height: 100%; border-radius: inherit; background: #fff; }
   /* Side rail: song on top, progress line, then like / play / next in a row. */

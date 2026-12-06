@@ -6,6 +6,7 @@
   // there is no picture); a picked one turns accent with a check in the middle.
   // Below, three small bars fill up to the goal of three picks.
   import { onMount } from "svelte";
+  import { fade, scale, slide } from "svelte/transition";
   import { backend } from "../../api/backend";
   import { t, tf } from "../../i18n.svelte";
   import { primaryArtist, trackKey, type OnboardingArtist, type OnboardingCatalogResponse, type SearchResults, type Track } from "../../api/types";
@@ -233,7 +234,7 @@
         spellcheck="false"
       />
       {#if query}
-        <button type="button" class="clr" aria-label={t("tip.x")} onclick={() => { query = ""; onQueryInput(); }}>
+        <button type="button" class="clr" transition:scale={{ duration: 120, start: 0.7 }} aria-label={t("tip.x")} onclick={() => { query = ""; onQueryInput(); }}>
           <Icon name="x" size={13} color="var(--dim)" />
         </button>
       {/if}
@@ -249,7 +250,7 @@
   </div>
 
   {#if mode === "artists" && !query.trim() && genres.length}
-    <div class="genres">
+    <div class="genres" transition:slide={{ duration: 160 }}>
       <button type="button" class="gchip" class:on={genre === "all"} onclick={() => (genre = "all")}>{t("taste.picker.all")}</button>
       {#each genres as g (g)}
         <button type="button" class="gchip" class:on={genre === g} onclick={() => (genre = genre === g ? "all" : g)}>{g}</button>
@@ -350,7 +351,7 @@
     flex: 1;
     min-width: 0;
     height: 34px;
-    padding: 0 10px;
+    padding: 0 6px 0 10px;
     border-radius: 9px;
     background: rgba(255, 255, 255, .07);
     display: flex;
@@ -368,7 +369,7 @@
     font-family: var(--font);
   }
   .search input::placeholder { color: var(--faint); }
-  .clr { width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; flex: none; }
+  .clr { width: 22px; height: 22px; border-radius: 5px; display: grid; place-items: center; flex: none; }
   .clr:hover { background: rgba(255, 255, 255, .1); }
   .modes {
     flex: none;

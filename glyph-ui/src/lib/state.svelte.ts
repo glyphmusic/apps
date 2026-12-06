@@ -9,7 +9,7 @@ import type {
   Account, ArtistMetaItem, ArtistPage, BackendState, Config, Device, HomeFeeds, Library, ListKey, Lyrics, PlayerState, Playlist,
   QueueState, RecentItem, ReleaseKind, RepeatMode, SearchResults, Snapshot, Track, UpdateInfo,
 } from "./api/types";
-import { listId, primaryArtist, rating, sameList, trackKey } from "./api/types";
+import { listId, primaryArtist, rating, sameList, sameTrack, trackKey } from "./api/types";
 import { highQualityUrl, lowQualityUrl, mediumQualityUrl, type ImagePair } from "./images";
 import { setLang, t, tf } from "./i18n.svelte";
 import { applyUnavailableDelta, hydrateUnavailable } from "./unavailable.svelte";
@@ -72,6 +72,30 @@ export interface VideoPlaybackProxy {
   restart(): void;
 }
 
+export interface LibraryCtx {
+  /** Open folder id, or null for the top-level library. */
+  folder?: string | null;
+  /** Current library sort order (when opened on the Library page). */
+  sort?: "default" | "name" | "songs";
+  onSort?: (sort: "default" | "name" | "songs") => void;
+  /** Opens and focuses the inline library filter (when opened on the Library page). */
+  onFilter?: () => void;
+}
+
+export interface NowPlayingCtx {
+  /** Opened from the Now Playing page itself vs. the sidebar button. */
+  inView?: boolean;
+}
+
+export interface QueueCtx {
+  canSave: boolean;
+  canClear: boolean;
+  radioOn: boolean;
+  onSave: () => void;
+  onClear: () => void;
+  onToggleRadio: () => void;
+}
+
 export interface CtxMenu {
   x: number; y: number;
   track: Track | null;
@@ -83,6 +107,12 @@ export interface CtxMenu {
   list?: ListKey | null;
   /** Library folder (its id). */
   folder?: string | null;
+  /** Right-click on the library background or Library sidebar item: quick actions menu. */
+  library?: LibraryCtx | null;
+  /** Right-click on Now Playing background or sidebar button: view & playback quick actions. */
+  nowPlayingMenu?: NowPlayingCtx | null;
+  /** Right-click on empty Queue panel space: queue quick actions. */
+  queueMenu?: QueueCtx | null;
   sidebar?: string | null;
   /** Queue row. */
   queueIndex?: number | null;
@@ -267,6 +297,7 @@ class App {
   feedbackOpen = $state(false);
   /** Standalone Taste Picker modal (opened from Taste Profile to retrain picks). */
   tastePickerOpen = $state(false);
+  uiRefreshOpen = $state(false);
   onboarding = $state(false);
   /** Optional interactive feature guide modal (overlays/FeatureGuide.svelte). */
   featureGuide = $state(false);
@@ -280,7 +311,7 @@ class App {
   searchQuery = $state("");
   searchFilter = $state<SearchFilter>("all");
   searchFocused = $state(false);
-  home = $state<HomeFeeds>({ recs: [], trending: [], new_releases: [], mixes: [], loading: true });
+  home = $state<HomeFeeds>({ recs: [], trending: [], community_liked: [], community_played: [], new_releases: [], mixes: [], loading: true });
   artists = $state<Record<string, ArtistPage>>({});
   lyrics = $state<{ key: string | null; lyrics: Lyrics | null; loading: boolean }>({ key: null, lyrics: null, loading: false });
   downloading = $state<Record<string, number | null>>({});
@@ -291,6 +322,8 @@ class App {
 
   /** Seconds, eased between backend reports (app.rs pos_anchor). */
   private posAnchor = { pos: 0, at: performance.now() };
+  /** Guards optimistic `play()` against an in-flight `player` event for the previous song. */
+  private pendingPlay: { key: string; at: number } | null = null;
   clock = $state(0);
   private clockUntil = 0;
   private clockTimer = 0;
@@ -313,7 +346,7 @@ class App {
     const snap = await fetchInitialSnapshot(api);
     this.config = normalizeConfig(snap.config);
     if (typeof document !== "undefined") {
-      applyTheme(this.config.visuals.theme, this.config.ui.text_scale);
+      applyTheme(this.config.visuals.theme, this.config.ui.text_scale, this.config.ui.font, this.config.ui.icon_style);
     }
     this.library = snap.library;
     this.queue = snap.queue;
@@ -337,6 +370,16 @@ class App {
     if (snap.first_run && !inSideWindow()) this.tuneVisuals();
 
     api.on("player", (p) => {
+      if (this.pendingPlay) {
+        const incoming = p.current ? trackKey(p.current) : null;
+        if (incoming === this.pendingPlay.key) {
+          this.pendingPlay = null;
+        } else if (performance.now() - this.pendingPlay.at < 1500) {
+          return;
+        } else {
+          this.pendingPlay = null;
+        }
+      }
       const next = { ...this.player, ...p };
       this.setPlayer(next);
       for (const fn of this.backendPlayerListeners) fn(next.status);
@@ -395,8 +438,10 @@ class App {
     api.on("home", (h) => {
       syncTrackRatings(h.recs);
       syncTrackRatings(h.trending);
+      if (h.community_liked?.length) syncTrackRatings(h.community_liked);
+      if (h.community_played?.length) syncTrackRatings(h.community_played);
       this.home = h;
-      if (!h.loading && (h.recs.length || h.trending.length)) homeCacheSave($state.snapshot(h) as HomeFeeds);
+      if (!h.loading && (h.recs.length || h.trending.length || h.community_liked?.length || h.community_played?.length)) homeCacheSave($state.snapshot(h) as HomeFeeds);
     });
     api.on("artist", (a) => this.cacheArtist(a));
     api.on("lyrics", (l) => { if (l.key === this.lyrics.key || l.key === this.currentKey) this.lyrics = l; });
@@ -783,7 +828,7 @@ class App {
     return Math.min(d, pos + (performance.now() - at) / 1000);
   }
 
-  isCurrent(t: Track) { return this.currentKey === trackKey(t); }
+  isCurrent(t: Track) { return !!this.player.current && sameTrack(this.player.current, t); }
 
   onBackendPlayerStatus(fn: (status: PlayerState["status"]) => void): () => void {
     this.backendPlayerListeners.add(fn);
@@ -799,19 +844,20 @@ class App {
     for (const fn of this.explicitAudioPlayListeners) fn();
   }
 
-  play(tracks: Track[], index = 0, context?: string) {
+  play(tracks: Track[], index = 0, context?: string, fromListOverride?: ListKey | null) {
     const t0 = tracks[index];
     if (!t0) return;
     this.skipHint = null;
-    const sameTrack = !!this.player.current && trackKey(this.player.current) === trackKey(t0);
-    if (this.videoMode && sameTrack && this.videoPlayback) {
+    const same = this.isCurrent(t0);
+    if (this.videoMode && same && this.videoPlayback) {
       this.videoPlayback.restart();
     } else {
       this.notifyExplicitAudioPlay();
     }
+    this.pendingPlay = { key: trackKey(t0), at: performance.now() };
     this.optimistic({ current: t0, status: "loading", position: 0, duration: t0.duration_ms ? t0.duration_ms / 1000 : null });
     // Started from an open list or artist page: counts for Home Recently played & sidebar.
-    const l = this.view === "list" ? this.openList : null;
+    const l = fromListOverride !== undefined ? fromListOverride : (this.view === "list" ? this.openList : null);
     const fromList = l && l.kind === "album" ? { ...l, tracks: [] } : l;
     backend().call("set_playing_from", { list: fromList });
     const from = {
@@ -820,7 +866,11 @@ class App {
       search: this.view === "search",
     };
     this.playOrigin = { context: context ?? null, list: fromList, artist: from.artist };
-    return backend().call("play", { tracks, index, context: context ?? null, from });
+    const wantKey = trackKey(t0);
+    return backend().call("play", { tracks, index, context: context ?? null, from }).catch((err) => {
+      if (this.pendingPlay?.key === wantKey) this.pendingPlay = null;
+      throw err;
+    });
   }
 
   /**
@@ -886,9 +936,9 @@ class App {
   recentSkipDir(): -1 | 0 | 1 {
     return this.skipHint && performance.now() - this.skipHint.at < 1500 ? this.skipHint.dir : 0;
   }
-  next() { this.skipHint = { dir: -1, at: performance.now() }; return backend().call("next"); }
-  previous() { this.skipHint = { dir: 1, at: performance.now() }; return backend().call("previous"); }
-  previousSong() { this.skipHint = { dir: 1, at: performance.now() }; return backend().call("previous_song"); }
+  next() { this.pendingPlay = null; this.skipHint = { dir: -1, at: performance.now() }; return backend().call("next"); }
+  previous() { this.pendingPlay = null; this.skipHint = { dir: 1, at: performance.now() }; return backend().call("previous"); }
+  previousSong() { this.pendingPlay = null; this.skipHint = { dir: 1, at: performance.now() }; return backend().call("previous_song"); }
   seek(sec: number) {
     if (this.videoMode && this.videoPlayback) {
       this.videoPlayback.seek(sec);
@@ -983,7 +1033,7 @@ class App {
     this.queueHeld = null;
   }
   queueClear() { return backend().call("queue_clear"); }
-  queueJump(index: number) { this.skipHint = null; return backend().call("queue_jump", { index }); }
+  queueJump(index: number) { this.pendingPlay = null; this.skipHint = null; return backend().call("queue_jump", { index }); }
   /** Songs after the current one. */
   get upNext(): { track: Track; index: number }[] {
     const i = this.queue.index ?? -1;
@@ -1316,7 +1366,7 @@ class App {
       case "recent": return t("library.recent");
       case "playlist": return this.playlist(l.id)?.name ?? "";
       case "album": return l.title;
-      case "artist_liked": return t("library.liked");
+      case "artist_liked": return `${l.artist} · ${t("library.liked")}`;
       case "downloads": return t("library.downloads");
     }
   }
@@ -1681,13 +1731,24 @@ class App {
   }
 
   // ---- search (app/search.rs) ----
+  private searchCache = new Map<string, { at: number; res: SearchResults }>();
+  private cacheSearchResult(r: SearchResults) {
+    const key = r.query.trim().toLowerCase();
+    if (!key || r.loading || r.error || (!r.tracks.length && !r.artists.length && !r.albums.length)) return;
+    this.searchCache.delete(key);
+    this.searchCache.set(key, { at: Date.now(), res: r });
+    if (this.searchCache.size > 32) {
+      const oldest = this.searchCache.keys().next().value;
+      if (oldest !== undefined) this.searchCache.delete(oldest);
+    }
+  }
   setQuery(q: string) {
     this.searchQuery = q;
     clearTimeout(this.searchTimer);
     if (!q.trim()) { this.search = { ...this.search, query: "", tracks: [], artists: [], albums: [], lyric_hits: [], mixes: [], loading: false }; return; }
     if (/^(https?:\/\/|glyph:)/i.test(q.trim())) return;
-    // Short pause after typing: searches start soon, without one per key.
-    this.searchTimer = window.setTimeout(() => this.runSearch(q), 300);
+    // Fast debounce: searches start almost immediately without firing on every keystroke.
+    this.searchTimer = window.setTimeout(() => this.runSearch(q), 110);
   }
   runSearch(q = this.searchQuery) {
     clearTimeout(this.searchTimer);
@@ -1695,11 +1756,22 @@ class App {
     if (!q) return;
     if (/^(https?:\/\/|glyph:)/i.test(q)) return this.importText(q);
     if (this.view !== "search") this.navigate("search");
+    const cached = this.searchCache.get(q.toLowerCase());
+    if (cached && Date.now() - cached.at < 300_000) {
+      this.search = { ...cached.res, query: q, loading: false };
+      this.scheduleClock();
+      return;
+    }
     this.search = { query: q, tracks: [], artists: [], albums: [], suggestions: [], lyric_hits: [], mixes: [], loading: true, more: false, errors: [] };
     this.scheduleClock();
     backend().call<SearchResults & { paste?: string; text?: string }>("search", { query: q, page: 0 }).then((r) => {
       if (r?.paste) return this.pasted(r.paste, r.text ?? q);
-      if (r && this.view === "search" && r.query === this.search.query) { syncTrackRatings(r.tracks); this.search = r; this.scheduleClock(); }
+      if (r && this.view === "search" && r.query === this.search.query) {
+        syncTrackRatings(r.tracks);
+        this.search = r;
+        this.cacheSearchResult(r);
+        this.scheduleClock();
+      }
     }).catch(() => { if (this.view === "search" && this.search.query === q) { this.search = { ...this.search, loading: false, error: t("status.backend_offline") }; this.scheduleClock(); } });
   }
   /** A code or link was pasted into the search field: it is imported instead. */
@@ -1773,11 +1845,13 @@ class App {
     }
     backend().call<HomeFeeds>("home").then((h) => {
       if (!h) return;
-      const empty = !h.recs.length && !h.trending.length && !h.new_releases.length;
+      const empty = !h.recs.length && !h.trending.length && !h.new_releases.length && !(h.community_liked?.length) && !(h.community_played?.length);
       // A failed refresh (offline, server busy) keeps the cached feeds.
-      if (empty && (this.home.recs.length || this.home.trending.length)) { this.home = { ...this.home, loading: false }; return; }
+      if (empty && (this.home.recs.length || this.home.trending.length || this.home.community_liked?.length || this.home.community_played?.length)) { this.home = { ...this.home, loading: false }; return; }
       syncTrackRatings(h.recs);
       syncTrackRatings(h.trending);
+      if (h.community_liked?.length) syncTrackRatings(h.community_liked);
+      if (h.community_played?.length) syncTrackRatings(h.community_played);
       this.home = h;
       if (!empty) homeCacheSave($state.snapshot(h) as HomeFeeds);
     }).catch(() => { this.home = { ...this.home, loading: false }; });

@@ -12,11 +12,11 @@
 </button>
 
 <style>
-  .rp { position: relative; flex: none; display: grid; place-items: center; border-radius: 50%; background: #fff; }
+  .rp { position: relative; flex: none; display: grid; place-items: center; border-radius: 50%; background: #fff; transition: transform .26s var(--ease-spring); }
   .rp.acc { background: var(--accent); }
   .rp::after { content: ""; position: absolute; inset: 0; border-radius: inherit; background: rgba(0, 0, 0, .1); opacity: 0; transition: opacity .12s ease-out; }
   .rp:hover::after { opacity: 1; }
-  .rp:global(.pressing) { animation: press .25s var(--ease); }
+  .rp:global(.pressing) { transform: scale(.88); transition-duration: .09s; transition-timing-function: var(--ease); }
   .g { display: grid; place-items: center; }
   .g.nudge { padding-left: 2px; }
 </style>

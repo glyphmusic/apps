@@ -38,7 +38,7 @@ export function demoConfig(): Config {
     updates: { repo: "glyphmusic/apps", check_on_start: true, auto_install: false, channel: "stable" },
     audio: { crossfade_s: 0, quality: "auto", download_quality: "high", download_parallelism: 3, download_adaptive: true, level: "normal", normalize: true, hide_explicit: false, channels: "stereo", eq_enabled: false, eq_preset: "flat", eq_gains: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0], eq_user_presets: [], eq_bass_db: 0, eq_headroom_db: 0, output_device: null },
     storage: { cache_limit_mb: 2048, data_saver: false, download_dir: null },
-    integrations: { discord_presence: true, discord_client_id: "" },
+    integrations: { discord_presence: true, discord_jam_invite: false, discord_client_id: "" },
     sharing: { glyph_links: true, profile_sections: ["now", "playlists", "top", "recent", "artists"] },
     player: { volume: 0.8, shuffle: false, repeat: "off", show_queue: false, mini_on_top: true, mini_large: false },
     playback: { shuffle: "smart", skip_unplayable: true, patient_search: false },
@@ -50,7 +50,7 @@ export function demoConfig(): Config {
     devices: { discovery: true },
     plugins: { auto_update: true, skip_install_warning: false, sort: "stars", disabled: [] },
     desktop: { autostart: false, start_in_tray: false },
-    ui: { wheel_seek_s: 5, wheel_volume_pct: 5, np_download: true, np_lyrics: true, np_lyric_line: true, np_cover_color: true, np_cover_bg: false, list_glow: true, shake_feedback: true, keys: {}, reveal_downloads: true, text_scale: 1, recommendations: true },
+    ui: { wheel_seek_s: 5, wheel_volume_pct: 5, np_download: true, np_lyrics: true, np_lyric_line: true, np_cover_color: true, np_cover_bg: false, list_glow: true, shake_feedback: true, keys: {}, reveal_downloads: true, text_scale: 1, recommendations: true, font: "figtree", icon_style: "filled" },
     local: { folders: [] },
   };
 }
@@ -175,7 +175,7 @@ export class DemoBackend implements Backend, DemoCtx {
     this.addRecent(q.items[i]);
   }
   private addRecent(t: Track) {
-    this.library.recent = [{ kind: "song", track: t } as RecentItem, ...this.library.recent.filter((r) => !(r.kind === "song" && trackKey(r.track) === trackKey(t)))].slice(0, 50);
+    this.library.recent = [{ kind: "song", track: t } as RecentItem, ...this.library.recent.filter((r) => !(r.kind === "song" && trackKey(r.track) === trackKey(t)))].slice(0, 1000);
     this.saveLibrary();
   }
 
@@ -292,6 +292,8 @@ export class DemoBackend implements Backend, DemoCtx {
       home: (): HomeFeeds => ({
         recs: [27, 28, 29, 19, 20, 21, 33, 37, 41, 14, 32, 24].map((i) => TRACKS[i % TRACKS.length]),
         trending: [17, 12, 14, 2, 3, 5, 38, 39, 43, 34, 25, 15].map((i) => TRACKS[i % TRACKS.length]),
+        community_liked: [0, 4, 8, 11, 16, 22, 26, 30, 35, 40, 6, 10].map((i) => TRACKS[i % TRACKS.length]),
+        community_played: [1, 7, 13, 18, 23, 31, 36, 42, 9, 15, 20, 28].map((i) => TRACKS[i % TRACKS.length]),
         new_releases: DEMO_NEW_RELEASES,
         mixes: demoMixes(this),
         loading: false,

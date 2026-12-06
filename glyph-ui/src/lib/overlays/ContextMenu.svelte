@@ -33,7 +33,10 @@
   import MenuItem from "./menu/MenuItem.svelte";
   import Sep from "./menu/Sep.svelte";
   import Flyout from "./menu/Flyout.svelte";
-  import { app } from "../state.svelte";
+  import { smoothSize } from "../motion";
+  import { app, type LibraryCtx } from "../state.svelte";
+  import { adv } from "../settings/advanced.svelte";
+  import { toggleWebMini } from "../web-mini.svelte";
   import { playlistScroll } from "../state/list-nav.svelte";
   import { pluginMenu, runMenu, type MenuTarget } from "../settings/plugin-extras.svelte";
   import type { PluginMenuEntry } from "../settings/types";
@@ -51,7 +54,7 @@
   } from "../pages/lists/actions";
 
   const MENU_W = 244, SUB_W = 228, SUB_GAP = 5;
-  type Sub = "playlist" | "recommend" | "more" | "storage" | "versions" | "artists" | "folder" | null;
+  type Sub = "playlist" | "recommend" | "more" | "storage" | "versions" | "artists" | "folder" | "sort" | null;
   type MoreSub = "artists" | "storage" | "versions" | null;
 
   let m = $state(app.ctx!);
@@ -59,7 +62,11 @@
   const tr = $derived(m.track);
   const list = $derived(m.list ?? null);
   const artist = $derived(m.artist ?? null);
-  const fold = $derived(m.folder ? app.folder(m.folder) ?? null : null);
+  const libCtx = $derived(m.library ?? null);
+  const npCtx = $derived(m.nowPlayingMenu ?? null);
+  const qCtx = $derived(m.queueMenu ?? null);
+  const fold = $derived(m.folder ? app.folder(m.folder) ?? null : libCtx?.folder ? app.folder(libCtx.folder) ?? null : null);
+  const touch = $derived(app.platform === "android" || app.platform === "ios");
   // Songs the menu acts on: one song, a whole list or a whole folder.
   const songs = $derived<Track[]>(m.tracks?.length ? m.tracks : fold ? app.folderTracks(fold.id) : list ? shownTracks(list) : tr ? [tr] : []);
   let sub = $state<Sub>(null);
@@ -109,10 +116,11 @@
     : sub === "versions" ? t("ctx.versions")
     : sub === "artists" ? t("library.artists")
     : sub === "folder" ? t("ctx.move_to_folder")
+    : sub === "sort" ? t("sort.title")
     : "",
   );
   // List and folder menus name the list, not its first song.
-  const subContext = $derived(fold ? fold.name : list ? app.listTitle(list) : tr ? tr.title : artist ?? "");
+  const subContext = $derived(fold ? fold.name : libCtx ? t("nav.library") : qCtx ? t("queue.title") : list ? app.listTitle(list) : tr ? tr.title : npCtx ? t("nav.now_playing") : artist ?? "");
 
   // Position: at the pointer, kept 8 px inside the window.
   let el: HTMLDivElement | undefined = $state();
@@ -162,6 +170,17 @@
 
   function addTo(id: string) { close(); app.addToPlaylist(id, songs); if (m.tracks?.length) app.stopPicking(); }
   function newPlaylist() { openNameDialog(songs, null); if (m.tracks?.length) app.stopPicking(); }
+  function newPlaylistInFolder(folderId: string) {
+    app.nameDialog = {
+      tracks: [],
+      rename: null,
+      initial: "",
+      onSubmit: async (name: string) => {
+        const id = await app.createPlaylist(name, []);
+        if (id) await app.movePlaylistToFolder(id, folderId);
+      },
+    };
+  }
   function openList(l: ListKey) { close(); app.openListView(l); }
   function openAddSongs(id: string) {
     app.showQueue = false;
@@ -186,6 +205,9 @@
     close();
     if (compact) phone.npOpen = false;
     app.openAlbum(albumName, artistName, [], song);
+  }
+  function ensureNowPlaying() {
+    if (app.view !== "now_playing") app.navigate("now_playing");
   }
   function openVideo(song: Track) {
     close();
@@ -408,6 +430,21 @@
   </MenuItem>
 {/snippet}
 
+{#snippet libSortBody(lc: LibraryCtx)}
+  {#each [
+    ["default", "pin", "library.sort.default"],
+    ["name", "arrow-up-down", "library.sort.name"],
+    ["songs", "list-music", "library.sort.songs"],
+  ] as const as [val, icon, key]}
+    {@const on = lc.sort === val}
+    <button class="sort-row" class:on role="menuitemradio" aria-checked={on} onclick={run(() => lc.onSort?.(val))}>
+      <Icon name={icon} size={compact ? 18 : 15} color={on ? "var(--accent)" : "rgba(255,255,255,.7)"} />
+      <span class="sort-lb trunc">{t(key)}</span>
+      {#if on}<Icon name="check" size={compact ? 16 : 14} color="var(--accent)" />{/if}
+    </button>
+  {/each}
+{/snippet}
+
 {#snippet header()}
   {#if m.pluginPart}
     <div class="ah trunc">{m.pluginPart.label}</div>
@@ -422,6 +459,12 @@
         <span class="t2 trunc">{t("list.kind.folder")} · {tf(n === 1 ? "library.folder.one_playlist" : "library.folder.n_playlists", { n })}</span>
       </div>
     </div>
+  {:else if libCtx}
+    <div class="ah trunc">{t("nav.library")}</div>
+  {:else if qCtx}
+    <div class="ah trunc">{t("queue.title")}</div>
+  {:else if npCtx && !tr}
+    <div class="ah trunc">{t("nav.now_playing")}</div>
   {:else if list}
     <div class="hd">
       <ListCover {list} size={compact ? 42 : 36} />
@@ -466,6 +509,146 @@
 {#snippet rootItems()}
   {#if m.pluginPart}
     {@render pluginPartItems(m.pluginPart)}
+  {:else if libCtx}
+    {@const lc = libCtx}
+    {#if fold}
+      {@const fid = fold.id}
+      {#if has}
+        <MenuItem icon="play" label={t("ctx.play")} onenter={closesSub} onclick={run(() => app.play(songs, 0, fold.name))} />
+        <MenuItem icon="shuffle" label={t("ctx.shuffle")} onenter={closesSub} onclick={run(() => playShuffled(songs, fold.name))} />
+        <MenuItem icon="list-plus" label={t("ctx.queue")} onenter={closesSub} onclick={run(() => queueAll(songs))} />
+        <Sep />
+      {/if}
+      <MenuItem icon="plus" label={t("library.playlist.new")} onenter={closesSub} onclick={run(() => newPlaylistInFolder(fid))} />
+      {#if lc.onSort || lc.onFilter}
+        <Sep />
+        {#if lc.onSort}
+          <MenuItem icon="arrow-up-down" label={t("sort.title")} sub open={!compact && subOpen("sort")}
+            onenter={() => { if (!compact) sub = "sort"; }} onclick={compact ? () => setSub("sort") : undefined}>
+            {#if !compact && subOpen("sort")}<Flyout {flip}>{@render libSortBody(lc)}</Flyout>{/if}
+          </MenuItem>
+        {/if}
+        {#if lc.onFilter}
+          <MenuItem icon="search" label={t("library.search")} onenter={closesSub} onclick={run(() => lc.onFilter?.())} />
+        {/if}
+      {/if}
+      <Sep />
+      <MenuItem icon="pencil" label={t("library.folder.rename")} onenter={closesSub} onclick={run(() => app.renameFolderDialog(fid))} />
+      <MenuItem icon="trash-2" label={t("library.folder.delete")} danger onenter={closesSub} onclick={run(() => app.deleteFolder(fid))} />
+    {:else}
+      <MenuItem icon="plus" label={t("library.playlist.new")} onenter={closesSub} onclick={() => openNameDialog([], null)} />
+      <MenuItem icon="folder-plus" label={t("library.folder.new")} onenter={closesSub} onclick={run(() => app.newFolder())} />
+      {#if lc.onSort || lc.onFilter}
+        <Sep />
+        {#if lc.onSort}
+          <MenuItem icon="arrow-up-down" label={t("sort.title")} sub open={!compact && subOpen("sort")}
+            onenter={() => { if (!compact) sub = "sort"; }} onclick={compact ? () => setSub("sort") : undefined}>
+            {#if !compact && subOpen("sort")}<Flyout {flip}>{@render libSortBody(lc)}</Flyout>{/if}
+          </MenuItem>
+        {/if}
+        {#if lc.onFilter}
+          <MenuItem icon="search" label={t("library.search")} onenter={closesSub} onclick={run(() => lc.onFilter?.())} />
+        {/if}
+      {/if}
+      <Sep />
+      {#if !touch && !onWeb()}
+        <MenuItem icon="hard-drive" label={t("local.title")} onenter={closesSub} onclick={run(() => app.navigate("local"))} />
+      {/if}
+      {#if !onWeb()}
+        <MenuItem icon="arrow-right-left" label={t("library.migrate")} onenter={closesSub} onclick={run(() => app.openSettings("migrate"))} />
+      {/if}
+      <MenuItem icon="sparkles" label={t("taste.title")} onenter={closesSub} onclick={run(() => app.navigate("taste"))} />
+      {#if adv.on}
+        <MenuItem icon="chart-column" label={t("stats.title")} onenter={closesSub} onclick={run(() => app.navigate("stats"))} />
+      {/if}
+    {/if}
+  {:else if npCtx}
+    {@const isSplit = app.view === "now_playing" && !app.zen && !app.lyricsOnly && !app.videoMode}
+    {@const isLyricsOnly = app.view === "now_playing" && !app.zen && app.lyricsOnly && !app.videoMode}
+    {@const isVideo = app.view === "now_playing" && !app.zen && app.videoMode}
+    {@const isZen = app.view === "now_playing" && app.zen}
+    {@const coverBg = app.config?.ui.np_cover_bg === true}
+    <button class="sort-row" class:on={isSplit} role="menuitemradio" aria-checked={isSplit} onpointerenter={closesSub}
+      onclick={run(() => { app.zen = false; app.videoMode = false; app.lyricsOnly = false; ensureNowPlaying(); })}>
+      <Icon name={app.showLyrics ? "layout-split" : "music-2"} size={compact ? 18 : 15} color={isSplit ? "var(--accent)" : "rgba(255,255,255,.7)"} />
+      <span class="sort-lb trunc">{t(app.showLyrics ? "np.mode.split" : "np.mode.song")}</span>
+      {#if isSplit}<Icon name="check" size={compact ? 16 : 14} color="var(--accent)" />{/if}
+    </button>
+    {#if app.showLyrics}
+      <button class="sort-row" class:on={isLyricsOnly} role="menuitemradio" aria-checked={isLyricsOnly} onpointerenter={closesSub}
+        onclick={run(() => { app.zen = false; app.videoMode = false; app.lyricsOnly = true; ensureNowPlaying(); })}>
+        <Icon name="text-center" size={compact ? 18 : 15} color={isLyricsOnly ? "var(--accent)" : "rgba(255,255,255,.7)"} />
+        <span class="sort-lb trunc">{t("np.mode.lyrics")}</span>
+        {#if isLyricsOnly}<Icon name="check" size={compact ? 16 : 14} color="var(--accent)" />{/if}
+      </button>
+    {/if}
+    <button class="sort-row" class:on={isVideo} role="menuitemradio" aria-checked={isVideo} onpointerenter={closesSub}
+      onclick={run(() => { app.zen = false; app.lyricsOnly = false; app.videoMode = true; ensureNowPlaying(); })}>
+      <Icon name="tv" size={compact ? 18 : 15} color={isVideo ? "var(--accent)" : "rgba(255,255,255,.7)"} />
+      <span class="sort-lb trunc">{t("np.mode.video")}</span>
+      {#if isVideo}<Icon name="check" size={compact ? 16 : 14} color="var(--accent)" />{/if}
+    </button>
+    <button class="sort-row" class:on={isZen} role="menuitemradio" aria-checked={isZen} onpointerenter={closesSub}
+      onclick={run(() => {
+        if (isZen) { app.zen = false; }
+        else { app.videoMode = false; app.zen = true; ensureNowPlaying(); }
+      })}>
+      <Icon name="maximize-2" size={compact ? 18 : 15} color={isZen ? "var(--accent)" : "rgba(255,255,255,.7)"} />
+      <span class="sort-lb trunc">{t(isZen ? "np.zen.exit" : "np.zen")}</span>
+      {#if isZen}<Icon name="check" size={compact ? 16 : 14} color="var(--accent)" />{/if}
+    </button>
+    <Sep />
+    <MenuItem icon="timer" label={t("tip.timer")} color={app.sleep != null ? "var(--accent)" : undefined} onenter={closesSub}
+      onclick={() => { const x = m.x, y = m.y; close(); app.controlMenu = { menu: "sleep", x, y }; }} />
+    <button class="sort-row" class:on={app.showQueue} role="menuitemcheckbox" aria-checked={app.showQueue} onpointerenter={closesSub}
+      onclick={run(() => { app.showQueue = !app.showQueue; if (app.showQueue) { app.showDevices = false; app.addSongs = null; } })}>
+      <Icon name="list-music" size={compact ? 18 : 15} color={app.showQueue ? "var(--accent)" : "rgba(255,255,255,.7)"} />
+      <span class="sort-lb trunc">{t("np.open_queue")}</span>
+      {#if app.showQueue}<Icon name="check" size={compact ? 16 : 14} color="var(--accent)" />{/if}
+    </button>
+    {#if !compact}
+      <button class="sort-row" class:on={app.miniShown} role="menuitemcheckbox" aria-checked={app.miniShown} onpointerenter={closesSub}
+        onclick={run(() => { if (onWeb()) toggleWebMini(app); else app.miniShown = !app.miniShown; })}>
+        <Icon name="picture-in-picture-2" size={15} color={app.miniShown ? "var(--accent)" : "rgba(255,255,255,.7)"} />
+        <span class="sort-lb trunc">{t("tip.picture-in-picture-2")}</span>
+        {#if app.miniShown}<Icon name="check" size={14} color="var(--accent)" />{/if}
+      </button>
+    {/if}
+    <button class="sort-row" class:on={coverBg} role="menuitemcheckbox" aria-checked={coverBg} onpointerenter={closesSub}
+      onclick={run(() => { void app.setConfig((c) => { c.ui.np_cover_bg = !(c.ui.np_cover_bg === true); }); })}>
+      <Icon name="palette" size={compact ? 18 : 15} color={coverBg ? "var(--accent)" : "rgba(255,255,255,.7)"} />
+      <span class="sort-lb trunc">{t("np.cover_bg")}</span>
+      {#if coverBg}<Icon name="check" size={compact ? 16 : 14} color="var(--accent)" />{/if}
+    </button>
+    {#if tr}
+      {@const song = tr}
+      <Sep />
+      {@render playlistSub()}
+      <MenuItem icon={app.compact ? "share-2" : "link-2"} label={t(app.compact ? "share.title" : "ctx.copy_link")} onenter={closesSub} onclick={run(() => app.share({ track: song }))} />
+      <MenuItem icon="arrow-right-left" label={t("ctx.wrong_song")} onenter={closesSub} onclick={run(() => app.openWrongSong(song))} />
+    {/if}
+  {:else if qCtx}
+    {@const q = qCtx}
+    {#if q.canSave}
+      <MenuItem icon="list-plus" label={t("queue.save_playlist")} onenter={closesSub} onclick={run(() => q.onSave())} />
+      <Sep />
+    {/if}
+    <button class="sort-row" class:on={app.player.shuffle} role="menuitemcheckbox" aria-checked={app.player.shuffle} onpointerenter={closesSub}
+      onclick={run(() => app.toggleShuffle())}>
+      <Icon name="shuffle" size={compact ? 18 : 15} color={app.player.shuffle ? "var(--accent)" : "rgba(255,255,255,.7)"} />
+      <span class="sort-lb trunc">{t("tip.shuffle")}</span>
+      {#if app.player.shuffle}<Icon name="check" size={compact ? 16 : 14} color="var(--accent)" />{/if}
+    </button>
+    <button class="sort-row" class:on={q.radioOn} role="menuitemcheckbox" aria-checked={q.radioOn} onpointerenter={closesSub}
+      onclick={run(() => q.onToggleRadio())}>
+      <Icon name="radio" size={compact ? 18 : 15} color={q.radioOn ? "var(--accent)" : "rgba(255,255,255,.7)"} />
+      <span class="sort-lb trunc">{t("queue.radio")}</span>
+      {#if q.radioOn}<Icon name="check" size={compact ? 16 : 14} color="var(--accent)" />{/if}
+    </button>
+    {#if q.canClear}
+      <Sep />
+      <MenuItem icon="trash-2" label={t("queue.clear")} danger onenter={closesSub} onclick={run(() => q.onClear())} />
+    {/if}
   {:else if m.save && tr}
     {@render saveBody(tr)}
   {:else if artist}
@@ -571,6 +754,10 @@
       {@const from = removable}
       <MenuItem icon="circle-minus" label={t("ctx.remove")} danger onenter={closesSub} onclick={run(() => removeShown(from.list, from.index))} />
     {/if}
+    {#if m.queueIndex != null}
+      {@const qi = m.queueIndex}
+      <MenuItem icon="circle-minus" label={t("queue.remove")} danger onenter={closesSub} onclick={run(() => app.queueRemove(qi))} />
+    {/if}
     <Sep />
     {#if songArtists.length > 1}
       <MenuItem icon="user-round" label={t("ctx.artist")} sub open={!compact && subOpen("artists")}
@@ -664,7 +851,7 @@
                     {#if subContext}<span class="t2 trunc">{subContext}</span>{/if}
                   </span>
                 </button>
-              {:else if artist || list || tr || fold || m.pluginPart}
+              {:else if artist || list || tr || fold || m.pluginPart || libCtx || npCtx || qCtx}
                 <div class="bs-hd">{@render header()}</div>
               {/if}
             </div>
@@ -694,6 +881,7 @@
             {:else if sub === "folder" && own}{@render folderBody(own)}
             {:else if sub === "versions"}{@render versionsBody()}
             {:else if sub === "artists"}{@render artistsBody(sheetArtists, 44)}
+            {:else if sub === "sort" && libCtx?.onSort}{@render libSortBody(libCtx)}
             {:else}{@render rootItems()}{/if}
           </div>
         {/key}
@@ -701,10 +889,10 @@
     </div>
   </div>
 {:else}
-  <div class="ctx" data-part="menu" bind:this={el} bind:clientWidth={w} bind:clientHeight={h} style:left="{left}px" style:top="{top}px" use:outside={close}
+  <div class="ctx" data-part="menu" bind:this={el} bind:clientWidth={w} bind:clientHeight={h} style:left="{left}px" style:top="{top}px" use:outside={close} use:smoothSize={{ axis: "y", clip: false }}
     oncontextmenu={(e) => e.preventDefault()} role="menu" tabindex="-1"
     in:fly|global={{ y: -6, duration: 140, easing: cubicOut }} out:fly|global={{ y: -6, duration: 110, easing: cubicOut }}>
-    {#if artist || list || tr || fold || m.pluginPart}{@render header()}<Sep />{/if}
+    {#if artist || list || tr || fold || m.pluginPart || libCtx || npCtx || qCtx}{@render header()}<Sep />{/if}
     {@render rootItems()}
   </div>
 {/if}
@@ -764,6 +952,12 @@
   .art-row:active { background: rgba(255, 255, 255, .1); transform: scale(.975); }
   .art-nm { flex: 1; min-width: 0; font-size: var(--mi-fs, 13px); font-weight: 500; color: rgba(255, 255, 255, .95); }
   .bs-list .art-nm { font-size: calc(15.5px * var(--k)); }
+
+  .sort-row { flex: none; width: 100%; height: var(--mi-h, 32px); padding: 0 var(--mi-px, 10px); border-radius: var(--mi-r, 6px); display: flex; align-items: center; gap: var(--mi-gap, 10px); text-align: left; font-size: var(--mi-fs, 13px); color: rgba(255, 255, 255, .88); cursor: pointer; transition: background-color .12s ease-out, color .12s ease-out, transform .16s var(--ease); }
+  .sort-row:hover { background: rgba(255, 255, 255, .07); }
+  .sort-row:active { background: rgba(255, 255, 255, .1); transform: scale(.975); }
+  .sort-row.on { color: var(--accent); }
+  .sort-lb { flex: 1; min-width: 0; }
 
   .sw-row { flex: none; width: 100%; height: var(--mi-h, 42px); padding: 0 var(--mi-px, 14px); border-radius: var(--mi-r, 10px); display: flex; align-items: center; gap: var(--mi-gap, 13px); text-align: left; font-size: var(--mi-fs, 15.5px); color: rgba(255, 255, 255, .88); cursor: pointer; transition: background-color .12s ease-out, transform .16s var(--ease); }
   .sw-row:hover { background: rgba(255, 255, 255, .07); }

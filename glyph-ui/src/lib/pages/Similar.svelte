@@ -20,7 +20,7 @@
 
 <div class="sv">
   <BackPill />
-  <SectionTitle heading title="{name} · {t('artist.similar')}" />
+  {#if !app.compact}<SectionTitle heading title="{name} · {t('artist.similar')}" />{/if}
   <SkeletonSwap loading={!similar.length && loading}>
     {#snippet skeleton()}
       <SkeletonArtistRows prefix="similar" n={2} />

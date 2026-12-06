@@ -23,7 +23,7 @@
   import PluginHost from "./PluginHost.svelte";
   import McpModeVisual from "./McpModeVisual.svelte";
   import AdvHint from "./AdvHint.svelte";
-  import { favicon as siteFavicon } from "../pages/profile/LinkIcon.svelte";
+  import { cachedFavicon, favicon as siteFavicon } from "../pages/profile/LinkIcon.svelte";
   import { adv, advGrow } from "./advanced.svelte";
   import { copyText, onPhone, openUrl, whenMs } from "./util";
   import { onWeb } from "../web";
@@ -165,11 +165,10 @@
   let badIcon = $state<Record<string, boolean>>({});
 
   function siteHost(site?: string | null): string | null {
-    const host = (site ?? "").trim().replace(/^[a-z]+:\/\//i, "").split(/[/?#]/)[0].toLowerCase();
-    return /^[a-z0-9.-]+\.[a-z]{2,}(:\d+)?$/.test(host) ? host : null;
+    const host = (site ?? "").trim().replace(/^[a-z]+:\/\//i, "").split(/[/?#:]/)[0].replace(/\.+$/, "").toLowerCase();
+    return /^[a-z0-9.-]+\.[a-z]{2,}$/.test(host) && !host.includes("..") ? host : null;
   }
-  // Icons the server found by reading the site's page (its icon links), like
-  // profile links do. Needed for sites without /favicon.ico (chatgpt.com).
+  // Icons fetched and cached via the server + local cache (same path as profile links).
   let siteIcons = $state<Record<string, string>>({});
   const askedIcons = new Set<string>();
   $effect(() => {
@@ -177,14 +176,17 @@
       const host = siteHost(s.site);
       if (!host || askedIcons.has(host)) continue;
       askedIcons.add(host);
-      siteFavicon(host).then((u) => { if (u) siteIcons[host] = u; });
+      siteFavicon(host).then((u) => {
+        if (u) siteIcons[host] = u;
+        else askedIcons.delete(host);
+      });
     }
   });
-  /** The server's icon for the site, else the site's own /favicon.ico. */
+  /** The cached/server icon for the site, or null while loading / when none. */
   function favicon(site?: string | null): string | null {
     const host = siteHost(site);
     if (!host) return null;
-    return siteIcons[host] ?? `https://${host}/favicon.ico`;
+    return siteIcons[host] ?? cachedFavicon(host) ?? null;
   }
 
   function sessionStatus(s: McpSession): string {
@@ -216,6 +218,11 @@
         <Row label={t("sp.discord")} info={t("sp.discord.desc")}>
           <Tog on={app.config.integrations.discord_presence} onchange={(v) => app.setConfig((c) => { c.integrations.discord_presence = v; })} label={t("sp.discord")} />
         </Row>
+        {#if app.config.integrations.discord_presence}
+          <Row label={t("sp.discord.jam")} info={t("sp.discord.jam.desc")}>
+            <Tog on={app.config.integrations.discord_jam_invite} onchange={(v) => app.setConfig((c) => { c.integrations.discord_jam_invite = v; })} label={t("sp.discord.jam")} />
+          </Row>
+        {/if}
         <Row label={t("sp.discord.id")} info={idDesc}>
           <Field bind:value={discordId} onenter={(v) => app.setConfig((c) => { c.integrations.discord_client_id = v.trim(); })} onblur={(v) => v.trim() !== app.config.integrations.discord_client_id && app.setConfig((c) => { c.integrations.discord_client_id = v.trim(); })} label={t("sp.discord.id")} />
         </Row>

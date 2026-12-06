@@ -5,7 +5,10 @@
   // scroll threshold sits a pull-to-reveal bar with inline search + sort.
   import { decoOf } from "../plugin-songs.svelte";
   import { tick, untrack } from "svelte";
+  import { fly, scale, slide } from "svelte/transition";
+  import { cubicOut } from "svelte/easing";
   import ListCover from "../components/ListCover.svelte";
+  import ArtistAvatar from "../components/ArtistAvatar.svelte";
   import PlayGlyph from "../components/PlayGlyph.svelte";
   import IconAction from "./IconAction.svelte";
   import Icon from "../components/Icon.svelte";
@@ -56,7 +59,12 @@
   );
   const albumLoading = $derived(l.kind === "album" && !!l.loading && !tracks.length);
   const skCount = $derived(albumSkeletonCount(l, l.kind === "album" ? cachedAlbumKind(l.title, l.artist) : undefined));
-  const art = $derived(Math.min(280, Math.max(140, w * 0.62)));
+  const isArtistLiked = $derived(l.kind === "artist_liked");
+  const art = $derived(
+    isArtistLiked
+      ? Math.round(Math.min(200, Math.max(132, w * 0.48)))
+      : Math.min(280, Math.max(140, w * 0.62)),
+  );
 
   // Select mode (Liked Songs, own playlists): tap rows, then remove them together.
   const pickable = $derived(app.canPick(l));
@@ -80,14 +88,16 @@
     if (!pickedTracks.length) return;
     app.openCtx({ x: e.clientX, y: e.clientY, track: null, tracks: [...pickedTracks], from: { list: l, index: -1 } });
   }
-  const noArt = $derived(l.kind === "liked" || l.kind === "artist_liked" || l.kind === "recent" || l.kind === "downloads");
+  const noArt = $derived(l.kind === "liked" || l.kind === "recent" || l.kind === "downloads");
 
-  // Top header tint derived from the playlist/album cover (custom image, single cover, or 2x2 mosaic).
+  // Top header tint derived from the artist photo, playlist/album cover (custom image, single cover, or 2x2 mosaic).
   const ownPlaylist = $derived(l.kind === "playlist" ? app.playlist(l.id) : undefined);
   const customCover = $derived(ownPlaylist?.cover ?? null);
+  const artistPhotoUrl = $derived(l.kind === "artist_liked" ? app.artistPhoto(l.artist) : null);
   const mosaicList = $derived(l.kind === "playlist" || (l.kind === "album" && l.artist.startsWith("@")));
   const coverTracks = $derived.by(() => {
-    if (noArt || customCover) return [] as Track[];
+    if (noArt || customCover || artistPhotoUrl) return [] as Track[];
+    if (l.kind === "artist_liked") return tracks[0] ? [tracks[0]] : [];
     if (l.kind === "album" && !mosaicList) {
       const first = l.cover ?? tracks[0];
       return first ? [first] : [];
@@ -96,6 +106,10 @@
   });
   $effect(() => {
     if (noArt) return;
+    if (artistPhotoUrl) {
+      ensureUrlPalette(artistPhotoUrl, lKey);
+      return;
+    }
     if (customCover) {
       ensureUrlPalette(customCover, lKey);
       return;
@@ -107,6 +121,7 @@
     // No cover (Liked songs, Downloads, Recent, an empty playlist): tint
     // from the theme accent, like their tiles.
     if (noArt) return accentPal;
+    if (artistPhotoUrl) return getUrlPalette(artistPhotoUrl) ?? accentPal;
     if (customCover) return getUrlPalette(customCover);
     if (!coverTracks.length) return accentPal;
     if (coverTracks.length === 1) return getCoverPalette(coverTracks[0]);
@@ -364,15 +379,13 @@
     searchInput?.focus();
   }
 
-  const here = $derived(app.player.current ? visibleTracks.some((x) => trackKey(x) === app.currentKey) : false);
-  const playingVisibleIdx = $derived.by(() => {
-    const ck = app.currentKey;
-    return ck ? visibleTracks.findIndex((x) => trackKey(x) === ck) : -1;
-  });
-  const playingUnfilteredIdx = $derived.by(() => {
-    const ck = app.currentKey;
-    return ck ? tracks.findIndex((x) => trackKey(x) === ck) : -1;
-  });
+  const here = $derived(app.player.current ? visibleTracks.some((x) => app.isCurrent(x)) : false);
+  const playingVisibleIdx = $derived.by(() => (
+    app.player.current ? visibleTracks.findIndex((x) => app.isCurrent(x)) : -1
+  ));
+  const playingUnfilteredIdx = $derived.by(() => (
+    app.player.current ? tracks.findIndex((x) => app.isCurrent(x)) : -1
+  ));
   const hasPlayingInList = $derived(playingVisibleIdx >= 0 || playingUnfilteredIdx >= 0);
 
   async function scrollToPlaying() {
@@ -473,7 +486,7 @@
             onblur={() => (searchFocused = false)}
           />
           {#if filterQ}
-            <button type="button" class="mclr" aria-label={t("tip.x")} onpointerdown={(e) => e.preventDefault()} onclick={clearSearch}>
+            <button type="button" class="mclr" transition:scale={{ duration: 120, start: 0.7 }} aria-label={t("tip.x")} onpointerdown={(e) => e.preventDefault()} onclick={clearSearch}>
               <Icon name="x" size={13} color="var(--dim)" />
             </button>
           {/if}
@@ -496,11 +509,21 @@
 
   <div class="head" class:no-art={noArt} class:has-reveal={hasRevealBar}>
     {#if !noArt}
-      {#snippet cover()}<span class="cv" class:sd={scrollFx} style:--art={art} style:--rev={revealH} style:transform={scrollFx ? undefined : coverFx.transform} style:opacity={scrollFx ? undefined : coverFx.opacity}><ListCover list={l} size={art} /></span>{/snippet}
-      {#if l.kind === "playlist"}
-        <button class="art edit" onclick={() => openNameDialog([], l.id)} aria-label={t("list.edit")}>{@render cover()}</button>
+      {#if l.kind === "artist_liked"}
+        {@const artistName = l.artist}
+        <button type="button" class="art edit" onclick={() => app.openArtistPage(artistName)} aria-label={artistName}>
+          <span class="cv artist-cv" class:sd={scrollFx} style:--art={art} style:--rev={revealH} style:transform={scrollFx ? undefined : coverFx.transform} style:opacity={scrollFx ? undefined : coverFx.opacity}>
+            <ArtistAvatar name={artistName} size={art} track={tracks[0] ?? null} />
+            <span class="artist-badge" aria-hidden="true"><Icon name="heart-fill" size={16} color="#0a0a0a" /></span>
+          </span>
+        </button>
       {:else}
-        <div class="art">{@render cover()}</div>
+        {#snippet cover()}<span class="cv" class:sd={scrollFx} style:--art={art} style:--rev={revealH} style:transform={scrollFx ? undefined : coverFx.transform} style:opacity={scrollFx ? undefined : coverFx.opacity}><ListCover list={l} size={art} /></span>{/snippet}
+        {#if l.kind === "playlist"}
+          <button class="art edit" onclick={() => openNameDialog([], l.id)} aria-label={t("list.edit")}>{@render cover()}</button>
+        {:else}
+          <div class="art">{@render cover()}</div>
+        {/if}
       {/if}
     {/if}
     {#snippet smallActs()}
@@ -544,7 +567,7 @@
             {#if albumLoading && l.kind === "album"}
               {l.artist}
             {:else}
-              {tf("common.n_songs", { n: tracks.length })}{#if l.kind === "artist_liked"} · <button class="link" onclick={() => app.openArtistPage(l.artist)}>{l.artist}</button>{/if}
+              {tracks.length === 1 ? `1 ${t("search.kind.song")}` : tf("common.n_songs", { n: tracks.length })}
             {/if}
           </div>
           {#if !pickMode}<div class="acts mini">{@render smallActs()}</div>{/if}
@@ -552,12 +575,18 @@
         {#if !pickMode}<div class="pacts">{@render playActs()}</div>{/if}
       </div>
     {:else}
-    <h1>{app.listTitle(l)}</h1>
+    {#if l.kind === "artist_liked"}
+      {@const artistName = l.artist}
+      <div class="kind"><Icon name="heart-fill" size={12} color="var(--accent)" /><span>{t("library.liked")}</span></div>
+      <h1><button type="button" class="artist-h1" onclick={() => app.openArtistPage(artistName)}>{artistName}</button></h1>
+    {:else}
+      <h1>{app.listTitle(l)}</h1>
+    {/if}
     <div class="n">
       {#if albumLoading && l.kind === "album"}
         {l.artist}
       {:else}
-        {tf("common.n_songs", { n: tracks.length })}{#if l.kind === "artist_liked"} · <button class="link" onclick={() => app.openArtistPage(l.artist)}>{l.artist}</button>{/if}
+        {tracks.length === 1 ? `1 ${t("search.kind.song")}` : tf("common.n_songs", { n: tracks.length })}
       {/if}
     </div>
     {#if ownPlaylist?.description}<p class="desc">{ownPlaylist.description}</p>{/if}
@@ -571,7 +600,7 @@
     {/if}
   </div>
   {#if pickMode}
-    <div class="picks">
+    <div class="picks" transition:slide={{ duration: 180, easing: cubicOut }}>
       <div class="pickbar" role="toolbar">
         <button class="pk" onclick={() => app.stopPicking()}>{t("pick.done")}</button>
         <span class="pick-n" aria-label={tf("pick.n", { n: pickedN })}>
@@ -588,7 +617,7 @@
     {/if}
     <!-- What to do with the picked songs: a bar over the mini player, in
          thumb reach (it used to be only "Remove", up top). -->
-    <div class="pick-acts" class:off={!pickedN} role="toolbar" aria-label={tf("pick.n", { n: pickedN })} style:bottom="{phone.bottomH + 8}px">
+    <div class="pick-acts" class:off={!pickedN} role="toolbar" aria-label={tf("pick.n", { n: pickedN })} style:bottom="{phone.bottomH + 8}px" transition:fly={{ y: 24, duration: 220, easing: cubicOut }}>
       <button class="pa" disabled={!pickedN} onclick={pickQueue}><Icon name="list-plus" size={20} /><span>{t("pick.queue")}</span></button>
       <button class="pa" disabled={!pickedN} onclick={pickPlaylist}><Icon name="list-music" size={20} /><span>{t("pick.playlist")}</span></button>
       {#if !onWeb() && l.kind !== "downloads"}
@@ -630,7 +659,7 @@
   .reveal-slot { position: relative; z-index: 1; flex: none; margin-bottom: -8px; display: flex; align-items: flex-end; }
   .reveal-bar { width: 100%; height: 56px; padding: 4px 16px 16px; display: flex; align-items: center; gap: 8px; transition: opacity .08s linear; }
   .msearch {
-    flex: 1; min-width: 0; height: 36px; padding: 0 8px 0 11px; border-radius: 10px;
+    flex: 1; min-width: 0; height: 36px; padding: 0 6px 0 11px; border-radius: 10px;
     background: rgba(255, 255, 255, .08); display: flex; align-items: center; gap: 8px;
     transition: background-color .14s ease-out;
   }
@@ -659,6 +688,11 @@
   .art.edit { align-self: center; transition: transform .14s var(--ease); }
   .art.edit:active { transform: scale(.98); }
   .cv { display: block; transform-origin: 50% 0; will-change: transform, opacity; }
+  .artist-cv { position: relative; }
+  .artist-badge { position: absolute; right: 4px; bottom: 4px; width: 34px; height: 34px; border-radius: 50%; background: var(--accent); border: 3px solid var(--bg); display: grid; place-items: center; }
+  .kind { display: inline-flex; align-items: center; gap: 6px; font-size: calc(13px * var(--k)); font-weight: 500; color: var(--dim); }
+  .artist-h1 { text-align: left; font: inherit; color: inherit; }
+  .artist-h1:active { opacity: .75; }
   /* Same effect as coverFx, run by the browser along the page scroll past --rev. */
   .cv.sd { animation: cv-sink linear both; animation-timeline: --page; animation-range: calc(var(--rev, 0) * 1px) calc((var(--rev, 0) + var(--art)) * 1px); }
   @keyframes cv-sink {
@@ -669,7 +703,6 @@
   h1 { margin: 0; font-size: calc(24px * var(--k)); font-weight: 700; color: var(--text); }
   .n { font-size: calc(13px * var(--k)); color: var(--dim); }
   .desc { margin: 4px 0 0; font-size: calc(13px * var(--k)); line-height: 1.4; color: var(--dim); overflow: hidden; display: -webkit-box; -webkit-line-clamp: 3; line-clamp: 3; -webkit-box-orient: vertical; overflow-wrap: anywhere; }
-  .link:hover { color: var(--text); text-decoration: underline; }
   .acts { margin-top: 8px; display: flex; align-items: center; gap: 4px; }
   .dl-act { flex: none; width: 40px; height: 40px; display: grid; place-items: center; border-radius: 10px; transition: background-color .12s; }
   .dl-act:active { background: rgba(255, 255, 255, .08); }
@@ -681,7 +714,7 @@
   .badge { flex: none; min-width: 30px; height: 30px; padding: 0 9px; display: grid; place-items: center; border-radius: 15px; background: var(--accent); color: #000; font-size: calc(14.5px * var(--k)); font-weight: 700; animation: pick-pop .22s var(--ease); }
   .badge.zero { background: rgba(255, 255, 255, .1); color: var(--dim); }
   @keyframes pick-pop { from { transform: scale(.7); } 60% { transform: scale(1.12); } to { transform: none; } }
-  .pick-acts { position: fixed; left: 12px; right: 12px; z-index: 6; height: 62px; padding: 0 4px; display: flex; align-items: stretch; border-radius: 16px; background: #1c1c1f; animation: pick-up .26s var(--ease); }
+  .pick-acts { position: fixed; left: 12px; right: 12px; z-index: 6; height: 62px; padding: 0 4px; display: flex; align-items: stretch; border-radius: 16px; background: #1c1c1f; }
   @keyframes pick-up { from { transform: translateY(24px); opacity: 0; } to { transform: none; opacity: 1; } }
   .pa { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; border-radius: 12px; font-size: calc(11.5px * var(--k)); line-height: 13px; color: rgba(255, 255, 255, .88); text-align: center; transition: opacity .15s; }
   .pa span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0 2px; }

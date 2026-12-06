@@ -40,7 +40,7 @@
   import { app } from "../state.svelte";
   import { t, tf } from "../i18n.svelte";
   import { ink, setUiSuspended, suspendBackground, tip } from "../ui.svelte";
-  import { themeColors, accentTile } from "../theme";
+  import { themeColors, accentTile, css } from "../theme";
   import type { Playlist, Profile, Track } from "../api/types";
   import Button from "../components/Button.svelte";
   import EmptyState from "../components/EmptyState.svelte";
@@ -58,7 +58,7 @@
   import PhoneSongRow from "../compact/PhoneSongRow.svelte";
   import { compactCount } from "./lists/actions";
   import { normalizeProfileSections } from "../api/types";
-  import { colorNum, linkLabel, linkUrl } from "./profile/links";
+  import { colorNum, imageAccentColor, linkLabel, linkUrl } from "./profile/links";
   import LinkIcon from "./profile/LinkIcon.svelte";
   import CropDialog from "./profile/CropDialog.svelte";
   import { crop, pickProfileImage, profileError } from "./profile/crop.svelte";
@@ -403,8 +403,19 @@
   }
 
   const themeAccent = $derived(themeColors(app.config?.visuals.theme ?? "glyph").accent);
-  /** The owner's profile colour, else the app's accent: tints the hero when there is no banner. */
-  const accent = $derived(colorNum(p?.color) ?? themeAccent);
+  let autoImageColor = $state<string | null>(null);
+  $effect(() => {
+    if (p?.color) { autoImageColor = null; return; }
+    const src = p?.banner ?? p?.avatar ?? null;
+    if (!src) { autoImageColor = null; return; }
+    let alive = true;
+    void imageAccentColor(src).then((hex) => { if (alive) autoImageColor = hex; });
+    return () => { alive = false; };
+  });
+  /** The owner's profile colour, else extracted from banner/avatar, else the app's accent. */
+  const accent = $derived(colorNum(p?.color) ?? colorNum(autoImageColor) ?? themeAccent);
+  const accentCss = $derived(css(accent));
+  const accentRgb = $derived(`${(accent >> 16) & 255}, ${(accent >> 8) & 255}, ${accent & 255}`);
   const mobGrad = $derived.by(() => {
     const top = accentTile(0.24, 0.48, accent);
     const mid = accentTile(0.2, 0.44, accent);
@@ -515,23 +526,17 @@
   {/each}
 {/snippet}
 
-{#snippet backPill()}
-  {#if app.history.length && !compact}<Button kind="back" icon="arrow-left" onclick={() => app.back()}>{t("common.back")}</Button>{/if}
-{/snippet}
-
 <SkeletonSwap loading={!p && !signedOut && !error}>
   {#snippet skeleton()}
     <div class="wrap" class:mob={compact}>
-      {#if app.history.length && !compact}<div class="bk">{@render backPill()}</div>{/if}
       <div class="load">
-        <Skeleton w="100%" h={220} radius={14} id="profile-banner" />
+        <Skeleton w="100%" h={280} radius={14} id="profile-banner" />
         <SkeletonRows prefix="profile" n={5} />
       </div>
     </div>
   {/snippet}
   {#if !p}
     <div class="wrap" class:mob={compact}>
-      {#if app.history.length && !compact}<div class="bk">{@render backPill()}</div>{/if}
       {#if signedOut}
         <EmptyState icon="music-2" title={t("profile.signed_out")} sub={t("profile.signed_out.sub")} />
       {:else if error}
@@ -545,6 +550,8 @@
     class:hero-full={compact && full}
     class:hero-pulling={compact && pulling}
     class:hero-animating={compact && heroAnim}
+    style:--accent={accentCss}
+    style:--accent-rgb={accentRgb}
     use:heroPull
   >
     {#if compact}
@@ -606,7 +613,6 @@
         {:else}
           <div class="bmask"><img bind:this={banEl} class="ban" class:on={bannerOk} src={p.banner} alt="" draggable="false" onload={() => (bannerOk = true)} /></div>
         {/if}
-        {#if app.history.length}<div class="back">{@render backPill()}</div>{/if}
         {#if own}
           <div class="bedit">
             <Button kind="round" icon="image-plus" title={t("profile.image.change")} onclick={() => pickProfileImage(true)} />
@@ -735,7 +741,6 @@
 <style>
   .wrap { display: flex; flex-direction: column; gap: 16px; }
   .wrap.mob { padding-top: calc(var(--safe-top, env(safe-area-inset-top, 0px)) + 54px); }
-  .bk { display: flex; }
   .load { display: flex; flex-direction: column; gap: 16px; }
   .body { display: flex; flex-direction: column; gap: 22px; }
   .links { display: flex; flex-wrap: wrap; gap: 8px; }
@@ -743,8 +748,8 @@
   /* Link pills: tight sides, the logo sits close to the edge. */
   .links :global(.btn.lbtn), .mob-acts :global(.btn.lbtn) { padding: 0 12px 0 9px; }
 
-  /* hero: full frame bleed, mt -12, h 260, rounded top 14 */
-  .hero { position: relative; margin: -12px calc(-1 * var(--page-x)) 0; height: 260px; border-radius: 14px 14px 0 0; overflow: hidden; flex: none; }
+  /* hero: full frame bleed, mt -12, h 320, rounded top 14 */
+  .hero { position: relative; margin: -12px calc(-1 * var(--page-x)) 0; height: 320px; border-radius: 14px 14px 0 0; overflow: hidden; flex: none; }
   .grad { position: absolute; inset: 0; border-radius: 14px 14px 0 0; }
   /* photo_fade: dimmed to 80 %, alpha smoothstep over the lower 40 % */
   .ban { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 50% 30%; opacity: 0; filter: brightness(.8); transition: opacity .5s ease-out;
@@ -752,7 +757,6 @@
     mask-image: linear-gradient(to bottom, #000 0, #000 60%, rgba(0,0,0,.84) 70%, rgba(0,0,0,.5) 80%, rgba(0,0,0,.16) 90%, transparent 100%); }
   .ban.on { opacity: 1; }
   .bmask { position: absolute; inset: 0; overflow: hidden; }
-  .back { position: absolute; top: 20px; left: 32px; }
   .bedit { position: absolute; top: 20px; right: 32px; }
 
   /* name row: items-end, gap 20, mt -(56 + 22), px 8 */

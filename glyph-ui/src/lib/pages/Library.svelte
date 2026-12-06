@@ -2,7 +2,7 @@
   // lists/library.rs library: heading + inline quick filter & sort + actions,
   // tiles (Liked, Recent, Downloads, own playlists, saved albums), followed
   // artists below. Phones (compact.rs library): filter chips Playlists / Albums / Artists.
-  import { slide } from "svelte/transition";
+  import { scale, slide } from "svelte/transition";
   import Icon from "../components/Icon.svelte";
   import IconButton from "../components/IconButton.svelte";
   import SearchToggle from "../components/SearchToggle.svelte";
@@ -42,6 +42,8 @@
   let filterOpen = $state(false);
   let filterQ = $state("");
   let sort = $state<LibrarySort>("default");
+  let libEl: HTMLDivElement | undefined = $state();
+  let searchToggle: ReturnType<typeof SearchToggle> | undefined = $state();
 
   const sortOptions = $derived([
     { value: "default" as LibrarySort, label: t("library.sort.default"), icon: "pin" },
@@ -146,6 +148,35 @@
     if (!first && l.kind !== "playlist") return;
     app.openCtx({ x: e.clientX, y: e.clientY, track: first ?? null, list: l });
   }
+  function openLibraryMenu(e: MouseEvent) {
+    if (e.defaultPrevented) return;
+    const target = e.target as HTMLElement | null;
+    if (target?.closest("input, textarea, [contenteditable], button, a, [role='button'], [role='menuitem'], [data-part='menu']")) return;
+    e.preventDefault();
+    e.stopPropagation();
+    app.openCtx({
+      x: e.clientX,
+      y: e.clientY,
+      track: null,
+      library: {
+        folder: folder?.id ?? null,
+        sort,
+        onSort: !app.compact ? (s) => (sort = s) : undefined,
+        onFilter: !app.compact
+          ? () => {
+              libEl?.closest(".page-scroll")?.scrollTo({ top: 0, behavior: "smooth" });
+              searchToggle?.focus();
+            }
+          : undefined,
+      },
+    });
+  }
+  $effect(() => {
+    const host = (libEl?.closest(".page-scroll") as HTMLElement | null) ?? libEl;
+    if (!host) return;
+    host.addEventListener("contextmenu", openLibraryMenu);
+    return () => host.removeEventListener("contextmenu", openLibraryMenu);
+  });
   const pick = (f: number) => {
     const next = app.libraryTab === f ? 0 : f;
     app.libraryTab = next;
@@ -202,14 +233,14 @@
     draggable={canDrag && l.kind === "playlist"} ondragstart={(e) => dragStart(e, l)} ondragend={dragEnd}>
     <span class="art">
       <ListCover list={l} size={168} />
-      {#if app.isPinned(l)}<span class="pin"><Icon name="pin-fill" size={12} color="var(--accent)" /></span>{/if}
+      {#if app.isPinned(l)}<span class="pin" out:scale={{ duration: 140, start: 0.7 }}><Icon name="pin-fill" size={12} color="var(--accent)" /></span>{/if}
     </span>
     <span class="tl trunc">{title}</span>
     <span class="sub trunc">{kind} · {tf("common.n_songs", { n: count })}</span>
   </button>
 {/snippet}
 
-<div class="lib">
+<div class="lib" bind:this={libEl}>
   <div class="head">
     {#if folder}
       <div class="fhead">
@@ -229,7 +260,7 @@
     {/if}
     <div class="hacts">
       {#if !app.compact}
-        <SearchToggle bind:value={filterQ} bind:open={filterOpen} placeholder={t("library.filter.placeholder")} size={16} box={32} />
+        <SearchToggle bind:this={searchToggle} bind:value={filterQ} bind:open={filterOpen} placeholder={t("library.filter.placeholder")} size={16} box={32} />
         <Select value={sort} options={sortOptions} onpick={(v) => (sort = v)} />
       {/if}
       {#if folder}
@@ -261,7 +292,7 @@
   <PluginSlot place="library" />
 
   {#if app.compact && !folder}
-    <div class="chips">
+    <div class="chips" transition:slide={{ duration: 160 }}>
       <Chip on={filter === 1} onclick={() => pick(1)}>{t("library.filter.playlists")}</Chip>
       <Chip on={filter === 2} onclick={() => pick(2)}>{t("search.filter.albums")}</Chip>
       <Chip on={filter === 3} onclick={() => pick(3)}>{t("search.filter.artists")}</Chip>

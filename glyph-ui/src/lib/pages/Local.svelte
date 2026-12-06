@@ -10,6 +10,7 @@
   //  folder rows (each with a remove x), subfolders + songs, artists,
   //  albums (cover 40) or songs (rows 56, virtualised).
   import { onMount } from "svelte";
+  import { slide } from "svelte/transition";
   import { backend } from "../api/backend";
   import { app } from "../state.svelte";
   import { t, tf } from "../i18n.svelte";
@@ -156,7 +157,7 @@
   </div>
 
   {#if crumbs}
-    <div class="crumbs">
+    <div class="crumbs" transition:slide={{ duration: 160 }}>
       <IconButton name="arrow-left" size={14} color="var(--dim)" label={t("common.back")} onclick={() => up()} />
       {#each crumbs as c, i (i)}
         <span class="crumb">

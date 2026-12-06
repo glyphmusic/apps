@@ -2,6 +2,7 @@
   // views.rs new_releases_row: release card (cover 176 radius 8, title md
   // medium, artist link, mono 11 faint "SINGLE · 2026-10-12"); click opens
   // the release's song list, right click = album menu.
+  import ArtistHoverLink from "../../components/ArtistHoverLink.svelte";
   import Cover from "../../components/Cover.svelte";
   import CardPlay from "./CardPlay.svelte";
   import { app } from "../../state.svelte";
@@ -29,18 +30,16 @@
   </div>
   <div class="t trunc">{release.title}</div>
   <div class="a">
-    <button class="link trunc" onclick={(e) => { e.stopPropagation(); app.openArtistPage(release.artist); }} oncontextmenu={artistMenu}>{release.artist}</button>
+    <ArtistHoverLink name={release.artist} track={seed} trunc delay={300} oncontextmenu={artistMenu} />
   </div>
   <div class="k mono">{label}</div>
 </div>
 
 <style>
-  .card { flex: none; width: 192px; padding: 8px; border-radius: 10px; display: flex; flex-direction: column; gap: 4px; cursor: pointer; transition: background-color .24s ease-out; }
+  .card { flex: none; width: 192px; padding: 8px; border-radius: 10px; display: flex; flex-direction: column; gap: 2px; cursor: pointer; transition: background-color .24s ease-out; }
   .card:hover { background: rgba(255, 255, 255, .05); transition-duration: .12s; }
   .art { position: relative; width: 176px; height: 176px; }
-  .t { padding-top: 4px; font-size: var(--md); font-weight: 500; color: var(--text); }
+  .t { padding-top: 3px; font-size: var(--md); font-weight: 500; color: var(--text); }
   .a { display: flex; min-width: 0; font-size: var(--sm); color: var(--dim); }
-  .link { min-width: 0; max-width: 100%; }
-  .link:hover { color: var(--text); text-decoration: underline; }
-  .k { font-size: calc(11px * var(--k)); color: var(--faint); }
+  .k { font-size: calc(11.5px * var(--k)); color: var(--faint); }
 </style>

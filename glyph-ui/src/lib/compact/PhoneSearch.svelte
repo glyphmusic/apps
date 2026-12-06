@@ -4,6 +4,7 @@
   // a query: recent searches (or recently played), 64 px rows, 52 px art.
   // "plugins": pages and commands of running plugins matching the query, in
   // the same rows (the desktop shows them in the quick search); long press: Hide.
+  import { fade, slide } from "svelte/transition";
   import Icon from "../components/Icon.svelte";
   import Cover from "../components/Cover.svelte";
   import ArtistAvatar from "../components/ArtistAvatar.svelte";
@@ -46,12 +47,12 @@
 {#if part === "bar"}
   <div style:background="rgba(10, 10, 10, {bg})">
     {#if !active}
-      <div class="hdw" class:gone={hdGone}><div><Header title={t("nav.search")} /></div></div>
+      <div class="hdw" class:gone={hdGone} transition:slide={{ duration: 180 }}><div><Header title={t("nav.search")} /></div></div>
     {/if}
     <!-- Keep one SearchField mounted across active transitions so focusing it on tap never unmounts the input. -->
     <div class:bar={active} class:field={!active} class:up={!active && hdGone}>
       {#if active}
-        <IconAction name="arrow-left" onclick={() => { app.setQuery(""); app.searchFocused = false; (document.activeElement as HTMLElement)?.blur(); }} />
+        <span transition:fade={{ duration: 140 }}><IconAction name="arrow-left" onclick={() => { app.setQuery(""); app.searchFocused = false; (document.activeElement as HTMLElement)?.blur(); }} /></span>
       {/if}
       <div class:flex1={active}><SearchField width={null} /></div>
     </div>

@@ -2751,6 +2751,7 @@ mod plugin_extra_tests {
             permalink: None,
             external_ids: Default::default(),
             explicit, explicit_rating: None,
+            popularity: None,
         }
     }
 

@@ -30,12 +30,14 @@
   // albums their first song's cover. Radius = size x 0.06, 6..12.
   import Icon from "./Icon.svelte";
   import Cover from "./Cover.svelte";
+  import ArtistAvatar from "./ArtistAvatar.svelte";
   import { app } from "../state.svelte";
   import { backend } from "../api/backend";
   import { accentTile, themeColors } from "../theme";
   import type { ListKey } from "../api/types";
   import { cornerPx } from "../corners";
   import { asciiCoverSrc } from "../ascii-cover.svelte";
+  import { accentHueSat, drawTileField, mixBg, type TileShape } from "../brand/mix-cover";
   let { list, size = 36 }: { list: ListKey; size?: number } = $props();
   const r = $derived(Math.min(12, Math.max(6, size * 0.06)));
   const accent = $derived(themeColors(app.config?.visuals.theme ?? "glyph").accent);
@@ -110,17 +112,55 @@
     })();
     return () => { alive = false; ac.abort(); };
   });
+  const isArtistLiked = $derived(list.kind === "artist_liked");
+  const artistBadge = $derived(Math.round(Math.max(16, size * (app.compact ? 0.31 : 0.23))));
+  const artistHeart = $derived(Math.max(9, Math.round(artistBadge * 0.54)));
+  const artistBorder = $derived(size >= 96 ? (app.compact ? 4 : 3) : 2);
+  const artistOffset = $derived(size >= 96 ? (app.compact ? 2 : 4) : -2);
   const tile = $derived(
-    list.kind === "liked" || list.kind === "artist_liked" ? { bg: accentTile(0.22, 0.45, accent), icon: "heart-fill", fg: "var(--accent)" }
+    list.kind === "liked" ? { bg: accentTile(0.22, 0.45, accent), icon: "heart-fill", fg: "var(--accent)" }
     : list.kind === "recent" ? { bg: "var(--card)", icon: "history", fg: "rgba(255,255,255,.75)" }
     : list.kind === "downloads" ? { bg: accentTile(0.16, 0.3, accent), icon: "download", fg: "var(--accent)" }
     : null,
   );
-  const isz = $derived(Math.min(72, Math.max(16, size * 0.3)));
+  const isz = $derived(Math.min(72, Math.max(16, Math.round(size * 0.28 + 7))));
+  // Brand ASCII field behind the icon tiles (same look as the mix covers):
+  // hue and colourfulness come from the theme accent; Recent stays grey.
+  const tone = $derived.by(() => {
+    const t = accentHueSat(accent);
+    return { hue: t.hue, sat: list.kind === "recent" ? 0 : t.sat };
+  });
+  const emptySeed = $derived(
+    list.kind === "playlist" ? list.id
+    : list.kind === "album" ? `${list.title}|${list.artist}`
+    : list.kind,
+  );
+  function paintTile(cv: HTMLCanvasElement, k: { s: number; hue: number; sat: number; id: TileShape; seed?: string; isz: number }) {
+    drawTileField(cv, k.s, k.id, k.hue, k.sat, k.seed, k.isz);
+    return { update: (n: typeof k) => drawTileField(cv, n.s, n.id, n.hue, n.sat, n.seed, n.isz) };
+  }
 </script>
 
-{#if tile}
-  <div class="tile" style:width="{size}px" style:height="{size}px" style:border-radius={cornerPx(r)} style:background={tile.bg}><Icon name={tile.icon} size={isz} color={tile.fg} /></div>
+{#if isArtistLiked && list.kind === "artist_liked"}
+  <div class="artist-wrap" style:width="{size}px" style:height="{size}px">
+    <ArtistAvatar name={list.artist} {size} track={tracks[0] ?? null} />
+    <span
+      class="artist-badge"
+      aria-hidden="true"
+      style:width="{artistBadge}px"
+      style:height="{artistBadge}px"
+      style:border-width="{artistBorder}px"
+      style:right="{artistOffset}px"
+      style:bottom="{artistOffset}px"
+    >
+      <Icon name="heart-fill" size={artistHeart} color="#0a0a0a" />
+    </span>
+  </div>
+{:else if tile}
+  <div class="tile" style:width="{size}px" style:height="{size}px" style:border-radius={cornerPx(r)} style:background={mixBg(tone.hue, tone.sat)}>
+    <canvas use:paintTile={{ s: size, hue: tone.hue, sat: tone.sat, id: list.kind === "recent" || list.kind === "downloads" ? list.kind : "liked", isz }} aria-hidden="true"></canvas>
+    <span class="ic"><Icon name={tile.icon} size={isz} color={tile.fg} /></span>
+  </div>
 {:else if own?.cover}
   <img class="one" src={asciiCoverSrc(own.cover, size) ?? own.cover} alt="" decoding="async" style:width="{size}px" style:height="{size}px" style:border-radius={cornerPx(r)} />
 {:else if mosaic && urls.length >= 2}
@@ -130,12 +170,19 @@
 {:else if coverTrack}
   <div bind:this={box} class="cv-wrap" style:width="{size}px" style:height="{size}px"><Cover track={coverTrack} {size} radius={r} /></div>
 {:else}
-  <div bind:this={box} class="tile" style:width="{size}px" style:height="{size}px" style:border-radius={cornerPx(r)} style:background="var(--card)"><Icon name={list.kind === "album" ? "disc-3" : "list-music"} size={isz} color="rgba(255,255,255,.5)" /></div>
+  <div bind:this={box} class="tile" style:width="{size}px" style:height="{size}px" style:border-radius={cornerPx(r)} style:background={mixBg(0, 0)}>
+    <canvas use:paintTile={{ s: size, hue: 0, sat: 0, id: list.kind === "album" ? "album" : "playlist", seed: emptySeed, isz }} aria-hidden="true"></canvas>
+    <span class="ic"><Icon name={list.kind === "album" ? "disc-3" : "list-music"} size={isz} color="rgba(255,255,255,.62)" /></span>
+  </div>
 {/if}
 
 <style>
   .cv-wrap { flex: none; }
-  .tile { flex: none; display: grid; place-items: center; }
+  .artist-wrap { position: relative; flex: none; border-radius: 50%; }
+  .artist-badge { position: absolute; border-radius: 50%; background: var(--accent); border-style: solid; border-color: var(--bg); display: grid; place-items: center; transition: opacity .16s ease-out, transform .18s var(--ease); }
+  .tile { flex: none; display: grid; place-items: center; position: relative; overflow: hidden; }
+  .tile .ic { position: relative; display: grid; place-items: center; }
+  .tile canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
   .one { flex: none; object-fit: cover; }
   .mo { position: relative; flex: none; }
   .mo img { position: absolute; object-fit: cover; background: var(--card); }

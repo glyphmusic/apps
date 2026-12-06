@@ -1,21 +1,38 @@
 <script lang="ts">
-  // widgets/cover.rs playing_bars: four bars next to the playing song that
-  // move with the music (a gentle motion without a spectrum); low and still
-  // while paused.
+  // widgets/cover.rs playing_bars: four softly rounded bars next to the playing
+  // song that move smoothly with the music; calm resting wave while paused.
   import { app } from "../state.svelte";
-  let { size = 13, color = "var(--accent)", active }: { size?: number; color?: string; active?: boolean } = $props();
+  let { size = 15, color = "var(--accent)", active }: { size?: number; color?: string; active?: boolean } = $props();
   const run = $derived(active ?? app.playing);
+  const rest = ["32%", "52%", "26%", "42%"];
+  const durs = [0.78, 0.96, 0.68, 0.88];
+  const delays = [-0.15, -0.52, -0.34, -0.71];
 </script>
 
-<span class="pb" class:run style:width="{size}px" style:height="{size}px" style:gap="{Math.max(1.5, size * 0.1)}px">
+<span class="pb" class:run style:width="{size}px" style:height="{size}px" style:gap="{Math.max(1.8, size * 0.12)}px">
   {#each [0, 1, 2, 3] as i}
-    <i style:width="{Math.max(2, size * 0.16)}px" style:background={color} style:animation-delay="{-i * 0.37}s" style:animation-duration="{0.9 + i * 0.23}s"></i>
+    <i
+      style:width="{Math.max(2.3, size * 0.18)}px"
+      style:background={color}
+      style:--rest={rest[i]}
+      style:animation-delay="{delays[i]}s"
+      style:animation-duration="{durs[i]}s"
+    ></i>
   {/each}
 </span>
 
 <style>
   .pb { flex: none; display: flex; align-items: flex-end; justify-content: center; }
-  i { height: 25%; border-radius: 1px 1px 0 0; }
-  .run i { animation: eq ease-in-out infinite alternate; }
-  @keyframes eq { 0% { height: 20%; } 50% { height: 85%; } 100% { height: 40%; } }
+  i {
+    height: var(--rest, 30%);
+    border-radius: 99px;
+    transition: height .24s var(--ease);
+  }
+  .run i { animation: eq cubic-bezier(.45, .05, .55, .95) infinite alternate; }
+  @keyframes eq {
+    0% { height: 24%; }
+    45% { height: 95%; }
+    75% { height: 46%; }
+    100% { height: 78%; }
+  }
 </style>

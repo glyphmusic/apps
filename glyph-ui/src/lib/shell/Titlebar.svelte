@@ -3,7 +3,7 @@
   // field centred on the window, backend status / update notice, and the
   // window pill (min / max / close) on Windows and Linux.
   import { onMount, tick } from "svelte";
-  import { fade } from "svelte/transition";
+  import { fade, scale } from "svelte/transition";
   import SearchField from "./SearchField.svelte";
   import ModeSwitch from "../pages/nowplaying/ModeSwitch.svelte";
   import LyricsSource from "../pages/nowplaying/LyricsSource.svelte";
@@ -12,7 +12,7 @@
   import Logo from "../brand/Logo.svelte";
   import Avatar from "../pages/profile/Avatar.svelte";
   import { app } from "../state.svelte";
-  import { tip } from "../ui.svelte";
+  import { press, tip } from "../ui.svelte";
   import { GET_APP_URL, onWeb } from "../web";
   import { openInstallSheet, pwa } from "../pwa.svelte";
   import { isTauri } from "../api/backend";
@@ -24,6 +24,7 @@
   import { pl } from "../settings/plugins-state.svelte";
   import { isPartHidden } from "../settings/plugin-parts.svelte";
   import { close, isMac, isMaximized, minimize, titlebarDown, toggleMaximize, watchMaximized } from "../window";
+  import { smoothSize } from "../motion";
   let { search = $bindable() }: { search?: SearchField } = $props();
   const mac = isMac();
   let maximized = $state(false);
@@ -110,6 +111,7 @@
       <button
         class="nb"
         type="button"
+        transition:fade={{ duration: 150 }}
         data-no-drag
         aria-label={t("nav.back")}
         use:tip={t("nav.back")}
@@ -127,24 +129,26 @@
       use:tip={t("nav.home")}
       onmousedown={(e) => e.stopPropagation()}
       onclick={() => { app.settingsOpen = false; app.navigate("home"); }}
-    ><Logo size={15} mark={false} /></button>
+    ><Logo size={17} mark={false} /></button>
     {#if desktop && !npMode}
-      <div class="nav" data-no-drag>
+      <div class="nav" data-no-drag transition:fade={{ duration: 150 }}>
         <button
-          class="nb"
+          class="nb nudge-l"
           type="button"
           disabled={!canBack}
           aria-label={t("nav.back")}
+          use:press
           use:tip={canBack ? t("nav.back") : undefined}
           onclick={() => app.back()}
         >
           <Icon name="chevron-left" size={18} />
         </button>
         <button
-          class="nb"
+          class="nb nudge-r"
           type="button"
           disabled={!canForward}
           aria-label={t("nav.forward")}
+          use:press
           use:tip={canForward ? t("nav.forward") : undefined}
           onclick={() => app.forward()}
         >
@@ -159,6 +163,7 @@
         class="np-dock ink-light"
         data-no-drag
         data-guide="np-dock"
+        use:smoothSize={{ axis: "x" }}
         onmousedown={(e) => e.stopPropagation()}
         transition:fade={{ duration: 150 }}
       >
@@ -168,7 +173,7 @@
           <button
             type="button"
             class="np-tog"
-            transition:fade={{ duration: 150 }}
+            transition:fade={{ duration: 160 }}
             class:on={coverBg}
             role="switch"
             aria-checked={coverBg}
@@ -178,8 +183,10 @@
           ><Icon name="palette" size={14} /></button>
         {/if}
         {#if app.showLyrics && !app.videoMode && app.lyrics.lyrics && !app.lyrics.loading}
-          <span class="np-sep" aria-hidden="true"></span>
-          <LyricsSource inline />
+          <span class="np-extra" transition:fade={{ duration: 160 }}>
+            <span class="np-sep" aria-hidden="true"></span>
+            <LyricsSource inline />
+          </span>
         {/if}
       </div>
     {:else}
@@ -198,22 +205,22 @@
   <div class="right">
     {#if app.update}
       {@const updateLabel = tf("update.badge", { v: app.update.version.replace(/^v/, "") })}
-      <button type="button" class="up mono" class:icon-only={compactActions} aria-label={updateLabel} use:tip={updateLabel} onclick={() => app.openSettings("about")}>
+      <button type="button" class="up mono" class:icon-only={compactActions} transition:fade={{ duration: 160 }} aria-label={updateLabel} use:tip={updateLabel} onclick={() => app.openSettings("about")}>
         {#if compactActions}<Icon name="arrow-up" size={15} color="var(--ok)" />{:else}{updateLabel}{/if}
       </button>
     {/if}
     {#if status}
-      <button class="st mono" class:warn={status.warn} onclick={() => !onWeb() && app.openSettings("server")}>{status.text}</button>
+      <button class="st mono" class:warn={status.warn} transition:fade={{ duration: 160 }} onclick={() => !onWeb() && app.openSettings("server")}>{status.text}</button>
     {/if}
     {#if webInstall}
       {#if onWeb()}
         <button type="button" class="install ink-light" aria-label={t("web.install_app")} use:tip={t("web.install_app")} onclick={openInstallSheet} data-no-drag>
-          <Icon name="download" size={14} />
+          <Icon name="download" size={16} />
           <span class="install-label">{t("web.install_app")}</span>
         </button>
       {:else}
         <a class="install ink-light" href={GET_APP_URL} target="_blank" rel="noopener noreferrer" aria-label={t("web.install_app")} use:tip={t("web.install_app")} data-no-drag>
-          <Icon name="download" size={14} />
+          <Icon name="download" size={16} />
           <span class="install-label">{t("web.install_app")}</span>
         </a>
       {/if}
@@ -223,6 +230,7 @@
       <button
         class="gs {mark}"
         data-no-drag
+        transition:scale={{ duration: 150, start: 0.85 }}
         class:open={pop?.kind === "status"}
         aria-label={statusLine(t)}
         aria-expanded={pop?.kind === "status"}
@@ -238,13 +246,14 @@
         class="gs local"
         class:open={pop?.kind === "mode"}
         data-no-drag
+        transition:scale={{ duration: 150, start: 0.85 }}
         aria-label={localLabel}
         aria-expanded={pop?.kind === "mode"}
         use:tip={pop?.kind === "mode" ? undefined : localLabel}
         onmousedown={(e) => e.stopPropagation()}
         onclick={(e) => togglePop("mode", e)}
       >
-        <Icon name="monitor" size={16} />
+        <Icon name="monitor" size={18} />
       </button>
     {/if}
     <button
@@ -284,12 +293,17 @@
   .tb { position: relative; flex: none; height: var(--titlebar-h); width: 100%; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 420px) minmax(0, 1fr); align-items: center; gap: 12px; padding: 0 8px 0 18px; z-index: 20; container-type: inline-size; }
   .tb.mac { padding-left: 84px; }
   .left { justify-self: start; display: flex; align-items: center; gap: 14px; min-width: 0; }
-  .logo { display: inline-flex; align-items: center; cursor: pointer; transition: opacity .14s ease-out; }
+  .logo { display: inline-flex; align-items: center; cursor: pointer; transition: opacity .14s ease-out, transform .22s var(--ease-spring); }
   .logo:hover { opacity: .82; }
+  .logo:active { transform: scale(.93); transition-duration: .06s; }
   .nav { display: flex; align-items: center; gap: 2px; }
-  .nb { width: 28px; height: 28px; display: grid; place-items: center; border-radius: 7px; color: var(--text); opacity: .82; transition: background-color .12s ease-out, opacity .12s ease-out, transform .12s ease-out; }
+  .nb { width: 28px; height: 28px; display: grid; place-items: center; border-radius: 7px; color: var(--text); opacity: .82; transition: background-color .12s ease-out, opacity .12s ease-out, transform .26s var(--ease-spring); }
+  .nb :global(.ic) { transition: transform .26s var(--ease-spring); }
   .nb:hover:not(:disabled) { background: var(--hover); opacity: 1; }
-  .nb:active:not(:disabled) { background: var(--active); transform: scale(.94); }
+  .nb:active:not(:disabled) { background: var(--active); }
+  .nb:global(.pressing):not(:disabled) { transform: scale(.93); transition-duration: .09s; transition-timing-function: var(--ease); }
+  .nb.nudge-l:global(.pressing):not(:disabled) :global(.ic) { transform: translateX(-3.5px) scale(.92); transition-duration: .09s; transition-timing-function: var(--ease); }
+  .nb.nudge-r:global(.pressing):not(:disabled) :global(.ic) { transform: translateX(3.5px) scale(.92); transition-duration: .09s; transition-timing-function: var(--ease); }
   .nb:disabled { opacity: .28; pointer-events: none; }
   .center { justify-self: center; width: 100%; max-width: 460px; min-width: 0; display: grid; place-items: center; }
   .center > * { grid-area: 1 / 1; }
@@ -306,10 +320,12 @@
     transition: opacity .2s ease-out, background-color .2s ease-out;
   }
   .np-dock:hover, .np-dock:focus-within { opacity: 1; background: rgba(22, 22, 26, .92); }
-  .np-tog { width: 28px; height: 28px; display: grid; place-items: center; border-radius: 7px; color: rgba(255, 255, 255, .55); transition: background-color .14s ease-out, color .14s ease-out; }
+  .np-tog { flex: none; width: 28px; height: 28px; display: grid; place-items: center; border-radius: 7px; color: rgba(255, 255, 255, .55); transition: background-color .14s ease-out, color .14s ease-out, transform .2s var(--ease-spring); }
   .np-tog:hover { background: rgba(255, 255, 255, .09); color: var(--text); }
+  .np-tog:active { transform: scale(.9); transition-duration: .06s; }
   .np-tog.on, .np-tog.on:hover { background: rgba(255, 255, 255, .14); color: var(--text); }
-  .np-sep { width: 1px; height: 15px; background: rgba(255, 255, 255, .12); margin: 0 3px; }
+  .np-extra { flex: none; display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+  .np-sep { flex: none; width: 1px; height: 15px; background: rgba(255, 255, 255, .12); margin: 0 3px; }
   .right { justify-self: end; display: flex; align-items: center; gap: 12px; min-width: 0; }
   .st, .up { flex: none; white-space: nowrap; font-size: var(--xs); color: var(--faint); position: relative; }
   .st.warn { color: var(--warn); }
@@ -317,25 +333,27 @@
   .up:hover { color: var(--text); }
   .up.icon-only { width: 32px; height: 32px; display: grid; place-items: center; padding: 0; border-radius: 8px; background: #141414; }
   .up.icon-only:hover { background: #222224; }
-  .install { flex: none; height: 32px; padding: 0 11px; display: inline-flex; align-items: center; gap: 6px; border-radius: 8px; background: #141414; font-size: var(--sm); font-weight: 500; color: var(--dim); white-space: nowrap; transition: background-color .12s ease-out, color .12s ease-out; }
+  .install { flex: none; height: 32px; padding: 0 11px; display: inline-flex; align-items: center; gap: 6px; border-radius: 8px; background: #141414; font-size: var(--sm); font-weight: 500; color: var(--dim); white-space: nowrap; transition: background-color .12s ease-out, color .12s ease-out, transform .22s var(--ease-spring); }
   .install-label { max-width: 220px; overflow: hidden; transition: max-width .18s ease-out, opacity .14s ease-out; }
   .install:hover { background: #222224; color: var(--text); }
-  .install:active { background: rgba(255, 255, 255, .1); }
-  .pfp { position: relative; flex: none; width: 32px; height: 32px; display: grid; place-items: center; border-radius: 50%; background: #141414; transition: background-color .12s, transform .12s; }
+  .install:active { background: rgba(255, 255, 255, .1); transform: scale(.93); transition-duration: .06s; }
+  .pfp { position: relative; flex: none; width: 32px; height: 32px; display: grid; place-items: center; border-radius: 50%; background: #141414; transition: background-color .12s, transform .22s var(--ease-spring); }
   .pfp :global(.av) { background: #1c1c1e; }
   .pfp:hover, .pfp.open { background: #222224; transform: scale(1.04); }
+  .pfp:active { transform: scale(.91); transition-duration: .06s; }
   /* Status mark (glyph-status.svelte.ts): rounded square like the window pill, icon in the state's colour. */
-  .gs { flex: none; width: 32px; height: 32px; display: grid; place-items: center; border-radius: 8px; background: #141414; transition: background-color .12s, transform .12s; }
+  .gs { flex: none; width: 32px; height: 32px; display: grid; place-items: center; border-radius: 8px; background: #141414; transition: background-color .12s, transform .22s var(--ease-spring); }
   .gs:hover, .gs.open { background: #222224; }
-  .gs:active { transform: scale(.94); }
+  .gs:active { transform: scale(.9); transition-duration: .06s; }
   .gs.down { color: var(--danger); }
   .gs.issue { color: var(--warn); }
   .gs.info { color: var(--accent); }
   .gs.local { color: hsl(212 95% 62%); }
   /* Window pill: 3 x 26 px buttons, 2 px gaps, 3 px padding, solid dark surface */
   .pill { position: relative; flex: none; display: flex; align-items: center; height: 32px; padding: 0 3px; gap: 2px; border-radius: 8px; background: #141414; }
-  .wb { width: 26px; height: 26px; display: grid; place-items: center; border-radius: 6px; color: rgba(255, 255, 255, .7); }
+  .wb { width: 26px; height: 26px; display: grid; place-items: center; border-radius: 6px; color: rgba(255, 255, 255, .7); transition: background-color .12s ease-out, color .12s ease-out, transform .2s var(--ease-spring); }
   .wb:hover { background: rgba(255, 255, 255, .1); color: #fff; }
+  .wb:active { transform: scale(.9); transition-duration: .06s; }
   .wb.close:hover { background: #e81123; }
   .ico { display: inline-flex; }
   .ico.restore { transform: scaleX(-1); }

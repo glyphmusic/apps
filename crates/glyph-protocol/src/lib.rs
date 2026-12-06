@@ -153,6 +153,10 @@ pub struct Track {
     /// wire so older servers and clients keep working seamlessly.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub explicit_rating: Option<ExplicitRating>,
+    /// Normalized popularity / demand score (0..=100) from catalog rank and
+    /// recent search/play demand. Optional on the wire for backwards compatibility.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub popularity: Option<u32>,
 }
 
 impl Track {
@@ -2683,6 +2687,7 @@ pub mod jam {
                 external_ids: Default::default(),
                 explicit: false,
                 explicit_rating: None,
+                popularity: None,
             }
         }
 

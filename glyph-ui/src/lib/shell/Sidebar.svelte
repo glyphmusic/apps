@@ -9,6 +9,8 @@
   // plugin content scroll in the middle, and plugin pages plus the server
   // entry stay above settings while there is room (a "More" menu in a short
   // sidebar).
+  import { fly, slide } from "svelte/transition";
+  import { cubicOut } from "svelte/easing";
   import Icon from "../components/Icon.svelte";
   import ListCover from "../components/ListCover.svelte";
   import ArtistAvatar from "../components/ArtistAvatar.svelte";
@@ -59,6 +61,21 @@
     return app.view === "artist" && app.openArtist?.toLowerCase() === it.name.toLowerCase();
   }
   function openItem(it: SideItem) { if (it.kind === "list") app.openListView(it.list); else app.openArtistPage(it.name); }
+  function libraryMenu(e: MouseEvent) {
+    e.preventDefault();
+    e.stopPropagation();
+    app.openCtx({ x: e.clientX, y: e.clientY, track: null, library: { folder: null } });
+  }
+  function nowPlayingMenu(e: MouseEvent) {
+    e.preventDefault();
+    e.stopPropagation();
+    app.openCtx({ x: e.clientX, y: e.clientY, track: app.player.current ?? null, nowPlayingMenu: { inView: app.view === "now_playing" } });
+  }
+  function navMenu(part: NavPart) {
+    if (part === "library") return libraryMenu;
+    if (part === "now_playing") return nowPlayingMenu;
+    return undefined;
+  }
   function menu(e: MouseEvent, it: SideItem) {
     e.preventDefault();
     const id = it.kind === "list" ? (it.list.kind === "playlist" ? `playlist:${it.list.id}` : it.list.kind) : `artist:${it.name.toLowerCase()}`;
@@ -124,8 +141,8 @@
   <div class="zone top" bind:clientHeight={topH}>
     {#each navParts as part (part)}
       {@const n = nav[part]}
-      <button class="it {n.motion}" class:on={active(n.view)} onclick={() => app.navigate(n.view)} use:tip={{ label: expanded ? "" : t(n.label), side: tipSide }} aria-label={t(n.label)} data-item={part}>
-        <span class="ico"><Icon name={n.icon} size={20} color={active(n.view) ? "var(--text)" : "var(--dim)"} /></span>
+      <button class="it {n.motion}" class:on={active(n.view)} onclick={() => app.navigate(n.view)} oncontextmenu={navMenu(part)} use:tip={{ label: expanded ? "" : t(n.label), side: tipSide }} aria-label={t(n.label)} data-item={part}>
+        <span class="ico"><Icon name={n.icon} size={22} color={active(n.view) ? "var(--text)" : "var(--dim)"} /></span>
         {#if expanded}<span class="lab trunc">{t(n.label)}</span>{/if}
       </button>
     {/each}
@@ -156,12 +173,12 @@
       <div class="mwrap">
         <button class="it" class:on={moreOpen || extrasActive} onclick={() => (moreOpen = !moreOpen)}
           use:tip={{ label: expanded ? "" : t("ctx.more"), side: tipSide }} aria-label={t("ctx.more")} aria-haspopup="menu" aria-expanded={moreOpen}>
-          <span class="ico"><Icon name="ellipsis" size={20} color={moreOpen || extrasActive ? "var(--text)" : "var(--dim)"} /></span>
+          <span class="ico"><Icon name="ellipsis" size={22} color={moreOpen || extrasActive ? "var(--text)" : "var(--dim)"} /></span>
           {#if expanded}<span class="lab trunc">{t("ctx.more")}</span>{/if}
         </button>
         {#if moreOpen}
           <button class="mback" tabindex="-1" aria-hidden="true" onclick={() => (moreOpen = false)}></button>
-          <div class="more-menu scroll" class:flip={tipSide === "left"} role="menu" aria-label={t("ctx.more")}>
+          <div class="more-menu scroll" class:flip={tipSide === "left"} role="menu" aria-label={t("ctx.more")} in:fly|global={{ y: 6, duration: 140, easing: cubicOut }} out:fly|global={{ y: 6, duration: 110, easing: cubicOut }}>
             {#each extras as x (x.key)}
               <button class="mrow" class:on={x.on} role="menuitem" onclick={() => { moreOpen = false; x.run(); }}
                 oncontextmenu={(e) => { moreOpen = false; x.menu?.(e); }}>
@@ -180,21 +197,21 @@
         <button class="it" class:on={x.on} onclick={x.run} oncontextmenu={(e) => x.menu?.(e)}
           use:tip={{ label: expanded ? "" : x.title, side: tipSide }} aria-label={x.title}>
           <span class="ico">
-            {#if x.img}<img class="pi" src={x.img} alt="" width="20" height="20" />
-            {:else}<Icon name={x.icon} size={20} color={x.on ? "var(--text)" : "var(--dim)"} />{/if}
+            {#if x.img}<img class="pi" src={x.img} alt="" width="22" height="22" />
+            {:else}<Icon name={x.icon} size={22} color={x.on ? "var(--text)" : "var(--dim)"} />{/if}
           </span>
           {#if expanded}<span class="lab trunc">{x.title}</span>{/if}
         </button>
       {/each}
     {/if}
     {#if trRun && !app.settingsOpen}
-      <button class="it trbtn" onclick={() => app.openSettings("migrate")} use:tip={{ label: expanded ? "" : trTip, side: tipSide }} aria-label={t("sp.migrate")}>
+      <button class="it trbtn" transition:slide={{ duration: 160 }} onclick={() => app.openSettings("migrate")} use:tip={{ label: expanded ? "" : trTip, side: tipSide }} aria-label={t("sp.migrate")}>
         <span class="ico trico"><Icon name="arrow-right-left" size={18} color="var(--accent)" /><span class="trbadge"></span></span>
         {#if expanded}<span class="lab trunc trlab">{trTip}</span>{/if}
       </button>
     {/if}
     <button class="it turn" class:on={app.settingsOpen} onclick={() => app.navigate("settings")} use:tip={{ label: expanded ? "" : t("nav.settings"), side: tipSide }} aria-label={t("nav.settings")}>
-      <span class="ico"><Icon name="settings" size={20} color={app.settingsOpen ? "var(--text)" : "var(--dim)"} /></span>
+      <span class="ico"><Icon name="settings" size={22} color={app.settingsOpen ? "var(--text)" : "var(--dim)"} /></span>
       {#if expanded}<span class="lab trunc">{t("nav.settings")}</span>{/if}
     </button>
   </div>
@@ -209,10 +226,12 @@
   .mid { flex: 1 1 auto; min-height: 0; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; -ms-overflow-style: none; }
   .mid::-webkit-scrollbar { display: none; width: 0; height: 0; }
   .bot { position: relative; }
-  .it { flex: none; width: 44px; height: 44px; display: grid; place-items: center; border-radius: 10px; transition: background-color .12s ease-out; }
+  .it { flex: none; width: 44px; height: 44px; display: grid; place-items: center; border-radius: 10px; transition: background-color .12s ease-out, transform .22s var(--ease-spring); }
   .sb.wide .it { width: 100%; height: 42px; padding: 0 10px 0 5px; display: flex; align-items: center; gap: 10px; justify-content: flex-start; }
   .sb.wide .ico { width: 32px; height: 32px; }
   .it:hover { background: var(--hover); }
+  .it:active { transform: scale(.91); transition-duration: .06s; }
+  .sb.wide .it:active { transform: scale(.96); }
   .it.on { background: var(--active); }
   .ico { flex: none; display: grid; place-items: center; transition: transform .3s cubic-bezier(.33, 1, .68, 1); }
   .lab { flex: 1; min-width: 0; font-size: var(--sm); font-weight: 500; color: var(--dim); text-align: left; transition: color .12s ease-out; }
@@ -243,10 +262,11 @@
   .mwrap { position: relative; width: 100%; display: flex; flex-direction: column; align-items: center; }
   .sb.wide .mwrap { align-items: stretch; }
   .mback { position: fixed; inset: 0; z-index: 40; cursor: default; }
-  .more-menu { position: absolute; bottom: 0; left: calc(100% + 10px); z-index: 41; width: 220px; max-height: min(320px, calc(100vh - 120px)); overflow-y: auto; padding: 5px; border-radius: 10px; background: #1f1f1f; box-shadow: 0 12px 32px rgba(0, 0, 0, .55); display: flex; flex-direction: column; gap: 2px; animation: rise-in .14s var(--ease); }
+  .more-menu { position: absolute; bottom: 0; left: calc(100% + 10px); z-index: 41; width: 220px; max-height: min(320px, calc(100vh - 120px)); overflow-y: auto; padding: 5px; border-radius: 10px; background: #1f1f1f; box-shadow: 0 12px 32px rgba(0, 0, 0, .55); display: flex; flex-direction: column; gap: 2px; }
   .more-menu.flip { left: auto; right: calc(100% + 10px); }
-  .mrow { display: flex; align-items: center; gap: 10px; width: 100%; height: 34px; padding: 0 9px; border-radius: 7px; font-size: var(--sm); font-weight: 500; color: var(--dim); text-align: left; transition: background-color .12s ease-out, color .12s ease-out; }
+  .mrow { display: flex; align-items: center; gap: 10px; width: 100%; height: 34px; padding: 0 9px; border-radius: 7px; font-size: var(--sm); font-weight: 500; color: var(--dim); text-align: left; transition: background-color .12s ease-out, color .12s ease-out, transform .2s var(--ease-spring); }
   .mrow:hover { background: var(--hover); color: var(--text); }
+  .mrow:active { transform: scale(.96); transition-duration: .06s; }
   .mrow.on { background: var(--active); color: var(--text); }
   .mico { flex: none; width: 18px; height: 18px; display: grid; place-items: center; }
   .mlab { flex: 1; min-width: 0; }

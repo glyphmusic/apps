@@ -292,6 +292,7 @@ export const handlers: Record<string, DemoHandler> = {
   set_autostart: () => {},
   reveal_path: () => {},
   prefetch_hover: () => {},
+  warm_track: () => true,
 
   output_devices: () => ["System default", "Speakers (Demo)", "Headphones (Demo)", "Desk DAC (Demo)"],
   audio_outputs: () => [

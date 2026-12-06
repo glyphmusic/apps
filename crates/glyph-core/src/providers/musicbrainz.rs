@@ -85,6 +85,7 @@ fn convert(r: &Recording) -> Track {
         permalink: Some(format!("https://musicbrainz.org/recording/{}", r.id)),
         external_ids: Default::default(),
         explicit: false, explicit_rating: None,
+        popularity: None,
     }
 }
 

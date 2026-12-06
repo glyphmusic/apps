@@ -19,6 +19,7 @@
   import Icon from "../components/Icon.svelte";
   import PluginSlot from "../components/PluginSlot.svelte";
   import { app } from "../state.svelte";
+  import { iconOv } from "../icon-overrides.svelte";
   import { onWeb } from "../web";
   import { dismissInstallBanner, openInstallSheet, pwa, triggerNativeInstall } from "../pwa.svelte";
   import { t } from "../i18n.svelte";
@@ -28,7 +29,7 @@
   import { arrange, layout } from "../layout.svelte";
 
   // Plugin looks can put the sections in order or hide them (layout.svelte.ts).
-  const PARTS = ["greeting", "cards", "new_releases", "mixes", "recs", "recent", "trending"] as const;
+  const PARTS = ["greeting", "cards", "new_releases", "mixes", "recs", "recent", "community_played", "community_liked", "trending"] as const;
   const parts = $derived(arrange(PARTS, layout.areas.home));
 
   type HomeRecentEntry =
@@ -39,6 +40,7 @@
   function validList(l: ListKey): boolean {
     if (l.kind === "recent") return false;
     if (l.kind === "playlist") return !!app.playlist(l.id);
+    if (l.kind === "artist_liked") return app.listTracks(l).length > 0;
     return true;
   }
 
@@ -91,8 +93,10 @@
   const recs = $derived(showRecs ? uniqBy(app.home.recs.filter((x) => app.allowed(x)), trackKey) : []);
   const mixes = $derived(showRecs && tasteOn ? (app.home.mixes ?? []).filter((m) => m.tracks.length > 0) : []);
   const trending = $derived(uniqBy(app.home.trending.filter((x) => app.allowed(x)), trackKey));
+  const communityLiked = $derived(uniqBy((app.home.community_liked ?? []).filter((x) => app.allowed(x)), trackKey));
+  const communityPlayed = $derived(uniqBy((app.home.community_played ?? []).filter((x) => app.allowed(x)), trackKey));
   const releases = $derived(uniqBy(app.home.new_releases, (r) => r.id));
-  const loading = $derived(app.home.loading && !recs.length && !trending.length && !mixes.length);
+  const loading = $derived(app.home.loading && !recs.length && !trending.length && !mixes.length && !communityLiked.length && !communityPlayed.length);
 
   function playRecent(tr: Track) {
     const k = trackKey(tr);
@@ -161,14 +165,26 @@
       {#if showRecs && (loading || recs.length)}
         <SkeletonSwap {loading}>
           {#snippet skeleton()}
-            <HomeSection icon="heart" title={t("home.recs")} accent={t("home.for_you")}>
+            <HomeSection icon={iconOv.style === "filled" ? "heart-fill" : "heart"} title={t("home.recs")} accent={t("home.for_you")}>
               <HScroll>{#each Array(7) as _, i}<CardSkeleton id="home-recs" {i} />{/each}</HScroll>
             </HomeSection>
           {/snippet}
-          <HomeSection icon="heart" title={t("home.recs")} accent={t("home.for_you")} more={showAll(t("home.recs"), "heart", recs)}>
+          <HomeSection icon={iconOv.style === "filled" ? "heart-fill" : "heart"} title={t("home.recs")} accent={t("home.for_you")} more={showAll(t("home.recs"), iconOv.style === "filled" ? "heart-fill" : "heart", recs)}>
             <HScroll>{#each recs as tr, i (trackKey(tr))}<SongCard track={tr} onplay={() => app.play(recs, i)} />{/each}</HScroll>
           </HomeSection>
         </SkeletonSwap>
+      {/if}
+    {:else if part === "community_played"}
+      {#if communityPlayed.length}
+        <HomeSection icon="flame" title={t("home.community_played")} accent={t("home.community_played.hl")} more={showAll(t("home.community_played"), "flame", communityPlayed)}>
+          <HScroll>{#each communityPlayed as tr, i (trackKey(tr))}<SongCard track={tr} onplay={() => app.play(communityPlayed, i)} />{/each}</HScroll>
+        </HomeSection>
+      {/if}
+    {:else if part === "community_liked"}
+      {#if communityLiked.length}
+        <HomeSection icon="trophy" title={t("home.community_liked")} accent={t("home.community_liked.hl")} more={showAll(t("home.community_liked"), "trophy", communityLiked)}>
+          <HScroll>{#each communityLiked as tr, i (trackKey(tr))}<SongCard track={tr} onplay={() => app.play(communityLiked, i)} />{/each}</HScroll>
+        </HomeSection>
       {/if}
     {:else if part === "trending"}
       {#if loading || trending.length}
@@ -189,8 +205,9 @@
 </div>
 
 <style>
-  .home { display: flex; flex-direction: column; gap: 32px; min-width: 0; }
-  :global(html.compact) .home { gap: 24px; }
+  .home { display: flex; flex-direction: column; gap: 24px; min-width: 0; }
+  .home > :global(.hd) + :global(*) { margin-top: -10px; }
+  :global(html.compact) .home { gap: 20px; }
   .pwa-banner {
     display: flex;
     align-items: center;

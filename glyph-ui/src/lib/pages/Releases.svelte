@@ -27,7 +27,7 @@
 
 <div class="rv">
   <BackPill />
-  <SectionTitle heading title="{name} · {t('artist.albums')}" />
+  {#if !app.compact}<SectionTitle heading title="{name} · {t('artist.albums')}" />{/if}
   <SkeletonSwap loading={!releases.length && !grouped.length && loading}>
     {#snippet skeleton()}
       <SkeletonArtistRows prefix="releases" n={2} />

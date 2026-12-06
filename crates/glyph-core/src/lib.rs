@@ -110,7 +110,13 @@ pub enum BackendMode {
     Incompatible { url: String, protocol_version: u32 },
 }
 
-type WarmCache = Arc<std::sync::Mutex<std::collections::HashMap<String, (std::time::Instant, Option<Resolved>)>>>;
+#[derive(Default)]
+struct WarmCacheInner {
+    entries: std::sync::Mutex<std::collections::HashMap<String, (std::time::Instant, Option<Resolved>)>>,
+    changed: tokio::sync::Notify,
+}
+
+type WarmCache = Arc<WarmCacheInner>;
 
 type StreamWarmer = Arc<dyn Fn(String) + Send + Sync>;
 static STREAM_WARMER: std::sync::RwLock<Option<StreamWarmer>> = std::sync::RwLock::new(None);
@@ -289,13 +295,14 @@ pub const UPCOMING_WARM: usize = 5;
 const WARM_TTL: std::time::Duration = std::time::Duration::from_secs(8 * 60);
 
 /// A source found ahead of time for `key` (taken out: used once). While its
-/// lookup still runs, waits for it up to 4 s instead of asking again.
+/// lookup still runs, waits up to 10 s for completion instead of polling or
+/// firing a duplicate resolve.
 async fn take_warm(warm: &WarmCache, key: &str) -> Option<Resolved> {
-    // Up to 4 s for a lookup that is already running; checked often, so the
-    // song starts as soon as it is done.
-    for _ in 0..160 {
-        let pending = {
-            let mut w = warm.lock().unwrap_or_else(|e| e.into_inner());
+    let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(10);
+    loop {
+        let notified = warm.changed.notified();
+        {
+            let mut w = warm.entries.lock().unwrap_or_else(|e| e.into_inner());
             match w.get(key) {
                 None => return None,
                 Some((at, _)) if at.elapsed() > WARM_TTL => {
@@ -303,14 +310,13 @@ async fn take_warm(warm: &WarmCache, key: &str) -> Option<Resolved> {
                     return None;
                 }
                 Some((_, Some(_))) => return w.remove(key).and_then(|(_, r)| r),
-                Some((_, None)) => true,
+                Some((_, None)) => {}
             }
-        };
-        if pending {
-            tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+        }
+        if tokio::time::timeout_at(deadline, notified).await.is_err() {
+            return None;
         }
     }
-    None
 }
 
 /// Result of the resolver for one track.
@@ -533,7 +539,8 @@ impl Backend {
             next.config = Arc::new(config);
             *self.inner.write().unwrap() = Arc::new(next);
             if quality_changed {
-                self.warm.lock().unwrap_or_else(|e| e.into_inner()).clear();
+                self.warm.entries.lock().unwrap_or_else(|e| e.into_inner()).clear();
+                self.warm.changed.notify_waiters();
             }
             return Ok(());
         }
@@ -547,7 +554,8 @@ impl Backend {
         let inner = self.spawn(Inner::build(config, Some(cooldowns))).await??;
         self.download_queue.configure(if inner.config.storage.data_saver { 1 } else { inner.config.audio.download_parallelism }, inner.config.audio.download_adaptive);
         *self.inner.write().unwrap() = Arc::new(inner);
-        self.warm.lock().unwrap_or_else(|e| e.into_inner()).clear();
+        self.warm.entries.lock().unwrap_or_else(|e| e.into_inner()).clear();
+        self.warm.changed.notify_waiters();
         self.search_cache.lock().unwrap_or_else(|e| e.into_inner()).clear();
         Ok(())
     }
@@ -696,70 +704,26 @@ impl Backend {
                     .flatten()
                     .filter(|a| !a.eq_ignore_ascii_case(&q));
                 if let Some(server) = inner.live_server().filter(|_| !inner.config.providers.local_search) {
-                    if let Some(alt_q) = &alt {
-                        let (sub_tx, mut sub_rx) = tokio::sync::mpsc::unbounded_channel();
-                        let s1 = server.clone();
-                        let s2 = server.clone();
-                        let q1 = q.clone();
-                        let q2 = alt_q.clone();
-                        let t1 = sub_tx.clone();
-                        let t2 = sub_tx;
-                        let fwd = async {
-                            while let Some(ev) = sub_rx.recv().await {
-                                if ev != SearchEvent::Done && tx.send(ev).is_err() {
-                                    break;
-                                }
-                            }
-                        };
-                        let run = async {
-                            let (r1, _r2) = tokio::join!(
-                                s1.search_into(&q1, 0, &t1),
-                                s2.search_into(&q2, 0, &t2),
-                            );
-                            drop(t1);
-                            drop(t2);
-                            r1
-                        };
-                        let (r1, ()) = tokio::join!(run, fwd);
-                        match r1 {
-                            Ok(_) => {
+                    // The server already expands `split_artist_query` internally; send one request.
+                    match server.search_into(&q, page, &tx).await {
+                        Ok(true) => return,
+                        Ok(false) => {
+                            let _ = tx.send(SearchEvent::Done);
+                            return;
+                        }
+                        Err(e) => {
+                            // The official server is out: search from here instead.
+                            if outage::note(server.base_url(), &e).await.is_some() {
+                                tracing::warn!("server search failed, searching locally: {e}");
+                                server_rated.store(false, std::sync::atomic::Ordering::Relaxed);
+                            } else {
+                                tracing::warn!("server search failed: {e}");
+                                let err_provider = enabled.first().copied().unwrap_or(ProviderId::Deezer);
+                                let _ = tx.send(SearchEvent::ProviderError { provider: err_provider, message: format!("server search failed: {e}") });
                                 let _ = tx.send(SearchEvent::Done);
                                 return;
                             }
-                            Err(e) => {
-                                if outage::note(server.base_url(), &e).await.is_some() {
-                                    tracing::warn!("server search failed, searching locally: {e}");
-                                    server_rated.store(false, std::sync::atomic::Ordering::Relaxed);
-                                } else {
-                                    tracing::warn!("server search failed: {e}");
-                                    let err_provider = enabled.first().copied().unwrap_or(ProviderId::Deezer);
-                                    let _ = tx.send(SearchEvent::ProviderError { provider: err_provider, message: format!("server search failed: {e}") });
-                                    let _ = tx.send(SearchEvent::Done);
-                                    return;
-                                }
-                            }
-                        }
-                    } else {
-                        match server.search_into(&q, page, &tx).await {
-                            Ok(true) => return,
-                            Ok(false) => {
-                                let _ = tx.send(SearchEvent::Done);
-                                return;
-                            }
-                            Err(e) => {
-                                // The official server is out: search from here instead.
-                                if outage::note(server.base_url(), &e).await.is_some() {
-                                    tracing::warn!("server search failed, searching locally: {e}");
-                                    server_rated.store(false, std::sync::atomic::Ordering::Relaxed);
-                                } else {
-                                    tracing::warn!("server search failed: {e}");
-                                    let err_provider = enabled.first().copied().unwrap_or(ProviderId::Deezer);
-                                    let _ = tx.send(SearchEvent::ProviderError { provider: err_provider, message: format!("server search failed: {e}") });
-                                    let _ = tx.send(SearchEvent::Done);
-                                    return;
-                                }
-                            },
-                        }
+                        },
                     }
                 }
                 if let Some(alt_q) = alt {
@@ -885,9 +849,12 @@ impl Backend {
             if let Some(res) = &r {
                 if !matches!(res.source, PlaybackSource::Preview { .. }) {
                     let key = dedupe::track_key(&track);
-                    let mut w = warm.lock().unwrap_or_else(|e| e.into_inner());
-                    w.retain(|_, (at, _)| at.elapsed() < WARM_TTL);
-                    w.insert(key, (std::time::Instant::now(), Some(res.clone())));
+                    {
+                        let mut w = warm.entries.lock().unwrap_or_else(|e| e.into_inner());
+                        w.retain(|_, (at, _)| at.elapsed() < WARM_TTL);
+                        w.insert(key, (std::time::Instant::now(), Some(res.clone())));
+                    }
+                    warm.changed.notify_waiters();
                 }
             }
             Ok::<_, anyhow::Error>(r)
@@ -959,7 +926,7 @@ impl Backend {
         for t in tracks.into_iter().filter(|t| self.local_file(t).is_none()).take(n) {
             let key = dedupe::track_key(&t);
             {
-                let mut w = self.warm.lock().unwrap_or_else(|e| e.into_inner());
+                let mut w = self.warm.entries.lock().unwrap_or_else(|e| e.into_inner());
                 if w.get(&key).is_some_and(|(at, _)| at.elapsed() < WARM_TTL) {
                     continue;
                 }
@@ -978,18 +945,99 @@ impl Backend {
                         }
                     }
                 }
-                let mut w = cache.lock().unwrap_or_else(|e| e.into_inner());
-                match r {
-                    // Previews carry signed URLs that die fast: not kept.
-                    Some(r) if !matches!(r.source, PlaybackSource::Preview { .. }) => {
-                        w.insert(key, (std::time::Instant::now(), Some(r)));
-                    }
-                    _ => {
-                        w.remove(&key);
+                {
+                    let mut w = cache.entries.lock().unwrap_or_else(|e| e.into_inner());
+                    match r {
+                        // Previews carry signed URLs that die fast: not kept.
+                        Some(r) if !matches!(r.source, PlaybackSource::Preview { .. }) => {
+                            w.insert(key, (std::time::Instant::now(), Some(r)));
+                        }
+                        _ => {
+                            w.remove(&key);
+                        }
                     }
                 }
+                cache.changed.notify_waiters();
             });
         }
+    }
+
+    /// Resolves and prewarms one track's audio start, returning `true` when a
+    /// playable source is ready (or already cached on disk/memory).
+    pub async fn warm_one(&self, track: &Track) -> bool {
+        if self.local_file(track).is_some() || stream_cached(track).is_some() {
+            return true;
+        }
+        if connectivity::platform_online() == Some(false) {
+            return false;
+        }
+        let key = dedupe::track_key(track);
+        let in_flight = {
+            let mut w = self.warm.entries.lock().unwrap_or_else(|e| e.into_inner());
+            w.retain(|_, (at, _)| at.elapsed() < WARM_TTL);
+            match w.get(&key) {
+                Some((_, Some(_))) => return true,
+                Some((_, None)) => true,
+                None => {
+                    w.insert(key.clone(), (std::time::Instant::now(), None));
+                    false
+                }
+            }
+        };
+        if in_flight {
+            let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(10);
+            loop {
+                let notified = self.warm.changed.notified();
+                {
+                    let w = self.warm.entries.lock().unwrap_or_else(|e| e.into_inner());
+                    match w.get(&key) {
+                        None => return false,
+                        Some((at, _)) if at.elapsed() > WARM_TTL => return false,
+                        Some((_, Some(_))) => return true,
+                        Some((_, None)) => {}
+                    }
+                }
+                if tokio::time::timeout_at(deadline, notified).await.is_err() {
+                    return false;
+                }
+            }
+        }
+        let (inner, cache, t) = (self.cur(), self.warm.clone(), track.clone());
+        let ok = self
+            .spawn(async move {
+                let r = inner.resolve(&t).await.ok().flatten();
+                if !inner.config.storage.data_saver {
+                    if let Some(Resolved { source: PlaybackSource::Stream { url, .. }, .. }) = &r {
+                        if url.starts_with("https://") || url.starts_with("http://") {
+                            let url = inner
+                                .live_server()
+                                .map(|s| s.audio_quality_url(url, inner.config.audio.quality))
+                                .unwrap_or_else(|| url.clone());
+                            let warmer = STREAM_WARMER.read().unwrap().clone();
+                            if let Some(warmer) = warmer {
+                                warmer(url);
+                            }
+                        }
+                    }
+                }
+                let ready = r.is_some();
+                {
+                    let mut w = cache.entries.lock().unwrap_or_else(|e| e.into_inner());
+                    match r {
+                        Some(r) if !matches!(r.source, PlaybackSource::Preview { .. }) => {
+                            w.insert(key, (std::time::Instant::now(), Some(r)));
+                        }
+                        _ => {
+                            w.remove(&key);
+                        }
+                    }
+                }
+                cache.changed.notify_waiters();
+                ready
+            })
+            .await
+            .unwrap_or(false);
+        ok
     }
 
     /// A fresh 30 s preview straight from Deezer (signed URLs expire after
@@ -1150,7 +1198,8 @@ impl Backend {
     /// Drops any warm-resolved entry or cached audio stream file for `track`.
     pub fn clear_stream_cache_for(&self, track: &Track) {
         let key = dedupe::track_key(track);
-        self.warm.lock().unwrap_or_else(|e| e.into_inner()).remove(&key);
+        self.warm.entries.lock().unwrap_or_else(|e| e.into_inner()).remove(&key);
+        self.warm.changed.notify_waiters();
         let dir = stream_cache_dir();
         let name = stream_cache_name(track);
         for ext in ["mp3", "m4a", "ogg", "flac", "opus", "wav", "aac"] {
@@ -1244,6 +1293,55 @@ impl Backend {
             .spawn(async move {
                 if let Some(srv) = inner.live_server() {
                     let _ = srv.sync_artist_follows(&names).await;
+                }
+            })
+            .await;
+    }
+
+    /// Most liked and most listened-to songs across Glyph listeners.
+    pub async fn community_charts(&self, limit: usize) -> server_client::CommunityCharts {
+        let inner = self.cur();
+        self.spawn(async move {
+            let Some(srv) = inner.live_server() else {
+                return server_client::CommunityCharts::default();
+            };
+            srv.community_charts(limit).await.unwrap_or_default()
+        })
+        .await
+        .unwrap_or_default()
+    }
+
+    /// Reports a like/unlike to the configured Glyph server for community charts.
+    pub async fn set_community_like(&self, track: Track, on: bool) {
+        let inner = self.cur();
+        let _ = self
+            .spawn(async move {
+                if let Some(srv) = inner.live_server() {
+                    let _ = srv.set_community_like(&track, on).await;
+                }
+            })
+            .await;
+    }
+
+    /// Syncs the listener's liked songs to the configured Glyph server for community charts.
+    pub async fn sync_community_likes(&self, tracks: Vec<Track>) {
+        let inner = self.cur();
+        let _ = self
+            .spawn(async move {
+                if let Some(srv) = inner.live_server() {
+                    let _ = srv.sync_community_likes(&tracks).await;
+                }
+            })
+            .await;
+    }
+
+    /// Reports a play to the configured Glyph server for community charts.
+    pub async fn record_community_play(&self, track: Track) {
+        let inner = self.cur();
+        let _ = self
+            .spawn(async move {
+                if let Some(srv) = inner.live_server() {
+                    let _ = srv.record_community_play(&track).await;
                 }
             })
             .await;
@@ -1526,6 +1624,16 @@ impl Backend {
     /// folder.
     pub fn has_local_file(&self, track: &Track) -> bool {
         self.local_file(track).is_some()
+    }
+
+    /// Path to the local audio file for `track`, if downloaded, imported, or in a local folder.
+    pub fn local_file_path(&self, track: &Track) -> Option<PathBuf> {
+        self.local_file(track).map(|(p, _)| p)
+    }
+
+    /// Fills a missing `duration_ms` in the downloads/imports index for `track`.
+    pub fn backfill_download_duration(&self, track: &Track, duration_ms: u64) -> bool {
+        self.downloads.update_duration(track, duration_ms) || self.imports.update_duration(track, duration_ms)
     }
 
     fn local_file(&self, track: &Track) -> Option<(PathBuf, ProviderId)> {
@@ -2355,7 +2463,8 @@ impl Backend {
     pub fn clear_catalog_caches(&self) {
         self.cur().resolver.cache().clear();
         self.search_cache.lock().unwrap_or_else(|e| e.into_inner()).clear();
-        self.warm.lock().unwrap_or_else(|e| e.into_inner()).clear();
+        self.warm.entries.lock().unwrap_or_else(|e| e.into_inner()).clear();
+        self.warm.changed.notify_waiters();
     }
 
     /// Shrinks in-memory search and warm-resolve caches under memory pressure
@@ -2366,7 +2475,7 @@ impl Backend {
             prune_search_cache_locked(&mut c, if aggressive { 0 } else { 4 });
         }
         {
-            let mut w = self.warm.lock().unwrap_or_else(|e| e.into_inner());
+            let mut w = self.warm.entries.lock().unwrap_or_else(|e| e.into_inner());
             if aggressive {
                 w.clear();
             } else {
@@ -2374,6 +2483,7 @@ impl Backend {
             }
         }
         if aggressive {
+            self.warm.changed.notify_waiters();
             self.cur().resolver.cache().flush();
         }
     }

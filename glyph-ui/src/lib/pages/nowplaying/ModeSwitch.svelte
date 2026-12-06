@@ -8,6 +8,7 @@
   import { app } from "../../state.svelte";
   import { t } from "../../i18n.svelte";
   import { tip } from "../../ui.svelte";
+  import { smoothSize } from "../../motion";
   let { minimal = false }: { minimal?: boolean } = $props();
   const segs = $derived([
     {
@@ -39,7 +40,7 @@
   ]);
 </script>
 
-<div class="ms ink-light" class:minimal onpointerdown={(e) => e.stopPropagation()} onmousedown={(e) => e.stopPropagation()} onclick={(e) => e.stopPropagation()} role="presentation">
+<div class="ms ink-light" class:minimal use:smoothSize={{ axis: "x" }} onpointerdown={(e) => e.stopPropagation()} onmousedown={(e) => e.stopPropagation()} onclick={(e) => e.stopPropagation()} role="presentation">
   {#each segs as s}
     <button
       class="seg"

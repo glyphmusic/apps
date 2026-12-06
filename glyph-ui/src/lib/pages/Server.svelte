@@ -7,6 +7,7 @@
   // /server/versions); back returns to the overview. On phones the role and
   // refresh sit in the top bar next to back (compact/Compact.svelte).
   // Everything goes through the server's admin API with the app sign-in.
+  import { slide } from "svelte/transition";
   import { backend } from "../api/backend";
   import { app } from "../state.svelte";
   import { t, tf } from "../i18n.svelte";
@@ -420,7 +421,7 @@
     <span class="chev"><Icon name="chevron-down" size={14} color="var(--faint)" /></span>
   </button>
   {#if open === p.handle}
-    <div class="more">
+    <div class="more" transition:slide={{ duration: 180 }}>
       {#if !detail}
         <Skeleton w="100%" h={60} radius={8} id="admin-d" />
       {:else}
@@ -602,7 +603,7 @@
         <Field value={draft.min_app_version ?? ""} width={84} placeholder="–" oninput={(v) => (draft!.min_app_version = v.trim() || null)} label={t("admin.limit.min_version")} />
       </div>
       {#if dirty}
-        <div class="lfoot">
+        <div class="lfoot" transition:slide={{ duration: 150 }}>
           <Button kind="text" disabled={busy} onclick={() => (draft = limits ? { ...limits } : null)}>{t("admin.reset")}</Button>
           <Button kind="primary" disabled={busy} onclick={saveLimits}>{t("admin.save")}</Button>
         </div>

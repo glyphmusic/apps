@@ -259,6 +259,13 @@ pub fn prefetch_hover(core: C, track: Track) {
     }
 }
 
+/// Resolves and prewarms one track ahead of playback (e.g. Taste Rate cards),
+/// returning `true` when a playable source is ready.
+pub async fn warm_track(core: C<'_>, track: Track) -> bool {
+    let Some(b) = core.backend() else { return false };
+    b.warm_one(&track).await
+}
+
 // ------------------------------------------------------------- updates
 
 #[derive(Default)]

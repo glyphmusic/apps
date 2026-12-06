@@ -23,6 +23,9 @@
     open = true;
     tick().then(() => input?.focus());
   }
+  export function focus() {
+    show();
+  }
   function close() {
     value = "";
     open = false;
@@ -55,7 +58,7 @@
       </button>
     </div>
   {:else}
-    <span class="qbtn" in:fade={{ duration: 160, delay: 90 }}>
+    <span class="qbtn" in:fade={{ duration: 160, delay: 90 }} out:fade={{ duration: 100 }}>
       <IconButton name="search" {size} {box} label={placeholder} onclick={show} />
     </span>
   {/if}
@@ -66,7 +69,7 @@
   .qslot { display: grid; justify-items: end; align-items: center; }
   .qslot > * { grid-area: 1 / 1; }
   .qbtn { display: flex; }
-  .qbox { display: flex; align-items: center; gap: 8px; width: 204px; height: 32px; padding: 0 8px 0 10px; border-radius: 8px; background: #1a1a1d; box-shadow: inset 0 0 0 1px transparent; transition: background-color .14s, box-shadow .2s var(--ease); }
+  .qbox { display: flex; align-items: center; gap: 8px; width: 204px; height: 32px; padding: 0 5px 0 10px; border-radius: 8px; background: #1a1a1d; box-shadow: inset 0 0 0 1px transparent; transition: background-color .14s, box-shadow .2s var(--ease); }
   .qbox.narrow { width: 156px; }
   .qbox:focus-within { background: #242428; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .08); }
   .qico { flex: none; display: flex; animation: q-spin .42s var(--ease); }

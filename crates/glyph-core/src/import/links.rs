@@ -93,6 +93,7 @@ fn meta_track(source: ProviderId, id: String, title: &str, artist: &str, album: 
         permalink: link,
         external_ids: Default::default(),
         explicit: false, explicit_rating: None,
+        popularity: None,
     })
 }
 

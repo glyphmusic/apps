@@ -167,6 +167,7 @@ mod tests {
             external_ids: Default::default(),
             explicit: true,
             explicit_rating: None,
+            popularity: None,
         };
         let code = encode("Road trip", &[t.clone(), t.clone()]);
         assert!(is_code(&format!("  {code}\n")));
@@ -208,6 +209,7 @@ mod tests {
         let t = Track {
             id: "1".into(), source: ProviderId::Audius, title: "S".into(), artist: "A".into(), album: None, duration_ms: None,
             cover_url: None, isrc: None, permalink: None, external_ids: Default::default(), explicit: false, explicit_rating: None,
+            popularity: None,
         };
         assert!(same_songs(&encode("a", &[t.clone()]), &encode("b", &[t.clone()])));
         assert!(!same_songs(&encode("a", &[t.clone()]), &encode("a", &[t.clone(), t])));

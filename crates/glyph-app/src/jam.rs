@@ -549,14 +549,14 @@ pub fn remote_on() -> bool {
     lock(&rt().out).remote_on()
 }
 
-/// Discord: the jam as a party `(id, people, max)`.
-pub fn discord_party() -> Option<(String, usize, usize)> {
+/// Discord: the jam as `(party_id, people, max, join_link)`.
+pub fn discord_party() -> Option<(String, usize, usize, String)> {
     use std::hash::{Hash, Hasher};
     let u = lock(&rt().jam);
     let j = u.jam.as_ref()?;
     let mut h = std::collections::hash_map::DefaultHasher::new();
     j.code.hash(&mut h);
-    Some((format!("jam-{:x}", h.finish()), j.member_count(), MAX_MEMBERS))
+    Some((format!("jam-{:x}", h.finish()), j.member_count(), MAX_MEMBERS, j.link()))
 }
 
 /// Plugins may start / stop / seek playback only when no one else decides

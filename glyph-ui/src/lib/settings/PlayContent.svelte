@@ -150,7 +150,7 @@
   .btns { display: flex; gap: 8px; }
   .hid { border-top: 1px solid rgba(255, 255, 255, .06); }
   .chips { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; max-width: 320px; }
-  .chip { height: 28px; padding: 0 6px 0 10px; display: flex; align-items: center; gap: 6px; border-radius: 8px; background: rgba(255, 255, 255, .07); font-size: calc(12.5px * var(--k)); color: rgba(255, 255, 255, .85); }
+  .chip { height: 28px; padding: 0 5px 0 10px; display: flex; align-items: center; gap: 6px; border-radius: 8px; background: rgba(255, 255, 255, .07); font-size: calc(12.5px * var(--k)); color: rgba(255, 255, 255, .85); }
   .eye { width: 18px; height: 18px; border-radius: 4px; display: grid; place-items: center; transition: background-color .12s; }
   .eye:hover { background: rgba(255, 255, 255, .12); }
 </style>

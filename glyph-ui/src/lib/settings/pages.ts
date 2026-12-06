@@ -226,6 +226,7 @@ export const OPTIONS: [SettingsPage, number, string, string][] = [
   ["server", 1, "settings.keys.spotify_client_id", "api key spotify"],
   ["server", 1, "settings.keys.jamendo_client_id", "api key jamendo"],
   ["integrations", 0, "sp.discord", "discord rich presence integration integrations status activity listening"],
+  ["integrations", 0, "sp.discord.jam", "discord jam join invite button beitreten einladen teilen"],
   ["integrations", 0, "sp.discord.id", "discord application id client id app developer"],
   ["integrations", 1, "sp.mcp", "mcp model context protocol ai claude assistant ki agent"],
   ["integrations", 1, "sp.mcp.access.playback", "mcp ai assistant permissions berechtigungen rechte scopes tools read write lesen schreiben"],

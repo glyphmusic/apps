@@ -7,7 +7,7 @@
   // line (ml 18, pl 8, border white 10 %), h 32, 13.5 px, and fold open /
   // shut over 180 ms. The search finds pages, sub-tabs and single options;
   // an option jumps to its page and its row lights up.
-  import { slide } from "svelte/transition";
+  import { fade, slide } from "svelte/transition";
   import { cubicInOut } from "svelte/easing";
   import { app, type SettingsPage } from "../state.svelte";
   import { t } from "../i18n.svelte";
@@ -55,7 +55,7 @@
         <button class="pg" class:on onclick={() => clickPage(p, hasSubs)} transition:advGrow>
           <Icon name={info.icon} size={16} color={on ? "#fff" : "rgba(255,255,255,.7)"} />
           <span class="nm">{info.name}</span>
-          {#if p === "migrate" && transferActive}<span class="trdot" aria-hidden="true"></span>{/if}
+          {#if p === "migrate" && transferActive}<span class="trdot" transition:fade={{ duration: 150 }} aria-hidden="true"></span>{/if}
           {#if hasSubs}<span class="chev" class:open><Icon name="chevron-right" size={14} color="rgba(255,255,255,.45)" /></span>{/if}
         </button>
         {#if open}
@@ -68,16 +68,18 @@
       {/each}
     {/each}
     {#if found.length}
-      <div class="gl found">{t("sp.group.options")}</div>
-      {#each found as f (f.page + f.sub + f.label)}
-        <button class="opt" onclick={() => { flashOption(f.label); setTab(f.page, f.sub); }}>
-          <span class="ol">{f.label}</span>
-          <span class="oc">{crumb(f.page, f.sub)}</span>
-        </button>
-      {/each}
+      <div transition:slide={{ duration: 160 }}>
+        <div class="gl found">{t("sp.group.options")}</div>
+        {#each found as f (f.page + f.sub + f.label)}
+          <button class="opt" onclick={() => { flashOption(f.label); setTab(f.page, f.sub); }}>
+            <span class="ol">{f.label}</span>
+            <span class="oc">{crumb(f.page, f.sub)}</span>
+          </button>
+        {/each}
+      </div>
     {/if}
     {#if hiddenCount}
-      <button class="more" onclick={() => setAdvanced(true)}>{t("settings.advanced.more")}</button>
+      <button class="more" transition:slide={{ duration: 160 }} onclick={() => setAdvanced(true)}>{t("settings.advanced.more")}</button>
     {/if}
   </div>
   <div class="advrow">

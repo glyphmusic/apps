@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { slide as slideT } from "svelte/transition";
   import { app } from "../state.svelte";
   import { t } from "../i18n.svelte";
   import { hex, renderGlowPreview, type GlowShape, type Palette } from "../glow";
@@ -95,7 +96,7 @@
 
   <div class="sub-rows">
     {#if v.glow_shape === "solid" && !picOn}
-      <div class="srow-inline">
+      <div class="srow-inline" transition:slideT={{ duration: 180 }}>
         <div class="s-lab"><span>{t("sp.appearance.solid_color")}</span></div>
         <div class="sw">
           {#each SOLIDS as c (c)}

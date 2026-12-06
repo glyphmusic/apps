@@ -35,7 +35,7 @@ impl PartialEq for LikedCache {
 }
 
 /// Max entries in "recently played".
-pub const RECENT_LIMIT: usize = 50;
+pub const RECENT_LIMIT: usize = 1000;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Playlist {
@@ -277,6 +277,13 @@ impl PartialEq for LibraryPath {
     fn eq(&self, _: &Self) -> bool { true }
 }
 
+/// Runtime flag skipped during serialization and equality checks.
+#[derive(Debug, Clone, Default)]
+pub struct TransientFlag(pub bool);
+impl PartialEq for TransientFlag {
+    fn eq(&self, _: &Self) -> bool { true }
+}
+
 fn is_zero_u64(v: &u64) -> bool {
     *v == 0
 }
@@ -308,6 +315,9 @@ pub struct Library {
     /// Captured by every asynchronous save, so account switches cannot redirect it.
     #[serde(skip)]
     pub storage_path: LibraryPath,
+    /// Set when `load_from` pruned bloated playlist revisions so the file is compacted on next save.
+    #[serde(skip)]
+    pub compacted_on_load: TransientFlag,
     pub liked: Vec<Track>,
     /// Unix ms when each song was added to Liked Songs, keyed by `sync::track_id`.
     /// Synced with each liked song so ordering stays consistent across devices.
@@ -542,7 +552,11 @@ impl Library {
             }
         }
         lib.storage_path.0 = Some(path.to_path_buf());
+        let before_versions = lib.playlist_versions.len();
         lib.checkpoint_playlists();
+        if lib.playlist_versions.len() < before_versions {
+            lib.compacted_on_load.0 = true;
+        }
         Ok(lib)
     }
 
@@ -742,12 +756,12 @@ impl Library {
         })
     }
 
-    /// Push to front, dedupe, cap at 50 (keeps the list playback started from, if any).
+    /// Push to front, dedupe, cap at `RECENT_LIMIT` (keeps the list playback started from, if any).
     pub fn push_recent_from(&mut self, track: Track, from: Option<ListKey>) {
         self.push_recent_item(RecentItem::Song { track, from });
     }
 
-    /// Push to front, dedupe, cap at 50.
+    /// Push to front, dedupe, cap at `RECENT_LIMIT`.
     pub fn push_recent(&mut self, track: Track) {
         self.push_recent_from(track, None);
     }
@@ -1026,6 +1040,10 @@ impl Library {
     pub fn checkpoint_playlists(&mut self) {
         use sha2::{Digest, Sha256};
         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0);
+        let mut device_id: Option<String> = None;
+        let get_device = |slot: &mut Option<String>| -> String {
+            slot.get_or_insert_with(crate::server_client::install_id).clone()
+        };
         for p in &self.playlists {
             let fresh = !self.playlist_membership.contains_key(&p.id);
             let membership = self.playlist_membership.entry(p.id.clone()).or_default();
@@ -1033,17 +1051,88 @@ impl Library {
             for (id, op) in membership.iter_mut() {
                 let present = ids.contains(id);
                 if present != op.present {
-                    *op = PlaylistMembership { at: now.max(op.at.saturating_add(1)), device: crate::server_client::install_id(), present };
+                    *op = PlaylistMembership { at: now.max(op.at.saturating_add(1)), device: get_device(&mut device_id), present };
                 }
             }
             for id in ids {
-                membership.entry(id).or_insert_with(|| PlaylistMembership { at: if fresh { 0 } else { now }, device: crate::server_client::install_id(), present: true });
+                membership.entry(id).or_insert_with(|| PlaylistMembership { at: if fresh { 0 } else { now }, device: get_device(&mut device_id), present: true });
             }
             let bytes = serde_json::to_vec(p).unwrap_or_default();
             let key = format!("{:x}", Sha256::digest(bytes));
-            self.playlist_versions.entry(key).or_insert_with(|| PlaylistRevision {
-                playlist: p.clone(), saved_at: paths::now_unix(),
-            });
+            if !self.playlist_versions.contains_key(&key) {
+                // If the newest saved revision for this playlist has the exact
+                // same structure (name, cover, description, local_only, track IDs
+                // in the same order), only track metadata (album/cover/duration)
+                // was backfilled: update that revision in place instead of
+                // piling up duplicate copies of large playlists.
+                let same_structure = |a: &Playlist, b: &Playlist| -> bool {
+                    a.name == b.name
+                        && a.description == b.description
+                        && a.cover == b.cover
+                        && a.local_only == b.local_only
+                        && a.tracks.len() == b.tracks.len()
+                        && a.tracks
+                            .iter()
+                            .zip(&b.tracks)
+                            .all(|(x, y)| crate::sync::track_id(x) == crate::sync::track_id(y))
+                };
+                let replace_key = self
+                    .playlist_versions
+                    .iter()
+                    .filter(|(_, v)| v.playlist.id == p.id)
+                    .max_by(|(ka, a), (kb, b)| a.saved_at.cmp(&b.saved_at).then_with(|| ka.cmp(kb)))
+                    .filter(|(_, v)| same_structure(&v.playlist, p))
+                    .map(|(k, _)| k.clone());
+                let saved_at = if let Some(old_k) = replace_key {
+                    self.playlist_versions.remove(&old_k).map_or_else(paths::now_unix, |v| v.saved_at)
+                } else {
+                    paths::now_unix()
+                };
+                self.playlist_versions.insert(key, PlaylistRevision { playlist: p.clone(), saved_at });
+            }
+        }
+        self.prune_playlist_versions();
+    }
+
+    /// Drops orphaned playlist revisions (for playlists neither active nor in
+    /// the trash) and caps retained revisions per playlist so `library.json`
+    /// never grows unboundedly for large playlists.
+    pub fn prune_playlist_versions(&mut self) {
+        use std::collections::{HashMap, HashSet};
+        const MAX_VERSIONS_SMALL: usize = 10;
+        const MAX_VERSIONS_LARGE: usize = 4;
+        const LARGE_TRACK_THRESHOLD: usize = 150;
+
+        let active: HashSet<&str> = self
+            .playlists
+            .iter()
+            .map(|p| p.id.as_str())
+            .chain(self.playlist_trash.keys().map(String::as_str))
+            .collect();
+        self.playlist_versions.retain(|_, v| active.contains(v.playlist.id.as_str()));
+
+        let mut by_playlist: HashMap<String, Vec<(u64, String, usize)>> = HashMap::new();
+        for (k, v) in &self.playlist_versions {
+            by_playlist
+                .entry(v.playlist.id.clone())
+                .or_default()
+                .push((v.saved_at, k.clone(), v.playlist.tracks.len()));
+        }
+        for (pid, mut revs) in by_playlist {
+            let max_tracks = revs.iter().map(|(_, _, n)| *n).max().unwrap_or(0)
+                .max(self.playlist(&pid).map_or(0, |p| p.tracks.len()));
+            let cap = if max_tracks > LARGE_TRACK_THRESHOLD {
+                MAX_VERSIONS_LARGE
+            } else {
+                MAX_VERSIONS_SMALL
+            };
+            if revs.len() <= cap {
+                continue;
+            }
+            revs.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| b.1.cmp(&a.1)));
+            for (_, k, _) in revs.into_iter().skip(cap) {
+                self.playlist_versions.remove(&k);
+            }
         }
     }
 
@@ -1189,6 +1278,46 @@ impl Library {
             if let RecentItem::Song { track, .. } = r {
                 changed |= patch(track, target, album, cover_url);
             }
+        }
+        changed
+    }
+
+    /// Fills a missing or zero `duration_ms` across library entries once the
+    /// audio container or resolver reports the real length of `target`.
+    pub fn backfill_duration(&mut self, target: &Track, duration_ms: u64) -> bool {
+        if duration_ms < 1_000 {
+            return false;
+        }
+        let patch = |t: &mut Track| -> bool {
+            if !same_entry(t, target) || t.duration_ms.is_some_and(|d| d >= 1_000) {
+                return false;
+            }
+            t.duration_ms = Some(duration_ms);
+            true
+        };
+        let mut changed = false;
+        let mut liked_changed = false;
+        for t in &mut self.liked {
+            if patch(t) {
+                changed = true;
+                liked_changed = true;
+            }
+        }
+        for pl in &mut self.playlists {
+            for t in &mut pl.tracks {
+                changed |= patch(t);
+            }
+        }
+        for r in &mut self.recent {
+            if let RecentItem::Song { track, .. } = r {
+                changed |= patch(track);
+            }
+        }
+        for act in self.song_activity.values_mut() {
+            changed |= patch(&mut act.track);
+        }
+        if liked_changed {
+            self.invalidate_liked_index();
         }
         changed
     }
@@ -1632,6 +1761,65 @@ mod tests {
     }
 
     #[test]
+    fn backfill_duration_updates_missing_entries_only() {
+        let mut lib = Library::default();
+        let mut missing = tr("s1", "Самолет");
+        missing.duration_ms = None;
+        let known = tr("s2", "Known");
+        lib.liked = vec![missing.clone(), known.clone()];
+        let pid = lib.create_playlist("Mix").id.clone();
+        lib.add_to_playlist(&pid, missing.clone());
+        lib.push_recent(missing.clone());
+
+        assert!(lib.backfill_duration(&missing, 165_000));
+        assert_eq!(lib.liked[0].duration_ms, Some(165_000));
+        assert_eq!(lib.playlist(&pid).unwrap().tracks[0].duration_ms, Some(165_000));
+        assert_eq!(lib.recent_tracks().next().unwrap().duration_ms, Some(165_000));
+        // Second call is a no-op once populated; existing durations are not overwritten.
+        assert!(!lib.backfill_duration(&missing, 170_000));
+        assert!(!lib.backfill_duration(&known, 999_000));
+        assert_eq!(lib.liked[1].duration_ms, Some(180_000));
+    }
+
+    #[test]
+    fn prune_playlist_versions_drops_orphans_and_caps_history() {
+        let mut lib = Library::default();
+        let pid = lib.create_playlist("Big").id.clone();
+        for i in 0..160 {
+            lib.add_to_playlist(&pid, tr(&format!("t{i}"), &format!("Song {i}")));
+        }
+        let p = lib.playlist(&pid).unwrap().clone();
+        for i in 0..12u64 {
+            let mut rev_p = p.clone();
+            rev_p.name = format!("Big v{i}");
+            lib.playlist_versions.insert(
+                format!("rev-{i}"),
+                PlaylistRevision {
+                    saved_at: 1_000 + i,
+                    playlist: rev_p,
+                },
+            );
+        }
+        // Orphaned revision for a deleted playlist not in trash.
+        let mut orphan_p = p.clone();
+        orphan_p.id = "gone".into();
+        orphan_p.name = "Gone".into();
+        orphan_p.tracks.clear();
+        lib.playlist_versions.insert(
+            "orphan".into(),
+            PlaylistRevision {
+                saved_at: 9_999,
+                playlist: orphan_p,
+            },
+        );
+        lib.prune_playlist_versions();
+        assert!(!lib.playlist_versions.contains_key("orphan"));
+        let kept: Vec<&PlaylistRevision> = lib.playlist_versions.values().collect();
+        assert_eq!(kept.len(), 4);
+        assert!(kept.iter().all(|r| r.saved_at >= 1_008));
+    }
+
+    #[test]
     fn saved_albums_and_recent_lists() {
         let mut lib = Library::default();
         let a = ListKey::Album { title: "Discovery".into(), artist: "Daft Punk".into(), tracks: vec![tr("1", "One")] };
@@ -1714,13 +1902,14 @@ mod tests {
         lib.toggle_like(&t);
         assert!(!lib.is_liked(&t));
 
-        for i in 0..60 {
+        let over = RECENT_LIMIT + 10;
+        for i in 0..over {
             lib.push_recent(tr(&i.to_string(), &format!("Song {i}")));
         }
-        assert_eq!(lib.recent.len(), 50);
-        assert_eq!(lib.recent[0].track().unwrap().id, "59");
+        assert_eq!(lib.recent.len(), RECENT_LIMIT);
+        assert_eq!(lib.recent[0].track().unwrap().id, (over - 1).to_string());
         lib.push_recent(tr("30", "Song 30"));
-        assert_eq!(lib.recent.len(), 50);
+        assert_eq!(lib.recent.len(), RECENT_LIMIT);
         assert_eq!(lib.recent[0].track().unwrap().id, "30");
         assert_eq!(lib.recent_tracks().filter(|t| t.id == "30").count(), 1);
     }

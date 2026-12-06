@@ -5,6 +5,7 @@
   // for more) the warning replaces the actions: who made the plugin, that
   // Glyph cannot vouch for it, what its code may do, and that installing is
   // at the user's own risk (the plugin own-risk disclaimer always shows).
+  import { slide } from "svelte/transition";
   import { app } from "../state.svelte";
   import { t, tf } from "../i18n.svelte";
   import { keyLabel, keyOf } from "../keys";
@@ -221,7 +222,7 @@
 
     {#if confirming && pl.confirm}
       <!-- Shown before a first install (and an update that asks for more). -->
-      <div class="warn">
+      <div class="warn" transition:slide={{ duration: 200 }}>
         <div class="wh"><Icon name="info" size={16} color="var(--warn)" /><span>{t("plugins.warn.title")}</span></div>
         <div class="wb">{tf("plugins.warn.body", { author: m.author.trim() ? m.author : t("plugins.warn.someone") })}</div>
         <div class="wb">{checked ? t("plugins.warn.listed") : t("plugins.warn.community")}</div>
@@ -247,7 +248,7 @@
       <div class="rn-wrap"><RiskNote {official} /></div>
     {/if}
     {#if !confirming && conflicts.length}
-      <div class="box">
+      <div class="box" transition:slide={{ duration: 180 }}>
         <div class="wh"><Icon name="info" size={15} color="var(--warn)" /><span>{t("plugins.conflict")}</span></div>
         {#each conflicts as c (c.other.id)}
           <div class="cr">
@@ -260,7 +261,7 @@
       </div>
     {/if}
     {#if !confirming && overrides.length}
-      <div class="box">
+      <div class="box" transition:slide={{ duration: 180 }}>
         <div class="wh"><Icon name="info" size={15} color="rgba(255,255,255,.6)" /><span>{t("plugins.overrides.title")}</span></div>
         <div class="wb">{t("plugins.overrides.desc")}</div>
         {#if installed && parts.length}
@@ -286,8 +287,8 @@
         {#each installed.look_problems as e (e)}<div class="wb mono">{e}</div>{/each}
       </div>
     {/if}
-    {#if pl.failed[id]}<div class="wn">{pl.failed[id]}</div>{/if}
-    {#if installed?.stopped && installed.enabled}<div class="wn">{tf("plugins.stopped", { e: installed.stopped })}</div>{/if}
+    {#if pl.failed[id]}<div class="wn" transition:slide={{ duration: 160 }}>{pl.failed[id]}</div>{/if}
+    {#if installed?.stopped && installed.enabled}<div class="wn" transition:slide={{ duration: 160 }}>{tf("plugins.stopped", { e: installed.stopped })}</div>{/if}
 
     {#if hasPreview}
       <SectionLabel text={t("plugins.preview")} />

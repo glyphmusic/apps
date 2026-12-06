@@ -20,6 +20,7 @@
   // bold + artist 12.5 + like 18 below; hover bar on top: smaller / grip /
   // close). Cover colour background needs the palette; not available here.
   import { untrack } from "svelte";
+  import { fade } from "svelte/transition";
   import Icon from "../components/Icon.svelte";
   import IconButton from "../components/IconButton.svelte";
   import ToggleButton from "../components/ToggleButton.svelte";
@@ -209,7 +210,7 @@
 
 {#if !big}
   <!-- the slim bar -->
-  <div class="mini bar" data-part="mini-player" oncontextmenu={menu} role="presentation" class:pip={!!pipWindow} class:win={windowed} style:left="{left}px" style:top="{top}px" style:width="{windowed ? '100%' : `${MINI_W}px`}" style:height="{windowed ? '100%' : `${MINI_H}px`}">
+  <div class="mini bar" data-part="mini-player" transition:fade|global={{ duration: 150 }} oncontextmenu={menu} role="presentation" class:pip={!!pipWindow} class:win={windowed} style:left="{left}px" style:top="{top}px" style:width="{windowed ? '100%' : `${MINI_W}px`}" style:height="{windowed ? '100%' : `${MINI_H}px`}">
     <div class="grp">
       <div class="art" onpointerdown={grab} role="presentation">
         {#if cur}<Cover track={cur} size={34} radius={6} />{:else}<span class="ph"><Icon name="music-2" size={16} color="var(--faint)" /></span>{/if}
@@ -221,16 +222,16 @@
       </div>
     </div>
     {#if cur}<ToggleButton name="heart" size={15} on={liked} accent="var(--accent)" onclick={() => app.toggleLike(cur)} />{/if}
-    <span use:press><IconButton name="skip-back" size={15} box={29} color="var(--text)" onclick={() => app.previous()} /></span>
+    <IconButton name="skip-back" size={15} box={29} color="var(--text)" onclick={() => app.previous()} />
     <button class="play sm" use:press aria-label={app.playing ? t("common.pause") : t("common.play")} onclick={() => app.togglePlay()}>
       <PlayGlyph loading={app.loading} playing={app.playing} size={11} button={28} />
     </button>
-    <span use:press><IconButton name="skip-forward" size={15} box={29} color="var(--text)" onclick={() => app.next()} /></span>
+    <IconButton name="skip-forward" size={15} box={29} color="var(--text)" onclick={() => app.next()} />
     <div class="prog" style:width="{100 * Math.min(1, Math.max(0, frac))}%"></div>
   </div>
 {:else}
   <!-- the card -->
-  <div class="mini cardw" data-part="mini-player" oncontextmenu={menu} role="presentation" class:pip={!!pipWindow} class:win={windowed} class:resizing style:left="{left}px" style:top="{top}px" style:width="{windowed ? '100%' : `${card.w}px`}" style:height="{windowed ? '100%' : `${card.h}px`}" style:padding="{cardTop}px {CARD_PAD}px {CARD_PAD}px" style:gap="{INFO_GAP}px">
+  <div class="mini cardw" data-part="mini-player" transition:fade|global={{ duration: 150 }} oncontextmenu={menu} role="presentation" class:pip={!!pipWindow} class:win={windowed} class:resizing style:left="{left}px" style:top="{top}px" style:width="{windowed ? '100%' : `${card.w}px`}" style:height="{windowed ? '100%' : `${card.h}px`}" style:padding="{cardTop}px {CARD_PAD}px {CARD_PAD}px" style:gap="{INFO_GAP}px">
     {#if showTopbar}
       <div class="topbar" style:height="{CARD_TOP}px" style:padding="{TOP_INSET}px">
         <button class="tbtn" aria-label={tipFor("minimize-2")} use:tip={tipFor("minimize-2")} onclick={() => setBig(false)}><Icon name="minimize-2" size={14} /></button>
@@ -248,17 +249,17 @@
              lower row into a volume bar (inside the cover, so nothing covers
              it). Small cards keep only the top row. -->
         <div class="ctl">
-          <span use:press><IconButton name="skip-back" size={18} color="#fff" onclick={() => app.previous()} /></span>
+          <IconButton name="skip-back" size={18} color="#fff" onclick={() => app.previous()} />
           <button class="play lg" class:xl={side >= 150} use:press aria-label={app.playing ? t("common.pause") : t("common.play")} onclick={() => app.togglePlay()}>
             <PlayGlyph loading={app.loading} playing={app.playing} size={16} button={side >= 150 ? 44 : 38} />
           </button>
-          <span use:press><IconButton name="skip-forward" size={18} color="#fff" onclick={() => app.next()} /></span>
+          <IconButton name="skip-forward" size={18} color="#fff" onclick={() => app.next()} />
         </div>
         {#if side >= 150}
           <div class="ctl2">
             {#if volOpen}
               <IconButton name={app.volume <= 0.001 ? "volume-x" : "volume-2"} size={15} color="var(--accent)" label={t("tip.x")} onclick={() => (volPinned = false)} />
-              <div class="hvol"><FracBar value={app.volume} track="rgba(255,255,255,.25)" fill="var(--accent)" wheelStep={wheelVol} onpick={(f) => app.setVolume(f)} /></div>
+              <div class="hvol" transition:fade={{ duration: 120 }}><FracBar value={app.volume} track="rgba(255,255,255,.25)" fill="var(--accent)" wheelStep={wheelVol} onpick={(f) => app.setVolume(f)} /></div>
             {:else}
               <IconButton name="shuffle" size={15} color={app.player.shuffle ? "var(--accent)" : "#fff"} onclick={() => app.toggleShuffle()} />
               <IconButton name={app.volume <= 0.001 ? "volume-x" : "volume-2"} size={15} color="#fff" onclick={() => (volPinned = true)} />
@@ -301,12 +302,12 @@
   .t { font-size: calc(13px * var(--k)); line-height: 16px; font-weight: 600; cursor: grab; }
   .a { align-self: flex-start; max-width: 100%; font-size: calc(11px * var(--k)); line-height: 13px; color: var(--dim); }
   .a:hover, .ia:hover { color: var(--text); text-decoration: underline; }
-  .play { flex: none; display: grid; place-items: center; border-radius: 50%; background: #fff; transition: opacity .12s; }
+  .play { flex: none; display: grid; place-items: center; border-radius: 50%; background: #fff; transition: opacity .12s, transform .26s var(--ease-spring); }
   .play:hover { opacity: .88; }
   .play.sm { width: 28px; height: 28px; }
   .play.lg { width: 38px; height: 38px; }
   .play.lg.xl { width: 44px; height: 44px; }
-  .play:global(.pressing) { animation: press .25s var(--ease); }
+  .play:global(.pressing) { transform: scale(.86); transition-duration: .09s; transition-timing-function: var(--ease); }
   .prog { position: absolute; left: 0; bottom: 0; height: 2px; background: var(--accent); }
   /* ---- card ---- */
   .cardw { display: flex; flex-direction: column; align-items: center; justify-content: center; background: hsl(0 0% 7% / .99); }
@@ -323,7 +324,7 @@
   .fl { flex: 1; }
   .ctl { display: flex; align-items: center; justify-content: center; gap: 14px; }
   .ctl2 { height: 29px; margin-top: 10px; padding: 0 14px; display: flex; align-items: center; justify-content: center; gap: 16px; }
-  .hvol { flex: 1; max-width: 170px; display: flex; align-items: center; animation: fade-in .12s ease-out; }
+  .hvol { flex: 1; max-width: 170px; display: flex; align-items: center; }
   .prog2 { display: flex; flex-direction: column; gap: 4px; padding: 0 12px 12px; }
   .times { display: flex; justify-content: space-between; font-size: calc(11px * var(--k)); color: rgba(255, 255, 255, .8); }
   .info { flex: none; display: flex; align-items: center; gap: 10px; }

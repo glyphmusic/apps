@@ -2,6 +2,8 @@
   // An error shown as a calm card instead of a raw line of text: no icon,
   // just a plain title and sentence, the technical details folded
   // away (copyable), and buttons to try again or go back.
+  import { fade, slide } from "svelte/transition";
+  import { cubicOut } from "svelte/easing";
   import Icon from "./Icon.svelte";
   import Button from "./Button.svelte";
   import ErrorCode from "./ErrorCode.svelte";
@@ -25,7 +27,7 @@
   }
 </script>
 
-<div class="card" class:compact role="alert">
+<div class="card" class:compact role="alert" out:fade={{ duration: 140 }}>
   <h2>{title}</h2>
   <p>{body}</p>
   {#if resolvedCode}<div class="ec"><ErrorCode code={resolvedCode} separator={false} /></div>{/if}
@@ -38,7 +40,7 @@
       {t("error.details")}<span class="chev" class:open><Icon name="chevron-down" size={14} /></span>
     </button>
     {#if open}
-      <div class="det">
+      <div class="det" transition:slide={{ duration: 180, easing: cubicOut }}>
         <pre class="mono">{detail}</pre>
         <button class="cp" onclick={copy}><Icon name={copied ? "check" : "copy"} size={14} />{copied ? t("error.copied") : t("error.copy")}</button>
       </div>
@@ -57,7 +59,7 @@
   .tog:hover { color: var(--dim); }
   .chev { display: inline-flex; transition: transform .2s var(--ease); }
   .chev.open { transform: rotate(180deg); }
-  .det { width: 100%; display: flex; flex-direction: column; gap: 8px; align-items: flex-end; animation: fade-in .18s ease-out; }
+  .det { width: 100%; display: flex; flex-direction: column; gap: 8px; align-items: flex-end; }
   pre { width: 100%; max-height: 160px; margin: 0; padding: 10px 12px; overflow: auto; border-radius: 8px; background: rgba(255, 255, 255, .05); font-size: calc(11.5px * var(--k)); line-height: 1.5; color: var(--dim); text-align: left; white-space: pre-wrap; word-break: break-word; user-select: text; }
   .cp { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border-radius: 8px; font-size: var(--sm); color: var(--dim); transition: background-color .12s, color .12s; }
   .cp:hover { background: rgba(255, 255, 255, .06); color: var(--text); }

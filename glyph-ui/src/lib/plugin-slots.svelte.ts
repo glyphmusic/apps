@@ -50,7 +50,7 @@ export function slotDoc(html: string): string {
   ].join("; ");
   const css = `
 :root{${themeVars()}--text:rgba(var(--ink),1);--dim:rgba(var(--ink),.72);--faint:rgba(var(--ink),.56);--xs:calc(11.5px*var(--k));--sm:calc(12.5px*var(--k));--md:calc(13.5px*var(--k));color-scheme:${scheme()}}
-html,body{margin:0;padding:0;background:transparent;color:var(--text);font:var(--md)/1.45 Inter,"Segoe UI",system-ui,-apple-system,sans-serif;overflow-wrap:anywhere}
+html,body{margin:0;padding:0;background:transparent;color:var(--text);font:var(--md)/1.45 Figtree,Inter,"Segoe UI",system-ui,-apple-system,sans-serif;overflow-wrap:anywhere}
 #glyph-slot{display:flow-root}
 h1,h2,h3,h4{margin:0 0 8px;font-weight:600}
 p{margin:0 0 8px;color:var(--dim)}

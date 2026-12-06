@@ -319,6 +319,10 @@ pub fn merge_track(into: &mut Track, incoming: &Track) {
     if into.permalink.is_none() {
         into.permalink = incoming.permalink.clone();
     }
+    into.popularity = match (into.popularity, incoming.popularity) {
+        (Some(a), Some(b)) => Some(a.max(b)),
+        (a, b) => a.or(b),
+    };
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -396,6 +400,7 @@ pub(crate) fn test_track(
         permalink: None,
         external_ids: Default::default(),
         explicit: false, explicit_rating: None,
+        popularity: None,
     }
 }
 

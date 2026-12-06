@@ -82,7 +82,7 @@ export function webConfig(): Config {
     updates: { repo: "glyphmusic/apps", check_on_start: false, auto_install: false, channel: "stable" },
     audio: { crossfade_s: 0, quality: "auto", download_quality: "high", download_parallelism: 3, download_adaptive: true, level: "normal", normalize: false, hide_explicit: false, channels: "stereo", eq_enabled: false, eq_preset: "flat", eq_gains: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0], eq_user_presets: [], eq_bass_db: 0, eq_headroom_db: 0, output_device: null },
     storage: { cache_limit_mb: 0, data_saver: false, download_dir: null },
-    integrations: { discord_presence: false, discord_client_id: "" },
+    integrations: { discord_presence: false, discord_jam_invite: false, discord_client_id: "" },
     sharing: { glyph_links: true, profile_sections: ["playlists", "top", "recent"] },
     player: { volume: 0.8, shuffle: false, repeat: "off", show_queue: false, mini_on_top: false, mini_large: false },
     playback: { shuffle: "smart", skip_unplayable: true, patient_search: false },
@@ -94,7 +94,7 @@ export function webConfig(): Config {
     devices: { discovery: false },
     plugins: { auto_update: false, skip_install_warning: false, sort: "stars", disabled: [] },
     desktop: { autostart: false, start_in_tray: false },
-    ui: { wheel_seek_s: 5, wheel_volume_pct: 5, np_download: false, np_lyrics: true, np_lyric_line: true, np_cover_color: true, np_cover_bg: false, list_glow: true, shake_feedback: true, keys: {}, reveal_downloads: false, text_scale: 1, recommendations: true },
+    ui: { wheel_seek_s: 5, wheel_volume_pct: 5, np_download: false, np_lyrics: true, np_lyric_line: true, np_cover_color: true, np_cover_bg: false, list_glow: true, shake_feedback: true, keys: {}, reveal_downloads: false, text_scale: 1, recommendations: true, font: "figtree", icon_style: "filled" },
     local: { folders: [] },
   };
 }
@@ -145,6 +145,33 @@ const emptyLibrary = (): Library => ({ liked: [], recent: [], playlists: [], sav
 /** Deep copy, like Tauri's JSON bridge: the UI never holds our objects. */
 const wire = <T>(v: T): T => (v === undefined ? v : (JSON.parse(JSON.stringify(v)) as T));
 const norm = (s: string) => s.trim().toLowerCase();
+const normAmp = (s: string) => s.replace(/&/g, " and ").trim().toLowerCase().replace(/\s+/g, " ");
+
+function webTrackScore(t: Track, query: string): number {
+  const q = normAmp(query);
+  const title = normAmp(t.title);
+  const artist = normAmp(t.artist);
+  let s = 0;
+  if (title === q) s += 3.0;
+  else if (title.startsWith(q)) s += 2.0;
+  else if (title.includes(q)) s += 1.2;
+  if (artist === q) s += 2.5;
+  else if (artist && (artist.includes(q) || q.includes(artist))) s += 1.0;
+  const pop = t.popularity ?? 0;
+  if (pop > 0) s += (Math.min(pop, 100) / 100) * (s > 0 ? 1.4 : 0.4);
+  const srcs = [t.source, ...Object.keys(t.external_ids ?? {})];
+  if (srcs.length >= 2) s += 0.25;
+  if (t.source === "youtube" && !srcs.includes("deezer") && !srcs.includes("spotify")) {
+    const extra = t.title.length - Math.max(query.length, 38);
+    if (t.title.length > 52 && extra > 12) s -= Math.min((extra - 12) * 0.045, 2.0);
+    const tl = t.title.toLowerCase(), ql = query.toLowerCase();
+    if (/(reaction|reacts to|review|tutorial|how to|podcast|interview|full album|1 hour|10 hours|compilation|mashup|behind the scenes|vlog|explained|gameplay|amv|#shorts|type beat|karaoke)/.test(tl) && !ql.includes("mix") && !ql.includes("album")) {
+      s -= 1.6;
+    }
+    if ((t.duration_ms ?? 0) > 600_000 && !/(mix|album|set|hour|live|concert|podcast)/.test(ql)) s -= 1.5;
+  }
+  return s;
+}
 const shuffled = <T>(a: T[]) => { const b = [...a]; for (let i = b.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [b[i], b[j]] = [b[j], b[i]]; } return b; };
 
 function mergeRating(a: Rating, b: Rating): Rating {
@@ -222,6 +249,9 @@ export class WebBackend implements Backend {
   private handlers: Record<string, Handler>;
   private engine: WebEngine;
   private previewAudio: HTMLAudioElement | null = null;
+  private previewKey: string | null = null;
+  private previewDuration = 0;
+  private previewUrlCache = new Map<string, string>();
   /** The current song's resolved source is loaded in the engine. */
   private loaded = false;
   /** Bumped on every new song; late answers for an old one are dropped. */
@@ -387,6 +417,7 @@ export class WebBackend implements Backend {
             if (!this.playTrackState.countedPlay && this.playTrackState.listenedMs >= threshMs) {
               this.playTrackState.countedPlay = true;
               if (this.config.stats.enabled) this.stats.addPlay(p.current);
+              if (!p.current.id.startsWith("local:")) server.recordCommunityPlay(p.current).catch(() => {});
               if (this.tasteCfg().enabled) {
                 const ak = norm(primaryArtist(p.current.artist));
                 if (ak) this.tasteStore.artist_plays[ak] = (this.tasteStore.artist_plays[ak] ?? 0) + 1;
@@ -1383,7 +1414,7 @@ export class WebBackend implements Backend {
     const k = trackKey(t);
     const from = this.playingFrom && this.playingFrom.kind !== "recent" ? this.playingFrom : undefined;
     const item: RecentItem = from ? { kind: "song", track: t, at: Date.now(), from } : { kind: "song", track: t, at: Date.now() };
-    this.library.recent = [item, ...this.library.recent.filter((r) => !(r.kind === "song" && trackKey(r.track) === k))].slice(0, 100);
+    this.library.recent = [item, ...this.library.recent.filter((r) => !(r.kind === "song" && trackKey(r.track) === k))].slice(0, 1000);
     this.saveLibrary();
   }
 
@@ -1528,10 +1559,29 @@ export class WebBackend implements Backend {
     );
     const update = (final = false) => {
       const r = s.results;
-      if (split && r.tracks.length > 1) {
-        r.tracks.sort((a, b) => splitMatchScore(b, split) - splitMatchScore(a, split));
+      if (r.tracks.length > 1) {
+        r.tracks.sort((a, b) => {
+          const sb = webTrackScore(b, query) + (split ? splitMatchScore(b, split) : 0);
+          const sa = webTrackScore(a, query) + (split ? splitMatchScore(a, split) : 0);
+          return sb - sa;
+        });
       }
       r.artists = this.artistsOf(r.tracks, query);
+      // Allow strong / popular songs to lead above artist rows.
+      const qn = normAmp(query);
+      const topA = r.artists[0] ? normAmp(r.artists[0].name) : "";
+      const artistExact = Boolean(topA && (topA === qn || (topA.startsWith(qn) && qn.length >= 4 && !qn.includes(" "))));
+      const topT = r.tracks[0];
+      if (topT && r.artists.length) {
+        const topSc = webTrackScore(topT, query) + (split ? splitMatchScore(topT, split) : 0);
+        const topTitle = normAmp(topT.title);
+        const titleExact = topTitle === qn || topTitle.startsWith(`${qn} (`) || topTitle.startsWith(`${qn} [`);
+        const pop = topT.popularity ?? 0;
+        const wins = (titleExact && (!artistExact || pop >= 65)) || (!artistExact && (topSc >= 4.0 || (pop >= 72 && topSc >= 2.2)));
+        r.lead_tracks = wins ? 1 : 0;
+      } else {
+        r.lead_tracks = 0;
+      }
       r.albums = albumsOf(r.tracks).slice(0, 10);
       if (page === 0) r.mixes = this.computeSearchMixes(query, r.tracks, theme, themeServer, final);
       if (progress && this.search === s) this.emit("search", { ...r });
@@ -1584,26 +1634,20 @@ export class WebBackend implements Backend {
           s.results.errors.push({ source: e.provider, message: e.message });
         }
       };
-      const mainSearch = server.search(query, page, onEv, abort.signal);
-      if (split && split.altQuery.toLowerCase() !== query.trim().toLowerCase()) {
-        await Promise.all([
-          mainSearch,
-          server.search(split.altQuery, 0, onEv, abort.signal).catch(() => undefined),
-        ]);
-      } else {
-        await mainSearch;
-      }
+      // Server already expands split_artist_query internally; send a single request.
+      await server.search(query, page, onEv, abort.signal);
       s.results.error = null;
     } catch (e) {
       if ((e as Error)?.name === "AbortError") return s.results;
       s.results.error = String((e as Error)?.message ?? e);
     }
-    await themePromise;
     if (abort.signal.aborted) return s.results;
     s.results.loading = false;
     s.results.more = got > 0 && page < 5;
     this.mcp.rememberSearch(s.results.tracks);
     update(true);
+    // Let theme mixes finish in the background without stalling search completion.
+    void themePromise.then(() => { if (!abort.signal.aborted && this.search === s) update(true); });
     return s.results;
   }
 
@@ -1657,6 +1701,17 @@ export class WebBackend implements Backend {
     this.syncedFollowsKey = key;
     server.syncArtistFollows(names).catch(() => {
       if (this.syncedFollowsKey === key) this.syncedFollowsKey = "";
+    });
+  }
+
+  private syncedLikesKey = "";
+  private syncLikesToServer() {
+    const tracks = this.library.liked.filter((t) => !t.id.startsWith("local:")).slice(0, 300);
+    const key = [...new Set(tracks.map(trackKey))].sort().join("\0");
+    if (key === this.syncedLikesKey) return;
+    this.syncedLikesKey = key;
+    server.syncCommunityLikes(tracks).catch(() => {
+      if (this.syncedLikesKey === key) this.syncedLikesKey = "";
     });
   }
 
@@ -1928,8 +1983,9 @@ export class WebBackend implements Backend {
     // Server-first Home Taste Engine (default ON): single request returns ranked recs, mixes, collab & tags.
     if (cfg.enabled && cfg.server_collab) {
       const payload = buildServerRecommendPayload(this.library, this.tasteStore, cfg, "home", seeds, [], 20, this.config.audio.hide_explicit);
-      const [trending, recResp] = await Promise.all([
+      const [trending, community, recResp] = await Promise.all([
         server.chart(),
+        server.communityCharts(20),
         server.tasteRecommend(payload).catch(() => null),
       ]);
       if (recResp && this.tasteCfg().server_collab && (recResp.recommendations?.length || recResp.mixes?.length)) {
@@ -1944,17 +2000,21 @@ export class WebBackend implements Backend {
           recResp.mixes?.length ? recResp.mixes : buildLocalDailyMixes(this.library, this.tasteStore, [...recs, ...trending], cfg),
           [...recs, ...trending],
         );
-        const feeds: HomeFeeds = { recs, trending, new_releases: [], mixes, loading: false };
-        if (trending.length || recs.length || mixes.length) this.home = { at: Date.now(), feeds };
+        const community_liked = community.most_liked.filter((t) => !hidden.has(norm(primaryArtist(t.artist))));
+        const community_played = community.most_played.filter((t) => !hidden.has(norm(primaryArtist(t.artist))));
+        const feeds: HomeFeeds = { recs, trending, community_liked, community_played, new_releases: [], mixes, loading: false };
+        if (trending.length || recs.length || mixes.length || community_liked.length || community_played.length) this.home = { at: Date.now(), feeds };
         this.syncFollowedToServer();
+        this.syncLikesToServer();
         return feeds;
       }
     }
 
     // Local-only opt-out or server fallback.
     void this.refreshTasteOnline();
-    const [trending, ...similar] = await Promise.all([
+    const [trending, community, ...similar] = await Promise.all([
       server.chart(),
+      server.communityCharts(20),
       ...seeds.map((s) => server.similar(primaryArtist(s.artist), s.title).catch(() => [] as Track[])),
     ]);
     const hidden = new Set((this.library.hidden_artists ?? []).map(norm));
@@ -1977,8 +2037,12 @@ export class WebBackend implements Backend {
     const mixes = cfg.enabled
       ? this.keptMixes(buildLocalDailyMixes(this.library, this.tasteStore, [...recs, ...trending], cfg), [...recs, ...trending])
       : [];
-    const feeds: HomeFeeds = { recs, trending, new_releases: [], mixes, loading: false };
-    if (trending.length || recs.length || mixes.length) this.home = { at: Date.now(), feeds };
+    const community_liked = community.most_liked.filter((t) => !hidden.has(norm(primaryArtist(t.artist))));
+    const community_played = community.most_played.filter((t) => !hidden.has(norm(primaryArtist(t.artist))));
+    const feeds: HomeFeeds = { recs, trending, community_liked, community_played, new_releases: [], mixes, loading: false };
+    if (trending.length || recs.length || mixes.length || community_liked.length || community_played.length) this.home = { at: Date.now(), feeds };
+    this.syncFollowedToServer();
+    this.syncLikesToServer();
     return feeds;
   }
 
@@ -2180,6 +2244,7 @@ export class WebBackend implements Backend {
           delete l.liked_at[tid];
         }
         this.saveLibrary();
+        if (!a.track.id.startsWith("local:")) server.setCommunityLike(a.track, Boolean(a.on)).catch(() => {});
       },
       like_many: (a) => {
         const l = lib();
@@ -2196,6 +2261,7 @@ export class WebBackend implements Backend {
           for (const t of tracks) delete l.liked_at[`${t.source}:${t.id}`];
         }
         this.saveLibrary();
+        this.syncLikesToServer();
       },
       clear_liked: () => {
         const l = lib();
@@ -2204,6 +2270,7 @@ export class WebBackend implements Backend {
         l.liked_at = {};
         l.liked_cleared_at = Math.max(Date.now(), (l.liked_cleared_at ?? 0) + 1);
         this.saveLibrary();
+        this.syncLikesToServer();
       },
       playlist_create: (a) => {
         const id = `pl-${Date.now().toString(36)}`;
@@ -2662,6 +2729,13 @@ export class WebBackend implements Backend {
         }
       },
       prefetch_hover: (a) => this.prefetchTrack(a.track as Track | undefined),
+      warm_track: async (a) => {
+        const t = a.track as Track | undefined;
+        if (!t || Date.now() < this.preloadCooldownUntil) return false;
+        this.warmCover(t);
+        const src = await this.resolveTrack(t, false);
+        return !!src;
+      },
       onboarding_seen: () => save("onboarding_seen", true),
       diagnostics: () => `Glyph ${VERSION} (web) · ${navigator.userAgent}`,
       // ---- stats, account, profile & MCP ----
@@ -2692,9 +2766,13 @@ export class WebBackend implements Backend {
         const track = a.track as Track;
         const previewUrl = (a.preview_url as string | null) ?? null;
         this.stopWrongSongPreview();
+        if (this.player.status === "playing") this.engine.pause();
         const k = `${track.source}:${track.id}`;
-        this.emit("wrong_song_preview", { key: k, status: "loading", position: 0, duration: 30, error: null });
-        let url = previewUrl;
+        const fallbackDur = (track.duration_ms ?? 0) / 1000;
+        this.previewKey = k;
+        this.previewDuration = fallbackDur;
+        this.emit("wrong_song_preview", { key: k, status: "loading", position: 0, duration: fallbackDur, error: null });
+        let url = this.previewUrlCache.get(k) ?? previewUrl;
         if (!url) {
           try {
             const res = await server.resolve(track, [track.source]);
@@ -2702,28 +2780,50 @@ export class WebBackend implements Backend {
             if (src && (src.kind === "stream" || src.kind === "preview")) url = src.url;
           } catch { /* handled below */ }
         }
+        if (this.previewKey !== k) return;
         if (!url) {
-          this.emit("wrong_song_preview", { key: k, status: "error", position: 0, duration: 30, error: "Preview unavailable in browser for this source" });
+          this.emit("wrong_song_preview", { key: k, status: "error", position: 0, duration: fallbackDur, error: "Preview unavailable in browser for this source" });
           return;
         }
+        if (this.previewUrlCache.size >= 48) this.previewUrlCache.clear();
+        this.previewUrlCache.set(k, url);
         const audio = new Audio(url);
+        audio.preload = "auto";
         audio.volume = this.player.muted ? 0 : this.player.volume;
         this.previewAudio = audio;
-        audio.ontimeupdate = () => {
-          const pos = Math.min(30, audio.currentTime || 0);
-          if (pos >= 30) {
-            this.stopWrongSongPreview();
-            return;
-          }
-          this.emit("wrong_song_preview", { key: k, status: "playing", position: pos, duration: Math.min(30, audio.duration || 30), error: null });
+        const currentDur = () => (Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : fallbackDur);
+        audio.onloadedmetadata = () => {
+          if (this.previewAudio !== audio) return;
+          this.previewDuration = currentDur();
+          this.emit("wrong_song_preview", { key: k, status: audio.paused ? "loading" : "playing", position: audio.currentTime || 0, duration: this.previewDuration, error: null });
         };
-        audio.onended = () => this.stopWrongSongPreview();
-        audio.onerror = () => this.emit("wrong_song_preview", { key: k, status: "error", position: 0, duration: 30, error: "Preview failed to load" });
+        audio.ontimeupdate = () => {
+          if (this.previewAudio !== audio) return;
+          const dur = currentDur();
+          this.previewDuration = dur;
+          this.emit("wrong_song_preview", { key: k, status: "playing", position: audio.currentTime || 0, duration: dur, error: null });
+        };
+        audio.onended = () => {
+          if (this.previewAudio === audio) this.stopWrongSongPreview();
+        };
+        audio.onerror = () => {
+          if (this.previewAudio === audio) this.emit("wrong_song_preview", { key: k, status: "error", position: 0, duration: fallbackDur, error: "Preview failed to load" });
+        };
         await audio.play().catch(() => {
-          this.emit("wrong_song_preview", { key: k, status: "error", position: 0, duration: 30, error: "Playback blocked" });
+          if (this.previewAudio === audio) this.emit("wrong_song_preview", { key: k, status: "error", position: 0, duration: fallbackDur, error: "Playback blocked" });
         });
       },
       wrong_song_preview_stop: () => this.stopWrongSongPreview(),
+      wrong_song_preview_seek: (a) => {
+        const audio = this.previewAudio;
+        const k = this.previewKey;
+        const pos = Number(a.position ?? 0);
+        if (!audio || !k || !Number.isFinite(pos)) return;
+        const dur = Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : this.previewDuration;
+        const clamped = dur > 0 ? Math.min(dur, Math.max(0, pos)) : Math.max(0, pos);
+        try { audio.currentTime = clamped; } catch { /* ignore while unbuffered */ }
+        this.emit("wrong_song_preview", { key: k, status: audio.paused ? "paused" : "playing", position: clamped, duration: dur, error: null });
+      },
       wrong_song_select: async (a) => {
         this.stopWrongSongPreview();
         const original = a.original as Track;
@@ -2767,6 +2867,8 @@ export class WebBackend implements Backend {
       this.previewAudio.src = "";
       this.previewAudio = null;
     }
-    this.emit("wrong_song_preview", { key: null, status: "stopped", position: 0, duration: 30, error: null });
+    this.previewKey = null;
+    this.previewDuration = 0;
+    this.emit("wrong_song_preview", { key: null, status: "stopped", position: 0, duration: 0, error: null });
   }
 }

@@ -15,10 +15,10 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 const MIN_MATCH: f32 = 0.7;
-const MAX_LOOKUPS: usize = 20;
-const PARALLEL: usize = 5;
-const LOOKUP_TIMEOUT: Duration = Duration::from_secs(4);
-const TOTAL_TIMEOUT: Duration = Duration::from_secs(6);
+const MAX_LOOKUPS: usize = 6;
+const PARALLEL: usize = 8;
+const LOOKUP_TIMEOUT: Duration = Duration::from_millis(1_500);
+const TOTAL_TIMEOUT: Duration = Duration::from_millis(1_200);
 const KNOWN_TTL_S: u64 = 90 * 86_400;
 const UNKNOWN_TTL_S: u64 = 7 * 86_400;
 const MAX_ENTRIES: usize = 5000;
@@ -346,6 +346,7 @@ async fn lookup_itunes(http: &reqwest::Client, t: &Track) -> Option<Option<Expli
             external_ids: Default::default(),
             explicit: false,
             explicit_rating: None,
+            popularity: None,
         };
         let Some((_, sc)) = best_candidate(t, vec![crate::provider::Candidate { track: cand, bonus: 0.0 }]) else {
             continue;
@@ -408,11 +409,11 @@ async fn look_up(http: &reqwest::Client, dz: &Deezer, lrc: &LrcLib, t: &Track) -
             rating = rating.merge(r);
         }
     }
-    if rating == ExplicitRating::Explicit {
+    if rating != ExplicitRating::Unknown {
         return Some(LocalRating { deezer_id, rating, saved_at_s: now_s() });
     }
     if let Ok(Ok(Some(ly))) = tokio::time::timeout(
-        Duration::from_secs(3),
+        Duration::from_millis(1_200),
         lrc.lookup(&t.title, &t.artist, t.album.as_deref(), t.duration_ms),
     )
     .await
@@ -454,11 +455,8 @@ pub async fn rate_unknown(http: &reqwest::Client, cache: &RatingCache, tracks: &
             }
         }
     }
-    let mut todo: Vec<_> = todo_unknown.into_iter().take(MAX_LOOKUPS).collect();
-    let rem = MAX_LOOKUPS.saturating_sub(todo.len());
-    if rem > 0 {
-        todo.extend(todo_clean.into_iter().take(rem));
-    }
+    let todo: Vec<_> = todo_unknown.into_iter().take(MAX_LOOKUPS).collect();
+    let _ = todo_clean;
     if todo.is_empty() {
         return;
     }

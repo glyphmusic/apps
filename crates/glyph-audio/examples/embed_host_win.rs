@@ -100,6 +100,7 @@ fn main() {
         permalink: None,
         external_ids: Default::default(),
         explicit: false, explicit_rating: None,
+        popularity: None,
     };
     player.load(t, PlaybackSource::Embed { provider: ProviderId::YouTube, embed_id: id });
     let start = Instant::now();

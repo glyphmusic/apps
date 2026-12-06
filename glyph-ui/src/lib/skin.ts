@@ -65,6 +65,8 @@ function withoutOwn(l: PluginLook, own: string[]): PluginLook {
 
 /** System font stacks; a style sheet can bring its own with @font-face. */
 const FONTS: Record<string, string> = {
+  figtree: 'Figtree, Inter, system-ui, -apple-system, "Segoe UI", sans-serif',
+  onest: 'Onest, Inter, system-ui, -apple-system, "Segoe UI", sans-serif',
   inter: 'Inter, system-ui, -apple-system, "Segoe UI", sans-serif',
   system: 'system-ui, -apple-system, "Segoe UI", Roboto, Ubuntu, Cantarell, sans-serif',
   rounded: 'ui-rounded, "SF Pro Rounded", "Nunito", "Varela Round", "Quicksand", system-ui, sans-serif',
@@ -79,7 +81,7 @@ let styleEl: HTMLStyleElement | null = null;
 function ownFont(plugin: string, kind: "text" | "mono", data: string): { face: string; stack: string } | null {
   if (!data.startsWith("data:font/") || /["\\<\s()]/.test(data)) return null;
   const family = `glyph-look-${kind}-${plugin.replace(/[^a-z0-9-]/g, "")}`;
-  const fallback = kind === "mono" ? FONTS.mono : FONTS.inter;
+  const fallback = kind === "mono" ? FONTS.mono : FONTS.figtree;
   return {
     face: `@font-face { font-family: "${family}"; src: url("${data}"); font-weight: 100 900; font-style: normal; font-display: block; }`,
     stack: `"${family}", ${fallback}`,

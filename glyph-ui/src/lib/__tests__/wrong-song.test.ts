@@ -14,7 +14,7 @@ describe("wrong song flow", () => {
     if (prevWindow === undefined) delete (globalThis as { window?: unknown }).window;
   });
 
-  it("fetches alternatives, runs 30s preview, saves vote without premature global promotion, and re-downloads", async () => {
+  it("fetches alternatives, plays full track with scrubbing, saves vote without premature global promotion, and re-downloads", async () => {
     const api = new DemoBackend();
     try {
       const snap = await api.snapshot();
@@ -28,9 +28,14 @@ describe("wrong song flow", () => {
       const events: WrongSongPreviewState[] = [];
       const off = api.on("wrong_song_preview", (p) => events.push(p));
       const picked = alts.alternatives.find((a) => a.tag !== "current") ?? alts.alternatives[0];
+      const expectedDur = (picked.track.duration_ms ?? 214_000) / 1000;
 
       await api.call("wrong_song_preview", { track: picked.track, preview_url: picked.preview_url ?? null });
-      expect(events.some((e) => e.status === "playing" && e.duration === 30)).toBe(true);
+      expect(events.some((e) => e.status === "playing" && e.duration === expectedDur && e.duration > 30)).toBe(true);
+
+      await api.call("wrong_song_preview_seek", { position: 75 });
+      expect(events[events.length - 1].position).toBe(75);
+      expect(events[events.length - 1].duration).toBe(expectedDur);
 
       await api.call("wrong_song_preview_stop");
       expect(events[events.length - 1].status).toBe("stopped");

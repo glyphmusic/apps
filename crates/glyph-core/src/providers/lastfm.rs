@@ -67,6 +67,7 @@ fn convert(t: &LTrack) -> Option<Track> {
         permalink: t.url.clone(),
         external_ids: Default::default(),
         explicit: false, explicit_rating: None,
+        popularity: None,
     })
 }
 

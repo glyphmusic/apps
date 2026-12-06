@@ -4,7 +4,7 @@
   // the big heading scrolled away), the page edge to edge, the mini player
   // and the tab bar at the bottom. Now Playing is a sheet; lyrics, queue,
   // Connect, the profile drawer and settings sit on top.
-  import { fade } from "svelte/transition";
+  import { fade, scale, slide } from "svelte/transition";
   import { isRevisit } from "../revisit";
   import { onMount, tick, untrack } from "svelte";
   import { app } from "../state.svelte";
@@ -110,7 +110,7 @@
       return;
     }
     const cutoff = barEl.getBoundingClientRect().bottom;
-    const titleEl = mainEl.querySelector<HTMLElement>(".lv .head h1, .ap .hero .name, .name.mob .handle, .sv .head h1, .desk h1.hd");
+    const titleEl = mainEl.querySelector<HTMLElement>(".lv .head h1, .ap .hero .name, .name.mob .handle, .sv .head h1, .desk h1.hd, .rc h1.hd, .pg .hero h1.title");
     const playEl = mainEl.querySelector<HTMLElement>(".lv .head .play, .ap .mob-acts .rp, .sv .head .play");
     const noArtList = ownList && !!mainEl.querySelector(".lv .head.no-art");
     const effTop = ownList ? Math.max(0, top - phone.listRevealH) : top;
@@ -184,13 +184,21 @@
     if (app.view === "server" && admin.sub) { admin.sub = ""; return; }
     if (!app.history.length) app.navigate("home"); else app.back();
   }
-  const barAlwaysTitled = $derived(app.view === "server" || (app.view === "stats" && !statsState.recap));
+  const barAlwaysTitled = $derived(
+    app.view === "server" ||
+    app.view === "taste" ||
+    app.view === "releases" ||
+    app.view === "similar" ||
+    app.view === "plugin" ||
+    (app.view === "stats" && !statsState.recap),
+  );
   const barTitle = $derived(
     app.view === "list" && app.openList ? app.listTitle(app.openList)
     : app.view === "section" ? app.section?.title ?? ""
     : app.view === "stats" ? (statsState.recap ? tf("recap.title", { year: statsState.recap }) : t("stats.title"))
     : app.view === "taste" ? t("taste.title")
-    : app.view === "plugin" ? (pl.ui.views ?? []).find((v) => v.id === app.openPlugin)?.title ?? ""
+    : app.view === "local" ? t("local.title")
+    : app.view === "plugin" ? ((pl.ui.views ?? []).find((v) => v.id === app.openPlugin)?.title || t("plugins.view.title"))
     : app.view === "server" ? t({ "": "admin.title", people: "admin.people.title", settings: "admin.limits", versions: "admin.versions" }[admin.sub])
     : app.view === "artist" ? app.openArtist ?? ""
     : app.view === "profile" ? (app.openProfile ? `@${app.openProfile}` : "")
@@ -298,7 +306,7 @@
     <aside class="rail" data-part="side-rail">
       <TabBar vertical />
       <span class="rsp"></span>
-      {#if app.player.current}<MiniBar stacked />{/if}
+      {#if app.player.current}<div transition:slide={{ duration: 200 }}><MiniBar stacked /></div>{/if}
       <div class="roff"><OfflineBar phone /></div>
     </aside>
   {/if}
@@ -309,7 +317,7 @@
     <Header title={t("home.greeting")}>
       {#snippet actions()}
         {#if onWeb() && !pwa.installed}
-          <IconAction name="download" label={t("web.install_app")} onclick={openInstallSheet} />
+          <span transition:scale={{ duration: 150, start: 0.85 }}><IconAction name="download" label={t("web.install_app")} onclick={openInstallSheet} /></span>
         {/if}
         <span data-guide="mobile-devices"><IconAction name="monitor-speaker" label={t("connect.title")} color={connectActive ? "var(--accent)" : undefined} onclick={() => { app.showQueue = false; app.showDevices = true; }} /></span>
       {/snippet}
@@ -331,7 +339,7 @@
       <div class="lsbar" class:open={phone.libSearch} onclick={() => { if (!phone.libSearch) openLibSearch(); }}>
         <span class="lsi"><Icon name="search" size={20} color={phone.libSearch ? "rgba(255,255,255,.55)" : "#fff"} /></span>
         <input bind:this={libSearchEl} bind:value={phone.libQuery} tabindex={phone.libSearch ? 0 : -1} placeholder={t("library.search")} spellcheck="false" autocomplete="off" aria-label={t("library.search")} enterkeyhint="search" onkeydown={(e) => { if (e.key === "Enter") libSearchEl?.blur(); }} />
-        {#if phone.libSearch}<button class="lsx" onclick={(e) => { e.stopPropagation(); closeLibSearch(); }} aria-label={t("share_in.close")}><Icon name="x" size={18} color="rgba(255,255,255,.7)" /></button>{/if}
+        {#if phone.libSearch}<button class="lsx" transition:fade={{ duration: 140 }} onclick={(e) => { e.stopPropagation(); closeLibSearch(); }} aria-label={t("share_in.close")}><Icon name="x" size={18} color="rgba(255,255,255,.7)" /></button>{/if}
       </div>
     </div>
   {:else}
@@ -407,7 +415,7 @@
 
   {#if !side}
   <div class="bottom" class:has-mini={!!app.player.current} bind:offsetHeight={phone.bottomH}>
-    {#if app.player.current}<MiniBar />{/if}
+    {#if app.player.current}<div transition:slide={{ duration: 200 }}><MiniBar /></div>{/if}
     <div data-guide="mobile-tabs"><TabBar /></div>
     <div class="offrow"><OfflineBar phone /></div>
   </div>
@@ -487,9 +495,9 @@
   /* Pages whose name lives in the bar (Server): as big as the tab headers (Header.svelte), centred. */
   .backbar.titled { height: 60px; }
   .backbar.titled .bt { font-size: calc(22px * var(--k)); line-height: 60px; height: 60px; margin-left: 2px; }
-  .bar-play { flex: none; width: 34px; height: 34px; border-radius: 50%; background: var(--accent); display: grid; place-items: center; transition: transform .12s; }
+  .bar-play { flex: none; width: 34px; height: 34px; border-radius: 50%; background: var(--accent); display: grid; place-items: center; transition: transform .26s var(--ease-spring); }
   .bar-play.nudge :global(.ic) { margin-left: 1.5px; }
-  .bar-play:global(.pressing) { animation: press .25s var(--ease); }
+  .bar-play:global(.pressing) { transform: scale(.86); transition-duration: .09s; transition-timing-function: var(--ease); }
   /* The page runs on under the tab bar and mini player, so it stays visible
      there; the tail lets the last row scroll up above them. */
   /* --page: the scroll timeline the cover shrink and photo zoom follow. */

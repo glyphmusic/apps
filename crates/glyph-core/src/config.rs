@@ -279,7 +279,20 @@ pub struct UiConfig {
     pub recommendations: bool,
     /// Shake the phone on mobile to open the quick feedback sheet.
     pub shake_feedback: bool,
+    /// Interface font: "figtree" (default), "onest", or "inter".
+    #[serde(default = "default_font")]
+    pub font: String,
+    /// Icon style: "filled" (default) or "outline".
+    #[serde(default = "default_icon_style")]
+    pub icon_style: String,
+    /// Whether the one-time notice about the refreshed UI (font & icons) has
+    /// already been seen or does not apply to a fresh install.
+    #[serde(default)]
+    pub ui_style_notice_seen: bool,
 }
+
+fn default_font() -> String { "figtree".to_string() }
+fn default_icon_style() -> String { "filled".to_string() }
 
 impl Default for UiConfig {
     fn default() -> Self {
@@ -297,6 +310,9 @@ impl Default for UiConfig {
             text_scale: 1.0,
             recommendations: true,
             shake_feedback: true,
+            font: default_font(),
+            icon_style: default_icon_style(),
+            ui_style_notice_seen: false,
         }
     }
 }
@@ -778,6 +794,9 @@ pub struct IntegrationsConfig {
     /// Show the song Glyph is playing in the user's Discord profile
     /// (Rich Presence). On by default on desktop.
     pub discord_presence: bool,
+    /// Share a "Join Jam" button with the active Jam link in Discord Rich
+    /// Presence. Off by default so private Jam codes are not exposed.
+    pub discord_jam_invite: bool,
     /// Discord application ID whose name and assets the presence shows.
     /// Empty = the ID built into the app (see `src/discord.rs`).
     pub discord_client_id: String,
@@ -825,7 +844,7 @@ impl Default for SharingConfig {
 
 impl Default for IntegrationsConfig {
     fn default() -> Self {
-        Self { discord_presence: true, discord_client_id: String::new() }
+        Self { discord_presence: true, discord_jam_invite: false, discord_client_id: String::new() }
     }
 }
 
@@ -1107,9 +1126,11 @@ glyph_links = false
     fn discord_presence_defaults_on() {
         let c = Config::default();
         assert!(c.integrations.discord_presence);
+        assert!(!c.integrations.discord_jam_invite);
         assert!(c.integrations.discord_client_id.is_empty());
-        let c = Config::from_toml("[integrations]\ndiscord_presence = false\ndiscord_client_id = \"123456789012345678\"\n").unwrap();
+        let c = Config::from_toml("[integrations]\ndiscord_presence = false\ndiscord_jam_invite = true\ndiscord_client_id = \"123456789012345678\"\n").unwrap();
         assert!(!c.integrations.discord_presence);
+        assert!(c.integrations.discord_jam_invite);
         assert_eq!(c.integrations.discord_client_id, "123456789012345678");
     }
 

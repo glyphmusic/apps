@@ -62,6 +62,7 @@ pub mod spatial;
 pub mod spectrum;
 
 pub use media_keys::MediaKeys;
+pub use native::probe_file_duration;
 
 use flume::{Receiver, Sender};
 use glyph_protocol::{PlaybackSource, ProviderId, Track};
@@ -152,6 +153,8 @@ pub(crate) enum Cmd {
     DropNext,
     Play,
     Pause,
+    /// Stop/fade out the outgoing song right away while the next one resolves.
+    PrepareSwitch,
     Toggle,
     Stop,
     Seek(Duration),
@@ -332,6 +335,11 @@ impl PlayerController {
     }
     pub fn pause(&self) {
         self.send(Cmd::Pause);
+    }
+    /// Fades out or stops the outgoing song immediately when switching tracks,
+    /// cancelling any in-flight decode/open for the previous song.
+    pub fn prepare_switch(&self) {
+        self.send(Cmd::PrepareSwitch);
     }
     pub fn toggle(&self) {
         self.send(Cmd::Toggle);
@@ -565,6 +573,7 @@ mod tests {
             permalink: None,
             external_ids: Default::default(),
             explicit: false, explicit_rating: None,
+            popularity: None,
         }
     }
 

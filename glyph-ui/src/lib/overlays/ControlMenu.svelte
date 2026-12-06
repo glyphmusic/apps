@@ -27,6 +27,7 @@
   import { onWeb } from "../web";
   import { openWebMini } from "../web-mini.svelte";
   import { deviceIcon, thisIcon, thisName, type DeviceX } from "../connect";
+  import { smoothSize } from "../motion";
 
   type Row = { kind: "row"; icon: string; label: string; on?: boolean; danger?: boolean; run: () => void } | { kind: "account_head"; handle: string; avatar: string | null } | { kind: "caption"; text: string } | { kind: "sep" };
   // Kept after the menu closed so the fade-out can still draw it.
@@ -279,7 +280,7 @@
   {:else}
     <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
     <div class="bd" onpointerdown={close} oncontextmenu={(e) => { e.preventDefault(); close(); }} onwheel={close} transition:fade|global={{ duration: 110 }} onoutrostart={(e) => ((e.currentTarget as HTMLElement).style.pointerEvents = "none")}>
-      <div class="menu" role="menu" tabindex="-1" in:fly|global={{ y: 6, duration: 140, easing: cubicOut }} out:fly|global={{ y: 6, duration: 110, easing: cubicOut }}
+      <div class="menu" role="menu" tabindex="-1" use:smoothSize={{ axis: "y" }} in:fly|global={{ y: 6, duration: 140, easing: cubicOut }} out:fly|global={{ y: 6, duration: 110, easing: cubicOut }}
         style:left="{left}px" style:bottom={up ? `${vh - m.y}px` : undefined} style:top={up ? undefined : `${m.y}px`}
         onpointerdown={(e) => e.stopPropagation()} oncontextmenu={(e) => { e.preventDefault(); e.stopPropagation(); }}>
         <div class="menu-in scroll" use:fadeEdges={{ top: 10, bottom: 10, minOverflow: 8 }} style:max-height="{Math.min(420, up ? m.y - 8 : vh - m.y - 8)}px">

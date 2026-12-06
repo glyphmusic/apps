@@ -1015,7 +1015,7 @@ export class WebAccountManager {
             const tr = canonicalTrack(trRaw);
             const playedAt = Number(it.value?.played_at) || 0;
             lib.recent.unshift({ kind: "song", track: tr, at: playedAt || it.updated_at * 1000 });
-            lib.recent = lib.recent.slice(0, 100);
+            lib.recent = lib.recent.slice(0, 1000);
             hashSource = { track: tr, played_at: playedAt || it.updated_at * 1000 };
           }
           libChanged = true;
@@ -1140,7 +1140,7 @@ export class WebAccountManager {
       });
     }
     for (const f of lib.followed) put(SYNC_KIND.FOLLOWED, norm(f), { name: f });
-    for (const r of lib.recent.slice(0, 100)) {
+    for (const r of lib.recent.slice(0, 1000)) {
       if (r.kind === "song") {
         const k = pickJournalKey(journal, SYNC_KIND.RECENT, `song:${trackSyncId(r.track)}`, trackKey(r.track));
         put(SYNC_KIND.RECENT, k, {
@@ -1576,14 +1576,35 @@ export class WebAccountManager {
       },
 
       profile_favicon: async (a) => {
-        const host = String(a.host ?? "").trim().toLowerCase();
-        if (!/^[a-z0-9.-]+\.[a-z]{2,}$/.test(host)) return null;
+        const host = String(a.host ?? "").trim().replace(/\.+$/, "").toLowerCase();
+        if (!/^[a-z0-9.-]+\.[a-z]{2,}$/.test(host) || host.includes("..")) return null;
         const hit = this.favicons.get(host);
         if (hit !== undefined) return hit;
-        const blob = await this.runAuthed((token) => server.favicon(host, token)).catch(() => null);
-        const url = blob ? URL.createObjectURL(blob) : null;
-        this.favicons.set(host, url);
-        return url;
+        const cached = await readCachedFavicon(host);
+        if (cached && cached.fresh) {
+          const url = URL.createObjectURL(cached.blob);
+          this.favicons.set(host, url);
+          return url;
+        }
+        try {
+          const blob = await this.runAuthed((token) => server.favicon(host, token));
+          if (blob) {
+            await writeCachedFavicon(host, blob);
+            const url = URL.createObjectURL(blob);
+            this.favicons.set(host, url);
+            return url;
+          }
+          if (cached) await deleteCachedFavicon(host);
+          this.favicons.set(host, null);
+          return null;
+        } catch (err) {
+          if (cached) {
+            const url = URL.createObjectURL(cached.blob);
+            this.favicons.set(host, url);
+            return url;
+          }
+          throw err;
+        }
       },
 
       profile_follow: async (a) => {
@@ -1760,4 +1781,44 @@ export class WebAccountManager {
       },
     };
   }
+}
+
+const FAVICON_CACHE_NAME = "glyph-favicons-v1";
+const FAVICON_TTL_MS = 7 * 24 * 3600 * 1000;
+const faviconCacheUrl = (host: string) => `https://glyph-favicons.invalid/${encodeURIComponent(host)}`;
+
+async function readCachedFavicon(host: string): Promise<{ blob: Blob; fresh: boolean } | null> {
+  if (typeof caches === "undefined") return null;
+  try {
+    const cache = await caches.open(FAVICON_CACHE_NAME);
+    const resp = await cache.match(faviconCacheUrl(host));
+    if (!resp) return null;
+    const blob = await resp.blob();
+    if (!blob.size) return null;
+    const at = Number(resp.headers.get("x-glyph-cached-at") ?? "0");
+    const fresh = Number.isFinite(at) && at > 0 && Date.now() - at < FAVICON_TTL_MS;
+    return { blob, fresh };
+  } catch {
+    return null;
+  }
+}
+
+async function writeCachedFavicon(host: string, blob: Blob): Promise<void> {
+  if (typeof caches === "undefined" || !blob.size) return;
+  try {
+    const cache = await caches.open(FAVICON_CACHE_NAME);
+    const headers = new Headers({
+      "content-type": blob.type || "image/webp",
+      "x-glyph-cached-at": String(Date.now()),
+    });
+    await cache.put(faviconCacheUrl(host), new Response(blob, { headers }));
+  } catch {}
+}
+
+async function deleteCachedFavicon(host: string): Promise<void> {
+  if (typeof caches === "undefined") return;
+  try {
+    const cache = await caches.open(FAVICON_CACHE_NAME);
+    await cache.delete(faviconCacheUrl(host));
+  } catch {}
 }

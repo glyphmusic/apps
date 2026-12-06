@@ -2,6 +2,7 @@
   // Inline error code accent + Help link per PLANS.md & DESIGN.md:
   // displays lowercase mono (`gx-play-012`); clicking copies the code,
   // and "Help" opens `https://docs.glyph.my/help/error-codes#gx-play-012`.
+  import { scale } from "svelte/transition";
   import Icon from "./Icon.svelte";
   import { t } from "../i18n.svelte";
   import { displayErrorCode, errorDocsUrl, normalizeErrorCode } from "../errors";
@@ -46,7 +47,7 @@
     title={copied ? t("error.code.copied") : t("error.code.copy")}
     aria-label={copied ? t("error.code.copied") : `${t("error.code.copy")}: ${lower}`}
   >
-    {#if copied}<Icon name="check" size={11} color="var(--ok)" />{/if}
+    {#if copied}<span class="gx-ck" transition:scale={{ duration: 140, start: 0.6 }}><Icon name="check" size={11} color="var(--ok)" /></span>{/if}
     <span>{lower}</span>
   </button>
   <button
@@ -71,6 +72,7 @@
     transition: background-color .12s, color .12s;
   }
   .gx-code:hover { background: rgba(255, 255, 255, .13); color: #fff; }
+  .gx-ck { display: inline-flex; align-items: center; }
   .gx-help {
     display: inline-flex; align-items: center;
     height: 22px; padding: 0 6px; border-radius: 6px;

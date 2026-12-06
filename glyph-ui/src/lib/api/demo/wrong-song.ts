@@ -2,6 +2,7 @@
 //   wrong_song_alternatives  { track, query? }
 //   wrong_song_preview       { track, preview_url? }
 //   wrong_song_preview_stop  {}
+//   wrong_song_preview_seek  { position }
 //   wrong_song_select        { original, chosen, wrong_provider?, wrong_id? }
 import type { DemoCtx, DemoHandler } from "../demo";
 import type {
@@ -14,7 +15,6 @@ import type {
 import { trackKey } from "../types";
 import { hash } from "../demo-data";
 
-const PREVIEW_MAX = 30;
 const THRESHOLD = 3;
 
 const pinned = new Map<string, Track>();
@@ -23,6 +23,7 @@ const votes = new Map<string, number>();
 let previewTimer = 0;
 let previewKey: string | null = null;
 let previewPos = 0;
+let previewDur = 0;
 
 function stopTimer(ctx?: DemoCtx) {
   if (previewTimer) {
@@ -31,11 +32,12 @@ function stopTimer(ctx?: DemoCtx) {
   }
   previewKey = null;
   previewPos = 0;
+  previewDur = 0;
   ctx?.emit("wrong_song_preview", {
     key: null,
     status: "stopped",
     position: 0,
-    duration: PREVIEW_MAX,
+    duration: 0,
     error: null,
   });
 }
@@ -167,16 +169,17 @@ export const handlers: Record<string, DemoHandler> = {
     }
     previewKey = k;
     previewPos = 0;
+    previewDur = (tr.duration_ms ?? 214_000) / 1000;
     ctx.emit("wrong_song_preview", {
       key: k,
       status: "playing",
       position: 0,
-      duration: PREVIEW_MAX,
+      duration: previewDur,
       error: null,
     });
     previewTimer = window.setInterval(() => {
       previewPos = +(previewPos + 0.15).toFixed(2);
-      if (previewPos >= PREVIEW_MAX) {
+      if (previewDur > 0 && previewPos >= previewDur) {
         stopTimer(ctx);
         return;
       }
@@ -184,7 +187,7 @@ export const handlers: Record<string, DemoHandler> = {
         key: previewKey,
         status: "playing",
         position: previewPos,
-        duration: PREVIEW_MAX,
+        duration: previewDur,
         error: null,
       });
     }, 150);
@@ -192,6 +195,20 @@ export const handlers: Record<string, DemoHandler> = {
 
   wrong_song_preview_stop: (ctx) => {
     stopTimer(ctx);
+  },
+
+  wrong_song_preview_seek: (ctx, a) => {
+    if (!previewKey) return;
+    const pos = Number(a.position ?? 0);
+    if (!Number.isFinite(pos)) return;
+    previewPos = previewDur > 0 ? Math.min(previewDur, Math.max(0, pos)) : Math.max(0, pos);
+    ctx.emit("wrong_song_preview", {
+      key: previewKey,
+      status: "playing",
+      position: previewPos,
+      duration: previewDur,
+      error: null,
+    });
   },
 
   wrong_song_select: async (ctx, a): Promise<WrongMatchReportResponse> => {

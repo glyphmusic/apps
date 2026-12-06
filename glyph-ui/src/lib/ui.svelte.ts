@@ -270,13 +270,70 @@ export function ink(el: HTMLElement) {
 }
 
 // ---- press / pop feedback (widgets::press, toggle pop) -------------------
-/** `use:press`: the element shrinks a little and springs back on click. */
+/** `use:press`: holds the pressed peak while the pointer is down inside the
+ *  element, and springs back on release or pointer leave. Quick clicks keep
+ *  the peak for a brief minimum duration so the motion always reads clearly. */
 export function press(el: HTMLElement, cls = "pressing") {
-  const run = () => { el.classList.remove(cls); void el.offsetWidth; el.classList.add(cls); };
-  const end = () => el.classList.remove(cls);
-  el.addEventListener("pointerdown", run);
-  el.addEventListener("animationend", end);
-  return { destroy() { el.removeEventListener("pointerdown", run); el.removeEventListener("animationend", end); } };
+  const MIN_PEAK_MS = 100;
+  let downAt = 0;
+  let timer = 0;
+  let active = false;
+
+  const clearTimer = () => {
+    if (timer) {
+      clearTimeout(timer);
+      timer = 0;
+    }
+  };
+  const detachWin = () => {
+    window.removeEventListener("pointerup", onUp);
+    window.removeEventListener("pointercancel", onLeave);
+  };
+  const releaseNow = () => {
+    clearTimer();
+    detachWin();
+    active = false;
+    el.classList.remove(cls);
+  };
+  const onLeave = () => {
+    if (active) releaseNow();
+  };
+  const onUp = () => {
+    if (!active) return;
+    detachWin();
+    active = false;
+    const remain = MIN_PEAK_MS - (performance.now() - downAt);
+    if (remain <= 0) {
+      el.classList.remove(cls);
+    } else {
+      clearTimer();
+      timer = window.setTimeout(() => {
+        timer = 0;
+        el.classList.remove(cls);
+      }, remain);
+    }
+  };
+  const onDown = (e: PointerEvent) => {
+    if (e.pointerType === "mouse" && e.button !== 0) return;
+    clearTimer();
+    downAt = performance.now();
+    active = true;
+    el.classList.add(cls);
+    window.addEventListener("pointerup", onUp);
+    window.addEventListener("pointercancel", onLeave);
+  };
+
+  el.addEventListener("pointerdown", onDown);
+  el.addEventListener("pointerleave", onLeave);
+  el.addEventListener("blur", onLeave);
+  return {
+    destroy() {
+      releaseNow();
+      el.removeEventListener("pointerdown", onDown);
+      el.removeEventListener("pointerleave", onLeave);
+      el.removeEventListener("blur", onLeave);
+    },
+  };
 }
 
 /** Press and hold (touch, pen) runs `fn` like a right-click, for buttons the

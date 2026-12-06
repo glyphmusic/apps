@@ -6,6 +6,7 @@
   // the status line (mono 11.5); then auto update, channel and the
   // introduction (opens onboarding); links (GitHub, X, Releases, Support) last.
   import { onMount } from "svelte";
+  import { slide } from "svelte/transition";
   import { app } from "../state.svelte";
   import { backend } from "../api/backend";
   import { restartApp } from "../restart.svelte";
@@ -175,7 +176,7 @@
           </Button>
         </Row>
         {#if showErrors}
-          <div class="re-box">
+          <div class="re-box" transition:slide={{ duration: 200 }}>
             {#if recentErrors.items.length === 0}
               <div class="re-empty">{t("about.recent_errors.empty")}</div>
             {:else}
@@ -204,7 +205,7 @@
             {/if}
           </div>
         {/if}
-        {#if manual}<div class="srow man">{manual}</div>{/if}
+        {#if manual}<div class="srow man" transition:slide={{ duration: 180 }}>{manual}</div>{/if}
       </Rows>
       {#if !web}<AdvHint />{/if}
       <!-- Links at the very bottom of the page. -->

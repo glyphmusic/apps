@@ -8,6 +8,8 @@
   import { app } from "../state.svelte";
   import { cornerPx } from "../corners";
   import { asciiCoverSrc } from "../ascii-cover.svelte";
+  import { themeColors } from "../theme";
+  import { accentHueSat, drawTileField } from "../brand/mix-cover";
   let { id, size = 36, open = false }: { id: string; size?: number; open?: boolean } = $props();
   const r = $derived(Math.min(12, Math.max(6, size * 0.06)));
   const lists = $derived(app.folderPlaylists(id).slice(0, 4));
@@ -15,7 +17,12 @@
   const gap = $derived(Math.max(2, Math.round(size * 0.04)));
   const cell = $derived(Math.floor((size - pad * 2 - gap) / 2));
   const cr = $derived(Math.min(8, Math.max(2, cell * 0.08)));
-  const isz = $derived(Math.min(72, Math.max(16, size * 0.3)));
+  const isz = $derived(Math.min(72, Math.max(16, Math.round(size * 0.28 + 7))));
+  const tone = $derived(accentHueSat(themeColors(app.config?.visuals.theme ?? "glyph").accent));
+  function paintFolder(cv: HTMLCanvasElement, k: { s: number; hue: number; sat: number; seed: string; isz: number }) {
+    drawTileField(cv, k.s, "folder", k.hue, k.sat, k.seed, k.isz);
+    return { update: (n: typeof k) => drawTileField(cv, n.s, "folder", n.hue, n.sat, n.seed, n.isz) };
+  }
 </script>
 
 <div class="fc" class:open style:width="{size}px" style:height="{size}px" style:border-radius={cornerPx(r)} style:--pad="{pad}px" style:--gap="{gap}px">
@@ -35,13 +42,16 @@
       {/each}
     </div>
   {:else}
-    <Icon name={open ? "folder-open" : "folder"} size={isz} color="rgba(255,255,255,.5)" />
+    <canvas class="bg" use:paintFolder={{ s: size, hue: tone.hue, sat: open ? tone.sat : 0, seed: id, isz }} aria-hidden="true"></canvas>
+    <span class="ic"><Icon name={open ? "folder-open" : "folder"} size={isz} color={open ? "var(--accent)" : "rgba(255,255,255,.6)"} /></span>
   {/if}
 </div>
 
 <style>
-  .fc { flex: none; display: grid; place-items: center; background: var(--card); transition: background-color .14s ease-out, transform .16s var(--ease); }
+  .fc { position: relative; overflow: hidden; flex: none; display: grid; place-items: center; background: var(--card); transition: background-color .14s ease-out, transform .16s var(--ease); }
   .fc.open { background: color-mix(in srgb, var(--accent) 22%, var(--card)); transform: scale(1.03); }
+  .fc .bg { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .fc .ic { position: relative; display: grid; place-items: center; }
   .grid { display: grid; grid-template-columns: auto auto; gap: var(--gap); padding: var(--pad); }
   .grid img { display: block; object-fit: cover; }
   .empty { display: grid; place-items: center; background: rgba(255, 255, 255, .04); }

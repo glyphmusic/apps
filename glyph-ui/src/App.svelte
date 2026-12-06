@@ -287,15 +287,36 @@
   // A look can put the sidebar on the right; the side panel then opens on the left.
   const flip = $derived(layout.sidebarRight);
 
+  let uiNoticeChecked = false;
   $effect(() => {
     if (!app.config) return;
-    applyTheme(app.config.visuals.theme, app.config.ui.text_scale);
+    applyTheme(app.config.visuals.theme, app.config.ui.text_scale, app.config.ui.font, app.config.ui.icon_style);
     // Performance mode: no decode effects, placeholder characters stand
     // still, no blur behind panels.
     const perf = !!app.config.visuals.performance_mode;
     fx.ascii = app.config.visuals.ascii_effects;
     fx.still = perf;
     document.documentElement.classList.toggle("perf", perf);
+  });
+
+  // One-time notice for returning users when the refreshed font & filled icons roll out.
+  $effect(() => {
+    if (uiNoticeChecked || !app.ready || !app.config || mini || share) return;
+    uiNoticeChecked = true;
+    let seen = !!app.config.ui.ui_style_notice_seen;
+    try { if (!seen && localStorage.getItem("glyph.ui_style_notice.v1")) seen = true; } catch {}
+    if (seen) return;
+    const returning =
+      app.library.liked.length > 0 ||
+      app.library.playlists.length > 0 ||
+      app.library.recent.length > 0 ||
+      app.library.saved_albums.length > 0;
+    try { localStorage.setItem("glyph.ui_style_notice.v1", "1"); } catch {}
+    void app.setConfig((c) => { c.ui.ui_style_notice_seen = true; });
+    if (!returning) return;
+    setTimeout(() => {
+      if (!app.onboarding && !app.settingsOpen) app.uiRefreshOpen = true;
+    }, 650);
   });
 
   // Song + lyrics in Now Playing carries its own transport: no bar there.
@@ -419,7 +440,7 @@
         {#if rightOpen}
           <div class="sash" class:on={resizing === "right"} role="separator" aria-orientation="vertical" aria-label="Resize right sidebar"
             onpointerdown={(e) => startResize(e, "right")} ondblclick={() => app.setRightSidebarW(320, true)}></div>
-          <aside class="right" style:width="{rightW}px" data-part="side-panel" in:fly={{ x: flip ? -24 : 24, duration: 160, opacity: 0, easing: cubicOut }}><RightPanel /></aside>
+          <aside class="right" style:width="{rightW}px" data-part="side-panel" transition:fly={{ x: flip ? -24 : 24, duration: 160, opacity: 0, easing: cubicOut }}><RightPanel /></aside>
         {/if}
       </div>
       {#if showBar}

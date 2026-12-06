@@ -11,6 +11,7 @@
   import Icon from "../components/Icon.svelte";
   import Button from "../components/Button.svelte";
   import ModalLayer from "./ModalLayer.svelte";
+  import { smoothSize } from "../motion";
   import { easeOut } from "../pages/onboarding/anim.svelte";
   import WrongSongStage from "../pages/guide/WrongSongStage.svelte";
   import LyricsSyncStage from "../pages/guide/LyricsSyncStage.svelte";
@@ -191,6 +192,7 @@
   <ModalLayer dim={0.45} blur={16} {vis} z={86} onbackdrop={() => dismiss()}>
     <div
       class="card"
+      use:smoothSize={{ axis: "y" }}
       style:width="{cardW}px"
       style:padding="{pad}px"
       style:opacity={vis}

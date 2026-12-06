@@ -51,7 +51,7 @@
 </div>
 
 <style>
-  .mrow { display: flex; align-items: center; gap: 14px; padding: 6px 10px; border-radius: 8px; cursor: pointer; transition: background-color .24s ease-out; }
+  .mrow { display: flex; align-items: center; gap: 14px; padding: 6px 10px 6px 6px; border-radius: 8px; cursor: pointer; transition: background-color .24s ease-out; }
   .mrow:hover:not(:has(.pl:hover, .pl:active)) { background: var(--card); transition-duration: .12s; }
   .mrow:active:not(:has(.pl:active)) { background: rgba(255, 255, 255, .08); transition-duration: .08s; }
   :global(html.compact) .mrow { padding: 6px 4px; }

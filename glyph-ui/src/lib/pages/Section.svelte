@@ -16,6 +16,9 @@
   // top gradient wash, mosaic artwork, compact 3-line header (kind / title /
   // single metadata line), unified action bar, sticky scroll bar, and SongRow table.
   import { tick } from "svelte";
+  import { fade, fly, slide } from "svelte/transition";
+  import { cubicOut } from "svelte/easing";
+  import ArtistHoverLink from "../components/ArtistHoverLink.svelte";
   import Button from "../components/Button.svelte";
   import Icon from "../components/Icon.svelte";
   import MixCover from "../brand/MixCover.svelte";
@@ -45,7 +48,8 @@
   import { fuzzyMatchText } from "../fuzzy";
   import { fx, ink, pageChrome } from "../ui.svelte";
   import { t, tf } from "../i18n.svelte";
-  import { trackKey } from "../api/types";
+  import { primaryArtist, trackKey } from "../api/types";
+  import { parseSectionSubtitle } from "./section-subtitle";
 
   const PITCH = 56;
   const PIN_H = 56;
@@ -175,15 +179,11 @@
 
   // Compact 3-line header: kind ("Made for you" / tag) -> big title -> single metadata line.
   const kindLine = $derived(section.by || section.tags?.[0] || t("list.kind.playlist"));
-  const cleanSub = $derived.by(() => {
-    const raw = (section.subtitle ?? "").trim();
-    if (!raw) return "";
-    const parts = raw.split(/\s*·\s*/).filter(Boolean);
-    if (parts.length > 1 && section.title.toLowerCase().includes(parts[0].toLowerCase())) {
-      return parts.slice(1).join(" · ");
-    }
-    return raw;
-  });
+  const subSegments = $derived(parseSectionSubtitle(section.subtitle, section.title, tracks));
+  function trackForArtist(artistName: string) {
+    const k = artistName.trim().toLowerCase();
+    return tracks.find((tr) => primaryArtist(tr.artist).trim().toLowerCase() === k) ?? null;
+  }
 
   // Inline fuzzy filter inside the section
   let searchOpen = $state(false);
@@ -247,14 +247,12 @@
   $effect(() => { void [tracks.length, q, svW]; tick().then(syncScroll); });
   $effect(() => { pageChrome.stickyTop = stuck; });
 
-  const playingRowIndex = $derived.by(() => {
-    const ck = app.currentKey;
-    return ck ? filteredTracks.findIndex((e) => trackKey(e.track) === ck) : -1;
-  });
-  const playingUnfilteredIndex = $derived.by(() => {
-    const ck = app.currentKey;
-    return ck ? tracks.findIndex((tr) => trackKey(tr) === ck) : -1;
-  });
+  const playingRowIndex = $derived.by(() => (
+    app.player.current ? filteredTracks.findIndex((e) => app.isCurrent(e.track)) : -1
+  ));
+  const playingUnfilteredIndex = $derived.by(() => (
+    app.player.current ? tracks.findIndex((tr) => app.isCurrent(tr)) : -1
+  ));
   const hasPlayingInList = $derived(playingRowIndex >= 0 || playingUnfilteredIndex >= 0);
 
   async function scrollToPlaying() {
@@ -323,21 +321,21 @@
 
 <div class="sv" class:narrow bind:clientWidth={svW}>
   {#if stuck}
-    <div class="pin-anchor">
+    <div class="pin-anchor" out:fly={{ y: -6, duration: 140, easing: cubicOut }}>
       <div class="pin-bar" style:background={pinBg}>
         <div class="pin-top">
           {#if has}<RoundPlay size={36} playing={here && app.playing} loading={here && app.loading} onclick={playAll} />{/if}
           <span class="pin-title trunc">{section.title}</span>
           <span class="flex1"></span>
           {#if q}
-            <button class="pin-chip" onclick={() => clearSearch(true)}>
+            <button class="pin-chip" transition:fade={{ duration: 140 }} onclick={() => clearSearch(true)}>
               <span class="trunc">{filterQ}</span>
               <Icon name="x" size={12} />
             </button>
           {/if}
         </div>
         {#if stuckCols}
-          <div class="pin-cols">{@render colHead(true)}</div>
+          <div class="pin-cols" transition:slide={{ duration: 140 }}>{@render colHead(true)}</div>
         {/if}
       </div>
     </div>
@@ -372,8 +370,15 @@
         <span class="kind" use:ink>{kindLine}</span>
         <h1 class="title" style:font-size={heroTitleSize} use:ink>{section.title}</h1>
         <div class="sub">
-          {#if cleanSub}
-            <span class="sub-tx">{cleanSub}</span>
+          {#if subSegments.length}
+            {#each subSegments as seg, i}
+              {#if i > 0}<span class="sep">·</span>{/if}
+              {#if seg.kind === "artists"}
+                <span class="sub-tx">{#each seg.names as artist, j (artist)}{#if j > 0}, {/if}<ArtistHoverLink name={artist} track={trackForArtist(artist)} />{/each}</span>
+              {:else}
+                <span class="sub-tx">{seg.value}</span>
+              {/if}
+            {/each}
             {#if has}<span class="sep">·</span>{/if}
           {/if}
           {#if has}

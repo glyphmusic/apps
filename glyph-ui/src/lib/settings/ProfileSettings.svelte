@@ -5,6 +5,8 @@
   // shown on the profile: a draggable list, row h 56 with grip, cover 40,
   // name, song count and a switch).
   import { onMount } from "svelte";
+  import { fade } from "svelte/transition";
+  import { drop } from "../motion";
   import { app } from "../state.svelte";
   import { backend } from "../api/backend";
   import { t, tf } from "../i18n.svelte";
@@ -25,7 +27,7 @@
   import type { ProfileSettingsData } from "./types";
   import type { Playlist, ProfileSection } from "../api/types";
   import { normalizeProfileSections } from "../api/types";
-  import { LINK_KINDS, PROFILE_COLORS, colorNum, linkIcon, linkLabel } from "../pages/profile/links";
+  import { LINK_KINDS, PROFILE_COLORS, colorNum, imageAccentColor, linkIcon, linkLabel } from "../pages/profile/links";
   import LinkIcon from "../pages/profile/LinkIcon.svelte";
   import { crop } from "../pages/profile/crop.svelte";
 
@@ -65,6 +67,25 @@
   let linkEdit = $state<{ kind: string; value: string; plate?: boolean } | null>(null);
   let linkPick = $state(false);
   let colorOpen = $state(false);
+  let bannerColor = $state<string | null>(null);
+  let avatarColor = $state<string | null>(null);
+  $effect(() => {
+    const url = s?.banner_url ?? null;
+    if (!url) { bannerColor = null; return; }
+    let alive = true;
+    void imageAccentColor(url).then((hex) => { if (alive) bannerColor = hex; });
+    return () => { alive = false; };
+  });
+  $effect(() => {
+    const url = s?.avatar_url ?? null;
+    if (!url) { avatarColor = null; return; }
+    let alive = true;
+    void imageAccentColor(url).then((hex) => { if (alive) avatarColor = hex; });
+    return () => { alive = false; };
+  });
+  const autoAccent = $derived(colorNum(bannerColor) ?? colorNum(avatarColor) ?? accent);
+  const effectiveAccent = $derived(colorNum(s?.color) ?? autoAccent);
+  const pickedColor = $derived(s?.color?.toLowerCase() ?? null);
   const freeKinds = $derived(LINK_KINDS.filter((k) => !(s?.links ?? []).some((l) => l.kind === k.kind)));
   async function saveLinks(links: { kind: string; value: string }[]) {
     if (!s) return;
@@ -210,7 +231,7 @@
         {#if s.banner_url}
           <img class="mini-ban" src={s.banner_url} alt="" draggable="false" />
         {:else}
-          <div class="mini-grad" style:background="linear-gradient(0deg, hsla(300, 40%, 16%, 0), {accentTile(0.22, 0.45, colorNum(s.color) ?? accent)})"></div>
+          <div class="mini-grad" style:background="linear-gradient(0deg, hsla(300, 40%, 16%, 0), {accentTile(0.22, 0.45, effectiveAccent)})"></div>
         {/if}
         <button
           class="hero-hit"
@@ -242,6 +263,7 @@
           {#if s.banner}
             <button
               class="act-ic"
+              transition:fade={{ duration: 140 }}
               onclick={() => image(true, true)}
               disabled={busy}
               use:tip={t("profile.image.remove")}
@@ -252,13 +274,24 @@
           {/if}
         </div>
         {#if colorOpen}
-          <div class="swatches">
-            <button class="sw" style:background={accentTile(0.5, 0.7, accent)} onclick={() => setColor(null)} use:tip={t("profile.color.auto")} aria-label={t("profile.color.auto")}>
-              {#if !s.color}<Icon name="check" size={12} color="#fff" />{/if}
+          <div class="swatches" in:drop={{ duration: 180 }} out:drop={{ duration: 130 }}>
+            <button class="sw" style:background={accentTile(0.5, 0.7, autoAccent)} onclick={() => setColor(null)} use:tip={t("profile.color.auto")} aria-label={t("profile.color.auto")}>
+              {#if !s.color}<Icon name="check" size={12} color="#fff" />{:else}<Icon name="sparkles" size={11} color="rgba(255,255,255,.88)" />{/if}
             </button>
+            {#if bannerColor}
+              <button class="sw" style:background={accentTile(0.5, 0.7, colorNum(bannerColor) ?? accent)} onclick={() => setColor(bannerColor)} use:tip={t("profile.color.from_banner")} aria-label={t("profile.color.from_banner")}>
+                {#if pickedColor === bannerColor.toLowerCase()}<Icon name="check" size={12} color="#fff" />{:else}<Icon name="image" size={11} color="rgba(255,255,255,.9)" />{/if}
+              </button>
+            {/if}
+            {#if avatarColor}
+              <button class="sw" style:background={accentTile(0.5, 0.7, colorNum(avatarColor) ?? accent)} onclick={() => setColor(avatarColor)} use:tip={t("profile.color.from_avatar")} aria-label={t("profile.color.from_avatar")}>
+                {#if pickedColor === avatarColor.toLowerCase()}<Icon name="check" size={12} color="#fff" />{:else}<Icon name="user-round" size={11} color="rgba(255,255,255,.9)" />{/if}
+              </button>
+            {/if}
+            {#if bannerColor || avatarColor}<span class="sw-sep" aria-hidden="true"></span>{/if}
             {#each PROFILE_COLORS as c (c)}
               <button class="sw" style:background={accentTile(0.5, 0.7, colorNum(c) ?? accent)} onclick={() => setColor(c)} aria-label={c}>
-                {#if s.color === c}<Icon name="check" size={12} color="#fff" />{/if}
+                {#if pickedColor === c.toLowerCase()}<Icon name="check" size={12} color="#fff" />{/if}
               </button>
             {/each}
           </div>
@@ -495,7 +528,8 @@
 
   .priv-box { padding-top: 6px; }
   /* Colour picker: a solid strip under the hero buttons. */
-  .swatches { position: absolute; z-index: 3; top: 46px; right: 10px; display: flex; gap: 6px; padding: 7px; border-radius: 10px; background: #161616; }
+  .swatches { position: absolute; z-index: 3; top: 46px; right: 10px; max-width: calc(100% - 20px); display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 6px; padding: 7px; border-radius: 10px; background: #161616; }
+  .sw-sep { width: 1px; height: 14px; background: rgba(255, 255, 255, .14); margin: 0 1px; }
   .act-ic.on { background: rgba(48, 48, 48, .95); }
   .mini-links { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 0 16px 14px; min-height: 30px; }
   .lchip { height: 30px; max-width: 220px; display: inline-flex; align-items: center; border-radius: 8px; background: rgba(255, 255, 255, .07); color: rgba(255, 255, 255, .85); font-size: var(--sm); transition: background-color .12s ease-out; }

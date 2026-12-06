@@ -94,13 +94,20 @@ function updateFavicon(accent: number) {
   });
 }
 
-/** Sets the CSS tokens of theme `id`, the favicon, theme-color meta, and the text size factor. */
-export function applyTheme(id: string, textScale = 1) {
+import { setIconStyle } from "./icon-overrides.svelte";
+
+/** Sets the CSS tokens of theme `id`, the favicon, theme-color meta, font, icon style, and the text size factor. */
+export function applyTheme(id: string, textScale = 1, font?: string, iconStyle?: string) {
   const c = themeColors(id), s = document.documentElement.style;
   const baseHex = css(c.base);
   s.setProperty("--accent", css(c.accent));
   s.setProperty("--bg", baseHex);
   s.setProperty("--k", String(Math.min(1.3, Math.max(0.9, textScale || 1))));
+  const f = font === "onest" || font === "inter" ? font : "figtree";
+  document.documentElement.dataset.font = f;
+  const st = iconStyle === "outline" ? "outline" : "filled";
+  document.documentElement.classList.toggle("icons-outline", st === "outline");
+  setIconStyle(st);
   const r = (c.accent >> 16) & 255, g = (c.accent >> 8) & 255, b = c.accent & 255;
   s.setProperty("--accent-rgb", `${r}, ${g}, ${b}`);
   const meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');

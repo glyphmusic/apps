@@ -3,6 +3,8 @@
   // ListView's liked view (accent wash, compact 3-line header, unified
   // play/shuffle/filter/sort action bar, and full-width song table).
   import { tick } from "svelte";
+  import ArtistAvatar from "../../components/ArtistAvatar.svelte";
+  import ArtistHoverLink from "../../components/ArtistHoverLink.svelte";
   import SongRow from "../../components/SongRow.svelte";
   import EmptyState from "../../components/EmptyState.svelte";
   import Button from "../../components/Button.svelte";
@@ -12,6 +14,8 @@
   import SearchToggle from "../../components/SearchToggle.svelte";
   import RoundPlay from "./RoundPlay.svelte";
   import { app } from "../../state.svelte";
+  import { backend } from "../../api/backend";
+  import { paletteFromImage, type Rgb } from "../../glow";
   import {
     clearPlaylistScroll,
     playlistScroll,
@@ -36,11 +40,40 @@
 
   let lbaW = $state(900);
   const narrow = $derived(lbaW < 540);
+  const coverSize = $derived(lbaW >= 740 ? 180 : 144);
   const heroTitleSize = $derived(
     narrow ? "calc(24px * var(--k))"
     : lbaW < 740 ? "calc(clamp(24px, 3.6vw, 32px) * var(--k))"
     : "calc(clamp(28px, 3.4vw, 42px) * var(--k))",
   );
+
+  // Artist photo tint for the hero background, falling back to the first liked track's cover.
+  let fetchedTint = $state<{ key: string; rgb: Rgb } | null>(null);
+  const artistPhotoUrl = $derived(app.artistPhoto(artist));
+  const tintKey = $derived(artistPhotoUrl ? `url:${artistPhotoUrl}` : (tracks[0] ? trackKey(tracks[0]) : ""));
+  const tint = $derived<Rgb | null>(tintKey && fetchedTint?.key === tintKey ? fetchedTint.rgb : null);
+  $effect(() => {
+    const key = tintKey;
+    if (!key) return;
+    let alive = true;
+    const applyFromUrl = async (url: string | null) => {
+      if (!alive || !url) return;
+      const pal = await paletteFromImage(url);
+      if (!alive || !pal) return;
+      const c = pal[1] ?? pal[0];
+      const maxC = Math.max(c[0], c[1], c[2], 0.01);
+      const cap = maxC > 0.72 ? 0.72 / maxC : 1;
+      fetchedTint = { key, rgb: [c[0] * cap, c[1] * cap, c[2] * cap] };
+    };
+    if (artistPhotoUrl) void applyFromUrl(artistPhotoUrl);
+    else if (tracks[0]) backend().cover(tracks[0]).then(applyFromUrl);
+    return () => { alive = false; };
+  });
+  const heroTintWash = $derived.by(() => {
+    if (!tint) return "";
+    const [r, g, b] = tint.map((v) => Math.round(v * 255));
+    return `linear-gradient(180deg, rgba(${r}, ${g}, ${b}, .34) 0%, rgba(${r}, ${g}, ${b}, .12) 58%, rgba(${r}, ${g}, ${b}, 0) 100%)`;
+  });
 
   let searchOpen = $state(false);
   let filterQ = $state("");
@@ -84,14 +117,12 @@
     else setListSort(l, "custom", "asc");
   }
   let rowsEl: HTMLDivElement | undefined = $state();
-  const playingRowIndex = $derived.by(() => {
-    const ck = app.currentKey;
-    return ck ? filtered.findIndex((e) => trackKey(e.track) === ck) : -1;
-  });
-  const playingUnfilteredIndex = $derived.by(() => {
-    const ck = app.currentKey;
-    return ck ? tracks.findIndex((tr) => trackKey(tr) === ck) : -1;
-  });
+  const playingRowIndex = $derived.by(() => (
+    app.player.current ? filtered.findIndex((e) => app.isCurrent(e.track)) : -1
+  ));
+  const playingUnfilteredIndex = $derived.by(() => (
+    app.player.current ? tracks.findIndex((tr) => app.isCurrent(tr)) : -1
+  ));
   const hasPlayingInList = $derived(playingRowIndex >= 0 || playingUnfilteredIndex >= 0);
 
   async function scrollToPlaying() {
@@ -161,14 +192,35 @@
 
 <div class="lba" class:narrow bind:clientWidth={lbaW}>
   <header class="hero">
-    {#if app.config.ui.list_glow !== false}<div class="hero-bg" data-part="list-glow" aria-hidden="true"></div>{/if}
-    <div class="info">
-      <span class="kind" use:ink>{t("library.liked")}</span>
-      <h1 class="title" style:font-size={heroTitleSize}>
-        <button class="title-link" onclick={() => app.openArtistPage(artist)}>{artist}</button>
-      </h1>
-      <div class="sub">
-        <span class="meta" use:ink>{listMeta(tracks.length, total, t("search.kind.song"), tf("common.n_songs", { n: tracks.length }))}</span>
+    {#if app.config.ui.list_glow !== false}
+      <div class="hero-bg hero-base" class:off={!!tint} data-part="list-glow" aria-hidden="true"></div>
+      <div class="hero-bg hero-tint" class:on={!!tint} data-part="list-glow" style:background={heroTintWash || undefined} aria-hidden="true"></div>
+    {/if}
+    <div class="hero-main" class:narrow>
+      <button
+        type="button"
+        class="art"
+        style:width="{coverSize}px"
+        style:height="{coverSize}px"
+        onclick={() => app.openArtistPage(artist)}
+        aria-label={artist}
+      >
+        <ArtistAvatar name={artist} size={coverSize} track={tracks[0] ?? null} />
+        <span class="art-badge" aria-hidden="true">
+          <Icon name="heart-fill" size={narrow ? 14 : 16} color="#0a0a0a" />
+        </span>
+      </button>
+      <div class="info">
+        <span class="kind" use:ink>
+          <Icon name="heart-fill" size={12} color="var(--accent)" />
+          <span>{t("library.liked")}</span>
+        </span>
+        <h1 class="title" style:font-size={heroTitleSize}>
+          <ArtistHoverLink name={artist} track={tracks[0] ?? null} delay={180} />
+        </h1>
+        <div class="sub">
+          <span class="meta" use:ink>{listMeta(tracks.length, total, t("search.kind.song"), tf("common.n_songs", { n: tracks.length }))}</span>
+        </div>
       </div>
     </div>
 
@@ -230,13 +282,22 @@
 <style>
   .lba { display: flex; flex-direction: column; min-width: 0; padding-bottom: 20px; }
 
-  .hero { position: relative; isolation: isolate; margin: -12px calc(-1 * var(--page-x)) 0; padding: 20px var(--page-x) 14px; border-radius: 14px 14px 0 0; display: flex; flex-direction: column; gap: 18px; }
-  .hero-bg { position: absolute; inset: 0; border-radius: inherit; pointer-events: none; z-index: 0; background: linear-gradient(180deg, rgba(var(--accent-rgb), .24) 0%, rgba(var(--accent-rgb), .08) 58%, rgba(var(--accent-rgb), 0) 100%); }
-  .info { position: relative; z-index: 1; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
-  .kind { font-size: var(--sm); font-weight: 500; line-height: 18px; color: var(--dim); }
+  .hero { position: relative; isolation: isolate; margin: -12px calc(-1 * var(--page-x)) 0; padding: 20px var(--page-x) 16px; border-radius: 14px 14px 0 0; display: flex; flex-direction: column; gap: 18px; }
+  .hero-bg { position: absolute; inset: 0; border-radius: inherit; pointer-events: none; z-index: 0; transition: opacity .42s ease-out; }
+  .hero-base { background: linear-gradient(180deg, rgba(var(--accent-rgb), .24) 0%, rgba(var(--accent-rgb), .08) 58%, rgba(var(--accent-rgb), 0) 100%); }
+  .hero-base.off { opacity: 0; }
+  .hero-tint { opacity: 0; }
+  .hero-tint.on { opacity: 1; }
+  .hero-main { position: relative; z-index: 1; display: flex; align-items: flex-end; gap: 22px; min-width: 0; }
+  .hero-main.narrow { flex-direction: column; align-items: flex-start; gap: 14px; }
+  .art { position: relative; flex: none; display: block; border-radius: 50%; transition: transform .14s var(--ease); }
+  .art:hover { transform: scale(1.02); }
+  .art:active { transform: scale(.98); }
+  .art-badge { position: absolute; right: 4px; bottom: 4px; width: 34px; height: 34px; border-radius: 50%; background: var(--accent); border: 3px solid var(--bg); display: grid; place-items: center; }
+  .hero-main.narrow .art-badge { width: 30px; height: 30px; right: 2px; bottom: 2px; }
+  .info { flex: 1; display: flex; flex-direction: column; gap: 6px; min-width: 0; padding-bottom: 2px; }
+  .kind { display: inline-flex; align-items: center; gap: 6px; font-size: var(--sm); font-weight: 500; line-height: 18px; color: var(--dim); }
   .title { margin: 0; font-weight: 700; line-height: 1.12; letter-spacing: -.02em; color: var(--text); }
-  .title-link { text-align: left; font: inherit; color: inherit; letter-spacing: inherit; line-height: inherit; }
-  .title-link:hover { text-decoration: underline; }
   .sub { display: flex; align-items: center; gap: 8px; min-height: 20px; font-size: var(--sm); color: var(--faint); }
   .meta { font-size: var(--sm); color: var(--faint); }
 

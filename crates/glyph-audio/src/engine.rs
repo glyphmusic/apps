@@ -22,6 +22,8 @@ const TICK_PAUSED: Duration = Duration::from_millis(500);
 const IDLE_DEVICE_RELEASE: Duration = Duration::from_secs(15);
 /// Pause / resume fade of native playback (no hard cut).
 const PAUSE_FADE: Duration = Duration::from_millis(220);
+/// Quick fade-out when the user switches directly to another track.
+const SWITCH_FADE: Duration = Duration::from_millis(80);
 const NEAR_END: Duration = Duration::from_secs(10);
 /// A-B loop jump: the fade is the crossfade length, but at most this long
 /// (and a quarter of the loop); without crossfade just a click-free dip.
@@ -172,6 +174,26 @@ impl Drop for Slot {
     }
 }
 
+struct CancelOnDrop(Option<Arc<native::DecodeCtl>>);
+
+impl CancelOnDrop {
+    fn new(ctl: Arc<native::DecodeCtl>) -> Self {
+        Self(Some(ctl))
+    }
+
+    fn disarm(&mut self) {
+        self.0 = None;
+    }
+}
+
+impl Drop for CancelOnDrop {
+    fn drop(&mut self) {
+        if let Some(ctl) = self.0.take() {
+            ctl.request_stop();
+        }
+    }
+}
+
 struct Pending {
     id: u64,
     track: Track,
@@ -179,6 +201,7 @@ struct Pending {
     /// Where it plays from: its loudness is measured from there too.
     url: String,
     mime: Option<String>,
+    ctl: CancelOnDrop,
 }
 
 pub(crate) struct Engine {
@@ -227,8 +250,8 @@ pub(crate) struct Engine {
     embed_gain: f32,
     /// Native volume factor of the pause / resume fade (1 = none).
     pause_gain: f32,
-    /// Running pause fade: (start, gain at start, fading in).
-    pause_fade: Option<(Instant, f32, bool)>,
+    /// Running pause fade: (start, gain at start, fading in, duration, stop_after).
+    pause_fade: Option<(Instant, f32, bool, Duration, bool)>,
     /// A-B loop of the current song, its volume factor (fading out before
     /// the end point and in after the jump) and when it last jumped.
     ab_loop: Option<(Duration, Duration)>,
@@ -406,6 +429,7 @@ impl Engine {
             Cmd::DropNext => self.drop_next(),
             Cmd::Play => self.play(),
             Cmd::Pause => self.pause(),
+            Cmd::PrepareSwitch => self.prepare_switch(),
             Cmd::Toggle => {
                 if self.want_play && self.is_active() {
                     self.pause()
@@ -510,10 +534,10 @@ impl Engine {
         }
         let id = self.alloc_id();
         self.set_track_state(&track, BackendKind::Native, is_preview, None);
-        self.pending_cur = Some(Pending { id, track, is_preview, url: url.clone(), mime: mime.clone() });
+        let ctl = native::spawn_decoder(id, url.clone(), mime.clone(), self.tx.clone());
+        self.pending_cur = Some(Pending { id, track, is_preview, url, mime, ctl: CancelOnDrop::new(ctl) });
         self.want_loudness();
         self.set_status(Status::Loading);
-        native::spawn_decoder(id, url, mime, self.tx.clone());
     }
 
     fn find_device(name: &str) -> Option<rodio::cpal::Device> {
@@ -793,7 +817,8 @@ impl Engine {
     fn on_opened(&mut self, id: u64, opened: Opened) {
         tracing::debug!(track_id = id, "decoder ready for audio output");
         if self.pending_cur.as_ref().is_some_and(|p| p.id == id) {
-            let p = self.pending_cur.take().unwrap();
+            let mut p = self.pending_cur.take().unwrap();
+            p.ctl.disarm();
             // Measured once the decoder runs (not competing for the first bytes).
             crate::loudness::analyze(loud_key(&p.track), p.url.clone(), p.mime.clone());
             if self.new_player().is_none() {
@@ -823,7 +848,8 @@ impl Engine {
             self.cur = Some(slot);
             tracing::debug!(track_id = id, "track queued on audio output");
         } else if self.pending_next.as_ref().is_some_and(|p| p.id == id) {
-            let p = self.pending_next.take().unwrap();
+            let mut p = self.pending_next.take().unwrap();
+            p.ctl.disarm();
             if self.cur.is_none() || self.player.is_none() {
                 opened.ctl.request_stop();
                 return;
@@ -933,9 +959,9 @@ impl Engine {
         }
         let id = self.alloc_id();
         self.next_load = Some((track.clone(), next_source));
-        self.pending_next = Some(Pending { id, track, is_preview, url: url.clone(), mime: mime.clone() });
+        let ctl = native::spawn_decoder(id, url.clone(), mime.clone(), self.tx.clone());
+        self.pending_next = Some(Pending { id, track, is_preview, url, mime, ctl: CancelOnDrop::new(ctl) });
         self.want_loudness();
-        native::spawn_decoder(id, url, mime, self.tx.clone());
     }
 
     /// The queue changed after the next song was preloaded: drop it, so the
@@ -1009,7 +1035,7 @@ impl Engine {
                     self.set_status(Status::Loading);
                 }
                 if self.pause_gain < 1.0 || self.pause_fade.is_some() {
-                    self.pause_fade = Some((Instant::now(), self.pause_gain, true));
+                    self.pause_fade = Some((Instant::now(), self.pause_gain, true, PAUSE_FADE, false));
                     self.apply_native_volume();
                 }
                 if let Some(p) = &self.player {
@@ -1030,7 +1056,7 @@ impl Engine {
     fn pause(&mut self) {
         let was_playing = self.want_play;
         self.want_play = false;
-        if !was_playing && self.pause_fade.is_some_and(|(_, _, fade_in)| !fade_in) {
+        if !was_playing && self.pause_fade.is_some_and(|(_, _, fade_in, _, _)| !fade_in) {
             self.set_status(Status::Paused);
             return;
         }
@@ -1039,7 +1065,7 @@ impl Engine {
             && self.cur.as_ref().is_some_and(|c| c.shared.started.load(Ordering::Relaxed));
         if audible {
             // Fade out first; `step_pause_fade` pauses the output when silent.
-            self.pause_fade = Some((Instant::now(), self.pause_gain, false));
+            self.pause_fade = Some((Instant::now(), self.pause_gain, false, PAUSE_FADE, false));
             self.set_status(Status::Paused);
             return;
         }
@@ -1066,6 +1092,30 @@ impl Engine {
             }
             None => {}
         }
+    }
+
+    /// Cuts or quickly fades out the outgoing track when switching songs,
+    /// cancelling any in-flight open/preload immediately.
+    fn prepare_switch(&mut self) {
+        self.want_play = false;
+        self.ab_loop = None;
+        self.pending_seek = None;
+        self.paused_resume_pos = None;
+        self.paused_since = None;
+        self.promoted = None;
+        self.pending_cur = None;
+        self.drop_next();
+        let audible = self.backend() == Some(BackendKind::Native)
+            && self.cur.as_ref().is_some_and(|c| c.shared.started.load(Ordering::Relaxed));
+        if audible {
+            self.pause_fade = Some((Instant::now(), self.pause_gain, false, SWITCH_FADE, true));
+            self.set_status(Status::Paused);
+            return;
+        }
+        self.pause_fade = None;
+        self.pause_gain = 1.0;
+        self.stop_all();
+        self.set_status(Status::Paused);
     }
 
     fn seek(&mut self, pos: Duration) {
@@ -1124,11 +1174,11 @@ impl Engine {
         }
     }
 
-    /// Advances the pause / resume fade; pauses the output at the end of a
+    /// Advances the pause / resume fade; pauses or stops the output at the end of a
     /// fade-out.
     fn step_pause_fade(&mut self) {
-        let Some((at, from, fade_in)) = self.pause_fade else { return };
-        let k = (at.elapsed().as_secs_f32() / PAUSE_FADE.as_secs_f32()).min(1.0);
+        let Some((at, from, fade_in, dur, stop_after)) = self.pause_fade else { return };
+        let k = (at.elapsed().as_secs_f32() / dur.as_secs_f32().max(0.001)).min(1.0);
         let to = if fade_in { 1.0 } else { 0.0 };
         // Smoothstep: no click at either end.
         let e = k * k * (3.0 - 2.0 * k);
@@ -1137,11 +1187,16 @@ impl Engine {
         if k >= 1.0 {
             self.pause_fade = None;
             if !fade_in && !self.want_play {
-                if let Some(p) = &self.player {
-                    p.pause();
-                }
-                if let Some((p, _, _)) = &self.fading {
-                    p.pause();
+                if stop_after {
+                    self.stop_native();
+                    self.pause_gain = 1.0;
+                } else {
+                    if let Some(p) = &self.player {
+                        p.pause();
+                    }
+                    if let Some((p, _, _)) = &self.fading {
+                        p.pause();
+                    }
                 }
             }
         }
@@ -1390,7 +1445,8 @@ impl Engine {
             let pos = Duration::from_secs_f64(cur.shared.pos_frames.load(Ordering::Relaxed) as f64 / cur.rate.max(1) as f64);
             let duration = cur.duration;
             let due = started && near_end_due(pos, duration, cur.near_end_sent, self.crossfade);
-            let fade_due = !self.crossfade.is_zero()
+            let fade_due = self.want_play
+                && !self.crossfade.is_zero()
                 && self.fading.is_none()
                 && self.next_player.is_some()
                 && started
@@ -1591,6 +1647,19 @@ impl Engine {
     }
 
     fn on_current_finished(&mut self) {
+        if !self.want_play {
+            // Track reached EOF while fading out or paused: stop cleanly without
+            // auto-advancing the queue or promoting a stale preloaded track.
+            self.finish_fade();
+            self.drop_next();
+            self.cur = None;
+            if let Some(p) = self.player.take() {
+                p.stop();
+            }
+            self.pause_fade = None;
+            self.set_status(Status::Paused);
+            return;
+        }
         // The stream broke midway and the buffered part has played: go on
         // from there instead of skipping the rest of the song.
         if let Some(cur) = &self.cur {
@@ -1741,6 +1810,7 @@ mod tests {
             permalink: None,
             external_ids: Default::default(),
             explicit: false, explicit_rating: None,
+            popularity: None,
         };
         engine.cur = Some(Slot {
             id: 1,
@@ -1755,7 +1825,8 @@ mod tests {
             near_end_sent: true,
             broken: None,
         });
-        engine.pending_next = Some(Pending { id: 42, track: mk_track("next1"), is_preview: false, url: String::new(), mime: None });
+        engine.want_play = true;
+        engine.pending_next = Some(Pending { id: 42, track: mk_track("next1"), is_preview: false, url: String::new(), mime: None, ctl: CancelOnDrop::new(Arc::new(native::DecodeCtl::default())) });
         engine.on_decode_error(42, "network reset".into());
         assert!(engine.pending_next.is_none());
         assert!(!engine.cur.as_ref().unwrap().near_end_sent);
@@ -1821,5 +1892,82 @@ mod tests {
         let (w, moved, stalled) = watch_output(w, 8, 0, false, at(9_000));
         assert!(!moved && !stalled);
         assert!(!watch_output(w, 8, 0, false, at(9_016)).2);
+    }
+
+    #[test]
+    fn prepare_switch_cancels_pending_and_ignores_finish_while_paused() {
+        let (events_tx, events_rx) = flume::unbounded();
+        let mut init = st();
+        init.backend = Some(BackendKind::Native);
+        let shared = Arc::new(Shared {
+            host: Arc::new(crate::embed::host::HostQueue::default()),
+            state: std::sync::Mutex::new(init),
+            spectrum: std::sync::Mutex::new([0.0; crate::SPECTRUM_BANDS]),
+            spectrum_demand_until: std::sync::atomic::AtomicU64::new(0),
+            events_tx,
+            events_rx: events_rx.clone(),
+        });
+        let (cmd_tx, cmd_rx) = flume::unbounded();
+        let mut engine = Engine::new(shared, cmd_rx, cmd_tx);
+        let mk_track = |id: &str| Track {
+            id: id.into(),
+            source: glyph_protocol::ProviderId::Deezer,
+            title: id.into(),
+            artist: "Artist".into(),
+            album: None,
+            duration_ms: Some(120_000),
+            cover_url: None,
+            isrc: None,
+            permalink: None,
+            external_ids: Default::default(),
+            explicit: false, explicit_rating: None,
+            popularity: None,
+        };
+        let pending_ctl = Arc::new(native::DecodeCtl::default());
+        let next_ctl = Arc::new(native::DecodeCtl::default());
+        engine.want_play = true;
+        engine.pending_cur = Some(Pending {
+            id: 1,
+            track: mk_track("old"),
+            is_preview: false,
+            url: String::new(),
+            mime: None,
+            ctl: CancelOnDrop::new(pending_ctl.clone()),
+        });
+        engine.pending_next = Some(Pending {
+            id: 2,
+            track: mk_track("next"),
+            is_preview: false,
+            url: String::new(),
+            mime: None,
+            ctl: CancelOnDrop::new(next_ctl.clone()),
+        });
+        engine.prepare_switch();
+        assert!(!engine.want_play);
+        assert!(engine.pending_cur.is_none());
+        assert!(engine.pending_next.is_none());
+        assert!(pending_ctl.stop.load(Ordering::SeqCst));
+        assert!(next_ctl.stop.load(Ordering::SeqCst));
+
+        // If an audible track hits EOF while paused/fading out, it must not emit Ended.
+        while events_rx.try_recv().is_ok() {}
+        engine.cur = Some(Slot {
+            id: 3,
+            track: mk_track("fading"),
+            is_preview: false,
+            url: String::new(),
+            mime: None,
+            shared: Arc::new(TrackShared::default()),
+            ctl: Arc::new(native::DecodeCtl::default()),
+            rate: 48_000,
+            duration: Some(Duration::from_secs(120)),
+            near_end_sent: false,
+            broken: None,
+        });
+        engine.on_current_finished();
+        assert!(engine.cur.is_none());
+        for ev in events_rx.try_iter() {
+            assert_ne!(ev, PlayerEvent::Ended);
+        }
     }
 }

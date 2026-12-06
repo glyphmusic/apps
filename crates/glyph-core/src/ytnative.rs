@@ -201,7 +201,7 @@ pub async fn search(http: &reqwest::Client, query: &str, n: usize) -> Result<Vec
             .header("X-Youtube-Client-Version", WEB_CLIENT_VERSION)
             .header("Origin", "https://www.youtube.com")
             .json(&body)
-            .timeout(Duration::from_secs(8))
+            .timeout(Duration::from_secs(4))
             .send()
             .await?
             .error_for_status()?;
@@ -213,7 +213,7 @@ pub async fn search(http: &reqwest::Client, query: &str, n: usize) -> Result<Vec
         Ok(out) => Ok(out),
         Err(e) => {
             tracing::debug!("native YouTube search failed once, retrying: {e:#}");
-            tokio::time::sleep(Duration::from_millis(400)).await;
+            tokio::time::sleep(Duration::from_millis(150)).await;
             once().await
         }
     };

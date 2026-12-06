@@ -240,6 +240,7 @@ impl Drift {
                 permalink: None,
                 external_ids: Default::default(),
                 explicit: false, explicit_rating: None,
+                popularity: None,
             };
             match e.outcome {
                 SessionEventOutcome::Completed | SessionEventOutcome::Replayed | SessionEventOutcome::Liked => self.finished(&t, taste),
@@ -362,6 +363,7 @@ mod tests {
             permalink: None,
             external_ids: Default::default(),
             explicit: false, explicit_rating: None,
+            popularity: None,
         }
     }
 

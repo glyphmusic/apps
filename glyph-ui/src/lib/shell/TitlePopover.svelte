@@ -4,7 +4,7 @@
   // mode is on, says so and switches. "status": what of Glyph is down, with a
   // way to the full Settings > Status page. Closes on a click outside or Esc.
   import { onMount } from "svelte";
-  import { drop } from "../motion";
+  import { drop, smoothSize } from "../motion";
   import Icon from "../components/Icon.svelte";
   import { app } from "../state.svelte";
   import { t } from "../i18n.svelte";
@@ -51,6 +51,7 @@
 <div
   class="pop ink-light"
   bind:this={card}
+  use:smoothSize={{ axis: "y", clip: false }}
   role="dialog"
   aria-label={title}
   style:left="{pos.left}px"

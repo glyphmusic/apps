@@ -115,7 +115,7 @@
 </script>
 
 {#if part === "about"}
-  <div class="card about" in:fade={{ duration: 180 }} style:margin-top={marginTop !== undefined ? `${marginTop}px` : undefined} onclick={() => open(main)} onkeydown={() => {}} role="button" tabindex="-1">
+  <div class="card about" transition:fade={{ duration: 180 }} style:margin-top={marginTop !== undefined ? `${marginTop}px` : undefined} onclick={() => open(main)} onkeydown={() => {}} role="button" tabindex="-1">
     {#if banner}
       <img
         bind:this={bannerEl}
@@ -129,7 +129,7 @@
         onerror={() => { if (bannerOk === banner) bannerOk = null; markFailed(banner); }}
       />
     {/if}
-    {#if showBannerSkeleton}<div class="ph"><Skeleton w="100%" h="100%" radius={0} /></div>{/if}
+    {#if showBannerSkeleton}<div class="ph" out:fade={{ duration: 220 }}><Skeleton w="100%" h="100%" radius={0} /></div>{/if}
     <div class="scrim"></div>
     <span class="tag">{t("np.about_artist")}</span>
     <div class="bar">
@@ -156,7 +156,7 @@
     </div>
   </div>
 {:else}
-  <div class="card credits" in:fade={{ duration: 180 }} style:margin-top={marginTop !== undefined ? `${marginTop}px` : undefined}>
+  <div class="card credits" transition:fade={{ duration: 180 }} style:margin-top={marginTop !== undefined ? `${marginTop}px` : undefined}>
     <div class="ch"><b>{t("np.song_info")}</b></div>
     {#each people as p (p.name)}
       <div class="pr" onclick={() => open(p.name)} onkeydown={() => {}} role="button" tabindex="-1">

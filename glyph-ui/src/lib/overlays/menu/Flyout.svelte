@@ -7,6 +7,7 @@
   import { fade, fly } from "svelte/transition";
   import { cubicOut } from "svelte/easing";
   import { fadeEdges } from "../../ui.svelte";
+  import { smoothSize } from "../../motion";
   let { flip = false, top = -6, children, aside }: {
     flip?: boolean;
     top?: number;
@@ -27,7 +28,7 @@
   in:fly|global={{ x: flip ? 6 : -6, duration: 120, easing: cubicOut }} out:fade|global={{ duration: 90 }}
   onoutrostart={(e) => ((e.currentTarget as HTMLElement).style.pointerEvents = "none")}
   onclick={(e) => e.stopPropagation()} onkeydown={() => {}} role="menu" tabindex="-1">
-  <div class="fly-box">
+  <div class="fly-box" use:smoothSize={{ axis: "y" }}>
     <div class="fly-in scroll" use:fadeEdges={{ top: 10, bottom: 10, minOverflow: 8 }}>
       {@render children()}
     </div>

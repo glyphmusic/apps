@@ -39,6 +39,8 @@ pub(crate) struct STrack {
     pub is_local: Option<bool>,
     #[serde(default)]
     pub explicit: Option<bool>,
+    #[serde(default)]
+    pub popularity: Option<u32>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -99,6 +101,7 @@ pub(crate) fn convert(t: STrack) -> Option<Track> {
             .or_else(|| Some(format!("https://open.spotify.com/track/{id}"))),
         explicit: t.explicit == Some(true),
         explicit_rating,
+        popularity: t.popularity.map(|p| p.min(100)),
         id,
         source: ProviderId::Spotify,
         title: t.name,

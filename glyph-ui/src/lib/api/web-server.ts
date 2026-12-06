@@ -454,6 +454,25 @@ export const server = {
   /** Popular songs right now (Deezer's public chart). Empty on servers without `/v1/chart`. */
   chart: () => getJson<{ tracks: Track[] }>("/v1/chart").then((r) => r.tracks ?? [], () => [] as Track[]),
 
+  /** Most saved and most played songs across all Glyph listeners. */
+  communityCharts: (limit = 20) =>
+    getJson<{ most_liked?: Track[]; most_played?: Track[] }>("/v1/community/charts", { limit }).then(
+      (r) => ({ most_liked: r.most_liked ?? [], most_played: r.most_played ?? [] }),
+      () => ({ most_liked: [] as Track[], most_played: [] as Track[] }),
+    ),
+
+  /** Record or remove a like for community charts. */
+  setCommunityLike: (track: Track, on: boolean) =>
+    sendJson<Record<string, never>>("POST", "/v1/community/like", { track, on }),
+
+  /** Sync the caller's liked songs for community charts. */
+  syncCommunityLikes: (tracks: Track[]) =>
+    sendJson<{ count: number }>("POST", "/v1/community/likes", { tracks }),
+
+  /** Record a listen for community charts. */
+  recordCommunityPlay: (track: Track) =>
+    sendJson<Record<string, never>>("POST", "/v1/community/play", { track }),
+
   /** Look up normalized artist metadata (bio, photo, banner, fans, etc.) cached on the server. */
   artist: (name: string, lang = "en") =>
     getJson<ServerArtistResponse>("/v1/artist", { name, lang }),
@@ -622,10 +641,11 @@ export const server = {
   publicProfile: (handle: string, token?: string) =>
     getJson<PublicProfile>(`/v1/profiles/${encodeURIComponent(handle.replace(/^@/, ""))}`, {}, undefined, token),
 
-  /** A website's small icon via the server (it fetches it, so the site never sees the viewer). Null: none. */
+  /** A website's small icon via the server (it fetches it, so the site never sees the viewer). Null: 404 (no icon). Throws on transient errors. */
   async favicon(host: string, token: string): Promise<Blob | null> {
     const r = await fetch(`${BASE}/v1/favicon?host=${encodeURIComponent(host)}`, { headers: headers(false, token), credentials: "omit" });
-    if (!r.ok) return null;
+    if (r.status === 404) return null;
+    if (!r.ok) throw new Error(`favicon ${r.status}`);
     return r.blob();
   },
 

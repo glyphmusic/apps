@@ -1,5 +1,7 @@
 /* Glyph tokens, from src/theme.rs. Flat UI: glow only in the background
    (lib/glow.ts), panels, text and buttons are flat. */
+@font-face { font-family: Figtree; font-weight: 300 900; src: url("$assets/fonts/Figtree-Variable.ttf") format("truetype"); font-display: block; size-adjust: 108%; }
+@font-face { font-family: Onest; font-weight: 100 900; src: url("$assets/fonts/Onest-Variable.ttf") format("truetype"); font-display: block; }
 @font-face { font-family: Inter; font-weight: 400; src: url("$assets/fonts/Inter-Regular.ttf") format("truetype"); font-display: block; }
 @font-face { font-family: Inter; font-weight: 500; src: url("$assets/fonts/Inter-Medium.ttf") format("truetype"); font-display: block; }
 @font-face { font-family: Inter; font-weight: 600; src: url("$assets/fonts/Inter-SemiBold.ttf") format("truetype"); font-display: block; }
@@ -38,10 +40,11 @@
   --tip-bg: rgba(31, 31, 31, .98);
   /* sizes (theme.rs); --k is the text size factor from Settings > Appearance */
   --k: 1;
-  --xs: calc(11.5px * var(--k));
-  --sm: calc(12.5px * var(--k));
-  --md: calc(13.5px * var(--k));
-  --lg: calc(16px * var(--k));
+  --xs: calc(12px * var(--k));
+  --sm: calc(13.5px * var(--k));
+  --md: calc(14.5px * var(--k));
+  --lg: calc(18px * var(--k));
+  --hd-fs: calc(26px * var(--k));
   --titlebar-h: 44px;
   --sidebar-w: 64px;
   --player-h: 80px;
@@ -49,11 +52,41 @@
   --radius: 10px;
   --page-x: 32px;
   --page-top: 20px;
-  --font: Inter, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font: Figtree, Inter, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --fw-body: 480;
   --mono: "JetBrains Mono", Consolas, "Cascadia Mono", Menlo, monospace;
   --ease: cubic-bezier(.22, 1, .36, 1);
+  --ease-spring: cubic-bezier(.34, 1.4, .64, 1);
   color-scheme: dark;
 }
+html[data-font="figtree"] {
+  --font: Figtree, Inter, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --xs: calc(12px * var(--k));
+  --sm: calc(13.5px * var(--k));
+  --md: calc(14.5px * var(--k));
+  --lg: calc(18px * var(--k));
+  --hd-fs: calc(26px * var(--k));
+  --fw-body: 480;
+}
+html[data-font="onest"] {
+  --font: Onest, Inter, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --xs: calc(11.5px * var(--k));
+  --sm: calc(12.5px * var(--k));
+  --md: calc(13.5px * var(--k));
+  --lg: calc(16px * var(--k));
+  --hd-fs: calc(24px * var(--k));
+  --fw-body: 400;
+}
+html[data-font="inter"] {
+  --font: Inter, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --xs: calc(11.5px * var(--k));
+  --sm: calc(12.5px * var(--k));
+  --md: calc(13.5px * var(--k));
+  --lg: calc(16px * var(--k));
+  --hd-fs: calc(24px * var(--k));
+  --fw-body: 400;
+}
+html.icons-outline { --fw-body: 400; }
 html.compact { --page-x: 16px; --page-top: 8px; }
 
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
@@ -62,7 +95,7 @@ html, body { margin: 0; height: 100%; height: var(--app-h, 100dvh); background: 
 html.mini-window, html.mini-window body { background: transparent; }
 /* Android share sheet over another app (App.svelte, #share). */
 html.share-sheet, html.share-sheet body { background: transparent; }
-body { color: var(--text); font: var(--md)/1.35 var(--font); -webkit-font-smoothing: antialiased; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; cursor: default; }
+body { color: var(--text); font: var(--fw-body, 400) var(--md)/1.35 var(--font); -webkit-font-smoothing: antialiased; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; cursor: default; }
 #app { height: 100%; }
 /* align-items: older WebViews (Android System WebView, some WebView2) line a
    flex button's children up at the start instead of stretching them, so a
@@ -71,9 +104,7 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 input, textarea { font: inherit; color: inherit; user-select: text; -webkit-user-select: text; }
 a { color: inherit; text-decoration: none; }
 img { display: block; -webkit-user-drag: none; }
-:focus { outline: none; }
-:focus-visible { outline: 2px solid rgba(var(--accent-rgb, 255, 95, 210), .68); outline-offset: 2px; }
-input:focus-visible, textarea:focus-visible, [tabindex="-1"]:focus-visible { outline: none; }
+:focus, :focus-visible { outline: none; }
 
 /* Scroll direction memory (lib/scroll-intent.ts): right after scrolling up or
    down, sideways rows only pan up/down, so a swipe that starts on them keeps
@@ -144,10 +175,13 @@ html.compact * { scrollbar-width: none; -ms-overflow-style: none; }
 html.compact .scroll::-webkit-scrollbar,
 html.compact *::-webkit-scrollbar { display: none; width: 0; height: 0; }
 
-/* Toggle pop (widgets.rs toggle_button): 0.7 → 1.18 → 1.0 over 260 ms */
-@keyframes pop { 0% { transform: scale(.7); } 45% { transform: scale(1.18); } 100% { transform: scale(1); } }
-/* Transport press (widgets::press): shrink and spring back */
-@keyframes press { 0% { transform: scale(1); } 35% { transform: scale(.86); } 100% { transform: scale(1); } }
+/* Toggle pop (widgets.rs toggle_button): crisp pop on click */
+@keyframes pop { 0% { transform: scale(.84); } 48% { transform: scale(1.1); } 100% { transform: scale(1); } }
+/* Transport press (widgets::press): noticeable shrink and spring back */
+@keyframes press { 0% { transform: scale(1); } 32% { transform: scale(.86); } 74% { transform: scale(1.02); } 100% { transform: scale(1); } }
+/* Directional nudge for skip / back / forward arrows */
+@keyframes nudge-left { 0% { transform: translateX(0) scale(1); } 34% { transform: translateX(-4.5px) scale(.9); } 76% { transform: translateX(1px) scale(1.02); } 100% { transform: translateX(0) scale(1); } }
+@keyframes nudge-right { 0% { transform: translateX(0) scale(1); } 34% { transform: translateX(4.5px) scale(.9); } 76% { transform: translateX(-1px) scale(1.02); } 100% { transform: translateX(0) scale(1); } }
 /* Long-press hold & bounce pop (compact long-press / tactile selection) */
 @keyframes lp-pop { 0% { transform: scale(.955); } 50% { transform: scale(1.03); } 100% { transform: scale(1); } }
 .lp-hold { transform: scale(.965) !important; transition: transform .18s var(--ease) !important; }

@@ -1,6 +1,6 @@
 <script lang="ts">
   // "Not the right one?" candidate picker modal (desktop dialog + mobile bottom
-  // sheet). Lets the listener audition 30-second previews of alternative matches,
+  // sheet). Lets the listener play and scrub the full song of alternative matches,
   // records their wrong-song vote without switching everyone else globally until
   // consensus + server verification confirm it. The pick is kept with the
   // account (every device plays it); a downloaded song is downloaded again.
@@ -14,6 +14,7 @@
   import PlayingBars from "../components/PlayingBars.svelte";
   import Skeleton from "../components/Skeleton.svelte";
   import ErrorCard from "../components/ErrorCard.svelte";
+  import ThinBar from "../components/ThinBar.svelte";
   import { app } from "../state.svelte";
   import { backend } from "../api/backend";
   import { onWeb } from "../web";
@@ -29,7 +30,6 @@
     WrongSongPreviewState,
   } from "../api/types";
 
-  const PREVIEW_MAX = 30;
   const RING_R = 19;
   const RING_C = 2 * Math.PI * RING_R;
 
@@ -51,7 +51,7 @@
     key: null,
     status: "stopped",
     position: 0,
-    duration: PREVIEW_MAX,
+    duration: 0,
     error: null,
   });
 
@@ -106,8 +106,15 @@
   });
 
   function stopPreview() {
-    preview = { key: null, status: "stopped", position: 0, duration: PREVIEW_MAX, error: null };
+    preview = { key: null, status: "stopped", position: 0, duration: 0, error: null };
     void backend().call("wrong_song_preview_stop").catch(() => {});
+  }
+
+  function seekPreview(pos: number) {
+    if (!preview.key || !Number.isFinite(pos)) return;
+    const clamped = Math.max(0, pos);
+    preview = { ...preview, position: clamped };
+    void backend().call("wrong_song_preview_seek", { position: clamped }).catch(() => {});
   }
 
   async function togglePreview(alt: MatchAlternative, e: MouseEvent) {
@@ -117,8 +124,9 @@
       stopPreview();
       return;
     }
+    const fallbackDur = alt.track.duration_ms ? alt.track.duration_ms / 1000 : 0;
     selectedKey = k;
-    preview = { key: k, status: "loading", position: 0, duration: PREVIEW_MAX, error: null };
+    preview = { key: k, status: "loading", position: 0, duration: fallbackDur, error: null };
     try {
       await backend().call("wrong_song_preview", {
         track: $state.snapshot(alt.track),
@@ -129,7 +137,7 @@
         key: k,
         status: "error",
         position: 0,
-        duration: PREVIEW_MAX,
+        duration: fallbackDur,
         error: err instanceof Error ? err.message : String(err),
       };
     }
@@ -260,8 +268,8 @@
         {@const isPlaying = isThisPreview && preview.status === "playing"}
         {@const isLoading = isThisPreview && preview.status === "loading"}
         {@const isErr = isThisPreview && preview.status === "error"}
-        {@const dur = Math.max(1, Math.min(PREVIEW_MAX, preview.duration || PREVIEW_MAX))}
-        {@const frac = isThisPreview ? Math.min(1, Math.max(0, preview.position / dur)) : 0}
+        {@const dur = isThisPreview && preview.duration > 0 ? preview.duration : (alt.track.duration_ms ? alt.track.duration_ms / 1000 : 0)}
+        {@const frac = isThisPreview && dur > 0 ? Math.min(1, Math.max(0, preview.position / dur)) : 0}
         {@const badge = tagLabel(alt.tag)}
         <div
           class="row"
@@ -338,18 +346,31 @@
             </span>
           </div>
 
-          <!-- Active 30s preview strip -->
+          <!-- Active playback & scrub strip -->
           {#if isPlaying || isLoading || isErr}
             <div class="pv-strip" transition:slide|local={{ duration: 180, easing: cubicOut }}>
               {#if isErr}
                 <span class="pv-err trunc">{preview.error ?? t("wrong_song.error")}</span>
               {:else}
                 <span class="pv-bars"><PlayingBars active={isPlaying} size={12} /></span>
-                <span class="pv-badge">{t("wrong_song.preview_badge")}</span>
-                <div class="pv-track" aria-hidden="true">
-                  <div class="pv-fill" style:width="{(frac * 100).toFixed(1)}%"></div>
+                <span class="pv-tm mono">{fmtTime(preview.position)}</span>
+                <div
+                  class="pv-scrub"
+                  class:disabled={dur <= 0}
+                  role="presentation"
+                  onclick={(e) => e.stopPropagation()}
+                  onkeydown={(e) => e.stopPropagation()}
+                >
+                  <ThinBar
+                    width="100%"
+                    value={frac}
+                    live={false}
+                    label={(f) => (dur > 0 ? fmtTime(f * dur) : "0:00")}
+                    onpick={(f) => { if (dur > 0) seekPreview(f * dur); }}
+                    step={dur > 0 ? 5 / dur : 0.05}
+                  />
                 </div>
-                <span class="pv-tm mono">{fmtTime(preview.position)} / 0:30</span>
+                <span class="pv-tm mono">{dur > 0 ? fmtTime(dur) : "--:--"}</span>
               {/if}
             </div>
           {/if}
@@ -469,7 +490,7 @@
   .orig-t { font-size: calc(13.5px * var(--k)); font-weight: 600; color: rgba(255, 255, 255, .94); }
   .orig-a { display: flex; align-items: center; gap: 6px; font-size: calc(12px * var(--k)); color: var(--dim); min-width: 0; }
 
-  .search { flex: none; display: flex; align-items: center; gap: 8px; height: 36px; padding: 0 6px 0 10px; border-radius: 8px; background: rgba(255, 255, 255, .055); }
+  .search { flex: none; display: flex; align-items: center; gap: 8px; height: 36px; padding: 0 5px 0 10px; border-radius: 8px; background: rgba(255, 255, 255, .055); }
   .search:focus-within { background: rgba(255, 255, 255, .08); }
   .s-ic { flex: none; display: grid; place-items: center; }
   .search input { flex: 1; min-width: 0; height: 100%; background: none; border: 0; outline: 0; color: rgba(255, 255, 255, .94); font-size: calc(13px * var(--k)); font-family: inherit; }
@@ -518,11 +539,10 @@
   .mark.on { background: var(--accent); box-shadow: none; animation: mark-pop .22s var(--ease); }
   @keyframes mark-pop { 0% { transform: scale(.72); } 60% { transform: scale(1.14); } 100% { transform: scale(1); } }
 
-  .pv-strip { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 6px; background: rgba(0, 0, 0, .28); }
+  .pv-strip { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-radius: 6px; background: rgba(0, 0, 0, .28); }
   .pv-bars { flex: none; display: flex; align-items: center; color: var(--accent); }
-  .pv-badge { flex: none; font-size: calc(11.5px * var(--k)); font-weight: 500; color: var(--accent); }
-  .pv-track { flex: 1; height: 3px; border-radius: 2px; background: rgba(255, 255, 255, .14); overflow: hidden; }
-  .pv-fill { height: 100%; background: var(--accent); border-radius: 2px; transition: width .15s linear; }
+  .pv-scrub { flex: 1; min-width: 0; display: flex; align-items: center; }
+  .pv-scrub.disabled { opacity: .45; pointer-events: none; }
   .pv-tm { flex: none; font-size: calc(11px * var(--k)); color: var(--dim); font-variant-numeric: tabular-nums; }
   .pv-err { font-size: calc(11.5px * var(--k)); color: var(--warn); }
 

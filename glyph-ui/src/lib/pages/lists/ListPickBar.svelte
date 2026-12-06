@@ -7,6 +7,7 @@
   import { onWeb } from "../../web";
   import { t, tf } from "../../i18n.svelte";
   import { isDownloading } from "./actions";
+  import { smoothSize } from "../../motion";
   import type { ListKey, Track } from "../../api/types";
 
   let {
@@ -74,17 +75,23 @@
   </span>
   <Button kind="text" onclick={() => app.pickAll(tracks)}>{t(allPicked ? "pick.none" : "pick.all")}</Button>
   <span class="flex1"></span>
-  <div class="pacts">
+  <div class="pacts" use:smoothSize={{ axis: "x" }}>
     <IconButton name="list-plus" size={16} box={32} disabled={!pickedN} label={t("pick.queue")} onclick={addPickedToQueue} />
     <span class="pl-sel" class:off={!pickedN}>
       <Select value={null as string | null} label={t("pick.playlist")} options={playlistOptions} onpick={addPickedToPlaylist} />
     </span>
     {#if !onWeb() && list.kind !== "downloads"}
-      {#if pickedBusy.length}
-        <IconButton name="x" size={16} box={32} color="var(--danger)" label={t(pickedBusy.length === 1 ? "ctx.cancel_download" : "ctx.cancel_downloads")} onclick={cancelPickedDownloads} />
-      {:else}
-        <IconButton name="arrow-down-to-line" size={16} box={32} disabled={!pickedN} label={t("pick.download")} onclick={downloadPicked} oncontextmenu={(e) => app.openDownloadMenu(e, pickedTracks)} hold />
-      {/if}
+      <IconButton
+        name={pickedBusy.length ? "x" : "arrow-down-to-line"}
+        size={16}
+        box={32}
+        color={pickedBusy.length ? "var(--danger)" : undefined}
+        disabled={!pickedBusy.length && !pickedN}
+        label={pickedBusy.length ? t(pickedBusy.length === 1 ? "ctx.cancel_download" : "ctx.cancel_downloads") : t("pick.download")}
+        onclick={pickedBusy.length ? cancelPickedDownloads : downloadPicked}
+        oncontextmenu={pickedBusy.length ? undefined : (e) => app.openDownloadMenu(e, pickedTracks)}
+        hold={!pickedBusy.length}
+      />
     {/if}
     {#if list.kind === "liked"}
       <Button kind="text" icon="trash-2" onclick={() => app.clearLiked()}>{t("liked.clear")}</Button>

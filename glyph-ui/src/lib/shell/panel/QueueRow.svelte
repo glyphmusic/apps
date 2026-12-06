@@ -11,12 +11,12 @@
   import { rating, type Track } from "../../api/types";
   import { t } from "../../i18n.svelte";
   // `queued`: added to the queue by hand (an accent queue mark before the artist).
-  let { track, n, lifted = false, off = false, queued = false, onclick, onremove, ondown }: {
-    track: Track; n: number; lifted?: boolean; off?: boolean; queued?: boolean; onclick?: () => void; onremove?: () => void; ondown?: (e: PointerEvent) => void;
+  let { track, n, lifted = false, off = false, queued = false, onclick, onremove, ondown, oncontextmenu }: {
+    track: Track; n: number; lifted?: boolean; off?: boolean; queued?: boolean; onclick?: () => void; onremove?: () => void; ondown?: (e: PointerEvent) => void; oncontextmenu?: (e: MouseEvent) => void;
   } = $props();
 </script>
 
-<div class="qr" class:lifted class:off onclick={onclick} onpointerdown={ondown} onkeydown={(e) => e.key === "Enter" && onclick?.()} role="row" tabindex="-1">
+<div class="qr" class:lifted class:off onclick={onclick} onpointerdown={ondown} {oncontextmenu} onkeydown={(e) => e.key === "Enter" && onclick?.()} role="row" tabindex="-1">
   <span class="h">
     {#if lifted}
       <Icon name="grip-vertical" size={14} color="var(--text)" />

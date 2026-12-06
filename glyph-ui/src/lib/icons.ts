@@ -3,6 +3,7 @@
 // strokes composite to a uniform silhouette before `currentColor` (including
 // translucent tokens like `--dim` or `--faint`) is applied.
 const files = import.meta.glob("$assets/icons/ui/*.svg", { query: "?raw", import: "default", eager: true }) as Record<string, string>;
+const filledFiles = import.meta.glob("$assets/icons/ui-filled/*.svg", { query: "?raw", import: "default", eager: true }) as Record<string, string>;
 
 /** `src` without `<!-- … -->` comments; an unclosed one cuts off the rest.
  *  Repeats until none is left, so joined pieces cannot form a new one. */
@@ -27,25 +28,31 @@ function stripOnce(src: string): string {
 
 const icons: Record<string, string> = {};
 const masks: Record<string, string> = {};
-for (const [path, src] of Object.entries(files)) {
-  const name = path.split("/").pop()!.replace(/\.svg$/, "");
-  const clean = stripComments(src).trim();
-  // Size only the outer <svg>; rects inside keep their width / height.
-  icons[name] = clean.replace(/<svg\b[^>]*>/, (tag) =>
-    tag.replace(/\s(width|height|class)="[^"]*"/g, "").replace("<svg", '<svg aria-hidden="true" width="100%" height="100%"'),
-  );
-  const solid = clean.replace(/currentColor/g, "#fff").replace(/\s+/g, " ").replace(/>\s+</g, "><");
-  masks[name] = `url("data:image/svg+xml,${encodeURIComponent(solid)}")`;
+const filledIcons: Record<string, string> = {};
+const filledMasks: Record<string, string> = {};
+function loadSet(srcFiles: Record<string, string>, outIcons: Record<string, string>, outMasks: Record<string, string>) {
+  for (const [path, src] of Object.entries(srcFiles)) {
+    const name = path.split("/").pop()!.replace(/\.svg$/, "");
+    const clean = stripComments(src).trim();
+    // Size only the outer <svg>; rects inside keep their width / height.
+    outIcons[name] = clean.replace(/<svg\b[^>]*>/, (tag) =>
+      tag.replace(/\s(width|height|class)="[^"]*"/g, "").replace("<svg", '<svg aria-hidden="true" width="100%" height="100%"'),
+    );
+    const solid = clean.replace(/currentColor/g, "#fff").replace(/\s+/g, " ").replace(/>\s+</g, "><");
+    outMasks[name] = `url("data:image/svg+xml,${encodeURIComponent(solid)}")`;
+  }
 }
+loadSet(files, icons, masks);
+loadSet(filledFiles, filledIcons, filledMasks);
 
 /** SVG markup of icon `name` (empty when unknown). */
-export function iconSvg(name: string): string {
-  return icons[name] ?? "";
+export function iconSvg(name: string, filled = false): string {
+  return (filled ? filledIcons[name] : undefined) ?? icons[name] ?? "";
 }
 
 /** CSS `mask-image` URL for icon `name` (empty when unknown). */
-export function iconMask(name: string): string {
-  return masks[name] ?? "";
+export function iconMask(name: string, filled = false): string {
+  return (filled ? filledMasks[name] : undefined) ?? masks[name] ?? "";
 }
 
 /** Toggle icons that have a filled "on" variant (widgets/buttons.rs has_fill). */

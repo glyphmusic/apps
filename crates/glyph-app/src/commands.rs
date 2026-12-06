@@ -123,7 +123,7 @@ fn lib<R>(core: &Core, f: impl FnOnce(&mut glyph_core::Library) -> R) -> R {
 
 pub fn like(core: C, track: Track, on: bool) {
     let taste_on = core.st().config.taste.enabled;
-    lib(&core, |l| {
+    let changed = lib(&core, |l| {
         if l.is_liked(&track) != on {
             let now_s = glyph_core::paths::now_unix();
             // Liking counts a little for the Liked Songs place in the sidebar.
@@ -143,7 +143,47 @@ pub fn like(core: C, track: Track, on: bool) {
                     now_s,
                 );
             }
+            true
+        } else {
+            false
         }
+    });
+    if changed && !track.id.starts_with("local:") {
+        if let Some(b) = core.backend() {
+            crate::rt::spawn(async move {
+                b.set_community_like(track, on).await;
+            });
+        }
+    }
+}
+
+/// Syncs the user's current liked songs to the server (at most once per distinct list)
+/// so existing likes are included in community charts (signed-in or anonymous).
+fn sync_glyph_likes(core: &Arc<Core>) {
+    static LAST_SYNCED: std::sync::LazyLock<std::sync::Mutex<Option<Vec<String>>>> =
+        std::sync::LazyLock::new(|| std::sync::Mutex::new(None));
+    let tracks: Vec<Track> = core
+        .st()
+        .library
+        .liked
+        .iter()
+        .filter(|t| !t.id.starts_with("local:"))
+        .take(300)
+        .cloned()
+        .collect();
+    let mut keys: Vec<String> = tracks.iter().map(glyph_core::dedupe::track_key).collect();
+    keys.sort();
+    keys.dedup();
+    let Some(b) = core.backend() else { return };
+    {
+        let mut last = LAST_SYNCED.lock().unwrap_or_else(|e| e.into_inner());
+        if last.as_ref() == Some(&keys) {
+            return;
+        }
+        *last = Some(keys);
+    }
+    crate::rt::spawn(async move {
+        b.sync_community_likes(tracks).await;
     });
 }
 
@@ -172,6 +212,7 @@ pub fn like_many(core: C, tracks: Vec<Track>, on: bool) {
             }
         }
     });
+    sync_glyph_likes(core);
 }
 
 /// Clears all Liked Songs at once so sync sends a single `liked_clear` signal
@@ -182,6 +223,7 @@ pub fn clear_liked(core: C) {
             l.clear_liked(glyph_core::paths::now_ms());
         }
     });
+    sync_glyph_likes(core);
 }
 
 pub fn playlist_create(core: C, name: String, tracks: Vec<Track>) -> String {
@@ -552,10 +594,18 @@ fn plain_query(q: &str) -> String {
     glyph_core::taste::parse_query(&glyph_core::search_ops::SearchOps::parse(q.trim()).query()).0
 }
 
+fn norm_amp(s: &str) -> String {
+    s.replace('&', " and ")
+        .to_lowercase()
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
 /// Artists in the results, best matches for the query first.
 fn search_artists(tracks: &[Track], query: &str, lib: &glyph_core::Library, max: usize) -> Vec<Value> {
-    let q = plain_query(query).to_lowercase();
-    let split_artist = glyph_protocol::taste::split_artist_query(&q).map(|s| s.artist.to_lowercase());
+    let q = norm_amp(&plain_query(query));
+    let split_artist = glyph_protocol::taste::split_artist_query(&q).map(|s| norm_amp(&s.artist));
     let mut found: Vec<(String, Track, usize)> = Vec::new();
     for tr in tracks {
         let name = glyph_core::dedupe::primary_artist(&tr.artist);
@@ -568,7 +618,7 @@ fn search_artists(tracks: &[Track], query: &str, lib: &glyph_core::Library, max:
         }
     }
     let score = |n: &str, count: usize| -> i32 {
-        let l = n.to_lowercase();
+        let l = norm_amp(n);
         let m = if l == q || split_artist.as_deref() == Some(l.as_str()) {
             1000
         } else if l.starts_with(&q) || split_artist.as_deref().is_some_and(|a| l.starts_with(a)) {
@@ -589,10 +639,53 @@ fn search_artists(tracks: &[Track], query: &str, lib: &glyph_core::Library, max:
     found.into_iter().take(max).map(|(n, t, _)| json!({ "name": n, "track": t })).collect()
 }
 
+/// How many top songs (0..=3) should appear above the artist rows because a
+/// song is a stronger or hotter match than the top artist.
+fn lead_tracks_count(tracks: &[Track], scores: &[f32], artists: &[Value], query: &str) -> usize {
+    if tracks.is_empty() || artists.is_empty() {
+        return 0;
+    }
+    let q = norm_amp(&plain_query(query));
+    if q.is_empty() {
+        return 0;
+    }
+    let top_artist = artists
+        .first()
+        .and_then(|v| v.get("name").and_then(Value::as_str))
+        .map(norm_amp)
+        .unwrap_or_default();
+    let artist_exact = !top_artist.is_empty() && (top_artist == q || top_artist.starts_with(&q) && q.len() >= 4 && !q.contains(' '));
+    let top = &tracks[0];
+    let top_score = scores.first().copied().unwrap_or(0.0);
+    let top_title = norm_amp(&top.title);
+    let title_exact = top_title == q || top_title.starts_with(&format!("{q} (")) || top_title.starts_with(&format!("{q} ["));
+    let pop = top.popularity.unwrap_or(0);
+
+    // Song outranks artists when:
+    // 1. Exact song title match (even if an artist shares a similar name, when popular), OR
+    // 2. Query isn't an exact artist name and top track is a strong or popular/hot hit.
+    let song_wins = (title_exact && (!artist_exact || pop >= 65))
+        || (!artist_exact && (top_score >= 4.2 || (pop >= 72 && top_score >= 2.2)));
+    if !song_wins {
+        return 0;
+    }
+    // Show up to 3 leading hit songs that are close to the top hit.
+    let mut n = 1usize;
+    for i in 1..tracks.len().min(3) {
+        let sc = scores.get(i).copied().unwrap_or(0.0);
+        if sc >= 3.5 && top_score - sc <= 1.2 {
+            n += 1;
+        } else {
+            break;
+        }
+    }
+    n
+}
+
 /// Query completions taken from the results (titles and artists that
 /// contain what was typed).
 fn search_completions(tracks: &[Track], query: &str, max: usize) -> Vec<String> {
-    let q = plain_query(query).to_lowercase();
+    let q = norm_amp(&plain_query(query));
     if q.len() < 2 {
         return Vec::new();
     }
@@ -601,11 +694,11 @@ fn search_completions(tracks: &[Track], query: &str, max: usize) -> Vec<String> 
         for cand in [tr.title.as_str(), glyph_core::dedupe::primary_artist(&tr.artist).as_str()] {
             // Drop bracketed extras ("(Radio Edit)", "[Official]") for a clean suggestion.
             let clean = cand.split(['(', '[']).next().unwrap_or(cand).trim().to_string();
-            let l = clean.to_lowercase();
+            let l = norm_amp(&clean);
             if l.len() <= q.len() || !l.contains(&q) || clean.chars().count() > 40 {
                 continue;
             }
-            if !out.iter().any(|o| o.to_lowercase() == l) {
+            if !out.iter().any(|o| norm_amp(o) == l) {
                 out.push(clean);
             }
         }
@@ -635,9 +728,12 @@ fn results(core: &Core, loading: bool) -> Value {
             "year": Value::Null, "date": Value::Null, "cover_url": t.cover_url,
         }));
     }
+    let artists = search_artists(&c.tracks, &c.query, &st.library, 6);
+    let lead_tracks = lead_tracks_count(&c.tracks, &c.scores, &artists, &c.query);
     json!({
         "query": c.query, "tracks": c.tracks,
-        "artists": search_artists(&c.tracks, &c.query, &st.library, 6),
+        "artists": artists,
+        "lead_tracks": lead_tracks,
         "albums": albums, "suggestions": search_completions(&c.tracks, &c.query, 6),
         "lyric_hits": c.lyric_hits.iter().map(|(t, l)| json!({ "track": t, "line": l })).collect::<Vec<_>>(),
         "mixes": c.mixes,
@@ -1013,8 +1109,8 @@ async fn run_search(core: &Arc<Core>, query: &str, page: usize) -> Res<Value> {
         });
     }
     let mut stream = b.search(&plain);
-    let deadline = Instant::now() + Duration::from_secs(12);
-    const EMIT_COALESCE: Duration = Duration::from_millis(120);
+    let deadline = Instant::now() + Duration::from_secs(6);
+    const EMIT_COALESCE: Duration = Duration::from_millis(35);
     let mut last_emit = Instant::now() - EMIT_COALESCE;
     let mut dirty = false;
     let mut warmed_early = false;
@@ -1364,6 +1460,8 @@ fn feeds_json(core: &Core) -> Value {
     let st = core.st();
     json!({
         "recs": st.feeds.recs, "trending": st.feeds.trending,
+        "community_liked": st.feeds.community_liked,
+        "community_played": st.feeds.community_played,
         "new_releases": st.feeds.new_releases.iter().map(dto::release).collect::<Vec<_>>(),
         "mixes": st.feeds.mixes,
         "loading": st.feeds.loading,
@@ -1479,6 +1577,7 @@ pub async fn load_feeds(core: &Arc<Core>) -> Value {
     let stale = |core: &Arc<Core>| core.st().feeds.epoch != epoch;
     emit_feeds(core);
     load_new_releases(core).await;
+    sync_glyph_likes(core);
     let Some(b) = core.backend() else {
         core.st().feeds.loading = false;
         return feeds_json(core);
@@ -1558,8 +1657,9 @@ pub async fn load_feeds(core: &Arc<Core>) -> Value {
             out.truncate(6);
             out
         };
-        let (trending, server_resp) = futures::join!(
+        let (trending, community, server_resp) = futures::join!(
             b.trending(30),
+            b.community_charts(20),
             crate::taste::run_server_recommend(
                 core,
                 glyph_core::taste::TastePurpose::Home,
@@ -1571,6 +1671,17 @@ pub async fn load_feeds(core: &Arc<Core>) -> Value {
         let trending = trending.unwrap_or_default();
         if stale(core) {
             return feeds_json(core);
+        }
+        {
+            let mut st = core.st();
+            if !community.most_liked.is_empty() || st.feeds.community_liked.is_empty() {
+                st.feeds.community_liked =
+                    community.most_liked.iter().filter(|t| feed_ok(&st, t)).take(20).cloned().collect();
+            }
+            if !community.most_played.is_empty() || st.feeds.community_played.is_empty() {
+                st.feeds.community_played =
+                    community.most_played.iter().filter(|t| feed_ok(&st, t)).take(20).cloned().collect();
+            }
         }
         if let Some(resp) = server_resp {
             if !resp.recommendations.is_empty() || !resp.mixes.is_empty() {
@@ -1695,9 +1806,10 @@ pub async fn load_feeds(core: &Arc<Core>) -> Value {
                 .unwrap_or_default()
         }
     }));
-    // Popular songs, similar songs of every seed, and collaborative/onboarding artist tracks side by side.
-    let (trending, similar, extra_tracks) = futures::join!(
+    // Popular songs, community charts, similar songs of every seed, and collaborative/onboarding artist tracks side by side.
+    let (trending, community, similar, extra_tracks) = futures::join!(
         b.trending(30),
+        b.community_charts(20),
         futures::future::join_all(seeds.iter().map(|s| b.similar(s))),
         extra_fut
     );
@@ -1711,6 +1823,14 @@ pub async fn load_feeds(core: &Arc<Core>) -> Value {
         if !trending.is_empty() || st.feeds.trending.is_empty() {
             let list: Vec<Track> = trending.iter().filter(|t| feed_ok(&st, t)).take(20).cloned().collect();
             st.feeds.trending = list;
+        }
+        if !community.most_liked.is_empty() || st.feeds.community_liked.is_empty() {
+            st.feeds.community_liked =
+                community.most_liked.iter().filter(|t| feed_ok(&st, t)).take(20).cloned().collect();
+        }
+        if !community.most_played.is_empty() || st.feeds.community_played.is_empty() {
+            st.feeds.community_played =
+                community.most_played.iter().filter(|t| feed_ok(&st, t)).take(20).cloned().collect();
         }
     }
     emit_feeds(core);
@@ -1824,6 +1944,8 @@ pub fn reload_feeds(core: &Arc<Core>) {
         let mut st = core.st();
         st.feeds.recs.clear();
         st.feeds.trending.clear();
+        st.feeds.community_liked.clear();
+        st.feeds.community_played.clear();
         st.feeds.new_releases.clear();
         st.feeds.mixes.clear();
         // A load still running belongs to the old state: let this one start.
