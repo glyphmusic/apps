@@ -193,6 +193,7 @@
         const tr = s.tracks[i];
         if (!tr) return;
         if (!app.allowed(tr)) { app.toastProblem(t("toast.explicit_blocked")); return; }
+        app.noteSearchPick(tr, s.query);
         app.play(s.tracks, i);
       },
       scrollTo: (i) => scrollVirtualRowIntoView(trackListEl, i, 58, 48, 32),

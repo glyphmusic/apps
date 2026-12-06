@@ -2646,6 +2646,7 @@ fn settings_snapshot_from(cfg: &glyph_core::config::Config, installed_themes: &[
             "sharing".to_string(),
             json!({
                 "glyph_links": cfg.sharing.glyph_links,
+                "community_charts": cfg.sharing.community_charts,
                 "profile_sections": cfg.sharing.profile_sections,
             }),
         ),
@@ -3045,6 +3046,10 @@ fn apply_settings_patch_with(cfg: &mut glyph_core::config::Config, installed_the
         if let Some(v) = sh.get("glyph_links") {
             cfg.sharing.glyph_links = parse_bool(v, "sharing.glyph_links")?;
             updated.push("sharing.glyph_links".into());
+        }
+        if let Some(v) = sh.get("community_charts") {
+            cfg.sharing.community_charts = parse_bool(v, "sharing.community_charts")?;
+            updated.push("sharing.community_charts".into());
         }
         if let Some(v) = sh.get("profile_sections") {
             let arr = v.as_array().ok_or("sharing.profile_sections must be an array")?;

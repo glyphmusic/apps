@@ -82,7 +82,7 @@
 {/if}
 
 <style>
-  .broken { min-height: 60vh; display: grid; place-items: center; padding: 24px; }
+  .broken { min-height: 60vh; min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); place-items: center; padding: 24px; }
   /* Phones: the frame scrolls, not the page, so the card is centred in the
      part of the frame not covered by the tab bar (and mini player). */
   :global(html.compact .main:has(.broken)) { container-type: size; }

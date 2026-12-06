@@ -9,16 +9,18 @@ use std::sync::Arc;
 type Res<T = ()> = Result<T, String>;
 type C<'a> = &'a Arc<Core>;
 
-/// `{ items: [{ id, url, plugin }] }`: own pictures (newest first), then the
-/// plugins' (`plugin` = the plugin's name).
+/// `{ items: [{ id, url, plugin, kind }] }`: own backgrounds (newest first), then the
+/// plugins' (`plugin` = the plugin's name, `kind` = `"video"` or `"image"`).
 pub fn backgrounds_list(core: C<'_>) -> Value {
     let own = glyph_core::backgrounds::list().into_iter().filter_map(|n| {
         let p = glyph_core::backgrounds::path(&n)?;
-        Some(json!({ "id": format!("own:{n}"), "url": crate::host::asset_url(&p), "plugin": Value::Null }))
+        let kind = if glyph_core::backgrounds::is_video_name(&n) { "video" } else { "image" };
+        Some(json!({ "id": format!("own:{n}"), "url": crate::host::asset_url(&p), "plugin": Value::Null, "kind": kind }))
     });
-    let theirs = crate::plugins::look_backgrounds(core)
-        .into_iter()
-        .map(|(id, p, name)| json!({ "id": id, "url": crate::host::asset_url(&p), "plugin": name }));
+    let theirs = crate::plugins::look_backgrounds(core).into_iter().map(|(id, p, name)| {
+        let kind = if glyph_core::backgrounds::is_video_name(&p.to_string_lossy()) { "video" } else { "image" };
+        json!({ "id": id, "url": crate::host::asset_url(&p), "plugin": name, "kind": kind })
+    });
     json!({ "items": own.chain(theirs).collect::<Vec<_>>() })
 }
 

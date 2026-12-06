@@ -102,12 +102,13 @@
       </div>
     {/if}
   {:else if data}
-    {@const bad = data.services.filter((s) => s.state === "down" || s.state === "slow")}
+    {@const bad = data.services.filter((s) => (s.shown_state ?? s.state) === "down" || (s.shown_state ?? s.state) === "slow")}
     {#if data.message}<p class="body">{data.message.text}</p>{/if}
     {#if bad.length}
       <div class="svcs">
         {#each bad as s (s.id)}
-          <div class="svc"><span>{svcName(s)}</span><span class="st {s.state}">{t(`gstatus.state.${s.state}`)}</span></div>
+          {@const st = s.shown_state ?? s.state}
+          <div class="svc"><span>{svcName(s)}</span><span class="st {st}">{t(`gstatus.state.${st}`)}</span></div>
         {/each}
       </div>
     {/if}

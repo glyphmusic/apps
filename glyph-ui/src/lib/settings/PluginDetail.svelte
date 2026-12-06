@@ -303,7 +303,7 @@
           </div>
         {/if}
         {#if preview?.backgrounds.length}
-          <div class="pvi"><div class="bgs">{#each preview.backgrounds.slice(0, 4) as b (b)}<img class="bg" src={b} alt="" loading="lazy" />{/each}</div><span class="pvl">{t("plugins.does.backgrounds")}</span></div>
+          <div class="pvi"><div class="bgs">{#each preview.backgrounds.slice(0, 4) as b (b)}{#if /\.(mp4|webm)(\?|#|$)/i.test(b)}<video class="bg" src={b} muted loop playsinline preload="metadata"></video>{:else}<img class="bg" src={b} alt="" loading="lazy" />{/if}{/each}</div><span class="pvl">{t("plugins.does.backgrounds")}</span></div>
         {/if}
       </div>
       {#if splashArt?.length}

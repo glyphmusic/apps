@@ -60,9 +60,11 @@
   });
   const connColor = $derived(conn?.kind === "ok" ? "var(--ok)" : conn?.kind === "failed" ? "var(--warn)" : "rgba(255,255,255,.6)");
 
+  const isDirect = (u: string) => /^(off|direct)$/i.test(u);
+
   async function test() {
     const u = url.trim();
-    if (!u) { conn = { kind: "ok", text: t("settings.server.direct") }; return; }
+    if (isDirect(u)) { authRequired = false; conn = { kind: "ok", text: t("settings.server.direct") }; return; }
     conn = { kind: "running", text: t("settings.server.testing") };
     try {
       const r = await backend().call<ConnTestResult>("server_test", { url: u });
@@ -70,9 +72,10 @@
     } catch (e) { conn = { kind: "failed", text: errText(e) }; }
   }
   async function apply() {
-    app.setConfig((c) => { c.server_url = url.trim(); });
+    const u = url.trim();
+    app.setConfig((c) => { c.server_url = u; });
     try {
-      if (authRequired && bearer.trim()) { await backend().call("server_store_token", { url: url.trim() || DEFAULT_URL, token: bearer.trim() }); bearer = ""; }
+      if (authRequired && bearer.trim() && !isDirect(u)) { await backend().call("server_store_token", { url: u || DEFAULT_URL, token: bearer.trim() }); bearer = ""; }
       await backend().call("retry_backend");
     } catch (e) { conn = { kind: "failed", text: errText(e) }; }
     loadInfo();

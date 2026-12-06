@@ -15,16 +15,33 @@ export function syncKey() {
 
 const same = (a: Lyrics, b: Lyrics) => a.source === b.source && a.synced === b.synced && !!a.word_synced === !!b.word_synced && a.lines.length === b.lines.length && a.lines[0]?.text === b.lines[0]?.text;
 
+function lyricsTier(x: Lyrics): number {
+  const apple = x.source === "Apple Music";
+  if (apple && x.word_synced) return 4;
+  if (x.word_synced) return 3;
+  if (apple && x.synced) return 2;
+  if (x.synced) return 1;
+  return 0;
+}
+
 export async function loadAlternatives() {
   const cur = app.player.current, key = app.lyrics.key;
-  if (!cur || lyr.loading || lyr.loaded) return;
+  if (!cur || !key || lyr.loading || lyr.loaded) return;
   lyr.loading = true;
-  const r = [...((await backend().call<Lyrics[]>("lyrics_alternatives", { track: cur })) ?? []), ...((await backend().call<Lyrics[] | undefined>("plugin_lyrics", { key })) ?? [])];
-  if (lyr.key !== key) return;
-  const shown = app.lyrics.lyrics;
-  // What is shown now stays one of the choices (first if unknown).
-  lyr.alts = shown && !r.some((a) => same(a, shown)) ? [$state.snapshot(shown) as Lyrics, ...r] : r;
-  lyr.loading = false; lyr.loaded = true;
+  try {
+    const r = [
+      ...((await backend().call<Lyrics[]>("lyrics_alternatives", { track: cur })) ?? []),
+      ...((await backend().call<Lyrics[] | undefined>("plugin_lyrics", { key })) ?? []),
+    ];
+    if (lyr.key !== key) return;
+    r.sort((a, b) => lyricsTier(b) - lyricsTier(a) || (b.score ?? 0) - (a.score ?? 0));
+    const shown = app.lyrics.lyrics;
+    // What is shown now stays one of the choices (first if unknown).
+    lyr.alts = shown && !r.some((a) => same(a, shown)) ? [$state.snapshot(shown) as Lyrics, ...r] : r;
+    lyr.loaded = true;
+  } finally {
+    if (lyr.key === key) lyr.loading = false;
+  }
 }
 
 export function altIndex(): number | null {

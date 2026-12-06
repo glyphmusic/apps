@@ -572,7 +572,7 @@ export interface MonthStats {
   by_day: number[];
 }
 
-export interface UpdateInfo { version: string; notes?: string; date?: string }
+export interface UpdateInfo { version: string; notes?: string; date?: string; installed?: boolean }
 
 export interface EqPreset { name: string; gains: number[] }
 
@@ -590,7 +590,7 @@ export interface Config {
   };
   storage: { cache_limit_mb: number; data_saver: boolean; download_dir: string | null };
   integrations: { discord_presence: boolean; discord_jam_invite: boolean; discord_client_id: string };
-  sharing: { glyph_links: boolean; profile_sections?: ProfileSection[] };
+  sharing: { glyph_links: boolean; community_charts?: boolean; profile_sections?: ProfileSection[] };
   player: { volume: number; shuffle: boolean; repeat: string; show_queue: boolean; mini_on_top: boolean; mini_large: boolean; mini_card_w?: number; mini_card_h?: number };
   playback: { shuffle: ShuffleStyle; skip_unplayable: boolean; patient_search: boolean; pause_for_others?: boolean; resume_after_others?: boolean; media_buttons?: "like" | "modes"; autoplay?: boolean; gapless?: boolean };
   lists: { sort: Record<string, string> };

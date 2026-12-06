@@ -291,6 +291,9 @@
       <Row label={t("account.glyph_links")} info={t("account.glyph_links.desc")}>
         <Tog on={app.config.sharing.glyph_links} onchange={(v) => app.setConfig((c) => { c.sharing.glyph_links = v; })} label={t("account.glyph_links")} />
       </Row>
+      <Row label={t("account.community_charts")} info={t("account.community_charts.desc")}>
+        <Tog on={app.config.sharing.community_charts !== false} onchange={(v) => app.setConfig((c) => { c.sharing.community_charts = v; })} label={t("account.community_charts")} />
+      </Row>
     </Rows>
     {@render recovery()}
     <div class="priv">{t("account.privacy")}</div>

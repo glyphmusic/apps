@@ -473,6 +473,20 @@ export const server = {
   recordCommunityPlay: (track: Track) =>
     sendJson<Record<string, never>>("POST", "/v1/community/play", { track }),
 
+  /** Remove the caller's counted likes and plays from community charts (opt-out). */
+  clearCommunityData: () =>
+    sendJson<Record<string, never>>("POST", "/v1/community/clear", {}),
+
+  /** Record anonymous satisfied-listen / early-skip feedback for a search result. */
+  recordSearchPick: (query: string, track: Track, listened_ms: number, duration_ms: number | null, skipped: boolean) =>
+    sendJson<{ recorded: boolean }>("POST", "/v1/search/pick", {
+      query,
+      track,
+      listened_ms,
+      ...(duration_ms != null ? { duration_ms } : {}),
+      skipped,
+    }),
+
   /** Look up normalized artist metadata (bio, photo, banner, fans, etc.) cached on the server. */
   artist: (name: string, lang = "en") =>
     getJson<ServerArtistResponse>("/v1/artist", { name, lang }),

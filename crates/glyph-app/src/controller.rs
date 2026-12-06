@@ -843,7 +843,7 @@ impl Core {
             "platform": std::env::consts::OS,
             "first_run": first_run,
             "output_devices": PlayerController::output_devices(),
-            "update": Value::Null,
+            "update": crate::system::current_update(),
         })
     }
 
@@ -1156,7 +1156,7 @@ impl Core {
         crate::jam::on_track_changed(self);
         crate::discover::on_track_started(self, &track);
         // Report listen to the Glyph server for anonymous community charts.
-        if !track.id.starts_with("local:") {
+        if !track.id.starts_with("local:") && self.st().config.sharing.community_charts {
             if let Some(b) = self.backend() {
                 let tr = track.clone();
                 crate::rt::spawn(async move {

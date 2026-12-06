@@ -316,7 +316,7 @@ pub async fn run_check(core: &Arc<Core>, manual: bool) -> Res<Value> {
                 // no "update" event, never installed by itself.
                 if let UpdateStatus::Available(i) = &st {
                     if !i.downgrade {
-                        core.emit("update", json!({ "version": i.version, "notes": i.notes }));
+                        core.emit("update", json!({ "version": i.version, "notes": i.notes, "installed": u.installed }));
                         if !manual && i.can_self_install && core.st().config.updates.auto_install {
                             auto_install = Some(i.clone());
                         }
@@ -355,17 +355,37 @@ pub async fn install(core: &Arc<Core>) -> Res {
         }
     });
     let r = b.install_update(info, tx).await;
-    let mut u = upd();
-    u.installing = None;
-    match r {
-        Ok(()) => {
-            u.installed = true;
-            Ok(())
+    let installed_info = {
+        let mut u = upd();
+        u.installing = None;
+        match r {
+            Ok(()) => {
+                u.installed = true;
+                match &u.status {
+                    Some(UpdateStatus::Available(i)) if !i.downgrade => Some((i.version.clone(), i.notes.clone())),
+                    _ => None,
+                }
+            }
+            Err(e) => {
+                u.error = Some(format!("{e:#}"));
+                return Err(format!("{e:#}"));
+            }
         }
-        Err(e) => {
-            u.error = Some(format!("{e:#}"));
-            Err(format!("{e:#}"))
+    };
+    if let Some((version, notes)) = installed_info {
+        core.emit("update", json!({ "version": version, "notes": notes, "installed": true }));
+    }
+    Ok(())
+}
+
+/// Currently known non-downgrade update for the initial UI snapshot.
+pub fn current_update() -> Value {
+    let u = upd();
+    match &u.status {
+        Some(UpdateStatus::Available(i)) if !i.downgrade => {
+            json!({ "version": i.version, "notes": i.notes, "installed": u.installed })
         }
+        _ => Value::Null,
     }
 }
 

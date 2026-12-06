@@ -902,74 +902,112 @@ impl Inner {
         }
     }
 
-    pub(super) async fn lyrics(&self, t: &Track) -> Result<Option<Lyrics>> {
-        let key = lyrics::cache_key(t);
-        if let Some(hit) = self.lyrics_cache.get(&key) {
-            return Ok(hit);
-        }
-        // Query the word-synced sources (Apple Music, Musixmatch word sync,
-        // other LyricsPlus sources, lrc.red) in parallel with the
-        // server/LRCLIB, so tracks with word timing get true word sync
-        // without extra latency on a miss.
-        let lp_fut = async {
-            let (apple, mxm, other, red) = futures::join!(
-                crate::providers::lyricsplus::lookup(&self.http, &t.title, &t.artist, t.album.as_deref(), t.duration_ms, Some("apple")),
-                crate::providers::lyricsplus::lookup(&self.http, &t.title, &t.artist, t.album.as_deref(), t.duration_ms, Some("musixmatch-word")),
-                crate::providers::lyricsplus::lookup(&self.http, &t.title, &t.artist, t.album.as_deref(), t.duration_ms, None),
-                crate::providers::lrcred::lookup(&self.http, &t.title, &t.artist, t.isrc.as_deref(), t.duration_ms),
-            );
-            let mut all: Vec<Lyrics> = [apple, mxm, other, red].into_iter().flatten().collect();
-            all.sort_by(Lyrics::better_first);
-            all
+    /// Queries every lyric source in parallel (LyricsPlus: Apple Music /
+    /// Musixmatch / default, lrc.red, server, LRCLIB), deduplicates, ranks
+    /// word-synced first, and saves the complete list to the cache.
+    pub(super) async fn fetch_all_lyrics(&self, t: &Track) -> Result<Vec<Lyrics>> {
+        let lrc = match &self.providers.lrclib {
+            Some(l) => l.clone(),
+            None => Arc::new(crate::providers::lrclib::LrcLib::new(self.http.clone())),
         };
-        let fallback_fut = async {
-            let mut found: Option<Lyrics> = None;
-            let mut server_answered = false;
-            if let Some(server) = self.live_server() {
-                match server.lyrics(&t.title, &t.artist, t.album.as_deref(), t.duration_ms.map(|d| d / 1000)).await {
-                    Ok(r) => {
-                        server_answered = true;
-                        found = r.map(|r| {
-                            let mut l = Lyrics::from_response(&r, 1.0);
-                            l.drop_fake_timing();
-                            l
-                        });
-                    }
-                    Err(e) => tracing::info!("server lyrics unavailable, falling back: {e:#}"),
+        let server_fut = async {
+            let Some(server) = self.live_server() else {
+                return None;
+            };
+            match server.lyrics(&t.title, &t.artist, t.album.as_deref(), t.duration_ms.map(|d| d / 1000)).await {
+                Ok(r) => r.map(|r| {
+                    let mut l = Lyrics::from_response(&r, 1.0);
+                    l.drop_fake_timing();
+                    l
+                }),
+                Err(e) => {
+                    tracing::info!("server lyrics unavailable, falling back: {e:#}");
+                    None
                 }
             }
-            if !server_answered {
-                if let Some(l) = &self.providers.lrclib {
-                    found = l.lookup(&t.title, &t.artist, t.album.as_deref(), t.duration_ms).await?;
-                }
-            }
-            Ok::<Option<Lyrics>, anyhow::Error>(found)
         };
 
-        let (lp_all, fb_res) = futures::join!(lp_fut, fallback_fut);
-        // Remember every version found, so "Other versions" opens at once.
-        self.lyrics_cache.put_alts(&key, &lp_all, false);
-        let lp = lp_all.into_iter().next();
-        let fb = match fb_res {
-            Ok(v) => v,
-            Err(e) if lp.is_some() => {
-                tracing::debug!("fallback lyrics error ignored because LyricsPlus succeeded: {e:#}");
-                None
+        let (lp, red, srv, lrc_res) = futures::join!(
+            crate::providers::lyricsplus::candidates(&self.http, &t.title, &t.artist, t.album.as_deref(), t.duration_ms),
+            crate::providers::lrcred::lookup(&self.http, &t.title, &t.artist, t.isrc.as_deref(), t.duration_ms),
+            server_fut,
+            lrc.candidates(&t.title, &t.artist, t.duration_ms),
+        );
+
+        let mut all = lp;
+        if let Some(r) = red {
+            all.push(r);
+        }
+        if let Some(s) = srv {
+            all.push(s);
+        }
+        match lrc_res {
+            Ok(v) => {
+                for item in v {
+                    let dup = all.iter().any(|existing| {
+                        existing.provider == item.provider
+                            && existing.has_word_sync() == item.has_word_sync()
+                            && existing.synced.len() == item.synced.len()
+                            && (existing.source_id.is_empty()
+                                || item.source_id.is_empty()
+                                || existing.source_id == item.source_id)
+                    });
+                    if !dup {
+                        all.push(item);
+                    }
+                }
+            }
+            Err(e) if !all.is_empty() => {
+                tracing::debug!("LRCLIB candidates failed, keeping the others: {e:#}");
             }
             Err(e) => return Err(e),
-        };
-        if let Some(f) = &fb {
-            self.lyrics_cache.put_alts(&key, std::slice::from_ref(f), false);
         }
 
-        let found = match (lp, fb) {
-            // Prefer Apple Music, then word-synced lyrics (unless the track is marked instrumental).
-            (Some(w), Some(f)) if !f.instrumental && w.tier() > f.tier() => Some(w),
-            (Some(w), Some(f)) if !f.instrumental && !f.is_synced() && w.is_synced() => Some(w),
-            (_, Some(f)) => Some(f),
-            (Some(w), None) => Some(w),
-            (None, None) => None,
-        };
+        for l in &mut all {
+            l.drop_fake_timing();
+        }
+        all.sort_by(Lyrics::better_first);
+        self.lyrics_cache.put_alts(&lyrics::cache_key(t), &all, true);
+        Ok(all)
+    }
+
+    pub(super) async fn lyrics(&self, t: &Track) -> Result<Option<Lyrics>> {
+        let key = lyrics::cache_key(t);
+        let cached = self.lyrics_cache.get_with_pin(&key);
+        let alts = self.lyrics_cache.get_alts(&key);
+
+        // User-pinned or custom lyrics always win, while still ensuring all
+        // lyric sources are loaded for the version picker.
+        if let Some((Some(pinned), true)) = cached {
+            if !alts.as_ref().is_some_and(|(_, complete, age)| *complete && *age < lyrics::ALTS_RECHECK_SECS) {
+                if let Err(e) = self.fetch_all_lyrics(t).await {
+                    tracing::debug!("lyrics sources refresh for pinned track failed: {e:#}");
+                }
+            }
+            return Ok(Some(pinned));
+        }
+
+        // Complete, fresh list of all sources already cached: pick the best
+        // (preferring word-synced) without re-hitting the network.
+        if let Some((mut items, true, age)) = alts {
+            if age < lyrics::ALTS_RECHECK_SECS {
+                items.sort_by(Lyrics::better_first);
+                let best = Lyrics::pick_best(&items);
+                if best.is_some() {
+                    if cached.as_ref().and_then(|(l, _)| l.as_ref()) != best.as_ref() {
+                        self.lyrics_cache.put(&key, best.as_ref());
+                    }
+                    return Ok(best);
+                }
+            }
+        }
+        if let Some((None, false)) = cached {
+            return Ok(None);
+        }
+
+        // Load all lyric sources in parallel and prefer word-by-word sync.
+        let all = self.fetch_all_lyrics(t).await?;
+        let found = Lyrics::pick_best(&all);
         self.lyrics_cache.put(&key, found.as_ref());
         Ok(found)
     }

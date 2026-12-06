@@ -27,6 +27,7 @@
   import Page from "./lib/shell/Page.svelte";
   import Overlays from "./lib/shell/Overlays.svelte";
   import Outdated from "./lib/overlays/Outdated.svelte";
+  import UpdatePrompt from "./lib/overlays/UpdatePrompt.svelte";
   import PlaybackHelp from "./lib/overlays/PlaybackHelp.svelte";
   import SettingsModal from "./lib/settings/SettingsModal.svelte";
   import Compact from "./lib/compact/Compact.svelte";
@@ -467,7 +468,7 @@
   <Overlays />
   <Toasts />
   <TooltipLayer />
-  {#if app.outdated}<Outdated />{/if}
+  {#if app.outdated}<Outdated />{:else if app.update && app.updatePromptOpen && !app.settingsOpen}<UpdatePrompt />{/if}
   {#if app.playbackHelp}<PlaybackHelp />{/if}
 {/if}
 {#if restarting.on && !share && !mini}<Restarting />{/if}
@@ -509,5 +510,5 @@
   .ftb .wb { width: 34px; height: 28px; border-radius: 6px; display: grid; place-items: center; color: var(--dim); transition: background-color .12s, color .12s; }
   .ftb .wb:hover { background: rgba(255, 255, 255, .08); color: var(--text); }
   .ftb .wb.close:hover { background: #c42b1c; color: #fff; }
-  .fbody { flex: 1; min-height: 0; display: grid; place-items: center; padding: 16px; }
+  .fbody { flex: 1; min-width: 0; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr); place-items: center; padding: 16px; }
 </style>

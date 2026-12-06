@@ -305,6 +305,7 @@ pub fn check_look_file(look: &LookSpec, name: &str, bytes: &[u8]) -> Result<()> 
         "png" if look.app_icon.as_deref() == Some(name) => return check_app_icon(bytes).map_err(|e| anyhow!("{name}: {e}")),
         "png" | "jpg" | "jpeg" | "webp" => crate::backgrounds::image_ext(bytes).is_some(),
         "gif" => bytes.starts_with(b"GIF8"),
+        "mp4" | "webm" => crate::backgrounds::media_ext(bytes) == Some(ext.as_str()),
         "svg" => std::str::from_utf8(bytes).is_ok_and(|s| s.contains("<svg")),
         "woff2" => bytes.starts_with(b"wOF2"),
         "woff" => bytes.starts_with(b"wOFF"),

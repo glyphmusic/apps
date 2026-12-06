@@ -6,8 +6,8 @@
   import { onMount } from "svelte";
   import { app } from "../state.svelte";
   import { t } from "../i18n.svelte";
-  import { tip } from "../ui.svelte";
-  import { bgs, loadBackgrounds, pickBackground, removeBackground, setBackground } from "../backgrounds.svelte";
+  import { fx, tip } from "../ui.svelte";
+  import { bgs, isVideoBg, loadBackgrounds, pickBackground, removeBackground, setBackground } from "../backgrounds.svelte";
   import { debounced } from "./util";
   import Icon from "../components/Icon.svelte";
   import ThinBar from "../components/ThinBar.svelte";
@@ -43,7 +43,7 @@
   {#snippet right()}
     <div class="hr-pills">
       <span class="cur-pill">{curItem ? (curItem.plugin ?? t("bg.own")) : t("bg.none")}</span>
-      <AdvHint variant="pill" />
+      {#if cur}<AdvHint variant="pill" />{/if}
     </div>
   {/snippet}
 
@@ -54,9 +54,17 @@
     </button>
     {#each bgs.items as b (b.id)}
       {@const on = cur === b.id}
+      {@const vid = isVideoBg(b)}
       <div class="tile-wrap">
         <button class="scard" class:on role="radio" aria-checked={on} aria-label={b.plugin ?? t("bg.own")} onclick={() => setBackground(b.id)}>
-          <div class="prev" style:background-image={`url("${b.url}")`}></div>
+          {#if vid}
+            <div class="prev">
+              <video src={b.url} muted loop playsinline autoplay={!fx.reduce} preload="metadata"></video>
+              <span class="vid-dot" aria-hidden="true"><Icon name="play" size={9} color="rgba(255,255,255,.92)" /></span>
+            </div>
+          {:else}
+            <div class="prev" style:background-image={`url("${b.url}")`}></div>
+          {/if}
           <span class="sl">{b.plugin ?? t("bg.own")}</span>
         </button>
         {#if !b.plugin}
@@ -74,20 +82,21 @@
     </button>
   </div>
 
-  {#if adv.on && cur}
-    <div class="sub-rows" transition:advGrow>
-      <div class="srow-inline">
-        <div class="s-col">
-          <div class="s-lab">
-            <span>{t("bg.contrast")}</span>
-            <InfoTip text={t("bg.contrast.desc")} />
-          </div>
-          <InfoTip text={t("bg.contrast.desc")} under />
+  <div class="sub-rows">
+    <div class="srow-inline">
+      <div class="s-col">
+        <div class="s-lab">
+          <span>{t("bg.blur")}</span>
+          <InfoTip text={t("bg.blur.desc")} />
         </div>
-        <div class="bar">
-          <Segmented value={contrastVal} options={contrastOptions} onpick={pickContrast} />
-        </div>
+        <InfoTip text={t("bg.blur.desc")} under />
       </div>
+      <div class="bar">
+        <ThinBar width={160} value={v.bg_blur ?? 0} onpick={(f) => slide("bg_blur", f)} />
+        <span class="mono val">{Math.round((v.bg_blur ?? 0) * 100)}%</span>
+      </div>
+    </div>
+    {#if cur}
       <div class="srow-inline">
         <div class="s-col">
           <div class="s-lab">
@@ -101,15 +110,22 @@
           <span class="mono val">{Math.round((v.bg_dim ?? 0.35) * 100)}%</span>
         </div>
       </div>
-      <div class="srow-inline">
-        <div class="s-lab"><span>{t("bg.blur")}</span></div>
-        <div class="bar">
-          <ThinBar width={160} value={v.bg_blur ?? 0} onpick={(f) => slide("bg_blur", f)} />
-          <span class="mono val">{Math.round((v.bg_blur ?? 0) * 100)}%</span>
+      {#if adv.on}
+        <div class="srow-inline" transition:advGrow>
+          <div class="s-col">
+            <div class="s-lab">
+              <span>{t("bg.contrast")}</span>
+              <InfoTip text={t("bg.contrast.desc")} />
+            </div>
+            <InfoTip text={t("bg.contrast.desc")} under />
+          </div>
+          <div class="bar">
+            <Segmented value={contrastVal} options={contrastOptions} onpick={pickContrast} />
+          </div>
         </div>
-      </div>
-    </div>
-  {/if}
+      {/if}
+    {/if}
+  </div>
 </VisualCard>
 
 <style>
@@ -121,6 +137,8 @@
   .scard { display: flex; flex-direction: column; align-items: center; gap: 7px; padding: 6px; border-radius: 10px; min-width: 0; transition: background-color .15s ease-out; }
   .scard:disabled { cursor: default; }
   .prev { position: relative; width: 100%; aspect-ratio: 16 / 9; border-radius: 8px; overflow: hidden; background: #030303 center / cover no-repeat; transition: transform .15s var(--ease); }
+  .prev video { width: 100%; height: 100%; object-fit: cover; display: block; pointer-events: none; }
+  .vid-dot { position: absolute; left: 6px; bottom: 6px; width: 18px; height: 18px; border-radius: 50%; background: rgba(10, 10, 12, .72); display: grid; place-items: center; pointer-events: none; }
   .prev.none { background: radial-gradient(120% 90% at 30% 110%, rgba(var(--accent-rgb), .55), transparent 60%), #030303; }
   .prev.add { background: #141416; }
   .prev.busy .mid :global(span) { animation: spin 1s linear infinite; }

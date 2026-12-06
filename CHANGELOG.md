@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.16.3 - 2026-12-06
+
+### Added
+
+- **Animated custom backgrounds (GIF, MP4, WebM)**: set a GIF, MP4, or WebM video as your custom background in Settings > Appearance alongside PNG, JPEG, and WebP pictures, with darken and blur controls.
+- **Opt out of Glyph charts**: Settings > Account now has a "Count toward Glyph charts" toggle that stops counting your listens and saved songs and removes your previous counts.
+- **Update prompt**: Glyph now shows a prompt when a new version is ready so you can update directly or choose Later.
+
+### Changed
+
+- **Search relevance feedback**: Glyph anonymously reports satisfied search picks so future search results rank better.
+- **Status, Jam, and lyrics polish**: improved live service status handling, Jam sync, and lyrics loading.
+
+### Fixed
+
+- **Keyless import and shared playlists**: initialized `Track.popularity` in keyless import and the share decoder.
+
 ## 0.16.2 - 2026-12-06
 
 ### Added

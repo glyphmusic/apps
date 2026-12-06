@@ -13,15 +13,16 @@
   import { trackKey } from "../api/types";
   import { fx, setGlow, setContrastMode } from "../ui.svelte";
   import { t } from "../i18n.svelte";
-  import { bgUrl, bgs, loadBackgrounds, pictureLuma } from "../backgrounds.svelte";
+  import { bgItem, bgUrl, bgs, isVideoBg, loadBackgrounds, pictureLuma } from "../backgrounds.svelte";
 
   let { blurred = false }: { blurred?: boolean } = $props();
 
   let glowEl = $state<HTMLCanvasElement | undefined>();
   let asciiEl = $state<HTMLCanvasElement | undefined>();
+  let bgVideoEl = $state<HTMLVideoElement | undefined>();
   let glow = $state<Glow | null>(null);
 
-  // The picture picked in Settings > Appearance (null while unknown or gone).
+  // The background picked in Settings > Appearance (null while unknown or gone).
   const picId = $derived(app.config?.visuals.bg_image || "");
   let lastRefreshedPic = "";
   $effect(() => {
@@ -31,9 +32,13 @@
       void loadBackgrounds();
     }
   });
-  const picUrl = $derived(picId ? bgUrl(picId) : null);
+  const picItem = $derived(picId ? bgItem(picId) : null);
+  const picUrl = $derived(picItem?.url ?? null);
+  const picIsVideo = $derived(isVideoBg(picItem));
   const picDim = $derived(Math.min(0.9, Math.max(0, app.config?.visuals.bg_dim ?? 0.35)));
-  const picBlur = $derived(Math.min(1, Math.max(0, app.config?.visuals.bg_blur ?? 0)));
+  const bgBlur = $derived(Math.min(1, Math.max(0, app.config?.visuals.bg_blur ?? 0)));
+  const bgBlurPx = $derived(Math.round(bgBlur * 40));
+  const bgBlurScale = $derived(bgBlur > 0 ? 1 + bgBlur * 0.08 : 1);
   const solid = $derived(!app.config || app.config.visuals.glow_shape === "solid" || !!picUrl);
   // Settings > Appearance > Animations. A canvas keeps the kind of drawing it
   // started with, so a switch brings new canvases (the {#key} below). A
@@ -65,15 +70,16 @@
     };
   });
 
-  // Text ink on a picture: dark when effective brightness (after dimming)
+  // Text ink on a picture/GIF/video: dark when effective brightness (after dimming)
   // crosses the WCAG dark-vs-light contrast midpoint (~0.45 sRGB / ~0.22 linear).
   let picLuma = $state<number | null>(null);
   $effect(() => {
     const u = picUrl;
+    const isVid = picIsVideo;
     picLuma = null;
     if (!u) return;
     let alive = true;
-    void pictureLuma(u).then((l) => { if (alive) picLuma = l; });
+    void pictureLuma(u, isVid).then((l) => { if (alive) picLuma = l; });
     return () => { alive = false; };
   });
   const effectivePicLin = $derived.by(() => {
@@ -109,6 +115,24 @@
   $effect(() => { glow?.setPaused(app.splash || app.settingsOpen || app.onboarding || videoActive); });
   $effect(() => { if (glow) glow.playing = app.playing; });
 
+  // Pause looping background videos when hidden, reduced-motion, or covered by a music video.
+  let docHidden = $state(typeof document !== "undefined" ? document.hidden : false);
+  $effect(() => {
+    const onVis = () => { docHidden = document.hidden; };
+    document.addEventListener("visibilitychange", onVis);
+    return () => document.removeEventListener("visibilitychange", onVis);
+  });
+  $effect(() => {
+    const el = bgVideoEl;
+    if (!el || !picIsVideo) return;
+    const pause = fx.reduce || app.splash || app.onboarding || videoActive || docHidden;
+    if (pause) {
+      el.pause();
+    } else {
+      void el.play().catch(() => {});
+    }
+  });
+
   // Shape and colours follow the song (skipped completely in solid mode).
   let lastTrackKey = "";
   $effect(() => {
@@ -136,14 +160,54 @@
 
 {#if picUrl}
   <div class="bg solid" style:background={baseCss}></div>
-  <div class="bg pic" class:blurred style:background-image={`url("${picUrl}")`} style:--pic-blur="{Math.round(picBlur * 40)}px" style:--pic-scale={picBlur > 0 ? 1 + picBlur * 0.08 : 1}></div>
+  {#if picIsVideo}
+    <video
+      bind:this={bgVideoEl}
+      class="bg pic pic-vid"
+      class:blurred
+      class:has-blur={bgBlur > 0}
+      class:video-off={videoActive}
+      src={picUrl}
+      muted
+      loop
+      playsinline
+      autoplay={!fx.reduce}
+      style:--bg-blur="{bgBlurPx}px"
+      style:--bg-scale={bgBlurScale}
+    ></video>
+  {:else}
+    <div
+      class="bg pic"
+      class:blurred
+      class:has-blur={bgBlur > 0}
+      style:background-image={`url("${picUrl}")`}
+      style:--bg-blur="{bgBlurPx}px"
+      style:--bg-scale={bgBlurScale}
+    ></div>
+  {/if}
   <div class="bg pic-dim" style:opacity={picDim}></div>
 {:else if solid}
   <div class="bg solid" style:background={baseCss}></div>
 {:else}
   {#key renderMode}
-    <canvas class="bg glow" class:blurred class:video-off={videoActive} bind:this={glowEl}></canvas>
-    <canvas class="bg ascii" class:blurred class:video-off={videoActive} bind:this={asciiEl}></canvas>
+    <canvas
+      class="bg glow"
+      class:blurred
+      class:has-blur={bgBlur > 0}
+      class:video-off={videoActive}
+      style:--bg-blur="{bgBlurPx}px"
+      style:--bg-scale={bgBlurScale}
+      bind:this={glowEl}
+    ></canvas>
+    <canvas
+      class="bg ascii"
+      class:blurred
+      class:has-blur={bgBlur > 0}
+      class:video-off={videoActive}
+      style:--bg-blur="{bgBlurPx}px"
+      style:--bg-scale={bgBlurScale}
+      bind:this={asciiEl}
+    ></canvas>
   {/key}
 {/if}
 
@@ -151,11 +215,13 @@
   .bg { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; contain: strict; transition: filter .18s ease-out; }
   .bg.video-off { display: none; }
   .bg.solid { z-index: 0; transition: none; }
-  /* The picture fills the window; blur reaches past the edges so they stay sharp-free. */
-  .bg.pic { z-index: 0; background-size: cover; background-position: center; filter: blur(var(--pic-blur, 0px)); transform: scale(var(--pic-scale, 1)); }
-  .bg.pic.blurred { filter: blur(calc(var(--pic-blur, 0px) + 14px)) saturate(1.1); }
-  .bg.pic-dim { z-index: 0; background: #000; transition: opacity .18s ease-out; }
+  /* The background fills the window; blur scales slightly past the edges so they stay clean. */
+  .bg.pic { z-index: 0; background-size: cover; background-position: center; }
+  .bg.pic-vid { object-fit: cover; }
+  .bg.has-blur { filter: blur(var(--bg-blur, 0px)); transform: scale(var(--bg-scale, 1)); }
   .bg.blurred { filter: blur(14px) saturate(1.1); }
+  .bg.has-blur.blurred { filter: blur(calc(var(--bg-blur, 0px) + 14px)) saturate(1.1); }
+  .bg.pic-dim { z-index: 0; background: #000; transition: opacity .18s ease-out; }
   .glow { z-index: 0; image-rendering: auto; }
   .ascii { z-index: 0; image-rendering: pixelated; }
 </style>

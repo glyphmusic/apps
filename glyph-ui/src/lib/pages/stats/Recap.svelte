@@ -142,6 +142,6 @@
   .n { width: 22px; font-size: var(--sm); color: var(--faint); flex: none; }
   .an { flex: 1; min-width: 0; font-size: var(--md); font-weight: 500; }
   .tm { width: 90px; text-align: right; font-size: var(--sm); color: var(--dim); }
-  .rows { display: flex; flex-direction: column; padding: 8px; }
+  .rows { display: flex; flex-direction: column; padding: 8px; --row-bleed: 0px; }
   .btns { display: flex; gap: 8px; }
 </style>

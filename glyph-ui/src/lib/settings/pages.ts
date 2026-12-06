@@ -211,6 +211,7 @@ export const OPTIONS: [SettingsPage, number, string, string][] = [
   ["account", 0, "account.handle", "handle name rename umbenennen"],
   ["account", 0, "account.library", "sync api keys schlüssel encryption verschlüsselung e2e library bibliothek"],
   ["account", 0, "account.glyph_links", "share teilen link copy kopieren glyph.my yt-dlp browser"],
+  ["account", 0, "account.community_charts", "charts community most played listened saved liked opt out privacy privatsphäre beitragen"],
   ["account", 1, "profile.avatar", "profile profil picture bild avatar pfp foto photo"],
   ["account", 1, "profile.banner", "profile profil banner header titelbild"],
   ["account", 1, "profile.public", "privacy privatsphäre public öffentlich private privat profile profil"],

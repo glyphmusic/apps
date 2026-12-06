@@ -990,6 +990,33 @@ impl ServerClient {
         Ok(())
     }
 
+    /// `POST /v1/community/clear`: remove the caller's counted likes and plays (opt-out).
+    pub async fn clear_community_data(&self) -> Result<()> {
+        let _ = Self::check(
+            self.member_request(self.post("/v1/community/clear"))
+                .await
+                .timeout(Duration::from_secs(8))
+                .send()
+                .await?,
+        )
+        .await?;
+        Ok(())
+    }
+
+    /// `POST /v1/search/pick`: anonymous satisfied-listen / early-skip search feedback.
+    pub async fn record_search_pick(&self, req: &glyph_protocol::SearchPickRequest) -> Result<()> {
+        let _ = Self::check(
+            self.member_request(self.post("/v1/search/pick"))
+                .await
+                .timeout(Duration::from_secs(6))
+                .json(req)
+                .send()
+                .await?,
+        )
+        .await?;
+        Ok(())
+    }
+
     /// `POST /v1/artists/meta`: batch service-based verification & portrait URLs.
     pub async fn artists_meta(&self, names: &[String]) -> Result<ArtistsMetaResponse> {
         let body = ArtistsMetaRequest { names: names.to_vec() };

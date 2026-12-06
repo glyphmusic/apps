@@ -26,6 +26,7 @@
   // Something runs on this device (local mode, or a mix): a row at the
   // bottom that opens Settings > Playback to switch.
   const local = $derived(!onWeb() && anyLocal());
+  const directServer = $derived(/^(off|direct)$/i.test(app.config?.server_url?.trim() ?? ""));
   const localKey = $derived(playMode() === "device" ? "mode.local.title" : "mode.mixed.title");
   function go(f: () => void) { close(); f(); }
   const rows = $derived<{ icon: string; label: string; run: () => void; menu?: (e: MouseEvent) => void }[]>([
@@ -35,7 +36,7 @@
     { icon: "history", label: t("home.recent"), run: () => app.openListView({ kind: "recent" }) },
     ...(app.library.downloads.length ? [{ icon: "arrow-down-to-line", label: t("library.downloads"), run: () => app.openListView({ kind: "downloads" }) }] : []),
     ...(onWeb() ? [] : [
-      { icon: "users", label: t("jam.title"), run: () => { app.showQueue = false; app.showDevices = true; app.jamOpen = true; } },
+      ...(app.account != null && !directServer ? [{ icon: "users", label: t("jam.title"), run: () => { app.showQueue = false; app.showDevices = true; app.jamOpen = true; } }] : []),
       { icon: "arrow-right-left", label: t("library.migrate"), run: () => app.openSettings("migrate") },
     ]),
     ...(onWeb() && !pwa.installed ? [{ icon: "smartphone", label: t(pwa.ios ? "web.pwa.add_home" : "web.install_app"), run: openInstallSheet }] : []),
@@ -84,7 +85,7 @@
         </button>
       {/if}
       {#if app.update}
-        <button class="upd" onclick={() => go(() => { app.settingsDirect = "about"; app.openSettings("about"); })}>
+        <button class="upd" onclick={() => go(() => app.openUpdatePrompt())}>
           <span class="ui"><Icon name="arrow-up" size={18} color="#000" /></span>
           <span class="pt">
             <span class="ut trunc">{tf("update.badge", { v: app.update.version.replace(/^v/, "") })}</span>

@@ -185,6 +185,7 @@ export function applySharedSettings(cfg: Config, sections: Record<string, unknow
   if (isObj(sections.sharing)) {
     const s = sections.sharing;
     if (typeof s.glyph_links === "boolean") cfg.sharing.glyph_links = s.glyph_links;
+    if (typeof s.community_charts === "boolean") cfg.sharing.community_charts = s.community_charts;
     if (Array.isArray(s.profile_sections)) {
       cfg.sharing.profile_sections = s.profile_sections.filter(
         (x): x is ProfileSection => (PROFILE_SECTIONS as readonly unknown[]).includes(x),

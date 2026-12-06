@@ -7,7 +7,7 @@ import { app } from "../state.svelte";
 import { tf } from "../i18n.svelte";
 import { openPlugin, setTab } from "./settings.svelte";
 import { loadPlugins, pl } from "./plugins-state.svelte";
-import { lyr } from "../pages/nowplaying/lyrics-state.svelte";
+import { lyr, loadAlternatives } from "../pages/nowplaying/lyrics-state.svelte";
 import type { Lyrics } from "../api/types";
 import { askOpenUrl, initPluginExtras } from "./plugin-extras.svelte";
 import { initPluginSlots } from "../plugin-slots.svelte";
@@ -72,13 +72,17 @@ export async function initPluginEvents() {
     else if (e.kind === "zip_failed") app.toastProblem(tf("plugins.zip.folder_failed", { name: e.name, e: e.error }));
   });
 
-  // Lyrics a plugin published: shown when the song has none (or already shows plugin lyrics).
+  // Lyrics a plugin published: shown when the song has none, already shows
+  // plugin lyrics, or the plugin adds word-by-word sync.
   api.on("plugin_lyrics", (e) => {
     if (e.key !== app.currentKey) return;
     const shown = app.lyrics.lyrics;
-    if (!shown || shown.source?.startsWith("Plugin: ")) app.lyrics = { key: e.key, lyrics: e.lyrics as Lyrics, loading: false };
-    // The choices list is read again the next time it is needed.
+    const incoming = e.lyrics as Lyrics;
+    if (!shown || shown.source?.startsWith("Plugin: ") || (!shown.word_synced && !!incoming.word_synced && shown.source !== "Custom" && shown.source !== "AI")) {
+      app.lyrics = { key: e.key, lyrics: incoming, loading: false };
+    }
     lyr.loaded = false;
+    void loadAlternatives();
   });
 
   // A plugin stopped: its lyrics are no choice anymore, and shown ones are replaced.

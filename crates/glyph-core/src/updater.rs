@@ -24,7 +24,7 @@ use crate::config::UpdatesConfig;
 use crate::paths;
 use anyhow::{anyhow, bail, Context, Result};
 use futures::StreamExt;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
 use tokio::io::AsyncWriteExt;
@@ -33,7 +33,7 @@ use tokio::io::AsyncWriteExt;
 pub const CHECK_INTERVAL_SECS: u64 = 24 * 3600;
 const MAX_DOWNLOAD_BYTES: u64 = 400 * 1024 * 1024;
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct UpdateInfo {
     pub version: String,
     pub notes: String,
@@ -238,6 +238,55 @@ fn last_check_path() -> PathBuf {
     paths::data_dir().join("update_check")
 }
 
+fn cached_update_path() -> PathBuf {
+    paths::data_dir().join("update_cached.json")
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+struct CachedUpdate {
+    channel: String,
+    info: UpdateInfo,
+}
+
+fn load_cached_update(channel: &str, current: &str) -> Option<UpdateInfo> {
+    let raw = std::fs::read_to_string(cached_update_path()).ok()?;
+    let c: CachedUpdate = serde_json::from_str(&raw).ok()?;
+    if !c.channel.eq_ignore_ascii_case(channel) || c.info.downgrade || !is_newer(current, &c.info.version) {
+        return None;
+    }
+    Some(c.info)
+}
+
+fn save_cached_update(channel: &str, status: &UpdateStatus) {
+    let path = cached_update_path();
+    match status {
+        UpdateStatus::Available(info) if !info.downgrade => {
+            if let Ok(bytes) = serde_json::to_vec(&CachedUpdate { channel: channel.to_string(), info: info.clone() }) {
+                let _ = paths::write_atomic(&path, &bytes);
+            }
+        }
+        UpdateStatus::UpToDate { .. } | UpdateStatus::Available(_) => {
+            let _ = std::fs::remove_file(path);
+        }
+        UpdateStatus::Skipped => {}
+    }
+}
+
+/// True when the server's `/v1/health` pin for `channel` names a version
+/// newer than both the running app and any cached update — lets a freshly
+/// published release bypass the 24 h GitHub check throttle.
+fn pin_is_unseen(pins: &Pins, channel: &str, current: &str, cached: Option<&UpdateInfo>) -> bool {
+    let pin = if channel.eq_ignore_ascii_case("prerelease") { pins.latest.as_deref() } else { pins.stable.as_deref() };
+    let Some(pin) = pin else { return false };
+    if !is_newer(current, pin) {
+        return false;
+    }
+    match cached {
+        Some(c) => is_newer(&c.version, pin),
+        None => true,
+    }
+}
+
 fn checked_recently() -> bool {
     std::fs::read_to_string(last_check_path())
         .ok()
@@ -251,10 +300,21 @@ fn record_check() {
 }
 
 /// Checks GitHub. With `automatic = true` the 24 h throttle and
-/// `check_on_start` apply (`Skipped`); manual checks always hit GitHub.
+/// `check_on_start` apply (`Skipped`, or the cached available update so
+/// restarts within 24 h keep showing it); a newer server pin in `/v1/health`
+/// bypasses the throttle. Manual checks always hit GitHub.
 pub async fn check(http: &reqwest::Client, cfg: &UpdatesConfig, automatic: bool, pins: &Pins) -> Result<UpdateStatus> {
-    if automatic && (!cfg.check_on_start || checked_recently()) {
+    if automatic && !cfg.check_on_start {
         return Ok(UpdateStatus::Skipped);
+    }
+    if automatic && checked_recently() {
+        let cached = load_cached_update(&cfg.channel, current_version());
+        if !pin_is_unseen(pins, &cfg.channel, current_version(), cached.as_ref()) {
+            return Ok(match cached {
+                Some(info) => UpdateStatus::Available(info),
+                None => UpdateStatus::Skipped,
+            });
+        }
     }
     let repo = cfg.repo.trim();
     if repo.is_empty() || repo.starts_with("OWNER/") || repo.split('/').count() != 2 {
@@ -271,13 +331,17 @@ pub async fn check(http: &reqwest::Client, cfg: &UpdatesConfig, automatic: bool,
     record_check();
     if resp.status() == reqwest::StatusCode::NOT_FOUND {
         // No release published yet.
-        return Ok(UpdateStatus::UpToDate { current: current_version().into() });
+        let st = UpdateStatus::UpToDate { current: current_version().into() };
+        save_cached_update(&cfg.channel, &st);
+        return Ok(st);
     }
     if !resp.status().is_success() {
         bail!("GitHub answered HTTP {}", resp.status());
     }
     let releases: Vec<GhRelease> = resp.json().await?;
-    Ok(evaluate_pinned(releases, repo, &cfg.channel, pins, current_version(), current_target(), exe_is_package_managed()))
+    let st = evaluate_pinned(releases, repo, &cfg.channel, pins, current_version(), current_target(), exe_is_package_managed());
+    save_cached_update(&cfg.channel, &st);
+    Ok(st)
 }
 
 // ---------------------------------------------------------------- install
@@ -691,5 +755,27 @@ mod tests {
         assert_eq!(std::fs::read(&out2).unwrap(), b"TARBIN");
 
         assert!(extract_binary(&dir.path().join("x.rar"), &out2).is_err());
+    }
+
+    #[test]
+    fn pin_bypasses_throttle_only_when_newer_than_current_and_cached() {
+        let pins = Pins { stable: Some("0.16.0".into()), latest: Some("0.16.2".into()) };
+        assert!(pin_is_unseen(&pins, "stable", "0.14.2", None));
+        assert!(!pin_is_unseen(&pins, "stable", "0.16.0", None));
+        assert!(pin_is_unseen(&pins, "prerelease", "0.16.0", None));
+        let cached_160 = UpdateInfo {
+            version: "0.16.0".into(),
+            notes: String::new(),
+            html_url: String::new(),
+            asset_url: None,
+            sha256_url: None,
+            signature_url: None,
+            repo: "glyphmusic/apps".into(),
+            tag: "v0.16.0".into(),
+            can_self_install: false,
+            downgrade: false,
+        };
+        assert!(!pin_is_unseen(&pins, "stable", "0.14.2", Some(&cached_160)));
+        assert!(pin_is_unseen(&pins, "prerelease", "0.14.2", Some(&cached_160)));
     }
 }

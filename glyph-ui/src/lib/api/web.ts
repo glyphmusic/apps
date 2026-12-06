@@ -83,7 +83,7 @@ export function webConfig(): Config {
     audio: { crossfade_s: 0, quality: "auto", download_quality: "high", download_parallelism: 3, download_adaptive: true, level: "normal", normalize: false, hide_explicit: false, channels: "stereo", eq_enabled: false, eq_preset: "flat", eq_gains: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0], eq_user_presets: [], eq_bass_db: 0, eq_headroom_db: 0, output_device: null },
     storage: { cache_limit_mb: 0, data_saver: false, download_dir: null },
     integrations: { discord_presence: false, discord_jam_invite: false, discord_client_id: "" },
-    sharing: { glyph_links: true, profile_sections: ["playlists", "top", "recent"] },
+    sharing: { glyph_links: true, community_charts: true, profile_sections: ["playlists", "top", "recent"] },
     player: { volume: 0.8, shuffle: false, repeat: "off", show_queue: false, mini_on_top: false, mini_large: false },
     playback: { shuffle: "smart", skip_unplayable: true, patient_search: false },
     lists: { sort: {} },
@@ -417,7 +417,7 @@ export class WebBackend implements Backend {
             if (!this.playTrackState.countedPlay && this.playTrackState.listenedMs >= threshMs) {
               this.playTrackState.countedPlay = true;
               if (this.config.stats.enabled) this.stats.addPlay(p.current);
-              if (!p.current.id.startsWith("local:")) server.recordCommunityPlay(p.current).catch(() => {});
+              if (!p.current.id.startsWith("local:") && this.config.sharing?.community_charts !== false) server.recordCommunityPlay(p.current).catch(() => {});
               if (this.tasteCfg().enabled) {
                 const ak = norm(primaryArtist(p.current.artist));
                 if (ak) this.tasteStore.artist_plays[ak] = (this.tasteStore.artist_plays[ak] ?? 0) + 1;
@@ -1706,6 +1706,7 @@ export class WebBackend implements Backend {
 
   private syncedLikesKey = "";
   private syncLikesToServer() {
+    if (this.config.sharing?.community_charts === false) return;
     const tracks = this.library.liked.filter((t) => !t.id.startsWith("local:")).slice(0, 300);
     const key = [...new Set(tracks.map(trackKey))].sort().join("\0");
     if (key === this.syncedLikesKey) return;
@@ -2244,7 +2245,7 @@ export class WebBackend implements Backend {
           delete l.liked_at[tid];
         }
         this.saveLibrary();
-        if (!a.track.id.startsWith("local:")) server.setCommunityLike(a.track, Boolean(a.on)).catch(() => {});
+        if (!a.track.id.startsWith("local:") && this.config.sharing?.community_charts !== false) server.setCommunityLike(a.track, Boolean(a.on)).catch(() => {});
       },
       like_many: (a) => {
         const l = lib();
@@ -2380,6 +2381,14 @@ export class WebBackend implements Backend {
       hidden_artists: () => lib().hidden_artists ?? [],
       toggle_hidden_artist: (a) => this.handlers.hide_artist({ artist: a.name, on: !(lib().hidden_artists ?? []).some((x) => norm(x) === norm(a.name)) }),
       search_history_add: (a) => { lib().search_history = [a.item, ...lib().search_history.filter((x) => JSON.stringify(x) !== JSON.stringify(a.item))].slice(0, 20); this.saveLibrary(); },
+      search_pick_feedback: (a) => {
+        const cfg = this.tasteCfg();
+        if (!cfg.enabled || !cfg.server_collab) return;
+        const q = String(a.query ?? "").trim();
+        const tr = a.track as Track | undefined;
+        if (q.length < 2 || !tr || tr.id.startsWith("local:")) return;
+        void server.recordSearchPick(q, tr, Number(a.listened_ms ?? 0), a.duration_ms != null ? Number(a.duration_ms) : null, Boolean(a.skipped)).catch(() => {});
+      },
       search_history_remove: (a) => { lib().search_history.splice(a.index, 1); this.saveLibrary(); },
       recommend_feedback: (a) => {
         const k = norm(String(a.artist ?? ""));
@@ -2551,8 +2560,16 @@ export class WebBackend implements Backend {
       set_config: (a) => {
         const wasStats = this.config.stats.enabled;
         const wasDataSaver = Boolean(this.config.storage?.data_saver);
+        const wasCommunity = this.config.sharing?.community_charts !== false;
         const prevTaste = { ...this.tasteCfg() };
         this.config = a.config;
+        const nextCommunity = this.config.sharing?.community_charts !== false;
+        if (wasCommunity && !nextCommunity) {
+          this.syncedLikesKey = "";
+          server.clearCommunityData().catch(() => {});
+        } else if (!wasCommunity && nextCommunity) {
+          this.syncLikesToServer();
+        }
         const nextDataSaver = Boolean(this.config.storage?.data_saver);
         setServerDataSaver(nextDataSaver);
         this.engine.setDataSaver(nextDataSaver);

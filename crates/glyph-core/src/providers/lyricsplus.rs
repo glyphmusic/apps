@@ -231,7 +231,8 @@ pub async fn lookup(
     None
 }
 
-/// Fetches word-synced candidates from Apple Music and Musixmatch via LyricsPlus.
+/// Fetches candidates from all LyricsPlus sources (Apple Music, Musixmatch
+/// word/line, and default/other mirrors such as Spotify) in parallel.
 pub async fn candidates(
     http: &reqwest::Client,
     title: &str,
@@ -239,13 +240,18 @@ pub async fn candidates(
     album: Option<&str>,
     duration_ms: Option<u64>,
 ) -> Vec<Lyrics> {
-    let (apple, mxm) = futures::join!(
+    let (apple, mxm, other) = futures::join!(
         lookup(http, title, artist, album, duration_ms, Some("apple")),
         lookup(http, title, artist, album, duration_ms, Some("musixmatch-word,musixmatch")),
+        lookup(http, title, artist, album, duration_ms, None),
     );
     let mut out = Vec::new();
-    for item in [apple, mxm].into_iter().flatten() {
-        if !out.iter().any(|existing: &Lyrics| existing.provider == item.provider && existing.synced.len() == item.synced.len()) {
+    for item in [apple, mxm, other].into_iter().flatten() {
+        if !out.iter().any(|existing: &Lyrics| {
+            existing.provider == item.provider
+                && existing.has_word_sync() == item.has_word_sync()
+                && existing.synced.len() == item.synced.len()
+        }) {
             out.push(item);
         }
     }

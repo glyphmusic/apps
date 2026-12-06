@@ -65,6 +65,8 @@
   const apps = $derived(devices.filter((d) => isGlyphApp(d) && !d.active && !d.offline));
   const network = $derived(devices.filter((d) => !isGlyphApp(d) && d.kind !== "this" && !d.active));
   const signedIn = $derived(app.account != null);
+  const directServer = $derived(/^(off|direct)$/i.test(app.config?.server_url?.trim() ?? ""));
+  const jamAvailable = $derived(!web && !directServer && signedIn);
   /** "Download on a device": the song playing now, to any device of the
    *  account (offline ones get it as soon as they are back). Not on the web. */
   const dlSong = $derived(app.player.current);
@@ -99,7 +101,11 @@
     return () => { stop(); clearInterval(outTimer); backend().call("account_devices_open", { open: false }); };
   });
 
-  $effect(() => { if (app.jamOpen) qualityOpen = false; else if (jam.page !== "main") jam.page = "main"; });
+  $effect(() => {
+    if (!jamAvailable && !inJam && app.jamOpen) app.jamOpen = false;
+    if (app.jamOpen) qualityOpen = false;
+    else if (jam.page !== "main") jam.page = "main";
+  });
 
   const curSub = $derived.by((): [string, boolean] => {
     if (!current || current.kind === "this") {
@@ -320,7 +326,7 @@
               {/each}
             </div>
           {/if}
-          {#if !web}
+          {#if inJam || jamAvailable}
             {#if inJam}
               <button class="jamrow jamon" onclick={openJam}>
                 <Avatar src={hostAvatar} size={22} flat />

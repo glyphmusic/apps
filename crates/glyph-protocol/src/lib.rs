@@ -487,6 +487,21 @@ pub struct TrackUnavailableReportResponse {
     pub unavailable: bool,
 }
 
+/// Anonymous search-click listen feedback (`POST /v1/search/pick`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SearchPickRequest {
+    pub query: String,
+    pub track: Track,
+    /// How long the clicked track actually played (milliseconds).
+    pub listened_ms: u64,
+    /// Total track duration if known (milliseconds).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub duration_ms: Option<u64>,
+    /// True when the listener skipped away early instead of listening.
+    #[serde(default)]
+    pub skipped: bool,
+}
+
 // ---------------------------------------------------------- /v1/youtube/hint
 
 /// `POST /v1/youtube/hint`: "this song is that YouTube video", sent by a
@@ -1632,6 +1647,7 @@ pub mod mcp {
                             "type": "object",
                             "properties": {
                                 "glyph_links": { "type": "boolean" },
+                                "community_charts": { "type": "boolean" },
                                 "profile_sections": { "type": "array", "items": { "type": "string", "enum": ["now", "playlists", "top", "recent", "artists"] } }
                             }
                         },
@@ -2262,6 +2278,8 @@ pub mod jam {
     pub const HOST_TIMEOUT_MS: u64 = 45_000;
     /// A guest may take over a jam whose host is offline this long (ms).
     pub const HANDOVER_MS: u64 = 120_000;
+    /// A disconnected member leaves, or an abandoned jam ends, after this long without any client connected (ms).
+    pub const IDLE_TIMEOUT_MS: u64 = 10 * 60 * 1000;
     /// Letters of a code (no 0/O, 1/I).
     pub const CODE_ALPHABET: &[u8] = b"ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
     pub const CODE_LEN: usize = 6;

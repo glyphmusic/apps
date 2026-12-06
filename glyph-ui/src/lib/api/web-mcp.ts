@@ -610,6 +610,7 @@ export class WebMcpManager {
       stats: { enabled: c.stats.enabled },
       sharing: {
         glyph_links: c.sharing.glyph_links,
+        community_charts: c.sharing.community_charts !== false,
         profile_sections: c.sharing.profile_sections ?? ["playlists", "top", "recent"],
       },
       integrations: {
@@ -779,6 +780,7 @@ export class WebMcpManager {
     const sh = obj(args.sharing);
     if (sh) {
       if (sh.glyph_links !== undefined) { c.sharing.glyph_links = bool(sh.glyph_links, "sharing.glyph_links"); updated.push("sharing.glyph_links"); }
+      if (sh.community_charts !== undefined) { c.sharing.community_charts = bool(sh.community_charts, "sharing.community_charts"); updated.push("sharing.community_charts"); }
       if (sh.profile_sections !== undefined) {
         if (!Array.isArray(sh.profile_sections)) throw new Error("sharing.profile_sections must be an array");
         const next: ProfileSection[] = [];

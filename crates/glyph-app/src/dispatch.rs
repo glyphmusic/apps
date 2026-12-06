@@ -296,6 +296,17 @@ pub async fn dispatch(core: &Arc<Core>, cmd: &str, args: Value) -> Result<Value,
             commands::search_history_remove(core, req(&args, "index")?);
             Ok(Value::Null)
         }
+        "search_pick_feedback" => {
+            commands::search_pick_feedback(
+                core,
+                req(&args, "query")?,
+                req(&args, "track")?,
+                req(&args, "listened_ms")?,
+                opt(&args, "duration_ms")?,
+                opt::<bool>(&args, "skipped")?.unwrap_or(false),
+            );
+            Ok(Value::Null)
+        }
         "lyrics_offset" => {
             commands::lyrics_offset(core, req(&args, "track")?, req(&args, "offset_ms")?);
             Ok(Value::Null)

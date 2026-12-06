@@ -4,6 +4,7 @@
 // state kept here.
 import { admin } from "./admin/admin.svelte";
 import { statsState } from "./pages/stats/stats.svelte";
+import { loadAlternatives, syncKey } from "./pages/nowplaying/lyrics-state.svelte";
 import { backend, connect, type Backend } from "./api/backend";
 import type {
   Account, ArtistMetaItem, ArtistPage, BackendState, Config, Device, HomeFeeds, Library, ListKey, Lyrics, PlayerState, Playlist,
@@ -29,6 +30,14 @@ import { pickRangeKeys, selectedTracksOf, toggleAllKeys, togglePickedKey } from 
 import { cleanFolderName, deleteFolder as dropFolder, folderOf, folderPlaylists, renameFolder as setFolderName, setPlaylistFolder } from "./folders";
 import { extractErrorCode, inferErrorCodeFromKey, normalizeErrorCode, stripErrorCode } from "./errors";
 import { recentErrors } from "./recent-errors.svelte";
+import { checkStatusSoon } from "./glyph-status.svelte";
+
+/** Error codes that suggest a Glyph service or upstream may be offline. */
+const STATUS_CHECK_CODES = new Set([
+  "GX-NET-002", "GX-NET-003", "GX-NET-004", "GX-NET-005",
+  "GX-NET-007", "GX-NET-008", "GX-NET-010", "GX-WEB-002",
+]);
+const STATUS_CHECK_TOAST_KEY = /offline|server_out|unreachable|web_server_failed|stream_error|player_error|search_error|radio_error/;
 
 /** Which songs in which order, and which one plays (to match the core's queue to one on screen). */
 function queueSig(q: QueueState): string {
@@ -233,6 +242,9 @@ class App {
   backendState = $state<BackendState>({ kind: "connecting" });
   account = $state<Account | null>(null);
   update = $state<UpdateInfo | null>(null);
+  /** Soft, dismissible update prompt (overlays/UpdatePrompt.svelte). Shown
+   *  automatically once per new version, or when the user taps the update badge. */
+  updatePromptOpen = $state(false);
   /** The server takes this version no more: "Update Glyph" covers the app
    *  (overlays/Outdated.svelte). `min`: the oldest version it takes, if known. */
   outdated = $state<{ min: string | null; current: string } | null>(null);
@@ -361,7 +373,7 @@ class App {
     this.version = snap.version;
     this.platform = snap.platform;
     this.outputDevices = snap.output_devices;
-    this.update = snap.update;
+    this.applyUpdate(snap.update);
     this.firstRun = snap.first_run;
     this.showQueue = snap.config.player.show_queue;
     setLang(snap.config.language || navigator.language);
@@ -382,6 +394,7 @@ class App {
       }
       const next = { ...this.player, ...p };
       this.setPlayer(next);
+      this.tickSearchPick(next);
       for (const fn of this.backendPlayerListeners) fn(next.status);
     });
     api.on("queue", (q) => {
@@ -415,6 +428,9 @@ class App {
     api.on("backend", (b) => {
       const was = this.backendState.kind;
       this.backendState = b;
+      if (b.kind === "offline" && was !== "offline") {
+        checkStatusSoon();
+      }
       if (b.kind === "ready" && !inSideWindow()) {
         if (was !== "ready") this.onBackendReady();
         else if (this.account) {
@@ -456,6 +472,7 @@ class App {
         ?? extractErrorCode(sub)
         ?? (isProblem ? inferErrorCodeFromKey(m.key) : null)
         ?? undefined;
+      if (m.key && STATUS_CHECK_TOAST_KEY.test(m.key)) checkStatusSoon();
       this.toast(sub ? `${text} · ${sub}` : text, m.kind === "ok" || !m.kind ? "ok" : m.kind === "plain" ? "plain" : "info",
         a ? { label: t(a.key), run: () => { void backend().call(a.command, a.args ?? {}); } } : undefined,
         isProblem, code);
@@ -477,7 +494,7 @@ class App {
         if (!inSideWindow()) admin.check(a.handle, this.backendState.kind === "ready");
       }
     });
-    api.on("update", (u) => (this.update = u));
+    api.on("update", (u) => this.applyUpdate(u));
     const setOutdated = (o: { outdated: boolean; min: string | null; current: string } | null | undefined) => {
       this.outdated = o?.outdated ? { min: o.min ?? null, current: o.current } : null;
     };
@@ -552,6 +569,30 @@ class App {
     this.scheduleClock();
     this.ready = true;
     if (!inSideWindow()) this.loadHome();
+  }
+
+  private applyUpdate(u: UpdateInfo | null) {
+    this.update = u;
+    if (!u || this.outdated || inSideWindow()) {
+      if (!u) this.updatePromptOpen = false;
+      return;
+    }
+    const ver = u.version.replace(/^v/, "");
+    let dismissed: string | null = null;
+    try { dismissed = localStorage.getItem("glyph.update_dismissed_version"); } catch {}
+    if (dismissed !== ver) this.updatePromptOpen = true;
+  }
+
+  openUpdatePrompt() {
+    if (this.update && !this.outdated) this.updatePromptOpen = true;
+  }
+
+  dismissUpdatePrompt() {
+    this.updatePromptOpen = false;
+    const ver = this.update?.version.replace(/^v/, "");
+    if (ver) {
+      try { localStorage.setItem("glyph.update_dismissed_version", ver); } catch {}
+    }
   }
 
   /** Keeps reactive `clock` ticking only when active UI needs smooth updates. */
@@ -1807,6 +1848,74 @@ class App {
   pickSearch(item: { kind: "song"; track: Track } | { kind: "artist"; name: string; track?: Track | null }) {
     return backend().call("search_history_add", { item });
   }
+  private pendingSearchPick: {
+    query: string;
+    track: Track;
+    key: string;
+    listenedMs: number;
+    lastTickAt: number | null;
+    sent: boolean;
+  } | null = null;
+  /** Remember that `track` was clicked from the current search so we can send
+   *  anonymous satisfied-listen (or early-skip) feedback once we know if the
+   *  user actually listened to it. */
+  noteSearchPick(track: Track, query = this.search.query) {
+    const q = query.trim();
+    if (q.length < 2 || track.id.startsWith("local:")) return;
+    // If another search pick was active and got skipped quickly, report it first.
+    if (this.pendingSearchPick && !this.pendingSearchPick.sent && this.pendingSearchPick.key !== trackKey(track)) {
+      const prev = this.pendingSearchPick;
+      if (prev.listenedMs < 12_000) {
+        this.sendSearchPick(prev, true);
+      }
+    }
+    this.pendingSearchPick = {
+      query: q,
+      track,
+      key: trackKey(track),
+      listenedMs: 0,
+      lastTickAt: null,
+      sent: false,
+    };
+  }
+  private sendSearchPick(p: NonNullable<typeof this.pendingSearchPick>, skipped: boolean) {
+    if (p.sent) return;
+    p.sent = true;
+    void backend()
+      .call("search_pick_feedback", {
+        query: p.query,
+        track: p.track,
+        listened_ms: Math.round(p.listenedMs),
+        duration_ms: p.track.duration_ms ?? null,
+        skipped,
+      })
+      .catch(() => {});
+  }
+  private tickSearchPick(p: PlayerState) {
+    const cur = this.pendingSearchPick;
+    if (!cur || cur.sent) return;
+    const playingKey = p.current ? trackKey(p.current) : null;
+    const now = performance.now();
+    if (playingKey && playingKey !== cur.key) {
+      // User switched to a different track: report early skip if < 12 s listened.
+      if (cur.listenedMs < 12_000) this.sendSearchPick(cur, true);
+      this.pendingSearchPick = null;
+      return;
+    }
+    if (playingKey === cur.key && p.status === "playing") {
+      if (cur.lastTickAt !== null) {
+        const dt = Math.min(Math.max(0, now - cur.lastTickAt), 2_000);
+        cur.listenedMs += dt;
+      }
+      cur.lastTickAt = now;
+      const dur = (p.duration ? p.duration * 1000 : 0) || cur.track.duration_ms || 0;
+      if (cur.listenedMs >= 25_000 || (dur >= 10_000 && cur.listenedMs >= dur * 0.3)) {
+        this.sendSearchPick(cur, false);
+      }
+    } else {
+      cur.lastTickAt = null;
+    }
+  }
   /** A glyph.my/p/<id> link opened in the web player (the share page sends
    *  people here): the songs open as a list to play, save or open in the
    *  app; an artist link opens the artist. */
@@ -2243,11 +2352,24 @@ class App {
     if (!cur) return;
     const key = trackKey(cur);
     this.lyrics = { key, lyrics: null, loading: true };
+    syncKey();
     backend().call<Lyrics | null>("lyrics", { track: cur }).then(async (l) => {
-      // Nothing found: lyrics a plugin published for this song, if any.
-      if (!l) l = (await backend().call<Lyrics[] | undefined>("plugin_lyrics", { key }))?.[0] ?? null;
-      if (this.lyrics.key === key) this.lyrics = { key, lyrics: l ?? null, loading: false };
-    }).catch(() => { if (this.lyrics.key === key) this.lyrics = { key, lyrics: null, loading: false }; });
+      const plugins = (await backend().call<Lyrics[] | undefined>("plugin_lyrics", { key })) ?? [];
+      if (this.lyrics.key !== key) return;
+      if (!l) {
+        l = plugins.find((p) => p.word_synced) ?? plugins[0] ?? null;
+      } else if (!l.word_synced && l.source !== "Custom" && l.source !== "AI") {
+        const wordPlugin = plugins.find((p) => p.word_synced);
+        if (wordPlugin) l = wordPlugin;
+      }
+      this.lyrics = { key, lyrics: l ?? null, loading: false };
+      void loadAlternatives();
+    }).catch(() => {
+      if (this.lyrics.key === key) {
+        this.lyrics = { key, lyrics: null, loading: false };
+        void loadAlternatives();
+      }
+    });
   }
 
   /** Preloads the signed-in user's own avatar so topbar and account overview show it right away. */
@@ -2348,6 +2470,7 @@ class App {
     const sub = rawSub ? (resolvedCode ? stripErrorCode(rawSub) : rawSub) : undefined;
     if (resolvedCode) {
       recentErrors.record(resolvedCode, sub ? `${title} · ${sub}` : title);
+      if (STATUS_CHECK_CODES.has(resolvedCode)) checkStatusSoon();
     }
     if (this.quietToasts && !undo && !problem) return;
     const id = ++this.toastSeq;

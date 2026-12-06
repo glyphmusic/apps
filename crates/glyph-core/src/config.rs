@@ -831,6 +831,10 @@ pub struct SharingConfig {
     /// plays in the browser, in Glyph and with `yt-dlp`. Off: the song's own
     /// link on its platform, and lists as a `glyph:playlist:` code.
     pub glyph_links: bool,
+    /// Signed in: count listens and saved songs anonymously toward Glyph's
+    /// "Most played" and "Most saved" community charts. Off: opt out and
+    /// remove previously counted likes and plays on the server.
+    pub community_charts: bool,
     /// Order of sections shown on the user's profile (`playlists`, `recent`).
     #[serde(default = "default_profile_sections")]
     pub profile_sections: Vec<String>,
@@ -838,7 +842,7 @@ pub struct SharingConfig {
 
 impl Default for SharingConfig {
     fn default() -> Self {
-        Self { glyph_links: true, profile_sections: default_profile_sections() }
+        Self { glyph_links: true, community_charts: true, profile_sections: default_profile_sections() }
     }
 }
 
@@ -1120,6 +1124,15 @@ mod tests {
         assert!(!Config::from_toml("[sharing]
 glyph_links = false
 ").unwrap().sharing.glyph_links);
+    }
+
+    #[test]
+    fn community_charts_are_on_unless_turned_off() {
+        assert!(Config::default().sharing.community_charts);
+        assert!(Config::from_toml("").unwrap().sharing.community_charts);
+        assert!(!Config::from_toml("[sharing]
+community_charts = false
+").unwrap().sharing.community_charts);
     }
 
     #[test]

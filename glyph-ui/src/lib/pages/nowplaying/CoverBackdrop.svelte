@@ -23,28 +23,29 @@
 </script>
 
 {#if pal}
-  {#key key}
-    <div
-      class="cb"
-      class:blurred
-      class:still={fx.reduce}
-      style:--c0={rgbCss(pal[0])}
-      style:--c1={rgbCss(pal[1])}
-      style:--c2={rgbCss(pal[2])}
-      transition:fade|global={{ duration: 700 }}
-      aria-hidden="true"
-    >
-      <span class="b b1"></span>
-      <span class="b b2"></span>
-      <span class="b b3"></span>
-      <span class="shade"></span>
-    </div>
-  {/key}
+  <div class="cb-host" class:blurred transition:fade|global={{ duration: 700 }} aria-hidden="true">
+    {#key key}
+      <div
+        class="cb"
+        class:still={fx.reduce}
+        style:--c0={rgbCss(pal[0])}
+        style:--c1={rgbCss(pal[1])}
+        style:--c2={rgbCss(pal[2])}
+        transition:fade={{ duration: 700 }}
+      >
+        <span class="b b1"></span>
+        <span class="b b2"></span>
+        <span class="b b3"></span>
+        <span class="shade"></span>
+      </div>
+    {/key}
+  </div>
 {/if}
 
 <style>
-  .cb { position: fixed; inset: 0; z-index: 0; pointer-events: none; overflow: hidden; contain: strict; background: linear-gradient(160deg, rgba(var(--c0), .95), rgba(var(--c0), .55) 60%, #050505); transition: filter .18s ease-out; }
-  .cb.blurred { filter: blur(14px) saturate(1.1); }
+  .cb-host { position: fixed; inset: 0; z-index: 0; pointer-events: none; overflow: hidden; contain: strict; background: #050505; transition: filter .18s ease-out; }
+  .cb-host.blurred { filter: blur(14px) saturate(1.1); }
+  .cb { position: absolute; inset: 0; overflow: hidden; background: linear-gradient(160deg, rgba(var(--c0), .95), rgba(var(--c0), .55) 60%, #050505), #050505; }
   .b { position: absolute; width: 70vmax; height: 70vmax; border-radius: 50%; filter: blur(90px); opacity: .75; will-change: transform; }
   .b1 { left: -18vmax; top: -22vmax; background: radial-gradient(circle, rgb(var(--c1)) 0%, rgba(var(--c1), 0) 68%); animation: drift1 26s ease-in-out infinite alternate; }
   .b2 { right: -20vmax; bottom: -26vmax; background: radial-gradient(circle, rgb(var(--c2)) 0%, rgba(var(--c2), 0) 68%); opacity: .6; animation: drift2 32s ease-in-out infinite alternate; }

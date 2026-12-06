@@ -1,7 +1,7 @@
-# Glyph 0.16.2 - 2026-12-06
+# Glyph 0.16.3 - 2026-12-06
 
-- **Community charts & new look**: Home shows Most played and Most saved on Glyph, and Glyph now uses Figtree and filled icons by default (configurable in Settings > Appearance).
-- **Faster taste rating & version picker**: Easy taste rating pre-warms songs and skips unplayable ones; "Not the right one?" lets you preview and scrub other versions directly.
-- **Polish & integrations**: smooth icon morph transitions, automatic profile colour from banner or picture, and an optional Discord Jam join button.
+- **Animated custom backgrounds**: use GIF, MP4, or WebM files as your background in Settings > Appearance, with darken and blur controls.
+- **Community charts opt-out & update prompt**: toggle "Count toward Glyph charts" in Settings > Account (and clear previous counts), plus a new in-app prompt when an update is available.
+- **Search, Jam, status, and lyrics fixes**: anonymous search relevance feedback, improved live status and Jam handling, and keyless import/share decoder fixes.
 
 See CHANGELOG.md for the complete changes.

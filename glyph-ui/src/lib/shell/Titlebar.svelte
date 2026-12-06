@@ -205,7 +205,7 @@
   <div class="right">
     {#if app.update}
       {@const updateLabel = tf("update.badge", { v: app.update.version.replace(/^v/, "") })}
-      <button type="button" class="up mono" class:icon-only={compactActions} transition:fade={{ duration: 160 }} aria-label={updateLabel} use:tip={updateLabel} onclick={() => app.openSettings("about")}>
+      <button type="button" class="up mono" class:icon-only={compactActions} transition:fade={{ duration: 160 }} aria-label={updateLabel} use:tip={updateLabel} onclick={() => app.openUpdatePrompt()}>
         {#if compactActions}<Icon name="arrow-up" size={15} color="var(--ok)" />{:else}{updateLabel}{/if}
       </button>
     {/if}

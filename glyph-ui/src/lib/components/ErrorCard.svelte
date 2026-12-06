@@ -49,7 +49,7 @@
 </div>
 
 <style>
-  .card { width: 440px; max-width: calc(100vw - 32px); padding: 28px; border-radius: 16px; background: #141414; display: flex; flex-direction: column; align-items: center; gap: 10px; text-align: center; animation: rise-in .3s var(--ease) both; }
+  .card { box-sizing: border-box; width: 440px; max-width: calc(100vw - 32px); min-width: 0; padding: 28px; border-radius: 16px; background: #141414; display: flex; flex-direction: column; align-items: center; gap: 10px; text-align: center; animation: rise-in .3s var(--ease) both; }
   .card.compact { background: #141414; }
   h2 { margin: 0; font-size: calc(17px * var(--k)); font-weight: 600; color: var(--text); }
   p { margin: 0; max-width: 360px; font-size: var(--md); line-height: 1.45; color: var(--dim); }
@@ -59,13 +59,13 @@
   .tog:hover { color: var(--dim); }
   .chev { display: inline-flex; transition: transform .2s var(--ease); }
   .chev.open { transform: rotate(180deg); }
-  .det { width: 100%; display: flex; flex-direction: column; gap: 8px; align-items: flex-end; }
-  pre { width: 100%; max-height: 160px; margin: 0; padding: 10px 12px; overflow: auto; border-radius: 8px; background: rgba(255, 255, 255, .05); font-size: calc(11.5px * var(--k)); line-height: 1.5; color: var(--dim); text-align: left; white-space: pre-wrap; word-break: break-word; user-select: text; }
+  .det { width: 100%; min-width: 0; max-width: 100%; display: flex; flex-direction: column; gap: 8px; align-items: flex-end; }
+  pre { box-sizing: border-box; width: 100%; min-width: 0; max-width: 100%; max-height: 160px; margin: 0; padding: 10px 12px; overflow: auto; border-radius: 8px; background: rgba(255, 255, 255, .05); font-size: calc(11.5px * var(--k)); line-height: 1.5; color: var(--dim); text-align: left; white-space: pre-wrap; word-break: break-word; user-select: text; }
   .cp { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border-radius: 8px; font-size: var(--sm); color: var(--dim); transition: background-color .12s, color .12s; }
   .cp:hover { background: rgba(255, 255, 255, .06); color: var(--text); }
   /* Phones: no box, just a calm screen, with big buttons a thumb can hit and
      the details tucked away below them. */
-  :global(html.compact) .card { box-sizing: border-box; width: 100%; max-width: 420px; padding: 16px 8px; gap: 6px; background: none; border-radius: 0; }
+  :global(html.compact) .card { box-sizing: border-box; width: 100%; max-width: min(420px, 100%); min-width: 0; padding: 16px 8px; gap: 6px; background: none; border-radius: 0; }
   :global(html.compact) h2 { font-size: calc(20px * var(--k)); font-weight: 700; }
   :global(html.compact) p { font-size: calc(15px * var(--k)); }
   :global(html.compact) .btns { align-self: stretch; flex-direction: column; gap: 8px; margin-top: 12px; }

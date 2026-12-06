@@ -43,6 +43,7 @@
   function play() {
     app.selectedRow = selId;
     if (blocked) return app.toastProblem(t("toast.explicit_blocked"));
+    if (kind === "search") app.noteSearchPick(tr);
     app.play(tracks, index, context);
   }
   function menu(e: MouseEvent) {

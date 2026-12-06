@@ -9,7 +9,6 @@
   import { fade, scale } from "svelte/transition";
   import { cubicOut } from "svelte/easing";
   import Button from "../components/Button.svelte";
-  import Icon from "../components/Icon.svelte";
   import ErrorCode from "../components/ErrorCode.svelte";
   import { app } from "../state.svelte";
   import { backend } from "../api/backend";
@@ -87,7 +86,6 @@
 
 <div class="layer" transition:fade|global={{ duration: 160 }} data-part="dialog">
   <div class="panel" transition:scale|global={{ start: 0.97, duration: 180, easing: cubicOut }} role="alertdialog" aria-modal="true" aria-labelledby="outdated-title" tabindex="-1">
-    <span class="ic"><Icon name="arrow-down-to-line" size={22} /></span>
     <div class="tt" id="outdated-title">{t("outdated.title")}</div>
     <div class="body">{o.min ? tf("outdated.body", { min: o.min, current: o.current }) : tf("outdated.body_any", { current: o.current })} <ErrorCode code={ERROR_CODES.GX_UPD_002} compact /></div>
     {#if line}<div class="line" class:err={!!error} class:ok={installed}>{line}{#if errCode} <ErrorCode code={errCode} compact />{/if}</div>{/if}
@@ -106,7 +104,6 @@
 <style>
   .layer { position: fixed; inset: 0; z-index: 200; display: flex; align-items: center; justify-content: center; padding: 16px; background: rgba(0, 0, 0, .82); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); }
   .panel { width: 380px; max-width: 100%; padding: 20px; border-radius: 12px; background: #161616; display: flex; flex-direction: column; gap: 14px; }
-  .ic { width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; background: rgba(255, 255, 255, .08); color: var(--accent); }
   .tt { font-size: calc(16px * var(--k)); font-weight: 600; color: rgba(255, 255, 255, .95); }
   .body { font-size: var(--sm); line-height: 1.45; color: var(--dim); }
   .line { font-size: var(--sm); color: rgba(255, 255, 255, .7); }

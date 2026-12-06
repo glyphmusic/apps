@@ -81,7 +81,7 @@
 </div>
 
 <style>
-  .wrap { position: relative; border-radius: 10px; }
+  .wrap { position: relative; margin: 0 calc(var(--row-bleed, 8px) * -1); border-radius: 10px; }
   .wrap.swiping-wrap { overflow: hidden; }
   .under {
     position: absolute;
@@ -99,7 +99,7 @@
   .under.armed { background: var(--accent); color: #0d0d0d; }
   .u-ic { width: 38px; height: 38px; border-radius: 8px; display: grid; place-items: center; transition: transform .18s var(--ease); }
   .u-ic.pop { transform: scale(1.18); }
-  .row { position: relative; height: 56px; display: flex; align-items: center; gap: 12px; touch-action: pan-y; background: transparent; border-radius: 10px; transition: background-color .12s var(--ease), transform .16s var(--ease); }
+  .row { position: relative; height: 56px; padding: 0 8px; display: flex; align-items: center; gap: 12px; touch-action: pan-y; background: transparent; border-radius: 10px; transition: background-color .12s var(--ease), transform .16s var(--ease); }
   .row.swiping { transition: background-color .12s ease-out; background: #141416; }
   .row.settle { transition: transform .22s var(--ease); }
   .row:active:not(:has(.b:active)) { background: rgba(255, 255, 255, .05); transform: scale(.982); }

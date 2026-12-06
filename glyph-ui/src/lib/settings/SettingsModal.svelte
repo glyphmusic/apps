@@ -21,6 +21,9 @@
   import { subHidden } from "./advanced.svelte";
   import { closeDetail, findListing, loadPlugins, pl } from "./plugins-state.svelte";
   import { back as migrateBack, mg, serviceOf, toPick } from "./migrate-state.svelte";
+  import { isTauri } from "../api/backend";
+  import { onWeb } from "../web";
+  import { titlebarDown } from "../window";
 
   // Redirect away if the active settings page is not available (e.g. Integrations while signed out on /web).
   $effect(() => {
@@ -91,8 +94,19 @@
   const C = $derived(pageComponent(page));
   let scroller: HTMLDivElement | undefined = $state();
   let closing = $state(false);
+  let downOnBack = false;
+  const desktop = $derived(
+    isTauri() && app.platform !== "android" && app.platform !== "ios" && app.platform !== "web" && !onWeb(),
+  );
   $effect(() => { void page; void sui.sub; void detailName; void pl.doesAll; void mg.step; if (scroller) scroller.scrollTop = 0; });
   const close = () => (app.settingsOpen = false);
+  function onBackDown(e: MouseEvent) {
+    downOnBack = e.target === e.currentTarget;
+  }
+  function onBackClick(e: MouseEvent) {
+    if (downOnBack && e.target === e.currentTarget) close();
+    downOnBack = false;
+  }
 
   // Dim the background without backdrop-filter: App.svelte blurs .root and
   // Background directly, which stays reliable in WebView2 after animations settle.
@@ -114,7 +128,11 @@
 </script>
 
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-<div class="back" class:closing transition:backdrop onintrostart={() => (closing = false)} onoutrostart={() => (closing = true)} onclick={close}>
+<div class="back" class:closing transition:backdrop onintrostart={() => (closing = false)} onoutrostart={() => (closing = true)} onmousedown={onBackDown} onclick={onBackClick}>
+  {#if desktop}
+    <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+    <div class="drag" role="presentation" onmousedown={titlebarDown} onclick={(e) => e.stopPropagation()}></div>
+  {/if}
   <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
   <div class="panel" data-part="settings" transition:panelMotion role="dialog" tabindex="-1" aria-label={info.name} onclick={(e) => e.stopPropagation()}>
     <Nav />
@@ -150,6 +168,7 @@
 <style>
   .back { position: fixed; inset: 0; z-index: 30; display: flex; align-items: center; justify-content: center; background: rgba(0, 0, 0, .45); }
   .back.closing { pointer-events: none; }
+  .drag { position: absolute; top: 0; left: 0; right: 0; height: var(--titlebar-h); }
   .panel { position: relative; display: flex; gap: 4px; padding: 8px; width: 920px; max-width: 94%; height: 660px; max-height: 90%; border-radius: 16px; overflow: hidden; background: #141414; }
   .content { position: relative; flex: 1; min-width: 0; height: 100%; border-radius: 12px; overflow: hidden; background: #0c0c0c; }
   .page { height: 100%; padding: 22px 28px; scrollbar-width: none; -ms-overflow-style: none; }

@@ -213,7 +213,7 @@
   .fill { display: block; height: 100%; border-radius: 2px; background: var(--accent); transform-origin: left; animation: fillin .35s var(--ease) both; }
   @keyframes fillin { from { transform: scaleX(0); } to { transform: scaleX(1); } }
   .tm { width: 84px; flex: none; text-align: right; font-size: var(--sm); color: var(--dim); }
-  .rows { display: flex; flex-direction: column; padding: 8px; }
+  .rows { display: flex; flex-direction: column; padding: 8px; --row-bleed: 0px; }
   .srow { display: flex; align-items: center; gap: 8px; }
   .sr { flex: 1; min-width: 0; }
   .ex { width: 140px; flex: none; padding-right: 10px; text-align: right; font-size: var(--xs); color: var(--faint); }

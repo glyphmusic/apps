@@ -148,7 +148,7 @@ pub fn like(core: C, track: Track, on: bool) {
             false
         }
     });
-    if changed && !track.id.starts_with("local:") {
+    if changed && !track.id.starts_with("local:") && core.st().config.sharing.community_charts {
         if let Some(b) = core.backend() {
             crate::rt::spawn(async move {
                 b.set_community_like(track, on).await;
@@ -157,26 +157,35 @@ pub fn like(core: C, track: Track, on: bool) {
     }
 }
 
+static LAST_SYNCED_LIKES: std::sync::LazyLock<std::sync::Mutex<Option<Vec<String>>>> =
+    std::sync::LazyLock::new(|| std::sync::Mutex::new(None));
+
+fn reset_synced_glyph_likes() {
+    *LAST_SYNCED_LIKES.lock().unwrap_or_else(|e| e.into_inner()) = None;
+}
+
 /// Syncs the user's current liked songs to the server (at most once per distinct list)
 /// so existing likes are included in community charts (signed-in or anonymous).
 fn sync_glyph_likes(core: &Arc<Core>) {
-    static LAST_SYNCED: std::sync::LazyLock<std::sync::Mutex<Option<Vec<String>>>> =
-        std::sync::LazyLock::new(|| std::sync::Mutex::new(None));
-    let tracks: Vec<Track> = core
-        .st()
-        .library
-        .liked
-        .iter()
-        .filter(|t| !t.id.starts_with("local:"))
-        .take(300)
-        .cloned()
-        .collect();
+    let tracks: Vec<Track> = {
+        let st = core.st();
+        if !st.config.sharing.community_charts {
+            return;
+        }
+        st.library
+            .liked
+            .iter()
+            .filter(|t| !t.id.starts_with("local:"))
+            .take(300)
+            .cloned()
+            .collect()
+    };
     let mut keys: Vec<String> = tracks.iter().map(glyph_core::dedupe::track_key).collect();
     keys.sort();
     keys.dedup();
     let Some(b) = core.backend() else { return };
     {
-        let mut last = LAST_SYNCED.lock().unwrap_or_else(|e| e.into_inner());
+        let mut last = LAST_SYNCED_LIKES.lock().unwrap_or_else(|e| e.into_inner());
         if last.as_ref() == Some(&keys) {
             return;
         }
@@ -516,6 +525,33 @@ pub fn search_history_add(core: C, item: SearchItem) {
 
 pub fn search_history_remove(core: C, index: usize) {
     lib(&core, |l| l.remove_search(index));
+}
+
+/// Sends anonymous satisfied-listen / early-skip feedback for a search result
+/// (only when Server Taste is enabled and not offline).
+pub fn search_pick_feedback(
+    core: C,
+    query: String,
+    track: Track,
+    listened_ms: u64,
+    duration_ms: Option<u64>,
+    skipped: bool,
+) {
+    if crate::storage::is_offline() || query.trim().len() < 2 || track.id.starts_with("local:") {
+        return;
+    }
+    let allowed = {
+        let st = core.st();
+        st.config.taste.enabled && st.config.taste.is_server_mode()
+    };
+    if !allowed {
+        return;
+    }
+    let Some(b) = core.backend() else { return };
+    let req = glyph_protocol::SearchPickRequest { query, track, listened_ms, duration_ms, skipped };
+    crate::rt::spawn(async move {
+        b.record_search_pick(req).await;
+    });
 }
 
 pub fn lyrics_offset(core: C, track: Track, offset_ms: i64) {
@@ -2838,9 +2874,14 @@ pub async fn track_album(core: C<'_>, track: Track) -> Res<Option<String>> {
 
 /// Applies `cfg` to in-memory state, player, theme icon, disk, UI events, and backend sync.
 pub(crate) async fn commit_config(core: &Arc<Core>, mut cfg: Config, preserve_player_controls: bool) -> Res {
-    let (stats_was, shuffle_was, taste_was) = {
+    let (stats_was, shuffle_was, taste_was, community_was) = {
         let mut st = core.st();
-        let was = (st.config.stats.enabled, st.config.playback.shuffle, st.config.taste.clone());
+        let was = (
+            st.config.stats.enabled,
+            st.config.playback.shuffle,
+            st.config.taste.clone(),
+            st.config.sharing.community_charts,
+        );
         if preserve_player_controls {
             // Volume, shuffle and repeat are the player's own: the UI's copy may be older.
             cfg.player.volume = st.config.player.volume;
@@ -2860,6 +2901,16 @@ pub(crate) async fn commit_config(core: &Arc<Core>, mut cfg: Config, preserve_pl
     }
     if taste_was != cfg.taste {
         crate::taste::on_taste_config_changed(core, &taste_was, &cfg.taste);
+    }
+    if community_was && !cfg.sharing.community_charts {
+        reset_synced_glyph_likes();
+        if let Some(b) = core.backend() {
+            crate::rt::spawn(async move {
+                b.clear_community_data().await;
+            });
+        }
+    } else if !community_was && cfg.sharing.community_charts {
+        sync_glyph_likes(core);
     }
     crate::settings::apply_to_player(core, &cfg);
     core.config_changed();

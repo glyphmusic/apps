@@ -186,6 +186,24 @@ impl Lyrics {
         }
     }
 
+    /// Picks the best lyrics from a list of candidates: prefers word-by-word
+    /// sync (Apple Music word-synced, then any other word-synced), then
+    /// line-synced, then plain text. Respects an explicit instrumental match.
+    pub fn pick_best(candidates: &[Lyrics]) -> Option<Lyrics> {
+        let mut eligible: Vec<&Lyrics> = candidates
+            .iter()
+            .filter(|l| l.instrumental || l.match_score >= 0.55)
+            .collect();
+        if eligible.is_empty() {
+            return None;
+        }
+        if let Some(inst) = eligible.iter().find(|l| l.instrumental) {
+            return Some((*inst).clone());
+        }
+        eligible.sort_by(|a, b| Lyrics::better_first(a, b));
+        eligible.into_iter().next().cloned()
+    }
+
     /// Best first: higher tier, then the better match.
     pub fn better_first(a: &Lyrics, b: &Lyrics) -> std::cmp::Ordering {
         b.tier()
@@ -372,6 +390,8 @@ struct CacheEntry {
     provider_name: Option<String>,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     source_id: String,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pinned: bool,
     lyrics: Option<LyricsResponse>,
 }
 
@@ -382,6 +402,7 @@ impl CacheEntry {
             score: l.match_score,
             provider_name: Some(l.provider.clone()),
             source_id: l.source_id.clone(),
+            pinned: false,
             lyrics: Some(l.to_response()),
         }
     }
@@ -421,8 +442,9 @@ impl LyricsCache {
         Self { dir }
     }
 
-    /// `Some(Some(l))` hit, `Some(None)` cached "not found", `None` unknown/expired.
-    pub fn get(&self, key: &str) -> Option<Option<Lyrics>> {
+    /// `Some((Some(l), pinned))` hit, `Some((None, false))` cached "not found",
+    /// `None` unknown/expired.
+    pub fn get_with_pin(&self, key: &str) -> Option<(Option<Lyrics>, bool)> {
         let e: CacheEntry = paths::read_json(&self.dir.join(format!("{key}.json")))?;
         match e.lyrics {
             Some(r) => {
@@ -430,23 +452,39 @@ impl LyricsCache {
                 if let Some(name) = e.provider_name.filter(|s| !s.trim().is_empty()) {
                     l.provider = name;
                 }
+                l.source_id = e.source_id;
+                let pinned = e.pinned || l.provider == "Custom" || l.provider == "AI";
                 // Saved by an older version with broken timing: look again.
-                if l.drop_fake_timing() && l.provider != "Custom" && l.provider != "AI" {
+                if l.drop_fake_timing() && !pinned {
                     return None;
                 }
-                Some(Some(l))
+                Some((Some(l), pinned))
             }
-            None if paths::now_unix().saturating_sub(e.fetched) < NEGATIVE_TTL_SECS => Some(None),
+            None if paths::now_unix().saturating_sub(e.fetched) < NEGATIVE_TTL_SECS => Some((None, false)),
             None => None,
         }
     }
 
+    /// `Some(Some(l))` hit, `Some(None)` cached "not found", `None` unknown/expired.
+    pub fn get(&self, key: &str) -> Option<Option<Lyrics>> {
+        self.get_with_pin(key).map(|(l, _)| l)
+    }
+
     pub fn put(&self, key: &str, lyrics: Option<&Lyrics>) {
+        self.write_entry(key, lyrics, false);
+    }
+
+    pub fn put_pinned(&self, key: &str, lyrics: &Lyrics) {
+        self.write_entry(key, Some(lyrics), true);
+    }
+
+    fn write_entry(&self, key: &str, lyrics: Option<&Lyrics>, pinned: bool) {
         let e = CacheEntry {
             fetched: paths::now_unix(),
             score: lyrics.map(|l| l.match_score).unwrap_or(0.0),
             provider_name: lyrics.map(|l| l.provider.clone()),
             source_id: lyrics.map(|l| l.source_id.clone()).unwrap_or_default(),
+            pinned,
             lyrics: lyrics.map(Lyrics::to_response),
         };
         if let Err(err) = paths::write_json(&self.dir.join(format!("{key}.json")), &e) {
@@ -472,7 +510,10 @@ impl LyricsCache {
                     && if !c.source_id.is_empty() && !l.source_id.is_empty() {
                         c.source_id == l.source_id
                     } else {
-                        c.lyrics.as_ref().is_some_and(|r| r.synced.len() == l.synced.len())
+                        c.lyrics.as_ref().is_some_and(|r| {
+                            r.synced.len() == l.synced.len()
+                                && r.synced.iter().any(|x| !x.words.is_empty()) == l.has_word_sync()
+                        })
                     }
             };
             e.items.retain(|c| !same(c));
@@ -561,12 +602,29 @@ mod tests {
         v.sort_by(Lyrics::better_first);
         assert!(v[0].has_word_sync() && !v[0].is_apple());
         // Among word-synced, and among line-synced, Apple Music wins.
-        let mut v = vec![word, apple_word];
+        let mut v = vec![word.clone(), apple_word];
         v.sort_by(Lyrics::better_first);
         assert!(v[0].is_apple());
-        let mut v = vec![line, apple];
+        let mut v = vec![line.clone(), apple.clone()];
         v.sort_by(Lyrics::better_first);
         assert!(v[0].is_apple());
+        // pick_best prefers word-synced over higher-scoring line-synced and ignores low-score noise.
+        let mut low_word = word.clone();
+        low_word.match_score = 0.4;
+        assert_eq!(Lyrics::pick_best(&[line.clone(), low_word]).unwrap().has_word_sync(), false);
+        let picked = Lyrics::pick_best(&[line, apple, word]).unwrap();
+        assert!(picked.has_word_sync());
+    }
+
+    #[test]
+    fn pinned_cache_roundtrip() {
+        let dir = tempfile::tempdir().unwrap();
+        let c = LyricsCache::new(dir.path().to_path_buf());
+        let l = lyrics("[00:01.00] x");
+        c.put("auto", Some(&l));
+        assert_eq!(c.get_with_pin("auto").unwrap().1, false);
+        c.put_pinned("picked", &l);
+        assert_eq!(c.get_with_pin("picked").unwrap().1, true);
     }
 
     #[test]

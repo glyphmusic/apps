@@ -528,8 +528,8 @@ impl LookSpec {
             return bad("at most 8 backgrounds");
         }
         for b in &self.backgrounds {
-            if !valid_path(b) || b.is_empty() || !matches!(ext(b).as_str(), "png" | "jpg" | "jpeg" | "webp") {
-                return bad("backgrounds are paths of .png, .jpg or .webp files in the repo");
+            if !valid_path(b) || b.is_empty() || !matches!(ext(b).as_str(), "png" | "jpg" | "jpeg" | "webp" | "gif" | "mp4" | "webm") {
+                return bad("backgrounds are paths of .png, .jpg, .webp, .gif, .mp4 or .webm files in the repo");
             }
         }
         if let Some(css) = &self.css {

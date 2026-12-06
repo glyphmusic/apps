@@ -265,6 +265,18 @@ pub fn search_history_remove(core: C, index: usize) {
 }
 
 #[tauri::command(rename_all = "snake_case")]
+pub fn search_pick_feedback(
+    core: C,
+    query: String,
+    track: Track,
+    listened_ms: u64,
+    duration_ms: Option<u64>,
+    skipped: bool,
+) {
+    commands::search_pick_feedback(&core, query, track, listened_ms, duration_ms, skipped)
+}
+
+#[tauri::command(rename_all = "snake_case")]
 pub fn lyrics_offset(core: C, track: Track, offset_ms: i64) {
     commands::lyrics_offset(&core, track, offset_ms)
 }

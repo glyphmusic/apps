@@ -12,6 +12,7 @@
   import Cover from "../components/Cover.svelte";
   import { backend } from "../api/backend";
   import { net, netDown, resetOffline } from "../net.svelte";
+  import { checkStatusSoon } from "../glyph-status.svelte";
 
   let { phone = false }: { phone?: boolean } = $props();
 
@@ -24,7 +25,11 @@
     const off = () => (net.navDown = true);
     addEventListener("online", on);
     addEventListener("offline", off);
-    const unlisten = backend().on("net", (n) => (net.coreDown = !!n?.offline));
+    const unlisten = backend().on("net", (n) => {
+      const was = net.coreDown;
+      net.coreDown = !!n?.offline;
+      if (net.coreDown && !was) checkStatusSoon();
+    });
     return () => { removeEventListener("online", on); removeEventListener("offline", off); unlisten(); };
   });
   // Each drop starts with a fresh look at what is saved.

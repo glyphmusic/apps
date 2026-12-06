@@ -26,6 +26,10 @@ function demoAdmin(): boolean {
 }
 demoAdmin();
 
+const demoOutdatedParam = typeof location !== "undefined" && new URLSearchParams(location.search).has("outdated")
+  ? (new URLSearchParams(location.search).get("outdated") || "0.16.0")
+  : null;
+
 export type DemoHandler = (ctx: DemoCtx, args: Record<string, any>) => unknown;
 
 const extra = import.meta.glob("./demo/*.ts", { eager: true }) as Record<string, { handlers?: Record<string, DemoHandler> }>;
@@ -39,7 +43,7 @@ export function demoConfig(): Config {
     audio: { crossfade_s: 0, quality: "auto", download_quality: "high", download_parallelism: 3, download_adaptive: true, level: "normal", normalize: true, hide_explicit: false, channels: "stereo", eq_enabled: false, eq_preset: "flat", eq_gains: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0], eq_user_presets: [], eq_bass_db: 0, eq_headroom_db: 0, output_device: null },
     storage: { cache_limit_mb: 2048, data_saver: false, download_dir: null },
     integrations: { discord_presence: true, discord_jam_invite: false, discord_client_id: "" },
-    sharing: { glyph_links: true, profile_sections: ["now", "playlists", "top", "recent", "artists"] },
+    sharing: { glyph_links: true, community_charts: true, profile_sections: ["now", "playlists", "top", "recent", "artists"] },
     player: { volume: 0.8, shuffle: false, repeat: "off", show_queue: false, mini_on_top: true, mini_large: false },
     playback: { shuffle: "smart", skip_unplayable: true, patient_search: false },
     lists: { sort: {} },
@@ -104,6 +108,9 @@ export class DemoBackend implements Backend, DemoCtx {
       backgrounds_list: () => bgList(),
       background_add: (_, a) => bgAdd(a.data as string),
       background_remove: (_, a) => bgRemove(a.id as string),
+      app_outdated: () => demoOutdatedParam
+        ? { outdated: true, min: demoOutdatedParam, current: "0.14.2" }
+        : { outdated: false, min: null, current: "0.16.2" },
     };
     for (const m of Object.values(extra)) Object.assign(this.handlers, m.handlers ?? {});
     // A song is loaded (paused), like a restored session.
@@ -132,8 +139,10 @@ export class DemoBackend implements Backend, DemoCtx {
       version: "0.12.4-demo", platform: "web",
       // `?onboarding` in the address shows the first-start tour.
       first_run: typeof location !== "undefined" && new URLSearchParams(location.search).has("onboarding"), output_devices: ["System default", "Speakers (Demo)", "Headphones (Demo)"],
-      // `?update` shows a waiting update (the mark on the picture, the drawer card).
-      update: typeof location !== "undefined" && new URLSearchParams(location.search).has("update") ? { version: "v0.15.0" } : null,
+      // `?update` shows a waiting update (the mark on the picture, the drawer card, the prompt).
+      update: typeof location !== "undefined" && new URLSearchParams(location.search).has("update")
+        ? { version: new URLSearchParams(location.search).get("update") || "v0.16.2" }
+        : null,
     } satisfies Snapshot);
   }
 
@@ -288,6 +297,7 @@ export class DemoBackend implements Backend, DemoCtx {
       search: (_, a) => search(a.query),
       search_more: (_, a) => search(a.query),
       search_history_add: (_, a) => { lib().search_history = [a.item, ...lib().search_history].slice(0, 20); this.saveLibrary(); },
+      search_pick_feedback: () => {},
       search_history_remove: (_, a) => { lib().search_history.splice(a.index, 1); this.saveLibrary(); },
       home: (): HomeFeeds => ({
         recs: [27, 28, 29, 19, 20, 21, 33, 37, 41, 14, 32, 24].map((i) => TRACKS[i % TRACKS.length]),

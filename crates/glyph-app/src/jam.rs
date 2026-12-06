@@ -2444,16 +2444,26 @@ fn clock_sample(core: &Arc<Core>) {
         j.clock_at = Some(Instant::now());
         j.code.clone()
     };
-    let gen = cur_gen();
+    let (core, gen) = (core.clone(), cur_gen());
     crate::rt::spawn(async move {
         let r = call(b.jam_time(&code)).await;
         if cur_gen() != gen {
             return;
         }
-        if let Some(j) = lock(&rt().jam).jam.as_mut() {
-            j.clock_busy = false;
-            if let Ok((sent, server, recv)) = r {
-                j.clock.add(sent, server, recv);
+        match r {
+            Ok((sent, server, recv)) => {
+                if let Some(j) = lock(&rt().jam).jam.as_mut() {
+                    j.clock_busy = false;
+                    j.clock.add(sent, server, recv);
+                }
+            }
+            Err((c, msg)) if gone(c.as_deref()) => {
+                lost(&core, problem(c.as_deref(), &msg));
+            }
+            Err(_) => {
+                if let Some(j) = lock(&rt().jam).jam.as_mut() {
+                    j.clock_busy = false;
+                }
             }
         }
     });

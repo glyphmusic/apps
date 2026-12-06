@@ -24,7 +24,7 @@
 {:else}
   <div class="row">
     <h2 class="sec" use:ink>
-      {#if icon}<Icon name={iconOv.style === "filled" && hasFill(icon) ? `${icon}-fill` : icon} size={22} />{/if}
+      {#if icon}<Icon name={iconOv.style === "filled" && hasFill(icon) ? `${icon}-fill` : icon} size={18} />{/if}
       <span>{#if parts}{parts[0]}<span class="acc">{parts[1]}</span>{parts[2]}{:else}{title}{/if}</span>
     </h2>
     {#if children}<div class="extra">{@render children()}</div>{/if}
