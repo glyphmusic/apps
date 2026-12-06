@@ -8,6 +8,7 @@
   - Check that the live database has every column the worker code reads (e.g. `npx wrangler d1 execute glyph --remote --command "PRAGMA table_info(profiles)"`), and list the migrations in the server `CHANGELOG.md`.
   - Run `node scripts/snapshot-changelogs.mjs` in `glyph-server/` and commit the result (the `/changelog` page on glyph.my shows these copies, so the worker must be redeployed after every release).
   - Deploy the Cloudflare Worker (`npx wrangler deploy` in `glyph-server/crates/glyph-server-worker/`) when `glyph-server` changed.
+- When promoting a release to **Stable**, run `./scripts/promote-stable.ps1 <version>` (marks the GitHub release on `glyphmusic/apps` as `Latest` / non-prerelease **and** updates `stable_app_version` in remote D1 `server_settings`).
 
 - Build caches of every profile (debug, fast, release, Android) are kept, so unchanged crates are never compiled again. Only stale outputs are deleted to save disk space: old executables and artifacts nobody used for a while.
 - After every local Cargo build/test (including `fast`), run `./scripts/clean-builds.ps1 -KeepProfile debug` (use `fast` or `release` for that profile). Never start a build just to clean outputs.
