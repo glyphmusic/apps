@@ -141,6 +141,7 @@ pub fn decode(s: &str) -> Result<(String, Vec<Track>)> {
             external_ids: Default::default(),
             explicit: s.x,
             explicit_rating: s.x.then_some(glyph_protocol::ExplicitRating::Explicit),
+            popularity: None,
         })
         .collect();
     tracks.iter_mut().for_each(Track::sanitize);

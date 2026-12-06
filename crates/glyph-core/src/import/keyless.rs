@@ -62,6 +62,7 @@ fn spotify_track(id: &str, title: &str, artist: &str, album: Option<String>, dur
         } else {
             glyph_protocol::ExplicitRating::Clean
         }),
+        popularity: None,
     }
 }
 
