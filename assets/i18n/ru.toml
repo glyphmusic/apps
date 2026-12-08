@@ -2641,7 +2641,14 @@
 "plugins.local_only" = "только на этом устройстве"
 "plugins.synced" = "синхронизировано"
 
-# Error codes & recent errors
+# Error codes & recent errors
+# Glyph Browser (GX-BRW)
+"browser.page.load_failed" = "Не удалось загрузить страницу"
+"browser.page.invalid_address" = "Неверный или заблокированный адрес"
+"browser.handoff.failed" = "Не удалось передать в Glyph Music"
+"browser.id.bridge_failed" = "Сервер Glyph ID недоступен или мост отклонён"
+"browser.bookmarks.sync_failed" = "Не удалось синхронизировать закладки"
+"browser.id.pairing_failed" = "Код сопряжения истёк или отклонён"
 "error.help" = "Справка"
 "error.code.copy" = "Скопировать код ошибки"
 "error.code.copied" = "Скопировано"

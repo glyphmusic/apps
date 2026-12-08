@@ -2613,7 +2613,14 @@
 "plugins.local_only" = "yalnızca bu cihaz"
 "plugins.synced" = "eşitlendi"
 
-# Error codes & recent errors
+# Error codes & recent errors
+# Glyph Browser (GX-BRW)
+"browser.page.load_failed" = "Sayfa yüklenemedi"
+"browser.page.invalid_address" = "Geçersiz veya engellenmiş adres"
+"browser.handoff.failed" = "Glyph Music'e aktarma başarısız"
+"browser.id.bridge_failed" = "Glyph ID sunucusuna ulaşılamıyor veya köprü reddedildi"
+"browser.bookmarks.sync_failed" = "Yer imi eşitlemesi başarısız"
+"browser.id.pairing_failed" = "Eşleştirme kodu süresi doldu veya reddedildi"
 "error.help" = "Yardım"
 "error.code.copy" = "Hata kodunu kopyala"
 "error.code.copied" = "Kopyalandı"

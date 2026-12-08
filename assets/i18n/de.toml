@@ -2646,7 +2646,14 @@
 "plugins.local_only" = "nur auf diesem Gerät"
 "plugins.synced" = "synchronisiert"
 
-# Error codes & recent errors
+# Error codes & recent errors
+# Glyph Browser (GX-BRW)
+"browser.page.load_failed" = "Seite konnte nicht geladen werden"
+"browser.page.invalid_address" = "Ungültige oder blockierte Adresse"
+"browser.handoff.failed" = "Übergabe an Glyph Music fehlgeschlagen"
+"browser.id.bridge_failed" = "Glyph-ID-Server nicht erreichbar oder Brücke abgelehnt"
+"browser.bookmarks.sync_failed" = "Lesezeichen-Sync fehlgeschlagen"
+"browser.id.pairing_failed" = "Kopplungscode abgelaufen oder abgelehnt"
 "error.help" = "Hilfe"
 "error.code.copy" = "Fehlercode kopieren"
 "error.code.copied" = "Kopiert"

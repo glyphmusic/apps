@@ -2613,7 +2613,14 @@
 "plugins.local_only" = "лише цей пристрій"
 "plugins.synced" = "синхронізовано"
 
-# Error codes & recent errors
+# Error codes & recent errors
+# Glyph Browser (GX-BRW)
+"browser.page.load_failed" = "Не вдалося завантажити сторінку"
+"browser.page.invalid_address" = "Недійсна або заблокована адреса"
+"browser.handoff.failed" = "Не вдалося передати в Glyph Music"
+"browser.id.bridge_failed" = "Сервер Glyph ID недоступний або міст відхилено"
+"browser.bookmarks.sync_failed" = "Не вдалося синхронізувати закладки"
+"browser.id.pairing_failed" = "Код сполучення прострочено або відхилено"
 "error.help" = "Довідка"
 "error.code.copy" = "Скопіювати код помилки"
 "error.code.copied" = "Скопійовано"

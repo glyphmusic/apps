@@ -2613,7 +2613,14 @@
 "plugins.local_only" = "cet appareil uniquement"
 "plugins.synced" = "synchronisé"
 
-# Error codes & recent errors
+# Error codes & recent errors
+# Glyph Browser (GX-BRW)
+"browser.page.load_failed" = "Échec du chargement de la page"
+"browser.page.invalid_address" = "Adresse invalide ou bloquée"
+"browser.handoff.failed" = "Échec du transfert vers Glyph Music"
+"browser.id.bridge_failed" = "Serveur Glyph ID inaccessible ou pont refusé"
+"browser.bookmarks.sync_failed" = "Échec de la synchronisation des favoris"
+"browser.id.pairing_failed" = "Code d'appairage expiré ou refusé"
 "error.help" = "Aide"
 "error.code.copy" = "Copier le code d’erreur"
 "error.code.copied" = "Copié"

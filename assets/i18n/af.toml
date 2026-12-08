@@ -2639,7 +2639,14 @@
 "plugins.local_only" = "net hierdie toestel"
 "plugins.synced" = "gesinchroniseer"
 
-# Error codes & recent errors
+# Error codes & recent errors
+# Glyph Browser (GX-BRW)
+"browser.page.load_failed" = "Bladsy kon nie laai nie"
+"browser.page.invalid_address" = "Ongeldige of geblokkeerde adres"
+"browser.handoff.failed" = "Oordrag na Glyph Music het misluk"
+"browser.id.bridge_failed" = "Glyph ID-bediener onbereikbaar of brug verwerp"
+"browser.bookmarks.sync_failed" = "Boekmerke-sinchronisering het misluk"
+"browser.id.pairing_failed" = "Koppelingskode het verval of is verwerp"
 "error.help" = "Hulp"
 "error.code.copy" = "Kopieer foutkode"
 "error.code.copied" = "Gekopieer"
