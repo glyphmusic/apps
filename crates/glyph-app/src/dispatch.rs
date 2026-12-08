@@ -336,6 +336,10 @@ pub async fn dispatch(core: &Arc<Core>, cmd: &str, args: Value) -> Result<Value,
         "cover_high_path" => res(commands::cover_high_path(core, req(&args, "track")?).await),
         "track_album" => res(commands::track_album(core, req(&args, "track")?).await),
         "set_config" => res(commands::set_config(core, req(&args, "config")?).await),
+        "set_status_report" => {
+            glyph_core::outage::set_reported(req(&args, "server_down")?, req(&args, "companion_down")?);
+            Ok(Value::Null)
+        }
         "output_devices" => ok(commands::output_devices()),
         "audio_outputs" => Ok(commands::audio_outputs()),
         "open_url" => res(commands::open_url(req(&args, "url")?)),

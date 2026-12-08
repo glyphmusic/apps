@@ -24,7 +24,6 @@
     playlistScroll,
     scrollVirtualRowToCenter,
     triggerPlayingFlash,
-    virtualRowMarkerRatio,
   } from "../state/list-nav.svelte";
   import { fx } from "../ui.svelte";
   import { onWeb } from "../web";
@@ -412,7 +411,6 @@
     const syncMarker = () => {
       playlistScroll.hasPlaying = hasPlayingInList;
       playlistScroll.jump = hasPlayingInList ? scrollToPlaying : null;
-      playlistScroll.marker = playingVisibleIdx >= 0 ? virtualRowMarkerRatio(listEl, playingVisibleIdx, 60) : null;
     };
     syncMarker();
     const raf = requestAnimationFrame(syncMarker);
@@ -549,7 +547,7 @@
         {/if}
       {/if}
       {#if l.kind === "playlist"}<IconAction name="pencil" label={t("list.edit")} onclick={() => openNameDialog([], l.id)} />{/if}
-      {#if pickable && tracks.length}<IconAction name="circle-check" label={t("pick.select")} onclick={() => app.startPicking(l)} />{/if}
+      {#if pickable && tracks.length}<IconAction name="list-checks" label={t("pick.select")} onclick={() => app.startPicking(l)} />{/if}
     {/snippet}
     {#snippet playActs()}
       {#if visibleTracks.length}

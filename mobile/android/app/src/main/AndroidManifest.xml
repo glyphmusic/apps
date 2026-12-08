@@ -14,7 +14,7 @@
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
     <application
-        android:label="Glyph"
+        android:label="${appLabel}"
         android:icon="@mipmap/ic_launcher"
         android:theme="@style/Theme.Glyph"
         android:networkSecurityConfig="@xml/network_security"
@@ -97,7 +97,7 @@
         <activity-alias
             android:name=".LauncherGlyph"
             android:targetActivity=".MainActivity"
-            android:label="Glyph"
+            android:label="${appLabel}"
             android:icon="@mipmap/ic_launcher"
             android:enabled="true"
             android:exported="true">
@@ -109,7 +109,7 @@
         <activity-alias
             android:name=".LauncherEmber"
             android:targetActivity=".MainActivity"
-            android:label="Glyph"
+            android:label="${appLabel}"
             android:icon="@mipmap/ic_launcher_ember"
             android:enabled="false"
             android:exported="true">
@@ -121,7 +121,7 @@
         <activity-alias
             android:name=".LauncherOcean"
             android:targetActivity=".MainActivity"
-            android:label="Glyph"
+            android:label="${appLabel}"
             android:icon="@mipmap/ic_launcher_ocean"
             android:enabled="false"
             android:exported="true">
@@ -133,7 +133,7 @@
         <activity-alias
             android:name=".LauncherForest"
             android:targetActivity=".MainActivity"
-            android:label="Glyph"
+            android:label="${appLabel}"
             android:icon="@mipmap/ic_launcher_forest"
             android:enabled="false"
             android:exported="true">
@@ -145,7 +145,7 @@
         <activity-alias
             android:name=".LauncherViolet"
             android:targetActivity=".MainActivity"
-            android:label="Glyph"
+            android:label="${appLabel}"
             android:icon="@mipmap/ic_launcher_violet"
             android:enabled="false"
             android:exported="true">
@@ -157,7 +157,7 @@
         <activity-alias
             android:name=".LauncherCrimson"
             android:targetActivity=".MainActivity"
-            android:label="Glyph"
+            android:label="${appLabel}"
             android:icon="@mipmap/ic_launcher_crimson"
             android:enabled="false"
             android:exported="true">
@@ -169,7 +169,7 @@
         <activity-alias
             android:name=".LauncherMono"
             android:targetActivity=".MainActivity"
-            android:label="Glyph"
+            android:label="${appLabel}"
             android:icon="@mipmap/ic_launcher_mono"
             android:enabled="false"
             android:exported="true">

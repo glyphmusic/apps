@@ -4,6 +4,7 @@
   // inline Jam button and click-through chevron to Streaming Quality + Audio
   // Output, Jam sub-views (main / invite / settings via JamSection), and
   // discovered Glyph apps & network devices.
+  import { svc } from "../service";
   import { onMount } from "svelte";
   import { fade } from "svelte/transition";
   import { backend } from "../api/backend";
@@ -23,7 +24,7 @@
   import JamSection from "../pages/jam/JamSection.svelte";
 
   /** Docs page: what to check when a device is missing. */
-  const HELP_URL = "https://docs.glyph.my/using-glyph/devices";
+  const HELP_URL = $derived(svc("/docs/using-glyph/devices"));
   const QUALITIES = ["auto", "low", "standard", "high"] as const;
 
   let {

@@ -52,6 +52,7 @@ export interface AdminAccount {
   avatar?: string | null; banner?: string | null;
   /** Badges an admin gave (`team`, `plugin`, `supporter`); `early` comes from the account age. */
   badges: string[];
+  companion_blocked?: boolean;
 }
 
 export interface Limits {
@@ -86,17 +87,7 @@ export interface ActiveBlock {
 }
 
 export interface AdminJam {
-  code: string;
-  host: string;
-  members: string[];
-  member_count: number;
-  host_online: boolean;
   created_at: number;
-  last_seen: number;
-  expires_at: number;
-  track?: string | null;
-  playing: boolean;
-  queue_len: number;
 }
 
 /** One part of a ring chart. */

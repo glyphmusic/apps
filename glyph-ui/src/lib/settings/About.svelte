@@ -5,6 +5,7 @@
   // green dot 6, mono 11.5), Check for updates / Install / Restart buttons,
   // the status line (mono 11.5); then auto update, channel and the
   // introduction (opens onboarding); links (GitHub, X, Releases, Support) last.
+  import { svc } from "../service";
   import { onMount } from "svelte";
   import { slide } from "svelte/transition";
   import { app } from "../state.svelte";
@@ -36,10 +37,10 @@
   import type { UpdateState } from "./types";
   let { sub = 0 }: { sub?: number } = $props();
 
-  const REPO_URL = "https://github.com/glyphmusic/apps";
-  const RELEASES_URL = "https://github.com/glyphmusic/apps/releases";
-  const ISSUES_URL = "https://github.com/glyphmusic/apps/issues/new";
-  const X_URL = "https://x.com/glyph_my";
+  const REPO_URL = $derived(svc("/source"));
+  const RELEASES_URL = $derived(svc("/releases"));
+  const ISSUES_URL = $derived(svc("/issues"));
+  const X_URL = $derived(svc("/x"));
 
   let u = $state({ checking: false, installing: null as [number, number] | null, installed: false, error: null as string | null, status: { kind: "none" } as UpdateState });
   const android = $derived(app.platform === "android");

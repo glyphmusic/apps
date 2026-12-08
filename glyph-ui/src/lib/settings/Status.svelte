@@ -5,6 +5,7 @@
   // last 24 h as 48 half-hour bars (hover or tap a bar for its details). Same
   // pieces as the other pages: Surface, Rows, SectionLabel, LinkButton, the
   // calm error card.
+  import { svc } from "../service";
   import { onMount } from "svelte";
   import { t, tf, getLang } from "../i18n.svelte";
   import { tip } from "../ui.svelte";
@@ -18,11 +19,11 @@
   import LinkButton from "./LinkButton.svelte";
   import Spin from "./Spin.svelte";
   import { whenMs } from "./util";
-  import { gstatus, refreshStatus, refreshByHand, autoRefresh, PAGE_EVERY_MS, STATUS_PAGE_URL, type StatusService as Service, type StatusUpdate as Update } from "../glyph-status.svelte";
+  import { gstatus, refreshStatus, refreshByHand, autoRefresh, PAGE_EVERY_MS, type StatusService as Service, type StatusUpdate as Update } from "../glyph-status.svelte";
 
   let { sub: _sub = 0 }: { sub?: number } = $props();
 
-  const PAGE_URL = STATUS_PAGE_URL;
+  const PAGE_URL = $derived(svc("/status"));
   const SLOT = 30 * 60 * 1000;
   const SLOTS = 48;
 

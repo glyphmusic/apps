@@ -269,6 +269,19 @@ export function ink(el: HTMLElement) {
   return { destroy() { inked.delete(el); } };
 }
 
+// ---- haptics (phone) --------------------------------------------------------
+/** A short vibration on the phone: "tick" when a swipe passes the point where
+ *  it acts, "confirm" when it did something, "hold" when a long press opens a
+ *  menu. The Android app uses the system's touch feedback (follows the phone's
+ *  vibration setting); a browser falls back to `navigator.vibrate`. */
+export function haptic(kind: "tick" | "confirm" | "hold" = "tick") {
+  try {
+    const br = (window as unknown as { __GLYPH_ANDROID__?: { haptic?: (k: string) => void } }).__GLYPH_ANDROID__;
+    if (typeof br?.haptic === "function") { br.haptic(kind); return; }
+    navigator.vibrate?.(kind === "tick" ? 8 : kind === "hold" ? 14 : 18);
+  } catch { /* no vibration here */ }
+}
+
 // ---- press / pop feedback (widgets::press, toggle pop) -------------------
 /** `use:press`: holds the pressed peak while the pointer is down inside the
  *  element, and springs back on release or pointer leave. Quick clicks keep
@@ -351,6 +364,7 @@ export function holdMenu(el: HTMLElement, fn: ((e: MouseEvent) => void) | undefi
     timer = window.setTimeout(() => {
       timer = 0;
       firedAt = performance.now();
+      haptic("hold");
       handler?.(new MouseEvent("contextmenu", { cancelable: true, clientX: sx, clientY: sy }));
     }, 420);
   };

@@ -40,7 +40,7 @@
   ]);
 </script>
 
-<div class="ms ink-light" class:minimal use:smoothSize={{ axis: "x" }} onpointerdown={(e) => e.stopPropagation()} onmousedown={(e) => e.stopPropagation()} onclick={(e) => e.stopPropagation()} role="presentation">
+<div class="ms ink-light" class:minimal use:smoothSize={{ axis: "x", duration: minimal ? 0 : 260 }} onpointerdown={(e) => e.stopPropagation()} onmousedown={(e) => e.stopPropagation()} onclick={(e) => e.stopPropagation()} role="presentation">
   {#each segs as s}
     <button
       class="seg"

@@ -6,6 +6,7 @@
   // dim) with the update flow of Settings > About: "Update now" checks,
   // downloads and installs; then "Restart" (Android asks itself). Where
   // Glyph cannot update itself, "Download" opens the release page.
+  import { svc } from "../service";
   import { fade, scale } from "svelte/transition";
   import { cubicOut } from "svelte/easing";
   import Button from "../components/Button.svelte";
@@ -19,9 +20,10 @@
   import { recentErrors } from "../recent-errors.svelte";
   import type { UpdateState } from "../settings/types";
 
-  const DOWNLOAD_URL = "https://glyph.my/download";
+  const DOWNLOAD_URL = $derived(svc("/download"));
   const o = $derived(app.outdated!);
   const android = $derived(app.platform === "android");
+  const canSwitchLocal = $derived(app.platform !== "web");
 
   let busy = $state<"checking" | "installing" | null>(null);
   let progress = $state<[number, number] | null>(null);
@@ -65,6 +67,18 @@
   const restart = () => restartApp("app");
   const openPage = () => backend().call("open_url", { url: page ?? DOWNLOAD_URL });
 
+  async function switchToLocal() {
+    if (busy) return;
+    app.setConfig((c) => {
+      c.server_url = "off";
+      c.providers.local_search = true;
+      c.providers.youtube_mode = "local";
+    });
+    app.outdated = null;
+    try { await backend().call("retry_backend"); } catch {}
+    app.toastInfo(t("outdated.switched_local"));
+  }
+
   const line = $derived.by(() => {
     if (busy === "checking") return t("update.checking");
     if (busy === "installing" && progress) {
@@ -90,7 +104,11 @@
     <div class="body">{o.min ? tf("outdated.body", { min: o.min, current: o.current }) : tf("outdated.body_any", { current: o.current })} <ErrorCode code={ERROR_CODES.GX_UPD_002} compact /></div>
     {#if line}<div class="line" class:err={!!error} class:ok={installed}>{line}{#if errCode} <ErrorCode code={errCode} compact />{/if}</div>{/if}
     <div class="foot">
-      {#if page}<Button onclick={openPage}>{t("outdated.download")}</Button>{/if}
+      {#if page}
+        <Button onclick={openPage}>{t("outdated.download")}</Button>
+      {:else if canSwitchLocal}
+        <Button onclick={switchToLocal} disabled={!!busy}>{t("outdated.local")}</Button>
+      {/if}
       <span class="flex1"></span>
       {#if installed && !android}
         <Button kind="primary" onclick={restart}>{t("update.restart")}</Button>

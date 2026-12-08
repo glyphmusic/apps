@@ -14,7 +14,7 @@
   import { adv } from "../settings/advanced.svelte";
   import { admin } from "../admin/admin.svelte";
   import { gstatus, statusMark } from "../glyph-status.svelte";
-  import { anyLocal, playMode } from "../play-mode.svelte";
+  import { anyLocal, playModeNow, tempLocalParts } from "../play-mode.svelte";
   import { phone, drag, sheetIn, sheetOut, shouldClose } from "./cstate.svelte";
   import { pl } from "../settings/plugins-state.svelte";
   import { isPartHidden, partMenu } from "../settings/plugin-parts.svelte";
@@ -25,9 +25,12 @@
   const mark = $derived(statusMark());
   // Something runs on this device (local mode, or a mix): a row at the
   // bottom that opens Settings > Playback to switch.
-  const local = $derived(!onWeb() && anyLocal());
+  // An hourglass while parts run here only because the status page reports
+  // the server or the Companion down.
+  const temp = $derived(!onWeb() && tempLocalParts().length > 0);
+  const local = $derived(!onWeb() && (anyLocal() || temp));
   const directServer = $derived(/^(off|direct)$/i.test(app.config?.server_url?.trim() ?? ""));
-  const localKey = $derived(playMode() === "device" ? "mode.local.title" : "mode.mixed.title");
+  const localKey = $derived(`mode.${temp ? "temp." : ""}${playModeNow() === "device" ? "local" : "mixed"}.title`);
   function go(f: () => void) { close(); f(); }
   const rows = $derived<{ icon: string; label: string; run: () => void; menu?: (e: MouseEvent) => void }[]>([
     { icon: "sparkles", label: t("taste.title"), run: () => app.navigate("taste") },
@@ -77,7 +80,7 @@
       {/if}
       {#if local}
         <button class="upd gsr" class:solo={!app.update} onclick={() => go(() => { app.settingsDirect = "playback"; app.openSettings("playback"); })}>
-          <span class="ui lmi"><Icon name="monitor" size={18} color="#000" /></span>
+          <span class="ui lmi"><Icon name={temp ? "hourglass" : "monitor"} size={temp ? 17 : 18} color="#000" /></span>
           <span class="pt">
             <span class="ut trunc">{t(localKey)}</span>
             <span class="s">{t("mode.local.tap")}</span>

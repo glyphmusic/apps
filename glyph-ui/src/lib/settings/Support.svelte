@@ -2,6 +2,7 @@
   // settings/about.rs support: Settings > About > Support. Report a bug
   // (opens the issue form), copy the diagnostics (version, OS, setup; no
   // keys, no personal data), the docs and the data folder.
+  import { svc } from "../service";
   import { app } from "../state.svelte";
   import { backend } from "../api/backend";
   import { t, tf } from "../i18n.svelte";
@@ -15,9 +16,9 @@
   import { onWeb } from "../web";
   import { copyText, isMobile, openUrl } from "./util";
 
-  const ISSUES_URL = "https://github.com/glyphmusic/apps/issues/new";
-  const DOCS_URL = "https://docs.glyph.my";
-  const REPO_URL = "https://github.com/glyphmusic/apps";
+  const ISSUES_URL = $derived(svc("/issues"));
+  const DOCS_URL = $derived(svc("/docs"));
+  const REPO_URL = $derived(svc("/source"));
 
   let copied = $state(false);
   let timer: ReturnType<typeof setTimeout> | undefined;

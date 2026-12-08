@@ -21,8 +21,17 @@ fn entry(base: &str) -> Result<keyring::Entry> {
 fn fallback_path(base: &str) -> std::path::PathBuf {
     crate::paths::data_dir().join(format!("server_access_{}", crate::paths::hash_hex(base.trim_end_matches('/'))))
 }
+/// A test build's own key for the test server (debug.glyph.my), built in
+/// from `GLYPH_DEBUG_TOKEN` by scripts/build-*-test.ps1 (the key file lives
+/// in ~/.config/glyph/debug-access-token, never in the repo). The test server
+/// turns away every app without it.
+fn built_in(base: &str) -> Option<&'static str> {
+    let token = option_env!("GLYPH_DEBUG_TOKEN").filter(|t| !t.trim().is_empty())?;
+    base.trim_end_matches('/').eq_ignore_ascii_case(crate::config::DEFAULT_SERVER_URL).then_some(token.trim())
+}
 pub fn load(base: &str) -> Option<String> {
     if !secure_base(base) { return None; }
+    if let Some(t) = built_in(base) { return Some(t.to_string()); }
     #[cfg(any(windows, target_os = "macos", target_os = "ios", target_os = "linux"))]
     return {
         let base = base.to_string();

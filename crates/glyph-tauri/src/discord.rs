@@ -27,9 +27,16 @@ const RETRY: Duration = Duration::from_secs(10);
 const MAX_TEXT: usize = 128;
 /// Discord accepts button URLs up to 512 bytes.
 const MAX_URL: usize = 512;
-const DOWNLOAD_URL: &str = "https://glyph.my/download";
-const WEB_URL: &str = "https://glyph.my/web/";
-const WEB_SEARCH_PREFIX: &str = "https://glyph.my/web/search?q=";
+// On the service domain (`glyph.my` unless changed in Settings > Server).
+fn download_url() -> String {
+    glyph_protocol::service::url("/download")
+}
+fn web_url() -> String {
+    glyph_protocol::service::url("/web/")
+}
+fn web_search_prefix() -> String {
+    glyph_protocol::service::url("/web/search?q=")
+}
 
 /// The client ID to use: `GLYPH_DISCORD_CLIENT_ID`, else the settings, else
 /// the ID built into this build. `None`: the presence cannot be shown.
@@ -176,7 +183,7 @@ fn buttons_for(track: &Track, party: Option<&Party>) -> Value {
     };
     json!([
         primary,
-        { "label": "Download Glyph", "url": DOWNLOAD_URL },
+        { "label": "Download Glyph", "url": download_url() },
     ])
 }
 
@@ -192,13 +199,14 @@ fn listen_url(track: &Track) -> String {
         (false, false) => format!("{artist} {title}"),
         (false, true) => artist.to_string(),
         (true, false) => title.to_string(),
-        (true, true) => return WEB_URL.to_string(),
+        (true, true) => return web_url(),
     };
     let encoded = percent_encode(&query);
-    if WEB_SEARCH_PREFIX.len() + encoded.len() > MAX_URL {
-        return WEB_URL.to_string();
+    let prefix = web_search_prefix();
+    if prefix.len() + encoded.len() > MAX_URL {
+        return web_url();
     }
-    format!("{WEB_SEARCH_PREFIX}{encoded}")
+    format!("{prefix}{encoded}")
 }
 
 fn percent_encode(s: &str) -> String {
@@ -421,7 +429,7 @@ mod tests {
         assert_eq!(a["buttons"][0]["label"].as_str(), Some("Listen on Glyph"));
         assert_eq!(a["buttons"][0]["url"].as_str(), Some("https://glyph.my/web/search?q=A%20Song"));
         assert_eq!(a["buttons"][1]["label"].as_str(), Some("Download Glyph"));
-        assert_eq!(a["buttons"][1]["url"].as_str(), Some(DOWNLOAD_URL));
+        assert_eq!(a["buttons"][1]["url"].as_str(), Some(download_url().as_str()));
 
         // In a jam with invite sharing enabled: primary button becomes "Join Jam".
         let open_jam = Party {
@@ -434,7 +442,7 @@ mod tests {
         assert_eq!(a["state"].as_str(), Some("A · In a Jam"));
         assert_eq!(a["party"], json!({"id": "jam-1", "size": [3, 20]}));
         assert_eq!(a["buttons"][0], json!({"label": "Join Jam", "url": "https://glyph.my/jam/K7P2QX"}));
-        assert_eq!(a["buttons"][1], json!({"label": "Download Glyph", "url": DOWNLOAD_URL}));
+        assert_eq!(a["buttons"][1], json!({"label": "Download Glyph", "url": download_url()}));
     }
 
     #[test]
@@ -456,7 +464,7 @@ mod tests {
         assert_eq!(a["assets"]["large_image"].as_str(), Some("https://covers.example/x.jpg"));
         assert_eq!(a["buttons"][0]["label"].as_str(), Some("Listen on Glyph"));
         assert_eq!(a["buttons"][1]["label"].as_str(), Some("Download Glyph"));
-        assert_eq!(a["buttons"][1]["url"].as_str(), Some(DOWNLOAD_URL));
+        assert_eq!(a["buttons"][1]["url"].as_str(), Some(download_url().as_str()));
         // Paused: a position would be a lie, so no timestamps.
         let paused = Now { playing: false, ..now };
         assert!(paused.activity(None).unwrap().get("timestamps").is_none());

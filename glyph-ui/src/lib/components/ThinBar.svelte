@@ -4,6 +4,7 @@
   // label above. Seek bars (`live` false) seek on release; volume applies
   // while dragging. The wheel steps by `step` (or calls `onwheelstep`).
   import { fly, scale } from "svelte/transition";
+  import { haptic } from "../ui.svelte";
   let {
     width = 340, value, onpick, onhold, live = true, label, step = 0.05, onwheelstep, vertical = false,
   }: {
@@ -41,7 +42,7 @@
         if (drag == null) return;
         held = true;
         drag = null;
-        try { navigator.vibrate?.(12); } catch {}
+        haptic("hold");
         onhold(f);
       }, 450);
     }

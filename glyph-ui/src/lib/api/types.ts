@@ -207,7 +207,7 @@ export interface Library {
   search_history: SearchItem[];
   hidden_sidebar: string[];
   /** Deleted playlists: restore or purge. */
-  playlist_trash?: { id: string; name: string; playlist?: Playlist }[];
+  playlist_trash?: { id: string; name: string; playlist?: Playlist; at?: number }[];
   /** Older saved versions of playlists. */
   playlist_versions?: { revision: string; id: string; saved_at: string }[];
   /** "Don't show this artist". */
@@ -579,6 +579,8 @@ export interface EqPreset { name: string; gains: number[] }
 /** glyph_core::Config (serde JSON). Only what the UI reads is typed. */
 export interface Config {
   server_url: string;
+  /** Links and update checks (config.toml only; "" = glyph.my). */
+  service_domain?: string;
   language: string;
   keys: Record<string, string | null>;
   providers: { local_search: boolean; youtube_mode: string; youtube_only: boolean; enabled: ProviderId[]; priority: ProviderId[]; extractor: string; ytdlp_path?: string | null; rdlp_path?: string | null };
@@ -694,7 +696,7 @@ export interface BackendEvents {
     | { kind: "artist"; name: string }
     | { kind: "install"; id: string }
     /** An AI assistant changed the plugins (mcp_tools.rs plugins_changed). */
-    | { kind: "changed"; what: "install" | "uninstall" | "enable" | "disable" | "own"; name: string }
+    | { kind: "changed"; what: "install" | "uninstall" | "enable" | "disable" | "own" | "sync"; name: string }
     /** A .zip in the plugins folder could not be installed (plugins.rs watch_zips). */
     | { kind: "zip_failed"; name: string; error: string };
   /** Plugins changed how song rows look (songs.mark / songs.rules). */

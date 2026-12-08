@@ -12,7 +12,7 @@
   import { app } from "../state.svelte";
   import { playlistScroll } from "../state/list-nav.svelte";
   import { saveMenu } from "../pages/lists/actions";
-  import { holdMenu } from "../ui.svelte";
+  import { haptic, holdMenu } from "../ui.svelte";
   import { rating, trackKey, type ListKey, type Track } from "../api/types";
   import { t } from "../i18n.svelte";
   import { drag, SWIPE_ACT } from "./cstate.svelte";
@@ -23,7 +23,7 @@
   // What plugins put on this song (badge, tag, own texts, HTML).
   const deco = $derived(decoOf(tr));
   $effect(() => { reportShown(tr); });
-  const dlBusy = $derived(key in app.downloading);
+  const dlBusy = $derived(key in app.downloading && !app.isDownloaded(tr));
   const now = $derived(app.isCurrent(tr));
   const located = $derived(playlistScroll.flashKey === key && playlistScroll.flashSeq > 0);
   const unavailable = $derived(!app.isDownloaded(tr) && isUnavailable(tr));
@@ -37,6 +37,9 @@
   }
   let sx = $state(0);
   const armed = $derived(sx >= SWIPE_ACT);
+  // A tick when the swipe passes the point where letting go adds the song.
+  let wasArmed = false;
+  $effect(() => { if (armed && !wasArmed) haptic("tick"); wasArmed = armed; });
   function dampSwipe(dx: number): number {
     if (dx <= 0) return 0;
     if (dx <= SWIPE_ACT) return dx;
@@ -53,7 +56,7 @@
   {/if}
   <div class="row {deco?.class ?? ''}" class:gone={deco?.hide && !picking} style:--deco-tint={deco?.tint} class:located class:off={(!app.allowed(tr) || unavailable || deco?.dim) && !picking} class:picked class:swiping={sx > 0} style:transform={sx ? `translateX(${sx}px)` : undefined} class:settle={sx === 0}
     onclick={tap} oncontextmenu={(e) => (picking ? e.preventDefault() : menu(e))} onkeydown={() => {}} role="row" tabindex="-1" aria-selected={picking ? picked : undefined}
-    use:drag={{ axis: "x", move: (dx) => (sx = picking ? 0 : dampSwipe(dx)), end: (dx, _dy, vx) => { if (!picking && (dx >= SWIPE_ACT || (vx > 0.5 && dx > 28))) app.queueAdd([tr], false); sx = 0; } }}>
+    use:drag={{ axis: "x", move: (dx) => (sx = picking ? 0 : dampSwipe(dx)), end: (dx, _dy, vx) => { if (!picking && (dx >= SWIPE_ACT || (vx > 0.5 && dx > 28))) { haptic("confirm"); app.queueAdd([tr], false); } sx = 0; } }}>
     {#if number !== undefined}<span class="num mono">{number}</span>{/if}
     <span class="cvw">
       <Cover track={tr} size={48} radius={4} />

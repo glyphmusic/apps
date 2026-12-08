@@ -21,11 +21,12 @@
   import { t, tf } from "../i18n.svelte";
   import { rating, trackKey, type Track } from "../api/types";
   import { jam } from "../jam.svelte";
-  import { fadeEdges, eatTap } from "../ui.svelte";
+  import { fadeEdges, eatTap, haptic } from "../ui.svelte";
   import { SLEEP_MINUTES, setSleep, sleepCountdown, sleepLabel } from "../overlays/sleep.svelte";
   import ConnectView from "../shell/ConnectView.svelte";
   import { drag, sheetIn, sheetOut, shouldClose, SWIPE_ACT } from "./cstate.svelte";
   import { isUnavailable, checkUnavailable } from "../unavailable.svelte";
+  import { dragScroll } from "../dragscroll";
 
   let pull = $state(0);
   let editing = $state(false);
@@ -48,6 +49,10 @@
   });
   /** The row being swiped sideways (its key) and how far. */
   let swipe = $state<{ key: string; dx: number } | null>(null);
+  // A tick when a row swipe passes the point where letting go acts.
+  const swipeArmed = $derived(!!swipe && Math.abs(swipe.dx) >= SWIPE_ACT);
+  let wasArmed = false;
+  $effect(() => { if (swipeArmed && !wasArmed) haptic("tick"); wasArmed = swipeArmed; });
   /** Rows swiped out to the left, gone once the new queue arrives. */
   let leaving = $state<string[]>([]);
   $effect(() => { void app.queue; leaving = []; });
@@ -127,13 +132,12 @@
     const row = grip.closest<HTMLElement>("[data-qrow]");
     const container = listEl;
     if (!row || !container) return;
-    const rowEls = [...container.querySelectorAll<HTMLElement>("[data-qrow]")];
+    // Positions inside the list (not moved by the drag's own transforms).
+    // Measured again when scrolling brings more rows.
+    const measure = () => [...container.querySelectorAll<HTMLElement>("[data-qrow]")].map((el) => el.offsetTop + el.offsetHeight / 2);
     const startScroll = container.scrollTop;
-    const centers = rowEls.map((el) => {
-      const r = el.getBoundingClientRect();
-      return r.top + r.height / 2 + startScroll;
-    });
-    const startCenter = centers[from] ?? (row.getBoundingClientRect().top + 30 + startScroll);
+    let centers = measure();
+    const startCenter = centers[from] ?? (row.offsetTop + 30);
     const h = row.getBoundingClientRect().height || 60;
     const startY = e.clientY;
     let started = false;
@@ -141,14 +145,11 @@
     pull = 0;
     try { grip.setPointerCapture(e.pointerId); } catch { /* ignore */ }
     const blockTouch = (ev: TouchEvent) => { ev.preventDefault(); ev.stopPropagation(); };
-    const onMove = (ev: PointerEvent) => {
-      const scrollDelta = container.scrollTop - startScroll;
-      const dy = ev.clientY - startY + scrollDelta;
-      if (!started) {
-        if (Math.abs(ev.clientY - startY) < 4) return;
-        started = true;
-        swipe = null;
-      }
+    let lastY = startY;
+    const place = () => {
+      if (centers.length !== upShown.length) centers = measure();
+      // Never past the first or last row, or the list would scroll forever.
+      const dy = Math.max(centers[0] - startCenter, Math.min(centers[centers.length - 1] - startCenter, lastY - startY + container.scrollTop - startScroll));
       const draggedCenter = startCenter + dy;
       let slot = 0;
       for (let i = 0; i < centers.length; i++) {
@@ -157,7 +158,19 @@
       slot = Math.max(0, Math.min(upShown.length - 1, slot));
       dragRow = { from, slot, dy, h };
     };
+    const auto = dragScroll(container, place);
+    const onMove = (ev: PointerEvent) => {
+      lastY = ev.clientY;
+      if (!started) {
+        if (Math.abs(ev.clientY - startY) < 4) return;
+        started = true;
+        swipe = null;
+      }
+      place();
+      auto.move(ev.clientY);
+    };
     const cleanup = () => {
+      auto.stop();
       rowDragActive = false;
       removeEventListener("pointermove", onMove);
       removeEventListener("pointerup", onEnd);
@@ -204,8 +217,9 @@
   function swipeEnd(u: { track: Track; index: number }, dx: number, vx: number) {
     const key = rowKey(u);
     swipe = null;
-    if (dx >= SWIPE_ACT || (vx > 0.5 && dx > 28)) app.queueAdd([u.track], false);
+    if (dx >= SWIPE_ACT || (vx > 0.5 && dx > 28)) { haptic("confirm"); app.queueAdd([u.track], false); }
     else if (dx <= -SWIPE_ACT || (vx < -0.5 && dx < -28)) {
+      haptic("confirm");
       // The row slides out first, then the rows below close the gap.
       leaving = [...leaving, key];
       const id = uids[u.index];

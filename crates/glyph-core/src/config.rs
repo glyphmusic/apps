@@ -8,7 +8,8 @@ use std::path::PathBuf;
 
 /// Public Glyph server used when `server_url` is empty, so nobody has to set
 /// anything up. `server_url = "off"` switches to direct mode.
-pub const DEFAULT_SERVER_URL: &str = "https://api.glyph.my";
+/// A test build (`GLYPH_DEBUG=1`) uses the test copy, `api.debug.glyph.my`.
+pub const DEFAULT_SERVER_URL: &str = glyph_protocol::glyph_origin!("api");
 /// Earlier addresses of the public server; a saved copy of either means the default.
 const OLD_SERVER_URLS: &[&str] = &[
     "https://glyph-server.glyphmusic.workers.dev",
@@ -20,6 +21,9 @@ const OLD_SERVER_URLS: &[&str] = &[
 pub struct Config {
     /// Empty = the public Glyph server ([`DEFAULT_SERVER_URL`]); "off" = direct mode.
     pub server_url: String,
+    /// Service domain for links and updates ("" = `glyph.my`, see
+    /// [`glyph_protocol::service`]). Never synced: it belongs to this device.
+    pub service_domain: String,
     /// "" = system language; otherwise a supported code ("en", "de", "ru",
     /// "es", "fr", "pt", "it", "pl", "tr", "uk", "af").
     pub language: String,
@@ -303,7 +307,7 @@ impl Default for UiConfig {
             np_lyrics: true,
             np_lyric_line: true,
             np_cover_color: true,
-            np_cover_bg: false,
+            np_cover_bg: true,
             list_glow: true,
             keys: BTreeMap::new(),
             reveal_downloads: true,
@@ -546,7 +550,7 @@ pub struct VisualsConfig {
     #[serde(default = "default_bg_dim")]
     pub bg_dim: f32,
     /// Blur of the picture, 0..=1 (1 = very soft).
-    #[serde(default)]
+    #[serde(default = "default_bg_blur")]
     pub bg_blur: f32,
     /// Text contrast mode over the background: "" / "auto" (adapts to background
     /// brightness), "light" (light text), or "dark" (dark text).
@@ -581,6 +585,10 @@ pub struct SyncPrefs {
 
 fn default_bg_dim() -> f32 {
     0.35
+}
+
+fn default_bg_blur() -> f32 {
+    0.4
 }
 
 /// Notifications on the phone (Settings > Notifications, Android). Each
@@ -877,7 +885,7 @@ impl Default for ProvidersConfig {
 
 impl Default for VisualsConfig {
     fn default() -> Self {
-        Self { intensity: 0.8, music_reactivity: 1.0, ascii_covers: false, startup_animation: true, ascii_effects: true, theme: "glyph".into(), throttle_unfocused: true, glow_shape: String::new(), solid_color: String::new(), performance_mode: false, render_mode: String::new(), gpu_blocked: false, bg_image: String::new(), bg_dim: default_bg_dim(), bg_blur: 0.0, contrast: String::new(), inline_tips: false, plugin_hidden: Vec::new() }
+        Self { intensity: 0.8, music_reactivity: 1.0, ascii_covers: false, startup_animation: true, ascii_effects: true, theme: "glyph".into(), throttle_unfocused: true, glow_shape: String::new(), solid_color: String::new(), performance_mode: false, render_mode: String::new(), gpu_blocked: false, bg_image: String::new(), bg_dim: default_bg_dim(), bg_blur: default_bg_blur(), contrast: String::new(), inline_tips: false, plugin_hidden: Vec::new() }
     }
 }
 
@@ -956,7 +964,7 @@ impl Config {
         if let Some(d) = crate::paths::demo_dir() {
             return d.join("config");
         }
-        dirs::config_dir().unwrap_or_else(|| PathBuf::from(".")).join("glyph")
+        dirs::config_dir().unwrap_or_else(|| PathBuf::from(".")).join(crate::paths::APP_DIR)
     }
 
     pub fn path() -> PathBuf {
@@ -990,6 +998,7 @@ impl Config {
         cfg.keys.blank_to_none();
         cfg.file_keys = Some(cfg.keys.clone());
         cfg.apply_env();
+        glyph_protocol::service::set_domain(&cfg.service_domain);
         Ok(cfg)
     }
 
@@ -1020,6 +1029,9 @@ impl Config {
         }
         if let Some(v) = env("GLYPH_SERVER_URL") {
             self.server_url = v;
+        }
+        if let Some(v) = env("GLYPH_SERVICE_DOMAIN") {
+            self.service_domain = v;
         }
     }
 

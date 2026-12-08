@@ -19,6 +19,10 @@ import {
 import type { MonthStats, WebStats } from "./web-stats";
 import { installId, load, loadBig, remove, save } from "./web-store";
 import { TASTE_SYNC_KEYS, applyTasteItem, isServerTaste, tasteSyncItems, type LocalTasteStore } from "./web-taste-sync";
+import { SYNCED_SECTIONS, applySyncedSection, syncSectionValue } from "./settings-share";
+
+const isSyncedSection = (k: string) => (SYNCED_SECTIONS as readonly string[]).includes(k);
+const isPlainObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 
 const MAX_PUSH_ITEMS = 500;
 const MAX_PUSH_BYTES = 1_500_000;
@@ -75,6 +79,9 @@ interface SyncJournal {
   blind: Record<string, [string, string]>;
   /** keyring items from server: key -> value */
   keyring: Record<string, any>;
+  /** Settings sections as the account last had them (fields the web does
+   *  not know are sent back unchanged). */
+  settings?: Record<string, Record<string, unknown>>;
 }
 
 interface KeyStore {
@@ -271,6 +278,7 @@ export class WebAccountManager {
     this.webLogins = load<{ domain: string; at: number }[]>("web_logins") ?? [];
     setOptionalAuth(() => this.optionalToken());
     if (this.session) {
+      this.rememberAccountOnDevice(this.session.account.id);
       // Load cached devices and kick off an initial refresh + sync
       this.devices = load<DeviceInfo[]>(`devices.${this.session.account.id}`) ?? [];
       setTimeout(() => {
@@ -539,9 +547,49 @@ export class WebAccountManager {
     this.host.onSessionChange?.();
   }
 
+  private hasOtherAccountOnDevice(accountId: string): boolean {
+    const seen = load<string[]>("seen_accounts") ?? [];
+    return seen.some((id) => id !== accountId);
+  }
+
+  private rememberAccountOnDevice(accountId: string) {
+    const seen = load<string[]>("seen_accounts") ?? [];
+    if (!seen.includes(accountId)) {
+      save("seen_accounts", [...seen, accountId]);
+    }
+  }
+
+  private async mergeGuestBackup() {
+    const backup = load<GuestSnapshot>("guest_backup");
+    remove("guest_backup");
+    if (!backup) return;
+    const lib = this.host.getLibrary();
+    const haveLiked = new Set(lib.liked.map(trackKey));
+    for (const t of backup.library.liked) {
+      if (!haveLiked.has(trackKey(t))) lib.liked.push(t);
+    }
+    const havePl = new Set(lib.playlists.map((p) => p.id));
+    for (const p of backup.library.playlists) {
+      if (!havePl.has(p.id)) lib.playlists.push({ ...p, local_only: false });
+    }
+    for (const al of backup.library.saved_albums) {
+      if (!lib.saved_albums.some((x) => sameList(x, al))) lib.saved_albums.push(al);
+    }
+    for (const f of backup.library.followed) {
+      if (!lib.followed.some((x) => norm(x) === norm(f))) lib.followed.push(f);
+    }
+    this.host.setLibrary(lib);
+    if (backup.stats && Object.keys(backup.stats).length > 0) {
+      this.host.stats.mergeGuestMonths(backup.stats);
+    }
+    await this.syncNow();
+  }
+
   private async finishSignIn(ws: AccountSession, password?: string) {
     const prevId = this.session?.account.id;
     const isNewSignIn = prevId !== ws.account.id;
+    const autoMerge = !this.hasOtherAccountOnDevice(ws.account.id);
+    this.rememberAccountOnDevice(ws.account.id);
     if (isNewSignIn) {
       this.stashGuestBeforeSignIn(ws.account.id);
     }
@@ -559,7 +607,11 @@ export class WebAccountManager {
     this.host.onSessionChange?.();
     await this.refreshAccountAndSync();
     if (isNewSignIn) {
-      this.checkGuestMergePrompt();
+      if (autoMerge) {
+        await this.mergeGuestBackup();
+      } else {
+        this.checkGuestMergePrompt();
+      }
     }
   }
 
@@ -896,6 +948,8 @@ export class WebAccountManager {
     const taste = this.host.getTaste?.();
     let tasteChanged = false;
     const addedLikedKeys = new Set<string>();
+    let cfg: Config | null = null;
+    let cfgChanged = false;
 
     const recordKnown = (it: SyncItem, hashSource: unknown) => {
       const kKey = `${it.kind}\0${it.key}`;
@@ -1119,6 +1173,18 @@ export class WebAccountManager {
           if (taste && applyTasteItem(taste, it.kind, it.key, it.deleted ? undefined : it.value)) tasteChanged = true;
           break;
         }
+        case SYNC_KIND.SETTING: {
+          // Settings are never deleted; a tombstone just ends the agreement.
+          if (it.deleted || !isPlainObj(it.value)) {
+            if (journal.settings) delete journal.settings[it.key];
+            break;
+          }
+          if (!isSyncedSection(it.key)) break;
+          (journal.settings ??= {})[it.key] = it.value;
+          cfg ??= structuredClone(this.host.getConfig());
+          if (applySyncedSection(cfg, it.key, it.value)) cfgChanged = true;
+          break;
+        }
       }
 
       recordKnown(it, hashSource);
@@ -1127,6 +1193,7 @@ export class WebAccountManager {
     if (libChanged) this.host.setLibrary(lib);
     if (offsetsChanged) this.host.setLyricsOffsets(offsets);
     if (taste && tasteChanged) this.host.setTaste?.(taste);
+    if (cfg && cfgChanged) this.host.setConfig(cfg);
   }
 
   private collectLocalDiff(journal: SyncJournal): SyncItem[] {
@@ -1205,6 +1272,12 @@ export class WebAccountManager {
       }
     }
 
+    // Settings, one item per section like the apps: the account's value with
+    // this browser's values on top, so app-only fields stay as they are.
+    for (const sec of SYNCED_SECTIONS) {
+      put(SYNC_KIND.SETTING, sec, { ...(journal.settings?.[sec] ?? {}), ...syncSectionValue(cfg, sec) });
+    }
+
     const diff: SyncItem[] = [];
     for (const [kKey, item] of current.entries()) {
       const h = quickHash(item.value);
@@ -1232,7 +1305,7 @@ export class WebAccountManager {
       if (sep < 0) continue;
       const kind = kKey.slice(0, sep);
       const key = kKey.slice(sep + 1);
-      if (kind === SYNC_KIND.KEYRING || kind === SYNC_KIND.E2E || kind === SYNC_KIND.E2E_PLAYLIST || kind === SYNC_KIND.SETTINGS || kind === SYNC_KIND.FEED_NEW_SEEN) {
+      if (kind === SYNC_KIND.KEYRING || kind === SYNC_KIND.E2E || kind === SYNC_KIND.E2E_PLAYLIST || kind === SYNC_KIND.SETTINGS || kind === SYNC_KIND.SETTING || kind === SYNC_KIND.SECRET || kind === SYNC_KIND.FEED_NEW_SEEN) {
         continue;
       }
       // Taste signals belong to the apps; held or app-only taste values stay.
@@ -1514,29 +1587,11 @@ export class WebAccountManager {
       },
 
       account_merge: async (a) => {
-        const backup = load<GuestSnapshot>("guest_backup");
-        remove("guest_backup");
-        if (!a.merge || !backup) return;
-        const lib = this.host.getLibrary();
-        const haveLiked = new Set(lib.liked.map(trackKey));
-        for (const t of backup.library.liked) {
-          if (!haveLiked.has(trackKey(t))) lib.liked.push(t);
+        if (a.yes ?? a.merge) {
+          await this.mergeGuestBackup();
+        } else {
+          remove("guest_backup");
         }
-        const havePl = new Set(lib.playlists.map((p) => p.id));
-        for (const p of backup.library.playlists) {
-          if (!havePl.has(p.id)) lib.playlists.push({ ...p, local_only: false });
-        }
-        for (const al of backup.library.saved_albums) {
-          if (!lib.saved_albums.some((x) => sameList(x, al))) lib.saved_albums.push(al);
-        }
-        for (const f of backup.library.followed) {
-          if (!lib.followed.some((x) => norm(x) === norm(f))) lib.followed.push(f);
-        }
-        this.host.setLibrary(lib);
-        if (backup.stats && Object.keys(backup.stats).length > 0) {
-          this.host.stats.mergeGuestMonths(backup.stats);
-        }
-        await this.syncNow();
       },
 
       // ---- Profile ----

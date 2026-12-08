@@ -32,7 +32,7 @@
   import { accentTile, themeColors } from "../theme";
   import { ensureCoverPalette, getCoverPalette, rgbCss } from "./cover-palette.svelte";
   import { rating, splitArtists, trackKey, type Track } from "../api/types";
-  import { fadeEdges, fx, press, setUiSuspended } from "../ui.svelte";
+  import { fadeEdges, fx, haptic, press, setUiSuspended } from "../ui.svelte";
   import { phone, drag, sheetIn, sheetOut, shouldClose, SIDE, SWIPE_ACT } from "./cstate.svelte";
   import { carouselSlides, inferTrackSlideDir, makeSlideSnapshot, nextTrack, prevTrack, type TrackSlideSnapshot } from "./track-slide";
   import { isUnavailable, checkUnavailable } from "../unavailable.svelte";
@@ -422,6 +422,7 @@
       carSettling = !fx.reduce;
       ax = goNext ? -slideStep : slideStep;
       carTimer = window.setTimeout(finishCarSlide, 1800);
+      haptic("tick");
       if (goNext) app.next();
       else app.previousSong();
       return;

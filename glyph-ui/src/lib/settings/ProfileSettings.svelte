@@ -19,6 +19,7 @@
   import Field from "./Field.svelte";
   import Tog from "./Tog.svelte";
   import DragList from "./DragList.svelte";
+  import { dragScroll } from "../dragscroll";
   import * as A from "./account-state.svelte";
   import Avatar from "../pages/profile/Avatar.svelte";
   import ListCover from "../components/ListCover.svelte";
@@ -144,6 +145,11 @@
   let secStartY = 0;
   let secRects: { top: number; height: number }[] = [];
   const SEC_GAP = 10;
+  let secTop = 0;
+  let secY = 0;
+  let secAuto: ReturnType<typeof dragScroll> | undefined;
+  $effect(() => () => secAuto?.stop());
+  function secCancel() { secAuto?.stop(); secFrom = null; secDy = 0; }
 
   function secDown(e: PointerEvent, i: number) {
     if (e.button !== 0 || (e.target as HTMLElement).closest("button, input, [data-nodrag]")) return;
@@ -152,12 +158,23 @@
       const r = n.getBoundingClientRect();
       return { top: r.top, height: r.height };
     });
-    secFrom = i; secSlot = i; secDy = 0; secStartY = e.clientY;
+    secFrom = i; secSlot = i; secDy = 0; secStartY = secY = e.clientY;
+    secTop = secWrap?.getBoundingClientRect().top ?? 0;
+    secAuto = dragScroll(secWrap, secPlace);
     (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
   }
   function secMove(e: PointerEvent) {
     if (secFrom == null) return;
-    secDy = e.clientY - secStartY;
+    secY = e.clientY;
+    secPlace();
+    if (Math.abs(secY - secStartY) > 4) secAuto?.move(secY);
+  }
+  function secPlace() {
+    if (secFrom == null || !secWrap) return;
+    const first = secRects[0], end = secRects[secRects.length - 1], own = secRects[secFrom];
+    if (!first || !end || !own) return;
+    const moved = secY - secStartY + secTop - secWrap.getBoundingClientRect().top;
+    secDy = Math.max(first.top - own.top, Math.min(end.top + end.height - own.top - own.height, moved));
     const orig = secRects[secFrom];
     if (!orig) return;
     const cy = orig.top + orig.height / 2 + secDy;
@@ -170,6 +187,7 @@
     secSlot = target;
   }
   function secUp() {
+    secAuto?.stop();
     if (secFrom == null) return;
     const f = secFrom, to = secSlot;
     secFrom = null; secDy = 0;
@@ -410,7 +428,7 @@
           style:transform="translateY({secShift(i)}px)"
         >
           {#if sec === "playlists"}
-            <div class="sec-head" onpointerdown={(e) => secDown(e, i)} onpointermove={secMove} onpointerup={secUp} onpointercancel={() => { secFrom = null; secDy = 0; }}>
+            <div class="sec-head" onpointerdown={(e) => secDown(e, i)} onpointermove={secMove} onpointerup={secUp} onpointercancel={secCancel}>
               <span class="sec-grip"><Icon name="grip-vertical" size={15} color="rgba(255,255,255,.5)" /></span>
               <Icon name="library" size={14} color="rgba(255,255,255,.6)" />
               <span class="sec-title">{t("profile.playlists.section")}</span>
@@ -433,7 +451,7 @@
               {/if}
             </div>
           {:else if sec === "top"}
-            <div class="sec-head" onpointerdown={(e) => secDown(e, i)} onpointermove={secMove} onpointerup={secUp} onpointercancel={() => { secFrom = null; secDy = 0; }}>
+            <div class="sec-head" onpointerdown={(e) => secDown(e, i)} onpointermove={secMove} onpointerup={secUp} onpointercancel={secCancel}>
               <span class="sec-grip"><Icon name="grip-vertical" size={15} color="rgba(255,255,255,.5)" /></span>
               <Icon name="trophy" size={14} color="rgba(255,255,255,.6)" />
               <span class="sec-title">{t("profile.top")}</span>
@@ -442,7 +460,7 @@
               <span data-nodrag><Tog on={!!s.show_top} onchange={(v) => update({ show_top: v })} label={t("profile.show_top")} /></span>
             </div>
           {:else if sec === "now"}
-            <div class="sec-head" onpointerdown={(e) => secDown(e, i)} onpointermove={secMove} onpointerup={secUp} onpointercancel={() => { secFrom = null; secDy = 0; }}>
+            <div class="sec-head" onpointerdown={(e) => secDown(e, i)} onpointermove={secMove} onpointerup={secUp} onpointercancel={secCancel}>
               <span class="sec-grip"><Icon name="grip-vertical" size={15} color="rgba(255,255,255,.5)" /></span>
               <Icon name="audio-lines" size={14} color="rgba(255,255,255,.6)" />
               <span class="sec-title">{t("profile.now")}</span>
@@ -451,7 +469,7 @@
               <span data-nodrag><Tog on={!!s.show_now} onchange={(v) => update({ show_now: v })} label={t("profile.show_now")} /></span>
             </div>
           {:else if sec === "artists"}
-            <div class="sec-head" onpointerdown={(e) => secDown(e, i)} onpointermove={secMove} onpointerup={secUp} onpointercancel={() => { secFrom = null; secDy = 0; }}>
+            <div class="sec-head" onpointerdown={(e) => secDown(e, i)} onpointermove={secMove} onpointerup={secUp} onpointercancel={secCancel}>
               <span class="sec-grip"><Icon name="grip-vertical" size={15} color="rgba(255,255,255,.5)" /></span>
               <Icon name="users" size={14} color="rgba(255,255,255,.6)" />
               <span class="sec-title">{t("stats.top_artists")}</span>
@@ -460,7 +478,7 @@
               <span data-nodrag><Tog on={!!s.show_artists} onchange={(v) => update({ show_artists: v })} label={t("profile.show_artists")} /></span>
             </div>
           {:else}
-            <div class="sec-head" onpointerdown={(e) => secDown(e, i)} onpointermove={secMove} onpointerup={secUp} onpointercancel={() => { secFrom = null; secDy = 0; }}>
+            <div class="sec-head" onpointerdown={(e) => secDown(e, i)} onpointermove={secMove} onpointerup={secUp} onpointercancel={secCancel}>
               <span class="sec-grip"><Icon name="grip-vertical" size={15} color="rgba(255,255,255,.5)" /></span>
               <Icon name="music-2" size={14} color="rgba(255,255,255,.6)" />
               <span class="sec-title">{t("profile.recent")}</span>

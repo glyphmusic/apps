@@ -94,7 +94,7 @@ export function webConfig(): Config {
     devices: { discovery: false },
     plugins: { auto_update: false, skip_install_warning: false, sort: "stars", disabled: [] },
     desktop: { autostart: false, start_in_tray: false },
-    ui: { wheel_seek_s: 5, wheel_volume_pct: 5, np_download: false, np_lyrics: true, np_lyric_line: true, np_cover_color: true, np_cover_bg: false, list_glow: true, shake_feedback: true, keys: {}, reveal_downloads: false, text_scale: 1, recommendations: true, font: "figtree", icon_style: "filled" },
+    ui: { wheel_seek_s: 5, wheel_volume_pct: 5, np_download: false, np_lyrics: true, np_lyric_line: true, np_cover_color: true, np_cover_bg: true, list_glow: true, shake_feedback: true, keys: {}, reveal_downloads: false, text_scale: 1, recommendations: true, font: "figtree", icon_style: "filled" },
     local: { folders: [] },
   };
 }
@@ -330,7 +330,12 @@ export class WebBackend implements Backend {
       getConfig: () => this.config,
       setConfig: (c) => {
         const dsChanged = Boolean(this.config.storage?.data_saver) !== Boolean(c.storage?.data_saver);
+        // "Count toward Glyph charts" turned back on elsewhere: send this browser's likes too.
+        const wasCommunity = this.config.sharing?.community_charts !== false;
+        const nextCommunity = c.sharing?.community_charts !== false;
         this.config = c;
+        if (wasCommunity && !nextCommunity) this.syncedLikesKey = "";
+        else if (!wasCommunity && nextCommunity) this.syncLikesToServer();
         setServerDataSaver(Boolean(c.storage?.data_saver));
         this.engine?.setDataSaver(Boolean(c.storage?.data_saver));
         if (dsChanged) this.artists.clear();
@@ -767,6 +772,11 @@ export class WebBackend implements Backend {
     this.emit("toast", { text: key, key, vars, kind });
   }
   private saveLibrary() {
+    // Deleted playlists are gone for good after 7 days.
+    if (this.library.playlist_trash) {
+      const now = Date.now();
+      this.library.playlist_trash = this.library.playlist_trash.filter((x) => now - (x.at ??= now) < 7 * 86_400_000);
+    }
     saveSoon("library", () => this.library);
     this.emit("library", this.libraryWithTop());
     this.account.scheduleSync();
@@ -2291,7 +2301,7 @@ export class WebBackend implements Backend {
         const x = playlist(a.id);
         if (!x) return;
         lib().playlists = lib().playlists.filter((y) => y.id !== a.id);
-        lib().playlist_trash = [{ id: x.id, name: x.name, playlist: x }, ...(lib().playlist_trash ?? [])].slice(0, 30);
+        lib().playlist_trash = [{ id: x.id, name: x.name, playlist: x, at: Date.now() }, ...(lib().playlist_trash ?? [])].slice(0, 30);
         this.saveLibrary();
       },
       playlist_restore: (a) => {
@@ -2590,6 +2600,8 @@ export class WebBackend implements Backend {
         };
         save("config", this.config);
         this.emit("config", this.config);
+        // Settings follow the account, like in the apps.
+        this.account.scheduleSync();
         if (wasStats && !this.config.stats.enabled) {
           this.stats.clear();
           this.toast("stats.deleted", "info");

@@ -20,6 +20,7 @@ android {
         targetSdk = 36
         versionCode = glyphVersionCode
         versionName = glyphVersion
+        manifestPlaceholders = [appLabel: "Glyph"]
     }
 
     buildTypes {
@@ -28,6 +29,15 @@ android {
             // Local builds use the debug key; CI re-signs release APKs with the
             // Glyph release key (.github/workflows/android.yml).
             signingConfig = signingConfigs.debug
+        }
+        // Test build that installs next to the real app (own id and name):
+        //   gradlew assemblePreview
+        preview {
+            initWith release
+            applicationIdSuffix ".test"
+            versionNameSuffix "-test"
+            manifestPlaceholders = [appLabel: "Glyph Test"]
+            matchingFallbacks = ["release"]
         }
     }
 

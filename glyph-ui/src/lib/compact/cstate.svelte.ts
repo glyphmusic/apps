@@ -1,6 +1,6 @@
 import { cubicOut } from "svelte/easing";
 import { app } from "../state.svelte";
-import { fx, suspendBackground } from "../ui.svelte";
+import { fx, haptic, suspendBackground } from "../ui.svelte";
 import { holdStill } from "../motion";
 import { pwa } from "../pwa.svelte";
 import { cornerK } from "../corners";
@@ -347,6 +347,7 @@ export function installCompactLongPress(holdMs = 360): () => void {
       const hit = el?.isConnected ? el : popEl?.isConnected ? popEl : null;
       if (!hit) return;
       firedAt = performance.now();
+      haptic("hold");
       suppressedPid = activePid;
       suppressUntil = firedAt + 5000;
       if (popEl?.isConnected) {

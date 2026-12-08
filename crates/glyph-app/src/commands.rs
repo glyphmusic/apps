@@ -196,6 +196,22 @@ fn sync_glyph_likes(core: &Arc<Core>) {
     });
 }
 
+/// "Count toward Glyph charts" went on or off, here or on another device
+/// (the setting syncs with the account): off removes the counts, on sends
+/// this device's liked songs.
+pub(crate) fn on_community_toggle(core: &Arc<Core>, was: bool, now: bool) {
+    if was && !now {
+        reset_synced_glyph_likes();
+        if let Some(b) = core.backend() {
+            crate::rt::spawn(async move {
+                b.clear_community_data().await;
+            });
+        }
+    } else if !was && now {
+        sync_glyph_likes(core);
+    }
+}
+
 /// Likes or unlikes many songs in one go (clearing Liked Songs, removing a
 /// selection, or many hearts tapped quickly): one save, one library update
 /// for the UI and one sync, however many songs. One update per song made the
@@ -2226,6 +2242,9 @@ pub async fn artist(core: C<'_>, name: String, quiet: Option<bool>) -> Res<Value
         banner_medium: s.banner_medium.clone(),
     });
     let (mut have_songs, mut have_stats, mut have_similar, mut have_releases) = (false, false, false, false);
+    // The server's own picture links show at once (straight from the CDN)
+    // while the sharp copies download into the cache.
+    let mut shown_remote = false;
     if let Some(mut s) = from_server {
         // Seed persistent local verified cache (both true and false) from server.
         {
@@ -2263,6 +2282,36 @@ pub async fn artist(core: C<'_>, name: String, quiet: Option<bool>) -> Res<Value
         }
         p.total_songs = s.total_songs;
         p.total_releases = s.total_releases;
+        if p.info.is_none() {
+            use glyph_protocol::images::{low_banner_url, low_quality_url, medium_banner_url, medium_quality_url};
+            let web = |u: &Option<String>| u.as_deref().map(str::trim).filter(|u| u.starts_with("https://")).map(str::to_string);
+            let photo_low = web(&s.photo_low).or_else(|| web(&s.photo).map(|u| low_quality_url(&u)));
+            let banner_low = web(&s.banner_low).or_else(|| web(&s.banner).map(|u| low_banner_url(&u))).or_else(|| photo_low.clone());
+            let (photo_medium, banner_medium) = if data_saver {
+                (None, None)
+            } else {
+                let pm = web(&s.photo_medium).or_else(|| web(&s.photo).map(|u| medium_quality_url(&u)));
+                let bm = web(&s.banner_medium).or_else(|| web(&s.banner).map(|u| medium_banner_url(&u))).or_else(|| pm.clone());
+                (pm, bm)
+            };
+            shown_remote = banner_low.is_some() || banner_medium.is_some();
+            // The text is known now too: it never waits for the pictures.
+            if shown_remote || s.bio.as_deref().is_some_and(|b| !b.trim().is_empty()) {
+                let url = s.url.clone().unwrap_or_default();
+                let links: Vec<Value> = if url.is_empty() { vec![] } else { vec![json!({ "label": "Wikipedia", "url": url })] };
+                p.info = Some(json!({
+                    "name": name,
+                    "bio": s.bio.clone().unwrap_or_default(),
+                    "photo": Value::Null,
+                    "photo_low": photo_low,
+                    "photo_medium": photo_medium,
+                    "banner": Value::Null,
+                    "banner_low": banner_low,
+                    "banner_medium": banner_medium,
+                    "links": links,
+                }));
+            }
+        }
         let similar: Vec<String> = s.similar.into_iter().filter(|n| !n.eq_ignore_ascii_case(&name)).collect();
         if !similar.is_empty() {
             p.similar = similar;
@@ -2282,7 +2331,8 @@ pub async fn artist(core: C<'_>, name: String, quiet: Option<bool>) -> Res<Value
         }
         drop(p);
         if have_songs || have_stats || have_similar || have_releases {
-            artist_event(&core, &page, suppress_partial);
+            // Also for a quiet preload (hover card): it waits for the text.
+            artist_event(&core, &page, refresh);
         }
     }
     // Songs (direct/no-server fallback only): search + fill from releases when few hits came back.
@@ -2407,7 +2457,7 @@ pub async fn artist(core: C<'_>, name: String, quiet: Option<bool>) -> Res<Value
         // Phase 1: fast low-quality preview so the hero banner & portrait appear
         // almost immediately. Under Data Saver this is the only network fetch
         // (while any locally cached high-res files are still reused in Phase 2).
-        if let Some(sa) = server_info.clone() {
+        if let Some(sa) = server_info.clone().filter(|_| !shown_remote) {
             if let Ok(low_info) = b.artist_info_low_with_server(sa).await {
                 let photo_low = low_info.image_low.as_ref().map(|p| crate::host::asset_url(p));
                 let banner_low = low_info.banner_low.as_ref().map(|p| crate::host::asset_url(p)).or_else(|| photo_low.clone());
@@ -2902,16 +2952,7 @@ pub(crate) async fn commit_config(core: &Arc<Core>, mut cfg: Config, preserve_pl
     if taste_was != cfg.taste {
         crate::taste::on_taste_config_changed(core, &taste_was, &cfg.taste);
     }
-    if community_was && !cfg.sharing.community_charts {
-        reset_synced_glyph_likes();
-        if let Some(b) = core.backend() {
-            crate::rt::spawn(async move {
-                b.clear_community_data().await;
-            });
-        }
-    } else if !community_was && cfg.sharing.community_charts {
-        sync_glyph_likes(core);
-    }
+    on_community_toggle(core, community_was, cfg.sharing.community_charts);
     crate::settings::apply_to_player(core, &cfg);
     core.config_changed();
     crate::theme_icon::sync_host_icon(core);

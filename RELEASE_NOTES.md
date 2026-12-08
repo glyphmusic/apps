@@ -1,7 +1,7 @@
-# Glyph 0.16.3 - 2026-12-06
+# Glyph 0.16.4 - 2026-12-08
 
-- **Animated custom backgrounds**: use GIF, MP4, or WebM files as your background in Settings > Appearance, with darken and blur controls.
-- **Community charts opt-out & update prompt**: toggle "Count toward Glyph charts" in Settings > Account (and clear previous counts), plus a new in-app prompt when an update is available.
-- **Search, Jam, status, and lyrics fixes**: anonymous search relevance feedback, improved live status and Jam handling, and keyless import/share decoder fixes.
+- **Temporary local mode during outages**: when the Glyph server is down, search, YouTube and recommendations run on this device until it is back.
+- **Smoother lists and menus**: lists scroll while you drag, menus no longer cover their button, a tidier settings list and vibration on the phone.
+- **Fixes**: music videos load again, artist hover cards keep their banner, faster artist pages and covers.
 
 See CHANGELOG.md for the complete changes.

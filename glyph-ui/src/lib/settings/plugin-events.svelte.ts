@@ -66,7 +66,8 @@ export async function initPluginEvents() {
     // An AI assistant installed, removed or switched a plugin: show the new list and say so.
     else if (e.kind === "changed") {
       await loadPlugins();
-      app.toast(tf(`mcp.plugins.${e.what}`, { name: e.name }), "info");
+      // "sync" is the account sync, not an assistant: the list just updates.
+      if (e.what !== "sync") app.toast(tf(`mcp.plugins.${e.what}`, { name: e.name }), "info");
     }
     // A .zip in the plugins folder could not be installed (it stays there).
     else if (e.kind === "zip_failed") app.toastProblem(tf("plugins.zip.folder_failed", { name: e.name, e: e.error }));

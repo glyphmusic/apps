@@ -527,6 +527,7 @@ impl Backend {
     /// or wipe caches.
     pub async fn set_config(&self, config: Config) -> anyhow::Result<()> {
         cover::set_data_saver(config.storage.data_saver);
+        glyph_protocol::service::set_domain(&config.service_domain);
         let old = self.cur();
         if !config_needs_rebuild(&old.config, &config) {
             let quality_changed = old.config.audio.quality != config.audio.quality
@@ -789,7 +790,7 @@ impl Backend {
         self.spawn(async move {
             // An in-flight prefetch from before a mode switch must not send
             // a locally selected YouTube track back through the server.
-            let mut r = if inner.config.providers.youtube_mode == config::YouTubeMode::Local {
+            let mut r = if inner.youtube_local() {
                 inner.resolve(&track).await?
             } else { match take_warm(&warm, &dedupe::track_key(&track)).await {
                 Some(r) => Some(r),
@@ -1874,15 +1875,30 @@ impl Backend {
     /// The server's cached artist page data (profile, popular songs,
     /// discography, related artists); `None` without a server or when it
     /// does not know the artist. One lookup serves every app for 14 days.
+    /// Asks for the same artist at the same time (a hover preload, then the
+    /// click) share one request; a found answer is reused for two minutes.
     pub async fn artist_server(&self, name: &str, lang: &str) -> Option<server_client::ServerArtist> {
+        type Cell = Arc<tokio::sync::OnceCell<Option<server_client::ServerArtist>>>;
+        type Asks = std::sync::Mutex<std::collections::HashMap<String, (std::time::Instant, Cell)>>;
+        static ASKS: std::sync::LazyLock<Asks> = std::sync::LazyLock::new(Default::default);
+        const KEEP: std::time::Duration = std::time::Duration::from_secs(120);
+        let key = format!("{}|{lang}", name.to_lowercase());
+        let cell = {
+            let mut asks = ASKS.lock().unwrap_or_else(|e| e.into_inner());
+            asks.retain(|_, (at, c)| at.elapsed() < KEEP && !matches!(c.get(), Some(None)));
+            asks.entry(key).or_insert_with(|| (std::time::Instant::now(), Arc::default())).1.clone()
+        };
         let (inner, name, lang) = (self.cur(), name.to_string(), lang.to_string());
-        self.spawn(async move {
-            let srv = inner.server.as_ref()?;
-            srv.artist(&name, &lang).await.ok().flatten()
+        cell.get_or_init(|| {
+            // Only the first ask sends the request; the others wait for it.
+            let asked = self.spawn(async move {
+                let srv = inner.server.as_ref()?;
+                srv.artist(&name, &lang).await.ok().flatten()
+            });
+            async move { asked.await.ok().flatten() }
         })
         .await
-        .ok()
-        .flatten()
+        .clone()
     }
 
     /// Bio + photo for the artist page (Wikipedia in `lang`, then English).

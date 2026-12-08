@@ -20,7 +20,7 @@ describe("glyph-errors TypeScript catalog", () => {
     for (const spec of entries) {
       expect(spec.code).toMatch(/^GX-[A-Z]{2,4}-\d{3}$/);
       expect(spec.docsAnchor).toBe(spec.code.toLowerCase());
-      expect(errorDocsUrl(spec.code)).toBe(`https://docs.glyph.my/help/error-codes#${spec.code.toLowerCase()}`);
+      expect(errorDocsUrl(spec.code)).toBe(`https://glyph.my/docs/help/error-codes#${spec.code.toLowerCase()}`);
       expect(lookupError(spec.code)?.code).toBe(spec.code);
       expect(lookupError(spec.code.toLowerCase())?.code).toBe(spec.code);
     }

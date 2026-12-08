@@ -226,3 +226,5 @@ html.perf *, html.perf *::before, html.perf *::after {
   -webkit-backdrop-filter: none !important;
 }
 html.perf .bg.blurred, html.perf .root.dim { filter: brightness(.55) !important; }
+/* Keep the user's own background blur (Settings > Appearance) when a dialog dims it. */
+html.perf .bg.has-blur.blurred { filter: blur(var(--bg-blur, 0px)) brightness(.55) !important; }

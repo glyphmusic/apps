@@ -1,5 +1,49 @@
 # Changelog
 
+## 0.16.4 - 2026-12-08
+
+### Added
+
+- **Companion per person**: in the admin panel, block or unblock YouTube through the Companion for one account. The server-wide Companion switch is now on the overview too.
+- **Filters in the admin panel**: filter people (active today, admins, banned, restricted), Jam rooms (by age) and versions (stable, pre-release).
+- **Lists scroll while you drag**: hold a dragged song or row near the top or bottom edge (queue, playlists, profile and source order) and the list scrolls by itself, faster the closer you get.
+- **Service domain**: every link the app shows (About, Support, X, issues, docs, download, share links) and the update check now go through one site, `glyph.my` by default, which decides where each link leads. Change it only in `config.toml` (`service_domain`); it is separate from the server address.
+- **Temporary local mode during outages**: when status.glyph.my reports the Glyph server down, search, YouTube and recommendations run on this device for now; when only the Companion is down, just YouTube does. It switches back by itself once the part is up again. The mode mark at the top right (and the phone menu) shows an hourglass while this lasts.
+- **See the whole artist photo on desktop**: a button at the top right of an artist page grows the photo to fill the page, like pulling it down on a phone. The button again, a click on the photo or Esc makes it small.
+- **Settings sync on the web too**: signed in, the web player now syncs settings with your account like the apps do: look and theme, language, sources, sound and equalizer, playback, sharing and privacy (for example "Count toward Glyph charts"). The background picture stays per device.
+- **Vibration on the phone**: a short buzz when a swipe on a song reaches the point where it acts, when it adds the song to the queue or removes it, when you swipe to the next or previous song, and when holding something opens its menu. It follows the phone's own touch vibration setting.
+- **Create from the Library tab**: on the phone, hold the Library tab at the bottom to get the same menu as the + in Library (new playlist, new folder, and more).
+
+### Changed
+
+- **Deleted playlists are removed after 7 days**: a deleted playlist and its old versions are now deleted for good after 7 days, so they no longer take up space on your account.
+- **Tidier settings list**: the pages are now in clear groups: Preferences, Account & connections, Library & data, and Application. Notifications moved to Preferences.
+- **Softer background picture by default**: the blur of your own background picture now starts at 40 % instead of 22 % on new installs. Existing settings keep their value.
+- **Admin Jam rooms show less**: only how many are active and how long each has been on; no code, host, people or song.
+- **Cleaner scrollbar in lists**: only the bar itself shows now, without the grey track and the pink dot for the playing song. "Scroll to playing song" is still in the menus.
+- **Moving cover background is on by default** on the computer. Switch it off with the palette button above the lyrics or in Settings > Appearance.
+- **Artist hover cards load faster**: the description shows as soon as the server answers, and the banner no longer disappears when one picture link fails.
+- **Artists without a description** show only their link, not an empty "About" box.
+- **Big names no longer get cut off**: letters like g, y or Ä in profile, artist and playlist titles show fully.
+- **New icon for "Select songs"**: a checklist, so it no longer looks like "Add to Library" on the phone.
+- **Bigger video player**: in video mode on the computer the player now grows with the window instead of stopping at a fixed size.
+
+- **Test builds** (`scripts/build-android.ps1 -Test`, `scripts/build-desktop-test.ps1`): "Glyph Test" installs next to the normal app with its own data and icon and talks only to the test server `debug.glyph.my`.
+
+### Fixed
+
+- **Artist hover card keeps its banner and text**: the banner and description in the small card over an artist name no longer vanish while it is open, and they load again when you hover a second time.
+- Turning plugin sync on or off no longer shows a message reading `mcp.plugins.sync`.
+- **Music videos load again**: videos showed "Video could not be loaded" (GX-PLAY-020) for every song when signed in, because the server's video stream failed. The app now gets the video straight from YouTube on this device (up to 1080p) and uses the server only as a fallback. Expired video links are refreshed once by themselves before the error shows.
+
+- Opening and closing the side panels (queue, devices, sidebar) is now smooth: the page moves along instead of jumping.
+- **Play button on cards**: while a card's album, mix, list, artist or song is loading or playing, its button shows that and pauses or resumes.
+- **Menus no longer cover their button**: sort, sleep, repeat and the other small menus open above or below the button you clicked.
+- **Now Playing top bar**: the back button sits in the top left corner, the lyrics menu and the top bar no longer jump or get cut off when you switch things, and the timing Reset button is left of − and +, so tapping + again and again no longer resets by accident.
+- **No grey person picture on artist pages**: artists without a photo no longer show a "no picture" template as their picture or banner (Deezer's grey person, YouTube's coloured square with one letter, a single flat colour); the next real picture is used instead, and template copies saved before are deleted.
+- **Faster artist pages and playlists**: artist banners and photos from Wikipedia now load in a small size instead of the full multi-MB picture, the page shows the server's pictures right away while the sharp copies download, opening an artist you just hovered no longer loads it twice, and the photo never drops back to the grey placeholder while a sharper one loads.
+- **Faster covers**: songs that already know their cover download it directly (about 10x faster than asking the server to look it up), covers download twice as fast in a row, and album look-ups in song lists no longer hold up cover downloads.
+
 ## 0.16.3 - 2026-12-06
 
 ### Added

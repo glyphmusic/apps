@@ -115,6 +115,21 @@ pub fn guest_merge_pending(server: &str) -> bool {
         .is_some_and(|s| s.trim_end_matches('/') == server.trim_end_matches('/'))
 }
 
+/// Returns true if another account (besides `current`) has previously signed in
+/// on this installation (i.e. has its own directory under `accounts/`).
+pub fn has_other_account_on_device(current: &Stored) -> bool {
+    let dir = paths::data_dir().join("accounts");
+    let Some(own_dir) = library_path_for(current).parent().map(PathBuf::from) else {
+        return false;
+    };
+    let Ok(entries) = std::fs::read_dir(&dir) else {
+        return false;
+    };
+    entries
+        .flatten()
+        .any(|e| e.file_type().is_ok_and(|t| t.is_dir()) && e.path() != own_dir)
+}
+
 pub fn stored_guest_merge_pending() -> bool {
     load_stored().is_some_and(|s| guest_merge_pending(&s.server))
 }

@@ -2,6 +2,7 @@
   // Soft, dismissible update prompt shown once per new version (and when
   // clicking the update badge). Uses the same 1-click download/install flow
   // as Outdated.svelte without blocking the app.
+  import { svc } from "../service";
   import { fade, scale } from "svelte/transition";
   import { cubicOut } from "svelte/easing";
   import Button from "../components/Button.svelte";
@@ -15,7 +16,7 @@
   import { recentErrors } from "../recent-errors.svelte";
   import type { UpdateState } from "../settings/types";
 
-  const DOWNLOAD_URL = "https://glyph.my/download";
+  const DOWNLOAD_URL = $derived(svc("/download"));
   const u = $derived(app.update!);
   const version = $derived(u.version.replace(/^v/, ""));
   const android = $derived(app.platform === "android");

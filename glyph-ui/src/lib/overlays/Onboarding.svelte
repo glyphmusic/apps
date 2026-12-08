@@ -145,8 +145,25 @@
       .catch(() => {});
   }
 
+  /** Keeps the server step's pre-selected "With the Glyph server" choice
+   *  consistent across all three parts (search, YouTube, Taste) even when the
+   *  user presses Next without clicking the already-selected card. */
+  function commitServerChoice() {
+    if (app.platform === "web") return;
+    const alone = !!app.config.providers.local_search && app.config.taste?.server_collab === false;
+    if (!alone && app.config.providers.youtube_mode !== "server") {
+      app.setConfig((c) => {
+        c.providers.local_search = false;
+        c.providers.youtube_mode = "server";
+        if (!c.taste) c.taste = { enabled: true, server_collab: true, metadata_enrichment: true };
+        else c.taste.server_collab = true;
+      });
+    }
+  }
+
   function go(to: number) {
     if (to === page || to < 0 || to >= n || closing) return;
+    if (PAGES[page] === "server" && to > page) commitServerChoice();
     if (PAGES[page] === "taste") commitTasteIfPicked();
     dir = to > page ? 1 : -1;
     prev = page; page = to; pageAt = performance.now();

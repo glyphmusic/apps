@@ -4,12 +4,24 @@
 #   ./scripts/build-android.ps1 -Abi arm64-v8a  # phone
 #   ./scripts/build-android.ps1 -Release -Run
 #   ./scripts/build-android.ps1 -Abi arm64-v8a -Fast  # release APK, Rust without LTO (test builds)
+#   ./scripts/build-android.ps1 -Abi arm64-v8a -Test  # "Glyph Test" app (app.glyph.test) on debug.glyph.my
 param(
     [string[]]$Abi = @("x86_64"),
     [switch]$Release,
     [switch]$Fast,
+    [switch]$Test,
     [switch]$Run
 )
+# -Test: installs next to the real app and sends every glyph.my address to the
+# test copy (debug.glyph.my, Worker `server-debug`), Rust and UI alike.
+# Only test builds carry the key the test server asks for.
+if ($Test) {
+    $Fast = $true; $env:GLYPH_DEBUG = "1"; $env:VITE_GLYPH_DEBUG = "1"
+    $keyFile = Join-Path $env:USERPROFILE ".config\glyph\debug-access-token"
+    if (-not (Test-Path $keyFile)) { throw "missing $keyFile (the test server's access key)" }
+    $env:GLYPH_DEBUG_TOKEN = (Get-Content $keyFile -Raw).Trim()
+}
+else { Remove-Item Env:GLYPH_DEBUG, Env:VITE_GLYPH_DEBUG, Env:GLYPH_DEBUG_TOKEN -ErrorAction SilentlyContinue }
 if ($Fast) { $Release = $true }
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
@@ -18,6 +30,19 @@ if (-not $env:ANDROID_NDK_HOME) {
     $ndk = Get-ChildItem (Join-Path $sdk "ndk") -Directory | Sort-Object Name -Descending | Select-Object -First 1
     $env:ANDROID_NDK_HOME = $ndk.FullName
 }
+# bindgen (rquickjs-sys) needs libclang: take the pip `libclang` package if
+# LIBCLANG_PATH is not set (pip install --user libclang).
+if (-not $env:LIBCLANG_PATH) {
+    $pipClang = Get-ChildItem (Join-Path $env:APPDATA "Python\Python*\site-packages\clang\native") -Directory -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($pipClang) { $env:LIBCLANG_PATH = $pipClang.FullName }
+}
+# The pip libclang has no clang headers (stdbool.h): use the NDK's.
+if (-not $env:C_INCLUDE_PATH) {
+    $ndkInc = Get-ChildItem (Join-Path $env:ANDROID_NDK_HOME "toolchains\llvm\prebuilt\windows-x86_64\lib\clang\*\include") -Directory -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($ndkInc) { $env:C_INCLUDE_PATH = $ndkInc.FullName }
+}
+$cargoBin = Join-Path $env:USERPROFILE ".cargo\bin"
+if (-not (Get-Command cargo -ErrorAction SilentlyContinue) -and (Test-Path $cargoBin)) { $env:PATH = "$cargoBin;$env:PATH" }
 # Gradle 8 runs on JDK <= 24; Android Studio's runtime fits.
 $jbr = "C:\Program Files\Android\Android Studio\jbr"
 if (Test-Path $jbr) { $env:JAVA_HOME = $jbr }
@@ -42,14 +67,15 @@ try {
 
 Push-Location $android
 try {
-    $task = if ($Release) { "assembleRelease" } else { "assembleDebug" }
+    $task = if ($Test) { "assemblePreview" } elseif ($Release) { "assembleRelease" } else { "assembleDebug" }
     & .\gradlew.bat $task
     if ($LASTEXITCODE -ne 0) { throw "gradle failed" }
     if ($Run) {
         $adb = Join-Path $sdk "platform-tools\adb.exe"
-        $variant = if ($Release) { "release" } else { "debug" }
+        $variant = if ($Test) { "preview" } elseif ($Release) { "release" } else { "debug" }
         $apk = Get-ChildItem "app\build\outputs\apk\$variant\*.apk" | Select-Object -First 1
         & $adb install -r $apk.FullName
-        & $adb shell am start -n app.glyph/.MainActivity
+        $id = if ($Test) { "app.glyph.test" } else { "app.glyph" }
+        & $adb shell am start -n "$id/app.glyph.MainActivity"
     }
 } finally { Pop-Location }

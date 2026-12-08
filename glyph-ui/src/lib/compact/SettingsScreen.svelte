@@ -23,13 +23,16 @@
 
   const order = $derived<SettingsPage[]>((onWeb() ? [
     "overview", "account",
-    "playback", "appearance", "transfer", "integrations", "status", "about",
+    "playback", "appearance", "integrations", "transfer", "status", "about",
   ] : [
-    "overview", "account",
-    "playback", "audio", "appearance", "storage", "migrate", "transfer", "server", "integrations", "plugins", "notifications", "status", "about",
+    "overview",
+    "playback", "audio", "appearance", "notifications",
+    "account", "server", "integrations",
+    "migrate", "transfer", "storage",
+    "plugins", "status", "about",
   ]).filter((p) => pageShown(p as SettingsPage)) as SettingsPage[]);
-  // The rows in cards by group (like the desktop nav: overview, then
-  // preferences, then the app), so the long list reads in three parts.
+  // The rows in cards by group (like the desktop nav: overview, preferences,
+  // account & connections, library & data, then the app).
   const grouped = $derived(
     GROUPS.map((g) => ({ label: g.label, pages: order.filter((p) => g.pages.includes(p)) }))
       .concat([{ label: "", pages: order.filter((p) => !GROUPS.some((g) => g.pages.includes(p))) }])

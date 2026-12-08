@@ -320,14 +320,25 @@ pub async fn check(http: &reqwest::Client, cfg: &UpdatesConfig, automatic: bool,
     if repo.is_empty() || repo.starts_with("OWNER/") || repo.split('/').count() != 2 {
         bail!("updates.repo is not configured (expected `owner/repo` in config.toml)");
     }
-    let url = format!("https://api.github.com/repos/{repo}/releases?per_page=15");
-    let resp = http
-        .get(url)
-        .header(reqwest::header::ACCEPT, "application/vnd.github+json")
-        .header("X-GitHub-Api-Version", "2022-11-28")
-        .timeout(std::time::Duration::from_secs(15))
-        .send()
-        .await?;
+    let get = |url: String| {
+        http.get(url)
+            .header(reqwest::header::ACCEPT, "application/vnd.github+json")
+            .header("X-GitHub-Api-Version", "2022-11-28")
+            .timeout(std::time::Duration::from_secs(15))
+            .send()
+    };
+    let direct = format!("https://api.github.com/repos/{repo}/releases?per_page=15");
+    // The official repo is asked through the service domain first
+    // (`glyph.my/updates/music`, which leads to the release list); GitHub
+    // directly when that does not answer.
+    let resp = if repo.eq_ignore_ascii_case(crate::config::RELEASES_REPO) {
+        match get(glyph_protocol::service::url("/updates/music")).await {
+            Ok(r) if r.status().is_success() => r,
+            _ => get(direct).await?,
+        }
+    } else {
+        get(direct).await?
+    };
     record_check();
     if resp.status() == reqwest::StatusCode::NOT_FOUND {
         // No release published yet.

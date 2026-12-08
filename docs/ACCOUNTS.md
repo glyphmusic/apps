@@ -147,10 +147,13 @@ Wire format (`glyph-protocol`, all new fields optional so old clients ignore the
   (`sync_state.json`: outbox, last rev). The app pushes 2 s after the last change,
   pulls on start, on focus and every 5 min. Pull results are merged into the
   `Library` with the same rule, so both sides converge.
-* First sign-in with guest data asks whether to merge it or use account data only.
-  Sync stays blocked until the choice. A new sync agreement pulls first, then
-  uploads remaining local additions. Repeated imports of identical guest data
-  do not count its statistics twice.
+* When no other account has been signed in on this device before, signing in
+  automatically merges local guest data (library, taste picks, stats and
+  settings) without prompting. If another account was previously used on this
+  device and guest data is present, it asks whether to merge it or use account
+  data only; sync stays blocked until the choice. A new sync agreement pulls
+  first, then uploads remaining local additions. Repeated imports of identical
+  guest data do not count its statistics twice.
 * Lists keep their order: liked songs and searches by `updated_at`, playlists carry
   their own track order.
 * Also synced: recently played, recommendation activity, play/skip counters,

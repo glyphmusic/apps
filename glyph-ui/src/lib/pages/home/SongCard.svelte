@@ -22,7 +22,7 @@
 <div class="card" class:off={blocked || unavailable} class:menu={app.ctx?.track === track} title={unavailable && !blocked ? t("tip.track_unavailable") : undefined} onclick={onplay} oncontextmenu={menu} onkeydown={(e) => e.key === "Enter" && onplay()} role="button" tabindex="-1">
   <div class="art">
     <Cover {track} size={176} radius={8} />
-    {#if !blocked}<CardPlay {onplay} />{/if}
+    {#if !blocked}<CardPlay here={app.isCurrent(track)} {onplay} />{/if}
   </div>
   <div class="t"><SongTitle rating={rating(track)}>{track.title}</SongTitle></div>
   <div class="a">

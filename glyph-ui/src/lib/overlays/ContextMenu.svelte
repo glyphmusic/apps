@@ -33,6 +33,8 @@
   import MenuItem from "./menu/MenuItem.svelte";
   import Sep from "./menu/Sep.svelte";
   import Flyout from "./menu/Flyout.svelte";
+  import SleepBody from "./menu/SleepBody.svelte";
+  import { deviceIcon, thisIcon, thisName, type DeviceX } from "../connect";
   import { smoothSize } from "../motion";
   import { app, type LibraryCtx } from "../state.svelte";
   import { adv } from "../settings/advanced.svelte";
@@ -54,8 +56,8 @@
   } from "../pages/lists/actions";
 
   const MENU_W = 244, SUB_W = 228, SUB_GAP = 5;
-  type Sub = "playlist" | "recommend" | "more" | "storage" | "versions" | "artists" | "folder" | "sort" | null;
-  type MoreSub = "artists" | "storage" | "versions" | null;
+  type Sub = "playlist" | "recommend" | "more" | "storage" | "versions" | "artists" | "folder" | "sort" | "sleep" | "devices" | null;
+  type MoreSub = "artists" | "storage" | "versions" | "devices" | null;
 
   let m = $state(app.ctx!);
   $effect.pre(() => { if (app.ctx) m = app.ctx; });
@@ -117,16 +119,27 @@
     : sub === "artists" ? t("library.artists")
     : sub === "folder" ? t("ctx.move_to_folder")
     : sub === "sort" ? t("sort.title")
+    : sub === "sleep" ? t("tip.timer")
+    : sub === "devices" ? t("dl_device.menu")
     : "",
   );
   // List and folder menus name the list, not its first song.
   const subContext = $derived(fold ? fold.name : libCtx ? t("nav.library") : qCtx ? t("queue.title") : list ? app.listTitle(list) : tr ? tr.title : npCtx ? t("nav.now_playing") : artist ?? "");
 
-  // Position: at the pointer, kept 8 px inside the window.
+  // Position: at the pointer, kept 8 px inside the window. Opened from a small
+  // button ("…", heart, ...): a fixed place below it (above near the bottom),
+  // so the menu never covers the button or the icons next to it.
   let el: HTMLDivElement | undefined = $state();
   let w = $state(MENU_W), h = $state(0);
-  const left = $derived(Math.max(8, Math.min(m.x, innerWidth - w - 8)));
-  const top = $derived(Math.max(8, Math.min(m.y, innerHeight - h - 8)));
+  const origin = $derived.by(() => {
+    if (typeof document === "undefined") return null;
+    const hit = document.elementsFromPoint(m.x, m.y).find((e) => !e.closest("[data-part='menu']") && e.closest("button, [role='button']"));
+    const r = hit?.closest("button, [role='button']")?.getBoundingClientRect();
+    return r && r.width <= 64 && r.height <= 64 ? r : null;
+  });
+  const below = $derived(!origin || origin.bottom + 6 + h + 8 <= innerHeight || origin.top < innerHeight - origin.bottom);
+  const left = $derived(Math.max(8, Math.min(origin ? (origin.left + w > innerWidth - 8 ? origin.right - w : origin.left) : m.x, innerWidth - w - 8)));
+  const top = $derived(Math.max(8, Math.min(origin ? (below ? origin.bottom + 6 : origin.top - 6 - h) : m.y, innerHeight - h - 8)));
   const flip = $derived(left + w + SUB_GAP + SUB_W + 8 > innerWidth);
   const nestedFlip = $derived(flip || left + w + SUB_GAP + SUB_W * 2 + 12 > innerWidth);
 
@@ -323,12 +336,20 @@
   {/each}
 {/snippet}
 
+{#snippet devicesBody(song: Track)}
+  <MenuItem icon={thisIcon()} label={thisName()} onclick={run(() => app.download([song]))} />
+  {#each (app.downloadDevices as DeviceX[]) as d (d.id)}
+    <MenuItem icon={deviceIcon(d)} label={d.offline ? tf("dl_device.row_offline", { name: d.name }) : d.name} onclick={run(() => app.downloadOn(d.id, [song]))} />
+  {/each}
+{/snippet}
+
 {#snippet moreBody(song: Track)}
   {#if app.isCurrent(song) && (app.view === "list" || app.view === "section") && playlistScroll.hasPlaying && playlistScroll.jump}
     <MenuItem
       icon="locate-fixed"
       color="var(--accent)"
       label={t("list.scroll_to_playing")}
+      onenter={() => (moreSub = null)}
       onclick={run(() => {
         if (compact) phone.npOpen = false;
         playlistScroll.jump?.();
@@ -338,19 +359,25 @@
   {/if}
   {#if !onWeb() && !isDownloading(song)}
     {#if app.isDownloaded(song)}
-      <MenuItem icon="trash-2" label={t("ctx.remove_download")} danger onclick={run(() => removeDownloads([song]))} />
+      <MenuItem icon="trash-2" label={t("ctx.remove_download")} danger onenter={() => (moreSub = null)} onclick={run(() => removeDownloads([song]))} />
     {:else}
-      <MenuItem icon="download" label={t("ctx.download")} onclick={run(() => app.download([song]))} />
+      <MenuItem icon="download" label={t("ctx.download")} onenter={() => (moreSub = null)} onclick={run(() => app.download([song]))} />
     {/if}
     {#if app.downloadDevices.length}
-      <MenuItem icon="smartphone" label={t("dl_device.menu")} onclick={(e) => { const x = e.clientX, y = e.clientY; close(); app.controlMenu = { menu: "download", x, y, tracks: [song] }; }} />
+      {#if !compact}
+        <div class="sub-wrap" role="none" onmouseenter={(e) => enterMoreSub("devices", e)}>
+          <MenuItem icon="smartphone" label={t("dl_device.menu")} sub open={moreSub === "devices"} onenter={() => (moreSub = "devices")} />
+        </div>
+      {:else}
+        <MenuItem icon="smartphone" label={t("dl_device.menu")} sub onclick={() => setSub("devices")} />
+      {/if}
     {/if}
   {/if}
   {#if !(compact && m.nowPlaying && app.videoMode)}
-    <MenuItem icon="tv" label={t("ctx.watch_video")} onclick={() => openVideo(song)} />
+    <MenuItem icon="tv" label={t("ctx.watch_video")} onenter={() => (moreSub = null)} onclick={() => openVideo(song)} />
   {/if}
   <Sep />
-  <MenuItem icon="arrow-right-left" label={t("ctx.wrong_song")} onclick={run(() => app.openWrongSong(song))} />
+  <MenuItem icon="arrow-right-left" label={t("ctx.wrong_song")} onenter={() => (moreSub = null)} onclick={run(() => app.openWrongSong(song))} />
 {/snippet}
 
 {#snippet listMoreBody(k: ListKey)}
@@ -598,8 +625,10 @@
       {#if isZen}<Icon name="check" size={compact ? 16 : 14} color="var(--accent)" />{/if}
     </button>
     <Sep />
-    <MenuItem icon="timer" label={t("tip.timer")} color={app.sleep != null ? "var(--accent)" : undefined} onenter={closesSub}
-      onclick={() => { const x = m.x, y = m.y; close(); app.controlMenu = { menu: "sleep", x, y }; }} />
+    <MenuItem icon="timer" label={t("tip.timer")} color={app.sleep != null ? "var(--accent)" : undefined} sub open={!compact && subOpen("sleep")}
+      onenter={() => { if (!compact) sub = "sleep"; }} onclick={compact ? () => setSub("sleep") : undefined}>
+      {#if !compact && subOpen("sleep")}<Flyout {flip}><SleepBody onpick={close} /></Flyout>{/if}
+    </MenuItem>
     <button class="sort-row" class:on={app.showQueue} role="menuitemcheckbox" aria-checked={app.showQueue} onpointerenter={closesSub}
       onclick={run(() => { app.showQueue = !app.showQueue; if (app.showQueue) { app.showDevices = false; app.addSongs = null; } })}>
       <Icon name="list-music" size={compact ? 18 : 15} color={app.showQueue ? "var(--accent)" : "rgba(255,255,255,.7)"} />
@@ -787,7 +816,16 @@
     </MenuItem>
     <MenuItem icon="ellipsis" label={t("ctx.more")} sub open={!compact && subOpen("more")}
       onenter={() => { if (!compact) { sub = "more"; moreSub = null; } }} onclick={compact ? () => setSub("more") : undefined}>
-      {#if !compact && subOpen("more")}<Flyout {flip}>{@render moreBody(song)}</Flyout>{/if}
+      {#if !compact && subOpen("more")}
+        <Flyout {flip}>
+          {@render moreBody(song)}
+          {#snippet aside()}
+            {#if moreSub === "devices" && app.downloadDevices.length}
+              <Flyout flip={nestedFlip} top={moreSubTop}>{@render devicesBody(song)}</Flyout>
+            {/if}
+          {/snippet}
+        </Flyout>
+      {/if}
     </MenuItem>
   {/if}
 
@@ -844,7 +882,7 @@
               {:else if sub === "playlist" && directArtists}
                 <div class="bs-title">{t("pick.playlist")} · {tf("pick.n", { n: songs.length })}</div>
               {:else if sub}
-                <button class="bs-back" onclick={() => setSub((sub === "artists" || sub === "storage" || sub === "versions") && list ? "more" : null, -1)}>
+                <button class="bs-back" onclick={() => setSub(((sub === "artists" || sub === "storage" || sub === "versions") && list) || (sub === "devices" && tr) ? "more" : null, -1)}>
                   <span class="bs-bk-ic"><Icon name="chevron-left" size={20} color="rgba(255,255,255,.85)" /></span>
                   <span class="ht">
                     <span class="t1 trunc">{subTitle}</span>
@@ -882,6 +920,8 @@
             {:else if sub === "versions"}{@render versionsBody()}
             {:else if sub === "artists"}{@render artistsBody(sheetArtists, 44)}
             {:else if sub === "sort" && libCtx?.onSort}{@render libSortBody(libCtx)}
+            {:else if sub === "sleep"}<SleepBody onpick={close} />
+            {:else if sub === "devices" && tr}{@render devicesBody(tr)}
             {:else}{@render rootItems()}{/if}
           </div>
         {/key}

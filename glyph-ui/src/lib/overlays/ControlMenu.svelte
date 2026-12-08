@@ -44,6 +44,7 @@
   const sheetTitle = $derived.by(() => {
     switch (m?.menu) {
       case "sort": return t("sort.title");
+      case "pick": return m.title ?? "";
       case "sleep": return t("sleep.title");
       case "repeat": return t("tip.repeat");
       case "shuffle": return t("tip.shuffle");
@@ -54,8 +55,18 @@
     }
   });
   const W = 236;
-  const up = $derived(!!m && m.menu !== "account" && m.y > 260);
-  const left = $derived(m ? Math.max(8, Math.min(m.menu === "account" ? m.x - W : m.x, vw - W - 8)) : 0);
+  // The button the menu was opened from: the menu sits above or below it,
+  // never on top. Every layer is checked, as a backdrop may be in the way.
+  const origin = $derived.by(() => {
+    if (!m || m.menu === "account" || typeof document === "undefined") return null;
+    const hit = document.elementsFromPoint(m.x, m.y).find((e) => !e.closest("[data-control-menu]") && e.closest("button"));
+    const r = hit?.closest("button")?.getBoundingClientRect();
+    return r && r.height <= 80 ? r : null;
+  });
+  const up = $derived(!!m && m.menu !== "account" && (origin ? origin.top > vh - origin.bottom : m.y > 260));
+  const edge = $derived(!m ? 0 : origin ? (up ? origin.top - 6 : origin.bottom + 6) : m.y);
+  const x = $derived(!m ? 0 : m.menu === "account" ? m.x - W : origin && origin.left + W > vw - 8 ? origin.right - W : origin ? origin.left : m.x);
+  const left = $derived(Math.max(8, Math.min(x, vw - W - 8)));
 
   function rows(): Row[] {
     if (!m) return [];
@@ -78,6 +89,10 @@
         choice("user-round", `${t("sort.by_artist")}${dirTag("artist")}`, cur === "artist", pickSort("artist"));
         choice("disc-3", `${t("sort.by_album")}${dirTag("album")}`, cur === "album", pickSort("album"));
         choice("clock", `${t("sort.by_length")}${dirTag("duration")}`, cur === "duration", pickSort("duration"));
+        break;
+      }
+      case "pick": {
+        for (const o of m.options ?? []) choice(o.icon, o.label, o.on, o.run);
         break;
       }
       case "sleep": {
@@ -279,11 +294,11 @@
     </div>
   {:else}
     <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-    <div class="bd" onpointerdown={close} oncontextmenu={(e) => { e.preventDefault(); close(); }} onwheel={close} transition:fade|global={{ duration: 110 }} onoutrostart={(e) => ((e.currentTarget as HTMLElement).style.pointerEvents = "none")}>
+    <div class="bd" data-control-menu onpointerdown={close} oncontextmenu={(e) => { e.preventDefault(); close(); }} onwheel={close} transition:fade|global={{ duration: 110 }} onoutrostart={(e) => ((e.currentTarget as HTMLElement).style.pointerEvents = "none")}>
       <div class="menu" role="menu" tabindex="-1" use:smoothSize={{ axis: "y" }} in:fly|global={{ y: 6, duration: 140, easing: cubicOut }} out:fly|global={{ y: 6, duration: 110, easing: cubicOut }}
-        style:left="{left}px" style:bottom={up ? `${vh - m.y}px` : undefined} style:top={up ? undefined : `${m.y}px`}
+        style:left="{left}px" style:bottom={up ? `${vh - edge}px` : undefined} style:top={up ? undefined : `${edge}px`}
         onpointerdown={(e) => e.stopPropagation()} oncontextmenu={(e) => { e.preventDefault(); e.stopPropagation(); }}>
-        <div class="menu-in scroll" use:fadeEdges={{ top: 10, bottom: 10, minOverflow: 8 }} style:max-height="{Math.min(420, up ? m.y - 8 : vh - m.y - 8)}px">
+        <div class="menu-in scroll" use:fadeEdges={{ top: 10, bottom: 10, minOverflow: 8 }} style:max-height="{Math.min(420, up ? edge - 8 : vh - edge - 8)}px">
           {@render rowItems(false)}
         </div>
       </div>

@@ -5,6 +5,7 @@
   // catalog from GitHub (checked + community, search, sort), 2+ a plugin's
   // own settings page. A plugin's detail view replaces either. Plugins are
   // other people's work: the own-risk note shows on the catalog and detail.
+  import { svc } from "../service";
   import { onMount } from "svelte";
   import { fade, slide } from "svelte/transition";
   import { app } from "../state.svelte";
@@ -39,8 +40,8 @@
   import type { PluginListing, PluginInstalled } from "./types";
   let { sub = 0 }: { sub?: number } = $props();
 
-  const WEB_URL = "https://glyph.my/plugins";
-  const GUIDE_URL = "https://github.com/glyphmusic/plugins#readme";
+  const WEB_URL = $derived(svc("/plugins"));
+  const GUIDE_URL = $derived(svc("/plugin-guide"));
   const ICON = "rgba(255,255,255,.7)";
   let query = $state("");
 

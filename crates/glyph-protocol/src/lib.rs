@@ -15,6 +15,7 @@ use std::collections::BTreeMap;
 
 pub mod images;
 pub mod release;
+pub mod service;
 pub mod taste;
 pub mod trust;
 pub use taste::{
@@ -1349,9 +1350,9 @@ pub mod mcp {
     /// Longest wait for the app's answer to one tool call (ms).
     pub const CALL_TIMEOUT_MS: u64 = 25_000;
     /// The docs' own MCP server; the app's `docs_search` / `docs_read` ask it.
-    pub const DOCS_MCP_URL: &str = "https://docs.glyph.my/mcp";
+    pub const DOCS_MCP_URL: &str = crate::glyph_origin!("docs", "/mcp");
     /// Public error-code MCP server (`errors.glyph.my/mcp`).
-    pub const ERRORS_MCP_URL: &str = "https://errors.glyph.my/mcp";
+    pub const ERRORS_MCP_URL: &str = crate::glyph_origin!("errors", "/mcp");
     /// How long one `pull` waits for a call before answering empty (ms).
     pub const PULL_WAIT_MS: u64 = 20_000;
 

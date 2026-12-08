@@ -768,7 +768,7 @@
   .pic:hover .pen, .pen:focus-visible { opacity: 1; }
   .who { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
   .badge { font-size: var(--sm); font-weight: 500; line-height: 18px; color: rgba(255, 255, 255, .65); }
-  .handle { margin: 0; font-size: calc(36px * var(--k)); line-height: 40px; font-weight: 700; color: #fff; }
+  .handle { margin: 0; font-size: calc(36px * var(--k)); line-height: 1.25; font-weight: 700; color: #fff; }
   .pname { font-size: var(--md); color: rgba(255, 255, 255, .7); }
   .act { flex: none; }
   .bio { font-size: var(--md); color: var(--dim); max-width: 640px; line-height: 1.4; }
@@ -847,7 +847,7 @@
   .name.mob { flex-direction: row; align-items: center; gap: 16px; margin-top: 0; padding: 0; z-index: 1; }
   .name.mob .pic { width: 96px; height: 96px; }
   .name.mob .who { gap: 3px; }
-  .name.mob .handle { font-size: clamp(22px, 6.5vw, 28px); line-height: 1.15; overflow-wrap: anywhere; }
+  .name.mob .handle { font-size: clamp(22px, 6.5vw, 28px); line-height: 1.25; overflow-wrap: anywhere; }
   .name.mob .pname { font-size: calc(14px * var(--k)); }
   .mob-acts { position: relative; z-index: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
   .mob-acts :global(.btn) { height: 34px; padding: 0 18px; border-radius: 8px; font-weight: 600; }

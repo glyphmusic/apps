@@ -4,6 +4,7 @@
   // id); MCP for AI assistants: switch, mode (this computer / through the
   // server), access per area (none / read / read and change), address, token
   // (copy, copy config, rotate or create) and a status line.
+  import { svc } from "../service";
   import { onMount } from "svelte";
   import { app } from "../state.svelte";
   import { backend } from "../api/backend";
@@ -129,7 +130,7 @@
   }
 
   function openWeb() {
-    const origin = info.url ? new URL(info.url).origin : (app.config.server_url?.trim() || "https://glyph.my");
+    const origin = info.url ? new URL(info.url).origin : (app.config.server_url?.trim() || svc(""));
     openUrl(`${origin}/web#settings/integrations`);
   }
 

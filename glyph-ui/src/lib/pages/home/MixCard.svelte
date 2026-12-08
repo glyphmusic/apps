@@ -19,6 +19,8 @@
   const label = $derived(mixLabel(mix));
 
 
+  const here = $derived(!!app.player.current && app.queue.context === mix.title);
+
   function openMix() {
     app.openSection({
       title: mix.title,
@@ -47,7 +49,7 @@
 >
   <div class="art">
     <MixCover size={ART} hue={mix.accent_hue} id={mix.id} {label} />
-    <CardPlay onplay={playMix} />
+    <CardPlay {here} onplay={playMix} />
   </div>
   <div class="t trunc">{mix.title}</div>
   <div class="sub trunc">{mix.subtitle}</div>

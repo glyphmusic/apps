@@ -12,13 +12,14 @@
   import { artistTrack } from "../lists/actions";
   import { app } from "../../state.svelte";
   import { t } from "../../i18n.svelte";
-  import type { Track } from "../../api/types";
+  import { primaryArtist, type Track } from "../../api/types";
   let { name, track = null }: { name: string; track?: Track | null } = $props();
   const dataSaver = $derived(Boolean(app.config?.storage?.data_saver));
   const pair = $derived(app.artistPhotoPair(name));
   const hasPhoto = $derived(Boolean(pair.low || pair.medium || pair.high));
   const loading = $derived(!hasPhoto && app.artistPhotoLoading(name));
   const fallbackTrack = $derived(hasPhoto || loading ? null : (track ?? artistTrack(name)));
+  const here = $derived(!!app.player.current && app.queue.context === primaryArtist(name));
   function menu(e: MouseEvent) { e.preventDefault(); e.stopPropagation(); app.openCtx({ x: e.clientX, y: e.clientY, track: null, artist: name }); }
 </script>
 
@@ -33,7 +34,7 @@
     {:else}
       <div class="ph"><Icon name="user-round" size={56} color="rgba(255,255,255,.55)" /></div>
     {/if}
-    <CardPlay onplay={() => app.playArtist(name)} />
+    <CardPlay {here} onplay={() => app.playArtist(name)} />
   </div>
   <div class="t"><ArtistName {name} badge={14} /></div>
   <div class="a">{t("search.kind.artist")}</div>

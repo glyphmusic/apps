@@ -21,6 +21,7 @@
   import { t, tf } from "../i18n.svelte";
   import { rating, trackKey, type Track } from "../api/types";
   import { isUnavailable, checkUnavailable } from "../unavailable.svelte";
+  import { dragScroll } from "../dragscroll";
 
   const ROW_H = 44;
 
@@ -87,20 +88,23 @@
     const row = e.currentTarget as HTMLElement, r = row.getBoundingClientRect(), startY = e.clientY;
     didDrag = false;
     let started = false;
+    let auto: ReturnType<typeof dragScroll> | undefined;
     const move = (ev: PointerEvent) => {
       if (!started) {
         if (Math.abs(ev.clientY - startY) < 4) return;
         started = didDrag = true;
         drag = { from: i, slot: i, y: ev.clientY, grab: startY - r.top, left: r.left, w: r.width, inside: true, settle: false };
         loop();
+        auto = dragScroll(scrollEl, () => { if (drag && !drag.settle) drag.slot = slotAt(drag.y); });
       }
       if (!drag || drag.settle) return;
       const pr = panelEl!.getBoundingClientRect();
       drag.y = ev.clientY;
       drag.slot = slotAt(ev.clientY);
       drag.inside = ev.clientX >= pr.left - 40 && ev.clientX <= pr.right + 40 && ev.clientY >= pr.top && ev.clientY <= pr.bottom;
+      auto?.move(ev.clientY);
     };
-    const stop = () => { removeEventListener("pointermove", move); removeEventListener("pointerup", end); removeEventListener("pointercancel", cancel); };
+    const stop = () => { auto?.stop(); removeEventListener("pointermove", move); removeEventListener("pointerup", end); removeEventListener("pointercancel", cancel); };
     const cancel = () => { stop(); drag = null; };
     const end = () => {
       stop();
@@ -118,8 +122,7 @@
     addEventListener("pointercancel", cancel);
   }
 
-  // Gaps ease towards a full row at the target slot; the list scrolls
-  // while the lifted row is near its top or bottom edge.
+  // Gaps ease towards a full row at the target slot.
   function loop() {
     let last = performance.now();
     const tick = (now: number) => {
@@ -129,11 +132,6 @@
       last = now;
       if (gaps.length !== slots + 1) { const v = new Array(slots + 1).fill(0); v[Math.min(d.slot, slots)] = ROW_H; gaps = v; }
       else { const k = 1 - Math.exp(-dt / 0.06); gaps = gaps.map((h, i) => h + ((i === d.slot ? ROW_H : 0) - h) * k); }
-      if (scrollEl && !d.settle) {
-        const r = scrollEl.getBoundingClientRect();
-        if (d.y < r.top + 28) scrollEl.scrollTop -= 8;
-        else if (d.y > r.bottom - 28) scrollEl.scrollTop += 8;
-      }
       requestAnimationFrame(tick);
     };
     requestAnimationFrame(tick);

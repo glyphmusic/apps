@@ -45,6 +45,15 @@ function loadSet(srcFiles: Record<string, string>, outIcons: Record<string, stri
 loadSet(files, icons, masks);
 loadSet(filledFiles, filledIcons, filledMasks);
 
+// "Filled" style: icons without a filled variant get a thicker stroke instead.
+const BOLD_STROKE = "2.6";
+const boldFiles: Record<string, string> = {};
+for (const [path, src] of Object.entries(files)) {
+  const name = path.split("/").pop()!.replace(/\.svg$/, "");
+  if (!filledIcons[name]) boldFiles[path] = src.replace(/stroke-width="2"/g, `stroke-width="${BOLD_STROKE}"`);
+}
+loadSet(boldFiles, filledIcons, filledMasks);
+
 /** SVG markup of icon `name` (empty when unknown). */
 export function iconSvg(name: string, filled = false): string {
   return (filled ? filledIcons[name] : undefined) ?? icons[name] ?? "";

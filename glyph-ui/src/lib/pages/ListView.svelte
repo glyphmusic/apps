@@ -46,6 +46,7 @@
   import { cachedAlbumKind } from "./lists/albumMeta.svelte";
   import { clampDragSlot, dragShift } from "./lists/list-drag";
   import { app } from "../state.svelte";
+  import { dragScroll } from "../dragscroll";
   import {
     clearPlaylistScroll,
     playlistScroll,
@@ -53,7 +54,6 @@
     scrollVirtualRowIntoView,
     scrollVirtualRowToCenter,
     triggerPlayingFlash,
-    virtualRowMarkerRatio,
   } from "../state/list-nav.svelte";
   import { onWeb } from "../web";
   import { backend } from "../api/backend";
@@ -416,7 +416,6 @@
     const syncMarker = () => {
       playlistScroll.hasPlaying = hasPlayingInList;
       playlistScroll.jump = hasPlayingInList ? scrollToPlaying : null;
-      playlistScroll.marker = playingRowIndex >= 0 ? virtualRowMarkerRatio(listEl, playingRowIndex, PITCH) : null;
     };
     syncMarker();
     const raf = requestAnimationFrame(syncMarker);
@@ -464,12 +463,15 @@
     const x0 = e.clientX, y0 = e.clientY;
     const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
     let live = false;
+    const auto = dragScroll(listEl, () => { if (drag) drag.slot = slotAt(drag.y); }, PIN_H);
     const move = (ev: PointerEvent) => {
       if (!live && Math.hypot(ev.clientX - x0, ev.clientY - y0) < 5) return;
       if (!live) { live = true; app.ctx = null; }
       drag = { from: i, slot: slotAt(ev.clientY), left: rect.left, width: rect.width, y: ev.clientY, dy: y0 - rect.top, track };
+      auto.move(ev.clientY);
     };
     const up = (ev: PointerEvent) => {
+      auto.stop();
       removeEventListener("pointermove", move);
       removeEventListener("pointerup", up);
       removeEventListener("pointercancel", up);
@@ -737,7 +739,7 @@
             <IconButton name="pencil" size={17} box={36} label={t("list.edit")} onclick={() => openNameDialog([], own.id)} />
           {/if}
           {#if pickable && has && l}
-            <IconButton name="circle-check" size={18} box={38} label={t("pick.select")} color={pickMode ? "var(--accent)" : undefined} onclick={() => (pickMode ? app.stopPicking() : app.startPicking(l))} />
+            <IconButton name="list-checks" size={18} box={38} label={t("pick.select")} color={pickMode ? "var(--accent)" : undefined} onclick={() => (pickMode ? app.stopPicking() : app.startPicking(l))} />
           {/if}
           <IconButton name="ellipsis-vertical" size={18} box={38} label={t("ctx.more")} onpointerdown={more} />
         </div>
@@ -795,7 +797,7 @@
   .info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; padding-bottom: 2px; }
   .kind { font-size: var(--sm); font-weight: 500; line-height: 18px; color: var(--dim); }
   .trow { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 10px; min-width: 0; }
-  .title { margin: 0; font-weight: 700; line-height: 1.12; letter-spacing: -.02em; color: var(--text); overflow: hidden; display: -webkit-box; -webkit-line-clamp: 3; line-clamp: 3; -webkit-box-orient: vertical; overflow-wrap: anywhere; }
+  .title { margin: 0; font-weight: 700; line-height: 1.22; letter-spacing: -.02em; color: var(--text); overflow: hidden; display: -webkit-box; -webkit-line-clamp: 3; line-clamp: 3; -webkit-box-orient: vertical; overflow-wrap: anywhere; }
   .author { font-size: var(--sm); color: var(--faint); transition: color .12s; }
   .author:hover { color: var(--text); }
   .desc { margin: 6px 0 0; font-size: var(--sm); line-height: 1.4; color: var(--dim); max-width: 640px; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow-wrap: anywhere; }

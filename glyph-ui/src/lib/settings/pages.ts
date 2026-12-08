@@ -27,15 +27,19 @@ import Notifications from "./Notifications.svelte";
 
 /** Every page, in the order of the nav (nav.rs groups: preferences, then the app). */
 export const PAGES: SettingsPage[] = [
-  "overview", "playback", "audio", "appearance",
-  "account", "server", "system", "notifications", "integrations", "plugins", "storage", "migrate", "transfer", "status", "about",
+  "overview", "playback", "audio", "appearance", "notifications",
+  "account", "server", "integrations",
+  "migrate", "transfer", "storage",
+  "system", "plugins", "status", "about",
 ];
 
 /** Nav groups: label key and pages (nav.rs `groups`). */
 export const GROUPS: { label: string; pages: SettingsPage[] }[] = [
   { label: "", pages: ["overview"] },
-  { label: "sp.group.prefs", pages: ["playback", "audio", "appearance"] },
-  { label: "sp.group.app", pages: ["account", "server", "system", "notifications", "integrations", "plugins", "storage", "migrate", "transfer", "status", "about"] },
+  { label: "sp.group.prefs", pages: ["playback", "audio", "appearance", "notifications"] },
+  { label: "sp.group.connect", pages: ["account", "server", "integrations"] },
+  { label: "sp.group.data", pages: ["migrate", "transfer", "storage"] },
+  { label: "sp.group.app", pages: ["system", "plugins", "status", "about"] },
 ];
 
 /** Extra words the nav search finds a page by (nav.rs `groups`). */

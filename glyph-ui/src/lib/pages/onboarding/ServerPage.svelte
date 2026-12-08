@@ -1,6 +1,6 @@
 <script lang="ts">
   // The server page: one choice instead of one question per feature. "With
-  // the Glyph server" (the default) sends search and the Taste engine
+  // the Glyph server" (the default) sends search, YouTube and the Taste engine
   // through the server; "Fully on its own" runs search, Taste and YouTube
   // on this device only. Each part can still be changed on its own later
   // (Settings > Playback > Search, Taste, YouTube). Same card look as the
@@ -21,7 +21,7 @@
       if (!c.taste) c.taste = { enabled: true, server_collab: !own, metadata_enrichment: true };
       else c.taste.server_collab = !own;
       // The browser build cannot fetch YouTube itself, so it keeps its route.
-      if (own && app.platform !== "web") c.providers.youtube_mode = "local";
+      if (app.platform !== "web") c.providers.youtube_mode = own ? "local" : "server";
     });
   }
 </script>

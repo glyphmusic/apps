@@ -11,7 +11,7 @@
   import IconButton from "../components/IconButton.svelte";
   import { app } from "../state.svelte";
   import { saveMenu } from "../pages/lists/actions";
-  import { fx, press } from "../ui.svelte";
+  import { fx, haptic, press } from "../ui.svelte";
   import { rating, trackKey, type Track } from "../api/types";
   import { phone, drag, SWIPE_ACT } from "./cstate.svelte";
   import { ensureCoverPalette, getCoverPalette, rgbCss } from "./cover-palette.svelte";
@@ -218,6 +218,7 @@
         settling = !fx.reduce;
         sx = goNext ? -w : w;
         timer = window.setTimeout(finishSlide, 1800);
+        haptic("tick");
         if (goNext) app.next();
         else app.previousSong();
         return;

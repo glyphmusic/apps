@@ -52,7 +52,7 @@ pub const REFERENCE_URL: &str = "https://raw.githubusercontent.com/glyphmusic/pl
 /// Where authors read how to publish a plugin.
 pub const GUIDE_URL: &str = "https://github.com/glyphmusic/plugins#readme";
 /// The catalog on the website (each plugin at `/plugins/<id>`).
-pub const WEB_URL: &str = "https://glyph.my/plugins";
+pub const WEB_URL: &str = if glyph_protocol::service::DEBUG_HOSTS { "https://debug.glyph.my/plugins" } else { "https://glyph.my/plugins" };
 /// Highest manifest schema this build understands (1: themes, 2:
 /// extensions, 3: plugins with everything in one, bundles, icons).
 pub const SCHEMA: u32 = 3;

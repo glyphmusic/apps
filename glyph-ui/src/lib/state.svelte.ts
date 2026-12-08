@@ -2,6 +2,7 @@
 // lives in the Rust core (config, library, queue, player) is mirrored from
 // backend events; everything else (which page, open menus, dialogs) is UI
 // state kept here.
+import { setServiceDomain } from "./service";
 import { admin } from "./admin/admin.svelte";
 import { statsState } from "./pages/stats/stats.svelte";
 import { loadAlternatives, syncKey } from "./pages/nowplaying/lyrics-state.svelte";
@@ -66,7 +67,7 @@ export type SettingsPage =
 
 export type SearchFilter = "all" | "tracks" | "albums" | "artists" | "plugins";
 
-export type ControlMenu = "sleep" | "sort" | "mini" | "repeat" | "shuffle" | "back" | "forward" | "volume" | "account" | "create" | "download";
+export type ControlMenu = "sleep" | "sort" | "mini" | "repeat" | "shuffle" | "back" | "forward" | "volume" | "account" | "create" | "download" | "pick";
 
 export interface Route { view: View; list: ListKey | null; artist: string | null; profile: string | null; section: Section | null; scrollTop?: number; plugin?: string | null }
 export interface Section { title: string; icon: string; tracks: Track[]; subtitle?: string; tags?: string[]; canSavePlaylist?: boolean; /** Creator line ("Made for you" for mixes). */ by?: string; /** Optional accent hue (0..360) for the hero gradient before cover tint loads. */ accentHue?: number; /** Generated mix: draw the brand cover (lib/brand/MixCover). */ mix?: { id: string; label: string } }
@@ -290,7 +291,7 @@ class App {
   // ---- menus, dialogs, toasts ----
   ctx = $state<CtxMenu | null>(null);
   /** `tracks`: the songs of the "download" menu (this device or another device of the account). */
-  controlMenu = $state<{ menu: ControlMenu; x: number; y: number; tracks?: Track[] } | null>(null);
+  controlMenu = $state<{ menu: ControlMenu; x: number; y: number; tracks?: Track[]; title?: string; options?: { icon: string; label: string; on: boolean; run: () => void }[] } | null>(null);
   nameDialog = $state<NameDialog | null>(null);
   addSongs = $state<{ id: string; tab: number } | null>(null);
   toasts = $state<Toast[]>([]);
@@ -340,6 +341,7 @@ class App {
   private clockUntil = 0;
   private clockTimer = 0;
   private artistLru: string[] = [];
+  private heldArtists = new Map<string, number>();
   private backendPlayerListeners = new Set<(status: PlayerState["status"]) => void>();
   private explicitAudioPlayListeners = new Set<() => void>();
 
@@ -357,6 +359,7 @@ class App {
     const api = await connect();
     const snap = await fetchInitialSnapshot(api);
     this.config = normalizeConfig(snap.config);
+    setServiceDomain(this.config.service_domain);
     if (typeof document !== "undefined") {
       applyTheme(this.config.visuals.theme, this.config.ui.text_scale, this.config.ui.font, this.config.ui.icon_style);
     }
@@ -418,12 +421,21 @@ class App {
       for (const pl of this.library.playlists) syncTrackRatings(pl.tracks);
       // Hearts still waiting to be sent stay as tapped (no flicker back).
       if (this.likeBatch.size && (!patch || patch.liked)) this.library.liked = this.withPendingLikes(this.library.liked);
+      // A song that is in the downloads is done, even if its "done" event got lost
+      // (e.g. the phone app was in the background): no busy ring next to the download mark.
+      if (!patch || patch.downloads) {
+        for (const tr of this.library.downloads) {
+          const k = trackKey(tr);
+          if (k in this.downloading) delete this.downloading[k];
+        }
+      }
       this.pruneAddSongs();
     });
     api.on("config", (c) => {
       // Do not overwrite newer unsent local edits with an earlier set_config echo.
       if (this.configDirty) return;
       this.config = normalizeConfig(c);
+      setServiceDomain(this.config.service_domain);
     });
     api.on("backend", (b) => {
       const was = this.backendState.kind;
@@ -633,6 +645,7 @@ class App {
     const keep = new Set<string>();
     const open = this.openArtist?.trim().toLowerCase();
     if (open) keep.add(open);
+    for (const k of this.heldArtists.keys()) keep.add(k);
     const addTrack = (tr: Track | null | undefined) => {
       if (!tr) return;
       for (const p of trackPeople(tr)) {
@@ -2022,6 +2035,16 @@ class App {
 
   isImageWarm(url: string | null | undefined): boolean {
     return !!url && this.warmedImages.has(url) && !this.failedPhotoUrls.has(url);
+  }
+
+  /** An open hover card holds its artist: it is never dropped from the cache meanwhile. */
+  holdArtist(key: string) {
+    if (key) this.heldArtists.set(key, (this.heldArtists.get(key) ?? 0) + 1);
+  }
+  releaseArtist(key: string) {
+    const n = (this.heldArtists.get(key) ?? 0) - 1;
+    if (n > 0) this.heldArtists.set(key, n);
+    else this.heldArtists.delete(key);
   }
 
   isArtistPreloading(name: string): boolean {

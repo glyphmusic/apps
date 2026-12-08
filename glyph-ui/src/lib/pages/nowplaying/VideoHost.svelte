@@ -21,6 +21,7 @@
   let activeSlot: HTMLElement | null = null;
   let pendingRestore: { pos: number; resume: boolean } | null = null;
   let resumeOnFallback = false;
+  let autoRetriedFor = "";
   let lastStreamId = "";
   let lastStreamKey = "";
   let wasActive = false;
@@ -519,6 +520,16 @@
         return;
       }
       videoState.failedUrls = nextFailed;
+    }
+    // Stream links expire (or the first try hit a hiccup): resolve fresh links
+    // once, silently, before showing the error card.
+    const streamId = videoState.stream?.id ?? "";
+    if (sel && streamId && autoRetriedFor !== streamId) {
+      autoRetriedFor = streamId;
+      resumeOnFallback = wantsResume;
+      lastStreamKey = "";
+      void videoState.resolve(sel);
+      return;
     }
     videoState.mediaError = t("video.error.sub");
   }

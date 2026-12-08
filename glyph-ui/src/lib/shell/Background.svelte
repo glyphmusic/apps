@@ -36,7 +36,7 @@
   const picUrl = $derived(picItem?.url ?? null);
   const picIsVideo = $derived(isVideoBg(picItem));
   const picDim = $derived(Math.min(0.9, Math.max(0, app.config?.visuals.bg_dim ?? 0.35)));
-  const bgBlur = $derived(Math.min(1, Math.max(0, app.config?.visuals.bg_blur ?? 0)));
+  const bgBlur = $derived(Math.min(1, Math.max(0, app.config?.visuals.bg_blur ?? 0.4)));
   const bgBlurPx = $derived(Math.round(bgBlur * 40));
   const bgBlurScale = $derived(bgBlur > 0 ? 1 + bgBlur * 0.08 : 1);
   const solid = $derived(!app.config || app.config.visuals.glow_shape === "solid" || !!picUrl);

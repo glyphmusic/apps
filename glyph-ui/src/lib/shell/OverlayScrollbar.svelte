@@ -1,11 +1,8 @@
 <script lang="ts">
   // Overlay vertical scrollbar / scrollframe rendered on top of the page frame
   // so hero gradients, banners and full-bleed rows extend seamlessly behind it.
-  // Supports a subtle desktop playlist rail (`framed`), a minimal thumb-only
-  // touch mode (`compact`) that widens on press and lingers briefly after release,
-  // and an optional accent marker showing where the playing song sits.
-  import { fade } from "svelte/transition";
-  import { tip } from "../ui.svelte";
+  // Only the thumb is drawn (no rail). `compact` is the touch mode that widens
+  // on press and lingers briefly after release.
   import { COMPACT_RELEASE_HOLD_MS, computeThumbHeight, SCROLL_IDLE_MS } from "./overlay-scrollbar";
 
   let {
@@ -13,28 +10,19 @@
     top = 16,
     bottom = 12,
     minScroll = 0,
-    framed = false,
     compact = false,
-    marker = null,
-    markerLabel,
-    onmarkerclick,
   }: {
     el: HTMLElement | undefined;
     top?: number | string;
     bottom?: number | string;
     minScroll?: number;
-    framed?: boolean;
     compact?: boolean;
-    marker?: number | null;
-    markerLabel?: string;
-    onmarkerclick?: () => void;
   } = $props();
 
   let trackEl: HTMLDivElement | undefined = $state();
   let canScroll = $state(false);
   let thumbH = $state(0);
   let thumbTop = $state(0);
-  let trackH = $state(0);
   let dragging = $state(false);
   let held = $state(false);
   let scrolling = $state(false);
@@ -48,11 +36,6 @@
 
   const topCss = $derived(typeof top === "number" ? `${top}px` : top);
   const bottomCss = $derived(typeof bottom === "number" ? `${bottom}px` : bottom);
-  const markerY = $derived.by(() => {
-    if (marker == null || !canScroll || trackH <= 0) return null;
-    const clamped = Math.min(1, Math.max(0, marker));
-    return Math.round(clamped * Math.max(0, trackH - 8)) + 4;
-  });
 
   function clearReleaseHold() {
     clearTimeout(releaseHoldTimer);
@@ -72,7 +55,6 @@
     const st = el.scrollTop;
     const th = trackEl.clientHeight;
     const minS = Math.max(0, minScroll);
-    trackH = th;
     maxScroll = Math.max(0, sh - ch);
     const range = Math.max(0, maxScroll - minS);
     const h = computeThumbHeight(ch, sh, th, compact, minS);
@@ -203,20 +185,12 @@
     sync();
     beginDrag(e, nextScroll, trackEl);
   }
-
-  function onMarkerDown(e: PointerEvent) {
-    if (e.button !== 0) return;
-    e.preventDefault();
-    e.stopPropagation();
-    onmarkerclick?.();
-  }
 </script>
 
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <div
   class="osb"
   class:show={canScroll}
-  class:framed
   class:compact
   class:active={hover || dragging}
   class:scrolling
@@ -231,21 +205,6 @@
   aria-hidden="true"
   data-part="playlist-scrollframe"
 >
-  {#if framed}
-    <div class="rail"></div>
-  {/if}
-  {#if markerY != null}
-    <button
-      type="button"
-      class="marker"
-      tabindex="-1"
-      transition:fade={{ duration: 120 }}
-      style:transform="translateY({markerY}px)"
-      aria-label={markerLabel}
-      use:tip={compact ? undefined : { label: markerLabel, side: "left" }}
-      onpointerdown={onMarkerDown}
-    ></button>
-  {/if}
   <div
     class="thumb-hit"
     style:height="{thumbH}px"
@@ -283,23 +242,6 @@
   }
   .osb.compact.show:not(.scrolling):not(.active):not(.drag):not(.held) {
     opacity: .68;
-  }
-
-  .rail {
-    position: absolute;
-    top: 0;
-    bottom: 0;
-    right: 4px;
-    width: 4px;
-    border-radius: 99px;
-    background: rgba(255, 255, 255, .055);
-    transition: width .14s ease-out, background-color .16s ease-out;
-    pointer-events: none;
-  }
-  .osb.active .rail,
-  .osb.drag .rail {
-    width: 6px;
-    background: rgba(255, 255, 255, .10);
   }
 
   .thumb-hit {
@@ -370,31 +312,5 @@
     width: 8px;
     background: rgba(255, 255, 255, .78);
     transition: width .11s ease-out, right .11s ease-out, background-color .11s ease-out;
-  }
-
-  /* Subtle accent tick showing where the currently playing song sits on the rail. */
-  .marker {
-    position: absolute;
-    top: -4px;
-    right: 1px;
-    z-index: 2;
-    width: 10px;
-    height: 10px;
-    display: grid;
-    place-items: center;
-    cursor: pointer;
-  }
-  .marker::after {
-    content: "";
-    width: 6px;
-    height: 4px;
-    border-radius: 99px;
-    background: var(--accent);
-    opacity: .9;
-    transition: transform .14s var(--ease), opacity .14s ease-out;
-  }
-  .marker:hover::after {
-    transform: scale(1.25);
-    opacity: 1;
   }
 </style>

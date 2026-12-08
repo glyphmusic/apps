@@ -4,7 +4,7 @@
   import Icon from "../components/Icon.svelte";
   import { app, type View } from "../state.svelte";
   import { t } from "../i18n.svelte";
-  import { press } from "../ui.svelte";
+  import { press, holdMenu } from "../ui.svelte";
   import { arrange, layout } from "../layout.svelte";
   // vertical: the side rail of the landscape phone layout (big icon + label per row).
   let { vertical = false }: { vertical?: boolean } = $props();
@@ -15,13 +15,16 @@
   };
   // Plugin looks can put the tabs in order or hide some (never all).
   const tabs = $derived(arrange(["home", "search", "library"] as const, layout.areas.tabs, true).map((k) => ALL[k]));
+  // Hold (or right-click) the Library tab: the same "create" menu as the + in the Library header.
+  function createMenu(e: MouseEvent) { e.preventDefault(); app.closeMenus(); app.controlMenu = { menu: "create", x: e.clientX, y: e.clientY }; }
+  const menuFor = (v: View) => (v === "library" ? createMenu : undefined);
   function go(v: View) { app.settingsOpen = false; if (app.view === v) { document.getElementById("main-scroll")?.scrollTo({ top: 0, behavior: "smooth" }); return; } app.navigate(v); }
 </script>
 
 <nav class="tabs" class:vertical data-no-longpress data-part="tab-bar">
   {#each tabs as tb}
     {@const on = app.view === tb.view && !app.settingsOpen}
-    <button class="tab" class:on use:press onclick={() => go(tb.view)}>
+    <button class="tab" class:on use:press use:holdMenu={menuFor(tb.view)} oncontextmenu={menuFor(tb.view)} onclick={() => go(tb.view)}>
       <span class="ic"><Icon name={tb.icon} size={vertical ? 26 : 22} /></span>
       <span>{t(tb.label)}</span>
     </button>

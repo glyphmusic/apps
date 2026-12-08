@@ -14,12 +14,12 @@
   import { t } from "../i18n.svelte";
   import { ERROR_CODES } from "../errors";
   import { recentErrors } from "../recent-errors.svelte";
-  import { GET_APP_URL } from "../web";
+  import { getAppUrl } from "../web";
 
   let ok: HTMLDivElement | undefined = $state();
   $effect(() => { ok?.querySelector("button")?.focus(); recentErrors.record(ERROR_CODES.GX_WEB_001, t("playback_help.title")); });
   function close() { app.playbackHelp = false; }
-  function getApp() { window.open(GET_APP_URL, "_blank", "noopener"); close(); }
+  function getApp() { window.open(getAppUrl(), "_blank", "noopener"); close(); }
   function key(e: KeyboardEvent) { if (e.key === "Escape") { e.preventDefault(); close(); } }
 </script>
 

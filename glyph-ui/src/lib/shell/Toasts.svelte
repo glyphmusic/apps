@@ -182,6 +182,7 @@
 <div
   class="deck"
   data-part="toasts"
+  class:open={expanded}
   style:height="{height}px"
   role="status"
   onpointerenter={() => { open = true; app.pauseToasts(true); }}
@@ -245,6 +246,9 @@
 
 <style>
   .deck { position: fixed; top: 40px; left: 50%; transform: translateX(-50%); width: min(460px, calc(100vw - 32px)); z-index: 90; transition: height .25s var(--ease); pointer-events: none; }
+  /* Fanned out: the gaps between toasts count as hover too, so the deck does
+     not fold up while the pointer crosses from one toast to the next. */
+  .deck.open { pointer-events: auto; }
   .toast { position: absolute; left: 50%; transform: translate(calc(-50% + var(--dx, 0px)), var(--dy, 0px)); height: 40px; padding: 0 16px; display: flex; align-items: center; border-radius: 10px; background: #1a1a1a; cursor: grab; touch-action: none; pointer-events: auto;
     transition: top .3s var(--ease), width .3s var(--ease), transform .22s var(--ease), opacity .25s ease-out; }
   .toast.entering { animation: toast-in .2s ease-out; }

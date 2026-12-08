@@ -18,7 +18,6 @@
     playlistScroll,
     scrollVirtualRowToCenter,
     triggerPlayingFlash,
-    virtualRowMarkerRatio,
   } from "../state/list-nav.svelte";
   import { fx } from "../ui.svelte";
   import { onWeb } from "../web";
@@ -153,7 +152,6 @@
     const syncMarker = () => {
       playlistScroll.hasPlaying = hasPlayingInList;
       playlistScroll.jump = hasPlayingInList ? scrollToPlaying : null;
-      playlistScroll.marker = playingIdx >= 0 ? virtualRowMarkerRatio(listEl, playingIdx, 60) : null;
     };
     syncMarker();
     const raf = requestAnimationFrame(syncMarker);

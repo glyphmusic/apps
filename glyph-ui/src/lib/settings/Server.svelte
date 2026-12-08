@@ -21,9 +21,10 @@
   import PluginHost from "./PluginHost.svelte";
   import { errText, whenMs } from "./util";
   import type { ConnTestResult, PrivacyReport, ServerInfo } from "./types";
+  import { glyphOrigin } from "../service";
   let { sub = 0 }: { sub?: number } = $props();
 
-  const DEFAULT_URL = "https://api.glyph.my";
+  const DEFAULT_URL = glyphOrigin("api");
   const KEYS = ["youtube", "jamendo_client_id", "soundcloud_client_id", "spotify_client_id", "spotify_client_secret", "lastfm"];
 
   let url = $state(app.config.server_url);

@@ -145,14 +145,6 @@
     const syncMarker = () => {
       playlistScroll.hasPlaying = hasPlayingInList;
       playlistScroll.jump = hasPlayingInList ? scrollToPlaying : null;
-      const sc = document.getElementById("main-scroll");
-      const rowEl = playingRowIndex >= 0 ? rowsEl?.querySelector<HTMLElement>(`[data-nav-row="${playingRowIndex}"]`) : null;
-      if (sc && rowEl && sc.scrollHeight > sc.clientHeight + 1) {
-        const top = rowEl.getBoundingClientRect().top - sc.getBoundingClientRect().top + sc.scrollTop;
-        playlistScroll.marker = Math.min(1, Math.max(0, (top + (rowEl.offsetHeight || 56) / 2) / sc.scrollHeight));
-      } else {
-        playlistScroll.marker = null;
-      }
     };
     syncMarker();
     const raf = requestAnimationFrame(syncMarker);

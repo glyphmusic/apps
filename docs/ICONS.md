@@ -111,3 +111,15 @@ A solid part gets `fill="currentColor"`. No `<polygon>` or `<polyline>`
 - [ ] `python scripts/icons.py check` passes.
 - [ ] Looked at in the preview at 14, 20 and 48 px.
 - [ ] Added to `src/assets.rs` (and a tooltip if it is a button).
+
+## Test app icon
+
+The Android test build (`gradlew assemblePreview`, "Glyph Test") uses a dark blue
+icon with grid lines, so it is easy to tell apart from the real app. Make it again
+from the real icons after they change:
+
+```
+python scripts/make-test-icons.py
+```
+
+Other ideas that were tried are in `docs/test-icons/`.

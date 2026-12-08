@@ -2369,8 +2369,8 @@ pub async fn call(core: &Arc<Core>, name: &str, args: &Value) -> Value {
                         "what_happened": spec.what_happened,
                         "what_to_do": spec.what_to_do,
                         "when_to_report": spec.when_to_report,
-                        "url": format!("https://errors.glyph.my/{lower}"),
-                        "docs_url": glyph_errors::docs_url(spec.code),
+                        "url": glyph_protocol::service::url(&format!("/errors/{lower}")),
+                        "docs_url": glyph_protocol::service::url(&format!("/docs/help/error-codes#{}", spec.code.to_ascii_lowercase())),
                     }));
                 } else {
                     missing.push(raw.clone());
@@ -2423,8 +2423,8 @@ pub async fn call(core: &Arc<Core>, name: &str, args: &Value) -> Value {
                     "title": spec.title,
                     "what_happened": spec.what_happened,
                     "what_to_do": spec.what_to_do,
-                    "url": format!("https://errors.glyph.my/{lower}"),
-                    "docs_url": glyph_errors::docs_url(spec.code),
+                    "url": glyph_protocol::service::url(&format!("/errors/{lower}")),
+                    "docs_url": glyph_protocol::service::url(&format!("/docs/help/error-codes#{}", spec.code.to_ascii_lowercase())),
                 })
             }).collect();
             ok(json!({ "query": query, "results": results }))
@@ -2438,7 +2438,7 @@ pub async fn call(core: &Arc<Core>, name: &str, args: &Value) -> Value {
             let tool = if name == "docs_search" { "search_docs" } else { "read_doc" };
             match b.docs_tool(tool, args.clone()).await {
                 Ok(v) => v,
-                Err(e) => fail(format!("The Glyph docs could not be reached ({e}). They are also at https://docs.glyph.my")),
+                Err(e) => fail(format!("The Glyph docs could not be reached ({e}). They are also at {}", glyph_protocol::service::url("/docs"))),
             }
         }
         other => fail(format!("unknown tool {other}")),

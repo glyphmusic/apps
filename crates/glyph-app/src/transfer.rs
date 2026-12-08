@@ -539,7 +539,7 @@ async fn import_share(core: &Arc<Core>, text: &str) -> Value {
             None => json!({ "kind": "none" }),
         };
     };
-    let link = format!("https://glyph.my/p/{id}");
+    let link = glyph_protocol::service::url(&format!("/p/{id}"));
     let Ok(b) = core.backend_or_err() else {
         core.toast_key("status.library_offline", "info");
         return json!({ "kind": "none" });
@@ -869,7 +869,7 @@ async fn read_share(core: &Arc<Core>, text: &str) -> Value {
             Err(_) => sheet_error_kind(core, "unreadable", "toast.share_link_failed"),
         };
     };
-    let link = format!("https://glyph.my/p/{id}");
+    let link = glyph_protocol::service::url(&format!("/p/{id}"));
     if is_confirmed_offline(core, None, false).await {
         return sheet_error_kind(core, "offline", "share_in.offline");
     }

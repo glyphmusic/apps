@@ -8,6 +8,14 @@ pub fn demo_dir() -> Option<PathBuf> {
     std::env::var("GLYPH_DEMO").ok().filter(|v| !v.trim().is_empty() && v != "0").map(|_| std::env::temp_dir().join("glyph-demo"))
 }
 
+/// Folder name under the system data, cache and config dirs. Test builds
+/// set `GLYPH_APP_DIR` at compile time (e.g. `glyph-test`), so they never
+/// share data with the normal app.
+pub const APP_DIR: &str = match option_env!("GLYPH_APP_DIR") {
+    Some(d) => d,
+    None => "glyph",
+};
+
 /// App data dir (`dirs::data_dir()/glyph`); `GLYPH_DATA_DIR` overrides (tests, portable installs).
 pub fn data_dir() -> PathBuf {
     if let Some(d) = demo_dir() {
@@ -18,7 +26,7 @@ pub fn data_dir() -> PathBuf {
             return PathBuf::from(p);
         }
     }
-    dirs::data_dir().unwrap_or_else(|| PathBuf::from(".")).join("glyph")
+    dirs::data_dir().unwrap_or_else(|| PathBuf::from(".")).join(APP_DIR)
 }
 
 /// Cache dir (`dirs::cache_dir()/glyph`) for covers.
@@ -31,7 +39,7 @@ pub fn cache_dir() -> PathBuf {
             return PathBuf::from(p);
         }
     }
-    dirs::cache_dir().unwrap_or_else(|| PathBuf::from(".")).join("glyph")
+    dirs::cache_dir().unwrap_or_else(|| PathBuf::from(".")).join(APP_DIR)
 }
 
 /// Writes via a temp file + rename so a crash never leaves a half-written file.

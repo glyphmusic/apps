@@ -2,6 +2,7 @@
 // Mirrors glyph_tauri::mcp_tools in Server mode: polls `GET /v1/mcp/pull`,
 // surfaces OAuth client approvals via `mcp_approvals`, executes allowed MCP
 // tools against WebBackend, and posts results to `POST /v1/mcp/result`.
+import { glyphOrigin, svc } from "../service";
 import type { StatsRange } from "../pages/stats/types";
 import { LANGS } from "../i18n.svelte";
 import { EQ_PRESETS, eqGains } from "../settings/eq";
@@ -30,7 +31,7 @@ const CHANNELS = new Set(["stable", "prerelease"]);
 const PROFILE_SECTIONS: ProfileSection[] = [...ALL_PROFILE_SECTIONS];
 const PROVIDERS = Object.keys(PROVIDER_NAME) as ProviderId[];
 
-const DOCS_MCP_URL = "https://docs.glyph.my/mcp";
+const DOCS_MCP_URL = glyphOrigin("docs", "/mcp");
 
 function toolArea(name: string): [Area, boolean] | null {
   switch (name) {
@@ -1412,7 +1413,7 @@ export class WebMcpManager {
               title: spec.title,
               what_happened: spec.whatHappened,
               what_to_do: spec.whatToDo,
-              url: `https://errors.glyph.my/${spec.docsAnchor}`,
+              url: svc(`/errors/${spec.docsAnchor}`),
               docs_url: errorDocsUrl(spec.code),
             });
           } else {
@@ -1454,7 +1455,7 @@ export class WebMcpManager {
             title: spec.title,
             what_happened: spec.whatHappened,
             what_to_do: spec.whatToDo,
-            url: `https://errors.glyph.my/${spec.docsAnchor}`,
+            url: svc(`/errors/${spec.docsAnchor}`),
             docs_url: errorDocsUrl(spec.code),
           })),
         };

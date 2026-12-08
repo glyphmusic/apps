@@ -75,7 +75,7 @@ pub fn encode(name: &str, tracks: &[Track]) -> String {
 }
 
 /// Hosts whose `/p/<id>` links are Glyph playlists.
-pub const LINK_HOSTS: [&str; 2] = ["glyph.my", "api.glyph.my"];
+pub const LINK_HOSTS: [&str; 4] = ["glyph.my", "api.glyph.my", "debug.glyph.my", "api.debug.glyph.my"];
 
 /// The id of a short playlist link (`https://glyph.my/p/AbC123xy`).
 pub fn link_id(s: &str) -> Option<String> {
@@ -83,12 +83,12 @@ pub fn link_id(s: &str) -> Option<String> {
     let canonical;
     let s = if let Some(id) = s.strip_prefix("glyph://p/") {
         if !((id.len() == 8 || id.len() == 12) && id.bytes().all(|b| b.is_ascii_alphanumeric())) { return None; }
-        canonical = format!("https://glyph.my/p/{id}");
+        canonical = glyph_protocol::service::url(&format!("/p/{id}"));
         &canonical
     } else { s };
     let rest = s.strip_prefix("https://").or_else(|| s.strip_prefix("http://")).unwrap_or(s);
     let (host, path) = rest.split_once('/')?;
-    if !LINK_HOSTS.iter().any(|h| host.eq_ignore_ascii_case(h)) {
+    if !LINK_HOSTS.iter().any(|h| host.eq_ignore_ascii_case(h)) && !glyph_protocol::service::is_service_host(host) {
         return None;
     }
     let id = path.strip_prefix("p/")?.trim_end_matches('/');

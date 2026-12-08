@@ -7,12 +7,12 @@
   let { size = 15, mark = true }: { size?: number; mark?: boolean } = $props();
 </script>
 
-<span class="lk" style:--fs="calc({size}px * var(--k, 1))">
+<span class="lk" style:--lk-fs="calc({size}px * var(--k, 1))">
   {#if mark}<BrandMark small size="1.45em" />{/if}
   <span class="wm">glyph</span>
 </span>
 
 <style>
-  .lk { display: inline-flex; align-items: center; gap: .4em; font: 700 var(--fs)/1 var(--font); letter-spacing: -0.03em; color: var(--text); }
+  .lk { display: inline-flex; align-items: center; gap: .4em; font: 700 var(--lk-fs)/1 var(--font); letter-spacing: -0.03em; color: var(--text); }
   .lk :global(.bm) { color: var(--text); --glint: var(--accent); }
 </style>

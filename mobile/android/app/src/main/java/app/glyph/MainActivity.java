@@ -690,6 +690,30 @@ public class MainActivity extends AppCompatActivity {
             nativeInvoke(id, cmd == null ? "" : cmd, argsJson == null ? "{}" : argsJson);
         }
 
+        /**
+         * A short vibration as feedback ("tick": a swipe passed the point
+         * where it acts, "confirm": something was done, "hold": a long press).
+         * Uses the system's touch feedback, so it follows the phone's own
+         * vibration setting and needs no permission.
+         */
+        @JavascriptInterface
+        public void haptic(String kind) {
+            runOnUiThread(() -> {
+                if (webView == null) return;
+                int type;
+                if ("confirm".equals(kind)) {
+                    type = android.os.Build.VERSION.SDK_INT >= 30
+                            ? android.view.HapticFeedbackConstants.CONFIRM
+                            : android.view.HapticFeedbackConstants.VIRTUAL_KEY;
+                } else if ("hold".equals(kind)) {
+                    type = android.view.HapticFeedbackConstants.LONG_PRESS;
+                } else {
+                    type = android.view.HapticFeedbackConstants.CLOCK_TICK;
+                }
+                webView.performHapticFeedback(type);
+            });
+        }
+
         /** Share sheet: what was shared (JSON), or null. */
         @JavascriptInterface
         public String sharePayload() {

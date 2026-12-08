@@ -1,11 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
-import { FEEDBACK_ISSUES_URL, buildFeedbackIssueUrl, createShakeDetector } from "../feedback";
+import { feedbackIssuesUrl, buildFeedbackIssueUrl, createShakeDetector } from "../feedback";
 import { SHORTCUTS } from "../keys";
 
 describe("feedback issue URL builder", () => {
   it("returns the base GitHub issues URL when message is empty", () => {
-    expect(buildFeedbackIssueUrl("")).toBe(FEEDBACK_ISSUES_URL);
-    expect(buildFeedbackIssueUrl("   \n\t  ")).toBe(FEEDBACK_ISSUES_URL);
+    expect(buildFeedbackIssueUrl("")).toBe(feedbackIssuesUrl());
+    expect(buildFeedbackIssueUrl("   \n\t  ")).toBe(feedbackIssuesUrl());
   });
 
   it("pre-fills title and body with user feedback and metadata", () => {
@@ -15,7 +15,7 @@ describe("feedback issue URL builder", () => {
         platform: "android",
       }),
     );
-    expect(url.origin + url.pathname).toBe(FEEDBACK_ISSUES_URL);
+    expect(url.origin + url.pathname).toBe(feedbackIssuesUrl());
     expect(url.searchParams.get("title")).toBe("Queue sheet drags while reordering");
     expect(url.searchParams.get("body")).toBe(
       "Queue sheet drags while reordering\nHappens on Android\n\n---\nGlyph v0.13.1 · android",

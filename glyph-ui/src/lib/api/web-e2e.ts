@@ -27,6 +27,10 @@ export const SYNC_KIND = {
   FEED_NEW_SEEN: "feed_new_seen",
   LYRICS_OFFSET: "lyrics_offset",
   SETTINGS: "settings",
+  /** One settings section of the apps (glyph_core::settings_sync), e.g. `visuals`. */
+  SETTING: "setting",
+  /** The apps' sealed API keys; the web leaves them alone. */
+  SECRET: "secret",
   STATS: "stats",
   KEYRING: "keyring",
   E2E: "sealed",

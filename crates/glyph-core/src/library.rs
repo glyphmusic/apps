@@ -304,6 +304,9 @@ pub struct Library {
     pub playlist_versions: BTreeMap<String, PlaylistRevision>,
     #[serde(default)]
     pub playlist_trash: BTreeMap<String, Playlist>,
+    /// When this device saw each playlist go into the trash (unix seconds).
+    #[serde(default)]
+    pub playlist_trashed_at: BTreeMap<String, u64>,
     /// Explicit recommendation preference by normalized artist: -2 block,
     /// -1 less, +1 more. Removing an entry resets the preference.
     #[serde(default)]
@@ -1032,7 +1035,8 @@ impl Library {
 
     pub fn delete_playlist(&mut self, id: &str) {
         self.checkpoint_playlists();
-        if let Some(p) = self.playlist(id).cloned() { self.playlist_trash.insert(id.to_string(), p); }
+        if let Some(p) = self.playlist(id).cloned() { self.playlist_trash.insert(id.to_string(), p);
+            self.playlist_trashed_at.insert(id.to_string(), paths::now_unix()); }
         self.playlists.retain(|p| p.id != id);
         self.recent_lists.retain(|k| k != &ListKey::Playlist { id: id.to_string() });
     }
@@ -1103,6 +1107,8 @@ impl Library {
         const MAX_VERSIONS_LARGE: usize = 4;
         const LARGE_TRACK_THRESHOLD: usize = 150;
 
+        self.purge_old_trash(paths::now_unix());
+
         let active: HashSet<&str> = self
             .playlists
             .iter()
@@ -1133,6 +1139,22 @@ impl Library {
             for (_, k, _) in revs.into_iter().skip(cap) {
                 self.playlist_versions.remove(&k);
             }
+        }
+    }
+
+    /// Deletes playlists for good once they are 7 days in the trash.
+    fn purge_old_trash(&mut self, now: u64) {
+        const KEEP_SECS: u64 = 7 * 24 * 60 * 60;
+        self.playlist_trashed_at.retain(|id, _| self.playlist_trash.contains_key(id));
+        let old: Vec<String> = self
+            .playlist_trash
+            .keys()
+            .filter(|id| now.saturating_sub(*self.playlist_trashed_at.entry((*id).clone()).or_insert(now)) >= KEEP_SECS)
+            .cloned()
+            .collect();
+        for id in old {
+            self.purge_playlist(&id);
+            self.playlist_trashed_at.remove(&id);
         }
     }
 
@@ -1779,6 +1801,18 @@ mod tests {
         assert!(!lib.backfill_duration(&missing, 170_000));
         assert!(!lib.backfill_duration(&known, 999_000));
         assert_eq!(lib.liked[1].duration_ms, Some(180_000));
+    }
+
+    #[test]
+    fn trash_is_emptied_after_7_days() {
+        let mut lib = Library::default();
+        let id = lib.create_playlist("Old").id.clone();
+        lib.delete_playlist(&id);
+        lib.playlist_trashed_at.insert(id.clone(), 1_000);
+        lib.purge_old_trash(1_000 + 7 * 86_400 - 1);
+        assert!(lib.playlist_trash.contains_key(&id));
+        lib.purge_old_trash(1_000 + 7 * 86_400);
+        assert!(lib.playlist_trash.is_empty() && lib.playlist_trashed_at.is_empty());
     }
 
     #[test]

@@ -92,8 +92,8 @@
         <InfoTip text={t("bg.blur.desc")} under />
       </div>
       <div class="bar">
-        <ThinBar width={160} value={v.bg_blur ?? 0} onpick={(f) => slide("bg_blur", f)} />
-        <span class="mono val">{Math.round((v.bg_blur ?? 0) * 100)}%</span>
+        <ThinBar width={160} value={v.bg_blur ?? 0.4} onpick={(f) => slide("bg_blur", f)} />
+        <span class="mono val">{Math.round((v.bg_blur ?? 0.4) * 100)}%</span>
       </div>
     </div>
     {#if cur}

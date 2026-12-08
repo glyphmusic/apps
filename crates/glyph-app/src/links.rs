@@ -67,13 +67,15 @@ pub fn request_for_url(url: &str) -> Option<String> {
     if let Some(id) = plugin_id(url) {
         return Some(format!("plugin {id}"));
     }
-    glyph_core::share::link_id(url).map(|id| format!("open https://glyph.my/p/{id}"))
+    glyph_core::share::link_id(url).map(|id| format!("open {}", glyph_protocol::service::url(&format!("/p/{id}"))))
 }
 
 fn plugin_id(url: &str) -> Option<String> {
+    let web = glyph_protocol::service::url("/plugins/");
     let rest = url
         .strip_prefix("glyph://plugin/")
-        .or_else(|| url.strip_prefix("https://glyph.my/plugins/"))?;
+        .or_else(|| url.strip_prefix("https://glyph.my/plugins/"))
+        .or_else(|| url.strip_prefix(web.as_str()))?;
     let id = rest.split(['?', '#', '/']).next()?.to_ascii_lowercase();
     glyph_core::plugins::valid_id(&id).then_some(id)
 }

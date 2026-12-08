@@ -47,7 +47,7 @@
   import { registerListNav, scrollDomRowIntoView } from "../state/list-nav.svelte";
   import { backend } from "../api/backend";
   import { t, tf } from "../i18n.svelte";
-  import { fx, revealK, fadeEdges, setUiSuspended, suspendBackground } from "../ui.svelte";
+  import { fx, revealK, fadeEdges, setUiSuspended, suspendBackground, tip } from "../ui.svelte";
   import { fade } from "svelte/transition";
   import { themeColors } from "../theme";
   import { artistRadio, artistRadioKey, compactCount, groupAlbums, playListTracks, playingFrom, releaseKind, toggleListShuffle } from "./lists/actions";
@@ -201,6 +201,7 @@
   }
 
   function onHeroClick() {
+    if (!compact && deskOpen) { deskOpen = false; return; }
     if (!compact || !full) return;
     if (performance.now() < suppressClickUntil) return;
     measureHeroBounds();
@@ -209,6 +210,65 @@
 
   $effect(() => { void name; resetHeroInstant(); });
   $effect(() => { if (!compact) resetHeroInstant(); });
+
+  // Desktop: a button grows the photo to fill the page (like pulling it open
+  // on phones); the button again, a click on the photo or Esc closes it.
+  let deskOpen = $state(false);
+  $effect(() => { void name; deskOpen = false; });
+  $effect(() => { if (compact) deskOpen = false; });
+  function toggleDeskHero(e: MouseEvent) {
+    e.stopPropagation();
+    if (!deskOpen && heroEl) {
+      setDeskOpenH();
+      heroScroller()?.scrollTo({ top: 0, behavior: fx.reduce ? "auto" : "smooth" });
+    }
+    deskOpen = !deskOpen;
+  }
+  function heroScroller() {
+    return heroEl?.closest<HTMLElement>(".page-scroll") ?? heroEl?.closest<HTMLElement>(".main");
+  }
+  // The open photo fills the visible page: kept in step with the window size.
+  function setDeskOpenH() {
+    if (!heroEl) return;
+    const h = Math.max(320, (heroScroller()?.clientHeight ?? innerHeight) - 12);
+    heroEl.style.setProperty("--hero-open-h", `${h}px`);
+  }
+  $effect(() => {
+    if (!deskOpen) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") { e.stopPropagation(); deskOpen = false; } };
+    addEventListener("keydown", onKey, true);
+    // Scrolling down the page closes the big photo again. The smooth scroll
+    // to the top when it opens only goes up, so it never closes it.
+    const sc = heroScroller();
+    let last = sc?.scrollTop ?? 0;
+    let resizing = 0;
+    const onScroll = () => {
+      const y = sc?.scrollTop ?? 0;
+      if (!resizing && y > last + 2) deskOpen = false;
+      last = Math.min(last, y);
+    };
+    const onWheel = (e: WheelEvent) => { if (e.deltaY > 0) deskOpen = false; };
+    sc?.addEventListener("scroll", onScroll, { passive: true });
+    sc?.addEventListener("wheel", onWheel, { passive: true });
+    // Window resized: the photo grows or shrinks with it and stays at the top.
+    let first = true;
+    const ro = new ResizeObserver(() => {
+      // The first call comes right away; skip it so the smooth scroll up on open runs.
+      if (first) { first = false; return; }
+      setDeskOpenH();
+      clearTimeout(resizing);
+      resizing = window.setTimeout(() => { resizing = 0; last = sc?.scrollTop ?? 0; }, 150);
+      if (sc && sc.scrollTop !== 0) sc.scrollTop = 0;
+    });
+    if (sc) ro.observe(sc);
+    return () => {
+      ro.disconnect();
+      clearTimeout(resizing);
+      removeEventListener("keydown", onKey, true);
+      sc?.removeEventListener("scroll", onScroll);
+      sc?.removeEventListener("wheel", onWheel);
+    };
+  });
   $effect(() => {
     if (!compact || !heroEl) return;
     void phone.bottomH;
@@ -392,6 +452,8 @@
     const next = new Set(failedHeroUrls);
     next.add(url);
     failedHeroUrls = next;
+    // The picture on screen broke: any other one may take its place.
+    if (loaded === url) shownRank = 0;
     const k = name.toLowerCase();
     if (knownHero.get(k) === url) knownHero.delete(k);
   }
@@ -489,6 +551,9 @@
   let loaded = $state<string | null>(initialWarmHero);
   let loadedArtist = $state(untrack(() => name));
   let heroInstant = $state(Boolean(initialWarmHero));
+  // How sharp the picture on screen is (1 low, 2 medium, 3 high): a new link
+  // never swaps it for a blurrier one.
+  let shownRank = 0;
   $effect(() => {
     const who = name;
     const k = who.toLowerCase();
@@ -498,6 +563,7 @@
       const candidates = [highSrc, medSrc, lowSrc].filter((u): u is string => Boolean(u));
       const warm = candidates.find((c) => c === remembered || app.isImageWarm(c)) ?? null;
       loaded = warm;
+      shownRank = !warm ? 0 : warm === highSrc ? 3 : warm === medSrc ? 2 : 1;
       heroInstant = Boolean(warm);
     }
     const low = lowSrc;
@@ -505,17 +571,21 @@
     const high = highSrc;
     if (!low && !med && !high) {
       loaded = null;
+      shownRank = 0;
       return;
     }
     if (high && (app.isImageWarm(high) || knownHero.get(k) === high)) {
       loaded = high;
+      shownRank = 3;
       rememberHero(k, high);
       return;
     }
-    if (med && (app.isImageWarm(med) || knownHero.get(k) === med) && loaded !== high) {
+    if (med && (app.isImageWarm(med) || knownHero.get(k) === med) && loaded !== high && shownRank <= 2) {
       loaded = med;
-    } else if (low && (app.isImageWarm(low) || knownHero.get(k) === low) && loaded !== high && loaded !== med) {
+      shownRank = 2;
+    } else if (low && (app.isImageWarm(low) || knownHero.get(k) === low) && loaded !== high && loaded !== med && shownRank <= 1) {
       loaded = low;
+      shownRank = 1;
     }
     let active = true;
     let lowIm: HTMLImageElement | null = null;
@@ -524,14 +594,15 @@
     let medDone = loaded === med || loaded === high;
     let highDone = loaded === high;
 
-    if (low && loaded !== high && loaded !== med && loaded !== low) {
+    if (low && loaded !== high && loaded !== med && loaded !== low && shownRank < 1) {
       lowIm = new Image();
       lowIm.decoding = "async";
       lowIm.onload = () => {
-        if (active && !medDone && !highDone) {
+        if (active && !medDone && !highDone && shownRank <= 1) {
           app.markImageWarm(low);
           rememberHero(k, low);
           loaded = low;
+          shownRank = 1;
         }
       };
       lowIm.onerror = () => {
@@ -544,11 +615,12 @@
       medIm = new Image();
       medIm.decoding = "async";
       const promoteMed = () => {
-        if (!active || highDone) return;
+        if (!active || highDone || shownRank > 2) return;
         medDone = true;
         app.markImageWarm(med);
         rememberHero(k, med);
         loaded = med;
+        shownRank = 2;
       };
       medIm.onload = () => {
         if (medIm && typeof medIm.decode === "function") medIm.decode().then(promoteMed, promoteMed);
@@ -569,6 +641,7 @@
         app.markImageWarm(high);
         rememberHero(k, high);
         loaded = high;
+        shownRank = 3;
       };
       highIm.onload = () => {
         if (highIm && typeof highIm.decode === "function") highIm.decode().then(promoteHigh, promoteHigh);
@@ -577,7 +650,7 @@
       highIm.onerror = () => {
         if (active) {
           markHeroFailed(high);
-          if (!low && !med) loaded = null;
+          if (!low && !med) { loaded = null; shownRank = 0; }
         }
       };
       highIm.src = high;
@@ -590,7 +663,9 @@
       if (highIm) { highIm.onload = null; highIm.onerror = null; highIm.src = ""; }
     };
   });
-  const heroReady = $derived(!!loaded && (loaded === highSrc || loaded === medSrc || loaded === lowSrc) && !failedHeroUrls.has(loaded));
+  // The picture on screen stays while a sharper one (or the cached copy of the
+  // same one) loads, so the hero never drops back to the skeleton.
+  const heroReady = $derived(!!loaded && loadedArtist === name && !failedHeroUrls.has(loaded));
   const stillLoading = $derived(!heroReady && (!!src || infoLoading || loading));
   const heroE = $derived.by(() => {
     if (!heroReady) return 0;
@@ -653,11 +728,9 @@
 </script>
 
 {#snippet aboutCard(mobile: boolean)}
-  <!-- Only links (no bio, no tags): one slim row, title left, links right,
-       instead of a tall card with an empty middle. -->
+  <!-- Only links (no bio, no tags): just the links as a small chip, no card. -->
   {#if slimAbout}
     <div class="about slim" class:mob={mobile}>
-      <div class="at">{t("artist.about")}</div>
       <div class="alinks">
         {#each links as lnk (lnk.url)}
           <button class="wiki" onclick={() => backend().call("open_url", { url: lnk.url }).catch(() => {})}>{lnk.label}<Icon name="external-link" size={11} /></button>
@@ -697,7 +770,7 @@
 {/snippet}
 
 <div class="ap" class:mob={compact} class:hero-full={compact && full} class:hero-pulling={compact && pulling} class:hero-animating={compact && heroAnim} use:heroPull>
-  <div class="hero-wrap" class:has-about={showAbout && !compact}>
+  <div class="hero-wrap" class:has-about={showAbout && !compact} class:open={deskOpen}>
     <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
     <section
       class="hero"
@@ -705,6 +778,7 @@
       class:full={compact && full}
       class:pulling={compact && pulling}
       class:animating={compact && heroAnim}
+      class:open={deskOpen}
       style:--hero-bottom={compact ? `${phone.bottomH + 4}px` : undefined}
       bind:this={heroEl}
       onclick={onHeroClick}
@@ -728,6 +802,8 @@
             {#if verified}<VerifiedBadge size={compact ? 20 : 24} />{/if}
           </div>
           {#if !compact}
+            <!-- Whole photo open: only the name stays; this part folds away. -->
+            <div class="hextra"><div class="hextra-in">
             {#if meta}<span class="hmeta">{meta}</span>{/if}
             <div class="hacts">
               {#if has}
@@ -740,10 +816,16 @@
                 <FollowButton {name} />
               {/if}
             </div>
+            </div></div>
           {/if}
         </div>
       </div>
       {#if compact}<div class="scrim-top"></div>{/if}
+      {#if !compact && heroReady}
+        <button class="hero-exp" transition:fade={{ duration: fx.reduce ? 0 : 200 }} aria-label={deskOpen ? t("artist.banner.close") : t("artist.banner.open")} aria-pressed={deskOpen} use:tip={deskOpen ? t("artist.banner.close") : t("artist.banner.open")} onclick={toggleDeskHero}>
+          <Icon name={deskOpen ? "minimize-2" : "maximize-2"} size={16} color="#fff" />
+        </button>
+      {/if}
     </section>
     {#if showAbout && !compact}
       {@render aboutCard(false)}
@@ -897,7 +979,19 @@
   .ap.mob.hero-animating .ap-body { will-change: transform, opacity; }
   .hero-wrap { position: relative; display: flex; flex-direction: column; min-width: 0; }
   .ap.mob .hero-wrap { z-index: 2; }
-  .hero { position: relative; margin: -12px calc(-1 * var(--page-x)) 0; height: 480px; border-radius: 14px 14px 0 0; overflow: hidden; flex: none; }
+  .hero { position: relative; margin: -12px calc(-1 * var(--page-x)) 0; height: 480px; border-radius: 14px 14px 0 0; overflow: hidden; flex: none; transition: height .42s var(--ease); }
+  /* Desktop "whole photo": the hero grows to the page height, the bottom fade
+     gets short and the name, buttons and About card fade away. */
+  .hero.open { height: var(--hero-open-h, 80vh); cursor: zoom-out; }
+  .hero-exp { position: absolute; top: 24px; right: 20px; z-index: 3; width: 34px; height: 34px; border-radius: 8px; display: grid; place-items: center; background: rgba(0, 0, 0, .45); transition: background-color .15s ease-out; }
+  .hero-exp:hover { background: rgba(0, 0, 0, .65); }
+  .about { transition: opacity .3s var(--ease); }
+  .hero-wrap.open .about { opacity: 0; pointer-events: none; }
+  /* Open: the fans line and buttons fold away, so the name slides down to the
+     bottom left (like on phones). */
+  .hextra { display: grid; grid-template-rows: 1fr; transition: grid-template-rows .42s var(--ease), opacity .3s var(--ease); }
+  .hextra-in { min-height: 0; overflow: hidden; display: flex; flex-direction: column; padding-bottom: 6px; margin-bottom: -6px; }
+  .hero.open .hextra { grid-template-rows: 0fr; opacity: 0; pointer-events: none; }
   /* Phones: the photo also fills the status bar strip (Compact.svelte .bleed), so it is that much taller. */
   .hero.mob {
     --hero-base-h: max(calc(240px + var(--safe-top, env(safe-area-inset-top, 0px))), calc(min(320px, 44vh) + var(--safe-top, env(safe-area-inset-top, 0px))));
@@ -936,15 +1030,18 @@
   .hero.mob.animating .photo-scale { will-change: transform; }
   /* ascii.rs photo_fade: crop at 30 % from the top, 80 % brightness, alpha
      fades (smoothstep) from 60 % of the height to the bottom. */
-  .pmask { position: absolute; inset: 0; overflow: hidden; border-radius: 14px 14px 0 0;
-    -webkit-mask-image: linear-gradient(#000 60%, rgba(0,0,0,.84) 68%, rgba(0,0,0,.5) 80%, rgba(0,0,0,.16) 92%, transparent);
-    mask-image: linear-gradient(#000 60%, rgba(0,0,0,.84) 68%, rgba(0,0,0,.5) 80%, rgba(0,0,0,.16) 92%, transparent); }
+  .pmask { --fs: 60%; position: absolute; inset: 0; overflow: hidden; border-radius: 14px 14px 0 0; transition: --fs .42s var(--ease);
+    -webkit-mask-image: linear-gradient(#000 var(--fs), rgba(0,0,0,.84) calc(var(--fs) + (100% - var(--fs)) * .2), rgba(0,0,0,.5) calc(var(--fs) + (100% - var(--fs)) * .5), rgba(0,0,0,.16) calc(var(--fs) + (100% - var(--fs)) * .8), transparent);
+    mask-image: linear-gradient(#000 var(--fs), rgba(0,0,0,.84) calc(var(--fs) + (100% - var(--fs)) * .2), rgba(0,0,0,.5) calc(var(--fs) + (100% - var(--fs)) * .5), rgba(0,0,0,.16) calc(var(--fs) + (100% - var(--fs)) * .8), transparent); }
+  .hero.open .pmask { --fs: 88%; }
+  @property --fs { syntax: "<percentage>"; inherits: true; initial-value: 60%; }
   .pmask.mob {
     border-radius: 0;
     -webkit-mask-image: linear-gradient(to top, transparent 0px, rgba(0,0,0,.16) 24px, rgba(0,0,0,.5) 58px, rgba(0,0,0,.84) 94px, #000 130px);
     mask-image: linear-gradient(to top, transparent 0px, rgba(0,0,0,.16) 24px, rgba(0,0,0,.5) 58px, rgba(0,0,0,.84) 94px, #000 130px);
   }
-  .photo { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: center 30%; filter: brightness(.8); }
+  .photo { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: center 30%; filter: brightness(.8); transition: filter .42s var(--ease); }
+  .hero.open .photo { filter: none; }
   .photo.mob { object-position: center 22%; filter: none; transform-origin: 50% 22%; will-change: transform; }
   /* Same zoom as heroZoom, run by the browser along the phone page scroll. */
   .photo.sd { animation: hero-zoom linear both; animation-timeline: --page; animation-range: 0px 400px; }
@@ -960,7 +1057,7 @@
   .hero.full .hinfo.mob { transform: translate3d(0, -12px, 0); }
   .nrow { padding-top: 2px; display: flex; align-items: center; gap: 12px; min-width: 0; }
   .name { margin: 0; font-size: calc(46px * var(--k)); line-height: 52px; font-weight: 700; color: #fff; }
-  .hinfo.mob .name { font-size: clamp(28px, 8.5vw, 38px); line-height: 1.08; display: -webkit-box; line-clamp: 2; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .hinfo.mob .name { font-size: clamp(28px, 8.5vw, 38px); line-height: 1.22; display: -webkit-box; line-clamp: 2; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
   .hmeta { padding-top: 6px; font-size: calc(13px * var(--k)); color: rgba(255, 255, 255, .65); }
   .hacts { padding-top: 18px; display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
   .mob-bar { display: flex; flex-direction: column; gap: 8px; }
@@ -969,7 +1066,8 @@
   .pl { margin-right: 6px; display: flex; }
   .about { position: absolute; right: 8px; bottom: 40px; z-index: 2; width: 340px; padding: 14px; border-radius: 12px; background: rgba(0, 0, 0, .6); display: flex; flex-direction: column; gap: 8px; }
   .about.mob { position: static; width: 100%; background: var(--card); border-color: rgba(255, 255, 255, .07); }
-  .about.slim { flex-direction: row; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 14px; }
+  .about.slim { width: auto; padding: 7px 12px; border-radius: 8px; }
+  .about.slim.mob { align-self: flex-start; width: auto; }
   .about.slim .wiki { font-size: calc(12.5px * var(--k)); color: rgba(255, 255, 255, .6); }
   .at { font-size: calc(14px * var(--k)); font-weight: 600; color: rgba(255, 255, 255, .95); }
   .ab { font-size: calc(12.5px * var(--k)); line-height: 18px; color: rgba(255, 255, 255, .72); max-height: 72px; overflow: hidden; user-select: text; transition: max-height .25s var(--ease); white-space: pre-line; }
@@ -1097,6 +1195,6 @@
   @container artist (max-width: 560px) {
     .hero { height: 360px; }
     .hinfo, .hero-wrap.has-about .hinfo { left: 20px; right: 20px; bottom: 24px; }
-    .name { font-size: clamp(26px, 8cqi, 40px); line-height: 1.12; }
+    .name { font-size: clamp(26px, 8cqi, 40px); line-height: 1.22; }
   }
 </style>

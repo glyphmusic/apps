@@ -360,7 +360,15 @@ pub fn show_window(app: &tauri::AppHandle) {
 
 fn base_icon() -> Option<&'static (u32, u32, Vec<u8>)> {
     BASE_ICON
-        .get_or_init(|| glyph_app::theme_icon::decode_png(include_bytes!("../../../assets/icons/icon-256.png")))
+        .get_or_init(|| {
+            // A test build (GLYPH_DEBUG=1) shows the blueprint test icon.
+            let png: &[u8] = if glyph_protocol::service::DEBUG_HOSTS {
+                include_bytes!("../../../assets/icons/test/icon-256.png")
+            } else {
+                include_bytes!("../../../assets/icons/icon-256.png")
+            };
+            glyph_app::theme_icon::decode_png(png)
+        })
         .as_ref()
 }
 

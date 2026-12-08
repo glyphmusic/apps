@@ -38,7 +38,6 @@
     scrollVirtualRowIntoView,
     scrollVirtualRowToCenter,
     triggerPlayingFlash,
-    virtualRowMarkerRatio,
   } from "../state/list-nav.svelte";
   import { backend } from "../api/backend";
   import { paletteFromImage } from "../glow";
@@ -279,7 +278,6 @@
     const syncMarker = () => {
       playlistScroll.hasPlaying = hasPlayingInList;
       playlistScroll.jump = hasPlayingInList ? scrollToPlaying : null;
-      playlistScroll.marker = playingRowIndex >= 0 ? virtualRowMarkerRatio(listEl, playingRowIndex, PITCH) : null;
     };
     syncMarker();
     const raf = requestAnimationFrame(syncMarker);
@@ -468,7 +466,7 @@
 
   .info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; padding-bottom: 2px; }
   .kind { font-size: var(--sm); font-weight: 500; line-height: 18px; color: var(--dim); }
-  .title { margin: 0; font-weight: 700; line-height: 1.12; letter-spacing: -.02em; color: var(--text); overflow: hidden; display: -webkit-box; -webkit-line-clamp: 3; line-clamp: 3; -webkit-box-orient: vertical; overflow-wrap: anywhere; }
+  .title { margin: 0; font-weight: 700; line-height: 1.22; letter-spacing: -.02em; color: var(--text); overflow: hidden; display: -webkit-box; -webkit-line-clamp: 3; line-clamp: 3; -webkit-box-orient: vertical; overflow-wrap: anywhere; }
   .sub { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-height: 20px; font-size: var(--sm); color: var(--dim); min-width: 0; }
   .sub-tx { color: var(--dim); }
   .sep { color: var(--faint); }

@@ -110,6 +110,36 @@ function buildPayload(cfg: Config, appVersion = "0.0.0"): SharedSettingsPayload 
   return { glyph_settings: 1, app_version: appVersion, sections };
 }
 
+/** Settings sections the web player syncs with the account (same items as
+ *  glyph_core::settings_sync). Updates, integrations and taste belong to the apps. */
+export const SYNCED_SECTIONS = ["general", "providers", "visuals", "sharing", "stats", "playback", "lists", "audio", "player"] as const;
+/** Values that belong to this browser, never sent to the account. The
+ *  background picture is kept in the browser, the apps sync their own. */
+const DEVICE_VISUALS = ["performance_mode", "render_mode", "gpu_blocked", "bg_image"];
+
+/** This browser's values of one synced section. Fields the web does not know
+ *  are left out; the caller keeps the account's values for those. */
+export function syncSectionValue(cfg: Config, section: string): Record<string, unknown> {
+  const v = { ...((buildPayload(cfg).sections[section] as Record<string, unknown> | undefined) ?? {}) };
+  if (section === "visuals") for (const k of DEVICE_VISUALS) delete v[k];
+  for (const k of Object.keys(v)) if (v[k] === undefined) delete v[k];
+  return v;
+}
+
+/** Applies one synced section from the account onto `cfg` in place, keeping
+ *  this browser's own values; returns whether anything changed. */
+export function applySyncedSection(cfg: Config, section: string, value: unknown): boolean {
+  const vis = cfg.visuals as unknown as Record<string, unknown>;
+  const own = DEVICE_VISUALS.map((k) => [k, vis[k]] as const);
+  const changed = applySharedSettings(cfg, { [section]: value });
+  const after = cfg.visuals as unknown as Record<string, unknown>;
+  for (const [k, x] of own) {
+    if (x === undefined) delete after[k];
+    else after[k] = x;
+  }
+  return changed;
+}
+
 export function settingsToJson(cfg: Config, appVersion = "0.0.0"): string {
   return JSON.stringify(buildPayload(cfg, appVersion), null, 2);
 }

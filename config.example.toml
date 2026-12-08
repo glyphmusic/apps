@@ -15,6 +15,12 @@
 # Empty = direct mode: the app queries the providers itself with the keys below.
 server_url = ""
 
+# Service domain for links and update checks (only set here, not in Settings).
+# "" = glyph.my. The app opens glyph.my/x, glyph.my/issues, glyph.my/docs/...,
+# glyph.my/download and reads updates from glyph.my/updates/music; the site
+# there decides where each one leads. Separate from server_url.
+service_domain = ""
+
 # UI language: "" = system language, or "en" | "de" | "ru".
 language = ""
 

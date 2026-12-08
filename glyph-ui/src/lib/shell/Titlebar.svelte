@@ -13,12 +13,12 @@
   import Avatar from "../pages/profile/Avatar.svelte";
   import { app } from "../state.svelte";
   import { press, tip } from "../ui.svelte";
-  import { GET_APP_URL, onWeb } from "../web";
+  import { getAppUrl, onWeb } from "../web";
   import { openInstallSheet, pwa } from "../pwa.svelte";
   import { isTauri } from "../api/backend";
   import { t, tf } from "../i18n.svelte";
   import { statusLine, statusMark, watchStatus } from "../glyph-status.svelte";
-  import { anyLocal, playMode } from "../play-mode.svelte";
+  import { anyLocal, playModeNow, sendStatusReport, tempLocalParts } from "../play-mode.svelte";
   import TitlePopover from "./TitlePopover.svelte";
   import PluginTopButton from "./PluginTopButton.svelte";
   import { pl } from "../settings/plugins-state.svelte";
@@ -80,8 +80,12 @@
   // Local mode is on (everything runs on this device): a blue mark next to
   // the profile picture, so a switch never goes unseen. Both marks open a
   // small card under them (TitlePopover).
-  const local = $derived(!onWeb() && anyLocal());
-  const localLabel = $derived(t(playMode() === "device" ? "mode.local.title" : "mode.mixed.title"));
+  // While status.glyph.my reports the server or Companion down, the parts
+  // that use it run here for now: the same mark with an hourglass.
+  $effect(() => sendStatusReport());
+  const temp = $derived(!onWeb() && tempLocalParts().length > 0);
+  const local = $derived(!onWeb() && (anyLocal() || temp));
+  const localLabel = $derived(t(`mode.${temp ? "temp." : ""}${playModeNow() === "device" ? "local" : "mixed"}.title`));
   let pop = $state<{ kind: "mode" | "status"; anchor: HTMLElement } | null>(null);
   $effect(() => { if ((pop?.kind === "mode" && !local) || (pop?.kind === "status" && !mark)) pop = null; });
   function togglePop(kind: "mode" | "status", e: MouseEvent) {
@@ -105,7 +109,7 @@
 </script>
 
 <!-- svelte-ignore a11y_no_static_element_interactions -->
-<header class="tb" class:mac bind:this={titlebar} onmousedown={titlebarDown} data-part="titlebar">
+<header class="tb" class:mac class:np={npMode} bind:this={titlebar} onmousedown={titlebarDown} data-part="titlebar">
   <div class="left" data-guide="np-back">
     {#if npMode}
       <button
@@ -163,7 +167,7 @@
         class="np-dock ink-light"
         data-no-drag
         data-guide="np-dock"
-        use:smoothSize={{ axis: "x" }}
+        use:smoothSize={{ axis: "x", clip: false }}
         onmousedown={(e) => e.stopPropagation()}
         transition:fade={{ duration: 150 }}
       >
@@ -219,7 +223,7 @@
           <span class="install-label">{t("web.install_app")}</span>
         </button>
       {:else}
-        <a class="install ink-light" href={GET_APP_URL} target="_blank" rel="noopener noreferrer" aria-label={t("web.install_app")} use:tip={t("web.install_app")} data-no-drag>
+        <a class="install ink-light" href={getAppUrl()} target="_blank" rel="noopener noreferrer" aria-label={t("web.install_app")} use:tip={t("web.install_app")} data-no-drag>
           <Icon name="download" size={16} />
           <span class="install-label">{t("web.install_app")}</span>
         </a>
@@ -253,7 +257,7 @@
         onmousedown={(e) => e.stopPropagation()}
         onclick={(e) => togglePop("mode", e)}
       >
-        <Icon name="monitor" size={18} />
+        <Icon name={temp ? "hourglass" : "monitor"} size={temp ? 17 : 18} />
       </button>
     {/if}
     <button
@@ -291,6 +295,8 @@
 
 <style>
   .tb { position: relative; flex: none; height: var(--titlebar-h); width: 100%; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 420px) minmax(0, 1fr); align-items: center; gap: 12px; padding: 0 8px 0 18px; z-index: 20; container-type: inline-size; }
+  .tb { transition: padding-left .15s var(--ease); }
+  .tb.np { padding-left: 8px; }
   .tb.mac { padding-left: 84px; }
   .left { justify-self: start; display: flex; align-items: center; gap: 14px; min-width: 0; }
   .logo { display: inline-flex; align-items: center; cursor: pointer; transition: opacity .14s ease-out, transform .22s var(--ease-spring); }

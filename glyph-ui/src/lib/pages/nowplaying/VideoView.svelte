@@ -22,6 +22,12 @@
   const sel = $derived(videoState.selected);
   const list = $derived(videoState.filtered);
 
+  // The player grows with the window: as wide as fits, but never taller than
+  // the space left above the info row (76 px).
+  let mainW = $state(0);
+  let mainH = $state(0);
+  const frameW = $derived(mainW && mainH ? Math.min(mainW, Math.max(320, ((mainH - 76) * 16) / 9)) : 0);
+
   const FILTERS: { id: VideoFilter; label: string }[] = [
     { id: "all", label: "video.filter.all" },
     { id: "official", label: "video.filter.official" },
@@ -52,8 +58,10 @@
 {#if cur}
   <div class="vroot">
     <div class="vwrap" class:solo={!videoState.listOpen}>
-      <div class="vmain">
-        <VideoPlayer onOpenPicker={() => (videoState.listOpen = true)} />
+      <div class="vmain" bind:clientWidth={mainW} bind:clientHeight={mainH} style:--frame-w={frameW ? `${frameW}px` : null}>
+        <div class="vframe">
+          <VideoPlayer onOpenPicker={() => (videoState.listOpen = true)} />
+        </div>
 
         <div class="vinfo">
           <div class="vmeta">
@@ -201,22 +209,25 @@
   }
   .vwrap {
     width: 100%;
-    max-width: 1280px;
+    max-width: 1760px;
     height: 100%;
     min-height: 0;
     display: flex;
-    align-items: flex-start;
+    align-items: stretch;
     gap: 20px;
   }
-  .vwrap.solo { max-width: 960px; }
 
   .vmain {
     flex: 1;
     min-width: 0;
+    height: 100%;
     display: flex;
     flex-direction: column;
+    align-items: center;
+    justify-content: center;
     gap: 14px;
   }
+  .vframe, .vinfo { width: var(--frame-w, 100%); max-width: 100%; }
 
   .vinfo {
     display: flex;
@@ -452,6 +463,8 @@
 
   @media (max-width: 980px) {
     .vwrap { flex-direction: column; overflow-y: auto; }
+    .vmain { height: auto; flex: none; }
+    .vframe, .vinfo { width: 100%; }
     .vpanel { width: 100%; height: 320px; flex: none; }
   }
 </style>

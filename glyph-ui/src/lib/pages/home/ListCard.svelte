@@ -24,6 +24,8 @@
     }
   });
 
+  const here = $derived(!!app.player.current && app.queue.context === app.listTitle(list));
+
   function open() {
     if (list.kind === "album" && !list.artist.startsWith("@")) {
       app.openAlbum(list.title, list.artist, list.tracks ?? [], list.cover ?? tracks[0] ?? null);
@@ -33,7 +35,7 @@
   }
   function play() {
     if (tracks.length) app.play(tracks, 0, app.listTitle(list), list);
-    else if (list.kind === "album" && !list.artist.startsWith("@")) app.playAlbum(list.title, list.artist);
+    else if (list.kind === "album" && !list.artist.startsWith("@")) return app.playAlbum(list.title, list.artist);
   }
   function menu(e: MouseEvent) {
     e.preventDefault();
@@ -45,7 +47,7 @@
 <div class="card" onclick={open} oncontextmenu={menu} onkeydown={(e) => e.key === "Enter" && open()} role="button" tabindex="-1">
   <div class="art">
     <ListCover {list} size={176} />
-    <CardPlay onplay={play} />
+    <CardPlay {here} onplay={play} />
   </div>
   <div class="t trunc">{title}</div>
   {#if sub}<div class="a trunc">{sub}</div>{/if}

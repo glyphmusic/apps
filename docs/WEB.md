@@ -42,7 +42,9 @@ sample catalogue out of `dist-web/`.
 - **Accounts, E2E sync & profiles (`src/lib/api/web-account.ts`, `web-e2e.ts`):**
   users can sign in on `/web` (browser passkey/password flow or in-app handle +
   password), manage their account and devices, edit their public profile, and
-  sync their library and listening statistics end-to-end encrypted (`XChaCha20-Poly1305`
+  sync their library, settings (the same `setting` sections as
+  `glyph_core::settings_sync`, without updates, integrations, taste and the
+  background picture) and listening statistics end-to-end encrypted (`XChaCha20-Poly1305`
   + `X25519` + `Argon2id`) with desktop and phone apps.
 - **Listening statistics (`src/lib/api/web-stats.ts`):** when enabled in
   *Settings › Playback › Content*, listening time, plays, and skips are recorded

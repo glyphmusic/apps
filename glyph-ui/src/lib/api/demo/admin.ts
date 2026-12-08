@@ -51,34 +51,7 @@ let blocks = [
   { id: "blk_1", reason: "abuse_block", kind: "account", label: "@theo (IP)", handle: "theo", user_id: "u_3", scope: "api", created_at: Date.now() - 3 * 60_000, expires_at: Date.now() + 12 * 60_000, hits: 14, clearable: true },
   { id: "blk_2", reason: "rate_limited", kind: "ip", label: "IP 4a8f12c9", handle: null as string | null, user_id: null as string | null, scope: "media", created_at: Date.now() - 15_000, expires_at: Date.now() + 45_000, hits: 3, clearable: false },
 ];
-const jams = [
-  {
-    code: "K7M2QP",
-    host: "mira",
-    members: ["mira", "jonas_beats", "lena"],
-    member_count: 3,
-    host_online: true,
-    created_at: Date.now() - 47 * 60_000,
-    last_seen: Date.now() - 4_000,
-    expires_at: Date.now() + (12 * 60 - 47) * 60_000,
-    track: "Kavinsky · Nightcall",
-    playing: true,
-    queue_len: 5,
-  },
-  {
-    code: "R9X4TN",
-    host: "kaito",
-    members: ["kaito", "sam"],
-    member_count: 2,
-    host_online: true,
-    created_at: Date.now() - 134 * 60_000,
-    last_seen: Date.now() - 11_000,
-    expires_at: Date.now() + (12 * 60 - 134) * 60_000,
-    track: "Daft Punk · Something About Us",
-    playing: false,
-    queue_len: 0,
-  },
-];
+const jams = [{ created_at: Date.now() - 12 * 60_000 }, { created_at: Date.now() - 95 * 60_000 }];
 
 function account(handle: string) {
   const a = accounts.find((x) => x.handle === handle);
@@ -148,7 +121,7 @@ const call: DemoHandler = (_ctx, a) => {
   if (root === "cache/clear") return { cleared: true };
   if (root.startsWith("accounts/")) {
     const rest = root.slice(9);
-    const handle = rest.replace(/\/(profile\/reset|revoke|admin|badges)$/, "");
+    const handle = rest.replace(/\/(profile\/reset|revoke|admin|badges|companion)$/, "");
     const acc = accounts.find((x) => x.handle === handle);
     if (acc && rest.endsWith("/profile/reset")) {
       const b = (a.body as { avatar?: boolean; banner?: boolean } | null) ?? {};
@@ -158,6 +131,8 @@ const call: DemoHandler = (_ctx, a) => {
     } else if (acc && rest.endsWith("/badges")) {
       const want = ((a.body as { badges?: string[] } | null)?.badges ?? []);
       acc.badges = ["team", "plugin", "supporter"].filter((b) => want.includes(b));
+    } else if (acc && rest.endsWith("/companion")) {
+      (acc as { companion_blocked?: boolean }).companion_blocked = !!(a.body as { blocked?: boolean } | null)?.blocked;
     } else if (acc && rest.endsWith("/revoke")) {
       const dev = (a.body as { device?: string } | undefined)?.device;
       acc.devices = dev ? Math.max(0, acc.devices - 1) : 0;

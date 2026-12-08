@@ -69,6 +69,7 @@ fn device_offline() -> bool {
 }
 
 fn load_disk_cache(name: &str, lang: &str) -> Option<ArtistInfo> {
+    purge_saved_placeholders();
     let path = disk_cache_path(name, lang);
     let data = std::fs::read(&path).ok()?;
     let mut entry: DiskCacheEntry = serde_json::from_slice(&data).ok()?;
@@ -593,6 +594,9 @@ pub async fn fetch_image_with_quality(
         Some(img) => img,
         None => return Err(last_err.unwrap_or_else(|| anyhow::anyhow!("artist image unavailable"))),
     };
+    if is_blank_placeholder(&img) {
+        anyhow::bail!("artist image is a blank placeholder");
+    }
     let dest = path.clone();
     tokio::task::spawn_blocking(move || -> Result<()> {
         let img = if img.width().max(img.height()) > max_px {
@@ -606,6 +610,93 @@ pub async fn fetch_image_with_quality(
     })
     .await??;
     Ok(path)
+}
+
+/// True for a "no picture" template instead of a real artist picture:
+/// Deezer's grey person outline, YouTube's one-letter avatar (one flat colour
+/// with a single white letter) or a picture of one flat colour.
+pub fn is_blank_placeholder(img: &image::DynamicImage) -> bool {
+    let small = img.resize_exact(32, 32, image::imageops::FilterType::Triangle).to_rgb8();
+    is_deezer_blank(&small) || is_letter_or_flat(&small)
+}
+
+/// YouTube's default avatar: the corners and most of the picture share one
+/// colour, and everything else is that colour blended towards white (the letter).
+fn is_letter_or_flat(small: &image::RgbImage) -> bool {
+    let bg = small.get_pixel(0, 0).0;
+    let near = |p: [u8; 3], q: [u8; 3], d: u8| p.iter().zip(q).all(|(a, b)| a.abs_diff(b) <= d);
+    let corners = [(31, 0), (0, 31), (31, 31)];
+    if !corners.iter().all(|&(x, y)| near(small.get_pixel(x, y).0, bg, 12)) {
+        return false;
+    }
+    let total = small.pixels().len();
+    let flat = small.pixels().filter(|p| near(p.0, bg, 14)).count();
+    if flat * 100 >= total * 98 {
+        return true;
+    }
+    // The letter avatars sit on a coloured background; white logos on black
+    // or grey are real pictures.
+    let bg_colour = bg.iter().max().unwrap_or(&0) - bg.iter().min().unwrap_or(&0);
+    let bg_light = bg.iter().map(|c| u16::from(*c)).sum::<u16>() / 3;
+    if bg_colour < 22 || bg_light < 45 || flat * 100 < total * 75 {
+        return false;
+    }
+    // Every other pixel must lie between the background and white.
+    small.pixels().filter(|p| !near(p.0, bg, 14)).all(|p| {
+        let mut ts = Vec::with_capacity(3);
+        for k in 0..3 {
+            let room = 255 - i16::from(bg[k]);
+            let step = i16::from(p.0[k]) - i16::from(bg[k]);
+            if room < 24 {
+                if step.abs() > 20 {
+                    return false;
+                }
+            } else {
+                ts.push(f32::from(step) / f32::from(room));
+            }
+        }
+        let (lo, hi) = ts.iter().fold((f32::MAX, f32::MIN), |(l, h), t| (l.min(*t), h.max(*t)));
+        ts.is_empty() || (lo > -0.12 && hi < 1.12 && hi - lo < 0.18)
+    })
+}
+
+/// Deezer's empty artist picture: a grey person outline on a pale grey-lilac
+/// background, with no real colour anywhere.
+fn is_deezer_blank(small: &image::RgbImage) -> bool {
+    let near_bg = |p: &image::Rgb<u8>| {
+        let [r, g, b] = p.0;
+        r.abs_diff(234) <= 10 && g.abs_diff(231) <= 10 && b.abs_diff(238) <= 10
+    };
+    let corners = [(0, 0), (31, 0), (0, 31), (31, 31)];
+    if !corners.iter().all(|&(x, y)| near_bg(small.get_pixel(x, y))) {
+        return false;
+    }
+    small.pixels().all(|p| {
+        let [r, g, b] = p.0;
+        let grey = r.max(g).max(b) - r.min(g).min(b) <= 16;
+        let light = (180..=245).contains(&((u16::from(r) + u16::from(g) + u16::from(b)) / 3));
+        grey && light
+    })
+}
+
+/// Deletes artist pictures saved before the placeholder check existed, once
+/// per app run, in the background.
+fn purge_saved_placeholders() {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| {
+        std::thread::spawn(|| {
+            let Ok(dir) = std::fs::read_dir(paths::cache_dir().join("artists")) else { return };
+            for entry in dir.flatten() {
+                let path = entry.path();
+                if path.extension().is_none_or(|e| e != "webp") {
+                    continue;
+                }
+                if image::open(&path).is_ok_and(|img| is_blank_placeholder(&img)) {
+                    let _ = std::fs::remove_file(&path);
+                }
+            }
+        });
+    });
 }
 
 /// Downloads an artist image URL (via the server upstream proxy when available)
@@ -768,6 +859,44 @@ mod tests {
         assert!(names_match("Muse", "Muse (band)"));
         assert!(names_match("The Chemical Brothers", "The Chemical Brothers"));
         assert!(!names_match("Muse", "Museum of Modern Art"));
+    }
+
+    #[test]
+    fn spots_deezer_blank_placeholder() {
+        let mut blank = image::RgbImage::from_pixel(200, 200, image::Rgb([234, 231, 238]));
+        for x in 70..130 {
+            for y in 50..60 {
+                blank.put_pixel(x, y, image::Rgb([196, 194, 199]));
+            }
+        }
+        assert!(is_blank_placeholder(&image::DynamicImage::ImageRgb8(blank.clone())));
+        let mut photo = blank;
+        for x in 60..140 {
+            for y in 80..160 {
+                photo.put_pixel(x, y, image::Rgb([180, 60, 40]));
+            }
+        }
+        assert!(!is_blank_placeholder(&image::DynamicImage::ImageRgb8(photo)));
+        let mut logo = image::RgbImage::from_pixel(50, 50, image::Rgb([24, 24, 24]));
+        for x in 10..40 {
+            for y in 20..30 {
+                logo.put_pixel(x, y, image::Rgb([255, 255, 255]));
+            }
+        }
+        assert!(!is_blank_placeholder(&image::DynamicImage::ImageRgb8(logo)));
+    }
+
+    #[test]
+    fn spots_youtube_letter_avatar_and_flat_colour() {
+        let mut letter = image::RgbImage::from_pixel(88, 88, image::Rgb([92, 107, 192]));
+        for x in 38..50 {
+            for y in 24..64 {
+                letter.put_pixel(x, y, image::Rgb([255, 255, 255]));
+            }
+        }
+        assert!(is_blank_placeholder(&image::DynamicImage::ImageRgb8(letter)));
+        let flat = image::RgbImage::from_pixel(64, 64, image::Rgb([176, 104, 64]));
+        assert!(is_blank_placeholder(&image::DynamicImage::ImageRgb8(flat)));
     }
 
     #[test]

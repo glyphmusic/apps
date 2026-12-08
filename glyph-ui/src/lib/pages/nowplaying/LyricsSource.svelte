@@ -34,7 +34,7 @@
     ></div>
   {/if}
   <div class="optw" class:open class:inline>
-    <div class="grp" use:smoothSize={{ axis: "x" }}>
+    <div class="grp" use:smoothSize={{ axis: "x", duration: inline ? 0 : 260 }}>
       <button
         class="ob"
         class:open
@@ -58,7 +58,7 @@
         </div>
       {/if}
     </div>
-    {#if open}<div class="pop" class:center={inline} use:smoothSize={{ axis: "both" }} in:drop={{ duration: 180 }} out:drop={{ duration: 130 }}><LyricsOptions {l} onclose={() => (open = false)} /></div>{/if}
+    {#if open}<div class="pop" class:center={inline} use:smoothSize={{ axis: "y" }} in:drop={{ duration: 180 }} out:drop={{ duration: 130 }}><LyricsOptions {l} onclose={() => (open = false)} /></div>{/if}
   </div>
 {/if}
 
@@ -85,6 +85,6 @@
   .tb { width: 24px; height: 24px; border-radius: 6px; display: grid; place-items: center; color: rgba(255, 255, 255, .65); transition: background-color .12s, color .12s; }
   .tb:hover { background: rgba(255, 255, 255, .10); color: #fff; }
   .of { font-size: calc(11px * var(--k)); color: rgba(255, 255, 255, .72); min-width: 38px; text-align: center; }
-  .pop { position: absolute; z-index: 31; top: 40px; right: 0; }
-  .pop.center { top: 36px; left: 50%; right: auto; transform: translateX(-50%); }
+  .pop { position: absolute; z-index: 31; top: 40px; right: 0; white-space: normal; }
+  .pop.center { top: 36px; left: 50%; right: auto; translate: -50% 0; }
 </style>

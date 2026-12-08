@@ -32,6 +32,8 @@
   import { press, tip } from "../ui.svelte";
   import { rating } from "../api/types";
   import PluginSlot from "../components/PluginSlot.svelte";
+  import Flyout from "../overlays/menu/Flyout.svelte";
+  import SleepBody from "../overlays/menu/SleepBody.svelte";
 
   let vw = $state(1200), vh = $state(800);
   let moreOpen = $state(false);
@@ -52,6 +54,16 @@
 
   function menu(m: ControlMenu) {
     return (e: MouseEvent) => { e.preventDefault(); e.stopPropagation(); app.closeMenus(); app.controlMenu = { menu: m, x: e.clientX, y: e.clientY }; };
+  }
+  // Sleep timer in the "…" menu: a flyout beside the row that opens on hover
+  // (or a click), right of the menu or left when it would not fit.
+  let sleepSub = $state(false);
+  let sleepFlip = $state(false);
+  $effect(() => { if (!moreOpen) sleepSub = false; });
+  function openSleepSub(e: Event) {
+    const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    sleepFlip = r.right + 12 + 228 + 8 > innerWidth;
+    sleepSub = true;
   }
   function trackMenu(e: MouseEvent) {
     if (!cur) return;
@@ -168,15 +180,20 @@
                 </button>
                 {#if moreOpen}
                   <div class="more-menu ink-light" role="menu" tabindex="-1" in:fly={{ y: 6, duration: 140, easing: cubicOut }} out:fly={{ y: 6, duration: 110, easing: cubicOut }} onclick={(e) => e.stopPropagation()} onkeydown={(e) => e.stopPropagation()}>
-                    <button type="button" class="mi" class:on={app.sleep != null} role="menuitem" onclick={(e) => { moreOpen = false; menu("sleep")(e); }}>
-                      <Icon name="timer" size={15} color={app.sleep != null ? "var(--accent)" : undefined} />
-                      <span>{t("tip.timer")}</span>
-                    </button>
-                    <button type="button" class="mi" role="menuitem" onclick={() => { moreOpen = false; app.zen = false; app.lyricsOnly = false; app.videoMode = true; }}>
+                    <div class="mi-sub">
+                      <button type="button" class="mi" class:on={app.sleep != null} class:open={sleepSub} role="menuitem" aria-haspopup="menu" aria-expanded={sleepSub}
+                        onpointerenter={openSleepSub} onclick={(e) => { if (sleepSub) sleepSub = false; else openSleepSub(e); }}>
+                        <Icon name="timer" size={15} color={app.sleep != null ? "var(--accent)" : undefined} />
+                        <span>{t("tip.timer")}</span>
+                        <span class="chev"><Icon name="chevron-right" size={14} color="rgba(255,255,255,.4)" /></span>
+                      </button>
+                      {#if sleepSub}<Flyout flip={sleepFlip} top={-5}><SleepBody onpick={() => (moreOpen = false)} /></Flyout>{/if}
+                    </div>
+                    <button type="button" class="mi" role="menuitem" onpointerenter={() => (sleepSub = false)} onclick={() => { moreOpen = false; app.zen = false; app.lyricsOnly = false; app.videoMode = true; }}>
                       <Icon name="tv" size={15} />
                       <span>{t("np.mode.video")}</span>
                     </button>
-                    <button type="button" class="mi" role="menuitem" onclick={() => { moreOpen = false; app.openWrongSong(cur); }}>
+                    <button type="button" class="mi" role="menuitem" onpointerenter={() => (sleepSub = false)} onclick={() => { moreOpen = false; app.openWrongSong(cur); }}>
                       <Icon name="arrow-right-left" size={15} />
                       <span>{t("tip.wrong_song")}</span>
                     </button>
@@ -270,6 +287,9 @@
   }
   .mi:hover { background: rgba(255, 255, 255, .08); color: #fff; }
   .mi.on { color: var(--accent); }
+  .mi.open { background: rgba(255, 255, 255, .08); }
+  .mi-sub { position: relative; }
+  .chev { margin-left: auto; display: grid; place-items: center; }
   .mk { margin-left: auto; font-size: calc(11px * var(--k)); color: rgba(255, 255, 255, .45); }
   .zen { position: relative; width: 100%; height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 20px; }
   /* phones: the cover column stacks over the lyrics */

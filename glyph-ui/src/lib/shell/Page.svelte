@@ -5,7 +5,7 @@
   import { fade } from "svelte/transition";
   import { isRevisit } from "../revisit";
   import { app } from "../state.svelte";
-  import { playlistScroll, restoreScrollPosition } from "../state/list-nav.svelte";
+  import { restoreScrollPosition } from "../state/list-nav.svelte";
   import { listId } from "../api/types";
   import { t } from "../i18n.svelte";
   import { fadeEdges, pageChrome } from "../ui.svelte";
@@ -70,13 +70,7 @@
       {#key key}<div class="pg" class:revisit={isRevisit(key)} in:fade={{ duration: app.compact ? 0 : 200 }}><svelte:boundary onerror={report}><Current />{#snippet failed(e, reset)}{@render broken(e, reset)}{/snippet}</svelte:boundary></div>{/key}
     </div>
     {#if !app.compact}
-      <OverlayScrollbar
-        el={scroller}
-        framed={app.view === "list" || app.view === "section"}
-        marker={app.view === "list" || app.view === "section" ? playlistScroll.marker : null}
-        markerLabel={t("list.scroll_to_playing")}
-        onmarkerclick={() => playlistScroll.jump?.()}
-      />
+      <OverlayScrollbar el={scroller} />
     {/if}
   </div>
 {/if}

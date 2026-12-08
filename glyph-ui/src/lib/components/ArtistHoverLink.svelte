@@ -25,7 +25,7 @@
   import { app } from "../state.svelte";
   import { fx } from "../ui.svelte";
   import { t, tf } from "../i18n.svelte";
-  import { primaryArtist, type Track } from "../api/types";
+  import { primaryArtist, type ArtistInfo, type Track } from "../api/types";
 
   let {
     name,
@@ -63,7 +63,7 @@
   let left = $state(0);
   let top = $state(0);
   let above = $state(false);
-  let bannerFailed = $state(false);
+  let failedBanners = $state<string[]>([]);
   let preloading = $state(false);
   let preloadDone = $state(false);
   let openTimer: ReturnType<typeof setTimeout> | undefined;
@@ -72,14 +72,18 @@
   const targetName = $derived(primaryArtist(name).trim() || name.trim());
   const key = $derived(targetName.toLowerCase());
   const page = $derived(app.artists[key]);
-  const info = $derived(page?.info ?? null);
+  // The last info this card showed stays, even if the cache drops or
+  // replaces the page meanwhile (no banner or text vanishing mid-view).
+  let keptInfo = $state<ArtistInfo | null>(null);
+  const info = $derived(page?.info ?? keptInfo);
   const verified = $derived(Boolean(info?.verified ?? isVerified(targetName)));
   const infoLoading = $derived(isArtistInfoLoading(page, preloading, preloadDone));
   const fans = $derived(info?.fans && info.fans > 0 ? info.fans : null);
   const totalSongs = $derived(info?.total_songs ?? (page?.tracks?.length || null));
   const tags = $derived((info?.tags ?? []).filter((g) => g.trim().length > 0).slice(0, 3));
   const bio = $derived(info?.bio?.trim() || null);
-  const banner = $derived(!bannerFailed ? (info?.banner_medium || info?.banner_low || info?.banner || null) : null);
+  // One broken link falls back to the next one instead of dropping the banner.
+  const banner = $derived([info?.banner_medium, info?.banner_low, info?.banner].find((u) => u && !failedBanners.includes(u)) ?? null);
 
   const metaLine = $derived.by(() => {
     const parts: string[] = [t("artist.badge")];
@@ -90,10 +94,38 @@
 
   $effect(() => {
     void key;
-    bannerFailed = false;
+    failedBanners = [];
     preloading = false;
     preloadDone = false;
+    keptInfo = null;
   });
+
+  $effect(() => {
+    const i = page?.info;
+    if (i) keptInfo = i;
+  });
+
+  // While the card is open its artist stays in the cache.
+  $effect(() => {
+    if (!open) return;
+    const k = key;
+    app.holdArtist(k);
+    return () => app.releaseArtist(k);
+  });
+
+  function preload() {
+    // Load again whenever the text or pictures are missing (the cache may
+    // have dropped the artist since the last hover); the app joins requests.
+    if (preloading || (preloadDone && info && !page?.info_loading)) return;
+    const k = key;
+    preloading = true;
+    void app.preloadArtist(targetName).finally(() => {
+      if (key === k) {
+        preloading = false;
+        preloadDone = true;
+      }
+    });
+  }
 
   function clearTimers() {
     clearTimeout(openTimer);
@@ -128,16 +160,7 @@
     if (open) return;
     clearTimeout(openTimer);
     openTimer = setTimeout(async () => {
-      if (!preloading && !preloadDone) {
-        const k = key;
-        preloading = true;
-        void app.preloadArtist(targetName).finally(() => {
-          if (key === k) {
-            preloading = false;
-            preloadDone = true;
-          }
-        });
-      }
+      preload();
       claimHoverCard(closeNow);
       open = true;
       place();
@@ -256,7 +279,7 @@
   >
     {#if banner}
       <div class="banner" aria-hidden="true">
-        <img src={banner} alt="" decoding="async" onerror={() => (bannerFailed = true)} />
+        <img src={banner} alt="" decoding="async" onerror={() => banner && failedBanners.push(banner)} />
         <div class="banner-fade"></div>
       </div>
     {/if}

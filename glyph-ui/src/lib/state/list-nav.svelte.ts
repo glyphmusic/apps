@@ -53,21 +53,6 @@ export function virtualRowTop(listEl: HTMLElement | undefined, index: number, pi
 }
 
 /**
- * Computes the proportional `0..1` position of a virtualized row inside `#main-scroll`
- * for the scrollbar marker, or `null` when the container isn't scrollable.
- */
-export function virtualRowMarkerRatio(listEl: HTMLElement | undefined, index: number, pitch = 56): number | null {
-  const sc = typeof document !== "undefined" ? document.getElementById("main-scroll") : null;
-  if (!sc || !listEl || index < 0) return null;
-  const sh = sc.scrollHeight;
-  const ch = sc.clientHeight;
-  if (sh <= ch + 1 || sh <= 0) return null;
-  const rowTop = virtualRowTop(listEl, index, pitch);
-  if (rowTop == null) return null;
-  return Math.min(1, Math.max(0, (rowTop + pitch / 2) / sh));
-}
-
-/**
  * Scrolls `#main-scroll` so a virtualized row at `index * pitch` inside `listEl`
  * stays comfortably inside the viewport (respecting sticky header headroom).
  */
@@ -153,13 +138,11 @@ export function scrollDomRowToCenter(
 
 /**
  * Shared state linking the currently open playlist/list view with the page
- * scrollframe (playing-song marker), mobile top bar, and list context menu.
+ * mobile top bar, and list context menu.
  */
 export const playlistScroll = $state<{
   /** True when the currently open list contains the playing song. */
   hasPlaying: boolean;
-  /** Proportional `0..1` position of the playing row in `#main-scroll`. */
-  marker: number | null;
   /** Jumps smoothly to the playing song in the open list. */
   jump: (() => void) | null;
   /** Active highlight flash target track key after jumping. */
@@ -168,7 +151,6 @@ export const playlistScroll = $state<{
   flashSeq: number;
 }>({
   hasPlaying: false,
-  marker: null,
   jump: null,
   flashKey: null,
   flashSeq: 0,
@@ -194,7 +176,6 @@ export function triggerPlayingFlash(trackKey: string | null, durationMs = 1200) 
 
 export function clearPlaylistScroll() {
   playlistScroll.hasPlaying = false;
-  playlistScroll.marker = null;
   playlistScroll.jump = null;
 }
 

@@ -57,6 +57,30 @@ pub struct Outage {
 /// its end so a device that stays offline is announced once).
 static STATE: Mutex<(Option<Outage>, u64, Option<Outage>)> = Mutex::new((None, 0, None));
 
+/// Parts status.glyph.my reports down right now: (server, companion). The app
+/// sets this from the status page, so the switch to local happens before a
+/// call fails, and ends as soon as the page reports the part up again.
+static REPORTED: Mutex<(bool, bool)> = Mutex::new((false, false));
+
+/// Called by the app with what the status page reports.
+pub fn set_reported(server_down: bool, companion_down: bool) {
+    let mut r = REPORTED.lock().unwrap_or_else(|e| e.into_inner());
+    if *r != (server_down, companion_down) {
+        tracing::info!(server_down, companion_down, "status page report");
+    }
+    *r = (server_down, companion_down);
+}
+
+/// The status page reports the official server down.
+pub fn server_reported_down() -> bool {
+    REPORTED.lock().unwrap_or_else(|e| e.into_inner()).0
+}
+
+/// The status page reports the Companion (YouTube through the server) down.
+pub fn companion_reported_down() -> bool {
+    REPORTED.lock().unwrap_or_else(|e| e.into_inner()).1
+}
+
 pub fn is_official(base: &str) -> bool {
     base.trim_end_matches('/').eq_ignore_ascii_case(config::DEFAULT_SERVER_URL)
 }
@@ -71,9 +95,9 @@ pub fn current() -> Option<Outage> {
 }
 
 /// The official server is out and calls go local (not when only the
-/// internet is gone).
+/// internet is gone), or the status page reports the server down.
 pub fn switched() -> bool {
-    current().is_some_and(|o| o.kind != Kind::NoInternet)
+    server_reported_down() || current().is_some_and(|o| o.kind != Kind::NoInternet)
 }
 
 /// The official server answered again: back to normal.
@@ -185,6 +209,14 @@ mod tests {
     async fn only_the_official_server_switches() {
         assert_eq!(note("https://mine.example", &server_error(503, "503", "")).await, None);
         assert!(is_official("https://API.glyph.my/"));
+    }
+
+    #[test]
+    fn status_page_report_switches_and_ends() {
+        set_reported(true, true);
+        assert!(switched() && companion_reported_down());
+        set_reported(false, false);
+        assert!(!server_reported_down() && !companion_reported_down());
     }
 
     #[test]

@@ -100,7 +100,7 @@
   const unavailable = $derived(!saved && isUnavailable(tr));
   const blocked = $derived(!app.allowed(tr) || unreachable);
   const dimmed = $derived(blocked || unavailable);
-  const dl = $derived(key in app.downloading ? "busy" : app.isDownloaded(tr) ? "done" : "none");
+  const dl = $derived(app.isDownloaded(tr) ? "done" : key in app.downloading ? "busy" : "none");
   // ui/lists/rows.rs download_tip_one: the phase and, while bytes flow, how far it is.
   const dlTip = $derived.by(() => {
     if (dl === "done") return t("tip.dl_song_done");

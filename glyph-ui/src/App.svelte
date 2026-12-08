@@ -5,7 +5,7 @@
   // over the page (the UI behind fades out). Menus, dialogs, toasts and
   // tooltips float on top.
   import { onMount, tick } from "svelte";
-  import { fly, slide } from "svelte/transition";
+  import { slide } from "svelte/transition";
   import { cubicOut } from "svelte/easing";
   import { app } from "./lib/state.svelte";
   import Logo from "./lib/brand/Logo.svelte";
@@ -351,6 +351,20 @@
     suspendBackground(260);
   });
 
+  // A side column opens and closes by growing its width, together with the
+  // gap to the page, so the page moves along instead of jumping.
+  function collapse(node: HTMLElement, { before = false }: { before?: boolean } = {}) {
+    const w = node.offsetWidth;
+    const gap = parseFloat(getComputedStyle(node.parentElement!).columnGap) || 0;
+    // The margin goes on the edge that faces the page.
+    const edge = before !== flip ? "left" : "right";
+    return {
+      duration: 240,
+      easing: cubicOut,
+      css: (t: number, u: number) => `width:${t * w}px;min-width:0;margin-${edge}:${-u * gap}px;opacity:${t};overflow:hidden`,
+    };
+  }
+
   function startResize(e: PointerEvent, side: "left" | "right") {
     if (e.button !== 0) return;
     e.preventDefault();
@@ -429,7 +443,7 @@
       <div class="body" class:with-bar={showBar} class:flip>
         {#if !zen && !fullNp && !lyricsOnlyNp}
           <!-- Slides and fades out / in (lyrics only, full Now Playing) instead of popping. -->
-          <div class="side" transition:slide={{ axis: "x", duration: 260, easing: cubicOut }}>
+          <div class="side" transition:collapse>
           <Sidebar width={leftW} />
           <div class="sash left" class:on={resizing === "left"} role="separator" aria-orientation="vertical" aria-label="Resize left sidebar"
             onpointerdown={(e) => startResize(e, "left")} ondblclick={() => app.setLeftSidebarW(app.leftSidebarW > 64 ? 64 : 210, true)}></div>
@@ -439,9 +453,11 @@
           <Page />
         </main>
         {#if rightOpen}
+          <div class="rside" transition:collapse={{ before: true }}>
           <div class="sash" class:on={resizing === "right"} role="separator" aria-orientation="vertical" aria-label="Resize right sidebar"
             onpointerdown={(e) => startResize(e, "right")} ondblclick={() => app.setRightSidebarW(320, true)}></div>
-          <aside class="right" style:width="{rightW}px" data-part="side-panel" transition:fly={{ x: flip ? -24 : 24, duration: 160, opacity: 0, easing: cubicOut }}><RightPanel /></aside>
+          <aside class="right" style:width="{rightW}px" data-part="side-panel"><RightPanel /></aside>
+          </div>
         {/if}
       </div>
       {#if showBar}
@@ -481,8 +497,10 @@
   .mini-err { margin: 0; padding: 10px 12px; border-radius: 12px; background: #141414; color: var(--text); font-size: calc(11px * var(--k)); }
   .body { flex: 1; min-height: 0; display: flex; gap: var(--gap); padding: 0 var(--gap); }
   .body.with-bar { margin-bottom: calc(-1 * var(--gap)); }
-  .side { flex: none; display: flex; gap: var(--gap); min-height: 0; }
-  .body.flip .side { flex-direction: row-reverse; }
+  .side, .rside { flex: none; display: flex; gap: var(--gap); min-height: 0; }
+  /* The sidebar keeps its inner edge while the column grows, so it slides in. */
+  .side { justify-content: flex-end; }
+  .body.flip .side, .body.flip .rside { flex-direction: row-reverse; }
   .side > :global(nav) { padding-bottom: calc(12px + var(--gap)); }
   .main { position: relative; flex: 1; min-width: 0; height: 100%; }
   .right { flex: none; width: 320px; height: 100%; padding: var(--gap) 0 var(--gap); overflow: hidden; }

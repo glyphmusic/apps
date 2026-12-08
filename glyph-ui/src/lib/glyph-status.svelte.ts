@@ -1,3 +1,4 @@
+import { serviceDomain, svc } from "./service";
 // Is Glyph working? The status of https://status.glyph.my (its own Worker, up
 // when the server or GitHub are down; repo glyphmusic/status). The titlebar
 // and the phone header show a small mark next to the profile picture while a
@@ -10,9 +11,11 @@
 // client itself notices a server/network problem, checkStatusSoon() checks
 // right away (throttled so it never hammers the Worker).
 
-export const STATUS_PAGE_URL = "https://status.glyph.my";
-const API_URL = "https://status.glyph.my/api/status";
-const LIVE_URL = "wss://status.glyph.my/api/live";
+// The status Worker runs on status.<service domain>.
+const statusHost = () => `status.${serviceDomain()}`;
+export const statusPageUrl = () => svc("/status");
+const apiUrl = () => `https://${statusHost()}/api/status`;
+const liveUrl = () => `wss://${statusHost()}/api/live`;
 const EVERY_MS = 5 * 60 * 1000;
 /** The open Settings > Status page asks this often (the checks run every 5 min). */
 export const PAGE_EVERY_MS = 5 * 60 * 1000;
@@ -79,7 +82,7 @@ export function refreshStatus(): Promise<void> {
   inflight ??= (async () => {
     gstatus.loading = true;
     try {
-      const r = await fetch(API_URL, { cache: "no-store" });
+      const r = await fetch(apiUrl(), { cache: "no-store" });
       if (!r.ok) throw new Error(String(r.status));
       applyStatus((await r.json()) as GlyphStatus);
     } catch {
@@ -101,7 +104,7 @@ function connectLive() {
   wsRetryTimer = undefined;
   let socket: WebSocket;
   try {
-    socket = new WebSocket(LIVE_URL);
+    socket = new WebSocket(liveUrl());
   } catch {
     return;
   }

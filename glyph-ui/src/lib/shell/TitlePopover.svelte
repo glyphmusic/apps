@@ -7,9 +7,9 @@
   import { drop, smoothSize } from "../motion";
   import Icon from "../components/Icon.svelte";
   import { app } from "../state.svelte";
-  import { t } from "../i18n.svelte";
+  import { t, tf } from "../i18n.svelte";
   import { gstatus } from "../glyph-status.svelte";
-  import { PLAY_PARTS, partLocal, playMode, setPartLocal, setPlayMode } from "../play-mode.svelte";
+  import { PLAY_PARTS, partLocal, playMode, playModeNow, reportedDown, setPartLocal, setPlayMode, tempLocalParts } from "../play-mode.svelte";
   import { adv } from "../settings/advanced.svelte";
 
   let { kind, anchor, onclose }: { kind: "mode" | "status"; anchor: HTMLElement; onclose: () => void } = $props();
@@ -45,7 +45,17 @@
   const mode = $derived(playMode());
   const data = $derived(gstatus.data);
   const svcName = (s: { id: string; name: string }) => (t(`gstatus.svc.${s.id}`) !== `gstatus.svc.${s.id}` ? t(`gstatus.svc.${s.id}`) : s.name);
-  const title = $derived(kind === "mode" ? t(mode === "device" ? "mode.local.title" : "mode.mixed.title") : data ? t(`gstatus.overall.${data.overall}`) : "");
+  // Parts that run here only while the status page reports the server or
+  // the Companion down (play-mode.svelte.ts): said above the normal choice.
+  const temp = $derived(tempLocalParts());
+  const tempBody = $derived.by(() => {
+    if (!temp.length) return "";
+    if (reportedDown().server) return tf("mode.temp.server", { parts: temp.map((p) => t(`mode.part.${p}`)).join(", ") });
+    return t("mode.temp.companion");
+  });
+  const title = $derived(kind === "mode"
+    ? t(`mode.${temp.length ? "temp." : ""}${(temp.length ? playModeNow() : mode) === "device" ? "local" : "mixed"}.title`)
+    : data ? t(`gstatus.overall.${data.overall}`) : "");
 </script>
 
 <div
@@ -69,7 +79,14 @@
     <button type="button" class="x" aria-label={t("common.cancel")} onclick={onclose}><Icon name="x" size={14} /></button>
   </div>
   {#if kind === "mode"}
-    <p class="body">{t(mode === "device" ? "mode.local.body" : "mode.mixed.body")}</p>
+    {#if temp.length}
+      <p class="body temp"><Icon name="hourglass" size={14} />{tempBody}</p>
+    {/if}
+    {#if temp.length && mode === "server"}
+      <!-- Saved choice is the server: nothing else to explain. -->
+    {:else}
+      <p class="body">{t(mode === "device" ? "mode.local.body" : "mode.mixed.body")}</p>
+    {/if}
     {#if adv.on}
       <!-- Advanced settings: each part on its own. -->
       <div class="parts">
@@ -126,6 +143,8 @@
   .x { width: 24px; height: 24px; border-radius: 6px; display: grid; place-items: center; color: rgba(255, 255, 255, .45); transition: background-color .12s, color .12s; flex: none; }
   .x:hover { background: rgba(255, 255, 255, .08); color: #fff; }
   .body { margin: 0; font-size: calc(12.5px * var(--k)); line-height: 1.48; color: rgba(255, 255, 255, .64); overflow-wrap: anywhere; }
+  .body.temp { display: flex; gap: 8px; align-items: flex-start; color: rgba(255, 255, 255, .82); }
+  .body.temp :global(.ic) { flex: none; margin-top: 2px; color: var(--local); }
   .opts { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 4px; }
   .opt { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 11px 6px; border-radius: 10px; background: rgba(255, 255, 255, .04); font-size: calc(12px * var(--k)); color: rgba(255, 255, 255, .7); white-space: nowrap; min-width: 0; transition: background-color .12s, color .12s; }
   .opt:hover { background: rgba(255, 255, 255, .09); color: #fff; }

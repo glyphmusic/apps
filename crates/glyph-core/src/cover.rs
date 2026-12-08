@@ -115,8 +115,9 @@ pub struct CoverResult {
     pub cover_url: Option<String>,
 }
 
-/// Pacing between `/v1/upstream` cover downloads (covered by the generous media bucket).
-const SERVER_REQ_GAP: Duration = Duration::from_millis(180);
+/// Pacing between `/v1/upstream` cover downloads (~660/min, well inside the
+/// media bucket of 1200/min per IP).
+const SERVER_REQ_GAP: Duration = Duration::from_millis(90);
 /// Base pacing between `POST /v1/cover` metadata lookups (covered by the strict API
 /// bucket: <= 133 req/min base, adaptively slows to ~50 req/min on 429).
 const SERVER_META_REQ_GAP_BASE_MS: u64 = 450;
@@ -153,6 +154,9 @@ pub struct CoverCache {
     /// Medium covers (grids) get their own pool, so they never hold up the big
     /// now-playing cover.
     fetch_med_sem: tokio::sync::Semaphore,
+    /// Album look-ups for list rows (`resolve_meta`) have their own pool, so
+    /// they never hold up a cover download.
+    meta_sem: tokio::sync::Semaphore,
     /// One medium/high download per song at a time: the high download also
     /// writes the medium file, so the medium ask waits and reads it instead of
     /// downloading the same picture again.
@@ -184,6 +188,7 @@ impl CoverCache {
             fetch_sem: tokio::sync::Semaphore::new(3),
             fetch_low_sem: tokio::sync::Semaphore::new(6),
             fetch_med_sem: tokio::sync::Semaphore::new(3),
+            meta_sem: tokio::sync::Semaphore::new(2),
             fetch_locks: Mutex::new(HashMap::new()),
             server_img_unsupported: AtomicBool::new(false),
             last_server_req: tokio::sync::Mutex::new(None),
@@ -642,6 +647,24 @@ impl CoverCache {
         if self.is_recent_miss(&key) {
             return Ok(None);
         }
+        // The song already knows its (non-YouTube) cover: one plain download
+        // (~0.15 s) is much faster than the server's lookup (~1.5 s when cold).
+        if let (Some(u), Some(server)) = (track.cover_url.as_deref().filter(|u| !is_youtube_cover(u)), &self.server) {
+            if !self.server_cooling_down() {
+                let scaled = match quality {
+                    CoverQuality::Low => small_cover_url(u),
+                    CoverQuality::Medium => medium_cover_url(u),
+                    CoverQuality::High => high_cover_url(u),
+                };
+                self.pace_server().await;
+                match self.download_and_store(&server.upstream_url(&scaled), &path, quality, low_sidecar.as_deref(), med_sidecar.as_deref()).await {
+                    Ok(()) => return Ok(Some(self.found(track, path, None, None))),
+                    Err(e) => {
+                        self.note_server_error(&e);
+                    }
+                }
+            }
+        }
         // One request: the server made this size from the big picture and keeps it.
         if let Some(found) = self.from_server_picture(track, &path, quality).await {
             return Ok(Some(found));
@@ -702,7 +725,7 @@ impl CoverCache {
         if self.server.is_some() && self.server_cooling_down() {
             return Ok(None);
         }
-        let _permit = self.fetch_sem.acquire().await?;
+        let _permit = self.meta_sem.acquire().await?;
         let mut transient = false;
         let mut found_album: Option<String> = None;
         let mut found_cover: Option<String> = None;

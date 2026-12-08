@@ -15,6 +15,10 @@
     const kind = t(`album.kind.${release.kind}`);
     return release.date ? `${kind} · ${release.date}` : kind;
   });
+  const here = $derived.by(() => {
+    const cur = app.player.current;
+    return !!cur && primaryArtist(cur.artist) === primaryArtist(release.artist) && (cur.album === release.title || app.queue.context === release.title);
+  });
   const open = () => app.openAlbum(release.title, release.artist, [], seed, { kind: release.kind, tracks: release.tracks });
   function menu(e: MouseEvent) {
     e.preventDefault(); e.stopPropagation();
@@ -26,7 +30,7 @@
 <div class="card" onclick={open} oncontextmenu={menu} onkeydown={(e) => e.key === "Enter" && open()} role="button" tabindex="-1">
   <div class="art">
     <Cover track={seed} size={176} radius={8} />
-    <CardPlay onplay={() => app.playAlbum(release.title, release.artist)} />
+    <CardPlay {here} onplay={() => app.playAlbum(release.title, release.artist)} />
   </div>
   <div class="t trunc">{release.title}</div>
   <div class="a">

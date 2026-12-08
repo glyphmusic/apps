@@ -7,6 +7,7 @@
   // and the found versions (mono score, Plain text / Synced, check, 3-line
   // preview) to pick the right one.
   import { onDestroy } from "svelte";
+  import { fade } from "svelte/transition";
   import Icon from "../../components/Icon.svelte";
   import Button from "../../components/Button.svelte";
   import { fadeEdges } from "../../ui.svelte";
@@ -58,10 +59,10 @@
     <div class="row">
       <span class="lb">{t("lyrics.timing")}</span>
       <span class="val">
+        {#if off !== 0}<span transition:fade={{ duration: 140 }}><Button kind="text" onclick={() => setOffset(0)}>{t("lyrics.timing.reset")}</Button></span>{/if}
         <button class="tb" onclick={() => shiftOffset(-100)}><Icon name="minus" size={13} /></button>
         <span class="mono s12 off">{off >= 0 ? "+" : "-"}{(Math.abs(off) / 1000).toFixed(1)}s</span>
         <button class="tb" onclick={() => shiftOffset(100)}><Icon name="plus" size={13} /></button>
-        {#if off !== 0}<Button kind="text" onclick={() => setOffset(0)}>{t("lyrics.timing.reset")}</Button>{/if}
       </span>
     </div>
     {#if !sheet}

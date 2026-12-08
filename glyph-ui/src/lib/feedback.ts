@@ -1,8 +1,10 @@
+import { svc } from "./service";
 // Quick feedback helpers: GitHub issue URL builder and phone shake detector.
 // On Android, MainActivity's native accelerometer calls `window.__glyphShake`;
 // on mobile web / PWA, `devicemotion` feeds the same multi-peak detector.
 
-export const FEEDBACK_ISSUES_URL = "https://github.com/glyphmusic/apps/issues/new";
+/** New issue on GitHub, through the service domain (`glyph.my/issues`). */
+export const feedbackIssuesUrl = () => svc("/issues");
 
 const GRAVITY = 9.80665;
 
@@ -14,7 +16,7 @@ export interface FeedbackMeta {
 /** Builds a GitHub "new issue" URL pre-filled with the user's feedback text. */
 export function buildFeedbackIssueUrl(message: string, meta?: FeedbackMeta): string {
   const text = message.trim();
-  if (!text) return FEEDBACK_ISSUES_URL;
+  if (!text) return feedbackIssuesUrl();
 
   const firstLine = text
     .split(/\r?\n/)
@@ -31,7 +33,7 @@ export function buildFeedbackIssueUrl(message: string, meta?: FeedbackMeta): str
   const params = new URLSearchParams();
   if (title) params.set("title", title);
   params.set("body", body);
-  return `${FEEDBACK_ISSUES_URL}?${params.toString()}`;
+  return `${feedbackIssuesUrl()}?${params.toString()}`;
 }
 
 export interface ShakeOptions {

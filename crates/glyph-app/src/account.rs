@@ -717,16 +717,22 @@ impl Acct {
         }
     }
 
-    /// Signed in: with local data the user chooses (merge or not), else the
-    /// account's library is taken at once.
+    /// Signed in: if no other account has been on this device before, local
+    /// guest data is merged automatically; otherwise with local data the user
+    /// chooses (merge or not), or the account's library is taken at once.
     async fn enter(self: &Arc<Self>) {
         self.g().merge_pending = true;
+        let auto_merge = self
+            .core
+            .backend()
+            .and_then(|b| b.account())
+            .is_some_and(|a| !glyph_core::account::has_other_account_on_device(&a));
         let has_data = !glyph_core::sync::snapshot(&self.core.st().library, &[]).items.is_empty();
-        if has_data {
+        if has_data && !auto_merge {
             self.emit_account();
             // The merge question opens by itself (Settings > Account).
             self.core.emit("account_merge", json!({ "needed": true }));
-        } else if let Err(e) = self.choose_merge(false).await {
+        } else if let Err(e) = self.choose_merge(auto_merge).await {
             tracing::warn!(error = %e, "account library switch");
         }
     }
@@ -1930,7 +1936,8 @@ fn same_track(a: Option<&Track>, b: Option<&Track>) -> bool {
 /// Settings that came from another device (or the account's cache): apply
 /// them, save them quietly and rebuild the backend if keys / sources changed.
 async fn adopt_config(core: &Arc<Core>, cfg: Config, providers_changed: bool) {
-    core.st().config = cfg.clone();
+    let community_was = std::mem::replace(&mut core.st().config, cfg.clone()).sharing.community_charts;
+    crate::commands::on_community_toggle(core, community_was, cfg.sharing.community_charts);
     crate::settings::apply_to_player(core, &cfg);
     core.config_changed();
     if let Some(b) = core.backend() {

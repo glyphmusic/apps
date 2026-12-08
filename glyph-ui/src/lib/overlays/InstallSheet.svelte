@@ -7,7 +7,7 @@
   import IconButton from "../components/IconButton.svelte";
   import { app } from "../state.svelte";
   import { t } from "../i18n.svelte";
-  import { GET_APP_URL } from "../web";
+  import { getAppUrl } from "../web";
   import { closeInstallSheet, pwa, triggerNativeInstall } from "../pwa.svelte";
   import { drag, sheetIn, sheetOut, shouldClose } from "../compact/cstate.svelte";
 
@@ -77,7 +77,7 @@
 
 {#snippet native()}
   {#if !pwa.ios}
-    <a class="native" href={GET_APP_URL} target="_blank" rel="noopener noreferrer" onclick={close}>
+    <a class="native" href={getAppUrl()} target="_blank" rel="noopener noreferrer" onclick={close}>
       <span class="nt">
         <b>{t("web.pwa.native.title")}</b>
         <span>{t("web.pwa.native.sub")}</span>

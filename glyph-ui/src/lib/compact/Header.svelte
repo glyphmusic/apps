@@ -8,9 +8,11 @@
   import { phone, drag, SWIPE_ACT } from "./cstate.svelte";
   import { onMount } from "svelte";
   import { statusMark, watchStatus } from "../glyph-status.svelte";
+  import { sendStatusReport } from "../play-mode.svelte";
   let { title, actions, titleGone = false }: { title?: string; actions?: Snippet; titleGone?: boolean } = $props();
   const mark = $derived(statusMark());
   onMount(() => watchStatus());
+  $effect(() => sendStatusReport());
 </script>
 
 <header class="hd" use:drag={{ axis: "x", end: (dx) => dx > SWIPE_ACT && (phone.drawerOpen = true) }}>

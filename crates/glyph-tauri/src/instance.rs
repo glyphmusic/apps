@@ -12,7 +12,9 @@ use std::sync::Mutex;
 use std::time::Duration;
 
 /// Loopback only; never reachable from other machines.
-const ADDR: &str = "127.0.0.1:47613";
+/// A test build (`GLYPH_DEBUG=1`) listens on its own port, so it runs next to
+/// the normal app instead of handing its launch over to it.
+const ADDR: &str = if glyph_protocol::service::DEBUG_HOSTS { "127.0.0.1:47614" } else { "127.0.0.1:47613" };
 
 static INBOX: Mutex<Option<flume::Receiver<String>>> = Mutex::new(None);
 /// Links the system handed to this process directly (macOS Apple Events,

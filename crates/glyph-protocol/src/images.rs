@@ -280,8 +280,9 @@ fn transform_tier(url: &str, tier: Tier, banner: bool) -> String {
     if host_is(host, "wikimedia.org") && url.contains("/thumb/") {
         return match tier {
             Tier::Low => rewrite_wikimedia_thumb(url, if banner { 480 } else { 240 }),
-            Tier::Medium => rewrite_wikimedia_thumb(url, if banner { 960 } else { 512 }),
-            Tier::High => url.to_string(),
+            Tier::Medium => rewrite_wikimedia_thumb(url, if banner { 960 } else { 500 }),
+            // The app keeps at most 1920 px; a 3840 px original is ~2.5 MB.
+            Tier::High => rewrite_wikimedia_thumb(url, 1920),
         };
     }
 
@@ -439,8 +440,14 @@ fn rewrite_mzstatic(url: &str, target: u32, mode: SizeMode) -> String {
     format!("{}/{next}x{next}bb.{ext}", &url[..slash])
 }
 
-/// Rewrites `<N>px-` in the last path segment of a Wikimedia thumbnail URL.
-fn rewrite_wikimedia_thumb(url: &str, max_px: u32) -> String {
+/// Widths Wikimedia makes thumbnails in; any other width answers 400, and the
+/// fallback then downloads the full-size original.
+const WIKIMEDIA_STEPS: [u32; 11] = [20, 40, 60, 120, 250, 330, 500, 960, 1280, 1920, 3840];
+
+/// Rewrites `<N>px-` in the last path segment of a Wikimedia thumbnail URL to
+/// the smallest allowed width of at least `want` px (never larger than now).
+fn rewrite_wikimedia_thumb(url: &str, want: u32) -> String {
+    let max_px = WIKIMEDIA_STEPS.iter().copied().find(|w| *w >= want).unwrap_or(3840);
     let Some(slash) = url.rfind('/') else {
         return url.to_string();
     };
@@ -650,5 +657,17 @@ mod tests {
         assert!(low_quality_url(proxied).contains("250x250"));
         assert!(medium_quality_url(proxied).contains("500x500"));
         assert!(high_quality_url(proxied).contains("1000x1000"));
+    }
+
+    #[test]
+    fn wikimedia_thumbs_use_allowed_widths() {
+        let big = "https://upload.wikimedia.org/wikipedia/commons/thumb/9/92/a.jpg/3840px-a.jpg";
+        assert!(low_quality_url(big).ends_with("/250px-a.jpg"));
+        assert!(low_banner_url(big).ends_with("/500px-a.jpg"));
+        assert!(medium_quality_url(big).ends_with("/500px-a.jpg"));
+        assert!(medium_banner_url(big).ends_with("/960px-a.jpg"));
+        assert!(high_quality_url(big).ends_with("/1920px-a.jpg"));
+        let small = "https://upload.wikimedia.org/wikipedia/commons/thumb/9/92/a.jpg/330px-a.jpg";
+        assert_eq!(low_banner_url(small), small);
     }
 }

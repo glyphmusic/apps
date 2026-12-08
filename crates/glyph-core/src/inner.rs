@@ -68,6 +68,8 @@ impl Inner {
                     server = Some(client);
                 },
             }
+        } else {
+            crate::app_outdated::note_health(None);
         }
         let covers = Arc::new(covers.with_server(server.clone()));
         let lyrics_cache = Arc::new(lyrics_cache);
@@ -80,9 +82,19 @@ impl Inner {
         self.server.as_ref().filter(|s| !crate::outage::is_official(s.base_url()) || !crate::outage::switched())
     }
 
+    /// YouTube runs on this device: chosen in settings, or for now because
+    /// status.glyph.my reports the Companion down (official server only, and
+    /// only when yt-dlp is ready here).
+    pub(super) fn youtube_local(&self) -> bool {
+        self.config.providers.youtube_mode == config::YouTubeMode::Local
+            || (crate::outage::companion_reported_down()
+                && self.server.as_ref().is_some_and(|s| crate::outage::is_official(s.base_url()))
+                && self.providers.youtube.as_ref().is_some_and(|y| y.local().is_some()))
+    }
+
     /// YouTube is enabled and yt-dlp runs on this machine.
     pub(super) fn local_youtube_on(&self) -> bool {
-        (self.config.providers.youtube_mode == config::YouTubeMode::Local || self.live_server().is_none())
+        (self.youtube_local() || self.live_server().is_none())
             && self.providers.youtube.as_ref().is_some_and(|y| y.local().is_some())
     }
 
@@ -407,7 +419,7 @@ impl Inner {
         let yt_enabled = enabled.contains(&ProviderId::YouTube);
         let yt_first = yt_enabled
             && (yt_only
-                || self.config.providers.youtube_mode == config::YouTubeMode::Local
+                || self.youtube_local()
                 || self.resolver.priority().first() == Some(&ProviderId::YouTube));
         if yt_first {
             if let Some(hit) = self.local_youtube_match_here(t, None, false).await {
@@ -454,7 +466,7 @@ impl Inner {
                 return Ok(Some(r));
             }
         }
-        if self.config.providers.youtube_mode == config::YouTubeMode::Local
+        if self.youtube_local()
             && self.config.providers.enabled.contains(&ProviderId::YouTube)
             && (self.config.providers.youtube_only || t.source == ProviderId::YouTube || self.resolver.priority().first() == Some(&ProviderId::YouTube))
         {
@@ -561,7 +573,7 @@ impl Inner {
                 return Ok(Some(hit));
             }
         }
-        if self.config.providers.youtube_mode == config::YouTubeMode::Local
+        if self.youtube_local()
             && (self.config.providers.youtube_only || t.source == ProviderId::YouTube || self.resolver.priority().first() == Some(&ProviderId::YouTube)) {
             if let Some((matched, _)) = self.local_youtube_match(t, None).await {
                 return Ok(self.download_at(ProviderId::YouTube, &matched).await.map(|url| (ProviderId::YouTube, url)));
@@ -619,7 +631,7 @@ impl Inner {
                 Ok(hit) => hit,
                 Err(e) => {
                     if crate::outage::note(server.base_url(), &e).await.is_some() { tracing::info!("official server out, downloading locally"); break 'server; }
-                    if self.config.providers.youtube_mode == config::YouTubeMode::Server { return Err(e); }
+                    if !self.youtube_local() && self.config.providers.youtube_mode == config::YouTubeMode::Server { return Err(e); }
                     tracing::debug!("server download lookup failed: {e}");
                     None
                 }
@@ -691,7 +703,7 @@ impl Inner {
     pub(super) async fn resolve_exact(&self, candidate: &Track) -> Result<Option<Resolved>> {
         let p = candidate.source;
         if p == ProviderId::YouTube {
-            if self.config.providers.youtube_mode == config::YouTubeMode::Local || self.local_youtube_on() {
+            if self.youtube_local() || self.local_youtube_on() {
                 if let Some(r) = self.local_youtube(candidate, Some(&candidate.id)).await {
                     return Ok(Some(r));
                 }
@@ -738,7 +750,7 @@ impl Inner {
             _ => "standard",
         };
         if p == ProviderId::YouTube {
-            if self.config.providers.youtube_mode == config::YouTubeMode::Local {
+            if self.youtube_local() {
                 if let Some(u) = self.download_at(ProviderId::YouTube, candidate).await {
                     return Ok(Some((ProviderId::YouTube, u)));
                 }
@@ -1032,19 +1044,20 @@ impl Inner {
     }
 
     pub(super) async fn video_resolve(&self, id: &str) -> Result<glyph_protocol::VideoResolveResponse> {
-        // Prefer direct home-IP resolution when local YouTube is enabled (zero
-        // server bandwidth + direct 720p/1080p HD), with server proxy fallback.
-        if self.local_youtube_on() || self.live_server().is_none() {
-            if let Ok(resp) = crate::video::resolve_native(&self.http, id).await {
-                return Ok(resp);
-            }
+        // Always try direct resolution on this device first: googlevideo URLs
+        // play straight in the <video> element (no server bandwidth, up to
+        // 1080p). The server proxy is only a fallback, because its stream
+        // route needs the companion and fails whenever that is down.
+        let native = crate::video::resolve_native(&self.http, id).await;
+        if native.is_ok() {
+            return native;
         }
         if let Some(server) = self.live_server() {
             if let Ok(resp) = server.video_resolve(id).await {
                 return Ok(resp);
             }
         }
-        crate::video::resolve_native(&self.http, id).await
+        native
     }
 
     pub(super) async fn taste_tags(

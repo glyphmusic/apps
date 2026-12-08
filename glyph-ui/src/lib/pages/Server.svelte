@@ -15,6 +15,7 @@
   import IconButton from "../components/IconButton.svelte";
   import Icon from "../components/Icon.svelte";
   import Chip from "../components/Chip.svelte";
+  import FilterButton from "../components/FilterButton.svelte";
   import EmptyState from "../components/EmptyState.svelte";
   import ErrorCard from "../components/ErrorCard.svelte";
   import SectionTitle from "../components/SectionTitle.svelte";
@@ -176,9 +177,22 @@
   // ---- people
   const PREVIEW = 5;
   const recent = $derived([...people].sort((a, b) => (b.last_seen ?? 0) - (a.last_seen ?? 0)).slice(0, PREVIEW));
+  type PeopleFilter = "all" | "today" | "admins" | "banned" | "blocked";
+  let peopleFilter = $state<PeopleFilter>("all");
+  const PEOPLE_FILTERS = $derived(
+    ([["all", "users"], ["today", "clock"], ["admins", "badge-check"], ["banned", "ban"], ["blocked", "circle-alert"]] as [PeopleFilter, string][])
+      .map(([value, icon]) => ({ value, icon, label: t(`admin.filter.${value}`) })),
+  );
+  function matches(p: AdminAccountRow, f: PeopleFilter): boolean {
+    if (f === "today") return (p.last_seen ?? 0) > Date.now() - 86_400_000;
+    if (f === "admins") return p.admin;
+    if (f === "banned") return p.banned || hasDeviceBan(p);
+    if (f === "blocked") return personBlocks(p).length > 0;
+    return true;
+  }
   const shown = $derived.by(() => {
     const q = query.trim().replace(/^@/, "").toLowerCase();
-    return q ? people.filter((p) => p.handle.toLowerCase().includes(q)) : people;
+    return people.filter((p) => matches(p, peopleFilter) && (!q || p.handle.toLowerCase().includes(q)));
   });
   const capBytes = $derived((limits?.account_max_mb ?? 0) * 1e6);
   $effect(() => {
@@ -294,6 +308,10 @@
     const a = await act(() => adminCall<AdminAccount>("POST", `accounts/${encodeURIComponent(p.handle)}/badges`, { badges: next }));
     if (a) updateRow(a);
   }
+  async function setCompanion(p: AdminAccountRow, allowed: boolean) {
+    const a = await act(() => adminCall<AdminAccount>("POST", `accounts/${encodeURIComponent(p.handle)}/companion`, { blocked: !allowed }), t("admin.done"));
+    if (a) updateRow(a);
+  }
   async function setDevices(p: AdminAccountRow, n: number | null) {
     const a = await act(() => adminCall<AdminAccount>("PUT", `accounts/${encodeURIComponent(p.handle)}`, { device_limit: n }));
     if (a) updateRow(a);
@@ -319,7 +337,7 @@
     ["audio_cache_days", "admin.limit.cache_days"],
     ["d1_max_mb", "admin.limit.db_mb"],
   ];
-  const MAIN_TOGS = new Set<Flag>(["require_account"]);
+  const MAIN_TOGS = new Set<Flag>(["require_account", "companion_enabled"]);
   const MAIN_NUMS = new Set<keyof Limits>(["max_accounts", "account_max_mb"]);
   const dirty = $derived(!!draft && !!limits && JSON.stringify(draft) !== JSON.stringify(limits));
   function num(key: keyof Limits, v: string) {
@@ -381,7 +399,13 @@
   const hasDeviceBan = (p: AdminAccountRow) => !p.banned && bans.some((b) => b.origin === p.id && b.kind !== "account");
 
   // ---- active jam rooms
-  const jamListeners = $derived(jams.reduce((n, j) => n + j.member_count, 0));
+  type JamFilter = "all" | "short" | "long";
+  let jamFilter = $state<JamFilter>("all");
+  const JAM_FILTERS = $derived([
+    { value: "all" as JamFilter, icon: "radio", label: t("admin.filter.all") },
+    { value: "short" as JamFilter, icon: "timer", label: t("admin.filter.under_hour") },
+    { value: "long" as JamFilter, icon: "clock", label: t("admin.filter.over_hour") },
+  ]);
   const nowTick = $derived.by(() => { void app.clock; return Date.now(); });
   function fmtJamDur(createdAt: number, now: number): string {
     const mins = Math.floor(Math.max(0, now - createdAt) / 60_000);
@@ -389,6 +413,22 @@
     if (mins < 60) return tf("admin.jams.dur_m", { m: mins });
     return tf("admin.jams.dur_hm", { h: Math.floor(mins / 60), m: mins % 60 });
   }
+  // Rooms have no name here, only a number (oldest is 1) and their age.
+  const shownJams = $derived(
+    jams
+      .map((j, i) => ({ ...j, n: jams.length - i }))
+      .filter((j) => jamFilter === "all" || (nowTick - j.created_at >= 3_600_000) === (jamFilter === "long")),
+  );
+
+  // ---- version list filter
+  type RelFilter = "all" | "stable" | "pre";
+  let relFilter = $state<RelFilter>("all");
+  const REL_FILTERS = $derived([
+    { value: "all" as RelFilter, icon: "list-music", label: t("admin.filter.all") },
+    { value: "stable" as RelFilter, icon: "badge-check", label: t("admin.versions.stable") },
+    { value: "pre" as RelFilter, icon: "sparkles", label: t("admin.versions.pre") },
+  ]);
+  const shownReleases = $derived(releases.filter((r) => relFilter === "all" || r.prerelease === (relFilter === "pre")));
 </script>
 
 {#snippet more(label: string, to: AdminSub)}
@@ -465,6 +505,10 @@
               <Chip on={(detail.badges ?? []).includes(b)} onclick={() => { if (!busy) void toggleBadge(p, b); }}>{t(`profile.badge.${b}`)}</Chip>
             {/each}
           </div>
+          <div class="lim">
+            <span class="ll">{t("admin.people.companion")}</span>
+            <Tog on={!detail.companion_blocked} onchange={(v) => { if (!busy) void setCompanion(p, v); }} label={t("admin.people.companion")} />
+          </div>
           <div class="acts">
             <Button icon="log-out" onclick={() => signOut(p)} disabled={busy || !detail.devices.length}>{t("admin.signout.ok")}</Button>
             {#if detail.avatar}
@@ -506,33 +550,14 @@
 
 {#snippet jamsCard()}
   <div class="card cbox">
-    <div class="ch"><SectionTitle icon="radio" title={tf("admin.jams", { n: jams.length })} /></div>
-    {#each jams as j (j.code)}
-      <div class="jrow">
-        <span class="badge sm mono jcode">{j.code}</span>
-        <span class="jinfo">
-          <span class="jtop">
-            <span class="jhost trunc">@{j.host}</span>
-            <span class="badge sm">{tf("admin.jams.listeners", { n: j.member_count })}</span>
-            {#if !j.host_online}<span class="badge sm warn">{t("admin.jams.offline")}</span>{/if}
-            {#if j.queue_len > 0}<span class="badge sm">{tf("admin.jams.queue", { n: j.queue_len })}</span>{/if}
-          </span>
-          {#if j.track || j.members.length > 1}
-            <span class="jsub trunc">
-              {#if j.track}
-                <Icon name={j.playing ? "audio-lines" : "pause"} size={12} color={j.playing ? "var(--accent)" : "var(--faint)"} />
-                <span class="trunc">{j.track}</span>
-              {/if}
-              {#if j.members.length > 1}
-                <span class="jmem trunc">{j.track ? "· " : ""}{j.members.map((m) => `@${m}`).join(", ")}</span>
-              {/if}
-            </span>
-          {/if}
-        </span>
-        <span class="jdur mono">{fmtJamDur(j.created_at, nowTick)}</span>
-      </div>
+    <div class="ch row">
+      <SectionTitle icon="radio" title={tf("admin.jams", { n: jams.length })} />
+      {#if jams.length}<FilterButton value={jamFilter} options={JAM_FILTERS} onpick={(v) => (jamFilter = v)} />{/if}
+    </div>
+    {#each shownJams as j (j.n)}
+      <div class="kv"><span>{tf("admin.jams.room", { n: j.n })}</span><span class="mono">{fmtJamDur(j.created_at, nowTick)}</span></div>
     {:else}
-      <div class="na">{t("admin.jams.none")}</div>
+      <div class="na">{jams.length ? t("admin.filter.none") : t("admin.jams.none")}</div>
     {/each}
   </div>
 {/snippet}
@@ -640,12 +665,15 @@
     <div class="two">{#each [0, 1] as i (i)}<div class="sk"><Skeleton w="100%" h={200} radius={12} id="admin-r{i}" /></div>{/each}</div>
   {:else if stats && sub === "people"}
     <!-- ---- all people -->
-    <Field bind:value={query} placeholder={t("admin.people.search")} icon="search" width="100%" mono={false} />
+    <div class="searchrow">
+      <div class="grow"><Field bind:value={query} placeholder={t("admin.people.search")} icon="search" width="100%" mono={false} /></div>
+      <FilterButton value={peopleFilter} options={PEOPLE_FILTERS} onpick={(v) => (peopleFilter = v)} />
+    </div>
     <div class="card list">
       {#each shown as p (p.id)}
         {@render person(p)}
       {:else}
-        <div class="na pad">{query ? t("admin.people.no_match") : t("admin.people.none")}</div>
+        <div class="na pad">{query ? t("admin.people.no_match") : peopleFilter !== "all" ? t("admin.filter.none") : t("admin.people.none")}</div>
       {/each}
     </div>
     {@render blocksCard(100)}
@@ -657,8 +685,9 @@
   {:else if stats && sub === "versions"}
     <!-- ---- version manager -->
     {@render chans()}
+    <div class="filters"><FilterButton value={relFilter} options={REL_FILTERS} onpick={(v) => (relFilter = v)} /></div>
     <div class="card list">
-      {#each releases as r (r.version)}
+      {#each shownReleases as r (r.version)}
         {@const isStable = (limits?.stable_app_version ?? newestStable) === r.version}
         {@const isLatest = (limits?.latest_app_version ?? newest) === r.version}
         <div class="rel">
@@ -680,7 +709,7 @@
           </span>
         </div>
       {:else}
-        <div class="na pad">{t("admin.versions.none")}</div>
+        <div class="na pad">{releases.length ? t("admin.filter.none") : t("admin.versions.none")}</div>
       {/each}
     </div>
     <div class="note">{t("admin.versions.note")}</div>
@@ -690,7 +719,7 @@
       <Tile label={t("admin.tile.accounts")} value={String(acc?.accounts ?? total)} sub={stats.max_accounts ? tf("admin.tile.of", { n: stats.max_accounts }) : t("admin.tile.no_cap")} />
       <Tile label={t("admin.tile.active")} value={String(acc?.active_1d ?? 0)} sub={tf("admin.tile.active_sub", { w: acc?.active_7d ?? 0, m: acc?.active_30d ?? 0 })} delay={40} />
       <Tile label={t("admin.tile.devices")} value={String(acc?.devices ?? 0)} sub={tf("admin.tile.bans", { n: stats.bans })} delay={80} />
-      <Tile label={t("admin.tile.jams")} value={String(jams.length)} sub={jams.length ? tf("admin.tile.jams_sub", { n: jamListeners }) : t("admin.jams.idle")} delay={120} />
+      <Tile label={t("admin.tile.jams")} value={String(jams.length)} sub={jams.length ? null : t("admin.jams.idle")} delay={120} />
       <Tile label={t("admin.tile.space")} value={st ? fmtBytes(used) : "–"} sub={uptime ?? (st?.audio_files != null ? tf("admin.tile.files", { n: st.audio_files }) : null)} delay={160} />
     </div>
 
@@ -843,15 +872,9 @@
   .ban { display: flex; align-items: center; gap: 10px; font-size: var(--sm); }
   .bl { flex: 1; min-width: 0; color: var(--text); }
   .bm { flex: none; font-size: var(--xs); color: var(--faint); }
-  .jrow { display: flex; align-items: center; gap: 10px; padding: 6px 0; border-top: 1px solid rgba(255, 255, 255, .05); }
-  .jrow:first-of-type { border-top: 0; padding-top: 0; }
-  .jcode { letter-spacing: .04em; color: var(--text); }
-  .jinfo { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
-  .jtop { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; min-width: 0; }
-  .jhost { font-size: var(--sm); font-weight: 500; color: var(--text); }
-  .jsub { display: flex; align-items: center; gap: 5px; font-size: var(--xs); color: var(--dim); min-width: 0; }
-  .jmem { color: var(--faint); }
-  .jdur { flex: none; font-size: var(--xs); color: var(--dim); white-space: nowrap; }
+  .searchrow { display: flex; align-items: center; gap: 8px; }
+  .grow { flex: 1; min-width: 0; }
+  .filters { display: flex; justify-content: flex-end; margin-bottom: -16px; }
   .chans { display: flex; flex-wrap: wrap; gap: 10px; }
   .chan { flex: 1; min-width: 220px; padding: 14px 18px; display: flex; align-items: center; gap: 8px; animation: rise-in .3s var(--ease) both; }
   :global(html.compact) .chan { min-width: calc(50% - 5px); padding: 12px 14px; flex-direction: column; align-items: flex-start; }
