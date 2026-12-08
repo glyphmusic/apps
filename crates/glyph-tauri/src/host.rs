@@ -141,7 +141,8 @@ impl Host for TauriHost {
     }
 
     fn autostart_supported(&self) -> bool {
-        crate::autostart::SUPPORTED
+        // Inside Flatpak the entry would land in the sandbox, not the desktop.
+        crate::autostart::SUPPORTED && !glyph_core::updater::is_flatpak()
     }
 
     fn set_autostart(&self, on: bool) -> Result<(), String> {

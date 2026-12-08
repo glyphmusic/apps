@@ -36,6 +36,10 @@
   "bundle": {
     "active": true,
     "targets": "all",
+    "category": "Music",
+    "shortDescription": "Search everywhere, play from free sources",
+    "publisher": "glyphmusic",
+    "homepage": "https://glyph.my",
     "icon": [
       "../../assets/icons/icon-32.png",
       "../../assets/icons/icon-128.png",

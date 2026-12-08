@@ -12,6 +12,10 @@
 //!   signature must come from the Glyph release key and name this repository
 //!   and tag (`glyph_protocol::release`); only then is the checksum trusted.
 //!   Releases without a signature are shown but never installed.
+//! * A Linux AppImage (`$APPIMAGE` set) updates to
+//!   `glyph-{version}-linux-{x64|arm64}.AppImage`: the verified image
+//!   replaces the image file, not the binary inside its temporary mount.
+//!   A Flatpak (`FLATPAK_ID`, `/app`) is updated by Flatpak itself.
 //! * Android cannot replace its own binary: the verified APK goes to the
 //!   system package installer (`set_apk_installer`), which asks the user.
 //! * Package-manager installs (under /usr, Homebrew Cellar, WinGet) give
@@ -113,7 +117,41 @@ pub fn is_release_package() -> bool {
     cfg!(target_os = "linux") && Path::new("/usr/share/glyph/release-package").exists()
 }
 
+/// The AppImage file this process runs from (`$APPIMAGE`, set by the
+/// AppImage runtime), if any.
+pub fn appimage_path() -> Option<PathBuf> {
+    if !cfg!(target_os = "linux") || is_flatpak() {
+        return None;
+    }
+    std::env::var_os("APPIMAGE").map(PathBuf::from).filter(|p| p.is_file())
+}
+
+/// Runs inside a Flatpak sandbox; Flatpak installs the updates.
+pub fn is_flatpak() -> bool {
+    cfg!(target_os = "linux") && (std::env::var_os("FLATPAK_ID").is_some() || Path::new("/.flatpak-info").exists())
+}
+
+/// The Linux architecture name used in package file names.
+fn linux_arch(target: &str) -> Option<&'static str> {
+    if !target.ends_with("-linux-gnu") {
+        return None;
+    }
+    if target.starts_with("x86_64-") {
+        Some("x64")
+    } else if target.starts_with("aarch64-") {
+        Some("arm64")
+    } else {
+        None
+    }
+}
+
 fn exe_is_package_managed() -> bool {
+    if is_flatpak() {
+        return true;
+    }
+    if appimage_path().is_some() {
+        return false;
+    }
     std::env::current_exe()
         .ok()
         .map(|p| std::fs::canonicalize(&p).unwrap_or(p))
@@ -145,9 +183,16 @@ struct GhAsset {
 
 /// Names accepted as the release asset for `version` + `target`.
 pub fn asset_names(version: &str, target: &str) -> Vec<String> {
+    asset_names_for(version, target, appimage_path().is_some())
+}
+
+fn asset_names_for(version: &str, target: &str, appimage: bool) -> Vec<String> {
     let v = version.trim_start_matches(['v', 'V']);
     if target.ends_with("-android") {
         return vec![format!("glyph-{v}-android.apk")];
+    }
+    if appimage {
+        return linux_arch(target).map(|a| vec![format!("glyph-{v}-linux-{a}.AppImage")]).unwrap_or_default();
     }
     vec![format!("glyph-{v}-{target}.zip"), format!("glyph-{v}-{target}.tar.gz")]
 }
@@ -440,6 +485,30 @@ pub fn extract_binary(archive: &Path, dest: &Path) -> Result<()> {
     Ok(())
 }
 
+/// Puts the verified `new` image in place of the running AppImage `image`:
+/// copied next to it first, then renamed over it in one step. The running
+/// process keeps its mount of the old file until it restarts.
+fn replace_appimage(new: &Path, image: &Path) -> Result<()> {
+    let image = std::fs::canonicalize(image).unwrap_or_else(|_| image.to_path_buf());
+    let dir = image.parent().ok_or_else(|| anyhow!("AppImage has no folder"))?;
+    let tmp = dir.join(format!(".{}.update", image.file_name().and_then(|n| n.to_str()).unwrap_or("glyph.AppImage")));
+    let copy = || -> Result<()> {
+        std::fs::copy(new, &tmp).with_context(|| format!("writing next to {}", image.display()))?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o755))?;
+        }
+        std::fs::rename(&tmp, &image).context("replacing the AppImage")?;
+        Ok(())
+    };
+    let result = copy();
+    if result.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+    result
+}
+
 /// Downloads (with progress), verifies SHA-256, extracts and replaces the
 /// running binary. Restart is up to the caller.
 pub async fn install(
@@ -504,6 +573,12 @@ pub async fn install(
             }
             return Ok(true);
         }
+        if archive.extension().is_some_and(|e| e == "AppImage") {
+            let image = appimage_path().ok_or_else(|| anyhow!("not running from an AppImage"))?;
+            let a = archive.clone();
+            tokio::task::spawn_blocking(move || replace_appimage(&a, &image)).await??;
+            return Ok(false);
+        }
         let new_bin = work.join(format!("new-{}", exe_file_name()));
         let (a, n) = (archive.clone(), new_bin.clone());
         tokio::task::spawn_blocking(move || -> Result<()> {
@@ -543,6 +618,28 @@ mod tests {
     #[test]
     fn target_is_set() {
         assert!(current_target().contains('-'), "{}", current_target());
+    }
+
+    #[test]
+    fn appimage_asset_names() {
+        assert_eq!(asset_names_for("v1.2.3", "x86_64-unknown-linux-gnu", true), ["glyph-1.2.3-linux-x64.AppImage"]);
+        assert_eq!(asset_names_for("1.2.3", "aarch64-unknown-linux-gnu", true), ["glyph-1.2.3-linux-arm64.AppImage"]);
+        assert_eq!(asset_names_for("1.2.3", "x86_64-unknown-linux-gnu", false)[1], "glyph-1.2.3-x86_64-unknown-linux-gnu.tar.gz");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn appimage_is_replaced_in_place() {
+        let dir = std::env::temp_dir().join(format!("glyph-appimage-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (old, new) = (dir.join("Glyph.AppImage"), dir.join("new.AppImage"));
+        std::fs::write(&old, b"old").unwrap();
+        std::fs::write(&new, b"new").unwrap();
+        replace_appimage(&new, &old).unwrap();
+        assert_eq!(std::fs::read(&old).unwrap(), b"new");
+        use std::os::unix::fs::PermissionsExt;
+        assert_eq!(std::fs::metadata(&old).unwrap().permissions().mode() & 0o777, 0o755);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

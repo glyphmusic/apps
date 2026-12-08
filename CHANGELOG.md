@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- Linux: every release now has an AppImage (`glyph-<version>-linux-x64.AppImage` and `-arm64`). It runs without installing and updates itself in place.
+- Linux: Flatpak files for Flathub (`packaging/flatpak`). Inside Flatpak, Glyph leaves updates to Flatpak and hides the start-with-computer option.
+
 ## 0.16.4 - 2026-12-08
 
 ### Added

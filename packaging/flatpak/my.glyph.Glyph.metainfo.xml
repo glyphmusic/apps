@@ -1,0 +1,89 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- AppStream data for Flathub and software centers. Add a <release> for each
+     stable version (newest first) when it goes to Flathub. Check it with
+     the appstream check of flatpak-builder-lint (packaging/flatpak/README.md). -->
+<component type="desktop-application">
+  <id>my.glyph.Glyph</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT OR Apache-2.0</project_license>
+  <name>Glyph</name>
+  <summary>Search everywhere, play from free sources</summary>
+  <developer id="my.glyph">
+    <name>glyphmusic</name>
+  </developer>
+  <description>
+    <p>
+      Glyph is a fast, simple music player. It searches many legal music
+      sources at once and plays full songs where the source allows it.
+    </p>
+    <p>Features:</p>
+    <ul>
+      <li>One search across many free and legal sources</li>
+      <li>Library, playlists, likes and offline downloads</li>
+      <li>Synced lyrics, word by word</li>
+      <li>Listen together with friends in a Jam</li>
+      <li>Your own local music files</li>
+      <li>Themes and plugins</li>
+    </ul>
+  </description>
+  <launchable type="desktop-id">my.glyph.Glyph.desktop</launchable>
+  <url type="homepage">https://glyph.my</url>
+  <url type="bugtracker">https://github.com/glyphmusic/apps/issues</url>
+  <url type="help">https://docs.glyph.my</url>
+  <url type="vcs-browser">https://github.com/glyphmusic/apps</url>
+  <branding>
+    <color type="primary" scheme_preference="light">#f4f4f5</color>
+    <color type="primary" scheme_preference="dark">#030303</color>
+  </branding>
+  <screenshots>
+    <screenshot type="default">
+      <image>https://raw.githubusercontent.com/glyphmusic/apps/v0.16.3/docs/shots/home.jpg</image>
+      <caption>Home with recently played and popular songs</caption>
+    </screenshot>
+    <screenshot>
+      <image>https://raw.githubusercontent.com/glyphmusic/apps/v0.16.3/docs/shots/lyrics.jpg</image>
+      <caption>Now playing with synced lyrics</caption>
+    </screenshot>
+    <screenshot>
+      <image>https://raw.githubusercontent.com/glyphmusic/apps/v0.16.3/docs/shots/search.jpg</image>
+      <caption>Search across many sources</caption>
+    </screenshot>
+    <screenshot>
+      <image>https://raw.githubusercontent.com/glyphmusic/apps/v0.16.3/docs/shots/list.jpg</image>
+      <caption>Liked songs and library</caption>
+    </screenshot>
+  </screenshots>
+  <categories>
+    <category>AudioVideo</category>
+    <category>Audio</category>
+    <category>Player</category>
+  </categories>
+  <keywords>
+    <keyword>music</keyword>
+    <keyword>player</keyword>
+    <keyword>lyrics</keyword>
+    <keyword>playlist</keyword>
+  </keywords>
+  <requires>
+    <display_length compare="ge">900</display_length>
+  </requires>
+  <supports>
+    <control>pointing</control>
+    <control>keyboard</control>
+  </supports>
+  <content_rating type="oars-1.1">
+    <content_attribute id="social-chat">mild</content_attribute>
+    <content_attribute id="social-info">mild</content_attribute>
+  </content_rating>
+  <releases>
+    <release version="0.16.3" date="2026-12-06">
+      <description>
+        <ul>
+          <li>Animated custom backgrounds (GIF, MP4, WebM)</li>
+          <li>Option to stop counting toward Glyph charts</li>
+          <li>A prompt when a new version is ready</li>
+        </ul>
+      </description>
+    </release>
+  </releases>
+</component>

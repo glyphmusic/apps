@@ -1,5 +1,5 @@
 # On tag v*: build Glyph for every target and attach archives, installable apps
-# (Windows setup, macOS .dmg, Linux .deb/.rpm) + SHA256SUMS.txt to the GitHub
+# (Windows setup, macOS .dmg, Linux .deb/.rpm/.AppImage) + SHA256SUMS.txt to the GitHub
 # release. The in-app updater (glyph-core/src/updater.rs) relies on
 # the asset names `glyph-{version}-{target}.zip|.tar.gz` and exact manifest filenames.
 name: Release
@@ -21,7 +21,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { os: ubuntu-latest, target: x86_64-unknown-linux-gnu, ext: tar.gz }
+          # Linux builds on a fixed, older Ubuntu: the programs need the glibc of
+          # the build system, so a newer one would not start on older distros.
+          - { os: ubuntu-24.04, target: x86_64-unknown-linux-gnu, ext: tar.gz }
           - { os: ubuntu-24.04-arm, target: aarch64-unknown-linux-gnu, ext: tar.gz }
           # Intel Macs: cross-compiled on the Apple Silicon runner, which builds
           # about twice as fast as the Intel one (15 vs ~6 min with cache).
@@ -117,6 +119,25 @@ jobs:
             nfpm pkg -f packaging/linux/nfpm.yaml -p "$p" -t "dist/$ASSET"
             (cd dist && sha256sum "$ASSET" > "$ASSET.sha256")
           done
+      # One file that runs on most Linux systems without installing. Tauri's
+      # bundler puts the WebKit/GTK libraries in; the Cargo build above is reused.
+      # The updater (glyph-core/src/updater.rs) looks for exactly this name.
+      - name: Build Linux AppImage
+        if: runner.os == 'Linux'
+        shell: bash
+        env:
+          # The runners have no FUSE for the bundler's own AppImage tools.
+          APPIMAGE_EXTRACT_AND_RUN: "1"
+          # linuxdeploy's old strip cannot read newer libraries.
+          NO_STRIP: "true"
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          ARCH=x64; [ "${{ matrix.target }}" = aarch64-unknown-linux-gnu ] && ARCH=arm64
+          (cd crates/glyph-tauri && ../../glyph-ui/node_modules/.bin/tauri build             --target ${{ matrix.target }} --bundles appimage             --config '{"build":{"beforeBuildCommand":""}}')
+          SRC=$(ls target/${{ matrix.target }}/release/bundle/appimage/*.AppImage | head -n1)
+          ASSET="glyph-$VERSION-linux-$ARCH.AppImage"
+          cp "$SRC" "dist/$ASSET"
+          (cd dist && sha256sum "$ASSET" > "$ASSET.sha256")
       - uses: actions/upload-artifact@v7
         with:
           name: release-${{ matrix.target }}
@@ -127,6 +148,7 @@ jobs:
             dist/*.dmg
             dist/*.deb
             dist/*.rpm
+            dist/*.AppImage
             dist/*.sha256
           if-no-files-found: error
 

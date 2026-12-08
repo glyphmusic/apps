@@ -1,0 +1,78 @@
+# Flatpak manifest for Flathub (https://github.com/flathub/my.glyph.Glyph).
+# Repackages the signed .deb of the newest stable GitHub release, the way
+# Tauri apps are usually shipped on Flathub. flatpak-external-data-checker
+# (x-checker-data) opens a pull request on the Flathub repo for every new
+# stable release; pre-releases are skipped (`releases/latest`).
+#
+# Local test (Linux):
+#   git clone https://github.com/flathub/shared-modules
+#   flatpak run org.flatpak.Builder --user --install --force-clean \
+#     --install-deps-from=flathub build-dir my.glyph.Glyph.yml
+#   flatpak run my.glyph.Glyph
+id: my.glyph.Glyph
+runtime: org.gnome.Platform
+runtime-version: '51'
+sdk: org.gnome.Sdk
+command: glyph
+
+finish-args:
+  - --share=ipc
+  - --share=network
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --socket=pulseaudio
+  - --device=dri
+  # Tray icon
+  - --talk-name=org.kde.StatusNotifierWatcher
+  # Media keys and now playing (MPRIS name from glyph-audio/src/media_keys.rs)
+  - --own-name=org.mpris.MediaPlayer2.glyph
+  - --talk-name=org.freedesktop.Notifications
+  # Local music import and downloads into the Music folder
+  - --filesystem=xdg-music
+  # Discord "now playing" (native and Flatpak Discord)
+  - --filesystem=xdg-run/discord-ipc-0
+  - --filesystem=xdg-run/app/com.discordapp.Discord:create
+
+modules:
+  # Tauri loads the tray library at runtime.
+  - shared-modules/libayatana-appindicator/libayatana-appindicator-gtk3.json
+
+  - name: glyph
+    buildsystem: simple
+    sources:
+      - type: file
+        only-arches: [x86_64]
+        dest-filename: glyph.deb
+        url: https://github.com/glyphmusic/apps/releases/download/v0.16.3/glyph-0.16.3-linux-x64.deb
+        sha256: 5aad228e0324d47ce11bc0c61c6d4aff8f929310ba2f3ae03f0b433c7dd3fcc2
+        x-checker-data:
+          type: json
+          url: https://api.github.com/repos/glyphmusic/apps/releases/latest
+          version-query: .tag_name | sub("^v"; "")
+          url-query: .assets[] | select(.name == "glyph-" + $version + "-linux-x64.deb") | .browser_download_url
+          is-main-source: true
+      - type: file
+        only-arches: [aarch64]
+        dest-filename: glyph.deb
+        url: https://github.com/glyphmusic/apps/releases/download/v0.16.3/glyph-0.16.3-linux-arm64.deb
+        sha256: 7ef40e06532a02f47bdcd1f35c0ff0a123acb75a75948dc8ea74d660abf60f8c
+        x-checker-data:
+          type: json
+          url: https://api.github.com/repos/glyphmusic/apps/releases/latest
+          version-query: .tag_name | sub("^v"; "")
+          url-query: .assets[] | select(.name == "glyph-" + $version + "-linux-arm64.deb") | .browser_download_url
+      - type: file
+        path: my.glyph.Glyph.metainfo.xml
+    build-commands:
+      - ar -x glyph.deb
+      - tar -xf data.tar.*
+      - install -Dm755 usr/bin/glyph /app/bin/glyph
+      - install -Dm644 usr/share/applications/glyph.desktop /app/share/applications/my.glyph.Glyph.desktop
+      - desktop-file-edit --set-icon=my.glyph.Glyph /app/share/applications/my.glyph.Glyph.desktop
+      - |
+        for s in 16 32 48 64 128 256 512; do
+          install -Dm644 usr/share/icons/hicolor/${s}x${s}/apps/glyph.png \
+            /app/share/icons/hicolor/${s}x${s}/apps/my.glyph.Glyph.png
+        done
+      - install -Dm644 my.glyph.Glyph.metainfo.xml /app/share/metainfo/my.glyph.Glyph.metainfo.xml
+      - install -Dm644 -t /app/share/licenses/my.glyph.Glyph usr/share/doc/glyph/LICENSE-MIT usr/share/doc/glyph/LICENSE-APACHE
