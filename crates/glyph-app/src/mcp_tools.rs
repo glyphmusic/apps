@@ -2556,6 +2556,12 @@ const THIS_DEVICE_FIELDS: &[&str] = &[
     "notifications.app_updates",
     "notifications.new_releases",
     "notifications.invites",
+    "notifications.activity",
+    "notifications.bell",
+    "notifications.center_invites",
+    "notifications.center_activity",
+    "notifications.center_releases",
+    "notifications.center_updates",
     "plugins.auto_update",
 ];
 
@@ -2654,7 +2660,13 @@ fn settings_snapshot_from(cfg: &glyph_core::config::Config, installed_themes: &[
         ),
         (
             "notifications".to_string(),
-            json!({ "app_updates": cfg.notifications.app_updates, "new_releases": cfg.notifications.new_releases, "invites": cfg.notifications.invites }),
+            {
+                let n = &cfg.notifications;
+                json!({
+                    "app_updates": n.app_updates, "new_releases": n.new_releases, "invites": n.invites, "activity": n.activity, "bell": n.bell,
+                    "center_invites": n.center_invites, "center_activity": n.center_activity, "center_releases": n.center_releases, "center_updates": n.center_updates,
+                })
+            },
         ),
         ("plugins".to_string(), json!({ "auto_update": cfg.plugins.auto_update })),
         ("stats".to_string(), json!({ "enabled": cfg.stats.enabled })),
@@ -2672,6 +2684,10 @@ fn settings_snapshot_from(cfg: &glyph_core::config::Config, installed_themes: &[
                 "discord_presence": cfg.integrations.discord_presence,
                 "discord_jam_invite": cfg.integrations.discord_jam_invite,
                 "discord_client_id": cfg.integrations.discord_client_id,
+                "discord_relay": cfg.integrations.discord_relay,
+                "discord_desktop_mode": cfg.integrations.discord_desktop_mode,
+                "discord_mobile_mode": cfg.integrations.discord_mobile_mode,
+                "discord_sync_token": cfg.integrations.discord_sync_token,
             }),
         ),
         (
@@ -3040,7 +3056,18 @@ fn apply_settings_patch_with(cfg: &mut glyph_core::config::Config, installed_the
     }
 
     if let Some(n) = args.get("notifications").and_then(Value::as_object) {
-        for (field, slot) in [("app_updates", &mut cfg.notifications.app_updates), ("new_releases", &mut cfg.notifications.new_releases), ("invites", &mut cfg.notifications.invites)] {
+        let c = &mut cfg.notifications;
+        for (field, slot) in [
+            ("app_updates", &mut c.app_updates),
+            ("new_releases", &mut c.new_releases),
+            ("invites", &mut c.invites),
+            ("activity", &mut c.activity),
+            ("bell", &mut c.bell),
+            ("center_invites", &mut c.center_invites),
+            ("center_activity", &mut c.center_activity),
+            ("center_releases", &mut c.center_releases),
+            ("center_updates", &mut c.center_updates),
+        ] {
             if let Some(v) = n.get(field) {
                 *slot = parse_bool(v, &format!("notifications.{field}"))?;
                 updated.push(format!("notifications.{field}"));
@@ -3094,6 +3121,30 @@ fn apply_settings_patch_with(cfg: &mut glyph_core::config::Config, installed_the
         if let Some(v) = intg.get("discord_client_id") {
             cfg.integrations.discord_client_id = v.as_str().ok_or("integrations.discord_client_id must be a string")?.trim().to_string();
             updated.push("integrations.discord_client_id".into());
+        }
+        if let Some(v) = intg.get("discord_relay") {
+            cfg.integrations.discord_relay = parse_bool(v, "integrations.discord_relay")?;
+            updated.push("integrations.discord_relay".into());
+        }
+        if let Some(v) = intg.get("discord_desktop_mode") {
+            let m = v.as_str().ok_or("integrations.discord_desktop_mode must be a string")?.trim();
+            if m != "local" && m != "direct" {
+                return Err("integrations.discord_desktop_mode must be 'local' or 'direct'".into());
+            }
+            cfg.integrations.discord_desktop_mode = m.to_string();
+            updated.push("integrations.discord_desktop_mode".into());
+        }
+        if let Some(v) = intg.get("discord_mobile_mode") {
+            let m = v.as_str().ok_or("integrations.discord_mobile_mode must be a string")?.trim();
+            if m != "relay" && m != "direct" {
+                return Err("integrations.discord_mobile_mode must be 'relay' or 'direct'".into());
+            }
+            cfg.integrations.discord_mobile_mode = m.to_string();
+            updated.push("integrations.discord_mobile_mode".into());
+        }
+        if let Some(v) = intg.get("discord_sync_token") {
+            cfg.integrations.discord_sync_token = parse_bool(v, "integrations.discord_sync_token")?;
+            updated.push("integrations.discord_sync_token".into());
         }
     }
 

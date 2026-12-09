@@ -113,6 +113,11 @@ export interface PlaybackStateWire {
   duration_ms: number | null;
   volume: number;
   available: boolean;
+  upcoming?: Track[];
+  manual_len?: number;
+  context?: string | null;
+  shuffle?: boolean;
+  repeat?: string;
 }
 
 export interface PlaybackOutputWire {
@@ -137,7 +142,14 @@ export type PlaybackCommandWire =
   | { action: "next" }
   | { action: "previous" }
   | { action: "seek"; position_ms: number }
-  | { action: "volume"; volume: number };
+  | { action: "volume"; volume: number }
+  | { action: "queue_add"; tracks: Track[]; next?: boolean }
+  | { action: "queue_jump"; index: number }
+  | { action: "queue_remove"; index: number }
+  | { action: "queue_move"; from: number; to: number }
+  | { action: "queue_clear" }
+  | { action: "shuffle"; on: boolean }
+  | { action: "repeat"; mode: string };
 
 export interface PlaybackDeliveryWire {
   id: string;

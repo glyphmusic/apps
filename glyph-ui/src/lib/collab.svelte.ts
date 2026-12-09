@@ -72,6 +72,24 @@ export function avatarOf(p: Person | null | undefined): string | null {
   return imageOf(p.handle, p.avatar);
 }
 
+const handleAvatars = $state<Record<string, string | null>>({});
+const fetchingHandles = new Set<string>();
+
+/** Resolves a user's avatar URL when only their handle is known (e.g. shared playlist author). */
+export function avatarByHandle(handle: string | null | undefined): string | null {
+  const h = handle?.replace(/^@/, "").trim();
+  if (!h) return null;
+  if (h === app.account?.handle && app.ownAvatarUrl) return app.ownAvatarUrl;
+  const key = h.toLowerCase();
+  if (key in handleAvatars) return handleAvatars[key] ? imageOf(h, handleAvatars[key]) : null;
+  if (fetchingHandles.has(key)) return null;
+  fetchingHandles.add(key);
+  backend().call<{ avatar?: string | null } | null>("profile", { handle: h })
+    .then((p) => { handleAvatars[key] = p?.avatar ?? null; })
+    .catch(() => { handleAvatars[key] = null; });
+  return null;
+}
+
 /** Load (once, or again with `force`) what the server knows about a playlist. */
 export async function loadInfo(id: string, force = false): Promise<CollabPlaylist | null> {
   if (!app.account) return null;

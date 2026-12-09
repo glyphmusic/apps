@@ -76,9 +76,9 @@
     <content_attribute id="social-info">mild</content_attribute>
   </content_rating>
   <releases>
-    <release version="0.17.2" date="2026-12-09">
+    <release version="0.17.3" date="2026-12-09">
       <description>
-        <p>The spatial audio icon shows up again.</p>
+        <p>A notification center, Discord on phone and web, official slowed and sped up versions, and fixes.</p>
       </description>
     </release>
     <release version="0.17.1" date="2026-12-09">

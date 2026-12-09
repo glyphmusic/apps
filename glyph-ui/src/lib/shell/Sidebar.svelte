@@ -9,7 +9,7 @@
   // plugin content scroll in the middle, and plugin pages plus the server
   // entry stay above settings while there is room (a "More" menu in a short
   // sidebar).
-  import { fly, slide } from "svelte/transition";
+  import { fly, scale, slide } from "svelte/transition";
   import { cubicOut } from "svelte/easing";
   import Icon from "../components/Icon.svelte";
   import ListCover from "../components/ListCover.svelte";
@@ -18,7 +18,7 @@
   import { app, type SideItem, type View } from "../state.svelte";
   import { t } from "../i18n.svelte";
   import { fadeEdges, tip } from "../ui.svelte";
-  import { sameList } from "../api/types";
+  import { sameList, type ListKey } from "../api/types";
   import { admin } from "../admin/admin.svelte";
   import { mg, migrateRunning, serviceOf } from "../settings/migrate-state.svelte";
   import { arrange, layout } from "../layout.svelte";
@@ -152,12 +152,18 @@
   <div class="zone mid" use:fadeEdges={{ top: 10, bottom: 10, minOverflow: 8 }}>
     {#if showLists}
       <span class="rule"></span>
-      {#each items as it}
+      {#each items as it, i}
         {@const title = it.kind === "list" ? app.listTitle(it.list) : it.name}
+        {@const pinned = it.kind === "list" && app.isPinned(it.list)}
+        <!-- Pinned entries come first; a short rule parts them from the recent ones. -->
+        {#if i > 0 && !pinned && items[i - 1].kind === "list" && app.isPinned((items[i - 1] as { list: ListKey }).list)}<span class="rule pins"></span>{/if}
         <button class="it" class:on={activeItem(it)} onclick={() => openItem(it)} oncontextmenu={(e) => menu(e, it)}
-          use:tip={{ label: expanded ? "" : title, side: tipSide }}>
-          {#if it.kind === "list"}<ListCover list={it.list} size={expanded ? 32 : 36} />
-          {:else}<ArtistAvatar name={it.name} size={expanded ? 32 : 36} iconSize={16} track={it.track} />{/if}
+          use:tip={{ label: expanded ? "" : pinned ? `${title} · ${t("ctx.pinned")}` : title, side: tipSide }}>
+          <span class="cov">
+            {#if it.kind === "list"}<ListCover list={it.list} size={expanded ? 32 : 36} />
+            {:else}<ArtistAvatar name={it.name} size={expanded ? 32 : 36} iconSize={16} track={it.track} />{/if}
+            {#if pinned}<span class="pinb" transition:scale={{ duration: 160, start: 0.6 }} aria-hidden="true"><Icon name="pin-fill" size={9} /></span>{/if}
+          </span>
           {#if expanded}<span class="lab trunc">{title}</span>{/if}
         </button>
       {/each}
@@ -234,6 +240,9 @@
   .sb.wide .it:active { transform: scale(.96); }
   .it.on { background: var(--active); }
   .ico { flex: none; display: grid; place-items: center; transition: transform .3s cubic-bezier(.33, 1, .68, 1); }
+  .cov { position: relative; display: inline-flex; flex: none; }
+  .pinb { position: absolute; right: -4px; bottom: -4px; width: 16px; height: 16px; border-radius: 50%; display: grid; place-items: center; background: var(--accent); color: #fff; box-shadow: 0 0 0 2px var(--sb-bg, #000); }
+  .rule.pins { opacity: .6; }
   .lab { flex: 1; min-width: 0; font-size: var(--sm); font-weight: 500; color: var(--dim); text-align: left; transition: color .12s ease-out; }
   .it:hover .lab, .it.on .lab { color: var(--text); }
   .hop:hover .ico { animation: hop .35s ease-out; }

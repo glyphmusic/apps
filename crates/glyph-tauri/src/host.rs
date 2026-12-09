@@ -161,6 +161,14 @@ impl Host for TauriHost {
         crate::discord::client_id(&glyph_core::Config::default()).is_some()
     }
 
+    fn discord_gateway_status(&self) -> glyph_core::discord::GatewayStatus {
+        crate::desktop::discord_gateway_status()
+    }
+
+    fn discord_token_changed(&self) {
+        crate::desktop::discord_token_changed();
+    }
+
     fn set_theme_icon(&self, _theme_id: &str, accent: u32, icon: Option<&[u8]>) {
         let icon = icon.map(<[u8]>::to_vec);
         let _ = self.app.run_on_main_thread(move || crate::desktop::set_theme_icon(accent, icon));

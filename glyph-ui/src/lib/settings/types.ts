@@ -349,3 +349,15 @@ export interface ServerInfo {
   /** Settings of the discord row: a built-in application id exists. */
   discord_builtin?: boolean;
 }
+
+/** Live Discord Rich Presence status for mobile (relay and direct gateway). */
+export interface DiscordStatus {
+  mode: "relay" | "direct" | string;
+  state: "disconnected" | "connecting" | "connected" | "auth_failed" | string;
+  username: string | null;
+  error: string | null;
+  has_token: boolean;
+  desktop_name: string | null;
+  signed_in: boolean;
+  can_login: boolean;
+}

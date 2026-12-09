@@ -99,7 +99,7 @@ const SUBTAB_ICONS: Record<string, string> = {
   "sp.sub.connection": "server",
   "settings.keys": "link-2",
   "privacy.tab": "eye-off",
-  "sp.discord.section": "message-square-more",
+  "sp.discord.section": "discord",
   "sp.mcp.section": "bot",
   "plugins.tab.installed": "puzzle",
   "plugins.tab.browse": "search",
@@ -121,8 +121,7 @@ export function subtabs(p: SettingsPage): string[] {
       return mobile ? ["sp.sub.general", "sp.sub.content", "settings.sources"] : ["sp.sub.general", "sp.sub.content", "settings.sources", "sp.sub.player"];
     case "account": return app.account ? ["sp.sub.overview", "sp.sub.profile", "sp.sub.devices", "account.security"] : [];
     case "server": return ["sp.sub.connection", "settings.keys", "privacy.tab"];
-    // Phones: only AI assistants (no Discord there).
-    case "integrations": return onWeb() || onPhone() ? [] : ["sp.discord.section", "sp.mcp.section"];
+    case "integrations": return ["sp.discord.section", "sp.mcp.section"];
     // Installed, Browse, then one tab per plugin with its own page.
     case "plugins": return ["plugins.tab.installed", "plugins.tab.browse", ...pl.ui.pages.map((x) => `plugin-page.${x.id}`)];
     case "about": return mobile ? ["sp.sub.version", "sp.support"] : ["sp.sub.version", "sp.support", "sp.sub.shortcuts"];
@@ -146,22 +145,24 @@ export function pageShown(p: SettingsPage): boolean {
   // The web player has no equalizer, server, storage or system settings; its
   // plugins bring looks, themes and texts (web-plugins.ts).
   if (onWeb()) {
-    if (p === "integrations") return app.account != null;
+    if (p === "integrations") return true;
     return p === "overview" || p === "account" || p === "playback" || p === "appearance" || p === "plugins" || p === "transfer" || p === "status" || p === "about";
   }
   // Phones show integrations for the AI assistant settings only.
   if (p === "integrations") return onPhone() || !isMobile();
   if (p === "system") return !isMobile();
-  // Only the Android app shows notifications of its own.
-  if (p === "notifications") return app.platform === "android";
+  if (p === "notifications") return true;
   return true;
 }
 
 /** Every option the settings search finds on its own: page, sub-tab, label key
  *  (the row's label, so the row can light up), extra search words (modal.rs OPTIONS). */
 export const OPTIONS: [SettingsPage, number, string, string][] = [
+  ["notifications", 0, "sp.notify.bell", "bell glocke icon topbar titelleiste hide verstecken ausblenden notification center benachrichtigungen"],
   ["notifications", 0, "sp.notify.updates", "update version neue new benachrichtigung notification"],
   ["notifications", 0, "sp.notify.releases", "release releases neu new artist künstler folgen follow benachrichtigung notification"],
+  ["notifications", 0, "sp.notify.activity", "activity aktivität joined beigetreten mitglied member playlist benachrichtigung notification"],
+  ["notifications", 0, "sp.notify.center", "notification center benachrichtigungen liste list glocke bell zeigen show"],
   ["notifications", 0, "sp.notify.invites", "invite invites einladung einladungen playlist zusammen together benachrichtigung notification"],
   ["playback", 0, "sp.audio.quality", "streaming quality qualität bitrate"],
   ["playback", 0, "sp.playback.mode", "server client device lokal local youtube search suche taste mode modus"],
@@ -232,6 +233,9 @@ export const OPTIONS: [SettingsPage, number, string, string][] = [
   ["server", 1, "settings.keys.spotify_client_id", "api key spotify"],
   ["server", 1, "settings.keys.jamendo_client_id", "api key jamendo"],
   ["integrations", 0, "sp.discord", "discord rich presence integration integrations status activity listening"],
+  ["integrations", 0, "sp.discord.relay", "discord relay phone mobile desktop other devices andere geräte weiterleiten"],
+  ["integrations", 0, "sp.discord.mode", "discord desktop mobile mode modus local lokal relay direct gateway token login"],
+  ["integrations", 0, "sp.discord.sync_token", "discord token sync encrypted server e2e verschlüsselt web"],
   ["integrations", 0, "sp.discord.jam", "discord jam join invite button beitreten einladen teilen"],
   ["integrations", 0, "sp.discord.id", "discord application id client id app developer"],
   ["integrations", 1, "sp.mcp", "mcp model context protocol ai claude assistant ki agent"],

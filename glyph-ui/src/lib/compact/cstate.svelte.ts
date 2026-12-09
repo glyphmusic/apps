@@ -1,5 +1,7 @@
 import { cubicOut } from "svelte/easing";
 import { app } from "../state.svelte";
+import { collab } from "../collab.svelte";
+import { jam } from "../jam.svelte";
 import { fx, haptic, suspendBackground } from "../ui.svelte";
 import { holdStill } from "../motion";
 import { pwa } from "../pwa.svelte";
@@ -434,6 +436,9 @@ export function installAndroidBack() {
     if (app.pickSongs) { app.pickSongs = null; return true; }
     if (app.nameDialog) { app.nameDialog = null; return true; }
     if (app.addSongs) { app.addSongs = null; return true; }
+    if (collab.accept) { collab.accept = null; return true; }
+    if (jam.accept) { jam.accept = null; return true; }
+    if (app.sharedPreview?.prompt) { app.sharedPreview = { ...app.sharedPreview, prompt: false }; return true; }
     if (app.sharedPreview) { app.sharedPreview = null; return true; }
     if (app.onboarding) { app.onboarding = false; return true; }
     if (app.ctx || app.controlMenu) { app.closeMenus(); return true; }

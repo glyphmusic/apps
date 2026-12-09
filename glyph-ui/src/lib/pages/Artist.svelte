@@ -1179,7 +1179,7 @@
   .sim { gap: 10px; }
   .sh { display: flex; align-items: center; }
   .sh :global(.text) { font-size: var(--sm); font-weight: 500; }
-  .side { display: flex; gap: 4px; margin: 0 calc(-1 * var(--page-x)) 0 -8px; padding-right: var(--page-x); overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
+  .side { display: flex; gap: 4px; margin: 0 calc(-1 * var(--page-x)) 0 -8px; padding-right: var(--page-x); overflow-x: auto; overflow-y: hidden; scrollbar-width: none; overscroll-behavior-x: contain; }
   .ap.mob .side { margin: 0 calc(-1 * var(--page-x)); padding: 0 var(--page-x); }
   .side::-webkit-scrollbar { display: none; }
 

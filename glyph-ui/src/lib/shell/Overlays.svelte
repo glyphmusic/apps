@@ -7,6 +7,7 @@
   import { pwa } from "../pwa.svelte";
   import ContextMenu from "../overlays/ContextMenu.svelte";
   import ControlMenu from "../overlays/ControlMenu.svelte";
+  import AudioFxMenu from "../overlays/AudioFxMenu.svelte";
   import NameDialog from "../overlays/NameDialog.svelte";
   import AddShared from "../overlays/AddShared.svelte";
   import WrongSongModal from "../overlays/WrongSongModal.svelte";
@@ -24,13 +25,17 @@
   import CropDialog from "../pages/profile/CropDialog.svelte";
   import CollabDialog from "../overlays/CollabDialog.svelte";
   import CollabAccept from "../overlays/CollabAccept.svelte";
+  import JamAccept from "../overlays/JamAccept.svelte";
+  import ShareAccept from "../overlays/ShareAccept.svelte";
   import { collab } from "../collab.svelte";
+  import { jam } from "../jam.svelte";
 </script>
 
 <!-- Tauri: the mini player is a window of its own (App.svelte, #mini); Web opens a separate popup, falling back to in-page if blocked. -->
 {#if app.miniShown && !isTauri() && isWebMiniFallback()}<MiniPlayer />{/if}
 {#if app.ctx}<ContextMenu />{/if}
 {#if app.controlMenu}<ControlMenu />{/if}
+<AudioFxMenu />
 {#if app.pickSongs}<AddShared />{/if}
 {#if app.wrongSong}<WrongSongModal />{/if}
 {#if app.feedbackOpen}<FeedbackModal />{/if}
@@ -39,6 +44,8 @@
 {#if app.nameDialog}<NameDialog />{/if}
 {#if collab.inviteFor}<CollabDialog />{/if}
 {#if collab.accept}<CollabAccept />{/if}
+{#if jam.accept}<JamAccept />{/if}
+{#if app.sharedPreview?.prompt}<ShareAccept />{/if}
 {#if app.confirm}<ConfirmDialog />{/if}
 {#if app.jamOpen}<Jam />{/if}
 {#if app.onboarding}<Onboarding />{/if}

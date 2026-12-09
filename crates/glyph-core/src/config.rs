@@ -591,8 +591,9 @@ fn default_bg_blur() -> f32 {
     0.4
 }
 
-/// Notifications on the phone (Settings > Notifications, Android). Each
-/// kind also has its own channel in Android's settings.
+/// Settings > Notifications. The plain fields say which kinds notify you (on
+/// Android each also has its own channel); the `center_*` fields say which
+/// kinds show in the notification center behind the bell.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct NotificationsConfig {
@@ -602,11 +603,33 @@ pub struct NotificationsConfig {
     pub new_releases: bool,
     /// "<owner> invites you to a playlist".
     pub invites: bool,
+    /// "<someone> joined your playlist".
+    pub activity: bool,
+    /// Show the notification bell in the top bar.
+    pub bell: bool,
+    /// Notification center: invites.
+    pub center_invites: bool,
+    /// Notification center: someone joined your playlist.
+    pub center_activity: bool,
+    /// Notification center: new releases from artists you follow.
+    pub center_releases: bool,
+    /// Notification center: a new Glyph version.
+    pub center_updates: bool,
 }
 
 impl Default for NotificationsConfig {
     fn default() -> Self {
-        Self { app_updates: true, new_releases: true, invites: true }
+        Self {
+            app_updates: true,
+            new_releases: true,
+            invites: true,
+            activity: true,
+            bell: true,
+            center_invites: true,
+            center_activity: true,
+            center_releases: true,
+            center_updates: true,
+        }
     }
 }
 
@@ -692,6 +715,40 @@ pub struct AudioConfig {
     /// Output device name; None = system default.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub output_device: Option<String>,
+    /// Per-song saved playback effects (synced with the account).
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub fx_tracks: std::collections::BTreeMap<String, TrackAudioFx>,
+}
+
+/// Saved playback effects for a single track.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct TrackAudioFx {
+    pub speed: f32,
+    pub pitch: f32,
+    pub link: bool,
+    pub reverb: u8,
+    /// Optional official version (e.g. Slowed / Super Slowed / Sped Up) chosen for this song.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version: Option<glyph_protocol::Track>,
+}
+
+impl Default for TrackAudioFx {
+    fn default() -> Self {
+        Self { speed: 1.0, pitch: 0.0, link: true, reverb: 0, version: None }
+    }
+}
+
+impl TrackAudioFx {
+    pub fn sanitized(self) -> Self {
+        Self {
+            speed: if self.speed.is_finite() { self.speed.clamp(0.5, 2.0) } else { 1.0 },
+            pitch: if self.pitch.is_finite() { self.pitch.clamp(-12.0, 12.0) } else { 0.0 },
+            link: self.link,
+            reverb: self.reverb.min(100),
+            version: self.version,
+        }
+    }
 }
 
 impl Default for AudioConfig {
@@ -713,6 +770,7 @@ impl Default for AudioConfig {
             eq_bass_db: 0.0,
             eq_headroom_db: 0.0,
             output_device: None,
+            fx_tracks: std::collections::BTreeMap::new(),
         }
     }
 }
@@ -810,8 +868,23 @@ pub struct IntegrationsConfig {
     /// Presence. Off by default so private Jam codes are not exposed.
     pub discord_jam_invite: bool,
     /// Discord application ID whose name and assets the presence shows.
-    /// Empty = the ID built into the app (see `src/discord.rs`).
+    /// Empty = the ID built into the app (see `glyph_core::discord`).
     pub discord_client_id: String,
+    /// On desktop: relay songs played on another signed-in Glyph device (such
+    /// as your phone) to local Discord Rich Presence while desktop is idle.
+    pub discord_relay: bool,
+    /// On desktop: how Discord Rich Presence is sent: `"local"` (through the
+    /// locally installed Discord app via IPC) or `"direct"` (directly to
+    /// Discord Gateway with a Discord token).
+    pub discord_desktop_mode: String,
+    /// On mobile / web: how Discord Rich Presence is sent: `"relay"` (through a
+    /// running Glyph Desktop app) or `"direct"` (directly to Discord Gateway
+    /// with a Discord token).
+    pub discord_mobile_mode: String,
+    /// Opt-in (at your own risk): store the Discord token end-to-end encrypted
+    /// in your Glyph account so Direct mode can also use it on the web player
+    /// or other signed-in devices. Off by default.
+    pub discord_sync_token: bool,
 }
 
 /// Default section order for user profiles (`playlists`, `recent`).
@@ -860,7 +933,15 @@ impl Default for SharingConfig {
 
 impl Default for IntegrationsConfig {
     fn default() -> Self {
-        Self { discord_presence: true, discord_jam_invite: false, discord_client_id: String::new() }
+        Self {
+            discord_presence: true,
+            discord_jam_invite: false,
+            discord_client_id: String::new(),
+            discord_relay: true,
+            discord_desktop_mode: "local".to_string(),
+            discord_mobile_mode: "relay".to_string(),
+            discord_sync_token: false,
+        }
     }
 }
 
@@ -1157,10 +1238,12 @@ community_charts = false
         assert!(c.integrations.discord_presence);
         assert!(!c.integrations.discord_jam_invite);
         assert!(c.integrations.discord_client_id.is_empty());
-        let c = Config::from_toml("[integrations]\ndiscord_presence = false\ndiscord_jam_invite = true\ndiscord_client_id = \"123456789012345678\"\n").unwrap();
+        assert_eq!(c.integrations.discord_desktop_mode, "local");
+        let c = Config::from_toml("[integrations]\ndiscord_presence = false\ndiscord_jam_invite = true\ndiscord_client_id = \"123456789012345678\"\ndiscord_desktop_mode = \"direct\"\n").unwrap();
         assert!(!c.integrations.discord_presence);
         assert!(c.integrations.discord_jam_invite);
         assert_eq!(c.integrations.discord_client_id, "123456789012345678");
+        assert_eq!(c.integrations.discord_desktop_mode, "direct");
     }
 
     #[test]

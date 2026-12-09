@@ -2,7 +2,7 @@
 // glyph-app::account remote playback over /v1/devices/playback/* so users on
 // web can see their signed-in PC/phone devices, transfer playback to/from
 // them, and control them from the Connect sidebar.
-import type { BackendEvents, PlayerState, Track } from "./types";
+import type { BackendEvents, PlayerState, QueueState, Track } from "./types";
 import type { DeviceX } from "../connect";
 import { t } from "../i18n.svelte";
 import {
@@ -17,16 +17,18 @@ const OUTPUT_GRACE_MS = 20_000;
 const OPTIMISTIC_MS = 6_000;
 const POSITION_RUN_ON_MS = 40_000;
 const POLL_FAILURES = 3;
+const MAX_SYNC_UPCOMING = 50;
 
 export interface WebConnectHost {
   isSignedIn: () => boolean;
   withToken: <T>(fn: (token: string) => Promise<T>) => Promise<T>;
   getLocalPlayer: () => PlayerState;
+  getLocalQueue: () => QueueState;
   isLocalPlaying: () => boolean;
   getUpcoming: (limit: number) => Track[];
   emit: <K extends keyof BackendEvents>(ev: K, p: BackendEvents[K]) => void;
   onApplyCommand: (cmd: PlaybackCommandWire) => Promise<void>;
-  onResumeLocal: (track: Track, positionSec: number, playing: boolean) => void;
+  onResumeLocal: (track: Track, upcoming: Track[], context: string | null, positionSec: number, playing: boolean) => void;
   pauseLocal: () => void;
 }
 
@@ -89,6 +91,7 @@ export class WebConnectManager {
       if (had) {
         this.host.emit("devices", []);
         this.host.emit("player", { ...this.host.getLocalPlayer() });
+        this.host.emit("queue", { ...this.host.getLocalQueue() });
       }
       return;
     }
@@ -131,6 +134,8 @@ export class WebConnectManager {
     const id = this.targetId;
     const o = this.outputs.find((x) => x.device.id === id) ?? null;
     const track = o?.state.track ?? null;
+    const upcoming = o?.state.upcoming ? [...o.state.upcoming] : [];
+    const context = o?.state.context ?? null;
     const posSec = o ? this.outputPositionMs(o) / 1000 : 0;
     const playing = o ? this.effectivePlaying(o) : false;
 
@@ -145,9 +150,10 @@ export class WebConnectManager {
     this.emitDevices();
 
     if (track) {
-      this.host.onResumeLocal(track, posSec, playing);
+      this.host.onResumeLocal(track, upcoming, context, posSec, playing);
     } else {
       this.host.emit("player", { ...this.host.getLocalPlayer() });
+      this.host.emit("queue", { ...this.host.getLocalQueue() });
     }
     this.schedulePoll(300);
     return this.devicesJson();
@@ -157,16 +163,62 @@ export class WebConnectManager {
     if (!this.targetId) return false;
     const target = this.targetId;
     const now = Date.now();
+    const o = this.outputs.find((x) => x.device.id === target);
     if (cmd.action === "play") this.playingHint = { playing: true, at: now };
     else if (cmd.action === "pause" || cmd.action === "stop") this.playingHint = { playing: false, at: now };
     else if (cmd.action === "seek") this.optimisticPos = { ms: cmd.position_ms, at: now };
     else if (cmd.action === "volume") this.optimisticVol = { volume: cmd.volume, at: now };
+    else if (o) {
+      if (cmd.action === "shuffle") o.state.shuffle = cmd.on;
+      else if (cmd.action === "repeat") o.state.repeat = cmd.mode;
+      else if (cmd.action === "queue_clear") {
+        o.state.upcoming = [];
+        o.state.manual_len = 0;
+      } else if (cmd.action === "queue_remove") {
+        const up = o.state.upcoming ?? [];
+        if (cmd.index >= 0 && cmd.index < up.length) {
+          up.splice(cmd.index, 1);
+          o.state.upcoming = up;
+          if (cmd.index < (o.state.manual_len ?? 0)) {
+            o.state.manual_len = Math.max(0, (o.state.manual_len ?? 0) - 1);
+          }
+        }
+      } else if (cmd.action === "queue_move") {
+        const up = o.state.upcoming ?? [];
+        if (cmd.from >= 0 && cmd.from < up.length && cmd.to >= 0 && cmd.to < up.length && cmd.from !== cmd.to) {
+          const [it] = up.splice(cmd.from, 1);
+          up.splice(cmd.to, 0, it);
+          o.state.upcoming = up;
+        }
+      } else if (cmd.action === "queue_add") {
+        const up = o.state.upcoming ? [...o.state.upcoming] : [];
+        const manual = Math.min(o.state.manual_len ?? 0, up.length);
+        const at = cmd.next ? 0 : manual;
+        up.splice(at, 0, ...cmd.tracks);
+        o.state.upcoming = up.slice(0, MAX_SYNC_UPCOMING);
+        o.state.manual_len = Math.min(manual + cmd.tracks.length, o.state.upcoming.length);
+      }
+    }
 
     this.emitRemotePlayer();
-    void this.fireCommand(target, cmd).then(() => {
+    this.emitRemoteQueue();
+    const wireCmd: PlaybackCommandWire = cmd.action === "queue_add"
+      ? { action: "queue_add", tracks: cmd.tracks.map(wireTrack), next: cmd.next }
+      : cmd;
+    void this.fireCommand(target, wireCmd).then(() => {
       this.schedulePoll(350);
     });
     return true;
+  }
+
+  remoteUpcomingIndex(uiIndex: number): number | null {
+    if (!this.targetId) return null;
+    const o = this.outputs.find((x) => x.device.id === this.targetId);
+    if (!o) return null;
+    const first = o.state.track ? 1 : 0;
+    const idx = uiIndex - first;
+    const up = o.state.upcoming ?? [];
+    return idx >= 0 && idx < up.length ? idx : null;
   }
 
   transferTracks(tracks: Track[], index: number): boolean {
@@ -223,7 +275,9 @@ export class WebConnectManager {
   private ownState(): PlaybackStateWire {
     const controlling = this.targetId !== null;
     const p = this.host.getLocalPlayer();
+    const q = this.host.getLocalQueue();
     const playing = !controlling && (p.status === "playing" || p.status === "loading");
+    const upcoming = controlling ? [] : this.host.getUpcoming(MAX_SYNC_UPCOMING).map(wireTrack);
     return {
       acknowledgements: true,
       track: controlling ? null : (p.current ? wireTrack(p.current) : null),
@@ -232,6 +286,11 @@ export class WebConnectManager {
       duration_ms: controlling ? null : (p.duration != null ? Math.round(p.duration * 1000) : null),
       volume: Math.max(0, Math.min(1, p.volume ?? 0.8)),
       available: !controlling,
+      upcoming,
+      manual_len: controlling ? 0 : Math.min(q.user ?? 0, upcoming.length),
+      context: controlling ? null : (q.context ?? null),
+      shuffle: controlling ? false : Boolean(p.shuffle),
+      repeat: controlling ? "off" : (p.repeat ?? "off"),
     };
   }
 
@@ -258,6 +317,7 @@ export class WebConnectManager {
     if (!o) return null;
     const playing = this.effectivePlaying(o);
     const vol = this.remoteVolume() ?? o.state.volume;
+    const rep = o.state.repeat === "all" || o.state.repeat === "one" ? o.state.repeat : "off";
     return {
       status: playing ? "playing" : "paused",
       current: o.state.track,
@@ -265,9 +325,25 @@ export class WebConnectManager {
       duration: o.state.duration_ms != null ? o.state.duration_ms / 1000 : null,
       volume: vol,
       muted: vol <= 0.001,
+      shuffle: Boolean(o.state.shuffle),
+      repeat: rep,
       source: o.state.track?.source ?? null,
       preview: false,
       error: this.error,
+    };
+  }
+
+  remoteQueueDto(): QueueState | null {
+    if (!this.targetId) return null;
+    const o = this.outputs.find((x) => x.device.id === this.targetId);
+    if (!o) return null;
+    const up = o.state.upcoming ?? [];
+    const items = o.state.track ? [o.state.track, ...up] : [...up];
+    return {
+      items,
+      index: o.state.track ? 0 : null,
+      user: Math.min(o.state.manual_len ?? 0, up.length),
+      context: o.state.context ?? null,
     };
   }
 
@@ -278,6 +354,11 @@ export class WebConnectManager {
   private emitRemotePlayer() {
     const dto = this.remotePlayerDto();
     if (dto) this.host.emit("player", dto);
+  }
+
+  private emitRemoteQueue() {
+    const dto = this.remoteQueueDto();
+    if (dto) this.host.emit("queue", dto);
   }
 
   private selectOutput(id: string) {
@@ -292,6 +373,7 @@ export class WebConnectManager {
     this.optimisticVol = null;
     this.host.pauseLocal();
     this.emitRemotePlayer();
+    this.emitRemoteQueue();
     this.emitDevices();
     this.schedulePoll(200);
   }
@@ -307,7 +389,7 @@ export class WebConnectManager {
     if (previous) {
       const prevOut = this.outputs.find((x) => x.device.id === previous);
       if (prevOut?.state.track) {
-        tracks = [prevOut.state.track];
+        tracks = [prevOut.state.track, ...(prevOut.state.upcoming ?? []).slice(0, 99)];
         positionMs = Math.round(this.outputPositionMs(prevOut));
         playing = this.effectivePlaying(prevOut);
       }
@@ -453,6 +535,7 @@ export class WebConnectManager {
             this.optimisticVol = null;
           }
           this.emitRemotePlayer();
+          this.emitRemoteQueue();
         } else {
           this.missingSince ??= Date.now();
           if (!cur || Date.now() - this.missingSince > OUTPUT_GRACE_MS) {
@@ -464,6 +547,7 @@ export class WebConnectManager {
             this.error = t("connect.account.offline");
             this.errorAt = null;
             this.host.emit("player", { ...this.host.getLocalPlayer(), error: this.error });
+            this.host.emit("queue", { ...this.host.getLocalQueue() });
           }
         }
       }

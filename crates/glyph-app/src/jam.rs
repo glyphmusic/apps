@@ -626,11 +626,12 @@ fn emit_jam(core: &Core) {
 }
 
 /// A `glyph://jam/...` link or jam code reached the app (deep link, second
-/// instance, pasted into the search bar). Joins it when the backend is up.
+/// instance, pasted into the search bar). Opens the Jam panel and asks
+/// whether to join once the backend is up.
 pub fn open_link(core: &Arc<Core>, link: &str) {
-    if glyph_protocol::jam::normalize_code(link).is_none() {
+    let Some(code) = glyph_protocol::jam::normalize_code(link) else {
         return;
-    }
+    };
     {
         let mut u = lock(&rt().jam);
         u.resume = None;
@@ -638,20 +639,12 @@ pub fn open_link(core: &Arc<Core>, link: &str) {
         u.resume_tries = 0;
     }
     if core.backend().is_none() {
-        lock(&rt().jam).pending = Some(link.to_string());
+        lock(&rt().jam).pending = Some(code);
         wake_net();
         return;
     }
     wake_net();
-    let (core, link) = (core.clone(), link.to_string());
-    crate::rt::spawn(async move {
-        // The Connect panel shows the Jam page, as in the GPUI app.
-        core.emit("jam_open", json!({}));
-        match join(&core, &link).await {
-            Ok(()) => emit_jam(&core),
-            Err(e) => toast(&core, &problem_key(&e), Value::Null, None, "info"),
-        }
-    });
+    core.emit("jam_open", json!({ "code": code }));
 }
 
 /// Status for Settings > Playback (`playback_status`).

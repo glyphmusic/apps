@@ -27,6 +27,7 @@ pub mod catalog;
 pub mod collab;
 pub mod cover;
 pub mod dedupe;
+pub mod discord;
 pub mod drift;
 pub mod e2e;
 pub mod e2e_sync;
@@ -1078,6 +1079,36 @@ impl Backend {
                 }
             }
             Ok::<_, anyhow::Error>(r)
+        })
+        .await?
+    }
+
+    /// Resolves official slowed / sped up versions for a song via the server cache.
+    pub async fn resolve_versions(&self, track: &Track) -> anyhow::Result<serde_json::Value> {
+        let (inner, track) = (self.cur(), track.clone());
+        self.spawn(async move {
+            let Some(server) = inner.server.as_ref() else {
+                return Ok(serde_json::json!({ "versions": [], "cached": false }));
+            };
+            server.resolve_versions(&track).await
+        })
+        .await?
+    }
+
+    /// Records a listener's chosen official version in the server cache.
+    pub async fn pick_version(
+        &self,
+        base: &Track,
+        version: &Track,
+        label: String,
+        kind: String,
+    ) -> anyhow::Result<serde_json::Value> {
+        let (inner, base, version) = (self.cur(), base.clone(), version.clone());
+        self.spawn(async move {
+            let Some(server) = inner.server.as_ref() else {
+                return Ok(serde_json::json!({ "ok": false, "versions": [] }));
+            };
+            server.pick_version(&base, &version, &label, &kind).await
         })
         .await?
     }

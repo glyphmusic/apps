@@ -13,7 +13,7 @@
 //! from older versions were sealed with a password-derived key; a device that
 //! still has that key opens them once and pushes them in the new form.
 
-use crate::config::{ApiKeys, AudioQuality, Config, IntegrationsConfig, UpdatesConfig, VisualsConfig, VolumeLevel};
+use crate::config::{ApiKeys, AudioQuality, Config, IntegrationsConfig, TrackAudioFx, UpdatesConfig, VisualsConfig, VolumeLevel};
 use crate::sync::{Key, SyncState};
 use chacha20poly1305::aead::{Aead, KeyInit};
 use chacha20poly1305::{XChaCha20Poly1305, XNonce};
@@ -25,6 +25,7 @@ use std::collections::HashSet;
 
 /// Key of the one encrypted item.
 pub const API_KEYS: &str = "api_keys";
+pub const DISCORD_TOKEN: &str = "discord_token";
 
 pub fn secret_key() -> Key {
     (kind::SECRET.to_string(), API_KEYS.to_string())
@@ -62,6 +63,8 @@ struct Audio {
     eq_bass_db: Option<f32>,
     #[serde(default)]
     eq_headroom_db: Option<f32>,
+    #[serde(default)]
+    fx_tracks: Option<std::collections::BTreeMap<String, TrackAudioFx>>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -159,7 +162,7 @@ pub const GROUPS: &[Group] = &[
         )],
     },
     Group { id: "eq", parts: &[("audio", &["eq_enabled", "eq_preset", "eq_gains", "eq_bass_db", "eq_headroom_db"])] },
-    Group { id: "sound", parts: &[("audio", &["crossfade_s", "quality", "download_quality", "level", "normalize", "hide_explicit"])] },
+    Group { id: "sound", parts: &[("audio", &["crossfade_s", "quality", "download_quality", "level", "normalize", "hide_explicit", "fx_tracks"])] },
     Group { id: "playback", parts: &[("playback", &[]), ("player", &[]), ("lists", &[])] },
     Group { id: "sources", parts: &[("providers", &[])] },
     Group { id: "language", parts: &[("general", &[])] },
@@ -312,6 +315,7 @@ fn raw_items(cfg: &Config, vault: Option<&Vault>) -> Vec<(Key, Value)> {
                 eq_gains: a.eq_gains.clone(),
                 eq_bass_db: Some(a.eq_bass_db),
                 eq_headroom_db: Some(a.eq_headroom_db),
+                fx_tracks: Some(a.fx_tracks.clone()),
             }),
         ),
         (
@@ -332,6 +336,13 @@ fn raw_items(cfg: &Config, vault: Option<&Vault>) -> Vec<(Key, Value)> {
     if let Some(vault) = vault {
         let plain = serde_json::to_vec(&cfg.persisted_keys()).unwrap_or_default();
         v.push((secret_key(), vault.seal(&plain)));
+        if cfg.integrations.discord_sync_token {
+            if let Some(tok) = crate::discord::load_token() {
+                if let Ok(plain) = serde_json::to_vec(&tok) {
+                    v.push(((kind::SECRET.to_string(), DISCORD_TOKEN.to_string()), vault.seal(&plain)));
+                }
+            }
+        }
     }
     v
 }
@@ -349,6 +360,8 @@ pub struct SettingsApplied {
     pub providers_changed: bool,
     /// Keys arrived that no key on this device opens (left alone).
     pub locked: bool,
+    /// Encrypted Discord token arrived from another device and was stored locally.
+    pub discord_token_changed: bool,
 }
 
 /// Apply remote `setting` / `secret` items to `cfg` and record the result as
@@ -492,6 +505,9 @@ pub fn apply_preserving(
                 if let Some(h) = x.eq_headroom_db.filter(|h| h.is_finite()) {
                     a.eq_headroom_db = h.clamp(0.0, 12.0);
                 }
+                if let Some(ft) = x.fx_tracks {
+                    a.fx_tracks = ft.into_iter().map(|(k, v)| (k, v.sanitized())).collect();
+                }
             }
             (kind::SETTING, "player") => {
                 let Some(x) = parse::<Player>(v) else { continue };
@@ -525,6 +541,29 @@ pub fn apply_preserving(
                     // overwritten nor deleted by this device.
                     match open(legacy) {
                         Some(keys) => cfg.set_persisted_keys(keys),
+                        None => out.locked = true,
+                    }
+                    state.forget(&key);
+                    continue;
+                }
+            }
+            (kind::SECRET, DISCORD_TOKEN) => {
+                let open = |k: Option<&Vault>| k.and_then(|k| k.open(v)).and_then(|p| serde_json::from_slice::<String>(&p).ok());
+                if let Some(tok) = open(vault) {
+                    if crate::discord::load_token().as_deref() != Some(tok.as_str()) {
+                        if crate::discord::save_token(&tok).is_ok() {
+                            out.discord_token_changed = true;
+                        }
+                    }
+                } else {
+                    match open(legacy) {
+                        Some(tok) => {
+                            if crate::discord::load_token().as_deref() != Some(tok.as_str()) {
+                                if crate::discord::save_token(&tok).is_ok() {
+                                    out.discord_token_changed = true;
+                                }
+                            }
+                        }
                         None => out.locked = true,
                     }
                     state.forget(&key);

@@ -19,7 +19,21 @@ export function openUrl(url: string) {
 
 /** Copies text; false when the browser refuses. */
 export async function copyText(text: string): Promise<boolean> {
-  try { await navigator.clipboard.writeText(text); return true; } catch { return false; }
+  try { await navigator.clipboard.writeText(text); return true; } catch { /* try the old way */ }
+  // Embedded browsers and pages without clipboard permission: a hidden
+  // text field and the old copy command, then the app's own clipboard.
+  try {
+    const ta = document.createElement("textarea");
+    ta.value = text;
+    ta.setAttribute("readonly", "");
+    ta.style.cssText = "position:fixed;top:0;left:0;opacity:0;pointer-events:none";
+    document.body.appendChild(ta);
+    ta.select();
+    const ok = document.execCommand("copy");
+    ta.remove();
+    if (ok) return true;
+  } catch { /* fall through */ }
+  try { await backend().call("copy_text", { text }); return true; } catch { return false; }
 }
 
 export async function readClipboard(): Promise<string> {

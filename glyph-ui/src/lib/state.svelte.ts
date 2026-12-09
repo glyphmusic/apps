@@ -33,6 +33,7 @@ import { cleanFolderName, deleteFolder as dropFolder, folderOf, folderPlaylists,
 import { extractErrorCode, inferErrorCodeFromKey, normalizeErrorCode, stripErrorCode } from "./errors";
 import { recentErrors } from "./recent-errors.svelte";
 import { checkStatusSoon } from "./glyph-status.svelte";
+import { audioFx } from "./audio-fx.svelte";
 
 /** Error codes that suggest a Glyph service or upstream may be offline. */
 const STATUS_CHECK_CODES = new Set([
@@ -63,7 +64,7 @@ function moveIn(q: QueueState, from: number, to: number) {
 }
 
 export type View =
-  | "home" | "search" | "library" | "now_playing" | "list" | "artist" | "profile" | "section" | "releases" | "similar" | "stats" | "taste" | "local" | "server"
+  | "home" | "search" | "library" | "now_playing" | "list" | "artist" | "profile" | "section" | "releases" | "similar" | "stats" | "taste" | "local" | "server" | "notifications"
   /** A plugin's own page (`openPlugin` names the plugin). */
   | "plugin";
 
@@ -72,7 +73,7 @@ export type SettingsPage =
 
 export type SearchFilter = "all" | "tracks" | "albums" | "artists" | "playlists" | "plugins";
 
-export type ControlMenu = "sleep" | "sort" | "mini" | "repeat" | "shuffle" | "back" | "forward" | "volume" | "account" | "create" | "download" | "pick";
+export type ControlMenu = "sleep" | "more" | "sort" | "mini" | "repeat" | "shuffle" | "back" | "forward" | "volume" | "account" | "create" | "download" | "pick";
 
 export interface Route { view: View; list: ListKey | null; artist: string | null; profile: string | null; section: Section | null; scrollTop?: number; plugin?: string | null }
 export interface Section { title: string; icon: string; tracks: Track[]; subtitle?: string; tags?: string[]; canSavePlaylist?: boolean; /** Creator line ("Made for you" for mixes). */ by?: string; /** Optional accent hue (0..360) for the hero gradient before cover tint loads. */ accentHue?: number; /** Generated mix: draw the brand cover (lib/brand/MixCover). */ mix?: { id: string; label: string } }
@@ -308,11 +309,11 @@ class App {
   nameDialog = $state<NameDialog | null>(null);
   addSongs = $state<{ id: string; tab: number } | null>(null);
   toasts = $state<Toast[]>([]);
-  confirm = $state<{ title: string; body: string; ok: string; danger?: boolean; run: () => void } | null>(null);
+  confirm = $state<{ title: string; body: string; ok: string; danger?: boolean; person?: { id: string; handle: string; avatar: string | null }; run: () => void } | null>(null);
   /** A shared playlist link, shown as a preview until "Add to library" (GPUI shared_preview). */
   /** A shared playlist shown before it is saved; `id` of its glyph.my/p/<id>
    *  link when the web player opened one (its page address). */
-  sharedPreview = $state<{ code: string; link: string; author: string | null; id?: string } | null>(null);
+  sharedPreview = $state<{ code: string; link: string; author: string | null; id?: string; name?: string; prompt?: boolean } | null>(null);
   /** Phone share menu (compact/ShareSheet.svelte): what is being shared. */
   shareSheet = $state<ShareTarget | null>(null);
   /** Songs shared or opened with Glyph: where they go (overlays/AddShared.svelte). */
@@ -836,7 +837,9 @@ class App {
       else if (this.radioSawLoading || (p.current && trackKey(p.current) !== prevKey)) this.radioStarted();
     }
     const key = p.current ? trackKey(p.current) : null;
+    audioFx.hydrate();
     if (key && key !== prevKey) {
+      audioFx.onTrackKey(key, this.config.audio.fx_tracks);
       this.loadLyrics();
       this.preloadTrackArtists(p.current!);
       this.scheduleUpcomingArtistPreload();
@@ -898,7 +901,7 @@ class App {
     const { pos, at } = this.posAnchor;
     if (this.player.status !== "playing") return pos * 1000;
     const d = this.player.duration ?? Infinity;
-    return Math.min(d, pos + (performance.now() - at) / 1000) * 1000;
+    return Math.min(d, pos + ((performance.now() - at) / 1000) * audioFx.effectiveSpeed) * 1000;
   }
 
   /** Smooth position between reports (delegates to video position while in video mode). */
@@ -908,7 +911,7 @@ class App {
     const { pos, at } = this.posAnchor;
     if (this.player.status !== "playing") return pos;
     const d = this.player.duration ?? Infinity;
-    return Math.min(d, pos + (performance.now() - at) / 1000);
+    return Math.min(d, pos + ((performance.now() - at) / 1000) * audioFx.effectiveSpeed);
   }
 
   isCurrent(t: Track) { return !!this.player.current && sameTrack(this.player.current, t); }
@@ -2043,14 +2046,17 @@ class App {
     if (!r?.code) { this.toastProblem(t("share.gone")); return; }
     if (r.share_kind === "artist" && r.name) { this.openArtistPage(r.name); return; }
     this.openListView({ kind: "album", title: r.name ?? "", artist: "", tracks: r.tracks ?? [] });
-    this.sharedPreview = { code: r.code, link: r.link ?? "", author: r.author ?? null, id };
+    this.sharedPreview = { code: r.code, link: r.link ?? "", author: r.author ?? null, id, name: r.name ?? "", prompt: true };
   }
   /** Links or codes pasted / shared to Glyph. Several service links open
    *  the "move from another app" screen (Rust answers `{ kind: "migrate" }`). */
   async importText(text: string, ask = false) {
-    // A playlist invite link: ask whether to join.
+    // A playlist invite link: ask whether to join (with playlist preview behind).
     const invite = text.trim().match(/^(?:glyph:\/\/invite\/|https?:\/\/[^/\s]+\/i\/)([A-Za-z0-9_-]{6,64})\/?(?:[?#].*)?$/);
     if (invite) { void import("./collab.svelte").then((c) => c.openAccept(invite[1])); return; }
+    // A Jam invite link or code: open the Jam panel and ask whether to join.
+    const jamLink = text.trim().match(/^(?:glyph:\/\/jam\/|glyph:jam:|https?:\/\/[^/\s]+\/jam\/)([A-Za-z0-9- ]{6,12})\/?(?:[?#].*)?$/i);
+    if (jamLink) { void import("./jam.svelte").then((j) => j.openAccept(jamLink[1])); return; }
     const r = await backend().call<{ kind?: string; text?: string; id?: string; name?: string; code?: string; link?: string; author?: string | null; tracks?: Track[] } | undefined | void>("import_text", { text, ask });
     if (!r || typeof r !== "object") return;
     if (r.kind === "pick" && r.tracks?.length) { this.ctx = null; this.pickSongs = { tracks: r.tracks }; return; }
@@ -2060,9 +2066,9 @@ class App {
     } else if (r.kind === "playlist" && r.id) this.openListView({ kind: "playlist", id: r.id });
     else if (r.kind === "artist" && r.name) this.openArtistPage(r.name);
     else if (r.kind === "share_preview" && r.code) {
-      // A shared playlist: shown first, saved with "Add to library".
+      // A shared playlist: shown in the background, dialog asks to add to library.
       this.openListView({ kind: "album", title: r.name ?? "", artist: "", tracks: r.tracks ?? [] });
-      this.sharedPreview = { code: r.code, link: r.link ?? "", author: r.author ?? null };
+      this.sharedPreview = { code: r.code, link: r.link ?? "", author: r.author ?? null, name: r.name ?? "", prompt: true };
     }
   }
 
@@ -2585,8 +2591,8 @@ class App {
   }
 
   // ---- menus, toasts ----
-  openCtx(m: CtxMenu) { this.controlMenu = null; this.ctx = m; }
-  closeMenus() { this.ctx = null; this.controlMenu = null; }
+  openCtx(m: CtxMenu) { this.controlMenu = null; audioFx.closeMenu(); this.ctx = m; }
+  closeMenus() { this.ctx = null; this.controlMenu = null; audioFx.closeMenu(); }
   openWrongSong(track: Track) { this.closeMenus(); this.wrongSong = track; }
   openFeatureGuide(tab = 0) { this.closeMenus(); this.settingsOpen = false; this.featureGuideTab = tab; this.featureGuide = true; }
   /** Phones show almost no toasts: only problems and the ones with a

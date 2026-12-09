@@ -618,6 +618,10 @@ export class WebMcpManager {
         discord_presence: c.integrations.discord_presence,
         discord_jam_invite: c.integrations.discord_jam_invite,
         discord_client_id: c.integrations.discord_client_id,
+        discord_relay: c.integrations.discord_relay,
+        discord_desktop_mode: c.integrations.discord_desktop_mode,
+        discord_mobile_mode: c.integrations.discord_mobile_mode,
+        discord_sync_token: c.integrations.discord_sync_token,
       },
       providers: {
         enabled: c.providers.enabled,
@@ -801,6 +805,20 @@ export class WebMcpManager {
       if (intg.discord_presence !== undefined) { c.integrations.discord_presence = bool(intg.discord_presence, "integrations.discord_presence"); updated.push("integrations.discord_presence"); }
       if (intg.discord_jam_invite !== undefined) { c.integrations.discord_jam_invite = bool(intg.discord_jam_invite, "integrations.discord_jam_invite"); updated.push("integrations.discord_jam_invite"); }
       if (intg.discord_client_id !== undefined) { c.integrations.discord_client_id = String(intg.discord_client_id).trim(); updated.push("integrations.discord_client_id"); }
+      if (intg.discord_relay !== undefined) { c.integrations.discord_relay = bool(intg.discord_relay, "integrations.discord_relay"); updated.push("integrations.discord_relay"); }
+      if (intg.discord_desktop_mode !== undefined) {
+        const m = String(intg.discord_desktop_mode).trim();
+        if (m !== "local" && m !== "direct") throw new Error("integrations.discord_desktop_mode must be 'local' or 'direct'");
+        c.integrations.discord_desktop_mode = m;
+        updated.push("integrations.discord_desktop_mode");
+      }
+      if (intg.discord_mobile_mode !== undefined) {
+        const m = String(intg.discord_mobile_mode).trim();
+        if (m !== "relay" && m !== "direct") throw new Error("integrations.discord_mobile_mode must be 'relay' or 'direct'");
+        c.integrations.discord_mobile_mode = m;
+        updated.push("integrations.discord_mobile_mode");
+      }
+      if (intg.discord_sync_token !== undefined) { c.integrations.discord_sync_token = bool(intg.discord_sync_token, "integrations.discord_sync_token"); updated.push("integrations.discord_sync_token"); }
     }
 
     const prov = obj(args.providers);

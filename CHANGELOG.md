@@ -1,15 +1,28 @@
 # Changelog
 
-## 0.17.2 - 2026-12-09
+## 0.17.3 - 2026-12-09
+
+### Added
+
+- Mobile & Web: Discord Rich Presence is now available in Settings > Integrations > Discord. By default it relays what you play through a running Glyph Desktop app on the same account (no Discord token required); optionally you can switch to Direct mode (at your own risk), sign in with Discord on Android or paste a token, and optionally store the token end-to-end encrypted in your Glyph account so Direct mode also works in the web player without copying the token again.
+- Notification center: a bell at the top right lists playlist invites, people who want into or joined your Jam (with the Jam code to copy), AI assistants asking for access (allow or decline right there), people who joined your shared playlists, new releases (grouped into one row) and app updates; *View all* opens them as a page. You can hide the bell.
+- Invites to a shared playlist or a Jam open a pop-up to accept, with the playlist or Jam already open behind it. Names show with their profile picture and codes with a copy button, right in the text.
+- Sound menu: official versions show an icon each and how much longer or shorter they are than the original; the playing one is highlighted.
+- Plugin pages: no back button any more, a header with the plugin's name, its rows and its own content each in a card (tables, lists and buttons look like the rest of Glyph).
+- Sidebar: pinned playlists show a small pin and sit apart from the recent ones. Right-click lets you pin a list to the sidebar or unpin it there.
+- Artist menu: clearer icons, and "Don't show this artist" is red as a whole, not only its icon.
+- Selecting songs: the bar is clearer. The count stands out, the actions are labelled buttons that only show once something is picked, and "Clear Liked Songs" only shows while nothing is picked. Same on phones.
+- Settings > Notifications: choose for each kind whether it notifies you (a phone notification on Android, a short pop-up elsewhere) and whether it shows in the notification center.
+- Desktop: Settings > Integrations > Discord adds a *Relay from other devices* toggle (on by default) so songs played on your phone appear in Discord while your computer is idle or paused.
+
+### Changed
+
+- The *Help* link next to an error code opens its own page, like `errors.glyph.my/gx-play-001`.
 
 ### Fixed
 
 - Spatial audio: the surround icon now shows up. The Glyph server needs a while to check a song, and the app asked only once; now it asks again until the check is done.
 - Creating an account in the web player: a name that is taken or reserved now says so, with the right error code, instead of "check the connection".
-
-### Changed
-
-- The *Help* link next to an error code opens its own page, like `errors.glyph.my/gx-play-001`.
 
 ## 0.17.1 - 2026-12-09
 

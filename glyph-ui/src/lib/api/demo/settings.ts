@@ -323,6 +323,29 @@ export const handlers: Record<string, DemoHandler> = {
   eq_file: (_, a) => ({ name: `${String(a.name).replace(/[\\/:*?"<>|]/g, "-")}.glyph-eq`, text: JSON.stringify({ name: a.name, gains: a.gains }, null, 2) }),
 
   server_info: (ctx) => ({ kind: "server", url: ctx.config.server_url || "https://api.glyph.my", version: "0.11.0", auth_required: false, discord_builtin: true }),
+  discord_status: (ctx) => {
+    const canLogin = typeof location !== "undefined" && new URLSearchParams(location.search).get("platform") === "android";
+    const hasTok = Boolean((st as { discordToken?: boolean }).discordToken);
+    return {
+      mode: canLogin ? (ctx.config.integrations.discord_mobile_mode || "relay") : (ctx.config.integrations.discord_desktop_mode || "local"),
+      state: hasTok ? "connected" : "disconnected",
+      username: hasTok ? "demo_user" : null,
+      error: null,
+      has_token: hasTok,
+      desktop_name: "Demo PC",
+      signed_in: true,
+      can_login: canLogin,
+    };
+  },
+  discord_set_token: () => {
+    (st as { discordToken?: boolean }).discordToken = true;
+    return { mode: "direct", state: "connected", username: "demo_user", error: null, has_token: true, desktop_name: "Demo PC", signed_in: true, can_login: typeof location !== "undefined" && new URLSearchParams(location.search).get("platform") === "android" };
+  },
+  discord_clear_token: () => {
+    (st as { discordToken?: boolean }).discordToken = false;
+    return { mode: "direct", state: "disconnected", username: null, error: null, has_token: false, desktop_name: "Demo PC", signed_in: true, can_login: typeof location !== "undefined" && new URLSearchParams(location.search).get("platform") === "android" };
+  },
+  discord_login: () => null,
   server_test: async (_, a) => { await lag(600); return /^https?:\/\//.test(String(a.url)) ? { ok: true, text: `Reachable · v0.11.0`, auth_required: false } : { ok: false, text: "Not reachable", auth_required: false }; },
   server_store_token: () => {},
   retry_backend: () => {},
@@ -436,7 +459,15 @@ export const handlers: Record<string, DemoHandler> = {
       title: "Demo Page",
       text: "This sample plugin has its own page in the sidebar.",
       empty: "",
-      rows: [{ id: "status", title: "Plugin status", subtitle: "Installed in the local test server", value: "Active", actions: [] }],
+      // A full page, like a real plugin could fill it: rows with values and
+      // buttons, then free content (headings, lists, a table, buttons).
+      rows: [
+        { id: "status", title: "Plugin status", subtitle: "Installed in the local test server", value: "Active", actions: [] },
+        { id: "sync", title: "Last.fm scrobbling", subtitle: "Sends what you play to last.fm/user/demo", value: "1,284 today", actions: [{ id: "pause", label: "Pause" }] },
+        { id: "cache", title: "Lyrics cache", subtitle: "Saved lyrics for offline use", value: "42 MB", actions: [{ id: "clear", label: "Clear" }, { id: "open", label: "Show" }] },
+        { id: "account", title: "Connected account", subtitle: "Signed in as demo_user", value: "", actions: [{ id: "signout", label: "Sign out" }] },
+      ],
+      html: "<h3>Top this week</h3><p>Your most played songs, counted by this plugin.</p><table><tr><th>#</th><th>Song</th><th>Artist</th><th>Plays</th></tr><tr><td>1</td><td>Let It Happen</td><td>Tame Impala</td><td>38</td></tr><tr><td>2</td><td>Little Dark Age</td><td>MGMT</td><td>27</td></tr><tr><td>3</td><td>Oncle Jazz</td><td>Men I Trust</td><td>19</td></tr></table><h3>Quick actions</h3><ul><li>Make a playlist from this list</li><li>Share your week as a picture</li></ul><p><button data-action=\"make\">Make playlist</button> <button data-action=\"share\">Share</button></p>",
     } satisfies PluginView,
   } : null,
   plugin_pin_icon: () => {},

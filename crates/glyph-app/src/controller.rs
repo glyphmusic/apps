@@ -632,8 +632,12 @@ impl Core {
                 duration: r.duration,
                 volume: r.volume,
                 muted: false,
-                shuffle: st.queue.shuffle(),
-                repeat: dto::repeat_name(st.queue.repeat()),
+                shuffle: r.shuffle,
+                repeat: match r.repeat.as_str() {
+                    "all" => "all",
+                    "one" => "one",
+                    _ => "off",
+                },
                 source: None,
                 preview: false,
                 error: r.error,
@@ -662,6 +666,9 @@ impl Core {
     }
 
     pub fn queue_dto(&self) -> Value {
+        if let Some(q) = crate::account::remote_queue(self) {
+            return q;
+        }
         let st = self.st();
         dto::queue(&st.queue, st.context.as_ref())
     }
@@ -2213,6 +2220,9 @@ impl Core {
 
     /// Shuffle on or off; the style (smart / random) is Settings > Playback.
     pub fn set_shuffle(&self, on: bool) {
+        if crate::account::control(self, glyph_protocol::playback::Command::Shuffle { on }) {
+            return;
+        }
         {
             let mut st = self.st();
             let recent = Self::recent_keys(&st);
@@ -2240,6 +2250,9 @@ impl Core {
     }
 
     pub fn set_repeat(&self, mode: &str) {
+        if crate::account::control(self, glyph_protocol::playback::Command::Repeat { mode: mode.to_string() }) {
+            return;
+        }
         {
             let mut st = self.st();
             st.queue.set_repeat(dto::repeat_from(mode));
@@ -2264,6 +2277,13 @@ impl Core {
     // ---- queue ----
 
     pub fn queue_add(&self, tracks: Vec<Track>, next: bool) {
+        if crate::account::controlling(self) {
+            let tracks: Vec<Track> = tracks.into_iter().take(100).collect();
+            if !tracks.is_empty() {
+                crate::account::control(self, glyph_protocol::playback::Command::QueueAdd { tracks, next });
+            }
+            return;
+        }
         // Offline: only saved songs; hidden explicit songs never join.
         let mut blocked = false;
         let tracks: Vec<Track> = tracks
@@ -2315,34 +2335,71 @@ impl Core {
     }
 
     pub fn queue_remove(&self, ui_index: usize) {
+        if crate::account::controlling(self) {
+            if let Some(index) = crate::account::remote_upcoming_index(self, ui_index) {
+                crate::account::control(self, glyph_protocol::playback::Command::QueueRemove { index });
+            }
+            return;
+        }
         if crate::jam::route_queue_edit(self, Some(ui_index)) {
             return;
         }
+        let idx = {
+            let st = self.st();
+            dto::upcoming_index(&st.queue, ui_index)
+        };
+        if let Some(i) = idx {
+            self.queue_remove_upcoming(i);
+        }
+    }
+
+    pub fn queue_remove_upcoming(&self, index: usize) {
         {
             let mut st = self.st();
-            if let Some(i) = dto::upcoming_index(&st.queue, ui_index) {
-                st.queue.remove(i);
-            }
+            st.queue.remove(index);
         }
         self.queue_changed();
         self.emit_queue();
     }
 
     pub fn queue_move(&self, from: usize, to: usize) {
+        if crate::account::controlling(self) {
+            if let (Some(f), Some(t)) = (
+                crate::account::remote_upcoming_index(self, from),
+                crate::account::remote_upcoming_index(self, to),
+            ) {
+                crate::account::control(self, glyph_protocol::playback::Command::QueueMove { from: f, to: t });
+            }
+            return;
+        }
         if crate::jam::route_queue_edit(self, None) {
             return;
         }
+        let pair = {
+            let st = self.st();
+            dto::upcoming_index(&st.queue, from).zip(dto::upcoming_index(&st.queue, to))
+        };
+        if let Some((f, t)) = pair {
+            self.queue_move_upcoming(f, t);
+        }
+    }
+
+    pub fn queue_move_upcoming(&self, from: usize, to: usize) {
         {
             let mut st = self.st();
-            if let (Some(f), Some(t)) = (dto::upcoming_index(&st.queue, from), dto::upcoming_index(&st.queue, to)) {
-                st.queue.move_item(f, t);
-            }
+            st.queue.move_item(from, to);
         }
         self.queue_changed();
         self.emit_queue();
     }
 
     pub fn queue_jump(self: &Arc<Self>, ui_index: usize) {
+        if crate::account::controlling(self) {
+            if let Some(index) = crate::account::remote_upcoming_index(self, ui_index) {
+                crate::account::control(self, glyph_protocol::playback::Command::QueueJump { index });
+            }
+            return;
+        }
         let upcoming = {
             let st = self.st();
             dto::upcoming_index(&st.queue, ui_index).and_then(|i| st.queue.upcoming().get(i).map(|t| (*t).clone()))
@@ -2355,9 +2412,28 @@ impl Core {
         if crate::jam::route_queue_jump(self, ui_index) {
             return;
         }
+        let idx = {
+            let st = self.st();
+            dto::upcoming_index(&st.queue, ui_index)
+        };
+        if let Some(i) = idx {
+            self.queue_jump_upcoming(i);
+        }
+    }
+
+    pub fn queue_jump_upcoming(self: &Arc<Self>, index: usize) {
+        let upcoming = {
+            let st = self.st();
+            st.queue.upcoming().get(index).map(|t| (*t).clone())
+        };
+        if let Some(t) = &upcoming {
+            if self.blocked_offline(t) {
+                return;
+            }
+        }
         let t = {
             let mut st = self.st();
-            dto::upcoming_index(&st.queue, ui_index).and_then(|i| st.queue.jump_to_upcoming(i).cloned())
+            st.queue.jump_to_upcoming(index).cloned()
         };
         if let Some(t) = t {
             self.play_track(t);
@@ -2365,6 +2441,9 @@ impl Core {
     }
 
     pub fn queue_clear(&self) {
+        if crate::account::control(self, glyph_protocol::playback::Command::QueueClear) {
+            return;
+        }
         if crate::jam::route_queue_edit(self, None) {
             return;
         }

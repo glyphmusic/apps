@@ -121,3 +121,11 @@ discord_presence = false
 # Discord application ID from the Developer Portal (https://discord.com/developers/applications).
 # Empty = the ID built into this build, when it ships one.
 # discord_client_id = ""
+# On desktop: relay songs played on another signed-in Glyph device (e.g. your phone) to Discord when desktop is idle.
+# discord_relay = true
+# On desktop: "local" (locally installed Discord desktop app via IPC) or "direct" (Discord Gateway with a Discord token).
+# discord_desktop_mode = "local"
+# On mobile / web: "relay" (through Glyph Desktop) or "direct" (Discord Gateway with a Discord token).
+# discord_mobile_mode = "relay"
+# Opt-in (at your own risk): sync the Discord token end-to-end encrypted in your Glyph account.
+# discord_sync_token = false

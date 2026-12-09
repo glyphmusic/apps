@@ -77,9 +77,24 @@ export const jam = $state({
   copiedKind: null as "code" | "link" | null,
   page: "main" as JamPage,
   bursts: [] as JamBurst[],
+  /** Invite code whose "Join Jam" dialog is open (a Jam link was opened). */
+  accept: null as string | null,
   /** Local clock (performance.now) when `state` arrived, to run the host's position on. */
   at: 0,
 });
+
+export function openAccept(code: string) {
+  const norm = normalizeCode(code);
+  if (!norm) return;
+  app.settingsOpen = false;
+  app.showDevices = true;
+  app.showQueue = false;
+  app.jamOpen = true;
+  if (jam.state?.code === norm || jam.waiting === norm) return;
+  app.ctx = null;
+  jam.error = null;
+  jam.accept = norm;
+}
 
 let burstSeq = 0;
 const seenReacts = new Set<string>();

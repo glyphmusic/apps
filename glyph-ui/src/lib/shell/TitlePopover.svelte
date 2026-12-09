@@ -6,24 +6,36 @@
   import { onMount } from "svelte";
   import { drop, smoothSize } from "../motion";
   import Icon from "../components/Icon.svelte";
+  import NotifRow from "../components/NotifRow.svelte";
   import { app } from "../state.svelte";
   import { t, tf } from "../i18n.svelte";
   import { gstatus } from "../glyph-status.svelte";
   import { PLAY_PARTS, partLocal, playMode, playModeNow, reportedDown, setPartLocal, setPlayMode, tempLocalParts } from "../play-mode.svelte";
   import { adv } from "../settings/advanced.svelte";
+  import { fadeEdges, tip } from "../ui.svelte";
+  import { dismissNotification, markAllRead, markRead, notifUi, notificationItems, openNotification, unreadCount, type NotifItem } from "../notifications.svelte";
 
-  let { kind, anchor, onclose }: { kind: "mode" | "status"; anchor: HTMLElement; onclose: () => void } = $props();
+  let { kind, anchor, onclose }: { kind: "mode" | "status" | "notifications"; anchor: HTMLElement; onclose: () => void } = $props();
 
   let card: HTMLDivElement | undefined = $state();
-  let pos = $state({ left: 0, top: 0, arrow: 0 });
-  const W = 324;
+  let pos = $state({ left: 12, top: 56, arrow: 160, width: 324 });
+  const W = $derived(kind === "notifications" ? 364 : 324);
 
   function place() {
     const r = anchor.getBoundingClientRect();
+    const width = Math.min(W, Math.max(240, window.innerWidth - 24));
     const cx = r.left + r.width / 2;
-    const left = Math.max(12, Math.min(window.innerWidth - W - 12, cx - W / 2));
-    pos = { left, top: r.bottom + 14, arrow: cx - left };
+    const left = Math.max(12, Math.min(window.innerWidth - width - 12, cx - width / 2));
+    const arrow = Math.max(24, Math.min(width - 24, cx - left));
+    pos = { left, top: r.bottom + 14, arrow, width };
   }
+
+  $effect(() => {
+    void kind;
+    void anchor;
+    void W;
+    place();
+  });
 
   onMount(() => {
     place();
@@ -53,9 +65,33 @@
     if (reportedDown().server) return tf("mode.temp.server", { parts: temp.map((p) => t(`mode.part.${p}`)).join(", ") });
     return t("mode.temp.companion");
   });
-  const title = $derived(kind === "mode"
-    ? t(`mode.${temp.length ? "temp." : ""}${(temp.length ? playModeNow() : mode) === "device" ? "local" : "mixed"}.title`)
-    : data ? t(`gstatus.overall.${data.overall}`) : "");
+  const notifs = $derived(kind === "notifications" ? notificationItems() : []);
+  // More than one new release becomes one row (stacked covers) at the place
+  // of the newest, so people and requests are not pushed out of view.
+  const rels = $derived(notifs.filter((n) => n.kind === "release"));
+  const shown = $derived.by(() => {
+    if (rels.length < 2) return notifs.slice(0, 6).map((item) => ({ item, group: undefined as NotifItem[] | undefined }));
+    const out: { item: NotifItem; group: NotifItem[] | undefined }[] = [];
+    for (const item of notifs) {
+      if (item.kind !== "release") out.push({ item, group: undefined });
+      else if (item === rels[0]) out.push({ item, group: rels });
+    }
+    return out.slice(0, 6);
+  });
+  function openPage(filter: typeof notifUi.filter) {
+    notifUi.filter = filter;
+    onclose();
+    app.settingsOpen = false;
+    app.navigate("notifications");
+  }
+  const unread = $derived(kind === "notifications" ? unreadCount() : 0);
+  const title = $derived(
+    kind === "notifications"
+      ? t("notif.title")
+      : kind === "mode"
+      ? t(`mode.${temp.length ? "temp." : ""}${(temp.length ? playModeNow() : mode) === "device" ? "local" : "mixed"}.title`)
+      : data ? t(`gstatus.overall.${data.overall}`) : "",
+  );
 </script>
 
 <div
@@ -66,7 +102,7 @@
   aria-label={title}
   style:left="{pos.left}px"
   style:top="{pos.top}px"
-  style:width="{W}px"
+  style:width="{pos.width}px"
   in:drop={{ duration: 220, y: -8, from: 0.94 }}
   out:drop={{ duration: 130 }}
 >
@@ -76,9 +112,45 @@
   </svg>
   <div class="head">
     <span class="title">{title}</span>
-    <button type="button" class="x" aria-label={t("common.cancel")} onclick={onclose}><Icon name="x" size={14} /></button>
+    <div class="head-r">
+      {#if kind === "notifications" && unread > 0}
+        <button type="button" class="mark-all" onclick={markAllRead}>{t("notif.mark_all")}</button>
+      {/if}
+      <button type="button" class="x" aria-label={t("common.cancel")} onclick={onclose}><Icon name="x" size={14} /></button>
+    </div>
   </div>
-  {#if kind === "mode"}
+  {#if kind === "notifications"}
+    {#if notifs.length}
+      <div class="nlist" use:fadeEdges>
+        {#each shown as s (s.item.id)}
+          <NotifRow
+            item={s.item}
+            releases={s.group}
+            compact
+            onopen={(it) => {
+              if (s.group) { for (const r of s.group) markRead(r.id); openPage("releases"); }
+              else { onclose(); openNotification(it); }
+            }}
+            ondismiss={(it) => dismissNotification(it.id)}
+          />
+        {/each}
+      </div>
+    {:else}
+      <div class="empty">
+        <span class="empty-ic"><Icon name="bell" size={18} /></span>
+        <span class="empty-t">{t("notif.empty")}</span>
+        <span class="empty-s">{t("notif.empty.sub")}</span>
+      </div>
+    {/if}
+    <div class="nfoot">
+      <button type="button" class="more wide" onclick={() => openPage("all")}>
+        {t("notif.view_all")}<Icon name="chevron-right" size={14} />
+      </button>
+      <button type="button" class="more sq" aria-label={t("sp.notify")} use:tip={t("sp.notify")} onclick={() => { onclose(); app.openSettings("notifications"); }}>
+        <Icon name="settings" size={16} />
+      </button>
+    </div>
+  {:else if kind === "mode"}
     {#if temp.length}
       <p class="body temp"><Icon name="hourglass" size={14} />{tempBody}</p>
     {/if}
@@ -119,15 +191,20 @@
       </div>
     {/if}
   {:else if data}
-    {@const bad = data.services.filter((s) => (s.shown_state ?? s.state) === "down" || (s.shown_state ?? s.state) === "slow")}
+    {@const bad = data.services
+      .filter((s) => (s.shown_state ?? s.state) === "down" || (s.shown_state ?? s.state) === "slow")
+      .sort((a, b) => ((a.shown_state ?? a.state) === "down" ? 0 : 1) - ((b.shown_state ?? b.state) === "down" ? 0 : 1))}
     {#if data.message}<p class="body">{data.message.text}</p>{/if}
     {#if bad.length}
-      <div class="svcs">
+      <ul class="svcs">
         {#each bad as s (s.id)}
           {@const st = s.shown_state ?? s.state}
-          <div class="svc"><span>{svcName(s)}</span><span class="st {st}">{t(`gstatus.state.${st}`)}</span></div>
+          <li class="svc">
+            <span class="svc-name"><span class="dot {st}" aria-hidden="true"></span><span class="trunc">{svcName(s)}</span></span>
+            <span class="st {st}">{t(`gstatus.state.${st}`)}</span>
+          </li>
         {/each}
-      </div>
+      </ul>
     {/if}
     <button type="button" class="more" onclick={() => { onclose(); app.openSettings("status"); }}>
       {t("gstatus.all")}<Icon name="chevron-right" size={14} />
@@ -139,6 +216,19 @@
   .pop { --local: hsl(212 95% 62%); position: fixed; z-index: 90; padding: 14px 16px 14px; border-radius: 14px; background: #202024; border: 1px solid rgba(255, 255, 255, .07); box-shadow: 0 20px 48px rgba(0, 0, 0, .72); display: flex; flex-direction: column; gap: 8px; }
   .arrow { position: absolute; top: -13px; margin-left: -16px; display: block; overflow: visible; pointer-events: none; }
   .head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .head-r { display: flex; align-items: center; gap: 6px; flex: none; }
+  .mark-all { height: 24px; padding: 0 8px; border-radius: 6px; font-size: calc(11.5px * var(--k)); font-weight: 500; color: var(--dim); transition: background-color .12s, color .12s; }
+  .mark-all:hover { background: rgba(255, 255, 255, .08); color: #fff; }
+  .nlist { display: flex; flex-direction: column; gap: 2px; max-height: min(400px, calc(100vh - 180px)); overflow-y: auto; scrollbar-width: none; margin: 2px -8px 0; padding: 0 2px; }
+  .empty { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 18px 8px 14px; text-align: center; }
+  .empty-ic { width: 38px; height: 38px; border-radius: 50%; display: grid; place-items: center; background: rgba(255, 255, 255, .06); color: var(--dim); margin-bottom: 4px; }
+  .empty-t { font-size: calc(13px * var(--k)); font-weight: 600; color: rgba(255, 255, 255, .9); }
+  .empty-s { font-size: calc(12px * var(--k)); color: var(--dim); line-height: 1.4; }
+  .nlist::-webkit-scrollbar { display: none; }
+  .nfoot { display: flex; align-items: center; gap: 6px; padding-top: 8px; border-top: 1px solid rgba(255, 255, 255, .06); }
+  .nfoot .more { margin-top: 0; height: 34px; }
+  .more.wide { flex: 1; justify-content: center; }
+  .more.sq { flex: none; width: 34px; padding: 0; justify-content: center; }
   .title { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: calc(14px * var(--k)); font-weight: 600; color: rgba(255, 255, 255, .95); }
   .x { width: 24px; height: 24px; border-radius: 6px; display: grid; place-items: center; color: rgba(255, 255, 255, .45); transition: background-color .12s, color .12s; flex: none; }
   .x:hover { background: rgba(255, 255, 255, .08); color: #fff; }
@@ -159,8 +249,14 @@
   .seg button:hover { color: #fff; }
   .seg button.on { background: rgba(255, 255, 255, .12); color: #fff; }
   .seg button.on.loc { color: var(--local); }
-  .svcs { display: flex; flex-direction: column; gap: 6px; margin-top: 2px; }
-  .svc { display: flex; justify-content: space-between; gap: 10px; font-size: calc(12.5px * var(--k)); color: rgba(255, 255, 255, .8); }
+  .svcs { list-style: none; margin: 2px 0 0; padding: 0; display: flex; flex-direction: column; border-radius: 10px; background: rgba(255, 255, 255, .04); overflow: hidden; }
+  .svc { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 11px; font-size: calc(12.5px * var(--k)); color: rgba(255, 255, 255, .88); }
+  .svc:not(:last-child) { border-bottom: 1px solid rgba(255, 255, 255, .06); }
+  .svc-name { display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .dot { width: 7px; height: 7px; border-radius: 50%; flex: none; }
+  .dot.down { background: var(--danger); }
+  .dot.slow { background: var(--warn); }
+  .st { flex: none; white-space: nowrap; font-size: calc(12px * var(--k)); font-weight: 500; }
   .st.down { color: var(--danger); }
   .st.slow { color: var(--warn); }
   .more { align-self: flex-start; display: inline-flex; align-items: center; gap: 4px; height: 29px; margin-top: 4px; padding: 0 11px; border-radius: 8px; background: rgba(255, 255, 255, .06); font-size: calc(12px * var(--k)); color: rgba(255, 255, 255, .8); transition: background-color .12s, color .12s; }

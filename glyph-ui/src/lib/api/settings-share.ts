@@ -111,8 +111,8 @@ function buildPayload(cfg: Config, appVersion = "0.0.0"): SharedSettingsPayload 
 }
 
 /** Settings sections the web player syncs with the account (same items as
- *  glyph_core::settings_sync). Updates, integrations and taste belong to the apps. */
-export const SYNCED_SECTIONS = ["general", "providers", "visuals", "sharing", "stats", "playback", "lists", "audio", "player"] as const;
+ *  glyph_core::settings_sync). Updates and taste belong to the apps. */
+export const SYNCED_SECTIONS = ["general", "providers", "visuals", "integrations", "sharing", "stats", "playback", "lists", "audio", "player"] as const;
 /** Values that belong to this browser, never sent to the account. The
  *  background picture is kept in the browser, the apps sync their own. */
 const DEVICE_VISUALS = ["performance_mode", "render_mode", "gpu_blocked", "bg_image"];
@@ -211,6 +211,16 @@ export function applySharedSettings(cfg: Config, sections: Record<string, unknow
     if (typeof v.bg_dim === "number") cfg.visuals.bg_dim = v.bg_dim;
     if (typeof v.bg_blur === "number") cfg.visuals.bg_blur = v.bg_blur;
     if (typeof v.inline_tips === "boolean") cfg.visuals.inline_tips = v.inline_tips;
+  }
+  if (isObj(sections.integrations)) {
+    const i = sections.integrations;
+    if (typeof i.discord_presence === "boolean") cfg.integrations.discord_presence = i.discord_presence;
+    if (typeof i.discord_jam_invite === "boolean") cfg.integrations.discord_jam_invite = i.discord_jam_invite;
+    if (typeof i.discord_client_id === "string") cfg.integrations.discord_client_id = i.discord_client_id;
+    if (typeof i.discord_relay === "boolean") cfg.integrations.discord_relay = i.discord_relay;
+    if (i.discord_desktop_mode === "local" || i.discord_desktop_mode === "direct") cfg.integrations.discord_desktop_mode = i.discord_desktop_mode;
+    if (i.discord_mobile_mode === "relay" || i.discord_mobile_mode === "direct") cfg.integrations.discord_mobile_mode = i.discord_mobile_mode;
+    if (typeof i.discord_sync_token === "boolean") cfg.integrations.discord_sync_token = i.discord_sync_token;
   }
   if (isObj(sections.sharing)) {
     const s = sections.sharing;

@@ -115,6 +115,10 @@ pub async fn dispatch(core: &Arc<Core>, cmd: &str, args: Value) -> Result<Value,
             Ok(Value::Null)
         }
         "server_info" => Ok(account::server_info(core)),
+        "discord_status" => Ok(account::discord_status(core)),
+        "discord_set_token" => res(account::discord_set_token(core, req(&args, "token")?)),
+        "discord_clear_token" => res(account::discord_clear_token(core)),
+        "discord_login" => res(account::discord_login(core)),
         "server_test" => res(account::server_test(core, req(&args, "url")?).await),
         "server_store_token" => res(account::server_store_token(req(&args, "url")?, req(&args, "token")?).await),
 
@@ -596,6 +600,28 @@ pub async fn dispatch(core: &Arc<Core>, cmd: &str, args: Value) -> Result<Value,
             system::set_eq_live(core, req(&args, "enabled")?, req(&args, "gains")?);
             Ok(Value::Null)
         }
+        "set_audio_fx" => {
+            system::set_audio_fx(
+                core,
+                req(&args, "speed")?,
+                req(&args, "pitch_st")?,
+                req(&args, "link_speed_pitch")?,
+                req(&args, "reverb_enabled")?,
+                req(&args, "reverb_mix")?,
+            );
+            Ok(Value::Null)
+        }
+        "resolve_versions" => res(system::resolve_versions(core, req(&args, "track")?).await),
+        "pick_version" => res(
+            system::pick_version(
+                core,
+                req(&args, "base")?,
+                req(&args, "version")?,
+                req(&args, "label")?,
+                req(&args, "kind")?,
+            )
+            .await,
+        ),
         "eq_code" => ok(system::eq_code(req(&args, "name")?, req(&args, "gains")?)),
         "eq_file" => Ok(system::eq_file(req(&args, "name")?, req(&args, "gains")?)),
         "eq_import" => res(system::eq_import(req(&args, "text")?)),

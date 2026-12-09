@@ -24,6 +24,7 @@
   import NpArtistCards from "./NpArtistCards.svelte";
   import VideoPlayer from "../pages/nowplaying/VideoPlayer.svelte";
   import { app } from "../state.svelte";
+  import { audioFx } from "../audio-fx.svelte";
   import { saveMenu } from "../pages/lists/actions";
   import { jam } from "../jam.svelte";
   import { thisIcon, thisName } from "../connect";
@@ -565,6 +566,7 @@
       {/if}
       <div class="tools" style:margin-top="{toolsMt}px">
         <button class="dv" class:on={!!remote || app.showDevices || app.jamOpen || !!jam.state} onclick={() => (app.showDevices = true)}><Icon name={jam.state ? "users" : remote ? "cast" : localOut ? outputIcon(localOut.kind) : thisIcon()} size={16} /><span class="trunc">{remote?.name ?? (localOut ? outputLabel(localOut.name) : (app.config.audio.output_device ?? thisName()))}</span></button>
+        <IconButton name="sliders-horizontal" size={20} box={40} color={audioFx.active || !!audioFx.menu ? "var(--accent)" : undefined} notip onclick={(e) => { app.closeMenus(); audioFx.openMenu(e.clientX, e.clientY); }} />
         <IconButton name="share-2" size={20} box={40} notip onclick={() => app.share({ track: cur })} />
         <IconButton name="list-music" size={20} box={40} color={app.showQueue ? "var(--accent)" : undefined} notip onclick={() => (app.showQueue = true)} />
       </div>

@@ -21,6 +21,7 @@
   import { anyLocal, playModeNow, sendStatusReport, tempLocalParts } from "../play-mode.svelte";
   import TitlePopover from "./TitlePopover.svelte";
   import PluginTopButton from "./PluginTopButton.svelte";
+  import { refreshNotifications, unreadCount } from "../notifications.svelte";
   import { pl } from "../settings/plugins-state.svelte";
   import { isPartHidden } from "../settings/plugin-parts.svelte";
   import { close, isMac, isMaximized, minimize, titlebarDown, toggleMaximize, watchMaximized } from "../window";
@@ -86,10 +87,15 @@
   const temp = $derived(!onWeb() && tempLocalParts().length > 0);
   const local = $derived(!onWeb() && (anyLocal() || temp));
   const localLabel = $derived(t(`mode.${temp ? "temp." : ""}${playModeNow() === "device" ? "local" : "mixed"}.title`));
-  let pop = $state<{ kind: "mode" | "status"; anchor: HTMLElement } | null>(null);
-  $effect(() => { if ((pop?.kind === "mode" && !local) || (pop?.kind === "status" && !mark)) pop = null; });
-  function togglePop(kind: "mode" | "status", e: MouseEvent) {
-    pop = pop?.kind === kind ? null : { kind, anchor: e.currentTarget as HTMLElement };
+  const showBell = $derived(app.config.notifications?.bell !== false);
+  const notifUnread = $derived(unreadCount());
+  $effect(() => { if (app.account) void refreshNotifications(); });
+  let pop = $state<{ kind: "mode" | "status" | "notifications"; anchor: HTMLElement } | null>(null);
+  $effect(() => { if ((pop?.kind === "mode" && !local) || (pop?.kind === "status" && !mark) || (pop?.kind === "notifications" && !showBell)) pop = null; });
+  function togglePop(kind: "mode" | "status" | "notifications", e: MouseEvent) {
+    const next = pop?.kind === kind ? null : { kind, anchor: e.currentTarget as HTMLElement };
+    pop = next;
+    if (next?.kind === "notifications") void refreshNotifications();
   }
   onMount(() => {
     if (mac || !isTauri() || onWeb()) return;
@@ -260,6 +266,24 @@
         <Icon name={temp ? "hourglass" : "monitor"} size={temp ? 17 : 18} />
       </button>
     {/if}
+    {#if showBell}
+      <button
+        class="gs notif"
+        class:open={pop?.kind === "notifications" || (app.view === "notifications" && !app.settingsOpen)}
+        data-no-drag
+        transition:scale={{ duration: 150, start: 0.85 }}
+        aria-label={t("notif.title")}
+        aria-expanded={pop?.kind === "notifications"}
+        use:tip={pop?.kind === "notifications" ? undefined : t("notif.title")}
+        onmousedown={(e) => e.stopPropagation()}
+        onclick={(e) => togglePop("notifications", e)}
+      >
+        <Icon name="bell" size={16} />
+        {#if notifUnread > 0}
+          <span class="ndot" aria-hidden="true" transition:scale={{ duration: 150, start: 0.5 }}></span>
+        {/if}
+      </button>
+    {/if}
     <button
       class="pfp"
       class:open={app.controlMenu?.menu === "account"}
@@ -355,6 +379,10 @@
   .gs.issue { color: var(--warn); }
   .gs.info { color: var(--accent); }
   .gs.local { color: hsl(212 95% 62%); }
+  .gs.notif { position: relative; color: var(--dim); }
+  .gs.notif:hover, .gs.notif.open { color: #fff; }
+  .ndot { position: absolute; top: 6px; right: 6px; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 2px #141414; pointer-events: none; }
+  .gs.notif:hover .ndot, .gs.notif.open .ndot { box-shadow: 0 0 0 2px #222224; }
   /* Window pill: 3 x 26 px buttons, 2 px gaps, 3 px padding, solid dark surface */
   .pill { position: relative; flex: none; display: flex; align-items: center; height: 32px; padding: 0 3px; gap: 2px; border-radius: 8px; background: #141414; }
   .wb { width: 26px; height: 26px; display: grid; place-items: center; border-radius: 6px; color: rgba(255, 255, 255, .7); transition: background-color .12s ease-out, color .12s ease-out, transform .2s var(--ease-spring); }

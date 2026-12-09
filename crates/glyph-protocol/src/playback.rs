@@ -2,6 +2,10 @@
 use crate::{Device, Track};
 use serde::{Deserialize, Serialize};
 
+/// Maximum upcoming tracks synced per device in [`State::upcoming`].
+/// Keeps live WebSocket reports and Durable Object storage compact.
+pub const MAX_SYNC_UPCOMING: usize = 50;
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct State {
     #[serde(default)]
@@ -13,20 +17,47 @@ pub struct State {
     pub volume: f32,
     /// Whether this app can accept playback commands (disabled during a jam).
     pub available: bool,
+    /// Upcoming tracks in this device's queue (capped at [`MAX_SYNC_UPCOMING`]).
+    #[serde(default)]
+    pub upcoming: Vec<Track>,
+    /// How many tracks at the start of `upcoming` were manually queued ("Up next").
+    #[serde(default)]
+    pub manual_len: usize,
+    /// Name of the playlist, album, or source currently playing, if any.
+    #[serde(default)]
+    pub context: Option<String>,
+    #[serde(default)]
+    pub shuffle: bool,
+    /// `"off"`, `"all"`, or `"one"`.
+    #[serde(default)]
+    pub repeat: String,
 }
 
 impl State {
     /// Whether `next` is worth telling the other devices: another song,
-    /// play/pause, volume or availability, or a jump of the position (more
-    /// than 3 s off from where `self` would be after `elapsed_ms`).
+    /// play/pause, volume, availability, queue/mode changes, or a jump of
+    /// the position (more than 3 s off from where `self` would be after
+    /// `elapsed_ms`).
     pub fn differs(&self, next: &State, elapsed_ms: u64) -> bool {
-        let id = |s: &State| s.track.as_ref().map(|t| (t.source, t.id.clone()));
-        if id(self) != id(next)
+        fn track_id(s: &State) -> Option<(crate::ProviderId, &str)> {
+            s.track.as_ref().map(|t| (t.source, t.id.as_str()))
+        }
+        if track_id(self) != track_id(next)
             || self.playing != next.playing
             || self.available != next.available
             || self.acknowledgements != next.acknowledgements
             || self.duration_ms != next.duration_ms
             || (self.volume - next.volume).abs() > 0.005
+            || self.manual_len != next.manual_len
+            || self.context != next.context
+            || self.shuffle != next.shuffle
+            || self.repeat != next.repeat
+            || self.upcoming.len() != next.upcoming.len()
+            || self
+                .upcoming
+                .iter()
+                .zip(next.upcoming.iter())
+                .any(|(a, b)| a.source != b.source || a.id != b.id)
         {
             return true;
         }
@@ -83,6 +114,35 @@ pub enum Command {
         #[serde(default)]
         from: String,
     },
+    /// Add songs to the target device's queue (`next: true` = play next).
+    QueueAdd {
+        tracks: Vec<Track>,
+        #[serde(default)]
+        next: bool,
+    },
+    /// Jump to an upcoming song (`index` is 0-based into `upcoming`).
+    QueueJump {
+        index: usize,
+    },
+    /// Remove an upcoming song (`index` is 0-based into `upcoming`).
+    QueueRemove {
+        index: usize,
+    },
+    /// Move an upcoming song (`from` and `to` are 0-based into `upcoming`).
+    QueueMove {
+        from: usize,
+        to: usize,
+    },
+    /// Clear all upcoming songs in the target device's queue.
+    QueueClear,
+    /// Toggle shuffle on the target device.
+    Shuffle {
+        on: bool,
+    },
+    /// Set repeat mode (`"off"`, `"all"`, `"one"`) on the target device.
+    Repeat {
+        mode: String,
+    },
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -137,5 +197,36 @@ mod tests {
         assert_eq!(serde_json::to_string(&Live::Wake).unwrap(), r#"{"t":"wake"}"#);
         let gone: Live = serde_json::from_str(r#"{"t":"gone","device":"d1"}"#).unwrap();
         assert!(matches!(gone, Live::Gone { device } if device == "d1"));
+    }
+
+    #[test]
+    fn queue_and_mode_changes_trigger_differs() {
+        let base = playing(10_000);
+        let mut with_shuffle = base.clone();
+        with_shuffle.shuffle = true;
+        assert!(base.differs(&with_shuffle, 0));
+
+        let mut with_repeat = base.clone();
+        with_repeat.repeat = "all".into();
+        assert!(base.differs(&with_repeat, 0));
+
+        let mut with_queue = base.clone();
+        with_queue.upcoming.push(Track {
+            id: "t1".into(),
+            source: crate::ProviderId::YouTube,
+            title: "Song".into(),
+            artist: "Artist".into(),
+            album: None,
+            duration_ms: None,
+            cover_url: None,
+            isrc: None,
+            permalink: None,
+            external_ids: Default::default(),
+            explicit: false,
+            explicit_rating: None,
+            popularity: None,
+        });
+        assert!(base.differs(&with_queue, 0));
+        assert!(!with_queue.differs(&with_queue.clone(), 0));
     }
 }

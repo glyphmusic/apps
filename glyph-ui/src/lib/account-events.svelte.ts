@@ -40,7 +40,12 @@ function mergeQuestion() {
 export function installAccountEvents() {
   const api = backend();
   api.on("jam", (s) => J.apply(s as J.JamSnapshot));
-  api.on("jam_open", () => { app.showDevices = true; app.showQueue = false; app.jamOpen = true; });
+  api.on("jam_open", (p) => {
+    app.showDevices = true;
+    app.showQueue = false;
+    app.jamOpen = true;
+    if (p?.code) J.openAccept(String(p.code));
+  });
   api.on("account_merge", mergeQuestion);
   api.on("account_reset", (e) => {
     if (!e.signed_in) resetView();

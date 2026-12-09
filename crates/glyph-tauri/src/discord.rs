@@ -9,61 +9,16 @@
 //! starts or restarts; the UI only sends "what is playing" through a channel
 //! and never waits for the pipe.
 
+pub use glyph_core::discord::{client_id, Party};
 use glyph_protocol::Track;
 use serde_json::{json, Value};
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant};
 
-/// Discord application whose name and assets the presence shows (created in
-/// the Discord Developer Portal as "Glyph"). Users can override it under
-/// Settings > Integrations, with `GLYPH_DISCORD_CLIENT_ID`, or via
-/// `[integrations] discord_client_id` in the config.
-pub const APP_ID: &str = "1561796441783935017";
 /// How often a disconnected worker retries while a song is loaded (Discord
 /// may start after Glyph).
 const RETRY: Duration = Duration::from_secs(10);
-/// Discord cuts "details" and "state" to 128 characters each.
-const MAX_TEXT: usize = 128;
-/// Discord accepts button URLs up to 512 bytes.
-const MAX_URL: usize = 512;
-// On the service domain (`glyph.my` unless changed in Settings > Server).
-fn download_url() -> String {
-    glyph_protocol::service::url("/download")
-}
-fn web_url() -> String {
-    glyph_protocol::service::url("/web/")
-}
-fn web_search_prefix() -> String {
-    glyph_protocol::service::url("/web/search?q=")
-}
-
-/// The client ID to use: `GLYPH_DISCORD_CLIENT_ID`, else the settings, else
-/// the ID built into this build. `None`: the presence cannot be shown.
-pub fn client_id(config: &glyph_core::Config) -> Option<String> {
-    if let Ok(v) = std::env::var("GLYPH_DISCORD_CLIENT_ID") {
-        let v = v.trim();
-        if !v.is_empty() {
-            return Some(v.to_string());
-        }
-    }
-    let from_config = config.integrations.discord_client_id.trim();
-    if !from_config.is_empty() {
-        return Some(from_config.to_string());
-    }
-    (!APP_ID.is_empty()).then(|| APP_ID.to_string())
-}
-
-/// Active Jam details for Discord Rich Presence.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Party {
-    pub id: String,
-    pub members: usize,
-    pub max: usize,
-    /// Public join link (`https://...`), only set when the user opted in to
-    /// sharing the Jam join button on Discord.
-    pub join_url: Option<String>,
-}
 
 enum Msg {
     /// What the player is doing now.
@@ -122,106 +77,13 @@ impl Now {
     /// The activity to send; `None` clears the presence.
     fn activity(&self, party: Option<&Party>) -> Option<Value> {
         let track = self.track.as_ref()?;
-        let state = match party {
-            Some(_) => self.jam_state_text(track),
-            None => self.state_text(track),
+        let position = if self.playing {
+            self.position + self.captured.elapsed()
+        } else {
+            self.position
         };
-        let mut act = json!({
-            "details": clip(&track.title),
-            "state": clip(&state),
-            // 2 = "Listening to", the fitting line for a music player.
-            "type": 2,
-        });
-        if self.playing {
-            // Discord counts on from the start timestamp itself.
-            let position = self.position + self.captured.elapsed();
-            let position = match track.duration_ms {
-                Some(ms) if ms > 0 => position.min(Duration::from_millis(ms)),
-                _ => position,
-            };
-            let start = unix_now().saturating_sub(position.as_secs());
-            let mut ts = json!({ "start": start });
-            if let Some(ms) = track.duration_ms.filter(|ms| *ms > 0) {
-                ts["end"] = json!(start + ms / 1000);
-            }
-            act["timestamps"] = ts;
-        }
-        // Discord proxies https cover URLs; local cache paths never leave
-        // this computer.
-        if let Some(url) = track.cover_url.as_deref().filter(|u| u.starts_with("https://")) {
-            let label = track.album.clone().unwrap_or_else(|| track.artist.clone());
-            act["assets"] = json!({ "large_image": url, "large_text": clip(&label) });
-        }
-        if let Some(p) = party {
-            act["party"] = json!({ "id": p.id, "size": [p.members, p.max] });
-        }
-        act["buttons"] = buttons_for(track, party);
-        Some(act)
+        Some(glyph_core::discord::build_ipc_activity(track, self.playing, position, party))
     }
-
-    fn state_text(&self, track: &Track) -> String {
-        match track.album.as_deref().map(str::trim).filter(|a| !a.is_empty()) {
-            Some(album) => format!("{} · {}", track.artist, album),
-            None => track.artist.clone(),
-        }
-    }
-
-    fn jam_state_text(&self, track: &Track) -> String {
-        let artist = track.artist.trim();
-        if artist.is_empty() {
-            "In a Jam".to_string()
-        } else {
-            format!("{artist} · In a Jam")
-        }
-    }
-}
-
-fn buttons_for(track: &Track, party: Option<&Party>) -> Value {
-    let primary = match party.and_then(|p| p.join_url.as_deref()).and_then(valid_https_url) {
-        Some(url) => json!({ "label": "Join Jam", "url": url }),
-        None => json!({ "label": "Listen on Glyph", "url": listen_url(track) }),
-    };
-    json!([
-        primary,
-        { "label": "Download Glyph", "url": download_url() },
-    ])
-}
-
-fn valid_https_url(url: &str) -> Option<&str> {
-    let u = url.trim();
-    (u.starts_with("https://") && u.len() <= MAX_URL && !u.chars().any(char::is_control)).then_some(u)
-}
-
-fn listen_url(track: &Track) -> String {
-    let artist = track.artist.trim();
-    let title = track.title.trim();
-    let query = match (artist.is_empty(), title.is_empty()) {
-        (false, false) => format!("{artist} {title}"),
-        (false, true) => artist.to_string(),
-        (true, false) => title.to_string(),
-        (true, true) => return web_url(),
-    };
-    let encoded = percent_encode(&query);
-    let prefix = web_search_prefix();
-    if prefix.len() + encoded.len() > MAX_URL {
-        return web_url();
-    }
-    format!("{prefix}{encoded}")
-}
-
-fn percent_encode(s: &str) -> String {
-    const HEX: &[u8; 16] = b"0123456789ABCDEF";
-    let mut out = String::with_capacity(s.len());
-    for b in s.bytes() {
-        if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'~') {
-            out.push(b as char);
-        } else {
-            out.push('%');
-            out.push(HEX[(b >> 4) as usize] as char);
-            out.push(HEX[(b & 0x0f) as usize] as char);
-        }
-    }
-    out
 }
 
 fn worker(client_id: String, rx: flume::Receiver<Msg>) {
@@ -370,23 +232,13 @@ fn candidates() -> Vec<PathBuf> {
         .collect()
 }
 
-/// Discord shows at most [`MAX_TEXT`] characters per line.
-fn clip(s: &str) -> String {
-    if s.chars().count() <= MAX_TEXT {
-        return s.to_string();
-    }
-    let mut out: String = s.chars().take(MAX_TEXT - 1).collect();
-    out.push('…');
-    out
-}
-
-fn unix_now() -> u64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn download_url() -> String {
+        glyph_protocol::service::url("/download")
+    }
 
     #[test]
     fn frame_has_opcode_and_length_prefix() {

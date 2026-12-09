@@ -465,6 +465,34 @@ export class DataKey {
     return toHex(await hmacLp(s, [deviceId, pk]));
   }
 
+  /** Matches `glyph_core::settings_sync::Vault::seal` (XChaCha20-Poly1305 with deterministic nonce). */
+  async vaultSeal(plain: Uint8Array): Promise<{ v: 1; nonce: string; ct: string }> {
+    const key32 = await this.sub("glyph-api-keys-v2");
+    const label = enc.encode("glyph-nonce-v1");
+    const hashIn = new Uint8Array(key32.length + label.length + plain.length);
+    hashIn.set(key32, 0);
+    hashIn.set(label, key32.length);
+    hashIn.set(plain, key32.length + label.length);
+    const nonce = (await sha256(hashIn)).subarray(0, 24);
+    const subkey = hchacha20(key32, nonce.subarray(0, 16));
+    const nonce12 = new Uint8Array(12);
+    nonce12.set(nonce.subarray(16, 24), 4);
+    const polyKey = chacha20Block(subkey, 0, nonce12).subarray(0, 32);
+    const ct = chacha20Xor(subkey, 1, nonce12, plain);
+    const tag = poly1305Mac(poly1305Input(new Uint8Array(0), ct), polyKey);
+    const combined = new Uint8Array(ct.length + 16);
+    combined.set(ct, 0);
+    combined.set(tag, ct.length);
+    return { v: 1, nonce: b64url(nonce), ct: b64url(combined) };
+  }
+
+  /** Matches `glyph_core::settings_sync::Vault::open`. */
+  async vaultOpen(box: any): Promise<Uint8Array | null> {
+    if (!box || box.v !== 1 || typeof box.nonce !== "string" || typeof box.ct !== "string") return null;
+    const key32 = await this.sub("glyph-api-keys-v2");
+    return openBox(key32, new Uint8Array(0), { n: box.nonce, ct: box.ct });
+  }
+
   private static itemAad(encKind: string, blinded: string): Uint8Array {
     return enc.encode(`glyph-e2e-v1\0${encKind}\0${blinded}`);
   }

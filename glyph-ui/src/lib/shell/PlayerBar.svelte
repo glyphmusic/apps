@@ -19,12 +19,13 @@
   import PlayGlyph from "../components/PlayGlyph.svelte";
   import StatusStrip from "./StatusStrip.svelte";
   import { app, type ControlMenu } from "../state.svelte";
+  import { audioFx } from "../audio-fx.svelte";
   import { videoState } from "../pages/nowplaying/video-state.svelte";
   import { saveMenu } from "../pages/lists/actions";
   import { jam } from "../jam.svelte";
   import { onWeb } from "../web";
   import { toggleWebMini } from "../web-mini.svelte";
-  import { t } from "../i18n.svelte";
+  import { t, tf } from "../i18n.svelte";
   import { fmtTime } from "../fmt";
   import { fx, press } from "../ui.svelte";
   import { rating, trackKey } from "../api/types";
@@ -115,6 +116,16 @@
 
   function menu(m: ControlMenu) {
     return (e: MouseEvent) => { e.preventDefault(); e.stopPropagation(); app.closeMenus(); app.controlMenu = { menu: m, x: e.clientX, y: e.clientY }; };
+  }
+  function toggleFx(e: MouseEvent) {
+    e.preventDefault();
+    e.stopPropagation();
+    if (audioFx.menu) {
+      audioFx.closeMenu();
+    } else {
+      app.closeMenus();
+      audioFx.openMenu(e.clientX, e.clientY);
+    }
   }
   function wheelSeek(n: number) { const s = app.config.ui.wheel_seek_s; if (s && dur) app.seekRelative(n * s); }
   function setBarVolume(f: number) {
@@ -230,11 +241,22 @@
   <!-- right: the controls pill -->
   <div class="side r">
     <div class="pill" use:smoothSize={{ axis: "x" }}>
-      <ToggleButton name="tv" label={t("np.mode.video")} on={app.videoMode} accent="var(--accent)" onclick={() => {
-        if (!cur) return;
-        if (app.view === "now_playing" && app.videoMode) { app.videoMode = false; }
-        else { app.zen = false; app.lyricsOnly = false; app.videoMode = true; app.navigate("now_playing"); }
-      }} />
+      <ToggleButton
+        name="ellipsis"
+        label={t("ctl.more")}
+        on={app.sleep != null || app.videoMode || app.controlMenu?.menu === "more" || app.controlMenu?.menu === "sleep"}
+        accent="var(--accent)"
+        onclick={menu("more")}
+        oncontextmenu={menu("more")}
+      />
+      <ToggleButton
+        name="sliders-horizontal"
+        label={tf("fx.tip", { speed: `${audioFx.effectiveSpeed.toFixed(2)}x` })}
+        on={audioFx.active || !!audioFx.menu}
+        accent="var(--accent)"
+        onclick={toggleFx}
+        oncontextmenu={toggleFx}
+      />
       <ToggleButton name="monitor-speaker" on={app.showDevices || elsewhere} accent="var(--accent)" onclick={() => { app.showDevices = !app.showDevices; if (app.showDevices) app.showQueue = false; }} />
       {#if folded}
         <div class="vfold" role="group" onpointerenter={() => (volHover = true)} onpointerleave={() => (volHover = false)}>
@@ -249,7 +271,6 @@
           <ThinBar width={80} value={volVal} onpick={setBarVolume} label={(f) => `${Math.round(f * 100)}%`} onwheelstep={wheelVol} />
         </div>
       {/if}
-      <ToggleButton name="timer" on={app.sleep != null || app.controlMenu?.menu === "sleep"} accent="var(--accent)" onclick={menu("sleep")} oncontextmenu={menu("sleep")} />
       <ToggleButton name="picture-in-picture-2" on={app.miniShown || app.controlMenu?.menu === "mini"} accent="var(--accent)" onclick={() => (onWeb() ? toggleWebMini(app) : (app.miniShown = !app.miniShown))} oncontextmenu={menu("mini")} />
       <ToggleButton name="list-music" on={app.showQueue} accent="var(--accent)" onclick={() => { app.showQueue = !app.showQueue; if (app.showQueue) app.showDevices = false; }} />
     </div>

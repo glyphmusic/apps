@@ -65,6 +65,7 @@ function pathOf(r: Route, query: string): string | null {
       return withQuery("/stats", sp);
     }
     case "taste": return "/taste";
+    case "notifications": return "/notifications";
     case "server": return admin.sub ? `/server/${admin.sub}` : "/server";
     case "local": {
       const sp = new URLSearchParams();
@@ -155,7 +156,7 @@ function applyParams(view: View, list: ListKey | null, search: string) {
 function open(path: string, search: string) {
   const parts = path.split("/").filter(Boolean).map((s) => { try { return decodeURIComponent(s); } catch { return s; } });
   const [head, a, b] = parts;
-  const simple: Record<string, View> = { library: "library", playing: "now_playing", stats: "stats", taste: "taste", local: "local", releases: "releases" };
+  const simple: Record<string, View> = { library: "library", playing: "now_playing", stats: "stats", taste: "taste", local: "local", releases: "releases", notifications: "notifications" };
   if (!head) return;
   if (head === "search") {
     const q = new URLSearchParams(search).get("q") ?? "";
@@ -175,6 +176,8 @@ function open(path: string, search: string) {
   else if (head === "downloads") app.openListView({ kind: "downloads" });
   else if (head === "profile" && a) app.openProfilePage(a);
   else if (head === "p" && a && /^[A-Za-z0-9]{8}([A-Za-z0-9]{4})?$/.test(a)) void app.openShared(a);
+  else if (head === "i" && a && /^[A-Za-z0-9_-]{6,64}$/.test(a)) void import("./collab.svelte").then((c) => c.openAccept(a));
+  else if (head === "jam" && a) void import("./jam.svelte").then((j) => { const c = j.normalizeCode(a); if (c) j.openAccept(c); });
   applyParams(app.view, app.openList, search);
 }
 

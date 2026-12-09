@@ -1,21 +1,26 @@
 // Scroll direction memory. After scrolling up or down, a new scroll that
-// starts within HOLD ms (a short pause) keeps going up or down, even when it
-// starts on a row that scrolls sideways (home card rows, artist rows): the
-// row does not catch it. After scrolling a row sideways, that row keeps the
-// sideways direction for the same short time. A longer pause, and the row
-// takes the wheel or swipe again.
-// Mouse wheel: `sideScroll` turns up/down wheel into sideways scrolling only
-// when the page was not just scrolled (and not at the row's end). Touch:
-// classes on the root and the row switch the rows' touch-action (app.css),
-// set while scrolling, so they are in place before the next touch starts.
+// starts within HOLD ms (touch) or WHEEL_Y_HOLD ms (mouse wheel) keeps going
+// up or down, even when it starts on a row that scrolls sideways (home card
+// rows, artist rows): the row does not catch it. After scrolling a row
+// sideways, that row keeps the sideways direction for the same short time so
+// hitting its start/end edge does not yank the page vertically.
+// Mouse wheel: `sideScroll` turns up/down wheel into accumulated, smooth
+// sideways scrolling (without Shift) when the page was not just wheel-scrolled.
+// Touch: classes on the root and the row switch the rows' touch-action
+// (app.css), set while scrolling, so they are in place before the next touch.
 
 const HOLD = 800;
+const WHEEL_Y_HOLD = 260;
+const WHEEL_X_HOLD = 350;
 type Axis = "x" | "y";
 
 let axis: Axis | null = null;
 let at = 0;
 let xEl: Element | null = null;
 let timer = 0;
+let yWheelAt = 0;
+let xWheelEl: Element | null = null;
+let xWheelAt = 0;
 const last = new WeakMap<Element, { l: number; t: number }>();
 
 function release() {
@@ -51,8 +56,29 @@ function onScroll(e: Event) {
   note(dx > dy ? "x" : "y", el);
 }
 
+function canScrollY(target: EventTarget | null, dy: number): boolean {
+  let node = target instanceof Element ? target : null;
+  while (node) {
+    if (node.scrollHeight > node.clientHeight + 1) {
+      const ov = getComputedStyle(node).overflowY;
+      if (ov === "auto" || ov === "scroll") {
+        return dy < 0 ? node.scrollTop > 0 : node.scrollTop < node.scrollHeight - node.clientHeight - 1;
+      }
+    }
+    node = node.parentElement;
+  }
+  return false;
+}
+
+function onDocWheel(e: WheelEvent) {
+  if (e.defaultPrevented || e.ctrlKey) return;
+  if (Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return;
+  if (canScrollY(e.target, e.deltaY)) yWheelAt = performance.now();
+}
+
 if (typeof document !== "undefined") {
   document.addEventListener("scroll", onScroll, { capture: true, passive: true });
+  document.addEventListener("wheel", onDocWheel, { passive: true });
 }
 
 /** The direction scrolled last, if that was less than HOLD ms ago:
@@ -63,27 +89,135 @@ export function recentAxis(el: Element): Axis | null {
   return "y";
 }
 
+/** Reset internal state (for tests). */
+export function _resetScrollIntent() {
+  clearTimeout(timer);
+  release();
+  at = 0;
+  yWheelAt = 0;
+  xWheelEl = null;
+  xWheelAt = 0;
+}
+
+function normalizeDeltaY(e: WheelEvent, page: number): number {
+  if (e.deltaMode === 1) return e.deltaY * 40;
+  if (e.deltaMode === 2) return e.deltaY * (page || 400);
+  return e.deltaY;
+}
+
+function reduceMotion(): boolean {
+  return typeof document !== "undefined" && document.documentElement.classList.contains("reduce-motion");
+}
+
 /**
  * `use:sideScroll` on a row that scrolls sideways: the up/down mouse wheel
- * scrolls it sideways, unless the page was just scrolled up or down (then
- * the page goes on) or the row is at its end that way (then the page
- * scrolls). Also marks the row for the touch rules in app.css.
+ * scrolls it sideways with accumulated smooth animation, unless the page was
+ * just wheel-scrolled up or down (then the page goes on) or the row is at its
+ * end outside an active sideways gesture (then the page scrolls). Also marks
+ * the row for the touch rules in app.css.
  */
 export function sideScroll(el: HTMLElement) {
   el.dataset.hscroll = "";
-  const wheel = (e: WheelEvent) => {
-    if (el.scrollWidth <= el.clientWidth || Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return;
-    if (recentAxis(el) === "y") return;
-    const max = el.scrollWidth - el.clientWidth;
-    if ((e.deltaY < 0 && el.scrollLeft <= 0) || (e.deltaY > 0 && el.scrollLeft >= max - 1)) return;
-    e.preventDefault();
-    el.scrollBy({ left: e.deltaY, behavior: e.deltaMode === 0 && Math.abs(e.deltaY) < 50 ? "auto" : "smooth" });
+  let raf = 0;
+  let target = 0;
+  let pos = 0;
+  let lastT = 0;
+  let lastLeft = 0;
+
+  const stopAnim = () => {
+    if (raf) {
+      cancelAnimationFrame(raf);
+      raf = 0;
+    }
   };
+
+  const step = (t: number) => {
+    // Yield immediately if something else (scrollbar drag, Shift+wheel, touch) moved scrollLeft.
+    if (Math.abs(el.scrollLeft - lastLeft) > 2) {
+      raf = 0;
+      return;
+    }
+    const max = Math.max(0, el.scrollWidth - el.clientWidth);
+    if (target > max) target = max;
+    const dt = Math.min(0.05, Math.max(0.001, (t - lastT) / 1000));
+    lastT = t;
+    const diff = target - pos;
+    xWheelEl = el;
+    xWheelAt = t;
+    if (Math.abs(diff) <= 0.5) {
+      el.scrollLeft = target;
+      pos = el.scrollLeft;
+      lastLeft = pos;
+      raf = 0;
+      return;
+    }
+    pos += diff * (1 - Math.exp(-16 * dt));
+    el.scrollLeft = pos;
+    lastLeft = el.scrollLeft;
+    raf = requestAnimationFrame(step);
+  };
+
+  const wheel = (e: WheelEvent) => {
+    if (e.ctrlKey) return;
+    if (el.scrollWidth <= el.clientWidth) return;
+    // Native horizontal scroll (Shift+wheel or trackpad horizontal swipe): let browser handle it.
+    if (Math.abs(e.deltaY) <= Math.abs(e.deltaX)) {
+      stopAnim();
+      return;
+    }
+    const now = performance.now();
+    if (now - yWheelAt < WHEEL_Y_HOLD) return;
+
+    const max = el.scrollWidth - el.clientWidth;
+    const dx = normalizeDeltaY(e, el.clientWidth);
+    if (dx === 0) return;
+
+    const base = raf ? target : el.scrollLeft;
+    const atEdge = (dx < 0 && base <= 0.5) || (dx > 0 && base >= max - 0.5);
+    if (atEdge) {
+      // Absorb overscroll while actively scrolling this row sideways so the page does not jump.
+      if (raf || (xWheelEl === el && now - xWheelAt < WHEEL_X_HOLD)) {
+        e.preventDefault();
+        xWheelEl = el;
+        xWheelAt = now;
+      }
+      return;
+    }
+
+    e.preventDefault();
+    xWheelEl = el;
+    xWheelAt = now;
+
+    const next = Math.max(0, Math.min(max, base + dx));
+    const direct = reduceMotion() || (e.deltaMode === 0 && Math.abs(e.deltaY) < 50);
+    if (direct) {
+      stopAnim();
+      el.scrollLeft = next;
+      pos = el.scrollLeft;
+      lastLeft = pos;
+      return;
+    }
+
+    target = next;
+    if (!raf) {
+      pos = el.scrollLeft;
+      lastLeft = pos;
+      lastT = now;
+      raf = requestAnimationFrame(step);
+    }
+  };
+
   el.addEventListener("wheel", wheel, { passive: false });
+  el.addEventListener("pointerdown", stopAnim, { passive: true });
+  el.addEventListener("touchstart", stopAnim, { passive: true });
   return {
     destroy() {
+      stopAnim();
       el.removeEventListener("wheel", wheel);
+      el.removeEventListener("pointerdown", stopAnim);
+      el.removeEventListener("touchstart", stopAnim);
       if (xEl === el) xEl = null;
+      if (xWheelEl === el) xWheelEl = null;
     },
   };
 }

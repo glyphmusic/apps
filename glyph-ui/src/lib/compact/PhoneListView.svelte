@@ -5,7 +5,7 @@
   // scroll threshold sits a pull-to-reveal bar with inline search + sort.
   import { decoOf } from "../plugin-songs.svelte";
   import { tick, untrack } from "svelte";
-  import { fly, scale, slide } from "svelte/transition";
+  import { fade, fly, scale, slide } from "svelte/transition";
   import { cubicOut } from "svelte/easing";
   import ListCover from "../components/ListCover.svelte";
   import ArtistAvatar from "../components/ArtistAvatar.svelte";
@@ -640,29 +640,35 @@
   {#if pickMode}
     <div class="picks" transition:slide={{ duration: 180, easing: cubicOut }}>
       <div class="pickbar" role="toolbar">
-        <button class="pk" onclick={() => app.stopPicking()}>{t("pick.done")}</button>
-        <span class="pick-n" aria-label={tf("pick.n", { n: pickedN })}>
-          {#key pickedN}<span class="badge mono" class:zero={!pickedN}>{pickedN}</span>{/key}
-          <span class="of trunc">{tf("pick.of_n", { n: tracks.length })}</span>
+        <button class="pk x" aria-label={t("pick.done")} onclick={() => app.stopPicking()}><Icon name="x" size={18} /></button>
+        <span class="pick-n" aria-live="polite">
+          {#if pickedN}
+            {#key pickedN}<span class="num mono">{pickedN}</span>{/key}
+            <span class="of trunc">{tf("pick.of_n", { n: tracks.length })}</span>
+          {:else}
+            <span class="hint trunc">{t("pick.hint")}</span>
+          {/if}
         </span>
-        <button class="pk" onclick={() => app.pickAll(tracks)}>{t(allPicked ? "pick.none" : "pick.all")}</button>
+        <button class="pk all" onclick={() => app.pickAll(tracks)}>{t(allPicked ? "pick.none" : "pick.all")}</button>
       </div>
     </div>
-    {#if l.kind === "liked"}
-      <div class="pick-more">
+    {#if l.kind === "liked" && !pickedN}
+      <div class="pick-more" transition:fade={{ duration: 140 }}>
         <button class="chip" onclick={() => app.clearLiked()}><Icon name="trash-2" size={15} />{t("liked.clear")}</button>
       </div>
     {/if}
     <!-- What to do with the picked songs: a bar over the mini player, in
          thumb reach (it used to be only "Remove", up top). -->
-    <div class="pick-acts" class:off={!pickedN} role="toolbar" aria-label={tf("pick.n", { n: pickedN })} style:bottom="{phone.bottomH + 8}px" transition:fly={{ y: 24, duration: 220, easing: cubicOut }}>
-      <button class="pa" disabled={!pickedN} onclick={pickQueue}><Icon name="list-plus" size={20} /><span>{t("pick.queue")}</span></button>
-      <button class="pa" disabled={!pickedN} onclick={pickPlaylist}><Icon name="list-music" size={20} /><span>{t("pick.playlist")}</span></button>
+    {#if pickedN}
+    <div class="pick-acts" role="toolbar" aria-label={tf("pick.n", { n: pickedN })} style:bottom="{phone.bottomH + 8}px" transition:fly={{ y: 24, duration: 220, easing: cubicOut }}>
+      <button class="pa" onclick={pickQueue}><Icon name="list-plus" size={20} /><span>{t("pick.queue_short")}</span></button>
+      <button class="pa" onclick={pickPlaylist}><Icon name="list-music" size={20} /><span>{t("pick.playlist")}</span></button>
       {#if !onWeb() && l.kind !== "downloads"}
-        <button class="pa" disabled={!pickedN} onclick={pickDownload}><Icon name="arrow-down-to-line" size={20} /><span>{t("pick.download")}</span></button>
+        <button class="pa" onclick={pickDownload}><Icon name="arrow-down-to-line" size={20} /><span>{t("pick.download")}</span></button>
       {/if}
-      <button class="pa danger" disabled={!pickedN} onclick={() => app.removePicked(l)}><Icon name="trash-2" size={20} /><span>{t("pick.remove")}</span></button>
+      <button class="pa danger" onclick={() => app.removePicked(l)}><Icon name="trash-2" size={20} /><span>{t("pick.remove")}</span></button>
     </div>
+    {/if}
   {/if}
   <SkeletonSwap loading={albumLoading}>
     {#snippet skeleton()}
@@ -757,9 +763,11 @@
   /* Stays under the top bar while the rows scroll. */
   .picks { position: sticky; top: calc(52px + var(--safe-top, env(safe-area-inset-top))); z-index: 3; padding: 0 16px; display: flex; flex-direction: column; }
   .pickbar { margin-top: 4px; height: 52px; padding: 0 6px; display: flex; align-items: center; gap: 4px; border-radius: 14px; background: #161618; }
-  .pick-n { flex: 1; min-width: 0; padding: 0 4px; display: flex; align-items: center; gap: 8px; font-size: calc(14px * var(--k)); color: var(--dim); white-space: nowrap; }
-  .badge { flex: none; min-width: 30px; height: 30px; padding: 0 9px; display: grid; place-items: center; border-radius: 15px; background: var(--accent); color: #000; font-size: calc(14.5px * var(--k)); font-weight: 700; animation: pick-pop .22s var(--ease); }
-  .badge.zero { background: rgba(255, 255, 255, .1); color: var(--dim); }
+  .pick-n { flex: 1; min-width: 0; padding: 0 4px; display: flex; align-items: baseline; gap: 6px; font-size: calc(14px * var(--k)); color: rgba(255, 255, 255, .72); white-space: nowrap; }
+  .num { flex: none; font-size: calc(18px * var(--k)); font-weight: 700; color: var(--accent); display: inline-block; animation: pick-pop .22s var(--ease); }
+  .hint { color: var(--dim); font-size: calc(13.5px * var(--k)); }
+  .pk.x { width: 40px; padding: 0; justify-content: center; }
+  .pk.all { height: 34px; background: rgba(255, 255, 255, .07); font-size: calc(13.5px * var(--k)); }
   @keyframes pick-pop { from { transform: scale(.7); } 60% { transform: scale(1.12); } to { transform: none; } }
   .pick-acts { position: fixed; left: 12px; right: 12px; z-index: 6; height: 62px; padding: 0 4px; display: flex; align-items: stretch; border-radius: 16px; background: #1c1c1f; }
   @keyframes pick-up { from { transform: translateY(24px); opacity: 0; } to { transform: none; opacity: 1; } }

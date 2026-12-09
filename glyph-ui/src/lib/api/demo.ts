@@ -42,7 +42,7 @@ export function demoConfig(): Config {
     updates: { repo: "glyphmusic/apps", check_on_start: true, auto_install: false, channel: "stable" },
     audio: { crossfade_s: 0, quality: "auto", download_quality: "high", download_parallelism: 3, download_adaptive: true, level: "normal", normalize: true, hide_explicit: false, channels: "stereo", eq_enabled: false, eq_preset: "flat", eq_gains: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0], eq_user_presets: [], eq_bass_db: 0, eq_headroom_db: 0, output_device: null },
     storage: { cache_limit_mb: 2048, data_saver: false, download_dir: null },
-    integrations: { discord_presence: true, discord_jam_invite: false, discord_client_id: "" },
+    integrations: { discord_presence: true, discord_jam_invite: false, discord_client_id: "", discord_relay: true, discord_desktop_mode: "local", discord_mobile_mode: "relay", discord_sync_token: false },
     sharing: { glyph_links: true, community_charts: true, profile_sections: ["now", "playlists", "top", "recent", "artists"] },
     player: { volume: 0.8, shuffle: false, repeat: "off", show_queue: false, mini_on_top: true, mini_large: false },
     playback: { shuffle: "smart", skip_unplayable: true, patient_search: false },
@@ -148,7 +148,7 @@ export class DemoBackend implements Backend, DemoCtx {
       backend: { kind: "ready", mode: "server" },
       // `?admin` signs in a demo admin (server dashboard, demo/admin.ts).
       account: demoAdmin() ? { handle: "demo" } : null,
-      version: "0.12.4-demo", platform: "web",
+      version: "0.12.4-demo", platform: ((typeof location !== "undefined" && new URLSearchParams(location.search).get("platform")) || "web") as Snapshot["platform"],
       // `?onboarding` in the address shows the first-start tour.
       first_run: typeof location !== "undefined" && new URLSearchParams(location.search).has("onboarding"), output_devices: ["System default", "Speakers (Demo)", "Headphones (Demo)"],
       // `?update` shows a waiting update (the mark on the picture, the drawer card, the prompt).
@@ -306,7 +306,33 @@ export class DemoBackend implements Backend, DemoCtx {
       list_opened: (_, a) => { lib().recent_lists = [a.list, ...lib().recent_lists.filter((l) => !sameList(l, a.list))].slice(0, 20); },
       recent_remove: (_, a) => { lib().recent.splice(a.index, 1); this.saveLibrary(); },
       hide_sidebar: (_, a) => { lib().hidden_sidebar.push(a.id); this.saveLibrary(); },
-      search: (_, a) => search(a.query),
+      search: (_, a) => {
+        const res = search(a.query);
+        const q = String(a.query ?? "").trim();
+        const m = q.match(/^(.*?)\s+(slowed|sped\s*up)$/i);
+        if (m) {
+          const wantSlow = /slowed/i.test(m[2]);
+          const base = m[1].toLowerCase();
+          const hit = TRACKS.find((tr) =>
+            base.includes(tr.title.toLowerCase()) ||
+            (this.player.current && base.includes(this.player.current.title.toLowerCase())),
+          ) ?? this.player.current;
+          if (hit) {
+            const dur = hit.duration_ms ?? 195_000;
+            const variants: Track[] = wantSlow
+              ? [
+                  { ...hit, id: `${hit.id}-slowed`, title: `${hit.title} (Slowed)`, duration_ms: Math.round(dur * 1.18) },
+                  { ...hit, id: `${hit.id}-super-slowed`, title: `${hit.title} (Super Slowed)`, duration_ms: Math.round(dur * 1.32) },
+                  { ...hit, id: `${hit.id}-ultra-slowed`, title: `${hit.title} (Ultra Slowed)`, duration_ms: Math.round(dur * 1.48) },
+                ]
+              : [
+                  { ...hit, id: `${hit.id}-sped-up`, title: `${hit.title} (Sped Up)`, duration_ms: Math.round(dur * 0.8) },
+                ];
+            return { ...res, tracks: [...variants, ...res.tracks] };
+          }
+        }
+        return res;
+      },
       search_more: (_, a) => search(a.query),
       search_history_add: (_, a) => { lib().search_history = [a.item, ...lib().search_history].slice(0, 20); this.saveLibrary(); },
       search_pick_feedback: () => {},
@@ -381,6 +407,23 @@ export class DemoBackend implements Backend, DemoCtx {
         return { synced, word_synced: false, lines, score: 1, source: "Custom", offset_ms: 0 };
       },
       set_config: (_, a) => { this.config = a.config; this.emit("config", this.config); },
+      resolve_versions: (_, a) => {
+        const hit = a.track as Track | undefined;
+        if (!hit) return { versions: [], cached: false };
+        const baseTitle = hit.title.replace(/\s*\((ultra\s+slowed|super\s+slowed|slowed|sped\s*up)\)\s*$/i, "").trim();
+        const baseId = hit.id.replace(/-(ultra-slowed|super-slowed|slowed|sped-up)$/i, "");
+        const dur = hit.duration_ms ?? 195_000;
+        return {
+          cached: true,
+          versions: [
+            { label: "Slowed", kind: "slowed", picks: 12, track: { ...hit, id: `${baseId}-slowed`, title: `${baseTitle} (Slowed)`, duration_ms: Math.round(dur * 1.18) } },
+            { label: "Super Slowed", kind: "slowed", picks: 8, track: { ...hit, id: `${baseId}-super-slowed`, title: `${baseTitle} (Super Slowed)`, duration_ms: Math.round(dur * 1.32) } },
+            { label: "Ultra Slowed", kind: "slowed", picks: 3, track: { ...hit, id: `${baseId}-ultra-slowed`, title: `${baseTitle} (Ultra Slowed)`, duration_ms: Math.round(dur * 1.48) } },
+            { label: "Sped Up", kind: "sped_up", picks: 5, track: { ...hit, id: `${baseId}-sped-up`, title: `${baseTitle} (Sped Up)`, duration_ms: Math.round(dur * 0.8) } },
+          ],
+        };
+      },
+      pick_version: () => ({ ok: true, versions: [] }),
       download: (_, a) => {
         for (const t of a.tracks as Track[]) {
           const key = trackKey(t);
@@ -431,7 +474,21 @@ export class DemoBackend implements Backend, DemoCtx {
         this.emit("toast", { text: a.track ? "Glyph link copied" : "Playlist code copied" });
         return link;
       },
-      import_text: (_, a) => { this.emit("toast", { text: "Importing music", sub: String(a.text).slice(0, 40), kind: "info" }); },
+      import_text: (_, a) => {
+        const text = String(a.text ?? "").trim();
+        const pm = text.match(/^(?:glyph:\/\/p\/|https?:\/\/[^/\s]+\/p\/)([A-Za-z0-9]{8,12})\/?(?:[?#].*)?$/);
+        if (pm) {
+          return {
+            kind: "share_preview",
+            name: "Midnight Drive",
+            code: `demo-share-${pm[1]}`,
+            link: `https://glyph.my/p/${pm[1]}`,
+            author: "sol_v",
+            tracks: TRACKS.slice(0, 8),
+          };
+        }
+        this.emit("toast", { text: "Importing music", sub: text.slice(0, 40), kind: "info" });
+      },
       cover_path: (_, a) => a.track?.cover_url ?? null,
     };
   }

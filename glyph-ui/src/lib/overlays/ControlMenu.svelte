@@ -29,23 +29,38 @@
   import { deviceIcon, thisIcon, thisName, type DeviceX } from "../connect";
   import { smoothSize } from "../motion";
 
-  type Row = { kind: "row"; icon: string; label: string; on?: boolean; danger?: boolean; run: () => void } | { kind: "account_head"; handle: string; avatar: string | null } | { kind: "caption"; text: string } | { kind: "sep" };
+  type Row = { kind: "row"; icon: string; label: string; on?: boolean; danger?: boolean; submenu?: "sleep"; run: () => void } | { kind: "account_head"; handle: string; avatar: string | null } | { kind: "caption"; text: string } | { kind: "sep" };
   // Kept after the menu closed so the fade-out can still draw it.
   let m = $state(app.controlMenu);
   $effect.pre(() => { if (app.controlMenu) m = app.controlMenu; });
-  const close = () => app.closeMenus();
+  const close = () => { clearTimeout(subTimer); subOpen = null; app.closeMenus(); };
   const pick = (f: () => void) => () => { close(); f(); };
+
+  let subOpen = $state<"sleep" | null>(null);
+  let subTimer = 0;
+  function openSub(kind: "sleep") {
+    clearTimeout(subTimer);
+    subOpen = kind;
+  }
+  function scheduleCloseSub() {
+    clearTimeout(subTimer);
+    subTimer = window.setTimeout(() => { subOpen = null; }, 160);
+  }
+  function cancelCloseSub() {
+    clearTimeout(subTimer);
+  }
 
   let vw = $state(1200), vh = $state(800);
   let pull = $state(0);
   let sheetListEl: HTMLDivElement | undefined = $state();
   const compact = $derived(app.compact);
-  $effect(() => { void app.controlMenu; pull = 0; });
+  $effect(() => { void app.controlMenu; pull = 0; clearTimeout(subTimer); subOpen = null; });
   const sheetTitle = $derived.by(() => {
     switch (m?.menu) {
       case "sort": return t("sort.title");
       case "pick": return m.title ?? "";
       case "sleep": return t("sleep.title");
+      case "more": return t("ctl.more");
       case "repeat": return t("tip.repeat");
       case "shuffle": return t("tip.shuffle");
       case "volume": return t("tip.volume-2");
@@ -102,6 +117,31 @@
         for (const mins of SLEEP_MINUTES) choice("timer", sleepLabel(mins), s?.mins === mins, () => setSleep(mins));
         choice("music-2", t("sleep.end_of_song"), !!s?.endOfSong, () => setSleep("song"));
         if (s) { out.push({ kind: "sep" }); plain("x", t("sleep.off"), () => setSleep(null)); }
+        break;
+      }
+      case "more": {
+        const s = app.sleep;
+        void app.clock;
+        const sleepText = s?.endOfSong
+          ? t("sleep.status.song")
+          : s?.until
+            ? tf("sleep.status.left", { time: sleepCountdown(s.until - Date.now()) })
+            : t("sleep.title");
+        const anchor = { x: m.x, y: m.y };
+        out.push({
+          kind: "row",
+          icon: "timer",
+          label: sleepText,
+          on: s != null,
+          submenu: "sleep",
+          run: () => { app.controlMenu = { menu: "sleep", x: anchor.x, y: anchor.y }; },
+        });
+        if (app.player.current) {
+          choice("tv", t("np.mode.video"), app.videoMode, () => {
+            if (app.view === "now_playing" && app.videoMode) { app.videoMode = false; }
+            else { app.zen = false; app.lyricsOnly = false; app.videoMode = true; app.navigate("now_playing"); }
+          });
+        }
         break;
       }
       case "mini": {
@@ -212,6 +252,21 @@
     return out;
   }
   const list = $derived(rows());
+
+  function sleepRows(): Row[] {
+    const out: Row[] = [];
+    const s = app.sleep;
+    void app.clock;
+    const choice = (icon: string, label: string, on: boolean, run: () => void) => out.push({ kind: "row", icon, label, on, run: pick(run) });
+    const plain = (icon: string, label: string, run: () => void, danger = false) => out.push({ kind: "row", icon, label, danger, run: pick(run) });
+    out.push({ kind: "caption", text: s?.endOfSong ? t("sleep.status.song") : s?.until ? tf("sleep.status.left", { time: sleepCountdown(s.until - Date.now()) }) : t("sleep.title") });
+    for (const mins of SLEEP_MINUTES) choice("timer", sleepLabel(mins), s?.mins === mins, () => setSleep(mins));
+    choice("music-2", t("sleep.end_of_song"), !!s?.endOfSong, () => setSleep("song"));
+    if (s) { out.push({ kind: "sep" }); plain("x", t("sleep.off"), () => setSleep(null)); }
+    return out;
+  }
+  const subList = $derived(subOpen === "sleep" ? sleepRows() : []);
+  const subLeft = $derived(left + W + 6 + W <= vw - 8 ? left + W + 6 : Math.max(8, left - W - 6));
 </script>
 
 <svelte:window bind:innerWidth={vw} bind:innerHeight={vh} />
@@ -228,10 +283,24 @@
     {:else if r.kind === "sep"}
       <div class="sep"></div>
     {:else}
-      <button class="item" class:mob={mobile} class:on={r.on} class:danger={r.danger} role="menuitem" onclick={r.run}>
+      <button
+        class="item"
+        class:mob={mobile}
+        class:on={r.on}
+        class:sub-active={!mobile && !!r.submenu && subOpen === r.submenu}
+        class:danger={r.danger}
+        role="menuitem"
+        onclick={r.run}
+        onpointerenter={!mobile ? () => { if (r.submenu) openSub(r.submenu); else scheduleCloseSub(); } : undefined}
+        onpointerleave={!mobile && r.submenu ? scheduleCloseSub : undefined}
+      >
         <Icon name={r.icon} size={mobile ? 18 : 15} />
         <span class="lb trunc">{r.label}</span>
-        {#if r.on}<Icon name="check" size={mobile ? 16 : 14} color="var(--accent)" />{/if}
+        {#if r.submenu && !mobile}
+          <Icon name="chevron-right" size={14} color="rgba(255, 255, 255, .45)" />
+        {:else if r.on}
+          <Icon name="check" size={mobile ? 16 : 14} color="var(--accent)" />
+        {/if}
       </button>
     {/if}
   {/each}
@@ -302,6 +371,38 @@
           {@render rowItems(false)}
         </div>
       </div>
+      {#if subOpen && subList.length}
+        <div
+          class="menu sub"
+          role="menu"
+          tabindex="-1"
+          in:fly={{ x: subLeft > left ? -6 : 6, duration: 130, easing: cubicOut }}
+          out:fade={{ duration: 90 }}
+          style:left="{subLeft}px"
+          style:bottom={up ? `${vh - edge}px` : undefined}
+          style:top={up ? undefined : `${edge}px`}
+          onpointerenter={cancelCloseSub}
+          onpointerleave={scheduleCloseSub}
+          onpointerdown={(e) => e.stopPropagation()}
+          oncontextmenu={(e) => { e.preventDefault(); e.stopPropagation(); }}
+        >
+          <div class="menu-in scroll" use:fadeEdges={{ top: 10, bottom: 10, minOverflow: 8 }} style:max-height="{Math.min(420, up ? edge - 8 : vh - edge - 8)}px">
+            {#each subList as r}
+              {#if r.kind === "caption"}
+                <div class="cap">{r.text}</div>
+              {:else if r.kind === "sep"}
+                <div class="sep"></div>
+              {:else if r.kind === "row"}
+                <button class="item" class:on={r.on} class:danger={r.danger} role="menuitem" onclick={r.run}>
+                  <Icon name={r.icon} size={15} />
+                  <span class="lb trunc">{r.label}</span>
+                  {#if r.on}<Icon name="check" size={14} color="var(--accent)" />{/if}
+                </button>
+              {/if}
+            {/each}
+          </div>
+        </div>
+      {/if}
     </div>
   {/if}
 {/if}
@@ -316,7 +417,7 @@
   .sep { height: 1px; margin: 4px 6px; background: rgba(255, 255, 255, .07); flex: none; }
   .item { flex: none; display: flex; align-items: center; gap: 10px; height: 32px; padding: 0 10px; border-radius: 6px; font-size: calc(13px * var(--k)); color: rgba(255, 255, 255, .88); transition: background-color .12s ease-out; }
   .item :global(.ic) { color: rgba(255, 255, 255, .7); }
-  .item:hover { background: rgba(255, 255, 255, .07); }
+  .item:hover, .item.sub-active { background: rgba(255, 255, 255, .07); }
   .item.on :global(.ic:first-child) { color: var(--accent); }
   .item.danger { color: var(--danger); }
   .item.danger :global(.ic) { color: var(--danger); }

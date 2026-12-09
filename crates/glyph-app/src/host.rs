@@ -98,6 +98,25 @@ pub trait Host: Send + Sync + 'static {
         false
     }
 
+    /// Live status of the direct Discord Gateway client (mobile direct mode).
+    fn discord_gateway_status(&self) -> glyph_core::discord::GatewayStatus {
+        glyph_core::discord::GatewayStatus::default()
+    }
+
+    /// Whether an in-app Discord login flow is available on this platform.
+    fn discord_can_login(&self) -> bool {
+        false
+    }
+
+    /// Opens the platform's in-app Discord login dialog (Android).
+    fn discord_login(&self) -> Result<(), String> {
+        Err("not supported on this platform".into())
+    }
+
+    /// Notifies the platform host that the local Discord token was added,
+    /// updated, or removed so the Gateway worker reconnects or stops.
+    fn discord_token_changed(&self) {}
+
     /// Updates the platform's app/window/tray/launcher icons to match the
     /// configured theme accent (`0xrrggbb`), or to a plugin look's app icon
     /// (`icon`, checked .png bytes) while one is in use.

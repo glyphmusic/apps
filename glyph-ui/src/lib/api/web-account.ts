@@ -20,6 +20,7 @@ import type { MonthStats, WebStats } from "./web-stats";
 import { installId, load, loadBig, remove, save } from "./web-store";
 import { TASTE_SYNC_KEYS, applyTasteItem, isServerTaste, tasteSyncItems, type LocalTasteStore } from "./web-taste-sync";
 import { SYNCED_SECTIONS, applySyncedSection, syncSectionValue } from "./settings-share";
+import { clearWebDiscordToken, loadWebDiscordToken, saveWebDiscordToken } from "./web-discord";
 
 const isSyncedSection = (k: string) => (SYNCED_SECTIONS as readonly string[]).includes(k);
 const isPlainObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
@@ -259,6 +260,7 @@ export interface WebAccountHost {
   emit: <K extends keyof BackendEvents>(ev: K, p: BackendEvents[K]) => void;
   toast: (key: string, kind?: "ok" | "info", vars?: Record<string, string | number>) => void;
   onSessionChange?: () => void;
+  onDiscordTokenChanged?: () => void;
   onBeforeAccountSwitch?: (prevAccountId: string | null) => void;
   onAfterAccountSwitch?: (nextAccountId: string | null, signOut: boolean) => void;
 }
@@ -903,6 +905,36 @@ export class WebAccountManager {
 
       if (plainRemote.length > 0) {
         this.applyRemoteItems(plainRemote, journal, latestRev);
+        // Handle E2E-encrypted Discord token (`secret/discord_token`) if present.
+        if (dataKey) {
+          let discordChanged = false;
+          for (const it of plainRemote) {
+            if (it.kind !== SYNC_KIND.SECRET || it.key !== "discord_token") continue;
+            const kKey = `${SYNC_KIND.SECRET}\0discord_token`;
+            if (it.deleted || it.value == null) {
+              delete journal.known[kKey];
+              if (this.host.getConfig().integrations.discord_sync_token && loadWebDiscordToken()) {
+                clearWebDiscordToken();
+                discordChanged = true;
+              }
+            } else {
+              const plain = await dataKey.vaultOpen(it.value);
+              if (plain) {
+                try {
+                  const tok = JSON.parse(new TextDecoder().decode(plain));
+                  if (typeof tok === "string" && tok.trim() && loadWebDiscordToken() !== tok.trim()) {
+                    saveWebDiscordToken(tok);
+                    discordChanged = true;
+                  }
+                } catch {
+                  // ignore malformed payload
+                }
+                journal.known[kKey] = { hash: quickHash(it.value), rev: it.rev ?? latestRev, updated_at: it.updated_at };
+              }
+            }
+          }
+          if (discordChanged) this.host.onDiscordTokenChanged?.();
+        }
       }
       journal.rev = latestRev;
 
@@ -914,6 +946,33 @@ export class WebAccountManager {
       if (dataKey) {
         const keyringOut = await this.buildKeyringOutbox(accountId, s.device_id, s.account.has_password, dataKey, journal);
         const plainDiff = this.collectLocalDiff(journal);
+        // Optional E2E-encrypted Discord token sync (`secret/discord_token`).
+        const cfgNow = this.host.getConfig();
+        const dKey = `${SYNC_KIND.SECRET}\0discord_token`;
+        const prevDiscord = journal.known[dKey];
+        const localDiscordTok = cfgNow.integrations.discord_sync_token ? loadWebDiscordToken() : null;
+        if (localDiscordTok) {
+          const sealedTok = await dataKey.vaultSeal(new TextEncoder().encode(JSON.stringify(localDiscordTok)));
+          const h = quickHash(sealedTok);
+          if (!prevDiscord || prevDiscord.hash !== h) {
+            plainDiff.push({
+              kind: SYNC_KIND.SECRET,
+              key: "discord_token",
+              value: sealedTok,
+              updated_at: Date.now(),
+              deleted: false,
+              rev: prevDiscord?.rev ?? 0,
+            });
+          }
+        } else if (prevDiscord) {
+          plainDiff.push({
+            kind: SYNC_KIND.SECRET,
+            key: "discord_token",
+            deleted: true,
+            updated_at: Date.now(),
+            rev: prevDiscord.rev,
+          });
+        }
         this.addReadableForced(plainDiff, journal);
         const pushEntries: PushEntry[] = keyringOut.map((sealed) => ({ sealed }));
         const plainRevs = (journal.plainRevs ??= {});

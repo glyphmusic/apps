@@ -1107,6 +1107,26 @@ pub fn server_info(core: C) -> Value {
 }
 
 #[tauri::command(rename_all = "snake_case")]
+pub fn discord_status(core: C) -> Value {
+    account::discord_status(&core)
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub fn discord_set_token(core: C, token: String) -> Res<Value> {
+    account::discord_set_token(&core, token)
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub fn discord_clear_token(core: C) -> Res<Value> {
+    account::discord_clear_token(&core)
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub fn discord_login(core: C) -> Res<Value> {
+    account::discord_login(&core)
+}
+
+#[tauri::command(rename_all = "snake_case")]
 pub async fn server_test(core: C<'_>, url: String) -> Res<Value> {
     account::server_test(&core, url).await
 }

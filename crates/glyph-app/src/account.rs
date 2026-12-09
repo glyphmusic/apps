@@ -230,6 +230,7 @@ pub fn release_output(core: &Core) {
         if controlled {
             a.control(Command::Stop);
             a.g().target = None;
+            core.emit_queue();
         }
     }
 }
@@ -298,6 +299,8 @@ pub struct RemotePlayer {
     pub position: f64,
     pub duration: Option<f64>,
     pub volume: f32,
+    pub shuffle: bool,
+    pub repeat: String,
     pub error: Option<String>,
 }
 
@@ -314,8 +317,77 @@ pub fn remote_player(core: &Core) -> Option<RemotePlayer> {
         position: a.output_position(&g, o).as_secs_f64(),
         duration: o.state.duration_ms.map(|d| d as f64 / 1000.0),
         volume: o.state.volume,
+        shuffle: o.state.shuffle,
+        repeat: if o.state.repeat.is_empty() { "off".into() } else { o.state.repeat.clone() },
         error: g.error.clone(),
     })
+}
+
+/// Queue snapshot of the currently controlled remote device, shaped like `dto::queue`.
+pub fn remote_queue(core: &Core) -> Option<Value> {
+    let a = acct(core)?;
+    let g = a.g();
+    let id = g.target.as_ref()?;
+    let o = g.outputs.iter().find(|o| &o.device.id == id)?;
+    let current = o.state.track.clone();
+    let index = current.as_ref().map(|_| 0usize);
+    let mut items = Vec::with_capacity(usize::from(current.is_some()) + o.state.upcoming.len());
+    if let Some(t) = current {
+        items.push(t);
+    }
+    items.extend(o.state.upcoming.iter().cloned());
+    let user = o.state.manual_len.min(o.state.upcoming.len());
+    Some(json!({
+        "items": items,
+        "index": index,
+        "user": user,
+        "context": o.state.context,
+    }))
+}
+
+/// Translates a UI queue index into a 0-based index into the remote device's `upcoming` list.
+pub fn remote_upcoming_index(core: &Core, ui_index: usize) -> Option<usize> {
+    let a = acct(core)?;
+    let g = a.g();
+    let id = g.target.as_ref()?;
+    let o = g.outputs.iter().find(|o| &o.device.id == id)?;
+    let first = usize::from(o.state.track.is_some());
+    let i = ui_index.checked_sub(first)?;
+    (i < o.state.upcoming.len()).then_some(i)
+}
+
+/// Another signed-in device of the account that is currently playing music,
+/// for Desktop Discord Rich Presence relay. Prefers the controlled target
+/// device if it is playing; otherwise picks the first online playing device.
+pub fn remote_playing_for_discord(core: &Core) -> Option<(Track, bool, Duration)> {
+    let a = acct(core)?;
+    let g = a.g();
+    let pick = g
+        .target
+        .as_ref()
+        .and_then(|id| g.outputs.iter().find(|o| !o.device.current && o.online && &o.device.id == id && o.state.playing && o.state.track.is_some()))
+        .or_else(|| g.outputs.iter().find(|o| !o.device.current && o.online && o.state.playing && o.state.track.is_some()))?;
+    let track = pick.state.track.clone()?;
+    let pos = a.output_position(&g, pick);
+    Some((track, true, pos))
+}
+
+/// Name of an online desktop Glyph device in the same account (used by mobile
+/// Discord settings to show whether Desktop Relay is currently reachable).
+pub fn desktop_relay_online(core: &Core) -> Option<String> {
+    let a = acct(core)?;
+    let g = a.g();
+    g.outputs
+        .iter()
+        .find(|o| {
+            !o.device.current
+                && o.online
+                && matches!(
+                    o.device.platform.to_ascii_lowercase().as_str(),
+                    "windows" | "macos" | "linux"
+                )
+        })
+        .map(|o| o.device.name.clone())
 }
 
 /// True while another device of the account is controlled.
@@ -1042,6 +1114,10 @@ impl Acct {
                 if sa.changed {
                     adopt_config(core, cfg, sa.providers_changed).await;
                 }
+                if sa.discord_token_changed {
+                    core.host.discord_token_changed();
+                    core.emit("discord", discord_status(core));
+                }
                 self.alarms();
                 if applied.library_changed {
                     // A version picked on another device plays here too.
@@ -1289,20 +1365,46 @@ impl Acct {
     /// This app's state as the other devices see it.
     fn own_state(&self, controlling: bool) -> PlayState {
         let ps = self.core.player_state();
-        let (current, resolving, volume) = {
+        let (current, resolving, volume, upcoming, manual_len, context, shuffle, repeat) = {
             let st = self.core.st();
-            (st.current.clone(), st.resolving, st.config.player.volume)
+            if controlling {
+                (None, false, st.config.player.volume, Vec::new(), 0, None, false, String::new())
+            } else {
+                let upcoming: Vec<Track> = st
+                    .queue
+                    .upcoming()
+                    .into_iter()
+                    .take(glyph_protocol::playback::MAX_SYNC_UPCOMING)
+                    .cloned()
+                    .collect();
+                let manual_len = st.queue.manual_len().min(upcoming.len());
+                (
+                    st.current.clone(),
+                    st.resolving,
+                    st.config.player.volume,
+                    upcoming,
+                    manual_len,
+                    st.context.clone(),
+                    st.queue.shuffle(),
+                    crate::dto::repeat_name(st.queue.repeat()).to_string(),
+                )
+            }
         };
         let playing = ps.as_ref().is_some_and(|s| s.status == Status::Playing);
         PlayState {
             acknowledgements: true,
-            track: if controlling { None } else { current },
+            track: current,
             // A song being found counts as playing.
             playing: !controlling && (playing || (resolving && !crate::jam::hold_play())),
             position_ms: if controlling { 0 } else { ps.as_ref().map_or(0, |s| s.position.as_millis() as u64) },
-            duration_ms: ps.as_ref().and_then(|s| s.duration).map(|d| d.as_millis() as u64),
+            duration_ms: if controlling { None } else { ps.as_ref().and_then(|s| s.duration).map(|d| d.as_millis() as u64) },
             volume: ps.as_ref().map_or(volume, |s| s.volume),
             available: !JAM_ACTIVE.load(Ordering::Relaxed) && !controlling,
+            upcoming,
+            manual_len,
+            context,
+            shuffle,
+            repeat,
         }
     }
 
@@ -1364,10 +1466,62 @@ impl Acct {
     fn control(self: &Arc<Self>, command: Command) -> bool {
         let mut g = self.g();
         let Some(target) = g.target.clone() else { return false };
-        // The device reports back with its next poll: show the wish now.
-        match command {
+        // The device reports back with its next poll / live state: show the wish now.
+        match &command {
             Command::Play => g.playing_hint = Some((true, Instant::now())),
             Command::Pause | Command::Stop => g.playing_hint = Some((false, Instant::now())),
+            Command::Shuffle { on } => {
+                if let Some(o) = g.outputs.iter_mut().find(|o| o.device.id == target) {
+                    o.state.shuffle = *on;
+                }
+            }
+            Command::Repeat { mode } => {
+                if let Some(o) = g.outputs.iter_mut().find(|o| o.device.id == target) {
+                    o.state.repeat = mode.clone();
+                }
+            }
+            Command::QueueRemove { index } => {
+                if let Some(o) = g.outputs.iter_mut().find(|o| o.device.id == target) {
+                    if *index < o.state.upcoming.len() {
+                        o.state.upcoming.remove(*index);
+                        if *index < o.state.manual_len {
+                            o.state.manual_len = o.state.manual_len.saturating_sub(1);
+                        }
+                    }
+                }
+            }
+            Command::QueueMove { from, to } => {
+                if let Some(o) = g.outputs.iter_mut().find(|o| o.device.id == target) {
+                    if *from < o.state.upcoming.len() && *to < o.state.upcoming.len() && from != to {
+                        let item = o.state.upcoming.remove(*from);
+                        o.state.upcoming.insert(*to, item);
+                    }
+                }
+            }
+            Command::QueueClear => {
+                if let Some(o) = g.outputs.iter_mut().find(|o| o.device.id == target) {
+                    o.state.upcoming.clear();
+                    o.state.manual_len = 0;
+                }
+            }
+            Command::QueueAdd { tracks, next } => {
+                if let Some(o) = g.outputs.iter_mut().find(|o| o.device.id == target) {
+                    if *next {
+                        for t in tracks.iter().rev() {
+                            o.state.upcoming.insert(0, t.clone());
+                        }
+                        o.state.manual_len = o.state.manual_len.saturating_add(tracks.len());
+                    } else {
+                        let pos = o.state.manual_len.min(o.state.upcoming.len());
+                        for (offset, t) in tracks.iter().enumerate() {
+                            o.state.upcoming.insert(pos + offset, t.clone());
+                        }
+                        o.state.manual_len = o.state.manual_len.saturating_add(tracks.len());
+                    }
+                    o.state.upcoming.truncate(glyph_protocol::playback::MAX_SYNC_UPCOMING);
+                    o.state.manual_len = o.state.manual_len.min(o.state.upcoming.len());
+                }
+            }
             _ => {}
         }
         if !g.signing_out {
@@ -1378,6 +1532,7 @@ impl Acct {
         }
         drop(g);
         self.core.emit_player();
+        self.core.emit_queue();
         true
     }
 
@@ -1402,6 +1557,7 @@ impl Acct {
         crate::jam::release_outputs(&self.core);
         self.core.st().current = track;
         self.core.emit_player();
+        self.core.emit_queue();
         devices_changed();
     }
 
@@ -1432,11 +1588,16 @@ impl Acct {
             self.select_output(id);
             return;
         };
-        // Controlling another device: its song moves on, and that device
-        // stops afterwards.
+        // Controlling another device: its song and upcoming queue move on, and
+        // that device stops afterwards.
         let previous = self.g().target.clone();
         let mut tracks = vec![track];
-        if previous.is_none() {
+        if let Some(prev_id) = &previous {
+            let g = self.g();
+            if let Some(o) = g.outputs.iter().find(|o| &o.device.id == prev_id) {
+                tracks.extend(o.state.upcoming.iter().take(99).cloned());
+            }
+        } else {
             tracks.extend(self.core.st().queue.upcoming().into_iter().take(99).cloned());
         }
         let position_ms = match (&previous, self.remote_position()) {
@@ -1490,24 +1651,37 @@ impl Acct {
         Some(self.output_position(&g, o))
     }
 
-    /// Back to this computer: the controlled device stops, its song goes on here.
+    /// Back to this computer: the controlled device stops, its song and queue go on here.
     fn use_local(self: &Arc<Self>) -> bool {
         if self.g().target.is_none() {
             return false;
         }
         let ms = self.remote_position().map_or(0, |p| p.as_millis() as u64);
-        let playing = {
+        let (playing, upcoming, context) = {
             let g = self.g();
-            g.outputs.iter().find(|o| Some(&o.device.id) == g.target.as_ref()).is_some_and(|o| o.state.playing)
+            g.outputs
+                .iter()
+                .find(|o| Some(&o.device.id) == g.target.as_ref())
+                .map_or((false, Vec::new(), None), |o| {
+                    (o.state.playing, o.state.upcoming.clone(), o.state.context.clone())
+                })
         };
         self.control(Command::Stop);
         self.g().target = None;
         let track = self.core.st().current.take();
         if let Some(t) = track {
             self.g().resume = Some((ms, playing, Instant::now()));
-            self.core.start_track(t);
+            if upcoming.is_empty() {
+                self.core.start_track(t);
+            } else {
+                let mut tracks = Vec::with_capacity(1 + upcoming.len());
+                tracks.push(t);
+                tracks.extend(upcoming);
+                self.core.play_list(tracks, 0, context);
+            }
         } else {
             self.core.emit_player();
+            self.core.emit_queue();
         }
         devices_changed();
         true
@@ -1597,6 +1771,13 @@ impl Acct {
             Command::Seek { position_ms } => core.seek(position_ms as f64 / 1000.0),
             Command::Volume { volume } => core.set_volume(volume),
             Command::Download { .. } => {}
+            Command::QueueAdd { tracks, next } => core.queue_add(tracks, next),
+            Command::QueueJump { index } => core.queue_jump_upcoming(index),
+            Command::QueueRemove { index } => core.queue_remove_upcoming(index),
+            Command::QueueMove { from, to } => core.queue_move_upcoming(from, to),
+            Command::QueueClear => core.queue_clear(),
+            Command::Shuffle { on } => core.set_shuffle(on),
+            Command::Repeat { mode } => core.set_repeat(&mode),
         }
     }
 
@@ -1688,6 +1869,7 @@ impl Acct {
             Self::drop_live(&mut g);
             drop(g);
             if had {
+                core.emit_queue();
                 devices_changed();
             }
             return;
@@ -1720,6 +1902,7 @@ impl Acct {
         }
         if list_changed {
             core.emit_player();
+            core.emit_queue();
             devices_changed();
         }
         self.report_state();
@@ -1803,6 +1986,7 @@ impl Acct {
 
     fn after_poll(self: &Arc<Self>, result: anyhow::Result<glyph_protocol::playback::Poll>) {
         let core = &self.core;
+        let had_target = self.g().target.is_some();
         let mut run: Vec<Command> = Vec::new();
         let mut deliveries = Vec::new();
         let stale;
@@ -1922,6 +2106,9 @@ impl Acct {
             }
         }
         core.emit_player();
+        if had_target || self.g().target.is_some() {
+            core.emit_queue();
+        }
         devices_changed();
     }
 }
@@ -2886,6 +3073,61 @@ pub fn server_info(core: C) -> Value {
     v["auth_required"] = json!(auth_required);
     v["discord_builtin"] = json!(discord_builtin);
     v
+}
+
+// ------------------------------------------------------------------ commands: discord
+
+pub fn discord_status(core: C) -> Value {
+    let mode = {
+        let st = core.st();
+        if cfg!(target_os = "android") {
+            if st.config.integrations.discord_mobile_mode.trim() == "direct" { "direct" } else { "relay" }
+        } else if st.config.integrations.discord_desktop_mode.trim() == "direct" {
+            "direct"
+        } else {
+            "local"
+        }
+    };
+    let signed_in = core.backend().is_some_and(|b| b.account().is_some());
+    let desktop_name = desktop_relay_online(core);
+    let gw = core.host.discord_gateway_status();
+    json!({
+        "mode": mode,
+        "state": gw.state,
+        "username": gw.username,
+        "error": gw.error,
+        "has_token": glyph_core::discord::has_token(),
+        "desktop_name": desktop_name,
+        "signed_in": signed_in,
+        "can_login": core.host.discord_can_login(),
+    })
+}
+
+pub fn discord_set_token(core: C, token: String) -> Res<Value> {
+    glyph_core::discord::save_token(&token).map_err(|e| e.to_string())?;
+    core.host.discord_token_changed();
+    if core.st().config.integrations.discord_sync_token {
+        core.library_changed();
+    }
+    let st = discord_status(core);
+    core.emit("discord", st.clone());
+    Ok(st)
+}
+
+pub fn discord_clear_token(core: C) -> Res<Value> {
+    glyph_core::discord::clear_token().map_err(|e| e.to_string())?;
+    core.host.discord_token_changed();
+    if core.st().config.integrations.discord_sync_token {
+        core.library_changed();
+    }
+    let st = discord_status(core);
+    core.emit("discord", st.clone());
+    Ok(st)
+}
+
+pub fn discord_login(core: C) -> Res<Value> {
+    core.host.discord_login()?;
+    Ok(Value::Null)
 }
 
 pub async fn server_test(core: C<'_>, url: String) -> Res<Value> {

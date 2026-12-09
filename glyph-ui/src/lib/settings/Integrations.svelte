@@ -28,12 +28,13 @@
   import { adv, advGrow } from "./advanced.svelte";
   import { copyText, onPhone, openUrl, whenMs } from "./util";
   import { onWeb } from "../web";
-  import type { McpInfo, McpSession, ServerInfo } from "./types";
+  import type { DiscordStatus, McpInfo, McpSession, ServerInfo } from "./types";
 
   let { sub = 0 }: { sub?: number } = $props();
-  // Web player and phones only show AI assistants (Discord is desktop-only).
+  // Desktop uses local Discord IPC or Direct (token) mode; phones and web use Desktop Relay or Direct mode.
   const phone = onPhone();
-  const tab = $derived(onWeb() || phone ? 1 : sub);
+  const remoteClient = $derived(phone || onWeb());
+  const tab = $derived(sub);
   type Access = "none" | "read" | "write";
   const mcp = $derived(app.config.mcp as typeof app.config.mcp & { access?: Partial<Record<string, Access>> });
   const signedIn = $derived(app.account != null);
@@ -49,7 +50,18 @@
 
   let builtin = $state(false);
   let info = $state<McpInfo>({ url: null, token: null, config: null, error: null, relay_running: false, token_loading: false });
+  let discordStatus = $state<DiscordStatus>({
+    mode: "relay",
+    state: "disconnected",
+    username: null,
+    error: null,
+    has_token: false,
+    desktop_name: null,
+    signed_in: false,
+    can_login: false,
+  });
   let discordId = $state(app.config.integrations.discord_client_id);
+  let discordToken = $state("");
   let tokenName = $state("");
   let lastNonNoneSettings = $state<"read" | "write">("write");
 
@@ -75,15 +87,61 @@
     }
   }
 
+  async function loadDiscord() {
+    try {
+      const s = await backend().call<DiscordStatus>("discord_status");
+      if (s) discordStatus = s;
+    } catch {
+      // ignore
+    }
+  }
+
+  async function saveDiscordToken() {
+    const raw = discordToken.trim();
+    if (!raw) return;
+    try {
+      const s = await backend().call<DiscordStatus>("discord_set_token", { token: raw });
+      if (s) discordStatus = s;
+      discordToken = "";
+    } catch (e) {
+      app.toast(String(e));
+    }
+  }
+
+  async function clearDiscordToken() {
+    try {
+      const s = await backend().call<DiscordStatus>("discord_clear_token");
+      if (s) discordStatus = s;
+      discordToken = "";
+    } catch (e) {
+      app.toast(String(e));
+    }
+  }
+
+  async function openDiscordLogin() {
+    try {
+      await backend().call("discord_login");
+    } catch (e) {
+      app.toast(String(e));
+    }
+  }
+
   onMount(() => {
     if (!onWeb()) backend().call<ServerInfo>("server_info").then((s) => (builtin = !!s?.discord_builtin));
+    else builtin = true;
+    loadDiscord();
     loadInfo();
     loadSessions();
-    const id = setInterval(loadInfo, 2000);
+    const id = setInterval(() => {
+      loadInfo();
+      if (remoteClient || desktopDiscordMode === "direct") loadDiscord();
+    }, 2000);
     const sid = setInterval(loadSessions, 5000);
+    const unsubDiscord = backend().on("discord", (s) => { if (s) discordStatus = s; });
     return () => {
       clearInterval(id);
       clearInterval(sid);
+      unsubDiscord?.();
     };
   });
 
@@ -100,6 +158,20 @@
 
   const custom = $derived(app.config.integrations.discord_client_id.trim() !== "");
   const idDesc = $derived(!custom && builtin ? t("sp.discord.id.builtin") : t("sp.discord.id.desc"));
+  const desktopDiscordMode = $derived(app.config.integrations.discord_desktop_mode === "direct" ? "direct" : "local");
+  const mobileDiscordMode = $derived(app.config.integrations.discord_mobile_mode === "direct" ? "direct" : "relay");
+  const directDiscord = $derived(remoteClient ? mobileDiscordMode === "direct" : desktopDiscordMode === "direct");
+  const discordDirectStatusText = $derived.by(() => {
+    if (!discordStatus.has_token) return t("sp.discord.direct.not_signed_in");
+    if (discordStatus.state === "connected") {
+      return discordStatus.username
+        ? tf("sp.discord.direct.connected_as", { user: discordStatus.username })
+        : t("sp.discord.direct.connected");
+    }
+    if (discordStatus.state === "connecting") return t("sp.discord.direct.connecting");
+    if (discordStatus.state === "auth_failed") return t("sp.discord.direct.auth_failed");
+    return discordStatus.error ? `${t("sp.mcp.problem")} ${discordStatus.error}` : t("sp.discord.direct.disconnected");
+  });
   // Phones always go through the server (no assistant runs on the phone).
   const local = $derived(!onWeb() && !phone && mcp.mode !== "server");
   const modeDesc = $derived(!local ? (signedIn ? t("sp.mcp.server.desc") : t("sp.mcp.server.signin")) : t("sp.mcp.local.desc"));
@@ -209,7 +281,7 @@
 
 <PluginHost page="integrations">
   <div class="col">
-    {#if onWeb() && !signedIn}
+    {#if tab === 1 && onWeb() && !signedIn}
       <div class="out">
         <p class="notice">{t("sp.mcp.signed_out_notice")}</p>
         <Button onclick={() => app.openSettings("account")}>{t("account.signin.button")}</Button>
@@ -220,13 +292,100 @@
           <Tog on={app.config.integrations.discord_presence} onchange={(v) => app.setConfig((c) => { c.integrations.discord_presence = v; })} label={t("sp.discord")} />
         </Row>
         {#if app.config.integrations.discord_presence}
-          <Row label={t("sp.discord.jam")} info={t("sp.discord.jam.desc")}>
-            <Tog on={app.config.integrations.discord_jam_invite} onchange={(v) => app.setConfig((c) => { c.integrations.discord_jam_invite = v; })} label={t("sp.discord.jam")} />
+          {#if !remoteClient}
+            <Row label={t("sp.discord.mode")} info={desktopDiscordMode === "direct" ? t("sp.discord.mode.direct_desktop.desc") : t("sp.discord.mode.local.desc")}>
+              <Segmented
+                value={desktopDiscordMode}
+                options={[
+                  { value: "local", label: t("sp.discord.mode.local") },
+                  { value: "direct", label: t("sp.discord.mode.direct") }
+                ]}
+                onpick={(v) => {
+                  app.setConfig((c) => { c.integrations.discord_desktop_mode = v; });
+                  loadDiscord();
+                }}
+              />
+            </Row>
+          {:else}
+            <Row label={t("sp.discord.mode")} info={mobileDiscordMode === "direct" ? t("sp.discord.mode.direct.desc") : t("sp.discord.mode.relay.desc")}>
+              <Segmented
+                value={mobileDiscordMode}
+                options={[
+                  { value: "relay", label: t("sp.discord.mode.relay") },
+                  { value: "direct", label: t("sp.discord.mode.direct") }
+                ]}
+                onpick={(v) => {
+                  app.setConfig((c) => { c.integrations.discord_mobile_mode = v; });
+                  loadDiscord();
+                }}
+              />
+            </Row>
+            {#if mobileDiscordMode === "relay"}
+              {#if !signedIn}
+                <Row label={t("sp.discord.relay.status")} info={t("sp.discord.relay.signin")}>
+                  <Button onclick={() => app.openSettings("account")}>{t("account.signin.button")}</Button>
+                </Row>
+              {:else}
+                <div class="srow stat">
+                  {discordStatus.desktop_name
+                    ? tf("sp.discord.relay.online", { device: discordStatus.desktop_name })
+                    : t("sp.discord.relay.waiting")}
+                </div>
+              {/if}
+            {/if}
+          {/if}
+          {#if directDiscord}
+            {#if discordStatus.has_token || discordStatus.can_login}
+              <Row label={t("sp.discord.account")} info={discordDirectStatusText}>
+                {#if discordStatus.has_token}
+                  <Button onclick={clearDiscordToken}>{t("sp.discord.disconnect")}</Button>
+                {/if}
+                {#if discordStatus.can_login && (!discordStatus.has_token || discordStatus.state === "auth_failed")}
+                  <Button onclick={openDiscordLogin}>{discordStatus.has_token ? t("sp.discord.relogin") : t("sp.discord.login")}</Button>
+                {/if}
+              </Row>
+            {/if}
+            {#if (!discordStatus.can_login && (!discordStatus.has_token || discordStatus.state === "auth_failed")) || adv.on}
+              <Row label={t("sp.discord.token")} info={t("sp.discord.token.desc")}>
+                <div class="row-controls">
+                  <Field
+                    bind:value={discordToken}
+                    masked={true}
+                    placeholder={discordStatus.has_token ? t("sp.discord.token.saved_placeholder") : t("sp.discord.token.placeholder")}
+                    width={190}
+                    onenter={saveDiscordToken}
+                    label={t("sp.discord.token")}
+                  />
+                  <Button onclick={saveDiscordToken} disabled={!discordToken.trim()}>{t("sp.discord.token.save")}</Button>
+                </div>
+              </Row>
+            {/if}
+            {#if signedIn && (discordStatus.has_token || app.config.integrations.discord_sync_token)}
+              <Row label={t("sp.discord.sync_token")} info={t("sp.discord.sync_token.desc")}>
+                <Tog
+                  on={Boolean(app.config.integrations.discord_sync_token)}
+                  onchange={(v) => app.setConfig((c) => { c.integrations.discord_sync_token = v; })}
+                  label={t("sp.discord.sync_token")}
+                />
+              </Row>
+            {/if}
+          {/if}
+          {#if !remoteClient}
+            <Row label={t("sp.discord.relay")} info={t("sp.discord.relay.desc")}>
+              <Tog on={app.config.integrations.discord_relay ?? true} onchange={(v) => app.setConfig((c) => { c.integrations.discord_relay = v; })} label={t("sp.discord.relay")} />
+            </Row>
+          {/if}
+          {#if !remoteClient || (mobileDiscordMode === "direct" && !onWeb())}
+            <Row label={t("sp.discord.jam")} info={t("sp.discord.jam.desc")}>
+              <Tog on={app.config.integrations.discord_jam_invite} onchange={(v) => app.setConfig((c) => { c.integrations.discord_jam_invite = v; })} label={t("sp.discord.jam")} />
+            </Row>
+          {/if}
+        {/if}
+        {#if !remoteClient || mobileDiscordMode === "direct"}
+          <Row label={t("sp.discord.id")} info={idDesc}>
+            <Field bind:value={discordId} onenter={(v) => app.setConfig((c) => { c.integrations.discord_client_id = v.trim(); })} onblur={(v) => v.trim() !== app.config.integrations.discord_client_id && app.setConfig((c) => { c.integrations.discord_client_id = v.trim(); })} label={t("sp.discord.id")} />
           </Row>
         {/if}
-        <Row label={t("sp.discord.id")} info={idDesc}>
-          <Field bind:value={discordId} onenter={(v) => app.setConfig((c) => { c.integrations.discord_client_id = v.trim(); })} onblur={(v) => v.trim() !== app.config.integrations.discord_client_id && app.setConfig((c) => { c.integrations.discord_client_id = v.trim(); })} label={t("sp.discord.id")} />
-        </Row>
       </Rows>
       <AdvHint />
     {:else}

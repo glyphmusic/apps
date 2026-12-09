@@ -16,9 +16,11 @@ import type {
 } from "./types";
 import { PROVIDER_NAME, isYoutubeCover, primaryArtist, rating as trackRating, sameList, trackKey } from "./types";
 import { WebAccountManager } from "./web-account";
+import { DISCORD_APP_ID, WebDiscordGateway, clearWebDiscordToken, loadWebDiscordToken, saveWebDiscordToken } from "./web-discord";
 import { WebConnectManager } from "./web-connect";
 import { WebMcpManager } from "./web-mcp";
 import { ApiError, server, serverOrigin, setServerDataSaver, type PlaybackCommandWire, type PlaybackSource, type SearchEvent } from "./web-server";
+import { installId } from "./web-store";
 import { highQualityUrl, lowBannerUrl, lowQualityUrl, mediumBannerUrl, mediumQualityUrl } from "../images";
 import { PREFIX as SHARE_PREFIX, decodeShare, encodeShare, shareLinkId } from "./share-code";
 import { css, themeColors } from "../theme";
@@ -84,7 +86,7 @@ export function webConfig(): Config {
     updates: { repo: "glyphmusic/apps", check_on_start: false, auto_install: false, channel: "stable" },
     audio: { crossfade_s: 0, quality: "auto", download_quality: "high", download_parallelism: 3, download_adaptive: true, level: "normal", normalize: false, hide_explicit: false, channels: "stereo", eq_enabled: false, eq_preset: "flat", eq_gains: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0], eq_user_presets: [], eq_bass_db: 0, eq_headroom_db: 0, output_device: null },
     storage: { cache_limit_mb: 0, data_saver: false, download_dir: null },
-    integrations: { discord_presence: false, discord_jam_invite: false, discord_client_id: "" },
+    integrations: { discord_presence: false, discord_jam_invite: false, discord_client_id: "", discord_relay: true, discord_desktop_mode: "local", discord_mobile_mode: "relay", discord_sync_token: false },
     sharing: { glyph_links: true, community_charts: true, profile_sections: ["playlists", "top", "recent"] },
     player: { volume: 0.8, shuffle: false, repeat: "off", show_queue: false, mini_on_top: false, mini_large: false },
     playback: { shuffle: "smart", skip_unplayable: true, patient_search: false },
@@ -269,6 +271,7 @@ export class WebBackend implements Backend {
   private tasteStore: LocalTasteStore;
   private account: WebAccountManager;
   private connect: WebConnectManager;
+  private discord: WebDiscordGateway;
   private mcp: WebMcpManager;
   private playTrackState: { key: string; listenedMs: number; countedPlay: boolean; lastPos: number } | null = null;
   private activeAccountId: string | null = null;
@@ -358,7 +361,11 @@ export class WebBackend implements Backend {
       stats: this.stats,
       emit: (ev, p) => this.emit(ev, p),
       toast: (key, kind, vars) => this.toast(key, kind, vars),
-      onSessionChange: () => { this.mcp?.sync(); this.connect?.sync(); },
+      onSessionChange: () => { this.mcp?.sync(); this.connect?.sync(); this.syncWebDiscord(); },
+      onDiscordTokenChanged: () => {
+        this.syncWebDiscord();
+        this.emit("discord", this.discordStatusObj());
+      },
       onBeforeAccountSwitch: (prevId) => {
         this.activeAccountId = prevId;
         this.saveSessionNow(prevId);
@@ -394,17 +401,22 @@ export class WebBackend implements Backend {
       isSignedIn: () => this.account.isSignedIn(),
       withToken: (fn) => this.account.withToken(fn),
       getLocalPlayer: () => this.player,
+      getLocalQueue: () => this.queue,
       isLocalPlaying: () => this.player.status === "playing" || this.player.status === "loading",
       getUpcoming: (limit) => this.upcomingQueueTracks(limit),
       emit: (ev, p) => this.emit(ev, p),
       onApplyCommand: (cmd) => this.applyRemoteCommand(cmd),
-      onResumeLocal: (track, posSec, playing) => {
-        this.queue = { items: [track], index: 0, user: 0, context: null };
+      onResumeLocal: (track, upcoming, context, posSec, playing) => {
+        this.queue = { items: [track, ...upcoming], index: 0, user: 0, context };
         this.saveQueue();
         void this.start(track, playing, posSec);
       },
       pauseLocal: () => this.pauseAction(),
     });
+    this.discord = new WebDiscordGateway(() => {
+      this.emit("discord", this.discordStatusObj());
+    });
+    this.syncWebDiscord();
     this.engine = new WebEngine({
       time: (position, duration) => {
         if (this.connect.isControlling()) return;
@@ -769,6 +781,40 @@ export class WebBackend implements Backend {
 
   private emit<K extends keyof BackendEvents>(ev: K, p: BackendEvents[K]) {
     this.subs.get(ev)?.forEach((cb) => cb(wire(p)));
+    if (ev === "player" || ev === "config") this.syncWebDiscord();
+  }
+
+  private discordStatusObj() {
+    const mode = this.config.integrations?.discord_mobile_mode === "direct" ? "direct" : "relay";
+    const desktop = this.connect
+      ?.devicesJson()
+      .find((d) => !d.offline && ["windows", "macos", "linux"].includes((d.platform ?? "").toLowerCase()));
+    const gw = this.discord?.getStatus() ?? { state: "disconnected", username: null, error: null };
+    return {
+      mode,
+      state: gw.state,
+      username: gw.username,
+      error: gw.error,
+      has_token: loadWebDiscordToken() !== null,
+      desktop_name: desktop?.name ?? null,
+      signed_in: this.account?.isSignedIn() ?? false,
+      can_login: false,
+    };
+  }
+
+  private syncWebDiscord() {
+    if (!this.discord) return;
+    const intg = this.config.integrations;
+    const wantDirect = Boolean(intg?.discord_presence) && intg?.discord_mobile_mode === "direct";
+    const tok = wantDirect ? loadWebDiscordToken() : null;
+    if (wantDirect && tok) {
+      const cid = intg.discord_client_id?.trim() || DISCORD_APP_ID;
+      this.discord.start(cid, tok);
+      const p = this.player;
+      this.discord.set(p.current ?? null, p.status === "playing", p.position || 0);
+    } else {
+      this.discord.stop();
+    }
   }
   private toast(key: string, kind: "ok" | "info" = "ok", vars?: Record<string, string | number>) {
     this.emit("toast", { text: key, key, vars, kind });
@@ -1386,6 +1432,33 @@ export class WebBackend implements Backend {
         break;
       case "volume":
         await this.handlers.set_volume({ volume: cmd.volume });
+        break;
+      case "queue_add":
+        await this.handlers.queue_add({ tracks: cmd.tracks, next: Boolean(cmd.next) });
+        break;
+      case "queue_jump": {
+        const base = (this.queue.index ?? -1) + 1;
+        await this.handlers.queue_jump({ index: base + cmd.index });
+        break;
+      }
+      case "queue_remove": {
+        const base = (this.queue.index ?? -1) + 1;
+        await this.handlers.queue_remove({ index: base + cmd.index });
+        break;
+      }
+      case "queue_move": {
+        const base = (this.queue.index ?? -1) + 1;
+        await this.handlers.queue_move({ from: base + cmd.from, to: base + cmd.to });
+        break;
+      }
+      case "queue_clear":
+        await this.handlers.queue_clear({});
+        break;
+      case "shuffle":
+        await this.handlers.set_shuffle({ on: cmd.on });
+        break;
+      case "repeat":
+        await this.handlers.set_repeat({ mode: cmd.mode });
         break;
     }
   }
@@ -2221,30 +2294,93 @@ export class WebBackend implements Backend {
         }
         p().muted = !p().muted; this.engine.setVolume(p().volume, p().muted); this.emit("player", { muted: p().muted });
       },
-      set_shuffle: (a) => { p().shuffle = !!a.on; this.config.player.shuffle = !!a.on; save("config", this.config); this.emit("player", { shuffle: !!a.on }); this.scheduleQueuePreload(); },
-      set_repeat: (a) => { p().repeat = a.mode; this.config.player.repeat = a.mode; save("config", this.config); this.emit("player", { repeat: a.mode }); this.scheduleQueuePreload(); },
+      set_shuffle: (a) => {
+        if (this.connect.sendCommand({ action: "shuffle", on: !!a.on })) return;
+        p().shuffle = !!a.on; this.config.player.shuffle = !!a.on; save("config", this.config); this.emit("player", { shuffle: !!a.on }); this.scheduleQueuePreload();
+      },
+      set_repeat: (a) => {
+        if (this.connect.sendCommand({ action: "repeat", mode: String(a.mode ?? "off") })) return;
+        p().repeat = a.mode; this.config.player.repeat = a.mode; save("config", this.config); this.emit("player", { repeat: a.mode }); this.scheduleQueuePreload();
+      },
       set_loop: (a) => { p().loop_a = a.a; p().loop_b = a.b; this.emit("player", { loop_a: a.a, loop_b: a.b }); },
       set_radio: (a) => { this.radio = !!a.on; },
       radio_state: () => ({ on: this.radio, ok: null }),
       set_sleep: () => undefined,
+      set_audio_fx: (a) => {
+        this.engine.setAudioFx(Number(a.speed ?? 1), Boolean(a.link_speed_pitch ?? true));
+      },
+      resolve_versions: async (a) => {
+        try {
+          const r = await fetch(`${serverOrigin()}/v1/versions/resolve`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json", "X-Glyph-Install-Id": installId() },
+            body: JSON.stringify({ track: a.track }),
+          });
+          if (!r.ok) return { versions: [], cached: false };
+          return await r.json();
+        } catch {
+          return { versions: [], cached: false };
+        }
+      },
+      pick_version: async (a) => {
+        try {
+          const r = await fetch(`${serverOrigin()}/v1/versions/pick`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json", "X-Glyph-Install-Id": installId() },
+            body: JSON.stringify({ base: a.base, version: a.version, label: a.label, kind: a.kind }),
+          });
+          if (!r.ok) return { ok: false, versions: [] };
+          return await r.json();
+        } catch {
+          return { ok: false, versions: [] };
+        }
+      },
       // ---- queue ----
       queue_add: (a) => {
+        if (this.connect.isControlling()) {
+          const tracks = (a.tracks as Track[]).slice(0, 100);
+          if (tracks.length) this.connect.sendCommand({ action: "queue_add", tracks, next: Boolean(a.next) });
+          return;
+        }
         const qq = q(), at = (qq.index ?? -1) + 1 + (a.next ? 0 : qq.user);
         qq.items.splice(at, 0, ...(a.tracks as Track[]));
         qq.user += (a.tracks as Track[]).length;
         if (qq.index == null) { qq.index = 0; void this.start(qq.items[0], false); }
         this.saveQueue();
       },
-      queue_remove: (a) => { const qq = q(); qq.items.splice(a.index, 1); if (qq.index != null && a.index < qq.index) qq.index--; this.saveQueue(); },
+      queue_remove: (a) => {
+        if (this.connect.isControlling()) {
+          const idx = this.connect.remoteUpcomingIndex(a.index);
+          if (idx != null) this.connect.sendCommand({ action: "queue_remove", index: idx });
+          return;
+        }
+        const qq = q(); qq.items.splice(a.index, 1); if (qq.index != null && a.index < qq.index) qq.index--; this.saveQueue();
+      },
       queue_move: (a) => {
+        if (this.connect.isControlling()) {
+          const from = this.connect.remoteUpcomingIndex(a.from);
+          const to = this.connect.remoteUpcomingIndex(a.to);
+          if (from != null && to != null) this.connect.sendCommand({ action: "queue_move", from, to });
+          return;
+        }
         const qq = q(), cur = qq.index != null ? qq.items[qq.index] : null;
         const [it] = qq.items.splice(a.from, 1);
         qq.items.splice(a.to, 0, it);
         if (cur) qq.index = qq.items.indexOf(cur);
         this.saveQueue();
       },
-      queue_clear: () => { const qq = q(); qq.items = qq.index != null ? [qq.items[qq.index]] : []; qq.index = qq.items.length ? 0 : null; qq.user = 0; this.saveQueue(); },
-      queue_jump: (a) => { const qq = q(); if (!qq.items[a.index]) return; qq.index = a.index; this.saveQueue(); void this.start(qq.items[a.index], true); },
+      queue_clear: () => {
+        if (this.connect.sendCommand({ action: "queue_clear" })) return;
+        const qq = q(); qq.items = qq.index != null ? [qq.items[qq.index]] : []; qq.index = qq.items.length ? 0 : null; qq.user = 0; this.saveQueue();
+      },
+      queue_jump: (a) => {
+        if (this.connect.isControlling()) {
+          const idx = this.connect.remoteUpcomingIndex(a.index);
+          if (idx != null) this.connect.sendCommand({ action: "queue_jump", index: idx });
+          return;
+        }
+        const qq = q(); if (!qq.items[a.index]) return; qq.index = a.index; this.saveQueue(); void this.start(qq.items[a.index], true);
+      },
       // ---- library ----
       like: (a) => {
         const l = lib();
@@ -2675,6 +2811,27 @@ export class WebBackend implements Backend {
           if (nextTaste.enabled && nextTaste.server_collab) this.account.scheduleSync(200);
         }
         this.mcp.sync();
+      },
+      discord_status: () => this.discordStatusObj(),
+      discord_set_token: (a) => {
+        const tok = saveWebDiscordToken(String(a.token ?? ""));
+        if (!tok) throw new Error("Invalid Discord token");
+        this.syncWebDiscord();
+        if (this.config.integrations?.discord_sync_token) this.account.scheduleSync(200);
+        const st = this.discordStatusObj();
+        this.emit("discord", st);
+        return st;
+      },
+      discord_clear_token: () => {
+        clearWebDiscordToken();
+        this.syncWebDiscord();
+        if (this.config.integrations?.discord_sync_token) this.account.scheduleSync(200);
+        const st = this.discordStatusObj();
+        this.emit("discord", st);
+        return st;
+      },
+      discord_login: () => {
+        throw new Error("Discord login is only available in the Android app");
       },
       // ---- links ----
       // `copy: false` (phone share menu) only returns the link.

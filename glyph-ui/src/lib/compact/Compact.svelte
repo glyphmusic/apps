@@ -11,6 +11,7 @@
   import { listId } from "../api/types";
   import { onWeb } from "../web";
   import { openInstallSheet, pwa } from "../pwa.svelte";
+  import { unreadCount } from "../notifications.svelte";
   import { jam } from "../jam.svelte";
   import { press } from "../ui.svelte";
   import { t, tf } from "../i18n.svelte";
@@ -199,6 +200,7 @@
     app.view === "taste" ||
     app.view === "releases" ||
     app.view === "similar" ||
+    app.view === "notifications" ||
     app.view === "plugin" ||
     (app.view === "stats" && !statsState.recap),
   );
@@ -208,6 +210,7 @@
     : app.view === "stats" ? (statsState.recap ? tf("recap.title", { year: statsState.recap }) : t("stats.title"))
     : app.view === "taste" ? t("taste.title")
     : app.view === "local" ? t("local.title")
+    : app.view === "notifications" ? t("notif.title")
     : app.view === "plugin" ? ((pl.ui.views ?? []).find((v) => v.id === app.openPlugin)?.title || t("plugins.view.title"))
     : app.view === "server" ? t({ "": "admin.title", people: "admin.people.title", settings: "admin.limits", versions: "admin.versions" }[admin.sub])
     : app.view === "artist" ? app.openArtist ?? ""
@@ -329,6 +332,10 @@
         {#if onWeb() && !pwa.installed}
           <span transition:scale={{ duration: 150, start: 0.85 }}><IconAction name="download" label={t("web.install_app")} onclick={openInstallSheet} /></span>
         {/if}
+        <span class="mob-bell">
+          <IconAction name="bell" label={t("notif.title")} onclick={() => app.navigate("notifications")} />
+          {#if unreadCount() > 0}<span class="mob-ndot" aria-hidden="true"></span>{/if}
+        </span>
         <span data-guide="mobile-devices"><IconAction name="monitor-speaker" label={t("connect.title")} color={connectActive ? "var(--accent)" : undefined} onclick={() => { app.showQueue = false; app.showDevices = true; }} /></span>
       {/snippet}
     </Header>
@@ -478,6 +485,8 @@
   .side .pane { padding-right: var(--safe-right, env(safe-area-inset-right)); }
   .side .tail, .side .tail.with-mini { height: calc(24px + var(--safe-bottom, env(safe-area-inset-bottom))); }
   .top { flex: none; position: relative; z-index: 6; padding-top: var(--safe-top, env(safe-area-inset-top)); }
+  .mob-bell { position: relative; display: inline-flex; }
+  .mob-ndot { position: absolute; top: 8px; right: 8px; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); pointer-events: none; }
   /* Library search: the button (right of the header) grows into a bar up to the profile picture (16 + 40 + 12 px). */
   .lhd { position: relative; }
   .lacts { display: contents; }

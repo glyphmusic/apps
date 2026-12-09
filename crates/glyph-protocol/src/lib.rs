@@ -1705,11 +1705,17 @@ pub mod mcp {
                         },
                         "notifications": {
                             "type": "object",
-                            "description": "Phone notifications. Kept on the device that answers.",
+                            "description": "Notifications. Plain fields: what notifies the user (phone notification or pop-up). center_* fields: what shows in the notification center behind the bell. Kept on the device that answers.",
                             "properties": {
                                 "app_updates": { "type": "boolean" },
                                 "new_releases": { "type": "boolean", "description": "New songs from followed artists." },
-                                "invites": { "type": "boolean", "description": "Invites to edit someone's playlist." }
+                                "invites": { "type": "boolean", "description": "Invites to edit someone's playlist." },
+                                "activity": { "type": "boolean", "description": "Someone joined one of the user's shared playlists." },
+                                "bell": { "type": "boolean", "description": "Show the notification bell in the top bar." },
+                                "center_invites": { "type": "boolean" },
+                                "center_activity": { "type": "boolean" },
+                                "center_releases": { "type": "boolean" },
+                                "center_updates": { "type": "boolean" }
                             }
                         },
                         "plugins": {

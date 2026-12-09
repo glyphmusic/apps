@@ -225,6 +225,12 @@ export interface InviteInfo {
   songs: number;
   /** Sent to you by handle (otherwise an open link). */
   direct: boolean;
+  /** Preview songs (returned by `collab_invite_info`). */
+  tracks?: Track[];
+  /** Current collaborators besides the owner (returned by `collab_invite_info`). */
+  members?: Person[];
+  /** Who added each preview song (`source:id` -> handle). */
+  added_by?: Record<string, string>;
 }
 
 export interface CollabList {
@@ -660,6 +666,19 @@ export interface UpdateInfo { version: string; notes?: string; date?: string; in
 export interface EqPreset { name: string; gains: number[] }
 
 /** glyph_core::Config (serde JSON). Only what the UI reads is typed. */
+/** Settings > Notifications: plain fields notify you, `center_*` fill the bell's list. */
+export interface NotificationsConfig {
+  app_updates: boolean;
+  new_releases: boolean;
+  invites?: boolean;
+  activity?: boolean;
+  bell?: boolean;
+  center_invites?: boolean;
+  center_activity?: boolean;
+  center_releases?: boolean;
+  center_updates?: boolean;
+}
+
 export interface Config {
   server_url: string;
   /** Links and update checks (config.toml only; "" = glyph.my). */
@@ -671,10 +690,10 @@ export interface Config {
   updates: { repo: string; check_on_start: boolean; auto_install: boolean; channel: string };
   audio: {
     crossfade_s: number; quality: string; download_quality: string; download_parallelism: number; download_adaptive: boolean; level: string; normalize: boolean;
-    hide_explicit: boolean; channels: string; eq_enabled: boolean; eq_preset: string; eq_gains: number[]; eq_user_presets: EqPreset[]; eq_bass_db: number; eq_headroom_db: number; output_device: string | null;
+    hide_explicit: boolean; channels: string; eq_enabled: boolean; eq_preset: string; eq_gains: number[]; eq_user_presets: EqPreset[]; eq_bass_db: number; eq_headroom_db: number; output_device: string | null; fx_tracks?: Record<string, { speed: number; pitch: number; link: boolean; reverb: number; version?: Track }>;
   };
   storage: { cache_limit_mb: number; data_saver: boolean; download_dir: string | null };
-  integrations: { discord_presence: boolean; discord_jam_invite: boolean; discord_client_id: string };
+  integrations: { discord_presence: boolean; discord_jam_invite: boolean; discord_client_id: string; discord_relay: boolean; discord_desktop_mode: string; discord_mobile_mode: string; discord_sync_token: boolean };
   sharing: { glyph_links: boolean; community_charts?: boolean; profile_sections?: ProfileSection[] };
   player: { volume: number; shuffle: boolean; repeat: string; show_queue: boolean; mini_on_top: boolean; mini_large: boolean; mini_card_w?: number; mini_card_h?: number };
   playback: { shuffle: ShuffleStyle; skip_unplayable: boolean; patient_search: boolean; pause_for_others?: boolean; resume_after_others?: boolean; media_buttons?: "like" | "modes"; autoplay?: boolean; gapless?: boolean };
@@ -687,7 +706,7 @@ export interface Config {
   plugins: { auto_update: boolean; skip_install_warning: boolean; sort: string; disabled: string[]; held?: string[]; order?: string[]; local_only?: string[]; own?: string[] };
   desktop: { autostart: boolean; start_in_tray: boolean; close_to_tray?: boolean; clipboard_links?: boolean };
   /** Phone notifications (Android, notify.rs); missing in older configs. */
-  notifications?: { app_updates: boolean; new_releases: boolean; invites?: boolean };
+  notifications?: NotificationsConfig;
   /** Settings groups this device keeps for itself instead of syncing (Settings > Account > Devices). */
   sync?: { local: string[] };
   ui: { wheel_seek_s: number; wheel_volume_pct: number; np_download: boolean; np_lyrics: boolean; np_lyric_line?: boolean; np_cover_color?: boolean; np_cover_bg?: boolean; list_glow?: boolean; shake_feedback?: boolean; keys: Record<string, string>; reveal_downloads: boolean; text_scale: number; recommendations?: boolean; zen?: boolean; reduce_motion?: boolean; font?: "figtree" | "onest" | "inter"; icon_style?: "filled" | "outline"; ui_style_notice_seen?: boolean };
@@ -745,13 +764,15 @@ export interface BackendEvents {
   /** The jam changed on its own (ended, left, taken over): the Jam snapshot (`jam_state`). */
   jam: { jam: unknown | null; waiting: string | null };
   /** A jam link was opened: show the Jam page of the Connect panel. */
-  jam_open: Record<string, never>;
+  jam_open: { code?: string };
   /** Signed in with local data: the merge question (Settings > Account). */
   account_merge: { needed: boolean };
   /** Signed in (after the merge choice) or out: reload feeds; out also goes Home. */
   account_reset: { signed_in: boolean };
   /** The sleep timer ran out. */
   sleep: { state: "done" };
+  /** Mobile Discord Rich Presence status update. */
+  discord: { mode: string; state: string; username: string | null; error: string | null; has_token: boolean; desktop_name: string | null; signed_in: boolean; can_login: boolean };
   update: UpdateInfo | null;
   /** A tapped notification (glyph://update, glyph://album/..): the page to show. */
   open_page: { settings?: string; album?: { artist: string; title: string }; search?: string; artist?: string; list?: ListKey; profile?: string; invite?: string; view?: string };

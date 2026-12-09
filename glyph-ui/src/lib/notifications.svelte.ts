@@ -1,0 +1,416 @@
+// Notification center state: combines pending playlist invites, people
+// waiting to join your Jam, AI assistants asking for access (with their code),
+// activity (someone joined your shared playlist or your Jam), followed artist
+// releases and app updates. Read/dismissed state persists in localStorage.
+import { SvelteSet } from "svelte/reactivity";
+import { app } from "./state.svelte";
+import { backend } from "./api/backend";
+import { collab, loadInfo, openAccept, refreshCollab } from "./collab.svelte";
+import { t, tf } from "./i18n.svelte";
+import { jam, admit } from "./jam.svelte";
+import { answerMcp, mcpq } from "./settings/plugin-events.svelte";
+import type { Person } from "./api/types";
+
+export type NotifKind = "invite" | "jam_knock" | "access" | "collab_joined" | "jam_joined" | "release" | "update";
+
+/** Filter tab of the full Notifications page (the bell's release row opens "releases"). */
+export const notifUi = $state({ filter: "all" as "all" | "invites" | "activity" | "releases" });
+
+/** Which group (filter tab, setting) each kind belongs to. */
+export const NOTIF_GROUP: Record<NotifKind, "invites" | "activity" | "releases" | "updates"> = {
+  invite: "invites",
+  jam_knock: "invites",
+  access: "invites",
+  collab_joined: "activity",
+  jam_joined: "activity",
+  release: "releases",
+  update: "updates",
+};
+
+export interface NotifItem {
+  id: string;
+  kind: NotifKind;
+  person?: Person | null;
+  target: string;
+  code?: string;
+  playlistId?: string;
+  release?: { artist: string; title: string; cover?: string | null; released?: string | null };
+  /** Waiting for an answer (allow / decline right in the row). */
+  ask?: { allow: () => void; deny: () => void; allowLabel: string; denyLabel: string };
+  /** `at` is only "around now" (the source has no time). */
+  live?: boolean;
+  at: number;
+  unread: boolean;
+}
+
+interface StoredActivity {
+  id: string;
+  kind: "collab_joined" | "jam_joined";
+  person: Person;
+  target: string;
+  playlistId?: string;
+  code?: string;
+  at: number;
+}
+
+const READ_KEY = "glyph.notif.read";
+const DISMISS_KEY = "glyph.notif.dismissed";
+const EVENTS_KEY = "glyph.notif.events";
+const MEMBERS_KEY = "glyph.notif.known_members";
+
+function loadSet(key: string): SvelteSet<string> {
+  try {
+    const raw = localStorage.getItem(key);
+    const arr = raw ? JSON.parse(raw) : [];
+    return new SvelteSet(Array.isArray(arr) ? arr.filter((x): x is string => typeof x === "string") : []);
+  } catch {
+    return new SvelteSet();
+  }
+}
+
+function saveSet(key: string, s: SvelteSet<string>) {
+  try { localStorage.setItem(key, JSON.stringify([...s].slice(-300))); } catch {}
+}
+
+function loadEvents(): StoredActivity[] {
+  try {
+    const raw = localStorage.getItem(EVENTS_KEY);
+    const arr = raw ? JSON.parse(raw) : [];
+    return Array.isArray(arr) ? arr : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveEvents(list: StoredActivity[]) {
+  try { localStorage.setItem(EVENTS_KEY, JSON.stringify(list.slice(0, 40))); } catch {}
+}
+
+function loadKnownMembers(): Record<string, string[]> {
+  try {
+    const raw = localStorage.getItem(MEMBERS_KEY);
+    const obj = raw ? JSON.parse(raw) : {};
+    return obj && typeof obj === "object" ? obj : {};
+  } catch {
+    return {};
+  }
+}
+
+function saveKnownMembers(map: Record<string, string[]>) {
+  try { localStorage.setItem(MEMBERS_KEY, JSON.stringify(map)); } catch {}
+}
+
+const readIds = loadSet(READ_KEY);
+const dismissedIds = loadSet(DISMISS_KEY);
+let activities = $state<StoredActivity[]>(loadEvents());
+let demoSeeded = false;
+let refreshing = false;
+
+/** Seed one realistic collab-joined notification in demo mode so the center isn't bare. */
+function ensureDemoActivity() {
+  if (demoSeeded || backend().kind !== "demo" || !app.account) return;
+  demoSeeded = true;
+  const id = "joined:pl-2:u-demo-ida_m";
+  if (activities.some((a) => a.id === id) || dismissedIds.has(id)) return;
+  const pl = app.playlist("pl-2");
+  const info = collab.info["pl-2"];
+  const ida = info?.members.find((m) => m.handle === "ida_m") ?? { id: "u-demo-ida_m", handle: "ida_m", avatar: null };
+  activities = [
+    { id: "jamjoin:demo:K7P2QX:sol_v", kind: "jam_joined" as const, person: { id: "u-demo-sol_v", handle: "sol_v", avatar: null }, target: "", code: "K7P2QX", at: Date.now() - 4 * 60_000 },
+    { id, kind: "collab_joined" as const, person: ida, target: pl?.name ?? "Sunday Morning", playlistId: "pl-2", at: Date.now() - 18 * 60_000 },
+    ...activities,
+  ];
+}
+
+/** Detect new members who joined one of the user's owned collaborative playlists. */
+function checkOwnedMembers() {
+  if (!app.account) return;
+  const known = loadKnownMembers();
+  let knownChanged = false;
+  let eventsChanged = false;
+  const meHandle = app.account.handle.toLowerCase();
+
+  for (const pl of app.library.playlists) {
+    if (pl.collab?.role !== "owner") continue;
+    const info = collab.info[pl.id];
+    if (!info) continue;
+    const currentIds = info.members.map((m) => m.id || m.handle);
+    if (!(pl.id in known)) {
+      known[pl.id] = currentIds;
+      knownChanged = true;
+      continue;
+    }
+    const prev = new Set(known[pl.id]);
+    for (const m of info.members) {
+      const mid = m.id || m.handle;
+      if (prev.has(mid) || m.handle.toLowerCase() === meHandle) continue;
+      const evId = `joined:${pl.id}:${mid}`;
+      if (!activities.some((a) => a.id === evId)) {
+        activities = [
+          { id: evId, kind: "collab_joined" as const, person: m, target: pl.name, playlistId: pl.id, at: Date.now() },
+          ...activities,
+        ].slice(0, 40);
+        eventsChanged = true;
+      }
+    }
+    if (currentIds.length !== known[pl.id].length || currentIds.some((x) => !prev.has(x))) {
+      known[pl.id] = currentIds;
+      knownChanged = true;
+    }
+  }
+  if (knownChanged) saveKnownMembers(known);
+  if (eventsChanged) saveEvents(activities);
+}
+
+/** People who joined the Jam this device is in (kept after the Jam ends). */
+function checkJam() {
+  const j = jam.state;
+  if (!j) return;
+  const me = j.me.toLowerCase();
+  let changed = false;
+  for (const e of j.feed) {
+    if (e.what !== "joined" || e.who.toLowerCase() === me) continue;
+    const id = `jamjoin:${j.code}:${e.who}:${e.at_ms}`;
+    if (activities.some((a) => a.id === id)) continue;
+    const m = j.members.find((x) => x.handle === e.who);
+    const at = Date.now() - Math.max(0, j.server_ms - e.at_ms);
+    activities = [
+      { id, kind: "jam_joined" as const, person: { id: e.who, handle: e.who, avatar: m?.avatar ?? null }, target: "", code: j.code, at },
+      ...activities,
+    ].slice(0, 40);
+    changed = true;
+  }
+  if (changed) {
+    activities = [...activities].sort((a, b) => b.at - a.at);
+    saveEvents(activities);
+  }
+}
+
+/** Pull fresh invites and owned playlist member lists from the server. */
+export async function refreshNotifications(): Promise<void> {
+  if (!app.account || refreshing) return;
+  refreshing = true;
+  try {
+    await refreshCollab();
+    const owned = app.library.playlists.filter((p) => p.collab?.role === "owner");
+    await Promise.all(owned.slice(0, 8).map((p) => loadInfo(p.id, true)));
+    checkOwnedMembers();
+    ensureDemoActivity();
+  } finally {
+    refreshing = false;
+  }
+}
+
+/** All current notifications, newest / highest priority first. */
+export function notificationItems(): NotifItem[] {
+  return collect(false);
+}
+
+/** `all`: every kind, also those hidden from the center (for the pop-ups). */
+function collect(all: boolean): NotifItem[] {
+  const cfg = app.config?.notifications;
+  const allowInvites = all || cfg?.center_invites !== false;
+  const allowActivity = all || cfg?.center_activity !== false;
+  const allowReleases = all || cfg?.center_releases !== false;
+  const allowUpdates = all || cfg?.center_updates !== false;
+  const out: NotifItem[] = [];
+
+  if (app.account && allowInvites) {
+    for (const inv of collab.invites) {
+      const id = `invite:${inv.code}`;
+      out.push({
+        id,
+        kind: "invite",
+        person: inv.owner,
+        target: inv.name,
+        code: inv.code,
+        live: true,
+        at: Date.now(),
+        unread: !readIds.has(id),
+      });
+    }
+  }
+
+  if (allowInvites && jam.state?.host) {
+    const code = jam.state.code;
+    for (const k of jam.state.knocks) {
+      const id = `knock:${code}:${k.handle}`;
+      out.push({
+        id,
+        kind: "jam_knock",
+        person: { id: k.handle, handle: k.handle, avatar: k.avatar ?? null },
+        target: "",
+        code,
+        live: true,
+        ask: { allow: () => void admit(k.handle, true), deny: () => void admit(k.handle, false), allowLabel: t("jam.allow"), denyLabel: t("jam.deny") },
+        at: Date.now(),
+        unread: true,
+      });
+    }
+  }
+
+  if (allowInvites) {
+    for (const a of mcpq.approvals) {
+      out.push({
+        id: `access:${a.id}`,
+        kind: "access",
+        target: a.client,
+        code: a.code,
+        live: true,
+        ask: { allow: () => answerMcp(a.id, true), deny: () => answerMcp(a.id, false), allowLabel: t("mcp.approve.allow"), denyLabel: t("mcp.approve.deny") },
+        at: Date.now(),
+        unread: true,
+      });
+    }
+  }
+
+  if (app.account && allowActivity) {
+    for (const ev of activities) {
+      if (dismissedIds.has(ev.id)) continue;
+      out.push({
+        id: ev.id,
+        kind: ev.kind,
+        person: ev.person,
+        target: ev.target,
+        playlistId: ev.playlistId,
+        code: ev.code,
+        at: ev.at,
+        unread: !readIds.has(ev.id),
+      });
+    }
+  }
+
+  if (allowUpdates && app.update) {
+    const ver = app.update.version.replace(/^v/, "");
+    const id = `update:${ver}`;
+    if (!dismissedIds.has(id)) {
+      out.push({
+        id,
+        kind: "update",
+        target: ver,
+        at: Date.now() - 1000,
+        unread: !readIds.has(id),
+      });
+    }
+  }
+
+  if (allowReleases && app.home.new_releases.length) {
+    for (const r of app.home.new_releases.slice(0, 6)) {
+      const id = `release:${r.artist}:${r.title}`;
+      if (dismissedIds.has(id)) continue;
+      const ts = r.date ? Date.parse(r.date) || 0 : 0;
+      out.push({
+        id,
+        kind: "release",
+        target: r.title,
+        release: { artist: r.artist, title: r.title, cover: r.cover_url, released: r.date },
+        at: ts,
+        unread: !readIds.has(id),
+      });
+    }
+  }
+
+  return out;
+}
+
+export function unreadCount(): number {
+  return notificationItems().reduce((n, item) => n + (item.unread ? 1 : 0), 0);
+}
+
+export function markRead(id: string) {
+  if (readIds.has(id)) return;
+  readIds.add(id);
+  saveSet(READ_KEY, readIds);
+}
+
+export function markAllRead() {
+  let changed = false;
+  for (const item of notificationItems()) {
+    if (!readIds.has(item.id)) {
+      readIds.add(item.id);
+      changed = true;
+    }
+  }
+  if (changed) saveSet(READ_KEY, readIds);
+}
+
+export function dismissNotification(id: string) {
+  dismissedIds.add(id);
+  readIds.add(id);
+  saveSet(DISMISS_KEY, dismissedIds);
+  saveSet(READ_KEY, readIds);
+}
+
+export function openNotification(item: NotifItem) {
+  markRead(item.id);
+  app.settingsOpen = false;
+  if (item.kind === "invite" && item.code) {
+    openAccept(item.code);
+  } else if (item.kind === "jam_knock" || item.kind === "jam_joined") {
+    app.showDevices = true;
+    app.showQueue = false;
+    app.jamOpen = true;
+  } else if (item.kind === "collab_joined" && item.playlistId) {
+    if (app.playlist(item.playlistId)) app.openListView({ kind: "playlist", id: item.playlistId });
+    else app.navigate("library");
+  } else if (item.kind === "release" && item.release) {
+    app.openAlbum(item.release.title, item.release.artist);
+  } else if (item.kind === "update") {
+    app.openUpdatePrompt();
+  }
+}
+
+// Pop-ups ("notify me" in Settings > Notifications). Only items that come in
+// while Glyph is open pop up; what was there at the start stays quiet. On
+// Android, invites, releases and updates already come as phone
+// notifications, so only playlist activity pops up there.
+const POP_KIND: Record<NotifKind, "invites" | "activity" | "new_releases" | "app_updates"> = {
+  invite: "invites",
+  jam_knock: "invites",
+  access: "invites",
+  collab_joined: "activity",
+  jam_joined: "activity",
+  release: "new_releases",
+  update: "app_updates",
+};
+
+function popText(item: NotifItem): string {
+  const who = item.person ? `@${item.person.handle}` : "";
+  switch (item.kind) {
+    case "invite": return tf("notif.invite_row", { who, name: item.target });
+    case "collab_joined": return tf("notif.joined_row", { who, name: item.target });
+    case "jam_joined": return tf("notif.jam_joined_row", { who, code: item.code ?? "" });
+    case "jam_knock": return tf("notif.jam_knock_row", { who });
+    case "access": return tf("notif.access_row", { client: item.target, code: item.code ?? "" });
+    case "release": return tf("notif.release_row", { artist: item.release?.artist ?? "" });
+    case "update": return tf("notif.update_row", { v: item.target });
+  }
+}
+
+let known: Set<string> | null = null;
+
+function announce(items: NotifItem[]) {
+  if (!app.account) return;
+  if (!known) {
+    known = new Set(items.map((i) => i.id));
+    return;
+  }
+  const cfg = app.config?.notifications;
+  for (const item of items) {
+    if (known.has(item.id)) continue;
+    known.add(item.id);
+    if (!item.unread || cfg?.[POP_KIND[item.kind]] === false) continue;
+    // The AI access request opens its own dialog already.
+    if (item.kind === "access") continue;
+    if (app.platform === "android" && (item.kind === "invite" || item.kind === "release" || item.kind === "update")) continue;
+    app.toast(popText(item), "info", { label: t("ctx.open"), run: () => openNotification(item) });
+  }
+}
+
+$effect.root(() => {
+  $effect(() => { if (app.config && app.account) announce(collect(true)); });
+  $effect(() => { if (jam.state) checkJam(); });
+  // Look for new invites and people who joined now and then while Glyph is open.
+  const every = setInterval(() => { void refreshNotifications(); }, 5 * 60_000);
+  return () => clearInterval(every);
+});

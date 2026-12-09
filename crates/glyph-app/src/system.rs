@@ -111,6 +111,48 @@ pub fn set_eq_live(core: C, enabled: bool, gains: Vec<f32>) {
     }
 }
 
+/// Applies real-time playback effects (speed, pitch, reverb) live.
+pub fn set_audio_fx(
+    core: C,
+    speed: f32,
+    pitch_st: f32,
+    link_speed_pitch: bool,
+    reverb_enabled: bool,
+    reverb_mix: f32,
+) {
+    if let Some(p) = &core.player {
+        p.set_audio_fx(glyph_audio::fx::Params {
+            speed,
+            pitch_st,
+            link_speed_pitch,
+            reverb_enabled,
+            reverb_mix,
+        });
+    }
+}
+
+/// Resolves official slowed / sped up versions via the shared server cache.
+pub async fn resolve_versions(core: C<'_>, track: glyph_protocol::Track) -> Res<Value> {
+    let Some(b) = core.backend() else {
+        return Ok(json!({ "versions": [], "cached": false }));
+    };
+    b.resolve_versions(&track).await.map_err(err)
+}
+
+/// Records a listener's chosen official version in the shared server cache.
+pub async fn pick_version(
+    core: C<'_>,
+    base: glyph_protocol::Track,
+    version: glyph_protocol::Track,
+    label: String,
+    kind: String,
+) -> Res<Value> {
+    let Some(b) = core.backend() else {
+        return Ok(json!({ "ok": false, "versions": [] }));
+    };
+    b.pick_version(&base, &version, label, kind).await.map_err(err)
+}
+
 pub fn eq_code(name: String, gains: Vec<f32>) -> String {
     eq::encode(&preset(&name, &gains))
 }

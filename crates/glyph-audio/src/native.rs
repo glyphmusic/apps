@@ -549,6 +549,8 @@ pub struct TrackSource {
     out_idx: usize,
     /// To the output device's rate (None: same rate, or not known).
     resample: Option<crate::resample::Resampler>,
+    /// Live speed, pitch and reverb effects at the output device rate.
+    fx: Option<crate::fx::Processor>,
     out_rate: SampleRate,
 }
 
@@ -560,8 +562,10 @@ impl TrackSource {
         let out_channels = NonZeroU16::new(render.out_channels()).unwrap_or(opened.channels);
         let out_rate = crate::resample::device_rate().and_then(NonZeroU32::new).unwrap_or(opened.rate);
         let resample = crate::resample::Resampler::new(opened.rate.get(), out_rate.get(), out_channels.get() as usize);
+        let fx = Some(crate::fx::Processor::new(out_rate.get(), out_channels.get() as usize));
         Self {
             resample,
+            fx,
             out_rate,
             render,
             out_channels,
@@ -626,6 +630,7 @@ impl TrackSource {
         self.out_channels = NonZeroU16::new(r.out_channels()).unwrap();
         self.frame_out = vec![0.0; r.out_channels() as usize];
         self.resample = None;
+        self.fx = None;
         self.out_rate = self.rate;
         self.render = r;
         self
@@ -648,21 +653,17 @@ impl Iterator for TrackSource {
             self.out_idx += 1;
             return Some(s);
         }
-        if let Some(mut rs) = self.resample.take() {
-            let mut out = std::mem::take(&mut self.frame_out);
-            let more = rs.next_frame(&mut out, |f| self.render_frame(f));
-            self.frame_out = out;
-            self.resample = Some(rs);
-            if !more {
-                return None;
-            }
+        let mut out = std::mem::take(&mut self.frame_out);
+        let more = if let Some(mut fx) = self.fx.take() {
+            let m = fx.next_frame(&mut out, |f| self.next_resampled_frame(f));
+            self.fx = Some(fx);
+            m
         } else {
-            let mut out = std::mem::take(&mut self.frame_out);
-            let more = self.render_frame(&mut out);
-            self.frame_out = out;
-            if !more {
-                return None;
-            }
+            self.next_resampled_frame(&mut out)
+        };
+        self.frame_out = out;
+        if !more {
+            return None;
         }
         self.out_idx = 1;
         Some(self.frame_out[0])
@@ -670,6 +671,17 @@ impl Iterator for TrackSource {
 }
 
 impl TrackSource {
+    /// Pulls one rendered frame at the output device rate (before FX).
+    fn next_resampled_frame(&mut self, out: &mut [f32]) -> bool {
+        if let Some(mut rs) = self.resample.take() {
+            let more = rs.next_frame(out, |f| self.render_frame(f));
+            self.resample = Some(rs);
+            more
+        } else {
+            self.render_frame(out)
+        }
+    }
+
     /// Decodes, filters and renders one frame at the song's rate into `out`.
     /// `false` at the end of the song.
     fn render_frame(&mut self, out: &mut [f32]) -> bool {

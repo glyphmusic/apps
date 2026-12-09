@@ -90,6 +90,7 @@
       body: t("collab.remove.body"),
       ok: t("collab.remove"),
       danger: true,
+      person: p,
       run: async () => {
         try { await backend().call("collab_remove_member", { id, member: p.handle }); void loadInfo(id, true); }
         catch { app.toast(t("collab.failed"), "info"); }

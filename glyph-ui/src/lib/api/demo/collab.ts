@@ -179,11 +179,16 @@ export const handlers: Record<string, DemoHandler> = {
   collab_invite_info: (ctx, a) => {
     const code = String(a.code ?? "");
     const inv = invites.find((i) => i.code === code);
-    if (inv) return inv;
+    if (inv) {
+      const tracks = pick(5, inv.songs);
+      const added_by: Record<string, string> = {};
+      tracks.forEach((t, i) => { added_by[tid(t)] = i % 3 === 1 ? IDA.handle : inv.owner.handle; });
+      return { ...inv, tracks, members: [IDA], added_by } satisfies InviteInfo;
+    }
     for (const [id, st] of shared) {
       if (st.link?.endsWith(`/${code}`)) {
         const p = find(ctx, id);
-        if (p) return { code, owner: DEMO_ME, playlist_id: id, name: p.name, cover: null, songs: p.tracks.length, direct: false } satisfies InviteInfo;
+        if (p) return { code, owner: DEMO_ME, playlist_id: id, name: p.name, cover: null, songs: p.tracks.length, direct: false, tracks: p.tracks, members: st.members } satisfies InviteInfo;
       }
     }
     throw new Error("not_found");
@@ -203,6 +208,18 @@ export const handlers: Record<string, DemoHandler> = {
   },
 
   collab_decline: (_, a) => { invites = invites.filter((i) => i.code !== String(a.code ?? "")); },
+
+  share_open: (_, a) => {
+    const id = String(a.id ?? "AbC123xy");
+    return {
+      share_kind: "playlist",
+      name: "Midnight Drive",
+      code: `demo-share-${id}`,
+      link: `https://glyph.my/p/${id}`,
+      author: SOL.handle,
+      tracks: pick(2, 8),
+    };
+  },
 
   playlist_search: (_, a) => {
     const q = String(a.q ?? "").trim().toLowerCase();

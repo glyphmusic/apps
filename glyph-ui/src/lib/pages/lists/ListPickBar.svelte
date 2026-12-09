@@ -8,6 +8,7 @@
   import { t, tf } from "../../i18n.svelte";
   import { isDownloading } from "./actions";
   import { smoothSize } from "../../motion";
+  import { fade } from "svelte/transition";
   import type { ListKey, Track } from "../../api/types";
 
   let {
@@ -67,37 +68,45 @@
   }
 </script>
 
+<!-- Left: close, how many are picked, select all. Right: what to do with
+     them, all as labelled buttons of one kind; with nothing picked a short
+     hint (and, in Liked Songs, "Clear Liked Songs") instead of greyed-out
+     buttons. -->
 <div class="pickbar" role="toolbar" aria-label={t("pick.select")}>
-  <Button icon="x" onclick={() => app.stopPicking()}>{t("pick.done")}</Button>
-  <span class="pick-n" aria-label={tf("pick.n", { n: pickedN })}>
-    {#key pickedN}<span class="badge mono" class:zero={!pickedN}>{pickedN}</span>{/key}
-    <span class="of">{tf("pick.of_n", { n: tracks.length })}</span>
+  <IconButton name="x" size={16} box={32} label={t("pick.done")} onclick={() => app.stopPicking()} />
+  <span class="pick-n" class:zero={!pickedN} aria-live="polite">
+    {#if pickedN}
+      {#key pickedN}<span class="num mono">{pickedN}</span>{/key}
+      <span class="of">{tf("pick.of_n", { n: tracks.length })}</span>
+    {:else}
+      <span class="hint">{t("pick.hint")}</span>
+    {/if}
   </span>
-  <Button kind="text" onclick={() => app.pickAll(tracks)}>{t(allPicked ? "pick.none" : "pick.all")}</Button>
+  <button type="button" class="all" onclick={() => app.pickAll(tracks)}>{t(allPicked ? "pick.none" : "pick.all")}</button>
   <span class="flex1"></span>
   <div class="pacts" use:smoothSize={{ axis: "x" }}>
-    <IconButton name="list-plus" size={16} box={32} disabled={!pickedN} label={t("pick.queue")} onclick={addPickedToQueue} />
-    <span class="pl-sel" class:off={!pickedN}>
-      <Select value={null as string | null} label={t("pick.playlist")} options={playlistOptions} onpick={addPickedToPlaylist} />
-    </span>
-    {#if !onWeb() && list.kind !== "downloads"}
-      <IconButton
-        name={pickedBusy.length ? "x" : "arrow-down-to-line"}
-        size={16}
-        box={32}
-        color={pickedBusy.length ? "var(--danger)" : undefined}
-        disabled={!pickedBusy.length && !pickedN}
-        label={pickedBusy.length ? t(pickedBusy.length === 1 ? "ctx.cancel_download" : "ctx.cancel_downloads") : t("pick.download")}
-        onclick={pickedBusy.length ? cancelPickedDownloads : downloadPicked}
-        oncontextmenu={pickedBusy.length ? undefined : (e) => app.openDownloadMenu(e, pickedTracks)}
-        hold={!pickedBusy.length}
-      />
-    {/if}
-    {#if list.kind === "liked"}
-      <Button kind="text" icon="trash-2" onclick={() => app.clearLiked()}>{t("liked.clear")}</Button>
-    {/if}
-    {#if canRemove}
-      <Button kind="danger" icon="trash-2" disabled={!pickedN} onclick={() => app.removePicked(list)}>{t("pick.remove")}</Button>
+    {#if pickedN}
+      <div class="grp" in:fade={{ duration: 140 }}>
+        <Button icon="list-plus" onclick={addPickedToQueue}>{t("pick.queue_short")}</Button>
+        <span class="pl-sel">
+          <Select value={null as string | null} label={t("pick.playlist")} options={playlistOptions} onpick={addPickedToPlaylist} />
+        </span>
+        {#if !onWeb() && list.kind !== "downloads"}
+          {#if pickedBusy.length}
+            <Button kind="danger" icon="x" onclick={cancelPickedDownloads}>{t(pickedBusy.length === 1 ? "ctx.cancel_download" : "ctx.cancel_downloads")}</Button>
+          {:else}
+            <Button icon="arrow-down-to-line" onclick={downloadPicked}>{t("pick.download")}</Button>
+          {/if}
+        {/if}
+        {#if canRemove}
+          <span class="sep" aria-hidden="true"></span>
+          <Button kind="danger" icon="trash-2" onclick={() => app.removePicked(list)}>{t("pick.remove")}</Button>
+        {/if}
+      </div>
+    {:else if list.kind === "liked"}
+      <div class="grp" in:fade={{ duration: 140 }}>
+        <Button kind="text" icon="trash-2" onclick={() => app.clearLiked()}>{t("liked.clear")}</Button>
+      </div>
     {/if}
   </div>
 </div>
@@ -110,18 +119,21 @@
     display: flex;
     align-items: center;
     flex-wrap: wrap;
-    gap: 8px;
+    gap: 6px 10px;
     margin: 10px 0 0;
-    padding: 8px 10px;
+    padding: 8px 10px 8px 8px;
     border-radius: 12px;
     background: #161618;
   }
-  /* The count stands out (accent badge that pops on every change), so it
-     is clear at a glance how many songs the actions will touch. */
-  .pick-n { display: inline-flex; align-items: center; gap: 8px; padding: 0 4px; font-size: var(--md); color: var(--dim); }
-  .badge { min-width: 26px; height: 26px; padding: 0 8px; display: inline-grid; place-items: center; border-radius: 13px; background: var(--accent); color: #000; font-size: calc(13px * var(--k)); font-weight: 700; animation: pick-pop .22s var(--ease); }
-  .badge.zero { background: rgba(255, 255, 255, .1); color: var(--dim); }
+  /* The count is the biggest thing in the bar: how many songs the buttons on the right will touch. */
+  .pick-n { display: inline-flex; align-items: baseline; gap: 6px; padding: 0 2px; min-width: 0; }
+  .num { font-size: calc(17px * var(--k)); font-weight: 700; color: var(--accent); display: inline-block; animation: pick-pop .22s var(--ease); }
+  .of { font-size: var(--md); color: rgba(255, 255, 255, .72); }
+  .hint { font-size: var(--md); color: var(--dim); }
   @keyframes pick-pop { from { transform: scale(.7); } 60% { transform: scale(1.12); } to { transform: none; } }
-  .pacts { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
-  .pl-sel.off { opacity: .4; pointer-events: none; }
+  .all { height: 28px; padding: 0 10px; border-radius: 7px; background: rgba(255, 255, 255, .06); font-size: var(--sm); font-weight: 500; color: rgba(255, 255, 255, .8); transition: background-color .12s, color .12s; }
+  .all:hover { background: rgba(255, 255, 255, .11); color: #fff; }
+  .pacts { display: flex; align-items: center; }
+  .grp { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+  .sep { width: 1px; height: 18px; margin: 0 2px; background: rgba(255, 255, 255, .1); }
 </style>

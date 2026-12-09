@@ -41,6 +41,7 @@ mod engine;
 mod adaptive;
 pub mod http;
 pub mod eq;
+pub mod fx;
 pub mod loudness;
 pub mod pcm;
 pub mod resample;
@@ -387,6 +388,12 @@ impl PlayerController {
     /// playback, applies live).
     pub fn set_channel_mode(&self, mode: spatial::Mode) {
         spatial::set_mode(mode);
+    }
+
+    /// Real-time playback effects: speed, pitch, speed/pitch link, and reverb
+    /// (native playback, applies live).
+    pub fn set_audio_fx(&self, params: fx::Params) {
+        fx::set(params);
     }
 
     /// Names of the audio outputs (for the settings list).

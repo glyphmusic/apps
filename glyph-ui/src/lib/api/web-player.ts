@@ -350,6 +350,15 @@ export class WebEngine {
     this.muted = muted;
     this.applyVolume();
   }
+  setAudioFx(speed: number, linkSpeedPitch: boolean) {
+    const rate = Number.isFinite(speed) ? Math.max(0.5, Math.min(2.0, speed)) : 1.0;
+    const a = this.audio as HTMLAudioElement & { preservesPitch?: boolean; webkitPreservesPitch?: boolean; mozPreservesPitch?: boolean };
+    a.playbackRate = rate;
+    const preserve = !linkSpeedPitch;
+    if ("preservesPitch" in a) a.preservesPitch = preserve;
+    if ("webkitPreservesPitch" in a) a.webkitPreservesPitch = preserve;
+    if ("mozPreservesPitch" in a) a.mozPreservesPitch = preserve;
+  }
   stop() {
     this.gen++;
     clearTimeout(this.serverTimer);

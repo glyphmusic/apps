@@ -26,8 +26,9 @@
   import Local from "../pages/Local.svelte";
   import NowPlaying from "../pages/NowPlaying.svelte";
   import PluginPage from "../pages/PluginPage.svelte";
+  import Notifications from "../pages/Notifications.svelte";
 
-  const pages = { home: Home, search: Search, library: Library, list: ListView, artist: Artist, profile: Profile, section: Section, releases: Releases, similar: Similar, stats: Stats, taste: Taste, local: Local, now_playing: NowPlaying, server: Server, plugin: PluginPage };
+  const pages = { home: Home, search: Search, library: Library, list: ListView, artist: Artist, profile: Profile, section: Section, releases: Releases, similar: Similar, stats: Stats, taste: Taste, local: Local, now_playing: NowPlaying, server: Server, notifications: Notifications, plugin: PluginPage };
   const key = $derived(JSON.stringify([app.view, app.openList ? listId(app.openList) : null, app.openArtist, app.openProfile, app.section?.title, app.openPlugin]));
   const Current = $derived(pages[app.view]);
   let scroller: HTMLDivElement | undefined = $state();

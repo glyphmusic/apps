@@ -102,8 +102,19 @@ struct MediaState {
     cover_cache: Arc<Mutex<(Option<String>, Option<PathBuf>, bool)>>,
 }
 
+#[derive(Default)]
+struct DiscordState {
+    gw: Option<glyph_core::discord::DiscordGateway>,
+    /// Active `(client_id, token)` of `gw`.
+    key: Option<(String, String)>,
+    sent: Option<(Option<String>, bool, u64, Option<glyph_core::discord::Party>)>,
+    /// True after the user saved/cleared the token, forcing a reload/reconnect.
+    dirty_token: bool,
+}
+
 struct AndroidHost {
     media: Mutex<MediaState>,
+    discord: Mutex<DiscordState>,
 }
 
 impl AndroidHost {
@@ -124,6 +135,7 @@ impl AndroidHost {
                 rx,
                 cover_cache: Arc::new(Mutex::new((None, None, false))),
             }),
+            discord: Mutex::new(DiscordState::default()),
         }
     }
 }
@@ -305,7 +317,7 @@ impl Host for AndroidHost {
         // lists never loaded, the app froze).
         let remote_on = glyph_app::jam::remote_on();
         let ps = core.player_state();
-        let (current, liked, playing, buffering, position, remote_volume, pause_for_others, modes, shuffle, repeat_str) = {
+        let (current, liked, playing, buffering, position, remote_volume, pause_for_others, modes, shuffle, repeat_str, discord_direct_id, discord_jam_invite) = {
             let st = core.st();
             let active_ps = (!st.player_stale).then_some(ps.as_ref()).flatten();
             let current = st.current.clone().or_else(|| active_ps.and_then(|s| s.track.clone()));
@@ -333,7 +345,12 @@ impl Host for AndroidHost {
             let modes = st.config.playback.media_buttons == glyph_core::config::MediaButtons::Modes;
             let shuffle = st.queue.shuffle();
             let repeat_str = glyph_app::dto::repeat_name(st.queue.repeat());
-            (current, liked, playing, buffering, pos, remote_vol, pause_for_others, modes, shuffle, repeat_str)
+            let discord_direct_id = (st.config.integrations.discord_presence
+                && st.config.integrations.discord_mobile_mode.trim() == "direct")
+                .then(|| glyph_core::discord::client_id(&st.config))
+                .flatten();
+            let discord_jam_invite = st.config.integrations.discord_jam_invite;
+            (current, liked, playing, buffering, pos, remote_vol, pause_for_others, modes, shuffle, repeat_str, discord_direct_id, discord_jam_invite)
         };
 
         glyph_app::other_audio::tick(core);
@@ -379,6 +396,47 @@ impl Host for AndroidHost {
             mk.set_playback_state(current.as_ref(), playing, buffering, position);
             mk.set_artwork(cover.as_deref(), liked);
             mk.set_remote_volume(remote_volume);
+        }
+        drop(m);
+
+        // Direct Discord Gateway (optional mobile mode).
+        let mut ds = self.discord.lock().unwrap_or_else(|e| e.into_inner());
+        let want_key = match discord_direct_id {
+            Some(cid) => {
+                if ds.dirty_token || ds.key.is_none() {
+                    ds.dirty_token = false;
+                    glyph_core::discord::load_token().map(|tok| (cid, tok))
+                } else {
+                    ds.key.as_ref().map(|(_, tok)| (cid, tok.clone()))
+                }
+            }
+            None => {
+                ds.dirty_token = false;
+                None
+            }
+        };
+        if want_key != ds.key {
+            ds.gw = want_key.clone().and_then(|(cid, tok)| {
+                STATE.get().map(|s| glyph_core::discord::DiscordGateway::new(s.rt.handle(), cid, tok))
+            });
+            ds.key = want_key;
+            ds.sent = None;
+        }
+        if ds.gw.is_some() {
+            let party = glyph_app::jam::discord_party().map(|(id, members, max, link)| glyph_core::discord::Party {
+                id,
+                members,
+                max,
+                join_url: discord_jam_invite.then_some(link),
+            });
+            let k = (current.as_ref().map(track_key), playing, position.as_secs() / 15, party.clone());
+            if ds.sent.as_ref() != Some(&k) {
+                if let Some(gw) = &ds.gw {
+                    gw.set(current.as_ref(), playing, position);
+                    gw.set_party(party);
+                }
+                ds.sent = Some(k);
+            }
         }
     }
 
@@ -482,6 +540,39 @@ impl Host for AndroidHost {
             Some(true) => Ok(()),
             _ => Err("the home screen does not take shortcuts".into()),
         }
+    }
+
+    fn discord_builtin(&self) -> bool {
+        !glyph_core::discord::APP_ID.is_empty()
+    }
+
+    fn discord_gateway_status(&self) -> glyph_core::discord::GatewayStatus {
+        let ds = self.discord.lock().unwrap_or_else(|e| e.into_inner());
+        ds.gw.as_ref().map(|gw| gw.status()).unwrap_or_default()
+    }
+
+    fn discord_can_login(&self) -> bool {
+        true
+    }
+
+    fn discord_login(&self) -> Result<(), String> {
+        let called = with_activity("gpuiDiscordLogin", |env, activity| {
+            env.call_method(activity, jni_str!("gpuiDiscordLogin"), jni_sig!("()V"), &[])?;
+            Ok(())
+        });
+        if called.is_some() {
+            Ok(())
+        } else {
+            Err("activity unavailable (GX-MOB-003)".into())
+        }
+    }
+
+    fn discord_token_changed(&self) {
+        let mut ds = self.discord.lock().unwrap_or_else(|e| e.into_inner());
+        ds.dirty_token = true;
+        ds.key = None;
+        ds.gw = None;
+        ds.sent = None;
     }
 
     fn set_theme_icon(&self, theme_id: &str, accent: u32, icon: Option<&[u8]>) {
@@ -917,6 +1008,30 @@ pub extern "system" fn Java_app_glyph_MainActivity_nativeFilePicked<'local>(
         .resolve::<LogErrorAndDefault>();
     if let Some(tx) = PICK.lock().unwrap_or_else(|e| e.into_inner()).take() {
         let _ = tx.send(path);
+    }
+}
+
+/// Token captured from the in-app Discord login WebView (stored locally only).
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_app_glyph_MainActivity_nativeDiscordToken<'local>(
+    mut env: EnvUnowned<'local>,
+    _class: JClass<'local>,
+    token: JString<'local>,
+) {
+    let token = env
+        .with_env(|env| -> jni::errors::Result<Option<String>> {
+            if token.is_null() {
+                return Ok(None);
+            }
+            Ok(Some(token.try_to_string(env)?))
+        })
+        .resolve::<LogErrorAndDefault>();
+    let Some(token) = token else { return };
+    if let Some(state) = STATE.get() {
+        let _ = glyph_app::account::discord_set_token(&state.core, token);
+        state.core.wake_pump();
+    } else {
+        let _ = glyph_core::discord::save_token(&token);
     }
 }
 

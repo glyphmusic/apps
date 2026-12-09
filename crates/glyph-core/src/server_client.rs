@@ -89,6 +89,15 @@ pub struct InviteInfo {
     /// Sent to me by handle (not an open link).
     #[serde(default)]
     pub direct: bool,
+    /// Preview songs (present on `GET /v1/collab/invites/{code}`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tracks: Vec<Track>,
+    /// Current collaborators besides the owner (present on invite detail).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub members: Vec<Person>,
+    /// Who added each preview song (`source:id` -> handle).
+    #[serde(default, skip_serializing_if = "std::collections::HashMap::is_empty")]
+    pub added_by: std::collections::HashMap<String, String>,
 }
 
 /// `GET /v1/collab`
@@ -702,6 +711,45 @@ impl ServerClient {
             self.post("/v1/spatial/check")
                 .timeout(Duration::from_secs(30))
                 .json(&body)
+                .send()
+                .await?,
+        )
+        .await?;
+        Ok(resp.json().await?)
+    }
+
+    /// `POST /v1/versions/resolve`: resolves official slowed / sped up versions
+    /// for a song using the server's shared cache.
+    pub async fn resolve_versions(&self, track: &Track) -> Result<serde_json::Value> {
+        let resp = Self::check(
+            self.post("/v1/versions/resolve")
+                .timeout(Duration::from_secs(20))
+                .json(&serde_json::json!({ "track": track }))
+                .send()
+                .await?,
+        )
+        .await?;
+        Ok(resp.json().await?)
+    }
+
+    /// `POST /v1/versions/pick`: records the listener's chosen official version
+    /// in the server cache so other listeners get it immediately.
+    pub async fn pick_version(
+        &self,
+        base: &Track,
+        version: &Track,
+        label: &str,
+        kind: &str,
+    ) -> Result<serde_json::Value> {
+        let resp = Self::check(
+            self.post("/v1/versions/pick")
+                .timeout(Duration::from_secs(10))
+                .json(&serde_json::json!({
+                    "base": base,
+                    "version": version,
+                    "label": label,
+                    "kind": kind,
+                }))
                 .send()
                 .await?,
         )

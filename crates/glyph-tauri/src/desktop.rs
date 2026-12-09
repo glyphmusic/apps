@@ -58,6 +58,33 @@ struct Desk {
     mini_top_ticks: u8,
 }
 
+struct DiscordGatewayState {
+    gw: Option<glyph_core::discord::DiscordGateway>,
+    key: Option<(String, String)>,
+    dirty_token: bool,
+    sent: Option<(Option<String>, bool, u64, Option<crate::discord::Party>)>,
+}
+
+static DISCORD_GW: std::sync::Mutex<DiscordGatewayState> = std::sync::Mutex::new(DiscordGatewayState {
+    gw: None,
+    key: None,
+    dirty_token: false,
+    sent: None,
+});
+
+pub fn discord_gateway_status() -> glyph_core::discord::GatewayStatus {
+    let ds = DISCORD_GW.lock().unwrap_or_else(|e| e.into_inner());
+    ds.gw.as_ref().map(|gw| gw.status()).unwrap_or_default()
+}
+
+pub fn discord_token_changed() {
+    let mut ds = DISCORD_GW.lock().unwrap_or_else(|e| e.into_inner());
+    ds.dirty_token = true;
+    ds.key = None;
+    ds.gw = None;
+    ds.sent = None;
+}
+
 thread_local! {
     static DESK: RefCell<Desk> = RefCell::new(Desk::default());
 }
@@ -587,7 +614,7 @@ pub fn tick(core: &Arc<Core>) {
 
     // Runs ten times a second: only the few settings it needs, not a copy
     // of the whole config.
-    let (current, liked, playing, position, discord_want, discord_jam_invite) = {
+    let (current, liked, playing, position, discord_want, discord_direct, discord_jam_invite, discord_relay) = {
         let st = core.st();
         let liked = st.current.as_ref().is_some_and(|c| st.library.is_liked(c));
         let ps = core.player_state();
@@ -597,8 +624,10 @@ pub fn tick(core: &Arc<Core>) {
             || (st.resolving && !glyph_app::jam::hold_play());
         let pos = ps.map_or(Duration::ZERO, |s| s.position);
         let discord_want = st.config.integrations.discord_presence.then(|| crate::discord::client_id(&st.config)).flatten();
+        let discord_direct = st.config.integrations.discord_desktop_mode.trim() == "direct";
         let discord_jam_invite = st.config.integrations.discord_jam_invite;
-        (st.current.clone(), liked, playing, pos, discord_want, discord_jam_invite)
+        let discord_relay = st.config.integrations.discord_relay;
+        (st.current.clone(), liked, playing, pos, discord_want, discord_direct, discord_jam_invite, discord_relay)
     };
     // The mini players always stay on top: they must never slip behind
     // other windows (the old "mini_on_top" setting no longer turns it off).
@@ -619,29 +648,69 @@ pub fn tick(core: &Arc<Core>) {
             }
             d.media_sent = Some(k);
         }
-        // Discord status, as Settings > Integrations says.
-        let want = discord_want;
-        if want != d.discord_id {
-            d.discord = want.clone().map(crate::discord::DiscordPresence::new);
-            d.discord_id = want;
+        // Discord status, as Settings > Integrations says: either local Discord
+        // IPC or direct Discord Gateway (using a Discord token).
+        let want_ipc = if discord_direct { None } else { discord_want.clone() };
+        if want_ipc != d.discord_id {
+            d.discord = want_ipc.clone().map(crate::discord::DiscordPresence::new);
+            d.discord_id = want_ipc;
             d.discord_sent = None;
         }
         // 15 s steps keep us far below Discord's rate limit.
-        let party = glyph_app::jam::discord_party().map(|(id, members, max, link)| crate::discord::Party {
-            id,
-            members,
-            max,
-            join_url: discord_jam_invite.then_some(link),
-        });
-        let (kt, kp, ks) = key(15);
-        let k = (kt, kp, ks, party.clone());
+        // When desktop itself is idle/paused and relay is enabled, relay
+        // playback from another signed-in Glyph device (e.g. Android phone).
+        let relayed = (!playing && discord_relay)
+            .then(|| glyph_app::account::remote_playing_for_discord(core))
+            .flatten();
+        let (d_track, d_playing, d_pos, party) = match relayed {
+            Some((r_track, r_playing, r_pos)) => (Some(r_track), r_playing, r_pos, None),
+            None => {
+                let party = glyph_app::jam::discord_party().map(|(id, members, max, link)| crate::discord::Party {
+                    id,
+                    members,
+                    max,
+                    join_url: discord_jam_invite.then_some(link),
+                });
+                (current.clone(), playing, position, party)
+            }
+        };
+        let k = (d_track.as_ref().map(track_key), d_playing, d_pos.as_secs() / 15, party.clone());
         if d.discord.is_some() && d.discord_sent.as_ref() != Some(&k) {
             if let Some(dp) = &d.discord {
-                dp.set(current.as_ref(), playing, position);
+                dp.set(d_track.as_ref(), d_playing, d_pos);
                 // In a jam Discord shows it as a party (and a Join button if enabled).
-                dp.set_party(party);
+                dp.set_party(party.clone());
             }
-            d.discord_sent = Some(k);
+            d.discord_sent = Some(k.clone());
+        }
+        let want_gw = if discord_direct { discord_want } else { None };
+        let mut ds = DISCORD_GW.lock().unwrap_or_else(|e| e.into_inner());
+        let want_key = match want_gw {
+            Some(cid) => {
+                if ds.dirty_token || ds.key.is_none() {
+                    ds.dirty_token = false;
+                    glyph_core::discord::load_token().map(|tok| (cid, tok))
+                } else {
+                    ds.key.as_ref().map(|(_, tok)| (cid, tok.clone()))
+                }
+            }
+            None => {
+                ds.dirty_token = false;
+                None
+            }
+        };
+        if want_key != ds.key {
+            let rt = glyph_app::rt::handle();
+            ds.gw = want_key.clone().map(|(cid, tok)| glyph_core::discord::DiscordGateway::new(&rt, cid, tok));
+            ds.key = want_key;
+            ds.sent = None;
+        }
+        if ds.gw.is_some() && ds.sent.as_ref() != Some(&k) {
+            if let Some(gw) = &ds.gw {
+                gw.set(d_track.as_ref(), d_playing, d_pos);
+                gw.set_party(party);
+            }
+            ds.sent = Some(k);
         }
         // "Mini player on top": the YouTube embed's mini window and ours.
         if d.mini_on_top != Some(on_top) {

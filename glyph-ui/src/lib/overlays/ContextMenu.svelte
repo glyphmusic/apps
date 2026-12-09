@@ -704,13 +704,13 @@
       <MenuItem icon="list-start" label={t("ctx.play_next")} onenter={closesSub} onclick={run(() => playNextAll(aSongs))} />
     {/if}
     <MenuItem icon="radio" label={t("ctx.artist_radio")} color={app.isRadioOn(artistRadioKey(artist)) ? "var(--accent)" : undefined} onenter={closesSub} onclick={run(() => artistRadio(artist))} />
-    <MenuItem icon={app.follows(artist) ? "check" : "user-round"} label={t(app.follows(artist) ? "artist.unfollow" : "artist.follow")} onenter={closesSub} onclick={run(() => app.toggleFollow(artist))} />
+    <MenuItem icon="user-round" label={t(app.follows(artist) ? "artist.unfollow" : "artist.follow")} onenter={closesSub} onclick={run(() => app.toggleFollow(artist))} />
     <MenuItem icon={app.compact ? "share-2" : "link-2"} label={t(app.compact ? "share.title" : "ctx.copy_link")} onenter={closesSub} onclick={run(() => copyArtistLink(artist))} />
     <Sep />
     {#if isHiddenArtist(artist)}
       <MenuItem icon="eye" label={t("ctx.show_artist")} onenter={closesSub} onclick={run(() => toggleHiddenArtist(artist))} />
     {:else}
-      <MenuItem icon="eye-off" label={t("ctx.hide_artist")} danger onenter={closesSub} onclick={run(() => toggleHiddenArtist(artist))} />
+      <MenuItem icon="ban" label={t("ctx.hide_artist")} danger onenter={closesSub} onclick={run(() => toggleHiddenArtist(artist))} />
     {/if}
     {@render pluginItems("artist", { artist })}
   {:else if fold}
@@ -884,7 +884,13 @@
   {#if m.sidebar && !m.save}
     {@const sid = m.sidebar}
     {#if artist || list || tr}<Sep />{/if}
-    <MenuItem icon="eye-off" label={t("ctx.hide_sidebar")} onenter={closesSub} onclick={run(() => hideSidebar(sid))} />
+    <!-- Pinned lists stay in the sidebar until unpinned (hiding does nothing for them). -->
+    {#if list && app.isPinned(list)}
+      <MenuItem icon="pin-fill" label={t("ctx.unpin_sidebar")} onenter={closesSub} onclick={run(() => app.togglePin(list))} />
+    {:else}
+      {#if list}<MenuItem icon="pin" label={t("ctx.pin_sidebar")} onenter={closesSub} onclick={run(() => app.togglePin(list))} />{/if}
+      <MenuItem icon="eye-off" label={t("ctx.hide_sidebar")} onenter={closesSub} onclick={run(() => hideSidebar(sid))} />
+    {/if}
   {/if}
 {/snippet}
 
