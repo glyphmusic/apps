@@ -4,7 +4,7 @@ Full product plan: `../docs/PLAN.md` (mirror of the Claude Doc, incl. the 16.10.
 
 | Area | Path | Contract |
 | --- | --- | --- |
-| Wire types | `crates/glyph-protocol` | `src/lib.rs` — shared with `glyph-server`, compiles for wasm32 |
+| Wire types | `crates/glyph-protocol` | `src/lib.rs`, shared with `glyph-server`, compiles for wasm32 |
 | Core | `crates/glyph-core` | `src/lib.rs` (`Backend`, `Queue`, `Library`, `Lyrics`, `Config`, `updater`) |
 | Playback | `crates/glyph-audio` | `src/lib.rs` (`PlayerController`, `MediaKeys`) |
 | Desktop shell | `crates/glyph-tauri` (crate `glyph-tauri`, bin `glyph`) | consumes `glyph-core` and `glyph-audio`, serves `glyph-ui/` |

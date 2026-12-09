@@ -202,7 +202,7 @@ pub struct ErrorSpec {
     pub deprecated: bool,
 }
 
-pub const DOCS_BASE_URL: &str = "https://docs.glyph.my/help/error-codes";
+pub const DOCS_BASE_URL: &str = "https://errors.glyph.my";
 
 /// Typed string constants for every error code.
 pub mod codes {

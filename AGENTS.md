@@ -20,7 +20,7 @@
 
 # Translations (i18n)
 
-- Whenever you add, change, or remove UI strings, update `assets/i18n/en.toml` **and every other language file** in `assets/i18n/*.toml` (`af`, `de`, `es`, `fr`, `it`, `pl`, `pt`, `ru`, `tr`, `uk`) — never update only `en.toml` and `de.toml`.
+- Whenever you add, change, or remove UI strings, update `assets/i18n/en.toml` **and every other language file** in `assets/i18n/*.toml` (`af`, `de`, `es`, `fr`, `it`, `pl`, `pt`, `ru`, `tr`, `uk`). Never update only `en.toml` and `de.toml`.
 - Verify all languages have exact key and `{placeholder}` parity via `npm --prefix glyph-ui run check` (runs `svelte-check` and `i18n.test.ts`) and `cargo test -p glyph-core`.
 
 # Pull requests
@@ -30,3 +30,7 @@ Before opening a pull request, read https://docs.glyph.my/contributing/pull-requ
 one issue per pull request, the description template in
 `.github/pull_request_template.md`, a `## Unreleased` changelog entry, the
 wording check, and a last line `Agent: <model slug> via <tool>`.
+
+# Writing
+
+- Never write an em dash (the long dash, U+2014) anywhere: UI text, translations, docs, changelogs, release notes, comments and commit messages. Use a colon, a comma, a period or parentheses instead (`AUTH: Sign-in`, not `AUTH` + em dash + `Sign-in`). Not an en dash or `--` either.

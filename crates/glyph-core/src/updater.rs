@@ -318,7 +318,7 @@ fn save_cached_update(channel: &str, status: &UpdateStatus) {
 }
 
 /// True when the server's `/v1/health` pin for `channel` names a version
-/// newer than both the running app and any cached update — lets a freshly
+/// newer than both the running app and any cached update; lets a freshly
 /// published release bypass the 24 h GitHub check throttle.
 fn pin_is_unseen(pins: &Pins, channel: &str, current: &str, cached: Option<&UpdateInfo>) -> bool {
     let pin = if channel.eq_ignore_ascii_case("prerelease") { pins.latest.as_deref() } else { pins.stable.as_deref() };

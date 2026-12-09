@@ -251,7 +251,7 @@ read it, and the user does nothing they did not do before.
   the other devices (`env:`) with a proof under the old key.
 * **How a device gets the key**: escrow; the password copy (password sign-in,
   password change, "Activate"/"Unlock"); a pairing code (below); `env:` from a
-  device that has it — accepted only on the official server (trusted with
+  device that has it, accepted only on the official server (trusted with
   sign-in anyway) or as a proven rotation from a key the server never held. A
   device without the key pushes nothing until it gets one.
 * **Pairing**: where `/v1/health` lists `pair_keys`, the new device appends
@@ -276,9 +276,9 @@ read it, and the user does nothing they did not do before.
 Settings › Server › Transparency (`glyph-core/src/privacy.rs`) lists, per area,
 what the current server can see. The list is built from what this app sends,
 never from what the server says about itself. Notices (`privacy-events.json`,
-per server, last 100) record alarms — a suspicious or invalid sign-in salt,
+per server, last 100) record alarms (a suspicious or invalid sign-in salt,
 encrypted items that do not authenticate, a removed or replaced keyring,
-changed pairing messages — and information such as the key going to a new
+changed pairing messages) and information such as the key going to a new
 device or a sign-in on another server's own page. Alarms also show as a toast
 once.
 

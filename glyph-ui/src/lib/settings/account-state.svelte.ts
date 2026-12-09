@@ -9,13 +9,14 @@ import { admin } from "../admin/admin.svelte";
 import { app } from "../state.svelte";
 import { t, tf } from "../i18n.svelte";
 import { errText, openUrl, saveText } from "./util";
+import { extractErrorCode } from "../errors";
 import type { AccountStatus, LoginPoll, LoginStart } from "./types";
 
 type Login =
   | { kind: "idle" }
   | { kind: "starting" }
   | { kind: "waiting"; start: LoginStart; full: boolean }
-  | { kind: "failed"; text: string };
+  | { kind: "failed"; text: string; code?: string | null };
 
 export const ac = $state({
   st: null as AccountStatus | null,
@@ -46,6 +47,11 @@ const CODES: Record<string, string> = {
   too_many_devices: "account.err.too_many", not_found: "account.err.code", rate_limited: "account.err.slow",
   account_full: "account.storage.full",
 };
+/** The `GX-*` code of an account error (`null`: none known). */
+export function errCode(e: unknown): string | null {
+  return extractErrorCode(e) ?? extractErrorCode({ code: errText(e) });
+}
+
 /** account.rs err_text: the backend rejects with a short code. */
 export function errMessage(e: unknown): string {
   const m = errText(e);
@@ -140,7 +146,7 @@ export async function submitPassword(handle: string, pw: string, pw2: string): P
     await loadStatus();
     ac.busy = false;
     return true;
-  } catch (e) { ac.login = { kind: "failed", text: errMessage(e) }; }
+  } catch (e) { ac.login = { kind: "failed", text: errMessage(e), code: errCode(e) }; }
   ac.busy = false;
   return false;
 }

@@ -78,7 +78,7 @@ impl GlyphError {
         self.detail.as_deref()
     }
 
-    /// Returns the documentation URL (`https://docs.glyph.my/help/error-codes#gx-...`).
+    /// Returns the documentation URL (`https://errors.glyph.my/gx-...`).
     pub fn docs_url(&self) -> String {
         docs_url(self.code())
     }
@@ -187,9 +187,9 @@ pub fn display_code(code: &str) -> String {
     code.trim().to_ascii_lowercase()
 }
 
-/// Builds the documentation link (`https://docs.glyph.my/help/error-codes#gx-...`).
+/// Builds the documentation link (`https://errors.glyph.my/gx-...`).
 pub fn docs_url(code: &str) -> String {
-    format!("{DOCS_BASE_URL}#{}", display_code(code))
+    format!("{DOCS_BASE_URL}/{}", display_code(code))
 }
 
 /// Extracts the first `GX-AREA-NNN` code appearing inside an arbitrary message.
@@ -325,7 +325,7 @@ mod tests {
         );
         assert_eq!(
             err.docs_url(),
-            "https://docs.glyph.my/help/error-codes#gx-play-012"
+            "https://errors.glyph.my/gx-play-012"
         );
         assert_eq!(
             extract_code(&err.to_string()).as_deref(),

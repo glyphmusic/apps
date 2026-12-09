@@ -1,7 +1,7 @@
 <script lang="ts">
   // Inline error code accent + Help link per PLANS.md & DESIGN.md:
   // displays lowercase mono (`gx-play-012`); clicking copies the code,
-  // and "Help" opens `https://docs.glyph.my/help/error-codes#gx-play-012`.
+  // and "Help" opens `https://errors.glyph.my/gx-play-012`.
   import { scale } from "svelte/transition";
   import Icon from "./Icon.svelte";
   import { t } from "../i18n.svelte";

@@ -262,9 +262,9 @@ function renderTs() {
   lines.push("  return code.trim().toLowerCase();");
   lines.push("}");
   lines.push("");
-  lines.push("/** Build the docs URL for an error code (`https://docs.glyph.my/help/error-codes#gx-...`). */");
+  lines.push("/** Build the docs URL for an error code (`https://errors.glyph.my/gx-...`). */");
   lines.push("export function errorDocsUrl(code: string): string {");
-  lines.push("  return `${ERROR_DOCS_BASE_URL}#${displayErrorCode(code)}`;");
+  lines.push("  return `${ERROR_DOCS_BASE_URL}/${displayErrorCode(code)}`;");
   lines.push("}");
   lines.push("");
   lines.push("/** Look up a code's specification from the catalog. */");

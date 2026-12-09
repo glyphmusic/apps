@@ -5,6 +5,11 @@
 ### Fixed
 
 - Spatial audio: the surround icon now shows up. The Glyph server needs a while to check a song, and the app asked only once; now it asks again until the check is done.
+- Creating an account in the web player: a name that is taken or reserved now says so, with the right error code, instead of "check the connection".
+
+### Changed
+
+- The *Help* link next to an error code opens its own page, like `errors.glyph.my/gx-play-001`.
 
 ## 0.17.1 - 2026-12-09
 
@@ -268,7 +273,7 @@
 ### Added
 
 - **Android home screen widgets**: five home screen widgets for Android (Player, Mini player, Cover, Liked Songs and Playlists), localized in all supported languages.
-- **Synced plugins across devices**: keep installed marketplace and local/AI `.zip` plugins synced across all signed-in devices, with a per-plugin *Sync across devices* toggle in Settings › Plugins. AI assistants can also install plugins through the server even while your devices are offline — they apply automatically on reconnect.
+- **Synced plugins across devices**: keep installed marketplace and local/AI `.zip` plugins synced across all signed-in devices, with a per-plugin *Sync across devices* toggle in Settings › Plugins. AI assistants can also install plugins through the server even while your devices are offline; they apply automatically on reconnect.
 - **Progressive image loading**: covers and artist portraits load progressively at the right resolution for each surface.
 
 ### Changed
@@ -282,7 +287,7 @@
 
 - **Glyph status in Settings**: Settings › Status shows live health, 24-hour uptime and any active incidents for Glyph's website, server, docs, app updates and plugin list.
 - **Jump to playing song**: a locate button in playlists and lists scrolls straight to the currently playing song.
-- **Unavailable song indicator**: songs that currently cannot be resolved or played are greyed out with a tooltip ("Currently unavailable — click to try again") and automatically clear as soon as they play again.
+- **Unavailable song indicator**: songs that currently cannot be resolved or played are greyed out with a tooltip ("Currently unavailable, click to try again") and automatically clear as soon as they play again.
 - **Artist follower counts**: artist pages show aggregate Glyph follower counts alongside improved artist page caching and hero layout.
 - **Google Play bundles**: every release now also has `glyph-<version>-play-aab.zip` with the signed phone and watch app bundles (`.aab`) for Google Play.
 

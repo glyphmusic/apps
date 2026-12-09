@@ -642,7 +642,7 @@ public class MainActivity extends AppCompatActivity {
                 + "<body><div class='card'><h1>Glyph</h1><p>" + safe + "</p>"
                 + "<div class='code'>gx-mob-004</div>"
                 + "<a href='" + APP_ORIGIN + "/index.html'>Retry</a>"
-                + "<a class='help' href='https://docs.glyph.my/help/error-codes#gx-mob-004'>Help</a></div></body></html>";
+                + "<a class='help' href='https://errors.glyph.my/gx-mob-004'>Help</a></div></body></html>";
         webView.loadDataWithBaseURL(APP_ORIGIN + "/", html, "text/html", "utf-8", null);
     }
 

@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "docs_base_url": "https://docs.glyph.my/help/error-codes",
+  "docs_base_url": "https://errors.glyph.my",
   "areas": [
     { "id": "PLAY", "name": "Playback & Audio", "description": "Audio streaming, decoding, output devices, embeds, and video playback." },
     { "id": "SRC", "name": "Sources & Resolver", "description": "Music providers, track resolution, yt-dlp, radio, lyrics, and metadata." },

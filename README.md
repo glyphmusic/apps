@@ -6,7 +6,7 @@ A desktop and Android music player powered by Rust (`glyph-core`, `glyph-audio`)
 Glyph searches many legal music sources at once, plays full tracks where the source allows it
 and keeps your library, playlists and downloads in one flat, fast UI with optional ASCII-art covers.
 
-Server: [glyphmusic/server](https://github.com/glyphmusic/server) — the app uses
+Server: [glyphmusic/server](https://github.com/glyphmusic/server). The app uses
 `https://server.glyphmusic.workers.dev` by default, or any instance you host yourself.
 
 ## Screenshots

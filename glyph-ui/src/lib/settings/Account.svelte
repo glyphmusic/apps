@@ -48,6 +48,7 @@
   });
   const shownCode = $derived(ac.recoveryVisible ? ac.recovery : ac.recovery?.replace(/./g, (c) => (c === "-" ? "-" : "•")));
   const failed = $derived(ac.login.kind === "failed" ? ac.login.text : null);
+  const failedCode = $derived(ac.login.kind === "failed" ? ac.login.code ?? null : null);
   const ICON = "rgba(255,255,255,.6)";
 
   // Settings groups that can stay on this device (settings_sync.rs GROUPS).
@@ -129,7 +130,7 @@
           {:else}
             <Field bind:value={pw} width="100%" height={38} icon="lock" masked placeholder={t("account.form.password")} onenter={submit} />
           {/if}
-          {#if failed}<div class="fail">{stripErrorCode(failed)} <ErrorCode code={extractErrorCode(failed) ?? ERROR_CODES.GX_AUTH_001} compact /></div>{/if}
+          {#if failed}<div class="fail">{stripErrorCode(failed)} <ErrorCode code={failedCode ?? extractErrorCode(failed) ?? ERROR_CODES.GX_AUTH_001} compact /></div>{/if}
           <button class="pb" onclick={submit}>{ac.busy ? `| ${t("account.form.working")}` : ac.register ? t("account.form.create") : t("account.signin.button")}</button>
         </div>
         <div class="or"><span class="ln"></span><span>{t("account.form.or")}</span><span class="ln"></span></div>

@@ -2385,7 +2385,7 @@ pub async fn call(core: &Arc<Core>, name: &str, args: &Value) -> Value {
                         "what_to_do": spec.what_to_do,
                         "when_to_report": spec.when_to_report,
                         "url": glyph_protocol::service::url(&format!("/errors/{lower}")),
-                        "docs_url": glyph_protocol::service::url(&format!("/docs/help/error-codes#{}", spec.code.to_ascii_lowercase())),
+                        "docs_url": glyph_errors::docs_url(&spec.code),
                     }));
                 } else {
                     missing.push(raw.clone());
@@ -2439,7 +2439,7 @@ pub async fn call(core: &Arc<Core>, name: &str, args: &Value) -> Value {
                     "what_happened": spec.what_happened,
                     "what_to_do": spec.what_to_do,
                     "url": glyph_protocol::service::url(&format!("/errors/{lower}")),
-                    "docs_url": glyph_protocol::service::url(&format!("/docs/help/error-codes#{}", spec.code.to_ascii_lowercase())),
+                    "docs_url": glyph_errors::docs_url(&spec.code),
                 })
             }).collect();
             ok(json!({ "query": query, "results": results }))

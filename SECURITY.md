@@ -9,7 +9,7 @@ key (`release-key.pub`, `SHA256SUMS.txt.minisig`).
 | Version | Supported |
 | --- | --- |
 | Latest release (`0.11.x`) / `main` | Yes |
-| Older releases | No — update to the latest release |
+| Older releases | No, update to the latest release |
 
 ## Reporting a vulnerability
 
