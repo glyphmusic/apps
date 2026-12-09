@@ -2555,6 +2555,7 @@ const THIS_DEVICE_FIELDS: &[&str] = &[
     "recommendations.suggestions",
     "notifications.app_updates",
     "notifications.new_releases",
+    "notifications.invites",
     "plugins.auto_update",
 ];
 
@@ -2653,7 +2654,7 @@ fn settings_snapshot_from(cfg: &glyph_core::config::Config, installed_themes: &[
         ),
         (
             "notifications".to_string(),
-            json!({ "app_updates": cfg.notifications.app_updates, "new_releases": cfg.notifications.new_releases }),
+            json!({ "app_updates": cfg.notifications.app_updates, "new_releases": cfg.notifications.new_releases, "invites": cfg.notifications.invites }),
         ),
         ("plugins".to_string(), json!({ "auto_update": cfg.plugins.auto_update })),
         ("stats".to_string(), json!({ "enabled": cfg.stats.enabled })),
@@ -3039,7 +3040,7 @@ fn apply_settings_patch_with(cfg: &mut glyph_core::config::Config, installed_the
     }
 
     if let Some(n) = args.get("notifications").and_then(Value::as_object) {
-        for (field, slot) in [("app_updates", &mut cfg.notifications.app_updates), ("new_releases", &mut cfg.notifications.new_releases)] {
+        for (field, slot) in [("app_updates", &mut cfg.notifications.app_updates), ("new_releases", &mut cfg.notifications.new_releases), ("invites", &mut cfg.notifications.invites)] {
             if let Some(v) = n.get(field) {
                 *slot = parse_bool(v, &format!("notifications.{field}"))?;
                 updated.push(format!("notifications.{field}"));

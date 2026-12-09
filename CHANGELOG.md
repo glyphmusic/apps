@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.17.1 - 2026-12-09
+
+### Added
+
+- Phone: a notification when someone invites you to edit their playlist. Turn it off in Settings > Notifications or in Android's settings.
+- Mixes: a mix you saved as a playlist can be removed from your library again with the same button, as long as you have not changed the playlist.
+- Settings search: when you search for something only plugins can change (like the app icon or the side bar), a link to the plugins shows up.
+- New *Motion* setting in Settings > Appearance: System, Reduced or Normal (only on this device). With reduced motion, the ASCII loading effect now starts off (standing still it looked odd); you can still turn it on.
+- Computer: the search at the top also finds settings. Simple on / off settings can be switched right there (with the arrow keys and Enter, too); the others open Settings on their row.
+
+### Changed
+
+- Playlists made together: people you invite can now also rename the playlist and change the order of its songs (the picture stays yours).
+- A playlist made together that someone shows on their profile now shows the pictures and names of everyone who edits it, and who added each song.
+- Tapping the pictures or names of a playlist made together opens a list of everyone in it; pick one to open their profile.
+- Background: when it is blurred so much that nobody can read the small characters any more, they are no longer drawn and the glow is worked out more coarsely. It looks the same but uses less power. The characters fade in again when you turn the blur down.
+
+### Fixed
+
+- The playlist tour no longer slides under the side bar or off the edge of a small window.
+- Windows: after installing an update, Glyph now starts again instead of showing an error. The new version waits until the old one has fully closed.
+
 ## 0.17.0 - 2026-12-09
 
 ### Added

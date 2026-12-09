@@ -13,7 +13,7 @@
   import { t } from "../i18n.svelte";
   import Icon from "../components/Icon.svelte";
   import { GROUPS, PAGE_WORDS, pageInfo, pageShown, subtabs } from "./pages";
-  import { crumb, findOptions, hiddenHits } from "./search";
+  import { crumb, findOptions, hiddenHits, pluginHint } from "./search";
   import { fadeEdges } from "../ui.svelte";
   import { clickPage, flashOption, setTab, sui } from "./settings.svelte";
   import Tog from "./Tog.svelte";
@@ -26,6 +26,7 @@
 
   const hiddenCount = $derived(hiddenHits(q));
   const found = $derived(findOptions(q));
+  const plugHint = $derived(pluginHint(q));
 
   const groups = $derived(GROUPS.map((g) => ({
     label: t(g.label),
@@ -80,6 +81,9 @@
     {/if}
     {#if hiddenCount}
       <button class="more" transition:slide={{ duration: 160 }} onclick={() => setAdvanced(true)}>{t("settings.advanced.more")}</button>
+    {/if}
+    {#if plugHint}
+      <button class="more" transition:slide={{ duration: 160 }} onclick={() => setTab("plugins", 1)}>{t("settings.plugin_hint")}</button>
     {/if}
   </div>
   <div class="advrow">

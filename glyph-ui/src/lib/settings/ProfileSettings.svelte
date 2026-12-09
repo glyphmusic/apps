@@ -517,7 +517,7 @@
     -webkit-mask-image: linear-gradient(to bottom, #000 0, #000 60%, rgba(0,0,0,.84) 70%, rgba(0,0,0,.5) 80%, rgba(0,0,0,.16) 90%, transparent 100%);
     mask-image: linear-gradient(to bottom, #000 0, #000 60%, rgba(0,0,0,.84) 70%, rgba(0,0,0,.5) 80%, rgba(0,0,0,.16) 90%, transparent 100%); }
   .hero-hit { position: absolute; inset: 0; width: 100%; height: 100%; display: grid; place-items: center; }
-  .hero-ov { width: 38px; height: 38px; border-radius: 50%; display: grid; place-items: center; background: rgba(0, 0, 0, .55); opacity: 0; transition: opacity .15s ease-out; }
+  .hero-ov { width: 38px; height: 38px; border-radius: 9px; display: grid; place-items: center; background: rgba(0, 0, 0, .55); opacity: 0; transition: opacity .15s ease-out; }
   .hero-hit:hover .hero-ov, .hero-hit:focus-visible .hero-ov { opacity: 1; }
   .hero-acts { position: absolute; top: 10px; right: 10px; z-index: 2; display: flex; gap: 6px; }
   .act-ic { width: 30px; height: 30px; border-radius: 8px; display: grid; place-items: center; background: rgba(16, 16, 16, .72); backdrop-filter: blur(8px); transition: background-color .12s ease-out; }
@@ -531,7 +531,7 @@
   .mini-av-ring { width: 76px; height: 76px; border-radius: 50%; box-shadow: 0 0 0 3px #101010; }
   .mini-pen { position: absolute; inset: 0; border-radius: 50%; display: grid; place-items: center; background: rgba(0, 0, 0, .52); opacity: 0; transition: opacity .15s ease-out; }
   .mini-pic:hover .mini-pen, .mini-pen:focus-visible { opacity: 1; }
-  .av-rm { position: absolute; right: -3px; bottom: -3px; z-index: 2; width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; background: #181818; box-shadow: 0 0 0 2px #101010; transition: background-color .12s ease-out; }
+  .av-rm { position: absolute; right: -3px; bottom: -3px; z-index: 2; width: 24px; height: 24px; border-radius: 6px; display: grid; place-items: center; background: #181818; box-shadow: 0 0 0 2px #101010; transition: background-color .12s ease-out; }
   .av-rm:hover { background: #262626; }
   .mini-who { flex: 1; min-width: 0; padding-bottom: 4px; display: flex; flex-direction: column; align-items: flex-start; gap: 3px; }
   .mini-badge { font-size: calc(10.5px * var(--k)); color: rgba(255, 255, 255, .52); transition: color .12s; }

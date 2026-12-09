@@ -155,6 +155,8 @@
     right: 0;
     bottom: 0;
     max-height: min(82vh, calc(100vh - var(--safe-top, env(safe-area-inset-top)) - 16px));
+    max-width: var(--sheet-max);
+    margin-inline: auto;
     border-radius: 16px 16px 0 0;
     border-top: 1px solid rgba(255, 255, 255, .08);
     background: hsl(0 0% 8%);

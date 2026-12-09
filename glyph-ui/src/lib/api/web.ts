@@ -2302,9 +2302,9 @@ export class WebBackend implements Backend {
       },
       playlist_rename: (a) => {
         const x = playlist(a.id);
-        if (x?.collab?.role === "member") { this.toast("collab.owner_only", "info"); return; }
         if (x) x.name = a.name;
         this.saveLibrary();
+        if (x?.collab?.role === "member") void this.account.collabEdit(x.id, [], [], { name: a.name });
       },
       playlist_delete: (a) => {
         const x = playlist(a.id);
@@ -2392,7 +2392,12 @@ export class WebBackend implements Backend {
           if (removed.length) void this.account.collabEdit(x.id, [], removed);
         }
       },
-      playlist_move: (a) => { const x = playlist(a.id); if (x?.collab?.role === "member") { this.toast("collab.owner_only", "info"); return; } if (x) { const [it] = x.tracks.splice(a.from, 1); x.tracks.splice(a.to, 0, it); } this.saveLibrary(); },
+      playlist_move: (a) => {
+        const x = playlist(a.id);
+        if (x) { const [it] = x.tracks.splice(a.from, 1); x.tracks.splice(a.to, 0, it); }
+        this.saveLibrary();
+        if (x?.collab?.role === "member") void this.account.collabEdit(x.id, [], [], { order: x.tracks.map((t) => `${t.source}:${t.id}`) });
+      },
       // The UI picks and encodes the picture (lib/picture.ts); it stays in the browser.
       playlist_set_cover: (a) => {
         const x = playlist(a.id);

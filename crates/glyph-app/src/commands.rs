@@ -267,19 +267,22 @@ pub fn playlist_create(core: C, name: String, tracks: Vec<Track>) -> String {
     id
 }
 
-/// Playlist of someone else I joined (songs only: no rename, order, picture).
+/// Playlist of someone else I joined (songs, name and order; the picture
+/// stays the owner's).
 pub(crate) fn is_member_playlist(core: &Core, id: &str) -> bool {
     core.st().library.playlist(id).is_some_and(|p| p.is_collab_member())
 }
 
 pub fn playlist_rename(core: C, id: String, name: String) {
-    if is_member_playlist(core, &id) {
-        return;
-    }
+    let member = is_member_playlist(core, &id);
     lib(&core, |l| {
         l.record_list_use(&ListKey::Playlist { id: id.clone() }, 0.3, glyph_core::paths::now_unix());
         l.rename_playlist(&id, &name)
     });
+    if member {
+        let name = core.st().library.playlist(&id).map(|p| p.name.clone());
+        crate::account::collab_push_details(core, &id, name, None);
+    }
 }
 
 pub fn playlist_delete(core: C, id: String) {
@@ -387,13 +390,17 @@ pub fn playlist_remove_many(core: C, id: String, mut indices: Vec<usize>) {
 }
 
 pub fn playlist_move(core: C, id: String, from: usize, to: usize) {
-    if from == to || is_member_playlist(core, &id) {
+    if from == to {
         return;
     }
     lib(&core, |l| {
         l.record_list_use(&ListKey::Playlist { id: id.clone() }, 0.3, glyph_core::paths::now_unix());
         l.move_in_playlist(&id, from, to)
     });
+    if is_member_playlist(core, &id) {
+        let order = core.st().library.playlist(&id).map(|p| p.tracks.iter().map(glyph_core::sync::track_id).collect());
+        crate::account::collab_push_details(core, &id, None, order);
+    }
 }
 
 pub fn list_insert(core: C, list: ListKey, index: usize, track: Track) {

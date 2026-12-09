@@ -1,5 +1,5 @@
-//! Phone notifications (Android): "Glyph x.y is ready" and "New from
-//! <artist>" for artists you follow. Each kind can be turned off in
+//! Phone notifications (Android): "Glyph x.y is ready", "New from
+//! <artist>" for artists you follow and "<owner> invites you to <playlist>". Each kind can be turned off in
 //! Settings > Notifications (`config.notifications`) and in Android's own
 //! settings (one channel per kind).
 //!
@@ -8,7 +8,9 @@
 //! (`CheckJob.java` -> [`check_headless`]). What was already said is kept in
 //! `notified.json` in the data folder, so nothing is said twice. The first
 //! check only learns the releases that are already out: following an
-//! artist does not bring a flood of old releases.
+//! artist does not bring a flood of old releases. Invites waiting for an
+//! answer are always news (each one once); while Glyph is open they are
+//! looked at more often ([`INVITES_EVERY`]).
 
 use crate::controller::Core;
 use glyph_core::updater::UpdateStatus;
@@ -22,6 +24,10 @@ use std::time::Duration;
 pub const CHANNEL_UPDATES: &str = "updates";
 /// Channel of "new from an artist you follow" notifications.
 pub const CHANNEL_RELEASES: &str = "releases";
+/// Channel of "someone invites you to their playlist" notifications.
+pub const CHANNEL_INVITES: &str = "invites";
+/// While the app is open: the gap between looks at new invites.
+const INVITES_EVERY: Duration = Duration::from_secs(15 * 60);
 /// Releases out longer than this are not news any more.
 const RECENT_DAYS: u32 = 7;
 /// More new releases than this at once become one summary.
@@ -59,6 +65,9 @@ struct Seen {
     /// The first check ran (it only learns what is out already).
     #[serde(default)]
     primed: bool,
+    /// Codes of the invites already announced (the ones still waiting).
+    #[serde(default)]
+    invites: Vec<String>,
 }
 
 fn seen_path() -> PathBuf {
@@ -129,12 +138,38 @@ pub fn access_request(lang: &str, approval_id: &str, client: &str, code: &str) -
 struct Found {
     update: Option<String>,
     releases: Vec<glyph_core::providers::deezer::Release>,
+    /// Invites waiting for my answer; `None`: not looked at (or unreadable).
+    invites: Option<Vec<glyph_core::server_client::InviteInfo>>,
+}
+
+/// One notice per invite not announced yet; remembers the waiting ones.
+fn decide_invites(invites: Vec<glyph_core::server_client::InviteInfo>, seen: &mut Seen, lang: &str) -> Vec<Notice> {
+    let mut out = Vec::new();
+    for i in &invites {
+        if seen.invites.contains(&i.code) {
+            continue;
+        }
+        let who = format!("@{}", i.owner.handle);
+        out.push(Notice {
+            id: release_id(&format!("invite:{}", i.code)),
+            channel: CHANNEL_INVITES.into(),
+            channel_name: tr(lang, "notify.channel.invites", &[]),
+            title: tr(lang, "collab.invite_card", &[("who", &who), ("name", &i.name)]),
+            body: tr(lang, "notify.invite.body", &[]),
+            url: format!("glyph://invite/{}", enc(&i.code)),
+        });
+    }
+    seen.invites = invites.into_iter().map(|i| i.code).collect();
+    out
 }
 
 /// Turns what was found into notices, given what was said before. Updates
 /// `seen`.
 fn decide(found: Found, seen: &mut Seen, lang: &str, today: &str) -> Vec<Notice> {
-    let mut out = Vec::new();
+    let mut out = match found.invites {
+        Some(list) => decide_invites(list, seen, lang),
+        None => Vec::new(),
+    };
     if let Some(v) = found.update.map(|v| v.trim_start_matches(['v', 'V']).to_string()) {
         if seen.update.as_deref() != Some(v.as_str()) {
             out.push(Notice {
@@ -227,10 +262,11 @@ static RUNNING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 /// artists you hid (never announced).
 pub async fn find(b: &Backend, cfg: &Config, followed: Vec<String>, hidden: &[String]) -> Vec<Notice> {
     let n = &cfg.notifications;
-    if !n.app_updates && !n.new_releases {
+    if !n.app_updates && !n.new_releases && !n.invites {
         return Vec::new();
     }
     let _one = RUNNING.lock().await;
+    let invites = if n.invites { waiting_invites(b).await } else { None };
     let update = if n.app_updates {
         match b.check_for_update().await {
             Ok(UpdateStatus::Available(i)) if !i.downgrade => Some(i.version),
@@ -244,20 +280,50 @@ pub async fn find(b: &Backend, cfg: &Config, followed: Vec<String>, hidden: &[St
             Ok(list) => list.into_iter().filter(|r| !hidden.iter().any(|h| glyph_core::dedupe::by_artist(&r.artist, h))).collect(),
             Err(e) => {
                 tracing::debug!("notify: releases: {e:#}");
-                return finish(update, None, cfg);
+                return finish(update, None, invites, cfg);
             }
         }
     } else {
         Vec::new()
     };
-    finish(update, Some(releases), cfg)
+    finish(update, Some(releases), invites, cfg)
+}
+
+/// Invites to me waiting for an answer (`None`: signed out or offline).
+async fn waiting_invites(b: &Backend) -> Option<Vec<glyph_core::server_client::InviteInfo>> {
+    b.account()?;
+    match b.collab_refresh().await {
+        Ok(m) => Some(m.list.invites),
+        Err(e) => {
+            tracing::debug!("notify: invites: {e:#}");
+            None
+        }
+    }
+}
+
+/// Only the invites (the open app looks at them more often than at the rest).
+pub async fn find_invites(b: &Backend, cfg: &Config) -> Vec<Notice> {
+    if !cfg.notifications.invites {
+        return Vec::new();
+    }
+    let _one = RUNNING.lock().await;
+    let Some(list) = waiting_invites(b).await else { return Vec::new() };
+    let mut seen = load_seen();
+    let out = decide_invites(list, &mut seen, cfg.resolved_language());
+    save_seen(&seen);
+    out
 }
 
 /// `releases: None`: they could not be read (nothing learnt, nothing said).
-fn finish(update: Option<String>, releases: Option<Vec<glyph_core::providers::deezer::Release>>, cfg: &Config) -> Vec<Notice> {
+fn finish(
+    update: Option<String>,
+    releases: Option<Vec<glyph_core::providers::deezer::Release>>,
+    invites: Option<Vec<glyph_core::server_client::InviteInfo>>,
+    cfg: &Config,
+) -> Vec<Notice> {
     let mut seen = load_seen();
     let primed = seen.primed;
-    let out = decide(Found { update, releases: releases.clone().unwrap_or_default() }, &mut seen, cfg.resolved_language(), &today());
+    let out = decide(Found { update, releases: releases.clone().unwrap_or_default(), invites }, &mut seen, cfg.resolved_language(), &today());
     if releases.is_none() {
         seen.primed = primed;
     }
@@ -284,7 +350,7 @@ pub async fn check_core(core: &Arc<Core>) -> Vec<Notice> {
 /// library from disk and starts a backend just for this.
 pub async fn check_headless() -> Vec<Notice> {
     let Ok(cfg) = Config::load() else { return Vec::new() };
-    if !cfg.notifications.app_updates && !cfg.notifications.new_releases {
+    if !cfg.notifications.app_updates && !cfg.notifications.new_releases && !cfg.notifications.invites {
         return Vec::new();
     }
     let lib = glyph_core::Library::load().unwrap_or_default();
@@ -299,14 +365,28 @@ pub fn setup(core: &Arc<Core>) {
     if !core.host.can_notify() {
         return;
     }
-    let core = core.clone();
+    let c = core.clone();
     crate::rt::spawn(async move {
         tokio::time::sleep(FIRST_CHECK).await;
         loop {
-            for n in check_core(&core).await {
-                core.host.notify(&n);
+            for n in check_core(&c).await {
+                c.host.notify(&n);
             }
             tokio::time::sleep(EVERY).await;
+        }
+    });
+    // Invites between the big checks.
+    let c = core.clone();
+    crate::rt::spawn(async move {
+        tokio::time::sleep(FIRST_CHECK + INVITES_EVERY).await;
+        loop {
+            if let Some(b) = c.backend() {
+                let cfg = c.st().config.clone();
+                for n in find_invites(&b, &cfg).await {
+                    c.host.notify(&n);
+                }
+            }
+            tokio::time::sleep(INVITES_EVERY).await;
         }
     });
 }
@@ -325,11 +405,11 @@ mod tests {
     fn first_check_only_learns_then_news_are_told_once() {
         let mut seen = Seen::default();
         let today = "2026-11-20";
-        let out = decide(Found { update: None, releases: vec![rel("1", "A", "2026-11-19"), rel("2", "B", "2026-11-01")] }, &mut seen, "en", today);
+        let out = decide(Found { update: None, releases: vec![rel("1", "A", "2026-11-19"), rel("2", "B", "2026-11-01")], invites: None }, &mut seen, "en", today);
         assert!(out.is_empty(), "the first check only learns: {out:?}");
         assert!(seen.primed);
 
-        let out = decide(Found { update: Some("v0.13.0".into()), releases: vec![rel("1", "A", "2026-11-19"), rel("3", "C", "2026-11-20"), rel("4", "D", "2026-10-01")] }, &mut seen, "en", today);
+        let out = decide(Found { update: Some("v0.13.0".into()), releases: vec![rel("1", "A", "2026-11-19"), rel("3", "C", "2026-11-20"), rel("4", "D", "2026-10-01")], invites: None }, &mut seen, "en", today);
         assert_eq!(out.len(), 2, "{out:?}");
         assert_eq!(out[0].channel, CHANNEL_UPDATES);
         assert_eq!(out[0].title, "Glyph 0.13.0 is ready");
@@ -339,7 +419,7 @@ mod tests {
         assert_eq!(out[1].body, "Album 3 · Album");
         assert_eq!(out[1].url, "glyph://album/C/Album%203");
         // Said once: the same things again stay quiet.
-        let out = decide(Found { update: Some("0.13.0".into()), releases: vec![rel("3", "C", "2026-11-20")] }, &mut seen, "en", today);
+        let out = decide(Found { update: Some("0.13.0".into()), releases: vec![rel("3", "C", "2026-11-20")], invites: None }, &mut seen, "en", today);
         assert!(out.is_empty(), "{out:?}");
     }
 
@@ -347,12 +427,35 @@ mod tests {
     fn many_new_releases_become_one_summary() {
         let mut seen = Seen { primed: true, ..Default::default() };
         let list = (0..5).map(|i| rel(&format!("r{i}"), if i % 2 == 0 { "Same" } else { "Other" }, "2026-11-20")).collect();
-        let out = decide(Found { update: None, releases: list }, &mut seen, "en", "2026-11-20");
+        let out = decide(Found { update: None, releases: list, invites: None }, &mut seen, "en", "2026-11-20");
         assert_eq!(out.len(), 1);
         assert_eq!(out[0].id, SUMMARY_ID);
         assert_eq!(out[0].title, "5 new releases");
         assert_eq!(out[0].body, "From Same, Other");
         assert_eq!(seen.releases.len(), 5);
+    }
+
+    #[test]
+    fn each_waiting_invite_is_told_once() {
+        use glyph_core::server_client::{InviteInfo, Person};
+        let inv = |code: &str| InviteInfo {
+            code: code.into(),
+            owner: Person { id: "u1".into(), handle: "mailo".into(), avatar: None },
+            playlist_id: "p1".into(),
+            name: "Test playlist".into(),
+            cover: None,
+            songs: 3,
+            direct: true,
+        };
+        let mut seen = Seen::default();
+        let out = decide(Found { update: None, releases: vec![], invites: Some(vec![inv("abc123def4")]) }, &mut seen, "en", "2026-12-09");
+        assert_eq!(out.len(), 1, "{out:?}");
+        assert_eq!((out[0].channel.as_str(), out[0].title.as_str(), out[0].url.as_str()), (CHANNEL_INVITES, "@mailo invites you to Test playlist", "glyph://invite/abc123def4"));
+        let out = decide(Found { update: None, releases: vec![], invites: Some(vec![inv("abc123def4")]) }, &mut seen, "en", "2026-12-09");
+        assert!(out.is_empty(), "{out:?}");
+        // Unreadable: nothing forgotten.
+        decide(Found { update: None, releases: vec![], invites: None }, &mut seen, "en", "2026-12-09");
+        assert_eq!(seen.invites, vec!["abc123def4".to_string()]);
     }
 
     #[test]

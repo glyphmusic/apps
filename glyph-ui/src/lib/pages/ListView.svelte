@@ -63,7 +63,7 @@
   import { fmtDay, listMeta } from "../fmt";
   import PlaylistGuide from "./lists/PlaylistGuide.svelte";
   import Avatar from "./profile/Avatar.svelte";
-  import { addedBy, avatarOf, collab, loadInfo, openInvite, peopleOf } from "../collab.svelte";
+  import { addedBy, avatarOf, collab, loadInfo, openInvite, openPeople, peopleOf, shownAddedBy, shownKey } from "../collab.svelte";
   import { fuzzyMatchText } from "../fuzzy";
   import { listId, trackKey, type ListKey, type Track } from "../api/types";
   import {
@@ -89,12 +89,16 @@
   const mine = $derived(!!own && !member);
   $effect(() => { if (own && app.account && !own.local_only) void loadInfo(own.id); });
   const cinfo = $derived(own ? collab.info[own.id] : null);
-  const people = $derived(own && app.account && !own.local_only ? peopleOf(own, cinfo) : []);
+  const author = $derived(l?.kind === "album" && l.artist.startsWith("@") ? l.artist : null);
+  // A playlist made together, seen on someone's profile: everyone who edits it.
+  const shownPeople = $derived(author && l?.kind === "album" ? (collab.shown[shownKey(author, l.title)] ?? []) : []);
+  const people = $derived(
+    own && app.account && !own.local_only ? peopleOf(own, cinfo) : shownPeople.length > 1 ? shownPeople : [],
+  );
   const shared = $derived(!!cinfo?.members.length);
   const peopleLabel = $derived(
     people.length > 1 ? tf("collab.people", { name: people[0].handle, n: people.length - 1 }) : (people[0]?.handle ?? ""),
   );
-  const author = $derived(l?.kind === "album" && l.artist.startsWith("@") ? l.artist : null);
   const sort = $derived(l ? listSort(l) : "custom");
   const dir = $derived(l ? listSortDir(l) : "asc");
   const total = $derived(tracks.reduce((s, x) => s + (x.duration_ms ?? 0), 0));
@@ -634,7 +638,7 @@
             <div class="slot" class:intro style:animation-delay={intro ? `${Math.min(i, 8) * 30}ms` : undefined}>
               <div class="mover" class:lifted={drag?.from === entry.idx} style:transform="translateY({shift(entry.idx)}px)">
                 <SongRow tracks={visibleTracks} index={i} fromIndex={entry.idx} number={entry.idx + 1} from={l} album={l.kind !== "album" || !!author} context={title} selected={app.selectedRow === i}
-                  by={shared ? addedBy(own, cinfo, entry.track) : undefined}
+                  by={shared ? addedBy(own, cinfo, entry.track) : author && l.kind === "album" ? (shownAddedBy(author, l.title, entry.track) ?? undefined) : undefined}
                   draggable={!!reorder && !pickMode} ondragstart={(e) => startDrag(entry.idx, e)} picking={pickMode} picked={pickMode && app.isPicked(entry.track)}
                   onpick={(e) => app.togglePickedAt(visibleTracks, i, e.shiftKey)} />
               </div>
@@ -681,7 +685,7 @@
       {/if}
       <div class="hero-main" class:narrow>
         {#if !noCover}
-          {#if mine && own}
+          {#if own}
             <button class="art edit" style:width="{coverSize}px" style:height="{coverSize}px" onclick={() => openNameDialog([], own.id)} aria-label={t("list.edit")}>
               <ListCover list={l} size={coverSize} />
               <span class="veil"><Icon name="pencil" size={26} color="rgba(255,255,255,.95)" /><span>{t("list.edit")}</span></span>
@@ -695,7 +699,7 @@
           <span class="kind" use:ink>{kind}</span>
           <div class="trow">
             <h1 class="title" style:font-size={heroTitleSize} use:ink>{title}</h1>
-            {#if author}<button class="author" onclick={() => app.openProfilePage(author.slice(1))}>{author}</button>{/if}
+            {#if author && !people.length}<button class="author" onclick={() => app.openProfilePage(author.slice(1))}>{author}</button>{/if}
           </div>
           <div class="sub">
             {#if people.length}
@@ -703,12 +707,12 @@
                 {#if mine && own}
                   <button class="plus" use:tip={t("collab.invite")} aria-label={t("collab.invite")} onclick={() => openInvite(own.id)}><Icon name="plus" size={14} /></button>
                 {/if}
-                <button class="avs" class:after={mine} use:tip={shared ? t("collab.people_tip") : undefined} aria-label={t("collab.people_tip")} onclick={() => own && openInvite(own.id)}>
+                <button class="avs" class:after={mine} use:tip={shared ? t("collab.people_tip") : undefined} aria-label={t("collab.people_tip")} onclick={(e) => openPeople(e, people)}>
                   {#each people.slice(0, 3) as p, i (p.handle)}
                     <span class="av" style:z-index={3 - i}><Avatar src={avatarOf(p)} size={26} /></span>
                   {/each}
                 </button>
-                <button class="pname trunc" onclick={() => app.openProfilePage(people[0].handle)}>{peopleLabel}</button>
+                <button class="pname trunc" onclick={(e) => openPeople(e, people)}>{peopleLabel}</button>
               </span>
               <span class="sep">·</span>
             {/if}
@@ -769,7 +773,7 @@
           {#if saveable}
             <ToggleButton name="heart" size={18} on={app.isSavedAlbum(l)} accent="var(--accent)" label={t(app.isSavedAlbum(l) ? "ctx.unsave" : "ctx.save")} onclick={() => app.toggleSaveAlbum(l)} />
           {/if}
-          {#if mine && own}
+          {#if own}
             <IconButton name="pencil" size={17} box={36} label={t("list.edit")} onclick={() => openNameDialog([], own.id)} />
           {/if}
           {#if pickable && has && l}

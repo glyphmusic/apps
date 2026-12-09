@@ -57,7 +57,5 @@
   .o.on { background: #2c2c2c; color: #fff; font-weight: 500; }
   /* With the sliding fill the picked option itself stays clear. */
   .seg.slid .o.on, .seg.slid .o.on:hover { background: transparent; }
-  @media (prefers-reduced-motion: reduce) {
-    .ind.ready { transition: none; }
-  }
+  :global(.reduce-motion) .ind.ready { transition: none; }
 </style>

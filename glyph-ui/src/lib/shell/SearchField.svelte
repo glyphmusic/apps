@@ -18,6 +18,10 @@
   import { buildQuickJump, type QuickJumpItem, type QuickJumpPage } from "./quick-jump";
   import { runCommand } from "../settings/plugin-extras.svelte";
   import { partMenu, pluginSearchItems, type PluginSearchItem } from "../settings/plugin-parts.svelte";
+  import { crumb, findOptions, pluginHint, type Found } from "../settings/search";
+  import { quickToggle } from "../settings/quick-toggles.svelte";
+  import { flashOption, setTab } from "../settings/settings.svelte";
+  import Tog from "../settings/Tog.svelte";
 
   let { width = 420 as number | null }: { width?: number | null } = $props();
   let input: HTMLInputElement;
@@ -100,9 +104,21 @@
       : [],
   );
 
-  // Total navigable rows in the dropdown (quick items + "Search for …" when typing, or idle history).
-  const rowCount = $derived(typingMode ? quickItems.length + 1 : idleItems.length);
-  const open = $derived(width != null && focused && !dismissed && (typingMode ? quickItems.length > 0 : idleItems.length > 0));
+  // Settings options for the query: on / off ones switch right here, the
+  // others open Settings on their row. Plus a link to plugins for things
+  // only plugins can change.
+  type SettingRow = { kind: "opt"; f: Found } | { kind: "plugins" };
+  const settingRows = $derived.by<SettingRow[]>(() => {
+    if (width == null || !focused || !typingMode) return [];
+    const q = trimmed.toLowerCase();
+    const rows: SettingRow[] = findOptions(q, 4).map((f) => ({ kind: "opt", f }));
+    if (pluginHint(q)) rows.push({ kind: "plugins" });
+    return rows;
+  });
+
+  // Total navigable rows in the dropdown (quick items + settings + "Search for …" when typing, or idle history).
+  const rowCount = $derived(typingMode ? quickItems.length + settingRows.length + 1 : idleItems.length);
+  const open = $derived(width != null && focused && !dismissed && (typingMode ? quickItems.length + settingRows.length > 0 : idleItems.length > 0));
 
   $effect(() => {
     void trimmed;
@@ -149,6 +165,18 @@
     }
   }
 
+  /** A settings row: switch it, or open Settings on it. */
+  function pickSetting(row: SettingRow) {
+    const tog = row.kind === "opt" ? quickToggle(row.f.key) : null;
+    if (tog) { tog.set(!tog.on()); return; }
+    dismissed = true;
+    input.blur();
+    app.settingsOpen = true;
+    if (row.kind === "plugins") { setTab("plugins", 1); return; }
+    setTab(row.f.page, row.f.sub);
+    flashOption(row.f.label);
+  }
+
   function runFullSearch() {
     dismissed = true;
     app.runSearch();
@@ -168,6 +196,7 @@
       if (open && activeIdx >= 0) {
         if (typingMode) {
           if (activeIdx < quickItems.length) pickQuick(quickItems[activeIdx]);
+          else if (activeIdx < quickItems.length + settingRows.length) pickSetting(settingRows[activeIdx - quickItems.length]);
           else runFullSearch();
         } else if (activeIdx < idleItems.length) {
           pickIdle(idleItems[activeIdx]);
@@ -209,7 +238,7 @@
     <div class="dd" role="listbox" bind:this={ddEl} use:smoothSize={{ axis: "y" }} in:drop out:drop={{ duration: 130 }}>
       <div class="dd-in scroll" use:fadeEdges={{ top: 10, bottom: 10, minOverflow: 8 }}>
         {#if typingMode}
-          <div class="dh">{t("search.quick_jump")}</div>
+          {#if quickItems.length}<div class="dh">{t("search.quick_jump")}</div>{/if}
           {#each quickItems as item, i}
             <div
               class="it"
@@ -254,15 +283,48 @@
               <span class="tag">{item.kind === "list" ? (item.list.kind === "album" ? t("list.kind.album") : t("list.kind.playlist")) : item.kind === "artist" ? t("search.kind.artist") : item.kind === "song" ? t("search.kind.song") : t("search.kind.page")}</span>
             </div>
           {/each}
+          {#if settingRows.length}
+            <div class="dh" class:dh2={quickItems.length > 0}>{t("nav.settings")}</div>
+            {#each settingRows as row, j (row.kind === "opt" ? row.f.key : "plugins")}
+              {@const i = quickItems.length + j}
+              {@const tog = row.kind === "opt" ? quickToggle(row.f.key) : null}
+              <div
+                class="it"
+                style:--i={i}
+                class:hi={activeIdx === i}
+                data-dd-idx={i}
+                role="option"
+                aria-selected={activeIdx === i}
+                tabindex="-1"
+                onpointerenter={() => (activeIdx = i)}
+                onpointerdown={(e) => { e.preventDefault(); if (e.button === 0) pickSetting(row); }}
+              >
+                <span class="ph sm"><Icon name={row.kind === "plugins" ? "puzzle" : "settings"} size={16} color="rgba(255,255,255,.72)" /></span>
+                <span class="tx">
+                  {#if row.kind === "opt"}
+                    <span class="t trunc">{row.f.label}</span>
+                    <span class="s trunc">{crumb(row.f.page, row.f.sub)}</span>
+                  {:else}
+                    <span class="t trunc">{t("settings.plugin_hint")}</span>
+                  {/if}
+                </span>
+                {#if tog}
+                  <span class="tg"><Tog on={tog.on()} label={row.kind === "opt" ? row.f.label : ""} /></span>
+                {:else if row.kind === "opt"}
+                  <span class="tag">{t("nav.settings")}</span>
+                {/if}
+              </div>
+            {/each}
+          {/if}
           <div class="dsep"></div>
           <div
             class="it qrun"
-            class:hi={activeIdx === quickItems.length}
-            data-dd-idx={quickItems.length}
+            class:hi={activeIdx === quickItems.length + settingRows.length}
+            data-dd-idx={quickItems.length + settingRows.length}
             role="option"
-            aria-selected={activeIdx === quickItems.length}
+            aria-selected={activeIdx === quickItems.length + settingRows.length}
             tabindex="-1"
-            onpointerenter={() => (activeIdx = quickItems.length)}
+            onpointerenter={() => (activeIdx = quickItems.length + settingRows.length)}
             onpointerdown={(e) => { e.preventDefault(); runFullSearch(); }}
           >
             <span class="ph sm"><Icon name="search" size={15} color="var(--accent)" /></span>
@@ -341,6 +403,8 @@
   .t { font-size: var(--md); font-weight: 500; color: #fff; }
   .s { font-size: var(--xs); color: rgba(255, 255, 255, .58); }
   .tag { flex: none; padding: 2px 7px; border-radius: 5px; background: rgba(255, 255, 255, .06); font-size: calc(11px * var(--k)); color: rgba(255, 255, 255, .52); }
+  .dh2 { padding-top: 10px; }
+  .tg { flex: none; display: flex; pointer-events: none; }
   .dsep { height: 1px; margin: 4px 6px; background: rgba(255, 255, 255, .07); }
   .x { flex: none; width: 28px; height: 28px; border-radius: 6px; display: grid; place-items: center; opacity: 0; visibility: hidden; transition: opacity .12s; }
   .it:hover .x, .it.hi .x { opacity: 1; visibility: visible; }

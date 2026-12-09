@@ -586,7 +586,7 @@
   .err-ic {
     width: 38px;
     height: 38px;
-    border-radius: 50%;
+    border-radius: 9px;
     background: rgba(255, 255, 255, .07);
     display: grid;
     place-items: center;

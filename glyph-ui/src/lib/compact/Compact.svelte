@@ -528,7 +528,7 @@
   .ptr-at { position: sticky; top: 0; height: 0; z-index: 2; }
   .pull-body { transition: transform .34s var(--ease); }
   .pull-body.live, .ptr.live { transition: none; }
-  .ptr { position: absolute; top: 0; left: 50%; margin-left: -18px; width: 36px; height: 36px; border-radius: 50%; background: rgba(28, 28, 30, .96); display: grid; place-items: center; pointer-events: none; transition: transform .34s var(--ease), opacity .34s ease-out; }
+  .ptr { position: absolute; top: 0; left: 50%; margin-left: -18px; width: 36px; height: 36px; border-radius: 9px; background: rgba(28, 28, 30, .96); display: grid; place-items: center; pointer-events: none; transition: transform .34s var(--ease), opacity .34s ease-out; }
   .ptr-ic { display: grid; place-items: center; }
   .ptr.busy .ptr-ic { animation: spin .8s linear infinite; }
   /* Desktop pages inside the phone frame: the frame scrolls, not the page. */

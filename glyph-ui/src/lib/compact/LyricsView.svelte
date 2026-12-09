@@ -163,7 +163,7 @@
   .opt-btn { flex: none; border-radius: 10px; transition: background-color .14s ease-out; }
   .opt-btn.on { background: rgba(255, 255, 255, .14); }
   .bs-dim { position: fixed; inset: 0; z-index: 60; background: rgba(0, 0, 0, .55); }
-  .bs-panel { position: absolute; left: 0; right: 0; bottom: 0; border-radius: 16px 16px 0 0; background: hsl(0 0% 8%); padding-bottom: max(12px, var(--safe-bottom, env(safe-area-inset-bottom))); display: flex; flex-direction: column; overflow: hidden; }
+  .bs-panel { position: absolute; left: 0; right: 0; bottom: 0; max-width: var(--sheet-max); margin-inline: auto; border-radius: 16px 16px 0 0; background: hsl(0 0% 8%); padding-bottom: max(12px, var(--safe-bottom, env(safe-area-inset-bottom))); display: flex; flex-direction: column; overflow: hidden; }
   .bs-panel.settle { transition: transform .24s var(--ease); }
   .bs-grab { flex: none; touch-action: none; padding: 10px 0 6px; display: flex; justify-content: center; }
   .hdl { display: block; width: 36px; height: 4px; border-radius: 2px; background: rgba(255, 255, 255, .25); }

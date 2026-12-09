@@ -176,6 +176,8 @@
     z-index: 65;
     height: 82%;
     max-height: 86vh;
+    max-width: var(--sheet-max);
+    margin-inline: auto;
     border-radius: 16px 16px 0 0;
     background: #121215;
     display: flex;
@@ -286,7 +288,7 @@
     top: 5px;
     width: 18px;
     height: 18px;
-    border-radius: 50%;
+    border-radius: 5px;
     background: var(--accent);
     display: grid;
     place-items: center;

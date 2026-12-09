@@ -25,9 +25,9 @@
   .hd { flex: none; height: 60px; padding: 0 16px; display: flex; align-items: center; gap: 12px; touch-action: pan-y; }
   .pfp { flex: none; border-radius: 50%; position: relative; }
   /* A new version is out: a small round mark on the picture's top right. */
-  .up { position: absolute; top: -2px; right: -2px; width: 16px; height: 16px; border-radius: 50%; display: grid; place-items: center; background: var(--accent); box-shadow: 0 0 0 2px var(--bg, #000); }
+  .up { position: absolute; top: -2px; right: -2px; width: 16px; height: 16px; border-radius: 5px; display: grid; place-items: center; background: var(--accent); box-shadow: 0 0 0 2px var(--bg, #000); }
   /* A part of Glyph is down or the owner posted a note: a round mark on the bottom right (the drawer says what). */
-  .gs { position: absolute; bottom: -2px; right: -2px; width: 16px; height: 16px; border-radius: 50%; display: grid; place-items: center; box-shadow: 0 0 0 2px var(--bg, #000); }
+  .gs { position: absolute; bottom: -2px; right: -2px; width: 16px; height: 16px; border-radius: 5px; display: grid; place-items: center; box-shadow: 0 0 0 2px var(--bg, #000); }
   .gs.down { background: var(--danger); }
   .gs.issue { background: var(--warn); }
   .gs.info { background: var(--accent); }

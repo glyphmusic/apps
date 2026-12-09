@@ -231,7 +231,7 @@
     transform: translate(-50%, -50%);
     width: 24px;
     height: 24px;
-    border-radius: 50%;
+    border-radius: 6px;
     background: rgba(10, 10, 12, .72);
     display: grid;
     place-items: center;

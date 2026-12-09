@@ -52,15 +52,14 @@
   const close = $derived(closing ? (still ? 0 : 1 - easeOut((now - closing) / CLOSE)) : 1);
   const vis = $derived(Math.min(open, close));
   const title = $derived(t(`guide.${ch.id}.title`));
-  // Muted clips play by themselves; with reduced motion they stay on the first frame.
-  function clip(el: HTMLVideoElement, paused: boolean) {
-    const sync = (p: boolean) => {
-      el.muted = true;
-      if (p) el.pause();
-      else void el.play().catch(() => {});
-    };
-    sync(paused);
-    return { update: sync };
+  // Muted clips always play, also with reduced motion: they are the example itself.
+  // Play again whenever a new clip is ready (page change, slow load, WebView quirks).
+  function clip(el: HTMLVideoElement) {
+    const play = () => { el.muted = true; if (el.paused) void el.play().catch(() => {}); };
+    el.addEventListener("loadeddata", play);
+    el.addEventListener("canplay", play);
+    play();
+    return { destroy() { el.removeEventListener("loadeddata", play); el.removeEventListener("canplay", play); } };
   }
 
   onMount(() => {
@@ -150,7 +149,7 @@
     <div class="block" style:--dir={dir} class:still>
       <div class="stage" class:tall={touch} style:width="{clipW}px">
         <!-- svelte-ignore a11y_media_has_caption -->
-        <video src={touch ? ch.phone : ch.clip} use:clip={still} loop muted playsinline preload="auto" aria-hidden="true"></video>
+        <video src={touch ? ch.phone : ch.clip} use:clip autoplay loop muted playsinline preload="auto" aria-hidden="true"></video>
       </div>
       <div class="text">
         <div class="title">{decode(title, revealK(titleKey(page), 0.45))}</div>

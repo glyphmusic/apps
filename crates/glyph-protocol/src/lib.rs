@@ -329,6 +329,8 @@ pub mod capability {
     pub const YOUTUBE_ACCOUNT_REQUIRED: &str = "youtube_account_required";
     /// Shared YouTube video ids (`/v1/youtube/hint`).
     pub const YOUTUBE_HINTS: &str = "youtube_hints";
+    /// Shared surround versions of songs (`/v1/spatial/check`).
+    pub const SPATIAL: &str = "spatial";
     /// Pairing codes may carry a part only the two devices know (the server
     /// takes the first 8 characters) and the server relays
     /// [`crate::LoginStartRequest::pake`], so the approving device can hand
@@ -522,6 +524,50 @@ pub struct YouTubeHintResponse {
     pub accepted: bool,
     /// The song's shared id is now this video (verified by the server).
     pub confirmed: bool,
+}
+
+// ------------------------------------------------------------ /v1/spatial
+
+/// A song's real surround version (5.1 / 7.1). Only ids and channel counts
+/// travel, never audio. A client still checks the stream before playing it,
+/// so a stale or wrong id only means it falls back to stereo.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SpatialHint {
+    /// Channels of the version (more than 2 is surround).
+    pub channels: u8,
+    /// The YouTube video that carries the multichannel stream.
+    pub video_id: VideoId,
+    /// The video is another upload of the song, not the song's own video.
+    #[serde(default)]
+    pub alternative: bool,
+    /// Unix seconds of the check.
+    pub checked: u64,
+}
+
+/// One song to check for a surround version.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SpatialCheckItem {
+    pub track: Track,
+    /// The song's own YouTube video, when the client knows it. The server
+    /// checks it first, then looks for another upload.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub video: Option<VideoId>,
+}
+
+/// `POST /v1/spatial/check`: which of these songs have a real surround
+/// version. The server answers from its shared cache and checks the rest on
+/// YouTube itself (its own yt-dlp, or the companion), so the work is done
+/// once for every listener.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SpatialCheckRequest {
+    pub items: Vec<SpatialCheckItem>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SpatialCheckResponse {
+    /// One per item, in the same order (`None`: no surround version, or the
+    /// check could not finish now).
+    pub facts: Vec<Option<SpatialHint>>,
 }
 
 // -------------------------------------------------- /v1/match/alternatives & /v1/match/report
@@ -1072,6 +1118,24 @@ pub struct ProfilePlaylistSongs {
     #[serde(default)]
     pub cover: Option<String>,
     pub handle: String,
+    /// sha256 of the owner's avatar.
+    #[serde(default)]
+    pub avatar: Option<String>,
+    /// The people who edit it with the owner (made together), owner not included.
+    #[serde(default)]
+    pub members: Vec<PlaylistPerson>,
+    /// Who added which song (`{source}:{id}` -> handle); songs the owner added are left out.
+    #[serde(default)]
+    pub added_by: std::collections::BTreeMap<String, String>,
+}
+
+/// Someone who edits a playlist with its owner.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PlaylistPerson {
+    pub handle: String,
+    /// sha256 of their avatar (`/v1/profiles/{handle}/images/{avatar}`).
+    #[serde(default)]
+    pub avatar: Option<String>,
 }
 
 /// Item kinds the app syncs. Servers accept any short lowercase kind, so new
@@ -1639,7 +1703,8 @@ pub mod mcp {
                             "description": "Phone notifications. Kept on the device that answers.",
                             "properties": {
                                 "app_updates": { "type": "boolean" },
-                                "new_releases": { "type": "boolean", "description": "New songs from followed artists." }
+                                "new_releases": { "type": "boolean", "description": "New songs from followed artists." },
+                                "invites": { "type": "boolean", "description": "Invites to edit someone's playlist." }
                             }
                         },
                         "plugins": {

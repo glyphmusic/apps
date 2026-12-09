@@ -12,5 +12,10 @@
 </span>
 
 <style>
-  .dc { position: absolute; right: 0; bottom: 0; width: 15px; height: 15px; display: grid; place-items: center; background: var(--accent); pointer-events: auto; }
+  .dc {
+    position: absolute; right: 0; bottom: 0; width: 15px; height: 15px; display: grid; place-items: center;
+    background: var(--accent); pointer-events: auto;
+    /* A soft dark shadow behind the badge keeps it readable over a bright cover. */
+    box-shadow: -1px -1px 5px rgba(0, 0, 0, .55);
+  }
 </style>

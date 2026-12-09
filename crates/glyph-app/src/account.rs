@@ -2340,10 +2340,12 @@ pub async fn profile_image(core: C<'_>, handle: String, sha: String) -> Res<Opti
     Ok(acc.image_url(&b, &h, &sha).await)
 }
 
-pub async fn profile_playlist(core: C<'_>, handle: String, id: String) -> Res<Vec<Track>> {
+/// `{ tracks, avatar, members: [{ handle, avatar }], added_by: { songId: handle } }`: the songs of a shown
+/// playlist, the owner's avatar and who edits it with the owner.
+pub async fn profile_playlist(core: C<'_>, handle: String, id: String) -> Res<Value> {
     let b = need_backend(&core)?;
     let p = b.profile_playlist(handle.trim().trim_start_matches('@'), &id).await.map_err(err)?;
-    Ok(p.tracks)
+    Ok(json!({ "tracks": p.tracks, "avatar": p.avatar, "members": p.members, "added_by": p.added_by }))
 }
 
 /// A website's small icon as a data URL (the server fetches it, so the site
@@ -2446,11 +2448,22 @@ pub(crate) fn collab_push_edit(core: &Arc<Core>, id: &str, add: Vec<Track>, remo
     if add.is_empty() && remove.is_empty() {
         return;
     }
+    collab_send(core, id, glyph_core::server_client::CollabEdit { add, remove, ..Default::default() });
+}
+
+/// A rename or reorder of a joined playlist (already made locally).
+pub(crate) fn collab_push_details(core: &Arc<Core>, id: &str, name: Option<String>, order: Option<Vec<String>>) {
+    if name.is_none() && order.is_none() {
+        return;
+    }
+    collab_send(core, id, glyph_core::server_client::CollabEdit { name, order, ..Default::default() });
+}
+
+fn collab_send(core: &Arc<Core>, id: &str, edit: glyph_core::server_client::CollabEdit) {
     let Ok((owner, pid, true)) = collab_target(core, id) else { return };
     let Some(b) = core.backend() else { return };
     let core = core.clone();
     crate::rt::spawn(async move {
-        let edit = glyph_core::server_client::CollabEdit { add, remove };
         match b.collab_edit(&owner, &pid, edit).await {
             Ok(p) => collab_apply_one(&core, &p),
             Err(e) => {

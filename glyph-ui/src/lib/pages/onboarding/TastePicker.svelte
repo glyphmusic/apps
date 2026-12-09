@@ -479,7 +479,7 @@
     bottom: -2px;
     width: 17px;
     height: 17px;
-    border-radius: 50%;
+    border-radius: 5px;
     background: var(--accent);
     display: grid;
     place-items: center;

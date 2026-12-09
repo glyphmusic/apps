@@ -212,11 +212,9 @@
   function playAll() {
     playListTracks(visibleTracks, section.title, here);
   }
-  async function saveAsPlaylist() {
-    if (!tracks.length) return;
-    await app.createPlaylist(section.title, tracks);
-    app.toast(t("taste.mix.saved_playlist"), "ok");
-  }
+  // Saving again removes the copy, but only while it is unchanged.
+  const savedCopy = $derived(!!app.savedMixPlaylist(section.title, tracks));
+  const saveAsPlaylist = () => app.toggleMixPlaylist(section.title, tracks);
 
   // Sticky compact bar + column header on scroll
   let actsEl: HTMLDivElement | undefined = $state();
@@ -395,7 +393,7 @@
           </span>
         {/if}
         {#if section.canSavePlaylist && has}
-          <Button icon="plus" onclick={saveAsPlaylist}>{t("taste.mix.save_playlist")}</Button>
+          <Button icon={savedCopy ? "check" : "plus"} onclick={saveAsPlaylist}>{t(savedCopy ? "taste.mix.remove_playlist" : "taste.mix.save_playlist")}</Button>
         {/if}
       </div>
 

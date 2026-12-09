@@ -687,7 +687,7 @@ export interface Config {
   plugins: { auto_update: boolean; skip_install_warning: boolean; sort: string; disabled: string[]; held?: string[]; order?: string[]; local_only?: string[]; own?: string[] };
   desktop: { autostart: boolean; start_in_tray: boolean; close_to_tray?: boolean; clipboard_links?: boolean };
   /** Phone notifications (Android, notify.rs); missing in older configs. */
-  notifications?: { app_updates: boolean; new_releases: boolean };
+  notifications?: { app_updates: boolean; new_releases: boolean; invites?: boolean };
   /** Settings groups this device keeps for itself instead of syncing (Settings > Account > Devices). */
   sync?: { local: string[] };
   ui: { wheel_seek_s: number; wheel_volume_pct: number; np_download: boolean; np_lyrics: boolean; np_lyric_line?: boolean; np_cover_color?: boolean; np_cover_bg?: boolean; list_glow?: boolean; shake_feedback?: boolean; keys: Record<string, string>; reveal_downloads: boolean; text_scale: number; recommendations?: boolean; zen?: boolean; reduce_motion?: boolean; font?: "figtree" | "onest" | "inter"; icon_style?: "filled" | "outline"; ui_style_notice_seen?: boolean };

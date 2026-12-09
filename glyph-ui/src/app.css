@@ -12,6 +12,8 @@
 @font-face { font-family: "JetBrains Mono"; font-weight: 700; src: url("$assets/fonts/JetBrainsMono-Bold.ttf") format("truetype"); font-display: block; }
 
 :root {
+  /* Bottom sheets never grow wider than this (phone turned sideways, tablets). */
+  --sheet-max: 520px;
   /* theme.rs: set from the colour theme at run time (state.ts applyTheme) */
   --bg: #030303;
   --accent: #ff5fd2;
@@ -214,8 +216,9 @@ img.img-in { animation: img-in .46s cubic-bezier(.22, 1, .36, 1) both; }
 img.img-in-flat { animation: fade-in .3s ease-out both; }
 @keyframes spin { to { transform: rotate(360deg); } }
 
+/* Before the app has picked (first paint): the device setting, unless "Normal" was picked. */
 @media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after { animation-duration: 1ms !important; animation-iteration-count: 1 !important; transition-duration: 1ms !important; }
+  :root:not(.full-motion) *, :root:not(.full-motion) *::before, :root:not(.full-motion) *::after { animation-duration: 1ms !important; animation-iteration-count: 1 !important; transition-duration: 1ms !important; }
 }
 .reduce-motion *, .reduce-motion *::before, .reduce-motion *::after { animation-duration: 1ms !important; animation-iteration-count: 1 !important; transition-duration: 1ms !important; }
 

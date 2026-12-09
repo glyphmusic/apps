@@ -472,7 +472,7 @@
   .panel { width: 560px; max-width: calc(100vw - 32px); max-height: min(680px, calc(100vh - var(--titlebar-h) - 48px)); padding: 20px; border-radius: 12px; background: #161616; display: flex; flex-direction: column; gap: 12px; font-family: var(--font); }
 
   .bs-dim { position: fixed; inset: 0; z-index: 90; background: rgba(0, 0, 0, .55); }
-  .bs-panel { position: absolute; left: 0; right: 0; bottom: 0; max-height: min(88vh, calc(100vh - var(--safe-top, env(safe-area-inset-top)) - 16px)); border-radius: 16px 16px 0 0; background: #141414; padding-bottom: max(12px, var(--safe-bottom, env(safe-area-inset-bottom)), var(--ime-bottom, 0px)); display: flex; flex-direction: column; overflow: hidden; }
+  .bs-panel { position: absolute; left: 0; right: 0; bottom: 0; max-height: min(88vh, calc(100vh - var(--safe-top, env(safe-area-inset-top)) - 16px)); max-width: var(--sheet-max); margin-inline: auto; border-radius: 16px 16px 0 0; background: #141414; padding-bottom: max(12px, var(--safe-bottom, env(safe-area-inset-bottom)), var(--ime-bottom, 0px)); display: flex; flex-direction: column; overflow: hidden; }
   .bs-panel.settle { transition: transform .24s var(--ease); }
   .bs-grab { flex: none; touch-action: none; padding: 10px 0 4px; }
   .hdl { display: block; width: 36px; height: 4px; margin: 0 auto; border-radius: 2px; background: rgba(255, 255, 255, .25); }
@@ -535,7 +535,7 @@
   .tag.topic { color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, transparent); }
   .tag.cur { color: rgba(255, 255, 255, .65); background: rgba(255, 255, 255, .09); }
 
-  .mark { flex: none; width: 18px; height: 18px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, .3); display: grid; place-items: center; color: #0d0d0d; transition: background-color .14s ease-out, box-shadow .14s ease-out; }
+  .mark { flex: none; width: 18px; height: 18px; border-radius: 5px; box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, .3); display: grid; place-items: center; color: #0d0d0d; transition: background-color .14s ease-out, box-shadow .14s ease-out; }
   .mark.on { background: var(--accent); box-shadow: none; animation: mark-pop .22s var(--ease); }
   @keyframes mark-pop { 0% { transform: scale(.72); } 60% { transform: scale(1.14); } 100% { transform: scale(1); } }
 

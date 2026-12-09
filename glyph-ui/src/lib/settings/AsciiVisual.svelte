@@ -9,11 +9,12 @@
   import PluginSection from "./PluginSection.svelte";
   import { hiddenLabels, pl } from "./plugins-state.svelte";
   import { sui } from "./settings.svelte";
+  import { fx } from "../ui.svelte";
   import type { PluginHost } from "./host";
 
   const v = $derived(app.config.visuals);
   const toggleCovers = (on: boolean) => app.setConfig((c) => { c.visuals.ascii_covers = on; });
-  const toggleFx = (on: boolean) => app.setConfig((c) => { c.visuals.ascii_effects = on; });
+  const toggleFx = (on: boolean) => app.setAsciiFx(on);
 
   const host = getContext<PluginHost | undefined>("plugin-host");
   const coverLabel = $derived(t("settings.visuals.ascii_covers"));
@@ -99,24 +100,24 @@
 
     {#if !hideFx}
       <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-      <div class="acard" class:on={v.ascii_effects} class:lit={litFx} bind:this={fxEl} onclick={() => toggleFx(!v.ascii_effects)}>
+      <div class="acard" class:on={fx.ascii} class:lit={litFx} bind:this={fxEl} onclick={() => toggleFx(!fx.ascii)}>
         <div class="chead">
           <div class="clab">
             <span>{fxLabel}</span>
             <InfoTip text={t("sp.appearance.ascii_fx.desc")} />
           </div>
           <span onclick={(e) => e.stopPropagation()}>
-            <Tog on={v.ascii_effects} onchange={toggleFx} label={fxLabel} />
+            <Tog on={fx.ascii} onchange={toggleFx} label={fxLabel} />
           </span>
         </div>
         <InfoTip text={t("sp.appearance.ascii_fx.desc")} under />
         <div class="preview sk-row" aria-hidden="true">
-          <Skeleton w={44} h={44} radius={6} id="ascii-prev-c" ascii={v.ascii_effects} />
+          <Skeleton w={44} h={44} radius={6} id="ascii-prev-c" ascii={fx.ascii} />
           <div class="sk-bars">
-            <div style:width="68%"><Skeleton w="100%" h={12} radius={4} id="ascii-prev-t" ascii={v.ascii_effects} /></div>
-            <div style:width="44%"><Skeleton w="100%" h={10} radius={4} id="ascii-prev-a" ascii={v.ascii_effects} /></div>
+            <div style:width="68%"><Skeleton w="100%" h={12} radius={4} id="ascii-prev-t" ascii={fx.ascii} /></div>
+            <div style:width="44%"><Skeleton w="100%" h={10} radius={4} id="ascii-prev-a" ascii={fx.ascii} /></div>
           </div>
-          <Skeleton w={28} h={10} radius={4} id="ascii-prev-d" ascii={v.ascii_effects} />
+          <Skeleton w={28} h={10} radius={4} id="ascii-prev-d" ascii={fx.ascii} />
         </div>
       </div>
     {/if}

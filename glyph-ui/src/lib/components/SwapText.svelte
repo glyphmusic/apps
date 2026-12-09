@@ -16,7 +16,7 @@
   });
 
   const still = () =>
-    !!document.querySelector(".reduce-motion") || matchMedia("(prefers-reduced-motion: reduce)").matches;
+    !!document.querySelector(".reduce-motion");
 
   function enter(node: HTMLElement) {
     if (!box || !from || still()) return { duration: 0 };

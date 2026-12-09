@@ -10,7 +10,7 @@
 // coarser and draws less often. The graphics card is checked before it is
 // used (`gpuProbe`) and watched while it draws; when it fails, the CPU takes
 // over and `Glow.onGpuFail` tells the app to stay on the CPU.
-import { AsciiGl } from "./glow-gl";
+import { AsciiGl, glyphCoverage } from "./glow-gl";
 import { FieldGpu, type GpuFrame, type GpuProbe } from "./glow-gpu";
 
 export type Rgb = [number, number, number];
@@ -27,8 +27,15 @@ export const ASCII_FONT = [
   [15, 16, 16, 14, 1, 1, 30], [14, 17, 17, 14, 17, 17, 14], [10, 10, 31, 10, 31, 10, 10], [14, 17, 23, 21, 23, 16, 15],
 ];
 const FONT = ASCII_FONT;
+const COV = glyphCoverage(FONT);
 const RAMP_LEN = 12, PITCH = 8, CW = 10, CH = 16, TITLEBAR_H = 44;
 const PRESET_FADE = 1.5, PALETTE_FADE = 1.5;
+/** Background blur (px) from which the 5 x 7 px characters start to melt, and
+ *  where nobody can see them any more: they fade out in between. */
+const CHARS_BLUR_FROM = 4, CHARS_BLUR_TO = 8;
+/** Background blur (px) from which the field is sampled every 16 px:
+ *  the blur hides the finer grid, and there is 4x less to compute. */
+const COARSE_BLUR = 12, COARSE_PITCH = 16;
 
 export const hex = (h: number): Rgb => [(h >> 16 & 255) / 255, (h >> 8 & 255) / 255, (h & 255) / 255];
 const luma = (c: Rgb) => 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
@@ -198,7 +205,7 @@ function testFrames(W: number, H: number): { cf: CellFrame; gf: GpuFrame } {
     gf: {
       W, H, iw, ih, pitch: PITCH, aspect, preset: 0, prevPreset: 0, presetT: 1,
       cool, warm, prevCool: cool, prevWarm: warm, dx: 0, dy: 0, size: 1, gain: m.gain, t: m.t, sh, level,
-      density, threshold, dotLevel: 0.3, blend: 0, ascii: true, dots: true,
+      density, threshold, dotLevel: 0.3, blend: 0, ascii: true, dots: true, charsK: 1, fill: 0,
     },
   };
 }
@@ -443,6 +450,10 @@ export interface GlowOptions {
   base?: number;
   /** Performance mode: coarser field, lower frame rate, characters redrawn less often. */
   perf?: boolean;
+  /** The CSS blur over the background (Settings > Appearance > Blur, px).
+   *  Characters nobody can read any more are not drawn: their average light
+   *  goes into the glow, and the field gets coarser. */
+  blurPx?: number;
 }
 
 /**
@@ -535,6 +546,8 @@ export class Glow {
    *  (`lumAt`, about twice a second), not for every cell of every frame. */
   private lumSolid = -1;
   private fLevel = 0; private fDensity = 0; private fThreshold = 0;
+  /** How visible the characters are (0..1, -1 before the first frame): eases to `charsTarget`. */
+  private charsK = -1;
   private t = 0; private motionK = 1; private playingK = 0; private last = performance.now(); private frame = 0;
   private bands: [number, number, number] = [0, 0, 0];
   private pulse = 0;
@@ -717,7 +730,7 @@ export class Glow {
   private resize() {
     if (!this.gctx) return;
     this.W = Math.max(1, innerWidth); this.H = Math.max(1, innerHeight);
-    this.pitch = this.opts.perf ? 12 : PITCH;
+    this.pitch = this.wantPitch();
     this.iw = Math.max(2, Math.ceil(this.W / this.pitch)); this.ih = Math.max(2, Math.ceil(this.H / this.pitch));
     if (this.gpuOn) {
       // The GPU draws light and characters into the top canvas; the small
@@ -834,12 +847,27 @@ export class Glow {
 
   isPaused() { return this.paused || this.resizing || this.uiPaused; }
 
-  /** Call after changing `opts`: performance mode changes the field's grid. */
+  /** Field grid: performance mode and a strong blur make it coarser. */
+  private wantPitch() {
+    const base = this.opts.perf ? 12 : PITCH;
+    return (this.opts.blurPx ?? 0) >= COARSE_BLUR ? Math.max(base, COARSE_PITCH) : base;
+  }
+
+  /** Characters fully shown (1) up to a light blur, gone (0) under a strong one. */
+  private charsTarget() {
+    return 1 - smooth(CHARS_BLUR_FROM, CHARS_BLUR_TO, this.opts.blurPx ?? 0);
+  }
+
+  /** Call after changing `opts`: performance mode and the blur change the field's grid. */
   refreshLayout() {
-    const want = this.opts.perf ? 12 : PITCH;
-    if (want === this.pitch || !this.gctx) return;
-    this.resize();
-    if (!document.hidden && !this.resizing) this.draw();
+    if (!this.gctx || document.hidden || this.resizing) return;
+    if (this.wantPitch() !== this.pitch) {
+      this.resize();
+      this.draw();
+    } else if (this.isPaused() && Math.abs(this.charsTarget() - this.charsK) > 0.001) {
+      // Paused (e.g. under Settings): show the new blur's frame right away.
+      this.draw();
+    }
   }
 
   destroy() {
@@ -944,6 +972,16 @@ export class Glow {
     const threshold = 0.42 - 0.06 * highs;
     const dotLevel = 0.18 + 0.14 * o.intensity + 0.28 * bass + 0.1 * pulse;
     const sh = 0.1 + 0.08 * m.energy;
+    // Characters fade with the blur; a paused background (or the first
+    // frame) jumps straight to it.
+    const charsTo = this.charsTarget();
+    if (this.charsK < 0 || this.isPaused()) this.charsK = charsTo;
+    else {
+      this.charsK += (charsTo - this.charsK) * (1 - Math.exp(-dt * 5));
+      if (Math.abs(charsTo - this.charsK) < 0.01) this.charsK = charsTo;
+    }
+    const charsK = o.reduce ? 0 : this.charsK;
+    const fill = o.reduce ? 0 : 1 - this.charsK;
 
     // GPU: hand the numbers over; the graphics card does every cell.
     if (this.gpuOn) {
@@ -964,7 +1002,7 @@ export class Glow {
           cool, warm, prevCool: pr[0], prevWarm: pr[1],
           dx: m.dx, dy: m.dy, size: m.size, gain: m.gain, t, sh, level,
           density, threshold, dotLevel, blend,
-          ascii: !o.reduce, dots: !o.reduce && o.titlebarDots !== false,
+          ascii: !o.reduce, dots: !o.reduce && o.titlebarDots !== false, charsK, fill,
         });
         if (!this.gpuChecked && ++this.gpuFrames >= 2) {
           this.gpuChecked = true;
@@ -1006,7 +1044,15 @@ export class Glow {
         const n = noise(x * 1.7, y * 1.7, t * 0.045) * sh;
         b = Math.max(0, (b + n * Math.min(b, 1) * 1.4) * m.gain);
         const k = smooth(0.02, 1.1, b) * level * 0.5, i = py * iw + px, oo = i * 4, ci = i * 3;
-        data[oo] = c0 * k * 255; data[oo + 1] = c1 * k * 255; data[oo + 2] = c2 * k * 255; data[oo + 3] = 255;
+        let g0 = c0 * k, g1 = c1 * k, g2 = c2 * k;
+        // Hidden characters (strong blur): their average light goes into the glow (as glow-gpu.ts).
+        const dv = b * density;
+        if (fill > 0 && dv >= threshold) {
+          const idx = Math.min(RAMP_LEN - 1, Math.max(1, Math.round(Math.min(dv, 1) * (RAMP_LEN - 1))));
+          const w = COV[idx] * (0.16 + 0.16 * Math.min(dv, 1)) * level * fill;
+          g0 += (c0 + (1 - c0) * 0.3 - g0) * w; g1 += (c1 + (1 - c1) * 0.3 - g1) * w; g2 += (c2 + (1 - c2) * 0.3 - g2) * w;
+        }
+        data[oo] = g0 * 255; data[oo + 1] = g1 * 255; data[oo + 2] = g2 * 255; data[oo + 3] = 255;
         bright[i] = b; cols[ci] = c0; cols[ci + 1] = c1; cols[ci + 2] = c2;
       }
     }
@@ -1015,11 +1061,11 @@ export class Glow {
     // GPU path: the shader draws characters and dots from the field.
     if (this.agl && !this.agl.lost) {
       const every = o.perf ? 3 : 2;
-      if (o.reduce) {
+      if (charsK <= 0) {
         if (this.asciiFresh) { this.agl.clear(); this.asciiFresh = false; }
       } else if (!this.asciiFresh || this.frame++ % every === 0) {
         if (this.asciiEl.width !== W || this.asciiEl.height !== H) { this.asciiEl.width = W; this.asciiEl.height = H; }
-        this.agl.draw({ W, H, iw, ih, pitch: this.pitch, cols, bright, density, threshold, level, dotLevel, blend, dots: o.titlebarDots !== false });
+        this.agl.draw({ W, H, iw, ih, pitch: this.pitch, cols, bright, density, threshold, level: level * charsK, dotLevel: dotLevel * charsK, blend, dots: o.titlebarDots !== false });
         this.asciiFresh = true;
       }
       this.onFrame?.();
@@ -1028,7 +1074,10 @@ export class Glow {
     if (this.agl) { this.onFrame?.(); return; }
 
     // ASCII layer and titlebar dots at half cadence (6-12 fps) without per-pixel tuple allocations.
-    if ((!this.aimg || this.frame++ % 2 === 0) && !o.reduce && this.actx) {
+    if (charsK <= 0) {
+      // Nothing to see: no characters drawn and no full-window buffer kept.
+      if (this.aimg || this.asciiEl.width) this.releaseAsciiBuffer();
+    } else if ((!this.aimg || this.frame++ % 2 === 0) && this.actx) {
       if (!this.aimg || this.aimg.width !== W || this.aimg.height !== H) {
         this.asciiEl.width = W; this.asciiEl.height = H;
         this.aimg = this.actx.createImageData(W, H);
@@ -1055,7 +1104,7 @@ export class Glow {
           const r255 = (cols[ci] + (1 - cols[ci]) * 0.3) * 255;
           const g255 = (cols[ci + 1] + (1 - cols[ci + 1]) * 0.3) * 255;
           const b255 = (cols[ci + 2] + (1 - cols[ci + 2]) * 0.3) * 255;
-          const al255 = (0.16 + 0.16 * Math.min(dv, 1)) * level * 255;
+          const al255 = (0.16 + 0.16 * Math.min(dv, 1)) * level * charsK * 255;
           const ox = lx + 2, oy = ly + 4, glyph = FONT[idx];
           for (let ry = 0; ry < 7; ry++) { const bits = glyph[ry]; if (bits) for (let rx = 0; rx < 5; rx++) if (bits & (16 >> rx)) put(ox + rx, oy + ry, r255, g255, b255, al255); }
         }
@@ -1071,14 +1120,12 @@ export class Glow {
           const tg = (fl1 + (cols[ci + 1] - fl1) * mt) * 255;
           const tb = (fl2 + (cols[ci + 2] - fl2) * mt) * 255;
           for (let k = 0; k < dotsY; k++) {
-            const al = Math.min(1, dotLevel * (1 - (k / dotsY) * 0.35)) * 255, y = k * 4 + 1;
+            const al = Math.min(1, dotLevel * (1 - (k / dotsY) * 0.35)) * charsK * 255, y = k * 4 + 1;
             put(lx, y, tr, tg, tb, al); put(lx + 1, y, tr, tg, tb, al); put(lx, y + 1, tr, tg, tb, al); put(lx + 1, y + 1, tr, tg, tb, al);
           }
         }
       }
       this.actx.putImageData(this.aimg, 0, 0);
-    } else if (o.reduce && this.frame === 1 && this.actx) {
-      this.actx.clearRect(0, 0, W, H);
     }
     this.onFrame?.();
   }

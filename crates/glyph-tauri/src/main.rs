@@ -49,6 +49,23 @@ fn restart_script(core: &Core) -> Option<String> {
     Some(format!("window.__GLYPH_RESTARTING__ = {text};"))
 }
 
+/// After a self-restart the old process's WebView2 may still be shutting
+/// down and hold its data folder; a new webview in that folder then fails to
+/// start. Waits (at most 10 s) until its `lockfile` is free.
+#[cfg(windows)]
+fn wait_for_old_webview(dir: &std::path::Path) {
+    use std::os::windows::fs::OpenOptionsExt;
+    let lock = dir.join("lockfile");
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while lock.exists() && std::time::Instant::now() < deadline {
+        // No sharing: opens only once no browser process holds it.
+        if std::fs::OpenOptions::new().read(true).share_mode(0).open(&lock).is_ok() {
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+}
+
 fn main() {
     tracing_subscriber::fmt()
         .with_env_filter(tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()))
@@ -86,6 +103,12 @@ fn main() {
                 }
             }
             let core = Core::new(Arc::new(host::TauriHost::new(app.handle().clone())));
+            #[cfg(windows)]
+            if std::env::var_os(RESTART_ENV).is_some() {
+                if let Ok(dir) = app.path().app_local_data_dir() {
+                    wait_for_old_webview(&dir.join("EBWebView"));
+                }
+            }
             let win_cfg = app.config().app.windows[0].clone();
             let mut wb = tauri::WebviewWindowBuilder::from_config(app.handle(), &win_cfg)?;
             if let Some(js) = restart_script(&core) {

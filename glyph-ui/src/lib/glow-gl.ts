@@ -72,6 +72,17 @@ export function fontBytes(font: number[][]): Uint8Array {
   return out;
 }
 
+/** Share of lit pixels in a 10 x 16 cell for each of the 12 ramp glyphs. */
+export function glyphCoverage(font: number[][]): Float32Array {
+  const out = new Float32Array(12);
+  font.forEach((g, gi) => {
+    let n = 0;
+    for (const bits of g) for (let rx = 0; rx < 5; rx++) if (bits & (16 >> rx)) n++;
+    out[gi] = n / 160;
+  });
+  return out;
+}
+
 export interface AsciiFrame {
   W: number; H: number; iw: number; ih: number; pitch: number;
   /** RGB per field cell, 0..1. */

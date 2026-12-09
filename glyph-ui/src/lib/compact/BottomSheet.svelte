@@ -455,7 +455,7 @@
 
 <style>
   .dim { position: fixed; inset: 0; z-index: 55; background: rgba(0, 0, 0, .55); }
-  .panel { position: absolute; left: 0; right: 0; bottom: 0; height: min(86vh, calc(100vh - var(--safe-top, env(safe-area-inset-top)) - 12px)); height: min(86dvh, calc(100dvh - var(--safe-top, env(safe-area-inset-top)) - 12px)); border-radius: 16px 16px 0 0; background: hsl(0 0% 8%); padding-bottom: max(var(--safe-bottom, env(safe-area-inset-bottom)), var(--ime-bottom, 0px)); display: flex; flex-direction: column; overflow: hidden; }
+  .panel { position: absolute; left: 0; right: 0; bottom: 0; height: min(86vh, calc(100vh - var(--safe-top, env(safe-area-inset-top)) - 12px)); height: min(86dvh, calc(100dvh - var(--safe-top, env(safe-area-inset-top)) - 12px)); max-width: var(--sheet-max); margin-inline: auto; border-radius: 16px 16px 0 0; background: hsl(0 0% 8%); padding-bottom: max(var(--safe-bottom, env(safe-area-inset-bottom)), var(--ime-bottom, 0px)); display: flex; flex-direction: column; overflow: hidden; }
   .panel.settle { transition: transform .24s var(--ease); }
   .panel.dragging { will-change: transform; }
   .grab { flex: none; touch-action: none; }

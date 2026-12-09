@@ -45,7 +45,7 @@ const PLAYBACK_TABS = ["sp.sub.general", "sp.sub.content", "settings.sources", "
 const advOpt = (p: SettingsPage, s: number, key: string) =>
   pageAdvanced(p) || ADVANCED_ROWS.has(key) || ADVANCED_SUBTABS.has((p === "playback" ? PLAYBACK_TABS[s] : subtabs(p)[s]) ?? "");
 
-export type Found = { page: SettingsPage; sub: number; label: string };
+export type Found = { page: SettingsPage; sub: number; label: string; key: string };
 
 const hit = (q: string, text: string) => !q || text.toLowerCase().includes(q);
 
@@ -66,13 +66,26 @@ export function findOptions(q: string, limit = 14): Found[] {
     .filter(([, , key]) => key !== "sp.other_apps" || app.platform === "android")
     .filter(([, , key, words]) => hit(q, t(key)) || words.includes(q))
     .slice(0, limit)
-    .map(([p, s, key]) => ({ page: p, sub: onWeb() ? (p === "playback" ? s - 1 : p === "integrations" ? 0 : s) : s, label: t(key) }));
+    .map(([p, s, key]) => ({ page: p, sub: onWeb() ? (p === "playback" ? s - 1 : p === "integrations" ? 0 : s) : s, label: t(key), key }));
 }
 
 /** Options the search would find with Advanced on but hides now. */
 export function hiddenHits(q: string): number {
   if (!q || adv.on) return 0;
   return OPTIONS.filter(([p, s, key, words]) => advOpt(p, s, key) && (hit(q, t(key)) || words.includes(q))).length;
+}
+
+// Things Glyph has no setting for, but plugins / themes can change.
+const PLUGIN_WORDS = [
+  "app icon", "appicon", "app-icon", "logo", "sidebar", "side bar", "seitenleiste",
+  "layout", "css", "wallpaper", "widget", "widgets", "button", "buttons", "knopf", "knöpfe",
+  "menu", "menü", "titlebar", "titelleiste", "mods", "custom", "skin",
+];
+
+/** True when `q` asks for something only plugins can change. */
+export function pluginHint(q: string): boolean {
+  if (q.length < 3 || !pageShown("plugins")) return false;
+  return PLUGIN_WORDS.some((w) => w.startsWith(q) || q.includes(w));
 }
 
 /** "Page › Sub-tab" for a found option. */

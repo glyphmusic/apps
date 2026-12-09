@@ -285,7 +285,7 @@
   .art { position: relative; flex: none; display: block; border-radius: 50%; transition: transform .14s var(--ease); }
   .art:hover { transform: scale(1.02); }
   .art:active { transform: scale(.98); }
-  .art-badge { position: absolute; right: 4px; bottom: 4px; width: 34px; height: 34px; border-radius: 50%; background: var(--accent); border: 3px solid var(--bg); display: grid; place-items: center; }
+  .art-badge { position: absolute; right: 4px; bottom: 4px; width: 34px; height: 34px; border-radius: 9px; background: var(--accent); border: 3px solid var(--bg); display: grid; place-items: center; }
   .hero-main.narrow .art-badge { width: 30px; height: 30px; right: 2px; bottom: 2px; }
   .info { flex: 1; display: flex; flex-direction: column; gap: 6px; min-width: 0; padding-bottom: 2px; }
   .kind { display: inline-flex; align-items: center; gap: 6px; font-size: var(--sm); font-weight: 500; line-height: 18px; color: var(--dim); }

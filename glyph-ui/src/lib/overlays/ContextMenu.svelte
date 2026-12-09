@@ -29,6 +29,7 @@
   import ListCover from "../components/ListCover.svelte";
   import FolderCover from "../components/FolderCover.svelte";
   import ArtistAvatar from "../components/ArtistAvatar.svelte";
+  import Avatar from "../pages/profile/Avatar.svelte";
   import Icon from "../components/Icon.svelte";
   import MenuItem from "./menu/MenuItem.svelte";
   import Sep from "./menu/Sep.svelte";
@@ -44,11 +45,11 @@
   import type { PluginMenuEntry } from "../settings/types";
   import { hiddenPartsOf, hidePart, openPluginDetail, showPart, showPartLabel } from "../settings/plugin-parts.svelte";
   import { onWeb } from "../web";
-  import { openInvite } from "../collab.svelte";
+  import { avatarOf, openInvite } from "../collab.svelte";
   import { t, tf } from "../i18n.svelte";
   import { fadeEdges, outside, eatTap } from "../ui.svelte";
   import { drag, phone, sheetIn, sheetOut, shouldClose } from "../compact/cstate.svelte";
-  import { sameList, splitArtists, trackKey, type ListKey, type Track } from "../api/types";
+  import { sameList, splitArtists, trackKey, type ListKey, type Person, type Track } from "../api/types";
   import {
     artistPage, artistRadio, contextOf, copyArtistLink, deletePlaylist, hideSidebar, isDownloading, isHiddenArtist, lib, listRadio,
     openNameDialog, playNextAll, playShuffled, queueAll, recommendFeedback, removeDownloads, removeShown, restoreVersion,
@@ -57,7 +58,7 @@
   } from "../pages/lists/actions";
 
   const MENU_W = 244, SUB_W = 228, SUB_GAP = 5;
-  type Sub = "playlist" | "recommend" | "more" | "storage" | "versions" | "artists" | "folder" | "sort" | "sleep" | "devices" | null;
+  type Sub = "playlist" | "recommend" | "more" | "storage" | "versions" | "artists" | "people" | "folder" | "sort" | "sleep" | "devices" | null;
   type MoreSub = "artists" | "storage" | "versions" | "devices" | null;
 
   let m = $state(app.ctx!);
@@ -156,7 +157,7 @@
   $effect.pre(() => {
     const ctx = app.ctx;
     if (!ctx) return;
-    const preset = ctx.tracks?.length ? "playlist" : ctx.artists?.length ? "artists" : null;
+    const preset = ctx.tracks?.length ? "playlist" : ctx.artists?.length ? "artists" : ctx.people?.length ? "people" : null;
     directArtists = !!preset;
     sub = preset;
     moreSub = null;
@@ -212,6 +213,11 @@
     : list && (list.kind === "album" || list.kind === "artist_liked") ? splitArtists(list.artist)
     : [],
   );
+  function openPerson(handle: string) {
+    close();
+    if (compact) phone.npOpen = false;
+    app.openProfilePage(handle);
+  }
   function openArtist(name: string) {
     close();
     if (compact) phone.npOpen = false;
@@ -335,6 +341,15 @@
     <button class="art-row" onclick={() => openArtist(a)}>
       <ArtistAvatar name={a} size={avatarSize} />
       <span class="art-nm trunc">{a}</span>
+    </button>
+  {/each}
+{/snippet}
+
+{#snippet peopleBody(people: Person[], avatarSize: number)}
+  {#each people as p (p.handle)}
+    <button class="art-row" onclick={() => openPerson(p.handle)}>
+      <Avatar src={avatarOf(p)} size={avatarSize} />
+      <span class="art-nm trunc">@{p.handle}</span>
     </button>
   {/each}
 {/snippet}
@@ -890,6 +905,8 @@
             >
               {#if sub === "artists" && directArtists}
                 <div class="bs-title">{t("library.artists")}</div>
+              {:else if sub === "people" && m.people?.length}
+                <div class="bs-title">{t("collab.people_tip")}</div>
               {:else if sub === "playlist" && directArtists}
                 <div class="bs-title">{t("pick.playlist")} · {tf("pick.n", { n: songs.length })}</div>
               {:else if sub}
@@ -930,6 +947,7 @@
             {:else if sub === "folder" && own}{@render folderBody(own)}
             {:else if sub === "versions"}{@render versionsBody()}
             {:else if sub === "artists"}{@render artistsBody(sheetArtists, 44)}
+            {:else if sub === "people" && m.people?.length}{@render peopleBody(m.people, 44)}
             {:else if sub === "sort" && libCtx?.onSort}{@render libSortBody(libCtx)}
             {:else if sub === "sleep"}<SleepBody onpick={close} />
             {:else if sub === "devices" && tr}{@render devicesBody(tr)}
@@ -943,8 +961,14 @@
   <div class="ctx" data-part="menu" bind:this={el} bind:clientWidth={w} bind:clientHeight={h} style:left="{left}px" style:top="{top}px" use:outside={close} use:smoothSize={{ axis: "y", clip: false }}
     oncontextmenu={(e) => e.preventDefault()} role="menu" tabindex="-1"
     in:fly|global={{ y: -6, duration: 140, easing: cubicOut }} out:fly|global={{ y: -6, duration: 110, easing: cubicOut }}>
-    {#if artist || list || tr || fold || m.pluginPart || libCtx || npCtx || qCtx}{@render header()}<Sep />{/if}
-    {@render rootItems()}
+    {#if m.people?.length}
+      <div class="ah trunc">{t("collab.people_tip")}</div>
+      <Sep />
+      {@render peopleBody(m.people, 24)}
+    {:else}
+      {#if artist || list || tr || fold || m.pluginPart || libCtx || npCtx || qCtx}{@render header()}<Sep />{/if}
+      {@render rootItems()}
+    {/if}
   </div>
 {/if}
 
@@ -959,7 +983,7 @@
   .bs-list .save-lbl { padding: 6px 16px 6px; font-size: calc(12.5px * var(--k)); }
   .save-list { display: flex; flex-direction: column; }
   .save-scroll { max-height: min(60vh, 420px); overflow-y: auto; }
-  .mark { flex: none; width: 18px; height: 18px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, .35); display: grid; place-items: center; color: #0d0d0d; transition: background-color .14s ease-out, box-shadow .14s ease-out, transform .16s var(--ease); }
+  .mark { flex: none; width: 18px; height: 18px; border-radius: 5px; box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, .35); display: grid; place-items: center; color: #0d0d0d; transition: background-color .14s ease-out, box-shadow .14s ease-out, transform .16s var(--ease); }
   .mark.on { background: var(--accent); box-shadow: none; animation: mark-pop .24s var(--ease); }
   .bs-list .mark { width: 22px; height: 22px; }
   .pl-row:hover .mark:not(.on) { box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, .6); }
@@ -969,7 +993,7 @@
   .n2 { font-size: calc(12px * var(--k)); color: rgba(255, 255, 255, .45); }
 
   .bs-dim { position: fixed; inset: 0; z-index: 80; background: rgba(0, 0, 0, .55); }
-  .bs-panel { position: absolute; left: 0; right: 0; bottom: 0; max-height: min(82vh, calc(100vh - var(--safe-top, env(safe-area-inset-top)) - 16px)); border-radius: 16px 16px 0 0; border-top: 1px solid rgba(255, 255, 255, .08); background: hsl(0 0% 8%); box-shadow: 0 -12px 40px rgba(0, 0, 0, .6); padding-bottom: max(10px, var(--safe-bottom, env(safe-area-inset-bottom)), var(--ime-bottom, 0px)); display: flex; flex-direction: column; overflow: hidden; --mi-h: 42px; --mi-px: 14px; --mi-r: 10px; --mi-fs: 15.5px; --mi-gap: 13px; }
+  .bs-panel { position: absolute; left: 0; right: 0; bottom: 0; max-height: min(82vh, calc(100vh - var(--safe-top, env(safe-area-inset-top)) - 16px)); max-width: var(--sheet-max); margin-inline: auto; border-radius: 16px 16px 0 0; border-top: 1px solid rgba(255, 255, 255, .08); background: hsl(0 0% 8%); box-shadow: 0 -12px 40px rgba(0, 0, 0, .6); padding-bottom: max(10px, var(--safe-bottom, env(safe-area-inset-bottom)), var(--ime-bottom, 0px)); display: flex; flex-direction: column; overflow: hidden; --mi-h: 42px; --mi-px: 14px; --mi-r: 10px; --mi-fs: 15.5px; --mi-gap: 13px; }
   .bs-panel.settle { transition: transform .24s var(--ease); }
   .bs-panel.dragging { will-change: transform; }
   .bs-grab { flex: none; touch-action: none; }

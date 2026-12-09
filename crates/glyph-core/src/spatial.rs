@@ -117,6 +117,20 @@ fn remember(t: &Track, info: &SpatialInfo) {
     });
 }
 
+/// Keeps a version the server found, so the song is not checked here again.
+pub fn remember_hint(t: &Track, hint: &glyph_protocol::SpatialHint) -> SpatialInfo {
+    let now = paths::now_unix();
+    let info = SpatialInfo {
+        channels: hint.channels,
+        video_id: Some(hint.video_id.as_str().to_string()),
+        alternative: hint.alternative,
+        // A future date (a wrong clock) would keep it "fresh" forever.
+        checked: hint.checked.min(now),
+    };
+    remember(t, &info);
+    info
+}
+
 /// Channels of a local audio file (its first audio track), read from the
 /// container header without decoding.
 pub fn file_channels(path: &Path) -> Option<u8> {

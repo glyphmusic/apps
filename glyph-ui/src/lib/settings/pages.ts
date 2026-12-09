@@ -162,6 +162,7 @@ export function pageShown(p: SettingsPage): boolean {
 export const OPTIONS: [SettingsPage, number, string, string][] = [
   ["notifications", 0, "sp.notify.updates", "update version neue new benachrichtigung notification"],
   ["notifications", 0, "sp.notify.releases", "release releases neu new artist künstler folgen follow benachrichtigung notification"],
+  ["notifications", 0, "sp.notify.invites", "invite invites einladung einladungen playlist zusammen together benachrichtigung notification"],
   ["playback", 0, "sp.audio.quality", "streaming quality qualität bitrate"],
   ["playback", 0, "sp.playback.mode", "server client device lokal local youtube search suche taste mode modus"],
   ["server", 2, "privacy.title", "privacy datenschutz transparency transparenz encryption verschlüsselung e2e end-to-end ende-zu-ende server sees sieht"],

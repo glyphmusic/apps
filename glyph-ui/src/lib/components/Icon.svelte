@@ -34,7 +34,7 @@
 
   function reducedMotion(): boolean {
     if (typeof document === "undefined") return true;
-    return !!document.querySelector(".reduce-motion") || (typeof matchMedia !== "undefined" && matchMedia("(prefers-reduced-motion: reduce)").matches);
+    return !!document.querySelector(".reduce-motion");
   }
 
   function perfMode(): boolean {

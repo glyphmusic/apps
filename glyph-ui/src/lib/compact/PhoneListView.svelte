@@ -31,7 +31,7 @@
   import { fmtDay } from "../fmt";
   import PlaylistGuide from "../pages/lists/PlaylistGuide.svelte";
   import Avatar from "../pages/profile/Avatar.svelte";
-  import { addedBy, avatarOf, collab, loadInfo, openInvite, peopleOf } from "../collab.svelte";
+  import { addedBy, avatarOf, collab, loadInfo, openInvite, openPeople, peopleOf, shownAddedBy, shownKey } from "../collab.svelte";
   import { listId, trackKey, type Track } from "../api/types";
   import { albumSkeletonCount, downloadsView, listSort, openNameDialog, playListTracks, removeDownloads, shownTracks, sortId, toggleListShuffle } from "../pages/lists/actions";
   import { cachedAlbumKind } from "../pages/lists/albumMeta.svelte";
@@ -100,7 +100,11 @@
   const mine = $derived(!!ownPlaylist && !member);
   $effect(() => { if (ownPlaylist && app.account && !ownPlaylist.local_only) void loadInfo(ownPlaylist.id); });
   const cinfo = $derived(ownPlaylist ? collab.info[ownPlaylist.id] : null);
-  const people = $derived(ownPlaylist && app.account && !ownPlaylist.local_only ? peopleOf(ownPlaylist, cinfo) : []);
+  // A playlist made together, seen on someone's profile: everyone who edits it.
+  const shownPeople = $derived(l.kind === "album" && l.artist.startsWith("@") ? (collab.shown[shownKey(l.artist, l.title)] ?? []) : []);
+  const people = $derived(
+    ownPlaylist && app.account && !ownPlaylist.local_only ? peopleOf(ownPlaylist, cinfo) : shownPeople.length > 1 ? shownPeople : [],
+  );
   const shared = $derived(!!cinfo?.members.length);
   const peopleLabel = $derived(
     people.length > 1 ? tf("collab.people", { name: people[0].handle, n: people.length - 1 }) : (people[0]?.handle ?? ""),
@@ -164,7 +168,9 @@
   let settledKey = $state("");
   let settledRevealH = $state(0);
   const revealSettled = $derived(settledKey === lKey && settledRevealH === revealH);
-  const barOpacity = $derived(keepOpen ? 1 : !revealSettled ? 0 : revealOpacity(phone.scroll, revealH));
+  /** True while a fling that started deep in the list runs: the bar stays hidden. */
+  let deepFling = $state(false);
+  const barOpacity = $derived(keepOpen ? 1 : !revealSettled || deepFling ? 0 : revealOpacity(phone.scroll, revealH));
 
   /** Cover shrink starts only once scrolled past the resting threshold (`revealH`). */
   const effScroll = $derived(Math.max(0, phone.scroll - revealH));
@@ -352,15 +358,20 @@
       // A fast scroll up from deep in the list stops at the list's top: the
       // search bar is not flung into view. Scrolling up again from there shows it.
       if (startedDeep && revealH > 0 && !keepOpen && sc.scrollTop < revealH - 1) {
+        // Stop the fling for good. Only setting scrollTop lets the fling keep
+        // pulling the list down, which made the top stutter.
+        sc.style.overflowY = "hidden";
         sc.scrollTop = revealH;
         phone.scroll = revealH;
+        requestAnimationFrame(() => { sc.style.overflowY = ""; });
       }
       if (touching) return;
       if (!startedDeep && revealH > 0 && sc.scrollTop > revealH + 80) {
         startedDeep = true;
       }
+      if (startedDeep !== deepFling) deepFling = startedDeep;
       clearTimeout(deepResetTimer);
-      deepResetTimer = window.setTimeout(() => { startedDeep = false; }, 240);
+      deepResetTimer = window.setTimeout(() => { startedDeep = false; deepFling = false; }, 240);
       clearTimeout(settleTimer);
       settleTimer = window.setTimeout(snap, 140);
     };
@@ -532,7 +543,7 @@
         </button>
       {:else}
         {#snippet cover()}<span class="cv" class:sd={scrollFx} style:--art={art} style:--rev={revealH} style:transform={scrollFx ? undefined : coverFx.transform} style:opacity={scrollFx ? undefined : coverFx.opacity}><ListCover list={l} size={art} /></span>{/snippet}
-        {#if l.kind === "playlist" && !member}
+        {#if l.kind === "playlist"}
           <button class="art edit" onclick={() => openNameDialog([], l.id)} aria-label={t("list.edit")}>{@render cover()}</button>
         {:else}
           <div class="art">{@render cover()}</div>
@@ -562,7 +573,7 @@
           {/if}
         {/if}
       {/if}
-      {#if l.kind === "playlist" && !member}<IconAction name="pencil" label={t("list.edit")} onclick={() => openNameDialog([], l.id)} />{/if}
+      {#if l.kind === "playlist"}<IconAction name="pencil" label={t("list.edit")} onclick={() => openNameDialog([], l.id)} />{/if}
       {#if pickable && tracks.length}<IconAction name="list-checks" label={t("pick.select")} onclick={() => app.startPicking(l)} />{/if}
     {/snippet}
     {#snippet playActs()}
@@ -601,12 +612,12 @@
         {#if mine && ownPlaylist}
           <button class="plus" aria-label={t("collab.invite")} onclick={() => openInvite(ownPlaylist.id)}><Icon name="plus" size={16} /></button>
         {/if}
-        <button class="avs" class:after={mine} aria-label={t("collab.people_tip")} onclick={() => ownPlaylist && openInvite(ownPlaylist.id)}>
+        <button class="avs" class:after={mine} aria-label={t("collab.people_tip")} onclick={(e) => openPeople(e, people)}>
           {#each people.slice(0, 3) as p, i (p.handle)}
             <span class="av" style:z-index={3 - i}><Avatar src={avatarOf(p)} size={32} /></span>
           {/each}
         </button>
-        <button class="pname trunc" onclick={() => app.openProfilePage(people[0].handle)}>{peopleLabel}</button>
+        <button class="pname trunc" onclick={(e) => openPeople(e, people)}>{peopleLabel}</button>
       </div>
     {/if}
     <div class="n">
@@ -668,7 +679,7 @@
       <div class="rows" bind:this={listEl}>
         <VirtualRows count={visibleTracks.length} pitch={60} overscan={12}>
           {#snippet row(i)}
-            <PhoneSongRow tracks={visibleTracks} index={i} from={l.kind === "album" ? null : l} context={app.listTitle(l)} by={shared ? addedBy(ownPlaylist, cinfo, visibleTracks[i]) : null} />
+            <PhoneSongRow tracks={visibleTracks} index={i} from={l.kind === "album" ? null : l} context={app.listTitle(l)} by={shared ? addedBy(ownPlaylist, cinfo, visibleTracks[i]) : l.kind === "album" && l.artist.startsWith("@") ? shownAddedBy(l.artist, l.title, visibleTracks[i]) : null} />
           {/snippet}
         </VirtualRows>
       </div>
@@ -716,7 +727,7 @@
   .art.edit:active { transform: scale(.98); }
   .cv { display: block; transform-origin: 50% 0; will-change: transform, opacity; }
   .artist-cv { position: relative; }
-  .artist-badge { position: absolute; right: 4px; bottom: 4px; width: 34px; height: 34px; border-radius: 50%; background: var(--accent); border: 3px solid var(--bg); display: grid; place-items: center; }
+  .artist-badge { position: absolute; right: 4px; bottom: 4px; width: 34px; height: 34px; border-radius: 9px; background: var(--accent); border: 3px solid var(--bg); display: grid; place-items: center; }
   .kind { display: inline-flex; align-items: center; gap: 6px; font-size: calc(13px * var(--k)); font-weight: 500; color: var(--dim); }
   .artist-h1 { text-align: left; font: inherit; color: inherit; }
   .artist-h1:active { opacity: .75; }

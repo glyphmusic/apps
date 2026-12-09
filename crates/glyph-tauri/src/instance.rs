@@ -182,10 +182,23 @@ pub fn request_from_args() -> String {
     request_for_args(&args)
 }
 
+/// Takes the single-instance port. After a self-restart (an update) the old
+/// process still holds it for a moment: wait for it to quit instead of
+/// handing the launch to a process that is going away (then nothing starts).
+fn bind(restarting: bool) -> std::io::Result<TcpListener> {
+    let deadline = std::time::Instant::now() + Duration::from_secs(15);
+    loop {
+        match TcpListener::bind(ADDR) {
+            Err(_) if restarting && std::time::Instant::now() < deadline => std::thread::sleep(Duration::from_millis(100)),
+            r => return r,
+        }
+    }
+}
+
 /// Becomes the primary instance (true), or forwards `request` to the running
 /// one (false: this process should exit).
 pub fn claim_or_forward(request: &str) -> bool {
-    match TcpListener::bind(ADDR) {
+    match bind(std::env::var_os(crate::RESTART_ENV).is_some()) {
         Ok(listener) => {
             let (tx, rx) = flume::unbounded();
             *INBOX.lock().unwrap() = Some(rx);

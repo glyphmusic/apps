@@ -7,7 +7,7 @@
 //
 // Profile (ui/profile.rs)
 //   profile            { handle }                     -> Profile & { private?: boolean; recent?: Track[] } ; errors: signed_out, not_found, rate_limited
-//   profile_playlist   { handle, id }                 -> Track[]  (songs of a profile playlist)
+//   profile_playlist   { handle, id }                 -> { tracks, members }  (songs of a profile playlist, who edits it)
 //   profile_follow     { handle, on }                 -> { followers, following, follows }
 //   profile_set_image  { banner: boolean, image: string | null }  -> void  (image = cropped JPEG data URL: 512x512 picture, 1500x500 banner; null removes) ; errors: too_big
 // Statistics (ui/stats.rs; types in lib/pages/stats/types.ts)
@@ -259,7 +259,15 @@ export const handlers: Record<string, DemoHandler> = {
   artist_verified: () => false,
   artists_meta: () => [],
   profile: (_, a) => profile(String(a.handle).trim().replace(/^@/, "")),
-  profile_playlist: (_, a) => profile(String(a.handle)).playlists.find((p) => p.id === a.id)?.tracks ?? [],
+  // The first shown playlist of each profile is made together with one friend.
+  profile_playlist: (_, a) => {
+    const pr = profile(String(a.handle));
+    const i = pr.playlists.findIndex((p) => p.id === a.id);
+    const friend = pr.handle === "nora" ? "teo" : "nora";
+    const tracks = pr.playlists[i]?.tracks ?? [];
+    const added_by = i === 0 ? Object.fromEntries(tracks.filter((_, j) => j % 2 === 1).map((t) => [`${t.source}:${t.id}`, friend])) : {};
+    return { tracks, avatar: "a".repeat(64), members: i === 0 ? [{ handle: friend, avatar: "c".repeat(64) }] : [], added_by };
+  },
   // The real app asks the server (GET /v1/favicon), never the site.
   profile_favicon: (_, a) => DEMO_FAVICONS[String(a.host)] ?? null,
   profile_follow: (_, a) => {

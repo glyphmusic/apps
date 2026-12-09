@@ -120,7 +120,7 @@
   .gsi.info { background: var(--accent); }
   .ui.lmi { background: hsl(212 95% 62%); }
   .gsm { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
-  .ui { flex: none; width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; background: var(--accent); }
+  .ui { flex: none; width: 32px; height: 32px; border-radius: 8px; display: grid; place-items: center; background: var(--accent); }
   .ut { font-size: calc(15px * var(--k)); font-weight: 600; color: #fff; }
   .mr { flex: none; display: flex; align-items: center; gap: 16px; min-height: 52px; padding: 8px 16px; font-size: calc(15px * var(--k)); color: #fff; text-align: left; }
 </style>

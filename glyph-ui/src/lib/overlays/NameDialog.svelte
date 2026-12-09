@@ -39,6 +39,8 @@
 
   // ---- edit dialog: what was there when it opened ----
   const p = $derived(editId ? playlistX(editId) : undefined);
+  // A playlist I joined: name only; picture and profile stay the owner's.
+  const member = $derived(p?.collab?.role === "member");
   const firstId = app.nameDialog?.rename ?? null;
   const initial = firstId ? { name: app.playlist(firstId)?.name ?? "", cover: app.playlist(firstId)?.cover ?? null, auto: !!playlistX(firstId)?.auto_download } : null;
 
@@ -53,7 +55,7 @@
     pub = null;
     inProfile = false;
     pubErr = false;
-    if (!id || !app.account) return;
+    if (!id || !app.account || playlistX(id)?.collab?.role === "member") return;
     let dead = false;
     backend().call<ProfileSettingsData>("profile_settings")
       .then((s) => {
@@ -158,26 +160,30 @@
           <IconButton name="x" size={18} color="rgba(255,255,255,.6)" onclick={close} />
         </div>
         <div class="eb">
-          <button class="cv" onclick={() => pickCover(editId)} aria-label={t("dialog.playlist.pick")}>
-            <ListCover list={{ kind: "playlist", id: editId }} size={app.compact ? 148 : 176} />
-            <span class="veil" class:mob={app.compact}><Icon name="image-plus" size={app.compact ? 22 : 28} color="rgba(255,255,255,.95)" /><span>{t("dialog.playlist.pick")}</span></span>
-          </button>
+          {#if member}
+            <div class="cv"><ListCover list={{ kind: "playlist", id: editId }} size={app.compact ? 148 : 176} /></div>
+          {:else}
+            <button class="cv" onclick={() => pickCover(editId)} aria-label={t("dialog.playlist.pick")}>
+              <ListCover list={{ kind: "playlist", id: editId }} size={app.compact ? 148 : 176} />
+              <span class="veil" class:mob={app.compact}><Icon name="image-plus" size={app.compact ? 22 : 28} color="rgba(255,255,255,.95)" /><span>{t("dialog.playlist.pick")}</span></span>
+            </button>
+          {/if}
           <div class="ef">
             <input class="f2" bind:this={input} bind:value={name} placeholder={t("dialog.playlist.placeholder")} onkeydown={key} spellcheck="false" />
             <div class="sw">
               <Switch on={!!p?.auto_download} label={t("ctx.auto_download")} onchange={() => toggleAutoDownload(editId)} />
-              <Switch
+              {#if !member}<Switch
                 on={!!pub}
                 disabled={!app.account || pub === null || pubErr || saving}
                 why={!app.account ? t("dialog.playlist.public.signed_out") : pubErr ? t("dialog.playlist.public.unavailable") : undefined}
                 label={t("dialog.playlist.public")}
                 onchange={(v) => (pub = v)}
-              />
+              />{/if}
             </div>
           </div>
         </div>
         <div class="foot">
-          {#if p?.cover}<Button kind="text" onclick={() => removeCover(editId)}>{t("dialog.playlist.unpick")}</Button>{/if}
+          {#if p?.cover && !member}<Button kind="text" onclick={() => removeCover(editId)}>{t("dialog.playlist.unpick")}</Button>{/if}
           <span class="flex1"></span>
           <Button kind="primary" disabled={!changed || saving} onclick={submit}>{t("dialog.save")}</Button>
         </div>

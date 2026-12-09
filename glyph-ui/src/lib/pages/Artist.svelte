@@ -1169,7 +1169,7 @@
   .lcard { display: flex; align-items: center; gap: 14px; padding: 10px; border-radius: 8px; background: var(--card); transition: background-color .12s ease-out; width: 100%; min-width: 0; }
   .lcard.mob { padding: 8px 10px; border-radius: 10px; }
   .l-av { position: relative; flex: none; }
-  .l-badge { position: absolute; right: -3px; bottom: -3px; width: 20px; height: 20px; border-radius: 50%; background: var(--accent); border: 2px solid #0e0e0e; display: grid; place-items: center; }
+  .l-badge { position: absolute; right: -3px; bottom: -3px; width: 20px; height: 20px; border-radius: 6px; background: var(--accent); border: 2px solid #0e0e0e; display: grid; place-items: center; }
   .lcard:hover { background: linear-gradient(rgba(255, 255, 255, .04), rgba(255, 255, 255, .04)), var(--card); }
   .ltx { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 2px; }
   .ln { font-size: var(--md); font-weight: 500; color: rgba(255, 255, 255, .95); }

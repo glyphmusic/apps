@@ -986,7 +986,7 @@ pub async fn profile_image(core: C<'_>, handle: String, sha: String) -> Res<Opti
 }
 
 #[tauri::command(rename_all = "snake_case")]
-pub async fn profile_playlist(core: C<'_>, handle: String, id: String) -> Res<Vec<Track>> {
+pub async fn profile_playlist(core: C<'_>, handle: String, id: String) -> Res<serde_json::Value> {
     account::profile_playlist(&core, handle, id).await
 }
 

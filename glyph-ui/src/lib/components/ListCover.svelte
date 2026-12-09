@@ -182,7 +182,7 @@
 <style>
   .cv-wrap { flex: none; }
   .artist-wrap { position: relative; flex: none; border-radius: 50%; }
-  .artist-badge { position: absolute; border-radius: 50%; background: var(--accent); border-style: solid; border-color: var(--bg); display: grid; place-items: center; transition: opacity .16s ease-out, transform .18s var(--ease); }
+  .artist-badge { position: absolute; border-radius: 28%; background: var(--accent); border-style: solid; border-color: var(--bg); display: grid; place-items: center; transition: opacity .16s ease-out, transform .18s var(--ease); }
   .tile { flex: none; display: grid; place-items: center; position: relative; overflow: hidden; }
   .tile .ic { position: relative; display: grid; place-items: center; }
   .tile canvas { position: absolute; inset: 0; width: 100%; height: 100%; }

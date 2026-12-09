@@ -9,7 +9,7 @@ import { statsState } from "./pages/stats/stats.svelte";
 import { loadAlternatives, syncKey } from "./pages/nowplaying/lyrics-state.svelte";
 import { backend, connect, type Backend } from "./api/backend";
 import type {
-  Account, ArtistMetaItem, ArtistPage, BackendState, Config, DailyMix, Device, HomeFeeds, Library, ListKey, Lyrics, PlayerState, Playlist,
+  Account, ArtistMetaItem, ArtistPage, BackendState, Config, DailyMix, Device, HomeFeeds, Library, ListKey, Lyrics, Person, PlayerState, Playlist,
   QueueState, RecentItem, ReleaseKind, RepeatMode, SearchResults, Snapshot, Track, UpdateInfo,
 } from "./api/types";
 import { listId, primaryArtist, rating, sameList, sameTrack, trackKey } from "./api/types";
@@ -119,6 +119,8 @@ export interface CtxMenu {
   artist?: string | null;
   /** Multiple credited artists when opening the desktop/mobile artist picker. */
   artists?: string[] | null;
+  /** The people of a playlist made together: pick whose profile to open. */
+  people?: Person[] | null;
   list?: ListKey | null;
   /** Library folder (its id). */
   folder?: string | null;
@@ -254,6 +256,9 @@ class App {
   /** "Don't show this again": no automatic update prompt for any version.
    *  The update badge still opens it; Settings > About turns it back on. */
   updatePromptOff = $state(readFlag("glyph.update_prompt_off"));
+  /** The ASCII loading effect was switched on this device by hand. Until then it
+   *  starts off with reduced motion (standing still it only looks odd). */
+  asciiFxChosen = $state(readFlag("glyph.ascii_fx_chosen"));
   /** The server takes this version no more: "Update Glyph" covers the app
    *  (overlays/Outdated.svelte). `min`: the oldest version it takes, if known. */
   outdated = $state<{ min: string | null; current: string } | null>(null);
@@ -603,6 +608,12 @@ class App {
     let dismissed: string | null = null;
     try { dismissed = localStorage.getItem("glyph.update_dismissed_version"); } catch {}
     if (dismissed !== ver && !this.updatePromptOff) this.updatePromptOpen = true;
+  }
+
+  setAsciiFx(on: boolean) {
+    this.asciiFxChosen = true;
+    try { localStorage.setItem("glyph.ascii_fx_chosen", "1"); } catch {}
+    this.setConfig((c) => { c.visuals.ascii_effects = on; });
   }
 
   setUpdatePromptOff(off: boolean) {
@@ -1332,6 +1343,25 @@ class App {
   }
   async createPlaylist(name: string, tracks: Track[] = []) {
     return backend().call<string>("playlist_create", { name, tracks });
+  }
+  /** The playlist saved from a mix (same name, same songs in the same order),
+   *  or null. Only such an unchanged copy may be removed again from the mix. */
+  savedMixPlaylist(name: string, tracks: Track[]): Playlist | null {
+    const keys = tracks.map(trackKey);
+    return this.library.playlists.find((p) =>
+      p.name === name && p.tracks.length === keys.length && p.tracks.every((x, i) => trackKey(x) === keys[i]),
+    ) ?? null;
+  }
+  /** Saves a mix as a playlist, or removes its unchanged saved copy again. */
+  async toggleMixPlaylist(name: string, tracks: Track[]) {
+    const own = this.savedMixPlaylist(name, tracks);
+    if (own) {
+      await this.deletePlaylist(own.id);
+      this.toast(t("taste.mix.removed_playlist"), "ok");
+    } else if (tracks.length) {
+      await this.createPlaylist(name, tracks);
+      this.toast(t("taste.mix.saved_playlist"), "ok");
+    }
   }
   renamePlaylist(id: string, name: string) { return backend().call("playlist_rename", { id, name }); }
   deletePlaylist(id: string) {

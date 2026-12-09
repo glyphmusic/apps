@@ -273,16 +273,27 @@ fn spatial_json(info: &glyph_core::spatial::SpatialInfo) -> Value {
 static SPATIAL_QUEUE: Mutex<(std::collections::VecDeque<Track>, bool)> = Mutex::new((std::collections::VecDeque::new(), false));
 /// Most songs waiting; the oldest requests give way to what is on screen now.
 const SPATIAL_QUEUE_MAX: usize = 300;
+/// Songs asked in one batch (the server checks up to 8 per request; 4 keeps
+/// each answer quick).
+const SPATIAL_BATCH: usize = 4;
+
+fn spatial_payload(t: &Track, info: &glyph_core::spatial::SpatialInfo) -> Value {
+    let mut payload = spatial_json(info);
+    payload["key"] = json!(spatial_ui_key(t));
+    payload
+}
 
 /// Spatial audio facts for songs on screen: the kept answers at once
-/// (`{"<source>:<id>": {channels, alternative}}`). While spatial audio is on,
-/// songs not checked yet are queued and checked one by one in the
-/// background; each answer arrives as a `glyph://spatial` event
-/// (`{key, channels, alternative}`). Local files are always checked (no
-/// network).
+/// (`{"<source>:<id>": {channels, alternative}}`). Songs not checked yet are
+/// queued and checked in the background; each answer arrives as a
+/// `glyph://spatial` event (`{key, channels, alternative}`).
+///
+/// The Glyph server does the search by default (it keeps the answer for every
+/// listener); only in the "This device" mode does this computer search
+/// itself. Spatial audio does not have to be on: the orbit icon shows either
+/// way.
 pub fn spatial_check(core: C, tracks: Vec<Track>) -> Value {
     let Some(b) = core.backend() else { return json!({}) };
-    let spatial_on = core.st().config.audio.channels == glyph_core::config::ChannelMode::Spatial;
     let mut known = serde_json::Map::new();
     let mut todo = Vec::new();
     for t in tracks.into_iter().take(200) {
@@ -290,8 +301,7 @@ pub fn spatial_check(core: C, tracks: Vec<Track>) -> Value {
             Some(info) => {
                 known.insert(spatial_ui_key(&t), spatial_json(&info));
             }
-            None if spatial_on || b.local_file_path(&t).is_some() => todo.push(t),
-            None => {}
+            None => todo.push(t),
         }
     }
     if !todo.is_empty() {
@@ -312,20 +322,58 @@ pub fn spatial_check(core: C, tracks: Vec<Track>) -> Value {
             let core = core.clone();
             crate::rt::spawn(async move {
                 loop {
-                    let next = {
+                    let batch = {
                         let mut q = SPATIAL_QUEUE.lock().unwrap();
-                        let t = q.0.pop_front();
-                        if t.is_none() {
-                            q.1 = false;
+                        let mut batch = Vec::new();
+                        while batch.len() < SPATIAL_BATCH {
+                            match q.0.pop_front() {
+                                Some(t) => batch.push(t),
+                                None => {
+                                    q.1 = false;
+                                    break;
+                                }
+                            }
                         }
-                        t
+                        batch
                     };
-                    let Some(t) = next else { break };
+                    if batch.is_empty() {
+                        break;
+                    }
                     let Some(b) = core.backend() else { continue };
-                    if let Some(info) = b.spatial_check(&t).await {
-                        let mut payload = spatial_json(&info);
-                        payload["key"] = json!(spatial_ui_key(&t));
-                        core.emit("spatial", payload);
+                    // "This device" searches here; otherwise the Glyph server
+                    // checks and keeps the answer for every listener.
+                    let local_mode = {
+                        let c = core.st();
+                        c.config.providers.local_search
+                            || c.config.providers.youtube_mode == glyph_core::config::YouTubeMode::Local
+                    };
+                    // A local file's own channels are the truth (no network).
+                    let (local, remote): (Vec<Track>, Vec<Track>) =
+                        batch.into_iter().partition(|t| b.local_file_path(t).is_some());
+                    for t in local {
+                        if let Some(info) = b.spatial_check(&t).await {
+                            core.emit("spatial", spatial_payload(&t, &info));
+                        }
+                    }
+                    if remote.is_empty() {
+                        continue;
+                    }
+                    if local_mode {
+                        for t in remote {
+                            if let Some(info) = b.spatial_check(&t).await {
+                                core.emit("spatial", spatial_payload(&t, &info));
+                            }
+                        }
+                    } else {
+                        let facts = b.spatial_server(&remote).await;
+                        if facts.len() != remote.len() {
+                            continue;
+                        }
+                        for (t, hit) in remote.into_iter().zip(facts) {
+                            if let Some(info) = hit {
+                                core.emit("spatial", spatial_payload(&t, &info));
+                            }
+                        }
                     }
                 }
             });

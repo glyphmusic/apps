@@ -76,6 +76,15 @@
     <content_attribute id="social-info">mild</content_attribute>
   </content_rating>
   <releases>
+    <release version="0.17.1" date="2026-12-09">
+      <description>
+        <ul>
+          <li>Invited people can rename and reorder a shared playlist</li>
+          <li>The search at the top also finds settings</li>
+          <li>New Motion setting and a lighter blurred background</li>
+        </ul>
+      </description>
+    </release>
     <release version="0.16.3" date="2026-12-06">
       <description>
         <ul>

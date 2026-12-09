@@ -138,18 +138,18 @@
   .scard:disabled { cursor: default; }
   .prev { position: relative; width: 100%; aspect-ratio: 16 / 9; border-radius: 8px; overflow: hidden; background: #030303 center / cover no-repeat; transition: transform .15s var(--ease); }
   .prev video { width: 100%; height: 100%; object-fit: cover; display: block; pointer-events: none; }
-  .vid-dot { position: absolute; left: 6px; bottom: 6px; width: 18px; height: 18px; border-radius: 50%; background: rgba(10, 10, 12, .72); display: grid; place-items: center; pointer-events: none; }
+  .vid-dot { position: absolute; left: 6px; bottom: 6px; width: 18px; height: 18px; border-radius: 5px; background: rgba(10, 10, 12, .72); display: grid; place-items: center; pointer-events: none; }
   .prev.none { background: radial-gradient(120% 90% at 30% 110%, rgba(var(--accent-rgb), .55), transparent 60%), #030303; }
   .prev.add { background: #141416; }
   .prev.busy .mid :global(span) { animation: spin 1s linear infinite; }
-  .mid { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: 24px; height: 24px; border-radius: 50%; background: rgba(10, 10, 12, .72); display: grid; place-items: center; pointer-events: none; }
+  .mid { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: 24px; height: 24px; border-radius: 6px; background: rgba(10, 10, 12, .72); display: grid; place-items: center; pointer-events: none; }
   .scard:hover { background: #18181b; }
   .scard.on { background: #26262b; }
   .scard:active .prev { transform: scale(.97); }
   .sl { font-size: calc(12px * var(--k)); color: rgba(255, 255, 255, .68); text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; transition: color .15s; }
   .scard:hover .sl { color: #fff; }
   .scard.on .sl { color: #fff; font-weight: 600; }
-  .rm { position: absolute; top: 10px; right: 10px; width: 20px; height: 20px; border-radius: 50%; background: rgba(10, 10, 12, .78); display: grid; place-items: center; opacity: 0; transition: opacity .12s ease-out, background-color .12s ease-out; }
+  .rm { position: absolute; top: 10px; right: 10px; width: 20px; height: 20px; border-radius: 6px; background: rgba(10, 10, 12, .78); display: grid; place-items: center; opacity: 0; transition: opacity .12s ease-out, background-color .12s ease-out; }
   .tile-wrap:hover .rm, .rm:focus-visible { opacity: 1; }
   .rm:hover { background: var(--danger); }
   @media (hover: none) { .rm { opacity: 1; } }

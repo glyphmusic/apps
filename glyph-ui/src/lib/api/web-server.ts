@@ -226,6 +226,12 @@ export interface PublicPlaylistFull {
   tracks: Track[];
   cover?: string | null;
   handle: string;
+  /** sha256 of the owner's avatar. */
+  avatar?: string | null;
+  /** Who edits it with the owner (older servers: missing). */
+  members?: { handle: string; avatar?: string | null }[];
+  /** Who added which song (`source:id` -> handle), when not the owner. */
+  added_by?: Record<string, string>;
 }
 
 /** `GET /v1/share/<id>` (server share.rs SharedPlaylist): the share code
@@ -654,7 +660,7 @@ export const server = {
   collabGet: (token: string, handle: string, id: string) =>
     getJson<CollabPlaylist>(`/v1/collab/${encodeURIComponent(handle)}/${encodeURIComponent(id)}`, {}, undefined, token),
 
-  collabEdit: (token: string, handle: string, id: string, body: { add?: Track[]; remove?: string[] }) =>
+  collabEdit: (token: string, handle: string, id: string, body: { add?: Track[]; remove?: string[]; name?: string; order?: string[] }) =>
     sendJson<CollabPlaylist>("POST", `/v1/collab/${encodeURIComponent(handle)}/${encodeURIComponent(id)}/edit`, body, token),
 
   /** With `handle`: a direct invite (`{}`); without: the open link `{ code, url }`. */

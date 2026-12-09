@@ -1514,13 +1514,13 @@ export class WebAccountManager {
   }
 
   /** A member added or removed songs: the library changed at once, now tell the server. */
-  async collabEdit(libId: string, add: Track[], removeIds: string[]): Promise<void> {
+  async collabEdit(libId: string, add: Track[], removeIds: string[], details: { name?: string; order?: string[] } = {}): Promise<void> {
     if (!this.session) return;
     const pl = this.host.getLibrary().playlists.find((p) => p.id === libId);
     const ref = pl?.collab;
     if (!pl || !ref || ref.role !== "member") return;
     try {
-      const body: { add?: Track[]; remove?: string[] } = {};
+      const body: { add?: Track[]; remove?: string[]; name?: string; order?: string[] } = { ...details };
       if (add.length) body.add = add.map(wireTrack);
       if (removeIds.length) body.remove = removeIds;
       const cp = await this.runAuthed((t) => server.collabEdit(t, ref.owner, ref.id, body));
@@ -1951,7 +1951,7 @@ export class WebAccountManager {
         const id = String(a.id ?? "");
         const token = this.session ? await this.validToken().catch(() => undefined) : undefined;
         const full = await server.publicProfilePlaylist(handle, id, token);
-        return full.tracks ?? [];
+        return { tracks: full.tracks ?? [], avatar: full.avatar ?? null, members: full.members ?? [], added_by: full.added_by ?? {} };
       },
 
       profile_image: async (a) => {

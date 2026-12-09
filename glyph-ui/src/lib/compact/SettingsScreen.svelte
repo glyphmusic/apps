@@ -10,13 +10,13 @@
   import { app, type SettingsPage } from "../state.svelte";
   import { t } from "../i18n.svelte";
   import { phone, settingsBack } from "./cstate.svelte";
-  import { fadeEdges } from "../ui.svelte";
+  import { fadeEdges, fx } from "../ui.svelte";
   import { onWeb } from "../web";
   import Tog from "../settings/Tog.svelte";
   import Chip from "../components/Chip.svelte";
   import { adv, advGrow, setAdvanced, subHidden } from "../settings/advanced.svelte";
   import { GROUPS, PAGE_WORDS, pageComponent, pageInfo, pageShown, subtabIcon, subtabs } from "../settings/pages";
-  import { crumb, findOptions, hiddenHits } from "../settings/search";
+  import { crumb, findOptions, hiddenHits, pluginHint } from "../settings/search";
   import { flashOption } from "../settings/settings.svelte";
   import { closeDetail, pl } from "../settings/plugins-state.svelte";
   import { onDestroy, tick } from "svelte";
@@ -64,6 +64,7 @@
   const foundPages = $derived(!q ? [] : order.filter((p) => pageInfo(p).name.toLowerCase().includes(q) || PAGE_WORDS[p].includes(q)));
   const found = $derived(findOptions(q, 30));
   const hiddenCount = $derived(hiddenHits(q));
+  const plugHint = $derived(pluginHint(q));
   async function openSearch() {
     phone.settingsSearch = true;
     await tick();
@@ -94,7 +95,7 @@
   const quick = $derived([
     ...(onWeb() ? [
       { icon: "chart-column", label: t("sp.stats"), on: app.config.stats.enabled, run: () => app.setConfig((c) => (c.stats.enabled = !c.stats.enabled)) },
-      { icon: "sparkles", label: t("sp.appearance.ascii_fx"), on: app.config.visuals.ascii_effects, run: () => app.setConfig((c) => (c.visuals.ascii_effects = !c.visuals.ascii_effects)) },
+      { icon: "sparkles", label: t("sp.appearance.ascii_fx"), on: fx.ascii, run: () => app.setAsciiFx(!fx.ascii) },
     ] : [
       { icon: "chart-column", label: t("sp.storage.saver"), on: app.config.storage.data_saver, run: () => app.setConfig((c) => (c.storage.data_saver = !c.storage.data_saver)) },
       { icon: "sliders-horizontal", label: t("sp.eq"), on: app.config.audio.eq_enabled, run: () => app.setConfig((c) => (c.audio.eq_enabled = !c.audio.eq_enabled)) },
@@ -162,11 +163,14 @@
           {/each}
         </div>
       {/if}
-      {#if !foundPages.length && !found.length}
+      {#if !foundPages.length && !found.length && !plugHint}
         <div class="none">{t("search.none.title")}</div>
       {/if}
       {#if hiddenCount}
         <button class="more" onclick={() => setAdvanced(true)}>{t("settings.advanced.more")}</button>
+      {/if}
+      {#if plugHint}
+        <button class="more" onclick={() => { searchEl?.blur(); open("plugins"); phone.settingsSub = 1; }}>{t("settings.plugin_hint")}</button>
       {/if}
     </div>
   {:else}

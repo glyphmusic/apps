@@ -24,8 +24,7 @@
     e.stopPropagation();
     const still =
       typeof document === "undefined" ||
-      !!document.querySelector(".reduce-motion") ||
-      (typeof matchMedia !== "undefined" && matchMedia("(prefers-reduced-motion: reduce)").matches);
+      !!document.querySelector(".reduce-motion");
     if (!still && glyphEl && typeof glyphEl.animate === "function") {
       glyphEl.animate(
         [{ transform: "scale(.84)" }, { transform: "scale(1.1)", offset: 0.48 }, { transform: "scale(1)" }],

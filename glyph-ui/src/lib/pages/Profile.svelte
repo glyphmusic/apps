@@ -37,6 +37,7 @@
   // artist page (pages/profile/MoreRows.svelte).
   import { untrack } from "svelte";
   import { backend } from "../api/backend";
+  import { loadShownPlaylist } from "../collab.svelte";
   import { app } from "../state.svelte";
   import { t, tf } from "../i18n.svelte";
   import { ink, setUiSuspended, suspendBackground, tip } from "../ui.svelte";
@@ -450,7 +451,7 @@
     app.openListView(pl.tracks.length ? initial : { ...initial, loading: true }, false);
     // The songs of a profile playlist come from the server.
     try {
-      const full = await backend().call<Track[] | null>("profile_playlist", { handle: h, id: pl.id });
+      const full = await loadShownPlaylist(h, pl.id, pl.name);
       if (app.openList?.kind === "album" && app.openList.artist === `@${h}` && app.openList.title === pl.name) {
         app.openList = { ...app.openList, tracks: full?.length ? full : app.openList.tracks, loading: false };
       }

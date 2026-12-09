@@ -47,8 +47,7 @@ export function smoothSize(node: HTMLElement, opts: SmoothSizeOpts = {}) {
 
   const reduced = () =>
     typeof document === "undefined" ||
-    !!document.querySelector(".reduce-motion") ||
-    (typeof matchMedia !== "undefined" && matchMedia("(prefers-reduced-motion: reduce)").matches);
+    !!document.querySelector(".reduce-motion");
 
   let lastW = node.getBoundingClientRect().width;
   let lastH = node.getBoundingClientRect().height;

@@ -173,11 +173,9 @@
     if (!tracks.length) return;
     toggleListShuffle(tracks, section.title, here);
   }
-  async function saveAsPlaylist() {
-    if (!tracks.length) return;
-    await app.createPlaylist(section.title, tracks);
-    app.toast(t("taste.mix.saved_playlist"), "ok");
-  }
+  // Saving again removes the copy, but only while it is unchanged.
+  const savedCopy = $derived(!!app.savedMixPlaylist(section.title, tracks));
+  const saveAsPlaylist = () => app.toggleMixPlaylist(section.title, tracks);
 </script>
 
 <div class="sv" bind:clientWidth={w}>
@@ -236,7 +234,7 @@
         {/if}
       {/if}
       {#if section.canSavePlaylist && tracks.length}
-        <IconAction name="list-plus" label={t("taste.mix.save_playlist")} onclick={saveAsPlaylist} />
+        <IconAction name={savedCopy ? "list-checks" : "list-plus"} label={t(savedCopy ? "taste.mix.remove_playlist" : "taste.mix.save_playlist")} onclick={saveAsPlaylist} />
       {/if}
       <span class="flex1"></span>
       {#if tracks.length}

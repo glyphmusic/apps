@@ -24,6 +24,7 @@
   import { loadPlugins, pl } from "./plugins-state.svelte";
   import { onWeb } from "../web";
   import { isMobile } from "./util";
+  import { motion, setMotion, type MotionPref } from "../ui.svelte";
 
   let {}: { sub?: number } = $props();
   onMount(() => { if (!onWeb() && !pl.loaded) loadPlugins(); });
@@ -43,6 +44,11 @@
     { value: "filled", label: t("sp.appearance.icons.filled") },
     { value: "outline", label: t("sp.appearance.icons.outline") },
   ]);
+  const motionOptions = $derived<{ value: MotionPref; label: string }[]>([
+    { value: "system", label: t("sp.appearance.motion.system") },
+    { value: "reduce", label: t("sp.appearance.motion.reduce") },
+    { value: "full", label: t("sp.appearance.motion.full") },
+  ]);
 </script>
 
 <PluginHost page="appearance">
@@ -56,6 +62,9 @@
       </Row>
       <Row label={t("sp.appearance.icons")} info={t("sp.appearance.icons.desc")}>
         <Segmented value={iconStyle} options={iconOptions} onpick={(s) => app.setConfig((cfg) => { cfg.ui.icon_style = s; })} />
+      </Row>
+      <Row label={t("sp.appearance.motion")} info={t("sp.appearance.motion.desc")}>
+        <Segmented value={motion.pref} options={motionOptions} onpick={setMotion} />
       </Row>
     </Rows>
 

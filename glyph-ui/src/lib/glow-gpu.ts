@@ -7,7 +7,7 @@
 // the noise); without it glow.ts uses the CPU field. Before it is trusted,
 // `probe` draws a test frame that glow.ts checks against the CPU maths; a
 // graphics card that fails it (or later draws black) is switched off.
-import { VERT, FRAG, fontBytes } from "./glow-gl";
+import { VERT, FRAG, fontBytes, glyphCoverage } from "./glow-gl";
 
 type Rgb = [number, number, number];
 type Ramp = [Rgb, Rgb, Rgb, Rgb];
@@ -25,6 +25,10 @@ export interface GpuFrame {
   density: number; threshold: number; dotLevel: number; blend: number;
   /** Characters and dots on top (off in reduced motion). */
   ascii: boolean; dots: boolean;
+  /** How visible the characters and dots are (0..1): they fade out under a strong blur. */
+  charsK: number;
+  /** 0..1: their average light goes into the glow instead, so the brightness stays. */
+  fill: number;
 }
 
 const VERT3 = `#version 300 es
@@ -49,6 +53,10 @@ uniform vec3 uCool[4];
 uniform vec3 uWarm[4];
 uniform vec3 uPCool[4];
 uniform vec3 uPWarm[4];
+uniform float uDensity;
+uniform float uThreshold;
+uniform float uFill;
+uniform float uCov[12];
 layout(location = 0) out vec4 oField;
 layout(location = 1) out vec4 oGlow;
 
@@ -135,9 +143,18 @@ void main() {
   float n = vnoise(x * 1.7, y * 1.7, uT * 0.045) * uSh;
   b = max(0.0, (b + n * min(b, 1.0) * 1.4) * uMotion.w);
   float k = sm(0.02, 1.1, b) * uLevel * 0.5;
+  vec3 glow = c * k;
+  // Characters hidden under a strong blur: their average light (share of
+  // lit pixels in a cell x their alpha) goes into the glow instead.
+  float dv = b * uDensity;
+  if (uFill > 0.0 && dv >= uThreshold) {
+    int idx = int(clamp(floor(min(dv, 1.0) * 11.0 + 0.5), 1.0, 11.0));
+    float al = (0.16 + 0.16 * min(dv, 1.0)) * uLevel;
+    glow += (c + (1.0 - c) * 0.3 - glow) * (uCov[idx] * al * uFill);
+  }
   // Colour + brightness / 2 for the characters (as glow-gl.ts expects), and the light itself.
   oField = vec4(c, min(b * 0.5, 1.0));
-  oGlow = vec4(c * k, 1.0);
+  oGlow = vec4(glow, 1.0);
 }
 `;
 
@@ -155,7 +172,7 @@ void main() {
 `;
 
 const ASCII_UNIFORMS = ["uField", "uFont", "uRes", "uFieldSize", "uPitch", "uDensity", "uThreshold", "uLevel", "uDotLevel", "uBlend", "uDots"];
-const FIELD_UNIFORMS = ["uFieldSize", "uAspect", "uPreset", "uPrevPreset", "uPresetT", "uMotion", "uT", "uSh", "uLevel", "uCool", "uWarm", "uPCool", "uPWarm"];
+const FIELD_UNIFORMS = ["uFieldSize", "uAspect", "uPreset", "uPrevPreset", "uPresetT", "uMotion", "uT", "uSh", "uLevel", "uCool", "uWarm", "uPCool", "uPWarm", "uDensity", "uThreshold", "uFill", "uCov"];
 
 /** What the one-time check of the graphics card found (`FieldGpu.probe`). */
 export interface GpuProbe {
@@ -197,6 +214,8 @@ export class FieldGpu {
   private ua: Record<string, WebGLUniformLocation | null> = {};
   private fw = 0; private fh = 0;
   private ramps = new Float32Array(12);
+  /** Share of lit pixels in a 10 x 16 cell, per ramp glyph. */
+  private cov: Float32Array;
   /** The GPU dropped the context (driver reset, app in the background on phones). */
   lost = false;
 
@@ -250,6 +269,7 @@ export class FieldGpu {
 
   private constructor(private canvas: HTMLCanvasElement, gl: WebGL2RenderingContext, private font: number[][], private onChange: () => void) {
     this.gl = gl;
+    this.cov = glyphCoverage(font);
     canvas.addEventListener("webglcontextlost", this.onLost);
     canvas.addEventListener("webglcontextrestored", this.onRestored);
     this.setup();
@@ -388,6 +408,10 @@ export class FieldGpu {
     this.setRamp(u.uWarm, f.warm);
     this.setRamp(u.uPCool, f.prevCool);
     this.setRamp(u.uPWarm, f.prevWarm);
+    gl.uniform1f(u.uDensity, f.density);
+    gl.uniform1f(u.uThreshold, f.threshold);
+    gl.uniform1f(u.uFill, f.fill);
+    gl.uniform1fv(u.uCov, this.cov);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
 
     // 2. The light over the whole window.
@@ -398,7 +422,7 @@ export class FieldGpu {
     gl.drawArrays(gl.TRIANGLES, 0, 3);
 
     // 3. Characters and titlebar dots on top (premultiplied colours).
-    if (!f.ascii && !f.dots) return;
+    if ((!f.ascii && !f.dots) || f.charsK <= 0) return;
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     gl.useProgram(this.asciiProg);
@@ -409,8 +433,8 @@ export class FieldGpu {
     // No characters: a threshold nothing reaches (the dots stay).
     gl.uniform1f(a.uDensity, f.density);
     gl.uniform1f(a.uThreshold, f.ascii ? f.threshold : 1e9);
-    gl.uniform1f(a.uLevel, f.level);
-    gl.uniform1f(a.uDotLevel, f.dotLevel);
+    gl.uniform1f(a.uLevel, f.level * f.charsK);
+    gl.uniform1f(a.uDotLevel, f.dotLevel * f.charsK);
     gl.uniform1f(a.uBlend, f.blend);
     gl.uniform1f(a.uDots, f.dots ? 1 : 0);
     gl.drawArrays(gl.TRIANGLES, 0, 3);

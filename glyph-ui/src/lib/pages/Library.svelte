@@ -374,7 +374,7 @@
   .crumb:hover { color: var(--text); }
   .slash { padding: 0 6px; color: var(--faint); font-weight: 500; }
   .art { position: relative; display: block; }
-  .pin { position: absolute; top: 8px; right: 8px; width: 24px; height: 24px; border-radius: 50%; background: rgba(0, 0, 0, .6); display: grid; place-items: center; animation: pop .26s var(--ease); }
+  .pin { position: absolute; top: 8px; right: 8px; width: 24px; height: 24px; border-radius: 6px; background: rgba(0, 0, 0, .6); display: grid; place-items: center; animation: pop .26s var(--ease); }
   .tl { padding-top: 6px; font-size: var(--md); font-weight: 500; color: var(--text); }
   .sub { font-size: var(--sm); color: var(--dim); }
   .artists { display: flex; flex-direction: column; gap: 10px; padding-top: 10px; }

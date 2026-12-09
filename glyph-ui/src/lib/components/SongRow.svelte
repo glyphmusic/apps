@@ -225,7 +225,7 @@
   .tl.on { color: var(--accent); font-weight: 600; }
   .ar { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: var(--sm); color: var(--dim); }
   .dl { flex: none; width: 16px; height: 16px; display: grid; place-items: center; }
-  .dl-cancel { width: 18px; height: 18px; margin: -1px; border-radius: 50%; cursor: pointer; transition: background-color .12s ease-out; }
+  .dl-cancel { width: 18px; height: 18px; margin: -1px; border-radius: 5px; cursor: pointer; transition: background-color .12s ease-out; }
   .dl-cancel:hover { background: rgba(255, 255, 255, .14); }
   .dl-cancel:active { background: rgba(255, 255, 255, .22); }
   .link { min-width: 0; max-width: 100%; }

@@ -1,9 +1,8 @@
-# Glyph 0.17.0 - 2026-12-09
+# Glyph 0.17.1 - 2026-12-09
 
-- **Playlists made together**: invite people with a link or by name, see who added each song, and find playlists others show on their profile.
-- **Spatial audio with real surround**: Glyph finds 5.1 / 7.1 versions of your songs and plays them when Spatial is on.
-- **Smaller things**: a save/like/follow button on every Home card, pull down to refresh on the phone, a *Don't show this again* switch in the update window, and video tips in the feature guide.
-- **Linux**: AppImage in every release and Flatpak files for Flathub.
-- **Fixes**: smoother scrolling on fast Windows screens, search mixes stay in their genre, and mixes show as one card in Recently played.
+- **Playlists made together**: people you invite can rename the playlist and change the song order, and a shared playlist on a profile shows everyone who edits it.
+- **Settings search**: the search at the top on the computer also finds settings and can switch simple ones right there.
+- **New things**: a *Motion* setting, a phone notification for playlist invites, and saved mixes can be removed again with the same button.
+- **Fixes**: Windows starts again after an update, the playlist tour stays inside the window, and a strongly blurred background uses less power.
 
 See CHANGELOG.md for the complete changes.

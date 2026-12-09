@@ -1657,7 +1657,6 @@ impl Backend {
         self.local_file(track).is_some()
     }
 
-    /// Path to the local audio file for `track`, if downloaded, imported, or in a local folder.
     /// The kept spatial check of a song (no network).
     pub fn spatial_cached(&self, track: &Track) -> Option<spatial::SpatialInfo> {
         spatial::cached(track)
@@ -1689,6 +1688,43 @@ impl Backend {
         .await
         .ok()
         .flatten()
+    }
+
+    /// Which of these songs have a real surround version, as the Glyph server
+    /// found it. The server searches and keeps the answer, so every listener
+    /// shares the work; this device only searches in the "This device" mode
+    /// (see [`Self::spatial_check`]). Empty when offline, in data saver, or
+    /// on an older server.
+    pub async fn spatial_server(&self, tracks: &[Track]) -> Vec<Option<spatial::SpatialInfo>> {
+        if tracks.is_empty() {
+            return Vec::new();
+        }
+        let (inner, tracks) = (self.cur(), tracks.to_vec());
+        if connectivity::platform_online() == Some(false) || inner.config.storage.data_saver {
+            return Vec::new();
+        }
+        let Some(server) = inner.live_server().cloned() else { return Vec::new() };
+        let items: Vec<glyph_protocol::SpatialCheckItem> = tracks
+            .iter()
+            .map(|t| glyph_protocol::SpatialCheckItem {
+                track: t.clone(),
+                video: provider::id_at(ProviderId::YouTube, t)
+                    .and_then(glyph_protocol::VideoId::parse)
+                    .or_else(|| {
+                        inner
+                            .resolver
+                            .cached_at(t, ProviderId::YouTube)
+                            .and_then(|(m, _)| glyph_protocol::VideoId::parse(&m.id))
+                    }),
+            })
+            .collect();
+        let facts = self
+            .spawn(async move { server.spatial_check(&items).await.ok() })
+            .await
+            .ok()
+            .flatten();
+        let Some(facts) = facts else { return Vec::new() };
+        tracks.iter().zip(facts).map(|(t, f)| f.map(|h| spatial::remember_hint(t, &h))).collect()
     }
 
     /// The multichannel stream of a song while spatial audio is on: from the

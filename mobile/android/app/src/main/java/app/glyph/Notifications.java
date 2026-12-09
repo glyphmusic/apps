@@ -19,7 +19,7 @@ import org.json.JSONObject;
 
 /**
  * Glyph's own notifications (Rust `glyph-app/src/notify.rs`): "Glyph x.y
- * is ready" and "New from <artist>". Each kind has its own channel, so it
+ * is ready", "New from <artist>" and playlist invites. Each kind has its own channel, so it
  * can also be turned off in Android's settings; Glyph's settings turn them
  * off at the source. A tap opens the app at the matching page
  * (`glyph://update`, `glyph://album/...`).

@@ -18,7 +18,7 @@
 
 <style>
   .es { align-self: flex-start; max-width: 100%; display: flex; align-items: center; gap: 14px; padding: 8px 0; }
-  .c { flex: none; width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; background: rgba(var(--ink), .08); }
+  .c { flex: none; width: 44px; height: 44px; border-radius: 10px; display: grid; place-items: center; background: rgba(var(--ink), .08); }
   .tx { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
   .t { font-size: var(--md); font-weight: 600; color: var(--text); }
   .s { font-size: var(--sm); color: var(--dim); }

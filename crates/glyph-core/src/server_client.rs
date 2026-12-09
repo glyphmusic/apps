@@ -113,6 +113,12 @@ pub struct CollabEdit {
     /// Track ids (`sync::track_id`).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub remove: Vec<String>,
+    /// New name of the playlist.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    /// Every track id in the new order (a reorder).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub order: Option<Vec<String>>,
 }
 
 /// `POST /v1/collab/{handle}/{id}/invite`: the open link (empty for a direct invite).
@@ -682,6 +688,26 @@ impl ServerClient {
         let body = YouTubeHintRequest { track: track.clone(), video_id };
         let resp = Self::check(self.member_request(self.post("/v1/youtube/hint")).await.timeout(Duration::from_secs(15)).json(&body).send().await?).await?;
         Ok(resp.json().await?)
+    }
+
+    /// `POST /v1/spatial/check`: which of these songs have a real surround
+    /// version. The server answers from its shared cache and checks the rest
+    /// itself, so the same song is not searched twice.
+    pub async fn spatial_check(&self, items: &[SpatialCheckItem]) -> Result<Vec<Option<SpatialHint>>> {
+        if items.is_empty() {
+            return Ok(Vec::new());
+        }
+        let body = SpatialCheckRequest { items: items.to_vec() };
+        let resp = Self::check(
+            self.post("/v1/spatial/check")
+                .timeout(Duration::from_secs(30))
+                .json(&body)
+                .send()
+                .await?,
+        )
+        .await?;
+        let parsed: SpatialCheckResponse = resp.json().await?;
+        Ok(parsed.facts)
     }
 
     /// `POST /v1/match/alternatives`: candidate replacements for a song whose

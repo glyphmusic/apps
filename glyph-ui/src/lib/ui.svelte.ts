@@ -94,6 +94,45 @@ export const iconTip = (name: string) => tipFor(name);
  *  characters stand still, no decode effects); `reduce`: reduced motion. */
 export const fx = $state({ ascii: true, still: false, reduce: false, t: 0 });
 export const pageChrome = $state({ stickyTop: false });
+
+// ---- Motion: "system" follows the device, "reduce" / "full" override it ----
+export type MotionPref = "system" | "reduce" | "full";
+function readMotion(): MotionPref {
+  try {
+    const v = localStorage.getItem("glyph.motion");
+    if (v === "reduce" || v === "full") return v;
+  } catch {}
+  return "system";
+}
+/** Per device (not synced): what one device needs says nothing about another. */
+export const motion = $state({ pref: readMotion() });
+let motionQuery: MediaQueryList | null = null;
+function syncMotion() {
+  fx.reduce = motion.pref === "reduce" || (motion.pref === "system" && !!motionQuery?.matches);
+  // The classes drive the CSS (app.css) and every "is motion reduced?" check.
+  const root = document.documentElement;
+  root.classList.toggle("reduce-motion", fx.reduce);
+  root.classList.toggle("full-motion", !fx.reduce);
+}
+/** Starts following the device setting; call once at start. */
+export function watchMotion() {
+  if (!motionQuery && typeof matchMedia !== "undefined") {
+    motionQuery = matchMedia("(prefers-reduced-motion: reduce)");
+    motionQuery.addEventListener("change", syncMotion);
+  }
+  syncMotion();
+}
+export function setMotion(pref: MotionPref) {
+  motion.pref = pref;
+  try {
+    if (pref === "system") localStorage.removeItem("glyph.motion");
+    else localStorage.setItem("glyph.motion", pref);
+  } catch {}
+  syncMotion();
+}
+/** Reduced motion, as picked in Settings > Appearance or by the device. */
+export const reducedMotion = () =>
+  typeof document !== "undefined" && document.documentElement.classList.contains("reduce-motion");
 function initialSortDirs(): Record<string, "asc" | "desc"> {
   try {
     const raw = typeof localStorage !== "undefined" ? localStorage.getItem("glyph:list-sort-dir") : null;

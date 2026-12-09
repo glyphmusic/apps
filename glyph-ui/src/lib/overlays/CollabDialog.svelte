@@ -186,7 +186,7 @@
   .panel { width: 420px; max-width: calc(100vw - 32px); max-height: calc(100vh - var(--titlebar-h) - 48px); padding: 20px; border-radius: 12px; background: #161616; display: flex; flex-direction: column; gap: 10px; }
 
   .dim { position: fixed; inset: 0; z-index: 60; background: rgba(0, 0, 0, .55); }
-  .sheet { position: absolute; left: 0; right: 0; bottom: 0; max-height: calc(100dvh - var(--safe-top, env(safe-area-inset-top)) - 12px); border-radius: 16px 16px 0 0; background: hsl(0 0% 8%); padding: 0 16px calc(14px + var(--safe-bottom, env(safe-area-inset-bottom))); display: flex; flex-direction: column; gap: 10px; }
+  .sheet { position: absolute; left: 0; right: 0; bottom: 0; max-height: calc(100dvh - var(--safe-top, env(safe-area-inset-top)) - 12px); max-width: var(--sheet-max); margin-inline: auto; border-radius: 16px 16px 0 0; background: hsl(0 0% 8%); padding: 0 16px calc(14px + var(--safe-bottom, env(safe-area-inset-bottom))); display: flex; flex-direction: column; gap: 10px; }
   .sheet.settle { transition: transform .24s var(--ease); }
   .hdl { flex: none; display: block; width: 36px; height: 4px; margin: 10px auto 4px; border-radius: 2px; background: rgba(255, 255, 255, .25); }
 

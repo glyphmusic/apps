@@ -18,7 +18,31 @@ export const collab = $state({
   inviteFor: null as string | null,
   /** Invite code whose "Join playlist" dialog is open (a link was opened). */
   accept: null as string | null,
+  /** Who edits a playlist shown on a profile, by `shownKey`: owner first. */
+  shown: {} as Record<string, Person[]>,
+  /** Who added which song of such a playlist (`source:id` -> handle), by `shownKey`. */
+  shownBy: {} as Record<string, Record<string, string>>,
 });
+
+/** Key of a profile playlist as the list view knows it (`@handle` + name). */
+export function shownKey(author: string, title: string): string {
+  return `${author.toLowerCase()}
+${title}`;
+}
+
+export interface ShownPlaylist { tracks: Track[]; avatar?: string | null; members: { handle: string; avatar?: string | null }[]; added_by?: Record<string, string> }
+
+/** Songs of a playlist shown on `handle`'s profile; keeps who edits it. */
+export async function loadShownPlaylist(handle: string, id: string, title: string): Promise<Track[]> {
+  const full = await backend().call<ShownPlaylist | Track[] | null>("profile_playlist", { handle, id });
+  // Older backends answered with the songs only.
+  if (!full || Array.isArray(full)) return full ?? [];
+  const people = [{ handle, avatar: full.avatar ?? null }, ...(full.members ?? [])];
+  const key = shownKey(`@${handle}`, title);
+  collab.shown[key] = people.map((m) => ({ id: "", handle: m.handle, avatar: m.avatar ?? null }));
+  collab.shownBy[key] = full.added_by ?? {};
+  return full.tracks ?? [];
+}
 
 const asked = new Set<string>();
 const fetching = new Set<string>();
@@ -90,6 +114,28 @@ export function addedBy(p: Playlist | undefined, info: CollabPlaylist | null | u
   return info.people.find((x) => x.id === uid) ?? info.owner;
 }
 
+/** The pictures and names of a playlist were clicked: one person opens
+ *  their profile, several open a menu to pick whose (like a song with
+ *  several artists). */
+export function openPeople(e: MouseEvent, people: Person[]) {
+  if (people.length <= 1) {
+    if (people[0]) app.openProfilePage(people[0].handle);
+    return;
+  }
+  const r = (e.currentTarget as HTMLElement | null)?.getBoundingClientRect();
+  app.openCtx({ x: r ? r.left : e.clientX, y: r ? r.bottom + 6 : e.clientY, track: null, people });
+}
+
+/** Who added a song of a playlist shown on a profile (owner when nobody else). */
+export function shownAddedBy(author: string, title: string, t: Track): Person | null {
+  const key = shownKey(author, title);
+  const people = collab.shown[key];
+  if (!people || people.length < 2) return null;
+  const h = collab.shownBy[key]?.[songId(t)];
+  if (!h) return people[0];
+  return people.find((p) => p.handle === h) ?? { id: "", handle: h, avatar: null };
+}
+
 export function openInvite(id: string) {
   app.ctx = null;
   collab.inviteFor = id;
@@ -108,8 +154,8 @@ export async function openPublicPlaylist(hit: PlaylistHit) {
   const same = () => app.openList?.kind === "album" && app.openList.artist === `@${h}` && app.openList.title === hit.name;
   app.openListView({ kind: "album", title: hit.name, artist: `@${h}`, tracks: [], loading: true }, false);
   try {
-    const full = await backend().call<Track[] | null>("profile_playlist", { handle: h, id: hit.id });
-    if (same() && app.openList?.kind === "album") app.openList = { ...app.openList, tracks: full ?? [], loading: false };
+    const full = await loadShownPlaylist(h, hit.id, hit.name);
+    if (same() && app.openList?.kind === "album") app.openList = { ...app.openList, tracks: full, loading: false };
   } catch {
     if (same() && app.openList?.kind === "album") app.openList = { ...app.openList, loading: false };
     app.toast(t("collab.failed"), "info");

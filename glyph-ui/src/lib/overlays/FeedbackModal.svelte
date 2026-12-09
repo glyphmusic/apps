@@ -182,7 +182,7 @@
   .panel { width: 460px; max-width: calc(100vw - 32px); padding: 20px; border-radius: 14px; background: #161616; display: flex; flex-direction: column; gap: 14px; font-family: var(--font); }
 
   .bs-dim { position: fixed; inset: 0; z-index: 92; background: rgba(0, 0, 0, .58); }
-  .bs-panel { position: absolute; left: 0; right: 0; bottom: 0; max-height: min(86vh, calc(100dvh - var(--safe-top, env(safe-area-inset-top)) - 16px)); border-radius: 16px 16px 0 0; background: hsl(0 0% 8%); padding-bottom: max(14px, var(--safe-bottom, env(safe-area-inset-bottom)), var(--ime-bottom, 0px)); display: flex; flex-direction: column; overflow: hidden; font-family: var(--font); }
+  .bs-panel { position: absolute; left: 0; right: 0; bottom: 0; max-height: min(86vh, calc(100dvh - var(--safe-top, env(safe-area-inset-top)) - 16px)); max-width: var(--sheet-max); margin-inline: auto; border-radius: 16px 16px 0 0; background: hsl(0 0% 8%); padding-bottom: max(14px, var(--safe-bottom, env(safe-area-inset-bottom)), var(--ime-bottom, 0px)); display: flex; flex-direction: column; overflow: hidden; font-family: var(--font); }
   .bs-panel.settle { transition: transform .24s var(--ease); }
   .bs-grab { flex: none; touch-action: none; padding: 10px 0 4px; }
   .hdl { display: block; width: 36px; height: 4px; margin: 0 auto; border-radius: 2px; background: rgba(255, 255, 255, .25); }

@@ -24,14 +24,10 @@
 
   const openMix = () => app.openMix(mix);
 
-  // Saved = a playlist of the mix's name exists (saving makes a copy; it is
-  // never deleted from here).
-  const saved = $derived(app.library.playlists.some((p) => p.name === mix.title));
-  async function saveMix() {
-    if (saved || !mix.tracks.length) return;
-    await app.createPlaylist(mix.title, mix.tracks);
-    app.toast(t("taste.mix.saved_playlist"), "ok");
-  }
+  // Saved = an unchanged copy of the mix is in the library (same name and
+  // songs); tapping again removes it. A copy the user changed is left alone.
+  const saved = $derived(!!app.savedMixPlaylist(mix.title, mix.tracks));
+  const saveMix = () => app.toggleMixPlaylist(mix.title, mix.tracks);
 
   function playMix() {
     if (mix.tracks.length) app.play(mix.tracks, 0, mix.title, app.mixKey(mix));
@@ -47,7 +43,7 @@
 >
   <div class="art">
     <MixCover size={ART} hue={mix.accent_hue} id={mix.id} {label} />
-    <CardSave on={saved} onclick={saveMix} label={t(saved ? "taste.mix.saved_playlist" : "taste.mix.save_playlist")} />
+    <CardSave on={saved} onclick={saveMix} label={t(saved ? "taste.mix.remove_playlist" : "taste.mix.save_playlist")} />
     <CardPlay {here} onplay={playMix} />
   </div>
   <div class="t trunc">{mix.title}</div>

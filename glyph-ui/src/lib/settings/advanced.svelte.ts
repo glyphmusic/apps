@@ -27,7 +27,7 @@ export function setAdvanced(on: boolean) {
  *  a little scale and a fade) instead of popping. Only right after the
  *  switch flips: search filtering and opening a page stay instant. */
 export function advGrow(node: Element, { axis = "y" }: { axis?: "x" | "y" } = {}): TransitionConfig {
-  if (performance.now() - flippedAt > 400 || matchMedia("(prefers-reduced-motion: reduce)").matches) return { duration: 0 };
+  if (performance.now() - flippedAt > 400 || document.documentElement.classList.contains("reduce-motion")) return { duration: 0 };
   const s = slide(node, { duration: 240, easing: cubicOut, axis });
   const origin = axis === "y" ? "left center" : "center";
   return {

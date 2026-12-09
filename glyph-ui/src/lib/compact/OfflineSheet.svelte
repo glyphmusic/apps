@@ -59,7 +59,7 @@
 
 <style>
   .dim { position: fixed; inset: 0; z-index: 64; background: rgba(0, 0, 0, .62); }
-  .sheet { position: fixed; left: 0; right: 0; bottom: 0; z-index: 65; max-height: 70vh; border-radius: 16px 16px 0 0; background: #121215; display: flex; flex-direction: column; overflow: hidden; padding-bottom: var(--safe-bottom, env(safe-area-inset-bottom)); }
+  .sheet { position: fixed; left: 0; right: 0; bottom: 0; z-index: 65; max-height: 70vh; max-width: var(--sheet-max); margin-inline: auto; border-radius: 16px 16px 0 0; background: #121215; display: flex; flex-direction: column; overflow: hidden; padding-bottom: var(--safe-bottom, env(safe-area-inset-bottom)); }
   .sheet.settle { transition: transform .22s var(--ease); }
   .grab-area { flex: none; padding: 10px 16px 10px; display: flex; flex-direction: column; align-items: center; touch-action: none; }
   .grab { width: 36px; height: 4px; border-radius: 2px; background: rgba(255, 255, 255, .2); margin-bottom: 12px; }

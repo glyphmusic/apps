@@ -221,6 +221,13 @@
     return () => cancelAnimationFrame(raf);
   });
 
+  // Hang the card and cutout on <body>: inside the page a transformed or
+  // clipped parent (and the sidebar on top of it) would cut the card off.
+  function portal(node: HTMLElement) {
+    document.body.appendChild(node);
+    return { destroy() { node.remove(); } };
+  }
+
   const cur = $derived(step !== null && !paused ? steps[step] : null);
   const hasPrev = $derived(step !== null && findPrevValid(step - 1) !== null);
   const isLast = $derived(step !== null && findNextValid(step + 1) === null);
@@ -229,6 +236,7 @@
 {#if cur && step !== null && !app.featureGuide}
   <div
     class="gd-spot"
+    use:portal
     class:ready
     class:anim
     aria-hidden="true"
@@ -241,6 +249,7 @@
   ></div>
   <div
     class="gd ink-light"
+    use:portal
     class:ready
     class:anim
     bind:this={cardEl}

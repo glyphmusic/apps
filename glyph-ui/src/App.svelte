@@ -11,7 +11,7 @@
   import Logo from "./lib/brand/Logo.svelte";
   import { applyTheme } from "./lib/theme";
   import { activeLooks, applyLooks } from "./lib/skin";
-  import { fx, setUiSuspended, startRevealClock, suspendBackground } from "./lib/ui.svelte";
+  import { fx, setUiSuspended, watchMotion, startRevealClock, suspendBackground } from "./lib/ui.svelte";
   import { installKeys } from "./lib/keys";
   import { installShakeFeedback } from "./lib/feedback";
   import Background from "./lib/shell/Background.svelte";
@@ -137,7 +137,7 @@
     if (share) {
       // Only phones have it: always the phone layout.
       narrow = true;
-      fx.reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
+      watchMotion();
       // The sheet is up at once; the app starts behind it (a cold start
       // with a big library takes a while, the screen must not look stuck).
       setLang(navigator.language);
@@ -217,8 +217,7 @@
     const sync = () => (narrow = mq.matches);
     sync();
     mq.addEventListener("change", sync);
-    const rm = matchMedia("(prefers-reduced-motion: reduce)");
-    fx.reduce = rm.matches;
+    watchMotion();
     // Ctrl+K: focus the titlebar search (its dropdown opens) without leaving the page.
     // No titlebar (phone layout, zen): go to the search page and focus its field there.
     const offKeys = installKeys(() => {
@@ -295,7 +294,8 @@
     // Performance mode: no decode effects, placeholder characters stand
     // still, no blur behind panels.
     const perf = !!app.config.visuals.performance_mode;
-    fx.ascii = app.config.visuals.ascii_effects;
+    // Reduced motion: the loading effect starts off until it is switched on by hand.
+    fx.ascii = app.config.visuals.ascii_effects && (!fx.reduce || app.asciiFxChosen);
     fx.still = perf;
     document.documentElement.classList.toggle("perf", perf);
   });

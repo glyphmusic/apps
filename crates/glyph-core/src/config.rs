@@ -600,11 +600,13 @@ pub struct NotificationsConfig {
     pub app_updates: bool,
     /// "New from <artist>" for artists you follow.
     pub new_releases: bool,
+    /// "<owner> invites you to a playlist".
+    pub invites: bool,
 }
 
 impl Default for NotificationsConfig {
     fn default() -> Self {
-        Self { app_updates: true, new_releases: true }
+        Self { app_updates: true, new_releases: true, invites: true }
     }
 }
 
