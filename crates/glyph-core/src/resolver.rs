@@ -158,6 +158,28 @@ fn duration_score(want: Option<u64>, have: Option<u64>) -> f32 {
     }
 }
 
+fn cached_fits(want: &Track, m: &Mapping) -> bool {
+    if m.pinned {
+        return true;
+    }
+    match (want.duration_ms, m.track.duration_ms) {
+        (Some(w), Some(h)) if w > 0 && h > 0 => w.abs_diff(h) <= 15_000,
+        _ => true,
+    }
+}
+
+/// Speed/pitch variant family of a title (`Some("slowed")`, `Some("sped_up")`, or `None`).
+fn speed_variant(title: &str) -> Option<&'static str> {
+    let low = title.to_lowercase();
+    if low.contains("slowed") {
+        Some("slowed")
+    } else if low.contains("sped up") || low.contains("speed up") || low.contains("nightcore") {
+        Some("sped_up")
+    } else {
+        None
+    }
+}
+
 /// Confidence (0.0..=1.0) that `cand` is the wanted song.
 pub fn score_candidate(want: &Track, cand: &Candidate) -> f32 {
     if let (Some(a), Some(b)) = (&want.isrc, &cand.track.isrc) {
@@ -168,10 +190,26 @@ pub fn score_candidate(want: &Track, cand: &Candidate) -> f32 {
     let ts = title_similarity(&want.title, &cand.track.title);
     let asim = artist_similarity(&want.artist, &cand.track.artist);
     let ds = duration_score(want.duration_ms, cand.track.duration_ms);
-    let mut score = ts * 0.45 + asim * 0.30 + ds * 0.25 + cand.bonus;
+    let want_v = speed_variant(&want.title);
+    let cand_v = speed_variant(&cand.track.title);
+    // Do not penalize YouTube candidates for "slowed"/"sped up"/"live"/etc. when
+    // the wanted track itself explicitly asks for that variant.
+    let bonus = if cand.bonus < 0.0
+        && crate::dedupe::has_variant_word(&want.title)
+        && crate::dedupe::has_variant_word(&cand.track.title)
+        && want_v == cand_v
+    {
+        0.0
+    } else {
+        cand.bonus
+    };
+    let mut score = ts * 0.45 + asim * 0.30 + ds * 0.25 + bonus;
     // "Official Audio" in the title (providers without custom bonus).
     if cand.bonus == 0.0 && cand.track.title.to_lowercase().contains("official audio") {
         score += 0.05;
+    }
+    if want_v != cand_v {
+        score = score.min(0.45);
     }
     if ts < 0.5 {
         score = score.min(0.4);
@@ -401,7 +439,7 @@ impl Resolver {
     pub async fn resolve_cached(&self, track: &Track) -> Option<Resolved> {
         let keys = mapping_keys(track);
         let (key, m) = self.cache.get(&keys)?;
-        if self.cooldowns.is_cooling(m.provider) {
+        if !cached_fits(track, &m) || self.cooldowns.is_cooling(m.provider) {
             return None;
         }
         match self.source_of(m.provider, &m.track).await {
@@ -416,7 +454,7 @@ impl Resolver {
     /// The cached match of `track` at `provider`, if the mapping points there.
     pub fn cached_at(&self, track: &Track, provider: ProviderId) -> Option<(Track, f32)> {
         let (_, m) = self.cache.get(&mapping_keys(track))?;
-        (m.provider == provider).then_some((m.track, m.confidence))
+        (m.provider == provider && cached_fits(track, &m)).then_some((m.track, m.confidence))
     }
 
     /// [`Self::cached_at`], but an automatic match older than `max_age_s` does
@@ -424,7 +462,7 @@ impl Resolver {
     pub fn cached_fresh_at(&self, track: &Track, provider: ProviderId, max_age_s: u64) -> Option<(Track, f32)> {
         let (_, m) = self.cache.get(&mapping_keys(track))?;
         let fresh = m.pinned || paths::now_unix().saturating_sub(m.ts) <= max_age_s;
-        (m.provider == provider && fresh).then_some((m.track, m.confidence))
+        (m.provider == provider && fresh && cached_fits(track, &m)).then_some((m.track, m.confidence))
     }
 
     /// True if `p` can play full songs on its own (not metadata- or preview-only).
@@ -466,7 +504,8 @@ impl Resolver {
     /// fetching an audio stream URL.
     pub fn cached_match(&self, track: &Track, enabled: &[ProviderId], youtube_only: bool) -> Option<(Track, f32)> {
         let (_, m) = self.cache.get(&mapping_keys(track))?;
-        if !Self::is_full_source_id(m.provider)
+        if !cached_fits(track, &m)
+            || !Self::is_full_source_id(m.provider)
             || !enabled.contains(&m.provider)
             || (youtube_only && m.provider != ProviderId::YouTube)
             || self.cooldowns.is_cooling(m.provider)
@@ -795,7 +834,7 @@ mod tests {
     }
 
     #[test]
-    fn scoring() {
+    fn scoring_and_priority_ranking() {
         let want = t(ProviderId::Spotify, "s", "Believer", "Imagine Dragons", Some(204_000));
         let good = Candidate { track: t(ProviderId::YouTube, "y", "Believer", "Imagine Dragons", Some(204_500)), bonus: 0.0 };
         let wrong_song = Candidate { track: t(ProviderId::YouTube, "y", "Thunder", "Imagine Dragons", Some(204_500)), bonus: 0.0 };
@@ -805,29 +844,24 @@ mod tests {
         assert!(score_candidate(&want, &live) <= 0.6);
         let mut with_isrc = want.clone();
         with_isrc.isrc = Some("ABC".into());
-        let mut c = wrong_song.clone();
+        let mut c = wrong_song;
         c.track.isrc = Some("abc".into());
         assert_eq!(score_candidate(&with_isrc, &c), 1.0);
-        // Topic bonus lifts an unknown-duration hit over a plain one
         let plain = Candidate { track: t(ProviderId::YouTube, "a", "Believer", "Imagine Dragons", None), bonus: 0.0 };
         let topic = Candidate { bonus: 0.12, ..plain.clone() };
         assert!(score_candidate(&want, &topic) > score_candidate(&want, &plain));
-    }
 
-    #[test]
-    fn ranking_prefers_priority_when_close() {
-        let want = t(ProviderId::Spotify, "s", "Song", "Band", Some(200_000));
+        let want_rank = t(ProviderId::Spotify, "s", "Song", "Band", Some(200_000));
         let cands = vec![
             (ProviderId::YouTube, Candidate { track: t(ProviderId::YouTube, "y", "Song", "Band", Some(200_000)), bonus: 0.0 }),
             (ProviderId::Audius, Candidate { track: t(ProviderId::Audius, "a", "Song", "Band", Some(201_000)), bonus: 0.0 }),
         ];
-        let r = rank(&want, cands, &[ProviderId::Audius, ProviderId::YouTube]);
-        assert_eq!(r[0].0, ProviderId::Audius);
-        assert_eq!(r.len(), 2);
+        let r = rank(&want_rank, cands, &[ProviderId::Audius, ProviderId::YouTube]);
+        assert_eq!((r[0].0, r.len()), (ProviderId::Audius, 2));
     }
 
     #[tokio::test]
-    async fn search_merges_and_streams_events() {
+    async fn search_streams_merges_and_skips_cooled_providers() {
         let r = resolver(vec![
             Mock::new(ProviderId::Spotify, Capabilities::MetadataOnly, vec![t(ProviderId::Spotify, "s1", "Song", "Band", Some(200_000))]),
             {
@@ -849,7 +883,7 @@ mod tests {
             },
             {
                 let mut m = Mock::new(ProviderId::Deezer, Capabilities::Preview, vec![]);
-                m.delay = Duration::from_millis(900); // beyond the 200 ms test timeout
+                m.delay = Duration::from_millis(900);
                 m
             },
         ]);
@@ -863,7 +897,6 @@ mod tests {
             }
         }
         assert_eq!(events.last(), Some(&SearchEvent::Done));
-        // Spotify first (fast), then merged Audius batch
         let merged = events
             .iter()
             .find_map(|e| match e {
@@ -873,44 +906,36 @@ mod tests {
             .expect("audius results");
         assert_eq!(merged.len(), 2);
         let song = merged.iter().find(|t| t.title == "Song").unwrap();
-        // identity stays the first one seen (Spotify) and gains the Audius id
         assert_eq!(song.source, ProviderId::Spotify);
         assert_eq!(song.external_ids.get(&ProviderId::Audius).map(String::as_str), Some("a1"));
         assert!(events.iter().any(|e| matches!(e, SearchEvent::ProviderError { provider: ProviderId::Jamendo, .. })));
         assert!(events.iter().any(|e| matches!(e, SearchEvent::ProviderError { provider: ProviderId::Deezer, message } if message == "timed out")));
-        // failed + timed-out providers now cool down
         assert!(r.cooldowns().is_cooling(ProviderId::Jamendo));
         assert!(r.cooldowns().is_cooling(ProviderId::Deezer));
         assert!(!r.cooldowns().is_cooling(ProviderId::Audius));
-    }
 
-    #[tokio::test]
-    async fn cooled_down_provider_is_skipped() {
         let m = Mock::new(ProviderId::Audius, Capabilities::FullPlayback, vec![]);
         let calls = m.calls.clone();
-        let r = resolver(vec![m]);
-        r.cooldowns().trip(ProviderId::Audius);
-        let mut rx = r.search_stream("x", 0);
-        assert_eq!(rx.recv().await, Some(SearchEvent::Done));
+        let r2 = resolver(vec![m]);
+        r2.cooldowns().trip(ProviderId::Audius);
+        let mut rx2 = r2.search_stream("x", 0);
+        assert_eq!(rx2.recv().await, Some(SearchEvent::Done));
         assert_eq!(calls.load(Ordering::SeqCst), 0);
     }
 
     #[tokio::test]
-    async fn resolves_known_source_by_priority() {
-        let r = resolver(vec![
+    async fn resolves_known_priority_searches_cache_and_fallbacks() {
+        let r_known = resolver(vec![
             Mock::new(ProviderId::Audius, Capabilities::FullPlayback, vec![]),
             Mock::new(ProviderId::YouTube, Capabilities::FullPlayback, vec![]),
         ]);
         let mut track = t(ProviderId::Spotify, "s", "Song", "Band", Some(1000));
         track.external_ids.insert(ProviderId::YouTube, "yt1".into());
         track.external_ids.insert(ProviderId::Audius, "au1".into());
-        let res = r.resolve(&track).await.unwrap().unwrap();
+        let res = r_known.resolve(&track).await.unwrap().unwrap();
         assert_eq!(res.source, PlaybackSource::Stream { provider: ProviderId::Audius, url: "https://s/au1".into(), mime: None });
         assert_eq!(res.confidence, 1.0);
-    }
 
-    #[tokio::test]
-    async fn metadata_only_track_is_searched_and_cached() {
         let audius = Mock::new(
             ProviderId::Audius,
             Capabilities::FullPlayback,
@@ -922,41 +947,34 @@ mod tests {
         let calls = audius.calls.clone();
         let yt = Mock::new(ProviderId::YouTube, Capabilities::FullPlayback, vec![t(ProviderId::YouTube, "yt", "Song", "Band", Some(200_000))]);
         let yt_calls = yt.calls.clone();
-        let r = resolver(vec![audius, yt]);
+        let r_search = resolver(vec![audius, yt]);
         let want = t(ProviderId::Spotify, "sp", "Song", "Band", Some(200_000));
-        let res = r.resolve(&want).await.unwrap().unwrap();
+        let res = r_search.resolve(&want).await.unwrap().unwrap();
         assert_eq!(res.track.id, "right");
         assert!(res.confidence >= SURE_CONFIDENCE);
-        assert_eq!(yt_calls.load(Ordering::SeqCst), 0, "YouTube quota must be spared on a sure match");
-        // second resolve hits the mapping cache: no new search
-        let again = r.resolve(&want).await.unwrap().unwrap();
-        assert_eq!(again.track.id, "right");
-        assert_eq!(calls.load(Ordering::SeqCst), 1);
-    }
+        assert_eq!(yt_calls.load(Ordering::SeqCst), 0);
+        let again = r_search.resolve(&want).await.unwrap().unwrap();
+        assert_eq!((again.track.id.as_str(), calls.load(Ordering::SeqCst)), ("right", 1));
 
-    #[tokio::test]
-    async fn falls_back_to_youtube_then_preview() {
-        let r = resolver(vec![
+        let r_yt = resolver(vec![
             Mock::new(ProviderId::Audius, Capabilities::FullPlayback, vec![]),
             Mock::new(ProviderId::YouTube, Capabilities::FullPlayback, vec![t(ProviderId::YouTube, "yt", "Song", "Band", Some(200_000))]),
         ]);
-        let res = r.resolve(&t(ProviderId::Spotify, "sp", "Song", "Band", Some(200_000))).await.unwrap().unwrap();
+        let res = r_yt.resolve(&want).await.unwrap().unwrap();
         assert!(matches!(res.source, PlaybackSource::Embed { provider: ProviderId::YouTube, .. }));
 
         let mut dz = t(ProviderId::Deezer, "dz1", "Song", "Band", Some(200_000));
         dz.isrc = Some("ISRC1".into());
-        let r = resolver(vec![Mock::new(ProviderId::Deezer, Capabilities::Preview, vec![dz])]);
-        let mut want = t(ProviderId::Spotify, "sp", "Song", "Band", Some(200_000));
-        want.isrc = Some("ISRC1".into());
-        let res = r.resolve(&want).await.unwrap().unwrap();
+        let r_prev = resolver(vec![Mock::new(ProviderId::Deezer, Capabilities::Preview, vec![dz])]);
+        let mut want_isrc = want;
+        want_isrc.isrc = Some("ISRC1".into());
+        let res = r_prev.resolve(&want_isrc).await.unwrap().unwrap();
         assert!(matches!(res.source, PlaybackSource::Preview { provider: ProviderId::Deezer, .. }));
-        // nothing at all
-        let r = resolver(vec![]);
-        assert!(r.resolve(&want).await.unwrap().is_none());
+        assert!(resolver(vec![]).resolve(&want_isrc).await.unwrap().is_none());
     }
 
-    #[test]
-    fn mapping_cache_persists() {
+    #[tokio::test]
+    async fn import_matching_and_mapping_cache_persistence() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("resolver_cache.json");
         let c = MappingCache::load(Some(path.clone()));
@@ -966,10 +984,7 @@ mod tests {
         let c2 = MappingCache::load(Some(path));
         assert_eq!(c2.get(&["k1".into()]).unwrap().1.track.id, "a");
         assert!(!c2.is_empty());
-    }
 
-    #[tokio::test]
-    async fn import_matching_uses_known_and_cached_without_stream_lookup() {
         let audius = Mock::new(
             ProviderId::Audius,
             Capabilities::FullPlayback,
@@ -979,13 +994,11 @@ mod tests {
         let r = resolver(vec![audius]);
         let enabled = vec![ProviderId::YouTube, ProviderId::Audius];
 
-        // 1. Track already has a full-source id: instant 0-call match.
         let yt_track = t(ProviderId::YouTube, "yt1", "Song", "Band", Some(200_000));
         assert_eq!(r.known_match(&yt_track, &enabled, false).unwrap().1, 1.0);
         assert_eq!(r.known_match(&yt_track, &enabled, true).unwrap().1, 1.0);
         assert_eq!(calls.load(Ordering::SeqCst), 0);
 
-        // 2. Metadata-only track searches once, remembers in cache, then hits cache with 0 calls.
         let want = t(ProviderId::Spotify, "sp1", "Song", "Band", Some(200_000));
         assert!(r.known_match(&want, &enabled, false).is_none());
         let (matched, conf) = r.match_by_search(&want, &enabled, false).await.unwrap();
@@ -995,8 +1008,35 @@ mod tests {
 
         let (cached, _) = r.cached_match(&want, &enabled, false).unwrap();
         assert_eq!(cached.id, "au1");
-        // youtube_only ignores non-YouTube cached mappings.
         assert!(r.cached_match(&want, &enabled, true).is_none());
         assert_eq!(calls.load(Ordering::SeqCst), 1);
+    }
+
+    #[tokio::test]
+    async fn slowed_version_does_not_hit_original_cache_or_match_original() {
+        let orig_yt = t(ProviderId::YouTube, "yt_orig", "Shabab(e)s im VIP", "Pashanim", Some(115_000));
+        let slowed_yt = t(ProviderId::YouTube, "yt_slow", "Shabab(e)s im VIP (slowed + reverb)", "Pashanim", Some(144_000));
+        let yt = Mock::new(
+            ProviderId::YouTube,
+            Capabilities::FullPlayback,
+            vec![orig_yt.clone(), slowed_yt.clone()],
+        );
+        let r = resolver(vec![yt]);
+
+        let want_orig = t(ProviderId::Deezer, "dz_orig", "Shabab(e)s im VIP", "Pashanim", Some(115_000));
+        let want_slowed = t(ProviderId::Deezer, "dz_slow", "Shabab(e)s im VIP (slowed + reverb)", "Pashanim", Some(144_000));
+
+        let res_orig = r.resolve(&want_orig).await.unwrap().unwrap();
+        assert_eq!(res_orig.track.id, "yt_orig");
+
+        // Switching to the official slowed version must resolve to the slowed video, not the cached original.
+        let res_slowed = r.resolve(&want_slowed).await.unwrap().unwrap();
+        assert_eq!(res_slowed.track.id, "yt_slow");
+
+        // Scoring must prefer the slowed candidate even with YouTube's negative bad_word bonus.
+        let orig_score = score_candidate(&want_slowed, &Candidate { track: orig_yt, bonus: 0.12 });
+        let slowed_score = score_candidate(&want_slowed, &Candidate { track: slowed_yt, bonus: -0.12 });
+        assert!(slowed_score > orig_score, "slowed={slowed_score} orig={orig_score}");
+        assert!(slowed_score >= SURE_CONFIDENCE, "slowed={slowed_score}");
     }
 }

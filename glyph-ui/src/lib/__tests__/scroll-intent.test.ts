@@ -112,58 +112,45 @@ describe("sideScroll wheel behavior", () => {
     delete (globalThis as any).cancelAnimationFrame;
   });
 
-  it("accumulates rapid mouse wheel ticks without losing scroll distance", async () => {
+  it("accumulates rapid wheel ticks, line-mode deltas, and direct trackpad deltas", async () => {
     const { sideScroll, _resetScrollIntent } = await import("../scroll-intent");
     _resetScrollIntent();
     const row = new FakeEl();
     const handle = sideScroll(row as unknown as HTMLElement);
 
     // 3 quick notches of 100px each, 32ms apart
-    const e1 = dispatchWheel(row, { deltaY: 100 });
-    expect(e1.defaultPrevented).toBe(true);
+    expect(dispatchWheel(row, { deltaY: 100 }).defaultPrevented).toBe(true);
     flushFrames(2, 16);
-    const e2 = dispatchWheel(row, { deltaY: 100 });
-    expect(e2.defaultPrevented).toBe(true);
+    expect(dispatchWheel(row, { deltaY: 100 }).defaultPrevented).toBe(true);
     flushFrames(2, 16);
-    const e3 = dispatchWheel(row, { deltaY: 100 });
-    expect(e3.defaultPrevented).toBe(true);
-
-    // Let smooth animation settle
+    expect(dispatchWheel(row, { deltaY: 100 }).defaultPrevented).toBe(true);
     flushFrames(60, 16);
     expect(row.scrollLeft).toBe(300);
-    handle.destroy();
-  });
 
-  it("handles line-mode wheel events (deltaMode === 1) cleanly", async () => {
-    const { sideScroll, _resetScrollIntent } = await import("../scroll-intent");
-    _resetScrollIntent();
-    const row = new FakeEl();
-    const handle = sideScroll(row as unknown as HTMLElement);
-
+    // Line-mode wheel event (deltaMode === 1)
+    row.scrollLeft = 0;
     dispatchWheel(row, { deltaY: 3, deltaMode: 1 });
     flushFrames(60, 16);
     expect(row.scrollLeft).toBe(120);
-    handle.destroy();
-  });
 
-  it("scrolls directly for small trackpad pixel deltas", async () => {
-    const { sideScroll, _resetScrollIntent } = await import("../scroll-intent");
-    _resetScrollIntent();
-    const row = new FakeEl();
-    const handle = sideScroll(row as unknown as HTMLElement);
-
-    const e = dispatchWheel(row, { deltaY: 18, deltaMode: 0 });
-    expect(e.defaultPrevented).toBe(true);
+    // Small trackpad pixel deltas scroll directly without starting rAF animation
+    row.scrollLeft = 0;
+    const tp = dispatchWheel(row, { deltaY: 18, deltaMode: 0 });
+    expect(tp.defaultPrevented).toBe(true);
     expect(row.scrollLeft).toBe(18);
     expect(rafQueue.size).toBe(0);
     handle.destroy();
   });
 
-  it("yields to Shift+wheel (deltaX dominant) and stops in-flight animation", async () => {
+  it("yields to Shift+wheel and ignores ctrl+wheel pinch zoom", async () => {
     const { sideScroll, _resetScrollIntent } = await import("../scroll-intent");
     _resetScrollIntent();
     const row = new FakeEl();
     const handle = sideScroll(row as unknown as HTMLElement);
+
+    const zoom = dispatchWheel(row, { deltaY: 100, ctrlKey: true });
+    expect(zoom.defaultPrevented).toBe(false);
+    expect(row.scrollLeft).toBe(0);
 
     dispatchWheel(row, { deltaY: 100 });
     expect(rafQueue.size).toBe(1);
@@ -236,18 +223,6 @@ describe("sideScroll wheel behavior", () => {
     expect(side.defaultPrevented).toBe(true);
     flushFrames(60, 16);
     expect(row.scrollLeft).toBe(100);
-    handle.destroy();
-  });
-
-  it("ignores ctrl+wheel pinch zoom", async () => {
-    const { sideScroll, _resetScrollIntent } = await import("../scroll-intent");
-    _resetScrollIntent();
-    const row = new FakeEl();
-    const handle = sideScroll(row as unknown as HTMLElement);
-
-    const zoom = dispatchWheel(row, { deltaY: 100, ctrlKey: true });
-    expect(zoom.defaultPrevented).toBe(false);
-    expect(row.scrollLeft).toBe(0);
     handle.destroy();
   });
 });

@@ -63,7 +63,7 @@
   import { fmtDay, listMeta } from "../fmt";
   import PlaylistGuide from "./lists/PlaylistGuide.svelte";
   import Avatar from "./profile/Avatar.svelte";
-  import { addedBy, avatarOf, collab, loadInfo, openInvite, openPeople, peopleOf, shownAddedBy, shownKey } from "../collab.svelte";
+  import { addedBy, avatarOf, collab, loadInfo, openInvite, openPeople, peopleOf, shownAddedBy, shownKey, watchCollab } from "../collab.svelte";
   import { fuzzyMatchText } from "../fuzzy";
   import { listId, trackKey, type ListKey, type Track } from "../api/types";
   import {
@@ -87,7 +87,14 @@
   // Made together: owner, the people who edit it, who added each song.
   const member = $derived(own?.collab?.role === "member");
   const mine = $derived(!!own && !member);
-  $effect(() => { if (own && app.account && !own.local_only) void loadInfo(own.id); });
+  $effect(() => {
+    if (!own || !app.account || own.local_only) return;
+    const id = own.id;
+    const ci = collab.info[id];
+    const live = !!own.collab || !!ci?.members.length || !!ci?.pending?.length || !!ci?.link;
+    if (live) return watchCollab(id, 30_000);
+    void loadInfo(id, true);
+  });
   const cinfo = $derived(own ? collab.info[own.id] : null);
   const author = $derived(l?.kind === "album" && l.artist.startsWith("@") ? l.artist : null);
   // A playlist made together, seen on someone's profile: everyone who edits it.

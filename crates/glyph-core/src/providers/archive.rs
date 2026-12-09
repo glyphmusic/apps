@@ -240,17 +240,14 @@ mod tests {
     use super::*;
 
     #[test]
-    fn query_is_sanitised_and_restricted() {
+    fn query_sanitization_and_doc_parsing() {
         let q = build_query("jazz: \"blue\" (OR) *").unwrap();
         assert!(q.contains("title:(jazz AND blue)"));
         assert!(q.contains("mediatype:audio"));
         assert!(q.contains("licenseurl:*creativecommons*"));
         assert!(!q.contains('"'));
         assert!(build_query("*** ()").is_none());
-    }
 
-    #[test]
-    fn parses_docs_with_array_fields() {
         let json = r#"{"response":{"numFound":2,"docs":[
           {"identifier":"abc","title":"T","creator":["A","B"]},
           {"identifier":"def"}]}}"#;
@@ -262,7 +259,7 @@ mod tests {
     }
 
     #[test]
-    fn download_quality_picks_siblings() {
+    fn file_and_quality_selection() {
         let f = |name: &str, format: &str| MetaFile { name: name.into(), format: Some(format.into()), length: Some(10.0) };
         let files = vec![
             f("02 Other.flac", "Flac"),
@@ -274,18 +271,15 @@ mod tests {
         assert_eq!(pick_download_file(&files, AudioQuality::Standard).unwrap().name, "01 Song.mp3");
         assert_eq!(pick_download_file(&files, AudioQuality::High).unwrap().name, "01 Song.flac");
         assert_eq!(pick_download_file(&files, AudioQuality::Low).unwrap().name, "01 Song_64kb.mp3");
-    }
 
-    #[test]
-    fn picks_mp3_and_encodes_path() {
-        let files = vec![
+        let files2 = vec![
             MetaFile { name: "a.flac".into(), format: Some("Flac".into()), length: None },
             MetaFile { name: "b c.mp3".into(), format: Some("128Kbps MP3".into()), length: Some(10.0) },
             MetaFile { name: "d.mp3".into(), format: Some("VBR MP3".into()), length: Some(10.0) },
         ];
-        assert_eq!(pick_file(&files).unwrap().name, "d.mp3");
+        assert_eq!(pick_file(&files2).unwrap().name, "d.mp3");
         // No FLAC sibling of the played file: stays on it.
-        assert_eq!(pick_download_file(&files, AudioQuality::High).unwrap().name, "d.mp3");
+        assert_eq!(pick_download_file(&files2, AudioQuality::High).unwrap().name, "d.mp3");
         assert_eq!(encode_path("sub dir/b c.mp3"), "sub%20dir/b%20c.mp3");
         assert!(is_free_license("https://creativecommons.org/licenses/by/4.0/"));
         assert!(!is_free_license("http://example.com/all-rights"));

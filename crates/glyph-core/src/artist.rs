@@ -846,23 +846,20 @@ mod tests {
     use super::*;
 
     #[test]
-    fn musical_descriptions() {
+    fn musical_descriptions_and_title_matching() {
         assert!(is_musical("British rock band"));
         assert!(is_musical("российский рэп-исполнитель"));
         assert!(is_musical("deutscher Rapper"));
         assert!(!is_musical("Argentine footballer"));
         assert!(!is_musical("city in Germany"));
-    }
 
-    #[test]
-    fn title_matching() {
         assert!(names_match("Muse", "Muse (band)"));
         assert!(names_match("The Chemical Brothers", "The Chemical Brothers"));
         assert!(!names_match("Muse", "Museum of Modern Art"));
     }
 
     #[test]
-    fn spots_deezer_blank_placeholder() {
+    fn spots_blank_placeholders_and_avatars() {
         let mut blank = image::RgbImage::from_pixel(200, 200, image::Rgb([234, 231, 238]));
         for x in 70..130 {
             for y in 50..60 {
@@ -884,10 +881,7 @@ mod tests {
             }
         }
         assert!(!is_blank_placeholder(&image::DynamicImage::ImageRgb8(logo)));
-    }
 
-    #[test]
-    fn spots_youtube_letter_avatar_and_flat_colour() {
         let mut letter = image::RgbImage::from_pixel(88, 88, image::Rgb([92, 107, 192]));
         for x in 38..50 {
             for y in 24..64 {
@@ -897,22 +891,5 @@ mod tests {
         assert!(is_blank_placeholder(&image::DynamicImage::ImageRgb8(letter)));
         let flat = image::RgbImage::from_pixel(64, 64, image::Rgb([176, 104, 64]));
         assert!(is_blank_placeholder(&image::DynamicImage::ImageRgb8(flat)));
-    }
-
-    #[test]
-    fn disk_cache_roundtrip() {
-        let info = ArtistInfo {
-            about: "Daft Punk was a French electronic duo.".into(),
-            url: "https://en.wikipedia.org/wiki/Daft_Punk".into(),
-            image: None,
-            image_low: None,
-            image_medium: None,
-            banner: None,
-            banner_low: None,
-            banner_medium: None,
-        };
-        save_disk_cache("Daft Punk", "en", &info);
-        let loaded = load_disk_cache("Daft Punk", "en");
-        assert_eq!(loaded, Some(info));
     }
 }

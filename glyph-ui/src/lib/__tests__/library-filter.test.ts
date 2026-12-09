@@ -9,22 +9,16 @@ describe("library filter & sort", () => {
     { l: { kind: "album", title: "Currents", artist: "Tame Impala", tracks: [] }, kind: "Album · Tame Impala", title: "Currents", count: 13, pinRank: 1, origIndex: 3 },
   ];
 
-  it("sorts pinned first in default mode", () => {
-    const out = filterAndSortTiles(tiles, "", "default");
-    expect(out.map((x) => x.title)).toEqual(["Sunday Morning", "Currents", "Liked Songs", "Ambient Focus"]);
-  });
-
-  it("sorts alphabetically in name mode", () => {
-    const out = filterAndSortTiles(tiles, "", "name");
-    expect(out.map((x) => x.title)).toEqual(["Ambient Focus", "Currents", "Liked Songs", "Sunday Morning"]);
-  });
-
-  it("sorts by song count descending in songs mode", () => {
-    const out = filterAndSortTiles(tiles, "", "songs");
-    expect(out.map((x) => x.title)).toEqual(["Liked Songs", "Ambient Focus", "Currents", "Sunday Morning"]);
-  });
-
-  it("filters tiles by title or subtitle (artist/kind)", () => {
+  it("sorts tiles by default, name, and song count and filters by title or subtitle", () => {
+    expect(filterAndSortTiles(tiles, "", "default").map((x) => x.title)).toEqual([
+      "Sunday Morning", "Currents", "Liked Songs", "Ambient Focus",
+    ]);
+    expect(filterAndSortTiles(tiles, "", "name").map((x) => x.title)).toEqual([
+      "Ambient Focus", "Currents", "Liked Songs", "Sunday Morning",
+    ]);
+    expect(filterAndSortTiles(tiles, "", "songs").map((x) => x.title)).toEqual([
+      "Liked Songs", "Ambient Focus", "Currents", "Sunday Morning",
+    ]);
     expect(filterAndSortTiles(tiles, "tame", "default").map((x) => x.title)).toEqual(["Currents"]);
     expect(filterAndSortTiles(tiles, "sun", "default").map((x) => x.title)).toEqual(["Sunday Morning"]);
   });

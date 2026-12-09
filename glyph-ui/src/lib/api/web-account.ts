@@ -1892,6 +1892,12 @@ export class WebAccountManager {
           if (t.pl.collab?.role === "member") {
             const lib = this.host.getLibrary();
             if (this.mirrorCollab(lib, cp, t.pl.collab.owner_id)) this.host.setLibrary(lib);
+          } else if (cp.ready) {
+            const localIds = t.pl.tracks.map((tr) => `${tr.source}:${tr.id}`);
+            const remoteIds = cp.tracks.map((tr) => `${tr.source}:${tr.id}`);
+            const tracksDiffer = localIds.length !== remoteIds.length || localIds.some((k, i) => k !== remoteIds[i]);
+            const nameDiffers = !!cp.name.trim() && t.pl.name !== cp.name.trim();
+            if (tracksDiffer || nameDiffers) this.scheduleSync(50);
           }
           return cp;
         } catch (e) {

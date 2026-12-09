@@ -31,7 +31,7 @@
   import { fmtDay } from "../fmt";
   import PlaylistGuide from "../pages/lists/PlaylistGuide.svelte";
   import Avatar from "../pages/profile/Avatar.svelte";
-  import { addedBy, avatarOf, collab, loadInfo, openInvite, openPeople, peopleOf, shownAddedBy, shownKey } from "../collab.svelte";
+  import { addedBy, avatarOf, collab, loadInfo, openInvite, openPeople, peopleOf, shownAddedBy, shownKey, watchCollab } from "../collab.svelte";
   import { listId, trackKey, type Track } from "../api/types";
   import { albumSkeletonCount, downloadsView, listSort, openNameDialog, playListTracks, removeDownloads, shownTracks, sortId, toggleListShuffle } from "../pages/lists/actions";
   import { cachedAlbumKind } from "../pages/lists/albumMeta.svelte";
@@ -98,7 +98,14 @@
   // Made together: owner, the people who edit it, who added each song.
   const member = $derived(ownPlaylist?.collab?.role === "member");
   const mine = $derived(!!ownPlaylist && !member);
-  $effect(() => { if (ownPlaylist && app.account && !ownPlaylist.local_only) void loadInfo(ownPlaylist.id); });
+  $effect(() => {
+    if (!ownPlaylist || !app.account || ownPlaylist.local_only) return;
+    const id = ownPlaylist.id;
+    const ci = collab.info[id];
+    const live = !!ownPlaylist.collab || !!ci?.members.length || !!ci?.pending?.length || !!ci?.link;
+    if (live) return watchCollab(id, 30_000);
+    void loadInfo(id, true);
+  });
   const cinfo = $derived(ownPlaylist ? collab.info[ownPlaylist.id] : null);
   // A playlist made together, seen on someone's profile: everyone who edits it.
   const shownPeople = $derived(l.kind === "album" && l.artist.startsWith("@") ? (collab.shown[shownKey(l.artist, l.title)] ?? []) : []);

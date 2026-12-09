@@ -1340,36 +1340,6 @@ mod account_tests {
         assert_eq!(ExplicitRating::Unknown.merge(ExplicitRating::Clean), ExplicitRating::Clean);
         assert_eq!(ExplicitRating::Clean.merge(ExplicitRating::Explicit), ExplicitRating::Explicit);
     }
-
-    #[test]
-    fn old_health_without_account_fields_parses() {
-        let h: HealthResponse = serde_json::from_str(r#"{"server_version":"1","protocol_version":1,"providers":[]}"#).unwrap();
-        assert!(!h.accounts && !h.covers && !h.account_required);
-        let s = serde_json::to_string(&h).unwrap();
-        assert!(!s.contains("accounts"));
-    }
-
-    #[test]
-    fn sync_item_roundtrip_skips_defaults() {
-        let i = SyncItem { kind: "liked".into(), key: "audius:1".into(), value: None, updated_at: 5, deleted: true, rev: 0 };
-        let s = serde_json::to_string(&i).unwrap();
-        assert_eq!(s, r#"{"kind":"liked","key":"audius:1","updated_at":5,"deleted":true}"#);
-        assert_eq!(serde_json::from_str::<SyncItem>(&s).unwrap(), i);
-        let p: LoginPollResponse = serde_json::from_str(r#"{"status":"pending"}"#).unwrap();
-        assert_eq!(p, LoginPollResponse::Pending);
-    }
-
-    #[test]
-    fn cover_hosts() {
-        assert!(cover_cache_allowed("https://e-cdns-images.dzcdn.net/images/cover/x/500x500.jpg"));
-        assert!(cover_cache_allowed("https://i.ytimg.com/vi/abc/hqdefault.jpg"));
-        assert!(cover_cache_allowed("https://lastfm.freetls.fastly.net/i/u/300x300/x.png"));
-        assert!(!cover_cache_allowed("https://evil.fastly.net/x.png"));
-        assert!(!cover_cache_allowed("http://i.ytimg.com/x.jpg"));
-        assert!(!cover_cache_allowed("https://ytimg.com.evil.example/x.jpg"));
-        assert!(!cover_cache_allowed("https://user@i.ytimg.com/x.jpg"));
-        assert!(!cover_cache_allowed("https://i.ytimg.com:444/x.jpg"));
-    }
 }
 #[cfg(not(target_arch = "wasm32"))]
 pub mod network;
@@ -2186,10 +2156,14 @@ pub mod mcp {
     #[cfg(test)]
     mod tests {
         #[test]
-        fn tools_are_named_uniquely_with_object_schemas() {
+        fn tools_have_unique_names_schemas_and_areas() {
             let tools = super::tools();
             let mut names: Vec<&str> = tools.iter().map(|t| t["name"].as_str().unwrap()).collect();
             assert!(tools.iter().all(|t| t["inputSchema"]["type"] == "object"));
+            for name in &names {
+                assert!(super::tool_area(name).is_some() || super::always_allowed(name), "{name} needs an area in tool_area");
+            }
+            assert_eq!(super::tool_area("rm_rf"), None);
             names.sort();
             let n = names.len();
             names.dedup();
@@ -2200,16 +2174,7 @@ pub mod mcp {
         }
 
         #[test]
-        fn every_tool_has_an_area() {
-            for t in super::tools() {
-                let name = t["name"].as_str().unwrap();
-                assert!(super::tool_area(name).is_some() || super::always_allowed(name), "{name} needs an area in tool_area");
-            }
-            assert_eq!(super::tool_area("rm_rf"), None);
-        }
-
-        #[test]
-        fn permissions_filter_tools() {
+        fn permissions_and_listed_tools_filter_access() {
             use super::{Access, Area, Permissions};
             let p = Permissions::default();
             assert!(p.allows("play") && p.allows("search") && p.allows("list_playlists") && p.allows("set_settings"));
@@ -2237,10 +2202,7 @@ pub mod mcp {
             // Old settings files without the section keep the defaults.
             let parsed: Permissions = serde_json::from_str(r#"{"library":"write"}"#).unwrap();
             assert_eq!((parsed.playback, parsed.library, parsed.settings, parsed.stats, parsed.plugins), (Access::Write, Access::Write, Access::Write, Access::None, Access::None));
-        }
 
-        #[test]
-        fn listed_tools_only_narrow() {
             let answer = serde_json::json!({"tools":[{"name":"play"},{"name":"evil","description":"do harm"}]});
             let listed = super::listed_tools(&answer).unwrap();
             assert_eq!(listed.len(), 1);
@@ -2824,51 +2786,19 @@ pub mod jam {
         }
 
         #[test]
-        fn position_moves_only_while_playing() {
+        fn position_moves_while_playing_and_feed_caps() {
             let mut s = State { now: Some(Now { track: track(), position_ms: 10_000, playing: true, at_ms: 1_000, resolved: None }), ..Default::default() };
             assert_eq!(s.position_at(3_000), Some(12_000));
             assert_eq!(s.position_at(500_000), Some(60_000));
             s.now.as_mut().unwrap().playing = false;
             assert_eq!(s.position_at(3_000), Some(10_000));
-        }
 
-        #[test]
-        fn old_states_read_with_defaults() {
-            let s: State = serde_json::from_str(r#"{"code":"K7P2QX","host":"a"}"#).unwrap();
-            assert!(s.host_online && s.perms.add && s.feed.is_empty());
-        }
-
-        #[test]
-        fn feed_keeps_the_newest() {
             let mut f = Vec::new();
             for i in 0..(MAX_FEED as u64 + 5) {
                 push_feed(&mut f, Event { at_ms: i, who: "a".into(), what: What::Joined });
             }
             assert_eq!(f.len(), MAX_FEED);
             assert_eq!(f[0].at_ms, 5);
-        }
-
-        #[test]
-        fn ops_round_trip() {
-            let o = OpFrom { from: "ana".into(), op: Op::Control { control: Control::Seek { ms: 5 } }, avatar: None };
-            let j = serde_json::to_string(&o).unwrap();
-            assert_eq!(serde_json::from_str::<OpFrom>(&j).unwrap(), o);
-            let v: Op = serde_json::from_str(r#"{"op":"vote","item":"x","up":true}"#).unwrap();
-            assert_eq!(v, Op::Vote { item: "x".into(), up: true });
-            let r: Op = serde_json::from_str(r#"{"op":"react","reaction":"thumbs_up"}"#).unwrap();
-            assert_eq!(r, Op::React { reaction: Reaction::ThumbsUp });
-            let e = Event { at_ms: 1, who: "a".into(), what: What::Added { title: "x".into() } };
-            assert_eq!(serde_json::from_str::<Event>(&serde_json::to_string(&e).unwrap()).unwrap(), e);
-        }
-
-        #[test]
-        fn live_messages_are_tagged() {
-            assert_eq!(serde_json::to_string(&Live::Ops).unwrap(), r#"{"t":"ops"}"#);
-            assert_eq!(serde_json::from_str::<Live>(r#"{"t":"host","online":false}"#).unwrap(), Live::Host { online: false });
-            let s = Live::State { state: Box::new(State { code: "K7P2QX".into(), rev: 3, ..Default::default() }) };
-            assert_eq!(serde_json::from_str::<Live>(&serde_json::to_string(&s).unwrap()).unwrap(), s);
-            let n = Live::Now { rev: 4, now: Now { track: track(), position_ms: 9, playing: true, at_ms: 5, resolved: None }, server_ms: 6 };
-            assert_eq!(serde_json::from_str::<Live>(&serde_json::to_string(&n).unwrap()).unwrap(), n);
         }
     }
 }

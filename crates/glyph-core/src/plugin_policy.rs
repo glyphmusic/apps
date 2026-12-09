@@ -76,7 +76,7 @@ pub fn public_ip(ip: std::net::IpAddr) -> bool {
 mod tests {
     use super::*;
     #[test]
-    fn raw_server_and_internal_calls_are_never_exposed() {
+    fn raw_calls_blocked_and_ui_paths_share_budget() {
         for f in ["server.fetch", "mcp.call", "account.token", "host.stopped", "admin.config", "net.raw", "audio.raw"] {
             assert!(!known_function(f), "{f}");
         }
@@ -87,6 +87,12 @@ mod tests {
         for f in ["library.download_url", "ui.slot_eval", "account.downloads"] {
             assert!(!known_function(f), "{f}");
         }
+
+        let mut b = CallBudget::default();
+        for _ in 0..6 { assert!(b.admit("search")); assert!(b.admit("ui.search")); }
+        assert!(!b.admit("player.play_song"));
+        assert!(!b.admit("ui.open_artist"));
+        assert!(b.admit("player.pause"));
     }
     #[test]
     fn private_and_metadata_destinations_are_blocked() {
@@ -94,13 +100,5 @@ mod tests {
             assert!(!public_ip(ip.parse().unwrap()), "{ip}");
         }
         for ip in ["1.1.1.1", "8.8.8.8", "2606:4700:4700::1111"] { assert!(public_ip(ip.parse().unwrap())); }
-    }
-    #[test]
-    fn ui_paths_share_the_service_budget() {
-        let mut b = CallBudget::default();
-        for _ in 0..6 { assert!(b.admit("search")); assert!(b.admit("ui.search")); }
-        assert!(!b.admit("player.play_song"));
-        assert!(!b.admit("ui.open_artist"));
-        assert!(b.admit("player.pause"));
     }
 }

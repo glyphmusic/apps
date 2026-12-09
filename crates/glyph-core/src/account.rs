@@ -2805,17 +2805,9 @@ mod tests {
         assert_ne!(a, derive_key("correct horse batterz", &[1; 16]).unwrap());
         assert_eq!(password_problem("short"), Some("too_short"));
         assert_eq!(password_problem("long enough pw"), None);
-    }
-}
 
-#[cfg(test)]
-mod kdf_vector {
-    /// Same vector as the browser login page (hash-wasm argon2id): every
-    /// client must derive the identical key or password sign-in breaks.
-    #[test]
-    fn matches_the_web_page() {
-        let k = super::derive_key("correct horse battery", &[1; 16]).unwrap();
-        let hex: String = k.iter().map(|b| format!("{b:02x}")).collect();
+        // Same vector as the browser login page (hash-wasm argon2id).
+        let hex: String = a.iter().map(|b| format!("{b:02x}")).collect();
         assert_eq!(hex, "dfada508e6511ebcce7457b66284b157a5f9a3890dbfb3ef4190cbc4280a8120");
     }
 }

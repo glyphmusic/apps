@@ -440,7 +440,7 @@ mod tests {
     use glyph_protocol::ProviderId;
 
     #[test]
-    fn resume_state_round_trip() {
+    fn resume_state_and_totals() {
         let mut s = MigrationState {
             service: Service::Spotify,
             profile: None,
@@ -459,10 +459,7 @@ mod tests {
         let text = serde_json::to_string(&s).unwrap();
         assert_eq!(serde_json::from_str::<MigrationState>(&text).unwrap(), s);
         assert_eq!(s.selected[1].playlist_id(), "1");
-    }
 
-    #[test]
-    fn totals() {
         let m = |id: &str| ImportMatch { original: test_track(ProviderId::Spotify, id, "t", "a", None), resolved: None };
         let res = ImportResult { name: "x".into(), origin: None, sure: vec![m("1"), m("2")], unsure: vec![m("3")], not_found: vec![m("4")], ordered: vec![test_track(ProviderId::Spotify, "1", "t", "a", None); 4] };
         let mut t = Totals::default();

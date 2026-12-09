@@ -1192,19 +1192,39 @@ mod tests {
     use super::*;
 
     #[test]
-    fn download_queue_settings_are_toml_only_and_backwards_compatible() {
+    fn toml_defaults_partial_and_legacy_backcompat() {
         let old = Config::from_toml("").unwrap();
         assert_eq!(old.audio.download_parallelism, 5);
         assert!(old.audio.download_adaptive);
         assert!(!old.providers.youtube_only);
+        assert!(old.providers.enabled.contains(&ProviderId::YouTube) && !old.providers.enabled.contains(&ProviderId::SoundCloud));
+        assert!(old.providers.enabled.contains(&ProviderId::Audius) && old.providers.enabled.contains(&ProviderId::LrcLib));
+        assert_eq!(old.providers.priority[0], ProviderId::YouTube);
+
         let edited = Config::from_toml("[audio]\ndownload_parallelism = 7\ndownload_adaptive = false\n[providers]\nyoutube_only = true\n").unwrap();
         assert_eq!(edited.audio.download_parallelism, 7);
         assert!(!edited.audio.download_adaptive);
         assert!(edited.providers.youtube_only);
+
+        let partial = Config::from_toml("server_url = \"https://x.example\"\n[keys]\nyoutube = \"abc\"").unwrap();
+        assert_eq!(partial.server_url, "https://x.example");
+        assert_eq!(partial.keys.youtube.as_deref(), Some("abc"));
+        assert!(partial.updates.check_on_start);
+        assert_eq!(partial.providers.priority.len(), 4);
+
+        let legacy_audio: Config = toml::from_str("[audio]\nquality = \"low\"\n").unwrap();
+        assert_eq!(legacy_audio.player, PlayerPrefs::default());
+        assert_eq!((legacy_audio.audio.download_quality, legacy_audio.audio.quality), (AudioQuality::High, AudioQuality::Low));
+
+        let mut vis_cfg = Config::from_toml("[visuals]\nintensity = 0.42\n").unwrap();
+        assert_eq!((vis_cfg.visuals.intensity, vis_cfg.visuals.music_reactivity), (0.42, 1.0));
+        vis_cfg.visuals.music_reactivity = 0.0;
+        let back = Config::from_toml(&toml::to_string(&vis_cfg).unwrap()).unwrap();
+        assert_eq!((back.visuals.intensity, back.visuals.music_reactivity), (0.42, 0.0));
     }
 
     #[test]
-    fn player_ui_and_local_folders_have_defaults_and_stay_local() {
+    fn ui_sharing_integrations_and_local_defaults() {
         let c = Config::from_toml("").unwrap();
         assert_eq!(c.ui, UiConfig::default());
         assert_eq!((c.ui.wheel_seek_s, c.ui.wheel_volume_pct), (5, 5));
@@ -1212,70 +1232,37 @@ mod tests {
         assert!(c.ui.keys.is_empty());
         assert!(c.local.folders.is_empty() && c.storage.download_dir.is_none());
         assert_eq!((c.audio.eq_bass_db, c.audio.eq_headroom_db), (0.0, 0.0));
-        let c = Config::from_toml("[ui]\ntext_scale = 9.0\n[ui.keys]\nzen = \"f11\"\n[local]\nfolders = [\"/m\"]\n").unwrap();
-        assert_eq!(c.ui.text_scale(), 1.3);
-        assert_eq!(c.ui.keys.get("zen").map(String::as_str), Some("f11"));
-        assert_eq!(c.local.folders, vec!["/m".to_string()]);
-        // Device-bound: never in shared settings.
-        let shared = crate::settings_share::to_json(&c);
+        assert!(c.sharing.glyph_links && c.sharing.community_charts);
+        assert!(c.integrations.discord_presence && !c.integrations.discord_jam_invite && c.integrations.discord_client_id.is_empty());
+        assert_eq!(c.integrations.discord_desktop_mode, "local");
+
+        let edited = Config::from_toml("[ui]\ntext_scale = 9.0\n[ui.keys]\nzen = \"f11\"\n[local]\nfolders = [\"/m\"]\n[sharing]\nglyph_links = false\ncommunity_charts = false\n[integrations]\ndiscord_presence = false\ndiscord_jam_invite = true\ndiscord_client_id = \"123456789012345678\"\ndiscord_desktop_mode = \"direct\"\n").unwrap();
+        assert_eq!(edited.ui.text_scale(), 1.3);
+        assert_eq!(edited.ui.keys.get("zen").map(String::as_str), Some("f11"));
+        assert_eq!(edited.local.folders, vec!["/m".to_string()]);
+        assert!(!edited.sharing.glyph_links && !edited.sharing.community_charts);
+        assert!(!edited.integrations.discord_presence && edited.integrations.discord_jam_invite);
+        assert_eq!(edited.integrations.discord_client_id, "123456789012345678");
+        assert_eq!(edited.integrations.discord_desktop_mode, "direct");
+
+        let shared = crate::settings_share::to_json(&edited);
         assert!(!shared.contains("folders") && !shared.contains("text_scale"));
     }
 
     #[test]
-    fn glyph_links_are_on_unless_turned_off() {
-        assert!(Config::default().sharing.glyph_links);
-        assert!(Config::from_toml("").unwrap().sharing.glyph_links);
-        assert!(!Config::from_toml("[sharing]
-glyph_links = false
-").unwrap().sharing.glyph_links);
-    }
-
-    #[test]
-    fn community_charts_are_on_unless_turned_off() {
-        assert!(Config::default().sharing.community_charts);
-        assert!(Config::from_toml("").unwrap().sharing.community_charts);
-        assert!(!Config::from_toml("[sharing]
-community_charts = false
-").unwrap().sharing.community_charts);
-    }
-
-    #[test]
-    fn discord_presence_defaults_on() {
-        let c = Config::default();
-        assert!(c.integrations.discord_presence);
-        assert!(!c.integrations.discord_jam_invite);
-        assert!(c.integrations.discord_client_id.is_empty());
-        assert_eq!(c.integrations.discord_desktop_mode, "local");
-        let c = Config::from_toml("[integrations]\ndiscord_presence = false\ndiscord_jam_invite = true\ndiscord_client_id = \"123456789012345678\"\ndiscord_desktop_mode = \"direct\"\n").unwrap();
-        assert!(!c.integrations.discord_presence);
-        assert!(c.integrations.discord_jam_invite);
-        assert_eq!(c.integrations.discord_client_id, "123456789012345678");
-        assert_eq!(c.integrations.discord_desktop_mode, "direct");
-    }
-
-    #[test]
-    fn source_defaults_search_server_play_local_with_rdlp() {
+    fn provider_modes_and_device_local_search() {
         let p = Config::from_toml("").unwrap().providers;
         assert!(!p.local_search);
         assert_eq!(p.youtube_mode, YouTubeMode::Local);
         assert_eq!(p.extractor, Extractor::RDlp);
+
         let mut config = Config::default();
         config.providers.youtube_mode = YouTubeMode::Server;
         config.providers.extractor = Extractor::YtDlp;
-        let encoded = toml::to_string(&config).unwrap();
-        let back = Config::from_toml(&encoded).unwrap().providers;
-        assert_eq!((back.youtube_mode, back.extractor), (YouTubeMode::Server, Extractor::YtDlp));
-    }
-
-    #[test]
-    fn local_search_is_device_specific_and_independent_of_playback() {
-        assert!(!Config::from_toml("").unwrap().providers.local_search);
-        let mut config = Config::default();
         config.providers.local_search = true;
         let encoded = toml::to_string(&config).unwrap();
-        let decoded = Config::from_toml(&encoded).unwrap();
-        assert!(decoded.providers.local_search);
-        assert_eq!(decoded.providers.youtube_mode, YouTubeMode::Local);
+        let back = Config::from_toml(&encoded).unwrap().providers;
+        assert_eq!((back.youtube_mode, back.extractor, back.local_search), (YouTubeMode::Server, Extractor::YtDlp, true));
         let shared = crate::settings_share::to_json(&config);
         assert!(!shared.contains("local_search"));
     }
@@ -1300,42 +1287,6 @@ community_charts = false
         let text = toml::to_string_pretty(&cfg).unwrap();
         let back = Config::from_toml(&text).unwrap();
         assert_eq!(cfg, back);
-    }
-
-    #[test]
-    fn partial_file_uses_defaults() {
-        let cfg = Config::from_toml("server_url = \"https://x.example\"
-[keys]
-youtube = \"abc\"").unwrap();
-        assert_eq!(cfg.server_url, "https://x.example");
-        assert_eq!(cfg.keys.youtube.as_deref(), Some("abc"));
-        assert!(cfg.updates.check_on_start);
-        assert_eq!(cfg.providers.priority.len(), 4);
-    }
-
-    #[test]
-    fn default_providers_prefer_youtube() {
-        let e = Config::default().providers.enabled;
-        assert!(e.contains(&ProviderId::YouTube) && !e.contains(&ProviderId::SoundCloud));
-        assert!(e.contains(&ProviderId::Audius) && e.contains(&ProviderId::LrcLib));
-        // YouTube (local yt-dlp) first; disabled providers are ignored by the resolver
-        assert_eq!(Config::default().providers.priority[0], ProviderId::YouTube);
-        // Older files without [player] / download_quality still load.
-        let c: Config = toml::from_str("[audio]\nquality = \"low\"\n").unwrap();
-        assert_eq!(c.player, PlayerPrefs::default());
-        assert_eq!(c.audio.download_quality, AudioQuality::High);
-        assert_eq!(c.audio.quality, AudioQuality::Low);
-    }
-
-    #[test]
-    fn legacy_glow_strength_keeps_music_response_default() {
-        let mut cfg = Config::from_toml("[visuals]\nintensity = 0.42\n").unwrap();
-        assert_eq!(cfg.visuals.intensity, 0.42);
-        assert_eq!(cfg.visuals.music_reactivity, 1.0);
-        cfg.visuals.music_reactivity = 0.0;
-        let back = Config::from_toml(&toml::to_string(&cfg).unwrap()).unwrap();
-        assert_eq!(back.visuals.intensity, 0.42);
-        assert_eq!(back.visuals.music_reactivity, 0.0);
     }
 
     #[test]

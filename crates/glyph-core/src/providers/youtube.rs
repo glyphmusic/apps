@@ -520,16 +520,13 @@ mod tests {
     use super::*;
 
     #[test]
-    fn iso_durations() {
+    fn iso_durations_and_title_cleaning() {
         assert_eq!(parse_iso8601_duration("PT3M45S"), Some(225_000));
         assert_eq!(parse_iso8601_duration("PT1H2M3S"), Some(3_723_000));
         assert_eq!(parse_iso8601_duration("PT45S"), Some(45_000));
         assert_eq!(parse_iso8601_duration("P0D"), None);
         assert_eq!(parse_iso8601_duration("nonsense"), None);
-    }
 
-    #[test]
-    fn cleans_titles() {
         assert_eq!(clean_video_title("Song (Official Video)"), "Song");
         assert_eq!(clean_video_title("Song [HD] (Lyrics)"), "Song");
         assert_eq!(clean_video_title("Song (feat. X)"), "Song (feat. X)");
@@ -537,17 +534,14 @@ mod tests {
     }
 
     #[test]
-    fn splits_video_metadata() {
+    fn video_metadata_and_scoring_bonuses() {
         let (a, t, topic) = split_video("Believer", "Imagine Dragons - Topic");
         assert_eq!((a.as_str(), t.as_str(), topic), ("Imagine Dragons", "Believer", true));
         let (a, t, topic) = split_video("Daft Punk - One More Time (Official Audio)", "Daft Punk");
         assert_eq!((a.as_str(), t.as_str(), topic), ("Daft Punk", "One More Time", false));
         let (a, t, _) = split_video("Just A Title", "SomeChannelVEVO");
         assert_eq!((a.as_str(), t.as_str()), ("SomeChannel", "Just A Title"));
-    }
 
-    #[test]
-    fn bonuses() {
         assert!(bonus_for("Song", true) > 0.1);
         assert!(bonus_for("Song (Official Audio)", false) > 0.0);
         assert!(bonus_for("Song (Live at X)", false) < 0.0);

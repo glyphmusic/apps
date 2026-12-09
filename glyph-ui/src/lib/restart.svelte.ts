@@ -7,7 +7,7 @@
 //   `window.__GLYPH_RESTARTING__` with the texts in the user's language;
 // - Android: the activity loads the page with `?restarting=1` when it
 //   reloads or recreates the WebView itself.
-import { backend } from "./api/backend";
+import { connect } from "./api/backend";
 import { t } from "./i18n.svelte";
 
 const MARK = "glyph.restarting";
@@ -73,7 +73,7 @@ export async function restartApp(how: "reload" | "app" = "reload", before?: () =
   await painted();
   before?.();
   if (how === "app") {
-    try { await backend().call("update_restart"); return; } catch { /* no host restart: reload */ }
+    try { await (await connect()).call("update_restart"); return; } catch { /* no host restart: reload */ }
   }
   location.reload();
 }

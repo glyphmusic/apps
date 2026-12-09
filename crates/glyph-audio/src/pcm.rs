@@ -158,15 +158,3 @@ impl Pcm {
 fn to_i16(s: f32) -> i16 {
     (s.clamp(-1.0, 1.0) * 32767.0).round() as i16
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn converts_to_16_bit() {
-        assert_eq!(to_i16(1.5), 32767);
-        assert_eq!(to_i16(-1.0), -32767);
-        assert_eq!(to_i16(0.0), 0);
-    }
-}

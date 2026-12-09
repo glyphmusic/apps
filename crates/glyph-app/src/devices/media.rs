@@ -231,7 +231,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn types() {
+    fn types_and_range_serving() {
         assert_eq!(guess_mime("https://r1.googlevideo.com/videoplayback?itag=140&mime=audio%2Fmp4&x=1", None), "audio/mp4");
         assert_eq!(guess_mime("https://cdn.example/a/b.ogg", None), "audio/ogg");
         assert_eq!(guess_mime("C:\\Music\\a.flac", None), "audio/flac");
@@ -241,10 +241,7 @@ mod tests {
         assert_eq!(parse_range("bytes=100-"), Some((100, None)));
         assert_eq!(parse_range("bytes=0-99"), Some((0, Some(99))));
         assert_eq!(parse_range("items=0-1"), None);
-    }
 
-    #[test]
-    fn serves_ranges() {
         let dir = std::env::temp_dir().join(format!("glyph-media-{}", glyph_core::random_token()));
         std::fs::create_dir_all(&dir).unwrap();
         let f = dir.join("song.mp3");

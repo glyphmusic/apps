@@ -332,10 +332,12 @@
         {#if onWeb() && !pwa.installed}
           <span transition:scale={{ duration: 150, start: 0.85 }}><IconAction name="download" label={t("web.install_app")} onclick={openInstallSheet} /></span>
         {/if}
-        <span class="mob-bell">
-          <IconAction name="bell" label={t("notif.title")} onclick={() => app.navigate("notifications")} />
-          {#if unreadCount() > 0}<span class="mob-ndot" aria-hidden="true"></span>{/if}
-        </span>
+        {#if app.config.notifications?.bell !== false}
+          <span class="mob-bell">
+            <IconAction name="bell" label={t("notif.title")} onclick={() => app.navigate("notifications")} />
+            {#if unreadCount() > 0}<span class="mob-ndot" aria-hidden="true"></span>{/if}
+          </span>
+        {/if}
         <span data-guide="mobile-devices"><IconAction name="monitor-speaker" label={t("connect.title")} color={connectActive ? "var(--accent)" : undefined} onclick={() => { app.showQueue = false; app.showDevices = true; }} /></span>
       {/snippet}
     </Header>

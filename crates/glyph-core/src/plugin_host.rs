@@ -632,7 +632,7 @@ mod tests {
     }
 
     #[test]
-    fn permissions_are_checked_before_anything_runs() {
+    fn permissions_stopped_and_unknown_calls_are_gated() {
         let dir = tempfile::tempdir().unwrap();
         let (mut s, rx) = state(dir.path());
         let r = handle(&mut s, br#"{"fn":"library.playlists"}"#);
@@ -646,22 +646,15 @@ mod tests {
         assert_eq!(permission_for("net.fetch"), Some("network"));
         assert!(handle(&mut s, b"nope")["error"].is_string());
         assert!(handle(&mut s, br#"{"fn":"ui.toast","args":[1]}"#)["error"].is_string());
+        assert!(handle(&mut s, br#"{"fn":"host.stopped"}"#)["error"].is_string());
+        assert!(rx.is_empty());
+        s.active.store(false, Ordering::Release);
+        assert!(handle(&mut s, br#"{"fn":"player.next"}"#)["error"].is_string());
+        assert!(rx.is_empty());
     }
 
     #[test]
-    fn calls_go_to_the_app() {
-        let dir = tempfile::tempdir().unwrap();
-        let (mut s, rx) = state(dir.path());
-        std::thread::spawn(move || {
-            let c = rx.recv().unwrap();
-            assert_eq!(c.plugin, "probe");
-            let _ = c.reply.send(json!({ "ok": c.func }));
-        });
-        assert_eq!(handle(&mut s, br#"{"fn":"player.next"}"#), json!({ "ok": "player.next" }));
-    }
-
-    #[test]
-    fn storage_persists_and_has_a_limit() {
+    fn storage_limits_and_timers_work() {
         let dir = tempfile::tempdir().unwrap();
         let (mut s, _rx) = state(dir.path());
         assert_eq!(handle(&mut s, br#"{"fn":"storage.set","args":{"key":"a","value":[1,2]}}"#), json!({ "ok": null }));
@@ -671,12 +664,7 @@ mod tests {
         let big = format!(r#"{{"fn":"storage.set","args":{{"key":"b","value":"{}"}}}}"#, "x".repeat(MAX_STORAGE));
         assert!(handle(&mut s, big.as_bytes())["error"].is_string());
         assert!(s.storage.get("b").is_none());
-    }
 
-    #[test]
-    fn timers_fire_and_repeat() {
-        let dir = tempfile::tempdir().unwrap();
-        let (mut s, _rx) = state(dir.path());
         handle(&mut s, br#"{"fn":"timer.set","args":{"id":"once","ms":50}}"#);
         handle(&mut s, br#"{"fn":"timer.set","args":{"id":"tick","ms":50,"repeat":true}}"#);
         for t in &mut s.timers {
@@ -689,17 +677,13 @@ mod tests {
     }
 
     #[test]
-    fn fetch_stays_on_allowed_hosts() {
-        let m = manifest();
+    fn network_fetch_blocks_unlisted_hosts_servers_and_reserved_headers() {
+        let mut m = manifest();
         assert!(fetch(&m, &json!({ "url": "http://api.example.com/x" }), &[], None).is_err());
         assert!(fetch(&m, &json!({ "url": "https://evil.com/x" }), &[], None).is_err());
         assert!(fetch(&m, &json!({ "url": "https://api.example.com:8443/x" }), &[], None).is_err());
         assert!(fetch(&m, &json!({ "url": "https://api.example.com/x", "method": "TRACE" }), &[], None).is_err());
-    }
 
-    #[test]
-    fn server_destinations_and_identity_headers_are_not_plugin_capabilities() {
-        let mut m = manifest();
         m.network = vec!["*.example.com".into()];
         for url in ["https://api.example.com/v1/config", "https://user:pass@api.example.com/", "https://api.example.com/#secret"] {
             assert!(checked_url(&m, &json!({"url": url}), &["api.example.com".into()]).is_err());
@@ -707,23 +691,12 @@ mod tests {
         for header in ["Host", "Cookie", "X-Glyph-Server-Authorization", "X-Forwarded-For", "Content-Length"] {
             assert!(!allowed_header(header));
         }
-        assert!(allowed_header("Authorization")); // Only explicitly supplied, plugin-owned credentials.
+        assert!(allowed_header("Authorization"));
         assert!(inject_credentials(&m, &json!({"credentials":{"query":{"key":"account:token"}}}), &mut reqwest::Url::parse("https://api.example.com/").unwrap()).is_err());
     }
 
     #[test]
-    fn stopped_and_unknown_calls_cannot_reach_the_app() {
-        let dir = tempfile::tempdir().unwrap();
-        let (mut s, rx) = state(dir.path());
-        assert!(handle(&mut s, br#"{"fn":"host.stopped"}"#)["error"].is_string());
-        assert!(rx.is_empty());
-        s.active.store(false, Ordering::Release);
-        assert!(handle(&mut s, br#"{"fn":"player.next"}"#)["error"].is_string());
-        assert!(rx.is_empty());
-    }
-
-    #[test]
-    fn credential_injection_rejects_destination_and_field_changes_before_loading_keys() {
+    fn credential_injection_scope_and_redaction() {
         let mut m = manifest();
         m.settings = serde_json::from_value(json!([{"id":"account","items":[{
             "id":"api_key", "type":"text", "label":"Key", "secret":true,
@@ -738,18 +711,23 @@ mod tests {
             let error = inject_credentials(&m, &args, &mut reqwest::Url::parse(url).unwrap()).unwrap_err();
             assert!(error.to_string().contains("bound to a different"));
         }
-    }
-
-    #[test]
-    fn direct_credential_echoes_are_redacted() {
         let secrets = vec!["private-key".into(), "a/b".into()];
         assert_eq!(redact_credentials("private-key a%2Fb a/b".into(), &secrets), "[redacted] [redacted] [redacted]");
     }
 
     /// A hand-written module: on each event it reads the event, calls
-    /// `player.next` and logs; `glyph_start` sets a timer.
+    /// `player.next` and logs.
     #[test]
-    fn runs_a_module_end_to_end() {
+    fn runs_wasm_module_and_forwards_app_calls() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut s, direct_rx) = state(dir.path());
+        std::thread::spawn(move || {
+            let c = direct_rx.recv().unwrap();
+            assert_eq!(c.plugin, "probe");
+            let _ = c.reply.send(json!({ "ok": c.func }));
+        });
+        assert_eq!(handle(&mut s, br#"{"fn":"player.next"}"#), json!({ "ok": "player.next" }));
+
         let wat = r#"
           (module
             (import "glyph" "call" (func $call (param i32 i32) (result i32)))
@@ -765,7 +743,6 @@ mod tests {
               (drop (call $call (i32.const 0) (i32.const 20)))))
         "#;
         let _env = crate::paths::ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-        let dir = tempfile::tempdir().unwrap();
         std::env::set_var("GLYPH_DATA_DIR", dir.path());
         let pdir = plugins::plugins_dir().join("probe");
         std::fs::create_dir_all(&pdir).unwrap();

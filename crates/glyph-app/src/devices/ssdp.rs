@@ -85,16 +85,13 @@ mod tests {
     use super::*;
 
     #[test]
-    fn search_message() {
+    fn builds_msearch_and_parses_ssdp_answers() {
         let m = m_search(MEDIA_RENDERER, 2);
         assert!(m.starts_with("M-SEARCH * HTTP/1.1\r\n"));
         assert!(m.contains("MAN: \"ssdp:discover\"\r\n"));
         assert!(m.contains("ST: urn:schemas-upnp-org:device:MediaRenderer:1\r\n"));
         assert!(m.ends_with("\r\n\r\n"));
-    }
 
-    #[test]
-    fn parses_answers() {
         let sonos = "HTTP/1.1 200 OK\r\nCACHE-CONTROL: max-age = 1800\r\nEXT:\r\nLOCATION: http://192.168.1.30:1400/xml/device_description.xml\r\nSERVER: Linux UPnP/1.0 Sonos/70.3-35220 (ZPS9)\r\nST: urn:schemas-upnp-org:device:ZonePlayer:1\r\nUSN: uuid:RINCON_48A6B8C1D2E301400::urn:schemas-upnp-org:device:ZonePlayer:1\r\nX-RINCON-HOUSEHOLD: Sonos_abc\r\n\r\n";
         let r = parse_response(sonos).unwrap();
         assert_eq!(r.location, "http://192.168.1.30:1400/xml/device_description.xml");

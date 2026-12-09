@@ -38,21 +38,28 @@ export function isWeb(): boolean {
 }
 
 let current: Backend | null = null;
+let connecting: Promise<Backend> | null = null;
 
 export async function connect(): Promise<Backend> {
   if (current) return current;
-  if (isTauri()) {
-    const { TauriBackend } = await import("./tauri");
-    current = new TauriBackend();
-  } else if (import.meta.env.VITE_GLYPH_WEB === "1" || isWeb()) {
-    // (The first test is fixed at build time, so the web build leaves the demo out.)
-    const { WebBackend } = await import("./web");
-    current = new WebBackend();
-  } else {
-    const { DemoBackend } = await import("./demo");
-    current = new DemoBackend();
-  }
-  return current;
+  if (connecting) return connecting;
+  connecting = (async () => {
+    if (isTauri()) {
+      const { TauriBackend } = await import("./tauri");
+      current = new TauriBackend();
+    } else if (import.meta.env.VITE_GLYPH_WEB === "1" || isWeb()) {
+      // (The first test is fixed at build time, so the web build leaves the demo out.)
+      const { WebBackend } = await import("./web");
+      current = new WebBackend();
+    } else {
+      const { DemoBackend } = await import("./demo");
+      current = new DemoBackend();
+    }
+    return current;
+  })().finally(() => {
+    connecting = null;
+  });
+  return connecting;
 }
 
 export function backend(): Backend {

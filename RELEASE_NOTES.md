@@ -1,9 +1,8 @@
-# Glyph 0.17.4 - 2026-12-09
+# Glyph 0.17.5 - 2026-12-09
 
-- **Notifications**: what you read or remove stays that way on every device; on the phone swipe one away or use its x, and hide a new release on Home.
-- **Jam on Desktop**: a computer relaying your phone shows its Jam in Discord, with the Join Jam button when the phone shares it.
-- **Spatial audio**: the 5.1 check is much faster through r-dlp and already runs for search results and upcoming songs, so a preloaded song starts as 5.1.
-- **Sound menu**: it fades in and out, and section titles on artist and profile pages are bigger.
-- **Desktop fixes**: the Sound menu now changes speed, pitch and reverb, and official versions, saving lyrics, the 5.1 check, taste export and import work again.
+- **Shared playlists**: owners see pending invites and can cancel them; shared playlists refresh live, and invite links open reliably on cold start.
+- **Notifications**: click a person or playlist right in a notification to open it, and hiding the bell in Settings now also hides it on phones.
+- **Now Playing**: quick Sound menu button next to the volume bar.
+- **Song matching**: slowed, sped up, remix, live and acoustic versions no longer get mixed up with the original.
 
 See CHANGELOG.md for the complete changes.

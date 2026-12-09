@@ -126,7 +126,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn test_compute_throttling_policy() {
+    fn throttling_policy_and_efficiency_mode_apply() {
         let (ctrl, state) = compute_throttling_policy(true, true);
         assert_eq!(
             ctrl,
@@ -148,14 +148,9 @@ mod tests {
         let (ctrl, state) = compute_throttling_policy(false, false);
         assert_eq!(ctrl, PROCESS_POWER_THROTTLING_EXECUTION_SPEED);
         assert_eq!(state, 0);
-    }
 
-    #[test]
-    fn test_set_process_efficiency_mode_self() {
         let pid = unsafe { GetCurrentProcessId() };
-        let ok_on = set_process_efficiency_mode(pid, true);
-        assert!(ok_on);
-        let ok_off = set_process_efficiency_mode(pid, false);
-        assert!(ok_off);
+        assert!(set_process_efficiency_mode(pid, true));
+        assert!(set_process_efficiency_mode(pid, false));
     }
 }

@@ -43,7 +43,7 @@
 {#if app.uiRefreshOpen}<UiRefreshModal />{/if}
 {#if app.nameDialog}<NameDialog />{/if}
 {#if collab.inviteFor}<CollabDialog />{/if}
-{#if collab.accept}<CollabAccept />{/if}
+{#if collab.accept}{#key collab.accept}<CollabAccept />{/key}{/if}
 {#if jam.accept}<JamAccept />{/if}
 {#if app.sharedPreview?.prompt}<ShareAccept />{/if}
 {#if app.confirm}<ConfirmDialog />{/if}

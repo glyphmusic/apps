@@ -750,16 +750,13 @@ mod tests {
     }
 
     #[test]
-    fn bad_remote_values_are_ignored() {
+    fn bad_remote_and_in_flight_edit_with_echo() {
         let mut c = Config::default();
         let mut st = SyncState::default();
         let r = apply(&mut c, &mut st, &[item(&setting("audio"), serde_json::json!({"nonsense": 1})), item(&setting("future"), serde_json::json!({}))], None, None);
         assert!(!r.changed);
         assert_eq!(c, Config::default());
-    }
 
-    #[test]
-    fn in_flight_local_edit_is_not_reverted_and_pushes_next() {
         let mut remote_cfg = Config::default();
         remote_cfg.audio.eq_enabled = true;
         let remote_audio = items(&remote_cfg, None).into_iter().find(|(k, _)| *k == setting("audio")).unwrap();
@@ -776,10 +773,7 @@ mod tests {
         assert!(st.matches_known(&setting("audio"), Some(&remote_audio.1)));
         let snap = crate::sync::Snapshot { items: items(&local_cfg, None), ..Default::default() };
         assert!(st.changes(&snap, 10).iter().any(|i| i.kind == kind::SETTING && i.key == "audio"));
-    }
 
-    #[test]
-    fn pushed_setting_echo_matches_known_even_after_local_change() {
         let mut cfg = Config::default();
         cfg.audio.eq_enabled = true;
         let mut st = SyncState::default();

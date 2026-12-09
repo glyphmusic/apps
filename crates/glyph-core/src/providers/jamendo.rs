@@ -139,7 +139,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn parses_results() {
+    fn parses_results_and_download_permission() {
         let json = r#"{"headers":{"status":"success"},"results":[
           {"id":"1234","name":"Song","duration":185,"artist_name":"Band","album_name":"LP",
            "album_image":"https://img/1.jpg","audio":"https://prod/1.mp3","shareurl":"https://www.jamendo.com/track/1234"}]}"#;
@@ -148,10 +148,7 @@ mod tests {
         assert_eq!(t[0].id, "1234");
         assert_eq!(t[0].duration_ms, Some(185_000));
         assert_eq!(t[0].album.as_deref(), Some("LP"));
-    }
 
-    #[test]
-    fn download_needs_permission() {
         let r: Resp = serde_json::from_str(r#"{"results":[
           {"id":"1","name":"A","audiodownload":"https://dl/1","audiodownload_allowed":true},
           {"id":"2","name":"B","audiodownload":"https://dl/2","audiodownload_allowed":false},

@@ -11,7 +11,7 @@
   import { backend } from "../api/backend";
   import { t, tf } from "../i18n.svelte";
   import { eatTap } from "../ui.svelte";
-  import { avatarOf, collab, refreshCollab, shownKey } from "../collab.svelte";
+  import { avatarOf, collab, loadInfo, refreshCollab, shownKey } from "../collab.svelte";
   import type { InviteInfo } from "../api/types";
 
   const code = collab.accept!;
@@ -49,9 +49,18 @@
     previewList = { artist: author, title: inv.name };
   }
 
-  if (!app.account) {
-    failed = t("collab.sign_in");
-  } else {
+  let fetched = false;
+
+  $effect(() => {
+    const account = app.account;
+    const starting = app.backendState.kind === "connecting";
+    if (!account) {
+      if (!starting && !fetched) failed = t("collab.sign_in");
+      return;
+    }
+    if (fetched) return;
+    fetched = true;
+    failed = null;
     if (known) openPreview(known, true);
     backend().call<InviteInfo | null>("collab_invite_info", { code })
       .then((i) => {
@@ -70,7 +79,7 @@
         if (!known) failed = t("collab.invite_gone");
         else openPreview(known, false);
       });
-  }
+  });
 
   const bodyParts = $derived(t("collab.accept.body").split("{who}"));
 
@@ -86,6 +95,7 @@
       await refreshCollab();
       close();
       const id = `collab:${ownerId}:${pid}`;
+      void loadInfo(id, true);
       if (app.playlist(id)) app.openListView({ kind: "playlist", id }, !replace);
       app.toast(tf("collab.joined", { name: info.name }), "ok");
     } catch (e) {

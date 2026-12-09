@@ -22,16 +22,13 @@ const SEARCH_FIXTURE: &str = r#"{
 }"#;
 
 #[test]
-fn video_ids_are_strict() {
+fn video_ids_and_command_args_are_safe() {
     assert!(valid_video_id("dQw4w9WgXcQ"));
     assert!(valid_video_id("a-b_c-d_e-f"));
     for bad in ["", "dQw4w9WgXc", "dQw4w9WgXcQQ", "--exec=cal", "dQw4w9WgX/Q", "https://x.y", "dQw4w9WgXc ", "dQw4w9WgXcä"] {
         assert!(!valid_video_id(bad), "{bad:?} must be rejected");
     }
-}
 
-#[test]
-fn resolve_args_are_fixed_and_end_with_the_url() {
     let a = resolve_args("dQw4w9WgXcQ", None).unwrap();
     assert_eq!(a.last().unwrap(), "https://www.youtube.com/watch?v=dQw4w9WgXcQ");
     assert_eq!(a[a.len() - 2], "--");
@@ -50,14 +47,11 @@ fn resolve_args_are_fixed_and_end_with_the_url() {
     assert_eq!(a[i + 1], "node");
     let deno = JsRuntime { name: "deno", path: "deno".into() };
     assert!(!resolve_args("dQw4w9WgXcQ", Some(&deno)).unwrap().iter().any(|x| x == "--js-runtimes"));
-}
 
-#[test]
-fn search_args_keep_the_query_one_argument() {
-    let a = search_args("  --exec evil\n\tsong  ", 10, None).unwrap();
-    assert_eq!(a.last().unwrap(), "ytsearch10:--exec evil song");
-    assert_eq!(a[a.len() - 2], "--");
-    assert!(a.iter().any(|x| x == "--flat-playlist") && a.iter().any(|x| x == "--dump-single-json"));
+    let s = search_args("  --exec evil\n\tsong  ", 10, None).unwrap();
+    assert_eq!(s.last().unwrap(), "ytsearch10:--exec evil song");
+    assert_eq!(s[s.len() - 2], "--");
+    assert!(s.iter().any(|x| x == "--flat-playlist") && s.iter().any(|x| x == "--dump-single-json"));
     assert!(search_args("x", 999, None).unwrap().last().unwrap().starts_with("ytsearch25:"));
     assert!(search_args(" \n ", 5, None).is_err());
     let long = "a".repeat(500);
@@ -65,7 +59,7 @@ fn search_args_keep_the_query_one_argument() {
 }
 
 #[test]
-fn parses_resolve_output() {
+fn parses_resolve_and_search_output() {
     let a = parse_resolve(RESOLVE_FIXTURE.as_bytes(), 1_760_000_000).unwrap();
     assert_eq!(a.video_id, "dQw4w9WgXcQ");
     assert!(a.url.contains("itag=140"));
@@ -74,7 +68,6 @@ fn parses_resolve_output() {
     assert_eq!(a.channel, "Rick Astley");
     assert_eq!(a.expires, 1_760_700_000);
 
-    // Format only in the list, no expire param.
     let j = r#"{"id":"dQw4w9WgXcQ","title":"t","format_id":"140","formats":[{"format_id":"140","ext":"m4a","acodec":"mp4a.40.2","url":"https://g/v?itag=140"}]}"#;
     let a = parse_resolve(j.as_bytes(), 100).unwrap();
     assert_eq!(a.url, "https://g/v?itag=140");
@@ -84,18 +77,13 @@ fn parses_resolve_output() {
     assert!(parse_resolve(br#"{"id":"dQw4w9WgXcQ","title":"t","url":"http://plain"}"#, 0).is_err());
     assert!(parse_resolve(br#"{"id":"bad","url":"https://x"}"#, 0).is_err());
     assert!(parse_resolve(br#"{"id":"dQw4w9WgXcQ","url":"https://x","live_status":"is_live"}"#, 0).is_err());
-}
 
-#[test]
-fn parses_search_output() {
     let c = parse_search(SEARCH_FIXTURE.as_bytes()).unwrap();
     let ids: Vec<&str> = c.iter().map(|c| c.track.id.as_str()).collect();
     assert_eq!(ids, ["7wtfhZwyrcc", "IhP3J0j9JmY"]);
-    assert_eq!(c[0].track.artist, "Imagine Dragons");
-    assert_eq!(c[0].track.title, "Believer");
+    assert_eq!((c[0].track.artist.as_str(), c[0].track.title.as_str()), ("Imagine Dragons", "Believer"));
     assert_eq!(c[0].track.duration_ms, Some(217_000));
     assert_eq!(c[0].track.source, glyph_protocol::ProviderId::YouTube);
-    // Topic channel: clean metadata and a bonus
     assert_eq!(c[1].track.artist, "Imagine Dragons");
     assert!(c[1].bonus > c[0].bonus);
     assert!(parse_search(br#"{"entries":[]}"#).unwrap().is_empty());
@@ -103,28 +91,17 @@ fn parses_search_output() {
 }
 
 #[test]
-fn errors_are_classified() {
+fn errors_and_forbidden_are_classified() {
     let e = classify("[youtube] x: Downloading webpage\nERROR: [youtube] dQw4w9WgXcQ: Video unavailable\n");
     assert!(matches!(e.downcast_ref::<ProviderError>(), Some(ProviderError::NotFound)));
     let e = classify("ERROR: [youtube] x: Sign in to confirm you're not a bot.");
     assert!(crate::provider::should_cool_down(&e));
     assert!(e.to_string().contains("Sign in to confirm"));
     assert_eq!(error_line(""), "yt-dlp failed");
-}
 
-#[test]
-fn sums_and_assets() {
-    let h = "a".repeat(64);
-    let text = format!("{}  yt-dlp\n{h}  yt-dlp.exe\n{}  yt-dlp_macos\n", "b".repeat(64), "c".repeat(64));
-    assert_eq!(parse_sums(&text, "yt-dlp.exe"), Some(h));
-    assert_eq!(parse_sums(&text, "yt-dlp_linux"), None);
-    assert_eq!(parse_sums("short  yt-dlp.exe", "yt-dlp.exe"), None);
-    #[cfg(all(windows, target_arch = "x86_64"))]
-    assert_eq!(release_asset(), Some("yt-dlp_win.zip"));
-    #[cfg(target_os = "macos")]
-    assert_eq!(release_asset(), Some("yt-dlp_macos.zip"));
-    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-    assert_eq!(release_asset(), Some("yt-dlp_linux.zip"));
+    assert!(is_forbidden(&anyhow::Error::from(ProviderError::Http(403))));
+    assert!(!is_forbidden(&anyhow::Error::from(ProviderError::Http(500))));
+    assert!(!is_forbidden(&anyhow!("other")));
 }
 
 fn write_zip(path: &Path, entries: &[(&str, &[u8])]) {
@@ -143,7 +120,19 @@ fn write_zip(path: &Path, entries: &[(&str, &[u8])]) {
 }
 
 #[test]
-fn unpacks_onedir_release() {
+fn release_sums_unpack_and_locate() {
+    let h = "a".repeat(64);
+    let text = format!("{}  yt-dlp\n{h}  yt-dlp.exe\n{}  yt-dlp_macos\n", "b".repeat(64), "c".repeat(64));
+    assert_eq!(parse_sums(&text, "yt-dlp.exe"), Some(h));
+    assert_eq!(parse_sums(&text, "yt-dlp_linux"), None);
+    assert_eq!(parse_sums("short  yt-dlp.exe", "yt-dlp.exe"), None);
+    #[cfg(all(windows, target_arch = "x86_64"))]
+    assert_eq!(release_asset(), Some("yt-dlp_win.zip"));
+    #[cfg(target_os = "macos")]
+    assert_eq!(release_asset(), Some("yt-dlp_macos.zip"));
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    assert_eq!(release_asset(), Some("yt-dlp_linux.zip"));
+
     let dir = tempfile::tempdir().unwrap();
     let zip_path = dir.path().join("r.zip");
     let exe = exe_name(if cfg!(windows) { "yt-dlp" } else { "yt-dlp_linux" });
@@ -156,13 +145,15 @@ fn unpacks_onedir_release() {
     assert!(dest.join("_internal").join("base_library.zip").is_file());
     assert!(!dest.join("stale").exists(), "old files are removed");
 
-    // No executable inside: refused.
     write_zip(&zip_path, &[("_internal/x", b"x")]);
     assert!(unpack(&zip_path, &dir.path().join("out2")).is_err());
-    // Entries escaping the folder never land outside it.
     write_zip(&zip_path, &[("../escaped", b"x"), (exe.as_str(), b"bin")]);
     let _ = unpack(&zip_path, &dir.path().join("out3"));
     assert!(!dir.path().join("escaped").exists());
+
+    let f = dir.path().join(exe_name("my-ytdlp"));
+    std::fs::write(&f, b"").unwrap();
+    assert_eq!(locate(Some(f.to_str().unwrap())), Some(f));
 }
 
 #[test]
@@ -261,19 +252,4 @@ fn audio_cache_and_headers() {
     assert!(!dir.path().join("old.m4a").exists());
     assert!(dir.path().join("mid.m4a").exists() && dir.path().join("new.m4a").exists());
     assert!(cached_audio("not-an-id").is_none());
-}
-
-#[test]
-fn forbidden_is_detected() {
-    assert!(is_forbidden(&anyhow::Error::from(ProviderError::Http(403))));
-    assert!(!is_forbidden(&anyhow::Error::from(ProviderError::Http(500))));
-    assert!(!is_forbidden(&anyhow!("other")));
-}
-
-#[test]
-fn locate_prefers_configured_file() {
-    let dir = tempfile::tempdir().unwrap();
-    let f = dir.path().join(exe_name("my-ytdlp"));
-    std::fs::write(&f, b"").unwrap();
-    assert_eq!(locate(Some(f.to_str().unwrap())), Some(f));
 }

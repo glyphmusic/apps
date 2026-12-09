@@ -202,21 +202,17 @@ mod tests {
         assert!(!PlaybackSession::pos_path_for(&lib).exists());
 
         let _ = std::fs::remove_dir_all(lib.parent().unwrap());
-    }
 
-    #[test]
-    fn corrupt_queue_indices_are_sanitized() {
-        let mut q = Queue::new();
-        let t1 = test_track(ProviderId::Audius, "1", "First", "Artist A", None);
-        let t2 = test_track(ProviderId::Audius, "2", "Second", "Artist B", None);
-        q.restore(QueueSnapshot {
+        // Corrupt queue indices are sanitized on restore.
+        let mut q2 = Queue::new();
+        q2.restore(QueueSnapshot {
             base: vec![t1, t2],
             order: vec![0, 99],
             pos: Some(5),
             next_round: Some(vec![42]),
             ..Default::default()
         });
-        assert_eq!(q.current().unwrap().id, "1");
-        assert_eq!(q.upcoming().len(), 1);
+        assert_eq!(q2.current().unwrap().id, "1");
+        assert_eq!(q2.upcoming().len(), 1);
     }
 }

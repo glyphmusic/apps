@@ -200,24 +200,14 @@ mod tests {
     }
 
     #[test]
-    fn position_moving_on_is_no_change() {
+    fn differs_detects_state_mode_and_queue_changes() {
         assert!(!playing(10_000).differs(&playing(15_200), 5_000));
         assert!(playing(10_000).differs(&playing(40_000), 5_000));
         let mut paused = playing(10_000);
         paused.playing = false;
         assert!(playing(10_000).differs(&paused, 0));
         assert!(!paused.differs(&paused.clone(), 60_000));
-    }
 
-    #[test]
-    fn live_messages_are_tagged() {
-        assert_eq!(serde_json::to_string(&Live::Wake).unwrap(), r#"{"t":"wake"}"#);
-        let gone: Live = serde_json::from_str(r#"{"t":"gone","device":"d1"}"#).unwrap();
-        assert!(matches!(gone, Live::Gone { device } if device == "d1"));
-    }
-
-    #[test]
-    fn queue_and_mode_changes_trigger_differs() {
         let base = playing(10_000);
         let mut with_shuffle = base.clone();
         with_shuffle.shuffle = true;

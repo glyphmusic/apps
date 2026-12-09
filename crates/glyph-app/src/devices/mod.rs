@@ -724,7 +724,7 @@ mod tests {
     }
 
     #[test]
-    fn queued_jobs_merge() {
+    fn queued_jobs_and_expected_pause_state() {
         let mut b = Batch::default();
         for v in [40, 45, 50] {
             b.add(Job::Cmd(Cmd::Volume(v)));
@@ -737,10 +737,7 @@ mod tests {
         b.add(Job::Cmd(Cmd::Play { url: "http://x/a.mp3".into(), start: true }));
         assert!(b.seek.is_none() && b.pause.is_none() && b.load.is_some());
         assert_eq!(b.volume, Some(50));
-    }
 
-    #[test]
-    fn pause_shows_until_the_device_agrees() {
         let st = |s: &str| Status { state: s.into(), elapsed: None, duration: None, volume: None };
         let mut expect = Some((true, Instant::now()));
         // The renderer still says playing: shown paused.
@@ -759,7 +756,7 @@ mod tests {
     }
 
     #[test]
-    fn devices_from_mdns() {
+    fn discovers_mdns_and_drops_airplay_duplicates() {
         let found = from_mdns(&[
             svc("_googlecast._tcp.local", "Chromecast-abc", &[("id", "abc"), ("fn", "Wohnzimmer"), ("md", "Chromecast")], [10, 0, 0, 2], 8009),
             svc("_googlecast._tcp.local", "Google-Nest-Mini-x", &[("id", "nest"), ("fn", "Küche"), ("md", "Google Nest Mini")], [10, 0, 0, 3], 8009),
@@ -771,10 +768,7 @@ mod tests {
         assert_eq!(found[1].icon, "speaker");
         assert_eq!((found[2].kind, found[2].mpd_address().as_str()), (Kind::Mpd, "10.0.0.4:6600"));
         assert_eq!((found[3].kind, found[3].name.as_str()), (Kind::AirPlay, "HomePod"));
-    }
 
-    #[test]
-    fn airplay_duplicates_dropped() {
         let sonos = from_upnp(
             upnp::Description { friendly_name: "Küche".into(), manufacturer: "Sonos, Inc.".into(), av_transport: Some("http://10.0.0.9:1400/MediaRenderer/AVTransport/Control".into()), udn: "uuid:RINCON_1".into(), ..Default::default() },
             "http://10.0.0.9:1400/xml/device_description.xml",

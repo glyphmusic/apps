@@ -101,34 +101,21 @@ function ptr(type: string, target: FakeEl, x: number, y: number, id = 1): FakeEv
 }
 
 describe("bottom sheet nested drag isolation", () => {
-  it("does not pull the bottom sheet when dragging a [data-drag-own] reorder grip", () => {
+  it("ignores drag-own reorder grips, sliders, and textareas", () => {
     const list = new FakeEl("div");
     const row = list.append(new FakeEl("div"));
     const grip = row.append(new FakeEl("button", { "data-drag-own": "" }));
+    const slider = list.append(new FakeEl("div", { role: "slider" }));
+    const textarea = list.append(new FakeEl("textarea"));
 
     const sheetMove = vi.fn();
     const rowSwipe = vi.fn();
     const dList = drag(list as unknown as HTMLElement, { axis: "y", onlyAtTop: () => true, move: sheetMove });
     const dRow = drag(row as unknown as HTMLElement, { axis: "x", move: rowSwipe });
 
-    grip.dispatch(ptr("pointerdown", grip, 100, 100));
-    grip.dispatch(ptr("pointermove", grip, 100, 140));
-    grip.dispatch(ptr("pointerup", grip, 100, 140));
-
-    expect(sheetMove).not.toHaveBeenCalled();
-    expect(rowSwipe).not.toHaveBeenCalled();
-
-    dRow.destroy();
-    dList.destroy();
-  });
-
-  it("does not pull the bottom sheet when dragging a slider or typing/selecting in a textarea", () => {
-    const sheet = new FakeEl("div");
-    const slider = sheet.append(new FakeEl("div", { role: "slider" }));
-    const textarea = sheet.append(new FakeEl("textarea"));
-
-    const sheetMove = vi.fn();
-    const dSheet = drag(sheet as unknown as HTMLElement, { axis: "y", onlyAtTop: () => true, move: sheetMove });
+    grip.dispatch(ptr("pointerdown", grip, 100, 100, 1));
+    grip.dispatch(ptr("pointermove", grip, 100, 140, 1));
+    grip.dispatch(ptr("pointerup", grip, 100, 140, 1));
 
     slider.dispatch(ptr("pointerdown", slider, 50, 50, 2));
     slider.dispatch(ptr("pointermove", slider, 60, 90, 2));
@@ -139,12 +126,18 @@ describe("bottom sheet nested drag isolation", () => {
     textarea.dispatch(ptr("pointerup", textarea, 50, 110, 3));
 
     expect(sheetMove).not.toHaveBeenCalled();
-    dSheet.destroy();
+    expect(rowSwipe).not.toHaveBeenCalled();
+
+    dRow.destroy();
+    dList.destroy();
   });
 
-  it("keeps nested horizontal row swipes from pulling the vertical sheet down", () => {
+  it("isolates nested horizontal swipes and scrolled boxes from pulling the sheet down", () => {
     const list = new FakeEl("div");
     const row = list.append(new FakeEl("div"));
+    const nested = list.append(new FakeEl("div"));
+    nested.style.overflowY = "auto";
+    nested.scrollTop = 48;
 
     const sheetMove = vi.fn();
     const rowSwipe = vi.fn();
@@ -157,34 +150,18 @@ describe("bottom sheet nested drag isolation", () => {
     row.dispatch(ptr("pointermove", row, 140, 130, 4));
     row.dispatch(ptr("pointerup", row, 140, 130, 4));
 
-    expect(rowSwipe).toHaveBeenCalled();
-    expect(sheetMove).not.toHaveBeenCalled();
-
     // Slightly diagonal swipe (more horizontal than vertical) must not pull sheet down
     row.dispatch(ptr("pointerdown", row, 100, 100, 5));
     row.dispatch(ptr("pointermove", row, 107, 106, 5));
     row.dispatch(ptr("pointermove", row, 120, 118, 5));
     row.dispatch(ptr("pointerup", row, 120, 118, 5));
 
-    expect(sheetMove).not.toHaveBeenCalled();
-
-    dRow.destroy();
-    dList.destroy();
-  });
-
-  it("does not pull the sheet when a nested scrollable box is scrolled down", () => {
-    const body = new FakeEl("div");
-    const nested = body.append(new FakeEl("div"));
-    nested.style.overflowY = "auto";
-    nested.scrollTop = 48;
-
-    const sheetMove = vi.fn();
-    const dBody = drag(body as unknown as HTMLElement, { axis: "y", onlyAtTop: () => true, move: sheetMove });
-
+    // Scrolled nested box blocks sheet pull
     nested.dispatch(ptr("pointerdown", nested, 100, 100, 6));
     nested.dispatch(ptr("pointermove", nested, 100, 160, 6));
     nested.dispatch(ptr("pointerup", nested, 100, 160, 6));
 
+    expect(rowSwipe).toHaveBeenCalled();
     expect(sheetMove).not.toHaveBeenCalled();
 
     // Once scrolled back to top, pulling down drags the sheet normally
@@ -194,7 +171,8 @@ describe("bottom sheet nested drag isolation", () => {
     nested.dispatch(ptr("pointerup", nested, 100, 160, 7));
 
     expect(sheetMove).toHaveBeenCalledWith(0, 60);
-    dBody.destroy();
+    dRow.destroy();
+    dList.destroy();
   });
 
   it("resets drag end deltas to zero on pointercancel", () => {

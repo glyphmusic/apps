@@ -433,26 +433,15 @@ fn civil_from_days(z: i64) -> (i64, u32, u32) {
 
 #[cfg(test)]
 mod tests {
-    #[test]
-    fn civil_dates() {
-        assert_eq!(super::civil_from_days(0), (1970, 1, 1));
-        assert_eq!(super::civil_from_days(20_746), (2026, 10, 20));
-        assert_eq!(super::civil_from_days(19_782), (2024, 2, 29));
-        assert_eq!(super::date_days_ago(0).len(), 10);
-    }
-
     use super::*;
 
     #[test]
-    fn service_verification_ignores_arbitrary_fan_counts() {
-        assert_eq!(evaluate_service_verified(Some(true), Some(false), Some(false)), Some(true));
-        assert_eq!(evaluate_service_verified(Some(false), Some(true), Some(true)), Some(true));
-        assert_eq!(evaluate_service_verified(Some(false), Some(true), Some(false)), Some(false));
-        assert_eq!(evaluate_service_verified(None, None, None), None);
-    }
+    fn civil_dates_and_kinds() {
+        assert_eq!(civil_from_days(0), (1970, 1, 1));
+        assert_eq!(civil_from_days(20_746), (2026, 10, 20));
+        assert_eq!(civil_from_days(19_782), (2024, 2, 29));
+        assert_eq!(date_days_ago(0).len(), 10);
 
-    #[test]
-    fn kinds() {
         assert_eq!(AlbumKind::from_count(1), AlbumKind::Single);
         assert_eq!(AlbumKind::from_count(5), AlbumKind::Ep);
         assert_eq!(AlbumKind::from_count(11), AlbumKind::Album);
@@ -460,7 +449,12 @@ mod tests {
     }
 
     #[test]
-    fn parses_audience_phrases() {
+    fn verification_and_audience_parsing() {
+        assert_eq!(evaluate_service_verified(Some(true), Some(false), Some(false)), Some(true));
+        assert_eq!(evaluate_service_verified(Some(false), Some(true), Some(true)), Some(true));
+        assert_eq!(evaluate_service_verified(Some(false), Some(true), Some(false)), Some(false));
+        assert_eq!(evaluate_service_verified(None, None, None), None);
+
         assert_eq!(parse_audience_phrase("Artist • 2.5K monthly audience"), Some(2_500));
         assert_eq!(parse_audience_phrase("Artist • 7K subscribers"), Some(7_000));
         assert_eq!(parse_audience_phrase("7.23 million subscribers"), Some(7_230_000));

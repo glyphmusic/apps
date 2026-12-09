@@ -544,29 +544,22 @@ mod tests {
     use super::*;
 
     #[test]
-    fn deezer_three_tier_variants() {
+    fn deezer_spotify_and_google_three_tier_variants() {
         let u = "https://e-cdns-images.dzcdn.net/images/cover/abc/500x500-000000-80-0-0.jpg";
         let v = variants_for(u);
         assert_eq!(
-            v.low,
-            "https://e-cdns-images.dzcdn.net/images/cover/abc/250x250-000000-80-0-0.jpg"
-        );
-        assert_eq!(
-            v.medium,
-            "https://e-cdns-images.dzcdn.net/images/cover/abc/500x500-000000-80-0-0.jpg"
-        );
-        assert_eq!(
-            v.high,
-            "https://e-cdns-images.dzcdn.net/images/cover/abc/1000x1000-000000-80-0-0.jpg"
+            (v.low.as_str(), v.medium.as_str(), v.high.as_str()),
+            (
+                "https://e-cdns-images.dzcdn.net/images/cover/abc/250x250-000000-80-0-0.jpg",
+                "https://e-cdns-images.dzcdn.net/images/cover/abc/500x500-000000-80-0-0.jpg",
+                "https://e-cdns-images.dzcdn.net/images/cover/abc/1000x1000-000000-80-0-0.jpg",
+            )
         );
         let plain = "https://cdn-images.dzcdn.net/images/artist/abc/1000x1000.jpg";
         assert_eq!(low_quality_url(plain), "https://cdn-images.dzcdn.net/images/artist/abc/250x250.jpg");
         assert_eq!(medium_quality_url(plain), "https://cdn-images.dzcdn.net/images/artist/abc/500x500.jpg");
         assert_eq!(high_quality_url(plain), plain);
-    }
 
-    #[test]
-    fn spotify_album_and_artist_three_tiers() {
         let album = "https://i.scdn.co/image/ab67616d00001e02deadbeef";
         assert_eq!(high_quality_url(album), "https://i.scdn.co/image/ab67616d0000b273deadbeef");
         assert_eq!(medium_quality_url("https://i.scdn.co/image/ab67616d0000b273deadbeef"), album);
@@ -579,10 +572,7 @@ mod tests {
             "https://i.scdn.co/image/ab67616100005174deadbeef"
         );
         assert_eq!(high_quality_url(artist), "https://i.scdn.co/image/ab6761610000e5ebdeadbeef");
-    }
 
-    #[test]
-    fn google_youtube_avatars_and_banners_three_tiers() {
         let av = "https://yt3.ggpht.com/abc=s176-c-k-c0x00ffffff-no-rj";
         assert_eq!(low_quality_url("https://yt3.ggpht.com/abc=s900-c-k-c0x00ffffff-no-rj"), av);
         assert_eq!(
@@ -591,11 +581,15 @@ mod tests {
         );
         assert_eq!(high_quality_url(av), "https://yt3.ggpht.com/abc=s900-c-k-c0x00ffffff-no-rj");
 
-        let ban = "https://yt3.ggpht.com/ban=w2560-fcrop64=1,0000-no-rj";
-        let bv = banner_variants_for(ban);
-        assert_eq!(bv.low, "https://yt3.ggpht.com/ban=w480-fcrop64=1,0000-no-rj");
-        assert_eq!(bv.medium, "https://yt3.ggpht.com/ban=w1060-fcrop64=1,0000-no-rj");
-        assert_eq!(bv.high, "https://yt3.ggpht.com/ban=w2560-fcrop64=1,0000-no-rj");
+        let bv = banner_variants_for("https://yt3.ggpht.com/ban=w2560-fcrop64=1,0000-no-rj");
+        assert_eq!(
+            (bv.low.as_str(), bv.medium.as_str(), bv.high.as_str()),
+            (
+                "https://yt3.ggpht.com/ban=w480-fcrop64=1,0000-no-rj",
+                "https://yt3.ggpht.com/ban=w1060-fcrop64=1,0000-no-rj",
+                "https://yt3.ggpht.com/ban=w2560-fcrop64=1,0000-no-rj",
+            )
+        );
 
         let ytm = "https://lh3.googleusercontent.com/xyz=w1000-h1000-l90-rj";
         assert_eq!(low_quality_url(ytm), "https://lh3.googleusercontent.com/xyz=w226-h226-l90-rj");
@@ -604,7 +598,7 @@ mod tests {
     }
 
     #[test]
-    fn soundcloud_audius_itunes_caa_and_upstream_wrapper() {
+    fn other_providers_upstream_and_wikimedia_variants() {
         assert_eq!(
             low_quality_url("https://i1.sndcdn.com/art-t500x500.jpg"),
             "https://i1.sndcdn.com/art-t200x200.jpg"
@@ -657,10 +651,7 @@ mod tests {
         assert!(low_quality_url(proxied).contains("250x250"));
         assert!(medium_quality_url(proxied).contains("500x500"));
         assert!(high_quality_url(proxied).contains("1000x1000"));
-    }
 
-    #[test]
-    fn wikimedia_thumbs_use_allowed_widths() {
         let big = "https://upload.wikimedia.org/wikipedia/commons/thumb/9/92/a.jpg/3840px-a.jpg";
         assert!(low_quality_url(big).ends_with("/250px-a.jpg"));
         assert!(low_banner_url(big).ends_with("/500px-a.jpg"));

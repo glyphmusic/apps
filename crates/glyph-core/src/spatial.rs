@@ -354,7 +354,7 @@ mod tests {
     }
 
     #[test]
-    fn matches_the_same_song_only() {
+    fn matches_songs_trims_and_checks_freshness() {
         let song = track("Money (2011 Remaster)", "Pink Floyd", Some(382_000));
         assert!(same_song(&song, &track("Pink Floyd - Money 5.1 Surround", "Some Channel", Some(384_000))));
         assert!(same_song(&song, &track("Money [5.1]", "Pink Floyd", None)));
@@ -364,17 +364,11 @@ mod tests {
         assert!(!same_song(&song, &track("Pink Floyd - Time 5.1", "x", Some(382_000))));
         let live = track("Money (Live)", "Pink Floyd", None);
         assert!(same_song(&live, &track("Pink Floyd - Money live 5.1", "x", None)));
-    }
 
-    #[test]
-    fn trims_titles_and_artists() {
         assert_eq!(core_title("Song (feat. X) - Remastered"), "Song");
         assert_eq!(main_artist("A, B & C"), "A");
         assert_eq!(main_artist("Daft Punk feat. Pharrell"), "Daft Punk");
-    }
 
-    #[test]
-    fn freshness() {
         let found = SpatialInfo { channels: 6, video_id: Some("abcdefghijk".into()), alternative: true, checked: 1000 };
         assert!(found.is_spatial() && found.fresh(1000 + FOUND_TTL_S - 1) && !found.fresh(1000 + FOUND_TTL_S));
         assert!(!SpatialInfo::none(0).is_spatial());

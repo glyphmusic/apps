@@ -30,12 +30,9 @@ describe("library folders", () => {
     deleteFolder(l, "f2");
     expect(folderOf(l, "b")).toBeUndefined();
     expect(l.playlists).toHaveLength(2);
-  });
 
-  it("skips playlists that no longer exist", () => {
-    const l = lib();
-    createFolder(l, "f", "X", ["a", "gone"]);
-    expect(folderPlaylists(l, "f").map((p) => p.id)).toEqual(["a"]);
+    createFolder(l, "f3", "X", ["a", "gone"]);
+    expect(folderPlaylists(l, "f3").map((p) => p.id)).toEqual(["a"]);
     expect(cleanFolderName("x".repeat(150))).toHaveLength(100);
   });
 });

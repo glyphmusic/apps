@@ -484,7 +484,7 @@ mod tests {
     }
 
     #[test]
-    fn html_keeps_only_safe_tags() {
+    fn html_and_decorations_are_sanitized() {
         assert_eq!(sanitize_html("<b class='x y'>Hi</b> & <i>you</i>", &none).unwrap(), "<b class=\"x y\">Hi</b> &amp; <i>you</i>");
         assert_eq!(sanitize_html("<span>&#9733; 4.5", &none).unwrap(), "<span>&#9733; 4.5</span>");
         assert!(sanitize_html("<script>alert(1)</script>", &none).is_err());
@@ -503,10 +503,7 @@ mod tests {
         assert!(sanitize_page_html("<button onclick=x>Go</button>", &none).is_err());
         assert!(sanitize_page_html("<p data-action=\"Bad Id\">x</p>", &none).is_err());
         assert!(sanitize_page_html("<form><input></form>", &none).is_err());
-    }
 
-    #[test]
-    fn decorations_are_checked() {
         let d = check_deco(&json!({ "badge": "HQ", "tag": { "text": "Saved", "icon": "download", "color": "accent" }, "dim": true, "class": "mine big" }), &none).unwrap();
         assert_eq!(d["badge"]["text"], "HQ");
         assert_eq!(d["badge"]["at"], "top-right");

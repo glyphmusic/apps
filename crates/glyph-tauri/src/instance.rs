@@ -3,8 +3,8 @@
 //! `glyph --dock-action N`) hands its request to the running app and exits.
 //!
 //! Messages are single lines: `activate`, `dock <index>`, `jam <code>`,
-//! `open <link>`, `plugin <id>`, `shared <text>` (a music link sent to
-//! Glyph) or `files <path>␟<path>` (audio files opened with Glyph).
+//! `invite <code>`, `open <link>`, `plugin <id>`, `shared <text>` (a music
+//! link sent to Glyph) or `files <path>␟<path>` (audio files opened with Glyph).
 
 use std::io::{BufRead, BufReader, Write};
 use std::net::{TcpListener, TcpStream};
@@ -100,6 +100,11 @@ fn valid_files(list: &str) -> bool {
 /// A `shared` request holds exactly what [`open_shared`] makes of a text.
 fn valid_shared(text: &str) -> bool {
     glyph_app::links::shared_query(text).as_deref() == Some(text)
+}
+
+/// An `invite` request holds a valid collaborative-playlist invite code.
+fn valid_invite(code: &str) -> bool {
+    glyph_app::links::invite_code(&format!("glyph://invite/{code}")).as_deref() == Some(code)
 }
 
 /// The link inside an internet shortcut: Windows `.url`, Linux `.desktop`
@@ -214,7 +219,7 @@ pub fn claim_or_forward(request: &str) -> bool {
                         let mut line = String::new();
                         if BufReader::new(stream).read_line(&mut line).is_ok() {
                             let line = line.trim();
-                            if line == "activate" || line.starts_with("dock ") || line.strip_prefix("jam ").is_some_and(|c| glyph_protocol::jam::normalize_code(c).as_deref() == Some(c)) || line.strip_prefix("open ").is_some_and(|s| glyph_core::share::link_id(s).is_some()) || line.strip_prefix("plugin ").is_some_and(glyph_core::plugins::valid_id) || line.strip_prefix("shared ").is_some_and(valid_shared) || line.strip_prefix("files ").is_some_and(valid_files) {
+                            if line == "activate" || line.starts_with("dock ") || line.strip_prefix("jam ").is_some_and(|c| glyph_protocol::jam::normalize_code(c).as_deref() == Some(c)) || line.strip_prefix("invite ").is_some_and(valid_invite) || line.strip_prefix("open ").is_some_and(|s| glyph_core::share::link_id(s).is_some()) || line.strip_prefix("plugin ").is_some_and(glyph_core::plugins::valid_id) || line.strip_prefix("shared ").is_some_and(valid_shared) || line.strip_prefix("files ").is_some_and(valid_files) {
                                 let _ = tx.send(line.to_string());
                             }
                         }
@@ -252,6 +257,10 @@ mod tests {
         assert_eq!(request_for_url("glyph://jam/k7p2qx").as_deref(), Some("jam K7P2QX"));
         assert_eq!(request_for_url("https://glyph.my/jam/K7P2QX").as_deref(), Some("jam K7P2QX"));
         assert_eq!(request_for_url("glyph://jam/nope"), None);
+        assert_eq!(request_for_url("glyph://invite/Ab3_x-9KqZ").as_deref(), Some("invite Ab3_x-9KqZ"));
+        assert_eq!(request_for_url("https://glyph.my/i/Ab3_x-9KqZ").as_deref(), Some("invite Ab3_x-9KqZ"));
+        assert!(valid_invite("Ab3_x-9KqZ"));
+        assert!(!valid_invite("../x"));
         assert_eq!(request_for_url("glyph://p/AbC123xy").as_deref(), Some("open https://glyph.my/p/AbC123xy"));
         assert_eq!(request_for_url("https://example.com"), None);
         assert_eq!(request_for_url("glyph://plugin/sakura").as_deref(), Some("plugin sakura"));
@@ -263,12 +272,8 @@ mod tests {
     }
 
     #[test]
-    fn request_defaults_to_activate() {
-        assert_eq!(request_for_args(&[]), "activate");
-    }
-
-    #[test]
     fn music_links_and_files_from_the_command_line() {
+        assert_eq!(request_for_args(&[]), "activate");
         let a = |v: &[&str]| request_for_args(&v.iter().map(|s| s.to_string()).collect::<Vec<_>>());
         assert_eq!(a(&["https://open.spotify.com/track/123"]), "shared https://open.spotify.com/track/123");
         assert_eq!(a(&["--dock-action", "2"]), "dock 2");

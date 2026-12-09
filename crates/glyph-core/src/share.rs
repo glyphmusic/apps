@@ -154,7 +154,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn round_trip() {
+    fn round_trip_and_same_songs() {
         let t = Track {
             id: "42".into(),
             source: ProviderId::Audius,
@@ -179,10 +179,13 @@ mod tests {
         assert_eq!(back[0].album.as_deref(), Some("LP"));
         assert!(back[0].explicit);
         assert!(decode("glyph:playlist:@@@").is_err());
+
+        assert!(same_songs(&encode("a", &[t.clone()]), &encode("b", &[t.clone()])));
+        assert!(!same_songs(&encode("a", &[t.clone()]), &encode("a", &[t.clone(), t])));
     }
 
     #[test]
-    fn reads_codes_made_by_the_web_player() {
+    fn web_codes_and_short_links() {
         // From glyph-ui/src/lib/api/share-code.ts encodeShare (browser deflate-raw).
         let code = "glyph:playlist:LcwxCsIwGEDhq5Q3_0vVxX_T3Uk3cWhskEJpICZaLdmcvYKn8AReyCNIMMubHt_EBa2FAWXTjdX39XwjBHQ_5bJ1w6n6PBAalJUPCGeUm4shGovQoTTmmI8-L71BaNF6Nl8IIxp8tEn-3O7qCrUuUGvt3friLEmH9AM";
         let (name, back) = decode(code).unwrap();
@@ -191,10 +194,7 @@ mod tests {
         assert_eq!((back[0].title.as_str(), back[0].artist.as_str(), back[0].source), ("Song Ä", "Art", ProviderId::YouTube));
         assert_eq!((back[0].album.as_deref(), back[0].duration_ms, back[0].explicit), (Some("Alb"), Some(1234), true));
         assert_eq!((back[1].id.as_str(), back[1].source, back[1].album.as_deref()), ("9", ProviderId::Deezer, None));
-    }
 
-    #[test]
-    fn short_links() {
         assert_eq!(link_id(" https://glyph.my/p/AbC123xy \n").as_deref(), Some("AbC123xy"));
         assert_eq!(link_id("glyph.my/p/AbC123xyAbC1/").as_deref(), Some("AbC123xyAbC1"));
         assert_eq!(link_id("glyph://p/AbC123xy").as_deref(), Some("AbC123xy"));
@@ -203,16 +203,5 @@ mod tests {
         }
         assert_eq!(link_id("https://evil.example/p/AbC123xy"), None);
         assert_eq!(link_id("https://glyph.my/p/short"), None);
-    }
-
-    #[test]
-    fn same_songs_ignores_the_name() {
-        let t = Track {
-            id: "1".into(), source: ProviderId::Audius, title: "S".into(), artist: "A".into(), album: None, duration_ms: None,
-            cover_url: None, isrc: None, permalink: None, external_ids: Default::default(), explicit: false, explicit_rating: None,
-            popularity: None,
-        };
-        assert!(same_songs(&encode("a", &[t.clone()]), &encode("b", &[t.clone()])));
-        assert!(!same_songs(&encode("a", &[t.clone()]), &encode("a", &[t.clone(), t])));
     }
 }

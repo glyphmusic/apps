@@ -2922,6 +2922,8 @@
 "collab.people" = "{name} + {n}"
 "collab.people_tip" = "Leute in dieser Playlist"
 "collab.people_n" = "Leute ({n})"
+"collab.pending_n" = "Ausstehende Einladungen ({n})"
+"collab.cancel_invite" = "Einladung zurückziehen"
 "collab.added_by" = "Hinzugefügt von {who}"
 "collab.owner" = "Ersteller"
 "collab.owner_only" = "Nur der Ersteller kann das ändern."

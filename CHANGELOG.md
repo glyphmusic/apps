@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.17.5 - 2026-12-09
+
+### Added
+
+- Shared playlists: owners can now see pending invites in the People dialog, open invited profiles, and cancel pending invites.
+- Now Playing: added a quick Sound menu button right next to the volume bar.
+- Notifications: clicking a person's name or avatar opens their profile, and clicking a playlist or invite opens it directly.
+
+### Fixed
+
+- Shared playlists: live updates while viewing a shared playlist or the People dialog, and invite links (`glyph://invite/...` and `https://glyph.my/i/...`) now open reliably even on cold start.
+- Mobile: the notification bell in the top bar now hides when turned off in Settings.
+- Song matching: slowed, sped up, nightcore, remix, live, acoustic and instrumental versions are no longer mixed up with the original when resolving tracks or using cached matches.
+
 ## 0.17.4 - 2026-12-09
 
 ### Added

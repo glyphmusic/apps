@@ -2915,6 +2915,8 @@
 "collab.people" = "{name} + {n}"
 "collab.people_tip" = "Mense in hierdie snitlys"
 "collab.people_n" = "Mense ({n})"
+"collab.pending_n" = "Hangende uitnodigings ({n})"
+"collab.cancel_invite" = "Kanselleer uitnodiging"
 "collab.added_by" = "Bygevoeg deur {who}"
 "collab.owner" = "Eienaar"
 "collab.owner_only" = "Net die eienaar kan dit verander."

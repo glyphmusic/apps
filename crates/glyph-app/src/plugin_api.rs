@@ -244,7 +244,7 @@ mod tests {
     }
 
     #[test]
-    fn search_ranks_names_and_code_first() {
+    fn search_ranking_and_late_screenshots() {
         let all = vec![
             e("text", "sp.toast", "\"A toast\""),
             e("function", "ui.toast", "Shows a toast"),
@@ -261,10 +261,7 @@ mod tests {
         let (hits, _, need) = search(&all, "toast nowhere", "", 2);
         assert_eq!((hits.len(), need), (2, 1));
         assert!(search(&all, "zzz", "", 5).0.is_empty());
-    }
 
-    #[test]
-    fn a_late_or_unknown_picture_is_dropped() {
         screenshot_done(999_999, Some("data:image/jpeg;base64,AAAA".into()), None);
         let (tx, rx) = oneshot::channel();
         waiting().lock().unwrap().insert(7, tx);

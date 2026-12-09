@@ -1068,41 +1068,30 @@ mod tests {
     use super::*;
 
     #[test]
-    fn spotify_embed_playlist() {
+    fn parses_spotify_embeds_and_youtube_playlists() {
         let html = r#"<script id="__NEXT_DATA__" type="application/json">{"props":{"pageProps":{"state":{"data":{"entity":{
             "type":"playlist","name":"Today's Top Hits","trackList":[
               {"uri":"spotify:track:3XmwAZpIMNpTJy8faw3ajD","title":"expectations (feat. Chappell Roan)","subtitle":"Olivia Rodrigo, Chappell Roan","duration":223935,"isExplicit":false,"entityType":"track"},
               {"uri":"spotify:episode:x","title":"Podcast","subtitle":"Someone","entityType":"episode"}]}}}}}}</script>"#;
         let e = spotify_embed_entity(html).unwrap();
         let (name, t) = parse_spotify_entity(&e).unwrap();
-        assert_eq!(name, "Today's Top Hits");
-        assert_eq!(t.len(), 1);
-        assert_eq!(t[0].id, "3XmwAZpIMNpTJy8faw3ajD");
-        assert_eq!(t[0].artist, "Olivia Rodrigo, Chappell Roan");
-        assert_eq!(t[0].duration_ms, Some(223_935));
-        assert_eq!(t[0].source, ProviderId::Spotify);
-    }
+        assert_eq!((name.as_str(), t.len()), ("Today's Top Hits", 1));
+        assert_eq!((t[0].id.as_str(), t[0].artist.as_str(), t[0].duration_ms, t[0].source), ("3XmwAZpIMNpTJy8faw3ajD", "Olivia Rodrigo, Chappell Roan", Some(223_935), ProviderId::Spotify));
 
-    #[test]
-    fn spotify_embed_album_and_track() {
         let album: Value = serde_json::from_str(
             r#"{"type":"album","name":"RAM","subtitle":"Daft Punk","coverArt":{"sources":[{"url":"https://i/640","width":640}]},
                 "trackList":[{"uri":"spotify:track:a1","title":"Give Life Back to Music","subtitle":"Daft Punk","duration":274000}]}"#,
-        )
-        .unwrap();
+        ).unwrap();
         let (name, t) = parse_spotify_entity(&album).unwrap();
         assert_eq!(name, "RAM · Daft Punk");
         assert_eq!((t[0].album.as_deref(), t[0].cover_url.as_deref()), (Some("RAM"), Some("https://i/640")));
+
         let track: Value = serde_json::from_str(
             r#"{"type":"track","name":"Get Lucky","uri":"spotify:track:2Foc","duration":247632,"artists":[{"name":"Daft Punk"},{"name":"Pharrell Williams"}]}"#,
-        )
-        .unwrap();
+        ).unwrap();
         let (_, t) = parse_spotify_entity(&track).unwrap();
         assert_eq!((t[0].id.as_str(), t[0].artist.as_str()), ("2Foc", "Daft Punk, Pharrell Williams"));
-    }
 
-    #[test]
-    fn youtube_playlist_page() {
         let v: Value = serde_json::from_str(
             r#"{"header":{"pageHeaderRenderer":{"pageTitle":"Top 100"}},"contents":[
               {"lockupViewModel":{"contentId":"fcnDmrtj6Sk","contentType":"LOCKUP_CONTENT_TYPE_VIDEO",
@@ -1112,21 +1101,17 @@ mod tests {
               {"lockupViewModel":{"contentId":"PLx","contentType":"LOCKUP_CONTENT_TYPE_PLAYLIST"}},
               {"playlistVideoRenderer":{"videoId":"abcdefghijk","title":{"runs":[{"text":"Old Row"}]},"shortBylineText":{"runs":[{"text":"Band - Topic"}]},"lengthSeconds":"200"}},
               {"continuationItemRenderer":{"continuationEndpoint":{"continuationCommand":{"token":"NEXT"}}}}]}"#,
-        )
-        .unwrap();
-        let (t, cont) = parse_youtube_playlist(&v);
-        assert_eq!(t.len(), 2);
-        assert_eq!(t[0].id, "fcnDmrtj6Sk");
-        assert_eq!(t[0].duration_ms, Some(241_000));
-        assert_eq!(t[1].duration_ms, Some(200_000));
-        assert_eq!(cont.as_deref(), Some("NEXT"));
-        assert_eq!(youtube_title(&v).as_deref(), Some("Top 100"));
+        ).unwrap();
+        let (yt, cont) = parse_youtube_playlist(&v);
+        assert_eq!(yt.len(), 2);
+        assert_eq!((yt[0].id.as_str(), yt[0].duration_ms, yt[1].duration_ms), ("fcnDmrtj6Sk", Some(241_000), Some(200_000)));
+        assert_eq!((cont.as_deref(), youtube_title(&v).as_deref()), (Some("NEXT"), Some("Top 100")));
         assert_eq!(first_artist("Shakira and 2 more"), "Shakira");
         assert_eq!(first_artist("Simon and Garfunkel"), "Simon and Garfunkel");
     }
 
     #[test]
-    fn pasted_text() {
+    fn parse_pasted_links_dedupes_and_preserves_order() {
         let text = "https://open.spotify.com/track/3XmwAZpIMNpTJy8faw3ajD\r\nhttps://open.spotify.com/track/2Foc5Q5nqNiosCNqttzHof?si=1\n\
                     spotify:track:3XmwAZpIMNpTJy8faw3ajD https://youtu.be/dQw4w9WgXcQ, https://www.deezer.com/track/3135556\n\
                     https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M  hello https://www.youtube.com/playlist?list=PLabc";
@@ -1142,20 +1127,16 @@ mod tests {
         );
         assert_eq!(p.lists.len(), 2);
         assert!(parse_pasted("just words").is_empty());
-    }
 
-    #[test]
-    fn parse_pasted_1500_spotify_links_is_fast_and_preserves_order() {
-        let mut text = String::new();
+        let mut big = String::new();
         for i in 0..1500 {
-            text.push_str(&format!("https://open.spotify.com/track/trackid{i:015}\n"));
+            big.push_str(&format!("https://open.spotify.com/track/trackid{i:015}\n"));
         }
-        // Duplicate the first 200 to verify O(N) dedup preserves first occurrence order.
         for i in 0..200 {
-            text.push_str(&format!("spotify:track:trackid{i:015}\n"));
+            big.push_str(&format!("spotify:track:trackid{i:015}\n"));
         }
         let started = std::time::Instant::now();
-        let parsed = parse_pasted(&text);
+        let parsed = parse_pasted(&big);
         let elapsed = started.elapsed();
         assert_eq!(parsed.songs.len(), 1500);
         assert_eq!(parsed.songs[0], SongLink::Spotify("trackid000000000000000".into()));

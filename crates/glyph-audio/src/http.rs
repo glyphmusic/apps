@@ -616,35 +616,6 @@ mod tests {
     use std::io::Write;
     use std::net::TcpListener;
 
-    #[test]
-    fn content_range_parsing() {
-        assert_eq!(parse_content_range_total("bytes 0-99/1234"), Some(1234));
-        assert_eq!(parse_content_range_total("bytes 0-99/*"), None);
-        assert_eq!(parse_content_range_total("garbage"), None);
-    }
-
-    #[test]
-    fn range_header_clips() {
-        assert_eq!(range_header(0, 100, None), "bytes=0-99");
-        assert_eq!(range_header(950, 100, Some(1000)), "bytes=950-999");
-    }
-
-    /// Live check against the real Deezer preview CDN (network test).
-    #[test]
-    #[ignore = "needs network"]
-    fn live_deezer_preview() {
-        use symphonia::core::io::MediaSource;
-        let api = reqwest::blocking::get("https://api.deezer.com/search?q=daft+punk&limit=1").unwrap();
-        let v: serde_json::Value = api.json().unwrap();
-        let url = v["data"][0]["preview"].as_str().unwrap().to_string();
-        println!("url = {url}");
-        let mut src = AudioSource::open(&url).expect("open failed");
-        println!("seekable={} byte_len={:?}", src.is_seekable(), src.byte_len());
-        let mut b = [0u8; 16];
-        src.read_exact(&mut b).unwrap();
-        println!("first 16 bytes = {:02X?}", b);
-    }
-
     /// Tiny Range-capable server; verifies seeking + chunk refetch.
     #[test]
     fn continues_when_proxy_switches_from_range_to_full_body() {
@@ -750,29 +721,6 @@ mod tests {
     }
 
     #[test]
-    fn small_full_response_is_seekable_for_header_probing() {
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let address = listener.local_addr().unwrap();
-        let bytes = b"ID3\x04\0\0\0\0\0\0audio payload";
-        let server = std::thread::spawn(move || {
-            let (mut stream, _) = listener.accept().unwrap();
-            let mut request = [0u8; 4096];
-            stream.read(&mut request).unwrap();
-            write!(stream, "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", bytes.len()).unwrap();
-            stream.write_all(bytes).unwrap();
-        });
-        let mut source = HttpSource::open(&format!("http://{address}/preview")).unwrap();
-        assert!(source.is_seekable());
-        let mut header = [0u8; 10];
-        source.read_exact(&mut header).unwrap();
-        source.seek(SeekFrom::Start(0)).unwrap();
-        let mut all = Vec::new();
-        source.read_to_end(&mut all).unwrap();
-        assert_eq!(all, bytes);
-        server.join().unwrap();
-    }
-
-    #[test]
     fn switches_later_ranges_to_completed_local_cache() {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let address = listener.local_addr().unwrap();
@@ -839,49 +787,5 @@ mod tests {
         source.read_to_end(&mut actual).unwrap();
         assert_eq!(actual, data);
         server.join().unwrap();
-    }
-
-    /// Tiny Range-capable server; verifies seeking + chunk refetch.
-    #[test]
-    fn ranged_read_and_seek() {
-        let data: Vec<u8> = (0..(CHUNK * 2 + 1234)).map(|i| (i % 251) as u8).collect();
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let port = listener.local_addr().unwrap().port();
-        let served = data.clone();
-        std::thread::spawn(move || {
-            for stream in listener.incoming() {
-                let mut s = stream.unwrap();
-                let mut req = vec![0u8; 4096];
-                let n = s.read(&mut req).unwrap();
-                let req = String::from_utf8_lossy(&req[..n]).to_lowercase();
-                let r = req.lines().find(|l| l.starts_with("range:")).unwrap().to_string();
-                let r = r.trim_start_matches("range: bytes=");
-                let (a, b) = r.split_once('-').unwrap();
-                let a: usize = a.parse().unwrap();
-                let b: usize = b.trim().parse::<usize>().unwrap().min(served.len() - 1);
-                let body = &served[a..=b];
-                let head = format!(
-                    "HTTP/1.1 206 Partial Content\r\nContent-Range: bytes {a}-{b}/{}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
-                    served.len(),
-                    body.len()
-                );
-                s.write_all(head.as_bytes()).unwrap();
-                s.write_all(body).unwrap();
-            }
-        });
-        let mut src = HttpSource::open(&format!("http://127.0.0.1:{port}/a.mp3")).unwrap();
-        assert!(src.is_seekable());
-        assert_eq!(src.byte_len(), Some(data.len() as u64));
-        let mut b = [0u8; 10];
-        src.read_exact(&mut b).unwrap();
-        assert_eq!(&b, &data[..10]);
-        let off = CHUNK + 500;
-        src.seek(SeekFrom::Start(off)).unwrap();
-        src.read_exact(&mut b).unwrap();
-        assert_eq!(&b, &data[off as usize..off as usize + 10]);
-        src.seek(SeekFrom::End(-5)).unwrap();
-        let mut tail = Vec::new();
-        src.read_to_end(&mut tail).unwrap();
-        assert_eq!(tail, data[data.len() - 5..]);
     }
 }

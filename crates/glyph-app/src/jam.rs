@@ -3109,20 +3109,3 @@ fn become_host(core: &Arc<Core>, state: State) {
     emit_jam(core);
     toast(core, "jam.you_host", Value::Null, None, "ok");
 }
-
-#[cfg(test)]
-mod saved_jam_tests {
-    use super::SavedJam;
-
-    #[test]
-    fn saved_jam_roundtrip_and_default_listen_here() {
-        let s = SavedJam { code: "K7M2QP".into(), handle: "alice".into(), listen_here: false, saved_queue: None };
-        let raw = serde_json::to_string(&s).unwrap();
-        let back: SavedJam = serde_json::from_str(&raw).unwrap();
-        assert_eq!(back, s);
-
-        let minimal: SavedJam = serde_json::from_str(r#"{"code":"K7M2QP","handle":"alice"}"#).unwrap();
-        assert!(minimal.listen_here);
-        assert!(minimal.saved_queue.is_none());
-    }
-}

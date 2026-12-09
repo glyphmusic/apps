@@ -377,18 +377,13 @@ mod tests {
     }
 
     #[test]
-    fn playlist_neighbours_become_graph_links() {
+    fn graph_links_and_drift_avoids_skips() {
         let lib = dreamy_library();
         let taste = Taste::from_library(&lib);
         assert!(taste.artist_links("men i trust").iter().any(|(b, _)| b == "crumb"));
         assert!(taste.graph_affinity("Crumb") > 0.1);
         assert_eq!(taste.graph_affinity("Nobody Knows Them"), 0.0);
-    }
 
-    #[test]
-    fn drift_follows_graph_and_avoids_skips() {
-        let lib = dreamy_library();
-        let taste = Taste::from_library(&lib);
         let seed = tr("Lauren", "Men I Trust");
         let mut d = Drift::new("Drift".into(), std::slice::from_ref(&seed), [], &taste, 0);
         let next = d.next_artists(&taste, 5);
@@ -402,7 +397,7 @@ mod tests {
         ];
         let picked = d.pick(cands.clone(), &taste, TimeBucket::Night, 3);
         assert!(!picked.iter().any(|t| t.title == "Lauren"), "seed must not repeat");
-        assert_eq!(picked.first().map(|t| t.artist.as_str()) == Some("Metallica"), false);
+        assert_ne!(picked.first().map(|t| t.artist.as_str()), Some("Metallica"));
         // Nothing repeats on the next refill.
         let again = d.pick(cands, &taste, TimeBucket::Night, 3);
         assert!(again.iter().all(|t| !picked.contains(t)));
@@ -412,8 +407,9 @@ mod tests {
     }
 
     #[test]
-    fn finished_songs_become_seeds_and_move_the_vibe() {
-        let taste = Taste::from_library(&dreamy_library());
+    fn vibe_adapts_to_finished_songs_and_fits_playlists() {
+        let lib = dreamy_library();
+        let taste = Taste::from_library(&lib);
         let mut d = Drift::new("Drift".into(), &[tr("Show Me How", "Men I Trust")], [], &taste, 0);
         let heavy = tr("Enter Sandman", "Metallica");
         let before = d.vibe.fit(&heavy, &taste);
@@ -422,15 +418,10 @@ mod tests {
         }
         assert_eq!(d.seeds(1)[0].artist, "Metallica");
         assert!(d.vibe.fit(&heavy, &taste) > before);
-    }
 
-    #[test]
-    fn playlist_fit_prefers_songs_that_sound_like_the_playlist() {
-        let lib = dreamy_library();
-        let taste = Taste::from_library(&lib);
         let vibe = Vibe::of_tracks(&lib.playlists[0].tracks, &taste);
         let near = playlist_fit(&vibe, &tr("When the Sun Hits", "Slowdive"), &taste);
-        let far = playlist_fit(&vibe, &tr("Enter Sandman", "Metallica"), &taste);
+        let far = playlist_fit(&vibe, &heavy, &taste);
         assert!(near > far, "{near} {far}");
         assert!(playlist_fit(&vibe, &tr("Bones", "Crumb"), &taste) > far);
     }

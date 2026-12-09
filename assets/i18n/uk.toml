@@ -2889,6 +2889,8 @@
 "collab.people" = "{name} + {n}"
 "collab.people_tip" = "Люди в цьому плейлисті"
 "collab.people_n" = "Люди ({n})"
+"collab.pending_n" = "Запрошення в очікуванні ({n})"
+"collab.cancel_invite" = "Скасувати запрошення"
 "collab.added_by" = "Додав {who}"
 "collab.owner" = "Власник"
 "collab.owner_only" = "Змінити це може лише власник."

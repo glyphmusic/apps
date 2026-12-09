@@ -27,7 +27,7 @@ describe("glyph-errors TypeScript catalog", () => {
     }
   });
 
-  it("extracts and strips codes cleanly", () => {
+  it("extracts, strips, displays, and normalizes codes cleanly", () => {
     expect(extractErrorCode("Song could not be loaded (GX-PLAY-012)")).toBe("GX-PLAY-012");
     expect(extractErrorCode("Failed · gx-sync-003")).toBe("GX-SYNC-003");
     expect(extractErrorCode({ error_code: "GX-SRV-021", code: "provider_unavailable" })).toBe("GX-SRV-021");
@@ -39,14 +39,12 @@ describe("glyph-errors TypeScript catalog", () => {
     expect(normalizeErrorCode("INVALID")).toBeNull();
   });
 
-  it("prefers explicit server codes over generic client fallbacks", () => {
+  it("maps API errors and records/deduplicates local recent errors", () => {
     expect(errorCodeFromApi(503, "provider_unavailable", "GX-SRV-021")).toBe("GX-SRV-021");
     expect(errorCodeFromApi(426, "app_outdated")).toBe(ERROR_CODES.GX_UPD_002);
     expect(errorCodeFromApi(409, "device_limit")).toBe(ERROR_CODES.GX_AUTH_010);
     expect(inferErrorCodeFromKey("toast.no_source")).toBe(ERROR_CODES.GX_SRC_001);
-  });
 
-  it("records and clears local recent errors with deduplication", () => {
     recentErrors.clear();
     expect(recentErrors.items).toHaveLength(0);
     recentErrors.record("GX-PLAY-012", "Song could not be loaded");

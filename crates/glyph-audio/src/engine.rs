@@ -1727,7 +1727,7 @@ mod tests {
     }
 
     #[test]
-    fn near_end_fires_once_within_ten_seconds() {
+    fn near_end_and_crossfade_gains() {
         let d = Some(Duration::from_secs(100));
         let z = Duration::ZERO;
         assert!(!near_end_due(Duration::from_secs(80), d, false, z));
@@ -1736,10 +1736,7 @@ mod tests {
         assert!(!near_end_due(Duration::from_secs(95), None, false, z));
         // With a 12 s crossfade the next song is requested 22 s before the end.
         assert!(near_end_due(Duration::from_secs(78), d, false, Duration::from_secs(12)));
-    }
 
-    #[test]
-    fn crossfade_gains_are_equal_power() {
         assert_eq!(fade_gains(0.0), (1.0, 0.0));
         let (a, b) = fade_gains(0.5);
         assert!((a * a + b * b - 1.0).abs() < 1e-5);
@@ -1748,7 +1745,7 @@ mod tests {
     }
 
     #[test]
-    fn embed_state_transitions() {
+    fn reduce_embed_transitions_time_and_errors() {
         let mut s = st();
         let ev = reduce_embed(&mut s, EmbedEvent::State(EmbedPlayState::Playing));
         assert_eq!(ev, vec![PlayerEvent::StatusChanged(Status::Playing)]);
@@ -1758,11 +1755,7 @@ mod tests {
         assert_eq!(ev, vec![PlayerEvent::StatusChanged(Status::Paused)]);
         let ev = reduce_embed(&mut s, EmbedEvent::State(EmbedPlayState::Buffering));
         assert_eq!(ev, vec![PlayerEvent::StatusChanged(Status::Loading)]);
-    }
 
-    #[test]
-    fn embed_time_and_end() {
-        let mut s = st();
         reduce_embed(&mut s, EmbedEvent::Time { pos: Duration::from_secs(5), dur: Some(Duration::from_secs(180)) });
         assert_eq!(s.position, Duration::from_secs(5));
         assert_eq!(s.duration, Some(Duration::from_secs(180)));
@@ -1773,10 +1766,7 @@ mod tests {
         let ev = reduce_embed(&mut s, EmbedEvent::State(EmbedPlayState::Ended));
         assert_eq!(ev, vec![PlayerEvent::StatusChanged(Status::Ended), PlayerEvent::Ended]);
         assert_eq!(s.position, Duration::from_secs(180));
-    }
 
-    #[test]
-    fn embed_error_goes_idle() {
         let mut s = st();
         let ev = reduce_embed(&mut s, EmbedEvent::Error("embedding disabled".into()));
         assert_eq!(

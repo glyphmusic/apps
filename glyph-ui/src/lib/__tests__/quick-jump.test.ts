@@ -21,14 +21,26 @@ describe("quick-jump matcher", () => {
     song("4", "Morning Bell", "Radiohead", "Kid A"),
   ];
 
-  it("ranks exact > prefix > word-boundary > substring", () => {
+  it("ranks exact > prefix > word-boundary > substring and returns empty for blank query", () => {
     expect(scoreMatch("Sunday", "sunday")).toBeGreaterThan(scoreMatch("Sunday Morning", "sunday"));
     expect(scoreMatch("Sunday Morning", "sunday")).toBeGreaterThan(scoreMatch("Sunday Morning", "morning"));
     expect(scoreMatch("Sunday Morning", "morning")).toBeGreaterThan(scoreMatch("Submorning", "morning"));
     expect(scoreMatch("Sunday", "xyz")).toBe(0);
+
+    expect(
+      buildQuickJump({
+        query: "   ",
+        playlists,
+        liked,
+        savedAlbums: [],
+        followed: [],
+        builtInLists: [],
+        pages: [],
+      }),
+    ).toEqual([]);
   });
 
-  it("prioritizes matching user playlists and deduplicates songs", () => {
+  it("matches playlists, artists, songs, and localized pages with limit", () => {
     const hits = buildQuickJump({
       query: "morning",
       playlists,
@@ -42,10 +54,8 @@ describe("quick-jump matcher", () => {
     expect(hits.some((x) => x.kind === "list" && x.title === "Sunday Morning")).toBe(true);
     expect(hits.some((x) => x.kind === "artist" && x.name === "Morning Parade")).toBe(true);
     expect(hits.some((x) => x.kind === "song" && x.track.title === "Morning Bell")).toBe(true);
-  });
 
-  it("matches pages by localized label or keyword and respects limit", () => {
-    const hits = buildQuickJump({
+    const pageHits = buildQuickJump({
       query: "transfer",
       playlists: [],
       liked: [],
@@ -58,21 +68,7 @@ describe("quick-jump matcher", () => {
       ],
       limit: 3,
     });
-    expect(hits).toHaveLength(1);
-    expect(hits[0]).toMatchObject({ kind: "page", id: "migrate" });
-  });
-
-  it("returns empty array for blank query", () => {
-    expect(
-      buildQuickJump({
-        query: "   ",
-        playlists,
-        liked,
-        savedAlbums: [],
-        followed: [],
-        builtInLists: [],
-        pages: [],
-      }),
-    ).toEqual([]);
+    expect(pageHits).toHaveLength(1);
+    expect(pageHits[0]).toMatchObject({ kind: "page", id: "migrate" });
   });
 });

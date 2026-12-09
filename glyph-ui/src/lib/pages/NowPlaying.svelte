@@ -28,7 +28,8 @@
   import VideoView from "./nowplaying/VideoView.svelte";
   import { app, type ControlMenu } from "../state.svelte";
   import { saveMenu } from "./lists/actions";
-  import { t } from "../i18n.svelte";
+  import { t, tf } from "../i18n.svelte";
+  import { audioFx } from "../audio-fx.svelte";
   import { fmtTime } from "../fmt";
   import { press, tip } from "../ui.svelte";
   import { rating } from "../api/types";
@@ -55,6 +56,17 @@
 
   function menu(m: ControlMenu) {
     return (e: MouseEvent) => { e.preventDefault(); e.stopPropagation(); app.closeMenus(); app.controlMenu = { menu: m, x: e.clientX, y: e.clientY }; };
+  }
+  function toggleFx(e: MouseEvent) {
+    e.preventDefault();
+    e.stopPropagation();
+    moreOpen = false;
+    if (audioFx.menu) {
+      audioFx.closeMenu();
+    } else {
+      app.closeMenus();
+      audioFx.openMenu(e.clientX, e.clientY);
+    }
   }
   // Sleep timer in the "…" menu: a flyout beside the row that opens on hover
   // (or a click), right of the menu or left when it would not fit.
@@ -161,7 +173,16 @@
             </div>
             <div class="vol">
               <IconButton name={app.volume <= 0.001 ? "volume-x" : "volume-2"} size={16} color={app.controlMenu?.menu === "volume" ? "var(--accent)" : undefined} onclick={() => app.toggleMute()} oncontextmenu={menu("volume")} />
-              <ThinBar width={Math.max(140, Math.round(cover * 0.5))} value={app.volume} onpick={(f) => app.setVolume(f)} label={(f) => `${Math.round(f * 100)}%`} onwheelstep={wheelVol} />
+              <ThinBar width={Math.max(120, Math.round(cover * 0.44))} value={app.volume} onpick={(f) => app.setVolume(f)} label={(f) => `${Math.round(f * 100)}%`} onwheelstep={wheelVol} />
+              <ToggleButton
+                name="sliders-horizontal"
+                size={16}
+                label={tf("fx.tip", { speed: `${audioFx.effectiveSpeed.toFixed(2)}x` })}
+                on={audioFx.active || !!audioFx.menu}
+                accent="var(--accent)"
+                onclick={toggleFx}
+                oncontextmenu={toggleFx}
+              />
               <div class="more-wrap">
                 {#if moreOpen}
                   <div
@@ -177,7 +198,7 @@
                   class:open={moreOpen}
                   aria-label={t("tip.ellipsis-vertical")}
                   use:tip={moreOpen ? undefined : t("tip.ellipsis-vertical")}
-                  onclick={(e) => { e.stopPropagation(); moreOpen = !moreOpen; }}
+                  onclick={(e) => { e.stopPropagation(); audioFx.closeMenu(); moreOpen = !moreOpen; }}
                 >
                   <Icon name="ellipsis" size={16} color={app.sleep != null || moreOpen ? "var(--accent)" : undefined} />
                 </button>

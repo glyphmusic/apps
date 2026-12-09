@@ -713,14 +713,11 @@ mod tests {
     }
 
     #[test]
-    fn clean_token_strips_quotes_and_rejects_invalid() {
+    fn token_cleaning_and_activity_payloads() {
         assert_eq!(clean_token("  \"abc.def.ghi\"  ").as_deref(), Some("abc.def.ghi"));
         assert_eq!(clean_token("   "), None);
         assert_eq!(clean_token("bad\ntoken"), None);
-    }
 
-    #[test]
-    fn gateway_activity_uses_ms_timestamps_and_metadata_urls() {
         let track = sample_track("Song");
         let a = build_gateway_activity(
             APP_ID,
@@ -741,20 +738,16 @@ mod tests {
         assert_eq!(a["assets"]["large_image"].as_str(), Some("mp:external/abc/https/covers.example/x.jpg"));
         assert_eq!(a["buttons"], json!(["Listen on Glyph", "Download Glyph"]));
         assert_eq!(a["metadata"]["button_urls"][0].as_str(), Some("https://glyph.my/web/search?q=A%20Song"));
-    }
 
-    #[test]
-    fn ipc_activity_matches_desktop_format() {
-        let track = sample_track("Song");
         let open_jam = Party {
             id: "jam-1".into(),
             members: 3,
             max: 20,
             join_url: Some("https://glyph.my/jam/K7P2QX".into()),
         };
-        let a = build_ipc_activity(&track, true, Duration::from_secs(10), Some(&open_jam));
-        assert_eq!(a["state"].as_str(), Some("A · In a Jam"));
-        assert_eq!(a["party"], json!({"id": "jam-1", "size": [3, 20]}));
-        assert_eq!(a["buttons"][0], json!({"label": "Join Jam", "url": "https://glyph.my/jam/K7P2QX"}));
+        let ipc = build_ipc_activity(&track, true, Duration::from_secs(10), Some(&open_jam));
+        assert_eq!(ipc["state"].as_str(), Some("A · In a Jam"));
+        assert_eq!(ipc["party"], json!({"id": "jam-1", "size": [3, 20]}));
+        assert_eq!(ipc["buttons"][0], json!({"label": "Join Jam", "url": "https://glyph.my/jam/K7P2QX"}));
     }
 }

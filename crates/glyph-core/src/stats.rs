@@ -592,37 +592,26 @@ mod tests {
     }
 
     #[test]
-    fn year_adds_up_its_months() {
-        let mut s = Stats::default();
-        let t = test_track(ProviderId::Audius, "1", "Song", "Artist", None);
-        s.add_time(&t, 60_000, when("2025-12", 20));
-        s.add_time(&t, 30_000, when("2026-01", 8));
-        s.add_time(&t, 10_000, when("2026-03", 8));
-        assert_eq!(s.year("2026").ms, 40_000);
-        assert_eq!(s.year("2025").ms, 60_000);
-        assert_eq!(s.years(), vec!["2026".to_string(), "2025".to_string()]);
-    }
-
-    #[test]
-    fn adds_time_plays_and_sums_devices() {
+    fn summaries_years_months_and_device_totals() {
         let a = test_track(ProviderId::Audius, "1", "Song A", "Artist A", None);
         let b = test_track(ProviderId::Audius, "2", "Song B", "Artist B & Artist A", None);
         let mut s = Stats::default();
+        s.add_time(&a, 60_000, when("2025-12", 20));
         s.add_time(&a, 60_000, when("2026-10", 20));
         s.add_time(&b, 30_000, when("2026-10", 21));
         s.add_play(&a, when("2026-10", 20));
         s.add_time(&a, 10_000, when("2026-09", 8));
-        let oct = s.summary(Range::ThisMonth, when("2026-10", 0));
-        assert_eq!(oct.ms, 90_000);
-        assert_eq!(oct.plays, 1);
-        assert_eq!(oct.hours[20], 60_000);
-        let top = top_artists(&oct, 5);
-        assert_eq!(top[0].0, "Artist A");
-        assert_eq!(top[0].1.ms, 90_000);
-        assert_eq!(s.summary(Range::LastMonth, when("2026-10", 0)).ms, 10_000);
-        assert_eq!(s.summary(Range::All, when("2026-10", 0)).ms, 100_000);
+        assert_eq!((s.year("2026").ms, s.year("2025").ms), (100_000, 60_000));
+        assert_eq!(s.years(), vec!["2026".to_string(), "2025".to_string()]);
+        assert_eq!((previous_month("2026-01"), previous_month("2026-10")), ("2025-12".into(), "2026-09".into()));
 
-        // Another device's month adds up; our own synced months are ignored.
+        let oct = s.summary(Range::ThisMonth, when("2026-10", 0));
+        assert_eq!((oct.ms, oct.plays, oct.hours[20]), (90_000, 1, 60_000));
+        let top = top_artists(&oct, 5);
+        assert_eq!((top[0].0.as_str(), top[0].1.ms), ("Artist A", 90_000));
+        assert_eq!(s.summary(Range::LastMonth, when("2026-10", 0)).ms, 10_000);
+        assert_eq!(s.summary(Range::All, when("2026-10", 0)).ms, 160_000);
+
         let items = s.sync_items("dev1");
         let mut other = Stats::default();
         for (k, v) in &items {
@@ -632,7 +621,10 @@ mod tests {
         other.add_time(&a, 5_000, when("2026-10", 9));
         assert_eq!(other.summary(Range::ThisMonth, when("2026-10", 0)).ms, 95_000);
         assert_eq!(other.summary(Range::Year, when("2026-10", 0)).ms, 105_000);
-        assert_eq!(other.by_month(), vec![("2026-09".to_string(), 10_000), ("2026-10".to_string(), 95_000)]);
+        assert_eq!(
+            other.by_month(),
+            vec![("2025-12".to_string(), 60_000), ("2026-09".to_string(), 10_000), ("2026-10".to_string(), 95_000)]
+        );
     }
 
     #[test]
@@ -673,13 +665,7 @@ mod tests {
     }
 
     #[test]
-    fn months_roll_over() {
-        assert_eq!(previous_month("2026-01"), "2025-12");
-        assert_eq!(previous_month("2026-10"), "2026-09");
-    }
-
-    #[test]
-    fn features_get_their_own_top_artist_row() {
+    fn top_artists_split_features_and_dedupe_old_data() {
         let t = test_track(ProviderId::Deezer, "1", "Song", "Petit Biscuit feat. XYLO", None);
         let mut s = Stats::default();
         s.add_time(&t, 60_000, when("2026-11", 12));
@@ -687,18 +673,13 @@ mod tests {
         let top = top_artists(&s.summary(Range::ThisMonth, when("2026-11", 0)), 10);
         let names: Vec<&str> = top.iter().map(|(n, _)| n.as_str()).collect();
         assert_eq!(names, vec!["Petit Biscuit", "XYLO"]);
-    }
 
-    #[test]
-    fn top_artists_hide_duplicate_names_from_old_data() {
-        // Before the credited names were stored, every credit of "A feat. B"
-        // was shown as "A"; strip the duplicates instead of breaking the page.
-        let mut s = MonthStats::default();
-        s.artists.insert("a".into(), ("A".into(), ArtistStat { ms: 90_000, plays: 3, ..Default::default() }));
-        s.artists.insert("b".into(), ("A".into(), ArtistStat { ms: 30_000, plays: 1, ..Default::default() }));
-        s.artists.insert("c".into(), ("C".into(), ArtistStat { ms: 10_000, plays: 1, ..Default::default() }));
-        let top = top_artists(&s, 10);
-        assert_eq!(top.iter().map(|(n, _)| n.as_str()).collect::<Vec<_>>(), vec!["A", "C"]);
-        assert_eq!(top[0].1.ms, 90_000);
+        let mut old = MonthStats::default();
+        old.artists.insert("a".into(), ("A".into(), ArtistStat { ms: 90_000, plays: 3, ..Default::default() }));
+        old.artists.insert("b".into(), ("A".into(), ArtistStat { ms: 30_000, plays: 1, ..Default::default() }));
+        old.artists.insert("c".into(), ("C".into(), ArtistStat { ms: 10_000, plays: 1, ..Default::default() }));
+        let deduped = top_artists(&old, 10);
+        assert_eq!(deduped.iter().map(|(n, _)| n.as_str()).collect::<Vec<_>>(), vec!["A", "C"]);
+        assert_eq!(deduped[0].1.ms, 90_000);
     }
 }

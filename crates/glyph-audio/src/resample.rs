@@ -215,13 +215,11 @@ mod tests {
     }
 
     #[test]
-    fn keeps_length() {
+    fn upsample_preserves_length_and_highs() {
+        assert!(Resampler::new(48_000, 48_000, 2).is_none());
         let out = run(44_100, 48_000, 1000.0, 1.0);
         assert!((out.len() as i64 - 48_000).abs() < 40, "{}", out.len());
-    }
 
-    #[test]
-    fn highs_stay_flat() {
         // 16 kHz lost ~4 dB with straight lines; here it stays within 0.2 dB.
         for freq in [1000.0, 10_000.0, 16_000.0, 19_000.0] {
             let out = run(44_100, 48_000, freq, 0.5);
@@ -237,10 +235,5 @@ mod tests {
         let out = run(96_000, 48_000, 30_000.0, 0.5);
         let mid = &out[2000..out.len() - 2000];
         assert!(rms(mid) < 0.001, "{}", rms(mid));
-    }
-
-    #[test]
-    fn same_rate_is_none() {
-        assert!(Resampler::new(48_000, 48_000, 2).is_none());
     }
 }

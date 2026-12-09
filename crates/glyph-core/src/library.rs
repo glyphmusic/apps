@@ -1728,7 +1728,7 @@ mod folder_tests {
     use super::*;
 
     #[test]
-    fn playlists_move_between_folders() {
+    fn folders_crud_and_roundtrip() {
         let mut lib = Library::default();
         let a = lib.create_playlist("A").id.clone();
         let b = lib.create_playlist("B").id.clone();
@@ -1740,27 +1740,19 @@ mod folder_tests {
         lib.set_playlist_folder(&b, Some(&g));
         assert!(lib.folder(&f).unwrap().playlists.is_empty());
         assert_eq!(lib.folder(&g).unwrap().playlists, vec![a.clone(), b.clone()]);
-        // Unknown folder: nothing moves.
         lib.set_playlist_folder(&a, Some("nope"));
         assert_eq!(lib.folder_of(&a).unwrap().id, g);
         lib.set_playlist_folder(&a, None);
         assert!(lib.folder_of(&a).is_none());
         lib.rename_folder(&g, "Calm");
         assert_eq!(lib.folder(&g).unwrap().name, "Calm");
-        lib.delete_folder(&g);
-        assert!(lib.folder_of(&b).is_none());
-        assert_eq!(lib.playlists.len(), 2);
-    }
-
-    #[test]
-    fn folders_survive_a_save_round_trip() {
-        let mut lib = Library::default();
-        let a = lib.create_playlist("A").id.clone();
-        lib.create_folder("Rock", &[a]);
         let back: Library = serde_json::from_str(&serde_json::to_string(&lib).unwrap()).unwrap();
         assert_eq!(back.folders, lib.folders);
         let old: Library = serde_json::from_str(r#"{"liked":[],"playlists":[]}"#).unwrap();
         assert!(old.folders.is_empty());
+        lib.delete_folder(&g);
+        assert!(lib.folder_of(&b).is_none());
+        assert_eq!(lib.playlists.len(), 2);
     }
 }
 
@@ -1826,37 +1818,45 @@ mod tests {
     }
 
     #[test]
-    fn follow_toggle_is_case_insensitive() {
-        let mut lib = Library::default();
-        assert!(lib.toggle_follow("Daft Punk", None));
-        assert!(lib.is_following("daft punk"));
-        assert!(!lib.toggle_follow("DAFT PUNK", None));
-        assert!(lib.followed.is_empty());
-    }
-
-    #[test]
-    fn backfill_duration_updates_missing_entries_only() {
+    fn backfill_metadata_duration_and_home_top() {
         let mut lib = Library::default();
         let mut missing = tr("s1", "Самолет");
         missing.duration_ms = None;
+        missing.album = None;
+        missing.cover_url = Some("https://i.ytimg.com/vi/abc/hqdefault.jpg".into());
         let known = tr("s2", "Known");
         lib.liked = vec![missing.clone(), known.clone()];
         let pid = lib.create_playlist("Mix").id.clone();
         lib.add_to_playlist(&pid, missing.clone());
-        lib.push_recent(missing.clone());
+        lib.push_recent_from(missing.clone(), Some(ListKey::Liked));
+        assert!(matches!(lib.recent.first(), Some(RecentItem::Song { from: Some(ListKey::Liked), .. })));
 
         assert!(lib.backfill_duration(&missing, 165_000));
         assert_eq!(lib.liked[0].duration_ms, Some(165_000));
         assert_eq!(lib.playlist(&pid).unwrap().tracks[0].duration_ms, Some(165_000));
         assert_eq!(lib.recent_tracks().next().unwrap().duration_ms, Some(165_000));
-        // Second call is a no-op once populated; existing durations are not overwritten.
         assert!(!lib.backfill_duration(&missing, 170_000));
         assert!(!lib.backfill_duration(&known, 999_000));
         assert_eq!(lib.liked[1].duration_ms, Some(180_000));
+
+        assert!(lib.backfill_track_meta(&missing, Some("Album X"), Some("https://e-cdns-images.dzcdn.net/cover.jpg")));
+        assert_eq!(lib.liked[0].album.as_deref(), Some("Album X"));
+        assert_eq!(lib.liked[0].cover_url.as_deref(), Some("https://e-cdns-images.dzcdn.net/cover.jpg"));
+
+        let now = crate::paths::now_unix();
+        let when = crate::stats::When::now();
+        let enriched = lib.liked[0].clone();
+        lib.stats.add_time(&enriched, 180_000, when.clone());
+        lib.stats.add_play(&enriched, when);
+        lib.record_listen(&enriched, now);
+        let top = lib.home_top(now);
+        assert_eq!(top["artists"].as_array().unwrap().len(), 1);
+        assert_eq!(top["songs"].as_array().unwrap().len(), 1);
+        assert_eq!(top["albums"].as_array().unwrap()[0]["list"]["title"], "Album X");
     }
 
     #[test]
-    fn trash_is_emptied_after_7_days() {
+    fn playlist_trash_and_version_pruning() {
         let mut lib = Library::default();
         let id = lib.create_playlist("Old").id.clone();
         lib.delete_playlist(&id);
@@ -1865,11 +1865,7 @@ mod tests {
         assert!(lib.playlist_trash.contains_key(&id));
         lib.purge_old_trash(1_000 + 7 * 86_400);
         assert!(lib.playlist_trash.is_empty() && lib.playlist_trashed_at.is_empty());
-    }
 
-    #[test]
-    fn prune_playlist_versions_drops_orphans_and_caps_history() {
-        let mut lib = Library::default();
         let pid = lib.create_playlist("Big").id.clone();
         for i in 0..160 {
             lib.add_to_playlist(&pid, tr(&format!("t{i}"), &format!("Song {i}")));
@@ -1878,26 +1874,13 @@ mod tests {
         for i in 0..12u64 {
             let mut rev_p = p.clone();
             rev_p.name = format!("Big v{i}");
-            lib.playlist_versions.insert(
-                format!("rev-{i}"),
-                PlaylistRevision {
-                    saved_at: 1_000 + i,
-                    playlist: rev_p,
-                },
-            );
+            lib.playlist_versions.insert(format!("rev-{i}"), PlaylistRevision { saved_at: 1_000 + i, playlist: rev_p });
         }
-        // Orphaned revision for a deleted playlist not in trash.
-        let mut orphan_p = p.clone();
+        let mut orphan_p = p;
         orphan_p.id = "gone".into();
         orphan_p.name = "Gone".into();
         orphan_p.tracks.clear();
-        lib.playlist_versions.insert(
-            "orphan".into(),
-            PlaylistRevision {
-                saved_at: 9_999,
-                playlist: orphan_p,
-            },
-        );
+        lib.playlist_versions.insert("orphan".into(), PlaylistRevision { saved_at: 9_999, playlist: orphan_p });
         lib.prune_playlist_versions();
         assert!(!lib.playlist_versions.contains_key("orphan"));
         let kept: Vec<&PlaylistRevision> = lib.playlist_versions.values().collect();
@@ -1906,26 +1889,39 @@ mod tests {
     }
 
     #[test]
-    fn mix_list_is_one_entry_by_id() {
-        let a = ListKey::Mix { id: "daily-1".into(), title: "Daily Mix 1".into(), hue: 200, label: "rock".into() };
-        let b = ListKey::Mix { id: "daily-1".into(), title: "Daily Mix 1".into(), hue: 10, label: String::new() };
-        assert!(a.same(&b));
-        assert_eq!(Library::list_id(&a), "mix:daily-1");
-        let json = serde_json::to_value(&a).unwrap();
-        assert_eq!(json["kind"], "mix");
-        assert_eq!(serde_json::from_value::<ListKey>(serde_json::json!({ "kind": "mix", "id": "x", "title": "X" })).unwrap(),
-            ListKey::Mix { id: "x".into(), title: "X".into(), hue: 0, label: String::new() });
-    }
+    fn saved_lists_albums_and_imported_artists() {
+        let mix_a = ListKey::Mix { id: "daily-1".into(), title: "Daily Mix 1".into(), hue: 200, label: "rock".into() };
+        let mix_b = ListKey::Mix { id: "daily-1".into(), title: "Daily Mix 1".into(), hue: 10, label: String::new() };
+        assert!(mix_a.same(&mix_b));
+        assert_eq!(Library::list_id(&mix_a), "mix:daily-1");
+        assert_eq!(serde_json::to_value(&mix_a).unwrap()["kind"], "mix");
+        assert_eq!(
+            serde_json::from_value::<ListKey>(serde_json::json!({ "kind": "mix", "id": "x", "title": "X" })).unwrap(),
+            ListKey::Mix { id: "x".into(), title: "X".into(), hue: 0, label: String::new() }
+        );
 
-    #[test]
-    fn saved_albums_and_recent_lists() {
         let mut lib = Library::default();
+        assert!(lib.toggle_follow("Daft Punk", None));
+        assert!(lib.is_following("daft punk"));
+        assert!(!lib.toggle_follow("DAFT PUNK", None));
+        assert!(lib.followed.is_empty());
+
+        lib.toggle_follow("Daft Punk", None);
+        let n = lib.follow_all(vec!["daft punk".into(), "Air".into(), " ".into(), "Justice".into(), "Air".into()]);
+        assert_eq!(n, 2);
+        let names: Vec<&str> = lib.followed.iter().map(|a| a.name.as_str()).collect();
+        assert_eq!(names, ["Daft Punk", "Air", "Justice"]);
+        let n = lib.save_albums(vec![
+            ("RAM".to_string(), "Daft Punk".to_string(), vec![tr("1", "a")]),
+            ("ram".to_string(), "daft punk".to_string(), vec![tr("2", "b")]),
+            ("Empty".to_string(), "X".to_string(), vec![]),
+        ]);
+        assert_eq!((n, lib.saved_albums.len()), (1, 1));
+
         let a = ListKey::Album { title: "Discovery".into(), artist: "Daft Punk".into(), tracks: vec![tr("1", "One")] };
         let same = ListKey::Album { title: "discovery".into(), artist: "daft punk".into(), tracks: vec![] };
-        assert!(lib.toggle_saved(a.clone()));
-        assert!(lib.is_saved(&same));
-        assert!(!lib.toggle_saved(same));
-        assert!(lib.saved_albums.is_empty());
+        assert!(lib.toggle_saved(a) && lib.is_saved(&same) && !lib.toggle_saved(same));
+        assert_eq!(lib.saved_albums.len(), 1);
         for i in 0..(RECENT_LISTS_LIMIT + 2) {
             lib.push_recent_list(ListKey::Playlist { id: i.to_string() });
         }
@@ -1946,7 +1942,7 @@ mod tests {
     }
 
     #[test]
-    fn search_history_front_dedupe_cap_remove() {
+    fn search_history_migration_and_hidden_artists() {
         let mut lib = Library::default();
         for i in 0..25 {
             lib.push_search(tr(&i.to_string(), &format!("Song {i}")));
@@ -1967,11 +1963,7 @@ mod tests {
         lib.push_search_query("   ");
         assert_eq!(lib.search_items.iter().filter(|i| matches!(i, SearchItem::Query { .. })).count(), 1);
         assert_eq!(song_title(&lib.search_items[0]), "Daft Punk");
-    }
 
-    #[test]
-    fn hidden_artists_and_history_migration() {
-        let mut lib = Library::default();
         assert!(lib.toggle_hidden("Spam Band"));
         assert!(lib.is_hidden("spam band "));
         assert!(!lib.toggle_hidden("SPAM BAND"));
@@ -1988,13 +1980,12 @@ mod tests {
     }
 
     #[test]
-    fn like_toggle_and_recent_cap() {
+    fn likes_and_recent_tracks_migration_and_cap() {
         let mut lib = Library::default();
         let t = tr("1", "Song");
         assert!(!lib.is_liked(&t));
         lib.toggle_like(&t);
         assert!(lib.is_liked(&t));
-        // same song from another provider counts as liked
         let other = test_track(ProviderId::Deezer, "d9", "Song (Remastered)", "Band", Some(181_000));
         assert!(lib.is_liked(&other));
         lib.toggle_like(&t);
@@ -2010,66 +2001,29 @@ mod tests {
         assert_eq!(lib.recent.len(), RECENT_LIMIT);
         assert_eq!(lib.recent[0].track().unwrap().id, "30");
         assert_eq!(lib.recent_tracks().filter(|t| t.id == "30").count(), 1);
-    }
 
-    #[test]
-    fn recent_keeps_artists_and_migrates_plain_songs() {
-        let mut lib = Library::default();
+        let mut lib2 = Library::default();
         let first = tr("1", "One");
-        lib.push_recent(first.clone());
-        lib.push_recent_artist("Daft Punk", Some(first.clone()));
-        assert!(matches!(lib.recent[0], RecentItem::Artist { .. }));
-        assert_eq!(lib.recent.len(), 2);
-        assert_eq!(lib.recent_tracks().count(), 1);
-        // Playing a song from the artist again moves the artist back to front.
-        lib.push_recent(tr("2", "Two"));
-        lib.push_recent_artist("daft punk", Some(first.clone()));
-        assert_eq!(lib.recent.len(), 3);
-        assert_eq!(lib.recent[0].artist_name(), Some("daft punk"));
-        lib.remove_recent_song(&first);
-        assert_eq!(lib.recent_tracks().count(), 1);
+        lib2.push_recent(first.clone());
+        lib2.push_recent_artist("Daft Punk", Some(first.clone()));
+        assert!(matches!(lib2.recent[0], RecentItem::Artist { .. }));
+        assert_eq!((lib2.recent.len(), lib2.recent_tracks().count()), (2, 1));
+        lib2.push_recent(tr("2", "Two"));
+        lib2.push_recent_artist("daft punk", Some(first.clone()));
+        assert_eq!(lib2.recent.len(), 3);
+        assert_eq!(lib2.recent[0].artist_name(), Some("daft punk"));
+        lib2.remove_recent_song(&first);
+        assert_eq!(lib2.recent_tracks().count(), 1);
 
-        // Older files stored plain tracks, without a `kind`.
         let legacy = serde_json::json!({ "liked": [], "recent": [first], "playlists": [] });
         let decoded: Library = serde_json::from_value(legacy).unwrap();
         assert_eq!(decoded.recent_tracks().cloned().collect::<Vec<_>>(), vec![tr("1", "One")]);
-        // The new form survives a round trip.
-        let encoded = serde_json::to_value(&lib).unwrap();
-        let decoded: Library = serde_json::from_value(encoded).unwrap();
-        assert_eq!(decoded.recent, lib.recent);
+        let decoded2: Library = serde_json::from_value(serde_json::to_value(&lib2).unwrap()).unwrap();
+        assert_eq!(decoded2.recent, lib2.recent);
     }
 
     #[test]
-    fn imported_albums_and_artists() {
-        let mut lib = Library::default();
-        lib.toggle_follow("Daft Punk", None);
-        let n = lib.follow_all(vec!["daft punk".into(), "Air".into(), " ".into(), "Justice".into(), "Air".into()]);
-        assert_eq!(n, 2);
-        let names: Vec<&str> = lib.followed.iter().map(|a| a.name.as_str()).collect();
-        assert_eq!(names, ["Daft Punk", "Air", "Justice"]);
-        let n = lib.save_albums(vec![
-            ("RAM".to_string(), "Daft Punk".to_string(), vec![tr("1", "a")]),
-            ("ram".to_string(), "daft punk".to_string(), vec![tr("2", "b")]),
-            ("Empty".to_string(), "X".to_string(), vec![]),
-        ]);
-        assert_eq!(n, 1);
-        assert_eq!(lib.saved_albums.len(), 1);
-    }
-
-    #[test]
-    fn playlist_limit_covers_add_and_reimport() {
-        let mut lib = Library::default();
-        let (p, _) = lib.save_import("Full", Some("origin"), vec![]);
-        p.tracks = (0..MAX_PLAYLIST_TRACKS).map(|i| tr(&i.to_string(), &format!("Song {i}"))).collect();
-        let id = p.id.clone();
-        assert!(!lib.add_to_playlist(&id, tr("extra", "Extra")));
-        let (p, added) = lib.save_import("Full", Some("origin"), vec![tr("extra", "Extra")]);
-        assert_eq!(added, 0);
-        assert_eq!(p.tracks.len(), MAX_PLAYLIST_TRACKS);
-    }
-
-    #[test]
-    fn playlists_crud_and_reimport() {
+    fn playlists_crud_limit_and_reimport() {
         let mut lib = Library::default();
         let id = lib.create_playlist("  Mix ").id.clone();
         assert_eq!(lib.playlist(&id).unwrap().name, "Mix");
@@ -2092,10 +2046,17 @@ mod tests {
         assert_eq!(lib.playlists.len(), 1);
         let (p, added) = lib.add_imported_to_playlist(&pid, vec![tr("3", "C"), tr("4", "D")]).unwrap();
         assert_eq!((p.tracks.len(), added), (4, 1));
+
+        let (full, _) = lib.save_import("Full", Some("origin"), vec![]);
+        full.tracks = (0..MAX_PLAYLIST_TRACKS).map(|i| tr(&i.to_string(), &format!("Song {i}"))).collect();
+        let full_id = full.id.clone();
+        assert!(!lib.add_to_playlist(&full_id, tr("extra", "Extra")));
+        let (full, added) = lib.save_import("Full", Some("origin"), vec![tr("extra", "Extra")]);
+        assert_eq!((added, full.tracks.len()), (0, MAX_PLAYLIST_TRACKS));
     }
 
     #[test]
-    fn offsets_and_persistence() {
+    fn library_persistence_offsets_and_profile_paths() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("library.json");
         assert_eq!(Library::load_from(&path).unwrap(), Library::default());
@@ -2106,20 +2067,15 @@ mod tests {
         assert_eq!(lib.lyrics_offset(&t), -300);
         lib.toggle_like(&t);
         lib.save_to(&path).unwrap();
-        let back = Library::load_from(&path).unwrap();
+        let mut back = Library::load_from(&path).unwrap();
         assert_eq!(back, lib);
-        let mut back = back;
         back.set_lyrics_offset(&t, 0);
         assert_eq!(back.lyrics_offset(&t), 0);
 
         std::fs::write(&path, b"{ nope").unwrap();
         assert!(Library::load_from(&path).is_err());
         assert!(path.with_extension("json.bak").exists());
-    }
 
-    #[test]
-    fn captured_library_and_activity_saves_keep_their_profile_path() {
-        let dir = tempfile::tempdir().unwrap();
         let guest_path = dir.path().join("guest/library.json");
         let account_path = dir.path().join("account/library.json");
         let mut guest = Library::load_from(&guest_path).unwrap();
@@ -2157,34 +2113,5 @@ mod tests {
 
         loaded.save_to(&path).unwrap();
         assert!(!Library::activity_path_for(&path).exists());
-    }
-
-    #[test]
-    fn recent_from_list_backfill_and_home_top_work() {
-        let mut lib = Library::default();
-        let mut s1 = tr("1", "Track One");
-        s1.album = None;
-        s1.cover_url = Some("https://i.ytimg.com/vi/abc/hqdefault.jpg".into());
-        lib.liked.push(s1.clone());
-        lib.push_recent_from(s1.clone(), Some(ListKey::Liked));
-        assert!(matches!(
-            lib.recent.first(),
-            Some(RecentItem::Song { from: Some(ListKey::Liked), .. })
-        ));
-
-        assert!(lib.backfill_track_meta(&s1, Some("Album X"), Some("https://e-cdns-images.dzcdn.net/cover.jpg")));
-        assert_eq!(lib.liked[0].album.as_deref(), Some("Album X"));
-        assert_eq!(lib.liked[0].cover_url.as_deref(), Some("https://e-cdns-images.dzcdn.net/cover.jpg"));
-
-        let now = crate::paths::now_unix();
-        let when = crate::stats::When::now();
-        let enriched = lib.liked[0].clone();
-        lib.stats.add_time(&enriched, 180_000, when.clone());
-        lib.stats.add_play(&enriched, when);
-        lib.record_listen(&enriched, now);
-        let top = lib.home_top(now);
-        assert_eq!(top["artists"].as_array().unwrap().len(), 1);
-        assert_eq!(top["songs"].as_array().unwrap().len(), 1);
-        assert_eq!(top["albums"].as_array().unwrap()[0]["list"]["title"], "Album X");
     }
 }

@@ -161,7 +161,7 @@ export const OPTIONS: [SettingsPage, number, string, string][] = [
   ["notifications", 0, "sp.notify.bell", "bell glocke icon topbar titelleiste hide verstecken ausblenden notification center benachrichtigungen"],
   ["notifications", 0, "sp.notify.updates", "update version neue new benachrichtigung notification"],
   ["notifications", 0, "sp.notify.releases", "release releases neu new artist künstler folgen follow benachrichtigung notification"],
-  ["notifications", 0, "sp.notify.activity", "activity aktivität joined beigetreten mitglied member playlist benachrichtigung notification"],
+  ["notifications", 0, "sp.notify.activity", "activity aktivität joined beigetreten playlist zusammen collab mitglied member benachrichtigung notification"],
   ["notifications", 0, "sp.notify.center", "notification center benachrichtigungen liste list glocke bell zeigen show"],
   ["notifications", 0, "sp.notify.invites", "invite invites einladung einladungen playlist zusammen together benachrichtigung notification"],
   ["playback", 0, "sp.audio.quality", "streaming quality qualität bitrate"],

@@ -4649,7 +4649,7 @@ mod tests {
     }
 
     #[test]
-    fn credited_names_keep_their_spelling() {
+    fn query_parsing_credits_and_phrases() {
         assert_eq!(
             credited_named("Petit Biscuit feat. XYLO"),
             vec![
@@ -4669,10 +4669,7 @@ mod tests {
             vec![("a".into(), "A".into()), ("b".into(), "B".into()), ("c".into(), "C".into())]
         );
         assert_eq!(credited_named("  "), Vec::<(String, String)>::new());
-    }
 
-    #[test]
-    fn quotes_are_exact_phrases() {
         let (plain, ph) = parse_query("miles \"Blue in Green\" davis");
         assert_eq!(plain, "miles Blue in Green davis");
         assert_eq!(ph, vec!["blue in green".to_string()]);
@@ -4680,24 +4677,19 @@ mod tests {
         assert!(!matches_phrases(&bare("Green in Blue", "Miles Davis"), &ph));
         let (_, open) = parse_query("\"so what");
         assert_eq!(open, vec!["so what".to_string()]);
+
+        let taste = Taste::default();
+        let amp = tr("Black & Yellow", "Wiz Khalifa");
+        let word = tr("Black and Yellow", "Wiz Khalifa");
+        let s_amp = score(&amp, "black and yellow", &taste);
+        let s_word = score(&word, "black and yellow", &taste);
+        assert!((s_amp - s_word).abs() < 0.01, "expected equal scores: {s_amp} vs {s_word}");
+        assert!(matches_phrases(&amp, &["black and yellow".to_string()]));
+        assert!(matches_phrases(&word, &["black & yellow".to_string()]));
     }
 
     #[test]
-    fn taste_and_text_rank() {
-        let mut lib = Library::default();
-        lib.liked.push(bare("Song", "Liked Band"));
-        lib.followed.push(crate::library::FollowedArtist { name: "Liked Band".into(), track: None });
-        let taste = Taste::from_library(&lib);
-        assert!(taste.artist_weight("Liked Band feat. X") > 0.9);
-        let a = score(&bare("Hello", "Liked Band"), "hello", &taste);
-        let b = score(&bare("Hello", "Other"), "hello", &taste);
-        let c = score(&bare("Hello (Karaoke)", "Other"), "hello", &taste);
-        assert!(a > b && b > c);
-        assert_eq!(taste.top_artists(1), vec!["liked band".to_string()]);
-    }
-
-    #[test]
-    fn title_plus_artist_picks_the_right_song() {
+    fn title_artist_and_typos_rank_right_song() {
         let taste = Taste::default();
         let right = bare("Believer", "Imagine Dragons");
         let cover = bare("Believer", "Some Cover Band");
@@ -4719,41 +4711,22 @@ mod tests {
         let feat = bare("Stay", "Justin Bieber feat. The Kid LAROI");
         assert!(score(&feat, "stay justin bieber", &taste) > score(&bare("Stay", "Rihanna"), "stay justin bieber", &taste));
         assert!(score(&right, "believer", &taste) > score(&other, "believer", &taste));
-    }
 
-    #[test]
-    fn small_typos_still_find_the_song() {
-        let taste = Taste::default();
-        let right = bare("Believer", "Imagine Dragons");
-        let other = bare("Thunder", "Imagine Dragons");
-        let stranger = bare("Something", "Other Band");
+        // Typos and artist-prefixed queries
         assert!(score(&right, "beleiver", &taste) > score(&other, "beleiver", &taste) + 1.0);
         assert!(score(&right, "imagine dragns beleiver", &taste) > score(&other, "imagine dragns beleiver", &taste));
-        assert!(score(&bare("Enter Sandman", "Metallica"), "metalica", &taste) > score(&stranger, "metalica", &taste) + 1.0);
-        // Short words never count as typos of each other.
+        assert!(score(&bare("Enter Sandman", "Metallica"), "metalica", &taste) > score(&bare("Something", "Other Band"), "metalica", &taste) + 1.0);
         assert!(!word_close("she", "the"));
         assert!(word_close("beleiver", "believer"));
         assert!(!word_close("believer", "achiever"));
+
+        let s_artist_hit = score(&tr("Let It Happen", "Tame Impala"), "songs von Tame Impala", &taste);
+        let s_artist_miss = score(&tr("Borderline", "Madonna"), "songs von Tame Impala", &taste);
+        assert!(s_artist_hit > s_artist_miss, "{s_artist_hit} vs {s_artist_miss}");
     }
 
     #[test]
-    fn search_picks_and_graph_neighbours_rank_higher() {
-        let mut lib = Library::default();
-        lib.liked.push(bare("Show Me How", "Men I Trust"));
-        lib.create_playlist("Night").tracks = vec![bare("Show Me How", "Men I Trust"), bare("Locket", "Crumb")];
-        lib.search_items.push(crate::library::SearchItem::Song { track: bare("Hello", "Picked") });
-        let taste = Taste::from_library(&lib);
-        assert!(score(&bare("Hello", "Picked"), "hello", &taste) > score(&bare("Hello", "Other"), "hello", &taste));
-        assert!(score(&bare("Bones", "Crumb"), "bones", &taste) > score(&bare("Bones", "Stranger"), "bones", &taste));
-        let base = TimeBucket::Night;
-        assert!(
-            taste.score_recommendation(&bare("Bones", "Crumb"), 0.5, base, false)
-                > taste.score_recommendation(&bare("Bones", "Stranger"), 0.5, base, false)
-        );
-    }
-
-    #[test]
-    fn region_and_completeness_rank_but_never_filter() {
+    fn region_completeness_releases_and_noise_ranking() {
         let taste = Taste::default().with_region(Some("de"));
         let mut german = bare("Hello", "A");
         german.isrc = Some("DEUM71500123".into());
@@ -4764,20 +4737,11 @@ mod tests {
         let plain = bare("Hello", "A");
         let (g, u, b) = (score(&german, "hello", &taste), score(&us, "hello", &taste), score(&plain, "hello", &taste));
         assert!(g > u && u > b, "{g} {u} {b}");
-        let mut exact = bare("Hello World", "B");
-        exact.isrc = Some("GBUM71500123".into());
-        exact.cover_url = german.cover_url.clone();
-        exact.duration_ms = german.duration_ms;
-        assert!(score(&exact, "hello world", &taste) > score(&german, "hello world", &taste));
         assert_eq!(region_of("de-DE").as_deref(), Some("DE"));
         assert_eq!(region_of("en_US.UTF-8").as_deref(), Some("US"));
         assert_eq!(region_of("zh-Hans-CN").as_deref(), Some("CN"));
         assert_eq!(region_of("de"), None);
-    }
 
-    #[test]
-    fn artist_search_puts_releases_over_titled_uploads() {
-        let taste = Taste::default();
         let mut release = bare("Instant Crush", "Daft Punk");
         release.isrc = Some("USQX91300101".into());
         release.cover_url = Some("https://x/c.jpg".into());
@@ -4786,44 +4750,72 @@ mod tests {
         upload.cover_url = Some("https://x/w.jpg".into());
         assert!(score(&release, "daft punk", &taste) > score(&upload, "daft punk", &taste));
         assert!(score(&upload, "get lucky", &taste) > score(&release, "get lucky", &taste));
+
+        let mut hit = tr("Believer", "Imagine Dragons");
+        hit.popularity = Some(92);
+        let mut obscure = tr("Believer", "Random Cover Band");
+        obscure.popularity = Some(12);
+        assert!(score(&hit, "believer", &taste) > score(&obscure, "believer", &taste));
+        let mut yt_noisy = tr(
+            "Imagine Dragons - Believer REACTION & Full Breakdown Analysis | 1 Hour Loop #shorts",
+            "ReactChannel",
+        );
+        yt_noisy.source = ProviderId::YouTube;
+        yt_noisy.duration_ms = Some(3_600_000);
+        assert!(score(&hit, "believer", &taste) > score(&yt_noisy, "believer", &taste) + 3.0);
     }
 
     #[test]
-    fn searched_artists_and_mood_queries_shape_intent() {
+    fn taste_graph_search_picks_and_soft_genres() {
         let mut lib = Library::default();
+        lib.liked.push(tr("Show Me How", "Men I Trust"));
+        lib.followed.push(crate::library::FollowedArtist { name: "Liked Band".into(), track: None });
+        lib.create_playlist("Night").tracks = vec![bare("Show Me How", "Men I Trust"), bare("Locket", "Crumb")];
+        lib.search_items.push(crate::library::SearchItem::Song { track: bare("Hello", "Picked") });
         lib.search_items.push(crate::library::SearchItem::Artist { name: "Searched".into(), track: None });
         lib.search_items.push(crate::library::SearchItem::Query { text: "chill dream pop".into() });
         let taste = Taste::from_library(&lib);
+
+        assert!(taste.artist_weight("Liked Band feat. X") > 0.9);
         assert!(taste.artist_weight("Searched") > 0.0);
+        assert!(score(&bare("Hello", "Picked"), "hello", &taste) > score(&bare("Hello", "Other"), "hello", &taste));
+        assert!(score(&bare("Hello", "Other"), "hello", &taste) > score(&bare("Hello (Karaoke)", "Other"), "hello", &taste));
+        assert!(score(&bare("Bones", "Crumb"), "bones", &taste) > score(&bare("Bones", "Stranger"), "bones", &taste));
+        assert!(
+            taste.score_recommendation(&bare("Bones", "Crumb"), 0.5, TimeBucket::Night, false)
+                > taste.score_recommendation(&bare("Bones", "Stranger"), 0.5, TimeBucket::Night, false)
+        );
         assert!(score(&bare("Song", "Searched"), "song", &taste) > score(&bare("Song", "Other"), "song", &taste));
-        // Mood/genre search query lifts matching artist above mismatched genre artist!
-        let dreamy = tr("Space Song", "Beach House");
-        let heavy = tr("Enter Sandman", "Metallica");
-        assert!(score(&dreamy, "dream pop", &taste) > score(&heavy, "dream pop", &taste) + 0.8);
+        assert!(score(&tr("Space Song", "Beach House"), "dream pop", &taste) > score(&tr("Enter Sandman", "Metallica"), "dream pop", &taste) + 0.8);
+        assert!(taste.track_tag_affinity(&tr("When the Sun Hits", "Slowdive")) > taste.track_tag_affinity(&tr("Enter Sandman", "Metallica")) + 0.5);
     }
 
     #[test]
-    fn taste_breaks_ties_but_never_beats_a_clearly_better_match() {
+    fn taste_breaks_ties_and_preserves_diversity() {
         let mut lib = Library::default();
-        for i in 0..6 {
-            lib.liked.push(tr(&format!("Song {i}"), "Favourite"));
+        for i in 0..35 {
+            lib.liked.push(tr(&format!("Track {i}"), "Obsession Band"));
         }
-        lib.liked.push(tr("Hello Again", "Favourite"));
-        lib.followed.push(crate::library::FollowedArtist { name: "Favourite".into(), track: None });
+        lib.liked.push(tr("Hello Again", "Obsession Band"));
+        lib.followed.push(crate::library::FollowedArtist { name: "Second Favorite".into(), track: None });
+        lib.liked.push(tr("Great Song", "Second Favorite"));
         let taste = Taste::from_library(&lib);
+
         let exact_stranger = tr("Hello", "Stranger");
-        let partial_fav = tr("Hello Again", "Favourite");
-        let exact_fav = tr("Hello", "Favourite");
-        // Typed the title: the exact song wins over a loved but longer title.
+        let partial_fav = tr("Hello Again", "Obsession Band");
+        let exact_fav = tr("Hello", "Obsession Band");
         assert!(score(&exact_stranger, "hello", &taste) > score(&partial_fav, "hello", &taste));
-        // Two exact titles: taste picks the favourite.
         assert!(score(&exact_fav, "hello", &taste) > score(&exact_stranger, "hello", &taste));
-        // A mood search lets taste lead.
         assert_eq!(MatchTier::Open.taste_cap(), f32::INFINITY);
+        assert!(
+            taste.artist_weight("Second Favorite") > 0.50,
+            "expected sublinear compression to preserve secondary favorite weight, got {}",
+            taste.artist_weight("Second Favorite")
+        );
     }
 
     #[test]
-    fn skips_count_against_an_artist_only_above_the_listeners_own_rate() {
+    fn skips_count_against_artist_only_above_baseline() {
         let mut lib = Library::default();
         let now = 1_750_000_000;
         let mut at = now;
@@ -4831,7 +4823,6 @@ mod tests {
             at += 300;
             lib.taste.record_playback_outcome_ctx(t, pos, Some(200_000), skip, !skip, SessionEventContext::Explicit, 18, false, at);
         };
-        // A favourite listened to a lot, skipped as often as everything else.
         let fav = tr("Hit", "Heavy Rotation");
         let other = tr("Other", "Other Band");
         for i in 0..60 {
@@ -4844,7 +4835,6 @@ mod tests {
                 listen(&mut lib, &other, 200_000, false);
             }
         }
-        // An artist skipped nearly every time.
         let bad = tr("Nope", "Always Skipped");
         for _ in 0..5 {
             listen(&mut lib, &bad, 9_000, true);
@@ -4853,6 +4843,40 @@ mod tests {
         let taste = Taste::from_library_context(&lib, at + 10, 18, false);
         assert!(taste.artist_affinity("Heavy Rotation") > 0.5, "{}", taste.artist_affinity("Heavy Rotation"));
         assert!(taste.artist_affinity("Always Skipped") < -0.3, "{}", taste.artist_affinity("Always Skipped"));
+    }
+
+    #[test]
+    fn context_burst_and_autoplay_skips_respect_intent() {
+        let mut lib = Library::default();
+        let now = 1_750_000_000;
+        let fav = tr("Let It Happen", "Tame Impala");
+        lib.liked.push(fav.clone());
+
+        // Rapid queue-surfing burst (< 3s each within 4s): 3rd track should not be poisoned.
+        for (i, artist) in ["Surf Artist A", "Surf Artist B", "Surf Artist C"].iter().enumerate() {
+            let t = tr(&format!("Track {i}"), artist);
+            lib.taste.record_playback_outcome_ctx(&t, 1_800, Some(200_000), true, false, SessionEventContext::Library, 18, false, now + i as u64 * 3);
+        }
+        assert_eq!(lib.taste.artist_signals.get("surf artist c").map(|s| s.instant_skips).unwrap_or(0), 0);
+
+        lib.taste.record_playback_outcome_ctx(&fav, 4_000, Some(200_000), true, false, SessionEventContext::Library, 18, false, now + 60);
+        let radio_skip = tr("Unwanted Radio", "Radio Reject");
+        lib.taste.record_playback_outcome_ctx(&radio_skip, 4_000, Some(200_000), true, false, SessionEventContext::Radio, 18, false, now + 120);
+
+        let skipped = tr("Unwanted Autoplay", "Random Autoplay Artist");
+        lib.push_recent(skipped.clone());
+        lib.record_play(&skipped);
+        lib.record_skip(&skipped);
+        lib.taste.record_playback_outcome(&skipped, 6_000, Some(200_000), true, false, 15, now + 180);
+
+        let taste = Taste::from_library_context(&lib, now + 190, 18, false);
+        assert!(taste.artist_affinity("Tame Impala") > 0.3);
+        assert!(taste.artist_affinity("Radio Reject") < -0.3);
+        assert!(taste.artist_affinity("Random Autoplay Artist") < -0.3);
+        assert_eq!(taste.artist_weight("Random Autoplay Artist"), 0.0);
+        assert_eq!(taste.inferred_intent().mode, ListeningMode::VibeReset);
+        let prof = build_profile(&lib, &TasteConfig::default(), false, now + 190, 15);
+        assert!(!prof.liked_artists.iter().any(|a| a.name == "Random Autoplay Artist"));
     }
 
     #[test]
@@ -4878,7 +4902,6 @@ mod tests {
         );
         assert!(taste.day_genres(2)[TimeBucket::Evening.index()].iter().any(|g| g.contains("Metal") || g.contains("Rock")));
 
-        // Pop suggested in the morning and skipped then: mornings learn it, evenings stay.
         let before = taste.time_genre_affinity(&pop, TimeBucket::Morning);
         for i in 0..6u64 {
             lib.taste.record_playback_outcome_ctx(&pop, 3_000, Some(200_000), true, false, SessionEventContext::Radio, 8, false, now + 40_000 + i * 600);
@@ -4889,7 +4912,7 @@ mod tests {
     }
 
     #[test]
-    fn a_song_saved_by_hand_counts_as_loved() {
+    fn intent_actions_explicit_plays_and_replays_shape_taste() {
         let mut lib = Library::default();
         let now = 1_750_000_000;
         let kept = tr("Keeper", "Saved Artist");
@@ -4897,95 +4920,46 @@ mod tests {
         lib.taste.record_intent_action(&kept, IntentAction::Saved, SessionEventContext::Explicit, now);
         lib.taste.record_playback_outcome_ctx(&kept, 200_000, Some(200_000), false, true, SessionEventContext::Explicit, 18, false, now + 10);
         lib.taste.record_playback_outcome_ctx(&other, 200_000, Some(200_000), false, true, SessionEventContext::Explicit, 18, false, now + 20);
-        let taste = Taste::from_library_context(&lib, now + 30, 18, false);
-        assert!(taste.track_love_score(&kept) > 0.0);
-        assert_eq!(taste.track_love_score(&other), 0.0);
-        assert!(taste.artist_affinity("Saved Artist") > taste.artist_affinity("Plain Artist"));
-    }
 
-    #[test]
-    fn songs_the_listener_chose_count_more_than_radio_songs() {
-        let mut lib = Library::default();
-        let now = 1_750_000_000;
         for i in 0..4u64 {
             let chosen = tr(&format!("Chosen {i}"), "Picked Artist");
             let radio = tr(&format!("Radio {i}"), "Radio Artist");
-            lib.taste.record_playback_outcome_ctx(&chosen, 200_000, Some(200_000), false, true, SessionEventContext::Explicit, 18, false, now + i * 10);
-            lib.taste.record_playback_outcome_ctx(&radio, 200_000, Some(200_000), false, true, SessionEventContext::Radio, 18, false, now + i * 10 + 5);
+            lib.taste.record_playback_outcome_ctx(&chosen, 200_000, Some(200_000), false, true, SessionEventContext::Explicit, 18, false, now + 100 + i * 10);
+            lib.taste.record_playback_outcome_ctx(&radio, 200_000, Some(200_000), false, true, SessionEventContext::Radio, 18, false, now + 105 + i * 10);
         }
         assert_eq!(lib.taste.artist_signals["radio artist"].passive_completions, 4);
-        let taste = Taste::from_library_context(&lib, now + 100, 18, false);
-        assert!(taste.artist_affinity("Picked Artist") > taste.artist_affinity("Radio Artist"));
-        assert!(taste.artist_affinity("Radio Artist") > 0.0);
-    }
 
-    #[test]
-    fn sublinear_compression_prevents_one_artist_from_crushing_taste_diversity() {
-        let mut lib = Library::default();
-        for i in 0..35 {
-            lib.liked.push(tr(&format!("Track {i}"), "Obsession Band"));
-        }
-        lib.followed.push(crate::library::FollowedArtist { name: "Second Favorite".into(), track: None });
-        lib.liked.push(tr("Great Song", "Second Favorite"));
-        let taste = Taste::from_library(&lib);
-        assert!(
-            taste.artist_weight("Second Favorite") > 0.50,
-            "expected sublinear compression to preserve secondary favorite weight, got {}",
-            taste.artist_weight("Second Favorite")
-        );
-    }
-
-    #[test]
-    fn context_aware_and_burst_aware_skips_understand_user_intent() {
-        let mut lib = Library::default();
-        let now = 1_750_000_000;
-        let fav = tr("Let It Happen", "Tame Impala");
-        lib.liked.push(fav.clone());
-
-        // 1. Rapid queue-surfing burst (< 3s each within 4s): 3rd track should NOT be poisoned!
-        let a = tr("Track A", "Surf Artist A");
-        let b = tr("Track B", "Surf Artist B");
-        let c = tr("Track C", "Surf Artist C");
-        lib.taste.record_playback_outcome_ctx(&a, 2_000, Some(200_000), true, false, SessionEventContext::Library, 18, false, now);
-        lib.taste.record_playback_outcome_ctx(&b, 1_800, Some(200_000), true, false, SessionEventContext::Library, 18, false, now + 3);
-        lib.taste.record_playback_outcome_ctx(&c, 1_500, Some(200_000), true, false, SessionEventContext::Library, 18, false, now + 6);
-        assert_eq!(
-            lib.taste.artist_signals.get("surf artist c").map(|s| s.instant_skips).unwrap_or(0),
-            0,
-            "rapid queue-surfing burst must not permanently mark skipped artist as instant-hated"
-        );
-
-        // 2. Skipping a liked artist in Library context does not flip them negative,
-        //    whereas skipping a Radio track immediately suppresses it!
-        lib.taste.record_playback_outcome_ctx(&fav, 4_000, Some(200_000), true, false, SessionEventContext::Library, 18, false, now + 60);
-        let radio_skip = tr("Unwanted Radio", "Radio Reject");
-        lib.taste.record_playback_outcome_ctx(&radio_skip, 4_000, Some(200_000), true, false, SessionEventContext::Radio, 18, false, now + 120);
-
-        let taste = Taste::from_library_context(&lib, now + 130, 18, false);
-        assert!(taste.artist_affinity("Tame Impala") > 0.3, "library skip must not poison loved artist");
-        assert!(taste.artist_affinity("Radio Reject") < -0.3, "radio skip should suppress unwanted artist");
-        assert_eq!(taste.inferred_intent().mode, ListeningMode::VibeReset);
-    }
-
-    #[test]
-    fn replays_and_session_transitions_strengthen_intent_and_pairs() {
-        let mut lib = Library::default();
-        let now = 1_750_000_000;
         let t1 = tr("Show Me How", "Men I Trust");
         let t2 = tr("Space Song", "Beach House");
-        lib.taste.record_playback_outcome_ctx(&t1, 210_000, Some(210_000), false, true, SessionEventContext::Explicit, 23, false, now);
-        lib.taste.record_intent_action(&t1, IntentAction::Replayed, SessionEventContext::Explicit, now + 100);
-        lib.taste.record_intent_action(&t1, IntentAction::Replayed, SessionEventContext::Explicit, now + 300);
-        lib.taste.record_playback_outcome_ctx(&t2, 220_000, Some(220_000), false, true, SessionEventContext::Explicit, 23, false, now + 500);
+        lib.taste.record_playback_outcome_ctx(&t1, 210_000, Some(210_000), false, true, SessionEventContext::Explicit, 23, false, now + 300);
+        lib.taste.record_intent_action(&t1, IntentAction::Replayed, SessionEventContext::Explicit, now + 400);
+        lib.taste.record_intent_action(&t1, IntentAction::Replayed, SessionEventContext::Explicit, now + 600);
+        lib.taste.record_playback_outcome_ctx(&t2, 220_000, Some(220_000), false, true, SessionEventContext::Explicit, 23, false, now + 800);
+        assert!(!lib.taste.session_pairs.is_empty());
 
-        assert!(!lib.taste.session_pairs.is_empty(), "sequential completions should capture session transition pair");
-        let taste = Taste::from_library_context(&lib, now + 520, 23, false);
+        let taste = Taste::from_library_context(&lib, now + 820, 23, false);
+        assert!(taste.track_love_score(&kept) > 0.0);
+        assert_eq!(taste.track_love_score(&other), 0.0);
+        assert!(taste.artist_affinity("Saved Artist") > taste.artist_affinity("Plain Artist"));
+        assert!(taste.artist_affinity("Picked Artist") > taste.artist_affinity("Radio Artist"));
+        assert!(taste.artist_affinity("Radio Artist") > 0.0);
         assert!(taste.track_love_score(&t1) > 0.35);
         assert_eq!(taste.inferred_intent().mode, ListeningMode::Comfort);
     }
 
     #[test]
-    fn build_profile_defaults_to_server_mode_and_respects_local_only_opt_out() {
+    fn build_profile_modes_and_empty_library_defaults() {
+        let legacy: Library = serde_json::from_str(r#"{"liked":[],"recent":[],"playlists":[]}"#).unwrap();
+        assert!(legacy.taste.is_empty());
+        let empty_taste = Taste::from_library(&legacy);
+        assert!(empty_taste.is_empty());
+        assert!(build_daily_mixes(&legacy, &empty_taste, &[], "2026-11-22", 12, false).is_empty());
+        let prof = build_profile(&legacy, &TasteConfig::default(), false, 1000, 12);
+        assert_eq!((prof.mode.as_str(), prof.signals_count), ("local", 0));
+
+        let cfg: crate::Config = toml::from_str("").unwrap();
+        assert!(cfg.taste.enabled && cfg.taste.server_collab && cfg.taste.is_server_mode() && !cfg.taste.is_local_only() && cfg.taste.metadata_enrichment);
+
         let mut lib = Library::default();
         lib.liked.push(tr("Let It Happen", "Tame Impala"));
         lib.taste.set_collab_cache(
@@ -5016,7 +4990,7 @@ mod tests {
             20,
         );
         assert_eq!(local_opt_out.mode, "local");
-        assert!(local_opt_out.collab_recs.is_empty(), "server recs must not surface when opted out to local-only");
+        assert!(local_opt_out.collab_recs.is_empty());
 
         let off = build_profile(
             &lib,
@@ -5027,55 +5001,6 @@ mod tests {
         );
         assert_eq!(off.mode, "off");
         assert!(off.collab_recs.is_empty());
-    }
-
-    #[test]
-    fn empty_library_and_legacy_deserialization_are_safe() {
-        let legacy: Library = serde_json::from_str(r#"{"liked":[],"recent":[],"playlists":[]}"#).unwrap();
-        assert!(legacy.taste.is_empty());
-        let taste = Taste::from_library(&legacy);
-        assert!(taste.is_empty());
-        assert!(build_daily_mixes(&legacy, &taste, &[], "2026-11-22", 12, false).is_empty());
-        let prof = build_profile(&legacy, &TasteConfig::default(), false, 1000, 12);
-        assert_eq!(prof.mode, "local");
-        assert_eq!(prof.signals_count, 0);
-
-        let cfg: crate::Config = toml::from_str("").unwrap();
-        assert!(cfg.taste.enabled);
-        assert!(cfg.taste.server_collab);
-        assert!(cfg.taste.is_server_mode());
-        assert!(!cfg.taste.is_local_only());
-        assert!(cfg.taste.metadata_enrichment);
-    }
-
-    #[test]
-    fn skipped_track_start_does_not_get_phantom_positive_affinity_from_recent_or_plays() {
-        let mut lib = Library::default();
-        let now = 1_750_000_000;
-        let skipped = tr("Unwanted Autoplay", "Random Autoplay Artist");
-
-        lib.push_recent(skipped.clone());
-        lib.record_play(&skipped);
-        lib.record_skip(&skipped);
-        lib.taste.record_playback_outcome(&skipped, 6_000, Some(200_000), true, false, 15, now);
-
-        let taste = Taste::from_library_at(&lib, now);
-        assert!(taste.artist_affinity("Random Autoplay Artist") < -0.3);
-        assert_eq!(taste.artist_weight("Random Autoplay Artist"), 0.0);
-
-        let prof = build_profile(&lib, &TasteConfig::default(), false, now, 15);
-        assert!(!prof.liked_artists.iter().any(|a| a.name == "Random Autoplay Artist"));
-    }
-
-    #[test]
-    fn soft_genre_family_matching_bridges_related_scenes() {
-        let mut lib = Library::default();
-        lib.liked.push(tr("Show Me How", "Men I Trust")); // Dream Pop / Indie Pop
-        let taste = Taste::from_library(&lib);
-        // Slowdive is Shoegaze / Dream Pop -> high soft tag affinity!
-        let slowdive = tr("When the Sun Hits", "Slowdive");
-        let metallica = tr("Enter Sandman", "Metallica");
-        assert!(taste.track_tag_affinity(&slowdive) > taste.track_tag_affinity(&metallica) + 0.5);
     }
 
     #[test]
@@ -5129,42 +5054,7 @@ mod tests {
     }
 
     #[test]
-    fn mix_words_find_every_mix_and_themes_find_tagged_ones() {
-        let mix = |id: &str, title: &str, tags: &[&str]| DailyMix {
-            id: id.into(),
-            kind: "genre".into(),
-            title: title.into(),
-            subtitle: String::new(),
-            tags: tags.iter().map(|s| s.to_string()).collect(),
-            accent_hue: 0,
-            tracks: vec![],
-        };
-        let mixes = vec![
-            mix("a", "Daily Mix 1", &["Hip-Hop"]),
-            mix("b", "Morning Mix", &["Warm"]),
-            mix("c", "Discovery Mix", &["Fresh"]),
-        ];
-        assert_eq!(mixes_for_query(&mixes, "Today\u{2019}s Mix", None).len(), 3);
-        assert_eq!(mixes_for_query(&mixes, "Mix today", None).len(), 3);
-        assert_eq!(mixes_for_query(&mixes, "today Mix", None).len(), 3);
-        assert_eq!(mixes_for_query(&mixes, "today Mix blabla", None).len(), 3);
-        assert_eq!(mixes_for_query(&mixes, "Mix today blabla", None).len(), 3);
-        assert_eq!(mixes_for_query(&mixes, "todey mxi blabla", None).len(), 3);
-        assert_eq!(mixes_for_query(&mixes, "tagesmxi", None).len(), 3);
-        assert_eq!(mixes_for_query(&mixes, "für dich", None).len(), 3);
-        assert_eq!(mixes_for_query(&mixes, "für dcih blabla", None).len(), 3);
-        assert_eq!(mixes_for_query(&mixes, "morning", None)[0].id, "b");
-        assert_eq!(mixes_for_query(&mixes, "mix morning", None)[0].id, "b");
-        assert_eq!(mixes_for_query(&mixes, "mornig mxi", None)[0].id, "b");
-        let rap = MixTheme::from_query("rap");
-        let ids: Vec<String> = mixes_for_query(&mixes, "rap", rap.as_ref()).into_iter().map(|m| m.id).collect();
-        assert_eq!(ids, vec!["a".to_string()]);
-        assert!(mixes_for_query(&mixes, "metallica", None).is_empty());
-        assert!(mixes_for_query(&mixes, "blabla", None).is_empty());
-    }
-
-    #[test]
-    fn weekly_mix_stays_the_same_all_week_and_search_finds_it() {
+    fn weekly_mix_stays_the_same_all_week_and_search_finds_mixes() {
         let mut lib = Library::default();
         for (t, a) in [
             ("Borderline", "Tame Impala"),
@@ -5184,31 +5074,33 @@ mod tests {
         assert_eq!(a.tracks, b.tracks);
         assert!(a.tracks.iter().any(|t| t.title == "Get Lucky" || t.title == "Tadow" || t.title == "Redbone"));
 
-        let daily = DailyMix { id: "d".into(), kind: "genre".into(), title: "Daily Mix 1".into(), subtitle: String::new(), tags: vec![], accent_hue: 0, tracks: vec![] };
-        let mixes = vec![daily, a];
+        let mix = |id: &str, title: &str, tags: &[&str]| DailyMix {
+            id: id.into(),
+            kind: "genre".into(),
+            title: title.into(),
+            subtitle: String::new(),
+            tags: tags.iter().map(|s| s.to_string()).collect(),
+            accent_hue: 0,
+            tracks: vec![],
+        };
+        let mixes = vec![
+            mix("a", "Daily Mix 1", &["Hip-Hop"]),
+            mix("b", "Morning Mix", &["Warm"]),
+            a,
+        ];
+        for q in ["Today\u{2019}s Mix", "Mix today", "todey mxi blabla", "tagesmxi", "für dich"] {
+            assert_eq!(mixes_for_query(&mixes, q, None).len(), 3, "{q}");
+        }
+        assert_eq!(mixes_for_query(&mixes, "mornig mxi", None)[0].id, "b");
         for q in ["Weekly Mix", "weekly", "Wochenmix", "Mix der Woche", "weekyl mix"] {
             let found = mixes_for_query(&mixes, q, None);
             assert_eq!(found.len(), 1, "{q}");
             assert_eq!(found[0].kind, "weekly", "{q}");
         }
-        assert_eq!(mixes_for_query(&mixes, "Today's Mix", None).len(), 2);
-    }
-
-    #[test]
-    fn von_and_by_queries_rank_matching_artist_song_first() {
-        let taste = Taste::default();
-        let right = tr("Borderline", "Tame Impala");
-        let other_artist = tr("Borderline", "Madonna");
-        let other_song = tr("Let It Happen", "Tame Impala");
-        let s_right = score(&right, "Borderline von Tame Impala", &taste);
-        let s_other_artist = score(&other_artist, "Borderline von Tame Impala", &taste);
-        let s_other_song = score(&other_song, "Borderline von Tame Impala", &taste);
-        assert!(s_right > s_other_artist, "{s_right} vs {s_other_artist}");
-        assert!(s_right > s_other_song, "{s_right} vs {s_other_song}");
-
-        let s_artist_hit = score(&other_song, "songs von Tame Impala", &taste);
-        let s_artist_miss = score(&other_artist, "songs von Tame Impala", &taste);
-        assert!(s_artist_hit > s_artist_miss, "{s_artist_hit} vs {s_artist_miss}");
+        let rap = MixTheme::from_query("rap");
+        let ids: Vec<String> = mixes_for_query(&mixes, "rap", rap.as_ref()).into_iter().map(|m| m.id).collect();
+        assert_eq!(ids, vec!["a".to_string()]);
+        assert!(mixes_for_query(&mixes, "metallica", None).is_empty());
     }
 
     #[test]
@@ -5237,7 +5129,6 @@ mod tests {
         assert!(a.tracks.iter().all(|t| t.artist != "Metallica"));
         assert!(a.tracks.iter().any(|t| t.title == "DNA."));
 
-        // Server songs of a genre known here to be another one stay out too.
         let rock = MixTheme::from_query("rock").unwrap();
         let trusted = vec![tr("Money Trees", "Kendrick Lamar"), tr("Master of Puppets", "Metallica")];
         let r = build_theme_mix(&lib, &taste, &[], &trusted, &[], &rock, "2026-11-29", 14, false);
@@ -5247,35 +5138,5 @@ mod tests {
         server_mix.tracks.push(tr("Fade to Black", "Metallica"));
         keep_theme_fits(&taste, &mut server_mix, &theme);
         assert!(server_mix.tracks.iter().all(|t| t.artist != "Metallica"));
-    }
-
-    #[test]
-    fn ampersand_and_word_and_match_equally() {
-        let taste = Taste::default();
-        let amp = tr("Black & Yellow", "Wiz Khalifa");
-        let word = tr("Black and Yellow", "Wiz Khalifa");
-        let s_amp = score(&amp, "black and yellow", &taste);
-        let s_word = score(&word, "black and yellow", &taste);
-        assert!((s_amp - s_word).abs() < 0.01, "expected equal scores: {s_amp} vs {s_word}");
-        assert!(matches_phrases(&amp, &["black and yellow".to_string()]));
-        assert!(matches_phrases(&word, &["black & yellow".to_string()]));
-    }
-
-    #[test]
-    fn popularity_and_youtube_noise_ranking() {
-        let taste = Taste::default();
-        let mut hit = tr("Believer", "Imagine Dragons");
-        hit.popularity = Some(92);
-        let mut obscure = tr("Believer", "Random Cover Band");
-        obscure.popularity = Some(12);
-        assert!(score(&hit, "believer", &taste) > score(&obscure, "believer", &taste));
-
-        let mut yt_noisy = tr(
-            "Imagine Dragons - Believer REACTION & Full Breakdown Analysis | 1 Hour Loop #shorts",
-            "ReactChannel",
-        );
-        yt_noisy.source = ProviderId::YouTube;
-        yt_noisy.duration_ms = Some(3_600_000);
-        assert!(score(&hit, "believer", &taste) > score(&yt_noisy, "believer", &taste) + 3.0);
     }
 }

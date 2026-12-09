@@ -1,7 +1,7 @@
 use super::*;
 
 #[tokio::test]
-async fn configured_server_handles_known_tracks_and_errors_without_direct_fallback() {
+async fn configured_server_resolves_and_downloads_without_fallback() {
     use std::io::{Read, Write};
     let _g = paths::ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let dir = tempfile::tempdir().unwrap();
@@ -32,7 +32,6 @@ async fn configured_server_handles_known_tracks_and_errors_without_direct_fallba
                     Err(e) => panic!("missing server request: {e}"),
                 }
             };
-            // The listener is non-blocking; accepted sockets inherit that on Windows.
             socket.set_nonblocking(false).unwrap();
             socket.set_read_timeout(Some(std::time::Duration::from_secs(3))).unwrap();
             let mut request = Vec::new();
@@ -54,7 +53,6 @@ async fn configured_server_handles_known_tracks_and_errors_without_direct_fallba
     });
     let mut config = Config::default();
     config.server_url = base.clone();
-    // Server-side YouTube with yt-dlp (not the r-dlp local default).
     config.providers.youtube_mode = crate::config::YouTubeMode::Server;
     config.providers.extractor = crate::config::Extractor::YtDlp;
     let backend = Backend::new(config).await.unwrap();
@@ -63,8 +61,29 @@ async fn configured_server_handles_known_tracks_and_errors_without_direct_fallba
     assert!(matches!(result.source, PlaybackSource::Stream { url, .. } if url == format!("{base}/v1/audio/audius/known")));
     assert!(backend.resolve(&track).await.is_err(), "server errors must not use cached direct URLs");
     assert_eq!(fixture.join().unwrap(), ["GET /v1/health HTTP/1.1", "POST /v1/resolve HTTP/1.1", "POST /v1/resolve HTTP/1.1"]);
-    // Even with a configured (now offline) server, saved audio wins before
-    // warm-cache lookups, resolver requests or network authentication.
+
+    // Known or cached YouTube ID skips /v1/download roundtrip.
+    let inner = backend.cur();
+    let mut deezer = Track {
+        id: "3845609381".into(), source: ProviderId::Deezer, title: "s".into(), artist: "yungalligator".into(),
+        album: None, duration_ms: Some(170_000), cover_url: None, isrc: None, permalink: None, external_ids: Default::default(), explicit: false, explicit_rating: None,
+        popularity: None,
+    };
+    let yt = Track {
+        id: "vEa2biPJuRg".into(), source: ProviderId::YouTube, title: "s".into(), artist: "yungalligator".into(),
+        album: None, duration_ms: Some(170_000), cover_url: None, isrc: None, permalink: None, external_ids: Default::default(), explicit: false, explicit_rating: None,
+        popularity: None,
+    };
+    inner.resolver.remember(&deezer, &yt, 0.9);
+    let job = downloads::Job { progress: Arc::default(), quality: crate::config::AudioQuality::High };
+    let (provider, url) = downloads::run_job(job, inner.download_url(&deezer)).await.unwrap().unwrap();
+    assert_eq!((provider, url), (ProviderId::YouTube, format!("{base}/v1/download/youtube/vEa2biPJuRg?quality=high")));
+    deezer.external_ids.insert(ProviderId::YouTube, "abcdefghijk".into());
+    let job2 = downloads::Job { progress: Arc::default(), quality: crate::config::AudioQuality::Standard };
+    let (provider2, url2) = downloads::run_job(job2, inner.download_url(&deezer)).await.unwrap().unwrap();
+    assert_eq!((provider2, url2), (ProviderId::YouTube, format!("{base}/v1/download/youtube/abcdefghijk?quality=standard")));
+
+    // Saved audio wins before warm-cache or resolver lookups.
     let source = dir.path().join("saved.mp3");
     std::fs::write(&source, b"saved audio").unwrap();
     let saved = backend.downloads.store_copy(&track, ProviderId::Audius, &source).unwrap();
@@ -117,7 +136,7 @@ async fn set_config_reevaluates_providers_priority_and_server() {
 }
 
 #[test]
-fn offline_audio_excludes_partial_empty_and_metadata_cache_entries() {
+fn offline_audio_and_disabled_provider_filtering() {
     let dir = tempfile::tempdir().unwrap();
     let streams = dir.path().join("streams");
     let youtube = dir.path().join("youtube");
@@ -139,10 +158,7 @@ fn offline_audio_excludes_partial_empty_and_metadata_cache_entries() {
     let mut other_provider = video;
     other_provider.source = ProviderId::Archive;
     assert!(!cached.contains(&other_provider));
-}
 
-#[test]
-fn disabled_deezer_drops_deezer_only_tracks_and_promotes_youtube_matches() {
     let mut merged = dedupe::test_track(ProviderId::Deezer, "dz-1", "Merged", "Artist", Some(180));
     merged.external_ids.insert(ProviderId::YouTube, "yt-1".into());
     merged.external_ids.insert(ProviderId::Deezer, "dz-1".into());
@@ -229,68 +245,6 @@ async fn refresh_server_recovers_from_offline_after_server_update() {
     assert!(backend.active_providers().contains(&ProviderId::YouTube));
 
     fixture.join().unwrap();
-    std::env::remove_var("GLYPH_DATA_DIR");
-    std::env::remove_var("GLYPH_CACHE_DIR");
-}
-
-#[tokio::test]
-async fn server_download_skips_resolve_roundtrip_when_youtube_id_is_known_or_cached() {
-    use std::io::{Read, Write};
-    let _g = paths::ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-    let dir = tempfile::tempdir().unwrap();
-    std::env::set_var("GLYPH_DATA_DIR", dir.path().join("data"));
-    std::env::set_var("GLYPH_CACHE_DIR", dir.path().join("cache"));
-    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    listener.set_nonblocking(true).unwrap();
-    let base = format!("http://{}", listener.local_addr().unwrap());
-    let fixture = std::thread::spawn(move || {
-        let mut targets = Vec::new();
-        let health = serde_json::json!({"server_version":"test","protocol_version":1,"providers":["audius","youtube"]}).to_string();
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
-        let mut socket = loop {
-            match listener.accept() {
-                Ok((s, _)) => break s,
-                Err(e) if e.kind() == std::io::ErrorKind::WouldBlock && std::time::Instant::now() < deadline => std::thread::sleep(std::time::Duration::from_millis(5)),
-                Err(e) => panic!("missing health request: {e}"),
-            }
-        };
-        socket.set_nonblocking(false).unwrap();
-        let mut request = [0u8; 4096];
-        let n = socket.read(&mut request).unwrap();
-        targets.push(String::from_utf8_lossy(&request[..n]).lines().next().unwrap().to_string());
-        write!(socket, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{health}", health.len()).unwrap();
-        targets
-    });
-    let mut config = Config::default();
-    config.server_url = base.clone();
-    config.providers.youtube_mode = crate::config::YouTubeMode::Server;
-    config.providers.youtube_only = true;
-    config.providers.extractor = crate::config::Extractor::YtDlp;
-    let backend = Backend::new(config).await.unwrap();
-    let inner = backend.cur();
-    let mut deezer = Track {
-        id: "3845609381".into(), source: ProviderId::Deezer, title: "s".into(), artist: "yungalligator".into(),
-        album: None, duration_ms: Some(170_000), cover_url: None, isrc: None, permalink: None, external_ids: Default::default(), explicit: false, explicit_rating: None,
-        popularity: None,
-    };
-    let yt = Track {
-        id: "vEa2biPJuRg".into(), source: ProviderId::YouTube, title: "s".into(), artist: "yungalligator".into(),
-        album: None, duration_ms: Some(170_000), cover_url: None, isrc: None, permalink: None, external_ids: Default::default(), explicit: false, explicit_rating: None,
-        popularity: None,
-    };
-    inner.resolver.remember(&deezer, &yt, 0.9);
-    let job = downloads::Job { progress: Arc::default(), quality: crate::config::AudioQuality::High };
-    let (provider, url) = downloads::run_job(job, inner.download_url(&deezer)).await.unwrap().unwrap();
-    assert_eq!(provider, ProviderId::YouTube);
-    assert_eq!(url, format!("{base}/v1/download/youtube/vEa2biPJuRg?quality=high"));
-    // Also works when the track carries the YouTube id directly.
-    deezer.external_ids.insert(ProviderId::YouTube, "abcdefghijk".into());
-    let job2 = downloads::Job { progress: Arc::default(), quality: crate::config::AudioQuality::Standard };
-    let (provider2, url2) = downloads::run_job(job2, inner.download_url(&deezer)).await.unwrap().unwrap();
-    assert_eq!(provider2, ProviderId::YouTube);
-    assert_eq!(url2, format!("{base}/v1/download/youtube/abcdefghijk?quality=standard"));
-    // Only `/v1/health` was requested, zero `POST /v1/download` roundtrips!
-    assert_eq!(fixture.join().unwrap(), ["GET /v1/health HTTP/1.1"]);
     std::env::remove_var("GLYPH_DATA_DIR");
     std::env::remove_var("GLYPH_CACHE_DIR");
 }

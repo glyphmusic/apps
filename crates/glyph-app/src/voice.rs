@@ -477,7 +477,7 @@ mod tests {
     }
 
     #[test]
-    fn liked_songs() {
+    fn plans_play_requests_for_liked_songs_artists_and_albums() {
         assert_eq!(play("Lieblingssongs von Eminem"), Plan::Liked { artist: Some("Eminem".into()) });
         assert_eq!(play("spiele meine Lieblingslieder auf Glyph"), Plan::Liked { artist: None });
         assert_eq!(play("my favorite songs by Daft Punk"), Plan::Liked { artist: Some("Daft Punk".into()) });
@@ -485,10 +485,7 @@ mod tests {
         assert_eq!(play("mes chansons préférées"), Plan::Liked { artist: None });
         let ask = Ask { action: "play".into(), query: "favourite songs".into(), artist: "Adele".into(), ..Ask::default() };
         assert_eq!(plan(&ask), Plan::Liked { artist: Some("Adele".into()) });
-    }
 
-    #[test]
-    fn songs_artists_playlists() {
         assert_eq!(play(""), Plan::Resume);
         assert_eq!(play("Musik auf Glyph"), Plan::Resume);
         assert_eq!(play("spiel mal etwas Musik"), Plan::Resume);
@@ -509,15 +506,12 @@ mod tests {
     }
 
     #[test]
-    fn search_requests() {
+    fn plans_search_and_parses_voice_payloads() {
         assert_eq!(search("Welche Lieder hat Rammstein?"), Plan::ArtistPage("Rammstein".into()));
         assert_eq!(search("what songs does Adele have"), Plan::ArtistPage("Adele".into()));
         assert_eq!(search("Lieder wie Bohemian Rhapsody"), Plan::Radio("Bohemian Rhapsody".into()));
         assert_eq!(search("Bohemian Rhapsody"), Plan::Search("Bohemian Rhapsody".into()));
-    }
 
-    #[test]
-    fn payload() {
         let a = parse(r#"glyph-voice:{"do":"play","query":"  Eminem\n","focus":"vnd.android.cursor.item/artist"}"#).unwrap();
         assert_eq!(a.query, "Eminem");
         assert_eq!(a.action, "play");

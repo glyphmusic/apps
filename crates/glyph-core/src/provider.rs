@@ -364,7 +364,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn cooldown_expires() {
+    fn cooldowns_and_html_unescape() {
         let c = Cooldowns::new();
         assert!(!c.is_cooling(ProviderId::Audius));
         c.trip_for(ProviderId::Audius, Duration::from_millis(30));
@@ -374,17 +374,11 @@ mod tests {
         c.trip(ProviderId::Jamendo);
         assert!(c.is_cooling(ProviderId::Jamendo));
         assert!(!c.is_cooling(ProviderId::Audius));
-    }
 
-    #[test]
-    fn cooldown_policy() {
         assert!(!should_cool_down(&ProviderError::NotFound.into()));
         assert!(should_cool_down(&ProviderError::Quota.into()));
         assert!(should_cool_down(&anyhow::anyhow!("connection reset")));
-    }
 
-    #[test]
-    fn unescape() {
         assert_eq!(unescape_html("Tom &amp; Jerry&#39;s &quot;x&quot;"), "Tom & Jerry's \"x\"");
         assert_eq!(unescape_html("a & b"), "a & b");
     }

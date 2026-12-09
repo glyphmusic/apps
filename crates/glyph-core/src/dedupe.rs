@@ -44,6 +44,53 @@ fn strip_brackets(s: &str) -> String {
     out
 }
 
+/// Meaningful recording/version tags that identify a distinct audio version
+/// (e.g. `(Slowed)`, `(Slowed + Reverb)`, `(Sped Up)`, `(Nightcore)`, `(Live)`, `(Remix)`).
+const VARIANT_WORDS: [&str; 14] = [
+    "slowed", "sped up", "speed up", "nightcore", "reverb",
+    "remix", "live", "acoustic", "instrumental", "karaoke",
+    "unplugged", "stripped", "chopped", "screwed",
+];
+
+/// `true` when `s` contains a meaningful recording/version tag as whole word(s).
+pub fn has_variant_word(s: &str) -> bool {
+    let low = squash(s);
+    if low.is_empty() {
+        return false;
+    }
+    let padded = format!(" {low} ");
+    VARIANT_WORDS.iter().any(|w| padded.contains(&format!(" {w} ")))
+}
+
+/// Strips bracketed segments `(...)`, `[...]`, `{...}` except those containing
+/// a meaningful recording/version tag like `(Slowed)` or `(Sped Up)`.
+fn strip_non_variant_brackets(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut inner = String::new();
+    let mut depth = 0usize;
+    for c in s.chars() {
+        match c {
+            '(' | '[' | '{' => {
+                if depth == 0 {
+                    inner.clear();
+                }
+                depth += 1;
+            }
+            ')' | ']' | '}' if depth > 0 => {
+                depth -= 1;
+                if depth == 0 && has_variant_word(&inner) {
+                    out.push(' ');
+                    out.push_str(&inner);
+                    out.push(' ');
+                }
+            }
+            _ if depth > 0 => inner.push(c),
+            _ => out.push(c),
+        }
+    }
+    out
+}
+
 pub(crate) fn squash(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     for c in s.to_lowercase().chars() {
@@ -79,14 +126,14 @@ const VERSION_WORDS: [&str; 7] =
 /// Normalises a song title for comparison.
 pub fn normalize_title(s: &str) -> String {
     let mut t = s.to_string();
-    // "Song - 2011 Remaster" -> "Song"
+    // "Song - 2011 Remaster" -> "Song", but keep "Song - Slowed Version".
     if let Some(i) = t.find(" - ") {
         let tail = t[i + 3..].to_lowercase();
-        if VERSION_WORDS.iter().any(|w| tail.contains(w)) {
+        if VERSION_WORDS.iter().any(|w| tail.contains(w)) && !has_variant_word(&tail) {
             t.truncate(i);
         }
     }
-    let stripped = strip_brackets(&t);
+    let stripped = strip_non_variant_brackets(&t);
     let base = if squash(&stripped).is_empty() { t } else { stripped };
     squash(&cut_feat(&base))
 }
@@ -414,31 +461,40 @@ mod tests {
     }
 
     #[test]
-    fn normalizes_titles() {
+    fn normalizes_titles_artists_and_scores_similarity() {
         assert_eq!(normalize_title("Hello (Remastered 2011)"), "hello");
         assert_eq!(normalize_title("Hello - 2011 Remaster"), "hello");
         assert_eq!(normalize_title("Hello feat. Bob"), "hello");
         assert_eq!(normalize_title("Héllo, World!"), "hello world");
         assert_eq!(normalize_title("(Only Brackets)"), "only brackets");
-    }
+        assert_eq!(normalize_title("Shabab(e)s im VIP"), "shababs im vip");
+        assert_eq!(normalize_title("Shabab(e)s im VIP (slowed + reverb)"), "shababs im vip slowed reverb");
+        assert_eq!(normalize_title("Shabab(e)s im VIP (Sped Up)"), "shababs im vip sped up");
+        assert_eq!(normalize_title("Song - Slowed Version"), "song slowed version");
+        assert_ne!(
+            track_key(&t(ProviderId::Deezer, "1", "Shabab(e)s im VIP", "Pashanim", Some(115_000))),
+            track_key(&t(ProviderId::Deezer, "2", "Shabab(e)s im VIP (slowed + reverb)", "Pashanim", Some(144_000))),
+        );
 
-    #[test]
-    fn normalizes_artists() {
         assert_eq!(normalize_artist("The Beatles"), "beatles");
         assert_eq!(normalize_artist("Daft Punk - Topic"), "daft punk");
         assert_eq!(normalize_artist("Artist A feat. B"), "artist a");
         assert_eq!(normalize_artist("A & B"), "a");
         assert_eq!(normalize_artist("Баста и Гуф"), "баста");
         assert_eq!(primary_artist("Баста и Гуф"), "Баста");
-        assert!(by_artist("Баста и Гуф", "Гуф"));
-        assert!(by_artist("Баста и Гуф", "гуф"));
+        assert!(by_artist("Баста и Гуф", "Гуф") && by_artist("Баста и Гуф", "гуф"));
         assert!(!by_artist("Кино", "К"));
         assert!(by_artist("Rory in early 20s - Topic", "Rory in early 20s"));
         assert!(by_artist("Band feat. Rory in early 20s", "rory in early 20s"));
+
+        assert_eq!(similarity("a b", "a b"), 1.0);
+        assert!(similarity("hello world", "hello") > 0.7);
+        assert!(similarity("foo", "bar") < 0.1);
+        assert!(artist_similarity("Daft Punk - Topic", "Daft Punk") > 0.9);
     }
 
     #[test]
-    fn merges_duplicates_with_duration_tolerance() {
+    fn merges_duplicates_by_duration_and_isrc() {
         let mut m = Merger::new();
         assert_eq!(
             m.add(t(ProviderId::Spotify, "s1", "Song (Remastered)", "Band", Some(200_000))),
@@ -448,30 +504,18 @@ mod tests {
             m.add(t(ProviderId::Audius, "a1", "Song", "Band", Some(202_500))),
             MergeOutcome::Merged(0)
         );
-        // 10 s off: different recording
         assert_eq!(m.add(t(ProviderId::Deezer, "d1", "Song", "Band", Some(210_000))), MergeOutcome::New(1));
         let first = &m.tracks()[0];
         assert_eq!(first.external_ids.get(&ProviderId::Audius).map(String::as_str), Some("a1"));
         assert_eq!(first.sources(), vec![ProviderId::Spotify, ProviderId::Audius]);
-    }
 
-    #[test]
-    fn merges_by_isrc() {
-        let mut m = Merger::new();
+        let mut isrc_m = Merger::new();
         let mut a = t(ProviderId::Spotify, "s", "X", "Y", Some(1000));
         a.isrc = Some("USABC1234567".into());
         let mut b = t(ProviderId::Deezer, "d", "Totally different title", "Z", Some(900_000));
         b.isrc = Some("usabc1234567".into());
-        m.add(a);
-        assert_eq!(m.add(b), MergeOutcome::Merged(0));
-    }
-
-    #[test]
-    fn similarity_scores() {
-        assert_eq!(similarity("a b", "a b"), 1.0);
-        assert!(similarity("hello world", "hello") > 0.7);
-        assert!(similarity("foo", "bar") < 0.1);
-        assert!(artist_similarity("Daft Punk - Topic", "Daft Punk") > 0.9);
+        isrc_m.add(a);
+        assert_eq!(isrc_m.add(b), MergeOutcome::Merged(0));
     }
 
     #[test]

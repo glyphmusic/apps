@@ -266,7 +266,7 @@ mod tests {
     }
 
     #[test]
-    fn jam_shows_status_party_and_optional_join_button() {
+    fn activity_formats_track_jam_and_empty_state() {
         let now = Now {
             track: Some(sample_track("Song")),
             playing: true,
@@ -295,17 +295,14 @@ mod tests {
         assert_eq!(a["party"], json!({"id": "jam-1", "size": [3, 20]}));
         assert_eq!(a["buttons"][0], json!({"label": "Join Jam", "url": "https://glyph.my/jam/K7P2QX"}));
         assert_eq!(a["buttons"][1], json!({"label": "Download Glyph", "url": download_url()}));
-    }
 
-    #[test]
-    fn activity_clips_reports_progress_and_adds_buttons() {
-        let now = Now {
+        let long_now = Now {
             track: Some(sample_track(&"T".repeat(200))),
             playing: true,
             position: Duration::from_secs(30),
             captured: Instant::now(),
         };
-        let a = now.activity(None).unwrap();
+        let a = long_now.activity(None).unwrap();
         let details = a["details"].as_str().unwrap();
         assert_eq!(details.chars().count(), 128);
         assert!(details.ends_with('…'));
@@ -318,13 +315,10 @@ mod tests {
         assert_eq!(a["buttons"][1]["label"].as_str(), Some("Download Glyph"));
         assert_eq!(a["buttons"][1]["url"].as_str(), Some(download_url().as_str()));
         // Paused: a position would be a lie, so no timestamps.
-        let paused = Now { playing: false, ..now };
+        let paused = Now { playing: false, ..long_now };
         assert!(paused.activity(None).unwrap().get("timestamps").is_none());
-    }
 
-    #[test]
-    fn no_track_clears() {
-        let now = Now { track: None, playing: false, position: Duration::ZERO, captured: Instant::now() };
-        assert!(now.activity(None).is_none());
+        let empty = Now { track: None, playing: false, position: Duration::ZERO, captured: Instant::now() };
+        assert!(empty.activity(None).is_none());
     }
 }

@@ -65,14 +65,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn lyric_like_queries() {
+    fn lyric_queries_and_hit_parsing() {
         assert!(looks_like_lyrics("we will we will rock you"));
         assert!(!looks_like_lyrics("queen"));
         assert!(!looks_like_lyrics("daft punk"));
-    }
 
-    #[test]
-    fn parses_hits_with_highlights() {
         let v = serde_json::json!({"response": {"sections": [{"type": "lyric", "hits": [
             {"highlights": [{"value": "Buddy, you're a boy\nmake a big noise"}], "result": {"title": "We Will Rock You", "primary_artist": {"name": "Queen"}}},
             {"highlights": [], "result": {"title": "We Will Rock You", "primary_artist": {"name": "Queen"}}},

@@ -677,7 +677,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn parses_search() {
+    fn parses_search_and_maps_errors() {
         let json = r#"{"data":[{"id":67238732,"readable":true,"title":"Instant Crush","isrc":"USQX91300105",
           "link":"https://www.deezer.com/track/67238732","duration":337,"preview":"https://cdn/p.mp3",
           "artist":{"name":"Daft Punk"},"album":{"title":"RAM","cover_xl":"https://c/xl.jpg"}}],"total":1}"#;
@@ -686,10 +686,7 @@ mod tests {
         assert_eq!(t[0].duration_ms, Some(337_000));
         assert_eq!(t[0].isrc.as_deref(), Some("USQX91300105"));
         assert_eq!(t[0].album.as_deref(), Some("RAM"));
-    }
 
-    #[test]
-    fn error_mapping() {
         let q: serde_json::Value = serde_json::json!({"error":{"type":"Exception","message":"Quota limit exceeded","code":4}});
         let e = check_error(&q).unwrap_err();
         assert!(matches!(e.downcast_ref::<ProviderError>(), Some(ProviderError::Quota)));

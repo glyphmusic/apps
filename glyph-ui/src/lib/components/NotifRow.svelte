@@ -11,7 +11,7 @@
   import { jam } from "../jam.svelte";
   import { app } from "../state.svelte";
   import { getLang, t, tf } from "../i18n.svelte";
-  import { NOTIF_GROUP, type NotifItem } from "../notifications.svelte";
+  import { NOTIF_GROUP, openNotifPerson, openNotifPlaylist, type NotifItem } from "../notifications.svelte";
   import { drag, shouldClose } from "../compact/cstate.svelte";
   import { fx } from "../ui.svelte";
 
@@ -20,14 +20,33 @@
     releases,
     compact = false,
     onopen,
+    onnavigate,
     ondismiss,
   }: {
     item: NotifItem;
     releases?: NotifItem[];
     compact?: boolean;
     onopen: (item: NotifItem) => void;
+    onnavigate?: () => void;
     ondismiss?: (item: NotifItem) => void;
   } = $props();
+
+  const canOpenPerson = $derived(!!item.person?.handle?.trim());
+  const canOpenPlaylist = $derived(
+    (item.kind === "collab_joined" && !!item.playlistId) || (item.kind === "invite" && !!item.code),
+  );
+
+  function goPerson(e: MouseEvent) {
+    e.stopPropagation();
+    onnavigate?.();
+    openNotifPerson(item);
+  }
+
+  function goPlaylist(e: MouseEvent) {
+    e.stopPropagation();
+    onnavigate?.();
+    openNotifPlaylist(item);
+  }
 
   type Part = { k: "text" | "who" | "code" | "name"; v: string };
 
@@ -138,9 +157,9 @@
     role="button"
     tabindex="0"
     onclick={() => onopen(item)}
-    onkeydown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onopen(item); } }}
+    onkeydown={(e) => { if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); onopen(item); } }}
   >
-    <span class="lead" aria-hidden="true">
+    <span class="lead">
       {#if releases}
         <span class="stack">
           {#each releases.slice(0, 3) as r, i (r.id)}
@@ -158,10 +177,22 @@
           <span class="cov ph"><Icon name="disc-3" size={16} /></span>
         {/if}
       {:else if item.person}
-        <span class="pfp">
-          <Avatar src={avatarOf(item.person)} size={compact ? 34 : 38} flat />
-          <span class="badge"><Icon name={BADGE[item.kind] ?? "bell"} size={10} /></span>
-        </span>
+        {#if canOpenPerson}
+          <button
+            type="button"
+            class="pfp pfp-link"
+            aria-label={`@${item.person.handle}`}
+            onclick={goPerson}
+          >
+            <Avatar src={avatarOf(item.person)} size={compact ? 34 : 38} flat />
+            <span class="badge"><Icon name={BADGE[item.kind] ?? "bell"} size={10} /></span>
+          </button>
+        {:else}
+          <span class="pfp">
+            <Avatar src={avatarOf(item.person)} size={compact ? 34 : 38} flat />
+            <span class="badge"><Icon name={BADGE[item.kind] ?? "bell"} size={10} /></span>
+          </span>
+        {/if}
       {:else if item.kind === "access"}
         <span class="ic accent"><Icon name="bot" size={17} /></span>
       {:else}
@@ -179,7 +210,19 @@
       {:else}
         <span class="line">
           {#each line as p, i (i)}
-            {#if p.k === "who"}<span class="mention">@{p.v}</span>{:else if p.k === "name"}<b>{p.v}</b>{:else if p.k === "code"}<span class="code-chip"><span class="mono">{p.v}</span><button type="button" class="copy" class:copied aria-label={t(copied ? "jam.copied" : "jam.copy")} onclick={(e) => copy(e, p.v)}><Icon name={copied ? "check" : "copy"} size={11} /></button></span>{:else}{p.v}{/if}
+            {#if p.k === "who"}
+              {#if canOpenPerson}
+                <button type="button" class="mention inline-link" onclick={goPerson}>@{p.v}</button>
+              {:else}
+                <span class="mention">@{p.v}</span>
+              {/if}
+            {:else if p.k === "name"}
+              {#if canOpenPlaylist}
+                <button type="button" class="target-link inline-link" onclick={goPlaylist}>{p.v}</button>
+              {:else}
+                <b>{p.v}</b>
+              {/if}
+            {:else if p.k === "code"}<span class="code-chip"><span class="mono">{p.v}</span><button type="button" class="copy" class:copied aria-label={t(copied ? "jam.copied" : "jam.copy")} onclick={(e) => copy(e, p.v)}><Icon name={copied ? "check" : "copy"} size={11} /></button></span>{:else}{p.v}{/if}
           {/each}
         </span>
         <span class="meta">
@@ -222,6 +265,8 @@
   .row.compact .stack { width: 34px; height: 34px; }
   .cov.st { position: absolute; width: 28px; height: 28px; top: calc(var(--i) * 4px); left: calc(var(--i) * 4px); border-radius: 6px; box-shadow: 0 0 0 2px var(--notif-ring, #202024); }
   .pfp { position: relative; display: inline-flex; }
+  .pfp-link { padding: 0; border-radius: 50%; cursor: pointer; transition: filter .12s ease-out; }
+  .pfp-link:hover, .pfp-link:focus-visible { filter: brightness(1.12); }
   .pfp :global(img), .pfp :global(.av) { border-radius: 50%; }
   .badge { position: absolute; right: -3px; bottom: -3px; width: 17px; height: 17px; border-radius: 50%; display: grid; place-items: center; background: var(--accent); color: #fff; box-shadow: 0 0 0 2px var(--notif-ring, #202024); }
   .ic { width: 38px; height: 38px; border-radius: 50%; display: grid; place-items: center; background: rgba(255, 255, 255, .08); color: rgba(255, 255, 255, .85); }
@@ -235,6 +280,9 @@
   .meta { font-size: calc(11.5px * var(--k)); color: var(--dim); }
   .trunc { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .mention { font-weight: 600; color: #fff; }
+  .target-link { font-weight: 600; color: rgba(255, 255, 255, .96); }
+  .inline-link { display: inline; padding: 0; border: 0; background: none; font-size: inherit; line-height: inherit; text-align: left; cursor: pointer; border-radius: 4px; }
+  .inline-link:hover, .inline-link:focus-visible { text-decoration: underline; text-underline-offset: 2px; color: #fff; }
   .code-chip { display: inline-flex; align-items: center; gap: 2px; padding: 0 2px 0 6px; margin: 0 1px; border-radius: 6px; background: rgba(255, 255, 255, .1); color: #fff; font-weight: 600; letter-spacing: .04em; vertical-align: baseline; line-height: 1.5; }
   .copy { width: 18px; height: 18px; border-radius: 4px; display: inline-grid; place-items: center; color: var(--dim); transition: background-color .12s, color .12s; }
   .copy:hover { background: rgba(255, 255, 255, .12); color: #fff; }

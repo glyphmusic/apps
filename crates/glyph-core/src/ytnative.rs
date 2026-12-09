@@ -252,14 +252,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn lengths() {
+    fn parses_lengths_and_video_renderers() {
         assert_eq!(parse_length("3:45"), Some(225_000));
         assert_eq!(parse_length("1:02:03"), Some(3_723_000));
         assert_eq!(parse_length("LIVE"), None);
-    }
 
-    #[test]
-    fn parses_video_renderers_anywhere() {
         let json = serde_json::json!({
             "contents": {"twoColumnSearchResultsRenderer": {"primaryContents": {"sectionListRenderer": {"contents": [
                 {"itemSectionRenderer": {"contents": [

@@ -398,6 +398,26 @@ export function dismissNotification(id: string) {
   pushSeen();
 }
 
+export function openNotifPerson(item: NotifItem) {
+  const handle = item.person?.handle?.trim();
+  if (!handle) return;
+  markRead(item.id);
+  app.settingsOpen = false;
+  app.openProfilePage(handle);
+}
+
+export function openNotifPlaylist(item: NotifItem) {
+  markRead(item.id);
+  app.settingsOpen = false;
+  if (item.kind === "invite" && item.code) {
+    openAccept(item.code);
+  } else if (item.playlistId && app.playlist(item.playlistId)) {
+    app.openListView({ kind: "playlist", id: item.playlistId });
+  } else {
+    app.navigate("library");
+  }
+}
+
 export function openNotification(item: NotifItem) {
   markRead(item.id);
   app.settingsOpen = false;

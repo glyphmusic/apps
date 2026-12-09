@@ -24,6 +24,12 @@ pub struct Person {
     pub avatar: Option<String>,
 }
 
+#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
+pub struct PendingInvite {
+    pub code: String,
+    pub person: Person,
+}
+
 /// `GET /v1/collab/{handle}/{id}`: a playlist shared with collaborators.
 #[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
 pub struct CollabPlaylist {
@@ -54,6 +60,9 @@ pub struct CollabPlaylist {
     /// Open invite link (owner only).
     #[serde(default)]
     pub link: Option<String>,
+    /// Direct invites sent by the owner that have not been accepted yet.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pending: Vec<PendingInvite>,
     /// `false`: the owner's device has not uploaded the readable copy yet.
     #[serde(default)]
     pub ready: bool,
@@ -1424,7 +1433,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn ndjson_lines() {
+    fn ndjson_and_base_url_parsing() {
         assert_eq!(parse_ndjson_line(b"\n").unwrap(), None);
         assert_eq!(parse_ndjson_line(b"{\"event\":\"done\"}\n").unwrap(), Some(SearchEvent::Done));
         let ev = parse_ndjson_line(br#"{"event":"provider_error","provider":"youtube","message":"quota"}"#).unwrap();
@@ -1433,10 +1442,7 @@ mod tests {
             Some(SearchEvent::ProviderError { provider: ProviderId::YouTube, message: "quota".into() })
         );
         assert!(parse_ndjson_line(b"not json").is_err());
-    }
 
-    #[test]
-    fn base_url_is_normalised() {
         assert_eq!(normalize_base_url(" https://glyph.example/ "), "https://glyph.example");
         let c = ServerClient::new("https://a.b/", reqwest::Client::new(), "id".into());
         assert_eq!(c.url("/v1/health"), "https://a.b/v1/health");
@@ -1527,19 +1533,7 @@ mod tests {
     }
 
     #[test]
-    fn install_id_is_stable() {
-        let _g = crate::paths::ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-        let dir = tempfile::tempdir().unwrap();
-        std::env::set_var("GLYPH_DATA_DIR", dir.path());
-        let a = install_id();
-        let b = install_id();
-        std::env::remove_var("GLYPH_DATA_DIR");
-        assert_eq!(a, b);
-        assert!(a.len() >= 16);
-    }
-
-    #[test]
-    fn concurrent_first_clients_share_one_installation_id() {
+    fn install_id_is_stable_and_shared_concurrently() {
         let _guard = crate::paths::ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let dir = tempfile::tempdir().unwrap();
         let previous = std::env::var_os("GLYPH_DATA_DIR");
@@ -1552,8 +1546,11 @@ mod tests {
             }).collect();
             threads.into_iter().map(|t| t.join().unwrap()).collect::<Vec<_>>()
         });
+        let again = install_id();
         let stored = std::fs::read_to_string(dir.path().join("install_id")).unwrap();
         match previous { Some(value) => std::env::set_var("GLYPH_DATA_DIR", value), None => std::env::remove_var("GLYPH_DATA_DIR") }
+        assert!(stored.len() >= 16);
+        assert_eq!(again, stored);
         assert!(ids.iter().all(|id| id == &stored));
     }
 }
@@ -2377,7 +2374,7 @@ mod account_tests {
     use super::*;
 
     #[test]
-    fn metadata_retries_only_transient_errors_and_honours_retry_after() {
+    fn retry_delay_and_cover_cache_urls() {
         let error = |status, code: &str, retry_after_s| {
             let error_code = glyph_errors::from_api_error(status, code, None).into_owned();
             anyhow::Error::new(ServerError { status, retry_after_s, code: code.into(), error_code, message: String::new() })
@@ -2391,13 +2388,18 @@ mod account_tests {
         assert_eq!(retry_delay(&error(429, "rate_limited", Some(12)), 0), Some(Duration::from_secs(12)));
         assert_eq!(retry_delay(&error(429, "rate_limited", Some(u64::MAX)), 0), Some(Duration::from_secs(120)));
         assert_eq!(retry_delay(&error(503, "", None), 2), None);
+
+        let c = ServerClient::new("https://srv.example", reqwest::Client::new(), "id".into());
+        let u = c.cached_cover_url("https://i.ytimg.com/vi/x/hq.jpg").unwrap();
+        assert!(u.starts_with("https://srv.example/v1/covers/"));
+        assert!(u.contains("u=https%3A%2F%2Fi.ytimg.com"));
+        assert_eq!(c.cached_cover_url("https://example.com/x.jpg"), None);
     }
 
     #[tokio::test]
-    async fn server_import_recovers_from_429_and_halts_on_abuse_block() {
+    async fn server_import_recovers_from_429_halts_on_block_and_retries_cut_json() {
         use std::io::{Read, Write};
         use std::sync::atomic::{AtomicUsize, Ordering};
-        // 1. Soft 429 on page 1 -> waits retry_after_s and succeeds with all 300 songs in order.
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let addr = listener.local_addr().unwrap();
         let page1_hits = std::sync::Arc::new(AtomicUsize::new(0));
@@ -2441,11 +2443,9 @@ mod account_tests {
         let imported = client.import_with_options("https://open.spotify.com/playlist/rl300", None, None).await.unwrap();
         server.join().unwrap();
         assert_eq!(imported.tracks.len(), 300);
-        assert_eq!(imported.tracks[0].title, "Song 0");
-        assert_eq!(imported.tracks[299].title, "Song 299");
+        assert_eq!((imported.tracks[0].title.as_str(), imported.tracks[299].title.as_str()), ("Song 0", "Song 299"));
         assert!(!client.is_import_blocked());
 
-        // 2. Hard abuse block (`temporarily_blocked`) -> fails immediately with 0 retries and marks blocked.
         let listener2 = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let addr2 = listener2.local_addr().unwrap();
         let hits = std::sync::Arc::new(AtomicUsize::new(0));
@@ -2465,37 +2465,24 @@ mod account_tests {
         server2.join().unwrap();
         assert_eq!(hits.load(Ordering::SeqCst), 1, "temporarily_blocked must never be retried");
         assert!(client2.is_import_blocked());
-    }
 
-    #[tokio::test]
-    async fn metadata_read_retries_a_cut_off_json_body() {
-        use std::io::{Read, Write};
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        let addr = listener.local_addr().unwrap();
-        let thread = std::thread::spawn(move || {
+        let listener3 = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr3 = listener3.local_addr().unwrap();
+        let thread3 = std::thread::spawn(move || {
             for response in [
                 "HTTP/1.1 200 OK\r\nContent-Length: 99\r\nConnection: close\r\n\r\n{",
                 "HTTP/1.1 200 OK\r\nContent-Length: 11\r\nConnection: close\r\n\r\n{\"ok\":true}",
             ] {
-                let (mut stream, _) = listener.accept().unwrap();
+                let (mut stream, _) = listener3.accept().unwrap();
                 let mut request = [0; 4096];
                 let _ = stream.read(&mut request);
                 stream.write_all(response.as_bytes()).unwrap();
             }
         });
-        let request = reqwest::Client::new().post(format!("http://{addr}")).json(&serde_json::json!({"offset":100})).timeout(Duration::from_secs(3));
+        let request = reqwest::Client::new().post(format!("http://{addr3}")).json(&serde_json::json!({"offset":100})).timeout(Duration::from_secs(3));
         let result: serde_json::Value = ServerClient::read_json_with_retry(request).await.unwrap();
-        thread.join().unwrap();
+        thread3.join().unwrap();
         assert_eq!(result["ok"], true);
-    }
-
-    #[test]
-    fn cover_cache_urls() {
-        let c = ServerClient::new("https://srv.example", reqwest::Client::new(), "id".into());
-        let u = c.cached_cover_url("https://i.ytimg.com/vi/x/hq.jpg").unwrap();
-        assert!(u.starts_with("https://srv.example/v1/covers/"));
-        assert!(u.contains("u=https%3A%2F%2Fi.ytimg.com"));
-        assert_eq!(c.cached_cover_url("https://example.com/x.jpg"), None);
     }
 }
 
@@ -2503,7 +2490,7 @@ mod account_tests {
 mod access_tests {
     use super::*;
     #[test]
-    fn signed_in_requests_have_exactly_one_authorization_header() {
+    fn auth_headers_are_unique_scoped_and_sensitive() {
         let _env = crate::paths::ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let base = "https://header-regression.invalid";
         crate::account::with_test_access(base, "test-token", || {
@@ -2523,18 +2510,16 @@ mod access_tests {
                 assert_eq!(request.headers()[reqwest::header::AUTHORIZATION], "Bearer test-token");
             }
         });
-    }
-    #[test]
-    fn credentials_are_scoped_independent_and_sensitive() {
-        let c = ServerClient::new("https://private.example",reqwest::Client::new(),"install".into()).with_bearer(Some("secret-server-bearer-with-at-least-32-characters".into())).unwrap();
-        let request = c.authed(reqwest::Method::GET,"/v1/profile","account-access").build().unwrap();
-        assert_eq!(request.headers()[reqwest::header::AUTHORIZATION],"Bearer account-access");
+
+        let c = ServerClient::new("https://private.example", reqwest::Client::new(), "install".into()).with_bearer(Some("secret-server-bearer-with-at-least-32-characters".into())).unwrap();
+        let request = c.authed(reqwest::Method::GET, "/v1/profile", "account-access").build().unwrap();
+        assert_eq!(request.headers()[reqwest::header::AUTHORIZATION], "Bearer account-access");
         let value = &request.headers()[crate::server_access::HEADER];
         assert!(value.is_sensitive());
         assert!(!format!("{request:?}").contains("secret-server-bearer"));
         let outside = "https://private.example.evil/v1/audio/x";
-        let request = c.authorize_url(reqwest::Client::new().get(outside),outside).build().unwrap();
+        let request = c.authorize_url(reqwest::Client::new().get(outside), outside).build().unwrap();
         assert!(request.headers().get(crate::server_access::HEADER).is_none());
-        assert!(ServerClient::new("http://private.example",reqwest::Client::new(),String::new()).with_bearer(Some("secret".into())).is_err());
+        assert!(ServerClient::new("http://private.example", reqwest::Client::new(), String::new()).with_bearer(Some("secret".into())).is_err());
     }
 }

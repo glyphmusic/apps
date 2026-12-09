@@ -2889,6 +2889,8 @@
 "collab.people" = "{name} + {n}"
 "collab.people_tip" = "Bu çalma listesindeki kişiler"
 "collab.people_n" = "Kişiler ({n})"
+"collab.pending_n" = "Bekleyen davetler ({n})"
+"collab.cancel_invite" = "Daveti iptal et"
 "collab.added_by" = "Ekleyen: {who}"
 "collab.owner" = "Sahibi"
 "collab.owner_only" = "Bunu yalnızca sahibi değiştirebilir."

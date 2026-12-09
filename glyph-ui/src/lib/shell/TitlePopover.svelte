@@ -133,6 +133,7 @@
               if (s.group) { for (const r of s.group) markRead(r.id); openPage("releases"); }
               else { onclose(); openNotification(it); }
             }}
+            onnavigate={onclose}
             ondismiss={(it) => dismissNotification(it.id)}
           />
           </div>

@@ -15,24 +15,7 @@ describe("AdminState", () => {
     vi.useRealTimers();
   });
 
-  it("waits until backend is ready instead of locking out on startup", async () => {
-    const fetchMe = vi.fn<() => Promise<AdminMe>>().mockResolvedValue(ADMIN_ME);
-    const state = new AdminState(fetchMe);
-
-    // Account loaded from disk while backend is still connecting.
-    state.check("alice", false);
-    expect(fetchMe).not.toHaveBeenCalled();
-    expect(state.on).toBe(false);
-
-    // Backend becomes ready.
-    state.check("alice", true);
-    expect(fetchMe).toHaveBeenCalledTimes(1);
-    await flushMicrotasks();
-    expect(state.on).toBe(true);
-    expect(state.me).toEqual(ADMIN_ME);
-  });
-
-  it("retries automatically after transient startup/offline errors", async () => {
+  it("waits until backend is ready and retries transient startup/offline errors", async () => {
     vi.useFakeTimers();
     const fetchMe = vi
       .fn<() => Promise<AdminMe>>()
@@ -41,22 +24,27 @@ describe("AdminState", () => {
       .mockResolvedValueOnce(ADMIN_ME);
     const state = new AdminState(fetchMe);
 
+    // Account loaded from disk while backend is still connecting.
+    state.check("alice", false);
+    expect(fetchMe).not.toHaveBeenCalled();
+    expect(state.on).toBe(false);
+
+    // Backend becomes ready, fails twice transiently, then succeeds on retry.
     state.check("alice", true);
     await flushMicrotasks();
     expect(fetchMe).toHaveBeenCalledTimes(1);
     expect(state.on).toBe(false);
 
-    // First scheduled retry.
     await vi.advanceTimersByTimeAsync(RETRY_DELAYS_MS[0]);
     await flushMicrotasks();
     expect(fetchMe).toHaveBeenCalledTimes(2);
     expect(state.on).toBe(false);
 
-    // Second scheduled retry succeeds.
     await vi.advanceTimersByTimeAsync(RETRY_DELAYS_MS[1]);
     await flushMicrotasks();
     expect(fetchMe).toHaveBeenCalledTimes(3);
     expect(state.on).toBe(true);
+    expect(state.me).toEqual(ADMIN_ME);
   });
 
   it("stops retrying on definitive not_admin, but picks up newly granted role on resume/refresh", async () => {
@@ -95,12 +83,15 @@ describe("AdminState", () => {
     expect(fetchMe).toHaveBeenCalledTimes(2);
   });
 
-  it("ignores stale in-flight responses when signing out or switching accounts", async () => {
+  it("ignores stale responses on account switch and handles transient vs revoked refresh", async () => {
     let resolveFirst!: (v: AdminMe) => void;
     const first = new Promise<AdminMe>((r) => { resolveFirst = r; });
     const fetchMe = vi
       .fn<() => Promise<AdminMe>>()
       .mockReturnValueOnce(first)
+      .mockRejectedValueOnce("not_admin")
+      .mockResolvedValueOnce(ADMIN_ME)
+      .mockRejectedValueOnce("offline")
       .mockRejectedValueOnce("not_admin");
     const state = new AdminState(fetchMe);
 
@@ -123,26 +114,16 @@ describe("AdminState", () => {
     await flushMicrotasks();
     expect(fetchMe).toHaveBeenCalledTimes(2);
     expect(state.on).toBe(false);
-  });
 
-  it("keeps existing admin state on transient refresh error and clears it on revocation", async () => {
-    const fetchMe = vi
-      .fn<() => Promise<AdminMe>>()
-      .mockResolvedValueOnce(ADMIN_ME)
-      .mockRejectedValueOnce("offline")
-      .mockRejectedValueOnce("not_admin");
-    const state = new AdminState(fetchMe);
-
+    // Refresh keeps existing admin state on transient offline error and clears on revocation.
     state.check("alice", true);
     await flushMicrotasks();
     expect(state.on).toBe(true);
 
-    // Transient offline error on refresh does not hide the button.
     state.refresh("alice");
     await flushMicrotasks();
     expect(state.on).toBe(true);
 
-    // Definitive revocation hides the button.
     state.refresh("alice");
     await flushMicrotasks();
     expect(state.on).toBe(false);

@@ -247,8 +247,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn rejects_malformed_requests_without_dispatching() {
-        let (tx, rx) = flume::unbounded();
+    fn answers_meta_routes_tools_and_rejects_malformed() {
+        let (tx, rx) = flume::unbounded::<McpRequest>();
         for msg in [serde_json::json!(null), serde_json::json!(7), serde_json::json!({}),
             serde_json::json!({"jsonrpc":"1.0","id":1,"method":"ping"}),
             serde_json::json!({"jsonrpc":"2.0","id":[],"method":"ping"})] {
@@ -259,32 +259,7 @@ mod tests {
             assert_eq!(answer(&msg, &tx).unwrap()["error"]["code"], -32602);
         }
         assert!(rx.is_empty());
-    }
 
-    #[test]
-    fn validates_http_framing_and_batches() {
-        let (tx, _rx) = flume::unbounded();
-        let srv = start_local(0, "token".into(), tx).unwrap();
-        let send = |extra: &str, body: &str| {
-            let mut s = TcpStream::connect(("127.0.0.1", srv.port)).unwrap();
-            s.set_read_timeout(Some(Duration::from_secs(3))).unwrap();
-            write!(s, "POST /mcp HTTP/1.1\r\nAuthorization: Bearer token\r\n{extra}\r\n{body}").unwrap();
-            let mut out = String::new();
-            s.read_to_string(&mut out).unwrap();
-            out
-        };
-        assert!(send("Content-Length: nope\r\n", "").starts_with("HTTP/1.1 400"));
-        assert!(send("Content-Length: 0\r\nContent-Length: 0\r\n", "").starts_with("HTTP/1.1 400"));
-        assert!(send("Transfer-Encoding: chunked\r\n", "").starts_with("HTTP/1.1 400"));
-        let empty = send("Content-Length: 2\r\n", "[]");
-        assert!(empty.contains("\"code\":-32600"), "{empty}");
-        let notification = r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#;
-        assert!(send(&format!("Content-Length: {}\r\n", notification.len()), notification).starts_with("HTTP/1.1 202"));
-    }
-
-    #[test]
-    fn answers_meta_and_routes_tool_calls() {
-        let (tx, rx) = flume::unbounded::<McpRequest>();
         std::thread::spawn(move || {
             while let Ok(r) = rx.recv() {
                 let answer = if r.name == mcp::LIST_TOOLS {
@@ -308,23 +283,27 @@ mod tests {
     }
 
     #[test]
-    fn local_server_needs_the_token() {
-        let (tx, _rx) = flume::unbounded::<McpRequest>();
-        let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
-        let port = listener.local_addr().unwrap().port();
-        drop(listener);
-        let _srv = start_local(port, "secret-token".into(), tx).unwrap();
-        let send = |auth: &str| {
-            let mut s = TcpStream::connect(("127.0.0.1", port)).unwrap();
-            let body = r#"{"jsonrpc":"2.0","id":1,"method":"ping"}"#;
-            write!(s, "POST /mcp HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer {auth}\r\nContent-Length: {}\r\n\r\n{body}", body.len()).unwrap();
+    fn local_http_server_checks_auth_and_framing() {
+        let (tx, _rx) = flume::unbounded();
+        let srv = start_local(0, "secret-token".into(), tx).unwrap();
+        let send = |auth: &str, extra: &str, body: &str| {
+            let mut s = TcpStream::connect(("127.0.0.1", srv.port)).unwrap();
+            s.set_read_timeout(Some(Duration::from_secs(3))).unwrap();
+            write!(s, "POST /mcp HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer {auth}\r\n{extra}\r\n{body}").unwrap();
             let mut out = String::new();
             s.read_to_string(&mut out).unwrap();
             out
         };
-        assert!(send("wrong").starts_with("HTTP/1.1 401"));
-        let ok = send("secret-token");
-        assert!(ok.starts_with("HTTP/1.1 200"), "{ok}");
-        assert!(ok.contains("\"result\":{}"));
+        let ping = r#"{"jsonrpc":"2.0","id":1,"method":"ping"}"#;
+        assert!(send("wrong", &format!("Content-Length: {}\r\n", ping.len()), ping).starts_with("HTTP/1.1 401"));
+        let ok = send("secret-token", &format!("Content-Length: {}\r\n", ping.len()), ping);
+        assert!(ok.starts_with("HTTP/1.1 200") && ok.contains("\"result\":{}"), "{ok}");
+        assert!(send("secret-token", "Content-Length: nope\r\n", "").starts_with("HTTP/1.1 400"));
+        assert!(send("secret-token", "Content-Length: 0\r\nContent-Length: 0\r\n", "").starts_with("HTTP/1.1 400"));
+        assert!(send("secret-token", "Transfer-Encoding: chunked\r\n", "").starts_with("HTTP/1.1 400"));
+        let empty = send("secret-token", "Content-Length: 2\r\n", "[]");
+        assert!(empty.contains("\"code\":-32600"), "{empty}");
+        let notification = r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#;
+        assert!(send("secret-token", &format!("Content-Length: {}\r\n", notification.len()), notification).starts_with("HTTP/1.1 202"));
     }
 }

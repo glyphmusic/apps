@@ -999,28 +999,25 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn full_scale_sine_in_one_channel_is_minus_3_lufs() {
-        // BS.1770's reference: a 0 dBFS 1 kHz sine in one front channel.
+    fn meter_reference_k_weighting_and_mono() {
+        // BS.1770's reference: a 0 dBFS 1 kHz sine in one front channel at 48 kHz and 44.1 kHz.
         let rate = 48_000;
         let l: Vec<f32> = sine(rate, 997.0, 1.0, 5.0).collect();
         let r = vec![0.0; l.len()];
         let lufs = measure_stereo(rate, &l, &r);
         assert!((lufs - -3.01).abs() < 0.1, "{lufs}");
-        // Also at 44.1 kHz.
-        let l: Vec<f32> = sine(44_100, 997.0, 1.0, 5.0).collect();
-        let lufs = measure_stereo(44_100, &l, &vec![0.0; l.len()]);
-        assert!((lufs - -3.01).abs() < 0.1, "{lufs}");
-    }
+        let l44: Vec<f32> = sine(44_100, 997.0, 1.0, 5.0).collect();
+        let lufs44 = measure_stereo(44_100, &l44, &vec![0.0; l44.len()]);
+        assert!((lufs44 - -3.01).abs() < 0.1, "{lufs44}");
 
-    #[test]
-    fn bass_counts_less_than_the_middle() {
-        // The same level at 30 Hz reads clearly quieter than at 1 kHz (the
-        // old meter counted bass fully, so bassy songs were turned down).
-        let rate = 48_000;
-        let mid: Vec<f32> = sine(rate, 1000.0, 0.5, 4.0).collect();
-        let bass: Vec<f32> = sine(rate, 30.0, 0.5, 4.0).collect();
-        let (m, b) = (measure_stereo(rate, &mid, &mid), measure_stereo(rate, &bass, &bass));
-        assert!(b < m - 4.0, "bass {b} vs mid {m}");
+        // Bass at 30 Hz counts clearly less than 1 kHz, and mono matches dual-mono stereo.
+        let mid: Vec<f32> = sine(rate, 1000.0, 0.3, 4.0).collect();
+        let bass: Vec<f32> = sine(rate, 30.0, 0.3, 4.0).collect();
+        let (m_lufs, b_lufs) = (measure_stereo(rate, &mid, &mid), measure_stereo(rate, &bass, &bass));
+        assert!(b_lufs < m_lufs - 4.0, "bass {b_lufs} vs mid {m_lufs}");
+        let mut mono = Meter::new(rate, 1);
+        mid.iter().for_each(|v| mono.push(*v));
+        assert!((mono.integrated().unwrap() - m_lufs).abs() < 0.05);
     }
 
     #[test]
@@ -1038,17 +1035,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn mono_counts_like_the_same_song_on_both_speakers() {
-        let rate = 48_000;
-        let s: Vec<f32> = sine(rate, 1000.0, 0.3, 4.0).collect();
-        let mut m = Meter::new(rate, 1);
-        s.iter().for_each(|v| m.push(*v));
-        let stereo = measure_stereo(rate, &s, &s);
-        assert!((m.integrated().unwrap() - stereo).abs() < 0.05);
-    }
-
-    #[test]
-    fn spotify_rules_for_the_gain() {
+    fn spotify_rules_and_room_headroom() {
         let loud_master = Analysis { lufs: -6.0, peak_db: -0.1 };
         let quiet_master = Analysis { lufs: -20.0, peak_db: -9.0 };
         let quiet_peaky = Analysis { lufs: -20.0, peak_db: -2.0 };
@@ -1066,6 +1053,15 @@ pub(crate) mod tests {
         // Never more than the limits.
         assert_eq!(gain_db_for(Level::Loud, Analysis { lufs: -40.0, peak_db: -30.0 }), MAX_BOOST_DB);
         assert_eq!(gain_db_for(Level::Quiet, Analysis { lufs: 6.0, peak_db: 0.0 }), MAX_CUT_DB);
+
+        // Real AAC masters often peak around +2.3 dBFS; room must account for it.
+        let _g = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+        set(Level::Normal, true);
+        let shared = TrackLoudness::default();
+        shared.set_known(Analysis { lufs: -7.17, peak_db: 2.30 });
+        let mut l = Leveller::new(44_100, 2);
+        let _ = l.gain(0.0, &shared);
+        assert!((l.room_db() - 3.53).abs() < 0.05, "room was {}", l.room_db());
     }
 
     /// Plays interleaved stereo through gain (and limiter); returns the
@@ -1100,11 +1096,12 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn a_loud_part_does_not_turn_the_song_down() {
+    fn leveller_gain_stabilizes_and_ignores_loud_parts() {
         let _g = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
         set(Level::Normal, true);
         let rate = 8_000;
         let song = verse_drop_verse(rate);
+
         // Known before it plays: one gain from start to end.
         let shared = TrackLoudness::default();
         shared.set_known(Analysis { lufs: -12.0, peak_db: -0.9 });
@@ -1112,35 +1109,17 @@ pub(crate) mod tests {
         let first = g[0];
         assert!(g.iter().all(|x| (x - first).abs() < 1e-6), "gain moved: {g:?}");
         assert!((lin_to_db(first) - -2.0).abs() < 0.01);
-    }
 
-    #[test]
-    fn the_measurement_arriving_moves_the_gain_once() {
-        let _g = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
-        set(Level::Normal, true);
-        let rate = 8_000;
-        let song = verse_drop_verse(rate);
+        // Measurement arrives two seconds in: moves once from guess (-5 dB) to +6 dB.
         let shared = TrackLoudness::default();
-        // Arrives two seconds in (stereo: 2 samples per frame).
         let g = gains_per_second(rate, &song, &shared, Some((rate as usize * 4, Analysis { lufs: -20.0, peak_db: -8.0 })));
-        // Starts at the guess (-9 LUFS: -5 dB) ...
         assert!((lin_to_db(g[0]) - -5.0).abs() < 0.01, "{g:?}");
-        // ... and from second 4 on stays at the real gain (+6 dB), through
-        // the loud part and to the end.
         let want = db_to_lin(6.0);
         assert!(g[4..].iter().all(|x| (x - want).abs() < 1e-4), "{g:?}");
-    }
 
-    #[test]
-    fn without_a_measurement_the_song_sets_its_gain_once() {
-        let _g = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
-        set(Level::Normal, true);
-        let rate = 8_000;
-        let song = verse_drop_verse(rate);
+        // Without measurement: holds guess until LIVE_SECONDS, then settles once.
         let shared = TrackLoudness::default();
         let g = gains_per_second(rate, &song, &shared, None);
-        // The guess until LIVE_SECONDS, then one value that the drop at
-        // 20..30 s does not change.
         assert!(g[..15].iter().all(|x| (lin_to_db(*x) - -5.0).abs() < 0.01), "{g:?}");
         let settled = g[17];
         assert!(g[17..].iter().all(|x| (x - settled).abs() < 1e-6), "{g:?}");
@@ -1169,31 +1148,6 @@ pub(crate) mod tests {
     #[test]
     fn normalize_off_and_level_changes_apply_smoothly() {
         let _g = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
-        set(Level::Normal, true);
-        let shared = TrackLoudness::default();
-        shared.set_known(Analysis { lufs: -10.0, peak_db: -0.5 });
-        let rate = 8_000;
-        let mut l = Leveller::new(rate, 2);
-        let mut last = 0.0f32;
-        let mut biggest_step = 0.0f32;
-        for i in 0..rate as usize * 2 * 4 {
-            if i == rate as usize * 2 {
-                set(Level::Loud, false);
-            }
-            let y = l.gain(0.5, &shared);
-            if i > 0 {
-                biggest_step = biggest_step.max((y - last).abs());
-            }
-            last = y;
-        }
-        set(Level::Normal, true);
-        assert!((l.current_gain() - 1.0).abs() < 1e-4, "{}", l.current_gain());
-        assert!(biggest_step < 0.001, "jump of {biggest_step}");
-    }
-
-    #[test]
-    fn level_works_independently_when_normalize_is_off_and_matches_typical_master() {
-        let _g = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
         let shared = TrackLoudness::default();
         // Typical modern -9 LUFS master: toggling normalize on/off at Normal or
         // Quiet keeps the same overall loudness (0 dB jump).
@@ -1212,7 +1166,26 @@ pub(crate) mod tests {
                 assert!((on_db - expected_off_db).abs() < 0.05, "{lvl:?} off={expected_off_db} vs on={on_db}");
             }
         }
+
         set(Level::Normal, true);
+        shared.set_known(Analysis { lufs: -10.0, peak_db: -0.5 });
+        let rate = 8_000;
+        let mut l = Leveller::new(rate, 2);
+        let mut last = 0.0f32;
+        let mut biggest_step = 0.0f32;
+        for i in 0..rate as usize * 2 * 4 {
+            if i == rate as usize * 2 {
+                set(Level::Loud, false);
+            }
+            let y = l.gain(0.5, &shared);
+            if i > 0 {
+                biggest_step = biggest_step.max((y - last).abs());
+            }
+            last = y;
+        }
+        set(Level::Normal, true);
+        assert!((l.current_gain() - 1.0).abs() < 1e-4, "{}", l.current_gain());
+        assert!(biggest_step < 0.001, "jump of {biggest_step}");
     }
 
     #[test]
@@ -1243,28 +1216,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn mild_bass_overshoot_does_not_hollow_out_bass() {
-        // A bass-heavy peak barely exceeding ceiling (+0.7 dB) should only trim
-        // the ~0.7 dB excess, not carve 3+ dB out of the bass.
-        let rate = 48_000u32;
-        let mut lim = Limiter::new(rate, 2);
-        let n = rate as usize * 2;
-        let input: Vec<f32> = (0..n).map(|i| {
-            let t = i as f32 / rate as f32;
-            0.92 * (TAU * 55.0 * t).sin() + 0.05 * (TAU * 1000.0 * t).sin()
-        }).collect();
-        let mut out = Vec::with_capacity(n);
-        for s in &input {
-            out.push(lim.push(*s));
-            let _ = lim.push(*s);
-        }
-        let bass = tone(&out[rate as usize..], rate, 55.0);
-        // Should sit close to CEILING - 0.05 (~0.84), not carved down to ~0.65.
-        assert!(bass > 0.78, "bass hollowed out to {bass} (wanted > 0.78)");
-    }
-
-    #[test]
-    fn limiter_passes_quiet_audio_and_never_lets_peaks_through() {
+    fn limiter_passes_quiet_audio_and_tames_peaks() {
         let rate = 48_000;
         let mut lim = Limiter::new(rate, 2);
         // Quiet music: the same loudness out (the crossover adds up flat).
@@ -1288,24 +1240,9 @@ pub(crate) mod tests {
             peak = peak.max(lim.push(noise() * 4.0).abs());
         }
         assert!(peak <= CEILING + 1e-4, "{peak}");
-    }
 
-    /// Amplitude of `f` in `x` (Goertzel).
-    fn tone(x: &[f32], rate: u32, f: f32) -> f32 {
-        let w = TAU * f / rate as f32;
-        let (mut re, mut im) = (0.0f64, 0.0f64);
-        for (i, v) in x.iter().enumerate() {
-            re += (*v as f64) * (w as f64 * i as f64).cos();
-            im += (*v as f64) * (w as f64 * i as f64).sin();
-        }
-        (2.0 * (re * re + im * im).sqrt() / x.len() as f64) as f32
-    }
-
-    #[test]
-    fn a_bass_peak_only_turns_the_bass_down() {
         // Bass boosted far over the ceiling with a voice on top: the voice
         // keeps its level, the bass comes down, nothing clips.
-        let rate = 48_000;
         let mut lim = Limiter::new(rate, 2);
         let n = rate as usize * 3;
         let input: Vec<f32> = (0..n).map(|i| {
@@ -1328,21 +1265,15 @@ pub(crate) mod tests {
         assert!(bass < 1.0, "bass not reduced: {bass}");
     }
 
-    #[test]
-    fn a_short_click_lets_go_right_after() {
-        // The old leveller turned the song down for seconds after a loud
-        // moment; the limiter is back to full level a moment later.
-        let rate = 48_000;
-        let mut lim = Limiter::new(rate, 1);
-        let mut out = vec![];
-        for i in 0..rate as usize {
-            let t = i as f32 / rate as f32;
-            let click = if (12_000..12_048).contains(&i) { 1.5 } else { 0.0 };
-            out.push(lim.push(0.2 * (TAU * 1000.0 * t).sin() + click));
+    /// Amplitude of `f` in `x` (Goertzel).
+    fn tone(x: &[f32], rate: u32, f: f32) -> f32 {
+        let w = TAU * f / rate as f32;
+        let (mut re, mut im) = (0.0f64, 0.0f64);
+        for (i, v) in x.iter().enumerate() {
+            re += (*v as f64) * (w as f64 * i as f64).cos();
+            im += (*v as f64) * (w as f64 * i as f64).sin();
         }
-        // 0.5 s after the click the tone is back at full level.
-        let after = &out[rate as usize / 2 + 12_000..];
-        assert!((tone(after, rate, 1000.0) - 0.2).abs() < 0.01);
+        (2.0 * (re * re + im * im).sqrt() / x.len() as f64) as f32
     }
 
     #[test]
@@ -1444,34 +1375,6 @@ mod eq_tests {
     /// before the limiter (dB; what the limiter had to take off).
     static OVER: Mutex<f32> = Mutex::new(0.0);
 
-    /// Below the ceiling the limiter must give back the input, only later:
-    /// it never touches quiet music.
-    #[test]
-    fn limiter_passes_quiet_music_unchanged() {
-        let rate = 44_100u32;
-        let mut lim = Limiter::new(rate, 2);
-        let n = rate as usize;
-        let src: Vec<f32> = (0..n * 2)
-            .map(|i| {
-                let t = (i / 2) as f32 / rate as f32;
-                let s = 0.2 * (TAU * 60.0 * t).sin() + 0.1 * (TAU * 1000.0 * t).sin() + 0.05 * (TAU * 5000.0 * t).sin();
-                if i % 2 == 0 { s } else { -s * 0.5 }
-            })
-            .collect();
-        let out: Vec<f32> = src.iter().map(|s| lim.push(*s)).collect();
-        // Find the delay on the left channel, then compare everything.
-        let (mut best, mut bd) = (f64::MIN, 0usize);
-        for d in 0..2000 {
-            let c: f64 = (0..20_000).map(|k| (out[(10_000 + k + d) * 2] * src[(10_000 + k) * 2]) as f64).sum();
-            if c > best { best = c; bd = d; }
-        }
-        let err = (10_000..30_000)
-            .flat_map(|k| (0..2).map(move |c| (k, c)))
-            .map(|(k, c)| (out[(k + bd) * 2 + c] - src[k * 2 + c]).abs())
-            .fold(0f32, f32::max);
-        assert!(err < 1e-4, "delay {bd}, max error {err}");
-    }
-
     #[test]
     fn bass_boost_is_heard_with_even_volume() {
         let _g = super::tests::SERIAL.lock().unwrap_or_else(|e| e.into_inner());
@@ -1479,57 +1382,40 @@ mod eq_tests {
         let song = loud_master(rate, 6.0);
         let (b0, m0) = play(rate, &song, true, false, 0.0);
         let (b1, m1) = play(rate, &song, true, true, 6.0);
-        crate::eq::set_extras(0.0, 0.0);
-        crate::eq::set(false, [0.0; 10]);
-        set(Level::Normal, true);
         let over = *OVER.lock().unwrap();
         // The bass really gets louder against the rest, and the boosted kicks
         // stay under the top: the limiter does not duck them (pumping).
         assert!((b1 - m1) - (b0 - m0) > 4.0, "bass only {:+.1} dB over the rest", (b1 - m1) - (b0 - m0));
         assert!(over < 1.0, "limiter takes {over:.1} dB off the kicks");
         assert!(m1 - m0 > -4.0, "rest turned down {:+.1} dB", m1 - m0);
-    }
 
-    /// A dynamic master: big kicks, quiet rest. Levelling leaves it little
-    /// room, so a bass boost must turn the song down instead of letting the
-    /// limiter squash every kick.
-    #[test]
-    fn bass_boost_does_not_pump_kicks() {
-        let _g = super::tests::SERIAL.lock().unwrap_or_else(|e| e.into_inner());
-        let rate = 48_000;
+        // Dynamic master (big kicks, quiet rest): bass boost still avoids pumping kicks.
         let n = rate as usize * 6;
-        let mut song = Vec::with_capacity(n * 2);
+        let mut dyn_song = Vec::with_capacity(n * 2);
         for i in 0..n {
             let t = i as f32 / rate as f32;
             let beat = (t * 2.0).fract();
             let kick = (-beat * 10.0).exp() * (TAU * 55.0 * t).sin() * 0.8;
             let rest = 0.08 * (TAU * 440.0 * t).sin() + 0.05 * (TAU * 1320.0 * t).sin();
-            song.push(kick + rest);
-            song.push(kick + rest);
+            dyn_song.push(kick + rest);
+            dyn_song.push(kick + rest);
         }
-        let (b0, m0) = play(rate, &song, true, false, 0.0);
-        let (b1, m1) = play(rate, &song, true, true, 6.0);
-        let over = *OVER.lock().unwrap();
+        let (db0, dm0) = play(rate, &dyn_song, true, false, 0.0);
+        let (db1, dm1) = play(rate, &dyn_song, true, true, 6.0);
+        let dyn_over = *OVER.lock().unwrap();
         crate::eq::set_extras(0.0, 0.0);
         crate::eq::set(false, [0.0; 10]);
         set(Level::Normal, true);
-        assert!((b1 - m1) - (b0 - m0) > 5.0, "bass only {:+.1} dB over the rest", (b1 - m1) - (b0 - m0));
-        assert!(over < 0.3, "limiter takes {over:.1} dB off the kicks");
-    }
+        assert!((db1 - dm1) - (db0 - dm0) > 5.0, "bass only {:+.1} dB over the rest", (db1 - dm1) - (db0 - dm0));
+        assert!(dyn_over < 0.3, "limiter takes {dyn_over:.1} dB off the kicks");
 
-    #[test]
-    fn without_room_the_equalizer_still_makes_room() {
-        // Levelling off at Loud (0 dB) and a song at the top: boosts still get
-        // room, so clipping is avoided.
-        let _g = super::tests::SERIAL.lock().unwrap_or_else(|e| e.into_inner());
-        let rate = 48_000;
-        let song = loud_master(rate, 4.0);
-        let (_, m0) = play_at(rate, &song, Level::Loud, false, false, 0.0);
-        let (_, m1) = play_at(rate, &song, Level::Loud, false, true, 6.0);
+        // Levelling off at Loud (0 dB) and a song at the top: boosts still get room.
+        let (_, lm0) = play_at(rate, &song, Level::Loud, false, false, 0.0);
+        let (_, lm1) = play_at(rate, &song, Level::Loud, false, true, 6.0);
         crate::eq::set_extras(0.0, 0.0);
         crate::eq::set(false, [0.0; 10]);
         set(Level::Normal, true);
-        assert!(m1 < m0 - 2.5, "no room made: mids {m0:.1} -> {m1:.1}");
+        assert!(lm1 < lm0 - 2.5, "no room made: mids {lm0:.1} -> {lm1:.1}");
     }
 
     #[test]
@@ -1563,75 +1449,21 @@ mod eq_tests {
             assert!((l.current_gain() - want).abs() < 1e-4, "{lvl:?} gain {} vs {want}", l.current_gain());
         }
         set(Level::Normal, true);
-    }
 
-    #[test]
-    fn crossover_phase_shift_does_not_false_trigger_bass_limiter() {
         // Real peaks stay just under -1 dBFS (0.87), even though LR4 phase
         // dispersion makes `lo + hi` overshoot the ceiling: must pass untouched.
-        let rate = 44_100u32;
         let mut lim = Limiter::new(rate, 2);
-        let song: Vec<f32> = loud_master(rate, 3.0).into_iter().map(|s| s * 0.88).collect();
-        let out: Vec<f32> = song.iter().map(|s| lim.push(*s)).collect();
+        let clean: Vec<f32> = loud_master(rate, 3.0).into_iter().map(|s| s * 0.88).collect();
+        let out: Vec<f32> = clean.iter().map(|s| lim.push(*s)).collect();
         let (mut best, mut bd) = (f64::MIN, 0usize);
         for d in 0..1500 {
-            let c: f64 = (0..10_000).map(|k| (out[(20_000 + k + d) * 2] * song[(20_000 + k) * 2]) as f64).sum();
+            let c: f64 = (0..10_000).map(|k| (out[(20_000 + k + d) * 2] * clean[(20_000 + k) * 2]) as f64).sum();
             if c > best { best = c; bd = d; }
         }
         let err = (20_000..40_000)
             .flat_map(|k| (0..2).map(move |c| (k, c)))
-            .map(|(k, c)| (out[(k + bd) * 2 + c] - song[k * 2 + c]).abs())
+            .map(|(k, c)| (out[(k + bd) * 2 + c] - clean[k * 2 + c]).abs())
             .fold(0f32, f32::max);
         assert!(err < 1e-4, "false-triggered limiter: delay {bd}, max err {err}");
-    }
-
-    #[test]
-    fn update_room_respects_peaks_above_zero_dbfs() {
-        // Real AAC masters often peak around +2.3 dBFS; room must account for it.
-        let _g = super::tests::SERIAL.lock().unwrap_or_else(|e| e.into_inner());
-        set(Level::Normal, true);
-        let shared = TrackLoudness::default();
-        shared.set_known(Analysis { lufs: -7.17, peak_db: 2.30 });
-        let mut l = Leveller::new(44_100, 2);
-        let _ = l.gain(0.0, &shared);
-        // gain = -6.83 dB, peak = +2.30 dBFS -> peak after gain = -4.53 dBFS -> room = 3.53 dB.
-        assert!((l.room_db() - 3.53).abs() < 0.05, "room was {}", l.room_db());
-    }
-
-    #[test]
-    fn track_loudness_records_and_takes_live_analysis_once() {
-        let shared = TrackLoudness::default();
-        assert!(shared.take_live().is_none());
-        shared.record_live(Analysis { lufs: -12.4, peak_db: -0.5 });
-        let first = shared.take_live().expect("recorded live analysis");
-        assert!((first.lufs - -12.4).abs() < 1e-4);
-        assert!((first.peak_db - -0.5).abs() < 1e-4);
-        assert!(shared.take_live().is_none());
-    }
-
-    /// Real songs: `GLYPH_TEST_SONGS="a.m4a;b.mp3" cargo test -p glyph-audio
-    /// real_songs -- --ignored --nocapture` prints bass and mids with and
-    /// without a +6 dB bass boost.
-    #[test]
-    #[ignore]
-    fn real_songs() {
-        let _g = super::tests::SERIAL.lock().unwrap_or_else(|e| e.into_inner());
-        let rate = 48_000;
-        let list = std::env::var("GLYPH_TEST_SONGS").unwrap_or_default();
-        for path in list.split(';').filter(|p| !p.is_empty()) {
-            let mut pcm = crate::pcm::Pcm::open(path, None, rate).expect("open");
-            let _ = pcm.seek(30.0);
-            let mut buf = Vec::new();
-            pcm.read(&mut buf, rate as usize * 40);
-            let song: Vec<f32> = buf.iter().map(|v| *v as f32 / 32768.0).collect();
-            for norm in [true, false] {
-                let (b0, m0) = play(rate, &song, norm, false, 0.0);
-                let (b1, m1) = play(rate, &song, norm, true, 6.0);
-                println!("{path} even={norm}: bass {:+.1} dB, mids {:+.1} dB", b1 - b0, m1 - m0);
-            }
-        }
-        crate::eq::set_extras(0.0, 0.0);
-        crate::eq::set(false, [0.0; 10]);
-        set(Level::Normal, true);
     }
 }

@@ -622,50 +622,73 @@ mod tests {
     }
 
     #[test]
-    fn plays_through_and_finishes() {
-        let mut q = q(&["a", "b", "c"], 0);
-        assert_eq!(q.current().unwrap().id, "a");
-        assert_eq!(names(q.upcoming()), ["b", "c"]);
-        assert_eq!(q.peek_next().unwrap().id, "b");
-        assert_eq!(q.next().unwrap().id, "b");
-        assert_eq!(q.next().unwrap().id, "c");
-        assert!(q.peek_next().is_none());
-        assert!(q.next().is_none());
-        assert_eq!(q.current().unwrap().id, "c");
+    fn playback_progression_empty_push_and_repeat_modes() {
+        let mut empty = Queue::new();
+        assert!(empty.current().is_none() && empty.next().is_none());
+        empty.push(tr("a"));
+        assert_eq!(names(empty.upcoming()), ["a"]);
+        assert_eq!(empty.next().unwrap().id, "a");
+        assert!(empty.upcoming().is_empty());
+        assert_eq!(empty.previous().unwrap().id, "a");
+
+        let mut q1 = q(&["a", "b", "c"], 0);
+        assert_eq!(q1.current().unwrap().id, "a");
+        assert_eq!(names(q1.upcoming()), ["b", "c"]);
+        assert_eq!(q1.peek_next().unwrap().id, "b");
+        assert_eq!(q1.next().unwrap().id, "b");
+        assert_eq!(q1.next().unwrap().id, "c");
+        assert!(q1.peek_next().is_none() && q1.next().is_none());
+        assert_eq!(q1.current().unwrap().id, "c");
+
+        let mut all = q(&["a", "b"], 1);
+        all.set_repeat(RepeatMode::All);
+        assert_eq!(all.next().unwrap().id, "a");
+        assert_eq!(all.previous().unwrap().id, "b");
+        let mut one = q(&["a", "b"], 0);
+        one.set_repeat(RepeatMode::One);
+        assert_eq!(one.next().unwrap().id, "a");
+        assert_eq!(one.skip_next().unwrap().id, "b");
     }
 
     #[test]
-    fn repeat_modes() {
-        let mut a = q(&["a", "b"], 1);
-        a.set_repeat(RepeatMode::All);
-        assert_eq!(a.next().unwrap().id, "a");
-        assert_eq!(a.previous().unwrap().id, "b"); // wraps backwards
-        let mut o = q(&["a", "b"], 0);
-        o.set_repeat(RepeatMode::One);
-        assert_eq!(o.next().unwrap().id, "a");
-        assert_eq!(o.skip_next().unwrap().id, "b");
-    }
+    fn manual_queue_append_and_context_changes() {
+        let mut q1 = q(&["a", "b", "c"], 0);
+        q1.push(tr("x"));
+        q1.push(tr("y"));
+        q1.play_next(tr("z"));
+        assert_eq!(q1.manual_len(), 3);
+        assert_eq!(names(q1.upcoming()), ["z", "x", "y", "b", "c"]);
+        assert_eq!(q1.next().unwrap().id, "z");
+        assert!(q1.current_is_manual());
+        assert_eq!(names(q1.upcoming()), ["x", "y", "b", "c"]);
+        assert_eq!(q1.previous().unwrap().id, "a");
+        assert_eq!(names(q1.upcoming()), ["z", "x", "y", "b", "c"]);
+        assert_eq!(q1.next().unwrap().id, "z");
+        assert_eq!(q1.next().unwrap().id, "x");
+        assert_eq!(q1.next().unwrap().id, "y");
+        assert_eq!(q1.next().unwrap().id, "b");
+        assert!(!q1.current_is_manual());
 
-    #[test]
-    fn queued_songs_play_before_the_context() {
-        let mut q = q(&["a", "b", "c"], 0);
-        q.push(tr("x"));
-        q.push(tr("y"));
-        q.play_next(tr("z"));
-        assert_eq!(q.manual_len(), 3);
-        assert_eq!(names(q.upcoming()), ["z", "x", "y", "b", "c"]);
-        assert_eq!(q.next().unwrap().id, "z");
-        assert!(q.current_is_manual());
-        assert_eq!(names(q.upcoming()), ["x", "y", "b", "c"]);
-        // Back from a queued song: the context song before it, and the
-        // queued one waits at the front again.
-        assert_eq!(q.previous().unwrap().id, "a");
-        assert_eq!(names(q.upcoming()), ["z", "x", "y", "b", "c"]);
-        assert_eq!(q.next().unwrap().id, "z");
-        assert_eq!(q.next().unwrap().id, "x");
-        assert_eq!(q.next().unwrap().id, "y");
-        assert_eq!(q.next().unwrap().id, "b");
-        assert!(!q.current_is_manual());
+        let mut q2 = q(&["a", "b"], 0);
+        assert_eq!(q2.next().unwrap().id, "b");
+        assert!(q2.peek_next().is_none());
+        q2.append(vec![tr("r1"), tr("r2")]);
+        assert_eq!(q2.skip_next().unwrap().id, "r1");
+        assert_eq!(names(q2.history()), ["a", "b"]);
+        assert_eq!(names(q2.upcoming()), ["r2"]);
+        assert_eq!(q2.previous().unwrap().id, "b");
+
+        let mut m = Queue::new();
+        m.push(tr("x"));
+        assert_eq!(m.next().unwrap().id, "x");
+        assert!(m.peek_next().is_none());
+        m.append(vec![tr("r")]);
+        assert_eq!(m.skip_next().unwrap().id, "r");
+
+        let mut keep = q(&["a", "b"], 0);
+        keep.push(tr("x"));
+        keep.set(vec![tr("c"), tr("d")], 0);
+        assert_eq!(names(keep.upcoming()), ["x", "d"]);
     }
 
     #[test]
@@ -698,67 +721,40 @@ mod tests {
     }
 
     #[test]
-    fn appended_songs_follow_the_ended_list() {
-        let mut q = q(&["a", "b"], 0);
-        assert_eq!(q.next().unwrap().id, "b");
-        assert!(q.peek_next().is_none());
-        q.append(vec![tr("r1"), tr("r2")]);
-        assert_eq!(q.skip_next().unwrap().id, "r1");
-        assert_eq!(names(q.history()), ["a", "b"]);
-        assert_eq!(names(q.upcoming()), ["r2"]);
-        assert_eq!(q.previous().unwrap().id, "b");
-        // After songs queued by hand, with nothing of the context playing.
-        let mut m = Queue::new();
-        m.push(tr("x"));
-        assert_eq!(m.next().unwrap().id, "x");
-        assert!(m.peek_next().is_none());
-        m.append(vec![tr("r")]);
-        assert_eq!(m.skip_next().unwrap().id, "r");
+    fn move_remove_and_jump_across_sections() {
+        let mut q1 = q(&["a", "b", "c"], 0);
+        q1.push(tr("x"));
+        q1.push(tr("z"));
+        assert_eq!(names(q1.upcoming()), ["x", "z", "b", "c"]);
+        q1.move_item(1, 0);
+        assert_eq!(names(q1.upcoming()), ["z", "x", "b", "c"]);
+        q1.move_item(3, 0);
+        assert_eq!(names(q1.upcoming()), ["c", "z", "x", "b"]);
+        assert_eq!(q1.manual_len(), 3);
+        q1.move_item(0, 3);
+        assert_eq!(names(q1.upcoming()), ["z", "x", "b", "c"]);
+        assert_eq!(q1.manual_len(), 2);
+        q1.remove(1);
+        assert_eq!(names(q1.upcoming()), ["z", "b", "c"]);
+        q1.remove(2);
+        assert_eq!(names(q1.upcoming()), ["z", "b"]);
+        assert_eq!(q1.len(), 2);
+
+        let mut q2 = q(&["a", "b", "c", "d"], 0);
+        assert_eq!(q2.jump_to_upcoming(1).unwrap().id, "c");
+        assert_eq!(names(q2.upcoming()), ["d"]);
+        assert!(q2.jump_to_upcoming(5).is_none());
+        q2.push(tr("x"));
+        q2.push(tr("y"));
+        assert_eq!(q2.jump_to_upcoming(1).unwrap().id, "y");
+        assert_eq!(names(q2.upcoming()), ["d"]);
+        q2.push(tr("z"));
+        assert_eq!(q2.jump_to_upcoming(1).unwrap().id, "d");
+        assert_eq!(names(q2.upcoming()), ["z"]);
     }
 
     #[test]
-    fn queue_survives_a_new_context() {
-        let mut q = q(&["a", "b"], 0);
-        q.push(tr("x"));
-        q.set(vec![tr("c"), tr("d")], 0);
-        assert_eq!(names(q.upcoming()), ["x", "d"]);
-    }
-
-    #[test]
-    fn move_and_remove_across_sections() {
-        let mut q = q(&["a", "b", "c"], 0);
-        q.push(tr("x"));
-        q.push(tr("z"));
-        assert_eq!(names(q.upcoming()), ["x", "z", "b", "c"]);
-        q.move_item(1, 0);
-        assert_eq!(names(q.upcoming()), ["z", "x", "b", "c"]);
-        q.move_item(3, 0);
-        assert_eq!(names(q.upcoming()), ["c", "z", "x", "b"]);
-        assert_eq!(q.manual_len(), 3);
-        q.move_item(0, 3);
-        assert_eq!(names(q.upcoming()), ["z", "x", "b", "c"]);
-        assert_eq!(q.manual_len(), 2);
-        q.remove(1);
-        assert_eq!(names(q.upcoming()), ["z", "b", "c"]);
-        q.remove(2);
-        assert_eq!(names(q.upcoming()), ["z", "b"]);
-        assert_eq!(q.len(), 2);
-    }
-
-    #[test]
-    fn empty_queue_starts_with_first_push() {
-        let mut q = Queue::new();
-        assert!(q.current().is_none() && q.next().is_none());
-        q.push(tr("a"));
-        assert_eq!(names(q.upcoming()), ["a"]);
-        assert_eq!(q.next().unwrap().id, "a");
-        assert!(q.upcoming().is_empty());
-        // Nothing before it: previous stays on it.
-        assert_eq!(q.previous().unwrap().id, "a");
-    }
-
-    #[test]
-    fn shuffle_keeps_current_and_all_tracks() {
+    fn shuffle_preserves_current_and_tracks() {
         for mode in [ShuffleMode::Smart, ShuffleMode::Random] {
             let mut q = q(&["a", "b", "c", "d", "e", "f"], 2);
             q.set_shuffle_mode(mode);
@@ -772,10 +768,7 @@ mod tests {
             assert_eq!(names(q.upcoming()), ["d", "e", "f"]);
             assert_eq!(names(q.history()), ["a", "b"]);
         }
-    }
 
-    #[test]
-    fn set_with_shuffle_starts_at_index() {
         let mut q = Queue::new();
         q.set_shuffle(true);
         q.set(["a", "b", "c", "d"].iter().map(|n| tr(n)).collect(), 3);
@@ -807,20 +800,5 @@ mod tests {
             let order = smart_shuffle(&base, (0..4).collect(), &recent, &mut rng);
             assert_eq!(*order.last().unwrap(), 0);
         }
-    }
-
-    #[test]
-    fn jump_to_upcoming() {
-        let mut q = q(&["a", "b", "c", "d"], 0);
-        assert_eq!(q.jump_to_upcoming(1).unwrap().id, "c");
-        assert_eq!(names(q.upcoming()), ["d"]);
-        assert!(q.jump_to_upcoming(5).is_none());
-        q.push(tr("x"));
-        q.push(tr("y"));
-        assert_eq!(q.jump_to_upcoming(1).unwrap().id, "y");
-        assert_eq!(names(q.upcoming()), ["d"]);
-        q.push(tr("z"));
-        assert_eq!(q.jump_to_upcoming(1).unwrap().id, "d");
-        assert_eq!(names(q.upcoming()), ["z"]);
     }
 }

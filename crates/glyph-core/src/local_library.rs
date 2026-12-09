@@ -443,7 +443,7 @@ mod tests {
     }
 
     #[test]
-    fn only_file_songs_play_from_the_folders() {
+    fn local_and_opened_files_playback() {
         let lib = LocalLibrary::default();
         let dir = tempfile::tempdir().unwrap();
         let p = dir.path().join("song.mp3");
@@ -457,21 +457,17 @@ mod tests {
         let mut streamed = t.clone();
         streamed.id = "yt:abc".into();
         assert_eq!(lib.local(&streamed), None);
-    }
 
-    #[test]
-    fn opened_files_play_but_stay_off_the_page() {
-        let lib = LocalLibrary::default();
-        let dir = tempfile::tempdir().unwrap();
-        let p = dir.path().join("opened.mp3");
-        std::fs::write(&p, b"x").unwrap();
-        let mut f = file(&p.to_string_lossy(), "Band", None);
-        f.path = p.clone();
-        let t = f.track.clone();
-        lib.opened.write().unwrap().push(f);
-        assert!(lib.contains(&t));
-        assert_eq!(lib.local(&t), Some(p));
-        assert!(lib.tracks().is_empty());
-        assert!(lib.open_file(&dir.path().join("notes.txt")).is_err());
+        let opened_lib = LocalLibrary::default();
+        let p2 = dir.path().join("opened.mp3");
+        std::fs::write(&p2, b"x").unwrap();
+        let mut f2 = file(&p2.to_string_lossy(), "Band", None);
+        f2.path = p2.clone();
+        let t2 = f2.track.clone();
+        opened_lib.opened.write().unwrap().push(f2);
+        assert!(opened_lib.contains(&t2));
+        assert_eq!(opened_lib.local(&t2), Some(p2));
+        assert!(opened_lib.tracks().is_empty());
+        assert!(opened_lib.open_file(&dir.path().join("notes.txt")).is_err());
     }
 }

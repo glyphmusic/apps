@@ -455,15 +455,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn extracts_visitor_from_sw_and_watch_page() {
+    fn extracts_visitor_and_parses_streams() {
         let sw = ")]}'\n[[\"yt.sw.adr\",null,[[[\"de\",\"DE\",null,\"1.2.3.4\",null,null,null,null,null,null,null,\"Apple\",\"\",\"CgtWaXNpdG9yAA%3D%3D\"]]]]]";
         assert_eq!(extract_sw_visitor(sw).unwrap(), "CgtWaXNpdG9yAA%3D%3D");
         let page = r#"<script>{"VISITOR_DATA":"abc\u003d","x":1}</script>"#;
         assert_eq!(extract_watch_visitor(page).unwrap(), "abc=");
-    }
 
-    #[test]
-    fn parses_adaptive_hd_and_360p_streams() {
         let info = json!({
             "playabilityStatus": { "status": "OK" },
             "videoDetails": { "videoId": "dQw4w9WgXcQ", "title": "Test", "author": "Artist", "lengthSeconds": "213" },

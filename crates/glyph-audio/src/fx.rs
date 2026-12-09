@@ -743,7 +743,7 @@ mod tests {
     }
 
     #[test]
-    fn params_sanitizes_bounds_and_nan() {
+    fn bypass_is_bit_exact() {
         let p = Params {
             speed: f32::NAN,
             pitch_st: 99.0,
@@ -755,10 +755,7 @@ mod tests {
         assert_eq!(p.speed, 1.0);
         assert_eq!(p.pitch_st, MAX_PITCH_ST);
         assert_eq!(p.reverb_mix, 0.0);
-    }
 
-    #[test]
-    fn bypass_is_bit_exact() {
         let input = sine_frames(1000, 440.0, 48_000.0);
         let mut proc = Processor::bypass(2);
         let mut idx = 0usize;
@@ -781,66 +778,37 @@ mod tests {
     }
 
     #[test]
-    fn varispeed_scales_output_length() {
-        let input = sine_frames(24_000, 440.0, 48_000.0);
-        let mut proc = Processor::new(48_000, 2);
-        proc.params = Params {
-            speed: 1.25,
-            pitch_st: 0.0,
-            link_speed_pitch: true,
-            reverb_enabled: false,
-            reverb_mix: 0.0,
-        };
-        proc.gen = GEN.load(Ordering::Relaxed);
-        let mut idx = 0usize;
-        let mut out = [0.0f32; 2];
-        let mut count = 0usize;
-        while proc.next_frame(&mut out, |f| {
-            if idx < input.len() {
-                f[0] = input[idx][0];
-                f[1] = input[idx][1];
-                idx += 1;
-                true
-            } else {
-                false
+    fn speed_scaling_linked_and_unlinked() {
+        for (link, n_in, tol) in [(true, 24_000, 64), (false, 48_000, 2500)] {
+            let input = sine_frames(n_in, 440.0, 48_000.0);
+            let mut proc = Processor::new(48_000, 2);
+            proc.params = Params {
+                speed: 1.25,
+                pitch_st: 0.0,
+                link_speed_pitch: link,
+                reverb_enabled: false,
+                reverb_mix: 0.0,
+            };
+            proc.gen = GEN.load(Ordering::Relaxed);
+            let mut idx = 0usize;
+            let mut out = [0.0f32; 2];
+            let mut count = 0usize;
+            while proc.next_frame(&mut out, |f| {
+                if idx < input.len() {
+                    f[0] = input[idx][0];
+                    f[1] = input[idx][1];
+                    idx += 1;
+                    true
+                } else {
+                    false
+                }
+            }) {
+                assert!(out[0].is_finite() && out[1].is_finite());
+                count += 1;
             }
-        }) {
-            count += 1;
+            let expected = (input.len() as f32 / 1.25) as isize;
+            assert!((count as isize - expected).abs() < tol, "link={link}: got {count}, expected ~{expected}");
         }
-        let expected = (input.len() as f32 / 1.25) as isize;
-        assert!((count as isize - expected).abs() < 64, "got {count}, expected ~{expected}");
-    }
-
-    #[test]
-    fn wsola_unlinked_speed_scales_output_length() {
-        let input = sine_frames(48_000, 440.0, 48_000.0);
-        let mut proc = Processor::new(48_000, 2);
-        proc.params = Params {
-            speed: 1.25,
-            pitch_st: 0.0,
-            link_speed_pitch: false,
-            reverb_enabled: false,
-            reverb_mix: 0.0,
-        };
-        proc.gen = GEN.load(Ordering::Relaxed);
-        let mut idx = 0usize;
-        let mut out = [0.0f32; 2];
-        let mut count = 0usize;
-        while proc.next_frame(&mut out, |f| {
-            if idx < input.len() {
-                f[0] = input[idx][0];
-                f[1] = input[idx][1];
-                idx += 1;
-                true
-            } else {
-                false
-            }
-        }) {
-            assert!(out[0].is_finite() && out[1].is_finite());
-            count += 1;
-        }
-        let expected = (input.len() as f32 / 1.25) as isize;
-        assert!((count as isize - expected).abs() < 2500, "got {count}, expected ~{expected}");
     }
 
     #[test]

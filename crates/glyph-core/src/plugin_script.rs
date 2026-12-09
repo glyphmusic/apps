@@ -200,11 +200,16 @@ mod tests {
     }
 
     #[test]
-    fn scripts_call_glyph_and_get_events() {
+    fn scripts_events_and_slots() {
         let (tx, calls, h, logs) = start(r#"
             console.log("hello", { a: 1 });
             glyph.on("track", (e) => { glyph.player.next(); });
             glyph.onCommand("hi", () => glyph.ui.toast("hi there"));
+            glyph.onSlot("save", (e) => {
+                glyph.slot("save", "<b>" + e.action + "</b>");
+                glyph.queue.play_next(["a|b", "c|d"]);
+                glyph.ui.navigate("playlist", { id: "p1" });
+            });
         "#);
         tx.send(Msg::Event(json!({ "type": "track", "song": null }))).unwrap();
         let c = calls.recv_timeout(Duration::from_secs(5)).unwrap();
@@ -214,20 +219,6 @@ mod tests {
         let c = calls.recv_timeout(Duration::from_secs(5)).unwrap();
         assert_eq!((c.func.as_str(), c.args["text"].as_str()), ("ui.toast", Some("hi there")));
         let _ = c.reply.send(json!({ "ok": null }));
-        tx.send(Msg::Stop).unwrap();
-        h.join().unwrap().unwrap();
-        assert!(logs.lock().unwrap().iter().any(|l| l.contains("hello {\"a\":1}")));
-    }
-
-    #[test]
-    fn slot_presses_reach_the_script_and_it_answers() {
-        let (tx, calls, h, _logs) = start(r#"
-            glyph.onSlot("save", (e) => {
-                glyph.slot("save", "<b>" + e.action + "</b>");
-                glyph.queue.play_next(["a|b", "c|d"]);
-                glyph.ui.navigate("playlist", { id: "p1" });
-            });
-        "#);
         tx.send(Msg::Event(json!({ "type": "slot", "id": "other", "action": "x" }))).unwrap();
         tx.send(Msg::Event(json!({ "type": "slot", "id": "save", "action": "save", "value": "", "values": {} }))).unwrap();
         let c = calls.recv_timeout(Duration::from_secs(5)).unwrap();
@@ -241,6 +232,7 @@ mod tests {
         let _ = c.reply.send(json!({ "ok": null }));
         tx.send(Msg::Stop).unwrap();
         h.join().unwrap().unwrap();
+        assert!(logs.lock().unwrap().iter().any(|l| l.contains("hello {\"a\":1}")));
     }
 
     #[test]
@@ -259,18 +251,15 @@ mod tests {
     }
 
     #[test]
-    fn endless_loops_are_stopped() {
+    fn endless_loops_and_broken_scripts_are_stopped() {
+        let (_tx, _calls, h, _logs) = start("this is not javascript");
+        assert!(h.join().unwrap().unwrap_err().to_string().contains("failed to start"));
+
         let (tx, _calls, h, _logs) = start(r#"glyph.on("x", () => { for (;;) {} });"#);
         for _ in 0..MAX_STRIKES {
             tx.send(Msg::Event(json!({ "type": "x" }))).unwrap();
         }
         let e = h.join().unwrap().unwrap_err();
         assert!(e.to_string().contains("too long"), "{e}");
-    }
-
-    #[test]
-    fn a_broken_script_does_not_start() {
-        let (_tx, _calls, h, _logs) = start("this is not javascript");
-        assert!(h.join().unwrap().unwrap_err().to_string().contains("failed to start"));
     }
 }

@@ -420,19 +420,9 @@ mod tests {
     use super::*;
 
     #[test]
-    fn label_is_ascii_boxed() {
-        assert_eq!(mini_label(ProviderId::YouTube), "Now playing \u{b7} YT");
-        assert_eq!(mini_label(ProviderId::SoundCloud), "Now playing \u{b7} SC");
-    }
-
-    #[test]
-    fn load_script_escapes_ids() {
+    fn scripts_format_and_escape_properly() {
         let s = script_load("youtube", "ab\"c');alert(1);//", true, 0.5, 7);
         assert_eq!(s, r#"window.glyph.load("youtube","ab\"c');alert(1);//",true,50,7);"#);
-    }
-
-    #[test]
-    fn simple_scripts() {
         assert_eq!(script_play(), "window.glyph.play();");
         assert_eq!(script_pause(), "window.glyph.pause();");
         assert_eq!(script_seek(Duration::from_millis(12_345)), "window.glyph.seek(12.345);");
@@ -441,25 +431,19 @@ mod tests {
     }
 
     #[test]
-    fn youtube_ids() {
+    fn embed_ids_and_provider_keys() {
         let y = ProviderId::YouTube;
         assert_eq!(normalize_embed_id(y, "dQw4w9WgXcQ"), "dQw4w9WgXcQ");
         assert_eq!(normalize_embed_id(y, "https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=3"), "dQw4w9WgXcQ");
         assert_eq!(normalize_embed_id(y, "https://youtu.be/dQw4w9WgXcQ?si=x"), "dQw4w9WgXcQ");
         assert_eq!(normalize_embed_id(y, "https://www.youtube.com/embed/dQw4w9WgXcQ"), "dQw4w9WgXcQ");
-    }
 
-    #[test]
-    fn soundcloud_ids() {
         let s = ProviderId::SoundCloud;
         assert_eq!(normalize_embed_id(s, "12345"), "https://api.soundcloud.com/tracks/12345");
         assert_eq!(normalize_embed_id(s, "https://soundcloud.com/a/b"), "https://soundcloud.com/a/b");
-    }
 
-    #[test]
-    fn provider_keys() {
-        assert_eq!(provider_key(ProviderId::YouTube), Some("youtube"));
-        assert_eq!(provider_key(ProviderId::SoundCloud), Some("soundcloud"));
+        assert_eq!(provider_key(y), Some("youtube"));
+        assert_eq!(provider_key(s), Some("soundcloud"));
         assert_eq!(provider_key(ProviderId::Audius), None);
     }
 

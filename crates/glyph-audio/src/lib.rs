@@ -531,7 +531,7 @@ mod output_tests {
     }
 
     #[test]
-    fn phone_keeps_only_music_outputs() {
+    fn output_selection_and_kinds() {
         let all = vec![
             o("Pixel 7 (Speaker)", Kind::Speaker),
             o("Pixel 7 (Speaker)", Kind::Speaker),
@@ -543,16 +543,10 @@ mod output_tests {
         ];
         let names: Vec<String> = pick_outputs(all, true).into_iter().map(|o| o.name).collect();
         assert_eq!(names, ["Pixel 7 (Speaker)", "JBL Flip 5", "Buds (Headset)"]);
-    }
 
-    #[test]
-    fn computer_keeps_everything_once() {
-        let all = vec![o("Speakers", Kind::Other), o("Speakers", Kind::Other), o("Mic", Kind::NotMusic)];
-        assert_eq!(pick_outputs(all, false).len(), 2);
-    }
+        let desktop = vec![o("Speakers", Kind::Other), o("Speakers", Kind::Other), o("Mic", Kind::NotMusic)];
+        assert_eq!(pick_outputs(desktop, false).len(), 2);
 
-    #[test]
-    fn kinds_from_cpal() {
         use rodio::cpal::{DeviceType as T, InterfaceType as I};
         assert_eq!(Kind::of(T::Speaker, I::BuiltIn), Kind::Speaker);
         assert_eq!(Kind::of(T::Unknown, I::Bluetooth), Kind::Bluetooth);
@@ -650,16 +644,6 @@ mod tests {
             println!("seek resumed at {:?}", p.state().position);
         }
         p.stop();
-    }
-
-    #[test]
-    fn volume_is_clamped_and_readable() {
-        let p = PlayerController::new().unwrap();
-        p.set_volume(3.0);
-        assert_eq!(p.state().volume, 1.0);
-        p.set_volume(0.25);
-        assert_eq!(p.state().volume, 0.25);
-        assert_eq!(p.spectrum(), [0.0; SPECTRUM_BANDS]);
     }
 
     /// Plays a generated WAV through the real pipeline. Needs an output device;

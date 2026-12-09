@@ -22,19 +22,14 @@ describe("tauri cover loading", () => {
     calls.length = 0;
   });
 
-  it("reads the wait time the core asks for", () => {
+  it("parses busy wait times, computes backoff delays, and uses local covers first", async () => {
     expect(coverBusyMs("cover_busy:4200")).toBe(4200);
     expect(coverBusyMs("something else")).toBeUndefined();
-  });
-
-  it("waits longer each time, at least as long as the server asked", () => {
     expect(coverRetryDelay(1, 0, 0)).toBe(2_000);
     expect(coverRetryDelay(2, 0, 0)).toBe(4_000);
     expect(coverRetryDelay(9, 0, 0)).toBe(30_000);
     expect(coverRetryDelay(1, 12_000, 0)).toBe(12_000);
-  });
 
-  it("shows a cover that is already on the device without asking the network", async () => {
     answer = async (cmd) => (cmd === "cover_local" ? "/covers/a.jpg" : null);
     const api = new TauriBackend();
     expect(await api.cover(song("a"))).toBe("asset:///covers/a.jpg");

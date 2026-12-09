@@ -3489,16 +3489,11 @@ mod player_report_tests {
     }
 
     #[test]
-    fn position_alone_is_not_reported_every_tick() {
+    fn player_report_due_skips_ticks_and_sends_changes() {
+        assert!(player_report_due(None, &state(glyph_audio::Status::Playing, 0)));
         let sent = (state(glyph_audio::Status::Playing, 10_000), Instant::now());
         // 100 ms later the song is 100 ms further: the UI knows that already.
         assert!(!player_report_due(Some(&sent), &state(glyph_audio::Status::Playing, 10_100)));
-    }
-
-    #[test]
-    fn first_report_status_change_and_seek_are_sent() {
-        assert!(player_report_due(None, &state(glyph_audio::Status::Playing, 0)));
-        let sent = (state(glyph_audio::Status::Playing, 10_000), Instant::now());
         assert!(player_report_due(Some(&sent), &state(glyph_audio::Status::Paused, 10_000)));
         // Jumped 30 s ahead (a seek).
         assert!(player_report_due(Some(&sent), &state(glyph_audio::Status::Playing, 40_000)));

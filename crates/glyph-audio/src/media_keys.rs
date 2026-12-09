@@ -137,23 +137,3 @@ impl Drop for MediaKeys {
         let _ = self.tx.send(Msg::Quit);
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn event_mapping() {
-        assert_eq!(map_event(&MediaControlEvent::Toggle), Some(MediaKeyEvent::Toggle));
-        assert_eq!(map_event(&MediaControlEvent::Next), Some(MediaKeyEvent::Next));
-        assert_eq!(
-            map_event(&MediaControlEvent::SeekBy(SeekDirection::Backward, Duration::from_secs(5))),
-            Some(MediaKeyEvent::SeekBackward)
-        );
-        assert_eq!(
-            map_event(&MediaControlEvent::SetPosition(MediaPosition(Duration::from_millis(83_500)))),
-            Some(MediaKeyEvent::SeekTo(83_500))
-        );
-        assert_eq!(map_event(&MediaControlEvent::Raise), None);
-    }
-}

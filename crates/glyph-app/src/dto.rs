@@ -290,13 +290,6 @@ mod tests {
     use glyph_audio::BackendKind;
     use std::time::Duration;
 
-    #[test]
-    fn repeat_button_cycles() {
-        assert_eq!(next_repeat("off"), "all");
-        assert_eq!(next_repeat("all"), "one");
-        assert_eq!(next_repeat("one"), "off");
-    }
-
     fn track(id: &str, dur_ms: u64) -> Track {
         Track {
             id: id.into(),

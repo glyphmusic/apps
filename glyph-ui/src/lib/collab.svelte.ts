@@ -46,6 +46,11 @@ export async function loadShownPlaylist(handle: string, id: string, title: strin
 
 const asked = new Set<string>();
 const fetching = new Set<string>();
+const inFlight = new Map<string, Promise<CollabPlaylist | null>>();
+const lastFetchedAt = new Map<string, number>();
+
+/** Minimum gap between automatic background/focus refreshes of the same playlist. */
+const MIN_AUTO_REFRESH_MS = 10_000;
 
 /** The sync id of a song inside a playlist (`source:id`). */
 export function songId(t: Track): string {
@@ -94,15 +99,45 @@ export function avatarByHandle(handle: string | null | undefined): string | null
 export async function loadInfo(id: string, force = false): Promise<CollabPlaylist | null> {
   if (!app.account) return null;
   if (!force && asked.has(id)) return collab.info[id] ?? null;
+  const pending = inFlight.get(id);
+  if (pending) return pending;
   asked.add(id);
-  try {
-    const info = await backend().call<CollabPlaylist | null>("collab_get", { id });
-    collab.info[id] = info ?? null;
-    return info ?? null;
-  } catch {
-    collab.info[id] = collab.info[id] ?? null;
-    return null;
-  }
+  const req = backend().call<CollabPlaylist | null>("collab_get", { id })
+    .then((info) => {
+      collab.info[id] = info ?? null;
+      lastFetchedAt.set(id, Date.now());
+      return info ?? null;
+    })
+    .catch(() => {
+      collab.info[id] = collab.info[id] ?? null;
+      return null;
+    })
+    .finally(() => {
+      inFlight.delete(id);
+    });
+  inFlight.set(id, req);
+  return req;
+}
+
+/** Keeps a collaborative playlist's members, pending invites and songs fresh
+ *  while it is open, without aggressively re-syncing the whole playlist. */
+export function watchCollab(id: string, intervalMs = 30_000): () => void {
+  const refresh = (respectCooldown: boolean) => {
+    if (!app.account) return;
+    if (typeof document !== "undefined" && document.visibilityState !== "visible") return;
+    if (respectCooldown && Date.now() - (lastFetchedAt.get(id) ?? 0) < MIN_AUTO_REFRESH_MS) return;
+    void loadInfo(id, true);
+  };
+  refresh(true);
+  const timer = setInterval(() => refresh(true), intervalMs);
+  const onVis = () => {
+    if (document.visibilityState === "visible") refresh(true);
+  };
+  if (typeof document !== "undefined") document.addEventListener("visibilitychange", onVis);
+  return () => {
+    clearInterval(timer);
+    if (typeof document !== "undefined") document.removeEventListener("visibilitychange", onVis);
+  };
 }
 
 /** Ask the server again: joined playlists, invites to me. */

@@ -443,7 +443,7 @@ mod tests {
     }
 
     #[test]
-    fn items_round_trip_and_hide_their_key() {
+    fn items_tombstones_and_padding_roundtrip() {
         let k = DataKey::generate();
         let plain = item("liked", "audius:Abc12", json!({ "title": "Song", "artist": "Band" }));
         let sealed = k.seal_item(&plain);
@@ -453,8 +453,19 @@ mod tests {
         assert!(!text.contains("Song") && !text.contains("Abc12"));
         assert_eq!(k.open_item(&sealed, |_| None).unwrap(), Some(plain));
         let pl = k.seal_item(&item("playlist", "p1", json!({ "name": "Mix", "tracks": [] })));
-        assert_eq!(pl.kind, kind::E2E_PLAYLIST);
-        assert_eq!(pl.rev, 3);
+        assert_eq!((pl.kind.as_str(), pl.rev), (kind::E2E_PLAYLIST, 3));
+
+        let gone = SyncItem { kind: "liked".into(), key: "a".into(), value: None, updated_at: 9, deleted: true, rev: 0 };
+        let sealed_gone = k.seal_item(&gone);
+        assert!(sealed_gone.deleted && sealed_gone.value.is_none());
+        let blinded = sealed_gone.key.clone();
+        let opened = k.open_item(&sealed_gone, |h| (h == blinded).then(|| ("liked".to_string(), "a".to_string()))).unwrap();
+        assert_eq!(opened, Some(gone));
+        assert_eq!(k.open_item(&sealed_gone, |_| None).unwrap(), None);
+
+        let a = k.seal_item(&item("search", "query:a", json!("a")));
+        let b = k.seal_item(&item("search", "query:abcdefgh", json!("abcdefghijk")));
+        assert_eq!(a.value.unwrap()["ct"].as_str().unwrap().len(), b.value.unwrap()["ct"].as_str().unwrap().len());
     }
 
     #[test]
@@ -476,32 +487,10 @@ mod tests {
     }
 
     #[test]
-    fn tombstones_need_the_plain_key() {
-        let k = DataKey::generate();
-        let gone = SyncItem { kind: "liked".into(), key: "a".into(), value: None, updated_at: 9, deleted: true, rev: 0 };
-        let sealed = k.seal_item(&gone);
-        assert!(sealed.deleted && sealed.value.is_none());
-        let blinded = sealed.key.clone();
-        let opened = k.open_item(&sealed, |h| (h == blinded).then(|| ("liked".to_string(), "a".to_string()))).unwrap();
-        assert_eq!(opened, Some(gone));
-        assert_eq!(k.open_item(&sealed, |_| None).unwrap(), None);
-    }
-
-    #[test]
-    fn padding_hides_small_differences() {
-        let k = DataKey::generate();
-        let a = k.seal_item(&item("search", "query:a", json!("a")));
-        let b = k.seal_item(&item("search", "query:abcdefgh", json!("abcdefghijk")));
-        assert_eq!(a.value.unwrap()["ct"].as_str().unwrap().len(), b.value.unwrap()["ct"].as_str().unwrap().len());
-    }
-
-    #[test]
     fn password_key_is_not_the_sign_in_key_for_any_salt() {
         let id = "acc1";
         let pw = "correct horse battery";
         let vault = password_key(pw, id).unwrap();
-        // The attack: a server hands out the vault salt (or the old settings
-        // salt) as sign-in salt and receives Argon2id(password, that salt).
         for prefix in [vault_kdf::SALT_PREFIX, "glyph-settings-v1:"] {
             let salt = Sha256::digest(format!("{prefix}{id}").as_bytes());
             assert!(suspicious_sign_in_salt(&salt[..16], id));
@@ -517,49 +506,40 @@ mod tests {
     }
 
     #[test]
-    fn device_envelopes_open_only_for_their_device() {
+    fn device_envelopes_and_rotation_proofs() {
         let k = DataKey::generate();
         let (d1, d2) = (DeviceKey::generate(), DeviceKey::generate());
         let env = seal_to_device("dev1", &d1.public_b64(), &k, "dev0", None).unwrap();
-        assert_eq!(open_from_device("dev1", &d1, &env), Some(k.clone()));
+        assert_eq!(open_from_device("dev1", &d1, &env), Some(k));
         assert_eq!(open_from_device("dev1", &d2, &env), None);
         assert_eq!(open_from_device("dev2", &d1, &env), None);
         assert_eq!(DeviceKey::from_b64(&d1.to_b64()).unwrap().public(), d1.public());
-    }
 
-    #[test]
-    fn rotations_prove_the_previous_key() {
         let (old, new) = (DataKey::generate(), DataKey::generate());
-        let d = DeviceKey::generate();
-        let env = seal_to_device("dev1", &d.public_b64(), &new, "dev0", Some(&old)).unwrap();
-        assert!(rotation_proven(&env, "dev1", &old));
-        assert!(!rotation_proven(&env, "dev1", &DataKey::generate()));
-        let plain = seal_to_device("dev1", &d.public_b64(), &new, "dev0", None).unwrap();
+        let rot = seal_to_device("dev1", &d1.public_b64(), &new, "dev0", Some(&old)).unwrap();
+        assert!(rotation_proven(&rot, "dev1", &old));
+        assert!(!rotation_proven(&rot, "dev1", &DataKey::generate()));
+        let plain = seal_to_device("dev1", &d1.public_b64(), &new, "dev0", None).unwrap();
         assert!(!rotation_proven(&plain, "dev1", &old));
     }
 
     #[test]
-    fn pairing_hands_over_the_key_only_with_the_secret() {
-        let k = DataKey::generate();
-        let start = PairStart::new();
-        let answer = pair_answer(&start.secret, &start.msg, &k).unwrap();
-        assert_eq!(start.finish(&answer).unwrap(), Some(k.clone()));
-        // Someone in the middle without the secret part.
-        let start = PairStart::with_secret("ABCD");
-        let wrong = pair_answer("ABCE", &start.msg, &k).unwrap();
-        assert_eq!(start.finish(&wrong), Err(OpenError::Tampered));
-        // An entry for another pairing is not ours.
-        let start = PairStart::new();
-        let other = PairStart::new();
-        let answer = pair_answer(&other.secret, &other.msg, &k).unwrap();
-        assert_eq!(start.finish(&answer).unwrap(), None);
-    }
-
-    #[test]
-    fn pairing_codes_split_into_server_and_secret_part() {
+    fn pairing_codes_and_key_handover() {
         assert_eq!(split_pair_code("k7px-2qmd"), Some(("K7PX-2QMD".into(), None)));
         assert_eq!(split_pair_code("K7PX-2QMD-H4XA"), Some(("K7PX-2QMD".into(), Some("H4XA".into()))));
         assert_eq!(split_pair_code("K7PX-2QM"), None);
         assert_eq!(split_pair_code("K7PX-2QMD-H4X0"), None);
+
+        let k = DataKey::generate();
+        let start = PairStart::new();
+        let answer = pair_answer(&start.secret, &start.msg, &k).unwrap();
+        assert_eq!(start.finish(&answer).unwrap(), Some(k.clone()));
+        let start = PairStart::with_secret("ABCD");
+        let wrong = pair_answer("ABCE", &start.msg, &k).unwrap();
+        assert_eq!(start.finish(&wrong), Err(OpenError::Tampered));
+        let start = PairStart::new();
+        let other = PairStart::new();
+        let answer = pair_answer(&other.secret, &other.msg, &k).unwrap();
+        assert_eq!(start.finish(&answer).unwrap(), None);
     }
 }

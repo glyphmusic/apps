@@ -124,14 +124,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn isrc_check() {
+    fn isrc_check_and_scoring() {
         assert!(valid_isrc("USUG12000658"));
         assert!(!valid_isrc("USUG1200065"));
         assert!(!valid_isrc("12UG12000658"));
-    }
 
-    #[test]
-    fn scores_close_match_high() {
         let h = Hit { isrc: "USUG12000658".into(), title: "Save Your Tears".into(), artist: "The Weeknd".into(), duration: Some(215.7) };
         assert!(score(&h, "Save Your Tears", "The Weeknd", Some(215_000)) > 0.9);
     }

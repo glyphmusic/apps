@@ -39,7 +39,7 @@
   import { installRoutes } from "./lib/routes.svelte";
   import { installAccountEvents } from "./lib/account-events.svelte";
   import { installPwa } from "./lib/pwa.svelte";
-  import { backend } from "./lib/api/backend";
+  import { backend, connect, isTauri, isWeb } from "./lib/api/backend";
   import ErrorCard from "./lib/components/ErrorCard.svelte";
   import Icon from "./lib/components/Icon.svelte";
   import { setLang, t } from "./lib/i18n.svelte";
@@ -47,7 +47,6 @@
   import AddShared from "./lib/overlays/AddShared.svelte";
   import NameDialog from "./lib/overlays/NameDialog.svelte";
   import { closeShareSheet, shareSheetFailed, showShareSheet, startShareSheet } from "./lib/share-sheet.svelte";
-  import { isTauri, isWeb } from "./lib/api/backend";
   import { mcpq, type McpApproval } from "./lib/settings/plugin-events.svelte";
   import {
     setupWebMiniMain,
@@ -165,7 +164,7 @@
     const reveal = async () => {
       await Promise.race([fontReady, new Promise((r) => setTimeout(r, 150))]);
       await tick();
-      if (isTauri()) void backend().call("ui_ready");
+      if (isTauri()) void connect().then((api) => api.call("ui_ready")).catch(() => {});
     };
     let dead = false;
     let offRoutes: (() => void) | undefined;
@@ -211,7 +210,9 @@
       restartDone();
     });
     // Started by a restart: show the window at once with "Glyph is restarting".
-    if (restarting.on && isTauri()) void tick().then(() => backend().call("ui_ready"));
+    if (restarting.on && isTauri()) {
+      void Promise.all([tick(), connect()]).then(([, api]) => api.call("ui_ready")).catch(() => {});
+    }
     startRevealClock();
     const mq = matchMedia("(max-width: 760px), (pointer: coarse) and (max-width: 1024px)");
     const sync = () => (narrow = mq.matches);

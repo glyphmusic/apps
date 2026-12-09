@@ -598,7 +598,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn uncompressed_alac_frame() {
+    fn alac_and_rtp_packets() {
         let pcm = [0x1234i16, -2].repeat(FRAMES);
         let f = alac_frame(&pcm);
         // 23 header bits + 352 * 32 sample bits.
@@ -608,10 +608,7 @@ mod tests {
         assert_eq!(f[1], 0);
         assert_eq!(f[2], 0b0000_0010 | (0x1234u16 >> 15) as u8);
         assert_eq!(f[3], ((0x1234u16 >> 7) & 0xff) as u8);
-    }
 
-    #[test]
-    fn rtp_and_sync_packets() {
         let p = rtp_audio(7, 1000, 42, true, &[1, 2, 3]);
         assert_eq!(&p[..4], &[0x80, 0xe0, 0, 7]);
         assert_eq!(u32::from_be_bytes(p[4..8].try_into().unwrap()), 1000);
@@ -623,26 +620,20 @@ mod tests {
     }
 
     #[test]
-    fn answers_timing_requests() {
+    fn timing_clock_and_dmap_metadata() {
         let mut req = vec![0x80, 0xd2, 0, 7];
         req.resize(32, 0);
         req[24..32].copy_from_slice(&[9; 8]);
         let r = timing_reply(&req).unwrap();
         assert_eq!((&r[..2], &r[8..16]), (&[0x80u8, 0xd3][..], &[9u8; 8][..]));
         assert!(timing_reply(&[0x80, 0xd4, 0, 7]).is_none());
-    }
 
-    #[test]
-    fn position_follows_the_clock() {
         let now = Instant::now();
         let st = Stream { run: Run::Pause, seek_to: None, seq: 0, next_ts: 0, anchor_ts: 0, anchor_at: now, base_secs: 10.0, base_ts: 0, paused_clock: Some(DEFAULT_LATENCY + RATE * 3) };
         assert!((st.position(DEFAULT_LATENCY) - 13.0).abs() < 1e-9);
         let early = Stream { paused_clock: Some(RATE), ..st };
         assert_eq!(early.position(DEFAULT_LATENCY), 10.0);
-    }
 
-    #[test]
-    fn metadata_item() {
         let m = Media { url: String::new(), mime: String::new(), title: "Song".into(), artist: "Me".into(), album: None, art: None, duration: None, start_at: 0.0 };
         let d = dmap_meta(&m);
         assert_eq!(&d[..4], b"mlit");

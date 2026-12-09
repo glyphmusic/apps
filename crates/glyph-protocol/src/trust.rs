@@ -202,17 +202,14 @@ mod tests {
     }
 
     #[test]
-    fn video_ids_parse_only_when_valid() {
+    fn ids_validate_provider_shapes() {
         assert!(VideoId::parse("7wtfhZwyrcc").is_some());
         assert!(VideoId::parse("--exec=abcd").is_none());
         assert!(VideoId::parse("7wtfhZwyrc/").is_none());
         assert!(serde_json::from_str::<VideoId>(r#""7wtfhZwyrcc""#).is_ok());
         assert!(serde_json::from_str::<VideoId>(r#""../../etc""#).is_err());
         assert_eq!(serde_json::to_string(&VideoId::parse("7wtfhZwyrcc").unwrap()).unwrap(), r#""7wtfhZwyrcc""#);
-    }
 
-    #[test]
-    fn track_ids_follow_the_provider_shape() {
         assert!(plausible_track_id(ProviderId::Audius, "95wro"));
         assert!(plausible_track_id(ProviderId::Archive, "gd1977-05-08.sbd"));
         assert!(plausible_track_id(ProviderId::SoundCloud, "123456"));
@@ -234,12 +231,19 @@ mod tests {
         assert!(!trusted_link("javascript:alert(1)"));
         assert!(!trusted_link("https://soundcloud.com/a b"));
         assert!(!trusted_link("https://soundcloud.com\\@evil.example/"));
+        assert!(cover_cache_allowed("https://e-cdns-images.dzcdn.net/images/cover/x/500x500.jpg"));
         assert!(cover_cache_allowed("https://i.ytimg.com/vi/abc/hqdefault.jpg"));
+        assert!(cover_cache_allowed("https://lastfm.freetls.fastly.net/i/u/300x300/x.png"));
+        assert!(!cover_cache_allowed("https://evil.fastly.net/x.png"));
+        assert!(!cover_cache_allowed("http://i.ytimg.com/x.jpg"));
+        assert!(!cover_cache_allowed("https://ytimg.com.evil.example/x.jpg"));
+        assert!(!cover_cache_allowed("https://user@i.ytimg.com/x.jpg"));
+        assert!(!cover_cache_allowed("https://i.ytimg.com:444/x.jpg"));
         assert!(!cover_cache_allowed("https://evil.example/pixel.png"));
     }
 
     #[test]
-    fn sanitize_keeps_good_data_and_drops_the_rest() {
+    fn sanitize_and_claimed_ids_drop_untrusted_data() {
         let mut t = track();
         t.sanitize();
         assert_eq!(t.isrc.as_deref(), Some("GBDUW1300001"));
@@ -260,29 +264,23 @@ mod tests {
         assert!(t.title.starts_with("AB") && t.title.chars().count() == MAX_TEXT_CHARS);
         assert_eq!(t.external_ids.len(), 2, "{:?}", t.external_ids);
         assert!(t.external_ids.contains_key(&ProviderId::YouTube) && t.external_ids.contains_key(&ProviderId::LastFm));
-    }
 
-    #[test]
-    fn jam_requests_are_sanitized() {
-        let mut t = track();
-        t.permalink = Some("https://evil.example/login".into());
+        let mut jam_track = track();
+        jam_track.permalink = Some("https://evil.example/login".into());
         let mut ops = crate::jam::OpsResponse {
-            ops: vec![crate::jam::OpFrom { from: "friend".into(), op: crate::jam::Op::Add { track: t }, avatar: None }],
+            ops: vec![crate::jam::OpFrom { from: "friend".into(), op: crate::jam::Op::Add { track: jam_track }, avatar: None }],
         };
         ops.sanitize();
-        let crate::jam::Op::Add { track } = &ops.ops[0].op else { panic!() };
-        assert_eq!(track.permalink, None);
-    }
+        let crate::jam::Op::Add { track: sanitized } = &ops.ops[0].op else { panic!() };
+        assert_eq!(sanitized.permalink, None);
 
-    #[test]
-    fn claimed_ids() {
-        let mut t = track();
-        t.external_ids.insert(ProviderId::Audius, "au1".into());
-        assert_eq!(t.claimed_id(ProviderId::Deezer), Some("123"));
-        assert_eq!(t.claimed_id(ProviderId::Audius), Some("au1"));
-        assert_eq!(t.claimed_id(ProviderId::YouTube), None);
-        assert!(t.names_id(ProviderId::Audius, "au1") && !t.names_id(ProviderId::Audius, "au2"));
-        t.id = "x/y".into();
-        assert_eq!(t.claimed_id(ProviderId::Deezer), None);
+        let mut claimed = track();
+        claimed.external_ids.insert(ProviderId::Audius, "au1".into());
+        assert_eq!(claimed.claimed_id(ProviderId::Deezer), Some("123"));
+        assert_eq!(claimed.claimed_id(ProviderId::Audius), Some("au1"));
+        assert_eq!(claimed.claimed_id(ProviderId::YouTube), None);
+        assert!(claimed.names_id(ProviderId::Audius, "au1") && !claimed.names_id(ProviderId::Audius, "au2"));
+        claimed.id = "x/y".into();
+        assert_eq!(claimed.claimed_id(ProviderId::Deezer), None);
     }
 }

@@ -519,7 +519,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn protobuf_round_trip() {
+    fn protobuf_frames_round_trip() {
         let m = Message::new("receiver-0", NS_RECEIVER, &json!({"type": "GET_STATUS", "requestId": 1}));
         let b = m.encode();
         assert_eq!(&b[..2], &[0x08, 0x00]);
@@ -528,10 +528,7 @@ mod tests {
         // Long payloads need multi-byte lengths.
         let big = Message::new("x", NS_MEDIA, &json!({"t": "a".repeat(300)}));
         assert_eq!(Message::decode(&big.encode()).unwrap().payload, big.payload);
-    }
 
-    #[test]
-    fn frames() {
         let a = Message::new("r", NS_HEARTBEAT, &json!({"type": "PING"})).encode();
         let mut buf = (a.len() as u32).to_be_bytes().to_vec();
         buf.extend_from_slice(&a);

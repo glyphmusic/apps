@@ -10,45 +10,34 @@ const track = (artist: string, title = "Song"): Track => ({
 });
 
 describe("parseSectionSubtitle", () => {
-  it("separates lead genre text from artist names", () => {
-    const tracks = [
+  it("separates lead genre text, preserves comma-containing artist names, and strips duplicate title prefix", () => {
+    expect(parseSectionSubtitle("Rock · Wallows, The Neighbourhood, MIKA", "Daily Mix 1", [
       track("Wallows"),
       track("The Neighbourhood"),
       track("MIKA"),
-    ];
-    expect(parseSectionSubtitle("Rock · Wallows, The Neighbourhood, MIKA", "Daily Mix 1", tracks)).toEqual([
+    ])).toEqual([
       { kind: "text", value: "Rock" },
       { kind: "artists", names: ["Wallows", "The Neighbourhood", "MIKA"] },
     ]);
-  });
 
-  it("keeps artist names containing commas intact", () => {
-    const tracks = [
+    expect(parseSectionSubtitle("Hip-Hop · Tyler, The Creator, Wallows, MIKA", "Daily Mix 2", [
       track("Tyler, The Creator"),
       track("Wallows"),
       track("MIKA"),
-    ];
-    expect(parseSectionSubtitle("Hip-Hop · Tyler, The Creator, Wallows, MIKA", "Daily Mix 2", tracks)).toEqual([
+    ])).toEqual([
       { kind: "text", value: "Hip-Hop" },
       { kind: "artists", names: ["Tyler, The Creator", "Wallows", "MIKA"] },
     ]);
-  });
 
-  it("strips a leading part already contained in the section title", () => {
-    const tracks = [track("Wallows"), track("MIKA")];
-    expect(parseSectionSubtitle("Chill · Wallows, MIKA", "Chill Mix", tracks)).toEqual([
+    expect(parseSectionSubtitle("Chill · Wallows, MIKA", "Chill Mix", [track("Wallows"), track("MIKA")])).toEqual([
       { kind: "artists", names: ["Wallows", "MIKA"] },
     ]);
   });
 
-  it("returns plain text when subtitle does not match any track artists", () => {
-    const tracks = [track("Wallows")];
-    expect(parseSectionSubtitle("Fresh picks for tonight", "Discovery Mix", tracks)).toEqual([
+  it("returns plain text when unmatched and empty array for empty subtitle", () => {
+    expect(parseSectionSubtitle("Fresh picks for tonight", "Discovery Mix", [track("Wallows")])).toEqual([
       { kind: "text", value: "Fresh picks for tonight" },
     ]);
-  });
-
-  it("handles empty subtitle", () => {
     expect(parseSectionSubtitle("", "Daily Mix 1", [track("Wallows")])).toEqual([]);
   });
 });

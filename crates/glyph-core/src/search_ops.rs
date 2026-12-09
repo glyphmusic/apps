@@ -233,7 +233,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn parses_operators() {
+    fn parses_search_operators() {
         let o = SearchOps::parse("YT: believer artist:imagine dragons -live dur:<4");
         assert_eq!(o.providers, vec![ProviderId::YouTube]);
         assert_eq!(o.text, "believer");
@@ -241,17 +241,11 @@ mod tests {
         assert_eq!(o.exclude, vec!["live".to_string()]);
         assert_eq!(o.max_ms, Some(240_000));
         assert_eq!(o.query(), "believer imagine dragons");
-    }
 
-    #[test]
-    fn unknown_keys_stay_text() {
         let o = SearchOps::parse("Re:Zero \"blue in green\"");
         assert_eq!(o.text, "Re:Zero \"blue in green\"");
         assert!(!o.is_filtered());
-    }
 
-    #[test]
-    fn provider_glued_to_text() {
         let o = SearchOps::parse("sc:drake au:");
         assert_eq!(o.providers, vec![ProviderId::SoundCloud, ProviderId::Audius]);
         assert_eq!(o.text, "drake");

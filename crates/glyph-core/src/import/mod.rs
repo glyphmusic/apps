@@ -435,7 +435,7 @@ mod tests {
     use glyph_protocol::ProviderId;
 
     #[test]
-    fn recognises_links() {
+    fn recognises_supported_links() {
         use RemoteSource::*;
         assert_eq!(
             parse_url("https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M?si=abc"),
@@ -446,32 +446,21 @@ mod tests {
             Some(SpotifyPlaylist("37i9dQZF1DXcBWIGoYBM5M".into()))
         );
         assert_eq!(parse_url("spotify:playlist:abc123"), Some(SpotifyPlaylist("abc123".into())));
-        assert_eq!(parse_url("https://www.deezer.com/en/playlist/1313621735"), Some(DeezerPlaylist("1313621735".into())));
-        assert_eq!(parse_url("https://www.deezer.com/fr/profile/5"), Some(DeezerUser("5".into())));
-        assert_eq!(
-            parse_url("https://music.youtube.com/playlist?list=PLabc-_123"),
-            Some(YouTubePlaylist("PLabc-_123".into()))
-        );
-        assert_eq!(parse_url("https://www.youtube.com/watch?v=x"), None);
-        assert_eq!(parse_url("https://www.last.fm/user/rj/loved"), Some(LastFmLoved("rj".into())));
-        assert_eq!(parse_url("https://example.com/playlist/1"), None);
-        assert_eq!(parse_url("daft punk"), None);
-    }
-
-    #[test]
-    fn recognises_more_links() {
-        use RemoteSource::*;
         assert_eq!(parse_url("https://open.spotify.com/album/4m2880jivSbbyEGAKfITCa?si=1"), Some(SpotifyAlbum("4m2880jivSbbyEGAKfITCa".into())));
         assert_eq!(parse_url("https://open.spotify.com/intl-de/artist/4tZwfgrHOc3mvqYlEYSvVi"), Some(SpotifyArtist("4tZwfgrHOc3mvqYlEYSvVi".into())));
         assert_eq!(parse_url("https://open.spotify.com/track/2Foc5Q5nqNiosCNqttzHof"), Some(SpotifyTrack("2Foc5Q5nqNiosCNqttzHof".into())));
         assert_eq!(parse_url("spotify:album:abc"), Some(SpotifyAlbum("abc".into())));
+
+        assert_eq!(parse_url("https://www.deezer.com/en/playlist/1313621735"), Some(DeezerPlaylist("1313621735".into())));
+        assert_eq!(parse_url("https://www.deezer.com/fr/profile/5"), Some(DeezerUser("5".into())));
         assert_eq!(parse_url("https://www.deezer.com/de/album/6575789"), Some(DeezerAlbum("6575789".into())));
         assert_eq!(parse_url("https://www.deezer.com/artist/27"), Some(DeezerArtist("27".into())));
         assert_eq!(parse_url("https://www.deezer.com/track/3135556"), Some(DeezerTrack("3135556".into())));
-        assert_eq!(
-            parse_url("https://soundcloud.com/odesza/sets/a-moment-apart?si=x"),
-            Some(SoundCloud("https://soundcloud.com/odesza/sets/a-moment-apart".into()))
-        );
+        assert_eq!(parse_url("https://music.youtube.com/playlist?list=PLabc-_123"), Some(YouTubePlaylist("PLabc-_123".into())));
+        assert_eq!(parse_url("https://www.youtube.com/watch?v=x"), None);
+        assert_eq!(parse_url("https://www.last.fm/user/rj/loved"), Some(LastFmLoved("rj".into())));
+
+        assert_eq!(parse_url("https://soundcloud.com/odesza/sets/a-moment-apart?si=x"), Some(SoundCloud("https://soundcloud.com/odesza/sets/a-moment-apart".into())));
         assert_eq!(parse_url("https://m.soundcloud.com/odesza/likes"), Some(SoundCloud("https://soundcloud.com/odesza/likes".into())));
         assert_eq!(parse_url("https://soundcloud.com/discover"), None);
         assert_eq!(parse_url("https://on.soundcloud.com/AbC12"), Some(ShortLink("https://on.soundcloud.com/AbC12".into())));
@@ -480,12 +469,11 @@ mod tests {
         assert!(matches!(parse_url("https://music.apple.com/us/playlist/todays-hits/pl.f4d106fed2bd41149aaacabb233eb5eb"), Some(AppleMusic(_))));
         assert!(matches!(parse_url("https://music.apple.com/us/album/random-access-memories/617154241"), Some(AppleMusic(_))));
         assert_eq!(parse_url("https://music.apple.com/us/artist/daft-punk/5468295"), None);
-        assert_eq!(
-            parse_url("https://c418.bandcamp.com/album/minecraft-volume-alpha?from=x"),
-            Some(Bandcamp("https://c418.bandcamp.com/album/minecraft-volume-alpha".into()))
-        );
+        assert_eq!(parse_url("https://c418.bandcamp.com/album/minecraft-volume-alpha?from=x"), Some(Bandcamp("https://c418.bandcamp.com/album/minecraft-volume-alpha".into())));
         assert_eq!(parse_url("https://c418.bandcamp.com/"), None);
         assert_eq!(parse_url("ftp://open.spotify.com/playlist/abc"), None);
+        assert_eq!(parse_url("https://example.com/playlist/1"), None);
+        assert_eq!(parse_url("daft punk"), None);
         assert!(SpotifyPlaylist("x".into()).server_capable());
         assert!(!SoundCloud("x".into()).server_capable());
     }
@@ -503,17 +491,14 @@ mod tests {
     }
 
     #[test]
-    fn buckets() {
+    fn buckets_and_progress_format() {
         assert_eq!(bucket_of(&resolved(0.95, false)), Bucket::Sure);
         assert_eq!(bucket_of(&resolved(0.85, false)), Bucket::Sure);
         assert_eq!(bucket_of(&resolved(0.6, false)), Bucket::Unsure);
         assert_eq!(bucket_of(&resolved(0.3, false)), Bucket::NotFound);
         assert_eq!(bucket_of(&resolved(1.0, true)), Bucket::NotFound);
         assert_eq!(bucket_of(&None), Bucket::NotFound);
-    }
 
-    #[test]
-    fn progress_format() {
         let p = ImportProgress { label: "IMPORT spotify/playlist".into(), done: 98, total: 142 };
         assert_eq!(format_progress(&p, 8), "IMPORT spotify/playlist █████░░░ 98/142");
         let r = ImportResult {
@@ -528,33 +513,28 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn large_import_preserves_order_without_server_matching() {
-        let list = ParsedList { name: "Large".into(), label: "test".into(),
+    async fn deferred_imports_preserve_order_without_matching() {
+        let large = ParsedList { name: "Large".into(), label: "test".into(),
             tracks: (0..5000).map(|i| test_track(ProviderId::Spotify, &i.to_string(), &format!("Song {i}"), "Artist", None)).collect() };
         let (tx, _) = flume_like::channel();
-        let result = match_all(list, None, tx, |_| async {
+        let result = match_all(large, None, tx, |_| async {
             panic!("large imports must not resolve every song on the server");
         }).await;
-        assert_eq!(result.ordered.len(), 5000);
-        assert_eq!(result.ordered[4999].id, "4999");
+        assert_eq!((result.ordered.len(), result.ordered[4999].id.as_str()), (5000, "4999"));
         assert!(result.not_found.is_empty());
-    }
 
-    #[tokio::test]
-    async fn force_defer_skips_matching_for_small_lists_in_big_transfers() {
-        let list = ParsedList { name: "Small Slice".into(), label: "spotify/playlist".into(),
+        let small = ParsedList { name: "Small Slice".into(), label: "spotify/playlist".into(),
             tracks: (0..60).map(|i| test_track(ProviderId::Spotify, &i.to_string(), &format!("Song {i}"), "Artist", None)).collect() };
-        let (tx, _) = flume_like::channel();
-        let result = match_all_with_options(list, None, tx, None, true, |_| async {
+        let (tx2, _) = flume_like::channel();
+        let result2 = match_all_with_options(small, None, tx2, None, true, |_| async {
             panic!("force_defer must skip eager matching even for lists <= 100 songs");
         }).await;
-        assert_eq!(result.ordered.len(), 60);
-        assert_eq!(result.ordered[59].id, "59");
-        assert!(result.sure.is_empty() && result.unsure.is_empty() && result.not_found.is_empty());
+        assert_eq!((result2.ordered.len(), result2.ordered[59].id.as_str()), (60, "59"));
+        assert!(result2.sure.is_empty() && result2.unsure.is_empty() && result2.not_found.is_empty());
     }
 
     #[tokio::test]
-    async fn match_all_buckets_in_order_and_reports_progress() {
+    async fn match_all_buckets_preserves_order_and_cancels() {
         let list = ParsedList {
             name: "L".into(),
             label: "file/csv".into(),
@@ -568,55 +548,45 @@ mod tests {
                 "3" => resolved(1.0, true),
                 _ => None,
             }
-        })
-        .await;
+        }).await;
         assert_eq!((res.sure.len(), res.unsure.len(), res.not_found.len()), (2, 1, 3));
         let order: Vec<&str> = res.ordered.iter().map(|t| t.title.as_str()).collect();
         assert_eq!(order, ["t0", "t1", "t2", "t3", "t4", "t5"]);
-        assert_eq!(res.sure[0].original.id, "0");
-        assert_eq!(res.origin.as_deref(), Some("o"));
+        assert_eq!((res.sure[0].original.id.as_str(), res.origin.as_deref()), ("0", Some("o")));
         let mut last = None;
         let mut n = 0;
         while let Ok(p) = rx.try_recv() {
             n += 1;
             last = Some(p);
         }
-        assert_eq!(n, 7);
-        assert_eq!(last.unwrap().done, 6);
-    }
+        assert_eq!((n, last.unwrap().done), (7, 6));
 
-    #[tokio::test]
-    async fn match_all_preserves_order_out_of_order_and_cancels_early() {
-        let list = ParsedList {
+        let list2 = ParsedList {
             name: "Ord".into(),
             label: "file/csv".into(),
             tracks: (0..12).map(|i| test_track(ProviderId::Spotify, &i.to_string(), &format!("t{i}"), "a", None)).collect(),
         };
-        let (tx, _) = flume_like::channel();
-        let res = match_all(list.clone(), None, tx, |t: Track| async move {
+        let (tx2, _) = flume_like::channel();
+        let res2 = match_all(list2.clone(), None, tx2, |t: Track| async move {
             let idx: u64 = t.id.parse().unwrap();
-            // Earlier indices sleep longer so futures finish out of order.
             tokio::time::sleep(std::time::Duration::from_millis((12 - idx) * 2)).await;
             resolved(0.95, false)
-        })
-        .await;
-        let ids: Vec<&str> = res.ordered.iter().map(|t| t.id.as_str()).collect();
+        }).await;
+        let ids: Vec<&str> = res2.ordered.iter().map(|t| t.id.as_str()).collect();
         assert_eq!(ids, ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11"]);
 
-        // Immediate cancellation stops before processing the whole list.
         let cancel = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
-        let (tx2, _) = flume_like::channel();
+        let (tx3, _) = flume_like::channel();
         let calls = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
         let calls2 = calls.clone();
-        let res2 = match_all_cancellable(list, None, tx2, Some(cancel), move |_| {
+        let res3 = match_all_cancellable(list2, None, tx3, Some(cancel), move |_| {
             let c = calls2.clone();
             async move {
                 c.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                 resolved(0.95, false)
             }
-        })
-        .await;
-        assert!(res2.ordered.is_empty());
+        }).await;
+        assert!(res3.ordered.is_empty());
         assert!(calls.load(std::sync::atomic::Ordering::Relaxed) < 12);
     }
 }

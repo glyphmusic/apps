@@ -231,7 +231,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn parses_similar() {
+    fn parses_similar_and_loved_payloads() {
         let json = r#"{"similartracks":{"track":[
           {"name":"Hello","duration":"215","artist":{"name":"Adele","url":"x"},"url":"https://last.fm/a"},
           {"name":"","artist":{"name":"X"}}]}}"#;
@@ -240,25 +240,19 @@ mod tests {
         assert_eq!(t[0].artist, "Adele");
         assert_eq!(t[0].duration_ms, Some(215_000));
         assert_eq!(split_id(&t[0].id), Some(("Adele", "Hello")));
-    }
 
-    #[test]
-    fn parses_similar_artists_list_and_single() {
-        let json = r#"{"similarartists":{"artist":[
+        let artists_json = r#"{"similarartists":{"artist":[
           {"name":"Justice","url":"x"},{"name":"Breakbot"},{"name":"  "}]}}"#;
-        let a = parse_similar_artists(json).unwrap();
+        let a = parse_similar_artists(artists_json).unwrap();
         assert_eq!(a, vec!["Justice".to_string(), "Breakbot".to_string()]);
         // A single hit is an object, not a list.
         let one = r#"{"similarartists":{"artist":{"name":"Solo"}}}"#;
         assert_eq!(parse_similar_artists(one).unwrap(), vec!["Solo".to_string()]);
         assert!(parse_similar_artists("{}").unwrap().is_empty());
-    }
 
-    #[test]
-    fn parses_loved_single_object_and_pages() {
-        let json = r#"{"lovedtracks":{"track":{"name":"One","artist":{"name":"Solo"}},"@attr":{"totalPages":"3"}}}"#;
-        let (t, pages) = parse_loved(json).unwrap();
-        assert_eq!(t.len(), 1);
+        let loved = r#"{"lovedtracks":{"track":{"name":"One","artist":{"name":"Solo"}},"@attr":{"totalPages":"3"}}}"#;
+        let (lt, pages) = parse_loved(loved).unwrap();
+        assert_eq!(lt.len(), 1);
         assert_eq!(pages, 3);
     }
 }

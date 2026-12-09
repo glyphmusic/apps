@@ -366,7 +366,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn playlist_rows_accept_current_and_legacy_spotify_fields() {
+    fn parses_tracks_and_playlist_rows() {
         for json in [
             r#"{"item":{"id":"a","name":"Song","artists":[{"name":"Artist"}]}}"#,
             r#"{"track":{"id":"a","name":"Song","artists":[{"name":"Artist"}]}}"#,
@@ -376,10 +376,7 @@ mod tests {
             let track = convert(row.item.or(row.track).unwrap()).unwrap();
             assert_eq!(track.id, "a");
         }
-    }
 
-    #[test]
-    fn parses_tracks() {
         let json = r#"{"tracks":{"items":[
           {"id":"abc","name":"Song","duration_ms":201000,"type":"track",
            "artists":[{"name":"A"},{"name":"B"}],

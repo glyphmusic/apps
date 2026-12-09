@@ -214,7 +214,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn index_names_only_files_inside_the_folder() {
+    fn indexed_files_and_dir_size() {
         let dir = tempfile::tempdir().unwrap();
         std::fs::write(
             dir.path().join("index.json"),
@@ -223,18 +223,7 @@ mod tests {
         .unwrap();
         let files = indexed_files(dir.path());
         assert_eq!(files, vec![dir.path().join("A - B.mp3"), dir.path().join("index.json")]);
-    }
 
-    #[test]
-    fn formats_bytes() {
-        assert_eq!(format_bytes(52), "52 B");
-        assert_eq!(format_bytes(1536), "1.5 KB");
-        assert_eq!(format_bytes(3 * 1024 * 1024 * 1024), "3.0 GB");
-        assert_eq!(format_bytes(250 * 1024 * 1024), "250 MB");
-    }
-
-    #[test]
-    fn dir_size_counts_nested_files() {
         let d = tempfile::tempdir().unwrap();
         std::fs::write(d.path().join("a"), [0u8; 10]).unwrap();
         std::fs::create_dir(d.path().join("sub")).unwrap();

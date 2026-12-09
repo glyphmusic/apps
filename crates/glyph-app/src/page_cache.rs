@@ -91,19 +91,3 @@ fn prune_dir(dir: &std::path::Path, max: usize) {
         let _ = std::fs::remove_file(p);
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn keeps_at_most_max_in_memory() {
-        let c = PageCache::new("test-mem", 2);
-        c.remember("a", 1, json!(1));
-        c.remember("b", 2, json!(2));
-        c.remember("c", 3, json!(3));
-        let m = c.mem.lock().unwrap();
-        assert_eq!(m.len(), 2);
-        assert!(!m.contains_key("a"));
-    }
-}

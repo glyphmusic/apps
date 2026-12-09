@@ -144,7 +144,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn edges_are_log_spaced_and_monotonic() {
+    fn band_edges_and_bin_ranges() {
         let e = band_edges_hz(44_100);
         assert!((e[0] - 40.0).abs() < 1e-3);
         assert!((e[SPECTRUM_BANDS] - 16_000.0).abs() < 1.0);
@@ -154,16 +154,9 @@ mod tests {
         let r0 = e[1] / e[0];
         let r1 = e[SPECTRUM_BANDS] / e[SPECTRUM_BANDS - 1];
         assert!((r0 - r1).abs() < 1e-3);
-    }
 
-    #[test]
-    fn edges_clamp_to_nyquist_for_low_rates() {
-        let e = band_edges_hz(16_000);
-        assert!(e[SPECTRUM_BANDS] < 8_000.0);
-    }
+        assert!(band_edges_hz(16_000)[SPECTRUM_BANDS] < 8_000.0);
 
-    #[test]
-    fn ranges_cover_at_least_one_bin_and_stay_in_bounds() {
         for sr in [16_000u32, 44_100, 48_000, 96_000] {
             let r = band_bin_ranges(sr, FFT_SIZE);
             assert_eq!(r.len(), SPECTRUM_BANDS);
@@ -174,15 +167,12 @@ mod tests {
     }
 
     #[test]
-    fn db_mapping() {
+    fn amplitude_mapping_and_smoothing() {
         assert_eq!(amplitude_to_unit(0.0), 0.0);
         assert!((amplitude_to_unit(1.0) - 1.0).abs() < 1e-6);
         let half = amplitude_to_unit(0.0316); // about -30 dB
         assert!((half - 0.5).abs() < 0.01);
-    }
 
-    #[test]
-    fn smoothing_attacks_fast_releases_slow() {
         let mut p = [0.0; SPECTRUM_BANDS];
         let mut hi = [0.0; SPECTRUM_BANDS];
         hi[3] = 1.0;

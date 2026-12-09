@@ -1687,7 +1687,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn classify_tags_extracts_genres_moods_eras_and_drops_noise() {
+    fn classify_tags_extracts_infers_and_handles_edge_cases() {
         let raw: Vec<String> = [
             "seen live",
             "Tame Impala",
@@ -1712,26 +1712,16 @@ mod tests {
         assert!(!clean
             .iter()
             .any(|t| t == "seen live" || t == "favorites" || t == "tame impala" || t == "2010s"));
-    }
 
-    #[test]
-    fn classify_tags_infers_moods_from_genres() {
-        let raw = vec!["synthwave".to_string(), "darkwave".to_string()];
-        let (genres, moods, _) = classify_tags(&raw, "Perturbator");
+        let (genres, moods, _) = classify_tags(&["synthwave".to_string(), "darkwave".to_string()], "Perturbator");
         assert_eq!(genres, vec!["Synthwave", "Darkwave"]);
-        assert!(moods.contains(&"Late Night".to_string()));
-        assert!(moods.contains(&"Dark".to_string()));
-    }
+        assert!(moods.contains(&"Late Night".to_string()) && moods.contains(&"Dark".to_string()));
 
-    #[test]
-    fn classify_tags_handles_empty_and_compound() {
         let (g, m, c) = classify_tags(&[], "Nobody");
         assert!(g.is_empty() && m.is_empty() && c.is_empty());
 
-        let raw = vec!["french indie pop".to_string(), "drum and bass".to_string()];
-        let (g, _, _) = classify_tags(&raw, "Artist");
-        assert!(g.contains(&"Indie Pop".to_string()));
-        assert!(g.contains(&"Drum & Bass".to_string()));
+        let (g, _, _) = classify_tags(&["french indie pop".to_string(), "drum and bass".to_string()], "Artist");
+        assert!(g.contains(&"Indie Pop".to_string()) && g.contains(&"Drum & Bass".to_string()));
     }
 
     #[test]
@@ -1747,7 +1737,7 @@ mod tests {
     }
 
     #[test]
-    fn theme_search_needs_every_word_to_be_a_theme() {
+    fn theme_search_and_query_intent_parse_moods_genres_and_eras() {
         let hh = MixTheme::from_query("hip hop").expect("hip hop is a theme");
         assert!(hh.genres.iter().any(|g| g == "Hip-Hop"));
         assert_eq!(hh.title(), "Hip-Hop Mix");
@@ -1757,19 +1747,12 @@ mod tests {
         assert!(MixTheme::from_query("Kendrick Lamar").is_none());
         assert!(MixTheme::from_query("Today's Mix").is_none());
         assert_eq!(mix_query_norm("Today\u{2019}s  Mix"), "todays mix");
-    }
 
-    #[test]
-    fn extract_query_intent_parses_english_and_german_moods_genres_and_eras() {
         let (g, m, e) = extract_query_intent("90er entspannt hip hop");
-        assert!(g.contains(&"Hip-Hop".to_string()));
-        assert!(m.contains(&"Chill".to_string()));
-        assert!(e.contains(&"90s".to_string()));
+        assert!(g.contains(&"Hip-Hop".to_string()) && m.contains(&"Chill".to_string()) && e.contains(&"90s".to_string()));
 
         let (g2, m2, _) = extract_query_intent("late night techno workout");
-        assert!(g2.contains(&"Techno".to_string()));
-        assert!(m2.contains(&"Late Night".to_string()));
-        assert!(m2.contains(&"Energetic".to_string()));
+        assert!(g2.contains(&"Techno".to_string()) && m2.contains(&"Late Night".to_string()) && m2.contains(&"Energetic".to_string()));
     }
 
     #[test]

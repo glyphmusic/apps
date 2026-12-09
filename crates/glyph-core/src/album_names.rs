@@ -215,7 +215,7 @@ mod tests {
     }
 
     #[test]
-    fn found_albums_survive_a_restart_and_fill_the_library() {
+    fn album_cache_roundtrip_fill_and_retry_cleaning() {
         let _g = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("album-names.tsv");
@@ -244,14 +244,8 @@ mod tests {
         assert_eq!(lib.liked[1].album, None);
         assert_eq!(lib.liked[2].album.as_deref(), Some("Kept"));
         assert!(!fill_library(&mut lib));
-        set_store(dir.path().join("unused.tsv"));
-    }
 
-    #[test]
-    fn old_misses_are_asked_again_and_names_are_cleaned() {
-        let _g = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("album-names.tsv");
+        // Old misses are asked again and names are cleaned.
         let old = now() - (RETRY_MISSING_DAYS + 1) * 86_400;
         let t = song("Old miss");
         std::fs::write(&path, format!("{}\t\t{old}\nbroken line\n", key_of(&t))).unwrap();

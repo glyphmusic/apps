@@ -103,6 +103,9 @@ fn main() {
                 }
             }
             let core = Core::new(Arc::new(host::TauriHost::new(app.handle().clone())));
+            // Register core before building the webview so early commands
+            // (snapshot, ui_ready) can never race ahead of state management.
+            app.manage(core.clone());
             #[cfg(windows)]
             if std::env::var_os(RESTART_ENV).is_some() {
                 if let Ok(dir) = app.path().app_local_data_dir() {
@@ -134,7 +137,6 @@ fn main() {
             glyph_app::setup(&core);
             desktop::setup(app, &core);
             memory_guard::start(app.handle().clone(), core.clone());
-            app.manage(core);
             Ok(())
         })
         .on_window_event(|window, event| {

@@ -1396,16 +1396,27 @@ mod tests {
     use super::*;
 
     #[test]
-    fn spots_deezer_blank_placeholder_after_redirect() {
+    fn detects_placeholder_and_youtube_cover_urls() {
         assert!(is_deezer_blank_placeholder("https://cdn-images.dzcdn.net/images/artist/d41d8cd98f00b204e9800998ecf8427e/250x250-000000-80-0-0.jpg"));
         assert!(is_deezer_blank_placeholder("https://e-cdns-images.dzcdn.net/images/artist//500x500-000000-80-0-0.jpg"));
         assert!(!is_deezer_blank_placeholder("https://cdn-images.dzcdn.net/images/artist/92983f13e1302db5d683f9bf7b519609/250x250-000000-80-0-0.jpg"));
         assert!(!is_deezer_blank_placeholder("https://example.com/images/artist/d41d8cd98f00b204e9800998ecf8427e/1.jpg"));
+
+        assert!(is_youtube_cover("https://i.ytimg.com/vi/abc/hqdefault.jpg"));
+        assert!(is_youtube_cover("https://i1.ytimg.com/vi/abc/maxresdefault.jpg"));
+        assert!(is_youtube_cover("https://img.youtube.com/vi/abc/0.jpg"));
+        assert!(is_youtube_cover("https://yt3.ggpht.com/abc=s900"));
+        assert!(is_youtube_cover("https://glyph.my/v1/upstream?url=https%3A%2F%2Fi.ytimg.com%2Fvi%2Fabc%2Fhqdefault.jpg"));
+        assert!(!is_youtube_cover("https://e-cdns-images.dzcdn.net/images/cover/x/500x500.jpg"));
+        assert!(!is_youtube_cover("https://i.scdn.co/image/ab67616d0000b273"));
+        assert!(!is_youtube_cover("https://coverartarchive.org/release/123/front-500"));
+        assert!(!is_youtube_cover("https://evil-ytimg.com/vi/abc/hqdefault.jpg"));
+        assert!(!is_youtube_cover("https://glyph.my/v1/upstream?url=https%3A%2F%2Fe-cdns-images.dzcdn.net%2Fx.jpg"));
     }
 
     #[test]
-    fn truncated_jpeg_is_rejected() {
-        let img = image::RgbImage::from_pixel(64, 64, image::Rgb([200, 30, 30]));
+    fn image_normalization_rejects_truncated_and_accepts_progressive() {
+        let img = image::RgbImage::from_fn(256, 256, |x, y| image::Rgb([(x % 255) as u8, (y % 255) as u8, ((x * y) % 255) as u8]));
         let mut jpeg = Vec::new();
         image::codecs::jpeg::JpegEncoder::new(&mut jpeg).encode_image(&img).unwrap();
         assert!(!is_truncated_jpeg(&jpeg));
@@ -1413,15 +1424,8 @@ mod tests {
         let cut = &jpeg[..jpeg.len() * 6 / 10];
         assert!(is_truncated_jpeg(cut));
         assert!(normalize_image(cut).is_err());
-        // Not a JPEG: left to the decoder.
         assert!(!is_truncated_jpeg(&[0x89, b'P', b'N', b'G']));
-    }
 
-    #[test]
-    fn truncated_jpeg_with_a_forged_end_marker_is_rejected() {
-        let img = image::RgbImage::from_fn(256, 256, |x, y| image::Rgb([(x % 255) as u8, (y % 255) as u8, ((x * y) % 255) as u8]));
-        let mut jpeg = Vec::new();
-        image::codecs::jpeg::JpegEncoder::new(&mut jpeg).encode_image(&img).unwrap();
         for length in [jpeg.len() * 2 / 3, jpeg.len() * 9 / 10, jpeg.len() - 24] {
             let mut broken = jpeg[..length].to_vec();
             broken.extend_from_slice(&[0xff, 0xd9]);
@@ -1429,22 +1433,24 @@ mod tests {
             assert!(normalize_image(&broken).is_err(), "accepted a {length}-byte partial scan");
         }
         assert!(normalize_image(&[0xff, 0xd8, 0xff, 0xd9]).is_err());
-    }
+        assert!(normalize_image(b"not an image").is_err());
 
-    #[test]
-    fn complete_progressive_photos_and_real_grey_backgrounds_are_accepted() {
-        let img = image::RgbImage::from_fn(64, 64, |_, y| if y > 32 { image::Rgb([128, 128, 128]) } else { image::Rgb([20, 180, 50]) });
-        let mut baseline = Vec::new();
-        image::codecs::jpeg::JpegEncoder::new(&mut baseline).encode_image(&img).unwrap();
-        assert!(normalize_image(&baseline).is_ok());
+        let grey_img = image::RgbImage::from_fn(64, 64, |_, y| if y > 32 { image::Rgb([128, 128, 128]) } else { image::Rgb([20, 180, 50]) });
         let mut encoder = mozjpeg::Compress::new(mozjpeg::ColorSpace::JCS_RGB);
         encoder.set_size(64, 64);
         encoder.set_progressive_mode();
         let mut encoder = encoder.start_compress(Vec::new()).unwrap();
-        encoder.write_scanlines(img.as_raw()).unwrap();
+        encoder.write_scanlines(grey_img.as_raw()).unwrap();
         let progressive = encoder.finish().unwrap();
         assert!(progressive.windows(2).any(|b| b == [0xff, 0xc2]));
         assert!(normalize_image(&progressive).is_ok());
+
+        let big = image::RgbImage::from_fn(1200, 800, |x, y| image::Rgb([(x % 255) as u8, (y % 255) as u8, 90]));
+        let mut png = Vec::new();
+        image::DynamicImage::ImageRgb8(big).write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png).unwrap();
+        let out = normalize_image(&png).unwrap();
+        let back = image::load_from_memory(&out).unwrap();
+        assert_eq!((back.width(), back.height()), (COVER_PX, 667));
     }
 
     #[tokio::test]
@@ -1514,21 +1520,7 @@ mod tests {
     }
 
     #[test]
-    fn normalizes_to_max_edge_jpeg() {
-        let img = image::RgbImage::from_fn(1200, 800, |x, y| image::Rgb([(x % 255) as u8, (y % 255) as u8, 90]));
-        let mut png = Vec::new();
-        image::DynamicImage::ImageRgb8(img)
-            .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
-            .unwrap();
-        let jpeg = normalize_image(&png).unwrap();
-        let back = image::load_from_memory(&jpeg).unwrap();
-        assert_eq!(back.width(), COVER_PX);
-        assert_eq!(back.height(), 667);
-        assert!(normalize_image(b"not an image").is_err());
-    }
-
-    #[test]
-    fn prune_removes_oldest_first() {
+    fn prune_removes_oldest_and_coalesces_claims() {
         let dir = tempfile::tempdir().unwrap();
         let now = SystemTime::now();
         for (i, age_s) in [(0, 300u64), (1, 200), (2, 100), (3, 10)] {
@@ -1537,37 +1529,16 @@ mod tests {
             let f = std::fs::OpenOptions::new().write(true).open(&p).unwrap();
             f.set_modified(now - Duration::from_secs(age_s)).unwrap();
         }
-        // limit 250 B -> target 225 B: delete the two oldest (400 -> 200)
         assert_eq!(prune(dir.path(), 250).unwrap(), 2);
-        assert!(!dir.path().join("0.jpg").exists());
-        assert!(!dir.path().join("1.jpg").exists());
-        assert!(dir.path().join("2.jpg").exists());
-        assert!(dir.path().join("3.jpg").exists());
+        assert!(!dir.path().join("0.jpg").exists() && !dir.path().join("1.jpg").exists());
+        assert!(dir.path().join("2.jpg").exists() && dir.path().join("3.jpg").exists());
         assert_eq!(prune(dir.path(), 10_000).unwrap(), 0);
-    }
 
-    #[test]
-    fn prune_claim_is_coalesced() {
-        let dir = tempfile::tempdir().unwrap();
         let cache = CoverCache::new(dir.path().to_path_buf(), reqwest::Client::new(), Arc::new(Providers::default()));
         assert!(cache.try_claim_prune());
         assert!(!cache.try_claim_prune(), "second concurrent/immediate prune must coalesce");
         cache.pruning.store(false, Ordering::Release);
         assert!(!cache.try_claim_prune(), "cooldown must skip immediate repeat prune");
-    }
-
-    #[test]
-    fn detects_youtube_cover_urls() {
-        assert!(is_youtube_cover("https://i.ytimg.com/vi/abc/hqdefault.jpg"));
-        assert!(is_youtube_cover("https://i1.ytimg.com/vi/abc/maxresdefault.jpg"));
-        assert!(is_youtube_cover("https://img.youtube.com/vi/abc/0.jpg"));
-        assert!(is_youtube_cover("https://yt3.ggpht.com/abc=s900"));
-        assert!(is_youtube_cover("https://glyph.my/v1/upstream?url=https%3A%2F%2Fi.ytimg.com%2Fvi%2Fabc%2Fhqdefault.jpg"));
-        assert!(!is_youtube_cover("https://e-cdns-images.dzcdn.net/images/cover/x/500x500.jpg"));
-        assert!(!is_youtube_cover("https://i.scdn.co/image/ab67616d0000b273"));
-        assert!(!is_youtube_cover("https://coverartarchive.org/release/123/front-500"));
-        assert!(!is_youtube_cover("https://evil-ytimg.com/vi/abc/hqdefault.jpg"));
-        assert!(!is_youtube_cover("https://glyph.my/v1/upstream?url=https%3A%2F%2Fe-cdns-images.dzcdn.net%2Fx.jpg"));
     }
 
     #[tokio::test]
@@ -1660,9 +1631,10 @@ mod tests {
     }
 
     #[test]
-    fn cover_rate_limit_cools_down_and_slows_metadata_pacing() {
+    fn cover_rate_limit_and_cached_lookup() {
         let dir = tempfile::tempdir().unwrap();
         let cache = CoverCache::new(dir.path().to_path_buf(), reqwest::Client::new(), Arc::new(Providers::default()));
+        assert!(cache.busy_for().is_none());
         let initial_gap = cache.server_meta_gap_ms.load(Ordering::Relaxed);
         assert!(initial_gap >= SERVER_META_REQ_GAP_BASE_MS);
         let soft_429 = anyhow::Error::new(crate::server_client::ServerError {
@@ -1686,15 +1658,9 @@ mod tests {
         assert!(cache.note_server_error(&hard_block));
         let until = cache.server_cooldown_until.lock().unwrap().unwrap();
         assert!(until.saturating_duration_since(std::time::Instant::now()) >= std::time::Duration::from_secs(850));
-        // The UI is told how long to wait before asking again.
         assert!(cache.busy_for().unwrap() >= std::time::Duration::from_secs(850));
-    }
 
-    #[test]
-    fn cached_cover_is_found_without_the_network() {
-        let dir = tempfile::tempdir().unwrap();
         let cache = CoverCache::new(dir.path().to_path_buf(), reqwest::Client::new(), Arc::new(Providers::default()));
-        assert!(cache.busy_for().is_none());
         let song = Track {
             id: "d1".into(),
             source: ProviderId::Deezer,
@@ -1719,16 +1685,13 @@ mod tests {
         };
         save(32, 32);
         assert_eq!(cache.cached(&song), Some(path.clone()));
-        // A wide YouTube picture still goes through the full lookup (for an upgrade).
         save(64, 36);
         assert!(cache.cached(&song).is_none());
-        // ... but it is still there for offline use, and shown at once after
-        // this session already tried to upgrade it.
         assert_eq!(cache.cached_any(&song), Some(path.clone()));
         if crate::connectivity::platform_online() != Some(false) && crate::outage::current().is_none() {
             assert!(cache.cached_now(&song).is_none());
         }
         assert!(cache.try_claim_upgrade(&paths::hash_hex(&track_key(&song))));
-        assert_eq!(cache.cached_now(&song), Some(path.clone()));
+        assert_eq!(cache.cached_now(&song), Some(path));
     }
 }

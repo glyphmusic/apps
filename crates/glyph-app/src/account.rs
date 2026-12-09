@@ -2710,14 +2710,54 @@ pub async fn collab_refresh(core: C<'_>) -> Res<glyph_core::server_client::Colla
     Ok(collab_reload(core).await?.list)
 }
 
+/// Whether the server copy of an owned collaborative playlist has changes
+/// that the owner's local library does not have yet.
+fn owner_playlist_differs(core: &Core, id: &str, p: &glyph_core::server_client::CollabPlaylist) -> bool {
+    if p.role != "owner" || !p.ready {
+        return false;
+    }
+    let st = core.st();
+    let Some(pl) = st.library.playlist(id) else { return false };
+    let local_ids: Vec<String> = pl.tracks.iter().map(glyph_core::sync::track_id).collect();
+    let remote_ids: Vec<String> = p.tracks.iter().map(glyph_core::sync::track_id).collect();
+    local_ids != remote_ids
+        || (!p.name.trim().is_empty() && pl.name != glyph_core::library::clean_playlist_name(&p.name))
+        || pl.description != glyph_core::library::clean_description(&p.description)
+        || pl.track_added_by != p.added_by
+}
+
 /// `collab_get` { id } -> CollabPlaylist | null (id: library playlist id).
 pub async fn collab_get(core: C<'_>, id: String) -> Res<Option<glyph_core::server_client::CollabPlaylist>> {
-    need_acct(core)?;
+    let acc = need_acct(core)?;
     let b = need_backend(core)?;
     let (owner, pid, _) = collab_target(core, &id)?;
     match b.collab_get(&owner, &pid).await {
         Ok(p) => {
             collab_apply_one(core, &p);
+            if p.role == "owner" && (!p.members.is_empty() || !p.pending.is_empty() || p.link.is_some()) {
+                let marked = {
+                    let mut st = core.st();
+                    match st.library.playlist_mut(&id) {
+                        Some(pl) if pl.collab.is_none() => {
+                            pl.collab = Some(glyph_core::library::CollabRef {
+                                owner: p.owner.handle.clone(),
+                                owner_id: p.owner.id.clone(),
+                                id: p.id.clone(),
+                                role: "owner".into(),
+                            });
+                            true
+                        }
+                        _ => false,
+                    }
+                };
+                if marked {
+                    core.library_changed();
+                }
+            }
+            if owner_playlist_differs(core, &id, &p) {
+                let acc2 = acc.clone();
+                crate::rt::spawn(async move { acc2.sync_now().await });
+            }
             Ok(Some(p))
         }
         Err(e) if matches!(server_error(&e), Some((404, _))) => Ok(None),

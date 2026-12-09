@@ -217,7 +217,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn prefers_server_error_code_over_fallback() {
+    fn classifies_server_and_domain_errors() {
         let err = anyhow::Error::new(ServerError {
             status: 503,
             code: "provider_unavailable".into(),
@@ -226,10 +226,6 @@ mod tests {
             retry_after_s: None,
         });
         assert_eq!(classify(&err, codes::GX_PLAY_012), codes::GX_SRV_021);
-    }
-
-    #[test]
-    fn classifies_domain_messages() {
         assert_eq!(
             classify_message("SHA-256 mismatch; update discarded", codes::GX_UPD_001),
             codes::GX_UPD_008

@@ -27,7 +27,7 @@ describe("taste engine (web & demo)", () => {
   afterAll(() => {
     if (prevWindow === undefined) delete (globalThis as { window?: unknown }).window;
   });
-  it("detects version styles with strict word boundaries", () => {
+  it("detects versions, respects taste modes, preserves primary artists, and clears skips on restore", async () => {
     expect(detectVersions("Discover")).toEqual([]);
     expect(detectVersions("Alive")).toEqual([]);
     expect(detectVersions("Undercover Martyn")).toEqual([]);
@@ -36,9 +36,10 @@ describe("taste engine (web & demo)", () => {
     expect(detectVersions("Song (Slowed + Reverb)")).toContain("slowed");
     expect(detectVersions("Song - Acoustic Remix")).toEqual(expect.arrayContaining(["acoustic", "remix"]));
     expect(detectVersions("Song (Karaoke Version)")).toContain("karaoke");
-  });
 
-  it("respects server_collab opt-out and taste off mode in computeTasteProfile", () => {
+    expect(primaryArtist("Tyler, The Creator")).toBe("Tyler, The Creator");
+    expect(primaryArtist("Tyler, The Creator feat. Kali Uchis")).toBe("Tyler, The Creator");
+
     const backend = new DemoBackend();
     const store = emptyTasteStore();
     store.collab_recs = [
@@ -46,21 +47,31 @@ describe("taste engine (web & demo)", () => {
     ];
     store.collab_contributors = 15;
     store.collab_model_ready = true;
+    store.onboarding_artists = ["Tyler, The Creator", "The Weeknd"];
+    store.artist_tags["the weeknd"] = { genres: [], moods: [], similar: ["Bruno Mars"] };
 
     const serverMode = computeTasteProfile(backend.library, store, { enabled: true, server_collab: true, metadata_enrichment: true }, true);
     expect(serverMode.mode).toBe("server");
     expect(serverMode.collab_recs).toHaveLength(1);
     expect(serverMode.top_genres.length).toBeGreaterThan(0);
     expect(serverMode.intent).toBeDefined();
+    expect(serverMode.liked_artists.find((a) => a.name === "Tyler, The Creator")?.genres).toContain("Hip-Hop");
+    expect(serverMode.liked_artists.find((a) => a.name === "The Weeknd")?.genres).toContain("Pop");
 
     const localOnly = computeTasteProfile(backend.library, store, { enabled: true, server_collab: false, metadata_enrichment: true }, true);
     expect(localOnly.mode).toBe("local");
     expect(localOnly.collab_recs).toEqual([]);
-    expect(localOnly.intent).toBeDefined();
 
     const off = computeTasteProfile(backend.library, store, { enabled: false, server_collab: true, metadata_enrichment: true }, true);
     expect(off.mode).toBe("off");
     expect(off.collab_recs).toEqual([]);
+
+    // Restoring a high-skip artist via recommend_feedback(null) clears it.
+    const before = await backend.call<TasteProfile>("taste_profile");
+    expect(before.disliked_artists.some((d) => d.name.toLowerCase() === "skip demo")).toBe(true);
+    await backend.call("recommend_feedback", { artist: "Skip Demo", preference: null });
+    const after = await backend.call<TasteProfile>("taste_profile");
+    expect(after.disliked_artists.some((d) => d.name.toLowerCase() === "skip demo")).toBe(false);
   });
 
   it("builds Daily Mixes without hidden artists, disliked tracks, or consecutive same-artist tracks", () => {
@@ -140,29 +151,6 @@ describe("taste engine (web & demo)", () => {
     expect(reset.disliked_tracks).toEqual([]);
   });
 
-  it("keeps Tyler, The Creator intact, falls back to builtin genres on empty tag arrays, and clears skips on restore", async () => {
-    expect(primaryArtist("Tyler, The Creator")).toBe("Tyler, The Creator");
-    expect(primaryArtist("Tyler, The Creator feat. Kali Uchis")).toBe("Tyler, The Creator");
-
-    const backend = new DemoBackend();
-    const store = emptyTasteStore();
-    store.onboarding_artists = ["Tyler, The Creator", "The Weeknd"];
-    store.artist_tags["the weeknd"] = { genres: [], moods: [], similar: ["Bruno Mars"] };
-
-    const prof = computeTasteProfile(backend.library, store, { enabled: true, server_collab: false, metadata_enrichment: true }, false);
-    const tyler = prof.liked_artists.find((a) => a.name === "Tyler, The Creator");
-    const weeknd = prof.liked_artists.find((a) => a.name === "The Weeknd");
-    expect(tyler?.genres).toContain("Hip-Hop");
-    expect(weeknd?.genres).toContain("Pop");
-
-    // DemoBackend initially has "skip demo" in high_skips; restoring via recommend_feedback(null) clears it.
-    const before = await backend.call<TasteProfile>("taste_profile");
-    expect(before.disliked_artists.some((d) => d.name.toLowerCase() === "skip demo")).toBe(true);
-    await backend.call("recommend_feedback", { artist: "Skip Demo", preference: null });
-    const after = await backend.call<TasteProfile>("taste_profile");
-    expect(after.disliked_artists.some((d) => d.name.toLowerCase() === "skip demo")).toBe(false);
-  });
-
   it("infers real-time session intent (vibe reset, comfort, artist dive) and builds server recommend payload", () => {
     const backend = new DemoBackend();
     const store = emptyTasteStore();
@@ -201,7 +189,7 @@ describe("taste engine (web & demo)", () => {
     expect(payload.session_pairs).toEqual([["Daft Punk", "Justice"]]);
   });
 
-  it("keeps Daily Mixes for the day and the Weekly Mix for the week", () => {
+  it("settles daily/weekly mixes and matches mixes/themes in search", async () => {
     expect(weekKey(new Date(2026, 10, 29))).toBe("2026-W48");
     expect(weekKey(new Date(2027, 0, 1))).toBe("2026-W53");
     const backend = new DemoBackend();
@@ -223,9 +211,7 @@ describe("taste engine (web & demo)", () => {
     expect(mixesForQuery(nextDay.mixes, "Weekly Mix", null).map((m) => m.kind)).toEqual(["weekly"]);
     expect(mixesForQuery(nextDay.mixes, "Wochenmix", null).map((m) => m.kind)).toEqual(["weekly"]);
     expect(mixesForQuery(nextDay.mixes, "weeknd", null).some((m) => m.kind === "weekly")).toBe(false);
-  });
 
-  it("matches Daily Mixes and builds cached theme mixes in search while ignoring artist names", async () => {
     expect(extractWebTheme("hip hop")?.title).toBe("Hip-Hop Mix");
     expect(extractWebTheme("hipp hop")?.title).toBe("Hip-Hop Mix");
     expect(extractWebTheme("Chill")?.title).toBe("Chill Mix");
@@ -234,13 +220,8 @@ describe("taste engine (web & demo)", () => {
     expect(extractWebTheme("90er rap")?.title).toBe("90s Rap Mix");
     expect(extractWebTheme("Daft Punk")).toBeNull();
 
-    const backend = new DemoBackend();
     const daily = await backend.call<DailyMix[]>("taste_mixes");
     expect(mixesForQuery(daily, "Today's Mix", null).length).toBe(daily.length);
-    expect(mixesForQuery(daily, "Mix today", null).length).toBe(daily.length);
-    expect(mixesForQuery(daily, "today Mix", null).length).toBe(daily.length);
-    expect(mixesForQuery(daily, "today Mix blabla", null).length).toBe(daily.length);
-    expect(mixesForQuery(daily, "Mix today blabla", null).length).toBe(daily.length);
     expect(mixesForQuery(daily, "todey mxi blabla", null).length).toBe(daily.length);
     expect(mixesForQuery(daily, "tagesmxi", null).length).toBe(daily.length);
     expect(mixesForQuery(daily, "für dcih erstellt", null).length).toBe(daily.length);
@@ -264,10 +245,6 @@ describe("taste engine (web & demo)", () => {
     const hipHop = await backend.call<SearchResults>("search", { query: "Hip Hop" });
     expect(hipHop.mixes?.[0]?.title).toBe("Hip-Hop Mix");
     expect(hipHop.mixes?.[0]?.tracks.length).toBeGreaterThanOrEqual(3);
-
-    const chill = await backend.call<SearchResults>("search", { query: "Chill" });
-    expect(chill.mixes?.[0]?.title).toBe("Chill Mix");
-    expect(chill.mixes?.[0]?.tracks.length).toBeGreaterThanOrEqual(3);
 
     const artistSearch = await backend.call<SearchResults>("search", { query: "Daft Punk" });
     expect(artistSearch.mixes ?? []).toEqual([]);

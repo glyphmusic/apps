@@ -242,7 +242,7 @@ mod tests {
     }
 
     #[test]
-    fn classifies_edge_failures_only() {
+    fn classifies_edge_failures_and_daily_limit() {
         // An HTTP answer means the internet works: no probe needed.
         assert_eq!(classify(&server_error(429, EDGE_DAILY_LIMIT, "")), Some((Kind::DailyLimit, false)));
         assert_eq!(classify(&server_error(500, "internal", "D1 rows read limit exceeded")), Some((Kind::DailyLimit, false)));
@@ -252,24 +252,23 @@ mod tests {
         assert_eq!(classify(&server_error(429, "rate_limited", "")), None);
         assert_eq!(classify(&server_error(404, "not_found", "")), None);
         assert_eq!(classify(&anyhow::anyhow!("bad json")), None);
+
+        let t = UNIX_EPOCH + Duration::from_secs(20_000 * 86_400 + 3_600);
+        assert_eq!(next_utc_midnight(t), UNIX_EPOCH + Duration::from_secs(20_001 * 86_400));
+        assert!(is_daily_limit_page(429, "<title>Error 1027</title>"));
+        assert!(!is_daily_limit_page(503, "error code: 1027"));
     }
 
     #[tokio::test]
-    async fn only_the_official_server_switches() {
+    async fn official_server_switching_and_companion_fallback() {
         assert_eq!(note("https://mine.example", &server_error(503, "503", "")).await, None);
         assert!(is_official("https://API.glyph.my/"));
-    }
 
-    #[test]
-    fn status_page_report_switches_and_ends() {
         set_reported(true, true);
         assert!(switched() && companion_reported_down());
         set_reported(false, false);
         assert!(!server_reported_down() && !companion_reported_down());
-    }
 
-    #[test]
-    fn forbidden_moves_youtube_here_for_a_while() {
         let official = config::DEFAULT_SERVER_URL;
         assert!(!note_companion("https://mine.example", &server_error(403, "forbidden", "")));
         assert!(!note_companion(official, &server_error(404, "not_found", "")));
@@ -277,13 +276,5 @@ mod tests {
         assert!(companion_blocked() && companion_out());
         *COMPANION_BLOCKED.lock().unwrap() = Some(SystemTime::now() - Duration::from_secs(1));
         assert!(!companion_blocked());
-    }
-
-    #[test]
-    fn daily_limit_lasts_until_utc_midnight() {
-        let t = UNIX_EPOCH + Duration::from_secs(20_000 * 86_400 + 3_600);
-        assert_eq!(next_utc_midnight(t), UNIX_EPOCH + Duration::from_secs(20_001 * 86_400));
-        assert!(is_daily_limit_page(429, "<title>Error 1027</title>"));
-        assert!(!is_daily_limit_page(503, "error code: 1027"));
     }
 }

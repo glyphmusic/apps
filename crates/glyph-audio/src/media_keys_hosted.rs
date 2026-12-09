@@ -154,35 +154,30 @@ mod tests {
     use super::*;
 
     #[test]
-    fn buffering_to_playing_is_published_even_at_the_same_position() {
-        let states = std::sync::Arc::new(Mutex::new(Vec::new()));
-        let captured = states.clone();
+    fn playback_state_coalesces_drift_and_publishes_transitions_and_seeks() {
+        let events = std::sync::Arc::new(Mutex::new(Vec::new()));
+        let captured = events.clone();
         set_now_playing_sink(Box::new(move |now| {
-            captured.lock().unwrap().push((now.playing, now.buffering));
+            captured.lock().unwrap().push((now.playing, now.buffering, now.position));
         }));
         let keys = MediaKeys::new(None).unwrap();
         keys.set_playback_state(None, false, true, Duration::ZERO);
         keys.set_playback_state(None, false, true, Duration::from_millis(100));
         keys.set_playback_state(None, true, false, Duration::from_millis(200));
-        keys.set_playback_state(None, false, false, Duration::from_millis(200));
-        assert_eq!(*states.lock().unwrap(), [(false, true), (true, false), (false, false)]);
-        *SINK.lock().unwrap() = None;
-    }
-
-    #[test]
-    fn steady_playback_suppresses_redundant_ipc_but_seeks_publish_immediately() {
-        let positions = std::sync::Arc::new(Mutex::new(Vec::new()));
-        let captured = positions.clone();
-        set_now_playing_sink(Box::new(move |now| {
-            captured.lock().unwrap().push(now.position);
-        }));
-        let keys = MediaKeys::new(None).unwrap();
-        keys.set_playback_state(None, true, false, Duration::from_secs(10));
         // Small drift under 1.5 s while playing does not emit another IPC update.
-        keys.set_playback_state(None, true, false, Duration::from_millis(10_500));
+        keys.set_playback_state(None, true, false, Duration::from_millis(700));
         // A user seek (> 1.5 s jump) publishes immediately.
         keys.set_playback_state(None, true, false, Duration::from_secs(42));
-        assert_eq!(*positions.lock().unwrap(), [Duration::from_secs(10), Duration::from_secs(42)]);
+        keys.set_playback_state(None, false, false, Duration::from_secs(42));
+        assert_eq!(
+            *events.lock().unwrap(),
+            [
+                (false, true, Duration::ZERO),
+                (true, false, Duration::from_millis(200)),
+                (true, false, Duration::from_secs(42)),
+                (false, false, Duration::from_secs(42)),
+            ]
+        );
         *SINK.lock().unwrap() = None;
     }
 }

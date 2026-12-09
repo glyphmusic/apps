@@ -8,6 +8,7 @@
   import { cubicOut } from "svelte/easing";
   import Button from "../components/Button.svelte";
   import Chip from "../components/Chip.svelte";
+  import Icon from "../components/Icon.svelte";
   import IconButton from "../components/IconButton.svelte";
   import Avatar from "../pages/profile/Avatar.svelte";
   import { app } from "../state.svelte";
@@ -15,8 +16,8 @@
   import { t, tf } from "../i18n.svelte";
   import { eatTap, fadeEdges } from "../ui.svelte";
   import { drag, sheetIn, sheetOut, shouldClose } from "../compact/cstate.svelte";
-  import { avatarOf, collab, loadInfo, peopleOf } from "../collab.svelte";
-  import type { Person } from "../api/types";
+  import { avatarOf, collab, loadInfo, peopleOf, watchCollab } from "../collab.svelte";
+  import type { PendingInvite, Person } from "../api/types";
 
   const id = collab.inviteFor!;
   const pl = $derived(app.playlist(id));
@@ -24,15 +25,21 @@
   const owner = $derived(pl?.collab?.role !== "member");
   const me = $derived(app.account?.handle ?? "");
   const people = $derived<Person[]>(peopleOf(pl, info));
+  const pending = $derived<PendingInvite[]>(owner ? (info?.pending ?? []) : []);
 
   let link = $state<string | null>(null);
   let linkBusy = $state(false);
   let copied = $state(false);
   let name = $state("");
   let sending = $state(false);
+  let pendingOpen = $state(false);
   let note = $state<{ text: string; bad: boolean } | null>(null);
   let pull = $state(0);
   $effect(() => { if (info?.link && !link) link = info.link; });
+  $effect(() => {
+    if (!app.account) return;
+    return watchCollab(id, 20_000);
+  });
 
   function close() { collab.inviteFor = null; }
   function key(e: KeyboardEvent) { if (e.key === "Escape") { e.preventDefault(); close(); } }
@@ -44,6 +51,7 @@
       const r = await backend().call<{ url?: string | null } | null>("collab_invite", { id });
       link = r?.url ?? null;
       if (!link) note = { text: t("collab.failed"), bad: true };
+      else void loadInfo(id, true);
       return link;
     } catch (e) {
       note = { text: String((e as Error)?.message ?? e) || t("collab.failed"), bad: true };
@@ -77,11 +85,20 @@
       await backend().call("collab_invite", { id, handle: h });
       note = { text: tf("collab.invited", { who: `@${h}` }), bad: false };
       name = "";
+      pendingOpen = true;
       void loadInfo(id, true);
     } catch (err) {
       note = { text: String((err as Error)?.message ?? err) || t("collab.failed"), bad: true };
     } finally {
       sending = false;
+    }
+  }
+  async function cancelInvite(inv: PendingInvite) {
+    try {
+      await backend().call("collab_decline", { code: inv.code });
+      void loadInfo(id, true);
+    } catch {
+      app.toast(t("collab.failed"), "info");
     }
   }
   function remove(p: Person) {
@@ -153,6 +170,26 @@
     {/each}
   </div>
 
+  {#if owner && pending.length > 0}
+    <div class="drop" transition:slide={{ duration: 160 }}>
+      <button type="button" class="drop-hd" aria-expanded={pendingOpen} onclick={() => (pendingOpen = !pendingOpen)}>
+        <span class="drop-t">{tf("collab.pending_n", { n: pending.length })}</span>
+        <span class="drop-ic" class:open={pendingOpen}><Icon name="chevron-down" size={14} color="var(--faint)" /></span>
+      </button>
+      {#if pendingOpen}
+        <div class="list drop-list" transition:slide={{ duration: 160 }} use:fadeEdges>
+          {#each pending as inv, i (inv.code)}
+            <div class="p" class:sep={i > 0} in:fade={{ duration: 160 }}>
+              <Avatar src={avatarOf(inv.person)} size={28} flat />
+              <button class="pn trunc" onclick={() => { close(); app.openProfilePage(inv.person.handle); }}>@{inv.person.handle}</button>
+              <IconButton name="x" size={13} color="var(--faint)" label={t("collab.cancel_invite")} onclick={() => cancelInvite(inv)} />
+            </div>
+          {/each}
+        </div>
+      {/if}
+    </div>
+  {/if}
+
   <div class="foot">
     {#if !owner}<Button kind="danger" onclick={leave}>{t("collab.leave")}</Button>{/if}
     <span class="flex1"></span>
@@ -209,5 +246,12 @@
   .p.sep { border-top: 1px solid rgba(255, 255, 255, .06); }
   .pn { flex: 1; min-width: 0; font-size: var(--sm); color: var(--text); text-align: left; }
   .pn:hover { text-decoration: underline; }
+  .drop { display: flex; flex-direction: column; gap: 6px; margin-top: 2px; }
+  .drop-hd { display: flex; align-items: center; justify-content: space-between; width: 100%; padding: 6px 10px; border-radius: 8px; background: rgba(255, 255, 255, .04); color: var(--dim); font-size: var(--xs); font-weight: 500; transition: background-color .15s ease-out, color .15s ease-out; }
+  .drop-hd:hover { background: rgba(255, 255, 255, .07); color: var(--text); }
+  .drop-t { text-align: left; }
+  .drop-ic { display: grid; place-items: center; transition: transform .18s var(--ease); }
+  .drop-ic.open { transform: rotate(180deg); }
+  .drop-list { max-height: 180px; }
   .foot { margin-top: 6px; display: flex; align-items: center; gap: 8px; }
 </style>

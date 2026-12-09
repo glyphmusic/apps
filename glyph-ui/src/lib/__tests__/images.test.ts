@@ -2,14 +2,12 @@ import { describe, expect, it } from "vitest";
 import { highQualityUrl, imagePairFor, lowBannerUrl, lowQualityUrl, mediumBannerUrl, mediumQualityUrl } from "../images";
 
 describe("images quality helpers", () => {
-  it("derives 3-tier Deezer low/medium/high URLs", () => {
-    const u = "https://e-cdns-images.dzcdn.net/images/cover/abc/500x500-000000-80-0-0.jpg";
-    expect(lowQualityUrl(u)).toBe("https://e-cdns-images.dzcdn.net/images/cover/abc/250x250-000000-80-0-0.jpg");
-    expect(mediumQualityUrl(u)).toBe("https://e-cdns-images.dzcdn.net/images/cover/abc/500x500-000000-80-0-0.jpg");
-    expect(highQualityUrl(u)).toBe("https://e-cdns-images.dzcdn.net/images/cover/abc/1000x1000-000000-80-0-0.jpg");
-  });
+  it("derives 3-tier Deezer, Spotify, and Google/YouTube URLs", () => {
+    const dz = "https://e-cdns-images.dzcdn.net/images/cover/abc/500x500-000000-80-0-0.jpg";
+    expect(lowQualityUrl(dz)).toBe("https://e-cdns-images.dzcdn.net/images/cover/abc/250x250-000000-80-0-0.jpg");
+    expect(mediumQualityUrl(dz)).toBe(dz);
+    expect(highQualityUrl(dz)).toBe("https://e-cdns-images.dzcdn.net/images/cover/abc/1000x1000-000000-80-0-0.jpg");
 
-  it("derives 3-tier Spotify album & artist URLs", () => {
     const album = "https://i.scdn.co/image/ab67616d00001e02deadbeef";
     expect(highQualityUrl(album)).toBe("https://i.scdn.co/image/ab67616d0000b273deadbeef");
     expect(mediumQualityUrl("https://i.scdn.co/image/ab67616d0000b273deadbeef")).toBe(album);
@@ -19,9 +17,7 @@ describe("images quality helpers", () => {
     expect(lowQualityUrl("https://i.scdn.co/image/ab6761610000e5ebdeadbeef")).toBe(artist);
     expect(mediumQualityUrl("https://i.scdn.co/image/ab6761610000e5ebdeadbeef")).toBe("https://i.scdn.co/image/ab67616100005174deadbeef");
     expect(highQualityUrl(artist)).toBe("https://i.scdn.co/image/ab6761610000e5ebdeadbeef");
-  });
 
-  it("derives 3-tier Google/YouTube avatar, YTM cover, and banner URLs", () => {
     const av = "https://yt3.ggpht.com/abc=s176-c-k-c0x00ffffff-no-rj";
     expect(lowQualityUrl("https://yt3.ggpht.com/abc=s900-c-k-c0x00ffffff-no-rj")).toBe(av);
     expect(mediumQualityUrl("https://yt3.ggpht.com/abc=s900-c-k-c0x00ffffff-no-rj")).toBe("https://yt3.ggpht.com/abc=s480-c-k-c0x00ffffff-no-rj");

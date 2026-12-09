@@ -12,15 +12,13 @@ describe("draft playlists", () => {
     mg.step = "choose";
   });
 
-  it("encodes and decodes draft target values", () => {
+  it("encodes draft values and creates, renames, and prunes drafts via NameDialog", () => {
     const v = draftValue("draft-1");
     expect(isDraftValue(v)).toBe(true);
     expect(draftIdOf(v)).toBe("draft-1");
     expect(isDraftValue("pl:abc")).toBe(false);
     expect(draftIdOf("pl:abc")).toBeNull();
-  });
 
-  it("prompts via NameDialog and only creates on submit", () => {
     const drafts = createDraftPlaylists();
     let createdId: string | null = null;
     drafts.promptCreate({
@@ -29,32 +27,25 @@ describe("draft playlists", () => {
         createdId = d.id;
       },
     });
-    expect(app.nameDialog).not.toBeNull();
     expect(app.nameDialog?.initial).toBe("Roadtrip");
     expect(drafts.items).toHaveLength(0);
 
-    // Simulating modal submit creates the draft
     app.nameDialog?.onSubmit?.("Summer Mix");
     expect(createdId).not.toBeNull();
     expect(drafts.items).toHaveLength(1);
     expect(drafts.items[0].name).toBe("Summer Mix");
-  });
 
-  it("renames a draft via NameDialog", () => {
-    const drafts = createDraftPlaylists();
-    const d = drafts.create("Old Name");
-    drafts.promptRename(d.id);
-    expect(app.nameDialog?.initial).toBe("Old Name");
+    drafts.promptRename(createdId!);
+    expect(app.nameDialog?.initial).toBe("Summer Mix");
     expect(app.nameDialog?.nonEmpty).toBe(true);
-    app.nameDialog?.onSubmit?.("New Name");
-    expect(drafts.get(d.id)?.name).toBe("New Name");
+    app.nameDialog?.onSubmit?.("Winter Mix");
+    expect(drafts.get(createdId!)?.name).toBe("Winter Mix");
   });
 
   it("prunes unused drafts automatically", () => {
     const drafts = createDraftPlaylists();
     const d1 = drafts.create("First");
-    const d2 = drafts.create("Second");
-    expect(drafts.items).toHaveLength(2);
+    const d2 = drafts.create("Keep");
     drafts.prune([d2.id]);
     expect(drafts.items.map((d) => d.id)).toEqual([d2.id]);
     expect(drafts.get(d1.id)).toBeUndefined();

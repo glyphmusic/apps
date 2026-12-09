@@ -30,6 +30,9 @@ Before opening a pull request, read https://docs.glyph.my/contributing/pull-requ
 one issue per pull request, the description template in
 `.github/pull_request_template.md`, a `## Unreleased` changelog entry, the
 wording check, and a last line `Agent: <model slug> via <tool>`.
+Do not add unnecessary unit tests to pull requests: only include new tests when
+they cover genuinely critical behavior (security, auth, data integrity, sync,
+protocol compatibility, subtle regressions, or i18n parity).
 
 # Writing
 

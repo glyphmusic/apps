@@ -257,23 +257,17 @@ mod tests {
     }
 
     #[test]
-    fn scores_exact_match_high() {
+    fn scores_picks_best_and_parses_synced_lyrics() {
         let r = rec("Believer", "Imagine Dragons", 204.0, true);
         assert!(r.match_score("Believer", "Imagine Dragons", Some(204_000)) > 0.98);
         assert!(r.match_score("Other Song", "Someone", Some(100_000)) < 0.4);
-    }
 
-    #[test]
-    fn picks_best_with_threshold() {
         let recs = vec![rec("Believer (Live)", "Imagine Dragons", 260.0, true), rec("Believer", "Imagine Dragons", 204.0, false)];
         let (best, score) = pick_best(&recs, "Believer", "Imagine Dragons", Some(204_000)).unwrap();
         assert_eq!(best.track_name, "Believer");
         assert!(score > 0.9);
         assert!(pick_best(&recs, "Completely Different", "Nobody", Some(10_000)).is_none());
-    }
 
-    #[test]
-    fn parses_api_json_and_synced() {
         let json = r#"{"id":379,"trackName":"Believer","artistName":"Imagine Dragons","albumName":"Evolve",
             "duration":204.0,"instrumental":false,"plainLyrics":"First","syncedLyrics":"[00:01.50] First\n[00:03.00] Second"}"#;
         let r: LrcRecord = serde_json::from_str(json).unwrap();

@@ -152,15 +152,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn profile_input() {
+    fn profile_url_and_playlist_items() {
         assert_eq!(profile_url("Odesza").unwrap(), "https://soundcloud.com/odesza");
         assert_eq!(profile_url("@odesza").unwrap(), "https://soundcloud.com/odesza");
         assert_eq!(profile_url("https://soundcloud.com/odesza/likes").unwrap(), "https://soundcloud.com/odesza");
         assert!(profile_url("https://example.com/odesza").is_err());
-    }
 
-    #[test]
-    fn playlist_items() {
         let items: Vec<serde_json::Value> = serde_json::from_str(
             r#"[{"id":5,"title":"Set","track_count":7,"artwork_url":"https://i1.sndcdn.com/a-large.jpg","permalink_url":"https://soundcloud.com/u/sets/set"},
                 {"playlist":{"id":6,"title":"Liked set","track_count":2}}]"#,

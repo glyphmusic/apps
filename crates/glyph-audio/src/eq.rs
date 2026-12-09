@@ -318,17 +318,13 @@ mod tests {
         assert!((quiet - 0.5).abs() < 0.03, "6 dB headroom gave {quiet}");
         set_extras(0.0, 0.0);
         set(false, [0.0; 10]);
-    }
 
-    #[test]
-    fn curve_max_matches_the_filters() {
-        let rate = 48_000.0;
-        // Old Bass Boost: neighbouring bands add up past the biggest single band.
+        // Neighbouring bands add up past the biggest single band.
         let g = [6.0, 5.0, 4.0, 2.5, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0];
         let coefs: Vec<Coef> = BANDS.iter().zip(g).enumerate().filter(|(_, (_, g))| *g != 0.0)
-            .map(|(i, (&f, g))| design(if i == 0 { Kind::LowShelf } else { Kind::Peak }, f, g, rate)).collect();
-        let m = curve_max_db(&coefs, rate);
+            .map(|(i, (&f, g))| design(if i == 0 { Kind::LowShelf } else { Kind::Peak }, f, g, 48_000.0)).collect();
+        let m = curve_max_db(&coefs, 48_000.0);
         assert!((6.4..7.2).contains(&m), "{m}");
-        assert_eq!(curve_max_db(&[], rate), 0.0);
+        assert_eq!(curve_max_db(&[], 48_000.0), 0.0);
     }
 }

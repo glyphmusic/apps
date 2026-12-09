@@ -167,7 +167,7 @@ mod tests {
     }
 
     #[test]
-    fn pauses_and_plays_on_after_a_video() {
+    fn pauses_and_resumes_only_for_short_non_music_videos() {
         let t = Instant::now();
         let mut w = Watch::new();
         assert_eq!(s(&mut w, t, false, false, true), Action::None);
@@ -178,11 +178,8 @@ mod tests {
         assert_eq!(s(&mut w, t + Duration::from_secs(62), false, false, false), Action::None);
         assert_eq!(s(&mut w, t + Duration::from_secs(64), false, false, false), Action::Resume);
         assert_eq!(s(&mut w, t + Duration::from_secs(65), false, false, true), Action::None);
-    }
 
-    #[test]
-    fn a_short_gap_between_videos_does_not_resume() {
-        let t = Instant::now();
+        // Short gap between videos does not resume prematurely.
         let mut w = Watch::new();
         s(&mut w, t, false, false, true);
         assert_eq!(s(&mut w, t, true, false, true), Action::Pause);
@@ -191,11 +188,8 @@ mod tests {
         assert_eq!(s(&mut w, t + Duration::from_secs(13), false, false, false), Action::None);
         assert_eq!(s(&mut w, t + Duration::from_secs(16), false, false, false), Action::None);
         assert_eq!(s(&mut w, t + Duration::from_secs(17), false, false, false), Action::Resume);
-    }
 
-    #[test]
-    fn music_apps_and_long_videos_do_not_resume() {
-        let t = Instant::now();
+        // Music apps and long videos do not resume.
         let mut w = Watch::new();
         s(&mut w, t, false, false, true);
         assert_eq!(s(&mut w, t, true, true, true), Action::Pause);
@@ -211,7 +205,7 @@ mod tests {
     }
 
     #[test]
-    fn user_choices_win() {
+    fn respects_user_choices_and_unsure_sound() {
         let t = Instant::now();
         // Play pressed while the video runs: not paused again.
         let mut w = Watch::new();
@@ -229,12 +223,8 @@ mod tests {
         // Setting off: nothing.
         let mut w = Watch::new();
         assert_eq!(w.step(t, false, true, true, false, true, true), Action::None);
-    }
 
-    #[test]
-    fn unsure_sound_does_not_resume() {
         // Focus gone, but the other player was never seen: stay paused.
-        let t = Instant::now();
         let mut w = Watch::new();
         w.step(t, true, true, false, false, false, true);
         assert_eq!(w.step(t, true, true, true, false, false, true), Action::Pause);

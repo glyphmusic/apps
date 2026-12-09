@@ -328,16 +328,13 @@ mod tests {
     use super::*;
 
     #[test]
-    fn addresses() {
+    fn addresses_and_protocol() {
         assert_eq!(Address::parse("pi.local"), Some(Address { host: "pi.local".into(), port: 6600, password: None }));
         assert_eq!(Address::parse("pw@10.0.0.2:6601"), Some(Address { host: "10.0.0.2".into(), port: 6601, password: Some("pw".into()) }));
         assert_eq!(Address::parse("[::1]:6600").map(|a| a.host), Some("::1".into()));
         assert_eq!(Address::parse("  "), None);
         assert_eq!(quote("a \"b\" \\"), "\"a \\\"b\\\" \\\\\"");
-    }
 
-    #[test]
-    fn talks_the_protocol() {
         let l = TcpListener::bind(("127.0.0.1", 0)).unwrap();
         let port = l.local_addr().unwrap().port();
         std::thread::spawn(move || {

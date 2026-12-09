@@ -22,7 +22,7 @@
 // open invite link https://glyph.my/i/demo1234ab; one direct invite
 // ("Road Trip Radio" from sol_v, code demoinv001) waits to be accepted.
 import type { DemoCtx, DemoHandler } from "../demo";
-import type { CollabList, CollabPlaylist, CollabSummary, InviteInfo, Person, Playlist, PlaylistHit, Track } from "../types";
+import type { CollabList, CollabPlaylist, CollabSummary, InviteInfo, PendingInvite, Person, Playlist, PlaylistHit, Track } from "../types";
 import { TRACKS, hash } from "../demo-data";
 
 const sha = (seed: string) => "aa" + hash(seed).toString(16).padStart(62, "0");
@@ -46,8 +46,10 @@ const shared = new Map<string, { members: Person[]; link: string | null }>([
 let invites: InviteInfo[] = [
   { code: "demoinv001", owner: SOL, playlist_id: "pp-sol_v-0", name: "Road Trip Radio", cover: null, songs: 12, direct: true },
 ];
-/** Invites I sent by handle (nothing to show, kept so a second invite is refused). */
-const sent = new Set<string>();
+/** Invites I sent by handle (playlist id -> pending invites). */
+const sent = new Map<string, PendingInvite[]>([
+  ["pl-2", [{ code: "demosent01", person: SOL }]],
+]);
 
 const lib = (ctx: DemoCtx) => ctx.library;
 const find = (ctx: DemoCtx, id: unknown) => lib(ctx).playlists.find((p) => p.id === id);
@@ -79,10 +81,11 @@ function build(ctx: DemoCtx, p: Playlist): CollabPlaylist {
     const x = byId(uid);
     if (x) seen.set(x.id, x);
   }
+  const pending = joined ? [] : (sent.get(p.id) ?? []);
   return {
     owner, id: joined ? p.collab!.id : p.id, name: p.name, description: p.description ?? "", cover: null,
     tracks: p.tracks, added_by, added_at: { ...(p.track_added_at ?? {}) }, members, people: [...seen.values()],
-    role: joined ? "member" : "owner", link: joined ? null : shared.get(p.id)?.link ?? null, ready: true,
+    role: joined ? "member" : "owner", link: joined ? null : shared.get(p.id)?.link ?? null, pending, ready: true,
   };
 }
 
@@ -139,9 +142,11 @@ export const handlers: Record<string, DemoHandler> = {
     const handle = typeof a.handle === "string" ? a.handle.trim().replace(/^@/, "").toLowerCase() : "";
     if (handle) {
       if (handle === DEMO_ME.handle) throw new Error("bad_request: that is you");
-      if (st.members.some((m) => m.handle === handle) || sent.has(`${p.id}:${handle}`)) throw new Error("bad_request: already invited");
+      const list = sent.get(p.id) ?? [];
+      if (st.members.some((m) => m.handle === handle) || list.some((x) => x.person.handle === handle)) throw new Error("bad_request: already invited");
       if (!SEARCHABLE.includes(handle)) throw new Error("not_found");
-      sent.add(`${p.id}:${handle}`);
+      const target = PEOPLE.get(handle) ?? person(handle);
+      sent.set(p.id, [...list, { code: `demosent${hash(`${p.id}:${handle}`).toString(36).slice(0, 6)}`, person: target }]);
       sync(ctx);
       ctx.saveLibrary();
       return {};
@@ -207,7 +212,14 @@ export const handlers: Record<string, DemoHandler> = {
     return sum;
   },
 
-  collab_decline: (_, a) => { invites = invites.filter((i) => i.code !== String(a.code ?? "")); },
+  collab_decline: (_, a) => {
+    const code = String(a.code ?? "");
+    invites = invites.filter((i) => i.code !== code);
+    for (const [pid, list] of sent) {
+      const next = list.filter((x) => x.code !== code);
+      if (next.length !== list.length) sent.set(pid, next);
+    }
+  },
 
   share_open: (_, a) => {
     const id = String(a.id ?? "AbC123xy");

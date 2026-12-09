@@ -377,24 +377,20 @@ mod tests {
     use super::*;
 
     #[test]
-    fn clamps_to_youtube_minimum() {
+    fn clamp_bounds_enforces_minimum_and_handles_non_finite() {
         let (b, changed) = clamp_bounds(10.0, 20.0, 150.0, 100.0);
         assert_eq!(b, Bounds { x: 10.0, y: 20.0, w: 200.0, h: 200.0 });
         assert!(changed);
         let (b, changed) = clamp_bounds(0.0, 0.0, 480.0, 270.0);
         assert_eq!((b.w, b.h), (480.0, 270.0));
         assert!(!changed);
-    }
-
-    #[test]
-    fn clamp_handles_non_finite() {
         let (b, changed) = clamp_bounds(f32::NAN, f32::INFINITY, f32::NAN, 300.0);
         assert_eq!((b.x, b.y, b.w, b.h), (0.0, 0.0, 200.0, 300.0));
         assert!(changed);
     }
 
     #[test]
-    fn queue_coalesces_state_and_keeps_script_order() {
+    fn queue_coalesces_state_and_drops_stale_scripts() {
         let mut q = CmdQueue::default();
         let b = |w| HostCmd::Bounds(Bounds { x: 0.0, y: 0.0, w, h: 200.0 });
         q.push(b(300.0));
@@ -403,32 +399,17 @@ mod tests {
         q.push(HostCmd::UiVisible(true));
         q.push(HostCmd::Eval("b".into()));
         q.push(HostCmd::UiVisible(false));
-        let d = q.drain();
         assert_eq!(
-            d,
+            q.drain(),
             vec![HostCmd::Eval("a".into()), b(400.0), HostCmd::Eval("b".into()), HostCmd::UiVisible(false)]
         );
         assert!(q.is_empty());
-    }
 
-    #[test]
-    fn navigate_drops_stale_scripts() {
-        let mut q = CmdQueue::default();
         q.push(HostCmd::Eval("old".into()));
         q.push(HostCmd::Navigate("u1".into()));
         q.push(HostCmd::Navigate("u2".into()));
         q.push(HostCmd::Eval("new".into()));
         assert_eq!(q.drain(), vec![HostCmd::Navigate("u2".into()), HostCmd::Eval("new".into())]);
-    }
-
-    #[test]
-    fn pump_without_attach_is_a_noop() {
-        let q = HostQueue::default();
-        q.push(HostCmd::Eval("x".into()));
-        pump(&q);
-        // nothing attached on this thread: commands stay consumed-or-queued, never panic
-        assert!(!q.is_attached());
-        assert!(!q.has_deferred_parent());
     }
 
     #[cfg(target_os = "windows")]

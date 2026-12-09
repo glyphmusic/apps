@@ -121,22 +121,19 @@ mod tests {
     use super::*;
 
     #[test]
-    fn clock_uses_the_fastest_round_trip() {
+    fn clock_sync_picks_fastest_and_evicts_old() {
         let mut c = ClockSync::default();
         assert_eq!(c.offset(), None);
-        // Slow answer: server 5_000 seen between 1_000 and 1_400 → offset 3_800.
+        // Slow answer: server 5_000 seen between 1_000 and 1_400 -> offset 3_800.
         c.add(1_000, 5_000, 1_400);
-        // Fast answer: server 6_020 between 2_000 and 2_040 → offset 4_000.
+        // Fast answer: server 6_020 between 2_000 and 2_040 -> offset 4_000.
         c.add(2_000, 6_020, 2_040);
         assert_eq!(c.offset(), Some(4_000));
         assert_eq!(c.best_rtt(), Some(40));
         // Clock going backwards is ignored.
         c.add(3_000, 1, 2_000);
         assert_eq!(c.offset(), Some(4_000));
-    }
 
-    #[test]
-    fn clock_forgets_old_samples() {
         let mut c = ClockSync::default();
         c.add(0, 1_000, 2);
         for i in 0..ClockSync::KEEP as u64 {
@@ -163,15 +160,12 @@ mod tests {
     }
 
     #[test]
-    fn votes_move_songs_up_and_keep_ties_in_order() {
+    fn votes_and_guest_handover() {
         let keys: Vec<String> = ["a", "b", "c", "d"].map(String::from).to_vec();
         let votes = HashMap::from([("c".to_string(), 2), ("d".to_string(), 1), ("b".to_string(), 1)]);
         assert_eq!(vote_order(&keys, &votes), ["c", "b", "d", "a"]);
         assert_eq!(vote_order(&keys, &HashMap::new()), keys);
-    }
 
-    #[test]
-    fn guests_take_over_one_after_another() {
         let m = |h: &str, host: bool| Member { handle: h.into(), host, avatar: None };
         let members = vec![m("host", true), m("ana", false), m("ben", false)];
         assert!(!should_take_over(&members, "ana", HANDOVER_MS - 1));

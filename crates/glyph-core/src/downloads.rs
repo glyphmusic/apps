@@ -1062,7 +1062,7 @@ fn sanitize(s: &str) -> String {
 #[cfg(test)]
 mod tests {
     #[test]
-    fn download_parallelism_respects_config_and_network() {
+    fn parallelism_filenames_and_quality_urls() {
         use glyph_protocol::network::Class::*;
         assert_eq!(super::parallelism(5, true, Slow), 1);
         assert_eq!(super::parallelism(5, true, Standard), 3);
@@ -1070,6 +1070,20 @@ mod tests {
         assert_eq!(super::parallelism(5, false, Slow), 5);
         assert_eq!(super::parallelism(999, false, Fast), 10);
         assert_eq!(super::parallelism(0, false, Fast), 1);
+
+        let u = "https://prod-1.storage.jamendo.com/download/track/168/mp32/";
+        assert_eq!(jamendo_format_url(u, AudioQuality::High).as_deref(), Some("https://prod-1.storage.jamendo.com/download/track/168/flac/"));
+        assert_eq!(jamendo_format_url(u, AudioQuality::Low).as_deref(), Some("https://prod-1.storage.jamendo.com/download/track/168/mp31/"));
+        assert_eq!(jamendo_format_url(u, AudioQuality::Standard), None);
+        assert_eq!(jamendo_format_url("https://x.test/a.mp3", AudioQuality::High), None);
+
+        assert_eq!(sanitize("AC/DC - What? <Live>"), "AC_DC - What_ _Live_");
+        assert_eq!(sanitize("  ..  "), "track");
+        assert_eq!(extension("audio/ogg", "/x"), "ogg");
+        assert_eq!(extension("", "/a/b.flac"), "flac");
+        assert_eq!(extension("application/octet-stream", "/download"), "mp3");
+        assert_eq!(extension("audio/webm", "/download"), "webm");
+        assert_eq!(extension("audio/aac", "/download"), "aac");
     }
 
     #[tokio::test]
@@ -1089,7 +1103,7 @@ mod tests {
     }
 
     #[test]
-    fn download_snapshot_is_reused_and_invalidated_after_store_remove_and_move() {
+    fn index_snapshot_metadata_and_roundtrip() {
         use std::sync::Arc;
         let dir = tempfile::tempdir().unwrap();
         let dest = tempfile::tempdir().unwrap();
@@ -1103,51 +1117,28 @@ mod tests {
         let saved = downloads.tracks_snapshot();
         assert_eq!(saved.len(), 1);
         assert!(Arc::ptr_eq(&saved, &downloads.tracks_snapshot()));
+        assert!(downloads.update_meta(&song, Some("Album"), Some("https://e-cdns-images.dzcdn.net/images/cover/x/500x500.jpg")));
+        assert!(!downloads.update_meta(&song, Some("Other"), Some("https://i.ytimg.com/vi/abc/hqdefault.jpg")));
+
+        let mut other_src = song.clone();
+        other_src.source = glyph_protocol::ProviderId::Spotify;
+        let reloaded = super::Downloads::load(dir.path().to_path_buf());
+        assert!(reloaded.contains(&song) && reloaded.contains(&other_src));
+        let t = reloaded.tracks().pop().unwrap();
+        assert_eq!(t.album.as_deref(), Some("Album"));
+        assert!(t.cover_url.unwrap().contains("dzcdn"));
+        assert_eq!(reloaded.free_name(&song, "mp3"), "Band - Song (2).mp3");
+
         downloads.move_to(dest.path().to_path_buf()).unwrap();
         assert_eq!(downloads.tracks_snapshot().len(), 1);
         assert!(downloads.local(&song).is_some());
         assert!(downloads.remove(&song));
         assert!(downloads.tracks_snapshot().is_empty());
-        // A previously handed-out snapshot remains immutable.
         assert_eq!(saved.len(), 1);
     }
 
     #[test]
-    fn found_album_and_cover_are_kept_in_the_index() {
-        let dir = tempfile::tempdir().unwrap();
-        let downloads = super::Downloads::load(dir.path().to_path_buf());
-        let src = dir.path().join("src.mp3");
-        std::fs::write(&src, b"abc").unwrap();
-        let song = crate::dedupe::test_track(glyph_protocol::ProviderId::Archive, "1", "Song", "Band", Some(200));
-        downloads.store_file(&song, glyph_protocol::ProviderId::Archive, &src, "mp3").unwrap();
-        assert!(downloads.update_meta(&song, Some("Album"), Some("https://e-cdns-images.dzcdn.net/images/cover/x/500x500.jpg")));
-        // A YouTube thumbnail never replaces a real cover; nothing new: no change.
-        assert!(!downloads.update_meta(&song, Some("Other"), Some("https://i.ytimg.com/vi/abc/hqdefault.jpg")));
-        let again = super::Downloads::load(dir.path().to_path_buf());
-        let t = again.tracks().pop().unwrap();
-        assert_eq!(t.album.as_deref(), Some("Album"));
-        assert!(t.cover_url.unwrap().contains("dzcdn"));
-        // Lookups with the original song (no album) still find it.
-        assert!(again.contains(&song));
-    }
-
-    #[test]
-    fn failed_folder_move_keeps_original_index_and_files() {
-        let (a, b) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
-        let downloads = super::Downloads::load(a.path().to_path_buf());
-        let src = a.path().join("src.mp3");
-        std::fs::write(&src, b"abc").unwrap();
-        let song = crate::dedupe::test_track(glyph_protocol::ProviderId::Archive, "1", "Song", "Band", Some(200));
-        let stored = downloads.store_file(&song, glyph_protocol::ProviderId::Archive, &src, "mp3").unwrap();
-        std::fs::create_dir(b.path().join(super::INDEX)).unwrap();
-        assert!(downloads.move_to(b.path().to_path_buf()).is_err());
-        assert_eq!(downloads.dir(), a.path());
-        assert_eq!(std::fs::read(stored).unwrap(), b"abc");
-        assert!(super::Downloads::load(a.path().to_path_buf()).contains(&song));
-    }
-
-    #[test]
-    fn moving_the_folder_keeps_songs_and_never_overwrites() {
+    fn folder_move_preserves_files_and_handles_failures() {
         let (a, b) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
         let downloads = super::Downloads::load(a.path().to_path_buf());
         let src = a.path().join("src.mp3");
@@ -1155,7 +1146,6 @@ mod tests {
         let song = crate::dedupe::test_track(glyph_protocol::ProviderId::Archive, "1", "Song", "Band", Some(200));
         let stored = downloads.store_file(&song, glyph_protocol::ProviderId::Archive, &src, "mp3").unwrap();
         let name = stored.file_name().unwrap().to_owned();
-        // Someone else's file with the same name already lives in the new folder.
         std::fs::write(b.path().join(&name), b"mine").unwrap();
         let report = downloads.move_to(b.path().to_path_buf()).unwrap();
         assert_eq!(report, super::MoveReport { moved: 1, failed: 0 });
@@ -1163,12 +1153,18 @@ mod tests {
         let (path, _) = downloads.local(&song).unwrap();
         assert!(path.starts_with(b.path()));
         assert_eq!(std::fs::read(&path).unwrap(), b"abc");
-        // A fresh load of the new folder finds the song again.
+        assert!(super::Downloads::load(b.path().to_path_buf()).contains(&song));
+
+        let c = tempfile::tempdir().unwrap();
+        std::fs::create_dir(c.path().join(super::INDEX)).unwrap();
+        assert!(downloads.move_to(c.path().to_path_buf()).is_err());
+        assert_eq!(downloads.dir(), b.path());
+        assert_eq!(std::fs::read(&path).unwrap(), b"abc");
         assert!(super::Downloads::load(b.path().to_path_buf()).contains(&song));
     }
 
     #[test]
-    fn simultaneous_file_reservations_do_not_share_a_part_file() {
+    fn pending_reservations_are_unique_and_cleaned_on_drop() {
         let dir = tempfile::tempdir().unwrap();
         let downloads = super::Downloads::load(dir.path().to_path_buf());
         let track = crate::dedupe::test_track(glyph_protocol::ProviderId::YouTube, "test", "Song", "Band", Some(200));
@@ -1176,6 +1172,12 @@ mod tests {
         let second = downloads.reserve_name(&track, "m4a").unwrap();
         assert_ne!(first.0, second.0);
         assert_ne!(first.1, second.1);
+
+        let path = dir.path().join("song.part");
+        let mut pending = PendingFile::new(std::fs::File::create(&path).unwrap(), path.clone());
+        pending.file.as_mut().unwrap().write_all(b"unfinished").unwrap();
+        drop(pending);
+        assert!(!path.exists());
     }
 
     use super::*;
@@ -1217,28 +1219,8 @@ mod tests {
         assert_eq!(p.fraction(), None);
     }
 
-    #[test]
-    fn jamendo_quality_urls() {
-        let u = "https://prod-1.storage.jamendo.com/download/track/168/mp32/";
-        assert_eq!(jamendo_format_url(u, AudioQuality::High).as_deref(), Some("https://prod-1.storage.jamendo.com/download/track/168/flac/"));
-        assert_eq!(jamendo_format_url(u, AudioQuality::Low).as_deref(), Some("https://prod-1.storage.jamendo.com/download/track/168/mp31/"));
-        assert_eq!(jamendo_format_url(u, AudioQuality::Standard), None);
-        assert_eq!(jamendo_format_url("https://x.test/a.mp3", AudioQuality::High), None);
-    }
-
-    #[test]
-    fn names_are_safe() {
-        assert_eq!(sanitize("AC/DC - What? <Live>"), "AC_DC - What_ _Live_");
-        assert_eq!(sanitize("  ..  "), "track");
-        assert_eq!(extension("audio/ogg", "/x"), "ogg");
-        assert_eq!(extension("", "/a/b.flac"), "flac");
-        assert_eq!(extension("application/octet-stream", "/download"), "mp3");
-        assert_eq!(extension("audio/webm", "/download"), "webm");
-        assert_eq!(extension("audio/aac", "/download"), "aac");
-    }
-
     #[tokio::test]
-    async fn complete_downloads_are_hashed_and_broken_transfers_leave_no_file() {
+    async fn http_downloads_hash_complete_chunked_and_drop_broken() {
         use std::io::{Read, Write};
         let dir = tempfile::tempdir().unwrap();
         let d = Downloads::load(dir.path().to_path_buf());
@@ -1271,107 +1253,7 @@ mod tests {
             }
             assert!(!std::fs::read_dir(dir.path()).unwrap().any(|e| e.unwrap().path().extension().is_some_and(|x| x == "part")));
         }
-    }
 
-    #[test]
-    fn cancelling_a_pending_file_removes_its_reservation() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("song.part");
-        let mut pending = PendingFile::new(std::fs::File::create(&path).unwrap(), path.clone());
-        pending.file.as_mut().unwrap().write_all(b"unfinished").unwrap();
-        drop(pending);
-        assert!(!path.exists());
-    }
-
-    #[test]
-    fn refresh_installs_complete_changes_and_keeps_identical_files() {
-        let dir = tempfile::tempdir().unwrap();
-        let source = dir.path().join("source.mp3");
-        std::fs::write(&source, b"old").unwrap();
-        let d = Downloads::load(dir.path().join("downloads"));
-        let t = track("Refresh");
-        d.store_copy(&t, ProviderId::Archive, &source).unwrap();
-        let old = d.map.lock().unwrap()[&track_key(&t)].clone();
-        let held = std::fs::File::open(d.dir().join(&old.file)).unwrap();
-        std::fs::write(&source, b"new complete audio").unwrap();
-        let mut fresh = old.clone();
-        fresh.bytes = 18;
-        fresh.revision.sha256 = Some(digest_file(&source).unwrap());
-        d.install_refresh(&old, fresh, &source).unwrap();
-        let changed = d.map.lock().unwrap()[&track_key(&t)].clone();
-        assert_ne!(changed.file, old.file);
-        assert_eq!(std::fs::read(d.local(&t).unwrap().0).unwrap(), b"new complete audio");
-        d.install_refresh(&changed, changed.clone(), &source).unwrap();
-        assert_eq!(d.map.lock().unwrap()[&track_key(&t)].file, changed.file);
-        drop(held);
-    }
-
-    #[test]
-    fn refresh_never_claims_youtube_downloads() {
-        let dir = tempfile::tempdir().unwrap();
-        let source = dir.path().join("source.m4a");
-        std::fs::write(&source, b"audio").unwrap();
-        let d = Downloads::load(dir.path().join("downloads"));
-        let (yt, archive) = (track("Video"), track("Archived"));
-        d.store_copy(&yt, ProviderId::YouTube, &source).unwrap();
-        d.store_copy(&archive, ProviderId::Archive, &source).unwrap();
-        for e in d.map.lock().unwrap().values_mut() {
-            e.ts = 0;
-            e.revision.checked_at = 0;
-        }
-        let claimed = d.claim_refresh(10);
-        assert_eq!(claimed.len(), 1);
-        assert_eq!(claimed[0].provider, ProviderId::Archive);
-    }
-
-    #[test]
-    fn refresh_cannot_resurrect_removed_downloads_or_replace_on_failure() {
-        let dir = tempfile::tempdir().unwrap();
-        let source = dir.path().join("source.mp3");
-        std::fs::write(&source, b"old").unwrap();
-        let d = Downloads::load(dir.path().join("downloads"));
-        let t = track("Cancelled");
-        let path = d.store_copy(&t, ProviderId::Archive, &source).unwrap();
-        let old = d.map.lock().unwrap()[&track_key(&t)].clone();
-        let mut fresh = old.clone();
-        fresh.revision.sha256 = Some("different".into());
-        assert!(d.install_refresh(&old, fresh.clone(), &dir.path().join("missing.mp3")).is_err());
-        assert_eq!(std::fs::read(path).unwrap(), b"old");
-        assert!(d.remove(&t));
-        d.install_refresh(&old, fresh, &source).unwrap();
-        assert!(!d.contains(&t));
-        assert!(d.tracks().is_empty());
-    }
-
-    #[test]
-    fn index_round_trip_and_remove() {
-        let dir = std::env::temp_dir().join(format!("glyph-dl-test-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        let d = Downloads::load(dir.clone());
-        let t = track("Song");
-        let name = d.free_name(&t, "mp3");
-        assert_eq!(name, "Band - Song.mp3");
-        std::fs::write(dir.join(&name), b"x").unwrap();
-        d.map.lock().unwrap().insert(track_key(&t), Entry { track: t.clone(), file: name.clone(), provider: ProviderId::Archive, bytes: 1, ts: 1, revision: Revision::default() });
-        d.save();
-        // Same song from another source counts as downloaded.
-        let mut other = t.clone();
-        other.source = ProviderId::Spotify;
-        let d2 = Downloads::load(dir.clone());
-        assert!(d2.contains(&other));
-        assert_eq!(d2.free_name(&t, "mp3"), "Band - Song (2).mp3");
-        assert!(d2.remove(&t));
-        assert!(!dir.join(&name).exists());
-        assert!(d2.tracks().is_empty());
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    #[tokio::test]
-    async fn chunked_download_reports_progress_without_content_length() {
-        use std::io::{Read, Write};
-        let dir = tempfile::tempdir().unwrap();
-        let d = Downloads::load(dir.path().to_path_buf());
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let address = listener.local_addr().unwrap();
         let server = std::thread::spawn(move || {
@@ -1398,6 +1280,47 @@ mod tests {
         server.join().unwrap();
         assert_eq!(std::fs::read(&path).unwrap(), b"abcdefgh");
         assert_eq!(prog.fraction(), Some(1.0));
+    }
+
+    #[test]
+    fn refresh_updates_safely_and_skips_youtube_or_removed() {
+        let dir = tempfile::tempdir().unwrap();
+        let source = dir.path().join("source.mp3");
+        std::fs::write(&source, b"old").unwrap();
+        let d = Downloads::load(dir.path().join("downloads"));
+        let t = track("Refresh");
+        d.store_copy(&t, ProviderId::Archive, &source).unwrap();
+        let old = d.map.lock().unwrap()[&track_key(&t)].clone();
+        let held = std::fs::File::open(d.dir().join(&old.file)).unwrap();
+        std::fs::write(&source, b"new complete audio").unwrap();
+        let mut fresh = old.clone();
+        fresh.bytes = 18;
+        fresh.revision.sha256 = Some(digest_file(&source).unwrap());
+        d.install_refresh(&old, fresh.clone(), &source).unwrap();
+        let changed = d.map.lock().unwrap()[&track_key(&t)].clone();
+        assert_ne!(changed.file, old.file);
+        assert_eq!(std::fs::read(d.local(&t).unwrap().0).unwrap(), b"new complete audio");
+        d.install_refresh(&changed, changed.clone(), &source).unwrap();
+        assert_eq!(d.map.lock().unwrap()[&track_key(&t)].file, changed.file);
+        let mut different = fresh.clone();
+        different.revision.sha256 = Some("different".into());
+        assert!(d.install_refresh(&changed, different, &dir.path().join("missing.mp3")).is_err());
+        drop(held);
+        assert!(d.remove(&t));
+        d.install_refresh(&changed, fresh, &source).unwrap();
+        assert!(!d.contains(&t));
+
+        let yt = track("Video");
+        let archive = track("Archived");
+        d.store_copy(&yt, ProviderId::YouTube, &source).unwrap();
+        d.store_copy(&archive, ProviderId::Archive, &source).unwrap();
+        for e in d.map.lock().unwrap().values_mut() {
+            e.ts = 0;
+            e.revision.checked_at = 0;
+        }
+        let claimed = d.claim_refresh(10);
+        assert_eq!(claimed.len(), 1);
+        assert_eq!(claimed[0].provider, ProviderId::Archive);
     }
 
     #[test]
@@ -1428,7 +1351,6 @@ mod tests {
         use std::io::{Read, Write};
         let dir = tempfile::tempdir().unwrap();
         let d = Downloads::load(dir.path().to_path_buf());
-        // 2.5 MiB payload -> 3 ranges of 1 MiB / 1 MiB / 0.5 MiB.
         let payload: Vec<u8> = (0..(2 * 1024 * 1024 + 512 * 1024)).map(|i| (i % 251) as u8).collect();
         let total = payload.len();
         let payload_srv = Arc::new(payload.clone());

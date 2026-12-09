@@ -15,6 +15,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 static PENDING_SHOW: AtomicBool = AtomicBool::new(false);
+static UI_READY: AtomicBool = AtomicBool::new(false);
 static APP: std::sync::OnceLock<tauri::AppHandle> = std::sync::OnceLock::new();
 static BASE_ICON: std::sync::OnceLock<Option<(u32, u32, Vec<u8>)>> = std::sync::OnceLock::new();
 use std::time::Duration;
@@ -348,6 +349,7 @@ pub fn setup(app: &tauri::App, core: &Arc<Core>) {
             let h_fallback = handle.clone();
             std::thread::spawn(move || {
                 std::thread::sleep(Duration::from_millis(2500));
+                UI_READY.store(true, Ordering::Release);
                 if PENDING_SHOW.swap(false, Ordering::AcqRel) {
                     let h = h_fallback.clone();
                     let _ = h_fallback.run_on_main_thread(move || show_window(&h));
@@ -461,6 +463,7 @@ pub fn set_theme_icon(accent: u32, custom: Option<Vec<u8>>) {
 /// Called by the Svelte UI once its initial view (or splash) is mounted.
 #[tauri::command(rename_all = "snake_case")]
 pub fn ui_ready(app: tauri::AppHandle) {
+    UI_READY.store(true, Ordering::Release);
     if PENDING_SHOW.swap(false, Ordering::AcqRel) {
         show_window(&app);
     }
@@ -586,29 +589,36 @@ pub fn tick(core: &Arc<Core>) {
     }
 
     // Requests from the tray, the jump list or another start of Glyph.
-    while let Some(req) = crate::instance::try_recv() {
-        let req = req.strip_prefix("tray ").map(str::to_string).unwrap_or(req);
-        if req == "show" || req == "activate" {
-            show_window(&app);
-        } else if req == "quit" {
-            core.save_all_now();
-            app.exit(0);
-        } else if let Some(n) = req.strip_prefix("dock ").and_then(|n| n.parse::<usize>().ok()) {
-            dock_action(core, n);
-        } else if let Some(code) = req.strip_prefix("jam ") {
-            glyph_app::jam::open_link(core, code);
-            show_window(&app);
-        } else if let Some(id) = req.strip_prefix("plugin ") {
-            glyph_app::plugins::open_plugin(core, id);
-            show_window(&app);
-        } else if let Some(text) = req.strip_prefix("open ").or_else(|| req.strip_prefix("shared ")) {
-            core.emit("shared", text.to_string());
-            show_window(&app);
-        } else if let Some(list) = req.strip_prefix("files ") {
-            // "Open with" / "Send to": the files play at once.
-            let paths = crate::instance::split_files(list).into_iter().map(std::path::PathBuf::from).collect();
-            glyph_app::opened::open_files(core, paths, glyph_app::opened::Then::Play);
-            show_window(&app);
+    // Wait until the webview has mounted its listeners so cold-start deep links
+    // (e.g. glyph://invite/...) are never dropped before the UI is listening.
+    if UI_READY.load(Ordering::Acquire) {
+        while let Some(req) = crate::instance::try_recv() {
+            let req = req.strip_prefix("tray ").map(str::to_string).unwrap_or(req);
+            if req == "show" || req == "activate" {
+                show_window(&app);
+            } else if req == "quit" {
+                core.save_all_now();
+                app.exit(0);
+            } else if let Some(n) = req.strip_prefix("dock ").and_then(|n| n.parse::<usize>().ok()) {
+                dock_action(core, n);
+            } else if let Some(code) = req.strip_prefix("jam ") {
+                glyph_app::jam::open_link(core, code);
+                show_window(&app);
+            } else if let Some(code) = req.strip_prefix("invite ") {
+                core.emit("open_page", serde_json::json!({ "invite": code }));
+                show_window(&app);
+            } else if let Some(id) = req.strip_prefix("plugin ") {
+                glyph_app::plugins::open_plugin(core, id);
+                show_window(&app);
+            } else if let Some(text) = req.strip_prefix("open ").or_else(|| req.strip_prefix("shared ")) {
+                core.emit("shared", text.to_string());
+                show_window(&app);
+            } else if let Some(list) = req.strip_prefix("files ") {
+                // "Open with" / "Send to": the files play at once.
+                let paths = crate::instance::split_files(list).into_iter().map(std::path::PathBuf::from).collect();
+                glyph_app::opened::open_files(core, paths, glyph_app::opened::Then::Play);
+                show_window(&app);
+            }
         }
     }
 

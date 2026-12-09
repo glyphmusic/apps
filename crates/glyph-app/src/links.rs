@@ -72,10 +72,13 @@ pub fn invite_code(url: &str) -> Option<String> {
 }
 
 /// Maps a `glyph://` URL or `https://glyph.my/...` link to a request string
-/// (`jam <code>`, `plugin <id>`, or `open <url>`).
+/// (`jam <code>`, `invite <code>`, `plugin <id>`, or `open <url>`).
 pub fn request_for_url(url: &str) -> Option<String> {
     if url.starts_with(glyph_protocol::jam::APP_LINK_PREFIX) || glyph_protocol::jam::is_jam_text(url) {
         return glyph_protocol::jam::normalize_code(url).map(|code| format!("jam {code}"));
+    }
+    if let Some(code) = invite_code(url) {
+        return Some(format!("invite {code}"));
     }
     if let Some(id) = plugin_id(url) {
         return Some(format!("plugin {id}"));
@@ -192,7 +195,7 @@ mod tests {
     }
 
     #[test]
-    fn invite_links_open_the_invite() {
+    fn links_and_invites_parse() {
         use serde_json::json;
         let want = Some(IncomingAction::Page(json!({ "invite": "Ab3_x-9KqZ" })));
         assert_eq!(parse_incoming("glyph://invite/Ab3_x-9KqZ"), want);
@@ -202,13 +205,13 @@ mod tests {
         assert_eq!(invite_code("glyph://invite/../x"), None);
         assert_eq!(invite_code("glyph://invite/"), None);
         assert_eq!(invite_code("https://example.com/i/Ab3_x-9KqZ"), None);
-    }
 
-    #[test]
-    fn links_parse() {
         assert_eq!(request_for_url("glyph://jam/k7p2qx").as_deref(), Some("jam K7P2QX"));
         assert_eq!(request_for_url("https://glyph.my/jam/K7P2QX").as_deref(), Some("jam K7P2QX"));
         assert_eq!(request_for_url("glyph://jam/nope"), None);
+        assert_eq!(request_for_url("glyph://invite/Ab3_x-9KqZ").as_deref(), Some("invite Ab3_x-9KqZ"));
+        assert_eq!(request_for_url("https://glyph.my/i/Ab3_x-9KqZ?x=1").as_deref(), Some("invite Ab3_x-9KqZ"));
+        assert_eq!(request_for_url("glyph://invite/../x"), None);
         assert_eq!(request_for_url("glyph://p/AbC123xy").as_deref(), Some("open https://glyph.my/p/AbC123xy"));
         assert_eq!(request_for_url("https://example.com"), None);
         assert_eq!(request_for_url("glyph://plugin/sakura").as_deref(), Some("plugin sakura"));

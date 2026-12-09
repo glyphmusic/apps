@@ -411,49 +411,38 @@ mod tests {
     use super::*;
 
     #[test]
-    fn csv_google_takeout() {
-        let csv = "Video ID,Playlist Video Creation Timestamp\ndQw4w9WgXcQ,2024-01-01T00:00:00+00:00\nbad,2024\n";
-        let l = parse_csv(csv, "Liked music").unwrap();
-        assert_eq!(l.label, TAKEOUT_LABEL);
-        assert_eq!(l.tracks.len(), 1);
-        assert_eq!((l.tracks[0].id.as_str(), l.tracks[0].source), ("dQw4w9WgXcQ", ProviderId::YouTube));
-    }
+    fn csv_formats_takeout_exportify_and_semicolon() {
+        let takeout = "Video ID,Playlist Video Creation Timestamp\ndQw4w9WgXcQ,2024-01-01T00:00:00+00:00\nbad,2024\n";
+        let l1 = parse_csv(takeout, "Liked music").unwrap();
+        assert_eq!(l1.label, TAKEOUT_LABEL);
+        assert_eq!(l1.tracks.len(), 1);
+        assert_eq!((l1.tracks[0].id.as_str(), l1.tracks[0].source), ("dQw4w9WgXcQ", ProviderId::YouTube));
 
-    #[test]
-    fn csv_exportify() {
-        let csv = "\u{feff}Track URI,Track Name,Album Name,Artist Name(s),Duration (ms),ISRC\n\
+        let exportify = "\u{feff}Track URI,Track Name,Album Name,Artist Name(s),Duration (ms),ISRC\n\
             spotify:track:abc,\"Hello, World\",\"The \"\"LP\"\"\",A;B,201000,USX1\n\
             spotify:track:def,Second,Alb,C,100,\n";
-        let l = parse_csv(csv.trim_start_matches('\u{feff}'), "pl").unwrap();
-        assert_eq!(l.label, "spotify/csv");
-        assert_eq!(l.tracks.len(), 2);
-        let t = &l.tracks[0];
+        let l2 = parse_csv(exportify.trim_start_matches('\u{feff}'), "pl").unwrap();
+        assert_eq!((l2.label.as_str(), l2.tracks.len()), ("spotify/csv", 2));
+        let t = &l2.tracks[0];
         assert_eq!((t.title.as_str(), t.artist.as_str()), ("Hello, World", "A, B"));
         assert_eq!(t.album.as_deref(), Some("The \"LP\""));
-        assert_eq!(t.duration_ms, Some(201_000));
-        assert_eq!(t.isrc.as_deref(), Some("USX1"));
+        assert_eq!((t.duration_ms, t.isrc.as_deref()), (Some(201_000), Some("USX1")));
         assert_eq!((t.source, t.id.as_str()), (ProviderId::Spotify, "abc"));
-        assert!(l.tracks[1].isrc.is_none());
-    }
+        assert!(l2.tracks[1].isrc.is_none());
 
-    #[test]
-    fn csv_semicolon_and_multiline() {
-        let csv = "title;artist\n\"Multi\nline\";Band\nPlain;Other\n";
-        let l = parse_csv(csv, "x").unwrap();
-        assert_eq!(l.tracks.len(), 2);
-        assert_eq!(l.tracks[0].title, "Multi\nline");
+        let semi = "title;artist\n\"Multi\nline\";Band\nPlain;Other\n";
+        let l3 = parse_csv(semi, "x").unwrap();
+        assert_eq!((l3.tracks.len(), l3.tracks[0].title.as_str()), (2, "Multi\nline"));
         assert!(parse_csv("foo,bar\n1,2\n", "x").is_err());
     }
 
     #[test]
-    fn spotify_json_variants() {
+    fn spotify_json_variants_and_multi_playlist() {
         let pl = r#"{"playlists":[{"name":"Mine","items":[
             {"track":{"trackName":"A","artistName":"X","albumName":"L","trackUri":"spotify:track:1"}},
             {"track":null}]}]}"#;
         let l = parse_spotify_json(pl, "f").unwrap();
-        assert_eq!(l.name, "Mine");
-        assert_eq!(l.tracks.len(), 1);
-        assert_eq!(l.tracks[0].id, "1");
+        assert_eq!((l.name.as_str(), l.tracks.len(), l.tracks[0].id.as_str()), ("Mine", 1, "1"));
 
         let hist = r#"[{"endTime":"x","artistName":"X","trackName":"A","msPlayed":10},
                        {"endTime":"y","artistName":"X","trackName":"A","msPlayed":20},
@@ -464,51 +453,40 @@ mod tests {
         let t = &parse_spotify_json(lib, "l").unwrap().tracks[0];
         assert_eq!((t.title.as_str(), t.artist.as_str(), t.id.as_str()), ("S", "Q", "z"));
         assert!(parse_spotify_json("{\"a\":1}", "x").is_err());
-    }
 
-    #[test]
-    fn m3u_with_and_without_extinf() {
-        let m = "#EXTM3U\n#PLAYLIST:Road\n#EXTINF:215,Daft Punk - One More Time\n/music/a.mp3\n/music/03 - Some Title.flac\nhttp://x/y.mp3\n";
-        let l = parse_m3u(m, "file");
-        assert_eq!(l.name, "Road");
-        assert_eq!(l.tracks.len(), 3);
-        assert_eq!(l.tracks[0].artist, "Daft Punk");
-        assert_eq!(l.tracks[0].duration_ms, Some(215_000));
-        assert_eq!(l.tracks[1].title, "Some Title");
-    }
-
-    #[test]
-    fn xspf() {
-        let x = r#"<?xml version="1.0"?><playlist version="1" xmlns="http://xspf.org/ns/0/">
-          <title>Mix &amp; Match</title><trackList>
-          <track><location>file:///a.mp3</location><title>One</title><creator>Band</creator><album>LP</album><duration>180000</duration></track>
-          <track><title><![CDATA[Two <3]]></title><creator>Other</creator></track>
-          </trackList></playlist>"#;
-        let l = parse_xspf(x, "f");
-        assert_eq!(l.name, "Mix & Match");
-        assert_eq!(l.tracks.len(), 2);
-        assert_eq!(l.tracks[0].duration_ms, Some(180_000));
-        assert_eq!(l.tracks[1].title, "Two <3");
-    }
-
-    #[test]
-    fn spotify_json_splits_multiple_playlists() {
-        let pl = r#"{"playlists":[
+        let multi = r#"{"playlists":[
             {"name":"Chill","items":[{"track":{"trackName":"A","artistName":"X","trackUri":"spotify:track:1"}}]},
             {"name":"Gym","items":[{"track":{"trackName":"B","artistName":"Y","trackUri":"spotify:track:2"}},{"track":{"trackName":"C","artistName":"Z","trackUri":"spotify:track:3"}}]}
         ]}"#;
-        let lists = parse_spotify_json_lists(pl, "Playlist1").unwrap();
+        let lists = parse_spotify_json_lists(multi, "Playlist1").unwrap();
         assert_eq!(lists.len(), 2);
         assert_eq!((lists[0].name.as_str(), lists[0].tracks.len()), ("Chill", 1));
         assert_eq!((lists[1].name.as_str(), lists[1].tracks.len()), ("Gym", 2));
     }
 
     #[test]
+    fn m3u_and_xspf_playlists() {
+        let m = "#EXTM3U\n#PLAYLIST:Road\n#EXTINF:215,Daft Punk - One More Time\n/music/a.mp3\n/music/03 - Some Title.flac\nhttp://x/y.mp3\n";
+        let lm = parse_m3u(m, "file");
+        assert_eq!((lm.name.as_str(), lm.tracks.len()), ("Road", 3));
+        assert_eq!((lm.tracks[0].artist.as_str(), lm.tracks[0].duration_ms), ("Daft Punk", Some(215_000)));
+        assert_eq!(lm.tracks[1].title, "Some Title");
+
+        let x = r#"<?xml version="1.0"?><playlist version="1" xmlns="http://xspf.org/ns/0/">
+          <title>Mix &amp; Match</title><trackList>
+          <track><location>file:///a.mp3</location><title>One</title><creator>Band</creator><album>LP</album><duration>180000</duration></track>
+          <track><title><![CDATA[Two <3]]></title><creator>Other</creator></track>
+          </trackList></playlist>"#;
+        let lx = parse_xspf(x, "f");
+        assert_eq!((lx.name.as_str(), lx.tracks.len()), ("Mix & Match", 2));
+        assert_eq!((lx.tracks[0].duration_ms, lx.tracks[1].title.as_str()), (Some(180_000), "Two <3"));
+    }
+
+    #[test]
     fn txt_playlist_parses_numbered_and_plain_lines() {
         let txt = "# comment\n1. Daft Punk - Get Lucky\n02) Justice - D.A.N.C.E.\nSolo Title\n";
         let l = parse_txt(txt, "My Mix").unwrap();
-        assert_eq!(l.name, "My Mix");
-        assert_eq!(l.tracks.len(), 3);
+        assert_eq!((l.name.as_str(), l.tracks.len()), ("My Mix", 3));
         assert_eq!((l.tracks[0].artist.as_str(), l.tracks[0].title.as_str()), ("Daft Punk", "Get Lucky"));
         assert_eq!((l.tracks[1].artist.as_str(), l.tracks[1].title.as_str()), ("Justice", "D.A.N.C.E."));
         assert_eq!(l.tracks[2].title, "Solo Title");

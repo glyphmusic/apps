@@ -576,11 +576,10 @@ mod tests {
     }
 
     #[test]
-    fn migration_replaces_readable_copies_and_their_tombstones_delete_nothing() {
+    fn migration_replaces_readable_copies_and_applies_old_deletions() {
         let k = DataKey::generate();
         let mut st = SyncState::default();
         let mut notices = Vec::new();
-        // Old readable items arrive and are applied as they are.
         let pulled = incoming(vec![item("liked", "a", Some(json!({"t": 1})), 1)], &[k.clone()], &mut st, &mut notices);
         assert_eq!(pulled.len(), 1);
         assert!(st.e2e.plain.contains(&j("liked", "a")));
@@ -594,7 +593,7 @@ mod tests {
         accepted(&mut st, &wires);
         assert!(st.e2e.sealed.contains(&j("liked", "a")) && !st.e2e.plain.contains(&j("liked", "a")));
         assert!(repush(&st, &snap, 6).is_empty());
-        // Another device pulls both: it keeps the song.
+
         let mut other = SyncState::default();
         other.e2e.plain.insert(j("liked", "a"));
         other.known.insert(j("liked", "a"), "x".into());
@@ -603,16 +602,12 @@ mod tests {
         assert_eq!(got.len(), 1);
         assert!(!got[0].deleted);
         assert!(notices.is_empty());
-    }
 
-    #[test]
-    fn deletions_from_older_apps_still_apply() {
-        let k = DataKey::generate();
-        let mut st = SyncState::default();
-        st.e2e.plain.insert(j("liked", "a"));
-        let got = incoming(vec![item("liked", "a", None, 4)], &[k], &mut st, &mut Vec::new());
-        assert_eq!(got.len(), 1);
-        assert!(got[0].deleted);
+        let mut st_del = SyncState::default();
+        st_del.e2e.plain.insert(j("liked", "a"));
+        let del = incoming(vec![item("liked", "a", None, 4)], &[k], &mut st_del, &mut Vec::new());
+        assert_eq!(del.len(), 1);
+        assert!(del[0].deleted);
     }
 
     #[test]
@@ -640,51 +635,44 @@ mod tests {
     }
 
     #[test]
-    fn locked_items_wait_for_the_key() {
+    fn locked_items_wait_for_key_without_losing_migration() {
         let k = DataKey::generate();
         let sealed = k.seal_item(&item("liked", "a", Some(json!(1)), 0));
         let mut st = SyncState::default();
         assert!(incoming(vec![sealed], &[], &mut st, &mut Vec::new()).is_empty());
         assert_eq!(st.e2e.locked.len(), 1);
         let waiting = take_locked(&mut st);
-        let got = incoming(waiting, &[k], &mut st, &mut Vec::new());
+        let got = incoming(waiting, &[k.clone()], &mut st, &mut Vec::new());
         assert_eq!(got[0].key, "a");
+
+        let mut st2 = SyncState::default();
+        st2.e2e.keyring.insert(e2e::MAIN.into(), Main::value(&k, None, false));
+        st2.e2e.plain.insert(j("liked", "a"));
+        st2.known.insert(j("liked", "a"), "x".into());
+        let mut sealed2 = k.seal_item(&item("liked", "a", Some(json!(1)), 0));
+        sealed2.rev = 5;
+        let pulled = vec![sealed2, item("liked", "a", None, 6)];
+        assert!(incoming(pulled, &[], &mut st2, &mut Vec::new()).is_empty());
+        let got2 = incoming(take_locked(&mut st2), &[k], &mut st2, &mut Vec::new());
+        assert_eq!(got2.len(), 1);
+        assert!(!got2[0].deleted);
     }
 
     #[test]
-    fn a_device_without_the_key_keeps_items_through_the_migration() {
-        let k = DataKey::generate();
-        let mut st = SyncState::default();
-        st.e2e.keyring.insert(e2e::MAIN.into(), Main::value(&k, None, false));
-        st.e2e.plain.insert(j("liked", "a"));
-        st.known.insert(j("liked", "a"), "x".into());
-        let mut sealed = k.seal_item(&item("liked", "a", Some(json!(1)), 0));
-        sealed.rev = 5;
-        let pulled = vec![sealed, item("liked", "a", None, 6)];
-        assert!(incoming(pulled, &[], &mut st, &mut Vec::new()).is_empty());
-        let got = incoming(take_locked(&mut st), &[k], &mut st, &mut Vec::new());
-        assert_eq!(got.len(), 1);
-        assert!(!got[0].deleted);
-    }
-
-    #[test]
-    fn older_keys_open_and_mark_for_resealing() {
+    fn older_keys_reseal_and_tampered_items_report() {
         let (old, new) = (DataKey::generate(), DataKey::generate());
         let sealed = old.seal_item(&item("liked", "a", Some(json!(1)), 0));
         let mut st = SyncState::default();
         let got = incoming(vec![sealed], &[new, old], &mut st, &mut Vec::new());
         assert_eq!(got.len(), 1);
         assert!(st.e2e.reseal.contains(&j("liked", "a")));
-    }
 
-    #[test]
-    fn tampered_items_are_reported() {
         let k = DataKey::generate();
-        let mut sealed = k.seal_item(&item("liked", "a", Some(json!(1)), 0));
-        sealed.key = k.blind("liked", "b");
+        let mut tampered = k.seal_item(&item("liked", "a", Some(json!(1)), 0));
+        tampered.key = k.blind("liked", "b");
         let mut notices = Vec::new();
-        let mut st = SyncState::default();
-        assert!(incoming(vec![sealed], &[k], &mut st, &mut notices).is_empty());
+        let mut st2 = SyncState::default();
+        assert!(incoming(vec![tampered], &[k], &mut st2, &mut notices).is_empty());
         assert_eq!(notices, vec![Notice::Tampered]);
     }
 
@@ -695,7 +683,7 @@ mod tests {
     }
 
     #[test]
-    fn keys_come_from_escrow_password_or_trusted_devices() {
+    fn key_selection_and_rotation_proofs() {
         let k = DataKey::generate();
         let dk = e2e::DeviceKey::generate();
         let c = |current, pw_key, official| Choice { account_id: "acc", device_id: "d1", current, pw_key, device: &dk, official };
@@ -706,31 +694,23 @@ mod tests {
         let e = with_main(&k, Some(e2e::wrap_with_password(&pw, "acc", &k)), false);
         assert_eq!(choose(&e, &c(None, Some(&pw), false)), Chosen::Take(k.clone(), Source::Password));
         assert_eq!(choose(&e, &c(None, None, false)), Chosen::Locked);
-        // Sealed to this device: only the official server is trusted for it.
         let mut e = with_main(&k, None, false);
         e.keyring.insert(format!("{}d1", e2e::ENV), e2e::seal_to_device("d1", &dk.public_b64(), &k, "d0", None).unwrap());
         assert_eq!(choose(&e, &c(None, None, false)), Chosen::Locked);
         assert_eq!(choose(&e, &c(None, None, true)), Chosen::Take(k.clone(), Source::Device));
-    }
 
-    #[test]
-    fn rotations_need_proof_and_escrow_cannot_replace_a_key() {
         let (old, new) = (DataKey::generate(), DataKey::generate());
-        let dk = e2e::DeviceKey::generate();
-        let c = |current| Choice { account_id: "acc", device_id: "d1", current, pw_key: None, device: &dk, official: false };
-        let mut e = with_main(&new, None, false);
-        e.keyring.insert(format!("{}d1", e2e::ENV), e2e::seal_to_device("d1", &dk.public_b64(), &new, "d0", Some(&old)).unwrap());
-        assert_eq!(choose(&e, &c(Some(&old))), Chosen::Take(new.clone(), Source::Rotation));
-        // The old key was readable by the server: its proof means nothing.
-        e.escrowed.insert(old.kid());
-        assert_eq!(choose(&e, &c(Some(&old))), Chosen::Locked);
-        // A server swapping in a key of its own, in the clear.
+        let mut rot = with_main(&new, None, false);
+        rot.keyring.insert(format!("{}d1", e2e::ENV), e2e::seal_to_device("d1", &dk.public_b64(), &new, "d0", Some(&old)).unwrap());
+        assert_eq!(choose(&rot, &c(Some(&old), None, false)), Chosen::Take(new, Source::Rotation));
+        rot.escrowed.insert(old.kid());
+        assert_eq!(choose(&rot, &c(Some(&old), None, false)), Chosen::Locked);
         let forged = with_main(&DataKey::generate(), None, true);
-        assert_eq!(choose(&forged, &c(Some(&old))), Chosen::Refused);
+        assert_eq!(choose(&forged, &c(Some(&old), None, false)), Chosen::Refused);
     }
 
     #[test]
-    fn clear_liked_sends_single_sealed_item_and_clears_e2e_liked_tracking() {
+    fn clear_liked_and_push_rev_advancement() {
         let k = DataKey::generate();
         let mut lib = crate::library::Library::default();
         for name in ["a", "b", "c"] {
@@ -740,17 +720,14 @@ mod tests {
         let initial = st.enqueue(&crate::sync::snapshot(&lib, &[]), 10);
         let wires = outgoing(initial, &[k.clone()], &st.e2e);
         accepted(&mut st, &wires);
-        // Simulate an old plain copy too.
         st.e2e.plain.insert(j("liked", "audius:a"));
         assert_eq!(st.e2e.sealed.len(), 3);
 
         lib.clear_liked(50);
         let snap = crate::sync::snapshot(&lib, &[]);
-        let changes = st.enqueue(&snap, 50);
-        let mut items = changes;
+        let mut items = st.enqueue(&snap, 50);
         items.extend(repush(&st, &snap, 50));
         let wires = outgoing(items, &[k.clone()], &st.e2e);
-        // Exactly ONE wire item for the entire clear!
         assert_eq!(wires.len(), 1);
         assert_eq!(wires[0].item.kind, kind::E2E);
         assert!(!wires[0].item.deleted);
@@ -759,28 +736,20 @@ mod tests {
         assert_eq!(st.e2e.sealed, BTreeSet::from([j(kind::LIKED_CLEAR, crate::sync::LIKED_CLEAR_KEY)]));
         assert!(st.changes(&snap, 60).is_empty());
         assert!(repush(&st, &snap, 60).is_empty());
-    }
 
-    #[test]
-    fn advance_push_revs_tracks_contiguous_batches_and_stops_on_gap() {
-        let k = DataKey::generate();
-        let mut lib = crate::library::Library::default();
-        let pid = lib.create_playlist("Mix").id.clone();
-        let mut st = SyncState { last_rev: 10, ..Default::default() };
-        let snap = crate::sync::snapshot(&lib, &[]);
-        let changes = st.enqueue(&snap, 10);
-        let wires = outgoing(changes, &[k.clone()], &st.e2e);
-        assert_eq!(wires.len(), 1);
-        accepted(&mut st, &wires);
-
-        // Concurrent push from another device landed at rev 11, ours at rev 12: do not skip rev 11.
-        assert!(!advance_push_revs(&mut st, &wires, wires.len(), 10, 12));
-        assert_eq!(st.last_rev, 10);
-
-        // Contiguous push right after rev 10 -> rev 11: advances last_rev and playlist revs.
-        assert!(advance_push_revs(&mut st, &wires, wires.len(), 10, 11));
-        assert_eq!(st.last_rev, 11);
-        assert_eq!(st.e2e.sealed_revs.get(&pid), Some(&11));
-        assert_eq!(st.known_playlist_revs.get(&pid), Some(&11));
+        let mut lib2 = crate::library::Library::default();
+        let pid = lib2.create_playlist("Mix").id.clone();
+        let mut st2 = SyncState { last_rev: 10, ..Default::default() };
+        let snap2 = crate::sync::snapshot(&lib2, &[]);
+        let changes2 = st2.enqueue(&snap2, 10);
+        let wires2 = outgoing(changes2, &[k], &st2.e2e);
+        assert_eq!(wires2.len(), 1);
+        accepted(&mut st2, &wires2);
+        assert!(!advance_push_revs(&mut st2, &wires2, wires2.len(), 10, 12));
+        assert_eq!(st2.last_rev, 10);
+        assert!(advance_push_revs(&mut st2, &wires2, wires2.len(), 10, 11));
+        assert_eq!(st2.last_rev, 11);
+        assert_eq!(st2.e2e.sealed_revs.get(&pid), Some(&11));
+        assert_eq!(st2.known_playlist_revs.get(&pid), Some(&11));
     }
 }

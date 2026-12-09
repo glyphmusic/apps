@@ -1036,16 +1036,13 @@ mod tests {
     use super::*;
 
     #[tokio::test]
-    async fn cancel_token_resolves_when_already_cancelled() {
+    async fn cancel_token_resolves_immediately_and_wakes_waiters() {
         let token = CancelToken::default();
         assert!(!token.is_cancelled());
         token.cancel();
         assert!(token.is_cancelled());
         tokio::time::timeout(Duration::from_millis(200), token.cancelled()).await.expect("should resolve immediately");
-    }
 
-    #[tokio::test]
-    async fn cancel_token_wakes_waiting_task() {
         let token = Arc::new(CancelToken::default());
         let waiter = {
             let token = token.clone();

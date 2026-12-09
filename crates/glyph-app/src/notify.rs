@@ -402,7 +402,7 @@ mod tests {
     }
 
     #[test]
-    fn first_check_only_learns_then_news_are_told_once() {
+    fn releases_updates_and_summaries_notify_once() {
         let mut seen = Seen::default();
         let today = "2026-11-20";
         let out = decide(Found { update: None, releases: vec![rel("1", "A", "2026-11-19"), rel("2", "B", "2026-11-01")], invites: None }, &mut seen, "en", today);
@@ -421,22 +421,19 @@ mod tests {
         // Said once: the same things again stay quiet.
         let out = decide(Found { update: Some("0.13.0".into()), releases: vec![rel("3", "C", "2026-11-20")], invites: None }, &mut seen, "en", today);
         assert!(out.is_empty(), "{out:?}");
-    }
 
-    #[test]
-    fn many_new_releases_become_one_summary() {
-        let mut seen = Seen { primed: true, ..Default::default() };
+        let mut summary_seen = Seen { primed: true, ..Default::default() };
         let list = (0..5).map(|i| rel(&format!("r{i}"), if i % 2 == 0 { "Same" } else { "Other" }, "2026-11-20")).collect();
-        let out = decide(Found { update: None, releases: list, invites: None }, &mut seen, "en", "2026-11-20");
+        let out = decide(Found { update: None, releases: list, invites: None }, &mut summary_seen, "en", "2026-11-20");
         assert_eq!(out.len(), 1);
         assert_eq!(out[0].id, SUMMARY_ID);
         assert_eq!(out[0].title, "5 new releases");
         assert_eq!(out[0].body, "From Same, Other");
-        assert_eq!(seen.releases.len(), 5);
+        assert_eq!(summary_seen.releases.len(), 5);
     }
 
     #[test]
-    fn each_waiting_invite_is_told_once() {
+    fn invites_notify_once_and_dates_parse() {
         use glyph_core::server_client::{InviteInfo, Person};
         let inv = |code: &str| InviteInfo {
             code: code.into(),
@@ -446,6 +443,9 @@ mod tests {
             cover: None,
             songs: 3,
             direct: true,
+            tracks: vec![],
+            members: vec![],
+            added_by: Default::default(),
         };
         let mut seen = Seen::default();
         let out = decide(Found { update: None, releases: vec![], invites: Some(vec![inv("abc123def4")]) }, &mut seen, "en", "2026-12-09");
@@ -456,10 +456,7 @@ mod tests {
         // Unreadable: nothing forgotten.
         decide(Found { update: None, releases: vec![], invites: None }, &mut seen, "en", "2026-12-09");
         assert_eq!(seen.invites, vec!["abc123def4".to_string()]);
-    }
 
-    #[test]
-    fn dates_and_ids() {
         assert_eq!(days_between("2026-11-13", "2026-11-20"), Some(7));
         assert_eq!(days_between("2024-02-28", "2024-03-01"), Some(2));
         assert_eq!(days_between("2025-12-31", "2026-01-01"), Some(1));

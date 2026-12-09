@@ -548,33 +548,29 @@ mod tests {
     }
 
     #[test]
-    fn parses_basic_and_metadata() {
+    fn parses_lrc_timestamps_word_tags_and_ignores_garbage() {
         let src = "[ar:Artist]\n[ti:Title]\n[offset:+100]\n[00:12.00] Hello\n[00:15.5]World\n[01:02:25] Third";
         let l = Lyrics::parse_lrc(src);
         assert_eq!(l.len(), 3);
         assert_eq!(l[0], LyricLine { time_ms: 12_000, text: "Hello".into(), end_ms: None, words: vec![] });
-        assert_eq!(l[1].time_ms, 15_500);
-        assert_eq!(l[2].time_ms, 62_250);
-    }
+        assert_eq!((l[1].time_ms, l[2].time_ms), (15_500, 62_250));
 
-    #[test]
-    fn multiple_timestamps_sorted_and_word_tags() {
-        let src = "[00:30.00][00:10.00] Chorus <00:10.20>la <00:10.50>la\n[00:20.00]Verse\n[00:25.00]";
-        let l = Lyrics::parse_lrc(src);
+        let multi = "[00:30.00][00:10.00] Chorus <00:10.20>la <00:10.50>la\n[00:20.00]Verse\n[00:25.00]";
+        let l2 = Lyrics::parse_lrc(multi);
         assert_eq!(
-            l.iter().map(|x| (x.time_ms, x.text.as_str())).collect::<Vec<_>>(),
+            l2.iter().map(|x| (x.time_ms, x.text.as_str())).collect::<Vec<_>>(),
             vec![(10_000, "Chorus la la"), (20_000, "Verse"), (25_000, ""), (30_000, "Chorus la la")]
         );
-    }
 
-    #[test]
-    fn trailing_word_tag_is_word_end() {
-        let l = Lyrics::parse_lrc("[00:02.04]<00:02.04>Ooh <00:05.32>\n[00:08.87]<00:08.87>I <00:09.05>saw <00:09.46>");
-        assert_eq!(l[0].text, "Ooh");
-        assert_eq!(l[0].words.len(), 1);
-        assert_eq!(l[0].words[0].end_ms, 5_320);
-        assert_eq!(l[0].end_ms, Some(5_320));
-        assert_eq!(l[1].words[1].end_ms, 9_460);
+        let w = Lyrics::parse_lrc("[00:02.04]<00:02.04>Ooh <00:05.32>\n[00:08.87]<00:08.87>I <00:09.05>saw <00:09.46>");
+        assert_eq!(w[0].text, "Ooh");
+        assert_eq!(w[0].words.len(), 1);
+        assert_eq!(w[0].words[0].end_ms, 5_320);
+        assert_eq!(w[0].end_ms, Some(5_320));
+        assert_eq!(w[1].words[1].end_ms, 9_460);
+
+        assert!(Lyrics::parse_lrc("just text\n[abc] nope\n").is_empty());
+        assert!(Lyrics::parse_lrc("").is_empty());
     }
 
     #[test]
@@ -588,7 +584,7 @@ mod tests {
     }
 
     #[test]
-    fn word_sync_ranks_first_then_apple() {
+    fn ranks_word_sync_and_formats_match_label() {
         let mut apple = lyrics("[00:01.00] a\n[00:02.00] b");
         apple.provider = "Apple Music".into();
         apple.match_score = 0.6;
@@ -597,78 +593,22 @@ mod tests {
         let mut apple_word = word.clone();
         apple_word.provider = "Apple Music".into();
         apple_word.match_score = 0.6;
-        // Word timing beats a line-only Apple Music version.
+
         let mut v = vec![apple.clone(), word.clone()];
         v.sort_by(Lyrics::better_first);
         assert!(v[0].has_word_sync() && !v[0].is_apple());
-        // Among word-synced, and among line-synced, Apple Music wins.
         let mut v = vec![word.clone(), apple_word];
         v.sort_by(Lyrics::better_first);
         assert!(v[0].is_apple());
         let mut v = vec![line.clone(), apple.clone()];
         v.sort_by(Lyrics::better_first);
         assert!(v[0].is_apple());
-        // pick_best prefers word-synced over higher-scoring line-synced and ignores low-score noise.
+
         let mut low_word = word.clone();
         low_word.match_score = 0.4;
-        assert_eq!(Lyrics::pick_best(&[line.clone(), low_word]).unwrap().has_word_sync(), false);
-        let picked = Lyrics::pick_best(&[line, apple, word]).unwrap();
-        assert!(picked.has_word_sync());
-    }
-
-    #[test]
-    fn pinned_cache_roundtrip() {
-        let dir = tempfile::tempdir().unwrap();
-        let c = LyricsCache::new(dir.path().to_path_buf());
-        let l = lyrics("[00:01.00] x");
-        c.put("auto", Some(&l));
-        assert_eq!(c.get_with_pin("auto").unwrap().1, false);
-        c.put_pinned("picked", &l);
-        assert_eq!(c.get_with_pin("picked").unwrap().1, true);
-    }
-
-    #[test]
-    fn versions_cache_roundtrip() {
-        let dir = tempfile::tempdir().unwrap();
-        let c = LyricsCache::new(dir.path().to_path_buf());
-        let a = lyrics("[00:01.00] x");
-        c.put_alts("k", std::slice::from_ref(&a), false);
-        let (items, complete, _) = c.get_alts("k").unwrap();
-        assert_eq!(items.len(), 1);
-        assert!(!complete);
-        c.put_alts("k", &[a.clone(), lyrics("[00:01.00] x\n[00:02.00] y")], true);
-        let (items, complete, _) = c.get_alts("k").unwrap();
-        assert_eq!(items.len(), 2);
-        assert!(complete);
-    }
-
-    #[test]
-    fn ignores_garbage() {
-        assert!(Lyrics::parse_lrc("just text\n[abc] nope\n").is_empty());
-        assert!(Lyrics::parse_lrc("").is_empty());
-    }
-
-    #[test]
-    fn active_line_and_offset() {
-        let l = lyrics("[00:10.00] a\n[00:20.00] b\n[00:30.00] c");
-        assert_eq!(l.active_line(5_000, 0), None);
-        assert_eq!(l.active_line(10_000, 0), Some(0));
-        assert_eq!(l.active_line(19_999, 0), Some(0));
-        assert_eq!(l.active_line(20_000, 0), Some(1));
-        assert_eq!(l.active_line(99_000, 0), Some(2));
-        // +500 ms offset shifts lines earlier
-        assert_eq!(l.active_line(19_600, 500), Some(1));
-        assert_eq!(l.active_line(500, -1_000), None);
-    }
-
-    #[test]
-    fn progress_interpolates() {
-        let l = lyrics("[00:10.00] a\n[00:20.00] b");
-        assert_eq!(l.line_progress(5_000, 0), 0.0);
-        assert!((l.line_progress(15_000, 0) - 0.5).abs() < 1e-4);
-        // last line uses the fallback length
-        assert!((l.line_progress(22_500, 0) - 0.5).abs() < 1e-4);
-        assert_eq!(l.line_progress(60_000, 0), 1.0);
+        assert!(!Lyrics::pick_best(&[line.clone(), low_word]).unwrap().has_word_sync());
+        assert!(Lyrics::pick_best(&[line, apple, word]).unwrap().has_word_sync());
+        assert_eq!(lyrics("[00:01.00] x").match_label(), "LRCLIB · 99.4% Match");
     }
 
     #[test]
@@ -687,7 +627,40 @@ mod tests {
     }
 
     #[test]
-    fn label() {
-        assert_eq!(lyrics("[00:01.00] x").match_label(), "LRCLIB · 99.4% Match");
+    fn pinned_and_versions_cache_roundtrip() {
+        let dir = tempfile::tempdir().unwrap();
+        let c = LyricsCache::new(dir.path().to_path_buf());
+        let l = lyrics("[00:01.00] x");
+        c.put("auto", Some(&l));
+        assert!(!c.get_with_pin("auto").unwrap().1);
+        c.put_pinned("picked", &l);
+        assert!(c.get_with_pin("picked").unwrap().1);
+
+        c.put_alts("k", std::slice::from_ref(&l), false);
+        let (items, complete, _) = c.get_alts("k").unwrap();
+        assert_eq!(items.len(), 1);
+        assert!(!complete);
+        c.put_alts("k", &[l, lyrics("[00:01.00] x\n[00:02.00] y")], true);
+        let (items, complete, _) = c.get_alts("k").unwrap();
+        assert_eq!(items.len(), 2);
+        assert!(complete);
+    }
+
+    #[test]
+    fn active_line_offset_and_progress_interpolate() {
+        let l = lyrics("[00:10.00] a\n[00:20.00] b\n[00:30.00] c");
+        assert_eq!(l.active_line(5_000, 0), None);
+        assert_eq!(l.active_line(10_000, 0), Some(0));
+        assert_eq!(l.active_line(19_999, 0), Some(0));
+        assert_eq!(l.active_line(20_000, 0), Some(1));
+        assert_eq!(l.active_line(99_000, 0), Some(2));
+        assert_eq!(l.active_line(19_600, 500), Some(1));
+        assert_eq!(l.active_line(500, -1_000), None);
+
+        let p = lyrics("[00:10.00] a\n[00:20.00] b");
+        assert_eq!(p.line_progress(5_000, 0), 0.0);
+        assert!((p.line_progress(15_000, 0) - 0.5).abs() < 1e-4);
+        assert!((p.line_progress(22_500, 0) - 0.5).abs() < 1e-4);
+        assert_eq!(p.line_progress(60_000, 0), 1.0);
     }
 }

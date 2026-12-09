@@ -119,24 +119,17 @@ mod tests {
     use super::*;
 
     #[test]
-    fn default_accent_is_unchanged() {
-        let src = vec![0, 0, 0, 255, 255, 255, 255, 255, 255, 175, 232, 255];
-        assert_eq!(tint_rgba(&src, DEFAULT_ACCENT), src);
-    }
+    fn tinting_preserves_neutrals_and_shifts_accent_hue() {
+        let default_src = vec![0, 0, 0, 255, 255, 255, 255, 255, 255, 175, 232, 255];
+        assert_eq!(tint_rgba(&default_src, DEFAULT_ACCENT), default_src);
 
-    #[test]
-    fn neutral_and_transparent_pixels_stay_intact() {
-        let src = vec![
+        let neutral = vec![
             0, 0, 0, 255,       // pure black background
             255, 255, 255, 255, // pure white ASCII character
             255, 175, 232, 0,   // transparent pixel
         ];
-        let tinted = tint_rgba(&src, 0x4da3ff);
-        assert_eq!(tinted, src);
-    }
+        assert_eq!(tint_rgba(&neutral, 0x4da3ff), neutral);
 
-    #[test]
-    fn pink_pixel_tints_toward_target_hue() {
         let src = vec![255, 175, 232, 255];
         let ocean = tint_rgba(&src, 0x4da3ff);
         assert!(ocean[2] > ocean[1] && ocean[1] > ocean[0], "expected blue-dominant pixel, got {ocean:?}");
@@ -145,8 +138,11 @@ mod tests {
         assert!(ember[0] > ember[1] && ember[1] > ember[2], "expected orange-dominant pixel, got {ember:?}");
 
         let mono = tint_rgba(&src, 0xe8e8e8);
-        assert_eq!(mono[0], mono[1]);
-        assert_eq!(mono[1], mono[2]);
+        assert_eq!((mono[0], mono[1]), (mono[1], mono[2]));
+
+        assert_eq!(builtin_accent("glyph"), Some(DEFAULT_ACCENT));
+        assert_eq!(builtin_accent("ocean"), Some(0x4da3ff));
+        assert_eq!(builtin_accent("unknown"), None);
     }
 
     #[test]
@@ -156,12 +152,5 @@ mod tests {
         assert_eq!((w, h, px.len()), (256, 256, 256 * 256 * 4));
         let small = encode_png(128, 128, &vec![9; 128 * 128 * 4]).unwrap();
         assert_eq!(decode_icon(&small, 256).unwrap().0, 128);
-    }
-
-    #[test]
-    fn builtin_accents_resolve() {
-        assert_eq!(builtin_accent("glyph"), Some(DEFAULT_ACCENT));
-        assert_eq!(builtin_accent("ocean"), Some(0x4da3ff));
-        assert_eq!(builtin_accent("unknown"), None);
     }
 }

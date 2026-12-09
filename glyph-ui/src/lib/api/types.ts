@@ -202,8 +202,15 @@ export interface CollabPlaylist {
   role: "owner" | "member";
   /** Open invite link (owner only). */
   link: string | null;
+  /** Direct invites sent by the owner that are still waiting (owner only). */
+  pending?: PendingInvite[];
   /** False while the owner's device has not shared the songs yet. */
   ready: boolean;
+}
+
+export interface PendingInvite {
+  code: string;
+  person: Person;
 }
 
 export interface CollabSummary {

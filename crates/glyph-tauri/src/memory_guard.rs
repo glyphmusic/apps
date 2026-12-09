@@ -635,7 +635,7 @@ mod tests {
     }
 
     #[test]
-    fn working_set_caps_enforce_total_private_budget() {
+    fn pressure_and_working_set_caps_enforce_budget() {
         let m = 1024 * 1024;
         let procs = vec![
             ProcMem { pid: 1, working_set: 60 * m, private_ws: 20 * m, commit: 25 * m },
@@ -655,11 +655,7 @@ mod tests {
             })
             .sum();
         assert!(resulting_priv <= cap + procs.len(), "resulting private sum {resulting_priv} exceeded cap {cap}");
-    }
 
-    #[test]
-    fn pressure_classification_follows_thresholds_and_hysteresis() {
-        let m = 1024 * 1024;
         assert_eq!(classify_pressure(200 * m, 250 * m, false), Pressure::Low);
         assert_eq!(classify_pressure(300 * m, 320 * m, true), Pressure::Soft);
         assert_eq!(classify_pressure(280 * m, 320 * m, true), Pressure::Low);
@@ -680,7 +676,7 @@ mod tests {
     }
 
     #[test]
-    fn dormant_controller_debounces_and_cancels_immediately() {
+    fn dormant_controller_debounce_and_qos_rules() {
         let mut ctrl = DormantController::new();
         let t0 = Instant::now();
         let debounce = Duration::from_millis(1500);
@@ -719,18 +715,13 @@ mod tests {
         let unminimized = ctrl.on_window_state_change(false, t1 + Duration::from_secs(25));
         assert!(unminimized);
         assert!(!ctrl.is_dormant);
-    }
 
-    #[test]
-    fn dormant_controller_qos_throttling_rules() {
         // Not dormant: nobody throttled
         assert!(!DormantController::should_throttle_process(false, true, false));
         assert!(!DormantController::should_throttle_process(false, false, false));
-
         // Dormant + Audio playing: child throttled, root NOT throttled!
         assert!(!DormantController::should_throttle_process(true, true, true));
         assert!(DormantController::should_throttle_process(true, false, true));
-
         // Dormant + Audio paused: child throttled, root throttled
         assert!(DormantController::should_throttle_process(true, true, false));
         assert!(DormantController::should_throttle_process(true, false, false));

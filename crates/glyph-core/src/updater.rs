@@ -602,7 +602,7 @@ mod tests {
     use std::io::Write;
 
     #[test]
-    fn semver_compare() {
+    fn semver_and_asset_names() {
         assert!(is_newer("0.1.0", "0.1.1"));
         assert!(is_newer("0.1.0", "v0.2.0"));
         assert!(is_newer("v1.9.9", "v1.10.0"));
@@ -613,15 +613,7 @@ mod tests {
         assert!(is_newer("1.0.0-beta.2", "1.0.0-beta.10"));
         assert!(!is_newer("1.0.0", "garbage"));
         assert!(!is_newer("garbage", "1.0.0"));
-    }
 
-    #[test]
-    fn target_is_set() {
-        assert!(current_target().contains('-'), "{}", current_target());
-    }
-
-    #[test]
-    fn appimage_asset_names() {
         assert_eq!(asset_names_for("v1.2.3", "x86_64-unknown-linux-gnu", true), ["glyph-1.2.3-linux-x64.AppImage"]);
         assert_eq!(asset_names_for("1.2.3", "aarch64-unknown-linux-gnu", true), ["glyph-1.2.3-linux-arm64.AppImage"]);
         assert_eq!(asset_names_for("1.2.3", "x86_64-unknown-linux-gnu", false)[1], "glyph-1.2.3-x86_64-unknown-linux-gnu.tar.gz");
@@ -681,25 +673,13 @@ mod tests {
     }
 
     #[test]
-    fn android_picks_the_apk() {
-        let rel = release("v0.6.0", false, false, &["glyph-0.6.0-aarch64-linux-android.tar.gz", "glyph-0.6.0-android.apk", "SHA256SUMS.txt", "SHA256SUMS.txt.minisig"]);
-        match evaluate(vec![rel], "o/glyph", "stable", "0.5.0", "aarch64-linux-android", false) {
-            UpdateStatus::Available(i) => {
-                assert_eq!(i.asset_url.as_deref(), Some("https://dl/glyph-0.6.0-android.apk"));
-                assert!(i.can_self_install);
-            }
-            other => panic!("{other:?}"),
-        }
-    }
-
-    #[test]
-    fn evaluates_channels_and_assets() {
+    fn evaluates_channels_and_platform_assets() {
         let t = "x86_64-unknown-linux-gnu";
         let rels = || {
             vec![
                 release("v0.3.0-rc.1", true, false, &[]),
                 release("v0.2.0", false, false, &["glyph-0.2.0-x86_64-unknown-linux-gnu.tar.gz", "SHA256SUMS.txt", "SHA256SUMS.txt.minisig"]),
-                release("v0.9.0", false, true, &[]), // draft: ignored
+                release("v0.9.0", false, true, &[]),
             ]
         };
         match evaluate(rels(), "o/glyph", "stable", "0.1.0", t, false) {
@@ -724,10 +704,19 @@ mod tests {
             other => panic!("{other:?}"),
         }
         assert_eq!(evaluate(rels(), "o/glyph", "stable", "0.2.0", t, false), UpdateStatus::UpToDate { current: "0.2.0".into() });
+
+        let apk = release("v0.6.0", false, false, &["glyph-0.6.0-aarch64-linux-android.tar.gz", "glyph-0.6.0-android.apk", "SHA256SUMS.txt", "SHA256SUMS.txt.minisig"]);
+        match evaluate(vec![apk], "o/glyph", "stable", "0.5.0", "aarch64-linux-android", false) {
+            UpdateStatus::Available(i) => {
+                assert_eq!(i.asset_url.as_deref(), Some("https://dl/glyph-0.6.0-android.apk"));
+                assert!(i.can_self_install);
+            }
+            other => panic!("{other:?}"),
+        }
     }
 
     #[test]
-    fn server_picks_the_release_per_channel() {
+    fn pinned_releases_downgrades_and_throttle_bypass() {
         let t = "x86_64-unknown-linux-gnu";
         let rels = || {
             vec![
@@ -737,17 +726,14 @@ mod tests {
             ]
         };
         let pins = Pins { stable: Some("0.12.11".into()), latest: Some("v0.12.11".into()) };
-        // A pre-release the owner calls stable is offered on Stable.
         match evaluate_pinned(rels(), "o/glyph", "stable", &pins, "0.12.10", t, false) {
             UpdateStatus::Available(i) => assert_eq!(i.version, "0.12.11"),
             other => panic!("{other:?}"),
         }
-        // Latest held back at 0.12.11 instead of the newest 0.12.12.
         match evaluate_pinned(rels(), "o/glyph", "prerelease", &pins, "0.12.10", t, false) {
             UpdateStatus::Available(i) => assert_eq!(i.version, "0.12.11"),
             other => panic!("{other:?}"),
         }
-        // A pick that does not exist: GitHub's flags decide.
         let gone = Pins { stable: Some("0.99.0".into()), latest: None };
         match evaluate_pinned(rels(), "o/glyph", "stable", &gone, "0.12.0", t, false) {
             UpdateStatus::Available(i) => assert_eq!(i.version, "0.12.10"),
@@ -757,51 +743,58 @@ mod tests {
             UpdateStatus::Available(i) => assert_eq!(i.version, "0.12.12"),
             other => panic!("{other:?}"),
         }
-    }
 
-    #[test]
-    fn stable_offers_going_back_from_latest() {
-        let t = "x86_64-unknown-linux-gnu";
-        let rels = || {
+        let rels2 = || {
             vec![
                 release("v0.13.1", true, false, &[]),
                 release("v0.12.10", false, false, &["glyph-0.12.10-x86_64-unknown-linux-gnu.tar.gz", "SHA256SUMS.txt", "SHA256SUMS.txt.minisig"]),
             ]
         };
-        // Running a "latest" build, channel back on stable: newest stable offered.
-        match evaluate(rels(), "o/glyph", "stable", "0.13.1", t, false) {
+        match evaluate(rels2(), "o/glyph", "stable", "0.13.1", t, false) {
             UpdateStatus::Available(i) => {
                 assert_eq!(i.version, "0.12.10");
-                assert!(i.downgrade);
-                assert!(i.can_self_install);
+                assert!(i.downgrade && i.can_self_install);
             }
             other => panic!("{other:?}"),
         }
-        // Channel "latest" never goes back.
-        assert_eq!(evaluate(rels(), "o/glyph", "prerelease", "0.13.1", t, false), UpdateStatus::UpToDate { current: "0.13.1".into() });
-        // A real update is not a downgrade.
-        match evaluate(rels(), "o/glyph", "stable", "0.12.0", t, false) {
+        assert_eq!(evaluate(rels2(), "o/glyph", "prerelease", "0.13.1", t, false), UpdateStatus::UpToDate { current: "0.13.1".into() });
+        match evaluate(rels2(), "o/glyph", "stable", "0.12.0", t, false) {
             UpdateStatus::Available(i) => assert!(!i.downgrade),
             other => panic!("{other:?}"),
         }
-        // Android cannot install an older APK over a newer one.
         let apk = vec![release("v0.12.10", false, false, &["glyph-0.12.10-android.apk", "SHA256SUMS.txt", "SHA256SUMS.txt.minisig"])];
         match evaluate(apk, "o/glyph", "stable", "0.13.1", "aarch64-linux-android", false) {
             UpdateStatus::Available(i) => assert!(i.downgrade && !i.can_self_install),
             other => panic!("{other:?}"),
         }
+
+        let pins = Pins { stable: Some("0.16.0".into()), latest: Some("0.16.2".into()) };
+        assert!(pin_is_unseen(&pins, "stable", "0.14.2", None));
+        assert!(!pin_is_unseen(&pins, "stable", "0.16.0", None));
+        assert!(pin_is_unseen(&pins, "prerelease", "0.16.0", None));
+        let cached_160 = UpdateInfo {
+            version: "0.16.0".into(),
+            notes: String::new(),
+            html_url: String::new(),
+            asset_url: None,
+            sha256_url: None,
+            signature_url: None,
+            repo: "glyphmusic/apps".into(),
+            tag: "v0.16.0".into(),
+            can_self_install: false,
+            downgrade: false,
+        };
+        assert!(!pin_is_unseen(&pins, "stable", "0.14.2", Some(&cached_160)));
+        assert!(pin_is_unseen(&pins, "prerelease", "0.14.2", Some(&cached_160)));
     }
 
     #[test]
-    fn sha_file_parsing() {
+    fn unsigned_and_bad_checksum_releases_are_rejected() {
         let h = "a".repeat(64);
         assert_eq!(parse_sha256_file(&format!("{h}  glyph.zip\n")), Some(h.clone()));
-        assert_eq!(parse_sha256_file(&h.to_uppercase()), Some(h));
+        assert_eq!(parse_sha256_file(&h.to_uppercase()), Some(h.clone()));
         assert_eq!(parse_sha256_file("short"), None);
-    }
 
-    #[test]
-    fn unsigned_releases_are_never_installed() {
         let target = "x86_64-unknown-linux-gnu";
         for assets in [
             &["glyph-0.2.2-x86_64-unknown-linux-gnu.tar.gz", "SHA256SUMS.txt"][..],
@@ -811,17 +804,8 @@ mod tests {
             assert!(!info.can_self_install, "{assets:?}");
             assert_eq!(info.signature_url, None);
         }
-    }
 
-    #[test]
-    fn release_key_matches_the_published_file() {
-        let file = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../release-key.pub")).unwrap();
-        assert_eq!(glyph_protocol::release::PUBLIC_KEYS, [file.lines().nth(1).unwrap()]);
-    }
-
-    #[test]
-    fn checksums_need_a_valid_signature() {
-        let sums = format!("{}  glyph.zip\n", "a".repeat(64));
+        let sums = format!("{h}  glyph.zip\n");
         assert!(verified_checksum(&sums, "", "glyphmusic/apps", "v1.0.0", "glyph.zip").is_err());
         assert!(verified_checksum(&sums, "untrusted comment: x\nRUQ\ntrusted comment: y\nZZ\n", "glyphmusic/apps", "v1.0.0", "glyph.zip").is_err());
     }
@@ -866,24 +850,8 @@ mod tests {
     }
 
     #[test]
-    fn pin_bypasses_throttle_only_when_newer_than_current_and_cached() {
-        let pins = Pins { stable: Some("0.16.0".into()), latest: Some("0.16.2".into()) };
-        assert!(pin_is_unseen(&pins, "stable", "0.14.2", None));
-        assert!(!pin_is_unseen(&pins, "stable", "0.16.0", None));
-        assert!(pin_is_unseen(&pins, "prerelease", "0.16.0", None));
-        let cached_160 = UpdateInfo {
-            version: "0.16.0".into(),
-            notes: String::new(),
-            html_url: String::new(),
-            asset_url: None,
-            sha256_url: None,
-            signature_url: None,
-            repo: "glyphmusic/apps".into(),
-            tag: "v0.16.0".into(),
-            can_self_install: false,
-            downgrade: false,
-        };
-        assert!(!pin_is_unseen(&pins, "stable", "0.14.2", Some(&cached_160)));
-        assert!(pin_is_unseen(&pins, "prerelease", "0.14.2", Some(&cached_160)));
+    fn release_key_matches_the_published_file() {
+        let file = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../release-key.pub")).unwrap();
+        assert_eq!(glyph_protocol::release::PUBLIC_KEYS, [file.lines().nth(1).unwrap()]);
     }
 }

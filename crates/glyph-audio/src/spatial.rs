@@ -483,24 +483,13 @@ mod tests {
     }
 
     #[test]
-    fn layouts_follow_mask_or_count() {
+    fn layouts_and_stereo_downmix() {
         let l = layout(0b1111_11, 6);
         assert_eq!(l.len(), 6);
         assert!(l[3].lfe);
         assert_eq!(layout(0, 2), vec![sp(-30.0), sp(30.0)]);
         assert_eq!(layout(0, 9).len(), 9);
-    }
 
-    #[test]
-    fn mono_mixes_both_sides() {
-        let _g = LOCK.lock().unwrap_or_else(|e| e.into_inner());
-        let out = render(Mode::Mono, 2, &[vec![1.0, 0.0]]);
-        assert_eq!(out[0], [0.5, 0.5]);
-        set_mode(Mode::Stereo);
-    }
-
-    #[test]
-    fn stereo_keeps_stereo_and_folds_surround() {
         let _g = LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let out = render(Mode::Stereo, 2, &[vec![0.3, -0.2]]);
         assert_eq!(out[0], [0.3, -0.2]);
@@ -515,7 +504,19 @@ mod tests {
     }
 
     #[test]
-    fn spatial_places_a_right_source_right_and_later_left() {
+    fn mono_and_spatial_stereo_passthrough() {
+        let _g = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let out = render(Mode::Mono, 2, &[vec![1.0, 0.0]]);
+        assert_eq!(out[0], [0.5, 0.5]);
+        let out = render(Mode::Spatial, 2, &[vec![0.3, -0.2]]);
+        assert_eq!(out[0], [0.3, -0.2]);
+        let out = render(Mode::Spatial, 1, &[vec![0.4]]);
+        assert_eq!(out[0], [0.4, 0.4]);
+        set_mode(Mode::Stereo);
+    }
+
+    #[test]
+    fn spatial_places_right_source_and_keeps_front_left_bass() {
         let _g = LOCK.lock().unwrap_or_else(|e| e.into_inner());
         set_mode(Mode::Spatial);
         let mut r = Renderer::new(48_000, 6, 0);
@@ -537,22 +538,7 @@ mod tests {
         let (ir, pr) = peak(&right);
         assert!(pr > pl, "right ear louder: {pr} vs {pl}");
         assert!(ir < il, "right ear first: {ir} vs {il}");
-        set_mode(Mode::Stereo);
-    }
 
-    #[test]
-    fn spatial_leaves_stereo_alone() {
-        let _g = LOCK.lock().unwrap_or_else(|e| e.into_inner());
-        let out = render(Mode::Spatial, 2, &[vec![0.3, -0.2]]);
-        assert_eq!(out[0], [0.3, -0.2]);
-        let out = render(Mode::Spatial, 1, &[vec![0.4]]);
-        assert_eq!(out[0], [0.4, 0.4]);
-        set_mode(Mode::Stereo);
-    }
-
-    #[test]
-    fn spatial_keeps_front_left_bass_left() {
-        let _g = LOCK.lock().unwrap_or_else(|e| e.into_inner());
         // 200 Hz on the front-left speaker of a 5.1 file: the left ear must
         // stay clearly louder, not near-mono.
         let frames: Vec<Vec<f32>> = (0..9_600)

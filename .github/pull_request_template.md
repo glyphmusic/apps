@@ -10,6 +10,8 @@ Fixes #<issue>
 
 ## How it was tested
 
+<!-- Do not add unnecessary unit tests. Only include new tests for genuinely critical behavior (security, auth, data integrity, sync, protocol, subtle regressions, i18n parity). -->
+
 - <commands you ran and their result>
 - <manual checks, platforms, screenshots>
 - Not tested: <what is missing, or "nothing">

@@ -419,17 +419,14 @@ mod tests {
 </root>"#;
 
     #[test]
-    fn parses_a_tv() {
-        let d = parse_description(TV, "http://10.0.0.5:9197/dmr").unwrap();
-        assert_eq!(d.friendly_name, "[TV] Samsung 7 Series (55)");
-        assert_eq!(d.av_transport.as_deref(), Some("http://10.0.0.5:9197/control/AVTransport1"));
-        assert_eq!(d.rendering_control.as_deref(), Some("http://10.0.0.5:9197/upnp/control/RenderingControl1"));
-        assert!(!d.is_sonos());
-        assert_eq!(d.udn, "uuid:0815-tv");
-    }
+    fn parses_tv_sonos_and_zone_groups() {
+        let tv = parse_description(TV, "http://10.0.0.5:9197/dmr").unwrap();
+        assert_eq!(tv.friendly_name, "[TV] Samsung 7 Series (55)");
+        assert_eq!(tv.av_transport.as_deref(), Some("http://10.0.0.5:9197/control/AVTransport1"));
+        assert_eq!(tv.rendering_control.as_deref(), Some("http://10.0.0.5:9197/upnp/control/RenderingControl1"));
+        assert!(!tv.is_sonos());
+        assert_eq!(tv.udn, "uuid:0815-tv");
 
-    #[test]
-    fn parses_sonos() {
         let d = parse_description(SONOS, "http://192.168.1.30:1400/xml/device_description.xml").unwrap();
         assert_eq!(d.friendly_name, "Küche");
         assert!(d.is_sonos());
@@ -437,10 +434,7 @@ mod tests {
         assert_eq!(d.zone_group_topology.as_deref(), Some("http://192.168.1.30:1400/ZoneGroupTopology/Control"));
         assert_eq!(d.udn, "uuid:RINCON_48A6B8C1D2E301400");
         assert!(parse_description("<root>", "http://x/").is_none());
-    }
 
-    #[test]
-    fn zone_groups() {
         let xml = r#"<ZoneGroupState><ZoneGroups><ZoneGroup Coordinator="RINCON_B" ID="RINCON_B:12"><ZoneGroupMember UUID="RINCON_A" Location="http://192.168.1.30:1400/xml/device_description.xml" ZoneName="Küche"/><ZoneGroupMember UUID="RINCON_B" Location="http://192.168.1.31:1400/xml/device_description.xml" ZoneName="Wohnzimmer"><Satellite UUID="RINCON_C" Location="http://192.168.1.32:1400/xml/device_description.xml"/></ZoneGroupMember></ZoneGroup></ZoneGroups></ZoneGroupState>"#;
         let g = parse_zone_groups(xml);
         assert_eq!(g.len(), 1);
@@ -450,7 +444,7 @@ mod tests {
     }
 
     #[test]
-    fn soap_and_values() {
+    fn soap_didl_and_time_formatting() {
         let b = soap_body(AV_TRANSPORT, "SetAVTransportURI", &[("InstanceID", "0"), ("CurrentURI", "http://h/a?b=1&c=<2>")]);
         assert!(b.contains("<u:SetAVTransportURI xmlns:u=\"urn:schemas-upnp-org:service:AVTransport:1\">"));
         assert!(b.contains("<CurrentURI>http://h/a?b=1&amp;c=&lt;2&gt;</CurrentURI>"));
@@ -459,10 +453,7 @@ mod tests {
         assert_eq!(xml_value(resp, "RelTime").and_then(|t| parse_time(&t)), Some(62.5));
         assert_eq!(parse_time("NOT_IMPLEMENTED"), None);
         assert_eq!(format_time(3725.4), "1:02:05");
-    }
 
-    #[test]
-    fn metadata() {
         let m = Media { url: "http://10.0.0.2:4000/x.mp3".into(), mime: "audio/mpeg".into(), title: "Rock & Roll".into(), artist: "A".into(), album: None, art: None, duration: Some(61.0), start_at: 0.0 };
         let d = didl(&m, &m.url);
         assert!(d.contains("<dc:title>Rock &amp; Roll</dc:title>"));

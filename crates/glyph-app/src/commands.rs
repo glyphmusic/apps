@@ -3114,7 +3114,7 @@ mod tests {
     use serde_json::json;
 
     #[test]
-    fn preserve_cached_artist_info_keeps_media_and_fans_when_refresh_misses_them() {
+    fn preserve_cached_artist_info_keeps_missing_fields_and_prefers_fresh() {
         let cached = json!({
             "name": "Daft Punk",
             "info": {
@@ -3127,7 +3127,7 @@ mod tests {
                 "tags": ["electronic"]
             }
         });
-        let mut fresh = json!({
+        let mut fresh_missing = json!({
             "name": "Daft Punk",
             "info": {
                 "name": "Daft Punk",
@@ -3139,26 +3139,14 @@ mod tests {
                 "tags": []
             }
         });
-        preserve_cached_artist_info(&mut fresh, &cached);
-        assert_eq!(fresh["info"]["photo"], json!("asset://photo.webp"));
-        assert_eq!(fresh["info"]["banner"], json!("asset://banner.webp"));
-        assert_eq!(fresh["info"]["bio"], json!("French electronic duo."));
-        assert_eq!(fresh["info"]["fans"], json!(6900000));
-        assert_eq!(fresh["info"]["tags"], json!(["electronic"]));
-    }
+        preserve_cached_artist_info(&mut fresh_missing, &cached);
+        assert_eq!(fresh_missing["info"]["photo"], json!("asset://photo.webp"));
+        assert_eq!(fresh_missing["info"]["banner"], json!("asset://banner.webp"));
+        assert_eq!(fresh_missing["info"]["bio"], json!("French electronic duo."));
+        assert_eq!(fresh_missing["info"]["fans"], json!(6900000));
+        assert_eq!(fresh_missing["info"]["tags"], json!(["electronic"]));
 
-    #[test]
-    fn preserve_cached_artist_info_prefers_fresh_values_when_present() {
-        let cached = json!({
-            "name": "Daft Punk",
-            "info": {
-                "name": "Daft Punk",
-                "photo": "asset://old-photo.webp",
-                "banner": "asset://old-banner.webp",
-                "fans": 6900000
-            }
-        });
-        let mut fresh = json!({
+        let mut fresh_present = json!({
             "name": "Daft Punk",
             "info": {
                 "name": "Daft Punk",
@@ -3167,9 +3155,9 @@ mod tests {
                 "fans": 7000000
             }
         });
-        preserve_cached_artist_info(&mut fresh, &cached);
-        assert_eq!(fresh["info"]["photo"], json!("asset://new-photo.webp"));
-        assert_eq!(fresh["info"]["banner"], json!("asset://new-banner.webp"));
-        assert_eq!(fresh["info"]["fans"], json!(7000000));
+        preserve_cached_artist_info(&mut fresh_present, &cached);
+        assert_eq!(fresh_present["info"]["photo"], json!("asset://new-photo.webp"));
+        assert_eq!(fresh_present["info"]["banner"], json!("asset://new-banner.webp"));
+        assert_eq!(fresh_present["info"]["fans"], json!(7000000));
     }
 }

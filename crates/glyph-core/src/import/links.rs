@@ -339,15 +339,23 @@ mod tests {
     use super::*;
 
     #[test]
-    fn durations() {
+    fn durations_and_short_links() {
         assert_eq!(duration_ms("PT3M43S"), Some(223_000));
         assert_eq!(duration_ms("P00H01M05S"), Some(65_000));
         assert_eq!(duration_ms("PT1H2M"), Some(3_720_000));
         assert_eq!(duration_ms("3:43"), None);
+
+        assert!(short_link_targets("on.soundcloud.com").unwrap().contains(&"soundcloud.com"));
+        assert!(short_link_targets("deezer.page.link").unwrap().contains(&"www.deezer.com"));
+        assert!(short_link_targets("bit.ly").is_none());
+        assert_eq!(
+            find_url(r#"<a href="https://www.deezer.com/en/playlist/123?utm=x&amp;a=b">"#, "www.deezer.com").as_deref(),
+            Some("https://www.deezer.com/en/playlist/123?utm=x&a=b")
+        );
     }
 
     #[test]
-    fn bandcamp_album_json_ld() {
+    fn parses_bandcamp_and_apple_pages() {
         let html = r#"<html><script type="application/ld+json">{"@type":"MusicAlbum","name":"Volume Alpha",
           "byArtist":{"@type":"MusicGroup","name":"C418"},"image":"https://f4.bcbits.com/img/a_10.jpg",
           "track":{"@type":"ItemList","numberOfItems":2,"itemListElement":[
@@ -361,34 +369,20 @@ mod tests {
         assert_eq!(t[0].album.as_deref(), Some("Volume Alpha"));
         assert_eq!(t[0].permalink.as_deref(), Some("https://c418.bandcamp.com/track/key"));
         assert_ne!(t[0].id, t[1].id);
-    }
 
-    #[test]
-    fn apple_playlist_rows_carry_artists() {
-        let html = r#"<script id=schema:music-playlist type="application/ld+json">{"@type":"MusicPlaylist","name":"Today's Hits",
+        let apple_html = r#"<script id=schema:music-playlist type="application/ld+json">{"@type":"MusicPlaylist","name":"Today's Hits",
           "track":[{"@type":"MusicRecording","name":"Housewife","duration":"PT3M28S"}]}</script>
           <script type="application/json" id="serialized-server-data">{"data":[{"items":[{"id":"x","title":"Housewife",
           "duration":208810,"contentDescriptor":{"kind":"song","identifiers":{"storeAdamID":"6822497774"},"url":"https://music.apple.com/us/album/housewife/6822497770?i=6822497774"},
           "subtitleLinks":[{"title":"Tate McRae"}],"tertiaryLinks":[{"title":"Housewife - Single"}],
           "artwork":{"dictionary":{"url":"https://is1-ssl.mzstatic.com/x/{w}x{h}bb.{f}"}}}]}]}</script>"#;
-        let rows = parse_apple_server_data(html);
+        let rows = parse_apple_server_data(apple_html);
         assert_eq!(rows.len(), 1);
         assert_eq!((rows[0].title.as_str(), rows[0].artist.as_str()), ("Housewife", "Tate McRae"));
         assert_eq!(rows[0].duration_ms, Some(208_810));
         assert_eq!(rows[0].cover_url.as_deref(), Some("https://is1-ssl.mzstatic.com/x/600x600bb.jpg"));
-        let (name, ld) = parse_json_ld(html, "apple").unwrap();
+        let (name, ld) = parse_json_ld(apple_html, "apple").unwrap();
         assert_eq!(name, "Today's Hits");
         assert_eq!(ld[0].artist, "Unknown");
-    }
-
-    #[test]
-    fn short_links_only_lead_to_their_service() {
-        assert!(short_link_targets("on.soundcloud.com").unwrap().contains(&"soundcloud.com"));
-        assert!(short_link_targets("deezer.page.link").unwrap().contains(&"www.deezer.com"));
-        assert!(short_link_targets("bit.ly").is_none());
-        assert_eq!(
-            find_url(r#"<a href="https://www.deezer.com/en/playlist/123?utm=x&amp;a=b">"#, "www.deezer.com").as_deref(),
-            Some("https://www.deezer.com/en/playlist/123?utm=x&a=b")
-        );
     }
 }

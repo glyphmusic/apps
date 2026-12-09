@@ -2816,31 +2816,20 @@ mod perf_tests {
     use super::*;
 
     #[test]
-    fn search_cache_evicts_oldest_above_limit() {
+    fn search_cache_eviction_and_pruning() {
         let cache = std::sync::Mutex::new(std::collections::HashMap::new());
         for i in 0..(MAX_SEARCH_CACHE + 5) {
             store_search_cache(&cache, format!("q{i}"), Vec::new());
             std::thread::sleep(std::time::Duration::from_millis(1));
         }
-        let guard = cache.lock().unwrap();
-        assert_eq!(guard.len(), MAX_SEARCH_CACHE);
-        assert!(!guard.contains_key("q0"));
-        assert!(guard.contains_key(&format!("q{}", MAX_SEARCH_CACHE + 4)));
-    }
-
-    #[test]
-    fn prune_search_cache_respects_soft_and_hard_caps() {
-        let cache = std::sync::Mutex::new(std::collections::HashMap::new());
-        for i in 0..10 {
-            store_search_cache(&cache, format!("q{i}"), Vec::new());
-            std::thread::sleep(std::time::Duration::from_millis(1));
-        }
         {
             let mut guard = cache.lock().unwrap();
+            assert_eq!(guard.len(), MAX_SEARCH_CACHE);
+            assert!(!guard.contains_key("q0"));
+            assert!(guard.contains_key(&format!("q{}", MAX_SEARCH_CACHE + 4)));
             prune_search_cache_locked(&mut guard, 4);
             assert_eq!(guard.len(), 4);
-            assert!(guard.contains_key("q9"));
-            assert!(!guard.contains_key("q0"));
+            assert!(guard.contains_key(&format!("q{}", MAX_SEARCH_CACHE + 4)));
             prune_search_cache_locked(&mut guard, 0);
             assert!(guard.is_empty());
         }

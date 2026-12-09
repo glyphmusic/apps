@@ -3210,30 +3210,21 @@ mod tests {
     use glyph_core::config::{AudioQuality, Config, ListSort, ShuffleStyle};
 
     #[test]
-    fn settings_permissions_enforce_none_read_write() {
+    fn settings_permissions_and_snapshot_filtering() {
         use glyph_protocol::mcp::{Access, Permissions};
         let mut p = Permissions::default();
 
         p.settings = Access::None;
-        assert!(!p.allows("get_settings"));
-        assert!(!p.allows("set_settings"));
-
+        assert!(!p.allows("get_settings") && !p.allows("set_settings"));
         p.settings = Access::Read;
-        assert!(p.allows("get_settings"));
-        assert!(!p.allows("set_settings"));
-
+        assert!(p.allows("get_settings") && !p.allows("set_settings"));
         p.settings = Access::Write;
-        assert!(p.allows("get_settings"));
-        assert!(p.allows("set_settings"));
-    }
+        assert!(p.allows("get_settings") && p.allows("set_settings"));
 
-    #[test]
-    fn settings_snapshot_filters_and_exposes_available() {
         let cfg = Config::default();
         let installed = vec!["plugin:midnight".to_string()];
         let all = settings_snapshot_from(&cfg, &installed, &[], None).unwrap();
-        assert!(all["settings"]["appearance"].is_object());
-        assert!(all["settings"]["audio"].is_object());
+        assert!(all["settings"]["appearance"].is_object() && all["settings"]["audio"].is_object());
         assert!(all["available"]["themes"].as_array().unwrap().iter().any(|t| t == "plugin:midnight"));
 
         let only = settings_snapshot_from(&cfg, &installed, &[], Some("appearance")).unwrap();
@@ -3243,31 +3234,43 @@ mod tests {
     }
 
     #[test]
-    fn settings_patch_updates_cross_device_fields_and_preserves_local() {
+    fn settings_patch_updates_reads_back_and_rejects_invalid() {
         let mut cfg = Config::default();
         cfg.audio.output_device = Some("Desk DAC".into());
         cfg.player.volume = 0.42;
         cfg.storage.download_dir = Some("C:/Music".into());
         let installed = vec!["plugin:midnight".to_string()];
+        let bgs = vec!["own:sky.jpg".to_string()];
 
         let updated = apply_settings_patch_with(
             &mut cfg,
             &installed,
-            &[],
+            &bgs,
             &json!({
                 "general": { "language": "de" },
                 "appearance": {
                     "theme": "ocean",
                     "glow_shape": "solid",
                     "intensity": 1.5,
-                    "ascii_covers": false
+                    "ascii_covers": false,
+                    "background_image": "own:sky.jpg",
+                    "background_dim": 2.0,
+                    "contrast": "light",
+                    "text_size": 1.13,
+                    "solid_color": "#AABBCC"
                 },
                 "audio": {
                     "quality": "high",
                     "eq_preset": "rock",
-                    "crossfade_s": 5
+                    "crossfade_s": 5,
+                    "channels": "spatial",
+                    "data_saver": true
                 },
-                "playback": { "shuffle_style": "random", "patient_search": true },
+                "playback": { "shuffle_style": "random", "patient_search": true, "pause_for_others": false, "media_buttons": "modes" },
+                "player": { "np_lyrics": false },
+                "recommendations": { "drift_radio": true, "suggestions": false },
+                "notifications": { "new_releases": false },
+                "plugins": { "auto_update": false },
                 "sharing": { "profile_sections": ["recent"] },
                 "lists": { "sort": { "liked": "title" } }
             }),
@@ -3294,28 +3297,8 @@ mod tests {
         assert_eq!(cfg.audio.output_device.as_deref(), Some("Desk DAC"));
         assert!((cfg.player.volume - 0.42).abs() < 1e-6);
         assert_eq!(cfg.storage.download_dir.as_deref(), Some("C:/Music"));
-    }
 
-    #[test]
-    fn new_settings_read_back_as_written() {
-        let mut cfg = Config::default();
-        let bgs = vec!["own:sky.jpg".to_string()];
-        apply_settings_patch_with(
-            &mut cfg,
-            &[],
-            &bgs,
-            &json!({
-                "appearance": { "background_image": "own:sky.jpg", "background_dim": 2.0, "contrast": "light", "text_size": 1.13, "solid_color": "#AABBCC" },
-                "audio": { "channels": "spatial", "data_saver": true },
-                "playback": { "pause_for_others": false, "media_buttons": "modes" },
-                "player": { "np_lyrics": false },
-                "recommendations": { "drift_radio": true, "suggestions": false },
-                "notifications": { "new_releases": false },
-                "plugins": { "auto_update": false }
-            }),
-        )
-        .unwrap();
-        let v = settings_snapshot_from(&cfg, &[], &bgs, None).unwrap()["settings"].clone();
+        let v = settings_snapshot_from(&cfg, &installed, &bgs, None).unwrap()["settings"].clone();
         assert_eq!(v["appearance"]["background_image"], "own:sky.jpg");
         assert_eq!(v["appearance"]["background_dim"].as_f64().unwrap() as f32, 0.9);
         assert_eq!(v["appearance"]["contrast"], "light");
@@ -3329,7 +3312,11 @@ mod tests {
         assert_eq!(v["plugins"]["auto_update"], false);
         // Device-bound settings stay out.
         assert!(v["audio"].get("output_device").is_none() && v.get("storage").is_none());
+
         // Bad values are refused (set_settings then commits nothing).
+        assert!(apply_settings_patch_with(&mut cfg, &[], &bgs, &json!({})).is_err());
+        assert!(apply_settings_patch_with(&mut cfg, &[], &bgs, &json!({ "appearance": { "theme": "nonexistent" } })).is_err());
+        assert!(apply_settings_patch_with(&mut cfg, &[], &bgs, &json!({ "audio": { "eq_gains": [1.0, 2.0] } })).is_err());
         assert!(apply_settings_patch_with(&mut cfg, &[], &bgs, &json!({ "appearance": { "background_image": "own:nope.jpg" } })).is_err());
         assert!(apply_settings_patch_with(&mut cfg, &[], &bgs, &json!({ "audio": { "channels": "quad" } })).is_err());
         assert!(apply_settings_patch_with(&mut cfg, &[], &bgs, &json!({ "appearance": { "solid_color": "red" } })).is_err());
@@ -3342,13 +3329,5 @@ mod tests {
         assert_eq!(page_request(&json!({ "page": "profile", "name": "@ana" })).unwrap(), json!({ "profile": "ana" }));
         assert!(page_request(&json!({ "page": "album", "name": "x" })).is_err());
         assert!(page_request(&json!({ "page": "nowhere" })).is_err());
-    }
-
-    #[test]
-    fn settings_patch_rejects_invalid_values() {
-        let mut cfg = Config::default();
-        assert!(apply_settings_patch_with(&mut cfg, &[], &[], &json!({})).is_err());
-        assert!(apply_settings_patch_with(&mut cfg, &[], &[], &json!({ "appearance": { "theme": "nonexistent" } })).is_err());
-        assert!(apply_settings_patch_with(&mut cfg, &[], &[], &json!({ "audio": { "eq_gains": [1.0, 2.0] } })).is_err());
     }
 }

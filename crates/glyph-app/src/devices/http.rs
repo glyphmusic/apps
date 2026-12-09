@@ -170,7 +170,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn urls() {
+    fn urls_and_responses() {
         let u = Url::parse("http://192.168.1.30:1400/xml/device_description.xml").unwrap();
         assert_eq!((u.host.as_str(), u.port, u.path.as_str()), ("192.168.1.30", 1400, "/xml/device_description.xml"));
         assert_eq!(Url::parse("http://tv.local").unwrap().path, "/");
@@ -180,10 +180,7 @@ mod tests {
         assert_eq!(join("http://10.0.0.5:52235/dmr/desc.xml", "control/AVT"), "http://10.0.0.5:52235/dmr/control/AVT");
         assert_eq!(join("http://10.0.0.5:52235", "AVT"), "http://10.0.0.5:52235/AVT");
         assert_eq!(join("http://a:1/x", "http://b:2/y"), "http://b:2/y");
-    }
 
-    #[test]
-    fn responses() {
         let r = parse_response(b"HTTP/1.1 200 OK\r\nContent-Length: 5\r\nX: y\r\n\r\nhello", false).unwrap();
         assert_eq!((r.status, r.body.as_slice(), r.header("x")), (200, &b"hello"[..], Some("y")));
         assert!(parse_response(b"HTTP/1.1 200 OK\r\nContent-Length: 9\r\n\r\nhello", false).is_none());

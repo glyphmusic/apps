@@ -370,12 +370,25 @@ mod tests {
     }
 
     #[test]
-    fn builds_queries() {
+    fn queries_txt_and_invalid_packets() {
         let q = query(&[("_mpd._tcp.local", TYPE_PTR)]);
         assert_eq!(&q[4..6], &[0, 1]);
         assert_eq!(&q[12..17], b"\x04_mpd");
         assert_eq!(&q[q.len() - 4..], &[0, 12, 0, 1]);
         assert_eq!(read_name(&q, 12).unwrap().0, "_mpd._tcp.local");
+
+        assert!(parse(&query(&[("_raop._tcp.local", TYPE_PTR)])).is_none());
+        assert!(parse(&[0, 0, 0x84]).is_none());
+        // A pointer loop must not hang.
+        let p = [0, 0, 0x84, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0xC0, 12];
+        assert!(parse(&p).is_none());
+        // Missing SRV: nothing to connect to yet.
+        let mut p = cast_response();
+        p[11] = 0; // drop the additional records
+        let (r, l) = parse(&p).unwrap();
+        assert!(collect(&r, &l, "_googlecast._tcp.local").is_empty());
+
+        assert_eq!(parse_txt(b"\x05a=b=c\x04flag\x00"), vec![("a".into(), "b=c".into()), ("flag".into(), String::new())]);
     }
 
     #[test]
@@ -392,24 +405,5 @@ mod tests {
         assert_eq!(s[0].txt("md"), Some("Chromecast"));
         assert_eq!(s[0].txt("FN"), Some("Wohnzimmer TV"));
         assert_eq!(s[0].addr(), Some(IpAddr::V4(Ipv4Addr::new(192, 168, 1, 23))));
-    }
-
-    #[test]
-    fn ignores_queries_and_garbage() {
-        assert!(parse(&query(&[("_raop._tcp.local", TYPE_PTR)])).is_none());
-        assert!(parse(&[0, 0, 0x84]).is_none());
-        // A pointer loop must not hang.
-        let p = [0, 0, 0x84, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0xC0, 12];
-        assert!(parse(&p).is_none());
-        // Missing SRV: nothing to connect to yet.
-        let mut p = cast_response();
-        p[11] = 0; // drop the additional records
-        let (r, l) = parse(&p).unwrap();
-        assert!(collect(&r, &l, "_googlecast._tcp.local").is_empty());
-    }
-
-    #[test]
-    fn txt_entries() {
-        assert_eq!(parse_txt(b"\x05a=b=c\x04flag\x00"), vec![("a".into(), "b=c".into()), ("flag".into(), String::new())]);
     }
 }

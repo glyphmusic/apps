@@ -2917,6 +2917,8 @@
 "collab.people" = "{name} + {n}"
 "collab.people_tip" = "Участники этого плейлиста"
 "collab.people_n" = "Участники ({n})"
+"collab.pending_n" = "Ожидающие приглашения ({n})"
+"collab.cancel_invite" = "Отменить приглашение"
 "collab.added_by" = "Добавил: {who}"
 "collab.owner" = "Владелец"
 "collab.owner_only" = "Изменить это может только владелец."

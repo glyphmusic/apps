@@ -2889,6 +2889,8 @@
 "collab.people" = "{name} + {n}"
 "collab.people_tip" = "Persone in questa playlist"
 "collab.people_n" = "Persone ({n})"
+"collab.pending_n" = "Inviti in sospeso ({n})"
+"collab.cancel_invite" = "Annulla invito"
 "collab.added_by" = "Aggiunto da {who}"
 "collab.owner" = "Proprietario"
 "collab.owner_only" = "Solo il proprietario può cambiarlo."

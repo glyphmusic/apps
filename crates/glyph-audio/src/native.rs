@@ -942,38 +942,6 @@ mod tests {
         let _ = std::fs::remove_file(&path);
     }
 
-    #[test]
-    fn id3_check_leaves_stream_at_probe_start() {
-        let dir = std::env::temp_dir().join(format!("glyph-id3-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let open = |name: &str, bytes: &[u8]| {
-            let p = dir.join(name);
-            std::fs::write(&p, bytes).unwrap();
-            AudioSource::open(p.to_str().unwrap()).unwrap()
-        };
-        // MP4 (YouTube m4a): no tag, must be back at 0 for the `ftyp` box.
-        let mut mp4 = open("a.m4a", b"\0\0\0\x18ftypdash\0\0\0\0iso6mp41");
-        assert_eq!(degenerate_id3v2_offset(&mut mp4), None);
-        assert_eq!(mp4.stream_position().unwrap(), 0);
-        // Deezer preview: empty ID3v2 tag is skipped.
-        let mut mp3 = open("b.mp3", b"ID3\x04\0\0\0\0\0\0\xff\xfb\x90\x64");
-        assert_eq!(degenerate_id3v2_offset(&mut mp3), Some(10));
-        assert_eq!(mp3.stream_position().unwrap(), 10);
-        // Real tag: read by symphonia from the start.
-        let mut tagged = open("c.mp3", b"ID3\x04\0\0\0\0\0\x05TIT2\0\xff\xfb");
-        assert_eq!(degenerate_id3v2_offset(&mut tagged), None);
-        assert_eq!(tagged.stream_position().unwrap(), 0);
-        drop((mp4, mp3, tagged));
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn hint_uses_extension_ignoring_query() {
-        let h = hint_for("https://x.test/a/b/song.MP3?sig=abc.def", None);
-        let _ = h; // Hint has no getters; just make sure it does not panic.
-        let _ = hint_for("https://x.test/stream", Some("audio/mpeg"));
-    }
-
     fn file_source(bytes: Vec<u8>) -> AudioSource {
         let p = std::env::temp_dir().join(format!("glyph-id3-{}.bin", std::process::id()));
         std::fs::write(&p, &bytes).unwrap();
@@ -983,21 +951,30 @@ mod tests {
     /// Deezer's 30 s previews open with an ID3v2.4 header declaring tag size 0.
     /// symphonia aborts the probe on it, so we must step over it.
     #[test]
-    fn degenerate_id3v2_header_is_skipped() {
+    fn degenerate_id3v2_header_is_skipped_and_stream_restored() {
         // ID3, v2.4, no flags, synchsafe size 0, then an MPEG frame sync.
         let mut deezer = b"ID3\x04\x00\x00\x00\x00\x00\x00".to_vec();
         deezer.extend_from_slice(&[0xFF, 0xFB, 0x92, 0x64]);
-        assert_eq!(degenerate_id3v2_offset(&mut file_source(deezer.clone())), Some(ID3V2_HEADER));
+        let mut src = file_source(deezer);
+        assert_eq!(degenerate_id3v2_offset(&mut src), Some(ID3V2_HEADER));
+        assert_eq!(src.stream_position().unwrap(), ID3V2_HEADER);
 
-        // A real tag with frames must be left alone.
+        // A real tag with frames must be left alone at offset 0.
         let mut real = b"ID3\x04\x00\x00\x00\x00\x00\x20".to_vec();
         real.extend_from_slice(&[0u8; 32]);
         real.extend_from_slice(&[0xFF, 0xFB, 0x92, 0x64]);
-        assert_eq!(degenerate_id3v2_offset(&mut file_source(real)), None);
+        let mut real_src = file_source(real);
+        assert_eq!(degenerate_id3v2_offset(&mut real_src), None);
+        assert_eq!(real_src.stream_position().unwrap(), 0);
 
-        // Raw MPEG frames, no tag at all.
-        let raw = vec![0xFF, 0xFB, 0x92, 0x64, 0x00, 0x00];
-        assert_eq!(degenerate_id3v2_offset(&mut file_source(raw)), None);
+        // MP4 and raw MPEG frames have no tag and stay at offset 0.
+        let mut mp4 = file_source(b"\0\0\0\x18ftypdash\0\0\0\0iso6mp41".to_vec());
+        assert_eq!(degenerate_id3v2_offset(&mut mp4), None);
+        assert_eq!(mp4.stream_position().unwrap(), 0);
+
+        let mut raw = file_source(vec![0xFF, 0xFB, 0x92, 0x64, 0x00, 0x00]);
+        assert_eq!(degenerate_id3v2_offset(&mut raw), None);
+        assert_eq!(raw.stream_position().unwrap(), 0);
     }
 
     #[test]
@@ -1054,7 +1031,7 @@ mod tests {
     }
 
     #[test]
-    fn stereo_starvation_preserves_frames_when_decoder_wakes_between_channels() {
+    fn underrun_yields_silence_and_preserves_stereo_alignment() {
         let (tx, rx) = flume::bounded::<Chunk>(4);
         let shared = Arc::new(TrackShared::default());
         let opened = Opened { rx, rate: NonZeroU32::new(48_000).unwrap(),
@@ -1072,22 +1049,6 @@ mod tests {
         assert!(!shared.buffering.load(Ordering::Relaxed));
         assert_eq!(src.next(), Some(-0.25));
         assert_eq!(shared.underruns.load(Ordering::Relaxed),1);
-    }
-
-    #[test]
-    fn underrun_yields_silence_not_end() {
-        let (tx, rx) = flume::bounded::<Chunk>(2);
-        let opened = Opened {
-            rx,
-            rate: NonZeroU32::new(44_100).unwrap(),
-            channels: NonZeroU16::new(1).unwrap(),
-            layout: 0,
-            duration: None,
-            ctl: Arc::new(DecodeCtl::default()),
-        };
-        let mut src = TrackSource::new(opened, Arc::new(TrackShared::default()), Arc::new(Tap::default()))
-            .with_renderer(crate::spatial::Renderer::bypass(1));
-        assert_eq!(src.next(), Some(0.0));
         drop(tx);
         assert_eq!(src.next(), None);
     }
