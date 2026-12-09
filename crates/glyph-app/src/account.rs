@@ -359,7 +359,7 @@ pub fn remote_upcoming_index(core: &Core, ui_index: usize) -> Option<usize> {
 /// Another signed-in device of the account that is currently playing music,
 /// for Desktop Discord Rich Presence relay. Prefers the controlled target
 /// device if it is playing; otherwise picks the first online playing device.
-pub fn remote_playing_for_discord(core: &Core) -> Option<(Track, bool, Duration)> {
+pub fn remote_playing_for_discord(core: &Core) -> Option<(Track, bool, Duration, Option<glyph_protocol::playback::JamParty>)> {
     let a = acct(core)?;
     let g = a.g();
     let pick = g
@@ -369,7 +369,7 @@ pub fn remote_playing_for_discord(core: &Core) -> Option<(Track, bool, Duration)
         .or_else(|| g.outputs.iter().find(|o| !o.device.current && o.online && o.state.playing && o.state.track.is_some()))?;
     let track = pick.state.track.clone()?;
     let pos = a.output_position(&g, pick);
-    Some((track, true, pos))
+    Some((track, true, pos, pick.state.jam.clone()))
 }
 
 /// Name of an online desktop Glyph device in the same account (used by mobile
@@ -1405,7 +1405,29 @@ impl Acct {
             context,
             shuffle,
             repeat,
+            jam: self.own_jam(),
         }
+    }
+
+    /// This app's Jam for a desktop relaying it to Discord: only while Discord
+    /// status is on here and goes through Desktop relay; the Join link only
+    /// with "Share Jam join button" on.
+    fn own_jam(&self) -> Option<glyph_protocol::playback::JamParty> {
+        let (relay, invite) = {
+            let st = self.core.st();
+            let i = &st.config.integrations;
+            (i.discord_presence && i.discord_mobile_mode != "direct", i.discord_jam_invite)
+        };
+        // Desktops talk to Discord themselves.
+        if !relay || cfg!(any(target_os = "windows", target_os = "macos", target_os = "linux")) {
+            return None;
+        }
+        crate::jam::discord_party().map(|(id, members, max, link)| glyph_protocol::playback::JamParty {
+            id,
+            members,
+            max,
+            join_url: invite.then_some(link),
+        })
     }
 
     fn ack(self: &Arc<Self>, id: String, error: Option<String>) {

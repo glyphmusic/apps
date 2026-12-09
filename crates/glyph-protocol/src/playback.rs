@@ -31,6 +31,22 @@ pub struct State {
     /// `"off"`, `"all"`, or `"one"`.
     #[serde(default)]
     pub repeat: String,
+    /// The Jam this app is in, so a desktop that relays this device to
+    /// Discord can show it as a party (and a Join button when `join_url`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub jam: Option<JamParty>,
+}
+
+/// A Jam as Discord shows it (see [`State::jam`]).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct JamParty {
+    /// Stable, not the Jam code itself.
+    pub id: String,
+    pub members: usize,
+    pub max: usize,
+    /// Only when this device shares the Jam's Join button.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub join_url: Option<String>,
 }
 
 impl State {
@@ -52,6 +68,7 @@ impl State {
             || self.context != next.context
             || self.shuffle != next.shuffle
             || self.repeat != next.repeat
+            || self.jam != next.jam
             || self.upcoming.len() != next.upcoming.len()
             || self
                 .upcoming

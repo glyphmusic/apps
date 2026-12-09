@@ -3,6 +3,7 @@
 // activity (someone joined your shared playlist or your Jam), followed artist
 // releases and app updates. Read/dismissed state persists in localStorage.
 import { SvelteSet } from "svelte/reactivity";
+import { untrack } from "svelte";
 import { app } from "./state.svelte";
 import { backend } from "./api/backend";
 import { collab, loadInfo, openAccept, refreshCollab } from "./collab.svelte";
@@ -102,6 +103,47 @@ function saveKnownMembers(map: Record<string, string[]>) {
 
 const readIds = loadSet(READ_KEY);
 const dismissedIds = loadSet(DISMISS_KEY);
+
+// Seen and removed ids follow the account: the config carries them
+// (`notifications.read` / `.dismissed`, synced as "notif_seen"), and ids
+// from other devices are added here as they come in.
+$effect.root(() => {
+  $effect(() => {
+    const n = app.config?.notifications;
+    void n?.read;
+    void n?.dismissed;
+    let grew = false;
+    untrack(() => {
+      for (const id of n?.read ?? []) if (!readIds.has(id)) { readIds.add(id); grew = true; }
+      for (const id of n?.dismissed ?? []) if (!dismissedIds.has(id)) { dismissedIds.add(id); grew = true; }
+    });
+    if (grew) {
+      saveSet(READ_KEY, readIds);
+      saveSet(DISMISS_KEY, dismissedIds);
+    }
+    // Ids only this device had (older versions kept them here only).
+    if (n && untrack(() => (n.read?.length ?? 0) < Math.min(300, readIds.size) || (n.dismissed?.length ?? 0) < Math.min(300, dismissedIds.size))) pushSeen();
+  });
+});
+
+let pushTimer = 0;
+/** Writes the seen / removed ids into the synced config (batched). */
+function pushSeen() {
+  clearTimeout(pushTimer);
+  pushTimer = window.setTimeout(() => {
+    if (!app.config) return;
+    const read = [...readIds].slice(-300);
+    const dismissed = [...dismissedIds].slice(-300);
+    const n = app.config.notifications;
+    const same = (a: string[] | undefined, b: string[]) => !!a && a.length === b.length && a.every((x, i) => x === b[i]);
+    if (n && same(n.read, read) && same(n.dismissed, dismissed)) return;
+    void app.setConfig((c) => {
+      if (!c.notifications) return;
+      c.notifications.read = read;
+      c.notifications.dismissed = dismissed;
+    });
+  }, 800);
+}
 let activities = $state<StoredActivity[]>(loadEvents());
 let demoSeeded = false;
 let refreshing = false;
@@ -296,7 +338,7 @@ function collect(all: boolean): NotifItem[] {
 
   if (allowReleases && app.home.new_releases.length) {
     for (const r of app.home.new_releases.slice(0, 6)) {
-      const id = `release:${r.artist}:${r.title}`;
+      const id = releaseNotifId(r.artist, r.title);
       if (dismissedIds.has(id)) continue;
       const ts = r.date ? Date.parse(r.date) || 0 : 0;
       out.push({
@@ -321,6 +363,7 @@ export function markRead(id: string) {
   if (readIds.has(id)) return;
   readIds.add(id);
   saveSet(READ_KEY, readIds);
+  pushSeen();
 }
 
 export function markAllRead() {
@@ -331,7 +374,20 @@ export function markAllRead() {
       changed = true;
     }
   }
-  if (changed) saveSet(READ_KEY, readIds);
+  if (changed) {
+    saveSet(READ_KEY, readIds);
+    pushSeen();
+  }
+}
+
+/** Id of a new release, shared by its notification and its Home card. */
+export function releaseNotifId(artist: string, title: string): string {
+  return `release:${artist}:${title}`;
+}
+
+/** Hidden from Home and the notifications (dismissed in either place). */
+export function isReleaseHidden(artist: string, title: string): boolean {
+  return dismissedIds.has(releaseNotifId(artist, title));
 }
 
 export function dismissNotification(id: string) {
@@ -339,6 +395,7 @@ export function dismissNotification(id: string) {
   readIds.add(id);
   saveSet(DISMISS_KEY, dismissedIds);
   saveSet(READ_KEY, readIds);
+  pushSeen();
 }
 
 export function openNotification(item: NotifItem) {

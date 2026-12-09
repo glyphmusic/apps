@@ -146,3 +146,29 @@ export function smoothSize(node: HTMLElement, opts: SmoothSizeOpts = {}) {
     },
   };
 }
+
+/** A list row that goes away: fades, slides a bit to the side and folds its
+ *  height shut so the rows below move up smoothly instead of jumping. */
+export function leave(
+  node: Element,
+  { duration = 220, x = 16, axis = "y" as "x" | "y" } = {},
+): TransitionConfig {
+  const el = node as HTMLElement;
+  if (axis === "x") {
+    // Cards in a row: shrink a little, fade and fold the width shut (the
+    // gap after it too) so the next cards slide over.
+    const w = el.offsetWidth;
+    const gap = parseFloat(getComputedStyle(el.parentElement ?? el).columnGap) || 0;
+    return {
+      duration,
+      easing: cubicOut,
+      css: (k) => `opacity:${k}; transform:scale(${0.9 + 0.1 * k}); width:${k * w}px; margin-right:${(k - 1) * gap}px; overflow:hidden; flex:none`,
+    };
+  }
+  const h = el.offsetHeight;
+  return {
+    duration,
+    easing: cubicOut,
+    css: (k) => `opacity:${k}; transform:translateX(${(1 - k) * x}px); height:${k * h}px; overflow:hidden`,
+  };
+}

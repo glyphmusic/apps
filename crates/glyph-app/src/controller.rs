@@ -1371,14 +1371,18 @@ impl Core {
     /// (local yt-dlp only), instead of one wait per song.
     /// Prepares the next songs so they start at once. Not under Data Saver
     /// (it costs data for songs that may never play).
-    fn prefetch_upcoming(&self, backend: &Arc<Backend>) {
-        let upcoming: Vec<Track> = {
+    fn prefetch_upcoming(self: &Arc<Self>, backend: &Arc<Backend>) {
+        let (upcoming, data_saver): (Vec<Track>, bool) = {
             let st = self.st();
-            if st.config.storage.data_saver {
-                return;
-            }
-            st.queue.upcoming().into_iter().take(glyph_core::UPCOMING_WARM).cloned().collect()
+            let next = st.queue.upcoming().into_iter().take(glyph_core::UPCOMING_WARM).cloned().collect();
+            (next, st.config.storage.data_saver)
         };
+        // The spatial check of the next songs runs ahead too, so a preloaded
+        // song already knows its 5.1 version (and the queue shows the icon).
+        crate::system::spatial_check(self, upcoming.clone());
+        if data_saver {
+            return;
+        }
         backend.prefetch(upcoming);
     }
 
@@ -2496,6 +2500,11 @@ impl Core {
         }
         let core = self.clone();
         crate::rt::spawn(async move {
+            // With spatial audio on, the preloaded source must already be the
+            // 5.1 version when there is one: check the song first (briefly).
+            if core.st().config.audio.channels == glyph_core::config::ChannelMode::Spatial {
+                let _ = tokio::time::timeout(SPATIAL_PRELOAD_WAIT, crate::system::spatial_ensure(&core, &next)).await;
+            }
             let Ok(Some(res)) = backend.resolve(&next).await else { return };
             let ok = core.playable(&next);
             let mut st = core.st();
@@ -3503,3 +3512,6 @@ fn value_hash(v: &Value) -> u64 {
     serde_json::to_string(v).unwrap_or_default().hash(&mut h);
     h.finish()
 }
+
+/// Longest a preload waits for the next song's spatial check.
+const SPATIAL_PRELOAD_WAIT: Duration = Duration::from_secs(10);

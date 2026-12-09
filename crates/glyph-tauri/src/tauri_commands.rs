@@ -746,6 +746,31 @@ pub fn set_eq_live(core: C, enabled: bool, gains: Vec<f32>) {
     system::set_eq_live(&core, enabled, gains)
 }
 
+/// Speed, pitch and reverb of the Sound menu (applies live).
+#[tauri::command(rename_all = "snake_case")]
+pub fn set_audio_fx(core: C, speed: f32, pitch_st: f32, link_speed_pitch: bool, reverb_enabled: bool, reverb_mix: f32) {
+    system::set_audio_fx(&core, speed, pitch_st, link_speed_pitch, reverb_enabled, reverb_mix)
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub async fn resolve_versions(core: C<'_>, track: glyph_protocol::Track) -> Res<Value> {
+    system::resolve_versions(&core, track).await
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub async fn pick_version(core: C<'_>, base: glyph_protocol::Track, version: glyph_protocol::Track, label: String, kind: String) -> Res<Value> {
+    system::pick_version(&core, base, version, label, kind).await
+}
+
+/// Any other command of the shared core (`glyph_app::dispatch`, the one
+/// Android uses): the webview falls back to it when a command has no own
+/// Tauri command here, so a new command never silently does nothing.
+#[tauri::command(rename_all = "snake_case")]
+pub async fn core_dispatch(core: C<'_>, cmd: String, args: Option<Value>) -> Result<Value, String> {
+    let core: Arc<Core> = core.inner().clone();
+    glyph_app::dispatch::dispatch(&core, &cmd, args.unwrap_or(Value::Null)).await
+}
+
 #[tauri::command(rename_all = "snake_case")]
 pub fn eq_code(name: String, gains: Vec<f32>) -> String {
     system::eq_code(name, gains)

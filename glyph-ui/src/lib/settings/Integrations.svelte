@@ -375,7 +375,8 @@
               <Tog on={app.config.integrations.discord_relay ?? true} onchange={(v) => app.setConfig((c) => { c.integrations.discord_relay = v; })} label={t("sp.discord.relay")} />
             </Row>
           {/if}
-          {#if !remoteClient || (mobileDiscordMode === "direct" && !onWeb())}
+          <!-- Phones too: direct, or through Desktop relay (the desktop shows this phone's button). -->
+          {#if !remoteClient || !onWeb()}
             <Row label={t("sp.discord.jam")} info={t("sp.discord.jam.desc")}>
               <Tog on={app.config.integrations.discord_jam_invite} onchange={(v) => app.setConfig((c) => { c.integrations.discord_jam_invite = v; })} label={t("sp.discord.jam")} />
             </Row>

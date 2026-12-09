@@ -476,7 +476,7 @@
     <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
     <div
       class="back"
-      transition:fade={{ duration: fx.reduce ? 0 : 100 }}
+      transition:fade|global={{ duration: fx.reduce ? 0 : 140 }}
       onpointerdown={close}
       oncontextmenu={(e) => { e.preventDefault(); close(); }}
       role="presentation"
@@ -490,8 +490,8 @@
       style:left="{left}px"
       style:bottom="{bottom}px"
       style:width="{W}px"
-      in:drop={{ duration: fx.reduce ? 0 : 180, y: 8, from: 0.95 }}
-      out:drop={{ duration: fx.reduce ? 0 : 110 }}
+      in:drop|global={{ duration: fx.reduce ? 0 : 200, y: 8, from: 0.95 }}
+      out:drop|global={{ duration: fx.reduce ? 0 : 130 }}
     >
       <svg class="arrow" style:left="{arrowLeft}px" width="32" height="13" viewBox="0 0 32 13" aria-hidden="true">
         <path d="M0 -0.5 L0 0.5 C7 0.5 11 11.5 16 11.5 C21 11.5 25 0.5 32 0.5 L32 -0.5 Z" fill="#202024" />

@@ -664,7 +664,7 @@
       {#each sections as sec (sec)}
         {#if sec === "playlists" && p.playlists.length}
           <section class="sec">
-            <SectionTitle icon="library" title={t("profile.playlists")} />
+            <SectionTitle title={t("profile.playlists")} />
             <div class="cards">
               {#each p.playlists as pl, i (pl.id)}
                 <button class="card" style:animation-delay="{Math.min(i, 8) * 30}ms" onclick={() => openPlaylist(pl)}>
@@ -683,7 +683,7 @@
           </section>
         {:else if sec === "top" && top.length}
           <section class="sec sm">
-            <SectionTitle icon="trophy" title={t("profile.top")} accent={t("hl.top")} />
+            <SectionTitle title={t("profile.top")} accent={t("hl.top")} />
             <div class="topcard bgcard">
               {#if top[0]?.cover_url}<img class="cardbg" src={top[0].cover_url} alt="" draggable="false" />{/if}
               <MoreRows tracks={top} context={`@${p.handle}`} />
@@ -691,7 +691,7 @@
           </section>
         {:else if sec === "now" && nowTrack}
           <section class="sec sm">
-            <SectionTitle icon="audio-lines" title={t("profile.now")} accent={t("hl.now")} />
+            <SectionTitle title={t("profile.now")} accent={t("hl.now")} />
             <div class="topcard bgcard nowcard">
               {#if nowTrack.cover_url}<img class="cardbg" src={nowTrack.cover_url} alt="" draggable="false" />{/if}
               {#if compact}
@@ -703,7 +703,7 @@
           </section>
         {:else if sec === "artists" && topArtists.length}
           <section class="sec">
-            <SectionTitle icon="users" title={t("stats.top_artists")} accent={t("hl.top")} />
+            <SectionTitle title={t("stats.top_artists")} accent={t("hl.top")} />
             <div class="topcard bgcard acard">
               <div class="cardbg pics" aria-hidden="true">
                 {#each topArtists.slice(0, 3) as a (a)}<ArtistAvatar name={a} size={140} />{/each}
@@ -721,7 +721,7 @@
           </section>
         {:else if sec === "recent" && recent.length}
           <section class="sec sm">
-            <SectionTitle icon="music-2" title={t("profile.recent")} accent={t("home.recent.hl")} />
+            <SectionTitle title={t("profile.recent")} accent={t("home.recent.hl")} />
             <MoreRows tracks={recent} context={`@${p.handle}`} />
           </section>
         {/if}
@@ -741,6 +741,8 @@
 
 <style>
   .wrap { display: flex; flex-direction: column; gap: 16px; }
+  /* No icon in front of section titles, so they are bigger (like Home). */
+  .wrap :global(h2.sec) { font-size: calc(var(--lg) + 4px * var(--k)); font-weight: 700; }
   .wrap.mob { padding-top: calc(var(--safe-top, env(safe-area-inset-top, 0px)) + 54px); }
   .load { display: flex; flex-direction: column; gap: 16px; }
   .body { display: flex; flex-direction: column; gap: 22px; }

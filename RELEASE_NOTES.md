@@ -1,9 +1,9 @@
-# Glyph 0.17.3 - 2026-12-09
+# Glyph 0.17.4 - 2026-12-09
 
-- **Notification center**: a bell at the top right for playlist and Jam invites, AI access requests, new releases and updates. Choose per kind in Settings > Notifications.
-- **Discord on phone and web**: show what you play in Discord, through your computer or directly.
-- **Sound menu**: official slowed and sped up versions, with how much longer or shorter they are.
-- **Smaller things**: invites open a pop-up to accept, clearer song selection bar, pinned playlists in the sidebar, plugin pages in cards.
-- **Fixes**: the spatial audio icon shows up, the web player says when an account name is taken, and error codes link to their own help page.
+- **Notifications**: what you read or remove stays that way on every device; on the phone swipe one away or use its x, and hide a new release on Home.
+- **Jam on Desktop**: a computer relaying your phone shows its Jam in Discord, with the Join Jam button when the phone shares it.
+- **Spatial audio**: the 5.1 check is much faster through r-dlp and already runs for search results and upcoming songs, so a preloaded song starts as 5.1.
+- **Sound menu**: it fades in and out, and section titles on artist and profile pages are bigger.
+- **Desktop fixes**: the Sound menu now changes speed, pitch and reverb, and official versions, saving lyrics, the 5.1 check, taste export and import work again.
 
 See CHANGELOG.md for the complete changes.

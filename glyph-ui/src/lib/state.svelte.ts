@@ -140,6 +140,8 @@ export interface CtxMenu {
   nowPlaying?: boolean;
   /** Several picked songs (select mode on phones): opens right on "Add to playlist". */
   tracks?: Track[] | null;
+  /** A new release card on Home: "Hide" (also clears its notification). */
+  release?: { artist: string; title: string } | null;
   /** A part a plugin added (sidebar entry, title bar button, search row): "Hide" (plugin-parts.svelte.ts). */
   pluginPart?: { plugin: string; part: string; label: string } | null;
 }

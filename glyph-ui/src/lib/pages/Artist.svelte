@@ -850,7 +850,7 @@
 
   <div class="top" class:mob={compact}>
     <div class="pop">
-      <SectionTitle icon="music-2" title={t("artist.popular")} accent={t("hl.popular")} />
+      <SectionTitle title={t("artist.popular")} accent={t("hl.popular")} />
       <SkeletonSwap loading={!has && loading}>
         {#snippet skeleton()}
           <SkeletonRows prefix="artist" n={5} />
@@ -911,7 +911,7 @@
     </div>
     {#if liked.length}
       <div class="liked rise-list" class:mob={compact}>
-        {#if !compact}<SectionTitle icon="heart" title={t("artist.liked")} accent={t("hl.liked")} />{/if}
+        {#if !compact}<SectionTitle title={t("artist.liked")} accent={t("hl.liked")} />{/if}
         <button class="lcard" class:mob={compact} onclick={() => app.openListView(likedList)} oncontextmenu={listMenu}>
           <span class="l-av">
             <ArtistAvatar {name} size={compact ? 48 : 56} />
@@ -930,7 +930,7 @@
   {#if releases.length || grouped.length}
     <div class="sect albums">
       <div class="sh">
-        <SectionTitle icon="disc-3" title={t("artist.albums")} />
+        <SectionTitle title={t("artist.albums")} />
         <span class="flex1"></span>
         <Button kind="text" onclick={() => app.navigate("releases")}>{t("artist.show_all")}</Button>
       </div>
@@ -951,7 +951,7 @@
   {#if similar.length}
     <div class="sect sim">
       <div class="sh">
-        <SectionTitle icon="user-round" title={t("artist.similar")} accent={t("hl.similar")} />
+        <SectionTitle title={t("artist.similar")} accent={t("hl.similar")} />
         <span class="flex1"></span>
         <Button kind="text" onclick={() => app.navigate("similar")}>{t("artist.show_all")}</Button>
       </div>
@@ -969,6 +969,8 @@
 
 <style>
   .ap { display: flex; flex-direction: column; gap: 22px; padding-bottom: 20px; min-width: 0; }
+  /* No icon in front of section titles, so they are bigger (like Home). */
+  .ap :global(h2.sec) { font-size: calc(var(--lg) + 4px * var(--k)); font-weight: 700; }
   .ap:not(.mob) { container: artist / inline-size; }
   .ap.mob { gap: 12px; }
   .ap-body { display: flex; flex-direction: column; gap: 22px; min-width: 0; }

@@ -615,6 +615,11 @@ pub struct NotificationsConfig {
     pub center_releases: bool,
     /// Notification center: a new Glyph version.
     pub center_updates: bool,
+    /// Ids of notifications already seen (synced with the account, newest last).
+    pub read: Vec<String>,
+    /// Ids of notifications removed from the center (and new releases hidden
+    /// on Home). Synced with the account, newest last.
+    pub dismissed: Vec<String>,
 }
 
 impl Default for NotificationsConfig {
@@ -629,6 +634,8 @@ impl Default for NotificationsConfig {
             center_activity: true,
             center_releases: true,
             center_updates: true,
+            read: Vec::new(),
+            dismissed: Vec::new(),
         }
     }
 }

@@ -26,6 +26,9 @@
   import { uniqBy } from "../fmt";
   import { listId, trackKey, type ListKey, type Track } from "../api/types";
   import { slide } from "svelte/transition";
+  import { leave } from "../motion";
+  import { fx } from "../ui.svelte";
+  import { isReleaseHidden } from "../notifications.svelte";
   import { arrange, layout } from "../layout.svelte";
 
   // Plugin looks can put the sections in order or hide them (layout.svelte.ts).
@@ -96,7 +99,7 @@
   const trending = $derived(uniqBy(app.home.trending.filter((x) => app.allowed(x)), trackKey));
   const communityLiked = $derived(uniqBy((app.home.community_liked ?? []).filter((x) => app.allowed(x)), trackKey));
   const communityPlayed = $derived(uniqBy((app.home.community_played ?? []).filter((x) => app.allowed(x)), trackKey));
-  const releases = $derived(uniqBy(app.home.new_releases, (r) => r.id));
+  const releases = $derived(uniqBy(app.home.new_releases, (r) => r.id).filter((r) => !isReleaseHidden(r.artist, r.title)));
   const loading = $derived(app.home.loading && !recs.length && !trending.length && !mixes.length && !communityLiked.length && !communityPlayed.length);
 
   function playRecent(tr: Track) {
@@ -153,7 +156,7 @@
     {:else if part === "new_releases"}
       {#if releases.length}
         <HomeSection icon="sparkles" title={t("home.new_releases")} accent={t("home.new_releases.hl")}>
-          <HScroll>{#each releases as r (r.id)}<ReleaseCard release={r} />{/each}</HScroll>
+          <HScroll>{#each releases as r (r.id)}<div class="rel" out:leave={{ duration: fx.reduce ? 0 : 240, axis: "x" }}><ReleaseCard release={r} /></div>{/each}</HScroll>
         </HomeSection>
       {/if}
     {:else if part === "mixes"}
@@ -206,6 +209,7 @@
 </div>
 
 <style>
+  .rel { flex: none; display: flex; }
   .home { display: flex; flex-direction: column; gap: 24px; min-width: 0; }
   .home > :global(.hd) + :global(*) { margin-top: -10px; }
   :global(html.compact) .home { gap: 20px; }

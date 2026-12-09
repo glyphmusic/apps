@@ -4,7 +4,8 @@
   // mode is on, says so and switches. "status": what of Glyph is down, with a
   // way to the full Settings > Status page. Closes on a click outside or Esc.
   import { onMount } from "svelte";
-  import { drop, smoothSize } from "../motion";
+  import { fade } from "svelte/transition";
+  import { drop, leave, smoothSize } from "../motion";
   import Icon from "../components/Icon.svelte";
   import NotifRow from "../components/NotifRow.svelte";
   import { app } from "../state.svelte";
@@ -12,7 +13,7 @@
   import { gstatus } from "../glyph-status.svelte";
   import { PLAY_PARTS, partLocal, playMode, playModeNow, reportedDown, setPartLocal, setPlayMode, tempLocalParts } from "../play-mode.svelte";
   import { adv } from "../settings/advanced.svelte";
-  import { fadeEdges, tip } from "../ui.svelte";
+  import { fadeEdges, fx, tip } from "../ui.svelte";
   import { dismissNotification, markAllRead, markRead, notifUi, notificationItems, openNotification, unreadCount, type NotifItem } from "../notifications.svelte";
 
   let { kind, anchor, onclose }: { kind: "mode" | "status" | "notifications"; anchor: HTMLElement; onclose: () => void } = $props();
@@ -123,6 +124,7 @@
     {#if notifs.length}
       <div class="nlist" use:fadeEdges>
         {#each shown as s (s.item.id)}
+          <div out:leave={{ duration: fx.reduce ? 0 : 220 }}>
           <NotifRow
             item={s.item}
             releases={s.group}
@@ -133,10 +135,11 @@
             }}
             ondismiss={(it) => dismissNotification(it.id)}
           />
+          </div>
         {/each}
       </div>
     {:else}
-      <div class="empty">
+      <div class="empty" in:fade={{ duration: fx.reduce ? 0 : 180 }}>
         <span class="empty-ic"><Icon name="bell" size={18} /></span>
         <span class="empty-t">{t("notif.empty")}</span>
         <span class="empty-s">{t("notif.empty.sub")}</span>
@@ -221,7 +224,7 @@
   .mark-all:hover { background: rgba(255, 255, 255, .08); color: #fff; }
   .nlist { display: flex; flex-direction: column; gap: 2px; max-height: min(400px, calc(100vh - 180px)); overflow-y: auto; scrollbar-width: none; margin: 2px -8px 0; padding: 0 2px; }
   .empty { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 18px 8px 14px; text-align: center; }
-  .empty-ic { width: 38px; height: 38px; border-radius: 50%; display: grid; place-items: center; background: rgba(255, 255, 255, .06); color: var(--dim); margin-bottom: 4px; }
+  .empty-ic { width: 38px; height: 38px; border-radius: 10px; display: grid; place-items: center; background: rgba(255, 255, 255, .06); color: var(--dim); margin-bottom: 4px; }
   .empty-t { font-size: calc(13px * var(--k)); font-weight: 600; color: rgba(255, 255, 255, .9); }
   .empty-s { font-size: calc(12px * var(--k)); color: var(--dim); line-height: 1.4; }
   .nlist::-webkit-scrollbar { display: none; }

@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.17.4 - 2026-12-09
+
+### Added
+
+- Home: right-click or long press a card in *New from artists you follow* and pick *Hide* to take it away. It also leaves the notification center, and removing it there hides it on Home.
+- Notifications you read or removed follow your account, so they stay read or gone on all your devices.
+- Phone: notifications can be removed. Each one has an x button, or swipe it to the left or right.
+- Phone: *Share Jam join button* now also shows with Desktop relay. The computer then shows your phone's Jam in Discord, with the *Join Jam* button when it is on.
+
+### Changed
+
+- Sound menu: it now fades in and out like the other pop-ups instead of popping up.
+- Notification center: a removed notification slides away and the rest move up smoothly; the bell in the empty list is a rounded square.
+- Artist and profile: section titles have no icons in front any more, so they are bigger, like on Home.
+- Spatial audio: the 5.1 check now also runs for the next songs in the queue and right when search results arrive (like the explicit mark), not only once a row is shown. With spatial audio on, a preloaded song already starts as its 5.1 version.
+
+### Fixed
+
+- Desktop: the Sound menu did not change the sound at all (speed, pitch, reverb, Slowed and Sped up), and official versions were never found. Saving lyrics, the 5.1 check, taste export and import did nothing on desktop either. They all work now.
+
 ## 0.17.3 - 2026-12-09
 
 ### Added

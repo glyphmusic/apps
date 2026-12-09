@@ -663,7 +663,13 @@ pub fn tick(core: &Arc<Core>) {
             .then(|| glyph_app::account::remote_playing_for_discord(core))
             .flatten();
         let (d_track, d_playing, d_pos, party) = match relayed {
-            Some((r_track, r_playing, r_pos)) => (Some(r_track), r_playing, r_pos, None),
+            // The other device's Jam (its own "Share Jam join button" decides the link).
+            Some((r_track, r_playing, r_pos, r_jam)) => (
+                Some(r_track),
+                r_playing,
+                r_pos,
+                r_jam.map(|j| crate::discord::Party { id: j.id, members: j.members, max: j.max, join_url: j.join_url }),
+            ),
             None => {
                 let party = glyph_app::jam::discord_party().map(|(id, members, max, link)| crate::discord::Party {
                     id,

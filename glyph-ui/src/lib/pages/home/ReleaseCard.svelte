@@ -26,7 +26,7 @@
   const saved = $derived(app.isSavedAlbum(list));
   function menu(e: MouseEvent) {
     e.preventDefault(); e.stopPropagation();
-    app.openCtx({ x: e.clientX, y: e.clientY, track: null, list });
+    app.openCtx({ x: e.clientX, y: e.clientY, track: null, list, release: { artist: release.artist, title: release.title } });
   }
   function artistMenu(e: MouseEvent) { e.preventDefault(); e.stopPropagation(); app.openCtx({ x: e.clientX, y: e.clientY, track: null, artist: primaryArtist(release.artist) }); }
 </script>

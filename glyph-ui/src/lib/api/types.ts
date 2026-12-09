@@ -677,6 +677,10 @@ export interface NotificationsConfig {
   center_activity?: boolean;
   center_releases?: boolean;
   center_updates?: boolean;
+  /** Notification ids already seen (synced with the account). */
+  read?: string[];
+  /** Notification ids removed (synced with the account). */
+  dismissed?: string[];
 }
 
 export interface Config {

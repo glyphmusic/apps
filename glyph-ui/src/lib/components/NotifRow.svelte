@@ -12,6 +12,8 @@
   import { app } from "../state.svelte";
   import { getLang, t, tf } from "../i18n.svelte";
   import { NOTIF_GROUP, type NotifItem } from "../notifications.svelte";
+  import { drag, shouldClose } from "../compact/cstate.svelte";
+  import { fx } from "../ui.svelte";
 
   let {
     item,
@@ -90,9 +92,47 @@
 
   const artists = $derived(releases ? [...new Set(releases.map((r) => r.release?.artist ?? ""))].filter(Boolean) : []);
   const unread = $derived(releases ? releases.some((r) => r.unread) : item.unread);
+
+  // Removable rows: an x button, and (mostly on phones) a swipe to either side.
+  const canDismiss = $derived(!!ondismiss && !releases && !item.ask && item.kind !== "invite");
+  let rowEl = $state<HTMLElement>();
+  let dx = $state(0);
+  let settle = $state(true);
+  let gone = false;
+  function dismiss() {
+    if (gone) return;
+    gone = true;
+    ondismiss?.(item);
+  }
+  function swipeEnd(x: number, vx: number) {
+    const w = rowEl?.offsetWidth ?? 320;
+    const dir = Math.sign(x) || 1;
+    if (shouldClose(Math.abs(x), vx * dir, w * 0.35)) {
+      settle = true;
+      dx = dir * (w + 24);
+      window.setTimeout(dismiss, fx.reduce ? 0 : 170);
+      return;
+    }
+    settle = true;
+    dx = 0;
+  }
 </script>
 
-<div class="row" class:compact class:unread class:old={item.kind === "jam_joined" && !jamLive}>
+<div
+  class="row"
+  class:compact
+  class:unread
+  class:old={item.kind === "jam_joined" && !jamLive}
+  class:settle
+  bind:this={rowEl}
+  style:transform={dx ? `translateX(${dx}px)` : undefined}
+  style:opacity={dx ? Math.max(0.15, 1 - Math.abs(dx) / ((rowEl?.offsetWidth ?? 320) * 0.9)) : undefined}
+  use:drag={{
+    axis: "x",
+    move: (x) => { if (!canDismiss) return; settle = false; dx = x; },
+    end: (x, _y, vx) => { if (canDismiss) swipeEnd(x, vx); },
+  }}
+>
   <div
     class="main"
     role="button"
@@ -160,15 +200,16 @@
     {#if unread}<span class="dot" aria-hidden="true"></span>{/if}
   </div>
 
-  {#if ondismiss && !releases && !item.ask && item.kind !== "invite"}
-    <button type="button" class="dismiss" aria-label={t("notif.dismiss")} onclick={(e) => { e.stopPropagation(); ondismiss(item); }}>
+  {#if canDismiss}
+    <button type="button" class="dismiss" aria-label={t("notif.dismiss")} onclick={(e) => { e.stopPropagation(); dismiss(); }}>
       <Icon name="x" size={13} />
     </button>
   {/if}
 </div>
 
 <style>
-  .row { position: relative; border-radius: 12px; transition: background-color .14s ease-out; }
+  .row { position: relative; border-radius: 12px; transition: background-color .14s ease-out; touch-action: pan-y; }
+  .row.settle { transition: background-color .14s ease-out, transform .17s var(--ease), opacity .17s var(--ease); }
   .row:hover { background: rgba(255, 255, 255, .06); }
   .main { display: flex; align-items: flex-start; gap: 12px; padding: 11px 12px; text-align: left; cursor: pointer; border-radius: inherit; outline: none; }
   .main:focus-visible { background: rgba(255, 255, 255, .06); }
@@ -217,5 +258,9 @@
   .dismiss { position: absolute; top: 8px; right: 8px; width: 26px; height: 26px; border-radius: 7px; display: grid; place-items: center; background: #2a2a2f; color: rgba(255, 255, 255, .5); opacity: 0; transition: opacity .12s ease-out, background-color .12s ease-out, color .12s ease-out; }
   .row:hover .dismiss, .dismiss:focus-visible { opacity: 1; }
   .dismiss:hover { background: #34343a; color: #fff; }
-  @media (hover: none) { .dismiss { display: none; } }
+  /* Phones: no hover, so the x stays visible (quiet, beside the text). */
+  @media (hover: none) {
+    .dismiss { opacity: 1; top: 50%; transform: translateY(-50%); right: 6px; background: transparent; color: rgba(255, 255, 255, .4); }
+    .row:has(.dismiss) .main { padding-right: 40px; }
+  }
 </style>

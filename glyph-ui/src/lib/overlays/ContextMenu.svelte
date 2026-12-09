@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { dismissNotification, releaseNotifId } from "../notifications.svelte";
   // lists/ctx_menu.rs ctx_menu: w 244 (MENU_W), p 6, radius 10,
   // hsla(0,0,.075,.98), 1 px white 10 %; opens with a fade and a 6 px slide
   // (140 ms, ease-out cubic), fades out in 110 ms. Kept 8 px inside the
@@ -784,6 +785,11 @@
     {/if}
     {#if own}{@render pluginItems("playlist", { playlist: { id: own, name: app.listTitle(list) } })}{/if}
     {#if list.kind === "album"}{@render pluginItems("album", { album: { title: list.title, artist: list.artist } })}{/if}
+    {#if m.release}
+      {@const rel = m.release}
+      <Sep />
+      <MenuItem icon="eye-off" label={t("ctx.hide")} onenter={closesSub} onclick={run(() => dismissNotification(releaseNotifId(rel.artist, rel.title)))} />
+    {/if}
     {#if own}
       {@const id = own}
       <Sep />

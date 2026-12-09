@@ -8,7 +8,8 @@
   import EmptyState from "../components/EmptyState.svelte";
   import NotifRow from "../components/NotifRow.svelte";
   import { app } from "../state.svelte";
-  import { fadeEdges } from "../ui.svelte";
+  import { fadeEdges, fx } from "../ui.svelte";
+  import { leave } from "../motion";
   import { t } from "../i18n.svelte";
   import {
     dismissNotification,
@@ -31,6 +32,13 @@
   onMount(() => {
     if (app.account) void refreshNotifications();
   });
+
+  // Rows the user dismissed fold away; rows hidden by a filter tab just go.
+  const gone = new Set<string>();
+  function dismiss(it: NotifItem) {
+    gone.add(it.id);
+    dismissNotification(it.id);
+  }
 
   const all = $derived(notificationItems());
   const unread = $derived(unreadCount());
@@ -80,17 +88,19 @@
   </div>
 
   {#if visible.length}
-    <div class="list" in:fade={{ duration: 150 }}>
+    <div class="list" in:fade={{ duration: 150 }} out:leave={{ duration: fx.reduce ? 0 : 200, x: 0 }}>
       {#each visible as item (item.id)}
-        <NotifRow
-          {item}
-          onopen={openNotification}
-          ondismiss={(it) => dismissNotification(it.id)}
-        />
+        <div out:leave={{ duration: fx.reduce || !gone.has(item.id) ? 0 : 220 }}>
+          <NotifRow
+            {item}
+            onopen={openNotification}
+            ondismiss={dismiss}
+          />
+        </div>
       {/each}
     </div>
   {:else}
-    <div class="empty-wrap" in:fade={{ duration: 150 }}>
+    <div class="empty-wrap" in:fade={{ duration: 180, delay: fx.reduce ? 0 : 160 }}>
       <EmptyState icon="bell" title={t("notif.empty")} sub={t("notif.empty.sub")} />
     </div>
   {/if}

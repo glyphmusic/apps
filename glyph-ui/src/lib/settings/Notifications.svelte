@@ -15,6 +15,7 @@
   const DEF: Required<NotificationsConfig> = {
     app_updates: true, new_releases: true, invites: true, activity: true, bell: true,
     center_invites: true, center_activity: true, center_releases: true, center_updates: true,
+    read: [], dismissed: [],
   };
   const n = $derived({ ...DEF, ...(app.config.notifications ?? {}) });
   function set(key: keyof NotificationsConfig, on: boolean) {

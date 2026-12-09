@@ -75,10 +75,9 @@ export class TauriBackend implements Backend {
    *  nothing instead of breaking the page, like the demo backend. */
   call<T = void>(cmd: string, args: Record<string, unknown> = {}): Promise<T> {
     return invoke<T>(cmd, args).catch((e: unknown) => {
-      if (/command .* not found/i.test(String(e))) {
-        console.warn("[tauri] not ported yet:", cmd);
-        return undefined as T;
-      }
+      // No own Tauri command: the shared core command list has it (the same
+      // one Android uses), so it works instead of doing nothing.
+      if (/command .* not found/i.test(String(e))) return invoke<T>("core_dispatch", { cmd, args });
       throw e;
     });
   }

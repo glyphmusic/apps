@@ -456,6 +456,30 @@ pub fn spatial_check(core: C, tracks: Vec<Track>) -> Value {
     Value::Object(known)
 }
 
+/// Checks one song for a spatial version now, the same way as
+/// [`spatial_check`] (this device or the Glyph server, by mode), and tells
+/// the UI. Used before a song is preloaded, so it starts as 5.1 at once.
+pub async fn spatial_ensure(core: C<'_>, track: &Track) {
+    let Some(b) = core.backend() else { return };
+    if b.spatial_cached(track).is_some() {
+        return;
+    }
+    let local_mode = {
+        let c = core.st();
+        c.config.providers.local_search || c.config.providers.youtube_mode == glyph_core::config::YouTubeMode::Local
+    };
+    if local_mode || b.local_file_path(track).is_some() {
+        if let Some(info) = b.spatial_check(track).await {
+            core.emit("spatial", spatial_payload(track, &info));
+        }
+        return;
+    }
+    let facts = b.spatial_server(std::slice::from_ref(track)).await;
+    if let Some(ServerFact::Found(info)) = facts.into_iter().next() {
+        core.emit("spatial", spatial_payload(track, &info));
+    }
+}
+
 /// Resolves and prewarms one track ahead of playback (e.g. Taste Rate cards),
 /// returning `true` when a playable source is ready.
 pub async fn warm_track(core: C<'_>, track: Track) -> bool {

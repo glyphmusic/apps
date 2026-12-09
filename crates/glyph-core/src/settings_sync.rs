@@ -77,6 +77,30 @@ struct Player {
     mini_large: Option<bool>,
 }
 
+/// Notifications seen or removed, on every device of the account.
+#[derive(Serialize, Deserialize)]
+struct NotifSeen {
+    #[serde(default)]
+    read: Vec<String>,
+    #[serde(default)]
+    dismissed: Vec<String>,
+}
+
+/// Most ids kept per list (oldest go first).
+const NOTIF_SEEN_MAX: usize = 300;
+
+/// Both devices' ids (one never loses what the other marked), newest last.
+fn merge_seen(local: &mut Vec<String>, remote: Vec<String>) {
+    for id in remote {
+        if !local.contains(&id) {
+            local.push(id);
+        }
+    }
+    if local.len() > NOTIF_SEEN_MAX {
+        local.drain(..local.len() - NOTIF_SEEN_MAX);
+    }
+}
+
 #[derive(Serialize, Deserialize)]
 struct McpSynced {
     enabled: bool,
@@ -302,6 +326,10 @@ fn raw_items(cfg: &Config, vault: Option<&Vault>) -> Vec<(Key, Value)> {
         (setting("playback"), json(&cfg.playback)),
         (setting("lists"), json(&cfg.lists)),
         (
+            setting("notif_seen"),
+            json(&NotifSeen { read: cfg.notifications.read.clone(), dismissed: cfg.notifications.dismissed.clone() }),
+        ),
+        (
             setting("audio"),
             json(&Audio {
                 crossfade_s: a.crossfade_s,
@@ -483,6 +511,11 @@ pub fn apply_preserving(
             (kind::SETTING, "lists") => {
                 let Some(x) = parse::<crate::config::ListsConfig>(v) else { continue };
                 cfg.lists = x;
+            }
+            (kind::SETTING, "notif_seen") => {
+                let Some(x) = parse::<NotifSeen>(v) else { continue };
+                merge_seen(&mut cfg.notifications.read, x.read);
+                merge_seen(&mut cfg.notifications.dismissed, x.dismissed);
             }
             (kind::SETTING, "audio") => {
                 let Some(x) = parse::<Audio>(v) else { continue };

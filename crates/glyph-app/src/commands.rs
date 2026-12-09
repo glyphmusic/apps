@@ -1406,8 +1406,15 @@ async fn search_page_more(core: &Arc<Core>, query: &str, _hint: usize) -> Res<Va
         }
     }
     crate::mcp_tools::remember_search(&core.st().search.tracks);
+    // Like the explicit mark, the 5.1 mark comes with the results: their
+    // spatial check starts now, not only once each row is drawn.
+    let found: Vec<Track> = core.st().search.tracks.iter().take(SEARCH_SPATIAL_N).cloned().collect();
+    crate::system::spatial_check(core, found);
     Ok(results(core, false))
 }
+
+/// Search results whose spatial check starts with the search.
+const SEARCH_SPATIAL_N: usize = 24;
 
 pub async fn search(core: C<'_>, query: String, page: Option<usize>) -> Res<Value> {
     let core = core.clone();
