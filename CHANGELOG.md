@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.17.2 - 2026-12-09
+
+### Fixed
+
+- Spatial audio: the surround icon now shows up. The Glyph server needs a while to check a song, and the app asked only once; now it asks again until the check is done.
+
 ## 0.17.1 - 2026-12-09
 
 ### Added

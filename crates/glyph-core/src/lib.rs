@@ -1695,7 +1695,7 @@ impl Backend {
     /// shares the work; this device only searches in the "This device" mode
     /// (see [`Self::spatial_check`]). Empty when offline, in data saver, or
     /// on an older server.
-    pub async fn spatial_server(&self, tracks: &[Track]) -> Vec<Option<spatial::SpatialInfo>> {
+    pub async fn spatial_server(&self, tracks: &[Track]) -> Vec<spatial::ServerFact> {
         if tracks.is_empty() {
             return Vec::new();
         }
@@ -1723,8 +1723,18 @@ impl Backend {
             .await
             .ok()
             .flatten();
-        let Some(facts) = facts else { return Vec::new() };
-        tracks.iter().zip(facts).map(|(t, f)| f.map(|h| spatial::remember_hint(t, &h))).collect()
+        let Some(resp) = facts else { return Vec::new() };
+        let pending: std::collections::HashSet<usize> = resp.pending.iter().map(|&i| i as usize).collect();
+        tracks
+            .iter()
+            .zip(resp.facts)
+            .enumerate()
+            .map(|(i, (t, f))| match f {
+                Some(h) => spatial::ServerFact::Found(spatial::remember_hint(t, &h)),
+                None if pending.contains(&i) => spatial::ServerFact::Pending,
+                None => spatial::ServerFact::None,
+            })
+            .collect()
     }
 
     /// The multichannel stream of a song while spatial audio is on: from the

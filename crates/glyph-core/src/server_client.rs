@@ -693,9 +693,9 @@ impl ServerClient {
     /// `POST /v1/spatial/check`: which of these songs have a real surround
     /// version. The server answers from its shared cache and checks the rest
     /// itself, so the same song is not searched twice.
-    pub async fn spatial_check(&self, items: &[SpatialCheckItem]) -> Result<Vec<Option<SpatialHint>>> {
+    pub async fn spatial_check(&self, items: &[SpatialCheckItem]) -> Result<SpatialCheckResponse> {
         if items.is_empty() {
-            return Ok(Vec::new());
+            return Ok(SpatialCheckResponse { facts: Vec::new(), pending: Vec::new() });
         }
         let body = SpatialCheckRequest { items: items.to_vec() };
         let resp = Self::check(
@@ -706,8 +706,7 @@ impl ServerClient {
                 .await?,
         )
         .await?;
-        let parsed: SpatialCheckResponse = resp.json().await?;
-        Ok(parsed.facts)
+        Ok(resp.json().await?)
     }
 
     /// `POST /v1/match/alternatives`: candidate replacements for a song whose

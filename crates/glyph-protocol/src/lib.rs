@@ -568,6 +568,11 @@ pub struct SpatialCheckResponse {
     /// One per item, in the same order (`None`: no surround version, or the
     /// check could not finish now).
     pub facts: Vec<Option<SpatialHint>>,
+    /// Indexes of the items the server could not finish now (out of time,
+    /// or YouTube did not answer). Ask about them again a bit later; every
+    /// other `None` means "no surround version". Empty on older servers.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pending: Vec<u32>,
 }
 
 // -------------------------------------------------- /v1/match/alternatives & /v1/match/report

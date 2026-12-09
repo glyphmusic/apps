@@ -76,6 +76,11 @@
     <content_attribute id="social-info">mild</content_attribute>
   </content_rating>
   <releases>
+    <release version="0.17.2" date="2026-12-09">
+      <description>
+        <p>The spatial audio icon shows up again.</p>
+      </description>
+    </release>
     <release version="0.17.1" date="2026-12-09">
       <description>
         <ul>

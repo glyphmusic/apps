@@ -71,6 +71,17 @@ impl SpatialInfo {
     }
 }
 
+/// What the Glyph server said about one song.
+#[derive(Debug, Clone, PartialEq)]
+pub enum ServerFact {
+    /// A surround version (already kept on this device).
+    Found(SpatialInfo),
+    /// Checked: no surround version.
+    None,
+    /// The server could not finish the check yet; ask again later.
+    Pending,
+}
+
 static STORE: Mutex<Option<HashMap<String, SpatialInfo>>> = Mutex::new(None);
 /// One check at a time, app-wide.
 static GATE: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(1);

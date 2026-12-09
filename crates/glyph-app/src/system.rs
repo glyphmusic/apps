@@ -6,6 +6,7 @@ use crate::controller::Core;
 use crate::settings::{apply_to_player, eq_gains};
 use glyph_core::eq::{self, EqPreset};
 use glyph_core::settings_share;
+use glyph_core::spatial::ServerFact;
 use glyph_core::updater::UpdateStatus;
 use glyph_core::Config;
 use serde_json::{json, Value};
@@ -276,6 +277,13 @@ const SPATIAL_QUEUE_MAX: usize = 300;
 /// Songs asked in one batch (the server checks up to 8 per request; 4 keeps
 /// each answer quick).
 const SPATIAL_BATCH: usize = 4;
+/// How often a song the server has not finished is asked about again, and
+/// the wait before each new ask.
+const SPATIAL_MAX_TRIES: u8 = 8;
+const SPATIAL_RETRY: Duration = Duration::from_secs(20);
+/// Asks so far per song (by track key) that the server left unfinished.
+static SPATIAL_TRIES: std::sync::LazyLock<Mutex<std::collections::HashMap<String, u8>>> =
+    std::sync::LazyLock::new(Default::default);
 
 fn spatial_payload(t: &Track, info: &glyph_core::spatial::SpatialInfo) -> Value {
     let mut payload = spatial_json(info);
@@ -369,10 +377,34 @@ pub fn spatial_check(core: C, tracks: Vec<Track>) -> Value {
                         if facts.len() != remote.len() {
                             continue;
                         }
-                        for (t, hit) in remote.into_iter().zip(facts) {
-                            if let Some(info) = hit {
-                                core.emit("spatial", spatial_payload(&t, &info));
+                        let mut again = Vec::new();
+                        for (t, fact) in remote.into_iter().zip(facts) {
+                            match fact {
+                                ServerFact::Found(info) => {
+                                    SPATIAL_TRIES.lock().unwrap().remove(&glyph_core::dedupe::track_key(&t));
+                                    core.emit("spatial", spatial_payload(&t, &info));
+                                }
+                                ServerFact::None => {
+                                    SPATIAL_TRIES.lock().unwrap().remove(&glyph_core::dedupe::track_key(&t));
+                                }
+                                ServerFact::Pending => {
+                                    let mut tries = SPATIAL_TRIES.lock().unwrap();
+                                    let n = tries.entry(glyph_core::dedupe::track_key(&t)).or_insert(0);
+                                    *n += 1;
+                                    if *n <= SPATIAL_MAX_TRIES {
+                                        again.push(t);
+                                    }
+                                }
                             }
+                        }
+                        // The server keeps what it already checked, so asking
+                        // again a bit later picks up where it stopped.
+                        if !again.is_empty() {
+                            let core = core.clone();
+                            crate::rt::spawn(async move {
+                                tokio::time::sleep(SPATIAL_RETRY).await;
+                                spatial_check(&core, again);
+                            });
                         }
                     }
                 }
