@@ -4,10 +4,10 @@
 
 ### Added
 
-- Home: right-click or long press a card in *New from artists you follow* and pick *Hide* to take it away. It also leaves the notification center, and removing it there hides it on Home.
+- Home: right-click or long press a card in New from artists you follow and pick Hide to take it away. It also leaves the notification center, and removing it there hides it on Home.
 - Notifications you read or removed follow your account, so they stay read or gone on all your devices.
 - Phone: notifications can be removed. Each one has an x button, or swipe it to the left or right.
-- Phone: *Share Jam join button* now also shows with Desktop relay. The computer then shows your phone's Jam in Discord, with the *Join Jam* button when it is on.
+- Phone: Share Jam join button now also shows with Desktop relay. The computer then shows your phone's Jam in Discord, with the Join Jam button when it is on.
 
 ### Changed
 
