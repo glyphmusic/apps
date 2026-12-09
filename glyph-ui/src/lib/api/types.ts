@@ -120,7 +120,9 @@ export type ListKey =
   | { kind: "playlist"; id: string }
   | { kind: "album"; title: string; artist: string; tracks: Track[]; cover?: Track | null; loading?: boolean; releaseKind?: ReleaseKind; expectedTracks?: number | null }
   | { kind: "artist_liked"; artist: string }
-  | { kind: "downloads" };
+  | { kind: "downloads" }
+  /** A mix made for the user (Daily Mix, "Rock Mix"); its songs come from today's mixes or the songs played from it. */
+  | { kind: "mix"; id: string; title: string; hue?: number; label?: string };
 
 export function sameList(a: ListKey | null | undefined, b: ListKey | null | undefined): boolean {
   if (!a || !b || a.kind !== b.kind) return false;
@@ -128,6 +130,7 @@ export function sameList(a: ListKey | null | undefined, b: ListKey | null | unde
     case "playlist": return a.id === (b as typeof a).id;
     case "album": return a.title.toLowerCase() === (b as typeof a).title.toLowerCase() && a.artist.toLowerCase() === (b as typeof a).artist.toLowerCase();
     case "artist_liked": return a.artist.toLowerCase() === (b as typeof a).artist.toLowerCase();
+    case "mix": return a.id === (b as typeof a).id;
     default: return true;
   }
 }
@@ -137,6 +140,7 @@ export function listId(k: ListKey): string {
     case "playlist": return `playlist:${k.id}`;
     case "album": return `album:${k.artist}:${k.title}`;
     case "artist_liked": return `liked:${k.artist}`;
+    case "mix": return `mix:${k.id}`;
     default: return k.kind;
   }
 }
@@ -160,6 +164,85 @@ export interface Playlist {
   shared_by?: string | null;
   /** Unix ms when each song was added to this playlist, keyed by sync track id. */
   track_added_at?: Record<string, number>;
+  /** Who added each song (sync track id -> user id). Missing: the owner. */
+  track_added_by?: Record<string, string>;
+  /** Set when other people can edit this playlist (see CollabRef). */
+  collab?: CollabRef | null;
+}
+
+/** A person on the server (owner, member, song adder). `avatar` is a sha256 for `profile_image`. */
+export interface Person { id: string; handle: string; avatar: string | null }
+
+/** Link from a library playlist to its shared copy on the server. */
+export interface CollabRef {
+  /** Owner handle. */
+  owner: string;
+  owner_id: string;
+  /** The owner's playlist id. */
+  id: string;
+  role: "owner" | "member";
+}
+
+/** The full shared playlist (`collab_get`). */
+export interface CollabPlaylist {
+  owner: Person;
+  id: string;
+  name: string;
+  description: string;
+  cover: string | null;
+  tracks: Track[];
+  /** track id ("source:id") -> user id */
+  added_by: Record<string, string>;
+  /** track id -> unix ms */
+  added_at: Record<string, number>;
+  /** Without the owner. */
+  members: Person[];
+  /** Owner, members and everyone found in added_by. */
+  people: Person[];
+  role: "owner" | "member";
+  /** Open invite link (owner only). */
+  link: string | null;
+  /** False while the owner's device has not shared the songs yet. */
+  ready: boolean;
+}
+
+export interface CollabSummary {
+  owner: Person;
+  id: string;
+  name: string;
+  cover: string | null;
+  songs: number;
+  members: number;
+  role: "owner" | "member";
+}
+
+export interface InviteInfo {
+  code: string;
+  owner: Person;
+  playlist_id: string;
+  name: string;
+  cover: string | null;
+  songs: number;
+  /** Sent to you by handle (otherwise an open link). */
+  direct: boolean;
+}
+
+export interface CollabList {
+  /** Playlists where I am a member. */
+  playlists: CollabSummary[];
+  /** Direct invites waiting for me. */
+  invites: InviteInfo[];
+  /** My own playlist ids that have members or an open link. */
+  owned: string[];
+}
+
+/** A hit of `playlist_search`. */
+export interface PlaylistHit {
+  owner: Person;
+  id: string;
+  name: string;
+  cover: string | null;
+  songs: number;
 }
 
 export type RecentItem =
@@ -653,6 +736,8 @@ export interface BackendEvents {
   download: { key: string; progress: number | null; done: boolean };
   /** The core's view of the internet (phones): rows grey out what cannot play offline. */
   net: { offline: boolean };
+  /** A song's spatial check finished (`spatial_check`): `key` is "<source>:<id>"; more than 2 channels = a real 5.1 / 7.1 version. */
+  spatial: { key: string; channels: number; alternative: boolean };
   /** Tracks globally marked unavailable (or cleared once found again). */
   unavailable: { unavailable?: string[]; available?: string[] };
   devices: Device[];
@@ -669,7 +754,7 @@ export interface BackendEvents {
   sleep: { state: "done" };
   update: UpdateInfo | null;
   /** A tapped notification (glyph://update, glyph://album/..): the page to show. */
-  open_page: { settings?: string; album?: { artist: string; title: string }; search?: string; artist?: string; list?: ListKey; profile?: string; view?: string };
+  open_page: { settings?: string; album?: { artist: string; title: string }; search?: string; artist?: string; list?: ListKey; profile?: string; invite?: string; view?: string };
   /** The server takes this app version no more (or again): "Update Glyph". */
   app_outdated: { outdated: boolean; min: string | null; current: string };
   /** Web player: neither YouTube nor the glyph-server backup plays here: point to the app. */

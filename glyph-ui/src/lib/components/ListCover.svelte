@@ -38,6 +38,7 @@
   import { cornerPx } from "../corners";
   import { asciiCoverSrc } from "../ascii-cover.svelte";
   import { accentHueSat, drawTileField, mixBg, type TileShape } from "../brand/mix-cover";
+  import MixCover from "../brand/MixCover.svelte";
   let { list, size = 36 }: { list: ListKey; size?: number } = $props();
   const r = $derived(Math.min(12, Math.max(6, size * 0.06)));
   const accent = $derived(themeColors(app.config?.visuals.theme ?? "glyph").accent);
@@ -141,7 +142,9 @@
   }
 </script>
 
-{#if isArtistLiked && list.kind === "artist_liked"}
+{#if list.kind === "mix"}
+  <MixCover {size} hue={list.hue ?? 316} id={list.id} label={size >= 120 ? (list.label ?? "") : ""} radius={cornerPx(r)} />
+{:else if isArtistLiked && list.kind === "artist_liked"}
   <div class="artist-wrap" style:width="{size}px" style:height="{size}px">
     <ArtistAvatar name={list.artist} {size} track={tracks[0] ?? null} />
     <span

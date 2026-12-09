@@ -34,6 +34,11 @@ const DEFAULT_BROWSER_ARGS: &[(&str, &str)] = &[
     ("--renderer-process-limit=", "--renderer-process-limit=2"),
     ("--disk-cache-size=", "--disk-cache-size=33554432"),
     ("--media-cache-size=", "--media-cache-size=16777216"),
+    // Pages are see-through (the background shows behind them). With Windows
+    // ClearType text, WebView2 then scrolls them on the CPU and re-lays out the
+    // page every frame: about half the frame rate on a fast monitor. This lets
+    // the graphics card scroll them (smooth at any refresh rate).
+    ("--enable-prefer-compositing-to-lcd-text", "--enable-prefer-compositing-to-lcd-text"),
 ];
 
 /// Merges WebView2 memory/cache flags into an existing `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS`
@@ -620,6 +625,7 @@ mod tests {
         assert!(empty.contains("--renderer-process-limit=2"));
         assert!(empty.contains("--disk-cache-size=33554432"));
         assert!(empty.contains("--media-cache-size=16777216"));
+        assert!(empty.contains("--enable-prefer-compositing-to-lcd-text"));
 
         let custom = merge_browser_args("--js-flags=--max-old-space-size=96 --foo=bar");
         assert!(custom.contains("--js-flags=--max-old-space-size=96"));

@@ -8,6 +8,7 @@
   import IconButton from "../../components/IconButton.svelte";
   import ToggleButton from "../../components/ToggleButton.svelte";
   import SongTitle from "../../components/SongTitle.svelte";
+  import SongBadges from "../../components/SongBadges.svelte";
   import Skeleton from "../../components/Skeleton.svelte";
   import VideoPlayer from "./VideoPlayer.svelte";
   import { videoState, type VideoFilter } from "./video-state.svelte";
@@ -66,13 +67,14 @@
         <div class="vinfo">
           <div class="vmeta">
             <div class="vtitle-row">
-              <div class="vtitle"><SongTitle rating={rating(cur)}>{sel?.title ?? cur.title}</SongTitle></div>
+              <div class="vtitle"><SongTitle badges={false} rating={rating(cur)} track={cur}>{sel?.title ?? cur.title}</SongTitle></div>
               {#if sel}
                 <span class="kpill">{t(videoState.kindLabelKey(sel.kind))}</span>
               {/if}
             </div>
             <div class="vsub">
               <ArtistHoverLink name={cur.artist} track={cur} trunc delay={180} class="artist" />
+              <SongBadges track={cur} rating={rating(cur)} />
               {#if sel?.channel && sel.channel.toLowerCase() !== cur.artist.toLowerCase()}
                 <span class="dot">·</span>
                 <span class="chan trunc">{sel.channel}</span>

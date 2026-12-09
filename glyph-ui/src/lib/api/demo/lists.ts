@@ -82,6 +82,8 @@ export const handlers: Record<string, DemoHandler> = {
     const p = pl(ctx, a.id);
     if (!p) return;
     ctx.library.playlists = ctx.library.playlists.filter((x) => x.id !== a.id);
+    // A joined playlist is left, not trashed.
+    if (p.collab?.role === "member") { ctx.saveLibrary(); return; }
     lib(ctx).playlist_trash = [{ id: p.id, name: p.name, playlist: p }, ...(lib(ctx).playlist_trash ?? [])];
     ctx.saveLibrary();
   },

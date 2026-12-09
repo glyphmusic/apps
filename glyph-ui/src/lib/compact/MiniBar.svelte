@@ -6,6 +6,7 @@
   import { onDestroy, untrack } from "svelte";
   import Cover from "../components/Cover.svelte";
   import SongTitle from "../components/SongTitle.svelte";
+  import SongBadges from "../components/SongBadges.svelte";
   import PlayGlyph from "../components/PlayGlyph.svelte";
   import ToggleButton from "../components/ToggleButton.svelte";
   import IconButton from "../components/IconButton.svelte";
@@ -240,8 +241,8 @@
   <span class="in" style:transform="translateX({offset})" style:opacity={op}>
     <Cover track={tr} size={48} radius={6} />
     <span class="tx">
-      <span class="t"><SongTitle rating={rating(tr)}>{tr.title}</SongTitle></span>
-      <span class="a trunc">{tr.artist}</span>
+      <span class="t"><SongTitle badges={false} rating={rating(tr)} track={tr}>{tr.title}</SongTitle></span>
+      <span class="a" style="display: flex; align-items: center; gap: 5px; min-width: 0"><span class="trunc">{tr.artist}</span><SongBadges track={tr} rating={rating(tr)} /></span>
     </span>
   </span>
 {/snippet}

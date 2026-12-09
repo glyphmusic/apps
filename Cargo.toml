@@ -3,7 +3,7 @@ resolver = "2"
 members = ["crates/glyph-errors", "crates/glyph-protocol", "crates/glyph-core", "crates/glyph-audio", "crates/glyph-app", "crates/glyph-android", "crates/glyph-tauri"]
 
 [workspace.package]
-version = "0.16.4"
+version = "0.17.0"
 edition = "2021"
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/glyphmusic/apps"
@@ -23,6 +23,12 @@ tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time"
 futures = "0.3"
 flume = "0.11"
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json", "stream", "gzip", "http2"] }
+
+# symphonia's AAC decoder with multichannel (5.1 / 7.1) support for spatial
+# audio; the upstream 0.5 decoder stops at two channels. See `out_channel`
+# in vendor/symphonia-codec-aac/src/aac/mod.rs.
+[patch.crates-io]
+symphonia-codec-aac = { path = "vendor/symphonia-codec-aac" }
 
 # Debug builds stay responsive: the audio/codec/UI stack is too slow unoptimized.
 [profile.dev]

@@ -5,6 +5,7 @@ const GUIDE_KEYS = [
   "glyph.np_guide_v1",
   "glyph.guide.mobile_v1",
   "glyph.guide.mobile_np_v1",
+  "glyph.guide.playlist_v1",
 ] as const;
 
 export const guideState = $state({ epoch: 0 });

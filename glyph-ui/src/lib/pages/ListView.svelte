@@ -58,9 +58,12 @@
   import { onWeb } from "../web";
   import { backend } from "../api/backend";
   import { paletteFromImage } from "../glow";
-  import { t, tf } from "../i18n.svelte";
+  import { getLang, t, tf } from "../i18n.svelte";
   import { fx, ink, pageChrome, tip } from "../ui.svelte";
-  import { listMeta } from "../fmt";
+  import { fmtDay, listMeta } from "../fmt";
+  import PlaylistGuide from "./lists/PlaylistGuide.svelte";
+  import Avatar from "./profile/Avatar.svelte";
+  import { addedBy, avatarOf, collab, loadInfo, openInvite, peopleOf } from "../collab.svelte";
   import { fuzzyMatchText } from "../fuzzy";
   import { listId, trackKey, type ListKey, type Track } from "../api/types";
   import {
@@ -81,6 +84,16 @@
   // Another list, or leaving it: select mode ends.
   $effect(() => { void (l && listId(l)); return () => app.stopPicking(); });
   const own = $derived(l?.kind === "playlist" ? playlistX(l.id) : undefined);
+  // Made together: owner, the people who edit it, who added each song.
+  const member = $derived(own?.collab?.role === "member");
+  const mine = $derived(!!own && !member);
+  $effect(() => { if (own && app.account && !own.local_only) void loadInfo(own.id); });
+  const cinfo = $derived(own ? collab.info[own.id] : null);
+  const people = $derived(own && app.account && !own.local_only ? peopleOf(own, cinfo) : []);
+  const shared = $derived(!!cinfo?.members.length);
+  const peopleLabel = $derived(
+    people.length > 1 ? tf("collab.people", { name: people[0].handle, n: people.length - 1 }) : (people[0]?.handle ?? ""),
+  );
   const author = $derived(l?.kind === "album" && l.artist.startsWith("@") ? l.artist : null);
   const sort = $derived(l ? listSort(l) : "custom");
   const dir = $derived(l ? listSortDir(l) : "asc");
@@ -532,6 +545,7 @@
           {#if sort === "album"}{@render sortArrow(dir)}{/if}
         </button>
       {/if}
+      {#if shared}<span class="ch-by"></span>{/if}
       <span class="ch-like"></span>
       <button type="button" class="ch ch-du" class:on={sort === "duration"} aria-label={t("sort.by_length")} onclick={() => toggleColSort("duration")}>
         <Icon name="clock" size={14} />
@@ -604,7 +618,7 @@
       </div>
     {:else if recent}
       <div class="rows" bind:this={listEl}>
-        <VirtualRows count={recentRows.length} pitch={PITCH} overscan={4}>
+        <VirtualRows count={recentRows.length} pitch={PITCH} overscan={12}>
           {#snippet row(i)}
             {@const r = recentRows[i]}
             {#if r.kind === "artist"}<RecentArtistRow name={r.name} track={r.track} />
@@ -614,12 +628,13 @@
       </div>
     {:else}
       <div class="rows" bind:this={listEl} class:settle class:dragging={!!drag}>
-        <VirtualRows count={filteredTracks.length} pitch={PITCH} overscan={4}>
+        <VirtualRows count={filteredTracks.length} pitch={PITCH} overscan={12}>
           {#snippet row(i)}
             {@const entry = filteredTracks[i]}
             <div class="slot" class:intro style:animation-delay={intro ? `${Math.min(i, 8) * 30}ms` : undefined}>
               <div class="mover" class:lifted={drag?.from === entry.idx} style:transform="translateY({shift(entry.idx)}px)">
                 <SongRow tracks={visibleTracks} index={i} fromIndex={entry.idx} number={entry.idx + 1} from={l} album={l.kind !== "album" || !!author} context={title} selected={app.selectedRow === i}
+                  by={shared ? addedBy(own, cinfo, entry.track) : undefined}
                   draggable={!!reorder && !pickMode} ondragstart={(e) => startDrag(entry.idx, e)} picking={pickMode} picked={pickMode && app.isPicked(entry.track)}
                   onpick={(e) => app.togglePickedAt(visibleTracks, i, e.shiftKey)} />
               </div>
@@ -635,6 +650,7 @@
 {#if l?.kind === "artist_liked"}
   <LikedByArtist artist={l.artist} />
 {:else if l}
+  {#if own && !own.owner && !app.sharedPreview && !pickMode}<PlaylistGuide />{/if}
   <div class="lv" class:narrow bind:this={lvEl} bind:clientWidth={lvW}>
     {#if stuck}
       <div class="pin-anchor" out:fly={{ y: -6, duration: 140, easing: cubicOut }}>
@@ -665,7 +681,7 @@
       {/if}
       <div class="hero-main" class:narrow>
         {#if !noCover}
-          {#if own}
+          {#if mine && own}
             <button class="art edit" style:width="{coverSize}px" style:height="{coverSize}px" onclick={() => openNameDialog([], own.id)} aria-label={t("list.edit")}>
               <ListCover list={l} size={coverSize} />
               <span class="veil"><Icon name="pencil" size={26} color="rgba(255,255,255,.95)" /><span>{t("list.edit")}</span></span>
@@ -682,6 +698,20 @@
             {#if author}<button class="author" onclick={() => app.openProfilePage(author.slice(1))}>{author}</button>{/if}
           </div>
           <div class="sub">
+            {#if people.length}
+              <span class="people" in:fade={{ duration: fadeMs, easing: cubicOut }}>
+                {#if mine && own}
+                  <button class="plus" use:tip={t("collab.invite")} aria-label={t("collab.invite")} onclick={() => openInvite(own.id)}><Icon name="plus" size={14} /></button>
+                {/if}
+                <button class="avs" class:after={mine} use:tip={shared ? t("collab.people_tip") : undefined} aria-label={t("collab.people_tip")} onclick={() => own && openInvite(own.id)}>
+                  {#each people.slice(0, 3) as p, i (p.handle)}
+                    <span class="av" style:z-index={3 - i}><Avatar src={avatarOf(p)} size={26} /></span>
+                  {/each}
+                </button>
+                <button class="pname trunc" onclick={() => app.openProfilePage(people[0].handle)}>{peopleLabel}</button>
+              </span>
+              <span class="sep">·</span>
+            {/if}
             {#if app.sharedPreview && l.kind === "album" && !l.artist.trim()}
               <!-- A shared playlist before it is saved: who shared it, not an empty artist. -->
               {#if app.sharedPreview.author}<span>{tf("list.shared_by", { handle: app.sharedPreview.author })}</span><span class="sep">·</span>{/if}
@@ -694,6 +724,10 @@
             {/if}
             {#if !albumLoading}
               <span class="meta" use:ink in:fade={{ duration: fadeMs, easing: cubicOut }}>{listMeta(tracks.length, total, t("search.kind.song"), tf("common.n_songs", { n: tracks.length }))}</span>
+              {#if own?.created_at}
+                <span class="sep">·</span>
+                <span class="meta" data-guide="pl-date" use:ink>{tf("list.created", { date: fmtDay(own.created_at, getLang()) })}</span>
+              {/if}
             {/if}
           </div>
           {#if own?.description}<p class="desc" use:ink>{own.description}</p>{/if}
@@ -735,7 +769,7 @@
           {#if saveable}
             <ToggleButton name="heart" size={18} on={app.isSavedAlbum(l)} accent="var(--accent)" label={t(app.isSavedAlbum(l) ? "ctx.unsave" : "ctx.save")} onclick={() => app.toggleSaveAlbum(l)} />
           {/if}
-          {#if own}
+          {#if mine && own}
             <IconButton name="pencil" size={17} box={36} label={t("list.edit")} onclick={() => openNameDialog([], own.id)} />
           {/if}
           {#if pickable && has && l}
@@ -805,6 +839,17 @@
   .sep { color: var(--faint); }
   .sub :global(.artist-link) { font-weight: 500; color: var(--text); }
   .meta { font-size: var(--sm); color: var(--faint); }
+  /* Owner, people who edit it, and the invite button: same round size as the pictures, on the song-count line. */
+  .people { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
+  .plus { flex: none; width: 26px; height: 26px; box-sizing: border-box; border-radius: 50%; display: grid; place-items: center; background: rgba(255, 255, 255, .1); border: 2px solid rgba(0, 0, 0, .6); color: var(--text); position: relative; z-index: 4; transition: background-color .12s ease-out, transform .12s ease-out; }
+  .plus:hover { background: rgba(255, 255, 255, .18); }
+  .plus:active { transform: scale(.94); }
+  .avs { flex: none; display: inline-flex; align-items: center; border-radius: 99px; }
+  .avs.after { margin-left: -14px; }
+  .av { display: inline-flex; position: relative; }
+  .av + .av { margin-left: -8px; }
+  .pname { min-width: 0; font-size: var(--sm); font-weight: 600; color: var(--text); text-align: left; }
+  .pname:hover { text-decoration: underline; }
 
   /* Unified options & filter/sort bar */
   .acts { position: relative; z-index: 1; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; min-height: 50px; padding-top: 2px; min-width: 0; }
@@ -831,6 +876,7 @@
   .ch-title { flex: 1; min-width: 0; }
   .ch-al { flex: 0 1 200px; width: 200px; min-width: 0; }
   .ch-like { flex: none; width: 29px; }
+  .ch-by { flex: none; width: 22px; }
   .ch-du { flex: none; width: 40px; padding-left: 6px; gap: 4px; }
   .ch-more { flex: none; width: 28px; }
   @container (max-width: 360px) { .ch-num { width: 20px; } .ch-du { display: none; } }

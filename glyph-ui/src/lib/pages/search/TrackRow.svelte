@@ -11,6 +11,7 @@
   import Icon from "../../components/Icon.svelte";
   import Cover from "../../components/Cover.svelte";
   import SongTitle from "../../components/SongTitle.svelte";
+  import SongBadges from "../../components/SongBadges.svelte";
   import Badges from "../../components/Badges.svelte";
   import Chip from "../../components/Chip.svelte";
   import PlayingBars from "../../components/PlayingBars.svelte";
@@ -59,7 +60,7 @@
   <div class="tx">
     <div class="tl" class:on={playing}>
       {#if playing}<PlayingBars size={13} />{/if}
-      <SongTitle rating={rating(tr)}><Decode text={tr.title} key={reveal} /></SongTitle>
+      <SongTitle rating={rating(tr)} track={tr} badges={false}><Decode text={tr.title} key={reveal} /></SongTitle>
     </div>
     <div class="ar">
       {#if app.compact && (chip || kind === "search")}
@@ -67,6 +68,7 @@
         <span class="dot">·</span>
       {/if}
       <ArtistHoverLink name={tr.artist} track={tr} trunc delay={320} oncontextmenu={artistMenu}><Decode text={tr.artist} key={reveal} /></ArtistHoverLink>
+      <SongBadges track={tr} rating={rating(tr)} />
       {#if tr.album && !app.compact}
         <span class="dot">·</span>
         <button class="link trunc al" onclick={stop(() => app.openAlbum(tr.album!, tr.artist, [], tr))}>{tr.album}</button>

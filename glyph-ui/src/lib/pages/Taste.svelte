@@ -24,9 +24,12 @@
   import Skeleton from "../components/Skeleton.svelte";
   import SkeletonSwap from "../components/SkeletonSwap.svelte";
   import Tile from "./stats/Tile.svelte";
-  import Bars from "./stats/Bars.svelte";
   import Segmented from "../settings/Segmented.svelte";
   import TasteRate from "./taste/TasteRate.svelte";
+  import GenreDonut from "./taste/GenreDonut.svelte";
+  import MoodRadar from "./taste/MoodRadar.svelte";
+  import DayClock from "./taste/DayClock.svelte";
+  import ArtistPodium from "./stats/ArtistPodium.svelte";
 
   // Easy (rate random songs) is the default; Advanced shows every detail.
   const VIEW_KEY = "glyph:taste-view";
@@ -156,6 +159,24 @@
     t("taste.period.evening"),
     t("taste.period.night"),
   ]);
+  const periodHours = $derived([
+    t("taste.period.morning.hours"),
+    t("taste.period.afternoon.hours"),
+    t("taste.period.evening.hours"),
+    t("taste.period.night.hours"),
+  ]);
+  type VState = "prefer" | "avoid" | "neutral";
+  function versionState(v: { feedback: number; score: number }): VState {
+    if (v.feedback > 0 || (v.feedback === 0 && v.score > 0.15)) return "prefer";
+    if (v.feedback < 0 || (v.feedback === 0 && v.score < -0.25)) return "avoid";
+    return "neutral";
+  }
+  /** Styles sorted into three rows (prefer / neutral / avoid), empty rows left out. */
+  const versionGroups = $derived(
+    (["prefer", "neutral", "avoid"] as VState[])
+      .map((st) => ({ st, items: (profile?.habits.versions ?? []).filter((v) => versionState(v) === st) }))
+      .filter((g) => g.items.length),
+  );
   const peakIdx = $derived.by(() => {
     const p = profile?.habits.peak_period;
     return p === "morning" ? 0 : p === "afternoon" ? 1 : p === "evening" ? 2 : 3;
@@ -184,8 +205,6 @@
       };
     });
   }
-  /** Phone: the genre list shows 6 until opened. */
-  let allGenres = $state(false);
   const intentMode = $derived(profile?.intent?.mode ?? "balanced");
   // The Rust core leaves out empty lists, so both may be missing; a genre and
   // a mood can share a name, so dedupe for the keyed each.
@@ -264,6 +283,7 @@
               label={t("taste.tile.completion")}
               value={profile.habits.total_plays + profile.habits.total_skips > 0 ? `${Math.round(profile.habits.completion_rate * 100)}%` : "-"}
               sub={tf("taste.tile.skip_rate", { pct: Math.round(profile.habits.early_skip_rate * 100) })}
+              ring={profile.habits.total_plays + profile.habits.total_skips > 0 ? profile.habits.completion_rate : null}
             />
             <Tile
               label={t("taste.tile.peak")}
@@ -281,12 +301,85 @@
               label={t("taste.tile.profile")}
               value={`${Math.round(profile.confidence * 100)}%`}
               sub={tf("taste.tile.signals", { n: profile.signals_count })}
+              ring={profile.confidence}
               delay={120}
             />
           </div>
 
-          <!-- Active Session Intention -->
-          {#if profile.intent}
+          <!-- Who and what you like most first (like yearly recaps do), then
+               moods and the live session, then habits, then what you avoid. -->
+          <div class="two">
+            <section class="sec">
+              <SectionTitle icon="thumbs-up" title={t("taste.likes.title")} />
+              <div class="card list">
+                {#if !profile.liked_artists.length}
+                  <div class="muted">{t("taste.likes.empty")}</div>
+                {:else}
+                  <ArtistPodium items={profile.liked_artists.slice(0, 3).map((a) => ({ name: a.name, sub: a.genres.slice(0, 2).join(" · ") || null }))} />
+                  {#each profile.liked_artists.slice(3, 10) as a, i (a.name)}
+                    <button type="button" class="arow" onclick={() => app.openArtistPage(a.name)}>
+                      <ArtistAvatar name={a.name} size={app.compact ? 40 : 32} />
+                      <span class="atx">
+                        <span class="an"><ArtistName name={a.name} badge={13} /></span>
+                        {#if a.genres.length || a.reasons.length}
+                          <span class="ameta trunc">
+                            {[...a.genres, ...a.reasons.slice(0, 2).map((r) => t(`taste.reason.${r}`))].join(" · ")}
+                          </span>
+                        {/if}
+                      </span>
+                      <span class="mini-track"><span class="fill" style:width="{Math.max(10, a.score * 100)}%" style:animation-delay="{i * 25}ms"></span></span>
+                    </button>
+                  {/each}
+                {/if}
+              </div>
+            </section>
+            <section class="sec">
+              <SectionTitle icon="music-2" title={t("taste.genres.title")} />
+              <div class="card">
+                {#if !profile.top_genres.length}
+                  <div class="muted gpad">{t("taste.genres.empty")}</div>
+                {:else}
+                  <GenreDonut genres={profile.top_genres} onpref={setTagPref} />
+                {/if}
+              </div>
+            </section>
+          </div>
+
+          <div class="two">
+            <section class="sec">
+              <SectionTitle icon="sparkles" title={t("taste.moods.title")} />
+              <div class="card pad">
+                {#if !profile.moods.length}
+                  <div class="muted">{t("taste.moods.empty")}</div>
+                {:else if profile.moods.length >= 3}
+                  <MoodRadar moods={profile.moods} onboost={(m) => setTagPref(m.name, m.feedback, 1)} />
+                {:else}
+                  <div class="moods">
+                    {#each profile.moods as m (m.name)}
+                      <button
+                        type="button"
+                        class="mpill"
+                        class:liked={m.feedback > 0}
+                                                onclick={() => setTagPref(m.name, m.feedback, 1)}
+                      >
+                        <span>{m.name}</span>
+                        <span class="mpct mono">{m.share_pct}%</span>
+                      </button>
+                    {/each}
+                  </div>
+                {/if}
+                <div class="subnote">{t("taste.moods.hint")}</div>
+                {#if profile.top_eras?.length}
+                  <div class="eras">
+                    <span class="eralbl">{t("taste.eras.title")}</span>
+                    {#each profile.top_eras as era (era.name)}
+                      <span class="itag">{era.name} · {era.share_pct}%</span>
+                    {/each}
+                  </div>
+                {/if}
+              </div>
+            </section>
+            {#if profile.intent}
             <section class="sec">
               <SectionTitle icon="activity" title={t("taste.intent.title")} />
               <div class="card intent-card">
@@ -318,146 +411,50 @@
                 </div>
               </div>
             </section>
-          {/if}
-
-          <!-- Top Genres & Moods -->
-          <div class="two">
-            <section class="sec">
-              <SectionTitle icon="music-2" title={t("taste.genres.title")} />
-              <div class="card list">
-                {#if !profile.top_genres.length}
-                  <div class="muted">{t("taste.genres.empty")}</div>
-                {:else}
-                  {#each app.compact && !allGenres ? profile.top_genres.slice(0, 6) : profile.top_genres as g, i (g.name)}
-                    <div class="grow">
-                      <span class="gn trunc">{g.name}</span>
-                      <span class="track"><span class="fill" style:width="{Math.max(8, g.score * 100)}%" style:animation-delay="{i * 25}ms"></span></span>
-                      <span class="pct mono">{g.share_pct}%</span>
-                      <div class="fb">
-                        <button type="button" class="fbb" class:up={g.feedback > 0} aria-label={t("taste.like_tag")} onclick={() => setTagPref(g.name, g.feedback, 1)}>
-                          <Icon name={g.feedback > 0 ? "thumbs-up-fill" : "thumbs-up"} size={13} color={g.feedback > 0 ? "var(--accent)" : "var(--dim)"} />
-                        </button>
-                        <button type="button" class="fbb" class:dn={g.feedback < 0} aria-label={t("taste.dislike_tag")} onclick={() => setTagPref(g.name, g.feedback, -1)}>
-                          <Icon name="thumbs-down" size={13} color={g.feedback < 0 ? "var(--text)" : "var(--dim)"} />
-                        </button>
-                      </div>
-                    </div>
-                  {/each}
-                  {#if app.compact && profile.top_genres.length > 6}
-                    <button type="button" class="more" onclick={() => (allGenres = !allGenres)}>
-                      <span>{t(allGenres ? "artist.show_less" : "artist.show_more_n")}</span>
-                      <Icon name={allGenres ? "chevron-up" : "chevron-down"} size={14} color="var(--dim)" />
-                    </button>
-                  {/if}
-                {/if}
-              </div>
-            </section>
-
-            <section class="sec">
-              <SectionTitle icon="sparkles" title={t("taste.moods.title")} />
-              <div class="card pad">
-                {#if !profile.moods.length}
-                  <div class="muted">{t("taste.moods.empty")}</div>
-                {:else}
-                  <div class="moods">
-                    {#each profile.moods as m (m.name)}
-                      <button
-                        type="button"
-                        class="mpill"
-                        class:liked={m.feedback > 0}
-                        style:--k={m.score}
-                        onclick={() => setTagPref(m.name, m.feedback, 1)}
-                      >
-                        <span>{m.name}</span>
-                        <span class="mpct mono">{m.share_pct}%</span>
-                      </button>
-                    {/each}
-                  </div>
-                {/if}
-                <div class="subnote">{t("taste.moods.hint")}</div>
-                {#if profile.top_eras?.length}
-                  <div class="eras">
-                    <span class="eralbl">{t("taste.eras.title")}</span>
-                    {#each profile.top_eras as era (era.name)}
-                      <span class="itag">{era.name} · {era.share_pct}%</span>
-                    {/each}
-                  </div>
-                {/if}
-              </div>
-            </section>
+            {/if}
           </div>
 
-          <!-- Listening Behavior: Time of Day + Style / Version Preferences -->
           <div class="two">
             <section class="sec">
               <SectionTitle icon="clock" title={t("taste.habits.time_title")} />
               <div class="card cbox">
-                <Bars values={profile.habits.time_of_day} labels={periodLabels} highlight={peakIdx} />
+                <DayClock
+                  values={profile.habits.time_of_day}
+                  labels={periodLabels}
+                  hours={periodHours}
+                  genres={profile.habits.day_genres ?? null}
+                  peak={peakIdx}
+                />
                 {#if profile.habits.day_genres?.some((g) => g.length)}
-                  <div class="dayg">
-                    {#each profile.habits.day_genres as gs, i (i)}
-                      {#if gs.length}
-                        <div class="dayrow">
-                          <span class="daylbl">{periodLabels[i]}</span>
-                          <span class="daygs">{gs.join(", ")}</span>
-                        </div>
-                      {/if}
-                    {/each}
-                    <div class="subnote">{t("taste.habits.day_hint")}</div>
-                  </div>
+                  <div class="subnote dnote">{t("taste.habits.day_hint")}</div>
                 {/if}
               </div>
             </section>
-
             <section class="sec">
               <SectionTitle icon="sliders-horizontal" title={t("taste.versions.title")} />
               <div class="card pad">
                 <div class="subnote">{t("taste.versions.hint")}</div>
-                <div class="vgrid">
-                  {#each profile.habits.versions as v (v.style)}
-                    {@const state = v.feedback > 0 || (v.feedback === 0 && v.score > 0.15) ? "prefer" : v.feedback < 0 || (v.feedback === 0 && v.score < -0.25) ? "avoid" : "neutral"}
-                    <button
-                      type="button"
-                      class="vpill {state}"
-                      onclick={() => cycleVersion(v.style, v.feedback, state, v.plays, v.skips)}
-                    >
-                      <span class="vn">{t(`taste.version.${v.style}`)}</span>
-                      <span class="vs">
-                        {state === "prefer" ? t("taste.version.state_prefer") : state === "avoid" ? t("taste.version.state_avoid") : t("taste.version.state_neutral")}
-                      </span>
-                    </button>
+                <div class="vgroups">
+                  {#each versionGroups as g (g.st)}
+                    <div class="vrow">
+                      <span class="vlbl {g.st}">{t(`taste.version.state_${g.st}`)}</span>
+                      <div class="vgrid">
+                        {#each g.items as v (v.style)}
+                          <button
+                            type="button"
+                            class="vpill {g.st}"
+                            onclick={() => cycleVersion(v.style, v.feedback, g.st, v.plays, v.skips)}
+                          >{t(`taste.version.${v.style}`)}</button>
+                        {/each}
+                      </div>
+                    </div>
                   {/each}
                 </div>
               </div>
             </section>
           </div>
 
-          <!-- Likes & Dislikes ("Mag ich / Mag ich nicht") -->
           <div class="two">
-            <section class="sec">
-              <SectionTitle icon="thumbs-up" title={t("taste.likes.title")} />
-              <div class="card list">
-                {#if !profile.liked_artists.length}
-                  <div class="muted">{t("taste.likes.empty")}</div>
-                {:else}
-                  {#each profile.liked_artists.slice(0, 10) as a, i (a.name)}
-                    <button type="button" class="arow" onclick={() => app.openArtistPage(a.name)}>
-                      <ArtistAvatar name={a.name} size={app.compact ? 40 : 32} />
-                      <span class="atx">
-                        <span class="an"><ArtistName name={a.name} badge={13} /></span>
-                        {#if a.genres.length || a.reasons.length}
-                          <span class="ameta trunc">
-                            {[...a.genres, ...a.reasons.slice(0, 2).map((r) => t(`taste.reason.${r}`))].join(" · ")}
-                          </span>
-                        {/if}
-                      </span>
-                      <span class="mini-track"><span class="fill" style:width="{Math.max(10, a.score * 100)}%" style:animation-delay="{i * 25}ms"></span></span>
-                    </button>
-                  {/each}
-                {/if}
-              </div>
-            </section>
-
             <section class="sec">
               <SectionTitle icon="thumbs-down" title={t("taste.dislikes.title")} />
               <div class="card list">
@@ -507,43 +504,39 @@
                 {/if}
               </div>
             </section>
-          </div>
-
-          <!-- Collaborative Recommendations / Privacy Status -->
-          <section class="sec">
-            <SectionTitle icon="users" title={t("taste.collab.title")} />
-            {#if !serverCollab}
-              <div class="card pad collab-off">
-                <div class="ctext">
-                  <div class="ctitle">{t("taste.collab.off_title")}</div>
-                  <div class="csub">{t("taste.collab.off_sub")}</div>
+            <section class="sec">
+              <SectionTitle icon="users" title={t("taste.collab.title")} />
+              {#if !serverCollab}
+                <div class="card pad collab-off">
+                  <div class="ctext">
+                    <div class="ctitle">{t("taste.collab.off_title")}</div>
+                    <div class="csub">{t("taste.collab.off_sub")}</div>
+                  </div>
+                  <Button onclick={() => app.setConfig((c) => { if (!c.taste) c.taste = { enabled: true, server_collab: true, metadata_enrichment: true }; else c.taste.server_collab = true; })}>
+                    {t("taste.collab.enable")}
+                  </Button>
                 </div>
-                <Button onclick={() => app.setConfig((c) => { if (!c.taste) c.taste = { enabled: true, server_collab: true, metadata_enrichment: true }; else c.taste.server_collab = true; })}>
-                  {t("taste.collab.enable")}
-                </Button>
-              </div>
-            {:else if !profile.collab_recs.length}
-              <div class="card pad">
-                <div class="muted">{t("taste.collab.empty")}</div>
-              </div>
-            {:else}
-              <div class="cgrid" class:card={app.compact} class:list={app.compact}>
-                {#each profile.collab_recs.slice(0, 8) as rec (rec.artist)}
-                  <button type="button" class="ccard" onclick={() => app.openArtistPage(rec.artist)}>
-                    <ArtistAvatar name={rec.artist} size={40} />
-                    <span class="atx">
-                      <span class="an"><ArtistName name={rec.artist} badge={13} /></span>
+              {:else if !profile.collab_recs.length}
+                <div class="card pad">
+                  <div class="muted">{t("taste.collab.empty")}</div>
+                </div>
+              {:else}
+                <div class="cgrid">
+                  {#each profile.collab_recs.slice(0, 8) as rec, i (rec.artist)}
+                    <button type="button" class="ccard" style:animation-delay="{i * 40}ms" onclick={() => app.openArtistPage(rec.artist)}>
+                      <ArtistAvatar name={rec.artist} size={64} />
+                      <span class="an trunc"><ArtistName name={rec.artist} badge={13} /></span>
                       {#if rec.because_of?.length}
-                        <span class="ameta trunc">{tf("taste.collab.because", { artists: rec.because_of.slice(0, 2).join(", ") })}</span>
+                        <span class="ameta clamp">{tf("taste.collab.because", { artists: rec.because_of.slice(0, 2).join(", ") })}</span>
                       {:else if rec.genres?.length}
-                        <span class="ameta trunc">{rec.genres.slice(0, 2).join(" · ")}</span>
+                        <span class="ameta clamp">{rec.genres.slice(0, 2).join(" · ")}</span>
                       {/if}
-                    </span>
-                  </button>
-                {/each}
-              </div>
-            {/if}
-          </section>
+                    </button>
+                  {/each}
+                </div>
+              {/if}
+            </section>
+          </div>
 
           <!-- Where the data lives + switch + reset: one card, the actions as rows. -->
           <div class="card footer">
@@ -606,23 +599,14 @@
   .cbox { padding: 16px 18px; }
   .muted { font-size: var(--sm); color: var(--faint); padding: 8px 4px; }
   .subnote { font-size: var(--xs); color: var(--faint); }
-  .grow { display: flex; align-items: center; gap: 10px; height: 36px; padding: 0 6px; border-radius: 8px; }
-  .grow:hover { background: rgba(255, 255, 255, .04); }
-  .gn { width: 122px; flex: none; font-size: var(--sm); font-weight: 500; color: var(--text); }
-  .track { flex: 1; height: 5px; border-radius: 3px; background: rgba(255, 255, 255, .07); overflow: hidden; }
-  .mini-track { width: 72px; flex: none; height: 4px; border-radius: 2px; background: rgba(255, 255, 255, .07); overflow: hidden; }
-  .fill { display: block; height: 100%; border-radius: 3px; background: var(--accent); transform-origin: left; animation: fillin .35s var(--ease) both; }
-  @keyframes fillin { from { transform: scaleX(0); } to { transform: scaleX(1); } }
-  .pct { width: 34px; flex: none; text-align: right; font-size: var(--xs); color: var(--dim); }
+  .gpad { padding: 14px 16px; }
   .fb { display: flex; align-items: center; gap: 2px; flex: none; }
-  .fbb { width: 26px; height: 26px; border-radius: 6px; display: grid; place-items: center; transition: background-color .12s; }
-  .fbb:hover { background: rgba(255, 255, 255, .09); }
   .moods { display: flex; flex-wrap: wrap; gap: 8px; }
   .mpill {
     height: 32px;
     padding: 0 12px;
     border-radius: 6px;
-    background: color-mix(in srgb, var(--accent) calc(12% + var(--k, 0.5) * 24%), rgba(255, 255, 255, .05));
+    background: color-mix(in srgb, var(--accent) calc(12% + var(--s, 0.5) * 24%), rgba(255, 255, 255, .05));
     color: var(--text);
     font-size: calc(13px * var(--k));
     font-weight: 500;
@@ -635,6 +619,13 @@
   .mpill.liked { background: var(--accent); color: #000; font-weight: 600; }
   .mpill.liked .mpct { color: rgba(0, 0, 0, .7); }
   .mpct { font-size: calc(11px * var(--k)); color: var(--dim); }
+  :global(html.compact) .cgrid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .dnote { margin-top: 14px; }
+  .vgroups { display: flex; flex-direction: column; gap: 10px; }
+  .vrow { display: flex; align-items: flex-start; gap: 12px; }
+  .vlbl { width: 64px; flex: none; padding-top: 7px; font-size: var(--xs); font-weight: 600; color: var(--faint); }
+  .vlbl.prefer { color: var(--accent); }
+  .vrow .vgrid { flex: 1; min-width: 0; }
   .vgrid { display: flex; flex-wrap: wrap; gap: 6px; }
   .vpill {
     height: 30px;
@@ -643,16 +634,14 @@
     background: rgba(255, 255, 255, .06);
     color: var(--dim);
     font-size: calc(12px * var(--k));
+    font-weight: 500;
     display: inline-flex;
     align-items: center;
-    gap: 7px;
     transition: background-color .14s ease-out, color .14s ease-out;
   }
   .vpill:hover { background: rgba(255, 255, 255, .11); color: var(--text); }
   .vpill.prefer { background: color-mix(in srgb, var(--accent) 22%, rgba(255, 255, 255, .06)); color: var(--text); }
   .vpill.avoid { background: rgba(255, 255, 255, .035); color: var(--faint); }
-  .vn { font-weight: 500; }
-  .vs { font-size: calc(11px * var(--k)); opacity: .75; }
   .arow, .drow {
     display: flex;
     align-items: center;
@@ -687,37 +676,36 @@
   .ctext { display: flex; flex-direction: column; gap: 3px; min-width: 0; flex: 1; }
   .ctitle { font-size: var(--md); font-weight: 500; color: var(--text); }
   .csub { font-size: var(--sm); color: var(--dim); }
-  .cgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 10px; }
+  .cgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 10px; }
   .ccard {
     display: flex;
+    flex-direction: column;
     align-items: center;
-    gap: 11px;
-    padding: 10px 12px;
-    border-radius: 10px;
+    gap: 6px;
+    padding: 16px 10px 14px;
+    border-radius: 12px;
     background: var(--card);
-    text-align: left;
+    text-align: center;
     min-width: 0;
+    animation: rise-in .3s var(--ease) both;
     transition: background-color .14s ease-out;
   }
   .ccard:hover { background: var(--card-hover); }
+  .ccard .an { max-width: 100%; margin-top: 4px; }
+  .clamp { display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
   .footer { display: flex; flex-direction: column; gap: 10px; padding: 14px 16px 8px; }
   .note { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; font-size: var(--xs); line-height: 1.5; color: var(--dim); }
   .factions { display: flex; flex-wrap: wrap; gap: 2px 8px; margin: 0 -8px; }
   .frow { height: 36px; padding: 0 8px; border-radius: 8px; display: inline-flex; align-items: center; gap: 10px; font-size: var(--sm); color: var(--text); transition: background-color .12s ease-out; }
   .frow:hover { background: rgba(255, 255, 255, .06); }
   .frow.danger { color: var(--danger); }
-  .more { height: 36px; margin-top: 2px; border-radius: 8px; display: flex; align-items: center; justify-content: center; gap: 6px; font-size: var(--sm); color: var(--dim); }
-  .more:active { background: rgba(255, 255, 255, .05); }
+  .track { flex: 1; height: 5px; border-radius: 3px; background: rgba(255, 255, 255, .07); overflow: hidden; }
+  .mini-track { width: 72px; flex: none; height: 4px; border-radius: 2px; background: rgba(255, 255, 255, .07); overflow: hidden; }
+  .fill { display: block; height: 100%; border-radius: 3px; background: var(--accent); transform-origin: left; animation: fillin .35s var(--ease) both; }
+  @keyframes fillin { from { transform: scaleX(0); } to { transform: scaleX(1); } }
   .meter .track { flex: none; }
-  .intent-card {
-    padding: 14px 16px;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    flex-wrap: wrap;
-    gap: 16px;
-  }
-  .intent-main { display: flex; flex-direction: column; gap: 6px; flex: 1; min-width: 220px; }
+  .intent-card { padding: 14px 16px; display: flex; flex-direction: column; gap: 16px; }
+  .intent-main { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
   .intent-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
   .intent-pill {
     height: 24px;
@@ -752,15 +740,11 @@
     display: inline-flex;
     align-items: center;
   }
-  .intent-meters { display: flex; flex-direction: column; gap: 10px; width: 210px; flex: none; }
+  .intent-meters { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
   .meter { display: flex; flex-direction: column; gap: 5px; }
   .mlbl { display: flex; justify-content: space-between; font-size: var(--xs); color: var(--dim); }
   .eras { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; padding-top: 4px; }
   .eralbl { font-size: var(--xs); color: var(--faint); margin-right: 4px; }
-  .dayg { display: flex; flex-direction: column; gap: 6px; margin-top: 14px; }
-  .dayrow { display: flex; gap: 10px; font-size: var(--sm); min-width: 0; }
-  .daylbl { width: 84px; flex: none; color: var(--dim); }
-  .daygs { color: var(--text); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
   /* Hover lifts only where there is a mouse. */
   @media (hover: none) {
@@ -779,23 +763,14 @@
   :global(html.compact) .tiles :global(.tile) { padding: 14px; }
   :global(html.compact) .tiles :global(.tile .v) { font-size: calc(22px * var(--k)); }
   :global(html.compact) .off { align-items: stretch; }
-  :global(html.compact) .intent-meters { width: 100%; }
-  :global(html.compact) .intent-main { min-width: 0; }
   :global(html.compact) .list { padding: 6px; }
-  :global(html.compact) .grow { height: 44px; gap: 8px; }
-  :global(html.compact) .gn { width: 96px; }
-  :global(html.compact) .fbb { width: 36px; height: 36px; border-radius: 8px; }
-  :global(html.compact) .fbb:active, :global(html.compact) .undo:active { background: rgba(255, 255, 255, .09); }
+  :global(html.compact) .undo:active { background: rgba(255, 255, 255, .09); }
   :global(html.compact) .arow, :global(html.compact) .drow { height: 56px; }
   :global(html.compact) .arow:active { background: rgba(255, 255, 255, .05); }
   :global(html.compact) .mini-track { display: none; }
   :global(html.compact) .undo { width: 36px; height: 36px; border-radius: 8px; }
   :global(html.compact) .mpill, :global(html.compact) .vpill { height: 36px; }
   :global(html.compact) .avchip { height: 32px; }
-  :global(html.compact) .daylbl { width: 72px; }
-  :global(html.compact) .cgrid { display: flex; gap: 2px; }
-  :global(html.compact) .ccard { height: 56px; padding: 0 8px; border-radius: 8px; background: none; }
-  :global(html.compact) .ccard:active { background: rgba(255, 255, 255, .05); }
   :global(html.compact) .collab-off :global(.btn) { width: 100%; }
   :global(html.compact) .factions { flex-direction: column; }
   :global(html.compact) .frow { height: 48px; width: 100%; }

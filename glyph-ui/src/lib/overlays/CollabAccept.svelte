@@ -1,0 +1,91 @@
+<script lang="ts">
+  // Someone asked me to help edit their playlist (an invite link was opened,
+  // or an invite in the library was tapped). ConfirmDialog's panel: title,
+  // text, Decline + Join. Escape closes, Enter joins.
+  import { fade, scale } from "svelte/transition";
+  import { cubicOut } from "svelte/easing";
+  import Button from "../components/Button.svelte";
+  import { app } from "../state.svelte";
+  import { backend } from "../api/backend";
+  import { t, tf } from "../i18n.svelte";
+  import { eatTap } from "../ui.svelte";
+  import { collab, refreshCollab } from "../collab.svelte";
+  import type { InviteInfo } from "../api/types";
+
+  const code = collab.accept!;
+  const known = collab.invites.find((i) => i.code === code) ?? null;
+  let info = $state<InviteInfo | null>(known);
+  let failed = $state<string | null>(null);
+  let busy = $state(false);
+
+  if (!app.account) failed = t("collab.sign_in");
+  else if (!known) {
+    backend().call<InviteInfo | null>("collab_invite_info", { code })
+      .then((i) => { info = i ?? null; if (!i) failed = t("collab.invite_gone"); })
+      .catch(() => { failed = t("collab.invite_gone"); });
+  }
+
+  function close() { collab.accept = null; }
+  async function join() {
+    if (!info || busy) return;
+    busy = true;
+    const ownerId = info.owner.id;
+    const pid = info.playlist_id;
+    try {
+      await backend().call("collab_accept", { code });
+      await refreshCollab();
+      close();
+      const id = `collab:${ownerId}:${pid}`;
+      if (app.playlist(id)) app.openListView({ kind: "playlist", id });
+      app.toast(tf("collab.joined", { name: info.name }), "ok");
+    } catch (e) {
+      failed = String((e as Error)?.message ?? e) || t("collab.failed");
+    } finally {
+      busy = false;
+    }
+  }
+  async function decline() {
+    close();
+    try { await backend().call("collab_decline", { code }); } catch { /* the invite stays */ }
+    void refreshCollab();
+  }
+  function key(e: KeyboardEvent) {
+    if (e.key === "Escape") { e.preventDefault(); close(); }
+    else if (e.key === "Enter" && info && !failed) { e.preventDefault(); void join(); }
+  }
+</script>
+
+<svelte:window onkeydown={key} />
+
+<div class="layer" transition:fade|global={{ duration: 160 }}>
+  <div class="tdim"></div>
+  <div class="bd" onpointerdown={(e) => { if (e.target === e.currentTarget) { eatTap(); close(); } }} role="presentation">
+    <div class="panel" data-part="dialog" transition:scale|global={{ start: 0.97, duration: 180, easing: cubicOut }} role="dialog" aria-label={t("collab.accept.title")} tabindex="-1">
+      <div class="tt">{info ? info.name : t("collab.accept.title")}</div>
+      <div class="body">
+        {#if failed}{failed}
+        {:else if info}{tf("collab.accept.body", { who: `@${info.owner.handle}` })}
+        {:else}{t("common.loading")}{/if}
+      </div>
+      <div class="foot">
+        <span class="flex1"></span>
+        {#if info && !failed}
+          <Button onclick={decline}>{t("collab.decline")}</Button>
+          <Button kind="primary" disabled={busy} onclick={join}>{t("collab.join")}</Button>
+        {:else}
+          <Button onclick={close}>{t("common.close")}</Button>
+        {/if}
+      </div>
+    </div>
+  </div>
+</div>
+
+<style>
+  .layer { position: fixed; inset: 0; z-index: 90; }
+  .tdim { position: absolute; left: 0; right: 0; top: 0; height: var(--titlebar-h); background: rgba(0, 0, 0, .45); pointer-events: none; }
+  .bd { position: absolute; top: var(--titlebar-h); left: 0; right: 0; bottom: 0; padding-bottom: var(--titlebar-h); background: rgba(0, 0, 0, .45); display: flex; align-items: center; justify-content: center; }
+  .panel { width: 380px; max-width: calc(100vw - 32px); padding: 20px; border-radius: 12px; background: #161616; display: flex; flex-direction: column; gap: 14px; }
+  .tt { font-size: calc(16px * var(--k)); font-weight: 600; color: rgba(255, 255, 255, .95); overflow-wrap: anywhere; }
+  .body { font-size: var(--sm); line-height: 1.45; color: var(--dim); }
+  .foot { display: flex; align-items: center; gap: 8px; }
+</style>

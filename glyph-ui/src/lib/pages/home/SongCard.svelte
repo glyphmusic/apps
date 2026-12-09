@@ -6,7 +6,9 @@
   import ArtistHoverLink from "../../components/ArtistHoverLink.svelte";
   import Cover from "../../components/Cover.svelte";
   import SongTitle from "../../components/SongTitle.svelte";
+  import SongBadges from "../../components/SongBadges.svelte";
   import CardPlay from "./CardPlay.svelte";
+  import CardSave from "./CardSave.svelte";
   import { app } from "../../state.svelte";
   import { primaryArtist, rating, type ListKey, type Track } from "../../api/types";
   import { t } from "../../i18n.svelte";
@@ -22,11 +24,15 @@
 <div class="card" class:off={blocked || unavailable} class:menu={app.ctx?.track === track} title={unavailable && !blocked ? t("tip.track_unavailable") : undefined} onclick={onplay} oncontextmenu={menu} onkeydown={(e) => e.key === "Enter" && onplay()} role="button" tabindex="-1">
   <div class="art">
     <Cover {track} size={176} radius={8} />
-    {#if !blocked}<CardPlay here={app.isCurrent(track)} {onplay} />{/if}
+    {#if !blocked}
+      <CardSave on={app.isLiked(track)} onclick={() => app.toggleLike(track)} label={t(app.isLiked(track) ? "ctx.unlike" : "ctx.like")} />
+      <CardPlay here={app.isCurrent(track)} {onplay} />
+    {/if}
   </div>
-  <div class="t"><SongTitle rating={rating(track)}>{track.title}</SongTitle></div>
+  <div class="t"><SongTitle badges={false} rating={rating(track)} track={track}>{track.title}</SongTitle></div>
   <div class="a">
     <ArtistHoverLink name={track.artist} {track} trunc delay={300} oncontextmenu={artistMenu} />
+    <SongBadges track={track} rating={rating(track)} />
   </div>
 </div>
 
@@ -36,5 +42,5 @@
   .card.off { opacity: .4; }
   .art { position: relative; width: 176px; height: 176px; }
   .t { padding-top: 3px; min-width: 0; font-size: var(--md); font-weight: 500; }
-  .a { display: flex; min-width: 0; font-size: var(--sm); color: var(--dim); }
+  .a { display: flex; align-items: center; gap: 5px; min-width: 0; font-size: var(--sm); color: var(--dim); }
 </style>

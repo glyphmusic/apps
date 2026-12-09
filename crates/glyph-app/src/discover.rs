@@ -210,6 +210,7 @@ fn list_tracks(core: &Core, l: &ListKey) -> (Vec<Track>, String) {
             drop(st);
             (core.backend().map(|b| b.downloaded_tracks()).unwrap_or_default(), tr(lg, "library.downloads", &[]))
         }
+        ListKey::Mix { id, title, .. } => (crate::commands::mix_tracks(&st, id), title.clone()),
     }
 }
 

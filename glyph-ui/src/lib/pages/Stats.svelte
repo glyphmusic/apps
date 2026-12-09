@@ -10,9 +10,10 @@
   //  month / this year / all time), then one of: "statistics off" with a
   //  primary "turn on" button, "nothing counted yet", or
   //   recap cards (one per year, h 52, sparkles in accent) → four tiles →
-  //   top artists (h 34 rows with a 6 px share bar, click opens the artist) →
-  //   top songs (song rows + "n plays · time") → when you listen: by hour and
-  //   by weekday bars (peak bar in accent) → month by month (last 12) → note.
+  //   top artists (the top three as big pictures, then rows with a share bar,
+  //   click opens the artist) → top songs (song rows + "n plays · time") →
+  //   when you listen: a 24-hour clock and seven weekday circles (peak in
+  //   accent) → month by month as a line (last 12) → note.
   //  A recap card opens the year view (stats/Recap.svelte) in place.
   import { untrack } from "svelte";
   import { backend } from "../api/backend";
@@ -33,7 +34,10 @@
   import BackPill from "./lists/BackPill.svelte";
   import ArtistName from "./lists/ArtistName.svelte";
   import Tile from "./stats/Tile.svelte";
-  import Bars from "./stats/Bars.svelte";
+  import ArtistPodium from "./stats/ArtistPodium.svelte";
+  import HourClock from "./stats/HourClock.svelte";
+  import WeekDots from "./stats/WeekDots.svelte";
+  import MonthLine from "./stats/MonthLine.svelte";
   import Recap from "./stats/Recap.svelte";
   import { statsState } from "./stats/stats.svelte";
   import { fmtListen, peakOf, type StatsRange, type StatsSummary } from "./stats/types";
@@ -79,7 +83,6 @@
   const avgDay = $derived(data ? Math.floor(data.ms / Math.max(1, data.active_days)) : 0);
   const maxA = $derived(Math.max(1, data?.top_artists[0]?.ms ?? 1));
   const songs = $derived((data?.top_tracks ?? []).map((x) => x.track));
-  const hourLabels = Array.from({ length: 24 }, (_, h) => (h % 3 === 0 ? String(h).padStart(2, "0") : ""));
   const peakH = $derived(data ? peakOf(data.hours) : null);
   const peakD = $derived(data ? peakOf(data.weekdays) : null);
   const months = $derived((data?.months ?? []).slice(-12));
@@ -127,7 +130,7 @@
 
       <div class="tiles">
         <Tile label={t("stats.time")} value={fmtListen(data.ms)} sub={tf("stats.per_day", { t: fmtListen(avgDay) })} />
-        <Tile label={t("stats.plays")} value={String(data.plays)} sub={tf("stats.skips", { n: data.skips })} delay={40} />
+        <Tile label={t("stats.plays")} value={String(data.plays)} sub={tf("stats.skips", { n: data.skips })} delay={40} ring={data.plays > 0 ? 1 - data.skips / data.plays : null} />
         <Tile label={t("stats.artists")} value={String(data.artists)} sub={data.top_artists[0] ? tf("stats.top_is", { name: data.top_artists[0].name }) : null} delay={80} />
         <Tile label={t("stats.songs")} value={String(data.songs)} sub={data.top_tracks[0] ? tf("stats.top_is", { name: data.top_tracks[0].track.title }) : null} delay={120} />
       </div>
@@ -135,9 +138,10 @@
       <section class="sec">
         <SectionTitle icon="users" title={t("stats.top_artists")} accent={t("hl.top")} />
         <div class="card list rise-list">
-          {#each data.top_artists.slice(0, 10) as a, i (a.name)}
+          <ArtistPodium items={data.top_artists.slice(0, 3).map((a) => ({ name: a.name, sub: fmtListen(a.ms) }))} />
+          {#each data.top_artists.slice(3, 10) as a, i (a.name)}
             <button class="arow" onclick={() => app.openArtistPage(a.name)}>
-              <span class="n mono">{String(i + 1).padStart(2, "0")}</span>
+              <span class="n mono">{String(i + 4).padStart(2, "0")}</span>
               <ArtistAvatar name={a.name} size={32} />
               <span class="an"><ArtistName name={a.name} badge={14} /></span>
               {#if !app.compact}<span class="track"><span class="fill" style:width="{(a.ms / maxA) * 100}%" style:animation-delay="{i * 30}ms"></span></span>{/if}
@@ -166,18 +170,18 @@
       <div class="when">
         <div class="card cbox wh">
           <div class="ch"><SectionTitle icon="clock" title={peakH != null ? tf("stats.by_hour_peak", { h: `${String(peakH).padStart(2, "0")}:00` }) : t("stats.by_hour")} /></div>
-          <Bars values={data.hours} labels={hourLabels} highlight={peakH} />
+          <HourClock values={data.hours} peak={peakH} label={t("stats.by_hour")} />
         </div>
         <div class="card cbox wd">
           <div class="ch"><SectionTitle icon="calendar" title={t("stats.by_weekday")} /></div>
-          <Bars values={data.weekdays} labels={WD.map((k) => t(k))} highlight={peakD} />
+          <WeekDots values={data.weekdays} labels={WD.map((k) => t(k))} peak={peakD} />
         </div>
       </div>
 
       {#if months.length > 1}
         <div class="card cbox">
           <div class="ch"><SectionTitle icon="chart-column" title={t("stats.history")} /></div>
-          <Bars values={months.map((m) => m.ms)} labels={months.map((m) => m.month.slice(5, 7))} highlight={months.length - 1} />
+          <MonthLine {months} />
         </div>
       {/if}
 
@@ -221,7 +225,7 @@
   .cbox { padding: 16px 18px; display: flex; flex-direction: column; gap: 14px; }
   .ch :global(.sec) { font-size: var(--md); }
   .wh { flex: 1; min-width: 320px; }
-  .wd { flex: 1; min-width: 260px; }
+  .wd { flex: 1; min-width: 260px; justify-content: space-between; }
   :global(html.compact) .wh, :global(html.compact) .wd { min-width: 0; flex-basis: 100%; }
   .note { font-size: var(--xs); color: var(--faint); }
 </style>

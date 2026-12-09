@@ -24,6 +24,7 @@ pub mod connectivity;
 pub mod artist;
 pub mod backgrounds;
 pub mod catalog;
+pub mod collab;
 pub mod cover;
 pub mod dedupe;
 pub mod drift;
@@ -60,6 +61,7 @@ pub mod server_access;
 pub mod settings_share;
 pub mod settings_sync;
 pub mod share;
+pub mod spatial;
 pub mod sync;
 pub mod stats;
 pub mod storage;
@@ -770,6 +772,10 @@ impl Backend {
             let mime = Some(downloads::mime_of(&path).to_string());
             let source = PlaybackSource::Stream { provider, url: path.to_string_lossy().into_owned(), mime };
             return Ok(Some(Resolved { track: track.clone(), source, confidence: 1.0 }));
+        }
+        // Spatial audio on and the song has a real multichannel version.
+        if let Some(r) = self.spatial_source(track).await {
+            return Ok(Some(r));
         }
         // Played lately: straight from the disk cache (unless the user pinned
         // a different source for this song).
@@ -1545,8 +1551,8 @@ impl Backend {
                         // If a direct server download failed because the official
                         // server went down, trip outage detection and retry locally.
                         if let Some(server) = inner.live_server() {
-                            if outage::note(server.base_url(), &e).await.is_some() {
-                                tracing::info!("official server out during download, retrying locally");
+                            if outage::note_companion(server.base_url(), &e) || outage::note(server.base_url(), &e).await.is_some() {
+                                tracing::info!("official server out or refused during download, retrying locally");
                                 downloads::report(|p| p.reset());
                                 let Some((p2, u2)) = inner.download_url(&track).await? else { return Ok(None) };
                                 let local2 = std::path::Path::new(&u2);
@@ -1652,6 +1658,84 @@ impl Backend {
     }
 
     /// Path to the local audio file for `track`, if downloaded, imported, or in a local folder.
+    /// The kept spatial check of a song (no network).
+    pub fn spatial_cached(&self, track: &Track) -> Option<spatial::SpatialInfo> {
+        spatial::cached(track)
+    }
+
+    /// Checks whether a song has a real spatial (multichannel) version: its
+    /// own file or video, else another upload of it in 5.1. Paced and kept
+    /// on disk (see [`spatial`]). `None` when it could not be checked now.
+    pub async fn spatial_check(&self, track: &Track) -> Option<spatial::SpatialInfo> {
+        if let Some(hit) = spatial::cached(track) {
+            return Some(hit);
+        }
+        let local = self.local_file(track).map(|(p, _)| p);
+        let (inner, t) = (self.cur(), track.clone());
+        self.spawn(async move {
+            let online = connectivity::platform_online() != Some(false) && !inner.config.storage.data_saver;
+            let yt = inner
+                .providers
+                .youtube
+                .as_ref()
+                .and_then(|y| y.local())
+                .filter(|_| online && inner.config.providers.enabled.contains(&ProviderId::YouTube))
+                .cloned();
+            let video = provider::id_at(ProviderId::YouTube, &t)
+                .map(str::to_string)
+                .or_else(|| inner.resolver.cached_at(&t, ProviderId::YouTube).map(|(m, _)| m.id));
+            spatial::check(&inner.http, yt.as_ref(), &t, video, local).await
+        })
+        .await
+        .ok()
+        .flatten()
+    }
+
+    /// The multichannel stream of a song while spatial audio is on: from the
+    /// disk cache, else resolved now (and downloaded in the background).
+    /// `None` keeps the normal (stereo) source.
+    async fn spatial_source(&self, track: &Track) -> Option<Resolved> {
+        let inner = self.cur();
+        if inner.config.audio.channels != config::ChannelMode::Spatial {
+            return None;
+        }
+        let info = spatial::cached(track).filter(|i| i.is_spatial())?;
+        let id = info.video_id?;
+        let resolved = |url: String, mime: Option<String>| Resolved {
+            track: track.clone(),
+            source: PlaybackSource::Stream { provider: ProviderId::YouTube, url, mime },
+            confidence: 1.0,
+        };
+        if let Some(path) = ytdlp::cached_surround(&id) {
+            return Some(resolved(path.to_string_lossy().into_owned(), Some("audio/mp4".into())));
+        }
+        if connectivity::platform_online() == Some(false) {
+            return None;
+        }
+        let yt = inner.providers.youtube.as_ref().and_then(|y| y.local())?.clone();
+        let http = inner.http.clone();
+        self.spawn(async move {
+            let audio = match yt.resolve_surround(&id).await {
+                Ok(a) => a,
+                Err(e) => {
+                    tracing::info!(video_id = %id, "spatial stream unavailable, playing stereo: {e:#}");
+                    return None;
+                }
+            };
+            ytdlp::register_playing_stream(&audio);
+            tokio::spawn(async move {
+                if let Err(e) = yt.surround_file(&http, &id).await {
+                    tracing::debug!(video_id = %id, "spatial audio cache failed: {e:#}");
+                }
+            });
+            Some((audio.url, audio.mime))
+        })
+        .await
+        .ok()
+        .flatten()
+        .map(|(url, mime)| resolved(url, mime))
+    }
+
     pub fn local_file_path(&self, track: &Track) -> Option<PathBuf> {
         self.local_file(track).map(|(p, _)| p)
     }

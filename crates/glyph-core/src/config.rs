@@ -734,9 +734,11 @@ pub enum ChannelMode {
     /// Normal two channels; multichannel files are mixed down.
     #[default]
     Stereo,
-    /// Spatial: multichannel files keep their speaker positions and are
-    /// rendered binaurally (HRTF) for headphones; stereo gets a wider,
-    /// out-of-head image.
+    /// Spatial: songs with a real multichannel version (5.1 / 7.1: a local
+    /// file, the song's video, or another upload of it, see
+    /// [`crate::spatial`]) play from it with their speaker positions,
+    /// rendered binaurally (HRTF) for headphones. Stereo songs stay plain
+    /// stereo: nothing is faked.
     Spatial,
 }
 

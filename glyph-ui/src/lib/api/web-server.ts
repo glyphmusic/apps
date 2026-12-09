@@ -4,7 +4,7 @@
 // encrypted account sync, profiles and MCP relay go through here: resolve asks
 // for `direct=1`, so the answer holds the provider's own URL and never a
 // server audio path.
-import type { ArtistMetaItem, ProviderId, Track } from "./types";
+import type { ArtistMetaItem, CollabList, CollabPlaylist, CollabSummary, InviteInfo, PlaylistHit, ProviderId, Track } from "./types";
 import type { SyncItem } from "./web-e2e";
 import type { McpSession } from "../settings/types";
 import { installId } from "./web-store";
@@ -176,6 +176,8 @@ export interface ProfileSettingsWire {
   show_now?: boolean;
   show_artists?: boolean;
   playlists: string[];
+  /** Own playlist ids with members or an open invite link (they stay readable for the server). */
+  collab?: string[];
   sections?: string[];
   avatar?: string | null;
   banner?: string | null;
@@ -645,6 +647,37 @@ export const server = {
 
   accountStorage: (token: string) =>
     getJson<{ used_bytes: number; limit_bytes: number }>("/v1/account/storage", {}, undefined, token),
+
+  // ---- Collaborative playlists + playlist search ----
+  collabList: (token: string) => getJson<CollabList>("/v1/collab", {}, undefined, token),
+
+  collabGet: (token: string, handle: string, id: string) =>
+    getJson<CollabPlaylist>(`/v1/collab/${encodeURIComponent(handle)}/${encodeURIComponent(id)}`, {}, undefined, token),
+
+  collabEdit: (token: string, handle: string, id: string, body: { add?: Track[]; remove?: string[] }) =>
+    sendJson<CollabPlaylist>("POST", `/v1/collab/${encodeURIComponent(handle)}/${encodeURIComponent(id)}/edit`, body, token),
+
+  /** With `handle`: a direct invite (`{}`); without: the open link `{ code, url }`. */
+  collabInvite: (token: string, handle: string, id: string, body: { handle?: string; name?: string }) =>
+    sendJson<{ code?: string; url?: string }>("POST", `/v1/collab/${encodeURIComponent(handle)}/${encodeURIComponent(id)}/invite`, body, token),
+
+  collabRevokeLink: (token: string, handle: string, id: string) =>
+    sendJson<void>("DELETE", `/v1/collab/${encodeURIComponent(handle)}/${encodeURIComponent(id)}/invite`, undefined, token),
+
+  collabRemoveMember: (token: string, handle: string, id: string, member: string) =>
+    sendJson<void>("DELETE", `/v1/collab/${encodeURIComponent(handle)}/${encodeURIComponent(id)}/members/${encodeURIComponent(member.replace(/^@/, ""))}`, undefined, token),
+
+  collabInviteInfo: (token: string, code: string) =>
+    getJson<InviteInfo>(`/v1/collab/invites/${encodeURIComponent(code)}`, {}, undefined, token),
+
+  collabAccept: (token: string, code: string) =>
+    sendJson<CollabSummary>("POST", `/v1/collab/invites/${encodeURIComponent(code)}`, {}, token),
+
+  collabDecline: (token: string, code: string) =>
+    sendJson<void>("DELETE", `/v1/collab/invites/${encodeURIComponent(code)}`, undefined, token),
+
+  playlistSearch: (token: string, q: string) =>
+    getJson<{ playlists: PlaylistHit[] }>("/v1/playlists/search", { q }, undefined, token).then((r) => r.playlists ?? []),
 
   profileDeleteImage: (token: string, kind: "avatar" | "banner") =>
     sendJson<void>("DELETE", `/v1/profile/${kind}`, undefined, token),

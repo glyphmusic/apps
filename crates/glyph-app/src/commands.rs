@@ -267,7 +267,15 @@ pub fn playlist_create(core: C, name: String, tracks: Vec<Track>) -> String {
     id
 }
 
+/// Playlist of someone else I joined (songs only: no rename, order, picture).
+pub(crate) fn is_member_playlist(core: &Core, id: &str) -> bool {
+    core.st().library.playlist(id).is_some_and(|p| p.is_collab_member())
+}
+
 pub fn playlist_rename(core: C, id: String, name: String) {
+    if is_member_playlist(core, &id) {
+        return;
+    }
     lib(&core, |l| {
         l.record_list_use(&ListKey::Playlist { id: id.clone() }, 0.3, glyph_core::paths::now_unix());
         l.rename_playlist(&id, &name)
@@ -275,6 +283,11 @@ pub fn playlist_rename(core: C, id: String, name: String) {
 }
 
 pub fn playlist_delete(core: C, id: String) {
+    if is_member_playlist(core, &id) {
+        // Deleting a joined playlist leaves it.
+        crate::account::collab_leave(core, &id);
+        return;
+    }
     lib(&core, |l| l.delete_playlist(&id));
 }
 
@@ -306,12 +319,21 @@ pub fn playlist_add(core: C, id: String, tracks: Vec<Track>) -> usize {
         return 0;
     }
     let taste_on = core.st().config.taste.enabled;
-    lib(&core, |l| {
+    let member = is_member_playlist(core, &id);
+    let me = if member { core.backend().and_then(|b| b.account()).map(|a| a.account.id) } else { None };
+    let mut sent = Vec::new();
+    let added = lib(&core, |l| {
         let now_s = glyph_core::paths::now_unix();
         l.record_list_use(&ListKey::Playlist { id: id.clone() }, 0.5, now_s);
         let mut added = 0usize;
         for t in tracks {
             if l.add_to_playlist(&id, t.clone()) {
+                if member {
+                    if let (Some(me), Some(p)) = (&me, l.playlist_mut(&id)) {
+                        p.track_added_by.insert(glyph_core::sync::track_id(&t), me.clone());
+                    }
+                    sent.push(t.clone());
+                }
                 if taste_on && added < 5 {
                     l.taste.record_intent_action(
                         &t,
@@ -324,11 +346,26 @@ pub fn playlist_add(core: C, id: String, tracks: Vec<Track>) -> usize {
             }
         }
         added
-    })
+    });
+    if member {
+        crate::account::collab_push_edit(core, &id, sent, Vec::new());
+    }
+    added
+}
+
+/// Track ids at `indices` of a joined playlist (empty for other playlists).
+fn member_track_ids(core: &Core, id: &str, indices: &[usize]) -> Vec<String> {
+    let st = core.st();
+    match st.library.playlist(id).filter(|p| p.is_collab_member()) {
+        Some(p) => indices.iter().filter_map(|&i| p.tracks.get(i)).map(glyph_core::sync::track_id).collect(),
+        None => Vec::new(),
+    }
 }
 
 pub fn playlist_remove(core: C, id: String, index: usize) {
+    let removed = member_track_ids(core, &id, &[index]);
     lib(&core, |l| l.remove_from_playlist(&id, index));
+    crate::account::collab_push_edit(core, &id, Vec::new(), removed);
 }
 
 /// Removes several songs of a playlist (a selection) with one save and one
@@ -340,15 +377,17 @@ pub fn playlist_remove_many(core: C, id: String, mut indices: Vec<usize>) {
     // From the back, so the positions still to remove stay where they are.
     indices.sort_unstable_by(|a, b| b.cmp(a));
     indices.dedup();
+    let removed = member_track_ids(core, &id, &indices);
     lib(&core, |l| {
         for i in indices {
             l.remove_from_playlist(&id, i);
         }
     });
+    crate::account::collab_push_edit(core, &id, Vec::new(), removed);
 }
 
 pub fn playlist_move(core: C, id: String, from: usize, to: usize) {
-    if from == to {
+    if from == to || is_member_playlist(core, &id) {
         return;
     }
     lib(&core, |l| {
@@ -801,7 +840,7 @@ const THEME_MIX_CACHE: usize = 32;
 const THEME_MIX_ENOUGH: usize = 15;
 
 fn theme_mixes_path(scope: &std::path::Path) -> std::path::PathBuf {
-    scope.with_extension("theme-mixes.json")
+    scope.with_extension("theme-mixes-v2.json")
 }
 
 fn theme_entry_fresh(e: &crate::controller::ThemeMixEntry, today: &str, _now: u64) -> bool {
@@ -834,6 +873,29 @@ fn ensure_theme_mixes(core: &Core) {
     st.feeds.theme_mixes_scope = Some(scope);
 }
 
+/// Songs of the mix `id`: today's version (Daily Mixes, theme mixes, the
+/// search's mixes), else the songs played from it lately.
+pub(crate) fn mix_tracks(st: &crate::controller::State, id: &str) -> Vec<Track> {
+    let today = st
+        .feeds
+        .mixes
+        .iter()
+        .chain(st.search.mixes.iter())
+        .chain(st.feeds.theme_mixes.values().filter_map(|e| e.mix.as_ref()))
+        .find(|m| m.id == id);
+    if let Some(m) = today {
+        return m.tracks.clone();
+    }
+    st.library
+        .recent
+        .iter()
+        .filter_map(|r| match r {
+            glyph_core::library::RecentItem::Song { track, from: Some(ListKey::Mix { id: f, .. }) } if f == id => Some(track.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
 /// Mixes made for the user that fit `query`: the Daily Mixes it names
 /// ("Today's Mix", "made for you", "morning", a tag) and, for a theme
 /// ("hip hop", "chill"), a theme mix. The theme mix comes from the cache
@@ -842,7 +904,7 @@ fn ensure_theme_mixes(core: &Core) {
 /// cached there for this user), else it is built here from the library, the
 /// feeds, the server's songs and the search hits. Cached once everything is in.
 fn search_mixes(core: &Core, seq: u64, query: &str) {
-    use glyph_core::taste::{build_theme_mix, local_hour, mixes_for_query, MixTheme, Taste};
+    use glyph_core::taste::{build_theme_mix, keep_theme_fits, local_hour, mixes_for_query, MixTheme, Taste};
     ensure_theme_mixes(core);
     let scope = scope_of(core);
     let mut save = None;
@@ -877,15 +939,17 @@ fn search_mixes(core: &Core, seq: u64, query: &str) {
                     m
                 }),
                 None => {
+                    let taste = Taste::from_library(&st.library);
+                    // Songs known here to be of another genre stay out of the server's mix too.
                     let server_mix = st.search.theme_server.as_ref().and_then(|r| r.mix.clone()).map(|mut m| {
                         m.tracks.retain(|t| !hidden_artist(&st.library, &t.artist) && !(hide && t.maybe_explicit()));
+                        keep_theme_fits(&taste, &mut m, th);
                         m
                     });
                     let from_server = server_mix.as_ref().is_some_and(|m| m.tracks.len() >= 5);
                     let m = match server_mix {
                         Some(m) if m.tracks.len() >= 5 => Some(m),
                         _ => {
-                            let taste = Taste::from_library(&st.library);
                             let pool: Vec<Track> = st
                                 .feeds
                                 .recs

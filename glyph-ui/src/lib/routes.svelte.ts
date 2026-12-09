@@ -29,7 +29,7 @@ const enc = encodeURIComponent;
 
 const LOCAL_TABS = ["folders", "artists", "albums", "songs"] as const;
 const LIB_FILTERS = ["all", "playlists", "albums", "artists"] as const;
-const SEARCH_FILTERS: SearchFilter[] = ["all", "tracks", "albums", "artists", "plugins"];
+const SEARCH_FILTERS: SearchFilter[] = ["all", "tracks", "albums", "artists", "playlists", "plugins"];
 const STATS_RANGES: StatsRange[] = ["month", "last_month", "year", "all"];
 const ADD_TABS = ["suggested", "liked", "recent", "import"] as const;
 
@@ -105,6 +105,8 @@ function listPath(l: ListKey): string | null {
     case "artist_liked": return `/liked/${enc(l.artist)}`;
     // Profile playlists open as albums by "@handle"; they have no address of their own.
     case "album": return l.artist.startsWith("@") ? null : `/album/${enc(l.artist)}/${enc(l.title)}`;
+    // Mixes open as their own page (a section), not as a list.
+    case "mix": return null;
   }
 }
 

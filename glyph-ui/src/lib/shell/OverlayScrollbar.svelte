@@ -28,11 +28,19 @@
   let scrolling = $state(false);
   let hover = $state(false);
 
+  // Desktop: the thumb follows the scroll on the graphics card (a CSS scroll
+  // timeline), so scrolling runs no code and changes nothing on the page each
+  // frame. Before, moving the thumb from script made the browser rebuild the
+  // page's layers on every frame. Falls back to script where unsupported.
+  const uid = Math.random().toString(36).slice(2, 8);
+  const tlName = `--osb-${uid}`;
+  let cssDrive = $state(false);
+
   let raf = 0;
   let scrollIdleTimer = 0;
   let releaseHoldTimer = 0;
   let maxScroll = 0;
-  let maxThumbTop = 0;
+  let maxThumbTop = $state(0);
 
   const topCss = $derived(typeof top === "number" ? `${top}px` : top);
   const bottomCss = $derived(typeof bottom === "number" ? `${bottom}px` : bottom);
@@ -73,12 +81,13 @@
     canScroll = true;
   }
 
+
   function schedule() {
     if (!raf) raf = requestAnimationFrame(sync);
   }
 
   function onScroll() {
-    sync();
+    if (!cssDrive) sync();
     scrolling = true;
     clearTimeout(scrollIdleTimer);
     scrollIdleTimer = window.setTimeout(() => {
@@ -114,6 +123,15 @@
     });
     mo.observe(target, { childList: true });
 
+    const parent = target.parentElement;
+    const css = !compact && minScroll <= 0 && !!parent && parent === track.parentElement
+      && typeof CSS !== "undefined" && CSS.supports("animation-timeline: scroll()");
+    if (css && parent) {
+      target.style.setProperty("scroll-timeline", `${tlName} block`);
+      parent.style.setProperty("timeline-scope", tlName);
+    }
+    cssDrive = css;
+
     target.addEventListener("scroll", onScroll, { passive: true });
     sync();
     schedule();
@@ -125,6 +143,11 @@
       scrolling = false;
       clearReleaseHold();
       target.removeEventListener("scroll", onScroll);
+      if (css) {
+        target.style.removeProperty("scroll-timeline");
+        parent?.style.removeProperty("timeline-scope");
+      }
+      cssDrive = false;
       ro.disconnect();
       mo.disconnect();
     };
@@ -207,8 +230,11 @@
 >
   <div
     class="thumb-hit"
+    class:tl={cssDrive}
     style:height="{thumbH}px"
-    style:transform="translateY({thumbTop}px)"
+    style:transform={cssDrive ? undefined : `translateY(${thumbTop}px)`}
+    style:--osb-max="{maxThumbTop}px"
+    style:animation-timeline={cssDrive ? tlName : undefined}
     onpointerdown={onThumbDown}
   >
     <div class="thumb"></div>
@@ -251,6 +277,8 @@
     width: 100%;
     will-change: transform;
   }
+  .thumb-hit.tl { animation: osb-move linear both; }
+  @keyframes osb-move { from { transform: translateY(0); } to { transform: translateY(var(--osb-max)); } }
   .osb.compact.show .thumb-hit {
     pointer-events: auto;
     touch-action: none;

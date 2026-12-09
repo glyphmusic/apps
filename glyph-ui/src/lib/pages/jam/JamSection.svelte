@@ -17,6 +17,7 @@
   import { ERROR_CODES, extractErrorCode, stripErrorCode } from "../../errors";
   import Chip from "../../components/Chip.svelte";
   import SongTitle from "../../components/SongTitle.svelte";
+  import SongBadges from "../../components/SongBadges.svelte";
   import Avatar from "../profile/Avatar.svelte";
   import Tog from "../../settings/Tog.svelte";
   import { app } from "../../state.svelte";
@@ -191,8 +192,8 @@
         <div class="nr">
           <Cover track={j.now.track} size={48} radius={6} />
           <span class="tx">
-            <SongTitle rating={rating(j.now.track)} class="sm">{j.now.track.title}</SongTitle>
-            <span class="b trunc">{j.now.track.artist}</span>
+            <SongTitle badges={false} rating={rating(j.now.track)} track={j.now.track} class="sm">{j.now.track.title}</SongTitle>
+            <span class="b" style="display: flex; align-items: center; gap: 5px; min-width: 0"><span class="trunc">{j.now.track.artist}</span><SongBadges track={j.now.track} rating={rating(j.now.track)} /></span>
           </span>
           <Icon name={j.now.playing ? "audio-lines" : "pause"} size={14} color={j.now.playing ? "var(--accent)" : "var(--dim)"} />
         </div>
@@ -270,8 +271,8 @@
           <div class="q" class:sep={i > 0} style:animation-delay="{Math.min(i, 8) * 25}ms">
             <Cover track={item.track} size={40} radius={6} />
             <span class="tx">
-              <SongTitle rating={rating(item.track)} class="sm">{item.track.title}</SongTitle>
-              <span class="b trunc">{item.track.artist}</span>
+              <SongTitle badges={false} rating={rating(item.track)} track={item.track} class="sm">{item.track.title}</SongTitle>
+              <span class="b" style="display: flex; align-items: center; gap: 5px; min-width: 0"><span class="trunc">{item.track.artist}</span><SongBadges track={item.track} rating={rating(item.track)} /></span>
             </span>
             <span use:tip={tf("jam.added_by", { who: `@${item.by}` })} class="by"><Avatar src={avatarOf(item.by)} size={20} flat /></span>
             <span class="vt">

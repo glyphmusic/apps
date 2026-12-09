@@ -3,12 +3,13 @@
 // backend events; everything else (which page, open menus, dialogs) is UI
 // state kept here.
 import { setServiceDomain } from "./service";
+import { mixLabel } from "./brand/mix-cover";
 import { admin } from "./admin/admin.svelte";
 import { statsState } from "./pages/stats/stats.svelte";
 import { loadAlternatives, syncKey } from "./pages/nowplaying/lyrics-state.svelte";
 import { backend, connect, type Backend } from "./api/backend";
 import type {
-  Account, ArtistMetaItem, ArtistPage, BackendState, Config, Device, HomeFeeds, Library, ListKey, Lyrics, PlayerState, Playlist,
+  Account, ArtistMetaItem, ArtistPage, BackendState, Config, DailyMix, Device, HomeFeeds, Library, ListKey, Lyrics, PlayerState, Playlist,
   QueueState, RecentItem, ReleaseKind, RepeatMode, SearchResults, Snapshot, Track, UpdateInfo,
 } from "./api/types";
 import { listId, primaryArtist, rating, sameList, sameTrack, trackKey } from "./api/types";
@@ -41,6 +42,10 @@ const STATUS_CHECK_CODES = new Set([
 const STATUS_CHECK_TOAST_KEY = /offline|server_out|unreachable|web_server_failed|stream_error|player_error|search_error|radio_error/;
 
 /** Which songs in which order, and which one plays (to match the core's queue to one on screen). */
+function readFlag(key: string): boolean {
+  try { return localStorage.getItem(key) === "1"; } catch { return false; }
+}
+
 function queueSig(q: QueueState): string {
   return `${q.index}|${q.items.map(trackKey).join("\n")}`;
 }
@@ -65,7 +70,7 @@ export type View =
 export type SettingsPage =
   | "overview" | "playback" | "audio" | "appearance" | "server" | "account" | "storage" | "transfer" | "migrate" | "integrations" | "plugins" | "status" | "about" | "system" | "notifications";
 
-export type SearchFilter = "all" | "tracks" | "albums" | "artists" | "plugins";
+export type SearchFilter = "all" | "tracks" | "albums" | "artists" | "playlists" | "plugins";
 
 export type ControlMenu = "sleep" | "sort" | "mini" | "repeat" | "shuffle" | "back" | "forward" | "volume" | "account" | "create" | "download" | "pick";
 
@@ -246,6 +251,9 @@ class App {
   /** Soft, dismissible update prompt (overlays/UpdatePrompt.svelte). Shown
    *  automatically once per new version, or when the user taps the update badge. */
   updatePromptOpen = $state(false);
+  /** "Don't show this again": no automatic update prompt for any version.
+   *  The update badge still opens it; Settings > About turns it back on. */
+  updatePromptOff = $state(readFlag("glyph.update_prompt_off"));
   /** The server takes this version no more: "Update Glyph" covers the app
    *  (overlays/Outdated.svelte). `min`: the oldest version it takes, if known. */
   outdated = $state<{ min: string | null; current: string } | null>(null);
@@ -522,6 +530,8 @@ class App {
       // An AI assistant (MCP open_page): a list, a profile or a main page.
       else if (p?.list) { this.settingsOpen = false; this.openListView(p.list); }
       else if (p?.profile) { this.settingsOpen = false; this.openProfilePage(p.profile); }
+      // A playlist invite link (glyph://invite/<code>, glyph.my/i/<code>).
+      else if (p?.invite) { this.settingsOpen = false; void import("./collab.svelte").then((c) => c.openAccept(String(p.invite))); }
       else if (p?.view) this.navigate(p.view as View);
     });
     // It may have been noticed before this page listened.
@@ -592,7 +602,15 @@ class App {
     const ver = u.version.replace(/^v/, "");
     let dismissed: string | null = null;
     try { dismissed = localStorage.getItem("glyph.update_dismissed_version"); } catch {}
-    if (dismissed !== ver) this.updatePromptOpen = true;
+    if (dismissed !== ver && !this.updatePromptOff) this.updatePromptOpen = true;
+  }
+
+  setUpdatePromptOff(off: boolean) {
+    this.updatePromptOff = off;
+    try {
+      if (off) localStorage.setItem("glyph.update_prompt_off", "1");
+      else localStorage.removeItem("glyph.update_prompt_off");
+    } catch {}
   }
 
   openUpdatePrompt() {
@@ -910,8 +928,12 @@ class App {
     }
     this.pendingPlay = { key: trackKey(t0), at: performance.now() };
     this.optimistic({ current: t0, status: "loading", position: 0, duration: t0.duration_ms ? t0.duration_ms / 1000 : null });
-    // Started from an open list or artist page: counts for Home Recently played & sidebar.
-    const l = fromListOverride !== undefined ? fromListOverride : (this.view === "list" ? this.openList : null);
+    // Started from an open list, mix or artist page: counts for Home Recently played & sidebar.
+    const l = fromListOverride !== undefined
+      ? fromListOverride
+      : this.view === "list" ? this.openList
+      : this.view === "section" && this.section?.mix ? this.sectionMixKey(this.section)
+      : null;
     const fromList = l && l.kind === "album" ? { ...l, tracks: [] } : l;
     backend().call("set_playing_from", { list: fromList });
     const from = {
@@ -943,6 +965,11 @@ class App {
     if (same(t("library.liked"))) return { list: { kind: "liked" } };
     const pl = this.library.playlists.find((p) => same(p.name));
     if (pl) return { list: { kind: "playlist", id: pl.id } };
+    // A mix of that name: today's, else the one the songs were played from.
+    const mix = [...(this.home.mixes ?? []), ...(this.search.mixes ?? [])].find((m) => same(m.title));
+    if (mix) return { list: this.mixKey(mix) };
+    const played = this.library.recent.find((r) => r.kind === "song" && r.from?.kind === "mix" && same(r.from.title));
+    if (played?.kind === "song" && played.from) return { list: played.from };
     const cur = this.player.current;
     if (cur && (same(cur.artist) || same(primaryArtist(cur.artist)))) return { artist: primaryArtist(cur.artist) };
     if (cur?.album && same(cur.album)) return { list: { kind: "album", title: cur.album, artist: primaryArtist(cur.artist), tracks: [] } };
@@ -951,6 +978,47 @@ class App {
       if (o.artist) return { artist: o.artist };
     }
     return null;
+  }
+
+  /** The list key of an open mix page (so playing from it counts as the mix). */
+  sectionMixKey(s: Section): ListKey | null {
+    return s.mix ? { kind: "mix", id: s.mix.id, title: s.title, hue: s.accentHue, label: s.mix.label } : null;
+  }
+  /** The list key of a mix. */
+  mixKey(m: DailyMix): Extract<ListKey, { kind: "mix" }> {
+    return { kind: "mix", id: m.id, title: m.title, hue: m.accent_hue, label: mixLabel(m) };
+  }
+  /** Today's version of the mix `id` (Home, Search), if there is one. */
+  findMix(id: string): DailyMix | null {
+    return (this.home.mixes ?? []).find((m) => m.id === id) ?? (this.search.mixes ?? []).find((m) => m.id === id) ?? null;
+  }
+  /** Opens a mix page: today's mix, else the songs played from it lately. */
+  openMix(m: DailyMix | Extract<ListKey, { kind: "mix" }>) {
+    const mix = "tracks" in m ? m : this.findMix(m.id);
+    if (mix) {
+      this.openSection({
+        title: mix.title,
+        icon: mix.kind === "time" ? "clock" : mix.kind === "weekly" ? "calendar" : mix.kind === "discovery" || mix.kind === "intent" ? "sparkles" : "disc-3",
+        tracks: mix.tracks,
+        subtitle: mix.subtitle,
+        tags: mix.tags,
+        by: t("search.mix.by"),
+        accentHue: mix.accent_hue,
+        mix: { id: mix.id, label: mixLabel(mix) },
+        canSavePlaylist: true,
+      });
+      return;
+    }
+    const k = m as Extract<ListKey, { kind: "mix" }>;
+    this.openSection({
+      title: k.title,
+      icon: "disc-3",
+      tracks: this.listTracks(k),
+      by: t("search.mix.by"),
+      accentHue: k.hue,
+      mix: { id: k.id, label: k.label ?? "" },
+      canSavePlaylist: true,
+    });
   }
 
   /** Opens what "Playing from" names; false when there is nothing to open. */
@@ -1412,6 +1480,11 @@ class App {
       case "album": return l.tracks;
       case "artist_liked": return this.library.liked.filter((x) => x.artist.toLowerCase().includes(l.artist.toLowerCase()));
       case "downloads": return this.library.downloads;
+      case "mix": {
+        const today = this.findMix(l.id);
+        if (today) return today.tracks;
+        return this.library.recent.flatMap((r) => (r.kind === "song" && r.from?.kind === "mix" && r.from.id === l.id ? [r.track] : []));
+      }
     }
   }
   listTitle(l: ListKey): string {
@@ -1422,6 +1495,7 @@ class App {
       case "album": return l.title;
       case "artist_liked": return `${l.artist} · ${t("library.liked")}`;
       case "downloads": return t("library.downloads");
+      case "mix": return l.title;
     }
   }
 
@@ -1680,6 +1754,7 @@ class App {
     this.applyRoute(r);
   }
   openListView(l: ListKey, fetchAlbum = true) {
+    if (l.kind === "mix") { this.openMix(l); return; }
     const albumEmpty = l.kind === "album" && !l.tracks.length && !l.artist.startsWith("@");
     const cached = albumEmpty ? albumCacheGet(l.title, l.artist) : null;
     const meta = l.kind === "album" && !l.artist.startsWith("@") && (!l.releaseKind || l.expectedTracks == null)
@@ -1943,6 +2018,9 @@ class App {
   /** Links or codes pasted / shared to Glyph. Several service links open
    *  the "move from another app" screen (Rust answers `{ kind: "migrate" }`). */
   async importText(text: string, ask = false) {
+    // A playlist invite link: ask whether to join.
+    const invite = text.trim().match(/^(?:glyph:\/\/invite\/|https?:\/\/[^/\s]+\/i\/)([A-Za-z0-9_-]{6,64})\/?(?:[?#].*)?$/);
+    if (invite) { void import("./collab.svelte").then((c) => c.openAccept(invite[1])); return; }
     const r = await backend().call<{ kind?: string; text?: string; id?: string; name?: string; code?: string; link?: string; author?: string | null; tracks?: Track[] } | undefined | void>("import_text", { text, ask });
     if (!r || typeof r !== "object") return;
     if (r.kind === "pick" && r.tracks?.length) { this.ctx = null; this.pickSongs = { tracks: r.tracks }; return; }
@@ -1959,13 +2037,13 @@ class App {
   }
 
   // ---- home, lyrics ----
-  loadHome() {
+  loadHome(): Promise<void> {
     // Last Home first (no empty skeleton page on every start), fresh feeds replace it.
     if (!this.home.recs.length && !this.home.trending.length) {
       const c = homeCacheLoad();
       if (c) this.home = { ...c, loading: true };
     }
-    backend().call<HomeFeeds>("home").then((h) => {
+    return backend().call<HomeFeeds>("home").then((h) => {
       if (!h) return;
       const empty = !h.recs.length && !h.trending.length && !h.new_releases.length && !(h.community_liked?.length) && !(h.community_played?.length);
       // A failed refresh (offline, server busy) keeps the cached feeds.

@@ -6,7 +6,6 @@
   import Chip from "../../components/Chip.svelte";
   import Icon from "../../components/Icon.svelte";
   import MixCover from "../../brand/MixCover.svelte";
-  import { mixLabel } from "../../brand/mix-cover";
   import Decode from "../../components/Decode.svelte";
   import { app } from "../../state.svelte";
   import { t } from "../../i18n.svelte";
@@ -16,23 +15,11 @@
 
   const by = $derived(t("search.mix.by"));
 
-  function open() {
-    app.openSection({
-      title: mix.title,
-      icon: mix.kind === "time" ? "clock" : mix.kind === "weekly" ? "calendar" : mix.kind === "genre" ? "disc-3" : "sparkles",
-      tracks: mix.tracks,
-      subtitle: mix.subtitle,
-      tags: mix.tags,
-      by,
-      accentHue: mix.accent_hue,
-      mix: { id: mix.id, label: mixLabel(mix) },
-      canSavePlaylist: true,
-    });
-  }
+  const open = () => app.openMix(mix);
 
   function play(e: MouseEvent) {
     e.stopPropagation();
-    if (mix.tracks.length) app.play(mix.tracks, 0, mix.title);
+    if (mix.tracks.length) app.play(mix.tracks, 0, mix.title, app.mixKey(mix));
   }
 </script>
 

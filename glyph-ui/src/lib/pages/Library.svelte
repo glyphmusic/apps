@@ -16,6 +16,7 @@
   import Select from "../settings/Select.svelte";
   import Spin from "../settings/Spin.svelte";
   import ArtistCard from "./lists/ArtistCard.svelte";
+  import InviteCards from "./lists/InviteCards.svelte";
   import { app } from "../state.svelte";
   import { phone } from "../compact/cstate.svelte";
   import { onWeb } from "../web";
@@ -288,6 +289,8 @@
       <div class="trbar"><div class="trfill" class:ind={running.total === 0} style:width={running.total > 0 ? `${runPct}%` : undefined}></div></div>
     </button>
   {/if}
+
+  {#if !folder}<InviteCards />{/if}
 
   <PluginSlot place="library" />
 

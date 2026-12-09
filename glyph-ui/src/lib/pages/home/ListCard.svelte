@@ -1,6 +1,7 @@
 <script lang="ts">
   import ListCover from "../../components/ListCover.svelte";
   import CardPlay from "./CardPlay.svelte";
+  import CardSave from "./CardSave.svelte";
   import { app } from "../../state.svelte";
   import { t, tf } from "../../i18n.svelte";
   import type { ListKey } from "../../api/types";
@@ -19,11 +20,15 @@
         return list.artist ? `${t("list.kind.album")} · ${list.artist}` : t("list.kind.album");
       case "artist_liked":
         return `${t("library.liked")} · ${tracks.length === 1 ? `1 ${t("search.kind.song")}` : tf("common.n_songs", { n: tracks.length })}`;
+      case "mix":
+        return t("search.mix.by");
       default:
         return "";
     }
   });
 
+  // Only albums can be saved here; your playlists, Liked Songs and downloads are already yours.
+  const savable = $derived(list.kind === "album" && !list.artist.startsWith("@"));
   const here = $derived(!!app.player.current && app.queue.context === app.listTitle(list));
 
   function open() {
@@ -47,6 +52,7 @@
 <div class="card" onclick={open} oncontextmenu={menu} onkeydown={(e) => e.key === "Enter" && open()} role="button" tabindex="-1">
   <div class="art">
     <ListCover {list} size={176} />
+    {#if savable}<CardSave on={app.isSavedAlbum(list)} onclick={() => app.toggleSaveAlbum(list)} label={t(app.isSavedAlbum(list) ? "ctx.unsave" : "ctx.save")} />{/if}
     <CardPlay {here} onplay={play} />
   </div>
   <div class="t trunc">{title}</div>

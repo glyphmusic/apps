@@ -27,7 +27,11 @@
   } from "../state/list-nav.svelte";
   import { fx } from "../ui.svelte";
   import { onWeb } from "../web";
-  import { t, tf } from "../i18n.svelte";
+  import { getLang, t, tf } from "../i18n.svelte";
+  import { fmtDay } from "../fmt";
+  import PlaylistGuide from "../pages/lists/PlaylistGuide.svelte";
+  import Avatar from "../pages/profile/Avatar.svelte";
+  import { addedBy, avatarOf, collab, loadInfo, openInvite, peopleOf } from "../collab.svelte";
   import { listId, trackKey, type Track } from "../api/types";
   import { albumSkeletonCount, downloadsView, listSort, openNameDialog, playListTracks, removeDownloads, shownTracks, sortId, toggleListShuffle } from "../pages/lists/actions";
   import { cachedAlbumKind } from "../pages/lists/albumMeta.svelte";
@@ -91,6 +95,16 @@
 
   // Top header tint derived from the artist photo, playlist/album cover (custom image, single cover, or 2x2 mosaic).
   const ownPlaylist = $derived(l.kind === "playlist" ? app.playlist(l.id) : undefined);
+  // Made together: owner, the people who edit it, who added each song.
+  const member = $derived(ownPlaylist?.collab?.role === "member");
+  const mine = $derived(!!ownPlaylist && !member);
+  $effect(() => { if (ownPlaylist && app.account && !ownPlaylist.local_only) void loadInfo(ownPlaylist.id); });
+  const cinfo = $derived(ownPlaylist ? collab.info[ownPlaylist.id] : null);
+  const people = $derived(ownPlaylist && app.account && !ownPlaylist.local_only ? peopleOf(ownPlaylist, cinfo) : []);
+  const shared = $derived(!!cinfo?.members.length);
+  const peopleLabel = $derived(
+    people.length > 1 ? tf("collab.people", { name: people[0].handle, n: people.length - 1 }) : (people[0]?.handle ?? ""),
+  );
   const customCover = $derived(ownPlaylist?.cover ?? null);
   const artistPhotoUrl = $derived(l.kind === "artist_liked" ? app.artistPhoto(l.artist) : null);
   const mosaicList = $derived(l.kind === "playlist" || (l.kind === "album" && l.artist.startsWith("@")));
@@ -442,6 +456,7 @@
   const tailOffset = $derived(app.player.current ? 150 : 78);
 </script>
 
+{#if ownPlaylist && !ownPlaylist.owner && !app.sharedPreview && !pickMode}<PlaylistGuide phone />{/if}
 <div
   class="lv"
   bind:this={lvEl}
@@ -517,13 +532,14 @@
         </button>
       {:else}
         {#snippet cover()}<span class="cv" class:sd={scrollFx} style:--art={art} style:--rev={revealH} style:transform={scrollFx ? undefined : coverFx.transform} style:opacity={scrollFx ? undefined : coverFx.opacity}><ListCover list={l} size={art} /></span>{/snippet}
-        {#if l.kind === "playlist"}
+        {#if l.kind === "playlist" && !member}
           <button class="art edit" onclick={() => openNameDialog([], l.id)} aria-label={t("list.edit")}>{@render cover()}</button>
         {:else}
           <div class="art">{@render cover()}</div>
         {/if}
       {/if}
     {/if}
+    {#snippet created()}{#if ownPlaylist?.created_at}<span class="dt">{" · "}<span data-guide="pl-date">{tf("list.created", { date: fmtDay(ownPlaylist.created_at, getLang()) })}</span></span>{/if}{/snippet}
     {#snippet smallActs()}
       {#if app.sharedPreview}
         <IconAction name="circle-plus" label={t("list.add_shared")} onclick={addShared} />
@@ -546,7 +562,7 @@
           {/if}
         {/if}
       {/if}
-      {#if l.kind === "playlist"}<IconAction name="pencil" label={t("list.edit")} onclick={() => openNameDialog([], l.id)} />{/if}
+      {#if l.kind === "playlist" && !member}<IconAction name="pencil" label={t("list.edit")} onclick={() => openNameDialog([], l.id)} />{/if}
       {#if pickable && tracks.length}<IconAction name="list-checks" label={t("pick.select")} onclick={() => app.startPicking(l)} />{/if}
     {/snippet}
     {#snippet playActs()}
@@ -565,7 +581,7 @@
             {#if albumLoading && l.kind === "album"}
               {l.artist}
             {:else}
-              {tracks.length === 1 ? `1 ${t("search.kind.song")}` : tf("common.n_songs", { n: tracks.length })}
+              {tracks.length === 1 ? `1 ${t("search.kind.song")}` : tf("common.n_songs", { n: tracks.length })}{@render created()}
             {/if}
           </div>
           {#if !pickMode}<div class="acts mini">{@render smallActs()}</div>{/if}
@@ -580,11 +596,24 @@
     {:else}
       <h1>{app.listTitle(l)}</h1>
     {/if}
+    {#if people.length}
+      <div class="people">
+        {#if mine && ownPlaylist}
+          <button class="plus" aria-label={t("collab.invite")} onclick={() => openInvite(ownPlaylist.id)}><Icon name="plus" size={16} /></button>
+        {/if}
+        <button class="avs" class:after={mine} aria-label={t("collab.people_tip")} onclick={() => ownPlaylist && openInvite(ownPlaylist.id)}>
+          {#each people.slice(0, 3) as p, i (p.handle)}
+            <span class="av" style:z-index={3 - i}><Avatar src={avatarOf(p)} size={32} /></span>
+          {/each}
+        </button>
+        <button class="pname trunc" onclick={() => app.openProfilePage(people[0].handle)}>{peopleLabel}</button>
+      </div>
+    {/if}
     <div class="n">
       {#if albumLoading && l.kind === "album"}
         {l.artist}
       {:else}
-        {tracks.length === 1 ? `1 ${t("search.kind.song")}` : tf("common.n_songs", { n: tracks.length })}
+        {tracks.length === 1 ? `1 ${t("search.kind.song")}` : tf("common.n_songs", { n: tracks.length })}{@render created()}
       {/if}
     </div>
     {#if ownPlaylist?.description}<p class="desc">{ownPlaylist.description}</p>{/if}
@@ -639,7 +668,7 @@
       <div class="rows" bind:this={listEl}>
         <VirtualRows count={visibleTracks.length} pitch={60} overscan={12}>
           {#snippet row(i)}
-            <PhoneSongRow tracks={visibleTracks} index={i} from={l.kind === "album" ? null : l} context={app.listTitle(l)} />
+            <PhoneSongRow tracks={visibleTracks} index={i} from={l.kind === "album" ? null : l} context={app.listTitle(l)} by={shared ? addedBy(ownPlaylist, cinfo, visibleTracks[i]) : null} />
           {/snippet}
         </VirtualRows>
       </div>
@@ -700,6 +729,15 @@
   }
   h1 { margin: 0; font-size: calc(24px * var(--k)); font-weight: 700; color: var(--text); }
   .n { font-size: calc(13px * var(--k)); color: var(--dim); }
+  /* Owner, people who edit it and the invite button (round, overlapping). */
+  .people { display: flex; align-items: center; gap: 10px; min-width: 0; margin: 4px 0 2px; animation: fade-in .25s var(--ease) both; }
+  .plus { flex: none; width: 32px; height: 32px; box-sizing: border-box; border-radius: 50%; display: grid; place-items: center; background: rgba(255, 255, 255, .12); border: 2px solid rgba(0, 0, 0, .6); color: var(--text); position: relative; z-index: 4; transition: transform .12s var(--ease); }
+  .plus:active { transform: scale(.92); }
+  .avs { flex: none; display: inline-flex; align-items: center; }
+  .avs.after { margin-left: -14px; }
+  .av { display: inline-flex; position: relative; }
+  .av + .av { margin-left: -10px; }
+  .pname { min-width: 0; font-size: calc(14px * var(--k)); font-weight: 600; color: var(--text); text-align: left; }
   .desc { margin: 4px 0 0; font-size: calc(13px * var(--k)); line-height: 1.4; color: var(--dim); overflow: hidden; display: -webkit-box; -webkit-line-clamp: 3; line-clamp: 3; -webkit-box-orient: vertical; overflow-wrap: anywhere; }
   .acts { margin-top: 8px; display: flex; align-items: center; gap: 4px; }
   .dl-act { flex: none; width: 40px; height: 40px; display: grid; place-items: center; border-radius: 10px; transition: background-color .12s; }

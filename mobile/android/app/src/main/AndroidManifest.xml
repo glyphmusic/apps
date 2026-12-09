@@ -30,7 +30,7 @@
             <!-- Predictive back (default from targetSdk 36) skips onBackPressed and
                  just backgrounds the app; the WebView shell needs Back first so the
                  UI can close sheets/overlays or navigate back before backgrounding. -->
-            <!-- glyph://jam/<code> (jam invite page, QR code), glyph://p/<id> (playlist links) and glyph://plugin/<id> (glyph.my/plugins). -->
+            <!-- glyph://jam/<code> (jam invite page, QR code), glyph://p/<id> (playlist links) glyph://plugin/<id> (glyph.my/plugins) and glyph://invite/<code> (shared playlist invites). -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
@@ -38,6 +38,7 @@
                 <data android:scheme="glyph" android:host="jam" />
                 <data android:scheme="glyph" android:host="p" />
                 <data android:scheme="glyph" android:host="plugin" />
+                <data android:scheme="glyph" android:host="invite" />
             </intent-filter>
             <!-- Voice assistants (Google Assistant, Bixby): "play my favourite songs
                  by X on Glyph" (Voice.java, glyph_app::voice). -->

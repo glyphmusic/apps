@@ -259,6 +259,81 @@ pub fn prefetch_hover(core: C, track: Track) {
     }
 }
 
+/// The UI's key for a song in spatial answers: `"<source>:<id>"`.
+fn spatial_ui_key(t: &Track) -> String {
+    let source = serde_json::to_value(t.source).ok().and_then(|v| v.as_str().map(String::from)).unwrap_or_default();
+    format!("{source}:{}", t.id)
+}
+
+fn spatial_json(info: &glyph_core::spatial::SpatialInfo) -> Value {
+    json!({ "channels": info.channels, "alternative": info.alternative })
+}
+
+/// Songs waiting for a spatial check, and whether a worker runs.
+static SPATIAL_QUEUE: Mutex<(std::collections::VecDeque<Track>, bool)> = Mutex::new((std::collections::VecDeque::new(), false));
+/// Most songs waiting; the oldest requests give way to what is on screen now.
+const SPATIAL_QUEUE_MAX: usize = 300;
+
+/// Spatial audio facts for songs on screen: the kept answers at once
+/// (`{"<source>:<id>": {channels, alternative}}`). While spatial audio is on,
+/// songs not checked yet are queued and checked one by one in the
+/// background; each answer arrives as a `glyph://spatial` event
+/// (`{key, channels, alternative}`). Local files are always checked (no
+/// network).
+pub fn spatial_check(core: C, tracks: Vec<Track>) -> Value {
+    let Some(b) = core.backend() else { return json!({}) };
+    let spatial_on = core.st().config.audio.channels == glyph_core::config::ChannelMode::Spatial;
+    let mut known = serde_json::Map::new();
+    let mut todo = Vec::new();
+    for t in tracks.into_iter().take(200) {
+        match b.spatial_cached(&t) {
+            Some(info) => {
+                known.insert(spatial_ui_key(&t), spatial_json(&info));
+            }
+            None if spatial_on || b.local_file_path(&t).is_some() => todo.push(t),
+            None => {}
+        }
+    }
+    if !todo.is_empty() {
+        let start = {
+            let mut q = SPATIAL_QUEUE.lock().unwrap();
+            for t in todo {
+                let k = glyph_core::dedupe::track_key(&t);
+                if !q.0.iter().any(|x| glyph_core::dedupe::track_key(x) == k) {
+                    q.0.push_back(t);
+                }
+            }
+            while q.0.len() > SPATIAL_QUEUE_MAX {
+                q.0.pop_front();
+            }
+            !std::mem::replace(&mut q.1, true)
+        };
+        if start {
+            let core = core.clone();
+            crate::rt::spawn(async move {
+                loop {
+                    let next = {
+                        let mut q = SPATIAL_QUEUE.lock().unwrap();
+                        let t = q.0.pop_front();
+                        if t.is_none() {
+                            q.1 = false;
+                        }
+                        t
+                    };
+                    let Some(t) = next else { break };
+                    let Some(b) = core.backend() else { continue };
+                    if let Some(info) = b.spatial_check(&t).await {
+                        let mut payload = spatial_json(&info);
+                        payload["key"] = json!(spatial_ui_key(&t));
+                        core.emit("spatial", payload);
+                    }
+                }
+            });
+        }
+    }
+    Value::Object(known)
+}
+
 /// Resolves and prewarms one track ahead of playback (e.g. Taste Rate cards),
 /// returning `true` when a playable source is ready.
 pub async fn warm_track(core: C<'_>, track: Track) -> bool {

@@ -4046,6 +4046,12 @@ fn familiar_mix_pool(lib: &Library, taste: &Taste, hide_explicit: bool) -> Vec<T
     out
 }
 
+/// Drops the songs of `mix` (a theme mix from the server) that are known
+/// here to be of another genre or mood than `theme`.
+pub fn keep_theme_fits(taste: &Taste, mix: &mut DailyMix, theme: &MixTheme) {
+    mix.tracks.retain(|t| theme_fit(taste, t, theme).is_some());
+}
+
 /// How well `t` fits `theme` in `0.0..=1.0`; `None` when it does not fit,
 /// `Some(None)` when nothing is known about its genres.
 fn theme_fit(taste: &Taste, t: &Track, theme: &MixTheme) -> Option<Option<f32>> {
@@ -4146,7 +4152,8 @@ pub fn build_theme_mix(
         match theme_fit(taste, t, theme) {
             Some(Some(f)) => fresh_scored.extend(score(t, f, false)),
             // The server picked it for this theme: its genre is just not known here.
-            Some(None) | None if server_pick => fresh_scored.extend(score(t, 0.55, false)),
+            // A song known here to be of another genre stays out.
+            Some(None) if server_pick => fresh_scored.extend(score(t, 0.55, false)),
             // Unknown genres: only search hits, and only below the songs that surely fit.
             Some(None) if is_in(loose, t) => {
                 unknown_scored.extend(score(t, 0.0, false))
@@ -5229,6 +5236,17 @@ mod tests {
         assert!(a.tracks.len() >= 5);
         assert!(a.tracks.iter().all(|t| t.artist != "Metallica"));
         assert!(a.tracks.iter().any(|t| t.title == "DNA."));
+
+        // Server songs of a genre known here to be another one stay out too.
+        let rock = MixTheme::from_query("rock").unwrap();
+        let trusted = vec![tr("Money Trees", "Kendrick Lamar"), tr("Master of Puppets", "Metallica")];
+        let r = build_theme_mix(&lib, &taste, &[], &trusted, &[], &rock, "2026-11-29", 14, false);
+        assert!(r.map_or(true, |m| m.tracks.iter().all(|t| t.artist != "Kendrick Lamar")));
+
+        let mut server_mix = a.clone();
+        server_mix.tracks.push(tr("Fade to Black", "Metallica"));
+        keep_theme_fits(&taste, &mut server_mix, &theme);
+        assert!(server_mix.tracks.iter().all(|t| t.artist != "Metallica"));
     }
 
     #[test]

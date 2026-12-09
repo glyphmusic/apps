@@ -10,6 +10,11 @@
 //! no internet. A few well-known sites are asked then: none answering means
 //! no internet ([`Kind::NoInternet`]), which is announced but switches
 //! nothing (local search needs the internet just as much).
+//!
+//! An HTTP 403 from the official server on a YouTube call (Companion blocked
+//! or not allowed for now) moves YouTube to this device for
+//! [`COMPANION_RETRY`]; then the server is asked again, so YouTube goes back
+//! to the server by itself once it is allowed again.
 
 use crate::config;
 use crate::server_client::ServerError;
@@ -26,6 +31,9 @@ const NO_INTERNET_RETRY: Duration = Duration::from_secs(15);
 /// "No internet" again within this time is still the same outage (one
 /// announcement while the device stays offline).
 const NO_INTERNET_SAME: Duration = Duration::from_secs(300);
+/// After a 403 on a YouTube call: how long YouTube runs on this device
+/// before the server is asked again.
+pub const COMPANION_RETRY: Duration = Duration::from_secs(600);
 const PROBE_TIMEOUT: Duration = Duration::from_secs(4);
 /// Independent operators, so one of them being down is no false alarm.
 const PROBES: [&str; 3] = [
@@ -79,6 +87,47 @@ pub fn server_reported_down() -> bool {
 /// The status page reports the Companion (YouTube through the server) down.
 pub fn companion_reported_down() -> bool {
     REPORTED.lock().unwrap_or_else(|e| e.into_inner()).1
+}
+
+/// Until when YouTube runs on this device after a 403 from the official server.
+static COMPANION_BLOCKED: Mutex<Option<SystemTime>> = Mutex::new(None);
+
+/// Records `error` from a YouTube call to `base`: an HTTP 403 from the
+/// official server moves YouTube to this device for [`COMPANION_RETRY`].
+/// Returns `true` when it did.
+pub fn note_companion(base: &str, error: &anyhow::Error) -> bool {
+    if !is_official(base) || !is_forbidden(error) { return false; }
+    let until = SystemTime::now() + COMPANION_RETRY;
+    let mut b = COMPANION_BLOCKED.lock().unwrap_or_else(|e| e.into_inner());
+    if b.is_none_or(|t| SystemTime::now() >= t) {
+        tracing::warn!("official server refused YouTube (403), running YouTube here for now");
+    }
+    *b = Some(until);
+    true
+}
+
+/// A 403 from the official server moved YouTube here and the wait is not over.
+pub fn companion_blocked() -> bool {
+    let mut b = COMPANION_BLOCKED.lock().unwrap_or_else(|e| e.into_inner());
+    if b.is_some_and(|t| SystemTime::now() >= t) {
+        *b = None;
+        tracing::info!("asking the official server for YouTube again");
+    }
+    b.is_some()
+}
+
+/// YouTube should run on this device: the status page reports the Companion
+/// down, or the server refused YouTube with a 403 a short while ago.
+pub fn companion_out() -> bool {
+    companion_reported_down() || companion_blocked()
+}
+
+fn is_forbidden(error: &anyhow::Error) -> bool {
+    error.chain().any(|c| {
+        c.downcast_ref::<ServerError>().is_some_and(|e| e.status == 403)
+            || c.downcast_ref::<reqwest::Error>().and_then(|r| r.status()).is_some_and(|s| s.as_u16() == 403)
+            || matches!(c.downcast_ref::<crate::provider::ProviderError>(), Some(crate::provider::ProviderError::Http(403)))
+    })
 }
 
 pub fn is_official(base: &str) -> bool {
@@ -217,6 +266,17 @@ mod tests {
         assert!(switched() && companion_reported_down());
         set_reported(false, false);
         assert!(!server_reported_down() && !companion_reported_down());
+    }
+
+    #[test]
+    fn forbidden_moves_youtube_here_for_a_while() {
+        let official = config::DEFAULT_SERVER_URL;
+        assert!(!note_companion("https://mine.example", &server_error(403, "forbidden", "")));
+        assert!(!note_companion(official, &server_error(404, "not_found", "")));
+        assert!(note_companion(official, &server_error(403, "403", "")));
+        assert!(companion_blocked() && companion_out());
+        *COMPANION_BLOCKED.lock().unwrap() = Some(SystemTime::now() - Duration::from_secs(1));
+        assert!(!companion_blocked());
     }
 
     #[test]

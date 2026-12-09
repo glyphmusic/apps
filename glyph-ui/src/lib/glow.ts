@@ -542,6 +542,8 @@ export class Glow {
   private theme: Palette | null = null; private prevTheme: Palette | null = null; private themeSince = -1e9;
   private palFrom: Palette | null = null; private palTo: Palette | null = null; private palSince = -1e9;
   private timer = 0;
+  /** A frame waiting to be drawn at the start of the next screen refresh. */
+  private drawRaf = 0;
   private resizeTimer = 0;
   private paused = false;
   private resizing = false;
@@ -748,20 +750,11 @@ export class Glow {
   private loop() {
     clearTimeout(this.timer);
     this.timer = 0;
+    if (this.drawRaf) { cancelAnimationFrame(this.drawRaf); this.drawRaf = 0; }
     if (!this.gctx) return;
-    const tick = () => {
-      if (this.paused || this.resizing || this.uiPaused || this.opts.solid || document.hidden) {
-        if (document.hidden) {
-          this.releaseAsciiBuffer();
-        }
-        return;
-      }
-      // Phones: the glow holds still while a page scrolls, so the scroll gets
-      // all the time it needs (the glow moves too slowly for anyone to notice).
-      if (performance.now() - scrollAt < SCROLL_QUIET && document.documentElement.classList.contains("compact")) {
-        this.timer = window.setTimeout(tick, SCROLL_QUIET);
-        return;
-      }
+    const stopped = () => this.paused || this.resizing || this.uiPaused || !!this.opts.solid || document.hidden;
+    const draw = () => {
+      if (stopped()) return;
       const fps = glowFps({
         phone: document.documentElement.classList.contains("compact"),
         gpu: this.gpuOn,
@@ -770,12 +763,44 @@ export class Glow {
         unfocused: this.opts.throttleUnfocused && !document.hasFocus(),
       });
       this.draw();
-      if (!this.paused && !this.resizing && !this.uiPaused && !this.opts.solid && !document.hidden) {
-        this.timer = window.setTimeout(tick, 1000 / fps);
+      if (!stopped()) this.timer = window.setTimeout(tick, 1000 / fps);
+    };
+    const tick = () => {
+      this.timer = 0;
+      if (stopped()) {
+        if (document.hidden) {
+          this.releaseAsciiBuffer();
+        }
+        return;
       }
+      // While a page scrolls, the glow holds still where drawing it costs the
+      // scroll frames: on phones, and on the CPU (the glow moves too slowly
+      // for anyone to notice the short pause).
+      const compact = document.documentElement.classList.contains("compact");
+      if (this.scrolledLately() && (compact || !this.gpuOn)) {
+        this.timer = window.setTimeout(tick, SCROLL_QUIET);
+        return;
+      }
+      // Draw at the start of a screen refresh, not somewhere in the middle of
+      // one, so the frame never misses its slot (a scroll would stutter). A
+      // timer backs it up in case the refresh does not come.
+      let done = false;
+      const run = () => {
+        if (done) return;
+        done = true;
+        if (this.drawRaf) { cancelAnimationFrame(this.drawRaf); this.drawRaf = 0; }
+        clearTimeout(this.timer);
+        this.timer = 0;
+        draw();
+      };
+      this.drawRaf = requestAnimationFrame(run);
+      this.timer = window.setTimeout(run, 250);
     };
     tick();
   }
+
+  /** A page scrolled in the last moment (see SCROLL_QUIET). */
+  scrolledLately() { return performance.now() - scrollAt < SCROLL_QUIET; }
 
   /** Pause the loop while an opaque overlay (like the startup splash) covers the canvas. */
   setPaused(p: boolean) {
@@ -820,6 +845,7 @@ export class Glow {
   destroy() {
     clearTimeout(this.timer);
     this.timer = 0;
+    if (this.drawRaf) { cancelAnimationFrame(this.drawRaf); this.drawRaf = 0; }
     clearTimeout(this.resizeTimer);
     this.resizeTimer = 0;
     clearTimeout(this.lostTimer);

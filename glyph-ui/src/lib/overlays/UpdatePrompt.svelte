@@ -6,6 +6,7 @@
   import { fade, scale } from "svelte/transition";
   import { cubicOut } from "svelte/easing";
   import Button from "../components/Button.svelte";
+  import Switch from "../components/Switch.svelte";
   import ErrorCode from "../components/ErrorCode.svelte";
   import { app } from "../state.svelte";
   import { backend } from "../api/backend";
@@ -98,6 +99,7 @@
   <div class="panel" transition:scale|global={{ start: 0.97, duration: 180, easing: cubicOut }} role="dialog" aria-modal="true" aria-labelledby="update-prompt-title" tabindex="-1">
     <div class="tt" id="update-prompt-title">{tf("update_prompt.title", { v: version })}</div>
     <div class="body">{t("update_prompt.body")}</div>
+    <div class="never"><Switch on={app.updatePromptOff} onchange={(v) => app.setUpdatePromptOff(v)} label={t("update_prompt.never")} /></div>
     {#if line}<div class="line" class:err={!!error} class:ok={installed}>{line}{#if errCode} <ErrorCode code={errCode} compact />{/if}</div>{/if}
     <div class="foot">
       {#if page}
@@ -123,6 +125,7 @@
   .line { font-size: var(--sm); color: rgba(255, 255, 255, .7); }
   .line.err { color: var(--warn); }
   .line.ok { color: var(--ok); }
+  .never { color: var(--dim); }
   .foot { display: flex; align-items: center; gap: 8px; }
   .flex1 { flex: 1; }
 </style>

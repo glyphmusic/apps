@@ -22,8 +22,12 @@ export function installImgFade() {
       if (!first || fx.reduce) return;
       // Performance mode: a plain fade (cheap), not the blur.
       const cls = fx.still ? "img-in-flat" : "img-in";
-      img.classList.remove(cls);
-      void img.offsetWidth;
+      // Restarting a running fade needs a layout pass; a fresh picture (the
+      // usual case, many while a list scrolls) does not, so it gets none.
+      if (img.classList.contains(cls)) {
+        img.classList.remove(cls);
+        void img.offsetWidth;
+      }
       img.classList.add(cls);
       img.addEventListener("animationend", () => img.classList.remove(cls), { once: true });
     },

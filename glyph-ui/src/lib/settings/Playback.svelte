@@ -121,7 +121,7 @@
       <Row label={t("sp.devices")} info={t("sp.devices.desc")} status={devStatus}>
         <Tog on={app.config.devices.discovery} onchange={(v) => app.setConfig((c) => { c.devices.discovery = v; })} label={t("sp.devices")} />
       </Row>
-      <Row label={t("sp.audio.channels")} info={t("sp.audio.channels.desc")}>
+      <Row label={t("sp.audio.channels")} info={t("sp.audio.channels.desc")} status={au.channels === "spatial" ? t("sp.audio.channels.spatial.note") : undefined}>
         <Segmented value={au.channels} options={channelOptions} onpick={(v) => app.setConfig((c) => { c.audio.channels = v; })} />
       </Row>
     </Rows>

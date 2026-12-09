@@ -63,6 +63,39 @@ pub struct Playlist {
     /// A few words about the playlist, shown under its name. Synced.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub description: String,
+    /// Who added each song (track id -> user id) in a shared playlist. No entry
+    /// = added by the owner. Synced, merged like `track_added_at`.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub track_added_by: BTreeMap<String, String>,
+    /// Set when the playlist is shared with collaborators (local metadata,
+    /// never part of the synced value).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub collab: Option<CollabRef>,
+}
+
+/// Link of a library playlist to its shared (collaborative) copy on the server.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CollabRef {
+    /// Owner's handle.
+    pub owner: String,
+    pub owner_id: String,
+    /// Playlist id in the owner's library.
+    pub id: String,
+    /// `owner` or `member`.
+    pub role: String,
+}
+
+impl CollabRef {
+    pub fn is_member(&self) -> bool {
+        self.role == "member"
+    }
+}
+
+impl Playlist {
+    /// Joined playlist of someone else, mirrored from the server.
+    pub fn is_collab_member(&self) -> bool {
+        self.collab.as_ref().is_some_and(CollabRef::is_member)
+    }
 }
 
 /// Longest playlist description (characters).
@@ -144,6 +177,17 @@ pub enum ListKey {
     ArtistLiked { artist: String },
     /// Songs saved for offline use.
     Downloads,
+    /// A mix made for the user (Daily Mix, "Rock Mix"). Its songs are not
+    /// kept here: the app finds them in today's mixes, else in the songs
+    /// played from it.
+    Mix {
+        id: String,
+        title: String,
+        #[serde(default)]
+        hue: u16,
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        label: String,
+    },
 }
 
 impl ListKey {
@@ -153,6 +197,7 @@ impl ListKey {
             (ListKey::Album { title: a, artist: b, .. }, ListKey::Album { title: c, artist: d, .. }) => {
                 a.eq_ignore_ascii_case(c) && b.eq_ignore_ascii_case(d)
             }
+            (ListKey::Mix { id: a, .. }, ListKey::Mix { id: b, .. }) => a == b,
             _ => self == other,
         }
     }
@@ -878,6 +923,7 @@ impl Library {
             ListKey::Playlist { id } => format!("pl:{id}"),
             ListKey::Album { title, artist, .. } => format!("al:{}|{}", title.to_lowercase(), artist.to_lowercase()),
             ListKey::ArtistLiked { artist } => format!("ar:{}", artist.to_lowercase()),
+            ListKey::Mix { id, .. } => format!("mix:{id}"),
         }
     }
 
@@ -962,6 +1008,8 @@ impl Library {
             shared_by: None,
             track_added_at: BTreeMap::new(),
             description: String::new(),
+            track_added_by: BTreeMap::new(),
+            collab: None,
         });
         self.playlists.last_mut().expect("just pushed")
     }
@@ -1191,7 +1239,9 @@ impl Library {
         }
         let max_ts = p.track_added_at.values().copied().max().unwrap_or(0);
         let ts = paths::now_ms().max(max_ts.saturating_add(1));
-        p.track_added_at.insert(crate::sync::track_id(&track), ts);
+        let tid = crate::sync::track_id(&track);
+        if !p.is_collab_member() { p.track_added_by.remove(&tid); }
+        p.track_added_at.insert(tid, ts);
         p.tracks.push(track);
         true
     }
@@ -1203,6 +1253,7 @@ impl Library {
                 let tid = crate::sync::track_id(&removed);
                 if !p.tracks.iter().any(|t| crate::sync::track_id(t) == tid) {
                     p.track_added_at.remove(&tid);
+                    p.track_added_by.remove(&tid);
                 }
             }
         }
@@ -1656,6 +1707,7 @@ fn append_unique_tracks(p: &mut Playlist, tracks: Vec<Track>) -> usize {
         let max_ts = p.track_added_at.values().copied().max().unwrap_or(0);
         let base = paths::now_ms().max(max_ts.saturating_add(1));
         for (i, t) in to_add.into_iter().enumerate() {
+            if !p.is_collab_member() { p.track_added_by.remove(&crate::sync::track_id(&t)); }
             p.track_added_at.insert(crate::sync::track_id(&t), base.saturating_add(i as u64));
             p.tracks.push(t);
         }
@@ -1854,6 +1906,18 @@ mod tests {
     }
 
     #[test]
+    fn mix_list_is_one_entry_by_id() {
+        let a = ListKey::Mix { id: "daily-1".into(), title: "Daily Mix 1".into(), hue: 200, label: "rock".into() };
+        let b = ListKey::Mix { id: "daily-1".into(), title: "Daily Mix 1".into(), hue: 10, label: String::new() };
+        assert!(a.same(&b));
+        assert_eq!(Library::list_id(&a), "mix:daily-1");
+        let json = serde_json::to_value(&a).unwrap();
+        assert_eq!(json["kind"], "mix");
+        assert_eq!(serde_json::from_value::<ListKey>(serde_json::json!({ "kind": "mix", "id": "x", "title": "X" })).unwrap(),
+            ListKey::Mix { id: "x".into(), title: "X".into(), hue: 0, label: String::new() });
+    }
+
+    #[test]
     fn saved_albums_and_recent_lists() {
         let mut lib = Library::default();
         let a = ListKey::Album { title: "Discovery".into(), artist: "Daft Punk".into(), tracks: vec![tr("1", "One")] };
@@ -1868,7 +1932,7 @@ mod tests {
         lib.push_recent_list(ListKey::Playlist { id: "5".into() });
         assert_eq!(lib.recent_lists.len(), RECENT_LISTS_LIMIT);
         assert_eq!(lib.recent_lists[0], ListKey::Playlist { id: "5".into() });
-        lib.playlists.push(Playlist { local_only: false, id: "5".into(), name: "x".into(), tracks: vec![], origin: None, cover: None, auto_download: false, shared_by: None, track_added_at: BTreeMap::new(), description: String::new() });
+        lib.playlists.push(Playlist { local_only: false, id: "5".into(), name: "x".into(), tracks: vec![], origin: None, cover: None, auto_download: false, shared_by: None, track_added_at: BTreeMap::new(), description: String::new(), track_added_by: BTreeMap::new(), collab: None });
         lib.delete_playlist("5");
         assert!(!lib.recent_lists.contains(&ListKey::Playlist { id: "5".into() }));
     }

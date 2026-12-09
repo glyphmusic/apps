@@ -10,8 +10,10 @@
 //!   its standard angle and is rendered binaurally with a structural HRTF
 //!   (spherical head after Brown & Duda 1998: interaural time difference by
 //!   Woodworth's formula, head shadow as a first-order shelf per ear, a soft
-//!   pinna cue for sources behind the listener). Stereo files play from two
-//!   virtual speakers at ±30°, which moves the sound out of the head.
+//!   pinna cue for sources behind the listener) plus the early reflections
+//!   of a small room. Mono and stereo files are not touched: there is no
+//!   position in them to render, and Glyph does not fake one. Which songs
+//!   have a real multichannel version is found by `glyph_core::spatial`.
 //!
 //! The mode is global and applies live; each song's renderer picks a change
 //! up within a few milliseconds.
@@ -130,6 +132,10 @@ const DELAY_LEN: usize = 256;
 #[derive(Clone, Copy, Default)]
 struct EarPath {
     delay: f32,
+    /// Broadband level of this ear (the far ear is quieter at every pitch,
+    /// not only in the highs; without it bass and mids reach both ears
+    /// equally and the image collapses towards mono).
+    level: f32,
     b0: f32,
     b1: f32,
     a1: f32,
@@ -155,8 +161,12 @@ impl EarPath {
         let tau = 1.0 / (2.0 * w0);
         let k = 2.0 * rate;
         let d = 1.0 + tau * k;
+        // Far side of the head: up to -10 dB broadband for a source at 90°.
+        let far = (theta - std::f32::consts::FRAC_PI_2).max(0.0).sin();
+        let level = 10f32.powf(-10.0 * far / 20.0);
         Self {
             delay,
+            level,
             b0: (1.0 + alpha * tau * k) / d,
             b1: (1.0 - alpha * tau * k) / d,
             a1: (1.0 - tau * k) / d,
@@ -166,6 +176,7 @@ impl EarPath {
     }
 
     fn process(&mut self, x: f32) -> f32 {
+        let x = x * self.level;
         let y = self.b0 * x + self.b1 * self.x1 - self.a1 * self.y1;
         self.x1 = x;
         self.y1 = y;
@@ -178,6 +189,61 @@ impl EarPath {
     }
 }
 
+/// Early reflections of a small room, per ear: (delay ms, from left ear
+/// signal?, gain). Different delays per ear keep the two ears decorrelated,
+/// which is what moves the sound out of the head on headphones.
+const ROOM_L: [(f32, bool, f32); 6] = [(7.1, true, 0.30), (11.3, false, 0.22), (17.9, true, 0.17), (23.7, false, 0.13), (31.1, true, 0.10), (41.3, false, 0.07)];
+const ROOM_R: [(f32, bool, f32); 6] = [(7.9, false, 0.30), (12.1, true, 0.22), (16.7, false, 0.17), (25.3, true, 0.13), (29.9, false, 0.10), (43.7, true, 0.07)];
+/// Ring length for the room taps (44 ms at 192 kHz fits).
+const ROOM_LEN: usize = 16_384;
+
+/// Small-room early reflections added to the binaural direct sound.
+struct Room {
+    taps_l: Vec<(usize, bool, f32)>,
+    taps_r: Vec<(usize, bool, f32)>,
+    buf_l: Vec<f32>,
+    buf_r: Vec<f32>,
+    pos: usize,
+    /// Walls soak up highs: one-pole low-pass per ear.
+    lp: [f32; 2],
+    lp_k: f32,
+}
+
+impl Room {
+    fn new(rate: f32) -> Self {
+        let taps = |t: &[(f32, bool, f32)]| t.iter().map(|&(ms, from_l, g)| (((ms / 1000.0 * rate) as usize).clamp(1, ROOM_LEN - 1), from_l, g)).collect();
+        Self {
+            taps_l: taps(&ROOM_L),
+            taps_r: taps(&ROOM_R),
+            buf_l: vec![0.0; ROOM_LEN],
+            buf_r: vec![0.0; ROOM_LEN],
+            pos: 0,
+            lp: [0.0; 2],
+            // About 5 kHz.
+            lp_k: 1.0 - (-std::f32::consts::TAU * 5_000.0 / rate).exp(),
+        }
+    }
+
+    fn process(&mut self, l: f32, r: f32) -> (f32, f32) {
+        self.pos = (self.pos + 1) % ROOM_LEN;
+        self.buf_l[self.pos] = l;
+        self.buf_r[self.pos] = r;
+        let read = |taps: &[(usize, bool, f32)], bl: &[f32], br: &[f32], pos: usize| {
+            taps.iter()
+                .map(|&(d, from_l, g)| {
+                    let src = if from_l { bl } else { br };
+                    g * src[(pos + ROOM_LEN - d) % ROOM_LEN]
+                })
+                .sum::<f32>()
+        };
+        let wl = read(&self.taps_l, &self.buf_l, &self.buf_r, self.pos);
+        let wr = read(&self.taps_r, &self.buf_l, &self.buf_r, self.pos);
+        self.lp[0] += (wl - self.lp[0]) * self.lp_k;
+        self.lp[1] += (wr - self.lp[1]) * self.lp_k;
+        (self.lp[0], self.lp[1])
+    }
+}
+
 /// Binaural renderer: every input channel a virtual speaker.
 struct Binaural {
     speakers: Vec<Speaker>,
@@ -186,6 +252,7 @@ struct Binaural {
     /// Per input channel: delay line of the filtered signal per ear.
     lines: Vec<[f32; DELAY_LEN]>,
     pos: usize,
+    room: Room,
     gain: f32,
 }
 
@@ -211,8 +278,9 @@ impl Binaural {
             left,
             right,
             pos: 0,
-            // Two speakers of correlated bass sum up; keep headroom.
-            gain: (0.62 * (2.0 / n).sqrt()).min(0.62),
+            room: Room::new(rate),
+            // Two speakers of correlated bass plus the room sum up; keep headroom.
+            gain: (0.55 * (2.0 / n).sqrt()).min(0.55),
         }
     }
 
@@ -240,8 +308,9 @@ impl Binaural {
             l += Self::tap(&self.lines[li], self.pos, self.left[c].delay);
             r += Self::tap(&self.lines[li + 1], self.pos, self.right[c].delay);
         }
-        out[0] = l * self.gain;
-        out[1] = r * self.gain;
+        let (wl, wr) = self.room.process(l, r);
+        out[0] = (l + wl) * self.gain;
+        out[1] = (r + wr) * self.gain;
     }
 }
 
@@ -333,8 +402,9 @@ impl Renderer {
         self.gen = g;
         self.mode = mode();
         self.binaural = (self.mode == Mode::Spatial && self.out_channels == 2).then(|| {
-            // Mono files have nothing to place; the head model would only colour them.
-            if self.speakers.len() < 2 {
+            // Mono and stereo files have no speaker positions to render: they
+            // play as they are instead of a faked "spatial" effect.
+            if self.speakers.len() <= 2 {
                 return None;
             }
             Some(Binaural::new(&self.speakers, self.rate))
@@ -467,6 +537,36 @@ mod tests {
         let (ir, pr) = peak(&right);
         assert!(pr > pl, "right ear louder: {pr} vs {pl}");
         assert!(ir < il, "right ear first: {ir} vs {il}");
+        set_mode(Mode::Stereo);
+    }
+
+    #[test]
+    fn spatial_leaves_stereo_alone() {
+        let _g = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let out = render(Mode::Spatial, 2, &[vec![0.3, -0.2]]);
+        assert_eq!(out[0], [0.3, -0.2]);
+        let out = render(Mode::Spatial, 1, &[vec![0.4]]);
+        assert_eq!(out[0], [0.4, 0.4]);
+        set_mode(Mode::Stereo);
+    }
+
+    #[test]
+    fn spatial_keeps_front_left_bass_left() {
+        let _g = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        // 200 Hz on the front-left speaker of a 5.1 file: the left ear must
+        // stay clearly louder, not near-mono.
+        let frames: Vec<Vec<f32>> = (0..9_600)
+            .map(|i| {
+                let mut f = vec![0.0; 6];
+                f[0] = (std::f32::consts::TAU * 200.0 * i as f32 / 48_000.0).sin();
+                f
+            })
+            .collect();
+        let out = render(Mode::Spatial, 6, &frames);
+        let energy = |ch: usize| out[4_800..].iter().map(|o| o[ch] * o[ch]).sum::<f32>();
+        let (l, r) = (energy(0), energy(1));
+        assert!(l > r * 2.0, "left {l} vs right {r}");
+        assert!(out.iter().all(|o| o[0].abs() < 1.0 && o[1].abs() < 1.0));
         set_mode(Mode::Stereo);
     }
 }

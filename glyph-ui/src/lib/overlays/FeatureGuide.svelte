@@ -1,9 +1,8 @@
 <script lang="ts">
   // Optional interactive feature guide (opened from the end of Onboarding or
   // Settings > About). Keeps first-run onboarding short while letting curious
-  // listeners explore non-obvious features like "Not the right song", lyrics
-  // sync/offset, Now Playing modes, drag-to-reorder, multi-source fallback,
-  // and Jam / Connect, each with an animated mini-UI graphic.
+  // listeners explore non-obvious features. Each chapter shows a short clip
+  // recorded from the real app (pages/guide/clips, made from the demo UI).
   import { onMount } from "svelte";
   import { app } from "../state.svelte";
   import { t } from "../i18n.svelte";
@@ -13,22 +12,15 @@
   import ModalLayer from "./ModalLayer.svelte";
   import { smoothSize } from "../motion";
   import { easeOut } from "../pages/onboarding/anim.svelte";
-  import WrongSongStage from "../pages/guide/WrongSongStage.svelte";
-  import LyricsSyncStage from "../pages/guide/LyricsSyncStage.svelte";
-  import LoopZenStage from "../pages/guide/LoopZenStage.svelte";
-  import TasteMixStage from "../pages/guide/TasteMixStage.svelte";
-  import NowPlayingModesStage from "../pages/guide/NowPlayingModesStage.svelte";
-  import PluginsAiStage from "../pages/guide/PluginsAiStage.svelte";
-  import JamConnectStage from "../pages/guide/JamConnectStage.svelte";
 
   const CHAPTERS = [
-    { id: "wrong", icon: "refresh-cw" },
-    { id: "lyrics", icon: "sliders-horizontal" },
-    { id: "loop", icon: "repeat" },
-    { id: "taste", icon: "sparkles" },
-    { id: "modes", icon: "disc-3" },
-    { id: "plugins", icon: "puzzle" },
-    { id: "jam", icon: "users" },
+    { id: "wrong", icon: "refresh-cw", clip: new URL("../pages/guide/clips/wrong.webm", import.meta.url).href, phone: new URL("../pages/guide/clips/wrong-phone.webm", import.meta.url).href },
+    { id: "lyrics", icon: "sliders-horizontal", clip: new URL("../pages/guide/clips/lyrics.webm", import.meta.url).href, phone: new URL("../pages/guide/clips/lyrics-phone.webm", import.meta.url).href },
+    { id: "loop", icon: "repeat", clip: new URL("../pages/guide/clips/loop.webm", import.meta.url).href, phone: new URL("../pages/guide/clips/loop-phone.webm", import.meta.url).href },
+    { id: "taste", icon: "sparkles", clip: new URL("../pages/guide/clips/taste.webm", import.meta.url).href, phone: new URL("../pages/guide/clips/taste-phone.webm", import.meta.url).href },
+    { id: "modes", icon: "disc-3", clip: new URL("../pages/guide/clips/modes.webm", import.meta.url).href, phone: new URL("../pages/guide/clips/modes-phone.webm", import.meta.url).href },
+    { id: "plugins", icon: "puzzle", clip: new URL("../pages/guide/clips/plugins.webm", import.meta.url).href, phone: new URL("../pages/guide/clips/plugins-phone.webm", import.meta.url).href },
+    { id: "jam", icon: "users", clip: new URL("../pages/guide/clips/jam.webm", import.meta.url).href, phone: new URL("../pages/guide/clips/jam-phone.webm", import.meta.url).href },
   ] as const;
 
   const CLOSE = 220;
@@ -36,7 +28,6 @@
   let page = $state(Math.min(CHAPTERS.length - 1, Math.max(0, app.featureGuideTab)));
   let dir = $state(0);
   let now = $state(performance.now());
-  let pageAt = $state(performance.now());
   let shownAt = $state(performance.now());
   let closing = $state(0);
   type SettingsTarget = Parameters<typeof app.openSettings>[0];
@@ -50,14 +41,27 @@
   const last = $derived(page + 1 === n);
   const ch = $derived(CHAPTERS[page]);
   const titleKey = (p: number) => `guide-title-${p}`;
-  const s = $derived(still ? 100 : Math.max(0, (now - pageAt) / 1000));
   const cardW = $derived(touch ? vw : Math.min(vw - 48, 840));
   const pad = $derived(touch ? 16 : 20);
-  const stageH = $derived(touch ? Math.min(340, Math.max(240, vh * 0.4)) : Math.min(268, Math.max(220, vh - 400)));
+  // Desktop: a 16:9 clip as wide as the card allows. Phone: a 9:16 clip of the
+  // phone app, as tall as the sheet leaves. Never taller than the window.
+  const clipW = $derived(touch
+    ? Math.min(vw - 2 * pad, Math.max(160, (vh - 300) * 9 / 16))
+    : Math.min(cardW - 2 * pad, Math.max(240, (vh - 260) * 16 / 9)));
   const open = $derived(still ? 1 : easeOut((now - shownAt) / 1000 / 0.28));
   const close = $derived(closing ? (still ? 0 : 1 - easeOut((now - closing) / CLOSE)) : 1);
   const vis = $derived(Math.min(open, close));
   const title = $derived(t(`guide.${ch.id}.title`));
+  // Muted clips play by themselves; with reduced motion they stay on the first frame.
+  function clip(el: HTMLVideoElement, paused: boolean) {
+    const sync = (p: boolean) => {
+      el.muted = true;
+      if (p) el.pause();
+      else void el.play().catch(() => {});
+    };
+    sync(paused);
+    return { update: sync };
+  }
 
   onMount(() => {
     revealRestart(titleKey(page));
@@ -89,7 +93,6 @@
     if (to === page || to < 0 || to >= n || closing) return;
     dir = to > page ? 1 : -1;
     page = to;
-    pageAt = performance.now();
     revealRestart(titleKey(to));
   }
   function next() { if (last) dismiss(); else go(page + 1); }
@@ -116,20 +119,9 @@
 
 <svelte:window bind:innerWidth={vw} bind:innerHeight={vh} />
 
-{#snippet art()}
-  {#if ch.id === "wrong"}<WrongSongStage {s} {still} />
-  {:else if ch.id === "lyrics"}<LyricsSyncStage {s} {still} />
-  {:else if ch.id === "loop"}<LoopZenStage {s} {still} />
-  {:else if ch.id === "taste"}<TasteMixStage {s} {still} />
-  {:else if ch.id === "modes"}<NowPlayingModesStage {s} {still} />
-  {:else if ch.id === "plugins"}<PluginsAiStage {s} {still} />
-  {:else}<JamConnectStage {s} {still} />{/if}
-{/snippet}
-
 {#snippet content()}
   <div class="top">
     <div class="kicker">
-      <Icon name="sparkles" size={14} color="var(--accent)" />
       <span>{t("guide.header")}</span>
       <span class="mono step">{page + 1}/{n}</span>
     </div>
@@ -156,10 +148,12 @@
 
   {#key page}
     <div class="block" style:--dir={dir} class:still>
-      <div class="stage" style:height="{stageH}px">{@render art()}</div>
+      <div class="stage" class:tall={touch} style:width="{clipW}px">
+        <!-- svelte-ignore a11y_media_has_caption -->
+        <video src={touch ? ch.phone : ch.clip} use:clip={still} loop muted playsinline preload="auto" aria-hidden="true"></video>
+      </div>
       <div class="text">
         <div class="title">{decode(title, revealK(titleKey(page), 0.45))}</div>
-        <div class="body">{t(`guide.${ch.id}.body`)}</div>
       </div>
     </div>
   {/key}
@@ -169,7 +163,7 @@
       {#if ch.id === "plugins"}
         <Button icon="puzzle" onclick={() => dismiss("plugins")}>{t("guide.plugins.open")}</Button>
       {:else}
-        <span class="where">{t(`guide.${ch.id}.where`)}</span>
+        <span class="where">{t(touch ? `guide.${ch.id}.where_phone` : `guide.${ch.id}.where`)}</span>
       {/if}
     </div>
     <div class="btns">
@@ -249,10 +243,14 @@
   .block.still { animation: none; }
   @keyframes fg-in { from { opacity: 0; transform: translateX(calc(var(--dir) * 28px)); } to { opacity: 1; transform: none; } }
 
-  .stage { position: relative; width: 100%; border-radius: 14px; background: rgba(255, 255, 255, .035); overflow: hidden; }
+  .stage {
+    position: relative; align-self: center; max-width: 100%; aspect-ratio: 16 / 9;
+    border-radius: 8px; overflow: hidden; background: rgba(255, 255, 255, .04);
+  }
+  .stage.tall { aspect-ratio: 9 / 16; }
+  .stage video { display: block; width: 100%; height: 100%; object-fit: cover; }
   .text { display: flex; flex-direction: column; gap: 6px; }
   .title { font-size: calc(20px * var(--k)); font-weight: 700; color: rgba(255, 255, 255, .96); }
-  .body { min-height: 44px; font-size: calc(13.5px * var(--k)); line-height: 20px; color: rgba(255, 255, 255, .66); }
 
   .foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-top: 2px; }
   .tip { min-width: 0; flex: 1; }
@@ -264,5 +262,4 @@
   .sheet .btns { width: 100%; }
   .sheet .btns :global(.btn) { flex: 1; height: 48px; border-radius: 12px; font-size: calc(15px * var(--k)); font-weight: 600; }
   .sheet .title { font-size: calc(23px * var(--k)); }
-  .sheet .body { min-height: 66px; font-size: calc(14.5px * var(--k)); line-height: 22px; }
 </style>

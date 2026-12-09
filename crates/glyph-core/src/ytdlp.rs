@@ -33,6 +33,9 @@ pub const RUN_TIMEOUT: Duration = Duration::from_secs(20);
 const AUDIO_FORMAT: &str = "bestaudio[ext=m4a]/bestaudio[acodec^=mp4a]/bestaudio[acodec=mp3]";
 /// Data-saver downloads: the smallest AAC stream (often ~48 kbps), else the
 /// normal one. AAC ~128 kbps is the best YouTube offers that symphonia plays.
+/// Spatial audio: a multichannel (5.1 / 7.1) AAC-LC stream, the only
+/// multichannel format glyph-audio decodes. Fails when a video has none.
+const SURROUND_FORMAT: &str = "bestaudio[audio_channels>2][acodec^=mp4a.40.2]";
 const SMALL_AUDIO_FORMAT: &str =
     "worstaudio[ext=m4a]/worstaudio[acodec^=mp4a]/bestaudio[ext=m4a]/bestaudio[acodec^=mp4a]/bestaudio[acodec=mp3]";
 /// Results per search, like the API search.
@@ -133,6 +136,15 @@ pub struct LocalAudio {
     pub expires: u64,
     /// Headers yt-dlp says the URL needs (User-Agent, ...).
     pub headers: Vec<(String, String)>,
+    /// Audio channels of the stream (2 = stereo, 6 = 5.1).
+    pub channels: u8,
+}
+
+impl LocalAudio {
+    /// A multichannel stream (spatial audio), cached apart from the stereo one.
+    pub fn is_surround(&self) -> bool {
+        self.channels > 2
+    }
 }
 
 #[derive(Deserialize)]
@@ -154,6 +166,8 @@ struct VideoJson {
     #[serde(default)]
     acodec: Option<String>,
     #[serde(default)]
+    audio_channels: Option<u32>,
+    #[serde(default)]
     format_id: Option<String>,
     #[serde(default)]
     formats: Vec<FormatJson>,
@@ -173,6 +187,8 @@ struct FormatJson {
     ext: Option<String>,
     #[serde(default)]
     acodec: Option<String>,
+    #[serde(default)]
+    audio_channels: Option<u32>,
 }
 
 fn mime_for(ext: Option<&str>, acodec: Option<&str>) -> Option<String> {
@@ -203,12 +219,12 @@ pub fn parse_resolve(json: &[u8], now: u64) -> Result<LocalAudio> {
     }
     // With one selected format its fields sit at the top level; else look it
     // up by id among the formats.
-    let (url, ext, acodec) = match v.url.clone() {
-        Some(u) => (u, v.ext.clone(), v.acodec.clone()),
+    let (url, ext, acodec, channels) = match v.url.clone() {
+        Some(u) => (u, v.ext.clone(), v.acodec.clone(), v.audio_channels),
         None => {
             let fid = v.format_id.as_deref().unwrap_or("");
             let f = v.formats.iter().find(|f| f.format_id == fid).ok_or_else(|| anyhow!("yt-dlp selected no audio format"))?;
-            (f.url.clone().ok_or_else(|| anyhow!("format has no URL"))?, f.ext.clone(), f.acodec.clone())
+            (f.url.clone().ok_or_else(|| anyhow!("format has no URL"))?, f.ext.clone(), f.acodec.clone(), f.audio_channels)
         }
     };
     if !url.starts_with("https://") {
@@ -229,6 +245,7 @@ pub fn parse_resolve(json: &[u8], now: u64) -> Result<LocalAudio> {
             .into_iter()
             .filter(|(k, _)| !matches!(k.to_ascii_lowercase().as_str(), "cookie" | "authorization"))
             .collect(),
+        channels: channels.unwrap_or(2).clamp(1, 16) as u8,
     })
 }
 
@@ -427,6 +444,8 @@ pub async fn version(bin: &Path) -> Option<String> {
 // ------------------------------------------------------------- the runner
 
 static URL_CACHE: Mutex<Option<HashMap<String, LocalAudio>>> = Mutex::new(None);
+/// Multichannel streams, apart from the stereo ones (same video id).
+static SURROUND_CACHE: Mutex<Option<HashMap<String, LocalAudio>>> = Mutex::new(None);
 static PLAYING_STREAMS: Mutex<Option<HashMap<String, LocalAudio>>> = Mutex::new(None);
 
 pub fn register_playing_stream(audio: &LocalAudio) {
@@ -442,12 +461,29 @@ pub fn register_playing_stream(audio: &LocalAudio) {
 /// nominate arbitrary files on this computer.
 pub fn local_stream_access(url: &str) -> Option<(Vec<(String, String)>, Option<PathBuf>)> {
     let audio = PLAYING_STREAMS.lock().unwrap().as_ref()?.get(url)?.clone();
-    Some((audio.headers, cached_audio(&audio.video_id)))
+    let file = if audio.is_surround() { cached_surround(&audio.video_id) } else { cached_audio(&audio.video_id) };
+    Some((audio.headers, file))
 }
 
 /// Drops every cached URL (after a 403 the whole batch is suspect).
 pub fn forget_urls() {
     *URL_CACHE.lock().unwrap() = None;
+    *SURROUND_CACHE.lock().unwrap() = None;
+}
+
+fn cached_surround_url(id: &str, now: u64) -> Option<LocalAudio> {
+    let g = SURROUND_CACHE.lock().unwrap();
+    g.as_ref()?.get(id).filter(|a| a.expires > now + URL_MARGIN_S).cloned()
+}
+
+fn store_surround(a: &LocalAudio) {
+    let mut g = SURROUND_CACHE.lock().unwrap();
+    let m = g.get_or_insert_with(HashMap::new);
+    if m.len() > 200 {
+        let now = paths::now_unix();
+        m.retain(|_, v| v.expires > now + URL_MARGIN_S);
+    }
+    m.insert(a.video_id.clone(), a.clone());
 }
 
 fn forget_url(id: &str) {
@@ -659,6 +695,70 @@ impl YtDlp {
         let out = run(self.bin()?, &search_args(query, n, self.js.as_ref())?).await?;
         parse_search(&out)
     }
+
+    /// The video's multichannel (5.1 / 7.1) stream for spatial audio.
+    /// `ProviderError::Unsupported` when the video has only stereo.
+    pub async fn resolve_surround(&self, video_id: &str) -> Result<LocalAudio> {
+        if !valid_video_id(video_id) {
+            bail!(ProviderError::NotFound);
+        }
+        if let Some(hit) = cached_surround_url(video_id, paths::now_unix()) {
+            return Ok(hit);
+        }
+        let mut last = None;
+        if self.native || self.bin.is_none() {
+            match crate::ytnative::resolve_surround(video_id).await {
+                Ok(a) => {
+                    store_surround(&a);
+                    return Ok(a);
+                }
+                Err(e) if self.bin.is_none() => return Err(e),
+                Err(e) => last = Some(e),
+            }
+        }
+        if let Some(bin) = &self.bin {
+            let args = resolve_args_with(video_id, self.js.as_ref(), SURROUND_FORMAT)?;
+            let a = parse_resolve(&run(bin, &args).await?, paths::now_unix())?;
+            if !a.is_surround() {
+                bail!(ProviderError::Unsupported);
+            }
+            store_surround(&a);
+            return Ok(a);
+        }
+        Err(last.unwrap_or_else(|| ProviderError::Unsupported.into()))
+    }
+
+    /// The multichannel stream as a local file (cached apart from the stereo
+    /// song), resolved and downloaded when missing.
+    pub async fn surround_file(&self, http: &reqwest::Client, video_id: &str) -> Result<PathBuf> {
+        if let Some(p) = cached_surround(video_id) {
+            return Ok(p);
+        }
+        let key = format!("surround:{video_id}");
+        let (claim, busy) = claim(&[key.as_str()]);
+        if let Some((k, n)) = busy.into_iter().next() {
+            drop(claim);
+            wait_for(&k, &n).await;
+            if let Some(p) = cached_surround(video_id) {
+                return Ok(p);
+            }
+        }
+        let dir = audio_cache_dir();
+        let a = self.resolve_surround(video_id).await?;
+        let path = match download_audio(http, &a, &dir).await {
+            Ok(p) => p,
+            Err(e) if is_forbidden(&e) => {
+                if let Some(m) = SURROUND_CACHE.lock().unwrap().as_mut() {
+                    m.remove(video_id);
+                }
+                let a = self.resolve_surround(video_id).await?;
+                download_audio(http, &a, &dir).await?
+            }
+            Err(e) => return Err(e),
+        };
+        tokio::task::spawn_blocking(move || prune_audio_cache(&dir, AUDIO_CACHE_MAX_BYTES));
+        Ok(path)
+    }
 }
 
 // ------------------------------------------------------------- audio cache
@@ -703,6 +803,21 @@ pub fn cached_audio(video_id: &str) -> Option<PathBuf> {
     }
     let dir = audio_cache_dir();
     let p = ["m4a", "mp3", "webm"].iter().map(|e| dir.join(format!("{video_id}.{e}"))).find(|p| p.is_file())?;
+    if let Ok(f) = std::fs::File::options().write(true).open(&p) {
+        let _ = f.set_modified(std::time::SystemTime::now());
+    }
+    Some(p)
+}
+
+/// The complete cached multichannel file of a video (spatial audio).
+pub fn cached_surround(video_id: &str) -> Option<PathBuf> {
+    if !valid_video_id(video_id) {
+        return None;
+    }
+    let p = audio_cache_dir().join(format!("{video_id}.surround.m4a"));
+    if !p.is_file() {
+        return None;
+    }
     if let Ok(f) = std::fs::File::options().write(true).open(&p) {
         let _ = f.set_modified(std::time::SystemTime::now());
     }
@@ -806,7 +921,11 @@ pub async fn download_audio(http: &reqwest::Client, a: &LocalAudio, dir: &Path) 
         }
         data[from as usize..=to as usize].copy_from_slice(&body);
     }
-    let path = dir.join(format!("{}.{}", a.video_id, ext_for(a.mime.as_deref())));
+    let path = if a.is_surround() {
+        dir.join(format!("{}.surround.m4a", a.video_id))
+    } else {
+        dir.join(format!("{}.{}", a.video_id, ext_for(a.mime.as_deref())))
+    };
     let dest = path.clone();
     tokio::task::spawn_blocking(move || paths::write_atomic(&dest, &data)).await??;
     Ok(path)

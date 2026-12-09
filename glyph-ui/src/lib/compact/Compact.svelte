@@ -43,6 +43,7 @@
   import Page from "../shell/Page.svelte";
   import OverlayScrollbar from "../shell/OverlayScrollbar.svelte";
   import { installCompactLongPress, phone } from "./cstate.svelte";
+  import { ARM, pull, pullRefresh } from "./pull-refresh.svelte";
   import { restoreScrollPosition } from "../state/list-nav.svelte";
   import { admin } from "../admin/admin.svelte";
   import { statsState } from "../pages/stats/stats.svelte";
@@ -161,6 +162,15 @@
   // One update per frame, read in one go: scroll events can come faster
   // than frames on Android, and each one used to restyle the page.
   let scrollRaf = 0;
+  // Pull to refresh on Home. The page keeps its shift a moment after it is
+  // back at 0, so the glide back is not cut short.
+  let pulled = $state(false);
+  $effect(() => {
+    if (pull.y > 0) { pulled = true; return; }
+    const id = setTimeout(() => (pulled = false), 380);
+    return () => clearTimeout(id);
+  });
+  const pullK = $derived(Math.min(1, pull.y / ARM));
   function onScroll() {
     if (scrollRaf) return;
     scrollRaf = requestAnimationFrame(() => {
@@ -390,7 +400,13 @@
     </div>
   {/if}
 
-  <main class="main scroll" id="main-scroll" bind:this={mainEl} onscroll={onScroll}>
+  <main class="main scroll" class:pull-home={app.view === "home"} id="main-scroll" bind:this={mainEl} onscroll={onScroll} use:pullRefresh={{ enabled: app.view === "home", refresh: () => app.loadHome() }}>
+    {#if app.view === "home" && pulled}
+      <div class="ptr-at"><div class="ptr" class:busy={pull.busy} class:live={pull.dragging} aria-hidden="true" style:opacity={pull.busy ? 1 : pullK} style:transform="translateY({pull.y - 44}px)">
+        <span class="ptr-ic" style:transform={pull.busy ? undefined : `rotate(${pullK * 270}deg)`}><Icon name="refresh-cw" size={18} color={pullK >= 1 || pull.busy ? "#fff" : "rgba(255,255,255,.7)"} /></span>
+      </div></div>
+    {/if}
+    <div class="pull-body" class:live={pull.dragging} style:transform={app.view === "home" && pulled ? `translateY(${pull.y}px)` : undefined}>
     {#key viewKey}
       <div in:fade={{ duration: 180 }} class:revisit={isRevisit(viewKey)}>
         {#if app.view === "library"}<PhoneLibrary />
@@ -400,6 +416,7 @@
         {:else}<div class="desk"><Page /></div>{/if}
       </div>
     {/key}
+    </div>
     <div class="tail" class:with-mini={!!app.player.current}></div>
   </main>
   {#if ownList || ownSection}
@@ -505,6 +522,15 @@
      restored position (Back, tab switch) down by the height it removed. */
   .main { flex: 1; min-height: 0; scroll-timeline: --page block; overflow-anchor: none; }
   .pad { padding: 0 16px; }
+  /* Pull to refresh (pull-refresh.svelte.ts): the page follows the finger,
+     then glides back; the round mark comes down above it. */
+  .main.pull-home { overscroll-behavior-y: none; }
+  .ptr-at { position: sticky; top: 0; height: 0; z-index: 2; }
+  .pull-body { transition: transform .34s var(--ease); }
+  .pull-body.live, .ptr.live { transition: none; }
+  .ptr { position: absolute; top: 0; left: 50%; margin-left: -18px; width: 36px; height: 36px; border-radius: 50%; background: rgba(28, 28, 30, .96); display: grid; place-items: center; pointer-events: none; transition: transform .34s var(--ease), opacity .34s ease-out; }
+  .ptr-ic { display: grid; place-items: center; }
+  .ptr.busy .ptr-ic { animation: spin .8s linear infinite; }
   /* Desktop pages inside the phone frame: the frame scrolls, not the page. */
   .desk :global(.frame), .desk :global(.page-scroll) { position: static; height: auto; overflow: visible; }
   .desk :global(.page-scroll) { -webkit-mask-image: none !important; mask-image: none !important; }

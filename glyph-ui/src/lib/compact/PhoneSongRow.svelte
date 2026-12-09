@@ -6,6 +6,8 @@
   import Icon from "../components/Icon.svelte";
   import Cover from "../components/Cover.svelte";
   import SongTitle from "../components/SongTitle.svelte";
+  import SongBadges from "../components/SongBadges.svelte";
+  import DownloadCorner from "../components/DownloadCorner.svelte";
   import DownloadBadge from "../components/DownloadBadge.svelte";
   import SongDeco from "../components/SongDeco.svelte";
   import { decoOf, reportShown } from "../plugin-songs.svelte";
@@ -17,7 +19,14 @@
   import { t } from "../i18n.svelte";
   import { drag, SWIPE_ACT } from "./cstate.svelte";
   import { isUnavailable, checkUnavailable } from "../unavailable.svelte";
-  let { tracks, index, from = null, context, number }: { tracks: Track[]; index: number; from?: ListKey | null; context?: string; number?: number } = $props();
+  import Avatar from "../pages/profile/Avatar.svelte";
+  import { avatarOf } from "../collab.svelte";
+  import type { Person } from "../api/types";
+  let { tracks, index, from = null, context, number, by = null }: {
+    tracks: Track[]; index: number; from?: ListKey | null; context?: string; number?: number;
+    /** A playlist made together: who added the song. */
+    by?: Person | null;
+  } = $props();
   const tr = $derived(tracks[index]);
   const key = $derived(trackKey(tr));
   // What plugins put on this song (badge, tag, own texts, HTML).
@@ -60,14 +69,16 @@
     {#if number !== undefined}<span class="num mono">{number}</span>{/if}
     <span class="cvw">
       <Cover track={tr} size={48} radius={4} />
+      {#if app.isDownloaded(tr) && !picking}<DownloadCorner radius={4} />{/if}
       {#if deco && !picking}<SongDeco {deco} part="cover" />{/if}
       {#if picking}<span class="ck" class:on={picked} transition:scale|local={{ duration: 150, start: 0.7 }}><Icon name={picked ? "check" : "circle"} size={picked ? 20 : 22} color={picked ? "#000" : "rgba(255,255,255,.9)"} /></span>{/if}
     </span>
     <span class="tx">
-      <span class="t" class:on={now}><SongTitle rating={rating(tr)}>{deco?.title ?? tr.title}</SongTitle>{#if deco}<SongDeco {deco} part="title" />{/if}</span>
+      <span class="t" class:on={now}><SongTitle rating={rating(tr)} track={tr} badges={false}>{deco?.title ?? tr.title}</SongTitle>{#if deco}<SongDeco {deco} part="title" />{/if}</span>
       <span class="a">
-        {#if app.isDownloaded(tr)}<Icon name="arrow-down-to-line" size={12} color="var(--accent)" />{/if}
+        {#if by}<span class="by" aria-label={`@${by.handle}`}><Avatar src={avatarOf(by)} size={16} flat /></span>{/if}
         <span class="trunc">{deco?.subtitle ?? tr.artist}</span>
+        <SongBadges track={tr} rating={rating(tr)} />
       </span>
     </span>
     {#if deco?.html?.row && !picking}<SongDeco {deco} part="row" />{/if}
@@ -120,6 +131,7 @@
   .ck { position: absolute; inset: 0; display: grid; place-items: center; border-radius: 4px; background: rgba(0, 0, 0, .45); }
   .ck.on { background: color-mix(in srgb, var(--accent) 88%, transparent); }
   .num { flex: none; width: 20px; text-align: center; font-size: calc(13px * var(--k)); color: var(--dim); }
+  .by { flex: none; display: inline-flex; }
   .tx { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
   .t { display: flex; align-items: center; gap: 6px; font-size: calc(15px * var(--k)); color: var(--text); min-width: 0; }
   .t.on { color: var(--accent); }

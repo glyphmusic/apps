@@ -53,21 +53,33 @@ pub fn warm_up() {
 
 /// Direct audio URL of a video through r-dlp.
 pub async fn resolve(video_id: &str) -> Result<LocalAudio> {
+    resolve_with(video_id, false).await
+}
+
+/// The video's multichannel (5.1 / 7.1) stream; `ProviderError::Unsupported`
+/// when it has only stereo.
+pub async fn resolve_surround(video_id: &str) -> Result<LocalAudio> {
+    resolve_with(video_id, true).await
+}
+
+async fn resolve_with(video_id: &str, surround: bool) -> Result<LocalAudio> {
     let r = resolver()?;
     let id = video_id.to_string();
     let started = Instant::now();
-    let audio = tokio::task::spawn_blocking(move || r.resolve(&id).map_err(|e| e.to_string()))
+    let audio = tokio::task::spawn_blocking(move || if surround { r.resolve_surround(&id) } else { r.resolve(&id) }.map_err(|e| e.to_string()))
         .await
         .map_err(|e| anyhow!("r-dlp task failed: {e}"))?
         .map_err(|e| {
             let lower = e.to_lowercase();
-            if lower.contains("unplayable") || lower.contains("unavailable") || lower.contains("private") {
+            if surround && lower.contains("no surround audio") {
+                anyhow::Error::from(ProviderError::Unsupported)
+            } else if lower.contains("unplayable") || lower.contains("unavailable") || lower.contains("private") {
                 anyhow::Error::from(ProviderError::NotFound)
             } else {
                 anyhow!(ProviderError::Other(format!("r-dlp: {e}")))
             }
         })?;
-    tracing::info!(video_id, elapsed_ms = started.elapsed().as_millis() as u64, "r-dlp resolved");
+    tracing::info!(video_id, surround, elapsed_ms = started.elapsed().as_millis() as u64, "r-dlp resolved");
     if !audio.url.starts_with("https://") {
         anyhow::bail!("unexpected stream URL");
     }
@@ -82,6 +94,7 @@ pub async fn resolve(video_id: &str) -> Result<LocalAudio> {
         channel: String::new(),
         // The URL is signed for the client r-dlp poses as.
         headers: vec![("User-Agent".into(), r_dlp::USER_AGENT.into())],
+        channels: audio.channels.clamp(1, 16) as u8,
     })
 }
 

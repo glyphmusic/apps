@@ -8,6 +8,7 @@
   import Icon from "../../components/Icon.svelte";
   import IconButton from "../../components/IconButton.svelte";
   import SongTitle from "../../components/SongTitle.svelte";
+  import SongBadges from "../../components/SongBadges.svelte";
   import { rating, type Track } from "../../api/types";
   import { t } from "../../i18n.svelte";
   // `queued`: added to the queue by hand (an accent queue mark before the artist).
@@ -27,10 +28,11 @@
   </span>
   <Cover {track} size={32} radius={4} />
   <span class="tx">
-    <span class="t"><SongTitle rating={rating(track)}>{track.title}</SongTitle></span>
+    <span class="t"><SongTitle badges={false} rating={rating(track)} track={track}>{track.title}</SongTitle></span>
     <span class="a">
       {#if queued}<span class="qd" aria-label={t("queue.added")}><Icon name="list-plus" size={11} color="var(--accent)" /></span>{/if}
       <span class="trunc">{track.artist}</span>
+      <SongBadges track={track} rating={rating(track)} />
     </span>
   </span>
   {#if onremove}

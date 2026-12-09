@@ -18,6 +18,7 @@
   import Logo from "../brand/Logo.svelte";
   import ListCover from "../components/ListCover.svelte";
   import SongTitle from "../components/SongTitle.svelte";
+  import SongBadges from "../components/SongBadges.svelte";
   import Icon from "../components/Icon.svelte";
   import ArtistAvatar from "../components/ArtistAvatar.svelte";
   import { app } from "../state.svelte";
@@ -27,6 +28,7 @@
   import { accentTile, allThemes, themeColors } from "../theme";
   import { paletteFromImage, type Rgb } from "../glow";
   import { drag, sheetIn, sheetOut, shouldClose } from "./cstate.svelte";
+  import { openInvite } from "../collab.svelte";
 
   const what = app.shareSheet!;
   let pull = $state(0);
@@ -113,7 +115,11 @@
     catch { await copy(); }
   });
 
+  // An own playlist: ask people to edit it too (opens the invite dialog).
+  const inviteId = what.list?.kind === "playlist" && app.account && app.playlist(what.list.id) && !app.playlist(what.list.id)?.local_only
+    && app.playlist(what.list.id)?.collab?.role !== "member" ? what.list.id : null;
   const targets = [
+    ...(inviteId ? [{ id: "invite", icon: "users", label: () => t("collab.invite_short"), run: () => { close(); openInvite(inviteId); } }] : []),
     { id: "copy", icon: "link-2", label: () => (copied ? t("share.copied") : t("ctx.copy_link")), run: copy },
     { id: "wa", icon: "whatsapp", label: () => "WhatsApp", run: () => open((l) => `https://wa.me/?text=${enc(l)}`) },
     { id: "tg", icon: "send", label: () => "Telegram", run: () => open((l) => `https://t.me/share/url?url=${enc(l)}`) },
@@ -147,8 +153,8 @@
       {:else if track}
         <div class="art"><Cover {track} size={art} radius={8} /></div>
         <div class="meta">
-          <b class="trunc"><SongTitle rating={rating(track)}>{track.title}</SongTitle></b>
-          <span class="trunc">{track.artist}</span>
+          <b class="trunc"><SongTitle badges={false} rating={rating(track)} track={track}>{track.title}</SongTitle></b>
+          <span style="display: flex; align-items: center; gap: 5px; min-width: 0"><span class="trunc">{track.artist}</span><SongBadges track={track} rating={rating(track)} /></span>
         </div>
       {:else}
         <div class="lhead">

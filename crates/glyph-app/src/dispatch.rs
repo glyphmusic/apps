@@ -71,6 +71,15 @@ pub async fn dispatch(core: &Arc<Core>, cmd: &str, args: Value) -> Result<Value,
         "profile_image" => res(account::profile_image(core, req(&args, "handle")?, req(&args, "sha")?).await),
         "profile_playlist" => res(account::profile_playlist(core, req(&args, "handle")?, req(&args, "id")?).await),
         "profile_follow" => res(account::profile_follow(core, req(&args, "handle")?, req(&args, "on")?).await),
+        "collab_refresh" => res(account::collab_refresh(core).await),
+        "collab_get" => res(account::collab_get(core, req(&args, "id")?).await),
+        "collab_invite" => res(account::collab_invite(core, req(&args, "id")?, opt(&args, "handle")?).await),
+        "collab_revoke_link" => res(account::collab_revoke_link(core, req(&args, "id")?).await),
+        "collab_remove_member" => res(account::collab_remove_member(core, req(&args, "id")?, req(&args, "member")?).await),
+        "collab_invite_info" => res(account::collab_invite_info(core, req(&args, "code")?).await),
+        "collab_accept" => res(account::collab_accept(core, req(&args, "code")?).await),
+        "collab_decline" => res(account::collab_decline(core, req(&args, "code")?).await),
+        "playlist_search" => res(account::playlist_search(core, req(&args, "q")?).await),
         "profile_settings" => res(account::profile_settings(core).await),
         "profile_update" => res(account::profile_update(
             core,
@@ -619,6 +628,7 @@ pub async fn dispatch(core: &Arc<Core>, cmd: &str, args: Value) -> Result<Value,
             system::prefetch_hover(core, req(&args, "track")?);
             Ok(Value::Null)
         }
+        "spatial_check" => Ok(system::spatial_check(core, req(&args, "tracks")?)),
         "warm_track" => Ok(Value::Bool(system::warm_track(core, req(&args, "track")?).await)),
         "update_state" => Ok(system::update_state()),
         "app_outdated" => Ok(system::app_outdated()),

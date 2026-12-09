@@ -13,6 +13,7 @@
   import ToggleButton from "../components/ToggleButton.svelte";
   import EmptyState from "../components/EmptyState.svelte";
   import SongTitle from "../components/SongTitle.svelte";
+  import SongBadges from "../components/SongBadges.svelte";
   import Tog from "../settings/Tog.svelte";
   import FadeScroll from "./panel/FadeScroll.svelte";
   import QueueRow from "./panel/QueueRow.svelte";
@@ -33,7 +34,7 @@
   const offline = $derived(app.backendState.kind === "offline");
 
   type GroupItem = { i: number; tr: Track; gapKey: number };
-  type Group = { head: string; items: GroupItem[] };
+  type Group = { head: string; items: GroupItem[]; link?: boolean };
 
   /** Drop slot (index among the upcoming songs) for a cursor viewport y. */
   function slotAt(clientY: number): number {
@@ -78,7 +79,7 @@
         if (drag && drag.from === i) continue;
         items.push({ i, tr: up[i].track, gapKey: slot++ });
       }
-      out.push({ head, items });
+      out.push({ head, items, link: !!app.queue.context && !!app.playingFromTarget() });
     }
     return out;
   });
@@ -196,8 +197,8 @@
         oncontextmenu={(e) => { e.preventDefault(); e.stopPropagation(); app.openCtx({ x: e.clientX, y: e.clientY, track: cur }); }}>
         <Cover track={cur} size={44} radius={6} />
         <div class="nt">
-          <div class="n1"><SongTitle rating={rating(cur)}>{cur.title}</SongTitle></div>
-          <div class="n2 trunc">{cur.artist}</div>
+          <div class="n1"><SongTitle badges={false} rating={rating(cur)} track={cur}>{cur.title}</SongTitle></div>
+          <div class="n2" style="display: flex; align-items: center; gap: 5px; min-width: 0"><span class="trunc">{cur.artist}</span><SongBadges track={cur} rating={rating(cur)} /></div>
         </div>
       </div>
     </div>
@@ -212,7 +213,12 @@
         <div class="card es" transition:fade={{ duration: 160 }}><EmptyState title={t("queue.empty")} sub={ui.radio ? t("queue.radio_next") : ""} /></div>
       {/if}
       {#each groups as g, gi (g.head)}
-        <div class="sec"><span class="trunc">{g.head}</span></div>
+        <div class="sec">
+          {#if g.link}
+            <!-- "From <list>": opens that playlist, album, mix or artist. -->
+            <button type="button" class="from trunc" onclick={() => app.openPlayingFrom()}>{g.head}</button>
+          {:else}<span class="trunc">{g.head}</span>{/if}
+        </div>
         <div class="card grp">
           {#each g.items as en, ri (`${en.i}${trackKey(en.tr)}`)}
             {@const ggap = gaps[en.gapKey] ?? 0}
@@ -260,6 +266,8 @@
   .n2 { font-size: var(--sm); color: var(--dim); }
   .list { display: flex; flex-direction: column; min-height: 100%; }
   .es { padding: 8px 14px; }
+  .from { min-width: 0; font: inherit; color: inherit; text-align: left; transition: color .12s; }
+  .from:hover { color: var(--text); text-decoration: underline; text-underline-offset: 2px; }
   .sec { flex: none; padding: 12px 4px 6px; display: flex; align-items: center; font-size: calc(11.5px * var(--k)); font-weight: 600; color: rgba(255, 255, 255, .45); }
   .grp { padding: 4px; display: flex; flex-direction: column; }
   .qitem { content-visibility: auto; contain-intrinsic-size: auto 44px; }

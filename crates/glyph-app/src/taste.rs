@@ -64,6 +64,7 @@ pub fn play_context_from_state(
             }
             ListKey::Album { .. } | ListKey::ArtistLiked { .. } => SessionEventContext::Explicit,
             ListKey::Recent => SessionEventContext::Unknown,
+            ListKey::Mix { .. } => SessionEventContext::Radio,
         };
     }
     if let Some(ctx) = context_label {

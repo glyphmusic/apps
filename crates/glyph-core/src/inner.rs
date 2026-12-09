@@ -83,11 +83,12 @@ impl Inner {
     }
 
     /// YouTube runs on this device: chosen in settings, or for now because
-    /// status.glyph.my reports the Companion down (official server only, and
-    /// only when yt-dlp is ready here).
+    /// status.glyph.my reports the Companion down or the server answered a
+    /// YouTube call with 403 (official server only, and only when yt-dlp is
+    /// ready here).
     pub(super) fn youtube_local(&self) -> bool {
         self.config.providers.youtube_mode == config::YouTubeMode::Local
-            || (crate::outage::companion_reported_down()
+            || (crate::outage::companion_out()
                 && self.server.as_ref().is_some_and(|s| crate::outage::is_official(s.base_url()))
                 && self.providers.youtube.as_ref().is_some_and(|y| y.local().is_some()))
     }
@@ -537,6 +538,13 @@ impl Inner {
                     return Ok(None);
                 }
                 Err(e) => {
+                    // 403: the server refuses YouTube for now, so it runs
+                    // here until the server is asked again.
+                    if yt_enabled && crate::outage::note_companion(server.base_url(), &e) && self.youtube_local() {
+                        if let Some(r) = self.local_youtube(t, None).await {
+                            return Ok(Some(r));
+                        }
+                    }
                     // The official server is out: resolve locally below.
                     if crate::outage::note(server.base_url(), &e).await.is_none() {
                         // Server down: YouTube on this machine still works.
@@ -631,6 +639,7 @@ impl Inner {
                 Ok(hit) => hit,
                 Err(e) => {
                     if crate::outage::note(server.base_url(), &e).await.is_some() { tracing::info!("official server out, downloading locally"); break 'server; }
+                    if crate::outage::note_companion(server.base_url(), &e) && self.youtube_local() { break 'server; }
                     if !self.youtube_local() && self.config.providers.youtube_mode == config::YouTubeMode::Server { return Err(e); }
                     tracing::debug!("server download lookup failed: {e}");
                     None

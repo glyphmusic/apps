@@ -1451,6 +1451,9 @@ pub async fn call(core: &Arc<Core>, name: &str, args: &Value) -> Value {
             if core.st().library.playlist(&id).is_none() || name.is_empty() {
                 return fail("No such playlist or empty name.");
             }
+            if crate::commands::is_member_playlist(core, &id) {
+                return fail("Only the owner of this shared playlist can rename it.");
+            }
             core.st().library.rename_playlist(&id, &name);
             core.library_changed();
             ok(json!({ "id": id, "name": name }))
@@ -1459,6 +1462,11 @@ pub async fn call(core: &Arc<Core>, name: &str, args: &Value) -> Value {
             let id = args["id"].as_str().unwrap_or("").to_string();
             if core.st().library.playlist(&id).is_none() {
                 return fail("No such playlist.");
+            }
+            if crate::commands::is_member_playlist(core, &id) {
+                // A shared playlist of someone else: leave it.
+                crate::commands::playlist_delete(core, id);
+                return ok(json!("Left the shared playlist."));
             }
             core.st().library.delete_playlist(&id);
             core.library_changed();
@@ -1473,11 +1481,16 @@ pub async fn call(core: &Arc<Core>, name: &str, args: &Value) -> Value {
             if songs.is_empty() {
                 return fail("No known song refs given.");
             }
-            let n = {
-                let mut st = core.st();
-                songs.into_iter().filter(|t| st.library.add_to_playlist(&id, t.clone())).count()
+            let n = if crate::commands::is_member_playlist(core, &id) {
+                crate::commands::playlist_add(core, id.clone(), songs)
+            } else {
+                let n = {
+                    let mut st = core.st();
+                    songs.into_iter().filter(|t| st.library.add_to_playlist(&id, t.clone())).count()
+                };
+                core.library_changed();
+                n
             };
-            core.library_changed();
             ok(json!(format!("Added {n} songs.")))
         }
         "remove_from_playlist" => {
@@ -1486,8 +1499,7 @@ pub async fn call(core: &Arc<Core>, name: &str, args: &Value) -> Value {
             if core.st().library.playlist(&id).is_none_or(|p| i >= p.tracks.len()) {
                 return fail("No such playlist or index.");
             }
-            core.st().library.remove_from_playlist(&id, i);
-            core.library_changed();
+            crate::commands::playlist_remove(core, id, i);
             ok(json!("Removed."))
         }
         "like" | "unlike" => {
@@ -1848,6 +1860,9 @@ pub async fn call(core: &Arc<Core>, name: &str, args: &Value) -> Value {
             let id = args["id"].as_str().unwrap_or("").to_string();
             if core.st().library.playlist(&id).is_none() {
                 return fail("No such playlist (Liked Songs has no description or picture).");
+            }
+            if crate::commands::is_member_playlist(core, &id) {
+                return fail("Only the owner of this shared playlist can change its details.");
             }
             let mut changed = Vec::new();
             if let Some(cover) = args["cover"].as_str().map(str::trim).filter(|s| !s.is_empty()) {

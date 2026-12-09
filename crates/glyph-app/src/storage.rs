@@ -639,6 +639,9 @@ pub fn playlist_restore_version(core: C, revision: String) -> bool {
 /// (lib/picture.ts: 512 px, lossy WebP where the webview can write it). It is
 /// checked, then kept in the data dir as it is: sync uploads these bytes.
 pub fn playlist_set_cover(core: C, id: String, data: String) -> Res {
+    if crate::commands::is_member_playlist(core, &id) {
+        return Ok(());
+    }
     let bytes = data
         .split_once(";base64,")
         .filter(|(head, _)| head.starts_with("data:image/"))

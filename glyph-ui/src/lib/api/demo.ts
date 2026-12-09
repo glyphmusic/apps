@@ -2,7 +2,7 @@
 // Playback is a clock, data comes from demo-data.ts. More commands live in
 // api/demo/*.ts (each exports `handlers`), so screens can add their own.
 import type { Backend } from "./backend";
-import type { BackendEvents, Config, HomeFeeds, Library, ListKey, PlayerState, QueueState, RecentItem, SearchResults, Snapshot, Track } from "./types";
+import type { BackendEvents, Config, HomeFeeds, Library, ListKey, Playlist, PlayerState, QueueState, RecentItem, SearchResults, Snapshot, Track } from "./types";
 import { sameList, trackKey } from "./types";
 import { bgAdd, bgList, bgRemove } from "./bg-store";
 import { ARTIST_META, ARTISTS, DEMO_NEW_RELEASES, TRACKS, byArtist, demoCover, demoLyrics, findAlbumDef, hash } from "./demo-data";
@@ -59,6 +59,18 @@ export function demoConfig(): Config {
   };
 }
 
+/** The demo's shared playlist: two other people added some of the songs (ids match demo/collab.ts). */
+function collabDemo(p: Playlist): Playlist {
+  const by = ["u-demo-ida_m", "u-demo-teo", "u-demo-demo_user"];
+  const track_added_by: Record<string, string> = {};
+  const track_added_at: Record<string, number> = {};
+  p.tracks.forEach((t, i) => {
+    track_added_at[`${t.source}:${t.id}`] = Date.now() - (p.tracks.length - i) * 7_200_000;
+    if (i % 3 !== 0) track_added_by[`${t.source}:${t.id}`] = by[i % by.length];
+  });
+  return { ...p, track_added_at, track_added_by, collab: { owner: "demo_user", owner_id: "u-demo-demo_user", id: p.id, role: "owner" } };
+}
+
 function demoLibrary(): Library {
   const pick = (...ix: number[]) => ix.map((i) => TRACKS[i % TRACKS.length]);
   return {
@@ -70,7 +82,7 @@ function demoLibrary(): Library {
     ],
     playlists: [
       { id: "pl-1", name: "Late Night Synth", tracks: pick(0, 4, 14, 21, 33, 37, 41, 31), created_at: Date.now() - 864e5 * 20 },
-      { id: "pl-2", name: "Sunday Morning", tracks: pick(23, 24, 33, 34, 41, 43), created_at: Date.now() - 864e5 * 4 },
+      collabDemo({ id: "pl-2", name: "Sunday Morning", tracks: pick(23, 24, 33, 34, 41, 43), created_at: Date.now() - 864e5 * 4 }),
       { id: "pl-3", name: "Indie Classics", tracks: pick(1, 11, 17, 18, 19, 27, 30, 38), created_at: Date.now() - 864e5 },
     ],
     saved_albums: [], pinned: [{ kind: "playlist", id: "pl-1" }], recent_lists: [{ kind: "playlist", id: "pl-2" }],

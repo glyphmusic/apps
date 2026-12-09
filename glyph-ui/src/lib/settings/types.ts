@@ -188,7 +188,7 @@ export interface PluginView {
 // ---- account (glyph_core::account, glyph_protocol) -------------------
 export type LibraryCrypto = "guest" | "starting" | "encrypted" | "escrow" | "locked";
 
-export interface AccountDevice { id: string; name: string; platform: string; last_seen: number; current: boolean; approximate_location?: string | null }
+export interface AccountDevice { id: string; name: string; platform: string; last_seen: number; current: boolean; approximate_location?: string | null; service?: string }
 
 export interface AccountStatus {
   /** The server offers accounts (null = not checked yet). */

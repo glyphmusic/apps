@@ -16,6 +16,7 @@
   import { t, tf } from "../i18n.svelte";
   import { sameList, type ListKey } from "../api/types";
   import { phone } from "./cstate.svelte";
+  import InviteCards from "../pages/lists/InviteCards.svelte";
   const f = $derived(phone.libFilter);
   const set = (n: number) => {
     const next = phone.libFilter === n ? 0 : n;
@@ -119,6 +120,7 @@
     </button>
   </div>
 {:else}
+  <div class="invw"><InviteCards /></div>
   <div class="chips">
     <Chip on={f === 1} onclick={() => set(1)}>{t("library.filter.playlists")}</Chip>
     <Chip on={f === 2} onclick={() => set(2)}>{t("search.filter.albums")}</Chip>
@@ -184,4 +186,6 @@
   .tx { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
   .t { font-size: calc(15px * var(--k)); color: var(--text); }
   .s { display: flex; align-items: center; gap: 5px; min-width: 0; font-size: calc(12.5px * var(--k)); color: var(--dim); }
+  .invw { padding: 0 16px; }
+  .invw:has(:global(.invites)) { margin-bottom: 10px; }
 </style>

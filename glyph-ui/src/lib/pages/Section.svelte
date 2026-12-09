@@ -412,7 +412,7 @@
       {@render colHead(false)}
     </div>
     <div class="rows" bind:this={listEl}>
-      <VirtualRows count={filteredTracks.length} pitch={PITCH} overscan={4}>
+      <VirtualRows count={filteredTracks.length} pitch={PITCH} overscan={12}>
         {#snippet row(i)}
           {@const entry = filteredTracks[i]}
           <SongRow tracks={visibleTracks} index={i} number={entry.idx + 1} album={showAlbumCol} context={section.title} selected={app.selectedRow === i} />

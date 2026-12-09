@@ -59,6 +59,8 @@
   import Icon from "./Icon.svelte";
   import Cover from "./Cover.svelte";
   import SongTitle from "./SongTitle.svelte";
+  import SongBadges from "./SongBadges.svelte";
+  import DownloadCorner from "./DownloadCorner.svelte";
   import ToggleButton from "./ToggleButton.svelte";
   import PlayingBars from "./PlayingBars.svelte";
   import DownloadBadge from "./DownloadBadge.svelte";
@@ -74,8 +76,12 @@
   import { backend } from "../api/backend";
   import { net, netDown, checkOffline } from "../net.svelte";
   import { isUnavailable, checkUnavailable } from "../unavailable.svelte";
+  import Avatar from "../pages/profile/Avatar.svelte";
+  import { avatarOf } from "../collab.svelte";
+  import type { Person } from "../api/types";
   let {
     tracks, index, fromIndex, from = null, album = true, context, selected = false, draggable = false, ondragstart, number, picking = false, picked = false, onpick, lifted = false,
+    by = undefined,
   }: {
     tracks: Track[]; index: number; fromIndex?: number; from?: ListKey | null; album?: boolean; context?: string; selected?: boolean;
     draggable?: boolean; ondragstart?: (e: PointerEvent) => void; number?: number;
@@ -83,6 +89,8 @@
     picking?: boolean; picked?: boolean; onpick?: (e: MouseEvent) => void;
     /** Lifted drag preview: flat lighter surface, grip handle in place of the number. */
     lifted?: boolean;
+    /** A playlist made together: who added the song (`undefined` = no column). */
+    by?: Person | null;
   } = $props();
   const tr = $derived(tracks[index]);
   // What plugins put on this song (badge, tag, own texts, HTML).
@@ -152,10 +160,11 @@
   </span>
   <span class="cvw">
     <Cover track={tr} size={40} radius={6} />
+    {#if dl === "done"}<DownloadCorner radius={6} label={dlTip} />{/if}
     {#if deco}<SongDeco {deco} part="cover" />{/if}
   </span>
   <span class="tx">
-    <span class="tl" class:on={playing}><SongTitle rating={rating(tr)}>{deco?.title ?? tr.title}</SongTitle>{#if deco}<SongDeco {deco} part="title" />{/if}</span>
+    <span class="tl" class:on={playing}><SongTitle rating={rating(tr)} track={tr} badges={false}>{deco?.title ?? tr.title}</SongTitle>{#if deco}<SongDeco {deco} part="title" />{/if}</span>
     <span class="ar">
       {#if dl === "busy"}
         <button
@@ -168,14 +177,16 @@
         >
           <DownloadBadge state="busy" progress={app.downloading[key] ?? null} size={14} cancellable />
         </button>
-      {:else if dl === "done"}
-        <span class="dl" use:tip={dlTip}><DownloadBadge state="done" size={14} /></span>
       {/if}
       {#if deco?.subtitle}<span class="trunc">{deco.subtitle}</span>{:else}<ArtistHoverLink name={tr.artist} track={tr} trunc delay={320} preview={!lifted} />{/if}
+      <SongBadges track={tr} rating={rating(tr)} />
     </span>
   </span>
   {#if album}
     <span class="al trunc">{#if tr.album}<button class="link trunc" onclick={(e) => { e.stopPropagation(); app.openAlbum(tr.album!, tr.artist, [], tr); }}>{tr.album}</button>{/if}</span>
+  {/if}
+  {#if by !== undefined}
+    <span class="by" use:tip={by ? tf("collab.added_by", { who: `@${by.handle}` }) : undefined}>{#if by}<Avatar src={avatarOf(by)} size={22} flat />{/if}</span>
   {/if}
   <span class="like" class:keep={liked}><ToggleButton name="heart" size={15} on={liked} accent="var(--accent)" onclick={() => app.toggleLike(tr)} oncontextmenu={saveMenu(tr)} /></span>
   {#if deco?.html?.row}<SongDeco {deco} part="row" />{/if}
@@ -221,6 +232,7 @@
   .link:hover { color: var(--text); text-decoration: underline; }
   .al { flex: 0 1 200px; width: 200px; min-width: 0; display: flex; font-size: var(--sm); color: var(--faint); }
   @container (max-width: 699px) { .al { display: none; } }
+  .by { flex: none; width: 22px; display: inline-flex; }
   .like { flex: none; opacity: 0; transition: opacity .12s; }
   .like.keep, .row:hover .like { opacity: 1; }
   .du { flex: none; width: 40px; font-size: var(--sm); color: var(--faint); }

@@ -9,6 +9,7 @@
   import ProgressiveImg from "../../components/ProgressiveImg.svelte";
   import ArtistName from "../lists/ArtistName.svelte";
   import CardPlay from "./CardPlay.svelte";
+  import CardSave from "./CardSave.svelte";
   import { artistTrack } from "../lists/actions";
   import { app } from "../../state.svelte";
   import { t } from "../../i18n.svelte";
@@ -34,6 +35,7 @@
     {:else}
       <div class="ph"><Icon name="user-round" size={56} color="rgba(255,255,255,.55)" /></div>
     {/if}
+    <CardSave on={app.follows(name)} onclick={() => app.toggleFollow(name)} label={t(app.follows(name) ? "artist.unfollow" : "artist.follow")} icon="user-round" onIcon="check" />
     <CardPlay {here} onplay={() => app.playArtist(name)} />
   </div>
   <div class="t"><ArtistName {name} badge={14} /></div>

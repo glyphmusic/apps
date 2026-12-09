@@ -13,6 +13,7 @@
   import Icon from "../components/Icon.svelte";
   import Cover from "../components/Cover.svelte";
   import SongTitle from "../components/SongTitle.svelte";
+  import SongBadges from "../components/SongBadges.svelte";
   import IconButton from "../components/IconButton.svelte";
   import PlayGlyph from "../components/PlayGlyph.svelte";
   import { app } from "../state.svelte";
@@ -294,9 +295,9 @@
             <span class="tx">
               <span class="t on">
                 <span class="now-ic"><Icon name="audio-lines" size={14} color="var(--accent)" /></span>
-                <SongTitle rating={rating(cur)}>{cur.title}</SongTitle>
+                <SongTitle badges={false} rating={rating(cur)} track={cur}>{cur.title}</SongTitle>
               </span>
-              <span class="a trunc">{cur.artist}</span>
+              <span class="a" style="display: flex; align-items: center; gap: 5px; min-width: 0"><span class="trunc">{cur.artist}</span><SongBadges track={cur} rating={rating(cur)} /></span>
             </span>
             <button class="now-play" onclick={(e) => { e.stopPropagation(); app.togglePlay(); }} aria-label={t(app.playing ? "common.pause" : "common.play")}>
               <PlayGlyph loading={app.loading} playing={app.playing} size={15} button={38} />
@@ -398,10 +399,11 @@
             {/if}
             <Cover track={u.track} size={46} radius={4} />
             <span class="tx">
-              <span class="t"><SongTitle rating={rating(u.track)}>{u.track.title}</SongTitle></span>
+              <span class="t"><SongTitle badges={false} rating={rating(u.track)} track={u.track}>{u.track.title}</SongTitle></span>
               <span class="a qa">
                 {#if queued}<span class="qd" aria-label={t("queue.added")}><Icon name="list-plus" size={12} color="var(--accent)" /></span>{/if}
                 <span class="trunc">{u.track.artist}</span>
+                <SongBadges track={u.track} rating={rating(u.track)} />
               </span>
             </span>
             <button class="grip" data-drag-own aria-label="Reorder" onpointerdown={(e) => startRowDrag(e, i, u)} onclick={(e) => e.stopPropagation()}>

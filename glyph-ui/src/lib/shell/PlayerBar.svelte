@@ -13,6 +13,7 @@
   import ThinBar from "../components/ThinBar.svelte";
   import Cover from "../components/Cover.svelte";
   import SongTitle from "../components/SongTitle.svelte";
+  import SongBadges from "../components/SongBadges.svelte";
   import Badges from "../components/Badges.svelte";
   import Decode from "../components/Decode.svelte";
   import PlayGlyph from "../components/PlayGlyph.svelte";
@@ -183,9 +184,10 @@
         <button class="open" onclick={() => app.navigate("now_playing")}>
           <Cover track={cur} size={48} radius={6} />
           <span class="nt">
-            <span class="t"><SongTitle rating={rating(cur)}><Decode text={cur.title} key="bar-meta:{key}" /></SongTitle></span>
+            <span class="t"><SongTitle badges={false} rating={rating(cur)} track={cur}><Decode text={cur.title} key="bar-meta:{key}" /></SongTitle></span>
             <span class="a">
               <ArtistHoverLink name={cur.artist} track={cur} asSpan trunc delay={180} class="artist"><Decode text={cur.artist} key="bar-meta:{key}" /></ArtistHoverLink>
+              <SongBadges track={cur} rating={rating(cur)} />
               {#if app.player.source}<Badges source={app.player.source} />{/if}
               {#if app.player.preview}<span class="pv mono">Preview 0:30</span>{/if}
             </span>

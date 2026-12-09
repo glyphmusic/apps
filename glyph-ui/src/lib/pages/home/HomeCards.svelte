@@ -10,6 +10,7 @@
   import ListCover from "../../components/ListCover.svelte";
   import Cover from "../../components/Cover.svelte";
   import SongTitle from "../../components/SongTitle.svelte";
+  import SongBadges from "../../components/SongBadges.svelte";
   import ArtistName from "../lists/ArtistName.svelte";
   import { app } from "../../state.svelte";
   import { t, tf } from "../../i18n.svelte";
@@ -198,9 +199,10 @@
         <div class="c" class:off={!app.allowed(c.track) || unavail} title={unavail && app.allowed(c.track) ? t("tip.track_unavailable") : undefined} onclick={() => app.allowed(c.track) && app.play(topSongs, Math.max(0, si))} oncontextmenu={songMenu(c.track)} onkeydown={(e) => e.key === "Enter" && app.allowed(c.track) && app.play(topSongs, Math.max(0, si))} role="button" tabindex="-1">
           <Cover track={c.track} size={56} radius={8} />
           <div class="tx">
-            <div class="tl"><SongTitle rating={rating(c.track)}>{c.track.title}</SongTitle></div>
+            <div class="tl"><SongTitle badges={false} rating={rating(c.track)} track={c.track}>{c.track.title}</SongTitle></div>
             <div class="sub">
               <ArtistHoverLink name={c.track.artist} track={c.track} trunc delay={300} oncontextmenu={artistMenu(c.track.artist)} />
+              <SongBadges track={c.track} rating={rating(c.track)} />
             </div>
           </div>
         </div>
@@ -219,5 +221,5 @@
   .c.artist { border-radius: 28px 8px 8px 28px; }
   .tx { position: relative; min-width: 0; display: flex; flex-direction: column; gap: 2px; padding-right: 10px; }
   .tl { font-size: var(--md); font-weight: 500; min-width: 0; }
-  .sub { display: flex; min-width: 0; font-size: var(--sm); color: var(--dim); }
+  .sub { display: flex; align-items: center; gap: 5px; min-width: 0; font-size: var(--sm); color: var(--dim); }
 </style>

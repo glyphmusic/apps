@@ -369,10 +369,12 @@ pub fn snapshot(lib: &Library, downloads: &[Track]) -> Snapshot {
         }
         push(k(kind::LIKED, id), v);
     }
-    for p in lib.playlists.iter().filter(|p| !p.local_only) {
+    // Joined playlists of other people live on the server, never in my sync data.
+    for p in lib.playlists.iter().filter(|p| !p.local_only && !p.is_collab_member()) {
         let mut v = serde_json::json!({ "name": p.name, "tracks": p.tracks, "origin": p.origin, "shared_by": p.shared_by });
         if !p.description.is_empty() { v["description"] = Value::String(p.description.clone()); }
         if !p.track_added_at.is_empty() { v["track_added_at"] = serde_json::to_value(&p.track_added_at).unwrap_or_default(); }
+        if !p.track_added_by.is_empty() { v["track_added_by"] = serde_json::to_value(&p.track_added_by).unwrap_or_default(); }
         if let Some(membership) = lib.playlist_membership.get(&p.id) { v["membership"] = serde_json::to_value(membership).unwrap_or_default(); }
         if let Some(bytes) = p.cover.as_deref().and_then(|c| std::fs::read(c).ok()) {
             let sha = sha_hex(&bytes);
@@ -857,7 +859,7 @@ pub fn apply(lib: &mut Library, state: &mut SyncState, items: &[SyncItem], downl
                 }
             }
             kind::PLAYLIST => {
-                if lib.playlists.iter().any(|p| p.id == i.key && p.local_only) { continue; }
+                if lib.playlists.iter().any(|p| p.id == i.key && (p.local_only || p.is_collab_member())) { continue; }
                 let pos = lib.playlists.iter().position(|p| p.id == i.key);
                 if gone {
                     state.known_playlists.remove(&i.key);
@@ -906,6 +908,14 @@ pub fn apply(lib: &mut Library, state: &mut SyncState, items: &[SyncItem], downl
                     }
                     let present_ids: BTreeSet<String> = tracks.iter().map(track_id).collect();
                     track_added_at.retain(|id, _| present_ids.contains(id));
+                    let remote_added_by: BTreeMap<String, String> = v.get("track_added_by").and_then(|v| serde_json::from_value(v.clone()).ok()).unwrap_or_default();
+                    let mut track_added_by = pos.map(|p| lib.playlists[p].track_added_by.clone()).unwrap_or_default();
+                    for (id, by) in remote_added_by {
+                        if !by.is_empty() {
+                            track_added_by.insert(id, by);
+                        }
+                    }
+                    track_added_by.retain(|id, _| present_ids.contains(id));
                     let pl = Playlist {
                         local_only: false,
                         id: i.key.clone(),
@@ -919,6 +929,9 @@ pub fn apply(lib: &mut Library, state: &mut SyncState, items: &[SyncItem], downl
                         shared_by: v["shared_by"].as_str().map(str::to_string),
                         track_added_at,
                         description: crate::library::clean_description(v["description"].as_str().unwrap_or("")),
+                        track_added_by,
+                        // Local metadata (owner's shared playlists), never synced.
+                        collab: pos.and_then(|p| lib.playlists[p].collab.clone()),
                     };
                     match pos {
                         Some(p) => lib.playlists[p] = pl,
@@ -1184,6 +1197,60 @@ mod tests {
         stale.add_to_playlist(&id, song);
         stale.checkpoint_playlists();
         assert!(stale.playlist_membership[&id].values().all(|op| op.present));
+    }
+
+    #[test]
+    fn track_added_by_syncs_and_is_pruned_to_present_tracks() {
+        let mut source = Library::default();
+        let id = source.create_playlist("Together").id.clone();
+        let a = test_track("A", "Artist");
+        let b = test_track("B", "Artist");
+        source.add_to_playlist(&id, a.clone());
+        source.add_to_playlist(&id, b.clone());
+        source.playlist_mut(&id).unwrap().track_added_by.insert(track_id(&a), "user-2".into());
+        source.playlist_mut(&id).unwrap().track_added_by.insert("gone:1".into(), "user-3".into());
+        let items = SyncState::default().changes(&snapshot(&source, &[]), 1);
+        let mut target = Library::default();
+        apply(&mut target, &mut SyncState::default(), &items, &[]);
+        let pl = target.playlist(&id).unwrap();
+        assert_eq!(pl.track_added_by.get(&track_id(&a)).map(String::as_str), Some("user-2"));
+        assert!(!pl.track_added_by.contains_key(&track_id(&b)));
+        assert!(!pl.track_added_by.contains_key("gone:1"));
+        // The owner adding a song again locally makes it the owner's.
+        let mut owner = target.clone();
+        owner.remove_from_playlist(&id, 0);
+        assert!(owner.playlist(&id).unwrap().track_added_by.is_empty());
+        owner.add_to_playlist(&id, a.clone());
+        assert!(!owner.playlist(&id).unwrap().track_added_by.contains_key(&track_id(&a)));
+    }
+
+    #[test]
+    fn member_playlists_stay_out_of_the_snapshot_and_survive_apply() {
+        let mut lib = Library::default();
+        let id = lib.create_playlist("Joined").id.clone();
+        lib.add_to_playlist(&id, test_track("A", "Artist"));
+        let collab = crate::library::CollabRef { owner: "bob".into(), owner_id: "u1".into(), id: "p1".into(), role: "member".into() };
+        lib.playlist_mut(&id).unwrap().collab = Some(collab.clone());
+        let snap = snapshot(&lib, &[]);
+        assert!(!snap.items.iter().any(|(key, _)| key.0 == kind::PLAYLIST && key.1 == id));
+        // A remote item with the same key neither overwrites nor deletes it.
+        let mut other = Library::default();
+        let oid = other.create_playlist("Other").id.clone();
+        other.playlist_mut(&oid).unwrap().id = id.clone();
+        let items = SyncState::default().changes(&snapshot(&other, &[]), 1);
+        apply(&mut lib, &mut SyncState::default(), &items, &[]);
+        let pl = lib.playlist(&id).unwrap();
+        assert_eq!(pl.name, "Joined");
+        assert_eq!(pl.collab.as_ref(), Some(&collab));
+        // Owner metadata stays local and is kept by apply.
+        let mut owner = Library::default();
+        let pid = owner.create_playlist("Mine").id.clone();
+        let own = crate::library::CollabRef { role: "owner".into(), ..collab };
+        owner.playlist_mut(&pid).unwrap().collab = Some(own.clone());
+        let items = SyncState::default().changes(&snapshot(&owner, &[]), 1);
+        assert!(items.iter().all(|i| i.value.as_ref().is_none_or(|v| v.get("collab").is_none())));
+        apply(&mut owner, &mut SyncState::default(), &items, &[]);
+        assert_eq!(owner.playlist(&pid).unwrap().collab.as_ref(), Some(&own));
     }
 
     #[test]

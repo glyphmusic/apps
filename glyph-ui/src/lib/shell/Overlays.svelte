@@ -22,6 +22,9 @@
   import TastePickerModal from "../overlays/TastePickerModal.svelte";
   import UiRefreshModal from "../overlays/UiRefreshModal.svelte";
   import CropDialog from "../pages/profile/CropDialog.svelte";
+  import CollabDialog from "../overlays/CollabDialog.svelte";
+  import CollabAccept from "../overlays/CollabAccept.svelte";
+  import { collab } from "../collab.svelte";
 </script>
 
 <!-- Tauri: the mini player is a window of its own (App.svelte, #mini); Web opens a separate popup, falling back to in-page if blocked. -->
@@ -34,6 +37,8 @@
 {#if app.tastePickerOpen}<TastePickerModal />{/if}
 {#if app.uiRefreshOpen}<UiRefreshModal />{/if}
 {#if app.nameDialog}<NameDialog />{/if}
+{#if collab.inviteFor}<CollabDialog />{/if}
+{#if collab.accept}<CollabAccept />{/if}
 {#if app.confirm}<ConfirmDialog />{/if}
 {#if app.jamOpen}<Jam />{/if}
 {#if app.onboarding}<Onboarding />{/if}

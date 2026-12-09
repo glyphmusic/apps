@@ -161,7 +161,7 @@
   {:else if sub === 2}
     <!-- -------------------------------------------------------------- devices -->
     <div class="dvh">
-      <SectionLabel text={tf("account.devices", { n: st.devices?.length ?? 0, max: st.device_limit })} />
+      <SectionLabel text={tf("account.devices", { n: st.devices?.filter((d) => !d.service || d.service === "music").length ?? 0, max: st.device_limit })} />
       <div class="fl"></div>
       {#if st.devices?.length}
         <div class="dva"><Button kind="danger" icon="log-out" onclick={A.requestSignOutAll}>{t("account.devices.signout_all")}</Button></div>

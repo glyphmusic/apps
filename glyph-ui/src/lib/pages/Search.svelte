@@ -29,13 +29,14 @@
   import { matchPluginItems, partMenu, pluginSearchItems } from "../settings/plugin-parts.svelte";
   import { pl } from "../settings/plugins-state.svelte";
   import Avatar from "./profile/Avatar.svelte";
+  import { imageOf, openPublicPlaylist } from "../collab.svelte";
   import { backend } from "../api/backend";
   import { filterSearchHistory } from "./search/history-filter";
   import { app, type SearchFilter } from "../state.svelte";
   import { registerListNav, scrollVirtualRowIntoView } from "../state/list-nav.svelte";
   import { t, tf } from "../i18n.svelte";
   import { uniqBy } from "../fmt";
-  import { PROVIDER_NAME, primaryArtist, type Profile, type Release, type SearchItem, type Track } from "../api/types";
+  import { PROVIDER_NAME, primaryArtist, type PlaylistHit, type Profile, type Release, type SearchItem, type Track } from "../api/types";
 
   const s = $derived(app.search);
   const filter = $derived(app.searchFilter);
@@ -67,14 +68,32 @@
     return () => { alive = false; clearTimeout(timer); };
   });
   const profRow = $derived(prof && (filter === "all" || filter === "artists") ? prof : null);
+  // Playlists people show on their public profile whose name fits the query.
+  let hits = $state<PlaylistHit[]>([]);
+  let hitsBusy = $state(false);
+  $effect(() => {
+    const q = query.trim();
+    hits = [];
+    if (!q || q.length > 100 || !app.account || offline) { hitsBusy = false; return; }
+    hitsBusy = true;
+    let alive = true;
+    const timer = setTimeout(() => {
+      backend().call<PlaylistHit[] | null>("playlist_search", { q }).then(
+        (r) => { if (alive) { hits = r ?? []; hitsBusy = false; } },
+        () => { if (alive) { hits = []; hitsBusy = false; } },
+      );
+    }, 200);
+    return () => { alive = false; clearTimeout(timer); };
+  });
+  const hitRows = $derived(filter === "all" ? hits.slice(0, 3) : filter === "playlists" ? hits : []);
   // Mixes made for the user that fit the query ("Today's Mix", "hip hop"), All only, max 3.
   const mixRows = $derived(filter === "all" ? (s.mixes ?? []).slice(0, 3) : []);
-  const any = $derived(s.tracks.length > 0 || s.albums.length > 0 || s.artists.length > 0 || s.lyric_hits.length > 0 || mixRows.length > 0 || !!profRow);
+  const any = $derived(filter === "playlists" ? hits.length > 0 : s.tracks.length > 0 || s.albums.length > 0 || s.artists.length > 0 || s.lyric_hits.length > 0 || mixRows.length > 0 || !!profRow || hitRows.length > 0);
   function openProf(p: Profile) { app.openProfilePage(p.handle); }
   const failing = $derived(!offline && (s.errors.length > 0 || !!s.error));
   // "Plugins" only while running plugins add pages or commands (plugin-parts.svelte.ts).
   const hasPlugins = $derived(pluginSearchItems().length > 0);
-  const FILTERS = $derived<[SearchFilter, string][]>([["all", "search.filter.all"], ["tracks", "search.filter.tracks"], ["albums", "search.filter.albums"], ["artists", "search.filter.artists"], ...(hasPlugins ? [["plugins", "search.filter.plugins"] as [SearchFilter, string]] : [])]);
+  const FILTERS = $derived<[SearchFilter, string][]>([["all", "search.filter.all"], ["tracks", "search.filter.tracks"], ["albums", "search.filter.albums"], ["artists", "search.filter.artists"], ...(app.account ? [["playlists", "library.filter.playlists"] as [SearchFilter, string]] : []), ...(hasPlugins ? [["plugins", "search.filter.plugins"] as [SearchFilter, string]] : [])]);
   const pluginRows = $derived(filter === "plugins" ? matchPluginItems(query, 100, true) : []);
   // The last plugin with pages or commands went away: back to All.
   $effect(() => { if (filter === "plugins" && !hasPlugins && pl.loaded) app.searchFilter = "all"; });
@@ -207,6 +226,15 @@
   const spin = $derived(SPIN[Math.floor(app.clock / 80) % SPIN.length]);
   const curly = (q: string) => `“${q}”`;
 </script>
+
+{#snippet hitRow(h: PlaylistHit)}
+  {@const cover = imageOf(h.owner.handle, h.cover)}
+  <div class="grow" onclick={() => openPublicPlaylist(h)} onkeydown={(e) => e.key === "Enter" && openPublicPlaylist(h)} role="button" tabindex="-1">
+    <span class="pcov">{#if cover}<img src={cover} alt="" draggable="false" />{:else}<Icon name="list-music" size={20} color="var(--dim)" />{/if}</span>
+    <div class="gt"><div class="g1 trunc">{h.name}</div><div class="g2 trunc">{t("search.kind.playlist")} • @{h.owner.handle}</div></div>
+    <div class="gn">{tf("common.n_songs", { n: h.songs })}</div>
+  </div>
+{/snippet}
 
 <div class="search">
   <!-- Phones (app.compact): the title sits in the compact header, filters only
@@ -347,7 +375,7 @@
       <EmptyState icon="search" title={t("search.empty.title")} sub={t("search.empty.sub")} />
     {/if}
   {:else}
-    <SkeletonSwap loading={!any && (s.loading || (atQ && profBusy))}>
+    <SkeletonSwap loading={!any && (filter === "playlists" ? hitsBusy : s.loading || (atQ && profBusy))}>
       {#snippet skeleton()}
         <div class="skel">
           {#if filter === "all"}
@@ -360,7 +388,7 @@
           {/if}
         </div>
       {/snippet}
-      {#if !any && s.errors.length}
+      {#if !any && filter !== "playlists" && s.errors.length}
         <EmptyState icon="refresh-cw" title={t("search.unavailable")} sub={t("search.retry_sources")} />
       {:else if !any && atQ && profSignedOut}
         <EmptyState icon="user-round" title={t("profile.signed_out")} sub={t("profile.signed_out.sub")} />
@@ -391,6 +419,7 @@
           {#each mixRows as m (m.id)}
             <MixRow mix={m} />
           {/each}
+          {#each hitRows as h (h.owner.id + ":" + h.id)}{@render hitRow(h)}{/each}
 
           {#if s.lyric_hits.length}
             {@const hits = s.lyric_hits.map((h) => h.track)}
@@ -407,6 +436,10 @@
               {#snippet row(i)}<TrackRow tracks={s.tracks} index={i + leadCount} kind="search" />{/snippet}
             </VirtualRows>
           </div>
+        </div>
+      {:else if filter === "playlists"}
+        <div class="list">
+          {#each hitRows as h (h.owner.id + ":" + h.id)}{@render hitRow(h)}{/each}
         </div>
       {:else if filter === "albums"}
         <div class="list">
@@ -491,6 +524,8 @@
   .g1 { font-size: var(--md); }
   .g2 { font-size: var(--sm); color: var(--dim); }
   .gn { font-size: var(--sm); color: var(--dim); }
+  .pcov { flex: none; width: 44px; height: 44px; border-radius: 6px; overflow: hidden; display: grid; place-items: center; background: rgba(255, 255, 255, .06); }
+  .pcov img { width: 100%; height: 100%; object-fit: cover; animation: fade-in .3s var(--ease) both; }
   /* lyric hits */
   .lyr { display: flex; flex-direction: column; gap: 2px; padding-bottom: 10px; }
   .lh { display: flex; align-items: center; gap: 8px; padding: 2px 10px 6px; font-size: var(--md); font-weight: 600; }

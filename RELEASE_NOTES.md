@@ -1,7 +1,9 @@
-# Glyph 0.16.4 - 2026-12-08
+# Glyph 0.17.0 - 2026-12-09
 
-- **Temporary local mode during outages**: when the Glyph server is down, search, YouTube and recommendations run on this device until it is back.
-- **Smoother lists and menus**: lists scroll while you drag, menus no longer cover their button, a tidier settings list and vibration on the phone.
-- **Fixes**: music videos load again, artist hover cards keep their banner, faster artist pages and covers.
+- **Playlists made together**: invite people with a link or by name, see who added each song, and find playlists others show on their profile.
+- **Spatial audio with real surround**: Glyph finds 5.1 / 7.1 versions of your songs and plays them when Spatial is on.
+- **Smaller things**: a save/like/follow button on every Home card, pull down to refresh on the phone, a *Don't show this again* switch in the update window, and video tips in the feature guide.
+- **Linux**: AppImage in every release and Flatpak files for Flathub.
+- **Fixes**: smoother scrolling on fast Windows screens, search mixes stay in their genre, and mixes show as one card in Recently played.
 
 See CHANGELOG.md for the complete changes.

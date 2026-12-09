@@ -4,6 +4,7 @@
   // mark top left, a big lowercase label (what is in the mix) bottom left, hover play
   // button. Clicking opens the full mix; play button starts it at once.
   import CardPlay from "./CardPlay.svelte";
+  import CardSave from "./CardSave.svelte";
   import MixCover from "../../brand/MixCover.svelte";
   import { mixLabel } from "../../brand/mix-cover";
   import { app } from "../../state.svelte";
@@ -21,22 +22,19 @@
 
   const here = $derived(!!app.player.current && app.queue.context === mix.title);
 
-  function openMix() {
-    app.openSection({
-      title: mix.title,
-      icon: mix.kind === "time" ? "clock" : mix.kind === "weekly" ? "calendar" : mix.kind === "discovery" || mix.kind === "intent" ? "sparkles" : "disc-3",
-      tracks: mix.tracks,
-      subtitle: mix.subtitle,
-      tags: mix.tags,
-      by: t("search.mix.by"),
-      accentHue: mix.accent_hue,
-      mix: { id: mix.id, label },
-      canSavePlaylist: true,
-    });
+  const openMix = () => app.openMix(mix);
+
+  // Saved = a playlist of the mix's name exists (saving makes a copy; it is
+  // never deleted from here).
+  const saved = $derived(app.library.playlists.some((p) => p.name === mix.title));
+  async function saveMix() {
+    if (saved || !mix.tracks.length) return;
+    await app.createPlaylist(mix.title, mix.tracks);
+    app.toast(t("taste.mix.saved_playlist"), "ok");
   }
 
   function playMix() {
-    if (mix.tracks.length) app.play(mix.tracks, 0, mix.title);
+    if (mix.tracks.length) app.play(mix.tracks, 0, mix.title, app.mixKey(mix));
   }
 </script>
 
@@ -49,6 +47,7 @@
 >
   <div class="art">
     <MixCover size={ART} hue={mix.accent_hue} id={mix.id} {label} />
+    <CardSave on={saved} onclick={saveMix} label={t(saved ? "taste.mix.saved_playlist" : "taste.mix.save_playlist")} />
     <CardPlay {here} onplay={playMix} />
   </div>
   <div class="t trunc">{mix.title}</div>

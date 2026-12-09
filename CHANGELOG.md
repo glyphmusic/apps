@@ -1,11 +1,30 @@
 # Changelog
 
-## Unreleased
+## 0.17.0 - 2026-12-09
 
 ### Added
 
+- Playlists: invite people to edit a playlist with you (by link or by name), see who added each song, and search playlists others show on their profile.
+- Phone: pull down at the top of Home to refresh it.
 - Linux: every release now has an AppImage (`glyph-<version>-linux-x64.AppImage` and `-arm64`). It runs without installing and updates itself in place.
 - Linux: Flatpak files for Flathub (`packaging/flatpak`). Inside Flatpak, Glyph leaves updates to Flatpak and hides the start-with-computer option.
+- Home: every card gets a small button next to play: like songs, save albums and mixes, follow artists.
+- Playlists show the day they were created, and a short guided tour explains a playlist the first time you open one.
+- Update window: a *Don't show this again* switch. Turn it back on in Settings > About.
+- Spatial audio: Glyph looks for real surround versions (5.1 / 7.1) of your songs in the background (the song's own video, or another upload of the same song) and plays them when Spatial is on. Songs that have one get an orbit icon next to the title. Settings say that not every song supports it.
+
+### Changed
+
+- Account: the device limit now counts only Glyph Music devices. Glyph Browser has its own, and the Glyph ID page none.
+- Feature guide: each tip now shows a short video recorded in the app instead of a drawn scene, with less text.
+- When the Glyph server refuses YouTube (403), YouTube plays on this device for 10 minutes, then Glyph asks the server again by itself.
+
+### Fixed
+
+- Windows: scrolling runs at the full refresh rate of your screen (before about half on fast monitors). Pages are now scrolled by the graphics card, the scrollbar follows on its own, long song lists get the next rows ready earlier, and newly loaded pictures no longer hold up the page.
+- Spatial audio no longer fakes it: stereo songs play in normal stereo, and real surround songs sound wide and around you instead of close to mono.
+- Search mixes stick to what you typed: a "rock" mix no longer gets rap or chart hits of other genres.
+- Mixes now show up in Recently played as one card instead of all their songs, and *Playing from* a mix opens that mix.
 
 ## 0.16.4 - 2026-12-08
 

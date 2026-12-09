@@ -20,6 +20,7 @@
   import ThinBar from "../components/ThinBar.svelte";
   import Cover from "../components/Cover.svelte";
   import SongTitle from "../components/SongTitle.svelte";
+  import SongBadges from "../components/SongBadges.svelte";
   import Badges from "../components/Badges.svelte";
   import EmptyState from "../components/EmptyState.svelte";
   import PlayGlyph from "../components/PlayGlyph.svelte";
@@ -94,10 +95,11 @@
 {#snippet meta()}
   {#if cur}
     <div class="meta">
-      <div class="title" class:zen><SongTitle rating={rating(cur)}>{cur.title}</SongTitle></div>
+      <div class="title" class:zen><SongTitle badges={false} rating={rating(cur)} track={cur}>{cur.title}</SongTitle></div>
       <div class="by">
         <Badges track={cur} />
         <ArtistHoverLink name={cur.artist} track={cur} trunc delay={180} class="artist" />
+        <SongBadges track={cur} rating={rating(cur)} />
         {#if app.player.preview}<span class="pv mono">Preview 0:30</span>{/if}
       </div>
     </div>
@@ -129,10 +131,11 @@
             <div class="cov-wrap" oncontextmenu={trackMenu}><Cover track={cur} size={cover} radius={14} /></div>
             <div class="meta-row">
               <div class="meta left-align" oncontextmenu={trackMenu}>
-                <div class="title"><SongTitle rating={rating(cur)}>{cur.title}</SongTitle></div>
+                <div class="title"><SongTitle badges={false} rating={rating(cur)} track={cur}>{cur.title}</SongTitle></div>
                 <div class="by">
                   <Badges track={cur} />
                   <ArtistHoverLink name={cur.artist} track={cur} trunc delay={180} class="artist" />
+        <SongBadges track={cur} rating={rating(cur)} />
                   {#if app.player.preview}<span class="pv mono">Preview 0:30</span>{/if}
                 </div>
               </div>

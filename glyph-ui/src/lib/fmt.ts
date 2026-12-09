@@ -17,6 +17,12 @@ export function fmtTotal(ms: number): string {
 }
 
 /** Plain sans-serif list metadata without brackets (e.g. `8 Songs · 39:18`). */
+/** A day in the app's language, e.g. "12 Mar 2026" / "12. März 2026". */
+export function fmtDay(ms: number, lang?: string): string {
+  try { return new Date(ms).toLocaleDateString(lang, { day: "numeric", month: "short", year: "numeric" }); }
+  catch { return new Date(ms).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" }); }
+}
+
 export function listMeta(n: number, totalMs: number, singular: string, many: string): string {
   return `${n === 1 ? `1 ${singular}` : many} · ${fmtTotal(totalMs)}`;
 }

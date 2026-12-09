@@ -996,6 +996,51 @@ pub async fn profile_follow(core: C<'_>, handle: String, on: bool) -> Res<Value>
 }
 
 #[tauri::command(rename_all = "snake_case")]
+pub async fn collab_refresh(core: C<'_>) -> Res<glyph_core::server_client::CollabList> {
+    account::collab_refresh(&core).await
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub async fn collab_get(core: C<'_>, id: String) -> Res<Option<glyph_core::server_client::CollabPlaylist>> {
+    account::collab_get(&core, id).await
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub async fn collab_invite(core: C<'_>, id: String, handle: Option<String>) -> Res<glyph_core::server_client::CollabInviteLink> {
+    account::collab_invite(&core, id, handle).await
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub async fn collab_revoke_link(core: C<'_>, id: String) -> Res<()> {
+    account::collab_revoke_link(&core, id).await
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub async fn collab_remove_member(core: C<'_>, id: String, member: String) -> Res<()> {
+    account::collab_remove_member(&core, id, member).await
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub async fn collab_invite_info(core: C<'_>, code: String) -> Res<glyph_core::server_client::InviteInfo> {
+    account::collab_invite_info(&core, code).await
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub async fn collab_accept(core: C<'_>, code: String) -> Res<glyph_core::server_client::CollabSummary> {
+    account::collab_accept(&core, code).await
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub async fn collab_decline(core: C<'_>, code: String) -> Res<()> {
+    account::collab_decline(&core, code).await
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub async fn playlist_search(core: C<'_>, q: String) -> Res<Vec<glyph_core::server_client::PlaylistHit>> {
+    account::playlist_search(&core, q).await
+}
+
+#[tauri::command(rename_all = "snake_case")]
 pub async fn profile_settings(core: C<'_>) -> Res<Value> {
     account::profile_settings(&core).await
 }

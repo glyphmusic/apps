@@ -62,6 +62,8 @@ interface WebPlaybackSession {
   listened_ms: number;
   counted_play: boolean;
   saved_at: number;
+  /** The list, album or mix the queue was started from (Recently played, "Playing from"). */
+  playing_from?: ListKey | null;
 }
 
 const playbackStorageKey = (accountId: string | null) =>
@@ -803,6 +805,7 @@ export class WebBackend implements Backend {
     const idx = raw?.queue?.index != null && raw.queue.index >= 0 && raw.queue.index < items.length ? raw.queue.index : null;
     const user = idx != null ? Math.max(0, Math.min(raw?.queue?.user ?? 0, Math.max(0, items.length - idx - 1))) : 0;
     this.queue = { items, index: idx, user, context: raw?.queue?.context ?? null };
+    this.playingFrom = raw?.playing_from ?? null;
     const cur = idx != null ? items[idx] ?? null : null;
     const key = cur ? trackKey(cur) : null;
     const rawDur = raw?.duration != null && Number.isFinite(raw.duration) && raw.duration > 0 ? raw.duration : null;
@@ -847,6 +850,7 @@ export class WebBackend implements Backend {
       listened_ms: this.playTrackState?.listenedMs ?? 0,
       counted_play: this.playTrackState?.countedPlay ?? false,
       saved_at: Date.now(),
+      playing_from: this.playingFrom,
     };
   }
 
@@ -2296,10 +2300,17 @@ export class WebBackend implements Backend {
         this.saveLibrary();
         return id;
       },
-      playlist_rename: (a) => { const x = playlist(a.id); if (x) x.name = a.name; this.saveLibrary(); },
+      playlist_rename: (a) => {
+        const x = playlist(a.id);
+        if (x?.collab?.role === "member") { this.toast("collab.owner_only", "info"); return; }
+        if (x) x.name = a.name;
+        this.saveLibrary();
+      },
       playlist_delete: (a) => {
         const x = playlist(a.id);
         if (!x) return;
+        // Deleting a joined playlist means leaving it.
+        if (x.collab?.role === "member") { void this.account.collabLeave(x.id); return; }
         lib().playlists = lib().playlists.filter((y) => y.id !== a.id);
         lib().playlist_trash = [{ id: x.id, name: x.name, playlist: x, at: Date.now() }, ...(lib().playlist_trash ?? [])].slice(0, 30);
         this.saveLibrary();
@@ -2316,10 +2327,30 @@ export class WebBackend implements Backend {
         const x = playlist(a.id);
         if (x) {
           const added = a.tracks as Track[];
+          if (x.collab?.role === "member") {
+            // Change it here at once, then tell the server (it answers with the real list).
+            const have = new Set(x.tracks.map((t) => `${t.source}:${t.id}`));
+            const fresh = added.filter((t) => !have.has(`${t.source}:${t.id}`));
+            const me = this.account.myUserId();
+            x.track_added_at = x.track_added_at ?? {};
+            x.track_added_by = x.track_added_by ?? {};
+            const base = Date.now();
+            fresh.forEach((t, i) => {
+              const tid = `${t.source}:${t.id}`;
+              x.track_added_at![tid] = base + i;
+              if (me) x.track_added_by![tid] = me;
+            });
+            x.tracks.push(...fresh);
+            this.saveLibrary();
+            if (fresh.length) void this.account.collabEdit(x.id, fresh, []);
+            return;
+          }
           x.track_added_at = x.track_added_at ?? {};
           const maxTs = Object.values(x.track_added_at).reduce((m, v) => (v > m ? v : m), 0);
           const base = Math.max(Date.now(), maxTs + 1);
           added.forEach((t, i) => { x.track_added_at![`${t.source}:${t.id}`] = base + i; });
+          // Added by the owner: no "added by" entry.
+          if (x.track_added_by) for (const t of added) delete x.track_added_by[`${t.source}:${t.id}`];
           x.tracks.push(...added);
         }
         this.saveLibrary();
@@ -2328,9 +2359,16 @@ export class WebBackend implements Backend {
         const x = playlist(a.id);
         if (x) {
           const [removed] = x.tracks.splice(a.index, 1);
-          if (removed && x.track_added_at) {
+          if (removed) {
             const tid = `${removed.source}:${removed.id}`;
-            if (!x.tracks.some((t) => `${t.source}:${t.id}` === tid)) delete x.track_added_at[tid];
+            const gone = !x.tracks.some((t) => `${t.source}:${t.id}` === tid);
+            if (gone && x.track_added_at) delete x.track_added_at[tid];
+            if (gone && x.track_added_by) delete x.track_added_by[tid];
+            if (gone && x.collab?.role === "member") {
+              this.saveLibrary();
+              void this.account.collabEdit(x.id, [], [tid]);
+              return;
+            }
           }
         }
         this.saveLibrary();
@@ -2339,20 +2377,29 @@ export class WebBackend implements Backend {
         const x = playlist(a.id);
         if (!x) return;
         const drop = new Set<number>(a.indices);
+        const before = x.tracks.map((t) => `${t.source}:${t.id}`);
         x.tracks = x.tracks.filter((_, i) => !drop.has(i));
+        const present = new Set(x.tracks.map((t) => `${t.source}:${t.id}`));
         if (x.track_added_at) {
-          const present = new Set(x.tracks.map((t) => `${t.source}:${t.id}`));
           for (const tid of Object.keys(x.track_added_at)) if (!present.has(tid)) delete x.track_added_at[tid];
         }
+        if (x.track_added_by) {
+          for (const tid of Object.keys(x.track_added_by)) if (!present.has(tid)) delete x.track_added_by[tid];
+        }
         this.saveLibrary();
+        if (x.collab?.role === "member") {
+          const removed = [...new Set(before.filter((tid) => !present.has(tid)))];
+          if (removed.length) void this.account.collabEdit(x.id, [], removed);
+        }
       },
-      playlist_move: (a) => { const x = playlist(a.id); if (x) { const [it] = x.tracks.splice(a.from, 1); x.tracks.splice(a.to, 0, it); } this.saveLibrary(); },
+      playlist_move: (a) => { const x = playlist(a.id); if (x?.collab?.role === "member") { this.toast("collab.owner_only", "info"); return; } if (x) { const [it] = x.tracks.splice(a.from, 1); x.tracks.splice(a.to, 0, it); } this.saveLibrary(); },
       // The UI picks and encodes the picture (lib/picture.ts); it stays in the browser.
       playlist_set_cover: (a) => {
         const x = playlist(a.id);
+        if (x?.collab?.role === "member") { this.toast("collab.owner_only", "info"); return; }
         if (x && typeof a.data === "string" && a.data.startsWith("data:image/")) { x.cover = a.data; this.saveLibrary(); }
       },
-      playlist_remove_cover: (a) => { const x = playlist(a.id); if (x) { x.cover = null; this.saveLibrary(); } },
+      playlist_remove_cover: (a) => { const x = playlist(a.id); if (x?.collab?.role === "member") { this.toast("collab.owner_only", "info"); return; } if (x) { x.cover = null; this.saveLibrary(); } },
       list_insert: (a) => {
         const l = a.list as ListKey, tr = a.track as Track, i = a.index as number;
         if (l.kind === "playlist") playlist(l.id)?.tracks.splice(i, 0, tr);

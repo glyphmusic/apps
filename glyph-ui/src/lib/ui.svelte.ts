@@ -250,7 +250,9 @@ export function setGlow(g: Glow | null, solidDarkInk = false) {
 }
 function updateInks() {
   if (contrastMode !== "auto") return;
-  if (!glow || document.hidden || glow.isPaused() || holdingStill() || inked.size === 0) return;
+  // Not while a page scrolls: reading where the text sits would cost the
+  // scroll a frame; the next check comes a moment later.
+  if (!glow || document.hidden || glow.isPaused() || holdingStill() || glow.scrolledLately() || inked.size === 0) return;
   for (const el of inked) {
     const lum = glow.lumAt(el.getBoundingClientRect());
     if (lum == null) continue;
@@ -535,7 +537,10 @@ export function fadeEdges(el: HTMLElement, initial: FadeEdgesOpts = {}) {
   });
   mo.observe(el, { childList: true });
 
-  el.addEventListener("scroll", update, { passive: true });
+  // Worked out at the start of the next frame, not inside the scroll event:
+  // reading the page size there forced the browser to lay the page out early.
+  const onScroll = () => { if (!raf) raf = requestAnimationFrame(update); };
+  el.addEventListener("scroll", onScroll, { passive: true });
   update();
   schedule();
 
@@ -548,7 +553,7 @@ export function fadeEdges(el: HTMLElement, initial: FadeEdgesOpts = {}) {
       cancelAnimationFrame(raf);
       clearTimeout(later);
       uiResumeListeners.delete(schedule);
-      el.removeEventListener("scroll", update);
+      el.removeEventListener("scroll", onScroll);
       ro.disconnect();
       mo.disconnect();
       if (lastMask) {

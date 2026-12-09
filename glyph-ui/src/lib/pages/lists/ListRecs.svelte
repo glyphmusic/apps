@@ -6,6 +6,7 @@
   import Button from "../../components/Button.svelte";
   import Cover from "../../components/Cover.svelte";
   import SongTitle from "../../components/SongTitle.svelte";
+  import SongBadges from "../../components/SongBadges.svelte";
   import Skeleton from "../../components/Skeleton.svelte";
   import SkeletonSwap from "../../components/SkeletonSwap.svelte";
   import { app } from "../../state.svelte";
@@ -95,9 +96,10 @@
           <div class="rec-row" class:off={!app.allowed(tr) || unavail} title={unavail ? t("tip.track_unavailable") : undefined} role="row" tabindex="-1" onclick={() => app.play(recTracks, i)} onkeydown={(e) => e.key === "Enter" && app.play(recTracks, i)}>
             <Cover track={tr} size={40} radius={6} />
             <span class="rec-tx">
-              <span class="rec-tl"><SongTitle rating={rating(tr)}>{tr.title}</SongTitle></span>
+              <span class="rec-tl"><SongTitle badges={false} rating={rating(tr)} track={tr}>{tr.title}</SongTitle></span>
               <span class="rec-ar">
                 <ArtistHoverLink name={tr.artist} track={tr} trunc delay={320} />
+                <SongBadges track={tr} rating={rating(tr)} />
               </span>
             </span>
             {#if showAlbumCol}
@@ -130,7 +132,7 @@
   .rec-row:hover { background: rgba(255, 255, 255, .05); }
   .rec-tx { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
   .rec-tl { font-size: var(--md); color: var(--text); min-width: 0; }
-  .rec-ar { display: flex; align-items: center; min-width: 0; font-size: var(--sm); color: var(--dim); }
+  .rec-ar { display: flex; align-items: center; gap: 5px; min-width: 0; font-size: var(--sm); color: var(--dim); }
   .rec-al { flex: 0 1 200px; width: 200px; min-width: 0; display: flex; font-size: var(--sm); color: var(--faint); }
   .link { max-width: 100%; font-weight: 500; color: var(--text); }
   .link:hover { text-decoration: underline; }

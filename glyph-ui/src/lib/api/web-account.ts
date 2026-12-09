@@ -3,7 +3,7 @@
 // glyph-tauri::account commands.
 import { encodePicture, pictureCanvas } from "../picture";
 import type {
-  Account, BackendEvents, Config, Library, LibraryFolder, ListKey, Playlist, Profile, RecentItem, SearchItem, Track,
+  Account, BackendEvents, CollabList, CollabPlaylist, CollabRef, Config, Library, LibraryFolder, ListKey, Playlist, Profile, RecentItem, SearchItem, Track,
 } from "./types";
 import type { ProfileSettingsData } from "../settings/types";
 import { listId, normalizeProfileSections, sameList, trackKey } from "./types";
@@ -31,7 +31,14 @@ const MAX_SINGLE_ITEM_BYTES = 980_000;
 interface PushEntry {
   sealed: SyncItem;
   plain?: SyncItem;
+  /** `readable`: `sealed` is the readable copy of a playlist the server may read.
+   *  `plain_gone`: retires a readable copy. */
+  mode?: "readable" | "plain_gone";
 }
+
+/** Library id of a joined playlist. */
+const collabLibId = (ownerId: string, id: string) => `collab:${ownerId}:${id}`;
+const isMemberCollab = (p: Playlist) => p.collab?.role === "member" || p.id.startsWith("collab:");
 
 function chunkPushEntries(entries: PushEntry[]): PushEntry[][] {
   const enc = new TextEncoder();
@@ -82,6 +89,8 @@ interface SyncJournal {
   /** Settings sections as the account last had them (fields the web does
    *  not know are sent back unchanged). */
   settings?: Record<string, Record<string, unknown>>;
+  /** Playlist id -> rev of its readable server copy (readable playlists only). */
+  plainRevs?: Record<string, number>;
 }
 
 interface KeyStore {
@@ -158,6 +167,9 @@ function playlistSyncValue(p: Playlist) {
   };
   if (p.track_added_at && Object.keys(p.track_added_at).length > 0) {
     out.track_added_at = p.track_added_at;
+  }
+  if (p.track_added_by && Object.keys(p.track_added_by).length > 0) {
+    out.track_added_by = p.track_added_by;
   }
   return out;
 }
@@ -259,6 +271,10 @@ export class WebAccountManager {
   /** Space the account uses on the server (null: unknown or no limit there). */
   private storage: { used_bytes: number; limit_bytes: number } | null = null;
   private syncing = false;
+  /** Own playlist ids the server may read: shown on the profile, or shared with people. */
+  private readable = new Set<string>();
+  /** Last answer of `GET /v1/collab`. */
+  private collabState: CollabList | null = null;
   private syncError: string | null = null;
   private lastSyncedAt: number | null = null;
   private keysLocked = false;
@@ -876,6 +892,11 @@ export class WebAccountManager {
             plainRemote.push({ ...opened.item, rev: it.rev });
           }
         } else {
+          if (it.kind === SYNC_KIND.PLAYLIST) {
+            const pr = (journal.plainRevs ??= {});
+            if (it.deleted || it.value == null) delete pr[it.key];
+            else pr[it.key] = it.rev ?? latestRev;
+          }
           plainRemote.push(it);
         }
       }
@@ -885,13 +906,46 @@ export class WebAccountManager {
       }
       journal.rev = latestRev;
 
+      // Joined playlists, and which of mine have people in them (the server reads those).
+      await this.refreshCollab().catch(() => null);
+      await this.refreshReadable().catch(() => null);
+
       // 2. Build local outbox (only if we have DataKey)
       if (dataKey) {
         const keyringOut = await this.buildKeyringOutbox(accountId, s.device_id, s.account.has_password, dataKey, journal);
         const plainDiff = this.collectLocalDiff(journal);
+        this.addReadableForced(plainDiff, journal);
         const pushEntries: PushEntry[] = keyringOut.map((sealed) => ({ sealed }));
+        const plainRevs = (journal.plainRevs ??= {});
 
         for (const pItem of plainDiff) {
+          if (pItem.kind === SYNC_KIND.PLAYLIST) {
+            const hasPlain = plainRevs[pItem.key] !== undefined;
+            if (!pItem.deleted && this.readable.has(pItem.key)) {
+              // The server reads this playlist (shared with people or shown on the profile).
+              const value = { ...(pItem.value as Record<string, unknown>), public: true };
+              pushEntries.push({
+                sealed: { ...pItem, value, rev: plainRevs[pItem.key] ?? 0 },
+                plain: pItem,
+                mode: "readable",
+              });
+              const blind = await dataKey.blind(pItem.kind, pItem.key);
+              const sealedKnown = journal.known[`${SYNC_KIND.E2E_PLAYLIST}\0${blind}`];
+              if (sealedKnown) {
+                const gone = await dataKey.sealItem({ ...pItem, deleted: true, value: undefined });
+                gone.rev = sealedKnown.rev;
+                pushEntries.push({ sealed: gone });
+              }
+              continue;
+            }
+            if (hasPlain) {
+              // No longer readable (or deleted): retire the readable copy.
+              pushEntries.push({
+                sealed: { kind: SYNC_KIND.PLAYLIST, key: pItem.key, value: undefined, updated_at: pItem.updated_at, deleted: true, rev: plainRevs[pItem.key] },
+                mode: "plain_gone",
+              });
+            }
+          }
           const sealed = await dataKey.sealItem(pItem);
           journal.blind[sealed.key] = [pItem.kind, pItem.key];
           const blindKnown = journal.known[`${sealed.kind}\0${sealed.key}`];
@@ -903,6 +957,17 @@ export class WebAccountManager {
           const pushed = await this.runAuthed((t) => this.withSyncRetry(() => server.syncPush(t, chunk.map((e) => e.sealed))));
           journal.rev = pushed.rev;
           for (const entry of chunk) {
+            if (entry.mode === "plain_gone") {
+              delete (journal.plainRevs ??= {})[entry.sealed.key];
+              continue;
+            }
+            if (entry.mode === "readable" && entry.plain) {
+              (journal.plainRevs ??= {})[entry.plain.key] = pushed.rev;
+              journal.known[`${entry.plain.kind}\0${entry.plain.key}`] = {
+                hash: quickHash(entry.plain.value), rev: pushed.rev, updated_at: entry.plain.updated_at,
+              };
+              continue;
+            }
             if (entry.plain) {
               const pItem = entry.plain;
               if (pItem.kind === SYNC_KIND.LIKED_CLEAR && !pItem.deleted) {
@@ -1033,6 +1098,8 @@ export class WebAccountManager {
           // Update in place so a changed playlist keeps its spot in the library.
           const at = lib.playlists.findIndex((p) => p.id === it.key);
           const prevAddedAt = at >= 0 ? lib.playlists[at].track_added_at : undefined;
+          const prevAddedBy = at >= 0 ? lib.playlists[at].track_added_by : undefined;
+          const prevCollab = at >= 0 ? lib.playlists[at].collab : undefined;
           lib.playlists = lib.playlists.filter((p) => p.id !== it.key);
           if (!it.deleted && it.value?.name) {
             const tracks = Array.isArray(it.value.tracks) ? it.value.tracks.map(canonicalTrack) : [];
@@ -1046,6 +1113,15 @@ export class WebAccountManager {
             for (const k of Object.keys(mergedAdded)) {
               if (!present.has(k)) delete mergedAdded[k];
             }
+            const mergedBy: Record<string, string> = { ...(prevAddedBy ?? {}) };
+            if (it.value.track_added_by && typeof it.value.track_added_by === "object") {
+              for (const [k, v] of Object.entries(it.value.track_added_by as Record<string, unknown>)) {
+                if (typeof v === "string" && v) mergedBy[k] = v;
+              }
+            }
+            for (const k of Object.keys(mergedBy)) {
+              if (!present.has(k)) delete mergedBy[k];
+            }
             const pl: Playlist = {
               id: it.key,
               name: String(it.value.name),
@@ -1054,6 +1130,8 @@ export class WebAccountManager {
               created_at: Number(it.value.created_at) || 0,
               local_only: false,
               ...(Object.keys(mergedAdded).length > 0 ? { track_added_at: mergedAdded } : {}),
+              ...(Object.keys(mergedBy).length > 0 ? { track_added_by: mergedBy } : {}),
+              ...(prevCollab ? { collab: prevCollab } : {}),
             };
             if (at >= 0) lib.playlists.splice(at, 0, pl);
             else lib.playlists.push(pl);
@@ -1226,7 +1304,7 @@ export class WebAccountManager {
       put(SYNC_KIND.LIKED, k, val);
     }
     for (const p of lib.playlists) {
-      if (p.local_only) continue;
+      if (p.local_only || isMemberCollab(p)) continue;
       put(SYNC_KIND.PLAYLIST, p.id, playlistSyncValue(p));
     }
     for (const a of lib.saved_albums) {
@@ -1329,6 +1407,153 @@ export class WebAccountManager {
     }
 
     return diff;
+  }
+
+  // ---- Collaborative playlists ----
+
+  /** The readable set: `profile.playlists` plus `profile.collab`. */
+  private async refreshReadable(): Promise<void> {
+    if (!this.session) return;
+    const w = await this.runAuthed((t) => server.profileSettingsGet(t));
+    this.readable = new Set([...(w.playlists ?? []), ...(w.collab ?? [])]);
+  }
+
+  /** Playlists that just became readable (or stopped being) need a push even if unchanged. */
+  private addReadableForced(diff: SyncItem[], journal: SyncJournal) {
+    const lib = this.host.getLibrary();
+    const plainRevs = journal.plainRevs ?? {};
+    const have = new Set(diff.filter((d) => d.kind === SYNC_KIND.PLAYLIST).map((d) => d.key));
+    const now = Date.now();
+    for (const p of lib.playlists) {
+      if (p.local_only || isMemberCollab(p) || have.has(p.id)) continue;
+      const wantPlain = this.readable.has(p.id);
+      const hasPlain = plainRevs[p.id] !== undefined;
+      if (wantPlain === hasPlain) continue;
+      // Only once the playlist is on the server at all (a changed one is in the diff anyway).
+      if (!journal.known[`${SYNC_KIND.PLAYLIST}\0${p.id}`] && !hasPlain) continue;
+      diff.push({
+        kind: SYNC_KIND.PLAYLIST,
+        key: p.id,
+        value: playlistSyncValue(p),
+        updated_at: now,
+        deleted: false,
+        rev: journal.known[`${SYNC_KIND.PLAYLIST}\0${p.id}`]?.rev ?? 0,
+      });
+    }
+  }
+
+  /** My user id on the server (null when signed out). */
+  myUserId(): string | null {
+    return this.session?.account.id ?? null;
+  }
+
+  private myRef(p: Playlist): CollabRef | null {
+    if (p.collab) return p.collab;
+    const acc = this.session?.account;
+    if (!acc) return null;
+    return { owner: acc.handle, owner_id: acc.id, id: p.id, role: "owner" };
+  }
+
+  /** Puts what the server knows about a joined playlist into the library mirror. */
+  private mirrorCollab(lib: Library, cp: CollabPlaylist, ownerId = cp.owner.id): boolean {
+    const id = collabLibId(ownerId, cp.id);
+    const at = lib.playlists.findIndex((x) => x.id === id);
+    const prev = at >= 0 ? lib.playlists[at] : null;
+    const pl: Playlist = {
+      id,
+      name: cp.name,
+      description: cp.description ?? "",
+      tracks: cp.tracks ?? [],
+      cover: cp.cover ? server.profileImageUrl(cp.owner.handle, cp.cover) : null,
+      owner: cp.owner.handle,
+      created_at: prev?.created_at ?? Date.now(),
+      track_added_at: cp.added_at ?? {},
+      track_added_by: cp.added_by ?? {},
+      collab: { owner: cp.owner.handle, owner_id: ownerId, id: cp.id, role: "member" },
+    };
+    if (prev && quickHash(prev) === quickHash(pl)) return false;
+    if (at >= 0) lib.playlists.splice(at, 1, pl);
+    else lib.playlists.push(pl);
+    return true;
+  }
+
+  /** Mirrors joined playlists and marks my shared ones. Also what `collab_refresh` answers. */
+  async refreshCollab(): Promise<CollabList | null> {
+    if (!this.session) return null;
+    const list = await this.runAuthed((t) => server.collabList(t));
+    this.collabState = list;
+    const acc = this.session.account;
+    const lib = this.host.getLibrary();
+    let changed = false;
+    const owned = new Set(list.owned ?? []);
+    for (const p of lib.playlists) {
+      if (isMemberCollab(p)) continue;
+      if (owned.has(p.id)) {
+        if (p.collab?.role !== "owner") {
+          p.collab = { owner: acc.handle, owner_id: acc.id, id: p.id, role: "owner" };
+          changed = true;
+        }
+      } else if (p.collab) {
+        p.collab = null;
+        changed = true;
+      }
+    }
+    const keep = new Set<string>();
+    for (const sum of list.playlists ?? []) {
+      keep.add(collabLibId(sum.owner.id, sum.id));
+      try {
+        const cp = await this.runAuthed((t) => server.collabGet(t, sum.owner.handle, sum.id));
+        if (this.mirrorCollab(lib, cp, sum.owner.id)) changed = true;
+      } catch { /* keep the old copy */ }
+    }
+    const before = lib.playlists.length;
+    lib.playlists = lib.playlists.filter((p) => !p.id.startsWith("collab:") || keep.has(p.id));
+    if (lib.playlists.length !== before) changed = true;
+    if (changed) this.host.setLibrary(lib);
+    return list;
+  }
+
+  /** A member added or removed songs: the library changed at once, now tell the server. */
+  async collabEdit(libId: string, add: Track[], removeIds: string[]): Promise<void> {
+    if (!this.session) return;
+    const pl = this.host.getLibrary().playlists.find((p) => p.id === libId);
+    const ref = pl?.collab;
+    if (!pl || !ref || ref.role !== "member") return;
+    try {
+      const body: { add?: Track[]; remove?: string[] } = {};
+      if (add.length) body.add = add.map(wireTrack);
+      if (removeIds.length) body.remove = removeIds;
+      const cp = await this.runAuthed((t) => server.collabEdit(t, ref.owner, ref.id, body));
+      const lib = this.host.getLibrary();
+      if (this.mirrorCollab(lib, cp, ref.owner_id)) this.host.setLibrary(lib);
+    } catch {
+      this.host.toast("toast.collab_failed", "info");
+      await this.refreshCollab().catch(() => null);
+    }
+  }
+
+  /** Leaves a joined playlist (what deleting it means). */
+  async collabLeave(libId: string): Promise<void> {
+    if (!this.session) return;
+    const lib = this.host.getLibrary();
+    const pl = lib.playlists.find((p) => p.id === libId);
+    const ref = pl?.collab;
+    if (!pl || !ref || ref.role !== "member") return;
+    lib.playlists = lib.playlists.filter((p) => p.id !== libId);
+    this.host.setLibrary(lib);
+    try {
+      await this.runAuthed((t) => server.collabRemoveMember(t, ref.owner, ref.id, this.session!.account.handle));
+    } catch {
+      this.host.toast("toast.collab_failed", "info");
+    }
+    await this.refreshCollab().catch(() => null);
+  }
+
+  private collabTarget(id: string): { handle: string; id: string; pl: Playlist } | null {
+    const pl = this.host.getLibrary().playlists.find((p) => p.id === id);
+    if (!pl || !this.session) return null;
+    const ref = this.myRef(pl);
+    return ref ? { handle: ref.owner, id: ref.id, pl } : null;
   }
 
   // ---- Handlers for WebBackend ----
@@ -1592,6 +1817,81 @@ export class WebAccountManager {
         } else {
           remove("guest_backup");
         }
+      },
+
+      // ---- Collaborative playlists ----
+      collab_refresh: async () => {
+        const list = await this.refreshCollab();
+        return list ?? { playlists: [], invites: [], owned: [] };
+      },
+
+      collab_get: async (a) => {
+        const t = this.collabTarget(String(a.id ?? ""));
+        if (!t) return null;
+        try {
+          const cp = await this.runAuthed((tok) => server.collabGet(tok, t.handle, t.id));
+          if (t.pl.collab?.role === "member") {
+            const lib = this.host.getLibrary();
+            if (this.mirrorCollab(lib, cp, t.pl.collab.owner_id)) this.host.setLibrary(lib);
+          }
+          return cp;
+        } catch (e) {
+          if (e instanceof ApiError && (e.status === 404 || e.status === 409)) return null;
+          throw e;
+        }
+      },
+
+      collab_invite: async (a) => {
+        const t = this.collabTarget(String(a.id ?? ""));
+        if (!t) throw new Error("not_found");
+        const handle = typeof a.handle === "string" ? a.handle.trim().replace(/^@/, "") : "";
+        const res = await this.runAuthed((tok) => server.collabInvite(tok, t.handle, t.id, handle ? { handle, name: t.pl.name } : { name: t.pl.name }));
+        // Keep this playlist readable for the server at once and send it up.
+        this.readable.add(t.id);
+        this.scheduleSync(200);
+        void this.refreshCollab().catch(() => null);
+        return handle ? {} : { code: res?.code, url: res?.url };
+      },
+
+      collab_revoke_link: async (a) => {
+        const t = this.collabTarget(String(a.id ?? ""));
+        if (!t) return;
+        await this.runAuthed((tok) => server.collabRevokeLink(tok, t.handle, t.id));
+        void this.refreshCollab().catch(() => null);
+      },
+
+      collab_remove_member: async (a) => {
+        const t = this.collabTarget(String(a.id ?? ""));
+        if (!t) return;
+        const member = String(a.member ?? "").trim().replace(/^@/, "");
+        if (!member) return;
+        const mine = norm(member) === norm(this.session!.account.handle);
+        if (mine && t.pl.collab?.role === "member") {
+          await this.collabLeave(t.pl.id);
+          return;
+        }
+        await this.runAuthed((tok) => server.collabRemoveMember(tok, t.handle, t.id, member));
+        void this.refreshCollab().catch(() => null);
+      },
+
+      collab_invite_info: async (a) => this.runAuthed((tok) => server.collabInviteInfo(tok, String(a.code ?? ""))),
+
+      collab_accept: async (a) => {
+        const sum = await this.runAuthed((tok) => server.collabAccept(tok, String(a.code ?? "")));
+        await this.refreshCollab().catch(() => null);
+        this.scheduleSync(200);
+        return sum;
+      },
+
+      collab_decline: async (a) => {
+        await this.runAuthed((tok) => server.collabDecline(tok, String(a.code ?? "")));
+        void this.refreshCollab().catch(() => null);
+      },
+
+      playlist_search: async (a) => {
+        const q = String(a.q ?? "").trim().slice(0, 100);
+        if (!q) return [];
+        return this.runAuthed((tok) => server.playlistSearch(tok, q));
       },
 
       // ---- Profile ----

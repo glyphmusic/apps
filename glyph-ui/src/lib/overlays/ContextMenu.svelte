@@ -44,6 +44,7 @@
   import type { PluginMenuEntry } from "../settings/types";
   import { hiddenPartsOf, hidePart, openPluginDetail, showPart, showPartLabel } from "../settings/plugin-parts.svelte";
   import { onWeb } from "../web";
+  import { openInvite } from "../collab.svelte";
   import { t, tf } from "../i18n.svelte";
   import { fadeEdges, outside, eatTap } from "../ui.svelte";
   import { drag, phone, sheetIn, sheetOut, shouldClose } from "../compact/cstate.svelte";
@@ -169,6 +170,8 @@
   const aSongs = $derived(artist ? artistPage(artist)?.tracks ?? [] : []);
   // ---- list ----
   const own = $derived(list?.kind === "playlist" ? list.id : null);
+  // A playlist someone else made that I help edit: no rename, delete = leave.
+  const joined = $derived(!!own && app.playlist(own)?.collab?.role === "member");
   const album = $derived(list?.kind === "album");
   const has = $derived(songs.length > 0);
   const allDl = $derived(has && songs.every((x) => app.isDownloaded(x)));
@@ -722,10 +725,14 @@
     {/if}
     {#if has}{@render playlistSub()}{/if}
     {#if has}<MenuItem icon={app.compact ? "share-2" : "link-2"} label={t("ctx.share_list")} onenter={closesSub} onclick={run(() => shareList(list))} />{/if}
+    {#if own && app.account && !app.playlist(own)?.local_only}
+      {@const id = own}
+      <MenuItem icon="users" label={t(joined ? "collab.people_tip" : "collab.invite")} onenter={closesSub} onclick={run(() => openInvite(id))} />
+    {/if}
     {#if own}
       {@const id = own}
       <MenuItem icon="circle-plus" label={t("add.title")} onenter={closesSub} onclick={run(() => openAddSongs(id))} />
-      <MenuItem icon="pencil" label={t("list.edit")} onenter={closesSub} onclick={() => openNameDialog([], id)} />
+      {#if !joined}<MenuItem icon="pencil" label={t("list.edit")} onenter={closesSub} onclick={() => openNameDialog([], id)} />{/if}
       <MenuItem icon="folder" label={t("ctx.move_to_folder")} sub open={!compact && subOpen("folder")}
         onenter={() => { if (!compact) sub = "folder"; }} onclick={compact ? () => setSub("folder") : undefined}>
         {#if !compact && subOpen("folder")}<Flyout {flip}>{@render folderBody(id)}</Flyout>{/if}
@@ -765,7 +772,11 @@
     {#if own}
       {@const id = own}
       <Sep />
-      <MenuItem icon="trash-2" label={t("list.delete")} danger onenter={closesSub} onclick={run(() => deletePlaylist(id))} />
+      {#if joined}
+        <MenuItem icon="log-out" label={t("collab.leave")} danger onenter={closesSub} onclick={run(() => openInvite(id))} />
+      {:else}
+        <MenuItem icon="trash-2" label={t("list.delete")} danger onenter={closesSub} onclick={run(() => deletePlaylist(id))} />
+      {/if}
     {/if}
   {:else if tr}
     {@const song = tr}

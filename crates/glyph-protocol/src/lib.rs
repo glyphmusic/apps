@@ -867,6 +867,10 @@ pub struct Device {
     /// The device making the request.
     #[serde(default)]
     pub current: bool,
+    /// Service the device signed in with: `music`, `browser` or `id`. The
+    /// device limit counts per service; `id` has none. Empty from older servers.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub service: String,
 }
 
 /// `GET /v1/devices`
@@ -920,6 +924,10 @@ pub struct ProfileSettings {
     /// Profile colour, `#rrggbb`.
     #[serde(default)]
     pub color: Option<String>,
+    /// Ids of my playlists that have collaborators or an open invite link
+    /// (kept readable for the server, like `playlists`). Older servers: empty.
+    #[serde(default)]
+    pub collab: Vec<String>,
 }
 
 /// A link on a profile: `kind` is `discord`, `website`, `github`, `x` or

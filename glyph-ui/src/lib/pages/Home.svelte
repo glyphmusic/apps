@@ -41,6 +41,7 @@
     if (l.kind === "recent") return false;
     if (l.kind === "playlist") return !!app.playlist(l.id);
     if (l.kind === "artist_liked") return app.listTracks(l).length > 0;
+    if (l.kind === "mix") return app.listTracks(l).length > 0;
     return true;
   }
 

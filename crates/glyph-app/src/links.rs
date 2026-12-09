@@ -58,6 +58,19 @@ pub fn page_link(url: &str) -> Option<serde_json::Value> {
     }
 }
 
+/// Code of a shared-playlist invite: `glyph://invite/<code>`,
+/// `https://glyph.my/i/<code>` or the configured service's `/i/<code>`.
+pub fn invite_code(url: &str) -> Option<String> {
+    let url = url.trim();
+    let web = glyph_protocol::service::url("/i/");
+    let rest = url
+        .strip_prefix("glyph://invite/")
+        .or_else(|| url.strip_prefix("https://glyph.my/i/"))
+        .or_else(|| url.strip_prefix(web.as_str()))?;
+    let code = rest.split(['?', '#', '/']).next()?;
+    (code.len() >= 6 && code.len() <= 64 && code.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')).then(|| code.to_string())
+}
+
 /// Maps a `glyph://` URL or `https://glyph.my/...` link to a request string
 /// (`jam <code>`, `plugin <id>`, or `open <url>`).
 pub fn request_for_url(url: &str) -> Option<String> {
@@ -125,6 +138,9 @@ pub fn parse_incoming(raw: &str) -> Option<IncomingAction> {
     if let Some(page) = page_link(raw) {
         return Some(IncomingAction::Page(page));
     }
+    if let Some(code) = invite_code(raw) {
+        return Some(IncomingAction::Page(serde_json::json!({ "invite": code })));
+    }
     let req = request_for_url(raw)?;
     if let Some(code) = req.strip_prefix("jam ") {
         Some(IncomingAction::Jam(code.to_string()))
@@ -173,6 +189,19 @@ mod tests {
         assert_eq!(parse_incoming("glyph://update"), Some(IncomingAction::Page(json!({ "settings": "about" }))));
         // Other glyph:// links keep working.
         assert_eq!(parse_incoming("glyph://jam/k7p2qx"), Some(IncomingAction::Jam("K7P2QX".into())));
+    }
+
+    #[test]
+    fn invite_links_open_the_invite() {
+        use serde_json::json;
+        let want = Some(IncomingAction::Page(json!({ "invite": "Ab3_x-9KqZ" })));
+        assert_eq!(parse_incoming("glyph://invite/Ab3_x-9KqZ"), want);
+        assert_eq!(parse_incoming("https://glyph.my/i/Ab3_x-9KqZ"), want);
+        assert_eq!(parse_incoming("https://glyph.my/i/Ab3_x-9KqZ?x=1"), want);
+        assert_eq!(parse_incoming(&glyph_protocol::service::url("/i/Ab3_x-9KqZ")), want);
+        assert_eq!(invite_code("glyph://invite/../x"), None);
+        assert_eq!(invite_code("glyph://invite/"), None);
+        assert_eq!(invite_code("https://example.com/i/Ab3_x-9KqZ"), None);
     }
 
     #[test]

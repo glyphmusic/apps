@@ -3,6 +3,7 @@
   // Settings style with spotlight cutout, curved SVG pointer, clickable step
   // dots, Back/Next navigation, and smooth position tweening between steps.
   import { onMount, tick } from "svelte";
+  import { app } from "../state.svelte";
   import { fade } from "svelte/transition";
   import Icon from "./Icon.svelte";
   import { t } from "../i18n.svelte";
@@ -184,7 +185,7 @@
     const timer = window.setTimeout(startIfUnseen, delay);
     const onResize = () => { if (step !== null) measure(step); };
     const onKey = (e: KeyboardEvent) => {
-      if (step === null) return;
+      if (step === null || app.featureGuide) return;
       if (e.key === "Escape") { e.stopPropagation(); done(); }
       else if (e.key === "ArrowRight") { e.stopPropagation(); next(); }
       else if (e.key === "ArrowLeft") { e.stopPropagation(); prev(); }
@@ -225,7 +226,7 @@
   const isLast = $derived(step !== null && findNextValid(step + 1) === null);
 </script>
 
-{#if cur && step !== null}
+{#if cur && step !== null && !app.featureGuide}
   <div
     class="gd-spot"
     class:ready

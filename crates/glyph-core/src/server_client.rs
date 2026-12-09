@@ -15,6 +15,128 @@ use tokio::sync::mpsc::UnboundedSender;
 const HEALTH_TIMEOUT: Duration = Duration::from_secs(4);
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(60);
 
+/// A user as the shared-playlist routes show them.
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct Person {
+    pub id: String,
+    pub handle: String,
+    #[serde(default)]
+    pub avatar: Option<String>,
+}
+
+/// `GET /v1/collab/{handle}/{id}`: a playlist shared with collaborators.
+#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
+pub struct CollabPlaylist {
+    pub owner: Person,
+    pub id: String,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub description: String,
+    #[serde(default)]
+    pub cover: Option<String>,
+    #[serde(default)]
+    pub tracks: Vec<Track>,
+    /// track id -> user id (no entry: the owner).
+    #[serde(default)]
+    pub added_by: std::collections::BTreeMap<String, String>,
+    #[serde(default)]
+    pub added_at: std::collections::BTreeMap<String, u64>,
+    /// Without the owner.
+    #[serde(default)]
+    pub members: Vec<Person>,
+    /// Owner, members and everyone who added a song.
+    #[serde(default)]
+    pub people: Vec<Person>,
+    /// `owner` or `member`.
+    #[serde(default)]
+    pub role: String,
+    /// Open invite link (owner only).
+    #[serde(default)]
+    pub link: Option<String>,
+    /// `false`: the owner's device has not uploaded the readable copy yet.
+    #[serde(default)]
+    pub ready: bool,
+}
+
+#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
+pub struct CollabSummary {
+    pub owner: Person,
+    pub id: String,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub cover: Option<String>,
+    #[serde(default)]
+    pub songs: u32,
+    #[serde(default)]
+    pub members: u32,
+    #[serde(default)]
+    pub role: String,
+}
+
+#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
+pub struct InviteInfo {
+    pub code: String,
+    pub owner: Person,
+    pub playlist_id: String,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub cover: Option<String>,
+    #[serde(default)]
+    pub songs: u32,
+    /// Sent to me by handle (not an open link).
+    #[serde(default)]
+    pub direct: bool,
+}
+
+/// `GET /v1/collab`
+#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
+pub struct CollabList {
+    /// Playlists of others I joined.
+    #[serde(default)]
+    pub playlists: Vec<CollabSummary>,
+    /// Direct invites to me.
+    #[serde(default)]
+    pub invites: Vec<InviteInfo>,
+    /// My playlist ids that have members or an open link.
+    #[serde(default)]
+    pub owned: Vec<String>,
+}
+
+/// `POST /v1/collab/{handle}/{id}/edit`
+#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
+pub struct CollabEdit {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub add: Vec<Track>,
+    /// Track ids (`sync::track_id`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub remove: Vec<String>,
+}
+
+/// `POST /v1/collab/{handle}/{id}/invite`: the open link (empty for a direct invite).
+#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
+pub struct CollabInviteLink {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub code: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub url: Option<String>,
+}
+
+/// `GET /v1/playlists/search`: one playlist from a public profile.
+#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
+pub struct PlaylistHit {
+    pub owner: Person,
+    pub id: String,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub cover: Option<String>,
+    #[serde(default)]
+    pub songs: u32,
+}
+
 /// `GET /v1/share/<id>`: a playlist behind a short link.
 #[derive(Debug, Clone, serde::Deserialize)]
 pub struct SharedPlaylist {
@@ -2060,6 +2182,81 @@ impl ServerClient {
         Ok(resp.bytes().await?.to_vec())
     }
 
+    // ---------------------------------------------------------- shared playlists
+
+    fn collab_path(handle: &str, id: &str) -> String {
+        format!("/v1/collab/{}/{}", clean_handle(handle), clean_id(id))
+    }
+
+    /// `GET /v1/collab`: playlists I joined, invites to me, my shared playlists.
+    pub async fn collab_list(&self, token: &str) -> Result<CollabList> {
+        Self::json_of(self.authed(reqwest::Method::GET, "/v1/collab", token)).await
+    }
+
+    /// `GET /v1/collab/{handle}/{id}` (owner or member).
+    pub async fn collab_get(&self, token: &str, handle: &str, id: &str) -> Result<CollabPlaylist> {
+        let mut p: CollabPlaylist = Self::json_of(self.authed(reqwest::Method::GET, &Self::collab_path(handle, id), token)).await?;
+        p.tracks.iter_mut().for_each(Track::sanitize);
+        Ok(p)
+    }
+
+    /// `POST /v1/collab/{handle}/{id}/edit`: add songs and/or remove track ids.
+    pub async fn collab_edit(&self, token: &str, handle: &str, id: &str, edit: &CollabEdit) -> Result<CollabPlaylist> {
+        let path = format!("{}/edit", Self::collab_path(handle, id));
+        let mut p: CollabPlaylist = Self::json_of(self.authed(reqwest::Method::POST, &path, token).json(edit)).await?;
+        p.tracks.iter_mut().for_each(Track::sanitize);
+        Ok(p)
+    }
+
+    /// `POST /v1/collab/{handle}/{id}/invite`: with `invitee` a direct invite
+    /// (answer `{}`), else the open link (created if missing).
+    pub async fn collab_invite(&self, token: &str, handle: &str, id: &str, invitee: Option<&str>, name: Option<&str>) -> Result<CollabInviteLink> {
+        let path = format!("{}/invite", Self::collab_path(handle, id));
+        let mut body = serde_json::json!({});
+        if let Some(h) = invitee { body["handle"] = serde_json::json!(clean_handle(h)); }
+        if let Some(n) = name { body["name"] = serde_json::json!(n); }
+        Self::json_of(self.authed(reqwest::Method::POST, &path, token).json(&body)).await
+    }
+
+    /// `DELETE /v1/collab/{handle}/{id}/invite`: revokes the open link.
+    pub async fn collab_revoke_link(&self, token: &str, handle: &str, id: &str) -> Result<()> {
+        let path = format!("{}/invite", Self::collab_path(handle, id));
+        Self::check(self.authed(reqwest::Method::DELETE, &path, token).send().await?).await?;
+        Ok(())
+    }
+
+    /// `DELETE /v1/collab/{handle}/{id}/members/{member}`: remove a member, or leave (own handle).
+    pub async fn collab_remove_member(&self, token: &str, handle: &str, id: &str, member: &str) -> Result<()> {
+        let path = format!("{}/members/{}", Self::collab_path(handle, id), clean_handle(member));
+        Self::check(self.authed(reqwest::Method::DELETE, &path, token).send().await?).await?;
+        Ok(())
+    }
+
+    /// `GET /v1/collab/invites/{code}`
+    pub async fn collab_invite_info(&self, token: &str, code: &str) -> Result<InviteInfo> {
+        Self::json_of(self.authed(reqwest::Method::GET, &format!("/v1/collab/invites/{}", clean_id(code)), token)).await
+    }
+
+    /// `POST /v1/collab/invites/{code}`: accept.
+    pub async fn collab_accept(&self, token: &str, code: &str) -> Result<CollabSummary> {
+        Self::json_of(self.authed(reqwest::Method::POST, &format!("/v1/collab/invites/{}", clean_id(code)), token)).await
+    }
+
+    /// `DELETE /v1/collab/invites/{code}`: decline (invitee) or revoke (owner).
+    pub async fn collab_decline(&self, token: &str, code: &str) -> Result<()> {
+        Self::check(self.authed(reqwest::Method::DELETE, &format!("/v1/collab/invites/{}", clean_id(code)), token).send().await?).await?;
+        Ok(())
+    }
+
+    /// `GET /v1/playlists/search?q=`: playlists on public profiles.
+    pub async fn playlist_search(&self, token: &str, q: &str) -> Result<Vec<PlaylistHit>> {
+        #[derive(serde::Deserialize)]
+        struct Hits { #[serde(default)] playlists: Vec<PlaylistHit> }
+        let q: String = q.trim().chars().take(100).collect();
+        let hits: Hits = Self::json_of(self.authed(reqwest::Method::GET, "/v1/playlists/search", token).query(&[("q", q)])).await?;
+        Ok(hits.playlists)
+    }
+
     /// The server's cached copy of a cover image (allow-listed hosts only).
     pub fn cached_cover_url(&self, url: &str) -> Option<String> {
         use sha2::Digest;
@@ -2072,6 +2269,10 @@ impl ServerClient {
 }
 
 /// `@Name` -> `name`, only the characters a handle can have.
+fn clean_id(id: &str) -> String {
+    id.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_').collect()
+}
+
 fn clean_handle(h: &str) -> String {
     h.trim().trim_start_matches('@').chars().filter(|c| c.is_ascii_alphanumeric() || *c == '_').collect::<String>().to_ascii_lowercase()
 }

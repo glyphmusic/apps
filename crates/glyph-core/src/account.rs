@@ -506,6 +506,8 @@ pub struct SyncRound {
     pub retry_soon: bool,
     /// A cover picture did not fit in the account's storage limit.
     pub account_full: bool,
+    /// Shared playlists read this round (at most about once a minute).
+    pub collab: Option<crate::collab::CollabMirror>,
 }
 
 /// Bumped when this version must read the whole account once.
@@ -874,6 +876,39 @@ async fn access_token(client: &ServerClient, failed_token: Option<&str>) -> Resu
         }
         Err(e) => Err(e),
     }
+}
+
+/// Reads the shared playlists (`GET /v1/collab`) and every joined one that
+/// changed (`all`: every joined one). `None`: the server has no shared playlists.
+async fn fetch_collab(c: &ServerClient, acc: &Stored, all: bool) -> Result<Option<crate::collab::CollabMirror>> {
+    let list = match with_auth(c, |t| {
+        let (c, acc) = (c.clone(), acc.clone());
+        async move { require_session(&acc)?; c.collab_list(&t).await }
+    })
+    .await
+    {
+        Ok(l) => l,
+        Err(e) if matches!(server_error(&e), Some((404, _))) => return Ok(None),
+        Err(e) => return Err(e),
+    };
+    crate::collab::prune_seen(&list);
+    let mut fetched = Vec::new();
+    for (handle, id) in crate::collab::changed(&list, all) {
+        let res = with_auth(c, |t| {
+            let (c, h, i) = (c.clone(), handle.clone(), id.clone());
+            async move { c.collab_get(&t, &h, &i).await }
+        })
+        .await;
+        match res {
+            Ok(p) => {
+                crate::collab::remember(&list, &p.owner.id, &p.id);
+                fetched.push(p);
+            }
+            Err(e) if is_signed_out(&e) => return Err(e),
+            Err(e) => tracing::info!("shared playlist {handle}/{id}: {e:#}"),
+        }
+    }
+    Ok(Some(crate::collab::CollabMirror { list, fetched, my_id: acc.account.id.clone(), my_handle: acc.account.handle.clone() }))
 }
 
 /// Run `f` with a valid access token; recover seamlessly if a concurrent task
@@ -1501,11 +1536,26 @@ impl Backend {
                 .await
                 {
                     Ok(p) => {
-                        st.e2e.public = p.playlists.into_iter().collect();
+                        // Shared playlists stay readable too (their members read them).
+                        st.e2e.public = p.playlists.into_iter().chain(p.collab).collect();
                         st.e2e.public_checked = now;
                     }
                     Err(e) if is_signed_out(&e) => return Err(e),
                     Err(e) => tracing::info!("profile playlists: {e:#}"),
+                }
+            }
+
+            // Shared playlists: mirror the ones I joined, keep mine readable.
+            if crate::collab::due(now) {
+                match fetch_collab(&c, &acc, false).await {
+                    Ok(Some(m)) => {
+                        st.e2e.public.extend(m.list.owned.iter().cloned());
+                        round.collab = Some(m);
+                        crate::collab::mark_fetched(now);
+                    }
+                    Ok(None) => crate::collab::mark_fetched(now),
+                    Err(e) if is_signed_out(&e) => return Err(e),
+                    Err(e) => tracing::info!("shared playlists: {e:#}"),
                 }
             }
 
@@ -1755,6 +1805,15 @@ impl Backend {
         let _ = st.save();
     }
 
+    /// A playlist became shared: it goes readable with the next sync round.
+    pub fn sync_collab_playlist(&self, id: &str) {
+        let Some(acc) = self.account() else { return };
+        let mut g = sync_state().lock().unwrap();
+        let st = g.get_or_insert_with(|| SyncState::load(&acc.account.id));
+        st.e2e.public.insert(id.to_string());
+        let _ = st.save();
+    }
+
     /// Playlists are shown on the profile (they stay readable for the server).
     pub fn profile_shows_playlists(&self) -> bool {
         let Some(acc) = self.account() else { return false };
@@ -1853,9 +1912,12 @@ impl Backend {
         if round.owner.as_ref() != Some(&acc) { return Applied::default(); }
         let mut g = sync_state().lock().unwrap();
         let st = g.get_or_insert_with(|| SyncState::load(&acc.account.id));
-        let applied = sync::apply(lib, st, &round.items, &downloaded);
+        let mut applied = sync::apply(lib, st, &round.items, &downloaded);
         if let Err(e) = st.save() {
             tracing::warn!("sync state: {e}");
+        }
+        if let Some(m) = &round.collab {
+            applied.library_changed |= crate::collab::apply(lib, m);
         }
         applied
     }
@@ -2246,6 +2308,110 @@ impl Backend {
         self.profile_call(move |c, t| {
             let tr = track.clone();
             async move { c.profile_now(&t, tr).await }
+        })
+        .await
+    }
+
+    // ---------------------------------------------------------- shared playlists
+
+    /// Reads the shared playlists now, every joined one included. Apply the
+    /// result with [`crate::collab::apply`].
+    pub async fn collab_refresh(&self) -> Result<crate::collab::CollabMirror> {
+        let c = self.account_client()?;
+        let acc = self.account().ok_or_else(|| anyhow!(SIGNED_OUT))?;
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0);
+        let m = self.spawn(async move { fetch_collab(&c, &acc, true).await }).await??;
+        crate::collab::mark_fetched(now);
+        let m = m.unwrap_or_default();
+        if !m.list.owned.is_empty() {
+            if let Some(acc) = self.account() {
+                let mut g = sync_state().lock().unwrap();
+                let st = g.get_or_insert_with(|| SyncState::load(&acc.account.id));
+                st.e2e.public.extend(m.list.owned.iter().cloned());
+                let _ = st.save();
+            }
+        }
+        Ok(m)
+    }
+
+    pub async fn collab_get(&self, handle: &str, id: &str) -> Result<crate::server_client::CollabPlaylist> {
+        let (h, i) = (handle.to_string(), id.to_string());
+        self.profile_call(move |c, t| {
+            let (h, i) = (h.clone(), i.clone());
+            async move { c.collab_get(&t, &h, &i).await }
+        })
+        .await
+    }
+
+    pub async fn collab_edit(&self, handle: &str, id: &str, edit: crate::server_client::CollabEdit) -> Result<crate::server_client::CollabPlaylist> {
+        let (h, i) = (handle.to_string(), id.to_string());
+        self.profile_call(move |c, t| {
+            let (h, i, e) = (h.clone(), i.clone(), edit.clone());
+            async move { c.collab_edit(&t, &h, &i, &e).await }
+        })
+        .await
+    }
+
+    pub async fn collab_invite(&self, handle: &str, id: &str, invitee: Option<&str>, name: Option<&str>) -> Result<crate::server_client::CollabInviteLink> {
+        let (h, i) = (handle.to_string(), id.to_string());
+        let (inv, n) = (invitee.map(str::to_string), name.map(str::to_string));
+        self.profile_call(move |c, t| {
+            let (h, i, inv, n) = (h.clone(), i.clone(), inv.clone(), n.clone());
+            async move { c.collab_invite(&t, &h, &i, inv.as_deref(), n.as_deref()).await }
+        })
+        .await
+    }
+
+    pub async fn collab_revoke_link(&self, handle: &str, id: &str) -> Result<()> {
+        let (h, i) = (handle.to_string(), id.to_string());
+        self.profile_call(move |c, t| {
+            let (h, i) = (h.clone(), i.clone());
+            async move { c.collab_revoke_link(&t, &h, &i).await }
+        })
+        .await
+    }
+
+    pub async fn collab_remove_member(&self, handle: &str, id: &str, member: &str) -> Result<()> {
+        let (h, i, m) = (handle.to_string(), id.to_string(), member.to_string());
+        self.profile_call(move |c, t| {
+            let (h, i, m) = (h.clone(), i.clone(), m.clone());
+            async move { c.collab_remove_member(&t, &h, &i, &m).await }
+        })
+        .await
+    }
+
+    pub async fn collab_invite_info(&self, code: &str) -> Result<crate::server_client::InviteInfo> {
+        let code = code.to_string();
+        self.profile_call(move |c, t| {
+            let code = code.clone();
+            async move { c.collab_invite_info(&t, &code).await }
+        })
+        .await
+    }
+
+    pub async fn collab_accept(&self, code: &str) -> Result<crate::server_client::CollabSummary> {
+        let code = code.to_string();
+        self.profile_call(move |c, t| {
+            let code = code.clone();
+            async move { c.collab_accept(&t, &code).await }
+        })
+        .await
+    }
+
+    pub async fn collab_decline(&self, code: &str) -> Result<()> {
+        let code = code.to_string();
+        self.profile_call(move |c, t| {
+            let code = code.clone();
+            async move { c.collab_decline(&t, &code).await }
+        })
+        .await
+    }
+
+    pub async fn playlist_search(&self, q: &str) -> Result<Vec<crate::server_client::PlaylistHit>> {
+        let q = q.to_string();
+        self.profile_call(move |c, t| {
+            let q = q.clone();
+            async move { c.playlist_search(&t, &q).await }
         })
         .await
     }

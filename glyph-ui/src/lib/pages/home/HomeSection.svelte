@@ -10,7 +10,7 @@
 </script>
 
 <section class="sec">
-  <SectionTitle {icon} {title} {accent}>
+  <SectionTitle {title} {accent}>
     {#if more}<span class="all"><Button kind="text" onclick={more}>{moreLabel ?? t("home.show_all")}</Button></span>{/if}
   </SectionTitle>
   {@render children()}
@@ -20,6 +20,8 @@
   /* The title comes in a moment before its cards (.rise-list). */
   .sec > :global(:first-child) { animation: rise-in .32s var(--ease) backwards; }
   .sec { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+  /* No icon in front of the title, so the title is bigger (lg + 4 px). */
+  .sec :global(h2.sec) { font-size: calc(var(--lg) + 4px * var(--k)); font-weight: 700; }
   .all { display: contents; }
   .all :global(.btn) { font-size: var(--sm); font-weight: 500; }
 </style>
