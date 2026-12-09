@@ -10,17 +10,33 @@ def glyphVersion = (rootProject.file("../../Cargo.toml").text =~ /(?m)^version\s
 def glyphVersionCode = glyphVersion.tokenize("-")[0].tokenize(".").collect { it as int }
         .with { it[0] * 10000 + it[1] * 100 + it[2] }
 
+// Exclusive Xiaomi rear-display test build (-PxiaomiRear):
+// HyperOS gates its native rear music widget (unified.music:music_media) on an
+// exact package-name allowlist. Building under com.luna.music lets Glyph's own
+// MediaSession drive the rear screen and Dynamic Island natively without a
+// proxy app, while keeping the app.glyph Java/JNI namespace untouched.
+def isXiaomiRear = project.hasProperty("xiaomiRear")
+
 android {
     namespace = "app.glyph"
     compileSdk = 36
 
     defaultConfig {
-        applicationId = "app.glyph"
+        applicationId = isXiaomiRear ? "com.luna.music" : "app.glyph"
         minSdk = 26
         targetSdk = 36
         versionCode = glyphVersionCode
-        versionName = glyphVersion
-        manifestPlaceholders = [appLabel: "Glyph"]
+        versionName = isXiaomiRear ? "${glyphVersion}-xiaomi-rear" : glyphVersion
+        manifestPlaceholders = [appLabel: isXiaomiRear ? "Glyph Rear" : "Glyph"]
+    }
+
+    if (isXiaomiRear) {
+        sourceSets {
+            release {
+                // Distinct blueprint launcher icons so the test app stands apart from Glyph.
+                res.srcDirs += ["src/preview/res"]
+            }
+        }
     }
 
     buildTypes {

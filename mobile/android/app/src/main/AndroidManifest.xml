@@ -64,7 +64,7 @@
             android:name=".ShareActivity"
             android:exported="true"
             android:theme="@style/Theme.Glyph.Sheet"
-            android:taskAffinity="app.glyph.share"
+            android:taskAffinity="${applicationId}.share"
             android:launchMode="singleTask"
             android:excludeFromRecents="true"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode|density"

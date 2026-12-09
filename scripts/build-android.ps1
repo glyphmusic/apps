@@ -5,11 +5,13 @@
 #   ./scripts/build-android.ps1 -Release -Run
 #   ./scripts/build-android.ps1 -Abi arm64-v8a -Fast  # release APK, Rust without LTO (test builds)
 #   ./scripts/build-android.ps1 -Abi arm64-v8a -Test  # "Glyph Test" app (app.glyph.test) on debug.glyph.my
+#   ./scripts/build-android.ps1 -Abi arm64-v8a -XiaomiRear  # "Glyph Rear" test app (com.luna.music) for Xiaomi rear screen
 param(
     [string[]]$Abi = @("x86_64"),
     [switch]$Release,
     [switch]$Fast,
     [switch]$Test,
+    [switch]$XiaomiRear,
     [switch]$Run
 )
 # -Test: installs next to the real app and sends every glyph.my address to the
@@ -22,6 +24,7 @@ if ($Test) {
     $env:GLYPH_DEBUG_TOKEN = (Get-Content $keyFile -Raw).Trim()
 }
 else { Remove-Item Env:GLYPH_DEBUG, Env:VITE_GLYPH_DEBUG, Env:GLYPH_DEBUG_TOKEN -ErrorAction SilentlyContinue }
+if ($XiaomiRear) { $Fast = $true }
 if ($Fast) { $Release = $true }
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
@@ -68,14 +71,24 @@ try {
 Push-Location $android
 try {
     $task = if ($Test) { "assemblePreview" } elseif ($Release) { "assembleRelease" } else { "assembleDebug" }
-    & .\gradlew.bat $task
+    $gradleArgs = @($task)
+    if ($XiaomiRear) { $gradleArgs += "-PxiaomiRear" }
+    & .\gradlew.bat @gradleArgs
     if ($LASTEXITCODE -ne 0) { throw "gradle failed" }
+    if ($XiaomiRear) {
+        $ver = ((Get-Content (Join-Path $root "Cargo.toml") -Raw) -match '(?m)^version\s*=\s*"([^"]+)"') | Out-Null
+        $verStr = $Matches[1]
+        $srcApk = Get-ChildItem "app\build\outputs\apk\release\*.apk" | Where-Object { $_.Name -notlike "glyph-*-xiaomi-rear*.apk" } | Select-Object -First 1
+        $outApk = Join-Path $srcApk.DirectoryName "glyph-$verStr-xiaomi-rear.apk"
+        Copy-Item $srcApk.FullName $outApk -Force
+        Write-Host "Xiaomi Rear APK: $outApk"
+    }
     if ($Run) {
         $adb = Join-Path $sdk "platform-tools\adb.exe"
         $variant = if ($Test) { "preview" } elseif ($Release) { "release" } else { "debug" }
         $apk = Get-ChildItem "app\build\outputs\apk\$variant\*.apk" | Select-Object -First 1
         & $adb install -r $apk.FullName
-        $id = if ($Test) { "app.glyph.test" } else { "app.glyph" }
+        $id = if ($XiaomiRear) { "com.luna.music" } elseif ($Test) { "app.glyph.test" } else { "app.glyph" }
         & $adb shell am start -n "$id/app.glyph.MainActivity"
     }
 } finally { Pop-Location }

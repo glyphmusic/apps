@@ -149,6 +149,8 @@ public class PlaybackService extends MediaBrowserServiceCompat {
     private Bitmap art;
     private String artPath = "";
     private String metaKey, notificationKey;
+    /** Kept stable across track changes so HyperOS SystemUI does not re-sort or collapse the card. */
+    private long notificationWhen;
     private boolean foreground;
     /** Started (startForegroundService), not only bound by an assistant. */
     private boolean started;
@@ -565,6 +567,7 @@ public class PlaybackService extends MediaBrowserServiceCompat {
         abandonFocus();
         metaKey = null;
         notificationKey = null;
+        notificationWhen = 0L;
         session.setPlaybackState(idleState());
     }
 
@@ -609,11 +612,14 @@ public class PlaybackService extends MediaBrowserServiceCompat {
             metaKey = meta;
             MediaMetadataCompat.Builder m = new MediaMetadataCompat.Builder()
                     .putString(MediaMetadataCompat.METADATA_KEY_TITLE, title)
+                    .putString(MediaMetadataCompat.METADATA_KEY_DISPLAY_TITLE, title)
                     .putString(MediaMetadataCompat.METADATA_KEY_ARTIST, artist)
+                    .putString(MediaMetadataCompat.METADATA_KEY_DISPLAY_SUBTITLE, artist)
                     .putLong(MediaMetadataCompat.METADATA_KEY_DURATION, durationMs);
             Bitmap cover = artwork();
             if (cover != null) {
                 m.putBitmap(MediaMetadataCompat.METADATA_KEY_ALBUM_ART, cover);
+                m.putBitmap(MediaMetadataCompat.METADATA_KEY_ART, cover);
             }
             session.setMetadata(m.build());
         }
@@ -858,12 +864,18 @@ public class PlaybackService extends MediaBrowserServiceCompat {
                         MediaButtonReceiver.buildMediaButtonPendingIntent(this, PlaybackStateCompat.ACTION_PLAY));
         NotificationCompat.Action next = new NotificationCompat.Action(android.R.drawable.ic_media_next, "Next",
                 MediaButtonReceiver.buildMediaButtonPendingIntent(this, PlaybackStateCompat.ACTION_SKIP_TO_NEXT));
+        if (notificationWhen == 0L) {
+            notificationWhen = System.currentTimeMillis();
+        }
         NotificationCompat.Builder b = new NotificationCompat.Builder(this, CHANNEL)
                 .setSmallIcon(R.drawable.ic_stat_glyph)
+                .setWhen(notificationWhen)
+                .setShowWhen(false)
                 .setContentTitle(title)
                 .setContentText(artist)
                 .setLargeIcon(artwork())
                 .setContentIntent(content)
+                .setCategory(NotificationCompat.CATEGORY_TRANSPORT)
                 .setOngoing(playing || buffering)
                 .setOnlyAlertOnce(true)
                 .setVisibility(NotificationCompat.VISIBILITY_PUBLIC);
