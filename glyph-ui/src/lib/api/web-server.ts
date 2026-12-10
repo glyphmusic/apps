@@ -119,6 +119,7 @@ export interface PlaybackStateWire {
   context?: string | null;
   shuffle?: boolean;
   repeat?: string;
+  audio_fx?: import("./types").AudioFxWire | null;
 }
 
 export interface PlaybackOutputWire {
@@ -150,7 +151,15 @@ export type PlaybackCommandWire =
   | { action: "queue_move"; from: number; to: number }
   | { action: "queue_clear" }
   | { action: "shuffle"; on: boolean }
-  | { action: "repeat"; mode: string };
+  | { action: "repeat"; mode: string }
+  | {
+      action: "audio_fx";
+      speed: number;
+      pitch_st: number;
+      link_speed_pitch: boolean;
+      reverb_enabled: boolean;
+      reverb_mix: number;
+    };
 
 export interface PlaybackDeliveryWire {
   id: string;

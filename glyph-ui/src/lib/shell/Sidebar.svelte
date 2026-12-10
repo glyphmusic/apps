@@ -23,6 +23,7 @@
   import { mg, migrateRunning, serviceOf } from "../settings/migrate-state.svelte";
   import { arrange, layout } from "../layout.svelte";
   import { pl } from "../settings/plugins-state.svelte";
+  import { iconHover } from "../icon-overrides.svelte";
   import { isPartHidden, partMenu } from "../settings/plugin-parts.svelte";
 
   const trRun = $derived(migrateRunning());
@@ -141,7 +142,7 @@
   <div class="zone top" bind:clientHeight={topH}>
     {#each navParts as part (part)}
       {@const n = nav[part]}
-      <button class="it {n.motion}" class:on={active(n.view)} onclick={() => app.navigate(n.view)} oncontextmenu={navMenu(part)} use:tip={{ label: expanded ? "" : t(n.label), side: tipSide }} aria-label={t(n.label)} data-item={part}>
+      <button class="it {iconHover(n.icon, n.motion)}" class:on={active(n.view)} onclick={() => app.navigate(n.view)} oncontextmenu={navMenu(part)} use:tip={{ label: expanded ? "" : t(n.label), side: tipSide }} aria-label={t(n.label)} data-item={part}>
         <span class="ico"><Icon name={n.icon} size={22} color={active(n.view) ? "var(--text)" : "var(--dim)"} /></span>
         {#if expanded}<span class="lab trunc">{t(n.label)}</span>{/if}
       </button>
@@ -216,7 +217,7 @@
         {#if expanded}<span class="lab trunc trlab">{trTip}</span>{/if}
       </button>
     {/if}
-    <button class="it turn" class:on={app.settingsOpen} onclick={() => app.navigate("settings")} use:tip={{ label: expanded ? "" : t("nav.settings"), side: tipSide }} aria-label={t("nav.settings")}>
+    <button class="it {iconHover('settings', 'turn')}" class:on={app.settingsOpen} onclick={() => app.navigate("settings")} use:tip={{ label: expanded ? "" : t("nav.settings"), side: tipSide }} aria-label={t("nav.settings")}>
       <span class="ico"><Icon name="settings" size={22} color={app.settingsOpen ? "var(--text)" : "var(--dim)"} /></span>
       {#if expanded}<span class="lab trunc">{t("nav.settings")}</span>{/if}
     </button>
@@ -250,6 +251,9 @@
   .grow:hover .ico { animation: grow .3s ease-out; }
   .spin:hover .ico { animation: spin 1.4s linear infinite; }
   .turn:hover .ico { transform: rotate(90deg); transition-duration: .5s; }
+  .swing:hover .ico { transform-origin: 50% 15%; animation: ic-swing .75s ease-in-out; }
+  .sparkle:hover .ico { animation: ic-sparkle .55s ease-out; }
+  .shake:hover .ico { animation: ic-shake .48s ease-in-out; }
   @keyframes hop { 50% { transform: translateY(-3px); } }
   @keyframes wiggle { 15% { transform: rotate(14deg); } 30% { transform: rotate(-10deg); } 45% { transform: rotate(6deg); } 60% { transform: rotate(-3deg); } 100% { transform: none; } }
   @keyframes grow { 50% { transform: scale(1.16); } }

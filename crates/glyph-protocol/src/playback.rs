@@ -38,6 +38,56 @@ pub struct State {
     /// Discord can show it as a party (and a Join button when `join_url`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub jam: Option<JamParty>,
+    /// Active real-time playback effects (speed, pitch, reverb), omitted when neutral.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub audio_fx: Option<AudioFx>,
+}
+
+/// Real-time playback effects active on a device (speed, pitch, reverb).
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct AudioFx {
+    pub speed: f32,
+    pub pitch_st: f32,
+    pub link_speed_pitch: bool,
+    pub reverb_enabled: bool,
+    pub reverb_mix: f32,
+}
+
+impl Default for AudioFx {
+    fn default() -> Self {
+        Self {
+            speed: 1.0,
+            pitch_st: 0.0,
+            link_speed_pitch: true,
+            reverb_enabled: false,
+            reverb_mix: 0.0,
+        }
+    }
+}
+
+impl AudioFx {
+    pub fn is_valid(&self) -> bool {
+        self.speed.is_finite()
+            && (0.5..=2.0).contains(&self.speed)
+            && self.pitch_st.is_finite()
+            && (-12.0..=12.0).contains(&self.pitch_st)
+            && self.reverb_mix.is_finite()
+            && (0.0..=1.0).contains(&self.reverb_mix)
+    }
+
+    pub fn is_neutral(&self) -> bool {
+        (self.speed - 1.0).abs() <= 0.005
+            && self.pitch_st.abs() <= 0.05
+            && (!self.reverb_enabled || self.reverb_mix <= 0.005)
+    }
+
+    pub fn differs(&self, other: &Self) -> bool {
+        (self.speed - other.speed).abs() > 0.005
+            || (self.pitch_st - other.pitch_st).abs() > 0.05
+            || self.link_speed_pitch != other.link_speed_pitch
+            || self.reverb_enabled != other.reverb_enabled
+            || (self.reverb_mix - other.reverb_mix).abs() > 0.005
+    }
 }
 
 /// A Jam as Discord shows it (see [`State::jam`]).
@@ -73,6 +123,11 @@ impl State {
             || self.shuffle != next.shuffle
             || self.repeat != next.repeat
             || self.jam != next.jam
+            || match (&self.audio_fx, &next.audio_fx) {
+                (None, None) => false,
+                (Some(a), Some(b)) => a.differs(b),
+                _ => true,
+            }
             || self.upcoming.len() != next.upcoming.len()
             || self
                 .upcoming
@@ -174,6 +229,14 @@ pub enum Command {
     Repeat {
         mode: String,
     },
+    /// Set real-time playback effects (speed, pitch, reverb) on the target device.
+    AudioFx {
+        speed: f32,
+        pitch_st: f32,
+        link_speed_pitch: bool,
+        reverb_enabled: bool,
+        reverb_mix: f32,
+    },
 }
 
 impl Command {
@@ -194,6 +257,18 @@ impl Command {
             }
             Command::Repeat { mode } if !matches!(mode.as_str(), "off" | "all" | "one") => {
                 Err("invalid repeat mode")
+            }
+            Command::AudioFx { speed, pitch_st, link_speed_pitch, reverb_enabled, reverb_mix }
+                if !(AudioFx {
+                    speed: *speed,
+                    pitch_st: *pitch_st,
+                    link_speed_pitch: *link_speed_pitch,
+                    reverb_enabled: *reverb_enabled,
+                    reverb_mix: *reverb_mix,
+                })
+                .is_valid() =>
+            {
+                Err("invalid audio fx")
             }
             _ => Ok(()),
         }

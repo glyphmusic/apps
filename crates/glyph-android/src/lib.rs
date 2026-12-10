@@ -66,6 +66,21 @@ fn with_activity<R>(
 /// app classes) and the app context, for notices when no page is open.
 static NOTIFY_WITHOUT_PAGE: OnceLock<(Global<JClass<'static>>, Global<JObject<'static>>)> = OnceLock::new();
 
+/// `PlaybackService` and the app context: the media controls get the
+/// playback state straight from here, also after Android closed the
+/// activity while another app is in front (through the activity the
+/// notification stopped following what played).
+static PLAYBACK: OnceLock<(Global<JClass<'static>>, Global<JObject<'static>>)> = OnceLock::new();
+
+/// Calls a static `PlaybackService.core*` method; it hands the call to the
+/// main thread itself.
+fn with_playback(label: &str, f: impl FnOnce(&mut Env<'_>, &JClass<'_>, &JObject<'_>) -> jni::errors::Result<()>) {
+    let (Some(vm), Some((class, ctx))) = (JVM.get(), PLAYBACK.get()) else { return };
+    if let Err(e) = vm.attach_current_thread(|env| f(env, class.as_ref(), ctx.as_ref())) {
+        log::warn!("jni `{label}` failed: {e}");
+    }
+}
+
 fn notify_without_page(json: &str) {
     let (Some(vm), Some((class, ctx))) = (JVM.get(), NOTIFY_WITHOUT_PAGE.get()) else { return };
     let res = vm.attach_current_thread(|env| -> jni::errors::Result<()> {
@@ -356,8 +371,8 @@ impl Host for AndroidHost {
         glyph_app::other_audio::tick(core);
         let code = if pause_for_others { 2 } else { 1 };
         if LAST_PAUSE_FOR_OTHERS.swap(code, std::sync::atomic::Ordering::AcqRel) != code {
-            with_activity("pause for others", |env, activity| {
-                env.call_method(activity, jni_str!("gpuiPauseForOthers"), jni_sig!("(Z)V"), &[JValue::Bool(pause_for_others.into())])?;
+            with_playback("pause for others", |env, class, _| {
+                env.call_static_method(class, jni_str!("corePauseForOthers"), jni_sig!("(Z)V"), &[JValue::Bool(pause_for_others.into())])?;
                 Ok(())
             });
         }
@@ -371,10 +386,10 @@ impl Host for AndroidHost {
         };
         let code = 1 + u8::from(modes) + (u8::from(shuffle) << 1) + ((repeat as u8) << 2);
         if LAST_MEDIA_BUTTONS.swap(code, std::sync::atomic::Ordering::AcqRel) != code {
-            with_activity("media buttons", |env, activity| {
-                env.call_method(
-                    activity,
-                    jni_str!("gpuiMediaButtons"),
+            with_playback("media buttons", |env, class, _| {
+                env.call_static_method(
+                    class,
+                    jni_str!("coreMediaButtons"),
                     jni_sig!("(ZZI)V"),
                     &[JValue::Bool(modes.into()), JValue::Bool(shuffle.into()), JValue::Int(repeat)],
                 )?;
@@ -384,8 +399,13 @@ impl Host for AndroidHost {
 
         let jam_active = glyph_app::jam::jam_active();
         if LAST_JAM_ACTIVE.swap(jam_active, std::sync::atomic::Ordering::AcqRel) != jam_active {
-            with_activity("jam active", |env, activity| {
-                env.call_method(activity, jni_str!("gpuiJamActive"), jni_sig!("(Z)V"), &[JValue::Bool(jam_active.into())])?;
+            with_playback("jam active", |env, class, ctx| {
+                env.call_static_method(
+                    class,
+                    jni_str!("coreJamActive"),
+                    jni_sig!("(Landroid/content/Context;Z)V"),
+                    &[JValue::Object(ctx), JValue::Bool(jam_active.into())],
+                )?;
                 Ok(())
             });
         }
@@ -602,15 +622,16 @@ fn install_platform_hooks() {
         };
         let cover = now.cover.map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
         let remote_volume = now.remote_volume.map_or(-1, i32::from);
-        with_activity("now playing", |env, activity| {
+        with_playback("now playing", |env, class, ctx| {
             let title = env.new_string(&title)?;
             let artist = env.new_string(&artist)?;
             let cover = env.new_string(&cover)?;
-            env.call_method(
-                activity,
-                jni_str!("gpuiNowPlaying"),
-                jni_sig!("(Ljava/lang/String;Ljava/lang/String;ZZJJLjava/lang/String;ZI)V"),
+            env.call_static_method(
+                class,
+                jni_str!("coreNowPlaying"),
+                jni_sig!("(Landroid/content/Context;Ljava/lang/String;Ljava/lang/String;ZZJJLjava/lang/String;ZI)V"),
                 &[
+                    JValue::Object(ctx),
                     JValue::Object(&title),
                     JValue::Object(&artist),
                     JValue::Bool(now.playing.into()),
@@ -741,6 +762,10 @@ pub extern "system" fn Java_app_glyph_MainActivity_nativeInit<'local>(
             if NOTIFY_WITHOUT_PAGE.get().is_none() {
                 let class = env.find_class(jni_str!("app/glyph/Notifications"))?;
                 let _ = NOTIFY_WITHOUT_PAGE.set((env.new_global_ref(&class)?, env.new_global_ref(&app_ctx)?));
+            }
+            if PLAYBACK.get().is_none() {
+                let class = env.find_class(jni_str!("app/glyph/PlaybackService"))?;
+                let _ = PLAYBACK.set((env.new_global_ref(&class)?, env.new_global_ref(&app_ctx)?));
             }
             let dir = files_dir.try_to_string(env)?;
             Ok(Some((vm, global, global_app, dir, pkg, has_hyperos_rear, has_originos)))
@@ -1139,6 +1164,15 @@ pub extern "system" fn Java_app_glyph_PlaybackService_nativeOtherAudio<'local>(
     if let Some(st) = STATE.get() {
         st.core.wake_pump();
     }
+}
+
+/// Glyph gave up the audio focus itself: forget the interruption.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_app_glyph_PlaybackService_nativeOtherAudioForget<'local>(
+    _env: EnvUnowned<'local>,
+    _class: JClass<'local>,
+) {
+    glyph_app::other_audio::forget();
 }
 
 /// A voice assistant asked the media session to play something

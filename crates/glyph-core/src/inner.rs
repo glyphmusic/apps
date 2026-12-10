@@ -18,10 +18,11 @@ impl Inner {
         ));
         let limit = match config.storage.cache_limit_mb {
             0 => u64::MAX,
-            mb => mb * 1024 * 1024,
+            mb => mb.saturating_mul(1024 * 1024),
         };
         crate::album_names::set_store(paths::data_dir().join("album-names.tsv"));
         let covers = CoverCache::new(storage::covers_dir(), http.clone(), providers.clone()).with_max_bytes(limit);
+        covers.spawn_prune();
         let lyrics_cache = LyricsCache::new(paths::data_dir().join("lyrics"));
 
         library::set_playlist_track_limit(library::MAX_PLAYLIST_TRACKS);

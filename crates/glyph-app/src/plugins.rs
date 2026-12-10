@@ -758,7 +758,7 @@ fn installed_json(core: &Core, rt: &Rt, dis: &[String], local_only: &[String], s
         .map(|p| {
             let m = &p.manifest;
             let mut v = installed_base(core, rt, p);
-            let has_page = m.main.is_some() && !dis.contains(&m.id) && (p.origin.checked || p.origin.is_local()) && m.has_own_page();
+            let has_page = ((m.main.is_some() && (p.origin.checked || p.origin.is_local())) || m.look.is_some()) && !dis.contains(&m.id) && m.has_own_page();
             let is_local_only = local_only.contains(&m.id);
             let o = v.as_object_mut().expect("object");
             o.insert("enabled".into(), json!(!dis.contains(&m.id)));
@@ -824,12 +824,12 @@ fn ui_json(rt: &Rt, dis: &[String], lang: &str) -> Value {
     }
     let pages: Vec<Value> = enabled
         .iter()
-        .filter(|p| p.manifest.main.is_some() && (p.origin.checked || p.origin.is_local()) && p.manifest.has_own_page())
+        .filter(|p| ((p.manifest.main.is_some() && (p.origin.checked || p.origin.is_local())) || p.manifest.look.is_some()) && p.manifest.has_own_page())
         .map(|p| json!({ "id": p.manifest.id, "name": p.manifest.name }))
         .collect();
-    // Rows of plugins whose code runs.
+    // Rows of plugins whose code runs, plus look plugins with declarative settings.
     let mut sections = Vec::new();
-    for p in rt.installed.iter().filter(|p| rt.running.contains_key(&p.manifest.id)) {
+    for p in rt.installed.iter().filter(|p| rt.running.contains_key(&p.manifest.id) || (p.manifest.main.is_none() && p.manifest.look.is_some() && !dis.contains(&p.manifest.id))) {
         for s in &p.manifest.settings {
             let items: Vec<Value> = s.items.iter().filter_map(|i| item_json(rt, &p.manifest.id, i, lang)).collect();
             sections.push(json!({
@@ -850,7 +850,7 @@ fn ui_json(rt: &Rt, dis: &[String], lang: &str) -> Value {
                 "home": l.home, "sidebar": l.sidebar, "tabs": l.tabs,
                 "sidebar_position": l.sidebar_position, "splash": l.splash,
                 "spacing": l.spacing, "spacings": l.spacings,
-                "css": p.look_css().unwrap_or_default(), "icons": p.look_icons(),
+                "css": p.look_css().unwrap_or_default(), "icons": p.look_icons(), "icons_hover": p.look_icons_hover(), "icon_hover": l.icon_hover,
             }))
         })
         .collect();

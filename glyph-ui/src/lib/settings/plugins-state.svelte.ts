@@ -9,6 +9,7 @@ import { setPluginThemes, type Theme } from "../theme";
 import { loadBackgrounds } from "../backgrounds.svelte";
 import { errText } from "./util";
 import { resetLiveDecos } from "../plugin-songs.svelte";
+import { applySkinOptions } from "../skin";
 import { preferOrder, sortLikeGlyph, type Named } from "./plugin-order";
 import type { PluginCatalog, PluginInstalled, PluginListing, PluginUiState, PluginVersion } from "./types";
 
@@ -53,6 +54,7 @@ export async function loadPlugins() {
   pl.installed = st.installed;
   pl.unfit = st.unfit ?? [];
   pl.ui = st.ui;
+  applySkinOptions(st.ui.sections ?? []);
   resetLiveDecos();
   pl.loaded = true;
   const themes: Theme[] = st.installed.filter((p) => p.theme).map((p) => ({ id: themeId(p.id), name: p.name, ...p.theme! }));
@@ -371,10 +373,13 @@ export function hiddenLabels(): Set<string> { return new Set(pl.ui.hidden.map((k
 
 export async function setValue(plugin: string, item: string, value: unknown) {
   const it = pl.ui.sections.find((x) => x.plugin === plugin && x.items.some((i) => i.id === item))?.items.find((i) => i.id === item);
-  if (it) it.value = value;
+  if (it) {
+    it.value = value;
+    applySkinOptions(pl.ui.sections ?? []);
+  }
   await backend().call("plugin_set_value", { plugin, item, value });
   const st = await backend().call<{ installed: PluginInstalled[]; ui: PluginUiState } | undefined>("plugins_state");
-  if (st) { pl.ui = st.ui; pl.installed = st.installed; }
+  if (st) { pl.ui = st.ui; pl.installed = st.installed; applySkinOptions(st.ui.sections ?? []); }
 }
 
 export function pluginAction(plugin: string, item: string) {

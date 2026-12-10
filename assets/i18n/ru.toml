@@ -3021,3 +3021,8 @@
 "profile.supporter.tier.2" = "Серебро"
 "profile.supporter.tier.3" = "Золото"
 "profile.supporter.tier.4" = "Glyph"
+
+"plugins.auto.title" = "Плагин {name} установлен автоматически"
+"plugins.auto.body" = "Этот плагин был добавлен автоматически. Вы можете оставить его или удалить в любой момент в Настройках > Плагины."
+"plugins.auto.manage" = "Плагины"
+"plugins.auto.keep" = "Оставить"

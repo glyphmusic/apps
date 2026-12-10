@@ -21,10 +21,17 @@
     style?: string;
   } = $props();
 
-  // A plugin's look may replace the icon (icon-overrides.svelte.ts).
+  // A plugin's look may replace the icon, its hover-state SVG and its hover motion (icon-overrides.svelte.ts).
   const mask = $derived(iconOv.masks[name] ?? iconMask(name, iconOv.style === "filled"));
+  const hoverMask = $derived(iconOv.hoverMasks[name]);
+  const hover = $derived(iconOv.hovers[name]);
 
+  let icEl: HTMLSpanElement | undefined = $state();
   let curEl: HTMLSpanElement | undefined = $state();
+  let animating = $state(false);
+  let revAnim: Animation | undefined;
+  let hovered = false;
+  let animTimer: ReturnType<typeof setTimeout> | undefined;
   let leaving = $state<{ id: number; mask: string; rot: number; scale: number; blur: number } | null>(null);
   let prevName: string | undefined;
   let prevMask = "";
@@ -93,13 +100,136 @@
     });
   });
 
+  const HOVER_DUR: Record<string, number> = {
+    hop: 420, wiggle: 640, grow: 380, swing: 920, sparkle: 600, shake: 520,
+    lid: 640, glow: 780, ring: 980, scan: 800,
+  };
+
+  // How the accent layer (.g.hov) gets back to rest on leave, from the end state
+  // its opening animation holds (app.css): lid-open, star-lit, sparkle-turned.
+  // Every closing ends at the layer's un-animated transform, so cancelling it
+  // afterwards is invisible.
+  const CLOSE: Record<string, { dur: number; easing: string; frames: Keyframe[] }> = {
+    lid: {
+      dur: 480,
+      easing: "cubic-bezier(.37, 0, .63, 1)",
+      frames: [
+        { transform: "translate(1.4px, -3.8px) rotate(-17.5deg)" },
+        { transform: "translate(.6px, -1.2px) rotate(-6deg)", offset: .5 },
+        { transform: "translate(0, .5px) rotate(2.5deg)", offset: .74 },
+        { transform: "translate(0, 0) rotate(-1.2deg)", offset: .89 },
+        { transform: "translate(0, 0) rotate(0deg)" },
+      ],
+    },
+    glow: {
+      dur: 520,
+      easing: "cubic-bezier(.22, 1, .36, 1)",
+      frames: [
+        { transform: "scale(1.22) rotate(72deg)" },
+        { transform: "scale(1.07) rotate(84deg)", offset: .6 },
+        { transform: "scale(1) rotate(90deg)" },
+      ],
+    },
+    scan: {
+      dur: 540,
+      easing: "cubic-bezier(.22, 1, .36, 1)",
+      frames: [
+        { transform: "rotate(90deg) scale(1)" },
+        { transform: "rotate(230deg) scale(1.12)", offset: .55 },
+        { transform: "rotate(360deg) scale(1)" },
+      ],
+    },
+  };
+
+  $effect(() => {
+    const el = icEl;
+    const h = hover;
+    if (!el || !h || !(h in HOVER_DUR)) { animating = false; return; }
+    const host = el.closest('button, a, [role="button"]');
+    if (!host) return;
+    const dur = HOVER_DUR[h];
+    // Multi-part hovers whose accent layer ends away from its start (open lid, lit
+    // star, turned lens): removing the animation would snap it back to the start.
+    // On leave they get their own closing motion instead (CLOSE above): the lid
+    // swings down and lands, the star shrinks and settles upright, the sparkle
+    // spins forward to rest. Playing the opening backwards looks wrong (the lid
+    // would pop up again, the star would spin backwards).
+    const closesBack = h === "lid" || h === "glow" || h === "scan";
+    let done = false;
+    const startClose = () => {
+      clearTimeout(animTimer);
+      const hovEl = el.querySelector<HTMLElement>(".g.hov");
+      const a = closesBack
+        ? hovEl?.getAnimations().find((x): x is CSSAnimation => x instanceof CSSAnimation && x.animationName.startsWith("ic-"))
+        : undefined;
+      const close = CLOSE[h];
+      if (!hovEl || !a || !close) {
+        animating = false;
+        return;
+      }
+      try {
+        a.cancel();
+        revAnim = hovEl.animate(close.frames, { duration: close.dur, easing: close.easing, fill: "forwards" });
+        animating = false;
+      } catch {
+        revAnim = undefined;
+        animating = false;
+        return;
+      }
+      const closingAnim = revAnim;
+      animTimer = setTimeout(() => {
+        closingAnim.cancel();
+        if (revAnim === closingAnim) revAnim = undefined;
+      }, close.dur);
+    };
+    const onEnter = () => {
+      hovered = true;
+      done = false;
+      if (reducedMotion()) return;
+      clearTimeout(animTimer);
+      revAnim?.cancel();
+      revAnim = undefined;
+      animating = false;
+      requestAnimationFrame(() => {
+        animating = true;
+        animTimer = setTimeout(() => {
+          done = true;
+          if (!hovered) startClose();
+        }, dur);
+      });
+    };
+    const onLeave = () => {
+      hovered = false;
+      const cutEarly = document.documentElement.getAttribute("data-opt-jolly-finish-icon-anims") === "false";
+      if (cutEarly) {
+        clearTimeout(animTimer);
+        revAnim?.cancel();
+        revAnim = undefined;
+        animating = false;
+      } else if (done) {
+        startClose();
+      }
+      // Not done yet: the timer in onEnter finishes first, then startClose runs.
+    };
+    host.addEventListener("pointerenter", onEnter);
+    host.addEventListener("pointerleave", onLeave);
+    return () => {
+      host.removeEventListener("pointerenter", onEnter);
+      host.removeEventListener("pointerleave", onLeave);
+      clearTimeout(animTimer);
+      revAnim?.cancel();
+      revAnim = undefined;
+    };
+  });
+
   $effect(() => () => {
     if (clearTimer) clearTimeout(clearTimer);
+    if (animTimer) clearTimeout(animTimer);
     curAnim?.cancel();
   });
 </script>
 
-<span class="ic {cls}" style:width="{size}px" style:height="{size}px" style:color={color} {style} aria-hidden="true">
+<span class="ic {cls}" bind:this={icEl} class:has-hov={!!hoverMask} data-icon-hover={hover && hover !== "none" ? hover : undefined} data-animating={animating ? "true" : undefined} style:width="{size}px" style:height="{size}px" style:color={color} {style} aria-hidden="true">
   {#if leaving}
     {#key leaving.id}
       <span
@@ -113,6 +243,7 @@
     {/key}
   {/if}
   {#if mask}<span class="g" bind:this={curEl} style:-webkit-mask-image={mask} style:mask-image={mask}></span>{/if}
+  {#if hoverMask}<span class="g hov" style:-webkit-mask-image={hoverMask} style:mask-image={hoverMask}></span>{/if}
 </span>
 
 <style>

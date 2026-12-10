@@ -13,9 +13,13 @@
 //!   after a music app (Spotify, YouTube Music, ...),
 //!   never after [`RESUME_LIMIT`] (a long video: Glyph stays paused for
 //!   good), and not when the user pressed play meanwhile.
+//! - When Glyph lets go of the sound itself (paused for long, the playback
+//!   service stopped by the system), the interruption is forgotten
+//!   ([`forget`]): that is no sign the other app is done, and playing on
+//!   then started Glyph minutes later in the middle of a video.
 
 use crate::controller::Core;
-use std::sync::atomic::{AtomicU8, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -34,12 +38,21 @@ const SURE: u8 = 4;
 /// What the platform saw last (bits ACTIVE, MUSIC, SURE).
 static SEEN: AtomicU8 = AtomicU8::new(0);
 static STATE: Mutex<Watch> = Mutex::new(Watch::new());
+/// [`forget`] was called: the next tick starts over.
+static FORGET: AtomicBool = AtomicBool::new(false);
 
 /// From the platform: another app plays sound now (`active`), and whether
 /// that is a music app (`music`), and whether that is sure (`sure`).
 pub fn report(active: bool, music: bool, sure: bool) {
     let bits = if active { ACTIVE | if music { MUSIC } else { 0 } | if sure { SURE } else { 0 } } else { 0 };
     SEEN.store(bits, Ordering::Relaxed);
+}
+
+/// From the platform: Glyph gave up the sound itself. Nothing is playing
+/// for Glyph to wait on any more, and no resume follows.
+pub fn forget() {
+    SEEN.store(0, Ordering::Relaxed);
+    FORGET.store(true, Ordering::Relaxed);
 }
 
 /// What to do now.
@@ -136,7 +149,11 @@ pub fn tick(core: &Arc<Core>) {
     let here = !crate::account::controlling(core) && !crate::jam::remote_on();
     let status = core.playback_status_str();
     let playing = status == "playing";
-    let action = STATE.lock().unwrap_or_else(|e| e.into_inner()).step(
+    let mut watch = STATE.lock().unwrap_or_else(|e| e.into_inner());
+    if FORGET.swap(false, Ordering::Relaxed) {
+        *watch = Watch::new();
+    }
+    let action = watch.step(
         Instant::now(),
         enabled && here,
         resume,
@@ -145,6 +162,7 @@ pub fn tick(core: &Arc<Core>) {
         seen & SURE != 0,
         playing,
     );
+    drop(watch);
     match action {
         Action::Pause if playing => {
             tracing::info!("other audio: another app plays, pausing");

@@ -132,6 +132,11 @@ export async function loadFiles(m: Json, base: string): Promise<Loaded> {
       const svg = await tryOr(`icon ${name}`, async () => (await get(base, file)).text(), "");
       if (svg) icons[name] = svg;
     }
+    const icons_hover: Record<string, string> = {};
+    for (const [name, file] of Object.entries((l.icons_hover ?? {}) as Record<string, string>)) {
+      const svg = await tryOr(`hover icon ${name}`, async () => (await get(base, file)).text(), "");
+      if (svg) icons_hover[name] = svg;
+    }
     const font = String(l.font ?? ""), mono = String(l.mono ?? "");
     look = {
       plugin: m.id, theme: m.kind === "theme",
@@ -142,6 +147,8 @@ export async function loadFiles(m: Json, base: string): Promise<Loaded> {
       splash: l.splash ?? null,
       css: l.css ? await tryOr("css", () => inlineCss(base, l.css), "") : "",
       icons,
+      icons_hover,
+      icon_hover: (l.icon_hover ?? {}) as Record<string, string>,
     };
   }
   const icon = m.icon ? await tryOr("icon", () => dataUrl(base, m.icon), null) : null;

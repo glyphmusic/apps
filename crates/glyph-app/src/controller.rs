@@ -643,6 +643,7 @@ impl Core {
                 error: r.error,
                 loop_a: None,
                 loop_b: None,
+                audio_fx: r.audio_fx,
             };
         }
         let ps = self.player_state();

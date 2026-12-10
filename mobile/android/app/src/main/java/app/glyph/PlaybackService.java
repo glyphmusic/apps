@@ -69,7 +69,14 @@ import java.util.Objects;
  * A video or another music app keeps it: then Glyph stays paused until the
  * user presses play. (Counting the other apps' players to guess when they
  * stop was tried and made Glyph start again at random: Android also lists
- * paused players, and apps swap them between clips.)
+ * paused players, and apps swap them between clips.) Giving up the focus
+ * ourselves (paused for long, the service stopped by the system) is no sign
+ * the other app is done: Rust only forgets the interruption then, it never
+ * plays on (that made Glyph start minutes later in the middle of a video).
+ *
+ * Rust reaches this class directly (the core* methods), not through the
+ * activity: Android often closes the activity while another app is in front,
+ * and the media controls must still follow what plays.
  *
  * Voice assistants (Google Assistant, Bixby) and Android Auto find the
  * session through the media browser (an empty tree), also while nothing
@@ -110,6 +117,9 @@ public class PlaybackService extends MediaBrowserServiceCompat {
      * sure (Android will hand the focus back); see glyph_app::other_audio.
      */
     static native void nativeOtherAudio(boolean active, boolean music, boolean sure);
+
+    /** Glyph gave up the focus itself: forget the interruption, never play on for it. */
+    static native void nativeOtherAudioForget();
 
     /**
      * A voice request ("glyph-voice:" payload, Voice.java). False while
@@ -170,8 +180,29 @@ public class PlaybackService extends MediaBrowserServiceCompat {
     /** Another app has the focus now. */
     private boolean focusLost;
 
+    private static final Handler MAIN = new Handler(Looper.getMainLooper());
+
+    // ---- From Rust (any thread, also while the activity is gone) ----
+
+    static void coreNowPlaying(Context app, String t, String a, boolean p, boolean loading, long pos, long dur, String cover,
+                               boolean like, int remote) {
+        MAIN.post(() -> update(app, t, a, p, loading, pos, dur, cover, like, remote));
+    }
+
+    static void corePauseForOthers(boolean on) {
+        MAIN.post(() -> setPauseForOthers(on));
+    }
+
+    static void coreMediaButtons(boolean modes, boolean shuffle, int repeat) {
+        MAIN.post(() -> setButtons(modes, shuffle, repeat));
+    }
+
+    static void coreJamActive(Context app, boolean active) {
+        MAIN.post(() -> setJamActive(app, active));
+    }
+
     /**
-     * From Rust (MainActivity.gpuiNowPlaying), on the main thread: start,
+     * From Rust (coreNowPlaying), on the main thread: start,
      * update or stop the service. remote: the network device's volume, -1
      * when the phone plays.
      */
@@ -452,7 +483,7 @@ public class PlaybackService extends MediaBrowserServiceCompat {
             }
             if (r == AudioManager.AUDIOFOCUS_REQUEST_GRANTED) {
                 hasFocus = true;
-                otherStopped();
+                forgetOther();
             }
         }
     }
@@ -466,7 +497,15 @@ public class PlaybackService extends MediaBrowserServiceCompat {
             }
         }
         hasFocus = false;
-        otherStopped();
+        forgetOther();
+    }
+
+    /** Glyph let go of (or took back) the focus itself: nothing to play on for. */
+    private void forgetOther() {
+        if (focusLost) {
+            focusLost = false;
+            nativeOtherAudioForget();
+        }
     }
 
     private void otherStopped() {

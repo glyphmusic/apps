@@ -12,7 +12,7 @@ use glyph_audio::Status;
 use glyph_core::account::{is_signed_out, Stored};
 use glyph_core::server_client::{server_error, PlaybackLive};
 use glyph_core::{Backend, Config, Library};
-use glyph_protocol::playback::{Command, Live, Output, Receipt, Send as PlaySend, State as PlayState};
+use glyph_protocol::playback::{AudioFx, Command, Live, Output, Receipt, Send as PlaySend, State as PlayState};
 use glyph_protocol::{AccountPatch, LoginPollResponse, LoginStartResponse, ProfileLink, ProfilePatch, ProfileSettings, Track};
 use serde::Serialize;
 use serde_json::{json, Value};
@@ -129,6 +129,10 @@ struct Inner {
     pending_volume: Option<(String, f32)>,
     last_volume_sent: Option<Instant>,
     volume_timer_armed: bool,
+    audio_fx_hint: Option<(Option<AudioFx>, Instant)>,
+    pending_audio_fx: Option<(String, AudioFx)>,
+    last_audio_fx_sent: Option<Instant>,
+    audio_fx_timer_armed: bool,
     failures: u32,
     missing_since: Option<Instant>,
     checked: Option<Instant>,
@@ -342,6 +346,7 @@ pub struct RemotePlayer {
     pub shuffle: bool,
     pub repeat: String,
     pub error: Option<String>,
+    pub audio_fx: Option<AudioFx>,
 }
 
 pub fn remote_player(core: &Core) -> Option<RemotePlayer> {
@@ -351,6 +356,7 @@ pub fn remote_player(core: &Core) -> Option<RemotePlayer> {
     let o = g.outputs.iter().find(|o| &o.device.id == id)?;
     let playing = g.playing_hint.filter(|(_, at)| at.elapsed() < OUTPUT_OPTIMISTIC).map_or(o.state.playing, |(p, _)| p);
     let volume = g.volume_hint.filter(|(_, at)| at.elapsed() < OUTPUT_OPTIMISTIC).map_or(o.state.volume, |(v, _)| v);
+    let audio_fx = g.audio_fx_hint.filter(|(_, at)| at.elapsed() < OUTPUT_OPTIMISTIC).map_or(o.state.audio_fx, |(fx, _)| fx);
     Some(RemotePlayer {
         device: o.device.name.clone(),
         track: o.state.track.clone(),
@@ -361,6 +367,7 @@ pub fn remote_player(core: &Core) -> Option<RemotePlayer> {
         shuffle: o.state.shuffle,
         repeat: if o.state.repeat.is_empty() { "off".into() } else { o.state.repeat.clone() },
         error: g.error.clone(),
+        audio_fx,
     })
 }
 
@@ -1392,6 +1399,10 @@ impl Acct {
         g.pending_volume = None;
         g.last_volume_sent = None;
         g.volume_timer_armed = false;
+        g.audio_fx_hint = None;
+        g.pending_audio_fx = None;
+        g.last_audio_fx_sent = None;
+        g.audio_fx_timer_armed = false;
         g.failures = 0;
         g.missing_since = None;
         g.checked = None;
@@ -1424,7 +1435,17 @@ impl Acct {
                 return (Duration::from_millis(ms) + elapsed).min(cap);
             }
         }
-        let elapsed = if playing { g.state_at.map(|at| at.elapsed().min(POSITION_RUN_ON)).unwrap_or_default() } else { Duration::ZERO };
+        let speed = g
+            .audio_fx_hint
+            .filter(|(_, at)| at.elapsed() < OUTPUT_OPTIMISTIC)
+            .map_or(o.state.audio_fx, |(fx, _)| fx)
+            .map_or(1.0, |fx| fx.speed.clamp(0.5, 2.0));
+        let elapsed = if playing {
+            let raw = g.state_at.map(|at| at.elapsed().min(POSITION_RUN_ON)).unwrap_or_default();
+            Duration::from_secs_f64(raw.as_secs_f64() * speed as f64)
+        } else {
+            Duration::ZERO
+        };
         (Duration::from_millis(o.state.position_ms) + elapsed).min(cap)
     }
 
@@ -1457,6 +1478,19 @@ impl Acct {
             }
         };
         let playing = ps.as_ref().is_some_and(|s| s.status == Status::Playing);
+        let audio_fx = if controlling {
+            None
+        } else {
+            let fx = glyph_audio::fx::get();
+            let w = AudioFx {
+                speed: fx.speed,
+                pitch_st: fx.pitch_st,
+                link_speed_pitch: fx.link_speed_pitch,
+                reverb_enabled: fx.reverb_enabled,
+                reverb_mix: if fx.reverb_enabled { fx.reverb_mix } else { 0.0 },
+            };
+            (!w.is_neutral()).then_some(w)
+        };
         PlayState {
             acknowledgements: true,
             live_commands: true,
@@ -1473,6 +1507,7 @@ impl Acct {
             shuffle,
             repeat,
             jam: self.own_jam(),
+            audio_fx,
         }
     }
 
@@ -1608,7 +1643,7 @@ impl Acct {
         let mut g = self.g();
         let Some(target) = g.target.clone() else { return false };
         // The device reports back with its next live state: show the wish now.
-        let mut deferred_volume = false;
+        let mut deferred = false;
         match &command {
             Command::Play => g.playing_hint = Some((true, Instant::now())),
             Command::Pause | Command::Stop => g.playing_hint = Some((false, Instant::now())),
@@ -1625,10 +1660,39 @@ impl Acct {
                             wake.notify_one();
                         });
                     }
-                    deferred_volume = true;
+                    deferred = true;
                 } else {
                     g.pending_volume = None;
                     g.last_volume_sent = Some(Instant::now());
+                }
+            }
+            Command::AudioFx { speed, pitch_st, link_speed_pitch, reverb_enabled, reverb_mix } => {
+                let fx = AudioFx {
+                    speed: *speed,
+                    pitch_st: *pitch_st,
+                    link_speed_pitch: *link_speed_pitch,
+                    reverb_enabled: *reverb_enabled,
+                    reverb_mix: *reverb_mix,
+                };
+                let opt = (!fx.is_neutral()).then_some(fx);
+                g.audio_fx_hint = Some((opt, Instant::now()));
+                if let Some(o) = g.outputs.iter_mut().find(|o| o.device.id == target) {
+                    o.state.audio_fx = opt;
+                }
+                if g.last_audio_fx_sent.is_some_and(|at| at.elapsed() < VOLUME_COALESCE) {
+                    g.pending_audio_fx = Some((target.clone(), fx));
+                    if !g.audio_fx_timer_armed {
+                        g.audio_fx_timer_armed = true;
+                        let wake = self.playback_wake.clone();
+                        crate::rt::spawn(async move {
+                            tokio::time::sleep(VOLUME_COALESCE).await;
+                            wake.notify_one();
+                        });
+                    }
+                    deferred = true;
+                } else {
+                    g.pending_audio_fx = None;
+                    g.last_audio_fx_sent = Some(Instant::now());
                 }
             }
             Command::Next | Command::Previous | Command::QueueJump { .. } => {
@@ -1688,7 +1752,7 @@ impl Acct {
             }
             _ => {}
         }
-        if !deferred_volume {
+        if !deferred {
             self.send_control_locked(&mut g, target, command);
         }
         drop(g);
@@ -1711,6 +1775,8 @@ impl Acct {
             g.position_hint = None;
             g.volume_hint = None;
             g.pending_volume = None;
+            g.audio_fx_hint = None;
+            g.pending_audio_fx = None;
             g.outputs.iter().find(|o| o.device.id == id).and_then(|o| o.state.track.clone())
         };
         self.playback_wake.notify_one();
@@ -1839,6 +1905,8 @@ impl Acct {
             g.position_hint = None;
             g.volume_hint = None;
             g.pending_volume = None;
+            g.audio_fx_hint = None;
+            g.pending_audio_fx = None;
         }
         self.playback_wake.notify_one();
         let track = self.core.st().current.take();
@@ -1951,6 +2019,19 @@ impl Acct {
             Command::QueueClear => core.queue_clear(),
             Command::Shuffle { on } => core.set_shuffle(on),
             Command::Repeat { mode } => core.set_repeat(&mode),
+            Command::AudioFx { speed, pitch_st, link_speed_pitch, reverb_enabled, reverb_mix } => {
+                if let Some(p) = &core.player {
+                    p.set_audio_fx(glyph_audio::fx::Params {
+                        speed,
+                        pitch_st,
+                        link_speed_pitch,
+                        reverb_enabled,
+                        reverb_mix,
+                    });
+                }
+                core.playback_changed();
+                core.emit_player();
+            }
         }
     }
 
@@ -1994,6 +2075,14 @@ impl Acct {
                     }
                     if g.volume_hint.is_some_and(|(v, _)| (v - vol).abs() < 0.02) {
                         g.volume_hint = None;
+                    }
+                    let fx = o.state.audio_fx;
+                    if g.audio_fx_hint.is_some_and(|(h, _)| match (h, fx) {
+                        (None, None) => true,
+                        (Some(a), Some(b)) => !a.differs(&b),
+                        _ => false,
+                    }) {
+                        g.audio_fx_hint = None;
                     }
                 }
                 true
@@ -2046,15 +2135,33 @@ impl Acct {
                 g.playing_hint = None;
                 g.position_hint = None;
                 g.volume_hint = None;
+                g.audio_fx_hint = None;
                 g.error = errors.last().cloned();
                 g.error_at = g.target.clone();
             }
-            // Flush any coalesced volume drag once the throttle window elapses.
+            // Flush any coalesced volume or audio FX drag once the throttle window elapses.
             if g.pending_volume.is_some() && g.last_volume_sent.is_none_or(|at| at.elapsed() >= VOLUME_COALESCE) {
                 g.volume_timer_armed = false;
                 if let Some((target, volume)) = g.pending_volume.take() {
                     g.last_volume_sent = Some(Instant::now());
                     self.send_control_locked(&mut g, target, Command::Volume { volume });
+                }
+            }
+            if g.pending_audio_fx.is_some() && g.last_audio_fx_sent.is_none_or(|at| at.elapsed() >= VOLUME_COALESCE) {
+                g.audio_fx_timer_armed = false;
+                if let Some((target, fx)) = g.pending_audio_fx.take() {
+                    g.last_audio_fx_sent = Some(Instant::now());
+                    self.send_control_locked(
+                        &mut g,
+                        target,
+                        Command::AudioFx {
+                            speed: fx.speed,
+                            pitch_st: fx.pitch_st,
+                            link_speed_pitch: fx.link_speed_pitch,
+                            reverb_enabled: fx.reverb_enabled,
+                            reverb_mix: fx.reverb_mix,
+                        },
+                    );
                 }
             }
             errors
@@ -2210,9 +2317,9 @@ impl Acct {
                     g.received = Some(Instant::now());
                     g.state_at = Some(Instant::now());
                     if let Some(id) = g.target.clone() {
-                        let found = g.outputs.iter().find(|o| o.device.id == id).map(|o| (o.online, o.state.playing, o.state.position_ms, o.state.volume, o.state.track.clone()));
+                        let found = g.outputs.iter().find(|o| o.device.id == id).map(|o| (o.online, o.state.playing, o.state.position_ms, o.state.volume, o.state.track.clone(), o.state.audio_fx));
                         match found {
-                            Some((true, playing, pos, vol, track)) => {
+                            Some((true, playing, pos, vol, track, fx)) => {
                                 g.missing_since = None;
                                 core.st().current = track;
                                 if g.playing_hint.is_some_and(|(p, _)| p == playing) {
@@ -2224,6 +2331,13 @@ impl Acct {
                                 if g.volume_hint.is_some_and(|(v, _)| (v - vol).abs() < 0.02) {
                                     g.volume_hint = None;
                                 }
+                                if g.audio_fx_hint.is_some_and(|(h, _)| match (h, fx) {
+                                    (None, None) => true,
+                                    (Some(a), Some(b)) => !a.differs(&b),
+                                    _ => false,
+                                }) {
+                                    g.audio_fx_hint = None;
+                                }
                             }
                             found => {
                                 let since = *g.missing_since.get_or_insert_with(Instant::now);
@@ -2234,6 +2348,8 @@ impl Acct {
                                     g.position_hint = None;
                                     g.volume_hint = None;
                                     g.pending_volume = None;
+                                    g.audio_fx_hint = None;
+                                    g.pending_audio_fx = None;
                                     core.st().current = None;
                                     g.error = Some(tr(core, "connect.account.offline"));
                                     g.error_at = None;

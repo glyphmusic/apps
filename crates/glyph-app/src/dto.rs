@@ -23,6 +23,8 @@ pub struct Player {
     pub error: Option<String>,
     pub loop_a: Option<f64>,
     pub loop_b: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub audio_fx: Option<glyph_protocol::playback::AudioFx>,
 }
 
 pub struct PlayerInput<'a> {
@@ -116,6 +118,17 @@ pub fn player(i: PlayerInput) -> Player {
         error: i.error.cloned(),
         loop_a: i.loop_ab.map(|(a, _)| a),
         loop_b: i.loop_ab.map(|(_, b)| b),
+        audio_fx: {
+            let fx = glyph_audio::fx::get();
+            let w = glyph_protocol::playback::AudioFx {
+                speed: fx.speed,
+                pitch_st: fx.pitch_st,
+                link_speed_pitch: fx.link_speed_pitch,
+                reverb_enabled: fx.reverb_enabled,
+                reverb_mix: if fx.reverb_enabled { fx.reverb_mix } else { 0.0 },
+            };
+            (!w.is_neutral()).then_some(w)
+        },
     }
 }
 

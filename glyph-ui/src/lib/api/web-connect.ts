@@ -2,7 +2,7 @@
 // glyph-app::account remote playback over /v1/devices/playback/* so users on
 // web can see their signed-in PC/phone devices, transfer playback to/from
 // them, and control them from the Connect sidebar.
-import type { BackendEvents, PlayerState, QueueState, Track } from "./types";
+import type { AudioFxWire, BackendEvents, PlayerState, QueueState, Track } from "./types";
 import type { DeviceX } from "../connect";
 import { t } from "../i18n.svelte";
 import {
@@ -33,6 +33,29 @@ export interface WebConnectHost {
   pauseLocal: () => void;
 }
 
+function isNeutralFx(fx: AudioFxWire | null | undefined): boolean {
+  if (!fx) return true;
+  return (
+    Math.abs(fx.speed - 1.0) <= 0.005 &&
+    Math.abs(fx.pitch_st) <= 0.05 &&
+    (!fx.reverb_enabled || fx.reverb_mix <= 0.005)
+  );
+}
+
+function sameFx(a: AudioFxWire | null | undefined, b: AudioFxWire | null | undefined): boolean {
+  const na = isNeutralFx(a) ? null : a!;
+  const nb = isNeutralFx(b) ? null : b!;
+  if (!na && !nb) return true;
+  if (!na || !nb) return false;
+  return (
+    Math.abs(na.speed - nb.speed) <= 0.005 &&
+    Math.abs(na.pitch_st - nb.pitch_st) <= 0.05 &&
+    na.link_speed_pitch === nb.link_speed_pitch &&
+    na.reverb_enabled === nb.reverb_enabled &&
+    Math.abs(na.reverb_mix - nb.reverb_mix) <= 0.005
+  );
+}
+
 export class WebConnectManager {
   private outputs: PlaybackOutputWire[] = [];
   private targetId: string | null = null;
@@ -42,6 +65,7 @@ export class WebConnectManager {
   private playingHint: { playing: boolean; at: number } | null = null;
   private optimisticPos: { ms: number; at: number } | null = null;
   private optimisticVol: { volume: number; at: number } | null = null;
+  private optimisticFx: { fx: AudioFxWire | null; at: number } | null = null;
   private stateAt = 0;
   private missingSince: number | null = null;
   private failures = 0;
@@ -53,6 +77,9 @@ export class WebConnectManager {
   private volumeTimer: ReturnType<typeof setTimeout> | null = null;
   private pendingVolume: { target: string; volume: number } | null = null;
   private lastVolumeSentAt = 0;
+  private fxTimer: ReturnType<typeof setTimeout> | null = null;
+  private pendingFx: { target: string; fx: AudioFxWire } | null = null;
+  private lastFxSentAt = 0;
   private ws: WebSocket | null = null;
   private wsReady = false;
   private wsStates = false;
@@ -90,6 +117,7 @@ export class WebConnectManager {
     if (!this.host.isSignedIn()) {
       this.clearTimer();
       this.clearVolumeTimer();
+      this.clearFxTimer();
       this.closeLive();
       const had = this.outputs.length > 0 || this.targetId !== null;
       this.outputs = [];
@@ -100,6 +128,7 @@ export class WebConnectManager {
       this.playingHint = null;
       this.optimisticPos = null;
       this.optimisticVol = null;
+      this.optimisticFx = null;
       this.missingSince = null;
       this.failures = 0;
       if (had) {
@@ -160,7 +189,9 @@ export class WebConnectManager {
     this.playingHint = null;
     this.optimisticPos = null;
     this.optimisticVol = null;
+    this.optimisticFx = null;
     this.clearVolumeTimer();
+    this.clearFxTimer();
     this.error = null;
     this.errorAt = null;
     this.emitDevices();
@@ -184,6 +215,18 @@ export class WebConnectManager {
     else if (cmd.action === "pause" || cmd.action === "stop") this.playingHint = { playing: false, at: now };
     else if (cmd.action === "seek") this.optimisticPos = { ms: cmd.position_ms, at: now };
     else if (cmd.action === "volume") this.optimisticVol = { volume: cmd.volume, at: now };
+    else if (cmd.action === "audio_fx") {
+      const fx: AudioFxWire = {
+        speed: cmd.speed,
+        pitch_st: cmd.pitch_st,
+        link_speed_pitch: cmd.link_speed_pitch,
+        reverb_enabled: cmd.reverb_enabled,
+        reverb_mix: cmd.reverb_mix,
+      };
+      const opt = isNeutralFx(fx) ? null : fx;
+      this.optimisticFx = { fx: opt, at: now };
+      if (o) o.state.audio_fx = opt;
+    }
     else if (o) {
       if (cmd.action === "shuffle") o.state.shuffle = cmd.on;
       else if (cmd.action === "repeat") o.state.repeat = cmd.mode;
@@ -236,6 +279,32 @@ export class WebConnectManager {
       }
       this.clearVolumeTimer();
       this.lastVolumeSentAt = now;
+    }
+    if (cmd.action === "audio_fx") {
+      const fx: AudioFxWire = {
+        speed: cmd.speed,
+        pitch_st: cmd.pitch_st,
+        link_speed_pitch: cmd.link_speed_pitch,
+        reverb_enabled: cmd.reverb_enabled,
+        reverb_mix: cmd.reverb_mix,
+      };
+      const elapsed = now - this.lastFxSentAt;
+      if (elapsed < VOLUME_COALESCE_MS) {
+        this.pendingFx = { target, fx };
+        if (this.fxTimer == null) {
+          this.fxTimer = setTimeout(() => {
+            this.fxTimer = null;
+            const pending = this.pendingFx;
+            this.pendingFx = null;
+            if (!pending || this.targetId !== pending.target) return;
+            this.lastFxSentAt = Date.now();
+            this.dispatchControl(pending.target, { action: "audio_fx", ...pending.fx });
+          }, VOLUME_COALESCE_MS - elapsed);
+        }
+        return true;
+      }
+      this.clearFxTimer();
+      this.lastFxSentAt = now;
     }
     const wireCmd: PlaybackCommandWire = cmd.action === "queue_add"
       ? { action: "queue_add", tracks: cmd.tracks.map(wireTrack), next: cmd.next }
@@ -313,6 +382,14 @@ export class WebConnectManager {
       this.volumeTimer = null;
     }
     this.pendingVolume = null;
+  }
+
+  private clearFxTimer() {
+    if (this.fxTimer != null) {
+      clearTimeout(this.fxTimer);
+      this.fxTimer = null;
+    }
+    this.pendingFx = null;
   }
 
   private isLiveHealthy(): boolean {
@@ -417,6 +494,7 @@ export class WebConnectManager {
         if (this.playingHint && this.playingHint.playing === state.playing) this.playingHint = null;
         if (this.optimisticPos && Math.abs(this.optimisticPos.ms - state.position_ms) < 2500) this.optimisticPos = null;
         if (this.optimisticVol && Math.abs(this.optimisticVol.volume - state.volume) < 0.02) this.optimisticVol = null;
+        if (this.optimisticFx && sameFx(this.optimisticFx.fx, state.audio_fx)) this.optimisticFx = null;
         this.emitRemotePlayer();
         this.emitRemoteQueue();
       }
@@ -485,6 +563,7 @@ export class WebConnectManager {
       context: controlling ? null : (q.context ?? null),
       shuffle: controlling ? false : Boolean(p.shuffle),
       repeat: controlling ? "off" : (p.repeat ?? "off"),
+      audio_fx: controlling || isNeutralFx(p.audio_fx) ? null : p.audio_fx!,
     };
   }
 
@@ -500,7 +579,9 @@ export class WebConnectManager {
       return this.optimisticPos.ms;
     }
     const playing = this.effectivePlaying(o);
-    const elapsed = playing && this.stateAt > 0 ? Math.min(POSITION_RUN_ON_MS, Math.max(0, Date.now() - this.stateAt)) : 0;
+    const fx = this.optimisticFx && Date.now() - this.optimisticFx.at < OPTIMISTIC_MS ? this.optimisticFx.fx : (o.state.audio_fx ?? null);
+    const speed = fx ? Math.max(0.5, Math.min(2.0, fx.speed)) : 1.0;
+    const elapsed = playing && this.stateAt > 0 ? Math.min(POSITION_RUN_ON_MS, Math.max(0, Date.now() - this.stateAt)) * speed : 0;
     const raw = (o.state.position_ms ?? 0) + elapsed;
     return o.state.duration_ms != null ? Math.min(raw, o.state.duration_ms) : raw;
   }
@@ -524,6 +605,7 @@ export class WebConnectManager {
       source: o.state.track?.source ?? null,
       preview: false,
       error: this.error,
+      audio_fx: this.optimisticFx && Date.now() - this.optimisticFx.at < OPTIMISTIC_MS ? this.optimisticFx.fx : (o.state.audio_fx ?? null),
     };
   }
 
@@ -565,7 +647,9 @@ export class WebConnectManager {
     this.playingHint = null;
     this.optimisticPos = null;
     this.optimisticVol = null;
+    this.optimisticFx = null;
     this.clearVolumeTimer();
+    this.clearFxTimer();
     this.host.pauseLocal();
     this.emitRemotePlayer();
     this.emitRemoteQueue();
@@ -742,6 +826,9 @@ export class WebConnectManager {
           if (this.optimisticVol && Math.abs(this.optimisticVol.volume - cur.state.volume) < 0.02) {
             this.optimisticVol = null;
           }
+          if (this.optimisticFx && sameFx(this.optimisticFx.fx, cur.state.audio_fx)) {
+            this.optimisticFx = null;
+          }
           this.emitRemotePlayer();
           this.emitRemoteQueue();
         } else {
@@ -752,6 +839,9 @@ export class WebConnectManager {
             this.playingHint = null;
             this.optimisticPos = null;
             this.optimisticVol = null;
+            this.optimisticFx = null;
+            this.clearVolumeTimer();
+            this.clearFxTimer();
             this.error = t("connect.account.offline");
             this.errorAt = null;
             this.host.emit("player", { ...this.host.getLocalPlayer(), error: this.error });

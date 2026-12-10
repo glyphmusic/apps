@@ -138,6 +138,15 @@ pub struct LookSpec {
     /// .svg file. Drawn as a mask in the text colour, like Glyph's own.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub icons: BTreeMap<String, String>,
+    /// Optional hover-state SVG per icon name: shown when the parent button
+    /// is hovered (e.g. opening a gift lid or lighting up a star).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub icons_hover: BTreeMap<String, String>,
+    /// Hover animation per icon name (`none`, `hop`, `wiggle`, `grow`,
+    /// `spin`, `turn`, `swing`, `sparkle`, `shake`). Overrides built-in
+    /// sidebar icon animations or disables them with `none`.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub icon_hover: BTreeMap<String, String>,
     /// Sections of the home page to put in order or hide ([`HOME_PARTS`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub home: Option<LayoutSpec>,
@@ -278,6 +287,8 @@ pub const MAX_LOOK_ASSETS: usize = 40;
 pub const MAX_LOOK_ASSET: usize = 2 * 1024 * 1024;
 /// Icons a look may replace, and the size of each .svg.
 pub const MAX_LOOK_ICONS: usize = 400;
+/// Allowed hover animations for `look.icon_hover`.
+pub const ICON_HOVERS: &[&str] = &["none", "hop", "wiggle", "grow", "spin", "turn", "swing", "sparkle", "shake", "lid", "glow", "ring", "scan", "gears"];
 pub const MAX_ICON: usize = 32 * 1024;
 /// All files of one look together.
 pub const MAX_LOOK_TOTAL: usize = 32 * 1024 * 1024;
@@ -421,12 +432,12 @@ pub(super) fn valid_icon_name(n: &str) -> bool {
 
 impl LookSpec {
     fn is_empty(&self) -> bool {
-        self.font.is_empty() && self.mono.is_empty() && self.app_icon.is_none() && self.home.is_none() && self.sidebar.is_none() && self.tabs.is_none() && self.sidebar_position.is_empty() && self.splash.is_none() && self.radius.is_none() && self.radii.is_empty() && self.backgrounds.is_empty() && self.css.is_none() && self.assets.is_empty() && self.icons.is_empty() && self.spacing.is_none() && self.spacings.is_empty()
+        self.font.is_empty() && self.mono.is_empty() && self.app_icon.is_none() && self.home.is_none() && self.sidebar.is_none() && self.tabs.is_none() && self.sidebar_position.is_empty() && self.splash.is_none() && self.radius.is_none() && self.radii.is_empty() && self.backgrounds.is_empty() && self.css.is_none() && self.assets.is_empty() && self.icons.is_empty() && self.icons_hover.is_empty() && self.icon_hover.is_empty() && self.spacing.is_none() && self.spacings.is_empty()
     }
 
     /// Every file the look needs from the repo, each once.
     pub fn files(&self) -> Vec<&String> {
-        let mut v: Vec<&String> = self.css.iter().chain(&self.backgrounds).chain(&self.assets).chain(self.icons.values()).chain(self.font_files()).chain(&self.app_icon).collect();
+        let mut v: Vec<&String> = self.css.iter().chain(&self.backgrounds).chain(&self.assets).chain(self.icons.values()).chain(self.icons_hover.values()).chain(self.font_files()).chain(&self.app_icon).collect();
         v.sort();
         v.dedup();
         v
@@ -449,7 +460,7 @@ impl LookSpec {
         if self.assets.iter().any(|b| b == name) {
             max = max.max(MAX_LOOK_ASSET);
         }
-        if self.icons.values().any(|b| b == name) {
+        if self.icons.values().any(|b| b == name) || self.icons_hover.values().any(|b| b == name) {
             max = max.max(MAX_ICON);
         }
         if self.font_files().any(|b| b == name) {
@@ -554,6 +565,28 @@ impl LookSpec {
             }
             if !valid_path(file) || file.is_empty() || ext(file) != "svg" {
                 return bad("icons are paths of .svg files in the repo");
+            }
+        }
+        if self.icons_hover.len() > MAX_LOOK_ICONS {
+            return bad("at most 400 hover icons");
+        }
+        for (name, file) in &self.icons_hover {
+            if !valid_icon_name(name) {
+                return bad("icons_hover names are 1-40 of a-z, 0-9 and -");
+            }
+            if !valid_path(file) || file.is_empty() || ext(file) != "svg" {
+                return bad("icons_hover are paths of .svg files in the repo");
+            }
+        }
+        if self.icon_hover.len() > MAX_LOOK_ICONS {
+            return bad("at most 400 icon hover entries");
+        }
+        for (name, motion) in &self.icon_hover {
+            if !valid_icon_name(name) {
+                return bad("icon_hover names are 1-40 of a-z, 0-9 and -");
+            }
+            if !ICON_HOVERS.contains(&motion.as_str()) {
+                return bad("icon_hover values must be none, hop, wiggle, grow, spin, turn, swing, sparkle, shake, lid, glow, ring, scan or gears");
             }
         }
         // Each file has one job among css, backgrounds, assets, fonts and the
@@ -1054,8 +1087,8 @@ impl Manifest {
             if !valid_path(main) || main.is_empty() || !(main.ends_with(".wasm") || main.ends_with(".js")) {
                 return bad("main must be the path of a .js or .wasm file in the repo".into());
             }
-        } else if !self.settings.is_empty() || !self.menus.is_empty() || !self.permissions.is_empty() || !self.commands.is_empty() || self.page.is_some() || !self.slots.is_empty() {
-            return bad("settings, menus, commands, a page, slots and permissions need code (\"main\")".into());
+        } else if (!self.settings.is_empty() && self.look.is_none()) || !self.menus.is_empty() || !self.permissions.is_empty() || !self.commands.is_empty() || self.page.is_some() || !self.slots.is_empty() {
+            return bad("menus, commands, a page, slots and permissions need code (\"main\"); settings need code or a \"look\"".into());
         }
         // A permission this build does not know comes from a newer plugin API.
         if self.permissions.iter().any(|p| !PERMISSIONS.contains(&p.as_str())) {

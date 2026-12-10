@@ -215,6 +215,157 @@ img.img-in { animation: img-in .46s cubic-bezier(.22, 1, .36, 1) both; }
 /* Performance mode: pictures still fade in, only without the blur. */
 img.img-in-flat { animation: fade-in .3s ease-out both; }
 @keyframes spin { to { transform: rotate(360deg); } }
+@keyframes ic-hop { 0% { transform: translateY(0) scale(1); } 25% { transform: translateY(1.2px) scale(1.04, .94); } 58% { transform: translateY(-4px) scale(.96, 1.06); } 82% { transform: translateY(.6px) scale(1.02, .98); } 100% { transform: none; } }
+@keyframes ic-wiggle { 0% { transform: rotate(0deg) scale(1); } 18% { transform: rotate(17deg) scale(1.08); } 38% { transform: rotate(-14deg) scale(1.06); } 58% { transform: rotate(9deg) scale(1.03); } 78% { transform: rotate(-4deg) scale(1.01); } 100% { transform: none; } }
+@keyframes ic-grow { 0% { transform: scale(1); } 35% { transform: scale(1.22); } 68% { transform: scale(.96); } 100% { transform: scale(1); } }
+@keyframes ic-swing { 0% { transform: rotate(0deg); } 18% { transform: rotate(20deg); } 40% { transform: rotate(-16deg); } 60% { transform: rotate(11deg); } 78% { transform: rotate(-6deg); } 90% { transform: rotate(2.5deg); } 100% { transform: rotate(0deg); } }
+@keyframes ic-sparkle { 0% { transform: scale(1) rotate(0deg); } 30% { transform: scale(1.26) rotate(-11deg); } 62% { transform: scale(.97) rotate(8deg); } 84% { transform: scale(1.06) rotate(-3deg); } 100% { transform: scale(1) rotate(0deg); } }
+@keyframes ic-shake { 0%, 100% { transform: translateX(0) rotate(0deg); } 18% { transform: translateX(-2.5px) rotate(-10deg); } 38% { transform: translateX(2.5px) rotate(10deg); } 58% { transform: translateX(-1.8px) rotate(-6deg); } 78% { transform: translateX(1.2px) rotate(3deg); } }
+
+/* Plugin look.icons_hover: multi-part animated icons where BOTH the base layer (.g)
+   and the accent/moving part (.g.hov) animate independently with physical choreography. */
+.ic .g:not(.out) {
+  will-change: transform, filter;
+  transition:
+    transform .48s cubic-bezier(.22, 1, .36, 1),
+    background-color .28s ease-out,
+    filter .28s ease-out,
+    opacity .2s ease-out;
+}
+.ic .g.hov { pointer-events: none; }
+
+/* lid (Gift box): base box squashes to launch the lid, lid hinges open smoothly */
+.ic[data-icon-hover="lid"] .g:not(.hov):not(.out) { transform-origin: 50% 92%; }
+.ic[data-icon-hover="lid"] .g.hov { transform-origin: 18% 48%; }
+.ic[data-icon-hover="lid"][data-animating="true"] .g:not(.hov):not(.out) {
+  animation: ic-box-launch .58s cubic-bezier(.22, 1, .36, 1);
+}
+.ic[data-icon-hover="lid"][data-animating="true"] .g.hov {
+  animation: ic-lid-pop .62s cubic-bezier(.22, 1, .36, 1) forwards;
+  filter: drop-shadow(0 1px 4px rgba(255, 224, 140, .42));
+}
+@keyframes ic-box-launch {
+  0% { transform: scale(1, 1); }
+  20% { transform: scale(1.09, .88); }
+  52% { transform: scale(.96, 1.05); }
+  78% { transform: scale(1.02, .99); }
+  100% { transform: scale(1, 1); }
+}
+@keyframes ic-lid-pop {
+  0% { transform: translate(0, 0) rotate(0deg); }
+  18% { transform: translate(0, 1.1px) rotate(2deg) scaleY(.94); }
+  54% { transform: translate(2.1px, -5.2px) rotate(-25deg) scale(1.05); }
+  78% { transform: translate(1px, -3.1px) rotate(-14deg) scale(1); }
+  100% { transform: translate(1.4px, -3.8px) rotate(-17.5deg); }
+}
+
+/* glow (Christmas tree / bauble): base sways gently in breeze while star spins 72 deg & lights up gold */
+.ic[data-icon-hover="glow"] .g:not(.hov):not(.out) { transform-origin: 50% 92%; }
+.ic[data-icon-hover="glow"] .g.hov { transform-origin: 50% 22%; }
+.ic[data-icon-hover="glow"][data-animating="true"] .g:not(.hov):not(.out) {
+  animation: ic-tree-sway .75s cubic-bezier(.37, 0, .63, 1);
+}
+.ic[data-icon-hover="glow"][data-animating="true"] .g.hov {
+  background-color: #ffd86b;
+  animation: ic-star-pop .64s cubic-bezier(.22, 1, .36, 1) forwards;
+  filter: drop-shadow(0 0 4px #ffd86b) drop-shadow(0 0 11px rgba(255, 200, 74, .92));
+}
+@keyframes ic-tree-sway {
+  0%, 100% { transform: skewX(0deg); }
+  25% { transform: skewX(-4.5deg); }
+  58% { transform: skewX(3.2deg); }
+  82% { transform: skewX(-1.4deg); }
+}
+@keyframes ic-star-pop {
+  0% { transform: scale(1) rotate(0deg); }
+  20% { transform: scale(.86) rotate(-12deg); }
+  58% { transform: scale(1.36) rotate(82deg); }
+  82% { transform: scale(1.16) rotate(68deg); }
+  100% { transform: scale(1.22) rotate(72deg); }
+}
+
+/* ring (Jingle bell): bell body swings as a pendulum, golden clapper swings with realistic phase lag */
+.ic[data-icon-hover="ring"] .g:not(.hov):not(.out) { transform-origin: 50% 14%; }
+.ic[data-icon-hover="ring"] .g.hov { transform-origin: 50% 18%; }
+.ic[data-icon-hover="ring"][data-animating="true"] .g:not(.hov):not(.out) {
+  animation: ic-swing .92s cubic-bezier(.37, 0, .63, 1);
+}
+.ic[data-icon-hover="ring"][data-animating="true"] .g.hov {
+  background-color: #ffd86b;
+  filter: drop-shadow(0 0 5px rgba(255, 216, 107, .78));
+  animation: ic-clapper-swing .92s cubic-bezier(.37, 0, .63, 1) .06s;
+}
+@keyframes ic-clapper-swing {
+  0%, 100% { transform: rotate(0deg) translateX(0); }
+  20% { transform: rotate(24deg) translateX(-1.8px); }
+  44% { transform: rotate(-22deg) translateX(1.8px); }
+  66% { transform: rotate(14deg) translateX(-1px); }
+  84% { transform: rotate(-7deg) translateX(.5px); }
+}
+
+/* scan (Magnifying glass): lens scans left-right while inner winter sparkle counter-rotates & gleams */
+.ic[data-icon-hover="scan"] .g:not(.hov):not(.out) { transform-origin: 65% 65%; }
+.ic[data-icon-hover="scan"] .g.hov { transform-origin: 44% 44%; }
+.ic[data-icon-hover="scan"][data-animating="true"] .g:not(.hov):not(.out) {
+  animation: ic-glass-scan .78s cubic-bezier(.37, 0, .63, 1);
+}
+.ic[data-icon-hover="scan"][data-animating="true"] .g.hov {
+  background-color: #cdeaff;
+  filter: drop-shadow(0 0 5px rgba(185, 228, 255, .85));
+  animation: ic-lens-sparkle .78s cubic-bezier(.22, 1, .36, 1);
+}
+@keyframes ic-glass-scan {
+  0%, 100% { transform: translate(0, 0) rotate(0deg); }
+  28% { transform: translate(-1.8px, -1.2px) rotate(-10deg); }
+  64% { transform: translate(1.8px, -1.5px) rotate(11deg); }
+}
+@keyframes ic-lens-sparkle {
+  0% { transform: translate(0, 0) rotate(0deg) scale(1); }
+  28% { transform: translate(-1.2px, -1px) rotate(-45deg) scale(1.22); }
+  64% { transform: translate(1.2px, -1.2px) rotate(90deg) scale(1.28); }
+  100% { transform: translate(0, 0) rotate(90deg) scale(1); }
+}
+
+
+/* gears (Snowflake gear): outer ring turns +60 deg while inner star counter-rotates -90 deg & glows */
+.ic[data-icon-hover="gears"] .g:not(.hov):not(.out) { transform-origin: 50% 50%; }
+.ic[data-icon-hover="gears"] .g.hov { transform-origin: 50% 50%; }
+:is(button, a, [role="button"]):hover .ic[data-icon-hover="gears"] .g:not(.hov):not(.out) {
+  transform: rotate(60deg);
+}
+:is(button, a, [role="button"]):hover .ic[data-icon-hover="gears"] .g.hov {
+  background-color: #d8eeff;
+  filter: drop-shadow(0 0 5px rgba(200, 232, 255, .8));
+  transform: rotate(-90deg) scale(1.18);
+}
+
+/* One-shot icon_hover motions finish cleanly via data-animating */
+.ic[data-icon-hover="hop"][data-animating="true"] { animation: ic-hop .4s ease-out; }
+.ic[data-icon-hover="wiggle"][data-animating="true"] { animation: ic-wiggle .62s ease-out; }
+.ic[data-icon-hover="grow"][data-animating="true"] { animation: ic-grow .36s ease-out; }
+.ic[data-icon-hover="swing"][data-animating="true"] { transform-origin: 50% 15%; animation: ic-swing .9s cubic-bezier(.37, 0, .63, 1); }
+.ic[data-icon-hover="sparkle"][data-animating="true"] { animation: ic-sparkle .58s ease-out; }
+.ic[data-icon-hover="shake"][data-animating="true"] { animation: ic-shake .5s ease-in-out; }
+
+/* Snow-dust particles shaken off a snow-capped input field on typing (skin.ts pulseSkinType). */
+.skin-snow-puff {
+  position: fixed;
+  border-radius: 50%;
+  pointer-events: none;
+  z-index: 9999;
+  background: radial-gradient(circle at 35% 35%, #ffffff 0%, #d8ecff 65%, rgba(190, 224, 255, 0) 100%);
+  box-shadow: 0 0 4px rgba(220, 242, 255, .65);
+  animation: skin-snow-fall var(--sd, 700ms) cubic-bezier(.22, .65, .36, 1) forwards;
+}
+@keyframes skin-snow-fall {
+  0% { opacity: .95; transform: translate(0, 0) scale(1); }
+  22% { opacity: .95; transform: translate(calc(var(--sx) * .3), var(--sl, -6px)) scale(1.1); }
+  100% { opacity: 0; transform: translate(var(--sx, 10px), var(--sy, 28px)) scale(.35); }
+}
+
+/* Continuous / stateful icon_hover motions outside sidebar items (sidebar handles its own .ico hover). */
+:is(button, a, [role="button"]):not([data-part="sidebar"] *):hover [data-icon-hover="spin"] { animation: spin 1.4s linear infinite; }
+:is(button, a, [role="button"]):not([data-part="sidebar"] *):hover [data-icon-hover="turn"] { transform: rotate(90deg); transition: transform .5s cubic-bezier(.33, 1, .68, 1); }
 
 /* Before the app has picked (first paint): the device setting, unless "Normal" was picked. */
 @media (prefers-reduced-motion: reduce) {

@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.17.8 - 2026-12-10
+
+### Added
+
+- Plugins: looks can react to song actions (play, pause, next, previous, like, seek) and replaced icons can carry their own hover animations.
+- Plugins: the Jolly theme installs itself between 29 Dec 2026 and 15 Jan 2027, with a one-time notice that it can be removed again. Outside that time it stays available in the catalog to install by hand.
+- Sound effects: speed, pitch and reverb now sync between your devices, so changing them on one device applies to the device that is playing.
+
+### Fixed
+
+- Cover cache: enforce the configured size limit in the background on startup and when the limit changes (#85).
+- Android playback: a song paused by another app (for example TikTok) no longer starts on its own minutes later, and the media controls now follow playback even when Android closed the Glyph screen while another app is in front.
+
 ## 0.17.7 - 2026-12-10
 
 ### Added

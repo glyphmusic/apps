@@ -87,6 +87,11 @@ async function load(url: string): Promise<Loaded> {
       const svg = await tryOr(`icon ${name}`, async () => (await get(base, file)).text(), "");
       if (svg) icons[name] = svg;
     }
+    const icons_hover: Record<string, string> = {};
+    for (const [name, file] of Object.entries((l.icons_hover ?? {}) as Record<string, string>)) {
+      const svg = await tryOr(`hover icon ${name}`, async () => (await get(base, file)).text(), "");
+      if (svg) icons_hover[name] = svg;
+    }
     const font = String(l.font ?? ""), mono = String(l.mono ?? "");
     look = {
       plugin: m.id, theme: m.kind === "theme",
@@ -97,6 +102,8 @@ async function load(url: string): Promise<Loaded> {
       splash: l.splash ?? null,
       css: l.css ? await tryOr("css", () => inlineCss(base, l.css), "") : "",
       icons,
+      icons_hover,
+      icon_hover: (l.icon_hover ?? {}) as Record<string, string>,
     };
   }
   const icon = m.icon ? await tryOr("icon", () => dataUrl(base, m.icon), null) : null;
@@ -128,7 +135,7 @@ async function load(url: string): Promise<Loaded> {
     } : null,
     replaces: [...new Set(Object.values(strings).flatMap((s) => Object.keys(s)).filter((k) => !k.startsWith(own)))].sort(),
     icon, local: true, enabled: true,
-    has_page: !!m.main && settingsList.some((s) => (s.page ?? "own") === "own"),
+    has_page: (!!m.main || !!m.look) && settingsList.some((s) => (s.page ?? "own") === "own"),
     missing_credentials: false, stopped: null, log: [], update: null, latest: null, installed_at: 0, look_problems: problems,
   };
   return { m, base, installed, look, icon, problems };
@@ -163,12 +170,14 @@ function ui(list: Loaded[], base: PluginUiState): PluginUiState {
     if (look) looks.push(look);
     if (icon) icons[m.id] = icon;
     const settingsList = (m.settings ?? []) as Json[];
-    if (m.main && settingsList.some((s) => (s.page ?? "own") === "own")) pages.push({ id: m.id, name: m.name });
-    // Code plugins: as if it runs (sections, menus, commands, own page).
-    if (!m.main) continue;
-    for (const s of settingsList) {
-      sections.push({ plugin: m.id, plugin_name: m.name, page: s.page ?? "own", title: text(s.title), after: s.after ?? "", items: ((s.items ?? []) as Json[]).map((i) => item(m.id, i)) });
+    if ((m.main || m.look) && settingsList.some((s) => (s.page ?? "own") === "own")) pages.push({ id: m.id, name: m.name });
+    if (m.main || m.look) {
+      for (const s of settingsList) {
+        sections.push({ plugin: m.id, plugin_name: m.name, page: s.page ?? "own", title: text(s.title), after: s.after ?? "", items: ((s.items ?? []) as Json[]).map((i) => item(m.id, i)) });
+      }
     }
+    // Code plugins: as if it runs (menus, commands, own page).
+    if (!m.main) continue;
     for (const e of (m.menus ?? []) as Json[]) menus.push({ plugin: m.id, plugin_name: m.name, id: e.id, label: text(e.label), menu: e.menu ?? "song" });
     for (const c of (m.commands ?? []) as Json[]) commands.push({ plugin: m.id, plugin_name: m.name, id: c.id, label: text(c.label), shortcut: c.shortcut ?? null });
     if (m.page) views.push({ id: m.id, title: text(m.page.title), topbar: !!m.page.topbar, icon: m.page.icon || null, status: null });

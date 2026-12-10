@@ -21,9 +21,11 @@
   import { crumb, findOptions, pluginHint, type Found } from "../settings/search";
   import { quickToggle } from "../settings/quick-toggles.svelte";
   import { flashOption, setTab } from "../settings/settings.svelte";
+  import { pulseSkinType } from "../skin";
   import Tog from "../settings/Tog.svelte";
 
   let { width = 420 as number | null }: { width?: number | null } = $props();
+  let fieldEl: HTMLDivElement | undefined = $state();
   let input: HTMLInputElement;
   let ddEl: HTMLDivElement | undefined = $state();
   let focused = $state(false);
@@ -216,12 +218,12 @@
 </script>
 
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-<div class="sf" class:focused class:wide={width == null} style:width={width ? `${width}px` : undefined} data-no-drag
+<div class="sf" bind:this={fieldEl} class:focused class:wide={width == null} style:width={width ? `${width}px` : undefined} data-no-drag data-part="search-field"
   onclick={(e) => { if (!(e.target as HTMLElement)?.closest("button, .dd")) input?.focus(); }}>
   <Icon name="search" size={width == null ? 16 : 15} color="rgba(255,255,255,.55)" />
   <input bind:this={input} id="search-input" value={app.searchQuery} placeholder={t("search.placeholder")} spellcheck="false" autocomplete="off"
     aria-expanded={open} aria-autocomplete="list"
-    oninput={(e) => app.setQuery(e.currentTarget.value)}
+    oninput={(e) => { app.setQuery(e.currentTarget.value); pulseSkinType(fieldEl); }}
     onfocus={() => { focused = true; dismissed = false; }}
     onblur={() => setTimeout(() => (focused = false), 120)}
     onkeydown={key} />

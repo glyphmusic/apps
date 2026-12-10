@@ -2023,38 +2023,6 @@ public class MainActivity extends AppCompatActivity {
         return text == null ? null : text.toString();
     }
 
-    /**
-     * Now playing from Rust: drives the background playback service. The
-     * cover is a cached image file ("" for none); liked: the song is in
-     * Liked Songs (the notification's add button shows a check); playing
-     * also covers finding and buffering the next song. remoteVolume: a
-     * network device plays at this volume (0..100) and the volume keys go
-     * to it; -1 when the phone plays.
-     */
-    public void gpuiNowPlaying(String title, String artist, boolean playing, boolean buffering, long positionMs, long durationMs,
-                               String coverPath, boolean liked, int remoteVolume) {
-        runOnUiThread(() -> PlaybackService.update(this, title, artist, playing, buffering, positionMs, durationMs, coverPath, liked,
-                remoteVolume));
-    }
-
-    /** The setting "Pause when other apps play": with it, Glyph takes the audio focus while it plays. */
-    public void gpuiPauseForOthers(boolean on) {
-        runOnUiThread(() -> PlaybackService.setPauseForOthers(on));
-    }
-
-    /**
-     * Settings > Playback "Media player buttons": modes true shows shuffle +
-     * repeat instead of the add button; repeat is 0 off, 1 all, 2 one.
-     */
-    public void gpuiMediaButtons(boolean modes, boolean shuffle, int repeat) {
-        runOnUiThread(() -> PlaybackService.setButtons(modes, shuffle, repeat));
-    }
-
-    /** Keeps the foreground service and wake/Wi-Fi locks alive while in a Jam even without active audio. */
-    public void gpuiJamActive(boolean active) {
-        runOnUiThread(() -> PlaybackService.setJamActive(this, active));
-    }
-
     /** ANDROID_ID; Rust only sends a salted hash of it (glyph_core::hardware). */
     public String gpuiAndroidId() {
         return Settings.Secure.getString(getContentResolver(), Settings.Secure.ANDROID_ID);

@@ -1460,6 +1460,15 @@ export class WebBackend implements Backend {
       case "repeat":
         await this.handlers.set_repeat({ mode: cmd.mode });
         break;
+      case "audio_fx":
+        await this.handlers.set_audio_fx({
+          speed: cmd.speed,
+          pitch_st: cmd.pitch_st,
+          link_speed_pitch: cmd.link_speed_pitch,
+          reverb_enabled: cmd.reverb_enabled,
+          reverb_mix: cmd.reverb_mix,
+        });
+        break;
     }
   }
 
@@ -2308,7 +2317,26 @@ export class WebBackend implements Backend {
       radio_state: () => ({ on: this.radio, ok: null }),
       set_sleep: () => undefined,
       set_audio_fx: (a) => {
-        this.engine.setAudioFx(Number(a.speed ?? 1), Boolean(a.link_speed_pitch ?? true));
+        const speed = Number.isFinite(Number(a.speed)) ? Math.max(0.5, Math.min(2.0, Number(a.speed))) : 1.0;
+        const pitch_st = Number.isFinite(Number(a.pitch_st)) ? Math.max(-12, Math.min(12, Number(a.pitch_st))) : 0.0;
+        const link_speed_pitch = Boolean(a.link_speed_pitch ?? true);
+        const reverb_enabled = Boolean(a.reverb_enabled ?? false);
+        const reverb_mix = reverb_enabled && Number.isFinite(Number(a.reverb_mix))
+          ? Math.max(0, Math.min(1, Number(a.reverb_mix)))
+          : 0.0;
+        if (this.connect.sendCommand({
+          action: "audio_fx",
+          speed,
+          pitch_st,
+          link_speed_pitch,
+          reverb_enabled,
+          reverb_mix,
+        })) return;
+        this.engine.setAudioFx(speed, link_speed_pitch);
+        const neutral = Math.abs(speed - 1.0) <= 0.005 && Math.abs(pitch_st) <= 0.05 && (!reverb_enabled || reverb_mix <= 0.005);
+        p().audio_fx = neutral ? null : { speed, pitch_st, link_speed_pitch, reverb_enabled, reverb_mix };
+        this.emit("player", { audio_fx: p().audio_fx });
+        this.connect.reportLiveState();
       },
       resolve_versions: async (a) => {
         try {

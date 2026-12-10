@@ -930,16 +930,27 @@ impl CoverCache {
         true
     }
 
-    fn finish(&self, path: PathBuf) -> PathBuf {
-        if self.try_claim_prune() {
-            let dir = self.dir.clone();
-            let max = self.max_bytes;
-            let pruning = self.pruning.clone();
-            tokio::task::spawn_blocking(move || {
-                let _ = prune(&dir, max);
-                pruning.store(false, Ordering::Release);
-            });
+    /// Schedules a background prune against `self.max_bytes` if none is running
+    /// and the cooldown has elapsed. No-op when the cache is unlimited (`u64::MAX`).
+    pub fn spawn_prune(&self) {
+        if self.max_bytes == u64::MAX || !self.try_claim_prune() {
+            return;
         }
+        let dir = self.dir.clone();
+        let max = self.max_bytes;
+        let pruning = self.pruning.clone();
+        tokio::task::spawn_blocking(move || {
+            if let Err(e) = prune(&dir, max) {
+                if e.kind() != std::io::ErrorKind::NotFound {
+                    tracing::debug!("cover cache prune failed: {e}");
+                }
+            }
+            pruning.store(false, Ordering::Release);
+        });
+    }
+
+    fn finish(&self, path: PathBuf) -> PathBuf {
+        self.spawn_prune();
         path
     }
 
@@ -1365,6 +1376,9 @@ fn touch(path: &Path) {
 /// Deletes least-recently-used files until the directory is below 90 % of `max_bytes`.
 /// Returns the number of removed files.
 pub fn prune(dir: &Path, max_bytes: u64) -> std::io::Result<usize> {
+    if max_bytes == u64::MAX {
+        return Ok(0);
+    }
     let mut files: Vec<(PathBuf, u64, SystemTime)> = std::fs::read_dir(dir)?
         .filter_map(|e| e.ok())
         .filter_map(|e| {

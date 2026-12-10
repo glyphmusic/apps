@@ -10,11 +10,14 @@
 // plugin warnings always look like Glyph.
 //
 // Hooks for plugin makers that stay stable: `[data-skin]` (the main window),
+// `html[data-playing="true" | "false"]` (live playback state),
+// `html[data-song-action="play" | "pause" | "next" | "prev" | "like" | "unlike" | "seek"]`
+// (brief pulse on user song actions so skins can react with CSS animations),
 // `[data-part="song-deco-cover" | "song-deco-title" | "song-deco-row"]` (what
 // plugins put on songs, plugin-songs.svelte.ts), the root's `--space-k`,
-// `[data-part="titlebar" | "sidebar" | "page" | "side-panel" | "player-bar" |
+// `[data-part="titlebar" | "search-field" | "sidebar" | "page" | "side-panel" | "player-bar" |
 // "settings" | "menu" | "dialog" | "toasts" | "tooltip" | "mini-player" |
-// "tab-bar" | "mini-bar" | "now-playing"]`.
+// "tab-bar" | "mini-bar" | "now-playing" | "now-playing-cover"]`.
 import { setIconOverrides } from "./icon-overrides.svelte";
 import { setCornerScale, type CornerPart } from "./corners";
 import { setSpacingScale, type SpacingPart } from "./spacing";
@@ -37,6 +40,10 @@ export interface PluginLook {
   splash?: SplashSpec | null;
   /** Replaced icons: name -> SVG text. */
   icons?: Record<string, string>;
+  /** Optional hover-state icons: name -> SVG text shown on parent button hover. */
+  icons_hover?: Record<string, string>;
+  /** Hover animation overrides per icon name ("none" disables built-in hover motion). */
+  icon_hover?: Record<string, string>;
   /** A theme plugin's look: only while its theme is picked. */
   theme?: boolean;
 }
@@ -58,7 +65,7 @@ function withoutOwn(l: PluginLook, own: string[]): PluginLook {
   if (has("splash")) c.splash = null;
   if (has("sidebar_position")) c.sidebar_position = "";
   if (has("layout")) { c.home = null; c.sidebar = null; c.tabs = null; }
-  if (has("icons")) c.icons = {};
+  if (has("icons")) { c.icons = {}; c.icons_hover = {}; c.icon_hover = {}; }
   if (has("background")) c.css = "";
   return c;
 }
@@ -76,6 +83,145 @@ const FONTS: Record<string, string> = {
 const BASE_RADIUS = 10;
 
 let styleEl: HTMLStyleElement | null = null;
+let actionTimer = 0;
+let prevOptAttrs = new Set<string>();
+let prevOptVars = new Set<string>();
+
+export type SkinSongAction = "play" | "pause" | "next" | "prev" | "like" | "unlike" | "seek";
+
+/** Mirrors non-secret plugin setting values onto `<html>` as `data-opt-<plugin>-<item>`
+ *  and (for numbers) `--opt-<plugin>-<item>`, so look CSS can react live to settings. */
+export function applySkinOptions(sections: { plugin: string; items: { id: string; value?: unknown; secret?: boolean }[] }[]) {
+  if (typeof document === "undefined") return;
+  const el = document.documentElement;
+  const nextAttrs = new Set<string>();
+  const nextVars = new Set<string>();
+  for (const s of sections) {
+    for (const i of s.items) {
+      if (i.secret) continue;
+      if (typeof i.value !== "boolean" && typeof i.value !== "string" && typeof i.value !== "number") continue;
+      const slug = `${s.plugin}-${i.id}`.toLowerCase().replace(/[^a-z0-9-]/g, "-");
+      const attr = `data-opt-${slug}`;
+      nextAttrs.add(attr);
+      if (el.getAttribute(attr) !== String(i.value)) el.setAttribute(attr, String(i.value));
+      if (typeof i.value === "number" && Number.isFinite(i.value)) {
+        const cssVar = `--opt-${slug}`;
+        nextVars.add(cssVar);
+        el.style.setProperty(cssVar, String(i.value));
+      }
+    }
+  }
+  for (const a of prevOptAttrs) if (!nextAttrs.has(a)) el.removeAttribute(a);
+  for (const v of prevOptVars) if (!nextVars.has(v)) el.style.removeProperty(v);
+  prevOptAttrs = nextAttrs;
+  prevOptVars = nextVars;
+}
+
+/** Mirrors playback state onto `<html>` so skins can react via `html[data-playing="true"]`. */
+export function setSkinPlaying(playing: boolean) {
+  if (typeof document === "undefined") return;
+  const v = playing ? "true" : "false";
+  if (document.documentElement.dataset.playing !== v) document.documentElement.dataset.playing = v;
+}
+
+/** Pulses `html[data-song-action="..."]` briefly so skins can animate on song actions,
+ *  and shakes snow off any snow-capped player bar. */
+export function pulseSkinAction(action: SkinSongAction) {
+  if (typeof document === "undefined") return;
+  const el = document.documentElement;
+  if (el.dataset.songAction === action) {
+    delete el.dataset.songAction;
+    void el.offsetWidth;
+  }
+  el.dataset.songAction = action;
+  clearTimeout(actionTimer);
+  actionTimer = window.setTimeout(() => {
+    if (el.dataset.songAction === action) delete el.dataset.songAction;
+  }, 750);
+  // The mobile full player covers the mini bar while it is open, so its cover art
+  // (which may carry a snowdrift) takes the shake instead of the hidden bar.
+  const cover = document.querySelector<HTMLElement>(
+    '[data-part="now-playing-cover"], [data-part="now-playing"] .car, [data-part="now-playing"] .bleed-hero',
+  );
+  const bar =
+    cover ??
+    document.querySelector<HTMLElement>('[data-part="player-bar"], [data-part="mini-player"], [data-part="mini-bar"]');
+  if (bar) {
+    const wind = action === "next" ? -28 : action === "prev" ? 28 : 0;
+    const count = action === "next" || action === "prev" || action === "play" ? 9 : 6;
+    pulseSkinType(bar, { wind, count, drop: action === "seek" ? 0.06 : 0.12 });
+  }
+}
+
+const snowState = new WeakMap<HTMLElement, { level: number; jolt: number; idle: number; raf: number; last: number }>();
+
+/** Shakes off tiny snow particles from a snow-capped element (search field or player bar),
+ *  lowers `--snow-level`, and slowly refills it back to 1 after a pause. Only runs when
+ *  the active skin actually draws a `::before` layer on `el`. */
+export function pulseSkinType(
+  el: HTMLElement | null | undefined,
+  opts?: { wind?: number; count?: number; drop?: number },
+) {
+  if (!el || typeof document === "undefined" || typeof window === "undefined") return;
+  const root = document.documentElement;
+  if (root.classList.contains("reduce-motion") || window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
+  if (root.getAttribute("data-opt-jolly-snow-caps") === "false" || root.getAttribute("data-opt-jolly-playback-motion") === "false") return;
+  const before = getComputedStyle(el, "::before");
+  if (!before || before.content === "none" || before.display === "none") return;
+
+  let s = snowState.get(el);
+  if (!s) {
+    s = { level: 1, jolt: 0, idle: 0, raf: 0, last: 0 };
+    snowState.set(el, s);
+  }
+  cancelAnimationFrame(s.raf);
+  clearTimeout(s.idle);
+  clearTimeout(s.jolt);
+
+  const drop = opts?.drop ?? 0.11;
+  s.level = Math.max(0.24, s.level - drop);
+  el.style.setProperty("--snow-level", s.level.toFixed(3));
+  el.dataset.typing = "true";
+  s.jolt = window.setTimeout(() => { delete el.dataset.typing; }, 190);
+
+  const rect = el.getBoundingClientRect();
+  if (rect.width > 20 && document.body) {
+    const baseCount = opts?.count ?? (4 + Math.floor(Math.random() * 3));
+    const wind = opts?.wind ?? 0;
+    for (let i = 0; i < baseCount; i++) {
+      const p = document.createElement("span");
+      p.className = "skin-snow-puff";
+      const size = 2.0 + Math.random() * 2.9;
+      const x = rect.left + 14 + Math.random() * Math.max(10, rect.width - 28);
+      const y = rect.top - 2 - Math.random() * 6 * s.level;
+      const dx = wind + (Math.random() - 0.5) * 42;
+      const dy = 18 + Math.random() * 34;
+      const lift = -4 - Math.random() * 8;
+      const dur = 540 + Math.random() * 440;
+      p.style.cssText =
+        `left:${x.toFixed(1)}px;top:${y.toFixed(1)}px;width:${size.toFixed(1)}px;height:${size.toFixed(1)}px;` +
+        `--sx:${dx.toFixed(1)}px;--sy:${dy.toFixed(1)}px;--sl:${lift.toFixed(1)}px;--sd:${dur.toFixed(0)}ms;`;
+      document.body.appendChild(p);
+      p.addEventListener("animationend", () => p.remove(), { once: true });
+      window.setTimeout(() => p.remove(), dur + 120);
+    }
+  }
+
+  // Wait a few seconds after typing stops, then slowly accumulate snow back up
+  const st = s;
+  st.idle = window.setTimeout(() => {
+    st.last = performance.now();
+    const step = (now: number) => {
+      const dt = Math.min(100, now - st.last) / 1000;
+      st.last = now;
+      st.level = Math.min(1, st.level + dt * 0.09);
+      el.style.setProperty("--snow-level", st.level.toFixed(3));
+      if (st.level < 1) st.raf = requestAnimationFrame(step);
+      else el.style.removeProperty("--snow-level");
+    };
+    st.raf = requestAnimationFrame(step);
+  }, 4500);
+}
 
 /** A plugin's own font file, in use everywhere: its @font-face and the stack. */
 function ownFont(plugin: string, kind: "text" | "mono", data: string): { face: string; stack: string } | null {
@@ -136,8 +282,14 @@ export function applyLooks(looks: PluginLook[]) {
   }
   setSpacingScale(spacing ?? 1, spaceParts);
   const icons: Record<string, string> = {};
-  for (const l of [...looks].reverse()) Object.assign(icons, l.icons ?? {});
-  setIconOverrides(icons);
+  const iconsHover: Record<string, string> = {};
+  const iconHovers: Record<string, string> = {};
+  for (const l of [...looks].reverse()) {
+    Object.assign(icons, l.icons ?? {});
+    Object.assign(iconsHover, l.icons_hover ?? {});
+    Object.assign(iconHovers, l.icon_hover ?? {});
+  }
+  setIconOverrides(icons, iconHovers, iconsHover);
   const areas: Partial<Record<LayoutArea, LayoutSpec>> = {};
   for (const a of ["home", "sidebar", "tabs"] as const) {
     const spec = looks.find((l) => l[a])?.[a];

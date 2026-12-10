@@ -125,9 +125,12 @@
            scrolls), the same chips as the library filters with an icon each. -->
       <div class="chipbar" role="tablist" use:fadeEdges={{ axis: "x", size: 24, minOverflow: 8 }}>
         {#each shownTabs as { k, i } (k)}
+          {@const pid = k.startsWith("plugin-page.") ? k.slice("plugin-page.".length) : null}
+          {@const pin = pid ? pl.installed.find((m) => m.id === pid) : null}
+          {@const picon = pid ? (pin?.icon ?? pin?.look?.preview?.app_icon ?? pl.ui.icons?.[pid] ?? null) : null}
           <span class="cw" transition:advGrow={{ axis: "x" }}>
             <Chip on={i === sub} onclick={() => pickSub(i)}>
-              <Icon name={subtabIcon(k)} size={15} color={i === sub ? "#000" : "rgba(255,255,255,.75)"} />
+              {#if picon}<img class="pimg" src={picon} alt="" width="15" height="15" />{:else}<Icon name={subtabIcon(k)} size={15} color={i === sub ? "#000" : "rgba(255,255,255,.75)"} />{/if}
               <span>{t(k)}</span>
             </Chip>
           </span>
@@ -235,6 +238,7 @@
   .chipbar { flex: none; display: flex; gap: 8px; padding: 2px 16px 0; overflow-x: auto; scrollbar-width: none; }
   .chipbar::-webkit-scrollbar { display: none; }
   .cw { flex: none; display: flex; }
+  .pimg { flex: none; border-radius: 4px; object-fit: cover; }
   .chipbar :global(.chip) { height: 34px; padding: 0 14px 0 11px; gap: 7px; font-size: calc(14px * var(--k)); font-weight: 500; white-space: nowrap; background: rgba(255, 255, 255, .08); }
   .chipbar :global(.chip.on) { background: #fff; }
   .quick { display: flex; gap: 8px; padding: 0 16px 10px; }

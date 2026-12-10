@@ -2993,3 +2993,8 @@
 "profile.supporter.tier.2" = "Gümüş"
 "profile.supporter.tier.3" = "Altın"
 "profile.supporter.tier.4" = "Glyph"
+
+"plugins.auto.title" = "{name} otomatik olarak yüklendi"
+"plugins.auto.body" = "Bu eklenti hemen deneyebilmeniz için otomatik olarak eklendi. Saklayabilir veya istediğiniz zaman Ayarlar > Eklentiler kısmından kaldırabilirsiniz."
+"plugins.auto.manage" = "Eklentiler"
+"plugins.auto.keep" = "Sakla"

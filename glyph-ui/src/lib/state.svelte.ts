@@ -29,6 +29,7 @@ import {
 } from "./state/cache";
 import { mergeArtistPage, trackPeople, upcomingQueueTracks } from "./state/artist-cache";
 import { pickRangeKeys, selectedTracksOf, toggleAllKeys, togglePickedKey } from "./state/pick";
+import { pulseSkinAction, setSkinPlaying } from "./skin";
 import { cleanFolderName, deleteFolder as dropFolder, folderOf, folderPlaylists, renameFolder as setFolderName, setPlaylistFolder } from "./folders";
 import { extractErrorCode, inferErrorCodeFromKey, normalizeErrorCode, stripErrorCode } from "./errors";
 import { recentErrors } from "./recent-errors.svelte";
@@ -349,6 +350,8 @@ class App {
   /** Standalone Taste Picker modal (opened from Taste Profile to retrain picks). */
   tastePickerOpen = $state(false);
   uiRefreshOpen = $state(false);
+  /** One-time notice shown when a plugin (e.g. seasonal theme) was installed automatically. */
+  autoPluginNotice = $state<{ id: string; name: string; icon?: string | null } | null>(null);
   onboarding = $state(false);
   /** Optional interactive feature guide modal (overlays/FeatureGuide.svelte). */
   featureGuide = $state(false);
@@ -528,7 +531,10 @@ class App {
         isProblem, code);
     });
     api.on("download", (d) => { if (d.done) delete this.downloading[d.key]; else this.downloading[d.key] = d.progress; });
-    api.on("devices", (d) => (this.devices = d));
+    api.on("devices", (d) => {
+      this.devices = d;
+      audioFx.setRemoteMode(d.some((x) => x.active && x.kind === "account"));
+    });
     api.on("account", (a) => {
       const prev = this.account?.handle;
       this.account = a;
@@ -855,6 +861,7 @@ class App {
     const prevKey = prev ? trackKey(prev) : null;
     const prevRepeat = this.player.repeat;
     this.player = p;
+    setSkinPlaying(p.status === "playing");
     this.posAnchor = { pos: p.position, at: performance.now() };
     if (this.radioPending) {
       if (p.status === "loading") this.radioSawLoading = true;
@@ -862,6 +869,7 @@ class App {
     }
     const key = p.current ? trackKey(p.current) : null;
     audioFx.hydrate();
+    audioFx.syncFromBackend(p.audio_fx);
     if (key && key !== prevKey) {
       audioFx.onTrackKey(key, this.config.audio.fx_tracks);
       this.loadLyrics();
@@ -958,6 +966,7 @@ class App {
     const t0 = tracks[index];
     if (!t0) return;
     this.skipHint = null;
+    pulseSkinAction("play");
     const same = this.isCurrent(t0);
     if (this.videoMode && same && this.videoPlayback) {
       this.videoPlayback.restart();
@@ -1079,27 +1088,35 @@ class App {
     }
     const willPlay = !this.audioPlaying && !this.audioLoading;
     if (willPlay) this.notifyExplicitAudioPlay();
+    pulseSkinAction(willPlay ? "play" : "pause");
     this.optimistic({ status: willPlay ? "playing" : "paused" });
     return backend().call("toggle_play");
   }
   pause() {
     if (!this.player.current) return Promise.resolve();
-    if (this.audioPlaying || this.audioLoading) this.optimistic({ status: "paused" });
+    if (this.audioPlaying || this.audioLoading) {
+      pulseSkinAction("pause");
+      this.optimistic({ status: "paused" });
+    }
     return backend().call("pause");
   }
   resume() {
     if (!this.player.current) return Promise.resolve();
-    if (!this.audioPlaying) this.optimistic({ status: "playing" });
+    if (!this.audioPlaying) {
+      pulseSkinAction("play");
+      this.optimistic({ status: "playing" });
+    }
     return backend().call("resume");
   }
   private skipHint: { dir: -1 | 1; at: number } | null = null;
   recentSkipDir(): -1 | 0 | 1 {
     return this.skipHint && performance.now() - this.skipHint.at < 1500 ? this.skipHint.dir : 0;
   }
-  next() { this.pendingPlay = null; this.skipHint = { dir: -1, at: performance.now() }; return backend().call("next"); }
-  previous() { this.pendingPlay = null; this.skipHint = { dir: 1, at: performance.now() }; return backend().call("previous"); }
-  previousSong() { this.pendingPlay = null; this.skipHint = { dir: 1, at: performance.now() }; return backend().call("previous_song"); }
+  next() { this.pendingPlay = null; this.skipHint = { dir: -1, at: performance.now() }; pulseSkinAction("next"); return backend().call("next"); }
+  previous() { this.pendingPlay = null; this.skipHint = { dir: 1, at: performance.now() }; pulseSkinAction("prev"); return backend().call("previous"); }
+  previousSong() { this.pendingPlay = null; this.skipHint = { dir: 1, at: performance.now() }; pulseSkinAction("prev"); return backend().call("previous_song"); }
   seek(sec: number) {
+    pulseSkinAction("seek");
     if (this.videoMode && this.videoPlayback) {
       this.videoPlayback.seek(sec);
       return Promise.resolve();
@@ -1226,6 +1243,7 @@ class App {
   }
   toggleLike(t: Track) {
     const on = !this.isLiked(t);
+    pulseSkinAction(on ? "like" : "unlike");
     this.library.liked = on ? [t, ...this.library.liked] : this.library.liked.filter((x) => trackKey(x) !== trackKey(t));
     this.likeBatch.set(trackKey(t), { track: t, on });
     clearTimeout(this.likeTimer);

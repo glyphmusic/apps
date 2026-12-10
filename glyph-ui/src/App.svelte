@@ -33,7 +33,7 @@
   import PlaybackHelp from "./lib/overlays/PlaybackHelp.svelte";
   import SettingsModal from "./lib/settings/SettingsModal.svelte";
   import Compact from "./lib/compact/Compact.svelte";
-  import { loadPlugins, pl } from "./lib/settings/plugins-state.svelte";
+  import { findInstalled, findListing, installPlugin, loadPlugins, pl, refreshCatalog } from "./lib/settings/plugins-state.svelte";
   import { layout } from "./lib/layout.svelte";
   import { rememberSplash } from "./lib/overlays/splash-art";
   import { installMigrateEvents } from "./lib/settings/migrate-state.svelte";
@@ -321,6 +321,43 @@
     setTimeout(() => {
       if (!app.onboarding && !app.settingsOpen) app.uiRefreshOpen = true;
     }, 650);
+  });
+
+  // Seasonal auto-install: Jolly installs itself only between 29 Dec 2026 and
+  // 15 Jan 2027 (device local time). Outside that window it stays available in
+  // the catalog to install by hand, and an existing install is left alone.
+  // Once installed, a one-time notice tells the user it was added automatically
+  // and can be uninstalled anytime.
+  const jollySeason = () => {
+    const t = Date.now();
+    return t >= new Date(2026, 11, 29).getTime() && t < new Date(2027, 0, 16).getTime();
+  };
+  let autoPluginChecked = false;
+  let autoPluginInstallTried = false;
+  $effect(() => {
+    if (autoPluginChecked || !app.ready || app.onboarding || app.uiRefreshOpen) return;
+    const p = pl.installed.find((x) => x.id === "jolly" && x.enabled);
+    if (!p) {
+      // Not enabled: during the season, fetch the catalog once and install it,
+      // unless an install (even a disabled one) already exists.
+      if (!autoPluginInstallTried && backend().kind !== "web" && jollySeason() && !findInstalled("jolly")) {
+        const listing = findListing("jolly");
+        if (listing) {
+          autoPluginInstallTried = true;
+          installPlugin(listing);
+        } else if (!pl.catalog && !pl.loading) {
+          void refreshCatalog();
+        }
+      }
+      return;
+    }
+    autoPluginChecked = true;
+    try { if (localStorage.getItem(`glyph.auto_plugin.seen.${p.id}`)) return; } catch {}
+    setTimeout(() => {
+      if (!app.onboarding && !app.settingsOpen && !app.uiRefreshOpen && !app.autoPluginNotice) {
+        app.autoPluginNotice = { id: p.id, name: p.name, icon: p.look?.preview?.app_icon ?? p.icon ?? null };
+      }
+    }, 700);
   });
 
   // Song + lyrics in Now Playing carries its own transport: no bar there.

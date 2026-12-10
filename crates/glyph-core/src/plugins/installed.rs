@@ -188,6 +188,18 @@ impl Installed {
             .collect()
     }
 
+    /// Optional hover-state SVGs per icon name: name -> SVG text.
+    pub fn look_icons_hover(&self) -> BTreeMap<String, String> {
+        let Some(look) = &self.manifest.look else { return BTreeMap::new() };
+        look.icons_hover
+            .iter()
+            .filter_map(|(name, file)| {
+                let svg = String::from_utf8(self.look_bytes(file)?).ok()?;
+                (svg.len() <= MAX_ICON).then(|| (name.clone(), svg))
+            })
+            .collect()
+    }
+
     /// A font file of the look (`font` or `mono`) as a `data:` address, so
     /// the UI loads nothing; `None` for Glyph's own fonts.
     pub fn look_font_data(&self, font: &str) -> Option<String> {

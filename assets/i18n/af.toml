@@ -3019,3 +3019,8 @@
 "profile.supporter.tier.2" = "Silwer"
 "profile.supporter.tier.3" = "Goud"
 "profile.supporter.tier.4" = "Glyph"
+
+"plugins.auto.title" = "{name} is outomaties geïnstalleer"
+"plugins.auto.body" = "Hierdie inprop is outomaties bygevoeg sodat jy dit dadelik kan probeer. Jy kan dit hou of enige tyd verwyder onder Instellings > Inproppe."
+"plugins.auto.manage" = "Inproppe"
+"plugins.auto.keep" = "Hou"

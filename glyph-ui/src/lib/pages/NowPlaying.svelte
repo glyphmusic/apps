@@ -140,7 +140,7 @@
       </div>
     {:else}
       <div class="np-song" oncontextmenu={trackMenu}>
-        <Cover track={cur} size={cover} radius={12} />
+        <div class="cov-wrap" data-part="now-playing-cover"><Cover track={cur} size={cover} radius={12} /></div>
         {@render meta()}
       </div>
     {/if}
@@ -156,7 +156,7 @@
       <div class="root" style:--np-s={npScale}>
         <div class="wrap">
           <div class="left" style:--cov="{cover}px">
-            <div class="cov-wrap" oncontextmenu={trackMenu}><Cover track={cur} size={cover} radius={14} /></div>
+            <div class="cov-wrap" data-part="now-playing-cover" oncontextmenu={trackMenu}><Cover track={cur} size={cover} radius={14} /></div>
             <div class="meta-row">
               <div class="meta left-align" oncontextmenu={trackMenu}>
                 <div class="title"><SongTitle badges={false} rating={rating(cur)} track={cur}>{cur.title}</SongTitle></div>

@@ -2993,3 +2993,8 @@
 "profile.supporter.tier.2" = "Srebro"
 "profile.supporter.tier.3" = "Złoto"
 "profile.supporter.tier.4" = "Glyph"
+
+"plugins.auto.title" = "Wtyczka {name} została zainstalowana automatycznie"
+"plugins.auto.body" = "Ta wtyczka została dodana automatycznie, abyś mógł ją wypróbować. Możesz ją zachować lub odinstalować w dowolnym momencie w Ustawienia > Wtyczki."
+"plugins.auto.manage" = "Wtyczki"
+"plugins.auto.keep" = "Zachowaj"

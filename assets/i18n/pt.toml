@@ -2993,3 +2993,8 @@
 "profile.supporter.tier.2" = "Prata"
 "profile.supporter.tier.3" = "Ouro"
 "profile.supporter.tier.4" = "Glyph"
+
+"plugins.auto.title" = "{name} foi instalado automaticamente"
+"plugins.auto.body" = "Este plugin foi adicionado automaticamente para você experimentar. Você pode mantê-lo ou desinstalá-lo a qualquer momento em Configurações > Plugins."
+"plugins.auto.manage" = "Plugins"
+"plugins.auto.keep" = "Manter"

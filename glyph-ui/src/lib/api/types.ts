@@ -324,6 +324,14 @@ export type RepeatMode = "off" | "all" | "one";
 export type ShuffleStyle = "off" | "smart" | "random";
 export type Status = "idle" | "loading" | "playing" | "paused" | "error";
 
+export interface AudioFxWire {
+  speed: number;
+  pitch_st: number;
+  link_speed_pitch: boolean;
+  reverb_enabled: boolean;
+  reverb_mix: number;
+}
+
 export interface PlayerState {
   status: Status;
   current: Track | null;
@@ -341,6 +349,8 @@ export interface PlayerState {
   /** A-B loop in seconds. */
   loop_a?: number | null;
   loop_b?: number | null;
+  /** Active real-time playback effects (omitted/null when neutral). */
+  audio_fx?: AudioFxWire | null;
 }
 
 export interface QueueState {

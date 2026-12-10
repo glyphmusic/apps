@@ -120,15 +120,31 @@ pub fn set_audio_fx(
     reverb_enabled: bool,
     reverb_mix: f32,
 ) {
-    if let Some(p) = &core.player {
-        p.set_audio_fx(glyph_audio::fx::Params {
-            speed,
-            pitch_st,
-            link_speed_pitch,
-            reverb_enabled,
-            reverb_mix,
-        });
+    let p = glyph_audio::fx::Params {
+        speed,
+        pitch_st,
+        link_speed_pitch,
+        reverb_enabled,
+        reverb_mix,
     }
+    .sanitized();
+    if crate::account::control(
+        core,
+        glyph_protocol::playback::Command::AudioFx {
+            speed: p.speed,
+            pitch_st: p.pitch_st,
+            link_speed_pitch: p.link_speed_pitch,
+            reverb_enabled: p.reverb_enabled,
+            reverb_mix: if p.reverb_enabled { p.reverb_mix } else { 0.0 },
+        },
+    ) {
+        return;
+    }
+    if let Some(player) = &core.player {
+        player.set_audio_fx(p);
+    }
+    core.playback_changed();
+    core.emit_player();
 }
 
 /// Resolves official slowed / sped up versions via the shared server cache.

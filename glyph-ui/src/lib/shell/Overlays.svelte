@@ -22,6 +22,7 @@
   import FeedbackModal from "../overlays/FeedbackModal.svelte";
   import TastePickerModal from "../overlays/TastePickerModal.svelte";
   import UiRefreshModal from "../overlays/UiRefreshModal.svelte";
+  import AutoPluginModal from "../overlays/AutoPluginModal.svelte";
   import CropDialog from "../pages/profile/CropDialog.svelte";
   import CollabDialog from "../overlays/CollabDialog.svelte";
   import CollabAccept from "../overlays/CollabAccept.svelte";
@@ -41,6 +42,7 @@
 {#if app.feedbackOpen}<FeedbackModal />{/if}
 {#if app.tastePickerOpen}<TastePickerModal />{/if}
 {#if app.uiRefreshOpen}<UiRefreshModal />{/if}
+{#if app.autoPluginNotice}<AutoPluginModal />{/if}
 {#if app.nameDialog}<NameDialog />{/if}
 {#if collab.inviteFor}<CollabDialog />{/if}
 {#if collab.accept}{#key collab.accept}<CollabAccept />{/key}{/if}

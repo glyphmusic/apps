@@ -2,7 +2,7 @@
 // reverb, per-song saved presets (local + synced via config.audio.fx_tracks),
 // and auto-search for official slowed / sped up releases.
 import { backend } from "./api/backend";
-import { primaryArtist, trackKey, type SearchResults, type Track } from "./api/types";
+import { primaryArtist, trackKey, type AudioFxWire, type SearchResults, type Track } from "./api/types";
 
 export const MIN_SPEED = 0.5;
 export const MAX_SPEED = 2.0;
@@ -119,6 +119,15 @@ class AudioFxState {
 
   private lastTrackKey = "";
   private hydrated = false;
+  private remoteMode = false;
+  private localSnapshot: {
+    enabled: boolean;
+    speed: number;
+    pitch: number;
+    linkSpeedPitch: boolean;
+    reverbMix: number;
+  } | null = null;
+  private suppressSyncUntil = 0;
   private saveTimer = 0;
   private pushRaf = 0;
 
@@ -197,9 +206,79 @@ class AudioFxState {
 
   /** Pushes current state to the active audio backend once connected. */
   hydrate() {
-    if (this.hydrated) return;
+    if (this.hydrated || this.remoteMode) return;
     this.hydrated = true;
     if (this.active) this.pushNow();
+  }
+
+  /**
+   * Switches between controlling this device and controlling another account
+   * device. Local settings are preserved while remote mode mirrors the target.
+   */
+  setRemoteMode(remote: boolean) {
+    if (this.remoteMode === remote) return;
+    this.remoteMode = remote;
+    this.suppressSyncUntil = 0;
+    if (this.pushRaf) {
+      cancelAnimationFrame(this.pushRaf);
+      this.pushRaf = 0;
+    }
+    if (remote) {
+      this.localSnapshot = {
+        enabled: this.enabled,
+        speed: this.speed,
+        pitch: this.pitch,
+        linkSpeedPitch: this.linkSpeedPitch,
+        reverbMix: this.reverbMix,
+      };
+    } else if (this.localSnapshot) {
+      const s = this.localSnapshot;
+      this.localSnapshot = null;
+      this.enabled = s.enabled;
+      this.speed = s.speed;
+      this.pitch = s.pitch;
+      this.linkSpeedPitch = s.linkSpeedPitch;
+      this.reverbMix = s.reverbMix;
+    }
+  }
+
+  /** Mirrors backend/remote AudioFx state into the UI without echoing back. */
+  syncFromBackend(fx: AudioFxWire | null | undefined) {
+    if (this.pushRaf || performance.now() < this.suppressSyncUntil) return;
+    const incomingActive = !!fx && (
+      Math.abs(fx.speed - 1.0) > 0.005 ||
+      Math.abs(fx.pitch_st) > 0.05 ||
+      (fx.reverb_enabled && fx.reverb_mix > 0.005)
+    );
+    const inSpeed = incomingActive ? round2(clamp(fx!.speed, MIN_SPEED, MAX_SPEED)) : 1.0;
+    const inPitch = incomingActive ? round1(clamp(fx!.pitch_st, MIN_PITCH, MAX_PITCH)) : 0.0;
+    const inReverb = incomingActive && fx!.reverb_enabled
+      ? Math.round(clamp(fx!.reverb_mix * 100, 0, 100))
+      : 0;
+    const curEffSpeed = this.enabled ? this.speed : 1.0;
+    const curEffPitch = this.enabled ? this.pitch : 0.0;
+    const curEffReverb = this.enabled ? this.reverbMix : 0;
+    if (
+      Math.abs(curEffSpeed - inSpeed) <= 0.005 &&
+      Math.abs(curEffPitch - inPitch) <= 0.05 &&
+      curEffReverb === inReverb &&
+      (!incomingActive || fx!.link_speed_pitch === this.linkSpeedPitch)
+    ) {
+      return;
+    }
+    if (incomingActive) {
+      this.enabled = true;
+      this.linkSpeedPitch = fx!.link_speed_pitch;
+      this.speed = inSpeed;
+      this.pitch = this.linkSpeedPitch ? speedToSemitones(inSpeed) : inPitch;
+      this.reverbMix = inReverb;
+    } else {
+      this.speed = 1.0;
+      this.pitch = 0.0;
+      this.reverbMix = 0;
+      this.enabled = true;
+    }
+    if (!this.remoteMode) this.scheduleSave();
   }
 
   openMenu(x: number, y: number) {
@@ -372,7 +451,7 @@ class AudioFxState {
 
     const prevKey = this.lastTrackKey;
     this.lastTrackKey = key;
-    if (!prevKey || !key) return;
+    if (!prevKey || !key || this.remoteMode) return;
 
     const saved = this.savedTracks[key];
     if (saved) {
@@ -513,14 +592,15 @@ class AudioFxState {
     clearTimeout(this.saveTimer);
     this.saveTimer = window.setTimeout(() => {
       try {
+        const base = this.remoteMode && this.localSnapshot ? this.localSnapshot : this;
         const payload: SavedFx = {
-          enabled: this.enabled,
-          speed: this.speed,
-          pitch: this.pitch,
-          linkSpeedPitch: this.linkSpeedPitch,
+          enabled: base.enabled,
+          speed: base.speed,
+          pitch: base.pitch,
+          linkSpeedPitch: base.linkSpeedPitch,
           keepAcrossTracks: this.keepAcrossTracks,
           preferRealVersions: this.preferRealVersions,
-          reverbMix: this.reverbMix,
+          reverbMix: base.reverbMix,
           tracks: this.savedTracks,
         };
         localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
@@ -543,6 +623,7 @@ class AudioFxState {
       cancelAnimationFrame(this.pushRaf);
       this.pushRaf = 0;
     }
+    this.suppressSyncUntil = performance.now() + 400;
     const on = this.enabled;
     void backend()
       .call("set_audio_fx", {
