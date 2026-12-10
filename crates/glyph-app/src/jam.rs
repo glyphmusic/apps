@@ -3017,7 +3017,7 @@ fn sync(core: &Core) {
         let st = core.st();
         (st.current.clone(), st.resolving, st.restored_pos.is_some())
     };
-    let here = cur.is_some_and(|c| same_song(&c, &now.track)) && !restored;
+    let here = cur.as_ref().is_some_and(|c| same_song(c, &now.track)) && !restored;
     if !here {
         // The host's song is about to end and this app already went on to
         // the next one: the host follows in a moment.
