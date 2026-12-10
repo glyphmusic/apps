@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.17.9 - 2026-12-10
+
+### Fixed
+
+- Plugins: the Jolly theme now installs itself from today (10 Dec 2026) through 15 Jan 2027 instead of starting on 29 Dec 2026.
+
 ## 0.17.8 - 2026-12-10
 
 ### Added

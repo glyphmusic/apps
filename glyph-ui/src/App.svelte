@@ -323,14 +323,14 @@
     }, 650);
   });
 
-  // Seasonal auto-install: Jolly installs itself only between 29 Dec 2026 and
+  // Seasonal auto-install: Jolly installs itself only between 10 Dec 2026 and
   // 15 Jan 2027 (device local time). Outside that window it stays available in
   // the catalog to install by hand, and an existing install is left alone.
   // Once installed, a one-time notice tells the user it was added automatically
   // and can be uninstalled anytime.
   const jollySeason = () => {
     const t = Date.now();
-    return t >= new Date(2026, 11, 29).getTime() && t < new Date(2027, 0, 16).getTime();
+    return t >= new Date(2026, 11, 10).getTime() && t < new Date(2027, 0, 16).getTime();
   };
   let autoPluginChecked = false;
   let autoPluginInstallTried = false;
