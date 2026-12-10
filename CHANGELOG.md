@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- The cover cache applies its configured size limit to files already on disk at startup, rather than waiting for another cover download.
+
 ## 0.17.6 - 2026-12-10
 
 ### Added
