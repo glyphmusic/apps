@@ -1145,6 +1145,10 @@ struct Jam {
     sending: bool,
     synced_at: Option<Instant>,
     settle_until: Option<Instant>,
+    /// Guest: track key of the host-song copy sync started here. A local copy
+    /// that `same_song` does not recognise (other provider, other title form)
+    /// must not be started again every settle window.
+    started_key: Option<String>,
     /// Tempo set for catching up (1.0 = normal).
     speed: f32,
     /// The own queue, back when leaving.
@@ -1192,6 +1196,7 @@ impl Jam {
             sending: false,
             synced_at: None,
             settle_until: None,
+            started_key: None,
             speed: 1.0,
             saved_queue: None,
             host_gone: None,
@@ -3017,14 +3022,29 @@ fn sync(core: &Core) {
         // The host's song is about to end and this app already went on to
         // the next one: the host follows in a moment.
         let ending = now.track.duration_ms.is_some_and(|d| host_pos + 4000 >= d);
+        // Already playing the copy started for this host song: it just does
+        // not match same_song (other provider / title form), so starting it
+        // again every settle would restart the song (and the UI) endlessly.
+        // A resolve still running for it counts too.
+        let started = now.resolved.clone().unwrap_or_else(|| now.track.clone());
+        let ours = {
+            let u = lock(&rt().jam);
+            let key = track_key(&started);
+            u.jam.as_ref().and_then(|j| j.started_key.as_ref()).is_some_and(|k| *k == key)
+                && cur.as_ref().is_some_and(|c| track_key(c) == key)
+        };
+        if ours || resolving {
+            return;
+        }
         // Also when something else was started here meanwhile.
         if !settling && !ending {
             if let Some(j) = lock(&rt().jam).jam.as_mut() {
                 j.settle_until = Some(Instant::now() + SETTLE);
                 j.speed = 1.0;
+                j.started_key = Some(track_key(&started));
             }
             if let Some(arc) = core.arc() {
-                arc.start_track(now.resolved.clone().unwrap_or_else(|| now.track.clone()));
+                arc.start_track(started);
             }
             // Load it paused when the host is paused.
             rt().hold.store(!now.playing, Ordering::Relaxed);
