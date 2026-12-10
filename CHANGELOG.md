@@ -6,6 +6,7 @@
 
 - Updates: the update prompt and Settings > About now show the release notes of the new version, so you can see what changed before you update.
 - Plugin campaigns: your server can now ask the app to install official Glyph plugins automatically for a limited time (from the server's `GET /v1/plugins/campaigns`). The Jolly theme installs itself from today through 15 Jan 2027, with a one-time notice that it can be removed again anytime.
+- Plugins: Settings > Plugins now has a "Check for updates" button that loads the catalog fresh and shows new plugin versions right away.
 
 ### Fixed
 

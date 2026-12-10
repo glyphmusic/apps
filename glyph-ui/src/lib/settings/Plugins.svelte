@@ -48,6 +48,16 @@
   onMount(() => { loadPlugins(); refreshCatalog(false); });
 
   const updates = $derived(pluginUpdates());
+
+  /** Loads the catalog fresh (bypassing its cache) and reports whether new
+   *  plugin versions are waiting. The update buttons appear on the rows. */
+  async function checkUpdates() {
+    await refreshCatalog(true);
+    if (pl.error) { app.toastProblem(pl.error); return; }
+    const n = pluginUpdates().length;
+    if (n) app.toast(tf("plugins.updates", { n }));
+    else app.toast(t("plugins.up_to_date"));
+  }
   const sort = $derived((app.config.plugins.sort as string) || "stars");
   const curTheme = $derived(app.config.visuals.theme);
   const ownIndex = $derived(sub - 2);
@@ -267,6 +277,9 @@
         <Rows>
           <Row label={t("plugins.auto_update")} info={t("plugins.auto_update.desc")}>
             <Tog on={app.config.plugins.auto_update} onchange={(v) => app.setConfig((c) => { c.plugins.auto_update = v; })} label={t("plugins.auto_update")} />
+          </Row>
+          <Row label={t("plugins.check_updates")} info={t("plugins.check_updates.desc")}>
+            <Button onclick={checkUpdates} disabled={pl.loading}>{pl.loading ? t("update.checking") : t("plugins.check_updates")}</Button>
           </Row>
           {#if updates.length > 1}
             <div transition:slide={{ duration: 180 }}>

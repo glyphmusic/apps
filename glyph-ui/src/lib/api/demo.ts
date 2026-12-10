@@ -155,7 +155,7 @@ export class DemoBackend implements Backend, DemoCtx {
       update: typeof location !== "undefined" && new URLSearchParams(location.search).has("update")
         ? {
             version: new URLSearchParams(location.search).get("update") || "v0.16.2",
-            notes: "- **What's new in the app**: the update prompt and Settings > About now show the release notes of the new version, so you can see what changed before you update.\n- **Plugin campaigns**: your server can now ask the app to install official Glyph plugins automatically for a limited time. The Jolly theme installs itself from today through 15 Jan 2027, with a one-time notice that it can be removed again anytime.\n- **Fixes**: Jolly icon animations now also move in the sidebar, and its snow caps keep their shape across wide bars.\n\nSee CHANGELOG.md for the complete changes.",
+            notes: "- **What's new in the app**: the update prompt and Settings > About now show the release notes of the new version, so you can see what changed before you update.\n- **Plugin campaigns**: your server can now ask the app to install official Glyph plugins automatically for a limited time. The Jolly theme installs itself from today through 15 Jan 2027, with a one-time notice that it can be removed again anytime.\n- **Fixes**: Jolly icon animations now also move in the sidebar, and its snow caps keep their shape across wide bars.\n- **Plugins**: Settings > Plugins now has a \"Check for updates\" button that looks for new plugin versions right away.\n\nSee CHANGELOG.md for the complete changes.",
           }
         : null,
     } satisfies Snapshot);
