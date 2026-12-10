@@ -2180,6 +2180,7 @@
 "outdated.local" = "Przełącz na lokalny"
 "outdated.switched_local" = "Przełączono na tryb lokalny"
 "update_prompt.title" = "Glyph {v} jest dostępny"
+"update.whats_new" = "Nowości"
 "update_prompt.body" = "Nowa wersja Glyph jest gotowa. Zaktualizuj teraz, aby otrzymać najnowsze ulepszenia i poprawki."
 "update_prompt.later" = "Później"
 "update_prompt.never" = "Nie pokazuj ponownie"

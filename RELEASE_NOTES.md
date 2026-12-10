@@ -1,5 +1,7 @@
 # Glyph 0.17.9 - 2026-12-10
 
-- **Jolly theme**: installs itself automatically starting today (through 15 Jan 2027), with a one-time notice that it can be removed again anytime. The start was moved up from 29 Dec 2026 to 10 Dec 2026.
+- **What's new in the app**: the update prompt and Settings > About now show the release notes of the new version, so you can see what changed before you update.
+- **Plugin campaigns**: your server can now ask the app to install official Glyph plugins automatically for a limited time. The Jolly theme installs itself from today through 15 Jan 2027, with a one-time notice that it can be removed again anytime.
+- **Fixes**: Jolly icon animations now also move in the sidebar, and its snow caps keep their shape across wide bars.
 
 See CHANGELOG.md for the complete changes.

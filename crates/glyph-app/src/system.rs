@@ -550,7 +550,7 @@ fn status_json(s: &Option<UpdateStatus>) -> Value {
         Some(UpdateStatus::Available(i)) => json!({
             "kind": "available", "version": i.version, "can_self_install": i.can_self_install,
             "html_url": i.html_url, "release_package": glyph_core::updater::is_release_package(),
-            "downgrade": i.downgrade,
+            "downgrade": i.downgrade, "notes": i.notes,
         }),
     }
 }

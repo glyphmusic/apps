@@ -2180,6 +2180,7 @@
 "outdated.local" = "Перемкнути на локальний"
 "outdated.switched_local" = "Увімкнено локальний режим"
 "update_prompt.title" = "Доступний Glyph {v}"
+"update.whats_new" = "Що нового"
 "update_prompt.body" = "Нова версія Glyph готова. Оновіться зараз, щоб отримати останні покращення та виправлення."
 "update_prompt.later" = "Пізніше"
 "update_prompt.never" = "Більше не показувати"

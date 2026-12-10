@@ -10,6 +10,7 @@ import { loadBackgrounds } from "../backgrounds.svelte";
 import { errText } from "./util";
 import { resetLiveDecos } from "../plugin-songs.svelte";
 import { applySkinOptions } from "../skin";
+import { svc } from "../service";
 import { preferOrder, sortLikeGlyph, type Named } from "./plugin-order";
 import type { PluginCatalog, PluginInstalled, PluginListing, PluginUiState, PluginVersion } from "./types";
 
@@ -24,6 +25,8 @@ export const pl = $state({
   /** Installed but paused: this Glyph's version does not fit them. */
   unfit: [] as PluginInstalled[],
   catalog: null as PluginCatalog | null,
+  /** Official plugin ids the server currently asks to auto-install (campaigns). */
+  campaigns: [] as string[],
   loading: false,
   error: null as string | null,
   /** Plugin ids being installed or removed. */
@@ -83,6 +86,54 @@ export async function refreshCatalog(force = false) {
 
 export function findListing(id: string): PluginListing | undefined {
   return pl.catalog?.checked.find((l) => l.id === id) ?? pl.catalog?.community.find((l) => l.id === id);
+}
+
+export interface PluginCampaign {
+  id: string;
+  /** First day (device local, `YYYY-MM-DD`, inclusive). */
+  from: string;
+  /** Last day (device local, `YYYY-MM-DD`, inclusive). */
+  until: string;
+}
+
+let campaignsBusy = false;
+
+/** Auto-installs the official plugins the server campaigns right now
+ *  (`GET /v1/plugins/campaigns` on the service domain): a campaign names an
+ *  official plugin and a window in device local dates. Only listings the
+ *  catalog marks official are installed, and only once per campaign here;
+ *  an existing install is left alone. Returns false when the server could
+ *  not be asked (offline, older server), so the caller may retry later. */
+export async function installCampaignPlugins(): Promise<boolean> {
+  if (campaignsBusy) return false;
+  campaignsBusy = true;
+  try {
+    const r = await fetch(svc("/v1/plugins/campaigns"));
+    if (!r.ok) return false;
+    const list = ((await r.json())?.campaigns ?? []) as PluginCampaign[];
+    const day = (s: string) => {
+      const [y, m, d] = String(s).split("-").map(Number);
+      return new Date(y, (m || 1) - 1, d || 1).getTime();
+    };
+    const now = Date.now();
+    pl.campaigns = list
+      .filter((c) => c?.id && now >= day(c.from) && now < day(c.until) + 86_400_000)
+      .map((c) => c.id);
+    for (const id of pl.campaigns) {
+      if (findInstalled(id)) continue;
+      let listing = findListing(id);
+      if (!listing && !pl.catalog && !pl.loading) {
+        await refreshCatalog();
+        listing = findListing(id);
+      }
+      if (listing && isOfficial(listing)) installPlugin(listing);
+    }
+    return true;
+  } catch {
+    return false;
+  } finally {
+    campaignsBusy = false;
+  }
 }
 
 // ---- what a plugin takes over, and conflicts between plugins -------------

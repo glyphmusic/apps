@@ -2,9 +2,15 @@
 
 ## 0.17.9 - 2026-12-10
 
+### Added
+
+- Updates: the update prompt and Settings > About now show the release notes of the new version, so you can see what changed before you update.
+- Plugin campaigns: your server can now ask the app to install official Glyph plugins automatically for a limited time (from the server's `GET /v1/plugins/campaigns`). The Jolly theme installs itself from today through 15 Jan 2027, with a one-time notice that it can be removed again anytime.
+
 ### Fixed
 
 - Plugins: the Jolly theme now installs itself from today (10 Dec 2026) through 15 Jan 2027 instead of starting on 29 Dec 2026.
+- Jolly icons: the lid, glow, ring, scan and gears hover motions now also animate in the sidebar.
 
 ## 0.17.8 - 2026-12-10
 

@@ -2206,6 +2206,7 @@
 "outdated.local" = "Skakel na plaaslik"
 "outdated.switched_local" = "Oorgeskakel na plaaslike modus"
 "update_prompt.title" = "Glyph {v} is beskikbaar"
+"update.whats_new" = "Wat's nuut"
 "update_prompt.body" = "'n Nuwe weergawe van Glyph is gereed. Werk nou by vir die nuutste verbeterings en regstellings."
 "update_prompt.later" = "Later"
 "update_prompt.never" = "Moenie dit weer wys nie"

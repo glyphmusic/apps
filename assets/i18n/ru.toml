@@ -2208,6 +2208,7 @@
 "outdated.local" = "Переключить на локальный"
 "outdated.switched_local" = "Включён локальный режим"
 "update_prompt.title" = "Доступна версия Glyph {v}"
+"update.whats_new" = "Что нового"
 "update_prompt.body" = "Вышла новая версия Glyph. Обновитесь сейчас, чтобы получить последние улучшения и исправления."
 "update_prompt.later" = "Позже"
 "update_prompt.never" = "Больше не показывать"

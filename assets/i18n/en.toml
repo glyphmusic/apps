@@ -2213,6 +2213,7 @@
 "outdated.local" = "Switch to local"
 "outdated.switched_local" = "Switched to local mode"
 "update_prompt.title" = "Glyph {v} is available"
+"update.whats_new" = "What's new"
 "update_prompt.body" = "A new version of Glyph is ready. Update now for the latest improvements and fixes."
 "update_prompt.later" = "Later"
 "update_prompt.never" = "Don't show this again"

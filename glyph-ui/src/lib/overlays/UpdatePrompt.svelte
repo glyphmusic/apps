@@ -6,6 +6,7 @@
   import { fade, scale } from "svelte/transition";
   import { cubicOut } from "svelte/easing";
   import Button from "../components/Button.svelte";
+  import ReleaseNotes from "../components/ReleaseNotes.svelte";
   import Switch from "../components/Switch.svelte";
   import ErrorCode from "../components/ErrorCode.svelte";
   import { app } from "../state.svelte";
@@ -99,6 +100,12 @@
   <div class="panel" transition:scale|global={{ start: 0.97, duration: 180, easing: cubicOut }} role="dialog" aria-modal="true" aria-labelledby="update-prompt-title" tabindex="-1">
     <div class="tt" id="update-prompt-title">{tf("update_prompt.title", { v: version })}</div>
     <div class="body">{t("update_prompt.body")}</div>
+    {#if u.notes?.trim()}
+      <div class="wn">
+        <div class="wn-head">{t("update.whats_new")}</div>
+        <ReleaseNotes notes={u.notes} />
+      </div>
+    {/if}
     <div class="never"><Switch on={app.updatePromptOff} onchange={(v) => app.setUpdatePromptOff(v)} label={t("update_prompt.never")} /></div>
     {#if line}<div class="line" class:err={!!error} class:ok={installed}>{line}{#if errCode} <ErrorCode code={errCode} compact />{/if}</div>{/if}
     <div class="foot">
@@ -122,6 +129,8 @@
   .panel { width: 380px; max-width: 100%; padding: 20px; border-radius: 12px; background: #161616; display: flex; flex-direction: column; gap: 14px; }
   .tt { font-size: calc(16px * var(--k)); font-weight: 600; color: rgba(255, 255, 255, .95); }
   .body { font-size: var(--sm); line-height: 1.45; color: var(--dim); }
+  .wn { display: flex; flex-direction: column; gap: 8px; }
+  .wn-head { font-size: var(--sm); font-weight: 600; color: rgba(255, 255, 255, .85); }
   .line { font-size: var(--sm); color: rgba(255, 255, 255, .7); }
   .line.err { color: var(--warn); }
   .line.ok { color: var(--ok); }

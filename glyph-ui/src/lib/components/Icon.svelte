@@ -145,8 +145,7 @@
     const el = icEl;
     const h = hover;
     if (!el || !h || !(h in HOVER_DUR)) { animating = false; return; }
-    const host = el.closest('button, a, [role="button"]');
-    if (!host) return;
+    const host = el.closest('button, a, [role="button"]') ?? el;
     const dur = HOVER_DUR[h];
     // Multi-part hovers whose accent layer ends away from its start (open lid, lit
     // star, turned lens): removing the animation would snap it back to the start.

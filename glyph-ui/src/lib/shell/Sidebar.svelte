@@ -254,6 +254,13 @@
   .swing:hover .ico { transform-origin: 50% 15%; animation: ic-swing .75s ease-in-out; }
   .sparkle:hover .ico { animation: ic-sparkle .55s ease-out; }
   .shake:hover .ico { animation: ic-shake .48s ease-in-out; }
+  /* Multi-part look motions (lid/glow/ring/scan/gears): the icon layers animate
+     on their own (app.css), and the tile moves along so the sidebar never sits still. */
+  .lid:hover .ico { animation: ic-grow .5s ease-out; }
+  .glow:hover .ico { animation: ic-sparkle .65s ease-out; }
+  .ring:hover .ico { transform-origin: 50% 15%; animation: ic-swing .92s cubic-bezier(.37, 0, .63, 1); }
+  .scan:hover .ico { animation: ic-wiggle .6s ease-out; }
+  .gears:hover .ico { transform: rotate(60deg); }
   @keyframes hop { 50% { transform: translateY(-3px); } }
   @keyframes wiggle { 15% { transform: rotate(14deg); } 30% { transform: rotate(-10deg); } 45% { transform: rotate(6deg); } 60% { transform: rotate(-3deg); } 100% { transform: none; } }
   @keyframes grow { 50% { transform: scale(1.16); } }

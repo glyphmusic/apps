@@ -13,6 +13,7 @@
   import { restartApp } from "../restart.svelte";
   import { t, tf } from "../i18n.svelte";
   import Button from "../components/Button.svelte";
+  import ReleaseNotes from "../components/ReleaseNotes.svelte";
   import Icon from "../components/Icon.svelte";
   import ErrorCode from "../components/ErrorCode.svelte";
   import Surface from "./Surface.svelte";
@@ -140,6 +141,12 @@
             {#if u.installed && !android}<Button kind="primary" onclick={restart}>{t("update.restart")}</Button>{/if}
           </div>
           {#if !web}<div class="mono st" style:color={status[1]}>{#if u.checking}<Spin label={status[0]} />{:else}{status[0]}{#if updateErrCode} <ErrorCode code={updateErrCode} compact />{/if}{/if}</div>{/if}
+          {#if avail?.notes?.trim()}
+            <div class="wn">
+              <div class="wn-head">{t("update.whats_new")}</div>
+              <ReleaseNotes notes={avail.notes} />
+            </div>
+          {/if}
         </div>
       </Surface>
       <div class="gap"></div>
@@ -246,6 +253,8 @@
   .chk:hover:not(:disabled) { background: rgba(255, 255, 255, .13); }
   .chk:disabled { opacity: .6; cursor: default; }
   .st { font-size: calc(11.5px * var(--k)); text-align: center; }
+  .wn { display: flex; flex-direction: column; gap: 8px; width: 100%; max-width: 420px; text-align: left; }
+  .wn-head { font-size: var(--sm); font-weight: 600; color: rgba(255, 255, 255, .85); }
   .links { padding: 20px 0 8px; display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
   .pwa-ok { height: 30px; padding: 0 11px; border-radius: 999px; background: rgba(255, 255, 255, .07); display: inline-flex; align-items: center; gap: 6px; font-size: calc(12.5px * var(--k)); font-weight: 500; color: rgba(255, 255, 255, .86); }
   .man { padding: 12px 0; font-size: calc(12.5px * var(--k)); color: rgba(255, 255, 255, .55); }

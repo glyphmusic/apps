@@ -2180,6 +2180,7 @@
 "outdated.local" = "Yerele geç"
 "outdated.switched_local" = "Yerel moda geçildi"
 "update_prompt.title" = "Glyph {v} hazır"
+"update.whats_new" = "Yenilikler"
 "update_prompt.body" = "Glyph'in yeni bir sürümü hazır. En son iyileştirmeler ve düzeltmeler için şimdi güncelle."
 "update_prompt.later" = "Daha sonra"
 "update_prompt.never" = "Bir daha gösterme"
