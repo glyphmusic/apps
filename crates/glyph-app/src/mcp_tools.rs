@@ -2775,6 +2775,15 @@ fn parse_bool(v: &Value, field: &str) -> Result<bool, String> {
     v.as_bool().ok_or_else(|| format!("{field} must be a boolean"))
 }
 
+fn parse_enum(v: &Value, field: &str, allowed: &[&str]) -> Result<String, String> {
+    let s = v.as_str().ok_or_else(|| format!("{field} must be a string"))?.trim().to_ascii_lowercase();
+    if allowed.contains(&s.as_str()) {
+        Ok(s)
+    } else {
+        Err(format!("Invalid {field} (expected {}).", allowed.join(", ")))
+    }
+}
+
 fn parse_clamped_f32(v: &Value, field: &str, min: f32, max: f32) -> Result<f32, String> {
     let n = v.as_f64().ok_or_else(|| format!("{field} must be a number"))? as f32;
     if !n.is_finite() {
