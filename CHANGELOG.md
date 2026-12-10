@@ -13,6 +13,7 @@
 - Plugins: the Jolly theme now installs itself from today (10 Dec 2026) through 15 Jan 2027 instead of starting on 29 Dec 2026.
 - Jolly icons: the lid, glow, ring, scan and gears hover motions now also animate in the sidebar.
 - Looks: a look's dialog snow cap now sits on the dialog itself instead of across the whole window in the update, variant and outdated prompts.
+- Jam: the open Jam panel no longer ticks the app clock 30 times a second, which made the whole app lag while it was open.
 
 ## 0.17.8 - 2026-12-10
 

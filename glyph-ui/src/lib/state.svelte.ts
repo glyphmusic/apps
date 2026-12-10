@@ -677,12 +677,14 @@ class App {
     if (typeof document !== "undefined" && document.hidden) return 0;
     const now = performance.now();
     // Short animations (spinners, the follow button) want smooth frames.
-    if (this.audioLoading || this.search.loading || this.jamOpen || now < this.clockUntil) {
+    if (this.audioLoading || this.search.loading || now < this.clockUntil) {
       return 33;
     }
     // A playing song only moves the time and the progress bar: ten steps a
-    // second look the same and cost a third of the work.
-    if (this.audioPlaying) return 100;
+    // second look the same and cost a third of the work. The open Jam panel
+    // keeps the same pace (host position, relative times, copied check): at
+    // 33 ms its ticks re-rendered everything reading `position` in the app.
+    if (this.audioPlaying || this.jamOpen) return 100;
     if (this.sleep?.until != null) return 1000;
     return 0;
   }
