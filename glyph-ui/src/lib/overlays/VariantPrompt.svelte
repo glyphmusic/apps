@@ -1,7 +1,7 @@
 <script lang="ts">
   // Soft, dismissible prompt shown on Android when the installed APK variant
-  // does not match the device (e.g. standard APK on a Xiaomi rear-screen phone,
-  // or HyperOS APK on a phone without a Xiaomi rear screen).
+  // does not match the device (e.g. standard APK on a Xiaomi rear-screen or
+  // Vivo OriginOS phone, or a device-specific APK on a phone that does not need it).
   import { fade, scale } from "svelte/transition";
   import { cubicOut } from "svelte/easing";
   import Button from "../components/Button.svelte";
@@ -12,7 +12,7 @@
   const RELEASES_URL = "https://github.com/glyphmusic/apps/releases";
   const STORAGE_KEY = "glyph.variant_hint_dismissed";
 
-  let { variant, onclose }: { variant: "hyperos" | "standard"; onclose: () => void } = $props();
+  let { variant, onclose }: { variant: "hyperos" | "originos" | "standard"; onclose: () => void } = $props();
   let never = $state(false);
 
   function close() {
@@ -36,8 +36,8 @@
 
 <div class="layer" role="presentation" transition:fade|global={{ duration: 160 }} data-part="dialog" onclick={(e) => { if (e.target === e.currentTarget) close(); }}>
   <div class="panel" transition:scale|global={{ start: 0.97, duration: 180, easing: cubicOut }} role="dialog" aria-modal="true" aria-labelledby="variant-prompt-title" tabindex="-1">
-    <div class="tt" id="variant-prompt-title">{t(variant === "hyperos" ? "variant_prompt.hyperos_title" : "variant_prompt.standard_title")}</div>
-    <div class="body">{t(variant === "hyperos" ? "variant_prompt.hyperos_body" : "variant_prompt.standard_body")}</div>
+    <div class="tt" id="variant-prompt-title">{t(`variant_prompt.${variant}_title`)}</div>
+    <div class="body">{t(`variant_prompt.${variant}_body`)}</div>
     <div class="never"><Switch on={never} onchange={(v) => (never = v)} label={t("update_prompt.never")} /></div>
     <div class="foot">
       <Button onclick={close}>{t("update_prompt.later")}</Button>

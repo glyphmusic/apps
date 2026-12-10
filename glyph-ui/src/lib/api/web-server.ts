@@ -196,6 +196,7 @@ export interface ProfileSettingsWire {
   banner?: string | null;
   links?: ProfileLink[];
   color?: string | null;
+  supporter_tier?: number | null;
 }
 
 /** A link on a profile (`discord`, `website`, `github`, `x`, `instagram`). */
@@ -224,6 +225,7 @@ export interface PublicProfile {
   /** The song playing now, if shared (older servers leave these out). */
   now?: { track: Track; at: number } | null;
   badges?: string[];
+  supporter_tier?: number | null;
   followers?: number;
   following?: number;
   follows?: boolean;
@@ -595,6 +597,9 @@ export const server = {
 
   loginApprove: (token: string, code: string) =>
     sendJson<{ ok: boolean; pake?: string | null }>("POST", "/v1/account/login/approve", { code }, token),
+
+  accountRedeem: (token: string, code: string) =>
+    sendJson<{ tier: number; total_cents: number; badges: string[] }>("POST", "/v1/account/redeem", { code }, token),
 
   recoveryCode: (token: string) =>
     sendJson<{ recovery_code: string }>("POST", "/v1/account/recovery_code", {}, token),

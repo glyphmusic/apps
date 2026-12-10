@@ -354,6 +354,11 @@ public class MainActivity extends AppCompatActivity {
         view.setBackgroundColor(isSheet() ? Color.TRANSPARENT : Color.BLACK);
         view.setLayoutParams(new ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        if (Build.VERSION.SDK_INT >= 26) {
+            // Keep the WebView renderer at important priority so aggressive OEM
+            // schedulers (OriginOS, HyperOS) do not throttle UI frames on switch.
+            view.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false);
+        }
 
         if ((getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0) {
             WebView.setWebContentsDebuggingEnabled(true);
@@ -1690,6 +1695,24 @@ public class MainActivity extends AppCompatActivity {
         } catch (Exception ignored) {
             return false;
         }
+    }
+
+    /** True when running on a Vivo/iQOO phone with OriginOS (for Origin Island). */
+    public boolean gpuiHasOriginOs() {
+        try {
+            Class<?> sp = Class.forName("android.os.SystemProperties");
+            java.lang.reflect.Method get = sp.getMethod("get", String.class, String.class);
+            String osName = (String) get.invoke(null, "ro.vivo.os.name", "");
+            if (osName != null && osName.toLowerCase(java.util.Locale.ROOT).contains("origin")) {
+                return true;
+            }
+            String displayId = (String) get.invoke(null, "ro.vivo.os.build.display.id", "");
+            if (displayId != null && displayId.toLowerCase(java.util.Locale.ROOT).contains("originos")) {
+                return true;
+            }
+        } catch (Exception ignored) {
+        }
+        return false;
     }
 
     /**

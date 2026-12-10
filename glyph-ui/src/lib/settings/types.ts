@@ -238,6 +238,8 @@ export interface ProfileSettingsData {
   links?: ProfileLink[];
   /** Profile colour, `#rrggbb`. */
   color?: string | null;
+  /** Supporter crown tier (1..4), if the user donated or has the supporter badge. */
+  supporter_tier?: number | null;
 }
 
 /** A link on a profile (`discord`, `website`, `github`, `x`, `instagram`). */

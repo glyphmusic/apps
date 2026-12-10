@@ -15,14 +15,20 @@ def glyphVersionCode = glyphVersion.tokenize("-")[0].tokenize(".").collect { it 
 // exact package-name allowlist. Building under com.luna.music lets Glyph's own
 // MediaSession drive the rear screen and Dynamic Island natively without a
 // proxy app, while keeping the app.glyph Java/JNI namespace untouched.
+//
+// Vivo OriginOS Origin Island APK (-Poriginos):
+// OriginOS Global gates Origin Player and Origin Island on a global package-name
+// allowlist. Building under com.apple.android.music lets Glyph drive Origin
+// Island natively without colliding with Spotify or YouTube Music.
 def isHyperos = project.hasProperty("hyperos")
+def isOriginos = project.hasProperty("originos")
 
 android {
     namespace = "app.glyph"
     compileSdk = 36
 
     defaultConfig {
-        applicationId = isHyperos ? "com.luna.music" : "app.glyph"
+        applicationId = isHyperos ? "com.luna.music" : isOriginos ? "com.apple.android.music" : "app.glyph"
         minSdk = 26
         targetSdk = 36
         versionCode = glyphVersionCode
@@ -41,7 +47,9 @@ android {
         //   gradlew assemblePreview
         preview {
             initWith release
-            applicationIdSuffix ".test"
+            if (!isHyperos && !isOriginos) {
+                applicationIdSuffix ".test"
+            }
             versionNameSuffix "-test"
             manifestPlaceholders = [appLabel: "Glyph Test"]
             matchingFallbacks = ["release"]

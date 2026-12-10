@@ -979,6 +979,9 @@ pub struct ProfileSettings {
     /// (kept readable for the server, like `playlists`). Older servers: empty.
     #[serde(default)]
     pub collab: Vec<String>,
+    /// Supporter crown tier (`1..=4`), if the user donated or has the supporter badge.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub supporter_tier: Option<u8>,
 }
 
 /// A link on a profile: `kind` is `discord`, `website`, `github`, `x` or
@@ -1106,6 +1109,24 @@ pub struct PublicProfile {
     /// Top artist names (when the owner shows them).
     #[serde(default)]
     pub artists: Vec<String>,
+    /// Supporter crown tier (`1..=4`), if the user donated or has the supporter badge.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub supporter_tier: Option<u8>,
+}
+
+/// `POST /v1/account/redeem`: request body for a one-time supporter code.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct RedeemRequest {
+    pub code: String,
+}
+
+/// `POST /v1/account/redeem`: response with the updated supporter tier and badges.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct RedeemResponse {
+    pub tier: u8,
+    pub total_cents: u64,
+    #[serde(default)]
+    pub badges: Vec<String>,
 }
 
 /// `PUT /v1/profile/artists`: the top artist names, most first (at most 10 kept).

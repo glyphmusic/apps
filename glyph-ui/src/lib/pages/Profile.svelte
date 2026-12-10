@@ -50,6 +50,7 @@
   import Skeleton from "../components/Skeleton.svelte";
   import SkeletonSwap from "../components/SkeletonSwap.svelte";
   import Icon from "../components/Icon.svelte";
+  import Crown from "../components/Crown.svelte";
   import ArtistName from "./lists/ArtistName.svelte";
   import Avatar from "./profile/Avatar.svelte";
   import SkeletonRows from "./profile/SkeletonRows.svelte";
@@ -508,7 +509,15 @@
 {#snippet badgeRow()}
   {#if badges.length}
     <span class="bdgs">
-      {#each badges as b (b)}<span class="bdg" role="img" aria-label={t(`profile.badge.${b}`)} use:tip={{ label: `${t(`profile.badge.${b}`)} · ${t(`profile.badge.${b}.desc`)}`, wrap: true, tap: true }}><Icon name={BADGE_ICON[b]} size={12} /></span>{/each}
+      {#each badges as b (b)}
+        {#if b === "supporter"}
+          {@const tier = p?.supporter_tier ?? 1}
+          {@const tierName = t(`profile.supporter.tier.${tier}`)}
+          <span class="bdg bdg-sup" role="img" aria-label="{t(`profile.badge.${b}`)} ({tierName})" use:tip={{ label: `${t(`profile.badge.${b}`)} (${tierName}) · ${t(`profile.badge.${b}.desc`)}`, wrap: true, tap: true }}><Crown {tier} size={13} /></span>
+        {:else}
+          <span class="bdg" role="img" aria-label={t(`profile.badge.${b}`)} use:tip={{ label: `${t(`profile.badge.${b}`)} · ${t(`profile.badge.${b}.desc`)}`, wrap: true, tap: true }}><Icon name={BADGE_ICON[b]} size={12} /></span>
+        {/if}
+      {/each}
     </span>
   {/if}
 {/snippet}
@@ -583,7 +592,7 @@
             <div class="hinfo mob">
               <div class="name mob">
                 <div class="pic">
-                  <Avatar src={p.avatar} size={96} />
+                  <Avatar src={p.avatar} size={96} crown={p.supporter_tier} />
                   {#if own}
                     <button class="pen" aria-label={t("profile.image.change")} onclick={(e) => { e.stopPropagation(); pickProfileImage(false); }}><Icon name="pencil" size={20} color="#fff" /></button>
                   {/if}
@@ -623,7 +632,7 @@
 
       <div class="name">
         <div class="pic">
-          <Avatar src={p.avatar} size={112} />
+          <Avatar src={p.avatar} size={112} crown={p.supporter_tier} />
           {#if own}
             <button class="pen" aria-label={t("profile.image.change")} onclick={() => pickProfileImage(false)}><Icon name="pencil" size={20} color="#fff" /></button>
           {/if}

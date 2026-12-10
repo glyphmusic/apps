@@ -683,7 +683,7 @@ impl Acct {
         match stored(&self.core) {
             Some(s) => {
                 let g = self.g();
-                json!({ "handle": s.account.handle, "name": null, "avatar": g.own_avatar.clone(), "merge_pending": g.merge_pending })
+                json!({ "handle": s.account.handle, "name": null, "avatar": g.own_avatar.clone(), "merge_pending": g.merge_pending, "supporter_tier": g.settings.as_ref().and_then(|p| p.supporter_tier) })
             }
             None => Value::Null,
         }
@@ -2524,6 +2524,17 @@ pub async fn account_approve(core: C<'_>, code: String) -> Res<Value> {
     Ok(json!({ "device_name": r.device_name, "device_limit_reached": r.device_limit_reached }))
 }
 
+pub async fn account_redeem(core: C<'_>, code: String) -> Res<Value> {
+    let acc = need_acct(core)?;
+    let b = need_backend(&core)?;
+    let r = b.account_redeem(code.trim()).await.map_err(err)?;
+    if let Some(s) = acc.g().settings.as_mut() {
+        s.supporter_tier = Some(r.tier);
+    }
+    acc.emit_account();
+    Ok(json!({ "tier": r.tier, "total_cents": r.total_cents, "badges": r.badges }))
+}
+
 pub async fn account_recovery(core: C<'_>) -> Res<String> {
     let b = need_backend(&core)?;
     b.account_new_recovery_code().await.map_err(err)
@@ -2531,7 +2542,7 @@ pub async fn account_recovery(core: C<'_>) -> Res<String> {
 
 /// Admin API paths the dashboard may call (`/admin/v1/<path>`).
 fn admin_path_ok(path: &str) -> bool {
-    const ROOTS: &[&str] = &["me", "stats", "history", "status", "limits", "accounts", "account-defaults", "bans", "blocks", "jams", "cache/stats", "cache/clear", "companion/status", "app-releases"];
+    const ROOTS: &[&str] = &["me", "stats", "history", "status", "limits", "accounts", "account-defaults", "bans", "blocks", "jams", "cache/stats", "cache/clear", "companion/status", "app-releases", "supporters"];
     let root = path.split('?').next().unwrap_or("");
     path.len() <= 200
         && path.bytes().all(|b| b.is_ascii_alphanumeric() || b"_-./?=&@%".contains(&b))
@@ -2702,6 +2713,7 @@ async fn profile_value(core: &Arc<Core>, acc: &Arc<Acct>, handle: &str) -> Res<V
         "followers": p.followers,
         "following": p.following,
         "badges": p.badges,
+        "supporter_tier": p.supporter_tier,
         "links": p.links,
         "color": p.color,
         "now": p.now,
@@ -3060,7 +3072,7 @@ async fn settings_value(core: &Arc<Core>, acc: &Arc<Acct>, s: &ProfileSettings) 
         "avatar": s.avatar, "banner": s.banner, "public": s.public, "show_recent": s.show_recent, "show_top": s.show_top,
         "show_now": s.show_now, "show_artists": s.show_artists,
         "playlists": s.playlists, "sections": effective_sections(core, &s.sections),
-        "links": s.links, "color": s.color,
+        "links": s.links, "color": s.color, "supporter_tier": s.supporter_tier,
         "avatar_url": avatar_url, "banner_url": banner_url,
     })
 }

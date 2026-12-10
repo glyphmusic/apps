@@ -951,6 +951,11 @@ pub async fn account_approve(core: C<'_>, code: String) -> Res<Value> {
 }
 
 #[tauri::command(rename_all = "snake_case")]
+pub async fn account_redeem(core: C<'_>, code: String) -> Res<Value> {
+    account::account_redeem(&core, code).await
+}
+
+#[tauri::command(rename_all = "snake_case")]
 pub async fn account_recovery(core: C<'_>) -> Res<String> {
     account::account_recovery(&core).await
 }

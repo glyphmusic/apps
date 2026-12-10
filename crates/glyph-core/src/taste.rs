@@ -4046,6 +4046,92 @@ fn familiar_mix_pool(lib: &Library, taste: &Taste, hide_explicit: bool) -> Vec<T
     out
 }
 
+/// True when a track title clearly contradicts a low-energy mood theme (e.g.
+/// an electro/phonk/remix track in a Chill Mix).
+pub fn title_contradicts_theme(theme: &MixTheme, title: &str) -> bool {
+    if theme.moods.is_empty() {
+        return false;
+    }
+    let target_e = theme.moods.iter().map(|m| mood_energy_valence(m).0).sum::<f32>()
+        / theme.moods.len() as f32;
+    if target_e > 0.35 {
+        return false;
+    }
+    let tl = title.to_ascii_lowercase();
+    ["electro", "hardstyle", "sped up", "nightcore", "montagem", "phonk", "club mix", "remix"]
+        .iter()
+        .any(|w| tl.contains(w))
+}
+
+/// Picks up to `limit` positive artists (and their similar artists) from the
+/// user's local taste profile whose known genres/moods fit `theme`.
+impl Taste {
+    pub fn theme_seed_artists(&self, theme: &MixTheme, limit: usize) -> Vec<String> {
+        if theme.is_empty() || limit == 0 {
+            return Vec::new();
+        }
+        let mut ranked: Vec<(&String, f32)> = self
+            .artist_affinities
+            .iter()
+            .filter(|(k, w)| **w >= 0.25 && !self.is_hidden(k))
+            .map(|(k, w)| (k, *w))
+            .collect();
+        ranked.sort_by(|a, b| b.1.total_cmp(&a.1));
+
+        let artist_fits = |norm: &str| -> bool {
+            if let Some((gs, ms, es, _)) = self.artist_meta.get(norm) {
+                return theme.fit_tags(gs, ms, es).flatten().is_some();
+            }
+            if let Some(gs) = builtin_artist_genres(norm) {
+                let gvec: Vec<String> = gs.iter().map(|s| (*s).to_string()).collect();
+                let mut mvec: Vec<String> = Vec::new();
+                for &g in gs {
+                    for &m in genre_default_moods(g) {
+                        if !mvec.iter().any(|x| x == m) {
+                            mvec.push(m.to_string());
+                        }
+                    }
+                }
+                return theme.fit_tags(&gvec, &mvec, &[]).flatten().is_some();
+            }
+            false
+        };
+
+        let mut out: Vec<String> = Vec::new();
+        let mut seen: HashSet<String> = HashSet::new();
+        let mut similar_pool: Vec<String> = Vec::new();
+        let own_cap = limit.min(3);
+
+        for (norm, _) in ranked.into_iter().take(24) {
+            if !artist_fits(norm) {
+                continue;
+            }
+            if out.len() < own_cap && seen.insert(norm.clone()) {
+                let disp = self.artist_display.get(norm).cloned().unwrap_or_else(|| norm.clone());
+                out.push(disp);
+            }
+            if let Some((_, _, _, sim)) = self.artist_meta.get(norm) {
+                for s in sim {
+                    let sk = normalize_artist(s);
+                    if !sk.is_empty() && !self.is_hidden(&sk) && seen.insert(sk) {
+                        similar_pool.push(s.clone());
+                    }
+                }
+            }
+        }
+        for s in similar_pool {
+            if out.len() >= limit {
+                break;
+            }
+            let sk = normalize_artist(&s);
+            if artist_fits(&sk) {
+                out.push(s);
+            }
+        }
+        out
+    }
+}
+
 /// Drops the songs of `mix` (a theme mix from the server) that are known
 /// here to be of another genre or mood than `theme`.
 pub fn keep_theme_fits(taste: &Taste, mix: &mut DailyMix, theme: &MixTheme) {
@@ -4055,47 +4141,26 @@ pub fn keep_theme_fits(taste: &Taste, mix: &mut DailyMix, theme: &MixTheme) {
 /// How well `t` fits `theme` in `0.0..=1.0`; `None` when it does not fit,
 /// `Some(None)` when nothing is known about its genres.
 fn theme_fit(taste: &Taste, t: &Track, theme: &MixTheme) -> Option<Option<f32>> {
+    if title_contradicts_theme(theme, &t.title) {
+        return None;
+    }
     let (gs, ms, es) = taste.track_genres_moods_eras(t);
-    if gs.is_empty() && ms.is_empty() {
-        return Some(None);
-    }
-    let mut parts: Vec<f32> = Vec::new();
-    if !theme.genres.is_empty() {
-        let g = theme
-            .genres
-            .iter()
-            .flat_map(|q| gs.iter().map(move |g| genre_similarity(q, g)))
-            .fold(0.0f32, f32::max);
-        if g < 0.65 {
-            return None;
+    let fit = theme.fit_tags(&gs, &ms, &es)?;
+    if fit.is_some() && !theme.moods.is_empty() {
+        let artists = credited(&t.artist);
+        if artists.len() > 1 {
+            let primary = &artists[0];
+            let primary_known = taste
+                .artist_meta
+                .get(primary)
+                .is_some_and(|(g, m, _, _)| !g.is_empty() || !m.is_empty())
+                || builtin_artist_genres(primary).is_some();
+            if !primary_known {
+                return Some(None);
+            }
         }
-        parts.push(g);
     }
-    if !theme.moods.is_empty() {
-        let m = theme
-            .moods
-            .iter()
-            .flat_map(|q| ms.iter().map(move |m| mood_similarity(q, m)))
-            .fold(0.0f32, f32::max);
-        if theme.genres.is_empty() && m < 0.7 {
-            return None;
-        }
-        parts.push(m);
-    }
-    if !theme.eras.is_empty() {
-        let e = if es.iter().any(|e| theme.eras.iter().any(|q| q.eq_ignore_ascii_case(e))) {
-            1.0
-        } else if es.is_empty() {
-            0.4
-        } else {
-            0.0
-        };
-        if theme.genres.is_empty() && theme.moods.is_empty() && e == 0.0 {
-            return None;
-        }
-        parts.push(e);
-    }
-    Some(Some(parts.iter().sum::<f32>() / parts.len().max(1) as f32))
+    Some(fit)
 }
 
 /// A mix for a searched theme ("Hip-Hop Mix", "Chill Mix"), made from the
@@ -4163,16 +4228,17 @@ pub fn build_theme_mix(
     }
     let fresh = rank(fresh_scored);
 
+    let fam_cap = if fresh.len() >= 6 { 10 } else { 25 };
     let mut combined: Vec<Track> = Vec::new();
-    let (mut fi, mut ni) = (fam.into_iter(), fresh.into_iter());
+    let (mut fi, mut ni) = (fam.into_iter().take(fam_cap), fresh.into_iter());
     for _ in 0..30 {
-        combined.extend(fi.next());
         combined.extend(ni.next());
+        combined.extend(fi.next());
     }
     if combined.len() < 12 {
         combined.extend(rank(unknown_scored).into_iter().take(12 - combined.len()));
     }
-    let tracks = spread_mix_artists(combined, 3, 25);
+    let tracks = spread_mix_artists(combined, 2, 25);
     if tracks.len() < 5 {
         return None;
     }

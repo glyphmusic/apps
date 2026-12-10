@@ -683,13 +683,19 @@ fn configure_dirs(files_dir: &str) {
 fn configure_android_variant(package_name: &str) {
     if package_name == "com.luna.music" {
         glyph_core::updater::set_android_apk_variant("hyperos");
+    } else if package_name == "com.apple.android.music" {
+        glyph_core::updater::set_android_apk_variant("originos");
     }
 }
 
-fn configure_suggested_variant(package_name: &str, has_hyperos_rear: bool) {
+fn configure_suggested_variant(package_name: &str, has_hyperos_rear: bool, has_originos: bool) {
     if package_name == "app.glyph" && has_hyperos_rear {
         glyph_core::updater::set_suggested_android_variant("hyperos");
+    } else if package_name == "app.glyph" && has_originos {
+        glyph_core::updater::set_suggested_android_variant("originos");
     } else if package_name == "com.luna.music" && !has_hyperos_rear {
+        glyph_core::updater::set_suggested_android_variant("standard");
+    } else if package_name == "com.apple.android.music" && !has_originos {
         glyph_core::updater::set_suggested_android_variant("standard");
     }
 }
@@ -709,7 +715,7 @@ pub extern "system" fn Java_app_glyph_MainActivity_nativeInit<'local>(
     );
 
     let init_info = env
-        .with_env(|env| -> jni::errors::Result<Option<(JavaVM, Global<JObject<'static>>, Global<JObject<'static>>, String, String, bool)>> {
+        .with_env(|env| -> jni::errors::Result<Option<(JavaVM, Global<JObject<'static>>, Global<JObject<'static>>, String, String, bool, bool)>> {
             let vm = env.get_java_vm()?;
             let global = env.new_global_ref(&activity)?;
             let app_ctx = env
@@ -727,21 +733,25 @@ pub extern "system" fn Java_app_glyph_MainActivity_nativeInit<'local>(
                 .call_method(&activity, jni_str!("gpuiHasHyperosRearScreen"), jni_sig!("()Z"), &[])
                 .and_then(|v| v.z())
                 .unwrap_or(false);
+            let has_originos = env
+                .call_method(&activity, jni_str!("gpuiHasOriginOs"), jni_sig!("()Z"), &[])
+                .and_then(|v| v.z())
+                .unwrap_or(false);
             let global_app = env.new_global_ref(&app_ctx)?;
             if NOTIFY_WITHOUT_PAGE.get().is_none() {
                 let class = env.find_class(jni_str!("app/glyph/Notifications"))?;
                 let _ = NOTIFY_WITHOUT_PAGE.set((env.new_global_ref(&class)?, env.new_global_ref(&app_ctx)?));
             }
             let dir = files_dir.try_to_string(env)?;
-            Ok(Some((vm, global, global_app, dir, pkg, has_hyperos_rear)))
+            Ok(Some((vm, global, global_app, dir, pkg, has_hyperos_rear, has_originos)))
         })
         .resolve::<LogErrorAndDefault>();
 
-    let Some((vm, global_act, global_app, files_dir, package_name, has_hyperos_rear)) = init_info else {
+    let Some((vm, global_act, global_app, files_dir, package_name, has_hyperos_rear, has_originos)) = init_info else {
         return;
     };
     configure_android_variant(&package_name);
-    configure_suggested_variant(&package_name, has_hyperos_rear);
+    configure_suggested_variant(&package_name, has_hyperos_rear, has_originos);
     let _ = JVM.set(vm.clone());
     if sheet {
         SHEETS.lock().unwrap_or_else(|e| e.into_inner()).push(global_act);

@@ -1153,39 +1153,58 @@ export function buildLocalThemeMix(
 
   const wantGenres = new Set(theme.genres.map((g) => g.toLowerCase()));
   const wantMoods = new Set(theme.moods.map((m) => m.toLowerCase()));
+  const lowEnergyMoods = new Set(["chill", "focus", "dreamy", "atmospheric", "melancholic"]);
+  const wantLowEnergy = theme.moods.some((m) => lowEnergyMoods.has(m.toLowerCase()));
 
   const artistFitsTheme = (artist: string): number => {
     const ak = primaryArtist(artist).toLowerCase();
     const tagged = store.artist_tags[ak];
     const gs = tagged?.genres?.length ? tagged.genres : lookupBuiltinGenres(ak);
-    const ms = tagged?.moods?.length ? tagged.moods : gs.flatMap((g) => GENRE_MOODS[g] ?? []);
+    const ms = new Set<string>(tagged?.moods ?? []);
+    for (const g of gs) for (const m of GENRE_MOODS[g] ?? []) ms.add(m);
+    const moodList = [...ms];
+    if (wantLowEnergy && moodList.length > 0) {
+      const hasIntense = moodList.some((m) => m.toLowerCase() === "intense");
+      const hasEnergetic = moodList.some((m) => m.toLowerCase() === "energetic" || m.toLowerCase() === "upbeat");
+      const exactMood = moodList.some((m) => wantMoods.has(m.toLowerCase()));
+      if (hasIntense || (hasEnergetic && !exactMood)) return -1;
+    }
     let score = 0;
     for (const g of gs) if (wantGenres.has(g.toLowerCase())) score += 1.0;
-    for (const m of ms) if (wantMoods.has(m.toLowerCase())) score += 0.7;
+    for (const m of moodList) if (wantMoods.has(m.toLowerCase())) score += 0.7;
     return score;
   };
 
-  const scored: { track: Track; score: number }[] = [];
+  const famScored: { track: Track; score: number }[] = [];
+  const freshScored: { track: Track; score: number }[] = [];
   const seen = new Set<string>();
-  const add = (t: Track, baseScore: number, requireFit: boolean) => {
+  const add = (t: Track, baseScore: number, requireFit: boolean, isFam: boolean) => {
     if (!ok(t)) return;
     const k = trackKey(t);
     if (seen.has(k)) return;
     const fit = artistFitsTheme(t.artist);
-    if (requireFit && fit <= 0) return;
+    if (fit < 0 || (requireFit && fit <= 0)) return;
     seen.add(k);
     const aff = artistAffinity.get(primaryArtist(t.artist).toLowerCase()) ?? 0;
-    scored.push({ track: t, score: baseScore + fit + aff * 1.4 });
+    (isFam ? famScored : freshScored).push({ track: t, score: baseScore + fit + aff * 1.1 });
   };
 
-  for (const t of [...lib.liked, ...store.onboarding_tracks, ...lib.playlists.flatMap((p) => p.tracks)]) add(t, 1.2, true);
-  for (const t of pool) add(t, 0.8, true);
-  for (const t of trusted) add(t, 0.9, false);
-  for (const t of hits.slice(0, 30)) add(t, 0.4, false);
+  for (const t of [...lib.liked, ...store.onboarding_tracks, ...lib.playlists.flatMap((p) => p.tracks)]) add(t, 0.9, true, true);
+  for (const t of trusted) add(t, 1.0, false, false);
+  for (const t of pool) add(t, 0.85, true, false);
+  for (const t of hits.slice(0, 30)) add(t, 0.4, false, false);
 
-  scored.sort((a, b) => b.score - a.score);
+  famScored.sort((a, b) => b.score - a.score);
+  freshScored.sort((a, b) => b.score - a.score);
+  const famCap = freshScored.length >= 5 ? 7 : 18;
+  const rest: Track[] = [];
+  let fi = 0;
+  let ni = 0;
+  while ((ni < freshScored.length || fi < Math.min(famScored.length, famCap)) && rest.length < 36) {
+    if (ni < freshScored.length) rest.push(freshScored[ni++].track);
+    if (fi < Math.min(famScored.length, famCap)) rest.push(famScored[fi++].track);
+  }
   const picked: Track[] = [];
-  const rest = scored.map((s) => s.track);
   while (rest.length && picked.length < 18) {
     const last = picked.length ? primaryArtist(picked[picked.length - 1].artist).toLowerCase() : "";
     const idx = rest.findIndex((t) => primaryArtist(t.artist).toLowerCase() !== last);

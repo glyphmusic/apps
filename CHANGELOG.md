@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.17.7 - 2026-12-10
+
+### Added
+
+- Supporter rewards: redeem a one-time donation code in Settings > Account to unlock a tiered tilted crown on your avatar (Bronze, Silver, Gold, Glyph) and a matching supporter badge on your profile.
+- Android (OriginOS): added the OriginOS APK variant and prompt alongside HyperOS for phones with a rear screen.
+
+### Changed
+
+- Recommendations: improved taste signal merging and Deezer discovery matching.
+
+### Fixed
+
+- Now Playing and mobile hero: smoother cover backdrop transitions and playback sheet layout fixes.
+- Android playback: improved MediaSession and rear-screen playback service reliability.
+- Audio engine: stability and hosted media-key fixes.
+
 ## 0.17.6 - 2026-12-10
 
 ### Added

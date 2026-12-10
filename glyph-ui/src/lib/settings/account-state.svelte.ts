@@ -192,6 +192,16 @@ export function approve(code: string, done: () => void) {
   });
 }
 
+export function redeemSupporter(code: string, done: () => void) {
+  const c = code.trim();
+  if (!c) return;
+  call<{ tier: number; total_cents: number; badges: string[] }>("account_redeem", { code: c }, (r) => {
+    if (app.account) app.account = { ...app.account, supporter_tier: r.tier };
+    app.toast(tf("account.supporter.ok", { tier: t(`profile.supporter.tier.${r.tier}`) }));
+    done();
+  });
+}
+
 export function newRecoveryCode() {
   call<string>("account_recovery", {}, (code) => { ac.recovery = code; ac.recoveryVisible = false; });
 }

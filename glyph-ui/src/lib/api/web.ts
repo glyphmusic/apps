@@ -1583,6 +1583,7 @@ export class WebBackend implements Backend {
         const srvMix = serverResp?.mix ? filterMixTracks(serverResp.mix, this.library, this.tasteStore, hide) : null;
         if (srvMix && srvMix.tracks.length >= 5) {
           mix = srvMix;
+          keep = true;
         } else {
           const pool = [
             ...(this.home?.feeds.recs ?? []),
@@ -1599,8 +1600,8 @@ export class WebBackend implements Backend {
             cfg,
             hide,
           );
-          // Enough songs here already: this mix stays (no wait for the server).
-          if (mix && mix.tracks.length >= THEME_MIX_ENOUGH) keep = true;
+          // Only finalize locally without waiting when Server Taste is off.
+          if (!cfg.server_collab && mix && mix.tracks.length >= THEME_MIX_ENOUGH) keep = true;
         }
         if (keep) {
           storeThemeMix(this.tasteStore, theme.key, mix, today, nowS);

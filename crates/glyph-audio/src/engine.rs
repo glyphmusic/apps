@@ -287,7 +287,11 @@ impl Engine {
             device_checked: Instant::now(),
             bt_seen: None,
             embed_output: None,
-            use_default_buffer: false,
+            // Android AAudio works best with BufferSize::Default: cpal enables
+            // dynamic xrun buffer tuning and lets AAudio use its full capacity
+            // and native burst size, whereas Fixed(2048) caps capacity at 4096
+            // frames and disables dynamic tuning.
+            use_default_buffer: cfg!(target_os = "android"),
             device_lost: Arc::new(AtomicBool::new(false)),
             player: None,
             cur: None,
@@ -447,7 +451,7 @@ impl Engine {
             Cmd::OutputDevice(name) => {
                 if self.out_device != name {
                     self.out_device = name;
-                    self.use_default_buffer = false;
+                    self.use_default_buffer = cfg!(target_os = "android");
                     self.reopen_device();
                 }
             }
@@ -710,9 +714,10 @@ impl Engine {
                 tracing::debug!("audio output: {e}");
             }
         };
-        // A fixed ~45 ms output buffer first: the OS default (about 10 ms on
-        // Windows) runs dry, and crackles, whenever the machine is busy for a
-        // moment. Falls back to the device defaults if it is refused.
+        // Desktop: a fixed ~45 ms output buffer first (the OS default, about
+        // 10 ms on Windows, runs dry and crackles under load). Android: use
+        // AAudio's default buffer so cpal's dynamic underrun tuning stays on
+        // and the full hardware buffer capacity is available.
         let builder = || match self.out_device.as_deref().and_then(Self::find_device) {
             Some(dev) => rodio::DeviceSinkBuilder::from_device(dev),
             None => rodio::DeviceSinkBuilder::from_default_device(),

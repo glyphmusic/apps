@@ -1,8 +1,7 @@
-# Glyph 0.17.6 - 2026-12-10
+# Glyph 0.17.7 - 2026-12-10
 
-- **Now Playing background**: pick moving cover colors, the artist image, or off.
-- **Live everywhere**: Jam updates and web remote controls arrive instantly, and 5.1 badges show up sooner.
-- **Xiaomi rear screen**: phones with one get a prompt for the HyperOS build, the others stay on the standard APK.
-- **Fixes**: update downloads no longer stop on slow connections, and the select-songs buttons stay on one line.
+- **Supporter rewards**: redeem a one-time donation code in Settings > Account to unlock a tiered avatar crown (Bronze, Silver, Gold, Glyph) and a supporter profile badge.
+- **Android OriginOS**: added the OriginOS rear-screen build variant and prompt alongside HyperOS.
+- **Recommendations & playback fixes**: improved Deezer/taste discovery, smoother Now Playing backdrops, and Android playback service fixes.
 
 See CHANGELOG.md for the complete changes.

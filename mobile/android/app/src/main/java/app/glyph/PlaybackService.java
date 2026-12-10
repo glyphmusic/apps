@@ -620,6 +620,7 @@ public class PlaybackService extends MediaBrowserServiceCompat {
             if (cover != null) {
                 m.putBitmap(MediaMetadataCompat.METADATA_KEY_ALBUM_ART, cover);
                 m.putBitmap(MediaMetadataCompat.METADATA_KEY_ART, cover);
+                m.putBitmap(MediaMetadataCompat.METADATA_KEY_DISPLAY_ICON, cover);
             }
             session.setMetadata(m.build());
         }
@@ -652,16 +653,20 @@ public class PlaybackService extends MediaBrowserServiceCompat {
         Notification n = buildNotification(extras);
         if (active || mustStartForeground) {
             handler.removeCallbacks(leaveForeground);
-            try {
-                if (Build.VERSION.SDK_INT >= 29) {
-                    startForeground(NOTIFICATION_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK);
-                } else {
-                    startForeground(NOTIFICATION_ID, n);
+            if (!foreground || mustStartForeground) {
+                try {
+                    if (Build.VERSION.SDK_INT >= 29) {
+                        startForeground(NOTIFICATION_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK);
+                    } else {
+                        startForeground(NOTIFICATION_ID, n);
+                    }
+                    foreground = true;
+                } catch (Exception e) {
+                    // Not allowed from the background on newer Android: at least
+                    // keep the notification current.
+                    getSystemService(NotificationManager.class).notify(NOTIFICATION_ID, n);
                 }
-                foreground = true;
-            } catch (Exception e) {
-                // Not allowed from the background on newer Android: at least
-                // keep the notification current.
+            } else {
                 getSystemService(NotificationManager.class).notify(NOTIFICATION_ID, n);
             }
             holdLocks(true);

@@ -1181,6 +1181,26 @@ impl Backend {
             .await?
     }
 
+    /// Fetches fresh theme songs directly from Deezer (editorial playlists,
+    /// mood radio, and top tracks of `taste_artists`) without the Glyph server.
+    pub async fn local_theme_tracks(
+        &self,
+        theme: glyph_protocol::MixTheme,
+        taste_artists: Vec<String>,
+    ) -> Vec<Track> {
+        let inner = self.cur();
+        self.spawn(async move {
+            let dz = inner
+                .providers
+                .deezer
+                .clone()
+                .unwrap_or_else(|| Arc::new(providers::deezer::Deezer::new(inner.http.clone())));
+            dz.theme_tracks(&theme, &taste_artists).await
+        })
+        .await
+        .unwrap_or_default()
+    }
+
     /// Fetches canonical genres, moods, tags and similar artists for `artists`.
     pub async fn taste_tags(
         &self,

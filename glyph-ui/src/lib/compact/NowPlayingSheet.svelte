@@ -8,7 +8,7 @@
   // song info card.
   import { onDestroy, untrack } from "svelte";
   import { fade } from "svelte/transition";
-  import Cover from "../components/Cover.svelte";
+  import Cover, { cachedCover } from "../components/Cover.svelte";
   import HeroSlide from "./HeroSlide.svelte";
   import Decode from "../components/Decode.svelte";
   import { cornerPx } from "../corners";
@@ -45,8 +45,8 @@
   type CarFrozen = CarSlides & { fromKey: string; fromIdx: number | null; doneAt: number; auto?: boolean; arrived?: boolean };
   const CAR_ANIM_MS = 280;
 
-  let vw = $state(390);
-  let bodyH = $state(700);
+  let vw = $state(typeof window !== "undefined" ? innerWidth : 390);
+  let bodyH = $state(typeof window !== "undefined" ? Math.max(300, innerHeight - (app.npBgMode === "artist" ? 0 : 52)) : 700);
   let safeBottom = $state(0);
   let scroller: HTMLDivElement | undefined = $state();
   let contentEl: HTMLDivElement | undefined = $state();
@@ -103,29 +103,58 @@
   const lerp = (a: number, b: number, k: number) => a + (b - a) * k;
   const availH = $derived(Math.max(240, bodyH - safeBottom));
   const c = $derived(Math.min(1, Math.max(0, (660 - availH) / 220)));
-  const padTop = $derived(Math.round(lerp(12, 6, c)));
-  const lineMt = $derived(Math.round(lerp(18, 8, c)));
-  const titleGapNoLine = $derived(Math.round(lerp(24, 12, c)));
-  const titleGapWithLine = $derived(Math.round(lerp(10, 6, c)));
-  const titleMt = $derived(showLyricLine && active >= 0 ? titleGapWithLine : titleGapNoLine);
-  const seekMt = $derived(Math.round(lerp(16, 8, c)));
-  const trMt = $derived(Math.round(lerp(10, 4, c)));
-  const playBtn = $derived(Math.round(lerp(56, 46, c)));
-  const toolsMt = $derived(Math.round(lerp(6, 2, c)));
-  const hasLyrics = $derived(app.lyrics.loading || lines.length > 0 || (app.lyrics.lyrics?.lines.length ?? 0) > 0);
-  const hasNextCard = $derived(!app.videoMode || app.upNext.length > 0);
-  const cardMt = $derived(Math.round(hasLyrics ? lerp(22, 10, c) : lerp(12, 8, c)));
-  const peek = $derived(Math.round(hasNextCard ? lerp(56, 40, c) : lerp(16, 8, c)));
-  const lineReserve = $derived(showLyricLine && lines.length > 0 ? lineMt + 22 + titleGapWithLine - titleGapNoLine : 0);
-  const overhead = $derived(
-    padTop + titleGapNoLine + 52 + lineReserve + seekMt + 34 + trMt + playBtn + toolsMt + 40 + (hasNextCard ? cardMt : 0) + peek
-  );
   // Low screens (phone turned sideways): the cover moves to the left and the
   // song, seek bar and buttons sit next to it instead of below.
   const low = $derived(bodyH < 470 && vw > bodyH * 1.2);
+  const bgMode = $derived(app.npBgMode);
+  const fullBleed = $derived(bgMode === "artist" && !app.videoMode && !low);
+  const basePadTop = $derived(Math.round(lerp(12, 6, c)));
+  const baseLineMt = $derived(Math.round(lerp(18, 8, c)));
+  const baseTitleGapNoLine = $derived(Math.round(lerp(24, 12, c)));
+  const titleGapWithLine = $derived(Math.round(lerp(10, 6, c)));
+  const baseSeekMt = $derived(Math.round(fullBleed ? lerp(20, 10, c) : lerp(16, 8, c)));
+  const baseTrMt = $derived(Math.round(fullBleed ? lerp(14, 6, c) : lerp(10, 4, c)));
+  const playBtn = $derived(Math.round(lerp(56, 46, c)));
+  const baseToolsMt = $derived(Math.round(fullBleed ? lerp(10, 4, c) : lerp(6, 2, c)));
+  const hasLyrics = $derived(app.lyrics.loading || lines.length > 0 || (app.lyrics.lyrics?.lines.length ?? 0) > 0);
+  const hasNextCard = $derived(!app.videoMode || app.upNext.length > 0);
+  const baseCardMt = $derived(Math.round(fullBleed ? (hasLyrics ? lerp(24, 12, c) : lerp(16, 10, c)) : (hasLyrics ? lerp(22, 10, c) : lerp(12, 8, c))));
+  const peek = $derived(Math.round(hasNextCard ? lerp(56, 42, c) : lerp(16, 8, c)));
+  const lineShown = $derived(!app.videoMode && showLyricLine && !!lyCur);
+  const lineReserve = $derived(showLyricLine && lines.length > 0 ? baseLineMt + 22 + titleGapWithLine - baseTitleGapNoLine : 0);
+  const baseOverhead = $derived(
+    (fullBleed ? 0 : basePadTop) + baseTitleGapNoLine + 52 + lineReserve + baseSeekMt + 34 + baseTrMt + playBtn + baseToolsMt + 40 + (hasNextCard ? baseCardMt : 0) + peek
+  );
   const art = $derived(low
-    ? Math.max(120, Math.min(Math.round(vw * 0.42), availH - padTop - 28))
-    : Math.max(96, Math.min(vw - SIDE * 2, availH - overhead)));
+    ? Math.max(120, Math.min(Math.round(vw * 0.42), availH - basePadTop - 28))
+    : Math.max(96, Math.min(vw - SIDE * 2, availH - baseOverhead)));
+  const bleedHeroH = $derived(Math.max(260, Math.min(Math.round(availH * 0.56), Math.round(vw * 1.35), availH - baseOverhead + 38)));
+  // Distribute leftover vertical space on tall phones across the gaps so the
+  // controls breathe and only the header strip of the Lyrics card peeks in,
+  // capped so ultra-tall viewports never pull controls too far apart.
+  const actualLineDelta = $derived(lineShown ? 0 : lineReserve);
+  const extraH = $derived(
+    low || app.videoMode
+      ? 0
+      : fullBleed
+        ? Math.max(0, availH - baseOverhead - (bleedHeroH - 38) + actualLineDelta)
+        : Math.max(0, availH - baseOverhead - art + actualLineDelta)
+  );
+  const breatheH = $derived(Math.min(extraH, 96));
+  const extraPadTop = $derived(fullBleed ? 0 : Math.round(breatheH * 0.22));
+  const extraCoverGap = $derived(Math.round(breatheH * (fullBleed ? 0.22 : 0.20)));
+  const extraSeek = $derived(Math.round(breatheH * 0.18));
+  const extraTr = $derived(Math.round(breatheH * 0.16));
+  const extraTools = $derived(Math.round(breatheH * 0.10));
+  const extraCard = $derived(Math.max(0, breatheH - extraPadTop - extraCoverGap - extraSeek - extraTr - extraTools));
+
+  const padTop = $derived(basePadTop + extraPadTop);
+  const lineMt = $derived(baseLineMt + extraCoverGap);
+  const titleMt = $derived(lineShown ? titleGapWithLine : baseTitleGapNoLine + extraCoverGap);
+  const seekMt = $derived(baseSeekMt + extraSeek);
+  const trMt = $derived(baseTrMt + extraTr);
+  const toolsMt = $derived(baseToolsMt + extraTools);
+  const cardMt = $derived(baseCardMt + extraCard);
   const sk = $derived(Math.min(1, Math.max(0, (scrolled - art - (180 - Math.round(c * 24))) / 40)));
   const dur = $derived(app.duration ?? 0);
   const frac = $derived(dur ? Math.min(1, app.position / dur) : 0);
@@ -172,20 +201,21 @@
     return o && (o.kind !== "speaker" || app.config.audio.output_device) ? o : null;
   });
   const tile = $derived(accentTile(0.24, 0.5, themeColors(app.config.visuals.theme).accent));
-  const bgMode = $derived(app.npBgMode);
-  const fullBleed = $derived(bgMode === "artist" && !app.videoMode && !low);
   // Side covers start fully off screen (a safe gap so no edge peeks in).
   const slideStep = $derived(fullBleed ? vw : Math.max(art + SIDE, Math.ceil((vw + art) / 2)) + 16);
 
-  // Full-bleed background on mobile: the song cover fills the top (no artist photo).
-  let heroCoverUrl = $state<string | null>(null);
+  // Full-bleed background on mobile: reuse the already-cached cover on frame 0
+  // so opening the sheet never mounts a heavy blur layer mid-slide.
+  let heroCoverUrl = $state<string | null>(untrack(() => (fullBleed ? cachedCover(viewCur) : null)));
   $effect(() => {
     const tr = viewCur;
     if (!fullBleed) { heroCoverUrl = null; return; }
+    const cached = cachedCover(tr);
+    if (cached) { heroCoverUrl = cached; return; }
     const b = backend();
     let alive = true;
-    void (b.coverHigh ? b.coverHigh(tr).catch(() => null) : Promise.resolve(null))
-      .then((hi) => hi ?? b.cover(tr).catch(() => null))
+    void b.cover(tr)
+      .catch(() => null)
       .then((u) => { if (alive) heroCoverUrl = u ?? null; })
       .catch(() => {});
     return () => { alive = false; };
@@ -465,7 +495,7 @@
   {#if fullBleed && heroImg}
     {#key heroImg}
       <div class="bleed-bg" transition:fade={{ duration: 480 }} aria-hidden="true">
-        <img class="bleed-blur" src={heroImg} alt="" decoding="async" onerror={() => (heroCoverUrl = null)} />
+        <img class="bleed-blur no-fade" src={heroImg} alt="" decoding="async" onerror={() => (heroCoverUrl = null)} />
         <div class="bleed-wash"></div>
       </div>
     {/key}
@@ -485,7 +515,17 @@
           <button type="button" class="bleed-btn" aria-label={t("nav.back")} onclick={close}>
             <Icon name="chevron-down" size={20} color="#fff" />
           </button>
-          <span class="bleed-sp"></span>
+          {#if app.queue.context && fromTarget}
+            <button class="from link bleed-from" onclick={() => { if (app.openPlayingFrom()) close(); }}>
+              <span class="pf">{t("np.playing_from")}</span>
+              <span class="pn-row"><span class="pn trunc">{app.queue.context}</span><Icon name="chevron-right" size={13} color="rgba(255,255,255,.78)" /></span>
+            </button>
+          {:else}
+            <div class="from bleed-from">
+              {#if app.queue.context}<span class="pf">{t("np.playing_from")}</span><span class="pn trunc">{app.queue.context}</span>
+              {:else}<span class="pn">{t("nav.now_playing")}</span>{/if}
+            </div>
+          {/if}
           <button type="button" class="bleed-btn" aria-label={t("tip.ellipsis-vertical")} onclick={(e) => app.openCtx({ x: e.clientX, y: e.clientY, track: cur, nowPlaying: true })}>
             <Icon name="ellipsis-vertical" size={18} color="#fff" />
           </button>
@@ -528,7 +568,7 @@
           <VideoPlayer compact={true} onOpenPicker={() => (phone.videoPickerOpen = true)} />
         </div>
       {:else if fullBleed}
-        <div class="bleed-hero" use:drag={{ axis: "x", move: carouselMove, end: carouselEnd }}>
+        <div class="bleed-hero" style:height="{bleedHeroH}px" use:drag={{ axis: "x", move: carouselMove, end: carouselEnd }}>
           <div class="hz" style:transform="scale({1 + Math.min(1, Math.max(0, scrolled / 320)) * 0.28})">
             <div class="strip" bind:this={carStrip} class:settle={carSettling} style:transform="translateX({ax}px)">
               {#each carouselSlides(viewPrev, viewCur, viewNext, ax) as s (s.id)}
@@ -671,8 +711,21 @@
 <style>
   .sheet { position: fixed; inset: 0; z-index: 40; display: flex; flex-direction: column; overflow: hidden; background: #080808; }
   .sheet.bleed .hdr.bleed-hdr { position: absolute; left: 0; right: 0; top: 0; z-index: 5; }
-  .bleed-bg { position: absolute; inset: 0; z-index: 0; pointer-events: none; overflow: hidden; }
-  .bleed-blur { width: 100%; height: 100%; object-fit: cover; object-position: center; transform: scale(1.22); filter: blur(48px) saturate(1.28) brightness(.44); display: block; }
+  .bleed-bg { position: absolute; inset: 0; z-index: 0; pointer-events: none; overflow: hidden; contain: strict; }
+  /* Half-size layer scaled up 2.44x keeps the same ~48px blur look at a fraction of the mobile GPU cost. */
+  .bleed-blur {
+    position: absolute;
+    top: 25%;
+    left: 25%;
+    width: 50%;
+    height: 50%;
+    object-fit: cover;
+    object-position: center;
+    transform: scale(2.44) translateZ(0);
+    filter: blur(20px) saturate(1.28) brightness(.44);
+    display: block;
+    will-change: transform;
+  }
   .bleed-wash { position: absolute; inset: 0; background: linear-gradient(180deg, rgba(8, 8, 10, .18) 0%, rgba(8, 8, 10, .42) 52%, rgba(8, 8, 10, .78) 100%); }
   .bleed-btn {
     width: 38px;
@@ -687,11 +740,19 @@
     transition: transform .16s var(--ease), background-color .14s ease-out;
   }
   .bleed-btn:active { transform: scale(.92); background: rgba(24, 24, 28, .66); }
-  .bleed-sp { flex: 1; }
+  .bleed-from { text-shadow: 0 1px 8px rgba(0, 0, 0, .72); }
+  .bleed-from .pf { color: rgba(255, 255, 255, .78); }
+  .bleed-from .pn { color: #fff; }
+  .sheet.bleed .hdr.bleed-hdr::before {
+    content: "";
+    position: absolute;
+    inset: 0 0 -18px;
+    background: linear-gradient(180deg, rgba(8, 8, 10, .54) 0%, rgba(8, 8, 10, .2) 62%, transparent 100%);
+    pointer-events: none;
+  }
   .bleed-hero {
     position: relative;
     margin: 0 -24px -38px;
-    height: clamp(320px, 55vh, 520px);
     overflow: hidden;
     touch-action: pan-y;
     user-select: none;

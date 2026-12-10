@@ -19,6 +19,22 @@
     if (map.size > 1500) map.delete(map.keys().next().value!);
   }
   const sigOf = (t: Track) => `${trackKey(t)}|${t.source}|${t.id}|${t.cover_url ?? ""}`;
+  /** Cached cover URL for `t` (highest tier already known), or null. */
+  export function cachedCover(t: Track | null | undefined): string | null {
+    if (!t) return null;
+    const sig = sigOf(t);
+    return knownHigh.get(sig) ?? knownMed.get(sig) ?? knownLow.get(sig) ?? null;
+  }
+  /** Cached high-resolution cover URL for `t`, or null. */
+  export function cachedHighCover(t: Track | null | undefined): string | null {
+    if (!t) return null;
+    return knownHigh.get(sigOf(t)) ?? null;
+  }
+  /** Stores a decoded high-resolution cover URL so sheets reuse it immediately. */
+  export function rememberHighCover(t: Track, url: string) {
+    rememberIn(knownHigh, sigOf(t), url);
+    markPainted(url);
+  }
   const warming = new Set<string>();
   /** Cover URLs whose picture really loaded once (a URL alone is not enough:
    *  a cover shown "ready" before its picture loaded popped in without a fade). */

@@ -37,7 +37,7 @@
   const st = $derived(ac.st);
   const touch = $derived(app.compact || app.platform === "android" || app.platform === "ios");
   let user = $state(""), pw = $state(""), pw2 = $state("");
-  let newHandle = $state(""), code = $state(""), unlock = $state("");
+  let newHandle = $state(""), code = $state(""), unlock = $state(""), supporterCode = $state("");
 
   const status = $derived.by(() => {
     if (!st) return "";
@@ -241,7 +241,7 @@
             use:tip={t(app.ownAvatarUrl ? "profile.image.change" : "profile.image.pick")}
             aria-label={t(app.ownAvatarUrl ? "profile.image.change" : "profile.image.pick")}
           >
-            <Avatar src={app.ownAvatarUrl} size={40} flat />
+            <Avatar src={app.ownAvatarUrl} size={40} flat crown={app.account?.supporter_tier} />
             <span class="pfp-ov" class:busy={ac.avatarBusy}><Icon name="pencil" size={14} color="#fff" /></span>
           </button>
         {/snippet}
@@ -259,6 +259,14 @@
       <Row label={t("account.handle")} info={t("account.handle.desc")}>
         <Field bind:value={newHandle} width={200} placeholder={t("account.handle.placeholder")} onenter={() => A.rename(newHandle, () => (newHandle = ""))} />
         <Button onclick={() => A.rename(newHandle, () => (newHandle = ""))}>{t("account.handle.save")}</Button>
+      </Row>
+      <Row
+        label={t("account.supporter")}
+        info={t("account.supporter.desc")}
+        status={app.account?.supporter_tier ? tf("account.supporter.active", { tier: t(`profile.supporter.tier.${app.account.supporter_tier}`) }) : null}
+      >
+        <Field bind:value={supporterCode} width={200} placeholder="GLYPH-XXXX-XXXX" onenter={() => A.redeemSupporter(supporterCode, () => (supporterCode = ""))} />
+        <Button onclick={() => A.redeemSupporter(supporterCode, () => (supporterCode = ""))}>{t("account.supporter.redeem")}</Button>
       </Row>
       <!-- Library: end-to-end encrypted with a key only the account's devices have, or why not (yet). -->
       {#if st.crypto === "encrypted"}

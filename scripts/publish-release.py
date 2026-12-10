@@ -45,7 +45,11 @@ def expected_assets(kind, version, app_targets=None):
         names.update(f'glyph-{version}-linux-{arch}.{ext}'
                      for arch in ['x64', 'arm64'] for ext in ['deb', 'rpm', 'AppImage'])
     if 'android' in selected:
-        names.update({f'glyph-{version}-android.apk', f'glyph-{version}-android-hyperos.apk'})
+        names.update({
+            f'glyph-{version}-android.apk',
+            f'glyph-{version}-android-hyperos.apk',
+            f'glyph-{version}-android-originos.apk',
+        })
     if 'wearos' in selected:
         names.add(f'glyph-{version}-wearos.apk')
     if 'android' in selected or 'wearos' in selected:

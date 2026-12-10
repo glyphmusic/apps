@@ -1583,6 +1583,84 @@ impl MixTheme {
     pub fn tags(&self) -> Vec<String> {
         self.genres.iter().chain(self.moods.iter()).chain(self.eras.iter()).take(3).cloned().collect()
     }
+
+    /// How well a track/artist with `(genres, moods, eras)` fits this theme in `0.0..=1.0`.
+    /// Returns `None` when it contradicts the theme, or `Some(None)` when not enough tags
+    /// are known to judge.
+    pub fn fit_tags(&self, genres: &[String], moods: &[String], eras: &[String]) -> Option<Option<f32>> {
+        if genres.is_empty() && moods.is_empty() {
+            return Some(None);
+        }
+        let mut parts: Vec<f32> = Vec::new();
+        if !self.genres.is_empty() {
+            if genres.is_empty() {
+                return Some(None);
+            }
+            let g = self
+                .genres
+                .iter()
+                .flat_map(|q| genres.iter().map(move |g| genre_similarity(q, g)))
+                .fold(0.0f32, f32::max);
+            if g < 0.65 {
+                return None;
+            }
+            parts.push(g);
+        }
+        if !self.moods.is_empty() {
+            let mut all_moods: Vec<&str> = moods.iter().map(String::as_str).collect();
+            for g in genres {
+                for &gm in genre_default_moods(g) {
+                    if !all_moods.iter().any(|x| x.eq_ignore_ascii_case(gm)) {
+                        all_moods.push(gm);
+                    }
+                }
+            }
+            if all_moods.is_empty() {
+                if self.genres.is_empty() {
+                    return Some(None);
+                }
+            } else {
+                let m = self
+                    .moods
+                    .iter()
+                    .flat_map(|q| all_moods.iter().map(move |md| mood_similarity(q, md)))
+                    .fold(0.0f32, f32::max);
+                let target_e = self.moods.iter().map(|q| mood_energy_valence(q).0).sum::<f32>()
+                    / self.moods.len() as f32;
+                let avg_e = all_moods.iter().map(|md| mood_energy_valence(md).0).sum::<f32>()
+                    / all_moods.len() as f32;
+                let has_intense = all_moods.iter().any(|md| mood_energy_valence(md).0 >= 0.90);
+                let has_energetic = all_moods.iter().any(|md| mood_energy_valence(md).0 >= 0.75);
+                if target_e <= 0.35 {
+                    // Low-energy moods (Chill, Focus, Dreamy, Atmospheric, Melancholic):
+                    // reject intense/high-energy tracks even if one secondary tag overlaps.
+                    if has_intense || (has_energetic && m < 0.99) || avg_e > target_e + 0.30 {
+                        return None;
+                    }
+                } else if target_e >= 0.75 && avg_e < target_e - 0.32 {
+                    return None;
+                }
+                if self.genres.is_empty() && m < 0.78 {
+                    return None;
+                }
+                parts.push(m);
+            }
+        }
+        if !self.eras.is_empty() {
+            let e = if eras.iter().any(|e| self.eras.iter().any(|q| q.eq_ignore_ascii_case(e))) {
+                1.0
+            } else if eras.is_empty() {
+                0.4
+            } else {
+                0.0
+            };
+            if self.genres.is_empty() && self.moods.is_empty() && e == 0.0 {
+                return None;
+            }
+            parts.push(e);
+        }
+        Some(Some(parts.iter().sum::<f32>() / parts.len().max(1) as f32))
+    }
 }
 
 /// A natural-language search like `"Let It Happen von Tame Impala"`,

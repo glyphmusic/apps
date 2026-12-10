@@ -458,14 +458,14 @@
     addEventListener("pointerup", end);
     addEventListener("pointercancel", end);
   }
-  let variantHint = $state<"hyperos" | "standard" | null>(null);
+  let variantHint = $state<"hyperos" | "originos" | "standard" | null>(null);
   let variantChecked = false;
   $effect(() => {
     if (variantChecked || share || mini || app.platform !== "android" || !app.ready) return;
     variantChecked = true;
-    void backend().call<{ suggested_variant?: "hyperos" | "standard" | null }>("update_state").then((st) => {
+    void backend().call<{ suggested_variant?: "hyperos" | "originos" | "standard" | null }>("update_state").then((st) => {
       const v = st?.suggested_variant;
-      if (v !== "hyperos" && v !== "standard") return;
+      if (v !== "hyperos" && v !== "originos" && v !== "standard") return;
       try {
         if (localStorage.getItem("glyph.variant_hint_dismissed") === v) return;
       } catch {}

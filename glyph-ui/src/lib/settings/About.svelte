@@ -42,7 +42,7 @@
     void loadAboutLinks();
   });
 
-  let u = $state({ checking: false, installing: null as [number, number] | null, installed: false, error: null as string | null, status: { kind: "none" } as UpdateState, suggested_variant: null as "hyperos" | "standard" | null });
+  let u = $state({ checking: false, installing: null as [number, number] | null, installed: false, error: null as string | null, status: { kind: "none" } as UpdateState, suggested_variant: null as "hyperos" | "originos" | "standard" | null });
   const android = $derived(app.platform === "android");
   /** The web player is always the newest version: no updates to check. */
   const web = onWeb();
@@ -156,8 +156,8 @@
         {:else}
         {#if u.suggested_variant}
         <Row
-          label={t(u.suggested_variant === "hyperos" ? "variant_prompt.hyperos_title" : "variant_prompt.standard_title")}
-          info={t(u.suggested_variant === "hyperos" ? "variant_prompt.hyperos_body" : "variant_prompt.standard_body")}
+          label={t(`variant_prompt.${u.suggested_variant}_title`)}
+          info={t(`variant_prompt.${u.suggested_variant}_body`)}
         >
           <Button kind="primary" icon="download" onclick={() => backend().call("open_url", { url: "https://github.com/glyphmusic/apps/releases" })}>{t("variant_prompt.download")}</Button>
         </Row>

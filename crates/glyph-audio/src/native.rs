@@ -685,6 +685,14 @@ impl TrackSource {
     /// Decodes, filters and renders one frame at the song's rate into `out`.
     /// `false` at the end of the song.
     fn render_frame(&mut self, out: &mut [f32]) -> bool {
+        let requested = self.ctl.gen.load(Ordering::Acquire);
+        if requested != self.gen {
+            let old = std::mem::take(&mut self.cur);
+            self.ctl.recycle(old);
+            self.idx = 0;
+            self.silence_remaining = 0;
+            self.gen = requested;
+        }
         for c in 0..self.frame_in.len() {
             match self.next_input() {
                 Some(s) => self.frame_in[c] = s,
@@ -698,14 +706,6 @@ impl TrackSource {
     /// Next decoded sample of the song's own channel layout (after the
     /// equalizer and levelling).
     fn next_input(&mut self) -> Option<f32> {
-        let requested = self.ctl.gen.load(Ordering::SeqCst);
-        if requested != self.gen {
-            let old = std::mem::take(&mut self.cur);
-            self.ctl.recycle(old);
-            self.idx = 0;
-            self.silence_remaining = 0;
-            self.gen = requested;
-        }
         // Retry only at complete interleaved-frame boundaries. Otherwise a
         // decoder waking after an odd number of zero samples swaps L/R.
         if self.silence_remaining > 0 {

@@ -112,7 +112,8 @@
   const videoActive = $derived(
     app.videoMode && (app.compact ? (phone.npOpen || phone.npRise > 0) : app.view === "now_playing"),
   );
-  $effect(() => { glow?.setPaused(app.splash || app.settingsOpen || app.onboarding || videoActive); });
+  const compactCovered = $derived(app.compact && phone.npOpen);
+  $effect(() => { glow?.setPaused(app.splash || app.settingsOpen || app.onboarding || videoActive || compactCovered); });
   $effect(() => { if (glow) glow.playing = app.playing; });
 
   // Pause looping background videos when hidden, reduced-motion, or covered by a music video.
@@ -193,7 +194,7 @@
     <canvas
       class="bg glow"
       class:blurred
-      class:has-blur={bgBlur > 0}
+      class:has-blur={bgBlur > 0 && !app.compact}
       class:video-off={videoActive}
       style:--bg-blur="{bgBlurPx}px"
       style:--bg-scale={bgBlurScale}
@@ -202,7 +203,7 @@
     <canvas
       class="bg ascii"
       class:blurred
-      class:has-blur={bgBlur > 0}
+      class:has-blur={bgBlur > 0 && !app.compact}
       class:video-off={videoActive}
       style:--bg-blur="{bgBlurPx}px"
       style:--bg-scale={bgBlurScale}

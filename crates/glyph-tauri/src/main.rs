@@ -325,6 +325,7 @@ fn main() {
             tauri_commands::prefetch_hover,
             tauri_commands::warm_track,
             tauri_commands::account_approve,
+            tauri_commands::account_redeem,
             tauri_commands::account_change_password,
             tauri_commands::account_delete,
             tauri_commands::account_link_passkey,

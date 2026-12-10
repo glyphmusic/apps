@@ -101,6 +101,9 @@ impl MediaKeys {
                 }
             }
         }
+        if shown.track.as_ref() != track {
+            shown.cover = None;
+        }
         shown.track = track.cloned();
         shown.playing = playing;
         shown.buffering = buffering;

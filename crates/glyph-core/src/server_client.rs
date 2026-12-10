@@ -2126,6 +2126,11 @@ impl ServerClient {
         Self::json_of(self.authed(reqwest::Method::POST, "/v1/account/login/approve", token).json(&body)).await
     }
 
+    pub async fn account_redeem(&self, token: &str, code: &str) -> Result<glyph_protocol::RedeemResponse> {
+        let body = glyph_protocol::RedeemRequest { code: code.into() };
+        Self::json_of(self.authed(reqwest::Method::POST, "/v1/account/redeem", token).json(&body)).await
+    }
+
     /// Space the account uses on the server: `{ used_bytes, limit_bytes }`.
     /// The server's admin API (`/admin/v1/<path>`) with an app sign-in; only
     /// accounts the owner made admins get in (others: 403 `not_admin`).

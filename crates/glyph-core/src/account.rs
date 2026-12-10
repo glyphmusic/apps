@@ -1356,6 +1356,19 @@ impl Backend {
         .await?
     }
 
+    pub async fn account_redeem(&self, code: &str) -> Result<glyph_protocol::RedeemResponse> {
+        let _acc = self.account().ok_or_else(|| anyhow!(SIGNED_OUT))?;
+        let (c, code) = (self.account_client()?, code.to_string());
+        self.spawn(async move {
+            with_auth(&c, |t| {
+                let (c, code) = (c.clone(), code.clone());
+                async move { c.account_redeem(&t, &code).await }
+            })
+            .await
+        })
+        .await?
+    }
+
     pub async fn account_new_recovery_code(&self) -> Result<String> {
         let c = self.account_client()?;
         self.spawn(async move {

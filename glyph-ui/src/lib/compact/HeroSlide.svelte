@@ -1,40 +1,61 @@
 <script lang="ts">
   // One full-width cover of the full-bleed player carousel. Its left and
   // right edges fade out so neighbouring covers blend instead of meeting hard.
-  import Cover from "../components/Cover.svelte";
+  import { untrack } from "svelte";
+  import Cover, { cachedCover, cachedHighCover, rememberHighCover } from "../components/Cover.svelte";
   import { backend } from "../api/backend";
   import type { Track } from "../api/types";
 
   let { track, width, off = 0 }: { track: Track; width: number; off?: number } = $props();
 
-  let url = $state<string | null>(null);
+  let url = $state<string | null>(untrack(() => cachedCover(track)));
   $effect(() => {
     const tr = track;
+    const hiCached = cachedHighCover(tr);
+    if (hiCached) { url = hiCached; return; }
+    const anyCached = cachedCover(tr);
+    if (anyCached) url = anyCached;
     const b = backend();
     let alive = true;
     void (b.coverHigh ? b.coverHigh(tr).catch(() => null) : Promise.resolve(null))
-      .then((hi) => hi ?? b.cover(tr).catch(() => null))
-      .then((u) => { if (alive) url = u ?? null; })
+      .then((hi) => hi ?? (anyCached ? null : b.cover(tr).catch(() => null)))
+      .then((u) => {
+        if (!alive || !u) return;
+        if (u === url) { rememberHighCover(tr, u); return; }
+        const im = new Image();
+        im.decoding = "async";
+        im.src = u;
+        void im.decode().catch(() => {}).then(() => {
+          if (!alive) return;
+          rememberHighCover(tr, u);
+          url = u;
+        });
+      })
       .catch(() => {});
     return () => { alive = false; };
   });
+
+  const edge = $derived(width > 0 ? Math.min(1, Math.abs(off) / (width * 0.4)) : 0);
+  const swiping = $derived(edge > 0.005);
 </script>
 
-<div class="hs" style:--e={Math.min(1, Math.abs(off) / (width * 0.4))}>
-  <div class="mk">{#if url}
-    <img src={url} alt="" decoding="async" draggable="false" onerror={() => (url = null)} />
+<div class="hs" style:--e={edge}>
+  <div class="mk" class:feathered={swiping}>{#if url}
+    <img class="no-fade" src={url} alt="" decoding="async" draggable="false" onerror={() => (url = null)} />
   {:else}
     <div class="fb"><Cover {track} size={Math.min(width, 420)} radius={0} /></div>
   {/if}</div>
-  <!-- Edge strips blur and darken the sides while swiping; the cover itself never changes. -->
-  <i class="ed l" aria-hidden="true"></i>
-  <i class="ed r" aria-hidden="true"></i>
+  <!-- Edge strips blur and darken the sides only while swiping; idle slides pay no backdrop-filter cost. -->
+  {#if swiping}
+    <i class="ed l" aria-hidden="true"></i>
+    <i class="ed r" aria-hidden="true"></i>
+  {/if}
 </div>
 
 <style>
   .hs { position: relative; width: 100%; height: 100%; overflow: hidden; }
-  .mk {
-    width: 100%; height: 100%;
+  .mk { width: 100%; height: 100%; }
+  .mk.feathered {
     -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 calc(var(--e, 0) * 120px), #000 calc(100% - var(--e, 0) * 120px), transparent 100%);
     mask-image: linear-gradient(90deg, transparent 0, #000 calc(var(--e, 0) * 120px), #000 calc(100% - var(--e, 0) * 120px), transparent 100%);
   }

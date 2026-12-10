@@ -241,6 +241,7 @@ function wireToProfileSettings(handle: string, w: Partial<ProfileSettingsWire>, 
     banner: bn,
     avatar_url: av ? server.profileImageUrl(handle, av) : null,
     banner_url: bn ? server.profileImageUrl(handle, bn) : null,
+    supporter_tier: w.supporter_tier ?? null,
     links: w.links ?? [],
     color: w.color ?? null,
   };
@@ -1790,6 +1791,13 @@ export class WebAccountManager {
         await this.refreshAccountAndSync();
       },
 
+      account_redeem: async (a) => {
+        const token = await this.validToken();
+        const res = await server.accountRedeem(token, String(a.code ?? "").trim());
+        this.host.emit("account", { ...this.uiAccount()!, supporter_tier: res.tier });
+        return res;
+      },
+
       account_recovery: async () => {
         const token = await this.validToken();
         const res = await server.recoveryCode(token);
@@ -1997,6 +2005,7 @@ export class WebAccountManager {
           following: pub.following ?? 0,
           follows: Boolean(pub.follows),
           badges: pub.badges ?? [],
+          supporter_tier: pub.supporter_tier ?? null,
           now: pub.now ?? null,
           links: pub.links ?? [],
           color: pub.color ?? null,

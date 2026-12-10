@@ -38,6 +38,19 @@
   const artistInfo = $derived(artistKey ? (app.artists[artistKey]?.info ?? null) : null);
   const artistImg = $derived(artistMode ? pickArtistBanner(artistInfo, false, null, failedSet) : null);
 
+  // Fade in only opacity when an uncached artist image finishes loading,
+  // keeping its CSS blur filter active from the very first painted frame.
+  let loadedUrl = $state<string | null>(null);
+  function revealOnLoad(img: HTMLImageElement, url: string) {
+    const show = () => { loadedUrl = url; };
+    if (img.complete && img.naturalWidth > 0) {
+      show();
+      return;
+    }
+    img.addEventListener("load", show, { once: true });
+    return { destroy() { img.removeEventListener("load", show); } };
+  }
+
   // Cover palette is used for "cover" mode and as a smooth fallback while/if no artist image loads.
   const needPalette = $derived(active && (mode === "cover" || !artistImg));
   $effect(() => { if (needPalette && cur) ensureCoverPalette(cur); });
@@ -51,11 +64,13 @@
       {#key artistImg}
         <div class="ar-layer" transition:fade={{ duration: 650 }}>
           <img
-            class="ar-img"
+            class="ar-img no-fade"
             class:zen
+            class:ready={loadedUrl === artistImg}
             src={artistImg}
             alt=""
             decoding="async"
+            use:revealOnLoad={artistImg}
             onerror={() => markFailed(artistImg)}
           />
           <span class="ar-scrim" class:zen></span>
@@ -104,9 +119,13 @@
     object-fit: cover;
     object-position: center 22%;
     display: block;
+    opacity: 0;
     transform: scale(1.04);
     filter: blur(18px) saturate(1.08) brightness(.72);
-    transition: filter .45s ease-out, transform .45s ease-out;
+    transition: opacity .38s ease-out, filter .45s ease-out, transform .45s ease-out;
+  }
+  .ar-img.ready {
+    opacity: 1;
   }
   .ar-img.zen {
     transform: scale(1);

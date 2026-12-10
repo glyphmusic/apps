@@ -18,6 +18,7 @@
   import { playListTracks, playingFrom } from "../pages/lists/actions";
   import PlayGlyph from "../components/PlayGlyph.svelte";
   import { warmCovers } from "../components/Cover.svelte";
+  import { ensureCoverPalette } from "./cover-palette.svelte";
   import Icon from "../components/Icon.svelte";
   import Header from "./Header.svelte";
   import IconAction from "./IconAction.svelte";
@@ -67,6 +68,7 @@
   $effect(() => {
     const next = app.upNext.slice(0, 15).map((u) => u.track);
     const cur = app.player.current;
+    if (cur && app.npBgMode === "cover") ensureCoverPalette(cur);
     const t = setTimeout(() => warmCovers(cur ? [cur, ...next] : next), 600);
     return () => clearTimeout(t);
   });

@@ -617,6 +617,150 @@ impl Deezer {
         convert(self.fetch_track(id).await?).ok_or_else(|| ProviderError::NotFound.into())
     }
 
+    /// Fetches fresh candidate tracks for a searched theme directly from
+    /// Deezer's public API (editorial playlists, official mood radio, and top
+    /// tracks of taste-matched artists), so theme mixes work locally without
+    /// the Glyph server.
+    pub async fn theme_tracks(
+        &self,
+        theme: &glyph_protocol::MixTheme,
+        taste_artists: &[String],
+    ) -> Vec<Track> {
+        use std::collections::HashSet;
+        let mut out: Vec<Track> = Vec::new();
+        let mut seen: HashSet<String> = HashSet::new();
+        let mut add = |list: Vec<Track>| {
+            for t in list {
+                if crate::taste::title_contradicts_theme(theme, &t.title) {
+                    continue;
+                }
+                if seen.insert(crate::dedupe::track_key(&t)) {
+                    out.push(t);
+                }
+            }
+        };
+
+        // 1. Taste-matched artists (and fallback starters for mood themes).
+        let mut seed_artists: Vec<String> = taste_artists.iter().take(4).cloned().collect();
+        if seed_artists.len() < 2 && theme.genres.is_empty() && !theme.moods.is_empty() {
+            let defaults: &[&str] = match theme.moods[0].to_ascii_lowercase().as_str() {
+                "chill" => &["Men I Trust", "Nujabes", "Bon Iver"],
+                "focus" => &["Nujabes", "Ludovico Einaudi"],
+                "dreamy" => &["Men I Trust", "Lana Del Rey"],
+                "energetic" => &["Daft Punk", "Fred again.."],
+                "melancholic" => &["Bon Iver", "Radiohead"],
+                _ => &[],
+            };
+            for &a in defaults {
+                if !seed_artists.iter().any(|x| x.eq_ignore_ascii_case(a)) {
+                    seed_artists.push(a.to_string());
+                }
+            }
+        }
+        let artist_futs = seed_artists.iter().take(4).map(|a| async move {
+            let id = self.artist_id(a).await.ok().flatten()?;
+            let v = self.get(&format!("{API}/artist/{id}/top"), &[("limit", "5")]).await.ok()?;
+            let l: DList = serde_json::from_value(v).ok()?;
+            Some(l.data.into_iter().filter_map(convert).collect::<Vec<_>>())
+        });
+        for tracks in futures::future::join_all(artist_futs).await.into_iter().flatten() {
+            add(tracks);
+        }
+
+        // 2. Curated Deezer editorial playlists for the theme name.
+        let name = theme.name();
+        if !name.is_empty() {
+            let low_e = !theme.moods.is_empty()
+                && theme.moods.iter().map(|m| glyph_protocol::taste::mood_energy_valence(m).0).sum::<f32>()
+                    / theme.moods.len() as f32
+                    <= 0.35;
+            let name_l = name.to_ascii_lowercase();
+            let want_xmas = ["christmas", "weihnacht", "xmas", "noel"].iter().any(|w| name_l.contains(w));
+            if let Ok(v) = self
+                .get(&format!("{API}/search/playlist"), &[("q", name.as_str()), ("limit", "25")])
+                .await
+            {
+                let mut ranked: Vec<(i32, u64)> = v["data"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|p| {
+                        let id = p["id"].as_u64()?;
+                        let n = p["nb_tracks"].as_u64().unwrap_or(0);
+                        if n < 15 {
+                            return None;
+                        }
+                        let tl = p["title"].as_str().unwrap_or("").to_ascii_lowercase();
+                        if !want_xmas && ["christmas", "weihnacht", "xmas", "noel"].iter().any(|w| tl.contains(w)) {
+                            return None;
+                        }
+                        let uname = p["user"]["name"].as_str().unwrap_or("").to_ascii_lowercase();
+                        let mut score = if uname.contains("deezer") { 100 } else { 0 };
+                        if (30..=300).contains(&n) {
+                            score += 15;
+                        }
+                        if low_e
+                            && (uname.contains("edm")
+                                || uname.contains("dance")
+                                || tl.contains("party")
+                                || tl.contains("club")
+                                || tl.contains("house"))
+                        {
+                            score -= 40;
+                        }
+                        Some((score, id))
+                    })
+                    .collect();
+                ranked.sort_by(|a, b| b.0.cmp(&a.0));
+                let has_ed = ranked.first().is_some_and(|(s, _)| *s >= 50);
+                let picks: Vec<u64> = ranked
+                    .into_iter()
+                    .filter(|(s, _)| !has_ed || *s >= 50)
+                    .map(|(_, id)| id)
+                    .take(2)
+                    .collect();
+                let pl_futs = picks.into_iter().map(|id| async move {
+                    let v = self
+                        .get(&format!("{API}/playlist/{id}/tracks"), &[("limit", "35")])
+                        .await
+                        .ok()?;
+                    let l: DList = serde_json::from_value(v).ok()?;
+                    Some(l.data.into_iter().filter_map(convert).collect::<Vec<_>>())
+                });
+                for tracks in futures::future::join_all(pl_futs).await.into_iter().flatten() {
+                    add(tracks);
+                }
+            }
+        }
+
+        // 3. Official Deezer mood radio for mood-only themes.
+        if theme.genres.is_empty() {
+            let radio_id = theme.moods.iter().find_map(|m| {
+                Some(match m.to_ascii_lowercase().as_str() {
+                    "chill" => 37675u64,
+                    "melancholic" => 39051,
+                    "energetic" => 36901,
+                    "warm" => 39031,
+                    "upbeat" => 37665,
+                    _ => return None,
+                })
+            });
+            if let Some(rid) = radio_id {
+                if let Ok(v) = self
+                    .get(&format!("{API}/radio/{rid}/tracks"), &[("limit", "25")])
+                    .await
+                {
+                    if let Ok(l) = serde_json::from_value::<DList>(v) {
+                        add(l.data.into_iter().filter_map(convert).collect());
+                    }
+                }
+            }
+        }
+
+        out.truncate(100);
+        out
+    }
+
     /// Public favourites of a user id.
     pub async fn user_favorites(&self, user_id: &str) -> Result<(String, Vec<Track>)> {
         let user_url = format!("{API}/user/{user_id}");

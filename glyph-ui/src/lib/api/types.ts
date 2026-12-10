@@ -604,6 +604,8 @@ export interface Account {
   email?: string | null;
   syncing?: boolean;
   last_sync?: number | null;
+  /** Supporter crown tier (1..4), if the user donated or has the supporter badge. */
+  supporter_tier?: number | null;
 }
 
 /** Sections a profile can show, in the default order (glyph_protocol::PROFILE_SECTIONS). */
@@ -635,6 +637,8 @@ export interface Profile {
   created_at?: number;
   /** `team`, `plugin`, `supporter`, `early`. */
   badges?: string[];
+  /** Supporter crown tier (1..4), if the user donated or has the supporter badge. */
+  supporter_tier?: number | null;
   /** The song playing now, if the owner shares it. */
   now?: { track: Track; at: number } | null;
   /** Links to other services (`discord`, `website`, `github`, `x`, `instagram`). */

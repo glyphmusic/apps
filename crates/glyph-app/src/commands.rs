@@ -847,7 +847,7 @@ const THEME_MIX_CACHE: usize = 32;
 const THEME_MIX_ENOUGH: usize = 15;
 
 fn theme_mixes_path(scope: &std::path::Path) -> std::path::PathBuf {
-    scope.with_extension("theme-mixes-v2.json")
+    scope.with_extension("theme-mixes-v3.json")
 }
 
 fn theme_entry_fresh(e: &crate::controller::ThemeMixEntry, today: &str, _now: u64) -> bool {
@@ -914,6 +914,7 @@ fn search_mixes(core: &Core, seq: u64, query: &str) {
     use glyph_core::taste::{build_theme_mix, keep_theme_fits, local_hour, mixes_for_query, MixTheme, Taste};
     ensure_theme_mixes(core);
     let scope = scope_of(core);
+    let can_fetch_theme = !crate::storage::is_offline() && core.backend().is_some();
     let mut save = None;
     {
         let mut st = core.st();
@@ -975,9 +976,14 @@ fn search_mixes(core: &Core, seq: u64, query: &str) {
                             build_theme_mix(&st.library, &taste, &pool, trusted, &hits, th, &today, local_hour(), hide)
                         }
                     };
-                    // Enough songs here already: this mix stays (no wait for the server).
-                    let enough = !from_server && m.as_ref().is_some_and(|m| m.tracks.len() >= THEME_MIX_ENOUGH);
-                    if enough || (st.search.results_in && !st.search.theme_waiting) {
+                    // Only finalize locally without waiting when offline (no theme fetch can run).
+                    let enough = !from_server
+                        && !can_fetch_theme
+                        && m.as_ref().is_some_and(|m| m.tracks.len() >= THEME_MIX_ENOUGH);
+                    let wait_for_theme = can_fetch_theme
+                        && st.search.theme_server.is_none()
+                        && (st.search.theme_waiting || !st.search.results_in);
+                    if from_server || enough || (st.search.results_in && !wait_for_theme && !st.search.theme_waiting) {
                         let cache = &mut st.feeds.theme_mixes;
                         cache.retain(|_, e| theme_entry_fresh(e, &today, now));
                         if cache.len() >= THEME_MIX_CACHE {
@@ -1013,56 +1019,76 @@ fn search_mixes(core: &Core, seq: u64, query: &str) {
     }
 }
 
-/// Server Taste only (Local-only sends nothing): asks the server for the
-/// query's theme. Its songs are cached there for everyone; with the user's
-/// taste it also returns a personal mix it caches for this user. The answer
-/// joins the theme mix and the artists' genres join the Taste Profile.
+/// Fetches fresh songs for the query's theme: via Server Taste when enabled
+/// and available (falling back to local Deezer editorial playlists, mood radio
+/// and taste-matched artists if the server fails or is off).
 fn ask_server_theme(core: &Arc<Core>, seq: u64, query: &str) {
     use glyph_core::taste::{local_hour, local_is_weekend, MixTheme, Taste, TastePurpose};
     if crate::storage::is_offline() {
         return;
     }
     let Some(b) = core.backend() else { return };
-    if !b.server_taste_theme_available() {
-        return;
-    }
-    let req = {
+    let server_avail = b.server_taste_theme_available();
+    let (theme, seeds, server_req) = {
         let mut st = core.st();
-        if st.search.seq != seq
-            || st.search.mixes_final
-            || !st.config.taste.enabled
-            || !st.config.taste.is_server_mode()
-        {
+        if st.search.seq != seq || st.search.mixes_final || !st.config.taste.enabled {
             return;
         }
         let Some(theme) = MixTheme::from_query(&plain_query(query)) else { return };
+        let theme = theme.cleaned();
         let (now, hour, weekend) = (now_s(), local_hour(), local_is_weekend());
         let hide = st.config.audio.hide_explicit;
         let taste = Taste::from_library_context(&st.library, now, hour, weekend);
-        let personal = (!taste.is_empty()).then(|| {
-            taste.build_recommend_request(
-                &st.library,
-                TastePurpose::Discovery,
-                Vec::new(),
-                &[],
-                crate::taste::today_key(),
-                hour,
-                weekend,
-                hide,
-                now,
-                Some(25),
-            )
-        });
+        let seeds = taste.theme_seed_artists(&theme, 4);
+        let server_req = if server_avail && st.config.taste.is_server_mode() {
+            let personal = (!taste.is_empty()).then(|| {
+                taste.build_recommend_request(
+                    &st.library,
+                    TastePurpose::Discovery,
+                    Vec::new(),
+                    &[],
+                    crate::taste::today_key(),
+                    hour,
+                    weekend,
+                    hide,
+                    now,
+                    Some(25),
+                )
+            });
+            Some(glyph_protocol::TasteThemeRequest {
+                theme: theme.clone(),
+                query: None,
+                hide_explicit: hide,
+                taste: personal,
+            })
+        } else {
+            None
+        };
         st.search.theme_waiting = true;
-        glyph_protocol::TasteThemeRequest { theme: theme.cleaned(), query: None, hide_explicit: hide, taste: personal }
+        (theme, seeds, server_req)
     };
     let (core, query) = (core.clone(), query.to_string());
     crate::rt::spawn(async move {
-        let resp = tokio::time::timeout(Duration::from_secs(8), b.taste_theme(req))
-            .await
-            .ok()
-            .and_then(Result::ok)
-            .flatten();
+        let mut resp = if let Some(req) = server_req {
+            tokio::time::timeout(Duration::from_secs(8), b.taste_theme(req))
+                .await
+                .ok()
+                .and_then(Result::ok)
+                .flatten()
+        } else {
+            None
+        };
+        let has_enough = resp
+            .as_ref()
+            .is_some_and(|r| r.mix.is_some() || r.tracks.len() >= 5);
+        if !has_enough {
+            let tracks = tokio::time::timeout(Duration::from_secs(8), b.local_theme_tracks(theme, seeds))
+                .await
+                .unwrap_or_default();
+            if !tracks.is_empty() {
+                resp = Some(glyph_protocol::TasteThemeResponse { tracks, ..Default::default() });
+            }
+        }
         let (loading, tags_changed) = {
             let mut st = core.st();
             if st.search.seq != seq {
