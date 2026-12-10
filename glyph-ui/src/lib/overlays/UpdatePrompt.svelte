@@ -96,8 +96,8 @@
 
 <svelte:window onkeydown={onKey} />
 
-<div class="layer" role="presentation" transition:fade|global={{ duration: 160 }} data-part="dialog" onclick={(e) => { if (e.target === e.currentTarget) close(); }}>
-  <div class="panel" transition:scale|global={{ start: 0.97, duration: 180, easing: cubicOut }} role="dialog" aria-modal="true" aria-labelledby="update-prompt-title" tabindex="-1">
+<div class="layer" role="presentation" transition:fade|global={{ duration: 160 }} onclick={(e) => { if (e.target === e.currentTarget) close(); }}>
+  <div class="panel" data-part="dialog" transition:scale|global={{ start: 0.97, duration: 180, easing: cubicOut }} role="dialog" aria-modal="true" aria-labelledby="update-prompt-title" tabindex="-1">
     <div class="tt" id="update-prompt-title">{tf("update_prompt.title", { v: version })}</div>
     <div class="body">{t("update_prompt.body")}</div>
     {#if u.notes?.trim()}

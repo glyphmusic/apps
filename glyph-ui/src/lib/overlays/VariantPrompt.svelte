@@ -34,8 +34,8 @@
 
 <svelte:window onkeydown={onKey} />
 
-<div class="layer" role="presentation" transition:fade|global={{ duration: 160 }} data-part="dialog" onclick={(e) => { if (e.target === e.currentTarget) close(); }}>
-  <div class="panel" transition:scale|global={{ start: 0.97, duration: 180, easing: cubicOut }} role="dialog" aria-modal="true" aria-labelledby="variant-prompt-title" tabindex="-1">
+<div class="layer" role="presentation" transition:fade|global={{ duration: 160 }} onclick={(e) => { if (e.target === e.currentTarget) close(); }}>
+  <div class="panel" data-part="dialog" transition:scale|global={{ start: 0.97, duration: 180, easing: cubicOut }} role="dialog" aria-modal="true" aria-labelledby="variant-prompt-title" tabindex="-1">
     <div class="tt" id="variant-prompt-title">{t(`variant_prompt.${variant}_title`)}</div>
     <div class="body">{t(`variant_prompt.${variant}_body`)}</div>
     <div class="never"><Switch on={never} onchange={(v) => (never = v)} label={t("update_prompt.never")} /></div>

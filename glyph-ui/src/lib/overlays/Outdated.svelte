@@ -98,8 +98,8 @@
   });
 </script>
 
-<div class="layer" transition:fade|global={{ duration: 160 }} data-part="dialog">
-  <div class="panel" transition:scale|global={{ start: 0.97, duration: 180, easing: cubicOut }} role="alertdialog" aria-modal="true" aria-labelledby="outdated-title" tabindex="-1">
+<div class="layer" transition:fade|global={{ duration: 160 }}>
+  <div class="panel" data-part="dialog" transition:scale|global={{ start: 0.97, duration: 180, easing: cubicOut }} role="alertdialog" aria-modal="true" aria-labelledby="outdated-title" tabindex="-1">
     <div class="tt" id="outdated-title">{t("outdated.title")}</div>
     <div class="body">{o.min ? tf("outdated.body", { min: o.min, current: o.current }) : tf("outdated.body_any", { current: o.current })} <ErrorCode code={ERROR_CODES.GX_UPD_002} compact /></div>
     {#if line}<div class="line" class:err={!!error} class:ok={installed}>{line}{#if errCode} <ErrorCode code={errCode} compact />{/if}</div>{/if}
