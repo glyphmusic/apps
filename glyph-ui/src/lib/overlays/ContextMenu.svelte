@@ -669,7 +669,7 @@
       {#if !compact && subOpen("sleep")}<Flyout {flip}><SleepBody onpick={close} /></Flyout>{/if}
     </MenuItem>
     <button class="sort-row" class:on={app.showQueue} role="menuitemcheckbox" aria-checked={app.showQueue} onpointerenter={closesSub}
-      onclick={run(() => { app.showQueue = !app.showQueue; if (app.showQueue) { app.showDevices = false; app.addSongs = null; } })}>
+      onclick={run(() => { app.showQueue = !app.showQueue; if (app.showQueue) { app.showDevices = false; app.jamOpen = false; app.addSongs = null; } })}>
       <Icon name="list-music" size={compact ? 18 : 15} color={app.showQueue ? "var(--accent)" : "rgba(255,255,255,.7)"} />
       <span class="sort-lb trunc">{t("np.open_queue")}</span>
       {#if app.showQueue}<Icon name="check" size={compact ? 16 : 14} color="var(--accent)" />{/if}

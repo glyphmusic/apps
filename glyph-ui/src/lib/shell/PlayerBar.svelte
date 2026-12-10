@@ -257,7 +257,7 @@
         onclick={toggleFx}
         oncontextmenu={toggleFx}
       />
-      <ToggleButton name="monitor-speaker" on={app.showDevices || elsewhere} accent="var(--accent)" onclick={() => { app.showDevices = !app.showDevices; if (app.showDevices) app.showQueue = false; }} />
+      <ToggleButton name="monitor-speaker" on={app.showDevices || elsewhere} accent="var(--accent)" onclick={() => { app.showDevices = !app.showDevices; if (app.showDevices) app.showQueue = false; else app.jamOpen = false; }} />
       {#if folded}
         <div class="vfold" role="group" onpointerenter={() => (volHover = true)} onpointerleave={() => (volHover = false)}>
           <IconButton name={volVal <= 0.001 ? "volume-x" : "volume-2"} size={17} color={app.controlMenu?.menu === "volume" ? "var(--accent)" : undefined} notip onclick={toggleBarMute} oncontextmenu={menu("volume")} />
@@ -272,7 +272,7 @@
         </div>
       {/if}
       <ToggleButton name="picture-in-picture-2" on={app.miniShown || app.controlMenu?.menu === "mini"} accent="var(--accent)" onclick={() => (onWeb() ? toggleWebMini(app) : (app.miniShown = !app.miniShown))} oncontextmenu={menu("mini")} />
-      <ToggleButton name="list-music" on={app.showQueue} accent="var(--accent)" onclick={() => { app.showQueue = !app.showQueue; if (app.showQueue) app.showDevices = false; }} />
+      <ToggleButton name="list-music" on={app.showQueue} accent="var(--accent)" onclick={() => { app.showQueue = !app.showQueue; if (app.showQueue) { app.showDevices = false; app.jamOpen = false; } }} />
     </div>
     <StatusStrip />
   </div>

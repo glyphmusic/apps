@@ -101,7 +101,7 @@ function run(id: string, focusSearch: () => void) {
     case "search": return focusSearch();
     case "lyrics": if (app.view !== "now_playing") app.navigate("now_playing"); else app.showLyrics = !app.showLyrics; return;
     case "zen": app.zen = true; app.videoMode = false; if (app.view !== "now_playing") app.navigate("now_playing"); return;
-    case "queue": app.showQueue = !app.showQueue; if (app.showQueue) app.showDevices = false; return;
+    case "queue": app.showQueue = !app.showQueue; if (app.showQueue) { app.showDevices = false; app.jamOpen = false; } return;
     case "settings": return app.navigate("settings");
     case "plugins": return app.openSettings("plugins");
     case "feedback": app.feedbackOpen = !app.feedbackOpen; return;
