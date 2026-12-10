@@ -251,11 +251,40 @@ impl Output {
         let _ = std::thread::Builder::new().name("glyph-mpd".into()).spawn(move || {
             let mut conn: Option<Conn> = None;
             loop {
-                let cmd = match rx.recv_timeout(Duration::from_millis(500)) {
+                let first = match rx.recv_timeout(Duration::from_millis(500)) {
                     Ok(c) => Some(c),
                     Err(flume::RecvTimeoutError::Timeout) => None,
                     Err(flume::RecvTimeoutError::Disconnected) => break,
                 };
+                // Coalesce queued commands so rapid volume/seek drags send only the latest value.
+                let mut play: Option<(String, bool)> = None;
+                let mut stop = false;
+                let mut pause: Option<bool> = None;
+                let mut seek: Option<f64> = None;
+                let mut volume: Option<u8> = None;
+                let mut fold = |cmd: Cmd| match cmd {
+                    Cmd::Play { url, start } => {
+                        play = Some((url, start));
+                        stop = false;
+                        pause = None;
+                        seek = None;
+                    }
+                    Cmd::Stop => {
+                        stop = true;
+                        play = None;
+                        pause = None;
+                        seek = None;
+                    }
+                    Cmd::Pause(p) => pause = Some(p),
+                    Cmd::Seek(s) => seek = Some(s),
+                    Cmd::Volume(v) => volume = Some(v),
+                };
+                if let Some(c) = first {
+                    fold(c);
+                    while let Ok(more) = rx.try_recv() {
+                        fold(more);
+                    }
+                }
                 if conn.is_none() {
                     match Conn::open(&a) {
                         Ok(c) => {
@@ -272,21 +301,20 @@ impl Output {
                 }
                 let c = conn.as_mut().unwrap();
                 let r = (|| -> std::io::Result<()> {
-                    match cmd {
-                        Some(Cmd::Play { url, start }) => c.play_url(&url, start)?,
-                        Some(Cmd::Pause(p)) => {
-                            c.cmd(&format!("pause {}", u8::from(p)))?;
-                        }
-                        Some(Cmd::Seek(s)) => {
-                            c.cmd(&format!("seekcur {s:.1}"))?;
-                        }
-                        Some(Cmd::Volume(v)) => {
-                            c.cmd(&format!("setvol {v}"))?;
-                        }
-                        Some(Cmd::Stop) => {
-                            c.cmd("stop")?;
-                        }
-                        None => {}
+                    if stop {
+                        c.cmd("stop")?;
+                    }
+                    if let Some((url, start)) = play {
+                        c.play_url(&url, start)?;
+                    }
+                    if let Some(p) = pause {
+                        c.cmd(&format!("pause {}", u8::from(p)))?;
+                    }
+                    if let Some(s) = seek {
+                        c.cmd(&format!("seekcur {s:.1}"))?;
+                    }
+                    if let Some(v) = volume {
+                        c.cmd(&format!("setvol {v}"))?;
                     }
                     let s = c.status()?;
                     *st.lock().unwrap() = Some(s);

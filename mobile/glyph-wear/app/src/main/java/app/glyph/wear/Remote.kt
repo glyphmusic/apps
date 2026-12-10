@@ -97,6 +97,7 @@ class Remote(private val context: Context) {
     private var loop: Job? = null
     private var socket: WebSocket? = null
     private var socketOpen = false
+    private var socketReady = false
     /** A failed live line is tried again after this (elapsedRealtime). */
     private var liveRetryAt = 0L
     private var foreground = false
@@ -270,6 +271,7 @@ class Remote(private val context: Context) {
         socket?.close(1000, null)
         socket = null
         socketOpen = false
+        socketReady = false
     }
 
     /** One poll; false when it failed (the problem is shown). */
@@ -322,6 +324,7 @@ class Remote(private val context: Context) {
             if (socket === ws) {
                 socket = null
                 socketOpen = false
+                socketReady = false
                 pokes.value++
             }
         }
@@ -329,6 +332,7 @@ class Remote(private val context: Context) {
 
     private fun onLive(msg: LiveMessage) {
         when (msg.t) {
+            "ready" -> socketReady = true
             "state" -> {
                 val id = msg.device ?: return
                 val state = msg.state ?: return
@@ -400,6 +404,15 @@ class Remote(private val context: Context) {
     }
 
     private fun send(id: String, command: Command) {
+        val ws = socket
+        val target = device(id)?.output
+        if (
+            socketReady && socketOpen && ws != null &&
+            target?.online == true && target.state.available && target.state.liveCommands &&
+            ws.send(Api.liveSendFrame(id, command))
+        ) {
+            return
+        }
         scope.launch {
             try {
                 authed { api.command(it, id, command) }

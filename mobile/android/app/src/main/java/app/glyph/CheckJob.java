@@ -16,13 +16,13 @@ public class CheckJob extends JobService {
     }
 
     /** JSON array of notices; "[]" when there is nothing new. */
-    static native String nativeCheck(String filesDir);
+    static native String nativeCheck(String filesDir, String packageName);
 
     @Override
     public boolean onStartJob(JobParameters params) {
         Thread t = new Thread(() -> {
             try {
-                String json = nativeCheck(getFilesDir().getAbsolutePath());
+                String json = nativeCheck(getFilesDir().getAbsolutePath(), getPackageName());
                 Notifications.post(getApplicationContext(), json);
             } catch (Throwable e) {
                 Log.w("glyph", "check job failed: " + e);

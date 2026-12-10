@@ -680,6 +680,20 @@ fn configure_dirs(files_dir: &str) {
 
 /// Called from `MainActivity.onCreate` once WebView is initialized; `sheet`
 /// for a share sheet (`ShareActivity`) over another app.
+fn configure_android_variant(package_name: &str) {
+    if package_name == "com.luna.music" {
+        glyph_core::updater::set_android_apk_variant("hyperos");
+    }
+}
+
+fn configure_suggested_variant(package_name: &str, has_hyperos_rear: bool) {
+    if package_name == "app.glyph" && has_hyperos_rear {
+        glyph_core::updater::set_suggested_android_variant("hyperos");
+    } else if package_name == "com.luna.music" && !has_hyperos_rear {
+        glyph_core::updater::set_suggested_android_variant("standard");
+    }
+}
+
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_app_glyph_MainActivity_nativeInit<'local>(
     mut env: EnvUnowned<'local>,
@@ -695,25 +709,39 @@ pub extern "system" fn Java_app_glyph_MainActivity_nativeInit<'local>(
     );
 
     let init_info = env
-        .with_env(|env| -> jni::errors::Result<Option<(JavaVM, Global<JObject<'static>>, Global<JObject<'static>>, String)>> {
+        .with_env(|env| -> jni::errors::Result<Option<(JavaVM, Global<JObject<'static>>, Global<JObject<'static>>, String, String, bool)>> {
             let vm = env.get_java_vm()?;
             let global = env.new_global_ref(&activity)?;
             let app_ctx = env
                 .call_method(&activity, jni_str!("getApplicationContext"), jni_sig!("()Landroid/content/Context;"), &[])?
                 .l()?;
+            let pkg_obj = env
+                .call_method(&activity, jni_str!("getPackageName"), jni_sig!("()Ljava/lang/String;"), &[])?
+                .l()?;
+            let pkg = if pkg_obj.is_null() {
+                String::new()
+            } else {
+                env.cast_local::<JString>(pkg_obj)?.try_to_string(env)?
+            };
+            let has_hyperos_rear = env
+                .call_method(&activity, jni_str!("gpuiHasHyperosRearScreen"), jni_sig!("()Z"), &[])
+                .and_then(|v| v.z())
+                .unwrap_or(false);
             let global_app = env.new_global_ref(&app_ctx)?;
             if NOTIFY_WITHOUT_PAGE.get().is_none() {
                 let class = env.find_class(jni_str!("app/glyph/Notifications"))?;
                 let _ = NOTIFY_WITHOUT_PAGE.set((env.new_global_ref(&class)?, env.new_global_ref(&app_ctx)?));
             }
             let dir = files_dir.try_to_string(env)?;
-            Ok(Some((vm, global, global_app, dir)))
+            Ok(Some((vm, global, global_app, dir, pkg, has_hyperos_rear)))
         })
         .resolve::<LogErrorAndDefault>();
 
-    let Some((vm, global_act, global_app, files_dir)) = init_info else {
+    let Some((vm, global_act, global_app, files_dir, package_name, has_hyperos_rear)) = init_info else {
         return;
     };
+    configure_android_variant(&package_name);
+    configure_suggested_variant(&package_name, has_hyperos_rear);
     let _ = JVM.set(vm.clone());
     if sheet {
         SHEETS.lock().unwrap_or_else(|e| e.into_inner()).push(global_act);
@@ -763,15 +791,19 @@ pub extern "system" fn Java_app_glyph_CheckJob_nativeCheck<'local>(
     mut env: EnvUnowned<'local>,
     _class: JClass<'local>,
     files_dir: JString<'local>,
+    package_name: JString<'local>,
 ) -> jni::sys::jstring {
     android_logger::init_once(
         android_logger::Config::default()
             .with_max_level(log::LevelFilter::Info)
             .with_tag("glyph"),
     );
-    let dir = env
-        .with_env(|env| -> jni::errors::Result<String> { files_dir.try_to_string(env) })
+    let (dir, pkg) = env
+        .with_env(|env| -> jni::errors::Result<(String, String)> {
+            Ok((files_dir.try_to_string(env)?, package_name.try_to_string(env)?))
+        })
         .resolve::<LogErrorAndDefault>();
+    configure_android_variant(&pkg);
     let notices = if let Some(state) = STATE.get().cloned() {
         let core = state.core.clone();
         state.rt.block_on(glyph_app::notify::check_core(&core))

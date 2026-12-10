@@ -1,22 +1,58 @@
-# On tag v*: build Glyph for every target and attach archives, installable apps
-# (Windows setup, macOS .dmg, Linux .deb/.rpm/.AppImage) + SHA256SUMS.txt to the GitHub
-# release. The in-app updater (glyph-core/src/updater.rs) relies on
-# the asset names `glyph-{version}-{target}.zip|.tar.gz` and exact manifest filenames.
+# On tag v*: detect which apps changed since the previous release tag
+# (desktop, android, wearos), build only those targets, and attach archives,
+# installable apps + SHA256SUMS.txt to the GitHub release. The in-app updater
+# (glyph-core/src/updater.rs) relies on the asset names
+# `glyph-{version}-{target}.zip|.tar.gz` and exact manifest filenames.
 name: Release
 
 on:
   push:
     tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to build, e.g. v0.18.0"
+        type: string
+        required: true
+      targets:
+        description: "Targets to build: auto, all, or comma-separated (desktop,android,wearos)"
+        type: string
+        required: false
+        default: "auto"
 
 concurrency:
-  group: release-${{ github.repository }}-${{ github.ref }}
+  group: release-${{ github.repository }}-${{ inputs.tag || github.ref_name }}
   cancel-in-progress: false
 
 permissions:
   contents: read
 
 jobs:
+  detect:
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.plan.outputs.tag }}
+      desktop: ${{ steps.plan.outputs.desktop }}
+      android: ${{ steps.plan.outputs.android }}
+      wearos: ${{ steps.plan.outputs.wearos }}
+      targets: ${{ steps.plan.outputs.targets }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.tag || github.ref_name }}
+          fetch-depth: 0
+      - name: Detect changed app targets
+        id: plan
+        env:
+          RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+          TARGET_OVERRIDE: ${{ inputs.targets || 'auto' }}
+        run: |
+          echo "tag=$RELEASE_TAG" >> "$GITHUB_OUTPUT"
+          python3 scripts/release-targets.py "$RELEASE_TAG" --override "$TARGET_OVERRIDE"
+
   build:
+    needs: detect
+    if: needs.detect.outputs.desktop == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -33,6 +69,8 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.detect.outputs.tag }}
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: ${{ matrix.target }}
@@ -65,7 +103,8 @@ jobs:
       - name: Package
         shell: bash
         run: |
-          VERSION="${GITHUB_REF_NAME#v}"
+          TAG="${{ needs.detect.outputs.tag }}"
+          VERSION="${TAG#v}"
           NAME="glyph-${VERSION}-${{ matrix.target }}"
           mkdir -p "dist/$NAME"
           BIN=glyph; [ "${{ runner.os }}" = "Windows" ] && BIN=glyph.exe
@@ -88,7 +127,7 @@ jobs:
             choco install innosetup --yes --no-progress
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           }
-          $version = '${{ github.ref_name }}'.TrimStart('v')
+          $version = '${{ needs.detect.outputs.tag }}'.TrimStart('v')
           & $iscc "/DAppVersion=$version" "/DBinaryPath=$PWD\target\${{ matrix.target }}\release\glyph.exe" packaging/windows/glyph.iss
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $asset = Get-Item "dist/glyph-$version-windows-x64-setup.exe"
@@ -98,7 +137,8 @@ jobs:
         if: runner.os == 'macOS'
         shell: bash
         run: |
-          VERSION="${GITHUB_REF_NAME#v}"
+          TAG="${{ needs.detect.outputs.tag }}"
+          VERSION="${TAG#v}"
           ARCH=arm64; [ "${{ matrix.target }}" = x86_64-apple-darwin ] && ARCH=x64
           ASSET="glyph-$VERSION-macos-$ARCH.dmg"
           bash packaging/macos/build-dmg.sh "target/${{ matrix.target }}/release/glyph" "$VERSION" "dist/$ASSET"
@@ -110,7 +150,8 @@ jobs:
           echo 'deb [trusted=yes] https://repo.goreleaser.com/apt/ /' | sudo tee /etc/apt/sources.list.d/goreleaser.list
           sudo apt-get update
           sudo apt-get install -y nfpm
-          export VERSION="${GITHUB_REF_NAME#v}"
+          TAG="${{ needs.detect.outputs.tag }}"
+          export VERSION="${TAG#v}"
           mkdir -p target/package && cp "target/${{ matrix.target }}/release/glyph" target/package/glyph
           export NFPM_ARCH=amd64; ARCH=x64
           if [ "${{ matrix.target }}" = aarch64-unknown-linux-gnu ]; then NFPM_ARCH=arm64; ARCH=arm64; fi
@@ -131,7 +172,8 @@ jobs:
           # linuxdeploy's old strip cannot read newer libraries.
           NO_STRIP: "true"
         run: |
-          VERSION="${GITHUB_REF_NAME#v}"
+          TAG="${{ needs.detect.outputs.tag }}"
+          VERSION="${TAG#v}"
           ARCH=x64; [ "${{ matrix.target }}" = aarch64-unknown-linux-gnu ] && ARCH=arm64
           (cd crates/glyph-tauri && ../../glyph-ui/node_modules/.bin/tauri build             --target ${{ matrix.target }} --bundles appimage             --config '{"build":{"beforeBuildCommand":""}}')
           SRC=$(ls target/${{ matrix.target }}/release/bundle/appimage/*.AppImage | head -n1)
@@ -153,25 +195,64 @@ jobs:
           if-no-files-found: error
 
   android:
+    needs: detect
+    if: needs.detect.outputs.android == 'true'
     uses: ./.github/workflows/android.yml
     with:
-      tag: ${{ github.ref_name }}
+      tag: ${{ needs.detect.outputs.tag }}
+    secrets: inherit
+
+  wearos:
+    needs: detect
+    if: needs.detect.outputs.wearos == 'true'
+    uses: ./.github/workflows/wearos.yml
+    with:
+      tag: ${{ needs.detect.outputs.tag }}
     secrets: inherit
 
   publish:
-    needs: [build, android]
+    needs: [detect, build, android, wearos]
+    if: >-
+      always() &&
+      needs.detect.result == 'success' &&
+      (needs.build.result == 'success' || needs.build.result == 'skipped') &&
+      (needs.android.result == 'success' || needs.android.result == 'skipped') &&
+      (needs.wearos.result == 'success' || needs.wearos.result == 'skipped')
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.detect.outputs.tag }}
       - uses: actions/download-artifact@v8
         with:
           pattern: release-*
           merge-multiple: true
           path: release-assets
+      - uses: actions/download-artifact@v8
+        if: needs.detect.outputs.android == 'true' || needs.detect.outputs.wearos == 'true'
+        with:
+          pattern: play-aab-*
+          merge-multiple: true
+          path: play-aab-staging
+      - name: Bundle Play AAB zip
+        if: needs.detect.outputs.android == 'true' || needs.detect.outputs.wearos == 'true'
+        run: |
+          TAG="${{ needs.detect.outputs.tag }}"
+          VERSION="${TAG#v}"
+          PLAY="glyph-$VERSION-play"
+          mkdir -p "$PLAY"
+          cp play-aab-staging/*.aab "$PLAY/"
+          zip -q -r "release-assets/$PLAY-aab.zip" "$PLAY"
+          (cd release-assets && sha256sum "$PLAY-aab.zip" > "$PLAY-aab.zip.sha256")
       - name: Verify, sign and publish the complete release
         env:
           GH_TOKEN: ${{ github.token }}
           GLYPH_RELEASE_KEY: ${{ secrets.GLYPH_RELEASE_KEY }}
-        run: python3 scripts/publish-release.py apps "${{ github.ref_name }}" "${{ github.repository }}" release-assets
+        run: >-
+          python3 scripts/publish-release.py apps
+          "${{ needs.detect.outputs.tag }}"
+          "${{ github.repository }}"
+          release-assets
+          --targets "${{ needs.detect.outputs.targets }}"

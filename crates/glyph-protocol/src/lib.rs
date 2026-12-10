@@ -1659,7 +1659,8 @@ pub mod mcp {
                                 "np_lyrics": { "type": "boolean", "description": "Lyrics next to the cover in Now Playing. Kept on the device that answers." },
                                 "np_lyric_line": { "type": "boolean", "description": "One synced lyric line in phone Now Playing. Kept on the device that answers." },
                                 "np_cover_color": { "type": "boolean", "description": "Colour from the cover in phone Now Playing. Kept on the device that answers." },
-                                "np_cover_bg": { "type": "boolean", "description": "Moving cover colour behind desktop Now Playing. Kept on the device that answers." }
+                                "np_cover_bg": { "type": "boolean", "description": "Moving cover colour behind desktop Now Playing. Kept on the device that answers." },
+                                "np_bg": { "type": "string", "enum": ["cover", "artist", "off"], "description": "Now Playing background style: cover (moving cover colors), artist (artist picture), or off. Kept on the device that answers." }
                             }
                         },
                         "recommendations": {
@@ -2717,7 +2718,18 @@ pub mod jam {
         Host { online: bool },
         /// No more pushes for now: long poll instead.
         Fallback,
+        /// Server -> app: this room supports direct `SendOp`, `Op`, and `PushNow`.
+        Ready,
+        /// Guest -> server: send a jam op directly to the host over WS.
+        SendOp { op: Op },
+        /// Server -> host: direct guest op pushed over WS (no `/ops` poll needed).
+        Op { op: OpFrom },
+        /// Host -> server: fast position update pushed directly to guests over WS.
+        PushNow { now: Now },
     }
+
+    /// Upgrade header sent by apps that support `Live::Op` and ephemeral `Live::Now` (`rev: 0`).
+    pub const LIVE_VERSION_HEADER: &str = "x-glyph-jam-live-v";
 
     /// Keepalive the apps send; the server answers [`LIVE_PONG`].
     pub const LIVE_PING: &str = "ping";

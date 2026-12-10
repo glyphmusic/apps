@@ -1,0 +1,61 @@
+<script lang="ts">
+  // One full-width cover of the full-bleed player carousel. Its left and
+  // right edges fade out so neighbouring covers blend instead of meeting hard.
+  import Cover from "../components/Cover.svelte";
+  import { backend } from "../api/backend";
+  import type { Track } from "../api/types";
+
+  let { track, width, off = 0 }: { track: Track; width: number; off?: number } = $props();
+
+  let url = $state<string | null>(null);
+  $effect(() => {
+    const tr = track;
+    const b = backend();
+    let alive = true;
+    void (b.coverHigh ? b.coverHigh(tr).catch(() => null) : Promise.resolve(null))
+      .then((hi) => hi ?? b.cover(tr).catch(() => null))
+      .then((u) => { if (alive) url = u ?? null; })
+      .catch(() => {});
+    return () => { alive = false; };
+  });
+</script>
+
+<div class="hs" style:--e={Math.min(1, Math.abs(off) / (width * 0.4))}>
+  <div class="mk">{#if url}
+    <img src={url} alt="" decoding="async" draggable="false" onerror={() => (url = null)} />
+  {:else}
+    <div class="fb"><Cover {track} size={Math.min(width, 420)} radius={0} /></div>
+  {/if}</div>
+  <!-- Edge strips blur and darken the sides while swiping; the cover itself never changes. -->
+  <i class="ed l" aria-hidden="true"></i>
+  <i class="ed r" aria-hidden="true"></i>
+</div>
+
+<style>
+  .hs { position: relative; width: 100%; height: 100%; overflow: hidden; }
+  .mk {
+    width: 100%; height: 100%;
+    -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 calc(var(--e, 0) * 120px), #000 calc(100% - var(--e, 0) * 120px), transparent 100%);
+    mask-image: linear-gradient(90deg, transparent 0, #000 calc(var(--e, 0) * 120px), #000 calc(100% - var(--e, 0) * 120px), transparent 100%);
+  }
+  img { width: 100%; height: 100%; object-fit: cover; object-position: center; display: block; }
+  .ed {
+    position: absolute; top: 0; bottom: 0; width: 90px; opacity: var(--e, 0); pointer-events: none;
+    transition: opacity .2s linear;
+    -webkit-backdrop-filter: blur(7px);
+    backdrop-filter: blur(7px);
+  }
+  .ed.l {
+    left: 0;
+    background: linear-gradient(90deg, rgba(8, 8, 10, .15), rgba(8, 8, 10, 0));
+    -webkit-mask-image: linear-gradient(90deg, #000 0%, #000 35%, transparent 100%);
+    mask-image: linear-gradient(90deg, #000 0%, #000 35%, transparent 100%);
+  }
+  .ed.r {
+    right: 0;
+    background: linear-gradient(270deg, rgba(8, 8, 10, .15), rgba(8, 8, 10, 0));
+    -webkit-mask-image: linear-gradient(270deg, #000 0%, #000 35%, transparent 100%);
+    mask-image: linear-gradient(270deg, #000 0%, #000 35%, transparent 100%);
+  }
+  .fb { width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; overflow: hidden; }
+</style>

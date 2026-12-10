@@ -26,7 +26,7 @@
   import { isPartHidden } from "../settings/plugin-parts.svelte";
   import { close, isMac, isMaximized, minimize, titlebarDown, toggleMaximize, watchMaximized } from "../window";
   import { smoothSize } from "../motion";
-  let { search = $bindable() }: { search?: SearchField } = $props();
+  let { search = $bindable(), hidden = false, onhover }: { search?: SearchField; hidden?: boolean; onhover?: (on: boolean) => void } = $props();
   const mac = isMac();
   let maximized = $state(false);
   let searchReveal = $state(false);
@@ -115,7 +115,7 @@
 </script>
 
 <!-- svelte-ignore a11y_no_static_element_interactions -->
-<header class="tb" class:mac class:np={npMode} bind:this={titlebar} onmousedown={titlebarDown} data-part="titlebar">
+<header class="tb" class:mac class:np={npMode} class:hidden bind:this={titlebar} onmousedown={titlebarDown} onpointerenter={() => onhover?.(true)} onpointerleave={() => onhover?.(false)} data-part="titlebar">
   <div class="left" data-guide="np-back">
     {#if npMode}
       <button
@@ -179,18 +179,34 @@
       >
         <ModeSwitch minimal />
         {#if !app.videoMode}
-          {@const coverBg = app.config.ui.np_cover_bg === true}
+          {@const bgMode = app.npBgMode}
+          {@const bgNext = bgMode === "cover" ? "artist" : bgMode === "artist" ? "off" : "cover"}
+          {@const bgTip = `${t("np.bg.title")}: ${t(`np.bg.${bgMode}`)}`}
           <button
             type="button"
             class="np-tog"
             transition:fade={{ duration: 160 }}
-            class:on={coverBg}
-            role="switch"
-            aria-checked={coverBg}
-            aria-label={t("np.cover_bg")}
-            use:tip={t("np.cover_bg")}
-            onclick={(e) => { e.stopPropagation(); app.setConfig((c) => { c.ui.np_cover_bg = !coverBg; }); }}
-          ><Icon name="palette" size={14} /></button>
+            class:on={bgMode !== "off"}
+            aria-label={bgTip}
+            use:tip={bgTip}
+            onclick={(e) => { e.stopPropagation(); app.setNpBgMode(bgNext); }}
+            oncontextmenu={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              app.closeMenus();
+              app.controlMenu = {
+                menu: "pick",
+                x: e.clientX,
+                y: e.clientY,
+                title: t("np.bg.title"),
+                options: [
+                  { icon: "palette", label: t("np.bg.cover"), on: bgMode === "cover", run: () => app.setNpBgMode("cover") },
+                  { icon: "image", label: t("np.bg.artist"), on: bgMode === "artist", run: () => app.setNpBgMode("artist") },
+                  { icon: "ban", label: t("np.bg.off"), on: bgMode === "off", run: () => app.setNpBgMode("off") },
+                ],
+              };
+            }}
+          ><Icon name={bgMode === "artist" ? "image" : "palette"} size={14} /></button>
         {/if}
         {#if app.showLyrics && !app.videoMode && app.lyrics.lyrics && !app.lyrics.loading}
           <span class="np-extra" transition:fade={{ duration: 160 }}>
@@ -319,7 +335,8 @@
 
 <style>
   .tb { position: relative; flex: none; height: var(--titlebar-h); width: 100%; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 420px) minmax(0, 1fr); align-items: center; gap: 12px; padding: 0 8px 0 18px; z-index: 20; container-type: inline-size; }
-  .tb { transition: padding-left .15s var(--ease); }
+  .tb { transition: padding-left .15s var(--ease), opacity .32s ease-out, transform .36s cubic-bezier(.22, 1, .36, 1); }
+  .tb.hidden { opacity: 0; transform: translateY(-8px); pointer-events: none; }
   .tb.np { padding-left: 8px; }
   .tb.mac { padding-left: 84px; }
   .left { justify-self: start; display: flex; align-items: center; gap: 14px; min-width: 0; }

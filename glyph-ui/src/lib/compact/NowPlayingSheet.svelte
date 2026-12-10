@@ -9,6 +9,7 @@
   import { onDestroy, untrack } from "svelte";
   import { fade } from "svelte/transition";
   import Cover from "../components/Cover.svelte";
+  import HeroSlide from "./HeroSlide.svelte";
   import Decode from "../components/Decode.svelte";
   import { cornerPx } from "../corners";
   import SongTitle from "../components/SongTitle.svelte";
@@ -34,6 +35,7 @@
   import { accentTile, themeColors } from "../theme";
   import { ensureCoverPalette, getCoverPalette, rgbCss } from "./cover-palette.svelte";
   import { rating, splitArtists, trackKey, type Track } from "../api/types";
+  import { backend } from "../api/backend";
   import { fadeEdges, fx, haptic, press, setUiSuspended } from "../ui.svelte";
   import { phone, drag, sheetIn, sheetOut, shouldClose, SIDE, SWIPE_ACT } from "./cstate.svelte";
   import { carouselSlides, inferTrackSlideDir, makeSlideSnapshot, nextTrack, prevTrack, type TrackSlideSnapshot } from "./track-slide";
@@ -124,8 +126,6 @@
   const art = $derived(low
     ? Math.max(120, Math.min(Math.round(vw * 0.42), availH - padTop - 28))
     : Math.max(96, Math.min(vw - SIDE * 2, availH - overhead)));
-  // Side covers start fully off screen (a safe gap so no edge peeks in).
-  const slideStep = $derived(Math.max(art + SIDE, Math.ceil((vw + art) / 2)) + 16);
   const sk = $derived(Math.min(1, Math.max(0, (scrolled - art - (180 - Math.round(c * 24))) / 40)));
   const dur = $derived(app.duration ?? 0);
   const frac = $derived(dur ? Math.min(1, app.position / dur) : 0);
@@ -172,8 +172,28 @@
     return o && (o.kind !== "speaker" || app.config.audio.output_device) ? o : null;
   });
   const tile = $derived(accentTile(0.24, 0.5, themeColors(app.config.visuals.theme).accent));
-  // Cover-derived ambient glow behind the artwork (toggleable via ui.np_cover_color).
-  const useCoverColor = $derived(app.config.ui.np_cover_color !== false);
+  const bgMode = $derived(app.npBgMode);
+  const fullBleed = $derived(bgMode === "artist" && !app.videoMode && !low);
+  // Side covers start fully off screen (a safe gap so no edge peeks in).
+  const slideStep = $derived(fullBleed ? vw : Math.max(art + SIDE, Math.ceil((vw + art) / 2)) + 16);
+
+  // Full-bleed background on mobile: the song cover fills the top (no artist photo).
+  let heroCoverUrl = $state<string | null>(null);
+  $effect(() => {
+    const tr = viewCur;
+    if (!fullBleed) { heroCoverUrl = null; return; }
+    const b = backend();
+    let alive = true;
+    void (b.coverHigh ? b.coverHigh(tr).catch(() => null) : Promise.resolve(null))
+      .then((hi) => hi ?? b.cover(tr).catch(() => null))
+      .then((u) => { if (alive) heroCoverUrl = u ?? null; })
+      .catch(() => {});
+    return () => { alive = false; };
+  });
+  const heroImg = $derived(fullBleed ? heroCoverUrl : null);
+
+  // Cover-derived ambient glow behind the artwork (active in "cover" background mode).
+  const useCoverColor = $derived(bgMode === "cover");
   function coverGlowOf(pal: ReturnType<typeof getCoverPalette>): string {
     if (!pal) return "";
     const dark = rgbCss(pal[0]);
@@ -439,9 +459,17 @@
 
 <svelte:window bind:innerHeight={vh} />
 
-<div class="sheet" data-part="now-playing" style:transform="translateY({y}px)" style:border-radius={y > 0 ? `${cornerPx(22)} ${cornerPx(22)} 0 0` : undefined} class:settle={y === 0} class:dragging={y > 0}
+<div class="sheet" class:bleed={fullBleed} data-part="now-playing" style:transform="translateY({y}px)" style:border-radius={y > 0 ? `${cornerPx(22)} ${cornerPx(22)} 0 0` : undefined} class:settle={y === 0} class:dragging={y > 0}
   in:sheetIn|global={{ duration: rising ? 0 : 380 }} onintroend={() => requestAnimationFrame(() => (settled = true))} out:sheetOut|global={{ duration: 230, radius: true }}
   onoutrostart={(e) => ((e.currentTarget as HTMLElement).style.pointerEvents = "none")}>
+  {#if fullBleed && heroImg}
+    {#key heroImg}
+      <div class="bleed-bg" transition:fade={{ duration: 480 }} aria-hidden="true">
+        <img class="bleed-blur" src={heroImg} alt="" decoding="async" onerror={() => (heroCoverUrl = null)} />
+        <div class="bleed-wash"></div>
+      </div>
+    {/key}
+  {/if}
   <div class="glow" style:opacity={coverGlow || peekGlow ? (app.videoMode ? 0.3 : Math.max(0.16, 1 - sk * 0.84)) : 0}>
     <div class="glow-base" class:settle={carSettling} class:instant={fx.reduce} style:opacity={1 - peekK}>
       <div class="glow-l" class:on={glowSlot === 0 && !!glowSlots[0]} class:instant={fx.reduce} style:background={glowSlots[0]}></div>
@@ -449,24 +477,34 @@
     </div>
     <div class="glow-peek" class:settle={carSettling} class:instant={fx.reduce} style:opacity={peekK} style:background={peekGlow}></div>
   </div>
-  <div class="hdr" style:background="rgba(15,15,15,{0.94 * sk})"
+  <div class="hdr" class:bleed-hdr={fullBleed} style:background="rgba(15,15,15,{0.94 * sk})"
     use:drag={{ axis: "y", move: (_, dy) => (pull = Math.max(0, dy)), end: (_, dy, _vx, vy) => { if (shouldClose(dy, vy)) { close(); return; } pull = 0; } }}>
     {#if sk < 0.5}
       <div class="normal" style:opacity={1 - sk * 2}>
-        <IconAction name="chevron-down" onclick={close} />
-        {#if app.queue.context && fromTarget}
-          <!-- "Playing from": a tap opens that playlist, album or artist. -->
-          <button class="from link" onclick={() => { if (app.openPlayingFrom()) close(); }}>
-            <span class="pf">{t("np.playing_from")}</span>
-            <span class="pn-row"><span class="pn trunc">{app.queue.context}</span><Icon name="chevron-right" size={13} color="var(--dim)" /></span>
+        {#if fullBleed}
+          <button type="button" class="bleed-btn" aria-label={t("nav.back")} onclick={close}>
+            <Icon name="chevron-down" size={20} color="#fff" />
+          </button>
+          <span class="bleed-sp"></span>
+          <button type="button" class="bleed-btn" aria-label={t("tip.ellipsis-vertical")} onclick={(e) => app.openCtx({ x: e.clientX, y: e.clientY, track: cur, nowPlaying: true })}>
+            <Icon name="ellipsis-vertical" size={18} color="#fff" />
           </button>
         {:else}
-          <div class="from">
-            {#if app.queue.context}<span class="pf">{t("np.playing_from")}</span><span class="pn trunc">{app.queue.context}</span>
-            {:else}<span class="pn">{t("nav.now_playing")}</span>{/if}
-          </div>
+          <IconAction name="chevron-down" onclick={close} />
+          {#if app.queue.context && fromTarget}
+            <!-- "Playing from": a tap opens that playlist, album or artist. -->
+            <button class="from link" onclick={() => { if (app.openPlayingFrom()) close(); }}>
+              <span class="pf">{t("np.playing_from")}</span>
+              <span class="pn-row"><span class="pn trunc">{app.queue.context}</span><Icon name="chevron-right" size={13} color="var(--dim)" /></span>
+            </button>
+          {:else}
+            <div class="from">
+              {#if app.queue.context}<span class="pf">{t("np.playing_from")}</span><span class="pn trunc">{app.queue.context}</span>
+              {:else}<span class="pn">{t("nav.now_playing")}</span>{/if}
+            </div>
+          {/if}
+          <IconAction name="ellipsis-vertical" onclick={(e) => app.openCtx({ x: e.clientX, y: e.clientY, track: cur, nowPlaying: true })} />
         {/if}
-        <IconAction name="ellipsis-vertical" onclick={(e) => app.openCtx({ x: e.clientX, y: e.clientY, track: cur, nowPlaying: true })} />
       </div>
     {:else}
       <button class="mb" style:opacity={sk * 2 - 1} onclick={() => scroller?.scrollTo({ top: 0, behavior: "smooth" })}>
@@ -480,14 +518,24 @@
     {/if}
   </div>
 
-  <div class="scroll body" bind:this={scroller} bind:clientWidth={vw} bind:clientHeight={bodyH} use:fadeEdges={{ top: 18, bottom: 18 }} onscroll={() => (scrolled = scroller?.scrollTop ?? 0)}
+  <div class="scroll body" bind:this={scroller} bind:clientWidth={vw} bind:clientHeight={bodyH} use:fadeEdges={{ top: fullBleed ? 0 : 18, bottom: 18 }} onscroll={() => (scrolled = scroller?.scrollTop ?? 0)}
     use:drag={{ axis: "y", onlyAtTop: () => (scroller?.scrollTop ?? 0) <= 0, move: (_, dy) => (pull = Math.max(0, dy)), end: (_, dy, _vx, vy) => { if (shouldClose(dy, vy)) { close(); return; } pull = 0; } }}>
-    <div class="content" bind:this={contentEl} style:padding-top="{padTop}px">
+    <div class="content" class:bleed-content={fullBleed} bind:this={contentEl} style:padding-top={fullBleed ? "0px" : `${padTop}px`}>
       <div class="hero" class:low>
       <div class="art">
       {#if app.videoMode}
         <div class="vstage">
           <VideoPlayer compact={true} onOpenPicker={() => (phone.videoPickerOpen = true)} />
+        </div>
+      {:else if fullBleed}
+        <div class="bleed-hero" use:drag={{ axis: "x", move: carouselMove, end: carouselEnd }}>
+          <div class="hz" style:transform="scale({1 + Math.min(1, Math.max(0, scrolled / 320)) * 0.28})">
+            <div class="strip" bind:this={carStrip} class:settle={carSettling} style:transform="translateX({ax}px)">
+              {#each carouselSlides(viewPrev, viewCur, viewNext, ax) as s (s.id)}
+                <span class="hc" style:left="{s.pos * slideStep}px"><HeroSlide track={s.track} width={vw} off={s.pos * slideStep + ax} /></span>
+              {/each}
+            </div>
+          </div>
         </div>
       {:else}
         <div class="car" style:width="{art}px" style:height="{art}px" use:drag={{ axis: "x", move: carouselMove, end: carouselEnd }}>
@@ -622,6 +670,46 @@
 
 <style>
   .sheet { position: fixed; inset: 0; z-index: 40; display: flex; flex-direction: column; overflow: hidden; background: #080808; }
+  .sheet.bleed .hdr.bleed-hdr { position: absolute; left: 0; right: 0; top: 0; z-index: 5; }
+  .bleed-bg { position: absolute; inset: 0; z-index: 0; pointer-events: none; overflow: hidden; }
+  .bleed-blur { width: 100%; height: 100%; object-fit: cover; object-position: center; transform: scale(1.22); filter: blur(48px) saturate(1.28) brightness(.44); display: block; }
+  .bleed-wash { position: absolute; inset: 0; background: linear-gradient(180deg, rgba(8, 8, 10, .18) 0%, rgba(8, 8, 10, .42) 52%, rgba(8, 8, 10, .78) 100%); }
+  .bleed-btn {
+    width: 38px;
+    height: 38px;
+    margin: 0 10px;
+    border-radius: 8px;
+    background: rgba(24, 24, 28, .44);
+    backdrop-filter: blur(16px);
+    -webkit-backdrop-filter: blur(16px);
+    display: grid;
+    place-items: center;
+    transition: transform .16s var(--ease), background-color .14s ease-out;
+  }
+  .bleed-btn:active { transform: scale(.92); background: rgba(24, 24, 28, .66); }
+  .bleed-sp { flex: 1; }
+  .bleed-hero {
+    position: relative;
+    margin: 0 -24px -38px;
+    height: clamp(320px, 55vh, 520px);
+    overflow: hidden;
+    touch-action: pan-y;
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-mask-image: linear-gradient(180deg, #000 0%, #000 66%, rgba(0, 0, 0, .55) 84%, transparent 100%);
+    mask-image: linear-gradient(180deg, #000 0%, #000 66%, rgba(0, 0, 0, .55) 84%, transparent 100%);
+  }
+  .bleed-hero-img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    object-position: center;
+    display: block;
+    transition: transform .24s var(--ease);
+  }
+  .hz { position: absolute; inset: 0; transform-origin: 50% 40%; will-change: transform; }
+  .hc { position: absolute; top: 0; width: 100%; height: 100%; }
+  .bleed-hero-fallback { width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; overflow: hidden; }
   .sheet.settle { transition: transform .24s var(--ease), border-radius .22s var(--ease); }
   .sheet.dragging { will-change: transform; }
   .glow { position: absolute; inset: 0 0 auto; height: 78%; pointer-events: none; transition: opacity .45s ease-out; }

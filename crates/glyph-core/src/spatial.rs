@@ -34,8 +34,8 @@ const MAX_ENTRIES: usize = 20_000;
 /// Pause after each check that went to YouTube.
 const PACE: Duration = Duration::from_millis(900);
 /// Search results looked at, and how many matching uploads are checked.
-const SEARCH_N: usize = 8;
-const MAX_CANDIDATES: usize = 3;
+const SEARCH_N: usize = 12;
+const MAX_CANDIDATES: usize = 6;
 /// Lengths may differ this much between the song and its 5.1 upload.
 const MAX_LENGTH_DIFF_MS: u64 = 15_000;
 
@@ -192,9 +192,27 @@ fn main_artist(artist: &str) -> &str {
     artist[..end].trim()
 }
 
-/// Words in an upload title that mean a different recording.
-const OTHER_VERSION: [&str; 12] =
-    ["cover", "karaoke", "instrumental", "remix", "live", "nightcore", "slowed", "reverb", "sped", "acoustic", "piano", "8d"];
+/// Words in an upload title that mean a different recording or a stereo-only
+/// effect / isolated stem.
+const OTHER_VERSION: [&str; 16] = [
+    "cover", "karaoke", "instrumental", "remix", "live", "nightcore", "slowed", "reverb",
+    "sped", "acoustic", "piano", "8d", "binaural", "isolated", "stems", "acapella",
+];
+
+/// Phrases that mean only a subset of channels (not the full song).
+const STEM_PHRASES: [&str; 2] = ["channels only", "surround only"];
+
+/// Markers that an alternative upload is actually trying to be a surround mix.
+const SURROUND_HINTS: [&str; 11] = [
+    "5.1", "7.1", "surround", "atmos", "multichannel", "multi-channel",
+    "dts", "quadraphonic", "spatial", "sacd", "dolby",
+];
+
+fn has_surround_hint(cand: &Track) -> bool {
+    let title = cand.title.to_lowercase();
+    let artist = cand.artist.to_lowercase();
+    SURROUND_HINTS.iter().any(|h| title.contains(h) || artist.contains(h))
+}
 
 /// `true` when `cand` is plausibly the same recording as `t`.
 fn same_song(t: &Track, cand: &Track) -> bool {
@@ -205,11 +223,15 @@ fn same_song(t: &Track, cand: &Track) -> bool {
     }
     let cand_title = words(&cand.title);
     let cand_all: Vec<String> = cand_title.iter().cloned().chain(words(&cand.artist)).collect();
-    if !title.iter().all(|w| cand_title.contains(w)) || !artist.iter().all(|w| cand_all.contains(w)) {
+    if !title.iter().all(|w| cand_all.contains(w)) || !artist.iter().all(|w| cand_all.contains(w)) {
         return false;
     }
     let original = words(&t.title);
     if OTHER_VERSION.iter().any(|w| cand_title.iter().any(|c| c == w) && !original.iter().any(|o| o == w)) {
+        return false;
+    }
+    let low_title = cand.title.to_lowercase();
+    if STEM_PHRASES.iter().any(|p| low_title.contains(p)) {
         return false;
     }
     match (t.duration_ms, cand.duration_ms) {
@@ -302,7 +324,7 @@ pub(crate) async fn check(
                 let picks = found
                     .into_iter()
                     .map(|c| c.track)
-                    .filter(|c| own.as_deref() != Some(c.id.as_str()) && same_song(t, c))
+                    .filter(|c| own.as_deref() != Some(c.id.as_str()) && has_surround_hint(c) && same_song(t, c))
                     .take(MAX_CANDIDATES);
                 for cand in picks {
                     let r = probe_video(yt, &cand.id).await;
@@ -358,10 +380,15 @@ mod tests {
         let song = track("Money (2011 Remaster)", "Pink Floyd", Some(382_000));
         assert!(same_song(&song, &track("Pink Floyd - Money 5.1 Surround", "Some Channel", Some(384_000))));
         assert!(same_song(&song, &track("Money [5.1]", "Pink Floyd", None)));
+        assert!(same_song(&song, &track("Pink Floyd (5.1 Surround)", "Money", Some(382_000))));
         assert!(!same_song(&song, &track("Money 5.1", "Other Band", Some(382_000))));
         assert!(!same_song(&song, &track("Pink Floyd - Money (Live) 5.1", "x", Some(382_000))));
+        assert!(!same_song(&song, &track("Pink Floyd - Money (Binaural Surround)", "x", Some(382_000))));
+        assert!(!same_song(&song, &track("Pink Floyd - Money (5.1 Surround Channels Only)", "x", Some(382_000))));
         assert!(!same_song(&song, &track("Pink Floyd - Money 5.1", "x", Some(500_000))));
         assert!(!same_song(&song, &track("Pink Floyd - Time 5.1", "x", Some(382_000))));
+        assert!(has_surround_hint(&track("Money (5.1 Surround)", "Pink Floyd", Some(382_000))));
+        assert!(!has_surround_hint(&track("Money (2023 Remaster)", "Pink Floyd", Some(382_000))));
         let live = track("Money (Live)", "Pink Floyd", None);
         assert!(same_song(&live, &track("Pink Floyd - Money live 5.1", "x", None)));
 

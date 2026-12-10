@@ -40,6 +40,7 @@ data class Track(
 @Serializable
 data class PlayState(
     val acknowledgements: Boolean = false,
+    @SerialName("live_commands") val liveCommands: Boolean = false,
     val track: Track? = null,
     val playing: Boolean = false,
     @SerialName("position_ms") val positionMs: Long = 0,
@@ -212,6 +213,12 @@ class Api(private val base: String, private val installId: String, private val u
         /** What the watch reports about itself: nothing playing, takes no commands. */
         val WATCH_STATE = PlayState(available = false, volume = 0f)
         const val LIVE_PING = "ping"
+
+        fun liveSendFrame(target: String, command: Command): String = buildJsonObject {
+            put("t", "send")
+            put("target", target)
+            put("command", command.json())
+        }.toString()
     }
 }
 

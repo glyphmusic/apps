@@ -10,6 +10,9 @@ pub const MAX_SYNC_UPCOMING: usize = 50;
 pub struct State {
     #[serde(default)]
     pub acknowledgements: bool,
+    /// Whether this app accepts direct `Live::Command` frames over `/v1/devices/playback/live`.
+    #[serde(default)]
+    pub live_commands: bool,
     pub track: Option<Track>,
     pub playing: bool,
     pub position_ms: u64,
@@ -62,6 +65,7 @@ impl State {
             || self.playing != next.playing
             || self.available != next.available
             || self.acknowledgements != next.acknowledgements
+            || self.live_commands != next.live_commands
             || self.duration_ms != next.duration_ms
             || (self.volume - next.volume).abs() > 0.005
             || self.manual_len != next.manual_len
@@ -87,14 +91,24 @@ impl State {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "t", rename_all = "snake_case")]
 pub enum Live {
-    /// Server → app: a command waits for this device; poll now.
+    /// Server -> app: a command waits for this device; poll now.
     Wake,
-    /// App → server: this app's own state, sent when it [`State::differs`].
+    /// App -> server: this app's own state, sent when it [`State::differs`].
     Report { state: State },
-    /// Server → apps: another device of the account changed.
+    /// Server -> apps: another device of the account changed.
     State { device: String, state: State },
-    /// Server → apps: a device's live line closed (it may still poll).
+    /// Server -> apps: a device's live line closed (it may still poll).
     Gone { device: String },
+    /// Server -> app: this room supports direct `Live::Send` / `Live::Command`.
+    Ready,
+    /// App -> server: send a control command directly to another device over WS.
+    Send { target: String, command: Command },
+    /// Server -> app: direct control command pushed over WS (no poll needed).
+    Command { command: Command },
+    /// Server -> sender app: confirmed command (`Transfer` / `Download`) was acknowledged.
+    Receipt { receipt: Receipt },
+    /// Server -> app: an MCP call or approval waits; pull now (`wait=0`).
+    McpWake,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -160,6 +174,35 @@ pub enum Command {
     Repeat {
         mode: String,
     },
+}
+
+impl Command {
+    /// Checks command arguments before accepting or relaying.
+    pub fn validate(&self) -> Result<(), &'static str> {
+        match self {
+            Command::Transfer { tracks, index, position_ms, .. }
+                if tracks.is_empty() || tracks.len() > 100 || *index >= tracks.len() || *position_ms > 604_800_000 =>
+            {
+                Err("invalid transfer")
+            }
+            Command::Volume { volume } if !volume.is_finite() || !(0.0..=1.0).contains(volume) => {
+                Err("invalid volume")
+            }
+            Command::Seek { position_ms } if *position_ms > 604_800_000 => Err("invalid seek"),
+            Command::QueueAdd { tracks, .. } if tracks.is_empty() || tracks.len() > 100 => {
+                Err("invalid queue add")
+            }
+            Command::Repeat { mode } if !matches!(mode.as_str(), "off" | "all" | "one") => {
+                Err("invalid repeat mode")
+            }
+            _ => Ok(()),
+        }
+    }
+
+    /// True when this command needs confirmed delivery (`Transfer`, `Download`).
+    pub fn requires_confirm(&self) -> bool {
+        matches!(self, Command::Transfer { .. } | Command::Download { .. })
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

@@ -69,7 +69,7 @@ After a local Cargo build, run `./scripts/clean-builds.ps1 -KeepProfile debug`.
 
 ## Status
 
-Every command the UI calls is there (189), and every part of the GPUI app
+Every command the UI calls is there (278), and every part of the GPUI app
 was compared function by function with the Tauri side and ported
 (playback, search, feeds, artist pages, account and sync, jam and devices,
 plugins, MCP, import and transfer, downloads, settings, sleep timer, stats,
@@ -83,8 +83,6 @@ To check that nothing is missing, compare `call("...")` in `glyph-ui/src`
 
 ## Left on purpose
 
-- Profile follow: neither the server nor glyph-core has it (the GPUI app
-  had no follow either); `profile_follow` does nothing.
 - Error texts that come from glyph-core itself stay English, as in GPUI.
 
 ## Not checked yet

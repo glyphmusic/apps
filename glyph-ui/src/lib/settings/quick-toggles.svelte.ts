@@ -21,7 +21,6 @@ const TOGGLES: Record<string, QuickToggle> = {
   "sp.appearance.startup": cfg((c) => c.visuals.startup_animation, (c, v) => { c.visuals.startup_animation = v; }),
   "sp.appearance.list_glow": cfg((c) => c.ui.list_glow !== false, (c, v) => { c.ui.list_glow = v; }),
   "sp.appearance.cover_color": cfg((c) => c.ui.np_cover_color !== false, (c, v) => { c.ui.np_cover_color = v; }),
-  "sp.appearance.cover_bg": cfg((c) => c.ui.np_cover_bg === true, (c, v) => { c.ui.np_cover_bg = v; }),
   "sp.system.clipboard_links": cfg((c) => c.desktop.clipboard_links !== false, (c, v) => { c.desktop.clipboard_links = v; }),
   "sp.discord": cfg((c) => c.integrations.discord_presence, (c, v) => { c.integrations.discord_presence = v; }),
   "update.auto": cfg((c) => c.updates.auto_install, (c, v) => { c.updates.auto_install = v; }),

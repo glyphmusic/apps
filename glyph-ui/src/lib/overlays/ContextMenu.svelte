@@ -59,7 +59,7 @@
   } from "../pages/lists/actions";
 
   const MENU_W = 244, SUB_W = 228, SUB_GAP = 5;
-  type Sub = "playlist" | "recommend" | "more" | "storage" | "versions" | "artists" | "people" | "folder" | "sort" | "sleep" | "devices" | null;
+  type Sub = "playlist" | "recommend" | "more" | "storage" | "versions" | "artists" | "people" | "folder" | "sort" | "sleep" | "devices" | "npbg" | null;
   type MoreSub = "artists" | "storage" | "versions" | "devices" | null;
 
   let m = $state(app.ctx!);
@@ -124,6 +124,7 @@
     : sub === "sort" ? t("sort.title")
     : sub === "sleep" ? t("tip.timer")
     : sub === "devices" ? t("dl_device.menu")
+    : sub === "npbg" ? t("np.bg.title")
     : "",
   );
   // List and folder menus name the list, not its first song.
@@ -285,6 +286,25 @@
     <Sep />
     <MenuItem icon="circle-minus" label={t("ctx.remove_from_folder")} onclick={run(() => app.movePlaylistToFolder(id, null))} />
   {/if}
+{/snippet}
+
+{#snippet npBgBody()}
+  {@const bgMode = app.npBgMode}
+  <button class="sort-row" class:on={bgMode === "cover"} role="menuitemradio" aria-checked={bgMode === "cover"} onclick={run(() => app.setNpBgMode("cover"))}>
+    <Icon name="palette" size={compact ? 18 : 15} color={bgMode === "cover" ? "var(--accent)" : "rgba(255,255,255,.7)"} />
+    <span class="sort-lb trunc">{t("np.bg.cover")}</span>
+    {#if bgMode === "cover"}<Icon name="check" size={compact ? 16 : 14} color="var(--accent)" />{/if}
+  </button>
+  <button class="sort-row" class:on={bgMode === "artist"} role="menuitemradio" aria-checked={bgMode === "artist"} onclick={run(() => app.setNpBgMode("artist"))}>
+    <Icon name="image" size={compact ? 18 : 15} color={bgMode === "artist" ? "var(--accent)" : "rgba(255,255,255,.7)"} />
+    <span class="sort-lb trunc">{t(compact ? "np.bg.fullcover" : "np.bg.artist")}</span>
+    {#if bgMode === "artist"}<Icon name="check" size={compact ? 16 : 14} color="var(--accent)" />{/if}
+  </button>
+  <button class="sort-row" class:on={bgMode === "off"} role="menuitemradio" aria-checked={bgMode === "off"} onclick={run(() => app.setNpBgMode("off"))}>
+    <Icon name="ban" size={compact ? 18 : 15} color={bgMode === "off" ? "var(--accent)" : "rgba(255,255,255,.7)"} />
+    <span class="sort-lb trunc">{t("np.bg.off")}</span>
+    {#if bgMode === "off"}<Icon name="check" size={compact ? 16 : 14} color="var(--accent)" />{/if}
+  </button>
 {/snippet}
 
 {#snippet saveMark(on: boolean)}
@@ -613,7 +633,7 @@
     {@const isLyricsOnly = app.view === "now_playing" && !app.zen && app.lyricsOnly && !app.videoMode}
     {@const isVideo = app.view === "now_playing" && !app.zen && app.videoMode}
     {@const isZen = app.view === "now_playing" && app.zen}
-    {@const coverBg = app.config?.ui.np_cover_bg === true}
+    {@const bgMode = app.npBgMode}
     <button class="sort-row" class:on={isSplit} role="menuitemradio" aria-checked={isSplit} onpointerenter={closesSub}
       onclick={run(() => { app.zen = false; app.videoMode = false; app.lyricsOnly = false; ensureNowPlaying(); })}>
       <Icon name={app.showLyrics ? "layout-split" : "music-2"} size={compact ? 18 : 15} color={isSplit ? "var(--accent)" : "rgba(255,255,255,.7)"} />
@@ -662,12 +682,12 @@
         {#if app.miniShown}<Icon name="check" size={14} color="var(--accent)" />{/if}
       </button>
     {/if}
-    <button class="sort-row" class:on={coverBg} role="menuitemcheckbox" aria-checked={coverBg} onpointerenter={closesSub}
-      onclick={run(() => { void app.setConfig((c) => { c.ui.np_cover_bg = !(c.ui.np_cover_bg === true); }); })}>
-      <Icon name="palette" size={compact ? 18 : 15} color={coverBg ? "var(--accent)" : "rgba(255,255,255,.7)"} />
-      <span class="sort-lb trunc">{t("np.cover_bg")}</span>
-      {#if coverBg}<Icon name="check" size={compact ? 16 : 14} color="var(--accent)" />{/if}
-    </button>
+    <MenuItem icon={bgMode === "artist" ? "image" : "palette"} label={t("np.bg.title")} color={bgMode !== "off" ? "var(--accent)" : undefined} sub open={!compact && subOpen("npbg")}
+      onenter={() => { if (!compact) sub = "npbg"; }} onclick={compact ? () => setSub("npbg") : undefined}>
+      {#if !compact && subOpen("npbg")}
+        <Flyout {flip}>{@render npBgBody()}</Flyout>
+      {/if}
+    </MenuItem>
     {#if tr}
       {@const song = tr}
       <Sep />
@@ -863,8 +883,9 @@
 
   {#if compact && m.nowPlaying && !m.save}
     {@const lyricLine = app.config.ui.np_lyric_line !== false}
-    {@const coverColor = app.config.ui.np_cover_color !== false}
+    {@const bgMode = app.npBgMode}
     <Sep />
+    <MenuItem icon={bgMode === "artist" ? "image" : "palette"} label={t("np.bg.title")} sub onclick={() => setSub("npbg")} />
     <button
       class="sw-row"
       role="switch"
@@ -874,16 +895,6 @@
       <Icon name="mic-vocal" size={18} color="rgba(255,255,255,.7)" />
       <span class="sw-lb trunc">{t("ctx.lyric_line")}</span>
       <span class="sw-tog" class:on={lyricLine} aria-hidden="true"><span class="sw-knob"></span></span>
-    </button>
-    <button
-      class="sw-row"
-      role="switch"
-      aria-checked={coverColor}
-      onclick={() => app.setConfig((c) => { c.ui.np_cover_color = !(c.ui.np_cover_color !== false); })}
-    >
-      <Icon name="palette" size={18} color="rgba(255,255,255,.7)" />
-      <span class="sw-lb trunc">{t("ctx.cover_color")}</span>
-      <span class="sw-tog" class:on={coverColor} aria-hidden="true"><span class="sw-knob"></span></span>
     </button>
   {/if}
 
@@ -963,6 +974,7 @@
             {:else if sub === "sort" && libCtx?.onSort}{@render libSortBody(libCtx)}
             {:else if sub === "sleep"}<SleepBody onpick={close} />
             {:else if sub === "devices" && tr}{@render devicesBody(tr)}
+            {:else if sub === "npbg"}{@render npBgBody()}
             {:else}{@render rootItems()}{/if}
           </div>
         {/key}

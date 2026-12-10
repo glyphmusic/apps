@@ -133,7 +133,13 @@
   @keyframes pick-pop { from { transform: scale(.7); } 60% { transform: scale(1.12); } to { transform: none; } }
   .all { height: 28px; padding: 0 10px; border-radius: 7px; background: rgba(255, 255, 255, .06); font-size: var(--sm); font-weight: 500; color: rgba(255, 255, 255, .8); transition: background-color .12s, color .12s; }
   .all:hover { background: rgba(255, 255, 255, .11); color: #fff; }
-  .pacts { display: flex; align-items: center; }
-  .grp { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+  /* The actions stay on one line: while the width animates in (or the bar is
+     narrow) the group must never break into a second row. If the bar is too
+     narrow, the whole group moves below the count, and on very small screens
+     it scrolls sideways instead of wrapping. */
+  .pacts { display: flex; align-items: center; flex-shrink: 0; max-width: 100%; overflow-x: auto; scrollbar-width: none; }
+  .pacts::-webkit-scrollbar { display: none; }
+  .grp { display: flex; align-items: center; flex-wrap: nowrap; gap: 6px; white-space: nowrap; }
+  .grp > :global(*) { flex-shrink: 0; }
   .sep { width: 1px; height: 18px; margin: 0 2px; background: rgba(255, 255, 255, .1); }
 </style>

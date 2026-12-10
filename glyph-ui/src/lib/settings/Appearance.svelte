@@ -91,10 +91,18 @@
       <Row label={t("sp.appearance.cover_color")} info={t("sp.appearance.cover_color.desc")}>
         <Tog on={app.config.ui.np_cover_color !== false} onchange={(x) => app.setConfig((c) => { c.ui.np_cover_color = x; })} label={t("sp.appearance.cover_color")} />
       </Row>
+      <Row label={t("np.bg.title")} info={t("np.bg.desc")}>
+        <Segmented
+          value={app.npBgMode}
+          options={[
+            { value: "off" as const, label: t("np.bg.off") },
+            { value: "cover" as const, label: t("np.bg.cover") },
+            { value: "artist" as const, label: t(mobile ? "np.bg.fullcover" : "np.bg.artist") },
+          ]}
+          onpick={(m) => app.setNpBgMode(m)}
+        />
+      </Row>
       {#if !mobile}
-        <Row label={t("sp.appearance.cover_bg")} info={t("sp.appearance.cover_bg.desc")}>
-          <Tog on={app.config.ui.np_cover_bg === true} onchange={(x) => app.setConfig((c) => { c.ui.np_cover_bg = x; })} label={t("sp.appearance.cover_bg")} />
-        </Row>
         <Row label={t("sp.appearance.throttle")} info={t("sp.appearance.throttle.desc")}>
           <Tog on={v.throttle_unfocused} onchange={(x) => app.setConfig((c) => { c.visuals.throttle_unfocused = x; })} label={t("sp.appearance.throttle")} />
         </Row>

@@ -36,6 +36,11 @@ use tokio::io::AsyncWriteExt;
 /// Automatic checks happen at most this often.
 pub const CHECK_INTERVAL_SECS: u64 = 24 * 3600;
 const MAX_DOWNLOAD_BYTES: u64 = 400 * 1024 * 1024;
+/// Whole update download. The shared client stops every request after 30 s,
+/// which cut large packages off on slower connections.
+const DOWNLOAD_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30 * 60);
+/// The download gives up when no data arrives for this long.
+const STALL_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(60);
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct UpdateInfo {
@@ -183,18 +188,51 @@ struct GhAsset {
 
 /// Names accepted as the release asset for `version` + `target`.
 pub fn asset_names(version: &str, target: &str) -> Vec<String> {
-    asset_names_for(version, target, appimage_path().is_some())
+    asset_names_for(version, target, appimage_path().is_some(), android_apk_variant())
 }
 
-fn asset_names_for(version: &str, target: &str, appimage: bool) -> Vec<String> {
+fn asset_names_for(version: &str, target: &str, appimage: bool, android_variant: Option<&str>) -> Vec<String> {
     let v = version.trim_start_matches(['v', 'V']);
     if target.ends_with("-android") {
-        return vec![format!("glyph-{v}-android.apk")];
+        return match android_variant {
+            Some(variant) if !variant.is_empty() => vec![format!("glyph-{v}-android-{variant}.apk")],
+            _ => vec![format!("glyph-{v}-android.apk")],
+        };
     }
     if appimage {
         return linux_arch(target).map(|a| vec![format!("glyph-{v}-linux-{a}.AppImage")]).unwrap_or_default();
     }
     vec![format!("glyph-{v}-{target}.zip"), format!("glyph-{v}-{target}.tar.gz")]
+}
+
+static ANDROID_APK_VARIANT: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+static SUGGESTED_ANDROID_VARIANT: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+
+/// Android: picks a variant APK (e.g. `"hyperos"` -> `glyph-{v}-android-hyperos.apk`)
+/// so alternate package-ID builds only ever pull their own signed APK.
+pub fn set_android_apk_variant(variant: &str) {
+    let v = variant.trim();
+    if !v.is_empty() {
+        let _ = ANDROID_APK_VARIANT.set(v.to_string());
+    }
+}
+
+fn android_apk_variant() -> Option<&'static str> {
+    ANDROID_APK_VARIANT.get().map(String::as_str)
+}
+
+/// Android: when the installed APK does not match the device (e.g. standard APK
+/// on a Xiaomi rear-screen phone, or HyperOS APK on a phone without one),
+/// records the recommended variant (`"hyperos"` or `"standard"`).
+pub fn set_suggested_android_variant(variant: &str) {
+    let v = variant.trim();
+    if !v.is_empty() {
+        let _ = SUGGESTED_ANDROID_VARIANT.set(v.to_string());
+    }
+}
+
+pub fn suggested_android_variant() -> Option<&'static str> {
+    SUGGESTED_ANDROID_VARIANT.get().map(String::as_str)
 }
 
 type ApkInstaller = Box<dyn Fn(&Path) -> bool + Send + Sync>;
@@ -251,12 +289,24 @@ fn evaluate(releases: Vec<GhRelease>, repo: &str, channel: &str, current: &str, 
     evaluate_pinned(releases, repo, channel, &Pins::default(), current, target, managed)
 }
 
+/// A partial release (e.g. Wear OS-only or Desktop-only) carries assets for
+/// other platforms; ignore it on platforms that have no matching asset.
+/// Releases with no assets at all stay eligible for manual-download fallback.
+fn applies_to_target(rel: &GhRelease, target: &str) -> bool {
+    if rel.assets.is_empty() {
+        return true;
+    }
+    let version = rel.tag_name.trim_start_matches('v');
+    let names = asset_names(version, target);
+    rel.assets.iter().any(|a| names.contains(&a.name))
+}
+
 fn evaluate_pinned(releases: Vec<GhRelease>, repo: &str, channel: &str, pins: &Pins, current: &str, target: &str, managed: bool) -> UpdateStatus {
     let prerelease_channel = channel.eq_ignore_ascii_case("prerelease");
     let pin = if prerelease_channel { pins.latest.as_deref() } else { pins.stable.as_deref() }.and_then(parse_version);
     let (pinned, rest): (Vec<GhRelease>, Vec<GhRelease>) = releases
         .into_iter()
-        .filter(|r| !r.draft)
+        .filter(|r| !r.draft && applies_to_target(r, target))
         .partition(|r| pin.is_some() && parse_version(&r.tag_name) == pin);
     // The server's pick wins (even a GitHub pre-release called "stable");
     // a pick that is not among the releases falls back to the flags.
@@ -540,7 +590,7 @@ pub async fn install(
     let archive = work.join(file_name);
 
     let result = async {
-        let resp = http.get(asset_url).send().await?.error_for_status()?;
+        let resp = http.get(asset_url).timeout(DOWNLOAD_TIMEOUT).send().await?.error_for_status()?;
         let total = resp.content_length().unwrap_or(0);
         if total > MAX_DOWNLOAD_BYTES {
             bail!("update is unreasonably large");
@@ -549,7 +599,10 @@ pub async fn install(
         let mut file = tokio::fs::File::create(&archive).await?;
         let mut stream = resp.bytes_stream();
         let mut done = 0u64;
-        while let Some(chunk) = stream.next().await {
+        while let Some(chunk) = tokio::time::timeout(STALL_TIMEOUT, stream.next())
+            .await
+            .map_err(|_| anyhow!("update download stalled (no data for {} s)", STALL_TIMEOUT.as_secs()))?
+        {
             let chunk = chunk?;
             done += chunk.len() as u64;
             if done > MAX_DOWNLOAD_BYTES {
@@ -614,9 +667,9 @@ mod tests {
         assert!(!is_newer("1.0.0", "garbage"));
         assert!(!is_newer("garbage", "1.0.0"));
 
-        assert_eq!(asset_names_for("v1.2.3", "x86_64-unknown-linux-gnu", true), ["glyph-1.2.3-linux-x64.AppImage"]);
-        assert_eq!(asset_names_for("1.2.3", "aarch64-unknown-linux-gnu", true), ["glyph-1.2.3-linux-arm64.AppImage"]);
-        assert_eq!(asset_names_for("1.2.3", "x86_64-unknown-linux-gnu", false)[1], "glyph-1.2.3-x86_64-unknown-linux-gnu.tar.gz");
+        assert_eq!(asset_names_for("v1.2.3", "x86_64-unknown-linux-gnu", true, None), ["glyph-1.2.3-linux-x64.AppImage"]);
+        assert_eq!(asset_names_for("1.2.3", "aarch64-unknown-linux-gnu", true, None), ["glyph-1.2.3-linux-arm64.AppImage"]);
+        assert_eq!(asset_names_for("1.2.3", "x86_64-unknown-linux-gnu", false, None)[1], "glyph-1.2.3-x86_64-unknown-linux-gnu.tar.gz");
     }
 
     #[cfg(unix)]
@@ -705,12 +758,33 @@ mod tests {
         }
         assert_eq!(evaluate(rels(), "o/glyph", "stable", "0.2.0", t, false), UpdateStatus::UpToDate { current: "0.2.0".into() });
 
-        let apk = release("v0.6.0", false, false, &["glyph-0.6.0-aarch64-linux-android.tar.gz", "glyph-0.6.0-android.apk", "SHA256SUMS.txt", "SHA256SUMS.txt.minisig"]);
+        let apk = release("v0.6.0", false, false, &["glyph-0.6.0-aarch64-linux-android.tar.gz", "glyph-0.6.0-android.apk", "glyph-0.6.0-android-hyperos.apk", "SHA256SUMS.txt", "SHA256SUMS.txt.minisig"]);
         match evaluate(vec![apk], "o/glyph", "stable", "0.5.0", "aarch64-linux-android", false) {
             UpdateStatus::Available(i) => {
                 assert_eq!(i.asset_url.as_deref(), Some("https://dl/glyph-0.6.0-android.apk"));
                 assert!(i.can_self_install);
             }
+            other => panic!("{other:?}"),
+        }
+        assert_eq!(
+            asset_names_for("0.6.0", "aarch64-linux-android", false, Some("hyperos")),
+            vec!["glyph-0.6.0-android-hyperos.apk"]
+        );
+        assert_eq!(
+            asset_names_for("0.6.0", "aarch64-linux-android", false, None),
+            vec!["glyph-0.6.0-android.apk"]
+        );
+
+        // Partial release (e.g. Wear OS only) is ignored on desktop and Android.
+        let partial = || {
+            vec![
+                release("v0.7.0", false, false, &["glyph-0.7.0-wearos.apk", "glyph-0.7.0-play-aab.zip", "SHA256SUMS.txt", "SHA256SUMS.txt.minisig"]),
+                release("v0.6.0", false, false, &["glyph-0.6.0-x86_64-unknown-linux-gnu.tar.gz", "SHA256SUMS.txt", "SHA256SUMS.txt.minisig"]),
+            ]
+        };
+        assert_eq!(evaluate(partial(), "o/glyph", "stable", "0.6.0", t, false), UpdateStatus::UpToDate { current: "0.6.0".into() });
+        match evaluate(partial(), "o/glyph", "stable", "0.5.0", t, false) {
+            UpdateStatus::Available(i) => assert_eq!(i.version, "0.6.0"),
             other => panic!("{other:?}"),
         }
     }

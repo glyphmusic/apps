@@ -13,6 +13,11 @@
     <!-- In-app updates: the release APK goes to the system installer. -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
+    <queries>
+        <!-- Detect Xiaomi HyperOS rear display support to suggest the matching APK. -->
+        <package android:name="com.xiaomi.subscreencenter" />
+    </queries>
+
     <application
         android:label="${appLabel}"
         android:icon="@mipmap/ic_launcher"

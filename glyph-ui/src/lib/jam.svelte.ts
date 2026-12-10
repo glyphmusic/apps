@@ -202,11 +202,12 @@ export async function refresh() {
 }
 
 let users = 0, timer = 0;
-/** The Jam page (or the overlay) is on screen: keep the state fresh. Returns the stop function. */
+/** The Jam page (or the overlay) is on screen: fetch once and let backend
+ *  `"jam"` events push updates; a slow 15 s fallback keeps relative times fresh. */
 export function watchJam(): () => void {
   users++;
   refresh();
-  if (!timer) timer = window.setInterval(refresh, 1000);
+  if (!timer) timer = window.setInterval(refresh, 15_000);
   return () => { if (--users <= 0) { users = 0; clearInterval(timer); timer = 0; } };
 }
 

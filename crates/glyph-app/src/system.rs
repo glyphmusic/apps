@@ -316,9 +316,9 @@ fn spatial_json(info: &glyph_core::spatial::SpatialInfo) -> Value {
 static SPATIAL_QUEUE: Mutex<(std::collections::VecDeque<Track>, bool)> = Mutex::new((std::collections::VecDeque::new(), false));
 /// Most songs waiting; the oldest requests give way to what is on screen now.
 const SPATIAL_QUEUE_MAX: usize = 300;
-/// Songs asked in one batch (the server checks up to 8 per request; 4 keeps
-/// each answer quick).
-const SPATIAL_BATCH: usize = 4;
+/// Songs asked in one batch (matches the server's MAX_ITEMS = 8 so cached
+/// rows come back in half the roundtrips).
+const SPATIAL_BATCH: usize = 8;
 /// How often a song the server has not finished is asked about again, and
 /// the wait before each new ask.
 const SPATIAL_MAX_TRIES: u8 = 8;
@@ -358,8 +358,8 @@ pub fn spatial_check(core: C, tracks: Vec<Track>) -> Value {
         let start = {
             let mut q = SPATIAL_QUEUE.lock().unwrap();
             for t in todo {
-                let k = glyph_core::dedupe::track_key(&t);
-                if !q.0.iter().any(|x| glyph_core::dedupe::track_key(x) == k) {
+                let k = spatial_ui_key(&t);
+                if !q.0.iter().any(|x| spatial_ui_key(x) == k) {
                     q.0.push_back(t);
                 }
             }
@@ -390,6 +390,19 @@ pub fn spatial_check(core: C, tracks: Vec<Track>) -> Value {
                         break;
                     }
                     let Some(b) = core.backend() else { continue };
+                    // Answer any song that another source already cached while
+                    // this batch waited, so its UI key still gets the event.
+                    let mut uncached = Vec::with_capacity(batch.len());
+                    for t in batch {
+                        if let Some(info) = b.spatial_cached(&t) {
+                            core.emit("spatial", spatial_payload(&t, &info));
+                        } else {
+                            uncached.push(t);
+                        }
+                    }
+                    if uncached.is_empty() {
+                        continue;
+                    }
                     // "This device" searches here; otherwise the Glyph server
                     // checks and keeps the answer for every listener.
                     let local_mode = {
@@ -399,7 +412,7 @@ pub fn spatial_check(core: C, tracks: Vec<Track>) -> Value {
                     };
                     // A local file's own channels are the truth (no network).
                     let (local, remote): (Vec<Track>, Vec<Track>) =
-                        batch.into_iter().partition(|t| b.local_file_path(t).is_some());
+                        uncached.into_iter().partition(|t| b.local_file_path(t).is_some());
                     for t in local {
                         if let Some(info) = b.spatial_check(&t).await {
                             core.emit("spatial", spatial_payload(&t, &info));
@@ -416,25 +429,35 @@ pub fn spatial_check(core: C, tracks: Vec<Track>) -> Value {
                         }
                     } else {
                         let facts = b.spatial_server(&remote).await;
-                        if facts.len() != remote.len() {
-                            continue;
-                        }
                         let mut again = Vec::new();
-                        for (t, fact) in remote.into_iter().zip(facts) {
-                            match fact {
-                                ServerFact::Found(info) => {
-                                    SPATIAL_TRIES.lock().unwrap().remove(&glyph_core::dedupe::track_key(&t));
-                                    core.emit("spatial", spatial_payload(&t, &info));
+                        if facts.len() != remote.len() {
+                            // Transient network / timeout / rate-limit failure:
+                            // retry like pending instead of dropping the batch.
+                            let mut tries = SPATIAL_TRIES.lock().unwrap();
+                            for t in remote {
+                                let n = tries.entry(glyph_core::dedupe::track_key(&t)).or_insert(0);
+                                *n += 1;
+                                if *n <= SPATIAL_MAX_TRIES {
+                                    again.push(t);
                                 }
-                                ServerFact::None => {
-                                    SPATIAL_TRIES.lock().unwrap().remove(&glyph_core::dedupe::track_key(&t));
-                                }
-                                ServerFact::Pending => {
-                                    let mut tries = SPATIAL_TRIES.lock().unwrap();
-                                    let n = tries.entry(glyph_core::dedupe::track_key(&t)).or_insert(0);
-                                    *n += 1;
-                                    if *n <= SPATIAL_MAX_TRIES {
-                                        again.push(t);
+                            }
+                        } else {
+                            for (t, fact) in remote.into_iter().zip(facts) {
+                                match fact {
+                                    ServerFact::Found(info) => {
+                                        SPATIAL_TRIES.lock().unwrap().remove(&glyph_core::dedupe::track_key(&t));
+                                        core.emit("spatial", spatial_payload(&t, &info));
+                                    }
+                                    ServerFact::None => {
+                                        SPATIAL_TRIES.lock().unwrap().remove(&glyph_core::dedupe::track_key(&t));
+                                    }
+                                    ServerFact::Pending => {
+                                        let mut tries = SPATIAL_TRIES.lock().unwrap();
+                                        let n = tries.entry(glyph_core::dedupe::track_key(&t)).or_insert(0);
+                                        *n += 1;
+                                        if *n <= SPATIAL_MAX_TRIES {
+                                            again.push(t);
+                                        }
                                     }
                                 }
                             }
@@ -545,7 +568,7 @@ pub async fn run_check(core: &Arc<Core>, manual: bool) -> Res<Value> {
                 }
                 u.status = Some(st);
             }
-            Err(e) => u.error = Some(format!("{e:#}")),
+            Err(e) => u.error = Some(coded(&e)),
         }
         match &u.error {
             Some(e) if manual => Err(e.clone()),
@@ -561,12 +584,25 @@ pub async fn run_check(core: &Arc<Core>, manual: bool) -> Res<Value> {
     out
 }
 
+/// The update error with its `GX-UPD-...` (or network) code, so the UI does
+/// not fall back to the generic GX-UPD-001.
+fn coded(e: &anyhow::Error) -> String {
+    glyph_core::errors::format_coded(e, glyph_errors::codes::GX_UPD_001)
+}
+
 /// Downloads, verifies and installs the update found by the last check.
+/// One install at a time: the start-up auto install and a click on
+/// "Update" used to run side by side and delete each other's download.
 pub async fn install(core: &Arc<Core>) -> Res {
+    static RUNNING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+    let _one = RUNNING.lock().await;
+    if upd().installed {
+        return Ok(());
+    }
     let b = core.backend_or_err()?;
     let info = match &upd().status {
         Some(UpdateStatus::Available(i)) => i.clone(),
-        _ => return Err("no update available".into()),
+        _ => return Err(err("no update available")),
     };
     upd().installing = Some((0, 0));
     let (tx, mut rx) = glyph_core::flume_like::channel::<(u64, u64)>();
@@ -588,8 +624,9 @@ pub async fn install(core: &Arc<Core>) -> Res {
                 }
             }
             Err(e) => {
-                u.error = Some(format!("{e:#}"));
-                return Err(format!("{e:#}"));
+                let msg = coded(&e);
+                u.error = Some(msg.clone());
+                return Err(msg);
             }
         }
     };
@@ -619,7 +656,14 @@ pub fn app_outdated() -> Value {
 
 pub fn update_state() -> Value {
     let u = upd();
-    json!({ "checking": u.checking, "installing": u.installing, "installed": u.installed, "error": u.error, "status": status_json(&u.status) })
+    json!({
+        "checking": u.checking,
+        "installing": u.installing,
+        "installed": u.installed,
+        "error": u.error,
+        "status": status_json(&u.status),
+        "suggested_variant": glyph_core::updater::suggested_android_variant(),
+    })
 }
 
 pub async fn update_check(core: C<'_>, manual: Option<bool>) -> Res<Value> {

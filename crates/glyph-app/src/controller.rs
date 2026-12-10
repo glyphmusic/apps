@@ -684,9 +684,11 @@ impl Core {
 
     pub fn emit_player(&self) {
         self.emit("player", self.player_dto());
+        crate::account::playback_state_changed(self);
     }
     pub fn emit_queue(&self) {
         self.emit("queue", self.queue_dto());
+        crate::account::playback_state_changed(self);
     }
     /// Sends the library to the UI: only the parts that changed since the
     /// last event (`{"__patch": {..}}`), the whole library when the UI has none
@@ -2954,9 +2956,12 @@ impl Core {
                     }
                     if let Some(p) = &core.player {
                         if let Some(s) = p.state_if_changed(last.as_ref()) {
-                            if !core.is_ui_hidden() && player_report_due(sent.as_ref(), &s) {
+                            if player_report_due(sent.as_ref(), &s) {
                                 sent = Some((s.clone(), Instant::now()));
-                                core.emit_player();
+                                if !core.is_ui_hidden() {
+                                    core.emit_player();
+                                }
+                                crate::account::playback_state_changed(&core);
                             }
                             last = Some(s);
                         }
@@ -3105,6 +3110,7 @@ impl Core {
         if self.can_persist_playback() {
             self.playback_dirty.store(true, Ordering::Relaxed);
         }
+        crate::account::playback_state_changed(self);
     }
 
     pub fn playback_pos_changed(&self) {

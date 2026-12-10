@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.17.6 - 2026-12-10
+
+### Added
+
+- Now Playing background: choose what fills the full-screen player (Settings: Appearance): moving cover colors, the artist image (the cover fullscreen on the phone), or off.
+- Android (Xiaomi): a phone with a rear screen gets a prompt for the HyperOS build that can play from the back screen, and the HyperOS build on a phone without one recommends the standard Android APK instead.
+- Settings > About: the links at the bottom (GitHub, X, TikTok, releases, support) now come from glyph.my, so they can be added, hidden or reordered without an app update.
+
+### Changed
+
+- Jam and controlling playback from the web player: updates and commands now arrive live over the socket instead of waiting for the next check, and fast volume drags send only the newest value.
+- Spatial (5.1) badges: songs are asked about in bigger batches, so the marks show up sooner, also for songs that were already checked in the meantime.
+- MPD playback: rapid volume and seek drags now send only the latest value instead of every step.
+
+### Fixed
+
+- Select songs: the action buttons (Queue, Add to playlist, Download, Remove) no longer break into a second line when they appear or when the window is narrow.
+- Updates: downloads on slower connections are no longer cut off after 30 seconds, and Android now downloads the APK variant that matches the installed build.
+- Wear OS: playback controls work against the current server routes again.
+
 ## 0.17.5 - 2026-12-09
 
 ### Added

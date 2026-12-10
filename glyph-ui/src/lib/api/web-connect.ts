@@ -18,6 +18,7 @@ const OPTIMISTIC_MS = 6_000;
 const POSITION_RUN_ON_MS = 40_000;
 const POLL_FAILURES = 3;
 const MAX_SYNC_UPCOMING = 50;
+const VOLUME_COALESCE_MS = 80;
 
 export interface WebConnectHost {
   isSignedIn: () => boolean;
@@ -49,6 +50,17 @@ export class WebConnectManager {
   private pollTimer: ReturnType<typeof setTimeout> | null = null;
   private polling = false;
   private pollQueued = false;
+  private volumeTimer: ReturnType<typeof setTimeout> | null = null;
+  private pendingVolume: { target: string; volume: number } | null = null;
+  private lastVolumeSentAt = 0;
+  private ws: WebSocket | null = null;
+  private wsReady = false;
+  private wsStates = false;
+  private wsConnecting = false;
+  private wsFailures = 0;
+  private wsRetryAt = 0;
+  private wsPingTimer: ReturnType<typeof setInterval> | null = null;
+  private receiptWaiters = new Map<string, (r: { id: string; done: boolean; error?: string | null }) => void>();
 
   constructor(private host: WebConnectHost) {}
 
@@ -77,6 +89,8 @@ export class WebConnectManager {
   sync() {
     if (!this.host.isSignedIn()) {
       this.clearTimer();
+      this.clearVolumeTimer();
+      this.closeLive();
       const had = this.outputs.length > 0 || this.targetId !== null;
       this.outputs = [];
       this.targetId = null;
@@ -96,6 +110,7 @@ export class WebConnectManager {
       return;
     }
     this.schedulePoll(100);
+    this.connectLive();
   }
 
   setPanelOpen(open: boolean) {
@@ -145,6 +160,7 @@ export class WebConnectManager {
     this.playingHint = null;
     this.optimisticPos = null;
     this.optimisticVol = null;
+    this.clearVolumeTimer();
     this.error = null;
     this.errorAt = null;
     this.emitDevices();
@@ -202,13 +218,50 @@ export class WebConnectManager {
 
     this.emitRemotePlayer();
     this.emitRemoteQueue();
+    if (cmd.action === "volume") {
+      const elapsed = now - this.lastVolumeSentAt;
+      if (elapsed < VOLUME_COALESCE_MS) {
+        this.pendingVolume = { target, volume: cmd.volume };
+        if (this.volumeTimer == null) {
+          this.volumeTimer = setTimeout(() => {
+            this.volumeTimer = null;
+            const pending = this.pendingVolume;
+            this.pendingVolume = null;
+            if (!pending || this.targetId !== pending.target) return;
+            this.lastVolumeSentAt = Date.now();
+            this.dispatchControl(pending.target, { action: "volume", volume: pending.volume });
+          }, VOLUME_COALESCE_MS - elapsed);
+        }
+        return true;
+      }
+      this.clearVolumeTimer();
+      this.lastVolumeSentAt = now;
+    }
     const wireCmd: PlaybackCommandWire = cmd.action === "queue_add"
       ? { action: "queue_add", tracks: cmd.tracks.map(wireTrack), next: cmd.next }
       : cmd;
-    void this.fireCommand(target, wireCmd).then(() => {
-      this.schedulePoll(350);
-    });
+    this.dispatchControl(target, wireCmd);
     return true;
+  }
+
+  private dispatchControl(target: string, wireCmd: PlaybackCommandWire) {
+    const o = this.outputs.find((x) => x.device.id === target);
+    if (
+      wireCmd.action !== "transfer"
+      && this.wsReady
+      && this.ws?.readyState === WebSocket.OPEN
+      && o?.online
+      && o.state.available
+      && o.state.live_commands
+    ) {
+      try {
+        this.ws.send(JSON.stringify({ t: "send", target, command: wireCmd }));
+        return;
+      } catch { /* fall back to HTTP */ }
+    }
+    void this.fireCommand(target, wireCmd).then(() => {
+      if (!this.isLiveHealthy()) this.schedulePoll(350);
+    });
   }
 
   remoteUpcomingIndex(uiIndex: number): number | null {
@@ -254,8 +307,148 @@ export class WebConnectManager {
     }
   }
 
+  private clearVolumeTimer() {
+    if (this.volumeTimer != null) {
+      clearTimeout(this.volumeTimer);
+      this.volumeTimer = null;
+    }
+    this.pendingVolume = null;
+  }
+
+  private isLiveHealthy(): boolean {
+    return this.ws?.readyState === WebSocket.OPEN && (this.wsReady || this.wsStates);
+  }
+
+  private closeLive() {
+    if (this.wsPingTimer != null) {
+      clearInterval(this.wsPingTimer);
+      this.wsPingTimer = null;
+    }
+    const ws = this.ws;
+    this.ws = null;
+    this.wsReady = false;
+    this.wsStates = false;
+    this.wsConnecting = false;
+    if (ws) {
+      try { ws.close(1000); } catch { /* ignore */ }
+    }
+  }
+
+  private connectLive() {
+    if (!this.host.isSignedIn() || typeof WebSocket === "undefined") return;
+    if (this.ws || this.wsConnecting || Date.now() < this.wsRetryAt) return;
+    this.wsConnecting = true;
+    void this.host
+      .withToken((token) => server.playbackLiveTicket(token))
+      .then(({ ticket }) => {
+        if (!this.host.isSignedIn() || !ticket) {
+          this.wsConnecting = false;
+          return;
+        }
+        const ws = new WebSocket(server.playbackLiveUrl(ticket));
+        this.ws = ws;
+        ws.onopen = () => {
+          if (this.ws !== ws) return;
+          this.wsConnecting = false;
+          this.wsFailures = 0;
+          this.wsRetryAt = 0;
+          this.reportLiveState();
+          this.wsPingTimer = setInterval(() => {
+            if (this.ws === ws && ws.readyState === WebSocket.OPEN) {
+              try { ws.send("ping"); } catch { /* ignore */ }
+            }
+          }, 45_000);
+        };
+        ws.onmessage = (ev) => {
+          if (this.ws !== ws || typeof ev.data !== "string" || ev.data === "pong") return;
+          try {
+            const msg = JSON.parse(ev.data) as Record<string, unknown>;
+            this.onLiveMessage(msg);
+          } catch { /* ignore non-JSON */ }
+        };
+        const onDrop = () => {
+          if (this.ws !== ws) return;
+          this.closeLive();
+          this.wsFailures++;
+          const backoff = this.wsFailures === 1 ? 3_000 : this.wsFailures === 2 ? 8_000 : 15_000;
+          this.wsRetryAt = Date.now() + backoff;
+          if (this.host.isSignedIn()) this.schedulePoll(1_000);
+        };
+        ws.onclose = onDrop;
+        ws.onerror = onDrop;
+      })
+      .catch(() => {
+        this.wsConnecting = false;
+        this.wsFailures++;
+        const backoff = this.wsFailures === 1 ? 5_000 : 15_000;
+        this.wsRetryAt = Date.now() + backoff;
+      });
+  }
+
+  reportLiveState() {
+    if (this.ws?.readyState !== WebSocket.OPEN || !this.host.isSignedIn()) return;
+    try {
+      this.ws.send(JSON.stringify({ t: "report", state: this.ownState() }));
+    } catch { /* ignore */ }
+  }
+
+  private onLiveMessage(msg: Record<string, unknown>) {
+    const t = msg.t;
+    if (t === "ready") {
+      this.wsReady = true;
+      return;
+    }
+    if (t === "state") {
+      this.wsStates = true;
+      const devId = msg.device as string | undefined;
+      const state = msg.state as PlaybackStateWire | undefined;
+      if (!devId || !state) return;
+      const o = this.outputs.find((x) => x.device.id === devId);
+      if (!o) {
+        this.schedulePoll(0);
+        return;
+      }
+      if (o.device.current) return;
+      o.online = true;
+      o.state = state;
+      this.stateAt = Date.now();
+      if (this.targetId === devId) {
+        this.missingSince = null;
+        if (this.playingHint && this.playingHint.playing === state.playing) this.playingHint = null;
+        if (this.optimisticPos && Math.abs(this.optimisticPos.ms - state.position_ms) < 2500) this.optimisticPos = null;
+        if (this.optimisticVol && Math.abs(this.optimisticVol.volume - state.volume) < 0.02) this.optimisticVol = null;
+        this.emitRemotePlayer();
+        this.emitRemoteQueue();
+      }
+      this.emitDevices();
+      return;
+    }
+    if (t === "command") {
+      const cmd = msg.command as PlaybackCommandWire | undefined;
+      if (cmd && !this.targetId) {
+        void this.host.onApplyCommand(cmd).then(() => this.reportLiveState());
+      }
+      return;
+    }
+    if (t === "receipt") {
+      const rc = msg.receipt as { id: string; done: boolean; error?: string | null } | undefined;
+      if (rc?.id) {
+        const waiter = this.receiptWaiters.get(rc.id);
+        if (waiter) {
+          this.receiptWaiters.delete(rc.id);
+          waiter(rc);
+        }
+      }
+      return;
+    }
+    if (t === "wake" || t === "gone") {
+      this.schedulePoll(0);
+    }
+  }
+
   private nextIntervalMs(): number {
     if (this.transferToId) return 2_000;
+    if (this.isLiveHealthy()) return 30_000;
     if (this.panelOpen || this.targetId) return 2_000;
     const hasPeers = this.outputs.some((o) => !o.device.current);
     if (!hasPeers && this.stateAt > 0) return 30_000;
@@ -280,6 +473,7 @@ export class WebConnectManager {
     const upcoming = controlling ? [] : this.host.getUpcoming(MAX_SYNC_UPCOMING).map(wireTrack);
     return {
       acknowledgements: true,
+      live_commands: true,
       track: controlling ? null : (p.current ? wireTrack(p.current) : null),
       playing,
       position_ms: controlling ? 0 : Math.max(0, Math.round((p.position || 0) * 1000)),
@@ -371,6 +565,7 @@ export class WebConnectManager {
     this.playingHint = null;
     this.optimisticPos = null;
     this.optimisticVol = null;
+    this.clearVolumeTimer();
     this.host.pauseLocal();
     this.emitRemotePlayer();
     this.emitRemoteQueue();
@@ -430,16 +625,28 @@ export class WebConnectManager {
           confirm,
         );
         if (confirm && res?.id) {
-          const deadline = Date.now() + 18_000;
-          while (Date.now() < deadline) {
-            await new Promise((r) => setTimeout(r, 350));
-            const rc = await server.playbackReceipt(token, res.id).catch(() => null);
-            if (rc?.done) {
-              if (rc.error) throw new Error(rc.error);
-              return;
+          const rid = res.id;
+          let wsReceipt: { id: string; done: boolean; error?: string | null } | null = null;
+          const wsWait = new Promise<{ id: string; done: boolean; error?: string | null }>((resolve) => {
+            this.receiptWaiters.set(rid, (r) => { wsReceipt = r; resolve(r); });
+          });
+          try {
+            const deadline = Date.now() + 18_000;
+            while (Date.now() < deadline) {
+              const rc = wsReceipt ?? await Promise.race([
+                wsWait,
+                new Promise<null>((r) => setTimeout(() => r(null), 400)),
+              ]);
+              const resolved = rc ?? await server.playbackReceipt(token, rid).catch(() => null);
+              if (resolved?.done) {
+                if (resolved.error) throw new Error(resolved.error);
+                return;
+              }
             }
+            throw new Error("Transfer confirmation timed out");
+          } finally {
+            this.receiptWaiters.delete(rid);
           }
-          throw new Error("Transfer confirmation timed out");
         }
       });
 
@@ -500,6 +707,7 @@ export class WebConnectManager {
     }
     this.polling = true;
     try {
+      this.connectLive();
       const poll = await this.host.withToken((token) =>
         server.playbackPoll(token, this.ownState()),
       );

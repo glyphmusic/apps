@@ -553,8 +553,15 @@ fn start_relay(core: &Arc<Core>, target: String) {
                 v.extend(s.closed.iter().filter(|c| s.server_pending.contains(c)).cloned());
                 v
             };
+            let use_ws = crate::account::is_live_ready(&core);
             let pull_res = tokio::select! {
-                r = b.mcp_pull(platform.clone(), true, seen) => r,
+                r = async {
+                    if use_ws {
+                        b.mcp_pull_fast(platform.clone(), true, seen).await
+                    } else {
+                        b.mcp_pull(platform.clone(), true, seen).await
+                    }
+                } => r,
                 _ = abort_rx.changed() => break,
             };
             match pull_res {
@@ -629,6 +636,15 @@ fn start_relay(core: &Arc<Core>, target: String) {
                                 }
                             }
                         });
+                    }
+                    // When the live WebSocket is up, sleep between short `wait=0` heartbeats
+                    // and wake immediately on `Live::McpWake` instead of holding a 20s long-poll.
+                    if use_ws {
+                        tokio::select! {
+                            _ = tokio::time::sleep(Duration::from_secs(25)) => {}
+                            _ = wake_signal().notified() => {}
+                            _ = abort_rx.changed() => break,
+                        }
                     }
                 }
                 Err(e) => {
@@ -2552,6 +2568,7 @@ const THIS_DEVICE_FIELDS: &[&str] = &[
     "player.np_lyric_line",
     "player.np_cover_color",
     "player.np_cover_bg",
+    "player.np_bg",
     "recommendations.suggestions",
     "notifications.app_updates",
     "notifications.new_releases",
@@ -2646,6 +2663,11 @@ fn settings_snapshot_from(cfg: &glyph_core::config::Config, installed_themes: &[
                 "np_lyric_line": cfg.ui.np_lyric_line,
                 "np_cover_color": cfg.ui.np_cover_color,
                 "np_cover_bg": cfg.ui.np_cover_bg,
+                "np_bg": match cfg.ui.np_bg.as_str() {
+                    "cover" | "artist" | "off" => cfg.ui.np_bg.as_str(),
+                    _ if cfg.ui.np_cover_bg => "cover",
+                    _ => "off",
+                },
             }),
         ),
         (
@@ -3037,6 +3059,12 @@ fn apply_settings_patch_with(cfg: &mut glyph_core::config::Config, installed_the
                 *slot = parse_bool(v, &format!("player.{field}"))?;
                 updated.push(format!("player.{field}"));
             }
+        }
+        if let Some(v) = pl.get("np_bg") {
+            let s = parse_enum(v, "player.np_bg", &["cover", "artist", "off"])?;
+            cfg.ui.np_bg = s.clone();
+            cfg.ui.np_cover_bg = s != "off";
+            updated.push("player.np_bg".into());
         }
     }
 

@@ -107,6 +107,7 @@ export interface DeviceInfo {
 
 export interface PlaybackStateWire {
   acknowledgements?: boolean;
+  live_commands?: boolean;
   track: Track | null;
   playing: boolean;
   position_ms: number;
@@ -631,6 +632,14 @@ export const server = {
 
   playbackAck: (token: string, receipt: { id: string; done: boolean; error?: string | null }) =>
     sendJson<void>("POST", "/v1/devices/playback/ack", receipt, token),
+
+  playbackLiveTicket: (token: string) =>
+    sendJson<{ ticket: string }>("POST", "/v1/devices/playback/live/ticket", {}, token),
+
+  playbackLiveUrl: (ticket: string) => {
+    const wsOrigin = serverOrigin().replace(/^https:\/\//i, "wss://").replace(/^http:\/\//i, "ws://");
+    return `${wsOrigin}/v1/devices/playback/live?ticket=${encodeURIComponent(ticket)}`;
+  },
 
   // ---- Sync ----
   syncPull: (token: string, since: number, limit = 1000) =>

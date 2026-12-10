@@ -1,8 +1,8 @@
-# Glyph 0.17.5 - 2026-12-09
+# Glyph 0.17.6 - 2026-12-10
 
-- **Shared playlists**: owners see pending invites and can cancel them; shared playlists refresh live, and invite links open reliably on cold start.
-- **Notifications**: click a person or playlist right in a notification to open it, and hiding the bell in Settings now also hides it on phones.
-- **Now Playing**: quick Sound menu button next to the volume bar.
-- **Song matching**: slowed, sped up, remix, live and acoustic versions no longer get mixed up with the original.
+- **Now Playing background**: pick moving cover colors, the artist image, or off.
+- **Live everywhere**: Jam updates and web remote controls arrive instantly, and 5.1 badges show up sooner.
+- **Xiaomi rear screen**: phones with one get a prompt for the HyperOS build, the others stay on the standard APK.
+- **Fixes**: update downloads no longer stop on slow connections, and the select-songs buttons stay on one line.
 
 See CHANGELOG.md for the complete changes.

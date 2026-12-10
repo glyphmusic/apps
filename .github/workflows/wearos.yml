@@ -1,0 +1,81 @@
+# Wear OS APK and Play bundle (.aab) for a release tag: built in a standalone
+# lightweight job (no Rust, NDK or UI build) and signed with the Glyph release
+# key. Only release.yml publishes the complete signed release.
+name: Wear OS
+
+on:
+  workflow_call:
+    inputs:
+      tag: { type: string, required: true }
+  workflow_dispatch:
+    inputs:
+      tag: { description: "Release tag, e.g. v0.18.0", type: string, required: true }
+
+permissions:
+  contents: read
+
+jobs:
+  wear:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.tag }}
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-wearos-${{ hashFiles('mobile/glyph-wear/**/*.gradle*', 'mobile/glyph-wear/gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: |
+            gradle-wearos-
+      # The runner image ships the SDK; setup-android trips over preview licenses.
+      - name: Android SDK
+        run: |
+          SDKMANAGER=$(ls -d "$ANDROID_HOME"/cmdline-tools/*/bin/sdkmanager | sort -V | tail -1)
+          yes | "$SDKMANAGER" --licenses > /dev/null || true
+          "$SDKMANAGER" --install "platforms;android-36" "build-tools;36.0.0" > /dev/null
+      - name: Build watch APK and AAB
+        run: |
+          cd mobile/glyph-wear
+          chmod +x gradlew
+          ./gradlew --no-daemon testReleaseUnitTest assembleRelease bundleRelease
+      - name: Sign
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          [ -n "$KEYSTORE_BASE64" ] || { echo "::error::ANDROID_KEYSTORE_BASE64 is not set"; exit 1; }
+          VERSION="${{ inputs.tag }}"; VERSION="${VERSION#v}"
+          echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/glyph-release.p12"
+          mkdir -p dist play-aab
+          WEAR="dist/glyph-$VERSION-wearos.apk"
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" sign --ks "$RUNNER_TEMP/glyph-release.p12" \
+            --ks-key-alias glyph-release --ks-pass env:KEYSTORE_PASSWORD --key-pass env:KEYSTORE_PASSWORD \
+            --out "$WEAR" mobile/glyph-wear/app/build/outputs/apk/release/app-release.apk
+          AAB="play-aab/glyph-$VERSION-wearos.aab"
+          cp mobile/glyph-wear/app/build/outputs/bundle/release/app-release.aab "$AAB"
+          zip -q -d "$AAB" 'META-INF/*.SF' 'META-INF/*.RSA' 'META-INF/*.EC' 'META-INF/*.DSA' 'META-INF/MANIFEST.MF' || true
+          jarsigner -keystore "$RUNNER_TEMP/glyph-release.p12" -storetype PKCS12 \
+            -storepass:env KEYSTORE_PASSWORD -keypass:env KEYSTORE_PASSWORD "$AAB" glyph-release
+          jarsigner -verify "$AAB" | grep "jar verified"
+          rm "$RUNNER_TEMP/glyph-release.p12"
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --print-certs "$WEAR" | grep -i 'SHA-256'
+          rm -f dist/*.idsig
+          (cd dist && sha256sum "glyph-$VERSION-wearos.apk" > "glyph-$VERSION-wearos.apk.sha256")
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release-wearos
+          path: |
+            dist/*.apk
+            dist/*.sha256
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v7
+        with:
+          name: play-aab-wearos
+          path: play-aab/*.aab
+          if-no-files-found: error

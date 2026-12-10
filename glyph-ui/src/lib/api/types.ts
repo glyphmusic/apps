@@ -720,7 +720,7 @@ export interface Config {
   notifications?: NotificationsConfig;
   /** Settings groups this device keeps for itself instead of syncing (Settings > Account > Devices). */
   sync?: { local: string[] };
-  ui: { wheel_seek_s: number; wheel_volume_pct: number; np_download: boolean; np_lyrics: boolean; np_lyric_line?: boolean; np_cover_color?: boolean; np_cover_bg?: boolean; list_glow?: boolean; shake_feedback?: boolean; keys: Record<string, string>; reveal_downloads: boolean; text_scale: number; recommendations?: boolean; zen?: boolean; reduce_motion?: boolean; font?: "figtree" | "onest" | "inter"; icon_style?: "filled" | "outline"; ui_style_notice_seen?: boolean };
+  ui: { wheel_seek_s: number; wheel_volume_pct: number; np_download: boolean; np_lyrics: boolean; np_lyric_line?: boolean; np_cover_color?: boolean; np_cover_bg?: boolean; np_bg?: "cover" | "artist" | "off" | ""; list_glow?: boolean; shake_feedback?: boolean; keys: Record<string, string>; reveal_downloads: boolean; text_scale: number; recommendations?: boolean; zen?: boolean; reduce_motion?: boolean; font?: "figtree" | "onest" | "inter"; icon_style?: "filled" | "outline"; ui_style_notice_seen?: boolean };
   local: { folders: string[] };
   [k: string]: unknown;
 }

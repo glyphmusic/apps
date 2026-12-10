@@ -24,7 +24,7 @@ use futures::future::{select, Either};
 use glyph_audio::{BackendKind, PlayerState, Status};
 use glyph_core::dedupe::{same_song, track_key};
 use glyph_core::jam::{ClockSync, Step};
-use glyph_core::server_client::LiveEvent;
+use glyph_core::server_client::{JamLive, LiveEvent};
 use glyph_core::{Backend, Queue};
 use glyph_protocol::jam::{
     push_feed, Control, Event, Item, Live, Member, Now, Op, OpFrom, OpsResponse, State, What, HOST_TIMEOUT_MS,
@@ -48,7 +48,7 @@ const HEARTBEAT: Duration = Duration::from_secs(15);
 /// The same with pushes.
 const HEARTBEAT_LIVE: Duration = Duration::from_secs(60);
 /// After the push socket closed or failed, long poll this long first.
-const LIVE_RETRY: Duration = Duration::from_secs(300);
+const LIVE_RETRY: Duration = Duration::from_secs(15);
 /// Host: a position this far from the published one was a seek.
 const SEEK_JUMP_MS: i64 = 2000;
 /// Host: how often to look for something to publish.
@@ -476,9 +476,11 @@ pub fn route_request(core: &Core, track: &Track, play: bool) -> bool {
         let perms = j.state.perms;
         if play && perms.play_now {
             j.outbox.push(Op::PlayNow { track: track.clone() });
+            wake_net();
             key = "jam.play_requested";
         } else if perms.add {
             j.outbox.push(Op::Add { track: track.clone() });
+            wake_net();
             key = "jam.requested";
         } else {
             drop(u);
@@ -1125,6 +1127,11 @@ struct Jam {
     publishing: bool,
     /// The push socket is open (fewer heartbeats).
     live: bool,
+    live_tx: Option<tokio::sync::mpsc::Sender<Live>>,
+    /// The server advertised `Live::Ready` (supports direct `SendOp`/`Op`/`PushNow`).
+    live_ready: bool,
+    /// Guest: the host is connected to the live room too.
+    host_live: bool,
     checked: Option<Instant>,
     /// The server takes position-only updates (`/now`).
     light: bool,
@@ -1171,6 +1178,9 @@ impl Jam {
             published: None,
             publishing: false,
             live: false,
+            live_tx: None,
+            live_ready: false,
+            host_live: false,
             checked: None,
             light: true,
             outbox: Vec::new(),
@@ -1953,6 +1963,7 @@ pub fn jam_vote(core: C<'_>, id: String) -> Value {
                     }
                 }
                 j.outbox.push(Op::Vote { item: id.clone(), up });
+                wake_net();
                 Do::Nothing
             }
             Some(_) => Do::NotAllowed,
@@ -2010,6 +2021,7 @@ pub fn jam_react(core: C<'_>, reaction: Reaction) -> Value {
                 j.event(&me, What::React { reaction });
             } else {
                 j.outbox.push(Op::React { reaction });
+                wake_net();
             }
         }
     }
@@ -2084,26 +2096,31 @@ fn host_loop(core: &Arc<Core>) {
     });
 }
 
-fn set_live(gen: u64, on: bool) {
+fn set_live(gen: u64, tx: Option<tokio::sync::mpsc::Sender<Live>>) {
     if cur_gen() != gen {
         return;
     }
     if let Some(j) = lock(&rt().jam).jam.as_mut() {
-        j.live = on;
+        j.live = tx.is_some();
+        j.live_tx = tx;
+        if !j.live {
+            j.live_ready = false;
+            j.host_live = false;
+        }
     }
 }
 
-/// Host on push: asks for the requests when the server rings, and every
-/// [`LIVE_HOST_EVERY_MS`] anyway.
+/// Host on push: receives guest ops directly over WS when supported, asks for
+/// queued requests when the server rings, and refreshes every [`LIVE_HOST_EVERY_MS`].
 async fn host_live(core: &Arc<Core>, b: &Backend, gen: u64, code: &str) -> LiveEnd {
-    let mut rx = match call(b.jam_live(code)).await {
-        Ok(rx) => rx,
+    let JamLive { events: mut rx, outgoing } = match call(b.jam_live(code)).await {
+        Ok(live) => live,
         Err((c, msg)) => {
             tracing::info!("jam live: {msg}");
             return LiveEnd::refused(c.as_deref());
         }
     };
-    set_live(gen, true);
+    set_live(gen, Some(outgoing));
     let end = loop {
         let tick = tokio::time::sleep(Duration::from_millis(LIVE_HOST_EVERY_MS));
         let ev = match select(Box::pin(rx.recv()), Box::pin(tick)).await {
@@ -2114,6 +2131,24 @@ async fn host_live(core: &Arc<Core>, b: &Backend, gen: u64, code: &str) -> LiveE
             None => break LiveEnd::Later,
             Some(LiveEvent::Closed(c)) => break LiveEnd::closed(c),
             Some(LiveEvent::Msg(Live::Fallback)) => break LiveEnd::Never,
+            Some(LiveEvent::Msg(Live::Ready)) => {
+                if cur_gen() == gen {
+                    if let Some(j) = lock(&rt().jam).jam.as_mut() {
+                        j.live_ready = true;
+                    }
+                }
+            }
+            Some(LiveEvent::Msg(Live::Op { op })) => {
+                if cur_gen() != gen {
+                    break LiveEnd::Stop;
+                }
+                apply_ops(core, vec![op]);
+                emit_jam(core);
+                if let Some(j) = lock(&rt().jam).jam.as_mut() {
+                    j.checked = None;
+                }
+                wake_net();
+            }
             Some(LiveEvent::Msg(Live::Ops)) => {
                 let r = call(b.jam_ops(code, true)).await;
                 if host_ops(core, gen, r) == Asked::Over {
@@ -2123,7 +2158,7 @@ async fn host_live(core: &Arc<Core>, b: &Backend, gen: u64, code: &str) -> LiveE
             Some(LiveEvent::Msg(_)) => {}
         }
     };
-    set_live(gen, false);
+    set_live(gen, None);
     end
 }
 
@@ -2136,6 +2171,7 @@ fn host_ops(core: &Arc<Core>, gen: u64, r: Result<OpsResponse, (Option<String>, 
         Ok(r) => {
             if !r.ops.is_empty() {
                 apply_ops(core, r.ops);
+                emit_jam(core);
             }
             Asked::Done
         }
@@ -2192,20 +2228,22 @@ fn guest_loop(core: &Arc<Core>) {
 /// gone), it also long polls: that is how it learns that the host is
 /// offline and when to take over.
 async fn guest_live(core: &Arc<Core>, b: &Backend, gen: u64, code: &str, rev: &mut u64) -> LiveEnd {
-    let mut rx = match call(b.jam_live(code)).await {
-        Ok(rx) => rx,
+    let JamLive { events: mut rx, outgoing } = match call(b.jam_live(code)).await {
+        Ok(live) => live,
         Err((c, msg)) => {
             tracing::info!("jam live: {msg}");
             return LiveEnd::refused(c.as_deref());
         }
     };
+    set_live(gen, Some(outgoing));
     // What was published before the socket was open.
     let r = call(b.jam_state(code, 0)).await;
     if guest_got(core, gen, r, rev) == Asked::Over {
+        set_live(gen, None);
         return LiveEnd::Stop;
     }
     let mut host_live = false;
-    loop {
+    let end = loop {
         let ev = if host_live {
             rx.recv().await
         } else {
@@ -2213,7 +2251,7 @@ async fn guest_live(core: &Arc<Core>, b: &Backend, gen: u64, code: &str, rev: &m
                 Either::Left((ev, _)) => ev,
                 Either::Right((r, _)) => {
                     match guest_got(core, gen, r, rev) {
-                        Asked::Over => return LiveEnd::Stop,
+                        Asked::Over => break LiveEnd::Stop,
                         Asked::Failed => tokio::time::sleep(Duration::from_secs(5)).await,
                         Asked::Done => {}
                     }
@@ -2222,34 +2260,46 @@ async fn guest_live(core: &Arc<Core>, b: &Backend, gen: u64, code: &str, rev: &m
             }
         };
         match ev {
-            None => return LiveEnd::Later,
-            Some(LiveEvent::Closed(c)) => return LiveEnd::closed(c),
-            Some(LiveEvent::Msg(Live::Fallback)) => return LiveEnd::Never,
+            None => break LiveEnd::Later,
+            Some(LiveEvent::Closed(c)) => break LiveEnd::closed(c),
+            Some(LiveEvent::Msg(Live::Fallback)) => break LiveEnd::Never,
+            Some(LiveEvent::Msg(Live::Ready)) => {
+                if cur_gen() == gen {
+                    if let Some(j) = lock(&rt().jam).jam.as_mut() {
+                        j.live_ready = true;
+                    }
+                }
+            }
             Some(LiveEvent::Msg(Live::State { state })) => {
                 if guest_got(core, gen, Ok(*state), rev) == Asked::Over {
-                    return LiveEnd::Stop;
+                    break LiveEnd::Stop;
                 }
             }
             Some(LiveEvent::Msg(Live::Host { online })) => {
                 host_live = online;
-                if online && cur_gen() == gen {
+                if cur_gen() == gen {
                     if let Some(j) = lock(&rt().jam).jam.as_mut() {
-                        j.state.host_online = true;
-                        j.host_gone = None;
+                        j.host_live = online;
+                        if online {
+                            j.state.host_online = true;
+                            j.host_gone = None;
+                        }
                     }
                 }
             }
             Some(LiveEvent::Msg(Live::Now { rev: r, now, server_ms })) => {
                 if guest_now(core, gen, r, now, server_ms, rev) == Asked::Over {
-                    return LiveEnd::Stop;
+                    break LiveEnd::Stop;
                 }
             }
-            Some(LiveEvent::Msg(Live::Ops)) => {}
+            Some(LiveEvent::Msg(Live::Ops | Live::Op { .. } | Live::SendOp { .. } | Live::PushNow { .. })) => {}
         }
-    }
+    };
+    set_live(gen, None);
+    end
 }
 
-/// Pushed: only the host's position moved (revision `r`).
+/// Pushed: only the host's position moved (revision `r`, or `0` for ephemeral WS seek).
 fn guest_now(core: &Arc<Core>, gen: u64, r: u64, now: Now, server_ms: u64, rev: &mut u64) -> Asked {
     if cur_gen() != gen {
         return Asked::Over;
@@ -2257,21 +2307,24 @@ fn guest_now(core: &Arc<Core>, gen: u64, r: u64, now: Now, server_ms: u64, rev: 
     {
         let mut u = lock(&rt().jam);
         let Some(j) = u.jam.as_mut() else { return Asked::Over };
-        if r <= *rev {
+        if r != 0 && r <= *rev {
             return Asked::Done;
         }
-        *rev = r;
+        if r > 0 {
+            *rev = r;
+            j.state.rev = r;
+        }
         j.offset_ms = server_ms as i64 - unix_ms() as i64;
         if j.state.now.as_ref().map(|n| track_key(&n.track)) != Some(track_key(&now.track)) {
             j.unavailable = None;
         }
-        j.state.rev = r;
         j.state.now = Some(now);
         j.state.host_online = true;
         j.host_gone = None;
         j.synced_at = None;
     }
     sync(core);
+    emit_jam(core);
     Asked::Done
 }
 
@@ -2286,6 +2339,7 @@ fn guest_got(core: &Arc<Core>, gen: u64, r: Result<State, (Option<String>, Strin
             if state.rev >= *rev {
                 *rev = state.rev;
                 apply_state(core, state);
+                emit_jam(core);
             }
             Asked::Done
         }
@@ -2574,12 +2628,14 @@ fn maybe_publish(core: &Arc<Core>) {
     }
     j.checked = Some(Instant::now());
     let sig = host_sig(core, j);
-    let due = match j.published {
-        None => true,
-        Some((s, _, _)) if s != sig => true,
+    let (due, heartbeat) = match j.published {
+        None => (true, false),
+        Some((s, _, _)) if s != sig => (true, false),
         Some((_, p, at)) => {
             let expected = p as i64 + if playing { at.elapsed().as_millis() as i64 } else { 0 };
-            (pos as i64 - expected).abs() > SEEK_JUMP_MS || at.elapsed() >= if j.live { HEARTBEAT_LIVE } else { HEARTBEAT }
+            let seek_jump = (pos as i64 - expected).abs() > SEEK_JUMP_MS;
+            let hb = at.elapsed() >= if j.live { HEARTBEAT_LIVE } else { HEARTBEAT };
+            (seek_jump || hb, hb)
         }
     };
     if !due {
@@ -2592,8 +2648,17 @@ fn maybe_publish(core: &Arc<Core>) {
         j.published = Some((sig, pos, Instant::now()));
         // Nothing plays: nothing moves.
         let Some(now) = now else { return };
-        j.publishing = true;
         j.state.now = Some(now.clone());
+        // Fast path: seeks go straight over WS to guests (zero D1 writes).
+        // Heartbeats still hit `/now` once a minute so D1 stays fresh for joiners.
+        if !heartbeat && j.live_ready {
+            if let Some(tx) = j.live_tx.as_ref() {
+                if tx.try_send(Live::PushNow { now: now.clone() }).is_ok() {
+                    return;
+                }
+            }
+        }
+        j.publishing = true;
         let code = j.code.clone();
         drop(u);
         let core = core.clone();
@@ -2861,6 +2926,7 @@ fn control(core: &Core, c: Control) -> bool {
         let ok = j.state.perms.allows(&c);
         if ok {
             j.outbox.push(Op::Control { control: c });
+            wake_net();
         }
         ok
     };
@@ -3010,8 +3076,27 @@ fn flush_outbox(core: &Arc<Core>) {
     let (ops, code) = {
         let mut u = lock(&rt().jam);
         let Some(j) = u.jam.as_mut() else { return };
+        let pending = std::mem::take(&mut j.outbox);
+        let mut fallback = Vec::new();
+        // Fast path: send guest ops directly over WS when both server and host are live.
+        if j.live_ready && j.host_live {
+            if let Some(tx) = j.live_tx.as_ref() {
+                for op in pending {
+                    if matches!(op, Op::Join | Op::Leave | Op::Knock) || tx.try_send(Live::SendOp { op: op.clone() }).is_err() {
+                        fallback.push(op);
+                    }
+                }
+            } else {
+                fallback = pending;
+            }
+        } else {
+            fallback = pending;
+        }
+        if fallback.is_empty() {
+            return;
+        }
         j.sending = true;
-        (std::mem::take(&mut j.outbox), j.code.clone())
+        (fallback, j.code.clone())
     };
     let (core, gen) = (core.clone(), cur_gen());
     crate::rt::spawn(async move {

@@ -77,14 +77,20 @@ the client is untrusted; `PATCH /v1/account` with `device_limit` gets 403).
 The operator sets a default (5 until changed, stored in D1 `settings`) and can
 give single accounts their own limit (1-100):
 
-    glyph-server remote login https://api.glyph.my
-    glyph-server remote accounts default-limit 5
-    glyph-server remote accounts limit someone 10      # or `default`
-    glyph-server remote accounts show someone
+    glyph remote login https://api.glyph.my
+    glyph remote accounts default-limit 5
+    glyph remote accounts limit someone 10      # or `default`
+    glyph remote accounts show someone
+
+The limit counts **per service** (`accounts::service_limit`): Glyph Music and
+Glyph Browser each get the full number of devices, and the Glyph ID page has no
+limit. So 5 means 5 phones and computers in Music and 5 browsers in Browser,
+not 5 in total. Clients show `X of Y` per app.
 
 The Worker needs the `ADMIN_PASSWORD_HASH` secret for this (from
-`glyph-server hash-password`). A new device is inserted only while the count is
-below the limit, in one SQL statement, so parallel sign-ins cannot pass it.
+`glyph-server hash-password`). A new device is inserted only while the count for
+its service is below the limit, in one SQL statement, so parallel sign-ins
+cannot pass it.
 Lowering a limit keeps existing devices signed in. A login
 that would exceed it is not finished: the browser page (already authenticated by
 the passkey) lists the devices and lets the user remove one first; the pairing

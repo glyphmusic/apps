@@ -266,6 +266,11 @@ pub struct UiConfig {
     /// Slowly moving colour from the playing song's cover behind desktop
     /// Now Playing (song + lyrics, lyrics only, zen). Off: the normal background.
     pub np_cover_bg: bool,
+    /// Now Playing background mode: "cover" (moving cover colors), "artist"
+    /// (full-bleed artist picture), or "off" (normal background). Empty falls
+    /// back to `np_cover_bg`.
+    #[serde(default)]
+    pub np_bg: String,
     /// Colour wash behind the top of playlists, albums and mixes (from
     /// their cover). Off: the top stays plain.
     pub list_glow: bool,
@@ -308,6 +313,7 @@ impl Default for UiConfig {
             np_lyric_line: true,
             np_cover_color: true,
             np_cover_bg: true,
+            np_bg: String::new(),
             list_glow: true,
             keys: BTreeMap::new(),
             reveal_downloads: true,

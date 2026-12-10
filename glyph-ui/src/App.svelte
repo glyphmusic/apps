@@ -8,6 +8,7 @@
   import { slide } from "svelte/transition";
   import { cubicOut } from "svelte/easing";
   import { app } from "./lib/state.svelte";
+  import { audioFx } from "./lib/audio-fx.svelte";
   import Logo from "./lib/brand/Logo.svelte";
   import { applyTheme } from "./lib/theme";
   import { activeLooks, applyLooks } from "./lib/skin";
@@ -28,6 +29,7 @@
   import Overlays from "./lib/shell/Overlays.svelte";
   import Outdated from "./lib/overlays/Outdated.svelte";
   import UpdatePrompt from "./lib/overlays/UpdatePrompt.svelte";
+  import VariantPrompt from "./lib/overlays/VariantPrompt.svelte";
   import PlaybackHelp from "./lib/overlays/PlaybackHelp.svelte";
   import SettingsModal from "./lib/settings/SettingsModal.svelte";
   import Compact from "./lib/compact/Compact.svelte";
@@ -333,7 +335,55 @@
   // panel) instead of squeezing the sidebar above it. Without a sidebar the
   // player keeps its full width.
   const noSide = $derived(zen || fullNp || lyricsOnlyNp);
+  const npFloatBar = $derived(showBar && (zen || lyricsOnlyNp));
   const tight = $derived(winH < 660 && showBar && !noSide);
+
+  let barHovered = $state(false);
+  let tbHovered = $state(false);
+  const npAutoHideOn = $derived(!app.compact && app.ready && !app.settingsOpen && npFloatBar && app.playing);
+  const npHoldVisible = $derived(
+    barHovered || tbHovered || rightOpen || !!app.ctx || !!app.controlMenu || !!audioFx.menu || app.settingsOpen,
+  );
+  $effect(() => {
+    if (!npAutoHideOn) {
+      app.npIdle = false;
+      return;
+    }
+    if (npHoldVisible) {
+      app.npIdle = false;
+      return;
+    }
+    let timer = 0;
+    const arm = (ms: number) => {
+      clearTimeout(timer);
+      timer = window.setTimeout(() => { app.npIdle = true; }, ms);
+    };
+    const wake = () => {
+      app.npIdle = false;
+      arm(3800);
+    };
+    const onLeave = () => {
+      barHovered = false;
+      tbHovered = false;
+      arm(1600);
+    };
+    arm(3800);
+    window.addEventListener("pointermove", wake, { passive: true });
+    window.addEventListener("pointerdown", wake, { passive: true });
+    window.addEventListener("keydown", wake, { passive: true });
+    window.addEventListener("wheel", wake, { passive: true });
+    document.documentElement.addEventListener("mouseleave", onLeave);
+    window.addEventListener("blur", onLeave);
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener("pointermove", wake);
+      window.removeEventListener("pointerdown", wake);
+      window.removeEventListener("keydown", wake);
+      window.removeEventListener("wheel", wake);
+      document.documentElement.removeEventListener("mouseleave", onLeave);
+      window.removeEventListener("blur", onLeave);
+    };
+  });
   const leftW = $derived(Math.min(app.leftSidebarW, Math.max(64, winW - (rightOpen ? 260 : 0) - 340)));
   const rightW = $derived(Math.min(app.rightSidebarW, Math.max(260, winW - leftW - 340)));
 
@@ -408,6 +458,20 @@
     addEventListener("pointerup", end);
     addEventListener("pointercancel", end);
   }
+  let variantHint = $state<"hyperos" | "standard" | null>(null);
+  let variantChecked = false;
+  $effect(() => {
+    if (variantChecked || share || mini || app.platform !== "android" || !app.ready) return;
+    variantChecked = true;
+    void backend().call<{ suggested_variant?: "hyperos" | "standard" | null }>("update_state").then((st) => {
+      const v = st?.suggested_variant;
+      if (v !== "hyperos" && v !== "standard") return;
+      try {
+        if (localStorage.getItem("glyph.variant_hint_dismissed") === v) return;
+      } catch {}
+      variantHint = v;
+    }).catch(() => {});
+  });
 </script>
 
 <svelte:window bind:innerWidth={winW} bind:innerHeight={winH} />
@@ -440,8 +504,8 @@
   {:else}
     <div class="root" class:tight class:flip class:dim={app.settingsOpen || app.onboarding} class:resizing={resizing !== null}
       style:--side-w="{leftW}px" data-skin>
-      <Titlebar bind:this={titlebar} bind:search />
-      <div class="body" class:with-bar={showBar} class:flip>
+      <Titlebar bind:this={titlebar} bind:search hidden={zen && app.npIdle} onhover={(v) => (tbHovered = v)} />
+      <div class="body" class:with-bar={showBar && !npFloatBar} class:flip>
         {#if !zen && !fullNp && !lyricsOnlyNp}
           <!-- Slides and fades out / in (lyrics only, full Now Playing) instead of popping. -->
           <div class="side" transition:collapse>
@@ -462,7 +526,15 @@
         {/if}
       </div>
       {#if showBar}
-        <div class="barslot" transition:slide={{ duration: 250 }}><PlayerBar /></div>
+        <!-- svelte-ignore a11y_no_static_element_interactions -->
+        <div
+          class="barslot"
+          class:np-float={npFloatBar}
+          class:np-hidden={npFloatBar && app.npIdle}
+          onpointerenter={() => (barHovered = true)}
+          onpointerleave={() => (barHovered = false)}
+          transition:slide={{ duration: 250 }}
+        ><PlayerBar /></div>
       {/if}
       {#if app.view === "home" && !app.onboarding && !app.splash}
         <CoachMark
@@ -485,7 +557,7 @@
   <Overlays />
   <Toasts />
   <TooltipLayer />
-  {#if app.outdated}<Outdated />{:else if app.update && app.updatePromptOpen && !app.settingsOpen}<UpdatePrompt />{/if}
+  {#if app.outdated}<Outdated />{:else if app.update && app.updatePromptOpen && !app.settingsOpen}<UpdatePrompt />{:else if variantHint && !app.settingsOpen && !app.onboarding}<VariantPrompt variant={variantHint} onclose={() => (variantHint = null)} />{/if}
   {#if app.playbackHelp}<PlaybackHelp />{/if}
 {/if}
 {#if restarting.on && !share && !mini}<Restarting />{/if}
@@ -513,6 +585,19 @@
   .sash:hover::after, .sash.on::after { opacity: 1; transform: translate(-50%, -50%) scaleY(1); }
   .sash.on::after { height: 56px; background: var(--accent); }
   .barslot { flex: none; padding: var(--gap); }
+  .barslot.np-float {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 15;
+    transition: transform .38s cubic-bezier(.22, 1, .36, 1), opacity .28s ease-out;
+  }
+  .barslot.np-float.np-hidden {
+    transform: translateY(calc(100% + 24px));
+    opacity: 0;
+    pointer-events: none;
+  }
   /* Short windows: only the sidebar reaches the bottom and only the player's
      sidebar side is shortened, so the bar sits beside it. The page and the
      queue still stop above the player, like in a tall window. */

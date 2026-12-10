@@ -1,44 +1,83 @@
 <script lang="ts">
-  // Desktop Now Playing (song + lyrics, lyrics only, zen) with
-  // ui.np_cover_bg on: the playing song's cover colours fill the window
-  // behind everything and drift slowly. Three big soft blobs over a dark
-  // wash of the cover's darkest colour. Switching it on or off and a new
-  // song both fade (never a hard cut). Reduced motion keeps the colours but
-  // stops the drift.
+  // Desktop Now Playing (song + lyrics, lyrics only, zen) backdrop:
+  // - "cover": the playing song's cover colours fill the window and drift slowly.
+  // - "artist": full-bleed artist image (falls back to moving cover colours when
+  //   no artist photo exists). Sharp with a subtle bottom vignette in Zen mode;
+  //   softly dimmed in split/lyrics views so text stays crisp.
+  // - "off": normal app background.
   import { fade } from "svelte/transition";
   import { app } from "../../state.svelte";
   import { fx } from "../../ui.svelte";
-  import { trackKey } from "../../api/types";
+  import { primaryArtist, trackKey } from "../../api/types";
   import { ensureCoverPalette, getCoverPalette, rgbCss } from "../../compact/cover-palette.svelte";
+  import { pickArtistBanner } from "../../state/artist-cache";
 
   let { blurred = false }: { blurred?: boolean } = $props();
 
   const cur = $derived(app.player.current);
-  const on = $derived(
-    app.config?.ui.np_cover_bg === true && app.view === "now_playing" && !!cur && !app.videoMode,
+  const mode = $derived(app.npBgMode);
+  const active = $derived(
+    mode !== "off" && app.view === "now_playing" && !!cur && !app.videoMode,
   );
-  $effect(() => { if (on && cur) ensureCoverPalette(cur); });
-  const pal = $derived(on ? getCoverPalette(cur) : null);
+  const artistMode = $derived(active && mode === "artist");
+  const zen = $derived(app.zen);
+
+  // Preload artist metadata when artist background mode is active.
+  const mainArtist = $derived(cur ? primaryArtist(cur.artist) : "");
+  const artistKey = $derived(mainArtist.trim().toLowerCase());
+  $effect(() => {
+    if (artistMode && mainArtist) app.preloadArtist(mainArtist);
+  });
+
+  let failedUrls = $state<string[]>([]);
+  const failedSet = $derived(new Set(failedUrls));
+  function markFailed(url: string) {
+    if (!failedUrls.includes(url)) failedUrls = [...failedUrls, url];
+  }
+
+  const artistInfo = $derived(artistKey ? (app.artists[artistKey]?.info ?? null) : null);
+  const artistImg = $derived(artistMode ? pickArtistBanner(artistInfo, false, null, failedSet) : null);
+
+  // Cover palette is used for "cover" mode and as a smooth fallback while/if no artist image loads.
+  const needPalette = $derived(active && (mode === "cover" || !artistImg));
+  $effect(() => { if (needPalette && cur) ensureCoverPalette(cur); });
+  const pal = $derived(needPalette ? getCoverPalette(cur) : null);
   const key = $derived(cur ? trackKey(cur) : "");
 </script>
 
-{#if pal}
-  <div class="cb-host" class:blurred transition:fade|global={{ duration: 700 }} aria-hidden="true">
-    {#key key}
-      <div
-        class="cb"
-        class:still={fx.reduce}
-        style:--c0={rgbCss(pal[0])}
-        style:--c1={rgbCss(pal[1])}
-        style:--c2={rgbCss(pal[2])}
-        transition:fade={{ duration: 700 }}
-      >
-        <span class="b b1"></span>
-        <span class="b b2"></span>
-        <span class="b b3"></span>
-        <span class="shade"></span>
-      </div>
-    {/key}
+{#if active && (artistImg || pal)}
+  <div class="cb-host" class:blurred transition:fade|global={{ duration: 600 }} aria-hidden="true">
+    {#if artistImg}
+      {#key artistImg}
+        <div class="ar-layer" transition:fade={{ duration: 650 }}>
+          <img
+            class="ar-img"
+            class:zen
+            src={artistImg}
+            alt=""
+            decoding="async"
+            onerror={() => markFailed(artistImg)}
+          />
+          <span class="ar-scrim" class:zen></span>
+        </div>
+      {/key}
+    {:else if pal}
+      {#key key}
+        <div
+          class="cb"
+          class:still={fx.reduce}
+          style:--c0={rgbCss(pal[0])}
+          style:--c1={rgbCss(pal[1])}
+          style:--c2={rgbCss(pal[2])}
+          transition:fade={{ duration: 700 }}
+        >
+          <span class="b b1"></span>
+          <span class="b b2"></span>
+          <span class="b b3"></span>
+          <span class="shade"></span>
+        </div>
+      {/key}
+    {/if}
   </div>
 {/if}
 
@@ -56,4 +95,30 @@
   @keyframes drift1 { from { transform: translate(0, 0) scale(1); } to { transform: translate(22vw, 18vh) scale(1.15); } }
   @keyframes drift2 { from { transform: translate(0, 0) scale(1.05); } to { transform: translate(-24vw, -14vh) scale(.9); } }
   @keyframes drift3 { from { transform: translate(-10vw, 6vh) scale(.9); } to { transform: translate(12vw, -10vh) scale(1.12); } }
+
+  /* Full-bleed artist image backdrop */
+  .ar-layer { position: absolute; inset: 0; overflow: hidden; }
+  .ar-img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    object-position: center 22%;
+    display: block;
+    transform: scale(1.04);
+    filter: blur(18px) saturate(1.08) brightness(.72);
+    transition: filter .45s ease-out, transform .45s ease-out;
+  }
+  .ar-img.zen {
+    transform: scale(1);
+    filter: none;
+  }
+  .ar-scrim {
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(180deg, rgba(0, 0, 0, .42) 0%, rgba(0, 0, 0, .52) 55%, rgba(0, 0, 0, .72) 100%);
+    transition: background .45s ease-out;
+  }
+  .ar-scrim.zen {
+    background: linear-gradient(180deg, rgba(0, 0, 0, .14) 0%, rgba(0, 0, 0, .02) 38%, rgba(0, 0, 0, .18) 72%, rgba(0, 0, 0, .62) 100%);
+  }
 </style>

@@ -8,6 +8,10 @@ spec = importlib.util.spec_from_file_location('publisher', Path(__file__).with_n
 publisher = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(publisher)
 
+targets_spec = importlib.util.spec_from_file_location('release_targets', Path(__file__).with_name('release-targets.py'))
+release_targets = importlib.util.module_from_spec(targets_spec)
+targets_spec.loader.exec_module(release_targets)
+
 
 class PublicationTests(unittest.TestCase):
     def test_app_releases_are_latest_unless_marked_stable(self):
@@ -65,14 +69,41 @@ class PublicationTests(unittest.TestCase):
 
     def test_app_inventory_includes_every_installer_and_android(self):
         names = publisher.expected_assets('apps', '0.8.0')
-        self.assertEqual(len(names), 17)
+        self.assertEqual(len(names), 18)
         self.assertIn('glyph-0.8.0-linux-x64.AppImage', names)
         self.assertIn('glyph-0.8.0-linux-arm64.AppImage', names)
         self.assertIn('glyph-0.8.0-android.apk', names)
+        self.assertIn('glyph-0.8.0-android-hyperos.apk', names)
         self.assertIn('glyph-0.8.0-wearos.apk', names)
         self.assertIn('glyph-0.8.0-play-aab.zip', names)
         self.assertIn('glyph-0.8.0-windows-x64-setup.exe', names)
         self.assertTrue(all('0.8.0' in name for name in names))
+
+    def test_partial_app_inventory_and_target_detection(self):
+        wear_only = publisher.expected_assets('apps', '0.18.0', {'wearos'})
+        self.assertEqual(wear_only, {'glyph-0.18.0-wearos.apk', 'glyph-0.18.0-play-aab.zip'})
+
+        desktop_only = publisher.expected_assets('apps', '0.18.0', {'desktop'})
+        self.assertEqual(len(desktop_only), 14)
+        self.assertNotIn('glyph-0.18.0-wearos.apk', desktop_only)
+        self.assertNotIn('glyph-0.18.0-play-aab.zip', desktop_only)
+
+        desktop_android = publisher.expected_assets('apps', '0.18.0', {'desktop', 'android'})
+        self.assertEqual(len(desktop_android), 17)
+        self.assertNotIn('glyph-0.18.0-wearos.apk', desktop_android)
+        self.assertIn('glyph-0.18.0-play-aab.zip', desktop_android)
+
+        self.assertEqual(release_targets.classify_paths(['mobile/glyph-wear/app/src/Main.kt']), {'wearos'})
+        self.assertEqual(release_targets.classify_paths(['crates/glyph-tauri/src/main.rs']), {'desktop'})
+        self.assertEqual(release_targets.classify_paths(['mobile/android/app/src/MainActivity.java']), {'android'})
+        self.assertEqual(release_targets.classify_paths(['glyph-ui/src/App.svelte']), {'desktop', 'android'})
+        self.assertEqual(release_targets.classify_paths(['CHANGELOG.md', 'Cargo.toml'], False, False), set())
+        self.assertFalse(release_targets.diff_has_non_version_changes(
+            '@@ -5 +5 @@\n-version = "0.17.4"\n+version = "0.17.5"\n'
+        ))
+        self.assertTrue(release_targets.diff_has_non_version_changes(
+            '@@ -10 +10 @@\n-tokio = "1.0"\n+tokio = "1.1"\n'
+        ))
 
 
 if __name__ == '__main__':

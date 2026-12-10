@@ -5,9 +5,9 @@
   // green dot 6, mono 11.5), Check for updates / Install / Restart buttons,
   // the status line (mono 11.5); then auto update, channel and the
   // introduction (opens onboarding); links (GitHub, X, Releases, Support) last.
-  import { svc } from "../service";
   import { onMount } from "svelte";
   import { slide } from "svelte/transition";
+  import { aboutLinks, loadAboutLinks, resolveAboutLinkIcon, resolveAboutLinkLabel, resolveAboutLinkUrl } from "../about-links.svelte";
   import { app } from "../state.svelte";
   import { backend } from "../api/backend";
   import { restartApp } from "../restart.svelte";
@@ -37,12 +37,12 @@
   import type { UpdateState } from "./types";
   let { sub = 0 }: { sub?: number } = $props();
 
-  const REPO_URL = $derived(svc("/source"));
-  const RELEASES_URL = $derived(svc("/releases"));
-  const ISSUES_URL = $derived(svc("/issues"));
-  const X_URL = $derived(svc("/x"));
+  $effect(() => {
+    void app.config.service_domain;
+    void loadAboutLinks();
+  });
 
-  let u = $state({ checking: false, installing: null as [number, number] | null, installed: false, error: null as string | null, status: { kind: "none" } as UpdateState });
+  let u = $state({ checking: false, installing: null as [number, number] | null, installed: false, error: null as string | null, status: { kind: "none" } as UpdateState, suggested_variant: null as "hyperos" | "standard" | null });
   const android = $derived(app.platform === "android");
   /** The web player is always the newest version: no updates to check. */
   const web = onWeb();
@@ -154,6 +154,14 @@
         </Row>
         <AppOnly />
         {:else}
+        {#if u.suggested_variant}
+        <Row
+          label={t(u.suggested_variant === "hyperos" ? "variant_prompt.hyperos_title" : "variant_prompt.standard_title")}
+          info={t(u.suggested_variant === "hyperos" ? "variant_prompt.hyperos_body" : "variant_prompt.standard_body")}
+        >
+          <Button kind="primary" icon="download" onclick={() => backend().call("open_url", { url: "https://github.com/glyphmusic/apps/releases" })}>{t("variant_prompt.download")}</Button>
+        </Row>
+        {/if}
         <Row label={t("update.auto")} info={t("sp.about.auto.desc")}>
           <Tog on={app.config.updates.auto_install} onchange={(v) => app.setConfig((c) => { c.updates.auto_install = v; })} label={t("update.auto")} />
         </Row>
@@ -212,13 +220,14 @@
         {#if manual}<div class="srow man" transition:slide={{ duration: 180 }}>{manual}</div>{/if}
       </Rows>
       {#if !web}<AdvHint />{/if}
-      <!-- Links at the very bottom of the page. -->
-      <div class="links">
-        <LinkButton icon="github" label="GitHub" url={REPO_URL} />
-        <LinkButton icon="x-logo" label="X" url={X_URL} />
-        <LinkButton icon="external-link" label={t("sp.link.releases")} url={RELEASES_URL} />
-        <LinkButton icon="life-buoy" label={t("sp.support")} url={ISSUES_URL} />
-      </div>
+      <!-- Links at the very bottom of the page, loaded from the service domain. -->
+      {#if aboutLinks.items.length > 0}
+        <div class="links">
+          {#each aboutLinks.items as link (link.id)}
+            <LinkButton icon={resolveAboutLinkIcon(link)} label={resolveAboutLinkLabel(link)} url={resolveAboutLinkUrl(link)} />
+          {/each}
+        </div>
+      {/if}
     </div>
   </PluginHost>
 {/if}

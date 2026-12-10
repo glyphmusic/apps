@@ -8,20 +8,48 @@ import tempfile
 from pathlib import Path
 
 
-def expected_assets(kind, version):
+APP_TARGETS = {'desktop', 'android', 'wearos'}
+
+
+def parse_app_targets(raw):
+    if raw is None:
+        return set(APP_TARGETS)
+    chosen = {part.strip().lower() for part in raw.split(',') if part.strip()}
+    unknown = chosen - APP_TARGETS
+    if unknown or not chosen:
+        raise ValueError(f'Unknown app release targets: {sorted(unknown) or raw}')
+    return chosen
+
+
+def expected_assets(kind, version, app_targets=None):
     targets = ['x86_64-unknown-linux-gnu', 'aarch64-unknown-linux-gnu',
                'x86_64-apple-darwin', 'aarch64-apple-darwin', 'x86_64-pc-windows-msvc']
     prefix = {'server': 'glyph-server', 'apps': 'glyph', 'rdlp': 'r-dlp'}[kind]
-    names = {f'{prefix}-{version}-{target}.{"zip" if "windows" in target else "tar.gz"}'
-             for target in targets}
-    if kind == 'server':
-        names.add(f'glyph-server-{version}.tgz')
-    elif kind == 'apps':
-        names.update({f'glyph-{version}-windows-x64-setup.exe', f'glyph-{version}-android.apk',
-                      f'glyph-{version}-wearos.apk', f'glyph-{version}-play-aab.zip'})
+    if kind != 'apps':
+        names = {f'{prefix}-{version}-{target}.{"zip" if "windows" in target else "tar.gz"}'
+                 for target in targets}
+        if kind == 'server':
+            names.add(f'glyph-server-{version}.tgz')
+        return names
+
+    selected = set(APP_TARGETS) if app_targets is None else set(app_targets)
+    unknown = selected - APP_TARGETS
+    if unknown or not selected:
+        raise ValueError(f'Unknown app release targets: {sorted(unknown)}')
+    names = set()
+    if 'desktop' in selected:
+        names.update(f'{prefix}-{version}-{target}.{"zip" if "windows" in target else "tar.gz"}'
+                     for target in targets)
+        names.add(f'glyph-{version}-windows-x64-setup.exe')
         names.update(f'glyph-{version}-macos-{arch}.dmg' for arch in ['x64', 'arm64'])
         names.update(f'glyph-{version}-linux-{arch}.{ext}'
                      for arch in ['x64', 'arm64'] for ext in ['deb', 'rpm', 'AppImage'])
+    if 'android' in selected:
+        names.update({f'glyph-{version}-android.apk', f'glyph-{version}-android-hyperos.apk'})
+    if 'wearos' in selected:
+        names.add(f'glyph-{version}-wearos.apk')
+    if 'android' in selected or 'wearos' in selected:
+        names.add(f'glyph-{version}-play-aab.zip')
     return names
 
 
@@ -66,10 +94,10 @@ def is_stable(kind, tag, channel_file=Path('RELEASE_CHANNEL')):
     return channel_file.exists() and channel_file.read_text(encoding='utf-8').strip().lower() == 'stable'
 
 
-def publish(kind, tag, repo, directory):
+def publish(kind, tag, repo, directory, app_targets=None):
     if not re.fullmatch(r'v\d+\.\d+\.\d+(?:-[A-Za-z0-9.-]+)?', tag):
         raise ValueError('Invalid release tag')
-    expected = expected_assets(kind, tag[1:])
+    expected = expected_assets(kind, tag[1:], app_targets=app_targets)
     stable = is_stable(kind, tag)
     content = manifest(directory, expected)
     sums = directory / 'SHA256SUMS.txt'
@@ -106,5 +134,8 @@ if __name__ == '__main__':
     parser.add_argument('tag')
     parser.add_argument('repo')
     parser.add_argument('directory', type=Path)
+    parser.add_argument('--targets', default=None,
+                        help='Comma-separated app targets to expect (desktop,android,wearos)')
     args = parser.parse_args()
-    publish(args.kind, args.tag, args.repo, args.directory.resolve())
+    app_targets = parse_app_targets(args.targets) if args.kind == 'apps' and args.targets is not None else None
+    publish(args.kind, args.tag, args.repo, args.directory.resolve(), app_targets=app_targets)

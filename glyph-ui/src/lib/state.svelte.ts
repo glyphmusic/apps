@@ -172,6 +172,14 @@ export interface ShareTarget {
   artist?: string; link?: { url: string; title: string; sub?: string; icon?: string };
 }
 
+export type NpBgMode = "cover" | "artist" | "off";
+
+export function resolveNpBg(ui: Config["ui"] | undefined | null): NpBgMode {
+  const m = ui?.np_bg;
+  if (m === "cover" || m === "artist" || m === "off") return m;
+  return ui?.np_cover_bg === false ? "off" : "cover";
+}
+
 export type SideItem = { kind: "list"; list: ListKey } | { kind: "artist"; name: string; track: Track | null };
 
 const HISTORY_CAP = 20;
@@ -188,6 +196,7 @@ function normalizeConfig(c: Config): Config {
   c.ui.keys ??= {};
   c.ui.np_lyric_line ??= true;
   c.ui.np_cover_color ??= true;
+  c.ui.np_bg = resolveNpBg(c.ui);
   c.ui.list_glow ??= true;
   c.ui.shake_feedback ??= true;
   c.local.folders ??= [];
@@ -299,7 +308,20 @@ class App {
   videoMode = $state(false);
   videoPlayback = $state<VideoPlaybackProxy | null>(null);
   zen = $state(false);
+  /** True while desktop Now Playing is idle (pointer left window or inactive) so the bottom bar hides. */
+  npIdle = $state(false);
   miniShown = $state(inMiniWindow());
+
+  get npBgMode(): NpBgMode {
+    return resolveNpBg(this.config?.ui);
+  }
+
+  setNpBgMode(mode: NpBgMode) {
+    void this.setConfig((c) => {
+      c.ui.np_bg = mode;
+      c.ui.np_cover_bg = mode !== "off";
+    });
+  }
   compact = $state(false);
   leftSidebarW = $state(loadWidth("glyph.sidebar.left", 64, 64, 280));
   rightSidebarW = $state(loadWidth("glyph.sidebar.right", 320, 260, 580));

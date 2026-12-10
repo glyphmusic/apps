@@ -1,9 +1,9 @@
-# Android APK for a release tag: built, signed with the Glyph release key
-# (secrets ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD) and attached
-# as an artifact. The phone and watch app bundles (.aab) for Google Play go
-# into one zip (`glyph-<version>-play-aab.zip`), because a GitHub release has
-# no folders; they are signed with the same key, which Play uses as the
-# upload key. Only release.yml publishes the complete signed release.
+# Android phone APKs and Play bundle (.aab) for a release tag: built, signed
+# with the Glyph release key (secrets ANDROID_KEYSTORE_BASE64,
+# ANDROID_KEYSTORE_PASSWORD) and attached as artifacts. The Wear OS watch app
+# builds in its own workflow (wearos.yml), and release.yml zips whichever Play
+# .aab bundles were built into `glyph-<version>-play-aab.zip`.
+# Only release.yml publishes the complete signed release.
 # With warm_cache (release-cache.yml, on main) it only compiles the Rust
 # libraries and saves their cache: caches saved by a tag run are invisible
 # to the next tag, so release runs restore the one saved on main.
@@ -39,6 +39,15 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
+      - uses: actions/cache@v4
+        if: ${{ !inputs.warm_cache }}
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-android-${{ hashFiles('mobile/android/**/*.gradle*', 'mobile/android/gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: |
+            gradle-android-
       # The runner image ships the SDK; setup-android trips over preview licenses.
       - name: NDK and cargo-ndk
         run: |
@@ -83,12 +92,9 @@ jobs:
           cd mobile/android
           chmod +x gradlew
           ./gradlew --no-daemon assembleRelease bundleRelease
-      - name: Build watch APK
-        if: ${{ !inputs.warm_cache }}
-        run: |
-          cd mobile/glyph-wear
-          chmod +x gradlew
-          ./gradlew --no-daemon testReleaseUnitTest assembleRelease bundleRelease
+          cp app/build/outputs/apk/release/app-release.apk app/build/outputs/apk/release/app-release-standard.apk
+          ./gradlew --no-daemon assembleRelease -Phyperos
+          cp app/build/outputs/apk/release/app-release.apk app/build/outputs/apk/release/app-release-hyperos.apk
       - name: Sign
         if: ${{ !inputs.warm_cache }}
         env:
@@ -98,40 +104,41 @@ jobs:
           [ -n "$KEYSTORE_BASE64" ] || { echo "::error::ANDROID_KEYSTORE_BASE64 is not set"; exit 1; }
           VERSION="${{ inputs.tag }}"; VERSION="${VERSION#v}"
           echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/glyph-release.p12"
-          mkdir -p dist
+          mkdir -p dist play-aab
           APK="dist/glyph-$VERSION-android.apk"
           "$ANDROID_HOME/build-tools/36.0.0/apksigner" sign --ks "$RUNNER_TEMP/glyph-release.p12" \
             --ks-key-alias glyph-release --ks-pass env:KEYSTORE_PASSWORD --key-pass env:KEYSTORE_PASSWORD \
-            --out "$APK" mobile/android/app/build/outputs/apk/release/app-release.apk
-          WEAR="dist/glyph-$VERSION-wearos.apk"
-          "$ANDROID_HOME/build-tools/36.0.0/apksigner" sign --ks "$RUNNER_TEMP/glyph-release.p12"             --ks-key-alias glyph-release --ks-pass env:KEYSTORE_PASSWORD --key-pass env:KEYSTORE_PASSWORD             --out "$WEAR" mobile/glyph-wear/app/build/outputs/apk/release/app-release.apk
-          # Google Play bundles: drop the debug signature Gradle put on them,
-          # sign with the release key, then zip both into one folder.
-          PLAY="glyph-$VERSION-play"
-          mkdir -p "dist/$PLAY"
-          for pair in "android:mobile/android" "wearos:mobile/glyph-wear"; do
-            NAME="${pair%%:*}"; DIR="${pair#*:}"
-            AAB="dist/$PLAY/glyph-$VERSION-$NAME.aab"
-            cp "$DIR/app/build/outputs/bundle/release/app-release.aab" "$AAB"
-            zip -q -d "$AAB" 'META-INF/*.SF' 'META-INF/*.RSA' 'META-INF/*.EC' 'META-INF/*.DSA' 'META-INF/MANIFEST.MF' || true
-            jarsigner -keystore "$RUNNER_TEMP/glyph-release.p12" -storetype PKCS12               -storepass:env KEYSTORE_PASSWORD -keypass:env KEYSTORE_PASSWORD "$AAB" glyph-release
-            jarsigner -verify "$AAB" | grep "jar verified"
-          done
-          (cd dist && zip -q -r "$PLAY-aab.zip" "$PLAY" && rm -r "$PLAY")
+            --out "$APK" mobile/android/app/build/outputs/apk/release/app-release-standard.apk
+          HYPEROS="dist/glyph-$VERSION-android-hyperos.apk"
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" sign --ks "$RUNNER_TEMP/glyph-release.p12" \
+            --ks-key-alias glyph-release --ks-pass env:KEYSTORE_PASSWORD --key-pass env:KEYSTORE_PASSWORD \
+            --out "$HYPEROS" mobile/android/app/build/outputs/apk/release/app-release-hyperos.apk
+          # Google Play bundle: drop the debug signature Gradle put on it and
+          # sign with the release key. release.yml zips all built .aab files.
+          AAB="play-aab/glyph-$VERSION-android.aab"
+          cp mobile/android/app/build/outputs/bundle/release/app-release.aab "$AAB"
+          zip -q -d "$AAB" 'META-INF/*.SF' 'META-INF/*.RSA' 'META-INF/*.EC' 'META-INF/*.DSA' 'META-INF/MANIFEST.MF' || true
+          jarsigner -keystore "$RUNNER_TEMP/glyph-release.p12" -storetype PKCS12 \
+            -storepass:env KEYSTORE_PASSWORD -keypass:env KEYSTORE_PASSWORD "$AAB" glyph-release
+          jarsigner -verify "$AAB" | grep "jar verified"
           rm "$RUNNER_TEMP/glyph-release.p12"
           "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --print-certs "$APK" | grep -i 'SHA-256'
-          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --print-certs "$WEAR" | grep -i 'SHA-256'
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --print-certs "$HYPEROS" | grep -i 'SHA-256'
           rm -f dist/*.idsig
           cd dist
           sha256sum "glyph-$VERSION-android.apk" > "glyph-$VERSION-android.apk.sha256"
-          sha256sum "glyph-$VERSION-wearos.apk" > "glyph-$VERSION-wearos.apk.sha256"
-          sha256sum "glyph-$VERSION-play-aab.zip" > "glyph-$VERSION-play-aab.zip.sha256"
+          sha256sum "glyph-$VERSION-android-hyperos.apk" > "glyph-$VERSION-android-hyperos.apk.sha256"
       - uses: actions/upload-artifact@v7
         if: ${{ !inputs.warm_cache }}
         with:
           name: release-android
           path: |
             dist/*.apk
-            dist/*.zip
             dist/*.sha256
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v7
+        if: ${{ !inputs.warm_cache }}
+        with:
+          name: play-aab-android
+          path: play-aab/*.aab
           if-no-files-found: error

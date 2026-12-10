@@ -963,7 +963,10 @@ impl Backend {
         }).await }).await?
     }
     pub fn playback_send(&self, mut send: glyph_protocol::playback::Send) -> std::sync::mpsc::Receiver<Result<()>> {
-        send.request_id = Some(uuid::Uuid::new_v4().simple().to_string());
+        let confirm = send.command.requires_confirm();
+        if confirm {
+            send.request_id = Some(uuid::Uuid::new_v4().simple().to_string());
+        }
         let (tx, rx) = std::sync::mpsc::sync_channel(1);
         let setup = self.account().ok_or_else(|| anyhow!(SIGNED_OUT)).and_then(|expected| Ok((expected, self.account_client()?)));
         self.rt.as_ref().expect("runtime alive").spawn(async move {
@@ -971,7 +974,14 @@ impl Backend {
                 let (expected, c) = setup?;
                 with_auth(&c, |token| {
                     let (c, send, expected) = (c.clone(), send.clone(), expected.clone());
-                    async move { require_session(&expected)?; c.playback_command(&token, &send).await }
+                    async move {
+                        require_session(&expected)?;
+                        if confirm {
+                            c.playback_command(&token, &send).await
+                        } else {
+                            c.playback_command_fast(&token, &send).await
+                        }
+                    }
                 }).await
             }.await;
             let _ = tx.send(r);
@@ -1995,6 +2005,14 @@ impl Backend {
         .await
     }
 
+    pub async fn mcp_pull_fast(&self, platform: String, plugins: bool, seen: Vec<String>) -> Result<glyph_protocol::mcp::PullResponse> {
+        self.profile_call(move |c, t| {
+            let (platform, seen) = (platform.clone(), seen.clone());
+            async move { c.mcp_pull_fast(&t, &platform, plugins, &seen).await }
+        })
+        .await
+    }
+
     pub async fn plugins_sync_list(&self) -> Result<Vec<glyph_protocol::plugin_sync::SyncedPlugin>> {
         self.profile_call(|c, t| async move { c.plugins_sync_list(&t).await }).await
     }
@@ -2151,7 +2169,7 @@ impl Backend {
     }
 
     /// The jam's push socket (see [`ServerClient::jam_live`]).
-    pub async fn jam_live(&self, code: &str) -> Result<tokio::sync::mpsc::Receiver<crate::server_client::LiveEvent>> {
+    pub async fn jam_live(&self, code: &str) -> Result<crate::server_client::JamLive> {
         let code = code.to_string();
         self.profile_call(move |c, t| {
             let code = code.clone();

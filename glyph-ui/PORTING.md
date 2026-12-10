@@ -1,15 +1,16 @@
 # Porting GPUI screens to glyph-ui (Svelte 5)
 
-The desktop UI in `glyph-apps/src/ui` (GPUI) is being moved to Svelte so the
-app can run on Tauri. Every screen is rebuilt **from the GPUI code**, value
-by value. Read `../DESIGN.md` and `../../docs/RECREATE-DESIGN.md` first.
+The desktop app now lives in `glyph-ui` (Svelte 5, on Tauri); the old GPUI
+screens in `glyph/src/ui` are gone. This page keeps the rules and building
+blocks the port used, so new screens match the ones already there. Read
+`../DESIGN.md` and `../../docs/RECREATE-DESIGN.md` first.
 
 ## Rules
 
 - **Copy the components, not the vibe.** Every size, colour, gap, radius,
-  font weight, hover / active / playing / empty / loading state comes from
-  the `.rs` file you port. Write the source in a comment at the top
-  (`// lists/rows.rs song_row: h 56, ...`).
+  font weight, hover / active / playing / empty / loading state matches the
+  closest existing screen. Note the source in a comment at the top
+  (`// like lib/components/SongRow.svelte: h 56, ...`).
 - Flat UI. Glow only in the background. No shadows, no coloured borders.
   One accent: `var(--accent)`. Mono (`.mono`) only for accents (times,
   badges, `[ 08 SONGS · 39:18 ]`, numbers).
@@ -36,9 +37,9 @@ by value. Read `../DESIGN.md` and `../../docs/RECREATE-DESIGN.md` first.
 | Backend calls | `backend().call("cmd", {args})` from `lib/api/backend.ts` |
 | Types | `lib/api/types.ts` |
 | Icons, buttons | `Icon`, `IconButton`, `ToggleButton`, `Button` (`kind`: default / primary / text / pill / round / back / danger), `Switch`, `Chip` |
-| Songs | `SongRow` (lists/rows.rs song_row), `Cover`, `ListCover`, `SongTitle` (E badge), `Badges` (`[YT]`), `PlayingBars`, `DownloadBadge`, `PlayGlyph` |
+| Songs | `SongRow`, `Cover`, `ListCover`, `SongTitle`, `Badges` (`YT` badge), `PlayingBars`, `DownloadBadge`, `PlayGlyph` |
 | Bars | `ThinBar` (seek / volume, hover label, wheel) |
-| States | `EmptyState` (bars.rs ascii_state), `Skeleton` (ASCII shimmer), `Decode` (text decodes in), `SectionTitle` (heading / section_title) |
+| States | `EmptyState`, `Skeleton`, `Decode`, `SectionTitle` |
 | Helpers | `fmtTime`, `fmtMs`, `metaLine` (`lib/fmt.ts`), `press`, `outside`, `tip`, `ink` (`lib/ui.svelte.ts`) |
 
 ## Your own files

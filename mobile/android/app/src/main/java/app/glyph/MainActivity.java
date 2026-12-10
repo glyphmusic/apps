@@ -1682,6 +1682,16 @@ public class MainActivity extends AppCompatActivity {
         });
     }
 
+    /** True when Xiaomi's HyperOS rear-display service is installed on this phone. */
+    public boolean gpuiHasHyperosRearScreen() {
+        try {
+            getPackageManager().getPackageInfo("com.xiaomi.subscreencenter", 0);
+            return true;
+        } catch (Exception ignored) {
+            return false;
+        }
+    }
+
     /**
      * Installs a downloaded, verified update. Without the "install unknown
      * apps" permission it opens that setting first and goes on in onResume.

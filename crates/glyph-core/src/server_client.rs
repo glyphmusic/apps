@@ -264,6 +264,13 @@ pub enum LiveEvent {
     Closed(Option<u16>),
 }
 
+/// The open `/v1/jam/{code}/live` line: pushed events coming down, and fast
+/// direct frames (`SendOp`, `PushNow`) going up.
+pub struct JamLive {
+    pub events: tokio::sync::mpsc::Receiver<LiveEvent>,
+    pub outgoing: tokio::sync::mpsc::Sender<glyph_protocol::jam::Live>,
+}
+
 /// The server has no `POST /v1/cover/img` (older version).
 #[derive(Debug, Clone, Copy)]
 pub struct CoverImageUnsupported;
@@ -319,6 +326,18 @@ pub enum Compat {
 pub struct PlaybackLive {
     pub events: tokio::sync::mpsc::Receiver<glyph_protocol::playback::Live>,
     pub reports: tokio::sync::mpsc::Sender<glyph_protocol::playback::State>,
+    pub commands: tokio::sync::mpsc::Sender<(String, glyph_protocol::playback::Command)>,
+}
+
+fn receipt_waiters() -> &'static std::sync::Mutex<std::collections::HashMap<String, tokio::sync::oneshot::Sender<glyph_protocol::playback::Receipt>>> {
+    static W: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<String, tokio::sync::oneshot::Sender<glyph_protocol::playback::Receipt>>>> = std::sync::OnceLock::new();
+    W.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()))
+}
+
+fn deliver_playback_receipt(receipt: glyph_protocol::playback::Receipt) {
+    if let Some(tx) = receipt_waiters().lock().unwrap_or_else(|e| e.into_inner()).remove(&receipt.id) {
+        let _ = tx.send(receipt);
+    }
 }
 
 #[derive(Clone)]
@@ -1620,8 +1639,24 @@ impl ServerClient {
 
     /// `GET /v1/mcp/pull`: tool calls waiting for this account (long poll).
     pub async fn mcp_pull(&self, token: &str, platform: &str, plugins: bool, seen: &[String]) -> Result<glyph_protocol::mcp::PullResponse> {
-        let wait = Duration::from_millis(glyph_protocol::mcp::PULL_WAIT_MS + 15_000);
-        let mut path = format!("/v1/mcp/pull?platform={platform}&plugins={}&pending=1", if plugins { 1 } else { 0 });
+        self.mcp_pull_with_wait(token, platform, plugins, seen, true).await
+    }
+
+    pub async fn mcp_pull_fast(&self, token: &str, platform: &str, plugins: bool, seen: &[String]) -> Result<glyph_protocol::mcp::PullResponse> {
+        self.mcp_pull_with_wait(token, platform, plugins, seen, false).await
+    }
+
+    async fn mcp_pull_with_wait(&self, token: &str, platform: &str, plugins: bool, seen: &[String], long_poll: bool) -> Result<glyph_protocol::mcp::PullResponse> {
+        let wait = if long_poll {
+            Duration::from_millis(glyph_protocol::mcp::PULL_WAIT_MS + 15_000)
+        } else {
+            Duration::from_secs(15)
+        };
+        let mut path = format!(
+            "/v1/mcp/pull?platform={platform}&plugins={}&pending=1{}",
+            if plugins { 1 } else { 0 },
+            if long_poll { "" } else { "&wait=0" }
+        );
         if !seen.is_empty() {
             path.push_str("&seen=");
             path.push_str(&seen.join(","));
@@ -1763,9 +1798,9 @@ impl ServerClient {
     /// `GET /v1/jam/{code}/live`: the server's pushes while the WebSocket
     /// is open. Ends with [`LiveEvent::Closed`]; dropping the receiver
     /// closes the socket. Servers without pushes answer `jam_push_off`.
-    pub async fn jam_live(&self, token: &str, code: &str) -> Result<tokio::sync::mpsc::Receiver<LiveEvent>> {
+    pub async fn jam_live(&self, token: &str, code: &str) -> Result<JamLive> {
         use futures::SinkExt;
-        use glyph_protocol::jam::{Live, LIVE_PING, LIVE_PING_MS};
+        use glyph_protocol::jam::{Live, LIVE_PING, LIVE_PING_MS, LIVE_VERSION_HEADER};
         use tokio_tungstenite::tungstenite::{client::IntoClientRequest, Error as WsError, Message};
         let url = self.url(&format!("/v1/jam/{code}/live"));
         let url = match url.strip_prefix("https://") {
@@ -1776,6 +1811,7 @@ impl ServerClient {
         let h = req.headers_mut();
         h.insert(reqwest::header::AUTHORIZATION, format!("Bearer {token}").parse()?);
         h.insert(INSTALL_ID_HEADER, self.install_id.parse()?);
+        h.insert(LIVE_VERSION_HEADER, "2".parse()?);
         if let Some(id) = crate::hardware::id() {
             h.insert(glyph_protocol::HARDWARE_ID_HEADER, id.parse()?);
         }
@@ -1811,6 +1847,7 @@ impl ServerClient {
             Ok(Err(e)) => return Err(anyhow!("jam live: {e}")),
         };
         let (tx, rx) = tokio::sync::mpsc::channel(32);
+        let (out_tx, mut out_rx) = tokio::sync::mpsc::channel::<Live>(16);
         tokio::spawn(async move {
             let (mut sink, mut stream) = ws.split();
             let every = Duration::from_millis(LIVE_PING_MS);
@@ -1822,6 +1859,16 @@ impl ServerClient {
                     _ = tx.closed() => {
                         let _ = sink.send(Message::Close(None)).await;
                         return;
+                    }
+                    msg = out_rx.recv() => {
+                        let Some(msg) = msg else {
+                            let _ = sink.send(Message::Close(None)).await;
+                            return;
+                        };
+                        let text = serde_json::to_string(&msg).unwrap_or_default();
+                        if sink.send(Message::Text(text.into())).await.is_err() {
+                            break None;
+                        }
                     }
                     _ = ping.tick() => {
                         // No answer to the last keepalives: the line is dead.
@@ -1856,7 +1903,7 @@ impl ServerClient {
             };
             let _ = tx.send(LiveEvent::Closed(closed)).await;
         });
-        Ok(rx)
+        Ok(JamLive { events: rx, outgoing: out_tx })
     }
 
     pub async fn playback_live(&self, token: &str) -> Result<PlaybackLive> {
@@ -1909,6 +1956,7 @@ impl ServerClient {
         use glyph_protocol::playback::Live;
         let (tx, rx) = tokio::sync::mpsc::channel(32);
         let (report_tx, mut reports) = tokio::sync::mpsc::channel::<glyph_protocol::playback::State>(4);
+        let (cmd_tx, mut commands) = tokio::sync::mpsc::channel::<(String, glyph_protocol::playback::Command)>(16);
         tokio::spawn(async move {
             let (mut sink, mut stream) = ws.split();
             let every = Duration::from_millis(LIVE_PING_MS);
@@ -1931,6 +1979,16 @@ impl ServerClient {
                             break None;
                         }
                     }
+                    cmd = commands.recv() => {
+                        let Some((target, command)) = cmd else {
+                            let _ = sink.send(Message::Close(None)).await;
+                            return;
+                        };
+                        let text = serde_json::to_string(&Live::Send { target, command }).unwrap_or_default();
+                        if sink.send(Message::Text(text.into())).await.is_err() {
+                            break None;
+                        }
+                    }
                     _ = ping.tick() => {
                         // No answer to the last keepalives: the line is dead.
                         if heard.elapsed() > every * 2 + Duration::from_secs(10) {
@@ -1946,6 +2004,9 @@ impl ServerClient {
                             Some(Ok(Message::Text(t))) => {
                                 // Older servers only send `wake`; unknown messages are skipped.
                                 if let Ok(live) = serde_json::from_str::<Live>(t.as_str()) {
+                                    if let Live::Receipt { receipt } = &live {
+                                        deliver_playback_receipt(receipt.clone());
+                                    }
                                     if tx.send(live).await.is_err() {
                                         return;
                                     }
@@ -1961,7 +2022,7 @@ impl ServerClient {
             // Whatever waited while the line was down: ask once more.
             let _ = tx.send(Live::Wake).await;
         });
-        Ok(PlaybackLive { events: rx, reports: report_tx })
+        Ok(PlaybackLive { events: rx, reports: report_tx, commands: cmd_tx })
     }
 
     /// `POST /v1/jam/{code}/state`: publishes the host's state.
@@ -2089,16 +2150,46 @@ impl ServerClient {
         Self::json_of(self.authed(reqwest::Method::POST, "/v1/devices/playback/poll", token).json(state)).await
     }
 
+    pub async fn playback_command_fast(&self, token: &str, send: &glyph_protocol::playback::Send) -> Result<()> {
+        Self::check(self.authed(reqwest::Method::POST, "/v1/devices/playback/command", token).json(send).send().await?).await?;
+        Ok(())
+    }
+
     pub async fn playback_command(&self, token: &str, send: &glyph_protocol::playback::Send) -> Result<()> {
         let response: serde_json::Value = Self::json_of(self.authed(reqwest::Method::POST, "/v1/devices/playback/command?confirm=1", token).json(send)).await?;
         let id = response["id"].as_str().ok_or_else(|| anyhow!("Target did not confirm support for acknowledgements"))?.to_string();
-        let deadline = tokio::time::Instant::now() + Duration::from_secs(25);
-        loop {
-            let receipt: glyph_protocol::playback::Receipt = Self::json_of(self.authed(reqwest::Method::POST, "/v1/devices/playback/receipt", token).json(&glyph_protocol::playback::Receipt { id: id.clone(), ..Default::default() })).await?;
-            if receipt.done { return receipt.error.map_or(Ok(()), |e| Err(anyhow!(e))); }
-            if tokio::time::Instant::now() >= deadline { return Err(anyhow!("Device did not confirm the command in time")); }
-            tokio::time::sleep(Duration::from_millis(500)).await;
+        let (tx, mut rx) = tokio::sync::oneshot::channel();
+        {
+            let mut map = receipt_waiters().lock().unwrap_or_else(|e| e.into_inner());
+            map.insert(id.clone(), tx);
         }
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(25);
+        let result = loop {
+            tokio::select! {
+                pushed = &mut rx => {
+                    if let Ok(receipt) = pushed {
+                        if receipt.done {
+                            break receipt.error.map_or(Ok(()), |e| Err(anyhow!(e)));
+                        }
+                    }
+                }
+                _ = tokio::time::sleep(Duration::from_millis(500)) => {
+                    let receipt: glyph_protocol::playback::Receipt = Self::json_of(
+                        self.authed(reqwest::Method::POST, "/v1/devices/playback/receipt", token)
+                            .json(&glyph_protocol::playback::Receipt { id: id.clone(), ..Default::default() }),
+                    )
+                    .await?;
+                    if receipt.done {
+                        break receipt.error.map_or(Ok(()), |e| Err(anyhow!(e)));
+                    }
+                    if tokio::time::Instant::now() >= deadline {
+                        break Err(anyhow!("Device did not confirm the command in time"));
+                    }
+                }
+            }
+        };
+        receipt_waiters().lock().unwrap_or_else(|e| e.into_inner()).remove(&id);
+        result
     }
 
     pub async fn playback_ack(&self, token: &str, receipt: &glyph_protocol::playback::Receipt) -> Result<()> {

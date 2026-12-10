@@ -24,9 +24,9 @@ export function spatialKey(t: Track): string {
 
 function flush() {
   timer = null;
-  const tracks = pending;
-  pending = [];
-  if (!tracks.length) return;
+  if (!pending.length) return;
+  const tracks = pending.splice(0, 200);
+  if (pending.length) timer = setTimeout(flush, 150);
   backend()
     .call<Record<string, SpatialInfo>>("spatial_check", { tracks })
     .then((r) => { if (r) for (const [k, v] of Object.entries(r)) known[k] = v; })

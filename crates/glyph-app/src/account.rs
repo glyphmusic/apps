@@ -55,8 +55,10 @@ const STALE_POLL: Duration = Duration::from_secs(25);
 const TRANSFER_ACK_MAX: Duration = Duration::from_secs(18);
 /// The controlled device may miss reports this long.
 const OUTPUT_GRACE: Duration = Duration::from_secs(20);
-/// Play / pause sent to the controlled device shows this long.
+/// Play / pause / seek / volume sent to the controlled device shows this long.
 const OUTPUT_OPTIMISTIC: Duration = Duration::from_secs(6);
+/// Rapid volume slider drags are coalesced to at most one send per window.
+const VOLUME_COALESCE: Duration = Duration::from_millis(80);
 /// Polls failing in a row before the device list is given up.
 const POLL_FAILURES: u32 = 3;
 /// Poll interval while device states arrive over the live line.
@@ -65,6 +67,11 @@ const LIVE_POLL: u64 = 30;
 const POSITION_RUN_ON: Duration = Duration::from_secs(40);
 
 // ------------------------------------------------------------------ state
+
+struct LiveLine {
+    reports: tokio::sync::mpsc::Sender<PlayState>,
+    commands: tokio::sync::mpsc::Sender<(String, Command)>,
+}
 
 #[derive(Default)]
 struct Inner {
@@ -99,11 +106,15 @@ struct Inner {
     // remote playback
     outputs: Vec<Output>,
     target: Option<String>,
-    live: Option<PlaybackLive>,
+    live: Option<LiveLine>,
+    live_inbox: Vec<Live>,
+    live_closed: bool,
     live_since: Option<Instant>,
     live_states: bool,
+    live_ready: bool,
     live_connecting: bool,
     live_checked: Option<Instant>,
+    live_failures: u32,
     reported: Option<(PlayState, Instant)>,
     state_at: Option<Instant>,
     seen: BTreeMap<String, Option<String>>,
@@ -113,6 +124,11 @@ struct Inner {
     error: Option<String>,
     error_at: Option<String>,
     playing_hint: Option<(bool, Instant)>,
+    position_hint: Option<(u64, Instant)>,
+    volume_hint: Option<(f32, Instant)>,
+    pending_volume: Option<(String, f32)>,
+    last_volume_sent: Option<Instant>,
+    volume_timer_armed: bool,
     failures: u32,
     missing_since: Option<Instant>,
     checked: Option<Instant>,
@@ -127,6 +143,7 @@ pub struct Acct {
     core: Arc<Core>,
     m: Mutex<Inner>,
     sync_wake: tokio::sync::Notify,
+    playback_wake: Arc<tokio::sync::Notify>,
 }
 
 static JAM_ACTIVE: AtomicBool = AtomicBool::new(false);
@@ -136,7 +153,12 @@ static ON_DEVICES: OnceLock<Box<dyn Fn() + Send + Sync>> = OnceLock::new();
 /// Called once at start-up from `glyph_app::setup`.
 pub fn setup(core: &Arc<Core>) {
     glyph_audio::http::set_account_access_provider(Arc::new(glyph_core::account::media_access));
-    let acc = Arc::new(Acct { core: core.clone(), m: Mutex::new(Inner::default()), sync_wake: tokio::sync::Notify::new() });
+    let acc = Arc::new(Acct {
+        core: core.clone(),
+        m: Mutex::new(Inner::default()),
+        sync_wake: tokio::sync::Notify::new(),
+        playback_wake: Arc::new(tokio::sync::Notify::new()),
+    });
     core.set_acct(acc.clone());
     crate::rt::spawn(acc.run());
 }
@@ -147,10 +169,12 @@ pub fn wake_reconnect(core: &Core) {
         {
             let mut g = acc.g();
             g.sync_failures = 0;
+            g.live_failures = 0;
             g.live_checked = None;
             g.checked = None;
         }
         acc.sync_wake.notify_one();
+        acc.playback_wake.notify_one();
     }
     crate::mcp_tools::wake_reconnect();
 }
@@ -205,6 +229,21 @@ pub fn set_devices_open(on: bool) {
     DEVICES_OPEN.store(on, Ordering::Relaxed);
 }
 
+/// Local playback or queue state changed: wakes remote state reporting at once.
+pub fn playback_state_changed(core: &Core) {
+    if let Some(a) = acct(core) {
+        a.playback_wake.notify_one();
+    }
+}
+
+/// True when the live playback WebSocket is connected and ready for pushes.
+pub fn is_live_ready(core: &Core) -> bool {
+    acct(core).is_some_and(|a| {
+        let g = a.g();
+        g.live.is_some() && g.live_ready
+    })
+}
+
 /// The Connect panel opened or closed (the UI calls this).
 pub fn account_devices_open(core: C<'_>, open: bool) {
     set_devices_open(open);
@@ -212,6 +251,7 @@ pub fn account_devices_open(core: C<'_>, open: bool) {
         // Look again at once.
         if let Some(acc) = core.acct() {
             acc.g().checked = None;
+            acc.playback_wake.notify_one();
         }
     }
 }
@@ -310,13 +350,14 @@ pub fn remote_player(core: &Core) -> Option<RemotePlayer> {
     let id = g.target.as_ref()?;
     let o = g.outputs.iter().find(|o| &o.device.id == id)?;
     let playing = g.playing_hint.filter(|(_, at)| at.elapsed() < OUTPUT_OPTIMISTIC).map_or(o.state.playing, |(p, _)| p);
+    let volume = g.volume_hint.filter(|(_, at)| at.elapsed() < OUTPUT_OPTIMISTIC).map_or(o.state.volume, |(v, _)| v);
     Some(RemotePlayer {
         device: o.device.name.clone(),
         track: o.state.track.clone(),
         playing,
         position: a.output_position(&g, o).as_secs_f64(),
         duration: o.state.duration_ms.map(|d| d as f64 / 1000.0),
-        volume: o.state.volume,
+        volume,
         shuffle: o.state.shuffle,
         repeat: if o.state.repeat.is_empty() { "off".into() } else { o.state.repeat.clone() },
         error: g.error.clone(),
@@ -698,6 +739,7 @@ impl Acct {
             tokio::select! {
                 _ = tokio::time::sleep(delay) => {}
                 _ = self.core.wait_ui_change() => {}
+                _ = self.playback_wake.notified() => {}
             }
         }
     }
@@ -1328,10 +1370,14 @@ impl Acct {
         g.outputs.clear();
         g.target = None;
         g.live = None;
+        g.live_inbox.clear();
+        g.live_closed = false;
         g.live_since = None;
         g.live_states = false;
+        g.live_ready = false;
         g.live_connecting = false;
         g.live_checked = None;
+        g.live_failures = 0;
         g.reported = None;
         g.state_at = None;
         g.seen.clear();
@@ -1341,6 +1387,11 @@ impl Acct {
         g.error = None;
         g.error_at = None;
         g.playing_hint = None;
+        g.position_hint = None;
+        g.volume_hint = None;
+        g.pending_volume = None;
+        g.last_volume_sent = None;
+        g.volume_timer_armed = false;
         g.failures = 0;
         g.missing_since = None;
         g.checked = None;
@@ -1352,14 +1403,29 @@ impl Acct {
 
     fn drop_live(g: &mut Inner) {
         g.live = None;
+        g.live_closed = false;
         g.live_since = None;
         g.live_states = false;
+        g.live_ready = false;
         g.reported = None;
     }
 
     fn output_position(&self, g: &Inner, o: &Output) -> Duration {
-        let elapsed = if o.state.playing { g.state_at.map(|at| at.elapsed().min(POSITION_RUN_ON)).unwrap_or_default() } else { Duration::ZERO };
-        (Duration::from_millis(o.state.position_ms) + elapsed).min(o.state.duration_ms.map(Duration::from_millis).unwrap_or(Duration::MAX))
+        let is_target = g.target.as_ref() == Some(&o.device.id);
+        let playing = if is_target {
+            g.playing_hint.filter(|(_, at)| at.elapsed() < OUTPUT_OPTIMISTIC).map_or(o.state.playing, |(p, _)| p)
+        } else {
+            o.state.playing
+        };
+        let cap = o.state.duration_ms.map(Duration::from_millis).unwrap_or(Duration::MAX);
+        if is_target {
+            if let Some((ms, at)) = g.position_hint.filter(|(_, at)| at.elapsed() < OUTPUT_OPTIMISTIC) {
+                let elapsed = if playing { at.elapsed().min(POSITION_RUN_ON) } else { Duration::ZERO };
+                return (Duration::from_millis(ms) + elapsed).min(cap);
+            }
+        }
+        let elapsed = if playing { g.state_at.map(|at| at.elapsed().min(POSITION_RUN_ON)).unwrap_or_default() } else { Duration::ZERO };
+        (Duration::from_millis(o.state.position_ms) + elapsed).min(cap)
     }
 
     /// This app's state as the other devices see it.
@@ -1393,6 +1459,7 @@ impl Acct {
         let playing = ps.as_ref().is_some_and(|s| s.status == Status::Playing);
         PlayState {
             acknowledgements: true,
+            live_commands: true,
             track: current,
             // A song being found counts as playing.
             playing: !controlling && (playing || (resolving && !crate::jam::hold_play())),
@@ -1457,7 +1524,12 @@ impl Acct {
     fn connect_live(self: &Arc<Self>) {
         {
             let mut g = self.g();
-            if g.live.is_some() || g.live_connecting || g.live_checked.is_some_and(|at| at.elapsed() < Duration::from_secs(15)) {
+            let backoff = match g.live_failures {
+                0 => Duration::from_secs(3),
+                1 => Duration::from_secs(8),
+                _ => Duration::from_secs(15),
+            };
+            if g.live.is_some() || g.live_connecting || g.live_checked.is_some_and(|at| at.elapsed() < backoff) {
                 return;
             }
             g.live_connecting = true;
@@ -1468,30 +1540,100 @@ impl Acct {
         let me = self.clone();
         crate::rt::spawn(async move {
             let result = b.playback_live().await;
-            let mut g = me.g();
-            g.live_connecting = false;
-            if b.account() != owner {
-                return;
+            let mut wake_now = false;
+            {
+                let mut g = me.g();
+                g.live_connecting = false;
+                if b.account() != owner {
+                    return;
+                }
+                match result {
+                    Ok(PlaybackLive { mut events, reports, commands }) => {
+                        g.live = Some(LiveLine { reports, commands });
+                        g.live_closed = false;
+                        g.live_failures = 0;
+                        g.live_since = Some(Instant::now());
+                        g.live_states = false;
+                        g.live_ready = false;
+                        // The new line hears this app's state first thing; commands
+                        // sent while it was down are fetched now.
+                        g.reported = None;
+                        g.checked = None;
+                        wake_now = true;
+                        let me2 = me.clone();
+                        crate::rt::spawn(async move {
+                            while let Some(ev) = events.recv().await {
+                                me2.g().live_inbox.push(ev);
+                                me2.playback_wake.notify_one();
+                            }
+                            me2.g().live_closed = true;
+                            me2.playback_wake.notify_one();
+                        });
+                    }
+                    Err(_) => {
+                        g.live_failures = g.live_failures.saturating_add(1);
+                    }
+                }
             }
-            if let Ok(live) = result {
-                g.live = Some(live);
-                g.live_since = Some(Instant::now());
-                g.live_states = false;
-                // The new line hears this app's state first thing; commands
-                // sent while it was down are fetched now.
-                g.reported = None;
-                g.checked = None;
+            if wake_now {
+                me.playback_wake.notify_one();
             }
         });
+    }
+
+    fn send_control_locked(&self, g: &mut Inner, target: String, command: Command) {
+        if g.signing_out {
+            return;
+        }
+        // Fast path: send directly over WebSocket when both server and target support it.
+        let ws_ok = !command.requires_confirm()
+            && g.live_ready
+            && g.outputs
+                .iter()
+                .any(|o| o.device.id == target && o.online && o.state.available && o.state.live_commands);
+        if ws_ok {
+            if let Some(live) = g.live.as_ref() {
+                if live.commands.try_send((target.clone(), command.clone())).is_ok() {
+                    return;
+                }
+            }
+        }
+        if let Some(b) = self.core.backend() {
+            let rx = b.playback_send(PlaySend { target, command, request_id: None });
+            g.commands.push(rx);
+        }
     }
 
     fn control(self: &Arc<Self>, command: Command) -> bool {
         let mut g = self.g();
         let Some(target) = g.target.clone() else { return false };
-        // The device reports back with its next poll / live state: show the wish now.
+        // The device reports back with its next live state: show the wish now.
+        let mut deferred_volume = false;
         match &command {
             Command::Play => g.playing_hint = Some((true, Instant::now())),
             Command::Pause | Command::Stop => g.playing_hint = Some((false, Instant::now())),
+            Command::Seek { position_ms } => g.position_hint = Some((*position_ms, Instant::now())),
+            Command::Volume { volume } => {
+                g.volume_hint = Some((*volume, Instant::now()));
+                if g.last_volume_sent.is_some_and(|at| at.elapsed() < VOLUME_COALESCE) {
+                    g.pending_volume = Some((target.clone(), *volume));
+                    if !g.volume_timer_armed {
+                        g.volume_timer_armed = true;
+                        let wake = self.playback_wake.clone();
+                        crate::rt::spawn(async move {
+                            tokio::time::sleep(VOLUME_COALESCE).await;
+                            wake.notify_one();
+                        });
+                    }
+                    deferred_volume = true;
+                } else {
+                    g.pending_volume = None;
+                    g.last_volume_sent = Some(Instant::now());
+                }
+            }
+            Command::Next | Command::Previous | Command::QueueJump { .. } => {
+                g.position_hint = None;
+            }
             Command::Shuffle { on } => {
                 if let Some(o) = g.outputs.iter_mut().find(|o| o.device.id == target) {
                     o.state.shuffle = *on;
@@ -1546,11 +1688,8 @@ impl Acct {
             }
             _ => {}
         }
-        if !g.signing_out {
-            if let Some(b) = self.core.backend() {
-                let rx = b.playback_send(PlaySend { target, command, request_id: None });
-                g.commands.push(rx);
-            }
+        if !deferred_volume {
+            self.send_control_locked(&mut g, target, command);
         }
         drop(g);
         self.core.emit_player();
@@ -1569,8 +1708,12 @@ impl Acct {
             g.error_at = None;
             g.missing_since = None;
             g.playing_hint = None;
+            g.position_hint = None;
+            g.volume_hint = None;
+            g.pending_volume = None;
             g.outputs.iter().find(|o| o.device.id == id).and_then(|o| o.state.track.clone())
         };
+        self.playback_wake.notify_one();
         crate::discover::flush_stats(&self.core);
         if let Some(p) = &self.core.player {
             p.pause();
@@ -1689,7 +1832,15 @@ impl Acct {
                 })
         };
         self.control(Command::Stop);
-        self.g().target = None;
+        {
+            let mut g = self.g();
+            g.target = None;
+            g.playing_hint = None;
+            g.position_hint = None;
+            g.volume_hint = None;
+            g.pending_volume = None;
+        }
+        self.playback_wake.notify_one();
         let track = self.core.st().current.take();
         if let Some(t) = track {
             self.g().resume = Some((ms, playing, Instant::now()));
@@ -1804,8 +1955,18 @@ impl Acct {
     }
 
     /// Something came over the live line.
-    fn live_event(&self, g: &mut Inner, event: Live) -> bool {
+    fn live_event(&self, g: &mut Inner, event: Live, incoming_cmds: &mut Vec<Command>) -> bool {
         match event {
+            Live::Ready => {
+                g.live_ready = true;
+                false
+            }
+            Live::Command { command } => {
+                if !JAM_ACTIVE.load(Ordering::Relaxed) && g.target.is_none() {
+                    incoming_cmds.push(command);
+                }
+                false
+            }
             Live::State { device, state } => {
                 g.live_states = true;
                 let Some(o) = g.outputs.iter_mut().find(|o| o.device.id == device) else {
@@ -1816,21 +1977,34 @@ impl Acct {
                 if o.device.current {
                     return false;
                 }
+                let prev_track = o.state.track.as_ref().map(|t| (t.source, t.id.clone()));
                 o.online = true;
                 o.state = state;
                 if g.target.as_ref() == Some(&device) {
-                    let (playing, track) = (o.state.playing, o.state.track.clone());
+                    let (playing, pos, vol, track) = (o.state.playing, o.state.position_ms, o.state.volume, o.state.track.clone());
+                    let next_track = track.as_ref().map(|t| (t.source, t.id.clone()));
                     g.missing_since = None;
                     g.state_at = Some(Instant::now());
                     self.core.st().current = track;
                     if g.playing_hint.is_some_and(|(p, _)| p == playing) {
                         g.playing_hint = None;
                     }
+                    if prev_track != next_track || g.position_hint.is_some_and(|(ms, _)| ms.abs_diff(pos) < 2_500) {
+                        g.position_hint = None;
+                    }
+                    if g.volume_hint.is_some_and(|(v, _)| (v - vol).abs() < 0.02) {
+                        g.volume_hint = None;
+                    }
                 }
                 true
             }
+            Live::McpWake => {
+                crate::mcp_tools::wake_reconnect();
+                false
+            }
+            Live::Receipt { .. } => false,
             // A command waits, or a device left the line: ask now.
-            Live::Wake | Live::Gone { .. } | Live::Report { .. } => {
+            Live::Wake | Live::Gone { .. } | Live::Report { .. } | Live::Send { .. } => {
                 g.checked = None;
                 false
             }
@@ -1870,8 +2044,18 @@ impl Acct {
             if !errors.is_empty() {
                 // Not carried out: the device's own report counts again.
                 g.playing_hint = None;
+                g.position_hint = None;
+                g.volume_hint = None;
                 g.error = errors.last().cloned();
                 g.error_at = g.target.clone();
+            }
+            // Flush any coalesced volume drag once the throttle window elapses.
+            if g.pending_volume.is_some() && g.last_volume_sent.is_none_or(|at| at.elapsed() >= VOLUME_COALESCE) {
+                g.volume_timer_armed = false;
+                if let Some((target, volume)) = g.pending_volume.take() {
+                    g.last_volume_sent = Some(Instant::now());
+                    self.send_control_locked(&mut g, target, Command::Volume { volume });
+                }
             }
             errors
         };
@@ -1899,28 +2083,19 @@ impl Acct {
         self.connect_live();
         // Events from the live line.
         let mut list_changed = false;
+        let mut incoming_cmds = Vec::new();
         {
             let mut g = self.g();
-            let mut events = Vec::new();
-            let mut closed = false;
-            if let Some(live) = g.live.as_mut() {
-                loop {
-                    match live.events.try_recv() {
-                        Ok(ev) => events.push(ev),
-                        Err(tokio::sync::mpsc::error::TryRecvError::Empty) => break,
-                        Err(tokio::sync::mpsc::error::TryRecvError::Disconnected) => {
-                            closed = true;
-                            break;
-                        }
-                    }
-                }
-            }
-            if closed {
+            let events = std::mem::take(&mut g.live_inbox);
+            if g.live_closed {
                 Self::drop_live(&mut g);
             }
             for ev in events {
-                list_changed |= self.live_event(&mut g, ev);
+                list_changed |= self.live_event(&mut g, ev, &mut incoming_cmds);
             }
+        }
+        for cmd in incoming_cmds {
+            self.apply_command(cmd);
         }
         if list_changed {
             core.emit_player();
@@ -1929,18 +2104,18 @@ impl Acct {
         }
         self.report_state();
         // Poll interval: without the live line nothing wakes this app for a
-        // command, so it asks more often. In the background, rely on the live
-        // WebSocket push line (90 s keepalive poll) or stay under STALE_POLL
-        // (20 s) when the socket is down.
+        // command, so it asks more often. When the live line is healthy, rely
+        // on push events and keep only a slow keepalive poll.
         let hidden = core.is_ui_hidden();
         let playing = core.player_state().is_some_and(|s| s.status == Status::Playing);
         let (skip, owner_state) = {
             let g = self.g();
             let controlling = g.target.is_some();
             let has_peers = g.outputs.iter().any(|o| !o.device.current);
+            let live_ok = g.live.is_some() && (g.live_states || g.live_ready);
             let interval = if g.transfer_to.is_some() {
                 2
-            } else if DEVICES_OPEN.load(Ordering::Relaxed) || controlling {
+            } else if (DEVICES_OPEN.load(Ordering::Relaxed) || controlling) && !live_ok {
                 2
             } else if hidden {
                 if g.live.is_some() {
@@ -1948,7 +2123,7 @@ impl Acct {
                 } else {
                     20
                 }
-            } else if g.live.is_some() && (g.live_states || !has_peers) {
+            } else if live_ok || (g.live.is_some() && !has_peers) {
                 LIVE_POLL
             } else if !has_peers && g.received.is_some() {
                 30
@@ -2035,13 +2210,19 @@ impl Acct {
                     g.received = Some(Instant::now());
                     g.state_at = Some(Instant::now());
                     if let Some(id) = g.target.clone() {
-                        let found = g.outputs.iter().find(|o| o.device.id == id).map(|o| (o.online, o.state.playing, o.state.track.clone()));
+                        let found = g.outputs.iter().find(|o| o.device.id == id).map(|o| (o.online, o.state.playing, o.state.position_ms, o.state.volume, o.state.track.clone()));
                         match found {
-                            Some((true, playing, track)) => {
+                            Some((true, playing, pos, vol, track)) => {
                                 g.missing_since = None;
                                 core.st().current = track;
                                 if g.playing_hint.is_some_and(|(p, _)| p == playing) {
                                     g.playing_hint = None;
+                                }
+                                if g.position_hint.is_some_and(|(ms, _)| ms.abs_diff(pos) < 2_500) {
+                                    g.position_hint = None;
+                                }
+                                if g.volume_hint.is_some_and(|(v, _)| (v - vol).abs() < 0.02) {
+                                    g.volume_hint = None;
                                 }
                             }
                             found => {
@@ -2050,6 +2231,9 @@ impl Acct {
                                     g.target = None;
                                     g.missing_since = None;
                                     g.playing_hint = None;
+                                    g.position_hint = None;
+                                    g.volume_hint = None;
+                                    g.pending_volume = None;
                                     core.st().current = None;
                                     g.error = Some(tr(core, "connect.account.offline"));
                                     g.error_at = None;

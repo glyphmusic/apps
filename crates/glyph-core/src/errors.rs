@@ -166,7 +166,7 @@ pub fn classify_message(msg: &str, fallback: &'static str) -> &'static str {
     if m.contains("package installer") { return codes::GX_UPD_012; }
     if m.contains("github answered") { return codes::GX_UPD_003; }
     if m.contains("no update available") { return codes::GX_UPD_004; }
-    if m.contains("update is unreasonably large") { return codes::GX_UPD_010; }
+    if m.contains("update is unreasonably large") || m.contains("update download") { return codes::GX_UPD_010; }
 
     // Plugins & backgrounds
     if m.contains("github rate limit") { return codes::GX_PLG_002; }

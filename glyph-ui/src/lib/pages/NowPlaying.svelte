@@ -45,6 +45,7 @@
     if (moreOpen && e.key === "Escape") { e.stopPropagation(); moreOpen = false; }
   }
   const zen = $derived(app.zen);
+  const artistZen = $derived(zen && app.npBgMode === "artist");
   const cover = $derived(zen ? Math.min(Math.max(Math.min(vh - 290, vw * 0.6), 240), 640) : Math.min(360, Math.max(280, vh * 0.36)));
   // Big monitors: the whole page (cover column, gap, lyrics) grows together,
   // like Liner's fullscreenColumnScale. 1 up to 1600x1000, at most 1.6, and
@@ -123,11 +124,26 @@
   <div class="empty" oncontextmenu={npMenu}><EmptyState title={t("np.empty.title")} sub={t("np.empty.sub")} /></div>
 {:else if zen}
   <!-- svelte-ignore a11y_no_static_element_interactions -->
-  <div class="zen" oncontextmenu={npMenu}>
-    <div class="np-song" oncontextmenu={trackMenu}>
-      <Cover track={cur} size={cover} radius={12} />
-      {@render meta()}
-    </div>
+  <div class="zen" class:artist-zen={artistZen} oncontextmenu={npMenu}>
+    {#if artistZen}
+      <div class="zen-badge" class:bar-up={!app.npIdle} oncontextmenu={trackMenu}>
+        <Cover track={cur} size={64} radius={10} />
+        <div class="zb-meta">
+          <div class="zb-title"><SongTitle badges={false} rating={rating(cur)} track={cur}>{cur.title}</SongTitle></div>
+          <div class="zb-sub">
+            <ArtistHoverLink name={cur.artist} track={cur} trunc delay={180} class="artist" />
+            <SongBadges track={cur} rating={rating(cur)} />
+            {#if app.player.source}<span class="zb-dot" aria-hidden="true">·</span><Badges source={app.player.source} />{/if}
+            {#if app.player.preview}<span class="pv mono">Preview 0:30</span>{/if}
+          </div>
+        </div>
+      </div>
+    {:else}
+      <div class="np-song" oncontextmenu={trackMenu}>
+        <Cover track={cur} size={cover} radius={12} />
+        {@render meta()}
+      </div>
+    {/if}
   </div>
 {:else}
   <!-- svelte-ignore a11y_no_static_element_interactions -->
@@ -316,6 +332,23 @@
   .chev { margin-left: auto; display: grid; place-items: center; }
   .mk { margin-left: auto; font-size: calc(11px * var(--k)); color: rgba(255, 255, 255, .45); }
   .zen { position: relative; width: 100%; height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 20px; }
+  .zen.artist-zen { align-items: flex-start; justify-content: flex-end; padding: 0 28px 28px; }
+  .zen-badge {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    max-width: min(460px, calc(100% - 24px));
+    transition: transform .36s cubic-bezier(.22, 1, .36, 1), opacity .28s ease-out;
+  }
+  .zen-badge.bar-up {
+    transform: translateY(-96px);
+    opacity: 0;
+    pointer-events: none;
+  }
+  .zb-meta { display: flex; flex-direction: column; gap: 2px; min-width: 0; text-shadow: 0 1px 10px rgba(0, 0, 0, .55); }
+  .zb-title { font-size: calc(17px * var(--k)); font-weight: 600; color: #fff; min-width: 0; }
+  .zb-sub { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: calc(13.5px * var(--k)); color: rgba(255, 255, 255, .78); }
+  .zb-dot { opacity: .6; }
   /* phones: the cover column stacks over the lyrics */
   @media (max-width: 760px) {
     .root { padding: 0 16px; }

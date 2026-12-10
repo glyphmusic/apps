@@ -101,5 +101,10 @@ need native code or local hardware/network access are hidden or show an
 - Equalizer, loudness normalization, crossfade, gapless DSP, and output device
   selection
 - Chromecast, AirPlay, DLNA / UPnP, and MPD
-- Native plugins, local HTTP MCP server (`127.0.0.1`), Discord Rich Presence,
-  system tray, autostart, and the desktop mini-player window
+- Native plugins, local HTTP MCP server (`127.0.0.1`), system tray, autostart,
+  and the desktop mini-player window
+
+Discord Rich Presence also works in the web player
+(`src/lib/api/web-discord.ts`): it connects to Discord's gateway directly with a
+token the user pastes or syncs encrypted, or hands presence to a signed-in
+desktop app (relay mode).
