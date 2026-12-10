@@ -207,6 +207,12 @@ impl CoverCache {
 
     pub fn with_max_bytes(mut self, max: u64) -> Self {
         self.max_bytes = max;
+        // Apply a newly configured limit to files left by the previous run.
+        // Without this, an existing cache can stay oversized indefinitely if
+        // no later cover download happens to trigger the background pruner.
+        if let Err(e) = prune(&self.dir, max) {
+            tracing::debug!("could not enforce cover cache limit at startup: {e}");
+        }
         self
     }
 
@@ -1517,6 +1523,30 @@ mod tests {
             assert_eq!((img.width(), img.height()), (16, 16));
         }
         server.join().unwrap();
+    }
+
+    #[test]
+    fn configured_limit_prunes_existing_cache_immediately() {
+        let dir = tempfile::tempdir().unwrap();
+        let now = SystemTime::now();
+        for (i, age_s) in [(0, 300u64), (1, 200), (2, 100), (3, 10)] {
+            let path = dir.path().join(format!("{i}.jpg"));
+            std::fs::write(&path, vec![0u8; 100]).unwrap();
+            let file = std::fs::OpenOptions::new().write(true).open(&path).unwrap();
+            file.set_modified(now - Duration::from_secs(age_s)).unwrap();
+        }
+
+        let _cache = CoverCache::new(
+            dir.path().to_path_buf(),
+            reqwest::Client::new(),
+            Arc::new(Providers::default()),
+        )
+        .with_max_bytes(250);
+
+        assert!(!dir.path().join("0.jpg").exists());
+        assert!(!dir.path().join("1.jpg").exists());
+        assert!(dir.path().join("2.jpg").exists());
+        assert!(dir.path().join("3.jpg").exists());
     }
 
     #[test]
