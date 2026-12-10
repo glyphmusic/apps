@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.17.10 - 2026-12-10
+
+### Fixed
+
+- Updates: a failed update check (for example when GitHub rate-limits the release list) now shows its update error code instead of an audio playback code, and repeat checks revalidate the saved list instead of using up the GitHub quota.
+
 ## 0.17.9 - 2026-12-10
 
 ### Added

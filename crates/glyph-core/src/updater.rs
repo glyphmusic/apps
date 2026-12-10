@@ -415,24 +415,39 @@ pub async fn check(http: &reqwest::Client, cfg: &UpdatesConfig, automatic: bool,
     if repo.is_empty() || repo.starts_with("OWNER/") || repo.split('/').count() != 2 {
         bail!("updates.repo is not configured (expected `owner/repo` in config.toml)");
     }
-    let get = |url: String| {
-        http.get(url)
+    // Conditional fetch: GitHub does not count 304 answers against the
+    // unauthenticated rate limit (60/h per IP), so repeat checks (About
+    // button, restarts) revalidate with the saved ETag instead of spending
+    // quota. The saved list body covers the 304 case.
+    let etag_path = paths::data_dir().join("update_etag");
+    let body_path = paths::data_dir().join("update_list.json");
+    let saved_etag = if body_path.exists() {
+        std::fs::read_to_string(&etag_path).ok().filter(|s| !s.trim().is_empty())
+    } else {
+        None
+    };
+    let get = |url: String, etag: &Option<String>| {
+        let mut req = http
+            .get(url)
             .header(reqwest::header::ACCEPT, "application/vnd.github+json")
             .header("X-GitHub-Api-Version", "2022-11-28")
-            .timeout(std::time::Duration::from_secs(15))
-            .send()
+            .timeout(std::time::Duration::from_secs(15));
+        if let Some(etag) = etag {
+            req = req.header(reqwest::header::IF_NONE_MATCH, etag.trim());
+        }
+        req.send()
     };
     let direct = format!("https://api.github.com/repos/{repo}/releases?per_page=15");
     // The official repo is asked through the service domain first
     // (`glyph.my/updates/music`, which leads to the release list); GitHub
     // directly when that does not answer.
     let resp = if repo.eq_ignore_ascii_case(crate::config::RELEASES_REPO) {
-        match get(glyph_protocol::service::url("/updates/music")).await {
-            Ok(r) if r.status().is_success() => r,
-            _ => get(direct).await?,
+        match get(glyph_protocol::service::url("/updates/music"), &saved_etag).await {
+            Ok(r) if r.status().is_success() || r.status() == reqwest::StatusCode::NOT_MODIFIED => r,
+            _ => get(direct, &saved_etag).await?,
         }
     } else {
-        get(direct).await?
+        get(direct, &saved_etag).await?
     };
     record_check();
     if resp.status() == reqwest::StatusCode::NOT_FOUND {
@@ -441,10 +456,20 @@ pub async fn check(http: &reqwest::Client, cfg: &UpdatesConfig, automatic: bool,
         save_cached_update(&cfg.channel, &st);
         return Ok(st);
     }
-    if !resp.status().is_success() {
+    let text = if resp.status() == reqwest::StatusCode::NOT_MODIFIED {
+        std::fs::read_to_string(&body_path)?
+    } else if resp.status().is_success() {
+        let etag = resp.headers().get(reqwest::header::ETAG).and_then(|v| v.to_str().ok()).map(str::to_owned);
+        let text = resp.text().await?;
+        if let Some(etag) = etag {
+            let _ = paths::write_atomic(&etag_path, etag.as_bytes());
+            let _ = paths::write_atomic(&body_path, text.as_bytes());
+        }
+        text
+    } else {
         bail!("GitHub answered HTTP {}", resp.status());
-    }
-    let releases: Vec<GhRelease> = resp.json().await?;
+    };
+    let releases: Vec<GhRelease> = serde_json::from_str(&text)?;
     let st = evaluate_pinned(releases, repo, &cfg.channel, pins, current_version(), current_target(), exe_is_package_managed());
     save_cached_update(&cfg.channel, &st);
     Ok(st)

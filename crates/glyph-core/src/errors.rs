@@ -74,6 +74,11 @@ pub fn classify_message(msg: &str, fallback: &'static str) -> &'static str {
     }
     let m = msg.to_ascii_lowercase();
 
+    // Update checks talk to GitHub: their HTTP errors are updater errors,
+    // not expired audio links (the plain "HTTP 403" rule below would
+    // otherwise claim them).
+    if m.contains("github") { return codes::GX_UPD_003; }
+
     // Playback & audio
     if m.contains("no audio output device") { return codes::GX_PLAY_006; }
     if m.contains("output is not responding") { return codes::GX_PLAY_007; }
