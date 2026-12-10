@@ -332,6 +332,11 @@ fn remote_chosen() -> bool {
 }
 
 fn ui_changed(a: &PlayerState, b: &PlayerState) -> bool {
+    // The position bucket is 500 ms: the UI interpolates the exact position from
+    // its own clock between reports, so a shown remote player's state only
+    // needs to reach it twice a second. At 100 ms every tick while a jam or
+    // remote output plays emitted a fresh player state (and woke the account
+    // loop), which lagged scrolling and interactions in the whole app.
     a.status != b.status
         || a.track != b.track
         || a.provider != b.provider
@@ -339,7 +344,7 @@ fn ui_changed(a: &PlayerState, b: &PlayerState) -> bool {
         || a.is_preview != b.is_preview
         || a.duration != b.duration
         || a.volume != b.volume
-        || a.position.as_millis() / 100 != b.position.as_millis() / 100
+        || a.position.as_millis() / 500 != b.position.as_millis() / 500
 }
 
 // ------------------------------------------------------------ hooks for the controller
