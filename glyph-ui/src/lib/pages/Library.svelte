@@ -1,7 +1,9 @@
 <script lang="ts">
+  import PlaylistDate from "../components/PlaylistDate.svelte";
   // lists/library.rs library: heading + inline quick filter & sort + actions,
   // tiles (Liked, Recent, Downloads, own playlists, saved albums), followed
   // artists below. Phones (compact.rs library): filter chips Playlists / Albums / Artists.
+  import { textMatcher } from "../fuzzy";
   import { scale, slide } from "svelte/transition";
   import Icon from "../components/Icon.svelte";
   import IconButton from "../components/IconButton.svelte";
@@ -24,8 +26,8 @@
   import { t, tf } from "../i18n.svelte";
   import { adv } from "../settings/advanced.svelte";
   import { sameList, type ListKey } from "../api/types";
-  import { playlistX, scopeKey } from "./lists/actions";
-  import { filterAndSortTiles, filterArtists, type LibrarySort, type LibraryTile } from "./lists/library-filter";
+  import { scopeKey } from "./lists/actions";
+  import { compareNames, filterAndSortTiles, filterArtists, type LibrarySort, type LibraryTile } from "./lists/library-filter";
   import { mg, migrateRunning, serviceOf } from "../settings/migrate-state.svelte";
 
   const running = $derived(migrateRunning());
@@ -57,19 +59,20 @@
     if (close) filterOpen = false;
   }
 
+  const searching = $derived(filterQ.trim().length > 0);
   const rawTiles = $derived.by<LibraryTile[]>(() => {
     const out: { l: ListKey; kind: string }[] = [];
     const pl = t("list.kind.playlist");
     if (folder) {
-      for (const p of app.folderPlaylists(folder.id)) out.push({ l: { kind: "playlist", id: p.id }, kind: t(scopeKey(playlistX(p.id))) });
+      for (const p of app.folderPlaylists(folder.id)) out.push({ l: { kind: "playlist", id: p.id }, kind: t(scopeKey(p)) });
     } else if (filter <= 1) {
       out.push({ l: { kind: "liked" }, kind: pl });
       if (filter === 0 && app.library.recent.length) out.push({ l: { kind: "recent" }, kind: pl });
       if (filter === 0 && app.library.downloads.length) out.push({ l: { kind: "downloads" }, kind: pl });
       // Playlists in a folder show inside it; a search finds them anyway.
       for (const p of app.library.playlists) {
-        if (inFolder.has(p.id) && !filterQ.trim()) continue;
-        out.push({ l: { kind: "playlist", id: p.id }, kind: t(scopeKey(playlistX(p.id))) });
+        if (inFolder.has(p.id) && !searching) continue;
+        out.push({ l: { kind: "playlist", id: p.id }, kind: t(scopeKey(p)) });
       }
     }
     if (!folder && (filter === 0 || filter === 2)) {
@@ -94,15 +97,19 @@
   const folderTiles = $derived.by(() => {
     if (folder || filter > 1) return [];
     const q = filterQ.trim().toLowerCase();
-    const out = q ? folders.filter((f) => f.name.toLowerCase().includes(q)) : [...folders];
-    if (sort === "name") out.sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" }));
-    if (sort === "songs") out.sort((a, b) => app.folderTracks(b.id).length - app.folderTracks(a.id).length);
+    const matches = textMatcher(q);
+    const out = q ? folders.filter((f) => matches(f.name)) : [...folders];
+    if (sort === "name") out.sort((a, b) => compareNames(a.name, b.name));
+    if (sort === "songs") {
+      const counts = new Map(out.map((f) => [f.id, app.folderPlaylists(f.id).reduce((n, p) => n + p.tracks.length, 0)]));
+      out.sort((a, b) => counts.get(b.id)! - counts.get(a.id)!);
+    }
     return out;
   });
-  const isHead = (l: ListKey) => l.kind === "liked" || l.kind === "recent" || l.kind === "downloads" || app.isPinned(l);
-  const headTiles = $derived(sort === "default" ? tiles.filter((x) => isHead(x.l)) : []);
-  const restTiles = $derived(sort === "default" ? tiles.filter((x) => !isHead(x.l)) : tiles);
-  const filterEmpty = $derived(filterQ.trim().length > 0 && tiles.length === 0 && followed.length === 0 && folderTiles.length === 0);
+  const isHead = ({ l, pinRank }: LibraryTile) => l.kind === "liked" || l.kind === "recent" || l.kind === "downloads" || pinRank < Infinity;
+  const headTiles = $derived(sort === "default" ? tiles.filter(isHead) : []);
+  const restTiles = $derived(sort === "default" ? tiles.filter((x) => !isHead(x)) : tiles);
+  const filterEmpty = $derived(searching && tiles.length === 0 && followed.length === 0 && folderTiles.length === 0);
 
   // ---- drag a playlist onto a folder (desktop) ----
   const DRAG_TYPE = "application/x-glyph-playlist";
@@ -229,15 +236,18 @@
   }
 </script>
 
-{#snippet listTile({ l, kind, title, count }: LibraryTile)}
+{#snippet listTile({ l, kind, title, count, pinRank }: LibraryTile)}
   <button class="tile" class:dragging={l.kind === "playlist" && dragId === l.id} onclick={() => app.openListView(l)} oncontextmenu={(e) => menu(e, l)}
     draggable={canDrag && l.kind === "playlist"} ondragstart={(e) => dragStart(e, l)} ondragend={dragEnd}>
     <span class="art">
       <ListCover list={l} size={168} />
-      {#if app.isPinned(l)}<span class="pin" out:scale={{ duration: 140, start: 0.7 }}><Icon name="pin-fill" size={12} color="var(--accent)" /></span>{/if}
+      {#if pinRank < Infinity}<span class="pin" out:scale={{ duration: 140, start: 0.7 }}><Icon name="pin-fill" size={12} color="var(--accent)" /></span>{/if}
     </span>
     <span class="tl trunc">{title}</span>
     <span class="sub trunc">{kind} · {tf("common.n_songs", { n: count })}</span>
+    {#if l.kind === "playlist" && app.playlist(l.id)?.created_at}
+      <span class="sub"><PlaylistDate value={app.playlist(l.id)?.created_at} separate={false} /></span>
+    {/if}
   </button>
 {/snippet}
 
@@ -309,7 +319,7 @@
       </EmptyState>
     </div>
   {:else}
-    {#if folder && !tiles.length && !filterQ.trim()}
+    {#if folder && !tiles.length && !searching}
       <div class="empty-wrap">
         <EmptyState icon="folder-open" title={t("library.folder.empty.title")} sub={t(touch ? "library.folder.empty.sub_touch" : "library.folder.empty.sub")} />
       </div>

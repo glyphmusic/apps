@@ -94,6 +94,7 @@ pub fn to_playlist(p: &CollabPlaylist, old: Option<&Playlist>) -> Playlist {
     added_by.retain(|k, by| present.contains(k) && !by.is_empty());
     Playlist {
         local_only: false,
+        created_at: p.created_at.or_else(|| old.and_then(|o| o.created_at)),
         id: mirror_id(&p.owner.id, &p.id),
         name: if p.name.trim().is_empty() { old.map(|o| o.name.clone()).unwrap_or_else(|| "Playlist".into()) } else { crate::library::clean_playlist_name(&p.name) },
         tracks,

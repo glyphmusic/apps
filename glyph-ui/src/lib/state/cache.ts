@@ -1,6 +1,6 @@
 // Local caches, persisted UI sizing and snapshot retry helpers used by App state.
 import type { Backend } from "../api/backend";
-import { primaryArtist, rating as trackRating, trackKey, type HomeFeeds, type Rating, type Snapshot, type Track } from "../api/types";
+import { primaryArtist, rating as trackRating, trackKey, type HomeFeeds, type Library, type Rating, type Snapshot, type Track } from "../api/types";
 
 export function pruneTrackedKeys(
   asked: { size: number; keys(): IterableIterator<string>; delete(key: string): boolean },
@@ -244,6 +244,9 @@ const RATING_KNOWN_TTL_MS = 90 * 24 * 3600_000;
 const RATING_UNKNOWN_TTL_MS = 7 * 24 * 3600_000;
 const RATING_MAX = 4000;
 let ratingCache: Map<string, { r: Rating; at: number }> | null = null;
+// Ratings learned from search, home or a different list can apply to
+// existing songs as well. Revisit those only after new information arrives.
+let refreshLibraryRatings = true;
 let ratingSaveTimer: ReturnType<typeof setTimeout> | undefined;
 
 function ratingSongKey(t: Track): string {
@@ -315,10 +318,34 @@ export function syncTrackRatings(tracks: Track[] | null | undefined): void {
       if (!fresh || fresh.r !== merged) {
         m.delete(k);
         m.set(k, { r: merged, at: now });
+        if (merged !== "unknown") refreshLibraryRatings = true;
         dirty = true;
       }
     }
   }
   while (m.size > RATING_MAX) m.delete(m.keys().next().value as string);
   if (dirty) scheduleRatingSave(m);
+}
+
+export function syncLibraryRatings(incoming: Partial<Library>, current?: Library) {
+  function sync(parts: Partial<Library>) {
+    syncTrackRatings(parts.liked);
+    if (parts.recent) syncTrackRatings(parts.recent.flatMap((r) => r.kind === "song" ? [r.track] : []));
+    if (parts.playlists) for (const pl of parts.playlists) syncTrackRatings(pl.tracks);
+  }
+  const pending = refreshLibraryRatings;
+  refreshLibraryRatings = false;
+  sync(incoming);
+  // A later playlist can teach us a rating for a song already visited.
+  // Leave one refresh pending for that case. Re-reading unchanged lists
+  // must not keep scheduling more passes when the cache is full.
+  const learned = refreshLibraryRatings;
+  if (current && (pending || learned)) {
+    sync({
+      liked: incoming.liked ? undefined : current.liked,
+      recent: incoming.recent ? undefined : current.recent,
+      playlists: incoming.playlists ? undefined : current.playlists,
+    });
+  }
+  refreshLibraryRatings = learned;
 }

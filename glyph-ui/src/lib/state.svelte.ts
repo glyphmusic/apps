@@ -9,7 +9,7 @@ import { statsState } from "./pages/stats/stats.svelte";
 import { loadAlternatives, syncKey } from "./pages/nowplaying/lyrics-state.svelte";
 import { backend, connect, type Backend } from "./api/backend";
 import type {
-  Account, ArtistMetaItem, ArtistPage, BackendState, Config, DailyMix, Device, HomeFeeds, Library, ListKey, Lyrics, Person, PlayerState, Playlist,
+  Account, ArtistMetaItem, ArtistPage, BackendState, Config, DailyMix, DeezerPlaylist, Device, HomeFeeds, Library, ListKey, Lyrics, Person, PlayerState, Playlist,
   QueueState, RecentItem, ReleaseKind, RepeatMode, SearchResults, Snapshot, Track, UpdateInfo,
 } from "./api/types";
 import { listId, primaryArtist, rating, sameList, sameTrack, trackKey } from "./api/types";
@@ -25,12 +25,12 @@ import { gpuProbe, recommendVisuals } from "./glow";
 import {
   albumCacheGet, albumCachePut, fetchInitialSnapshot, homeCacheLoad, homeCacheSave,
   loadArtistPhotos, loadArtistVerified, loadWidth, pruneTrackedKeys, sameTrackKeys,
-  saveArtistPhotos, saveArtistVerified, saveWidth, syncTrackRatings,
+  saveArtistPhotos, saveArtistVerified, saveWidth, syncLibraryRatings, syncTrackRatings,
 } from "./state/cache";
 import { mergeArtistPage, trackPeople, upcomingQueueTracks } from "./state/artist-cache";
 import { pickRangeKeys, selectedTracksOf, toggleAllKeys, togglePickedKey } from "./state/pick";
 import { pulseSkinAction, setSkinPlaying } from "./skin";
-import { cleanFolderName, deleteFolder as dropFolder, folderOf, folderPlaylists, renameFolder as setFolderName, setPlaylistFolder } from "./folders";
+import { cleanFolderName, deleteFolder as dropFolder, folderOf, renameFolder as setFolderName, setPlaylistFolder } from "./folders";
 import { extractErrorCode, inferErrorCodeFromKey, normalizeErrorCode, stripErrorCode } from "./errors";
 import { recentErrors } from "./recent-errors.svelte";
 import { checkStatusSoon } from "./glyph-status.svelte";
@@ -345,6 +345,12 @@ class App {
   pickSongs = $state<PickSongs | null>(null);
   /** "Not the right one" alternative picker modal (overlays/WrongSongModal.svelte). */
   wrongSong = $state<Track | null>(null);
+  changelogOpen = $state(false);
+  changelogRelease = $state<{ version: string; date?: string; notes: string } | null>(null);
+  backFromChangelog() {
+    if (!this.compact || !this.changelogRelease) this.changelogOpen = false;
+    this.changelogRelease = null;
+  }
   /** Quick feedback bottom sheet (mobile shake) / modal (desktop shortcut). */
   feedbackOpen = $state(false);
   /** Standalone Taste Picker modal (opened from Taste Profile to retrain picks). */
@@ -437,7 +443,7 @@ class App {
         }
       }
       const next = { ...this.player, ...p };
-      this.setPlayer(next);
+      this.setPlayer(next, true);
       this.tickSearchPick(next);
       for (const fn of this.backendPlayerListeners) fn(next.status);
     });
@@ -456,10 +462,11 @@ class App {
     // rest stays the same object, so lists that did not change do not redraw.
     api.on("library", (l) => {
       const patch = (l as { __patch?: Partial<Library> }).__patch;
-      this.library = patch ? { ...this.library, ...patch } : l;
-      syncTrackRatings(this.library.liked);
-      syncTrackRatings(this.library.recent.flatMap((r) => (r.kind === "song" ? [r.track] : [])));
-      for (const pl of this.library.playlists) syncTrackRatings(pl.tracks);
+      // Rate incoming tracks before Svelte wraps them. A sidebar or folder
+      // change should neither visit every song nor invalidate unrelated lists.
+      syncLibraryRatings(patch ?? l, patch ? this.library : undefined);
+      if (patch) Object.assign(this.library, patch);
+      else this.library = l;
       // Hearts still waiting to be sent stay as tapped (no flicker back).
       if (this.likeBatch.size && (!patch || patch.liked)) this.library.liked = this.withPendingLikes(this.library.liked);
       // A song that is in the downloads is done, even if its "done" event got lost
@@ -681,10 +688,8 @@ class App {
       return 33;
     }
     // A playing song only moves the time and the progress bar: ten steps a
-    // second look the same and cost a third of the work. The open Jam panel
-    // keeps the same pace (host position, relative times, copied check): at
-    // 33 ms its ticks re-rendered everything reading `position` in the app.
-    if (this.audioPlaying || this.jamOpen) return 100;
+    // second look the same and cost a third of the work.
+    if (this.audioPlaying) return 100;
     if (this.sleep?.until != null) return 1000;
     return 0;
   }
@@ -854,7 +859,7 @@ class App {
   }
 
   // ---- player ----
-  private setPlayer(p: PlayerState) {
+  private setPlayer(p: PlayerState, mergedEvent = false) {
     const prev = this.player.current;
     // Backend player snapshots create fresh `current` JSON objects on every
     // position tick; keep the object reference when metadata is unchanged so
@@ -862,7 +867,10 @@ class App {
     if (sameTrackData(prev, p.current)) p = { ...p, current: prev };
     const prevKey = prev ? trackKey(prev) : null;
     const prevRepeat = this.player.repeat;
-    this.player = p;
+    // Merged events contain all existing keys. Keep the reactive proxy so a
+    // position report leaves every subscriber to unchanged fields alone.
+    if (mergedEvent) Object.assign(this.player, p);
+    else this.player = p;
     setSkinPlaying(p.status === "playing");
     this.posAnchor = { pos: p.position, at: performance.now() };
     if (this.radioPending) {
@@ -942,6 +950,8 @@ class App {
   get position(): number {
     if (this.videoMode && this.videoPlayback) return this.videoPlayback.position;
     void this.clock;
+    // A seek must invalidate the interpolated position even while paused.
+    void this.player.position;
     const { pos, at } = this.posAnchor;
     if (this.player.status !== "playing") return pos;
     const d = this.player.duration ?? Infinity;
@@ -1375,7 +1385,12 @@ class App {
     return [...add.filter((x) => !have.has(trackKey(x))), ...liked.filter((x) => !drop.has(trackKey(x)))];
   }
   allowed(t: Track) { return !(this.config?.audio.hide_explicit && rating(t) !== "clean"); }
-  playlist(id: string): Playlist | undefined { return this.library.playlists.find((p) => p.id === id); }
+  private playlistsById = $derived.by(() => {
+    const index = new Map<string, Playlist>();
+    for (const p of this.library.playlists) if (!index.has(p.id)) index.set(p.id, p);
+    return index;
+  });
+  playlist(id: string): Playlist | undefined { return this.playlistsById.get(id); }
   get addSongsOpen(): boolean {
     return (
       this.addSongs != null &&
@@ -1443,7 +1458,9 @@ class App {
   // ---- library folders ----
   folder(id: string) { return this.library.folders?.find((f) => f.id === id); }
   folderOf(playlist: string) { return folderOf(this.library, playlist); }
-  folderPlaylists(id: string) { return folderPlaylists(this.library, id); }
+  folderPlaylists(id: string) {
+    return this.folder(id)?.playlists.map((pid) => this.playlist(pid)).filter((p) => !!p) ?? [];
+  }
   folderTracks(id: string): Track[] { return this.folderPlaylists(id).flatMap((p) => p.tracks); }
   /** Name dialog for a new folder; `playlists` move into it. */
   newFolder(playlists: string[] = []) {
@@ -1500,11 +1517,12 @@ class App {
     }
     return backend().call("follow", { artist: a, on });
   }
-  isDownloaded(tr: Track) { return this.downloadedKeys.has(trackKey(tr)); }
+  isDownloadedKey(key: string) { return this.downloadedKeys.has(key); }
+  isDownloaded(tr: Track) { return this.isDownloadedKey(trackKey(tr)); }
   download(tracks: Track[]) {
     for (const tr of tracks) {
       const k = trackKey(tr);
-      if (!this.isDownloaded(tr) && !(k in this.downloading)) this.downloading[k] = null;
+      if (!this.isDownloadedKey(k) && !(k in this.downloading)) this.downloading[k] = null;
     }
     return backend().call("download", { tracks });
   }
@@ -1582,7 +1600,7 @@ class App {
   sidebarItems(n: number): SideItem[] {
     const lib = this.library;
     const hidden = new Set(lib.hidden_sidebar);
-    const exists = (k: ListKey) => k.kind !== "playlist" || lib.playlists.some((p) => p.id === k.id);
+    const exists = (k: ListKey) => k.kind !== "playlist" || this.playlistsById.has(k.id);
     const weights = lib.sidebar_weights ?? {};
     const pinned = lib.pinned.filter(exists);
     const room = Math.max(0, n - pinned.length);
@@ -1785,7 +1803,9 @@ class App {
     this.selectedRow = null;
     this.pruneAddSongs();
     this.trimOffscreen(prev);
-    if (r.view === "list" && r.list?.kind === "album" && !r.list.tracks.length && !r.list.artist.startsWith("@")) {
+    if (r.view === "list" && r.list?.kind === "album" && r.list.deezerPlaylist) {
+      void this.loadDeezerPlaylist(r.list.deezerPlaylist.id);
+    } else if (r.view === "list" && r.list?.kind === "album" && !r.list.tracks.length && !r.list.artist.startsWith("@")) {
       this.fetchAlbumTracks(r.list);
     } else if (isArtistView(r.view) && r.artist && !this.artists[r.artist.toLowerCase()]) {
       this.fetchArtist(r.artist);
@@ -1830,7 +1850,31 @@ class App {
     if (this.history.length > HISTORY_CAP) this.history.shift();
     this.applyRoute(r);
   }
+  openDeezerPlaylist(deezerPlaylist: DeezerPlaylist) {
+    this.sharedPreview = null;
+    const prev = this.pushView("list");
+    this.openList = { kind: "album", artist: deezerPlaylist.platform, title: deezerPlaylist.name, tracks: [], loading: true, deezerPlaylist };
+    this.trimOffscreen(prev, true);
+    void this.loadDeezerPlaylist(deezerPlaylist.id);
+  }
+
+  private async loadDeezerPlaylist(id: string) {
+    const target = this.openList;
+    if (target?.kind !== "album" || target.deezerPlaylist?.id !== id) return;
+    try {
+      const tracks = await backend().call<Track[]>("deezer_playlists", { query: "", id });
+      if (this.openList !== target) return;
+      if (!tracks?.length) throw new Error("empty playlist");
+      this.openList = { ...target, tracks, loading: false };
+    } catch {
+      if (this.openList !== target) return;
+      this.openList = { ...target, loading: false };
+      this.toast(t("collab.failed"), "info");
+    }
+  }
+
   openListView(l: ListKey, fetchAlbum = true) {
+    if (l.kind === "album" && l.deezerPlaylist) return this.openDeezerPlaylist(l.deezerPlaylist);
     if (l.kind === "mix") { this.openMix(l); return; }
     const albumEmpty = l.kind === "album" && !l.tracks.length && !l.artist.startsWith("@");
     const cached = albumEmpty ? albumCacheGet(l.title, l.artist) : null;

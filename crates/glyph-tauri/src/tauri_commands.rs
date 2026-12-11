@@ -292,6 +292,11 @@ pub async fn search(core: C<'_>, query: String, page: Option<usize>) -> Res<Valu
 }
 
 #[tauri::command(rename_all = "snake_case")]
+pub async fn deezer_playlists(core: C<'_>, query: String, id: Option<String>) -> Res<Value> {
+    commands::deezer_playlists(&core, query, id).await
+}
+
+#[tauri::command(rename_all = "snake_case")]
 pub async fn search_more(core: C<'_>, query: String, page: Option<usize>) -> Res<Value> {
     commands::search_more(&core, query, page).await
 }
@@ -1066,7 +1071,7 @@ pub async fn collab_decline(core: C<'_>, code: String) -> Res<()> {
 }
 
 #[tauri::command(rename_all = "snake_case")]
-pub async fn playlist_search(core: C<'_>, q: String) -> Res<Vec<glyph_core::server_client::PlaylistHit>> {
+pub async fn playlist_search(core: C<'_>, q: String) -> Res<glyph_core::server_client::PublicSearch> {
     account::playlist_search(&core, q).await
 }
 
@@ -1410,7 +1415,7 @@ pub fn background_remove(core: C<'_>, id: String) -> Res {
 }
 
 #[tauri::command(rename_all = "snake_case")]
-pub fn plugin_set_value(core: C<'_>, plugin: String, item: String, value: Value) {
+pub fn plugin_set_value(core: C<'_>, plugin: String, item: String, value: Value) -> Value {
     plugins::plugin_set_value(&core, plugin, item, value)
 }
 

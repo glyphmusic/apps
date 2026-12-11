@@ -19,6 +19,7 @@
   import FeatureGuide from "../overlays/FeatureGuide.svelte";
   import Splash from "../overlays/Splash.svelte";
   import InstallSheet from "../overlays/InstallSheet.svelte";
+  import Changelog from "../overlays/Changelog.svelte";
   import FeedbackModal from "../overlays/FeedbackModal.svelte";
   import TastePickerModal from "../overlays/TastePickerModal.svelte";
   import UiRefreshModal from "../overlays/UiRefreshModal.svelte";
@@ -39,6 +40,7 @@
 <AudioFxMenu />
 {#if app.pickSongs}<AddShared />{/if}
 {#if app.wrongSong}<WrongSongModal />{/if}
+{#if app.changelogOpen}<Changelog />{/if}
 {#if app.feedbackOpen}<FeedbackModal />{/if}
 {#if app.tastePickerOpen}<TastePickerModal />{/if}
 {#if app.uiRefreshOpen}<UiRefreshModal />{/if}

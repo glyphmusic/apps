@@ -194,6 +194,7 @@ function webPwaPlugin(): Plugin {
 // audio still comes straight from the providers.
 export default defineConfig(({ mode }) => {
   const web = mode === "web";
+  const allow = [".", assets, fileURLToPath(new URL("../CHANGELOG.md", import.meta.url))];
   const server = process.env.GLYPH_SERVER || "https://glyph.my";
   return {
     plugins: web ? [svelte(), webPwaPlugin()] : [svelte()],
@@ -201,8 +202,8 @@ export default defineConfig(({ mode }) => {
     clearScreen: false,
     resolve: { alias: { $assets: assets, $lib: fileURLToPath(new URL("./src/lib", import.meta.url)) } },
     server: web
-      ? { port: 1421, strictPort: true, fs: { allow: [".", assets] }, proxy: { "/v1": { target: server, changeOrigin: true } } }
-      : { port: 1420, strictPort: true, fs: { allow: [".", assets] } },
+      ? { port: 1421, strictPort: true, fs: { allow }, proxy: { "/v1": { target: server, changeOrigin: true } } }
+      : { port: 1420, strictPort: true, fs: { allow } },
     envPrefix: ["VITE_", "TAURI_ENV_"],
     define: {
       "import.meta.env.VITE_GLYPH_VERSION": JSON.stringify(version),

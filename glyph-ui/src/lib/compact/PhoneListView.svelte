@@ -33,7 +33,7 @@
   import Avatar from "../pages/profile/Avatar.svelte";
   import { addedBy, avatarOf, collab, loadInfo, openInvite, openPeople, peopleOf, shownAddedBy, shownKey, watchCollab } from "../collab.svelte";
   import { listId, trackKey, type Track } from "../api/types";
-  import { albumSkeletonCount, downloadsView, listSort, openNameDialog, playListTracks, removeDownloads, shownTracks, sortId, toggleListShuffle } from "../pages/lists/actions";
+  import { albumSkeletonCount, downloadSummary, downloadsView, listSort, openNameDialog, playListTracks, removeDownloads, shownTracks, sortId, toggleListShuffle } from "../pages/lists/actions";
   import { cachedAlbumKind } from "../pages/lists/albumMeta.svelte";
   import { phone, scrollFx } from "./cstate.svelte";
   import { REVEAL_BAR_H, REVEAL_TOP_BAR, revealHeight, revealOpacity, revealSettleScroll, revealSnapTarget } from "./list-reveal";
@@ -457,7 +457,8 @@
     };
   });
 
-  const dl = $derived(downloadsView(tracks));
+  const downloads = $derived(downloadSummary(tracks));
+  const dl = $derived(downloadsView(downloads));
   function play() {
     playListTracks(visibleTracks, app.listTitle(l), here);
   }

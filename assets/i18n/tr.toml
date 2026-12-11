@@ -2976,6 +2976,7 @@
 "notif.release_row" = "{artist} yeni yayınladı"
 "notif.update_row" = "Glyph {v} kullanılabilir"
 "notif.jam_joined_row" = "{who}, {code} Jam'ine katıldı"
+"notif.jam_joined_neutral" = "{who}, {code} kodlu Jam'e katıldı"
 "notif.jam_knock_row" = "{who} Jam'ine katılmak istiyor"
 "notif.access_row" = "{client} erişim istiyor. Kod {code}"
 "notif.releases_group" = "{n} yeni çıkan"

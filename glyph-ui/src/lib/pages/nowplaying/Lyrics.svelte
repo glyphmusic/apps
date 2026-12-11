@@ -12,6 +12,7 @@
   import { t, tf } from "../../i18n.svelte";
   import { fadeEdges } from "../../ui.svelte";
   import { lyr, syncKey, loadAlternatives, pick, offset } from "./lyrics-state.svelte";
+  import { lineLookup, wordFill } from "./lyric-timing";
   import type { LyricLine } from "../../api/types";
 
   let { compact = false }: { compact?: boolean } = $props();
@@ -30,34 +31,18 @@
   const posMs = $derived(app.position * 1000 + off);
   const lines = $derived<LyricLine[]>(l?.lines ?? []);
   const synced = $derived(!!l?.synced && lines.some((x) => x.time_ms != null));
-  const nextMs = $derived.by(() => {
-    const out = new Array<number>(lines.length);
-    let nextTime = 0;
-    for (let i = lines.length - 1; i >= 0; i--) {
-      const tm = lines[i].time_ms;
-      const explicitEnd = lines[i].end_ms;
-      if (explicitEnd != null && tm != null && explicitEnd > tm) {
-        out[i] = nextTime > 0 ? Math.min(explicitEnd, nextTime) : explicitEnd;
-      } else {
-        out[i] = nextTime > 0 ? nextTime : (tm != null ? tm + 4000 : 4000);
-      }
-      if (tm != null) nextTime = tm;
-    }
-    return out;
-  });
+  const lookup = $derived(lineLookup(lines));
   const active = $derived.by(() => {
     if (!synced) return null;
-    let a: number | null = null;
-    for (let i = 0; i < lines.length; i++) {
-      const tm = lines[i].time_ms;
-      if (tm != null && tm <= posMs) a = i;
-      else if (tm != null) break;
-    }
-    return a;
+    const index = lookup(posMs);
+    return index < 0 ? null : index;
+  });
+  const fill = $derived.by(() => {
+    const line = active == null ? null : lines[active];
+    return line?.words?.length ? wordFill(line.words) : null;
   });
 
-  // ---- persistent, zero-reflow rAF loop for word/line fill + scroll spring ----
-  let fillLine = -1;
+  // One animation loop for word fill and the scroll spring.
   let vel = 0, lastT = 0;
   let cachedLine = -1, cachedFrameH = -1, cachedTarget = 0, curScroll = 0, scrollInit = false;
 
@@ -67,9 +52,8 @@
     synced: false,
     active: null as number | null,
     playing: false,
-    lines: [] as LyricLine[],
+    fill: null as ReturnType<typeof wordFill> | null,
     off: 0,
-    nextMs: [] as number[],
     frameH: 600,
     poke: () => {},
   };
@@ -79,9 +63,8 @@
     rt.synced = synced;
     rt.active = active;
     rt.playing = app.playing;
-    rt.lines = lines;
+    rt.fill = fill;
     rt.off = off;
-    rt.nextMs = nextMs;
     rt.frameH = frameH;
     rt.poke();
   });
@@ -115,17 +98,12 @@
       const f = rt.frame;
       const a = rt.active;
       if (!f || !rt.synced || a == null) {
-        fillLine = -1;
         vel = 0;
         scrollInit = false;
         return;
       }
 
       const now = performance.now();
-      const line = rt.lines[a];
-      const t0 = line?.time_ms;
-      const nowSongMs = app.positionMsNow() + rt.off;
-
       if (a !== cachedLine || rt.frameH !== cachedFrameH) {
         cachedLine = a;
         cachedFrameH = rt.frameH;
@@ -135,42 +113,8 @@
         lastT = 0;
       }
 
-      let fillBusy = false;
-      if (t0 != null) {
-        const words = line.words;
-        if (words && words.length > 0) {
-          // True word-by-word / syllable-by-syllable fill directly on word spans.
-          const host = activeLineHost;
-          if (host) {
-            const spans = host.children;
-            const len = Math.min(spans.length, words.length);
-            for (let wi = 0; wi < len; wi++) {
-              const w = words[wi];
-              const el = spans[wi] as HTMLElement;
-              let wp: number;
-              if (nowSongMs >= w.end_ms) {
-                wp = 100;
-              } else if (nowSongMs <= w.time_ms) {
-                wp = 0;
-              } else {
-                const dur = Math.max(1, w.end_ms - w.time_ms);
-                wp = Math.round(((nowSongMs - w.time_ms) / dur) * 200) / 2;
-              }
-              const prev = el.dataset.wp;
-              const next = String(wp);
-              if (prev !== next) {
-                el.dataset.wp = next;
-                el.style.setProperty("--wp", next);
-              }
-            }
-          }
-          fillLine = a;
-          fillBusy = rt.playing;
-        } else {
-          // Line-synced only: the whole active line lights up, no sweep.
-          fillLine = a;
-        }
-      }
+      if (rt.fill && activeLineHost) rt.fill(activeLineHost, app.positionMsNow() + rt.off);
+      const fillBusy = rt.fill && rt.playing;
 
       let scrollBusy = false;
       if (now - userAt >= 4000) {

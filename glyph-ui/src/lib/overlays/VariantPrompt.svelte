@@ -5,7 +5,7 @@
   import { fade, scale } from "svelte/transition";
   import { cubicOut } from "svelte/easing";
   import Button from "../components/Button.svelte";
-  import Switch from "../components/Switch.svelte";
+  import PromptActions from "../components/PromptActions.svelte";
   import { backend } from "../api/backend";
   import { t } from "../i18n.svelte";
 
@@ -38,12 +38,10 @@
   <div class="panel" data-part="dialog" transition:scale|global={{ start: 0.97, duration: 180, easing: cubicOut }} role="dialog" aria-modal="true" aria-labelledby="variant-prompt-title" tabindex="-1">
     <div class="tt" id="variant-prompt-title">{t(`variant_prompt.${variant}_title`)}</div>
     <div class="body">{t(`variant_prompt.${variant}_body`)}</div>
-    <div class="never"><Switch on={never} onchange={(v) => (never = v)} label={t("update_prompt.never")} /></div>
-    <div class="foot">
+    <PromptActions checked={never} onchange={(v) => (never = v)} label={t("update_prompt.never")}>
       <Button onclick={close}>{t("update_prompt.later")}</Button>
-      <span class="flex1"></span>
       <Button kind="primary" onclick={download}>{t("variant_prompt.download")}</Button>
-    </div>
+    </PromptActions>
   </div>
 </div>
 
@@ -52,7 +50,4 @@
   .panel { width: min(380px, 100%); max-width: 100%; box-sizing: border-box; padding: 20px; border-radius: 12px; background: #161616; display: flex; flex-direction: column; gap: 14px; }
   .tt { font-size: calc(16px * var(--k)); font-weight: 600; color: rgba(255, 255, 255, .95); }
   .body { font-size: var(--sm); line-height: 1.45; color: var(--dim); }
-  .never { color: var(--dim); }
-  .foot { display: flex; align-items: center; gap: 8px; }
-  .flex1 { flex: 1; }
 </style>

@@ -1,6 +1,6 @@
 <script lang="ts">
   // Quick feedback overlay: mobile bottom sheet (opened by shaking the phone)
-  // with a "Don't show again" switch, and centered desktop modal (opened via
+  // with a "Don't show again" checkbox, and centered desktop modal (opened via
   // keyboard shortcut, default Ctrl+Shift+F / ⌘⇧F). Submitting opens a
   // pre-filled GitHub issue with the user's message.
   import { fade, scale } from "svelte/transition";
@@ -8,7 +8,7 @@
   import Icon from "../components/Icon.svelte";
   import IconButton from "../components/IconButton.svelte";
   import Button from "../components/Button.svelte";
-  import Tog from "../settings/Tog.svelte";
+  import PromptActions from "../components/PromptActions.svelte";
   import { app } from "../state.svelte";
   import { t } from "../i18n.svelte";
   import { buildFeedbackIssueUrl } from "../feedback";
@@ -88,27 +88,23 @@
     ></textarea>
   </div>
 
-  {#if mobile}
-    <div class="never-row">
-      <div class="ntx">
-        <span class="nlb">{t("feedback.never_show")}</span>
-        <span class="nds">{t("feedback.never_show.sub")}</span>
-      </div>
-      <Tog on={neverShowAgain} label={t("feedback.never_show")} onchange={setNeverShowAgain} />
-    </div>
-  {/if}
-
   <div class="foot">
     <span class="gh-hint">
       <Icon name="github" size={14} color="var(--dim)" />
       <span>{t("feedback.github_note")}</span>
     </span>
-    <span class="flex1"></span>
-    <Button onclick={close}>{t("dialog.cancel")}</Button>
-    <Button kind="primary" disabled={!canSend} onclick={send}>
-      <span>{t("feedback.send")}</span>
-      <Icon name="external-link" size={14} />
-    </Button>
+    <PromptActions
+      label={mobile ? t("feedback.never_show") : undefined}
+      hint={t("feedback.never_show.sub")}
+      checked={neverShowAgain}
+      onchange={setNeverShowAgain}
+    >
+      <Button onclick={close}>{t("dialog.cancel")}</Button>
+      <Button kind="primary" disabled={!canSend} onclick={send}>
+        <span>{t("feedback.send")}</span>
+        <Icon name="external-link" size={14} />
+      </Button>
+    </PromptActions>
   </div>
 {/snippet}
 
@@ -213,21 +209,9 @@
   .input:focus { background: rgba(255, 255, 255, .1); }
   .input::placeholder { color: rgba(255, 255, 255, .36); }
 
-  .never-row {
-    padding: 10px 12px;
-    border-radius: 10px;
-    background: rgba(255, 255, 255, .045);
-    display: flex;
-    align-items: center;
-    gap: 12px;
-  }
-  .ntx { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
-  .nlb { font-size: calc(13.5px * var(--k)); font-weight: 500; color: rgba(255, 255, 255, .92); }
-  .nds { font-size: calc(12px * var(--k)); color: var(--dim); line-height: 1.3; }
-
-  .foot { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .foot { justify-content: space-between; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
   .gh-hint { display: inline-flex; align-items: center; gap: 6px; font-size: calc(12px * var(--k)); color: var(--dim); }
-  .flex1 { flex: 1; min-width: 8px; }
+
 
   @media (max-width: 480px) {
     .gh-hint { display: none; }

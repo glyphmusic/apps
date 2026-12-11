@@ -45,6 +45,8 @@
   const tracks = $derived(app.listTracks(list).slice(0, 8));
   const coverTrack = $derived(list.kind === "album" ? (list.cover ?? tracks[0] ?? null) : (tracks[0] ?? null));
   const own = $derived(list.kind === "playlist" ? app.playlist(list.id) : undefined);
+  let failedCover = $state<string | null>(null);
+  const playlistCover = $derived(list.kind === "album" ? list.deezerPlaylist?.cover : own?.cover);
   const mosaic = $derived(list.kind === "playlist" || (list.kind === "album" && list.artist.startsWith("@")));
   let urls = $state<string[]>([]);
   let box: HTMLElement | undefined = $state();
@@ -164,8 +166,8 @@
     <canvas use:paintTile={{ s: size, hue: tone.hue, sat: tone.sat, id: list.kind === "recent" || list.kind === "downloads" ? list.kind : "liked", isz }} aria-hidden="true"></canvas>
     <span class="ic"><Icon name={tile.icon} size={isz} color={tile.fg} /></span>
   </div>
-{:else if own?.cover}
-  <img class="one" src={asciiCoverSrc(own.cover, size) ?? own.cover} alt="" decoding="async" style:width="{size}px" style:height="{size}px" style:border-radius={cornerPx(r)} />
+{:else if playlistCover && playlistCover !== failedCover}
+  <img class="one" src={asciiCoverSrc(playlistCover, size) ?? playlistCover} onerror={() => failedCover = playlistCover ?? null} alt="" decoding="async" style:width="{size}px" style:height="{size}px" style:border-radius={cornerPx(r)} />
 {:else if mosaic && urls.length >= 2}
   <div bind:this={box} class="mo m{Math.min(4, urls.length)}" style:width="{size}px" style:height="{size}px" style:--r={cornerPx(r)}>
     {#each urls.slice(0, urls.length === 3 ? 3 : urls.length >= 4 ? 4 : 2) as u, i}<img class="q{i}" src={asciiCoverSrc(u, Math.ceil(size / 2)) ?? u} alt="" decoding="async" />{/each}

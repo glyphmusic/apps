@@ -26,6 +26,7 @@
   import PluginHost from "./PluginHost.svelte";
   import PluginSection from "./PluginSection.svelte";
   import PluginSlot from "../components/PluginSlot.svelte";
+  import PluginTitle from "./PluginTitle.svelte";
   import PluginPreview from "./PluginPreview.svelte";
   import PluginDetail from "./PluginDetail.svelte";
   import RiskNote from "./RiskNote.svelte";
@@ -83,7 +84,8 @@
 
   function metaLine(m: PluginListing, showUnchecked: boolean, stars?: number | null) {
     const p = [`v${m.version}`];
-    if (m.author.trim()) p.push(m.author);
+    if (m.official) p.push(t("plugins.official"));
+    else if (m.author.trim()) p.push(m.author);
     if (stars != null) p.push(`★ ${compact(stars)}`);
     if (showUnchecked) p.push(t("plugins.unchecked"));
     if (m.description.trim()) p.push(m.description);
@@ -155,8 +157,10 @@
   <div class="srow pr">
     <button class="open" onclick={() => showPlugin(m.id)}>
       <PluginPreview theme={m.theme} size={28} icon={m.icon ?? m.look?.preview?.app_icon} />
-      <span class="px"><span class="pn">{m.name}</span><span class="ps">{status}</span></span>
-      {#if m.official}<Chip kind="kind">{t("plugins.official")}</Chip>{/if}
+      <span class="px">
+        <span class="pn"><PluginTitle name={m.name} active={installed && !!m.theme && curTheme === themeId(m.id)} /></span>
+        <span class="ps">{status}</span>
+      </span>
     </button>
     <div class="pc">{#if installed}{@render ictl(m as PluginInstalled)}{:else}{@render listingControls(m)}{/if}</div>
   </div>
@@ -276,10 +280,11 @@
       {:else}
         <Rows>
           <Row label={t("plugins.auto_update")} info={t("plugins.auto_update.desc")}>
+            <button class="check-updates" onclick={checkUpdates} disabled={pl.loading} use:tip={{ label: t("plugins.check_updates.desc"), wrap: true }}>
+              {#if pl.loading}<Spin />{:else}<Icon name="refresh-cw" size={13} color="currentColor" />{/if}
+              {pl.loading ? t("update.checking") : t("plugins.check_updates")}
+            </button>
             <Tog on={app.config.plugins.auto_update} onchange={(v) => app.setConfig((c) => { c.plugins.auto_update = v; })} label={t("plugins.auto_update")} />
-          </Row>
-          <Row label={t("plugins.check_updates")} info={t("plugins.check_updates.desc")}>
-            <Button onclick={checkUpdates} disabled={pl.loading}>{pl.loading ? t("update.checking") : t("plugins.check_updates")}</Button>
           </Row>
           {#if updates.length > 1}
             <div transition:slide={{ duration: 180 }}>
@@ -327,12 +332,11 @@
   {#if pl.busy[p.id]}<Spin />
   {:else}
     {#if p.update}<Button kind="primary" onclick={() => installPlugin(p.update!)}>{tf("plugins.update_to", { v: p.update.version })}</Button>{/if}
-    {#if p.theme}
-      {#if curTheme === themeId(p.id)}<Chip kind="kind">{t("plugins.in_use")}</Chip>{:else}<Button onclick={() => app.setConfig((c) => { c.visuals.theme = themeId(p.id); })}>{t("plugins.use")}</Button>{/if}
+    {#if p.theme && curTheme !== themeId(p.id)}
+      <Button onclick={() => app.setConfig((c) => { c.visuals.theme = themeId(p.id); })}>{t("plugins.use")}</Button>
     {/if}
     {#if own >= 0}<IconButton name="sliders-horizontal" size={15} color={ICON} label={t("plugins.settings")} onclick={() => setTab("plugins", 2 + own)} />{/if}
     {#if p.kind !== "theme"}<Tog on={p.enabled} onchange={(v) => setEnabled(p.id, v)} label={p.enabled ? t("plugins.turn_off") : t("plugins.turn_on")} />{/if}
-    <IconButton name="trash-2" size={15} color={ICON} label={t("plugins.remove")} onclick={() => uninstallPlugin(p.id)} />
   {/if}
 {/snippet}
 
@@ -353,6 +357,8 @@
   .none { padding: 36px 0; display: flex; flex-direction: column; align-items: center; gap: 10px; }
   .nt { font-size: calc(14px * var(--k)); font-weight: 500; color: #fff; }
   .nd { font-size: calc(12.5px * var(--k)); color: rgba(255, 255, 255, .55); }
+  .check-updates { display: inline-flex; align-items: center; gap: 6px; padding: 5px 8px; border-radius: 7px; color: rgba(255,255,255,.68); font-size: calc(13px * var(--k)); }
+  .check-updates:hover:enabled { color: #fff; background: rgba(255,255,255,.06); }
   .foot { position: relative; margin-top: 0; padding: 10px 0 0; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; border-radius: 6px; }
   .foot::before { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 1px; background: rgba(255, 255, 255, .06); pointer-events: none; }
   .foot.lit { animation: fflash 1.8s linear forwards; }

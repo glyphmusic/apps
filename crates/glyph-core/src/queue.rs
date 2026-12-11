@@ -186,7 +186,16 @@ impl Queue {
     /// Upcoming tracks in play order: the hand-queued songs, then the rest
     /// of the context (respects shuffle).
     pub fn upcoming(&self) -> Vec<&Track> {
-        self.manual.iter().chain(self.order[self.upcoming_start()..].iter().map(|&i| &self.base[i])).collect()
+        self.upcoming_iter().collect()
+    }
+
+    /// The upcoming count and a lazy preview share the same play order.
+    pub fn upcoming_len(&self) -> usize {
+        self.manual.len() + (self.order.len() - self.upcoming_start())
+    }
+
+    pub fn upcoming_iter(&self) -> impl Iterator<Item = &Track> {
+        self.manual.iter().chain(self.order[self.upcoming_start()..].iter().map(|&i| &self.base[i]))
     }
 
     /// Next in the context only (without the hand-queued songs).

@@ -125,8 +125,7 @@ const MAX_RULES: usize = 50;
 
 impl Rt {
     /// Keeps `t` for `songs.info`.
-    fn remember(&mut self, t: &glyph_protocol::Track) {
-        let r = glyph_core::dedupe::track_key(t);
+    fn remember(&mut self, r: String, t: &glyph_protocol::Track) {
         if self.seen.insert(r.clone(), t.clone()).is_none() {
             self.seen_order.push_back(r);
             while self.seen_order.len() > MAX_SEEN {
@@ -354,6 +353,7 @@ fn sync_code(core: &Arc<Core>, st: &PluginState) {
     rt.missing_credentials.clear();
     rt.configured.clear();
     let installed = rt.installed.clone();
+    rt.values.clear();
     for p in &installed {
         let mut values = plugins::load_values(&p.manifest.id);
         let mut changed = false;
@@ -375,14 +375,21 @@ fn sync_code(core: &Arc<Core>, st: &PluginState) {
         if !missing.is_empty() {
             rt.missing_credentials.insert(p.manifest.id.clone(), missing);
         }
-    }
-    let want: Vec<Installed> = installed.iter().filter(|p| may_run(p, &dis) && !rt.missing_credentials.contains_key(&p.manifest.id)).cloned().collect();
-    rt.running.retain(|id, (_, version, at)| want.iter().any(|p| &p.manifest.id == id && &p.manifest.version == version && p.origin.installed_at == *at));
-    rt.values.retain(|id, _| installed.iter().any(|p| &p.manifest.id == id));
-    for p in &installed {
-        let mut values = plugins::load_values(&p.manifest.id);
         values.retain(|id, _| p.manifest.item(id).is_some_and(|i| !i.secret));
         rt.values.insert(p.manifest.id.clone(), values);
+    }
+    let want: Vec<&Installed> = installed.iter().filter(|p| may_run(p, &dis) && !rt.missing_credentials.contains_key(&p.manifest.id)).collect();
+    rt.running.retain(|id, (_, version, at)| want.iter().any(|p| &p.manifest.id == id && &p.manifest.version == version && p.origin.installed_at == *at));
+    // A new listener starts with the current state, without replaying
+    // changes that happened while no plugin had permission to see them.
+    let listening = |permission| want.iter().any(|p| rt.running.contains_key(&p.manifest.id) && p.manifest.grants(permission));
+    let (playback, library) = (listening("playback"), listening("library"));
+    if !playback {
+        rt.last_queue = None;
+    }
+    if !library {
+        rt.liked_sig = None;
+        rt.liked_keys.clear();
     }
     let mut started = Vec::new();
     for p in want {
@@ -394,7 +401,7 @@ fn sync_code(core: &Arc<Core>, st: &PluginState) {
             rt.stopped.insert(id, "at most 16 code plugins may run at once".into());
             continue;
         }
-        match plugin_host::start(&p, st.tx.clone(), &server_url) {
+        match plugin_host::start(p, st.tx.clone(), &server_url) {
             Ok(r) => {
                 rt.stopped.remove(&id);
                 rt.patches.remove(&id);
@@ -1521,24 +1528,26 @@ pub fn plugins_folder() -> Res {
 }
 
 /// The user changed a plugin's settings row.
-pub fn plugin_set_value(core: C<'_>, plugin: String, item: String, value: Value) {
-    let Some(st) = core.plugins() else { return };
-    let p = st.lock().installed.iter().find(|p| p.manifest.id == plugin).cloned();
-    let Some(p) = p else { return };
-    let Some(setting) = p.manifest.item(&item) else { return };
+pub fn plugin_set_value(core: C<'_>, plugin: String, item: String, value: Value) -> Value {
+    let Some(st) = core.plugins() else { return Value::Null };
+    let setting = st.lock().installed.iter().find(|p| p.manifest.id == plugin).and_then(|p| p.manifest.item(&item)).cloned();
+    let Some(setting) = setting else { return Value::Null };
     if setting.secret {
-        match glyph_core::plugin_credentials::store(&plugin, setting, value.as_str().unwrap_or("")) {
+        match glyph_core::plugin_credentials::store(&plugin, &setting, value.as_str().unwrap_or("")) {
             Ok(()) => {
                 sync_code(&core, &st);
                 send(&st.lock(), &plugin, json!({ "type": "credential", "id": item, "configured": !value.as_str().unwrap_or("").is_empty() }));
             }
             Err(_) => core.toast_key("plugins.setup.save_failed", "info"),
         }
-        return;
+        return Value::Null;
     }
-    let Some(v) = plugins::coerce_value(setting, &value) else { return };
+    let Some(v) = plugins::coerce_value(&setting, &value) else { return Value::Null };
     store_value(&st, &plugin, &item, v.clone());
     send(&st.lock(), &plugin, json!({ "type": "setting", "id": item, "value": v }));
+    // Ordinary settings only need the normalized value back. Secrets and
+    // changes to the running plugin set require a fresh state snapshot.
+    v
 }
 
 fn store_value(st: &PluginState, id: &str, item: &str, value: Value) {
@@ -1575,16 +1584,15 @@ pub fn plugin_songs_shown(core: C<'_>, tracks: Vec<glyph_protocol::Track>) {
     let tracks: Vec<glyph_protocol::Track> = tracks.into_iter().take(200).collect();
     let listening = {
         let mut rt = st.lock();
-        let before: HashSet<String> = rt.seen.keys().cloned().collect();
-        for t in &tracks {
-            rt.remember(t);
-        }
-        rt.shown = tracks.iter().map(glyph_core::dedupe::track_key).collect();
-        // Marks made before their song showed can be drawn now.
-        let fresh: Vec<String> = rt.shown.iter().filter(|r| !before.contains(*r)).cloned().collect();
-        if rt.decos.values().any(|d| fresh.iter().any(|r| d.marks.contains_key(r))) {
+        let shown: Vec<_> = tracks.iter().map(glyph_core::dedupe::track_key).collect();
+        // Check the incoming batch before eviction, without copying the seen cache.
+        if shown.iter().any(|r| !rt.seen.contains_key(r) && rt.decos.values().any(|d| d.marks.contains_key(r))) {
             rt.decos_dirty = true;
         }
+        for (r, t) in shown.iter().zip(&tracks) {
+            rt.remember(r.clone(), t);
+        }
+        rt.shown = shown;
         rt.running.keys().any(|id| rt.installed.iter().any(|p| &p.manifest.id == id && p.manifest.grants("songs")))
     };
     if listening && !tracks.is_empty() {
@@ -1722,21 +1730,25 @@ fn poll(core: &Arc<Core>, st: &Arc<PluginState>, first: Option<HostCall>) {
     let ps = core.player_state();
     let playing = ps.as_ref().is_some_and(|s| s.status == glyph_audio::Status::Playing);
     let pos = ps.as_ref().map_or((0, None), |s| (s.position.as_secs(), s.duration.map(|d| d.as_secs())));
-    let song = cur.as_ref().map(|t| track_json(core, t));
-    let (track_changed, play_changed, ended) = {
+    // Only the poll thread advances last_track. Download and library
+    // lookups for the event payload must run outside the plugin lock.
+    let track_changed = st.lock().last_track != key;
+    let song = if track_changed { cur.as_ref().map(|t| track_json(core, t)) } else { None };
+    let (play_changed, ended) = {
         let mut rt = st.lock();
-        let t = rt.last_track != key;
-        rt.last_track = key;
+        if track_changed {
+            rt.last_track = key.clone();
+        }
         let p = rt.last_playing != playing;
         rt.last_playing = playing;
-        let ended = if t { rt.last_song.take().map(|s| (s, rt.last_pos)) } else { None };
-        if t {
+        let ended = if track_changed { rt.last_song.take().map(|s| (s, rt.last_pos)) } else { None };
+        if track_changed {
             rt.last_song = song.clone();
             rt.last_pos = (0, None);
         } else if cur.is_some() && ps.is_some() {
             rt.last_pos = pos;
         }
-        (t, p, ended)
+        (p, ended)
     };
     if let Some((old, (played, length))) = ended {
         // Finished: played to (nearly) the end; otherwise left early.
@@ -1747,8 +1759,8 @@ fn poll(core: &Arc<Core>, st: &Arc<PluginState>, first: Option<HostCall>) {
         }));
     }
     if track_changed {
-        if let Some(t) = &cur {
-            st.lock().remember(t);
+        if let (Some(t), Some(r)) = (&cur, key) {
+            st.lock().remember(r, t);
         }
         broadcast(st, json!({ "type": "track", "song": song }));
         if let Some(t) = &cur {
@@ -1793,35 +1805,50 @@ fn apply_skip_rules(core: &Arc<Core>, st: &PluginState, t: &glyph_protocol::Trac
 
 /// `queue` when the upcoming songs change, `like` when liked songs do.
 fn queue_and_likes(core: &Core, st: &PluginState) {
-    let (queue, liked) = {
-        let s = core.st();
-        let up = s.queue.upcoming();
-        let q = (up.len(), up.iter().take(5).map(|t| glyph_core::dedupe::track_key(t)).collect::<Vec<_>>());
-        let l = (s.library.liked.len(), s.library.liked.last().map(glyph_core::dedupe::track_key).unwrap_or_default());
-        (q, l)
+    let (playback, library) = {
+        let rt = st.lock();
+        let listens = |permission| rt.installed.iter().any(|p| rt.running.contains_key(&p.manifest.id) && p.manifest.grants(permission));
+        (listens("playback"), listens("library"))
     };
-    let (queue_changed, liked_changed) = {
-        let mut rt = st.lock();
-        let q = rt.last_queue.as_ref().is_some_and(|old| *old != queue);
-        rt.last_queue = Some(queue.clone());
-        let first = rt.liked_sig.is_none();
-        let l = !first && rt.liked_sig.as_ref() != Some(&liked);
-        if first || l {
-            rt.liked_sig = Some(liked);
+    if playback {
+        let queue = {
+            let s = core.st();
+            (s.queue.upcoming_len(), s.queue.upcoming_iter().take(5).map(glyph_core::dedupe::track_key).collect::<Vec<_>>())
+        };
+        let total = queue.0;
+        let changed = {
+            let mut rt = st.lock();
+            let changed = rt.last_queue.as_ref().is_some_and(|old| *old != queue);
+            if changed || rt.last_queue.is_none() {
+                rt.last_queue = Some(queue);
+            }
+            changed
+        };
+        if changed {
+            broadcast(st, json!({ "type": "queue", "total": total }));
         }
-        (q, l || first)
-    };
-    if queue_changed {
-        broadcast(st, json!({ "type": "queue", "total": queue.0 }));
     }
-    if !liked_changed {
+    if !library {
         return;
+    }
+    let liked = {
+        let s = core.st();
+        (s.library.liked.len(), s.library.liked.last().map(glyph_core::dedupe::track_key).unwrap_or_default())
+    };
+    {
+        let mut rt = st.lock();
+        if rt.liked_sig.as_ref() == Some(&liked) {
+            return;
+        }
+        rt.liked_sig = Some(liked);
     }
     let (now, tracks): (HashSet<String>, Vec<glyph_protocol::Track>) = {
         let s = core.st();
         (s.library.liked.iter().map(glyph_core::dedupe::track_key).collect(), s.library.liked.iter().rev().take(50).cloned().collect())
     };
-    let before = std::mem::replace(&mut st.lock().liked_keys, now.clone());
+    let before = std::mem::take(&mut st.lock().liked_keys);
+    let removed: Vec<_> = before.difference(&now).take(20).cloned().collect();
+    st.lock().liked_keys = now;
     if before.is_empty() {
         return; // the first look: nothing changed yet
     }
@@ -1829,7 +1856,7 @@ fn queue_and_likes(core: &Core, st: &PluginState) {
     for t in tracks.iter().filter(|t| !before.contains(&glyph_core::dedupe::track_key(t))).take(20) {
         events.push(json!({ "type": "like", "song": track_json(core, t), "liked": true }));
     }
-    for r in before.difference(&now).take(20) {
+    for r in removed {
         events.push(json!({ "type": "like", "song": { "ref": r }, "liked": false }));
     }
     for e in events {

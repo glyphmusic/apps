@@ -13,6 +13,7 @@
 </script>
 
 <script lang="ts">
+  import PlaylistDate from "../components/PlaylistDate.svelte";
   // Desktop & web list view (Spotify-inspired top hero + unified control bar
   // above full-width song rows). `liked`, `recent` and `downloads` omit cover
   // art (`noCover`) by design; playlists, albums and shared lists display their
@@ -58,16 +59,16 @@
   import { onWeb } from "../web";
   import { backend } from "../api/backend";
   import { paletteFromImage } from "../glow";
-  import { getLang, t, tf } from "../i18n.svelte";
+  import { t, tf } from "../i18n.svelte";
   import { fx, ink, pageChrome, tip } from "../ui.svelte";
-  import { fmtDay, listMeta } from "../fmt";
+  import { listMeta } from "../fmt";
   import PlaylistGuide from "./lists/PlaylistGuide.svelte";
   import Avatar from "./profile/Avatar.svelte";
   import { addedBy, avatarOf, collab, loadInfo, openInvite, openPeople, peopleOf, shownAddedBy, shownKey, watchCollab } from "../collab.svelte";
-  import { fuzzyMatchText } from "../fuzzy";
+  import { textMatcher } from "../fuzzy";
   import { listId, trackKey, type ListKey, type Track } from "../api/types";
   import {
-    albumSkeletonCount, downloadTip, downloadsView, listSort, listSortDir, playListTracks, playingFrom, playlistX,
+    albumSkeletonCount, downloadTip, downloadSummary, downloadsView, listSort, listSortDir, playListTracks, playingFrom, playlistX,
     removeDownloads, removeShown, scopeKey, setListSort, shownTracks, sortId, openNameDialog, toggleListShuffle,
   } from "./lists/actions";
 
@@ -96,6 +97,7 @@
     void loadInfo(id, true);
   });
   const cinfo = $derived(own ? collab.info[own.id] : null);
+  const deezerList = $derived(l?.kind === "album" ? l.deezerPlaylist : undefined);
   const author = $derived(l?.kind === "album" && l.artist.startsWith("@") ? l.artist : null);
   // A playlist made together, seen on someone's profile: everyone who edits it.
   const shownPeople = $derived(author && l?.kind === "album" ? (collab.shown[shownKey(author, l.title)] ?? []) : []);
@@ -114,7 +116,7 @@
   let lvW = $state(900);
   const narrow = $derived(lvW < 540);
   const coverSize = $derived(lvW >= 740 ? 180 : 144);
-  const showAlbumCol = $derived(!!l && (l.kind !== "album" || !!author) && lvW >= 700);
+  const showAlbumCol = $derived(!!l && (l.kind !== "album" || !!author || !!deezerList) && lvW >= 700);
   const heroTitleSize = $derived(
     narrow ? "calc(24px * var(--k))"
     : lvW < 740 ? "calc(clamp(24px, 3.6vw, 32px) * var(--k))"
@@ -124,7 +126,8 @@
   // Subtle cover-derived tint for covered headers; dark accent/neutral tint otherwise.
   let fetchedTint = $state<{ key: string; rgb: Rgb } | null>(null);
   const coverTrack = $derived(l?.kind === "album" ? (l.cover ?? tracks[0] ?? null) : (tracks[0] ?? null));
-  const firstArtKey = $derived(!noCover ? (own?.cover ?? (coverTrack ? trackKey(coverTrack) : "")) : "");
+  const playlistCover = $derived(l?.kind === "album" ? l.deezerPlaylist?.cover : own?.cover);
+  const firstArtKey = $derived(!noCover ? (playlistCover ?? (coverTrack ? trackKey(coverTrack) : "")) : "");
   const tint = $derived.by<Rgb | null>(() => {
     if (noCover || !firstArtKey) return null;
     const hit = tintCache.get(firstArtKey);
@@ -146,7 +149,7 @@
       rememberTint(key, next);
       fetchedTint = { key, rgb: next };
     };
-    if (own?.cover) void applyFromUrl(own.cover);
+    if (playlistCover) void applyFromUrl(playlistCover);
     else if (coverTrack) backend().cover(coverTrack).then(applyFromUrl);
     return () => { alive = false; };
   });
@@ -174,11 +177,14 @@
   });
 
   // Kind label; own playlists and Downloads add how much is saved offline.
+  const downloads = $derived(downloadSummary(tracks));
+  const savedCount = $derived(downloads.saved);
   let bytes = $state(0);
   $effect(() => {
     if (!(l?.kind === "playlist" || l?.kind === "downloads")) return;
+    if (!savedCount) { bytes = 0; return; }
     const ts = $state.snapshot(tracks) as Track[];
-    void app.library.downloads.length;
+    void app.library.downloads;
     let alive = true;
     backend().call<number>("downloaded_bytes", { tracks: ts }).then((b) => alive && (bytes = b ?? 0));
     return () => { alive = false; };
@@ -193,17 +199,17 @@
     if (!l) return "";
     const base =
       l.kind === "playlist" ? t(scopeKey(own))
-      : l.kind === "album" && !author && !app.sharedPreview
+      : l.kind === "album" && !author && !deezerList && !app.sharedPreview
         ? (albumKind ? t(`album.kind.${albumKind}`) : t("list.kind.album"))
       : t("list.kind.playlist");
     if (l.kind !== "playlist" && l.kind !== "downloads") return base;
-    const saved = tracks.filter((x) => app.isDownloaded(x)).length;
+    const saved = savedCount;
     // Nothing saved offline yet: no "0/12 · 0.0 MB" noise in the header.
     if (!saved) return base;
     return `${base} · ${tf("playlist.offline_progress", { done: saved, total: tracks.length })} · ${(bytes / 1e6).toFixed(1)} MB`;
   });
 
-  const dl = $derived(downloadsView(tracks));
+  const dl = $derived(downloadsView(downloads));
   const saveable = $derived(l?.kind === "album" && !app.sharedPreview);
   async function addShared() {
     const sp = app.sharedPreview;
@@ -289,8 +295,11 @@
   let searchOpen = $state(false);
   let filterQ = $state("");
   const q = $derived(filterQ.trim().toLowerCase());
-  const matchTrack = (tr: Track) =>
-    !q || fuzzyMatchText(`${tr.title} ${tr.artist} ${tr.album ?? ""}`, q);
+  const matches = $derived(textMatcher(q));
+  const trackText = (tr: Track) => `${tr.title} ${tr.artist} ${tr.album ?? ""}`;
+  // Keep the search strings only while filtering, across successive keystrokes.
+  const filtering = $derived(q.length > 0);
+  const searchText = $derived(filtering ? tracks.map(trackText) : null);
   function clearSearch(close = true) {
     filterQ = "";
     if (close) searchOpen = false;
@@ -314,10 +323,10 @@
     const rows: ({ kind: "song"; at: number; origAt: number } | { kind: "artist"; name: string; track: Track | null })[] = [];
     for (const r of recent.rows) {
       if (r.kind === "artist") {
-        if (fuzzyMatchText(r.name, q)) rows.push(r);
+        if (matches(r.name)) rows.push(r);
       } else {
         const tr = recent.songs[r.at];
-        if (matchTrack(tr)) {
+        if (matches(trackText(tr))) {
           rows.push({ kind: "song", at: songs.length, origAt: r.origAt });
           songs.push(tr);
         }
@@ -328,9 +337,12 @@
   const recentRows = $derived(recentFiltered?.rows ?? []);
   const filteredTracks = $derived.by(() => {
     const out: { track: Track; idx: number }[] = [];
+    const text = searchText;
+    const match = matches;
     for (let i = 0; i < tracks.length; i++) {
-      // Songs a plugin hides (songs.mark / songs.rules: hide) are left out.
-      if (matchTrack(tracks[i]) && !decoOf(tracks[i])?.hide) out.push({ track: tracks[i], idx: i });
+      if (text && !match(text[i])) continue;
+      const track = tracks[i];
+      if (!decoOf(track)?.hide) out.push({ track, idx: i });
     }
     return out;
   });
@@ -644,7 +656,7 @@
             {@const entry = filteredTracks[i]}
             <div class="slot" class:intro style:animation-delay={intro ? `${Math.min(i, 8) * 30}ms` : undefined}>
               <div class="mover" class:lifted={drag?.from === entry.idx} style:transform="translateY({shift(entry.idx)}px)">
-                <SongRow tracks={visibleTracks} index={i} fromIndex={entry.idx} number={entry.idx + 1} from={l} album={l.kind !== "album" || !!author} context={title} selected={app.selectedRow === i}
+                <SongRow tracks={visibleTracks} index={i} fromIndex={entry.idx} number={entry.idx + 1} from={l} album={l.kind !== "album" || !!author || !!deezerList} context={title} selected={app.selectedRow === i}
                   by={shared ? addedBy(own, cinfo, entry.track) : author && l.kind === "album" ? (shownAddedBy(author, l.title, entry.track) ?? undefined) : undefined}
                   draggable={!!reorder && !pickMode} ondragstart={(e) => startDrag(entry.idx, e)} picking={pickMode} picked={pickMode && app.isPicked(entry.track)}
                   onpick={(e) => app.togglePickedAt(visibleTracks, i, e.shiftKey)} />
@@ -726,6 +738,9 @@
             {#if app.sharedPreview && l.kind === "album" && !l.artist.trim()}
               <!-- A shared playlist before it is saved: who shared it, not an empty artist. -->
               {#if app.sharedPreview.author}<span>{tf("list.shared_by", { handle: app.sharedPreview.author })}</span><span class="sep">·</span>{/if}
+            {:else if deezerList}
+              <span>{deezerList.platform}</span><span class="sep">·</span>
+              {#if deezerList.creator}<span class="trunc" title={deezerList.creator}>{deezerList.creator}</span><span class="sep">·</span>{/if}
             {:else if l.kind === "album" && !author}
               <ArtistHoverLink name={l.artist} track={l.cover ?? tracks[0] ?? null} trunc delay={160} />
               {#if !albumLoading}<span class="sep" in:fade={{ duration: fadeMs, easing: cubicOut }}>·</span>{/if}
@@ -735,10 +750,7 @@
             {/if}
             {#if !albumLoading}
               <span class="meta" use:ink in:fade={{ duration: fadeMs, easing: cubicOut }}>{listMeta(tracks.length, total, t("search.kind.song"), tf("common.n_songs", { n: tracks.length }))}</span>
-              {#if own?.created_at}
-                <span class="sep">·</span>
-                <span class="meta" data-guide="pl-date" use:ink>{tf("list.created", { date: fmtDay(own.created_at, getLang()) })}</span>
-              {/if}
+              <PlaylistDate full value={own?.created_at ?? (l.kind === "album" ? l.deezerPlaylist?.creation_date ?? l.playlistCreatedAt : null)} />
             {/if}
           </div>
           {#if own?.description}<p class="desc" use:ink>{own.description}</p>{/if}
@@ -755,7 +767,7 @@
           {/if}
           {#if !onWeb() && has && l.kind !== "downloads"}
             {#if dl.state === "busy"}
-              <button type="button" class="dlb act-btn dl-cancel" use:tip={downloadTip(tracks)} aria-label={t("ctx.cancel_downloads")} onclick={() => app.cancelDownloads(tracks)}>
+              <button type="button" class="dlb act-btn dl-cancel" use:tip={downloadTip(downloads)} aria-label={t("ctx.cancel_downloads")} onclick={() => app.cancelDownloads(tracks)}>
                 <DownloadBadge state="busy" progress={dl.progress} size={22} arrow="download" cancellable />
               </button>
             {:else if dl.state === "done"}
@@ -763,10 +775,10 @@
                 <DownloadBadge state="done" size={20} />
               </button>
             {:else}
-              <IconButton name="arrow-down-to-line" size={18} box={38} label={downloadTip(tracks)} onclick={() => app.download(tracks)} oncontextmenu={(e) => app.openDownloadMenu(e, tracks)} hold />
+              <IconButton name="arrow-down-to-line" size={18} box={38} label={downloadTip(downloads)} onclick={() => app.download(tracks)} oncontextmenu={(e) => app.openDownloadMenu(e, tracks)} hold />
             {/if}
           {:else if !onWeb() && has && dl.state === "busy"}
-            <button type="button" class="dlb act-btn dl-cancel" use:tip={downloadTip(tracks)} aria-label={t("ctx.cancel_downloads")} onclick={() => app.cancelDownloads(tracks)}>
+            <button type="button" class="dlb act-btn dl-cancel" use:tip={downloadTip(downloads)} aria-label={t("ctx.cancel_downloads")} onclick={() => app.cancelDownloads(tracks)}>
               <DownloadBadge state="busy" progress={dl.progress} size={22} arrow="download" cancellable />
             </button>
           {/if}
@@ -777,7 +789,11 @@
               <Button onclick={() => (location.href = `glyph://p/${app.sharedPreview?.id}`)}>{t("list.open_in_app")}</Button>
             {/if}
           {/if}
-          {#if saveable}
+          {#if deezerList}
+            {#if tracks.length}
+              <IconButton name="plus" size={18} box={36} label={t("ctx.save")} onclick={() => app.nameDialog = { tracks, rename: null, initial: title }} />
+            {/if}
+          {:else if saveable}
             <ToggleButton name="heart" size={18} on={app.isSavedAlbum(l)} accent="var(--accent)" label={t(app.isSavedAlbum(l) ? "ctx.unsave" : "ctx.save")} onclick={() => app.toggleSaveAlbum(l)} />
           {/if}
           {#if own}
@@ -809,7 +825,7 @@
 
   {#if drag}
     <div class="dragview" style:left="{drag.left}px" style:top="{drag.y - drag.dy}px" style:width="{drag.width}px">
-      <SongRow tracks={[drag.track]} index={0} number={drag.from + 1} album={l.kind !== "album" || !!author} lifted />
+      <SongRow tracks={[drag.track]} index={0} number={drag.from + 1} album={l.kind !== "album" || !!author || !!deezerList} lifted />
     </div>
   {/if}
 {/if}

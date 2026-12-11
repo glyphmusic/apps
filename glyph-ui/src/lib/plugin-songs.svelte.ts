@@ -52,10 +52,12 @@ function matches(w: SongWhen, t: Track): boolean {
 /** Every decoration for `t`, rules first, then marks; null when none. Later ones win per field. */
 export function decoOf(t: Track): SongDeco | null {
   const d = decos();
-  if (!d || (!d.rules.length && !Object.keys(d.marks).length)) return null;
+  if (!d) return null;
+  const marks = d.marks[trackKey(t)];
+  if (!d.rules.length && !marks?.length) return null;
   const hits: SongDeco[] = [];
   for (const r of d.rules) if (matches(r.when, t)) hits.push(r.deco);
-  for (const m of d.marks[trackKey(t)] ?? []) hits.push(m.deco);
+  for (const m of marks ?? []) hits.push(m.deco);
   if (!hits.length) return null;
   const out: SongDeco = {};
   const classes: string[] = [];
@@ -78,11 +80,14 @@ let timer: ReturnType<typeof setTimeout> | undefined;
 /** A row shows `t`: told to listening plugins (batched, at most 200 at once). */
 export function reportShown(t: Track) {
   if (!pl.ui.songs_listen) return;
-  pending.set(trackKey(t), t);
-  clearTimeout(timer);
+  const key = trackKey(t);
+  if (pending.size < 200 || pending.has(key)) pending.set(key, t);
+  if (timer !== undefined) return;
   timer = setTimeout(() => {
-    const tracks = [...pending.values()].slice(0, 200);
+    timer = undefined;
+    const tracks = [...pending.values()];
     pending.clear();
+    if (!pl.ui.songs_listen) return;
     backend().call("plugin_songs_shown", { tracks }).catch(() => { /* plugins are optional */ });
   }, 400);
 }

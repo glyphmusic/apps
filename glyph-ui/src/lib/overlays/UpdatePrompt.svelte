@@ -7,7 +7,7 @@
   import { cubicOut } from "svelte/easing";
   import Button from "../components/Button.svelte";
   import ReleaseNotes from "../components/ReleaseNotes.svelte";
-  import Switch from "../components/Switch.svelte";
+  import PromptActions from "../components/PromptActions.svelte";
   import ErrorCode from "../components/ErrorCode.svelte";
   import { app } from "../state.svelte";
   import { backend } from "../api/backend";
@@ -99,42 +99,48 @@
 <div class="layer" role="presentation" transition:fade|global={{ duration: 160 }} onclick={(e) => { if (e.target === e.currentTarget) close(); }}>
   <div class="panel" data-part="dialog" transition:scale|global={{ start: 0.97, duration: 180, easing: cubicOut }} role="dialog" aria-modal="true" aria-labelledby="update-prompt-title" tabindex="-1">
     <div class="tt" id="update-prompt-title">{tf("update_prompt.title", { v: version })}</div>
-    <div class="body">{t("update_prompt.body")}</div>
     {#if u.notes?.trim()}
-      <div class="wn">
-        <div class="wn-head">{t("update.whats_new")}</div>
+      <div class="changes">
+        <div class="heading">{t("update.whats_new")}</div>
         <ReleaseNotes notes={u.notes} />
       </div>
+    {:else}
+      <div class="body">{t("update_prompt.body")}</div>
     {/if}
-    <div class="never"><Switch on={app.updatePromptOff} onchange={(v) => app.setUpdatePromptOff(v)} label={t("update_prompt.never")} /></div>
     {#if line}<div class="line" class:err={!!error} class:ok={installed}>{line}{#if errCode} <ErrorCode code={errCode} compact />{/if}</div>{/if}
-    <div class="foot">
+    <PromptActions checked={app.updatePromptOff} onchange={(v) => app.setUpdatePromptOff(v)} label={t("update_prompt.never")}>
       {#if page}
         <Button onclick={openPage}>{t("outdated.download")}</Button>
       {:else}
         <Button onclick={close} disabled={!!busy}>{t("update_prompt.later")}</Button>
       {/if}
-      <span class="flex1"></span>
       {#if installed && !android}
         <Button kind="primary" onclick={restart}>{t("update.restart")}</Button>
       {:else}
         <Button kind="primary" onclick={update} disabled={!!busy}>{t("outdated.update")}</Button>
       {/if}
-    </div>
+    </PromptActions>
   </div>
 </div>
 
 <style>
   .layer { position: fixed; inset: 0; z-index: 190; display: flex; align-items: center; justify-content: center; padding: 16px; background: rgba(0, 0, 0, .68); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); }
-  .panel { width: 380px; max-width: 100%; padding: 20px; border-radius: 12px; background: #161616; display: flex; flex-direction: column; gap: 14px; }
-  .tt { font-size: calc(16px * var(--k)); font-weight: 600; color: rgba(255, 255, 255, .95); }
-  .body { font-size: var(--sm); line-height: 1.45; color: var(--dim); }
-  .wn { display: flex; flex-direction: column; gap: 8px; }
-  .wn-head { font-size: var(--sm); font-weight: 600; color: rgba(255, 255, 255, .85); }
-  .line { font-size: var(--sm); color: rgba(255, 255, 255, .7); }
+  .panel {
+    width: 500px;
+    max-width: 100%;
+    max-height: 100%;
+    overflow-y: auto;
+    padding: 20px;
+    border-radius: 12px;
+    background: #161616;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+  .tt { font-size: calc(16px * var(--k)); font-weight: 600; color: var(--text); overflow-wrap: anywhere; }
+  .changes { display: flex; flex-direction: column; min-height: 5em; gap: 8px; --notes-height: 52dvh; }
+  .heading { font-size: var(--sm); font-weight: 600; color: var(--text); }
+  .body, .line { font-size: var(--sm); line-height: 1.45; color: var(--dim); overflow-wrap: anywhere; }
   .line.err { color: var(--warn); }
   .line.ok { color: var(--ok); }
-  .never { color: var(--dim); }
-  .foot { display: flex; align-items: center; gap: 8px; }
-  .flex1 { flex: 1; }
 </style>

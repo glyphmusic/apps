@@ -1,4 +1,5 @@
 // Instant local search & command-palette matcher for SearchField (Ctrl+K).
+import { fuzzyMatchText, textMatcher } from "../fuzzy";
 import { trackKey, type ListKey, type Playlist, type Track } from "../api/types";
 
 export type QuickJumpPage = {
@@ -29,14 +30,14 @@ export interface QuickJumpInput {
  * Scores how well `needle` (already trimmed & lowercased) matches `haystack`.
  * Returns `0` for no match; higher scores indicate tighter matches.
  */
-export function scoreMatch(haystack: string, needle: string): number {
+export function scoreMatch(haystack: string, needle: string, matches?: (text: string) => boolean): number {
   if (!needle || !haystack) return 0;
   const h = haystack.toLowerCase();
   if (h === needle) return 120;
   if (h.startsWith(needle)) return 95;
   // Word-start match (e.g. "morning" in "Sunday Morning")
   const idx = h.indexOf(needle);
-  if (idx < 0) return 0;
+  if (idx < 0) return needle.length >= 3 && (matches ? matches(h) : fuzzyMatchText(h, needle)) ? 18 : 0;
   if (idx > 0 && /[\s\-_/(·]/.test(h[idx - 1])) return 75;
   return 50;
 }
@@ -53,9 +54,20 @@ export function buildQuickJump(input: QuickJumpInput): QuickJumpItem[] {
   const seenArtists = new Set<string>();
   const seenSongs = new Set<string>();
 
+  // Albums and artists repeat across many songs. Score each string once per query.
+  const matches = textMatcher(q);
+  const scores = new Map<string, number>();
+  const score = (text: string) => {
+    const cached = scores.get(text);
+    if (cached !== undefined) return cached;
+    const value = scoreMatch(text, q, matches);
+    scores.set(text, value);
+    return value;
+  };
+
   // 1. User playlists (+ slight boost so jumping to your own playlists feels instant)
   for (const p of input.playlists) {
-    const s = scoreMatch(p.name, q);
+    const s = score(p.name);
     if (s > 0) {
       results.push({
         kind: "list",
@@ -69,7 +81,7 @@ export function buildQuickJump(input: QuickJumpInput): QuickJumpItem[] {
 
   // 2. Built-in lists (Liked Songs, Downloads, Recently Played)
   for (const b of input.builtInLists) {
-    const s = scoreMatch(b.title, q);
+    const s = score(b.title);
     if (s > 0) {
       results.push({
         kind: "list",
@@ -84,8 +96,8 @@ export function buildQuickJump(input: QuickJumpInput): QuickJumpItem[] {
   // 3. Saved albums
   for (const al of input.savedAlbums) {
     if (al.kind !== "album") continue;
-    const sTitle = scoreMatch(al.title, q);
-    const sArtist = scoreMatch(al.artist, q) * 0.8;
+    const sTitle = score(al.title);
+    const sArtist = score(al.artist) * 0.8;
     const s = Math.max(sTitle, sArtist);
     if (s > 0) {
       results.push({
@@ -102,19 +114,18 @@ export function buildQuickJump(input: QuickJumpInput): QuickJumpItem[] {
   for (const name of input.followed) {
     const k = name.toLowerCase();
     if (seenArtists.has(k)) continue;
-    const s = scoreMatch(name, q);
+    const s = score(name);
     if (s > 0) {
       seenArtists.add(k);
-      const sample = input.liked.find((tr) => tr.artist.toLowerCase().includes(k)) ?? null;
-      results.push({ kind: "artist", name, track: sample, score: s + 8 });
+      results.push({ kind: "artist", name, track: null, score: s + 8 });
     }
   }
 
   // 5. Pages / commands (Home, Library, Settings, Transfer, Stats, Local)
   for (const pg of input.pages) {
-    let best = scoreMatch(pg.label, q);
+    let best = score(pg.label);
     if (pg.keywords) {
-      for (const kw of pg.keywords) best = Math.max(best, scoreMatch(kw, q) * 0.9);
+      for (const kw of pg.keywords) best = Math.max(best, score(kw) * 0.9);
     }
     if (best > 0) {
       results.push({ kind: "page", id: pg.id, label: pg.label, icon: pg.icon, score: best + 4 });
@@ -123,13 +134,14 @@ export function buildQuickJump(input: QuickJumpInput): QuickJumpItem[] {
 
   // 6. Local library songs (liked first, then playlist tracks), deduplicated
   const considerTrack = (tr: Track, boost: number) => {
-    const k = trackKey(tr);
-    if (seenSongs.has(k)) return;
-    const st = scoreMatch(tr.title, q);
-    const sa = scoreMatch(tr.artist, q) * 0.85;
-    const sal = tr.album ? scoreMatch(tr.album, q) * 0.65 : 0;
+    const st = score(tr.title);
+    const sa = score(tr.artist) * 0.85;
+    const album = tr.album;
+    const sal = album ? score(album) * 0.65 : 0;
     const best = Math.max(st, sa, sal);
     if (best > 0) {
+      const k = trackKey(tr);
+      if (seenSongs.has(k)) return;
       seenSongs.add(k);
       results.push({ kind: "song", track: tr, score: best + boost });
     }
@@ -140,5 +152,12 @@ export function buildQuickJump(input: QuickJumpInput): QuickJumpItem[] {
   }
 
   results.sort((a, b) => b.score - a.score);
-  return results.slice(0, limit);
+  // Only artists visible in the ranked results need a sample cover.
+  const top = results.slice(0, limit);
+  for (const item of top) {
+    if (item.kind !== "artist") continue;
+    const name = item.name.toLowerCase();
+    item.track = input.liked.find((tr) => tr.artist.toLowerCase().includes(name)) ?? null;
+  }
+  return top;
 }

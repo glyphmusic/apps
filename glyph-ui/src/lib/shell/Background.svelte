@@ -126,7 +126,7 @@
   $effect(() => {
     const el = bgVideoEl;
     if (!el || !picIsVideo) return;
-    const pause = fx.reduce || app.splash || app.onboarding || videoActive || docHidden;
+    const pause = fx.reduce || app.splash || app.settingsOpen || app.onboarding || videoActive || compactCovered || docHidden;
     if (pause) {
       el.pause();
     } else {
@@ -151,6 +151,7 @@
     g.kick();
     let alive = true;
     backend().cover(cur).then(async (u) => {
+      if (!alive || glow !== g) return;
       const p = (u && (await paletteFromImage(u))) || paletteFromSeed(key);
       if (alive && glow === g) g.setPalette(p);
     });

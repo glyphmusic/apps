@@ -49,12 +49,8 @@ export function sortOrder(tracks: Track[], s: ListSort, desc = false): number[] 
     for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return a[i] < b[i] ? -1 : 1;
     return 0;
   };
-  const missing = (i: number): boolean => {
-    const tr = tracks[i];
-    return (s === "album" && tr.album == null) || (s === "duration" && tr.duration_ms == null);
-  };
-  const key = (i: number): (string | number)[] => {
-    const tr = tracks[i];
+  // Read each reactive track and normalize its fields once per sort.
+  const key = (tr: Track): (string | number)[] => {
     switch (s) {
       case "title": return [tx(tr.title), tx(tr.artist)];
       case "artist": return [tx(tr.artist), tx(tr.album), tx(tr.title)];
@@ -64,11 +60,13 @@ export function sortOrder(tracks: Track[], s: ListSort, desc = false): number[] 
     }
   };
   if (s !== "custom") {
+    const keys = tracks.map(key);
+    const missing = s === "album" ? tracks.map((tr) => tr.album == null)
+      : s === "duration" ? tracks.map((tr) => tr.duration_ms == null) : null;
     const sign = desc ? -1 : 1;
     order.sort((a, b) => {
-      const ma = missing(a), mb = missing(b);
-      if (ma !== mb) return ma ? 1 : -1;
-      return cmpTuple(key(a), key(b)) * sign || a - b;
+      if (missing && missing[a] !== missing[b]) return missing[a] ? 1 : -1;
+      return cmpTuple(keys[a], keys[b]) * sign || a - b;
     });
   }
   return order;
@@ -139,24 +137,31 @@ export function removeDownloads(tracks: Track[]) {
   for (const tr of tracks) backend().call("download_remove", { track: tr });
   app.toast(tracks.length === 1 ? t("toast.dl_removed_one") : tf("toast.dl_removed", { n: tracks.length }));
 }
-/** downloads_view: ring while any runs (average progress), check when all are saved. */
-export function downloadsView(tracks: Track[]): { state: "none" | "busy" | "done"; progress: number | null } {
-  if (!tracks.length) return { state: "none", progress: null };
-  let busy = false, sum = 0, done = 0;
+/** Membership changes rarely. Progress events only need the active keys. */
+export function downloadSummary(tracks: Track[]) {
+  // Reflect.ownKeys tracks membership without reading reactive progress values.
+  const active = new Set(Reflect.ownKeys(app.downloading));
+  const busy: string[] = [];
+  let saved = 0, done = 0;
   for (const tr of tracks) {
-    const k = trackKey(tr);
-    if (k in app.downloading) { busy = true; sum += app.downloading[k] ?? 0; }
-    else if (app.isDownloaded(tr)) { sum += 1; done++; }
+    const key = trackKey(tr);
+    const downloaded = app.isDownloadedKey(key);
+    if (downloaded) saved++;
+    if (active.has(key)) busy.push(key);
+    else if (downloaded) done++;
   }
-  if (busy) return { state: "busy", progress: sum / tracks.length };
-  return { state: done === tracks.length ? "done" : "none", progress: null };
+  return { total: tracks.length, saved, done, busy };
 }
-export function downloadTip(tracks: Track[]): string {
-  const total = tracks.length;
-  if (!total) return t("tip.download");
-  const saved = tracks.filter((x) => app.isDownloaded(x)).length;
-  const busy = tracks.filter(isDownloading).length;
-  if (busy > 0) return `${tf("tip.dl_busy", { done: saved, total })} · ${t(busy === 1 ? "ctx.cancel_download" : "ctx.cancel_downloads")}`;
+
+type DownloadSummary = ReturnType<typeof downloadSummary>;
+
+export function downloadsView({ total, done, busy }: DownloadSummary): { state: "none" | "busy" | "done"; progress: number | null } {
+  if (!busy.length) return { state: total > 0 && done === total ? "done" : "none", progress: null };
+  const sum = busy.reduce((n, k) => n + (app.downloading[k] ?? 0), done);
+  return { state: "busy", progress: sum / total };
+}
+export function downloadTip({ total, saved, busy }: DownloadSummary): string {
+  if (busy.length) return `${tf("tip.dl_busy", { done: saved, total })} · ${t(busy.length === 1 ? "ctx.cancel_download" : "ctx.cancel_downloads")}`;
   return saved === 0 ? t("tip.download") : tf("tip.dl_saved", { done: saved, total });
 }
 

@@ -205,7 +205,7 @@ export function openAccept(code: string) {
 export async function openPublicPlaylist(hit: PlaylistHit) {
   const h = hit.owner.handle;
   const same = () => app.openList?.kind === "album" && app.openList.artist === `@${h}` && app.openList.title === hit.name;
-  app.openListView({ kind: "album", title: hit.name, artist: `@${h}`, tracks: [], loading: true }, false);
+  app.openListView({ kind: "album", title: hit.name, playlistCreatedAt: hit.created_at, artist: `@${h}`, tracks: [], loading: true }, false);
   try {
     const full = await loadShownPlaylist(h, hit.id, hit.name);
     if (same() && app.openList?.kind === "album") app.openList = { ...app.openList, tracks: full, loading: false };

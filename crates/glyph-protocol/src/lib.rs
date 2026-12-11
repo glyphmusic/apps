@@ -1055,6 +1055,8 @@ pub struct ProfileFollow {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ProfilePlaylist {
+    #[serde(default)]
+    pub created_at: Option<u64>,
     pub id: String,
     pub name: String,
     pub songs: u32,

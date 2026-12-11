@@ -1,5 +1,6 @@
 // The settings search, shared by the desktop nav and the phone settings
 // screen: finds single options (with their page / sub-tab) for a query.
+import { fuzzyMatchText } from "../fuzzy";
 import { app, type SettingsPage } from "../state.svelte";
 import { t } from "../i18n.svelte";
 import { OPTIONS, pageInfo, pageShown, subtabs } from "./pages";
@@ -47,7 +48,7 @@ const advOpt = (p: SettingsPage, s: number, key: string) =>
 
 export type Found = { page: SettingsPage; sub: number; label: string; key: string };
 
-const hit = (q: string, text: string) => !q || text.toLowerCase().includes(q);
+const hit = (q: string, text: string) => fuzzyMatchText(text, q);
 
 /** Single options matching `q` (already trimmed + lower case). */
 export function findOptions(q: string, limit = 14): Found[] {
@@ -64,7 +65,7 @@ export function findOptions(q: string, limit = 14): Found[] {
     .filter(([, , key]) => onWeb() || key !== "sp.transfer.reset")
     .filter(([, , key]) => !mobile || !MOBILE_HIDDEN_KEYS.has(key))
     .filter(([, , key]) => key !== "sp.other_apps" || app.platform === "android")
-    .filter(([, , key, words]) => hit(q, t(key)) || words.includes(q))
+    .filter(([, , key, words]) => hit(q, t(key)) || hit(q, words))
     .slice(0, limit)
     .map(([p, s, key]) => ({ page: p, sub: onWeb() ? (p === "playback" ? s - 1 : p === "integrations" ? 0 : s) : s, label: t(key), key }));
 }
@@ -72,7 +73,7 @@ export function findOptions(q: string, limit = 14): Found[] {
 /** Options the search would find with Advanced on but hides now. */
 export function hiddenHits(q: string): number {
   if (!q || adv.on) return 0;
-  return OPTIONS.filter(([p, s, key, words]) => advOpt(p, s, key) && (hit(q, t(key)) || words.includes(q))).length;
+  return OPTIONS.filter(([p, s, key, words]) => advOpt(p, s, key) && (hit(q, t(key)) || hit(q, words))).length;
 }
 
 // Things Glyph has no setting for, but plugins / themes can change.

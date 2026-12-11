@@ -26,7 +26,7 @@
   import { asciiCoverSrc } from "../ascii-cover.svelte";
   import { t, tf } from "../i18n.svelte";
   import { trackKey, type Track } from "../api/types";
-  import { downloadsView, playListTracks, removeDownloads, toggleListShuffle } from "../pages/lists/actions";
+  import { downloadSummary, downloadsView, playListTracks, removeDownloads, toggleListShuffle } from "../pages/lists/actions";
   import { parseSectionSubtitle } from "../pages/section-subtitle";
   import { phone, scrollFx } from "./cstate.svelte";
   import { ensureCoverPalette, getCoverPalette, pickMosaicPalette, rgbCss } from "./cover-palette.svelte";
@@ -165,7 +165,8 @@
       clearPlaylistScroll();
     };
   });
-  const dl = $derived(downloadsView(tracks));
+  const downloads = $derived(downloadSummary(tracks));
+  const dl = $derived(downloadsView(downloads));
   function play() {
     playListTracks(tracks, section.title, here);
   }

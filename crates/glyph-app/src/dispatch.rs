@@ -327,6 +327,7 @@ pub async fn dispatch(core: &Arc<Core>, cmd: &str, args: Value) -> Result<Value,
         }
         "search_paste_kind" => ok(commands::search_paste_kind(req(&args, "query")?)),
         "search" => res(commands::search(core, req(&args, "query")?, opt(&args, "page")?).await),
+        "deezer_playlists" => res(commands::deezer_playlists(core, req(&args, "query")?, opt(&args, "id")?).await),
         "search_more" => res(commands::search_more(core, req(&args, "query")?, opt(&args, "page")?).await),
         "release_search" => {
             commands::release_search(core);
@@ -501,10 +502,7 @@ pub async fn dispatch(core: &Arc<Core>, cmd: &str, args: Value) -> Result<Value,
         "backgrounds_list" => Ok(crate::backgrounds::backgrounds_list(core)),
         "background_add" => res(crate::backgrounds::background_add(core, req(&args, "data")?).await),
         "background_remove" => res(crate::backgrounds::background_remove(core, req(&args, "id")?)),
-        "plugin_set_value" => {
-            plugins::plugin_set_value(core, req(&args, "plugin")?, req(&args, "item")?, req(&args, "value")?);
-            Ok(Value::Null)
-        }
+        "plugin_set_value" => Ok(plugins::plugin_set_value(core, req(&args, "plugin")?, req(&args, "item")?, req(&args, "value")?)),
         "plugin_action" => {
             plugins::plugin_action(core, req(&args, "plugin")?, req(&args, "item")?);
             Ok(Value::Null)

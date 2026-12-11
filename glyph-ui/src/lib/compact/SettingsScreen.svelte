@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fuzzyMatchText } from "../fuzzy";
   // compact.rs settings: a full screen list (quick tiles for data saver,
   // equalizer, hide explicit; then one row per page with its icon and a
   // sub line). A page opens full screen with its sub-pages as chips on top
@@ -52,7 +53,7 @@
   // A chip tap leaves a plugin's detail view, like a tab click on the computer.
   function pickSub(i: number) { closeDetail(); phone.settingsSub = i; pageEl?.scrollTo(0, 0); }
   // A plugin's full "What it does" list opens and closes at the top.
-  $effect(() => { void pl.doesAll; pageEl?.scrollTo(0, 0); });
+  $effect(() => { void pl.detailPage; pageEl?.scrollTo(0, 0); });
   // Opened for one page (a tapped notification): straight into it.
   $effect(() => { const d = app.settingsDirect; if (d) { app.settingsDirect = null; open(d); } });
   // Search: a round button top right that grows into a bar over the title.
@@ -61,7 +62,7 @@
   let searchEl: HTMLInputElement | undefined = $state();
   const q = $derived(phone.settingsQuery.trim().toLowerCase());
   const searching = $derived(phone.settingsSearch && !phone.settingsInPage);
-  const foundPages = $derived(!q ? [] : order.filter((p) => pageInfo(p).name.toLowerCase().includes(q) || PAGE_WORDS[p].includes(q)));
+  const foundPages = $derived(!q ? [] : order.filter((p) => fuzzyMatchText(pageInfo(p).name, q) || fuzzyMatchText(PAGE_WORDS[p], q)));
   const found = $derived(findOptions(q, 30));
   const hiddenCount = $derived(hiddenHits(q));
   const plugHint = $derived(pluginHint(q));

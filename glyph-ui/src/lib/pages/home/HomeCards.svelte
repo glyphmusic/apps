@@ -1,4 +1,5 @@
 <script lang="ts">
+  import PlaylistDate from "../../components/PlaylistDate.svelte";
   // views.rs home_cards: flat dark cards (h 56, gap 14, card colour, radius
   // 8, hover white 4 %) as a grid: as many columns as fit at 260 px, each
   // stretched up to 420; rows are made even (6 cards = 3 + 3). Picks Liked
@@ -173,7 +174,7 @@
           <ListCover list={c.list} size={56} />
           <div class="tx">
             <div class="tl trunc">{c.playlist.name}</div>
-            <div class="sub trunc">{tf("common.n_songs", { n: c.playlist.tracks.length })}</div>
+            <div class="sub trunc">{tf("common.n_songs", { n: c.playlist.tracks.length })}<PlaylistDate value={c.playlist.created_at} /></div>
           </div>
         </div>
       {:else if c.kind === "album"}

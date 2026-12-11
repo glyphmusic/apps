@@ -255,11 +255,12 @@
   .toast.dragging { cursor: grabbing; transition: top .3s var(--ease), width .3s var(--ease); }
   .toast.gone { pointer-events: none; transition: top .18s ease-in, transform .18s ease-in, opacity .18s ease-in; }
   @keyframes toast-in { from { opacity: 0; transform: translate(-50%, -14px); } to { transform: translate(-50%, 0); } }
+  .toast:has(.undo) { padding-right: 7px; }
   .body { display: flex; align-items: center; gap: 10px; width: 100%; min-width: 0; transition: opacity .2s; }
   .tx { flex: 1; min-width: 0; overflow: hidden; }
   .tx-track { display: inline-flex; align-items: baseline; gap: 10px; max-width: 100%; white-space: nowrap; will-change: transform; }
   .tx.hover .tx-track { max-width: none; }
-  .tx.animate { mask-image: linear-gradient(90deg, transparent 0, #000 8px, #000 calc(100% - 8px), transparent 100%); -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 8px, #000 calc(100% - 8px), transparent 100%); }
+  .tx.animate { mask-image: linear-gradient(90deg, #000 calc(100% - 8px), transparent); -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 8px), transparent); }
   .tx.animate .tx-track { animation: toast-marquee var(--scroll-dur, 4s) ease-in-out infinite; }
   @keyframes toast-marquee {
     0%, 14% { transform: translateX(0); }

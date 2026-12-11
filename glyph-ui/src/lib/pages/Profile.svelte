@@ -15,6 +15,7 @@
 </script>
 
 <script lang="ts">
+  import PlaylistDate from "../components/PlaylistDate.svelte";
   // ui/profile.rs view(): the page of a profile (opened by handle).
   //  - not loaded: back pill + skeleton (banner 220 high radius 14 + 5 rows),
   //    or an empty state (signed out / error with @handle)
@@ -435,7 +436,7 @@
   /** Top artists, as the owner shares them (most listened, from their stats). */
   const topArtists = $derived((p?.top_artists ?? []).slice(0, 5));
   const sections = $derived(normalizeProfileSections(p?.sections?.length ? p.sections : own ? app.config.sharing.profile_sections : undefined));
-  const listKeyOf = (pl: Playlist) => ({ kind: "album" as const, title: pl.name, artist: `@${p!.handle}`, tracks: pl.tracks });
+  const listKeyOf = (pl: Playlist) => ({ kind: "album" as const, title: pl.name, playlistCreatedAt: pl.created_at, artist: `@${p!.handle}`, tracks: pl.tracks });
 
   $effect(() => {
     const url = p?.banner;
@@ -685,7 +686,7 @@
                     <div class="art ph"><Icon name="music-2" size={32} color="rgba(255,255,255,.4)" /></div>
                   {/if}
                   <div class="pn trunc">{pl.name}</div>
-                  <div class="pc">{tf("common.n_songs", { n: pl.tracks.length })}</div>
+                  <div class="pc">{tf("common.n_songs", { n: pl.tracks.length })}<PlaylistDate value={pl.created_at} /></div>
                 </button>
               {/each}
             </div>

@@ -1,5 +1,8 @@
 // Pure filter and sort logic for Library tiles and followed artists.
+import { textMatcher } from "../../fuzzy";
 import type { ListKey } from "../../api/types";
+
+export const compareNames = new Intl.Collator(undefined, { sensitivity: "base" }).compare;
 
 export type LibrarySort = "default" | "name" | "songs";
 
@@ -18,16 +21,17 @@ export function filterAndSortTiles(
   sort: LibrarySort,
 ): LibraryTile[] {
   const q = query.trim().toLowerCase();
+  const matches = textMatcher(q);
   const filtered = q
-    ? tiles.filter((x) => x.title.toLowerCase().includes(q) || x.kind.toLowerCase().includes(q))
+    ? tiles.filter((x) => matches(x.title + " " + x.kind))
     : [...tiles];
 
   filtered.sort((a, b) => {
     if (sort === "name") {
-      return a.title.localeCompare(b.title, undefined, { sensitivity: "base" }) || a.origIndex - b.origIndex;
+      return compareNames(a.title, b.title) || a.origIndex - b.origIndex;
     }
     if (sort === "songs") {
-      return b.count - a.count || a.title.localeCompare(b.title, undefined, { sensitivity: "base" });
+      return b.count - a.count || compareNames(a.title, b.title);
     }
     // default: pinned first in pin order, then original order
     return a.pinRank - b.pinRank || a.origIndex - b.origIndex;
@@ -37,9 +41,9 @@ export function filterAndSortTiles(
 
 export function filterArtists(artists: readonly string[], query: string, sort: LibrarySort): string[] {
   const q = query.trim().toLowerCase();
-  const filtered = q ? artists.filter((a) => a.toLowerCase().includes(q)) : [...artists];
+  const filtered = q ? artists.filter(textMatcher(q)) : [...artists];
   if (sort === "name") {
-    filtered.sort((a, b) => a.localeCompare(b, undefined, { sensitivity: "base" }));
+    filtered.sort(compareNames);
   }
   return filtered;
 }

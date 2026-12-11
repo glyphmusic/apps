@@ -415,7 +415,7 @@ export function settingsBack() {
   const inPage = phone.settingsInPage;
   if (inPage && app.settingsPage === "account" && ac.inApp) { ac.inApp = false; ac.login = { kind: "idle" }; return; }
   if (inPage && app.settingsPage === "plugins" && pl.confirm) { cancelWarning(); return; }
-  if (inPage && app.settingsPage === "plugins" && pl.detail && pl.doesAll && phone.settingsSub < 2) { pl.doesAll = false; return; }
+  if (inPage && app.settingsPage === "plugins" && pl.detail && pl.detailPage && phone.settingsSub < 2) { pl.detailPage = null; return; }
   if (inPage && app.settingsPage === "plugins" && pl.detail && phone.settingsSub < 2) { closeDetail(); return; }
   if (inPage && app.settingsPage === "migrate" && mg.step !== "pick" && mg.step !== "running") { migrateBack(); return; }
   if (!inPage && phone.settingsSearch) { phone.settingsSearch = false; phone.settingsQuery = ""; return; }
@@ -426,6 +426,7 @@ export function settingsBack() {
 export function installAndroidBack() {
   (window as unknown as { __glyphBack?: () => boolean }).__glyphBack = () => {
     if (pwa.sheetOpen) { pwa.sheetOpen = false; return true; }
+    if (app.changelogOpen) { app.backFromChangelog(); return true; }
     if (app.feedbackOpen) { app.feedbackOpen = false; return true; }
     if (app.playbackHelp) { app.playbackHelp = false; return true; }
     if (app.tastePickerOpen) { app.tastePickerOpen = false; return true; }

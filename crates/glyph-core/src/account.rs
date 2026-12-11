@@ -2438,7 +2438,7 @@ impl Backend {
         .await
     }
 
-    pub async fn playlist_search(&self, q: &str) -> Result<Vec<crate::server_client::PlaylistHit>> {
+    pub async fn playlist_search(&self, q: &str) -> Result<crate::server_client::PublicSearch> {
         let q = q.to_string();
         self.profile_call(move |c, t| {
             let q = q.clone();

@@ -1,9 +1,27 @@
 # Changelog
 
-## 0.17.11 - 2026-12-12
+## 0.17.12 - 2026-12-12
+
+### Added
+
+- Playlists now show their creation date when available. Search also finds Deezer playlists when the provider is enabled.
+
+- Updates: open What's new from the title bar or mobile menu to browse earlier versions. On phones, each version opens on its own page with a link back to the list.
+
+### Changed
+
+- Performance: filtering and sorting large playlists, searching the library and opening Home take less work. Download progress and synced lyrics update without scanning the full list on every tick.
+- Updates: the update window shows more release notes at once. Update, Android variant, plugin and mobile feedback prompts now use a compact checkbox for hiding future prompts.
 
 ### Fixed
 
+- macOS disk images reserve extra space for the signed app during packaging.
+
+- Notifications: Jam profile pictures stay visible after the session ends. Only hosts see “your Jam” in join notifications.
+- Plugins: changing a setting avoids a full plugin reload. Song decorations and playback events do less work on long lists and queues.
+- Themes: on mobile and in performance mode, decorations such as falling snow keep moving during pauses while drawing fewer frames.
+- Playback: position updates refresh fewer controls, and opening Jam no longer repeats status requests or keeps fast device polling active.
+- Mobile: animated backgrounds draw fewer frames and background videos pause under settings and the full player.
 - Playback: with radio enabled, pressing Next on a single song or the last song in the queue now starts radio without waiting for the song to finish.
 - Mobile: swiping left in the mini player or Now Playing now requests the next song even when its preview is still missing.
 

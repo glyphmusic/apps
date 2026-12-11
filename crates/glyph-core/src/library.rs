@@ -39,6 +39,9 @@ pub const RECENT_LIMIT: usize = 1000;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Playlist {
+    /// Unix milliseconds. Older playlists may have no recorded creation time.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub created_at: Option<u64>,
     /// Available on this installation across accounts; never uploaded by sync.
     #[serde(default)]
     pub local_only: bool,
@@ -998,6 +1001,7 @@ impl Library {
 
     pub fn create_playlist(&mut self, name: &str) -> &mut Playlist {
         self.playlists.push(Playlist {
+            created_at: Some(crate::paths::now_ms()),
             local_only: false,
             id: uuid::Uuid::new_v4().simple().to_string(),
             name: clean_playlist_name(name),
@@ -1519,7 +1523,15 @@ impl Library {
             .collect();
 
         // 4. Artists ranked by listening ms + plays + page/sidebar activity
-        let mut artist_scores: HashMap<String, (String, Option<Track>, f64, u64)> = HashMap::new();
+        // A cover lookup can scan the listening history and liked songs.
+        // Rank first, then resolve covers only for the eight visible artists.
+        struct RankedArtist<'a> {
+            name: &'a str,
+            use_track_name: bool,
+            score: f64,
+            ms: u64,
+        }
+        let mut artist_scores = HashMap::new();
         let find_artist_track = |norm_name: &str| -> Option<Track> {
             self.recent_artists
                 .iter()
@@ -1545,25 +1557,29 @@ impl Library {
             let plays = self.artist_plays.get(&norm_l).copied().unwrap_or(0).max(st.plays);
             let uw = self.use_weight(&Self::artist_id(&norm_l), now);
             let score = (st.ms as f64) + (plays as f64) * 30_000.0 + uw * 60_000.0;
-            let tr = find_artist_track(&norm_l);
-            artist_scores.insert(norm_l, (display.clone(), tr, score, st.ms));
+            artist_scores.insert(norm_l, RankedArtist { name: display, use_track_name: false, score, ms: st.ms });
         }
         for (norm, plays) in &self.artist_plays {
             let norm_l = norm.trim().to_lowercase();
             if norm_l.is_empty() { continue; }
-            artist_scores.entry(norm_l.clone()).or_insert_with(|| {
-                let uw = self.use_weight(&Self::artist_id(&norm_l), now);
-                let tr = find_artist_track(&norm_l);
-                let display = tr.as_ref().map(|t| crate::dedupe::primary_artist(&t.artist)).unwrap_or_else(|| norm.clone());
-                (display, tr, (*plays as f64) * 30_000.0 + uw * 60_000.0, 0)
+            artist_scores.entry(norm_l).or_insert_with_key(|key| {
+                let uw = self.use_weight(&Self::artist_id(key), now);
+                RankedArtist { name: norm, use_track_name: true, score: (*plays as f64) * 30_000.0 + uw * 60_000.0, ms: 0 }
             });
         }
-        let mut artists: Vec<(String, Option<Track>, f64, u64)> = artist_scores.into_values().filter(|(_, _, s, _)| *s > 0.0).collect();
-        artists.sort_by(|a, b| b.2.total_cmp(&a.2));
+        let mut artists: Vec<_> = artist_scores.into_iter().filter(|(_, a)| a.score > 0.0).collect();
+        artists.sort_by(|(_, a), (_, b)| b.score.total_cmp(&a.score));
         let artists_json: Vec<serde_json::Value> = artists
             .into_iter()
             .take(8)
-            .map(|(name, track, score, ms)| serde_json::json!({ "kind": "artist", "name": name, "track": track, "score": score, "ms": ms }))
+            .map(|(key, RankedArtist { name, use_track_name, score, ms })| {
+                let track = find_artist_track(&key);
+                let name = match &track {
+                    Some(t) if use_track_name => crate::dedupe::primary_artist(&t.artist),
+                    _ => name.to_owned(),
+                };
+                serde_json::json!({ "kind": "artist", "name": name, "track": track, "score": score, "ms": ms })
+            })
             .collect();
 
         serde_json::json!({
@@ -1928,7 +1944,7 @@ mod tests {
         lib.push_recent_list(ListKey::Playlist { id: "5".into() });
         assert_eq!(lib.recent_lists.len(), RECENT_LISTS_LIMIT);
         assert_eq!(lib.recent_lists[0], ListKey::Playlist { id: "5".into() });
-        lib.playlists.push(Playlist { local_only: false, id: "5".into(), name: "x".into(), tracks: vec![], origin: None, cover: None, auto_download: false, shared_by: None, track_added_at: BTreeMap::new(), description: String::new(), track_added_by: BTreeMap::new(), collab: None });
+        lib.playlists.push(Playlist { created_at: None, local_only: false, id: "5".into(), name: "x".into(), tracks: vec![], origin: None, cover: None, auto_download: false, shared_by: None, track_added_at: BTreeMap::new(), description: String::new(), track_added_by: BTreeMap::new(), collab: None });
         lib.delete_playlist("5");
         assert!(!lib.recent_lists.contains(&ListKey::Playlist { id: "5".into() }));
     }

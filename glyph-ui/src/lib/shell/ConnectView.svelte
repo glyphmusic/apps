@@ -5,7 +5,7 @@
   // Output, Jam sub-views (main / invite / settings via JamSection), and
   // discovered Glyph apps & network devices.
   import { svc } from "../service";
-  import { onMount } from "svelte";
+  import { onMount, untrack } from "svelte";
   import { fade } from "svelte/transition";
   import { backend } from "../api/backend";
   import { app } from "../state.svelte";
@@ -90,16 +90,31 @@
       if (list) outputs = list;
     } catch { /* offline */ }
   }
+  let visible = $state(!document.hidden);
   onMount(() => {
-    if (searchOn || (web && signedIn)) scan();
-    if (!web) loadOutputs();
-    // A Bluetooth box can connect while this is open: look again now and then.
-    const outTimer = phone ? setInterval(() => void loadAudioOutputs(), 3000) : undefined;
-    if (phone) void loadAudioOutputs();
-    // Rust polls the account's devices faster while this panel is open.
-    backend().call("account_devices_open", { open: true });
-    const stop = web ? () => {} : watchJam();
-    return () => { stop(); clearInterval(outTimer); backend().call("account_devices_open", { open: false }); };
+    const sync = () => { visible = !document.hidden; };
+    document.addEventListener("visibilitychange", sync);
+    return () => document.removeEventListener("visibilitychange", sync);
+  });
+
+  $effect(() => {
+    if (!visible || !app.showDevices) return;
+    if (app.jamOpen) {
+      if (!web) return untrack(watchJam);
+      return;
+    }
+    // Discovery and faster account polling only serve the device picker.
+    return untrack(() => {
+      if (searchOn || (web && signedIn)) scan();
+      if (!web) loadOutputs();
+      const outTimer = phone ? setInterval(() => void loadAudioOutputs(), 3000) : undefined;
+      if (phone) void loadAudioOutputs();
+      backend().call("account_devices_open", { open: true });
+      return () => {
+        clearInterval(outTimer);
+        backend().call("account_devices_open", { open: false });
+      };
+    });
   });
 
   $effect(() => {

@@ -2,7 +2,7 @@
 // for typo-tolerant search across mixes, themes, playlists, sections, and local music.
 
 export function collapseRepeats(s: string): string {
-  return s.replace(/(.)\1+/gu, "$1");
+  return /(.)\1/u.test(s) ? s.replace(/(.)\1+/gu, "$1") : s;
 }
 
 export function tokenize(s: string): string[] {
@@ -18,9 +18,10 @@ export function damerauLevenshtein(a: string, b: string, maxDist = 2): number {
   if (la === 0) return lb;
   if (lb === 0) return la;
 
-  let prevPrev = new Array<number>(lb + 1).fill(0);
-  let prev = Array.from({ length: lb + 1 }, (_, j) => j);
-  let cur = new Array<number>(lb + 1).fill(0);
+  let prevPrev = new Array<number>(lb + 1);
+  let prev = new Array<number>(lb + 1);
+  let cur = new Array<number>(lb + 1);
+  for (let j = 0; j <= lb; j++) prev[j] = j;
 
   for (let i = 1; i <= la; i++) {
     cur[0] = i;
@@ -71,21 +72,43 @@ export function fuzzyWordEq(word: string, target: string, allowPrefix = false): 
   return false;
 }
 
-/** Multi-word fuzzy match: every query token must match a substring or token of `haystack`. */
-export function fuzzyMatchText(haystack: string, query: string): boolean {
+/** Prepare the query once per list scan. Repeated artist and album words
+ * share a bounded cache for this query only. */
+export function textMatcher(query: string): (haystack: string) => boolean {
   const q = query.trim().toLowerCase();
+  const terms = tokenize(q).map((word) => ({ word, hits: new Map<string, boolean>() }));
+  return (haystack) => matchText(haystack, q, terms);
+}
+
+export function fuzzyMatchText(haystack: string, query: string): boolean {
+  return matchText(haystack, query.trim().toLowerCase());
+}
+
+function matchText(haystack: string, q: string, terms?: { word: string; hits: Map<string, boolean> }[]): boolean {
   if (!q) return true;
   const hay = haystack.toLowerCase();
   if (hay.includes(q)) return true;
-  const qWords = tokenize(q);
-  if (!qWords.length) return true;
-  const hWords = tokenize(hay);
-  if (!hWords.length) return false;
-  return qWords.every(
-    (qw) =>
-      hay.includes(qw) ||
-      hWords.some((hw) => hw.startsWith(qw) || fuzzyWordEq(qw, hw, true)),
-  );
+  const queryWords = terms ?? tokenize(q).map((word) => ({ word, hits: undefined }));
+  if (!queryWords.length) return false;
+  let words: string[] | undefined;
+  for (const { word, hits } of queryWords) {
+    // A prefix or exact token is already a substring.
+    if (hay.includes(word)) continue;
+    if (word.length < 3) return false;
+    words ??= tokenize(hay);
+    let matched = false;
+    for (const target of words) {
+      if (target.length < 3) continue;
+      let hit = hits?.get(target);
+      if (hit === undefined) {
+        hit = fuzzyWordEq(word, target);
+        if (hits && hits.size < 2048) hits.set(target, hit);
+      }
+      if (hit) { matched = true; break; }
+    }
+    if (!matched) return false;
+  }
+  return true;
 }
 
 export interface SplitArtistQuery {

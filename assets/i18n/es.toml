@@ -2976,6 +2976,7 @@
 "notif.release_row" = "Nuevo lanzamiento de {artist}"
 "notif.update_row" = "Glyph {v} está disponible"
 "notif.jam_joined_row" = "{who} se unió a tu Jam {code}"
+"notif.jam_joined_neutral" = "{who} se unió a la Jam {code}"
 "notif.jam_knock_row" = "{who} quiere unirse a tu Jam"
 "notif.access_row" = "{client} pide acceso. Código {code}"
 "notif.releases_group" = "{n} lanzamientos nuevos"

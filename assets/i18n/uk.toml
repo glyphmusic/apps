@@ -2976,6 +2976,7 @@
 "notif.release_row" = "Новий реліз від {artist}"
 "notif.update_row" = "Доступний Glyph {v}"
 "notif.jam_joined_row" = "{who} приєднався до вашого Jam {code}"
+"notif.jam_joined_neutral" = "{who} приєднався до Jam {code}"
 "notif.jam_knock_row" = "{who} хоче приєднатися до вашого Jam"
 "notif.access_row" = "{client} просить доступ. Код {code}"
 "notif.releases_group" = "Нових релізів: {n}"

@@ -10,7 +10,7 @@
 //   collab_invite_info  { code }                            -> InviteInfo ; errors: not_found
 //   collab_accept       { code }                            -> CollabSummary ; errors: not_found, bad_request
 //   collab_decline      { code }                            -> void
-//   playlist_search     { q: string }                       -> PlaylistHit[]   (playlists people show on their public profile)
+//   playlist_search     { q: string }                       -> PublicSearch   (playlists people show on their public profile)
 //
 // Also changed here: playlist_add / playlist_remove / playlist_remove_many keep
 // `track_added_by` (a member adds under their own id, the owner removes the
@@ -21,6 +21,7 @@
 // Demo data: "Sunday Morning" (pl-2) is shared with two people and has the
 // open invite link https://glyph.my/i/demo1234ab; one direct invite
 // ("Road Trip Radio" from sol_v, code demoinv001) waits to be accepted.
+import { fuzzyMatchText } from "../../fuzzy";
 import type { DemoCtx, DemoHandler } from "../demo";
 import type { CollabList, CollabPlaylist, CollabSummary, InviteInfo, PendingInvite, Person, Playlist, PlaylistHit, Track } from "../types";
 import { TRACKS, hash } from "../demo-data";
@@ -235,17 +236,20 @@ export const handlers: Record<string, DemoHandler> = {
 
   playlist_search: (_, a) => {
     const q = String(a.q ?? "").trim().toLowerCase();
-    if (!q) return [];
+    if (!q) return { profiles: [], playlists: [] };
+    const handle = q.replace(/^@/, "");
+    const profiles = /^[a-z0-9_]{3,22}$/.test(handle) && /[a-z0-9]/.test(handle)
+      ? SEARCHABLE.filter((h) => fuzzyMatchText(h, handle)).map(person) : [];
     const hits: PlaylistHit[] = [];
     for (const h of SEARCHABLE) {
       const n = hash(h);
       NAMES.slice(0, 1 + (n % 3)).forEach((name, i) => {
-        if (name.toLowerCase().includes(q) || h.includes(q)) {
+        if (fuzzyMatchText(name, q) || fuzzyMatchText(h, q)) {
           hits.push({ owner: person(h), id: `pp-${h}-${i}`, name, cover: null, songs: 4 + i * 2 });
         }
       });
     }
-    return hits.slice(0, 30);
+    return { profiles, playlists: hits.slice(0, 30) };
   },
 
   playlist_add: (ctx, a) => {

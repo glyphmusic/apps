@@ -320,12 +320,12 @@ export function glowFps(o: { phone: boolean; gpu: boolean; perf: boolean; playin
   //                  playing, idle
   const table: Record<string, [number, number]> = {
     "desk gpu": [24, 12], "desk cpu": [16, 8], "desk gpu perf": [12, 6], "desk cpu perf": [8, 4],
-    "phone gpu": [12, 6], "phone cpu": [8, 4], "phone gpu perf": [8, 4], "phone cpu perf": [6, 3],
+    "phone gpu": [8, 4], "phone cpu": [6, 3], "phone gpu perf": [5, 3], "phone cpu perf": [4, 2],
   };
   const key = `${o.phone ? "phone" : "desk"} ${o.gpu ? "gpu" : "cpu"}${o.perf ? " perf" : ""}`;
   const fps = table[key][o.playing ? 0 : 1];
   // A window in the background is half as lively.
-  return o.unfocused ? Math.max(3, Math.round(fps / 2)) : fps;
+  return o.unfocused ? Math.max(2, Math.round(fps / 2)) : fps;
 }
 
 export function recommendVisuals(): VisualsPick {
@@ -349,7 +349,18 @@ function sample(p: Preset, x: number, y: number, aspect: number, m: Motion): [nu
 }
 
 /** palette.rs Palette::from_image: median cut over a 64 px thumbnail. */
-export async function paletteFromImage(url: string): Promise<Palette | null> {
+const pendingPalettes = new Map<string, Promise<Palette | null>>();
+
+export function paletteFromImage(url: string): Promise<Palette | null> {
+  // The player and background can request the same cover on a track change.
+  const pending = pendingPalettes.get(url);
+  if (pending) return pending;
+  const result = extractPalette(url).finally(() => pendingPalettes.delete(url));
+  pendingPalettes.set(url, result);
+  return result;
+}
+
+async function extractPalette(url: string): Promise<Palette | null> {
   let img: HTMLImageElement | null = null;
   let c: HTMLCanvasElement | null = null;
   try {
@@ -821,10 +832,9 @@ export class Glow {
     this.paused = p;
     clearTimeout(this.timer);
     this.timer = 0;
-    if (p) {
-      // Ensure one frame with the current theme/palette is ready underneath.
-      if (!this.resizing && !this.uiPaused) this.draw();
-    } else if (!this.resizing && !this.uiPaused && !this.opts.solid && !document.hidden) {
+    // Keep the last frame under the overlay. Drawing synchronously here
+    // competes with the first frame of the settings or player transition.
+    if (!p && !this.resizing && !this.uiPaused && !this.opts.solid && !document.hidden) {
       this.last = performance.now();
       this.loop();
     }

@@ -46,6 +46,7 @@
     ...(admin.on ? [{ icon: "server", label: t("admin.title"), run: () => { admin.sub = ""; app.navigate("server"); } }] : []),
     // Pages of running plugins; long press: "Hide" (plugin-parts.svelte.ts).
     ...(pl.ui.views ?? []).filter((v) => !isPartHidden(v.id, "page")).map((v) => ({ icon: v.icon ?? "puzzle", label: v.title, run: () => app.openPluginPage(v.id), menu: (e: MouseEvent) => partMenu(e, v.id, "page", v.title) })),
+    { icon: "book-open", label: t("update.whats_new"), run: () => (app.changelogOpen = true) },
     { icon: "settings", label: t("nav.settings"), run: () => app.openSettings() },
   ]);
 </script>

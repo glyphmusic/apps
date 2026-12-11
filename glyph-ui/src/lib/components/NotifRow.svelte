@@ -6,7 +6,7 @@
   // `releases`, one row stands for several new releases (stacked covers).
   import Icon from "./Icon.svelte";
   import Avatar from "../pages/profile/Avatar.svelte";
-  import { avatarOf } from "../collab.svelte";
+  import { avatarByHandle, avatarOf } from "../collab.svelte";
   import { copyText } from "../settings/util";
   import { jam } from "../jam.svelte";
   import { app } from "../state.svelte";
@@ -69,7 +69,7 @@
     switch (item.kind) {
       case "invite": return parts(t("notif.invite_row"), { who, name: item.target });
       case "collab_joined": return parts(t("notif.joined_row"), { who, name: item.target });
-      case "jam_joined": return parts(t("notif.jam_joined_row"), { who, code: item.code });
+      case "jam_joined": return parts(t(item.wasHost ? "notif.jam_joined_row" : "notif.jam_joined_neutral"), { who, code: item.code });
       case "jam_knock": return parts(t("notif.jam_knock_row"), { who });
       case "access": return parts(t("notif.access_row").replace("{client}", "{name}"), { name: item.target, code: item.code });
       case "update": return parts(t("notif.update_row").replace("{v}", "{name}"), { name: item.target });
@@ -94,6 +94,10 @@
   }
   /** Jam rows: does that Jam still run here? Ended ones are greyed out. */
   const isJam = $derived(item.kind === "jam_joined" || item.kind === "jam_knock");
+  // Jam supplies asset URLs directly. Playlist people carry image hashes.
+  const avatarSrc = $derived(isJam
+    ? item.person?.avatar || avatarByHandle(item.person?.handle)
+    : avatarOf(item.person));
   const jamLive = $derived(isJam && !!item.code && jam.state?.code === item.code);
   const meta = $derived(item.live || !item.at ? groupLabel : `${groupLabel} · ${when(item.at)}`);
 
@@ -184,12 +188,12 @@
             aria-label={`@${item.person.handle}`}
             onclick={goPerson}
           >
-            <Avatar src={avatarOf(item.person)} size={compact ? 34 : 38} flat />
+            <Avatar src={avatarSrc} size={compact ? 34 : 38} flat />
             <span class="badge"><Icon name={BADGE[item.kind] ?? "bell"} size={10} /></span>
           </button>
         {:else}
           <span class="pfp">
-            <Avatar src={avatarOf(item.person)} size={compact ? 34 : 38} flat />
+            <Avatar src={avatarSrc} size={compact ? 34 : 38} flat />
             <span class="badge"><Icon name={BADGE[item.kind] ?? "bell"} size={10} /></span>
           </span>
         {/if}

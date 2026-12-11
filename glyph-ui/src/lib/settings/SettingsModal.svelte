@@ -76,7 +76,7 @@
     if (tab || detailName) out.push({ label: info.name, onclick: () => setTab(page, 0) });
     else out.push({ label: info.name });
     if (tab) out.push(detailName ? { label: t(tab), onclick: closeDetail } : { label: t(tab) });
-    if (detailName && pl.doesAll) out.push({ label: detailName, onclick: () => (pl.doesAll = false) }, { label: t("plugins.does") });
+    if (detailName && pl.detailPage) out.push({ label: detailName, onclick: () => (pl.detailPage = null) }, { label: t(pl.detailPage === "versions" ? "plugins.versions" : "plugins.does") });
     else if (detailName) out.push({ label: detailName });
     return out;
   });
@@ -98,7 +98,7 @@
   const desktop = $derived(
     isTauri() && app.platform !== "android" && app.platform !== "ios" && app.platform !== "web" && !onWeb(),
   );
-  $effect(() => { void page; void sui.sub; void detailName; void pl.doesAll; void mg.step; if (scroller) scroller.scrollTop = 0; });
+  $effect(() => { void page; void sui.sub; void detailName; void pl.detailPage; void mg.step; if (scroller) scroller.scrollTop = 0; });
   const close = () => (app.settingsOpen = false);
   function onBackDown(e: MouseEvent) {
     downOnBack = e.target === e.currentTarget;

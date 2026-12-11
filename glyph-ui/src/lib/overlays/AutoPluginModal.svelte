@@ -5,7 +5,7 @@
   import { cubicOut } from "svelte/easing";
   import { app } from "../state.svelte";
   import { t, tf } from "../i18n.svelte";
-  import { pl, uninstallPlugin } from "../settings/plugins-state.svelte";
+  import { showPlugin, uninstallPlugin } from "../settings/plugins-state.svelte";
   import ModalLayer from "./ModalLayer.svelte";
   import Button from "../components/Button.svelte";
   import Icon from "../components/Icon.svelte";
@@ -26,7 +26,7 @@
     const id = notice.id;
     markSeen(id);
     app.autoPluginNotice = null;
-    pl.detail = id;
+    showPlugin(id);
     app.openSettings("plugins");
   }
 

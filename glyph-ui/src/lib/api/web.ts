@@ -54,7 +54,7 @@ import { bgAdd, bgList, bgRemove } from "./bg-store";
 import { webPluginHandlers } from "./web-plugins";
 import { filterTrackByEnabled } from "../settings/sources";
 import { folderHandlers } from "../folders";
-import { splitArtistQuery, splitMatchScore } from "../fuzzy";
+import { fuzzyMatchText, splitArtistQuery, splitMatchScore } from "../fuzzy";
 
 interface WebPlaybackSession {
   queue: QueueState;
@@ -1763,7 +1763,8 @@ export class WebBackend implements Backend {
     });
     const hits = (name: string) => {
       const n = norm(name);
-      return Number(Boolean((q && q.includes(n)) || (sa && (n.includes(sa) || sa.includes(n)))));
+      if ((q && (n.includes(q) || q.includes(n))) || (sa && (n.includes(sa) || sa.includes(n)))) return 2;
+      return Number(Boolean(q && fuzzyMatchText(n, sa || q)));
     };
     return [...count.values()]
       .sort((a, b) => hits(b.name) - hits(a.name) || b.n - a.n || a.first - b.first)
@@ -2726,6 +2727,7 @@ export class WebBackend implements Backend {
       },
       // ---- data ----
       search: (a) => this.runSearch(String(a.query), 0, true),
+      deezer_playlists: (a) => server.deezerPlaylists(String(a.query), a.id ? String(a.id) : undefined),
       search_more: (a) => this.runSearch(String(a.query), (this.search && this.search.query === a.query ? this.search.page : 0) + 1, true),
       home: () => this.homeFeeds(),
       artist: (a) => this.artistPage(String(a.name)),

@@ -1133,6 +1133,19 @@ impl Backend {
         .await?
     }
 
+    pub async fn deezer_playlists(&self, query: String, id: Option<String>) -> anyhow::Result<serde_json::Value> {
+        let inner = self.cur();
+        self.spawn(async move {
+            let server = inner.server.as_ref().ok_or_else(|| anyhow::anyhow!("offline"))?;
+            if let Some(id) = id {
+                anyhow::ensure!(!id.is_empty() && id.bytes().all(|c| c.is_ascii_digit()), "invalid playlist id");
+                let list = server.import(&format!("https://www.deezer.com/playlist/{id}")).await?;
+                return Ok(serde_json::to_value(list.tracks)?);
+            }
+            server.deezer_playlists(&query).await
+        }).await?
+    }
+
     pub async fn video_search(
         &self,
         track: &Track,

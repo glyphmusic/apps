@@ -118,7 +118,7 @@ export type ListKey =
   | { kind: "liked" }
   | { kind: "recent" }
   | { kind: "playlist"; id: string }
-  | { kind: "album"; title: string; artist: string; tracks: Track[]; cover?: Track | null; loading?: boolean; releaseKind?: ReleaseKind; expectedTracks?: number | null }
+  | { kind: "album"; title: string; artist: string; tracks: Track[]; cover?: Track | null; loading?: boolean; releaseKind?: ReleaseKind; expectedTracks?: number | null; deezerPlaylist?: DeezerPlaylist; playlistCreatedAt?: number | null }
   | { kind: "artist_liked"; artist: string }
   | { kind: "downloads" }
   /** A mix made for the user (Daily Mix, "Rock Mix"); its songs come from today's mixes or the songs played from it. */
@@ -185,6 +185,7 @@ export interface CollabRef {
 
 /** The full shared playlist (`collab_get`). */
 export interface CollabPlaylist {
+  created_at?: number | null;
   owner: Person;
   id: string;
   name: string;
@@ -249,8 +250,23 @@ export interface CollabList {
   owned: string[];
 }
 
-/** A hit of `playlist_search`. */
+export interface DeezerPlaylist {
+  platform: "Deezer";
+  creator?: string | null;
+  creation_date?: string | null;
+  id: string;
+  name: string;
+  songs: number;
+  cover: string | null;
+}
+
+export interface PublicSearch {
+  profiles?: Pick<Profile, "handle" | "avatar">[];
+  playlists: PlaylistHit[];
+}
+
 export interface PlaylistHit {
+  created_at?: number | null;
   owner: Person;
   id: string;
   name: string;

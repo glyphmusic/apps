@@ -284,7 +284,7 @@ pub struct Pins {
     pub latest: Option<String>,
 }
 
-/// Pure decision logic: picks the release for the channel and compares versions.
+#[cfg(test)]
 fn evaluate(releases: Vec<GhRelease>, repo: &str, channel: &str, current: &str, target: &str, managed: bool) -> UpdateStatus {
     evaluate_pinned(releases, repo, channel, &Pins::default(), current, target, managed)
 }
@@ -301,6 +301,7 @@ fn applies_to_target(rel: &GhRelease, target: &str) -> bool {
     rel.assets.iter().any(|a| names.contains(&a.name))
 }
 
+/// Pure decision logic: picks the release for the channel and compares versions.
 fn evaluate_pinned(releases: Vec<GhRelease>, repo: &str, channel: &str, pins: &Pins, current: &str, target: &str, managed: bool) -> UpdateStatus {
     let prerelease_channel = channel.eq_ignore_ascii_case("prerelease");
     let pin = if prerelease_channel { pins.latest.as_deref() } else { pins.stable.as_deref() }.and_then(parse_version);

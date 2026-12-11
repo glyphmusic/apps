@@ -21,7 +21,7 @@
     steps,
     delay = 550,
     enabled = true,
-    paused = false,
+    paused: parentPaused = false,
   }: {
     storageKey: string;
     steps: GuideStep[];
@@ -30,6 +30,7 @@
     paused?: boolean;
   } = $props();
 
+  const paused = $derived(parentPaused || app.settingsOpen);
   let step = $state<number | null>(null);
   let ready = $state(false);
   // Slide the card only when the step changes, not while following a scroll.
@@ -174,18 +175,17 @@
   }
 
   $effect(() => {
-    const ep = guideState.epoch;
-    if (ep > 0 && enabled) {
-      const id = window.setTimeout(startIfUnseen, delay);
-      return () => clearTimeout(id);
-    }
+    // Schedule on first display, replay and resume.
+    void guideState.epoch;
+    if (paused || !enabled || step !== null) return;
+    const id = window.setTimeout(startIfUnseen, delay);
+    return () => clearTimeout(id);
   });
 
   onMount(() => {
-    const timer = window.setTimeout(startIfUnseen, delay);
-    const onResize = () => { if (step !== null) measure(step); };
+    const onResize = () => { if (!paused && step !== null) measure(step); };
     const onKey = (e: KeyboardEvent) => {
-      if (step === null || app.featureGuide) return;
+      if (paused || step === null || app.featureGuide) return;
       if (e.key === "Escape") { e.stopPropagation(); done(); }
       else if (e.key === "ArrowRight") { e.stopPropagation(); next(); }
       else if (e.key === "ArrowLeft") { e.stopPropagation(); prev(); }
@@ -193,7 +193,6 @@
     window.addEventListener("resize", onResize);
     window.addEventListener("keydown", onKey);
     return () => {
-      clearTimeout(timer);
       clearTimeout(animTimer);
       window.removeEventListener("resize", onResize);
       window.removeEventListener("keydown", onKey);

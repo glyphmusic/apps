@@ -11,6 +11,7 @@
   import Skeleton from "../components/Skeleton.svelte";
   import IconAction from "./IconAction.svelte";
   import LyricsOptions from "../pages/nowplaying/LyricsOptions.svelte";
+  import { lineLookup, wordFill } from "../pages/nowplaying/lyric-timing";
   import { syncKey } from "../pages/nowplaying/lyrics-state.svelte";
   import { app } from "../state.svelte";
   import { t } from "../i18n.svelte";
@@ -29,13 +30,8 @@
   const dur = $derived(app.player.duration ?? 0);
   $effect(() => { void app.lyrics.key; syncKey(); optsOpen = false; optsPull = 0; });
   $effect(() => { if (!ly || app.lyrics.loading) { optsOpen = false; optsPull = 0; } });
-  const active = $derived.by(() => {
-    if (!ly?.synced) return -1;
-    const ms = app.position * 1000 + (ly.offset_ms ?? 0);
-    let a = -1;
-    for (let i = 0; i < ly.lines.length; i++) if ((ly.lines[i].time_ms ?? 0) <= ms) a = i; else break;
-    return a;
-  });
+  const lookup = $derived(ly?.synced ? lineLookup(ly.lines, 0) : null);
+  const active = $derived(lookup ? lookup(app.position * 1000 + (ly?.offset_ms ?? 0)) : -1);
   $effect(() => {
     const i = active;
     if (i < 0 || !box || performance.now() - userScroll < 3000) return;
@@ -50,18 +46,10 @@
     const words = l && i >= 0 ? l.lines[i]?.words : undefined;
     if (!host || !words?.length) return;
     const off = l?.offset_ms ?? 0;
+    const fill = wordFill(words);
     let raf = 0;
     const step = () => {
-      const now = app.positionMsNow() + off;
-      const spans = host.children;
-      const n = Math.min(spans.length, words.length);
-      for (let wi = 0; wi < n; wi++) {
-        const w = words[wi];
-        const wp = now >= w.end_ms ? 100 : now <= w.time_ms ? 0 : Math.round(((now - w.time_ms) / Math.max(1, w.end_ms - w.time_ms)) * 200) / 2;
-        const el = spans[wi] as HTMLElement;
-        const v = String(wp);
-        if (el.dataset.wp !== v) { el.dataset.wp = v; el.style.setProperty("--wp", v); }
-      }
+      fill(host, app.positionMsNow() + off);
       if (app.playing && !document.hidden) raf = requestAnimationFrame(step);
     };
     void app.playing;

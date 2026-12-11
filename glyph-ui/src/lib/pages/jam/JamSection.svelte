@@ -7,7 +7,6 @@
   // mono 20, hosted-by, scan hint, copy link), people waiting, perms (host)
   // or listen options (guest), people, up next (rows h 52 with who added,
   // vote, remove), activity, leave / end.
-  import { onMount } from "svelte";
   import Icon from "../../components/Icon.svelte";
   import IconButton from "../../components/IconButton.svelte";
   import ToggleButton from "../../components/ToggleButton.svelte";
@@ -20,7 +19,6 @@
   import SongBadges from "../../components/SongBadges.svelte";
   import Avatar from "../profile/Avatar.svelte";
   import Tog from "../../settings/Tog.svelte";
-  import { app } from "../../state.svelte";
   import { t, tf } from "../../i18n.svelte";
   import { tip } from "../../ui.svelte";
   import { fmtMs } from "../../fmt";
@@ -28,19 +26,35 @@
   import { qrMatrix, qrPath } from "../../qr";
   import {
     ago, admit, copy, FEED_SHOWN, jam, join, kick, leave, QUEUE_SHOWN, react, REACTIONS, removeItem, setApprove, setListenHere, setPerms, showAll, start, stopWaiting,
-    vote, watchJam, type JamEvent, type JamItem, type JamPerms,
+    vote, type JamEvent, type JamItem, type JamPerms,
   } from "../../jam.svelte";
 
-  onMount(() => watchJam());
+  // The host can play while local playback is paused. Only this panel
+  // needs a clock in that case, and only while its position is visible.
+  let now = $state(performance.now());
+  const moving = $derived(jam.page === "main" && !jam.state?.host && !!jam.state?.now?.playing);
+  $effect(() => {
+    if (!moving) return;
+    let timer = 0;
+    const sync = () => {
+      clearInterval(timer);
+      if (document.hidden) return;
+      now = performance.now();
+      timer = window.setInterval(() => { now = performance.now(); }, 200);
+    };
+    sync();
+    document.addEventListener("visibilitychange", sync);
+    return () => { clearInterval(timer); document.removeEventListener("visibilitychange", sync); };
+  });
 
   let code = $state("");
   const j = $derived(jam.state);
-  const copied = $derived.by(() => { void app.clock; return performance.now() - jam.copied < 2000; });
-  const copiedCode = $derived(copied && jam.copiedKind === "code");
-  const copiedLink = $derived(copied && jam.copiedKind === "link");
+  const copiedCode = $derived(jam.copiedKind === "code");
+  const copiedLink = $derived(jam.copiedKind === "link");
   const hostName = $derived(j?.members.find((m) => m.host)?.handle ?? j?.host_handle ?? "");
   const avatarOf = (h: string) => j?.members.find((m) => m.handle === h)?.avatar ?? null;
-  const qr = $derived(j ? qrMatrix(j.link) : null);
+  const inviteLink = $derived(jam.page === "invite" ? j?.link : null);
+  const qr = $derived(inviteLink ? qrMatrix(inviteLink) : null);
   const qrD = $derived(qr ? qrPath(qr) : "");
   const queue = $derived(j ? (jam.queueAll ? j.queue : j.queue.slice(0, QUEUE_SHOWN)) : []);
   const more = $derived(!!j && j.queue_len > queue.length);
@@ -49,11 +63,10 @@
 
   /** Position of the host's song now (ms): it keeps running between reports. */
   const pos = $derived.by(() => {
-    void app.clock;
     const n = j?.now;
     if (!n) return 0;
     const dur = n.track.duration_ms ?? Infinity;
-    return Math.min(dur, n.position_ms + (n.playing ? performance.now() - jam.at : 0));
+    return Math.min(dur, n.position_ms + (n.playing ? Math.max(0, now - jam.at) : 0));
   });
   const frac = $derived(j?.now?.track.duration_ms ? Math.min(1, pos / j.now.track.duration_ms) : 0);
 

@@ -1187,7 +1187,7 @@ export class WebAccountManager {
               name: String(it.value.name),
               description: it.value.description ?? "",
               tracks,
-              created_at: Number(it.value.created_at) || 0,
+              created_at: Number(it.value.created_at) || (at >= 0 ? lib.playlists[at].created_at : undefined),
               local_only: false,
               ...(Object.keys(mergedAdded).length > 0 ? { track_added_at: mergedAdded } : {}),
               ...(Object.keys(mergedBy).length > 0 ? { track_added_by: mergedBy } : {}),
@@ -1526,7 +1526,7 @@ export class WebAccountManager {
       tracks: cp.tracks ?? [],
       cover: cp.cover ? server.profileImageUrl(cp.owner.handle, cp.cover) : null,
       owner: cp.owner.handle,
-      created_at: prev?.created_at ?? Date.now(),
+      created_at: cp.created_at || undefined,
       track_added_at: cp.added_at ?? {},
       track_added_by: cp.added_by ?? {},
       collab: { owner: cp.owner.handle, owner_id: ownerId, id: cp.id, role: "member" },
@@ -1963,7 +1963,7 @@ export class WebAccountManager {
 
       playlist_search: async (a) => {
         const q = String(a.q ?? "").trim().slice(0, 100);
-        if (!q) return [];
+        if (!q) return { profiles: [], playlists: [] };
         return this.runAuthed((tok) => server.playlistSearch(tok, q));
       },
 
@@ -1984,6 +1984,7 @@ export class WebAccountManager {
         const playlists: Playlist[] = (pub.playlists ?? []).map((pl) => ({
           id: pl.id,
           name: pl.name,
+          created_at: pl.created_at || undefined,
           cover: pl.cover ?? pl.preview?.[0]?.cover_url ?? null,
           tracks: pl.preview?.length
             ? pl.preview

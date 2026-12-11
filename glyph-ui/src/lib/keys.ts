@@ -116,6 +116,7 @@ export function isBareShortcut(key: string): boolean {
 export function installKeys(focusSearch: () => void): () => void {
   const views = ["home", "search", "library", "now_playing"] as const;
   const down = (e: KeyboardEvent) => {
+    if (app.changelogOpen) return;
     const target = e.target as HTMLElement | null;
     const typing = target?.closest("input, textarea, [contenteditable]") != null;
     const k = eventKey(e);

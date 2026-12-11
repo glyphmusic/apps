@@ -1,4 +1,5 @@
 <script lang="ts">
+  import PlaylistDate from "../../components/PlaylistDate.svelte";
   import ListCover from "../../components/ListCover.svelte";
   import CardPlay from "./CardPlay.svelte";
   import CardSave from "./CardSave.svelte";
@@ -57,6 +58,9 @@
   </div>
   <div class="t trunc">{title}</div>
   {#if sub}<div class="a trunc">{sub}</div>{/if}
+  {#if list.kind === "playlist" && app.playlist(list.id)?.created_at}
+    <div class="a trunc"><PlaylistDate value={app.playlist(list.id)?.created_at} separate={false} /></div>
+  {/if}
 </div>
 
 <style>

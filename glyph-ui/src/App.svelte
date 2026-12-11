@@ -276,9 +276,10 @@
   // Plugins' looks: font, corners, icons, style sheet (skin.ts). Paused on
   // Settings > Plugins and the install warning: there a look can always be
   // turned off, and the plugin warnings always look like Glyph.
+  const looksPaused = $derived((app.settingsOpen && app.settingsPage === "plugins") || !!pl.confirm);
   $effect(() => {
-    const paused = (app.settingsOpen && app.settingsPage === "plugins") || !!pl.confirm;
-    applyLooks(app.config && !paused ? activeLooks(pl.ui.looks ?? [], app.config.visuals.theme, app.config.plugins?.own) : []);
+    const looks = app.config && !looksPaused ? activeLooks(pl.ui.looks ?? [], app.config.visuals.theme, app.config.plugins?.own) : [];
+    applyLooks(looks, app.compact || !!app.config?.visuals.performance_mode);
   });
   // A look's startup animation plays from the next start on (looks arrive
   // after it began). Saved right away, also on Settings > Plugins, so a

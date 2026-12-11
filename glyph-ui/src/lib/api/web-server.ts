@@ -4,7 +4,7 @@
 // encrypted account sync, profiles and MCP relay go through here: resolve asks
 // for `direct=1`, so the answer holds the provider's own URL and never a
 // server audio path.
-import type { ArtistMetaItem, CollabList, CollabPlaylist, CollabSummary, InviteInfo, PlaylistHit, ProviderId, Track } from "./types";
+import type { ArtistMetaItem, CollabList, CollabPlaylist, CollabSummary, InviteInfo, PublicSearch, ProviderId, Track } from "./types";
 import type { SyncItem } from "./web-e2e";
 import type { McpSession } from "../settings/types";
 import { installId } from "./web-store";
@@ -212,6 +212,7 @@ export interface ProfileSettingsWire {
 export interface ProfileLink { kind: string; value: string; plate?: boolean }
 
 export interface ProfilePlaylistWire {
+  created_at?: number | null;
   id: string;
   name: string;
   songs: number;
@@ -717,8 +718,24 @@ export const server = {
   collabDecline: (token: string, code: string) =>
     sendJson<void>("DELETE", `/v1/collab/invites/${encodeURIComponent(code)}`, undefined, token),
 
+  deezerPlaylists: async (query: string, id?: string) => {
+    if (!id) return getJson<import("./types").DeezerPlaylist[]>("/v1/search/playlists", { q: query });
+    if (!/^[0-9]+$/.test(id)) throw new Error("invalid playlist id");
+    const tracks: Track[] = [];
+    let offset = 0;
+    for (;;) {
+      const page = await sendJson<{ tracks: Track[]; next_offset?: number | null }>("POST", "/v1/import/spotify", {
+        url: "https://www.deezer.com/playlist/" + id, offset,
+      });
+      tracks.push(...page.tracks);
+      if (page.next_offset == null) return tracks;
+      if (page.next_offset <= offset || page.next_offset >= 50000) throw new Error("invalid playlist offset");
+      offset = page.next_offset;
+    }
+  },
+
   playlistSearch: (token: string, q: string) =>
-    getJson<{ playlists: PlaylistHit[] }>("/v1/playlists/search", { q }, undefined, token).then((r) => r.playlists ?? []),
+    getJson<PublicSearch>("/v1/playlists/search", { q }, undefined, token),
 
   profileDeleteImage: (token: string, kind: "avatar" | "banner") =>
     sendJson<void>("DELETE", `/v1/profile/${kind}`, undefined, token),

@@ -166,6 +166,12 @@
         </button>
       </div>
     {/if}
+    {#if !npMode}
+      <button class="nb" type="button" data-no-drag aria-label={t("update.whats_new")} aria-haspopup="dialog"
+        use:press use:tip={t("update.whats_new")} onclick={() => (app.changelogOpen = true)}>
+        <Icon name="book-open" size={16} color="var(--dim)" />
+      </button>
+    {/if}
   </div>
   <div class="center">
     {#if npMode && !searchReveal}

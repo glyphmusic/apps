@@ -1,3 +1,4 @@
+import { fuzzyMatchText } from "../../fuzzy";
 // Demo handlers for the profile, statistics, local files, Connect / devices,
 // Jam and tour screens (helper 4). Everything here is made up.
 //
@@ -130,7 +131,7 @@ function localFiles(ctx: DemoCtx): LocalFile[] {
     return { track: { ...t, id: `file:${t.id}` }, dir: `${trimEnd(root)}/${t.artist}/${t.album}`, root };
   });
 }
-const matches = (t: Track, q: string) => !q || t.title.toLowerCase().includes(q) || t.artist.toLowerCase().includes(q) || (t.album ?? "").toLowerCase().includes(q);
+const matches = (t: Track, q: string) => !q || fuzzyMatchText([t.title, t.artist, t.album].join(" "), q);
 const base = (p: string) => p.split(/[\\/]/).filter(Boolean).pop() ?? p;
 let scanned = 0;
 let pickN = 0;
@@ -141,7 +142,7 @@ function localTracks(ctx: DemoCtx, a: Record<string, any>): Track[] {
     const inside = a.dir ? files.filter((f) => f.dir === a.dir || f.dir.startsWith(`${a.dir}/`)) : files;
     return (a.dir ? inside : files).map((f) => f.track).filter((t) => matches(t, q));
   }
-  if (a.tab === 1) return files.map((f) => f.track).filter((t) => (a.artist ? t.artist === a.artist : !q || t.artist.toLowerCase().includes(q)));
+  if (a.tab === 1) return files.map((f) => f.track).filter((t) => (a.artist ? t.artist === a.artist : !q || fuzzyMatchText(t.artist, q)));
   if (a.tab === 2) return files.map((f) => f.track).filter((t) => (a.album ? t.album === a.album[0] && t.artist === a.album[1] : true));
   return files.map((f) => f.track).filter((t) => matches(t, q));
 }
@@ -166,7 +167,7 @@ function localPage(ctx: DemoCtx, a: Record<string, any>): LocalPage {
     else {
       const m = new Map<string, number>();
       for (const f of files) m.set(f.track.artist, (m.get(f.track.artist) ?? 0) + 1);
-      page.artists = [...m].filter(([n]) => !q || n.toLowerCase().includes(q)).map(([name, count]) => ({ name, count })).sort((x, y) => x.name.localeCompare(y.name));
+      page.artists = [...m].filter(([n]) => !q || fuzzyMatchText(n, q)).map(([name, count]) => ({ name, count })).sort((x, y) => x.name.localeCompare(y.name));
     }
   } else if (a.tab === 2) {
     const m = new Map<string, LocalPage["albums"][number]>();
@@ -175,7 +176,7 @@ function localPage(ctx: DemoCtx, a: Record<string, any>): LocalPage {
       if (e) e.count++; else m.set(key, { title: f.track.album ?? "", artist: f.track.artist, count: 1, cover: f.track });
     }
     if (a.album) page.tracks = files.map((f) => f.track).filter((t) => t.album === a.album[0] && t.artist === a.album[1] && matches(t, q));
-    else page.albums = [...m.values()].filter((x) => !q || x.title.toLowerCase().includes(q) || x.artist.toLowerCase().includes(q)).sort((x, y) => x.title.localeCompare(y.title));
+    else page.albums = [...m.values()].filter((x) => !q || fuzzyMatchText(x.title + " " + x.artist, q)).sort((x, y) => x.title.localeCompare(y.title));
   } else page.tracks = files.map((f) => f.track).filter((t) => matches(t, q));
   return page;
 }

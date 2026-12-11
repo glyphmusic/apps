@@ -336,6 +336,7 @@ export class DemoBackend implements Backend, DemoCtx {
         }
         return res;
       },
+      deezer_playlists: () => [],
       search_more: (_, a) => search(a.query),
       search_history_add: (_, a) => { lib().search_history = [a.item, ...lib().search_history].slice(0, 20); this.saveLibrary(); },
       search_pick_feedback: () => {},

@@ -35,8 +35,7 @@ export const pl = $state({
   failed: {} as Record<string, string>,
   /** Plugin shown in the detail view. */
   detail: null as string | null,
-  /** The detail shows its full "What it does" list (a sub-page with search). */
-  doesAll: false,
+  detailPage: null as "does" | "versions" | null,
   /** First install waiting for the user to accept the warning. */
   confirm: null as PluginListing | null,
   confirmSkip: false,
@@ -318,7 +317,7 @@ export function installPlugin(l: PluginListing, hold = false) {
   if (isOfficial(l)) return installNow(l, hold);
   const asksMore = old ? newPermissions(l, old).length > 0 : hasCode(l);
   if (asksMore || (fresh && !app.config.plugins.skip_install_warning)) {
-    pl.detail = l.id;
+    showPlugin(l.id);
     pl.confirm = l;
     pl.confirmSkip = false;
     pl.confirmHold = hold;
@@ -407,10 +406,10 @@ export async function reloadPlugins() {
 
 export function showPlugin(id: string) {
   if (pl.confirm && pl.confirm.id !== id) pl.confirm = null;
-  if (pl.detail !== id) pl.doesAll = false;
+  pl.detailPage = null;
   pl.detail = id;
 }
-export function closeDetail() { pl.detail = null; pl.confirm = null; pl.doesAll = false; }
+export function closeDetail() { pl.detail = null; pl.confirm = null; pl.detailPage = null; }
 
 /** Opens the own settings page of a plugin (set by settings.svelte.ts). */
 let ownPageHook: ((id: string) => void) | null = null;
@@ -424,13 +423,18 @@ export function hiddenLabels(): Set<string> { return new Set(pl.ui.hidden.map((k
 
 export async function setValue(plugin: string, item: string, value: unknown) {
   const it = pl.ui.sections.find((x) => x.plugin === plugin && x.items.some((i) => i.id === item))?.items.find((i) => i.id === item);
-  if (it) {
+  if (it && !it.secret) {
     it.value = value;
     applySkinOptions(pl.ui.sections ?? []);
   }
-  await backend().call("plugin_set_value", { plugin, item, value });
-  const st = await backend().call<{ installed: PluginInstalled[]; ui: PluginUiState } | undefined>("plugins_state");
-  if (st) { pl.ui = st.ui; pl.installed = st.installed; applySkinOptions(st.ui.sections ?? []); }
+  const saved = await backend().call<unknown>("plugin_set_value", { plugin, item, value });
+  if (!it || it.secret || saved == null) {
+    await loadPlugins();
+  } else if (it.value === value && saved !== value) {
+    // The host can round a slider. A newer edit takes precedence.
+    it.value = saved;
+    applySkinOptions(pl.ui.sections ?? []);
+  }
 }
 
 export function pluginAction(plugin: string, item: string) {

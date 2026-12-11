@@ -714,15 +714,17 @@ impl Core {
         let payload = match sent.as_ref() {
             Some(old) => {
                 let mut patch = serde_json::Map::new();
-                for (k, v) in &parts {
-                    if old.get(k) != hashes.get(k) {
-                        patch.insert(k.clone(), v.clone());
+                for (k, v) in parts {
+                    if old.get(&k) != hashes.get(&k) {
+                        patch.insert(k, v);
                     }
                 }
                 if patch.is_empty() {
                     return;
                 }
-                json!({ "__patch": Value::Object(patch) })
+                let mut payload = json!({});
+                payload["__patch"] = Value::Object(patch);
+                payload
             }
             None => Value::Object(parts),
         };

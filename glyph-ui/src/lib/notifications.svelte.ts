@@ -34,6 +34,7 @@ export interface NotifItem {
   person?: Person | null;
   target: string;
   code?: string;
+  wasHost?: boolean;
   playlistId?: string;
   release?: { artist: string; title: string; cover?: string | null; released?: string | null };
   /** Waiting for an answer (allow / decline right in the row). */
@@ -51,6 +52,7 @@ interface StoredActivity {
   target: string;
   playlistId?: string;
   code?: string;
+  wasHost?: boolean;
   at: number;
 }
 
@@ -213,11 +215,19 @@ function checkJam() {
   for (const e of j.feed) {
     if (e.what !== "joined" || e.who.toLowerCase() === me) continue;
     const id = `jamjoin:${j.code}:${e.who}:${e.at_ms}`;
-    if (activities.some((a) => a.id === id)) continue;
-    const m = j.members.find((x) => x.handle === e.who);
+    const avatar = j.members.find((x) => x.handle === e.who)?.avatar;
+    const existing = activities.find((a) => a.id === id);
+    if (existing) {
+      // Jam images arrive asynchronously, often after the join event.
+      if (avatar && existing.person.avatar !== avatar) {
+        existing.person.avatar = avatar;
+        changed = true;
+      }
+      continue;
+    }
     const at = Date.now() - Math.max(0, j.server_ms - e.at_ms);
     activities = [
-      { id, kind: "jam_joined" as const, person: { id: e.who, handle: e.who, avatar: m?.avatar ?? null }, target: "", code: j.code, at },
+      { id, kind: "jam_joined" as const, person: { id: e.who, handle: e.who, avatar: avatar ?? null }, target: "", code: j.code, wasHost: j.host, at },
       ...activities,
     ].slice(0, 40);
     changed = true;
@@ -316,6 +326,7 @@ function collect(all: boolean): NotifItem[] {
         target: ev.target,
         playlistId: ev.playlistId,
         code: ev.code,
+        wasHost: ev.wasHost,
         at: ev.at,
         unread: !readIds.has(ev.id),
       });
@@ -456,7 +467,7 @@ function popText(item: NotifItem): string {
   switch (item.kind) {
     case "invite": return tf("notif.invite_row", { who, name: item.target });
     case "collab_joined": return tf("notif.joined_row", { who, name: item.target });
-    case "jam_joined": return tf("notif.jam_joined_row", { who, code: item.code ?? "" });
+    case "jam_joined": return tf(item.wasHost ? "notif.jam_joined_row" : "notif.jam_joined_neutral", { who, code: item.code ?? "" });
     case "jam_knock": return tf("notif.jam_knock_row", { who });
     case "access": return tf("notif.access_row", { client: item.target, code: item.code ?? "" });
     case "release": return tf("notif.release_row", { artist: item.release?.artist ?? "" });

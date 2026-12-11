@@ -726,6 +726,8 @@ fn search_artists(tracks: &[Track], query: &str, lib: &glyph_core::Library, max:
             || split_artist.as_deref().is_some_and(|a| l.contains(a) || a.contains(&l))
         {
             200
+        } else if !q.is_empty() && crate::storage::matches_text(&l, split_artist.as_deref().unwrap_or(&q)) {
+            100
         } else {
             0
         };
@@ -1121,7 +1123,7 @@ fn emit_results(core: &Core, loading: bool) {
 /// Offline: only saved songs from the results, library and downloads.
 fn search_offline(core: &Core, query: &str) {
     let downloads = core.backend().map(|b| b.downloaded_snapshot()).unwrap_or_default();
-    let terms: Vec<String> = query.split_whitespace().map(str::to_lowercase).collect();
+    let q = query.to_lowercase();
     let candidates: Vec<Track> = {
         let st = core.st();
         st.search
@@ -1138,10 +1140,7 @@ fn search_offline(core: &Core, query: &str) {
     let found: Vec<Track> = candidates
         .into_iter()
         .filter(|t| core.playable(t) && crate::storage::available_offline(core, t))
-        .filter(|t| {
-            let text = format!("{} {} {}", t.title, t.artist, t.album.as_deref().unwrap_or("")).to_lowercase();
-            terms.iter().all(|w| text.contains(w)) && seen.insert(glyph_core::dedupe::track_key(t))
-        })
+        .filter(|t| crate::storage::matches(t, &q) && seen.insert(glyph_core::dedupe::track_key(t)))
         .collect();
     let mut st = core.st();
     st.search.clear_results();
@@ -1441,6 +1440,11 @@ async fn search_page_more(core: &Arc<Core>, query: &str, _hint: usize) -> Res<Va
 
 /// Search results whose spatial check starts with the search.
 const SEARCH_SPATIAL_N: usize = 24;
+
+pub async fn deezer_playlists(core: C<'_>, query: String, id: Option<String>) -> Res<Value> {
+    let backend = core.backend().ok_or_else(|| "offline".to_string())?;
+    backend.deezer_playlists(query, id).await.map_err(|e| e.to_string())
+}
 
 pub async fn search(core: C<'_>, query: String, page: Option<usize>) -> Res<Value> {
     let core = core.clone();

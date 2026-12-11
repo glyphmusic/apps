@@ -12,6 +12,7 @@
   import { app, type SettingsPage } from "../state.svelte";
   import { t } from "../i18n.svelte";
   import Icon from "../components/Icon.svelte";
+  import { fuzzyMatchText } from "../fuzzy";
   import { GROUPS, PAGE_WORDS, pageInfo, pageShown, subtabs } from "./pages";
   import { crumb, findOptions, hiddenHits, pluginHint } from "./search";
   import { fadeEdges } from "../ui.svelte";
@@ -22,7 +23,7 @@
 
   const q = $derived(sui.query.trim().toLowerCase());
   const transferActive = $derived(migrateRunning() !== null);
-  const hit = (text: string) => !q || text.toLowerCase().includes(q);
+  const hit = (text: string) => fuzzyMatchText(text, q);
 
   const hiddenCount = $derived(hiddenHits(q));
   const found = $derived(findOptions(q));
@@ -34,7 +35,7 @@
       const subs = subtabs(p);
       const subHit = subs.map((k) => !!q && !subHidden(k) && hit(t(k)));
       const info = pageInfo(p);
-      const page = hit(info.name) || PAGE_WORDS[p].includes(q) || found.some((f) => f.page === p);
+      const page = hit(info.name) || hit(PAGE_WORDS[p]) || found.some((f) => f.page === p);
       return { p, info, subs, subHit, show: page || subHit.includes(true) };
     }).filter((x) => x.show),
   })).filter((g) => g.items.length));

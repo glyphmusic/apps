@@ -44,7 +44,7 @@
   import { cornerPx } from "../corners";
   import { asciiCoverSrc } from "../ascii-cover.svelte";
   import { listMeta } from "../fmt";
-  import { fuzzyMatchText } from "../fuzzy";
+  import { textMatcher } from "../fuzzy";
   import { fx, ink, pageChrome } from "../ui.svelte";
   import { t, tf } from "../i18n.svelte";
   import { primaryArtist, trackKey } from "../api/types";
@@ -196,10 +196,11 @@
 
   const filteredTracks = $derived.by(() => {
     if (!q) return tracks.map((track, idx) => ({ track, idx }));
+    const matches = textMatcher(q);
     const out: { track: typeof tracks[number]; idx: number }[] = [];
     for (let i = 0; i < tracks.length; i++) {
       const tr = tracks[i];
-      if (fuzzyMatchText(`${tr.title} ${tr.artist} ${tr.album ?? ""}`, q)) out.push({ track: tr, idx: i });
+      if (matches(`${tr.title} ${tr.artist} ${tr.album ?? ""}`)) out.push({ track: tr, idx: i });
     }
     return out;
   });

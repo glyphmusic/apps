@@ -2810,7 +2810,7 @@ async fn profile_value(core: &Arc<Core>, acc: &Arc<Acct>, handle: &str) -> Res<V
             Some(sha) => acc.image_url(&b, &p.handle, sha).await,
             None => None,
         };
-        playlists.push(json!({ "id": pl.id, "name": pl.name, "tracks": tracks, "cover": cover }));
+        playlists.push(json!({ "id": pl.id, "created_at": pl.created_at, "name": pl.name, "tracks": tracks, "cover": cover }));
     }
     let sections = if !p.sections.is_empty() {
         glyph_core::config::normalize_profile_sections(&p.sections)
@@ -3155,13 +3155,13 @@ pub async fn collab_decline(core: C<'_>, code: String) -> Res {
     Ok(())
 }
 
-/// `playlist_search` { q } -> PlaylistHit[]
-pub async fn playlist_search(core: C<'_>, q: String) -> Res<Vec<glyph_core::server_client::PlaylistHit>> {
+/// `playlist_search` { q } -> PublicSearch
+pub async fn playlist_search(core: C<'_>, q: String) -> Res<glyph_core::server_client::PublicSearch> {
     need_acct(core)?;
     let b = need_backend(core)?;
     let q = q.trim().to_string();
     if q.is_empty() {
-        return Ok(Vec::new());
+        return Ok(Default::default());
     }
     b.playlist_search(&q).await.map_err(err)
 }

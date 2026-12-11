@@ -1,7 +1,6 @@
 // Jam ("listen together") state for the UI (app/jam.rs JamUi / Jam). The
 // loops that keep a jam alive (host publishing, guest sync, clock) belong
-// to the core; the UI asks `jam_state` once a second while a jam is on or
-// the Jam page is open and shows what comes back. Commands are listed at
+// to the core; the Connect panel watches for updates while visible. Commands are listed at
 // the top of api/demo/extra.ts.
 import { backend } from "./api/backend";
 import { app } from "./state.svelte";
@@ -73,7 +72,6 @@ export const jam = $state({
   busy: false,
   error: null as string | null,
   queueAll: false,
-  copied: 0,
   copiedKind: null as "code" | "link" | null,
   page: "main" as JamPage,
   bursts: [] as JamBurst[],
@@ -96,11 +94,13 @@ export function openAccept(code: string) {
   jam.accept = norm;
 }
 
+let copyTimer = 0;
 let burstSeq = 0;
 const seenReacts = new Set<string>();
 const localReacts: { reaction: Reaction; until: number }[] = [];
 
 export function spawnBurst(reaction: Reaction) {
+  if (app.compact || document.hidden) return;
   const icon = REACTIONS.find((r) => r.id === reaction)?.icon ?? "heart";
   const count = 6;
   const created: JamBurst[] = [];
@@ -164,8 +164,10 @@ export function normalizeCode(s: string): string | null {
   return code.length === 6 && /^[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]+$/.test(code) ? code : null;
 }
 
+let revision = 0;
 export function apply(s: JamSnapshot | null | undefined) {
   if (!s) return;
+  revision++;
   const had = jam.state != null;
   jam.state = s.jam;
   jam.waiting = s.waiting;
@@ -198,7 +200,12 @@ export function apply(s: JamSnapshot | null | undefined) {
 }
 
 export async function refresh() {
-  try { apply(await backend().call<JamSnapshot>("jam_state", { queue_all: jam.queueAll })); } catch { /* offline: keep what is shown */ }
+  // A push or leave can overtake a pending snapshot.
+  const request = ++revision;
+  try {
+    const snapshot = await backend().call<JamSnapshot>("jam_state", { queue_all: jam.queueAll });
+    if (revision === request) apply(snapshot);
+  } catch { /* offline: keep what is shown */ }
 }
 
 let users = 0, timer = 0;
@@ -239,6 +246,7 @@ export async function join(text: string) {
 export async function stopWaiting() {
   const code = jam.waiting;
   if (!code) return;
+  revision++;
   jam.waiting = null;
   await run("jam_leave", { code });
 }
@@ -246,6 +254,7 @@ export async function stopWaiting() {
 export async function leave() {
   const j = jam.state;
   if (!j) return;
+  revision++;
   jam.state = null; jam.error = null; jam.queueAll = false; jam.page = "main";
   await run("jam_leave", { code: j.code });
   // The real backends say "left" / "ended" themselves.
@@ -265,7 +274,8 @@ export async function copy(link: boolean) {
   try { await navigator.clipboard.writeText(text); } catch {
     try { await backend().call("copy_text", { text }); } catch { /* no clipboard access */ }
   }
-  jam.copied = performance.now();
+  clearTimeout(copyTimer);
+  copyTimer = window.setTimeout(() => { jam.copiedKind = null; }, 2000);
   jam.copiedKind = link ? "link" : "code";
 }
 

@@ -787,11 +787,18 @@ pub async fn local_scan(core: C<'_>, folders: Vec<String>) -> Res<Value> {
     Ok(json!({ "files": r.files, "read": r.read, "failed": r.failed }))
 }
 
-fn matches(t: &Track, q: &str) -> bool {
-    q.is_empty()
-        || t.title.to_lowercase().contains(q)
-        || t.artist.to_lowercase().contains(q)
-        || t.album.as_deref().is_some_and(|a| a.to_lowercase().contains(q))
+pub(crate) fn matches_text(text: &str, q: &str) -> bool {
+    if q.is_empty() {
+        return true;
+    }
+    let text = text.to_lowercase();
+    q.split_whitespace().all(|term| {
+        text.contains(term) || text.split(|c: char| !c.is_alphanumeric()).any(|word| glyph_protocol::taste::fuzzy_word_eq(term, word, false))
+    })
+}
+
+pub(crate) fn matches(t: &Track, q: &str) -> bool {
+    q.is_empty() || matches_text(&format!("{} {} {}", t.title, t.artist, t.album.as_deref().unwrap_or("")), q)
 }
 
 fn dir_name(p: &Path) -> String {
@@ -842,7 +849,7 @@ pub async fn local_page(
                 artists = lib
                     .artists()
                     .into_iter()
-                    .filter(|(a, _)| q.is_empty() || a.to_lowercase().contains(&q))
+                    .filter(|(a, _)| matches_text(a, &q))
                     .map(|(name, count)| json!({ "name": name, "count": count }))
                     .collect()
             }
@@ -857,7 +864,7 @@ pub async fn local_page(
                 None => {
                     albums = all
                         .into_iter()
-                        .filter(|al| q.is_empty() || al.title.to_lowercase().contains(&q) || al.artist.to_lowercase().contains(&q))
+                        .filter(|al| matches_text(&format!("{} {}", al.title, al.artist), &q))
                         .map(|al: LocalAlbum| json!({ "title": al.title, "artist": al.artist, "count": al.tracks.len(), "cover": al.tracks.first() }))
                         .collect()
                 }
@@ -894,14 +901,14 @@ pub async fn local_play(
         },
         1 => match artist {
             Some(a) => filtered(lib.by_artist(&a), &q),
-            None => lib.tracks().into_iter().filter(|t| q.is_empty() || t.artist.to_lowercase().contains(&q)).collect(),
+            None => lib.tracks().into_iter().filter(|t| matches_text(&t.artist, &q)).collect(),
         },
         2 => match album {
             Some((title, artist)) => filtered(lib.albums().into_iter().find(|al| al.title == title && al.artist == artist).map(|al| al.tracks).unwrap_or_default(), &q),
             None => lib
                 .albums()
                 .into_iter()
-                .filter(|al| q.is_empty() || al.title.to_lowercase().contains(&q) || al.artist.to_lowercase().contains(&q))
+                .filter(|al| matches_text(&format!("{} {}", al.title, al.artist), &q))
                 .flat_map(|al| al.tracks)
                 .collect(),
         },

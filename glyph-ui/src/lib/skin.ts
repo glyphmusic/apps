@@ -82,6 +82,43 @@ const FONTS: Record<string, string> = {
 };
 const BASE_RADIUS = 10;
 
+/** Limit paint-heavy decorations on phones and in performance mode.
+ * Only inspect the validated plugin sheet. Leave controls, finite effects,
+ * transform animations and plugin-defined timing curves alone. */
+function limitDecorations(rules: CSSRuleList) {
+  const segments = new Map<string, number>();
+  const decorations: CSSStyleDeclaration[] = [];
+  function visit(list: CSSRuleList) {
+    for (const rule of Array.from(list)) {
+      if (rule instanceof CSSKeyframesRule) {
+        const frames = Array.from(rule.cssRules) as CSSKeyframeRule[];
+        if (frames.some((f) => Array.from(f.style).some((p) => /^(background|box-shadow|filter|mask)/.test(p)))) {
+          segments.set(rule.name, Math.max(1, frames.length - 1));
+        }
+      } else if (rule instanceof CSSStyleRule) {
+        const s = rule.style;
+        if (s.animationIterationCount === "infinite" && s.animationTimingFunction === "linear"
+          && s.animationPlayState === "running" && !s.animationName.includes(",")
+          && rule.selectorText.split(",").every((part) => /::(before|after)$/.test(part.trim()))) {
+          decorations.push(s);
+        }
+      } else if ("cssRules" in rule) {
+        visit((rule as CSSGroupingRule).cssRules);
+      }
+    }
+  }
+  visit(rules);
+  for (const style of decorations) {
+    const count = segments.get(style.animationName);
+    const duration = style.animationDuration;
+    const seconds = parseFloat(duration) / (duration.endsWith("ms") ? 1000 : 1);
+    if (!count || !Number.isFinite(seconds) || seconds < 1) continue;
+    // CSS applies the easing separately between each pair of keyframes.
+    const steps = Math.max(1, Math.round(seconds * 12 / count));
+    style.setProperty("animation-timing-function", `steps(${steps})`, style.getPropertyPriority("animation-timing-function"));
+  }
+}
+
 let styleEl: HTMLStyleElement | null = null;
 let actionTimer = 0;
 let prevOptAttrs = new Set<string>();
@@ -107,7 +144,7 @@ export function applySkinOptions(sections: { plugin: string; items: { id: string
       if (typeof i.value === "number" && Number.isFinite(i.value)) {
         const cssVar = `--opt-${slug}`;
         nextVars.add(cssVar);
-        el.style.setProperty(cssVar, String(i.value));
+        if (el.style.getPropertyValue(cssVar) !== String(i.value)) el.style.setProperty(cssVar, String(i.value));
       }
     }
   }
@@ -249,7 +286,7 @@ function pickFont(looks: PluginLook[], kind: "text" | "mono"): { face: string; s
 }
 
 /** Applies the looks (plugins sorted by name; the first font / radius / icon wins). */
-export function applyLooks(looks: PluginLook[]) {
+export function applyLooks(looks: PluginLook[], conserve = false) {
   if (typeof document === "undefined") return;
   const root = document.documentElement.style;
   const font = pickFont(looks, "text");
@@ -307,10 +344,15 @@ export function applyLooks(looks: PluginLook[]) {
     styleEl = document.createElement("style");
     styleEl.id = "glyph-plugin-looks";
   }
-  // Last in <head>: after Glyph's own styles, so equal rules go to the look.
+  // Keep the parsed sheet and running animations when settings change.
+  const css = [...faces, ...sheets.map((l) => `/* plugin: ${l.plugin} */\n${l.css}`)].join("\n\n");
+  const mode = conserve ? "saving" : "normal";
+  if (styleEl.isConnected && styleEl.dataset.mode === mode && styleEl.textContent === css) return;
+  styleEl.dataset.mode = mode;
   document.head.appendChild(styleEl);
   // Fonts first: a style sheet can still set --font itself.
-  styleEl.textContent = [...faces, ...sheets.map((l) => `/* plugin: ${l.plugin} */\n${l.css}`)].join("\n\n");
+  styleEl.textContent = css;
+  if (conserve && styleEl.sheet) limitDecorations(styleEl.sheet.cssRules);
 }
 
 /** Last check before the sheet goes in: url() only with inlined data, nothing else that loads, balanced braces. */

@@ -135,13 +135,12 @@ pub fn player(i: PlayerInput) -> Player {
 /// `{ items, index, user, context }`: the played songs, the current one and
 /// what comes next, in one list; `index` points at the current song.
 pub fn queue(q: &Queue, context: Option<&String>) -> Value {
-    let history: Vec<Track> = q.history().into_iter().cloned().collect();
-    let current = q.current().cloned();
-    let upcoming: Vec<Track> = q.upcoming().into_iter().cloned().collect();
-    let index = current.as_ref().map(|_| history.len());
-    let mut items = history;
+    let mut items = q.history();
+    let current = q.current();
+    let index = current.map(|_| items.len());
+    items.reserve(usize::from(current.is_some()) + q.upcoming_len());
     items.extend(current);
-    items.extend(upcoming);
+    items.extend(q.upcoming_iter());
     json!({ "items": items, "index": index, "user": q.manual_len(), "context": context })
 }
 
@@ -182,16 +181,17 @@ pub fn library(lib: &Library, downloads: &[Track]) -> Value {
         .collect();
     let mut v = json!({
         "liked": lib.liked,
-        "recent": recent,
-        "playlists": playlists,
         "saved_albums": lib.saved_albums,
         "pinned": lib.pinned,
         "folders": lib.folders,
         "recent_lists": lib.recent_lists,
         "downloads": downloads,
         "search_history": lib.search_items,
-        "playlist_trash": trash,
     });
+    // These are already JSON objects. Move them without reserializing every track.
+    v["recent"] = Value::Array(recent);
+    v["playlists"] = Value::Array(playlists);
+    v["playlist_trash"] = Value::Array(trash);
     v["liked_auto_download"] = json!(lib.liked_auto_download);
     // Older saved versions of own playlists (newest first), not the current state.
     let mut versions: Vec<(&String, &glyph_core::library::PlaylistRevision)> = lib

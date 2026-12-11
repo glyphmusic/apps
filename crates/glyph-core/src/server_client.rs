@@ -33,6 +33,8 @@ pub struct PendingInvite {
 /// `GET /v1/collab/{handle}/{id}`: a playlist shared with collaborators.
 #[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
 pub struct CollabPlaylist {
+    #[serde(default)]
+    pub created_at: Option<u64>,
     pub owner: Person,
     pub id: String,
     #[serde(default)]
@@ -148,9 +150,25 @@ pub struct CollabInviteLink {
     pub url: Option<String>,
 }
 
+#[derive(Debug, Default, serde::Serialize, serde::Deserialize)]
+pub struct PublicSearch {
+    #[serde(default)]
+    pub playlists: Vec<PlaylistHit>,
+    #[serde(default)]
+    pub profiles: Vec<ProfileHit>,
+}
+
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
+pub struct ProfileHit {
+    pub handle: String,
+    pub avatar: Option<String>,
+}
+
 /// `GET /v1/playlists/search`: one playlist from a public profile.
 #[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
 pub struct PlaylistHit {
+    #[serde(default)]
+    pub created_at: Option<u64>,
     pub owner: Person,
     pub id: String,
     #[serde(default)]
@@ -2414,13 +2432,16 @@ impl ServerClient {
         Ok(())
     }
 
+    pub async fn deezer_playlists(&self, query: &str) -> Result<serde_json::Value> {
+        let req = self.member_request(self.get("/v1/search/playlists")).await
+            .query(&[("q", query)]).timeout(Duration::from_secs(8));
+        Ok(Self::check(req.send().await?).await?.json().await?)
+    }
+
     /// `GET /v1/playlists/search?q=`: playlists on public profiles.
-    pub async fn playlist_search(&self, token: &str, q: &str) -> Result<Vec<PlaylistHit>> {
-        #[derive(serde::Deserialize)]
-        struct Hits { #[serde(default)] playlists: Vec<PlaylistHit> }
+    pub async fn playlist_search(&self, token: &str, q: &str) -> Result<PublicSearch> {
         let q: String = q.trim().chars().take(100).collect();
-        let hits: Hits = Self::json_of(self.authed(reqwest::Method::GET, "/v1/playlists/search", token).query(&[("q", q)])).await?;
-        Ok(hits.playlists)
+        Self::json_of(self.authed(reqwest::Method::GET, "/v1/playlists/search", token).query(&[("q", q)])).await
     }
 
     /// The server's cached copy of a cover image (allow-listed hosts only).

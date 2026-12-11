@@ -198,6 +198,7 @@ fn main() {
             tauri_commands::search_pick_feedback,
             tauri_commands::lyrics_offset,
             tauri_commands::search,
+            tauri_commands::deezer_playlists,
             tauri_commands::search_more,
             tauri_commands::release_search,
             tauri_commands::home,

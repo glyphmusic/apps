@@ -24,4 +24,6 @@ codesign --force --deep --sign - "$APP"
 ln -s /Applications "$STAGE/Applications"
 
 mkdir -p "$(dirname "$OUT")"
-hdiutil create -volname Glyph -srcfolder "$STAGE" -format UDZO -ov "$OUT"
+# Leave space for filesystem metadata when copying the signed app.
+size_kib=$(du -sk "$STAGE" | cut -f1)
+hdiutil create -size "$((size_kib + 65536))k" -volname Glyph -srcfolder "$STAGE" -format UDZO -ov "$OUT"

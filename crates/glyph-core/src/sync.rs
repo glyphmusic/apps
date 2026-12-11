@@ -372,6 +372,7 @@ pub fn snapshot(lib: &Library, downloads: &[Track]) -> Snapshot {
     // Joined playlists of other people live on the server, never in my sync data.
     for p in lib.playlists.iter().filter(|p| !p.local_only && !p.is_collab_member()) {
         let mut v = serde_json::json!({ "name": p.name, "tracks": p.tracks, "origin": p.origin, "shared_by": p.shared_by });
+        if let Some(at) = p.created_at { v["created_at"] = Value::from(at); }
         if !p.description.is_empty() { v["description"] = Value::String(p.description.clone()); }
         if !p.track_added_at.is_empty() { v["track_added_at"] = serde_json::to_value(&p.track_added_at).unwrap_or_default(); }
         if !p.track_added_by.is_empty() { v["track_added_by"] = serde_json::to_value(&p.track_added_by).unwrap_or_default(); }
@@ -917,6 +918,8 @@ pub fn apply(lib: &mut Library, state: &mut SyncState, items: &[SyncItem], downl
                     }
                     track_added_by.retain(|id, _| present_ids.contains(id));
                     let pl = Playlist {
+                        created_at: v["created_at"].as_u64().filter(|at| *at > 0)
+                            .or_else(|| pos.and_then(|i| lib.playlists[i].created_at)),
                         local_only: false,
                         id: i.key.clone(),
                         name: v["name"].as_str().unwrap_or("Playlist").to_string(),
@@ -1200,6 +1203,7 @@ mod tests {
         let (pl, added) = a.save_import("Links", None, imported.clone());
         assert_eq!(added, 3);
         let pl_id = pl.id.clone();
+        let created_at = pl.created_at.unwrap();
         let t0 = pl.track_added_at[&track_id(&imported[0])];
         let t1 = pl.track_added_at[&track_id(&imported[1])];
         let t2 = pl.track_added_at[&track_id(&imported[2])];
@@ -1211,6 +1215,7 @@ mod tests {
         assert_eq!(a.liked.iter().map(|t| t.title.as_str()).collect::<Vec<_>>(), expected);
         assert_eq!(b.liked.iter().map(|t| t.title.as_str()).collect::<Vec<_>>(), expected);
         let pl_b = b.playlist(&pl_id).unwrap();
+        assert_eq!(pl_b.created_at, Some(created_at));
         assert_eq!(pl_b.track_added_at.get(&track_id(&imported[0])).copied(), Some(t0));
         assert_eq!(pl_b.track_added_at.get(&track_id(&imported[1])).copied(), Some(t1));
         assert_eq!(pl_b.track_added_at.get(&track_id(&imported[2])).copied(), Some(t2));

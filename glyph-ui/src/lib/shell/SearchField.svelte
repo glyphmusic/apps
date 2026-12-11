@@ -1,4 +1,5 @@
 <script lang="ts">
+  import PlaylistDate from "../components/PlaylistDate.svelte";
   // chrome.rs search_field + search_dropdown: flat dark field with Ctrl+K
   // quick-jump command palette while typing (playlists, artists, albums, local
   // songs, app pages) and recent searches when empty, navigable with ↑ / ↓ / Enter.
@@ -273,6 +274,7 @@
                 <span class="s trunc">
                   {#if item.kind === "list"}
                     {item.list.kind === "album" ? `${t("list.kind.album")} · ${item.sub}` : `${t("list.kind.playlist")} · ${item.list.kind === "playlist" ? tf("common.n_songs", { n: Number(item.sub) }) : item.sub}`}
+                    {#if item.list.kind === "playlist"}<PlaylistDate value={app.playlist(item.list.id)?.created_at} />{/if}
                   {:else if item.kind === "artist"}
                     {t("search.kind.artist")}
                   {:else if item.kind === "song"}
