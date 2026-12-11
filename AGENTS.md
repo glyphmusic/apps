@@ -1,14 +1,9 @@
-# Build retention
+# Releases
 
-- Every release must update `CHANGELOG.md` with its version, date and user-visible changes. Keep `RELEASE_NOTES.md` consistent with that version's changelog entry.
-- Before tagging/pushing a release:
-  - Run `npm run check` in `glyph-ui/` (`svelte-check` + `i18n.test.ts`).
-  - Run `node scripts/generate-error-codes.mjs` in `glyph-docs/` if error codes changed.
-  - If `glyph-server` changed, check D1 migrations first: `npx wrangler d1 migrations list glyph --remote` in `glyph-server/crates/glyph-server-worker/`, then `npx wrangler d1 migrations apply glyph --remote`. Never edit a migration that was already applied; add a new numbered one (a changed old migration is not run again and the live database misses the columns).
-  - Check that the live database has every column the worker code reads (e.g. `npx wrangler d1 execute glyph --remote --command "PRAGMA table_info(profiles)"`), and list the migrations in the server `CHANGELOG.md`.
-  - Run `node scripts/snapshot-changelogs.mjs` in `glyph-server/` and commit the result (the `/changelog` page on glyph.my shows these copies, so the worker must be redeployed after every release).
-  - Deploy the Cloudflare Worker (`npx wrangler deploy` in `glyph-server/crates/glyph-server-worker/`) when `glyph-server` changed.
-- When promoting a release to **Stable**, run `./scripts/promote-stable.ps1 <version>` (marks the GitHub release on `glyphmusic/apps` as `Latest` / non-prerelease **and** updates `stable_app_version` in remote D1 `server_settings`).
+- In the Glyph workspace, read [PUBLISH.md](../PUBLISH.md) before any release, deployment or Stable promotion. Start independent tasks together and use CI for routine tests.
+- Update the dated `CHANGELOG.md` entry and `RELEASE_NOTES.md` together. Coordinate shared snapshots, D1 and Worker deployment with the Server repo. Use `scripts/promote-stable.ps1` for an explicitly requested Stable promotion.
+
+# Build retention
 
 - Build caches of every profile (debug, fast, release, Android) are kept, so unchanged crates are never compiled again. Only stale outputs are deleted to save disk space: old executables and artifacts nobody used for a while.
 - After every local Cargo build/test (including `fast`), run `./scripts/clean-builds.ps1 -KeepProfile debug` (use `fast` or `release` for that profile). Never start a build just to clean outputs.
@@ -21,7 +16,7 @@
 # Translations (i18n)
 
 - Whenever you add, change, or remove UI strings, update `assets/i18n/en.toml` **and every other language file** in `assets/i18n/*.toml` (`af`, `de`, `es`, `fr`, `it`, `pl`, `pt`, `ru`, `tr`, `uk`). Never update only `en.toml` and `de.toml`.
-- Verify all languages have exact key and `{placeholder}` parity via `npm --prefix glyph-ui run check` (runs `svelte-check` and `i18n.test.ts`) and `cargo test -p glyph-core`.
+- Verify key and `{placeholder}` parity for all languages. CI on main runs `npm --prefix glyph-ui run check` and includes `glyph-core` in the Rust test suite. Use a focused local check when diagnosing a failure.
 
 # Pull requests
 
