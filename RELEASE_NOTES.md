@@ -1,5 +1,6 @@
-# Glyph 0.17.10 - 2026-12-10
+# Glyph 0.17.11 - 2026-12-12
 
-- **Updates**: a failed update check shows the right error code now (instead of an audio playback code), and checking again no longer burns through the GitHub request limit.
+- With radio enabled, pressing Next on the last song starts radio immediately.
+- On mobile, swiping left in the mini player or Now Playing works even before the next song's preview loads.
 
 See CHANGELOG.md for the complete changes.

@@ -19,6 +19,7 @@ DESKTOP_PREFIXES = (
 DESKTOP_FILES = {
     'config.example.toml',
     '.github/workflows/release.yml',
+    '.github/workflows/release-build.yml',
 }
 
 ANDROID_PREFIXES = (

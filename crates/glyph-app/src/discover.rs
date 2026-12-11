@@ -615,15 +615,13 @@ fn prefetch_radio(core: &Arc<Core>, d: &Discover) {
     });
 }
 
-/// Hook: the queue ended and nothing follows. Returns true when this took
-/// over (radio started, or "end of song" ended the timer), so the caller
-/// must not show "End of queue". Call from `Core::next` where it finds no
-/// next song and `auto` is true.
-pub fn on_queue_end(core: &Arc<Core>) -> bool {
+/// Continue with radio on either Next or natural completion. Only a
+/// natural ending can complete the end-of-song sleep timer.
+pub fn on_queue_end(core: &Arc<Core>, auto: bool) -> bool {
     let Some(d) = core.discover() else { return false };
     let radio = {
         let mut g = d.g();
-        if g.sleep == Some(Sleep::EndOfSong) {
+        if auto && g.sleep == Some(Sleep::EndOfSong) {
             // The queue ended anyway: nothing more to stop.
             g.sleep = None;
             drop(g);
@@ -637,6 +635,11 @@ pub fn on_queue_end(core: &Arc<Core>) -> bool {
     }
     let (current, played) = {
         let st = core.st();
+        // Repeated skips or the song ending while radio is loading
+        // should share the pending request.
+        if st.radio_loading {
+            return true;
+        }
         (st.current.clone(), st.queue.history().into_iter().cloned().collect::<Vec<Track>>())
     };
     let Some(current) = current else { return false };

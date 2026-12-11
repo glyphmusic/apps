@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.17.11 - 2026-12-12
+
+### Fixed
+
+- Playback: with radio enabled, pressing Next on a single song or the last song in the queue now starts radio without waiting for the song to finish.
+- Mobile: swiping left in the mini player or Now Playing now requests the next song even when its preview is still missing.
+
 ## 0.17.10 - 2026-12-10
 
 ### Fixed

@@ -96,6 +96,7 @@ class PublicationTests(unittest.TestCase):
 
         self.assertEqual(release_targets.classify_paths(['mobile/glyph-wear/app/src/Main.kt']), {'wearos'})
         self.assertEqual(release_targets.classify_paths(['crates/glyph-tauri/src/main.rs']), {'desktop'})
+        self.assertEqual(release_targets.classify_paths(['.github/workflows/release-build.yml']), {'desktop'})
         self.assertEqual(release_targets.classify_paths(['mobile/android/app/src/MainActivity.java']), {'android'})
         self.assertEqual(release_targets.classify_paths(['glyph-ui/src/App.svelte']), {'desktop', 'android'})
         self.assertEqual(release_targets.classify_paths(['CHANGELOG.md', 'Cargo.toml'], False, False), set())

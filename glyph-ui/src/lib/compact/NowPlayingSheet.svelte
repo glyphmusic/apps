@@ -465,9 +465,9 @@
 
   function carouselEnd(dx: number, _dy: number, vx: number) {
     carDragging = false;
-    const goNext = !!next && (dx <= -SWIPE_ACT || (vx < -0.4 && dx < -18));
+    const goNext = dx <= -SWIPE_ACT || (vx < -0.4 && dx < -18);
     const goPrev = !!prev && (dx >= SWIPE_ACT || (vx > 0.4 && dx > 18));
-    if (goNext || goPrev) {
+    if ((goNext && next) || goPrev) {
       const ms = fx.reduce ? 0 : CAR_ANIM_MS;
       cancelCarAnim();
       carFrozen = { prev, cur, next, fromKey: trackKey(cur), fromIdx: app.queue.index, doneAt: performance.now() + ms };
@@ -479,6 +479,8 @@
       else app.previousSong();
       return;
     }
+    // Without a preview, keep the current cover until Next resolves.
+    if (goNext) app.next();
     cancelCarAnim();
     carSettling = !fx.reduce;
     ax = 0;

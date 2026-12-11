@@ -1877,8 +1877,9 @@ impl Core {
                 self.start_track_with(t, adopted);
             }
             None => {
-                // Radio goes on, or the sleep timer ("end of song") ends here.
-                if auto && !crate::discover::on_queue_end(self) {
+                // A single song may only have radio recommendations up next.
+                let handled = crate::discover::on_queue_end(self, auto);
+                if auto && !handled {
                     self.toast_key("toast.queue_end", "info");
                 }
                 self.emit_queue();
