@@ -515,10 +515,6 @@ const E2E_VERSION: u32 = 1;
 /// How often the profile's playlists are read (they stay readable).
 const PUBLIC_EVERY_MS: u64 = 60 * 60 * 1000;
 
-fn is_official(base: &str) -> bool {
-    base.trim_end_matches('/').eq_ignore_ascii_case(crate::config::DEFAULT_SERVER_URL)
-}
-
 enum PushMode {
     /// The keyring's key is here: items go out encrypted.
     Encrypt,
@@ -546,9 +542,9 @@ fn reseal_all(st: &mut SyncState) {
 
 /// Brings this device's data key in line with the account's keyring (see
 /// `e2e`): takes a key that reached it, creates the keyring, keeps the
-/// password copy and this device's entry current, and on the official server
-/// hands the key to new devices. Keyring writes go out right away.
-async fn settle_keys(c: &ServerClient, acc: &Stored, st: &mut SyncState, keys: &mut KeyBox, official: bool, now: u64, round: &mut SyncRound) -> Result<()> {
+/// password copy and this device's entry current. Keyring writes go out right
+/// away.
+async fn settle_keys(c: &ServerClient, acc: &Stored, st: &mut SyncState, keys: &mut KeyBox, now: u64, round: &mut SyncRound) -> Result<()> {
     use crate::e2e::{self, DataKey};
     use crate::e2e_sync::{keyring_item, Choice, Chosen, Main, Source};
     let id = acc.account.id.as_str();
@@ -591,7 +587,7 @@ async fn settle_keys(c: &ServerClient, acc: &Stored, st: &mut SyncState, keys: &
         }
     }
 
-    let choice = Choice { account_id: id, device_id: me, current: keys.current(), pw_key: pw_key.as_ref(), device: &dk, official };
+    let choice = Choice { account_id: id, device_id: me, current: keys.current(), pw_key: pw_key.as_ref(), device: &dk };
     match crate::e2e_sync::choose(&st.e2e, &choice) {
         Chosen::Keep | Chosen::Locked => {}
         Chosen::Take(k, source) => {
@@ -658,15 +654,6 @@ async fn settle_keys(c: &ServerClient, acc: &Stored, st: &mut SyncState, keys: &
                     let k2 = DataKey::generate();
                     writes.retain(|w| w.key != e2e::MAIN);
                     writes.push(keyring_item(e2e::MAIN, Some(Main::value(&k2, Some(e2e::wrap_with_password(&pw, id, &k2)), false)), now));
-                    for (key, v) in &st.e2e.keyring {
-                        let (Some(dev), Some(pk)) = (key.strip_prefix(e2e::DEV), v["pk"].as_str()) else { continue };
-                        if dev == me {
-                            continue;
-                        }
-                        if let Some(env) = e2e::seal_to_device(dev, pk, &k2, me, Some(&k)) {
-                            writes.push(keyring_item(&format!("{}{dev}", e2e::ENV), Some(env), now));
-                        }
-                    }
                     keys.adopt(k2.clone());
                     k = k2;
                     reseal_all(st);
@@ -682,33 +669,31 @@ async fn settle_keys(c: &ServerClient, acc: &Stored, st: &mut SyncState, keys: &
             if st.e2e.keyring.get(&mine) != Some(&entry) {
                 writes.push(keyring_item(&mine, Some(entry), now));
             }
-            // The official server (trusted with sign-in anyway): new devices
-            // of the account get the key without anything to type.
-            if official {
-                let mut names: Option<Vec<glyph_protocol::Device>> = None;
-                let entries: Vec<(String, serde_json::Value)> = st.e2e.keyring.iter().map(|(a, b)| (a.clone(), b.clone())).collect();
-                for (key, v) in entries {
-                    let (Some(dev), Some(pk)) = (key.strip_prefix(e2e::DEV), v["pk"].as_str()) else { continue };
-                    if dev == me {
-                        continue;
-                    }
-                    let proven = unb64(pk).is_some_and(|pk| v["mac"].as_str() == Some(k.device_mac(dev, &pk).as_str()) && v["kid"].as_str() == Some(k.kid().as_str()));
-                    let env_key = format!("{}{dev}", e2e::ENV);
-                    let has_env = st.e2e.keyring.get(&env_key).is_some_and(|e| e["kid"].as_str() == Some(k.kid().as_str())) || writes.iter().any(|w| w.key == env_key);
-                    if proven || has_env {
-                        continue;
-                    }
-                    let Some(env) = e2e::seal_to_device(dev, pk, &k, me, None) else { continue };
-                    writes.push(keyring_item(&env_key, Some(env), now));
-                    if names.is_none() {
-                        names = Some(with_auth(c, |t| {
-                            let c = c.clone();
-                            async move { c.devices(&t).await }
-                        }).await.map(|d| d.devices).unwrap_or_default());
-                    }
-                    let name = names.iter().flatten().find(|d| d.id == dev).map(|d| d.name.clone()).unwrap_or_else(|| dev.chars().take(8).collect());
-                    crate::privacy::record(&server, id, false, "key_shared", &name);
+            // Recreate a missing envelope only for a device entry authenticated
+            // by the current data key. The server cannot nominate a new key.
+            let mut names: Option<Vec<glyph_protocol::Device>> = None;
+            let entries: Vec<(String, serde_json::Value)> = st.e2e.keyring.iter().map(|(a, b)| (a.clone(), b.clone())).collect();
+            for (key, v) in entries {
+                let Some(dev) = key.strip_prefix(e2e::DEV) else { continue };
+                if dev == me {
+                    continue;
                 }
+                let Some(pk) = e2e::proven_device_public_key(dev, &v, &k) else { continue };
+                let env_key = format!("{}{dev}", e2e::ENV);
+                let has_env = st.e2e.keyring.get(&env_key).is_some_and(|e| e["kid"].as_str() == Some(k.kid().as_str())) || writes.iter().any(|w| w.key == env_key);
+                if has_env {
+                    continue;
+                }
+                let Some(env) = e2e::seal_to_device(dev, pk, &k, me, None) else { continue };
+                writes.push(keyring_item(&env_key, Some(env), now));
+                if names.is_none() {
+                    names = Some(with_auth(c, |t| {
+                        let c = c.clone();
+                        async move { c.devices(&t).await }
+                    }).await.map(|d| d.devices).unwrap_or_default());
+                }
+                let name = names.iter().flatten().find(|d| d.id == dev).map(|d| d.name.clone()).unwrap_or_else(|| dev.chars().take(8).collect());
+                crate::privacy::record(&server, id, false, "key_shared", &name);
             }
         }
         _ => {
@@ -1493,7 +1478,6 @@ impl Backend {
         let c = self.account_client()?;
         self.spawn(async move {
             require_session(&acc)?;
-            let official = is_official(c.base_url());
             let mut snap = snap;
             let mut st = {
                 let mut g = sync_state().lock().unwrap();
@@ -1582,7 +1566,7 @@ impl Backend {
                 }
             }
 
-            settle_keys(&c, &acc, &mut st, &mut keys, official, now, &mut round).await?;
+            settle_keys(&c, &acc, &mut st, &mut keys, now, &mut round).await?;
             let mut items = if keys.current().is_some() { crate::e2e_sync::take_locked(&mut st) } else { Vec::new() };
             items.extend(pulled);
             let pulled_plain = crate::e2e_sync::incoming(items, &keys.keys, &mut st, &mut notices);
