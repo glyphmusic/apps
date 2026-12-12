@@ -399,6 +399,8 @@ fn main() {
             tauri_commands::migrate_cancel,
             tauri_commands::migrate_discard,
             tauri_commands::migrate_overview,
+            tauri_commands::liner_detected,
+            tauri_commands::liner_saved,
             tauri_commands::migrate_pasted,
             tauri_commands::migrate_progress,
             tauri_commands::migrate_resume_state,

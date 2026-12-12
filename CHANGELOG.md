@@ -1,5 +1,23 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- Transfer music from Liner using public album, playlist and track links. Desktop setup detects the saved track index and lets you select its metadata for import.
+
+### Changed
+
+- Built-in r-dlp 0.3.1 now resolves audio asynchronously and can find supported multichannel tracks. Spatial checks report completed results without waiting through the pause before the next request.
+- Server downloads can use a shared YouTube match before starting a local search. High-quality downloads fetch up to four parts in parallel and stream single-part responses directly to disk.
+- Glyph calculates checksums while downloading or copying cached audio. Playlist progress updates skip songs still waiting to start.
+- Local audio downloads overlap the first block with later ranges, validate the returned offsets and write into one buffer. Playback reuses connections and opens completed local downloads directly.
+- Song search starts while mixes are being prepared and reuses scores as results arrive. Recent searches can reappear immediately.
+- Direct cover lookup stops once an image works. The web player updates missing artwork and album names across large libraries in one indexed pass.
+- Artist portraits and verification badges share batched server requests. Cover and album lookups share matching requests.
+- Desktop and mobile keep the connection pool and cached covers when reconnecting. Playlist imports can fall back locally during long server pauses.
+- Updates on the Latest channel can install a signed build as soon as it is ready for your platform, even if another platform is still building. Older apps need the combined checksums for automatic installation.
+
 ## 0.17.12 - 2026-12-12
 
 ### Added

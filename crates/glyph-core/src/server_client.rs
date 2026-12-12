@@ -321,7 +321,7 @@ pub struct CoverMeta {
 }
 
 /// Non-2xx answer of the server.
-#[derive(Debug, thiserror::Error)]
+#[derive(Debug, Clone, thiserror::Error)]
 #[error("server error {status}: {code} {message} ({error_code})")]
 pub struct ServerError {
     pub status: u16,
@@ -358,6 +358,8 @@ fn deliver_playback_receipt(receipt: glyph_protocol::playback::Receipt) {
     }
 }
 
+mod artist_requests;
+
 #[derive(Clone)]
 pub struct ServerClient {
     base: String,
@@ -365,8 +367,9 @@ pub struct ServerClient {
     install_id: String,
     bearer: Option<String>,
     auth_required: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    artist_requests: std::sync::Arc<std::sync::Mutex<artist_requests::Queue>>,
     import_paused_until: std::sync::Arc<std::sync::Mutex<Option<std::time::Instant>>>,
-    import_blocked_until: std::sync::Arc<std::sync::Mutex<Option<std::time::Instant>>>,
+    import_block: std::sync::Arc<std::sync::Mutex<Option<(std::time::Instant, ServerError)>>>,
 }
 
 /// Random anonymous install id, persisted in the data dir.
@@ -417,45 +420,50 @@ impl ServerClient {
             install_id,
             bearer: None,
             auth_required: Default::default(),
+            artist_requests: Default::default(),
             import_paused_until: Default::default(),
-            import_blocked_until: Default::default(),
+            import_block: Default::default(),
         }
     }
 
-    /// `true` while the server recently rejected an import with an abuse block
-    /// (`temporarily_blocked` / `banned`), so callers fall back locally instead
-    /// of hammering a blocked server.
+    pub(super) fn same_session(&self, other: &Self) -> bool {
+        std::sync::Arc::ptr_eq(&self.artist_requests, &other.artist_requests)
+    }
+
+    /// During long pauses callers can use a local fallback immediately.
     pub fn is_import_blocked(&self) -> bool {
-        let now = std::time::Instant::now();
-        let mut g = self.import_blocked_until.lock().unwrap_or_else(|e| e.into_inner());
-        match *g {
-            Some(until) if until > now => true,
-            Some(_) => {
-                *g = None;
-                false
-            }
-            None => false,
+        self.import_block_error().is_some()
+    }
+
+    fn import_block_error(&self) -> Option<ServerError> {
+        let mut block = self.import_block.lock().unwrap_or_else(|e| e.into_inner());
+        let (until, err) = block.as_ref()?;
+        if let Some(left) = until.checked_duration_since(std::time::Instant::now()) {
+            let mut err = err.clone();
+            err.retry_after_s = Some(left.as_secs_f64().ceil() as u64);
+            return Some(err);
         }
+        *block = None;
+        None
     }
 
     fn note_import_rate_limit(&self, err: &anyhow::Error) {
         let Some(se) = err.downcast_ref::<ServerError>() else { return };
-        let now = std::time::Instant::now();
-        if matches!(se.code.as_str(), "temporarily_blocked" | "banned") {
-            let secs = se.retry_after_s.unwrap_or(900).clamp(30, 900);
-            let until = now + Duration::from_secs(secs);
-            let mut g = self.import_blocked_until.lock().unwrap_or_else(|e| e.into_inner());
-            if g.is_none_or(|cur| until > cur) {
-                *g = Some(until);
-            }
+        let blocked = matches!(se.code.as_str(), "temporarily_blocked" | "banned" | crate::outage::EDGE_DAILY_LIMIT);
+        if !blocked && se.status != 429 && !(se.status == 503 && (se.code == "provider_rate_limited" || se.retry_after_s.is_some())) {
             return;
         }
-        if se.status == 429 || (se.status == 503 && se.code == "provider_rate_limited") {
-            let secs = se.retry_after_s.unwrap_or(5).clamp(1, 120);
-            let until = now + Duration::from_secs(secs);
-            let mut g = self.import_paused_until.lock().unwrap_or_else(|e| e.into_inner());
-            if g.is_none_or(|cur| until > cur) {
-                *g = Some(until);
+        let secs = if blocked { se.retry_after_s.unwrap_or(900).max(30) } else { se.retry_after_s.unwrap_or(5).max(1) };
+        let until = std::time::Instant::now() + Duration::from_secs(secs.min(86_400));
+        if blocked || secs > 120 {
+            let mut block = self.import_block.lock().unwrap_or_else(|e| e.into_inner());
+            if block.as_ref().is_none_or(|(cur, _)| until > *cur) {
+                *block = Some((until, se.clone()));
+            }
+        } else {
+            let mut pause = self.import_paused_until.lock().unwrap_or_else(|e| e.into_inner());
+            if pause.is_none_or(|cur| until > cur) {
+                *pause = Some(until);
             }
         }
     }
@@ -468,6 +476,9 @@ impl ServerClient {
         loop {
             if cancel.is_some_and(|c| c.load(Ordering::Relaxed)) {
                 anyhow::bail!("cancelled");
+            }
+            if let Some(err) = self.import_block_error() {
+                return Err(err.into());
             }
             let wait = {
                 let g = self.import_paused_until.lock().unwrap_or_else(|e| e.into_inner());
@@ -482,6 +493,7 @@ impl ServerClient {
         if token.is_some() && !crate::server_access::secure_base(&self.base) { return Err(anyhow!("protected servers require HTTPS")); }
         // A custom credential header must never follow redirects to another host.
         self.http = reqwest::Client::builder().redirect(reqwest::redirect::Policy::none()).connect_timeout(HEALTH_TIMEOUT).user_agent(concat!("Glyph/", env!("CARGO_PKG_VERSION"))).build()?;
+        self.artist_requests = Default::default();
         self.bearer = token;
         Ok(self)
     }
@@ -612,7 +624,7 @@ impl ServerClient {
             code,
             error_code,
             message: api.as_ref().map(|a| a.message.clone()).unwrap_or_default(),
-            retry_after_s: api.and_then(|a| a.retry_after_s).or(retry_header),
+            retry_after_s: api.and_then(|a| a.retry_after_s).max(retry_header),
         }
         .into())
     }
@@ -1259,7 +1271,7 @@ impl ServerClient {
     }
 
     /// `POST /v1/artists/meta`: batch service-based verification & portrait URLs.
-    pub async fn artists_meta(&self, names: &[String]) -> Result<ArtistsMetaResponse> {
+    async fn fetch_artists_meta(&self, names: &[String]) -> Result<ArtistsMetaResponse> {
         let body = ArtistsMetaRequest { names: names.to_vec() };
         let resp = Self::check(
             self.member_request(self.post("/v1/artists/meta"))
@@ -2475,11 +2487,14 @@ fn retry_delay(error: &anyhow::Error, attempt: u32) -> Option<Duration> {
     if let Some(error) = error.downcast_ref::<ServerError>() {
         // Never retry an active abuse block, ban or daily quota, retrying
         // only wastes time and can accumulate extra hits.
-        if matches!(error.code.as_str(), "temporarily_blocked" | "banned" | "youtube_daily_limit") {
+        if matches!(error.code.as_str(), "temporarily_blocked" | "banned" | "youtube_daily_limit" | crate::outage::EDGE_DAILY_LIMIT) {
             return None;
         }
         if error.status != 429 && !(500..=599).contains(&error.status) { return None; }
-        return Some(Duration::from_secs(error.retry_after_s.unwrap_or(if error.status == 429 { 5 * fallback } else { fallback }).clamp(1, 120)));
+        // Long quotas belong to a later user action. A capped sleep would
+        // send another request before the server allows it.
+        let secs = error.retry_after_s.unwrap_or(if error.status == 429 { 5 * fallback } else { fallback });
+        return (secs <= 120).then(|| Duration::from_secs(secs.max(1)));
     }
     error.downcast_ref::<reqwest::Error>()
         .filter(|e| e.is_timeout() || e.is_connect() || e.is_body() || e.is_decode())
@@ -2497,13 +2512,13 @@ mod account_tests {
             anyhow::Error::new(ServerError { status, retry_after_s, code: code.into(), error_code, message: String::new() })
         };
         for status in [400, 401, 403, 404, 409] { assert_eq!(retry_delay(&error(status, "", None), 0), None); }
-        for code in ["temporarily_blocked", "banned", "youtube_daily_limit"] {
+        for code in ["temporarily_blocked", "banned", "youtube_daily_limit", crate::outage::EDGE_DAILY_LIMIT] {
             assert_eq!(retry_delay(&error(429, code, Some(60)), 0), None, "{code} must never be retried");
         }
         assert_eq!(retry_delay(&error(503, "", None), 0), Some(Duration::from_secs(1)));
         assert_eq!(retry_delay(&error(503, "", None), 1), Some(Duration::from_secs(2)));
         assert_eq!(retry_delay(&error(429, "rate_limited", Some(12)), 0), Some(Duration::from_secs(12)));
-        assert_eq!(retry_delay(&error(429, "rate_limited", Some(u64::MAX)), 0), Some(Duration::from_secs(120)));
+        assert_eq!(retry_delay(&error(429, "rate_limited", Some(u64::MAX)), 0), None);
         assert_eq!(retry_delay(&error(503, "", None), 2), None);
 
         let c = ServerClient::new("https://srv.example", reqwest::Client::new(), "id".into());
@@ -2582,6 +2597,14 @@ mod account_tests {
         server2.join().unwrap();
         assert_eq!(hits.load(Ordering::SeqCst), 1, "temporarily_blocked must never be retried");
         assert!(client2.is_import_blocked());
+        let blocked = client2.wait_import_pause(None).await.unwrap_err();
+        assert_eq!(server_error(&blocked), Some((429, "temporarily_blocked")));
+        client.note_import_rate_limit(&ServerError {
+            status: 429, code: "rate_limited".into(), message: String::new(),
+            error_code: String::new(), retry_after_s: Some(600),
+        }.into());
+        let paused = tokio::time::timeout(Duration::from_secs(1), client.wait_import_pause(None)).await.unwrap();
+        assert_eq!(server_error(&paused.unwrap_err()), Some((429, "rate_limited")));
 
         let listener3 = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let addr3 = listener3.local_addr().unwrap();

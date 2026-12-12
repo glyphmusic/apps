@@ -83,8 +83,18 @@ pub enum ServerFact {
 }
 
 static STORE: Mutex<Option<HashMap<String, SpatialInfo>>> = Mutex::new(None);
-/// One check at a time, app-wide.
-static GATE: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(1);
+/// One check at a time. Charge the pause to the next network operation
+/// so a completed check can immediately return its answer.
+static GATE: tokio::sync::Mutex<Option<tokio::time::Instant>> = tokio::sync::Mutex::const_new(None);
+
+async fn paced<T>(next: &mut Option<tokio::time::Instant>, work: impl std::future::Future<Output = T>) -> T {
+    if let Some(at) = *next {
+        if at > tokio::time::Instant::now() { tokio::time::sleep_until(at).await; }
+    }
+    let result = work.await;
+    *next = Some(tokio::time::Instant::now() + PACE);
+    result
+}
 
 fn store_path() -> PathBuf {
     paths::cache_dir().join(STORE_FILE)
@@ -286,7 +296,7 @@ pub(crate) async fn check(
     if let Some(hit) = cached(t) {
         return Some(hit);
     }
-    let _permit = GATE.acquire().await.ok()?;
+    let mut next = GATE.lock().await;
     // Another caller may have checked it while this one waited.
     if let Some(hit) = cached(t) {
         return Some(hit);
@@ -301,9 +311,7 @@ pub(crate) async fn check(
     let yt = yt?;
     let mut failed = false;
     if let Some(id) = video.filter(|id| ytdlp::valid_video_id(id)) {
-        let r = probe_video(yt, &id).await;
-        tokio::time::sleep(PACE).await;
-        match r {
+        match paced(&mut next, probe_video(yt, &id)).await {
             Probe::Found(channels) => {
                 let info = SpatialInfo { channels, video_id: Some(id), alternative: false, checked: now };
                 remember(t, &info);
@@ -318,7 +326,7 @@ pub(crate) async fn check(
     let title = core_title(&t.title);
     if !artist.is_empty() && !title.is_empty() {
         let query = format!("{artist} - {title} 5.1 surround");
-        match search(http, yt, &query).await {
+        match paced(&mut next, search(http, yt, &query)).await {
             Some(found) => {
                 let own = crate::provider::id_at(ProviderId::YouTube, t).map(str::to_string);
                 let picks = found
@@ -327,9 +335,7 @@ pub(crate) async fn check(
                     .filter(|c| own.as_deref() != Some(c.id.as_str()) && has_surround_hint(c) && same_song(t, c))
                     .take(MAX_CANDIDATES);
                 for cand in picks {
-                    let r = probe_video(yt, &cand.id).await;
-                    tokio::time::sleep(PACE).await;
-                    match r {
+                    match paced(&mut next, probe_video(yt, &cand.id)).await {
                         Probe::Found(channels) => {
                             tracing::info!(video_id = %cand.id, channels, "spatial version found");
                             let info = SpatialInfo { channels, video_id: Some(cand.id), alternative: true, checked: now };
@@ -343,7 +349,6 @@ pub(crate) async fn check(
             }
             None => failed = true,
         }
-        tokio::time::sleep(PACE).await;
     }
     if failed {
         return None;

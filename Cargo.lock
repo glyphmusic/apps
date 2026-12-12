@@ -4627,12 +4627,13 @@ dependencies = [
 
 [[package]]
 name = "r-dlp"
-version = "0.2.5"
-source = "git+https://github.com/glyphmusic/r-dlp?tag=v0.2.5#902dbe8622dcbba7d3554b45ab890d9517e61328"
+version = "0.3.1"
+source = "git+https://github.com/glyphmusic/r-dlp?tag=v0.3.1#8bad4453483345e857c001821f1961bd25fc2873"
 dependencies = [
  "reqwest 0.12.28",
  "serde",
  "serde_json",
+ "tokio",
 ]
 
 [[package]]

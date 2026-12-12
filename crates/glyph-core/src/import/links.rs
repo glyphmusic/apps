@@ -76,7 +76,7 @@ pub fn duration_ms(s: &str) -> Option<u64> {
 }
 
 #[allow(clippy::too_many_arguments)]
-fn meta_track(source: ProviderId, id: String, title: &str, artist: &str, album: Option<String>, dur: Option<u64>, cover: Option<String>, link: Option<String>) -> Option<Track> {
+pub(super) fn meta_track(source: ProviderId, id: String, title: &str, artist: &str, album: Option<String>, dur: Option<u64>, cover: Option<String>, link: Option<String>) -> Option<Track> {
     let title = title.trim();
     if title.is_empty() {
         return None;
@@ -319,6 +319,8 @@ pub async fn fetch(
             None => return None,
         },
         RemoteSource::AppleMusic(url) => apple_music(http, url).await,
+        RemoteSource::LinerAlbum(id) => super::liner::fetch(http, "album", id).await,
+        RemoteSource::LinerPlaylist(id) => super::liner::fetch(http, "playlist", id).await,
         RemoteSource::Bandcamp(url) => bandcamp(http, url).await,
         _ => return None,
     };

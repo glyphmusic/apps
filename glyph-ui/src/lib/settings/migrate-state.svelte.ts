@@ -2,7 +2,7 @@
 // Supports quick paste/drop, accumulative clipboard batching, real-time pushed
 // progress events (with gentle fallback polling for demo mode), background status
 // across the app, and one-click retry of failed lists.
-import { backend } from "../api/backend";
+import { backend, isTauri } from "../api/backend";
 import { app } from "../state.svelte";
 import { t, tf } from "../i18n.svelte";
 import { createDraftPlaylists, draftIdOf, draftValue, isDraftValue } from "../draft-playlists.svelte";
@@ -20,6 +20,7 @@ export interface ServiceDef {
 export const SERVICES: ServiceDef[] = [
   { id: "spotify", name: "Spotify", connect: "paste", color: "#1ed760" },
   { id: "youtube", name: "YouTube Music", connect: "takeout", color: "#ff4e45", exportUrl: "https://takeout.google.com/settings/takeout/custom/youtube" },
+  { id: "liner", name: "Liner", connect: "paste", color: "#bcbcbc" },
   { id: "soundcloud", name: "SoundCloud", connect: "profile", color: "#ff7700" },
   { id: "deezer", name: "Deezer", connect: "profile", color: "#a238ff" },
   { id: "lastfm", name: "Last.fm", connect: "username", color: "#e31b23" },
@@ -194,6 +195,20 @@ export function installMigrateEvents(): () => void {
   };
 }
 
+export async function detectLiner(): Promise<boolean> {
+  return isTauri() && !!(await backend().call<boolean>("liner_detected").catch(() => false));
+}
+
+export async function loadLinerSaved() {
+  const text = await backend().call<string | null>("liner_saved").catch(() => null);
+  if (mg.service !== "liner" || mg.step !== "connect") return;
+  if (!text) {
+    mg.error = t("migrate.liner.empty");
+    return;
+  }
+  addFiles([{ name: "Liner.json", text }]);
+}
+
 export function pick(service: MigrateService, profile = "") {
   migrateDrafts.clear();
   mg.service = service;
@@ -287,7 +302,7 @@ export async function pasteClipboard() {
 
 /** A text with several links was pasted into the search bar: open Transfer music with it. */
 export async function openPasted(text: string) {
-  pick(/youtube\.com|youtu\.be/i.test(text) ? "youtube" : "spotify");
+  pick(/link\.tryliner\.fun\//i.test(text) ? "liner" : /youtube\.com|youtu\.be/i.test(text) ? "youtube" : "spotify");
   await appendPasted(text, true);
   app.openSettings("migrate");
 }
@@ -341,6 +356,7 @@ export function detectQuickProfile(text: string): { service: MigrateService; pro
 function detectBatchService(text: string, files: { name: string; text: string }[]): MigrateService {
   const v = text.trim();
   if (v) {
+    if (/link\.tryliner\.fun\//i.test(v)) return "liner";
     if (/spotify\.com|spotify:|spotify\.link/i.test(v)) return "spotify";
     if (/youtube\.com|youtu\.be/i.test(v)) return "youtube";
     if (/deezer\.com|deezer\.page\.link/i.test(v)) return "deezer";
@@ -349,6 +365,7 @@ function detectBatchService(text: string, files: { name: string; text: string }[
   }
   if (files.length) {
     const first = files[0].text.slice(0, 400);
+    if (/"trackId"/.test(first) && /"artists"/.test(first)) return "liner";
     if (/^video\s*id\b/im.test(first)) return "youtube";
     if (/spotify:track:|"playlists"\s*:\s*\[/i.test(first)) return "spotify";
     return "files";

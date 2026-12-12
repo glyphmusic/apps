@@ -568,21 +568,29 @@ impl Backend {
     /// backend state when an offline/outage server comes back after an update.
     pub async fn refresh_server(&self) -> anyhow::Result<bool> {
         let old = self.cur();
-        let Some(client) = old.server.as_ref().cloned() else {
+        let Some(client) = old.server.as_ref() else {
             return Ok(false);
         };
         let url = client.base_url().to_string();
-        match self.spawn(async move { client.check_compat().await }).await? {
+        let probe = client.clone();
+        match self.spawn(async move { probe.check_compat().await }).await? {
             Ok(Compat::Compatible(h)) => {
-                if crate::outage::is_official(&url) {
-                    crate::outage::clear();
+                // Reuse the live connection pool, caches and rate-limit state.
+                // A concurrent server switch must win over a late probe.
+                let mut current = self.inner.write().unwrap();
+                if !current.server.as_ref().is_some_and(|s| s.same_session(client)) {
+                    return Ok(false);
                 }
-                let was_offline = matches!(&old.mode, BackendMode::Server { server_version, .. } if server_version == "offline");
-                let version_changed = matches!(&old.mode, BackendMode::Server { server_version, .. } if server_version != &h.server_version);
-                let rates = h.supports(glyph_protocol::capability::RATINGS);
-                let providers_changed = old.server_providers.as_ref() != Some(&h.providers);
-                if was_offline || version_changed || providers_changed || old.server_rates != rates {
-                    self.rebuild_config((*old.config).clone()).await?;
+                let mut next = (**current).clone();
+                next.apply_health(url, h);
+                let changed = next.mode != current.mode || next.server_providers != current.server_providers
+                    || next.server_rates != current.server_rates;
+                *current = Arc::new(next);
+                drop(current);
+                if changed {
+                    self.warm.entries.lock().unwrap_or_else(|e| e.into_inner()).clear();
+                    self.warm.changed.notify_waiters();
+                    self.search_cache.lock().unwrap_or_else(|e| e.into_inner()).clear();
                 }
                 Ok(true)
             }
@@ -625,28 +633,6 @@ impl Backend {
             let _ = tx.send(SearchEvent::Done);
             return futures::stream::unfold(rx, |mut rx| async move { rx.recv().await.map(|v| (v, rx)) }).boxed();
         }
-        // Collect what streams by, for the cache.
-        let (tap_tx, mut tap_rx) = tokio::sync::mpsc::unbounded_channel::<SearchEvent>();
-        self.rt.as_ref().expect("runtime alive").spawn(async move {
-            let mut all: Vec<Track> = Vec::new();
-            while let Some(ev) = tap_rx.recv().await {
-                match ev {
-                    SearchEvent::Results { tracks, .. } => {
-                        for t in tracks {
-                            match all.iter_mut().find(|x| x.source == t.source && x.id == t.id) {
-                                Some(x) => *x = t,
-                                None => all.push(t),
-                            }
-                        }
-                    }
-                    SearchEvent::Done => {
-                        store_search_cache(&cache, key, all);
-                        break;
-                    }
-                    _ => {}
-                }
-            }
-        });
         // Cleared when the search falls back to the local sources.
         let server_rated = Arc::new(std::sync::atomic::AtomicBool::new(route == "server" && inner.server_rates));
         let enabled = inner.config.providers.enabled.clone();
@@ -657,7 +643,10 @@ impl Backend {
             let server_rated = server_rated.clone();
             let enabled = enabled.clone();
             self.rt.as_ref().expect("runtime alive").spawn(async move {
+                // Keep one ordered copy for rating and caching. Updated provider
+                // results replace their original entry without scanning the list.
                 let mut seen: Vec<Track> = Vec::new();
+                let mut positions = std::collections::HashMap::new();
                 loop {
                     let ev = tokio::select! {
                         biased;
@@ -670,9 +659,11 @@ impl Backend {
                             rating::apply_cached(&ratings, tracks);
                             rating::remember_tracks(&ratings, tracks);
                             for t in tracks.iter() {
-                                match seen.iter_mut().find(|x| x.source == t.source && x.id == t.id) {
-                                    Some(x) => *x = t.clone(),
-                                    None => seen.push(t.clone()),
+                                let index = *positions.entry((t.source, t.id.clone())).or_insert(seen.len());
+                                if index == seen.len() {
+                                    seen.push(t.clone());
+                                } else {
+                                    seen[index] = t.clone();
                                 }
                             }
                         }
@@ -680,20 +671,29 @@ impl Backend {
                         // nothing rated yet; each answer replaces its song.
                         // A server that rates has done this already.
                         SearchEvent::Done if !server_rated.load(std::sync::atomic::Ordering::Relaxed) && enabled.contains(&ProviderId::Deezer) => {
+                            let mut upgrades = Vec::new();
                             let send = |t: Track| {
-                                let ev = SearchEvent::Results { provider: ProviderId::Deezer, tracks: vec![t] };
-                                let _ = tap_tx.send(ev.clone());
-                                let _ = fwd.send(ev);
+                                upgrades.push(t.clone());
+                                let _ = fwd.send(SearchEvent::Results { provider: ProviderId::Deezer, tracks: vec![t] });
                             };
                             tokio::select! {
                                 biased;
                                 _ = fwd.closed() => break,
                                 _ = rating::rate_unknown(&http, &ratings, &seen, send) => {}
                             }
+                            for t in upgrades {
+                                if let Some(&index) = positions.get(&(t.source, t.id.clone())) {
+                                    seen[index] = t;
+                                }
+                            }
                         }
                         _ => {}
                     }
-                    let _ = tap_tx.send(ev.clone());
+                    if matches!(ev, SearchEvent::Done) {
+                        store_search_cache(&cache, key, seen);
+                        let _ = fwd.send(ev);
+                        break;
+                    }
                     if fwd.send(ev).is_err() {
                         break;
                     }
@@ -2146,24 +2146,21 @@ impl Backend {
         let (inner, name, lang) = (self.cur(), name.to_string(), lang.to_string());
         self.spawn(async move {
             static SLOTS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(4);
+            // Let the server combine portrait and verification requests before
+            // acquiring a slot for image downloads and direct fallbacks.
+            let portrait = match inner.live_server() {
+                Some(srv) => srv.artists_meta(std::slice::from_ref(&name)).await.ok()
+                    .and_then(|resp| resp.items.into_iter().next()),
+                None => None,
+            };
             let _permit = SLOTS.acquire().await?;
-            // 1. Prefer the server's curated artist portrait (Spotify -> real Deezer ->
-            // YouTube Music -> YouTube -> SoundCloud -> Audius -> Wikipedia).
-            if let Some(srv) = inner.server.as_ref() {
-                if let Ok(resp) = srv.artists_meta(std::slice::from_ref(&name)).await {
-                    if let Some(item) = resp.items.into_iter().next() {
-                        if let Some(u) = item.photo {
-                            let pair = artist::fetch_photo_pair(
-                                &inner.http,
-                                &u,
-                                item.photo_low.as_deref(),
-                                item.photo_medium.as_deref(),
-                                Some(srv),
-                            ).await;
-                            if pair.low.is_some() || pair.medium.is_some() || pair.high.is_some() {
-                                return Ok(pair);
-                            }
-                        }
+            if let Some(item) = portrait {
+                if let Some(u) = item.photo {
+                    let pair = artist::fetch_photo_pair(
+                        &inner.http, &u, item.photo_low.as_deref(), item.photo_medium.as_deref(), inner.server.as_ref(),
+                    ).await;
+                    if pair.low.is_some() || pair.medium.is_some() || pair.high.is_some() {
+                        return Ok(pair);
                     }
                 }
             }

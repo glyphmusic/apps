@@ -1,8 +1,13 @@
 import hashlib
 import importlib.util
+import json
+import os
+import shutil
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 spec = importlib.util.spec_from_file_location('publisher', Path(__file__).with_name('publish-release.py'))
 publisher = importlib.util.module_from_spec(spec)
@@ -14,6 +19,72 @@ targets_spec.loader.exec_module(release_targets)
 
 
 class PublicationTests(unittest.TestCase):
+    @unittest.skipUnless(shutil.which('minisign') and shutil.which('sh'), 'requires minisign and sh')
+    def test_failed_mac_can_resume_without_replacing_published_platforms(self):
+        # Simulate the release API, but actually sign and verify with a disposable key.
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / 'scripts').mkdir()
+            shutil.copy(Path(__file__).with_name('sign-release.sh'), root / 'scripts')
+            # Minisign 2 defaults to SLH-DSA. Glyph release keys are Ed25519.
+            version = subprocess.check_output(['minisign', '-v'], text=True, stderr=subprocess.STDOUT)
+            ed25519 = ['-E'] if 'minisign 2.' in version else []
+            subprocess.run(['minisign', '-G', *ed25519, '-W', '-p', 'release-key.pub', '-s', 'test.key'],
+                           cwd=root, check=True, stdout=subprocess.DEVNULL)
+            files = {}
+            draft = True
+
+            def github(*args):
+                nonlocal draft
+                if args[:2] == ('release', 'upload'):
+                    for path in map(Path, args[5:]):
+                        self.assertNotIn(path.name, files)
+                        files[path.name] = path.read_bytes()
+                elif args[:2] == ('release', 'download'):
+                    folder = Path(args[args.index('--dir') + 1])
+                    for name, data in files.items():
+                        if '--pattern' not in args or name == args[args.index('--pattern') + 1]:
+                            (folder / name).write_bytes(data)
+                elif args[:3] == ('api', '--method', 'PATCH'):
+                    draft = False
+                else:
+                    self.assertEqual(args, ('api', 'repos/test/apps/releases/42'))
+                    return json.dumps(dict(draft=draft, prerelease=True, tag_name='v1.2.3', assets=[
+                        dict(name=n, digest='sha256:' + hashlib.sha256(b).hexdigest()) for n, b in files.items()]))
+
+            def fixture(folder, names):
+                folder.mkdir()
+                for name in names:
+                    (folder / name).write_bytes(name.encode())
+                    (folder / (name + '.sha256')).write_text(publisher.digest(folder / name) + '  ' + name)
+                return folder
+
+            args = ('test/apps', 'v1.2.3', '42')
+            targets = {'desktop', 'android'}
+            mac = 'x86_64-apple-darwin'
+            previous = Path.cwd()
+            try:
+                os.chdir(root)
+                with patch.object(publisher, 'gh', github), patch.dict(os.environ, GLYPH_RELEASE_KEY=Path('test.key').read_text()):
+                    for platform in sorted(publisher.platforms_for(targets) - {mac}):
+                        folder = fixture(Path(platform), publisher.platform_assets('1.2.3', platform))
+                        publisher.publish_platform(*args, folder, platform)
+                    self.assertFalse(draft)
+                    self.assertIn('glyph-1.2.3-android.apk', files)
+                    all_files = fixture(Path('combined'), publisher.expected_assets('apps', '1.2.3', targets))
+                    with self.assertRaisesRegex(ValueError, 'inventory'):
+                        publisher.finish(*args, all_files, targets)
+                    self.assertNotIn('SHA256SUMS.txt', files)
+                    first = files.copy()
+                    for attempt in ('mac', 'retry'):
+                        folder = fixture(Path(attempt), publisher.platform_assets('1.2.3', mac))
+                        publisher.publish_platform(*args, folder, mac)
+                    publisher.finish(*args, all_files, targets)
+                    self.assertTrue(first.items() <= files.items())
+                    self.assertIn('SHA256SUMS.txt.minisig', files)
+            finally:
+                os.chdir(previous)
+
     def test_app_releases_are_latest_unless_marked_stable(self):
         with tempfile.TemporaryDirectory() as tmp:
             channel = Path(tmp) / 'RELEASE_CHANNEL'

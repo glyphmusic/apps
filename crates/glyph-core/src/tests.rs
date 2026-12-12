@@ -22,6 +22,7 @@ async fn configured_server_resolves_and_downloads_without_fallback() {
             (200, serde_json::json!({"server_version":"test","protocol_version":1,"providers":["audius","youtube"]}).to_string()),
             (200, resolved),
             (503, serde_json::json!({"code":"unavailable","message":"test outage"}).to_string()),
+            (200, serde_json::json!({"provider":"youtube","url":"/v1/download/youtube/abcdefghijk"}).to_string()),
         ];
         for (status,body) in replies {
             let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
@@ -60,7 +61,17 @@ async fn configured_server_resolves_and_downloads_without_fallback() {
     let result = backend.resolve(&track).await.unwrap().unwrap();
     assert!(matches!(result.source, PlaybackSource::Stream { url, .. } if url == format!("{base}/v1/audio/audius/known")));
     assert!(backend.resolve(&track).await.is_err(), "server errors must not use cached direct URLs");
-    assert_eq!(fixture.join().unwrap(), ["GET /v1/health HTTP/1.1", "POST /v1/resolve HTTP/1.1", "POST /v1/resolve HTTP/1.1"]);
+    // A server match for a track without a known video id must be remembered
+    // so the next download does not repeat either search.
+    let mut unknown = track.clone();
+    unknown.source = ProviderId::Deezer;
+    unknown.title = "Server match".into();
+    unknown.id = "1234".into();
+    for _ in 0..2 {
+        let hit = backend.cur().download_url(&unknown).await.unwrap().unwrap();
+        assert_eq!(hit, (ProviderId::YouTube, format!("{base}/v1/download/youtube/abcdefghijk?quality=standard")));
+    }
+    assert_eq!(fixture.join().unwrap(), ["GET /v1/health HTTP/1.1", "POST /v1/resolve HTTP/1.1", "POST /v1/resolve HTTP/1.1", "POST /v1/download HTTP/1.1"]);
 
     // Known or cached YouTube ID skips /v1/download roundtrip.
     let inner = backend.cur();
@@ -202,8 +213,7 @@ async fn refresh_server_recovers_from_offline_after_server_update() {
             (503, serde_json::json!({"code":"unavailable","message":"restarting"}).to_string()),
             (503, serde_json::json!({"code":"unavailable","message":"restarting"}).to_string()),
             (503, serde_json::json!({"code":"unavailable","message":"restarting"}).to_string()),
-            (200, serde_json::json!({"server_version":"0.2.0","protocol_version":1,"providers":["audius","youtube"]}).to_string()),
-            (200, serde_json::json!({"server_version":"0.2.0","protocol_version":1,"providers":["audius","youtube"]}).to_string()),
+            (200, serde_json::json!({"server_version":"0.2.0","protocol_version":1,"providers":["audius","youtube"],"playlist_max_tracks":7000,"capabilities":[glyph_protocol::capability::TASTE_ENGINE]}).to_string()),
         ];
         for (status, body) in replies {
             let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
@@ -240,7 +250,12 @@ async fn refresh_server_recovers_from_offline_after_server_update() {
     assert!(matches!(backend.mode(), BackendMode::Server { ref server_version, .. } if server_version == "offline"));
     assert!(backend.active_providers().is_empty());
 
+    let before = backend.cur();
     assert!(backend.refresh_server().await.unwrap());
+    assert!(Arc::ptr_eq(&before.covers, &backend.cur().covers));
+    assert!(backend.cur().server_taste_engine);
+    assert_eq!(library::playlist_track_limit(), 7000);
+    library::set_playlist_track_limit(library::MAX_PLAYLIST_TRACKS);
     assert!(matches!(backend.mode(), BackendMode::Server { ref server_version, .. } if server_version == "0.2.0"));
     assert!(backend.active_providers().contains(&ProviderId::YouTube));
 

@@ -29,8 +29,11 @@ permissions:
 
 jobs:
   detect:
+    permissions:
+      contents: write
     runs-on: ubuntu-latest
     outputs:
+      release_id: ${{ steps.prepare.outputs.release_id }}
       tag: ${{ steps.plan.outputs.tag }}
       desktop: ${{ steps.plan.outputs.desktop }}
       android: ${{ steps.plan.outputs.android }}
@@ -50,12 +53,24 @@ jobs:
           echo "tag=$RELEASE_TAG" >> "$GITHUB_OUTPUT"
           python3 scripts/release-targets.py "$RELEASE_TAG" --override "$TARGET_OVERRIDE"
 
+      - name: Reserve one draft for independent prerelease uploads
+        id: prepare
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.plan.outputs.tag }}
+        run: python3 scripts/publish-release.py apps "$TAG" "$GITHUB_REPOSITORY" release-assets --prepare >> "$GITHUB_OUTPUT"
+
   build:
+    permissions:
+      contents: write
     needs: detect
     if: needs.detect.outputs.desktop == 'true'
     uses: ./.github/workflows/release-build.yml
     with:
       tag: ${{ needs.detect.outputs.tag }}
+      release_id: ${{ needs.detect.outputs.release_id }}
+    secrets:
+      GLYPH_RELEASE_KEY: ${{ secrets.GLYPH_RELEASE_KEY }}
 
   android:
     needs: detect
@@ -73,10 +88,89 @@ jobs:
       tag: ${{ needs.detect.outputs.tag }}
     secrets: inherit
 
-  publish:
-    needs: [detect, build, android, wearos]
+  publish-android:
+    needs: [detect, android]
+    if: needs.detect.outputs.release_id != '' && needs.android.result == 'success'
+    permissions:
+      contents: write
+    uses: ./.github/workflows/release-platform.yml
+    with:
+      tag: ${{ needs.detect.outputs.tag }}
+      platform: android
+      release_id: ${{ needs.detect.outputs.release_id }}
+    secrets:
+      GLYPH_RELEASE_KEY: ${{ secrets.GLYPH_RELEASE_KEY }}
+
+  publish-wearos:
+    needs: [detect, wearos]
+    if: needs.detect.outputs.release_id != '' && needs.wearos.result == 'success'
+    permissions:
+      contents: write
+    uses: ./.github/workflows/release-platform.yml
+    with:
+      tag: ${{ needs.detect.outputs.tag }}
+      platform: wearos
+      release_id: ${{ needs.detect.outputs.release_id }}
+    secrets:
+      GLYPH_RELEASE_KEY: ${{ secrets.GLYPH_RELEASE_KEY }}
+
+  play:
+    needs: [detect, android, wearos]
     if: >-
-      always() &&
+      !cancelled() && needs.detect.result == 'success' &&
+      (needs.detect.outputs.android == 'true' || needs.detect.outputs.wearos == 'true') &&
+      (needs.android.result == 'success' || needs.android.result == 'skipped') &&
+      (needs.wearos.result == 'success' || needs.wearos.result == 'skipped')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: play-aab-*
+          merge-multiple: true
+          path: play-aab-staging
+      - name: Bundle Play AAB zip
+        run: |
+          TAG="${{ needs.detect.outputs.tag }}"
+          VERSION="${TAG#v}"
+          PLAY="glyph-$VERSION-play"
+          mkdir -p "$PLAY" release-assets
+          for kind in android wearos; do
+            if [[ ",${{ needs.detect.outputs.targets }}," == *",$kind,"* ]]; then
+              cp "play-aab-staging/glyph-$VERSION-$kind.aab" "$PLAY/"
+            fi
+          done
+          touch -t 200001010000 "$PLAY" "$PLAY"/*.aab
+          zip -X -q "release-assets/$PLAY-aab.zip" "$PLAY"/*.aab
+          (cd release-assets && sha256sum "$PLAY-aab.zip" > "$PLAY-aab.zip.sha256")
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release-play
+          path: release-assets/
+          if-no-files-found: error
+          compression-level: 0
+
+  publish-play:
+    needs: [detect, play]
+    if: >-
+      !cancelled() && needs.detect.outputs.release_id != '' && needs.play.result == 'success'
+    permissions:
+      contents: write
+    uses: ./.github/workflows/release-platform.yml
+    with:
+      tag: ${{ needs.detect.outputs.tag }}
+      platform: play
+      release_id: ${{ needs.detect.outputs.release_id }}
+    secrets:
+      GLYPH_RELEASE_KEY: ${{ secrets.GLYPH_RELEASE_KEY }}
+
+  publish:
+    needs: [detect, build, android, wearos, play, publish-android, publish-wearos, publish-play]
+    if: >-
+      !cancelled() &&
+      (needs.play.result == 'success' || needs.play.result == 'skipped') &&
+      (needs.publish-play.result == 'success' || needs.publish-play.result == 'skipped') &&
+      (needs.publish-android.result == 'success' || needs.publish-android.result == 'skipped') &&
+      (needs.publish-wearos.result == 'success' || needs.publish-wearos.result == 'skipped') &&
       needs.detect.result == 'success' &&
       (needs.build.result == 'success' || needs.build.result == 'skipped') &&
       (needs.android.result == 'success' || needs.android.result == 'skipped') &&
@@ -93,25 +187,10 @@ jobs:
           pattern: release-*
           merge-multiple: true
           path: release-assets
-      - uses: actions/download-artifact@v8
-        if: needs.detect.outputs.android == 'true' || needs.detect.outputs.wearos == 'true'
-        with:
-          pattern: play-aab-*
-          merge-multiple: true
-          path: play-aab-staging
-      - name: Bundle Play AAB zip
-        if: needs.detect.outputs.android == 'true' || needs.detect.outputs.wearos == 'true'
-        run: |
-          TAG="${{ needs.detect.outputs.tag }}"
-          VERSION="${TAG#v}"
-          PLAY="glyph-$VERSION-play"
-          mkdir -p "$PLAY"
-          cp play-aab-staging/*.aab "$PLAY/"
-          zip -q -r "release-assets/$PLAY-aab.zip" "$PLAY"
-          (cd release-assets && sha256sum "$PLAY-aab.zip" > "$PLAY-aab.zip.sha256")
-      - name: Verify, sign and publish the complete release
+      - name: Verify all platforms and sign the combined checksums
         env:
           GH_TOKEN: ${{ github.token }}
+          RELEASE_ID: ${{ needs.detect.outputs.release_id }}
           GLYPH_RELEASE_KEY: ${{ secrets.GLYPH_RELEASE_KEY }}
         run: >-
           python3 scripts/publish-release.py apps

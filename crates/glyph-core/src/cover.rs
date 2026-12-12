@@ -5,9 +5,9 @@
 
 use crate::dedupe::{artist_similarity, normalize_artist, normalize_title, title_similarity, track_key};
 use crate::paths;
-use crate::provider::MusicProvider;
 use crate::providers::Providers;
 use anyhow::{anyhow, Result};
+use futures::StreamExt;
 use glyph_protocol::{ProviderId, Track};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -349,7 +349,7 @@ impl CoverCache {
 
     fn note_rate_limit(&self, retry_after_s: Option<u64>, is_abuse_block: bool) {
         let default_s = if is_abuse_block { 900 } else { SERVER_RATE_LIMIT_DEFAULT_SECS };
-        let secs = retry_after_s.unwrap_or(default_s).clamp(5, 900);
+        let secs = retry_after_s.unwrap_or(default_s).clamp(5, 86_400);
         let until = std::time::Instant::now() + Duration::from_secs(secs);
         let mut g = self.server_cooldown_until.lock().unwrap_or_else(|e| e.into_inner());
         if g.is_none_or(|cur| until > cur) {
@@ -364,7 +364,7 @@ impl CoverCache {
 
     fn note_server_error(&self, err: &anyhow::Error) -> bool {
         if let Some(se) = err.downcast_ref::<crate::server_client::ServerError>() {
-            if se.status == 429 {
+            if se.status == 429 || (se.status == 503 && se.retry_after_s.is_some()) {
                 let blocked = matches!(se.code.as_str(), "temporarily_blocked" | "banned");
                 self.note_rate_limit(se.retry_after_s, blocked);
                 return true;
@@ -392,16 +392,19 @@ impl CoverCache {
         *last = Some(std::time::Instant::now());
     }
 
-    async fn pace_server_meta(&self) {
-        let gap = Duration::from_millis(self.server_meta_gap_ms.load(Ordering::Relaxed));
+    async fn pace_server_meta(&self) -> bool {
         let mut last = self.last_server_meta_req.lock().await;
+        if self.server_cooling_down() { return false; }
+        let gap = Duration::from_millis(self.server_meta_gap_ms.load(Ordering::Relaxed));
         if let Some(at) = *last {
             let elapsed = at.elapsed();
             if elapsed < gap {
                 tokio::time::sleep(gap - elapsed).await;
             }
         }
+        if self.server_cooling_down() { return false; }
         *last = Some(std::time::Instant::now());
+        true
     }
 
     /// A fetched cover; an album found on the way is remembered for the song.
@@ -552,12 +555,19 @@ impl CoverCache {
         server: &crate::server_client::ServerClient,
         key: &str,
         candidate: &Track,
-    ) -> Result<crate::server_client::CoverMeta> {
+    ) -> Result<Option<crate::server_client::CoverMeta>> {
+        // Album backfill and image loading can share the same search. Keep
+        // provider covers separate from requests to replace a broken URL.
+        let cache_key = paths::hash_hex(&format!("{key}|{}|{}|{}|{}", data_saver(),
+            candidate.isrc.as_deref().unwrap_or_default(),
+            candidate.album.as_deref().unwrap_or_default(),
+            candidate.cover_url.as_deref().unwrap_or_default()));
+        let key = cache_key.as_str();
         {
             let mut cache = self.server_meta_cache.lock().unwrap_or_else(|e| e.into_inner());
             if let Some((at, meta)) = cache.get(key) {
                 if at.elapsed() < SERVER_META_CACHE_TTL {
-                    return Ok(meta.clone());
+                    return Ok(Some(meta.clone()));
                 }
                 cache.remove(key);
             }
@@ -577,18 +587,18 @@ impl CoverCache {
             let cache = self.server_meta_cache.lock().unwrap_or_else(|e| e.into_inner());
             if let Some((at, meta)) = cache.get(key) {
                 if at.elapsed() < SERVER_META_CACHE_TTL {
-                    return Ok(meta.clone());
+                    return Ok(Some(meta.clone()));
                 }
             }
         }
-        self.pace_server_meta().await;
+        if !self.pace_server_meta().await { return Ok(None); }
         let meta = server.cover_meta(candidate).await?;
         let mut cache = self.server_meta_cache.lock().unwrap_or_else(|e| e.into_inner());
         if cache.len() > 1024 {
             cache.retain(|_, (at, _)| at.elapsed() < SERVER_META_CACHE_TTL);
         }
         cache.insert(key.to_string(), (std::time::Instant::now(), meta.clone()));
-        Ok(meta)
+        Ok(Some(meta))
     }
 
     async fn get_quality_with_meta(&self, track: &Track, quality: CoverQuality) -> Result<Option<CoverResult>> {
@@ -733,9 +743,9 @@ impl CoverCache {
             if self.server_cooling_down() {
                 return Ok(None);
             }
-            self.pace_server_meta().await;
-            match server.cover_meta(track).await {
-                Ok(meta) => {
+            match self.fetch_server_meta_coalesced(server, &key, track).await {
+                Ok(None) => return Ok(None),
+                Ok(Some(meta)) => {
                     found_album = meta.album;
                     found_cover = meta.raw_url.filter(|u| !is_youtube_cover(u));
                 }
@@ -746,7 +756,9 @@ impl CoverCache {
             }
         }
         if found_album.is_none() && !transient {
-            for (cover, album) in self.metadata_cover_hits(track).await {
+            let hits = self.metadata_cover_hits(track);
+            futures::pin_mut!(hits);
+            while let Some((cover, album)) = hits.next().await {
                 if found_cover.is_none() && !is_youtube_cover(&cover) {
                     found_cover = Some(cover);
                 }
@@ -812,7 +824,11 @@ impl CoverCache {
                 candidate.cover_url = None;
                 let mut server_ok = true;
                 match self.fetch_server_meta_coalesced(server, key, &candidate).await {
-                    Ok(meta) => {
+                    Ok(None) => {
+                        server_ok = false;
+                        transient = true;
+                    }
+                    Ok(Some(meta)) => {
                         let chosen = match quality {
                             CoverQuality::Low => meta.low_url.or(meta.url),
                             CoverQuality::Medium => meta.medium_url.or(meta.url),
@@ -882,7 +898,9 @@ impl CoverCache {
             }
         }
         // 2. Deezer / Spotify / Apple Music / SoundCloud / Audius
-        for (u, album) in self.metadata_cover_hits(track).await {
+        let hits = self.metadata_cover_hits(track);
+        futures::pin_mut!(hits);
+        while let Some((u, album)) = hits.next().await {
             if !is_youtube_cover(&u) && self.try_url(&u, path, quality, low_sidecar, med_sidecar, &mut tried, &mut transient).await {
                 return (true, false, album, Some(high_cover_url(&u)));
             }
@@ -956,20 +974,35 @@ impl CoverCache {
 
     /// Cover URLs and album names from Deezer / Spotify / Apple Music (iTunes) /
     /// SoundCloud / Audius (known ids first, then ISRC / text match).
-    async fn metadata_cover_hits(&self, track: &Track) -> Vec<(String, Option<String>)> {
-        let mut hits_out = Vec::new();
+    fn metadata_cover_hits<'a>(&'a self, track: &'a Track) -> impl futures::Stream<Item = (String, Option<String>)> + 'a {
         let clean_title_raw = track
             .title
             .split_once(" - ")
             .filter(|(prefix, rest)| !rest.trim().is_empty() && artist_similarity(&track.artist, prefix) >= 0.8)
             .map(|(_, rest)| rest.trim())
             .unwrap_or(track.title.trim());
-        let wants: [(ProviderId, Option<Arc<dyn MusicProvider>>); 4] = [
-            (ProviderId::Deezer, self.providers.get(ProviderId::Deezer)),
-            (ProviderId::Spotify, self.providers.get(ProviderId::Spotify)),
-            (ProviderId::SoundCloud, self.providers.get(ProviderId::SoundCloud)),
-            (ProviderId::Audius, self.providers.get(ProviderId::Audius)),
-        ];
+        // Try the next catalog only if the caller still needs a cover or album.
+        // A broken image can still fall through to every lower priority source.
+        let sources = [ProviderId::Deezer, ProviderId::Spotify, ProviderId::SoundCloud, ProviderId::Audius];
+        futures::stream::unfold((sources.into_iter(), false), move |(mut sources, found)| async move {
+            for id in sources.by_ref() {
+                if let Some(t) = self.metadata_cover_track(track, clean_title_raw, id).await {
+                    if let Some(url) = t.cover_url.filter(|u| !is_youtube_cover(u)) {
+                        let album = t.album.filter(|a| !a.trim().is_empty());
+                        return Some(((url, album), (sources, true)));
+                    }
+                }
+            }
+            if found { return None; }
+            self.itunes_cover_hit(&track.artist, clean_title_raw).await.map(|hit| (hit, (sources, true)))
+        })
+    }
+
+    async fn metadata_cover_track(&self, track: &Track, clean_title_raw: &str, id: ProviderId) -> Option<Track> {
+        let p = self.providers.get(id)?;
+        if track.source == id && track.cover_url.as_deref().is_some_and(|u| !is_youtube_cover(u)) {
+            return None;
+        }
         let pick_best = |hits: Vec<Track>| -> Option<Track> {
             hits.into_iter()
                 .filter(|h| {
@@ -984,64 +1017,43 @@ impl CoverCache {
                 .max_by(|a, b| a.0.total_cmp(&b.0))
                 .map(|(_, h)| h)
         };
-        for (id, provider) in wants {
-            let Some(p) = provider else { continue };
-            if track.source == id && track.cover_url.as_deref().is_some_and(|u| !is_youtube_cover(u)) {
-                continue; // that cover was step 1
-            }
-            let found: Option<Track> = async {
-                if track.source == id {
-                    if let Ok(t) = p.track(&track.id).await {
-                        if t.cover_url.as_deref().is_some_and(|u| !is_youtube_cover(u)) {
-                            return Some(t);
-                        }
-                    }
-                }
-                if let Some(known) = track.external_ids.get(&id) {
-                    if let Ok(t) = p.track(known).await {
-                        if t.cover_url.as_deref().is_some_and(|u| !is_youtube_cover(u)) {
-                            return Some(t);
-                        }
-                    }
-                }
-                if let Some(isrc) = &track.isrc {
-                    if let Ok(Some(t)) = p.find_by_isrc(isrc).await {
-                        if t.cover_url.as_deref().is_some_and(|u| !is_youtube_cover(u)) {
-                            return Some(t);
-                        }
-                    }
-                }
-                let q = format!("{} {}", track.artist, clean_title_raw);
-                if let Ok(hits) = p.search(&q).await {
-                    if let Some(hit) = pick_best(hits) {
-                        return Some(hit);
-                    }
-                }
-                let (na, nt) = (normalize_artist(&track.artist), normalize_title(clean_title_raw));
-                let clean_q = format!("{na} {nt}");
-                if !na.is_empty() && !nt.is_empty() && !clean_q.eq_ignore_ascii_case(&q) {
-                    if let Ok(hits) = p.search(&clean_q).await {
-                        if let Some(hit) = pick_best(hits) {
-                            return Some(hit);
-                        }
-                    }
-                }
-                None
-            }
-            .await;
-            if let Some(t) = found {
-                if let Some(u) = t.cover_url.filter(|u| !is_youtube_cover(u)) {
-                    hits_out.push((u, t.album.filter(|a| !a.trim().is_empty())));
+        if track.source == id {
+            if let Ok(t) = p.track(&track.id).await {
+                if t.cover_url.as_deref().is_some_and(|u| !is_youtube_cover(u)) {
+                    return Some(t);
                 }
             }
         }
-        // Keyless Apple Music / iTunes catalog lookup when Deezer/Spotify had no match.
-        if hits_out.is_empty() {
-            if let Some(hit) = self.itunes_cover_hit(&track.artist, clean_title_raw).await {
-                hits_out.push(hit);
+        if let Some(known) = track.external_ids.get(&id) {
+            if let Ok(t) = p.track(known).await {
+                if t.cover_url.as_deref().is_some_and(|u| !is_youtube_cover(u)) {
+                    return Some(t);
+                }
             }
         }
-        hits_out
+        if let Some(isrc) = &track.isrc {
+            if let Ok(Some(t)) = p.find_by_isrc(isrc).await {
+                if t.cover_url.as_deref().is_some_and(|u| !is_youtube_cover(u)) {
+                    return Some(t);
+                }
+            }
+        }
+        let q = format!("{} {}", track.artist, clean_title_raw);
+        if let Ok(hits) = p.search(&q).await {
+            if let Some(hit) = pick_best(hits) {
+                return Some(hit);
+            }
+        }
+        let (na, nt) = (normalize_artist(&track.artist), normalize_title(clean_title_raw));
+        let clean_q = format!("{na} {nt}");
+        if !na.is_empty() && !nt.is_empty() && !clean_q.eq_ignore_ascii_case(&q) {
+            if let Ok(hits) = p.search(&clean_q).await {
+                if let Some(hit) = pick_best(hits) {
+                    return Some(hit);
+                }
+            }
+        }
+        None
     }
 
     /// Direct keyless iTunes/Apple Music cover search fallback (runs only if Deezer/Spotify missed).
@@ -1296,7 +1308,6 @@ fn decode_jpeg(bytes: &[u8]) -> Result<image::DynamicImage> {
 
 /// Fetch completely and validate before publishing; retry cut-off transfers.
 pub(crate) async fn download_image(http: &reqwest::Client, url: &str, server: Option<&crate::server_client::ServerClient>) -> Result<image::DynamicImage> {
-    use futures::StreamExt;
     let mut last = None;
     for attempt in 0..2 {
         if attempt > 0 { tokio::time::sleep(Duration::from_millis(300)).await; }
@@ -1558,17 +1569,20 @@ mod tests {
     #[tokio::test]
     async fn prefers_metadata_cover_over_youtube_and_upgrades_non_square_cache() {
         use async_trait::async_trait;
+        use crate::provider::MusicProvider;
         use glyph_protocol::{Capabilities, PlaybackSource};
         use std::io::{Read, Write};
 
-        struct MockDeezer {
+        struct MockCatalog {
+            provider: ProviderId,
             cover: String,
         }
         #[async_trait]
-        impl MusicProvider for MockDeezer {
-            fn id(&self) -> ProviderId { ProviderId::Deezer }
+        impl MusicProvider for MockCatalog {
+            fn id(&self) -> ProviderId { self.provider }
             fn capabilities(&self) -> Capabilities { Capabilities::MetadataOnly }
             async fn search(&self, _q: &str) -> Result<Vec<Track>> {
+                assert_eq!(self.provider, ProviderId::Deezer, "a usable cover must stop the catalog search");
                 Ok(vec![Track {
                     id: "dz1".into(),
                     source: ProviderId::Deezer,
@@ -1610,7 +1624,9 @@ mod tests {
 
         let dir = tempfile::tempdir().unwrap();
         let mut providers = Providers::default();
-        providers.insert(Arc::new(MockDeezer { cover: format!("http://{addr}/cover.jpg") }));
+        for provider in [ProviderId::Deezer, ProviderId::Spotify] {
+            providers.insert(Arc::new(MockCatalog { provider, cover: format!("http://{addr}/cover.jpg") }));
+        }
         let cache = CoverCache::new(dir.path().to_path_buf(), reqwest::Client::new(), Arc::new(providers));
 
         let yt_track = Track {
@@ -1673,6 +1689,11 @@ mod tests {
         let until = cache.server_cooldown_until.lock().unwrap().unwrap();
         assert!(until.saturating_duration_since(std::time::Instant::now()) >= std::time::Duration::from_secs(850));
         assert!(cache.busy_for().unwrap() >= std::time::Duration::from_secs(850));
+        let busy = anyhow::Error::new(crate::server_client::ServerError {
+            status: 503, retry_after_s: Some(1800), ..soft_429.downcast_ref::<crate::server_client::ServerError>().unwrap().clone()
+        });
+        assert!(cache.note_server_error(&busy));
+        assert!(cache.busy_for().unwrap() >= Duration::from_secs(1799));
 
         let cache = CoverCache::new(dir.path().to_path_buf(), reqwest::Client::new(), Arc::new(Providers::default()));
         let song = Track {

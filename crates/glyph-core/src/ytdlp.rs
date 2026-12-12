@@ -549,17 +549,23 @@ fn claim(ids: &[&str]) -> (Claim, Vec<(String, Arc<tokio::sync::Notify>)>) {
     (Claim(mine), busy)
 }
 
-fn in_flight(id: &str) -> bool {
-    INFLIGHT.lock().unwrap().as_ref().is_some_and(|m| m.contains_key(id))
-}
-
-/// Waits (bounded) until another run finished `id`.
-async fn wait_for(id: &str, n: &tokio::sync::Notify) {
-    let done = n.notified();
-    tokio::pin!(done);
-    done.as_mut().enable();
-    if in_flight(id) {
-        let _ = tokio::time::timeout(RUN_TIMEOUT + BATCH_EXTRA * MAX_BATCH as u32, done).await;
+/// Serialize duplicate lookups, including a retry after a cancelled prefetch.
+/// Check the exact notification object so a new owner cannot make a late
+/// waiter sleep on the previous owner's already completed notification.
+async fn claim_one(key: &str) -> Claim {
+    let deadline = tokio::time::Instant::now() + RUN_TIMEOUT + BATCH_EXTRA * MAX_BATCH as u32;
+    loop {
+        let (mine, busy) = claim(&[key]);
+        let Some((_, owner)) = busy.into_iter().next() else { return mine };
+        let done = owner.notified();
+        tokio::pin!(done);
+        done.as_mut().enable();
+        let same = INFLIGHT.lock().unwrap().as_ref()
+            .and_then(|m| m.get(key)).is_some_and(|active| Arc::ptr_eq(active, &owner));
+        if same && tokio::time::timeout_at(deadline, done).await.is_err() {
+            // Keep the existing escape hatch for a stalled extractor.
+            return mine;
+        }
     }
 }
 
@@ -594,7 +600,8 @@ impl YtDlp {
         if native {
             crate::ytnative::warm_up();
         }
-        Some(Self { bin, js: find_js_runtime(), native })
+        let js = bin.as_ref().and_then(|_| find_js_runtime());
+        Some(Self { bin, js, native })
     }
 
     fn bin(&self) -> Result<&Path> {
@@ -606,22 +613,13 @@ impl YtDlp {
         if !valid_video_id(video_id) {
             bail!("invalid YouTube video id");
         }
-        let mut waited = false;
-        let _claim = loop {
-            if let Some(hit) = cached(video_id, paths::now_unix()) {
-                return Ok(hit);
-            }
-            let (claim, busy) = claim(&[video_id]);
-            match busy.into_iter().next() {
-                // Someone else is on it: wait once, then do it ourselves.
-                Some((id, n)) if !waited => {
-                    waited = true;
-                    wait_for(&id, &n).await;
-                }
-                Some(_) => break claim,
-                None => break claim,
-            }
-        };
+        if let Some(hit) = cached(video_id, paths::now_unix()) {
+            return Ok(hit);
+        }
+        let _claim = claim_one(video_id).await;
+        if let Some(hit) = cached(video_id, paths::now_unix()) {
+            return Ok(hit);
+        }
         if self.native {
             match crate::ytnative::resolve(video_id).await {
                 Ok(audio) => {
@@ -705,6 +703,10 @@ impl YtDlp {
         if let Some(hit) = cached_surround_url(video_id, paths::now_unix()) {
             return Ok(hit);
         }
+        let _claim = claim_one(&format!("surround-url:{video_id}")).await;
+        if let Some(hit) = cached_surround_url(video_id, paths::now_unix()) {
+            return Ok(hit);
+        }
         let mut last = None;
         if self.native || self.bin.is_none() {
             match crate::ytnative::resolve_surround(video_id).await {
@@ -731,17 +733,9 @@ impl YtDlp {
     /// The multichannel stream as a local file (cached apart from the stereo
     /// song), resolved and downloaded when missing.
     pub async fn surround_file(&self, http: &reqwest::Client, video_id: &str) -> Result<PathBuf> {
+        let _claim = claim_one(&format!("surround:{video_id}")).await;
         if let Some(p) = cached_surround(video_id) {
             return Ok(p);
-        }
-        let key = format!("surround:{video_id}");
-        let (claim, busy) = claim(&[key.as_str()]);
-        if let Some((k, n)) = busy.into_iter().next() {
-            drop(claim);
-            wait_for(&k, &n).await;
-            if let Some(p) = cached_surround(video_id) {
-                return Ok(p);
-            }
         }
         let dir = audio_cache_dir();
         let a = self.resolve_surround(video_id).await?;
@@ -856,71 +850,118 @@ fn is_forbidden(e: &anyhow::Error) -> bool {
     })
 }
 
-async fn get_range(http: &reqwest::Client, a: &LocalAudio, from: u64, to: u64, report_progress: bool) -> Result<(Option<u64>, Vec<u8>)> {
+struct AudioResponse {
+    response: reqwest::Response,
+    started: std::time::Instant,
+    transfer: glyph_protocol::network::Transfer,
+    total: Option<u64>,
+    len: Option<u64>,
+}
+
+async fn open_range(http: &reqwest::Client, a: &LocalAudio, from: u64, to: u64) -> Result<AudioResponse> {
     let started = std::time::Instant::now();
     let transfer = glyph_protocol::network::Transfer::start();
     let mut req = http.get(&a.url).header(reqwest::header::RANGE, format!("bytes={from}-{to}")).timeout(Duration::from_secs(30));
     for (k, v) in &a.headers {
         req = req.header(k.as_str(), v.as_str());
     }
-    let resp = req.send().await?;
-    let status = resp.status().as_u16();
-    if status != 206 && status != 200 {
-        bail!(ProviderError::Http(status));
-    }
-    let total = resp
-        .headers()
-        .get(reqwest::header::CONTENT_RANGE)
-        .and_then(|v| v.to_str().ok())
-        .and_then(|v| v.rsplit('/').next())
-        .and_then(|v| v.trim().parse::<u64>().ok())
-        .or_else(|| (status == 200).then(|| resp.content_length()).flatten());
-    if report_progress && from == 0 {
-        if let Some(t) = total.filter(|&n| n > 0 && n <= MAX_AUDIO_BYTES) {
-            crate::downloads::report(|p| p.set_total(t));
+    let response = req.send().await?;
+    let (total, len) = match response.status().as_u16() {
+        200 if from == 0 => (response.content_length(), response.content_length()),
+        200 => bail!("server ignored the Range request"),
+        206 => {
+            let header = response.headers().get(reqwest::header::CONTENT_RANGE)
+                .and_then(|v| v.to_str().ok()).context("missing Content-Range")?;
+            let (unit, range) = header.trim().split_once(' ').context("invalid Content-Range")?;
+            let (span, total) = range.trim().split_once('/').context("invalid Content-Range")?;
+            let (start, end) = span.split_once('-').context("invalid Content-Range")?;
+            let (start, end, total) = (start.parse::<u64>()?, end.parse::<u64>()?, total.parse::<u64>()?);
+            if !unit.eq_ignore_ascii_case("bytes") || start != from || end < start || end > to || end >= total {
+                bail!("unexpected audio range");
+            }
+            (Some(total), Some(end - start + 1))
         }
+        status => bail!(ProviderError::Http(status)),
+    };
+    if total.is_some_and(|size| size > MAX_AUDIO_BYTES || size == 0) {
+        bail!("invalid audio stream size");
     }
-    let mut chunks = resp.bytes_stream();
-    let mut body = Vec::new();
-    while let Some(chunk) = chunks.next().await {
-        let chunk = chunk?;
-        transfer.progress();
-        body.extend_from_slice(&chunk);
-        if report_progress {
-            crate::downloads::report(|p| p.add(chunk.len() as u64));
-        }
-    }
-    glyph_protocol::network::observe(body.len() as u64, started.elapsed());
-    if status == 200 && from > 0 {
-        bail!("server ignored the Range request");
-    }
-    Ok((if status == 200 { Some(body.len() as u64) } else { total }, body))
+    Ok(AudioResponse { response, started, transfer, total, len })
 }
 
-/// Downloads the whole stream of `a` into `dir` (parallel ranges) and
-/// returns the file.
-pub async fn download_audio(http: &reqwest::Client, a: &LocalAudio, dir: &Path) -> Result<PathBuf> {
-    let (total, first) = get_range(http, a, 0, PART - 1, true).await?;
-    let total = total.ok_or_else(|| anyhow!("stream size unknown"))?;
-    if total > MAX_AUDIO_BYTES {
-        bail!("audio stream too large");
-    }
-    let mut data = vec![0u8; total as usize];
-    let n = first.len().min(data.len());
-    data[..n].copy_from_slice(&first[..n]);
-    // Ensure total is set even if a 200 response omitted Content-Length.
-    crate::downloads::report(|p| p.set_total(total));
-    let ranges: Vec<(u64, u64)> = (n as u64..total).step_by(PART as usize).map(|s| (s, (s + PART).min(total) - 1)).collect();
-    let mut parts = futures::stream::iter(ranges)
-        .map(|(from, to)| async move { get_range(http, a, from, to, true).await.map(|(_, b)| (from, to, b)) })
-        .buffer_unordered(PARALLEL);
-    while let Some(part) = parts.next().await {
-        let (from, to, body) = part?;
-        if body.len() as u64 != to - from + 1 {
+impl AudioResponse {
+    async fn read_into(mut self, dest: &mut [u8]) -> Result<()> {
+        if self.len != Some(dest.len() as u64) {
+            bail!("unexpected audio range length");
+        }
+        let mut written = 0;
+        while let Some(chunk) = self.response.chunk().await? {
+            self.transfer.progress();
+            let end = written + chunk.len();
+            dest.get_mut(written..end).context("oversized audio range")?.copy_from_slice(&chunk);
+            written = end;
+            crate::downloads::report(|p| p.add(chunk.len() as u64));
+        }
+        if written != dest.len() {
             bail!("short read from the stream");
         }
-        data[from as usize..=to as usize].copy_from_slice(&body);
+        glyph_protocol::network::observe(written as u64, self.started.elapsed());
+        Ok(())
     }
+
+    /// A full 200 reply without Content-Length cannot be split into ranges.
+    async fn read_unknown_size(mut self) -> Result<Vec<u8>> {
+        let mut data = Vec::new();
+        while let Some(chunk) = self.response.chunk().await? {
+            self.transfer.progress();
+            if chunk.len() > MAX_AUDIO_BYTES as usize - data.len() {
+                bail!("audio stream too large");
+            }
+            data.extend_from_slice(&chunk);
+            crate::downloads::report(|p| p.add(chunk.len() as u64));
+        }
+        if data.is_empty() { bail!("empty audio stream"); }
+        crate::downloads::report(|p| p.set_total(data.len() as u64));
+        glyph_protocol::network::observe(data.len() as u64, self.started.elapsed());
+        Ok(data)
+    }
+}
+
+/// Schedule the other parts as soon as the first headers give us the size.
+/// Each request writes directly to a disjoint slice of the final buffer.
+async fn read_audio(http: &reqwest::Client, a: &LocalAudio) -> Result<Vec<u8>> {
+    let first = open_range(http, a, 0, PART - 1).await?;
+    let Some(total) = first.total else { return first.read_unknown_size().await };
+    crate::downloads::report(|p| p.set_total(total));
+    let mut data = vec![0u8; total as usize];
+    let (head, rest) = data.split_at_mut(first.len.context("stream size unknown")? as usize);
+    let mut from = 0u64;
+    let mut initial = Some(first);
+    let mut parts = futures::stream::FuturesUnordered::new();
+    for dest in std::iter::once(head).chain(rest.chunks_mut(PART as usize)) {
+        let response = initial.take();
+        let start = from;
+        from += dest.len() as u64;
+        parts.push(async move {
+            let part = match response {
+                Some(first) => first,
+                None => open_range(http, a, start, start + dest.len() as u64 - 1).await?,
+            };
+            if part.total != Some(total) { bail!("audio size changed during download"); }
+            part.read_into(dest).await
+        });
+        if parts.len() == PARALLEL {
+            if let Some(result) = parts.next().await { result?; }
+        }
+    }
+    while let Some(result) = parts.next().await { result?; }
+    drop(parts);
+    Ok(data)
+}
+
+/// Publish only after all ranges have been validated and read completely.
+pub async fn download_audio(http: &reqwest::Client, a: &LocalAudio, dir: &Path) -> Result<PathBuf> {
+    let data = read_audio(http, a).await?;
     let path = if a.is_surround() {
         dir.join(format!("{}.surround.m4a", a.video_id))
     } else {
@@ -941,18 +982,10 @@ impl YtDlp {
         if crate::downloads::job_quality() == crate::config::AudioQuality::Low {
             return self.small_audio_file(http, video_id).await;
         }
+        let _claim = claim_one(&format!("file:{video_id}")).await;
         if let Some(p) = cached_audio(video_id) {
             crate::downloads::report(|p| p.finish());
             return Ok(p);
-        }
-        let key = format!("file:{video_id}");
-        let (claim, busy) = claim(&[key.as_str()]);
-        if let Some((k, n)) = busy.into_iter().next() {
-            drop(claim);
-            wait_for(&k, &n).await;
-            if let Some(p) = cached_audio(video_id) {
-                return Ok(p);
-            }
         }
         let dir = audio_cache_dir();
         let a = self.resolve(video_id).await?;

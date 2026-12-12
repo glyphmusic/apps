@@ -224,6 +224,8 @@ function direct(src: PlaybackSource | null): PlaybackSource | null {
 }
 
 const kindOf = (n: number): Release["kind"] => (n <= 3 ? "single" : n <= 6 ? "ep" : "album");
+type CoverLookup = { url: string | null; album: string | null };
+
 const isRateLimit = (e: unknown): e is ApiError =>
   e instanceof ApiError && (e.status === 429 || e.code === "rate_limited" || e.code === "temporarily_blocked");
 
@@ -234,7 +236,9 @@ function albumsOf(tracks: Track[], artist?: string): Release[] {
     const a = primaryArtist(t.artist);
     if (artist && norm(a) !== norm(artist)) continue;
     const k = `${norm(a)}|${norm(t.album)}`;
-    groups.set(k, [...(groups.get(k) ?? []), t]);
+    const group = groups.get(k);
+    if (group) group.push(t);
+    else groups.set(k, [t]);
   }
   return [...groups.values()].map((g) => ({
     id: `${primaryArtist(g[0].artist)}|${g[0].album}`, title: g[0].album!, artist: primaryArtist(g[0].artist),
@@ -281,10 +285,12 @@ export class WebBackend implements Backend {
   private unavailableKeys = new Set<string>();
   private warmedCovers = new Set<string>();
   private coverCache = new Map<string, { url: string | null; expiresAt: number }>(loadCoverUrls());
-  private coverInflight = new Map<string, { promise: Promise<string | null>; signals: (AbortSignal | undefined)[] }>();
-  private coverQueue: { t: Track; key: string; signals: (AbortSignal | undefined)[]; resolve: (u: string | null) => void }[] = [];
+  private coverInflight = new Map<string, { promise: Promise<CoverLookup | null>; signals: (AbortSignal | undefined)[] }>();
+  private coverQueue: { t: Track; key: string; signals: (AbortSignal | undefined)[]; resolve: (result: CoverLookup | null) => void }[] = [];
+  private pendingLibraryMeta?: Map<string, Track[]>;
   private coverActive = 0;
   private lastCoverReqAt = 0;
+  private coverTimer?: ReturnType<typeof setTimeout>;
   private coversAvailable = true;
   private preloadTimer = 0;
   private preloadCooldownUntil = 0;
@@ -348,7 +354,7 @@ export class WebBackend implements Backend {
         this.emit("config", this.config);
       },
       getLibrary: () => this.library,
-      setLibrary: (l) => { this.library = l; saveSoon("library", () => this.library); this.emit("library", this.library); },
+      setLibrary: (l) => { this.pendingLibraryMeta = undefined; this.library = l; saveSoon("library", () => this.library); this.emit("library", this.library); },
       getLyricsOffsets: () => this.lyricsOffsets,
       setLyricsOffsets: (o) => { this.lyricsOffsets = o; save("lyrics_offsets", this.lyricsOffsets); },
       getTaste: () => this.tasteStore,
@@ -527,7 +533,10 @@ export class WebBackend implements Backend {
     if (this.libraryFromIdb) {
       this.libraryFromIdb = false;
       const lib = await loadBig<Library>("library");
-      if (lib) this.library = { ...emptyLibrary(), ...lib };
+      if (lib) {
+        this.pendingLibraryMeta = undefined;
+        this.library = { ...emptyLibrary(), ...lib };
+      }
     }
     try {
       const h = await server.health();
@@ -559,7 +568,7 @@ export class WebBackend implements Backend {
   private async coverRaw(t: Track, signal?: AbortSignal): Promise<string | null> {
     if (signal?.aborted) return null;
     if (t.cover_url && !isYoutubeCover(t.cover_url)) return t.cover_url;
-    if (!this.coversAvailable || Date.now() < this.preloadCooldownUntil || !t.title?.trim() || !t.artist?.trim()) {
+    if (!this.coversAvailable || !t.title?.trim() || !t.artist?.trim()) {
       return t.cover_url ?? null;
     }
     const key = trackKey(t);
@@ -570,20 +579,27 @@ export class WebBackend implements Backend {
       this.coverCache.set(key, hit);
       return hit.url;
     }
-    const pending = this.coverInflight.get(key);
+    if (now < this.preloadCooldownUntil) return t.cover_url ?? null;
+    const result = await this.requestCoverMeta(t, key, signal);
+    return result ? result.url : signal?.aborted ? null : t.cover_url ?? null;
+  }
+
+  private requestCoverMeta(t: Track, key: string, signal?: AbortSignal): Promise<CoverLookup | null> {
+    const requestKey = JSON.stringify([key, t.isrc, t.album, t.cover_url, this.config.storage.data_saver]);
+    const pending = this.coverInflight.get(requestKey);
     if (pending) {
       pending.signals.push(signal);
       return pending.promise;
     }
 
     const signals: (AbortSignal | undefined)[] = [signal];
-    const promise = new Promise<string | null>((resolve) => {
+    const promise = new Promise<CoverLookup | null>((resolve) => {
       this.coverQueue.push({ t, key, signals, resolve });
       this.drainCoverQueue();
     }).finally(() => {
-      this.coverInflight.delete(key);
+      this.coverInflight.delete(requestKey);
     });
-    this.coverInflight.set(key, { promise, signals });
+    this.coverInflight.set(requestKey, { promise, signals });
     return promise;
   }
 
@@ -609,6 +625,7 @@ export class WebBackend implements Backend {
   }
 
   trimCovers(keep = 48) {
+    this.pendingLibraryMeta = undefined;
     const cap = Math.max(0, keep);
     // Addresses are a few bytes each: keep enough of them that a reload or a
     // long scroll back does not ask the server again.
@@ -626,11 +643,12 @@ export class WebBackend implements Backend {
   private noteRateLimit(e: ApiError) {
     this.preloadCooldownUntil = Math.max(
       this.preloadCooldownUntil,
-      Date.now() + Math.min(300, Math.max(5, e.retryAfter ?? 30)) * 1000,
+      Date.now() + Math.min(86_400, Math.max(5, e.retryAfter ?? (e.code === "temporarily_blocked" ? 900 : 30))) * 1000,
     );
   }
 
   private drainCoverQueue() {
+    if (this.coverTimer !== undefined) return;
     while (this.coverActive < 2 && this.coverQueue.length > 0) {
       // Newest first: what is on screen now beats rows scrolled past long ago.
       const item = this.coverQueue.pop()!;
@@ -639,54 +657,54 @@ export class WebBackend implements Backend {
         continue;
       }
       if (!this.coversAvailable || Date.now() < this.preloadCooldownUntil) {
-        item.resolve(item.t.cover_url ?? null);
+        item.resolve(null);
         continue;
       }
-      const gap = Math.max(0, 180 - (Date.now() - this.lastCoverReqAt));
-      this.coverActive++;
-      const run = () => {
-        if (item.signals.length > 0 && item.signals.every((s) => s?.aborted)) {
-          this.coverActive--;
-          item.resolve(null);
+      const gap = 180 - (Date.now() - this.lastCoverReqAt);
+      if (gap > 0) {
+        // Recheck cancellation, priority and cooldown when the next slot opens.
+        this.coverQueue.push(item);
+        this.coverTimer = setTimeout(() => {
+          this.coverTimer = undefined;
           this.drainCoverQueue();
-          return;
-        }
-        this.lastCoverReqAt = Date.now();
-        server.cover(item.t)
-          .then((res) => {
-            const url = res?.url ?? item.t.cover_url ?? null;
-            const album = res?.album?.trim() || null;
-            if (album || (res?.url && !isYoutubeCover(res.url))) {
-              this.backfillTrackMeta(item.t, album, res?.url ?? null);
-            }
-            if (this.coverCache.size >= 500) {
-              const oldest = this.coverCache.keys().next().value;
-              if (oldest !== undefined) this.coverCache.delete(oldest);
-            }
-            this.coverCache.set(item.key, {
-              url,
-              expiresAt: Date.now() + (url ? COVER_KEEP_MS : 2 * 60_000),
-            });
-            if (url) saveCoverUrlsSoon(this.coverCache);
-            item.resolve(url);
-          })
-          .catch((e) => {
-            if (isRateLimit(e)) {
-              this.noteRateLimit(e);
-              while (this.coverQueue.length > 0) {
-                const queued = this.coverQueue.shift()!;
-                queued.resolve(queued.t.cover_url ?? null);
-              }
-            }
-            item.resolve(item.t.cover_url ?? null);
-          })
-          .finally(() => {
-            this.coverActive--;
-            this.drainCoverQueue();
+        }, gap);
+        return;
+      }
+      this.coverActive++;
+      this.lastCoverReqAt = Date.now();
+      server.cover(item.t)
+        .then((res) => {
+          const cached = this.coverCache.get(item.key);
+          const url = res?.url ?? (cached && cached.expiresAt > Date.now() ? cached.url : null) ?? item.t.cover_url ?? null;
+          const album = res?.album?.trim() || null;
+          if (album || (res?.url && !isYoutubeCover(res.url))) {
+            this.backfillTrackMeta(item.t, album, res?.url ?? null);
+          }
+          if (this.coverCache.size >= 500) {
+            const oldest = this.coverCache.keys().next().value;
+            if (oldest !== undefined) this.coverCache.delete(oldest);
+          }
+          this.coverCache.set(item.key, {
+            url,
+            expiresAt: Date.now() + (url ? COVER_KEEP_MS : 2 * 60_000),
           });
-      };
-      if (gap > 0) setTimeout(run, gap);
-      else run();
+          if (url) saveCoverUrlsSoon(this.coverCache);
+          item.resolve({ url, album });
+        })
+        .catch((e) => {
+          if (isRateLimit(e) || (e instanceof ApiError && e.status === 503 && e.retryAfter != null)) {
+            this.noteRateLimit(e);
+            while (this.coverQueue.length > 0) {
+              const queued = this.coverQueue.pop()!;
+              queued.resolve(null);
+            }
+          }
+          item.resolve(null);
+        })
+        .finally(() => {
+          this.coverActive--;
+          this.drainCoverQueue();
+        });
     }
   }
 
@@ -695,22 +713,32 @@ export class WebBackend implements Backend {
     const cleanAl = album?.trim() || null;
     const cleanCv = coverUrl?.trim() && !isYoutubeCover(coverUrl.trim()) ? coverUrl.trim() : null;
     if (!cleanAl && !cleanCv) return false;
+    // Build once per library revision. A single song may occur in multiple
+    // playlists as well as in likes and history.
+    if (!this.pendingLibraryMeta) {
+      const bySong = new Map<string, Track[]>();
+      const index = (tr: Track) => {
+        if (tr.album?.trim() && tr.cover_url?.trim() && !isYoutubeCover(tr.cover_url)) return;
+        const key = trackKey(tr);
+        const copies = bySong.get(key);
+        if (copies) copies.push(tr);
+        else bySong.set(key, [tr]);
+      };
+      for (const tr of this.library.liked) index(tr);
+      for (const pl of this.library.playlists) for (const tr of pl.tracks) index(tr);
+      for (const r of this.library.recent) if (r.kind === "song") index(r.track);
+      this.pendingLibraryMeta = bySong;
+    }
     const patch = (tr: Track) => {
-      if (trackKey(tr) !== k) return false;
       let hit = false;
       if (cleanAl && !tr.album?.trim()) { tr.album = cleanAl; hit = true; }
       if (cleanCv && (!tr.cover_url?.trim() || isYoutubeCover(tr.cover_url))) { tr.cover_url = cleanCv; hit = true; }
       return hit;
     };
     let changed = false;
-    for (const tr of this.library.liked) changed = patch(tr) || changed;
-    for (const pl of this.library.playlists) {
-      for (const tr of pl.tracks) changed = patch(tr) || changed;
-    }
-    for (const r of this.library.recent) {
-      if (r.kind === "song") changed = patch(r.track) || changed;
-    }
-    if (changed) this.saveLibrary();
+    for (const tr of this.pendingLibraryMeta.get(k) ?? []) changed = patch(tr) || changed;
+    if (cleanAl && cleanCv) this.pendingLibraryMeta.delete(k);
+    if (changed) this.saveLibrary({ metadataOnly: true });
     return changed;
   }
 
@@ -819,7 +847,8 @@ export class WebBackend implements Backend {
   private toast(key: string, kind: "ok" | "info" = "ok", vars?: Record<string, string | number>) {
     this.emit("toast", { text: key, key, vars, kind });
   }
-  private saveLibrary() {
+  private saveLibrary({ metadataOnly = false } = {}) {
+    if (!metadataOnly) this.pendingLibraryMeta = undefined;
     // Deleted playlists are gone for good after 7 days.
     if (this.library.playlist_trash) {
       const now = Date.now();
@@ -1654,15 +1683,19 @@ export class WebBackend implements Backend {
       && cfg.server_collab
       && !themeEntryFresh(this.tasteStore.theme_mixes?.[theme.key], today, nowS),
     );
-    const update = (final = false) => {
-      const r = s.results;
-      if (r.tracks.length > 1) {
-        r.tracks.sort((a, b) => {
-          const sb = webTrackScore(b, query) + (split ? splitMatchScore(b, split) : 0);
-          const sa = webTrackScore(a, query) + (split ? splitMatchScore(a, split) : 0);
-          return sb - sa;
-        });
+    // Merging a provider upgrade replaces the track object. Only new or
+    // replaced entries need a fresh score as the search stream fills up.
+    const scores = new WeakMap<Track, number>();
+    const score = (track: Track) => {
+      let value = scores.get(track);
+      if (value === undefined) {
+        value = webTrackScore(track, query) + (split ? splitMatchScore(track, split) : 0);
+        scores.set(track, value);
       }
+      return value;
+    };
+    const rank = (r: SearchResults) => {
+      if (r.tracks.length > 1) r.tracks.sort((a, b) => score(b) - score(a));
       r.artists = this.artistsOf(r.tracks, query);
       // Allow strong / popular songs to lead above artist rows.
       const qn = normAmp(query);
@@ -1670,7 +1703,7 @@ export class WebBackend implements Backend {
       const artistExact = Boolean(topA && (topA === qn || (topA.startsWith(qn) && qn.length >= 4 && !qn.includes(" "))));
       const topT = r.tracks[0];
       if (topT && r.artists.length) {
-        const topSc = webTrackScore(topT, query) + (split ? splitMatchScore(topT, split) : 0);
+        const topSc = score(topT);
         const topTitle = normAmp(topT.title);
         const titleExact = topTitle === qn || topTitle.startsWith(`${qn} (`) || topTitle.startsWith(`${qn} [`);
         const pop = topT.popularity ?? 0;
@@ -1680,6 +1713,9 @@ export class WebBackend implements Backend {
         r.lead_tracks = 0;
       }
       r.albums = albumsOf(r.tracks).slice(0, 10);
+    };
+    const update = (final = false) => {
+      const r = s.results;
       if (page === 0) r.mixes = this.computeSearchMixes(query, r.tracks, theme, themeServer, final);
       if (progress && this.search === s) this.emit("search", { ...r });
     };
@@ -1726,6 +1762,7 @@ export class WebBackend implements Backend {
           if (!tracks.length) return;
           got += tracks.length;
           mergeInto(s.results.tracks, tracks);
+          rank(s.results);
           update(false);
         } else if (e.event === "provider_error" && enabled.includes(e.provider)) {
           s.results.errors.push({ source: e.provider, message: e.message });
@@ -1739,12 +1776,13 @@ export class WebBackend implements Backend {
       s.results.error = String((e as Error)?.message ?? e);
     }
     if (abort.signal.aborted) return s.results;
+    if (!got) rank(s.results);
     s.results.loading = false;
     s.results.more = got > 0 && page < 5;
     this.mcp.rememberSearch(s.results.tracks);
     update(true);
     // Let theme mixes finish in the background without stalling search completion.
-    void themePromise.then(() => { if (!abort.signal.aborted && this.search === s) update(true); });
+    if (needServerTheme) void themePromise.then(() => { if (!abort.signal.aborted && this.search === s) update(true); });
     return s.results;
   }
 
@@ -1767,7 +1805,8 @@ export class WebBackend implements Backend {
       return Number(Boolean(q && fuzzyMatchText(n, sa || q)));
     };
     return [...count.values()]
-      .sort((a, b) => hits(b.name) - hits(a.name) || b.n - a.n || a.first - b.first)
+      .map(artist => ({ ...artist, match: hits(artist.name) }))
+      .sort((a, b) => b.match - a.match || b.n - a.n || a.first - b.first)
       .slice(0, 8)
       .map((c) => ({ name: c.name, track: c.track, fans: null }));
   }
@@ -2985,17 +3024,7 @@ export class WebBackend implements Backend {
       track_album: async (a) => {
         const tr = a.track as Track | undefined;
         if (!tr || tr.album?.trim() || !this.coversAvailable || Date.now() < this.preloadCooldownUntil || !tr.title?.trim() || !tr.artist?.trim()) return null;
-        try {
-          const res = await server.cover(tr);
-          const album = res?.album?.trim() || null;
-          if (album || (res?.url && !isYoutubeCover(res.url))) {
-            this.backfillTrackMeta(tr, album, res?.url ?? null);
-          }
-          return album;
-        } catch (e) {
-          if (isRateLimit(e)) this.noteRateLimit(e);
-          return null;
-        }
+        return (await this.requestCoverMeta(tr, trackKey(tr)))?.album ?? null;
       },
       prefetch_hover: (a) => this.prefetchTrack(a.track as Track | undefined),
       warm_track: async (a) => {

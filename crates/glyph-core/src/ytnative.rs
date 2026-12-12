@@ -10,45 +10,36 @@
 use crate::provider::{Candidate, ProviderError};
 use crate::ytdlp::LocalAudio;
 use anyhow::{anyhow, Result};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 /// Version of the built-in r-dlp (shown in the settings).
-pub const RDLP_VERSION: &str = "0.1.1";
+pub const RDLP_VERSION: &str = "0.3.1";
 
 /// One resolver for the whole app: it keeps the HTTP connection and the
 /// anonymous visitor context between songs.
-fn resolver() -> Result<Arc<r_dlp::Resolver>> {
-    static R: OnceLock<Option<Arc<r_dlp::Resolver>>> = OnceLock::new();
-    R.get_or_init(|| match r_dlp::Resolver::new() {
-        Ok(r) => Some(Arc::new(r)),
-        Err(e) => {
-            tracing::warn!("r-dlp unavailable: {e}");
-            None
-        }
-    })
-    .clone()
-    .ok_or_else(|| anyhow!("r-dlp could not start"))
+fn resolver() -> Result<&'static r_dlp::Resolver> {
+    static R: OnceLock<Option<r_dlp::Resolver>> = OnceLock::new();
+    R.get_or_init(|| r_dlp::Resolver::new().map_err(|e| tracing::warn!("r-dlp unavailable: {e}")).ok())
+        .as_ref()
+        .ok_or_else(|| anyhow!("r-dlp could not start"))
 }
 
-/// Opens the connection ahead of the first song (best effort, background).
+/// Keep the warmed connection on the same runtime that plays the next song.
 pub fn warm_up() {
     static DONE: OnceLock<()> = OnceLock::new();
+    let Ok(runtime) = tokio::runtime::Handle::try_current() else { return };
     if DONE.set(()).is_err() {
         return;
     }
-    std::thread::Builder::new()
-        .name("r-dlp-warmup".into())
-        .spawn(|| {
-            if let Ok(r) = resolver() {
-                let started = Instant::now();
-                match r.warmup() {
-                    Ok(()) => tracing::info!(elapsed_ms = started.elapsed().as_millis() as u64, "r-dlp warmed up"),
-                    Err(e) => tracing::debug!("r-dlp warmup failed: {e}"),
-                }
-            }
-        })
-        .ok();
+    runtime.spawn(async {
+        let started = Instant::now();
+        let Ok(resolver) = resolver() else { return };
+        match resolver.warmup().await {
+            Ok(()) => tracing::info!(elapsed_ms = started.elapsed().as_millis() as u64, "r-dlp warmed up"),
+            Err(e) => tracing::debug!("r-dlp warmup failed: {e}"),
+        }
+    });
 }
 
 /// Direct audio URL of a video through r-dlp.
@@ -64,21 +55,13 @@ pub async fn resolve_surround(video_id: &str) -> Result<LocalAudio> {
 
 async fn resolve_with(video_id: &str, surround: bool) -> Result<LocalAudio> {
     let r = resolver()?;
-    let id = video_id.to_string();
     let started = Instant::now();
-    let audio = tokio::task::spawn_blocking(move || if surround { r.resolve_surround(&id) } else { r.resolve(&id) }.map_err(|e| e.to_string()))
-        .await
-        .map_err(|e| anyhow!("r-dlp task failed: {e}"))?
-        .map_err(|e| {
-            let lower = e.to_lowercase();
-            if surround && lower.contains("no surround audio") {
-                anyhow::Error::from(ProviderError::Unsupported)
-            } else if lower.contains("unplayable") || lower.contains("unavailable") || lower.contains("private") {
-                anyhow::Error::from(ProviderError::NotFound)
-            } else {
-                anyhow!(ProviderError::Other(format!("r-dlp: {e}")))
-            }
-        })?;
+    let result = if surround { r.resolve_surround(video_id).await } else { r.resolve(video_id).await };
+    let audio = result.map_err(|e| match e {
+        r_dlp::Error::NoDirectAudio("No surround audio") if surround => ProviderError::Unsupported,
+        r_dlp::Error::Unavailable(_) => ProviderError::NotFound,
+        other => ProviderError::Other(format!("r-dlp: {other}")),
+    })?;
     tracing::info!(video_id, surround, elapsed_ms = started.elapsed().as_millis() as u64, "r-dlp resolved");
     if !audio.url.starts_with("https://") {
         anyhow::bail!("unexpected stream URL");
@@ -93,7 +76,7 @@ async fn resolve_with(video_id: &str, surround: bool) -> Result<LocalAudio> {
         title: audio.title,
         channel: String::new(),
         // The URL is signed for the client r-dlp poses as.
-        headers: vec![("User-Agent".into(), r_dlp::USER_AGENT.into())],
+        headers: vec![("User-Agent".into(), audio.user_agent.into())],
         channels: audio.channels.clamp(1, 16) as u8,
     })
 }

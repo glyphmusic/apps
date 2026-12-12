@@ -567,21 +567,33 @@ impl Downloads {
     /// Same as [`Self::store_file`] without immediately rewriting `index.json`;
     /// call [`Self::flush_index`] once after a batch import to avoid O(N²) disk writes.
     pub(crate) fn store_file_unflushed(&self, t: &Track, provider: ProviderId, src: &Path, ext: &str) -> Result<PathBuf> {
-        let len = std::fs::metadata(src)?.len();
+        use sha2::{Digest, Sha256};
+        use std::io::Read;
+        let mut source = std::fs::File::open(src)?;
+        let len = source.metadata()?.len();
         if len == 0 || len > MAX_BYTES {
             bail!("unusable source file");
         }
         std::fs::create_dir_all(self.path())?;
         let (name, part, reservation) = self.reserve_name(t, ext)?;
-        drop(reservation);
-        if let Err(e) = std::fs::copy(src, &part) {
-            let _ = std::fs::remove_file(&part);
-            return Err(e.into());
+        let mut out = PendingFile::new(reservation, part);
+        // Hash during the copy. Never publish a truncated or growing source.
+        let mut digest = Sha256::new();
+        let mut buf = vec![0; 128 * 1024];
+        let mut copied = 0u64;
+        loop {
+            let n = source.read(&mut buf)?;
+            if n == 0 { break; }
+            copied += n as u64;
+            if copied > len { bail!("source grew during copy"); }
+            out.file.as_mut().unwrap().write_all(&buf[..n])?;
+            digest.update(&buf[..n]);
         }
+        if copied != len { bail!("source truncated during copy"); }
         let path = self.path().join(&name);
-        std::fs::rename(&part, &path)?;
+        out.commit(&path)?;
         let entry = Entry { track: t.clone(), file: name, provider, bytes: len, ts: now(),
-            revision: Revision { sha256: Some(digest_file(&path)?), checked_at: now(), hashed_at: now(), quality: job_quality(), ..Default::default() } };
+            revision: Revision { sha256: Some(format!("{:x}", digest.finalize())), checked_at: now(), hashed_at: now(), quality: job_quality(), ..Default::default() } };
         self.map.lock().unwrap().insert(track_key(t), entry);
         Ok(path)
     }
@@ -670,7 +682,7 @@ impl Downloads {
         self.save_response(resp, t, provider).await
     }
 
-    /// Parallel 1 MiB byte-range download for `/v1/download/youtube/*?quality=high`.
+    /// Bounded byte-range download for `/v1/download/youtube/*?quality=high`.
     ///
     /// Upstream googlevideo throttles single non-ranged GETs to playback pace
     /// (~25-35 KB/s), and Cloudflare strips `Content-Length` on streamed 200
@@ -684,7 +696,7 @@ impl Downloads {
         url: &str,
         server: Option<&crate::server_client::ServerClient>,
     ) -> Result<PathBuf> {
-        use std::io::Seek;
+        use sha2::{Digest, Sha256};
         const RANGE_PART: u64 = 1024 * 1024;
         const RANGE_PARALLEL: usize = 4;
 
@@ -713,8 +725,14 @@ impl Downloads {
             .ok_or_else(|| anyhow::anyhow!("missing Content-Range header"))?;
         let (start, end, total) = parse_content_range(content_range)
             .ok_or_else(|| anyhow::anyhow!("invalid Content-Range header"))?;
-        if start != 0 || total == 0 || total > MAX_BYTES {
+        if start != 0 || end >= RANGE_PART || total > MAX_BYTES {
             bail!("unexpected range bounds");
+        }
+        if end + 1 == total {
+            // Stream the complete range directly to disk, even without
+            // Content-Length. Content-Range supplies the exact byte count.
+            drop(transfer);
+            return self.save_body(resp, t, provider, Some(total), AudioQuality::High).await;
         }
         let etag = resp.headers().get("etag").and_then(|h| h.to_str().ok()).map(str::to_string);
         let modified = resp.headers().get("last-modified").and_then(|h| h.to_str().ok()).map(str::to_string);
@@ -730,31 +748,20 @@ impl Downloads {
         report(|p| p.set_total(total));
         let ext = extension(&mime, resp.url().path());
         let (name, part, file) = self.reserve_name(t, ext)?;
-        file.set_len(total)?;
         let mut out = PendingFile::new(file, part);
-        let mut first_len = 0u64;
-        let mut body = resp.bytes_stream();
-        while let Some(chunk) = tokio::time::timeout(Duration::from_secs(30), body.next()).await? {
-            let chunk = chunk?;
-            transfer.progress();
-            first_len += chunk.len() as u64;
-            if first_len > end + 1 {
-                bail!("range response exceeded requested length");
-            }
-            out.file.as_mut().unwrap().write_all(&chunk)?;
-            report(|p| p.add(chunk.len() as u64));
-        }
-        if first_len != end + 1 {
-            bail!("download cut off");
-        }
-        if end + 1 < total {
-            let ranges: Vec<(u64, u64)> = ((end + 1)..total)
-                .step_by(RANGE_PART as usize)
-                .map(|from| (from, (from + RANGE_PART).min(total) - 1))
-                .collect();
-            let transfer_ref = &transfer;
-            let mut parts = futures::stream::iter(ranges)
-                .map(|(from, to)| async move {
+        // Schedule the rest on receipt of the first headers, counting that
+        // response against the same concurrency and memory budget. A proxy
+        // may have shortened the first range, so follow its actual end.
+        let tail = ((end + 1)..total)
+            .step_by(RANGE_PART as usize)
+            .map(|from| (from, (from + RANGE_PART).min(total) - 1, None));
+        let ranges = std::iter::once((0, end, Some(resp))).chain(tail);
+        let transfer = &transfer;
+        let mut parts = futures::stream::iter(ranges)
+            .map(|(from, to, first)| async move {
+                let resp = if let Some(first) = first {
+                    first
+                } else {
                     let req = match server {
                         Some(s) => s.authorize_url_async(http.get(url), url).await,
                         None => http.get(url),
@@ -777,35 +784,37 @@ impl Downloads {
                     if cr != (from, to, total) {
                         bail!("range response changed during download");
                     }
-                    let want = (to - from + 1) as usize;
-                    let mut buf = Vec::with_capacity(want);
-                    let mut stream = resp.bytes_stream();
-                    while let Some(chunk) = tokio::time::timeout(Duration::from_secs(30), stream.next()).await? {
-                        let chunk = chunk?;
-                        transfer_ref.progress();
-                        if buf.len() + chunk.len() > want {
-                            bail!("range part exceeded requested length");
-                        }
-                        buf.extend_from_slice(&chunk);
-                        report(|p| p.add(chunk.len() as u64));
+                    resp
+                };
+                let want = (to - from + 1) as usize;
+                let mut buf = Vec::with_capacity(want);
+                let mut stream = resp.bytes_stream();
+                while let Some(chunk) = tokio::time::timeout(Duration::from_secs(30), stream.next()).await? {
+                    let chunk = chunk?;
+                    transfer.progress();
+                    if chunk.len() > want - buf.len() {
+                        bail!("range part exceeded requested length");
                     }
-                    if buf.len() != want {
-                        bail!("download cut off");
-                    }
-                    Ok::<_, anyhow::Error>((from, buf))
-                })
-                .buffer_unordered(RANGE_PARALLEL);
-            while let Some(part) = parts.next().await {
-                let (from, buf) = part?;
-                let writer = out.file.as_mut().unwrap();
-                writer.seek(std::io::SeekFrom::Start(from))?;
-                writer.write_all(&buf)?;
-            }
+                    buf.extend_from_slice(&chunk);
+                    report(|p| p.add(chunk.len() as u64));
+                }
+                if buf.len() != want {
+                    bail!("download cut off");
+                }
+                Ok::<_, anyhow::Error>(buf)
+            })
+            .buffered(RANGE_PARALLEL);
+        // Ordered delivery lets us hash the exact byte stream as we write it.
+        let mut digest = Sha256::new();
+        while let Some(part) = parts.next().await {
+            let buf = part?;
+            out.file.as_mut().unwrap().write_all(&buf)?;
+            digest.update(&buf);
         }
+        let sha256 = format!("{:x}", digest.finalize());
         glyph_protocol::network::observe(total, started.elapsed());
         let path = self.path().join(&name);
         out.commit(&path)?;
-        let sha256 = digest_file(&path)?;
         let entry = Entry {
             track: t.clone(),
             file: name,
@@ -827,19 +836,23 @@ impl Downloads {
     }
 
     async fn save_response(&self, resp: reqwest::Response, t: &Track, provider: ProviderId) -> Result<PathBuf> {
-        use sha2::{Digest, Sha256};
         if resp.status() != reqwest::StatusCode::OK {
             bail!("expected a complete download, got HTTP {}", resp.status());
-        }
-        let etag = resp.headers().get("etag").and_then(|h| h.to_str().ok()).map(str::to_string);
-        let modified = resp.headers().get("last-modified").and_then(|h| h.to_str().ok()).map(str::to_string);
-        if resp.content_length().is_some_and(|n| n > MAX_BYTES) {
-            bail!("file too large");
         }
         let quality = if resp.url().path().starts_with("/v1/download/") && resp.url().query_pairs().any(|(k, v)| k == "quality" && v == "high") {
             AudioQuality::High
         } else { job_quality() };
         let expected = resp.content_length();
+        self.save_body(resp, t, provider, expected, quality).await
+    }
+
+    async fn save_body(&self, resp: reqwest::Response, t: &Track, provider: ProviderId, expected: Option<u64>, quality: AudioQuality) -> Result<PathBuf> {
+        use sha2::{Digest, Sha256};
+        let etag = resp.headers().get("etag").and_then(|h| h.to_str().ok()).map(str::to_string);
+        let modified = resp.headers().get("last-modified").and_then(|h| h.to_str().ok()).map(str::to_string);
+        if expected.is_some_and(|n| n > MAX_BYTES) {
+            bail!("file too large");
+        }
         // Transcoded or chunked responses omit Content-Length; seed an estimate
         // from track duration so the UI leaves "Preparing download" as soon as
         // headers arrive instead of staying indeterminate for the whole transfer.
@@ -861,8 +874,8 @@ impl Downloads {
             let chunk = chunk?;
             transfer.progress();
             bytes += chunk.len() as u64;
-            if bytes > MAX_BYTES {
-                bail!("file too large");
+            if bytes > expected.unwrap_or(MAX_BYTES) {
+                bail!("download exceeded expected length");
             }
             out.file.as_mut().unwrap().write_all(&chunk)?;
             digest.update(&chunk);
@@ -1358,9 +1371,13 @@ mod tests {
         let address = listener.local_addr().unwrap();
         let server = std::thread::spawn(move || {
             let mut handles = Vec::new();
+            let (started, ready) = std::sync::mpsc::channel();
+            let mut first = Some(ready);
             for _ in 0..3 {
                 let (mut stream, _) = listener.accept().unwrap();
                 let data = payload_srv.clone();
+                let started = started.clone();
+                let ready = first.take();
                 handles.push(std::thread::spawn(move || {
                     let mut req = [0u8; 4096];
                     let n = stream.read(&mut req).unwrap();
@@ -1371,7 +1388,7 @@ mod tests {
                         .expect("range header");
                     let (a, b) = range.strip_prefix("bytes=").unwrap().split_once('-').unwrap();
                     let start: usize = a.parse().unwrap();
-                    let end: usize = b.parse::<usize>().unwrap().min(data.len() - 1);
+                    let end = b.parse::<usize>().unwrap().min(data.len() - 1);
                     let slice = &data[start..=end];
                     let header = format!(
                         "HTTP/1.1 206 Partial Content\r\nContent-Type: audio/mp4\r\nContent-Range: bytes {start}-{end}/{}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
@@ -1379,7 +1396,16 @@ mod tests {
                         slice.len()
                     );
                     stream.write_all(header.as_bytes()).unwrap();
-                    stream.write_all(slice).unwrap();
+                    if let Some(ready) = ready {
+                        // Require overlap and force the first part to finish last.
+                        for _ in 0..2 {
+                            ready.recv_timeout(Duration::from_secs(3)).expect("later ranges must start before the first body");
+                        }
+                        stream.write_all(slice).unwrap();
+                    } else {
+                        stream.write_all(slice).unwrap();
+                        started.send(()).unwrap();
+                    }
                 }));
             }
             for h in handles { h.join().unwrap(); }
@@ -1394,6 +1420,28 @@ mod tests {
         assert_eq!(path.extension().unwrap(), "m4a");
         assert_eq!(std::fs::read(&path).unwrap(), payload);
         assert_eq!(prog.fraction(), Some(1.0));
-        assert_eq!(d.map.lock().unwrap()[&track_key(&song)].bytes, total as u64);
+        let entry = d.map.lock().unwrap()[&track_key(&song)].clone();
+        assert_eq!(entry.bytes, total as u64);
+        assert_eq!(entry.revision.sha256, Some(digest_file(&path).unwrap()));
+
+        // A complete 206 without Content-Length must still match its declared size.
+        for bytes in ["song", "cut", "extra"] {
+            let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            let url = format!("http://{}/file", listener.local_addr().unwrap());
+            let server = std::thread::spawn(move || {
+                let (mut stream, _) = listener.accept().unwrap();
+                let mut request = [0; 4096];
+                assert!(stream.read(&mut request).unwrap() > 0);
+                write!(stream, "HTTP/1.1 206 Partial Content\r\nContent-Type: audio/mp4\r\nContent-Range: bytes 0-3/4\r\nConnection: close\r\n\r\n{bytes}").unwrap();
+            });
+            let song = track(bytes);
+            let result = d.fetch_ranged(&http, &song, ProviderId::YouTube, &url, None).await;
+            server.join().unwrap();
+            if bytes == "song" {
+                assert_eq!(std::fs::read(result.unwrap()).unwrap(), b"song");
+            } else {
+                assert!(result.is_err() && !d.contains(&song));
+            }
+        }
     }
 }

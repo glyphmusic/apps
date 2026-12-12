@@ -1,0 +1,32 @@
+name: Publish signed platform
+on:
+  workflow_call:
+    inputs:
+      release_id: {type: string, required: true}
+      tag: {type: string, required: true}
+      platform: {type: string, required: true}
+    secrets:
+      GLYPH_RELEASE_KEY:
+        required: true
+
+jobs:
+  upload:
+    # Inherit write access only from the release caller. Cache runs skip this job.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.tag }}
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: release-${{ inputs.platform }}
+          path: release-assets
+      - name: Verify and append this platform
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GLYPH_RELEASE_KEY: ${{ secrets.GLYPH_RELEASE_KEY }}
+          RELEASE_ID: ${{ inputs.release_id }}
+          TAG: ${{ inputs.tag }}
+          PLATFORM: ${{ inputs.platform }}
+        run: python3 scripts/publish-release.py apps "$TAG" "$GITHUB_REPOSITORY" release-assets --platform "$PLATFORM"

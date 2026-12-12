@@ -280,7 +280,7 @@ export interface McpSession {
 export interface McpInfo { url: string | null; token: string | null; config: string | null; error: string | null; relay_running: boolean; token_loading: boolean; local_override?: boolean; synced?: boolean; sessions?: McpSession[] }
 
 // ---- migrate (glyph_core::import::accounts) --------------------------
-export type MigrateService = "spotify" | "youtube" | "soundcloud" | "deezer" | "lastfm" | "files";
+export type MigrateService = "liner" | "spotify" | "youtube" | "soundcloud" | "deezer" | "lastfm" | "files";
 export type MigrateTarget =
   | { kind: "liked" }
   | { kind: "playlist"; id: string }

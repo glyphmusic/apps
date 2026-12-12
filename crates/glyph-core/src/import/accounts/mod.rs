@@ -33,6 +33,7 @@ use std::sync::Arc;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Service {
+    Liner,
     Spotify,
     YouTube,
     SoundCloud,
@@ -54,17 +55,19 @@ pub enum Connect {
 }
 
 impl Service {
-    pub const ALL: [Service; 6] = [
+    pub const ALL: [Service; 7] = [
         Service::Spotify,
         Service::YouTube,
         Service::SoundCloud,
         Service::Deezer,
         Service::LastFm,
         Service::Files,
+        Service::Liner,
     ];
 
     pub fn name(self) -> &'static str {
         match self {
+            Service::Liner => "Liner",
             Service::Spotify => "Spotify",
             Service::YouTube => "YouTube Music",
             Service::SoundCloud => "SoundCloud",
@@ -76,6 +79,7 @@ impl Service {
 
     pub fn key(self) -> &'static str {
         match self {
+            Service::Liner => "liner",
             Service::Spotify => "spotify",
             Service::YouTube => "youtube",
             Service::SoundCloud => "soundcloud",
@@ -87,7 +91,7 @@ impl Service {
 
     pub fn connect(self) -> Connect {
         match self {
-            Service::Spotify | Service::Files => Connect::Paste { takeout: false },
+            Service::Spotify | Service::Liner | Service::Files => Connect::Paste { takeout: false },
             Service::YouTube => Connect::Paste { takeout: true },
             Service::SoundCloud | Service::Deezer => Connect::Profile,
             Service::LastFm => Connect::UserName,

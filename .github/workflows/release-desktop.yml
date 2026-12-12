@@ -1,0 +1,169 @@
+name: Build one desktop target
+on:
+  workflow_call:
+    inputs:
+      tag:
+        description: Release tag to package. Leave empty to warm dependencies only.
+        type: string
+        default: ""
+
+      release_id:
+        type: string
+        default: ""
+      os: {type: string, required: true}
+      target: {type: string, required: true}
+      ext: {type: string, required: true}
+    secrets:
+      GLYPH_RELEASE_KEY:
+        required: false
+
+jobs:
+  build:
+    permissions:
+      contents: read
+    # Keep release optimization, but avoid whole-program linking on every tag.
+    env:
+      CARGO_PROFILE_RELEASE_LTO: "false"
+      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
+    runs-on: ${{ inputs.os }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.tag }}
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ inputs.target }}
+      - uses: Swatinem/rust-cache@v2
+        id: rust_cache
+        with:
+          shared-key: release-cgu16-${{ inputs.target }}
+          save-if: ${{ inputs.tag == '' }}
+      - name: Linux system packages
+        timeout-minutes: 15
+        if: runner.os == 'Linux' && (inputs.tag != '' || steps.rust_cache.outputs.cache-hit != 'true')
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libsoup-3.0-dev librsvg2-dev \
+            libayatana-appindicator3-dev libgtk-3-dev libasound2-dev libdbus-1-dev \
+            libssl-dev pkg-config
+      - uses: actions/setup-node@v7
+        if: inputs.tag != '' || steps.rust_cache.outputs.cache-hit != 'true'
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: glyph-ui/package-lock.json
+      - name: Build UI
+        if: inputs.tag != '' || steps.rust_cache.outputs.cache-hit != 'true'
+        run: |
+          npm --prefix glyph-ui ci
+          npm --prefix glyph-ui run build
+      - name: Build
+        if: inputs.tag != '' || steps.rust_cache.outputs.cache-hit != 'true'
+        run: cargo build --release -p glyph-tauri --target ${{ inputs.target }}
+      - name: Package
+        if: inputs.tag != ''
+        shell: bash
+        run: |
+          TAG="${{ inputs.tag }}"
+          VERSION="${TAG#v}"
+          NAME="glyph-${VERSION}-${{ inputs.target }}"
+          mkdir -p "dist/$NAME"
+          BIN=glyph; [ "${{ runner.os }}" = "Windows" ] && BIN=glyph.exe
+          cp "target/${{ inputs.target }}/release/$BIN" "dist/$NAME/"
+          cp README.md config.example.toml "dist/$NAME/" 2>/dev/null || true
+          cd dist
+          if [ "${{ inputs.ext }}" = "zip" ]; then
+            7z a "$NAME.zip" "$NAME" > /dev/null
+          else
+            tar czf "$NAME.tar.gz" "$NAME"
+          fi
+          ASSET="$NAME.${{ inputs.ext }}"
+          if command -v sha256sum >/dev/null; then sha256sum "$ASSET" > "$ASSET.sha256"; else shasum -a 256 "$ASSET" > "$ASSET.sha256"; fi
+      - name: Build Windows installer
+        if: runner.os == 'Windows' && inputs.tag != ''
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) {
+            choco install innosetup --yes --no-progress
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+          $version = '${{ inputs.tag }}'.TrimStart('v')
+          & $iscc "/DAppVersion=$version" "/DBinaryPath=$PWD\target\${{ inputs.target }}\release\glyph.exe" packaging/windows/glyph.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $asset = Get-Item "dist/glyph-$version-windows-x64-setup.exe"
+          $hash = (Get-FileHash $asset.FullName -Algorithm SHA256).Hash.ToLower()
+          [IO.File]::WriteAllText($asset.FullName + '.sha256', "$hash  $($asset.Name)`n")
+      - name: Build macOS app
+        if: runner.os == 'macOS' && inputs.tag != ''
+        shell: bash
+        run: |
+          TAG="${{ inputs.tag }}"
+          VERSION="${TAG#v}"
+          ARCH=arm64; [ "${{ inputs.target }}" = x86_64-apple-darwin ] && ARCH=x64
+          ASSET="glyph-$VERSION-macos-$ARCH.dmg"
+          bash packaging/macos/build-dmg.sh "target/${{ inputs.target }}/release/glyph" "$VERSION" "dist/$ASSET"
+          cd dist && shasum -a 256 "$ASSET" > "$ASSET.sha256"
+      - name: Build Linux packages
+        if: runner.os == 'Linux' && inputs.tag != ''
+        shell: bash
+        run: |
+          echo 'deb [trusted=yes] https://repo.goreleaser.com/apt/ /' | sudo tee /etc/apt/sources.list.d/goreleaser.list
+          sudo apt-get update
+          sudo apt-get install -y nfpm
+          TAG="${{ inputs.tag }}"
+          export VERSION="${TAG#v}"
+          mkdir -p target/package && cp "target/${{ inputs.target }}/release/glyph" target/package/glyph
+          export NFPM_ARCH=amd64; ARCH=x64
+          if [ "${{ inputs.target }}" = aarch64-unknown-linux-gnu ]; then NFPM_ARCH=arm64; ARCH=arm64; fi
+          for p in deb rpm; do
+            ASSET="glyph-$VERSION-linux-$ARCH.$p"
+            nfpm pkg -f packaging/linux/nfpm.yaml -p "$p" -t "dist/$ASSET"
+            (cd dist && sha256sum "$ASSET" > "$ASSET.sha256")
+          done
+      # One file that runs on most Linux systems without installing. Tauri's
+      # bundler puts the WebKit/GTK libraries in; the Cargo build above is reused.
+      # The updater (glyph-core/src/updater.rs) looks for exactly this name.
+      - name: Build Linux AppImage
+        if: runner.os == 'Linux' && inputs.tag != ''
+        shell: bash
+        env:
+          # The runners have no FUSE for the bundler's own AppImage tools.
+          APPIMAGE_EXTRACT_AND_RUN: "1"
+          # linuxdeploy's old strip cannot read newer libraries.
+          NO_STRIP: "true"
+        run: |
+          TAG="${{ inputs.tag }}"
+          VERSION="${TAG#v}"
+          ARCH=x64; [ "${{ inputs.target }}" = aarch64-unknown-linux-gnu ] && ARCH=arm64
+          (cd crates/glyph-tauri && ../../glyph-ui/node_modules/.bin/tauri bundle --target ${{ inputs.target }} --bundles appimage)
+          SRC=$(ls target/${{ inputs.target }}/release/bundle/appimage/*.AppImage | head -n1)
+          ASSET="glyph-$VERSION-linux-$ARCH.AppImage"
+          cp "$SRC" "dist/$ASSET"
+          (cd dist && sha256sum "$ASSET" > "$ASSET.sha256")
+      - uses: actions/upload-artifact@v7
+        if: inputs.tag != ''
+        with:
+          compression-level: 0
+          name: release-${{ inputs.target }}
+          path: |
+            dist/*.zip
+            dist/*.tar.gz
+            dist/*-setup.exe
+            dist/*.dmg
+            dist/*.deb
+            dist/*.rpm
+            dist/*.AppImage
+            dist/*.sha256
+          if-no-files-found: error
+
+  publish:
+    needs: build
+    if: inputs.release_id != ''
+    uses: ./.github/workflows/release-platform.yml
+    with:
+      release_id: ${{ inputs.release_id }}
+      tag: ${{ inputs.tag }}
+      platform: ${{ inputs.target }}
+    secrets:
+      GLYPH_RELEASE_KEY: ${{ secrets.GLYPH_RELEASE_KEY }}

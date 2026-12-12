@@ -8,7 +8,7 @@
 //!   stable version is offered as `downgrade` (manual install only).
 //! * Asset naming: `glyph-{version}-{target}.zip` (Windows) / `.tar.gz`
 //!   (macOS, Linux), `glyph-{version}-android.apk` (Android) plus
-//!   `SHA256SUMS.txt` and its signature `SHA256SUMS.txt.minisig`. The
+//!   a signed platform checksum list or the combined `SHA256SUMS.txt`. The
 //!   signature must come from the Glyph release key and name this repository
 //!   and tag (`glyph_protocol::release`); only then is the checksum trusted.
 //!   Releases without a signature are shown but never installed.
@@ -49,7 +49,7 @@ pub struct UpdateInfo {
     pub html_url: String,
     pub asset_url: Option<String>,
     pub sha256_url: Option<String>,
-    /// `SHA256SUMS.txt.minisig` of the release.
+    /// Signature paired with the selected checksum list.
     pub signature_url: Option<String>,
     /// `owner/repo` and tag the signature must name.
     pub repo: String,
@@ -249,19 +249,27 @@ fn to_info(rel: &GhRelease, repo: &str, target: &str, can_self_install: bool) ->
     let version = rel.tag_name.trim_start_matches(['v', 'V']).to_string();
     let names = asset_names(&version, target);
     let asset = rel.assets.iter().find(|a| names.contains(&a.name));
-    // Per-asset `.sha256` files of old releases carry no signature.
-    let sha = asset.and(rel.assets.iter().find(|s| s.name == CHECKSUM_ASSET));
-    let sig = sha.and(rel.assets.iter().find(|s| s.name == SIGNATURE_ASSET));
+    // Both Android ABIs and all APK variants share one signed list.
+    // Never mix a platform manifest with the combined signature or vice versa.
+    let platform = if target.ends_with("-android") { "android" } else { target };
+    let list = format!("SHA256SUMS-{platform}.txt");
+    let pair = |name: &str, sig: &str| {
+        let sums = rel.assets.iter().find(|a| a.name == name)?;
+        let signature = rel.assets.iter().find(|a| a.name == sig)?;
+        Some((sums, signature))
+    };
+    let signed = asset.and_then(|_| pair(&list, &format!("{list}.minisig"))
+        .or_else(|| pair(CHECKSUM_ASSET, SIGNATURE_ASSET)));
     UpdateInfo {
         version,
         notes: rel.body.clone().unwrap_or_default(),
         html_url: rel.html_url.clone(),
         asset_url: asset.map(|a| a.browser_download_url.clone()),
-        sha256_url: sha.map(|a| a.browser_download_url.clone()),
-        signature_url: sig.map(|a| a.browser_download_url.clone()),
+        sha256_url: signed.map(|(a, _)| a.browser_download_url.clone()),
+        signature_url: signed.map(|(_, a)| a.browser_download_url.clone()),
         repo: repo.to_string(),
         tag: rel.tag_name.clone(),
-        can_self_install: can_self_install && asset.is_some() && sha.is_some() && sig.is_some(),
+        can_self_install: can_self_install && signed.is_some(),
         downgrade: false,
     }
 }
@@ -886,6 +894,19 @@ mod tests {
         };
         assert!(!pin_is_unseen(&pins, "stable", "0.14.2", Some(&cached_160)));
         assert!(pin_is_unseen(&pins, "prerelease", "0.14.2", Some(&cached_160)));
+    }
+
+    #[test]
+    fn rolling_release_requires_a_complete_matching_signature_pair() {
+        let apk = "glyph-1.2.3-android.apk";
+        let sums = "SHA256SUMS-android.txt";
+        let sig = "SHA256SUMS-android.txt.minisig";
+        let info = |files: &[&str]| to_info(&release("v1.2.3", true, false, files),
+            "glyphmusic/apps", "aarch64-linux-android", true);
+        assert!(info(&[apk, sums, sig]).can_self_install);
+        assert!(!info(&[apk, sums, "SHA256SUMS.txt.minisig"]).can_self_install);
+        assert!(!info(&[apk, sums, "SHA256SUMS-x86_64-apple-darwin.txt.minisig"]).can_self_install);
+        assert!(info(&[apk, sums, "SHA256SUMS.txt", "SHA256SUMS.txt.minisig"]).can_self_install);
     }
 
     #[test]

@@ -8,6 +8,7 @@ on:
       # Version bumps change Cargo files just before a tag. Avoid racing
       # the release for runners. Refresh on workflow changes and twice a week.
       - .github/workflows/release-build.yml
+      - .github/workflows/release-desktop.yml
       - .github/workflows/release-cache.yml
       - .github/workflows/android.yml
   schedule:

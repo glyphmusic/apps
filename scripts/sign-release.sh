@@ -12,12 +12,14 @@ fi
 if ! command -v minisign >/dev/null 2>&1; then
   sudo apt-get update -qq && sudo apt-get install -y -qq minisign
 fi
-key="$(mktemp)"
-trap 'rm -f "$key"' EXIT
-printf '%s\n' "$GLYPH_RELEASE_KEY" > "$key"
 comment="glyph-release repo=$repo tag=$tag"
-minisign -S -s "$key" -m "$file" -t "$comment"
+if [ "${4:-sign}" != verify ]; then
+  key="$(mktemp)"
+  trap 'rm -f "$key"' EXIT
+  printf '%s\n' "$GLYPH_RELEASE_KEY" > "$key"
+  minisign -S -s "$key" -m "$file" -t "$comment" -x "$file.minisig"
+fi
 # The public key the updaters carry must accept it before anything is published.
 pub="$(sed -n 2p "$(dirname "$0")/../release-key.pub")"
-test "$(minisign -Vm "$file" -P "$pub" -Q)" = "$comment"
-echo "Signed $file: $comment"
+test "$(minisign -Vm "$file" -P "$pub" -x "$file.minisig" -Q)" = "$comment"
+echo "Verified $file: $comment"

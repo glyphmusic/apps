@@ -1997,7 +1997,12 @@ class App {
     clearTimeout(this.searchTimer);
     if (!q.trim()) { this.search = { ...this.search, query: "", tracks: [], artists: [], albums: [], lyric_hits: [], mixes: [], loading: false }; return; }
     if (/^(https?:\/\/|glyph:)/i.test(q.trim())) return;
-    // Fast debounce: searches start almost immediately without firing on every keystroke.
+    // Reusing a finished search never sends a request, so it needn't wait for typing to stop.
+    const cached = this.searchCache.get(q.trim().toLowerCase());
+    if (cached && Date.now() - cached.at < 300_000) {
+      this.runSearch(q);
+      return;
+    }
     this.searchTimer = window.setTimeout(() => this.runSearch(q), 110);
   }
   runSearch(q = this.searchQuery) {

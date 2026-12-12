@@ -31,7 +31,9 @@
   import type { MigrateCollection, MigrateRunItem, MigrateTotals } from "./types";
 
   let {}: { sub?: number } = $props();
+  let linerDetected = $state(false);
   onMount(() => {
+    void M.detectLiner().then((found) => { linerDetected = found; });
     M.loadResume();
     M.installMigrateEvents();
   });
@@ -336,7 +338,7 @@
           <SectionLabel text={t("migrate.from")} />
           <Rows>
             {#each SERVICES as s (s.id)}
-              <Row label={s.name} info={t(`migrate.service.${s.id}.desc`)}>
+              <Row label={s.name} info={s.id === "liner" && linerDetected ? t("migrate.liner.found") : t(`migrate.service.${s.id}.desc`)}>
                 <Button onclick={() => M.pick(s.id)}>{t("migrate.connect")}<Icon name="arrow-right" size={14} color={ICON} /></Button>
               </Row>
             {/each}
@@ -355,6 +357,18 @@
 
       {:else if mg.step === "connect" && svc}
         {#if svc.connect === "paste" || svc.connect === "takeout"}
+          {#if svc.id === "liner" && linerDetected}
+            <Rows>
+              <Row label="Liner" info={t("migrate.liner.found")}>
+                {#if mg.files.some((f) => f.name === "Liner.json")}
+                  <Icon name="check" size={16} color="var(--accent)" />
+                {:else}
+                  <Button onclick={M.loadLinerSaved}>{t("migrate.liner.add")}</Button>
+                {/if}
+              </Row>
+            </Rows>
+            <div class="sp10"></div>
+          {/if}
           {#if svc.id === "spotify" || svc.id === "youtube"}
             <Surface pad={14} gap={8}>
               {#each [1, 2, 3] as stepNum}
@@ -384,7 +398,7 @@
                   {#if mg.pasted != null}
                     <span class="ok-inline"><Icon name="check" size={13} color="var(--accent)" />{M.formatCounts(mg.pastedCounts[0], mg.pastedCounts[1])}</span>
                   {:else}
-                    {t("migrate.paste.append_hint")}
+                    {svc.id === "liner" ? t("migrate.service.liner.desc") : t("migrate.paste.append_hint")}
                   {/if}
                 </div>
               </div>

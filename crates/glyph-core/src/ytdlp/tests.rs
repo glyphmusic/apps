@@ -1,5 +1,58 @@
 use super::*;
 
+#[tokio::test]
+async fn audio_ranges_overlap_and_never_publish_misaligned_bytes() {
+    use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+    use tokio::net::{TcpListener, TcpStream};
+
+    async fn accept(listener: &TcpListener, range: &str) -> TcpStream {
+        let (mut socket, _) = listener.accept().await.unwrap();
+        let mut lines = BufReader::new(&mut socket).lines();
+        let mut request_range = None;
+        while let Some(line) = lines.next_line().await.unwrap() {
+            if line.is_empty() { break; }
+            if let Some(value) = line.to_ascii_lowercase().strip_prefix("range: bytes=") {
+                request_range = Some(value.to_owned());
+            }
+        }
+        assert_eq!(request_range.as_deref(), Some(range));
+        socket
+    }
+
+    let dir = tempfile::tempdir().unwrap();
+    let client = reqwest::Client::builder().no_proxy().build().unwrap();
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let mut audio = parse_resolve(RESOLVE_FIXTURE.as_bytes(), 0).unwrap();
+    audio.url = format!("http://{}/fixture", listener.local_addr().unwrap());
+    let first = format!("0-{}", PART - 1);
+    let serve = async {
+        // The CDN caps the first range and holds its body until the next request.
+        let mut head = accept(&listener, &first).await;
+        head.write_all(b"HTTP/1.1 206 Partial Content\r\nContent-Range: bytes 0-3/7\r\nConnection: close\r\nContent-Length: 4\r\n\r\n").await.unwrap();
+        let mut tail = accept(&listener, "4-6").await;
+        tail.write_all(b"HTTP/1.1 206 Partial Content\r\nContent-Range: bytes 4-6/7\r\nConnection: close\r\nContent-Length: 3\r\n\r\nefg").await.unwrap();
+        head.write_all(b"abcd").await.unwrap();
+    };
+    let path = tokio::time::timeout(Duration::from_secs(5), async {
+        tokio::join!(download_audio(&client, &audio, dir.path()), serve).0.unwrap()
+    }).await.unwrap();
+    assert_eq!(std::fs::read(&path).unwrap(), b"abcdefg");
+
+    // Same body length, wrong starting offset. The previous good cache must survive.
+    let bad = async {
+        let mut socket = accept(&listener, &first).await;
+        socket.write_all(b"HTTP/1.1 206 Partial Content\r\nContent-Range: bytes 1-3/4\r\nConnection: close\r\nContent-Length: 3\r\n\r\nbad").await.unwrap();
+    };
+    assert!(tokio::join!(download_audio(&client, &audio, dir.path()), bad).0.is_err());
+    assert_eq!(std::fs::read(&path).unwrap(), b"abcdefg");
+
+    let full = async {
+        let mut socket = accept(&listener, &first).await;
+        socket.write_all(b"HTTP/1.1 200 OK\r\nConnection: close\r\n\r\nfull body").await.unwrap();
+    };
+    assert_eq!(tokio::join!(read_audio(&client, &audio), full).0.unwrap(), b"full body");
+}
+
 const RESOLVE_FIXTURE: &str = r#"{
     "id": "dQw4w9WgXcQ", "title": "Rick Astley - Never Gonna Give You Up (Official Video)",
     "channel": "Rick Astley", "uploader": "RickAstleyVEVO", "duration": 213.0, "live_status": "not_live",

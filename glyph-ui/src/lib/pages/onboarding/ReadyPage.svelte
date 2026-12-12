@@ -3,6 +3,8 @@
   // spacious optional cards: "Bring my music" (opens Settings > Migrate) and
   // "Explore Glyph" (opens the optional Feature Guide), while the footer keeps
   // a single primary "Let's go" button.
+  import { onMount } from "svelte";
+  import { detectLiner, pick } from "../../settings/migrate-state.svelte";
   import Icon from "../../components/Icon.svelte";
   import { t } from "../../i18n.svelte";
   import { easeOut, k } from "./anim.svelte";
@@ -19,13 +21,16 @@
     onguide: () => void;
   } = $props();
 
+  let linerDetected = $state(false);
+  onMount(() => { void detectLiner().then((found) => { linerDetected = found; }); });
+
   const pw = $derived(Math.min(w - 24, 540));
   const compact = $derived(pw < 440);
 </script>
 
 <div class="p">
   <div class="grid" class:compact style:width="{pw}px" style:opacity={easeOut(k(s, 0.05, 0.35))}>
-    <button type="button" class="opt" onclick={onmigrate}>
+    <button type="button" class="opt" onclick={() => { if (linerDetected) pick("liner"); onmigrate(); }}>
       <div class="stage" aria-hidden="true">
         <div class="flow">
           <span class="chip"><Icon name="library" size={14} color="rgba(255,255,255,.6)" /></span>
@@ -38,7 +43,7 @@
           <span class="lbl">{t("onboarding.migrate")}</span>
           <Icon name="arrow-right" size={13} color="rgba(255,255,255,.45)" />
         </div>
-        <span class="hint">{t("onboarding.ready.migrate_hint")}</span>
+        <span class="hint">{linerDetected ? t("migrate.liner.found") : t("onboarding.ready.migrate_hint")}</span>
       </div>
     </button>
 

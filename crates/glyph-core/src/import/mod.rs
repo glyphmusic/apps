@@ -9,6 +9,7 @@ pub mod accounts;
 pub mod files;
 pub mod keyless;
 pub mod links;
+pub mod liner;
 pub mod local;
 
 use crate::providers::Providers;
@@ -34,6 +35,8 @@ pub enum RemoteSource {
     DeezerAlbum(String),
     DeezerArtist(String),
     DeezerTrack(String),
+    LinerAlbum(String),
+    LinerPlaylist(String),
     YouTubePlaylist(String),
     LastFmLoved(String),
     /// Any soundcloud.com link (set, likes, a user's tracks, one track),
@@ -59,6 +62,8 @@ impl RemoteSource {
             Self::DeezerAlbum(_) => "deezer/album",
             Self::DeezerArtist(_) => "deezer/artist",
             Self::DeezerTrack(_) => "deezer/track",
+            Self::LinerAlbum(_) => "liner/album",
+            Self::LinerPlaylist(_) => "liner/playlist",
             Self::YouTubePlaylist(_) => "youtube/playlist",
             Self::LastFmLoved(_) => "lastfm/loved",
             Self::SoundCloud(_) => "soundcloud",
@@ -116,6 +121,15 @@ pub fn parse_url(input: &str) -> Option<RemoteSource> {
         return Some(RemoteSource::Bandcamp(format!("https://{host}/{}/{}", segs[0], segs[1])));
     }
     match host.as_str() {
+        "link.tryliner.fun" => {
+            let id = url.query_pairs().find(|(k, _)| k == "id")?.1.into_owned();
+            if !is_id(&id) { return None; }
+            match segs.as_slice() {
+                ["album"] => Some(RemoteSource::LinerAlbum(id)),
+                ["playlist"] => Some(RemoteSource::LinerPlaylist(id)),
+                _ => None,
+            }
+        }
         "open.spotify.com" | "play.spotify.com" => {
             let pick = |kind: &str, make: fn(String) -> RemoteSource| after(kind).filter(|id| is_id(id)).map(|id| make(id.to_string()));
             pick("playlist", RemoteSource::SpotifyPlaylist)

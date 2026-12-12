@@ -41,12 +41,13 @@ pub fn setup(core: &Arc<Core>) {
 // ---------------------------------------------------------------- downloads
 
 #[derive(Default)]
-struct CancelToken {
+struct DownloadToken {
+    started: AtomicBool,
     cancelled: AtomicBool,
     notify: tokio::sync::Notify,
 }
 
-impl CancelToken {
+impl DownloadToken {
     fn cancel(&self) {
         self.cancelled.store(true, Ordering::SeqCst);
         self.notify.notify_waiters();
@@ -69,7 +70,7 @@ impl CancelToken {
 
 struct ActiveDownload {
     track: Track,
-    cancel: Arc<CancelToken>,
+    cancel: Arc<DownloadToken>,
 }
 
 /// Songs downloading now, by UI key.
@@ -96,14 +97,18 @@ fn spawn_ticker(core: &Arc<Core>) {
     crate::rt::spawn(async move {
         loop {
             tokio::time::sleep(Duration::from_millis(150)).await;
-            let list: Vec<(String, Track, Arc<CancelToken>)> = active_lock()
-                .iter()
-                .filter(|(_, e)| !e.cancel.is_cancelled())
-                .map(|(k, e)| (k.clone(), e.track.clone(), e.cancel.clone()))
-                .collect();
-            if list.is_empty() {
-                break;
-            }
+            // Only the jobs admitted by the batch can have progress. Avoid
+            // copying and normalizing the entire queued playlist every tick.
+            let list: Vec<_> = {
+                let active = active_lock();
+                if active.is_empty() {
+                    break;
+                }
+                active.iter()
+                    .filter(|(_, e)| e.cancel.started.load(Ordering::Relaxed) && !e.cancel.is_cancelled())
+                    .map(|(k, e)| (k.clone(), e.track.clone(), e.cancel.clone()))
+                    .collect()
+            };
             if let Some(b) = core.backend() {
                 for (k, t, token) in list {
                     if !active_lock().get(&k).is_some_and(|e| Arc::ptr_eq(&e.cancel, &token)) {
@@ -150,19 +155,18 @@ fn start_downloads(core: &Arc<Core>, tracks: Vec<Track>, auto: bool, silent: boo
         tracks.iter().for_each(skip);
         return;
     };
-    let mut jobs: Vec<(Track, Arc<CancelToken>)> = Vec::new();
+    let mut jobs: Vec<(Track, Arc<DownloadToken>)> = Vec::new();
     let mut skipped: Vec<Track> = Vec::new();
     {
         let mut a = active_lock();
-        let mut seen = HashSet::new();
         for tr in tracks {
             let key = ui_key(&tr);
             if b.is_downloaded(&tr) {
                 skipped.push(tr);
-            } else if a.contains_key(&key) || !seen.insert(key.clone()) {
+            } else if a.contains_key(&key) {
                 // Running already: its own events go on.
             } else {
-                let cancel = Arc::new(CancelToken::default());
+                let cancel = Arc::new(DownloadToken::default());
                 a.insert(key, ActiveDownload { track: tr.clone(), cancel: cancel.clone() });
                 jobs.push((tr, cancel));
             }
@@ -201,6 +205,7 @@ fn start_downloads(core: &Arc<Core>, tracks: Vec<Track>, auto: bool, silent: boo
                     if cancel.is_cancelled() {
                         return (tr, cancel, JobOutcome::Cancelled);
                     }
+                    cancel.started.store(true, Ordering::Relaxed);
                     let r = tokio::select! {
                         biased;
                         _ = cancel.cancelled() => JobOutcome::Cancelled,
@@ -1044,13 +1049,13 @@ mod tests {
 
     #[tokio::test]
     async fn cancel_token_resolves_immediately_and_wakes_waiters() {
-        let token = CancelToken::default();
+        let token = DownloadToken::default();
         assert!(!token.is_cancelled());
         token.cancel();
         assert!(token.is_cancelled());
         tokio::time::timeout(Duration::from_millis(200), token.cancelled()).await.expect("should resolve immediately");
 
-        let token = Arc::new(CancelToken::default());
+        let token = Arc::new(DownloadToken::default());
         let waiter = {
             let token = token.clone();
             tokio::spawn(async move {

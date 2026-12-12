@@ -293,6 +293,9 @@ pub fn parse_spotify_json_lists(text: &str, name: &str) -> anyhow::Result<Vec<Pa
 
 pub fn parse_spotify_json(text: &str, name: &str) -> anyhow::Result<ParsedList> {
     let v: Value = serde_json::from_str(text)?;
+    if v.as_array().is_some_and(|rows| rows.iter().any(|r| r.get("trackId").is_some() && r.get("artists").is_some())) {
+        return super::liner::saved_list(v, name);
+    }
     let mut list_name = name.to_string();
     let mut tracks: Vec<Track> = Vec::new();
     let mut seen = std::collections::HashSet::new();

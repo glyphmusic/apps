@@ -337,6 +337,11 @@ async function fail(r: Response): Promise<never> {
     else if (e?.error && typeof e.error === "string") message = e.error;
     if (typeof e?.retry_after_s === "number") retry = e.retry_after_s;
   } catch { /* not JSON */ }
+  const header = r.headers.get("retry-after")?.trim();
+  if (header) {
+    const seconds = /^\d+$/.test(header) ? Number(header) : Math.ceil((Date.parse(header) - Date.now()) / 1000);
+    if (Number.isFinite(seconds)) retry = Math.max(0, retry ?? 0, seconds);
+  }
   throw new ApiError(r.status, code, message, retry, explicitGx);
 }
 
@@ -383,6 +388,85 @@ async function sendJson<T>(
 export function wireTrack(t: Track): Track {
   const { id, source, title, artist, album, duration_ms, cover_url, isrc, permalink, external_ids, explicit, explicit_rating } = t;
   return { id, source, title, artist, album, duration_ms, cover_url, isrc, permalink, external_ids, explicit, ...(explicit_rating ? { explicit_rating } : {}) };
+}
+
+// Keep pending names in the map until the reply arrives so a verification
+// request can also join a portrait request that has already left the browser.
+interface ArtistJob {
+  name: string;
+  result: Promise<ArtistMetaItem | undefined>;
+  resolve: (item: ArtistMetaItem | undefined) => void;
+  reject: (error: unknown) => void;
+}
+interface ArtistQueue {
+  auth?: string;
+  saver: boolean;
+  jobs: Map<string, ArtistJob>;
+}
+let artistQueue: ArtistQueue | undefined;
+let artistPause: { until: number; error: ApiError } | undefined;
+
+async function drainArtists(queue: ArtistQueue) {
+  await new Promise(resolve => setTimeout(resolve, 45));
+  try {
+    while (queue.jobs.size) {
+      if (queue.auth !== optionalAuth?.() || queue.saver !== dataSaverHeader) {
+        throw new DOMException("Artist request context changed", "AbortError");
+      }
+      // The Worker resolves up to ten uncached artists per call.
+      const batch: ArtistJob[] = [];
+      for (const job of queue.jobs.values()) {
+        batch.push(job);
+        if (batch.length === 10) break;
+      }
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 10_000);
+      const { items } = await sendJson<{ items: ArtistMetaItem[] }>(
+        "POST", "/v1/artists/meta", { names: batch.map(job => job.name) }, queue.auth, controller.signal, false,
+      ).finally(() => clearTimeout(timeout));
+      const byName = new Map(items.map(item => [item.name.trim().toLowerCase(), item]));
+      for (const job of batch) {
+        const key = job.name.toLowerCase();
+        queue.jobs.delete(key);
+        job.resolve(byName.get(key));
+      }
+    }
+  } catch (error) {
+    if (error instanceof ApiError && (error.status === 429 || error.status === 503 || error.code === "banned")) {
+      const blocked = error.code === "temporarily_blocked" || error.code === "banned";
+      const seconds = Math.min(86_400, Math.max(1, error.retryAfter ?? (blocked ? 900 : 5)));
+      artistPause = { until: Date.now() + seconds * 1000, error };
+    }
+    for (const job of queue.jobs.values()) job.reject(error);
+  } finally {
+    if (artistQueue === queue) artistQueue = undefined;
+  }
+}
+
+async function artistsMeta(names: string[]) {
+  if (artistPause && artistPause.until > Date.now()) throw artistPause.error;
+  artistPause = undefined;
+  const auth = optionalAuth?.();
+  if (!artistQueue || artistQueue.auth !== auth || artistQueue.saver !== dataSaverHeader) {
+    artistQueue = { auth, saver: dataSaverHeader, jobs: new Map() };
+    void drainArtists(artistQueue);
+  }
+  const jobs = artistQueue.jobs;
+  const results = new Set<ArtistJob["result"]>();
+  for (const raw of names) {
+    const name = raw.trim();
+    if (!name) continue;
+    const key = name.toLowerCase();
+    let job = jobs.get(key);
+    if (!job) {
+      let resolve!: ArtistJob["resolve"], reject!: ArtistJob["reject"];
+      const result = new Promise<ArtistMetaItem | undefined>((ok, fail) => { resolve = ok; reject = fail; });
+      job = { name, result, resolve, reject };
+      jobs.set(key, job);
+    }
+    results.add(job.result);
+  }
+  return { items: (await Promise.all(results)).filter((item): item is ArtistMetaItem => !!item) };
 }
 
 export const server = {
@@ -533,8 +617,7 @@ export const server = {
     sendJson<{ count: number }>("POST", "/v1/artist/follows", { names }),
 
   /** Batch service-based verification + portrait URLs for multiple artists. */
-  artistsMeta: (names: string[]) =>
-    sendJson<{ items: ArtistMetaItem[] }>("POST", "/v1/artists/meta", { names }),
+  artistsMeta,
 
   tasteTags: (artists: string[]) =>
     sendJson<{ items: { artist: string; genres?: string[]; moods?: string[]; eras?: string[]; tags?: string[]; similar?: string[] }[] }>(

@@ -704,20 +704,22 @@ fn norm_amp(s: &str) -> String {
 fn search_artists(tracks: &[Track], query: &str, lib: &glyph_core::Library, max: usize) -> Vec<Value> {
     let q = norm_amp(&plain_query(query));
     let split_artist = glyph_protocol::taste::split_artist_query(&q).map(|s| norm_amp(&s.artist));
-    let mut found: Vec<(String, Track, usize)> = Vec::new();
+    let mut found: Vec<(String, &Track, usize)> = Vec::new();
+    let mut positions = std::collections::HashMap::new();
     for tr in tracks {
         let name = glyph_core::dedupe::primary_artist(&tr.artist);
         if name.is_empty() {
             continue;
         }
-        match found.iter_mut().find(|(n, _, _)| n.eq_ignore_ascii_case(&name)) {
-            Some(f) => f.2 += 1,
-            None => found.push((name, tr.clone(), 1)),
-        }
+        let index = *positions.entry(name.to_ascii_lowercase()).or_insert_with(|| {
+            found.push((name, tr, 0));
+            found.len() - 1
+        });
+        found[index].2 += 1;
     }
-    let score = |n: &str, count: usize| -> i32 {
+    let score = |n: &str| -> i32 {
         let l = norm_amp(n);
-        let m = if l == q || split_artist.as_deref() == Some(l.as_str()) {
+        if l == q || split_artist.as_deref() == Some(l.as_str()) {
             1000
         } else if l.starts_with(&q) || split_artist.as_deref().is_some_and(|a| l.starts_with(a)) {
             500
@@ -730,12 +732,15 @@ fn search_artists(tracks: &[Track], query: &str, lib: &glyph_core::Library, max:
             100
         } else {
             0
-        };
-        m + count as i32
+        }
     };
-    // Only artists that match the query, or that clearly dominate the results.
-    found.retain(|(n, _, c)| (score(n, 0) > 0 || *c >= 3) && !lib.is_hidden(n));
-    found.sort_by_key(|(n, _, c)| -score(n, *c));
+    // Score each artist once and keep the first appearance as the tie breaker.
+    let mut found: Vec<_> = found.into_iter().filter_map(|(name, track, count)| {
+        let relevance = score(&name);
+        ((relevance > 0 || count >= 3) && !lib.is_hidden(&name))
+            .then_some((name, track, relevance + count as i32))
+    }).collect();
+    found.sort_by_key(|(_, _, score)| -*score);
     found.into_iter().take(max).map(|(n, t, _)| json!({ "name": n, "track": t })).collect()
 }
 
@@ -815,14 +820,13 @@ fn results(core: &Core, loading: bool) -> Value {
     let c = &st.search;
     // Albums: the songs' albums, grouped.
     let mut albums: Vec<Value> = Vec::new();
-    let mut seen_albums: Vec<(String, String)> = Vec::new();
+    let mut seen_albums = HashSet::new();
     for t in &c.tracks {
         let Some(al) = &t.album else { continue };
         let key = (al.to_lowercase(), t.artist.to_lowercase());
-        if seen_albums.contains(&key) {
+        if !seen_albums.insert(key) {
             continue;
         }
-        seen_albums.push(key);
         albums.push(json!({
             "id": format!("album:{al}|{}", t.artist), "title": al, "artist": t.artist, "kind": "album",
             "year": Value::Null, "date": Value::Null, "cover_url": t.cover_url,
@@ -1206,24 +1210,25 @@ async fn run_search(core: &Arc<Core>, query: &str, page: usize) -> Res<Value> {
         st.search.loading = true;
         seq
     };
-    // Mixes for the query show at once (cached, or from the library and
-    // feeds); the server's theme songs come in next to the search.
-    if !crate::storage::is_offline() {
-        search_mixes(core, seq, query);
-        ask_server_theme(core, seq, query);
-        if !core.st().search.mixes.is_empty() {
-            emit_results(core, true);
-        }
-    }
     if crate::storage::is_offline() {
         search_offline(core, query);
         core.st().search.loading = false;
         let v = results(core, false);
         return Ok(v);
     }
-    let b = core.backend_or_err()?;
     let ops = glyph_core::search_ops::SearchOps::parse(query);
     let (plain, phrases) = glyph_core::taste::parse_query(&ops.query());
+    // The backend starts the stream on its runtime while we build local mixes and taste.
+    let search = core.backend_or_err().map(|b| {
+        let stream = b.search(&plain);
+        (b, stream)
+    });
+    search_mixes(core, seq, query);
+    ask_server_theme(core, seq, query);
+    if !core.st().search.mixes.is_empty() {
+        emit_results(core, true);
+    }
+    let (b, mut stream) = search?;
     let taste = {
         let st = core.st();
         if st.config.taste.enabled {
@@ -1233,7 +1238,7 @@ async fn run_search(core: &Arc<Core>, query: &str, page: usize) -> Res<Value> {
         }
     };
     // Lines of lyrics also find songs (a separate section, its own request).
-    let lq = glyph_core::search_ops::SearchOps::parse(query).text;
+    let lq = ops.text.clone();
     if glyph_core::lyricsearch::looks_like_lyrics(&lq) {
         let (core, b) = (core.clone(), b.clone());
         crate::rt::spawn(async move {
@@ -1256,7 +1261,6 @@ async fn run_search(core: &Arc<Core>, query: &str, page: usize) -> Res<Value> {
             emit_results(&core, loading);
         });
     }
-    let mut stream = b.search(&plain);
     let deadline = Instant::now() + Duration::from_secs(6);
     const EMIT_COALESCE: Duration = Duration::from_millis(35);
     let mut last_emit = Instant::now() - EMIT_COALESCE;

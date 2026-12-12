@@ -80,6 +80,7 @@ pub fn prewarm(url: String) {
         struct Active;
         impl Drop for Active { fn drop(&mut self) { ACTIVE.fetch_sub(1, std::sync::atomic::Ordering::SeqCst); } }
         let _active = Active;
+        if completed_audio(&url).is_some() { return; }
         if let Ok(mut source) = HttpSource::open(&url) {
             source.prefetch_enabled = false;
             let _ = io::copy(&mut source.take(PREWARM_BYTES), &mut io::sink());
@@ -98,6 +99,15 @@ pub fn set_local_access_provider(provider: LocalAccess) { *LOCAL_ACCESS.write().
 fn local_access(url: &str) -> Option<(Vec<(String,String)>, Option<std::path::PathBuf>)> {
     LOCAL_ACCESS.read().unwrap().as_ref()?(url)
 }
+// Only the app's local extractor can associate a signed URL with a file.
+// Its background download may have finished between prefetch and playback.
+fn completed_audio(url: &str) -> Option<std::fs::File> {
+    let (_, path) = local_access(url)?;
+    let file = std::fs::File::open(path?).ok()?;
+    let metadata = file.metadata().ok()?;
+    (metadata.is_file() && metadata.len() > 0).then_some(file)
+}
+
 fn local_headers(url: &str) -> reqwest::header::HeaderMap {
     let mut headers = reqwest::header::HeaderMap::new();
     if let Some((values, _)) = local_access(url) {
@@ -135,11 +145,28 @@ const RETRIES: usize = 3;
 const REFILL_BACKOFF_MS: [u64; 7] = [0, 300, 700, 1200, 2000, 3000, 4000];
 
 pub fn client() -> reqwest::Result<reqwest::blocking::Client> {
-    reqwest::blocking::Client::builder()
+    pooled_client(false)
+}
+
+/// Reuse the blocking runtime and connections across prefetch, playback and
+/// seeking. Credentials stay on each request and never follow a redirect.
+fn pooled_client(protected: bool) -> reqwest::Result<reqwest::blocking::Client> {
+    use std::sync::OnceLock;
+    static PUBLIC: OnceLock<reqwest::blocking::Client> = OnceLock::new();
+    static PROTECTED: OnceLock<reqwest::blocking::Client> = OnceLock::new();
+    let pool = if protected { &PROTECTED } else { &PUBLIC };
+    if let Some(client) = pool.get() {
+        return Ok(client.clone());
+    }
+    let builder = reqwest::blocking::Client::builder()
         .connect_timeout(Duration::from_secs(10))
-        .no_gzip()
-        .user_agent(concat!("Glyph/", env!("CARGO_PKG_VERSION")))
-        .build()
+        .pool_max_idle_per_host(4);
+    let client = if protected {
+        builder.redirect(reqwest::redirect::Policy::none())
+    } else {
+        builder.no_gzip().user_agent(concat!("Glyph/", env!("CARGO_PKG_VERSION")))
+    }.build()?;
+    Ok(pool.get_or_init(|| client).clone())
 }
 
 /// Parse `Content-Range: bytes 0-99/1234` -> total length.
@@ -224,7 +251,7 @@ impl HttpSource {
         }
         let bearer = credential(url);
         let account = account_credential(url);
-        let client = if bearer.is_some() || account.is_some() { reqwest::blocking::Client::builder().redirect(reqwest::redirect::Policy::none()).connect_timeout(Duration::from_secs(10)).build() } else { client() }.map_err(io_err)?;
+        let client = pooled_client(bearer.is_some() || account.is_some()).map_err(io_err)?;
         if let Some(cache) = range_cache::Entry::open(url, None) {
             if let Some(buf) = cache.read(0, FIRST_CHUNK) {
                 return Ok(Self { client, url: url.into(), pos: 0, buf, buf_start: 0,
@@ -562,6 +589,10 @@ impl AudioSource {
 
     pub fn open_cancellable(url: &str, cancel: Option<Arc<AtomicBool>>) -> io::Result<Self> {
         if url.starts_with("http://") || url.starts_with("https://") {
+            if is_cancelled(cancel.as_ref()) { return Err(cancelled_err()); }
+            if let Some(file) = completed_audio(url) {
+                return Ok(Self::File(file));
+            }
             HttpSource::open_cancellable(url, cancel).map(Self::Http)
         } else {
             let path = url.strip_prefix("file://").unwrap_or(url);
@@ -752,6 +783,13 @@ mod tests {
         let mut tail = Vec::new();
         source.read_to_end(&mut tail).unwrap();
         assert_eq!(tail, data[data.len() - 37..]);
+        // The original server is now gone. Reopening must work from byte zero.
+        let mut replay = AudioSource::open(&url).unwrap();
+        assert!(matches!(replay, AudioSource::File(_)));
+        let mut first = [0; 37];
+        replay.read_exact(&mut first).unwrap();
+        assert_eq!(first, data[..37]);
+        drop(replay);
         std::fs::remove_file(path).unwrap();
     }
 

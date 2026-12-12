@@ -20,6 +20,14 @@ $ver = $Version.TrimStart('v')
 $tag = "v$ver"
 $workerDir = Join-Path $PSScriptRoot '..\..\glyph-server\crates\glyph-server-worker'
 
+# Rolling prereleases have no combined signature until all selected platforms passed.
+$release = gh release view $tag --repo glyphmusic/apps --json isDraft,assets | ConvertFrom-Json
+if ($LASTEXITCODE -ne 0 -or $release.isDraft -or
+    'SHA256SUMS.txt' -notin $release.assets.name -or
+    'SHA256SUMS.txt.minisig' -notin $release.assets.name) {
+    throw "Cannot promote $tag before the combined signed checksums are available."
+}
+
 Write-Host "1/2 Marking $tag as Latest (stable) on glyphmusic/apps..."
 gh release edit $tag --repo glyphmusic/apps --prerelease=false --latest
 if ($LASTEXITCODE -ne 0) { throw "gh release edit failed" }

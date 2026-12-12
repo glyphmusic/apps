@@ -1300,6 +1300,16 @@ pub fn migrate_discard(core: C<'_>) {
     transfer::migrate_discard(&core)
 }
 
+#[tauri::command]
+pub fn liner_detected() -> bool {
+    glyph_core::import::liner::saved_path().is_some()
+}
+
+#[tauri::command]
+pub async fn liner_saved() -> Option<String> {
+    tokio::task::spawn_blocking(glyph_core::import::liner::saved_metadata).await.ok()?.ok()
+}
+
 #[tauri::command(rename_all = "snake_case")]
 pub fn migrate_pasted(text: String) -> (usize, usize) {
     transfer::migrate_pasted(text)

@@ -701,6 +701,11 @@ pub async fn peek_link_meta(
                 let cover = v["thumbnail_url"].as_str().map(str::to_string);
                 Some((title, cover, None))
             }
+            R::LinerAlbum(id) | R::LinerPlaylist(id) => {
+                let kind = if matches!(src, R::LinerAlbum(_)) { "album" } else { "playlist" };
+                let (name, tracks) = super::liner::fetch(http, kind, id).await.ok()?;
+                Some((name, None, Some(tracks.len())))
+            }
             R::YouTubePlaylist(id) => {
                 let canon = format!("https://www.youtube.com/playlist?list={id}");
                 let v: Value = http
@@ -805,6 +810,8 @@ impl Pasted {
 fn youtube_video_id(url: &reqwest::Url) -> Option<String> {
     let host = url.host_str()?.trim_start_matches("www.").to_lowercase();
     let id = match host.as_str() {
+        "link.tryliner.fun" if url.path().trim_end_matches('/') == "/track" =>
+            url.query_pairs().find(|(k, _)| k == "id").map(|(_, v)| v.into_owned()),
         "youtu.be" => url.path_segments()?.next().map(str::to_string),
         "youtube.com" | "m.youtube.com" | "music.youtube.com" => url.query_pairs().find(|(k, _)| k == "v").map(|(_, v)| v.to_string()).or_else(|| {
             // youtube.com/shorts/<id>, /live/<id>

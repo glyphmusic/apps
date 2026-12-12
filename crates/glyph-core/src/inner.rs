@@ -26,33 +26,23 @@ impl Inner {
         let lyrics_cache = LyricsCache::new(paths::data_dir().join("lyrics"));
 
         library::set_playlist_track_limit(library::MAX_PLAYLIST_TRACKS);
-        let mut mode = BackendMode::Direct;
-        let mut server = None;
-        let mut server_providers = None;
-        let mut server_rates = false;
-        let mut server_wrong_song = false;
-        let mut server_taste = false;
-        let mut server_taste_engine = false;
-        let mut server_taste_theme = false;
         let url = server_client::normalize_base_url(config.effective_server_url());
-        if !url.is_empty() {
+        let server = if url.is_empty() {
+            None
+        } else {
             let key_url = url.clone();
             let token = tokio::task::spawn_blocking(move || server_access::load(&key_url)).await.ok().flatten();
-            let client = ServerClient::new(&url, http.clone(), server_client::install_id()).with_bearer(token)?;
+            Some(ServerClient::new(&url, http.clone(), server_client::install_id()).with_bearer(token)?)
+        };
+        let mut inner = Inner {
+            config: Arc::new(config), mode: BackendMode::Direct, http, providers, cooldowns, resolver,
+            covers: Arc::new(covers.with_server(server.clone())), lyrics_cache: Arc::new(lyrics_cache),
+            server, server_providers: None, server_rates: false, server_wrong_song: false,
+            server_taste: false, server_taste_engine: false, server_taste_theme: false,
+        };
+        if let Some(client) = &inner.server {
             match client.check_compat().await {
-                Ok(Compat::Compatible(h)) => {
-                    if crate::outage::is_official(&url) { crate::outage::clear(); }
-                    crate::app_outdated::note_health(h.min_app_version.as_deref());
-                    library::set_playlist_track_limit(h.playlist_max_tracks);
-                    server_rates = h.supports(glyph_protocol::capability::RATINGS);
-                    server_wrong_song = h.supports(glyph_protocol::capability::WRONG_SONG);
-                    server_taste = h.supports(glyph_protocol::capability::TASTE);
-                    server_taste_engine = h.supports(glyph_protocol::capability::TASTE_ENGINE);
-                    server_taste_theme = h.supports(glyph_protocol::capability::TASTE_THEME);
-                    server_providers = Some(h.providers);
-                    mode = BackendMode::Server { url, server_version: h.server_version };
-                    server = Some(client);
-                }
+                Ok(Compat::Compatible(h)) => inner.apply_health(url, h),
                 Ok(Compat::Incompatible(h)) => {
                     tracing::warn!(
                         server = h.protocol_version,
@@ -64,17 +54,29 @@ impl Inner {
                 Err(e) => {
                     tracing::warn!("server {url} unreachable: {e}");
                     crate::outage::note(&url, &e).await;
-                    server_providers = Some(vec![]);
-                    mode = BackendMode::Server { url, server_version: "offline".into() };
-                    server = Some(client);
-                },
+                    inner.server_providers = Some(vec![]);
+                    inner.mode = BackendMode::Server { url, server_version: "offline".into() };
+                }
             }
         } else {
             crate::app_outdated::note_health(None);
         }
-        let covers = Arc::new(covers.with_server(server.clone()));
-        let lyrics_cache = Arc::new(lyrics_cache);
-        Ok(Inner { config: Arc::new(config), mode, http, providers, cooldowns, resolver, server, server_providers, server_rates, server_wrong_song, server_taste, server_taste_engine, server_taste_theme, covers, lyrics_cache })
+        Ok(inner)
+    }
+
+    /// The compatibility probe already checked the protocol and server credentials.
+    pub(super) fn apply_health(&mut self, url: String, h: glyph_protocol::HealthResponse) {
+        use glyph_protocol::capability;
+        if crate::outage::is_official(&url) { crate::outage::clear(); }
+        crate::app_outdated::note_health(h.min_app_version.as_deref());
+        library::set_playlist_track_limit(h.playlist_max_tracks);
+        self.server_rates = h.supports(capability::RATINGS);
+        self.server_wrong_song = h.supports(capability::WRONG_SONG);
+        self.server_taste = h.supports(capability::TASTE);
+        self.server_taste_engine = h.supports(capability::TASTE_ENGINE);
+        self.server_taste_theme = h.supports(capability::TASTE_THEME);
+        self.server_providers = Some(h.providers);
+        self.mode = BackendMode::Server { url, server_version: h.server_version };
     }
 
     /// The server, unless it is the official one and that is out (see
@@ -604,12 +606,9 @@ impl Inner {
                 config::AudioQuality::High => "high",
                 _ => "standard",
             };
-            // Fast path: when YouTube is wanted and the server serves YouTube,
-            // reuse an already-known/cached video id or resolve a sure match
-            // locally in a few hundred ms, skipping the slow `POST /v1/download`
-            // Worker + companion search round-trip altogether.
-            let mut hinted: Option<Track> = None;
-            if youtube_wanted {
+            let youtube_only = self.config.providers.youtube_only;
+            let prefer_youtube = youtube_wanted && (youtube_only || priority.first() == Some(&ProviderId::YouTube));
+            if youtube_wanted && server_has_youtube {
                 let known_id = provider::id_at(ProviderId::YouTube, t)
                     .filter(|id| ytdlp::valid_video_id(id))
                     .map(str::to_string)
@@ -619,24 +618,63 @@ impl Inner {
                             .filter(|(m, c)| *c >= 0.7 && ytdlp::valid_video_id(&m.id))
                             .map(|(m, _)| m.id)
                     });
-                let id = match known_id {
-                    Some(id) => Some(id),
-                    None if self.config.providers.youtube_only || priority.first() == Some(&ProviderId::YouTube) => {
-                        hinted = self.youtube_id_hint(t).await;
-                        hinted
-                            .as_ref()
-                            .and_then(|h| provider::id_at(ProviderId::YouTube, h))
-                            .filter(|id| ytdlp::valid_video_id(id))
-                            .map(str::to_string)
-                    }
-                    None => None,
-                };
-                if let Some(id) = id.filter(|_| server_has_youtube) {
+                if let Some(id) = known_id {
                     return Ok(Some((ProviderId::YouTube, server.download_youtube_url(&id, quality))));
                 }
             }
-            let lookup_track = hinted.as_ref().unwrap_or(t);
-            let lookup = match server.download_url_with_priority(lookup_track, &priority, self.config.providers.youtube_only).await {
+            let request = server.download_url_with_priority(t, &priority, youtube_only);
+            tokio::pin!(request);
+            let mut early = None;
+            let mut hinted = None;
+            if prefer_youtube {
+                // A shared server match is often ready in one round trip. Only one
+                // job may start this lookup early, even across simultaneous batches.
+                static EARLY: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(1);
+                let use_server = server_has_youtube && !self.config.providers.local_search
+                    && self.config.providers.youtube_mode == config::YouTubeMode::Server;
+                if let Some(_permit) = EARLY.try_acquire().ok().filter(|_| use_server) {
+                    let local = async {
+                        tokio::time::sleep(std::time::Duration::from_millis(75)).await;
+                        self.youtube_id_hint(t).await
+                    };
+                    tokio::pin!(local);
+                    tokio::select! {
+                        result = &mut request => {
+                            // A different provider or no match must not displace
+                            // a sure YouTube match. Keep the reply for fallback.
+                            let try_local = match &result {
+                                Ok(Some((ProviderId::YouTube, url))) => {
+                                    let prefix = format!("{}/v1/download/youtube/", server.base_url().trim_end_matches('/'));
+                                    !url.strip_prefix(&prefix).is_some_and(ytdlp::valid_video_id)
+                                }
+                                Ok(_) => true,
+                                Err(e) => e.downcast_ref::<server_client::ServerError>()
+                                    .is_none_or(|err| err.status == 404 || err.status >= 500),
+                            };
+                            if try_local {
+                                hinted = local.await;
+                            }
+                            early = Some(result);
+                        }
+                        hint = &mut local => hinted = hint,
+                    }
+                } else {
+                    hinted = self.youtube_id_hint(t).await;
+                }
+                if server_has_youtube {
+                    if let Some(id) = hinted.as_ref().and_then(|h| provider::id_at(ProviderId::YouTube, h))
+                        .filter(|id| ytdlp::valid_video_id(id))
+                    {
+                        return Ok(Some((ProviderId::YouTube, server.download_youtube_url(id, quality))));
+                    }
+                }
+            }
+            let result = match (early, hinted) {
+                (Some(result), _) => result,
+                (None, Some(track)) => server.download_url_with_priority(&track, &priority, youtube_only).await,
+                (None, None) => request.await,
+            };
+            let lookup = match result {
                 Ok(hit) => hit,
                 Err(e) => {
                     if crate::outage::note(server.base_url(), &e).await.is_some() { tracing::info!("official server out, downloading locally"); break 'server; }
