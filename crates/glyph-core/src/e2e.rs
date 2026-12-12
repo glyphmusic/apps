@@ -21,6 +21,7 @@ use chacha20poly1305::aead::{Aead, KeyInit, Payload};
 use chacha20poly1305::{XChaCha20Poly1305, XNonce};
 use glyph_protocol::{sync_kind as kind, vault_kdf, SyncItem};
 use hmac::{Hmac, Mac};
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
@@ -91,6 +92,13 @@ fn open(key: &[u8; 32], aad: &[u8], v: &Value) -> Option<Vec<u8>> {
 #[derive(Clone, PartialEq, Eq)]
 pub struct DataKey([u8; 32]);
 
+/// Authenticated ordering metadata for one encrypted item operation.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+pub struct ItemVersion {
+    pub updated_at: u64,
+    pub operation: String,
+}
+
 impl std::fmt::Debug for DataKey {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(f, "DataKey({})", self.kid())
@@ -143,47 +151,97 @@ impl DataKey {
         hex(&hmac(&self.sub("glyph-rotate-v1"), &[new_kid.as_bytes(), device_id.as_bytes(), epk.as_bytes()]))
     }
 
-    fn item_aad(enc_kind: &str, blinded: &str) -> Vec<u8> {
-        format!("glyph-e2e-v1\0{enc_kind}\0{blinded}").into_bytes()
+    fn item_aad(enc_kind: &str, blinded: &str, operation: &str) -> Vec<u8> {
+        format!("glyph-e2e-v2\0{enc_kind}\0{blinded}\0{operation}").into_bytes()
     }
 
-    /// The encrypted form of a plain item (tombstones stay tombstones).
+    /// Authenticated ordering metadata carried by a version 2 encrypted item.
+    pub(crate) fn item_version(item: &SyncItem, authenticated_updated_at: u64) -> Option<ItemVersion> {
+        let value = item.value.as_ref()?;
+        if value["v"].as_u64() != Some(2) {
+            return None;
+        }
+        let operation = value["op"].as_str()?;
+        if unb64(operation)?.len() != 16 {
+            return None;
+        }
+        Some(ItemVersion { updated_at: authenticated_updated_at, operation: operation.to_string() })
+    }
+
+    /// The encrypted form of a plain item. Logical tombstones stay encrypted.
     pub fn seal_item(&self, item: &SyncItem) -> SyncItem {
         let enc_kind = if item.kind == kind::PLAYLIST { kind::E2E_PLAYLIST } else { kind::E2E };
         let blinded = self.blind(&item.kind, &item.key);
-        let value = item.value.as_ref().filter(|_| !item.deleted).map(|v| {
-            let plain = serde_json::to_vec(&json!({ "k": item.kind, "key": item.key, "v": v })).unwrap_or_default();
-            let mut sealed = seal(&self.sub("glyph-item-v1"), &Self::item_aad(enc_kind, &blinded), &pad(&deflate(&plain)));
-            sealed["v"] = json!(1);
-            sealed["kid"] = json!(self.kid());
-            sealed
-        });
-        SyncItem { kind: enc_kind.into(), key: blinded, deleted: value.is_none(), value, updated_at: item.updated_at, rev: item.rev }
+        let operation = b64(&random::<16>());
+        let deleted = item.deleted || item.value.is_none();
+        let plain = serde_json::to_vec(&json!({
+            "k": item.kind,
+            "key": item.key,
+            "v": item.value,
+            "d": deleted,
+            "at": item.updated_at,
+            "op": operation,
+        }))
+        .unwrap_or_default();
+        let mut sealed = seal(&self.sub("glyph-item-v2"), &Self::item_aad(enc_kind, &blinded, &operation), &pad(&deflate(&plain)));
+        sealed["v"] = json!(2);
+        sealed["kid"] = json!(self.kid());
+        sealed["op"] = json!(operation);
+        SyncItem { kind: enc_kind.into(), key: blinded, deleted: false, value: Some(sealed), updated_at: item.updated_at, rev: item.rev }
     }
 
-    /// The plain item inside an encrypted one. `Err` when it does not
-    /// authenticate (changed on the way, or another key); tombstones need
-    /// `lookup` (blinded key -> plain key) and are `Ok(None)` when unknown.
-    pub fn open_item(&self, item: &SyncItem, lookup: impl Fn(&str) -> Option<(String, String)>) -> Result<Option<SyncItem>, OpenError> {
+    /// The plain item inside an encrypted one. `Err` when any operation field
+    /// does not authenticate (changed on the way, or another key).
+    pub fn open_item(&self, item: &SyncItem) -> Result<Option<SyncItem>, OpenError> {
         if item.deleted || item.value.is_none() {
-            return Ok(lookup(&item.key).map(|(k, key)| SyncItem { kind: k, key, value: None, updated_at: item.updated_at, deleted: true, rev: item.rev }));
+            return Err(OpenError::Tampered);
         }
         let v = item.value.as_ref().unwrap();
-        if v["kid"].as_str() != Some(self.kid().as_str()) {
-            return Err(OpenError::OtherKey(v["kid"].as_str().unwrap_or_default().to_string()));
+        match v["v"].as_u64() {
+            Some(2) => {}
+            Some(1) => return Err(OpenError::Legacy),
+            _ => return Err(OpenError::Tampered),
         }
-        let plain = open(&self.sub("glyph-item-v1"), &Self::item_aad(&item.kind, &item.key), v)
+        let Some(kid) = v["kid"].as_str() else { return Err(OpenError::Tampered) };
+        if kid != self.kid() {
+            return Err(OpenError::OtherKey(kid.to_string()));
+        }
+        let Some(operation) = v["op"].as_str().filter(|op| unb64(op).is_some_and(|b| b.len() == 16)) else {
+            return Err(OpenError::Tampered);
+        };
+        let plain = open(&self.sub("glyph-item-v2"), &Self::item_aad(&item.kind, &item.key, operation), v)
             .and_then(|p| unpad(&p))
             .and_then(|p| inflate(&p))
             .ok_or(OpenError::Tampered)?;
         let inner: Value = serde_json::from_slice(&plain).map_err(|_| OpenError::Tampered)?;
-        let (Some(k), Some(key)) = (inner["k"].as_str(), inner["key"].as_str()) else { return Err(OpenError::Tampered) };
+        let (Some(k), Some(key), Some(deleted), Some(updated_at), Some(inner_operation)) = (
+            inner["k"].as_str(),
+            inner["key"].as_str(),
+            inner["d"].as_bool(),
+            inner["at"].as_u64(),
+            inner["op"].as_str(),
+        ) else {
+            return Err(OpenError::Tampered);
+        };
+        let Some(inner_value) = inner.get("v") else { return Err(OpenError::Tampered) };
         // The blinded key is part of the authenticated data; this keeps an
         // item from being presented under a different plain key.
-        if self.blind(k, key) != item.key || (k == kind::PLAYLIST) != (item.kind == kind::E2E_PLAYLIST) {
+        if self.blind(k, key) != item.key
+            || (k == kind::PLAYLIST) != (item.kind == kind::E2E_PLAYLIST)
+            || inner_operation != operation
+            || (deleted && !inner_value.is_null())
+        {
             return Err(OpenError::Tampered);
         }
-        Ok(Some(SyncItem { kind: k.into(), key: key.into(), value: Some(inner["v"].clone()), updated_at: item.updated_at, deleted: false, rev: item.rev }))
+        Ok(Some(SyncItem {
+            kind: k.into(),
+            key: key.into(),
+            value: (!deleted).then(|| inner_value.clone()),
+            updated_at,
+            deleted,
+            // The server revision is only the transport cursor used by sync.
+            rev: item.rev,
+        }))
     }
 }
 
@@ -191,6 +249,8 @@ impl DataKey {
 pub enum OpenError {
     /// Encrypted with another data key (this kid).
     OtherKey(String),
+    /// An unauthenticated version 1 item waiting for local migration.
+    Legacy,
     /// Does not authenticate: changed after it was encrypted.
     Tampered,
 }
@@ -451,17 +511,14 @@ mod tests {
         assert!(!sealed.key.contains("audius"));
         let text = serde_json::to_string(&sealed).unwrap();
         assert!(!text.contains("Song") && !text.contains("Abc12"));
-        assert_eq!(k.open_item(&sealed, |_| None).unwrap(), Some(plain));
+        assert_eq!(k.open_item(&sealed).unwrap(), Some(plain));
         let pl = k.seal_item(&item("playlist", "p1", json!({ "name": "Mix", "tracks": [] })));
         assert_eq!((pl.kind.as_str(), pl.rev), (kind::E2E_PLAYLIST, 3));
 
         let gone = SyncItem { kind: "liked".into(), key: "a".into(), value: None, updated_at: 9, deleted: true, rev: 0 };
         let sealed_gone = k.seal_item(&gone);
-        assert!(sealed_gone.deleted && sealed_gone.value.is_none());
-        let blinded = sealed_gone.key.clone();
-        let opened = k.open_item(&sealed_gone, |h| (h == blinded).then(|| ("liked".to_string(), "a".to_string()))).unwrap();
-        assert_eq!(opened, Some(gone));
-        assert_eq!(k.open_item(&sealed_gone, |_| None).unwrap(), None);
+        assert!(!sealed_gone.deleted && sealed_gone.value.is_some());
+        assert_eq!(k.open_item(&sealed_gone).unwrap(), Some(gone));
 
         let a = k.seal_item(&item("search", "query:a", json!("a")));
         let b = k.seal_item(&item("search", "query:abcdefgh", json!("abcdefghijk")));
@@ -475,15 +532,28 @@ mod tests {
         let b = k.seal_item(&item("liked", "b", json!(2)));
         let mut moved = a.clone();
         moved.key = b.key.clone();
-        assert_eq!(k.open_item(&moved, |_| None), Err(OpenError::Tampered));
+        assert_eq!(k.open_item(&moved), Err(OpenError::Tampered));
         let mut changed = a.clone();
         let ct = changed.value.as_ref().unwrap()["ct"].as_str().unwrap().to_string();
         let mut bytes = unb64(&ct).unwrap();
         bytes[0] ^= 1;
         changed.value.as_mut().unwrap()["ct"] = json!(b64(&bytes));
-        assert_eq!(k.open_item(&changed, |_| None), Err(OpenError::Tampered));
+        assert_eq!(k.open_item(&changed), Err(OpenError::Tampered));
+        let mut changed_time = a.clone();
+        changed_time.updated_at += 1;
+        assert_eq!(k.open_item(&changed_time).unwrap().unwrap().updated_at, a.updated_at);
+        let mut changed_operation = a.clone();
+        changed_operation.value.as_mut().unwrap()["op"] = json!(b64(&[7u8; 16]));
+        assert_eq!(k.open_item(&changed_operation), Err(OpenError::Tampered));
+        let mut forged_tombstone = a.clone();
+        forged_tombstone.deleted = true;
+        forged_tombstone.value = None;
+        assert_eq!(k.open_item(&forged_tombstone), Err(OpenError::Tampered));
+        let mut assigned = a.clone();
+        assigned.rev = 44;
+        assert_eq!(k.open_item(&assigned).unwrap().unwrap().rev, 44);
         let other = DataKey::generate();
-        assert!(matches!(other.open_item(&a, |_| None), Err(OpenError::OtherKey(_))));
+        assert!(matches!(other.open_item(&a), Err(OpenError::OtherKey(_))));
     }
 
     #[test]

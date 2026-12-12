@@ -235,10 +235,13 @@ read it, and the user does nothing they did not do before.
 * **Data key**: one random 32-byte key per account. Items go up as `sealed`
   (playlists: `sealed_playlist`, with the server's revision check). The key of
   an item is `HMAC(data key, kind, key)`, the value
-  `{v, kid, n, ct}`: XChaCha20-Poly1305 over the deflated, padded
-  `{k, key, v}`, with the blinded key as associated data, so an item cannot be
-  moved to another key. The sync engine still works on plain items; the layer
-  encrypts right before a push and decrypts right after a pull.
+  `{v, kid, op, n, ct}`: XChaCha20-Poly1305 over the deflated, padded
+  `{k, key, v, d, at, op}`, with the encrypted kind, blinded key and operation
+  nonce as associated data. Logical deletions remain encrypted values, and
+  clients persist the highest authenticated `(at, op)` per item to reject
+  replay. The server's `rev` remains only a transport cursor. The sync engine
+  still works on plain items; the layer encrypts right before a push and
+  decrypts right after a pull.
 * **Keyring** (`keyring` items, readable): `main` = `{kid, pw?, escrow?}`;
   `dev:<device>` = the device's X25519 public key (with an HMAC under the data
   key once the device has it); `env:<device>` = the data key sealed to that

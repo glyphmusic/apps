@@ -511,7 +511,7 @@ pub struct SyncRound {
 }
 
 /// Bumped when this version must read the whole account once.
-const E2E_VERSION: u32 = 1;
+const E2E_VERSION: u32 = 2;
 /// How often the profile's playlists are read (they stay readable).
 const PUBLIC_EVERY_MS: u64 = 60 * 60 * 1000;
 
@@ -1514,6 +1514,9 @@ impl Backend {
             // skipped keyring entries they did not know.
             if st.e2e.version < E2E_VERSION {
                 st.last_rev = 0;
+                // Replace locally held version 1 ciphertext with operations
+                // whose deletion and ordering metadata authenticate.
+                st.e2e.reseal.extend(st.e2e.sealed.clone());
                 st.e2e.version = E2E_VERSION;
             }
             let owned = acc.account.id.clone();
