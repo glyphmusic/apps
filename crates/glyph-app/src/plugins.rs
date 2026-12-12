@@ -1237,6 +1237,21 @@ fn sha256_hex(bytes: &[u8]) -> String {
     plugins::sha256_hex(bytes)
 }
 
+fn synced_own_blob_matches(expected_sha256: &str, bytes: &[u8]) -> bool {
+    sha256_hex(bytes) == expected_sha256
+}
+
+/// Uses the package identity and code status, never synced metadata, to decide
+/// whether an own plugin may be enabled without a local user action.
+fn synced_own_desired_on(
+    expected_id: &str,
+    package_id: &str,
+    package_has_code: bool,
+    remote_enabled: bool,
+) -> Option<bool> {
+    (package_id == expected_id).then_some(remote_enabled && !package_has_code)
+}
+
 /// Uploads an installed plugin's metadata (and packed `.zip` blob for own plugins)
 /// to the user's account so other signed-in devices install/update it.
 pub async fn push_plugin_to_account(core: &Arc<Core>, id: &str, apply_theme: bool, target_devices: Option<Vec<String>>) {
@@ -1363,33 +1378,48 @@ pub async fn sync_account_plugins(core: &Arc<Core>) {
 
         let need_install = !is_installed || p.updated_at > last_seen;
         if need_install {
-            let installed_ok = if p.source == "own" {
+            // The value is the state to apply after a successful install.
+            let installed_on = if p.source == "own" {
                 if let Some(sha) = p.blob_sha256.as_deref() {
                     match b.plugin_blob_get(sha.to_string()).await {
                         Ok(bytes) => {
-                            let pkg_res = crate::rt::spawn_blocking(move || plugins::read_zip(&bytes).map_err(|e| format!("{e:#}")))
-                                .await
-                                .map_err(|e| e.to_string())
-                                .and_then(|r| r);
-                            match pkg_res {
-                                Ok(pkg) => {
-                                    // Own code plugins stay off until the user turns them on here.
-                                    let code_on = !p.code && p.enabled;
-                                    install_package_opts(core, pkg, code_on, false, None).await.is_ok()
-                                }
-                                Err(e) => {
-                                    tracing::warn!(id = %p.id, "synced own plugin invalid: {e}");
-                                    false
+                            if !synced_own_blob_matches(sha, &bytes) {
+                                tracing::warn!(id = %p.id, "synced own plugin blob digest mismatch");
+                                None
+                            } else {
+                                let pkg_res = crate::rt::spawn_blocking(move || plugins::read_zip(&bytes).map_err(|e| format!("{e:#}")))
+                                    .await
+                                    .map_err(|e| e.to_string())
+                                    .and_then(|r| r);
+                                match pkg_res {
+                                    Ok(pkg) => {
+                                        let desired_on =
+                                            synced_own_desired_on(&p.id, &pkg.manifest.id, pkg.manifest.main.is_some(), p.enabled);
+                                        if let Some(desired_on) = desired_on {
+                                            // Installation also keeps code off before load and sync_code run.
+                                            install_package_opts(core, pkg, false, false, None)
+                                                .await
+                                                .ok()
+                                                .map(|_| desired_on)
+                                        } else {
+                                            tracing::warn!(id = %p.id, package_id = %pkg.manifest.id, "synced own plugin id mismatch");
+                                            None
+                                        }
+                                    }
+                                    Err(e) => {
+                                        tracing::warn!(id = %p.id, "synced own plugin invalid: {e}");
+                                        None
+                                    }
                                 }
                             }
                         }
                         Err(e) => {
                             tracing::debug!(id = %p.id, "synced plugin blob fetch failed: {e:#}");
-                            false
+                            None
                         }
                     }
                 } else {
-                    false
+                    None
                 }
             } else if let Some(repo) = p.repo.clone() {
                 // Marketplace plugin: install from GitHub.
@@ -1427,13 +1457,12 @@ pub async fn sync_account_plugins(core: &Arc<Core>) {
                     Ok::<(), String>(())
                 }
                 .await;
-                res.is_ok()
+                res.ok().map(|_| p.enabled)
             } else {
-                false
+                None
             };
 
-            if installed_ok {
-                let desired_on = if p.source == "own" && p.code { false } else { p.enabled };
+            if let Some(desired_on) = installed_on {
                 plugin_enable_inner(core, p.id.clone(), desired_on, false);
                 if p.apply_theme && p.kind == "theme" {
                     let mut cfg = core.st().config.clone();
@@ -2764,6 +2793,19 @@ fn playlist_tool(core: &Arc<Core>, func: &str, args: &Value) -> Value {
 #[cfg(test)]
 mod plugin_extra_tests {
     use super::*;
+
+    #[test]
+    fn synced_own_plugins_verify_blob_identity_and_code() {
+        let bytes = b"plugin archive";
+        let digest = sha256_hex(bytes);
+        assert!(synced_own_blob_matches(&digest, bytes));
+        assert!(!synced_own_blob_matches(&"0".repeat(64), bytes));
+
+        assert_eq!(synced_own_desired_on("notes", "notes", true, true), Some(false));
+        assert_eq!(synced_own_desired_on("theme", "theme", false, true), Some(true));
+        assert_eq!(synced_own_desired_on("theme", "theme", false, false), Some(false));
+        assert_eq!(synced_own_desired_on("expected", "other", false, true), None);
+    }
 
     fn track(title: &str, artist: &str, secs: u64, explicit: bool) -> glyph_protocol::Track {
         glyph_protocol::Track {
