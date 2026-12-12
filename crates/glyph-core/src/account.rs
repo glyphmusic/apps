@@ -1549,6 +1549,7 @@ impl Backend {
             }
             st.pulled_once = true;
             st.e2e.absorb_keyring(&pulled);
+            let migrate_pulled_plain = keys.current().is_none() && !st.e2e.keyring_seen && st.e2e.main().is_none();
 
             // Playlists on the profile stay readable for the server (it shows them).
             if now.saturating_sub(st.e2e.public_checked) > PUBLIC_EVERY_MS {
@@ -1583,9 +1584,18 @@ impl Backend {
             }
 
             settle_keys(&c, &acc, &mut st, &mut keys, official, now, &mut round).await?;
-            let mut items = if keys.current().is_some() { crate::e2e_sync::take_locked(&mut st) } else { Vec::new() };
-            items.extend(pulled);
-            let pulled_plain = crate::e2e_sync::incoming(items, &keys.keys, &mut st, &mut notices);
+            let mut pulled_plain = if keys.current().is_some() {
+                let waiting = crate::e2e_sync::take_locked(&mut st);
+                crate::e2e_sync::incoming(waiting, &keys.keys, &mut st, &mut notices)
+            } else {
+                Vec::new()
+            };
+            let received = if migrate_pulled_plain {
+                crate::e2e_sync::incoming_legacy(pulled, &keys.keys, &mut st, &mut notices)
+            } else {
+                crate::e2e_sync::incoming(pulled, &keys.keys, &mut st, &mut notices)
+            };
+            pulled_plain.extend(received);
             for it in pulled_plain {
                 if it.kind == glyph_protocol::sync_kind::PLAYLIST {
                     st.known_playlist_revs.insert(it.key.clone(), it.rev);
