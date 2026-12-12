@@ -343,14 +343,36 @@ pub fn advance_push_revs(st: &mut SyncState, accepted: &[Wire], sent_count: usiz
 /// Something about the encrypted items that the user should know.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Notice {
-    /// An encrypted item did not authenticate: changed on the server.
+    /// A protected item did not authenticate: changed on the server.
     Tampered,
 }
 
 /// Pulled (or stale) items -> plain items for [`crate::sync::apply`].
 /// `keys` are the current data key and older ones. Encrypted items no key
-/// opens wait in `locked`.
+/// opens wait in `locked`. Once encryption has been activated, only readable
+/// profile playlists are returned without authentication.
 pub fn incoming(items: Vec<SyncItem>, keys: &[DataKey], st: &mut SyncState, notices: &mut Vec<Notice>) -> Vec<SyncItem> {
+    incoming_inner(items, keys, st, notices, false)
+}
+
+/// The first full pull of an account that had no keyring yet. Its readable
+/// items predate the keyring and are returned once so they can be resealed.
+pub(crate) fn incoming_legacy(
+    items: Vec<SyncItem>,
+    keys: &[DataKey],
+    st: &mut SyncState,
+    notices: &mut Vec<Notice>,
+) -> Vec<SyncItem> {
+    incoming_inner(items, keys, st, notices, true)
+}
+
+fn incoming_inner(
+    items: Vec<SyncItem>,
+    keys: &[DataKey],
+    st: &mut SyncState,
+    notices: &mut Vec<Notice>,
+    allow_legacy_plain: bool,
+) -> Vec<SyncItem> {
     // Blinded key -> (plain key, which data key), for encrypted tombstones.
     let mut index: BTreeMap<String, (Key, usize)> = BTreeMap::new();
     if !keys.is_empty() && items.iter().any(|i| is_wire_encrypted(&i.kind) && i.deleted) {
@@ -437,17 +459,24 @@ pub fn incoming(items: Vec<SyncItem>, keys: &[DataKey], st: &mut SyncState, noti
         }
         let j = joined(&(it.kind.clone(), it.key.clone()));
         let playlist = it.kind == kind::PLAYLIST;
-        // Without the key this device cannot tell a retired readable copy
-        // from a deletion: the tombstone waits, in order, with the
-        // encrypted items.
-        if keys.is_empty() && (it.deleted || it.value.is_none()) && st.e2e.keyring.contains_key(e2e::MAIN) {
-            st.e2e.locked.insert(j, it);
+        let gone = it.deleted || it.value.is_none();
+        let e2e_active = !keys.is_empty() || st.e2e.keyring_seen || st.e2e.keyring.contains_key(e2e::MAIN);
+        let readable_public = playlist && st.e2e.public.contains(&it.key);
+        let allow_plain = !e2e_active || allow_legacy_plain || readable_public;
+        if !allow_plain {
+            // A plaintext tombstone can acknowledge retirement of a readable
+            // copy, but no unauthenticated item reaches the account sinks.
+            if gone && st.e2e.sealed.contains(&j) {
+                st.e2e.plain.remove(&j);
+                continue;
+            }
+            notices.push(Notice::Tampered);
             continue;
         }
         if playlist {
             st.e2e.plain_revs.insert(it.key.clone(), it.rev);
         }
-        if it.deleted || it.value.is_none() {
+        if gone {
             st.e2e.plain.remove(&j);
             // A readable copy retired after its encrypted copy went up.
             if st.e2e.sealed.contains(&j) {
@@ -580,7 +609,7 @@ mod tests {
         let k = DataKey::generate();
         let mut st = SyncState::default();
         let mut notices = Vec::new();
-        let pulled = incoming(vec![item("liked", "a", Some(json!({"t": 1})), 1)], &[k.clone()], &mut st, &mut notices);
+        let pulled = incoming_legacy(vec![item("liked", "a", Some(json!({"t": 1})), 1)], &[k.clone()], &mut st, &mut notices);
         assert_eq!(pulled.len(), 1);
         assert!(st.e2e.plain.contains(&j("liked", "a")));
         let snap = Snapshot { items: vec![(("liked".into(), "a".into()), json!({"t": 1}))], ..Default::default() };
@@ -605,9 +634,34 @@ mod tests {
 
         let mut st_del = SyncState::default();
         st_del.e2e.plain.insert(j("liked", "a"));
-        let del = incoming(vec![item("liked", "a", None, 4)], &[k], &mut st_del, &mut Vec::new());
+        let del = incoming_legacy(vec![item("liked", "a", None, 4)], &[k], &mut st_del, &mut Vec::new());
         assert_eq!(del.len(), 1);
         assert!(del[0].deleted);
+    }
+
+    #[test]
+    fn active_e2e_rejects_plaintext_state_but_keeps_public_playlists() {
+        let k = DataKey::generate();
+        let mut st = SyncState::default();
+        st.e2e.keyring_seen = true;
+        st.e2e.public.insert("public".into());
+        let items = vec![
+            item(kind::LIKED_CLEAR, crate::sync::LIKED_CLEAR_KEY, Some(json!({"at": u64::MAX})), 1),
+            item(kind::SETTING, "mcp", Some(json!({"enabled": true, "access": {}})), 2),
+            item(kind::PLAYLIST, "private", Some(json!({"name": "Forged", "public": true})), 3),
+            item(kind::LIKED, "victim", None, 4),
+            item(kind::PLAYLIST, "public", Some(json!({"name": "Shared", "public": true})), 5),
+        ];
+        let mut notices = Vec::new();
+        let got = incoming(items, &[k], &mut st, &mut notices);
+
+        assert_eq!(got.len(), 1);
+        assert_eq!((got[0].kind.as_str(), got[0].key.as_str()), (kind::PLAYLIST, "public"));
+        assert_eq!(got[0].value.as_ref().unwrap()["name"], json!("Shared"));
+        assert!(got[0].value.as_ref().unwrap().get("public").is_none());
+        assert!(!st.e2e.public.contains("private"));
+        assert_eq!(st.e2e.plain, BTreeSet::from([j(kind::PLAYLIST, "public")]));
+        assert_eq!(notices, vec![Notice::Tampered; 4]);
     }
 
     #[test]
