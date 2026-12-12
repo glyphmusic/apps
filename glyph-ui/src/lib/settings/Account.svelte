@@ -279,7 +279,7 @@
       {:else if st.crypto === "escrow"}
         <Row label={t("account.library")} status={t("account.library.escrow.nopw_desc")}><span class="dim13">{t("account.library.escrow")}</span></Row>
       {:else if st.crypto === "locked"}
-        <Row label={t("account.library")} info={st.official ? t("account.library.locked.desc") : t("account.library.locked.desc_pair")}>
+        <Row label={t("account.library")} info={t("account.library.locked.desc_pair")}>
           <Field bind:value={unlock} width={180} masked placeholder={t("account.form.password")} onenter={() => A.unlockKeys(unlock, () => (unlock = ""))} />
           <Button onclick={() => A.unlockKeys(unlock, () => (unlock = ""))}>{t("account.library.unlock")}</Button>
         </Row>

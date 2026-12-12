@@ -2161,6 +2161,7 @@
 "plugins.spacing.part.fields" = "Espaciado de los campos"
 "plugins.spacing.part.settings" = "Espaciado de los ajustes"
 "plugins.does.topbar" = "Añade un botón a la barra de título"
+"plugins.perm.clipboard" = "Copiar texto al portapapeles"
 "plugins.perm.downloads" = "Guardar canciones y listas para escuchar sin conexión"
 "plugins.does.kind.slot" = "Contenido propio"
 "plugins.does.slot.desc" = "Muestra su propio contenido en {place}, en una caja cerrada: no puede ver el resto de Glyph, tu cuenta ni internet. Sus botones solo hablan con el plugin."

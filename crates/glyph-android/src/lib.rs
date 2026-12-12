@@ -893,10 +893,6 @@ pub extern "system" fn Java_app_glyph_MainActivity_nativeDetach<'local>(
             Ok(gone)
         })
         .resolve::<LogErrorAndDefault>();
-    // The last share sheet is gone: reads it started go on and are saved.
-    if !removed.is_empty() && SHEETS.lock().unwrap_or_else(|e| e.into_inner()).is_empty() {
-        glyph_app::transfer::share_sheets_gone();
-    }
     drop(removed);
 }
 

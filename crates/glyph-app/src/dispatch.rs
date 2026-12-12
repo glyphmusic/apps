@@ -670,12 +670,8 @@ pub async fn dispatch(core: &Arc<Core>, cmd: &str, args: Value) -> Result<Value,
         "import_playlist_file" => res(transfer::import_playlist_file(core, opt(&args, "playlist_id")?).await),
         "import_text" => res(transfer::import_text(core, req(&args, "text")?, opt(&args, "ask")?).await),
         "share_save" => ok(transfer::share_save(core, req(&args, "code")?, opt(&args, "link")?, opt(&args, "author")?)),
-        "share_read" => res(transfer::share_read(core, req(&args, "text")?, opt(&args, "job")?).await),
-        "share_read_files" => ok(transfer::share_read_files(core, req(&args, "paths")?, opt(&args, "job")?).await),
-        "share_background" => {
-            transfer::share_background(core, req(&args, "job")?);
-            Ok(Value::Null)
-        }
+        "share_read" => res(transfer::share_read(core, req(&args, "text")?).await),
+        "share_read_files" => ok(transfer::share_read_files(core, req(&args, "paths")?).await),
         "share_save_list" => ok(transfer::share_save_list(core, req(&args, "name")?, opt(&args, "origin")?, req(&args, "tracks")?)),
         "migrate_resume_state" => Ok(ok(transfer::migrate_resume_state())?),
         "migrate_discard" => {

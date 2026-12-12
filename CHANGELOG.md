@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+### Security
+
+- Bound search streams, verify profile images and restrict remote playback destinations. Plugins need clipboard permission to copy text.
+- Require confirmation before importing shared playlists or keeping shared audio files on Android.
+
+- Restrict private fallback files to their owner on Unix and verify synced plugin packages before installation. Synced plugins containing code require local approval.
+- Authenticate encrypted sync deletions and ordering, reject private plaintext changes after activation, and require proof before accepting a new private key. A device with a local library must sync after upgrading to migrate its older encrypted items. Keep that device's data until migration finishes.
+
 ## 0.18.0 - 2026-12-12
 
 ### Added

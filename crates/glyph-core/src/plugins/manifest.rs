@@ -609,7 +609,7 @@ fn schema_one() -> u32 {
 }
 
 /// Permissions a plugin's code can ask for.
-pub const PERMISSIONS: &[&str] = &["playback", "library", "search", "settings", "network", "audio", "lyrics_provider", "songs", "downloads"];
+pub const PERMISSIONS: &[&str] = &["playback", "library", "search", "settings", "network", "audio", "lyrics_provider", "songs", "downloads", "clipboard"];
 
 /// Glyph's settings pages plugins can add sections to (`page.subtab`), plus
 /// `"own"`: the plugin's own page under Settings â€º Plugins.

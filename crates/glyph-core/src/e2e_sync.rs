@@ -43,6 +43,9 @@ pub struct E2eState {
     /// Came in under an older data key: push again with the current one.
     #[serde(default)]
     pub reseal: BTreeSet<String>,
+    /// Highest authenticated encrypted operation accepted for each plain key.
+    #[serde(default)]
+    pub item_versions: BTreeMap<String, e2e::ItemVersion>,
     /// Playlist ids shown on the profile (stay readable for the server).
     #[serde(default)]
     pub public: BTreeSet<String>,
@@ -229,9 +232,7 @@ pub fn outgoing(items: Vec<SyncItem>, keys: &[DataKey], e: &E2eState) -> Vec<Wir
         if e.reseal.contains(&j) && !playlist {
             for old in &keys[1..] {
                 let gone = SyncItem { kind: it.kind.clone(), key: it.key.clone(), value: None, updated_at: it.updated_at, deleted: true, rev: 0 };
-                let mut w = k.seal_item(&gone);
-                w.key = old.blind(&it.kind, &it.key);
-                out.push(Wire { item: w, effects: vec![Effect::None] });
+                out.push(Wire { item: old.seal_item(&gone), effects: vec![Effect::None] });
             }
         }
     }
@@ -257,7 +258,7 @@ pub fn batches(wires: Vec<Wire>, max_items: usize, max_bytes: usize) -> Vec<Vec<
     let mut size = 0;
     for w in wires {
         let n = serde_json::to_vec(&w.item).map(|b| b.len()).unwrap_or(0);
-        let follows = w.effects.iter().all(|e| matches!(e, Effect::PlainGone(_) | Effect::SealedGone(_) | Effect::None)) && w.item.deleted;
+        let follows = w.effects.iter().all(|e| matches!(e, Effect::PlainGone(_) | Effect::SealedGone(_) | Effect::None));
         if !cur.is_empty() && !follows && (cur.len() >= max_items || size + n > max_bytes) {
             out.push(std::mem::take(&mut cur));
             size = 0;
@@ -275,6 +276,12 @@ pub fn batches(wires: Vec<Wire>, max_items: usize, max_bytes: usize) -> Vec<Vec<
 pub fn accepted(st: &mut SyncState, wires: &[Wire]) {
     let mut plain_items = Vec::new();
     for w in wires {
+        let version = is_wire_encrypted(&w.item.kind).then(|| DataKey::item_version(&w.item, w.item.updated_at)).flatten();
+        let version_key = w.effects.iter().find_map(|e| match e {
+            Effect::Plain(i) => Some(joined(&(i.kind.clone(), i.key.clone()))),
+            Effect::SealedGone(j) => Some(j.clone()),
+            _ => None,
+        });
         for e in &w.effects {
             match e {
                 Effect::Plain(i) => {
@@ -303,6 +310,11 @@ pub fn accepted(st: &mut SyncState, wires: &[Wire]) {
                 Effect::None => {}
             }
         }
+        if let (Some(version), Some(key)) = (version, version_key) {
+            if st.e2e.item_versions.get(&key).is_none_or(|current| current < &version) {
+                st.e2e.item_versions.insert(key, version);
+            }
+        }
     }
     st.mark_pushed(&plain_items);
 }
@@ -325,7 +337,7 @@ pub fn advance_push_revs(st: &mut SyncState, accepted: &[Wire], sent_count: usiz
             });
             if let Some(id) = plain_id {
                 st.e2e.sealed_revs.insert(id.clone(), rev);
-                if !w.item.deleted {
+                if !w.effects.iter().any(|e| matches!(e, Effect::SealedGone(_))) {
                     st.known_playlist_revs.insert(id, rev);
                 }
             }
@@ -343,25 +355,36 @@ pub fn advance_push_revs(st: &mut SyncState, accepted: &[Wire], sent_count: usiz
 /// Something about the encrypted items that the user should know.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Notice {
-    /// An encrypted item did not authenticate: changed on the server.
+    /// A protected item did not authenticate: changed on the server.
     Tampered,
 }
 
 /// Pulled (or stale) items -> plain items for [`crate::sync::apply`].
 /// `keys` are the current data key and older ones. Encrypted items no key
-/// opens wait in `locked`.
+/// opens wait in `locked`. Once encryption has been activated, only readable
+/// profile playlists are returned without authentication.
 pub fn incoming(items: Vec<SyncItem>, keys: &[DataKey], st: &mut SyncState, notices: &mut Vec<Notice>) -> Vec<SyncItem> {
-    // Blinded key -> (plain key, which data key), for encrypted tombstones.
-    let mut index: BTreeMap<String, (Key, usize)> = BTreeMap::new();
-    if !keys.is_empty() && items.iter().any(|i| is_wire_encrypted(&i.kind) && i.deleted) {
-        let all: BTreeSet<String> = st.known.keys().chain(st.e2e.sealed.iter()).chain(st.e2e.plain.iter()).chain(st.outbox.keys()).cloned().collect();
-        for j in all {
-            let Some(key) = split(&j) else { continue };
-            for (n, k) in keys.iter().enumerate().rev() {
-                index.insert(k.blind(&key.0, &key.1), (key.clone(), n));
-            }
-        }
-    }
+    incoming_inner(items, keys, st, notices, false)
+}
+
+/// The first full pull of an account that had no keyring yet. Its readable
+/// items predate the keyring and are returned once so they can be resealed.
+pub(crate) fn incoming_legacy(
+    items: Vec<SyncItem>,
+    keys: &[DataKey],
+    st: &mut SyncState,
+    notices: &mut Vec<Notice>,
+) -> Vec<SyncItem> {
+    incoming_inner(items, keys, st, notices, true)
+}
+
+fn incoming_inner(
+    items: Vec<SyncItem>,
+    keys: &[DataKey],
+    st: &mut SyncState,
+    notices: &mut Vec<Notice>,
+    allow_legacy_plain: bool,
+) -> Vec<SyncItem> {
     let mut out = Vec::new();
     for it in items {
         if it.kind == kind::KEYRING {
@@ -374,45 +397,58 @@ pub fn incoming(items: Vec<SyncItem>, keys: &[DataKey], st: &mut SyncState, noti
                 }
                 continue;
             }
-            let opened = if it.deleted || it.value.is_none() {
-                match index.get(&it.key) {
-                    // A copy under an older key was retired: the current one stays.
-                    Some((_, n)) if *n > 0 => continue,
-                    Some((key, _)) => {
-                        let key = key.clone();
-                        keys[0].open_item(&it, |_| Some(key.clone())).ok().flatten().map(|p| (p, false))
+            let mut found = None;
+            let mut tampered = false;
+            let mut legacy = false;
+            for (n, k) in keys.iter().enumerate() {
+                match k.open_item(&it) {
+                    Ok(o) => {
+                        found = o.map(|p| (p, n > 0));
+                        break;
                     }
-                    // A tombstone of something this device never had.
-                    None => continue,
-                }
-            } else {
-                let mut found = None;
-                let mut tampered = false;
-                for (n, k) in keys.iter().enumerate() {
-                    match k.open_item(&it, |_| None) {
-                        Ok(o) => {
-                            found = o.map(|p| (p, n > 0));
-                            break;
-                        }
-                        Err(OpenError::OtherKey(_)) => {}
-                        Err(OpenError::Tampered) => {
-                            tampered = true;
-                            break;
-                        }
+                    Err(OpenError::OtherKey(_)) => {}
+                    Err(OpenError::Legacy) => {
+                        legacy = true;
+                        break;
+                    }
+                    Err(OpenError::Tampered) => {
+                        tampered = true;
+                        break;
                     }
                 }
-                if tampered {
+            }
+            if tampered {
+                notices.push(Notice::Tampered);
+                continue;
+            }
+            if legacy {
+                continue;
+            }
+            if found.is_none() {
+                st.e2e.locked.insert(format!("{}\u{1f}{}", it.kind, it.key), it);
+                continue;
+            }
+            let Some((plain, old)) = found else { continue };
+            // A valid tombstone under an older data key only retires that old
+            // encrypted copy; the current-key copy remains authoritative.
+            if old && plain.deleted {
+                continue;
+            }
+            let j = joined(&(plain.kind.clone(), plain.key.clone()));
+            let Some(version) = DataKey::item_version(&it, plain.updated_at) else {
+                notices.push(Notice::Tampered);
+                continue;
+            };
+            match st.e2e.item_versions.get(&j) {
+                Some(current) if current == &version => continue,
+                Some(current) if current > &version => {
                     notices.push(Notice::Tampered);
                     continue;
                 }
-                if found.is_none() {
-                    st.e2e.locked.insert(format!("{}\u{1f}{}", it.kind, it.key), it);
-                    continue;
+                _ => {
+                    st.e2e.item_versions.insert(j.clone(), version);
                 }
-                found
-            };
-            let Some((plain, old)) = opened else { continue };
-            let j = joined(&(plain.kind.clone(), plain.key.clone()));
+            }
             let playlist = plain.kind == kind::PLAYLIST;
             if playlist {
                 st.e2e.sealed_revs.insert(plain.key.clone(), it.rev);
@@ -437,17 +473,24 @@ pub fn incoming(items: Vec<SyncItem>, keys: &[DataKey], st: &mut SyncState, noti
         }
         let j = joined(&(it.kind.clone(), it.key.clone()));
         let playlist = it.kind == kind::PLAYLIST;
-        // Without the key this device cannot tell a retired readable copy
-        // from a deletion: the tombstone waits, in order, with the
-        // encrypted items.
-        if keys.is_empty() && (it.deleted || it.value.is_none()) && st.e2e.keyring.contains_key(e2e::MAIN) {
-            st.e2e.locked.insert(j, it);
+        let gone = it.deleted || it.value.is_none();
+        let e2e_active = !keys.is_empty() || st.e2e.keyring_seen || st.e2e.keyring.contains_key(e2e::MAIN);
+        let readable_public = playlist && st.e2e.public.contains(&it.key);
+        let allow_plain = !e2e_active || allow_legacy_plain || readable_public;
+        if !allow_plain {
+            // A plaintext tombstone can acknowledge retirement of a readable
+            // copy, but no unauthenticated item reaches the account sinks.
+            if gone && st.e2e.sealed.contains(&j) {
+                st.e2e.plain.remove(&j);
+                continue;
+            }
+            notices.push(Notice::Tampered);
             continue;
         }
         if playlist {
             st.e2e.plain_revs.insert(it.key.clone(), it.rev);
         }
-        if it.deleted || it.value.is_none() {
+        if gone {
             st.e2e.plain.remove(&j);
             // A readable copy retired after its encrypted copy went up.
             if st.e2e.sealed.contains(&j) {
@@ -482,7 +525,6 @@ pub fn take_locked(st: &mut SyncState) -> Vec<SyncItem> {
 pub enum Source {
     Escrow,
     Password,
-    Device,
     Pairing,
     /// A rotated key, proven by the previous one.
     Rotation,
@@ -495,9 +537,6 @@ pub struct Choice<'a> {
     pub current: Option<&'a DataKey>,
     pub pw_key: Option<&'a [u8; 32]>,
     pub device: &'a e2e::DeviceKey,
-    /// The official server: its sign-in page is trusted anyway, so keys it
-    /// relays between devices are too.
-    pub official: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -526,27 +565,20 @@ pub fn choose(e: &E2eState, c: &Choice) -> Chosen {
             return Chosen::Take(k, Source::Password);
         }
     }
-    let env = e.keyring.get(&format!("{}{}", e2e::ENV, c.device_id)).filter(|v| v["kid"].as_str() == Some(main.kid.as_str()));
-    let opened = env.and_then(|v| e2e::open_from_device(c.device_id, c.device, v).map(|k| (k, v)));
     match c.current {
         None => {
             if let Some(k) = main.escrow.clone() {
                 return Chosen::Take(k, Source::Escrow);
             }
-            // Nothing here proves who sealed it, except the trusted server.
-            if let (true, Some((k, _))) = (c.official, opened) {
-                return Chosen::Take(k, Source::Device);
-            }
             Chosen::Locked
         }
         Some(old) => {
+            let env = e.keyring.get(&format!("{}{}", e2e::ENV, c.device_id)).filter(|v| v["kid"].as_str() == Some(main.kid.as_str()));
+            let opened = env.and_then(|v| e2e::open_from_device(c.device_id, c.device, v).map(|k| (k, v)));
             if let Some((k, v)) = opened {
-                // A rotation from a key the server never had, or the trusted server.
+                // A rotation from a key the server never had.
                 if !e.escrowed.contains(&old.kid()) && e2e::rotation_proven(v, c.device_id, old) {
                     return Chosen::Take(k, Source::Rotation);
-                }
-                if c.official {
-                    return Chosen::Take(k, Source::Device);
                 }
             }
             if let Some(k) = main.escrow.clone() {
@@ -580,7 +612,7 @@ mod tests {
         let k = DataKey::generate();
         let mut st = SyncState::default();
         let mut notices = Vec::new();
-        let pulled = incoming(vec![item("liked", "a", Some(json!({"t": 1})), 1)], &[k.clone()], &mut st, &mut notices);
+        let pulled = incoming_legacy(vec![item("liked", "a", Some(json!({"t": 1})), 1)], &[k.clone()], &mut st, &mut notices);
         assert_eq!(pulled.len(), 1);
         assert!(st.e2e.plain.contains(&j("liked", "a")));
         let snap = Snapshot { items: vec![(("liked".into(), "a".into()), json!({"t": 1}))], ..Default::default() };
@@ -605,9 +637,34 @@ mod tests {
 
         let mut st_del = SyncState::default();
         st_del.e2e.plain.insert(j("liked", "a"));
-        let del = incoming(vec![item("liked", "a", None, 4)], &[k], &mut st_del, &mut Vec::new());
+        let del = incoming_legacy(vec![item("liked", "a", None, 4)], &[k], &mut st_del, &mut Vec::new());
         assert_eq!(del.len(), 1);
         assert!(del[0].deleted);
+    }
+
+    #[test]
+    fn active_e2e_rejects_plaintext_state_but_keeps_public_playlists() {
+        let k = DataKey::generate();
+        let mut st = SyncState::default();
+        st.e2e.keyring_seen = true;
+        st.e2e.public.insert("public".into());
+        let items = vec![
+            item(kind::LIKED_CLEAR, crate::sync::LIKED_CLEAR_KEY, Some(json!({"at": u64::MAX})), 1),
+            item(kind::SETTING, "mcp", Some(json!({"enabled": true, "access": {}})), 2),
+            item(kind::PLAYLIST, "private", Some(json!({"name": "Forged", "public": true})), 3),
+            item(kind::LIKED, "victim", None, 4),
+            item(kind::PLAYLIST, "public", Some(json!({"name": "Shared", "public": true})), 5),
+        ];
+        let mut notices = Vec::new();
+        let got = incoming(items, &[k], &mut st, &mut notices);
+
+        assert_eq!(got.len(), 1);
+        assert_eq!((got[0].kind.as_str(), got[0].key.as_str()), (kind::PLAYLIST, "public"));
+        assert_eq!(got[0].value.as_ref().unwrap()["name"], json!("Shared"));
+        assert!(got[0].value.as_ref().unwrap().get("public").is_none());
+        assert!(!st.e2e.public.contains("private"));
+        assert_eq!(st.e2e.plain, BTreeSet::from([j(kind::PLAYLIST, "public")]));
+        assert_eq!(notices, vec![Notice::Tampered; 4]);
     }
 
     #[test]
@@ -622,7 +679,7 @@ mod tests {
         assert_eq!(wires[0].item.kind, "playlist");
         assert_eq!(wires[0].item.value.as_ref().unwrap()["public"], json!(true));
         assert_eq!(wires[1].item.kind, kind::E2E_PLAYLIST);
-        assert!(wires[1].item.deleted);
+        assert!(!wires[1].item.deleted && wires[1].item.value.is_some());
         assert_eq!(wires[1].item.rev, 9);
         accepted(&mut st, &wires);
         assert!(repush(&st, &snap, 2).is_empty());
@@ -676,6 +733,43 @@ mod tests {
         assert_eq!(notices, vec![Notice::Tampered]);
     }
 
+    #[test]
+    fn authenticated_deletions_reject_forgery_and_replay() {
+        let k = DataKey::generate();
+        let mut live = item("liked", "a", Some(json!(1)), 1);
+        live.updated_at = 10;
+        let sealed_live = k.seal_item(&live);
+        let mut st = SyncState::default();
+        assert_eq!(incoming(vec![sealed_live.clone()], &[k.clone()], &mut st, &mut Vec::new()), vec![live]);
+        assert!(st.e2e.sealed.contains(&j("liked", "a")));
+
+        let forged = SyncItem {
+            kind: kind::E2E.into(),
+            key: sealed_live.key.clone(),
+            value: None,
+            updated_at: 20,
+            deleted: true,
+            rev: 2,
+        };
+        let mut notices = Vec::new();
+        assert!(incoming(vec![forged], &[k.clone()], &mut st, &mut notices).is_empty());
+        assert_eq!(notices, vec![Notice::Tampered]);
+        assert!(st.e2e.sealed.contains(&j("liked", "a")));
+
+        let mut gone = item("liked", "a", None, 2);
+        gone.updated_at = 20;
+        let sealed_gone = k.seal_item(&gone);
+        assert_eq!(incoming(vec![sealed_gone], &[k.clone()], &mut st, &mut notices), vec![gone]);
+        assert!(!st.e2e.sealed.contains(&j("liked", "a")));
+
+        let mut replay = sealed_live;
+        replay.updated_at = 9_999;
+        replay.rev = 9_999;
+        assert!(incoming(vec![replay], &[k], &mut st, &mut notices).is_empty());
+        assert_eq!(notices, vec![Notice::Tampered, Notice::Tampered]);
+        assert!(!st.e2e.sealed.contains(&j("liked", "a")));
+    }
+
     fn with_main(k: &DataKey, pw: Option<Value>, escrow: bool) -> E2eState {
         let mut e = E2eState::default();
         e.keyring.insert(e2e::MAIN.into(), Main::value(k, pw, escrow));
@@ -686,27 +780,31 @@ mod tests {
     fn key_selection_and_rotation_proofs() {
         let k = DataKey::generate();
         let dk = e2e::DeviceKey::generate();
-        let c = |current, pw_key, official| Choice { account_id: "acc", device_id: "d1", current, pw_key, device: &dk, official };
-        assert_eq!(choose(&E2eState::default(), &c(None, None, false)), Chosen::NoKeyring);
-        assert_eq!(choose(&with_main(&k, None, true), &c(None, None, false)), Chosen::Take(k.clone(), Source::Escrow));
-        assert_eq!(choose(&with_main(&k, None, true), &c(Some(&k), None, false)), Chosen::Keep);
+        let c = |current, pw_key| Choice { account_id: "acc", device_id: "d1", current, pw_key, device: &dk };
+        assert_eq!(choose(&E2eState::default(), &c(None, None)), Chosen::NoKeyring);
+        assert_eq!(choose(&with_main(&k, None, true), &c(None, None)), Chosen::Take(k.clone(), Source::Escrow));
+        assert_eq!(choose(&with_main(&k, None, true), &c(Some(&k), None)), Chosen::Keep);
         let pw = [3u8; 32];
         let e = with_main(&k, Some(e2e::wrap_with_password(&pw, "acc", &k)), false);
-        assert_eq!(choose(&e, &c(None, Some(&pw), false)), Chosen::Take(k.clone(), Source::Password));
-        assert_eq!(choose(&e, &c(None, None, false)), Chosen::Locked);
+        let previous = DataKey::generate();
+        assert_eq!(choose(&e, &c(None, Some(&pw))), Chosen::Take(k.clone(), Source::Password));
+        assert_eq!(choose(&e, &c(Some(&previous), Some(&pw))), Chosen::Take(k.clone(), Source::Password));
+        assert_eq!(choose(&e, &c(None, None)), Chosen::Locked);
         let mut e = with_main(&k, None, false);
         e.keyring.insert(format!("{}d1", e2e::ENV), e2e::seal_to_device("d1", &dk.public_b64(), &k, "d0", None).unwrap());
-        assert_eq!(choose(&e, &c(None, None, false)), Chosen::Locked);
-        assert_eq!(choose(&e, &c(None, None, true)), Chosen::Take(k.clone(), Source::Device));
+        assert_eq!(choose(&e, &c(None, None)), Chosen::Locked);
 
         let (old, new) = (DataKey::generate(), DataKey::generate());
+        let mut unproven = with_main(&new, None, false);
+        unproven.keyring.insert(format!("{}d1", e2e::ENV), e2e::seal_to_device("d1", &dk.public_b64(), &new, "d0", None).unwrap());
+        assert_eq!(choose(&unproven, &c(Some(&old), None)), Chosen::Locked);
         let mut rot = with_main(&new, None, false);
         rot.keyring.insert(format!("{}d1", e2e::ENV), e2e::seal_to_device("d1", &dk.public_b64(), &new, "d0", Some(&old)).unwrap());
-        assert_eq!(choose(&rot, &c(Some(&old), None, false)), Chosen::Take(new, Source::Rotation));
+        assert_eq!(choose(&rot, &c(Some(&old), None)), Chosen::Take(new, Source::Rotation));
         rot.escrowed.insert(old.kid());
-        assert_eq!(choose(&rot, &c(Some(&old), None, false)), Chosen::Locked);
+        assert_eq!(choose(&rot, &c(Some(&old), None)), Chosen::Locked);
         let forged = with_main(&DataKey::generate(), None, true);
-        assert_eq!(choose(&forged, &c(Some(&old), None, false)), Chosen::Refused);
+        assert_eq!(choose(&forged, &c(Some(&old), None)), Chosen::Refused);
     }
 
     #[test]

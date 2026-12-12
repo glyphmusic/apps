@@ -2161,6 +2161,7 @@
 "plugins.spacing.part.fields" = "Giriş alanlarının boşlukları"
 "plugins.spacing.part.settings" = "Ayarların boşlukları"
 "plugins.does.topbar" = "Başlık çubuğuna bir düğme ekler"
+"plugins.perm.clipboard" = "Panoya metin kopyalama"
 "plugins.perm.downloads" = "Şarkıları ve çalma listelerini çevrimdışı dinlemek için kaydet"
 "plugins.does.kind.slot" = "Kendi içeriği"
 "plugins.does.slot.desc" = "Kendi içeriğini {place} bölümünde kapalı bir kutuda gösterir: Glyph'in geri kalanını, hesabını ya da interneti göremez. İçindeki düğmeler yalnızca eklentiyle konuşur."

@@ -183,7 +183,7 @@ fn put_refresh(device_id: &str, token: &str) {
         }
     }
     tracing::warn!("no OS keychain, keeping the account token in the data folder");
-    if let Err(e) = paths::write_atomic(&fallback_path(device_id), token.as_bytes()) {
+    if let Err(e) = paths::write_private_atomic(&fallback_path(device_id), token.as_bytes()) {
         tracing::warn!("could not store account token: {e}");
     }
 }
@@ -191,7 +191,7 @@ fn put_refresh(device_id: &str, token: &str) {
 fn get_refresh(device_id: &str) -> Option<String> {
     // A fallback file only stays on disk when the latest keychain/secret-store
     // write failed, so if present it is newer than any stale keychain entry.
-    if let Some(t) = std::fs::read_to_string(fallback_path(device_id))
+    if let Some(t) = paths::read_private_to_string(&fallback_path(device_id))
         .ok()
         .map(|s| s.trim().to_string())
         .filter(|s| !s.is_empty())
@@ -246,7 +246,7 @@ fn put_secret(name: &str, fallback: &str, text: &str) {
             return;
         }
     }
-    if let Err(e) = paths::write_atomic(&path, text.as_bytes()) {
+    if let Err(e) = paths::write_private_atomic(&path, text.as_bytes()) {
         tracing::warn!("could not store {fallback}: {e}");
     }
 }
@@ -262,7 +262,7 @@ fn get_secret(name: &str, fallback: &str) -> Option<String> {
             return Some(t);
         }
     }
-    std::fs::read_to_string(paths::data_dir().join(fallback)).ok().map(|t| t.trim().to_string()).filter(|t| !t.is_empty())
+    paths::read_private_to_string(&paths::data_dir().join(fallback)).ok().map(|t| t.trim().to_string()).filter(|t| !t.is_empty())
 }
 
 fn forget_secret(name: &str, fallback: &str) {
@@ -511,13 +511,9 @@ pub struct SyncRound {
 }
 
 /// Bumped when this version must read the whole account once.
-const E2E_VERSION: u32 = 1;
+const E2E_VERSION: u32 = 2;
 /// How often the profile's playlists are read (they stay readable).
 const PUBLIC_EVERY_MS: u64 = 60 * 60 * 1000;
-
-fn is_official(base: &str) -> bool {
-    base.trim_end_matches('/').eq_ignore_ascii_case(crate::config::DEFAULT_SERVER_URL)
-}
 
 enum PushMode {
     /// The keyring's key is here: items go out encrypted.
@@ -546,9 +542,9 @@ fn reseal_all(st: &mut SyncState) {
 
 /// Brings this device's data key in line with the account's keyring (see
 /// `e2e`): takes a key that reached it, creates the keyring, keeps the
-/// password copy and this device's entry current, and on the official server
-/// hands the key to new devices. Keyring writes go out right away.
-async fn settle_keys(c: &ServerClient, acc: &Stored, st: &mut SyncState, keys: &mut KeyBox, official: bool, now: u64, round: &mut SyncRound) -> Result<()> {
+/// password copy and this device's entry current. Keyring writes go out right
+/// away.
+async fn settle_keys(c: &ServerClient, acc: &Stored, st: &mut SyncState, keys: &mut KeyBox, now: u64, round: &mut SyncRound) -> Result<()> {
     use crate::e2e::{self, DataKey};
     use crate::e2e_sync::{keyring_item, Choice, Chosen, Main, Source};
     let id = acc.account.id.as_str();
@@ -591,7 +587,7 @@ async fn settle_keys(c: &ServerClient, acc: &Stored, st: &mut SyncState, keys: &
         }
     }
 
-    let choice = Choice { account_id: id, device_id: me, current: keys.current(), pw_key: pw_key.as_ref(), device: &dk, official };
+    let choice = Choice { account_id: id, device_id: me, current: keys.current(), pw_key: pw_key.as_ref(), device: &dk };
     match crate::e2e_sync::choose(&st.e2e, &choice) {
         Chosen::Keep | Chosen::Locked => {}
         Chosen::Take(k, source) => {
@@ -658,15 +654,6 @@ async fn settle_keys(c: &ServerClient, acc: &Stored, st: &mut SyncState, keys: &
                     let k2 = DataKey::generate();
                     writes.retain(|w| w.key != e2e::MAIN);
                     writes.push(keyring_item(e2e::MAIN, Some(Main::value(&k2, Some(e2e::wrap_with_password(&pw, id, &k2)), false)), now));
-                    for (key, v) in &st.e2e.keyring {
-                        let (Some(dev), Some(pk)) = (key.strip_prefix(e2e::DEV), v["pk"].as_str()) else { continue };
-                        if dev == me {
-                            continue;
-                        }
-                        if let Some(env) = e2e::seal_to_device(dev, pk, &k2, me, Some(&k)) {
-                            writes.push(keyring_item(&format!("{}{dev}", e2e::ENV), Some(env), now));
-                        }
-                    }
                     keys.adopt(k2.clone());
                     k = k2;
                     reseal_all(st);
@@ -682,33 +669,31 @@ async fn settle_keys(c: &ServerClient, acc: &Stored, st: &mut SyncState, keys: &
             if st.e2e.keyring.get(&mine) != Some(&entry) {
                 writes.push(keyring_item(&mine, Some(entry), now));
             }
-            // The official server (trusted with sign-in anyway): new devices
-            // of the account get the key without anything to type.
-            if official {
-                let mut names: Option<Vec<glyph_protocol::Device>> = None;
-                let entries: Vec<(String, serde_json::Value)> = st.e2e.keyring.iter().map(|(a, b)| (a.clone(), b.clone())).collect();
-                for (key, v) in entries {
-                    let (Some(dev), Some(pk)) = (key.strip_prefix(e2e::DEV), v["pk"].as_str()) else { continue };
-                    if dev == me {
-                        continue;
-                    }
-                    let proven = unb64(pk).is_some_and(|pk| v["mac"].as_str() == Some(k.device_mac(dev, &pk).as_str()) && v["kid"].as_str() == Some(k.kid().as_str()));
-                    let env_key = format!("{}{dev}", e2e::ENV);
-                    let has_env = st.e2e.keyring.get(&env_key).is_some_and(|e| e["kid"].as_str() == Some(k.kid().as_str())) || writes.iter().any(|w| w.key == env_key);
-                    if proven || has_env {
-                        continue;
-                    }
-                    let Some(env) = e2e::seal_to_device(dev, pk, &k, me, None) else { continue };
-                    writes.push(keyring_item(&env_key, Some(env), now));
-                    if names.is_none() {
-                        names = Some(with_auth(c, |t| {
-                            let c = c.clone();
-                            async move { c.devices(&t).await }
-                        }).await.map(|d| d.devices).unwrap_or_default());
-                    }
-                    let name = names.iter().flatten().find(|d| d.id == dev).map(|d| d.name.clone()).unwrap_or_else(|| dev.chars().take(8).collect());
-                    crate::privacy::record(&server, id, false, "key_shared", &name);
+            // Recreate a missing envelope only for a device entry authenticated
+            // by the current data key. The server cannot nominate a new key.
+            let mut names: Option<Vec<glyph_protocol::Device>> = None;
+            let entries: Vec<(String, serde_json::Value)> = st.e2e.keyring.iter().map(|(a, b)| (a.clone(), b.clone())).collect();
+            for (key, v) in entries {
+                let Some(dev) = key.strip_prefix(e2e::DEV) else { continue };
+                if dev == me {
+                    continue;
                 }
+                let Some(pk) = e2e::proven_device_public_key(dev, &v, &k) else { continue };
+                let env_key = format!("{}{dev}", e2e::ENV);
+                let has_env = st.e2e.keyring.get(&env_key).is_some_and(|e| e["kid"].as_str() == Some(k.kid().as_str())) || writes.iter().any(|w| w.key == env_key);
+                if has_env {
+                    continue;
+                }
+                let Some(env) = e2e::seal_to_device(dev, pk, &k, me, None) else { continue };
+                writes.push(keyring_item(&env_key, Some(env), now));
+                if names.is_none() {
+                    names = Some(with_auth(c, |t| {
+                        let c = c.clone();
+                        async move { c.devices(&t).await }
+                    }).await.map(|d| d.devices).unwrap_or_default());
+                }
+                let name = names.iter().flatten().find(|d| d.id == dev).map(|d| d.name.clone()).unwrap_or_else(|| dev.chars().take(8).collect());
+                crate::privacy::record(&server, id, false, "key_shared", &name);
             }
         }
         _ => {
@@ -1493,7 +1478,6 @@ impl Backend {
         let c = self.account_client()?;
         self.spawn(async move {
             require_session(&acc)?;
-            let official = is_official(c.base_url());
             let mut snap = snap;
             let mut st = {
                 let mut g = sync_state().lock().unwrap();
@@ -1514,6 +1498,9 @@ impl Backend {
             // skipped keyring entries they did not know.
             if st.e2e.version < E2E_VERSION {
                 st.last_rev = 0;
+                // Replace locally held version 1 ciphertext with operations
+                // whose deletion and ordering metadata authenticate.
+                st.e2e.reseal.extend(st.e2e.sealed.clone());
                 st.e2e.version = E2E_VERSION;
             }
             let owned = acc.account.id.clone();
@@ -1549,6 +1536,7 @@ impl Backend {
             }
             st.pulled_once = true;
             st.e2e.absorb_keyring(&pulled);
+            let migrate_pulled_plain = keys.current().is_none() && !st.e2e.keyring_seen && st.e2e.main().is_none();
 
             // Playlists on the profile stay readable for the server (it shows them).
             if now.saturating_sub(st.e2e.public_checked) > PUBLIC_EVERY_MS {
@@ -1582,10 +1570,19 @@ impl Backend {
                 }
             }
 
-            settle_keys(&c, &acc, &mut st, &mut keys, official, now, &mut round).await?;
-            let mut items = if keys.current().is_some() { crate::e2e_sync::take_locked(&mut st) } else { Vec::new() };
-            items.extend(pulled);
-            let pulled_plain = crate::e2e_sync::incoming(items, &keys.keys, &mut st, &mut notices);
+            settle_keys(&c, &acc, &mut st, &mut keys, now, &mut round).await?;
+            let mut pulled_plain = if keys.current().is_some() {
+                let waiting = crate::e2e_sync::take_locked(&mut st);
+                crate::e2e_sync::incoming(waiting, &keys.keys, &mut st, &mut notices)
+            } else {
+                Vec::new()
+            };
+            let received = if migrate_pulled_plain {
+                crate::e2e_sync::incoming_legacy(pulled, &keys.keys, &mut st, &mut notices)
+            } else {
+                crate::e2e_sync::incoming(pulled, &keys.keys, &mut st, &mut notices)
+            };
+            pulled_plain.extend(received);
             for it in pulled_plain {
                 if it.kind == glyph_protocol::sync_kind::PLAYLIST {
                     st.known_playlist_revs.insert(it.key.clone(), it.rev);
@@ -2517,8 +2514,15 @@ impl Backend {
     /// A profile picture, banner or playlist cover as a local file (kept with
     /// the synced covers, by hash).
     pub async fn profile_image(&self, handle: &str, sha256: &str) -> Result<PathBuf> {
+        anyhow::ensure!(sync::valid_image_digest(sha256), "invalid image digest");
+        let dir = sync::synced_covers_dir();
+        std::fs::create_dir_all(&dir)?;
+        anyhow::ensure!(dir.symlink_metadata()?.is_dir(), "invalid image cache");
+        let dir = dir.canonicalize()?;
         if let Some(p) = sync::synced_cover(sha256) {
-            return Ok(p);
+            if p.metadata()?.len() <= 4 * 1024 * 1024 && crate::plugins::sha256_hex(&std::fs::read(&p)?) == sha256 {
+                return Ok(p);
+            }
         }
         let (h, sha) = (handle.to_string(), sha256.to_string());
         let bytes = self
@@ -2527,9 +2531,10 @@ impl Backend {
                 async move { c.profile_image_bytes(&t, &h, &sha).await }
             })
             .await?;
-        let _ = std::fs::create_dir_all(sync::synced_covers_dir());
-        let path = sync::synced_covers_dir().join(format!("{sha256}.{}", sync::image_ext(&bytes)));
-        paths::write_atomic(&path, &bytes)?;
+        let path = dir.join(format!("{sha256}.{}", sync::image_ext(&bytes)));
+        let temp = tempfile::NamedTempFile::new_in(&dir)?;
+        std::fs::write(temp.path(), &bytes)?;
+        temp.persist(&path)?;
         Ok(path)
     }
 }

@@ -2193,6 +2193,7 @@
 "plugins.spacing.part.fields" = "Abstände der Eingabefelder"
 "plugins.spacing.part.settings" = "Abstände der Einstellungen"
 "plugins.does.topbar" = "Fügt einen Knopf in der Titelleiste hinzu"
+"plugins.perm.clipboard" = "Text in die Zwischenablage kopieren"
 "plugins.perm.downloads" = "Songs und Playlists für offline speichern"
 "plugins.does.kind.slot" = "Eigener Inhalt"
 "plugins.does.slot.desc" = "Zeigt eigenen Inhalt bei {place}, in einem abgeschlossenen Kasten: Er sieht nichts vom Rest von Glyph, deinem Konto oder dem Internet. Knöpfe darin sprechen nur mit dem Plugin."

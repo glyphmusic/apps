@@ -17,11 +17,11 @@ import type { Track } from "./api/types";
 type Payload = { text?: string; files?: string[]; loading?: string; error?: string };
 type ErrorKind = "offline" | "unreadable" | "unavailable";
 type Read =
-  | { kind: "songs"; tracks: Track[] }
+  | { kind: "songs"; tracks: Track[]; paths?: string[] }
   | { kind: "list"; name: string; tracks: Track[]; origin?: string | null; code?: string; link?: string; author?: string | null }
   | { kind: "app" }
   | { kind: "none"; error?: string; error_kind?: ErrorKind };
-type Bridge = { sharePayload?: () => string | null; closeSheet?: (message: string) => void; openInApp?: () => void; sheetShown?: () => void; sheetBusy?: (title: string | null, text: string | null, channel: string | null) => void };
+type Bridge = { sharePayload?: () => string | null; closeSheet?: (message: string) => void; openInApp?: () => void; sheetShown?: () => void; commitFiles?: (paths: string) => string | null };
 
 const bridge = () => (window as unknown as { __GLYPH_ANDROID__?: Bridge }).__GLYPH_ANDROID__;
 
@@ -31,8 +31,7 @@ export const shareProgress = $state({ done: 0, total: 0 });
 let last: Payload | null = null;
 let seq = 0;
 let closing = false;
-/** The read running now (Rust `share_read` job), if any. */
-let job: number | null = null;
+let readable: string[] = [];
 
 /** A short line for what was shared: the link's site, or the file name. */
 function labelOf(p: Payload): string {
@@ -82,24 +81,16 @@ async function take(p: Payload) {
     return;
   }
   let r: Read;
-  // Closing the sheet while this reads lets it go on: Rust saves it then.
-  const id = Math.floor(Math.random() * 2 ** 48);
-  job = id;
-  // Android keeps Glyph awake with this notice if the sheet is closed now.
-  bridge()?.sheetBusy?.(t("share_in.title"), p.files?.length ? t("share_in.reading_files") : t("share_in.reading"), t("share_in.channel"));
+  readable = [];
   try {
     r = p.files?.length
-      ? await backend().call<Read>("share_read_files", { paths: p.files, job: id })
-      : await backend().call<Read>("share_read", { text: p.text, job: id });
+      ? await backend().call<Read>("share_read_files", { paths: p.files })
+      : await backend().call<Read>("share_read", { text: p.text });
   } catch (e) {
     const off = !p.files?.length && typeof navigator !== "undefined" && navigator.onLine === false;
     r = off
       ? { kind: "none", error: t("share_in.offline"), error_kind: "offline" }
       : { kind: "none", error: String(e), error_kind: "unavailable" };
-  }
-  if (job === id) {
-    job = null;
-    bridge()?.sheetBusy?.(null, null, null);
   }
   if (my !== seq) return;
   if (r.kind === "app") {
@@ -107,6 +98,7 @@ async function take(p: Payload) {
     return;
   }
   if (r.kind === "songs" && r.tracks.length) {
+    readable = r.paths ?? [];
     app.pickSongs = { tracks: r.tracks, sheet: true, file: !!p.files?.length };
   } else if (r.kind === "list" && r.tracks.length) {
     app.pickSongs = {
@@ -149,6 +141,13 @@ export function startShareSheet() {
   void take(payload() ?? { loading: "text" });
 }
 
+export async function commitSharedFiles(): Promise<Track[]> {
+  const raw = bridge()?.commitFiles?.(JSON.stringify(readable));
+  if (!raw) return [];
+  const result = await backend().call<Read>("share_read_files", { paths: JSON.parse(raw) });
+  return result.kind === "songs" ? result.tracks : [];
+}
+
 export function retryShare() {
   if (last) void take(last);
 }
@@ -158,11 +157,6 @@ export function closeShareSheet(message = "") {
   if (closing) return;
   closing = true;
   seq++;
-  // Still reading: it goes on and is saved without the sheet.
-  if (job !== null) {
-    void backend().call("share_background", { job }).catch(() => {});
-    job = null;
-  }
   // Let the sheet slide out first.
   setTimeout(() => bridge()?.closeSheet?.(message), 200);
 }

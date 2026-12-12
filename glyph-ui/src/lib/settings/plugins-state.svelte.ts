@@ -299,7 +299,7 @@ function newPermissions(l: PluginListing, old: PluginListing): string[] {
 }
 
 function silentUpdates(): PluginListing[] {
-  return pluginUpdates().filter((l) => { const o = findInstalled(l.id); return o && (isOfficial(l) || newPermissions(l, o).length === 0); });
+  return pluginUpdates().filter((l) => { const o = findInstalled(l.id); return o && !newPermissions(l, o).includes("clipboard") && (isOfficial(l) || newPermissions(l, o).length === 0); });
 }
 
 /** Made by Glyph (glyphmusic org), and so is every plugin it brings along. */
@@ -310,13 +310,14 @@ export function isOfficial(m: PluginListing): boolean {
 /** Installs or updates `l`. A first install shows the warning first (plugins
  *  are made by other people, installed at your own risk), unless turned off;
  *  plugins with code always show it. Updates go straight through unless they
- *  ask for more permissions. Glyph's own plugins never show it. */
+ *  ask for more permissions. Clipboard access always requires confirmation. */
 export function installPlugin(l: PluginListing, hold = false) {
   const old = findInstalled(l.id);
   const fresh = !old;
-  if (isOfficial(l)) return installNow(l, hold);
+  const clipboard = (old ? newPermissions(l, old) : allPermissions(l)).includes("clipboard");
+  if (isOfficial(l) && !clipboard) return installNow(l, hold);
   const asksMore = old ? newPermissions(l, old).length > 0 : hasCode(l);
-  if (asksMore || (fresh && !app.config.plugins.skip_install_warning)) {
+  if (clipboard || asksMore || (fresh && !app.config.plugins.skip_install_warning)) {
     showPlugin(l.id);
     pl.confirm = l;
     pl.confirmSkip = false;

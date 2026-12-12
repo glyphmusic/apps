@@ -121,3 +121,29 @@ mod tests {
         assert_eq!(classify(1024.0 * 1024.0, 3), Class::Fast);
     }
 }
+
+/// Only globally routed addresses. DNS results are checked and pinned per request.
+pub fn public_ip(ip: std::net::IpAddr) -> bool {
+    match ip {
+        std::net::IpAddr::V4(ip) => {
+            let [a,b,c,_] = ip.octets();
+            !(ip.is_private() || ip.is_loopback() || ip.is_link_local() || a == 0 || a >= 224
+                || a == 100 && (64..=127).contains(&b) || a == 169 && b == 254
+                || a == 192 && b == 0 || a == 192 && b == 168
+                || a == 198 && (b == 18 || b == 19 || b == 51 && c == 100)
+                || a == 203 && b == 0 && c == 113)
+        }
+        std::net::IpAddr::V6(ip) => {
+            let s = ip.segments();
+            // Avoid mapped IPv4, local, multicast and transition mechanisms.
+            s[0] & 0xe000 == 0x2000 && s[0] != 0x2002
+                && !(s[0] == 0x2001 && (s[1] < 0x200 || s[1] == 0xdb8))
+        }
+    }
+}
+
+/// Direct streams can only come from the provider CDN domains used by Glyph.
+pub fn media_host(host: &str) -> bool {
+    ["archive.org", "audius.co", "audius.org", "jamendo.com", "dzcdn.net", "googlevideo.com"]
+        .iter().any(|domain| host == *domain || host.strip_suffix(*domain).is_some_and(|s| s.ends_with('.')))
+}

@@ -80,6 +80,8 @@ pub struct LocalLibrary {
     /// the music folders. They play like music-folder songs but are not
     /// listed on the Local files page; a scan leaves them alone.
     opened: RwLock<Vec<LocalFile>>,
+    // Temporary share previews must not enter the saved index or cover cache.
+    previews: RwLock<HashMap<String, PathBuf>>,
 }
 
 /// At most this many opened files are remembered (the oldest go first).
@@ -178,6 +180,17 @@ impl LocalLibrary {
         if !path.is_file() || !is_audio(&path) {
             anyhow::bail!("not an audio file: {}", path.display());
         }
+        if cfg!(target_os = "android") && path.parent().is_some_and(|job| {
+            job.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.starts_with("share-"))
+                && job.parent().and_then(Path::file_name).is_some_and(|n| n == "cache")
+        }) {
+            let (mut track, _) = read_track(&path)?;
+            track.id = format!("{ID_PREFIX}{}", paths::hash_hex(&path.to_string_lossy()));
+            let mut previews = self.previews.write().unwrap();
+            previews.retain(|_, p| p.is_file());
+            previews.insert(track.id.clone(), path);
+            return Ok(track);
+        }
         if let Some(f) = self.files.read().unwrap().iter().find(|f| f.path == path) {
             return Ok(f.track.clone());
         }
@@ -204,6 +217,7 @@ impl LocalLibrary {
 
     fn opened_file(&self, id: &str) -> Option<PathBuf> {
         self.opened.read().unwrap().iter().find(|f| f.track.id == id).map(|f| f.path.clone())
+            .or_else(|| self.previews.read().unwrap().get(id).cloned())
     }
 
     fn install(&self, files: Vec<LocalFile>) {
@@ -239,7 +253,8 @@ impl LocalLibrary {
 
     /// Index lookup only (cheap enough for every rendered row).
     pub fn contains(&self, t: &Track) -> bool {
-        t.id.starts_with(ID_PREFIX) && (self.by_id.read().unwrap().contains_key(&t.id) || self.opened.read().unwrap().iter().any(|f| f.track.id == t.id))
+        t.id.starts_with(ID_PREFIX) && (self.by_id.read().unwrap().contains_key(&t.id) || self.opened.read().unwrap().iter().any(|f| f.track.id == t.id)
+            || self.previews.read().unwrap().contains_key(&t.id))
     }
 
     /// The file a song from the music folders plays from. Only `file:`

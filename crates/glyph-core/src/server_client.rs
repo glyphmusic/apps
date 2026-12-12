@@ -582,6 +582,25 @@ impl ServerClient {
         parsed.into()
     }
 
+    // A configured server may proxy a media ID, but cannot supply a file
+    // path, change the configured origin or select an arbitrary network host.
+    fn media_url(&self, value: &str, prefix: &str) -> Result<String> {
+        if let Some(path) = value.strip_prefix(prefix) {
+            let (provider, id) = path.split_once('/').context("invalid media path")?;
+            for component in [provider, id] {
+                anyhow::ensure!(!matches!(component, "" | "." | "..") && component.len() <= 128
+                    && component.bytes().all(|b| b.is_ascii_alphanumeric() || b"_.-".contains(&b)), "invalid media id");
+            }
+            let url = reqwest::Url::parse(&self.url(value))?;
+            anyhow::ensure!(matches!(url.scheme(), "https" | "http") && crate::server_access::same_server(&self.base, url.as_str()), "invalid media origin");
+            return Ok(url.to_string());
+        }
+        let url = reqwest::Url::parse(value)?;
+        anyhow::ensure!(url.scheme() == "https" && url.username().is_empty() && url.password().is_none()
+            && url.port().is_none() && url.domain().is_some_and(glyph_protocol::network::media_host), "untrusted media origin");
+        Ok(url.to_string())
+    }
+
     fn url(&self, path: &str) -> String {
         format!("{}{}", self.base, path)
     }
@@ -604,7 +623,13 @@ impl ServerClient {
             .get(reqwest::header::RETRY_AFTER)
             .and_then(|v| v.to_str().ok())
             .and_then(|s| s.parse::<u64>().ok());
-        let body = resp.text().await.unwrap_or_default();
+        let mut bytes = Vec::new();
+        let mut stream = resp.bytes_stream();
+        while let Some(Ok(chunk)) = stream.next().await {
+            if bytes.len() + chunk.len() > 64 * 1024 { break; }
+            bytes.extend_from_slice(&chunk);
+        }
+        let body = String::from_utf8_lossy(&bytes);
         let api: Option<ApiError> = serde_json::from_str(&body).ok();
         if status.as_u16() == 426 && api.as_ref().is_some_and(|a| a.code == glyph_protocol::APP_OUTDATED) {
             // The server takes this app no more: the UI asks to update.
@@ -657,6 +682,8 @@ impl ServerClient {
         let mut buf: Vec<u8> = Vec::new();
         let mut done = false;
         let mut sent = false;
+        let mut remaining = 8 * 1024 * 1024usize;
+        let mut lines = 0usize;
         while let Some(chunk) = stream.next().await {
             let chunk = match chunk {
                 Ok(c) => c,
@@ -664,10 +691,16 @@ impl ServerClient {
                 Err(_) if sent => return Ok(done),
                 Err(e) => return Err(e.into()),
             };
-            buf.extend_from_slice(&chunk);
-            while let Some(pos) = buf.iter().position(|b| *b == b'\n') {
-                let line: Vec<u8> = buf.drain(..=pos).collect();
-                match parse_ndjson_line(&line) {
+            remaining = remaining.checked_sub(chunk.len()).context("search response too large")?;
+            for part in chunk.split_inclusive(|b| *b == b'\n') {
+                anyhow::ensure!(buf.len() + part.len() <= 1024 * 1024, "search event too large");
+                buf.extend_from_slice(part);
+                if !part.ends_with(b"\n") { continue; }
+                lines += 1;
+                anyhow::ensure!(lines <= 4096, "too many search events");
+                let event = parse_ndjson_line(&buf);
+                buf.clear();
+                match event {
                     Ok(Some(ev)) => {
                         done |= ev == SearchEvent::Done;
                         sent = true;
@@ -681,6 +714,7 @@ impl ServerClient {
                 }
             }
         }
+        anyhow::ensure!(buf.is_empty() || lines < 4096, "too many search events");
         if let Ok(Some(ev)) = parse_ndjson_line(&buf) {
             done |= ev == SearchEvent::Done;
             let _ = tx.send(ev);
@@ -704,7 +738,7 @@ impl ServerClient {
         let resp = Self::check(req.send().await?).await?;
         let mut resolved: ResolveResponse = resp.json().await?;
         if let Some(PlaybackSource::Stream { url, .. } | PlaybackSource::Preview { url, .. }) = resolved.source.as_mut() {
-            if url.starts_with("/v1/audio/") { *url = self.url(url); }
+            *url = self.media_url(url, "/v1/audio/")?;
         }
         Ok(resolved)
     }
@@ -839,11 +873,7 @@ impl ServerClient {
         .await?;
         let mut out: MatchAlternativesResponse = resp.json().await?;
         for alt in &mut out.alternatives {
-            if let Some(url) = alt.preview_url.as_mut() {
-                if url.starts_with("/v1/audio/") {
-                    *url = self.url(url);
-                }
-            }
+            alt.preview_url = alt.preview_url.as_deref().and_then(|u| self.media_url(u, "/v1/audio/").ok());
         }
         Ok(out)
     }
@@ -982,23 +1012,19 @@ impl ServerClient {
         )
         .await?;
         let mut out: VideoResolveResponse = resp.json().await?;
-        if out.url.starts_with('/') {
-            out.url = self.url(&out.url);
-        }
-        if let Some(a) = out.audio_url.as_mut() {
-            if a.starts_with('/') {
-                *a = self.url(a);
-            }
-        }
+        let video = |url: &str| -> Result<String> {
+            let path = url.strip_suffix("?stream=hd").unwrap_or(url);
+            anyhow::ensure!(path.starts_with("/v1/video/"), "invalid video path");
+            let mut checked = self.media_url(path, "/v1/video/")?;
+            if path != url { checked.push_str("?stream=hd"); }
+            Ok(checked)
+        };
+        let audio = |url: &str| self.media_url(url, "/v1/audio/");
+        out.url = video(&out.url)?;
+        out.audio_url = out.audio_url.as_deref().map(audio).transpose()?;
         for q in &mut out.qualities {
-            if q.url.starts_with('/') {
-                q.url = self.url(&q.url);
-            }
-            if let Some(a) = q.audio_url.as_mut() {
-                if a.starts_with('/') {
-                    *a = self.url(a);
-                }
-            }
+            q.url = video(&q.url)?;
+            q.audio_url = q.audio_url.as_deref().map(audio).transpose()?;
         }
         Ok(out)
     }
@@ -1107,7 +1133,7 @@ impl ServerClient {
         let value: Option<(ProviderId, String)> = {
             if v.is_null() { None } else { Some((serde_json::from_value(v["provider"].clone())?, v["url"].as_str().context("missing download URL")?.into())) }
         };
-        Ok(value.map(|(p,u)| (p, if u.starts_with("/v1/download/") { self.url(&u) } else { u })))
+        value.map(|(p, u)| self.media_url(&u, "/v1/download/").map(|url| (p, url))).transpose()
     }
 
     /// `GET /v1/lyrics`. 404 = no lyrics.
@@ -1483,6 +1509,13 @@ mod tests {
 
     #[test]
     fn ndjson_and_base_url_parsing() {
+        let client = ServerClient::new("https://music.example", reqwest::Client::new(), "test".into());
+        let media = |s: &str| client.media_url(s, "/v1/audio/");
+        assert_eq!(media("/v1/audio/youtube/abc").unwrap(), "https://music.example/v1/audio/youtube/abc");
+        for bad in ["file:///song", "C:/song", "http://localhost/song", "https://127.0.0.1/song",
+                    "/v1/audio/a/..", "/v1/audio/a/%2e%2e", "https://archive.org.example/song"] {
+            assert!(media(bad).is_err());
+        }
         assert_eq!(parse_ndjson_line(b"\n").unwrap(), None);
         assert_eq!(parse_ndjson_line(b"{\"event\":\"done\"}\n").unwrap(), Some(SearchEvent::Done));
         let ev = parse_ndjson_line(br#"{"event":"provider_error","provider":"youtube","message":"quota"}"#).unwrap();
@@ -2373,9 +2406,17 @@ impl ServerClient {
     }
 
     pub async fn profile_image_bytes(&self, token: &str, handle: &str, sha256: &str) -> Result<Vec<u8>> {
-        let sha: String = sha256.chars().filter(|c| c.is_ascii_hexdigit()).collect();
-        let resp = Self::check(self.authed(reqwest::Method::GET, &format!("/v1/profiles/{}/images/{sha}", clean_handle(handle)), token).send().await?).await?;
-        Ok(resp.bytes().await?.to_vec())
+        anyhow::ensure!(crate::sync::valid_image_digest(sha256), "invalid image digest");
+        let resp = Self::check(self.authed(reqwest::Method::GET, &format!("/v1/profiles/{}/images/{sha256}", clean_handle(handle)), token).send().await?).await?;
+        let mut stream = resp.bytes_stream();
+        let mut bytes = Vec::new();
+        while let Some(chunk) = stream.next().await {
+            let chunk = chunk?;
+            anyhow::ensure!(bytes.len() + chunk.len() <= 4 * 1024 * 1024, "profile image too large");
+            bytes.extend_from_slice(&chunk);
+        }
+        anyhow::ensure!(crate::plugins::sha256_hex(&bytes) == sha256, "profile image digest mismatch");
+        Ok(bytes)
     }
 
     // ---------------------------------------------------------- shared playlists

@@ -733,15 +733,9 @@ public class MainActivity extends AppCompatActivity {
             runOnUiThread(() -> closeSheetNow(message));
         }
 
-        /**
-         * Share sheet: a read is running (`title`/`text` for the notice
-         * shown if the sheet is closed before it is done), or null: done.
-         */
         @JavascriptInterface
-        public void sheetBusy(String title, String text, String channelName) {
-            runOnUiThread(() -> {
-                sheetBusyNotice = title == null ? null : new String[]{title, text, channelName};
-            });
+        public String commitFiles(String paths) {
+            return commitSharedAudio(paths);
         }
 
         /** Share sheet: the page's own sheet is on screen. */
@@ -1127,7 +1121,7 @@ public class MainActivity extends AppCompatActivity {
     /** What was shared to the sheet: {"text":..}, {"files":[..]} or {"loading":"files"}. */
     private volatile String sharePayload;
     private Intent shareIntent;
-    private boolean sheetClosing;
+    private volatile boolean sheetClosing;
 
     /** Share sheet: reads the intent and hands it to the page. */
     private void takeShare(Intent intent) {
@@ -1135,15 +1129,18 @@ public class MainActivity extends AppCompatActivity {
             closeSheetNow("");
             return;
         }
+        cancelAudio();
         shareIntent = intent;
         List<Uri> audio = audioUris(intent);
         try {
             if (!audio.isEmpty()) {
+                AudioJob job = new AudioJob(getCacheDir());
+                audioJob = job;
                 sharePayload = new JSONObject().put("loading", "files").toString();
                 pushShare();
                 new Thread(() -> {
                     org.json.JSONArray paths = new org.json.JSONArray();
-                    for (String path : copyAudioFiles(audio)) {
+                    for (String path : copyAudioFiles(audio, job)) {
                         paths.put(path);
                     }
                     String json;
@@ -1156,6 +1153,10 @@ public class MainActivity extends AppCompatActivity {
                         return;
                     }
                     runOnUiThread(() -> {
+                        if (audioJob != job || job.cancelled || sheetClosing) {
+                            job.discard();
+                            return;
+                        }
                         sharePayload = json;
                         pushShare();
                     });
@@ -1183,19 +1184,75 @@ public class MainActivity extends AppCompatActivity {
         }
     }
 
-    /** A read still runs in the sheet: what to show while it goes on without it. */
-    private String[] sheetBusyNotice;
+    private static final String INTERNAL_SHARE = java.util.UUID.randomUUID().toString();
+    private static final long SHARE_LIMIT = 128L << 20;
+    private static final long KEEP_FREE = 256L << 20;
+    private volatile AudioJob audioJob;
+
+    private static final class AudioJob {
+        final File dir;
+        volatile boolean cancelled;
+        volatile InputStream input;
+        long remaining = SHARE_LIMIT;
+
+        AudioJob(File root) {
+            dir = new File(root, "share-" + java.util.UUID.randomUUID());
+        }
+
+        void discard() {
+            cancelled = true;
+            InputStream active = input;
+            if (active != null) {
+                new Thread(() -> {
+                    try { active.close(); } catch (IOException ignored) {}
+                }, "glyph-cancel-copy").start();
+            }
+            File[] files = dir.listFiles();
+            if (files != null) for (File f : files) f.delete();
+            dir.delete();
+        }
+    }
+
+    private synchronized void cancelAudio() {
+        AudioJob job = audioJob;
+        audioJob = null;
+        if (job != null) job.discard();
+    }
+
+    // The bridge may only commit readable files in this sheet's own staging directory.
+    private synchronized String commitSharedAudio(String paths) {
+        AudioJob job = audioJob;
+        if (!isSheet() || job == null || job.cancelled || sheetClosing) return null;
+        try {
+            org.json.JSONArray selected = new org.json.JSONArray(paths);
+            if (selected.length() == 0 || selected.length() > MAX_OPENED_FILES) return null;
+            Set<File> keep = new HashSet<>();
+            File dest = new File(new File(getFilesDir(), "opened"), job.dir.getName());
+            org.json.JSONArray result = new org.json.JSONArray();
+            for (int i = 0; i < selected.length(); i++) {
+                File f = new File(selected.getString(i));
+                if (!job.dir.equals(f.getParentFile()) || !f.isFile() || !keep.add(f)) return null;
+                result.put(new File(dest, f.getName()).getAbsolutePath());
+            }
+            File[] staged = job.dir.listFiles();
+            if (staged == null) return null;
+            for (File f : staged) if (!keep.contains(f) && !f.delete()) return null;
+            File parent = dest.getParentFile();
+            if (parent == null || (!parent.isDirectory() && !parent.mkdirs())) return null;
+            if (!job.dir.renameTo(dest)) return null;
+            audioJob = null;
+            return result.toString();
+        } catch (Exception e) {
+            return null;
+        }
+    }
 
     private void closeSheetNow(String message) {
         if (sheetClosing || isFinishing()) {
             return;
         }
         sheetClosing = true;
-        String[] busy = sheetBusyNotice;
-        if (busy != null) {
-            // Without a window Android would freeze Glyph before the read is done.
-            ShareWorkService.start(getApplicationContext(), busy[0], busy[1], busy[2]);
-        }
+        cancelAudio();
         if (message != null && !message.isEmpty()) {
             android.widget.Toast.makeText(getApplicationContext(), message, android.widget.Toast.LENGTH_SHORT).show();
         }
@@ -1215,18 +1272,12 @@ public class MainActivity extends AppCompatActivity {
     /** Hands what was shared to the app itself and ends the sheet. */
     private void openShareInApp() {
         Intent i = new Intent(this, MainActivity.class);
-        Intent from = shareIntent;
-        if (from != null) {
-            i.setAction(from.getAction());
-            if (from.getData() != null || from.getType() != null) {
-                i.setDataAndType(from.getData(), from.getType());
-            }
-            if (from.getExtras() != null) {
-                i.putExtras(from.getExtras());
-            }
-            i.setClipData(from.getClipData());
-        }
-        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        if (shareIntent == null) return;
+        CharSequence text = shareIntent.getCharSequenceExtra(Intent.EXTRA_TEXT);
+        if (text == null) return;
+        i.setAction(INTERNAL_SHARE);
+        i.putExtra(Intent.EXTRA_TEXT, text.toString());
+        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         try {
             startActivity(i);
         } catch (Exception e) {
@@ -1330,6 +1381,7 @@ public class MainActivity extends AppCompatActivity {
 
     @Override
     protected void onDestroy() {
+        cancelAudio();
         if (countedVisible) {
             countedVisible = false;
             visibleActivities = Math.max(0, visibleActivities - 1);
@@ -1411,9 +1463,9 @@ public class MainActivity extends AppCompatActivity {
         if (intent == null) {
             return;
         }
-        List<Uri> audio = audioUris(intent);
-        if (!audio.isEmpty()) {
-            takeAudioFiles(audio);
+        if (Intent.ACTION_SEND.equals(intent.getAction()) || Intent.ACTION_SEND_MULTIPLE.equals(intent.getAction())
+                || !audioUris(intent).isEmpty()) {
+            // Exported share actions are handled exclusively by ShareActivity.
             return;
         }
         String url;
@@ -1427,7 +1479,7 @@ public class MainActivity extends AppCompatActivity {
             if (url == null) {
                 return;
             }
-        } else if (Intent.ACTION_SEND.equals(intent.getAction())) {
+        } else if (INTERNAL_SHARE.equals(intent.getAction())) {
             // Shared from another app (a Spotify / YouTube link, a song name):
             // Rust treats it like text pasted into the search bar.
             CharSequence text = intent.getCharSequenceExtra(Intent.EXTRA_TEXT);
@@ -1436,6 +1488,7 @@ public class MainActivity extends AppCompatActivity {
             }
             url = "glyph-shared:" + text;
         } else if (Intent.ACTION_VIEW.equals(intent.getAction()) && intent.getData() != null) {
+            if (!"glyph".equalsIgnoreCase(intent.getScheme()) && !"https".equalsIgnoreCase(intent.getScheme())) return;
             url = intent.getData().toString();
         } else {
             return;
@@ -1448,8 +1501,6 @@ public class MainActivity extends AppCompatActivity {
 
     /** At most this many files from one "Open with" / share. */
     private static final int MAX_OPENED_FILES = 200;
-    /** Files larger than this are not copied (a whole video, by mistake). */
-    private static final long MAX_OPENED_BYTES = 1L << 30;
 
     /**
      * Music files this intent hands over: "Open with" (VIEW of an audio
@@ -1484,45 +1535,28 @@ public class MainActivity extends AppCompatActivity {
         return out;
     }
 
-    /**
-     * Copies opened music files into the app's storage (`files/opened`), off
-     * the main thread, and hands their paths to Rust ("glyph-file:", one per
-     * line). The copy stays, so a song liked or added from the sheet keeps
-     * playing from it; the same file shared again is not copied twice.
-     */
-    private void takeAudioFiles(List<Uri> uris) {
-        new Thread(() -> {
-            StringBuilder paths = new StringBuilder();
-            for (String path : copyAudioFiles(uris)) {
-                paths.append(path).append('\n');
-            }
-            if (paths.length() == 0) {
-                return;
-            }
-            synchronized (MainActivity.this) {
-                openUrl = "glyph-file:" + paths;
-            }
-            runOnUiThread(this::nativeUrlWaiting);
-        }, "glyph-open-files").start();
-    }
-
-    /** Copies the files into `files/opened` (off the main thread); their paths. */
-    private List<String> copyAudioFiles(List<Uri> uris) {
+    private List<String> copyAudioFiles(List<Uri> uris, AudioJob job) {
         List<String> out = new ArrayList<>();
-        File dir = new File(getFilesDir(), "opened");
-        if (!dir.isDirectory() && !dir.mkdirs()) {
-            return out;
-        }
-        for (Uri uri : uris) {
-            File f = copyOpened(uri, dir);
-            if (f != null) {
-                out.add(f.getAbsolutePath());
+        if (job.cancelled || !job.dir.mkdirs()) return out;
+        try {
+            for (Uri uri : uris) {
+                if (job.cancelled || job.remaining <= 0 || job.dir.getUsableSpace() <= KEEP_FREE) break;
+                if (!"content".equals(uri.getScheme())) continue;
+                try {
+                    File f = copyOpened(uri, job);
+                    if (f != null) out.add(f.getAbsolutePath());
+                } catch (RuntimeException e) {
+                    Log.w("glyph", "cannot read shared audio", e);
+                }
             }
+            return out;
+        } finally {
+            if (job.cancelled) job.discard();
         }
-        return out;
     }
 
-    private File copyOpened(Uri uri, File dir) {
+    private File copyOpened(Uri uri, AudioJob job) {
+        File dir = job.dir;
         String name = null;
         long size = -1;
         try (android.database.Cursor c = getContentResolver().query(uri,
@@ -1543,27 +1577,24 @@ public class MainActivity extends AppCompatActivity {
             name = uri.getLastPathSegment();
         }
         name = openedName(name, getContentResolver().getType(uri));
-        if (name == null || size > MAX_OPENED_BYTES) {
+        if (name == null || size > job.remaining || job.cancelled) {
             return null;
         }
         File dest = new File(dir, name);
-        if (dest.isFile() && size >= 0 && dest.length() == size) {
-            return dest;
-        }
+        if (dest.exists()) dest = new File(dir, java.util.UUID.randomUUID() + "-" + name);
         File tmp = new File(dir, name + ".part");
         try (InputStream in = getContentResolver().openInputStream(uri);
              OutputStream out = new java.io.FileOutputStream(tmp)) {
-            if (in == null) {
-                return null;
-            }
+            job.input = in;
+            if (in == null || job.cancelled) throw new IOException("share cancelled");
             byte[] buf = new byte[1 << 16];
-            long total = 0;
             int n;
             while ((n = in.read(buf)) > 0) {
-                total += n;
-                if (total > MAX_OPENED_BYTES) {
-                    throw new IOException("file too large");
+                if (job.cancelled || n > job.remaining || dir.getUsableSpace() < KEEP_FREE + n) {
+                    job.remaining = 0;
+                    throw new IOException("share cancelled or storage limit reached");
                 }
+                job.remaining -= n;
                 out.write(buf, 0, n);
             }
         } catch (Exception e) {
@@ -1572,12 +1603,10 @@ public class MainActivity extends AppCompatActivity {
             tmp.delete();
             return null;
         }
-        if (dest.exists() && !dest.delete()) {
-            //noinspection ResultOfMethodCallIgnored
-            tmp.delete();
-            return null;
-        }
-        return tmp.renameTo(dest) ? dest : null;
+        job.input = null;
+        if (!job.cancelled && tmp.renameTo(dest)) return dest;
+        tmp.delete();
+        return null;
     }
 
     /** Audio file endings Glyph plays (glyph_core::import::local::AUDIO_EXTS). */

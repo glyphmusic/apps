@@ -230,15 +230,18 @@ that it was used.
 
 `glyph-core/src/e2e.rs` (keys), `e2e_sync.rs` (wire form), `account.rs`
 (`settle_keys`). Goal: the server stores the library without being able to
-read it, and the user does nothing they did not do before.
+read it; devices recover the key through a password or explicit pairing.
 
 * **Data key**: one random 32-byte key per account. Items go up as `sealed`
   (playlists: `sealed_playlist`, with the server's revision check). The key of
   an item is `HMAC(data key, kind, key)`, the value
-  `{v, kid, n, ct}`: XChaCha20-Poly1305 over the deflated, padded
-  `{k, key, v}`, with the blinded key as associated data, so an item cannot be
-  moved to another key. The sync engine still works on plain items; the layer
-  encrypts right before a push and decrypts right after a pull.
+  `{v, kid, op, n, ct}`: XChaCha20-Poly1305 over the deflated, padded
+  `{k, key, v, d, at, op}`, with the encrypted kind, blinded key and operation
+  nonce as associated data. Logical deletions remain encrypted values, and
+  clients persist the highest authenticated `(at, op)` per item to reject
+  replay. The server's `rev` remains only a transport cursor. The sync engine
+  still works on plain items; the layer encrypts right before a push and
+  decrypts right after a pull.
 * **Keyring** (`keyring` items, readable): `main` = `{kid, pw?, escrow?}`;
   `dev:<device>` = the device's X25519 public key (with an HMAC under the data
   key once the device has it); `env:<device>` = the data key sealed to that
@@ -253,13 +256,13 @@ read it, and the user does nothing they did not do before.
   existing account until the password is typed once), `main.escrow` holds the
   data key in the clear. Nothing can be lost that way, and the transparency
   page says the server can decrypt. The first device with the password writes
-  `main.pw`, drops the escrow and switches to a new data key, which it seals to
-  the other devices (`env:`) with a proof under the old key.
+  `main.pw`, drops the escrow and switches to a new data key. Other devices use
+  their password copy or explicit pairing to obtain that private key.
 * **How a device gets the key**: escrow; the password copy (password sign-in,
-  password change, "Activate"/"Unlock"); a pairing code (below); `env:` from a
-  device that has it, accepted only on the official server (trusted with
-  sign-in anyway) or as a proven rotation from a key the server never held. A
-  device without the key pushes nothing until it gets one.
+  password change, "Activate"/"Unlock"); a pairing code (below); or an `env:`
+  carrying a rotation proof under a key the server never held. A device without
+  the key pushes nothing until it gets one. Server identity never substitutes
+  for a password, pairing secret, or proof under the current data key.
 * **Pairing**: where `/v1/health` lists `pair_keys`, the new device appends
   four characters to the server's code (`K7PX-2QMD-H4XA`) and sends a SPAKE2
   message keyed with them in `login/start`. The approving device gets the
@@ -275,7 +278,7 @@ read it, and the user does nothing they did not do before.
 * **Profile playlists** stay readable (`"public": true` in the readable copy),
   because the server shows them; taking one off the profile encrypts it again.
 * **Refused**: a keyring whose key the server could read replacing a key it
-  could not; a rotation without proof (except on the official server).
+  could not. A rotation without proof remains locked and is never adopted.
 
 ### 5b. Transparency (23.10.2026)
 

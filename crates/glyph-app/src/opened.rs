@@ -76,6 +76,10 @@ pub fn open_files(core: &Arc<Core>, paths: Vec<PathBuf>, then: Then) {
 /// Reads opened files into songs, once the backend is up (a file that
 /// started Glyph arrives before it). The error is an i18n key.
 pub async fn read_files(core: &Arc<Core>, paths: Vec<PathBuf>) -> Result<Vec<Track>, &'static str> {
+    read_with_paths(core, paths).await.map(|(tracks, _)| tracks)
+}
+
+pub async fn read_with_paths(core: &Arc<Core>, paths: Vec<PathBuf>) -> Result<(Vec<Track>, Vec<PathBuf>), &'static str> {
     let mut backend = core.backend();
     for _ in 0..120 {
         if backend.is_some() {
@@ -86,23 +90,23 @@ pub async fn read_files(core: &Arc<Core>, paths: Vec<PathBuf>) -> Result<Vec<Tra
     }
     let b = backend.ok_or("status.backend_offline")?;
     let lib = b.local_library();
-    let tracks: Vec<Track> = crate::rt::spawn_blocking(move || {
+    let (tracks, readable): (Vec<Track>, Vec<PathBuf>) = crate::rt::spawn_blocking(move || {
         paths
             .iter()
             .take(MAX_FILES)
             .filter_map(|p| match lib.open_file(p) {
-                Ok(t) => Some(t),
+                Ok(t) => Some((t, p.clone())),
                 Err(e) => {
                     tracing::info!(error = %e, "opened file not readable");
                     None
                 }
             })
-            .collect()
+            .unzip()
     })
     .await
     .unwrap_or_default();
     if tracks.is_empty() {
         return Err("open.file_unreadable");
     }
-    Ok(tracks)
+    Ok((tracks, readable))
 }

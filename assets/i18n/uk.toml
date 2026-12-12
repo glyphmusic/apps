@@ -2161,6 +2161,7 @@
 "plugins.spacing.part.fields" = "Відступи полів введення"
 "plugins.spacing.part.settings" = "Відступи налаштувань"
 "plugins.does.topbar" = "Додає кнопку в заголовок вікна"
+"plugins.perm.clipboard" = "Копіювати текст у буфер обміну"
 "plugins.perm.downloads" = "Зберігати треки й плейлисти для прослуховування офлайн"
 "plugins.does.kind.slot" = "Власний вміст"
 "plugins.does.slot.desc" = "Показує власний вміст у місці «{place}», у закритому блоці: він не бачить решти Glyph, твого акаунта чи інтернету. Кнопки в ньому говорять лише з плагіном."

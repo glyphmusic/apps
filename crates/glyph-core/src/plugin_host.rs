@@ -345,6 +345,7 @@ pub(crate) fn due_timers(s: &mut State) -> Vec<Value> {
 pub fn permission_for(func: &str) -> Option<&'static str> {
     if matches!(func, "ui.search" | "ui.open_artist") { return Some("search"); }
     if func == "lyrics.publish" { return Some("lyrics_provider"); }
+    if func == "ui.copy" { return Some("clipboard"); }
     if func == "library.download" { return Some("downloads"); }
     let ns = func.split('.').next().unwrap_or("");
     match ns {
@@ -640,6 +641,7 @@ mod tests {
         assert!(rx.is_empty());
         assert_eq!(permission_for("player.next"), Some("playback"));
         assert_eq!(permission_for("ui.toast"), None);
+        assert_eq!(permission_for("ui.copy"), Some("clipboard"));
         assert_eq!(permission_for("library.download"), Some("downloads"));
         assert_eq!(permission_for("queue.play_next"), Some("playback"));
         assert_eq!(permission_for("ui.slot"), None);

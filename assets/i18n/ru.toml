@@ -2189,6 +2189,7 @@
 "plugins.spacing.part.fields" = "Отступы полей ввода"
 "plugins.spacing.part.settings" = "Отступы настроек"
 "plugins.does.topbar" = "Добавляет кнопку в строку заголовка"
+"plugins.perm.clipboard" = "Копировать текст в буфер обмена"
 "plugins.perm.downloads" = "Сохранять треки и плейлисты для прослушивания офлайн"
 "plugins.does.kind.slot" = "Свой контент"
 "plugins.does.slot.desc" = "Показывает свой контент в месте «{place}», в закрытом блоке: он не видит остальной Glyph, твой аккаунт и интернет. Кнопки в нём говорят только с плагином."

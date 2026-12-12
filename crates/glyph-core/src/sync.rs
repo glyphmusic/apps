@@ -141,8 +141,13 @@ pub fn image_ext(b: &[u8]) -> &'static str {
 }
 
 /// Local picture for a cover hash, if it was already fetched.
+pub(crate) fn valid_image_digest(sha: &str) -> bool {
+    sha.len() == 64 && sha.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+}
+
 pub fn synced_cover(sha: &str) -> Option<PathBuf> {
-    ["jpg", "png", "webp", "gif"].iter().map(|e| synced_covers_dir().join(format!("{sha}.{e}"))).find(|p| p.exists())
+    if !valid_image_digest(sha) { return None; }
+    ["jpg", "png", "webp", "gif"].iter().map(|e| synced_covers_dir().join(format!("{sha}.{e}"))).find(|p| p.symlink_metadata().is_ok_and(|m| m.is_file()))
 }
 
 /// The synced parts of the library, in push order (oldest first for ordered lists).

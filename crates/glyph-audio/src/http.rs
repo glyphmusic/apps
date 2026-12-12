@@ -251,7 +251,20 @@ impl HttpSource {
         }
         let bearer = credential(url);
         let account = account_credential(url);
-        let client = pooled_client(bearer.is_some() || account.is_some()).map_err(io_err)?;
+        let parsed = reqwest::Url::parse(url).map_err(io_err)?;
+        let client = if let Some(host) = parsed.domain().filter(|h| glyph_protocol::network::media_host(h)) {
+            use std::net::ToSocketAddrs;
+            let addresses: Vec<_> = (host, 443).to_socket_addrs()?.collect();
+            if parsed.scheme() != "https" || addresses.is_empty() || addresses.iter().any(|a| !glyph_protocol::network::public_ip(a.ip())) {
+                return Err(io::Error::other("invalid media destination"));
+            }
+            reqwest::blocking::Client::builder().no_proxy().no_gzip()
+                .connect_timeout(Duration::from_secs(10))
+                .redirect(reqwest::redirect::Policy::none())
+                .resolve_to_addrs(host, &addresses).build().map_err(io_err)?
+        } else {
+            pooled_client(bearer.is_some() || account.is_some() || parsed.path().contains("/v1/audio/") || parsed.path().contains("/v1/video/")).map_err(io_err)?
+        };
         if let Some(cache) = range_cache::Entry::open(url, None) {
             if let Some(buf) = cache.read(0, FIRST_CHUNK) {
                 return Ok(Self { client, url: url.into(), pos: 0, buf, buf_start: 0,

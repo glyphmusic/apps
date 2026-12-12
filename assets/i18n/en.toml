@@ -2194,6 +2194,7 @@
 "plugins.spacing.part.fields" = "Spacing of input fields"
 "plugins.spacing.part.settings" = "Spacing of settings"
 "plugins.does.topbar" = "Adds a button to the title bar"
+"plugins.perm.clipboard" = "Copy text to the clipboard"
 "plugins.perm.downloads" = "Save songs and playlists for offline listening"
 "plugins.does.kind.slot" = "Own content"
 "plugins.does.slot.desc" = "Shows its own content at {place}, in a locked box: it can't see the rest of Glyph, your account or the internet. Buttons in it only talk to the plugin."

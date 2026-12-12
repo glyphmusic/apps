@@ -2187,6 +2187,7 @@
 "plugins.spacing.part.fields" = "Spasiëring van invoervelde"
 "plugins.spacing.part.settings" = "Spasiëring van instellings"
 "plugins.does.topbar" = "Voeg 'n knoppie by die titelbalk"
+"plugins.perm.clipboard" = "Kopieer teks na die knipbord"
 "plugins.perm.downloads" = "Stoor liedjies en snitlyste om vanlyn te luister"
 "plugins.does.kind.slot" = "Eie inhoud"
 "plugins.does.slot.desc" = "Wys sy eie inhoud by {place}, in 'n geslote boks: dit kan nie die res van Glyph, jou rekening of die internet sien nie. Knoppies daarin praat net met die inprop."

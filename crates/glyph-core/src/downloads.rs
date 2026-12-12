@@ -146,6 +146,22 @@ pub async fn run_job<F: Future>(job: Job, fut: F) -> F::Output {
     JOB.scope(job, fut).await
 }
 
+async fn media_client(http: &reqwest::Client, url: &str) -> Result<reqwest::Client> {
+    let parsed = reqwest::Url::parse(url)?;
+    let builder = reqwest::Client::builder().redirect(reqwest::redirect::Policy::none())
+        .connect_timeout(Duration::from_secs(10));
+    if let Some(host) = parsed.domain().filter(|h| glyph_protocol::network::media_host(h)) {
+        let addresses: Vec<_> = tokio::net::lookup_host((host, 443)).await?.collect();
+        anyhow::ensure!(parsed.scheme() == "https" && !addresses.is_empty()
+            && addresses.iter().all(|a| glyph_protocol::network::public_ip(a.ip())), "invalid media destination");
+        return Ok(builder.no_proxy().resolve_to_addrs(host, &addresses).build()?);
+    }
+    if parsed.path().contains("/v1/download/") || parsed.path().contains("/v1/audio/") {
+        return Ok(builder.build()?);
+    }
+    Ok(http.clone())
+}
+
 /// Jamendo download URLs name their format in the path
 /// (`.../download/track/<id>/mp32/`); other qualities are the same URL with
 /// another format.
@@ -332,6 +348,7 @@ impl Downloads {
     }
 
     pub async fn refresh(self: &std::sync::Arc<Self>, http: &reqwest::Client, old: Entry, url: &str, server: Option<&crate::server_client::ServerClient>) -> Result<()> {
+        let http = &media_client(http, url).await?;
         let mut request = match server {
             Some(s) => s.authorize_url_async(http.head(url), url).await,
             None => http.head(url),
@@ -671,6 +688,7 @@ impl Downloads {
             bail!("refusing non-HTTPS download URL");
         }
         std::fs::create_dir_all(self.path())?;
+        let http = &media_client(http, url).await?;
         if is_youtube_high_download(url) {
             return self.fetch_ranged(http, t, provider, url, server).await;
         }

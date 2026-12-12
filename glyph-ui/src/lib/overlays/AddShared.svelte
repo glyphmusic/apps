@@ -30,7 +30,7 @@
   import { playingFrom } from "../pages/lists/actions";
   import { createDraftPlaylists } from "../draft-playlists.svelte";
   import { onMount } from "svelte";
-  import { closeShareSheet, retryShare, shareProgress, shareSheetShown } from "../share-sheet.svelte";
+  import { closeShareSheet, commitSharedFiles, retryShare, shareProgress, shareSheetShown } from "../share-sheet.svelte";
 
   const empty: PickSongs = { tracks: [] };
   // Kept while the sheet slides out (app.pickSongs is null by then).
@@ -81,7 +81,7 @@
     if (data.sheet) closeShareSheet();
   }
   /** Adds the songs where they were ticked; returns how many places. */
-  async function apply(): Promise<number> {
+  async function apply(tracks: Track[]): Promise<number> {
     let n = 0;
     const wait: Promise<unknown>[] = [];
     if (like && !allLiked) {
@@ -118,7 +118,14 @@
     busy = true;
     const liked = like && !allLiked;
     const createdNames = drafts.items.map((d) => d.name);
-    const n = await apply();
+    const selected = liked || picked.length || createdNames.length;
+    const confirmed = data.sheet && data.file && selected ? await commitSharedFiles().catch(() => []) : tracks;
+    if (!confirmed.length) {
+      busy = false;
+      app.toast(t("open.file_unreadable"));
+      return;
+    }
+    const n = await apply(confirmed);
     drafts.clear();
     const saved = list && saveList;
     app.pickSongs = null;

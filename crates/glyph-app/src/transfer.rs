@@ -402,6 +402,12 @@ pub async fn import_text(core: C<'_>, text: String, ask: Option<bool>) -> Res<Va
         return Ok(json!({ "kind": "jam" }));
     }
     if glyph_core::share::is_code(&q) || glyph_core::share::link_id(&q).is_some() {
+        if ask.unwrap_or(false) && glyph_core::share::link_id(&q).is_none() {
+            return Ok(match glyph_core::share::decode(&q) {
+                Ok((name, tracks)) => json!({ "kind": "share_preview", "name": name, "tracks": tracks, "code": q }),
+                Err(_) => json!({ "kind": "none" }),
+            });
+        }
         return Ok(import_share(&core, &q).await);
     }
     // Many links at once (songs copied in Spotify): Transfer music.
@@ -424,6 +430,10 @@ pub async fn import_text(core: C<'_>, text: String, ask: Option<bool>) -> Res<Va
     }
     use glyph_core::import::RemoteSource as R;
     if glyph_core::import::parse_url(&q).is_some_and(|s| !matches!(s, R::SpotifyTrack(_) | R::DeezerTrack(_))) {
+        if ask.unwrap_or(false) {
+            let preview = share_read_now(&core, q).await?;
+            return Ok(json!({ "kind": "pick", "tracks": preview["tracks"] }));
+        }
         return Ok(match import_and_save(&core, &tr, ImportInput::Url(q), None, None).await {
             Ok(s) => {
                 saved_toast(&core, &s);
@@ -645,11 +655,9 @@ async fn is_confirmed_offline(core: &Arc<Core>, backend: Option<&Arc<Backend>>, 
 /// glyph.my playlist also `code`, `link`, `author`), `app` (the app
 /// itself handles it: a jam, several links, a search) or `none` (`error`).
 /// While a list is read, `share_progress` events count its songs.
-/// `job` (from the sheet) lets the read go on and be saved when the sheet
-/// is closed before it is done ([`share_background`]).
-pub async fn share_read(core: C<'_>, text: String, job: Option<u64>) -> Res<Value> {
-    let c = core.clone();
-    Ok(sheet_job(&c, job, async { share_read_now(&c, text).await.unwrap_or_else(|e| sheet_error(&c, &e)) }).await)
+/// A preview never adds anything to the library, even when the sheet closes.
+pub async fn share_read(core: C<'_>, text: String) -> Res<Value> {
+    Ok(share_read_now(core, text).await.unwrap_or_else(|e| sheet_error(core, &e)))
 }
 
 async fn share_read_now(core: C<'_>, text: String) -> Res<Value> {
@@ -736,131 +744,6 @@ async fn share_read_now(core: C<'_>, text: String) -> Res<Value> {
     })
 }
 
-// ---- share sheet jobs that go on after the sheet is closed ----
-
-/// A read started by the share sheet (`job` in `share_read`).
-enum Job {
-    /// Still reading; `background`: the sheet is gone, save it when done.
-    Running { background: bool },
-    /// Read, but the sheet may not have it yet (kept a short while).
-    Done(Value, Instant),
-}
-
-static JOBS: Mutex<Option<HashMap<u64, Job>>> = Mutex::new(None);
-
-fn jobs() -> MutexGuard<'static, Option<HashMap<u64, Job>>> {
-    JOBS.lock().unwrap_or_else(|e| e.into_inner())
-}
-
-/// Runs a sheet read as job `job`: when the sheet was closed while it read,
-/// what was found is saved the way the sheet would have (a list as a
-/// playlist, songs to Liked Songs) and a notification says so.
-async fn sheet_job(core: &Arc<Core>, job: Option<u64>, read: impl std::future::Future<Output = Value>) -> Value {
-    let Some(job) = job else { return read.await };
-    jobs().get_or_insert_with(HashMap::new).insert(job, Job::Running { background: false });
-    let v = read.await;
-    let background = {
-        let mut g = jobs();
-        let map = g.get_or_insert_with(HashMap::new);
-        map.retain(|_, j| !matches!(j, Job::Done(_, at) if at.elapsed() > Duration::from_secs(120)));
-        let bg = matches!(map.get(&job), Some(Job::Running { background: true }));
-        if bg {
-            map.remove(&job);
-        } else {
-            map.insert(job, Job::Done(v.clone(), Instant::now()));
-        }
-        bg
-    };
-    if background {
-        save_in_background(core, &v);
-    }
-    v
-}
-
-/// The share sheet was closed while job `job` read: save it once read.
-pub fn share_background(core: C<'_>, job: u64) {
-    let done = {
-        let mut g = jobs();
-        let map = g.get_or_insert_with(HashMap::new);
-        match map.get_mut(&job) {
-            Some(Job::Running { background }) => {
-                *background = true;
-                None
-            }
-            Some(Job::Done(..)) => match map.remove(&job) {
-                Some(Job::Done(v, _)) => Some(v),
-                _ => None,
-            },
-            None => None,
-        }
-    };
-    if let Some(v) = done {
-        save_in_background(core, &v);
-    }
-}
-
-/// The share sheets are all gone (closed, or Android ended them): every
-/// read still running is saved once done.
-pub fn share_sheets_gone() {
-    if let Some(map) = jobs().as_mut() {
-        for j in map.values_mut() {
-            if let Job::Running { background } = j {
-                *background = true;
-            }
-        }
-    }
-}
-
-/// Saves a finished sheet read the sheet is no longer there for.
-fn save_in_background(core: &Arc<Core>, v: &Value) {
-    let tracks: Vec<glyph_protocol::Track> = v
-        .get("tracks")
-        .cloned()
-        .and_then(|t| serde_json::from_value(t).ok())
-        .unwrap_or_default();
-    let kind = v.get("kind").and_then(Value::as_str).unwrap_or("none");
-    let s = |k: &str| v.get(k).and_then(Value::as_str).map(str::to_string);
-    let (title, body) = match kind {
-        "list" if !tracks.is_empty() => {
-            let name = s("name").unwrap_or_default();
-            match s("code") {
-                Some(code) => {
-                    save_share(core, &code, s("link"), s("author"));
-                }
-                None => {
-                    save_tracks(core, &name, s("origin").as_deref(), tracks, None, String::new());
-                }
-            }
-            (crate::i18n::tr(core, "share_in.saved"), crate::i18n::tr(core, "share_in.saved_list").replace("{name}", &name))
-        }
-        "songs" if !tracks.is_empty() => {
-            let n = tracks.len();
-            let body = if n == 1 {
-                format!("{} · {}", tracks[0].title, tracks[0].artist)
-            } else {
-                crate::i18n::tr(core, "share_in.liked_n").replace("{n}", &n.to_string())
-            };
-            crate::commands::like_many(core, tracks, true);
-            (crate::i18n::tr(core, "import.song.added"), body)
-        }
-        // A jam or a search: only the app does those, nothing to save.
-        "app" => return,
-        _ => (
-            crate::i18n::tr(core, "share_in.failed"),
-            s("error").unwrap_or_else(|| crate::i18n::tr(core, "import.empty")),
-        ),
-    };
-    let notice = crate::notify::Notice {
-        id: 4900,
-        channel: "share".into(),
-        channel_name: crate::i18n::tr(core, "share_in.channel"),
-        title,
-        body,
-        url: "glyph://open".into(),
-    };
-    core.host.notify(&notice);
-}
-
 /// A playlist code or glyph.my link, read for the share sheet.
 async fn read_share(core: &Arc<Core>, text: &str) -> Value {
     let Some(id) = glyph_core::share::link_id(text) else {
@@ -908,15 +791,12 @@ pub fn share_save_list(core: C<'_>, name: String, origin: Option<String>, tracks
 }
 
 /// Audio files opened with or shared to Glyph, read for the share sheet.
-pub async fn share_read_files(core: C<'_>, paths: Vec<String>, job: Option<u64>) -> Value {
+pub async fn share_read_files(core: C<'_>, paths: Vec<String>) -> Value {
     let paths = paths.into_iter().map(PathBuf::from).collect();
-    sheet_job(core, job, async {
-        match crate::opened::read_files(core, paths).await {
-            Ok(tracks) => json!({ "kind": "songs", "tracks": tracks }),
-            Err(key) => json!({ "kind": "none", "error": crate::i18n::tr(core, key) }),
-        }
-    })
-    .await
+    match crate::opened::read_with_paths(core, paths).await {
+        Ok((tracks, paths)) => json!({ "kind": "songs", "tracks": tracks, "paths": paths }),
+        Err(key) => json!({ "kind": "none", "error": crate::i18n::tr(core, key) }),
+    }
 }
 
 /// "Add to library" on a shared playlist preview: saves it, returns its id.

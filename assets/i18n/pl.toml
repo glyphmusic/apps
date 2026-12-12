@@ -2161,6 +2161,7 @@
 "plugins.spacing.part.fields" = "Odstępy pól"
 "plugins.spacing.part.settings" = "Odstępy ustawień"
 "plugins.does.topbar" = "Dodaje przycisk na pasku tytułu"
+"plugins.perm.clipboard" = "Kopiowanie tekstu do schowka"
 "plugins.perm.downloads" = "Zapisywanie utworów i playlist do słuchania offline"
 "plugins.does.kind.slot" = "Własna treść"
 "plugins.does.slot.desc" = "Pokazuje własną treść w miejscu {place}, w zamkniętym pudełku: nie widzi reszty Glyph, Twojego konta ani internetu. Przyciski w nim rozmawiają tylko z wtyczką."

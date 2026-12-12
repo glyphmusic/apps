@@ -2161,6 +2161,7 @@
 "plugins.spacing.part.fields" = "Espacement des champs"
 "plugins.spacing.part.settings" = "Espacement des réglages"
 "plugins.does.topbar" = "Ajoute un bouton à la barre de titre"
+"plugins.perm.clipboard" = "Copier du texte dans le presse-papiers"
 "plugins.perm.downloads" = "Enregistrer des morceaux et des playlists pour l'écoute hors ligne"
 "plugins.does.kind.slot" = "Contenu propre"
 "plugins.does.slot.desc" = "Affiche son propre contenu à {place}, dans une boîte fermée : il ne voit ni le reste de Glyph, ni ton compte, ni internet. Ses boutons ne parlent qu'au plugin."
