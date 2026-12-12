@@ -8,6 +8,7 @@
   // which go to the plugin. Flat and borderless, like the page around it.
   import { fade } from "svelte/transition";
   import { slotAction, slotDoc, slotsIn } from "../plugin-slots.svelte";
+  import { activity } from "../window-activity.svelte";
   import { tf } from "../i18n.svelte";
   import type { PluginSlot } from "../settings/types";
 
@@ -18,6 +19,15 @@
   const key = (s: PluginSlot) => `${s.plugin}/${s.id}`;
   const frames = $state<Record<string, HTMLIFrameElement | undefined>>({});
   let heights = $state<Record<string, number>>({});
+
+  // Sandboxed documents have separate animation timelines. Send only the
+  // pause flag, including when a plugin replaces its frame while inactive.
+  function syncMotion(frame: HTMLIFrameElement | undefined) {
+    frame?.contentWindow?.postMessage({ glyphSlot: 1, type: "motion", paused: activity.hidden || !activity.focused }, "*");
+  }
+  $effect(() => {
+    for (const frame of Object.values(frames)) syncMotion(frame);
+  });
 
   function onMessage(e: MessageEvent) {
     const d = e.data as { glyphSlot?: number; type?: string; height?: number; action?: unknown; value?: unknown; values?: unknown } | null;
@@ -41,7 +51,9 @@
     {#each list as s (key(s))}
       <iframe
         bind:this={frames[key(s)]}
+        onload={() => syncMotion(frames[key(s)])}
         class="slot"
+        data-plugin={s.plugin} data-slot={s.id}
         class:empty={!heights[key(s)]}
         title={s.title || tf("plugins.slot.label", { name: s.plugin_name })}
         sandbox="allow-scripts"

@@ -54,9 +54,42 @@ impl CallBudget {
 
 pub use glyph_protocol::network::public_ip;
 
+/// Per plugin, allow short bursts but pace sustained work at 50 ms per second.
+/// The virtual finish time advances by 20 ms per millisecond of work. Up to
+/// two seconds of credit lets a 100 ms burst through without an extra wait.
+#[derive(Default)]
+pub(crate) struct EventBudget {
+    finish: Option<Instant>,
+}
+
+impl EventBudget {
+    pub fn charge(&mut self, start: Instant, work: Duration) {
+        let base = self.finish.unwrap_or(start).max(start);
+        self.finish = Some(base + work * 20);
+    }
+
+    pub fn delay(&self, now: Instant) -> Duration {
+        self.finish.unwrap_or(now).saturating_duration_since(now).saturating_sub(Duration::from_secs(2))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn repeated_events_share_credit_and_idle_time_cannot_bank_unlimited_work() {
+        let mut b = EventBudget::default();
+        let start = Instant::now();
+        let event = Duration::from_millis(50);
+        for i in 0..3 {
+            b.charge(start + event * i, event);
+        }
+        assert_eq!(b.delay(start + event * 3), Duration::from_millis(850));
+        assert!(b.delay(start + Duration::from_secs(1)).is_zero());
+        let later = start + Duration::from_secs(60);
+        b.charge(later, Duration::from_millis(150));
+        assert_eq!(b.delay(later + Duration::from_millis(150)), Duration::from_millis(850));
+    }
     #[test]
     fn raw_calls_blocked_and_ui_paths_share_budget() {
         for f in ["server.fetch", "mcp.call", "account.token", "host.stopped", "admin.config", "net.raw", "audio.raw"] {

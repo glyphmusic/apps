@@ -4,10 +4,10 @@
   import PlayGlyph from "../../components/PlayGlyph.svelte";
   import { tip, press } from "../../ui.svelte";
   import { tipFor } from "../../i18n.svelte";
-  let { size = 48, playing = false, loading = false, accent = false, onclick }: { size?: number; playing?: boolean; loading?: boolean; accent?: boolean; onclick?: (e: MouseEvent) => void } = $props();
+  let { label, size = 48, playing = false, loading = false, accent = false, onclick }: { label?: string; size?: number; playing?: boolean; loading?: boolean; accent?: boolean; onclick?: (e: MouseEvent) => void } = $props();
 </script>
 
-<button class="rp" class:acc={accent} style:width="{size}px" style:height="{size}px" use:tip={tipFor(playing ? "pause" : "play")} use:press {onclick} aria-label={tipFor(playing ? "pause" : "play")}>
+<button data-part="play-button" class="rp" class:acc={accent} style:width="{size}px" style:height="{size}px" use:tip={tipFor(playing ? "pause" : "play")} use:press {onclick} aria-label={playing ? tipFor("pause") : label ?? tipFor("play")}>
   <span class="g" class:nudge={!playing && !loading}><PlayGlyph {loading} {playing} size={size * 0.42} button={size} /></span>
 </button>
 

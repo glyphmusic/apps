@@ -8,9 +8,9 @@
   import { tipFor } from "../i18n.svelte";
   import { hasFill } from "../icons";
   let {
-    name, onName, size = 17, on, accent, label, onclick, oncontextmenu, onpointerdown, notip = false, class: cls = "",
+    control, name, onName, size = 17, on, accent, label, onclick, oncontextmenu, onpointerdown, notip = false, class: cls = "",
   }: {
-    name: string; onName?: string; size?: number; on: boolean; accent?: string; label?: string; notip?: boolean; class?: string;
+    control?: string; name: string; onName?: string; size?: number; on: boolean; accent?: string; label?: string; notip?: boolean; class?: string;
     onclick?: (e: MouseEvent) => void; oncontextmenu?: (e: MouseEvent) => void; onpointerdown?: (e: PointerEvent) => void;
   } = $props();
   let glyphEl: HTMLSpanElement | undefined = $state();
@@ -40,7 +40,7 @@
   });
 </script>
 
-<button class="tb {cls}" style:width="{box}px" style:height="{box}px" style:color={color} use:press use:tip={notip ? undefined : text} aria-label={text ?? name} aria-pressed={on} onclick={click} {oncontextmenu} {onpointerdown} use:holdMenu={oncontextmenu}>
+<button data-control={control} class="tb {cls}" style:width="{box}px" style:height="{box}px" style:color={color} use:press use:tip={notip ? undefined : text} aria-label={text ?? name} aria-pressed={on} onclick={click} {oncontextmenu} {onpointerdown} use:holdMenu={oncontextmenu}>
   <span class="g" bind:this={glyphEl}><Icon name={shownName} {size} /></span>
   {#if on && !onName && !hasFill(name)}<span class="dot" transition:scale={{ duration: 160, start: 0.3 }} style:left="{(box - 4) / 2}px"></span>{/if}
   {#key burst}

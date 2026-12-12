@@ -34,7 +34,9 @@
   let w = $state(390);
   let listEl: HTMLDivElement | undefined = $state();
   const section = $derived(app.section ?? { title: "", icon: "music-2", tracks: [] as Track[] });
-  const tracks = $derived(section.tracks);
+  import { ruleTracks, smart } from "../smart-library.svelte";
+  const rule = $derived(app.section?.smartRule ? smart.rules.find((r) => r.id === app.section?.smartRule) : null);
+  const tracks = $derived(rule ? ruleTracks(rule) : section.tracks);
   const art = $derived(Math.min(280, Math.max(140, w * 0.62)));
   const radius = $derived(Math.min(12, Math.max(6, art * 0.06)));
 

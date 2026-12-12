@@ -1,6 +1,21 @@
 # Changelog
 
-## Unreleased
+## 0.18.1 - 2026-12-12
+
+### Performance
+
+- Pause looping interface and plugin animations, including Jolly snow, while another window is active. The background power setting now freezes the glow and background videos. Playback continues.
+- Pace sustained JavaScript and WebAssembly plugin work per plugin. Limit host operations per callback and apply the 4 MiB message limit to scripts too.
+
+### Added
+
+- More plugin capabilities.
+- Pause song recommendations for a day, a week or 30 days. After heavy rotation, repeated skips now give a song a three-day break without weakening long-term artist preferences. Open Recommendations in the song menu to see why a track was picked when a reason is available.
+- Home brings back old favourites and suggests recent favourites, related tracks, lesser-known songs, unfamiliar genres and emerging interests. Your Taste compares listening months. Recent groups up to 500 new plays into local sessions when statistics are enabled.
+- Compare public top songs with your own on another profile, listen to a shared mix and save a playlist you can invite them to edit.
+- Guide Glyph Drift from the queue. Stay close, explore deeper, change direction or request one surprise. Repeated skips steer upcoming automatic picks. Undo clearing the local queue while playback and the queue remain unchanged.
+- Smart Shuffle and Drift can use local acoustic profiles from supported playback. View estimated tempo, dynamics and tone under Your Taste. Smart playlists combine library filters on this device. Playlist check flags potential duplicates, alternate versions and known unavailable tracks for review.
+- Enable Smart downloads in Storage on native devices to keep up to ten frequently played songs offline. It respects Data saver and never removes existing files.
 
 ### Security
 

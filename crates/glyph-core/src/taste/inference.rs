@@ -636,6 +636,7 @@ impl Taste {
             track_love,
             track_fatigue,
             disliked_tracks,
+            snoozed_tracks: lib.taste.active_breaks(now_s).map(|(key, _)| key.clone()).collect(),
             hidden,
             liked,
             session_genres,

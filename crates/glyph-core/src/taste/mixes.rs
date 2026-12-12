@@ -76,7 +76,7 @@ pub fn build_daily_mixes(
     let mut add_fam = |t: &Track| {
         if (hide_explicit && t.maybe_explicit())
             || taste.is_hidden(&t.artist)
-            || taste.is_disliked_track(t)
+            || taste.is_excluded(t)
         {
             return;
         }
@@ -108,7 +108,7 @@ pub fn build_daily_mixes(
     for t in candidates {
         if (hide_explicit && t.maybe_explicit())
             || taste.is_hidden(&t.artist)
-            || taste.is_disliked_track(t)
+            || taste.is_excluded(t)
         {
             continue;
         }
@@ -407,7 +407,7 @@ pub fn build_weekly_mix(
             .filter(|t| {
                 !(hide_explicit && t.maybe_explicit())
                     && !taste.is_hidden(&t.artist)
-                    && !taste.is_disliked_track(t)
+                    && !taste.is_excluded(t)
                     && seen.insert(track_key(t))
             })
             .map(|t| (t.clone(), taste.score_recommendation(t, 0.95, bucket, false) + jitter(t)))
@@ -551,7 +551,7 @@ fn familiar_mix_pool(lib: &Library, taste: &Taste, hide_explicit: bool) -> Vec<T
     let mut out: Vec<Track> = Vec::new();
     let mut seen: HashSet<String> = HashSet::new();
     let mut add = |t: &Track| {
-        if (hide_explicit && t.maybe_explicit()) || taste.is_hidden(&t.artist) || taste.is_disliked_track(t) {
+        if (hide_explicit && t.maybe_explicit()) || taste.is_hidden(&t.artist) || taste.is_excluded(t) {
             return;
         }
         if seen.insert(track_key(t)) {
@@ -727,7 +727,7 @@ pub fn build_theme_mix(
     let mix_id = format!("search-{key}");
     let familiar = familiar_mix_pool(lib, taste, hide_explicit);
     let mut seen: HashSet<String> = familiar.iter().map(track_key).collect();
-    let usable = |t: &Track| !(hide_explicit && t.maybe_explicit()) && !taste.is_hidden(&t.artist) && !taste.is_disliked_track(t);
+    let usable = |t: &Track| !(hide_explicit && t.maybe_explicit()) && !taste.is_hidden(&t.artist) && !taste.is_excluded(t);
 
     let score = |t: &Track, fit: f32, fam: bool| -> Option<(Track, f32)> {
         let s = taste.score_recommendation(t, 0.6 + fit * 0.9, bucket, fam) + daily_jitter(date_key, &mix_id, &track_key(t));

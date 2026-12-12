@@ -294,14 +294,14 @@
   </div>
 {/snippet}
 
-<div class="search">
+<div class="search" data-part="search" data-filter={filter}>
   <!-- Phones (app.compact): the title sits in the compact header, filters only
        with a query, no completion chips, and an empty query shows nothing here
        (the phone draws its own recent searches). -->
   {#if !app.compact}<SectionTitle heading title={query.trim() ? curly(query) : t("nav.search")} />{/if}
 
   {#if !app.compact || query.trim()}
-    <div class="chips" transition:slide={{ duration: 160 }}>
+    <div data-part="search-filters" class="chips" transition:slide={{ duration: 160 }}>
       {#each FILTERS as [f, key]}
         <Chip on={filter === f} onclick={() => (app.searchFilter = f)}>{t(key)}</Chip>
       {/each}
@@ -313,9 +313,9 @@
 
   {#if completions.length}
     {@const q = query.trim().toLowerCase()}
-    <div class="sugg-list" transition:slide={{ duration: 150 }}>
+    <div data-part="search-suggestions" class="sugg-list" transition:slide={{ duration: 150 }}>
       {#each completions as c (c)}
-        <div class="sl-row" onclick={() => app.searchFor(c)} onkeydown={(e) => e.key === "Enter" && app.searchFor(c)} role="button" tabindex="-1">
+        <div data-part="search-suggestion" class="sl-row" onclick={() => app.searchFor(c)} onkeydown={(e) => e.key === "Enter" && app.searchFor(c)} role="button" tabindex="-1">
           <Icon name="search" size={16} color="var(--dim)" />
           <span class="sl-tx trunc">
             {#if c.toLowerCase().startsWith(`${q} `)}
@@ -357,7 +357,7 @@
   {:else if !query.trim()}
     <PluginSlot place="search" />
     {#if hasAnyHistory}
-      <div class="hist">
+      <div data-part="search-history" class="hist">
         <div class="lh"><Icon name="clock" size={15} color="var(--dim)" /><span>{t("search.history")}</span></div>
         <div class="stage">
           {#key filter}
@@ -368,12 +368,12 @@
               onoutrostart={(e) => ((e.currentTarget as HTMLElement).style.pointerEvents = "none")}
             >
               {#if filteredHistory.length > 0}
-                <div class="list">
+                <div data-part="search-results" class="list">
                   {#each filteredHistory as entry}
                     {#if entry.kind === "album"}
                       {@const al = entry.list}
                       <div
-                        class="grow"
+                        data-part="search-recent" class="grow"
                         onclick={() => app.openAlbum(al.title, al.artist, al.tracks, entry.coverTrack ?? undefined)}
                         oncontextmenu={(e) => { e.preventDefault(); e.stopPropagation(); app.openCtx({ x: e.clientX, y: e.clientY, track: entry.coverTrack, list: al }); }}
                         onkeydown={(e) => e.key === "Enter" && app.openAlbum(al.title, al.artist, al.tracks, entry.coverTrack ?? undefined)}
@@ -389,7 +389,7 @@
                     {:else}
                       {@const it = entry.item}
                       <div
-                        class="grow"
+                        data-part="search-recent" class="grow"
                         onclick={() => pickHistory(it)}
                         oncontextmenu={(e) => historyMenu(e, it)}
                         onkeydown={(e) => e.key === "Enter" && pickHistory(it)}
@@ -453,7 +453,7 @@
       {:else if !any}
         <EmptyState title={t("search.none.title")} sub={atQ ? t("profile.not_found") : curly(query)} />
       {:else if filter === "all" || filter === "tracks"}
-        <div class="list">
+        <div data-part="search-results" class="list">
           {#each profRows as pr (pr.handle)}
             <div class="arow" onclick={() => openProf(pr)} onkeydown={(e) => e.key === "Enter" && openProf(pr)} role="button" tabindex="-1">
               <Avatar src={pr.avatar} size={48} flat />
@@ -466,7 +466,7 @@
           {/each}
           {#each artistRows as a, i (a.name)}
             {@const tr = artistTrack(a)}
-            <div class="arow" onclick={() => pickArtist(a)} oncontextmenu={artistMenu(a.name)} onkeydown={(e) => e.key === "Enter" && pickArtist(a)} role="button" tabindex="-1">
+            <div data-part="search-artist" class="arow" onclick={() => pickArtist(a)} oncontextmenu={artistMenu(a.name)} onkeydown={(e) => e.key === "Enter" && pickArtist(a)} role="button" tabindex="-1">
               <ArtistAvatar name={a.name} track={tr} size={48} iconSize={20} />
               <span class="an"><ArtistName name={a.name} badge={15}><Decode text={a.name} key="search:artist:{a.name}" /></ArtistName></span>
               <Chip kind="kind">{t("search.kind.artist")}</Chip>
@@ -480,7 +480,7 @@
 
           {#if s.lyric_hits.length}
             {@const hits = s.lyric_hits.map((h) => h.track)}
-            <div class="lyr">
+            <div data-part="search-lyrics" class="lyr">
               <div class="lh"><Icon name="mic-vocal" size={15} color="var(--dim)" /><span>{t("search.lyrics.title")}</span></div>
               {#each s.lyric_hits as h, i (i)}
                 <div class="r"><TrackRow tracks={hits} index={i} kind="search" lyric={h.line} chip={t("search.lyrics.in")} /></div>
@@ -495,15 +495,15 @@
           </div>
         </div>
       {:else if filter === "playlists"}
-        <div class="list">
+        <div data-part="search-results" class="list">
           {#each hitRows as h (("tracks" in h ? "local" : "platform" in h ? h.platform : h.owner.id) + ":" + h.id)}{@render hitRow(h)}{/each}
         </div>
       {:else if filter === "albums"}
-        <div class="list">
+        <div data-part="search-results" class="list">
           <VirtualRows count={s.albums.length} pitch={58}>
             {#snippet row(i)}
               {@const r = s.albums[i]}
-              <div class="grow" onclick={() => app.openAlbum(r.title, r.artist, [], asTrack(r), { kind: r.kind, tracks: r.tracks })} oncontextmenu={albumMenu(r)} onkeydown={(e) => e.key === "Enter" && app.openAlbum(r.title, r.artist, [], asTrack(r), { kind: r.kind, tracks: r.tracks })} role="button" tabindex="-1">
+              <div data-part="search-album" class="grow" onclick={() => app.openAlbum(r.title, r.artist, [], asTrack(r), { kind: r.kind, tracks: r.tracks })} oncontextmenu={albumMenu(r)} onkeydown={(e) => e.key === "Enter" && app.openAlbum(r.title, r.artist, [], asTrack(r), { kind: r.kind, tracks: r.tracks })} role="button" tabindex="-1">
                 <Cover track={asTrack(r)} size={44} radius={6} />
                 <div class="gt"><div class="g1 trunc">{r.title}</div><div class="g2 trunc">{r.artist}</div></div>
                 {#if r.tracks}<div class="gn">{tf("common.n_songs", { n: r.tracks })}</div>{/if}
@@ -512,7 +512,7 @@
           </VirtualRows>
         </div>
       {:else}
-        <div class="list">
+        <div data-part="search-results" class="list">
           {#each profRows as pr (pr.handle)}
             <div class="arow" onclick={() => openProf(pr)} onkeydown={(e) => e.key === "Enter" && openProf(pr)} role="button" tabindex="-1">
               <Avatar src={pr.avatar} size={44} flat />
@@ -524,7 +524,7 @@
             {#snippet row(i)}
               {@const a = s.artists[i]}
               {@const n = songsOf(a.name)}
-              <div class="grow" onclick={() => pickArtist(a)} oncontextmenu={artistMenu(a.name)} onkeydown={(e) => e.key === "Enter" && pickArtist(a)} role="button" tabindex="-1">
+              <div data-part="search-artist" class="grow" onclick={() => pickArtist(a)} oncontextmenu={artistMenu(a.name)} onkeydown={(e) => e.key === "Enter" && pickArtist(a)} role="button" tabindex="-1">
                 <ArtistAvatar name={a.name} track={artistTrack(a)} size={44} iconSize={18} />
                 <div class="gt"><div class="g1"><ArtistName name={a.name} badge={14} /></div></div>
                 {#if n}<div class="gn">{tf("common.n_songs", { n })}</div>{/if}
@@ -551,7 +551,7 @@
 
 <style>
   .search { display: flex; flex-direction: column; gap: 18px; min-width: 0; }
-  .chips { display: flex; align-items: center; gap: 8px; }
+  .chips { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
   .sugg-list { display: flex; flex-direction: column; margin: -6px 0 -4px; }
   .sl-row { display: flex; align-items: center; gap: 14px; height: 42px; padding: 0 10px; border-radius: 8px; cursor: pointer; transition: background-color .16s ease-out; }
   .sl-row:hover { background: var(--card); }

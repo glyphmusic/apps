@@ -25,6 +25,7 @@
   import AdvHint from "./AdvHint.svelte";
   import { adv } from "./advanced.svelte";
   import { formatBytes, isMobile } from "./util";
+  import { smart, enableDownloads } from "../smart-library.svelte";
   import type { StorageStats } from "./types";
 
   const COLORS = [0x22c3e6, 0xa970ff, 0xff5fa2, 0xf2b84b, 0x3ddc97].map((n) => `#${n.toString(16).padStart(6, "0")}`);
@@ -188,6 +189,13 @@
       </VisualCard>
 
       <Rows>
+        {#if app.platform !== "web"}
+          <Row label={t("smart.downloads")} info={t("smart.downloads.info")}>
+            <Tog on={smart.downloads} label={t("smart.downloads")} onchange={(v) => {
+              try { enableDownloads(v); } catch (e) { app.toastProblem(String(e)); }
+            }} />
+          </Row>
+        {/if}
         <Row label={t("sp.storage.saver")} info={t("sp.storage.saver.desc")}>
           <Tog on={app.config.storage.data_saver} onchange={(v) => app.setConfig((c) => { c.storage.data_saver = v; })} label={t("sp.storage.saver")} />
         </Row>

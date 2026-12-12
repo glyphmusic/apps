@@ -275,6 +275,7 @@ class App {
       syncLibraryRatings(patch ?? l, patch ? this.library : undefined);
       if (patch) Object.assign(this.library, patch);
       else this.library = l;
+      if (!patch || patch.snoozed_tracks) this.home = this.withoutBreaks(this.home);
       // Hearts still waiting to be sent stay as tapped (no flicker back).
       if (this.likeBatch.size && (!patch || patch.liked)) this.library.liked = this.withPendingLikes(this.library.liked);
       // A song that is in the downloads is done, even if its "done" event got lost
@@ -324,7 +325,7 @@ class App {
       syncTrackRatings(h.trending);
       if (h.community_liked?.length) syncTrackRatings(h.community_liked);
       if (h.community_played?.length) syncTrackRatings(h.community_played);
-      this.home = h;
+      this.home = this.withoutBreaks(h);
       if (!h.loading && (h.recs.length || h.trending.length || h.community_liked?.length || h.community_played?.length)) homeCacheSave($state.snapshot(h) as HomeFeeds);
     });
     api.on("artist", (a) => this.artistState.cacheArtist(a));
@@ -410,6 +411,8 @@ class App {
         }
       });
       addEventListener("focus", () => {
+        this.clock = performance.now();
+        this.scheduleClock();
         if (!inSideWindow() && this.account) {
           admin.onResume(this.account.handle, this.backendState.kind === "ready");
         }
@@ -491,6 +494,11 @@ class App {
   private clockIntervalMs(): number {
     if (typeof document !== "undefined" && document.hidden) return 0;
     const now = performance.now();
+    // A visible player on a second screen still needs elapsed time and
+    // progress. One update a second is enough while another window is active.
+    if (typeof document !== "undefined" && !document.hasFocus()) {
+      return this.audioPlaying || this.audioLoading || this.search.loading || now < this.clockUntil || this.sleep?.until != null ? 1000 : 0;
+    }
     // Short animations (spinners, the follow button) want smooth frames.
     if (this.audioLoading || this.search.loading || now < this.clockUntil) {
       return 33;
@@ -891,7 +899,17 @@ class App {
     this.queueWant = null;
     this.queueHeld = null;
   }
-  queueClear() { return backend().call("queue_clear"); }
+  async queueClear() {
+    const token = await backend().call<number | null>("queue_clear");
+    if (typeof token !== "number") return;
+    this.toast(t("queue.cleared"), "ok", {
+      label: t("toast.undo"),
+      run: async () => {
+        const restored = await backend().call<boolean>("queue_undo", { token });
+        if (!restored) this.toast(t("queue.undo_expired"), "info");
+      },
+    });
+  }
   queueJump(index: number) { this.pendingPlay = null; this.skipHint = null; return backend().call("queue_jump", { index }); }
   /** Songs after the current one. */
   get upNext(): { track: Track; index: number }[] {
@@ -902,6 +920,28 @@ class App {
   // ---- library ----
   isLiked(t: Track) { return this.likedKeys.has(trackKey(t)); }
   isDislikedTrack(track: Track) { return this.dislikedKeys.has(trackKey(track)); }
+  isSnoozed(track: Track) {
+    return (this.library.snoozed_tracks?.[trackKey(track)] ?? 0) * 1000 > Date.now();
+  }
+  private withoutBreaks(home: HomeFeeds): HomeFeeds {
+    if (!Object.keys(this.library.snoozed_tracks ?? {}).length) return home;
+    const keep = (song: Track) => !this.isSnoozed(song);
+    return {
+      ...home, recs: home.recs.filter(keep),
+      mixes: home.mixes?.map(m => ({ ...m, tracks: m.tracks.filter(keep) })).filter(m => m.tracks.length),
+    };
+  }
+  async snoozeTrack(track: Track, days: number) {
+    try {
+      await backend().call("taste_snooze_track", { track, days });
+      if (days) {
+        this.toast(tf("taste.break.until", { date: new Date(Date.now() + days * 86_400_000).toLocaleDateString() }), "info",
+          { label: t("toast.undo"), run: () => { void this.snoozeTrack(track, 0); } });
+      } else {
+        this.toast(t("taste.toast.track_restored"), "info");
+      }
+    } catch (e) { this.toastProblem(String(e)); }
+  }
   toggleDislikeTrack(track: Track) {
     const on = !this.isDislikedTrack(track);
     const k = trackKey(track);
@@ -1653,7 +1693,7 @@ class App {
     // Last Home first (no empty skeleton page on every start), fresh feeds replace it.
     if (!this.home.recs.length && !this.home.trending.length) {
       const c = homeCacheLoad();
-      if (c) this.home = { ...c, loading: true };
+      if (c) this.home = this.withoutBreaks({ ...c, loading: true });
     }
     return backend().call<HomeFeeds>("home").then((h) => {
       if (!h) return;
@@ -1664,7 +1704,7 @@ class App {
       syncTrackRatings(h.trending);
       if (h.community_liked?.length) syncTrackRatings(h.community_liked);
       if (h.community_played?.length) syncTrackRatings(h.community_played);
-      this.home = h;
+      this.home = this.withoutBreaks(h);
       if (!empty) homeCacheSave($state.snapshot(h) as HomeFeeds);
     }).catch(() => { this.home = { ...this.home, loading: false }; });
   }

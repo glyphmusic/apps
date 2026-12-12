@@ -560,11 +560,11 @@
     {/if}
   </div>
 
-  <div class="scroll body" bind:this={scroller} bind:clientWidth={vw} bind:clientHeight={bodyH} use:fadeEdges={{ top: fullBleed ? 0 : 18, bottom: 18 }} onscroll={() => (scrolled = scroller?.scrollTop ?? 0)}
+  <div data-part="now-playing-body" class="scroll body" bind:this={scroller} bind:clientWidth={vw} bind:clientHeight={bodyH} use:fadeEdges={{ top: fullBleed ? 0 : 18, bottom: 18 }} onscroll={() => (scrolled = scroller?.scrollTop ?? 0)}
     use:drag={{ axis: "y", onlyAtTop: () => (scroller?.scrollTop ?? 0) <= 0, move: (_, dy) => (pull = Math.max(0, dy)), end: (_, dy, _vx, vy) => { if (shouldClose(dy, vy)) { close(); return; } pull = 0; } }}>
     <div class="content" class:bleed-content={fullBleed} bind:this={contentEl} style:padding-top={fullBleed ? "0px" : `${padTop}px`}>
       <div class="hero" class:low>
-      <div class="art">
+      <div data-part="now-playing-cover" class="art">
       {#if app.videoMode}
         <div class="vstage">
           <VideoPlayer compact={true} onOpenPicker={() => (phone.videoPickerOpen = true)} />
@@ -589,7 +589,7 @@
         </div>
       {/if}
       </div>
-      <div class="info">
+      <div data-part="now-playing-meta" class="info">
       {#if !app.videoMode && showLyricLine && lyCur}
         <button class="line" transition:fade={{ duration: 150 }} style:margin-top="{lineMt}px" onclick={() => (phone.lyricsOpen = true)}>
           {#if lyOut}
@@ -605,9 +605,9 @@
       <div class="title" style:margin-top="{app.videoMode ? 16 : titleMt}px">
         {#key !fx.ascii && !fx.reduce ? metaGen : 0}
           <span class="tc" class:meta-next={!fx.ascii && !fx.reduce && metaGen > 0 && metaDir === -1} class:meta-prev={!fx.ascii && !fx.reduce && metaGen > 0 && metaDir === 1} class:meta-fade={!fx.ascii && !fx.reduce && metaGen > 0 && metaDir === 0}>
-            <span class="tt"><SongTitle badges={false} rating={rating(cur)} track={cur}><Decode text={cur.title} key={metaKey} dur={0.48} /></SongTitle></span>
+            <span data-part="player-title" class="tt"><SongTitle badges={false} rating={rating(cur)} track={cur}><Decode text={cur.title} key={metaKey} dur={0.48} /></SongTitle></span>
             <span style="display: flex; align-items: center; gap: 6px; min-width: 0; max-width: 100%">
-            <button class="ar trunc" onclick={() => {
+            <button data-part="player-artist" class="ar trunc" onclick={() => {
               const list = splitArtists(cur.artist);
               if (list.length > 1) app.openCtx({ x: 0, y: 0, track: cur, artists: list });
               else { app.openArtistPage(cur.artist); close(); }
@@ -628,14 +628,14 @@
           </button>
         </div>
       {:else}
-        <div class="seek" style:margin-top="{seekMt}px">
+        <div data-part="timeline" class="seek" style:margin-top="{seekMt}px">
           <div class="seek-bar" bind:this={seekWrap} data-no-longpress>
             <ThinBar width="100%" value={frac} live={false} onpick={(f) => dur && app.seek(f * dur)} onhold={holdSeek} />
             {#if laPct != null && lbPct != null}<span class="loop-band" transition:fade={{ duration: 140 }} style:left="{laPct}%" style:width="{Math.max(0, lbPct - laPct)}%"></span>{/if}
             {#if laPct != null}<span class="lh" transition:fade={{ duration: 140 }} style:left="calc({laPct}% - 10px)" onpointerdown={dragLoop(true)} role="slider" aria-valuenow={Math.round(laPct)} tabindex="-1"><i></i></span>{/if}
             {#if lbPct != null}<span class="lh" transition:fade={{ duration: 140 }} style:left="calc({lbPct}% - 10px)" onpointerdown={dragLoop(false)} role="slider" aria-valuenow={Math.round(lbPct)} tabindex="-1"><i></i></span>{/if}
           </div>
-          <div class="times mono">
+          <div data-part="player-time" class="times mono">
             <span>{fmtTime(app.position)}</span>
             {#if loopA != null}
               <button type="button" class="loop-pill" transition:fade={{ duration: 140 }} onclick={() => app.setLoop(null, null)}>
@@ -646,31 +646,31 @@
             <span>{dur ? fmtTime(dur) : ""}</span>
           </div>
         </div>
-        <div class="transport" style:margin-top="{trMt}px">
-          <button class="side" use:press onclick={() => app.toggleShuffle()} aria-label={t("tip.shuffle")}><Icon name="shuffle" size={19} color={app.player.shuffle ? "var(--accent)" : "var(--dim)"} /></button>
-          <IconButton name="skip-back" size={22} box={46} color="var(--text)" notip onclick={() => app.previous()} />
-          <button class="big" use:press style:width="{playBtn}px" style:height="{playBtn}px" onclick={() => app.togglePlay()} aria-label={t("common.play")}><PlayGlyph loading={app.loading} playing={app.playing} size={Math.round(playBtn * 0.39)} button={playBtn} /></button>
-          <IconButton name="skip-forward" size={22} box={46} color="var(--text)" notip onclick={() => app.next()} />
-          <button class="side" use:press onclick={() => app.cycleRepeat()} aria-label={t("tip.repeat")}><Icon name={app.player.repeat === "one" ? "repeat-1" : "repeat"} size={19} color={app.player.repeat !== "off" ? "var(--accent)" : "var(--dim)"} /></button>
+        <div data-part="transport" class="transport" style:margin-top="{trMt}px">
+          <button data-control="shuffle" class="side" use:press onclick={() => app.toggleShuffle()} aria-label={t("tip.shuffle")}><Icon name="shuffle" size={19} color={app.player.shuffle ? "var(--accent)" : "var(--dim)"} /></button>
+          <IconButton control="previous" name="skip-back" size={22} box={46} color="var(--text)" notip onclick={() => app.previous()} />
+          <button data-control="play" class="big" use:press style:width="{playBtn}px" style:height="{playBtn}px" onclick={() => app.togglePlay()} aria-label={t(app.playing ? "common.pause" : "common.play")}><PlayGlyph loading={app.loading} playing={app.playing} size={Math.round(playBtn * 0.39)} button={playBtn} /></button>
+          <IconButton control="next" name="skip-forward" size={22} box={46} color="var(--text)" notip onclick={() => app.next()} />
+          <button data-control="repeat" class="side" use:press onclick={() => app.cycleRepeat()} aria-label={t("tip.repeat")}><Icon name={app.player.repeat === "one" ? "repeat-1" : "repeat"} size={19} color={app.player.repeat !== "off" ? "var(--accent)" : "var(--dim)"} /></button>
         </div>
       {/if}
-      <div class="tools" style:margin-top="{toolsMt}px">
-        <button class="dv" class:on={!!remote || app.showDevices || app.jamOpen || !!jam.state} onclick={() => (app.showDevices = true)}><Icon name={jam.state ? "users" : remote ? "cast" : localOut ? outputIcon(localOut.kind) : thisIcon()} size={16} /><span class="trunc">{remote?.name ?? (localOut ? outputLabel(localOut.name) : (app.config.audio.output_device ?? thisName()))}</span></button>
-        <IconButton name="sliders-horizontal" size={20} box={40} color={audioFx.active || !!audioFx.menu ? "var(--accent)" : undefined} notip onclick={(e) => { app.closeMenus(); audioFx.openMenu(e.clientX, e.clientY); }} />
-        <IconButton name="share-2" size={20} box={40} notip onclick={() => app.share({ track: cur })} />
-        <IconButton name="list-music" size={20} box={40} color={app.showQueue ? "var(--accent)" : undefined} notip onclick={() => (app.showQueue = true)} />
+      <div data-part="player-tools" class="tools" style:margin-top="{toolsMt}px">
+        <button data-control="devices" class="dv" class:on={!!remote || app.showDevices || app.jamOpen || !!jam.state} onclick={() => (app.showDevices = true)}><Icon name={jam.state ? "users" : remote ? "cast" : localOut ? outputIcon(localOut.kind) : thisIcon()} size={16} /><span class="trunc">{remote?.name ?? (localOut ? outputLabel(localOut.name) : (app.config.audio.output_device ?? thisName()))}</span></button>
+        <IconButton control="effects" name="sliders-horizontal" size={20} box={40} color={audioFx.active || !!audioFx.menu ? "var(--accent)" : undefined} notip onclick={(e) => { app.closeMenus(); audioFx.openMenu(e.clientX, e.clientY); }} />
+        <IconButton control="share" name="share-2" size={20} box={40} notip onclick={() => app.share({ track: cur })} />
+        <IconButton control="queue" name="list-music" size={20} box={40} color={app.showQueue ? "var(--accent)" : undefined} notip onclick={() => (app.showQueue = true)} />
       </div>
       </div>
       </div>
       {#if settled && !app.videoMode && hasLyrics}
-        <div class="card ly" transition:fade={{ duration: 180 }} style:margin-top="{cardMt}px" style:background={tile} onclick={() => (phone.lyricsOpen = true)} onkeydown={() => {}} role="button" tabindex="-1">
+        <div data-part="lyrics" class="card ly" transition:fade={{ duration: 180 }} style:margin-top="{cardMt}px" style:background={tile} onclick={() => (phone.lyricsOpen = true)} onkeydown={() => {}} role="button" tabindex="-1">
           <div class="ch"><b>{t("np.mode.lyrics")}</b><span class="ex"><Icon name="maximize-2" size={15} color="#fff" /></span></div>
-          <div class="ly-scroll scroll" bind:this={lyBox} use:fadeEdges={{ top: 20, bottom: 20, minOverflow: 8 }}>
+          <div data-part="lyrics-scroll" class="ly-scroll scroll" bind:this={lyBox} use:fadeEdges={{ top: 20, bottom: 20, minOverflow: 8 }}>
             {#if app.lyrics.loading}
               {#each [0.62, 0.48, 0.7, 0.4] as w}<Skeleton w="{w * 100}%" h={24} radius={6} />{/each}
             {:else if lines.length}
               {#each lines as l, i}
-                <div class="ll" class:on={i === active} class:past={i < active}>{l.text.trim() || "♪"}</div>
+                <div data-part="lyrics-line" class="ll" data-active={i === active} class:on={i === active} class:past={i < active}>{l.text.trim() || "♪"}</div>
               {/each}
             {:else}
               <div class="plain">{app.lyrics.lyrics?.lines.map((l) => l.text).join("\n")}</div>
@@ -682,7 +682,7 @@
         <NpArtistCards track={cur} onopen={close} part="about" marginTop={!hasLyrics ? cardMt : undefined} />
       {/if}
       {#if settled && app.upNext.length}
-        <div class="card q" transition:fade={{ duration: 180 }} style:margin-top={app.videoMode ? `${cardMt}px` : undefined}>
+        <div data-part="queue-group" class="card q" transition:fade={{ duration: 180 }} style:margin-top={app.videoMode ? `${cardMt}px` : undefined}>
           <div class="ch"><b>{t("queue.next")}</b><button class="oq" onclick={() => (app.showQueue = true)}>{t("np.open_queue")}<Icon name="chevron-right" size={14} /></button></div>
           {#each app.upNext.slice(0, 4) as u}
             {@const unavail = !app.isDownloaded(u.track) && isUnavailable(u.track)}

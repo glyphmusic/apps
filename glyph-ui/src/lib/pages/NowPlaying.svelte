@@ -147,20 +147,20 @@
   </div>
 {:else}
   <!-- svelte-ignore a11y_no_static_element_interactions -->
-  <div class="page" oncontextmenu={npMenu}>
+  <div class="page" data-part="now-playing" oncontextmenu={npMenu}>
     {#if app.videoMode}
       <VideoView />
     {:else if app.showLyrics && app.lyricsOnly}
       <div class="root only" style:--np-s={npScale}><div class="col"><Lyrics compact={app.compact} /></div></div>
     {:else}
       <div class="root" style:--np-s={npScale}>
-        <div class="wrap">
-          <div class="left" style:--cov="{cover}px">
+        <div class="wrap" data-part="now-playing-body">
+          <div data-part="now-playing-controls" class="left" style:--cov="{cover}px">
             <div class="cov-wrap" data-part="now-playing-cover" oncontextmenu={trackMenu}><Cover track={cur} size={cover} radius={14} /></div>
-            <div class="meta-row">
+            <div class="meta-row" data-part="now-playing-meta">
               <div class="meta left-align" oncontextmenu={trackMenu}>
-                <div class="title"><SongTitle badges={false} rating={rating(cur)} track={cur}>{cur.title}</SongTitle></div>
-                <div class="by">
+                <div data-part="player-title" class="title"><SongTitle badges={false} rating={rating(cur)} track={cur}>{cur.title}</SongTitle></div>
+                <div data-part="player-artist" class="by">
                   <Badges track={cur} />
                   <ArtistHoverLink name={cur.artist} track={cur} trunc delay={180} class="artist" />
         <SongBadges track={cur} rating={rating(cur)} />
@@ -171,23 +171,23 @@
                 <ToggleButton name="heart" size={17} on={app.isLiked(cur)} accent="var(--accent)" onclick={() => app.toggleLike(cur)} oncontextmenu={saveMenu(cur)} />
               </div>
             </div>
-            <div class="seek-col">
+            <div data-part="timeline" class="seek-col">
               <ThinBar width={cover} value={frac} live={false} onpick={(f) => dur && app.seek(f * dur)} label={dur ? (f) => fmtTime(f * dur) : undefined} onwheelstep={wheelSeek} />
-              <div class="seek-times">
+              <div data-part="player-time" class="seek-times">
                 <span class="tm mono">{fmtTime(pos)}</span>
                 <span class="tm mono">{dur != null ? fmtTime(dur) : "-:--"}</span>
               </div>
             </div>
-            <div class="tr">
-              <ToggleButton name="shuffle" size={17} on={app.player.shuffle || app.controlMenu?.menu === "shuffle"} accent="var(--accent)" onclick={() => app.toggleShuffle()} oncontextmenu={menu("shuffle")} />
-              <IconButton name="skip-back" size={19} color="var(--text)" onclick={() => app.previous()} oncontextmenu={menu("back")} />
-              <button class="play" use:press aria-label={app.playing ? t("common.pause") : t("common.play")} onclick={() => app.togglePlay()}>
+            <div data-part="transport" class="tr">
+              <ToggleButton control="shuffle" name="shuffle" size={17} on={app.player.shuffle || app.controlMenu?.menu === "shuffle"} accent="var(--accent)" onclick={() => app.toggleShuffle()} oncontextmenu={menu("shuffle")} />
+              <IconButton control="previous" name="skip-back" size={19} color="var(--text)" onclick={() => app.previous()} oncontextmenu={menu("back")} />
+              <button data-control="play" class="play" use:press aria-label={app.playing ? t("common.pause") : t("common.play")} onclick={() => app.togglePlay()}>
                 <PlayGlyph loading={app.loading} playing={app.playing} size={18} button={44} />
               </button>
-              <IconButton name="skip-forward" size={19} color="var(--text)" onclick={() => app.next()} oncontextmenu={menu("forward")} />
-              <ToggleButton name={app.player.repeat === "one" ? "repeat-1" : "repeat"} size={17} on={app.player.repeat !== "off" || app.controlMenu?.menu === "repeat"} accent="var(--accent)" onclick={() => app.cycleRepeat()} oncontextmenu={menu("repeat")} />
+              <IconButton control="next" name="skip-forward" size={19} color="var(--text)" onclick={() => app.next()} oncontextmenu={menu("forward")} />
+              <ToggleButton control="repeat" name={app.player.repeat === "one" ? "repeat-1" : "repeat"} size={17} on={app.player.repeat !== "off" || app.controlMenu?.menu === "repeat"} accent="var(--accent)" onclick={() => app.cycleRepeat()} oncontextmenu={menu("repeat")} />
             </div>
-            <div class="vol">
+            <div data-part="player-volume" class="vol">
               <IconButton name={app.volume <= 0.001 ? "volume-x" : "volume-2"} size={16} color={app.controlMenu?.menu === "volume" ? "var(--accent)" : undefined} onclick={() => app.toggleMute()} oncontextmenu={menu("volume")} />
               <ThinBar width={Math.max(120, Math.round(cover * 0.44))} value={app.volume} onpick={(f) => app.setVolume(f)} label={(f) => `${Math.round(f * 100)}%`} onwheelstep={wheelVol} />
               <ToggleButton

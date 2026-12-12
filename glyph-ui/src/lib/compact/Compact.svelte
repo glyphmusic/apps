@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { arrange, layout } from "../layout.svelte";
   // Phone layout (compact.rs, ui/mod.rs compact branches): header per tab
   // (picture + title), a back bar on inner pages (title + play fade in once
   // the big heading scrolled away), the page edge to edge, the mini player
@@ -96,6 +97,7 @@
   $effect(() => { if (side) phone.bottomH = 0; });
   const tabView = $derived(app.view === "home" || app.view === "search" || app.view === "library");
   const ownList = $derived(app.view === "list");
+  import { ruleTracks, smart } from "../smart-library.svelte";
   const ownSection = $derived(app.view === "section" && !!app.section);
   let mainEl: HTMLElement | undefined = $state();
   let barEl: HTMLElement | undefined = $state();
@@ -237,7 +239,10 @@
   });
   const barTracks = $derived.by(() => {
     if (app.view === "list" && app.openList) return app.listTracks(app.openList);
-    if (app.view === "section" && app.section) return app.section.tracks;
+    if (app.view === "section" && app.section) {
+      const rule = app.section.smartRule && smart.rules.find((r) => r.id === app.section?.smartRule);
+      return rule ? ruleTracks(rule) : app.section.tracks;
+    }
     if (app.view === "artist" && app.openArtist) return app.artists[app.openArtist.toLowerCase()]?.tracks ?? [];
     return [];
   });
@@ -312,7 +317,7 @@
 <div
   class="phone"
   class:side
-  data-skin
+  data-skin data-view={app.view} data-mobile={layout.shell.mobile}
   class:under={phone.npOpen || hideShell}
   class:fading={hideShell || !phone.npOpen || phone.npPull === 0}
   style:opacity={hideShell ? 0 : phone.npOpen ? Math.min(1, phone.npPull / 140) : 1}
@@ -325,11 +330,11 @@
       <div class="roff"><OfflineBar phone /></div>
     </aside>
   {/if}
-  <div class="pane">
+  <div class="pane" data-part="mobile-pane">
   {#if app.view !== "artist" && app.view !== "profile" && !ownList && !ownSection}
-  <div class="top" style:background="rgba(10, 10, 10, {topK})">
+  <div class="top" data-part="mobile-header" style:background="rgba(10, 10, 10, {topK})">
   {#if app.view === "home"}
-    <Header title={t("home.greeting")}>
+    <Header title={arrange(["greeting"], layout.areas.home).length ? t("home.greeting") : undefined}>
       {#snippet actions()}
         {#if onWeb() && !pwa.installed}
           <span transition:scale={{ duration: 150, start: 0.85 }}><IconAction name="download" label={t("web.install_app")} onclick={openInstallSheet} /></span>
@@ -412,7 +417,7 @@
   {/if}
 
   <main
-    class="main scroll"
+    class="main scroll" data-part="page"
     class:pull-page={app.view === "home" || ownList}
     id="main-scroll"
     data-scroll-inset={ownList ? phone.listRevealH : undefined}
@@ -450,9 +455,12 @@
   </div>
 
   {#if !side}
-  <div class="bottom" class:has-mini={!!app.player.current} bind:offsetHeight={phone.bottomH}>
+  {@const tabsFirst = layout.shell.mobile === "tabs-first"}
+  {#snippet tabs()}<div data-guide="mobile-tabs"><TabBar /></div>{/snippet}
+  <div class="bottom" data-part="mobile-dock" class:tabsFirst class:has-mini={!!app.player.current} bind:offsetHeight={phone.bottomH}>
+    {#if tabsFirst}{@render tabs()}{/if}
     {#if app.player.current}<div transition:slide={{ duration: 200 }}><MiniBar /></div>{/if}
-    <div data-guide="mobile-tabs"><TabBar /></div>
+    {#if !tabsFirst}{@render tabs()}{/if}
     <div class="offrow"><OfflineBar phone /></div>
   </div>
   {/if}
@@ -559,6 +567,7 @@
   .tail { height: calc(78px + var(--safe-bottom, env(safe-area-inset-bottom))); }
   .tail.with-mini { height: calc(150px + var(--safe-bottom, env(safe-area-inset-bottom))); }
   .bottom { position: absolute; left: 0; right: 0; bottom: 0; z-index: 5; padding: 6px 10px calc(6px + var(--safe-bottom, env(safe-area-inset-bottom))); display: flex; flex-direction: column; gap: 8px; pointer-events: none; background: linear-gradient(to bottom, rgba(10, 10, 10, 0), rgba(10, 10, 10, .55) 60%, rgba(10, 10, 10, .75)); }
+  .bottom.tabsFirst { background: rgba(10, 10, 10, .97); }
   .bottom > :global(*) { pointer-events: auto; }
   .offrow { margin: 0 -10px calc(-6px - var(--safe-bottom, env(safe-area-inset-bottom))); padding-bottom: var(--safe-bottom, env(safe-area-inset-bottom)); background: hsla(0, 0%, 6%, .98); }
   .offrow:empty { display: none; }

@@ -14,6 +14,7 @@ import type {
 } from "./types";
 import { PROVIDER_NAME, isYoutubeCover, primaryArtist, trackKey } from "./types";
 import { WebDiscovery } from "./web-discovery";
+import { QueueUndo, WebDrift, smartOrder } from "./web-drift";
 import { computeHomeTop, webLibraryHandlers } from "./web-library";
 import { webPreviewHandlers } from "./web-preview";
 import { direct, mergeInto, norm } from "./web-tracks";
@@ -29,7 +30,7 @@ import { css, themeColors } from "../theme";
 import { SETTINGS_FILE_NAME, applySharedSettings, decodeSettings, encodeSettings, isSettingsCode, settingsToJson } from "./settings-share";
 import { WebEngine } from "./web-player";
 import { WebStats } from "./web-stats";
-import { buildServerRecommendPayload, detectVersions, recordWebSessionEvent } from "./web-taste";
+import { activeBreaks, buildServerRecommendPayload, detectVersions, recordWebSessionEvent, excludedKeys, recordFatigue } from "./web-taste";
 import { cancelSoon, load, loadBig, save, saveSoon } from "./web-store";
 import { bgAdd, bgList, bgRemove } from "./bg-store";
 import { webPluginHandlers } from "./web-plugins";
@@ -125,6 +126,9 @@ export class WebBackend implements Backend {
   private gen = 0;
   private skips = 0;
   private radio = false;
+  private station?: WebDrift;
+  private readonly queueUndo = new QueueUndo();
+  private originalOrder?: Map<Track, number>;
   private readonly discovery: WebDiscovery;
   private lyricsOffsets: Record<string, number>;
   private stats: WebStats;
@@ -165,8 +169,11 @@ export class WebBackend implements Backend {
       enabled: this.config.taste?.enabled ?? true,
       server_collab: this.config.taste?.server_collab ?? true,
       metadata_enrichment: this.config.taste?.metadata_enrichment ?? true,
+      drift_radio: this.config.taste?.drift_radio ?? false,
     };
+    this.radio = this.config.taste.drift_radio === true;
     this.discovery = new WebDiscovery({
+      isDriftPick: track => this.drift?.isPick(track) ?? false,
       config: () => this.config,
       library: () => this.library,
       saveLibrary: () => this.saveLibrary(),
@@ -224,6 +231,8 @@ export class WebBackend implements Backend {
         this.discovery.tasteStore = t;
         saveSoon("taste", () => this.discovery.tasteStore);
         this.library.disliked_tracks = Object.keys(this.discovery.tasteStore.disliked_tracks);
+        this.library.snoozed_tracks = activeBreaks(this.discovery.tasteStore);
+        this.discovery.clearReasons();
         this.discovery.invalidateHome();
       },
       stats: this.stats,
@@ -303,9 +312,12 @@ export class WebBackend implements Backend {
             const threshMs = Math.max(5, Math.min(30, durSec / 2)) * 1000;
             if (!this.playTrackState.countedPlay && this.playTrackState.listenedMs >= threshMs) {
               this.playTrackState.countedPlay = true;
-              if (this.config.stats.enabled) this.stats.addPlay(p.current);
+              if (this.config.stats.enabled) this.stats.addPlay(p.current, this.activeAccountId);
               if (!p.current.id.startsWith("local:") && this.config.sharing?.community_charts !== false) server.recordCommunityPlay(p.current).catch(() => {});
               if (this.discovery.tasteCfg().enabled) {
+                const wasSnoozed = this.discovery.isSnoozed(p.current);
+                recordFatigue(this.discovery.tasteStore, p.current, true);
+                if (wasSnoozed && !this.discovery.isSnoozed(p.current)) this.discovery.refreshSnoozes();
                 const ak = norm(primaryArtist(p.current.artist));
                 if (ak) this.discovery.tasteStore.artist_plays[ak] = (this.discovery.tasteStore.artist_plays[ak] ?? 0) + 1;
                 const h = new Date().getHours();
@@ -314,7 +326,7 @@ export class WebBackend implements Backend {
                 for (const st of detectVersions(p.current.title)) {
                   this.discovery.tasteStore.version_plays[st] = (this.discovery.tasteStore.version_plays[st] ?? 0) + 1;
                 }
-                const ctx = this.queue.context?.toLowerCase().includes("radio") || this.queue.context?.toLowerCase().includes("mix")
+                const ctx = this.drift?.isPick(p.current) || this.queue.context?.toLowerCase().includes("radio") || this.queue.context?.toLowerCase().includes("mix")
                   ? "radio"
                   : "unknown";
                 recordWebSessionEvent(this.discovery.tasteStore, {
@@ -605,7 +617,7 @@ export class WebBackend implements Backend {
   }
 
   private libraryWithTop(): Library {
-    return { ...this.library, home_top: computeHomeTop(this.library, this.stats) };
+    return { ...this.library, home_top: computeHomeTop(this.library, this.stats), snoozed_tracks: activeBreaks(this.discovery.tasteStore) };
   }
 
   /** Playback help ("Glyph can't play here"): what this visit saw. */
@@ -666,6 +678,8 @@ export class WebBackend implements Backend {
   }
 
   private loadSessionData(accountId: string | null) {
+    this.station = undefined;
+    this.originalOrder = undefined;
     let raw = load<WebPlaybackSession>(playbackStorageKey(accountId));
     if (!raw && !accountId) {
       const legacyQ = load<QueueState>("queue");
@@ -1103,7 +1117,17 @@ export class WebBackend implements Backend {
 
   private hasNext() {
     const q = this.queue;
-    return q.index != null && (q.index + 1 < q.items.length || this.player.repeat === "all" || this.player.shuffle);
+    return q.index != null && (q.index + 1 < q.items.length || this.player.repeat === "all");
+  }
+
+  private get drift() {
+    const cfg = this.discovery.tasteCfg();
+    return this.radio && cfg.enabled && cfg.drift_radio && this.station?.queue === this.queue ? this.station : undefined;
+  }
+
+  private deal(tracks: Track[]) {
+    const list = shuffled(tracks);
+    return this.config.playback.shuffle === "random" ? list : smartOrder(list, this.library, this.discovery.tasteStore);
   }
 
   private advance(back: boolean, auto = false) {
@@ -1114,11 +1138,15 @@ export class WebBackend implements Backend {
         if (this.config.stats.enabled) this.stats.addSkip(p.current);
         if (this.discovery.tasteCfg().enabled && p.current) {
           const ak = norm(primaryArtist(p.current.artist));
-          if (ak) this.discovery.tasteStore.artist_skips[ak] = (this.discovery.tasteStore.artist_skips[ak] ?? 0) + 1;
-          for (const st of detectVersions(p.current.title)) {
-            this.discovery.tasteStore.version_skips[st] = (this.discovery.tasteStore.version_skips[st] ?? 0) + 1;
+          if (!recordFatigue(this.discovery.tasteStore, p.current, false)) {
+            if (ak) this.discovery.tasteStore.artist_skips[ak] = (this.discovery.tasteStore.artist_skips[ak] ?? 0) + 1;
+            for (const st of detectVersions(p.current.title)) {
+              this.discovery.tasteStore.version_skips[st] = (this.discovery.tasteStore.version_skips[st] ?? 0) + 1;
+            }
+          } else if (this.discovery.isSnoozed(p.current)) {
+            this.discovery.refreshSnoozes();
           }
-          const ctx = this.queue.context?.toLowerCase().includes("radio") || this.queue.context?.toLowerCase().includes("mix")
+          const ctx = this.drift?.isPick(p.current) || this.queue.context?.toLowerCase().includes("radio") || this.queue.context?.toLowerCase().includes("mix")
             ? "radio"
             : "unknown";
           recordWebSessionEvent(this.discovery.tasteStore, {
@@ -1159,10 +1187,16 @@ export class WebBackend implements Backend {
       this.engine.play();
       return;
     }
+    const station = this.drift;
+    if (!back && station && station.observe(q.items[q.index], !auto && (this.playTrackState?.listenedMs ?? 0) < 30_000)) {
+      station.steer(station.mode, this.library, this.discovery.tasteStore, this.config.audio.hide_explicit, true);
+    }
     let i = q.index + (back ? -1 : 1);
-    if (p.shuffle && !back && q.items.length > 1) { do i = Math.floor(Math.random() * q.items.length); while (i === q.index); }
     if (i >= q.items.length) {
-      if (p.repeat === "all") i = 0;
+      if (p.repeat === "all") {
+        if (p.shuffle) q.items = this.deal(q.items);
+        i = 0;
+      }
       else if (this.radio && p.current) { void this.extendRadio(p.current); return; }
       else {
         this.engine.pause();
@@ -1176,7 +1210,7 @@ export class WebBackend implements Backend {
     }
     if (i < 0) i = p.repeat === "all" && q.items.length > 1 ? q.items.length - 1 : 0;
     q.index = i;
-    q.user = Math.max(0, q.user - 1);
+    if (!back) q.user = Math.max(0, q.user - 1);
     this.saveQueue();
     void this.start(q.items[i], true);
   }
@@ -1184,6 +1218,7 @@ export class WebBackend implements Backend {
   /** Queue ran out with "continue with similar songs" on. */
   private async extendRadio(seed: Track) {
     const p = this.player;
+    const q = this.queue, gen = this.gen;
     this.engine.beginTransition();
     this.loaded = false;
     p.position = 0;
@@ -1194,10 +1229,11 @@ export class WebBackend implements Backend {
     this.syncMediaPlaybackState();
     this.syncMediaPositionState(true);
     const cfg = this.discovery.tasteCfg();
+    const station = cfg.enabled && cfg.drift_radio ? (this.drift ?? new WebDrift(q, seed)) : undefined;
     const have = new Set(this.queue.items.map(trackKey));
     let more: Track[] = [];
     if (cfg.enabled && cfg.server_collab) {
-      const recentSeeds = [seed, ...this.queue.items.slice(-4).reverse()];
+      const recentSeeds = station ? [station.anchor] : [seed, ...this.queue.items.slice(-4).reverse()];
       const payload = buildServerRecommendPayload(this.library, this.discovery.tasteStore, cfg, "radio", recentSeeds, [], 30, this.config.audio.hide_explicit);
       const resp = await server.tasteRecommend(payload).catch(() => null);
       if (resp?.recommendations?.length && this.discovery.tasteCfg().server_collab) {
@@ -1205,12 +1241,32 @@ export class WebBackend implements Backend {
         more = resp.recommendations.map((r) => r.track);
       }
     }
-    if (!more.length) {
+    if (!more.length && station) {
+      const key = norm(primaryArtist(station.anchor.artist));
+      const related = this.discovery.tasteStore.artist_tags[key]?.similar ?? [];
+      const artists = [...new Set([primaryArtist(station.anchor.artist), ...related.slice(0, 3)])];
+      const pages = await Promise.all(artists.map((a) => this.discovery.artistPage(a).catch(() => null)));
+      more = pages.flatMap((page) => page?.tracks.slice(0, 10) ?? []);
+    } else if (!more.length) {
       more = await server.similar(primaryArtist(seed.artist), seed.title).catch(() => [] as Track[]);
+      this.discovery.rememberSimilar(more, seed);
+    }
+    if (q !== this.queue || gen !== this.gen || q.index == null) return;
+    if (q.index + 1 < q.items.length) {
+      q.index++;
+      q.user = Math.max(0, q.user - 1);
+      this.saveQueue();
+      void this.start(q.items[q.index], true);
+      return;
+    }
+    if (!this.radio || (station && !(this.discovery.tasteCfg().enabled && this.discovery.tasteCfg().drift_radio))) {
+      this.engine.stop();
+      this.setStatus("paused");
+      return;
     }
     const hidden = new Set((this.library.hidden_artists ?? []).map(norm));
-    const disliked = new Set(Object.keys(this.discovery.tasteStore.disliked_tracks));
-    const add = more
+    const disliked = excludedKeys(this.discovery.tasteStore);
+    const add = station ? station.refill(more, this.library, this.discovery.tasteStore, this.config.audio.hide_explicit) : more
       .filter((t) => !have.has(trackKey(t)) && !disliked.has(trackKey(t)) && !hidden.has(norm(primaryArtist(t.artist))))
       .slice(0, 20);
     if (!add.length) {
@@ -1222,12 +1278,26 @@ export class WebBackend implements Backend {
       this.setStatus("error");
       return;
     }
-    this.queue.items.push(...add);
-    this.advance(false);
+    this.station = station;
+    this.playingFrom = null;
+    if (station && !q.context?.startsWith("Glyph Drift · ")) q.context = "Glyph Drift · " + seed.title;
+    q.items.push(...add);
+    q.index++;
+    this.saveQueue();
+    void this.start(q.items[q.index], true);
   }
 
-  private playList(tracks: Track[], index: number, context: string | null, startSec = 0, play = true) {
+  private playList(tracks: Track[], index: number, context: string | null, startSec = 0, play = true, original?: Track[]) {
     if (!tracks[index]) return;
+    this.station = undefined;
+    this.originalOrder = undefined;
+    if (this.player.shuffle) {
+      this.originalOrder = new Map((original ?? tracks).map((t, i) => [t, i]));
+      if (!original) {
+        tracks = [tracks[index], ...this.deal(tracks.filter((_, i) => i !== index))];
+        index = 0;
+      }
+    }
     this.queue = { items: [...tracks], index, user: 0, context };
     this.saveQueue();
     void this.start(tracks[index], play, startSec);
@@ -1402,13 +1472,16 @@ export class WebBackend implements Backend {
       const resp = await server.tasteRecommend(payload).catch(() => null);
       if (resp?.recommendations?.length && this.discovery.tasteCfg().server_collab) {
         this.discovery.applyServerTasteResponse(resp);
-        const tracks = mergeInto([...base], resp.recommendations.map((r) => r.track));
+        const excluded = excludedKeys(this.discovery.tasteStore);
+        const tracks = mergeInto([...base], resp.recommendations.map((r) => r.track).filter(t => !excluded.has(trackKey(t))));
         this.playList(tracks, 0, context);
         return;
       }
     }
     const lists = await Promise.all(base.slice(0, 2).map((t) => server.similar(primaryArtist(t.artist), t.title).catch(() => [] as Track[])));
-    const tracks = mergeInto([...base], lists.flat());
+    lists.forEach((list, i) => this.discovery.rememberSimilar(list, base[i]));
+    const excluded = excludedKeys(this.discovery.tasteStore);
+    const tracks = mergeInto([...base], lists.flat().filter(t => !excluded.has(trackKey(t))));
     this.playList(tracks, 0, context);
   }
 
@@ -1477,9 +1550,9 @@ export class WebBackend implements Backend {
       },
       play_shuffled: (a) => {
         if ("from" in a && a.from !== undefined) this.playingFrom = a.from?.list ?? null;
-        const list = shuffled(a.tracks as Track[]);
+        const list = this.deal(a.tracks as Track[]);
         if (this.connect.transferTracks(list, 0)) return;
-        p().shuffle = true; this.emit("player", { shuffle: true }); this.playList(list, 0, a.context ?? null);
+        p().shuffle = true; this.emit("player", { shuffle: true }); this.playList(list, 0, a.context ?? null, 0, true, a.tracks);
       },
       set_playing_from: (a) => {
         this.playingFrom = (a.list as ListKey | null) ?? null;
@@ -1547,6 +1620,20 @@ export class WebBackend implements Backend {
       },
       set_shuffle: (a) => {
         if (this.connect.sendCommand({ action: "shuffle", on: !!a.on })) return;
+        const qq = q(), first = (qq.index ?? -1) + 1 + qq.user;
+        if (!!a.on !== p().shuffle) {
+          let rest = qq.items.slice(first);
+          if (a.on) {
+            this.originalOrder = new Map(rest.map((t, i) => [t, i]));
+            rest = this.deal(rest);
+          } else if (this.originalOrder) {
+            const order = this.originalOrder;
+            rest.sort((a, b) => (order.get(a) ?? Infinity) - (order.get(b) ?? Infinity));
+            this.originalOrder = undefined;
+          }
+          qq.items = [...qq.items.slice(0, first), ...rest];
+          this.saveQueue();
+        }
         p().shuffle = !!a.on; this.config.player.shuffle = !!a.on; save("config", this.config); this.emit("player", { shuffle: !!a.on }); this.scheduleQueuePreload();
       },
       set_repeat: (a) => {
@@ -1556,6 +1643,15 @@ export class WebBackend implements Backend {
       set_loop: (a) => { p().loop_a = a.a; p().loop_b = a.b; this.emit("player", { loop_a: a.a, loop_b: a.b }); },
       set_radio: (a) => { this.radio = !!a.on; },
       radio_state: () => ({ on: this.radio, ok: null }),
+      drift_control: (a) => {
+        const station = this.drift;
+        if (!station || this.connect.isControlling()) return null;
+        if (a.mode === "status") return station.mode;
+        if (!["auto", "stay", "deep", "switch", "surprise"].includes(a.mode)) return null;
+        const active = station.steer(a.mode, lib(), this.discovery.tasteStore, this.config.audio.hide_explicit);
+        if (active) this.saveQueue();
+        return active;
+      },
       set_sleep: () => undefined,
       set_audio_fx: (a) => {
         const speed = Number.isFinite(Number(a.speed)) ? Math.max(0.5, Math.min(2.0, Number(a.speed))) : 1.0;
@@ -1624,7 +1720,9 @@ export class WebBackend implements Backend {
           if (idx != null) this.connect.sendCommand({ action: "queue_remove", index: idx });
           return;
         }
-        const qq = q(); qq.items.splice(a.index, 1); if (qq.index != null && a.index < qq.index) qq.index--; this.saveQueue();
+        const qq = q(), offset = a.index - (qq.index ?? -1) - 1;
+        if (offset >= 0 && offset < qq.user) qq.user--;
+        qq.items.splice(a.index, 1); if (qq.index != null && a.index < qq.index) qq.index--; this.saveQueue();
       },
       queue_move: (a) => {
         if (this.connect.isControlling()) {
@@ -1634,6 +1732,10 @@ export class WebBackend implements Backend {
           return;
         }
         const qq = q(), cur = qq.index != null ? qq.items[qq.index] : null;
+        const start = (qq.index ?? -1) + 1;
+        const wasManual = a.from < start + qq.user;
+        if (wasManual && a.to >= start + qq.user) qq.user--;
+        else if (!wasManual && a.to < start + qq.user) qq.user++;
         const [it] = qq.items.splice(a.from, 1);
         qq.items.splice(a.to, 0, it);
         if (cur) qq.index = qq.items.indexOf(cur);
@@ -1641,7 +1743,14 @@ export class WebBackend implements Backend {
       },
       queue_clear: () => {
         if (this.connect.sendCommand({ action: "queue_clear" })) return;
-        const qq = q(); qq.items = qq.index != null ? [qq.items[qq.index]] : []; qq.index = qq.items.length ? 0 : null; qq.user = 0; this.saveQueue();
+        const token = this.queueUndo.clear(q(), this.gen);
+        if (token) this.saveQueue();
+        return token;
+      },
+      queue_undo: ({ token }) => {
+        if (this.connect.isControlling() || !this.queueUndo.restore(q(), this.gen, token)) return false;
+        this.saveQueue();
+        return true;
       },
       queue_jump: (a) => {
         if (this.connect.isControlling()) {
@@ -1649,7 +1758,9 @@ export class WebBackend implements Backend {
           if (idx != null) this.connect.sendCommand({ action: "queue_jump", index: idx });
           return;
         }
-        const qq = q(); if (!qq.items[a.index]) return; qq.index = a.index; this.saveQueue(); void this.start(qq.items[a.index], true);
+        const qq = q(); if (!qq.items[a.index]) return;
+        qq.user = Math.max(0, qq.user - Math.max(0, a.index - (qq.index ?? -1)));
+        qq.index = a.index; this.saveQueue(); void this.start(qq.items[a.index], true);
       },
       ...webLibraryHandlers({
         library: lib,
@@ -1726,12 +1837,15 @@ export class WebBackend implements Backend {
           this.account.scheduleSync(200);
         }
         const nextTaste = this.discovery.tasteCfg();
+        if (nextTaste.drift_radio && !prevTaste.drift_radio) this.radio = true;
+        if (!nextTaste.drift_radio || !nextTaste.enabled) this.station = undefined;
         if (prevTaste.enabled !== nextTaste.enabled || prevTaste.server_collab !== nextTaste.server_collab) {
           if (!nextTaste.enabled || !nextTaste.server_collab) {
             this.discovery.tasteStore.collab_recs = [];
             this.discovery.tasteStore.collab_contributors = 0;
             this.discovery.tasteStore.collab_model_ready = false;
             this.discovery.tasteStore.last_server_intent = null;
+            this.discovery.clearReasons();
             this.discovery.tasteStore.server_mixes = [];
             this.discovery.saveTaste();
           }
@@ -1898,6 +2012,13 @@ export class WebBackend implements Backend {
       diagnostics: () => `Glyph ${VERSION} (web) · ${navigator.userAgent}`,
       // ---- stats, account, profile & MCP ----
       stats_summary: (a) => (this.config.stats.enabled ? this.stats.summary((a.range as StatsRange) ?? "month") : null),
+      stats_insights: (a) => {
+        if (!this.config.stats.enabled) return null;
+        const data = this.stats.insights(!!a.timeline, this.activeAccountId);
+        if (Array.isArray(data)) return data;
+        const tags = this.discovery.tasteCfg().enabled ? this.discovery.tasteStore.artist_tags : {};
+        return { ...data, tags: Object.fromEntries(Object.entries(tags).map(([k, v]) => [k, v.genres])) };
+      },
       stats_recap: (a) => (this.config.stats.enabled ? this.stats.recap(String(a.year ?? new Date().getFullYear())) : null),
       ...this.account.handlers(),
       ...this.mcp.handlers(),

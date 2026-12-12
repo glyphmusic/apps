@@ -63,19 +63,19 @@
       <span class="u-ic" class:pop={armed}><Icon name="list-plus" size={21} color={armed ? "#0d0d0d" : "var(--accent)"} /></span>
     </div>
   {/if}
-  <div class="row {deco?.class ?? ''}" class:gone={deco?.hide && !picking} style:--deco-tint={deco?.tint} class:located class:off={(!app.allowed(tr) || unavailable || deco?.dim) && !picking} class:picked class:swiping={sx > 0} style:transform={sx ? `translateX(${sx}px)` : undefined} class:settle={sx === 0}
+  <div data-part="song-row" class="row {deco?.class ?? ''}" class:gone={deco?.hide && !picking} style:--deco-tint={deco?.tint} class:located class:off={(!app.allowed(tr) || unavailable || deco?.dim) && !picking} class:picked class:swiping={sx > 0} style:transform={sx ? `translateX(${sx}px)` : undefined} class:settle={sx === 0}
     onclick={tap} oncontextmenu={(e) => (picking ? e.preventDefault() : menu(e))} onkeydown={() => {}} role="row" tabindex="-1" aria-selected={picking ? picked : undefined}
     use:drag={{ axis: "x", move: (dx) => (sx = picking ? 0 : dampSwipe(dx)), end: (dx, _dy, vx) => { if (!picking && (dx >= SWIPE_ACT || (vx > 0.5 && dx > 28))) { haptic("confirm"); app.queueAdd([tr], false); } sx = 0; } }}>
-    {#if number !== undefined}<span class="num mono">{number}</span>{/if}
-    <span class="cvw">
+    {#if number !== undefined}<span data-part="song-index" class="num mono">{number}</span>{/if}
+    <span data-part="song-cover" class="cvw">
       <Cover track={tr} size={48} radius={4} />
       {#if app.isDownloaded(tr) && !picking}<DownloadCorner radius={4} />{/if}
       {#if deco && !picking}<SongDeco {deco} part="cover" />{/if}
       {#if picking}<span class="ck" class:on={picked} transition:scale|local={{ duration: 150, start: 0.7 }}><Icon name={picked ? "check" : "circle"} size={picked ? 20 : 22} color={picked ? "#000" : "rgba(255,255,255,.9)"} /></span>{/if}
     </span>
-    <span class="tx">
-      <span class="t" class:on={now}><SongTitle rating={rating(tr)} track={tr} badges={false}>{deco?.title ?? tr.title}</SongTitle>{#if deco}<SongDeco {deco} part="title" />{/if}</span>
-      <span class="a">
+    <span data-part="song-meta" class="tx">
+      <span data-part="song-title" class="t" class:on={now}><SongTitle rating={rating(tr)} track={tr} badges={false}>{deco?.title ?? tr.title}</SongTitle>{#if deco}<SongDeco {deco} part="title" />{/if}</span>
+      <span data-part="song-artist" class="a">
         {#if by}<span class="by" aria-label={`@${by.handle}`}><Avatar src={avatarOf(by)} size={16} flat /></span>{/if}
         <span class="trunc">{deco?.subtitle ?? tr.artist}</span>
         <SongBadges track={tr} rating={rating(tr)} />

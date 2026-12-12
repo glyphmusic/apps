@@ -44,7 +44,7 @@ export interface PluginListing {
     /** Glyph's font name, "file" for the plugin's own font, or "". */
     font: string; mono?: string; app_icon?: boolean; layout?: boolean; splash?: boolean;
     radius: number | null; radii?: Record<string, number>; spacing?: number | null; spacings?: Record<string, number>; backgrounds: number; css: boolean; assets?: number; icons?: number;
-    home?: boolean; sidebar?: boolean; tabs?: boolean; sidebar_position?: string;
+    home?: boolean; sidebar?: boolean; tabs?: boolean; shell?: boolean; sidebar_position?: string;
     /** Names of the icons it replaces, and its startup animation picture. */
     icon_names?: string[]; splash_art?: string[] | null;
     /** Its files on GitHub (at the listed commit), to show them; null for local plugins. */

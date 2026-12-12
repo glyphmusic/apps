@@ -4,9 +4,9 @@
   import { holdMenu, press, tip } from "../ui.svelte";
   import { tipFor } from "../i18n.svelte";
   let {
-    name, size = 16, color = "var(--dim)", label, box, onclick, oncontextmenu, onpointerdown, notip = false, class: cls = "", disabled = false, pressed, hold = false,
+    control, name, size = 16, color = "var(--dim)", label, box, onclick, oncontextmenu, onpointerdown, notip = false, class: cls = "", disabled = false, pressed, hold = false,
   }: {
-    name: string; size?: number; color?: string; label?: string; box?: number; notip?: boolean; class?: string; disabled?: boolean; pressed?: boolean;
+    control?: string; name: string; size?: number; color?: string; label?: string; box?: number; notip?: boolean; class?: string; disabled?: boolean; pressed?: boolean;
     /** Press and hold (touch) runs `oncontextmenu` too. */
     hold?: boolean;
     onclick?: (e: MouseEvent) => void; oncontextmenu?: (e: MouseEvent) => void; onpointerdown?: (e: PointerEvent) => void;
@@ -16,7 +16,7 @@
   const nudge = $derived(name === "skip-back" ? "nudge-l" : name === "skip-forward" ? "nudge-r" : "");
 </script>
 
-<button class="ib {nudge} {cls}" style:width="{b}px" style:height="{b}px" style:color={color} use:press use:tip={notip ? undefined : text} aria-label={text ?? name} aria-pressed={pressed} {onclick} {oncontextmenu} {onpointerdown} {disabled} use:holdMenu={hold ? oncontextmenu : undefined}>
+<button data-control={control} class="ib {nudge} {cls}" style:width="{b}px" style:height="{b}px" style:color={color} use:press use:tip={notip ? undefined : text} aria-label={text ?? name} aria-pressed={pressed} {onclick} {oncontextmenu} {onpointerdown} {disabled} use:holdMenu={hold ? oncontextmenu : undefined}>
   <Icon {name} {size} />
 </button>
 

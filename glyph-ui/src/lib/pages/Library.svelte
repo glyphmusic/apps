@@ -191,7 +191,10 @@
     phone.libFilter = next;
   };
 
-  type LibAction = "local" | "migrate" | "stats" | "taste" | "new" | "folder";
+  import SmartLists from "./lists/SmartLists.svelte";
+  import { smart } from "../smart-library.svelte";
+  let creatingRule = $state(false);
+  type LibAction = "smart" | "local" | "migrate" | "stats" | "taste" | "new" | "folder";
   const actionOptions = $derived.by(() => {
     const opts: { value?: LibAction; label?: string; icon?: string; sep?: boolean }[] = [];
     if (!touch && !onWeb()) opts.push({ value: "local", label: t("local.title"), icon: "hard-drive" });
@@ -199,12 +202,14 @@
     opts.push({ value: "taste", label: t("taste.title"), icon: "sparkles" });
     if (adv.on) opts.push({ value: "stats", label: t("stats.title"), icon: "chart-column" });
     opts.push({ sep: true });
+    opts.push({ value: "smart", label: t("smart.new"), icon: "sparkles" });
     opts.push({ value: "new", label: t("library.playlist.new"), icon: "plus" });
     opts.push({ value: "folder", label: t("library.folder.new"), icon: "folder-plus" });
     return opts;
   });
   function pickAction(v: LibAction | null) {
-    if (v === "local") app.navigate("local");
+    if (v === "smart") { clearFilter(); app.libraryTab = 0; creatingRule = true; }
+    else if (v === "local") app.navigate("local");
     else if (v === "migrate") app.openSettings("migrate");
     else if (v === "taste") app.navigate("taste");
     else if (v === "stats") app.navigate("stats");
@@ -237,22 +242,22 @@
 </script>
 
 {#snippet listTile({ l, kind, title, count, pinRank }: LibraryTile)}
-  <button class="tile" class:dragging={l.kind === "playlist" && dragId === l.id} onclick={() => app.openListView(l)} oncontextmenu={(e) => menu(e, l)}
+  <button data-part="library-card" class="tile" data-kind={l.kind} class:dragging={l.kind === "playlist" && dragId === l.id} onclick={() => app.openListView(l)} oncontextmenu={(e) => menu(e, l)}
     draggable={canDrag && l.kind === "playlist"} ondragstart={(e) => dragStart(e, l)} ondragend={dragEnd}>
-    <span class="art">
+    <span data-part="card-art" class="art">
       <ListCover list={l} size={168} />
       {#if pinRank < Infinity}<span class="pin" out:scale={{ duration: 140, start: 0.7 }}><Icon name="pin-fill" size={12} color="var(--accent)" /></span>{/if}
     </span>
-    <span class="tl trunc">{title}</span>
-    <span class="sub trunc">{kind} · {tf("common.n_songs", { n: count })}</span>
+    <span data-part="card-title" class="tl trunc">{title}</span>
+    <span data-part="card-subtitle" class="sub trunc">{kind} · {tf("common.n_songs", { n: count })}</span>
     {#if l.kind === "playlist" && app.playlist(l.id)?.created_at}
-      <span class="sub"><PlaylistDate value={app.playlist(l.id)?.created_at} separate={false} /></span>
+      <span data-part="card-subtitle" class="sub"><PlaylistDate value={app.playlist(l.id)?.created_at} separate={false} /></span>
     {/if}
   </button>
 {/snippet}
 
-<div class="lib" bind:this={libEl}>
-  <div class="head">
+<div class="lib" data-part="library" bind:this={libEl}>
+  <div data-part="library-header" class="head">
     {#if folder}
       <div class="fhead">
         <button type="button" class="back" class:drop={dropOn === ""} aria-label={t("library.folder.back")} title={t("library.folder.back")}
@@ -269,7 +274,7 @@
     {:else}
       <SectionTitle heading title={t("nav.library")} />
     {/if}
-    <div class="hacts">
+    <div data-part="library-actions" class="hacts">
       {#if !app.compact}
         <SearchToggle bind:this={searchToggle} bind:value={filterQ} bind:open={filterOpen} placeholder={t("library.filter.placeholder")} size={16} box={32} />
         <Select value={sort} options={sortOptions} onpick={(v) => (sort = v)} />
@@ -312,7 +317,10 @@
     </div>
   {/if}
 
-  {#if filterEmpty}
+  {#if !folder && filter <= 1}
+    <SmartLists bind:creating={creatingRule} query={filterQ} />
+  {/if}
+  {#if filterEmpty && !(filter <= 1 && !folder && smart.rules.some((r) => r.name.toLowerCase().includes(filterQ.trim().toLowerCase())))}
     <div class="empty-wrap">
       <EmptyState icon="search" title={t("search.none.title")} sub={t("local.none.sub")}>
         <Button onclick={() => clearFilter(true)}>{t("lyrics.timing.reset")}</Button>
@@ -324,15 +332,15 @@
         <EmptyState icon="folder-open" title={t("library.folder.empty.title")} sub={t(touch ? "library.folder.empty.sub_touch" : "library.folder.empty.sub")} />
       </div>
     {:else if tiles.length || folderTiles.length}
-      <div class="grid">
+      <div class="grid" data-part="library-grid">
         {#each headTiles as tl (JSON.stringify({ ...tl.l, tracks: undefined }))}{@render listTile(tl)}{/each}
         {#each folderTiles as f (f.id)}
           {@const n = app.folderPlaylists(f.id).length}
-          <button class="tile" class:drop={dropOn === f.id} onclick={() => openFolder(f.id)} oncontextmenu={(e) => folderMenu(e, f.id)}
+          <button data-part="library-card" class="tile" data-kind="folder" class:drop={dropOn === f.id} onclick={() => openFolder(f.id)} oncontextmenu={(e) => folderMenu(e, f.id)}
             ondragover={(e) => dragOver(e, f.id)} ondragleave={(e) => dragLeave(e, f.id)} ondrop={(e) => drop(e, f.id)}>
-            <span class="art"><FolderCover id={f.id} size={168} open={dropOn === f.id} /></span>
-            <span class="tl trunc">{f.name}</span>
-            <span class="sub trunc">{t("list.kind.folder")} · {tf(n === 1 ? "library.folder.one_playlist" : "library.folder.n_playlists", { n })}</span>
+            <span data-part="card-art" class="art"><FolderCover id={f.id} size={168} open={dropOn === f.id} /></span>
+            <span data-part="card-title" class="tl trunc">{f.name}</span>
+            <span data-part="card-subtitle" class="sub trunc">{t("list.kind.folder")} · {tf(n === 1 ? "library.folder.one_playlist" : "library.folder.n_playlists", { n })}</span>
           </button>
         {/each}
         {#each restTiles as tl (JSON.stringify({ ...tl.l, tracks: undefined }))}{@render listTile(tl)}{/each}
@@ -340,9 +348,9 @@
     {/if}
 
     {#if followed.length}
-      <div class="artists">
+      <div data-part="library-artists" class="artists">
         <SectionTitle icon="user-round" title={t("library.artists")} />
-        <div class="grid">
+        <div class="grid" data-part="library-grid">
           {#each followed as name (name)}<ArtistCard {name} />{/each}
         </div>
       </div>

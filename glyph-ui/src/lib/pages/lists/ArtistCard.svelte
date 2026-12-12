@@ -24,13 +24,13 @@
   }
 </script>
 
-<button class="ac" class:fluid onclick={() => app.openArtistPage(name)} oncontextmenu={menu}>
+<button data-part="artist-card" class="ac" class:fluid onclick={() => app.openArtistPage(name)} oncontextmenu={menu}>
   {#if hasPhoto}<ProgressiveImg class="lac-ph" low={pair.low} medium={pair.medium} high={pair.high} {dataSaver} onerror={(u) => app.dropArtistPhoto(name, u)} />
   {:else if loading}<span class="none sk-wrap"><Skeleton w="100%" h="100%" radius={999} id="lac-{name.toLowerCase()}" /></span>
   {:else if tr}<Cover track={tr} size={168} round />
   {:else}<span class="none"><Icon name="user-round" size={48} color="rgba(255,255,255,.5)" /></span>{/if}
-  <span class="nm"><ArtistName {name} /></span>
-  <span class="kd">{t("search.kind.artist")}</span>
+  <span data-part="card-title" class="nm"><ArtistName {name} /></span>
+  <span data-part="card-subtitle" class="kd">{t("search.kind.artist")}</span>
 </button>
 
 <style>

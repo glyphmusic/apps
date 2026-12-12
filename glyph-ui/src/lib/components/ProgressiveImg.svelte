@@ -156,7 +156,8 @@
     }
   });
 
-  function handleLoad() {
+  function handleLoad(event: Event) {
+    if (!(event.currentTarget as HTMLImageElement).isConnected) return;
     if (activeSrc) app.markImageWarm(activeSrc);
     if (!seen) {
       seen = true;
@@ -164,7 +165,8 @@
     }
   }
 
-  function handleError() {
+  function handleError(event: Event) {
+    if (!(event.currentTarget as HTMLImageElement).isConnected) return;
     if (!activeSrc) return;
     if (activeSrc === low && !dataSaver) {
       failedLow = low;

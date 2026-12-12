@@ -40,9 +40,9 @@
   }
 </script>
 
-<div class="qslot">
+<div data-part="local-search" class="qslot">
   {#if open || value}
-    <div class="qbox" class:narrow in:grow out:grow={{ duration: 180 }}>
+    <div data-part="local-search-field" class="qbox" class:narrow in:grow out:grow={{ duration: 180 }}>
       <span class="qico"><Icon name="search" size={14} color="var(--dim)" /></span>
       <input
         bind:this={input}

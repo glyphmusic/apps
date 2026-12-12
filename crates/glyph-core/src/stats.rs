@@ -327,6 +327,10 @@ impl When {
 /// This device's statistics plus what other devices synced.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Stats {
+    /// Most recent counted plays, newest first. Only the month aggregates
+    /// participate in sync. Resolve these keys against local months on demand.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub timeline: Vec<(u64, String, String)>,
     /// `YYYY-MM` -> this device's month.
     #[serde(default)]
     pub months: BTreeMap<String, MonthStats>,
@@ -403,6 +407,9 @@ impl Stats {
 
     /// A song counted as listened (past the listening threshold).
     pub fn add_play(&mut self, track: &Track, when: When) {
+        let key = dedupe::track_key(track);
+        self.timeline.insert(0, (when.unix, when.month().to_owned(), key.clone()));
+        self.timeline.truncate(500);
         let m = self.month_mut(&when);
         m.plays += 1;
         for (key, name) in crate::taste::credited_named(&track.artist).into_iter().take(3) {
@@ -410,7 +417,6 @@ impl Stats {
             e.1.plays += 1;
             seen(&mut e.1.first, &mut e.1.last, when.unix);
         }
-        let key = dedupe::track_key(track);
         let t = m.tracks.entry(key).or_insert_with(|| TrackStat::new(track));
         t.plays += 1;
         seen(&mut t.first, &mut t.last, when.unix);

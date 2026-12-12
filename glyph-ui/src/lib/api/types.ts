@@ -326,6 +326,8 @@ export interface Library {
   hidden_artists?: string[];
   /** Track keys explicitly marked "Not interested". */
   disliked_tracks?: string[];
+  /** Active breaks from recommendations, in Unix seconds by track key. */
+  snoozed_tracks?: Record<string, number>;
   /** Liked Songs download new songs automatically. */
   liked_auto_download?: boolean;
   /** Artist pages opened lately (sidebar), newest first. */

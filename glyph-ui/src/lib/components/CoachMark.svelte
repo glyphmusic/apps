@@ -8,6 +8,7 @@
   import Icon from "./Icon.svelte";
   import { t } from "../i18n.svelte";
   import { guideState } from "../guides.svelte";
+  import { activity } from "../window-activity.svelte";
 
   export interface GuideStep {
     selector: string;
@@ -202,7 +203,7 @@
   // Follow the target every frame while a step shows: it can scroll, slide in
   // with a sheet or change size, and the card must stay on it.
   $effect(() => {
-    if (paused || step === null) return;
+    if (paused || step === null || activity.hidden || !activity.focused) return;
     const s = step;
     let raf = 0;
     let last = "";

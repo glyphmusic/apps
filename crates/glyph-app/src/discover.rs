@@ -46,6 +46,7 @@ struct Inner {
     drift: Option<glyph_core::drift::Drift>,
     /// A Drift refill is on its way.
     drift_loading: bool,
+    drift_generation: u64,
     /// Radio answer, when it was asked and for which backend (its address).
     radio_ok: Option<(bool, Instant, usize)>,
     /// Radio songs found ahead for the last song of the queue (its key;
@@ -121,6 +122,7 @@ pub fn setup(core: &Arc<Core>) {
             radio_on: true,
             drift: None,
             drift_loading: false,
+            drift_generation: 0,
             radio_ok: None,
             radio_ready: None,
             playing_from,
@@ -303,7 +305,7 @@ fn drop_unwanted(core: &Core, found: &mut Vec<(Track, f32)>) {
     let hide = hide_explicit(core);
     let st = core.st();
     found.retain(|(t, _)| {
-        !st.library.is_hidden(&t.artist) && !st.library.taste.is_disliked_track(t) && !(hide && t.maybe_explicit())
+        !st.library.is_hidden(&t.artist) && !st.library.taste.is_excluded(t) && !(hide && t.maybe_explicit())
     });
 }
 
@@ -405,7 +407,9 @@ async fn radio_tracks(core: &Arc<Core>, b: &glyph_core::Backend, picked: &[Track
             }
         }
         drop_unwanted(core, &mut found);
-        return (focus_on_song(core, b, &picked[0], found).await, error);
+        let tracks = focus_on_song(core, b, &picked[0], found).await;
+        crate::taste::remember_similar(core, &tracks, picked);
+        return (tracks, error);
     }
     if !server_found.is_empty() {
         return (server_found.into_iter().map(|(t, _)| t).collect(), None);
@@ -438,6 +442,7 @@ async fn radio_tracks(core: &Arc<Core>, b: &glyph_core::Backend, picked: &[Track
     } else {
         spread_artists(found.into_iter().map(|(t, _)| t).take(60).collect())
     };
+    crate::taste::remember_similar(core, &tracks, picked);
     (tracks, error)
 }
 
@@ -685,6 +690,7 @@ fn drift_start(core: &Arc<Core>, current: Track, played: Vec<Track>) {
         let mut g = d.g();
         g.drift = Some(drift);
         g.drift_loading = false;
+        g.drift_generation += 1;
     }
     toast(core, "toast.drift", Some(json!({ "title": current.title })), None, "ok");
     drift_refill(core, true);
@@ -713,13 +719,14 @@ async fn drift_artist_songs(b: &glyph_core::Backend, name: &str, lang: &str) -> 
 fn drift_refill(core: &Arc<Core>, ended: bool) {
     let Some(d) = core.discover() else { return };
     let Some(b) = core.backend() else { return };
-    {
+    let generation = {
         let mut g = d.g();
-        if g.drift.is_none() || g.drift_loading {
+        if g.drift.is_none() || g.drift_loading || !g.radio_on {
             return;
         }
         g.drift_loading = true;
-    }
+        g.drift_generation
+    };
     let ended_on = core.st().current.as_ref().map(track_key);
     if ended {
         let mut st = core.st();
@@ -745,6 +752,7 @@ fn drift_refill(core: &Arc<Core>, ended: bool) {
         };
         let plan = {
             let mut g = d.g();
+            if g.drift_generation != generation { return; }
             g.drift.as_mut().map(|dr| {
                 dr.absorb(&events, &taste);
                 (dr.seeds(4), dr.next_artists(&taste, 6), dr.label.clone(), dr.vibe.clone())
@@ -816,11 +824,23 @@ fn drift_refill(core: &Arc<Core>, ended: bool) {
 
         let tracks = {
             let st = core.st();
-            cands.retain(|(t, _)| !st.library.is_hidden(&t.artist) && !st.library.taste.is_disliked_track(t) && !(hide && t.maybe_explicit()));
-            drop(st);
+            cands.retain(|(t, _)| !st.library.is_hidden(&t.artist) && !st.library.taste.is_excluded(t) && !(hide && t.maybe_explicit()));
             let bucket = glyph_core::taste::TimeBucket::now();
             let mut g = d.g();
+            if g.drift_generation != generation { return; }
             g.drift_loading = false;
+            if !g.radio_on || !st.config.taste.is_drift() {
+                drop(g);
+                drop(st);
+                if ended {
+                    core.st().radio_loading = false;
+                    core.emit_player();
+                }
+                return;
+            }
+            let manual: HashSet<_> = st.queue.upcoming_iter().take(st.queue.manual_len()).map(track_key).collect();
+            cands.retain(|(t, _)| !manual.contains(&track_key(t)));
+            drop(st);
             match g.drift.as_mut() {
                 Some(dr) if dr.label == label => dr.pick(cands, &taste, bucket, BATCH),
                 _ => Vec::new(),
@@ -849,6 +869,8 @@ fn drift_refill(core: &Arc<Core>, ended: bool) {
                     let f = st.queue.skip_next().cloned();
                     if f.is_some() {
                         st.context = Some(label);
+                        st.playing_from = None;
+                        d.g().playing_from = None;
                     }
                     f
                 } else {
@@ -865,7 +887,7 @@ fn drift_refill(core: &Arc<Core>, ended: bool) {
         } else {
             let added = {
                 let mut st = core.st();
-                if st.context.as_deref() == Some(label.as_str()) {
+                if st.context.as_deref() == Some(label.as_str()) && d.g().drift_generation == generation {
                     st.queue.append(tracks);
                     true
                 } else {
@@ -877,6 +899,100 @@ fn drift_refill(core: &Arc<Core>, ended: bool) {
             }
         }
     });
+}
+
+/// Even a copy of an earlier Drift pick becomes protected if the listener
+/// queues it by hand and later moves it into the automatic section.
+pub fn protect_manual(core: &Core, tracks: &[Track]) {
+    if let Some(d) = core.discover() {
+        if let Some(dr) = d.g().drift.as_mut() {
+            for t in tracks {
+                let key = track_key(t);
+                dr.generated.remove(&key);
+                dr.played.insert(key);
+            }
+        }
+    }
+}
+
+pub(crate) fn is_drift_pick(core: &Core, track: &Track) -> bool {
+    let Some(d) = core.discover() else { return false; };
+    let st = core.st();
+    let g = d.g();
+    st.config.taste.is_drift() && g.radio_on && g.drift.as_ref().is_some_and(|dr| {
+        st.context.as_deref() == Some(dr.label.as_str()) && dr.generated.contains(&track_key(track))
+    })
+}
+
+pub fn cancel_drift_refill(core: &Core) {
+    if let Some(d) = core.discover() {
+        let mut st = core.st();
+        let mut g = d.g();
+        if g.drift_loading {
+            st.radio_loading = false;
+        }
+        g.drift_generation += 1;
+        g.drift_loading = false;
+    }
+}
+
+/// Reuse the current station's candidate pool so steering takes effect
+/// without a network roundtrip. Never replace a hand-queued track.
+pub fn drift_control(core: C<'_>, mode: String) -> Option<String> {
+    use glyph_core::drift::Direction;
+    if crate::account::controlling(core) || crate::jam::is_guest() { return None; }
+    let d = core.discover()?;
+    let mut st = core.st();
+    let mut g = d.g();
+    if !st.config.taste.is_drift() || !g.radio_on { return None; }
+    let dr = g.drift.as_mut()?;
+    if st.context.as_deref() != Some(dr.label.as_str()) { return None; }
+    let direction = match mode.as_str() {
+        "status" => return Some(dr.direction.name().to_owned()),
+        "stay" => Direction::Stay,
+        "switch" => Direction::Switch,
+        "deep" => Direction::Deep,
+        "surprise" => Direction::Surprise,
+        "auto" => Direction::Auto,
+        "skips" => dr.direction,
+        _ => return None,
+    };
+    let current = st.queue.current()?.clone();
+    let mut blocked: HashSet<_> = st.queue.upcoming_iter().take(st.queue.manual_len()).map(track_key).collect();
+    let mut positions = Vec::new();
+    let mut queued = Vec::new();
+    for (i, t) in st.queue.upcoming_context().into_iter().enumerate() {
+        let key = track_key(t);
+        if dr.generated.contains(&key) && positions.len() < glyph_core::drift::BATCH + glyph_core::drift::LOW_WATER {
+            positions.push(i);
+            queued.push(t.clone());
+        } else {
+            blocked.insert(key);
+        }
+    }
+    if queued.is_empty() { return None; }
+    let taste = glyph_core::taste::Taste::from_library(&st.library);
+    dr.absorb(&st.library.taste.session_events, &taste);
+    let lib = &st.library;
+    let pool = queued.iter().chain(dr.reserve.iter().map(|(t, _)| t))
+        .chain(lib.liked.iter().chain(lib.playlists.iter().flat_map(|p| p.tracks.iter())).take(300))
+        .filter(|t| !blocked.contains(&track_key(t)) && !lib.is_hidden(&t.artist)
+            && !lib.taste.is_excluded(t) && !(st.config.audio.hide_explicit && t.maybe_explicit()))
+        .cloned().collect();
+    let anchor = if mode == "skips" && matches!(direction, Direction::Stay | Direction::Deep) {
+        dr.anchors.first().cloned().unwrap_or(current)
+    } else {
+        current
+    };
+    let replacement = dr.redirect(direction, &anchor, &queued, pool, &taste);
+    if replacement.is_empty() { return None; }
+    let active = dr.direction.name().to_owned();
+    st.queue.replace_suggestions(&positions, replacement);
+    drop(g);
+    drop(st);
+    core.queue_changed();
+    core.emit_queue();
+    Some(active)
 }
 
 /// Keeps a Drift station going: refills when few songs are left and stops
@@ -891,6 +1007,7 @@ fn drift_on_track_started(core: &Arc<Core>, d: &Discover) {
         (st.context.as_deref() == Some(label.as_str()), st.queue.upcoming().len(), st.config.taste.is_drift())
     };
     if !same || !on {
+        cancel_drift_refill(core);
         d.g().drift = None;
         return;
     }
@@ -911,6 +1028,9 @@ pub async fn radio_state(core: C<'_>) -> Res<Value> {
         let g = d.g();
         (g.radio_on, g.radio_ok)
     };
+    if core.st().config.taste.is_drift() {
+        return Ok(json!({ "on": on, "ok": true }));
+    }
     let ok = match core.backend() {
         Some(b) => {
             let ptr = Arc::as_ptr(&b) as usize;
@@ -1068,7 +1188,7 @@ pub async fn add_suggestions(core: C<'_>, id: String) -> Res<Vec<Track>> {
         .filter(|t| {
             !(hide && t.maybe_explicit())
                 && !st.library.is_hidden(&t.artist)
-                && !st.library.taste.is_disliked_track(t)
+                && !st.library.taste.is_excluded(t)
                 && !have.contains(&track_key(t))
         })
         .filter(|t| {
@@ -1211,6 +1331,67 @@ fn months_json(months: Vec<(String, u64)>) -> Vec<Value> {
     months.into_iter().map(|(m, ms)| json!({ "month": m, "ms": ms })).collect()
 }
 
+/// Bound the data sent to Home. Aggregate by song before looking for old
+/// favourites so a later play on another synced device wins.
+pub fn stats_insights(core: C, timeline: bool) -> Value {
+    let st = core.st();
+    if !st.config.stats.enabled {
+        return Value::Null;
+    }
+    let stats = &st.library.stats;
+    if timeline {
+        let rows = stats.timeline.iter().filter_map(|(at, ym, key)| {
+            let song = stats.months.get(ym)?.tracks.get(key)?;
+            Some(json!({ "at": at, "track": song.track }))
+        });
+        return Value::Array(rows.collect());
+    }
+    let mut artists = std::collections::BTreeMap::new();
+    let mut songs: HashMap<&str, (&Track, u64, u64, u64)> = HashMap::new();
+    let now = When::now().unix;
+    let local = stats.months.iter().map(|(ym, s)| (ym.as_str(), s));
+    let remote = stats.remote.iter().filter_map(|(k, s)| k.rsplit_once(':').map(|(_, ym)| (ym, s)));
+    for (ym, month) in local.chain(remote) {
+        if ym.len() == 7 && month.ms > 0 {
+            let row = artists.entry(ym).or_insert_with(HashMap::<&str, u64>::new);
+            for (name, a) in month.artists.values() {
+                *row.entry(name).or_default() += a.ms;
+            }
+        }
+        for (k, s) in &month.tracks {
+            let entry = songs.entry(k).or_insert((&s.track, 0, 0, 0));
+            entry.1 += u64::from(s.plays);
+            entry.2 = entry.2.max(s.last);
+            if s.last >= now.saturating_sub(7 * 86400) {
+                entry.3 += u64::from(s.plays);
+            }
+        }
+    }
+    let months: Vec<_> = artists.into_iter().rev().take(12).map(|(month, counts)| {
+        let mut top: Vec<_> = counts.into_iter().collect();
+        top.sort_unstable_by_key(|&(name, ms)| (std::cmp::Reverse(ms), name));
+        top.truncate(30);
+        json!({ "month": month, "artists": top })
+    }).collect();
+    let mut current = Vec::new();
+    let mut dormant = Vec::new();
+    for (track, plays, last, recent) in songs.into_values() {
+        if recent >= 2 {
+            current.push((recent, last, track));
+        } else if plays >= 3 && last > 0 && last <= now.saturating_sub(30 * 86400) {
+            dormant.push((plays, last, track));
+        }
+    }
+    let ranked = |mut items: Vec<(u64, u64, &Track)>| {
+        items.sort_unstable_by(|a, b| b.0.cmp(&a.0).then(b.1.cmp(&a.1)).then(a.2.title.cmp(&b.2.title)));
+        items.into_iter().take(48).map(|(_, _, t)| json!(t)).collect::<Vec<_>>()
+    };
+    let tags: HashMap<_, _> = st.library.taste.artist_tags.iter()
+        .filter(|(_, t)| !t.genres.is_empty() && st.config.taste.enabled)
+        .map(|(k, t)| (k, &t.genres)).collect();
+    json!({ "months": months, "current": ranked(current), "dormant": ranked(dormant), "tags": tags })
+}
+
 pub fn stats_summary(core: C, range: String) -> Value {
     flush_stats(core);
     let r = match range.as_str() {
@@ -1283,12 +1464,14 @@ pub fn sleep_fading(core: &Core) -> bool {
 
 /// Signing out: what was counted belongs to the old library.
 pub fn reset_stats_pending(core: &Arc<Core>) {
+    cancel_drift_refill(core);
     if let Some(d) = core.discover() {
         let (playing_from, listen_counted) = {
             let st = core.st();
             (st.playing_from.clone(), st.listen_counted)
         };
         let mut g = d.g();
+        g.drift = None;
         g.stats_pending = None;
         g.playing_from = playing_from;
         g.activity_recorded = listen_counted;
@@ -1311,6 +1494,20 @@ pub fn set_playing_from(core: C, list: Option<ListKey>) {
 
 /// Hook: a song was skipped within 30 s (next to `library.record_skip`).
 pub fn on_skip(core: &Arc<Core>, track: Option<&Track>) {
+    if let (Some(d), Some(t)) = (core.discover(), track) {
+        let refresh = {
+            let mut g = d.g();
+            g.drift.as_mut().is_some_and(|dr| {
+                if !dr.generated.contains(&track_key(t)) { return false; }
+                dr.avoid.insert(normalize_artist(&primary_artist(&t.artist)));
+                dr.skips = dr.skips.saturating_add(1);
+                dr.skips >= 2
+            })
+        };
+        if refresh {
+            drift_control(core, "skips".to_owned());
+        }
+    }
     let mut st = core.st();
     if st.config.stats.enabled {
         st.library.stats.add_skip(track, When::now());
@@ -1558,6 +1755,17 @@ pub fn sleep_blocks_preload(core: &Arc<Core>) -> bool {
 /// `core.next(true)`. With "end of song" set, the next song starts and waits
 /// paused at its start.
 pub fn on_song_ended(core: &Arc<Core>) {
+    if let Some(d) = core.discover() {
+        let st = core.st();
+        if let (Some(dr), Some(t)) = (d.g().drift.as_mut(), st.current.as_ref()) {
+            dr.skips = 0;
+            if dr.generated.contains(&track_key(t)) && st.config.taste.is_drift() {
+                let taste = glyph_core::taste::Taste::from_library(&st.library);
+                dr.finished(t, &taste);
+                dr.seen_until = glyph_core::paths::now_unix();
+            }
+        }
+    }
     {
         let mut st = core.st();
         if st.config.taste.enabled && !st.outcome_recorded {

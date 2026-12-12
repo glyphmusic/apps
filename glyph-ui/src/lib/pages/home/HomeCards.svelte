@@ -159,7 +159,7 @@
 </script>
 
 <div class="wrap" style:--cg="{app.compact ? 10 : 14}px" bind:clientWidth={w}>
-  <div class="grid rise-list" style:grid-template-columns="repeat({cols}, minmax(0, 1fr))" style:gap="{GAP}px" style:max-width="{cols * MAX + (cols - 1) * GAP}px">
+  <div data-part="home-cards" class="grid rise-list" style:grid-template-columns="repeat({cols}, minmax(0, 1fr))" style:gap="{GAP}px" style:max-width="{cols * MAX + (cols - 1) * GAP}px">
     {#each cards as c (c.key)}
       {#if c.kind === "liked"}
         <div class="c" onclick={() => open({ kind: "liked" })} oncontextmenu={listMenu({ kind: "liked" })} onkeydown={(e) => e.key === "Enter" && open({ kind: "liked" })} role="button" tabindex="-1">

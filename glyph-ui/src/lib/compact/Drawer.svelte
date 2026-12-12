@@ -53,8 +53,8 @@
 
 <div class="back" transition:fade|global={{ duration: 200 }} onoutrostart={(e) => ((e.currentTarget as HTMLElement).style.pointerEvents = "none")} onpointerdown={() => { eatTap(); close(); }} role="presentation"
   use:drag={{ axis: "x", move: (dx) => (sx = Math.min(0, dx)), end: (dx, _dy, vx) => { if (shouldClose(-dx, -vx)) { close(); return; } sx = 0; } }}>
-  <div class="panel" style:transform="translateX({sx}px)" in:sheetIn|global={{ axis: "x", dir: -1, duration: 300 }} out:sheetOut|global={{ axis: "x", dir: -1, duration: 200 }} onpointerdown={(e) => e.stopPropagation()} role="dialog" tabindex="-1">
-    <button class="prof" onclick={() => go(() => (app.account ? app.openProfilePage(app.account.handle) : app.openSettings("account")))}>
+  <div data-part="mobile-drawer" class="panel" style:transform="translateX({sx}px)" in:sheetIn|global={{ axis: "x", dir: -1, duration: 300 }} out:sheetOut|global={{ axis: "x", dir: -1, duration: 200 }} onpointerdown={(e) => e.stopPropagation()} role="dialog" tabindex="-1">
+    <button data-part="drawer-profile" class="prof" onclick={() => go(() => (app.account ? app.openProfilePage(app.account.handle) : app.openSettings("account")))}>
       <Avatar size={52} />
       <span class="pt">
         <span class="n trunc">{app.account ? `@${app.account.handle}` : t("mobile.signed_out")}</span>
@@ -64,7 +64,7 @@
     <span class="rule"></span>
     <div class="body scroll" use:fadeEdges={{ top: 14, bottom: 14 }}>
       {#each rows as r}
-        <button class="mr" onclick={() => go(r.run)} oncontextmenu={r.menu} use:holdMenu={r.menu}>
+        <button data-part="drawer-item" class="mr" onclick={() => go(r.run)} oncontextmenu={r.menu} use:holdMenu={r.menu}>
           <Icon name={r.icon} size={22} color="rgba(255,255,255,.85)" />
           <span class="trunc">{r.label}</span>
         </button>

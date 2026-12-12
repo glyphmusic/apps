@@ -471,6 +471,8 @@
 
   let veilTimer: ReturnType<typeof setTimeout> | undefined;
   function onImgLoad() {
+    // A cached image can finish after a page or a look has removed its card.
+    if (!box?.isConnected) return;
     markPainted(untrack(() => displayUrl));
     // A known cover or an in-place low->high upgrade was already visible: no shimmer, no fade.
     if (phase === "ready") return;
@@ -485,6 +487,7 @@
     }
   }
   function onImgError() {
+    if (!box?.isConnected) return;
     const sig = untrack(() => loadSig);
     if (displayUrl && displayUrl === highUrl && ((medUrl && medUrl !== highUrl) || (lowUrl && lowUrl !== highUrl))) {
       knownHigh.delete(sig);

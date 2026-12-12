@@ -7,6 +7,10 @@
   // Android back closes it). Playlists inside a folder leave the top level.
   import { fade } from "svelte/transition";
   import Icon from "../components/Icon.svelte";
+  import SmartLists from "../pages/lists/SmartLists.svelte";
+  import { smart } from "../smart-library.svelte";
+  import Button from "../components/Button.svelte";
+  let creatingRule = $state(false);
   import Chip from "../components/Chip.svelte";
   import ArtistAvatar from "../components/ArtistAvatar.svelte";
   import ListCover from "../components/ListCover.svelte";
@@ -97,11 +101,11 @@
 </script>
 
 {#snippet listRow(it: { list: ListKey; sub: string })}
-  <button class="lr" onclick={() => app.openListView(it.list)} oncontextmenu={(e) => listMenu(e, it.list)}>
+  <button data-part="library-card" class="lr" data-kind={it.list.kind} onclick={() => app.openListView(it.list)} oncontextmenu={(e) => listMenu(e, it.list)}>
     <ListCover list={it.list} size={56} />
     <span class="tx">
-      <span class="t trunc">{app.listTitle(it.list)}</span>
-      <span class="s">{#if app.isPinned(it.list)}<Icon name="pin-fill" size={12} color="var(--accent)" />{/if}<span class="trunc">{it.sub}</span></span>
+      <span data-part="card-title" class="t trunc">{app.listTitle(it.list)}</span>
+      <span data-part="card-subtitle" class="s">{#if app.isPinned(it.list)}<Icon name="pin-fill" size={12} color="var(--accent)" />{/if}<span class="trunc">{it.sub}</span></span>
     </span>
   </button>
 {/snippet}
@@ -121,13 +125,21 @@
   </div>
 {:else}
   <div class="invw"><InviteCards /></div>
-  <div class="chips">
+  <div data-part="library-filters" class="chips">
     <Chip on={f === 1} onclick={() => set(1)}>{t("library.filter.playlists")}</Chip>
     <Chip on={f === 2} onclick={() => set(2)}>{t("search.filter.albums")}</Chip>
     <Chip on={f === 3} onclick={() => set(3)}>{t("search.filter.artists")}</Chip>
   </div>
 {/if}
-<div class="stage" bind:this={stageEl}>
+{#if !folder && f <= 1}
+  <div class="invw">
+    {#if !smart.rules.length && !creatingRule && !q}
+      <Button kind="text" icon="sparkles" onclick={() => creatingRule = true}>{t("smart.new")}</Button>
+    {/if}
+    <SmartLists bind:creating={creatingRule} query={q} />
+  </div>
+{/if}
+<div data-part="library" class="stage" bind:this={stageEl}>
   {#key `${f}:${folder?.id ?? ""}`}
     <div
       class="slot"
@@ -138,11 +150,11 @@
       {#each lists.slice(0, headN) as it}{@render listRow(it)}{/each}
       {#each folders as fo (fo.id)}
         {@const n = app.folderPlaylists(fo.id).length}
-        <button class="lr" onclick={() => (app.libraryFolder = fo.id)} oncontextmenu={(e) => folderMenu(e, fo.id)}>
+        <button data-part="library-card" class="lr" data-kind="folder" onclick={() => (app.libraryFolder = fo.id)} oncontextmenu={(e) => folderMenu(e, fo.id)}>
           <FolderCover id={fo.id} size={56} />
           <span class="tx">
-            <span class="t trunc">{fo.name}</span>
-            <span class="s"><span class="trunc">{t("list.kind.folder")} · {tf(n === 1 ? "library.folder.one_playlist" : "library.folder.n_playlists", { n })}</span></span>
+            <span data-part="card-title" class="t trunc">{fo.name}</span>
+            <span data-part="card-subtitle" class="s"><span class="trunc">{t("list.kind.folder")} · {tf(n === 1 ? "library.folder.one_playlist" : "library.folder.n_playlists", { n })}</span></span>
           </span>
         </button>
       {/each}
@@ -157,9 +169,9 @@
         </div>
       {/if}
       {#each artists as name (name)}
-        <button class="lr" onclick={() => app.openArtistPage(name)} oncontextmenu={(e) => artistMenu(e, name)}>
+        <button data-part="library-card" class="lr" data-kind="artist" onclick={() => app.openArtistPage(name)} oncontextmenu={(e) => artistMenu(e, name)}>
           <ArtistAvatar {name} size={56} iconSize={22} />
-          <span class="tx"><span class="t trunc">{name}</span><span class="s">{t("search.kind.artist")}</span></span>
+          <span class="tx"><span data-part="card-title" class="t trunc">{name}</span><span data-part="card-subtitle" class="s">{t("search.kind.artist")}</span></span>
         </button>
       {/each}
       <div style:height="24px"></div>

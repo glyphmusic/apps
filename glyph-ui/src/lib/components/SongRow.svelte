@@ -145,10 +145,10 @@
   }
 </script>
 
-<div class="row {deco?.class ?? ''}" class:gone={deco?.hide && !picking} class:deco-row={!!deco?.html?.row} class:lifted class:located class:off={(dimmed || deco?.dim) && !picking} style:--deco-tint={deco?.tint} class:sel={selected && !picking && !lifted} class:picking class:picked class:menu={!lifted && app.ctx?.track === tr} title={unavailable && !blocked ? t("tip.track_unavailable") : undefined} data-nav-row={index} onclick={play} oncontextmenu={menu}
+<div data-part="song-row" class="row {deco?.class ?? ''}" class:gone={deco?.hide && !picking} class:deco-row={!!deco?.html?.row} class:lifted class:located class:off={(dimmed || deco?.dim) && !picking} style:--deco-tint={deco?.tint} class:sel={selected && !picking && !lifted} class:picking class:picked class:menu={!lifted && app.ctx?.track === tr} title={unavailable && !blocked ? t("tip.track_unavailable") : undefined} data-nav-row={index} onclick={play} oncontextmenu={menu}
   onpointerenter={hoverIn} onpointerleave={hoverOut}
   onpointerdown={(e) => draggable && !picking && e.button === 0 && ondragstart?.(e)} onkeydown={(e) => e.key === "Enter" && play()} role="row" tabindex="-1" aria-selected={picking ? picked : undefined}>
-  <span class="num">
+  <span data-part="song-index" class="num">
     {#if lifted}
       <span class="grip"><Icon name="grip-vertical" size={14} color="var(--text)" /></span>
     {:else if picking}
@@ -158,14 +158,14 @@
       <span class="p"><Icon name="play" size={13} color="var(--text)" /></span>
     {/if}
   </span>
-  <span class="cvw">
+  <span data-part="song-cover" class="cvw">
     <Cover track={tr} size={40} radius={6} />
     {#if dl === "done"}<DownloadCorner radius={6} label={dlTip} />{/if}
     {#if deco}<SongDeco {deco} part="cover" />{/if}
   </span>
-  <span class="tx">
-    <span class="tl" class:on={playing}><SongTitle rating={rating(tr)} track={tr} badges={false}>{deco?.title ?? tr.title}</SongTitle>{#if deco}<SongDeco {deco} part="title" />{/if}</span>
-    <span class="ar">
+  <span data-part="song-meta" class="tx">
+    <span data-part="song-title" class="tl" class:on={playing}><SongTitle rating={rating(tr)} track={tr} badges={false}>{deco?.title ?? tr.title}</SongTitle>{#if deco}<SongDeco {deco} part="title" />{/if}</span>
+    <span data-part="song-artist" class="ar">
       {#if dl === "busy"}
         <button
           type="button"
@@ -183,15 +183,15 @@
     </span>
   </span>
   {#if album}
-    <span class="al trunc">{#if tr.album}<button class="link trunc" onclick={(e) => { e.stopPropagation(); app.openAlbum(tr.album!, tr.artist, [], tr); }}>{tr.album}</button>{/if}</span>
+    <span data-part="song-album" class="al trunc">{#if tr.album}<button class="link trunc" onclick={(e) => { e.stopPropagation(); app.openAlbum(tr.album!, tr.artist, [], tr); }}>{tr.album}</button>{/if}</span>
   {/if}
   {#if by !== undefined}
     <span class="by" use:tip={by ? tf("collab.added_by", { who: `@${by.handle}` }) : undefined}>{#if by}<Avatar src={avatarOf(by)} size={22} flat />{/if}</span>
   {/if}
-  <span class="like" class:keep={liked}><ToggleButton name="heart" size={15} on={liked} accent="var(--accent)" onclick={() => app.toggleLike(tr)} oncontextmenu={saveMenu(tr)} /></span>
+  <span data-part="song-like" class="like" class:keep={liked}><ToggleButton name="heart" size={15} on={liked} accent="var(--accent)" onclick={() => app.toggleLike(tr)} oncontextmenu={saveMenu(tr)} /></span>
   {#if deco?.html?.row}<SongDeco {deco} part="row" />{/if}
-  <span class="du mono">{fmtMs(tr.duration_ms)}</span>
-  <button class="more" aria-label={t("tip.ellipsis-vertical")} onclick={menu}><Icon name="ellipsis-vertical" size={16} color="var(--dim)" /></button>
+  <span data-part="song-duration" class="du mono">{fmtMs(tr.duration_ms)}</span>
+  <button data-part="song-more" class="more" aria-label={t("tip.ellipsis-vertical")} onclick={menu}><Icon name="ellipsis-vertical" size={16} color="var(--dim)" /></button>
 </div>
 
 <style>

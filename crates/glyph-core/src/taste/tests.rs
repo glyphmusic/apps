@@ -267,6 +267,24 @@ fn context_burst_and_autoplay_skips_respect_intent() {
     assert_eq!(taste.inferred_intent().mode, ListeningMode::VibeReset);
     let prof = build_profile(&lib, &TasteConfig::default(), false, now + 190, 15);
     assert!(!prof.liked_artists.iter().any(|a| a.name == "Random Autoplay Artist"));
+
+    // Heavy rotation plus two skips pauses suggestions without a lasting dislike.
+    let hit = tr("Repeat", "Rotation");
+    for i in 1..=5 {
+        lib.taste.record_playback_outcome(&hit, 180_000, Some(180_000), false, true, 18, now + i * 200);
+    }
+    for i in 1..=2 {
+        lib.taste.record_playback_outcome(&hit, 7_000, Some(180_000), true, false, 18, now + 1000 + i * 60);
+        assert_eq!(lib.taste.is_snoozed(&hit, now + 1120), i == 2);
+    }
+    assert_eq!(lib.taste.artist_signals["rotation"].total_skips(), 0);
+    assert!(!lib.taste.is_disliked_track(&hit));
+    assert!(!lib.taste.is_snoozed(&hit, now + 1120 + 3 * 86_400));
+    lib.taste.snooze(&hit, 7, now + 1200);
+    lib.taste.record_playback_outcome(&hit, 180_000, Some(180_000), false, true, 18, now + 1400);
+    assert!(lib.taste.is_snoozed(&hit, now + 1500));
+    lib.taste.snooze(&hit, 0, now + 1600);
+    assert!(!lib.taste.is_snoozed(&hit, now + 1600));
 }
 
 #[test]

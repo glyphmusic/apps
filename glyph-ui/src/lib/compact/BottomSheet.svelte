@@ -25,6 +25,7 @@
   import { fadeEdges, eatTap, haptic } from "../ui.svelte";
   import { SLEEP_MINUTES, setSleep, sleepCountdown, sleepLabel } from "../overlays/sleep.svelte";
   import ConnectView from "../shell/ConnectView.svelte";
+  import DriftControls from "../shell/DriftControls.svelte";
   import { drag, sheetIn, sheetOut, shouldClose, SWIPE_ACT } from "./cstate.svelte";
   import { isUnavailable, checkUnavailable } from "../unavailable.svelte";
   import { dragScroll } from "../dragscroll";
@@ -243,7 +244,7 @@
 </script>
 
 <div class="dim" transition:fade|global={{ duration: 200 }} onoutrostart={(e) => ((e.currentTarget as HTMLElement).style.pointerEvents = "none")} onpointerdown={() => { eatTap(); close(); }} role="presentation">
-  <div class="panel" style:transform="translateY({pull}px)" class:settle={pull === 0} class:dragging={pull > 0} in:sheetIn|global={{ duration: 340 }} out:sheetOut|global={{ duration: 210 }} onintroend={() => requestAnimationFrame(grow)} onpointerdown={(e) => e.stopPropagation()} role="dialog" tabindex="-1">
+  <div data-part={kind} class="panel" style:transform="translateY({pull}px)" class:settle={pull === 0} class:dragging={pull > 0} in:sheetIn|global={{ duration: 340 }} out:sheetOut|global={{ duration: 210 }} onintroend={() => requestAnimationFrame(grow)} onpointerdown={(e) => e.stopPropagation()} role="dialog" tabindex="-1">
     {#if kind === "devices"}
       <ConnectView
         sheet
@@ -266,7 +267,7 @@
         <div class="q-top">
           <div class="q-ht">
             <div class="q-title-row">
-              <h2>{editing ? t("queue.edit") : t("queue.title")}</h2>
+              <h2 data-part="queue-title">{editing ? t("queue.edit") : t("queue.title")}</h2>
               {#if editing && selected.length}<span class="ecnt">({selected.length})</span>{/if}
             </div>
             {#if !editing}
@@ -290,7 +291,7 @@
         </div>
         {#if app.player.current}
           {@const cur = app.player.current}
-          <div class="now-row" role="button" tabindex="-1" oncontextmenu={(e) => { e.preventDefault(); e.stopPropagation(); app.openCtx({ x: e.clientX, y: e.clientY, track: cur }); }}>
+          <div data-part="queue-current" class="now-row" role="button" tabindex="-1" oncontextmenu={(e) => { e.preventDefault(); e.stopPropagation(); app.openCtx({ x: e.clientX, y: e.clientY, track: cur }); }}>
             <Cover track={cur} size={46} radius={4} />
             <span class="tx">
               <span class="t on">
@@ -299,10 +300,11 @@
               </span>
               <span class="a" style="display: flex; align-items: center; gap: 5px; min-width: 0"><span class="trunc">{cur.artist}</span><SongBadges track={cur} rating={rating(cur)} /></span>
             </span>
-            <button class="now-play" onclick={(e) => { e.stopPropagation(); app.togglePlay(); }} aria-label={t(app.playing ? "common.pause" : "common.play")}>
+            <button data-control="play" class="now-play" onclick={(e) => { e.stopPropagation(); app.togglePlay(); }} aria-label={t(app.playing ? "common.pause" : "common.play")}>
               <PlayGlyph loading={app.loading} playing={app.playing} size={15} button={38} />
             </button>
           </div>
+          {#if !editing}<DriftControls />{/if}
         {/if}
       {/if}
     </div>
@@ -347,7 +349,7 @@
           {@const shiftY = rowShift(i)}
           {@const armedAdd = sx >= SWIPE_ACT}
           {@const armedRm = sx <= -SWIPE_ACT}
-          <div class="q-item" animate:flip={{ duration: noFlip ? 0 : 220, easing: cubicOut }}>
+          <div data-part="queue-row" class="q-item" animate:flip={{ duration: noFlip ? 0 : 220, easing: cubicOut }}>
           {#if !editing && i === manual && manual > 0 && up.length > manual}
             <div class="sec">{app.queue.context ? tf("queue.from_n", { name: app.queue.context, n: up.length - manual }) : tf("queue.later_n", { n: up.length - manual })}</div>
           {/if}
@@ -399,7 +401,7 @@
             {/if}
             <Cover track={u.track} size={46} radius={4} />
             <span class="tx">
-              <span class="t"><SongTitle badges={false} rating={rating(u.track)} track={u.track}>{u.track.title}</SongTitle></span>
+              <span data-part="song-title" class="t"><SongTitle badges={false} rating={rating(u.track)} track={u.track}>{u.track.title}</SongTitle></span>
               <span class="a qa">
                 {#if queued}<span class="qd" aria-label={t("queue.added")}><Icon name="list-plus" size={12} color="var(--accent)" /></span>{/if}
                 <span class="trunc">{u.track.artist}</span>

@@ -20,12 +20,12 @@
 </script>
 
 {#if heading}
-  <h1 class="hd" use:ink>{title}</h1>
+  <h1 class="hd" data-part="heading" use:ink>{title}</h1>
 {:else}
   <div class="row">
-    <h2 class="sec" use:ink>
+    <h2 class="sec" data-part="section-title" use:ink>
       {#if icon}<Icon name={iconOv.style === "filled" && hasFill(icon) ? `${icon}-fill` : icon} size={18} />{/if}
-      <span>{#if parts}{parts[0]}<span class="acc">{parts[1]}</span>{parts[2]}{:else}{title}{/if}</span>
+      <span>{#if parts}{parts[0]}<span class="acc" data-part="section-accent">{parts[1]}</span>{parts[2]}{:else}{title}{/if}</span>
     </h2>
     {#if children}<div class="extra">{@render children()}</div>{/if}
   </div>

@@ -156,6 +156,9 @@ pub struct LookSpec {
     /// Tabs at the bottom on phones to put in order or hide ([`TAB_PARTS`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tabs: Option<LayoutSpec>,
+    /// Host-rendered navigation, player controls and custom Home sections.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shell: Option<ShellSpec>,
     /// Where the sidebar sits on computers: `"left"` (Glyph's) or `"right"`
     /// (the side panel with queue and lyrics then opens on the left).
     #[serde(default, skip_serializing_if = "String::is_empty")]
@@ -235,13 +238,91 @@ pub struct LayoutSpec {
 }
 
 /// Home page sections a look can order and hide.
-pub const HOME_PARTS: &[&str] = &["greeting", "cards", "new_releases", "mixes", "recs", "recent", "trending"];
+pub const HOME_PARTS: &[&str] = &["greeting", "cards", "new_releases", "mixes", "recs", "recent", "community_played", "community_liked", "trending"];
 /// Sidebar entries a look can order and hide (Settings always stays).
 pub const SIDEBAR_PARTS: &[&str] = &["home", "search", "library", "now_playing", "lists"];
 /// Phone tabs a look can order and hide.
 pub const TAB_PARTS: &[&str] = &["home", "search", "library"];
 /// Names per list of a layout.
 pub const MAX_LAYOUT_PARTS: usize = 30;
+
+/// A look only chooses native components. No user data is sent back to it.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct ShellSpec {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub navigation: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub player: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub mobile: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub mix_art: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub transport: Option<LayoutSpec>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tools: Option<LayoutSpec>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub blocks: Vec<HomeBlock>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct HomeBlock {
+    pub id: String,
+    pub source: String,
+    pub style: String,
+    #[serde(default, skip_serializing_if = "Text::is_empty")]
+    pub title: Text,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub limit: Option<u8>,
+}
+
+impl ShellSpec {
+    fn validate(&self) -> std::result::Result<(), String> {
+        if self == &Self::default() {
+            return Err("shell needs a layout or Home blocks".into());
+        }
+        if self.navigation.as_deref().is_some_and(|s| !matches!(s, "rail" | "wide" | "top")) {
+            return Err("shell.navigation must be rail, wide or top".into());
+        }
+        if self.player.as_deref().is_some_and(|s| !matches!(s, "bottom" | "inset" | "top")) {
+            return Err("shell.player must be bottom, inset or top".into());
+        }
+        if self.mobile.as_deref().is_some_and(|s| !matches!(s, "player-first" | "tabs-first")) {
+            return Err("shell.mobile must be player-first or tabs-first".into());
+        }
+        if self.mix_art.as_deref().is_some_and(|s| !matches!(s, "glyph" | "track")) {
+            return Err("shell.mix_art must be glyph or track".into());
+        }
+        if let Some(t) = &self.transport {
+            t.validate("shell.transport")?;
+            if t.hide.iter().any(|key| key == "play") {
+                return Err("shell.transport cannot hide play".into());
+            }
+        }
+        if let Some(t) = &self.tools {
+            t.validate("shell.tools")?;
+        }
+        if self.blocks.len() > 8 {
+            return Err("shell.blocks takes up to 8 blocks".into());
+        }
+        for (i, block) in self.blocks.iter().enumerate() {
+            if !valid_key(&block.id) || block.id.len() > 32 || self.blocks[..i].iter().any(|b| b.id == block.id) {
+                return Err("shell.blocks needs unique ids of 1 to 32 lowercase letters, digits, _ or -".into());
+            }
+            if !matches!(block.source.as_str(), "auto" | "mix" | "recs" | "recent" | "liked" | "trending" | "community_played" | "community_liked")
+                || !matches!(block.style.as_str(), "hero" | "rows" | "cards")
+            {
+                return Err(format!("shell.blocks.{} has an unknown source or style", block.id));
+            }
+            if block.limit.is_some_and(|n| !(1..=24).contains(&n)) || block.title.longest() > 80 || !block.title.langs_ok() {
+                return Err(format!("shell.blocks.{} needs a limit of 1 to 24 and titles up to 80 characters", block.id));
+            }
+        }
+        Ok(())
+    }
+}
 
 impl LayoutSpec {
     fn validate(&self, area: &str) -> std::result::Result<(), String> {
@@ -432,7 +513,7 @@ pub(super) fn valid_icon_name(n: &str) -> bool {
 
 impl LookSpec {
     fn is_empty(&self) -> bool {
-        self.font.is_empty() && self.mono.is_empty() && self.app_icon.is_none() && self.home.is_none() && self.sidebar.is_none() && self.tabs.is_none() && self.sidebar_position.is_empty() && self.splash.is_none() && self.radius.is_none() && self.radii.is_empty() && self.backgrounds.is_empty() && self.css.is_none() && self.assets.is_empty() && self.icons.is_empty() && self.icons_hover.is_empty() && self.icon_hover.is_empty() && self.spacing.is_none() && self.spacings.is_empty()
+        self.font.is_empty() && self.mono.is_empty() && self.app_icon.is_none() && self.home.is_none() && self.sidebar.is_none() && self.tabs.is_none() && self.shell.is_none() && self.sidebar_position.is_empty() && self.splash.is_none() && self.radius.is_none() && self.radii.is_empty() && self.backgrounds.is_empty() && self.css.is_none() && self.assets.is_empty() && self.icons.is_empty() && self.icons_hover.is_empty() && self.icon_hover.is_empty() && self.spacing.is_none() && self.spacings.is_empty()
     }
 
     /// Every file the look needs from the repo, each once.
@@ -475,7 +556,12 @@ impl LookSpec {
     fn validate(&self) -> Result<(), Invalid> {
         let bad = |s: &str| Err(Invalid::Bad(format!("look: {s}")));
         if self.is_empty() {
-            return bad("needs a font, mono, app_icon, radius, radii, spacing, spacings, backgrounds, css, assets, icons, home, sidebar, tabs, sidebar_position or splash");
+            return bad("needs a font, mono, app_icon, radius, radii, spacing, spacings, backgrounds, css, assets, icons, home, sidebar, tabs, shell, sidebar_position or splash");
+        }
+        if let Some(shell) = &self.shell {
+            if let Err(e) = shell.validate() {
+                return bad(&e);
+            }
         }
         if self.spacing.is_some_and(|s| !(s.is_finite() && SPACING_RANGE.contains(&s))) {
             return bad("spacing must be between 0.5 and 2");

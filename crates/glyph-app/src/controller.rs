@@ -79,6 +79,8 @@ pub struct ThemeMixEntry {
 /// Home feeds as last loaded (recommended, popular, new from followed artists).
 #[derive(Default)]
 pub struct Feeds {
+    /// Last recommendation explanations. Never saved to disk.
+    pub reasons: std::collections::VecDeque<(String, serde_json::Value)>,
     pub recs: Vec<Track>,
     pub trending: Vec<Track>,
     pub community_liked: Vec<Track>,
@@ -99,6 +101,7 @@ pub struct State {
     pub config: Config,
     pub library: Library,
     pub queue: Queue,
+    queue_undo: Option<queue::Undo>,
     pub current: Option<Track>,
     /// "Playing from ..." label of the queue.
     pub context: Option<String>,
@@ -261,6 +264,7 @@ impl Core {
                 config,
                 library,
                 queue,
+                queue_undo: None,
                 current: None,
                 context: None,
                 resolving: false,

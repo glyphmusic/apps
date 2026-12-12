@@ -23,13 +23,13 @@
   }
 </script>
 
-<div class="mrow" onclick={open} onkeydown={(e) => e.key === "Enter" && open()} role="button" tabindex="-1">
-  <div class="art" style:--hue={mix.accent_hue}>
+<div data-part="search-mix" class="mrow" onclick={open} onkeydown={(e) => e.key === "Enter" && open()} role="button" tabindex="-1">
+  <div data-part="card-art" class="art" style:--hue={mix.accent_hue}>
     <MixCover size={44} hue={mix.accent_hue} id={mix.id} radius={6} />
   </div>
   <div class="gt">
-    <div class="g1 trunc"><Decode text={mix.title} key="search:mix:{mix.id}" /></div>
-    <div class="g2 trunc">{by}{mix.subtitle ? ` • ${mix.subtitle}` : ""}</div>
+    <div data-part="card-title" class="g1 trunc"><Decode text={mix.title} key="search:mix:{mix.id}" /></div>
+    <div data-part="card-subtitle" class="g2 trunc">{by}{mix.subtitle ? ` • ${mix.subtitle}` : ""}</div>
   </div>
   <Chip kind="kind">{t("search.kind.mix")}</Chip>
   <button type="button" class="pl" onclick={play} aria-label={t("tip.play")}>

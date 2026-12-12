@@ -21,16 +21,16 @@
   function artistMenu(e: MouseEvent) { e.preventDefault(); e.stopPropagation(); app.openCtx({ x: e.clientX, y: e.clientY, track: null, artist: primaryArtist(track.artist) }); }
 </script>
 
-<div class="card" class:off={blocked || unavailable} class:menu={app.ctx?.track === track} title={unavailable && !blocked ? t("tip.track_unavailable") : undefined} onclick={onplay} oncontextmenu={menu} onkeydown={(e) => e.key === "Enter" && onplay()} role="button" tabindex="-1">
-  <div class="art">
+<div class="card" data-part="song-card" class:off={blocked || unavailable} class:menu={app.ctx?.track === track} title={unavailable && !blocked ? t("tip.track_unavailable") : undefined} onclick={onplay} oncontextmenu={menu} onkeydown={(e) => e.key === "Enter" && onplay()} role="button" tabindex="-1">
+  <div class="art" data-part="card-art">
     <Cover {track} size={176} radius={8} />
     {#if !blocked}
       <CardSave on={app.isLiked(track)} onclick={() => app.toggleLike(track)} label={t(app.isLiked(track) ? "ctx.unlike" : "ctx.like")} />
       <CardPlay here={app.isCurrent(track)} {onplay} />
     {/if}
   </div>
-  <div class="t"><SongTitle badges={false} rating={rating(track)} track={track}>{track.title}</SongTitle></div>
-  <div class="a">
+  <div class="t" data-part="card-title"><SongTitle badges={false} rating={rating(track)} track={track}>{track.title}</SongTitle></div>
+  <div class="a" data-part="card-subtitle">
     <ArtistHoverLink name={track.artist} {track} trunc delay={300} oncontextmenu={artistMenu} />
     <SongBadges track={track} rating={rating(track)} />
   </div>

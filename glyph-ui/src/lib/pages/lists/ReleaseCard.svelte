@@ -13,10 +13,10 @@
   }
 </script>
 
-<button class="rc" class:fluid style:width={fluid ? undefined : `${size + 16}px`} onclick={onopen} oncontextmenu={menu}>
+<button data-part="release-card" class="rc" class:fluid style:width={fluid ? undefined : `${size + 16}px`} onclick={onopen} oncontextmenu={menu}>
   <Cover track={tracks[0]} {size} radius={8} />
-  <span class="tl trunc">{title}</span>
-  <span class="lb mono">{label}</span>
+  <span data-part="card-title" class="tl trunc">{title}</span>
+  <span data-part="card-subtitle" class="lb mono">{label}</span>
 </button>
 
 <style>

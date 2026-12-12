@@ -21,7 +21,7 @@
 import { setIconOverrides } from "./icon-overrides.svelte";
 import { setCornerScale, type CornerPart } from "./corners";
 import { setSpacingScale, type SpacingPart } from "./spacing";
-import { setLayouts, type LayoutArea, type LayoutSpec } from "./layout.svelte";
+import { setLayouts, type LayoutArea, type LayoutSpec, type ShellSpec } from "./layout.svelte";
 import type { SplashSpec } from "./overlays/splash-art";
 
 export interface PluginLook {
@@ -36,6 +36,7 @@ export interface PluginLook {
   home?: LayoutSpec | null; sidebar?: LayoutSpec | null; tabs?: LayoutSpec | null;
   /** "left" (Glyph's) or "right", "" = not set. */
   sidebar_position?: string;
+  shell?: ShellSpec | null;
   /** Own startup animation (splash-art.ts). */
   splash?: SplashSpec | null;
   /** Replaced icons: name -> SVG text. */
@@ -64,7 +65,7 @@ function withoutOwn(l: PluginLook, own: string[]): PluginLook {
   if (has("corners")) { c.radius = null; c.radii = {}; }
   if (has("splash")) c.splash = null;
   if (has("sidebar_position")) c.sidebar_position = "";
-  if (has("layout")) { c.home = null; c.sidebar = null; c.tabs = null; }
+  if (has("layout")) { c.home = null; c.sidebar = null; c.tabs = null; c.shell = null; }
   if (has("icons")) { c.icons = {}; c.icons_hover = {}; c.icon_hover = {}; }
   if (has("background")) c.css = "";
   return c;
@@ -82,10 +83,10 @@ const FONTS: Record<string, string> = {
 };
 const BASE_RADIUS = 10;
 
-/** Limit paint-heavy decorations on phones and in performance mode.
+/** Limit paint-heavy decorations even on high-refresh desktop displays.
  * Only inspect the validated plugin sheet. Leave controls, finite effects,
  * transform animations and plugin-defined timing curves alone. */
-function limitDecorations(rules: CSSRuleList) {
+function limitDecorations(rules: CSSRuleList, fps: number) {
   const segments = new Map<string, number>();
   const decorations: CSSStyleDeclaration[] = [];
   function visit(list: CSSRuleList) {
@@ -114,7 +115,7 @@ function limitDecorations(rules: CSSRuleList) {
     const seconds = parseFloat(duration) / (duration.endsWith("ms") ? 1000 : 1);
     if (!count || !Number.isFinite(seconds) || seconds < 1) continue;
     // CSS applies the easing separately between each pair of keyframes.
-    const steps = Math.max(1, Math.round(seconds * 12 / count));
+    const steps = Math.max(1, Math.round(seconds * fps / count));
     style.setProperty("animation-timing-function", `steps(${steps})`, style.getPropertyPriority("animation-timing-function"));
   }
 }
@@ -333,7 +334,7 @@ export function applyLooks(looks: PluginLook[], conserve = false) {
     if (spec) areas[a] = spec;
   }
   const side = looks.find((l) => l.sidebar_position === "left" || l.sidebar_position === "right")?.sidebar_position;
-  setLayouts(areas, side === "right");
+  setLayouts(areas, side === "right", looks.find((l) => l.shell)?.shell);
   const sheets = looks.filter((l) => l.css.trim() && safe(l.css));
   if (!sheets.length && !faces.length) {
     styleEl?.remove();
@@ -352,7 +353,7 @@ export function applyLooks(looks: PluginLook[], conserve = false) {
   document.head.appendChild(styleEl);
   // Fonts first: a style sheet can still set --font itself.
   styleEl.textContent = css;
-  if (conserve && styleEl.sheet) limitDecorations(styleEl.sheet.cssRules);
+  if (styleEl.sheet) limitDecorations(styleEl.sheet.cssRules, conserve ? 12 : 24);
 }
 
 /** Last check before the sheet goes in: url() only with inlined data, nothing else that loads, balanced braces. */

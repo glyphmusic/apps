@@ -32,6 +32,8 @@
 import type { DemoCtx, DemoHandler } from "../demo";
 import type { ListKey, Playlist, Track } from "../types";
 import { trackKey } from "../types";
+import { smartOrder } from "../web-drift";
+import { storeOf } from "./taste";
 import { TRACKS, byArtist, findAlbumDef, hash } from "../demo-data";
 
 type Lib = DemoCtx["library"] & {
@@ -57,7 +59,9 @@ export const handlers: Record<string, DemoHandler> = {
   play_shuffled: (ctx, a) => {
     ctx.player.shuffle = true;
     ctx.emit("player", { shuffle: true });
-    return call(ctx, "play", { tracks: shuffle(a.tracks as Track[]), index: 0, context: a.context ?? null });
+    const list = shuffle(a.tracks as Track[]);
+    const tracks = ctx.config.playback.shuffle === "random" ? list : smartOrder(list, ctx.library, storeOf(ctx));
+    return call(ctx, "play", { tracks, index: 0, context: a.context ?? null });
   },
   list_radio: (ctx, a) => {
     const l = a.list as ListKey;

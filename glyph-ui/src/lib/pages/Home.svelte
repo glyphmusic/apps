@@ -9,6 +9,8 @@
   import SkeletonSwap from "../components/SkeletonSwap.svelte";
   import HomeCards from "./home/HomeCards.svelte";
   import HomeSection from "./home/HomeSection.svelte";
+  import LookBlock from "./home/LookBlock.svelte";
+  import Personalized from "./home/Personalized.svelte";
   import HScroll from "./home/HScroll.svelte";
   import SongCard from "./home/SongCard.svelte";
   import ArtistCard from "./home/ArtistCard.svelte";
@@ -33,7 +35,8 @@
 
   // Plugin looks can put the sections in order or hide them (layout.svelte.ts).
   const PARTS = ["greeting", "cards", "new_releases", "mixes", "recs", "recent", "community_played", "community_liked", "trending"] as const;
-  const parts = $derived(arrange(PARTS, layout.areas.home));
+  const blocks = $derived(new Map((layout.shell.blocks ?? []).map((b) => ["block_" + b.id, b])));
+  const parts = $derived(arrange([...blocks.keys(), ...PARTS], layout.areas.home));
 
   type HomeRecentEntry =
     | { kind: "song"; track: Track; key: string }
@@ -101,6 +104,12 @@
   const communityPlayed = $derived(uniqBy((app.home.community_played ?? []).filter((x) => app.allowed(x)), trackKey));
   const releases = $derived(uniqBy(app.home.new_releases, (r) => r.id).filter((r) => !isReleaseHidden(r.artist, r.title)));
   const loading = $derived(app.home.loading && !recs.length && !trending.length && !mixes.length && !communityLiked.length && !communityPlayed.length);
+  // Only evaluated for a look that asks for native Home blocks. Keep these
+  // tracks in the app, using the same filtered feeds as the built-in shelves.
+  const feeds = $derived({
+    mix: mixes[0]?.tracks ?? [], recs, recent: recentSongs, liked: app.library.liked,
+    trending, community_played: communityPlayed, community_liked: communityLiked,
+  });
 
   function playRecent(tr: Track) {
     const k = trackKey(tr);
@@ -118,7 +127,7 @@
   }
 </script>
 
-<div class="home">
+<div class="home" data-part="home">
   {#if showInstallBanner}
     <div class="pwa-banner" transition:slide={{ duration: 200 }}>
       <img class="pwa-ic" src="{import.meta.env.BASE_URL}apple-touch-icon.png" alt="Glyph" width="40" height="40" />
@@ -132,14 +141,17 @@
   {/if}
   <PluginSlot place="home.top" />
   {#each parts as part (part)}
-    {#if part === "greeting"}
+    {@const block = blocks.get(part)}
+    {#if block}
+      <LookBlock {block} {feeds} mix={mixes[0]} />
+    {:else if part === "greeting"}
       <!-- Phones: the greeting sits in the compact header (views.rs TOUCH). -->
       {#if !app.compact && hasLibrary}<SectionTitle heading title={t("home.greeting")} />{/if}
     {:else if part === "cards"}
       {#if hasLibrary}<HomeCards />{/if}
     {:else if part === "recent"}
       {#if recent.length}
-        <HomeSection icon="disc-3" title={t("home.recent")} accent={t("home.recent.hl")} more={() => app.openListView({ kind: "recent" })}>
+        <HomeSection section={part} icon="disc-3" title={t("home.recent")} accent={t("home.recent.hl")} more={() => app.openListView({ kind: "recent" })}>
           <HScroll>
             {#each recent as it, i (it.key)}
               {#if it.kind === "song"}
@@ -155,38 +167,42 @@
       {/if}
     {:else if part === "new_releases"}
       {#if releases.length}
-        <HomeSection icon="sparkles" title={t("home.new_releases")} accent={t("home.new_releases.hl")}>
+        <HomeSection section={part} icon="sparkles" title={t("home.new_releases")} accent={t("home.new_releases.hl")}>
           <HScroll>{#each releases as r (r.id)}<div class="rel" out:leave={{ duration: fx.reduce ? 0 : 240, axis: "x" }}><ReleaseCard release={r} /></div>{/each}</HScroll>
         </HomeSection>
       {/if}
     {:else if part === "mixes"}
       {#if mixes.length && !loading}
-        <HomeSection icon="sparkles" title={t("taste.home.mixes")} accent={t("home.for_you")} more={() => app.navigate("taste")} moreLabel={t("taste.title")}>
+        <HomeSection section={part} icon="sparkles" title={t("taste.home.mixes")} accent={t("home.for_you")} more={() => app.navigate("taste")} moreLabel={t("taste.title")}>
           <HScroll>{#each mixes as mix, i (mix.id)}<MixCard {mix} n={i + 1} />{/each}</HScroll>
         </HomeSection>
       {/if}
     {:else if part === "recs"}
+      {#if showRecs && tasteOn}
+        <Personalized recent={recentSongs} candidates={[...recs, ...mixes.flatMap((m) => m.tracks)]}
+          popular={[...trending, ...communityPlayed, ...communityLiked]} />
+      {/if}
       {#if showRecs && (loading || recs.length)}
         <SkeletonSwap {loading}>
           {#snippet skeleton()}
-            <HomeSection icon={iconOv.style === "filled" ? "heart-fill" : "heart"} title={t("home.recs")} accent={t("home.for_you")}>
+            <HomeSection section={part} icon={iconOv.style === "filled" ? "heart-fill" : "heart"} title={t("home.recs")} accent={t("home.for_you")}>
               <HScroll>{#each Array(7) as _, i}<CardSkeleton id="home-recs" {i} />{/each}</HScroll>
             </HomeSection>
           {/snippet}
-          <HomeSection icon={iconOv.style === "filled" ? "heart-fill" : "heart"} title={t("home.recs")} accent={t("home.for_you")} more={showAll(t("home.recs"), iconOv.style === "filled" ? "heart-fill" : "heart", recs)}>
+          <HomeSection section={part} icon={iconOv.style === "filled" ? "heart-fill" : "heart"} title={t("home.recs")} accent={t("home.for_you")} more={showAll(t("home.recs"), iconOv.style === "filled" ? "heart-fill" : "heart", recs)}>
             <HScroll>{#each recs as tr, i (trackKey(tr))}<SongCard track={tr} onplay={() => app.play(recs, i)} />{/each}</HScroll>
           </HomeSection>
         </SkeletonSwap>
       {/if}
     {:else if part === "community_played"}
       {#if communityPlayed.length}
-        <HomeSection icon="flame" title={t("home.community_played")} accent={t("home.community_played.hl")} more={showAll(t("home.community_played"), "flame", communityPlayed)}>
+        <HomeSection section={part} icon="flame" title={t("home.community_played")} accent={t("home.community_played.hl")} more={showAll(t("home.community_played"), "flame", communityPlayed)}>
           <HScroll>{#each communityPlayed as tr, i (trackKey(tr))}<SongCard track={tr} onplay={() => app.play(communityPlayed, i)} />{/each}</HScroll>
         </HomeSection>
       {/if}
     {:else if part === "community_liked"}
       {#if communityLiked.length}
-        <HomeSection icon="trophy" title={t("home.community_liked")} accent={t("home.community_liked.hl")} more={showAll(t("home.community_liked"), "trophy", communityLiked)}>
+        <HomeSection section={part} icon="trophy" title={t("home.community_liked")} accent={t("home.community_liked.hl")} more={showAll(t("home.community_liked"), "trophy", communityLiked)}>
           <HScroll>{#each communityLiked as tr, i (trackKey(tr))}<SongCard track={tr} onplay={() => app.play(communityLiked, i)} />{/each}</HScroll>
         </HomeSection>
       {/if}
@@ -194,11 +210,11 @@
       {#if loading || trending.length}
         <SkeletonSwap {loading}>
           {#snippet skeleton()}
-            <HomeSection icon="headphones" title={t("home.trending")} accent={t("home.trending.hl")}>
+            <HomeSection section={part} icon="headphones" title={t("home.trending")} accent={t("home.trending.hl")}>
               <HScroll>{#each Array(7) as _, i}<CardSkeleton id="home-trend" {i} />{/each}</HScroll>
             </HomeSection>
           {/snippet}
-          <HomeSection icon="headphones" title={t("home.trending")} accent={t("home.trending.hl")} more={showAll(t("home.trending"), "headphones", trending)}>
+          <HomeSection section={part} icon="headphones" title={t("home.trending")} accent={t("home.trending.hl")} more={showAll(t("home.trending"), "headphones", trending)}>
             <HScroll>{#each trending as tr, i (trackKey(tr))}<SongCard track={tr} onplay={() => app.play(trending, i)} />{/each}</HScroll>
           </HomeSection>
         </SkeletonSwap>

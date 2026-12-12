@@ -7,9 +7,9 @@
 </script>
 
 {#if kind === "kind"}
-  <span class="kc">{@render children()}</span>
+  <span data-part="kind-label" class="kc">{@render children()}</span>
 {:else}
-  <button class="chip" class:on use:press {onclick}>{@render children()}</button>
+  <button data-part="filter" class="chip" class:on aria-pressed={on} use:press {onclick}>{@render children()}</button>
 {/if}
 
 <style>

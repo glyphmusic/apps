@@ -49,6 +49,10 @@ export function slotDoc(html: string): string {
     "object-src 'none'", "form-action 'none'", "base-uri 'none'",
   ].join("; ");
   const css = `
+@layer glyph-motion {
+  html[data-paused],html[data-paused] *,html[data-paused] *::before,html[data-paused] *::after,
+  html[data-paused]::before,html[data-paused]::after{animation-play-state:paused!important}
+}
 :root{${themeVars()}--text:rgba(var(--ink),1);--dim:rgba(var(--ink),.72);--faint:rgba(var(--ink),.56);--xs:calc(11.5px*var(--k));--sm:calc(12.5px*var(--k));--md:calc(13.5px*var(--k));color-scheme:${scheme()}}
 html,body{margin:0;padding:0;background:transparent;color:var(--text);font:var(--md)/1.45 Figtree,Inter,"Segoe UI",system-ui,-apple-system,sans-serif;overflow-wrap:anywhere}
 #glyph-slot{display:flow-root}

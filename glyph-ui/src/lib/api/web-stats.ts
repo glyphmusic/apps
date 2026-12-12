@@ -3,7 +3,7 @@
 // and synced as `stats` items keyed `<install_id>:<YYYY-MM>` when signed in.
 import type { StatsRange, StatsRecap, StatsSummary } from "../pages/stats/types";
 import { primaryArtist, trackKey, type Track } from "./types";
-import { load, loadBig, remove, saveSoon } from "./web-store";
+import { cancelSoon, load, loadBig, remove, saveSoon } from "./web-store";
 import { detectDeviceName, detectPlatform } from "./web-account";
 
 const MAX_ARTISTS = 500;
@@ -80,6 +80,7 @@ export interface MonthStats {
 }
 
 interface StatsData {
+  timeline?: [number, string, string, string | null][];
   months: Record<string, MonthStats>;
   remote: Record<string, MonthStats>;
 }
@@ -285,6 +286,9 @@ function creditedArtists(artist: string): [string, string][] {
 }
 
 export class WebStats {
+  /** Counted plays on this browser. Not part of the synced month records. */
+  private timeline: NonNullable<StatsData["timeline"]> = [];
+  private cleared = false;
   private months: Record<string, MonthStats> = {};
   private remote: Record<string, MonthStats> = {};
   private onChange?: () => void;
@@ -294,10 +298,11 @@ export class WebStats {
     const raw = load<StatsData>("stats");
     if (raw) this.take(raw);
     // Too big for localStorage: the IndexedDB mirror has it.
-    else void loadBig<StatsData>("stats").then((r) => { if (r) { this.take(r); this.onChange?.(); } });
+    else void loadBig<StatsData>("stats").then((r) => { if (r && !this.cleared) { this.take(r); this.onChange?.(); } });
   }
 
   private take(raw: StatsData) {
+    if (Array.isArray(raw.timeline)) this.timeline = [...this.timeline, ...raw.timeline].slice(0, 500);
     // Months counted since startup (before IndexedDB answered) stay; saved ones fill the rest.
     if (raw.months) {
       for (const [k, v] of Object.entries(raw.months)) if (!this.months[k]) this.months[k] = normalizeMonth(v);
@@ -308,7 +313,7 @@ export class WebStats {
   }
 
   private persist(notify = true) {
-    saveSoon("stats", () => ({ months: this.months, remote: this.remote }), 1500);
+    saveSoon("stats", () => ({ months: this.months, remote: this.remote, timeline: this.timeline }), 1500);
     if (notify) this.onChange?.();
   }
 
@@ -344,6 +349,9 @@ export class WebStats {
   }
 
   clear() {
+    this.cleared = true;
+    cancelSoon("stats");
+    this.timeline = [];
     this.months = {};
     this.remote = {};
     remove("stats");
@@ -383,7 +391,7 @@ export class WebStats {
     this.persist();
   }
 
-  addPlay(track: Track) {
+  addPlay(track: Track, accountId: string | null = null) {
     const { ym } = nowParts();
     const m = this.monthMut(ym);
     m.plays += 1;
@@ -395,6 +403,8 @@ export class WebStats {
     }
     const tk = trackKey(track);
     if (tk) {
+      this.timeline.unshift([at, ym, tk, accountId]);
+      this.timeline.length = Math.min(this.timeline.length, 500);
       const t = m.tracks[tk] ?? (m.tracks[tk] = { track, ms: 0, plays: 0 });
       t.plays += 1;
       seen(t, at);
@@ -489,6 +499,37 @@ export class WebStats {
       if (idx >= 0) add(k.slice(idx + 1), s);
     }
     return new Map([...map.entries()].sort((a, b) => a[0].localeCompare(b[0])));
+  }
+
+  insights(timeline: boolean, accountId: string | null = null) {
+    if (timeline) return this.timeline.flatMap(([at, ym, key, owner]) => {
+      if (owner !== accountId) return [];
+      const track = this.months[ym]?.tracks[key]?.track;
+      return track ? [{ at, track }] : [];
+    });
+    const now = unixNow();
+    const songs = new Map<string, { track: Track; plays: number; recent: number; last: number }>();
+    const months = [];
+    for (const [month, m] of this.combinedByMonth()) {
+      if (m.ms > 0) {
+        const artists = Object.values(m.artists)
+          .sort((a, b) => b[1].ms - a[1].ms || a[0].localeCompare(b[0]))
+          .slice(0, 30).map(([name, s]): [string, number] => [name, s.ms]);
+        months.unshift({ month, artists });
+      }
+      for (const [key, s] of Object.entries(m.tracks)) {
+        const row = songs.get(key) ?? { track: s.track, plays: 0, recent: 0, last: 0 };
+        row.plays += s.plays;
+        row.last = Math.max(row.last, s.last ?? 0);
+        if ((s.last ?? 0) >= now - 7 * 86400) row.recent += s.plays;
+        songs.set(key, row);
+      }
+    }
+    const ranked = (key: "plays" | "recent") => [...songs.values()]
+      .filter((s) => key === "recent" ? s.recent >= 2 : s.plays >= 3 && s.last > 0 && s.last <= now - 30 * 86400)
+      .sort((a, b) => b[key] - a[key] || b.last - a.last || a.track.title.localeCompare(b.track.title))
+      .slice(0, 48).map((s) => s.track);
+    return { months: months.slice(0, 12), current: ranked("recent"), dormant: ranked("plays") };
   }
 
   private formatLists(m: MonthStats) {

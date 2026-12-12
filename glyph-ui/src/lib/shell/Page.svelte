@@ -64,11 +64,11 @@
 {/snippet}
 
 {#if app.view === "now_playing"}
-  {#key key}<div class="fill" in:fade={{ duration: 200 }}><svelte:boundary onerror={report}><Current />{#snippet failed(e, reset)}{@render broken(e, reset)}{/snippet}</svelte:boundary></div>{/key}
+  {#key key}<div class="fill" data-part="page-frame" in:fade={{ duration: 200 }}><svelte:boundary onerror={report}><Current />{#snippet failed(e, reset)}{@render broken(e, reset)}{/snippet}</svelte:boundary></div>{/key}
 {:else}
-  <div class="frame">
-    <div class="scroll page-scroll" bind:this={scroller} id={app.compact ? undefined : "main-scroll"} use:fadeEdges={{ top: pageChrome.stickyTop ? 0 : 28, bottom: 52, active: !app.compact }}>
-      {#key key}<div class="pg" class:revisit={isRevisit(key)} in:fade={{ duration: app.compact ? 0 : 200 }}><svelte:boundary onerror={report}><Current />{#snippet failed(e, reset)}{@render broken(e, reset)}{/snippet}</svelte:boundary></div>{/key}
+  <div class="frame" data-part="page-frame">
+    <div class="scroll page-scroll" data-part="page-scroll" bind:this={scroller} id={app.compact ? undefined : "main-scroll"} use:fadeEdges={{ top: pageChrome.stickyTop ? 0 : 28, bottom: 52, active: !app.compact }}>
+      {#key key}<div class="pg" data-part="page-content" class:revisit={isRevisit(key)} in:fade={{ duration: app.compact ? 0 : 200 }}><svelte:boundary onerror={report}><Current />{#snippet failed(e, reset)}{@render broken(e, reset)}{/snippet}</svelte:boundary></div>{/key}
     </div>
     {#if !app.compact}
       <OverlayScrollbar el={scroller} />

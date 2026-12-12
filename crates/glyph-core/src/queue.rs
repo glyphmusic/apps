@@ -143,6 +143,46 @@ impl Queue {
         self.manual.clear();
     }
 
+    /// Keep history and the current song, even if a manual song is playing.
+    /// Compact in one pass so clearing a large playlist is linear.
+    pub fn clear_upcoming(&mut self) {
+        self.manual.clear();
+        self.order.truncate(self.upcoming_start());
+        let mut remap = vec![None; self.base.len()];
+        for &i in &self.order {
+            remap[i] = Some(0);
+        }
+        let mut next = 0;
+        self.base = std::mem::take(&mut self.base).into_iter().enumerate().filter_map(|(i, t)| {
+            let slot = remap[i].as_mut()?;
+            *slot = next;
+            next += 1;
+            Some(t)
+        }).collect();
+        for i in &mut self.order {
+            *i = remap[*i].unwrap();
+        }
+        self.next_round = None;
+        self.prepare_round();
+    }
+
+    /// Replace only selected automatic slots. A manual song dragged into
+    /// the context keeps its position, as do the current song and history.
+    pub fn replace_suggestions(&mut self, positions: &[usize], tracks: Vec<Track>) {
+        let start = self.upcoming_start();
+        let count = tracks.len().min(positions.len());
+        for (&pos, t) in positions.iter().zip(tracks) {
+            if let Some(&i) = self.order.get(start + pos) {
+                self.base[i] = t;
+            }
+        }
+        for &pos in positions[count..].iter().rev() {
+            self.take_context(pos);
+        }
+        self.next_round = None;
+        self.prepare_round();
+    }
+
     /// Songs in the context (the list playback started from).
     pub fn len(&self) -> usize {
         self.base.len()
@@ -592,6 +632,42 @@ fn smart_shuffle(base: &[Track], idx: Vec<usize>, recent: &[String], rng: &mut i
         }
     }
     slots.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
+    // Choose between nearby slots for gentler transitions. Only swap
+    // within the same recency tier, without introducing artist runs.
+    let artists: Vec<_> = base.iter().map(|t| crate::dedupe::primary_artist(&t.artist).to_lowercase()).collect();
+    let moods: Vec<_> = artists.iter().map(|a| {
+        glyph_protocol::taste::builtin_artist_genres(a).unwrap_or_default().iter()
+            .flat_map(|g| glyph_protocol::taste::genre_default_moods(g).iter().copied())
+            .collect::<Vec<_>>()
+    }).collect();
+    for i in 1..slots.len() {
+        let prev = slots[i - 1].1;
+        let fit = |idx: usize| {
+            let mood = moods[prev].iter().any(|m| moods[idx].contains(m));
+            crate::sound::similarity(&base[prev], &base[idx]).unwrap_or(0.5)
+                + if mood { 0.35 } else { 0.0 }
+        };
+        let mut best = i;
+        let mut score = fit(slots[i].1);
+        for j in i + 1..(i + 4).min(slots.len()) {
+            if slots[j].0 - slots[i].0 > 0.85 {
+                break;
+            }
+            let a = slots[i].1;
+            let b = slots[j].1;
+            if artists[a] == artists[b] || artists[b] == artists[prev]
+                || (j > i + 1 && (artists[b] == artists[slots[i + 1].1] || artists[a] == artists[slots[j - 1].1]))
+                || (j + 1 < slots.len() && artists[a] == artists[slots[j + 1].1]) {
+                continue;
+            }
+            let candidate = fit(b) - 0.07 * (j - i) as f32;
+            if candidate > score {
+                score = candidate;
+                best = j;
+            }
+        }
+        slots.swap(i, best);
+    }
     slots.into_iter().map(|(_, i)| i).collect()
 }
 
@@ -667,6 +743,14 @@ mod tests {
         q1.play_next(tr("z"));
         assert_eq!(q1.manual_len(), 3);
         assert_eq!(names(q1.upcoming()), ["z", "x", "y", "b", "c"]);
+        let mut drift = q1.clone();
+        assert_eq!(drift.next().unwrap().id, "z");
+        drift.replace_suggestions(&[0], vec![tr("alt")]);
+        assert_eq!(names(drift.upcoming()), ["x", "y", "alt", "c"]);
+        drift.clear_upcoming();
+        assert_eq!(drift.current().unwrap().id, "z");
+        assert_eq!(names(drift.history()), ["a"]);
+        assert!(drift.upcoming().is_empty());
         assert_eq!(q1.next().unwrap().id, "z");
         assert!(q1.current_is_manual());
         assert_eq!(names(q1.upcoming()), ["x", "y", "b", "c"]);

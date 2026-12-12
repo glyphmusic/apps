@@ -13,6 +13,11 @@ use serde::{Deserialize, Serialize};
 pub const SLOT_PLACES: &[&str] = &[
     "home.top",
     "home.bottom",
+    "shell.top",
+    "shell.bottom",
+    "queue",
+    "list",
+    "artist",
     "sidebar",
     "player",
     "now_playing",
@@ -44,6 +49,8 @@ pub struct SlotSpec {
 pub fn slot_max_height(place: &str) -> u32 {
     match place {
         "player" => 56,
+        "shell.top" | "shell.bottom" => 96,
+        "queue" => 240,
         "sidebar" => 320,
         _ => 800,
     }

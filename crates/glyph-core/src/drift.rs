@@ -164,9 +164,36 @@ pub fn playlist_fit(vibe: &Vibe, t: &Track, taste: &Taste) -> f32 {
     s
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Direction {
+    Auto,
+    Stay,
+    Deep,
+    Switch,
+    Surprise,
+}
+
+impl Direction {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Auto => "auto",
+            Self::Stay => "stay",
+            Self::Deep => "deep",
+            Self::Switch => "switch",
+            Self::Surprise => "surprise",
+        }
+    }
+}
+
 /// One running Drift station.
 #[derive(Debug, Clone)]
 pub struct Drift {
+    pub direction: Direction,
+    pub skips: u8,
+    /// Only tracks put into the queue by this station can be replaced.
+    pub generated: HashSet<String>,
+    /// Unplayed options available immediately while the queue is playing.
+    pub reserve: Vec<(Track, f32)>,
     /// Queue label ("Glyph Drift · …"); a different one means the user moved on.
     pub label: String,
     pub vibe: Vibe,
@@ -189,6 +216,10 @@ impl Drift {
         let mut played: HashSet<String> = played.into_iter().collect();
         played.extend(seeds.iter().map(track_key));
         Self {
+            direction: Direction::Auto,
+            skips: 0,
+            generated: HashSet::new(),
+            reserve: Vec::new(),
             label,
             vibe: Vibe::of_tracks(seeds, taste),
             anchors: seeds.iter().take(MAX_ANCHORS).cloned().collect(),
@@ -202,6 +233,10 @@ impl Drift {
 
     /// A song ran to the end: it becomes the newest seed and pulls the vibe.
     pub fn finished(&mut self, t: &Track, taste: &Taste) {
+        if self.direction == Direction::Stay {
+            self.played.insert(track_key(t));
+            return;
+        }
         self.vibe.steer(t, taste, 1.0);
         let k = track_key(t);
         self.anchors.retain(|a| track_key(a) != k);
@@ -212,7 +247,9 @@ impl Drift {
 
     /// A song was skipped: its sound and artist are steered away from.
     pub fn skipped(&mut self, t: &Track, taste: &Taste, early: bool) {
-        self.vibe.steer(t, taste, if early { -0.8 } else { -0.45 });
+        if self.direction != Direction::Stay {
+            self.vibe.steer(t, taste, if early { -0.8 } else { -0.45 });
+        }
         if early {
             self.avoid.extend(credited(&t.artist));
         }
@@ -263,7 +300,7 @@ impl Drift {
     pub fn next_artists(&self, taste: &Taste, n: usize) -> Vec<(String, f32)> {
         let mut score: HashMap<String, f32> = HashMap::new();
         let anchor_keys: Vec<String> = self.anchors.iter().map(|t| normalize_artist(&primary_artist(&t.artist))).collect();
-        let hop2 = self.steps >= 2;
+        let hop2 = self.direction == Direction::Deep || (self.steps >= 2 && self.direction != Direction::Stay);
         for (i, a) in anchor_keys.iter().enumerate() {
             let w = 1.0 / (1.0 + i as f32 * 0.5);
             for (b, s) in taste.artist_links(a) {
@@ -313,7 +350,17 @@ impl Drift {
             if !s.is_finite() {
                 continue;
             }
-            s += self.vibe.fit(&t, taste) * 1.6;
+            let audio = self.anchors.first().and_then(|a| crate::sound::similarity(a, &t));
+            let fit = self.vibe.fit(&t, taste) + audio.map_or(0.0, |v| v - 0.5);
+            let rare = 1.0 - t.popularity.unwrap_or(50).min(100) as f32 / 100.0;
+            let novel = if familiar { 0.0 } else { 1.0 };
+            s += match self.direction {
+                Direction::Auto => fit * 1.6,
+                Direction::Stay => fit * 3.2 + taste.graph_affinity(&t.artist),
+                Direction::Deep => fit * 3.0 + rare * 1.6 + novel * 0.9,
+                Direction::Switch => -fit * 3.0 + novel * 0.7,
+                Direction::Surprise => 1.0 - (fit - 0.32).abs() + novel * 1.4 + rare + rand::random::<f32>(),
+            };
             // A little room for new artists, growing as the station drifts.
             if taste.artist_weight(&t.artist) < 0.1 {
                 s += explore * (0.5 + taste.graph_affinity(&t.artist));
@@ -321,6 +368,7 @@ impl Drift {
             scored.push((t, s));
         }
         scored.sort_by(|a, b| b.1.total_cmp(&a.1));
+        self.reserve = scored.iter().take(80).map(|(t, _)| (t.clone(), 0.4)).collect();
         let ranked = taste.mmr_rank_tracks(&scored, n * 3, PER_ARTIST);
         let mut out = Vec::with_capacity(n);
         let mut per: HashMap<String, usize> = HashMap::new();
@@ -335,6 +383,7 @@ impl Drift {
             last = Some(a.clone());
             *self.artist_count.entry(a).or_default() += 1;
             self.played.insert(track_key(&t));
+            self.generated.insert(track_key(&t));
             out.push(t);
             if out.len() >= n {
                 break;
@@ -342,6 +391,43 @@ impl Drift {
         }
         self.steps += 1;
         out
+    }
+
+    /// Rerank only station picks. Keep the queue intact on an empty result.
+    pub fn redirect(&mut self, direction: Direction, current: &Track, queued: &[Track], pool: Vec<Track>, taste: &Taste) -> Vec<Track> {
+        if queued.is_empty() { return Vec::new(); }
+        let mut next = self.clone();
+        next.direction = direction;
+        next.skips = 0;
+        if direction == Direction::Stay || direction == Direction::Deep {
+            next.anchors = vec![current.clone()];
+            next.vibe = Vibe::of_tracks(&next.anchors, taste);
+        }
+        let mut candidates: Vec<_> = pool.into_iter().map(|t| (t, 0.4)).collect();
+        for t in queued {
+            if direction == Direction::Surprise { break; }
+            next.played.remove(&track_key(t));
+            let a = normalize_artist(&primary_artist(&t.artist));
+            if let Some(n) = next.artist_count.get_mut(&a) {
+                *n = n.saturating_sub(1);
+            }
+        }
+        next.played.insert(track_key(current));
+        candidates.retain(|(t, _)| !next.played.contains(&track_key(t)));
+        let count = if direction == Direction::Surprise { 1 } else { queued.len() };
+        let mut result = next.pick(candidates, taste, TimeBucket::now(), count);
+        if result.is_empty() { return result; }
+        next.steps = self.steps;
+        if direction == Direction::Surprise {
+            next.direction = self.direction;
+            result.extend(queued.iter().skip(1).cloned());
+        } else if direction == Direction::Switch {
+            next.direction = Direction::Auto;
+            next.anchors = vec![result[0].clone()];
+            next.vibe = Vibe::of_tracks(&next.anchors, taste);
+        }
+        *self = next;
+        result
     }
 }
 
@@ -401,6 +487,15 @@ mod tests {
         // Nothing repeats on the next refill.
         let again = d.pick(cands, &taste, TimeBucket::Night, 3);
         assert!(again.iter().all(|t| !picked.contains(t)));
+
+        // A surprise can only replace the first automatic song, and a
+        // depleted reserve must leave the active station unchanged.
+        let surprise = tr("Clocks", "Coldplay");
+        let next = d.redirect(Direction::Surprise, &seed, &picked, vec![surprise.clone()], &taste);
+        assert_eq!(next[0], surprise);
+        assert_eq!(next[1..], picked[1..]);
+        assert!(d.redirect(Direction::Stay, &seed, &next, vec![], &taste).is_empty());
+        assert_eq!(d.direction, Direction::Auto);
 
         d.skipped(&tr("Bones", "Crumb"), &taste, true);
         assert!(!d.next_artists(&taste, 5).iter().any(|(a, _)| a == "crumb"));

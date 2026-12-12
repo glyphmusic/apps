@@ -54,7 +54,9 @@
   const PIN_H = 56;
 
   const section = $derived(app.section ?? { title: "", icon: "music-2", tracks: [] });
-  const tracks = $derived(section.tracks);
+  import { ruleTracks, smart } from "../smart-library.svelte";
+  const rule = $derived(app.section?.smartRule ? smart.rules.find((r) => r.id === app.section?.smartRule) : null);
+  const tracks = $derived(rule ? ruleTracks(rule) : section.tracks);
   const has = $derived(tracks.length > 0);
   const total = $derived(tracks.reduce((s, x) => s + (x.duration_ms ?? 0), 0));
 

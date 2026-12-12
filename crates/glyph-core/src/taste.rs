@@ -267,6 +267,7 @@ pub struct Taste {
     track_fatigue: HashMap<String, f32>,
     /// Tracks explicitly disliked by the user (`song_key`).
     disliked_tracks: HashSet<String>,
+    snoozed_tracks: HashSet<String>,
     /// Hidden / blocked artists (normalized).
     hidden: HashSet<String>,
     /// Liked tracks (`song_key`).
@@ -426,6 +427,11 @@ impl Taste {
 
     pub fn is_liked(&self, t: &Track) -> bool {
         self.liked.contains(&song_key(t))
+    }
+
+    pub fn is_excluded(&self, t: &Track) -> bool {
+        let key = song_key(t);
+        self.disliked_tracks.contains(&key) || self.snoozed_tracks.contains(&key)
     }
 
     pub fn is_disliked_track(&self, t: &Track) -> bool {
@@ -699,7 +705,7 @@ impl Taste {
         bucket: TimeBucket,
         is_familiar: bool,
     ) -> f32 {
-        if self.is_hidden(&t.artist) || self.is_disliked_track(t) {
+        if self.is_hidden(&t.artist) || self.is_excluded(t) {
             return f32::NEG_INFINITY;
         }
         let artist_aff = self.artist_affinity(&t.artist);
@@ -961,7 +967,7 @@ impl Taste {
             {
                 if (hide_explicit && t.maybe_explicit())
                     || self.is_hidden(&t.artist)
-                    || self.is_disliked_track(t)
+                    || self.is_excluded(t)
                 {
                     continue;
                 }
@@ -982,6 +988,7 @@ impl Taste {
         for k in extra_exclude_keys
             .iter()
             .cloned()
+            .chain(self.snoozed_tracks.iter().cloned())
             .chain(lib.recent_tracks().take(35).map(song_key))
             .chain(lib.liked.iter().take(60).map(song_key))
         {

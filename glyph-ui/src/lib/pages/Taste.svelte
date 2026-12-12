@@ -26,6 +26,9 @@
   import Tile from "./stats/Tile.svelte";
   import Segmented from "../settings/Segmented.svelte";
   import TasteRate from "./taste/TasteRate.svelte";
+  import Evolution from "./taste/Evolution.svelte";
+  import { clearSound } from "../audio-intelligence.svelte";
+  import SoundProfile from "./taste/SoundProfile.svelte";
   import GenreDonut from "./taste/GenreDonut.svelte";
   import MoodRadar from "./taste/MoodRadar.svelte";
   import DayClock from "./taste/DayClock.svelte";
@@ -147,6 +150,7 @@
       danger: true,
       run: async () => {
         const res = await backend().call<TasteProfile>("taste_reset");
+        clearSound();
         if (res) setProfile(res);
         app.toast(t("taste.toast.reset"), "info");
       },
@@ -306,6 +310,8 @@
             />
           </div>
 
+          {#if app.config.stats.enabled}<Evolution />{/if}
+          <SoundProfile />
           <!-- Who and what you like most first (like yearly recaps do), then
                moods and the live session, then habits, then what you avoid. -->
           <div class="two">

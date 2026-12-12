@@ -6,12 +6,15 @@
   import CardPlay from "./CardPlay.svelte";
   import CardSave from "./CardSave.svelte";
   import MixCover from "../../brand/MixCover.svelte";
+  import Cover from "../../components/Cover.svelte";
+  import { layout } from "../../layout.svelte";
   import { mixLabel } from "../../brand/mix-cover";
   import { app } from "../../state.svelte";
   import { t } from "../../i18n.svelte";
   import type { DailyMix } from "../../api/types";
 
-  let { mix }: { mix: DailyMix; n?: number } = $props();
+  let { mix, n }: { mix: DailyMix; n?: number } = $props();
+  const art = $derived(layout.shell.mix_art === "track" ? mix.tracks.find((tr) => app.allowed(tr)) : null);
 
   const ART = 176;
 
@@ -35,19 +38,24 @@
 </script>
 
 <div
-  class="card"
+  class="card" data-part="mix-card" data-index={n} style:--mix-hue={mix.accent_hue}
   onclick={openMix}
   onkeydown={(e) => e.key === "Enter" && openMix()}
   role="button"
   tabindex="-1"
 >
-  <div class="art">
-    <MixCover size={ART} hue={mix.accent_hue} id={mix.id} {label} />
+  <div class="art" data-part="card-art">
+    {#if art}
+      <div class="photo" data-part="mix-art"><Cover size={ART} track={art} radius={0} /></div>
+      <span class="caption" data-part="mix-label" data-index={n} data-label={t("search.kind.mix")}>{label}</span>
+    {:else}
+      <MixCover size={ART} hue={mix.accent_hue} id={mix.id} {label} />
+    {/if}
     <CardSave on={saved} onclick={saveMix} label={t(saved ? "taste.mix.remove_playlist" : "taste.mix.save_playlist")} />
     <CardPlay {here} onplay={playMix} />
   </div>
-  <div class="t trunc">{mix.title}</div>
-  <div class="sub trunc">{mix.subtitle}</div>
+  <div class="t trunc" data-part="card-title">{mix.title}</div>
+  <div class="sub trunc" data-part="card-subtitle">{mix.subtitle}</div>
 </div>
 
 <style>
@@ -70,6 +78,10 @@
     border-radius: 8px;
     overflow: hidden;
   }
+  .photo { height: 100%; background: hsl(var(--mix-hue) 52% 24%); }
+  .caption { position: absolute; inset: auto 0 0; padding: 48px 12px 12px; pointer-events: none;
+    background: linear-gradient(transparent, #000c); font-size: 19px; font-weight: 720; color: white; overflow-wrap: anywhere; }
+  .card:hover .caption { opacity: 0; }
   .t { padding-top: 4px; font-size: var(--md); font-weight: 600; color: var(--text); }
   .sub { font-size: var(--sm); color: var(--dim); }
 </style>

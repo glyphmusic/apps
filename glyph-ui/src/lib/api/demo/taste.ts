@@ -6,6 +6,8 @@ import { trackKey } from "../types";
 import { TRACKS } from "../demo-data";
 import {
   buildLocalDailyMixes,
+  activeBreaks,
+  snoozeTrack,
   buildLocalThemeMix,
   clearThemeMixCache,
   computeTasteProfile,
@@ -25,7 +27,7 @@ import { exportTaste, importTaste } from "../web-taste-sync";
 
 const stores = new WeakMap<DemoCtx, LocalTasteStore>();
 
-function storeOf(ctx: DemoCtx): LocalTasteStore {
+export function storeOf(ctx: DemoCtx): LocalTasteStore {
   let s = stores.get(ctx);
   if (!s) {
     s = emptyTasteStore();
@@ -107,6 +109,17 @@ export const handlers: Record<string, DemoHandler> = {
     }
     return computeTasteProfile(ctx.library, s, tasteCfg(ctx), true);
   },
+  taste_snooze_track: (ctx, a) => {
+    const s = storeOf(ctx);
+    snoozeTrack(s, a.track as Track, Number(a.days));
+    ctx.library.snoozed_tracks = activeBreaks(s);
+    ctx.saveLibrary();
+  },
+  taste_reason: (ctx, a) => {
+    const artist = (a.track as Track).artist;
+    const rec = storeOf(ctx).collab_recs.find(r => r.artist === artist);
+    return rec ? { reason: "collab", because_of: rec.because_of } : null;
+  },
   taste_dislike_track: (ctx, a) => {
     const s = storeOf(ctx);
     const tr = a.track as Track;
@@ -152,6 +165,7 @@ export const handlers: Record<string, DemoHandler> = {
     const fresh = emptyTasteStore();
     stores.set(ctx, fresh);
     ctx.library.disliked_tracks = [];
+    ctx.library.snoozed_tracks = {};
     ctx.saveLibrary();
     return computeTasteProfile(ctx.library, fresh, tasteCfg(ctx), true);
   },

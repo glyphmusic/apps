@@ -47,6 +47,15 @@ describe("demo backend core flows", () => {
       await api.call("queue_add", { tracks: sampleTracks, next: false });
       expect(latestQueue).not.toBeNull();
       expect(latestQueue!.items.length).toBeGreaterThanOrEqual(2);
+      const before = latestQueue;
+      const token = await api.call<number>("queue_clear");
+      expect(latestQueue!.items).toHaveLength(1);
+      expect(await api.call("queue_undo", { token })).toBe(true);
+      expect(latestQueue).toEqual(before);
+      const old = await api.call<number>("queue_clear");
+      await api.call("queue_add", { tracks: [sampleTracks[1]], next: true });
+      expect(await api.call("queue_undo", { token: old })).toBe(false);
+      expect(latestQueue!.items[1]).toEqual(sampleTracks[1]);
     } finally {
       api.destroy();
     }

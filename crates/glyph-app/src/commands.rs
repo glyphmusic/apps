@@ -57,6 +57,13 @@ fn scope_of(core: &Core) -> std::path::PathBuf {
 
 // ---- start ----
 
+pub fn sound_frames(core: C, source: glyph_protocol::ProviderId, id: String) -> Value {
+    if !core.st().config.taste.enabled {
+        return Value::Null;
+    }
+    core.player.as_ref().map_or(Value::Null, |p| serde_json::json!(p.sound_frames(source, id)))
+}
+
 pub fn snapshot(core: C) -> Value {
     core.snapshot()
 }
@@ -141,8 +148,8 @@ pub fn queue_jump(core: C, index: usize) {
     core.queue_jump(index);
 }
 
-pub fn queue_clear(core: C) {
-    core.queue_clear();
+pub fn queue_clear(core: C) -> Option<u32> {
+    core.clear_upcoming(true)
 }
 
 // ---- settings, system ----

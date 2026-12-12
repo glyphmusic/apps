@@ -13,6 +13,7 @@
 </script>
 
 <script lang="ts">
+  import PluginSlot from "../components/PluginSlot.svelte";
   // lists/artist.rs artist_view (desktop). Column gap 22:
   // Hero: full bleed (mx -24, mt -12), h 420, rounded top 14; the photo (or
   // the top song's cover once the info is in) fills it, fading out at the
@@ -730,7 +731,7 @@
 {#snippet aboutCard(mobile: boolean)}
   <!-- Only links (no bio, no tags): just the links as a small chip, no card. -->
   {#if slimAbout}
-    <div class="about slim" class:mob={mobile}>
+    <div data-part="artist-about" class="about slim" class:mob={mobile}>
       <div class="alinks">
         {#each links as lnk (lnk.url)}
           <button class="wiki" onclick={() => backend().call("open_url", { url: lnk.url }).catch(() => {})}>{lnk.label}<Icon name="external-link" size={11} /></button>
@@ -738,7 +739,7 @@
       </div>
     </div>
   {:else}
-  <div class="about" class:mob={mobile}>
+  <div data-part="artist-about" class="about" class:mob={mobile}>
     <div class="at">{t("artist.about")}</div>
     <SkeletonSwap loading={!about && !links.length && !tags.length && infoLoading}>
       {#snippet skeleton()}
@@ -769,8 +770,8 @@
   {/if}
 {/snippet}
 
-<div class="ap" class:mob={compact} class:hero-full={compact && full} class:hero-pulling={compact && pulling} class:hero-animating={compact && heroAnim} use:heroPull>
-  <div class="hero-wrap" class:has-about={showAbout && !compact} class:open={deskOpen}>
+<div class="ap" data-part="artist" class:mob={compact} class:hero-full={compact && full} class:hero-pulling={compact && pulling} class:hero-animating={compact && heroAnim} use:heroPull>
+  <div class="hero-wrap" data-part="artist-header" class:has-about={showAbout && !compact} class:open={deskOpen}>
     <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
     <section
       class="hero"
@@ -788,7 +789,7 @@
           <div class="photo-scale" bind:this={photoScaleEl}>
             {#if heroReady}
               <!-- The fade at the bottom sits on a still frame, so it stays at the hero's edge while the photo zooms. -->
-              <img class="photo" in:fade={{ duration: !heroInstant && !fx.reduce && (fx.still || !fx.ascii) ? 350 : 0 }} class:mob={compact} class:sd={compact && scrollFx} src={loaded} alt="" style:opacity={0.1 + 0.9 * heroE} style:transform={heroZoom} onerror={() => { if (loaded) markHeroFailed(loaded); }} />
+              <img data-part="artist-photo" class="photo" in:fade={{ duration: !heroInstant && !fx.reduce && (fx.still || !fx.ascii) ? 350 : 0 }} class:mob={compact} class:sd={compact && scrollFx} src={loaded} alt="" style:opacity={0.1 + 0.9 * heroE} style:transform={heroZoom} onerror={() => { if (loaded) markHeroFailed(loaded); }} />
             {/if}
           </div>
           {#if heroReady && heroE < 1}<div class="sk" style:opacity={1 - heroE}><Skeleton w="100%" h="100%" radius={compact ? 0 : 14} id="hero-rv-{name}" /></div>{/if}
@@ -796,16 +797,16 @@
           {#if compact}<div class="dim-veil"></div>{/if}
         </div>
         {#if compact}<div class="scrim-bot"></div>{/if}
-        <div class="hinfo" class:mob={compact}>
+        <div data-part="artist-info" class="hinfo" class:mob={compact}>
           <div class="nrow">
-            <h1 class="name" class:trunc={!compact}><Decode text={name} key="artist:name:{name}" dur={0.7} /></h1>
+            <h1 data-part="artist-name" class="name" class:trunc={!compact}><Decode text={name} key="artist:name:{name}" dur={0.7} /></h1>
             {#if verified}<VerifiedBadge size={compact ? 20 : 24} />{/if}
           </div>
           {#if !compact}
             <!-- Whole photo open: only the name stays; this part folds away. -->
             <div class="hextra"><div class="hextra-in">
-            {#if meta}<span class="hmeta">{meta}</span>{/if}
-            <div class="hacts">
+            {#if meta}<span data-part="artist-meta" class="hmeta">{meta}</span>{/if}
+            <div class="hacts" data-part="artist-actions">
               {#if has}
                 <span class="pl"><RoundPlay size={48} playing={here && app.playing} loading={here && app.loading} onclick={play} /></span>
                 <HeroIcon name="shuffle" color={app.player.shuffle ? "var(--accent)" : "rgba(255,255,255,.72)"} pressed={app.player.shuffle} onclick={() => toggleListShuffle(tracks, name, here)} />
@@ -832,11 +833,12 @@
     {/if}
   </div>
 
-  <div class="ap-body" bind:this={bodyEl}>
+  <div class="ap-body" data-part="artist-body" bind:this={bodyEl}>
+    <PluginSlot place="artist" />
   {#if compact}
     <div class="mob-bar">
-      {#if compactMeta}<div class="mob-meta">{compactMeta}</div>{/if}
-      <div class="mob-acts">
+      {#if compactMeta}<div data-part="artist-meta" class="mob-meta">{compactMeta}</div>{/if}
+      <div data-part="artist-actions" class="mob-acts">
         <FollowButton {name} h={34} />
         {#if has}
           <HeroIcon name="radio" color={radioOn ? "var(--accent)" : undefined} pressed={radioOn} loading={app.isRadioLoading(artistRadioKey(name))} onclick={() => artistRadio(name)} />
@@ -849,7 +851,7 @@
   {/if}
 
   <div class="top" class:mob={compact}>
-    <div class="pop">
+    <div data-part="artist-popular" class="pop">
       <SectionTitle title={t("artist.popular")} accent={t("hl.popular")} />
       <SkeletonSwap loading={!has && loading}>
         {#snippet skeleton()}
@@ -864,7 +866,7 @@
             <Button onclick={() => app.retryArtist(name)}>{t("common.retry")}</Button>
           </EmptyState>
         {:else}
-          <div class="pop-list">
+          <div data-part="artist-tracks" class="pop-list">
             <div class="rows rise-list" bind:this={popRowsEl}>
               {#each tracks.slice(0, baseCount) as _, i (i)}
                 {#if compact}
@@ -912,7 +914,7 @@
     {#if liked.length}
       <div class="liked rise-list" class:mob={compact}>
         {#if !compact}<SectionTitle title={t("artist.liked")} accent={t("hl.liked")} />{/if}
-        <button class="lcard" class:mob={compact} onclick={() => app.openListView(likedList)} oncontextmenu={listMenu}>
+        <button data-part="artist-liked" class="lcard" class:mob={compact} onclick={() => app.openListView(likedList)} oncontextmenu={listMenu}>
           <span class="l-av">
             <ArtistAvatar {name} size={compact ? 48 : 56} />
             <span class="l-badge"><Icon name="heart-fill" size={compact ? 11 : 12} color="#0a0a0a" /></span>
@@ -928,7 +930,7 @@
   </div>
 
   {#if releases.length || grouped.length}
-    <div class="sect albums">
+    <div data-part="artist-releases" class="sect albums">
       <div class="sh">
         <SectionTitle title={t("artist.albums")} />
         <span class="flex1"></span>
@@ -949,7 +951,7 @@
   {/if}
 
   {#if similar.length}
-    <div class="sect sim">
+    <div data-part="artist-similar" class="sect sim">
       <div class="sh">
         <SectionTitle title={t("artist.similar")} accent={t("hl.similar")} />
         <span class="flex1"></span>

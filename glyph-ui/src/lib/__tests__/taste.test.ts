@@ -1,8 +1,12 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { DemoBackend } from "../api/demo";
+import { WebDrift } from "../api/web-drift";
 import { TRACKS } from "../api/demo-data";
 import {
   buildLocalDailyMixes,
+  activeBreaks,
+  recordFatigue,
+  snoozeTrack,
   buildServerRecommendPayload,
   computeTasteProfile,
   detectVersions,
@@ -16,6 +20,8 @@ import {
 } from "../api/web-taste";
 import type { OnboardingCatalogResponse, TasteProfile, DailyMix, HomeFeeds, SearchResults } from "../api/types";
 import { primaryArtist, trackKey } from "../api/types";
+import { WebStats } from "../api/web-stats";
+import { buildShelves } from "../pages/home/shelves";
 
 describe("taste engine (web & demo)", () => {
   const prevWindow = (globalThis as { window?: unknown }).window;
@@ -27,6 +33,53 @@ describe("taste engine (web & demo)", () => {
   afterAll(() => {
     if (prevWindow === undefined) delete (globalThis as { window?: unknown }).window;
   });
+  it("keeps the timeline local and drops rediscoveries replayed on another device", () => {
+    const stats = new WebStats();
+    const [old, replayed, paused] = TRACKS;
+    const trackStats = (track: typeof old, last: number) => [trackKey(track), { track, plays: 4, ms: 123000, last }];
+    const now = Math.floor(Date.now() / 1000);
+    stats.applyRemote("local", "desktop:2025-03", {
+      tracks: Object.fromEntries([old, replayed, paused].map((t) => trackStats(t, now - 60 * 86400))),
+    });
+    stats.applyRemote("local", "phone:2025-04", { tracks: Object.fromEntries([trackStats(replayed, now)]) });
+    stats.addPlay(replayed, "alice");
+    expect(stats.insights(true, "alice")).toHaveLength(1);
+    expect(stats.insights(true, "bob")).toEqual([]);
+    expect(stats.insights(true)).toEqual([]);
+    expect(JSON.stringify(stats.syncItems("local"))).not.toContain("alice");
+    const info = stats.insights(false);
+    if (Array.isArray(info)) throw new Error("Missing insights");
+    const shelves = buildShelves({ ...info, tags: {} }, [], [], [], new Set(), (t) => t.id !== paused.id, () => undefined);
+    expect(shelves.find((s) => s.key === "shelf.rediscover")?.tracks).toEqual([old]);
+    stats.clear();
+    expect(stats.insights(true, "alice")).toEqual([]);
+  });
+  it("Drift steers only automatic picks even after a manual song moves into the station", () => {
+    const api = new DemoBackend();
+    const lib = api.library;
+    api.destroy();
+    const store = emptyTasteStore();
+    const q = { items: [TRACKS[0]], index: 0, user: 0 };
+    const station = new WebDrift(q, TRACKS[0]);
+    q.items.push(...station.refill(TRACKS.slice(1), lib, store, false));
+    expect(q.items.length).toBeGreaterThan(4);
+    const manual = { ...TRACKS[0], title: "Queued by hand" };
+    const moved = { ...TRACKS[1], title: "Dragged by hand" };
+    q.items.splice(1, 0, manual);
+    q.items.splice(3, 0, moved);
+    q.user = 1;
+    expect(station.observe(q.items[2], true)).toBe(false);
+    expect(station.observe(manual, true)).toBe(false);
+    expect(station.observe(q.items[4], true)).toBe(true);
+    for (const mode of ["deep", "stay", "surprise", "switch", "auto"] as const) {
+      expect(station.steer(mode, lib, store, false)).toBeTruthy();
+      expect(q.items[0]).toBe(TRACKS[0]);
+      expect(q.items[1]).toBe(manual);
+      expect(q.items[3]).toBe(moved);
+      expect(new Set(q.items.map(trackKey)).size).toBe(q.items.length);
+    }
+  });
+
   it("detects versions, respects taste modes, preserves primary artists, and clears skips on restore", async () => {
     expect(detectVersions("Discover")).toEqual([]);
     expect(detectVersions("Alive")).toEqual([]);
@@ -79,6 +132,17 @@ describe("taste engine (web & demo)", () => {
     const store = emptyTasteStore();
     const hated = TRACKS[0];
     store.disliked_tracks[trackKey(hated)] = hated;
+    const hit = TRACKS[1], key = trackKey(hit);
+    for (let i = 0; i < 5; i++) recordFatigue(store, hit, true, 100 + i);
+    expect(recordFatigue(store, hit, false, 200)).toBe(true);
+    expect(activeBreaks(store, 200)[key]).toBeUndefined();
+    recordFatigue(store, hit, false, 300);
+    expect(activeBreaks(store, 300)[key]).toBe(300 + 3 * 86_400);
+    expect(activeBreaks(store, 300 + 3 * 86_400)[key]).toBeUndefined();
+    snoozeTrack(store, hit, 7);
+    recordFatigue(store, hit, true);
+    expect(activeBreaks(store)[key]).toBeDefined();
+    expect(store.disliked_tracks[key]).toBeUndefined();
     backend.library.hidden_artists = ["Gorillaz"];
 
     const mixes = buildLocalDailyMixes(backend.library, store, TRACKS, {
@@ -89,6 +153,7 @@ describe("taste engine (web & demo)", () => {
     expect(mixes.length).toBeGreaterThanOrEqual(2);
     for (const mix of mixes) {
       expect(mix.tracks.some((t) => trackKey(t) === trackKey(hated))).toBe(false);
+      expect(mix.tracks.some((t) => trackKey(t) === key)).toBe(false);
       expect(mix.tracks.some((t) => primaryArtist(t.artist).toLowerCase() === "gorillaz")).toBe(false);
       for (let i = 1; i < mix.tracks.length; i++) {
         expect(primaryArtist(mix.tracks[i].artist).toLowerCase()).not.toBe(

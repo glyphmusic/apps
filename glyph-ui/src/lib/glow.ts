@@ -316,16 +316,14 @@ function cpuFieldMs(): number {
  * moves with the music) or not. The motion keeps its speed at every rate;
  * fewer frames only make it a little less smooth.
  */
-export function glowFps(o: { phone: boolean; gpu: boolean; perf: boolean; playing: boolean; unfocused: boolean }): number {
+export function glowFps(o: { phone: boolean; gpu: boolean; perf: boolean; playing: boolean }): number {
   //                  playing, idle
   const table: Record<string, [number, number]> = {
     "desk gpu": [24, 12], "desk cpu": [16, 8], "desk gpu perf": [12, 6], "desk cpu perf": [8, 4],
     "phone gpu": [8, 4], "phone cpu": [6, 3], "phone gpu perf": [5, 3], "phone cpu perf": [4, 2],
   };
   const key = `${o.phone ? "phone" : "desk"} ${o.gpu ? "gpu" : "cpu"}${o.perf ? " perf" : ""}`;
-  const fps = table[key][o.playing ? 0 : 1];
-  // A window in the background is half as lively.
-  return o.unfocused ? Math.max(2, Math.round(fps / 2)) : fps;
+  return table[key][o.playing ? 0 : 1];
 }
 
 export function recommendVisuals(): VisualsPick {
@@ -450,7 +448,6 @@ export function presetFromSeed(seed: string): Preset {
 export interface GlowOptions {
   intensity: number;
   reactivity: number;
-  throttleUnfocused: boolean;
   /** No characters / dots: plain glow only. */
   reduce: boolean;
   /** Top dot-matrix strip under the desktop titlebar. */
@@ -602,16 +599,22 @@ export class Glow {
       return;
     }
     this.watchLost();
-    if (!this.paused && !this.resizing && !this.uiPaused && !this.opts.solid) {
-      if (this.W !== Math.max(1, innerWidth) || this.H !== Math.max(1, innerHeight)) {
-        this.resize();
-      }
+    if (this.resizing || this.opts.solid) return;
+    if (this.W !== Math.max(1, innerWidth) || this.H !== Math.max(1, innerHeight)) {
+      this.resize();
+    }
+    if (this.paused || this.uiPaused) {
+      // Showing a window without activating it still needs a static frame
+      // after the hidden window released its canvas.
+      this.draw();
+    } else {
       this.last = performance.now();
       this.loop();
     }
   };
   /** GPU frames drawn since the GPU was (re)started; the second one is checked. */
   private gpuFrames = 0;
+  private painted = false;
   private gpuChecked = false;
   /** When the GPU context was lost lately (window visible), to spot a card that keeps failing. */
   private losses: number[] = [];
@@ -621,7 +624,7 @@ export class Glow {
   /** The graphics card failed and the CPU took over: the app should stay on the CPU. */
   onGpuFail: ((reason: string) => void) | null = null;
   playing = false;
-  opts: GlowOptions = { intensity: 0.8, reactivity: 1, throttleUnfocused: true, reduce: false, titlebarDots: true };
+  opts: GlowOptions = { intensity: 0.8, reactivity: 1, reduce: false, titlebarDots: true };
   spectrum: () => [number, number, number] = () => [0, 0, 0];
   /** Called after every frame (adaptive ink reads `lumAt`). */
   onFrame: (() => void) | null = null;
@@ -784,7 +787,6 @@ export class Glow {
         gpu: this.gpuOn,
         perf: !!this.opts.perf,
         playing: this.playing,
-        unfocused: this.opts.throttleUnfocused && !document.hasFocus(),
       });
       this.draw();
       if (!stopped()) this.timer = window.setTimeout(tick, 1000 / fps);
@@ -832,6 +834,11 @@ export class Glow {
     this.paused = p;
     clearTimeout(this.timer);
     this.timer = 0;
+    if (p) {
+      if (this.drawRaf) { cancelAnimationFrame(this.drawRaf); this.drawRaf = 0; }
+      // A window can start inactive, before the first scheduled paint.
+      if (!this.painted && !this.resizing && !this.uiPaused && !this.opts.solid && !document.hidden) this.draw();
+    }
     // Keep the last frame under the overlay. Drawing synchronously here
     // competes with the first frame of the settings or player transition.
     if (!p && !this.resizing && !this.uiPaused && !this.opts.solid && !document.hidden) {
@@ -925,6 +932,7 @@ export class Glow {
 
   draw() {
     if (!this.gctx || (!this.img && !this.gpuOn)) return;
+    this.painted = true;
     const now = performance.now();
     const dt = Math.min(0.25, (now - this.last) / 1000);
     this.last = now;

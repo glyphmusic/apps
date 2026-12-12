@@ -12,6 +12,7 @@
   import { backend } from "../api/backend";
   import { trackKey } from "../api/types";
   import { fx, setGlow, setContrastMode } from "../ui.svelte";
+  import { activity } from "../window-activity.svelte";
   import { t } from "../i18n.svelte";
   import { bgItem, bgUrl, bgs, isVideoBg, loadBackgrounds, pictureLuma } from "../backgrounds.svelte";
 
@@ -104,7 +105,7 @@
     const compact = app.compact;
     const v = app.config!.visuals;
     const c = themeColors(v.theme);
-    glow.opts = { intensity: v.intensity, reactivity: v.music_reactivity, throttleUnfocused: v.throttle_unfocused, reduce: fx.reduce, titlebarDots: !compact, solid: false, base: c.base, perf: !!v.performance_mode, blurPx: bgBlurPx };
+    glow.opts = { intensity: v.intensity, reactivity: v.music_reactivity, reduce: fx.reduce, titlebarDots: !compact, solid: false, base: c.base, perf: !!v.performance_mode, blurPx: bgBlurPx };
     glow.refreshLayout();
     glow.setTheme(c.glow ? (c.glow.map(hex) as Palette) : null);
   });
@@ -113,21 +114,16 @@
     app.videoMode && (app.compact ? (phone.npOpen || phone.npRise > 0) : app.view === "now_playing"),
   );
   const compactCovered = $derived(app.compact && phone.npOpen);
-  $effect(() => { glow?.setPaused(app.splash || app.settingsOpen || app.onboarding || videoActive || compactCovered); });
+  const pauseBackground = $derived(app.splash || app.settingsOpen || app.onboarding || videoActive || compactCovered ||
+    (!activity.focused && !!app.config?.visuals.throttle_unfocused));
+  $effect(() => { glow?.setPaused(pauseBackground); });
   $effect(() => { if (glow) glow.playing = app.playing; });
 
-  // Pause looping background videos when hidden, reduced-motion, or covered by a music video.
-  let docHidden = $state(typeof document !== "undefined" ? document.hidden : false);
-  $effect(() => {
-    const onVis = () => { docHidden = document.hidden; };
-    document.addEventListener("visibilitychange", onVis);
-    return () => document.removeEventListener("visibilitychange", onVis);
-  });
+  const pauseVideo = $derived(fx.reduce || activity.hidden || pauseBackground);
   $effect(() => {
     const el = bgVideoEl;
     if (!el || !picIsVideo) return;
-    const pause = fx.reduce || app.splash || app.settingsOpen || app.onboarding || videoActive || compactCovered || docHidden;
-    if (pause) {
+    if (pauseVideo) {
       el.pause();
     } else {
       void el.play().catch(() => {});
@@ -173,7 +169,7 @@
       muted
       loop
       playsinline
-      autoplay={!fx.reduce}
+      autoplay={!pauseVideo}
       style:--bg-blur="{bgBlurPx}px"
       style:--bg-scale={bgBlurScale}
     ></video>

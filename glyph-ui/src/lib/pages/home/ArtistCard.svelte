@@ -24,8 +24,8 @@
   function menu(e: MouseEvent) { e.preventDefault(); e.stopPropagation(); app.openCtx({ x: e.clientX, y: e.clientY, track: null, artist: name }); }
 </script>
 
-<div class="card" onclick={() => app.openArtistPage(name)} oncontextmenu={menu} onkeydown={(e) => e.key === "Enter" && app.openArtistPage(name)} role="button" tabindex="-1">
-  <div class="art">
+<div data-part="artist-card" class="card" onclick={() => app.openArtistPage(name)} oncontextmenu={menu} onkeydown={(e) => e.key === "Enter" && app.openArtistPage(name)} role="button" tabindex="-1">
+  <div data-part="card-art" class="art">
     {#if hasPhoto}
       <ProgressiveImg class="hac-pic" low={pair.low} medium={pair.medium} high={pair.high} {dataSaver} onerror={(u) => app.dropArtistPhoto(name, u)} />
     {:else if loading}
@@ -38,8 +38,8 @@
     <CardSave on={app.follows(name)} onclick={() => app.toggleFollow(name)} label={t(app.follows(name) ? "artist.unfollow" : "artist.follow")} icon="user-round" onIcon="check" />
     <CardPlay {here} onplay={() => app.playArtist(name)} />
   </div>
-  <div class="t"><ArtistName {name} badge={14} /></div>
-  <div class="a">{t("search.kind.artist")}</div>
+  <div data-part="card-title" class="t"><ArtistName {name} badge={14} /></div>
+  <div data-part="card-subtitle" class="a">{t("search.kind.artist")}</div>
 </div>
 
 <style>

@@ -9,6 +9,14 @@ use std::time::{Duration, Instant};
 /// Longest a preload waits for the next song's spatial check.
 const SPATIAL_PRELOAD_WAIT: Duration = Duration::from_secs(10);
 
+pub(super) struct Undo {
+    token: u32,
+    scope: Option<std::path::PathBuf>,
+    playback_seq: u64,
+    queue: glyph_core::Queue,
+    context: Option<String>,
+}
+
 impl Core {
     pub fn queue_add(&self, tracks: Vec<Track>, next: bool) {
         if crate::account::controlling(self) {
@@ -54,6 +62,7 @@ impl Core {
                     );
                 }
             }
+            crate::discover::protect_manual(self, &tracks);
             if next {
                 for t in tracks.into_iter().rev() {
                     st.queue.play_next(t);
@@ -175,21 +184,70 @@ impl Core {
     }
 
     pub fn queue_clear(&self) {
+        self.clear_upcoming(false);
+    }
+
+    pub fn clear_upcoming(&self, allow_undo: bool) -> Option<u32> {
+        use std::sync::atomic::{AtomicU32, Ordering};
+        static TOKEN: AtomicU32 = AtomicU32::new(1);
         if crate::account::control(self, glyph_protocol::playback::Command::QueueClear) {
-            return;
+            return None;
         }
         if crate::jam::route_queue_edit(self, None) {
-            return;
+            return None;
         }
+        let token = allow_undo.then(|| TOKEN.fetch_add(1, Ordering::Relaxed));
         {
             let mut st = self.st();
-            let upcoming = st.queue.upcoming().len();
-            for i in (0..upcoming).rev() {
-                st.queue.remove(i);
+            if st.queue.upcoming_len() == 0 {
+                return None;
             }
+            st.queue_undo = token.map(|token| Undo {
+                token,
+                scope: st.library.storage_path.0.clone(),
+                playback_seq: st.playback_seq,
+                queue: st.queue.clone(),
+                context: st.context.clone(),
+            });
+            st.queue.clear_upcoming();
+        }
+        crate::discover::cancel_drift_refill(self);
+        if let Some(token) = token {
+            let weak = self.this.clone();
+            crate::rt::spawn(async move {
+                tokio::time::sleep(Duration::from_secs(20)).await;
+                if let Some(core) = weak.upgrade() {
+                    let mut st = core.st();
+                    if st.queue_undo.as_ref().is_some_and(|u| u.token == token) {
+                        st.queue_undo = None;
+                    }
+                }
+            });
         }
         self.queue_changed();
         self.emit_queue();
+        token
+    }
+
+    pub fn queue_undo(&self, token: u32) -> bool {
+        if crate::jam::is_guest() || crate::account::controlling(self) {
+            return false;
+        }
+        {
+            let mut st = self.st();
+            let Some(u) = &st.queue_undo else { return false };
+            if u.token != token || u.scope != st.library.storage_path.0
+                || st.playback_seq != u.playback_seq || st.queue.upcoming_len() != 0
+                || st.context != u.context || st.queue.current() != u.queue.current()
+                || st.queue.shuffle() != u.queue.shuffle() || st.queue.repeat() != u.queue.repeat()
+                || st.queue.shuffle_mode() != u.queue.shuffle_mode() {
+                return false;
+            }
+            st.queue = st.queue_undo.take().unwrap().queue;
+        }
+        self.queue_changed();
+        self.emit_queue();
+        true
     }
 
     // ---- gapless ----

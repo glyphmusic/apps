@@ -243,22 +243,22 @@
   <span class="in" style:transform="translateX({offset})" style:opacity={op}>
     <Cover track={tr} size={48} radius={6} />
     <span class="tx">
-      <span class="t"><SongTitle badges={false} rating={rating(tr)} track={tr}>{tr.title}</SongTitle></span>
-      <span class="a" style="display: flex; align-items: center; gap: 5px; min-width: 0"><span class="trunc">{tr.artist}</span><SongBadges track={tr} rating={rating(tr)} /></span>
+      <span data-part="player-title" class="t"><SongTitle badges={false} rating={rating(tr)} track={tr}>{tr.title}</SongTitle></span>
+      <span data-part="player-artist" class="a" style="display: flex; align-items: center; gap: 5px; min-width: 0"><span class="trunc">{tr.artist}</span><SongBadges track={tr} rating={rating(tr)} /></span>
     </span>
   </span>
 {/snippet}
 
 <div class="mini" class:stacked data-part="mini-bar" role="group" use:drag={{ axis: "any", move, end }}
   oncontextmenu={(e) => { e.preventDefault(); e.stopPropagation(); app.openCtx({ x: e.clientX, y: e.clientY, track: cur }); }}>
-  <span class="tint" style:opacity={miniTint || peekTint ? 1 : 0}>
+  <span data-part="player-tint" class="tint" style:opacity={miniTint || peekTint ? 1 : 0}>
     <span class="tint-base" class:settling class:instant={fx.reduce} style:opacity={1 - peekK}>
       <i class="tint-l" class:on={tintSlot === 0 && !!tintSlots[0]} class:instant={fx.reduce} style:background={tintSlots[0]}></i>
       <i class="tint-l" class:on={tintSlot === 1 && !!tintSlots[1]} class:instant={fx.reduce} style:background={tintSlots[1]}></i>
     </span>
     <i class="tint-peek" class:settling class:instant={fx.reduce} style:opacity={peekK} style:background={peekTint}></i>
   </span>
-  <button class="open" bind:clientWidth={ow} onclick={() => (phone.npOpen = true)}>
+  <button data-part="player-open" class="open" bind:clientWidth={ow} onclick={() => (phone.npOpen = true)}>
     <span class="strip" bind:this={stripEl} class:settling style:transform="translateX({sx}px)">
       {#each carouselSlides(viewPrev, viewCur, viewNext, sx) as s (s.id)}
         {@render slide(
@@ -270,22 +270,22 @@
     </span>
   </button>
   {#if stacked}
-    <span class="prog"><i style:width="{frac * 100}%"></i></span>
+    <span data-part="timeline" class="prog"><i style:width="{frac * 100}%"></i></span>
     <div class="acts row">
-      <ToggleButton name="heart" size={22} on={app.isLiked(cur)} accent="var(--accent)" notip onclick={() => app.toggleLike(cur)} oncontextmenu={saveMenu(cur)} />
-      <button class="play big" use:press onclick={() => app.togglePlay()} aria-label="Play">
+      <ToggleButton control="like" name="heart" size={22} on={app.isLiked(cur)} accent="var(--accent)" notip onclick={() => app.toggleLike(cur)} oncontextmenu={saveMenu(cur)} />
+      <button data-control="play" class="play big" use:press onclick={() => app.togglePlay()} aria-label="Play">
         <i><PlayGlyph loading={app.loading} playing={app.playing} size={20} button={48} color="#0a0a0a" /></i>
       </button>
       <IconButton name="skip-forward" size={22} box={44} color="var(--text)" notip onclick={() => app.next()} />
     </div>
   {:else}
   <div class="acts">
-    <ToggleButton name="heart" size={20} on={app.isLiked(cur)} accent="var(--accent)" notip onclick={() => app.toggleLike(cur)} oncontextmenu={saveMenu(cur)} />
-    <button class="play" use:press onclick={() => app.togglePlay()} aria-label="Play">
+    <ToggleButton control="like" name="heart" size={20} on={app.isLiked(cur)} accent="var(--accent)" notip onclick={() => app.toggleLike(cur)} oncontextmenu={saveMenu(cur)} />
+    <button data-control="play" class="play" use:press onclick={() => app.togglePlay()} aria-label="Play">
       <i><PlayGlyph loading={app.loading} playing={app.playing} size={20} button={34} color="var(--text)" /></i>
     </button>
   </div>
-  <span class="prog"><i style:width="{frac * 100}%"></i></span>
+  <span data-part="timeline" class="prog"><i style:width="{frac * 100}%"></i></span>
   {/if}
 </div>
 

@@ -100,6 +100,8 @@ function loadYouTubeApi(): Promise<YTNamespace> {
   return ytApi;
 }
 
+import { setSoundElement } from "./web-sound";
+
 export class WebEngine {
   private audio = new Audio();
   private nextAudio = new Audio();
@@ -149,6 +151,7 @@ export class WebEngine {
 
   constructor(private hooks: EngineHooks) {
     this.bindAudio(this.audio);
+    setSoundElement(this.audio);
     this.nextAudio.preload = "auto";
     this.nextAudio.muted = true;
     this.nextAudio.crossOrigin = null;

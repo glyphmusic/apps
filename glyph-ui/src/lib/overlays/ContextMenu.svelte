@@ -36,6 +36,7 @@
   import Sep from "./menu/Sep.svelte";
   import Flyout from "./menu/Flyout.svelte";
   import SleepBody from "./menu/SleepBody.svelte";
+  import RecommendationReason from "./menu/RecommendationReason.svelte";
   import { deviceIcon, thisIcon, thisName, type DeviceX } from "../connect";
   import { smoothSize } from "../motion";
   import { app, type LibraryCtx } from "../state.svelte";
@@ -341,6 +342,14 @@
 
 {#snippet recommendBody(song: Track)}
   {@const disliked = app.isDislikedTrack(song)}
+  <RecommendationReason {song} />
+  {#if app.isSnoozed(song)}
+    <MenuItem icon="rotate-ccw" label={t("taste.break.resume")} onclick={run(() => app.snoozeTrack(song, 0))} />
+  {:else if !disliked}
+    {#each [1, 7, 30] as days}
+      <MenuItem icon="timer" label={t(`taste.break.${days}`)} onclick={run(() => app.snoozeTrack(song, days))} />
+    {/each}
+  {/if}
   <MenuItem
     icon={disliked ? "rotate-ccw" : "circle-minus"}
     label={t(disliked ? "taste.ctx.restore_song" : "taste.ctx.dislike_song")}

@@ -72,7 +72,7 @@
 {:else}
   <h2>{history ? t("search.history") : t("search.recently_played")}</h2>
   {#each items as it, i}
-    <div class="it" onclick={() => pick(it)} oncontextmenu={(e) => itemMenu(e, it)} onkeydown={() => {}} role="button" tabindex="-1">
+    <div data-part="search-recent" class="it" onclick={() => pick(it)} oncontextmenu={(e) => itemMenu(e, it)} onkeydown={() => {}} role="button" tabindex="-1">
       {#if it.kind === "song"}<Cover track={it.track} size={52} radius={4} />
       {:else if it.kind === "artist"}<ArtistAvatar name={it.name} track={it.track} size={52} iconSize={22} />
       {:else}<span class="ph"><Icon name="search" size={22} color="rgba(255,255,255,.6)" /></span>{/if}

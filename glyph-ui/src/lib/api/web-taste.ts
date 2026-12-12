@@ -79,7 +79,7 @@ const BUILTIN_GENRES: Record<string, string[]> = {
   "blood orange": ["R&B", "Indie Pop", "Soul"],
 };
 
-function lookupBuiltinGenres(k: string): string[] {
+export function lookupBuiltinGenres(k: string): string[] {
   const clean = k.trim().toLowerCase();
   return (
     BUILTIN_GENRES[clean] ??
@@ -92,7 +92,7 @@ function lookupBuiltinGenres(k: string): string[] {
   );
 }
 
-const GENRE_MOODS: Record<string, string[]> = {
+export const GENRE_MOODS: Record<string, string[]> = {
   "Dream Pop": ["Dreamy", "Atmospheric"],
   "Shoegaze": ["Dreamy", "Atmospheric"],
   "Psychedelic": ["Dreamy", "Groovy"],
@@ -143,6 +143,8 @@ export interface LocalTasteStore {
   onboarding_done: boolean;
   artist_feedback: Record<string, number>;
   disliked_tracks: Record<string, Track>;
+  snoozed_tracks?: Record<string, number>;
+  rotation?: Record<string, { plays: number[]; skip?: number; until?: number }>;
   tag_feedback: Record<string, number>;
   version_feedback: Record<string, number>;
   artist_plays: Record<string, number>;
@@ -196,6 +198,67 @@ export function emptyTasteStore(): LocalTasteStore {
     last_server_intent: null,
     server_mixes: [],
   };
+}
+
+const ROTATION_WINDOW = 3 * 86_400;
+const unixNow = () => Math.floor(Date.now() / 1000);
+
+export function activeBreaks(store: LocalTasteStore, now = unixNow()): Record<string, number> {
+  const active: Record<string, number> = {};
+  for (const [k, item] of Object.entries(store.rotation ?? {})) {
+    if (item.until && item.until > now) active[k] = item.until;
+  }
+  for (const [k, until] of Object.entries(store.snoozed_tracks ?? {})) {
+    if (until > now) active[k] = until;
+  }
+  return active;
+}
+
+export function excludedKeys(store: LocalTasteStore): Set<string> {
+  return new Set([...Object.keys(store.disliked_tracks), ...Object.keys(activeBreaks(store))]);
+}
+
+export function snoozeTrack(store: LocalTasteStore, track: Track, days: number) {
+  const now = unixNow();
+  const k = trackKey(track);
+  const snoozes = store.snoozed_tracks ??= {};
+  for (const key of Object.keys(snoozes)) if (snoozes[key] <= now) delete snoozes[key];
+  if (days > 0) snoozes[k] = now + Math.min(days, 30) * 86_400;
+  else {
+    delete snoozes[k];
+    const entry = store.rotation?.[k];
+    if (entry) {
+      delete entry.until;
+      delete entry.skip;
+    }
+  }
+}
+
+/** Protect long-term affinity after heavy rotation. Two skips pause suggestions for three days. */
+export function recordFatigue(store: LocalTasteStore, tr: Track, played: boolean, now = unixNow()): boolean {
+  const k = trackKey(tr);
+  const rotation = store.rotation ??= {};
+  if (played && !rotation[k] && Object.keys(rotation).length >= 600) {
+    const oldest = Object.keys(rotation).sort((a, b) => (rotation[a].plays[0] ?? 0) - (rotation[b].plays[0] ?? 0))[0];
+    delete rotation[oldest];
+  }
+  if (played && !rotation[k]) rotation[k] = { plays: [] };
+  const entry = rotation[k];
+  if (!entry) return (store.snoozed_tracks?.[k] ?? 0) > now;
+  entry.plays = entry.plays.filter(at => now - at <= ROTATION_WINDOW);
+  if (played) {
+    entry.plays = [now, ...entry.plays].slice(0, 5);
+    delete entry.skip;
+    delete entry.until;
+    return false;
+  }
+  if (entry.plays.length < 5) return (entry.until ?? 0) > now || (store.snoozed_tracks?.[k] ?? 0) > now;
+  const burst = store.session_events?.slice(0, 2).filter(e => e.outcome === "skipped_early" && now * 1000 - e.ts_ms <= 12_000).length === 2;
+  if (!burst) {
+    if (entry.skip != null && now - entry.skip <= 86_400) entry.until = now + ROTATION_WINDOW;
+    entry.skip = now;
+  }
+  return true;
 }
 
 export function recordWebSessionEvent(store: LocalTasteStore, ev: Omit<WebSessionEvent, "ts_ms">) {
@@ -580,8 +643,9 @@ export function buildServerRecommendPayload(
   }
 
   const normSongKey = (t: Track) => `${t.title.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim()}|${primaryArtist(t.artist).toLowerCase().replace(/[^a-z0-9]+/g, " ").trim()}`;
+  const excluded = excludedKeys(store);
   const familiar = purpose === "home"
-    ? [...lib.liked, ...store.onboarding_tracks].slice(0, 28)
+    ? [...lib.liked, ...store.onboarding_tracks].filter(t => !excluded.has(trackKey(t))).slice(0, 28)
     : [];
   const known = [...new Set([
     ...extraExcludeKeys,
@@ -637,7 +701,7 @@ export function buildLocalDailyMixes(
 ): DailyMix[] {
   if (!cfg.enabled) return [];
   const hidden = new Set((lib.hidden_artists ?? []).map((h) => h.trim().toLowerCase()));
-  const disliked = new Set(Object.keys(store.disliked_tracks));
+  const disliked = excludedKeys(store);
   const ok = (t: Track) => !hidden.has(primaryArtist(t.artist).toLowerCase()) && !disliked.has(trackKey(t));
 
   const fam: Track[] = [];
@@ -781,7 +845,7 @@ export function buildLocalWeeklyMix(
 ): DailyMix | null {
   if (!cfg.enabled) return null;
   const hidden = new Set((lib.hidden_artists ?? []).map((h) => h.trim().toLowerCase()));
-  const disliked = new Set(Object.keys(store.disliked_tracks));
+  const disliked = excludedKeys(store);
   const ok = (t: Track) =>
     !hidden.has(primaryArtist(t.artist).toLowerCase()) && !disliked.has(trackKey(t)) && !(hideExplicit && t.explicit);
   const prof = computeTasteProfile(lib, store, cfg, false);
@@ -1116,7 +1180,7 @@ export function clearThemeMixCache(store: LocalTasteStore): void {
 
 export function filterMixTracks(mix: DailyMix, lib: Library, store: LocalTasteStore, hideExplicit: boolean): DailyMix {
   const hidden = new Set((lib.hidden_artists ?? []).map((h) => h.trim().toLowerCase()));
-  const disliked = new Set(Object.keys(store.disliked_tracks));
+  const disliked = excludedKeys(store);
   return {
     ...mix,
     tracks: mix.tracks.filter(
@@ -1141,7 +1205,7 @@ export function buildLocalThemeMix(
 ): DailyMix | null {
   if (!cfg.enabled) return null;
   const hidden = new Set((lib.hidden_artists ?? []).map((h) => h.trim().toLowerCase()));
-  const disliked = new Set(Object.keys(store.disliked_tracks));
+  const disliked = excludedKeys(store);
   const ok = (t: Track) =>
     !hidden.has(primaryArtist(t.artist).toLowerCase()) &&
     !disliked.has(trackKey(t)) &&

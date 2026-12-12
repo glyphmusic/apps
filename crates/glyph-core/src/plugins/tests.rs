@@ -275,6 +275,14 @@ fn looks_plugin_kind_and_bundles_validate() {
     assert!(parse(r#"{"home":{"hide":["from-the-future"]}}"#).validate("1.0.0").is_ok());
     assert!(matches!(parse(r#"{"home":{"hide":["Recent"]}}"#).validate("1.0.0"), Err(Invalid::Bad(_))));
     assert!(matches!(parse(r#"{"sidebar":{"order":["home","home"]}}"#).validate("1.0.0"), Err(Invalid::Bad(_))));
+    assert!(parse(r#"{"shell":{"navigation":"top","player":"inset","blocks":[{"id":"daily","style":"hero","source":"auto","title":{"en":"My mix"}}]}}"#).validate("1.0.0").is_ok());
+    for bad in [
+        r#"{"shell":{"transport":{"hide":["play"]}}}"#,
+        r#"{"shell":{"blocks":[{"id":"x","style":"rows","source":"liked","limit":25}]}}"#,
+        r#"{"shell":{"blocks":[{"id":"x","style":"cards","source":"account"}]}}"#,
+    ] {
+        assert!(matches!(parse(bad).validate("1.0.0"), Err(Invalid::Bad(_))));
+    }
     assert!(parse(r#"{"sidebar_position":"right","splash":{"art":[" /\\ ","(**)"],"tint":["    ","pppp"],"speed":1.5}}"#).validate("1.0.0").is_ok());
     assert!(matches!(parse(r#"{"sidebar_position":"top"}"#).validate("1.0.0"), Err(Invalid::Bad(_))));
     assert!(matches!(parse(r#"{"splash":{"art":[]}}"#).validate("1.0.0"), Err(Invalid::Bad(_))));

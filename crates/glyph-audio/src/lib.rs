@@ -176,10 +176,19 @@ pub(crate) enum Cmd {
     Shutdown,
 }
 
+/// Short, opt-in window of acoustic features for the current native song.
+/// Never expose samples or include the other side of a crossfade.
+#[derive(Default)]
+pub(crate) struct SoundTap {
+    song: Option<(ProviderId, String)>,
+    frames: Vec<(u64, [u8; SPECTRUM_BANDS])>,
+}
+
 pub(crate) struct Shared {
     pub host: Arc<embed::host::HostQueue>,
     pub state: Mutex<PlayerState>,
     pub spectrum: Mutex<[f32; SPECTRUM_BANDS]>,
+    pub sound: Mutex<SoundTap>,
     /// Epoch-ms deadline while a consumer is reading `spectrum()`.
     /// Zero/expired means FFT and mono tap are skipped to save battery.
     pub spectrum_demand_until: AtomicU64,
@@ -190,7 +199,7 @@ pub(crate) struct Shared {
 impl Shared {
     pub(crate) fn request_spectrum(&self) {
         self.spectrum_demand_until
-            .store(now_ms().saturating_add(1_500), Ordering::Relaxed);
+            .fetch_max(now_ms().saturating_add(1_500), Ordering::Relaxed);
     }
 
     pub(crate) fn spectrum_active(&self) -> bool {
@@ -304,6 +313,7 @@ impl PlayerController {
                 volume: 1.0,
             }),
             spectrum: Mutex::new([0.0; SPECTRUM_BANDS]),
+            sound: Mutex::default(),
             spectrum_demand_until: AtomicU64::new(0),
             events_tx,
             events_rx,
@@ -446,6 +456,17 @@ impl PlayerController {
     pub fn events(&self) -> Receiver<PlayerEvent> {
         self.shared.events_rx.clone()
     }
+    pub fn sound_frames(&self, source: ProviderId, id: String) -> Vec<(u64, [u8; SPECTRUM_BANDS])> {
+        let mut tap = self.shared.sound.lock().unwrap();
+        let key = (source, id);
+        if tap.song.as_ref() != Some(&key) {
+            tap.frames.clear();
+            tap.song = Some(key);
+        }
+        self.shared.spectrum_demand_until.store(now_ms().saturating_add(3400), Ordering::Relaxed);
+        std::mem::take(&mut tap.frames)
+    }
+
     pub fn spectrum(&self) -> [f32; SPECTRUM_BANDS] {
         self.shared.request_spectrum();
         *self.shared.spectrum.lock().unwrap()

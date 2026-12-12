@@ -155,7 +155,7 @@ function frame() {
   if (holdingStill()) { timer = window.setTimeout(frame, 1000 / FPS); return; }
   const t = (performance.now() - t0) / 1000;
   for (const it of items) if (it.visible) paint(it, t);
-  if (moving()) timer = window.setTimeout(frame, 1000 / FPS);
+  if (moving() && document.hasFocus()) timer = window.setTimeout(frame, 1000 / FPS);
 }
 
 /** Draws now and keeps the clock going while something moves. */
@@ -165,6 +165,7 @@ function wake() {
 }
 
 if (typeof document !== "undefined") {
+  window.addEventListener("focus", wake);
   document.addEventListener("visibilitychange", () => { if (!document.hidden) wake(); });
 }
 

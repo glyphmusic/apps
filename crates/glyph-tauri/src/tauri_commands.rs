@@ -20,6 +20,16 @@ type C<'a> = State<'a, Arc<Core>>;
 // ---- core playback / library / search / browse ----
 
 #[tauri::command(rename_all = "snake_case")]
+pub fn sound_frames(core: C, source: ProviderId, id: String) -> Value {
+    commands::sound_frames(&core, source, id)
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub fn sound_profiles(reset: bool, rows: Vec<(ProviderId, String, [f32; 20])>) {
+    glyph_core::sound::update(reset, rows)
+}
+
+#[tauri::command(rename_all = "snake_case")]
 pub fn snapshot(core: C) -> Value {
     commands::snapshot(&core)
 }
@@ -125,8 +135,18 @@ pub fn queue_jump(core: C, index: usize) {
 }
 
 #[tauri::command(rename_all = "snake_case")]
-pub fn queue_clear(core: C) {
+pub fn queue_clear(core: C) -> Option<u32> {
     commands::queue_clear(&core)
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub fn queue_undo(core: C, token: u32) -> bool {
+    core.queue_undo(token)
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub fn drift_control(core: C, mode: String) -> Option<String> {
+    discover::drift_control(&core, mode)
 }
 
 #[tauri::command(rename_all = "snake_case")]
@@ -488,6 +508,16 @@ pub async fn taste_onboarding_save(
 }
 
 #[tauri::command(rename_all = "snake_case")]
+pub fn taste_snooze_track(core: C, track: Track, days: u8) {
+    taste::taste_snooze_track(&core, track, days);
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub fn taste_reason(core: C, track: Track) -> Value {
+    taste::taste_reason(&core, track)
+}
+
+#[tauri::command(rename_all = "snake_case")]
 pub fn taste_dislike_track(core: C, track: Track, disliked: bool) -> Value {
     taste::taste_dislike_track(&core, track, disliked)
 }
@@ -515,6 +545,11 @@ pub async fn lyrics_alternatives(core: C<'_>, track: Track) -> Res<Vec<Value>> {
 #[tauri::command(rename_all = "snake_case")]
 pub async fn lyrics_pick(core: C<'_>, track: Track, lyrics: Value) -> Res {
     discover::lyrics_pick(&core, track, lyrics).await
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub fn stats_insights(core: C, timeline: bool) -> Value {
+    discover::stats_insights(&core, timeline)
 }
 
 #[tauri::command(rename_all = "snake_case")]

@@ -16,6 +16,7 @@
 
 <script lang="ts">
   import PlaylistDate from "../components/PlaylistDate.svelte";
+  import TasteMatch from "./taste/TasteMatch.svelte";
   // ui/profile.rs view(): the page of a profile (opened by handle).
   //  - not loaded: back pill + skeleton (banner 220 high radius 14 + 5 rows),
   //    or an empty state (signed out / error with @handle)
@@ -671,6 +672,9 @@
     {#if priv && !own}
       <EmptyState icon="music-2" title={t("profile.private")} sub={t("profile.private.sub")} />
     {:else}
+      {#if !own && top.length && sections.includes("top") && app.config.taste?.enabled !== false}
+        <TasteMatch profile={p} />
+      {/if}
       {#each sections as sec (sec)}
         {#if sec === "playlists" && p.playlists.length}
           <section class="sec">

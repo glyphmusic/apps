@@ -12,6 +12,9 @@ import { highQualityUrl, lowBannerUrl, lowQualityUrl, mediumBannerUrl, mediumQua
 import { filterTrackByEnabled } from "../settings/sources";
 import { fuzzyMatchText, splitArtistQuery, splitMatchScore } from "../fuzzy";
 import {
+  activeBreaks,
+  excludedKeys,
+  snoozeTrack,
   buildLocalDailyMixes,
   buildLocalThemeMix,
   buildServerRecommendPayload,
@@ -33,6 +36,7 @@ import {
 } from "./web-taste";
 
 interface DiscoveryHost {
+  isDriftPick?(track: Track): boolean;
   config(): Config;
   library(): Library;
   saveLibrary(): void;
@@ -515,9 +519,36 @@ export class WebDiscovery {
     return all.filter((t) => norm(t.album ?? "") === al && (norm(primaryArtist(t.artist)) === a || norm(t.artist).includes(a)));
   }
 
+  private reasons = new Map<string, { reason: string; because_of: string[] }>();
+
+  clearReasons() { this.reasons.clear(); }
+
+  private rememberReason(track: Track, reason: string, artists: string[]) {
+    const key = trackKey(track);
+    this.reasons.delete(key);
+    this.reasons.set(key, { reason, because_of: artists.slice(0, 2) });
+    if (this.reasons.size > 240) this.reasons.delete(this.reasons.keys().next().value!);
+  }
+
+  rememberSimilar(tracks: Track[], seed: Track) {
+    for (const tr of tracks.slice(0, 60)) this.rememberReason(tr, "similar", [seed.artist]);
+  }
+
+  isSnoozed(track: Track) {
+    return !!activeBreaks(this.tasteStore)[trackKey(track)];
+  }
+
+  refreshSnoozes() {
+    this.home = null;
+    clearThemeMixCache(this.tasteStore);
+    this.saveTaste();
+    this.host.saveLibrary();
+  }
+
   saveTaste() {
     saveSoon("taste", () => this.tasteStore);
     this.library.disliked_tracks = Object.keys(this.tasteStore.disliked_tracks);
+    this.library.snoozed_tracks = activeBreaks(this.tasteStore);
     this.host.scheduleSync(4000);
   }
 
@@ -527,6 +558,7 @@ export class WebDiscovery {
 
   applyServerTasteResponse(resp: import("./types").TasteRecommendResponse) {
     if (!this.tasteCfg().server_collab) return;
+    for (const rec of resp.recommendations ?? []) this.rememberReason(rec.track, rec.reason, rec.because_of ?? []);
     if (resp.artist_tags?.length) {
       for (const it of resp.artist_tags) {
         this.tasteStore.artist_tags[norm(it.artist)] = {
@@ -631,7 +663,7 @@ export class WebDiscovery {
       if (recResp && this.tasteCfg().server_collab && (recResp.recommendations?.length || recResp.mixes?.length)) {
         this.applyServerTasteResponse(recResp);
         const hidden = new Set((this.library.hidden_artists ?? []).map(norm));
-        const disliked = new Set(Object.keys(this.tasteStore.disliked_tracks));
+        const disliked = excludedKeys(this.tasteStore);
         const recs = (recResp.recommendations ?? [])
           .map((r) => r.track)
           .filter((t) => !hidden.has(norm(primaryArtist(t.artist))) && !disliked.has(trackKey(t)))
@@ -658,12 +690,12 @@ export class WebDiscovery {
       ...seeds.map((s) => server.similar(primaryArtist(s.artist), s.title).catch(() => [] as Track[])),
     ]);
     const hidden = new Set((this.library.hidden_artists ?? []).map(norm));
-    const disliked = new Set(Object.keys(this.tasteStore.disliked_tracks));
+    const disliked = excludedKeys(this.tasteStore);
     const known = new Set([...this.library.liked, ...seeds].map(trackKey));
     const per = new Map<string, number>();
     const recs: Track[] = [];
     for (let i = 0; recs.length < 24 && similar.some((l) => i < l.length); i++) {
-      for (const l of similar) {
+      for (const [index, l] of similar.entries()) {
         const t = l[i];
         if (!t || known.has(trackKey(t)) || disliked.has(trackKey(t))) continue;
         const a = norm(primaryArtist(t.artist));
@@ -672,6 +704,8 @@ export class WebDiscovery {
         per.set(a, (per.get(a) ?? 0) + 1);
         known.add(trackKey(t));
         recs.push(t);
+        const seed = seeds[index];
+        if (seed) this.rememberReason(t, "similar", [seed.artist]);
       }
     }
     const mixes = cfg.enabled
@@ -745,6 +779,15 @@ export class WebDiscovery {
         void this.refreshTasteOnline().then(() => this.homeFeeds()).then((f) => this.host.emit("home", f));
         return computeTasteProfile(this.library, this.tasteStore, this.tasteCfg(), true);
       },
+      taste_snooze_track: (a) => {
+        snoozeTrack(this.tasteStore, a.track as Track, Number(a.days));
+        this.refreshSnoozes();
+        void this.homeFeeds().then(f => this.host.emit("home", f));
+      },
+      taste_reason: (a) => {
+        const track = a.track as Track;
+        return this.reasons.get(trackKey(track)) ?? (this.host.isDriftPick?.(track) ? { reason: "drift" } : null);
+      },
       taste_dislike_track: (a) => {
         const tr = a.track as Track;
         const k = trackKey(tr);
@@ -796,6 +839,7 @@ export class WebDiscovery {
         return { imported: n, profile: computeTasteProfile(this.library, this.tasteStore, this.tasteCfg(), true) };
       },
       taste_reset: () => {
+        this.clearReasons();
         this.tasteStore = emptyTasteStore();
         this.saveTaste();
         this.host.saveLibrary();

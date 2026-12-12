@@ -55,14 +55,14 @@
   const stop = (f: () => void) => (e: MouseEvent) => { e.stopPropagation(); f(); };
 </script>
 
-<div class="row" class:lyrics={!!lyric} class:off={blocked || unavailable} class:sel={selected} class:menu={app.ctx?.track === tr} title={unavailable && !blocked ? t("tip.track_unavailable") : undefined} data-nav-row={selId} onclick={play} oncontextmenu={menu} onkeydown={(e) => e.key === "Enter" && play()} role="row" tabindex="-1">
+<div data-part="song-row" class="row" class:lyrics={!!lyric} class:off={blocked || unavailable} class:sel={selected} class:menu={app.ctx?.track === tr} title={unavailable && !blocked ? t("tip.track_unavailable") : undefined} data-nav-row={selId} onclick={play} oncontextmenu={menu} onkeydown={(e) => e.key === "Enter" && play()} role="row" tabindex="-1">
   <Cover track={tr} size={44} radius={6} />
-  <div class="tx">
-    <div class="tl" class:on={playing}>
+  <div data-part="song-meta" class="tx">
+    <div data-part="song-title" class="tl" class:on={playing}>
       {#if playing}<PlayingBars size={13} />{/if}
       <SongTitle rating={rating(tr)} track={tr} badges={false}><Decode text={tr.title} key={reveal} /></SongTitle>
     </div>
-    <div class="ar">
+    <div data-part="song-artist" class="ar">
       {#if app.compact && (chip || kind === "search")}
         <span class="kind-txt">{chip ?? t("search.kind.song")}</span>
         <span class="dot">·</span>
@@ -71,7 +71,7 @@
       <SongBadges track={tr} rating={rating(tr)} />
       {#if tr.album && !app.compact}
         <span class="dot">·</span>
-        <button class="link trunc al" onclick={stop(() => app.openAlbum(tr.album!, tr.artist, [], tr))}>{tr.album}</button>
+        <button data-part="song-album" class="link trunc al" onclick={stop(() => app.openAlbum(tr.album!, tr.artist, [], tr))}>{tr.album}</button>
       {/if}
     </div>
     {#if lyric}<div class="ly trunc">{"„"}{lyric}{"“"}</div>{/if}
@@ -85,7 +85,7 @@
       <IconButton name="link-2" size={15} onclick={(e) => { e.stopPropagation(); app.share({ track: tr }); }} />
     </div>
     <ToggleButton name="heart" size={15} on={liked} accent="var(--accent)" onclick={() => app.toggleLike(tr)} oncontextmenu={saveMenu(tr)} />
-    <span class="du mono">{fmtMs(tr.duration_ms)}</span>
+    <span data-part="song-duration" class="du mono">{fmtMs(tr.duration_ms)}</span>
   {:else}
     <div class="m-acts">
       <ToggleButton name="heart" size={18} on={liked} accent="var(--accent)" notip onclick={() => app.toggleLike(tr)} oncontextmenu={saveMenu(tr)} />

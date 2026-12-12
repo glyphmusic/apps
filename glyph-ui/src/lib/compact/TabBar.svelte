@@ -24,7 +24,7 @@
 <nav class="tabs" class:vertical data-no-longpress data-part="tab-bar">
   {#each tabs as tb}
     {@const on = app.view === tb.view && !app.settingsOpen}
-    <button class="tab" class:on use:press use:holdMenu={menuFor(tb.view)} oncontextmenu={menuFor(tb.view)} onclick={() => go(tb.view)}>
+    <button class="tab" data-item={tb.view} aria-current={on ? "page" : undefined} class:on use:press use:holdMenu={menuFor(tb.view)} oncontextmenu={menuFor(tb.view)} onclick={() => go(tb.view)}>
       <span class="ic"><Icon name={tb.icon} size={vertical ? 26 : 22} /></span>
       <span>{t(tb.label)}</span>
     </button>

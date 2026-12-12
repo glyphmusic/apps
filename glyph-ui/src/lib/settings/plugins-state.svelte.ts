@@ -149,7 +149,7 @@ export function pluginSlots(m: PluginListing): Slot[] {
   if (l?.radius != null || Object.keys(l?.radii ?? {}).length) out.push({ key: "corners", label: "plugins.part.corners" });
   if (l?.splash) out.push({ key: "splash", label: "plugins.part.splash" });
   if (l?.sidebar_position) out.push({ key: "sidebar_position", label: "plugins.part.sidebar_position" });
-  for (const a of ["home", "sidebar", "tabs"] as const) if (l?.[a]) out.push({ key: a, label: "plugins.part.layout" });
+  for (const a of ["home", "sidebar", "tabs", "shell"] as const) if (l?.[a]) out.push({ key: a, label: "plugins.part.layout" });
   for (const n of l?.icon_names ?? []) out.push({ key: `icon:${n}`, label: "plugins.part.icons" });
   for (const k of m.replaces ?? []) out.push({ key: `text:${k}`, label: "plugins.part.texts" });
   return out;
@@ -167,7 +167,7 @@ export function overrideParts(m: PluginListing): { part: string; label: string }
   if (l?.radius != null || Object.keys(l?.radii ?? {}).length) add("corners", "plugins.part.corners");
   if (l?.splash) add("splash", "plugins.part.splash");
   if (l?.sidebar_position) add("sidebar_position", "plugins.part.sidebar_position");
-  if (l?.home || l?.sidebar || l?.tabs) add("layout", "plugins.part.layout");
+  if (l?.home || l?.sidebar || l?.tabs || l?.shell) add("layout", "plugins.part.layout");
   if (l?.icon_names?.length) add("icons", "plugins.part.icons");
   if (m.replaces?.length) add("texts", "plugins.part.texts");
   return out;

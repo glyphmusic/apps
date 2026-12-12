@@ -4,14 +4,17 @@
   // 10 px gaps; the player bar slides in at the bottom. Settings is a modal
   // over the page (the UI behind fades out). Menus, dialogs, toasts and
   // tooltips float on top.
-  import { onMount, tick } from "svelte";
+  import { onMount, tick, untrack } from "svelte";
   import { slide } from "svelte/transition";
   import { cubicOut } from "svelte/easing";
+  import { loadSmart, watchDownloads } from "./lib/smart-library.svelte";
+  import { loadSound, listenForSound } from "./lib/audio-intelligence.svelte";
   import { app } from "./lib/state.svelte";
   import { audioFx } from "./lib/audio-fx.svelte";
   import Logo from "./lib/brand/Logo.svelte";
   import { applyTheme } from "./lib/theme";
   import { activeLooks, applyLooks } from "./lib/skin";
+  import { watchWindowActivity } from "./lib/window-activity.svelte";
   import { fx, setUiSuspended, watchMotion, startRevealClock, suspendBackground } from "./lib/ui.svelte";
   import { installKeys } from "./lib/keys";
   import { installShakeFeedback } from "./lib/feedback";
@@ -35,6 +38,7 @@
   import Compact from "./lib/compact/Compact.svelte";
   import { installCampaignPlugins, loadPlugins, pl } from "./lib/settings/plugins-state.svelte";
   import { layout } from "./lib/layout.svelte";
+  import PluginSlot from "./lib/components/PluginSlot.svelte";
   import { rememberSplash } from "./lib/overlays/splash-art";
   import { installMigrateEvents } from "./lib/settings/migrate-state.svelte";
   import { installSettingsHash } from "./lib/settings/hash.svelte";
@@ -134,6 +138,28 @@
     document.documentElement.classList.toggle("compact", app.compact);
   });
 
+  const profileScope = $derived(app.account
+    ? JSON.stringify([app.config?.server_url ?? "", app.account.handle]) : "local");
+  $effect(() => {
+    if (app.ready && !mini && !share) loadSmart(profileScope);
+  });
+  $effect(() => {
+    if (app.ready && !mini && !share && profileScope) return watchDownloads();
+  });
+  const audioEnabled = $derived(app.ready && app.config.taste?.enabled !== false && !app.config.visuals.performance_mode);
+  const sampling = $derived.by(() => {
+    const p = app.player;
+    return audioEnabled && !mini && !share && p.status === "playing" && p.current && !p.preview && !p.audio_fx
+      ? JSON.stringify([profileScope, p.current.source, p.current.id]) : "";
+  });
+  $effect(() => {
+    if (app.ready && !mini && !share) loadSound(profileScope, audioEnabled);
+  });
+  $effect(() => {
+    if (sampling) return untrack(() => listenForSound(app.player.current!));
+  });
+
+  onMount(watchWindowActivity);
   onMount(() => {
     if (share) {
       // Only phones have it: always the phone layout.
@@ -360,7 +386,12 @@
   // player keeps its full width.
   const noSide = $derived(zen || fullNp || lyricsOnlyNp);
   const npFloatBar = $derived(showBar && (zen || lyricsOnlyNp));
-  const tight = $derived(winH < 660 && showBar && !noSide);
+  const nav = $derived(layout.shell.navigation);
+  const topNav = $derived(!noSide && nav === "top");
+  const topPlayer = $derived(!npFloatBar && layout.shell.player === "top");
+  const tight = $derived(showBar && !noSide && !topNav &&
+    (layout.shell.player === "inset" || (!layout.shell.player && winH < 660)));
+  const shellSlots = $derived(!looksPaused && !noSide && !app.onboarding && app.view !== "server");
 
   let barHovered = $state(false);
   let tbHovered = $state(false);
@@ -408,7 +439,8 @@
       window.removeEventListener("blur", onLeave);
     };
   });
-  const leftW = $derived(Math.min(app.leftSidebarW, Math.max(64, winW - (rightOpen ? 260 : 0) - 340)));
+  const desiredW = $derived(nav === "rail" ? 64 : nav === "wide" ? 232 : app.leftSidebarW);
+  const leftW = $derived(topNav ? 0 : Math.min(desiredW, Math.max(64, winW - (rightOpen ? 260 : 0) - 340)));
   const rightW = $derived(Math.min(app.rightSidebarW, Math.max(260, winW - leftW - 340)));
 
   $effect(() => {
@@ -527,22 +559,27 @@
     <Compact />
   {:else}
     <div class="root" class:tight class:flip class:dim={app.settingsOpen || app.onboarding} class:resizing={resizing !== null}
-      style:--side-w="{leftW}px" data-skin>
+      style:--side-w="{leftW}px" data-skin data-view={app.view} data-navigation={nav} data-player={layout.shell.player}>
       <Titlebar bind:this={titlebar} bind:search hidden={zen && app.npIdle} onhover={(v) => (tbHovered = v)} />
-      <div class="body" class:with-bar={showBar && !npFloatBar} class:flip>
-        {#if !zen && !fullNp && !lyricsOnlyNp}
+      {#if topNav}<Sidebar horizontal />{/if}
+      <div class="body" data-part="workspace" class:with-bar={showBar && !npFloatBar && !topPlayer} class:flip>
+        {#if !noSide && !topNav}
           <!-- Slides and fades out / in (lyrics only, full Now Playing) instead of popping. -->
-          <div class="side" transition:collapse>
+          <div class="side" data-part="sidebar-dock" transition:collapse>
           <Sidebar width={leftW} />
+          {#if !nav}
           <div class="sash left" class:on={resizing === "left"} role="separator" aria-orientation="vertical" aria-label="Resize left sidebar"
             onpointerdown={(e) => startResize(e, "left")} ondblclick={() => app.setLeftSidebarW(app.leftSidebarW > 64 ? 64 : 210, true)}></div>
+          {/if}
           </div>
         {/if}
         <main class="main" data-part="page">
+          {#if shellSlots}<PluginSlot place="shell.top" />{/if}
           <Page />
+          {#if shellSlots}<PluginSlot place="shell.bottom" />{/if}
         </main>
         {#if rightOpen}
-          <div class="rside" transition:collapse={{ before: true }}>
+          <div class="rside" data-part="panel-dock" transition:collapse={{ before: true }}>
           <div class="sash" class:on={resizing === "right"} role="separator" aria-orientation="vertical" aria-label="Resize right sidebar"
             onpointerdown={(e) => startResize(e, "right")} ondblclick={() => app.setRightSidebarW(320, true)}></div>
           <aside class="right" style:width="{rightW}px" data-part="side-panel"><RightPanel /></aside>
@@ -553,12 +590,14 @@
         <!-- svelte-ignore a11y_no_static_element_interactions -->
         <div
           class="barslot"
+          data-part="player-dock"
+          class:above={topPlayer}
           class:np-float={npFloatBar}
           class:np-hidden={npFloatBar && app.npIdle}
           onpointerenter={() => (barHovered = true)}
           onpointerleave={() => (barHovered = false)}
           transition:slide={{ duration: 250 }}
-        ><PlayerBar /></div>
+        ><PlayerBar above={topPlayer} /></div>
       {/if}
       {#if app.view === "home" && !app.onboarding && !app.splash}
         <CoachMark
@@ -599,7 +638,9 @@
   .side { justify-content: flex-end; }
   .body.flip .side, .body.flip .rside { flex-direction: row-reverse; }
   .side > :global(nav) { padding-bottom: calc(12px + var(--gap)); }
-  .main { position: relative; flex: 1; min-width: 0; height: 100%; }
+  .main { position: relative; flex: 1; min-width: 0; height: 100%; display: flex; flex-direction: column; }
+  .main > :global([data-part="page-frame"]) { flex: 1; min-height: 0; }
+  .main > :global([data-part="plugin-slot"]) { flex: none; max-height: min(96px, 14vh); overflow-y: auto; }
   .right { flex: none; width: 320px; height: 100%; padding: var(--gap) 0 var(--gap); overflow: hidden; }
   .sash { position: relative; flex: none; width: 10px; margin: 12px -10px; z-index: 20; cursor: col-resize; touch-action: none; }
   .sash.left { margin: 12px -5px 12px -15px; }
@@ -609,6 +650,8 @@
   .sash:hover::after, .sash.on::after { opacity: 1; transform: translate(-50%, -50%) scaleY(1); }
   .sash.on::after { height: 56px; background: var(--accent); }
   .barslot { flex: none; padding: var(--gap); }
+  .root > :global([data-part="titlebar"]) { order: -2; }
+  .barslot.above { order: -1; position: relative; z-index: 16; }
   .barslot.np-float {
     position: fixed;
     left: 0;

@@ -4,6 +4,7 @@
 </script>
 
 <script lang="ts">
+  import PluginSlot from "../components/PluginSlot.svelte";
   // Settings-styled queue side panel (320 px). Sections use clean uppercase
   // labels (no bracketed monospace headers) and surface cards; tracks show
   // explicit ratings via SongTitle, and the radio toggle matches Settings rows.
@@ -17,6 +18,7 @@
   import Tog from "../settings/Tog.svelte";
   import FadeScroll from "./panel/FadeScroll.svelte";
   import QueueRow from "./panel/QueueRow.svelte";
+  import DriftControls from "./DriftControls.svelte";
   import { app } from "../state.svelte";
   import { backend } from "../api/backend";
   import { t, tf } from "../i18n.svelte";
@@ -176,9 +178,9 @@
 </script>
 
 <!-- svelte-ignore a11y_no_static_element_interactions -->
-<div class="qp" bind:this={panelEl} oncontextmenu={openQueueMenu}>
+<div class="qp" data-part="queue" bind:this={panelEl} oncontextmenu={openQueueMenu}>
   <div class="head">
-    <div class="ttl">{t("queue.title")}</div>
+    <div data-part="queue-title" class="ttl">{t("queue.title")}</div>
     {#if cur || n > 0}
       <span transition:scale={{ duration: 140, start: 0.8 }}><IconButton name="list-plus" size={15} label={t("queue.save_playlist")} onclick={saveQueueAsPlaylist} /></span>
     {/if}
@@ -193,7 +195,7 @@
     <div transition:slide={{ duration: 160 }}>
       <div class="lbl">{t("queue.now")}</div>
       <!-- svelte-ignore a11y_no_static_element_interactions -->
-      <div class="card now" class:off={!app.isDownloaded(cur) && isUnavailable(cur)}
+      <div data-part="queue-current" class="card now" class:off={!app.isDownloaded(cur) && isUnavailable(cur)}
         oncontextmenu={(e) => { e.preventDefault(); e.stopPropagation(); app.openCtx({ x: e.clientX, y: e.clientY, track: cur }); }}>
         <Cover track={cur} size={44} radius={6} />
         <div class="nt">
@@ -206,6 +208,8 @@
   {#if n === 0}<div class="lbl">{t("queue.next")}</div>{/if}
 
   <FadeScroll bind:el={scrollEl} pad="0 12px 12px">
+    <PluginSlot place="queue" />
+    {#if ui.radio && !offline}<DriftControls />{/if}
     <div class="list" bind:this={listEl}>
       {#if offline}
         <div class="card es" transition:fade={{ duration: 160 }}><EmptyState icon="refresh-cw" title={t("status.queue_offline")} /></div>
@@ -219,12 +223,12 @@
             <button type="button" class="from trunc" onclick={() => app.openPlayingFrom()}>{g.head}</button>
           {:else}<span class="trunc">{g.head}</span>{/if}
         </div>
-        <div class="card grp">
+        <div data-part="queue-group" class="card grp">
           {#each g.items as en, ri (`${en.i}${trackKey(en.tr)}`)}
             {@const ggap = gaps[en.gapKey] ?? 0}
             {@const unavail = !app.isDownloaded(en.tr) && isUnavailable(en.tr)}
             {#if drag && ggap > 0.5}<div class="gap" data-slot={en.gapKey} style:height="{ggap}px"></div>{/if}
-            <div class="qitem" class:sep={ri > 0} data-qslot={en.gapKey} title={unavail ? t("tip.track_unavailable") : undefined}>
+            <div class="qitem" data-part="queue-row" class:sep={ri > 0} data-qslot={en.gapKey} title={unavail ? t("tip.track_unavailable") : undefined}>
               <QueueRow track={en.tr} n={(en.i < manual ? en.i : en.i - manual) + 1} off={!app.allowed(en.tr) || unavail} queued={en.i < manual}
                 onclick={() => jump(base + en.i)} onremove={() => app.queueRemove(base + en.i)} ondown={(e) => down(e, en.i)}
                 oncontextmenu={(e) => { e.preventDefault(); e.stopPropagation(); app.openCtx({ x: e.clientX, y: e.clientY, track: en.tr, queueIndex: base + en.i }); }} />

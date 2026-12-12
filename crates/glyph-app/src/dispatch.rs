@@ -34,6 +34,11 @@ fn res<T: Serialize>(r: Result<T, String>) -> Result<Value, String> {
 /// Dispatches any UI command by Tauri command name and snake_case JSON args.
 pub async fn dispatch(core: &Arc<Core>, cmd: &str, args: Value) -> Result<Value, String> {
     match cmd {
+        "sound_frames" => Ok(commands::sound_frames(core, req(&args, "source")?, req(&args, "id")?)),
+        "sound_profiles" => {
+            glyph_core::sound::update(req(&args, "reset")?, req(&args, "rows")?);
+            Ok(Value::Null)
+        }
         // ---- desktop shell no-ops for mobile / non-desktop hosts ----
         "mini_show" | "ui_ready" => Ok(Value::Null),
 
@@ -213,10 +218,9 @@ pub async fn dispatch(core: &Arc<Core>, cmd: &str, args: Value) -> Result<Value,
             commands::queue_jump(core, req(&args, "index")?);
             Ok(Value::Null)
         }
-        "queue_clear" => {
-            commands::queue_clear(core);
-            Ok(Value::Null)
-        }
+        "queue_clear" => ok(commands::queue_clear(core)),
+        "queue_undo" => ok(core.queue_undo(req(&args, "token")?)),
+        "drift_control" => ok(discover::drift_control(core, req(&args, "mode")?)),
         "like" => {
             commands::like(core, req(&args, "track")?, req(&args, "on")?);
             Ok(Value::Null)
@@ -396,6 +400,11 @@ pub async fn dispatch(core: &Arc<Core>, cmd: &str, args: Value) -> Result<Value,
             opt(&args, "follow_artists")?,
         )
         .await),
+        "taste_snooze_track" => {
+            taste::taste_snooze_track(core, req(&args, "track")?, req(&args, "days")?);
+            Ok(Value::Null)
+        }
+        "taste_reason" => Ok(taste::taste_reason(core, req(&args, "track")?)),
         "taste_dislike_track" => Ok(taste::taste_dislike_track(
             core,
             req(&args, "track")?,
@@ -418,6 +427,7 @@ pub async fn dispatch(core: &Arc<Core>, cmd: &str, args: Value) -> Result<Value,
         "lyrics_pick" => res(discover::lyrics_pick(core, req(&args, "track")?, req(&args, "lyrics")?).await),
         "lyrics_save" => res(discover::lyrics_save(core, req(&args, "track")?, req(&args, "text")?).await),
         "stats_summary" => Ok(discover::stats_summary(core, req(&args, "range")?)),
+        "stats_insights" => Ok(discover::stats_insights(core, req(&args, "timeline")?)),
         "stats_recap" => Ok(discover::stats_recap(core, req(&args, "year")?)),
         "set_playing_from" => {
             discover::set_playing_from(core, opt::<ListKey>(&args, "list")?);

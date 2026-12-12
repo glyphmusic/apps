@@ -280,6 +280,22 @@ export const handlers: Record<string, DemoHandler> = {
   },
   profile_set_image: (_, a) => { if (a.banner) own.banner = a.image; else own.avatar = a.image; },
   stats_summary: (_, a) => summary(a.range as StatsRange),
+  stats_insights: (_, a) => {
+    const now = Math.floor(Date.now() / 1000);
+    if (a.timeline) return TRACKS.slice(0, 40).map((track, i) => ({
+      track, at: now - i * 230 - Math.floor(i / 5) * 14400,
+    }));
+    const current = summary("month");
+    const last = summary("last_month");
+    return {
+      tags: {},
+      months: current.months.slice(-2).reverse().map(({ month }, i) => ({
+        month, artists: (i ? last : current).top_artists.map((x) => [x.name, x.ms]),
+      })),
+      current: current.top_tracks.map((x) => x.track),
+      dormant: last.top_tracks.map((x) => x.track).filter((t) => !current.top_tracks.some((x) => x.track.id === t.id)),
+    };
+  },
   stats_recap: (_, a) => recap(String(a.year)),
   share_songs: async (ctx, a) => {
     const link = `https://glyph.my/p/${hash(String(a.title)).toString(36)}`;

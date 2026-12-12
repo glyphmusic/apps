@@ -1460,6 +1460,8 @@ impl Engine {
                 cur.near_end_sent = true;
             }
             let rate = cur.rate;
+            let sample_sound = spectrum_on && started && !cur.is_preview && self.fading.is_none()
+                && !cur.shared.buffering.load(Ordering::Relaxed);
             let underruns = cur.shared.underruns.swap(0, Ordering::Relaxed);
             if underruns > 0 {
                 tracing::warn!(track_id = cur.id, underruns, "decoder audio buffer underrun");
@@ -1494,6 +1496,18 @@ impl Engine {
                         n
                     };
                     let bands = self.analyzer.process(&recent[..count], rate);
+                    if sample_sound && count == recent.len() {
+                        let mut tap = self.shared.sound.lock().unwrap();
+                        let ms = pos.as_millis() as u64;
+                        if tap.frames.len() < 220
+                            && tap.frames.last().is_none_or(|(t, _)| ms.abs_diff(*t) >= 15)
+                            && tap.song.as_ref().is_some_and(|(source, id)| {
+                                self.cur.as_ref().is_some_and(|c| c.track.source == *source && c.track.id == *id)
+                            })
+                        {
+                            tap.frames.push((ms, bands.map(|b| (b * 255.0).round() as u8)));
+                        }
+                    }
                     *self.shared.spectrum.lock().unwrap() = bands;
                     self.spectrum_nonzero = bands.iter().any(|&b| b > 0.0);
                     analysed = true;
@@ -1787,6 +1801,7 @@ mod tests {
             host: Arc::new(crate::embed::host::HostQueue::default()),
             state: std::sync::Mutex::new(st()),
             spectrum: std::sync::Mutex::new([0.0; crate::SPECTRUM_BANDS]),
+            sound: std::sync::Mutex::default(),
             spectrum_demand_until: std::sync::atomic::AtomicU64::new(0),
             events_tx,
             events_rx: events_rx.clone(),
@@ -1898,6 +1913,7 @@ mod tests {
             host: Arc::new(crate::embed::host::HostQueue::default()),
             state: std::sync::Mutex::new(init),
             spectrum: std::sync::Mutex::new([0.0; crate::SPECTRUM_BANDS]),
+            sound: std::sync::Mutex::default(),
             spectrum_demand_until: std::sync::atomic::AtomicU64::new(0),
             events_tx,
             events_rx: events_rx.clone(),

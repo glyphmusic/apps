@@ -29,6 +29,7 @@ pub mod cover;
 pub mod dedupe;
 pub mod discord;
 pub mod drift;
+pub mod sound;
 pub mod e2e;
 pub mod e2e_sync;
 pub mod downloads;

@@ -33,6 +33,12 @@
   import { ensureCoverPalette, getCoverPalette, rgbCss } from "../compact/cover-palette.svelte";
   import { smoothSize } from "../motion";
 
+  import { arrange, layout } from "../layout.svelte";
+
+  let { above = false }: { above?: boolean } = $props();
+  const transport = $derived(arrange(["shuffle", "previous", "play", "next", "repeat"] as const, layout.shell.transport));
+  const tools = $derived(arrange(["more", "effects", "devices", "volume", "mini", "queue"] as const, layout.shell.tools));
+
   let barW = $state(1200);
   let volHover = $state(false);
   let barMenu = $state<{ x: number; y: number; kind: "bar" | "loop"; at: number | null } | null>(null);
@@ -172,8 +178,8 @@
 <svelte:window onkeydown={onWinKey} />
 
 <!-- svelte-ignore a11y_no_static_element_interactions -->
-<div class="bar ink-light" bind:clientWidth={barW} data-part="player-bar" oncontextmenu={openBarMenu}>
-  <span class="tint" aria-hidden="true" style:opacity={barTint ? 1 : 0}>
+<div class="bar ink-light" class:above bind:clientWidth={barW} data-part="player-bar" oncontextmenu={openBarMenu}>
+  <span class="tint" data-part="player-tint" aria-hidden="true" style:opacity={barTint ? 1 : 0}>
     <i class="tint-l" class:on={tintSlot === 0 && !!tintSlots[0]} class:instant={fx.reduce} style:background={tintSlots[0]}></i>
     <i class="tint-l" class:on={tintSlot === 1 && !!tintSlots[1]} class:instant={fx.reduce} style:background={tintSlots[1]}></i>
   </span>
@@ -189,14 +195,14 @@
     </div>
   {/if}
   <!-- left: the song -->
-  <div class="side l">
+  <div class="side l" data-part="player-track">
     {#if cur}
       <div class="now" role="group" oncontextmenu={(e) => { e.preventDefault(); e.stopPropagation(); app.openCtx({ x: e.clientX, y: e.clientY, track: cur }); }}>
-        <button class="open" onclick={() => app.navigate("now_playing")}>
+        <button class="open" data-part="player-open" onclick={() => app.navigate("now_playing")}>
           <Cover track={cur} size={48} radius={6} />
           <span class="nt">
-            <span class="t"><SongTitle badges={false} rating={rating(cur)} track={cur}><Decode text={cur.title} key="bar-meta:{key}" /></SongTitle></span>
-            <span class="a">
+            <span data-part="player-title" class="t"><SongTitle badges={false} rating={rating(cur)} track={cur}><Decode text={cur.title} key="bar-meta:{key}" /></SongTitle></span>
+            <span data-part="player-artist" class="a">
               <ArtistHoverLink name={cur.artist} track={cur} asSpan trunc delay={180} class="artist"><Decode text={cur.artist} key="bar-meta:{key}" /></ArtistHoverLink>
               <SongBadges track={cur} rating={rating(cur)} />
               {#if app.player.source}<Badges source={app.player.source} />{/if}
@@ -204,7 +210,7 @@
             </span>
           </span>
         </button>
-        <ToggleButton name="heart" size={16} on={app.isLiked(cur)} accent="var(--accent)" onclick={() => app.toggleLike(cur)} oncontextmenu={saveMenu(cur)} />
+        <ToggleButton control="like" name="heart" size={16} on={app.isLiked(cur)} accent="var(--accent)" onclick={() => app.toggleLike(cur)} oncontextmenu={saveMenu(cur)} />
       </div>
     {:else}
       <div class="now">
@@ -216,63 +222,80 @@
   </div>
 
   <!-- centre: transport + seek, centred on the bar itself -->
-  <div class="center">
-    <div class="tr">
-      <ToggleButton name="shuffle" on={app.player.shuffle || app.controlMenu?.menu === "shuffle"} accent="var(--accent)" onclick={() => app.toggleShuffle()} oncontextmenu={menu("shuffle")} />
-      <IconButton name="skip-back" size={19} box={32} color="var(--text)" onclick={() => app.previous()} oncontextmenu={menu("back")} />
-      <button class="play" use:press aria-label={app.playing ? t("common.pause") : t("common.play")} onclick={() => app.togglePlay()}>
-        <i><PlayGlyph loading={app.loading} playing={app.playing} size={15} button={34} /></i>
-      </button>
-      <IconButton name="skip-forward" size={19} box={32} color="var(--text)" onclick={() => app.next()} oncontextmenu={menu("forward")} />
-      <ToggleButton name={app.player.repeat === "one" ? "repeat-1" : "repeat"} on={app.player.repeat !== "off" || app.controlMenu?.menu === "repeat"} accent="var(--accent)" onclick={() => app.cycleRepeat()} oncontextmenu={menu("repeat")} />
+  <div class="center" data-part="player-center">
+    <div class="tr" data-part="transport">
+      {#each transport as control (control)}
+        {#if control === "shuffle"}
+          <ToggleButton {control} name="shuffle" on={app.player.shuffle || app.controlMenu?.menu === "shuffle"} accent="var(--accent)" onclick={() => app.toggleShuffle()} oncontextmenu={menu("shuffle")} />
+        {:else if control === "previous"}
+          <IconButton {control} name="skip-back" size={19} box={32} color="var(--text)" onclick={() => app.previous()} oncontextmenu={menu("back")} />
+        {:else if control === "play"}
+          <button class="play" data-control="play" use:press aria-label={app.playing ? t("common.pause") : t("common.play")} onclick={() => app.togglePlay()}>
+            <i><PlayGlyph loading={app.loading} playing={app.playing} size={15} button={34} /></i>
+          </button>
+        {:else if control === "next"}
+          <IconButton {control} name="skip-forward" size={19} box={32} color="var(--text)" onclick={() => app.next()} oncontextmenu={menu("forward")} />
+        {:else if control === "repeat"}
+          <ToggleButton {control} name={app.player.repeat === "one" ? "repeat-1" : "repeat"} on={app.player.repeat !== "off" || app.controlMenu?.menu === "repeat"} accent="var(--accent)" onclick={() => app.cycleRepeat()} oncontextmenu={menu("repeat")} />
+        {/if}
+      {/each}
     </div>
-    <div class="seekrow">
-      <span class="tm r mono">{fmtTime(pos)}</span>
+    <div class="seekrow" data-part="timeline">
+      <span data-part="player-time" class="tm r mono">{fmtTime(pos)}</span>
       <div class="seek" bind:this={seekEl}>
         <ThinBar width={SEEK_W} value={frac} live={false} onpick={(f) => dur && app.seek(f * dur)} label={dur ? (f) => fmtTime(f * dur) : undefined} onwheelstep={wheelSeek} />
         {#if la != null && lb != null}<span class="loop" style:left="{la}px" style:width="{Math.max(0, lb - la)}px"></span>{/if}
         {#if la != null}<span class="lh" style:left="{la - 7}px" onpointerdown={dragLoop(true)} role="slider" aria-valuenow={la} tabindex="-1"><i></i></span>{/if}
         {#if lb != null}<span class="lh" style:left="{lb - 7}px" onpointerdown={dragLoop(false)} role="slider" aria-valuenow={lb} tabindex="-1"><i></i></span>{/if}
       </div>
-      <span class="tm mono">{dur != null ? fmtTime(dur) : "-:--"}</span>
+      <span data-part="player-time" class="tm mono">{dur != null ? fmtTime(dur) : "-:--"}</span>
     </div>
   </div>
 
   <!-- right: the controls pill -->
-  <div class="side r">
-    <div class="pill" use:smoothSize={{ axis: "x" }}>
-      <ToggleButton
-        name="ellipsis"
-        label={t("ctl.more")}
-        on={app.sleep != null || app.videoMode || app.controlMenu?.menu === "more" || app.controlMenu?.menu === "sleep"}
-        accent="var(--accent)"
-        onclick={menu("more")}
-        oncontextmenu={menu("more")}
-      />
-      <ToggleButton
-        name="sliders-horizontal"
-        label={tf("fx.tip", { speed: `${audioFx.effectiveSpeed.toFixed(2)}x` })}
-        on={audioFx.active || !!audioFx.menu}
-        accent="var(--accent)"
-        onclick={toggleFx}
-        oncontextmenu={toggleFx}
-      />
-      <ToggleButton name="monitor-speaker" on={app.showDevices || elsewhere} accent="var(--accent)" onclick={() => { app.showDevices = !app.showDevices; if (app.showDevices) app.showQueue = false; else app.jamOpen = false; }} />
-      {#if folded}
-        <div class="vfold" role="group" onpointerenter={() => (volHover = true)} onpointerleave={() => (volHover = false)}>
-          <IconButton name={volVal <= 0.001 ? "volume-x" : "volume-2"} size={17} color={app.controlMenu?.menu === "volume" ? "var(--accent)" : undefined} notip onclick={toggleBarMute} oncontextmenu={menu("volume")} />
-          {#if volHover}
-            <div class="vpop" transition:fade={{ duration: 120 }}><ThinBar vertical width={84} value={volVal} onpick={setBarVolume} onwheelstep={wheelVol} /></div>
+  <div class="side r" data-part="player-actions">
+    <div class="pill" data-part="player-tools" use:smoothSize={{ axis: "x" }}>
+      {#each tools as control (control)}
+        {#if control === "more"}
+          <ToggleButton {control}
+            name="ellipsis"
+            label={t("ctl.more")}
+            on={app.sleep != null || app.videoMode || app.controlMenu?.menu === "more" || app.controlMenu?.menu === "sleep"}
+            accent="var(--accent)"
+            onclick={menu("more")}
+            oncontextmenu={menu("more")}
+          />
+        {:else if control === "effects"}
+          <ToggleButton {control}
+            name="sliders-horizontal"
+            label={tf("fx.tip", { speed: `${audioFx.effectiveSpeed.toFixed(2)}x` })}
+            on={audioFx.active || !!audioFx.menu}
+            accent="var(--accent)"
+            onclick={toggleFx}
+            oncontextmenu={toggleFx}
+          />
+        {:else if control === "devices"}
+          <ToggleButton {control} name="monitor-speaker" on={app.showDevices || elsewhere} accent="var(--accent)" onclick={() => { app.showDevices = !app.showDevices; if (app.showDevices) app.showQueue = false; else app.jamOpen = false; }} />
+        {:else if control === "volume"}
+          {#if folded}
+            <div class="vfold" data-control="volume" role="group" onpointerenter={() => (volHover = true)} onpointerleave={() => (volHover = false)}>
+              <IconButton name={volVal <= 0.001 ? "volume-x" : "volume-2"} size={17} color={app.controlMenu?.menu === "volume" ? "var(--accent)" : undefined} notip onclick={toggleBarMute} oncontextmenu={menu("volume")} />
+              {#if volHover}
+                <div class="vpop" transition:fade={{ duration: 120 }}><ThinBar vertical width={84} value={volVal} onpick={setBarVolume} onwheelstep={wheelVol} /></div>
+              {/if}
+            </div>
+          {:else}
+            <div class="vgroup" data-control="volume">
+              <IconButton name={volVal <= 0.001 ? "volume-x" : "volume-2"} size={17} color={app.controlMenu?.menu === "volume" ? "var(--accent)" : undefined} onclick={toggleBarMute} oncontextmenu={menu("volume")} />
+              <ThinBar width={80} value={volVal} onpick={setBarVolume} label={(f) => `${Math.round(f * 100)}%`} onwheelstep={wheelVol} />
+            </div>
           {/if}
-        </div>
-      {:else}
-        <div class="vgroup">
-          <IconButton name={volVal <= 0.001 ? "volume-x" : "volume-2"} size={17} color={app.controlMenu?.menu === "volume" ? "var(--accent)" : undefined} onclick={toggleBarMute} oncontextmenu={menu("volume")} />
-          <ThinBar width={80} value={volVal} onpick={setBarVolume} label={(f) => `${Math.round(f * 100)}%`} onwheelstep={wheelVol} />
-        </div>
-      {/if}
-      <ToggleButton name="picture-in-picture-2" on={app.miniShown || app.controlMenu?.menu === "mini"} accent="var(--accent)" onclick={() => (onWeb() ? toggleWebMini(app) : (app.miniShown = !app.miniShown))} oncontextmenu={menu("mini")} />
-      <ToggleButton name="list-music" on={app.showQueue} accent="var(--accent)" onclick={() => { app.showQueue = !app.showQueue; if (app.showQueue) { app.showDevices = false; app.jamOpen = false; } }} />
+        {:else if control === "mini"}
+          <ToggleButton {control} name="picture-in-picture-2" on={app.miniShown || app.controlMenu?.menu === "mini"} accent="var(--accent)" onclick={() => (onWeb() ? toggleWebMini(app) : (app.miniShown = !app.miniShown))} oncontextmenu={menu("mini")} />
+        {:else if control === "queue"}
+          <ToggleButton {control} name="list-music" on={app.showQueue} accent="var(--accent)" onclick={() => { app.showQueue = !app.showQueue; if (app.showQueue) { app.showDevices = false; app.jamOpen = false; } }} />
+        {/if}
+      {/each}
     </div>
     <StatusStrip />
   </div>
@@ -365,9 +388,12 @@
   .a { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: var(--sm); color: var(--dim); }
   .pv { flex: none; font-size: var(--xs); color: var(--warn); }
   .pill { flex: none; display: flex; align-items: center; gap: 2px; height: 36px; padding: 0 4px; border-radius: 10px; background: rgba(255, 255, 255, .04); }
+  .pill:empty { display: none; }
   .vgroup { display: flex; align-items: center; gap: 6px; padding: 0 4px; }
   .vfold { position: relative; }
   .vpop { position: absolute; bottom: 29px; left: 1px; width: 28px; height: 108px; padding: 10px 0 18px; display: flex; justify-content: center; z-index: 30; }
+  .above .vpop { bottom: auto; top: 29px; padding: 18px 0 10px; }
+  .above .vpop::before { inset: 4px 0 0; }
   .vpop::before { content: ""; position: absolute; inset: 0 0 4px; border-radius: 8px; background: rgba(26, 26, 26, .98); }
   .vpop :global(.thin) { position: relative; }
   .bursts { position: absolute; left: 0; right: 0; bottom: calc(100% + 4px); height: 0; pointer-events: none; overflow: visible; z-index: 25; }

@@ -6,7 +6,9 @@ import type { BackendEvents, Config, HomeFeeds, Library, ListKey, Playlist, Play
 import { sameList, trackKey } from "./types";
 import { bgAdd, bgList, bgRemove } from "./bg-store";
 import { ARTIST_META, ARTISTS, DEMO_NEW_RELEASES, TRACKS, byArtist, demoCover, demoLyrics, findAlbumDef, hash } from "./demo-data";
-import { demoMixes, demoSearchMixes } from "./demo/taste";
+import { demoMixes, demoSearchMixes, storeOf } from "./demo/taste";
+import { st as demoSettings } from "./demo/settings";
+import { QueueUndo, WebDrift, smartOrder } from "./web-drift";
 import { fuzzyMatchText, splitArtistQuery, splitMatchScore } from "../fuzzy";
 
 export interface DemoCtx {
@@ -113,6 +115,9 @@ export class DemoBackend implements Backend, DemoCtx {
   private handlers: Record<string, DemoHandler> = {};
   private dlTimers = new Map<string, number>();
   private timer = 0;
+  private readonly queueUndo = new QueueUndo();
+  private generation = 0;
+  private station?: WebDrift;
 
   constructor() {
     this.handlers = {
@@ -179,6 +184,7 @@ export class DemoBackend implements Backend, DemoCtx {
     if (p.position >= p.duration) this.advance(false);
   }
   private setCurrent(t: Track | null, play: boolean) {
+    this.generation++;
     const p = this.player;
     p.current = t; p.position = 0; p.duration = t?.duration_ms ? t.duration_ms / 1000 : null; p.source = t?.source ?? null;
     p.status = t ? (play ? "loading" : "paused") : "idle";
@@ -189,8 +195,20 @@ export class DemoBackend implements Backend, DemoCtx {
     const q = this.queue, p = this.player;
     if (q.index == null || !q.items.length) return;
     if (p.repeat === "one" && !back) { p.position = 0; this.emit("player", { position: 0 }); return; }
+    if (this.station?.queue !== q || !this.config.taste?.drift_radio || !demoSettings.radio.on) this.station = undefined;
+    if (!back && this.station?.observe(q.items[q.index], p.position < 30)) {
+      this.station.steer(this.station.mode, this.library, storeOf(this), this.config.audio.hide_explicit, true);
+    }
     let i = q.index + (back ? -1 : 1);
-    if (p.shuffle && !back) i = Math.floor(Math.random() * q.items.length);
+    if (i >= q.items.length && p.repeat !== "all" && this.config.taste?.enabled && this.config.taste.drift_radio && demoSettings.radio.on) {
+      const station = this.station ?? new WebDrift(q, q.items[q.index]);
+      const add = station.refill(TRACKS, this.library, storeOf(this), this.config.audio.hide_explicit);
+      if (add.length) {
+        if (!this.station) q.context = "Glyph Drift · " + q.items[q.index].title;
+        this.station = station;
+        q.items.push(...add);
+      }
+    }
     if (i >= q.items.length) { if (p.repeat === "all") i = 0; else { p.status = "paused"; this.emit("player", { status: "paused" }); return; } }
     if (i < 0) i = p.repeat === "all" && q.items.length > 1 ? q.items.length - 1 : 0;
     q.index = i; q.user = Math.max(0, q.user - 1);
@@ -257,7 +275,15 @@ export class DemoBackend implements Backend, DemoCtx {
       seek: (_, a) => { p().position = a.position; this.emit("player", { position: a.position }); },
       set_volume: (_, a) => { p().volume = a.volume; p().muted = false; this.emit("player", { volume: a.volume, muted: false }); },
       toggle_mute: () => { p().muted = !p().muted; this.emit("player", { muted: p().muted }); },
-      set_shuffle: (_, a) => { p().shuffle = a.on; this.emit("player", { shuffle: a.on }); },
+      set_shuffle: (_, a) => {
+        const qq = q(), at = (qq.index ?? -1) + 1 + qq.user;
+        if (a.on && !p().shuffle) {
+          qq.items = [...qq.items.slice(0, at), ...smartOrder(qq.items.slice(at), lib(), storeOf(this))];
+          this.emit("queue", qq);
+        }
+        p().shuffle = a.on;
+        this.emit("player", { shuffle: a.on });
+      },
       set_repeat: (_, a) => { p().repeat = a.mode; this.emit("player", { repeat: a.mode }); },
       set_loop: (_, a) => { p().loop_a = a.a; p().loop_b = a.b; this.emit("player", { loop_a: a.a, loop_b: a.b }); },
       queue_add: (_, a) => {
@@ -273,7 +299,23 @@ export class DemoBackend implements Backend, DemoCtx {
         if (cur) qq.index = qq.items.indexOf(cur);
         this.emit("queue", qq);
       },
-      queue_clear: () => { const qq = q(); qq.items = qq.index != null ? [qq.items[qq.index]] : []; qq.index = qq.items.length ? 0 : null; qq.user = 0; this.emit("queue", qq); },
+      queue_clear: () => {
+        const token = this.queueUndo.clear(q(), this.generation);
+        if (token) this.emit("queue", q());
+        return token;
+      },
+      queue_undo: (_, a) => {
+        if (!this.queueUndo.restore(q(), this.generation, a.token)) return false;
+        this.emit("queue", q());
+        return true;
+      },
+      drift_control: (_, a) => {
+        if (!this.station || this.station.queue !== q() || !demoSettings.radio.on) return null;
+        if (a.mode === "status") return this.station.mode;
+        const mode = this.station.steer(a.mode, lib(), storeOf(this), this.config.audio.hide_explicit);
+        if (mode) this.emit("queue", q());
+        return mode;
+      },
       queue_jump: (_, a) => { q().index = a.index; this.emit("queue", q()); this.setCurrent(q().items[a.index], true); },
       like: (_, a) => {
         const k = trackKey(a.track);

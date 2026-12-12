@@ -78,9 +78,9 @@
 <div class="thin" class:hot class:vertical data-drag-own bind:this={el} style:width={vertical ? undefined : len} style:height={vertical ? len : undefined}
   onpointerdown={down} onpointermove={move} onpointerup={up} onpointercancel={cancel} onpointerleave={() => (hoverAt = null)} onwheel={wheel}
   role="slider" aria-valuenow={Math.round(value * 100)} tabindex="-1">
-  <div class="track"><div class="fill" style:width={vertical ? undefined : `${shown * 100}%`} style:height={vertical ? `${shown * 100}%` : undefined}></div></div>
+  <div data-part="slider-track" class="track"><div data-part="slider-fill" class="fill" style:width={vertical ? undefined : `${shown * 100}%`} style:height={vertical ? `${shown * 100}%` : undefined}></div></div>
   {#if hot}
-    <div class="knob" transition:scale={{ duration: 120, start: 0.6 }} style:left={vertical ? undefined : `calc(${shown * 100}% - 5.5px)`} style:bottom={vertical ? `calc(${shown * 100}% - 5.5px)` : undefined}></div>
+    <div data-part="slider-thumb" class="knob" transition:scale={{ duration: 120, start: 0.6 }} style:left={vertical ? undefined : `calc(${shown * 100}% - 5.5px)`} style:bottom={vertical ? `calc(${shown * 100}% - 5.5px)` : undefined}></div>
     {#if label && !vertical}<div class="lbl mono" transition:fly={{ y: 4, duration: 120 }} style:left="{at * 100}%">{label(at)}</div>{/if}
   {/if}
 </div>

@@ -9,7 +9,7 @@
   let { children }: { children: Snippet } = $props();
 </script>
 
-<div class="hs rise-list" use:sideScroll use:fadeEdges={{ axis: "x", size: 28, minOverflow: 16 }}>{@render children()}</div>
+<div class="hs rise-list" data-part="shelf" use:sideScroll use:fadeEdges={{ axis: "x", size: 28, minOverflow: 16 }}>{@render children()}</div>
 
 <style>
   .hs { display: flex; gap: 4px; margin: 0 calc(var(--page-x) * -1) 0 -8px; padding-right: var(--page-x); overflow-x: auto; overflow-y: hidden; scrollbar-width: none; overscroll-behavior-x: contain; }

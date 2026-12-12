@@ -245,6 +245,7 @@ export const OPTIONS: [SettingsPage, number, string, string][] = [
   ["plugins", 1, "plugins.catalog", "plugins plugin erweiterungen extensions addons add-ons themes farbschema github topic community"],
   ["plugins", 0, "plugins.publish", "plugin erstellen create publish veröffentlichen developer entwickler github"],
   ["storage", 0, "sp.storage.limit", "cache limit size größe"],
+  ["storage", 0, "smart.downloads", "smart downloads offline automatisch"],
   ["storage", 0, "sp.storage.saver", "data saver datensparmodus mobile traffic daten sparen"],
   ["storage", 0, "sp.storage.usage", "clear leeren cache downloads covers lyrics speicher"],
   ["transfer", 0, "sp.transfer.code", "share teilen export code copy kopieren"],

@@ -238,7 +238,7 @@
   {#if width && !app.searchQuery}<span class="kbd mono" transition:fade={{ duration: 140 }}>{shortcut()}</span>{/if}
 
   {#if open}
-    <div class="dd" role="listbox" bind:this={ddEl} use:smoothSize={{ axis: "y" }} in:drop out:drop={{ duration: 130 }}>
+    <div data-part="search-popup" class="dd" role="listbox" bind:this={ddEl} use:smoothSize={{ axis: "y" }} in:drop out:drop={{ duration: 130 }}>
       <div class="dd-in scroll" use:fadeEdges={{ top: 10, bottom: 10, minOverflow: 8 }}>
         {#if typingMode}
           {#if quickItems.length}<div class="dh">{t("search.quick_jump")}</div>{/if}

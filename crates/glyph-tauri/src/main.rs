@@ -147,6 +147,8 @@ fn main() {
             }
         })
         .invoke_handler(tauri::generate_handler![
+            tauri_commands::sound_frames,
+            tauri_commands::sound_profiles,
             tauri_commands::snapshot,
             tauri_commands::resume_state,
             tauri_commands::play,
@@ -168,6 +170,8 @@ fn main() {
             tauri_commands::queue_move,
             tauri_commands::queue_jump,
             tauri_commands::queue_clear,
+            tauri_commands::queue_undo,
+            tauri_commands::drift_control,
             tauri_commands::like,
             tauri_commands::like_many,
             tauri_commands::clear_liked,
@@ -232,6 +236,8 @@ fn main() {
             tauri_commands::taste_refresh,
             tauri_commands::taste_onboarding_catalog,
             tauri_commands::taste_onboarding_save,
+            tauri_commands::taste_snooze_track,
+            tauri_commands::taste_reason,
             tauri_commands::taste_dislike_track,
             tauri_commands::taste_tag_feedback,
             tauri_commands::taste_version_feedback,
@@ -239,6 +245,7 @@ fn main() {
             tauri_commands::lyrics_alternatives,
             tauri_commands::lyrics_pick,
             tauri_commands::stats_summary,
+            tauri_commands::stats_insights,
             tauri_commands::stats_recap,
             tauri_commands::share_songs,
             tauri_commands::share,

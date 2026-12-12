@@ -13,7 +13,7 @@
 //! count), memory is capped, a plugin that fails three events in a row is
 //! stopped.
 
-use crate::plugin_host::{self, Msg, State, MAX_STRIKES};
+use crate::plugin_host::{self, Msg, State, MAX_MESSAGE, MAX_STRIKES};
 use anyhow::{anyhow, bail, Result};
 use rquickjs::{CatchResultExt, Context, Function, Runtime};
 use serde_json::Value;
@@ -68,20 +68,26 @@ pub(crate) fn run(source: String, state: State, rx: flume::Receiver<Msg>) -> Res
         let (st, dl) = (state.clone(), deadline.clone());
         let call = Function::new(ctx.clone(), move |req: String| -> String {
             // Waiting for Glyph (a search takes seconds) is not the script's time.
-            let paused = dl.get();
-            let t0 = Instant::now();
-            let answer = plugin_host::handle(&mut st.borrow_mut(), req.as_bytes());
-            if let Some(d) = paused {
-                dl.set(Some(d + t0.elapsed()));
+            let mut s = st.borrow_mut();
+            if !s.bridge_op() { return r#"{"error":"plugin host operation limit reached"}"#.into(); }
+            let waiting = s.waiting;
+            let answer = plugin_host::handle(&mut s, req.as_bytes());
+            if let Some(d) = dl.get() {
+                dl.set(Some(d + (s.waiting - waiting)));
             }
-            serde_json::to_string(&answer).unwrap_or_else(|_| r#"{"error":"bad answer"}"#.into())
+            match serde_json::to_string(&answer) {
+                Ok(text) if text.len() <= MAX_MESSAGE => text,
+                Ok(_) => r#"{"error":"plugin response exceeds 4 MiB"}"#.into(),
+                Err(_) => r#"{"error":"bad answer"}"#.into(),
+            }
         })
         .map_err(|e| anyhow!("{e}"))?;
         g.set("__glyph_call", call).map_err(|e| anyhow!("{e}"))?;
         let st = state.clone();
         let log = Function::new(ctx.clone(), move |level: i32, line: String| {
+            let mut s = st.borrow_mut();
+            if !s.bridge_op() { return; }
             let line: String = line.chars().take(2000).collect();
-            let s = st.borrow();
             match level {
                 0 => tracing::debug!(plugin = %s.id, "{line}"),
                 1 => tracing::info!(plugin = %s.id, "{line}"),
@@ -129,16 +135,19 @@ pub(crate) fn run(source: String, state: State, rx: flume::Receiver<Msg>) -> Res
             Err(flume::RecvTimeoutError::Timeout) => plugin_host::due_timers(&mut state.borrow_mut()),
         };
         for ev in events {
-            if !active.load(Ordering::Acquire) {
-                break;
-            }
+            let Some(start) = state.borrow_mut().begin_event() else { break };
             let json = ev.to_string();
+            if json.len() > MAX_MESSAGE {
+                state.borrow_mut().finish_event(start);
+                continue;
+            }
             let r = timed(EVENT_TIME, &|| {
                 ctx.with(|ctx| {
                     let f: Function = ctx.globals().get("__glyph_event").map_err(|e| anyhow!("{e}"))?;
                     f.call::<_, ()>((json.as_str(),)).catch(&ctx).map_err(|e| anyhow!("{e}"))
                 })
             });
+            state.borrow_mut().finish_event(start);
             match r {
                 Ok(()) => strikes = 0,
                 Err(e) => {

@@ -11,6 +11,7 @@
   import { app } from "../../state.svelte";
   import { t, tf } from "../../i18n.svelte";
   import { fadeEdges } from "../../ui.svelte";
+  import { activity } from "../../window-activity.svelte";
   import { lyr, syncKey, loadAlternatives, pick, offset } from "./lyrics-state.svelte";
   import { lineLookup, wordFill } from "./lyric-timing";
   import type { LyricLine } from "../../api/types";
@@ -21,7 +22,7 @@
   const off = $derived(offset());
   let frame: HTMLDivElement | undefined = $state();
   let frameH = $state(600);
-  let lineEls: (HTMLElement | undefined)[] = [];
+  const lineEls = $state<(HTMLElement | undefined)[]>([]);
   let activeLineHost: HTMLSpanElement | undefined = $state();
   let userAt = -1e9;
 
@@ -70,6 +71,8 @@
   });
 
   $effect(() => {
+    if (activity.hidden) return;
+    const smooth = activity.focused;
     let raf = 0;
     let alive = true;
 
@@ -114,6 +117,12 @@
       }
 
       if (rt.fill && activeLineHost) rt.fill(activeLineHost, app.positionMsNow() + rt.off);
+      // Keep the correct line on a second screen without animating every word.
+      if (!smooth) {
+        if (now - userAt >= 4000) f.scrollTop = curScroll = cachedTarget;
+        lastT = vel = 0;
+        return;
+      }
       const fillBusy = rt.fill && rt.playing;
 
       let scrollBusy = false;
@@ -145,13 +154,10 @@
       }
     };
 
-    const onVis = () => { if (!document.hidden) schedule(); };
-    document.addEventListener("visibilitychange", onVis);
     schedule();
     return () => {
       alive = false;
       cancelAnimationFrame(raf);
-      document.removeEventListener("visibilitychange", onVis);
     };
   });
 
@@ -171,7 +177,7 @@
   const half = $derived(Math.max(120, frameH / 2 - 30));
 </script>
 
-<div class="ly">
+<div data-part="lyrics" class="ly">
   {#if compact}
     <div class="info">
       <span class="fl"></span>
@@ -200,7 +206,7 @@
       </div>
     </div>
   {:else}
-    <div class="frame scroll" class:centered class:synced bind:this={frame} bind:clientHeight={frameH}
+    <div data-part="lyrics-scroll" class="frame scroll" class:centered class:synced bind:this={frame} bind:clientHeight={frameH}
       use:fadeEdges={{ top: 32, bottom: 32, active: !synced }}
       style:padding-top="{synced ? half : 12}px" style:padding-bottom="{synced ? half : 24}px"
       onwheel={touched} ontouchmove={touched} onpointerdown={touched} role="presentation">
@@ -208,8 +214,8 @@
         {#each lines as ln, i (i)}
           {@const on = i === active}
           <div
-            class="line"
-            class:on
+            data-part="lyrics-line" class="line"
+            class:on data-active={on}
             class:compact
             bind:this={lineEls[i]}
             style:--a={alpha(i)}
@@ -228,7 +234,7 @@
           </div>
         {/each}
       {:else}
-        <div class="plain" class:centered>
+        <div data-part="lyrics-plain" class="plain" class:centered>
           {#each lines as ln}<div>{ln.text}</div>{/each}
         </div>
       {/if}

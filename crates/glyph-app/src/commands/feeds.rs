@@ -101,7 +101,7 @@ pub(crate) fn settle_mixes(
     }
     let hide = st.config.audio.hide_explicit;
     let lib = &st.library;
-    let keep = |t: &Track| !hidden_artist(lib, &t.artist) && !lib.taste.is_disliked_track(t) && !(hide && t.maybe_explicit());
+    let keep = |t: &Track| !hidden_artist(lib, &t.artist) && !lib.taste.is_excluded(t) && !(hide && t.maybe_explicit());
     let mut out: Vec<glyph_core::taste::DailyMix> = if saved.daily.is_empty() { fresh } else { saved.daily.clone() };
     out.retain(|m| m.kind != "weekly");
     if let Some(w) = &saved.weekly {
@@ -256,7 +256,7 @@ pub async fn load_feeds(core: &Arc<Core>) -> Value {
         if st.feeds.trending.is_empty() && st.feeds.recs.is_empty() {
             if let Some((trending, recs)) = load_feeds_cache(&scope, STALE_FEEDS_S) {
                 let t: Vec<Track> = trending.into_iter().filter(|t| feed_ok(&st, t)).collect();
-                let r: Vec<Track> = recs.into_iter().filter(|t| feed_ok(&st, t)).collect();
+                let r: Vec<Track> = recs.into_iter().filter(|t| feed_ok(&st, t) && !st.library.taste.is_excluded(t)).collect();
                 st.feeds.trending = t;
                 st.feeds.recs = r;
             }
@@ -284,7 +284,7 @@ pub async fn load_feeds(core: &Arc<Core>) -> Value {
             {
                 let mut st = core.st();
                 st.feeds.trending = trending;
-                st.feeds.recs = recs;
+                st.feeds.recs = recs.into_iter().filter(|t| !st.library.taste.is_excluded(t)).collect();
                 st.feeds.loading = false;
             }
             emit_feeds(core);
@@ -394,7 +394,7 @@ pub async fn load_feeds(core: &Arc<Core>) -> Value {
                         .filter(|t| {
                             feed_ok(&st, t)
                                 && !st.library.is_hidden(&t.artist)
-                                && !st.library.taste.is_disliked_track(t)
+                                && !st.library.taste.is_excluded(t)
                         })
                         .take(16)
                         .collect();
@@ -531,8 +531,10 @@ pub async fn load_feeds(core: &Arc<Core>) -> Value {
     emit_feeds(core);
     // Songs suggested by several seeds, onboarding picks, and collaborative artists.
     let mut found: Vec<(Track, f32)> = Vec::new();
-    for sim in similar {
+    let mut sources = std::collections::HashMap::<String, Vec<String>>::new();
+    for (seed, sim) in seeds.iter().zip(similar) {
         for (i, t) in sim.unwrap_or_default().into_iter().take(25).enumerate() {
+            sources.entry(glyph_core::taste::song_key(&t)).or_default().push(seed.artist.clone());
             let w = 1.0 - i as f32 / 30.0;
             let key = glyph_core::dedupe::track_key(&t);
             match found.iter_mut().find(|(x, _)| glyph_core::dedupe::track_key(x) == key) {
@@ -573,7 +575,7 @@ pub async fn load_feeds(core: &Arc<Core>) -> Value {
             .filter(|(t, _)| {
                 feed_ok(&st, t)
                     && !taste.is_hidden(&t.artist)
-                    && !taste.is_disliked_track(t)
+                    && !st.library.taste.is_excluded(t)
                     && !taste.is_liked(t)
                     && !recent.contains(&glyph_core::dedupe::track_key(t))
             })
@@ -609,6 +611,11 @@ pub async fn load_feeds(core: &Arc<Core>) -> Value {
                     .take(16)
                     .collect()
             };
+            for t in &list {
+                if let Some(artists) = sources.get(&glyph_core::taste::song_key(t)) {
+                    crate::taste::remember_reason(&mut st.feeds, t, "similar", artists);
+                }
+            }
             st.feeds.recs = list;
             save_feeds_cache(&scope, &st.feeds.trending, &st.feeds.recs);
         }
@@ -638,6 +645,7 @@ pub fn reload_feeds(core: &Arc<Core>) {
     {
         let mut st = core.st();
         st.feeds.recs.clear();
+        st.feeds.reasons.clear();
         st.feeds.trending.clear();
         st.feeds.community_liked.clear();
         st.feeds.community_played.clear();

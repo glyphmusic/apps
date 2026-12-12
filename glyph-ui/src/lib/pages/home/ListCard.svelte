@@ -50,16 +50,16 @@
   }
 </script>
 
-<div class="card" onclick={open} oncontextmenu={menu} onkeydown={(e) => e.key === "Enter" && open()} role="button" tabindex="-1">
-  <div class="art">
+<div data-part="list-card" class="card" onclick={open} oncontextmenu={menu} onkeydown={(e) => e.key === "Enter" && open()} role="button" tabindex="-1">
+  <div data-part="card-art" class="art">
     <ListCover {list} size={176} />
     {#if savable}<CardSave on={app.isSavedAlbum(list)} onclick={() => app.toggleSaveAlbum(list)} label={t(app.isSavedAlbum(list) ? "ctx.unsave" : "ctx.save")} />{/if}
     <CardPlay {here} onplay={play} />
   </div>
-  <div class="t trunc">{title}</div>
-  {#if sub}<div class="a trunc">{sub}</div>{/if}
+  <div data-part="card-title" class="t trunc">{title}</div>
+  {#if sub}<div data-part="card-subtitle" class="a trunc">{sub}</div>{/if}
   {#if list.kind === "playlist" && app.playlist(list.id)?.created_at}
-    <div class="a trunc"><PlaylistDate value={app.playlist(list.id)?.created_at} separate={false} /></div>
+    <div data-part="card-subtitle" class="a trunc"><PlaylistDate value={app.playlist(list.id)?.created_at} separate={false} /></div>
   {/if}
 </div>
 

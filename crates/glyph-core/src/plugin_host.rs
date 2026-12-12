@@ -49,7 +49,9 @@ const START_FUEL: u64 = 20_000_000;
 const EVENT_FUEL: u64 = 5_000_000;
 const MAX_MEMORY: usize = 64 * 1024 * 1024;
 /// Requests, answers and events bigger than this are refused.
-const MAX_MESSAGE: usize = 4 * 1024 * 1024;
+pub(crate) const MAX_MESSAGE: usize = 4 * 1024 * 1024;
+// Includes rejected calls, logs and repeated reads, which also cost host work.
+const MAX_BRIDGE_OPS: u32 = 128;
 const MAX_STORAGE: usize = 1024 * 1024;
 const MAX_TIMERS: usize = 32;
 const MAX_FETCH: usize = 4 * 1024 * 1024;
@@ -170,6 +172,9 @@ pub(crate) struct State {
     pub(crate) active: Arc<AtomicBool>,
     blocked_hosts: Vec<String>,
     budget: crate::plugin_policy::CallBudget,
+    events: crate::plugin_policy::EventBudget,
+    pub(crate) waiting: Duration,
+    bridge_ops: u32,
     manifest: Manifest,
     calls: flume::Sender<HostCall>,
     /// The pending message for `read`.
@@ -195,6 +200,7 @@ impl State {
         State {
             id: manifest.id.clone(),
             generation, active, blocked_hosts, budget: Default::default(),
+            events: Default::default(), waiting: Duration::ZERO, bridge_ops: 0,
             storage: crate::paths::read_json(&storage_path).unwrap_or_default(),
             storage_path,
             manifest,
@@ -204,6 +210,32 @@ impl State {
             logs,
             limits: StoreLimitsBuilder::new().memory_size(MAX_MEMORY).instances(1).memories(1).tables(4).build(),
         }
+    }
+
+    /// Only this plugin's worker waits. Check cancellation while paying off
+    /// a large event so unloading a plugin does not drain its backlog.
+    pub(crate) fn begin_event(&mut self) -> Option<Instant> {
+        while self.active.load(Ordering::Acquire) {
+            let now = Instant::now();
+            let delay = self.events.delay(now);
+            if delay.is_zero() {
+                self.waiting = Duration::ZERO;
+                self.bridge_ops = 0;
+                return Some(now);
+            }
+            std::thread::sleep(delay.min(Duration::from_millis(100)));
+        }
+        None
+    }
+
+    pub(crate) fn finish_event(&mut self, start: Instant) {
+        self.events.charge(start, start.elapsed().saturating_sub(self.waiting));
+    }
+
+    pub(crate) fn bridge_op(&mut self) -> bool {
+        if self.bridge_ops >= MAX_BRIDGE_OPS { return false; }
+        self.bridge_ops += 1;
+        true
     }
 }
 
@@ -219,6 +251,7 @@ fn run(engine: Engine, module: Module, state: State, rx: flume::Receiver<Msg>) -
     let mut linker = Linker::<State>::new(&engine);
     linker
         .func_wrap("glyph", "call", |mut caller: Caller<'_, State>, ptr: i32, len: i32| -> Result<i32, wasmi::Error> {
+            if !caller.data_mut().bridge_op() { return Err(wasmi::Error::new("plugin host operation limit reached")); }
             let req = read_memory(&caller, ptr, len)?;
             let answer = handle(caller.data_mut(), &req);
             let mut bytes = serde_json::to_vec(&answer).unwrap_or_default();
@@ -230,6 +263,7 @@ fn run(engine: Engine, module: Module, state: State, rx: flume::Receiver<Msg>) -
         .map_err(|e| anyhow!("{e}"))?;
     linker
         .func_wrap("glyph", "read", |mut caller: Caller<'_, State>, ptr: i32| -> Result<i32, wasmi::Error> {
+            if !caller.data_mut().bridge_op() { return Err(wasmi::Error::new("plugin host operation limit reached")); }
             let bytes = caller.data().pending.clone();
             let memory = caller.get_export("memory").and_then(|e| e.into_memory()).ok_or_else(|| wasmi::Error::new("the plugin exports no memory"))?;
             let at = usize::try_from(ptr).map_err(|_| wasmi::Error::new("negative pointer"))?;
@@ -238,7 +272,8 @@ fn run(engine: Engine, module: Module, state: State, rx: flume::Receiver<Msg>) -
         })
         .map_err(|e| anyhow!("{e}"))?;
     linker
-        .func_wrap("glyph", "log", |caller: Caller<'_, State>, level: i32, ptr: i32, len: i32| -> Result<i32, wasmi::Error> {
+        .func_wrap("glyph", "log", |mut caller: Caller<'_, State>, level: i32, ptr: i32, len: i32| -> Result<i32, wasmi::Error> {
+            if !caller.data_mut().bridge_op() { return Err(wasmi::Error::new("plugin host operation limit reached")); }
             let bytes = read_memory(&caller, ptr, len.min(4000))?;
             let line: String = String::from_utf8_lossy(&bytes).chars().take(2000).collect();
             let s = caller.data();
@@ -277,15 +312,18 @@ fn run(engine: Engine, module: Module, state: State, rx: flume::Receiver<Msg>) -
         };
         let Some(f) = on_event else { continue };
         for ev in events {
-            if !store.data().active.load(Ordering::Acquire) { break; }
+            let Some(start) = store.data_mut().begin_event() else { break };
             let bytes = serde_json::to_vec(&ev).unwrap_or_default();
             if bytes.len() > MAX_MESSAGE {
+                store.data_mut().finish_event(start);
                 continue;
             }
             let n = bytes.len() as i32;
             store.data_mut().pending = bytes;
             store.set_fuel(EVENT_FUEL).map_err(|e| anyhow!("{e}"))?;
-            match f.call(&mut store, n) {
+            let result = f.call(&mut store, n);
+            store.data_mut().finish_event(start);
+            match result {
                 Ok(()) => strikes = 0,
                 Err(e) => {
                     strikes += 1;
@@ -370,6 +408,7 @@ fn err(msg: impl Into<String>) -> Value {
 
 /// One request from the plugin.
 pub(crate) fn handle(s: &mut State, req: &[u8]) -> Value {
+    if req.len() > MAX_MESSAGE { return err("plugin request exceeds 4 MiB"); }
     let Ok(req) = serde_json::from_slice::<Value>(req) else { return err("the request is not JSON") };
     let Some(func) = req["fn"].as_str().map(str::to_string) else { return err("the request has no \"fn\"") };
     let args = match req.get("args") {
@@ -428,11 +467,19 @@ pub(crate) fn handle(s: &mut State, req: &[u8]) -> Value {
         }
         // WebAssembly without WASI has no clock of its own.
         "app.now" => ok(json!(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64))),
-        "net.fetch" => match fetch(&s.manifest, &args, &s.blocked_hosts, Some(&s.active)) {
-            Ok(v) => ok(v),
-            Err(e) => err(format!("{e:#}")),
-        },
-        _ => forward(s, func, args),
+        _ => {
+            let start = Instant::now();
+            let answer = if func == "net.fetch" {
+                match fetch(&s.manifest, &args, &s.blocked_hosts, Some(&s.active)) {
+                    Ok(v) => ok(v),
+                    Err(e) => err(format!("{e:#}")),
+                }
+            } else {
+                forward(s, func, args)
+            };
+            s.waiting += start.elapsed();
+            answer
+        }
     }
 }
 
@@ -617,18 +664,7 @@ mod tests {
 
     fn state(dir: &std::path::Path) -> (State, flume::Receiver<HostCall>) {
         let (tx, rx) = flume::unbounded();
-        let s = State {
-            id: "probe".into(),
-            generation: 1, active: Arc::new(AtomicBool::new(true)), blocked_hosts: Vec::new(), budget: Default::default(),
-            manifest: manifest(),
-            calls: tx,
-            pending: Vec::new(),
-            storage: Map::new(),
-            storage_path: dir.join("storage.json"),
-            timers: Vec::new(),
-            logs: Default::default(),
-            limits: StoreLimitsBuilder::new().build(),
-        };
+        let s = State::new(manifest(), dir, tx, Default::default(), 1, Arc::new(AtomicBool::new(true)), Vec::new());
         (s, rx)
     }
 

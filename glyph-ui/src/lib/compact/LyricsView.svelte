@@ -5,6 +5,7 @@
   // to close.
   import { fade } from "svelte/transition";
   import { untrack } from "svelte";
+  import { activity } from "../window-activity.svelte";
   import ThinBar from "../components/ThinBar.svelte";
   import IconButton from "../components/IconButton.svelte";
   import PlayGlyph from "../components/PlayGlyph.svelte";
@@ -44,13 +45,14 @@
   $effect(() => {
     const host = wordsHost, i = active, l = ly;
     const words = l && i >= 0 ? l.lines[i]?.words : undefined;
-    if (!host || !words?.length) return;
+    if (!host || !words?.length || activity.hidden) return;
+    const smooth = activity.focused;
     const off = l?.offset_ms ?? 0;
     const fill = wordFill(words);
     let raf = 0;
     const step = () => {
       fill(host, app.positionMsNow() + off);
-      if (app.playing && !document.hidden) raf = requestAnimationFrame(step);
+      if (smooth && app.playing) raf = requestAnimationFrame(step);
     };
     void app.playing;
     untrack(step);
@@ -65,7 +67,7 @@
 
 <svelte:window onkeydown={onKey} />
 
-<div class="lv" style:background={accentTile(0.24, 0.5, themeColors(app.config.visuals.theme).accent)} style:transform="translateY({pull}px)" style:border-radius={pull > 0 ? `${cornerPx(Math.min(22, 10 + pull * 0.3))} ${cornerPx(Math.min(22, 10 + pull * 0.3))} 0 0` : undefined} class:settle={pull === 0}
+<div data-part="lyrics" data-expanded class="lv" style:background={accentTile(0.24, 0.5, themeColors(app.config.visuals.theme).accent)} style:transform="translateY({pull}px)" style:border-radius={pull > 0 ? `${cornerPx(Math.min(22, 10 + pull * 0.3))} ${cornerPx(Math.min(22, 10 + pull * 0.3))} 0 0` : undefined} class:settle={pull === 0}
   in:sheetIn|global={{ duration: 360 }} out:sheetOut|global={{ duration: 230, radius: true }}
   onoutrostart={(e) => ((e.currentTarget as HTMLElement).style.pointerEvents = "none")}>
   <div class="hd" use:drag={{ axis: "y", move: (_, dy) => { if (!optsOpen) pull = Math.max(0, dy); }, end: (_, dy, _vx, vy) => { if (optsOpen) { pull = 0; return; } if (shouldClose(dy, vy)) { close(); return; } pull = 0; } }}>
@@ -112,12 +114,12 @@
       </div>
     </div>
   {/if}
-  <div class="scroll lines" bind:this={box} use:fadeEdges={{ top: 32, bottom: 32 }} onwheel={() => (userScroll = performance.now())} ontouchmove={() => (userScroll = performance.now())} role="presentation">
+  <div data-part="lyrics-scroll" class="scroll lines" bind:this={box} use:fadeEdges={{ top: 32, bottom: 32 }} onwheel={() => (userScroll = performance.now())} ontouchmove={() => (userScroll = performance.now())} role="presentation">
     {#if app.lyrics.loading}
       {#each [0.62, 0.48, 0.7, 0.4, 0.56, 0.66, 0.44] as w}<div class="sk"><Skeleton w="{w * 100}%" h={24} radius={6} /></div>{/each}
     {:else if ly?.lines.length}
       {#each ly.lines as l, i}
-        <button class="l" class:on={i === active} class:past={ly.synced && i < active} onclick={() => l.time_ms != null && app.seek(Math.max(0, (l.time_ms - (ly.offset_ms ?? 0)) / 1000))}>
+        <button data-part="lyrics-line" class="l" data-active={i === active} class:on={i === active} class:past={ly.synced && i < active} onclick={() => l.time_ms != null && app.seek(Math.max(0, (l.time_ms - (ly.offset_ms ?? 0)) / 1000))}>
           {#if i === active && l.words && l.words.length > 0}
             <span bind:this={wordsHost}>{#each l.words as w}<span class="mw" style:--wp={0}>{w.text}</span>{/each}</span>
           {:else}
@@ -131,11 +133,11 @@
   </div>
   <div class="ctl">
     <ThinBar width="100%" value={dur ? app.position / dur : 0} live={false} onpick={(f) => dur && app.seek(f * dur)} />
-    <div class="times mono"><span>{fmtTime(app.position)}</span><span>{dur ? fmtTime(dur) : ""}</span></div>
-    <div class="tr">
-      <IconButton name="skip-back" size={24} box={48} color="var(--text)" notip onclick={() => app.previous()} />
-      <button class="play" onclick={() => app.togglePlay()} aria-label={t("common.play")}><PlayGlyph loading={app.loading} playing={app.playing} size={21} button={56} /></button>
-      <IconButton name="skip-forward" size={24} box={48} color="var(--text)" notip onclick={() => app.next()} />
+    <div data-part="player-time" class="times mono"><span>{fmtTime(app.position)}</span><span>{dur ? fmtTime(dur) : ""}</span></div>
+    <div data-part="transport" class="tr">
+      <IconButton control="previous" name="skip-back" size={24} box={48} color="var(--text)" notip onclick={() => app.previous()} />
+      <button data-control="play" class="play" onclick={() => app.togglePlay()} aria-label={t(app.playing ? "common.pause" : "common.play")}><PlayGlyph loading={app.loading} playing={app.playing} size={21} button={56} /></button>
+      <IconButton control="next" name="skip-forward" size={24} box={48} color="var(--text)" notip onclick={() => app.next()} />
     </div>
   </div>
 </div>

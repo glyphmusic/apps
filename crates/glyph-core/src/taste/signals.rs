@@ -13,6 +13,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashSet};
 
 const MAX_TRACK_SIGNALS: usize = 600;
+const ROTATION_WINDOW: u64 = 3 * 86_400;
 const MAX_ARTIST_SIGNALS: usize = 800;
 const MAX_TAG_CACHE: usize = 500;
 const MAX_DISLIKED_TRACKS: usize = 300;
@@ -104,6 +105,14 @@ pub struct TrackSignal {
     /// Timestamp of last positive play/completion (for recency fatigue).
     #[serde(default)]
     pub last_played_s: u64,
+    /// Last five plays within three days. A pair of skips after heavy rotation
+    /// should pause recommendations without changing artist or style affinity.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub rotation_s: Vec<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rotation_skip_s: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fatigue: Option<(String, u64)>,
 }
 
 impl TrackSignal {
@@ -291,6 +300,9 @@ pub struct TasteData {
     /// Tracks explicitly marked "Not interested / Less like this" (keyed by `song_key`).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub disliked_tracks: BTreeMap<String, Track>,
+    /// Manual breaks from recommendations. Deliberate playback remains available.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub snoozed_tracks: BTreeMap<String, (String, u64)>,
     /// Explicit genre/mood feedback (`+1` like, `-1` dislike), keyed by lowercased tag.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub tag_feedback: BTreeMap<String, i8>,
@@ -314,7 +326,48 @@ pub struct TasteData {
     pub last_server_intent: Option<InferredIntent>,
 }
 
+fn ui_key(track: &Track) -> String {
+    format!("{}|{}", track.title.trim().to_lowercase(), track.artist.trim().to_lowercase())
+}
+
 impl TasteData {
+    pub fn snooze(&mut self, track: &Track, days: u8, now: u64) {
+        let k = song_key(track);
+        self.snoozed_tracks.retain(|_, (_, until)| *until > now);
+        if days == 0 {
+            self.snoozed_tracks.remove(&k);
+            if let Some(sig) = self.track_signals.get_mut(&k) {
+                sig.fatigue = None;
+                sig.rotation_skip_s = None;
+            }
+        } else {
+            self.snoozed_tracks.insert(k, (ui_key(track), now.saturating_add(u64::from(days.min(30)) * 86_400)));
+        }
+    }
+
+    pub fn active_breaks(&self, now: u64) -> impl Iterator<Item = (&String, &(String, u64))> {
+        self.track_signals.iter()
+            .filter_map(|(k, s)| s.fatigue.as_ref().map(|v| (k, v)))
+            .chain(self.snoozed_tracks.iter())
+            .filter(move |(_, (_, until))| *until > now)
+    }
+
+    pub fn is_snoozed(&self, track: &Track, now: u64) -> bool {
+        let key = song_key(track);
+        self.snoozed_tracks.get(&key).is_some_and(|(_, until)| *until > now)
+            || self.track_signals.get(&key).and_then(|s| s.fatigue.as_ref()).is_some_and(|(_, until)| *until > now)
+    }
+
+    /// Applies to the legacy skip counter as well as detailed taste signals.
+    pub fn temporary_skip(&self, track: &Track, now: u64) -> bool {
+        self.is_snoozed(track, now) || self.track_signals.get(&song_key(track))
+            .is_some_and(|s| s.rotation_s.iter().filter(|at| now.saturating_sub(**at) <= ROTATION_WINDOW).count() >= 5)
+    }
+
+    pub fn is_excluded(&self, track: &Track) -> bool {
+        self.is_disliked_track(track) || self.is_snoozed(track, crate::paths::now_unix())
+    }
+
     pub fn is_empty(&self) -> bool {
         self.track_signals.is_empty()
             && self.artist_signals.is_empty()
@@ -324,6 +377,7 @@ impl TasteData {
             && self.onboarding_genres.is_empty()
             && !self.onboarding_done
             && self.disliked_tracks.is_empty()
+            && self.snoozed_tracks.is_empty()
             && self.tag_feedback.is_empty()
             && self.version_feedback.is_empty()
             && self.artist_tags.is_empty()
@@ -453,6 +507,7 @@ impl TasteData {
         let bucket = TimeBucket::from_hour(hour).index();
         let sk = song_key(track);
 
+        let explicit_break = self.snoozed_tracks.get(&sk).is_some_and(|(_, until)| *until > now_s);
         let ts = self.track_signals.entry(sk).or_insert_with(|| TrackSignal {
             title: track.title.clone(),
             artist: primary_artist(&track.artist),
@@ -471,6 +526,22 @@ impl TasteData {
         };
         ts.last_event_s = now_s;
 
+        ts.rotation_s.retain(|s| now_s.saturating_sub(*s) <= ROTATION_WINDOW);
+        let overplayed = ts.rotation_s.len() >= 5;
+        if is_play {
+            ts.rotation_s.insert(0, now_s);
+            ts.rotation_s.truncate(5);
+            ts.rotation_skip_s = None;
+            ts.fatigue = None;
+        } else if overplayed && !rapid_burst {
+            if ts.rotation_skip_s.is_some_and(|s| now_s.saturating_sub(s) <= 86_400) {
+                ts.fatigue = Some((ui_key(track), now_s.saturating_add(ROTATION_WINDOW)));
+            }
+            ts.rotation_skip_s = Some(now_s);
+        }
+        let temporary_skip = rapid_burst || overplayed || explicit_break
+            || ts.fatigue.as_ref().is_some_and(|(_, until)| *until > now_s);
+
         if is_complete {
             ts.plays = ts.plays.saturating_add(1);
             ts.completions = ts.completions.saturating_add(1);
@@ -480,7 +551,7 @@ impl TasteData {
             ts.plays = ts.plays.saturating_add(1);
             ts.consecutive_skips = 0;
             ts.last_played_s = now_s;
-        } else if !rapid_burst {
+        } else if !temporary_skip {
             if is_instant_skip && !is_library_skip {
                 ts.instant_skips = ts.instant_skips.saturating_add(1);
                 ts.consecutive_skips = ts.consecutive_skips.saturating_add(1);
@@ -522,7 +593,13 @@ impl TasteData {
                 entry.time_buckets[bucket] += 0.65;
                 if is_weekend { entry.weekend_plays += 0.65; } else { entry.weekday_plays += 0.65; }
                 entry.bump_recent(0.85, now_s);
-            } else if !rapid_burst {
+            } else if temporary_skip {
+                // Skipping a familiar radio pick still says a little about
+                // this time of day. Leave artist, track and version affinity alone.
+                if overplayed && !rapid_burst && !explicit_break && context == SessionEventContext::Radio {
+                    entry.bucket_skips[bucket] += 0.2;
+                }
+            } else {
                 entry.bucket_skips[bucket] += if is_library_skip {
                     0.5
                 } else if is_instant_skip {
@@ -564,7 +641,7 @@ impl TasteData {
                 v.completions = v.completions.saturating_add(1);
             } else if is_play {
                 v.plays = v.plays.saturating_add(1);
-            } else if !rapid_burst {
+            } else if !temporary_skip {
                 v.skips = v.skips.saturating_add(1);
             }
         }

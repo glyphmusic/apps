@@ -116,7 +116,7 @@
 
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <header class="tb" class:mac class:np={npMode} class:hidden bind:this={titlebar} onmousedown={titlebarDown} onpointerenter={() => onhover?.(true)} onpointerleave={() => onhover?.(false)} data-part="titlebar">
-  <div class="left" data-guide="np-back">
+  <div class="left" data-part="title-start" data-guide="np-back">
     {#if npMode}
       <button
         class="nb"
@@ -132,7 +132,7 @@
       </button>
     {/if}
     <button
-      class="logo"
+      class="logo" data-part="logo"
       type="button"
       data-no-drag
       aria-label={t("nav.home")}
@@ -141,7 +141,7 @@
       onclick={() => { app.settingsOpen = false; app.navigate("home"); }}
     ><Logo size={17} mark={false} /></button>
     {#if desktop && !npMode}
-      <div class="nav" data-no-drag transition:fade={{ duration: 150 }}>
+      <div class="nav" data-part="history" data-no-drag transition:fade={{ duration: 150 }}>
         <button
           class="nb nudge-l"
           type="button"
@@ -173,10 +173,10 @@
       </button>
     {/if}
   </div>
-  <div class="center">
+  <div class="center" data-part="title-center">
     {#if npMode && !searchReveal}
       <div
-        class="np-dock ink-light"
+        data-part="now-playing-toolbar" class="np-dock ink-light"
         data-no-drag
         data-guide="np-dock"
         use:smoothSize={{ axis: "x", clip: false }}
@@ -234,7 +234,7 @@
       </div>
     {/if}
   </div>
-  <div class="right">
+  <div class="right" data-part="title-end">
     {#if app.update}
       {@const updateLabel = tf("update.badge", { v: app.update.version.replace(/^v/, "") })}
       <button type="button" class="up mono" class:icon-only={compactActions} transition:fade={{ duration: 160 }} aria-label={updateLabel} use:tip={updateLabel} onclick={() => app.openUpdatePrompt()}>
@@ -322,7 +322,7 @@
       <Avatar src={app.ownAvatarUrl} size={28} flat />
     </button>
     {#if windowControls}
-      <div class="pill" data-no-drag>
+      <div class="pill" data-part="window-controls" data-no-drag>
         <button class="wb" aria-label="Minimize" onclick={minimize}><Icon name="minus" size={13} /></button>
         <button class="wb" aria-label={maximized ? "Restore" : "Maximize"} onclick={onMaximize}>
           <span class="ico" class:restore={maximized}><Icon name={maximized ? "copy" : "square"} size={maximized ? 12 : 11} /></span>

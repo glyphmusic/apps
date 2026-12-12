@@ -9,6 +9,7 @@
   // plugin content scroll in the middle, and plugin pages plus the server
   // entry stay above settings while there is room (a "More" menu in a short
   // sidebar).
+  import { sideScroll } from "../scroll-intent";
   import { fly, scale, slide } from "svelte/transition";
   import { cubicOut } from "svelte/easing";
   import Icon from "../components/Icon.svelte";
@@ -33,8 +34,11 @@
       : "",
   );
 
-  let { width = app.leftSidebarW }: { width?: number } = $props();
-  const expanded = $derived(width >= 112);
+  let { width = app.leftSidebarW, horizontal = false }: { width?: number; horizontal?: boolean } = $props();
+  function scrollLinks(node: HTMLElement) {
+    $effect(() => { if (horizontal) return sideScroll(node)?.destroy; });
+  }
+  const expanded = $derived(horizontal || width >= 112);
 
   type NavPart = "home" | "search" | "library" | "now_playing";
   const nav: Record<NavPart, { view: View; icon: string; label: string; motion: string }> = {
@@ -53,7 +57,8 @@
   const items = $derived(app.sidebarItems(5));
   const showLists = $derived(parts.includes("lists") && items.length > 0);
   // Tooltips point away from the window edge the sidebar sits at.
-  const tipSide = $derived(layout.sidebarRight ? "left" : "right");
+  const tipSide = $derived(horizontal ? undefined : layout.sidebarRight ? "left" : "right");
+  const showLabels = $derived(expanded && !horizontal);
   // The server dashboard shows up only for accounts the server made admins.
   $effect(() => admin.check(app.account?.handle, app.backendState.kind === "ready"));
   const active = (v: View | "settings") => (v === "settings" ? app.settingsOpen : app.view === v && !app.settingsOpen);
@@ -131,18 +136,18 @@
   const botFixed = $derived((trRun && !app.settingsOpen ? 1 : 0) + 1);
   const botInlineH = $derived((extras.length + botFixed) * itemH + Math.max(0, extras.length + botFixed - 1) * ITEM_GAP);
   const midInline = $derived(navH - 36 - topH - botInlineH);
-  const folded = $derived(extras.length > 1 && navH > 0 && topH > 0 && midInline < 120);
+  const folded = $derived(horizontal ? extras.length > 0 : extras.length > 1 && navH > 0 && topH > 0 && midInline < 120);
 
   // Nothing left to list (plugin turned off) or room again: close the menu.
   $effect(() => { if (!extras.length || !folded) moreOpen = false; });
 </script>
 
-<nav class="sb" class:wide={expanded} style:width="{width}px" data-part="sidebar" bind:clientHeight={navH}>
+<nav class="sb" class:wide={expanded} class:horizontal style:width={horizontal ? "100%" : width + "px"} data-part="sidebar" bind:clientHeight={navH}>
   <!-- Glyph's four views: fixed at the top, whatever the window height. -->
-  <div class="zone top" bind:clientHeight={topH}>
+  <div class="zone top" use:scrollLinks data-part="navigation" bind:clientHeight={topH}>
     {#each navParts as part (part)}
       {@const n = nav[part]}
-      <button class="it {iconHover(n.icon, n.motion)}" class:on={active(n.view)} onclick={() => app.navigate(n.view)} oncontextmenu={navMenu(part)} use:tip={{ label: expanded ? "" : t(n.label), side: tipSide }} aria-label={t(n.label)} data-item={part}>
+      <button class="it {iconHover(n.icon, n.motion)}" class:on={active(n.view)} onclick={() => app.navigate(n.view)} oncontextmenu={navMenu(part)} use:tip={{ label: expanded ? "" : t(n.label), side: tipSide }} aria-label={t(n.label)} data-item={part} aria-current={active(n.view) ? "page" : undefined}>
         <span class="ico"><Icon name={n.icon} size={22} color={active(n.view) ? "var(--text)" : "var(--dim)"} /></span>
         {#if expanded}<span class="lab trunc">{t(n.label)}</span>{/if}
       </button>
@@ -150,7 +155,7 @@
   </div>
 
   <!-- Recent lists / artists and plugin content: the only scrolling part. -->
-  <div class="zone mid" use:fadeEdges={{ top: 10, bottom: 10, minOverflow: 8 }}>
+  <div class="zone mid" data-part="shortcuts" use:scrollLinks use:fadeEdges={{ axis: horizontal ? "x" : "y", top: 10, bottom: 10, minOverflow: 8 }}>
     {#if showLists}
       <span class="rule"></span>
       {#each items as it, i}
@@ -158,30 +163,30 @@
         {@const pinned = it.kind === "list" && app.isPinned(it.list)}
         <!-- Pinned entries come first; a short rule parts them from the recent ones. -->
         {#if i > 0 && !pinned && items[i - 1].kind === "list" && app.isPinned((items[i - 1] as { list: ListKey }).list)}<span class="rule pins"></span>{/if}
-        <button class="it" class:on={activeItem(it)} onclick={() => openItem(it)} oncontextmenu={(e) => menu(e, it)}
-          use:tip={{ label: expanded ? "" : pinned ? `${title} · ${t("ctx.pinned")}` : title, side: tipSide }}>
+        <button class="it" aria-label={title} class:on={activeItem(it)} onclick={() => openItem(it)} oncontextmenu={(e) => menu(e, it)}
+          use:tip={{ label: showLabels ? "" : pinned ? `${title} · ${t("ctx.pinned")}` : title, side: tipSide }}>
           <span class="cov">
             {#if it.kind === "list"}<ListCover list={it.list} size={expanded ? 32 : 36} />
             {:else}<ArtistAvatar name={it.name} size={expanded ? 32 : 36} iconSize={16} track={it.track} />{/if}
             {#if pinned}<span class="pinb" transition:scale={{ duration: 160, start: 0.6 }} aria-hidden="true"><Icon name="pin-fill" size={9} /></span>{/if}
           </span>
-          {#if expanded}<span class="lab trunc">{title}</span>{/if}
+          {#if showLabels}<span class="lab trunc">{title}</span>{/if}
         </button>
       {/each}
     {/if}
     <!-- Plugin slots need room: only in the wide sidebar. -->
-    {#if expanded}<div class="sslot"><PluginSlot place="sidebar" /></div>{/if}
+    {#if expanded && !horizontal}<div class="sslot"><PluginSlot place="sidebar" /></div>{/if}
   </div>
 
   <!-- Bottom: plugin and server entries stay here while there is room; in a
        short sidebar they fold into "More" so they never run under the player. -->
-  <div class="zone bot">
+  <div class="zone bot" data-part="navigation-tools">
     {#if folded}
       <div class="mwrap">
         <button class="it" class:on={moreOpen || extrasActive} onclick={() => (moreOpen = !moreOpen)}
-          use:tip={{ label: expanded ? "" : t("ctx.more"), side: tipSide }} aria-label={t("ctx.more")} aria-haspopup="menu" aria-expanded={moreOpen}>
+          use:tip={{ label: showLabels ? "" : t("ctx.more"), side: tipSide }} aria-label={t("ctx.more")} aria-haspopup="menu" aria-expanded={moreOpen}>
           <span class="ico"><Icon name="ellipsis" size={22} color={moreOpen || extrasActive ? "var(--text)" : "var(--dim)"} /></span>
-          {#if expanded}<span class="lab trunc">{t("ctx.more")}</span>{/if}
+          {#if showLabels}<span class="lab trunc">{t("ctx.more")}</span>{/if}
         </button>
         {#if moreOpen}
           <button class="mback" tabindex="-1" aria-hidden="true" onclick={() => (moreOpen = false)}></button>
@@ -202,24 +207,24 @@
     {:else}
       {#each extras as x (x.key)}
         <button class="it" class:on={x.on} onclick={x.run} oncontextmenu={(e) => x.menu?.(e)}
-          use:tip={{ label: expanded ? "" : x.title, side: tipSide }} aria-label={x.title}>
+          use:tip={{ label: showLabels ? "" : x.title, side: tipSide }} aria-label={x.title}>
           <span class="ico">
             {#if x.img}<img class="pi" src={x.img} alt="" width="22" height="22" />
             {:else}<Icon name={x.icon} size={22} color={x.on ? "var(--text)" : "var(--dim)"} />{/if}
           </span>
-          {#if expanded}<span class="lab trunc">{x.title}</span>{/if}
+          {#if showLabels}<span class="lab trunc">{x.title}</span>{/if}
         </button>
       {/each}
     {/if}
     {#if trRun && !app.settingsOpen}
-      <button class="it trbtn" transition:slide={{ duration: 160 }} onclick={() => app.openSettings("migrate")} use:tip={{ label: expanded ? "" : trTip, side: tipSide }} aria-label={t("sp.migrate")}>
+      <button class="it trbtn" transition:slide={{ duration: 160 }} onclick={() => app.openSettings("migrate")} use:tip={{ label: showLabels ? "" : trTip, side: tipSide }} aria-label={t("sp.migrate")}>
         <span class="ico trico"><Icon name="arrow-right-left" size={18} color="var(--accent)" /><span class="trbadge"></span></span>
-        {#if expanded}<span class="lab trunc trlab">{trTip}</span>{/if}
+        {#if showLabels}<span class="lab trunc trlab">{trTip}</span>{/if}
       </button>
     {/if}
-    <button class="it {iconHover('settings', 'turn')}" class:on={app.settingsOpen} onclick={() => app.navigate("settings")} use:tip={{ label: expanded ? "" : t("nav.settings"), side: tipSide }} aria-label={t("nav.settings")}>
+    <button data-item="settings" class="it {iconHover('settings', 'turn')}" class:on={app.settingsOpen} onclick={() => app.navigate("settings")} use:tip={{ label: showLabels ? "" : t("nav.settings"), side: tipSide }} aria-label={t("nav.settings")}>
       <span class="ico"><Icon name="settings" size={22} color={app.settingsOpen ? "var(--text)" : "var(--dim)"} /></span>
-      {#if expanded}<span class="lab trunc">{t("nav.settings")}</span>{/if}
+      {#if showLabels}<span class="lab trunc">{t("nav.settings")}</span>{/if}
     </button>
   </div>
 </nav>
@@ -290,4 +295,12 @@
   .mrow.on { background: var(--active); color: var(--text); }
   .mico { flex: none; width: 18px; height: 18px; display: grid; place-items: center; }
   .mlab { flex: 1; min-width: 0; }
+  .sb.horizontal { height: auto; padding: 2px var(--gap) 6px; flex-direction: row; align-items: center; }
+  .sb.horizontal .zone { width: auto; flex-direction: row; align-items: center; }
+  .sb.horizontal .top { flex: 0 1 auto; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+  .horizontal .mid { min-width: 0; overflow-x: auto; overflow-y: hidden; }
+  .sb.horizontal .it { width: auto; max-width: 180px; }
+  .horizontal .mid .it, .horizontal .bot .it { padding: 0 5px; }
+  .horizontal .rule { display: none; }
+  .horizontal .more-menu { top: 100%; bottom: auto; right: 0; left: auto; }
 </style>

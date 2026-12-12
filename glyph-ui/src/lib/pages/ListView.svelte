@@ -13,6 +13,7 @@
 </script>
 
 <script lang="ts">
+  import PluginSlot from "../components/PluginSlot.svelte";
   import PlaylistDate from "../components/PlaylistDate.svelte";
   // Desktop & web list view (Spotify-inspired top hero + unified control bar
   // above full-width song rows). `liked`, `recent` and `downloads` omit cover
@@ -27,6 +28,8 @@
   import ArtistHoverLink from "../components/ArtistHoverLink.svelte";
   import Icon from "../components/Icon.svelte";
   import VirtualRows from "../components/VirtualRows.svelte";
+  import PlaylistDoctor from "./lists/PlaylistDoctor.svelte";
+  import Timeline from "./lists/Timeline.svelte";
   import IconButton from "../components/IconButton.svelte";
   import SwapText from "../components/SwapText.svelte";
   import SearchToggle from "../components/SearchToggle.svelte";
@@ -555,7 +558,7 @@
 {#snippet colHead(pinned: boolean)}
   {@const sortable = !!sortId(l)}
   {@const titleActive = sort === "title" || sort === "artist"}
-  <div class="colhead" class:pinned class:hidden={!pinned && stuckCols}>
+  <div data-part="list-columns" class="colhead" class:pinned class:hidden={!pinned && stuckCols}>
     {#if sortable}
       <button type="button" class="ch ch-num" onclick={() => setListSort(l, "custom", "asc")}>#</button>
       <button type="button" class="ch ch-title" class:on={titleActive} onclick={cycleTitleSort}>
@@ -640,7 +643,7 @@
         </EmptyState>
       </div>
     {:else if recent}
-      <div class="rows" bind:this={listEl}>
+      <div data-part="list-rows" class="rows" bind:this={listEl}>
         <VirtualRows count={recentRows.length} pitch={PITCH} overscan={12}>
           {#snippet row(i)}
             {@const r = recentRows[i]}
@@ -650,7 +653,7 @@
         </VirtualRows>
       </div>
     {:else}
-      <div class="rows" bind:this={listEl} class:settle class:dragging={!!drag}>
+      <div data-part="list-rows" class="rows" bind:this={listEl} class:settle class:dragging={!!drag}>
         <VirtualRows count={filteredTracks.length} pitch={PITCH} overscan={12}>
           {#snippet row(i)}
             {@const entry = filteredTracks[i]}
@@ -674,10 +677,10 @@
   <LikedByArtist artist={l.artist} />
 {:else if l}
   {#if own && !own.owner && !app.sharedPreview && !pickMode}<PlaylistGuide />{/if}
-  <div class="lv" class:narrow bind:this={lvEl} bind:clientWidth={lvW}>
+  <div class="lv" data-part="list" data-kind={l.kind} class:narrow bind:this={lvEl} bind:clientWidth={lvW}>
     {#if stuck}
       <div class="pin-anchor" out:fly={{ y: -6, duration: 140, easing: cubicOut }}>
-        <div class="pin-bar" style:background={pinBg}>
+        <div data-part="list-sticky" class="pin-bar" style:background={pinBg}>
           <div class="pin-top">
             {#if has}<RoundPlay size={36} playing={here && app.playing} loading={here && app.loading} onclick={playAll} />{/if}
             <span class="pin-title trunc">{title}</span>
@@ -697,30 +700,30 @@
       </div>
     {/if}
 
-    <header class="hero" class:no-cover={noCover}>
+    <header class="hero" data-part="list-header" style:--list-color={tint ? `rgb(${tint.map((c) => Math.round(c * 255)).join(" ")})` : undefined} class:no-cover={noCover}>
       {#if app.config.ui.list_glow !== false}
       <div data-part="list-glow" class="hero-bg hero-base" class:off={!!tint} style:background={heroBaseWash} aria-hidden="true"></div>
       <div data-part="list-glow" class="hero-bg hero-tint" class:on={!!tint} style:background={heroTintWash || undefined} aria-hidden="true"></div>
       {/if}
-      <div class="hero-main" class:narrow>
+      <div data-part="list-summary" class="hero-main" class:narrow>
         {#if !noCover}
           {#if own}
-            <button class="art edit" style:width="{coverSize}px" style:height="{coverSize}px" onclick={() => openNameDialog([], own.id)} aria-label={t("list.edit")}>
+            <button data-part="list-cover" class="art edit" style:width="{coverSize}px" style:height="{coverSize}px" onclick={() => openNameDialog([], own.id)} aria-label={t("list.edit")}>
               <ListCover list={l} size={coverSize} />
               <span class="veil"><Icon name="pencil" size={26} color="rgba(255,255,255,.95)" /><span>{t("list.edit")}</span></span>
             </button>
           {:else}
-            <div class="art" style:width="{coverSize}px" style:height="{coverSize}px"><ListCover list={l} size={coverSize} /></div>
+            <div data-part="list-cover" class="art" style:width="{coverSize}px" style:height="{coverSize}px"><ListCover list={l} size={coverSize} /></div>
           {/if}
         {/if}
 
-        <div class="info">
-          <span class="kind" use:ink>{kind}</span>
+        <div data-part="list-info" class="info">
+          <span data-part="list-kind" class="kind" use:ink>{kind}</span>
           <div class="trow">
-            <h1 class="title" style:font-size={heroTitleSize} use:ink>{title}</h1>
+            <h1 data-part="list-title" class="title" style:font-size={heroTitleSize} use:ink>{title}</h1>
             {#if author && !people.length}<button class="author" onclick={() => app.openProfilePage(author.slice(1))}>{author}</button>{/if}
           </div>
-          <div class="sub">
+          <div data-part="list-meta" class="sub">
             {#if people.length}
               <span class="people" in:fade={{ duration: fadeMs, easing: cubicOut }}>
                 {#if mine && own}
@@ -757,11 +760,11 @@
         </div>
       </div>
 
-      <div class="acts" bind:this={actsEl}>
-        <div class="acts-l">
+      <div class="acts" data-part="list-actions" bind:this={actsEl}>
+        <div data-part="list-primary" class="acts-l">
           {#if has}
             <span class="acts-play" transition:fade={{ duration: fadeMs, easing: cubicOut }}>
-              <RoundPlay size={48} playing={here && app.playing} loading={here && app.loading} onclick={playAll} />
+              <RoundPlay label={t("list.play_all")} size={48} playing={here && app.playing} loading={here && app.loading} onclick={playAll} />
               <IconButton name="shuffle" size={19} box={38} label={t("tip.shuffle")} color={app.player.shuffle ? "var(--accent)" : undefined} pressed={app.player.shuffle} onclick={() => toggleListShuffle(visibleTracks, title, here)} />
             </span>
           {/if}
@@ -805,7 +808,7 @@
           <IconButton name="ellipsis-vertical" size={18} box={38} label={t("ctx.more")} onpointerdown={more} />
         </div>
 
-        <div class="acts-r">
+        <div data-part="list-secondary" class="acts-r">
           {#if has}
             <SearchToggle bind:value={filterQ} bind:open={searchOpen} placeholder={t("add.search")} {narrow} />
           {/if}
@@ -820,6 +823,11 @@
       </div>
     </header>
 
+    <PluginSlot place="list" />
+    {#if own && !q && has && !pickMode && app.playlist(own.id)}
+      {#key own.id}<PlaylistDoctor playlist={own} />{/key}
+    {/if}
+    {#if l.kind === "recent" && !q && app.config.stats.enabled}<Timeline />{/if}
     {@render listBody()}
   </div>
 

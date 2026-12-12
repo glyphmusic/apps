@@ -100,7 +100,7 @@ export function listing(m: Json, o: Origin): PluginListing {
     hide: m.hide ?? [], setup: settingsList.flatMap((s) => (s.items ?? []) as Json[]).filter((i) => i.required).map((i) => text(i.label)),
     look: l ? {
       font: FONT_FILE.test(String(l.font ?? "")) ? "file" : (l.font ?? ""), mono: FONT_FILE.test(String(l.mono ?? "")) ? "file" : (l.mono ?? ""),
-      app_icon: !!l.app_icon, layout: !!(l.home || l.sidebar || l.tabs || l.sidebar_position), home: !!l.home, sidebar: !!l.sidebar, tabs: !!l.tabs,
+      app_icon: !!l.app_icon, layout: !!(l.home || l.sidebar || l.tabs || l.shell || l.sidebar_position), shell: !!l.shell, home: !!l.home, sidebar: !!l.sidebar, tabs: !!l.tabs,
       sidebar_position: l.sidebar_position ?? "", splash: !!l.splash, splash_art: l.splash?.art ?? null,
       radius: l.radius ?? null, radii: l.radii ?? {}, spacing: l.spacing ?? null, spacings: l.spacings ?? {},
       backgrounds: (l.backgrounds ?? []).length, css: !!l.css, assets: (l.assets ?? []).length, icons: Object.keys(l.icons ?? {}).length,
@@ -143,7 +143,7 @@ export async function loadFiles(m: Json, base: string): Promise<Loaded> {
       font: FONT_FILE.test(font) ? "" : font, font_data: FONT_FILE.test(font) ? await tryOr("font", () => dataUrl(base, font), null) : null,
       mono: FONT_FILE.test(mono) ? "" : mono, mono_data: FONT_FILE.test(mono) ? await tryOr("mono", () => dataUrl(base, mono), null) : null,
       radius: l.radius ?? null, radii: l.radii ?? {}, spacing: l.spacing ?? null, spacings: l.spacings ?? {},
-      home: l.home ?? null, sidebar: l.sidebar ?? null, tabs: l.tabs ?? null, sidebar_position: l.sidebar_position ?? "",
+      home: l.home ?? null, sidebar: l.sidebar ?? null, tabs: l.tabs ?? null, shell: l.shell ?? null, sidebar_position: l.sidebar_position ?? "",
       splash: l.splash ?? null,
       css: l.css ? await tryOr("css", () => inlineCss(base, l.css), "") : "",
       icons,

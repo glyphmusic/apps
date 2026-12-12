@@ -788,6 +788,9 @@ impl Library {
 
     /// Counts an early skip for the song's artists.
     pub fn record_skip(&mut self, track: &Track) {
+        if self.taste.temporary_skip(track, crate::paths::now_unix()) {
+            return;
+        }
         for a in crate::taste::credited(&track.artist) {
             *self.artist_skips.entry(a).or_default() += 1;
         }

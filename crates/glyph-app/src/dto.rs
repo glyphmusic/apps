@@ -221,6 +221,8 @@ pub fn library(lib: &Library, downloads: &[Track]) -> Value {
     v["followed"] = json!(lib.followed.iter().map(|f| f.name.as_str()).collect::<Vec<_>>());
     v["hidden_sidebar"] = json!(lib.sidebar_hidden);
     v["hidden_artists"] = json!(lib.hidden_artists);
+    v["snoozed_tracks"] = json!(lib.taste.active_breaks(now)
+        .map(|(_, (key, until))| (key, until)).collect::<std::collections::BTreeMap<_, _>>());
     v["disliked_tracks"] = json!(lib
         .taste
         .disliked_tracks

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import PluginSlot from "../components/PluginSlot.svelte";
   // compact.rs list_view: big cover (62 % of the width, 140..280) centred,
   // title 24 bold, "n songs" 13 dim, actions (download, shuffle, 52 px
   // accent play), then the song rows (60 px pitch). Above the default resting
@@ -15,6 +16,8 @@
   import DownloadBadge from "../components/DownloadBadge.svelte";
   import PhoneSongRow from "./PhoneSongRow.svelte";
   import VirtualRows from "../components/VirtualRows.svelte";
+  import PlaylistDoctor from "../pages/lists/PlaylistDoctor.svelte";
+  import Timeline from "../pages/lists/Timeline.svelte";
   import SkeletonSwap from "../components/SkeletonSwap.svelte";
   import Skeletons from "../pages/search/Skeletons.svelte";
   import { app } from "../state.svelte";
@@ -498,7 +501,7 @@
 
 {#if ownPlaylist && !ownPlaylist.owner && !app.sharedPreview && !pickMode}<PlaylistGuide phone />{/if}
 <div
-  class="lv"
+  class="lv" data-part="list" data-kind={l.kind}
   bind:this={lvEl}
   bind:clientWidth={w}
   style:min-height={revealH > 0 ? `${Math.max(0, Math.ceil(mainH) - tailOffset + revealH + 1)}px` : undefined}
@@ -562,11 +565,11 @@
     </div>
   {/if}
 
-  <div class="head" class:no-art={noArt} class:has-reveal={hasRevealBar}>
+  <div class="head" data-part="list-header" class:no-art={noArt} class:has-reveal={hasRevealBar}>
     {#if !noArt}
       {#if l.kind === "artist_liked"}
         {@const artistName = l.artist}
-        <button type="button" class="art edit" onclick={() => app.openArtistPage(artistName)} aria-label={artistName}>
+        <button type="button" data-part="list-cover" class="art edit" onclick={() => app.openArtistPage(artistName)} aria-label={artistName}>
           <span class="cv artist-cv" class:sd={scrollFx} style:--art={art} style:--rev={revealH} style:transform={scrollFx ? undefined : coverFx.transform} style:opacity={scrollFx ? undefined : coverFx.opacity}>
             <ArtistAvatar name={artistName} size={art} track={tracks[0] ?? null} />
             <span class="artist-badge" aria-hidden="true"><Icon name="heart-fill" size={16} color="#0a0a0a" /></span>
@@ -575,9 +578,9 @@
       {:else}
         {#snippet cover()}<span class="cv" class:sd={scrollFx} style:--art={art} style:--rev={revealH} style:transform={scrollFx ? undefined : coverFx.transform} style:opacity={scrollFx ? undefined : coverFx.opacity}><ListCover list={l} size={art} /></span>{/snippet}
         {#if l.kind === "playlist"}
-          <button class="art edit" onclick={() => openNameDialog([], l.id)} aria-label={t("list.edit")}>{@render cover()}</button>
+          <button data-part="list-cover" class="art edit" onclick={() => openNameDialog([], l.id)} aria-label={t("list.edit")}>{@render cover()}</button>
         {:else}
-          <div class="art">{@render cover()}</div>
+          <div data-part="list-cover" class="art">{@render cover()}</div>
         {/if}
       {/if}
     {/if}
@@ -610,7 +613,7 @@
     {#snippet playActs()}
       {#if visibleTracks.length}
         <IconAction name="shuffle" label={t("tip.shuffle")} color={app.player.shuffle ? "var(--accent)" : "var(--dim)"} pressed={app.player.shuffle} onclick={shuffle} />
-        <button class="play" onclick={play} aria-label={t("common.play")}><PlayGlyph loading={here && app.loading} playing={here && app.playing} size={20} button={52} /></button>
+        <button data-control="play" class="play" onclick={play} aria-label={t(here && app.playing ? "common.pause" : "common.play")}><PlayGlyph loading={here && app.loading} playing={here && app.playing} size={20} button={52} /></button>
       {/if}
     {/snippet}
     {#if noArt}
@@ -618,8 +621,8 @@
            small actions under the song count, so no row stands half empty. -->
       <div class="trow">
         <div class="tw">
-          <h1>{app.listTitle(l)}</h1>
-          <div class="n">
+          <h1 data-part="list-title">{app.listTitle(l)}</h1>
+          <div data-part="list-meta" class="n">
             {#if albumLoading && l.kind === "album"}
               {l.artist}
             {:else}
@@ -634,9 +637,9 @@
     {#if l.kind === "artist_liked"}
       {@const artistName = l.artist}
       <div class="kind"><Icon name="heart-fill" size={12} color="var(--accent)" /><span>{t("library.liked")}</span></div>
-      <h1><button type="button" class="artist-h1" onclick={() => app.openArtistPage(artistName)}>{artistName}</button></h1>
+      <h1 data-part="list-title"><button type="button" class="artist-h1" onclick={() => app.openArtistPage(artistName)}>{artistName}</button></h1>
     {:else}
-      <h1>{app.listTitle(l)}</h1>
+      <h1 data-part="list-title">{app.listTitle(l)}</h1>
     {/if}
     {#if people.length}
       <div class="people">
@@ -651,7 +654,7 @@
         <button class="pname trunc" onclick={(e) => openPeople(e, people)}>{peopleLabel}</button>
       </div>
     {/if}
-    <div class="n">
+    <div data-part="list-meta" class="n">
       {#if albumLoading && l.kind === "album"}
         {l.artist}
       {:else}
@@ -660,7 +663,7 @@
     </div>
     {#if ownPlaylist?.description}<p class="desc">{ownPlaylist.description}</p>{/if}
     {#if !pickMode}
-    <div class="acts">
+    <div class="acts" data-part="list-actions">
       {@render smallActs()}
       <span class="flex1"></span>
       {@render playActs()}
@@ -701,6 +704,11 @@
     </div>
     {/if}
   {/if}
+  {#if ownPlaylist && !q && tracks.length && !pickMode && app.playlist(ownPlaylist.id)}
+    {#key ownPlaylist.id}<PlaylistDoctor playlist={ownPlaylist} />{/key}
+  {/if}
+  <PluginSlot place="list" />
+  {#if l.kind === "recent" && !q && app.config.stats.enabled}<Timeline />{/if}
   <SkeletonSwap loading={albumLoading}>
     {#snippet skeleton()}
       <div class="rows"><Skeletons kind="rows" n={skCount} prefix="album" /></div>
@@ -713,7 +721,7 @@
         <button type="button" class="chip" onclick={() => (filterQ = "")}>{t("lyrics.timing.reset")}</button>
       </div>
     {:else}
-      <div class="rows" bind:this={listEl}>
+      <div data-part="list-rows" class="rows" bind:this={listEl}>
         <VirtualRows count={visibleTracks.length} pitch={60} overscan={12}>
           {#snippet row(i)}
             <PhoneSongRow tracks={visibleTracks} index={i} from={l.kind === "album" ? null : l} context={app.listTitle(l)} by={shared ? addedBy(ownPlaylist, cinfo, visibleTracks[i]) : l.kind === "album" && l.artist.startsWith("@") ? shownAddedBy(l.artist, l.title, visibleTracks[i]) : null} />

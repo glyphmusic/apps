@@ -69,7 +69,7 @@ pub fn play_context_from_state(
     }
     if let Some(ctx) = context_label {
         let low = ctx.to_lowercase();
-        if low.contains("radio")
+        if low.starts_with("glyph drift · ") || low.contains("radio")
             || low.contains("mix")
             || low.contains("discovery")
             || low.contains("entdecken")
@@ -129,6 +129,41 @@ pub fn taste_mixes(core: C) -> Value {
     serde_json::to_value(&st.feeds.mixes).unwrap_or_else(|_| json!([]))
 }
 
+pub(crate) fn remember_reason(feeds: &mut crate::controller::Feeds, track: &Track, reason: &str, artists: &[String]) {
+    let k = taste::song_key(track);
+    feeds.reasons.retain(|(key, _)| *key != k);
+    feeds.reasons.push_front((k, json!({ "reason": reason, "because_of": artists.iter().take(2).collect::<Vec<_>>() })));
+    feeds.reasons.truncate(240);
+}
+
+pub(crate) fn remember_similar(core: &Core, tracks: &[Track], seeds: &[Track]) {
+    let mut st = core.st();
+    let artists: Vec<_> = seeds.iter().take(2).map(|s| s.artist.clone()).collect();
+    for t in tracks {
+        remember_reason(&mut st.feeds, t, "similar", &artists);
+    }
+}
+
+pub fn taste_reason(core: C, track: Track) -> Value {
+    let drift = crate::discover::is_drift_pick(core, &track);
+    let st = core.st();
+    let k = taste::song_key(&track);
+    st.feeds.reasons.iter().find(|(key, _)| *key == k)
+        .filter(|(_, detail)| st.config.taste.is_server_mode() || detail["reason"] == "similar")
+        .map(|(_, detail)| detail.clone())
+        .unwrap_or_else(|| if drift { json!({ "reason": "drift" }) } else { Value::Null })
+}
+
+pub fn taste_snooze_track(core: C, track: Track, days: u8) {
+    {
+        let mut st = core.st();
+        st.library.taste.snooze(&track, days, now_s());
+        crate::commands::forget_theme_mixes(&mut st.feeds);
+    }
+    core.library_changed();
+    crate::commands::reload_feeds(core);
+}
+
 /// Runs the server-first Taste Engine (`POST /v1/taste/recommend`) when Server
 /// Taste is enabled (default) and the server supports `capability::TASTE_ENGINE`.
 /// Returns `None` when opted out to Local-only, offline, or on an older server,
@@ -184,6 +219,9 @@ pub async fn run_server_recommend(
         let mut st = core.st();
         if !st.config.taste.is_server_mode() {
             return None;
+        }
+        for rec in &resp.recommendations {
+            remember_reason(&mut st.feeds, &rec.track, &rec.reason, &rec.because_of);
         }
         if !resp.artist_tags.is_empty() {
             st.library.taste.merge_artist_tags(&resp.artist_tags, now);
@@ -481,6 +519,7 @@ pub fn taste_reset(core: C) -> Value {
     {
         let mut st = core.st();
         st.library.taste.reset();
+        st.feeds.reasons.clear();
         st.library.recommendation_feedback.clear();
         st.feeds.mixes.clear();
         crate::commands::forget_theme_mixes(&mut st.feeds);

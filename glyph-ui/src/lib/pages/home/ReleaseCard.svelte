@@ -31,14 +31,14 @@
   function artistMenu(e: MouseEvent) { e.preventDefault(); e.stopPropagation(); app.openCtx({ x: e.clientX, y: e.clientY, track: null, artist: primaryArtist(release.artist) }); }
 </script>
 
-<div class="card" onclick={open} oncontextmenu={menu} onkeydown={(e) => e.key === "Enter" && open()} role="button" tabindex="-1">
-  <div class="art">
+<div data-part="release-card" class="card" onclick={open} oncontextmenu={menu} onkeydown={(e) => e.key === "Enter" && open()} role="button" tabindex="-1">
+  <div data-part="card-art" class="art">
     <Cover track={seed} size={176} radius={8} />
     <CardSave on={saved} onclick={() => app.toggleSaveAlbum(list)} label={t(saved ? "ctx.unsave" : "ctx.save")} />
     <CardPlay {here} onplay={() => app.playAlbum(release.title, release.artist)} />
   </div>
-  <div class="t trunc">{release.title}</div>
-  <div class="a">
+  <div data-part="card-title" class="t trunc">{release.title}</div>
+  <div data-part="card-subtitle" class="a">
     <ArtistHoverLink name={release.artist} track={seed} trunc delay={300} oncontextmenu={artistMenu} />
   </div>
   <div class="k mono">{label}</div>

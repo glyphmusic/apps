@@ -28,8 +28,8 @@
   </span>
   <Cover {track} size={32} radius={4} />
   <span class="tx">
-    <span class="t"><SongTitle badges={false} rating={rating(track)} track={track}>{track.title}</SongTitle></span>
-    <span class="a">
+    <span data-part="song-title" class="t"><SongTitle badges={false} rating={rating(track)} track={track}>{track.title}</SongTitle></span>
+    <span data-part="song-artist" class="a">
       {#if queued}<span class="qd" aria-label={t("queue.added")}><Icon name="list-plus" size={11} color="var(--accent)" /></span>{/if}
       <span class="trunc">{track.artist}</span>
       <SongBadges track={track} rating={rating(track)} />
