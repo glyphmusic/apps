@@ -254,7 +254,7 @@ pub fn clean_token(raw: &str) -> Option<String> {
 }
 
 pub fn load_token() -> Option<String> {
-    let raw = std::fs::read_to_string(token_path()).ok()?;
+    let raw = crate::paths::read_private_to_string(&token_path()).ok()?;
     clean_token(&raw)
 }
 
@@ -265,12 +265,7 @@ pub fn has_token() -> bool {
 pub fn save_token(raw: &str) -> anyhow::Result<()> {
     let tok = clean_token(raw).ok_or_else(|| anyhow::anyhow!("Invalid Discord token"))?;
     let path = token_path();
-    crate::paths::write_atomic(&path, tok.as_bytes())?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600));
-    }
+    crate::paths::write_private_atomic(&path, tok.as_bytes())?;
     Ok(())
 }
 

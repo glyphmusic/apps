@@ -183,7 +183,7 @@ fn put_refresh(device_id: &str, token: &str) {
         }
     }
     tracing::warn!("no OS keychain, keeping the account token in the data folder");
-    if let Err(e) = paths::write_atomic(&fallback_path(device_id), token.as_bytes()) {
+    if let Err(e) = paths::write_private_atomic(&fallback_path(device_id), token.as_bytes()) {
         tracing::warn!("could not store account token: {e}");
     }
 }
@@ -191,7 +191,7 @@ fn put_refresh(device_id: &str, token: &str) {
 fn get_refresh(device_id: &str) -> Option<String> {
     // A fallback file only stays on disk when the latest keychain/secret-store
     // write failed, so if present it is newer than any stale keychain entry.
-    if let Some(t) = std::fs::read_to_string(fallback_path(device_id))
+    if let Some(t) = paths::read_private_to_string(&fallback_path(device_id))
         .ok()
         .map(|s| s.trim().to_string())
         .filter(|s| !s.is_empty())
@@ -246,7 +246,7 @@ fn put_secret(name: &str, fallback: &str, text: &str) {
             return;
         }
     }
-    if let Err(e) = paths::write_atomic(&path, text.as_bytes()) {
+    if let Err(e) = paths::write_private_atomic(&path, text.as_bytes()) {
         tracing::warn!("could not store {fallback}: {e}");
     }
 }
@@ -262,7 +262,7 @@ fn get_secret(name: &str, fallback: &str) -> Option<String> {
             return Some(t);
         }
     }
-    std::fs::read_to_string(paths::data_dir().join(fallback)).ok().map(|t| t.trim().to_string()).filter(|t| !t.is_empty())
+    paths::read_private_to_string(&paths::data_dir().join(fallback)).ok().map(|t| t.trim().to_string()).filter(|t| !t.is_empty())
 }
 
 fn forget_secret(name: &str, fallback: &str) {
