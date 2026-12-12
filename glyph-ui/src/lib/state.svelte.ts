@@ -9,11 +9,10 @@ import { statsState } from "./pages/stats/stats.svelte";
 import { loadAlternatives, syncKey } from "./pages/nowplaying/lyrics-state.svelte";
 import { backend, connect, type Backend } from "./api/backend";
 import type {
-  Account, ArtistMetaItem, ArtistPage, BackendState, Config, DailyMix, DeezerPlaylist, Device, HomeFeeds, Library, ListKey, Lyrics, Person, PlayerState, Playlist,
+  Account, ArtistPage, BackendState, Config, DailyMix, DeezerPlaylist, Device, HomeFeeds, Library, ListKey, Lyrics, PlayerState, Playlist,
   QueueState, RecentItem, ReleaseKind, RepeatMode, SearchResults, Snapshot, Track, UpdateInfo,
 } from "./api/types";
 import { listId, primaryArtist, rating, sameList, sameTrack, trackKey } from "./api/types";
-import { highQualityUrl, lowQualityUrl, mediumQualityUrl, type ImagePair } from "./images";
 import { setLang, t, tf } from "./i18n.svelte";
 import { applyUnavailableDelta, hydrateUnavailable } from "./unavailable.svelte";
 import { initPluginEvents } from "./settings/plugin-events.svelte";
@@ -24,10 +23,12 @@ import { applyTheme } from "./theme";
 import { gpuProbe, recommendVisuals } from "./glow";
 import {
   albumCacheGet, albumCachePut, fetchInitialSnapshot, homeCacheLoad, homeCacheSave,
-  loadArtistPhotos, loadArtistVerified, loadWidth, pruneTrackedKeys, sameTrackKeys,
-  saveArtistPhotos, saveArtistVerified, saveWidth, syncLibraryRatings, syncTrackRatings,
+  loadWidth, sameTrackKeys, saveWidth, syncLibraryRatings, syncTrackRatings,
 } from "./state/cache";
-import { mergeArtistPage, trackPeople, upcomingQueueTracks } from "./state/artist-cache";
+import { ArtistState } from "./state/artists.svelte";
+import { emptyLibrary, emptyPlayer, normalizeConfig, readFlag, resolveNpBg } from "./state/defaults";
+import { moveIn, queueSig, sameTrackData } from "./state/playback";
+import { SearchController } from "./state/search";
 import { pickRangeKeys, selectedTracksOf, toggleAllKeys, togglePickedKey } from "./state/pick";
 import { pulseSkinAction, setSkinPlaying } from "./skin";
 import { cleanFolderName, deleteFolder as dropFolder, folderOf, renameFolder as setFolderName, setPlaylistFolder } from "./folders";
@@ -36,6 +37,11 @@ import { recentErrors } from "./recent-errors.svelte";
 import { checkStatusSoon } from "./glyph-status.svelte";
 import { audioFx } from "./audio-fx.svelte";
 
+import type { View, SettingsPage, SearchFilter, ControlMenu, Route, Section, VideoPlaybackProxy, CtxMenu, Toast, NameDialog, ShareTarget, NpBgMode, SideItem, PickSongs } from "./state/types";
+
+export type * from "./state/types";
+export { resolveNpBg };
+
 /** Error codes that suggest a Glyph service or upstream may be offline. */
 const STATUS_CHECK_CODES = new Set([
   "GX-NET-002", "GX-NET-003", "GX-NET-004", "GX-NET-005",
@@ -43,208 +49,12 @@ const STATUS_CHECK_CODES = new Set([
 ]);
 const STATUS_CHECK_TOAST_KEY = /offline|server_out|unreachable|web_server_failed|stream_error|player_error|search_error|radio_error/;
 
-/** Which songs in which order, and which one plays (to match the core's queue to one on screen). */
-function readFlag(key: string): boolean {
-  try { return localStorage.getItem(key) === "1"; } catch { return false; }
-}
-
-function queueSig(q: QueueState): string {
-  return `${q.index}|${q.items.map(trackKey).join("\n")}`;
-}
-
-/** Moves one song in a queue copy; the playing song keeps playing. */
-function moveIn(q: QueueState, from: number, to: number) {
-  if (from === to || from < 0 || from >= q.items.length) return;
-  const [it] = q.items.splice(from, 1);
-  q.items.splice(Math.max(0, Math.min(to, q.items.length)), 0, it);
-  const i = q.index;
-  if (i == null) return;
-  if (from === i) q.index = to;
-  else if (from < i && to >= i) q.index = i - 1;
-  else if (from > i && to <= i) q.index = i + 1;
-}
-
-export type View =
-  | "home" | "search" | "library" | "now_playing" | "list" | "artist" | "profile" | "section" | "releases" | "similar" | "stats" | "taste" | "local" | "server" | "notifications"
-  /** A plugin's own page (`openPlugin` names the plugin). */
-  | "plugin";
-
-export type SettingsPage =
-  | "overview" | "playback" | "audio" | "appearance" | "server" | "account" | "storage" | "transfer" | "migrate" | "integrations" | "plugins" | "status" | "about" | "system" | "notifications";
-
-export type SearchFilter = "all" | "tracks" | "albums" | "artists" | "playlists" | "plugins";
-
-export type ControlMenu = "sleep" | "more" | "sort" | "mini" | "repeat" | "shuffle" | "back" | "forward" | "volume" | "account" | "create" | "download" | "pick";
-
-export interface Route { view: View; list: ListKey | null; artist: string | null; profile: string | null; section: Section | null; scrollTop?: number; plugin?: string | null }
-export interface Section { title: string; icon: string; tracks: Track[]; subtitle?: string; tags?: string[]; canSavePlaylist?: boolean; /** Creator line ("Made for you" for mixes). */ by?: string; /** Optional accent hue (0..360) for the hero gradient before cover tint loads. */ accentHue?: number; /** Generated mix: draw the brand cover (lib/brand/MixCover). */ mix?: { id: string; label: string } }
-
-export interface VideoPlaybackProxy {
-  readonly playing: boolean;
-  readonly loading: boolean;
-  readonly position: number;
-  readonly duration: number;
-  togglePlay(): void;
-  seek(sec: number): void;
-  restart(): void;
-}
-
-export interface LibraryCtx {
-  /** Open folder id, or null for the top-level library. */
-  folder?: string | null;
-  /** Current library sort order (when opened on the Library page). */
-  sort?: "default" | "name" | "songs";
-  onSort?: (sort: "default" | "name" | "songs") => void;
-  /** Opens and focuses the inline library filter (when opened on the Library page). */
-  onFilter?: () => void;
-}
-
-export interface NowPlayingCtx {
-  /** Opened from the Now Playing page itself vs. the sidebar button. */
-  inView?: boolean;
-}
-
-export interface QueueCtx {
-  canSave: boolean;
-  canClear: boolean;
-  radioOn: boolean;
-  onSave: () => void;
-  onClear: () => void;
-  onToggleRadio: () => void;
-}
-
-export interface CtxMenu {
-  x: number; y: number;
-  track: Track | null;
-  /** List and row the song was opened from ("remove from …"). */
-  from?: { list: ListKey; index: number } | null;
-  artist?: string | null;
-  /** Multiple credited artists when opening the desktop/mobile artist picker. */
-  artists?: string[] | null;
-  /** The people of a playlist made together: pick whose profile to open. */
-  people?: Person[] | null;
-  list?: ListKey | null;
-  /** Library folder (its id). */
-  folder?: string | null;
-  /** Right-click on the library background or Library sidebar item: quick actions menu. */
-  library?: LibraryCtx | null;
-  /** Right-click on Now Playing background or sidebar button: view & playback quick actions. */
-  nowPlayingMenu?: NowPlayingCtx | null;
-  /** Right-click on empty Queue panel space: queue quick actions. */
-  queueMenu?: QueueCtx | null;
-  sidebar?: string | null;
-  /** Queue row. */
-  queueIndex?: number | null;
-  /** Right-click on a heart: only the "Save to" picker (Liked Songs and playlists). */
-  save?: boolean;
-  /** Opened from the mobile full-screen Now Playing sheet. */
-  nowPlaying?: boolean;
-  /** Several picked songs (select mode on phones): opens right on "Add to playlist". */
-  tracks?: Track[] | null;
-  /** A new release card on Home: "Hide" (also clears its notification). */
-  release?: { artist: string; title: string } | null;
-  /** A part a plugin added (sidebar entry, title bar button, search row): "Hide" (plugin-parts.svelte.ts). */
-  pluginPart?: { plugin: string; part: string; label: string } | null;
-}
-
-/** app.rs Toast: "Title · Sub" (sub shown in caps), check or info icon, optional undo. */
 /** Backend toast keys that tell about a problem: phones show these too. */
 const PROBLEM_KEY = /fail|error|not_allowed|unsupported|offline|gone|blocked|no_source|empty|taken_over|knock|invalid|denied|unreachable|full|limit/;
-
-export interface Toast { id: number; title: string; sub?: string; code?: string; kind: "ok" | "info" | "plain"; at: number; life: number; undo?: { label?: string; run: () => void }; gone?: number }
-
-export interface NameDialog {
-  tracks: Track[];
-  rename?: string | null;
-  eqPreset?: boolean;
-  initial?: string;
-  title?: string;
-  okLabel?: string;
-  fallback?: string;
-  /** Desktop field hint (default: playlist name). */
-  placeholder?: string;
-  nonEmpty?: boolean;
-  onSubmit?: (name: string) => void | Promise<void>;
-}
-/** What the phone share menu shares: one song, a list, loose songs (recap),
- *  an artist, or a ready link (a Jam invite). */
-export interface ShareTarget {
-  track?: Track; list?: ListKey; songs?: { title: string; tracks: Track[]; kind?: "song" | "playlist" | "album" };
-  artist?: string; link?: { url: string; title: string; sub?: string; icon?: string };
-}
-
-export type NpBgMode = "cover" | "artist" | "off";
-
-export function resolveNpBg(ui: Config["ui"] | undefined | null): NpBgMode {
-  const m = ui?.np_bg;
-  if (m === "cover" || m === "artist" || m === "off") return m;
-  return ui?.np_cover_bg === false ? "off" : "cover";
-}
-
-export type SideItem = { kind: "list"; list: ListKey } | { kind: "artist"; name: string; track: Track | null };
 
 const HISTORY_CAP = 20;
 const TAB_ROOTS = new Set<string>(["home", "search", "library"]);
 const isArtistView = (v: View) => v === "artist" || v === "releases" || v === "similar";
-const emptyLibrary = (): Library => ({ liked: [], recent: [], playlists: [], saved_albums: [], pinned: [], recent_lists: [], followed: [], downloads: [], search_history: [], hidden_sidebar: [] });
-const emptyPlayer = (): PlayerState => ({ status: "idle", current: null, position: 0, duration: null, volume: 0.8, muted: false, shuffle: false, repeat: "off", source: null, preview: false });
-const emptySearch = (): SearchResults => ({ query: "", tracks: [], artists: [], albums: [], suggestions: [], lyric_hits: [], mixes: [], loading: false, more: false, errors: [] });
-
-/** Rust omits empty strings/maps/vecs via `skip_serializing_if`; fill defaults so UI bindings never see `undefined`. */
-function normalizeConfig(c: Config): Config {
-  c.lists.sort ??= {};
-  c.mpd.address ??= "";
-  c.ui.keys ??= {};
-  c.ui.np_lyric_line ??= true;
-  c.ui.np_cover_color ??= true;
-  c.ui.np_bg = resolveNpBg(c.ui);
-  c.ui.list_glow ??= true;
-  c.ui.shake_feedback ??= true;
-  c.local.folders ??= [];
-  c.plugins.disabled ??= [];
-  c.mcp.token ??= "";
-  c.visuals.glow_shape ??= "";
-  c.audio.eq_user_presets ??= [];
-  c.audio.output_device ??= null;
-  c.storage.download_dir ??= null;
-  c.taste ??= { enabled: true, server_collab: true, metadata_enrichment: true };
-  c.taste.enabled ??= true;
-  c.taste.server_collab ??= true;
-  c.taste.metadata_enrichment ??= true;
-  c.taste.drift_radio ??= false;
-  return c;
-}
-
-function sameTrackData(a: Track | null | undefined, b: Track | null | undefined): boolean {
-  if (a === b) return true;
-  if (!a || !b) return false;
-  if (
-    a.id !== b.id || a.source !== b.source || a.title !== b.title || a.artist !== b.artist
-    || a.album !== b.album || a.duration_ms !== b.duration_ms || a.cover_url !== b.cover_url
-    || a.isrc !== b.isrc || a.permalink !== b.permalink || Boolean(a.explicit) !== Boolean(b.explicit)
-    || a.explicit_rating !== b.explicit_rating
-  ) return false;
-  const ae = a.external_ids ?? {}, be = b.external_ids ?? {};
-  const ak = Object.keys(ae), bk = Object.keys(be);
-  return ak.length === bk.length && ak.every((k) => (ae as Record<string, string | undefined>)[k] === (be as Record<string, string | undefined>)[k]);
-}
-
-/** Songs or a playlist shared or opened with Glyph (overlays/AddShared.svelte). */
-export type PickSongs = {
-  tracks: Track[];
-  file?: boolean;
-  /** A shared playlist: offered as "Save as playlist". `code` for a glyph.my playlist. */
-  list?: { name: string; origin?: string | null; code?: string; link?: string; author?: string | null } | null;
-  /** Android share sheet over another app (share-sheet.svelte.ts). */
-  sheet?: boolean;
-  /** Still reading the link / files: what was shared, shown meanwhile. */
-  loading?: boolean;
-  files?: boolean;
-  label?: string;
-  error?: string;
-  errorKind?: "offline" | "unreadable" | "unavailable";
-};
-
 /** How long hearts wait to be sent together (see App.flushLikes). */
 const LIKE_BATCH_MS = 700;
 
@@ -372,7 +182,8 @@ class App {
   searchFilter = $state<SearchFilter>("all");
   searchFocused = $state(false);
   home = $state<HomeFeeds>({ recs: [], trending: [], community_liked: [], community_played: [], new_releases: [], mixes: [], loading: true });
-  artists = $state<Record<string, ArtistPage>>({});
+  private readonly artistState = new ArtistState(this, () => this.scheduleClock());
+  private readonly searchController = new SearchController(this, () => this.scheduleClock());
   lyrics = $state<{ key: string | null; lyrics: Lyrics | null; loading: boolean }>({ key: null, lyrics: null, loading: false });
   downloading = $state<Record<string, number | null>>({});
   selectedRow = $state<number | null>(null);
@@ -387,12 +198,9 @@ class App {
   clock = $state(0);
   private clockUntil = 0;
   private clockTimer = 0;
-  private artistLru: string[] = [];
-  private heldArtists = new Map<string, number>();
   private backendPlayerListeners = new Set<(status: PlayerState["status"]) => void>();
   private explicitAudioPlayListeners = new Set<() => void>();
 
-  private searchTimer = 0;
   private configFlushing: Promise<void> | null = null;
   private configDirty = false;
   private toastSeq = 0;
@@ -414,7 +222,7 @@ class App {
     this.queue = snap.queue;
     this.backendState = snap.backend;
     this.setPlayer(snap.player);
-    this.scheduleUpcomingArtistPreload();
+    this.artistState.scheduleUpcomingArtistPreload();
     this.account = snap.account;
     if (this.account && !inSideWindow()) {
       this.ensureOwnProfile();
@@ -444,7 +252,7 @@ class App {
       }
       const next = { ...this.player, ...p };
       this.setPlayer(next, true);
-      this.tickSearchPick(next);
+      this.searchController.tickSearchPick(next);
       for (const fn of this.backendPlayerListeners) fn(next.status);
     });
     api.on("queue", (q) => {
@@ -456,7 +264,7 @@ class App {
       }
       this.queue = q;
       if (this.radioActive && this.radioActive.context === undefined && q.context !== this.radioCtxBefore) this.radioActive = { ...this.radioActive, context: q.context ?? null };
-      this.scheduleUpcomingArtistPreload();
+      this.artistState.scheduleUpcomingArtistPreload();
     });
     // The core sends only the parts that changed (`{ __patch: {..} }`); the
     // rest stays the same object, so lists that did not change do not redraw.
@@ -519,7 +327,7 @@ class App {
       this.home = h;
       if (!h.loading && (h.recs.length || h.trending.length || h.community_liked?.length || h.community_played?.length)) homeCacheSave($state.snapshot(h) as HomeFeeds);
     });
-    api.on("artist", (a) => this.cacheArtist(a));
+    api.on("artist", (a) => this.artistState.cacheArtist(a));
     api.on("lyrics", (l) => { if (l.key === this.lyrics.key || l.key === this.currentKey) this.lyrics = l; });
     api.on("toast", (m) => {
       if (m.key === "toast.radio_empty" || m.key === "toast.radio_error") this.radioPending = null;
@@ -624,7 +432,7 @@ class App {
             }
             if (s.queue) {
               this.queue = s.queue;
-              this.scheduleUpcomingArtistPreload();
+              this.artistState.scheduleUpcomingArtistPreload();
             }
           }).catch(() => {});
         }
@@ -708,150 +516,12 @@ class App {
     }, ms);
   }
 
-  private protectedArtistKeys(): Set<string> {
-    const keep = new Set<string>();
-    const open = this.openArtist?.trim().toLowerCase();
-    if (open) keep.add(open);
-    for (const k of this.heldArtists.keys()) keep.add(k);
-    const addTrack = (tr: Track | null | undefined) => {
-      if (!tr) return;
-      for (const p of trackPeople(tr)) {
-        const k = p.name.toLowerCase();
-        if (k) keep.add(k);
-      }
-      const primary = primaryArtist(tr.artist).trim().toLowerCase();
-      if (primary) keep.add(primary);
-    };
-    addTrack(this.player.current);
-    for (const next of upcomingQueueTracks(this.queue, this.player.repeat, 3)) {
-      addTrack(next);
-    }
-    return keep;
-  }
-
-  private cacheArtist(a: ArtistPage, aliasKey?: string) {
-    syncTrackRatings(a.tracks);
-    const k = a.name.toLowerCase();
-    const alias = aliasKey?.trim().toLowerCase();
-    const prev = this.artists[k] ?? (alias ? this.artists[alias] : undefined);
-    const merged = mergeArtistPage(prev, a, this.failedPhotoUrls);
-    this.artists[k] = merged;
-    if (alias && alias !== k) this.artists[alias] = merged;
-    const ds = Boolean(this.config.storage?.data_saver);
-    if (ds) {
-      if (merged.info?.banner_low) this.warmImage(merged.info.banner_low);
-      if (merged.info?.photo_low) this.warmImage(merged.info.photo_low);
-    } else {
-      if (merged.info?.banner_low) this.warmImage(merged.info.banner_low);
-      if (merged.info?.banner_medium) this.warmImage(merged.info.banner_medium);
-      if (merged.info?.banner) this.warmImage(merged.info.banner);
-      if (merged.info?.photo_low) this.warmImage(merged.info.photo_low);
-      if (merged.info?.photo_medium) this.warmImage(merged.info.photo_medium);
-      if (merged.info?.photo) this.warmImage(merged.info.photo);
-    }
-    if (!merged.loading && !merged.info_loading && merged.tracks.length > 0 && merged.info) {
-      const stamp = `${ds ? "1" : "0"}:${Date.now()}`;
-      this.artistFreshAt.set(k, stamp);
-      if (alias && alias !== k) this.artistFreshAt.set(alias, stamp);
-    }
-    let verifiedChanged = false;
-    if (merged.info && typeof merged.info.verified === "boolean") {
-      if (this.verified[k] !== merged.info.verified) verifiedChanged = true;
-      this.verified[k] = merged.info.verified;
-      this.verifiedAsked.add(k);
-      if (alias && alias !== k) {
-        if (this.verified[alias] !== merged.info.verified) verifiedChanged = true;
-        this.verified[alias] = merged.info.verified;
-        this.verifiedAsked.add(alias);
-      }
-    }
-    let photosChanged = false;
-    const validPhotoLow = merged.info?.photo_low && !this.failedPhotoUrls.has(merged.info.photo_low)
-      ? merged.info.photo_low
-      : (merged.info?.photo && !this.failedPhotoUrls.has(merged.info.photo) ? lowQualityUrl(merged.info.photo) : null);
-    const validPhotoMedium = !ds && merged.info?.photo_medium && !this.failedPhotoUrls.has(merged.info.photo_medium)
-      ? merged.info.photo_medium
-      : (!ds && merged.info?.photo && !this.failedPhotoUrls.has(merged.info.photo) ? mediumQualityUrl(merged.info.photo) : null);
-    const validPhoto = !ds && merged.info?.photo && !this.failedPhotoUrls.has(merged.info.photo)
-      ? merged.info.photo
-      : null;
-    if (validPhotoLow) {
-      this.artistPhotosLow[k] = validPhotoLow;
-      if (alias && alias !== k) this.artistPhotosLow[alias] = validPhotoLow;
-    }
-    if (validPhotoMedium) {
-      this.artistPhotosMedium[k] = validPhotoMedium;
-      if (alias && alias !== k) this.artistPhotosMedium[alias] = validPhotoMedium;
-    }
-    if (validPhoto && this.artistPhotos[k] !== validPhoto) {
-      this.artistPhotos[k] = validPhoto;
-      photosChanged = true;
-    }
-    if (alias && alias !== k && validPhoto && this.artistPhotos[alias] !== validPhoto) {
-      this.artistPhotos[alias] = validPhoto;
-      photosChanged = true;
-    }
-    if (validPhoto || validPhotoMedium || validPhotoLow || (!merged.loading && !merged.info_loading)) {
-      this.artistPhotoSettled[k] = true;
-      if (alias && alias !== k) this.artistPhotoSettled[alias] = true;
-    }
-    for (const sim of merged.similar_artists ?? []) {
-      const sk = primaryArtist(sim.name).toLowerCase();
-      if (!sk) continue;
-      if (typeof sim.verified === "boolean") {
-        if (this.verified[sk] !== sim.verified) verifiedChanged = true;
-        this.verified[sk] = sim.verified;
-        this.verifiedAsked.add(sk);
-      }
-      const simLow = sim.photo_low ?? (sim.photo ? lowQualityUrl(sim.photo) : null);
-      const simMed = !ds ? (sim.photo_medium ?? (sim.photo ? mediumQualityUrl(sim.photo) : null)) : null;
-      if (simLow && !this.artistPhotosLow[sk] && !this.failedPhotoUrls.has(simLow)) {
-        this.artistPhotosLow[sk] = simLow;
-        this.artistPhotoSettled[sk] = true;
-      }
-      if (simMed && !this.artistPhotosMedium[sk] && !this.failedPhotoUrls.has(simMed)) {
-        this.artistPhotosMedium[sk] = simMed;
-        this.artistPhotoSettled[sk] = true;
-      }
-      if (!ds && sim.photo && !this.artistPhotos[sk] && !this.failedPhotoUrls.has(sim.photo)) {
-        this.artistPhotos[sk] = highQualityUrl(sim.photo);
-        this.artistPhotoSettled[sk] = true;
-        photosChanged = true;
-      }
-    }
-    if (verifiedChanged) saveArtistVerified($state.snapshot(this.verified) as Record<string, boolean>);
-    if (photosChanged) saveArtistPhotos($state.snapshot(this.artistPhotos) as Record<string, string | null>);
-    for (const key of alias && alias !== k ? [k, alias] : [k]) {
-      const idx = this.artistLru.indexOf(key);
-      if (idx !== -1) this.artistLru.splice(idx, 1);
-      this.artistLru.push(key);
-    }
-    this.trimArtistCache(32, k);
-  }
-
-  private trimArtistCache(limit: number, extraKeep?: string) {
-    const keep = this.protectedArtistKeys();
-    if (extraKeep) keep.add(extraKeep);
-    while (this.artistLru.length > limit) {
-      const dropIdx = this.artistLru.findIndex((x) => !keep.has(x));
-      if (dropIdx === -1) break;
-      const victim = this.artistLru.splice(dropIdx, 1)[0];
-      delete this.artists[victim];
-      delete this.artistPreloadDone[victim];
-    }
-  }
-
   /** Evicts cached covers, artist pages, and badge/photo lookups under RAM pressure. */
   trimMemory(hard: boolean) {
     backend().trimCovers?.(hard ? 12 : 48);
-    this.trimArtistCache(hard && !isArtistView(this.view) ? 0 : hard ? 1 : 2);
-    const cap = hard ? 0 : 48;
-    const protect = hard ? undefined : this.protectedArtistKeys();
-    pruneTrackedKeys(this.photoAsked, this.artistPhotos, cap, [this.artistPhotoSettled], protect);
-    pruneTrackedKeys(this.verifiedAsked, this.verified, cap, [], protect);
-    if (hard) this.warmedImages.clear();
+    this.artistState.trimMemory(hard, isArtistView(this.view));
     trimReveals(hard ? 0 : 64);
-    if (hard && this.view !== "search") this.clearSearchState();
+    if (hard && this.view !== "search") this.searchController.clearSearchState();
     if (this.view !== "list") this.openList = null;
     if (this.view !== "profile") this.openProfile = null;
     if (this.view !== "section") this.section = null;
@@ -884,9 +554,9 @@ class App {
       audioFx.onTrackKey(key, this.config.audio.fx_tracks);
       this.loadLyrics();
       this.preloadTrackArtists(p.current!);
-      this.scheduleUpcomingArtistPreload();
+      this.artistState.scheduleUpcomingArtistPreload();
     } else if (p.repeat !== prevRepeat && p.repeat === "all") {
-      this.scheduleUpcomingArtistPreload();
+      this.artistState.scheduleUpcomingArtistPreload();
     }
     this.scheduleClock();
   }
@@ -1203,7 +873,7 @@ class App {
   private queueWait = 0;
   private queueShow(q: QueueState) {
     this.queue = q;
-    this.scheduleUpcomingArtistPreload();
+    this.artistState.scheduleUpcomingArtistPreload();
     this.queueWant = queueSig(q);
     clearTimeout(this.queueWait);
     // The core said something else after all: its queue wins.
@@ -1212,7 +882,7 @@ class App {
       this.queueSettled();
       if (held) {
         this.queue = held;
-        this.scheduleUpcomingArtistPreload();
+        this.artistState.scheduleUpcomingArtistPreload();
       }
     }, 1500) as unknown as number;
   }
@@ -1634,7 +1304,8 @@ class App {
   }
   private readMainScrollTop(): number {
     const sc = typeof document !== "undefined" ? document.getElementById("main-scroll") : null;
-    return sc ? Math.max(0, Math.round(sc.scrollTop)) : 0;
+    // Save the position within the list, excluding any temporary search bar space.
+    return sc ? Math.max(0, Math.round(sc.scrollTop - Number(sc.dataset.scrollInset || 0))) : 0;
   }
   setPendingScroll(top: number | null | undefined) {
     this.pendingScrollTop = top != null && Number.isFinite(top) && top > 0 ? Math.max(0, Math.round(top)) : null;
@@ -1667,17 +1338,6 @@ class App {
       scrollTop: this.readMainScrollTop(),
     };
   }
-  private clearSearchState() {
-    clearTimeout(this.searchTimer);
-    if (
-      this.search.query || this.search.tracks.length || this.search.artists.length
-      || this.search.albums.length || this.search.suggestions.length || this.search.lyric_hits.length
-      || this.search.errors.length || this.search.loading || this.search.error
-    ) {
-      this.search = emptySearch();
-    }
-    backend().call("release_search").catch(() => {});
-  }
   private trimOffscreen(prevView: View, sameTargetChanged = false) {
     if (this.view !== "list") this.openList = null;
     if (!isArtistView(this.view)) this.openArtist = null;
@@ -1686,13 +1346,11 @@ class App {
     if (this.view !== "plugin") this.openPlugin = null;
     // Artist pages opened lately stay, so going back to one is instant
     // (memory pressure still empties them: trimMemory).
-    this.trimArtistCache(32);
-    if (prevView === "search" && this.view !== "search") this.clearSearchState();
+    this.artistState.trimArtistCache(32);
+    if (prevView === "search" && this.view !== "search") this.searchController.clearSearchState();
     if (prevView !== this.view || sameTargetChanged) {
-      const protect = this.protectedArtistKeys();
       backend().trimCovers?.(320);
-      pruneTrackedKeys(this.photoAsked, this.artistPhotos, 256, [this.artistPhotosLow, this.artistPhotosMedium, this.artistPhotoSettled], protect);
-      pruneTrackedKeys(this.verifiedAsked, this.verified, 256, [], protect);
+      this.artistState.trimLookups();
       trimReveals(256);
     }
   }
@@ -1741,56 +1399,6 @@ class App {
       }
     });
   }
-  private artistFreshAt = new Map<string, string>();
-  private isArtistClientFresh(k: string): boolean {
-    const cur = this.artists[k];
-    if (!cur || cur.loading || cur.info_loading || !cur.tracks.length || !cur.info) return false;
-    const raw = this.artistFreshAt.get(k);
-    if (!raw) return false;
-    const ds = this.config.storage?.data_saver ? "1" : "0";
-    if (!raw.startsWith(`${ds}:`)) return false;
-    const ts = Number(raw.slice(2));
-    return Number.isFinite(ts) && Date.now() - ts < 5 * 60_000;
-  }
-  private fetchArtist(name: string, force = false) {
-    const k = name.toLowerCase();
-    const cur = this.artists[k];
-    if (!force && this.isArtistClientFresh(k)) {
-      // Recently visited & already warm in RAM: touch LRU and skip redundant IPC round-trip.
-      const idx = this.artistLru.indexOf(k);
-      if (idx !== -1) this.artistLru.splice(idx, 1);
-      this.artistLru.push(k);
-      return;
-    }
-    if (!cur) {
-      this.artists[k] = { name, tracks: [], loading: true, info_loading: true, info: null, similar: [], releases: [] };
-    } else if (!cur.tracks.length && !cur.loading) {
-      this.artists[k] = { ...cur, loading: true };
-    }
-    this.scheduleClock();
-    backend().call<ArtistPage>("artist", { name }).then((a) => {
-      if (!a) {
-        if (this.artists[k]?.loading) this.artists[k] = { ...this.artists[k], loading: false, info_loading: false };
-        return;
-      }
-      this.cacheArtist(a, k);
-    }).catch(() => {
-      if (this.artists[k]) {
-        this.artists[k] = { ...this.artists[k], loading: false, info_loading: false };
-      }
-    });
-  }
-  retryArtist(name: string) {
-    name = primaryArtist(name);
-    if (!name) return;
-    const k = name.toLowerCase();
-    this.artistFreshAt.delete(k);
-    const cur = this.artists[k];
-    this.artists[k] = cur
-      ? { ...cur, loading: true, info_loading: !cur.info }
-      : { name, tracks: [], loading: true, info_loading: true, info: null, similar: [], releases: [] };
-    this.fetchArtist(name, true);
-  }
   private applyRoute(r: Route) {
     const prev = this.view;
     this.setPendingScroll(r.scrollTop);
@@ -1808,7 +1416,7 @@ class App {
     } else if (r.view === "list" && r.list?.kind === "album" && !r.list.tracks.length && !r.list.artist.startsWith("@")) {
       this.fetchAlbumTracks(r.list);
     } else if (isArtistView(r.view) && r.artist && !this.artists[r.artist.toLowerCase()]) {
-      this.fetchArtist(r.artist);
+      this.artistState.fetchArtist(r.artist);
     } else if (r.view === "search" && this.searchQuery.trim() && !this.search.loading && this.search.query !== this.searchQuery.trim()) {
       this.runSearch(this.searchQuery);
     }
@@ -1931,7 +1539,7 @@ class App {
     const prev = this.pushView("artist");
     this.openArtist = name;
     this.trimOffscreen(prev, true);
-    this.fetchArtist(name);
+    this.artistState.fetchArtist(name);
   }
   /** Card play button: plays an album or release without opening it. */
   async playAlbum(title: string, artist: string) {
@@ -1981,62 +1589,14 @@ class App {
   }
 
   // ---- search (app/search.rs) ----
-  private searchCache = new Map<string, { at: number; res: SearchResults }>();
-  private cacheSearchResult(r: SearchResults) {
-    const key = r.query.trim().toLowerCase();
-    if (!key || r.loading || r.error || (!r.tracks.length && !r.artists.length && !r.albums.length)) return;
-    this.searchCache.delete(key);
-    this.searchCache.set(key, { at: Date.now(), res: r });
-    if (this.searchCache.size > 32) {
-      const oldest = this.searchCache.keys().next().value;
-      if (oldest !== undefined) this.searchCache.delete(oldest);
-    }
-  }
-  setQuery(q: string) {
-    this.searchQuery = q;
-    clearTimeout(this.searchTimer);
-    if (!q.trim()) { this.search = { ...this.search, query: "", tracks: [], artists: [], albums: [], lyric_hits: [], mixes: [], loading: false }; return; }
-    if (/^(https?:\/\/|glyph:)/i.test(q.trim())) return;
-    // Reusing a finished search never sends a request, so it needn't wait for typing to stop.
-    const cached = this.searchCache.get(q.trim().toLowerCase());
-    if (cached && Date.now() - cached.at < 300_000) {
-      this.runSearch(q);
-      return;
-    }
-    this.searchTimer = window.setTimeout(() => this.runSearch(q), 110);
-  }
-  runSearch(q = this.searchQuery) {
-    clearTimeout(this.searchTimer);
-    q = q.trim();
-    if (!q) return;
-    if (/^(https?:\/\/|glyph:)/i.test(q)) return this.importText(q);
-    if (this.view !== "search") this.navigate("search");
-    const cached = this.searchCache.get(q.toLowerCase());
-    if (cached && Date.now() - cached.at < 300_000) {
-      this.search = { ...cached.res, query: q, loading: false };
-      this.scheduleClock();
-      return;
-    }
-    this.search = { query: q, tracks: [], artists: [], albums: [], suggestions: [], lyric_hits: [], mixes: [], loading: true, more: false, errors: [] };
-    this.scheduleClock();
-    backend().call<SearchResults & { paste?: string; text?: string }>("search", { query: q, page: 0 }).then((r) => {
-      if (r?.paste) return this.pasted(r.paste, r.text ?? q);
-      if (r && this.view === "search" && r.query === this.search.query) {
-        syncTrackRatings(r.tracks);
-        this.search = r;
-        this.cacheSearchResult(r);
-        this.scheduleClock();
-      }
-    }).catch(() => { if (this.view === "search" && this.search.query === q) { this.search = { ...this.search, loading: false, error: t("status.backend_offline") }; this.scheduleClock(); } });
-  }
-  /** A code or link was pasted into the search field: it is imported instead. */
-  private async pasted(kind: string, text: string) {
-    this.searchQuery = "";
-    this.search = { ...this.search, query: "", tracks: [], artists: [], albums: [], lyric_hits: [], mixes: [], loading: false, error: null };
-    if (kind === "settings") { this.pendingSettingsCode = text; this.openSettings("transfer"); }
-    else if (kind === "eq") { this.pendingEqCode = text; this.openSettings("audio"); }
-    else await this.importText(text);
-  }
+  setQuery(q: string) { this.searchController.setQuery(q); }
+  runSearch(q = this.searchQuery) { return this.searchController.runSearch(q); }
+  searchMore() { this.searchController.searchMore(); }
+  searchFor(text: string) { this.searchController.searchFor(text); }
+  removeSearchHistory(i: number) { return this.searchController.removeSearchHistory(i); }
+  pickSearch(item: Parameters<SearchController["pickSearch"]>[0]) { return this.searchController.pickSearch(item); }
+  noteSearchPick(track: Track, query?: string) { this.searchController.noteSearchPick(track, query); }
+
   /** The backend came up (or came back): what failed meanwhile loads again. */
   private onBackendReady() {
     this.loadHome();
@@ -2048,87 +1608,10 @@ class App {
       this.loadLyrics();
       this.preloadTrackArtists(this.player.current);
     }
-    this.scheduleUpcomingArtistPreload();
+    this.artistState.scheduleUpcomingArtistPreload();
     if (this.view === "search" && (this.search.error || this.search.errors.length) && this.search.query.trim()) this.runSearch(this.search.query);
     for (const [k, a] of Object.entries(this.artists)) if (a.loading) delete this.artists[k];
     if (this.view === "artist" && this.openArtist) this.openArtistPage(this.openArtist);
-  }
-  searchMore() {
-    if (!this.search.more || this.search.loading) return;
-    backend().call<SearchResults>("search_more", { query: this.search.query }).then((r) => { if (r && this.view === "search" && r.query === this.search.query) this.search = r; });
-  }
-  searchFor(text: string) { this.searchQuery = text; this.runSearch(text); }
-  removeSearchHistory(i: number) { this.library.search_history.splice(i, 1); return backend().call("search_history_remove", { index: i }); }
-  pickSearch(item: { kind: "song"; track: Track } | { kind: "artist"; name: string; track?: Track | null }) {
-    return backend().call("search_history_add", { item });
-  }
-  private pendingSearchPick: {
-    query: string;
-    track: Track;
-    key: string;
-    listenedMs: number;
-    lastTickAt: number | null;
-    sent: boolean;
-  } | null = null;
-  /** Remember that `track` was clicked from the current search so we can send
-   *  anonymous satisfied-listen (or early-skip) feedback once we know if the
-   *  user actually listened to it. */
-  noteSearchPick(track: Track, query = this.search.query) {
-    const q = query.trim();
-    if (q.length < 2 || track.id.startsWith("local:")) return;
-    // If another search pick was active and got skipped quickly, report it first.
-    if (this.pendingSearchPick && !this.pendingSearchPick.sent && this.pendingSearchPick.key !== trackKey(track)) {
-      const prev = this.pendingSearchPick;
-      if (prev.listenedMs < 12_000) {
-        this.sendSearchPick(prev, true);
-      }
-    }
-    this.pendingSearchPick = {
-      query: q,
-      track,
-      key: trackKey(track),
-      listenedMs: 0,
-      lastTickAt: null,
-      sent: false,
-    };
-  }
-  private sendSearchPick(p: NonNullable<typeof this.pendingSearchPick>, skipped: boolean) {
-    if (p.sent) return;
-    p.sent = true;
-    void backend()
-      .call("search_pick_feedback", {
-        query: p.query,
-        track: p.track,
-        listened_ms: Math.round(p.listenedMs),
-        duration_ms: p.track.duration_ms ?? null,
-        skipped,
-      })
-      .catch(() => {});
-  }
-  private tickSearchPick(p: PlayerState) {
-    const cur = this.pendingSearchPick;
-    if (!cur || cur.sent) return;
-    const playingKey = p.current ? trackKey(p.current) : null;
-    const now = performance.now();
-    if (playingKey && playingKey !== cur.key) {
-      // User switched to a different track: report early skip if < 12 s listened.
-      if (cur.listenedMs < 12_000) this.sendSearchPick(cur, true);
-      this.pendingSearchPick = null;
-      return;
-    }
-    if (playingKey === cur.key && p.status === "playing") {
-      if (cur.lastTickAt !== null) {
-        const dt = Math.min(Math.max(0, now - cur.lastTickAt), 2_000);
-        cur.listenedMs += dt;
-      }
-      cur.lastTickAt = now;
-      const dur = (p.duration ? p.duration * 1000 : 0) || cur.track.duration_ms || 0;
-      if (cur.listenedMs >= 25_000 || (dur >= 10_000 && cur.listenedMs >= dur * 0.3)) {
-        this.sendSearchPick(cur, false);
-      }
-    } else {
-      cur.lastTickAt = null;
-    }
   }
   /** A glyph.my/p/<id> link opened in the web player (the share page sends
    *  people here): the songs open as a list to play, save or open in the
@@ -2188,395 +1671,28 @@ class App {
   /** Code pasted into the search field, waiting for its settings page. */
   pendingSettingsCode = $state<string | null>(null);
   pendingEqCode = $state<string | null>(null);
-  /** Pictures of artists whose page was not opened (tiles), and verified badges. */
-  artistPhotos = $state<Record<string, string | null>>(loadArtistPhotos());
-  artistPhotosLow = $state<Record<string, string | null>>({});
-  artistPhotosMedium = $state<Record<string, string | null>>({});
-  private artistPhotoSettled = $state<Record<string, boolean>>({});
-  private artistPreloading = $state<Record<string, boolean>>({});
-  private artistPreloadDone = $state<Record<string, boolean>>({});
-  private artistPreloadInFlight = new Map<string, Promise<ArtistPage | null>>();
-  private artistPreloadRetryAt = new Map<string, number>();
-  private upcomingArtistTimer: ReturnType<typeof setTimeout> | null = null;
-  private upcomingArtistGen = 0;
-  private photoAsked = new Map<string, number>();
-  private failedPhotoUrls = new Set<string>();
-  private photoRetries = new Map<string, number>();
-  private warmedImages = new Set<string>();
-  private warmingImages = new Set<string>();
-  verified = $state<Record<string, boolean>>(loadArtistVerified());
-  private verifiedAsked = new Set<string>(Object.keys(loadArtistVerified()));
-  private verifiedRetryAt = new Map<string, number>();
-  private verifiedPending = new Map<string, string>();
-  private verifiedTimer: ReturnType<typeof setTimeout> | null = null;
 
-  /** Pre-decodes an artist banner or portrait so opening Now Playing or Artist shows it immediately. */
-  warmImage(url: string | null | undefined) {
-    if (!url || typeof Image === "undefined") return;
-    if (this.failedPhotoUrls.has(url) || this.warmedImages.has(url) || this.warmingImages.has(url)) return;
-    this.warmingImages.add(url);
-    const im = new Image();
-    im.decoding = "async";
-    const done = (ok: boolean) => {
-      this.warmingImages.delete(url);
-      if (ok) this.markImageWarm(url);
-    };
-    im.onload = () => {
-      if (typeof im.decode === "function") im.decode().then(() => done(true), () => done(true));
-      else done(true);
-    };
-    im.onerror = () => done(false);
-    im.src = url;
-  }
-
-  markImageWarm(url: string | null | undefined) {
-    if (!url || this.failedPhotoUrls.has(url)) return;
-    this.warmedImages.delete(url);
-    this.warmedImages.add(url);
-    while (this.warmedImages.size > 500) {
-      const oldest = this.warmedImages.keys().next().value;
-      if (oldest === undefined) break;
-      this.warmedImages.delete(oldest);
-    }
-  }
-
-  isImageWarm(url: string | null | undefined): boolean {
-    return !!url && this.warmedImages.has(url) && !this.failedPhotoUrls.has(url);
-  }
-
-  /** An open hover card holds its artist: it is never dropped from the cache meanwhile. */
-  holdArtist(key: string) {
-    if (key) this.heldArtists.set(key, (this.heldArtists.get(key) ?? 0) + 1);
-  }
-  releaseArtist(key: string) {
-    const n = (this.heldArtists.get(key) ?? 0) - 1;
-    if (n > 0) this.heldArtists.set(key, n);
-    else this.heldArtists.delete(key);
-  }
-
-  isArtistPreloading(name: string): boolean {
-    const k = primaryArtist(name).trim().toLowerCase();
-    return !!k && !!this.artistPreloading[k];
-  }
-
-  hasArtistPreloadDone(name: string): boolean {
-    const k = primaryArtist(name).trim().toLowerCase();
-    return !!k && !!this.artistPreloadDone[k];
-  }
-
-  /**
-   * Quietly preloads an artist's banner, portrait, and fan count in the
-   * background without pushing the artist into the sidebar's recent list.
-   */
-  preloadArtist(name: string): Promise<ArtistPage | null> {
-    if (inSideWindow() || this.backendState.kind !== "ready" || this.config.storage.data_saver) return Promise.resolve(null);
-    const who = primaryArtist(name).trim();
-    const k = who.toLowerCase();
-    if (!k) return Promise.resolve(null);
-    const existing = this.artists[k];
-    if (existing && !existing.loading && !existing.info_loading) {
-      if (existing.info?.banner) this.warmImage(existing.info.banner);
-      if (existing.info?.photo) this.warmImage(existing.info.photo);
-      this.artistPreloadDone[k] = true;
-      return Promise.resolve(existing);
-    }
-    const inflight = this.artistPreloadInFlight.get(k);
-    if (inflight) return inflight;
-    const retryAt = this.artistPreloadRetryAt.get(k);
-    if (this.artistPreloadDone[k] && (retryAt === undefined || performance.now() < retryAt)) {
-      return Promise.resolve(existing ?? null);
-    }
-    this.artistPreloading[k] = true;
-    const p = backend().call<ArtistPage>("artist", { name: who, quiet: true }).then((a) => {
-      if (a) this.cacheArtist(a, k);
-      this.artistPreloadDone[k] = true;
-      this.artistPreloadRetryAt.delete(k);
-      return a ?? null;
-    }).catch(() => {
-      this.artistPreloadDone[k] = true;
-      this.artistPreloadRetryAt.set(k, performance.now() + 30_000);
-      return null;
-    }).finally(() => {
-      delete this.artistPreloading[k];
-      this.artistPreloadInFlight.delete(k);
-    });
-    this.artistPreloadInFlight.set(k, p);
-    return p;
-  }
-
-  /** Preloads the song's main artist (banner, pfp, fans) and featured artists' pfps. */
-  preloadTrackArtists(track: Track | null | undefined): Promise<ArtistPage | null> {
-    if (!track || inSideWindow() || this.backendState.kind !== "ready") return Promise.resolve(null);
-    const people = trackPeople(track);
-    const main = people[0]?.name ?? primaryArtist(track.artist);
-    for (const feat of people.slice(1)) {
-      const p = this.artistPhoto(feat.name);
-      if (p) this.warmImage(p);
-    }
-    return main ? this.preloadArtist(main) : Promise.resolve(null);
-  }
-
-  /**
-   * Debounces and sequentially preloads the artists of the next three tracks
-   * in the queue so skipping or auto-advancing already has banner, pfp, and
-   * fan count ready in memory.
-   */
-  private scheduleUpcomingArtistPreload() {
-    if (this.upcomingArtistTimer) {
-      clearTimeout(this.upcomingArtistTimer);
-      this.upcomingArtistTimer = null;
-    }
-    const gen = ++this.upcomingArtistGen;
-    if (inSideWindow() || this.backendState.kind !== "ready") return;
-    this.upcomingArtistTimer = setTimeout(() => {
-      this.upcomingArtistTimer = null;
-      if (gen !== this.upcomingArtistGen || inSideWindow() || this.backendState.kind !== "ready") return;
-      const upcoming = upcomingQueueTracks(this.queue, this.player.repeat, 3);
-      if (!upcoming.length) return;
-      void (async () => {
-        const seenMain = new Set<string>();
-        const curMain = this.player.current ? primaryArtist(this.player.current.artist).trim().toLowerCase() : "";
-        if (curMain) seenMain.add(curMain);
-        for (const tr of upcoming) {
-          if (gen !== this.upcomingArtistGen || this.backendState.kind !== "ready") return;
-          const people = trackPeople(tr);
-          const main = people[0]?.name ?? primaryArtist(tr.artist);
-          const k = primaryArtist(main).trim().toLowerCase();
-          for (const feat of people.slice(1)) {
-            const p = this.artistPhoto(feat.name);
-            if (p) this.warmImage(p);
-          }
-          if (k && !seenMain.has(k)) {
-            seenMain.add(k);
-            await this.preloadArtist(main);
-          }
-        }
-      })();
-    }, 600);
-  }
-
-  /** A cached artist photo failed to load (file gone or broken URL): forget it and retry once. */
-  dropArtistPhoto(name: string, failedUrl?: string | null) {
-    const k = primaryArtist(name).toLowerCase();
-    if (!k) return;
-    if (failedUrl) {
-      this.failedPhotoUrls.add(failedUrl);
-      this.warmedImages.delete(failedUrl);
-    }
-    const pg = this.artists[k];
-    if (pg?.info) {
-      const dropHigh = pg.info.photo && (!failedUrl || pg.info.photo === failedUrl);
-      const dropMed = pg.info.photo_medium && (!failedUrl || pg.info.photo_medium === failedUrl);
-      const dropLow = pg.info.photo_low && (!failedUrl || pg.info.photo_low === failedUrl);
-      if (dropHigh || dropMed || dropLow) {
-        this.artists[k] = {
-          ...pg,
-          info: {
-            ...pg.info,
-            ...(dropHigh ? { photo: null } : {}),
-            ...(dropMed ? { photo_medium: null } : {}),
-            ...(dropLow ? { photo_low: null } : {}),
-          },
-        };
-      }
-    }
-    let changed = false;
-    if (this.artistPhotos[k]) {
-      this.failedPhotoUrls.add(this.artistPhotos[k]!);
-      delete this.artistPhotos[k];
-      changed = true;
-    }
-    if (this.artistPhotosMedium[k]) {
-      this.failedPhotoUrls.add(this.artistPhotosMedium[k]!);
-      delete this.artistPhotosMedium[k];
-    }
-    if (this.artistPhotosLow[k]) {
-      this.failedPhotoUrls.add(this.artistPhotosLow[k]!);
-      delete this.artistPhotosLow[k];
-    }
-    if (changed) saveArtistPhotos($state.snapshot(this.artistPhotos) as Record<string, string | null>);
-    const tries = this.photoRetries.get(k) ?? 0;
-    if (tries < 1) {
-      this.photoRetries.set(k, tries + 1);
-      delete this.artistPhotoSettled[k];
-      this.photoAsked.delete(k);
-    } else {
-      this.artistPhotoSettled[k] = true;
-    }
-  }
-  artistPhotoLoading(name: string): boolean {
-    const k = primaryArtist(name).toLowerCase();
-    if (!k) return false;
-    const ds = Boolean(this.config.storage?.data_saver);
-    const pageLow = this.artists[k]?.info?.photo_low;
-    const pageHigh = this.artists[k]?.info?.photo;
-    if (pageLow && !this.failedPhotoUrls.has(pageLow)) return false;
-    if (!ds && pageHigh && !this.failedPhotoUrls.has(pageHigh)) return false;
-    const cachedLow = this.artistPhotosLow[k];
-    if (cachedLow && !this.failedPhotoUrls.has(cachedLow)) return false;
-    const cachedPhoto = this.artistPhotos[k];
-    if (cachedPhoto && !this.failedPhotoUrls.has(cachedPhoto)) return false;
-    const pg = this.artists[k];
-    if (pg?.info_loading || this.artistPreloading[k]) return true;
-    if (this.artistPhotoSettled[k]) return false;
-    if (pg && !pg.loading && !pg.info_loading) return false;
-    return this.backendState.kind === "ready" || this.backendState.kind === "connecting";
-  }
-
-  /**
-   * Returns 3-tier (low / medium / high) portrait URLs for an artist.
-   * Under Data Saver, `medium` and `high` are always `null` so only low-res images are fetched.
-   */
-  artistPhotoPair(name: string): ImagePair {
-    const k = primaryArtist(name).toLowerCase();
-    if (!k) return { low: null, medium: null, high: null };
-    const ds = Boolean(this.config.storage?.data_saver);
-    const ok = (u: string | null | undefined) => (u && !this.failedPhotoUrls.has(u) ? u : null);
-    const pgInfo = this.artists[k]?.info;
-    const knownHigh = ok(pgInfo?.photo) ?? ok(this.artistPhotos[k]);
-    const knownMedium = !ds
-      ? (ok(pgInfo?.photo_medium)
-        ?? ok(this.artistPhotosMedium[k])
-        ?? (knownHigh && /^https?:\/\//i.test(knownHigh) ? ok(mediumQualityUrl(knownHigh)) : null))
-      : null;
-    const knownLow = ok(pgInfo?.photo_low)
-      ?? ok(this.artistPhotosLow[k])
-      ?? (knownHigh && /^https?:\/\//i.test(knownHigh) ? ok(lowQualityUrl(knownHigh)) : null);
-
-    const needFetch = ds ? !knownLow : (!knownHigh);
-    const at = this.photoAsked.get(k);
-    if (needFetch && this.backendState.kind === "ready" && (at === undefined || performance.now() - at > 30_000)) {
-      const protect = this.protectedArtistKeys();
-      pruneTrackedKeys(this.photoAsked, this.artistPhotos, 299, [this.artistPhotosLow, this.artistPhotosMedium, this.artistPhotoSettled], protect);
-      this.photoAsked.set(k, performance.now());
-      const reqName = primaryArtist(name).trim() || k;
-      backend().call<{ low?: string | null; medium?: string | null; high?: string | null } | undefined>("artist_photo_pair", { name: reqName }).then(async (pair) => {
-        let low = pair?.low ?? null;
-        let medium = pair?.medium ?? null;
-        let high = pair?.high ?? null;
-        if (pair === undefined) {
-          const single = await backend().call<string | null>("artist_photo", { name: reqName }).catch(() => null);
-          if (single) {
-            low = /^https?:\/\//i.test(single) ? lowQualityUrl(single) : single;
-            medium = ds ? null : (/^https?:\/\//i.test(single) ? mediumQualityUrl(single) : single);
-            high = ds ? null : (/^https?:\/\//i.test(single) ? highQualityUrl(single) : single);
-          }
-        }
-        if (low && !this.failedPhotoUrls.has(low)) {
-          this.artistPhotosLow[k] = low;
-        }
-        if (!ds && medium && !this.failedPhotoUrls.has(medium)) {
-          this.artistPhotosMedium[k] = medium;
-        }
-        if (!ds && high && !this.failedPhotoUrls.has(high)) {
-          this.artistPhotos[k] = high;
-          this.warmImage(high);
-          saveArtistPhotos($state.snapshot(this.artistPhotos) as Record<string, string | null>);
-        }
-        this.artistPhotoSettled[k] = true;
-      }).catch(() => {
-        this.artistPhotoSettled[k] = true;
-      });
-    }
-    if (ds) {
-      return { low: knownLow, medium: null, high: null };
-    }
-    return { low: knownLow ?? knownMedium ?? knownHigh, medium: knownMedium ?? knownHigh, high: knownHigh };
-  }
-
-  artistPhoto(name: string): string | null {
-    const pair = this.artistPhotoPair(name);
-    return this.config.storage?.data_saver ? pair.low : (pair.high ?? pair.low);
-  }
-  /** Is the artist verified? Coalesced into batch `/v1/artists/meta` calls; transient failures retry after a cooldown. */
-  isVerifiedArtist(name: string): boolean {
-    const who = primaryArtist(name).trim();
-    const k = who.toLowerCase();
-    if (!k) return false;
-    const page = this.artists[k]?.info;
-    if (page && typeof page.verified === "boolean") return page.verified;
-    if (k in this.verified) return this.verified[k];
-    if (this.backendState.kind === "ready" && !this.verifiedAsked.has(k)) {
-      const retryAt = this.verifiedRetryAt.get(k);
-      if (retryAt !== undefined && performance.now() < retryAt) return false;
-      pruneTrackedKeys(this.verifiedAsked, this.verified, 299);
-      this.verifiedAsked.add(k);
-      this.verifiedPending.set(k, who);
-      if (!this.verifiedTimer) {
-        this.verifiedTimer = setTimeout(() => {
-          this.verifiedTimer = null;
-          void this.flushVerifiedBatch();
-        }, 40);
-      }
-    }
-    return false;
-  }
-
-  private async flushVerifiedBatch() {
-    if (!this.verifiedPending.size) return;
-    const entries = [...this.verifiedPending.entries()];
-    this.verifiedPending.clear();
-    const retryAfter = performance.now() + 60_000;
-    for (let i = 0; i < entries.length; i += 25) {
-      const slice = entries.slice(i, i + 25);
-      const names = slice.map(([, original]) => original);
-      const batchKeys = new Set(slice.map(([k]) => k));
-      try {
-        const items = await backend().call<ArtistMetaItem[]>("artists_meta", { names });
-        const answered = new Set<string>();
-        let verifiedChanged = false;
-        let photosChanged = false;
-        for (const item of items ?? []) {
-          const ik = primaryArtist(item.name).toLowerCase();
-          if (!ik) continue;
-          if (typeof item.verified === "boolean") {
-            if (this.verified[ik] !== item.verified) verifiedChanged = true;
-            this.verified[ik] = item.verified;
-            this.verifiedRetryAt.delete(ik);
-            answered.add(ik);
-          }
-          const ds = Boolean(this.config.storage?.data_saver);
-          const low = item.photo_low ?? (item.photo ? lowQualityUrl(item.photo) : null);
-          const med = !ds ? (item.photo_medium ?? (item.photo ? mediumQualityUrl(item.photo) : null)) : null;
-          if (low && !this.artistPhotosLow[ik] && !this.failedPhotoUrls.has(low)) {
-            this.artistPhotosLow[ik] = low;
-            this.artistPhotoSettled[ik] = true;
-          }
-          if (med && !this.artistPhotosMedium[ik] && !this.failedPhotoUrls.has(med)) {
-            this.artistPhotosMedium[ik] = med;
-            this.artistPhotoSettled[ik] = true;
-          }
-          if (!ds && item.photo && !this.artistPhotos[ik] && !this.artists[ik]?.info?.photo && !this.failedPhotoUrls.has(item.photo)) {
-            this.artistPhotos[ik] = highQualityUrl(item.photo);
-            this.artistPhotoSettled[ik] = true;
-            photosChanged = true;
-          }
-        }
-        if (verifiedChanged) saveArtistVerified($state.snapshot(this.verified) as Record<string, boolean>);
-        if (photosChanged) saveArtistPhotos($state.snapshot(this.artistPhotos) as Record<string, string | null>);
-        // Any artist whose verification was deferred (`null`) can retry after cooldown.
-        for (const k of batchKeys) {
-          if (!answered.has(k)) {
-            this.verifiedAsked.delete(k);
-            this.verifiedRetryAt.set(k, retryAfter);
-          }
-        }
-      } catch {
-        // Fallback for older backends without `artists_meta`: per-name `artist_verified`.
-        for (const [k, original] of slice) {
-          backend().call<boolean>("artist_verified", { name: original }).then((v) => {
-            if (typeof v === "boolean") {
-              this.verified[k] = v;
-              saveArtistVerified($state.snapshot(this.verified) as Record<string, boolean>);
-            }
-          }).catch(() => {
-            this.verifiedAsked.delete(k);
-            this.verifiedRetryAt.set(k, retryAfter);
-          });
-        }
-      }
-    }
-  }
+  get artists() { return this.artistState.artists; }
+  set artists(pages: Record<string, ArtistPage>) { this.artistState.artists = pages; }
+  get artistPhotos() { return this.artistState.artistPhotos; }
+  get artistPhotosLow() { return this.artistState.artistPhotosLow; }
+  get artistPhotosMedium() { return this.artistState.artistPhotosMedium; }
+  get verified() { return this.artistState.verified; }
+  retryArtist(name: string) { this.artistState.retryArtist(name); }
+  warmImage(url: string | null | undefined) { this.artistState.warmImage(url); }
+  markImageWarm(url: string | null | undefined) { this.artistState.markImageWarm(url); }
+  isImageWarm(url: string | null | undefined) { return this.artistState.isImageWarm(url); }
+  holdArtist(key: string) { this.artistState.holdArtist(key); }
+  releaseArtist(key: string) { this.artistState.releaseArtist(key); }
+  isArtistPreloading(name: string) { return this.artistState.isArtistPreloading(name); }
+  hasArtistPreloadDone(name: string) { return this.artistState.hasArtistPreloadDone(name); }
+  preloadArtist(name: string) { return this.artistState.preloadArtist(name); }
+  preloadTrackArtists(track: Track | null | undefined) { return this.artistState.preloadTrackArtists(track); }
+  dropArtistPhoto(name: string, failedUrl?: string | null) { this.artistState.dropArtistPhoto(name, failedUrl); }
+  artistPhotoLoading(name: string) { return this.artistState.artistPhotoLoading(name); }
+  artistPhotoPair(name: string) { return this.artistState.artistPhotoPair(name); }
+  artistPhoto(name: string) { return this.artistState.artistPhoto(name); }
+  isVerifiedArtist(name: string) { return this.artistState.isVerifiedArtist(name); }
   loadLyrics() {
     const cur = this.player.current;
     if (!cur) return;
@@ -2649,13 +1765,7 @@ class App {
     const nextDataSaver = Boolean(this.config.storage?.data_saver);
     if (this.config.language) setLang(this.config.language);
     if (wasDataSaver !== nextDataSaver) {
-      this.photoAsked.clear();
-      this.artistFreshAt.clear();
-      this.artistPreloadDone = {};
-      for (const k of Object.keys(this.artists)) {
-        if (k !== this.openArtist?.toLowerCase()) delete this.artists[k];
-      }
-      this.artistLru = this.artistLru.filter((k) => k === this.openArtist?.toLowerCase());
+      this.artistState.resetForDataSaver();
     }
     this.configDirty = true;
     if (!this.configFlushing) {
@@ -2671,7 +1781,7 @@ class App {
           if (wasDataSaver !== nextDataSaver && this.openArtist) {
             const open = this.openArtist;
             void backend().call<ArtistPage>("artist", { name: open, quiet: true }).then((a) => {
-              if (a) this.cacheArtist(a, open.toLowerCase());
+              if (a) this.artistState.cacheArtist(a, open.toLowerCase());
             }).catch(() => {});
           }
         } finally {

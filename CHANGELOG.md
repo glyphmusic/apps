@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.18.0 - 2026-12-12
 
 ### Added
 
@@ -17,6 +17,11 @@
 - Artist portraits and verification badges share batched server requests. Cover and album lookups share matching requests.
 - Desktop and mobile keep the connection pool and cached covers when reconnecting. Playlist imports can fall back locally during long server pauses.
 - Updates on the Latest channel can install a signed build as soon as it is ready for your platform, even if another platform is still building. Older apps need the combined checksums for automatic installation.
+- Split the app, web player and recommendation code into smaller modules for playback, accounts, discovery and library management.
+
+### Fixed
+
+- On phones, the header stays steady and the search bar stays hidden when you scroll back to the top of a playlist or album. Pull down again to search or sort.
 
 ## 0.17.12 - 2026-12-12
 

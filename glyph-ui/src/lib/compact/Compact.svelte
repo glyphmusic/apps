@@ -411,7 +411,15 @@
     </div>
   {/if}
 
-  <main class="main scroll" class:pull-home={app.view === "home"} id="main-scroll" bind:this={mainEl} onscroll={onScroll} use:pullRefresh={{ enabled: app.view === "home", refresh: () => app.loadHome() }}>
+  <main
+    class="main scroll"
+    class:pull-page={app.view === "home" || ownList}
+    id="main-scroll"
+    data-scroll-inset={ownList ? phone.listRevealH : undefined}
+    bind:this={mainEl}
+    onscroll={onScroll}
+    use:pullRefresh={{ enabled: app.view === "home", refresh: () => app.loadHome() }}
+  >
     {#if app.view === "home" && pulled}
       <div class="ptr-at"><div class="ptr" class:busy={pull.busy} class:live={pull.dragging} aria-hidden="true" style:opacity={pull.busy ? 1 : pullK} style:transform="translateY({pull.y - 44}px)">
         <span class="ptr-ic" style:transform={pull.busy ? undefined : `rotate(${pullK * 270}deg)`}><Icon name="refresh-cw" size={18} color={pullK >= 1 || pull.busy ? "#fff" : "rgba(255,255,255,.7)"} /></span>
@@ -535,9 +543,10 @@
      restored position (Back, tab switch) down by the height it removed. */
   .main { flex: 1; min-height: 0; scroll-timeline: --page block; overflow-anchor: none; }
   .pad { padding: 0 16px; }
+  /* Avoid native edge bounce on pages with a pull gesture. */
+  .main.pull-page { overscroll-behavior-y: none; }
   /* Pull to refresh (pull-refresh.svelte.ts): the page follows the finger,
      then glides back; the round mark comes down above it. */
-  .main.pull-home { overscroll-behavior-y: none; }
   .ptr-at { position: sticky; top: 0; height: 0; z-index: 2; }
   .pull-body { transition: transform .34s var(--ease); }
   .pull-body.live, .ptr.live { transition: none; }

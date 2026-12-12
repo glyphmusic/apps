@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { REVEAL_BAR_H, REVEAL_NO_ART_H, REVEAL_TOP_BAR, revealHeight, revealOpacity, revealSettleScroll, revealSnapTarget } from "../compact/list-reveal";
+import { REVEAL_BAR_H, REVEAL_NO_ART_H, REVEAL_TOP_BAR, canRevealOnPull, revealHeight, revealOpacity, revealSettleScroll, revealSnapTarget } from "../compact/list-reveal";
 import { clampDragSlot, dragShift } from "../pages/lists/list-drag";
 
 describe("mobile list pull-to-reveal threshold", () => {
@@ -14,18 +14,28 @@ describe("mobile list pull-to-reveal threshold", () => {
     expect(revealOpacity(20, 98)).toBeGreaterThan(0.5);
   });
 
-  it("snaps at midpoint, stops on deep fling, and keeps open during search", () => {
-    const h = 98;
-    expect(revealSnapTarget({ scrollTop: 30, revealH: h, keepOpen: false, startedDeep: false })).toBe(0);
-    expect(revealSnapTarget({ scrollTop: 70, revealH: h, keepOpen: false, startedDeep: false })).toBe(h);
-    expect(revealSnapTarget({ scrollTop: 0, revealH: h, keepOpen: false, startedDeep: false })).toBeNull();
-    expect(revealSnapTarget({ scrollTop: h, revealH: h, keepOpen: false, startedDeep: false })).toBeNull();
+  it("excludes the bar for the entire return gesture, then allows a new pull at the top", () => {
+    for (const h of [revealHeight(true, false), revealHeight(true, true)]) {
+      for (const depth of [38, 840]) {
+        expect(canRevealOnPull(h + depth, h, false)).toBe(false);
+        expect(revealSettleScroll({ isNewList: false, prevRevealH: h, nextRevealH: 0, currentScrollTop: h + depth })).toBe(depth);
+        expect(canRevealOnPull(depth, 0, false)).toBe(false);
+        expect(canRevealOnPull(h + depth, h, true)).toBe(true);
+      }
+      expect(revealSnapTarget({ scrollTop: 0, revealH: 0, keepOpen: false })).toBeNull();
+      expect(canRevealOnPull(0, 0, false)).toBe(true);
+      expect(canRevealOnPull(h + 0.5, h, false)).toBe(true);
+    }
+  });
 
-    expect(revealSnapTarget({ scrollTop: 0, revealH: h, keepOpen: false, startedDeep: true })).toBe(h);
-    expect(revealSnapTarget({ scrollTop: 20, revealH: h, keepOpen: false, startedDeep: true })).toBe(h);
-
-    expect(revealSnapTarget({ scrollTop: 65, revealH: h, keepOpen: true, startedDeep: true })).toBe(0);
-    expect(revealSnapTarget({ scrollTop: 0, revealH: h, keepOpen: true, startedDeep: false })).toBeNull();
+  it("snaps an intentional pull at midpoint and keeps an active search open", () => {
+    const h = revealHeight(true, false);
+    expect(revealSnapTarget({ scrollTop: 30, revealH: h, keepOpen: false })).toBe(0);
+    expect(revealSnapTarget({ scrollTop: 70, revealH: h, keepOpen: false })).toBe(h);
+    expect(revealSnapTarget({ scrollTop: 0, revealH: h, keepOpen: false })).toBeNull();
+    expect(revealSnapTarget({ scrollTop: h, revealH: h, keepOpen: false })).toBeNull();
+    expect(revealSnapTarget({ scrollTop: 65, revealH: h, keepOpen: true })).toBe(0);
+    expect(revealSnapTarget({ scrollTop: 0, revealH: h, keepOpen: true })).toBeNull();
   });
 
   it("settles scroll on list open, async load, pick mode, and back/forward restore", () => {

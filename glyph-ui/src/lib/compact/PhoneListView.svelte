@@ -36,7 +36,7 @@
   import { albumSkeletonCount, downloadSummary, downloadsView, listSort, openNameDialog, playListTracks, removeDownloads, shownTracks, sortId, toggleListShuffle } from "../pages/lists/actions";
   import { cachedAlbumKind } from "../pages/lists/albumMeta.svelte";
   import { phone, scrollFx } from "./cstate.svelte";
-  import { REVEAL_BAR_H, REVEAL_TOP_BAR, revealHeight, revealOpacity, revealSettleScroll, revealSnapTarget } from "./list-reveal";
+  import { REVEAL_BAR_H, REVEAL_TOP_BAR, canRevealOnPull, revealHeight, revealOpacity, revealSettleScroll, revealSnapTarget } from "./list-reveal";
   import { paletteFromColor } from "../glow";
   import { themeColors } from "../theme";
   import { ensureCoverPalette, ensureUrlPalette, getCoverPalette, getUrlPalette, pickMosaicPalette, rgbCss } from "./cover-palette.svelte";
@@ -159,7 +159,7 @@
     const dark = rgbCss([main[0] * .6, main[1] * .6, main[2] * .6]);
     const mid = rgbCss(main);
     // No big cover: the glow sits higher, behind the title.
-    const cy = noArt ? (revealH > 0 ? 30 : 18) : revealH > 0 ? 48 : 38;
+    const cy = noArt ? (hasRevealBar ? 30 : 18) : hasRevealBar ? 48 : 38;
     return [
       `radial-gradient(ellipse 105% 58% at 50% ${cy}%, rgba(${mid}, .46) 0%, rgba(${dark}, .26) 50%, transparent 82%)`,
       `linear-gradient(180deg, rgba(${dark}, .62) 0%, rgba(${dark}, .52) 48%, rgba(${dark}, .24) 76%, transparent 100%)`,
@@ -168,16 +168,19 @@
 
   // Pull-to-reveal search + sort bar above the resting threshold.
   const hasRevealBar = $derived(!pickMode && !albumLoading && (tracks.length > 0 || q.length > 0));
-  const revealH = $derived(revealHeight(hasRevealBar, noArt));
+  const barH = $derived(revealHeight(hasRevealBar, noArt));
+  // Keep the hidden bar outside the native scroll range. Only a gesture
+  // starting at the top can include it, so momentum stops at the list itself.
+  let revealEnabled = $state(false);
+  const revealH = $derived(revealEnabled ? barH : 0);
+  let beforeRangeChange: number | null = null;
   const canSort = $derived(!!sortId(l));
   const sort = $derived(listSort(l));
   const keepOpen = $derived(searchFocused || q.length > 0 || app.controlMenu?.menu === "sort");
   let settledKey = $state("");
   let settledRevealH = $state(0);
   const revealSettled = $derived(settledKey === lKey && settledRevealH === revealH);
-  /** True while a fling that started deep in the list runs: the bar stays hidden. */
-  let deepFling = $state(false);
-  const barOpacity = $derived(keepOpen ? 1 : !revealSettled || deepFling ? 0 : revealOpacity(phone.scroll, revealH));
+  const barOpacity = $derived(keepOpen ? 1 : !revealSettled ? 0 : revealOpacity(phone.scroll, revealH));
 
   /** Cover shrink starts only once scrolled past the resting threshold (`revealH`). */
   const effScroll = $derived(Math.max(0, phone.scroll - revealH));
@@ -220,9 +223,10 @@
       isNewList,
       prevRevealH: prevH,
       nextRevealH: targetH,
-      currentScrollTop: sc.scrollTop,
+      currentScrollTop: beforeRangeChange ?? sc.scrollTop,
       restoredScrollTop,
     });
+    beforeRangeChange = null;
     if (nextScroll == null) return;
 
     let cancelled = false;
@@ -319,7 +323,26 @@
     return () => app.stopPicking();
   });
 
-  // Threshold snap ("Schwellenpunkt") on touch release or scroll settle.
+  function setRevealRange(sc: HTMLElement, enabled: boolean, initialDelta = 0) {
+    if (revealEnabled === enabled || !hasRevealBar) return;
+    // Shrinking the scroll range can clamp scrollTop at the bottom before
+    // the layout effect runs. Anchor to the position before the change.
+    beforeRangeChange = sc.scrollTop + initialDelta;
+    revealEnabled = enabled;
+  }
+
+  async function showFocusedBar() {
+    const sc = document.getElementById("main-scroll");
+    if (!sc) return;
+    // Keyboard focus can reach the controls before the first pull.
+    setRevealRange(sc, true);
+    await tick();
+    if (sc.scrollTop > 0 && lvEl?.contains(document.activeElement)) {
+      sc.scrollTo({ top: 0, behavior: fx.reduce || fx.still ? "instant" : "smooth" });
+    }
+  }
+
+  // Decide once per gesture, before the browser starts scrolling.
   $effect(() => {
     const sc = document.getElementById("main-scroll");
     if (!sc) return;
@@ -329,9 +352,8 @@
     ro?.observe(sc);
 
     let touching = false;
-    let startedDeep = false;
     let settleTimer = 0;
-    let deepResetTimer = 0;
+    let lastWheel = -Infinity;
 
     const snap = () => {
       clearTimeout(settleTimer);
@@ -341,44 +363,42 @@
         scrollTop: sc.scrollTop,
         revealH,
         keepOpen,
-        startedDeep,
       });
-      startedDeep = false;
       if (target != null) {
-        sc.scrollTo({ top: target, behavior: "smooth" });
+        sc.scrollTo({ top: target, behavior: fx.reduce || fx.still ? "instant" : "smooth" });
       }
     };
 
-    const onStart = () => {
+    const onStart = (event: TouchEvent) => {
+      if (event.touches.length !== 1) return;
       touching = true;
       clearTimeout(settleTimer);
-      clearTimeout(deepResetTimer);
-      startedDeep = revealH > 0 && sc.scrollTop > revealH + 80;
+      setRevealRange(sc, canRevealOnPull(sc.scrollTop, revealH, keepOpen));
     };
-    const onEnd = () => {
-      if (!touching) return;
+    const onWheel = (event: WheelEvent) => {
+      if (event.ctrlKey || !event.deltaY || !hasRevealBar) return;
+      // Momentum events belong to the same wheel/trackpad gesture.
+      const first = event.timeStamp - lastWheel > 180;
+      lastWheel = event.timeStamp;
+      if (!first) return;
+      const enabled = canRevealOnPull(sc.scrollTop, revealH, keepOpen);
+      if (!revealH && enabled && event.deltaY < 0 && event.cancelable) {
+        // The first wheel step would hit the old scroll boundary.
+        event.preventDefault();
+        setRevealRange(sc, true, event.deltaMode === WheelEvent.DOM_DELTA_PIXEL ? event.deltaY : -barH);
+      } else {
+        setRevealRange(sc, enabled);
+      }
+    };
+    const onEnd = (event: TouchEvent) => {
+      if (!touching || event.touches.length) return;
       touching = false;
+      if (!revealH) return;
       clearTimeout(settleTimer);
       settleTimer = window.setTimeout(snap, 90);
     };
     const onScroll = () => {
-      // A fast scroll up from deep in the list stops at the list's top: the
-      // search bar is not flung into view. Scrolling up again from there shows it.
-      if (startedDeep && revealH > 0 && !keepOpen && sc.scrollTop < revealH - 1) {
-        // Stop the fling for good. Only setting scrollTop lets the fling keep
-        // pulling the list down, which made the top stutter.
-        sc.style.overflowY = "hidden";
-        sc.scrollTop = revealH;
-        phone.scroll = revealH;
-        requestAnimationFrame(() => { sc.style.overflowY = ""; });
-      }
-      if (touching) return;
-      if (!startedDeep && revealH > 0 && sc.scrollTop > revealH + 80) {
-        startedDeep = true;
-      }
-      if (startedDeep !== deepFling) deepFling = startedDeep;
-      clearTimeout(deepResetTimer);
-      deepResetTimer = window.setTimeout(() => { startedDeep = false; deepFling = false; }, 240);
+      if (touching || !revealH) return;
       clearTimeout(settleTimer);
       settleTimer = window.setTimeout(snap, 140);
     };
@@ -386,14 +406,15 @@
     sc.addEventListener("touchstart", onStart, { passive: true });
     sc.addEventListener("touchend", onEnd, { passive: true });
     sc.addEventListener("touchcancel", onEnd, { passive: true });
+    sc.addEventListener("wheel", onWheel, { passive: false });
     sc.addEventListener("scroll", onScroll, { passive: true });
     return () => {
       clearTimeout(settleTimer);
-      clearTimeout(deepResetTimer);
       ro?.disconnect();
       sc.removeEventListener("touchstart", onStart);
       sc.removeEventListener("touchend", onEnd);
       sc.removeEventListener("touchcancel", onEnd);
+      sc.removeEventListener("wheel", onWheel);
       sc.removeEventListener("scroll", onScroll);
     };
   });
@@ -488,13 +509,15 @@
     data-part="list-glow"
     class:on={!!headTint}
     aria-hidden="true"
-    style:height="calc(var(--safe-top, env(safe-area-inset-top, 0px)) + {revealH + (noArt ? 300 : Math.round(art) + 210)}px)"
+    style:top="{revealH - barH}px"
+    style:height="calc(var(--safe-top, env(safe-area-inset-top, 0px)) + {barH + (noArt ? 300 : Math.round(art) + 210)}px)"
     style:background={headTint || undefined}
   ></div>
   {/if}
   {#if hasRevealBar}
     <div
       class="reveal-slot"
+      style:margin-top="{revealH - barH}px"
       style:height="{REVEAL_TOP_BAR + REVEAL_BAR_H}px"
       style:padding-top="{REVEAL_TOP_BAR}px"
     >
@@ -512,8 +535,7 @@
             spellcheck="false"
             onfocus={() => {
               searchFocused = true;
-              const sc = document.getElementById("main-scroll");
-              if (sc && sc.scrollTop > 0) sc.scrollTo({ top: 0, behavior: "smooth" });
+              void showFocusedBar();
             }}
             onblur={() => (searchFocused = false)}
           />
@@ -529,6 +551,7 @@
             class="msort"
             class:on={sort !== "custom"}
             aria-label={t("sort.title")}
+            onfocus={showFocusedBar}
             onclick={openSortMenu}
           >
             <Icon name="arrow-up-down" size={15} />

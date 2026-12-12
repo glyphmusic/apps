@@ -7,13 +7,15 @@ export const REVEAL_BAR_H = 56;
 /** Resting scroll offset for lists without cover art (keeps h1 at y = 56 px). */
 export const REVEAL_NO_ART_H = 60;
 
-/**
- * Resting scrollTop ("Schwellenpunkt") so a mobile list opens in its exact
- * default position while pulling/scrolling up reveals the search + sort bar.
- */
+/** Scroll distance needed to reveal the search and sort bar. */
 export function revealHeight(hasBar: boolean, noArt: boolean): number {
   if (!hasBar) return 0;
   return noArt ? REVEAL_NO_ART_H : REVEAL_TOP_BAR + REVEAL_BAR_H;
+}
+
+/** Sample once at gesture start. Allow for fractional scroll positions at rest. */
+export function canRevealOnPull(scrollTop: number, currentRevealH: number, keepOpen: boolean): boolean {
+  return keepOpen || scrollTop <= currentRevealH + 1;
 }
 
 /**
@@ -26,15 +28,11 @@ export function revealSnapTarget(opts: {
   scrollTop: number;
   revealH: number;
   keepOpen: boolean;
-  startedDeep: boolean;
 }): number | null {
-  const { scrollTop, revealH, keepOpen, startedDeep } = opts;
+  const { scrollTop, revealH, keepOpen } = opts;
   if (revealH <= 0) return null;
   if (keepOpen) {
     return scrollTop > 1 && scrollTop < revealH ? 0 : null;
-  }
-  if (startedDeep && scrollTop < revealH - 1) {
-    return revealH;
   }
   if (scrollTop <= 1 || scrollTop >= revealH - 1) return null;
   return scrollTop <= revealH * 0.5 ? 0 : revealH;
