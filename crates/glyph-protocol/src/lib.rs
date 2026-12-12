@@ -1190,8 +1190,9 @@ pub mod sync_kind {
     pub const SECRET: &str = "secret";
     /// Any other item, end-to-end encrypted with the account's data key: the
     /// key is a keyed hash of the real `(kind, key)`, the value
-    /// `{v, kid, n, ct}`. The server cannot read either. (Kinds are letters
-    /// and `_` only; servers refuse anything else.)
+    /// `{v, kid, op, n, ct}`. Logical deletions and ordering metadata stay
+    /// inside the authenticated ciphertext. The server cannot read either.
+    /// (Kinds are letters and `_` only; servers refuse anything else.)
     pub const E2E: &str = "sealed";
     /// An encrypted playlist; servers check its `rev` like [`PLAYLIST`].
     pub const E2E_PLAYLIST: &str = "sealed_playlist";
