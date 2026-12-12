@@ -1076,11 +1076,12 @@ impl Config {
 
     /// Missing file = defaults (and writes nothing). Env vars override keys.
     pub fn load() -> anyhow::Result<Self> {
+        crate::paths::repair_private_data_files()?;
         Self::load_from(&Self::path())
     }
 
     pub fn load_from(path: &std::path::Path) -> anyhow::Result<Self> {
-        let mut cfg = match std::fs::read_to_string(path) {
+        let mut cfg = match crate::paths::read_private_to_string(path) {
             Ok(text) => Self::from_toml(&text)
                 .map_err(|e| anyhow::anyhow!("invalid {}: {e}", path.display()))?,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Config::default(),
@@ -1189,7 +1190,7 @@ impl Config {
         // Do not persist keys that only exist because of an env var.
         out.keys = self.persisted_keys();
         let text = toml::to_string_pretty(&out)?;
-        crate::paths::write_atomic(path, text.as_bytes())
+        crate::paths::write_private_atomic(path, text.as_bytes())
     }
 }
 
@@ -1322,6 +1323,12 @@ mod tests {
         cfg.save_to(&p).unwrap();
         let again = Config::load_from(&p).unwrap();
         assert_eq!(again.keys.lastfm.as_deref(), Some("k"));
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(std::fs::metadata(p.parent().unwrap()).unwrap().permissions().mode() & 0o777, 0o700);
+            assert_eq!(std::fs::metadata(p).unwrap().permissions().mode() & 0o777, 0o600);
+        }
     }
 
     #[test]
