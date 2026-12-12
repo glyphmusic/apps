@@ -482,7 +482,6 @@ pub fn take_locked(st: &mut SyncState) -> Vec<SyncItem> {
 pub enum Source {
     Escrow,
     Password,
-    Device,
     Pairing,
     /// A rotated key, proven by the previous one.
     Rotation,
@@ -495,9 +494,6 @@ pub struct Choice<'a> {
     pub current: Option<&'a DataKey>,
     pub pw_key: Option<&'a [u8; 32]>,
     pub device: &'a e2e::DeviceKey,
-    /// The official server: its sign-in page is trusted anyway, so keys it
-    /// relays between devices are too.
-    pub official: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -526,27 +522,20 @@ pub fn choose(e: &E2eState, c: &Choice) -> Chosen {
             return Chosen::Take(k, Source::Password);
         }
     }
-    let env = e.keyring.get(&format!("{}{}", e2e::ENV, c.device_id)).filter(|v| v["kid"].as_str() == Some(main.kid.as_str()));
-    let opened = env.and_then(|v| e2e::open_from_device(c.device_id, c.device, v).map(|k| (k, v)));
     match c.current {
         None => {
             if let Some(k) = main.escrow.clone() {
                 return Chosen::Take(k, Source::Escrow);
             }
-            // Nothing here proves who sealed it, except the trusted server.
-            if let (true, Some((k, _))) = (c.official, opened) {
-                return Chosen::Take(k, Source::Device);
-            }
             Chosen::Locked
         }
         Some(old) => {
+            let env = e.keyring.get(&format!("{}{}", e2e::ENV, c.device_id)).filter(|v| v["kid"].as_str() == Some(main.kid.as_str()));
+            let opened = env.and_then(|v| e2e::open_from_device(c.device_id, c.device, v).map(|k| (k, v)));
             if let Some((k, v)) = opened {
-                // A rotation from a key the server never had, or the trusted server.
+                // A rotation from a key the server never had.
                 if !e.escrowed.contains(&old.kid()) && e2e::rotation_proven(v, c.device_id, old) {
                     return Chosen::Take(k, Source::Rotation);
-                }
-                if c.official {
-                    return Chosen::Take(k, Source::Device);
                 }
             }
             if let Some(k) = main.escrow.clone() {
@@ -686,27 +675,31 @@ mod tests {
     fn key_selection_and_rotation_proofs() {
         let k = DataKey::generate();
         let dk = e2e::DeviceKey::generate();
-        let c = |current, pw_key, official| Choice { account_id: "acc", device_id: "d1", current, pw_key, device: &dk, official };
-        assert_eq!(choose(&E2eState::default(), &c(None, None, false)), Chosen::NoKeyring);
-        assert_eq!(choose(&with_main(&k, None, true), &c(None, None, false)), Chosen::Take(k.clone(), Source::Escrow));
-        assert_eq!(choose(&with_main(&k, None, true), &c(Some(&k), None, false)), Chosen::Keep);
+        let c = |current, pw_key| Choice { account_id: "acc", device_id: "d1", current, pw_key, device: &dk };
+        assert_eq!(choose(&E2eState::default(), &c(None, None)), Chosen::NoKeyring);
+        assert_eq!(choose(&with_main(&k, None, true), &c(None, None)), Chosen::Take(k.clone(), Source::Escrow));
+        assert_eq!(choose(&with_main(&k, None, true), &c(Some(&k), None)), Chosen::Keep);
         let pw = [3u8; 32];
         let e = with_main(&k, Some(e2e::wrap_with_password(&pw, "acc", &k)), false);
-        assert_eq!(choose(&e, &c(None, Some(&pw), false)), Chosen::Take(k.clone(), Source::Password));
-        assert_eq!(choose(&e, &c(None, None, false)), Chosen::Locked);
+        let previous = DataKey::generate();
+        assert_eq!(choose(&e, &c(None, Some(&pw))), Chosen::Take(k.clone(), Source::Password));
+        assert_eq!(choose(&e, &c(Some(&previous), Some(&pw))), Chosen::Take(k.clone(), Source::Password));
+        assert_eq!(choose(&e, &c(None, None)), Chosen::Locked);
         let mut e = with_main(&k, None, false);
         e.keyring.insert(format!("{}d1", e2e::ENV), e2e::seal_to_device("d1", &dk.public_b64(), &k, "d0", None).unwrap());
-        assert_eq!(choose(&e, &c(None, None, false)), Chosen::Locked);
-        assert_eq!(choose(&e, &c(None, None, true)), Chosen::Take(k.clone(), Source::Device));
+        assert_eq!(choose(&e, &c(None, None)), Chosen::Locked);
 
         let (old, new) = (DataKey::generate(), DataKey::generate());
+        let mut unproven = with_main(&new, None, false);
+        unproven.keyring.insert(format!("{}d1", e2e::ENV), e2e::seal_to_device("d1", &dk.public_b64(), &new, "d0", None).unwrap());
+        assert_eq!(choose(&unproven, &c(Some(&old), None)), Chosen::Locked);
         let mut rot = with_main(&new, None, false);
         rot.keyring.insert(format!("{}d1", e2e::ENV), e2e::seal_to_device("d1", &dk.public_b64(), &new, "d0", Some(&old)).unwrap());
-        assert_eq!(choose(&rot, &c(Some(&old), None, false)), Chosen::Take(new, Source::Rotation));
+        assert_eq!(choose(&rot, &c(Some(&old), None)), Chosen::Take(new, Source::Rotation));
         rot.escrowed.insert(old.kid());
-        assert_eq!(choose(&rot, &c(Some(&old), None, false)), Chosen::Locked);
+        assert_eq!(choose(&rot, &c(Some(&old), None)), Chosen::Locked);
         let forged = with_main(&DataKey::generate(), None, true);
-        assert_eq!(choose(&forged, &c(Some(&old), None, false)), Chosen::Refused);
+        assert_eq!(choose(&forged, &c(Some(&old), None)), Chosen::Refused);
     }
 
     #[test]

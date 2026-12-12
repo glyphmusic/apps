@@ -294,6 +294,15 @@ impl DeviceKey {
     }
 }
 
+/// Returns a device public key only when the current data key authenticates
+/// its key id, device id, and public key.
+pub fn proven_device_public_key<'a>(device_id: &str, v: &'a Value, current: &DataKey) -> Option<&'a str> {
+    let pk_b64 = v["pk"].as_str()?;
+    let pk: [u8; 32] = unb64(pk_b64)?.try_into().ok()?;
+    let expected = current.device_mac(device_id, &pk);
+    (v["kid"].as_str() == Some(current.kid().as_str()) && v["mac"].as_str() == Some(expected.as_str())).then_some(pk_b64)
+}
+
 fn env_aad(device_id: &str, kid: &str) -> Vec<u8> {
     format!("glyph-env-v1\0{device_id}\0{kid}").into_bytes()
 }
@@ -521,6 +530,19 @@ mod tests {
         assert!(!rotation_proven(&rot, "dev1", &DataKey::generate()));
         let plain = seal_to_device("dev1", &d1.public_b64(), &new, "dev0", None).unwrap();
         assert!(!rotation_proven(&plain, "dev1", &old));
+    }
+
+    #[test]
+    fn device_proofs_bind_the_key_identity_and_public_key() {
+        let k = DataKey::generate();
+        let d = DeviceKey::generate();
+        let pk = d.public_b64();
+        let mut entry = json!({ "pk": pk.clone(), "kid": k.kid(), "mac": k.device_mac("dev1", &d.public()) });
+        assert_eq!(proven_device_public_key("dev1", &entry, &k), Some(pk.as_str()));
+        assert!(proven_device_public_key("dev2", &entry, &k).is_none());
+        assert!(proven_device_public_key("dev1", &entry, &DataKey::generate()).is_none());
+        entry["pk"] = json!(DeviceKey::generate().public_b64());
+        assert!(proven_device_public_key("dev1", &entry, &k).is_none());
     }
 
     #[test]
