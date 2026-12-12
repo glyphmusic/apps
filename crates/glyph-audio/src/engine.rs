@@ -42,7 +42,7 @@ const STALL_RETRIES: u32 = 3;
 /// A song whose stream broke midway goes on from there this often.
 const RECOVER_TRIES: u32 = 2;
 /// ... unless less than this is left of it.
-const RECOVER_MIN_LEFT: Duration = Duration::from_secs(8);
+pub(crate) const RECOVER_MIN_LEFT: Duration = Duration::from_secs(8);
 
 // ------------------------------------------------------------------ pure parts
 
@@ -917,7 +917,12 @@ impl Engine {
     fn on_decode_error(&mut self, id: u64, message: String) {
         if self.pending_cur.as_ref().is_some_and(|p| p.id == id) {
             self.pending_cur = None;
-            self.fail(message);
+            if let Some(pos) = self.pending_seek.filter(|p| self.recover_tries > 0 && !p.is_zero()) {
+                self.pause_interrupted(pos);
+                self.emit(PlayerEvent::Error(message));
+            } else {
+                self.fail(message);
+            }
         } else if self.cur.as_ref().is_some_and(|c| c.id == id) {
             // Mid-stream failure (network gone, link expired): what was
             // buffered plays on, then the song goes on from there
@@ -1140,7 +1145,7 @@ impl Engine {
                     self.pending_seek = Some(pos);
                 } else if self.cur.is_none() && !self.want_play && self.paused_resume_pos.is_some() {
                     self.paused_resume_pos = Some(pos);
-                } else if self.cur.as_ref().is_some_and(|c| !c.ctl.done.load(Ordering::SeqCst))
+                } else if self.cur.as_ref().is_some_and(|c| c.ctl.completed_ok.get().is_none())
                     && self.cur.as_ref().is_some_and(|c| !c.shared.finished.load(Ordering::SeqCst))
                 {
                     let cur = self.cur.as_mut().unwrap();
@@ -1665,6 +1670,18 @@ impl Engine {
         }
     }
 
+    // Keep the song selected after a failed reconnect. Play retries at the
+    // interrupted position without sending a completion event to the queue.
+    fn pause_interrupted(&mut self, pos: Duration) {
+        self.want_play = false;
+        self.stop_native();
+        self.pause_fade = None;
+        self.pending_seek = None;
+        self.paused_resume_pos = Some(pos);
+        self.shared.state.lock().unwrap().position = pos;
+        self.set_status(Status::Paused);
+    }
+
     fn on_current_finished(&mut self) {
         if !self.want_play {
             // Track reached EOF while fading out or paused: stop cleanly without
@@ -1679,11 +1696,26 @@ impl Engine {
             self.set_status(Status::Paused);
             return;
         }
+        // The audio callback sees the channel disconnect before the decoder
+        // thread can publish its result. Wait for the matching error command
+        // before treating an empty buffer as the natural end of the song.
+        if let Some(cur) = &self.cur {
+            if cur.broken.is_none() && cur.ctl.completed_ok.get() != Some(&true) {
+                return;
+            }
+        }
         // The stream broke midway and the buffered part has played: go on
         // from there instead of skipping the rest of the song.
         if let Some(cur) = &self.cur {
             if let Some((message, reported)) = cur.broken.clone() {
                 let pos = Duration::from_secs_f64(cur.shared.pos_frames.load(Ordering::Relaxed) as f64 / cur.rate.max(1) as f64);
+                // A reconnect can fail before any samples from the requested
+                // position reach the output. Keep the last audible position.
+                let pos = if self.recover_tries > 0 && !cur.shared.started.load(Ordering::Relaxed) {
+                    self.shared.state.lock().unwrap().position
+                } else {
+                    pos
+                };
                 let left = cur.duration.map_or(Duration::MAX, |d| d.saturating_sub(pos));
                 let resume = self.last_load.clone().filter(|(t, _)| same_track(t, &cur.track));
                 match resume {
@@ -1691,6 +1723,13 @@ impl Engine {
                         self.recover_tries += 1;
                         tracing::warn!(at = ?pos, tries = self.recover_tries, "stream broke midway, going on from there");
                         self.resume_at(t, s, pos, false);
+                        return;
+                    }
+                    Some(_) if left > RECOVER_MIN_LEFT && !pos.is_zero() => {
+                        self.pause_interrupted(pos);
+                        if !reported {
+                            self.emit(PlayerEvent::Error(message));
+                        }
                         return;
                     }
                     _ if !reported => self.emit(PlayerEvent::Error(message)),
@@ -1864,6 +1903,14 @@ mod tests {
         assert!(!engine.cur.as_ref().unwrap().near_end_sent);
         assert_eq!(events_rx.try_recv().ok(), Some(PlayerEvent::PreloadFailed));
 
+        // The callback can finish before the decoder publishes its result,
+        // and a tick can run before the queued DecodeError is processed.
+        engine.on_current_finished();
+        assert!(events_rx.try_recv().is_err());
+        engine.cur.as_ref().unwrap().ctl.completed_ok.set(false).unwrap();
+        engine.on_current_finished();
+        assert!(events_rx.try_recv().is_err());
+
         // The current song's stream breaks midway: a network error is kept
         // quiet (the song goes on from there later), an expired link is
         // reported at once so the app fetches a new one.
@@ -1873,12 +1920,18 @@ mod tests {
         engine.on_decode_error(1, "stream error: HTTP 403".into());
         assert!(matches!(events_rx.try_recv(), Ok(PlayerEvent::Error(_))));
 
-        // Nothing left to resume from (no source known): it ends as before.
-        engine.cur.as_mut().unwrap().broken = Some(("stream error: reset".into(), false));
+        // A failed reconnect must not trigger repeat or advance the queue.
+        let interrupted = Duration::from_secs(52);
+        engine.last_load = Some((mk_track("cur"), PlaybackSource::Stream {
+            provider: glyph_protocol::ProviderId::Deezer, url: String::new(), mime: None,
+        }));
+        engine.recover_tries = RECOVER_TRIES;
+        engine.shared.state.lock().unwrap().position = interrupted;
         engine.on_current_finished();
-        assert_eq!(events_rx.try_recv().ok(), Some(PlayerEvent::Error("stream error: reset".into())));
-        assert_eq!(events_rx.try_recv().ok(), Some(PlayerEvent::StatusChanged(Status::Ended)));
-        assert_eq!(events_rx.try_recv().ok(), Some(PlayerEvent::Ended));
+        assert_eq!(engine.paused_resume_pos, Some(interrupted));
+        assert_eq!(engine.shared.state.lock().unwrap().position, interrupted);
+        assert_eq!(events_rx.try_recv().ok(), Some(PlayerEvent::StatusChanged(Status::Paused)));
+        assert!(events_rx.try_recv().is_err());
     }
 
     #[test]

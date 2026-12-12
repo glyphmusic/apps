@@ -60,8 +60,8 @@ pub struct DecodeCtl {
     pub stop: Arc<AtomicBool>,
     pub gen: AtomicU64,
     pub seek: Mutex<Option<f64>>,
-    /// Decode thread has exited (EOF or error); seeks need a reload.
-    pub done: AtomicBool,
+    /// Set on decoder exit. False means a DecodeError command follows.
+    pub completed_ok: std::sync::OnceLock<bool>,
     /// Set by the audio thread (lock-free) when buffered chunks drop to half
     /// capacity; consumed by the engine thread to wake the decode condvar.
     pub need_fill: AtomicBool,
@@ -85,7 +85,7 @@ impl Default for DecodeCtl {
             stop: Arc::new(AtomicBool::new(false)),
             gen: AtomicU64::new(0),
             seek: Mutex::new(None),
-            done: AtomicBool::new(false),
+            completed_ok: std::sync::OnceLock::new(),
             need_fill: AtomicBool::new(false),
             paused: AtomicBool::new(false),
             wake_mu: Mutex::new(()),
@@ -244,7 +244,7 @@ pub fn spawn_decoder(id: u64, url: String, mime: Option<String>, engine: Sender<
     let ctl2 = ctl.clone();
     let spawned = std::thread::Builder::new().name(format!("glyph-decode-{id}")).spawn(move || {
         let res = decode_thread(id, &url, mime.as_deref(), &engine, ctl2.clone());
-        ctl2.done.store(true, Ordering::SeqCst);
+        let _ = ctl2.completed_ok.set(res.is_ok());
         if let Err(msg) = res {
             if !ctl2.stop.load(Ordering::SeqCst) {
                 let _ = engine.send(Cmd::DecodeError { id, message: msg });
@@ -391,6 +391,7 @@ fn decode_thread(
     let mut sample_buf: Option<SampleBuffer<f32>> = None;
     let mut announced = false;
     let mut frames_sent: u64 = 0;
+    let mut discard_until = 0;
     let mut gen = ctl.gen.load(Ordering::SeqCst);
     let mut rate_hz: u32 = track.codec_params.sample_rate.unwrap_or(44_100);
 
@@ -402,6 +403,7 @@ fn decode_thread(
         let pending = ctl.seek.lock().unwrap().take();
         if let Some(secs) = pending {
             gen = ctl.gen.load(Ordering::SeqCst);
+            discard_until = (secs * rate_hz as f64) as u64;
             match format.seek(
                 SeekMode::Accurate,
                 SeekTo::Time { time: Time::from(secs.max(0.0)), track_id: Some(track_id) },
@@ -416,14 +418,26 @@ fn decode_thread(
                         None => (secs * rate_hz as f64) as u64,
                     };
                 }
-                Err(e) => tracing::warn!("seek failed: {e}"),
+                // Sequential streams cannot seek. Decode through the missing
+                // prefix on reconnect without replaying it on the output.
+                Err(e) => tracing::warn!("seek failed, decoding forward if needed: {e}"),
             }
         }
 
         let packet = match format.next_packet() {
             Ok(p) => p,
-            Err(SymError::IoError(e)) if e.kind() == std::io::ErrorKind::UnexpectedEof => return Ok(()),
-            Err(SymError::ResetRequired) => return Ok(()),
+            Err(SymError::IoError(e)) if e.kind() == std::io::ErrorKind::UnexpectedEof => {
+                // Symphonia uses the same EOF for a complete and a truncated
+                // stream. Only trust the container here, never catalog length.
+                let decoded = Duration::from_secs_f64(frames_sent as f64 / rate_hz.max(1) as f64);
+                if announced && url.starts_with("http")
+                    && duration.is_some_and(|d| d.saturating_sub(decoded) > crate::engine::RECOVER_MIN_LEFT)
+                {
+                    return Err(format!("stream error: unexpected end of audio at {decoded:?}"));
+                }
+                return Ok(());
+            }
+            Err(SymError::ResetRequired) => return Err("stream error: decoder reset required".into()),
             Err(e) => {
                 return if announced { Err(format!("stream error: {e}")) } else { Err(format!("read error: {e}")) };
             }
@@ -452,11 +466,15 @@ fn decode_thread(
         sb.copy_interleaved_ref(decoded);
         rate_hz = spec.rate;
         let ch = spec.channels.count().max(1);
+        let start_frame = frames_sent.max(discard_until);
+        let skip = start_frame - frames_sent;
+        frames_sent += (sb.samples().len() / ch) as u64;
+        if frames_sent <= start_frame {
+            continue;
+        }
         let mut samples = ctl.take_recycled();
-        samples.extend_from_slice(sb.samples());
-        let frames = (samples.len() / ch) as u64;
-        let chunk = Chunk { gen, start_frame: frames_sent, samples };
-        frames_sent += frames;
+        samples.extend_from_slice(&sb.samples()[skip as usize * ch..]);
+        let chunk = Chunk { gen, start_frame, samples };
 
         if !announced {
             tracing::info!(track_id = id, elapsed_ms = started.elapsed().as_millis() as u64, "playback: first audio packet decoded");
