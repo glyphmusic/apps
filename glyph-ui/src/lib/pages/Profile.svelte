@@ -1,19 +1,3 @@
-<script lang="ts" module>
-  import type { Profile as ProfileType, Track as TrackType } from "../api/types";
-  type CachedProfileX = ProfileType & { private?: boolean; recent?: TrackType[]; now?: { track: TrackType; at: number } | null };
-  const PROFILE_FRESH_MS = 60_000;
-  const profileCache = new Map<string, { page: CachedProfileX; at: number; cropVersion: number }>();
-  function rememberProfile(handle: string, page: CachedProfileX, cropVersion: number) {
-    const k = handle.toLowerCase();
-    profileCache.delete(k);
-    profileCache.set(k, { page, at: Date.now(), cropVersion });
-    if (profileCache.size > 32) {
-      const oldest = profileCache.keys().next().value;
-      if (oldest !== undefined) profileCache.delete(oldest);
-    }
-  }
-</script>
-
 <script lang="ts">
   import PlaylistDate from "../components/PlaylistDate.svelte";
   import TasteMatch from "./taste/TasteMatch.svelte";
@@ -37,9 +21,8 @@
   // top artists as numbered chips (from the top and recent songs when the
   // server sends none), and song lists that open with "Show more" like the
   // artist page (pages/profile/MoreRows.svelte).
-  import { untrack } from "svelte";
   import { backend } from "../api/backend";
-  import { loadShownPlaylist } from "../collab.svelte";
+  import { loadShownPlaylist, refreshCollab } from "../collab.svelte";
   import { app } from "../state.svelte";
   import { t, tf } from "../i18n.svelte";
   import { ink, setUiSuspended, suspendBackground, tip } from "../ui.svelte";
@@ -74,12 +57,9 @@
   type ProfileX = Profile & { private?: boolean; recent?: Track[]; now?: { track: Track; at: number } | null };
 
   const handle = $derived(app.openProfile);
-  const initialHit = untrack(() => {
-    const h = app.openProfile?.toLowerCase();
-    return h ? profileCache.get(h) ?? null : null;
-  });
-  let page = $state<ProfileX | null>(initialHit?.page ?? null);
-  let loading = $state(!initialHit);
+  const viewer = $derived(app.account?.handle);
+  let page = $state<ProfileX | null>(null);
+  let pending = $state(false);
   let error = $state<string | null>(null);
   let signedOut = $state(false);
   let bannerOk = $state(false);
@@ -88,45 +68,32 @@
 
   $effect(() => {
     const h = handle;
-    const cv = crop.version;
+    // Access and the match audience depend on the signed-in viewer. A
+    // previous visit cannot authorize a new one, even for the same handle.
+    void viewer;
+    void crop.version;
+    page = null;
+    error = null;
+    signedOut = false;
     if (!h) return;
-    const k = h.toLowerCase();
-    const hit = profileCache.get(k);
-    if (hit) {
-      page = hit.page;
-      loading = false;
-      error = null;
-      signedOut = false;
-      if (hit.cropVersion === cv && Date.now() - hit.at < PROFILE_FRESH_MS) return;
-    } else {
-      if (page && page.handle.toLowerCase() !== k) page = null;
-      loading = true;
-      error = null;
-      signedOut = false;
-    }
     let alive = true;
     backend().call<ProfileX | null>("profile", { handle: h }).then(
       (p) => {
         if (!alive) return;
-        loading = false;
         page = p ?? null;
-        if (p) rememberProfile(h, p, cv);
-        else error = t("profile.not_found");
+        if (!p) error = t("profile.not_found");
       },
       (e) => {
         if (!alive) return;
-        loading = false;
-        if (!hit) {
-          page = null;
-          signedOut = String((e as Error)?.message ?? e).includes("signed_out");
-          error = profileError(e);
-        }
+        page = null;
+        signedOut = String((e as Error)?.message ?? e).includes("signed_out");
+        error = profileError(e);
       },
     );
     return () => { alive = false; };
   });
 
-  const p = $derived(page && page.handle === handle ? page : null);
+  const p = $derived(page && page.handle.toLowerCase() === handle?.toLowerCase() ? page : null);
   // Share the loaded profile's avatar with Compact.svelte's collapsed top bar.
   $effect(() => {
     if (p) {
@@ -466,27 +433,47 @@
     }
   }
 
-  function follow() {
-    if (!p) return;
+  async function follow() {
+    if (!p || pending) return;
     const prof = p;
-    const on = !prof.follows;
-    prof.follows = on;
-    prof.followers = Math.max(0, prof.followers + (on ? 1 : -1));
-    rememberProfile(prof.handle, prof, crop.version);
-    backend().call<{ followers: number; following: number; follows: boolean } | null>("profile_follow", { handle: prof.handle, on }).then(
-      (r) => {
-        if (!r) return;
-        prof.followers = r.followers;
-        prof.follows = r.follows;
-        rememberProfile(prof.handle, prof, crop.version);
+    pending = true;
+    try {
+      const result = await backend().call<Pick<Profile, "followers" | "follows" | "can_match" | "match_percent">>(
+        "profile_follow", { handle: prof.handle, on: !prof.follows },
+      );
+      prof.followers = result.followers;
+      prof.follows = result.follows;
+      prof.can_match = result.can_match === true;
+      prof.match_percent = prof.can_match ? result.match_percent : null;
+    } catch (e) {
+      app.toastProblem(profileError(e));
+    } finally { pending = false; }
+  }
+
+  function block() {
+    if (!p || own || pending) return;
+    const target = p.handle;
+    app.ask({
+      title: tf("profile.block.title", { handle: target }),
+      body: t("profile.block.body"),
+      ok: t("profile.block"),
+      danger: true,
+      run: async () => {
+        pending = true;
+        try {
+          await backend().call("profile_block", { handle: target, on: true });
+          if (p?.handle === target) {
+            page = null;
+            if (app.history.length) app.back();
+            else app.navigate("home");
+          }
+          app.toast(tf("profile.block.done", { handle: target }), "ok");
+          void refreshCollab();
+        } catch (e) {
+          app.toastProblem(profileError(e));
+        } finally { pending = false; }
       },
-      (e) => {
-        prof.follows = !on;
-        prof.followers = Math.max(0, prof.followers + (on ? -1 : 1));
-        rememberProfile(prof.handle, prof, crop.version);
-        app.toastProblem(profileError(e));
-      },
-    );
+    });
   }
 
   function openLink(kind: string, value: string) {
@@ -507,6 +494,17 @@
 
   function edit() { setTab("account", 1); app.openSettings("account"); }
 </script>
+
+{#snippet socialActions()}
+  {#if p && !own}
+    {#if !priv || p.follows}
+      <Button kind={p.follows ? "default" : "primary"} disabled={pending} onclick={follow}>{t(p.follows ? "artist.following" : "artist.follow")}</Button>
+    {/if}
+    <button class="block" disabled={pending} onclick={block} aria-label={t("profile.block")} use:tip={t("profile.block")}>
+      <Icon name="ban" size={16} />
+    </button>
+  {/if}
+{/snippet}
 
 {#snippet badgeRow()}
   {#if badges.length}
@@ -648,7 +646,7 @@
         {#if own}
           <div class="act"><Button onclick={edit}>{t("profile.edit")}</Button></div>
         {:else}
-          <div class="act"><Button kind={p.follows ? "default" : "primary"} onclick={follow}>{t(p.follows ? "artist.following" : "artist.follow")}</Button></div>
+          <div class="act">{@render socialActions()}</div>
         {/if}
       </div>
     {/if}
@@ -659,7 +657,7 @@
         {#if own}
           <Button onclick={edit}>{t("profile.edit")}</Button>
         {:else}
-          <Button kind={p.follows ? "default" : "primary"} onclick={follow}>{t(p.follows ? "artist.following" : "artist.follow")}</Button>
+          {@render socialActions()}
         {/if}
         {@render linkButtons()}
       </div>
@@ -672,7 +670,7 @@
     {#if priv && !own}
       <EmptyState icon="music-2" title={t("profile.private")} sub={t("profile.private.sub")} />
     {:else}
-      {#if !own && top.length && sections.includes("top") && app.config.taste?.enabled !== false}
+      {#if !own && p.can_match && top.length && sections.includes("top") && app.config.taste?.enabled !== false}
         <TasteMatch profile={p} />
       {/if}
       {#each sections as sec (sec)}
@@ -787,7 +785,10 @@
   .badge { font-size: var(--sm); font-weight: 500; line-height: 18px; color: rgba(255, 255, 255, .65); }
   .handle { margin: 0; font-size: calc(36px * var(--k)); line-height: 1.25; font-weight: 700; color: #fff; }
   .pname { font-size: var(--md); color: rgba(255, 255, 255, .7); }
-  .act { flex: none; }
+  .act { flex: none; display: flex; align-items: center; gap: 8px; }
+  .block { width: 34px; height: 34px; display: grid; place-items: center; border-radius: 8px; background: var(--hover); color: var(--dim); }
+  .block:hover, .block:focus-visible { color: var(--danger); background: #202022; }
+  .mob-acts .block { width: 40px; height: 40px; }
   .bio { font-size: var(--md); color: var(--dim); max-width: 640px; line-height: 1.4; }
   .note { font-size: var(--sm); color: var(--faint); }
 

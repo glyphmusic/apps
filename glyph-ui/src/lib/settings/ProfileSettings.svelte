@@ -15,6 +15,8 @@
   import Skeleton from "../components/Skeleton.svelte";
   import { tip } from "../ui.svelte";
   import Row from "./Row.svelte";
+  import Select from "./Select.svelte";
+  import { refreshCollab } from "../collab.svelte";
   import Rows from "./Rows.svelte";
   import Field from "./Field.svelte";
   import Tog from "./Tog.svelte";
@@ -26,7 +28,7 @@
   import { themeColors, accentTile } from "../theme";
   import { errText } from "./util";
   import type { ProfileSettingsData } from "./types";
-  import type { Playlist, ProfileSection } from "../api/types";
+  import type { Playlist, ProfileSection, TasteMatchAudience } from "../api/types";
   import { normalizeProfileSections } from "../api/types";
   import { LINK_KINDS, PROFILE_COLORS, colorNum, imageAccentColor, linkIcon, linkLabel } from "../pages/profile/links";
   import LinkIcon from "../pages/profile/LinkIcon.svelte";
@@ -125,6 +127,35 @@
     if (s) Object.assign(s, patch);
     if (patch.sections) app.config = { ...app.config, sharing: { ...app.config.sharing, profile_sections: patch.sections } };
     try { await backend().call("profile_update", patch); } catch (e) { notice = { text: errText(e), ok: false }; load(); }
+  }
+
+  let privacyBusy = $state(false);
+  const audiences = $derived<{ value: TasteMatchAudience; label: string }[]>([
+    { value: "everyone", label: t("profile.match.everyone") },
+    { value: "mutual", label: t("profile.match.mutual") },
+    { value: "nobody", label: t("profile.match.nobody") },
+  ]);
+
+  async function setAudience(value: TasteMatchAudience) {
+    if (!s || privacyBusy || value === s.taste_match) return;
+    privacyBusy = true;
+    try {
+      await backend().call("profile_update", { taste_match: value });
+      s.taste_match = value;
+    } catch (e) { app.toastProblem(errText(e)); }
+    finally { privacyBusy = false; }
+  }
+
+  async function unblock(target: string) {
+    if (!s || privacyBusy) return;
+    privacyBusy = true;
+    try {
+      await backend().call("profile_block", { handle: target, on: false });
+      s.blocked = s.blocked?.filter((h) => h !== target);
+      crop.version++;
+      void refreshCollab();
+    } catch (e) { app.toastProblem(errText(e)); }
+    finally { privacyBusy = false; }
   }
 
   function startHandleEdit() {
@@ -416,7 +447,26 @@
         <Row label={t("profile.public")} info={t("profile.public.desc")}>
           <Tog on={s.public} onchange={(v) => update({ public: v })} label={t("profile.public")} />
         </Row>
+        {#if s.taste_match}
+          <Row label={t("match.title")} info={t("profile.match.desc")}>
+            <div inert={privacyBusy}>
+              <Select value={s.taste_match} options={audiences} onpick={setAudience} />
+            </div>
+          </Row>
+        {/if}
       </Rows>
+      {#if s.blocked?.length}
+        <details>
+          <summary>{t("profile.blocked")} · {s.blocked.length}</summary>
+          <Rows>
+            {#each s.blocked as target (target)}
+              <Row label={"@" + target}>
+                <Button disabled={privacyBusy} onclick={() => unblock(target)}>{t("profile.unblock")}</Button>
+              </Row>
+            {/each}
+          </Rows>
+        </details>
+      {/if}
     </div>
 
     <div class="sections" bind:this={secWrap}>
@@ -545,6 +595,7 @@
   .act-ic:disabled, .hero-hit:disabled, .mini-pen:disabled, .av-rm:disabled { pointer-events: none; }
 
   .priv-box { padding-top: 6px; }
+  summary { cursor: pointer; font-size: var(--sm); color: var(--dim); padding: 12px 0; }
   /* Colour picker: a solid strip under the hero buttons. */
   .swatches { position: absolute; z-index: 3; top: 46px; right: 10px; max-width: calc(100% - 20px); display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 6px; padding: 7px; border-radius: 10px; background: #161616; }
   .sw-sep { width: 1px; height: 14px; background: rgba(255, 255, 255, .14); margin: 0 1px; }

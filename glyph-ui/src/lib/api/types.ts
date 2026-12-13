@@ -647,6 +647,15 @@ export function normalizeProfileSections(raw?: readonly string[] | null): Profil
   return out;
 }
 
+export type TasteMatchAudience = "everyone" | "mutual" | "nobody";
+
+export type TasteShares = [string, number][];
+export interface MatchSummary {
+  genres: TasteShares;
+  moods: TasteShares;
+  eras: TasteShares;
+}
+
 export interface Profile {
   handle: string;
   name: string;
@@ -661,6 +670,8 @@ export interface Profile {
   sections?: ProfileSection[];
   is_me: boolean;
   follows: boolean;
+  can_match?: boolean;
+  match_percent?: number | null;
   /** Account creation (ms). */
   created_at?: number;
   /** `team`, `plugin`, `supporter`, `early`. */

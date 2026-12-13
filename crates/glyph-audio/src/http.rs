@@ -208,7 +208,7 @@ pub struct HttpSource {
     buf_start: u64,
     mode: Mode,
     bearer: Option<reqwest::header::HeaderValue>,
-    account: Option<reqwest::header::HeaderValue>,
+    account_media: bool,
     ahead: Option<(u64, flume::Receiver<io::Result<Vec<u8>>>)>,
     // Keep the first range open: decoding must not wait for its entire body.
     initial: Option<(reqwest::blocking::Response, u64)>,
@@ -252,6 +252,7 @@ impl HttpSource {
         let bearer = credential(url);
         let account = account_credential(url);
         let parsed = reqwest::Url::parse(url).map_err(io_err)?;
+        let account_media = account.is_some() || parsed.path().contains("/v1/audio/") || parsed.path().contains("/v1/video/");
         let client = if let Some(host) = parsed.domain().filter(|h| glyph_protocol::network::media_host(h)) {
             use std::net::ToSocketAddrs;
             let addresses: Vec<_> = (host, 443).to_socket_addrs()?.collect();
@@ -263,12 +264,12 @@ impl HttpSource {
                 .redirect(reqwest::redirect::Policy::none())
                 .resolve_to_addrs(host, &addresses).build().map_err(io_err)?
         } else {
-            pooled_client(bearer.is_some() || account.is_some() || parsed.path().contains("/v1/audio/") || parsed.path().contains("/v1/video/")).map_err(io_err)?
+            pooled_client(bearer.is_some() || account_media).map_err(io_err)?
         };
         if let Some(cache) = range_cache::Entry::open(url, None) {
             if let Some(buf) = cache.read(0, FIRST_CHUNK) {
                 return Ok(Self { client, url: url.into(), pos: 0, buf, buf_start: 0,
-                    mode: Mode::Ranged { total: cache.total }, bearer, account, ahead: None,
+                    mode: Mode::Ranged { total: cache.total }, bearer, account_media, ahead: None,
                     initial: None, cache: Some(cache), prefetch_enabled: true, cancel });
             }
         }
@@ -291,7 +292,7 @@ impl HttpSource {
                 .timeout(Duration::from_secs(20))
                 .send()
             {
-                Ok(resp) => return Self::from_first_response(client, url, resp, account, cancel),
+                Ok(resp) => return Self::from_first_response(client, url, resp, account_media, cancel),
                 Err(e) => last = Some(e),
             }
         }
@@ -302,7 +303,7 @@ impl HttpSource {
         client: reqwest::blocking::Client,
         url: &str,
         mut resp: reqwest::blocking::Response,
-        account: Option<reqwest::header::HeaderValue>,
+        account_media: bool,
         cancel: Option<Arc<AtomicBool>>,
     ) -> io::Result<Self> {
         let status = resp.status();
@@ -319,8 +320,7 @@ impl HttpSource {
             let buf = Vec::new();
             Ok(Self {
                 client,
-                bearer: credential(url),
-                account,
+                account_media, bearer: credential(url),
                 url: url.into(),
                 pos: 0,
                 buf,
@@ -343,18 +343,17 @@ impl HttpSource {
                 if buf.len() as u64 != size { return Err(io_err("incomplete full audio response")); }
                 let cache = range_cache::Entry::open(url, Some(size));
                 if let Some(cache) = &cache { cache.write(0, &buf); }
-                return Ok(Self { client, bearer: credential(url), account, url: url.into(),
+                return Ok(Self { client, account_media, bearer: credential(url), url: url.into(),
                     pos: 0, buf, buf_start: 0, ahead: None, initial: None, cache, prefetch_enabled: true, cancel, mode: Mode::Ranged { total: size } });
             }
             Ok(Self {
                 client,
-                bearer: credential(url),
+                account_media, bearer: credential(url),
                 url: url.into(),
                 pos: 0,
                 buf: Vec::new(),
                 buf_start: 0,
                 mode: Mode::Sequential { body: Mutex::new(resp), total },
-                account,
                 ahead: None,
                 initial: None,
                 cache: total.and_then(|size| range_cache::Entry::open(url, Some(size))),
@@ -388,7 +387,7 @@ impl HttpSource {
         let mut worker = Self {
             client: self.client.clone(), url: self.url.clone(), pos: at,
             buf: Vec::new(), buf_start: at, mode: Mode::Ranged { total },
-            bearer: self.bearer.clone(), account: self.account.clone(), ahead: None,
+            bearer: self.bearer.clone(), account_media: self.account_media, ahead: None,
             initial: None,
             cache: self.cache.clone(),
             prefetch_enabled: true,
@@ -460,7 +459,11 @@ impl HttpSource {
             #[cfg(test)]
             eprintln!("audio fetch: at={at}, chunk={chunk_bytes}, total={total}");
             let started = std::time::Instant::now();
-            let request = if let Some(value) = &self.account { request.header(reqwest::header::AUTHORIZATION, value.clone()) } else { request };
+            // The account session can rotate while the decoder is playing.
+            // Recheck the origin and use the current token on every range.
+            let request = if let Some(value) = self.account_media.then(|| account_credential(&self.url)).flatten() {
+                request.header(reqwest::header::AUTHORIZATION, value)
+            } else { request };
             let request = if let Some(value) = &self.bearer { request.header("x-glyph-server-authorization",value.clone()) } else { request };
             let r = request
                 .header(reqwest::header::RANGE, range_header(at, chunk_bytes, Some(total)))
@@ -541,7 +544,13 @@ impl Read for HttpSource {
                 if self.pos >= total {
                     return Ok(0);
                 }
-                self.read_initial(out.len())?;
+                // A progressive response may end after a playable prefix.
+                // Refill at the first unread byte, keeping the decoder alive.
+                // The second read below propagates a repeated failure.
+                if let Err(error) = self.read_initial(out.len()) {
+                    tracing::warn!(at = self.pos, %error, "interrupted audio range, resuming");
+                    self.initial = None;
+                }
                 let buf_end = self.buf_start + self.buf.len() as u64;
                 if !(self.pos >= self.buf_start && self.pos < buf_end) {
                     let cached = self.ahead.take().and_then(|(at, rx)| {
@@ -659,6 +668,29 @@ mod tests {
     use super::*;
     use std::io::Write;
     use std::net::TcpListener;
+
+    #[test]
+    fn interrupted_range_resumes_without_replaying_prefix() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        let server = std::thread::spawn(move || {
+            for (start, body) in [(0, "abcd"), (4, "efghij")] {
+                let (mut stream, _) = listener.accept().unwrap();
+                let mut request = String::new();
+                let mut reader = std::io::BufReader::new(&stream);
+                while !request.ends_with("\r\n\r\n") {
+                    assert_ne!(std::io::BufRead::read_line(&mut reader, &mut request).unwrap(), 0);
+                }
+                assert!(request.to_ascii_lowercase().contains(&format!("range: bytes={start}-")));
+                write!(stream, "HTTP/1.1 206 Partial Content\r\nContent-Range: bytes {start}-9/10\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", 10 - start).unwrap();
+            }
+        });
+        let mut source = HttpSource::open(&format!("http://{address}/song")).unwrap();
+        let mut audio = Vec::new();
+        source.read_to_end(&mut audio).unwrap();
+        assert_eq!(audio, b"abcdefghij");
+        server.join().unwrap();
+    }
 
     /// Tiny Range-capable server; verifies seeking + chunk refetch.
     #[test]
@@ -810,6 +842,12 @@ mod tests {
     fn prefetches_before_boundary_without_losing_or_repeating_bytes() {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let address = listener.local_addr().unwrap();
+        let url = format!("http://{address}/song");
+        let account_url = url.clone();
+        let calls = std::sync::atomic::AtomicUsize::new(0);
+        set_account_access_provider(Arc::new(move |u| (u == account_url).then(|| {
+            format!("token{}", calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst))
+        })));
         let data: Vec<u8> = (0..FIRST_CHUNK + CHUNK).map(|i| (i % 251) as u8).collect();
         let served = data.clone();
         let (requested, received) = std::sync::mpsc::channel();
@@ -817,7 +855,9 @@ mod tests {
             for index in 0..2 {
                 let (mut stream, _) = listener.accept().unwrap();
                 let mut request = [0u8; 4096];
-                stream.read(&mut request).unwrap();
+                let n = stream.read(&mut request).unwrap();
+                let headers = String::from_utf8_lossy(&request[..n]).to_ascii_lowercase();
+                assert!(headers.contains(&format!("authorization: bearer token{index}")));
                 let start = if index == 0 { 0 } else { FIRST_CHUNK as usize };
                 let end = if index == 0 { FIRST_CHUNK as usize } else { served.len() };
                 if index == 1 {
@@ -829,7 +869,7 @@ mod tests {
                 stream.write_all(&served[start..end]).unwrap();
             }
         });
-        let mut source = HttpSource::open(&format!("http://{address}/song")).unwrap();
+        let mut source = HttpSource::open(&url).unwrap();
         let mut first = [0u8; 1];
         source.read_exact(&mut first).unwrap();
         // The refill starts before the first block is consumed.

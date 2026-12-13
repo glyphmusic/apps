@@ -2347,8 +2347,8 @@ impl ServerClient {
 
     /// Most played songs. A server without this (older) answers 404: no
     /// error then, so the app does not send them again and again.
-    pub async fn profile_top(&self, token: &str, tracks: Vec<Track>) -> Result<()> {
-        let sent = self.authed(reqwest::Method::PUT, "/v1/profile/top", token).json(&ProfileRecent { tracks }).send().await?;
+    pub async fn profile_top(&self, token: &str, top: glyph_protocol::ProfileTop) -> Result<()> {
+        let sent = self.authed(reqwest::Method::PUT, "/v1/profile/top", token).json(&top).send().await?;
         if sent.status() == reqwest::StatusCode::NOT_FOUND {
             return Ok(());
         }
@@ -2373,6 +2373,12 @@ impl ServerClient {
             return Ok(());
         }
         Self::check(sent).await?;
+        Ok(())
+    }
+
+    pub async fn profile_block(&self, token: &str, handle: &str, on: bool) -> Result<()> {
+        let m = if on { reqwest::Method::PUT } else { reqwest::Method::DELETE };
+        let _: serde_json::Value = Self::json_of(self.authed(m, &format!("/v1/profiles/{}/block", clean_handle(handle)), token)).await?;
         Ok(())
     }
 

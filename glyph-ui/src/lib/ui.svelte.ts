@@ -3,6 +3,7 @@
 import type { Glow } from "./glow";
 import { tipFor } from "./i18n.svelte";
 import { holdingStill } from "./motion";
+import { scrolledLately } from "./scroll-intent";
 
 // ---- tooltips (widgets/tooltip.rs) --------------------------------------
 // Next to their button (below, or above near the bottom edge), never at the
@@ -291,7 +292,7 @@ function updateInks() {
   if (contrastMode !== "auto") return;
   // Not while a page scrolls: reading where the text sits would cost the
   // scroll a frame; the next check comes a moment later.
-  if (!glow || document.hidden || glow.isPaused() || holdingStill() || glow.scrolledLately() || inked.size === 0) return;
+  if (!glow || document.hidden || glow.isPaused() || holdingStill() || scrolledLately() || inked.size === 0) return;
   for (const el of inked) {
     const lum = glow.lumAt(el.getBoundingClientRect());
     if (lum == null) continue;

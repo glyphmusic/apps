@@ -141,7 +141,7 @@ export const st = {
   ] as AccountDevice[],
   lastSync: null as number | null,
   polls: 0,
-  profile: { avatar: null, banner: null, public: true, show_recent: false, show_top: true, show_now: true, show_artists: true, playlists: ["pl-1", "pl-3"], sections: ["now", "playlists", "top", "recent", "artists"], links: [{ kind: "discord", value: "demo_user" }], color: "#7c5cff" } as ProfileSettingsData,
+  profile: { avatar: null, banner: null, public: true, show_recent: false, show_top: true, show_now: true, show_artists: true, taste_match: "mutual", blocked: [], playlists: ["pl-1", "pl-3"], sections: ["now", "playlists", "top", "recent", "artists"], links: [{ kind: "discord", value: "demo_user" }], color: "#7c5cff" } as ProfileSettingsData,
   storage: { covers: 38_400_000, downloads: 412_000_000, lyrics: 1_900_000, catalog: 7_300_000, streams: 96_000_000, data_dir: "C:\\Users\\demo\\AppData\\Roaming\\Glyph", default_download_dir: "C:\\Users\\demo\\Music\\Glyph", local_songs: 0 } as StorageStats,
   prevTheme: null as string | null,
   update: { checking: false, installing: null as [number, number] | null, installed: false, error: null as string | null, status: { kind: "none" } as unknown },

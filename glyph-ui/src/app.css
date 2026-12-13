@@ -226,8 +226,9 @@ img.img-in-flat { animation: fade-in .3s ease-out both; }
 
 /* Plugin look.icons_hover: multi-part animated icons where BOTH the base layer (.g)
    and the accent/moving part (.g.hov) animate independently with physical choreography. */
+/* Let the browser promote icons when they animate. Keeping every masked
+   glyph on a separate layer also promotes the hidden controls on each card. */
 .ic .g:not(.out) {
-  will-change: transform, filter;
   transition:
     transform .48s cubic-bezier(.22, 1, .36, 1),
     background-color .28s ease-out,

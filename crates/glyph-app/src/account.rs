@@ -12,7 +12,7 @@ mod remote;
 mod shared_playlists;
 
 pub use profiles::{
-    profile, profile_favicon, profile_follow, profile_image, profile_pick_image, profile_playlist,
+    profile, profile_block, profile_favicon, profile_follow, profile_image, profile_pick_image, profile_playlist,
     profile_remove_image, profile_reorder_playlist, profile_set_image, profile_settings,
     profile_toggle_playlist, profile_update,
 };
@@ -64,6 +64,24 @@ fn top_tracks(core: &Core) -> Vec<Track> {
     let summary = core.st().library.stats.summary(Range::All, When::now());
     stats::top_tracks(&summary, TOP_SHOWN).into_iter().map(|t| t.track).collect()
 }
+fn match_summary(core: &Core) -> Option<glyph_protocol::MatchSummary> {
+    use glyph_core::taste::{self, WeightedTag};
+    let st = core.st();
+    if !st.config.taste.is_server_mode() {
+        return None;
+    }
+    let profile = taste::build_profile(&st.library, &st.config.taste, true, glyph_core::paths::now_unix(), taste::local_hour());
+    let positive = |tags: Vec<WeightedTag>| {
+        tags.into_iter().filter(|t| t.feedback >= 0 && t.share_pct > 0)
+            .map(|t| (t.name, t.share_pct)).collect()
+    };
+    Some(glyph_protocol::MatchSummary {
+        genres: positive(profile.top_genres),
+        moods: positive(profile.moods),
+        eras: positive(profile.top_eras),
+    })
+}
+
 /// Last report older than this: waiting commands are refused.
 const STALE_POLL: Duration = Duration::from_secs(25);
 /// A received transfer is confirmed after this at the latest.
@@ -111,8 +129,8 @@ struct Inner {
     settings: Option<ProfileSettings>,
     recent_gen: u64,
     recent_sent: Vec<String>,
-    /// Keys of the most played songs last sent to the profile.
-    top_sent: Vec<String>,
+    /// Last published songs and taste shares. Either can change independently.
+    top_sent: Option<glyph_protocol::ProfileTop>,
     /// Top artist names last sent to the profile.
     artists_sent: Vec<String>,
     /// Song playing now last sent to the profile ("" = stopped) and when.
@@ -233,6 +251,7 @@ pub fn config_changed(core: &Core) {
         if let Some(b) = core.backend() {
             if b.account().is_some() {
                 a.schedule_sync();
+                a.profile_recent_changed();
             }
         }
     }
@@ -985,7 +1004,7 @@ impl Acct {
             g.own_avatar = None;
             g.settings = None;
             g.recent_sent.clear();
-            g.top_sent.clear();
+            g.top_sent = None;
             g.now_sent = None;
             g.artists_sent.clear();
             g.logins.clear();
@@ -1367,22 +1386,30 @@ impl Acct {
     /// the profile when they changed since the last time.
     async fn push_top(self: &Arc<Self>, b: &Arc<Backend>, generation: u64) {
         let owner = b.account();
-        let tracks: Vec<Track> = {
-            let mut g = self.g();
+        let share = {
+            let g = self.g();
             if g.recent_gen != generation || g.merge_pending || g.signing_out || owner.is_none() {
                 return;
             }
-            let tracks = top_tracks(&self.core);
-            let keys: Vec<String> = tracks.iter().map(track_key).collect();
-            if keys == g.top_sent {
+            g.settings.as_ref().is_some_and(|p| p.public && matches!(p.taste_match.as_deref(), Some("everyone" | "mutual")))
+        };
+        let tracks = top_tracks(&self.core);
+        let match_summary = if share && !tracks.is_empty() {
+            match_summary(&self.core)
+        } else {
+            None
+        };
+        let top = glyph_protocol::ProfileTop { tracks, match_summary };
+        {
+            let mut g = self.g();
+            if g.recent_gen != generation || g.merge_pending || g.signing_out || b.account() != owner || g.top_sent.as_ref() == Some(&top) {
                 return;
             }
-            g.top_sent = keys;
-            tracks
-        };
-        if let Err(e) = b.profile_push_top(tracks).await {
+            g.top_sent = Some(top.clone());
+        }
+        if let Err(e) = b.profile_push_top(top).await {
             tracing::info!("profile top: {e:#}");
-            self.g().top_sent.clear();
+            self.g().top_sent = None;
         }
     }
 }

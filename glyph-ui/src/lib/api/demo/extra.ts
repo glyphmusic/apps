@@ -56,12 +56,12 @@ const own: { avatar: string | null; banner: string | null } = { avatar: demoCove
 const NAMES = ["Rowan Fell", "Ida Marsh", "Teo Lindqvist", "Nora Kade", "Pim Okafor", "Sol Varga"];
 /** Handles that exist in the demo (search finds people by exact handle). */
 /** People the demo user follows. */
-const follows = new Set<string>();
+const follows = new Set(["rowan"]);
 const KNOWN = new Set([OWN, "demo", "quiet_one", "rowan", "ida_m", "teo", "nora", "pim", "sol_v", "maria", "mailo"]);
 
 function profile(handle: string): Profile & { private?: boolean; recent?: Track[] } {
   const h = handle.toLowerCase();
-  if (!KNOWN.has(h)) throw new Error("not_found");
+  if (!KNOWN.has(h) || demoSettings.profile.blocked?.includes(h)) throw new Error("not_found");
   const isMe = h === OWN;
   const n = hash(h);
   const pick = (start: number, len: number) => Array.from({ length: len }, (_, i) => TRACKS[(start + i * 3) % TRACKS.length]);
@@ -86,7 +86,8 @@ function profile(handle: string): Profile & { private?: boolean; recent?: Track[
     color: isMe ? demoSettings.profile.color ?? null : ["#ff4fa3", "#7c5cff", "#2bb3a3", "#f0a030", null][n % 5],
     top_artists: (isMe ? demoSettings.profile.show_artists : n % 2) ? ARTISTS.slice(n % 4, (n % 4) + 5) : [],
     top_tracks: pick(n % 11, 10),
-    is_me: isMe, follows: follows.has(h),
+    match_percent: !isMe && follows.has(h) && h !== "quiet_one" ? 65 + n % 26 : null,
+    is_me: isMe, follows: follows.has(h), can_match: !isMe && follows.has(h),
     private: h === "quiet_one",
     recent: pick(n % 7 + 2, 12),
     sections: isMe ? demoSettings.profile.sections ?? [] : ["now", "playlists", "top", "recent", "artists"],
@@ -271,12 +272,19 @@ export const handlers: Record<string, DemoHandler> = {
   },
   // The real app asks the server (GET /v1/favicon), never the site.
   profile_favicon: (_, a) => DEMO_FAVICONS[String(a.host)] ?? null,
+  profile_block: (_, a) => {
+    const h = String(a.handle).trim().replace(/^@/, "").toLowerCase();
+    const blocked = new Set(demoSettings.profile.blocked);
+    if (a.on) { blocked.add(h); follows.delete(h); }
+    else blocked.delete(h);
+    demoSettings.profile.blocked = [...blocked];
+  },
   profile_follow: (_, a) => {
     const h = String(a.handle).trim().replace(/^@/, "").toLowerCase();
     if (a.on) follows.add(h);
     else follows.delete(h);
     const p = profile(h);
-    return { followers: p.followers, following: p.following, follows: p.follows };
+    return { followers: p.followers, following: p.following, follows: p.follows, can_match: p.can_match, match_percent: p.match_percent };
   },
   profile_set_image: (_, a) => { if (a.banner) own.banner = a.image; else own.avatar = a.image; },
   stats_summary: (_, a) => summary(a.range as StatsRange),

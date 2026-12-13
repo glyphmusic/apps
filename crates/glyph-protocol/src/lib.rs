@@ -958,6 +958,10 @@ pub struct ProfileSettings {
     /// The top artists are shown.
     #[serde(default)]
     pub show_artists: bool,
+    #[serde(default)]
+    pub taste_match: Option<String>,
+    #[serde(default)]
+    pub blocked: Vec<String>,
     /// Ids of the playlists shown on the profile.
     #[serde(default)]
     pub playlists: Vec<String>,
@@ -1009,6 +1013,8 @@ pub struct ProfilePatch {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub show_artists: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub taste_match: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub playlists: Option<Vec<String>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sections: Option<Vec<String>>,
@@ -1027,8 +1033,20 @@ pub struct ProfileRecent {
 }
 
 /// `PUT /v1/profile/top`: most played songs, most first (at most 20 kept).
-/// Same body as [`ProfileRecent`].
-pub type ProfileTop = ProfileRecent;
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ProfileTop {
+    pub tracks: Vec<Track>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub match_summary: Option<MatchSummary>,
+}
+
+/// Positive tag shares sent to the server only. Viewers receive a percentage.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MatchSummary {
+    pub genres: Vec<(String, u8)>,
+    pub moods: Vec<(String, u8)>,
+    pub eras: Vec<(String, u8)>,
+}
 
 /// `PUT /v1/profile/now`: the song playing now (`None` when playback stops).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -1051,6 +1069,10 @@ pub struct ProfileFollow {
     pub followers: u64,
     pub following: u64,
     pub follows: bool,
+    #[serde(default)]
+    pub can_match: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub match_percent: Option<u8>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -1104,6 +1126,10 @@ pub struct PublicProfile {
     /// The viewer follows this person.
     #[serde(default)]
     pub follows: bool,
+    #[serde(default)]
+    pub can_match: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub match_percent: Option<u8>,
     #[serde(default)]
     pub links: Vec<ProfileLink>,
     #[serde(default)]

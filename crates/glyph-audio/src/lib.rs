@@ -38,6 +38,7 @@
 
 pub mod embed;
 mod engine;
+pub use engine::link_refused;
 mod adaptive;
 pub mod http;
 pub mod eq;
@@ -149,6 +150,7 @@ pub struct MiniPlayerOptions {
 /// Messages to the player thread.
 pub(crate) enum Cmd {
     Load(Track, PlaybackSource),
+    RefreshStream(Track, Track, PlaybackSource),
     Preload(Track, PlaybackSource),
     /// Forget the preloaded next song (the queue changed).
     DropNext,
@@ -333,6 +335,11 @@ impl PlayerController {
     pub fn load(&self, track: Track, source: PlaybackSource) {
         self.send(Cmd::Load(track, source));
     }
+    /// Replace a refused link only if the failed song is still selected.
+    pub fn refresh_stream(&self, failed: Track, track: Track, source: PlaybackSource) {
+        self.send(Cmd::RefreshStream(failed, track, source));
+    }
+
     /// Gapless: decode/buffer the next native track ahead of time.
     pub fn preload_next(&self, track: Track, source: PlaybackSource) {
         self.send(Cmd::Preload(track, source));

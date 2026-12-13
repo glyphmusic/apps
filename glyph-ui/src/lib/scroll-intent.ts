@@ -18,10 +18,18 @@ let axis: Axis | null = null;
 let at = 0;
 let xEl: Element | null = null;
 let timer = 0;
-let yWheelAt = 0;
+let yWheelAt = -Infinity;
 let xWheelEl: Element | null = null;
 let xWheelAt = 0;
 const last = new WeakMap<Element, { l: number; t: number }>();
+
+// Leave frame time for scrolling before drawing the next background or
+// loading effect. This is sampled by the effects, never reactive per frame.
+export const SCROLL_QUIET = 160;
+let scrollAt = -Infinity;
+export function scrolledLately() {
+  return performance.now() - scrollAt < SCROLL_QUIET;
+}
 
 function release() {
   timer = 0;
@@ -46,6 +54,10 @@ function note(a: Axis, el: Element) {
 }
 
 function onScroll(e: Event) {
+  scrollAt = performance.now();
+  // Only touch-action needs the axis classes. Reading both offsets and
+  // restyling the root during mouse scrolling can force layout in WebView2.
+  if (!globalThis.navigator?.maxTouchPoints) return;
   const el = e.target instanceof Element ? e.target : document.scrollingElement;
   if (!el) return;
   const p = last.get(el) ?? { l: 0, t: 0 };
@@ -71,9 +83,17 @@ function canScrollY(target: EventTarget | null, dy: number): boolean {
 }
 
 function onDocWheel(e: WheelEvent) {
-  if (e.defaultPrevented || e.ctrlKey) return;
+  if (e.defaultPrevented || e.ctrlKey || e.shiftKey) return;
   if (Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return;
-  if (canScrollY(e.target, e.deltaY)) yWheelAt = performance.now();
+  // Use input times even if a busy frame delayed dispatch. Once the wheel
+  // is moving the page, crossing a card needs no further layout reads.
+  const when = e.timeStamp;
+  if (when - yWheelAt < WHEEL_Y_HOLD) {
+    // At the top or bottom, further notches must not keep the row locked.
+    if (scrollAt >= yWheelAt) yWheelAt = when;
+  } else if (canScrollY(e.target, e.deltaY)) {
+    yWheelAt = when;
+  }
 }
 
 if (typeof document !== "undefined") {
@@ -94,7 +114,7 @@ export function _resetScrollIntent() {
   clearTimeout(timer);
   release();
   at = 0;
-  yWheelAt = 0;
+  yWheelAt = scrollAt = -Infinity;
   xWheelEl = null;
   xWheelAt = 0;
 }
@@ -122,7 +142,6 @@ export function sideScroll(el: HTMLElement) {
   let target = 0;
   let pos = 0;
   let lastT = 0;
-  let lastLeft = 0;
 
   const stopAnim = () => {
     if (raf) {
@@ -133,12 +152,12 @@ export function sideScroll(el: HTMLElement) {
 
   const step = (t: number) => {
     // Yield immediately if something else (scrollbar drag, Shift+wheel, touch) moved scrollLeft.
-    if (Math.abs(el.scrollLeft - lastLeft) > 2) {
+    // Allow browser rounding. The browser also clamps to a resized row's
+    // new end, so no need to measure its full width on every frame.
+    if (Math.abs(el.scrollLeft - pos) > 2) {
       raf = 0;
       return;
     }
-    const max = Math.max(0, el.scrollWidth - el.clientWidth);
-    if (target > max) target = max;
     const dt = Math.min(0.05, Math.max(0.001, (t - lastT) / 1000));
     lastT = t;
     const diff = target - pos;
@@ -146,41 +165,40 @@ export function sideScroll(el: HTMLElement) {
     xWheelAt = t;
     if (Math.abs(diff) <= 0.5) {
       el.scrollLeft = target;
-      pos = el.scrollLeft;
-      lastLeft = pos;
       raf = 0;
       return;
     }
     pos += diff * (1 - Math.exp(-16 * dt));
     el.scrollLeft = pos;
-    lastLeft = el.scrollLeft;
     raf = requestAnimationFrame(step);
   };
 
   const wheel = (e: WheelEvent) => {
-    if (e.ctrlKey) return;
-    if (el.scrollWidth <= el.clientWidth) return;
+    if (e.defaultPrevented || e.ctrlKey) return;
     // Native horizontal scroll (Shift+wheel or trackpad horizontal swipe): let browser handle it.
-    if (Math.abs(e.deltaY) <= Math.abs(e.deltaX)) {
+    if (e.shiftKey || Math.abs(e.deltaY) <= Math.abs(e.deltaX)) {
       stopAnim();
       return;
     }
-    const now = performance.now();
-    if (now - yWheelAt < WHEEL_Y_HOLD) return;
+    if (e.timeStamp - yWheelAt < WHEEL_Y_HOLD) return;
 
-    const max = el.scrollWidth - el.clientWidth;
-    const dx = normalizeDeltaY(e, el.clientWidth);
+    const width = el.clientWidth;
+    const max = el.scrollWidth - width;
+    if (max <= 0) return;
+    const dx = normalizeDeltaY(e, width);
     if (dx === 0) return;
 
-    const base = raf ? target : el.scrollLeft;
+    const now = performance.now();
+    const left = el.scrollLeft;
+    // Accumulate in the same direction only. Reversing must move back
+    // from the visible position, even with several notches still queued.
+    if (raf && (Math.abs(left - pos) > 2 || (target - pos) * dx < 0)) stopAnim();
+    const base = raf ? target : left;
     const atEdge = (dx < 0 && base <= 0.5) || (dx > 0 && base >= max - 0.5);
     if (atEdge) {
-      // Absorb overscroll while actively scrolling this row sideways so the page does not jump.
-      if (raf || (xWheelEl === el && now - xWheelAt < WHEEL_X_HOLD)) {
-        e.preventDefault();
-        xWheelEl = el;
-        xWheelAt = now;
-      }
+      // Absorb the tail of the gesture, but do not renew the hold with
+      // every blocked notch or the page can get stuck here indefinitely.
+      if (raf || (xWheelEl === el && now - xWheelAt < WHEEL_X_HOLD)) e.preventDefault();
       return;
     }
 
@@ -193,15 +211,12 @@ export function sideScroll(el: HTMLElement) {
     if (direct) {
       stopAnim();
       el.scrollLeft = next;
-      pos = el.scrollLeft;
-      lastLeft = pos;
       return;
     }
 
     target = next;
     if (!raf) {
-      pos = el.scrollLeft;
-      lastLeft = pos;
+      pos = left;
       lastT = now;
       raf = requestAnimationFrame(step);
     }

@@ -57,6 +57,8 @@ async fn profile_value(core: &Arc<Core>, acc: &Arc<Acct>, handle: &str) -> Res<V
         "top_tracks": p.top,
         "is_me": p.own,
         "follows": p.follows,
+        "can_match": p.can_match,
+        "match_percent": p.match_percent,
         "private": p.private,
         "recent": p.recent,
         "sections": sections,
@@ -122,6 +124,12 @@ pub async fn profile_favicon(core: C<'_>, host: String) -> Res<Option<String>> {
     Ok(url)
 }
 
+pub async fn profile_block(core: C<'_>, handle: String, on: bool) -> Res {
+    need_acct(core)?;
+    let b = need_backend(core)?;
+    b.profile_block(handle.trim().trim_start_matches('@'), on).await.map_err(err)
+}
+
 /// Follows a person (or stops); answers the new counts.
 pub async fn profile_follow(core: C<'_>, handle: String, on: bool) -> Res<Value> {
     need_acct(core)?;
@@ -150,6 +158,7 @@ async fn settings_value(core: &Arc<Core>, acc: &Arc<Acct>, s: &ProfileSettings) 
     }
     json!({
         "avatar": s.avatar, "banner": s.banner, "public": s.public, "show_recent": s.show_recent, "show_top": s.show_top,
+        "taste_match": s.taste_match, "blocked": s.blocked,
         "show_now": s.show_now, "show_artists": s.show_artists,
         "playlists": s.playlists, "sections": effective_sections(core, &s.sections),
         "links": s.links, "color": s.color, "supporter_tier": s.supporter_tier,
@@ -169,7 +178,8 @@ pub async fn profile_settings(core: C<'_>) -> Res<Value> {
 /// Sends a change and keeps the server's answer.
 async fn patch_profile(core: &Arc<Core>, acc: &Arc<Acct>, mut patch: ProfilePatch) -> Res {
     let b = need_backend(core)?;
-    let recent_on = patch.show_recent == Some(true) || patch.show_top == Some(true) || patch.show_artists == Some(true) || patch.show_now == Some(true);
+    let recent_on = patch.public == Some(true) || patch.taste_match.is_some()
+        || patch.show_recent == Some(true) || patch.show_top == Some(true) || patch.show_artists == Some(true) || patch.show_now == Some(true);
     if let Some(sec) = patch.sections.take() {
         let norm = glyph_core::config::normalize_profile_sections(&sec);
         let cfg = {
@@ -217,7 +227,7 @@ async fn patch_profile(core: &Arc<Core>, acc: &Arc<Acct>, mut patch: ProfilePatc
                 {
                     let mut g = acc.g();
                     g.recent_sent.clear();
-                    g.top_sent.clear();
+                    g.top_sent = None;
                     g.now_sent = None;
                     g.artists_sent.clear();
                 }
@@ -240,13 +250,14 @@ pub async fn profile_update(
     show_top: Option<bool>,
     show_now: Option<bool>,
     show_artists: Option<bool>,
+    taste_match: Option<String>,
     playlists: Option<Vec<String>>,
     sections: Option<Vec<String>>,
     links: Option<Vec<ProfileLink>>,
     color: Option<String>,
 ) -> Res {
     let acc = need_acct(core)?;
-    patch_profile(core, &acc, ProfilePatch { public, show_recent, show_top, show_now, show_artists, playlists, sections, links, color }).await
+    patch_profile(core, &acc, ProfilePatch { public, show_recent, show_top, show_now, show_artists, taste_match, playlists, sections, links, color }).await
 }
 
 async fn current_settings(core: &Arc<Core>, acc: &Arc<Acct>) -> Res<ProfileSettings> {

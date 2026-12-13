@@ -1,39 +1,55 @@
 <script lang="ts">
   import { app } from "../../state.svelte";
-  import { t, tf } from "../../i18n.svelte";
-  import { splitArtists, trackKey, type Profile, type Track } from "../../api/types";
+  import { getLang, t, tf } from "../../i18n.svelte";
+  import { splitArtists, trackKey, type Profile, type TasteProfile, type Track } from "../../api/types";
   import { isUnavailable } from "../../unavailable.svelte";
   import { openInvite } from "../../collab.svelte";
   import { uniqBy } from "../../fmt";
   import Button from "../../components/Button.svelte";
   import SectionTitle from "../../components/SectionTitle.svelte";
-  import { artistKey } from "../home/shelves";
+  import { backend } from "../../api/backend";
+  import type { StatsSummary } from "../stats/types";
+  import { matchTracks } from "../../taste-match";
 
   let { profile }: { profile: Profile } = $props();
   const hidden = $derived(new Set((app.library.hidden_artists ?? []).map((a) => a.trim().toLowerCase())));
   const allowed = (track: Track) => app.allowed(track) && !app.isSnoozed(track) && !app.isDislikedTrack(track)
     && !isUnavailable(track) && !splitArtists(track.artist).some((a) => hidden.has(a.toLowerCase()));
   const theirs = $derived(uniqBy(profile.top_tracks.filter(allowed), trackKey).slice(0, 20));
-  const mine = $derived(uniqBy([
+  let stats = $state.raw<Track[]>([]);
+  const mine = $derived(uniqBy(stats.length ? stats.filter(allowed).slice(0, 10) : [
     ...(app.library.home_top?.songs ?? []).map((s) => s.track),
     ...app.library.liked.slice(0, 60),
   ].filter(allowed), trackKey).slice(0, 20));
-  const artist = (track: Track) => artistKey(track.artist);
-  const a = $derived(new Set(mine.map(artist)));
-  const b = $derived(new Set(theirs.map(artist)));
-  const common = $derived([...a].filter((key) => b.has(key)));
-  const overlap = $derived(Math.round(100 * common.length / Math.max(1, new Set([...a, ...b]).size)));
-  const title = $derived(t("match.title") + " · @" + profile.handle);
-  const tracks = $derived.by(() => {
-    const rank = (tracks: Track[]) => tracks.slice().sort((x, y) => Number(common.includes(artist(y))) - Number(common.includes(artist(x))));
-    const left = rank(mine), right = rank(theirs);
-    const mix: Track[] = [];
-    for (let i = 0; i < Math.max(left.length, right.length); i++) {
-      if (right[i]) mix.push(right[i]);
-      if (left[i]) mix.push(left[i]);
-    }
-    return uniqBy(mix, trackKey);
+  let taste = $state.raw<TasteProfile | null>(null);
+  let ready = $state(false);
+  $effect(() => {
+    let active = true;
+    Promise.all([
+      backend().call<TasteProfile>("taste_profile").catch(() => null),
+      backend().call<StatsSummary | null>("stats_summary", { range: "all" }).catch(() => null),
+    ]).then(([value, summary]) => {
+      if (!active) return;
+      taste = value;
+      stats = summary?.top_tracks.map((s) => s.track) ?? [];
+      ready = true;
+    });
+    return () => { active = false; };
   });
+  const known = $derived.by(() => {
+    const keys = new Set([...mine, ...stats, ...app.library.downloads].map(trackKey));
+    for (const track of app.library.liked) keys.add(trackKey(track));
+    for (const item of app.library.recent) if (item.kind === "song") keys.add(trackKey(item.track));
+    for (const list of app.library.playlists) for (const track of list.tracks) keys.add(trackKey(track));
+    return keys;
+  });
+  const selection = $derived(matchTracks(mine, theirs, taste, known));
+  const score = $derived(new Intl.NumberFormat(getLang(), { style: "percent" }).format(
+    (profile.match_percent ?? selection.artistPercent) / 100,
+  ));
+  const tracks = $derived(selection.tracks);
+  const title = $derived(t("match.title") + " · @" + profile.handle);
+  const discover = $derived(tf("match.discover", { handle: profile.handle }));
   const saved = $derived(app.savedMixPlaylist(title, tracks));
   let saving = $state(false);
   async function save() {
@@ -47,34 +63,30 @@
   }
 </script>
 
-{#if mine.length && theirs.length}
-  <section>
-    <SectionTitle icon="heart" title={t("match.title")} />
-    <div class="match">
-      <div class="measure">
-        <strong>{overlap}%</strong>
-        <div>
-          <div>{tf("match.common", { n: common.length })}</div>
-          <div class="detail">{t("match.method")}</div>
-        </div>
-      </div>
-      <div class="actions">
-        <Button icon="list-music" onclick={() => app.openSection({ title, icon: "heart", tracks })}>{t("match.listen")}</Button>
-        {#if saved}
-          <Button icon="user-plus" onclick={() => openInvite(saved!.id)}>{t("collab.invite_short")}</Button>
-        {:else}
-          <Button icon="list-plus" disabled={saving} onclick={save}>{t("taste.mix.save_playlist")}</Button>
-        {/if}
-      </div>
+{#if ready && mine.length && theirs.length}
+  <section class="match">
+    <div class="measure">
+      <SectionTitle icon="heart" title={t("match.title")} />
+      <strong>{score}</strong>
+    </div>
+    <div class="actions">
+      {#if selection.discoveries.length}
+        <Button icon="sparkles" onclick={() => app.openSection({ title: discover, icon: "sparkles", tracks: selection.discoveries })}>{discover}</Button>
+      {/if}
+      <Button icon="list-music" onclick={() => app.openSection({ title, icon: "heart", tracks })}>{t("match.listen")}</Button>
+      {#if saved}
+        <Button icon="users" onclick={() => openInvite(saved!.id)}>{t("collab.invite_short")}</Button>
+      {:else}
+        <Button icon="list-plus" disabled={saving} onclick={save}>{t("taste.mix.save_playlist")}</Button>
+      {/if}
     </div>
   </section>
 {/if}
 
 <style>
   .match, .measure, .actions { display: flex; align-items: center; gap: 12px; }
-  .match { justify-content: space-between; flex-wrap: wrap; border-radius: 12px; padding: 14px; margin-top: 10px;
-    background: var(--hover); font-size: var(--sm); }
-  strong { color: var(--accent); font-size: calc(26px * var(--k)); }
-  .detail { color: var(--dim); font-size: var(--xs); margin-top: 3px; }
-  .actions { flex-wrap: wrap; gap: 8px; }
+  .match { justify-content: space-between; flex-wrap: wrap; border-radius: 12px; background: var(--hover); padding: 14px 16px; }
+  strong { color: var(--accent); font-size: calc(23px * var(--k)); white-space: nowrap; letter-spacing: -.03em; }
+  .actions { flex-wrap: wrap; gap: 8px; max-width: 100%; }
+  .actions :global(.btn) { white-space: normal; max-width: 100%; overflow-wrap: anywhere; min-height: 32px; height: auto; padding-block: 6px; }
 </style>

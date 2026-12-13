@@ -4,7 +4,7 @@
 // encrypted account sync, profiles and MCP relay go through here: resolve asks
 // for `direct=1`, so the answer holds the provider's own URL and never a
 // server audio path.
-import type { ArtistMetaItem, CollabList, CollabPlaylist, CollabSummary, InviteInfo, PublicSearch, ProviderId, Track } from "./types";
+import type { ArtistMetaItem, CollabList, CollabPlaylist, CollabSummary, InviteInfo, PublicSearch, ProviderId, MatchSummary, TasteMatchAudience, Track } from "./types";
 import type { SyncItem } from "./web-e2e";
 import type { McpSession } from "../settings/types";
 import { installId } from "./web-store";
@@ -197,6 +197,8 @@ export interface ProfileSettingsWire {
   show_top?: boolean;
   show_now?: boolean;
   show_artists?: boolean;
+  taste_match?: TasteMatchAudience;
+  blocked?: string[];
   playlists: string[];
   /** Own playlist ids with members or an open invite link (they stay readable for the server). */
   collab?: string[];
@@ -239,6 +241,8 @@ export interface PublicProfile {
   followers?: number;
   following?: number;
   follows?: boolean;
+  can_match?: boolean;
+  match_percent?: number | null;
   links?: ProfileLink[];
   color?: string | null;
   /** Top artist names (when the owner shows them). */
@@ -750,7 +754,7 @@ export const server = {
   profileSettingsGet: (token: string) =>
     getJson<ProfileSettingsWire>("/v1/profile", {}, undefined, token),
 
-  profileSettingsPatch: (token: string, patch: { public?: boolean; show_recent?: boolean; show_top?: boolean; show_now?: boolean; show_artists?: boolean; playlists?: string[]; sections?: string[]; links?: ProfileLink[]; color?: string }) =>
+  profileSettingsPatch: (token: string, patch: { public?: boolean; show_recent?: boolean; show_top?: boolean; show_now?: boolean; show_artists?: boolean; taste_match?: TasteMatchAudience; playlists?: string[]; sections?: string[]; links?: ProfileLink[]; color?: string }) =>
     sendJson<ProfileSettingsWire>("PATCH", "/v1/profile", patch, token),
 
   async profilePutImage(token: string, kind: "avatar" | "banner", mime: string, bytes: Uint8Array): Promise<{ sha?: string; avatar?: string; banner?: string }> {
@@ -823,6 +827,9 @@ export const server = {
   profileDeleteImage: (token: string, kind: "avatar" | "banner") =>
     sendJson<void>("DELETE", `/v1/profile/${kind}`, undefined, token),
 
+  profilePutTop: (token: string, tracks: Track[], match_summary?: MatchSummary) =>
+    sendJson<void>("PUT", "/v1/profile/top", { tracks: tracks.map(wireTrack), match_summary }, token),
+
   profilePutRecent: (token: string, tracks: Track[]) =>
     sendJson<void>("PUT", "/v1/profile/recent", { tracks: tracks.slice(0, 20).map(wireTrack) }, token),
 
@@ -837,14 +844,32 @@ export const server = {
     return r.blob();
   },
 
+  profileBlock: (handle: string, on: boolean, token: string) =>
+    sendJson<void>(on ? "PUT" : "DELETE", `/v1/profiles/${encodeURIComponent(handle.replace(/^@/, ""))}/block`, undefined, token),
+
   profileFollow: (handle: string, on: boolean, token: string) =>
-    sendJson<{ followers: number; following: number; follows: boolean }>(on ? "PUT" : "DELETE", `/v1/profiles/${encodeURIComponent(handle.replace(/^@/, ""))}/follow`, undefined, token),
+    sendJson<{ followers: number; following: number; follows: boolean; can_match?: boolean; match_percent?: number | null }>(on ? "PUT" : "DELETE", `/v1/profiles/${encodeURIComponent(handle.replace(/^@/, ""))}/follow`, undefined, token),
 
   publicProfilePlaylist: (handle: string, id: string, token?: string) =>
     getJson<PublicPlaylistFull>(`/v1/profiles/${encodeURIComponent(handle.replace(/^@/, ""))}/playlists/${encodeURIComponent(id)}`, {}, undefined, token),
 
-  profileImageUrl: (handle: string, sha: string) =>
-    `${serverOrigin()}/v1/profiles/${encodeURIComponent(handle.replace(/^@/, ""))}/images/${encodeURIComponent(sha)}`,
+  // An <img> cannot send the viewer's Authorization header. Keep the token
+  // out of the URL and return image data only after the access check.
+  async profileImageUrl(handle: string, sha: string | null | undefined, token: string): Promise<string | null> {
+    if (!sha) return null;
+    try {
+      const url = `${BASE}/v1/profiles/${encodeURIComponent(handle.replace(/^@/, ""))}/images/${encodeURIComponent(sha)}`;
+      const r = await fetch(url, { headers: headers(false, token), credentials: "omit", redirect: "error", cache: "no-store" });
+      if (!r.ok) return null;
+      const blob = await r.blob();
+      if (!/^image\/(webp|jpeg|png)$/.test(blob.type)) return null;
+      return await new Promise<string | null>((resolve) => {
+        const reader = new FileReader();
+        reader.onloadend = () => resolve(typeof reader.result === "string" ? reader.result : null);
+        reader.readAsDataURL(blob);
+      });
+    } catch { return null; }
+  },
 
   // ---- Share ----
   /** Short link for a share code (needs an account, like the app). */

@@ -2,6 +2,7 @@
   import { backend } from "../api/backend";
   import { app } from "../state.svelte";
   import { trackKey, type Track } from "../api/types";
+  import { scrolledLately } from "../scroll-intent";
   // Shared observer so offscreen covers do not decode until near the viewport,
   // and scrolled-far-away thumbnails unload cleanly to bound memory.
   const callbacks = new WeakMap<Element, (visible: boolean) => void>();
@@ -73,13 +74,16 @@
       return () => {};
     }
     if (!observer) {
+      // rootMargin alone stops at the nested page and shelf clips. WebViews
+      // with scrollMargin can start a cover just before it enters either.
+      const options = { rootMargin: "120px 160px", scrollMargin: "120px 160px" };
       observer = new IntersectionObserver(
         (entries) => {
           for (const e of entries) {
             callbacks.get(e.target)?.(e.isIntersecting);
           }
         },
-        { rootMargin: "120px 160px" },
+        options,
       );
     }
     callbacks.set(el, cb);
@@ -447,14 +451,10 @@
     const src = renderSrc;
     const k = key;
     untrack(() => {
-      if (src && prevSrc && src !== prevSrc && k === prevKey && displayPhase === "ready" && !unveiling && !fx.still && !fx.reduce) {
-        under = prevSrc;
-        swap++;
-        clearTimeout(underTimer);
-        underTimer = setTimeout(() => { under = null; }, 520);
-      } else if (k !== prevKey && src && prevSrc && src !== prevSrc && displayPhase === "ready" && !fx.still && !fx.reduce) {
-        // Another song whose cover is already loaded: the old cover stays
-        // below while the new one fades in, instead of switching at once.
+      // The same crossfade works for an upgrade and a cached track change.
+      // Skip the extra image and blur when covers arrive mid-scroll.
+      if (src && prevSrc && src !== prevSrc && (k !== prevKey || !unveiling)
+        && displayPhase === "ready" && !fx.still && !fx.reduce && !scrolledLately()) {
         under = prevSrc;
         swap++;
         clearTimeout(underTimer);
@@ -479,7 +479,7 @@
     phase = "ready";
     timedOut = false;
     clearTimeout(veilTimer);
-    if (!fx.reduce) {
+    if (!fx.reduce && !scrolledLately()) {
       unveiling = true;
       veilTimer = setTimeout(() => { unveiling = false; }, 480);
     } else {
@@ -525,7 +525,7 @@
 </script>
 
 <div class="cv" bind:this={box} style:width="{size}px" style:height="{size}px" style:border-radius={round ? `${r}px` : cornerPx(r)} style:--cv-blur="{Math.round(Math.min(14, Math.max(3, size * 0.08)))}px">
-  {#if (displayPhase === "loading" && !timedOut) || showUnveil || (asciiMode && displayUrl && !renderSrc)}
+  {#if near && ((displayPhase === "loading" && !timedOut) || showUnveil || (asciiMode && displayUrl && !renderSrc))}
     <Skeleton w={size} h={size} radius={r} id={key} />
   {:else if displayPhase === "none" || (displayPhase === "loading" && timedOut)}
     <div class="ph">

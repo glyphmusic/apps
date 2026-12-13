@@ -352,6 +352,7 @@ fn main() {
             tauri_commands::account_sync_now,
             tauri_commands::account_unlock_keys,
             tauri_commands::profile,
+            tauri_commands::profile_block,
             tauri_commands::profile_follow,
             tauri_commands::collab_refresh,
             tauri_commands::collab_get,

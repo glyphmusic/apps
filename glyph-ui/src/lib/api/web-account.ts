@@ -18,6 +18,9 @@ import {
 } from "./web-server";
 import type { MonthStats, WebStats } from "./web-stats";
 import { installId, load, loadBig, remove, save } from "./web-store";
+import { computeTasteProfile } from "./web-taste";
+import type { MatchSummary } from "./types";
+import { positiveShares } from "../taste-match";
 import { TASTE_SYNC_KEYS, applyTasteItem, isServerTaste, tasteSyncItems, type LocalTasteStore } from "./web-taste-sync";
 import { SYNCED_SECTIONS, applySyncedSection, syncSectionValue } from "./settings-share";
 import { clearWebDiscordToken, loadWebDiscordToken, saveWebDiscordToken } from "./web-discord";
@@ -226,21 +229,25 @@ function pickJournalKey(journal: SyncJournal, kind: string, primary: string, fal
 
 const normalizeSections = normalizeProfileSections;
 
-function wireToProfileSettings(handle: string, w: Partial<ProfileSettingsWire>, fallback?: string[]): ProfileSettingsData {
+async function wireToProfileSettings(handle: string, token: string, w: Partial<ProfileSettingsWire>, fallback?: string[]): Promise<ProfileSettingsData> {
   const av = w.avatar ?? null;
   const bn = w.banner ?? null;
+  const [avatar_url, banner_url] = await Promise.all([
+    server.profileImageUrl(handle, av, token), server.profileImageUrl(handle, bn, token),
+  ]);
   return {
     public: Boolean(w.public),
     show_recent: w.show_recent ?? true,
     show_top: Boolean(w.show_top),
     show_now: Boolean(w.show_now),
     show_artists: Boolean(w.show_artists),
+    taste_match: w.taste_match,
+    blocked: w.blocked ?? [],
     playlists: w.playlists ?? [],
     sections: normalizeSections(w.sections?.length ? w.sections : fallback),
     avatar: av,
     banner: bn,
-    avatar_url: av ? server.profileImageUrl(handle, av) : null,
-    banner_url: bn ? server.profileImageUrl(handle, bn) : null,
+    avatar_url, banner_url,
     supporter_tier: w.supporter_tier ?? null,
     links: w.links ?? [],
     color: w.color ?? null,
@@ -1471,10 +1478,36 @@ export class WebAccountManager {
 
   // ---- Collaborative playlists ----
 
+  private lastTop = "";
+
+  private async publishTop(w: ProfileSettingsWire, owner: string) {
+    if (!w.show_top || !w.public || !w.taste_match || this.session?.account.id !== owner) {
+      this.lastTop = "";
+      return;
+    }
+    const tracks = this.host.stats.summary("all").top_tracks.slice(0, 10).map((s) => s.track);
+    if (!tracks.length) return;
+    const cfg = this.host.getConfig();
+    const store = this.host.getTaste?.();
+    let summary: MatchSummary | undefined;
+    if (w.taste_match !== "nobody" && isServerTaste(cfg) && store && cfg.taste) {
+      const taste = computeTasteProfile(this.host.getLibrary(), store, cfg.taste, true);
+      summary = positiveShares(taste);
+    }
+    const key = JSON.stringify([owner, tracks.map(trackKey), summary]);
+    if (this.lastTop === key) return;
+    const token = await this.validToken();
+    if (this.session?.account.id !== owner) return;
+    await server.profilePutTop(token, tracks, summary);
+    this.lastTop = key;
+  }
+
   /** The readable set: `profile.playlists` plus `profile.collab`. */
   private async refreshReadable(): Promise<void> {
     if (!this.session) return;
+    const owner = this.session.account.id;
     const w = await this.runAuthed((t) => server.profileSettingsGet(t));
+    void this.publishTop(w, owner).catch(() => { /* retry on next sync */ });
     this.readable = new Set([...(w.playlists ?? []), ...(w.collab ?? [])]);
   }
 
@@ -1515,7 +1548,8 @@ export class WebAccountManager {
   }
 
   /** Puts what the server knows about a joined playlist into the library mirror. */
-  private mirrorCollab(lib: Library, cp: CollabPlaylist, ownerId = cp.owner.id): boolean {
+  private async mirrorCollab(lib: Library, cp: CollabPlaylist, ownerId = cp.owner.id): Promise<boolean> {
+    const cover = cp.cover ? await server.profileImageUrl(cp.owner.handle, cp.cover, await this.validToken()) : null;
     const id = collabLibId(ownerId, cp.id);
     const at = lib.playlists.findIndex((x) => x.id === id);
     const prev = at >= 0 ? lib.playlists[at] : null;
@@ -1524,7 +1558,7 @@ export class WebAccountManager {
       name: cp.name,
       description: cp.description ?? "",
       tracks: cp.tracks ?? [],
-      cover: cp.cover ? server.profileImageUrl(cp.owner.handle, cp.cover) : null,
+      cover,
       owner: cp.owner.handle,
       created_at: cp.created_at || undefined,
       track_added_at: cp.added_at ?? {},
@@ -1563,7 +1597,7 @@ export class WebAccountManager {
       keep.add(collabLibId(sum.owner.id, sum.id));
       try {
         const cp = await this.runAuthed((t) => server.collabGet(t, sum.owner.handle, sum.id));
-        if (this.mirrorCollab(lib, cp, sum.owner.id)) changed = true;
+        if (await this.mirrorCollab(lib, cp, sum.owner.id)) changed = true;
       } catch { /* keep the old copy */ }
     }
     const before = lib.playlists.length;
@@ -1585,7 +1619,7 @@ export class WebAccountManager {
       if (removeIds.length) body.remove = removeIds;
       const cp = await this.runAuthed((t) => server.collabEdit(t, ref.owner, ref.id, body));
       const lib = this.host.getLibrary();
-      if (this.mirrorCollab(lib, cp, ref.owner_id)) this.host.setLibrary(lib);
+      if (await this.mirrorCollab(lib, cp, ref.owner_id)) this.host.setLibrary(lib);
     } catch {
       this.host.toast("toast.collab_failed", "info");
       await this.refreshCollab().catch(() => null);
@@ -1899,7 +1933,7 @@ export class WebAccountManager {
           const cp = await this.runAuthed((tok) => server.collabGet(tok, t.handle, t.id));
           if (t.pl.collab?.role === "member") {
             const lib = this.host.getLibrary();
-            if (this.mirrorCollab(lib, cp, t.pl.collab.owner_id)) this.host.setLibrary(lib);
+            if (await this.mirrorCollab(lib, cp, t.pl.collab.owner_id)) this.host.setLibrary(lib);
           } else if (cp.ready) {
             const localIds = t.pl.tracks.map((tr) => `${tr.source}:${tr.id}`);
             const remoteIds = cp.tracks.map((tr) => `${tr.source}:${tr.id}`);
@@ -1995,16 +2029,20 @@ export class WebAccountManager {
                 artist: `@${pub.handle}`,
               })),
         }));
+        const [avatar, banner] = await Promise.all([
+          server.profileImageUrl(pub.handle, pub.avatar, token), server.profileImageUrl(pub.handle, pub.banner, token),
+        ]);
         const out: Profile & { private?: boolean; recent?: Track[] } = {
           handle: pub.handle,
           name: pub.handle,
           bio: "",
-          avatar: pub.avatar ? server.profileImageUrl(pub.handle, pub.avatar) : null,
-          banner: pub.banner ? server.profileImageUrl(pub.handle, pub.banner) : null,
+          avatar, banner,
           created_at: pub.created_at,
           followers: pub.followers ?? 0,
           following: pub.following ?? 0,
           follows: Boolean(pub.follows),
+          can_match: pub.can_match === true,
+          match_percent: pub.can_match ? pub.match_percent : null,
           badges: pub.badges ?? [],
           supporter_tier: pub.supporter_tier ?? null,
           now: pub.now ?? null,
@@ -2033,7 +2071,7 @@ export class WebAccountManager {
         const handle = String(a.handle ?? "").trim().replace(/^@/, "");
         const sha = String(a.sha ?? "").trim();
         if (!handle || !/^[0-9a-fA-F]{64}$/.test(sha)) return null;
-        return server.profileImageUrl(handle, sha);
+        return server.profileImageUrl(handle, sha, await this.validToken());
       },
 
       profile_favicon: async (a) => {
@@ -2068,6 +2106,11 @@ export class WebAccountManager {
         }
       },
 
+      profile_block: async (a) => {
+        const handle = String(a.handle ?? "").trim().replace(/^@/, "");
+        return this.runAuthed((token) => server.profileBlock(handle, Boolean(a.on), token));
+      },
+
       profile_follow: async (a) => {
         const handle = String(a.handle ?? "").trim().replace(/^@/, "");
         return this.runAuthed((token) => server.profileFollow(handle, Boolean(a.on), token));
@@ -2077,13 +2120,13 @@ export class WebAccountManager {
         const token = await this.validToken();
         const handle = this.session!.account.handle;
         const w = await server.profileSettingsGet(token);
-        return wireToProfileSettings(handle, w, this.host.getConfig().sharing.profile_sections);
+        return wireToProfileSettings(handle, token, w, this.host.getConfig().sharing.profile_sections);
       },
 
       profile_update: async (a) => {
         const token = await this.validToken();
         const handle = this.session!.account.handle;
-        const patch: { public?: boolean; show_recent?: boolean; show_top?: boolean; show_now?: boolean; show_artists?: boolean; playlists?: string[]; sections?: string[]; links?: { kind: string; value: string }[]; color?: string } = {};
+        const patch: { public?: boolean; show_recent?: boolean; show_top?: boolean; show_now?: boolean; show_artists?: boolean; taste_match?: ProfileSettingsWire["taste_match"]; playlists?: string[]; sections?: string[]; links?: { kind: string; value: string }[]; color?: string } = {};
         if (Array.isArray(a.links)) patch.links = a.links as { kind: string; value: string }[];
         if (typeof a.color === "string") patch.color = a.color;
         if (typeof a.public === "boolean") patch.public = a.public;
@@ -2091,6 +2134,7 @@ export class WebAccountManager {
         if (typeof a.show_top === "boolean") patch.show_top = a.show_top;
         if (typeof a.show_now === "boolean") patch.show_now = a.show_now;
         if (typeof a.show_artists === "boolean") patch.show_artists = a.show_artists;
+        if (a.taste_match === "everyone" || a.taste_match === "mutual" || a.taste_match === "nobody") patch.taste_match = a.taste_match;
         if (Array.isArray(a.playlists)) patch.playlists = a.playlists;
         if (Array.isArray(a.sections)) {
           const sec = normalizeSections(a.sections as string[]);
@@ -2101,7 +2145,11 @@ export class WebAccountManager {
           this.scheduleSync();
         }
         const w = await server.profileSettingsPatch(token, patch);
-        return wireToProfileSettings(handle, w, this.host.getConfig().sharing.profile_sections);
+        if (patch.show_top !== undefined || patch.public !== undefined || patch.taste_match !== undefined) {
+          this.lastTop = "";
+          this.scheduleSync(200);
+        }
+        return wireToProfileSettings(handle, token, w, this.host.getConfig().sharing.profile_sections);
       },
 
       profile_reorder_playlist: async (a) => {

@@ -771,6 +771,10 @@ impl Backend {
     /// Best legal full source (or a preview) for a track. Downloaded and
     /// imported songs play from their local file.
     pub async fn resolve(&self, track: &Track) -> anyhow::Result<Option<Resolved>> {
+        self.resolve_playback(track, false).await
+    }
+
+    async fn resolve_playback(&self, track: &Track, refresh: bool) -> anyhow::Result<Option<Resolved>> {
         if let Some((path, provider)) = self.local_file(track) {
             let mime = Some(downloads::mime_of(&path).to_string());
             let source = PlaybackSource::Stream { provider, url: path.to_string_lossy().into_owned(), mime };
@@ -799,7 +803,7 @@ impl Backend {
         self.spawn(async move {
             // An in-flight prefetch from before a mode switch must not send
             // a locally selected YouTube track back through the server.
-            let mut r = if inner.youtube_local() {
+            let mut r = if refresh || inner.youtube_local() {
                 inner.resolve(&track).await?
             } else { match take_warm(&warm, &dedupe::track_key(&track)).await {
                 Some(r) => Some(r),
@@ -1057,11 +1061,15 @@ impl Backend {
         self.spawn(async move { Ok(inner.resolver.resolve_preview(&track).await) }).await?
     }
 
-    /// Resolves again with fresh stream URLs (after an HTTP 403 from an
-    /// expired YouTube URL).
+    /// Bypass prefetched links after a refused stream, including queue checks
+    /// that were still resolving when the refusal arrived.
     pub async fn refresh_source(&self, track: &Track) -> anyhow::Result<Option<Resolved>> {
         ytdlp::forget_urls();
-        self.resolve(track).await
+        self.warm.entries.lock().unwrap_or_else(|e| e.into_inner()).remove(&dedupe::track_key(track));
+        if let Some(server) = self.cur().live_server().cloned() {
+            self.spawn(async move { account::renew_media_access(&server).await }).await?;
+        }
+        self.resolve_playback(track, true).await
     }
 
     /// Resolves one exact candidate `(source, id)` directly (for 30-second

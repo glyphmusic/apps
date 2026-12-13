@@ -108,7 +108,7 @@ pub fn watch_output(
 }
 
 /// A stream link that expired or is refused: the app has to fetch a new one.
-fn link_refused(message: &str) -> bool {
+pub fn link_refused(message: &str) -> bool {
     ["HTTP 403", "HTTP 401", "403 Forbidden", "401 Unauthorized"].iter().any(|s| message.contains(s))
 }
 
@@ -429,6 +429,22 @@ impl Engine {
     fn handle(&mut self, cmd: Cmd) {
         match cmd {
             Cmd::Load(track, source) => self.load_cmd(track, source),
+            Cmd::RefreshStream(failed, track, source) => {
+                let (status, pos) = {
+                    let st = self.shared.state.lock().unwrap();
+                    if !st.track.as_ref().is_some_and(|t| same_track(t, &failed)) || st.status == Status::Ended {
+                        return;
+                    }
+                    (st.status, st.position)
+                };
+                // Sample the position on the player thread, after any queued seek.
+                // A manual pause while buffering must survive the replacement.
+                if status == Status::Idle || self.paused_resume_pos.is_some() {
+                    self.want_play = true;
+                }
+                self.recover_tries = 1;
+                self.resume_at(track, source, pos, false);
+            }
             Cmd::Preload(track, source) => self.preload(track, source),
             Cmd::DropNext => self.drop_next(),
             Cmd::Play => self.play(),
@@ -1719,6 +1735,13 @@ impl Engine {
                 let left = cur.duration.map_or(Duration::MAX, |d| d.saturating_sub(pos));
                 let resume = self.last_load.clone().filter(|(t, _)| same_track(t, &cur.track));
                 match resume {
+                    // A refused URL is already being replaced by the app.
+                    // Reopening it here races the fresh resolve and reports a
+                    // second 401/403 when the buffered samples run out.
+                    Some(_) if reported && left > RECOVER_MIN_LEFT => {
+                        self.pause_interrupted(pos);
+                        return;
+                    }
                     Some((t, s)) if self.recover_tries < RECOVER_TRIES && left > RECOVER_MIN_LEFT => {
                         self.recover_tries += 1;
                         tracing::warn!(at = ?pos, tries = self.recover_tries, "stream broke midway, going on from there");
@@ -1925,12 +1948,21 @@ mod tests {
         engine.last_load = Some((mk_track("cur"), PlaybackSource::Stream {
             provider: glyph_protocol::ProviderId::Deezer, url: String::new(), mime: None,
         }));
-        engine.recover_tries = RECOVER_TRIES;
+        // Even with retries left, the refused URL must not be reopened.
+        let cur = engine.cur.as_ref().unwrap();
+        cur.shared.pos_frames.store(interrupted.as_secs() * cur.rate as u64, Ordering::Relaxed);
         engine.shared.state.lock().unwrap().position = interrupted;
         engine.on_current_finished();
         assert_eq!(engine.paused_resume_pos, Some(interrupted));
         assert_eq!(engine.shared.state.lock().unwrap().position, interrupted);
         assert_eq!(events_rx.try_recv().ok(), Some(PlayerEvent::StatusChanged(Status::Paused)));
+        assert!(events_rx.try_recv().is_err());
+
+        // A late refresh may not interrupt a different song.
+        engine.shared.state.lock().unwrap().track = Some(mk_track("next"));
+        let (track, source) = engine.last_load.clone().unwrap();
+        engine.handle(Cmd::RefreshStream(track.clone(), track, source));
+        assert_eq!(engine.paused_resume_pos, Some(interrupted));
         assert!(events_rx.try_recv().is_err());
     }
 

@@ -9,6 +9,7 @@
 // reduced motion: one still frame (just the grain), no clock at all.
 
 import { holdingStill } from "./motion";
+import { scrolledLately } from "./scroll-intent";
 
 const RAMP = " .:-=+*#";
 const FPS = 20;
@@ -151,8 +152,8 @@ function moving() {
 function frame() {
   timer = 0;
   if (typeof document !== "undefined" && document.hidden) return;
-  // A sheet slides: draw again once it stands still.
-  if (holdingStill()) { timer = window.setTimeout(frame, 1000 / FPS); return; }
+  // Wait for moving sheets and scrolls, including covers entering a shelf.
+  if (holdingStill() || scrolledLately()) { timer = window.setTimeout(frame, 1000 / FPS); return; }
   const t = (performance.now() - t0) / 1000;
   for (const it of items) if (it.visible) paint(it, t);
   if (moving() && document.hasFocus()) timer = window.setTimeout(frame, 1000 / FPS);
@@ -198,9 +199,13 @@ export function shimmer(el: HTMLCanvasElement, opts: { seed: number; still: bool
   };
   items.add(it);
   byEl.set(el, it);
-  const r = el.getBoundingClientRect();
-  layout(it, r.width, r.height);
-  ro?.observe(el);
+  // ResizeObserver supplies the initial box too. Measuring each canvas as
+  // it mounts would force layout between consecutive card insertions.
+  if (ro) ro.observe(el);
+  else {
+    const r = el.getBoundingClientRect();
+    layout(it, r.width, r.height);
+  }
   io?.observe(el);
   wake();
   return {

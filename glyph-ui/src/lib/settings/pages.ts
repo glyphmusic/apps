@@ -220,6 +220,7 @@ export const OPTIONS: [SettingsPage, number, string, string][] = [
   ["account", 0, "account.community_charts", "charts community most played listened saved liked opt out privacy privatsphäre beitragen"],
   ["account", 1, "profile.avatar", "profile profil picture bild avatar pfp foto photo"],
   ["account", 1, "profile.banner", "profile profil banner header titelbild"],
+  ["account", 1, "match.title", "taste match privacy privatsphäre musikgeschmack mutual follows"],
   ["account", 1, "profile.public", "privacy privatsphäre public öffentlich private privat profile profil"],
   ["account", 1, "profile.show_recent", "privacy privatsphäre recent zuletzt songs history verlauf"],
   ["account", 2, "account.pair", "pair koppeln code device gerät add hinzufügen"],

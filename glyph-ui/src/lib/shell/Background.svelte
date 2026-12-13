@@ -5,7 +5,7 @@
   // plugin's, backgrounds.svelte.ts) replaces the glow: darkened and
   // optionally blurred, text ink from its brightness.
   import { untrack } from "svelte";
-  import { Glow, paletteFromImage, paletteFromSeed, presetFromSeed, hex, type GlowShape, type Palette, type RenderMode } from "../glow";
+  import { Glow, canBlurField, paletteFromImage, paletteFromSeed, presetFromSeed, hex, type GlowShape, type Palette, type RenderMode } from "../glow";
   import { app } from "../state.svelte";
   import { phone } from "../compact/cstate.svelte";
   import { THEMES, solidBase, themeColors } from "../theme";
@@ -39,6 +39,7 @@
   const picDim = $derived(Math.min(0.9, Math.max(0, app.config?.visuals.bg_dim ?? 0.35)));
   const bgBlur = $derived(Math.min(1, Math.max(0, app.config?.visuals.bg_blur ?? 0.4)));
   const bgBlurPx = $derived(Math.round(bgBlur * 40));
+  const blurField = $derived(!app.compact && canBlurField(bgBlurPx));
   const bgBlurScale = $derived(bgBlur > 0 ? 1 + bgBlur * 0.08 : 1);
   const solid = $derived(!app.config || app.config.visuals.glow_shape === "solid" || !!picUrl);
   // Settings > Appearance > Animations. A canvas keeps the kind of drawing it
@@ -105,7 +106,7 @@
     const compact = app.compact;
     const v = app.config!.visuals;
     const c = themeColors(v.theme);
-    glow.opts = { intensity: v.intensity, reactivity: v.music_reactivity, reduce: fx.reduce, titlebarDots: !compact, solid: false, base: c.base, perf: !!v.performance_mode, blurPx: bgBlurPx };
+    glow.opts = { intensity: v.intensity, reactivity: v.music_reactivity, reduce: fx.reduce, titlebarDots: !compact, solid: false, base: c.base, perf: !!v.performance_mode, blurPx: bgBlurPx, blurField };
     glow.refreshLayout();
     glow.setTheme(c.glow ? (c.glow.map(hex) as Palette) : null);
   });
@@ -191,7 +192,8 @@
     <canvas
       class="bg glow"
       class:blurred
-      class:has-blur={bgBlur > 0 && !app.compact}
+      class:blurField
+      class:has-blur={bgBlur > 0 && !app.compact && !blurField}
       class:video-off={videoActive}
       style:--bg-blur="{bgBlurPx}px"
       style:--bg-scale={bgBlurScale}
@@ -200,7 +202,8 @@
     <canvas
       class="bg ascii"
       class:blurred
-      class:has-blur={bgBlur > 0 && !app.compact}
+      class:blurField
+      class:has-blur={bgBlur > 0 && !app.compact && !blurField}
       class:video-off={videoActive}
       style:--bg-blur="{bgBlurPx}px"
       style:--bg-scale={bgBlurScale}
@@ -222,4 +225,5 @@
   .bg.pic-dim { z-index: 0; background: #000; transition: opacity .18s ease-out; }
   .glow { z-index: 0; image-rendering: auto; }
   .ascii { z-index: 0; image-rendering: pixelated; }
+  .bg.blurField { image-rendering: auto; transform: scale(var(--bg-scale, 1)); }
 </style>

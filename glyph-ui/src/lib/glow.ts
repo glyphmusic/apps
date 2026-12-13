@@ -12,6 +12,7 @@
 // over and `Glow.onGpuFail` tells the app to stay on the CPU.
 import { AsciiGl, glyphCoverage } from "./glow-gl";
 import { FieldGpu, type GpuFrame, type GpuProbe } from "./glow-gpu";
+import { SCROLL_QUIET, scrolledLately } from "./scroll-intent";
 
 export type Rgb = [number, number, number];
 export type Palette = [Rgb, Rgb, Rgb];
@@ -36,6 +37,12 @@ const CHARS_BLUR_FROM = 4, CHARS_BLUR_TO = 8;
 /** Background blur (px) from which the field is sampled every 16 px:
  *  the blur hides the finer grid, and there is 4x less to compute. */
 const COARSE_BLUR = 12, COARSE_PITCH = 16;
+
+// Once no characters remain, blur the small field once per glow frame.
+// Both renderers must support it so a GPU fallback keeps the same look.
+export function canBlurField(px: number) {
+  return px >= CHARS_BLUR_TO && typeof CanvasRenderingContext2D !== "undefined" && "filter" in CanvasRenderingContext2D.prototype;
+}
 
 export const hex = (h: number): Rgb => [(h >> 16 & 255) / 255, (h >> 8 & 255) / 255, (h & 255) / 255];
 const luma = (c: Rgb) => 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
@@ -458,10 +465,12 @@ export interface GlowOptions {
   base?: number;
   /** Performance mode: coarser field, lower frame rate, characters redrawn less often. */
   perf?: boolean;
-  /** The CSS blur over the background (Settings > Appearance > Blur, px).
+  /** Background blur (Settings > Appearance > Blur, px).
    *  Characters nobody can read any more are not drawn: their average light
    *  goes into the glow, and the field gets coarser. */
   blurPx?: number;
+  /** Apply the desktop blur before stretching the field to window size. */
+  blurField?: boolean;
 }
 
 /**
@@ -530,13 +539,6 @@ export function renderGlowPreview(
 }
 
 /** The background field. `spectrum()` gives bass / mids / highs 0..1. */
-/** When a page last scrolled (any scroll area); see Glow.loop. */
-let scrollAt = 0;
-const SCROLL_QUIET = 160;
-if (typeof document !== "undefined") {
-  document.addEventListener("scroll", () => { scrollAt = performance.now(); }, { capture: true, passive: true });
-}
-
 export class Glow {
   private gctx: CanvasRenderingContext2D | null;
   private actx: CanvasRenderingContext2D | null = null;
@@ -546,6 +548,7 @@ export class Glow {
   private cellFrame: CellFrame | null = null;
   private asciiFresh = false;
   private pitch = PITCH;
+  private lastFieldBlur = 0;
   private W = 0; private H = 0; private iw = 0; private ih = 0;
   private img: ImageData | null = null; private aimg: ImageData | null = null;
   private bright = new Float32Array(0);
@@ -743,6 +746,7 @@ export class Glow {
 
   private resize() {
     if (!this.gctx) return;
+    this.painted = false;
     this.W = Math.max(1, innerWidth); this.H = Math.max(1, innerHeight);
     this.pitch = this.wantPitch();
     this.iw = Math.max(2, Math.ceil(this.W / this.pitch)); this.ih = Math.max(2, Math.ceil(this.H / this.pitch));
@@ -754,7 +758,10 @@ export class Glow {
       this.bright = new Float32Array(0);
       this.cols = new Float32Array(0);
       if (this.opts.solid) this.releaseAsciiBuffer();
-      else { this.asciiEl.width = this.W; this.asciiEl.height = this.H; }
+      else {
+        this.asciiEl.width = this.opts.blurField ? this.iw : this.W;
+        this.asciiEl.height = this.opts.blurField ? this.ih : this.H;
+      }
       this.solidKey = "";
       return;
     }
@@ -782,6 +789,12 @@ export class Glow {
     const stopped = () => this.paused || this.resizing || this.uiPaused || !!this.opts.solid || document.hidden;
     const draw = () => {
       if (stopped()) return;
+      // Even a GPU frame competes with scrolling when the whole background
+      // is blurred. Check here in case a scroll started after scheduling.
+      if (this.painted && scrolledLately()) {
+        this.timer = window.setTimeout(tick, SCROLL_QUIET);
+        return;
+      }
       const fps = glowFps({
         phone: document.documentElement.classList.contains("compact"),
         gpu: this.gpuOn,
@@ -797,14 +810,6 @@ export class Glow {
         if (document.hidden) {
           this.releaseAsciiBuffer();
         }
-        return;
-      }
-      // While a page scrolls, the glow holds still where drawing it costs the
-      // scroll frames: on phones, and on the CPU (the glow moves too slowly
-      // for anyone to notice the short pause).
-      const compact = document.documentElement.classList.contains("compact");
-      if (this.scrolledLately() && (compact || !this.gpuOn)) {
-        this.timer = window.setTimeout(tick, SCROLL_QUIET);
         return;
       }
       // Draw at the start of a screen refresh, not somewhere in the middle of
@@ -824,9 +829,6 @@ export class Glow {
     };
     tick();
   }
-
-  /** A page scrolled in the last moment (see SCROLL_QUIET). */
-  scrolledLately() { return performance.now() - scrollAt < SCROLL_QUIET; }
 
   /** Pause the loop while an opaque overlay (like the startup splash) covers the canvas. */
   setPaused(p: boolean) {
@@ -881,7 +883,8 @@ export class Glow {
     if (this.wantPitch() !== this.pitch) {
       this.resize();
       this.draw();
-    } else if (this.isPaused() && Math.abs(this.charsTarget() - this.charsK) > 0.001) {
+    } else if (this.isPaused() && (Math.abs(this.charsTarget() - this.charsK) > 0.001
+      || this.lastFieldBlur !== (this.opts.blurField ? this.opts.blurPx : 0))) {
       // Paused (e.g. under Settings): show the new blur's frame right away.
       this.draw();
     }
@@ -993,17 +996,20 @@ export class Glow {
     // Characters fade with the blur; a paused background (or the first
     // frame) jumps straight to it.
     const charsTo = this.charsTarget();
-    if (this.charsK < 0 || this.isPaused()) this.charsK = charsTo;
+    if (this.charsK < 0 || this.isPaused() || o.blurField) this.charsK = charsTo;
     else {
       this.charsK += (charsTo - this.charsK) * (1 - Math.exp(-dt * 5));
       if (Math.abs(charsTo - this.charsK) < 0.01) this.charsK = charsTo;
     }
     const charsK = o.reduce ? 0 : this.charsK;
     const fill = o.reduce ? 0 : 1 - this.charsK;
+    this.lastFieldBlur = o.blurField ? o.blurPx ?? 0 : 0;
+    const blur = this.lastFieldBlur / this.pitch;
 
     // GPU: hand the numbers over; the graphics card does every cell.
     if (this.gpuOn) {
-      const { iw, ih, W, H } = this, aspect = W / H;
+      const { iw, ih } = this, aspect = this.W / this.H;
+      const W = blur ? iw : this.W, H = blur ? ih : this.H;
       if (this.asciiEl.width !== W || this.asciiEl.height !== H) { this.asciiEl.width = W; this.asciiEl.height = H; }
       const pr: [Ramp, Ramp] = prev ?? [cool, warm];
       this.lumSolid = -1;
@@ -1015,7 +1021,7 @@ export class Glow {
       let why: string | null = null;
       try {
         this.fgpu!.draw({
-          W, H, iw, ih, pitch: this.pitch, aspect,
+          W, H, iw, ih, pitch: this.pitch, aspect, blur,
           preset: PRESETS.indexOf(this.preset), prevPreset: PRESETS.indexOf(this.prevPreset), presetT: prev ? presetT : 1,
           cool, warm, prevCool: pr[0], prevWarm: pr[1],
           dx: m.dx, dy: m.dy, size: m.size, gain: m.gain, t, sh, level,
@@ -1024,7 +1030,7 @@ export class Glow {
         });
         if (!this.gpuChecked && ++this.gpuFrames >= 2) {
           this.gpuChecked = true;
-          why = verifyGpu(this.fgpu!, cf, H, this.pitch);
+          why = verifyGpu(this.fgpu!, cf, H, blur ? 1 : this.pitch);
         }
       } catch (e) {
         why = e instanceof Error ? e.message : String(e);
@@ -1075,6 +1081,13 @@ export class Glow {
       }
     }
     this.gctx.putImageData(this.img, 0, 0);
+    if (blur) {
+      this.gctx.save();
+      this.gctx.globalCompositeOperation = "copy";
+      this.gctx.filter = `blur(${blur}px)`;
+      this.gctx.drawImage(this.glowEl, 0, 0);
+      this.gctx.restore();
+    }
 
     // GPU path: the shader draws characters and dots from the field.
     if (this.agl && !this.agl.lost) {

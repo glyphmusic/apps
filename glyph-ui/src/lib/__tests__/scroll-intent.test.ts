@@ -34,12 +34,14 @@ class FakeEl {
   }
 }
 
-function makeWheel(init: { deltaY?: number; deltaX?: number; deltaMode?: number; ctrlKey?: boolean; target?: any }) {
+function makeWheel(init: { deltaY?: number; deltaX?: number; deltaMode?: number; ctrlKey?: boolean; shiftKey?: boolean; timeStamp?: number; target?: FakeEl }) {
   return {
+    timeStamp: init.timeStamp ?? performance.now(),
     deltaY: init.deltaY ?? 0,
     deltaX: init.deltaX ?? 0,
     deltaMode: init.deltaMode ?? 0,
     ctrlKey: init.ctrlKey ?? false,
+    shiftKey: init.shiftKey ?? false,
     target: init.target ?? null,
     defaultPrevented: false,
     preventDefault() {
@@ -64,7 +66,7 @@ describe("sideScroll wheel behavior", () => {
     }
   }
 
-  function dispatchWheel(el: FakeEl, init: { deltaY?: number; deltaX?: number; deltaMode?: number; ctrlKey?: boolean }) {
+  function dispatchWheel(el: FakeEl, init: Parameters<typeof makeWheel>[0]) {
     const e = makeWheel({ ...init, target: el });
     el.dispatch("wheel", e);
     for (const fn of [...(docListeners.get("wheel") ?? [])]) fn(e);
@@ -155,9 +157,10 @@ describe("sideScroll wheel behavior", () => {
     dispatchWheel(row, { deltaY: 100 });
     expect(rafQueue.size).toBe(1);
 
-    const shiftWheel = dispatchWheel(row, { deltaX: 100, deltaY: 0 });
+    const shiftWheel = dispatchWheel(row, { deltaY: 100, shiftKey: true });
     expect(shiftWheel.defaultPrevented).toBe(false);
     expect(rafQueue.size).toBe(0);
+    expect(dispatchWheel(row, { deltaX: 100, deltaY: 2 }).defaultPrevented).toBe(false);
     handle.destroy();
   });
 
@@ -176,6 +179,18 @@ describe("sideScroll wheel behavior", () => {
     row.clientWidth = 400; // max = 200
     const handle = sideScroll(row as unknown as HTMLElement);
 
+    // Reverse while two notches are still queued. The visible row must
+    // turn immediately, even though its old destination is much further on.
+    dispatchWheel(row, { deltaY: 100 });
+    dispatchWheel(row, { deltaY: 100 });
+    flushFrames(1);
+    const pivot = row.scrollLeft;
+    dispatchWheel(row, { deltaY: -100 });
+    flushFrames(1);
+    expect(row.scrollLeft).toBeLessThan(pivot);
+    flushFrames(60);
+    expect(row.scrollLeft).toBe(0);
+
     // Scroll to the right edge
     dispatchWheel(row, { deltaY: 200 });
     flushFrames(60, 16);
@@ -192,6 +207,16 @@ describe("sideScroll wheel behavior", () => {
     expect(rev.defaultPrevented).toBe(true);
     flushFrames(60, 16);
     expect(row.scrollLeft).toBe(100);
+
+    // Blocked notches at the edge cannot keep the page locked forever.
+    dispatchWheel(row, { deltaY: 100 });
+    flushFrames(60);
+    for (let n = 0; n < 3; n++) {
+      now += 100;
+      expect(dispatchWheel(row, { deltaY: 100 }).defaultPrevented).toBe(true);
+    }
+    now += 100;
+    expect(dispatchWheel(row, { deltaY: 100 }).defaultPrevented).toBe(false);
     handle.destroy();
   });
 
@@ -209,16 +234,25 @@ describe("sideScroll wheel behavior", () => {
     const handle = sideScroll(row as unknown as HTMLElement);
 
     // User scrolls page vertically above the row
-    const pageWheel = makeWheel({ deltaY: 100, target: page });
-    for (const fn of [...(docListeners.get("wheel") ?? [])]) fn(pageWheel);
+    dispatchWheel(page, { deltaY: 100 });
+    for (const fn of docListeners.get("scroll") ?? []) fn({ target: page });
 
-    // 100ms later cursor passes over the row: should NOT hijack vertical scroll
-    now += 100;
-    const overRow = dispatchWheel(row, { deltaY: 100 });
+    // The cursor passed over the row 100 ms later, but a busy frame
+    // delayed handling the event beyond the normal gesture timeout.
+    const overRowAt = now + 100;
+    now += 320;
+    const overRow = dispatchWheel(row, { deltaY: 100, timeStamp: overRowAt });
     expect(overRow.defaultPrevented).toBe(false);
 
-    // After pausing >260ms, wheel on the row scrolls it sideways
-    now += 300;
+    // At the bottom the page stops moving. More notches must eventually
+    // scroll the row even if they arrive less than 260 ms apart.
+    page.scrollTop = page.scrollHeight - page.clientHeight;
+    for (const fn of docListeners.get("scroll") ?? []) fn({ target: page });
+    now += 10;
+    expect(dispatchWheel(row, { deltaY: 100 }).defaultPrevented).toBe(false);
+    now += 150;
+    expect(dispatchWheel(row, { deltaY: 100 }).defaultPrevented).toBe(false);
+    now += 150;
     const side = dispatchWheel(row, { deltaY: 100 });
     expect(side.defaultPrevented).toBe(true);
     flushFrames(60, 16);

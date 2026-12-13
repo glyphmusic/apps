@@ -29,6 +29,8 @@ export interface GpuFrame {
   charsK: number;
   /** 0..1: their average light goes into the glow instead, so the brightness stays. */
   fill: number;
+  /** Blur radius in field cells when drawing just the low-resolution light. */
+  blur?: number;
 }
 
 const VERT3 = `#version 300 es
@@ -164,10 +166,25 @@ const GLOW = `#version 300 es
 precision highp float;
 uniform sampler2D uGlow;
 uniform vec2 uRes;
+uniform float uBlur;
 out vec4 o;
 void main() {
   vec2 uv = vec2(gl_FragCoord.x / uRes.x, 1.0 - gl_FragCoord.y / uRes.y);
-  o = vec4(texture(uGlow, uv).rgb, 1.0);
+  if (uBlur <= 0.0) {
+    o = vec4(texture(uGlow, uv).rgb, 1.0);
+    return;
+  }
+  // Only on the small field, once per glow frame. The binomial kernel
+  // has unit variance, so one step is the requested standard deviation.
+  const float w[5] = float[5](1.0, 4.0, 6.0, 4.0, 1.0);
+  vec3 light = vec3(0.0);
+  for (int y = 0; y < 5; y++) for (int x = 0; x < 5; x++) {
+    vec2 p = uv + vec2(x - 2, y - 2) * uBlur / uRes;
+    // Outside the canvas the CSS blur sampled transparent pixels.
+    vec2 coverage = clamp(min(p, 1.0 - p) * uRes + 0.5, 0.0, 1.0);
+    light += texture(uGlow, p).rgb * w[x] * w[y] * coverage.x * coverage.y;
+  }
+  o = vec4(light / 256.0, 1.0);
 }
 `;
 
@@ -330,6 +347,7 @@ export class FieldGpu {
     for (const n of FIELD_UNIFORMS) this.uf[n] = gl.getUniformLocation(this.fieldProg, n);
     this.ug.uGlow = gl.getUniformLocation(this.glowProg, "uGlow");
     this.ug.uRes = gl.getUniformLocation(this.glowProg, "uRes");
+    this.ug.uBlur = gl.getUniformLocation(this.glowProg, "uBlur");
     for (const n of ASCII_UNIFORMS) this.ua[n] = gl.getUniformLocation(this.asciiProg, n);
 
     this.buf = gl.createBuffer()!;
@@ -419,6 +437,7 @@ export class FieldGpu {
     gl.viewport(0, 0, gl.drawingBufferWidth, gl.drawingBufferHeight);
     gl.useProgram(this.glowProg);
     gl.uniform2f(this.ug.uRes, f.W, f.H);
+    gl.uniform1f(this.ug.uBlur, f.blur ?? 0);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
 
     // 3. Characters and titlebar dots on top (premultiplied colours).

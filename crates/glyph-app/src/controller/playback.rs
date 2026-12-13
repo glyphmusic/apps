@@ -660,18 +660,18 @@ impl Core {
     /// The player reported an error (src/app/poll.rs).
     pub(super) fn on_player_error(self: &Arc<Self>, e: String) {
         tracing::warn!(error = %e, "player error");
-        crate::account::player_error(self, &e);
-        // Preview URLs are signed and expire; an expired one is asked for once more.
-        if self.retry_expired_preview(&e) {
-            tracing::info!("expired preview URL, re-resolving once");
+        let refused = glyph_audio::link_refused(&e);
+        if refused && self.retry_expired_stream() {
+            tracing::info!("refused audio URL, resolving a fresh source");
             return;
         }
-        if self.repair_broken_file(&e) {
+        crate::account::player_error(self, &e);
+        if !refused && self.repair_broken_file(&e) {
             tracing::info!("broken local file dropped, playing online: {e}");
             return;
         }
         let resolving = self.st().resolving;
-        if !output_error(&e)
+        if !refused && !output_error(&e)
             && !resolving
             && !transient_net_error(&e)
             && glyph_core::connectivity::platform_online() != Some(false)
@@ -705,39 +705,47 @@ impl Core {
     /// `true` if the error was an expired / denied stream URL and a fresh
     /// resolve was started for the current song. Once per song, so a
     /// provider that is down does not loop.
-    fn retry_expired_preview(self: &Arc<Self>, error: &str) -> bool {
-        // "HTTP 403" when opening, "(403 Forbidden)" from a later range request.
-        if !["HTTP 403", "HTTP 401", "403 Forbidden", "401 Unauthorized"].iter().any(|s| error.contains(s)) {
-            return false;
-        }
+    fn retry_expired_stream(self: &Arc<Self>) -> bool {
         let Some(backend) = self.backend() else { return false };
-        let at = self.playing_position();
+        let Some(failed) = self.player.as_ref().map(|p| p.state()) else { return false };
+        let Some(failed_track) = failed.track else { return false };
         let (current, key, seq) = {
             let mut st = self.st();
             let Some(cur) = st.current.clone() else { return false };
             let key = glyph_core::dedupe::track_key(&cur);
-            if st.retried_expired.as_deref() == Some(key.as_str()) {
+            if st.resolving || st.player_stale || st.retried_expired.as_deref() == Some(key.as_str()) {
                 return false;
             }
             st.retried_expired = Some(key.clone());
-            // Expired midway: the new link goes on from here.
-            st.resume_at = at;
             (cur, key, st.playback_seq)
         };
-        // Local YouTube URLs expire too (after hours): fetch fresh ones
-        // instead of dropping to a preview.
-        let youtube = self.player_state().and_then(|s| s.provider) == Some(glyph_protocol::ProviderId::YouTube);
         let core = self.clone();
         crate::rt::spawn(async move {
-            let r = if youtube {
-                backend.refresh_source(&current).await
+            // The catalog track and the resolved stream can have different
+            // providers. Only a real preview should retry as a preview.
+            let r = if !failed.is_preview {
+                backend.refresh_source(&current).await.map(|r| r.filter(|res| {
+                    !matches!(res.source, glyph_protocol::PlaybackSource::Preview { .. })
+                }))
             } else {
                 match backend.refresh_preview(&current).await {
                     Ok(Some(r)) => Ok(Some(r)),
                     _ => backend.resolve(&current).await,
                 }
             };
-            core.reload_after_repair(seq, &key, r);
+            match r {
+                Ok(Some(res)) => {
+                    // Ordered with prepare_switch under the same lock. The
+                    // decoder also checks for a gapless promotion.
+                    let st = core.st();
+                    if st.playback_seq == seq && !st.player_stale {
+                        if let Some(player) = &core.player {
+                            player.refresh_stream(failed_track, res.track, res.source);
+                        }
+                    }
+                }
+                other => core.reload_after_repair(seq, &key, other),
+            }
         });
         true
     }

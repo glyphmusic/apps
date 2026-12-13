@@ -788,6 +788,14 @@ pub fn media_access(url: &str) -> Option<String> {
     cached_access(&base)
 }
 
+/// Playback can outlive the cached access token. Use the existing refresh
+/// lock so a concurrent account sync and a media retry share one refresh.
+pub(crate) async fn renew_media_access(client: &ServerClient) {
+    if crate::server_access::secure_base(client.base_url()) {
+        let _ = access_token(client, None).await;
+    }
+}
+
 /// An HTTP 401 from account authentication (as opposed to a private server's
 /// `server_auth_required` access-token gate).
 fn is_account_unauthorized(e: &anyhow::Error) -> bool {
@@ -2305,10 +2313,10 @@ impl Backend {
     }
 
     /// Most played songs, for profiles that show them.
-    pub async fn profile_push_top(&self, tracks: Vec<Track>) -> Result<()> {
+    pub async fn profile_push_top(&self, top: glyph_protocol::ProfileTop) -> Result<()> {
         self.profile_call(move |c, t| {
-            let tr = tracks.clone();
-            async move { c.profile_top(&t, tr).await }
+            let top = top.clone();
+            async move { c.profile_top(&t, top).await }
         })
         .await
     }
@@ -2444,6 +2452,14 @@ impl Backend {
         .await
     }
 
+    pub async fn profile_block(&self, handle: &str, on: bool) -> Result<()> {
+        let h = handle.to_string();
+        self.profile_call(move |c, t| {
+            let h = h.clone();
+            async move { c.profile_block(&t, &h, on).await }
+        }).await
+    }
+
     pub async fn profile_follow(&self, handle: &str, on: bool) -> Result<ProfileFollow> {
         let h = handle.to_string();
         self.profile_call(move |c, t| {
@@ -2461,7 +2477,13 @@ impl Backend {
                 async move { c.profile(&t, &h).await }
             })
             .await;
-        self.profile_or_saved(&format!("p:{}", handle.to_ascii_lowercase()), fresh)
+        // Other accounts can revoke access between visits. Only the owner
+        // may reopen a profile without a fresh authorization decision.
+        if self.account().is_some_and(|a| a.account.handle.eq_ignore_ascii_case(handle)) {
+            self.profile_or_saved(&format!("p:{}", handle.to_ascii_lowercase()), fresh)
+        } else {
+            fresh
+        }
     }
 
     pub async fn profile_playlist(&self, handle: &str, id: &str) -> Result<ProfilePlaylistSongs> {
@@ -2472,7 +2494,11 @@ impl Backend {
                 async move { c.profile_playlist(&t, &h, &id).await }
             })
             .await;
-        self.profile_or_saved(&format!("pl:{}:{id}", handle.to_ascii_lowercase()), fresh)
+        if self.account().is_some_and(|a| a.account.handle.eq_ignore_ascii_case(handle)) {
+            self.profile_or_saved(&format!("pl:{}:{id}", handle.to_ascii_lowercase()), fresh)
+        } else {
+            fresh
+        }
     }
 
     /// A website's small icon (WebP bytes), cached locally on disk for a week

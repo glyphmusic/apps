@@ -228,6 +228,8 @@ export interface ProfileSettingsData {
   show_now?: boolean;
   /** The top artists are shown on the profile. */
   show_artists?: boolean;
+  taste_match?: import("../api/types").TasteMatchAudience;
+  blocked?: string[];
   /** Ids of the playlists shown on the profile, in order. */
   playlists: string[];
   /** Order of profile sections. */
