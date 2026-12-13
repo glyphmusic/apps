@@ -1,6 +1,7 @@
 // Small UI runtimes shared by the widgets (src/ui/widgets.rs UI_RT):
 // tooltips, ASCII reveal, adaptive ink, press / pop feedback.
 import type { Glow } from "./glow";
+import { animateFrames, animationFps } from "./animation-frames";
 import { tipFor } from "./i18n.svelte";
 import { holdingStill } from "./motion";
 import { scrolledLately } from "./scroll-intent";
@@ -96,6 +97,11 @@ export const iconTip = (name: string) => tipFor(name);
 export const fx = $state({ ascii: true, still: false, reduce: false, t: 0 });
 export const pageChrome = $state({ stickyTop: false });
 
+/** Follow changes to the effects setting without restarting a running animation. */
+export function animateUi(draw: FrameRequestCallback) {
+  return animateFrames(draw, () => fx.still);
+}
+
 // ---- Motion: "system" follows the device, "reduce" / "full" override it ----
 export type MotionPref = "system" | "reduce" | "full";
 function readMotion(): MotionPref {
@@ -147,21 +153,17 @@ export const listSortDirs = $state<Record<string, "asc" | "desc">>(initialSortDi
 const reveals = new Map<string, number>();
 const DECODE_RAMP = "#%&*+=-:.@$0X";
 
-let revealRaf = 0;
+let stopReveal: (() => void) | undefined;
 let revealUntil = 0;
 function ensureRevealClock() {
-  if (revealRaf || typeof requestAnimationFrame === "undefined" || (typeof document !== "undefined" && document.hidden)) return;
-  const loop = () => {
-    const now = performance.now();
-    if (now < revealUntil && !document.hidden) {
-      fx.t = now;
-      revealRaf = requestAnimationFrame(loop);
-    } else {
-      fx.t = now;
-      revealRaf = 0;
+  if (stopReveal || fx.still || fx.reduce || typeof requestAnimationFrame === "undefined" || (typeof document !== "undefined" && document.hidden)) return;
+  stopReveal = animateFrames(() => {
+    fx.t = performance.now();
+    if (fx.t >= revealUntil || document.hidden || fx.still || fx.reduce) {
+      stopReveal?.();
+      stopReveal = undefined;
     }
-  };
-  revealRaf = requestAnimationFrame(loop);
+  });
 }
 
 /** Keeps the ASCII reveal timestamp cache bounded across route changes. */
@@ -189,8 +191,8 @@ export function revealK(key: string, dur = 0.9): number {
     if (reveals.size > 512) trimReveals(256);
   }
   const end = at + dur * 1000 + 80;
-  if (now < end && end > revealUntil) {
-    revealUntil = end;
+  if (now < end && (!stopReveal || end > revealUntil)) {
+    revealUntil = Math.max(end, revealUntil);
     ensureRevealClock();
   }
   return Math.min(1, (now - at) / 1000 / dur);
@@ -205,8 +207,8 @@ export function resetReveals(prefix: string) { for (const k of [...reveals.keys(
 
 /** `text` part-way decoded: the first `k` share is real, the rest flickers. */
 export function decode(text: string, k: number): string {
-  if (k >= 1) return text;
-  const chars = [...text], done = Math.floor(Math.max(0, k) * chars.length), tick = Math.floor(performance.now() / 1000 * 12);
+  if (k >= 1 || fx.still || fx.reduce) return text;
+  const chars = [...text], done = Math.floor(Math.max(0, k) * chars.length), tick = Math.floor(performance.now() / 1000 * animationFps());
   return chars.map((c, i) => (i < done || /\s/.test(c) ? c : DECODE_RAMP[(((Math.imul(i, 2654435761) ^ Math.imul(tick, 40503)) >>> 7) >>> 0) % DECODE_RAMP.length])).join("");
 }
 
@@ -389,6 +391,22 @@ export function press(el: HTMLElement, cls = "pressing") {
       el.removeEventListener("blur", onLeave);
     },
   };
+}
+
+/** Buttons inside a song row handle their own Enter key. */
+export function rowEnter(e: KeyboardEvent, activate?: () => void) {
+  if (e.key !== "Enter" || e.target !== e.currentTarget || e.defaultPrevented) return;
+  e.stopPropagation();
+  activate?.();
+}
+
+/** Keyboard-initiated clicks have no pointer coordinates. */
+export function menuPoint(e: MouseEvent) {
+  if (e.detail === 0 && e.clientX === 0 && e.clientY === 0 && e.currentTarget instanceof HTMLElement) {
+    const r = e.currentTarget.getBoundingClientRect();
+    return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+  }
+  return { x: e.clientX, y: e.clientY };
 }
 
 /** Press and hold (touch, pen) runs `fn` like a right-click, for buttons the

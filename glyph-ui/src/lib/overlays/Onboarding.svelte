@@ -19,7 +19,7 @@
   import { app } from "../state.svelte";
   import { t } from "../i18n.svelte";
   import { smoothSize } from "../motion";
-  import { decode, fx, revealK, revealRestart } from "../ui.svelte";
+  import { animateUi, decode, fx, revealK, revealRestart } from "../ui.svelte";
   import Icon from "../components/Icon.svelte";
   import Button from "../components/Button.svelte";
   import ModalLayer from "./ModalLayer.svelte";
@@ -98,9 +98,7 @@
         if (!tasteGenres.length && p.onboarding_genres?.length) tasteGenres = [...p.onboarding_genres];
       })
       .catch(() => {});
-    let raf = 0;
-    const tick = () => { now = performance.now(); raf = requestAnimationFrame(tick); };
-    raf = requestAnimationFrame(tick);
+    const stop = animateUi(() => { now = performance.now(); });
     const down = (e: KeyboardEvent) => {
       if (closing) return;
       const active = document.activeElement as HTMLElement | null;
@@ -113,7 +111,7 @@
       else if (e.key === "Escape") { hit(); escape(); }
     };
     addEventListener("keydown", down, true);
-    return () => { cancelAnimationFrame(raf); removeEventListener("keydown", down, true); };
+    return () => { stop(); removeEventListener("keydown", down, true); };
   });
 
   // The tour comes up once the splash is over.

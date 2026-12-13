@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { dialogFocus } from "../dialog-focus";
   import { eatTap } from "../ui.svelte";
   // Confirm dialog (app.confirm). GPUI has no shared confirm dialog; this
   // one is built from lists/dialogs.rs name_dialog's frame: modal_layer
@@ -16,22 +17,14 @@
 
   const c = $derived(app.confirm!);
   const titleParts = $derived(c.person ? c.title.split(`@${c.person.handle}`) : null);
-  let ok: HTMLDivElement | undefined = $state();
-  $effect(() => { ok?.querySelector("button")?.focus(); });
   function close() { app.confirm = null; }
   function confirm() { const run = c.run; close(); run(); }
-  function key(e: KeyboardEvent) {
-    if (e.key === "Escape") { e.preventDefault(); close(); }
-    else if (e.key === "Enter") { e.preventDefault(); confirm(); }
-  }
 </script>
-
-<svelte:window onkeydown={key} />
 
 <div class="layer" transition:fade|global={{ duration: 160 }}>
   <div class="tdim"></div>
   <div class="bd" onpointerdown={(e) => { if (e.target === e.currentTarget) { eatTap(); close(); } }} role="presentation">
-    <div class="panel" data-part="dialog" transition:scale|global={{ start: 0.97, duration: 180, easing: cubicOut }} role="alertdialog" tabindex="-1">
+    <div class="panel" data-part="dialog" transition:scale|global={{ start: 0.97, duration: 180, easing: cubicOut }} role="alertdialog" aria-modal="true" aria-label={c.title} tabindex="-1" use:dialogFocus={".ok button"}>
       <div class="tt">
         {#if c.person && titleParts && titleParts.length > 1}
           {titleParts[0]}<span class="mention"><Avatar src={avatarOf(c.person)} size={20} flat /><span>@{c.person.handle}</span></span>{titleParts.slice(1).join(`@${c.person.handle}`)}
@@ -43,7 +36,7 @@
       <div class="foot">
         <span class="flex1"></span>
         <Button onclick={close}>{t("dialog.cancel")}</Button>
-        <div class="ok" bind:this={ok}><Button kind={c.danger ? "danger" : "primary"} onclick={confirm}>{c.ok}</Button></div>
+        <div class="ok"><Button kind={c.danger ? "danger" : "primary"} onclick={confirm}>{c.ok}</Button></div>
       </div>
     </div>
   </div>

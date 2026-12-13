@@ -40,7 +40,7 @@
   const cur = $derived(app.player.current!);
   const idx = $derived(app.queue.index);
   const prev = $derived(prevTrack(app.queue, app.player.repeat));
-  const next = $derived(nextTrack(app.upNext, app.queue, app.player.repeat));
+  const next = $derived(nextTrack(app.upcoming(1), app.queue, app.player.repeat));
   const frac = $derived(app.duration ? Math.min(1, app.position / app.duration) : 0);
   const viewPrev = $derived(frozen ? frozen.prev : prev);
   const viewCur = $derived(frozen ? frozen.cur : cur);
@@ -164,7 +164,7 @@
       if (cKey !== last.curKey) {
         const prevSnap = last;
         last = snap;
-        const hidden = phone.npOpen && phone.npPull === 0;
+        const hidden = phone.npMounted;
         const dir = !fx.reduce && !dragging && !hidden
           ? inferTrackSlideDir(prevSnap, { curKey: cKey, idx: snap.idx, len: snap.len }, app.recentSkipDir())
           : 0;

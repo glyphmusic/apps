@@ -57,7 +57,7 @@ export async function initPluginEvents() {
     else if (e.kind === "search") {
       if (e.filter) app.searchFilter = e.filter;
       // run: false only fills the field (ui.search with { run: false }).
-      if (e.run === false) { app.searchQuery = e.query; app.navigate("search"); }
+      if (e.run === false) { app.setQuery(e.query, false); app.navigate("search"); }
       else app.searchFor(e.query);
     }
     else if (e.kind === "navigate") openForPlugin(e.to, e.id);

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { rowEnter } from "../ui.svelte";
   // views.rs add_songs_panel: "Add songs" next to an own playlist (320 px
   // panel like the queue). Header (pl 16, pr 10, pt 20, pb 12: title lg
   // semibold + close), search pill (h 36, mx 16, mb 10, px 12, round, card
@@ -19,6 +20,7 @@
   import SongTitle from "../components/SongTitle.svelte";
   import SongBadges from "../components/SongBadges.svelte";
   import EmptyState from "../components/EmptyState.svelte";
+  import Spin from "../settings/Spin.svelte";
   import Segmented from "../settings/Segmented.svelte";
   import FadeScroll from "./panel/FadeScroll.svelte";
   import SkeletonSwap from "../components/SkeletonSwap.svelte";
@@ -46,7 +48,6 @@
   let pastedCounts = $state<[number, number]>([0, 0]);
   let importing = $state(false);
   let importError = $state<string | null>(null);
-  let spin = $state(0);
   let prog = $state<{ done: number; total: number; phase?: "reading" | "matching" }>({ done: 0, total: 0 });
   let linkSeq = 0;
 
@@ -55,11 +56,6 @@
   const have = $derived(new Set((pl?.tracks ?? []).map((x) => `${x.source}:${x.id}`)));
 
   $effect(() => backend().on("import_progress", (p) => (prog = p)));
-  $effect(() => {
-    if (!importing) return;
-    const iv = setInterval(() => spin++, 110);
-    return () => clearInterval(iv);
-  });
 
   $effect(() => {
     const v = linkInput.trim();
@@ -151,7 +147,7 @@
               {#if importError}
                 <div class="st err"><span class="ii"><Icon name="info" size={13} color="rgba(255,255,255,.6)" /></span><span>{importError}</span></div>
               {:else if importing}
-                <div class="st spin"><span class="mono sp">{"|/-\\"[spin % 4]}</span>{prog.phase === "matching" ? t("migrate.phase.matching") : t("dialog.playlist.reading")}{#if prog.total > 0} {tf("import.progress", { done: prog.done, total: prog.total })}{:else if prog.done > 0} {prog.done}{/if}</div>
+                <div class="st spin"><Spin />{prog.phase === "matching" ? t("migrate.phase.matching") : t("dialog.playlist.reading")}{#if prog.total > 0} {tf("import.progress", { done: prog.done, total: prog.total })}{:else if prog.done > 0} {prog.done}{/if}</div>
               {:else if linkFound}
                 <div class="st ok"><Icon name="check" size={13} color="rgba(255,255,255,.65)" />{tf("dialog.playlist.link.found", { kind: linkFound })}</div>
               {:else if pastedCounts[0] + pastedCounts[1] > 0}
@@ -177,7 +173,7 @@
                 {#each songs as tr, i (`${tr.source}:${tr.id}:${i}`)}
                   {@const added = have.has(`${tr.source}:${tr.id}`)}
                   {@const unavail = !app.isDownloaded(tr) && isUnavailable(tr)}
-                  <div class="row" class:off={!app.allowed(tr) || unavail} title={unavail ? t("tip.track_unavailable") : undefined} onclick={() => app.play([tr], 0)} onkeydown={(e) => e.key === "Enter" && app.play([tr], 0)} role="row" tabindex="-1">
+                  <div class="row" class:off={!app.allowed(tr) || unavail} title={unavail ? t("tip.track_unavailable") : undefined} onclick={() => app.play([tr], 0)} onkeydown={(e) => rowEnter(e, () => app.play([tr], 0))} role="row" tabindex="-1">
                     <Cover track={tr} size={40} radius={4} />
                     <span class="tx">
                       <span class="t"><SongTitle badges={false} rating={rating(tr)} track={tr}>{tr.title}</SongTitle></span>
@@ -214,7 +210,6 @@
   .err { display: flex; align-items: flex-start; gap: 6px; color: rgba(255, 255, 255, .8); }
   .ii { flex: none; padding-top: 2px; }
   .spin { display: flex; align-items: center; gap: 8px; color: var(--dim); }
-  .sp { color: var(--text); }
   .ok { display: flex; align-items: center; gap: 6px; color: rgba(255, 255, 255, .75); }
   .bad { color: var(--dim); }
   .imp-act { display: flex; flex-wrap: wrap; gap: 8px; }

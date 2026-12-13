@@ -33,7 +33,7 @@
   import { tip } from "../ui.svelte";
   import { sui } from "./settings.svelte";
   import { pluginConflicts } from "./plugins-state.svelte";
-  import { pl, loadPlugins, refreshCatalog, pluginUpdates, installPlugin, uninstallPlugin, setEnabled, reloadPlugins, showPlugin, themeId, findInstalled, newer, isHeld, atVersion, installZipFile, pickPluginZip } from "./plugins-state.svelte";
+  import { pl, downloadCount, loadPlugins, refreshCatalog, pluginUpdates, installPlugin, uninstallPlugin, setEnabled, reloadPlugins, showPlugin, themeId, findInstalled, newer, isHeld, atVersion, installZipFile, pickPluginZip } from "./plugins-state.svelte";
   import { setTab } from "./settings.svelte";
   import { isMobile, openUrl } from "./util";
   import { onWeb } from "../web";
@@ -86,6 +86,8 @@
     const p = [`v${m.version}`];
     if (m.official) p.push(t("plugins.official"));
     else if (m.author.trim()) p.push(m.author);
+    const downloads = downloadCount(m);
+    if (downloads != null) p.push(`${t("plugins.downloads")} ${compact(downloads)}`);
     if (stars != null) p.push(`★ ${compact(stars)}`);
     if (showUnchecked) p.push(t("plugins.unchecked"));
     if (m.description.trim()) p.push(m.description);

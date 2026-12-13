@@ -18,6 +18,9 @@
 // `[data-part="titlebar" | "search-field" | "sidebar" | "page" | "side-panel" | "player-bar" |
 // "settings" | "menu" | "dialog" | "toasts" | "tooltip" | "mini-player" |
 // "tab-bar" | "mini-bar" | "now-playing" | "now-playing-cover"]`.
+import { watchSkinScroll } from "./skin-scroll";
+import { animationFps } from "./animation-frames";
+import { animateUi } from "./ui.svelte";
 import { setIconOverrides } from "./icon-overrides.svelte";
 import { setCornerScale, type CornerPart } from "./corners";
 import { setSpacingScale, type SpacingPart } from "./spacing";
@@ -87,21 +90,24 @@ const BASE_RADIUS = 10;
  * Only inspect the validated plugin sheet. Leave controls, finite effects,
  * transform animations and plugin-defined timing curves alone. */
 function limitDecorations(rules: CSSRuleList, fps: number) {
-  const segments = new Map<string, number>();
-  const decorations: CSSStyleDeclaration[] = [];
+  const tracks: CSSKeyframesRule[] = [];
+  const durations = new Map<string, number>();
   function visit(list: CSSRuleList) {
     for (const rule of Array.from(list)) {
       if (rule instanceof CSSKeyframesRule) {
-        const frames = Array.from(rule.cssRules) as CSSKeyframeRule[];
-        if (frames.some((f) => Array.from(f.style).some((p) => /^(background|box-shadow|filter|mask)/.test(p)))) {
-          segments.set(rule.name, Math.max(1, frames.length - 1));
-        }
+        tracks.push(rule);
       } else if (rule instanceof CSSStyleRule) {
         const s = rule.style;
-        if (s.animationIterationCount === "infinite" && s.animationTimingFunction === "linear"
+        if (!s.animationName) continue;
+        const duration = s.animationDuration;
+        const seconds = parseFloat(duration) / (duration.endsWith("ms") ? 1000 : 1);
+        const decoration = s.animationIterationCount === "infinite" && s.animationTimingFunction === "linear"
           && s.animationPlayState === "running" && !s.animationName.includes(",")
-          && rule.selectorText.split(",").every((part) => /::(before|after)$/.test(part.trim()))) {
-          decorations.push(s);
+          && rule.selectorText.split(",").every((part) => /::(before|after)$/.test(part.trim()));
+        // Keyframes can be shared. Only change them when all uses agree.
+        for (const name of s.animationName.split(/,\s*/)) {
+          const previous = durations.get(name);
+          durations.set(name, decoration && (previous === undefined || previous === seconds) ? seconds : 0);
         }
       } else if ("cssRules" in rule) {
         visit((rule as CSSGroupingRule).cssRules);
@@ -109,17 +115,30 @@ function limitDecorations(rules: CSSRuleList, fps: number) {
     }
   }
   visit(rules);
-  for (const style of decorations) {
-    const count = segments.get(style.animationName);
-    const duration = style.animationDuration;
-    const seconds = parseFloat(duration) / (duration.endsWith("ms") ? 1000 : 1);
-    if (!count || !Number.isFinite(seconds) || seconds < 1) continue;
-    // CSS applies the easing separately between each pair of keyframes.
-    const steps = Math.max(1, Math.round(seconds * fps / count));
-    style.setProperty("animation-timing-function", `steps(${steps})`, style.getPropertyPriority("animation-timing-function"));
+  for (const track of tracks) {
+    const seconds = durations.get(track.name);
+    if (!seconds || !Number.isFinite(seconds) || seconds < 1) continue;
+    const frames = Array.from(track.cssRules) as CSSKeyframeRule[];
+    if (!frames.length) continue;
+    const props = Array.from(frames[0].style);
+    if (!props.some((p) => /^(background|box-shadow|filter|mask)/.test(p))) continue;
+    // Leave mixed property tracks, grouped offsets and custom easing alone.
+    if (frames.some(f => f.keyText.includes(",") || f.style.animationTimingFunction
+      || f.style.length !== props.length || props.some(p => !f.style.getPropertyValue(p)))) continue;
+    // CSS restarts steps at every keyframe. Divide the total frame count
+    // at the actual offsets so shorter segments do not run at a higher fps.
+    frames.sort((a, b) => parseFloat(b.keyText) - parseFloat(a.keyText));
+    const total = Math.round(seconds * fps);
+    let end = total;
+    for (const f of frames) {
+      const start = Math.round(parseFloat(f.keyText) / 100 * total);
+      if (end > start) f.style.animationTimingFunction = `steps(${end - start})`;
+      end = start;
+    }
   }
 }
 
+let stopScroll: (() => void) | undefined;
 let styleEl: HTMLStyleElement | null = null;
 let actionTimer = 0;
 let prevOptAttrs = new Set<string>();
@@ -191,7 +210,7 @@ export function pulseSkinAction(action: SkinSongAction) {
   }
 }
 
-const snowState = new WeakMap<HTMLElement, { level: number; jolt: number; idle: number; raf: number; last: number }>();
+const snowState = new WeakMap<HTMLElement, { level: number; jolt: number; idle: number; stop?: () => void }>();
 
 /** Shakes off tiny snow particles from a snow-capped element (search field or player bar),
  *  lowers `--snow-level`, and slowly refills it back to 1 after a pause. Only runs when
@@ -209,10 +228,10 @@ export function pulseSkinType(
 
   let s = snowState.get(el);
   if (!s) {
-    s = { level: 1, jolt: 0, idle: 0, raf: 0, last: 0 };
+    s = { level: 1, jolt: 0, idle: 0 };
     snowState.set(el, s);
   }
-  cancelAnimationFrame(s.raf);
+  s.stop?.();
   clearTimeout(s.idle);
   clearTimeout(s.jolt);
 
@@ -248,16 +267,17 @@ export function pulseSkinType(
   // Wait a few seconds after typing stops, then slowly accumulate snow back up
   const st = s;
   st.idle = window.setTimeout(() => {
-    st.last = performance.now();
-    const step = (now: number) => {
-      const dt = Math.min(100, now - st.last) / 1000;
-      st.last = now;
+    let last = performance.now();
+    st.stop = animateUi((now) => {
+      const dt = Math.max(0, Math.min(100, now - last)) / 1000;
+      last = now;
       st.level = Math.min(1, st.level + dt * 0.09);
-      el.style.setProperty("--snow-level", st.level.toFixed(3));
-      if (st.level < 1) st.raf = requestAnimationFrame(step);
-      else el.style.removeProperty("--snow-level");
-    };
-    st.raf = requestAnimationFrame(step);
+      if (st.level < 1) el.style.setProperty("--snow-level", st.level.toFixed(3));
+      else {
+        st.stop?.();
+        el.style.removeProperty("--snow-level");
+      }
+    });
   }, 4500);
 }
 
@@ -287,7 +307,7 @@ function pickFont(looks: PluginLook[], kind: "text" | "mono"): { face: string; s
 }
 
 /** Applies the looks (plugins sorted by name; the first font / radius / icon wins). */
-export function applyLooks(looks: PluginLook[], conserve = false) {
+export function applyLooks(looks: PluginLook[], performanceMode = false) {
   if (typeof document === "undefined") return;
   const root = document.documentElement.style;
   const font = pickFont(looks, "text");
@@ -337,6 +357,8 @@ export function applyLooks(looks: PluginLook[], conserve = false) {
   setLayouts(areas, side === "right", looks.find((l) => l.shell)?.shell);
   const sheets = looks.filter((l) => l.css.trim() && safe(l.css));
   if (!sheets.length && !faces.length) {
+    stopScroll?.();
+    stopScroll = undefined;
     styleEl?.remove();
     styleEl = null;
     return;
@@ -347,13 +369,15 @@ export function applyLooks(looks: PluginLook[], conserve = false) {
   }
   // Keep the parsed sheet and running animations when settings change.
   const css = [...faces, ...sheets.map((l) => `/* plugin: ${l.plugin} */\n${l.css}`)].join("\n\n");
-  const mode = conserve ? "saving" : "normal";
-  if (styleEl.isConnected && styleEl.dataset.mode === mode && styleEl.textContent === css) return;
-  styleEl.dataset.mode = mode;
+  const fps = animationFps(performanceMode);
+  if (styleEl.isConnected && styleEl.dataset.fps === String(fps) && styleEl.textContent === css) return;
+  styleEl.dataset.fps = String(fps);
   document.head.appendChild(styleEl);
   // Fonts first: a style sheet can still set --font itself.
+  stopScroll?.();
+  stopScroll = css.includes("--glyph-scroll-motion") ? watchSkinScroll() : undefined;
   styleEl.textContent = css;
-  if (styleEl.sheet) limitDecorations(styleEl.sheet.cssRules, conserve ? 12 : 24);
+  if (styleEl.sheet) limitDecorations(styleEl.sheet.cssRules, fps);
 }
 
 /** Last check before the sheet goes in: url() only with inlined data, nothing else that loads, balanced braces. */

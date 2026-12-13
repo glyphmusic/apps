@@ -8,6 +8,7 @@
   // Settings-styled queue side panel (320 px). Sections use clean uppercase
   // labels (no bracketed monospace headers) and surface cards; tracks show
   // explicit ratings via SongTitle, and the radio toggle matches Settings rows.
+  import { tick } from "svelte";
   import { fade, scale, slide } from "svelte/transition";
   import Cover from "../components/Cover.svelte";
   import IconButton from "../components/IconButton.svelte";
@@ -140,6 +141,14 @@
     requestAnimationFrame(tick);
   }
 
+  async function removeTrack(index: number, event: MouseEvent) {
+    void app.queueRemove(base + index);
+    if (event.detail !== 0) return;
+    await tick();
+    const buttons = panelEl?.querySelectorAll<HTMLButtonElement>('[data-control="remove"]');
+    const next = buttons?.[index] ?? buttons?.[index - 1] ?? panelEl?.querySelector<HTMLButtonElement>('[data-control="close-queue"]');
+    next?.focus();
+  }
   function jump(abs: number) { if (!didDrag) app.queueJump(abs); didDrag = false; }
   function setRadio(v: boolean) { ui.radio = v; backend().call("set_radio", { on: v }); }
   function saveQueueAsPlaylist() {
@@ -180,15 +189,19 @@
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <div class="qp" data-part="queue" bind:this={panelEl} oncontextmenu={openQueueMenu}>
   <div class="head">
-    <div data-part="queue-title" class="ttl">{t("queue.title")}</div>
-    {#if cur || n > 0}
-      <span transition:scale={{ duration: 140, start: 0.8 }}><IconButton name="list-plus" size={15} label={t("queue.save_playlist")} onclick={saveQueueAsPlaylist} /></span>
-    {/if}
-    {#if n > 0}
-      <span transition:scale={{ duration: 140, start: 0.8 }}><IconButton name="trash-2" size={15} label={t("queue.clear")} onclick={() => app.queueClear()} /></span>
-    {/if}
-    <ToggleButton name="shuffle" size={15} on={app.player.shuffle} accent="var(--accent)" onclick={() => app.toggleShuffle()} />
-    <IconButton name="x" size={16} onclick={() => (app.showQueue = false)} />
+    <div class="heading">
+      <div data-part="queue-title" class="ttl">{t("queue.title")}</div>
+      <div class="actions">
+        {#if cur || n > 0}
+          <span transition:scale={{ duration: 140, start: 0.8 }}><IconButton name="list-plus" size={15} label={t("queue.save_playlist")} onclick={saveQueueAsPlaylist} /></span>
+        {/if}
+        {#if n > 0}
+          <span transition:scale={{ duration: 140, start: 0.8 }}><IconButton name="trash-2" size={15} label={t("queue.clear")} onclick={() => app.queueClear()} /></span>
+        {/if}
+        <ToggleButton name="shuffle" size={15} on={app.player.shuffle} accent="var(--accent)" onclick={() => app.toggleShuffle()} />
+      </div>
+    </div>
+    <IconButton control="close-queue" name="x" size={16} label={t("queue.close")} onclick={() => (app.showQueue = false)} />
   </div>
 
   {#if cur}
@@ -230,7 +243,7 @@
             {#if drag && ggap > 0.5}<div class="gap" data-slot={en.gapKey} style:height="{ggap}px"></div>{/if}
             <div class="qitem" data-part="queue-row" class:sep={ri > 0} data-qslot={en.gapKey} title={unavail ? t("tip.track_unavailable") : undefined}>
               <QueueRow track={en.tr} n={(en.i < manual ? en.i : en.i - manual) + 1} off={!app.allowed(en.tr) || unavail} queued={en.i < manual}
-                onclick={() => jump(base + en.i)} onremove={() => app.queueRemove(base + en.i)} ondown={(e) => down(e, en.i)}
+                onclick={() => jump(base + en.i)} onremove={(e) => removeTrack(en.i, e)} ondown={(e) => down(e, en.i)}
                 oncontextmenu={(e) => { e.preventDefault(); e.stopPropagation(); app.openCtx({ x: e.clientX, y: e.clientY, track: en.tr, queueIndex: base + en.i }); }} />
             </div>
           {/each}
@@ -259,8 +272,10 @@
 
 <style>
   .qp { width: 100%; height: 100%; display: flex; flex-direction: column; background: rgba(12, 12, 12, .94); border-radius: 12px; overflow: hidden; }
-  .head { flex: none; display: flex; align-items: center; padding: 16px 10px 8px 16px; }
-  .ttl { flex: 1; font-size: var(--lg); font-weight: 600; color: #fff; }
+  .head { flex: none; display: flex; align-items: flex-start; padding: 16px 10px 8px 16px; }
+  .heading { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+  .ttl { flex: 1 0 auto; max-width: 100%; min-height: 30px; display: flex; align-items: center; overflow-wrap: anywhere; font-size: var(--lg); font-weight: 600; color: #fff; }
+  .actions { display: flex; align-items: center; }
   .lbl { flex: none; padding: 10px 16px 6px; font-size: calc(11.5px * var(--k)); font-weight: 600; color: rgba(255, 255, 255, .45); }
   .card { border-radius: 10px; background: rgba(255, 255, 255, .035); }
   .now { flex: none; margin: 0 12px 4px; padding: 10px; display: flex; align-items: center; gap: 12px; }

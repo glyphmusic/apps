@@ -1,8 +1,11 @@
-# Glyph 0.18.3 - 2026-12-13
+# Glyph 0.18.4 - 2026-12-13
 
-- Smoother scrolling on Home and in horizontal card rows with a mouse wheel or a swipe. Reversing the wheel changes direction immediately, and continued scrolling at the end of a row moves the page again.
-- Taste Match shows one percentage based on shared genres, moods, decades and artists. Discover songs from the other person's top songs or save a mix of both listeners' favourites.
-- Choose who can see Taste Match on your profile. The default is people you follow who follow you back. You can also choose everyone or nobody. Top songs have their own visibility setting.
-- Block someone from their profile and unblock them in your profile settings. Blocking hides both profiles from each other and removes both follows and pending playlist invitations.
-- Restore the missing icon on the Taste Match invitation button.
-- Refresh a refused audio link once and continue from the current position. This prevents a second request to the expired link from interrupting playback with GX-PLAY-009.
+- Search results stay when you open a song and go back, including the next page. The row under a still mouse no longer changes while the list opens or scrolls, and Enter on a like or menu button no longer starts the song.
+- Glyph works with the keyboard. Menus, dialogs, sliders and lists move with the arrow keys, Home and End. Tab stays inside the open dialog, Esc closes the top one, and focus returns to the button you came from. A focus ring shows where you are.
+- Full effects target 60 fps and Performance mode 24 fps on every device. The background, its characters, loading placeholders, spinners and text decode share one clock instead of running at different rates.
+- The phone's Now Playing sheet opens and closes faster, the app behind it stays in place and the second blurred cover is gone. Opening and swiping it is much lighter on Android.
+- The playlist check is a dialog. It starts as soon as it opens, can remove rows and continues at the next result after a removal.
+- Create and edit a smart playlist in one dialog on desktop and in a sheet on the phone, with a live song count and an energy choice.
+- Position and volume bars work with the keyboard and announce their values.
+- Lyrics follow the text size and column width, and narrow windows keep the queue above the player bar.
+- Plugin pages show how many accounts installed a plugin. Local and unsynced installs are not counted.

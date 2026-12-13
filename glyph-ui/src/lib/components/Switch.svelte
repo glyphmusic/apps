@@ -3,10 +3,10 @@
   // when on with a black knob), label sm; unavailable = dimmed with a tip.
   import type { Snippet } from "svelte";
   import { tip } from "../ui.svelte";
-  let { on, onchange, label, children, disabled = false, why }: { on: boolean; onchange?: (v: boolean) => void; label?: string; children?: Snippet; disabled?: boolean; why?: string } = $props();
+  let { on, onchange, label, ariaLabel, children, disabled = false, why }: { on: boolean; onchange?: (v: boolean) => void; label?: string; ariaLabel?: string; children?: Snippet; disabled?: boolean; why?: string } = $props();
 </script>
 
-<button class="sw" class:on class:off={disabled} role="switch" aria-checked={on} onclick={() => !disabled && onchange?.(!on)} use:tip={disabled ? why : undefined}>
+<button type="button" class="sw" class:on class:off={disabled} role="switch" aria-label={ariaLabel} aria-disabled={disabled} aria-checked={on} onclick={() => !disabled && onchange?.(!on)} use:tip={disabled ? why : undefined}>
   <span class="track"><span class="knob"></span></span>
   {#if label}<span>{label}</span>{/if}
   {#if children}{@render children()}{/if}

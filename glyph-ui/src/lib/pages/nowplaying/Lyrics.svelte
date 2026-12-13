@@ -10,7 +10,7 @@
   import LyricsEditor from "./LyricsEditor.svelte";
   import { app } from "../../state.svelte";
   import { t, tf } from "../../i18n.svelte";
-  import { fadeEdges } from "../../ui.svelte";
+  import { animateUi, fadeEdges } from "../../ui.svelte";
   import { activity } from "../../window-activity.svelte";
   import { lyr, syncKey, loadAlternatives, pick, offset } from "./lyrics-state.svelte";
   import { lineLookup, wordFill } from "./lyric-timing";
@@ -21,7 +21,7 @@
   const l = $derived(app.lyrics.lyrics);
   const off = $derived(offset());
   let frame: HTMLDivElement | undefined = $state();
-  let frameH = $state(600);
+  let frameH = $state(600), frameW = $state(600);
   const lineEls = $state<(HTMLElement | undefined)[]>([]);
   let activeLineHost: HTMLSpanElement | undefined = $state();
   let userAt = -1e9;
@@ -45,7 +45,7 @@
 
   // One animation loop for word fill and the scroll spring.
   let vel = 0, lastT = 0;
-  let cachedLine = -1, cachedFrameH = -1, cachedTarget = 0, curScroll = 0, scrollInit = false;
+  let cachedLine = -1, cachedFrameH = -1, cachedFrameW = -1, cachedTarget = 0, curScroll = 0, scrollInit = false;
 
   // Non-reactive snapshot read by rAF so switching lines never tears down the loop.
   const rt = {
@@ -56,8 +56,16 @@
     fill: null as ReturnType<typeof wordFill> | null,
     off: 0,
     frameH: 600,
+    frameW: 600,
     poke: () => {},
   };
+
+  $effect(() => {
+    // A font scale change can reflow every line without resizing the frame.
+    void app.config.ui.text_scale;
+    cachedLine = -1;
+    rt.poke();
+  });
 
   $effect(() => {
     rt.frame = frame;
@@ -67,19 +75,20 @@
     rt.fill = fill;
     rt.off = off;
     rt.frameH = frameH;
+    rt.frameW = frameW;
     rt.poke();
   });
 
   $effect(() => {
     if (activity.hidden) return;
     const smooth = activity.focused;
-    let raf = 0;
-    let alive = true;
-
+    let stop: (() => void) | undefined;
+    const sleep = () => {
+      stop?.();
+      stop = undefined;
+    };
     const schedule = () => {
-      if (alive && !raf && !document.hidden) {
-        raf = requestAnimationFrame(step);
-      }
+      if (!document.hidden) stop ??= animateUi(step);
     };
     rt.poke = schedule;
 
@@ -96,21 +105,21 @@
     };
 
     const step = () => {
-      raf = 0;
-      if (!alive || document.hidden) return;
+      if (document.hidden) return sleep();
       const f = rt.frame;
       const a = rt.active;
       if (!f || !rt.synced || a == null) {
         vel = 0;
         scrollInit = false;
-        return;
+        return sleep();
       }
 
       const now = performance.now();
-      if (a !== cachedLine || rt.frameH !== cachedFrameH) {
+      if (a !== cachedLine || rt.frameH !== cachedFrameH || rt.frameW !== cachedFrameW) {
         cachedLine = a;
         cachedFrameH = rt.frameH;
-        // Measure once per line/height change (no layout thrashing inside spring ticks).
+        cachedFrameW = rt.frameW;
+        // Wrapping changes the target even when the frame height stays fixed.
         computeTarget(f, a);
         curScroll = f.scrollTop;
         lastT = 0;
@@ -121,7 +130,7 @@
       if (!smooth) {
         if (now - userAt >= 4000) f.scrollTop = curScroll = cachedTarget;
         lastT = vel = 0;
-        return;
+        return sleep();
       }
       const fillBusy = rt.fill && rt.playing;
 
@@ -149,15 +158,13 @@
         curScroll = f.scrollTop;
       }
 
-      if (fillBusy || scrollBusy) {
-        raf = requestAnimationFrame(step);
-      }
+      if (!fillBusy && !scrollBusy) sleep();
     };
 
     schedule();
     return () => {
-      alive = false;
-      cancelAnimationFrame(raf);
+      rt.poke = () => {};
+      sleep();
     };
   });
 
@@ -206,7 +213,7 @@
       </div>
     </div>
   {:else}
-    <div data-part="lyrics-scroll" class="frame scroll" class:centered class:synced bind:this={frame} bind:clientHeight={frameH}
+    <div data-part="lyrics-scroll" data-has-active={active != null} class="frame scroll" class:centered class:synced bind:this={frame} bind:clientHeight={frameH} bind:clientWidth={frameW}
       use:fadeEdges={{ top: 32, bottom: 32, active: !synced }}
       style:padding-top="{synced ? half : 12}px" style:padding-bottom="{synced ? half : 24}px"
       onwheel={touched} ontouchmove={touched} onpointerdown={touched} role="presentation">
@@ -214,7 +221,7 @@
         {#each lines as ln, i (i)}
           {@const on = i === active}
           <div
-            data-part="lyrics-line" class="line"
+            data-part="lyrics-line" data-offset={active != null ? i - active : undefined} class="line"
             class:on data-active={on}
             class:compact
             bind:this={lineEls[i]}
@@ -243,10 +250,10 @@
 </div>
 
 <style>
-  .ly { position: relative; flex: 1; min-width: 0; height: 100%; display: flex; flex-direction: column; }
+  .ly { position: relative; flex: 1; min-width: 0; min-height: 0; height: 100%; display: flex; flex-direction: column; }
   .info { flex: none; z-index: 20; padding: 12px 0 8px; display: flex; align-items: center; gap: 8px; }
   .fl { flex: 1; }
-  .frame { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; padding-right: 12px; scrollbar-width: none; }
+  .frame { position: relative; container-type: inline-size; flex: 1; min-height: 0; display: flex; flex-direction: column; padding-right: 12px; scrollbar-width: none; }
   .frame::-webkit-scrollbar { display: none; width: 0; height: 0; }
   .frame.synced { -webkit-mask-image: linear-gradient(transparent, #000 96px, #000 calc(100% - 96px), transparent); mask-image: linear-gradient(transparent, #000 96px, #000 calc(100% - 96px), transparent); }
   .frame.centered { align-items: center; padding-right: 0; }
@@ -254,10 +261,12 @@
   .line {
     flex: none;
     width: 92%;
+    min-width: 0;
+    overflow-wrap: anywhere;
     padding: 13px 0;
     cursor: pointer;
     font-weight: 700;
-    font-size: calc(31px * var(--k) * var(--np-s, 1));
+    font-size: calc(clamp(20px, 8cqi, 31px) * var(--k) * var(--np-s, 1));
     line-height: 1.32;
     color: rgba(var(--ink), var(--a));
     transform-origin: left center;
@@ -283,7 +292,7 @@
       rgba(var(--ink), .38) 100%
     );
   }
-  .plain { margin: auto 0; display: flex; flex-direction: column; gap: .45em; font-size: calc(18px * var(--k) * var(--np-s, 1)); color: var(--dim); }
+  .plain { overflow-wrap: anywhere; margin: auto 0; display: flex; flex-direction: column; gap: .45em; font-size: calc(18px * var(--k) * var(--np-s, 1)); color: var(--dim); }
   .plain.centered { align-items: center; text-align: center; }
   .sk { padding-top: 24px; display: flex; flex-direction: column; gap: 26px; }
   .none { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding-top: 0; }

@@ -29,7 +29,7 @@
   import PluginHiddenParts from "./PluginHiddenParts.svelte";
   import { overrideParts, ownParts, pinPluginIcon, pluginConflicts, pluginOverrides, preferPlugin, setLocalOnly, setOwnPart } from "./plugins-state.svelte";
   import { openPlugin } from "./settings.svelte";
-  import { acceptWarning, allPermissions, hasCode, atVersion, cancelWarning, closeDetail, findInstalled, findListing, installPlugin, isHeld, pl, refreshCatalog, setEnabled, setHeld, uninstallPlugin, themeId } from "./plugins-state.svelte";
+  import { downloadCount, acceptWarning, allPermissions, hasCode, atVersion, cancelWarning, closeDetail, findInstalled, findListing, installPlugin, isHeld, pl, refreshCatalog, setEnabled, setHeld, uninstallPlugin, themeId } from "./plugins-state.svelte";
   import type { PluginVersion } from "./types";
   import { openUrl } from "./util";
   import { onWeb } from "../web";
@@ -68,6 +68,7 @@
   const m = $derived(listing ?? installed);
   const confirming = $derived(pl.confirm?.id === id);
   const busy = $derived(!!pl.busy[id]);
+  const downloads = $derived(m ? downloadCount(installed ?? m) : null);
   const stars = $derived(listing?.stars ?? null);
   const checked = $derived(m?.checked ?? false);
   // Made by Glyph (repo in the glyphmusic org, decided in Rust).
@@ -94,6 +95,7 @@
       t(`plugins.kind.${kind}`),
       official ? t("plugins.official") : m.author.trim(),
       `v${m.version}`,
+      downloads != null ? `${t("plugins.downloads")} ${compact(downloads)}` : "",
       stars != null ? `★ ${compact(stars)}` : "",
     ].filter(Boolean).join(" · ");
   });
@@ -399,6 +401,7 @@
           {#if m.changes?.trim()}<div class="srow"><RowBase label={t("plugins.changes")}><span class="v">{m.changes}</span></RowBase></div>{/if}
           {#if installed?.installed_at}<div class="srow"><RowBase label={t("plugins.installed_on")}><span class="v">{new Date(installed.installed_at * 1000).toLocaleDateString()}</span></RowBase></div>{/if}
           <div class="srow"><RowBase label={t("plugins.repo_source")}><button class="repo-link mono v2" onclick={() => openUrl(`https://github.com/${m.repo}`)}><span>{pinned}</span><Icon name="external-link" size={12} color="rgba(255,255,255,.45)" /></button></RowBase></div>
+          {#if downloads != null}<div class="srow"><RowBase label={t("plugins.downloads")} info={t("plugins.downloads.desc")}><span class="v">{downloads}</span></RowBase></div>{/if}
           {#if stars != null}<div class="srow"><RowBase label={t("plugins.stars")} info={t("plugins.stars.desc")}><span class="v">{stars}</span></RowBase></div>{/if}
           {#if listing?.updated}<div class="srow"><RowBase label={t("plugins.updated")}><span class="v">{listing.updated.slice(0, 10)}</span></RowBase></div>{/if}
         </Rows>

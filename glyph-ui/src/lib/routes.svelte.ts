@@ -193,7 +193,7 @@ function restore(e: Entry) {
   applyParams(r.view, r.list, search);
   if (r.view === "search") {
     const q = new URLSearchParams(search).get("q") ?? "";
-    if (q && q !== app.search.query) { app.searchQuery = q; app.runSearch(q); }
+    if (q && q !== app.search.query) app.restoreSearch(q);
   }
   if ((r.view === "artist" || r.view === "releases" || r.view === "similar") && r.artist && !app.artists[r.artist.toLowerCase()]) {
     // Loads the page's data again (after a reload), then keeps the restored back list.

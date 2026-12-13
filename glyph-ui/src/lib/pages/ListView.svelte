@@ -28,7 +28,6 @@
   import ArtistHoverLink from "../components/ArtistHoverLink.svelte";
   import Icon from "../components/Icon.svelte";
   import VirtualRows from "../components/VirtualRows.svelte";
-  import PlaylistDoctor from "./lists/PlaylistDoctor.svelte";
   import Timeline from "./lists/Timeline.svelte";
   import IconButton from "../components/IconButton.svelte";
   import SwapText from "../components/SwapText.svelte";
@@ -63,7 +62,7 @@
   import { backend } from "../api/backend";
   import { paletteFromImage } from "../glow";
   import { t, tf } from "../i18n.svelte";
-  import { fx, ink, pageChrome, tip } from "../ui.svelte";
+  import { fx, ink, menuPoint, pageChrome, tip } from "../ui.svelte";
   import { listMeta } from "../fmt";
   import PlaylistGuide from "./lists/PlaylistGuide.svelte";
   import Avatar from "./profile/Avatar.svelte";
@@ -118,10 +117,13 @@
 
   let lvW = $state(900);
   const narrow = $derived(lvW < 540);
-  const coverSize = $derived(lvW >= 740 ? 180 : 144);
+  const tight = $derived(lvW < 266);
+  const createdAt = $derived(own?.created_at ?? (l?.kind === "album" ? l.deezerPlaylist?.creation_date ?? l.playlistCreatedAt : null));
+  const coverSize = $derived(narrow ? Math.round(Math.min(112, Math.max(72, lvW * 0.28))) : lvW >= 740 ? 180 : 144);
+  const actionSize = $derived(tight ? 30 : narrow ? 32 : 38);
   const showAlbumCol = $derived(!!l && (l.kind !== "album" || !!author || !!deezerList) && lvW >= 700);
   const heroTitleSize = $derived(
-    narrow ? "calc(24px * var(--k))"
+    narrow ? `calc(${lvW < 340 ? 20 : 24}px * var(--k))`
     : lvW < 740 ? "calc(clamp(24px, 3.6vw, 32px) * var(--k))"
     : "calc(clamp(28px, 3.4vw, 42px) * var(--k))",
   );
@@ -246,14 +248,14 @@
     if (v === "link") openImportTab();
     else backend().call("import_playlist_file", { playlist_id: own.id });
   }
-  function sortMenu(e: PointerEvent) {
+  function sortMenu(e: MouseEvent) {
     e.stopPropagation();
     app.ctx = null;
-    app.controlMenu = { menu: "sort", x: e.clientX, y: e.clientY };
+    app.controlMenu = { menu: "sort", ...menuPoint(e) };
   }
-  function more(e: PointerEvent) {
+  function more(e: MouseEvent) {
     e.stopPropagation();
-    app.openCtx({ x: e.clientX, y: e.clientY, track: tracks[0] ?? null, list: l });
+    app.openCtx({ ...menuPoint(e), track: tracks[0] ?? null, list: l });
   }
   let lvEl: HTMLDivElement | undefined = $state();
   function openListBgMenu(e: MouseEvent) {
@@ -677,7 +679,7 @@
   <LikedByArtist artist={l.artist} />
 {:else if l}
   {#if own && !own.owner && !app.sharedPreview && !pickMode}<PlaylistGuide />{/if}
-  <div class="lv" data-part="list" data-kind={l.kind} class:narrow bind:this={lvEl} bind:clientWidth={lvW}>
+  <div class="lv" data-part="list" data-kind={l.kind} class:narrow class:tight bind:this={lvEl} bind:clientWidth={lvW}>
     {#if stuck}
       <div class="pin-anchor" out:fly={{ y: -6, duration: 140, easing: cubicOut }}>
         <div data-part="list-sticky" class="pin-bar" style:background={pinBg}>
@@ -691,7 +693,7 @@
                 <Icon name="x" size={12} />
               </button>
             {/if}
-            <IconButton name="ellipsis-vertical" size={16} box={34} label={t("ctx.more")} onpointerdown={more} />
+            <IconButton name="ellipsis-vertical" size={16} box={34} label={t("ctx.more")} onclick={more} />
           </div>
           {#if stuckCols}
             <div class="pin-cols" transition:slide={{ duration: 140 }}>{@render colHead(true)}</div>
@@ -718,7 +720,12 @@
         {/if}
 
         <div data-part="list-info" class="info">
-          <span data-part="list-kind" class="kind" use:ink>{kind}</span>
+          <span data-part="list-kind" class="kind" use:ink use:tip={narrow && savedCount ? kind : undefined}>
+            {narrow && own ? t(scopeKey(own)) : kind}
+            {#if narrow && !albumLoading && createdAt}
+              <span class="date" data-guide="pl-date"><PlaylistDate value={createdAt} separate={false} /></span>
+            {/if}
+          </span>
           <div class="trow">
             <h1 data-part="list-title" class="title" style:font-size={heroTitleSize} use:ink>{title}</h1>
             {#if author && !people.length}<button class="author" onclick={() => app.openProfilePage(author.slice(1))}>{author}</button>{/if}
@@ -753,7 +760,7 @@
             {/if}
             {#if !albumLoading}
               <span class="meta" use:ink in:fade={{ duration: fadeMs, easing: cubicOut }}>{listMeta(tracks.length, total, t("search.kind.song"), tf("common.n_songs", { n: tracks.length }))}</span>
-              <PlaylistDate full value={own?.created_at ?? (l.kind === "album" ? l.deezerPlaylist?.creation_date ?? l.playlistCreatedAt : null)} />
+              {#if !narrow}<PlaylistDate full value={createdAt} />{/if}
             {/if}
           </div>
           {#if own?.description}<p class="desc" use:ink>{own.description}</p>{/if}
@@ -764,8 +771,8 @@
         <div data-part="list-primary" class="acts-l">
           {#if has}
             <span class="acts-play" transition:fade={{ duration: fadeMs, easing: cubicOut }}>
-              <RoundPlay label={t("list.play_all")} size={48} playing={here && app.playing} loading={here && app.loading} onclick={playAll} />
-              <IconButton name="shuffle" size={19} box={38} label={t("tip.shuffle")} color={app.player.shuffle ? "var(--accent)" : undefined} pressed={app.player.shuffle} onclick={() => toggleListShuffle(visibleTracks, title, here)} />
+              <RoundPlay label={t("list.play_all")} size={tight ? 36 : narrow ? 40 : 48} playing={here && app.playing} loading={here && app.loading} onclick={playAll} />
+              <IconButton name="shuffle" size={19} box={actionSize} label={t("tip.shuffle")} color={app.player.shuffle ? "var(--accent)" : undefined} pressed={app.player.shuffle} onclick={() => toggleListShuffle(visibleTracks, title, here)} />
             </span>
           {/if}
           {#if !onWeb() && has && l.kind !== "downloads"}
@@ -778,7 +785,7 @@
                 <DownloadBadge state="done" size={20} />
               </button>
             {:else}
-              <IconButton name="arrow-down-to-line" size={18} box={38} label={downloadTip(downloads)} onclick={() => app.download(tracks)} oncontextmenu={(e) => app.openDownloadMenu(e, tracks)} hold />
+              <IconButton name="arrow-down-to-line" size={18} box={actionSize} label={downloadTip(downloads)} onclick={() => app.download(tracks)} oncontextmenu={(e) => app.openDownloadMenu(e, tracks)} hold />
             {/if}
           {:else if !onWeb() && has && dl.state === "busy"}
             <button type="button" class="dlb act-btn dl-cancel" use:tip={downloadTip(downloads)} aria-label={t("ctx.cancel_downloads")} onclick={() => app.cancelDownloads(tracks)}>
@@ -800,23 +807,28 @@
             <ToggleButton name="heart" size={18} on={app.isSavedAlbum(l)} accent="var(--accent)" label={t(app.isSavedAlbum(l) ? "ctx.unsave" : "ctx.save")} onclick={() => app.toggleSaveAlbum(l)} />
           {/if}
           {#if own}
-            <IconButton name="pencil" size={17} box={36} label={t("list.edit")} onclick={() => openNameDialog([], own.id)} />
+            <IconButton name="pencil" size={17} box={narrow ? actionSize : 36} label={t("list.edit")} onclick={() => openNameDialog([], own.id)} />
+            {#if !q && has && !pickMode}
+              <IconButton name="activity" size={17} box={narrow ? actionSize : 36} label={t("doctor.title")} onclick={() => app.playlistCheckId = own.id} />
+            {/if}
           {/if}
           {#if pickable && has && l}
-            <IconButton name="list-checks" size={18} box={38} label={t("pick.select")} color={pickMode ? "var(--accent)" : undefined} onclick={() => (pickMode ? app.stopPicking() : app.startPicking(l))} />
+            <IconButton name="list-checks" size={18} box={actionSize} label={t("pick.select")} color={pickMode ? "var(--accent)" : undefined} onclick={() => (pickMode ? app.stopPicking() : app.startPicking(l))} />
           {/if}
-          <IconButton name="ellipsis-vertical" size={18} box={38} label={t("ctx.more")} onpointerdown={more} />
+          <IconButton name="ellipsis-vertical" size={18} box={actionSize} label={t("ctx.more")} onclick={more} />
         </div>
 
         <div data-part="list-secondary" class="acts-r">
           {#if has}
-            <SearchToggle bind:value={filterQ} bind:open={searchOpen} placeholder={t("add.search")} {narrow} />
+            <SearchToggle box={narrow ? 30 : 36} bind:value={filterQ} bind:open={searchOpen} placeholder={t("add.search")} {narrow} />
           {/if}
           {#if sortId(l) && has}
-            <button type="button" class="sort-btn" class:on={sort !== "custom"} use:tip={t("tip.arrow-up-down")} onpointerdown={sortMenu}>
-              {#if lvW >= 440}<SwapText text={sortLabel} />{/if}
-              {#if sort !== "custom"}{@render sortArrow(dir)}{/if}
-              <Icon name="arrow-up-down" size={15} />
+            <button type="button" class="sort-btn" class:on={sort !== "custom"} use:tip={t("tip.arrow-up-down")} aria-label={`${t("tip.arrow-up-down")} · ${sortLabel}`} onclick={sortMenu}>
+              {#if lvW >= 440}
+                <SwapText text={sortLabel} />
+                {#if sort !== "custom"}{@render sortArrow(dir)}{/if}
+              {/if}
+              <Icon name={lvW >= 440 || sort === "custom" ? "arrow-up-down" : dir === "asc" ? "arrow-up" : "arrow-down"} size={15} />
             </button>
           {/if}
         </div>
@@ -824,9 +836,6 @@
     </header>
 
     <PluginSlot place="list" />
-    {#if own && !q && has && !pickMode && app.playlist(own.id)}
-      {#key own.id}<PlaylistDoctor playlist={own} />{/key}
-    {/if}
     {#if l.kind === "recent" && !q && app.config.stats.enabled}<Timeline />{/if}
     {@render listBody()}
   </div>
@@ -859,7 +868,31 @@
   .hero-tint.on { opacity: 1; }
   .hero.no-cover { padding-bottom: 14px; }
   .hero-main { position: relative; z-index: 1; display: flex; align-items: flex-end; gap: 22px; min-width: 0; }
-  .hero-main.narrow { flex-direction: column; align-items: flex-start; gap: 14px; }
+  .narrow .hero { margin-top: calc(10px - var(--page-top)); padding: 10px 14px 4px; gap: 6px; }
+  .narrow .kind { display: flex; flex-wrap: wrap; column-gap: 8px; }
+  .date { font-weight: 400; color: var(--faint); }
+  .hero-main.narrow { align-items: center; gap: 12px; }
+  .narrow .info { gap: 3px; padding: 0; }
+  .narrow .kind, .narrow .meta { font-size: var(--xs); }
+  .narrow .sub { column-gap: 5px; row-gap: 3px; font-size: var(--xs); }
+  .narrow .people { gap: 5px; }
+  .narrow .avs.after { margin-left: -10px; }
+  .narrow .veil span { display: none; }
+  .narrow .acts { gap: 4px; min-height: 0; padding: 0; }
+  .narrow .acts-l, .narrow .acts-play, .narrow .acts-r { gap: 1px; }
+  .narrow .dlb { width: 32px; height: 32px; }
+  .narrow .sort-btn { padding: 0 7px; gap: 3px; }
+  .narrow .rows, .narrow .colwrap { margin-inline: calc(8px - var(--page-x)); }
+  .narrow .colwrap { margin-top: 0; }
+  .narrow .pin-cols { padding-inline: 8px; }
+  .narrow .rows { padding-top: 0; }
+  .narrow .colhead { height: 26px; gap: 7px; padding: 0 6px; }
+  .lv.narrow { --song-gap: 7px; --song-inset: 6px; }
+  .tight .hero { padding-inline: 8px; }
+  .tight .acts-l, .tight .acts-play { gap: 0; }
+  .tight .dlb { width: 30px; height: 30px; }
+  .tight .people { flex-basis: 100%; }
+  .tight .people + .sep { display: none; }
   .art { position: relative; flex: none; display: block; border-radius: 12px; box-shadow: 0 12px 32px rgba(0, 0, 0, .42); }
   .veil { position: absolute; inset: 0; border-radius: 12px; background: rgba(0, 0, 0, .55); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; font-size: var(--sm); color: rgba(255, 255, 255, .95); opacity: 0; transition: opacity .15s ease-out; }
   .edit:hover .veil, .edit:focus-visible .veil { opacity: 1; }

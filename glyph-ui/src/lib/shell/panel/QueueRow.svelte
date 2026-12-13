@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { rowEnter } from "../../ui.svelte";
   // views.rs queue_row_inner: h 44, px 6, gap 8. Handle 18 x 32: the number
   // (mono xs faint, "01") fades out and a grip (14, dim) fades in on hover;
   // cover 32 radius 4; title sm (E badge) over artist xs dim. Hover fill =
@@ -13,11 +14,11 @@
   import { t } from "../../i18n.svelte";
   // `queued`: added to the queue by hand (an accent queue mark before the artist).
   let { track, n, lifted = false, off = false, queued = false, onclick, onremove, ondown, oncontextmenu }: {
-    track: Track; n: number; lifted?: boolean; off?: boolean; queued?: boolean; onclick?: () => void; onremove?: () => void; ondown?: (e: PointerEvent) => void; oncontextmenu?: (e: MouseEvent) => void;
+    track: Track; n: number; lifted?: boolean; off?: boolean; queued?: boolean; onclick?: () => void; onremove?: (e: MouseEvent) => void; ondown?: (e: PointerEvent) => void; oncontextmenu?: (e: MouseEvent) => void;
   } = $props();
 </script>
 
-<div class="qr" class:lifted class:off onclick={onclick} onpointerdown={ondown} {oncontextmenu} onkeydown={(e) => e.key === "Enter" && onclick?.()} role="row" tabindex="-1">
+<div class="qr" class:lifted class:off onclick={onclick} onpointerdown={ondown} {oncontextmenu} onkeydown={(e) => rowEnter(e, onclick)} role="row" tabindex="-1">
   <span class="h">
     {#if lifted}
       <Icon name="grip-vertical" size={14} color="var(--text)" />
@@ -36,7 +37,7 @@
     </span>
   </span>
   {#if onremove}
-    <span class="rm"><IconButton name="x" size={14} onclick={(e) => { e.stopPropagation(); onremove?.(); }} /></span>
+    <span class="rm"><IconButton control="remove" name="circle-minus" size={14} label={t("queue.remove_track")} ariaLabel={t("queue.remove_track") + " · " + track.title} onpointerdown={(e) => e.stopPropagation()} onclick={(e) => { e.stopPropagation(); onremove?.(e); }} /></span>
   {/if}
 </div>
 
@@ -55,5 +56,5 @@
   .a { display: flex; align-items: center; gap: 4px; min-width: 0; font-size: var(--xs); color: var(--dim); }
   .qd { flex: none; display: inline-flex; }
   .rm { flex: none; opacity: 0; transition: opacity .12s; }
-  .qr:hover .rm { opacity: 1; }
+  .qr:hover .rm, .rm:focus-within { opacity: 1; }
 </style>

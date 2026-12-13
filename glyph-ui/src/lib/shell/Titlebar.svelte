@@ -323,11 +323,11 @@
     </button>
     {#if windowControls}
       <div class="pill" data-part="window-controls" data-no-drag>
-        <button class="wb" aria-label="Minimize" onclick={minimize}><Icon name="minus" size={13} /></button>
-        <button class="wb" aria-label={maximized ? "Restore" : "Maximize"} onclick={onMaximize}>
+        <button class="wb" aria-label={t("window.minimize")} onclick={minimize}><Icon name="minus" size={13} /></button>
+        <button class="wb" aria-label={maximized ? t("window.restore") : t("window.maximize")} onclick={onMaximize}>
           <span class="ico" class:restore={maximized}><Icon name={maximized ? "copy" : "square"} size={maximized ? 12 : 11} /></span>
         </button>
-        <button class="wb close" aria-label="Close" onclick={close}><Icon name="x" size={13} /></button>
+        <button class="wb close" aria-label={t("tip.x")} onclick={close}><Icon name="x" size={13} /></button>
       </div>
     {/if}
   </div>

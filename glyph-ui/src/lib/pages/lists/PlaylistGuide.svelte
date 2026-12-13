@@ -20,5 +20,5 @@
 </script>
 
 {#if !app.onboarding && !app.splash}
-  <CoachMark storageKey="glyph.guide.playlist_v1" delay={700} {steps} />
+  <CoachMark storageKey="glyph.guide.playlist_v1" delay={700} {steps} paused={!!app.playlistCheckId} />
 {/if}

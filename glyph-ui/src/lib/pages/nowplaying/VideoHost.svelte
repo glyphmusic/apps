@@ -10,6 +10,8 @@
   // the invisible root container and playback continues uninterrupted.
   import { onDestroy, untrack } from "svelte";
   import { app } from "../../state.svelte";
+  import { animateUi } from "../../ui.svelte";
+  import { activity } from "../../window-activity.svelte";
   import { t } from "../../i18n.svelte";
   import { videoState } from "./video-state.svelte";
 
@@ -28,8 +30,6 @@
   let reparenting = false;
   let releasing = false;
   let destroyed = false;
-  let demoTimer = 0;
-  let demoLastTs = 0;
 
   const cur = $derived(app.player.current);
   const active = $derived(app.videoMode && !!cur);
@@ -278,27 +278,22 @@
     }
   });
 
-  // Keep demo playback clock advancing even while minimized (no canvas mounted).
+  // The host keeps time even when the demo canvas is minimized.
   $effect(() => {
-    if (!active || !isDemo || !videoState.playing) {
-      clearInterval(demoTimer);
-      demoTimer = 0;
-      return;
-    }
-    demoLastTs = performance.now();
-    demoTimer = window.setInterval(() => {
+    if (!active || !isDemo || !videoState.playing) return;
+    let last = performance.now();
+    const advance = () => {
       const now = performance.now();
-      const dt = Math.min(0.25, (now - demoLastTs) / 1000);
-      demoLastTs = now;
+      const dt = (now - last) / 1000;
+      last = now;
       if (videoState.playing && videoState.duration > 0) {
-        const next = videoState.position + dt;
-        videoState.position = next >= videoState.duration ? 0 : next;
+        videoState.position = (videoState.position + dt) % videoState.duration;
       }
-    }, 50);
-    return () => {
-      clearInterval(demoTimer);
-      demoTimer = 0;
     };
+    if (!activity.hidden) return animateUi(advance);
+    // Browsers suspend animation frames in a hidden window.
+    const timer = window.setInterval(advance, 250);
+    return () => clearInterval(timer);
   });
 
   function onVideoLoadedMetadata() {
@@ -545,7 +540,6 @@
     destroyed = true;
     unregisterController();
     app.videoPlayback = null;
-    clearInterval(demoTimer);
     releaseMedia(videoEl);
     releaseMedia(audioEl);
     if (parkEl && hostEl && hostEl.parentElement !== parkEl) {

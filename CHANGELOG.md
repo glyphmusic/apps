@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.18.4 - 2026-12-13
+
+- Search results stay when you open a song and go back, including the next page. The row under a still mouse no longer changes while the list opens or scrolls, and Enter on a like or menu button no longer starts the song.
+- Glyph works with the keyboard. Menus, dialogs, sliders and lists move with the arrow keys, Home and End. Tab stays inside the open dialog, Esc closes the top one, and focus returns to the button you came from. A focus ring shows where you are.
+- Full effects target 60 fps and Performance mode 24 fps on every device. The background, its characters, loading placeholders, spinners and text decode share one clock instead of running at different rates. Switching the setting applies without restarting the animation.
+- The phone's Now Playing sheet opens and closes faster, the app behind it stays in place and the second blurred cover is gone. Opening and swiping it is much lighter on Android.
+- The playlist check is a dialog. It starts as soon as it opens, shows the cover and title, can remove rows and continues at the next result after a removal. Open it from the activity button in a playlist.
+- Create and edit a smart playlist in one dialog on desktop and in a sheet on the phone, with a live song count and an energy choice. It is also in the phone's plus sheet and the library menu.
+- Position and volume bars work with the keyboard and announce their values. The volume popover opens on focus and returns focus when it closes.
+- Lyrics follow the text size and column width, so lines no longer overflow in the narrow layout.
+- Narrow windows keep the queue above the player bar, and the player bar stays usable with a smaller cover and a seek bar that keeps its width.
+- Window buttons and queue controls are translated and announced. Settings cards flow in one column and reflow by width.
+- Plugin pages show how many accounts installed a plugin. Local and unsynced installs are not counted.
+- Looks can follow scrolling and style the current song row and the active lyric line.
+
 ## 0.18.3 - 2026-12-13
 
 - Smoother scrolling on Home and in horizontal card rows with a mouse wheel or a swipe. Reversing the wheel changes direction immediately, and continued scrolling at the end of a row moves the page again.

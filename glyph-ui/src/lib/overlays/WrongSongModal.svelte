@@ -14,6 +14,7 @@
   import PlayingBars from "../components/PlayingBars.svelte";
   import Skeleton from "../components/Skeleton.svelte";
   import ErrorCard from "../components/ErrorCard.svelte";
+  import { seekSlider } from "../components/slider";
   import ThinBar from "../components/ThinBar.svelte";
   import { app } from "../state.svelte";
   import { backend } from "../api/backend";
@@ -361,12 +362,10 @@
                   onclick={(e) => e.stopPropagation()}
                   onkeydown={(e) => e.stopPropagation()}
                 >
-                  <ThinBar
+                  <ThinBar {...seekSlider(dur, frac, seekPreview)}
                     width="100%"
-                    value={frac}
                     live={false}
                     label={(f) => (dur > 0 ? fmtTime(f * dur) : "0:00")}
-                    onpick={(f) => { if (dur > 0) seekPreview(f * dur); }}
                     step={dur > 0 ? 5 / dur : 0.05}
                   />
                 </div>

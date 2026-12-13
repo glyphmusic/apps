@@ -25,6 +25,7 @@ export const pl = $state({
   /** Installed but paused: this Glyph's version does not fit them. */
   unfit: [] as PluginInstalled[],
   catalog: null as PluginCatalog | null,
+  downloads: null as Record<string, number> | null,
   /** Official plugin ids the server currently asks to auto-install (campaigns). */
   campaigns: [] as string[],
   loading: false,
@@ -66,10 +67,29 @@ export async function loadPlugins() {
   void loadBackgrounds();
 }
 
+export function downloadCount(m: PluginListing): number | null {
+  if (!pl.downloads || !m.repo || ("local" in m && m.local)) return null;
+  const n = pl.downloads[`${m.repo.toLowerCase()}/${m.id}`] ?? 0;
+  return Number.isSafeInteger(n) && n >= 0 ? n : null;
+}
+
+let countRequest = 0;
+async function loadDownloadCounts() {
+  const request = ++countRequest;
+  try {
+    const response = await fetch(svc("/v1/plugins/downloads"));
+    const data = response.ok ? await response.json() : null;
+    if (request === countRequest) pl.downloads = data && typeof data === "object" && !Array.isArray(data) ? data : null;
+  } catch {
+    if (request === countRequest) pl.downloads = null;
+  }
+}
+
 /** Loads the catalog (the backend caches it for an hour unless `force`). */
 export async function refreshCatalog(force = false) {
   if (pl.loading) return;
   pl.loading = true;
+  void loadDownloadCounts();
   pl.error = null;
   try {
     const c = await backend().call<PluginCatalog | undefined>("plugins_catalog", { force });

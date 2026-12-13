@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { rowEnter } from "../../ui.svelte";
   // Bottom "Recommended" songs section for own playlists (same suggestion engine
   // as AddSongsPanel). Extracted from ListView.svelte to keep list layout modular.
   import ArtistHoverLink from "../../components/ArtistHoverLink.svelte";
@@ -93,7 +94,7 @@
       <div class="recs-list">
         {#each recTracks as tr, i (`${trackKey(tr)}:${i}`)}
           {@const unavail = !app.isDownloaded(tr) && isUnavailable(tr)}
-          <div class="rec-row" class:off={!app.allowed(tr) || unavail} title={unavail ? t("tip.track_unavailable") : undefined} role="row" tabindex="-1" onclick={() => app.play(recTracks, i)} onkeydown={(e) => e.key === "Enter" && app.play(recTracks, i)}>
+          <div class="rec-row" class:off={!app.allowed(tr) || unavail} title={unavail ? t("tip.track_unavailable") : undefined} role="row" tabindex="-1" onclick={() => app.play(recTracks, i)} onkeydown={(e) => rowEnter(e, () => app.play(recTracks, i))}>
             <Cover track={tr} size={40} radius={6} />
             <span class="rec-tx">
               <span class="rec-tl"><SongTitle badges={false} rating={rating(tr)} track={tr}>{tr.title}</SongTitle></span>

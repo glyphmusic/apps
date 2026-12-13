@@ -17,6 +17,7 @@
   import Icon from "../components/Icon.svelte";
   import IconButton from "../components/IconButton.svelte";
   import ToggleButton from "../components/ToggleButton.svelte";
+  import { seekSlider } from "../components/slider";
   import ThinBar from "../components/ThinBar.svelte";
   import Cover from "../components/Cover.svelte";
   import SongTitle from "../components/SongTitle.svelte";
@@ -31,22 +32,34 @@
   import { t, tf } from "../i18n.svelte";
   import { audioFx } from "../audio-fx.svelte";
   import { fmtTime } from "../fmt";
-  import { press, tip } from "../ui.svelte";
+  import { menuPoint, press, tip } from "../ui.svelte";
   import { rating } from "../api/types";
   import PluginSlot from "../components/PluginSlot.svelte";
   import Flyout from "../overlays/menu/Flyout.svelte";
   import SleepBody from "../overlays/menu/SleepBody.svelte";
 
-  let vw = $state(1200), vh = $state(800);
+  let vw = $state(1200), vh = $state(800), pageW = $state(1200);
   let moreOpen = $state(false);
   const cur = $derived(app.player.current);
   $effect(() => { void cur?.id; moreOpen = false; });
   function onWinKey(e: KeyboardEvent) {
-    if (moreOpen && e.key === "Escape") { e.stopPropagation(); moreOpen = false; }
+    if (!moreOpen || e.key !== "Escape") return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (sleepSub) sleepSub = false;
+    else moreOpen = false;
   }
   const zen = $derived(app.zen);
   const artistZen = $derived(zen && app.npBgMode === "artist");
-  const cover = $derived(zen ? Math.min(Math.max(Math.min(vh - 290, vw * 0.6), 240), 640) : Math.min(360, Math.max(280, vh * 0.36)));
+  // The queue can leave as little as 300 px for both columns.
+  const tight = $derived(app.showLyrics && pageW < 780);
+  const stacked = $derived(tight && pageW < 490);
+  const cover = $derived.by(() => {
+    if (zen) return Math.min(Math.max(Math.min(vh - 290, vw * 0.6), 240), 640);
+    if (stacked) return 68;
+    const usual = Math.min(360, Math.max(280, vh * 0.36));
+    return tight ? Math.min(usual, Math.max(208, Math.round(pageW * 0.39))) : usual;
+  });
   // Big monitors: the whole page (cover column, gap, lyrics) grows together,
   // like Liner's fullscreenColumnScale. 1 up to 1600x1000, at most 1.6, and
   // the column (cover + ~260 of controls) always fits the height.
@@ -56,7 +69,7 @@
   const frac = $derived(dur ? pos / dur : 0);
 
   function menu(m: ControlMenu) {
-    return (e: MouseEvent) => { e.preventDefault(); e.stopPropagation(); app.closeMenus(); app.controlMenu = { menu: m, x: e.clientX, y: e.clientY }; };
+    return (e: MouseEvent) => { e.preventDefault(); e.stopPropagation(); app.closeMenus(); app.controlMenu = { menu: m, ...menuPoint(e) }; };
   }
   function toggleFx(e: MouseEvent) {
     e.preventDefault();
@@ -66,7 +79,8 @@
       audioFx.closeMenu();
     } else {
       app.closeMenus();
-      audioFx.openMenu(e.clientX, e.clientY);
+      const { x, y } = menuPoint(e);
+      audioFx.openMenu(x, y);
     }
   }
   // Sleep timer in the "…" menu: a flyout beside the row that opens on hover
@@ -84,7 +98,7 @@
     e.preventDefault();
     e.stopPropagation();
     moreOpen = false;
-    app.openCtx({ x: e.clientX, y: e.clientY, track: cur });
+    app.openCtx({ ...menuPoint(e), track: cur });
   }
   function npMenu(e: MouseEvent) {
     if (e.defaultPrevented) return;
@@ -93,7 +107,7 @@
     e.preventDefault();
     e.stopPropagation();
     moreOpen = false;
-    app.openCtx({ x: e.clientX, y: e.clientY, track: cur ?? null, nowPlayingMenu: { inView: true } });
+    app.openCtx({ ...menuPoint(e), track: cur ?? null, nowPlayingMenu: { inView: true } });
   }
   function wheelSeek(n: number) { const s = app.config.ui.wheel_seek_s; if (s && dur) app.seekRelative(n * s); }
   function wheelVol(n: number) {
@@ -103,7 +117,7 @@
   }
 </script>
 
-<svelte:window bind:innerWidth={vw} bind:innerHeight={vh} onkeydown={onWinKey} />
+<svelte:window bind:innerWidth={vw} bind:innerHeight={vh} onkeydowncapture={onWinKey} />
 
 {#snippet meta()}
   {#if cur}
@@ -147,13 +161,13 @@
   </div>
 {:else}
   <!-- svelte-ignore a11y_no_static_element_interactions -->
-  <div class="page" data-part="now-playing" oncontextmenu={npMenu}>
+  <div class="page" bind:clientWidth={pageW} data-part="now-playing" oncontextmenu={npMenu}>
     {#if app.videoMode}
       <VideoView />
     {:else if app.showLyrics && app.lyricsOnly}
       <div class="root only" style:--np-s={npScale}><div class="col"><Lyrics compact={app.compact} /></div></div>
     {:else}
-      <div class="root" style:--np-s={npScale}>
+      <div class="root" class:tight class:stacked style:--np-s={npScale}>
         <div class="wrap" data-part="now-playing-body">
           <div data-part="now-playing-controls" class="left" style:--cov="{cover}px">
             <div class="cov-wrap" data-part="now-playing-cover" oncontextmenu={trackMenu}><Cover track={cur} size={cover} radius={14} /></div>
@@ -172,7 +186,7 @@
               </div>
             </div>
             <div data-part="timeline" class="seek-col">
-              <ThinBar width={cover} value={frac} live={false} onpick={(f) => dur && app.seek(f * dur)} label={dur ? (f) => fmtTime(f * dur) : undefined} onwheelstep={wheelSeek} />
+              <ThinBar {...seekSlider(dur, frac, (s) => app.seek(s))} width="100%" live={false} label={dur ? (f) => fmtTime(f * dur) : undefined} onwheelstep={wheelSeek} />
               <div data-part="player-time" class="seek-times">
                 <span class="tm mono">{fmtTime(pos)}</span>
                 <span class="tm mono">{dur != null ? fmtTime(dur) : "-:--"}</span>
@@ -189,7 +203,7 @@
             </div>
             <div data-part="player-volume" class="vol">
               <IconButton name={app.volume <= 0.001 ? "volume-x" : "volume-2"} size={16} color={app.controlMenu?.menu === "volume" ? "var(--accent)" : undefined} onclick={() => app.toggleMute()} oncontextmenu={menu("volume")} />
-              <ThinBar width={Math.max(120, Math.round(cover * 0.44))} value={app.volume} onpick={(f) => app.setVolume(f)} label={(f) => `${Math.round(f * 100)}%`} onwheelstep={wheelVol} />
+              <ThinBar ariaLabel={t("connect.volume")} width={tight ? Math.max(94, Math.round(cover * 0.42)) : Math.max(120, Math.round(cover * 0.44))} value={app.volume} onpick={(f) => app.setVolume(f)} label={(f) => `${Math.round(f * 100)}%`} onwheelstep={wheelVol} />
               <ToggleButton
                 name="sliders-horizontal"
                 size={16}
@@ -258,20 +272,6 @@
   .np-slot:empty { display: none; }
   .empty :global(.es) { align-self: center; }
   .page { width: 100%; height: 100%; display: flex; flex-direction: column; min-height: 0; }
-  .top { position: relative; z-index: 20; flex: none; display: flex; align-items: center; justify-content: center; padding: 12px var(--page-x) 0; }
-  .dock {
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-    padding: 3px 5px;
-    border-radius: 10px;
-    background: rgba(18, 18, 20, .74);
-    backdrop-filter: blur(14px);
-    opacity: .72;
-    transition: opacity .2s ease-out, background-color .2s ease-out;
-  }
-  .dock:hover, .dock:focus-within { opacity: 1; background: rgba(22, 22, 26, .92); }
-  .dock-sep { width: 1px; height: 15px; background: rgba(255, 255, 255, .12); margin: 0 3px; }
   .root { flex: 1; min-height: 0; width: 100%; display: flex; justify-content: center; padding: 0 40px; }
   .wrap { width: 100%; max-width: calc(1180px * var(--np-s, 1)); height: 100%; display: flex; align-items: center; gap: calc(64px * var(--np-s, 1)); }
   .only .col { width: 100%; max-width: calc(820px * var(--np-s, 1)); height: 100%; display: flex; }
@@ -330,7 +330,6 @@
   .mi.open { background: rgba(255, 255, 255, .08); }
   .mi-sub { position: relative; }
   .chev { margin-left: auto; display: grid; place-items: center; }
-  .mk { margin-left: auto; font-size: calc(11px * var(--k)); color: rgba(255, 255, 255, .45); }
   .zen { position: relative; width: 100%; height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 20px; }
   .zen.artist-zen { align-items: flex-start; justify-content: flex-end; padding: 0 28px 28px; }
   .zen-badge {
@@ -349,10 +348,17 @@
   .zb-title { font-size: calc(17px * var(--k)); font-weight: 600; color: #fff; min-width: 0; }
   .zb-sub { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: calc(13.5px * var(--k)); color: rgba(255, 255, 255, .78); }
   .zb-dot { opacity: .6; }
-  /* phones: the cover column stacks over the lyrics */
-  @media (max-width: 760px) {
-    .root { padding: 0 16px; }
-    .wrap { flex-direction: column; justify-content: center; gap: 24px; }
-    .left { width: 100%; }
+  .tight { padding: 0 16px; }
+  .tight .wrap { gap: 24px; }
+  .tight .tr { gap: 8px; }
+  .tight .vol { gap: 6px; }
+  .tight .meta-row { gap: 6px; }
+  .tight .title { font-size: calc(16px * var(--k)); }
+  .stacked .wrap { flex-direction: column; align-items: stretch; gap: 8px; }
+  .stacked .left {
+    width: 100%; display: grid; grid-template-columns: auto minmax(0, 1fr);
+    gap: 6px 12px; padding-top: 12px;
   }
+  .stacked .cov-wrap { grid-row: span 2; }
+  .stacked .tr, .stacked .vol, .stacked .np-slot { grid-column: 1 / -1; justify-self: center; }
 </style>

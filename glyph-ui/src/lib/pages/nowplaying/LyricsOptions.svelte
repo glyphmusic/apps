@@ -6,8 +6,8 @@
   // "◀ 1/3 ▶" / none), Timing (− mono +0.0s + Reset). Below: a separator
   // and the found versions (mono score, Plain text / Synced, check, 3-line
   // preview) to pick the right one.
-  import { onDestroy } from "svelte";
   import { fade } from "svelte/transition";
+  import Spin from "../../settings/Spin.svelte";
   import Icon from "../../components/Icon.svelte";
   import Button from "../../components/Button.svelte";
   import { fadeEdges } from "../../ui.svelte";
@@ -21,14 +21,6 @@
   const n = $derived(Math.max(1, lyr.alts.length));
   const pct = $derived(Math.round((l.score ?? 0) * 100));
   const preview = (a: Lyrics) => a.lines.filter((x) => x.text.trim()).slice(0, 3).map((x) => x.text).join(" / ");
-  let spinTick = $state(0);
-  $effect(() => {
-    if (!lyr.loading) return;
-    const id = setInterval(() => { spinTick = (spinTick + 1) % 10; }, 80);
-    return () => clearInterval(id);
-  });
-  const spin = $derived("⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"[spinTick]);
-  onDestroy(() => { spinTick = 0; });
 </script>
 
 <div class="op ink-light" class:sheet onpointerdown={(e) => e.stopPropagation()} onmousedown={(e) => e.stopPropagation()} onclick={(e) => e.stopPropagation()} onkeydown={(e) => e.stopPropagation()} role="dialog" tabindex="-1">
@@ -43,7 +35,7 @@
     <div class="row">
       <span class="lb">{t("lyrics.version")}</span>
       {#if lyr.loading}
-        <span class="note"><span class="mono">{spin}</span> {t("lyrics.alts.loading")}</span>
+        <span class="note"><Spin dots /> {t("lyrics.alts.loading")}</span>
       {:else if !lyr.loaded}
         <Button onclick={loadAlternatives}>{t("lyrics.alts.find")}</Button>
       {:else if lyr.alts.length < 2}

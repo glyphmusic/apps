@@ -1,6 +1,8 @@
 // Keyboard shortcuts (ui/keys.rs SHORTCUTS, ui/mod.rs actions). Keys are
 // written like the app's config: "secondary-k" = Ctrl on Windows/Linux,
 // Cmd on macOS. The user's own keys come from config.ui.keys.
+import { smart } from "./smart-library.svelte";
+import { audioFx } from "./audio-fx.svelte";
 import { app } from "./state.svelte";
 import { videoState } from "./pages/nowplaying/video-state.svelte";
 import { trackKey } from "./api/types";
@@ -116,28 +118,59 @@ export function isBareShortcut(key: string): boolean {
 export function installKeys(focusSearch: () => void): () => void {
   const views = ["home", "search", "library", "now_playing"] as const;
   const down = (e: KeyboardEvent) => {
+    if (e.isComposing || (e.key === "Escape" && e.defaultPrevented)) return;
+    if (app.confirm) {
+      if (e.key === "Escape") app.confirm = null;
+      return;
+    }
     if (app.changelogOpen) return;
+    if (app.playlistCheckId) {
+      if (e.key === "Escape") app.playlistCheckId = null;
+      return;
+    }
+    if (smart.draft) {
+      if (e.key === "Escape") smart.draft = null;
+      return;
+    }
     const target = e.target as HTMLElement | null;
     const typing = target?.closest("input, textarea, [contenteditable]") != null;
     const k = eventKey(e);
     if (k === "escape") {
-      if (app.ctx || app.controlMenu) return app.closeMenus();
-      if (app.feedbackOpen) return (app.feedbackOpen = false);
+      if (app.ctx || app.controlMenu || audioFx.menu) return app.closeMenus();
       if (app.nameDialog) return (app.nameDialog = null);
-      if (app.confirm) return (app.confirm = null);
+      if (app.feedbackOpen) return (app.feedbackOpen = false);
       if (app.settingsOpen) return (app.settingsOpen = false);
       if (app.zen) return (app.zen = false);
+      if (!app.compact && (app.showQueue || app.showDevices)) {
+        const control = app.showDevices ? "devices" : "queue";
+        app.showQueue = app.showDevices = app.jamOpen = false;
+        document.querySelector<HTMLElement>(`[data-part="player-bar"] [data-control="${control}"]`)?.focus({ preventScroll: true });
+        return;
+      }
+      if (!app.compact && app.addSongsOpen) return (app.addSongs = null);
       if (app.picking) return app.stopPicking();
       if (!typing && app.history.length) return app.back();
       return;
     }
+    if (app.nameDialog || app.feedbackOpen) return;
+    if (app.settingsOpen) {
+      if (k === keyOf("search")) {
+        e.preventDefault();
+        document.querySelector<HTMLInputElement>('[data-part="settings"] input')?.select();
+      } else {
+        const action = ["settings", "plugins", "feedback", "quit"].find(id => k === keyOf(id));
+        if (action) { e.preventDefault(); run(action, focusSearch); }
+      }
+      return;
+    }
+    if (k === "space" && target?.closest("button, [role='button'], [role='switch']")) return;
     if (k === "alt-left") { e.preventDefault(); app.back(); return; }
     if (k === "alt-right") { e.preventDefault(); app.forward(); return; }
     const nav = /^secondary-([1-9])$/.exec(k);
     if (nav) { e.preventDefault(); const v = views[+nav[1] - 1]; if (v) app.navigate(v); return; }
 
     // Track-list keyboard navigation (↑ / ↓ / Enter / Delete) when no overlay/input is active.
-    const listNav = !typing && !app.compact && !app.searchFocused && !app.settingsOpen && !app.nameDialog && !app.confirm && !app.feedbackOpen && !app.ctx && !app.controlMenu
+    const listNav = !typing && !app.compact && !app.searchFocused && !app.ctx && !app.controlMenu && !audioFx.menu
       ? currentListNav()
       : null;
     if (listNav) {
@@ -183,7 +216,6 @@ export function installKeys(focusSearch: () => void): () => void {
       const key = keyOf(sc.id);
       if (!key || key !== k) continue;
       if (isBareShortcut(key) && typing) return;
-      if (sc.scope === "main" && (app.settingsOpen || app.nameDialog || app.feedbackOpen)) return;
       e.preventDefault();
       run(sc.id, focusSearch);
       return;
@@ -192,6 +224,7 @@ export function installKeys(focusSearch: () => void): () => void {
     if (runPluginShortcut(k, typing)) e.preventDefault();
   };
   const mouse = (e: MouseEvent) => {
+    if (app.settingsOpen || app.nameDialog || app.feedbackOpen || app.confirm || app.playlistCheckId || smart.draft) return;
     if (e.button === 3) app.back();
     else if (e.button === 4) app.forward();
   };

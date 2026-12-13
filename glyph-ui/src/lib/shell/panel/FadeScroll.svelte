@@ -9,7 +9,7 @@
 </script>
 
 <div class="fs">
-  <div class="scroll in" bind:this={el} style:padding={pad} onscroll={onscroll} use:fadeEdges={{ top: 20, bottom: 20 }}>{@render children()}</div>
+  <div data-part="panel-scroll" class="scroll in" bind:this={el} style:padding={pad} onscroll={onscroll} use:fadeEdges={{ top: 20, bottom: 20 }}>{@render children()}</div>
   {#if !app.compact}<OverlayScrollbar {el} top={8} bottom={8} />{/if}
 </div>
 

@@ -8,7 +8,7 @@
   // `app.splash = false`. With reduced motion it does not play at all.
   import { onMount } from "svelte";
   import { app } from "../state.svelte";
-  import { fx } from "../ui.svelte";
+  import { animateUi, fx } from "../ui.svelte";
   import { ART, CELL_ASPECT, currentSplash, easeInOut, makeParticles, pathAt, REST, smooth, T_OUT, T_OUT_START, TOTAL, TRAIL } from "./splash-art";
 
   let cv: HTMLCanvasElement;
@@ -22,13 +22,14 @@
     const ctx = cv.getContext("2d");
     if (!ctx) { app.splash = false; return; }
     let start: number | null = null;
-    let raf = 0, done = false;
+    let stop: (() => void) | undefined;
+    let done = false;
 
     const finish = () => {
       if (done) return;
       done = true;
       clearTimeout(safetyTimer);
-      cancelAnimationFrame(raf);
+      stop?.();
       app.splash = false;
     };
     const safetyTimer = window.setTimeout(finish, (TOTAL / art.speed + 1.5) * 1000);
@@ -111,12 +112,11 @@
     const frame = (now: number) => {
       if (start === null) start = now;
       draw(((now - start) / 1000) * art.speed);
-      if (!done) raf = requestAnimationFrame(frame);
     };
     // Paint t = 0 immediately on mount so the background never flashes before the first rAF.
     draw(0);
-    if (!done) raf = requestAnimationFrame(frame);
-    return () => { done = true; clearTimeout(safetyTimer); cancelAnimationFrame(raf); };
+    if (!done) stop = animateUi(frame);
+    return () => { done = true; clearTimeout(safetyTimer); stop?.(); };
   });
 
   let skip: () => void = () => { app.splash = false; };

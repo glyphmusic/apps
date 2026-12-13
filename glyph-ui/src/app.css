@@ -106,7 +106,12 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 input, textarea { font: inherit; color: inherit; user-select: text; -webkit-user-select: text; }
 a { color: inherit; text-decoration: none; }
 img { display: block; -webkit-user-drag: none; }
-:focus, :focus-visible { outline: none; }
+:focus { outline: none; }
+:is(button, a, select, [tabindex], [role="slider"]):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+:is([role="dialog"], [role="menu"], [role="listbox"]):focus-visible { outline: none; }
 
 /* Scroll direction memory (lib/scroll-intent.ts): right after scrolling up or
    down, sideways rows only pan up/down, so a swipe that starts on them keeps
@@ -369,6 +374,8 @@ img.img-in-flat { animation: fade-in .3s ease-out both; }
 /* Continuous / stateful icon_hover motions outside sidebar items (sidebar handles its own .ico hover). */
 :is(button, a, [role="button"]):not([data-part="sidebar"] *):hover [data-icon-hover="spin"] { animation: spin 1.4s linear infinite; }
 :is(button, a, [role="button"]):not([data-part="sidebar"] *):hover [data-icon-hover="turn"] { transform: rotate(90deg); transition: transform .5s cubic-bezier(.33, 1, .68, 1); }
+
+@property --glyph-scroll-motion { syntax: "<number>"; inherits: false; initial-value: 0; }
 
 /* Before the app has picked (first paint): the device setting, unless "Normal" was picked. */
 @media (prefers-reduced-motion: reduce) {

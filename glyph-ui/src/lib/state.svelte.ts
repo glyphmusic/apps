@@ -17,7 +17,7 @@ import { setLang, t, tf } from "./i18n.svelte";
 import { applyUnavailableDelta, hydrateUnavailable } from "./unavailable.svelte";
 import { initPluginEvents } from "./settings/plugin-events.svelte";
 import { openPasted } from "./settings/migrate-state.svelte";
-import { trimReveals } from "./ui.svelte";
+import { animateUi, trimReveals } from "./ui.svelte";
 import { inMiniWindow, inSideWindow } from "./window";
 import { applyTheme } from "./theme";
 import { gpuProbe, recommendVisuals } from "./glow";
@@ -142,6 +142,7 @@ class App {
   /** `tracks`: the songs of the "download" menu (this device or another device of the account). */
   controlMenu = $state<{ menu: ControlMenu; x: number; y: number; tracks?: Track[]; title?: string; options?: { icon: string; label: string; on: boolean; run: () => void }[] } | null>(null);
   nameDialog = $state<NameDialog | null>(null);
+  playlistCheckId = $state<string | null>(null);
   addSongs = $state<{ id: string; tab: number } | null>(null);
   toasts = $state<Toast[]>([]);
   confirm = $state<{ title: string; body: string; ok: string; danger?: boolean; person?: { id: string; handle: string; avatar: string | null }; run: () => void } | null>(null);
@@ -198,6 +199,7 @@ class App {
   clock = $state(0);
   private clockUntil = 0;
   private clockTimer = 0;
+  private stopClockFrames?: () => void;
   private backendPlayerListeners = new Set<(status: PlayerState["status"]) => void>();
   private explicitAudioPlayListeners = new Set<() => void>();
 
@@ -313,13 +315,7 @@ class App {
       applyUnavailableDelta(u);
     });
     void hydrateUnavailable();
-    api.on("search", (s) => {
-      if (this.view === "search" && s.query === this.search.query) {
-        syncTrackRatings(s.tracks);
-        this.search = s;
-        this.scheduleClock();
-      }
-    });
+    api.on("search", (s) => this.searchController.receiveSearch(s));
     api.on("home", (h) => {
       syncTrackRatings(h.recs);
       syncTrackRatings(h.trending);
@@ -491,37 +487,33 @@ class App {
     this.scheduleClock();
   }
 
-  private clockIntervalMs(): number {
-    if (typeof document !== "undefined" && document.hidden) return 0;
-    const now = performance.now();
-    // A visible player on a second screen still needs elapsed time and
-    // progress. One update a second is enough while another window is active.
-    if (typeof document !== "undefined" && !document.hasFocus()) {
-      return this.audioPlaying || this.audioLoading || this.search.loading || now < this.clockUntil || this.sleep?.until != null ? 1000 : 0;
-    }
-    // Short animations (spinners, the follow button) want smooth frames.
-    if (this.audioLoading || this.search.loading || now < this.clockUntil) {
-      return 33;
-    }
-    // A playing song only moves the time and the progress bar: ten steps a
-    // second look the same and cost a third of the work.
-    if (this.audioPlaying) return 100;
-    if (this.sleep?.until != null) return 1000;
-    return 0;
+  private clockAnimating() {
+    return this.audioPlaying || performance.now() < this.clockUntil;
   }
 
   private scheduleClock() {
+    if (typeof document === "undefined") return;
     clearTimeout(this.clockTimer);
     this.clockTimer = 0;
-    const ms = this.clockIntervalMs();
-    if (!ms) return;
-    this.clockTimer = window.setTimeout(() => {
-      this.clockTimer = 0;
-      const next = this.clockIntervalMs();
-      if (!next) return;
-      this.clock = performance.now();
-      this.scheduleClock();
-    }, ms);
+    const visible = !document.hidden;
+    const moving = this.clockAnimating();
+    if (visible && moving && document.hasFocus()) {
+      // Player reports can arrive between frames. Keep the same animation clock.
+      this.stopClockFrames ??= animateUi(() => {
+        this.clock = performance.now();
+        if (!document.hasFocus() || !this.clockAnimating()) this.scheduleClock();
+      });
+      return;
+    }
+    this.stopClockFrames?.();
+    this.stopClockFrames = undefined;
+    // Inactive windows and sleep countdowns only need elapsed time.
+    if (visible && (moving || this.sleep?.until != null)) {
+      this.clockTimer = window.setTimeout(() => {
+        this.clock = performance.now();
+        this.scheduleClock();
+      }, 1000);
+    }
   }
 
   /** Evicts cached covers, artist pages, and badge/photo lookups under RAM pressure. */
@@ -529,7 +521,7 @@ class App {
     backend().trimCovers?.(hard ? 12 : 48);
     this.artistState.trimMemory(hard, isArtistView(this.view));
     trimReveals(hard ? 0 : 64);
-    if (hard && this.view !== "search") this.searchController.clearSearchState();
+    if (hard && this.view !== "search") this.searchController.clearSearchState(true);
     if (this.view !== "list") this.openList = null;
     if (this.view !== "profile") this.openProfile = null;
     if (this.view !== "section") this.section = null;
@@ -912,9 +904,11 @@ class App {
   }
   queueJump(index: number) { this.pendingPlay = null; this.skipHint = null; return backend().call("queue_jump", { index }); }
   /** Songs after the current one. */
-  get upNext(): { track: Track; index: number }[] {
-    const i = this.queue.index ?? -1;
-    return this.queue.items.map((track, index) => ({ track, index })).filter((x) => x.index > i);
+  get upNext() { return this.upcoming(); }
+  upcoming(limit?: number): { track: Track; index: number }[] {
+    const start = (this.queue.index ?? -1) + 1;
+    return this.queue.items.slice(start, limit == null ? undefined : start + limit)
+      .map((track, offset) => ({ track, index: start + offset }));
   }
 
   // ---- library ----
@@ -1388,6 +1382,7 @@ class App {
     // (memory pressure still empties them: trimMemory).
     this.artistState.trimArtistCache(32);
     if (prevView === "search" && this.view !== "search") this.searchController.clearSearchState();
+    if (prevView !== "search" && this.view === "search") this.searchController.resumeSearch();
     if (prevView !== this.view || sameTargetChanged) {
       backend().trimCovers?.(320);
       this.artistState.trimLookups();
@@ -1457,8 +1452,6 @@ class App {
       this.fetchAlbumTracks(r.list);
     } else if (isArtistView(r.view) && r.artist && !this.artists[r.artist.toLowerCase()]) {
       this.artistState.fetchArtist(r.artist);
-    } else if (r.view === "search" && this.searchQuery.trim() && !this.search.loading && this.search.query !== this.searchQuery.trim()) {
-      this.runSearch(this.searchQuery);
     }
   }
   navigate(v: View | "settings") {
@@ -1629,8 +1622,9 @@ class App {
   }
 
   // ---- search (app/search.rs) ----
-  setQuery(q: string) { this.searchController.setQuery(q); }
+  setQuery(q: string, run = true) { this.searchController.setQuery(q, run); }
   runSearch(q = this.searchQuery) { return this.searchController.runSearch(q); }
+  restoreSearch(q: string) { this.searchQuery = q; this.searchController.resumeSearch(q); }
   searchMore() { this.searchController.searchMore(); }
   searchFor(text: string) { this.searchController.searchFor(text); }
   removeSearchHistory(i: number) { return this.searchController.removeSearchHistory(i); }

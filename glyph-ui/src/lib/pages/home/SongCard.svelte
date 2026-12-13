@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { rowEnter } from "../../ui.svelte";
   // views.rs cover_row_with / recent_row (song card): flex none, w 192,
   // p 8, radius 10, gap 4, hover white 5 %; cover 176 radius 8, title md
   // medium (pt 4, E badge), artist sm dim (link). Hidden explicit songs are
@@ -21,7 +22,7 @@
   function artistMenu(e: MouseEvent) { e.preventDefault(); e.stopPropagation(); app.openCtx({ x: e.clientX, y: e.clientY, track: null, artist: primaryArtist(track.artist) }); }
 </script>
 
-<div class="card" data-part="song-card" class:off={blocked || unavailable} class:menu={app.ctx?.track === track} title={unavailable && !blocked ? t("tip.track_unavailable") : undefined} onclick={onplay} oncontextmenu={menu} onkeydown={(e) => e.key === "Enter" && onplay()} role="button" tabindex="-1">
+<div class="card" data-part="song-card" class:off={blocked || unavailable} class:menu={app.ctx?.track === track} title={unavailable && !blocked ? t("tip.track_unavailable") : undefined} onclick={onplay} oncontextmenu={menu} onkeydown={(e) => rowEnter(e, onplay)} role="button" tabindex="-1">
   <div class="art" data-part="card-art">
     <Cover {track} size={176} radius={8} />
     {#if !blocked}

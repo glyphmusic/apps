@@ -327,7 +327,7 @@
           {#if remoteVol}
             <div class="volrow">
               <IconButton name={app.volume <= 0 ? "volume-x" : "volume-2"} size={16} label={t("connect.volume")} onclick={() => app.toggleMute()} />
-              <div class="volbar"><ThinBar width="100%" value={app.volume} onpick={(f) => app.setVolume(f)} /></div>
+              <div class="volbar"><ThinBar ariaLabel={t("connect.volume")} width="100%" value={app.volume} onpick={(f) => app.setVolume(f)} /></div>
               <span class="volpct mono">{Math.round(app.volume * 100)}%</span>
             </div>
           {:else if phone && !remote && phoneOuts.list.length > 1}

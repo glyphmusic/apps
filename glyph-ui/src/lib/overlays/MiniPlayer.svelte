@@ -26,12 +26,12 @@
   import ToggleButton from "../components/ToggleButton.svelte";
   import PlayGlyph from "../components/PlayGlyph.svelte";
   import Cover from "../components/Cover.svelte";
+  import { seekSlider } from "../components/slider";
   import FracBar from "./mini/FracBar.svelte";
   import { app } from "../state.svelte";
   import { t } from "../i18n.svelte";
   import { fmtTime } from "../fmt";
-  import { press, tip } from "../ui.svelte";
-  import { tipFor } from "../i18n.svelte";
+  import { menuPoint, press, tip } from "../ui.svelte";
   import { inMiniWindow, setWindowSize, startDrag, startResize, syncMiniWindowMode } from "../window";
   import { isTauri, isWeb } from "../api/backend";
 
@@ -71,7 +71,13 @@
   let vh = $state(untrack(() => pipWindow?.innerHeight) || (typeof window !== "undefined" ? window.innerHeight : 384));
   let volPinned = $state(false);
   let resizing = $state(false);
-  const volOpen = $derived(volPinned);
+  function volumeKey(e: KeyboardEvent) {
+    if (!volPinned || e.key !== "Escape") return;
+    e.preventDefault();
+    e.stopPropagation();
+    volPinned = false;
+    (e.currentTarget as HTMLElement).querySelector<HTMLElement>('[data-control="volume"]')?.focus();
+  }
 
   function resizePip(target: Window, w: number, h: number) {
     try {
@@ -198,7 +204,7 @@
       return;
     }
     if (pipWindow) return;
-    app.controlMenu = { menu: "mini", x: e.clientX, y: e.clientY };
+    app.controlMenu = { menu: "mini", ...menuPoint(e) };
   }
   const liveW = $derived(windowed ? vw : card.w);
   const liveH = $derived(windowed ? vh : card.h);
@@ -234,13 +240,14 @@
   <div class="mini cardw" data-part="mini-player" transition:fade|global={{ duration: 150 }} oncontextmenu={menu} role="presentation" class:pip={!!pipWindow} class:win={windowed} class:resizing style:left="{left}px" style:top="{top}px" style:width="{windowed ? '100%' : `${card.w}px`}" style:height="{windowed ? '100%' : `${card.h}px`}" style:padding="{cardTop}px {CARD_PAD}px {CARD_PAD}px" style:gap="{INFO_GAP}px">
     {#if showTopbar}
       <div class="topbar" style:height="{CARD_TOP}px" style:padding="{TOP_INSET}px">
-        <button class="tbtn" aria-label={tipFor("minimize-2")} use:tip={tipFor("minimize-2")} onclick={() => setBig(false)}><Icon name="minimize-2" size={14} /></button>
+        <button class="tbtn" aria-label={t("ctl.mini.bar")} use:tip={t("ctl.mini.bar")} onclick={() => setBig(false)}><Icon name="minimize-2" size={14} /></button>
         <div class="gripbar" onpointerdown={grab} role="presentation"><Icon name="grip-horizontal" size={16} color="var(--dim)" /></div>
-        <button class="tbtn" aria-label={tipFor("x")} use:tip={tipFor("x")} onclick={closeMini}><Icon name="x" size={14} /></button>
+        <button class="tbtn" aria-label={t("ctl.mini.close")} use:tip={t("ctl.mini.close")} onclick={closeMini}><Icon name="x" size={14} /></button>
       </div>
     {/if}
 
-    <div class="cover" class:pinned={volPinned} style:width="{side}px" style:height="{side}px" onpointerleave={() => (volPinned = false)} role="presentation">
+    <div class="cover" class:pinned={volPinned} style:width="{side}px" style:height="{side}px"
+      onkeydown={volumeKey} onpointerleave={(e) => { if (!e.currentTarget.querySelector(":focus-visible")) volPinned = false; }} role="presentation">
       {#if cur}<Cover track={cur} size={side} radius={8} />{:else}<div class="cph"><Icon name="music-2" size={48} color="var(--faint)" /></div>{/if}
       <div class="ov">
         <div class="fl"></div>
@@ -257,12 +264,14 @@
         </div>
         {#if side >= 150}
           <div class="ctl2">
-            {#if volOpen}
-              <IconButton name={app.volume <= 0.001 ? "volume-x" : "volume-2"} size={15} color="var(--accent)" label={t("tip.x")} onclick={() => (volPinned = false)} />
-              <div class="hvol" transition:fade={{ duration: 120 }}><FracBar value={app.volume} track="rgba(255,255,255,.25)" fill="var(--accent)" wheelStep={wheelVol} onpick={(f) => app.setVolume(f)} /></div>
-            {:else}
+            {#if !volPinned}
               <IconButton name="shuffle" size={15} color={app.player.shuffle ? "var(--accent)" : "#fff"} onclick={() => app.toggleShuffle()} />
-              <IconButton name={app.volume <= 0.001 ? "volume-x" : "volume-2"} size={15} color="#fff" onclick={() => (volPinned = true)} />
+            {/if}
+            <IconButton control="volume" name={app.volume <= 0.001 ? "volume-x" : "volume-2"} size={15}
+              color={volPinned ? "var(--accent)" : "#fff"} label={t("connect.volume")} pressed={volPinned} onclick={() => (volPinned = !volPinned)} />
+            {#if volPinned}
+              <div class="hvol" transition:fade={{ duration: 120 }}><FracBar ariaLabel={t("connect.volume")} value={app.volume} track="rgba(255,255,255,.25)" fill="var(--accent)" wheelStep={wheelVol} onpick={(f) => app.setVolume(f)} /></div>
+            {:else}
               <IconButton name={app.player.repeat === "one" ? "repeat-1" : "repeat"} size={15} color={app.player.repeat !== "off" ? "var(--accent)" : "#fff"} onclick={() => app.cycleRepeat()} />
               <IconButton name="link-2" size={15} color="#fff" onclick={() => cur && app.share({ track: cur })} />
             {/if}
@@ -271,7 +280,7 @@
         <div class="fl"></div>
         <div class="prog2">
           <div class="times mono"><span>{fmtTime(app.position)}</span><span>{dur != null ? fmtTime(dur) : "-:--"}</span></div>
-          <FracBar value={frac} track="rgba(255,255,255,.25)" fill="#fff" wheelStep={wheelSeek} onpick={(f) => dur && app.seek(f * dur)} />
+          <FracBar {...seekSlider(dur, frac, (s) => app.seek(s))} track="rgba(255,255,255,.25)" fill="#fff" wheelStep={wheelSeek} />
         </div>
       </div>
     </div>
@@ -297,7 +306,7 @@
   .art { position: relative; flex: none; width: 34px; height: 34px; cursor: grab; }
   .ph { width: 34px; height: 34px; border-radius: 6px; background: var(--card); display: grid; place-items: center; }
   .exp { position: absolute; inset: 0; border-radius: 6px; background: rgba(0, 0, 0, .6); display: grid; place-items: center; opacity: 0; transition: opacity .15s; }
-  .art:hover .exp { opacity: 1; }
+  .art:hover .exp, .exp:focus-visible { opacity: 1; }
   .tx { flex: 1; min-width: 0; display: flex; flex-direction: column; }
   .t { font-size: calc(13px * var(--k)); line-height: 16px; font-weight: 600; cursor: grab; }
   .a { align-self: flex-start; max-width: 100%; font-size: calc(11px * var(--k)); line-height: 13px; color: var(--dim); }
@@ -313,14 +322,14 @@
   .cardw { display: flex; flex-direction: column; align-items: center; justify-content: center; background: hsl(0 0% 7% / .99); }
   .cardw.resizing { transition: none; }
   .topbar { position: absolute; top: 0; left: 0; right: 0; display: flex; align-items: flex-start; opacity: 0; transition: opacity .2s ease-out; z-index: 3; }
-  .cardw:hover .topbar { opacity: 1; }
+  .cardw:hover .topbar, .cardw:has(:focus-visible) .topbar { opacity: 1; }
   .tbtn { width: 24px; height: 24px; display: grid; place-items: center; border-radius: 8px; color: var(--dim); transition: background-color .12s; }
   .tbtn:hover { background: var(--hover); }
   .gripbar { flex: 1; height: 100%; display: flex; align-items: center; justify-content: center; cursor: grab; }
   .cover { position: relative; flex: none; border-radius: 8px; overflow: hidden; background: var(--card); }
   .cph { width: 100%; height: 100%; display: grid; place-items: center; }
   .ov { position: absolute; inset: 0; border-radius: 8px; background: rgba(0, 0, 0, .55); display: flex; flex-direction: column; opacity: 0; transition: opacity .2s ease-out; }
-  .cover:hover .ov, .cover.pinned .ov { opacity: 1; }
+  .cover:hover .ov, .cover:has(:focus-visible) .ov, .cover.pinned .ov { opacity: 1; }
   .fl { flex: 1; }
   .ctl { display: flex; align-items: center; justify-content: center; gap: 14px; }
   .ctl2 { height: 29px; margin-top: 10px; padding: 0 14px; display: flex; align-items: center; justify-content: center; gap: 16px; }

@@ -96,6 +96,7 @@
 <style>
   .nav { flex: none; width: 232px; height: 100%; display: flex; flex-direction: column; }
   .search { flex: none; height: 34px; margin: 6px; padding: 0 10px; display: flex; align-items: center; gap: 8px; border-radius: 8px; background: rgba(255, 255, 255, .06); font-size: calc(13px * var(--k)); cursor: text; }
+  .search:focus-within { outline: 2px solid var(--accent); outline-offset: -2px; }
   .search input { flex: 1; min-width: 0; border: 0; outline: 0; background: none; font-size: calc(13px * var(--k)); color: #fff; }
   .search input::placeholder { color: rgba(255, 255, 255, .35); }
   .list { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 2px; padding: 0 6px 6px; }

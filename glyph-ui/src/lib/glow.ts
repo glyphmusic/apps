@@ -7,12 +7,12 @@
 // computes the field and everything on top on the graphics card
 // (glow-gpu.ts, WebGL 2; with only WebGL 1 just the characters, glow-gl.ts),
 // "cpu" draws everything here without WebGL. Performance mode samples
-// coarser and draws less often. The graphics card is checked before it is
+// on a coarser grid at 24 fps. The graphics card is checked before it is
 // used (`gpuProbe`) and watched while it draws; when it fails, the CPU takes
 // over and `Glow.onGpuFail` tells the app to stay on the CPU.
 import { AsciiGl, glyphCoverage } from "./glow-gl";
 import { FieldGpu, type GpuFrame, type GpuProbe } from "./glow-gpu";
-import { SCROLL_QUIET, scrolledLately } from "./scroll-intent";
+import { animateFrames } from "./animation-frames";
 
 export type Rgb = [number, number, number];
 export type Palette = [Rgb, Rgb, Rgb];
@@ -315,24 +315,6 @@ function cpuFieldMs(): number {
  * mode when the processor is slow, there are few cores or little memory,
  * or the processor has to draw everything and is not fast.
  */
-/**
- * How often the background is drawn each second. It depends on who draws it
- * (the graphics card is cheaper than the processor), performance mode, the
- * device (phones draw less: every frame makes the whole screen be put
- * together again, which warms the phone) and whether a song plays (the glow
- * moves with the music) or not. The motion keeps its speed at every rate;
- * fewer frames only make it a little less smooth.
- */
-export function glowFps(o: { phone: boolean; gpu: boolean; perf: boolean; playing: boolean }): number {
-  //                  playing, idle
-  const table: Record<string, [number, number]> = {
-    "desk gpu": [24, 12], "desk cpu": [16, 8], "desk gpu perf": [12, 6], "desk cpu perf": [8, 4],
-    "phone gpu": [8, 4], "phone cpu": [6, 3], "phone gpu perf": [5, 3], "phone cpu perf": [4, 2],
-  };
-  const key = `${o.phone ? "phone" : "desk"} ${o.gpu ? "gpu" : "cpu"}${o.perf ? " perf" : ""}`;
-  return table[key][o.playing ? 0 : 1];
-}
-
 export function recommendVisuals(): VisualsPick {
   if (pickCache) return pickCache;
   const g = gpuProbe();
@@ -463,7 +445,7 @@ export interface GlowOptions {
   solid?: boolean;
   /** Theme base colour (`0xRRGGBB`) used when `solid` is true. */
   base?: number;
-  /** Performance mode: coarser field, lower frame rate, characters redrawn less often. */
+  /** Performance mode samples the field on a coarser grid. */
   perf?: boolean;
   /** Background blur (Settings > Appearance > Blur, px).
    *  Characters nobody can read any more are not drawn: their average light
@@ -559,15 +541,13 @@ export class Glow {
   private fLevel = 0; private fDensity = 0; private fThreshold = 0;
   /** How visible the characters are (0..1, -1 before the first frame): eases to `charsTarget`. */
   private charsK = -1;
-  private t = 0; private motionK = 1; private playingK = 0; private last = performance.now(); private frame = 0;
+  private t = 0; private motionK = 1; private playingK = 0; private last = performance.now();
   private bands: [number, number, number] = [0, 0, 0];
   private pulse = 0;
   private preset: Preset = "strahl"; private prevPreset: Preset = "strahl"; private presetSince = -1e9;
   private theme: Palette | null = null; private prevTheme: Palette | null = null; private themeSince = -1e9;
   private palFrom: Palette | null = null; private palTo: Palette | null = null; private palSince = -1e9;
-  private timer = 0;
-  /** A frame waiting to be drawn at the start of the next screen refresh. */
-  private drawRaf = 0;
+  private stopFrames?: () => void;
   private resizeTimer = 0;
   private paused = false;
   private resizing = false;
@@ -578,8 +558,7 @@ export class Glow {
     // Freeze background rendering while the window is actively resizing so we
     // don't reallocate buffers or rasterize ASCII frames on every drag event.
     this.resizing = true;
-    clearTimeout(this.timer);
-    this.timer = 0;
+    this.stopFrames?.();
     clearTimeout(this.resizeTimer);
     this.resizeTimer = window.setTimeout(() => {
       this.resizeTimer = 0;
@@ -595,8 +574,7 @@ export class Glow {
     }, 220);
   };
   private onVis = () => {
-    clearTimeout(this.timer);
-    this.timer = 0;
+    this.stopFrames?.();
     if (document.hidden) {
       this.releaseAsciiBuffer();
       return;
@@ -782,62 +760,17 @@ export class Glow {
   }
 
   private loop() {
-    clearTimeout(this.timer);
-    this.timer = 0;
-    if (this.drawRaf) { cancelAnimationFrame(this.drawRaf); this.drawRaf = 0; }
-    if (!this.gctx) return;
-    const stopped = () => this.paused || this.resizing || this.uiPaused || !!this.opts.solid || document.hidden;
-    const draw = () => {
-      if (stopped()) return;
-      // Even a GPU frame competes with scrolling when the whole background
-      // is blurred. Check here in case a scroll started after scheduling.
-      if (this.painted && scrolledLately()) {
-        this.timer = window.setTimeout(tick, SCROLL_QUIET);
-        return;
-      }
-      const fps = glowFps({
-        phone: document.documentElement.classList.contains("compact"),
-        gpu: this.gpuOn,
-        perf: !!this.opts.perf,
-        playing: this.playing,
-      });
-      this.draw();
-      if (!stopped()) this.timer = window.setTimeout(tick, 1000 / fps);
-    };
-    const tick = () => {
-      this.timer = 0;
-      if (stopped()) {
-        if (document.hidden) {
-          this.releaseAsciiBuffer();
-        }
-        return;
-      }
-      // Draw at the start of a screen refresh, not somewhere in the middle of
-      // one, so the frame never misses its slot (a scroll would stutter). A
-      // timer backs it up in case the refresh does not come.
-      let done = false;
-      const run = () => {
-        if (done) return;
-        done = true;
-        if (this.drawRaf) { cancelAnimationFrame(this.drawRaf); this.drawRaf = 0; }
-        clearTimeout(this.timer);
-        this.timer = 0;
-        draw();
-      };
-      this.drawRaf = requestAnimationFrame(run);
-      this.timer = window.setTimeout(run, 250);
-    };
-    tick();
+    this.stopFrames?.();
+    if (!this.gctx || this.isPaused() || this.opts.solid || document.hidden) return;
+    this.stopFrames = animateFrames(() => this.draw(), () => this.opts.perf);
   }
 
   /** Pause the loop while an opaque overlay (like the startup splash) covers the canvas. */
   setPaused(p: boolean) {
     if (this.paused === p) return;
     this.paused = p;
-    clearTimeout(this.timer);
-    this.timer = 0;
+    this.stopFrames?.();
     if (p) {
-      if (this.drawRaf) { cancelAnimationFrame(this.drawRaf); this.drawRaf = 0; }
       // A window can start inactive, before the first scheduled paint.
       if (!this.painted && !this.resizing && !this.uiPaused && !this.opts.solid && !document.hidden) this.draw();
     }
@@ -853,8 +786,7 @@ export class Glow {
   setSuspended(p: boolean) {
     if (this.uiPaused === p) return;
     this.uiPaused = p;
-    clearTimeout(this.timer);
-    this.timer = 0;
+    this.stopFrames?.();
     if (!p && !this.paused && !this.resizing && !this.opts.solid && !document.hidden) {
       if (this.W !== Math.max(1, innerWidth) || this.H !== Math.max(1, innerHeight)) {
         this.resize();
@@ -891,9 +823,7 @@ export class Glow {
   }
 
   destroy() {
-    clearTimeout(this.timer);
-    this.timer = 0;
-    if (this.drawRaf) { cancelAnimationFrame(this.drawRaf); this.drawRaf = 0; }
+    this.stopFrames?.();
     clearTimeout(this.resizeTimer);
     this.resizeTimer = 0;
     clearTimeout(this.lostTimer);
@@ -941,8 +871,7 @@ export class Glow {
     this.last = now;
     const o = this.opts;
     if (o.solid) {
-      clearTimeout(this.timer);
-      this.timer = 0;
+      this.stopFrames?.();
       const base = o.base ?? 0x030303;
       const key = `${this.W}x${this.H}:${base}`;
       if (this.solidKey !== key) {
@@ -1091,10 +1020,9 @@ export class Glow {
 
     // GPU path: the shader draws characters and dots from the field.
     if (this.agl && !this.agl.lost) {
-      const every = o.perf ? 3 : 2;
       if (charsK <= 0) {
         if (this.asciiFresh) { this.agl.clear(); this.asciiFresh = false; }
-      } else if (!this.asciiFresh || this.frame++ % every === 0) {
+      } else {
         if (this.asciiEl.width !== W || this.asciiEl.height !== H) { this.asciiEl.width = W; this.asciiEl.height = H; }
         this.agl.draw({ W, H, iw, ih, pitch: this.pitch, cols, bright, density, threshold, level: level * charsK, dotLevel: dotLevel * charsK, blend, dots: o.titlebarDots !== false });
         this.asciiFresh = true;
@@ -1104,11 +1032,11 @@ export class Glow {
     }
     if (this.agl) { this.onFrame?.(); return; }
 
-    // ASCII layer and titlebar dots at half cadence (6-12 fps) without per-pixel tuple allocations.
+    // Keep characters and titlebar dots in sync with the field on every frame.
     if (charsK <= 0) {
       // Nothing to see: no characters drawn and no full-window buffer kept.
       if (this.aimg || this.asciiEl.width) this.releaseAsciiBuffer();
-    } else if ((!this.aimg || this.frame++ % 2 === 0) && this.actx) {
+    } else if (this.actx) {
       if (!this.aimg || this.aimg.width !== W || this.aimg.height !== H) {
         this.asciiEl.width = W; this.asciiEl.height = H;
         this.aimg = this.actx.createImageData(W, H);

@@ -6,6 +6,7 @@
   import { fade } from "svelte/transition";
   import { untrack } from "svelte";
   import { activity } from "../window-activity.svelte";
+  import { seekSlider } from "../components/slider";
   import ThinBar from "../components/ThinBar.svelte";
   import IconButton from "../components/IconButton.svelte";
   import PlayGlyph from "../components/PlayGlyph.svelte";
@@ -18,7 +19,7 @@
   import { t } from "../i18n.svelte";
   import { fmtTime } from "../fmt";
   import { accentTile, themeColors } from "../theme";
-  import { eatTap, fadeEdges } from "../ui.svelte";
+  import { animateUi, eatTap, fadeEdges } from "../ui.svelte";
   import { cornerPx } from "../corners";
   import { phone, drag, sheetIn, sheetOut, shouldClose } from "./cstate.svelte";
   let pull = $state(0);
@@ -49,14 +50,9 @@
     const smooth = activity.focused;
     const off = l?.offset_ms ?? 0;
     const fill = wordFill(words);
-    let raf = 0;
-    const step = () => {
-      fill(host, app.positionMsNow() + off);
-      if (smooth && app.playing) raf = requestAnimationFrame(step);
-    };
-    void app.playing;
+    const step = () => fill(host, app.positionMsNow() + off);
     untrack(step);
-    return () => cancelAnimationFrame(raf);
+    if (smooth && app.playing) return animateUi(step);
   });
   const closeOpts = () => { optsOpen = false; optsPull = 0; };
   const close = () => { closeOpts(); phone.lyricsOpen = false; };
@@ -114,12 +110,12 @@
       </div>
     </div>
   {/if}
-  <div data-part="lyrics-scroll" class="scroll lines" bind:this={box} use:fadeEdges={{ top: 32, bottom: 32 }} onwheel={() => (userScroll = performance.now())} ontouchmove={() => (userScroll = performance.now())} role="presentation">
+  <div data-part="lyrics-scroll" data-has-active={active >= 0} class="scroll lines" bind:this={box} use:fadeEdges={{ top: 32, bottom: 32 }} onwheel={() => (userScroll = performance.now())} ontouchmove={() => (userScroll = performance.now())} role="presentation">
     {#if app.lyrics.loading}
       {#each [0.62, 0.48, 0.7, 0.4, 0.56, 0.66, 0.44] as w}<div class="sk"><Skeleton w="{w * 100}%" h={24} radius={6} /></div>{/each}
     {:else if ly?.lines.length}
       {#each ly.lines as l, i}
-        <button data-part="lyrics-line" class="l" data-active={i === active} class:on={i === active} class:past={ly.synced && i < active} onclick={() => l.time_ms != null && app.seek(Math.max(0, (l.time_ms - (ly.offset_ms ?? 0)) / 1000))}>
+        <button data-part="lyrics-line" data-offset={active >= 0 ? i - active : undefined} class="l" data-active={i === active} class:on={i === active} class:past={ly.synced && i < active} onclick={() => l.time_ms != null && app.seek(Math.max(0, (l.time_ms - (ly.offset_ms ?? 0)) / 1000))}>
           {#if i === active && l.words && l.words.length > 0}
             <span bind:this={wordsHost}>{#each l.words as w}<span class="mw" style:--wp={0}>{w.text}</span>{/each}</span>
           {:else}
@@ -132,7 +128,7 @@
     {/if}
   </div>
   <div class="ctl">
-    <ThinBar width="100%" value={dur ? app.position / dur : 0} live={false} onpick={(f) => dur && app.seek(f * dur)} />
+    <ThinBar {...seekSlider(dur, dur ? app.position / dur : 0, (s) => app.seek(s))} width="100%" live={false} />
     <div data-part="player-time" class="times mono"><span>{fmtTime(app.position)}</span><span>{dur ? fmtTime(dur) : ""}</span></div>
     <div data-part="transport" class="tr">
       <IconButton control="previous" name="skip-back" size={24} box={48} color="var(--text)" notip onclick={() => app.previous()} />

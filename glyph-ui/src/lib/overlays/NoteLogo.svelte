@@ -6,11 +6,14 @@
   // pushed out of a bubble (4.5 rows), a spring (0.06) pulls them home and
   // they push each other apart; now and then one flickers in the accent.
   // `mark`: the brand mark (big characters on square cells) instead of the note.
-  import { onMount } from "svelte";
-  import { fx } from "../ui.svelte";
+  import { onMount, untrack } from "svelte";
+  import { animationFps } from "../animation-frames";
+  import { animateUi, fx } from "../ui.svelte";
   import { CELL_ASPECT, easeInOut, GLYPH_MARK, GLYPH_SPLASH, makeParticles, pathAt, REST, rnd, TRAIL, charColor } from "./splash-art";
 
-  let { rowH, flyIn = false, mark = false }: { rowH: number; flyIn?: boolean; mark?: boolean } = $props();
+  let { rowH, flyIn = false, mark: showMark = false }: { rowH: number; flyIn?: boolean; mark?: boolean } = $props();
+  // The particle buffers and the drawing loop share one design for this mount.
+  const mark = untrack(() => showMark);
   const src = mark ? GLYPH_MARK : GLYPH_SPLASH;
   const COLS = src.cols, ROWS = src.rows;
   const ASPECT = mark ? 1 : CELL_ASPECT, FONT = mark ? 1.5 : 0.95;
@@ -33,7 +36,7 @@
     const born = performance.now() - (flyIn && !still ? 0 : settled * 1000);
     const off = new Float32Array(parts.length * 4);
     const glitch = parts.map(() => ({ until: 0, ch: " " }));
-    let seed = 1, raf = 0;
+    let seed = 1, simulated = Math.round((performance.now() - born) / 1000 * animationFps());
     let mouse: [number, number] | null = null;
     const move = (e: PointerEvent) => { const r = c.getBoundingClientRect(); mouse = [e.clientX - r.left, e.clientY - r.top]; };
     const leave = () => (mouse = null);
@@ -49,7 +52,12 @@
       const t = still ? settled : (performance.now() - born) / 1000;
       const o = { cx: w / 2, cy: h / 2, reach: Math.max(w, h) * 0.9, lane: 40, left: w / 2 - (COLS * cw) / 2, top: h / 2 - (ROWS * rh) / 2, cellW: cw, cellH: rh };
 
-      if (!still) {
+      // Keep spring and flicker speed consistent at either drawing rate.
+      // Limit work after a suspended window resumes.
+      const tick = Math.round(t * animationFps());
+      simulated = Math.max(simulated, tick - 4);
+      while (!still && simulated < tick) {
+        simulated++;
         // Flicker: now and then one character turns into another for a moment.
         seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
         if (t > settled && ((seed >>> 8) % 100) < 18) {
@@ -105,7 +113,6 @@
           ctx.fillText(ch, x + dx + off[i * 4], y + dy + off[i * 4 + 1]);
         }
       });
-      if (!still) raf = requestAnimationFrame(frame);
     };
     const obs = new MutationObserver(() => {
       accent = readAccent();
@@ -113,10 +120,10 @@
     });
     obs.observe(document.documentElement, { attributes: true, attributeFilter: ["style"] });
     frame();
-    if (!still) raf = requestAnimationFrame(frame);
+    const stop = still ? undefined : animateUi(frame);
     return () => {
       obs.disconnect();
-      cancelAnimationFrame(raf);
+      stop?.();
       c.removeEventListener("pointermove", move);
       c.removeEventListener("pointerleave", leave);
     };

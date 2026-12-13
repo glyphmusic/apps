@@ -33,6 +33,7 @@
   import Avatar from "../pages/profile/Avatar.svelte";
   import Icon from "../components/Icon.svelte";
   import MenuItem from "./menu/MenuItem.svelte";
+  import { menuKeys } from "./menu/keyboard";
   import Sep from "./menu/Sep.svelte";
   import Flyout from "./menu/Flyout.svelte";
   import SleepBody from "./menu/SleepBody.svelte";
@@ -991,7 +992,7 @@
     </div>
   </div>
 {:else}
-  <div class="ctx" data-part="menu" bind:this={el} bind:clientWidth={w} bind:clientHeight={h} style:left="{left}px" style:top="{top}px" use:outside={close} use:smoothSize={{ axis: "y", clip: false }}
+  <div class="ctx" data-part="menu" use:menuKeys={() => { if (moreSub) moreSub = null; else sub = null; }} bind:this={el} bind:clientWidth={w} bind:clientHeight={h} style:left="{left}px" style:top="{top}px" use:outside={close} use:smoothSize={{ axis: "y", clip: false }}
     oncontextmenu={(e) => e.preventDefault()} role="menu" tabindex="-1"
     in:fly|global={{ y: -6, duration: 140, easing: cubicOut }} out:fly|global={{ y: -6, duration: 110, easing: cubicOut }}>
     {#if m.people?.length}

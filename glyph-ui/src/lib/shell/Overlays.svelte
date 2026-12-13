@@ -8,7 +8,10 @@
   import ContextMenu from "../overlays/ContextMenu.svelte";
   import ControlMenu from "../overlays/ControlMenu.svelte";
   import AudioFxMenu from "../overlays/AudioFxMenu.svelte";
+  import { smart } from "../smart-library.svelte";
+  import SmartPlaylistDialog from "../overlays/SmartPlaylistDialog.svelte";
   import NameDialog from "../overlays/NameDialog.svelte";
+  import PlaylistDoctor from "../pages/lists/PlaylistDoctor.svelte";
   import AddShared from "../overlays/AddShared.svelte";
   import WrongSongModal from "../overlays/WrongSongModal.svelte";
   import ConfirmDialog from "../overlays/ConfirmDialog.svelte";
@@ -31,6 +34,12 @@
   import ShareAccept from "../overlays/ShareAccept.svelte";
   import { collab } from "../collab.svelte";
   import { jam } from "../jam.svelte";
+
+  const checkedPlaylist = $derived(app.playlistCheckId ? app.playlist(app.playlistCheckId) : undefined);
+  $effect(() => {
+    if (app.playlistCheckId && (!checkedPlaylist?.tracks.length || app.view !== "list" ||
+      app.openList?.kind !== "playlist" || app.openList.id !== app.playlistCheckId)) app.playlistCheckId = null;
+  });
 </script>
 
 <!-- Tauri: the mini player is a window of its own (App.svelte, #mini); Web opens a separate popup, falling back to in-page if blocked. -->
@@ -45,7 +54,9 @@
 {#if app.tastePickerOpen}<TastePickerModal />{/if}
 {#if app.uiRefreshOpen}<UiRefreshModal />{/if}
 {#if app.autoPluginNotice}<AutoPluginModal />{/if}
+{#if smart.draft}<SmartPlaylistDialog draft={smart.draft} />{/if}
 {#if app.nameDialog}<NameDialog />{/if}
+{#if checkedPlaylist}{#key checkedPlaylist.id}<PlaylistDoctor playlist={checkedPlaylist} />{/key}{/if}
 {#if collab.inviteFor}<CollabDialog />{/if}
 {#if collab.accept}{#key collab.accept}<CollabAccept />{/key}{/if}
 {#if jam.accept}<JamAccept />{/if}

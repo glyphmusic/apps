@@ -67,9 +67,9 @@
   // The next songs' covers are ready before the queue or Now Playing opens,
   // so those sheets slide in without loading pictures on the way.
   $effect(() => {
-    const next = app.upNext.slice(0, 15).map((u) => u.track);
+    const next = app.upcoming(15).map((u) => u.track);
     const cur = app.player.current;
-    if (cur && app.npBgMode === "cover") ensureCoverPalette(cur);
+    if (cur && app.npBgMode !== "off") ensureCoverPalette(cur);
     const t = setTimeout(() => warmCovers(cur ? [cur, ...next] : next), 600);
     return () => clearTimeout(t);
   });
@@ -265,7 +265,7 @@
   onMount(() => {
     let startX = 0, startY = 0, tracking = false;
     const onTouchStart = (e: TouchEvent) => {
-      if (!pwa.standalone || tabView || phone.npOpen || phone.drawerOpen || phone.lyricsOpen || app.settingsOpen || app.showQueue || app.showDevices || app.shareSheet || app.feedbackOpen || pwa.sheetOpen) return;
+      if (!pwa.standalone || tabView || phone.npOpen || phone.drawerOpen || phone.lyricsOpen || app.settingsOpen || app.showQueue || app.showDevices || app.shareSheet || app.feedbackOpen || app.playlistCheckId || pwa.sheetOpen) return;
       if (e.touches.length !== 1) return;
       if ((e.target as Element | null)?.closest?.("[data-part='mini-bar']")) return;
       const t = e.touches[0];
@@ -318,9 +318,8 @@
   class="phone"
   class:side
   data-skin data-view={app.view} data-mobile={layout.shell.mobile}
-  class:under={phone.npOpen || hideShell}
-  class:fading={hideShell || !phone.npOpen || phone.npPull === 0}
-  style:opacity={hideShell ? 0 : phone.npOpen ? Math.min(1, phone.npPull / 140) : 1}
+  class:under={phone.npMounted || hideShell}
+  style:opacity={hideShell ? 0 : 1}
 >
   {#if side}
     <aside class="rail" data-part="side-rail">
@@ -480,7 +479,8 @@
 {/if}
 
 <div class="compact-overlays" class:hidden={hideShell}>
-  {#if (phone.npOpen || phone.npRise > 0) && app.player.current}<NowPlayingSheet />{/if}
+  <!-- Keep the player alive until its own slide down finishes. -->
+  {#if (phone.npOpen || phone.npRise > 0 || phone.npMounted) && app.player.current}<NowPlayingSheet />{/if}
   {#if phone.lyricsOpen && app.player.current}<LyricsView />{/if}
   {#if phone.videoPickerOpen && app.player.current}<VideoPickerSheet />{/if}
   {#if app.showQueue || app.showDevices}<BottomSheet />{/if}
@@ -493,7 +493,7 @@
 <style>
   /* Pages run up under the status bar: the top bar holds the status-bar space
      and takes its colour, artist photos and list covers start at the very top. */
-  .phone { position: relative; z-index: 1; height: 100%; display: flex; flex-direction: column; }
+  .phone { position: relative; z-index: 1; height: 100%; display: flex; flex-direction: column; transition: opacity .22s var(--ease); }
   .compact-overlays { position: relative; z-index: 40; transition: opacity .22s var(--ease); }
   .compact-overlays.hidden { opacity: 0; pointer-events: none; }
   .pane { position: relative; flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
@@ -522,7 +522,7 @@
   .lsbar input::placeholder { color: rgba(255, 255, 255, .4); }
   .lsx { flex: none; width: 40px; height: 40px; border-radius: 10px; display: grid; place-items: center; }
   .lsx:active { background: rgba(255, 255, 255, .08); }
-  .phone.fading { transition: opacity .22s var(--ease); }
+  .phone.under::before, .phone.under::after { animation-play-state: paused; }
   .phone.under { pointer-events: none; }
   .phone::before { content: ""; position: fixed; inset: 0; z-index: -1; background: rgba(0, 0, 0, .5); pointer-events: none; }
   .backbar { flex: none; height: 52px; padding: 0 16px 0 4px; display: flex; align-items: center; gap: 4px; }

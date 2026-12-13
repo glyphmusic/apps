@@ -11,6 +11,7 @@
   // end of the page the next page is requested (app.searchMore).
   import { fade, slide } from "svelte/transition";
   import SectionTitle from "../components/SectionTitle.svelte";
+  import Spin from "../settings/Spin.svelte";
   import Chip from "../components/Chip.svelte";
   import Icon from "../components/Icon.svelte";
   import Cover from "../components/Cover.svelte";
@@ -271,8 +272,6 @@
   const filteredHistory = $derived(filterSearchHistory(app.library.search_history, app.library.recent_lists, filter));
   const hasAnyHistory = $derived(app.library.search_history.length > 0 || app.library.recent_lists.some((l) => l.kind === "album"));
 
-  const SPIN = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏";
-  const spin = $derived(SPIN[Math.floor(app.clock / 80) % SPIN.length]);
   const curly = (q: string) => `“${q}”`;
 </script>
 
@@ -538,7 +537,7 @@
 
   <div class="foot">
     {#if s.loading && any}
-      <div class="spin" transition:fade={{ duration: 140 }}><span class="mono">{spin}</span><span>{t("search.more")}</span></div>
+      <div transition:fade={{ duration: 140 }}><Spin dots label={t("search.more")} /></div>
     {/if}
     {#if failing}
       <div class="part" transition:slide={{ duration: 160 }}>
@@ -592,8 +591,6 @@
   .x { flex: none; width: 32px; height: 32px; border-radius: 8px; display: grid; place-items: center; transition: background-color .12s; }
   .x:hover { background: rgba(255, 255, 255, .08); }
   .foot { display: flex; flex-direction: column; gap: 4px; }
-  .spin { display: flex; align-items: center; gap: 8px; font-size: var(--sm); color: var(--dim); }
-  .spin .mono { color: var(--text); }
   .part { display: flex; flex-direction: column; gap: 8px; }
   .pt { font-size: var(--sm); color: var(--dim); }
 </style>

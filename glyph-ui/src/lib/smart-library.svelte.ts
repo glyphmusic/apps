@@ -17,10 +17,18 @@ export interface Rule {
   energy: "any" | "low" | "high";
 }
 
-export const smart = $state({ rules: [] as Rule[], downloads: false });
+export const smart = $state({ rules: [] as Rule[], downloads: false, draft: null as Rule | null });
+
+export function editRule(rule?: Rule) {
+  smart.draft = rule ? { ...rule } : {
+    id: "", name: "", artist: "", liked: false, downloaded: false, clean: false, excludeRecent: false, energy: "any",
+  };
+}
+
 let prefix = "";
 export function loadSmart(scope: string) {
   prefix = "glyph.smart.v1." + scope;
+  smart.draft = null;
   smart.rules = [];
   smart.downloads = false;
   try {

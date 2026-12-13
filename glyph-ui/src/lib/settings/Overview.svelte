@@ -91,7 +91,7 @@
 </script>
 
 <div class="col">
-  <div class="cards" class:web>
+  <div class="cards">
     <button class="qcard jump" onclick={() => setTab("account")}>
       <div class="qi"><Icon name="user-round" size={16} color={app.account ? "var(--accent)" : "rgba(255,255,255,.72)"} /></div>
       <div class="qt">
@@ -213,18 +213,13 @@
   .col { display: flex; flex-direction: column; gap: 18px; }
   .sec { display: flex; flex-direction: column; gap: 6px; }
 
-  .cards {
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 10px;
-  }
-  .cards.web { grid-template-columns: minmax(0, 1fr); }
+  .cards { display: flex; flex-direction: column; gap: 6px; container-type: inline-size; }
 
   .qcard {
     display: flex;
     align-items: center;
     gap: 10px;
-    padding: 12px;
+    padding: 8px 12px;
     border-radius: 10px;
     background: rgba(255, 255, 255, .04);
     transition: background-color .15s ease-out;
@@ -249,9 +244,9 @@
     display: grid;
     place-items: center;
   }
-  .qt { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; text-align: left; }
-  .ql { font-size: calc(13.5px * var(--k)); font-weight: 500; color: rgba(255, 255, 255, .92); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .qs { font-size: calc(12px * var(--k)); color: rgba(255, 255, 255, .52); }
+  .qt { flex: 1; min-width: 0; display: flex; align-items: center; justify-content: space-between; gap: 10px; text-align: left; }
+  .ql { font-size: calc(13.5px * var(--k)); font-weight: 500; color: rgba(255, 255, 255, .92); overflow-wrap: anywhere; }
+  .qs { max-width: 50%; font-size: calc(12px * var(--k)); color: rgba(255, 255, 255, .52); }
 
   .sw { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 5px; }
   .th { flex: none; width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; border: 2px solid transparent; transition: border-color .15s ease-out, transform .15s var(--ease); }
@@ -260,7 +255,8 @@
   .ring { width: 18px; height: 18px; border-radius: 50%; display: grid; place-items: center; }
   .in { width: 10px; height: 10px; border-radius: 50%; }
 
-  @media (max-width: 680px) {
-    .cards { grid-template-columns: 1fr; }
+  @container (max-width: 380px) {
+    .qt { flex-direction: column; align-items: flex-start; gap: 2px; }
+    .qs { max-width: 100%; }
   }
 </style>

@@ -192,8 +192,7 @@
   };
 
   import SmartLists from "./lists/SmartLists.svelte";
-  import { smart } from "../smart-library.svelte";
-  let creatingRule = $state(false);
+  import { editRule, smart } from "../smart-library.svelte";
   type LibAction = "smart" | "local" | "migrate" | "stats" | "taste" | "new" | "folder";
   const actionOptions = $derived.by(() => {
     const opts: { value?: LibAction; label?: string; icon?: string; sep?: boolean }[] = [];
@@ -208,7 +207,7 @@
     return opts;
   });
   function pickAction(v: LibAction | null) {
-    if (v === "smart") { clearFilter(); app.libraryTab = 0; creatingRule = true; }
+    if (v === "smart") { clearFilter(); app.libraryTab = 0; editRule(); }
     else if (v === "local") app.navigate("local");
     else if (v === "migrate") app.openSettings("migrate");
     else if (v === "taste") app.navigate("taste");
@@ -318,7 +317,7 @@
   {/if}
 
   {#if !folder && filter <= 1}
-    <SmartLists bind:creating={creatingRule} query={filterQ} />
+    <SmartLists query={filterQ} />
   {/if}
   {#if filterEmpty && !(filter <= 1 && !folder && smart.rules.some((r) => r.name.toLowerCase().includes(filterQ.trim().toLowerCase())))}
     <div class="empty-wrap">

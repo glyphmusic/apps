@@ -23,6 +23,8 @@ export class SearchController {
   constructor(private host: SearchHost, private scheduleClock: () => void) {}
 
   private searchTimer = 0;
+  private suspendedQuery = "";
+  private pageRequest: Promise<SearchResults> | null = null;
   private searchCache = new Map<string, { at: number; res: SearchResults }>();
   private pendingSearchPick: {
     query: string;
@@ -33,16 +35,39 @@ export class SearchController {
     sent: boolean;
   } | null = null;
 
-  clearSearchState() {
+  clearSearchState(hard = false) {
     clearTimeout(this.searchTimer);
-    if (
-      this.host.search.query || this.host.search.tracks.length || this.host.search.artists.length
-      || this.host.search.albums.length || this.host.search.suggestions.length || this.host.search.lyric_hits.length
-      || this.host.search.errors.length || this.host.search.loading || this.host.search.error
-    ) {
-      this.host.search = emptySearch();
-    }
+    const current = this.host.search;
+    if (current.query) this.suspendedQuery = current.query;
+    if (current.query || current.loading || current.error || current.tracks.length || current.artists.length
+        || current.albums.length || current.suggestions.length || current.lyric_hits.length || current.errors.length
+        || current.mixes?.length) this.host.search = emptySearch();
+    // A paginated result needs the backend's cursor for "More". A new search
+    // replaces that cursor. Memory pressure still releases it immediately.
+    if (!hard && current.more && !current.loading && !current.error) return;
+    this.dropPagedResults();
     backend().call("release_search").catch(() => {});
+  }
+
+  resumeSearch(q = this.suspendedQuery) {
+    this.suspendedQuery = "";
+    // Only resume a submitted search. A draft or pasted link must never run on navigation.
+    if (q && q === this.host.searchQuery.trim() && !/^(https?:\/\/|glyph:)/i.test(q)) this.runSearch(q, true);
+  }
+
+  private dropPagedResults() {
+    this.pageRequest = null;
+    for (const [k, entry] of this.searchCache) {
+      if (entry.res.more) this.searchCache.delete(k);
+    }
+  }
+
+  receiveSearch(r: SearchResults) {
+    if (this.host.view !== "search" || r.query !== this.host.search.query) return;
+    syncTrackRatings(r.tracks);
+    this.host.search = r;
+    this.scheduleClock();
+    this.cacheSearchResult(r);
   }
 
   private cacheSearchResult(r: SearchResults) {
@@ -55,10 +80,12 @@ export class SearchController {
       if (oldest !== undefined) this.searchCache.delete(oldest);
     }
   }
-  setQuery(q: string) {
+  setQuery(q: string, run = true) {
+    this.suspendedQuery = "";
     this.host.searchQuery = q;
     clearTimeout(this.searchTimer);
-    if (!q.trim()) { this.host.search = { ...this.host.search, query: "", tracks: [], artists: [], albums: [], lyric_hits: [], mixes: [], loading: false }; return; }
+    if (!run) return;
+    if (!q.trim()) { this.host.search = emptySearch(); return; }
     if (/^(https?:\/\/|glyph:)/i.test(q.trim())) return;
     // Reusing a finished search never sends a request, so it needn't wait for typing to stop.
     const cached = this.searchCache.get(q.trim().toLowerCase());
@@ -68,42 +95,59 @@ export class SearchController {
     }
     this.searchTimer = window.setTimeout(() => this.runSearch(q), 110);
   }
-  runSearch(q = this.host.searchQuery) {
+  runSearch(q = this.host.searchQuery, resuming = false) {
     clearTimeout(this.searchTimer);
+    this.suspendedQuery = "";
     q = q.trim();
     if (!q) return;
     if (/^(https?:\/\/|glyph:)/i.test(q)) return this.host.importText(q);
     if (this.host.view !== "search") this.host.navigate("search");
+    // Typing already starts a search. Enter can arrive before its first result.
+    if (this.host.search.query === q && this.host.search.loading) return;
     const cached = this.searchCache.get(q.toLowerCase());
-    if (cached && Date.now() - cached.at < 300_000) {
+    // The backend only accepts the exact spelling for a continuation.
+    if (cached && (!cached.res.more || cached.res.query === q) && Date.now() - cached.at < 300_000) {
       this.host.search = { ...cached.res, query: q, loading: false };
       this.scheduleClock();
       return;
     }
-    this.host.search = { query: q, tracks: [], artists: [], albums: [], suggestions: [], lyric_hits: [], mixes: [], loading: true, more: false, errors: [] };
+    this.dropPagedResults();
+    this.host.search = { ...emptySearch(), query: q, loading: true };
     this.scheduleClock();
     backend().call<SearchResults & { paste?: string; text?: string }>("search", { query: q, page: 0 }).then((r) => {
-      if (r?.paste) return this.pasted(r.paste, r.text ?? q);
-      if (r && this.host.view === "search" && r.query === this.host.search.query) {
-        syncTrackRatings(r.tracks);
-        this.host.search = r;
-        this.cacheSearchResult(r);
-        this.scheduleClock();
-      }
+      if (r?.paste) {
+        if (this.host.view !== "search" || this.host.search.query !== q) return;
+        if (!resuming) return this.pasted(r.paste, r.text ?? q);
+        this.host.search = emptySearch();
+      } else if (r) this.receiveSearch(r);
     }).catch(() => { if (this.host.view === "search" && this.host.search.query === q) { this.host.search = { ...this.host.search, loading: false, error: t("status.backend_offline") }; this.scheduleClock(); } });
   }
   /** A code or link was pasted into the search field: it is imported instead. */
   private async pasted(kind: string, text: string) {
     this.host.searchQuery = "";
-    this.host.search = { ...this.host.search, query: "", tracks: [], artists: [], albums: [], lyric_hits: [], mixes: [], loading: false, error: null };
+    this.host.search = emptySearch();
     if (kind === "settings") { this.host.pendingSettingsCode = text; this.host.openSettings("transfer"); }
     else if (kind === "eq") { this.host.pendingEqCode = text; this.host.openSettings("audio"); }
     else await this.host.importText(text);
   }
 
-  searchMore() {
-    if (!this.host.search.more || this.host.search.loading) return;
-    backend().call<SearchResults>("search_more", { query: this.host.search.query }).then((r) => { if (r && this.host.view === "search" && r.query === this.host.search.query) this.host.search = r; });
+  async searchMore() {
+    const { query, more, loading } = this.host.search;
+    if (!more || loading || this.pageRequest) return;
+    const request = backend().call<SearchResults>("search_more", { query });
+    this.pageRequest = request;
+    try {
+      const r = await request;
+      if (!r || r.query !== query || this.pageRequest !== request) return;
+      if (this.suspendedQuery === query) this.cacheSearchResult(r);
+      else this.receiveSearch(r);
+    } catch {
+      if (this.pageRequest === request && this.host.search.query === query) {
+        this.host.search = { ...this.host.search, loading: false, error: t("status.backend_offline") };
+      }
+    } finally {
+      if (this.pageRequest === request) this.pageRequest = null;
+    }
   }
   searchFor(text: string) { this.host.searchQuery = text; this.runSearch(text); }
   removeSearchHistory(i: number) { this.host.library.search_history.splice(i, 1); return backend().call("search_history_remove", { index: i }); }

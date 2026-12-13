@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { dialogFocus } from "../dialog-focus";
   // Quick feedback overlay: mobile bottom sheet (opened by shaking the phone)
   // with a "Don't show again" checkbox, and centered desktop modal (opened via
   // keyboard shortcut, default Ctrl+Shift+F / ⌘⇧F). Submitting opens a
@@ -17,16 +18,11 @@
 
   let message = $state("");
   let pull = $state(0);
-  let inputEl: HTMLTextAreaElement | undefined = $state();
 
   const compact = $derived(app.compact);
   const mobile = $derived(isMobile());
   const neverShowAgain = $derived(app.config?.ui.shake_feedback === false);
   const canSend = $derived(message.trim().length > 0);
-
-  $effect(() => {
-    if (!compact) inputEl?.focus();
-  });
 
   function close() {
     app.feedbackOpen = false;
@@ -79,7 +75,6 @@
   <div class="field-wrap" data-drag-own>
     <textarea
       class="input"
-      bind:this={inputEl}
       bind:value={message}
       rows={compact ? 4 : 5}
       placeholder={t("feedback.placeholder")}
@@ -161,6 +156,7 @@
         data-part="dialog"
         transition:scale|global={{ start: 0.97, duration: 180, easing: cubicOut }}
         role="dialog"
+        use:dialogFocus={"textarea"}
         aria-modal="true"
         aria-label={t("feedback.title")}
         tabindex="-1"

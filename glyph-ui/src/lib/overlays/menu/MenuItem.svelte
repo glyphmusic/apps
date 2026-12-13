@@ -18,8 +18,10 @@
 </script>
 
 <div class="mi-wrap">
-  <div class="mi" class:danger class:open role="menuitem" tabindex="-1" onclick={onclick} onpointerenter={onenter}
-    onkeydown={(e) => e.key === "Enter" && onclick?.(e as unknown as MouseEvent)}>
+  <div class="mi" class:danger class:open role="menuitem" tabindex="-1"
+    aria-haspopup={sub && !app.compact ? "menu" : undefined} aria-expanded={sub && !app.compact ? open : undefined}
+    onclick={onclick ?? (sub ? onenter : undefined)} onpointerenter={onenter}
+    onkeydown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.stopPropagation(); e.currentTarget.click(); } }}>
     <Icon name={icon} size={iconSize} color={danger ? "hsla(0, 75%, 68%, .9)" : color} />
     <span class="lb trunc">{label}</span>
     {#if sub}<Icon name="chevron-right" size={chevSize} color="rgba(255,255,255,.4)" />{/if}

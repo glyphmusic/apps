@@ -6,14 +6,15 @@
   // artist, like 24, seek, transport (68 px play), device / share / queue,
   // then the lyrics card (accent tile), artist card, "Next in queue", and
   // song info card.
-  import { onDestroy, untrack } from "svelte";
+  import { onDestroy, onMount, untrack } from "svelte";
   import { fade } from "svelte/transition";
-  import Cover, { cachedCover } from "../components/Cover.svelte";
+  import Cover from "../components/Cover.svelte";
   import HeroSlide from "./HeroSlide.svelte";
   import Decode from "../components/Decode.svelte";
   import { cornerPx } from "../corners";
   import SongTitle from "../components/SongTitle.svelte";
   import SongBadges from "../components/SongBadges.svelte";
+  import { seekSlider } from "../components/slider";
   import ThinBar from "../components/ThinBar.svelte";
   import Icon from "../components/Icon.svelte";
   import IconButton from "../components/IconButton.svelte";
@@ -35,15 +36,18 @@
   import { accentTile, themeColors } from "../theme";
   import { ensureCoverPalette, getCoverPalette, rgbCss } from "./cover-palette.svelte";
   import { rating, splitArtists, trackKey, type Track } from "../api/types";
-  import { backend } from "../api/backend";
-  import { fadeEdges, fx, haptic, press, setUiSuspended } from "../ui.svelte";
-  import { phone, drag, sheetIn, sheetOut, shouldClose, SIDE, SWIPE_ACT } from "./cstate.svelte";
+  import { fadeEdges, fx, haptic, press } from "../ui.svelte";
+  import { phone, drag, quietWhileMoving, shouldClose, SIDE, SWIPE_ACT } from "./cstate.svelte";
   import { carouselSlides, inferTrackSlideDir, makeSlideSnapshot, nextTrack, prevTrack, type TrackSlideSnapshot } from "./track-slide";
   import { isUnavailable, checkUnavailable } from "../unavailable.svelte";
 
   type CarSlides = { prev: Track | null; cur: Track; next: Track | null };
   type CarFrozen = CarSlides & { fromKey: string; fromIdx: number | null; doneAt: number; auto?: boolean; arrived?: boolean };
   const CAR_ANIM_MS = 280;
+  const OPEN_MS = 72;
+  const CLOSE_MS = 54;
+  // Include mounting the controls in the first tap's animation budget.
+  let initialStart: number | undefined = performance.now();
 
   let vw = $state(typeof window !== "undefined" ? innerWidth : 390);
   let bodyH = $state(typeof window !== "undefined" ? Math.max(300, innerHeight - (app.npBgMode === "artist" ? 0 : 52)) : 700);
@@ -69,26 +73,74 @@
   let lySeq = 0;
   let lyTimer = 0;
   let vh = $state(innerHeight);
-  // Pulled up from the mini bar: the sheet sits under the finger (no slide-in).
-  const rising = !phone.npOpen && phone.npRise > 0;
-  // The cards below the controls (lyrics, next songs) are off screen at
-  // first: they come once the sheet stands (its slide-in ended), so nothing
-  // in it changes while it glides up.
+  // Animate the transform directly. A framework intro/outro would wait for
+  // a preliminary animation to finish before starting the actual slide.
+  let sheet: HTMLDivElement;
+  let motion: Animation | undefined;
+  let offset = innerHeight;
+  let moving = $state(true);
   let settled = $state(false);
-  $effect(() => {
-    const t = setTimeout(() => (settled = true), rising ? 60 : 900);
-    return () => clearTimeout(t);
+  const dragY = $derived(phone.npOpen ? pull || null
+    : phone.npRise > 0 ? Math.max(0, vh - 64 - phone.npRise) : null);
+  const translate = (px: number) => `translate3d(0, ${px}px, 0)`;
+
+  onMount(() => {
+    phone.npMounted = true;
+    return () => {
+      motion?.cancel();
+      motion = undefined;
+      phone.npMounted = false;
+    };
   });
-  const riseY = $derived(!phone.npOpen && phone.npRise > 0 ? Math.max(0, vh - 64 - phone.npRise) : null);
-  const y = $derived(riseY ?? pull);
-  // The open sheet covers the whole screen with its own opaque background:
-  // stop drawing the app's glow behind it (it drew up to 24 times a second
-  // while a song played and kept phones warm). It runs again as soon as the
-  // sheet is pulled down or closes.
-  const covers = $derived(settled && phone.npOpen && y === 0);
+
+  function moveSheet(open: boolean, drag: number | null, reduce: boolean) {
+    const start = initialStart ?? performance.now();
+    initialStart = undefined;
+    if (motion) {
+      // Only a reversal needs to sample a running animation. Normal taps
+      // and the per-frame drag path never force a layout read.
+      offset = new DOMMatrix(getComputedStyle(sheet).transform).m42;
+      motion.cancel();
+      motion = undefined;
+    }
+    moving = true;
+    if (drag !== null) {
+      offset = drag;
+      sheet.style.transform = translate(drag);
+      return;
+    }
+    if (!open) pull = 0;
+    const from = offset;
+    offset = open ? 0 : innerHeight;
+    sheet.style.transform = translate(offset);
+    const finish = () => {
+      if (open) {
+        moving = false;
+        settled = true;
+      } else {
+        phone.npMounted = false;
+      }
+    };
+    const distance = Math.min(1, Math.abs(offset - from) / innerHeight);
+    if (reduce || !distance || !sheet.animate) { finish(); return; }
+    const duration = Math.round((open ? OPEN_MS : CLOSE_MS) * Math.sqrt(distance));
+    quietWhileMoving(duration);
+    const slide = sheet.animate(
+      [{ transform: translate(from) }, { transform: translate(offset) }],
+      { duration, fill: "backwards", easing: "cubic-bezier(.25,.5,.5,1)" },
+    );
+    slide.startTime = start;
+    motion = slide;
+    slide.onfinish = slide.oncancel = () => {
+      if (motion !== slide) return;
+      motion = undefined;
+      finish();
+    };
+  }
+
   $effect(() => {
-    setUiSuspended("np-sheet", covers);
-    return () => setUiSuspended("np-sheet", false);
+    const open = phone.npOpen, drag = dragY, reduce = fx.reduce;
+    untrack(() => moveSheet(open, drag, reduce));
   });
   const cur = $derived(app.player.current!);
   const metaKey = $derived(metaGen > 0 ? `np-meta:${metaGen}:${trackKey(cur)}` : "");
@@ -117,7 +169,8 @@
   const playBtn = $derived(Math.round(lerp(56, 46, c)));
   const baseToolsMt = $derived(Math.round(fullBleed ? lerp(10, 4, c) : lerp(6, 2, c)));
   const hasLyrics = $derived(app.lyrics.loading || lines.length > 0 || (app.lyrics.lyrics?.lines.length ?? 0) > 0);
-  const hasNextCard = $derived(!app.videoMode || app.upNext.length > 0);
+  const upcoming = $derived(app.upcoming(4));
+  const hasNextCard = $derived(!app.videoMode || upcoming.length > 0);
   const baseCardMt = $derived(Math.round(fullBleed ? (hasLyrics ? lerp(24, 12, c) : lerp(16, 10, c)) : (hasLyrics ? lerp(22, 10, c) : lerp(12, 8, c))));
   const peek = $derived(Math.round(hasNextCard ? lerp(56, 42, c) : lerp(16, 8, c)));
   const lineShown = $derived(!app.videoMode && showLyricLine && !!lyCur);
@@ -188,10 +241,12 @@
     };
   }
   const prev = $derived(prevTrack(app.queue, app.player.repeat));
-  const next = $derived(nextTrack(app.upNext, app.queue, app.player.repeat));
+  const next = $derived(nextTrack(upcoming, app.queue, app.player.repeat));
   const viewPrev = $derived(carFrozen ? carFrozen.prev : prev);
   const viewCur = $derived(carFrozen ? carFrozen.cur : cur);
   const viewNext = $derived(carFrozen ? carFrozen.next : next);
+  const showSides = $derived(settled || ax !== 0 || !!carFrozen);
+  const slides = $derived(carouselSlides(showSides ? viewPrev : null, viewCur, showSides ? viewNext : null, ax));
   const remote = $derived(app.devices.find((d) => d.active && d.kind !== "this"));
   // Android: where this phone plays (speaker, Bluetooth box, headphones).
   if (app.platform === "android") void loadAudioOutputs();
@@ -204,26 +259,9 @@
   // Side covers start fully off screen (a safe gap so no edge peeks in).
   const slideStep = $derived(fullBleed ? vw : Math.max(art + SIDE, Math.ceil((vw + art) / 2)) + 16);
 
-  // Full-bleed background on mobile: reuse the already-cached cover on frame 0
-  // so opening the sheet never mounts a heavy blur layer mid-slide.
-  let heroCoverUrl = $state<string | null>(untrack(() => (fullBleed ? cachedCover(viewCur) : null)));
-  $effect(() => {
-    const tr = viewCur;
-    if (!fullBleed) { heroCoverUrl = null; return; }
-    const cached = cachedCover(tr);
-    if (cached) { heroCoverUrl = cached; return; }
-    const b = backend();
-    let alive = true;
-    void b.cover(tr)
-      .catch(() => null)
-      .then((u) => { if (alive) heroCoverUrl = u ?? null; })
-      .catch(() => {});
-    return () => { alive = false; };
-  });
-  const heroImg = $derived(fullBleed ? heroCoverUrl : null);
-
-  // Cover-derived ambient glow behind the artwork (active in "cover" background mode).
-  const useCoverColor = $derived(bgMode === "cover");
+  // Both artwork modes reuse the mini bar palette. A second full-screen
+  // copy of the image with a live blur is expensive to slide on Android.
+  const useCoverColor = $derived(bgMode === "cover" || fullBleed);
   function coverGlowOf(pal: ReturnType<typeof getCoverPalette>): string {
     if (!pal) return "";
     const dark = rgbCss(pal[0]);
@@ -237,6 +275,7 @@
   $effect(() => {
     if (!useCoverColor) return;
     ensureCoverPalette(cur);
+    if (!settled) return;
     if (prev) ensureCoverPalette(prev);
     if (next) ensureCoverPalette(next);
   });
@@ -439,10 +478,6 @@
     const pb = parseFloat(getComputedStyle(contentEl).paddingBottom);
     if (Number.isFinite(pb)) safeBottom = Math.max(0, pb - 32);
   });
-  $effect(() => {
-    phone.npPull = pull;
-    return () => { phone.npPull = 0; };
-  });
   // The first time straight to the line (no scroll animation while the
   // card fades in), later lines glide.
   let lyPlaced: HTMLDivElement | undefined;
@@ -486,22 +521,13 @@
     ax = 0;
     if (!fx.reduce) carTimer = window.setTimeout(() => { carTimer = 0; carSettling = false; }, CAR_ANIM_MS + 20);
   }
-  $effect(() => { for (const u of app.upNext.slice(0, 4)) checkUnavailable(u.track); });
+  $effect(() => { if (settled) for (const u of upcoming) checkUnavailable(u.track); });
 </script>
 
 <svelte:window bind:innerHeight={vh} />
 
-<div class="sheet" class:bleed={fullBleed} data-part="now-playing" style:transform="translateY({y}px)" style:border-radius={y > 0 ? `${cornerPx(22)} ${cornerPx(22)} 0 0` : undefined} class:settle={y === 0} class:dragging={y > 0}
-  in:sheetIn|global={{ duration: rising ? 0 : 380 }} onintroend={() => requestAnimationFrame(() => (settled = true))} out:sheetOut|global={{ duration: 230, radius: true }}
-  onoutrostart={(e) => ((e.currentTarget as HTMLElement).style.pointerEvents = "none")}>
-  {#if fullBleed && heroImg}
-    {#key heroImg}
-      <div class="bleed-bg" transition:fade={{ duration: 480 }} aria-hidden="true">
-        <img class="bleed-blur no-fade" src={heroImg} alt="" decoding="async" onerror={() => (heroCoverUrl = null)} />
-        <div class="bleed-wash"></div>
-      </div>
-    {/key}
-  {/if}
+<div class="sheet" bind:this={sheet} class:bleed={fullBleed} class:moving data-part="now-playing"
+  inert={!phone.npOpen} style:border-radius={dragY ? `${cornerPx(22)} ${cornerPx(22)} 0 0` : undefined}>
   <div class="glow" style:opacity={coverGlow || peekGlow ? (app.videoMode ? 0.3 : Math.max(0.16, 1 - sk * 0.84)) : 0}>
     <div class="glow-base" class:settle={carSettling} class:instant={fx.reduce} style:opacity={1 - peekK}>
       <div class="glow-l" class:on={glowSlot === 0 && !!glowSlots[0]} class:instant={fx.reduce} style:background={glowSlots[0]}></div>
@@ -560,7 +586,7 @@
     {/if}
   </div>
 
-  <div data-part="now-playing-body" class="scroll body" bind:this={scroller} bind:clientWidth={vw} bind:clientHeight={bodyH} use:fadeEdges={{ top: fullBleed ? 0 : 18, bottom: 18 }} onscroll={() => (scrolled = scroller?.scrollTop ?? 0)}
+  <div data-part="now-playing-body" class="scroll body" bind:this={scroller} bind:clientWidth={vw} bind:clientHeight={bodyH} use:fadeEdges={{ active: settled, top: fullBleed ? 0 : 18, bottom: 18 }} onscroll={() => (scrolled = scroller?.scrollTop ?? 0)}
     use:drag={{ axis: "y", onlyAtTop: () => (scroller?.scrollTop ?? 0) <= 0, move: (_, dy) => (pull = Math.max(0, dy)), end: (_, dy, _vx, vy) => { if (shouldClose(dy, vy)) { close(); return; } pull = 0; } }}>
     <div class="content" class:bleed-content={fullBleed} bind:this={contentEl} style:padding-top={fullBleed ? "0px" : `${padTop}px`}>
       <div class="hero" class:low>
@@ -571,18 +597,20 @@
         </div>
       {:else if fullBleed}
         <div class="bleed-hero" style:height="{bleedHeroH}px" use:drag={{ axis: "x", move: carouselMove, end: carouselEnd }}>
-          <div class="hz" style:transform="scale({1 + Math.min(1, Math.max(0, scrolled / 320)) * 0.28})">
-            <div class="strip" bind:this={carStrip} class:settle={carSettling} style:transform="translateX({ax}px)">
-              {#each carouselSlides(viewPrev, viewCur, viewNext, ax) as s (s.id)}
-                <span class="hc" style:left="{s.pos * slideStep}px"><HeroSlide track={s.track} width={vw} off={s.pos * slideStep + ax} /></span>
-              {/each}
+          <div class="art-fade">
+            <div class="hz" style:transform="scale({1 + Math.min(1, Math.max(0, scrolled / 320)) * 0.28})">
+              <div class="strip" bind:this={carStrip} class:settle={carSettling} style:transform="translateX({ax}px)">
+                {#each slides as s (s.id)}
+                  <span class="hc" style:left="{s.pos * slideStep}px"><HeroSlide track={s.track} width={vw} off={ax ? s.pos * slideStep + ax : 0} /></span>
+                {/each}
+              </div>
             </div>
           </div>
         </div>
       {:else}
         <div class="car" style:width="{art}px" style:height="{art}px" use:drag={{ axis: "x", move: carouselMove, end: carouselEnd }}>
           <div class="strip" bind:this={carStrip} class:settle={carSettling} style:transform="translateX({ax}px)">
-            {#each carouselSlides(viewPrev, viewCur, viewNext, ax) as s (s.id)}
+            {#each slides as s (s.id)}
               <span class="c" style:left="{s.pos * slideStep}px"><Cover track={s.track} size={art} radius={8} /></span>
             {/each}
           </div>
@@ -630,7 +658,7 @@
       {:else}
         <div data-part="timeline" class="seek" style:margin-top="{seekMt}px">
           <div class="seek-bar" bind:this={seekWrap} data-no-longpress>
-            <ThinBar width="100%" value={frac} live={false} onpick={(f) => dur && app.seek(f * dur)} onhold={holdSeek} />
+            <ThinBar {...seekSlider(dur, frac, (s) => app.seek(s))} width="100%" live={false} onhold={holdSeek} />
             {#if laPct != null && lbPct != null}<span class="loop-band" transition:fade={{ duration: 140 }} style:left="{laPct}%" style:width="{Math.max(0, lbPct - laPct)}%"></span>{/if}
             {#if laPct != null}<span class="lh" transition:fade={{ duration: 140 }} style:left="calc({laPct}% - 10px)" onpointerdown={dragLoop(true)} role="slider" aria-valuenow={Math.round(laPct)} tabindex="-1"><i></i></span>{/if}
             {#if lbPct != null}<span class="lh" transition:fade={{ duration: 140 }} style:left="calc({lbPct}% - 10px)" onpointerdown={dragLoop(false)} role="slider" aria-valuenow={Math.round(lbPct)} tabindex="-1"><i></i></span>{/if}
@@ -665,12 +693,12 @@
       {#if settled && !app.videoMode && hasLyrics}
         <div data-part="lyrics" class="card ly" transition:fade={{ duration: 180 }} style:margin-top="{cardMt}px" style:background={tile} onclick={() => (phone.lyricsOpen = true)} onkeydown={() => {}} role="button" tabindex="-1">
           <div class="ch"><b>{t("np.mode.lyrics")}</b><span class="ex"><Icon name="maximize-2" size={15} color="#fff" /></span></div>
-          <div data-part="lyrics-scroll" class="ly-scroll scroll" bind:this={lyBox} use:fadeEdges={{ top: 20, bottom: 20, minOverflow: 8 }}>
+          <div data-part="lyrics-scroll" data-has-active={active >= 0} class="ly-scroll scroll" bind:this={lyBox} use:fadeEdges={{ top: 20, bottom: 20, minOverflow: 8 }}>
             {#if app.lyrics.loading}
               {#each [0.62, 0.48, 0.7, 0.4] as w}<Skeleton w="{w * 100}%" h={24} radius={6} />{/each}
             {:else if lines.length}
               {#each lines as l, i}
-                <div data-part="lyrics-line" class="ll" data-active={i === active} class:on={i === active} class:past={i < active}>{l.text.trim() || "♪"}</div>
+                <div data-part="lyrics-line" data-offset={active >= 0 ? i - active : undefined} class="ll" data-active={i === active} class:on={i === active} class:past={i < active}>{l.text.trim() || "♪"}</div>
               {/each}
             {:else}
               <div class="plain">{app.lyrics.lyrics?.lines.map((l) => l.text).join("\n")}</div>
@@ -681,10 +709,10 @@
       {#if settled && !app.videoMode}
         <NpArtistCards track={cur} onopen={close} part="about" marginTop={!hasLyrics ? cardMt : undefined} />
       {/if}
-      {#if settled && app.upNext.length}
+      {#if settled && upcoming.length}
         <div data-part="queue-group" class="card q" transition:fade={{ duration: 180 }} style:margin-top={app.videoMode ? `${cardMt}px` : undefined}>
           <div class="ch"><b>{t("queue.next")}</b><button class="oq" onclick={() => (app.showQueue = true)}>{t("np.open_queue")}<Icon name="chevron-right" size={14} /></button></div>
-          {#each app.upNext.slice(0, 4) as u}
+          {#each upcoming as u}
             {@const unavail = !app.isDownloaded(u.track) && isUnavailable(u.track)}
             <button class="up" class:off={!app.allowed(u.track) || unavail} onclick={() => app.queueJump(u.index)}>
               <Cover track={u.track} size={44} radius={4} />
@@ -713,30 +741,12 @@
 <style>
   .sheet { position: fixed; inset: 0; z-index: 40; display: flex; flex-direction: column; overflow: hidden; background: #080808; }
   .sheet.bleed .hdr.bleed-hdr { position: absolute; left: 0; right: 0; top: 0; z-index: 5; }
-  .bleed-bg { position: absolute; inset: 0; z-index: 0; pointer-events: none; overflow: hidden; contain: strict; }
-  /* Half-size layer scaled up 2.44x keeps the same ~48px blur look at a fraction of the mobile GPU cost. */
-  .bleed-blur {
-    position: absolute;
-    top: 25%;
-    left: 25%;
-    width: 50%;
-    height: 50%;
-    object-fit: cover;
-    object-position: center;
-    transform: scale(2.44) translateZ(0);
-    filter: blur(20px) saturate(1.28) brightness(.44);
-    display: block;
-    will-change: transform;
-  }
-  .bleed-wash { position: absolute; inset: 0; background: linear-gradient(180deg, rgba(8, 8, 10, .18) 0%, rgba(8, 8, 10, .42) 52%, rgba(8, 8, 10, .78) 100%); }
   .bleed-btn {
     width: 38px;
     height: 38px;
     margin: 0 10px;
     border-radius: 8px;
-    background: rgba(24, 24, 28, .44);
-    backdrop-filter: blur(16px);
-    -webkit-backdrop-filter: blur(16px);
+    background: rgba(24, 24, 28, .54);
     display: grid;
     place-items: center;
     transition: transform .16s var(--ease), background-color .14s ease-out;
@@ -759,27 +769,24 @@
     touch-action: pan-y;
     user-select: none;
     -webkit-user-select: none;
-    -webkit-mask-image: linear-gradient(180deg, #000 0%, #000 66%, rgba(0, 0, 0, .55) 84%, transparent 100%);
-    mask-image: linear-gradient(180deg, #000 0%, #000 66%, rgba(0, 0, 0, .55) 84%, transparent 100%);
   }
-  .bleed-hero-img {
-    width: 100%;
-    height: 100%;
-    object-fit: cover;
-    object-position: center;
-    display: block;
-    transition: transform .24s var(--ease);
+  /* Theme decorations can extend beyond the hero. Keep the artwork mask
+     on its own clipped box so its top cannot repeat at the lower edge. */
+  .art-fade {
+    position: absolute; inset: 0; overflow: hidden;
+    -webkit-mask: linear-gradient(#000 66%, rgba(0, 0, 0, .55) 84%, transparent 99%) no-repeat;
+    mask: linear-gradient(#000 66%, rgba(0, 0, 0, .55) 84%, transparent 99%) no-repeat;
   }
-  .hz { position: absolute; inset: 0; transform-origin: 50% 40%; will-change: transform; }
+  .hz { position: absolute; inset: 0; transform-origin: 50% 40%; }
   .hc { position: absolute; top: 0; width: 100%; height: 100%; }
-  .bleed-hero-fallback { width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; overflow: hidden; }
-  .sheet.settle { transition: transform .24s var(--ease), border-radius .22s var(--ease); }
-  .sheet.dragging { will-change: transform; }
+  .sheet.moving { will-change: transform; }
+  .sheet.moving::before, .sheet.moving::after { animation-play-state: paused; }
+  .sheet.bleed .glow { height: 100%; }
   .glow { position: absolute; inset: 0 0 auto; height: 78%; pointer-events: none; transition: opacity .45s ease-out; }
-  .glow-base, .glow-peek { position: absolute; inset: 0; will-change: opacity; }
+  .glow-base, .glow-peek { position: absolute; inset: 0; }
   .glow-base.settle, .glow-peek.settle { transition: opacity .28s var(--ease); }
   .glow-base.instant, .glow-peek.instant { transition: none; }
-  .glow-l { position: absolute; inset: 0; opacity: 0; transition: opacity .52s ease-out; will-change: opacity; }
+  .glow-l { position: absolute; inset: 0; opacity: 0; transition: opacity .52s ease-out; }
   .glow-l.on { opacity: 1; }
   .glow-l.instant { transition: none; }
   .hdr { position: relative; z-index: 1; flex: none; height: calc(52px + var(--safe-top, env(safe-area-inset-top))); padding-top: var(--safe-top, env(safe-area-inset-top)); touch-action: none; }
@@ -833,7 +840,7 @@
   .vact:active { background: #26262c; }
   .vact.ghost { background: #141417; color: var(--dim); }
   .car { position: relative; flex: none; align-self: center; overflow: visible; touch-action: pan-y; user-select: none; -webkit-user-select: none; }
-  .strip { position: absolute; inset: 0; will-change: transform; }
+  .strip { position: absolute; inset: 0; }
   .strip.settle { transition: transform .28s var(--ease); }
   .c { position: absolute; top: 0; }
   .line { position: relative; margin-top: 18px; height: 22px; width: 100%; overflow: hidden; font-size: calc(15px * var(--k)); font-weight: 700; color: #fff; text-align: left; }

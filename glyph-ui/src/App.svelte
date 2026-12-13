@@ -305,7 +305,7 @@
   const looksPaused = $derived((app.settingsOpen && app.settingsPage === "plugins") || !!pl.confirm);
   $effect(() => {
     const looks = app.config && !looksPaused ? activeLooks(pl.ui.looks ?? [], app.config.visuals.theme, app.config.plugins?.own) : [];
-    applyLooks(looks, app.compact || !!app.config?.visuals.performance_mode);
+    applyLooks(looks, app.config?.visuals.performance_mode);
   });
   // A look's startup animation plays from the next start on (looks arrive
   // after it began). Saved right away, also on Settings > Plugins, so a
@@ -546,8 +546,8 @@
       <span class="logo"><Logo size={15} mark={false} /></span>
       <span class="sp"></span>
       {#if isTauri() && !isMac() && app.platform !== "android" && app.platform !== "ios"}
-        <button class="wb" aria-label="Minimize" onclick={minimize}><Icon name="minus" size={13} /></button>
-        <button class="wb close" aria-label="Close" onclick={closeWindow}><Icon name="x" size={13} /></button>
+        <button class="wb" aria-label={t("window.minimize")} onclick={minimize}><Icon name="minus" size={13} /></button>
+        <button class="wb close" aria-label={t("tip.x")} onclick={closeWindow}><Icon name="x" size={13} /></button>
       {/if}
     </div>
     <div class="fbody">
@@ -568,7 +568,7 @@
           <div class="side" data-part="sidebar-dock" transition:collapse>
           <Sidebar width={leftW} />
           {#if !nav}
-          <div class="sash left" class:on={resizing === "left"} role="separator" aria-orientation="vertical" aria-label="Resize left sidebar"
+          <div class="sash left" class:on={resizing === "left"} role="separator" aria-orientation="vertical" aria-label={t("window.resize_nav")}
             onpointerdown={(e) => startResize(e, "left")} ondblclick={() => app.setLeftSidebarW(app.leftSidebarW > 64 ? 64 : 210, true)}></div>
           {/if}
           </div>
@@ -580,7 +580,7 @@
         </main>
         {#if rightOpen}
           <div class="rside" data-part="panel-dock" transition:collapse={{ before: true }}>
-          <div class="sash" class:on={resizing === "right"} role="separator" aria-orientation="vertical" aria-label="Resize right sidebar"
+          <div class="sash" class:on={resizing === "right"} role="separator" aria-orientation="vertical" aria-label={t("window.resize_panel")}
             onpointerdown={(e) => startResize(e, "right")} ondblclick={() => app.setRightSidebarW(320, true)}></div>
           <aside class="right" style:width="{rightW}px" data-part="side-panel"><RightPanel /></aside>
           </div>
@@ -669,7 +669,8 @@
      sidebar side is shortened, so the bar sits beside it. The page and the
      queue still stop above the player, like in a tall window. */
   .root.tight .body.with-bar { margin-bottom: calc(-1 * (var(--player-h) + 2 * var(--gap))); }
-  .root.tight .main, .root.tight .right { padding-bottom: calc(var(--player-h) + 2 * var(--gap)); }
+  .root.tight .main { padding-bottom: calc(var(--player-h) + 2 * var(--gap)); }
+  .root.tight .rside { margin-bottom: calc(var(--player-h) + var(--gap)); }
   .root.tight .barslot { margin-left: calc(var(--side-w) + var(--gap)); }
   .root.tight.flip .barslot { margin-left: 0; margin-right: calc(var(--side-w) + var(--gap)); }
 

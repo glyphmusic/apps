@@ -113,14 +113,14 @@
       {/if}
       <Row label={t("sp.eq.bass")} info={t("sp.eq.bass.desc")}>
         <div class="bar" class:dim={!on}>
-          <ThinBar width={180} value={(a.eq_bass_db + 12) / 24} step={0.5 / 24} live={false} label={(f) => dbLabel(Math.round((f * 24 - 12) * 2) / 2)}
+          <ThinBar ariaLabel={t("sp.eq.bass")} width={180} value={(a.eq_bass_db + 12) / 24} step={0.5 / 24} live={false} label={(f) => dbLabel(Math.round((f * 24 - 12) * 2) / 2)}
             onpick={(f) => setEqExtras(f * 24 - 12, a.eq_headroom_db)} />
           <span class="mono val">{dbLabel(a.eq_bass_db)}</span>
         </div>
       </Row>
       <Row label={t("sp.eq.headroom")} info={t("sp.eq.headroom.desc")}>
         <div class="bar" class:dim={!on}>
-          <ThinBar width={180} value={a.eq_headroom_db / 12} step={0.5 / 12} live={false} label={(f) => dbLabel(-Math.round(f * 12 * 2) / 2)}
+          <ThinBar ariaLabel={t("sp.eq.headroom")} width={180} value={a.eq_headroom_db / 12} step={0.5 / 12} live={false} label={(f) => dbLabel(-Math.round(f * 12 * 2) / 2)}
             onpick={(f) => setEqExtras(a.eq_bass_db, f * 12)} />
           <span class="mono val">{dbLabel(-a.eq_headroom_db)}</span>
         </div>

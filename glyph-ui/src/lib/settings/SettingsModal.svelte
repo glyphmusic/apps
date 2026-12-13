@@ -16,6 +16,7 @@
   import { t } from "../i18n.svelte";
   import { fx, tip, fadeEdges } from "../ui.svelte";
   import Nav from "./Nav.svelte";
+  import { dialogFocus } from "../dialog-focus";
   import { pageComponent, pageInfo, pageShown, subtabs } from "./pages";
   import { setTab, sui } from "./settings.svelte";
   import { subHidden } from "./advanced.svelte";
@@ -134,7 +135,7 @@
     <div class="drag" role="presentation" onmousedown={titlebarDown} onclick={(e) => e.stopPropagation()}></div>
   {/if}
   <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-  <div class="panel" data-part="settings" transition:panelMotion role="dialog" tabindex="-1" aria-label={info.name} onclick={(e) => e.stopPropagation()}>
+  <div class="panel" data-part="settings" transition:panelMotion role="dialog" aria-modal="true" use:dialogFocus={"input"} tabindex="-1" aria-label={info.name} onclick={(e) => e.stopPropagation()}>
     <Nav />
     <div class="content">
       <div class="scroll page" bind:this={scroller} use:fadeEdges={{ top: 22, bottom: 22 }}>

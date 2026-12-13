@@ -9,8 +9,6 @@
   import Icon from "../components/Icon.svelte";
   import SmartLists from "../pages/lists/SmartLists.svelte";
   import { smart } from "../smart-library.svelte";
-  import Button from "../components/Button.svelte";
-  let creatingRule = $state(false);
   import Chip from "../components/Chip.svelte";
   import ArtistAvatar from "../components/ArtistAvatar.svelte";
   import ListCover from "../components/ListCover.svelte";
@@ -32,6 +30,7 @@
   // Library search (header bar): matches names; playlists inside folders show too.
   const q = $derived(phone.libQuery.trim().toLowerCase());
   const hit = (name: string) => !q || name.toLowerCase().includes(q);
+  const hasSmart = $derived(!folder && f <= 1 && smart.rules.some((r) => hit(r.name)));
   const inFolder = $derived(q ? new Set<string>() : new Set((app.library.folders ?? []).flatMap((x) => x.playlists)));
   const folders = $derived(!folder && f <= 1 ? (app.library.folders ?? []).filter((x) => hit(x.name)) : []);
   const lists = $derived.by(() => {
@@ -131,13 +130,8 @@
     <Chip on={f === 3} onclick={() => set(3)}>{t("search.filter.artists")}</Chip>
   </div>
 {/if}
-{#if !folder && f <= 1}
-  <div class="invw">
-    {#if !smart.rules.length && !creatingRule && !q}
-      <Button kind="text" icon="sparkles" onclick={() => creatingRule = true}>{t("smart.new")}</Button>
-    {/if}
-    <SmartLists bind:creating={creatingRule} query={q} />
-  </div>
+{#if hasSmart}
+  <div class="invw"><SmartLists query={q} /></div>
 {/if}
 <div data-part="library" class="stage" bind:this={stageEl}>
   {#key `${f}:${folder?.id ?? ""}`}
@@ -159,7 +153,7 @@
         </button>
       {/each}
       {#each lists.slice(headN) as it}{@render listRow(it)}{/each}
-      {#if q && !lists.length && !folders.length && !artists.length}
+      {#if q && !hasSmart && !lists.length && !folders.length && !artists.length}
         <div class="none">{t("search.none.title")}</div>
       {:else if folder && !lists.length}
         <div class="fempty">

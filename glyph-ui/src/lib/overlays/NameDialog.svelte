@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { dialogFocus } from "../dialog-focus";
   // lists/dialogs.rs name_dialog + edit_dialog, over widgets.rs modal_layer
   // (titlebar dimmed but draggable, backdrop below it closes the dialog).
   // New playlist / equalizer preset: w 380, p 20, radius 12,
@@ -34,8 +35,6 @@
   const editId = $derived(d.rename ?? null);
   const eq = $derived(!!d.eqPreset);
   let name = $state(app.nameDialog?.initial ?? (app.nameDialog?.rename ? app.playlist(app.nameDialog.rename)?.name ?? "" : ""));
-  let input: HTMLInputElement | undefined = $state();
-  $effect(() => { input?.focus(); input?.select(); });
 
   // ---- edit dialog: what was there when it opened ----
   const p = $derived(editId ? playlistX(editId) : undefined);
@@ -129,13 +128,12 @@
 </script>
 
 {#if mobileNew}
-  <div class="m-stage" transition:fade|global={{ duration: 200 }} role="dialog" aria-modal="true" aria-label={mobileTitle} tabindex="-1">
+  <div class="m-stage" transition:fade|global={{ duration: 200 }} role="dialog" aria-modal="true" aria-label={mobileTitle} tabindex="-1" use:dialogFocus={"input"}>
     <div class="m-inner" in:fly|global={{ y: 16, duration: 240, easing: cubicOut }} out:fly|global={{ y: 8, duration: 150, easing: cubicOut }}>
       <h1 class="m-title"><Decode text={mobileTitle} key="mob-new-pl" /></h1>
       <div class="m-field">
         <input
           class="m-input"
-          bind:this={input}
           bind:value={name}
           placeholder={mobilePlaceholder}
           onkeydown={key}
@@ -154,7 +152,7 @@
   <div class="tdim" style:background="rgba(0,0,0,{editId ? 0.55 : 0.45})"></div>
   <div class="bd" style:background="rgba(0,0,0,{editId ? 0.55 : 0.45})" onpointerdown={(e) => { if (e.target === e.currentTarget) { eatTap(); close(); } }} role="presentation">
     {#if editId}
-      <div class="panel edit" data-part="dialog" transition:scale|global={{ start: 0.97, duration: 180, easing: cubicOut }} role="dialog" tabindex="-1">
+      <div class="panel edit" use:dialogFocus={"input"} aria-modal="true" aria-label={t("dialog.playlist.rename")} data-part="dialog" transition:scale|global={{ start: 0.97, duration: 180, easing: cubicOut }} role="dialog" tabindex="-1">
         <div class="eh">
           <span class="et">{t("dialog.playlist.rename")}</span>
           <IconButton name="x" size={18} color="rgba(255,255,255,.6)" onclick={close} />
@@ -169,7 +167,7 @@
             </button>
           {/if}
           <div class="ef">
-            <input class="f2" bind:this={input} bind:value={name} placeholder={t("dialog.playlist.placeholder")} onkeydown={key} spellcheck="false" />
+            <input class="f2" bind:value={name} placeholder={t("dialog.playlist.placeholder")} onkeydown={key} spellcheck="false" />
             <div class="sw">
               <Switch on={!!p?.auto_download} label={t("ctx.auto_download")} onchange={() => toggleAutoDownload(editId)} />
               {#if !member}<Switch
@@ -189,9 +187,9 @@
         </div>
       </div>
     {:else}
-      <div class="panel" data-part="dialog" transition:scale|global={{ start: 0.97, duration: 180, easing: cubicOut }} role="dialog" tabindex="-1">
+      <div class="panel" use:dialogFocus={"input"} aria-modal="true" aria-label={titleLabel} data-part="dialog" transition:scale|global={{ start: 0.97, duration: 180, easing: cubicOut }} role="dialog" tabindex="-1">
         <div class="tt">{titleLabel}</div>
-        <div class="field"><input bind:this={input} bind:value={name} placeholder={eq ? "" : d.placeholder ?? t("dialog.playlist.placeholder")} onkeydown={key} spellcheck="false" /></div>
+        <div class="field"><input bind:value={name} placeholder={eq ? "" : d.placeholder ?? t("dialog.playlist.placeholder")} onkeydown={key} spellcheck="false" /></div>
         <div class="foot">
           <span class="flex1"></span>
           <Button onclick={close}>{t("dialog.cancel")}</Button>

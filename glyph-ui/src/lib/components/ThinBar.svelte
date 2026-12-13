@@ -4,10 +4,12 @@
   // label above. Seek bars (`live` false) seek on release; volume applies
   // while dragging. The wheel steps by `step` (or calls `onwheelstep`).
   import { fly, scale } from "svelte/transition";
+  import { sliderKey, type SliderProps } from "./slider";
   import { haptic } from "../ui.svelte";
   let {
     width = 340, value, onpick, onhold, live = true, label, step = 0.05, onwheelstep, vertical = false,
-  }: {
+    ariaLabel, valueText, keyStep = step, disabled = false,
+  }: SliderProps & {
     width?: number | string; value: number; onpick: (f: number) => void; onhold?: (f: number) => void; live?: boolean; label?: (f: number) => string;
     step?: number; onwheelstep?: (n: number) => void; vertical?: boolean;
   } = $props();
@@ -19,15 +21,16 @@
   let held = false;
   function clearHold() { if (holdTimer) { clearTimeout(holdTimer); holdTimer = 0; } }
   const shown = $derived(Math.min(1, Math.max(0, drag ?? value)));
-  const hot = $derived(drag != null || hoverAt != null);
-  const at = $derived(Math.min(1, Math.max(0, drag ?? hoverAt ?? 0)));
+  let focused = $state(false);
+  const hot = $derived(!disabled && (drag != null || hoverAt != null || focused));
+  const at = $derived(Math.min(1, Math.max(0, drag ?? hoverAt ?? shown)));
   const len = $derived(typeof width === "number" ? `${width}px` : width);
   function frac(e: PointerEvent) {
     const r = el.getBoundingClientRect();
     return Math.min(1, Math.max(0, vertical ? 1 - (e.clientY - r.top) / r.height : (e.clientX - r.left) / r.width));
   }
   function down(e: PointerEvent) {
-    if (e.button !== 0) return;
+    if (disabled || e.button !== 0) return;
     e.stopPropagation();
     el.setPointerCapture(e.pointerId);
     const f = frac(e);
@@ -65,6 +68,7 @@
   function cancel() { clearHold(); held = false; drag = null; }
   let rest = 0;
   function wheel(e: WheelEvent) {
+    if (disabled) return;
     e.preventDefault();
     e.stopPropagation();
     let n = 0;
@@ -77,7 +81,11 @@
 
 <div class="thin" class:hot class:vertical data-drag-own bind:this={el} style:width={vertical ? undefined : len} style:height={vertical ? len : undefined}
   onpointerdown={down} onpointermove={move} onpointerup={up} onpointercancel={cancel} onpointerleave={() => (hoverAt = null)} onwheel={wheel}
-  role="slider" aria-valuenow={Math.round(value * 100)} tabindex="-1">
+  onfocus={() => (focused = el.matches(":focus-visible"))} onblur={() => (focused = false)}
+  onkeydown={(e) => !disabled && sliderKey(e, shown, keyStep, onpick)}
+  role="slider" aria-label={ariaLabel} aria-orientation={vertical ? "vertical" : "horizontal"}
+  aria-valuenow={Math.round(shown * 100)} aria-valuetext={valueText ?? label?.(shown) ?? `${Math.round(shown * 100)}%`}
+  aria-disabled={disabled} tabindex={disabled ? -1 : 0}>
   <div data-part="slider-track" class="track"><div data-part="slider-fill" class="fill" style:width={vertical ? undefined : `${shown * 100}%`} style:height={vertical ? `${shown * 100}%` : undefined}></div></div>
   {#if hot}
     <div data-part="slider-thumb" class="knob" transition:scale={{ duration: 120, start: 0.6 }} style:left={vertical ? undefined : `calc(${shown * 100}% - 5.5px)`} style:bottom={vertical ? `calc(${shown * 100}% - 5.5px)` : undefined}></div>
@@ -87,6 +95,7 @@
 
 <style>
   .thin { position: relative; flex: none; height: 14px; cursor: pointer; touch-action: none; }
+  .thin[aria-disabled="true"] { cursor: default; }
   .thin::before { content: ""; position: absolute; inset: -4px; }
   .track { position: absolute; left: 0; right: 0; top: 5px; height: 4px; border-radius: 2px; background: rgba(var(--ink), .22); overflow: hidden; transition: height .14s var(--ease), top .14s var(--ease), width .14s var(--ease), left .14s var(--ease); }
   .fill { height: 100%; background: var(--text); border-radius: inherit; transition: background-color .14s ease-out; }

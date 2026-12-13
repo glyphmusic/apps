@@ -2,6 +2,7 @@
   // Glyph Sound popover above the player bar (TitlePopover / CoachMark card
   // style on desktop, swipe-to-dismiss bottom sheet on mobile/compact).
   import { fade, fly, slide } from "svelte/transition";
+  import { dialogFocus } from "../dialog-focus";
   import { cubicOut } from "svelte/easing";
   import { drop } from "../motion";
   import Icon from "../components/Icon.svelte";
@@ -69,13 +70,6 @@
     const anchorTop = origin ? origin.top : m.y;
     return Math.max(16, vh - anchorTop + 14);
   });
-
-  function onWinKey(e: KeyboardEvent) {
-    if (audioFx.menu && e.key === "Escape") {
-      e.stopPropagation();
-      close();
-    }
-  }
 
   const speedFrac = $derived((audioFx.speed - MIN_SPEED) / (MAX_SPEED - MIN_SPEED));
   const pitchFrac = $derived((audioFx.pitch - MIN_PITCH) / (MAX_PITCH - MIN_PITCH));
@@ -206,7 +200,7 @@
   }
 </script>
 
-<svelte:window bind:innerWidth={vw} bind:innerHeight={vh} onkeydown={onWinKey} />
+<svelte:window bind:innerWidth={vw} bind:innerHeight={vh} />
 
 {#snippet fxBody()}
   <div class="modes" role="radiogroup" aria-label={t("fx.title")}>
@@ -333,6 +327,7 @@
             >{fmtSpeed(audioFx.speed)}</button>
           </div>
           <ThinBar
+            ariaLabel={t("fx.speed")} keyStep={0.05 / (MAX_SPEED - MIN_SPEED)}
             width="100%"
             value={speedFrac}
             onpick={(f) => audioFx.setSpeed(fracToSpeed(f))}
@@ -353,6 +348,7 @@
             >{fmtPitch(audioFx.pitch)}</button>
           </div>
           <ThinBar
+            ariaLabel={t("fx.pitch")} keyStep={0.5 / (MAX_PITCH - MIN_PITCH)}
             width="100%"
             value={pitchFrac}
             onpick={(f) => audioFx.setPitch(fracToPitch(f))}
@@ -373,6 +369,7 @@
             >{reverbChanged ? `${audioFx.reverbMix}%` : t("fx.off")}</button>
           </div>
           <ThinBar
+            ariaLabel={t("fx.reverb")}
             width="100%"
             value={reverbFrac}
             onpick={(f) => audioFx.setReverbAmount(Math.round(f * 100))}
@@ -391,7 +388,7 @@
             </div>
             <InfoTip text={t("fx.tape.tip")} under />
           </div>
-          <Switch on={audioFx.linkSpeedPitch} onchange={(v) => audioFx.setLinkSpeedPitch(v)} />
+          <Switch ariaLabel={t("fx.tape")} on={audioFx.linkSpeedPitch} onchange={(v) => audioFx.setLinkSpeedPitch(v)} />
         </div>
         <div class="trow">
           <div class="tcol">
@@ -401,7 +398,7 @@
             </div>
             <InfoTip text={t("fx.keep.tip")} under />
           </div>
-          <Switch on={audioFx.keepAcrossTracks} onchange={(v) => audioFx.setKeepAcrossTracks(v)} />
+          <Switch ariaLabel={t("fx.keep")} on={audioFx.keepAcrossTracks} onchange={(v) => audioFx.setKeepAcrossTracks(v)} />
         </div>
         <div class="trow">
           <div class="tcol">
@@ -411,7 +408,7 @@
             </div>
             <InfoTip text={t("fx.real_versions.tip")} under />
           </div>
-          <Switch on={audioFx.preferRealVersions} onchange={(v) => void toggleRealVersions(v)} />
+          <Switch ariaLabel={t("fx.real_versions")} on={audioFx.preferRealVersions} onchange={(v) => void toggleRealVersions(v)} />
         </div>
       </div>
     </div>
@@ -457,7 +454,7 @@
           <div class="head bs-head">
             <div class="head-l">
               <span class="title">{t("fx.title")}</span>
-              <Switch on={audioFx.enabled} onchange={(v) => audioFx.setEnabled(v)} />
+              <Switch ariaLabel={t("fx.title")} on={audioFx.enabled} onchange={(v) => audioFx.setEnabled(v)} />
             </div>
             {#if audioFx.hasChanges}
               <button type="button" class="reset" transition:fade={{ duration: fx.reduce ? 0 : 130 }} onclick={() => audioFx.resetEffects()}>
@@ -486,6 +483,9 @@
       class="pop ink-light"
       data-audio-fx
       role="dialog"
+      aria-modal="true"
+      use:dialogFocus={".head-l button"}
+      tabindex="-1"
       aria-label={t("fx.title")}
       style:left="{left}px"
       style:bottom="{bottom}px"
@@ -501,7 +501,7 @@
       <div class="head">
         <div class="head-l">
           <span class="title">{t("fx.title")}</span>
-          <Switch on={audioFx.enabled} onchange={(v) => audioFx.setEnabled(v)} />
+          <Switch ariaLabel={t("fx.title")} on={audioFx.enabled} onchange={(v) => audioFx.setEnabled(v)} />
         </div>
         <div class="head-r">
           {#if audioFx.hasChanges}

@@ -3,16 +3,15 @@
 // cell with a little fixed grain, and a soft diagonal band that sweeps
 // across and lifts the characters it passes to denser ones, so the
 // characters themselves change as it moves.
-// One clock for every placeholder (20 fps). It only runs while a moving
+// One clock for every placeholder. It only runs while a moving
 // placeholder is on screen and the window is visible; per frame only the
 // cells whose character changed are drawn again. Performance mode and
 // reduced motion: one still frame (just the grain), no clock at all.
 
 import { holdingStill } from "./motion";
-import { scrolledLately } from "./scroll-intent";
+import { animateFrames } from "./animation-frames";
 
 const RAMP = " .:-=+*#";
-const FPS = 20;
 /** Cells per second the band travels (the app: 60). */
 const SPEED = 60;
 const MONO = '"JetBrains Mono", Consolas, "Cascadia Mono", Menlo, monospace';
@@ -40,7 +39,7 @@ const items = new Set<Item>();
 const byEl = new WeakMap<Element, Item>();
 const atlases = new Map<string, Atlas>();
 const t0 = performance.now();
-let timer = 0;
+let stopFrames: (() => void) | undefined;
 let fontsHooked = false;
 
 const ro = typeof ResizeObserver !== "undefined"
@@ -149,25 +148,27 @@ function moving() {
   return false;
 }
 
-function frame() {
-  timer = 0;
-  if (typeof document !== "undefined" && document.hidden) return;
-  // Wait for moving sheets and scrolls, including covers entering a shelf.
-  if (holdingStill() || scrolledLately()) { timer = window.setTimeout(frame, 1000 / FPS); return; }
-  const t = (performance.now() - t0) / 1000;
-  for (const it of items) if (it.visible) paint(it, t);
-  if (moving() && document.hasFocus()) timer = window.setTimeout(frame, 1000 / FPS);
+function sleep() {
+  stopFrames?.();
+  stopFrames = undefined;
 }
 
-/** Draws now and keeps the clock going while something moves. */
+function frame(now: number) {
+  if (document.hidden || !items.size) return sleep();
+  if (holdingStill()) return;
+  const t = (now - t0) / 1000;
+  for (const it of items) if (it.visible) paint(it, t);
+  if (!moving() || !document.hasFocus()) sleep();
+}
+
+/** Draw once, then keep the clock going only while a placeholder moves. */
 function wake() {
-  if (timer || typeof window === "undefined") return;
-  timer = window.setTimeout(frame, 0);
+  if (!stopFrames && !document.hidden) stopFrames = animateFrames(frame);
 }
 
 if (typeof document !== "undefined") {
   window.addEventListener("focus", wake);
-  document.addEventListener("visibilitychange", () => { if (!document.hidden) wake(); });
+  document.addEventListener("visibilitychange", () => document.hidden ? sleep() : wake());
 }
 
 /** Fonts that arrive late: draw every placeholder again with the right one. */

@@ -113,7 +113,7 @@
   </div>
   <div class="slider">
     <Icon name="image" size={14} color="rgba(255,255,255,.6)" />
-    <ThinBar width={Math.min(220, sw * fit - 80)} value={frac} onpick={zoomTo} />
+    <ThinBar ariaLabel={t("profile.crop.zoom")} valueText={`${Math.round((d?.zoom ?? 1) * 100)}%`} width={Math.min(220, sw * fit - 80)} value={frac} onpick={zoomTo} />
     <Icon name="image" size={20} color="rgba(255,255,255,.6)" />
   </div>
 {/if}

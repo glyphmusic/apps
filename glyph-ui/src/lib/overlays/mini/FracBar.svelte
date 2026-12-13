@@ -2,7 +2,8 @@
   // mini.rs frac_bar: a clickable / draggable bar, 4 px line, a 12 px white
   // knob, a taller invisible hit area (14 px, or 20 px wide when vertical);
   // `onpick` gets the fraction under the mouse (0 at the left / bottom).
-  let { value, vertical = false, track, fill, onpick, wheelStep = 0 }: {
+  import { sliderKey, type SliderProps } from "../../components/slider";
+  let { ariaLabel, valueText, keyStep = 0.05, disabled = false, value, vertical = false, track, fill, onpick, wheelStep = 0 }: SliderProps & {
     value: number; vertical?: boolean; track: string; fill: string; onpick: (f: number) => void; wheelStep?: number;
   } = $props();
   let el: HTMLDivElement;
@@ -12,20 +13,24 @@
     return Math.min(1, Math.max(0, vertical ? 1 - (e.clientY - r.top) / r.height : (e.clientX - r.left) / r.width));
   }
   function down(e: PointerEvent) {
-    if (e.button !== 0) return;
+    if (disabled || e.button !== 0) return;
     e.stopPropagation();
     el.setPointerCapture(e.pointerId);
     onpick(frac(e));
   }
-  function move(e: PointerEvent) { if (e.buttons & 1) onpick(frac(e)); }
+  function move(e: PointerEvent) { if (!disabled && (e.buttons & 1)) onpick(frac(e)); }
   function wheel(e: WheelEvent) {
-    if (wheelStep <= 0) return;
+    if (disabled || wheelStep <= 0) return;
     e.preventDefault(); e.stopPropagation();
     onpick(Math.min(1, Math.max(0, v - Math.sign(e.deltaY) * wheelStep)));
   }
 </script>
 
-<div class="hit" class:vertical bind:this={el} onpointerdown={down} onpointermove={move} onwheel={wheel} role="slider" aria-valuenow={Math.round(v * 100)} tabindex="-1">
+<div class="hit" class:vertical bind:this={el} onpointerdown={down} onpointermove={move} onwheel={wheel}
+  onkeydown={(e) => !disabled && sliderKey(e, v, keyStep, onpick)}
+  role="slider" aria-label={ariaLabel} aria-orientation={vertical ? "vertical" : "horizontal"}
+  aria-valuenow={Math.round(v * 100)} aria-valuetext={valueText ?? `${Math.round(v * 100)}%`}
+  aria-disabled={disabled} tabindex={disabled ? -1 : 0}>
   <div class="line" style:background={track}>
     <div class="fill" style:background={fill} style:width={vertical ? undefined : `${v * 100}%`} style:height={vertical ? `${v * 100}%` : undefined}></div>
     <div class="knob" style:left={vertical ? "-4px" : `calc(${v * 100}% - 6px)`} style:bottom={vertical ? `calc(${v * 100}% - 6px)` : undefined}></div>

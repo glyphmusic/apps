@@ -10,6 +10,7 @@
   import Icon from "../components/Icon.svelte";
   import IconButton from "../components/IconButton.svelte";
   import ToggleButton from "../components/ToggleButton.svelte";
+  import { seekSlider } from "../components/slider";
   import ThinBar from "../components/ThinBar.svelte";
   import Cover from "../components/Cover.svelte";
   import SongTitle from "../components/SongTitle.svelte";
@@ -27,7 +28,7 @@
   import { toggleWebMini } from "../web-mini.svelte";
   import { t, tf } from "../i18n.svelte";
   import { fmtTime } from "../fmt";
-  import { fx, press } from "../ui.svelte";
+  import { fx, menuPoint, press } from "../ui.svelte";
   import { rating, trackKey } from "../api/types";
   import PluginSlot from "../components/PluginSlot.svelte";
   import { ensureCoverPalette, getCoverPalette, rgbCss } from "../compact/cover-palette.svelte";
@@ -41,6 +42,7 @@
 
   let barW = $state(1200);
   let volHover = $state(false);
+  let volFocused = $state(false);
   let barMenu = $state<{ x: number; y: number; kind: "bar" | "loop"; at: number | null } | null>(null);
   function openBarMenu(e: MouseEvent) {
     e.preventDefault();
@@ -72,13 +74,16 @@
     }
   }
   function onWinKey(e: KeyboardEvent) {
-    if (barMenu && e.key === "Escape") { e.stopPropagation(); barMenu = null; }
+    if (barMenu && e.key === "Escape") { e.preventDefault(); e.stopPropagation(); barMenu = null; }
   }
   function toggleCoverColor() {
     const next = !useCoverColor;
     void app.setConfig((c) => { c.ui.np_cover_color = next; });
   }
-  const SEEK_W = $derived(Math.min(340, Math.max(160, barW - 460)));
+  // Keep the side columns wide enough for the song and the folded tools.
+  const dense = $derived(barW < 950);
+  const tight = $derived(barW < 640);
+  const SEEK_W = $derived(Math.min(340, Math.max(100, barW - 530)));
   const folded = $derived(barW < 1072);
   const cur = $derived(app.player.current);
   const pos = $derived(app.position);
@@ -121,7 +126,7 @@
   });
 
   function menu(m: ControlMenu) {
-    return (e: MouseEvent) => { e.preventDefault(); e.stopPropagation(); app.closeMenus(); app.controlMenu = { menu: m, x: e.clientX, y: e.clientY }; };
+    return (e: MouseEvent) => { e.preventDefault(); e.stopPropagation(); app.closeMenus(); app.controlMenu = { menu: m, ...menuPoint(e) }; };
   }
   function toggleFx(e: MouseEvent) {
     e.preventDefault();
@@ -130,7 +135,8 @@
       audioFx.closeMenu();
     } else {
       app.closeMenus();
-      audioFx.openMenu(e.clientX, e.clientY);
+      const { x, y } = menuPoint(e);
+      audioFx.openMenu(x, y);
     }
   }
   function wheelSeek(n: number) { const s = app.config.ui.wheel_seek_s; if (s && dur) app.seekRelative(n * s); }
@@ -148,6 +154,13 @@
     } else {
       app.toggleMute();
     }
+  }
+  function volumeKey(e: KeyboardEvent) {
+    if (e.key !== "Escape" || !(volHover || volFocused)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    (e.currentTarget as HTMLElement).querySelector("button")?.focus({ preventScroll: true });
+    volHover = volFocused = false;
   }
   function wheelVol(n: number) {
     const s = app.config.ui.wheel_volume_pct / 100;
@@ -175,10 +188,10 @@
   const lb = $derived(dur && app.player.loop_b != null ? (app.player.loop_b / dur) * SEEK_W : null);
 </script>
 
-<svelte:window onkeydown={onWinKey} />
+<svelte:window onkeydowncapture={onWinKey} />
 
 <!-- svelte-ignore a11y_no_static_element_interactions -->
-<div class="bar ink-light" class:above bind:clientWidth={barW} data-part="player-bar" oncontextmenu={openBarMenu}>
+<div class="bar ink-light" class:above class:dense class:tight bind:clientWidth={barW} data-part="player-bar" oncontextmenu={openBarMenu}>
   <span class="tint" data-part="player-tint" aria-hidden="true" style:opacity={barTint ? 1 : 0}>
     <i class="tint-l" class:on={tintSlot === 0 && !!tintSlots[0]} class:instant={fx.reduce} style:background={tintSlots[0]}></i>
     <i class="tint-l" class:on={tintSlot === 1 && !!tintSlots[1]} class:instant={fx.reduce} style:background={tintSlots[1]}></i>
@@ -199,13 +212,13 @@
     {#if cur}
       <div class="now" role="group" oncontextmenu={(e) => { e.preventDefault(); e.stopPropagation(); app.openCtx({ x: e.clientX, y: e.clientY, track: cur }); }}>
         <button class="open" data-part="player-open" onclick={() => app.navigate("now_playing")}>
-          <Cover track={cur} size={48} radius={6} />
+          <Cover track={cur} size={tight ? 36 : dense ? 40 : 48} radius={6} />
           <span class="nt">
             <span data-part="player-title" class="t"><SongTitle badges={false} rating={rating(cur)} track={cur}><Decode text={cur.title} key="bar-meta:{key}" /></SongTitle></span>
             <span data-part="player-artist" class="a">
               <ArtistHoverLink name={cur.artist} track={cur} asSpan trunc delay={180} class="artist"><Decode text={cur.artist} key="bar-meta:{key}" /></ArtistHoverLink>
               <SongBadges track={cur} rating={rating(cur)} />
-              {#if app.player.source}<Badges source={app.player.source} />{/if}
+              {#if app.player.source && !dense}<Badges source={app.player.source} />{/if}
               {#if app.player.preview}<span class="pv mono">Preview 0:30</span>{/if}
             </span>
           </span>
@@ -243,7 +256,7 @@
     <div class="seekrow" data-part="timeline">
       <span data-part="player-time" class="tm r mono">{fmtTime(pos)}</span>
       <div class="seek" bind:this={seekEl}>
-        <ThinBar width={SEEK_W} value={frac} live={false} onpick={(f) => dur && app.seek(f * dur)} label={dur ? (f) => fmtTime(f * dur) : undefined} onwheelstep={wheelSeek} />
+        <ThinBar {...seekSlider(dur, frac, (s) => app.seek(s))} width={SEEK_W} live={false} label={dur ? (f) => fmtTime(f * dur) : undefined} onwheelstep={wheelSeek} />
         {#if la != null && lb != null}<span class="loop" style:left="{la}px" style:width="{Math.max(0, lb - la)}px"></span>{/if}
         {#if la != null}<span class="lh" style:left="{la - 7}px" onpointerdown={dragLoop(true)} role="slider" aria-valuenow={la} tabindex="-1"><i></i></span>{/if}
         {#if lb != null}<span class="lh" style:left="{lb - 7}px" onpointerdown={dragLoop(false)} role="slider" aria-valuenow={lb} tabindex="-1"><i></i></span>{/if}
@@ -278,16 +291,19 @@
           <ToggleButton {control} name="monitor-speaker" on={app.showDevices || elsewhere} accent="var(--accent)" onclick={() => { app.showDevices = !app.showDevices; if (app.showDevices) app.showQueue = false; else app.jamOpen = false; }} />
         {:else if control === "volume"}
           {#if folded}
-            <div class="vfold" data-control="volume" role="group" onpointerenter={() => (volHover = true)} onpointerleave={() => (volHover = false)}>
+            <div class="vfold" data-control="volume" role="presentation" onkeydown={volumeKey}
+              onfocusin={(e) => (volFocused = (e.target as HTMLElement).matches(":focus-visible"))}
+              onfocusout={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) volFocused = false; }}
+              onpointerenter={() => (volHover = true)} onpointerleave={() => (volHover = false)}>
               <IconButton name={volVal <= 0.001 ? "volume-x" : "volume-2"} size={17} color={app.controlMenu?.menu === "volume" ? "var(--accent)" : undefined} notip onclick={toggleBarMute} oncontextmenu={menu("volume")} />
-              {#if volHover}
-                <div class="vpop" transition:fade={{ duration: 120 }}><ThinBar vertical width={84} value={volVal} onpick={setBarVolume} onwheelstep={wheelVol} /></div>
+              {#if volHover || volFocused}
+                <div class="vpop" transition:fade={{ duration: 120 }}><ThinBar ariaLabel={t("connect.volume")} vertical width={84} value={volVal} onpick={setBarVolume} onwheelstep={wheelVol} /></div>
               {/if}
             </div>
           {:else}
             <div class="vgroup" data-control="volume">
               <IconButton name={volVal <= 0.001 ? "volume-x" : "volume-2"} size={17} color={app.controlMenu?.menu === "volume" ? "var(--accent)" : undefined} onclick={toggleBarMute} oncontextmenu={menu("volume")} />
-              <ThinBar width={80} value={volVal} onpick={setBarVolume} label={(f) => `${Math.round(f * 100)}%`} onwheelstep={wheelVol} />
+              <ThinBar ariaLabel={t("connect.volume")} width={80} value={volVal} onpick={setBarVolume} label={(f) => `${Math.round(f * 100)}%`} onwheelstep={wheelVol} />
             </div>
           {/if}
         {:else if control === "mini"}
@@ -389,6 +405,15 @@
   .pv { flex: none; font-size: var(--xs); color: var(--warn); }
   .pill { flex: none; display: flex; align-items: center; gap: 2px; height: 36px; padding: 0 4px; border-radius: 10px; background: rgba(255, 255, 255, .04); }
   .pill:empty { display: none; }
+  .bar.dense { padding: 0 10px; gap: 8px; }
+  .dense .now { gap: 4px; }
+  .dense .open { gap: 8px; }
+  .dense .tr { gap: 10px; }
+  .dense .pill { gap: 0; padding: 0 2px; }
+  .dense .seekrow { gap: 5px; }
+  .bar.tight { padding-inline: 8px; gap: 6px; }
+  .tight .tr { gap: 7px; }
+  .tight .open { gap: 6px; }
   .vgroup { display: flex; align-items: center; gap: 6px; padding: 0 4px; }
   .vfold { position: relative; }
   .vpop { position: absolute; bottom: 29px; left: 1px; width: 28px; height: 108px; padding: 10px 0 18px; display: flex; justify-content: center; z-index: 30; }

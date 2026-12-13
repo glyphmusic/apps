@@ -32,6 +32,7 @@
   const key = $derived(JSON.stringify([app.view, app.openList ? listId(app.openList) : null, app.openArtist, app.openProfile, app.section?.title, app.openPlugin]));
   const Current = $derived(pages[app.view]);
   let scroller: HTMLDivElement | undefined = $state();
+  let pageHeight = $state(800);
   $effect(() => {
     void key;
     void app.libraryTab;
@@ -67,7 +68,7 @@
   {#key key}<div class="fill" data-part="page-frame" in:fade={{ duration: 200 }}><svelte:boundary onerror={report}><Current />{#snippet failed(e, reset)}{@render broken(e, reset)}{/snippet}</svelte:boundary></div>{/key}
 {:else}
   <div class="frame" data-part="page-frame">
-    <div class="scroll page-scroll" data-part="page-scroll" bind:this={scroller} id={app.compact ? undefined : "main-scroll"} use:fadeEdges={{ top: pageChrome.stickyTop ? 0 : 28, bottom: 52, active: !app.compact }}>
+    <div class="scroll page-scroll" data-part="page-scroll" bind:this={scroller} bind:clientHeight={pageHeight} id={app.compact ? undefined : "main-scroll"} use:fadeEdges={{ top: pageChrome.stickyTop ? 0 : 28, bottom: app.view === "list" && pageHeight < 540 ? 16 : 52, active: !app.compact }}>
       {#key key}<div class="pg" data-part="page-content" class:revisit={isRevisit(key)} in:fade={{ duration: app.compact ? 0 : 200 }}><svelte:boundary onerror={report}><Current />{#snippet failed(e, reset)}{@render broken(e, reset)}{/snippet}</svelte:boundary></div>{/key}
     </div>
     {#if !app.compact}

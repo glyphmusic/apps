@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { menuPoint, rowEnter } from "../../ui.svelte";
   // widgets/track_row.rs track_row: quiet track row, gap 14, py 6, pl 6, pr 10,
   // radius 8, hover card colour. Cover 44 radius 6 → [bars] [E] title md
   // (playing: pink + semibold) over "artist · album" sm dim → kind chip
@@ -49,13 +50,13 @@
   }
   function menu(e: MouseEvent) {
     e.preventDefault(); e.stopPropagation();
-    app.openCtx({ x: e.clientX, y: e.clientY, track: tr, from: from ? { list: from, index } : null });
+    app.openCtx({ ...menuPoint(e), track: tr, from: from ? { list: from, index } : null });
   }
   function artistMenu(e: MouseEvent) { e.preventDefault(); e.stopPropagation(); app.openCtx({ x: e.clientX, y: e.clientY, track: null, artist: primaryArtist(tr.artist) }); }
   const stop = (f: () => void) => (e: MouseEvent) => { e.stopPropagation(); f(); };
 </script>
 
-<div data-part="song-row" class="row" class:lyrics={!!lyric} class:off={blocked || unavailable} class:sel={selected} class:menu={app.ctx?.track === tr} title={unavailable && !blocked ? t("tip.track_unavailable") : undefined} data-nav-row={selId} onclick={play} oncontextmenu={menu} onkeydown={(e) => e.key === "Enter" && play()} role="row" tabindex="-1">
+<div data-part="song-row" class="row" class:lyrics={!!lyric} class:off={blocked || unavailable} class:sel={selected} class:menu={app.ctx?.track === tr} title={unavailable && !blocked ? t("tip.track_unavailable") : undefined} data-nav-row={selId} onclick={play} oncontextmenu={menu} onkeydown={(e) => rowEnter(e, play)} role="row" tabindex="-1">
   <Cover track={tr} size={44} radius={6} />
   <div data-part="song-meta" class="tx">
     <div data-part="song-title" class="tl" class:on={playing}>
@@ -113,7 +114,7 @@
   .al { flex: 0 1 auto; }
   .link:hover { color: var(--text); text-decoration: underline; }
   .acts { flex: none; display: flex; gap: 2px; opacity: 0; transition: opacity .12s ease-out; }
-  .row:hover .acts, .row.menu .acts { opacity: 1; }
+  .row:hover .acts, .row.menu .acts, .acts:focus-within { opacity: 1; }
   .kind-txt { flex: none; }
   .m-acts { flex: none; display: flex; align-items: center; gap: 2px; }
   .mb { flex: none; width: 38px; height: 38px; display: grid; place-items: center; border-radius: 8px; }

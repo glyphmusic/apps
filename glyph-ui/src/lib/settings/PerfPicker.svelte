@@ -1,10 +1,11 @@
 <script lang="ts">
   // The two performance cards: full effects or performance mode, each shown
   // as a small picture of the background (glow + characters, or a calm glow
-  // with fewer, slower characters) and what it changes. Used by Settings >
+  // with fewer characters) and what it changes. Used by Settings >
   // Appearance > Performance and the onboarding's speed page, which marks
   // the one that suits this device (`recommended`: true = performance mode)
   // and leaves out the hints (`compact`).
+  import { animationFps } from "../animation-frames";
   import { app } from "../state.svelte";
   import { t } from "../i18n.svelte";
 
@@ -42,7 +43,7 @@
       <div class="stage" class:lite={on} aria-hidden="true">
         <pre class="chars">{(on ? LITE : FULL).join("\n")}</pre>
         {#if recommended === on}<span class="rec">{t("sp.perf.recommended")}</span>{/if}
-        <span class="fps mono">{on ? "12 fps" : "24 fps"}</span>
+        <span class="fps mono">{animationFps(on)} fps</span>
       </div>
       <div class="meta">
         <span class="lbl">{on ? t("sp.perf.on") : t("sp.perf.off")}</span>

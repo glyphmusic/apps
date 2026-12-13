@@ -1,4 +1,5 @@
 import { cubicOut } from "svelte/easing";
+import { smart } from "../smart-library.svelte";
 import { app } from "../state.svelte";
 import { collab } from "../collab.svelte";
 import { jam } from "../jam.svelte";
@@ -19,7 +20,8 @@ import { offline } from "../offline.svelte";
 // drawer from the left, settings a full screen list.
 export const phone = $state({
   npOpen: false,
-  npPull: 0,
+  /** Includes the interactive pull and the closing animation. */
+  npMounted: false,
   /** How far Now Playing is pulled up from the mini bar (px) while the
    *  finger is still down: the sheet follows the finger, then opens or
    *  falls back on release. */
@@ -266,7 +268,7 @@ export function sheetEase(t: number): number {
 }
 
 /** While a sheet moves, the moving background and loading shimmer wait. */
-function quietWhileMoving(ms: number) {
+export function quietWhileMoving(ms: number) {
   if (ms <= 1) return;
   holdStill(ms + 60);
   suspendBackground(ms + 60);
@@ -435,7 +437,9 @@ export function installAndroidBack() {
     if (app.confirm) { app.confirm = null; return true; }
     if (app.shareSheet) { app.shareSheet = null; return true; }
     if (app.pickSongs) { app.pickSongs = null; return true; }
+    if (smart.draft) { smart.draft = null; return true; }
     if (app.nameDialog) { app.nameDialog = null; return true; }
+    if (app.playlistCheckId) { app.playlistCheckId = null; return true; }
     if (app.addSongs) { app.addSongs = null; return true; }
     if (collab.accept) { collab.accept = null; return true; }
     if (jam.accept) { jam.accept = null; return true; }

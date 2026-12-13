@@ -153,7 +153,7 @@
           <InfoTip text={t("sp.appearance.intensity.desc")} under />
         </div>
         <div class="bar">
-          <ThinBar width={160} value={v.intensity} onpick={(f) => slide("intensity", f)} />
+          <ThinBar ariaLabel={t("settings.visuals.intensity")} width={160} value={v.intensity} onpick={(f) => slide("intensity", f)} />
           <span class="mono val">{Math.round(v.intensity * 100)}%</span>
         </div>
       </div>
@@ -167,7 +167,7 @@
           <InfoTip text={t("sp.appearance.music_reactivity.desc")} under />
         </div>
         <div class="bar">
-          <ThinBar width={160} value={v.music_reactivity} onpick={(f) => slide("music_reactivity", f)} />
+          <ThinBar ariaLabel={t("settings.visuals.music_reactivity")} width={160} value={v.music_reactivity} onpick={(f) => slide("music_reactivity", f)} />
           <span class="mono val">{Math.round(v.music_reactivity * 100)}%</span>
         </div>
       </div>

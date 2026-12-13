@@ -92,7 +92,7 @@
         <InfoTip text={t("bg.blur.desc")} under />
       </div>
       <div class="bar">
-        <ThinBar width={160} value={v.bg_blur ?? 0.4} onpick={(f) => slide("bg_blur", f)} />
+        <ThinBar ariaLabel={t("bg.blur")} width={160} value={v.bg_blur ?? 0.4} onpick={(f) => slide("bg_blur", f)} />
         <span class="mono val">{Math.round((v.bg_blur ?? 0.4) * 100)}%</span>
       </div>
     </div>
@@ -106,7 +106,7 @@
           <InfoTip text={t("bg.dim.desc")} under />
         </div>
         <div class="bar">
-          <ThinBar width={160} value={(v.bg_dim ?? 0.35) / 0.9} onpick={(f) => slide("bg_dim", f * 0.9)} />
+          <ThinBar ariaLabel={t("bg.dim")} valueText={`${Math.round((v.bg_dim ?? 0.35) * 100)}%`} width={160} value={(v.bg_dim ?? 0.35) / 0.9} onpick={(f) => slide("bg_dim", f * 0.9)} />
           <span class="mono val">{Math.round((v.bg_dim ?? 0.35) * 100)}%</span>
         </div>
       </div>

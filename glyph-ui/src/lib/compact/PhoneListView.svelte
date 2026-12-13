@@ -16,7 +16,6 @@
   import DownloadBadge from "../components/DownloadBadge.svelte";
   import PhoneSongRow from "./PhoneSongRow.svelte";
   import VirtualRows from "../components/VirtualRows.svelte";
-  import PlaylistDoctor from "../pages/lists/PlaylistDoctor.svelte";
   import Timeline from "../pages/lists/Timeline.svelte";
   import SkeletonSwap from "../components/SkeletonSwap.svelte";
   import Skeletons from "../pages/search/Skeletons.svelte";
@@ -608,6 +607,9 @@
         {/if}
       {/if}
       {#if l.kind === "playlist"}<IconAction name="pencil" label={t("list.edit")} onclick={() => openNameDialog([], l.id)} />{/if}
+      {#if ownPlaylist && !q && tracks.length}
+        <IconAction name="activity" label={t("doctor.title")} onclick={() => app.playlistCheckId = ownPlaylist.id} />
+      {/if}
       {#if pickable && tracks.length}<IconAction name="list-checks" label={t("pick.select")} onclick={() => app.startPicking(l)} />{/if}
     {/snippet}
     {#snippet playActs()}
@@ -704,9 +706,6 @@
     </div>
     {/if}
   {/if}
-  {#if ownPlaylist && !q && tracks.length && !pickMode && app.playlist(ownPlaylist.id)}
-    {#key ownPlaylist.id}<PlaylistDoctor playlist={ownPlaylist} />{/key}
-  {/if}
   <PluginSlot place="list" />
   {#if l.kind === "recent" && !q && app.config.stats.enabled}<Timeline />{/if}
   <SkeletonSwap loading={albumLoading}>
@@ -739,7 +738,9 @@
   .lv { position: relative; display: flex; flex-direction: column; gap: 8px; padding-top: var(--safe-top, env(safe-area-inset-top)); overflow-anchor: none; }
   .head-bg { position: absolute; top: 0; left: 0; right: 0; z-index: 0; pointer-events: none; opacity: 0; transition: opacity .35s ease-out; }
   .head-bg.on { opacity: 1; }
-  .reveal-slot { position: relative; z-index: 1; flex: none; margin-bottom: -8px; display: flex; align-items: flex-end; }
+  /* The margin must change with scrollTop, even under the global reduced motion rule.
+     A transition here can move a different control under the finger before touchend. */
+  .reveal-slot { position: relative; z-index: 1; flex: none; margin-bottom: -8px; display: flex; align-items: flex-end; transition-property: none; }
   .reveal-bar { width: 100%; height: 56px; padding: 4px 16px 16px; display: flex; align-items: center; gap: 8px; transition: opacity .08s linear; }
   .msearch {
     flex: 1; min-width: 0; height: 36px; padding: 0 6px 0 11px; border-radius: 10px;
@@ -796,6 +797,9 @@
   .pname { min-width: 0; font-size: calc(14px * var(--k)); font-weight: 600; color: var(--text); text-align: left; }
   .desc { margin: 4px 0 0; font-size: calc(13px * var(--k)); line-height: 1.4; color: var(--dim); overflow: hidden; display: -webkit-box; -webkit-line-clamp: 3; line-clamp: 3; -webkit-box-orient: vertical; overflow-wrap: anywhere; }
   .acts { margin-top: 8px; display: flex; align-items: center; gap: 4px; }
+  @media (max-width: 307px) {
+    .lv[data-kind="playlist"] .acts { margin-inline: -8px; gap: 0; }
+  }
   .dl-act { flex: none; width: 40px; height: 40px; display: grid; place-items: center; border-radius: 10px; transition: background-color .12s; }
   .dl-act:active { background: rgba(255, 255, 255, .08); }
   .play { flex: none; width: 52px; height: 52px; border-radius: 50%; background: var(--accent); display: grid; place-items: center; }

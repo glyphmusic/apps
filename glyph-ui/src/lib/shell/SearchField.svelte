@@ -135,6 +135,11 @@
 
   $effect(() => { app.searchFocused = focused; });
 
+  function pointAt(e: PointerEvent, index: number) {
+    // Opening or scrolling the list under a stationary mouse must not select a result.
+    if (e.pointerType !== "touch" && (e.movementX || e.movementY)) activeIdx = index;
+  }
+
   function scrollActiveIntoView(idx: number) {
     if (!ddEl || idx < 0) return;
     const row = ddEl.querySelector<HTMLElement>(`[data-dd-idx="${idx}"]`);
@@ -186,6 +191,7 @@
   }
 
   function key(e: KeyboardEvent) {
+    if (e.isComposing) return;
     if (open && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
       e.preventDefault();
       const delta = e.key === "ArrowDown" ? 1 : -1;
@@ -208,6 +214,8 @@
       }
       runFullSearch();
     } else if (e.key === "Escape") {
+      e.preventDefault();
+      e.stopPropagation();
       if (open && activeIdx >= 0) {
         activeIdx = -1;
         return;
@@ -223,10 +231,11 @@
   onclick={(e) => { if (!(e.target as HTMLElement)?.closest("button, .dd")) input?.focus(); }}>
   <Icon name="search" size={width == null ? 16 : 15} color="rgba(255,255,255,.55)" />
   <input bind:this={input} id="search-input" value={app.searchQuery} placeholder={t("search.placeholder")} spellcheck="false" autocomplete="off"
-    aria-expanded={open} aria-autocomplete="list"
+    role="combobox" aria-expanded={open} aria-autocomplete="list" aria-controls={open ? "search-options" : undefined}
+    aria-activedescendant={open && activeIdx >= 0 ? `search-option-${activeIdx}` : undefined}
     oninput={(e) => { app.setQuery(e.currentTarget.value); pulseSkinType(fieldEl); }}
-    onfocus={() => { focused = true; dismissed = false; }}
-    onblur={() => setTimeout(() => (focused = false), 120)}
+    onfocus={() => { focused = true; dismissed = false; activeIdx = -1; }}
+    onblur={() => setTimeout(() => { if (document.activeElement !== input) focused = false; }, 120)}
     onkeydown={key} />
   {#if app.searchQuery}
     <button class="clr" type="button" aria-label={t("tip.x")} transition:scale={{ duration: 160, start: 0.6 }}
@@ -238,7 +247,7 @@
   {#if width && !app.searchQuery}<span class="kbd mono" transition:fade={{ duration: 140 }}>{shortcut()}</span>{/if}
 
   {#if open}
-    <div data-part="search-popup" class="dd" role="listbox" bind:this={ddEl} use:smoothSize={{ axis: "y" }} in:drop out:drop={{ duration: 130 }}>
+    <div data-part="search-popup" id="search-options" class="dd" role="listbox" bind:this={ddEl} use:smoothSize={{ axis: "y" }} in:drop out:drop={{ duration: 130 }}>
       <div class="dd-in scroll" use:fadeEdges={{ top: 10, bottom: 10, minOverflow: 8 }}>
         {#if typingMode}
           {#if quickItems.length}<div class="dh">{t("search.quick_jump")}</div>{/if}
@@ -247,11 +256,11 @@
               class="it"
               style:--i={i}
               class:hi={activeIdx === i}
-              data-dd-idx={i}
+              id="search-option-{i}" data-dd-idx={i}
               role="option"
               aria-selected={activeIdx === i}
               tabindex="-1"
-              onpointerenter={() => (activeIdx = i)}
+              onpointermove={(e) => pointAt(e, i)}
               onpointerdown={(e) => { e.preventDefault(); if (e.button === 0) pickQuick(item); }}
               oncontextmenu={(e) => quickMenu(e, item)}
             >
@@ -284,7 +293,8 @@
                   {/if}
                 </span>
               </span>
-              <span class="tag">{item.kind === "list" ? (item.list.kind === "album" ? t("list.kind.album") : t("list.kind.playlist")) : item.kind === "artist" ? t("search.kind.artist") : item.kind === "song" ? t("search.kind.song") : t("search.kind.page")}</span>
+              {#if activeIdx === i}<span class="kbd mono">Enter</span>
+              {:else}<span class="tag">{item.kind === "list" ? (item.list.kind === "album" ? t("list.kind.album") : t("list.kind.playlist")) : item.kind === "artist" ? t("search.kind.artist") : item.kind === "song" ? t("search.kind.song") : t("search.kind.page")}</span>{/if}
             </div>
           {/each}
           {#if settingRows.length}
@@ -296,11 +306,11 @@
                 class="it"
                 style:--i={i}
                 class:hi={activeIdx === i}
-                data-dd-idx={i}
+                id="search-option-{i}" data-dd-idx={i}
                 role="option"
                 aria-selected={activeIdx === i}
                 tabindex="-1"
-                onpointerenter={() => (activeIdx = i)}
+                onpointermove={(e) => pointAt(e, i)}
                 onpointerdown={(e) => { e.preventDefault(); if (e.button === 0) pickSetting(row); }}
               >
                 <span class="ph sm"><Icon name={row.kind === "plugins" ? "puzzle" : "settings"} size={16} color="rgba(255,255,255,.72)" /></span>
@@ -312,9 +322,10 @@
                     <span class="t trunc">{t("settings.plugin_hint")}</span>
                   {/if}
                 </span>
+                {#if activeIdx === i}<span class="kbd mono">Enter</span>{/if}
                 {#if tog}
                   <span class="tg"><Tog on={tog.on()} label={row.kind === "opt" ? row.f.label : ""} /></span>
-                {:else if row.kind === "opt"}
+                {:else if row.kind === "opt" && activeIdx !== i}
                   <span class="tag">{t("nav.settings")}</span>
                 {/if}
               </div>
@@ -324,18 +335,18 @@
           <div
             class="it qrun"
             class:hi={activeIdx === quickItems.length + settingRows.length}
-            data-dd-idx={quickItems.length + settingRows.length}
+            id="search-option-{quickItems.length + settingRows.length}" data-dd-idx={quickItems.length + settingRows.length}
             role="option"
             aria-selected={activeIdx === quickItems.length + settingRows.length}
             tabindex="-1"
-            onpointerenter={() => (activeIdx = quickItems.length + settingRows.length)}
+            onpointermove={(e) => pointAt(e, quickItems.length + settingRows.length)}
             onpointerdown={(e) => { e.preventDefault(); runFullSearch(); }}
           >
             <span class="ph sm"><Icon name="search" size={15} color="var(--accent)" /></span>
             <span class="tx">
               <span class="t trunc">{tf("search.search_for", { q: trimmed })}</span>
             </span>
-            <span class="kbd mono">Enter</span>
+            {#if activeIdx < 0 || activeIdx === rowCount - 1}<span class="kbd mono">Enter</span>{/if}
           </div>
         {:else}
           <div class="dh">{history ? t("search.history") : t("search.recently_played")}</div>
@@ -344,11 +355,11 @@
               class="it"
               style:--i={i}
               class:hi={activeIdx === i}
-              data-dd-idx={i}
+              id="search-option-{i}" data-dd-idx={i}
               role="option"
               aria-selected={activeIdx === i}
               tabindex="-1"
-              onpointerenter={() => (activeIdx = i)}
+              onpointermove={(e) => pointAt(e, i)}
               onpointerdown={(e) => { e.preventDefault(); pickIdle(item); }}
             >
               <span class="art">
@@ -365,6 +376,7 @@
                 <span class="t trunc">{item.kind === "song" ? item.track.title : item.kind === "artist" ? item.name : item.text}</span>
                 <span class="s trunc">{item.kind === "song" ? `${t("search.kind.song")} • ${item.track.artist}` : item.kind === "artist" ? t("search.kind.artist") : t("search.kind.query")}</span>
               </span>
+              {#if activeIdx === i}<span class="kbd mono">Enter</span>{/if}
               {#if history}
                 <button class="x" aria-label={t("tip.x")} onpointerdown={(e) => { e.preventDefault(); e.stopPropagation(); app.removeSearchHistory(i); }}><Icon name="x" size={14} color="rgba(255,255,255,.7)" /></button>
               {/if}
@@ -397,10 +409,10 @@
   .dh { padding: 4px 8px 6px; font-size: calc(11.5px * var(--k)); font-weight: 600; color: rgba(255, 255, 255, .45); }
   .it { display: flex; align-items: center; gap: 11px; padding: 6px 8px; border-radius: 7px; cursor: pointer; transition: background-color .1s, transform .16s var(--ease); }
   .it:active { transform: scale(.985); }
-  .it:hover, .it.hi { background: rgba(255, 255, 255, .09); }
+  .it.hi { background: rgba(255, 255, 255, .09); }
   .art { position: relative; flex: none; display: grid; place-items: center; }
   .po { position: absolute; inset: 0; border-radius: 4px; display: grid; place-items: center; background: rgba(0, 0, 0, .45); opacity: 0; transition: opacity .12s; }
-  .it:hover .po, .it.hi .po { opacity: 1; }
+  .it.hi .po { opacity: 1; }
   .ph { width: 44px; height: 44px; border-radius: 6px; background: rgba(255, 255, 255, .07); display: grid; place-items: center; }
   .ph.sm { width: 36px; height: 36px; }
   .tx { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
@@ -411,6 +423,6 @@
   .tg { flex: none; display: flex; pointer-events: none; }
   .dsep { height: 1px; margin: 4px 6px; background: rgba(255, 255, 255, .07); }
   .x { flex: none; width: 28px; height: 28px; border-radius: 6px; display: grid; place-items: center; opacity: 0; visibility: hidden; transition: opacity .12s; }
-  .it:hover .x, .it.hi .x { opacity: 1; visibility: visible; }
+  .it.hi .x, .it:focus-within .x { opacity: 1; visibility: visible; }
   .x:hover { background: rgba(255, 255, 255, .1); }
 </style>

@@ -23,9 +23,8 @@ let xWheelEl: Element | null = null;
 let xWheelAt = 0;
 const last = new WeakMap<Element, { l: number; t: number }>();
 
-// Leave frame time for scrolling before drawing the next background or
-// loading effect. This is sampled by the effects, never reactive per frame.
-export const SCROLL_QUIET = 160;
+// Let cover reveals and adaptive ink measurements wait for scrolling to settle.
+const SCROLL_QUIET = 160;
 let scrollAt = -Infinity;
 export function scrolledLately() {
   return performance.now() - scrollAt < SCROLL_QUIET;

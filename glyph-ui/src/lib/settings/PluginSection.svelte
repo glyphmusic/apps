@@ -52,7 +52,7 @@
             {:else if i.kind === "slider"}
               <div class="sl" class:dis={i.disabled}>
                 {#if i.disabled}<div style:width="160px"></div>
-                {:else}<ThinBar width={160} value={frac(i)} step={(i.step ?? 1) / ((i.max ?? 100) - (i.min ?? 0))} live={false}
+                {:else}<ThinBar ariaLabel={i.label || i.id} valueText={shown(i)} width={160} value={frac(i)} step={(i.step ?? 1) / ((i.max ?? 100) - (i.min ?? 0))} live={false}
                     onpick={(f) => setValue(section.plugin, i.id, (i.min ?? 0) + ((i.max ?? 100) - (i.min ?? 0)) * f)} />{/if}
                 <span class="mono sv">{shown(i)}</span>
               </div>

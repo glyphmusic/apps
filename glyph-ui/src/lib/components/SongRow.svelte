@@ -71,7 +71,7 @@
   import { saveMenu } from "../pages/lists/actions";
   import { fmtMs } from "../fmt";
   import { rating, trackKey, type ListKey, type Track } from "../api/types";
-  import { tip } from "../ui.svelte";
+  import { menuPoint, rowEnter, tip } from "../ui.svelte";
   import { t, tf } from "../i18n.svelte";
   import { backend } from "../api/backend";
   import { net, netDown, checkOffline } from "../net.svelte";
@@ -141,13 +141,13 @@
   }
   function menu(e: MouseEvent) {
     e.preventDefault(); e.stopPropagation();
-    app.openCtx({ x: e.clientX, y: e.clientY, track: tr, from: from ? { list: from, index: fromIndex ?? index } : null });
+    app.openCtx({ ...menuPoint(e), track: tr, from: from ? { list: from, index: fromIndex ?? index } : null });
   }
 </script>
 
-<div data-part="song-row" class="row {deco?.class ?? ''}" class:gone={deco?.hide && !picking} class:deco-row={!!deco?.html?.row} class:lifted class:located class:off={(dimmed || deco?.dim) && !picking} style:--deco-tint={deco?.tint} class:sel={selected && !picking && !lifted} class:picking class:picked class:menu={!lifted && app.ctx?.track === tr} title={unavailable && !blocked ? t("tip.track_unavailable") : undefined} data-nav-row={index} onclick={play} oncontextmenu={menu}
+<div data-part="song-row" data-current={playing} data-selected={picking ? picked : selected} class="row {deco?.class ?? ''}" class:gone={deco?.hide && !picking} class:deco-row={!!deco?.html?.row} class:lifted class:located class:off={(dimmed || deco?.dim) && !picking} style:--deco-tint={deco?.tint} class:sel={selected && !picking && !lifted} class:picking class:picked class:menu={!lifted && app.ctx?.track === tr} title={unavailable && !blocked ? t("tip.track_unavailable") : undefined} data-nav-row={index} onclick={play} oncontextmenu={menu}
   onpointerenter={hoverIn} onpointerleave={hoverOut}
-  onpointerdown={(e) => draggable && !picking && e.button === 0 && ondragstart?.(e)} onkeydown={(e) => e.key === "Enter" && play()} role="row" tabindex="-1" aria-selected={picking ? picked : undefined}>
+  onpointerdown={(e) => draggable && !picking && e.button === 0 && ondragstart?.(e)} onkeydown={(e) => rowEnter(e, play)} role="row" tabindex="-1" aria-selected={picking ? picked : undefined}>
   <span data-part="song-index" class="num">
     {#if lifted}
       <span class="grip"><Icon name="grip-vertical" size={14} color="var(--text)" /></span>
@@ -195,7 +195,7 @@
 </div>
 
 <style>
-  .row { container-type: inline-size; display: flex; align-items: center; gap: 14px; height: 56px; padding: 0 10px; border-radius: 8px; cursor: pointer; transition: background-color .12s ease-out; min-width: 0; }
+  .row { container-type: inline-size; display: flex; align-items: center; gap: var(--song-gap, 14px); height: 56px; padding: 0 var(--song-inset, 10px); border-radius: 8px; cursor: pointer; transition: background-color .12s ease-out; min-width: 0; }
   .row:not(.lifted):hover, .row.menu { background: rgba(255, 255, 255, .05); transition-duration: .12s; }
   .row:not(:hover) { transition-duration: .24s; }
   .row.lifted { background: hsl(0 0% 18%); cursor: grabbing; }
@@ -234,7 +234,7 @@
   @container (max-width: 699px) { .al { display: none; } }
   .by { flex: none; width: 22px; display: inline-flex; }
   .like { flex: none; opacity: 0; transition: opacity .12s; }
-  .like.keep, .row:hover .like { opacity: 1; }
+  .like.keep, .row:hover .like, .like:focus-within { opacity: 1; }
   .du { flex: none; width: 40px; font-size: var(--sm); color: var(--faint); }
   .more { flex: none; width: 28px; height: 28px; display: grid; place-items: center; border-radius: 6px; }
   .more:hover { background: rgba(255, 255, 255, .08); }

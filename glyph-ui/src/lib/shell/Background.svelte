@@ -114,7 +114,7 @@
   const videoActive = $derived(
     app.videoMode && (app.compact ? (phone.npOpen || phone.npRise > 0) : app.view === "now_playing"),
   );
-  const compactCovered = $derived(app.compact && phone.npOpen);
+  const compactCovered = $derived(app.compact && phone.npMounted);
   const pauseBackground = $derived(app.splash || app.settingsOpen || app.onboarding || videoActive || compactCovered ||
     (!activity.focused && !!app.config?.visuals.throttle_unfocused));
   $effect(() => { glow?.setPaused(pauseBackground); });

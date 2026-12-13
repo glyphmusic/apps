@@ -14,6 +14,7 @@
   import { cubicOut } from "svelte/easing";
   import Icon from "../components/Icon.svelte";
   import Avatar from "../pages/profile/Avatar.svelte";
+  import { editRule } from "../smart-library.svelte";
   import { app } from "../state.svelte";
   import { fadeEdges } from "../ui.svelte";
   import { drag, sheetIn, sheetOut, shouldClose } from "../compact/cstate.svelte";
@@ -28,6 +29,7 @@
   import { openWebMini } from "../web-mini.svelte";
   import { deviceIcon, thisIcon, thisName, type DeviceX } from "../connect";
   import { smoothSize } from "../motion";
+  import { menuKeys } from "./menu/keyboard";
 
   type Row = { kind: "row"; icon: string; label: string; on?: boolean; danger?: boolean; submenu?: "sleep"; run: () => void } | { kind: "account_head"; handle: string; avatar: string | null } | { kind: "caption"; text: string } | { kind: "sep" };
   // Kept after the menu closed so the fade-out can still draw it.
@@ -217,8 +219,8 @@
         break;
       }
       case "create": {
-        // Library + button (phone): a new playlist or a new folder.
         plain("list-music", t("library.playlist.new"), () => (app.nameDialog = { tracks: [] }));
+        plain("sparkles", t("smart.new"), () => editRule());
         plain("folder-plus", t("library.folder.new"), () => app.newFolder());
         break;
       }
@@ -290,7 +292,9 @@
         class:sub-active={!mobile && !!r.submenu && subOpen === r.submenu}
         class:danger={r.danger}
         role="menuitem"
-        onclick={r.run}
+        aria-haspopup={!mobile && r.submenu ? "menu" : undefined}
+        aria-expanded={!mobile && r.submenu ? subOpen === r.submenu : undefined}
+        onclick={!mobile && r.submenu ? () => openSub("sleep") : r.run}
         onpointerenter={!mobile ? () => { if (r.submenu) openSub(r.submenu); else scheduleCloseSub(); } : undefined}
         onpointerleave={!mobile && r.submenu ? scheduleCloseSub : undefined}
       >
@@ -363,7 +367,7 @@
     </div>
   {:else}
     <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-    <div class="bd" data-control-menu onpointerdown={close} oncontextmenu={(e) => { e.preventDefault(); close(); }} onwheel={close} transition:fade|global={{ duration: 110 }} onoutrostart={(e) => ((e.currentTarget as HTMLElement).style.pointerEvents = "none")}>
+    <div class="bd" data-control-menu use:menuKeys={() => { cancelCloseSub(); subOpen = null; }} onpointerdown={close} oncontextmenu={(e) => { e.preventDefault(); close(); }} onwheel={close} transition:fade|global={{ duration: 110 }} onoutrostart={(e) => ((e.currentTarget as HTMLElement).style.pointerEvents = "none")}>
       <div class="menu" role="menu" tabindex="-1" use:smoothSize={{ axis: "y" }} in:fly|global={{ y: 6, duration: 140, easing: cubicOut }} out:fly|global={{ y: 6, duration: 110, easing: cubicOut }}
         style:left="{left}px" style:bottom={up ? `${vh - edge}px` : undefined} style:top={up ? undefined : `${edge}px`}
         onpointerdown={(e) => e.stopPropagation()} oncontextmenu={(e) => { e.preventDefault(); e.stopPropagation(); }}>

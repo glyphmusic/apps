@@ -22,6 +22,8 @@ moves in a single frame.
   it never makes the user wait.
 - **Calm when idle.** Only the background glow and small accents keep moving
   on their own; nothing blinks for attention.
+- Target 60 fps with Full effects and 24 fps in Performance mode on both
+  desktop and phone. Keep the glow and its characters on the same frame.
 - Respect reduced motion where the platform asks for it.
 
 Implementation helpers: `Slide` (app.rs) for in/out panels,

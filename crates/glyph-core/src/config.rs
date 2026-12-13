@@ -519,8 +519,7 @@ pub struct VisualsConfig {
     /// Colour theme id (accent, background glow, base): see the app's
     /// `theme::THEMES`, or `plugin:<id>` for an installed theme plugin.
     pub theme: String,
-    /// Lower the background animation's frame rate while Glyph is not the
-    /// active window (saves power). Off: full rate all the time.
+    /// Pause the glow and background videos while Glyph is inactive.
     pub throttle_unfocused: bool,
     /// Shape of the background glow: "" = a new one with every song, else
     /// one shape always ("strahl", "band", "sonnenaufgang", "horizont", "solid").
@@ -530,9 +529,9 @@ pub struct VisualsConfig {
     /// base colour.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub solid_color: String,
-    /// Performance mode: the background samples coarser and draws at half
-    /// the frame rate, ASCII effects and blur behind panels are off. Stays
-    /// on this device (not synced: a phone and a desktop differ).
+    /// Full effects target 60 fps. Performance mode targets 24 fps on a
+    /// coarser grid and disables ASCII effects and blur behind panels.
+    /// Each device keeps its own choice.
     #[serde(default)]
     pub performance_mode: bool,
     /// Who draws the background animation: "" (or "gpu") the graphics card,

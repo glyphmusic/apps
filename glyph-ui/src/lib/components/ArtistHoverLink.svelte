@@ -23,7 +23,7 @@
   import { compactCount, isVerified } from "../pages/lists/actions";
   import { isArtistInfoLoading } from "../state/artist-cache";
   import { app } from "../state.svelte";
-  import { fx } from "../ui.svelte";
+  import { fx, rowEnter } from "../ui.svelte";
   import { t, tf } from "../i18n.svelte";
   import { primaryArtist, type ArtistInfo, type Track } from "../api/types";
 
@@ -143,13 +143,19 @@
     const r = linkEl.getBoundingClientRect();
     const cardH = cardEl?.offsetHeight || 184;
     const vw = window.innerWidth;
-    const vh = window.innerHeight;
+    const scroll = linkEl.closest("#main-scroll")?.getBoundingClientRect();
+    const bottom = scroll?.bottom ?? window.innerHeight;
     let x = r.left;
     if (x + CARD_W > vw - PAD) x = vw - CARD_W - PAD;
     if (x < PAD) x = PAD;
-    const fitsBelow = r.bottom + GAP + cardH <= vh - PAD;
+    const fitsBelow = r.bottom + GAP + cardH <= bottom - PAD;
     above = !fitsBelow && r.top - GAP - cardH >= PAD;
-    const y = above ? r.top - GAP - cardH : Math.min(vh - cardH - PAD, r.bottom + GAP);
+    // If neither side fits vertically, keep the artist link reachable beside the card.
+    if (!fitsBelow && !above) {
+      if (r.right + GAP + CARD_W <= vw - PAD) x = r.right + GAP;
+      else if (r.left - GAP - CARD_W >= PAD) x = r.left - GAP - CARD_W;
+    }
+    const y = above ? r.top - GAP - cardH : Math.min(bottom - cardH - PAD, r.bottom + GAP);
     left = Math.round(x);
     top = Math.round(Math.max(PAD, y));
   }
@@ -210,16 +216,18 @@
     if (!open) return;
     const onScroll = () => closeNow();
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") closeNow();
+      if (e.key !== "Escape") return;
+      closeNow();
+      if (!document.querySelector('[aria-modal="true"], [role="menu"]')) e.preventDefault();
     };
     const sc = document.getElementById("main-scroll");
     sc?.addEventListener("scroll", onScroll, { passive: true });
     window.addEventListener("resize", place, { passive: true });
-    window.addEventListener("keydown", onKey);
+    window.addEventListener("keydown", onKey, true);
     return () => {
       sc?.removeEventListener("scroll", onScroll);
       window.removeEventListener("resize", place);
-      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("keydown", onKey, true);
     };
   });
 
@@ -274,7 +282,7 @@
     onpointerenter={onCardEnter}
     onpointerleave={onCardLeave}
     onclick={openProfile}
-    onkeydown={(e) => e.key === "Enter" && app.openArtistPage(targetName)}
+    onkeydown={(e) => rowEnter(e, () => app.openArtistPage(targetName))}
     transition:fly={{ y: fx.reduce ? 0 : above ? 5 : -5, duration: fx.reduce ? 0 : 150, easing: cubicOut }}
   >
     {#if banner}

@@ -90,6 +90,7 @@
       </Row>
       <Row label={t("sp.crossfade")} info={t("sp.crossfade.desc")}>
         <ThinBar
+          ariaLabel={t("sp.crossfade")}
           width={180}
           value={au.crossfade_s / 20}
           step={1 / 20}

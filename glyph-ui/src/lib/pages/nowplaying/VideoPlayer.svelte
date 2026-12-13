@@ -8,8 +8,10 @@
   import { cubicOut } from "svelte/easing";
   import Icon from "../../components/Icon.svelte";
   import ErrorCode from "../../components/ErrorCode.svelte";
+  import { seekSlider } from "../../components/slider";
   import ThinBar from "../../components/ThinBar.svelte";
   import { app } from "../../state.svelte";
+  import { activity } from "../../window-activity.svelte";
   import { t } from "../../i18n.svelte";
   import { ERROR_CODES, extractErrorCode, stripErrorCode } from "../../errors";
   import { fmtTime } from "../../fmt";
@@ -35,7 +37,6 @@
   let nativeFullscreen = $state(false);
 
   let hideTimer = 0;
-  let demoRaf = 0;
 
   const isFullscreen = $derived(nativeFullscreen || pseudoFullscreen);
   const playing = $derived(videoState.playing);
@@ -86,27 +87,11 @@
     qualityOpen = false;
   });
 
-  // Demo cinema renderer loop (time itself advances in VideoHost).
+  // Paint once per demo clock update, including seeks while paused.
   $effect(() => {
-    if (!isDemo || !canvasEl) {
-      cancelAnimationFrame(demoRaf);
-      return;
-    }
-    const canvas = canvasEl;
-    const ctx = canvas.getContext("2d");
-    if (!ctx) return;
-
-    let running = true;
-    const draw = () => {
-      if (!running) return;
-      renderDemoFrame(ctx, canvas.width, canvas.height, videoState.position, videoState.duration);
-      demoRaf = requestAnimationFrame(draw);
-    };
-    demoRaf = requestAnimationFrame(draw);
-    return () => {
-      running = false;
-      cancelAnimationFrame(demoRaf);
-    };
+    if (!isDemo || !canvasEl || activity.hidden) return;
+    const ctx = canvasEl.getContext("2d");
+    if (ctx) renderDemoFrame(ctx, canvasEl.width, canvasEl.height, pos, dur);
   });
 
   function renderDemoFrame(
@@ -267,9 +252,8 @@
     bumpControls();
   }
 
-  function seekTo(fraction: number) {
-    if (!dur) return;
-    videoState.seek(fraction * dur);
+  function seekTo(seconds: number) {
+    videoState.seek(seconds);
     bumpControls();
   }
 
@@ -313,7 +297,6 @@
 
   onDestroy(() => {
     clearTimeout(hideTimer);
-    cancelAnimationFrame(demoRaf);
   });
 </script>
 
@@ -413,11 +396,9 @@
 
       <div class="ov-bot" onclick={(e) => e.stopPropagation()} onkeydown={() => {}} role="presentation">
         <div class="seek-row">
-          <ThinBar
+          <ThinBar {...seekSlider(dur, frac, seekTo)}
             width="100%"
-            value={frac}
             live={false}
-            onpick={seekTo}
             label={dur ? (f) => fmtTime(f * dur) : undefined}
           />
         </div>
@@ -441,7 +422,7 @@
             </button>
             {#if !compact}
               <div class="vol-bar">
-                <ThinBar width={74} value={muted ? 0 : vol} onpick={(f) => { videoState.volume = f; videoState.muted = f <= 0.01; }} />
+                <ThinBar ariaLabel={t("connect.volume")} width={74} value={muted ? 0 : vol} onpick={(f) => { videoState.volume = f; videoState.muted = f <= 0.01; }} />
               </div>
             {/if}
 
