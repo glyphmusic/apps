@@ -18,6 +18,7 @@
   import { press } from "../ui.svelte";
   import { t, tf } from "../i18n.svelte";
   import { playListTracks, playingFrom } from "../pages/lists/actions";
+  import { checkScope, sheetPosition } from "../pages/lists/doctor-position";
   import PlayGlyph from "../components/PlayGlyph.svelte";
   import { warmCovers } from "../components/Cover.svelte";
   import { ensureCoverPalette } from "./cover-palette.svelte";
@@ -247,6 +248,8 @@
     if (app.view === "artist" && app.openArtist) return app.artists[app.openArtist.toLowerCase()]?.tracks ?? [];
     return [];
   });
+  const resumeCheck = $derived(ownList && app.openList?.kind === "playlist" && barTracks.length &&
+    sheetPosition(checkScope(app.config.server_url, app.account?.handle, app.openList.id)) ? app.openList.id : null);
   const barPlayable = $derived(barTracks.some((x) => app.allowed(x)));
   const barHere = $derived.by(() => {
     if (!app.player.current) return false;
@@ -409,6 +412,11 @@
     <div class="backbar over" bind:this={barEl} style:background="rgba(10, 10, 10, {barBgK})">
       <IconAction name="arrow-left" onclick={back} />
       <span class="bt"><span class="bti trunc" style:opacity={titleK} style:transform={lift(titleK)}>{barTitle}</span></span>
+      {#if resumeCheck && playK > 0}
+        <span style:opacity={playK} inert={playK < 0.2}>
+          <IconAction name="activity" label={t("doctor.title")} onclick={() => app.playlistCheckId = resumeCheck} />
+        </span>
+      {/if}
       {@render barPlayBtn()}
       {#if app.openList}
         <IconAction name="ellipsis-vertical" label={t("ctx.more")} onclick={(e) => app.openCtx({ x: e.clientX, y: e.clientY, track: barTracks[0] ?? null, list: app.openList! })} />

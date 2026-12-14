@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { tick } from "svelte";
+  import { tick, untrack } from "svelte";
   import { dialogFocus } from "../../dialog-focus";
   import { fade } from "svelte/transition";
   import type { Playlist, Track } from "../../api/types";
@@ -19,11 +19,12 @@
   import { netDown } from "../../net.svelte";
   import { inspectPlaylist, type Finding } from "./doctor";
   import { CheckFeedback } from "./doctor-feedback.svelte";
+  import { checkScope, rememberSheet, restoreSheet, sheetPosition } from "./doctor-position";
 
   let { playlist, sidebar = false }: { playlist: Playlist; sidebar?: boolean } = $props();
   let panel = $state<HTMLElement>();
   let pull = $state(0);
-  let limit = $state(10);
+  let results = $state<HTMLDivElement>();
   let removing = $state(false);
   let expanded = $state<string | null>(null);
   const actionSize = $derived(sidebar ? 32 : 48);
@@ -32,13 +33,42 @@
     && app.config.taste?.enabled !== false && app.config.taste?.server_collab !== false
     && !/^(off|direct)$/i.test(app.config.server_url.trim()) && backend().kind !== "demo"
     && !!globalThis.crypto?.subtle);
-  const scope = $derived("glyph:playlist-check:" + JSON.stringify([app.config.server_url, app.account?.handle, playlist.id]));
+  const scope = $derived(checkScope(app.config.server_url, app.account?.handle, playlist.id));
   const feedback = $derived(new CheckFeedback(scope, online, !!app.account));
   const hidden = $derived(findings.filter(item => feedback.hidden.has(item.occurrence)));
   const items = $derived(findings.filter(item => !feedback.hidden.has(item.occurrence))
     .sort((a, b) => feedback.rank(b) - feedback.rank(a)));
-  let showHidden = $state(false);
+  const saved = untrack(() => sidebar ? undefined : sheetPosition(scope));
+  let limit = $state(saved?.limit ?? 10);
+  let showHidden = $state(saved?.showHidden ?? false);
+  let resuming = $state(!!saved);
+  let jumped: number | undefined;
   let failed = $state<string | null>(null);
+
+  function stopResume() { resuming = false; }
+
+  // Capture the rendered playlist before its parent clears the selection.
+  $effect(() => {
+    if (sidebar || !panel || !results) return;
+    const dialog = panel, list = results, key = scope, rows = findings;
+    const remember = () => rememberSheet(key, list, rows, limit, showHidden, jumped);
+    dialog.addEventListener("outrostart", remember);
+    return () => dialog.removeEventListener("outrostart", remember);
+  });
+
+  // Feedback and availability can reorder the results after the first paint.
+  // Keep the anchor in view until the listener takes over.
+  $effect.pre(() => {
+    if (!resuming || !saved?.occurrence) return;
+    const index = items.findIndex(item => item.occurrence === saved.occurrence);
+    if (index >= limit) limit += 20 * Math.ceil((index + 1 - limit) / 20);
+  });
+  $effect(() => {
+    if (!resuming || !saved || !results) return;
+    void items;
+    void hidden;
+    restoreSheet(results, saved, findings);
+  });
 
   $effect(() => {
     const current = feedback;
@@ -48,7 +78,10 @@
   async function reveal(item: Finding) {
     expanded = null;
     const found = await revealPlaylistEntry(playlist, item.index, item.track);
-    if (found && !sidebar && app.playlistCheckId === playlist.id) close();
+    if (found && !sidebar && app.playlistCheckId === playlist.id) {
+      jumped = item.index;
+      close();
+    }
   }
 
   async function rate(item: Finding, vote: number) {
@@ -134,7 +167,7 @@
 <svelte:window onkeydowncapture={dismissActions} />
 
 {#snippet result(item: Finding)}
-  <button class="jump" type="button" disabled={!!decoOf(item.track)?.hide}
+  <button class="jump" data-finding={sidebar ? undefined : item.index} type="button" disabled={!!decoOf(item.track)?.hide}
     use:tip={sidebar ? t("doctor.jump") : undefined}
     aria-label={`${t("doctor.jump")} · ${item.index + 1} · ${item.track.title} · ${item.track.artist} · ${t("doctor." + item.issue)}`}
     onclick={() => reveal(item)}>
@@ -156,7 +189,7 @@
     </div>
     <IconButton name="x" size={sidebar ? 16 : 18} box={actionSize} label={t("common.close")} notip={!sidebar} onclick={close} />
   </header>
-  <div class="results scroll">
+  <div class="results scroll" bind:this={results}>
     {#each items.slice(0, limit) as item, row (item.occurrence)}
       {@const tr = item.track}
       {@const scopeLabel = t(feedback.shares(item) ? "doctor.shared" : "doctor.local")}
@@ -191,7 +224,7 @@
     {#if items.length > limit}<Button kind="text" onclick={showMore}>{t("artist.more")}</Button>{/if}
     {#if hidden.length}
       <div class="hidden-toggle">
-        <Button kind="text" icon={showHidden ? "chevron-up" : "chevron-down"} onclick={() => showHidden = !showHidden}>
+        <Button kind="text" icon={showHidden ? "chevron-down" : "chevron-right"} onclick={() => showHidden = !showHidden}>
           {tf("doctor.hidden", { count: hidden.length })}
         </Button>
       </div>
@@ -217,6 +250,7 @@
       <div class="panel" data-part="dialog" role="dialog" aria-modal="true" aria-labelledby="playlist-check-title" tabindex="-1"
         bind:this={panel} use:dialogFocus class:settle={pull === 0} style:transform={pull ? `translateY(${pull}px)` : undefined}
         in:sheetIn|global out:sheetOut|global
+        onpointerdowncapture={stopResume} onwheelcapture={stopResume} onkeydowncapture={stopResume}
         use:drag={{
           axis: "y", onlyAtTop: () => true,
           move: (_, dy) => pull = Math.max(0, dy),

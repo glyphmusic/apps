@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- On desktop, playlist check opens beside the playlist. Select a finding to jump to the exact song without starting playback. Rate findings with the thumbs or use the three dots to hide a finding, search for a song or remove it from the playlist. Hidden findings can be restored. Local ratings stay on your device.
+- On desktop, playlist check opens beside the playlist. Select a finding to jump to the exact song without starting playback. On phones, reopen the check from the top bar to return to the same finding. Rate findings with the thumbs or use the three dots to hide a finding, search for a song or remove it from the playlist. Hidden findings can be restored. Local ratings stay on your device.
 
 ## 0.19.0 - 2026-12-14
 
