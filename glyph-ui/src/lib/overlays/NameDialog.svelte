@@ -91,7 +91,7 @@
           if (pub && p?.local_only) await setPlaylistStorage(editId, p.auto_download ? 2 : 1);
           if (inProfile !== !!pub) await backend().call("profile_toggle_playlist", { id: editId });
         }
-        if (typed !== initial?.name) app.renamePlaylist(editId, typed);
+        if (typed !== initial?.name) await app.renamePlaylist(editId, typed);
         close();
       } catch (e) {
         app.toastProblem(errText(e));

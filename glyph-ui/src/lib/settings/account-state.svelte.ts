@@ -5,12 +5,13 @@
 // page is the default sign-in; on any other server sign-in stays in the app
 // (its own page only opens after a warning, it could read the password).
 import { backend } from "../api/backend";
+import { makeSetup, setup } from "./account-setup.svelte";
 import { admin } from "../admin/admin.svelte";
 import { app } from "../state.svelte";
 import { t, tf } from "../i18n.svelte";
 import { errText, openUrl, saveText } from "./util";
 import { extractErrorCode } from "../errors";
-import type { AccountStatus, LoginPoll, LoginStart } from "./types";
+import type { AccountStatus, LoginPoll, LoginStart, ProfileSettingsData } from "./types";
 
 type Login =
   | { kind: "idle" }
@@ -27,6 +28,9 @@ export const ac = $state({
   notice: null as { text: string; ok: boolean } | null,
   recovery: null as string | null,
   recoveryVisible: false,
+  recoveryHandle: "",
+  setupLoading: false,
+  statusFailed: false,
   /** Signed-out form: "create account" instead of "sign in". */
   register: false,
   /** On the public server the browser page is the default; this shows the in-app form instead. */
@@ -61,7 +65,7 @@ export function errMessage(e: unknown): string {
 
 export async function loadStatus() {
   const s = await backend().call<AccountStatus>("account_status");
-  if (s) ac.st = s;
+  if (s) { ac.st = s; ac.statusFailed = false; }
   return s;
 }
 
@@ -70,7 +74,7 @@ export function pageOpened() {
   ac.notice = null;
   app.ensureOwnProfile();
   if (app.account?.handle && app.backendState.kind === "ready") admin.refresh(app.account.handle);
-  return loadStatus();
+  return loadStatus().catch(() => { ac.statusFailed = true; });
 }
 
 /** Runs an account call and shows its outcome as a toast when signed in. */
@@ -84,7 +88,7 @@ async function call<T>(cmd: string, args: Record<string, unknown>, done: (r: T) 
   loadStatus();
 }
 
-export function setMode(register: boolean) { ac.register = register; ac.notice = null; ac.login = { kind: "idle" }; }
+export function setMode(register: boolean) { if (!register) setup.retry = null; ac.register = register; ac.notice = null; ac.login = { kind: "idle" }; }
 
 let loginSeq = 0;
 /** Sign in with the server's browser page (passkey, password there) or a pairing code. */
@@ -138,17 +142,53 @@ export async function submitPassword(handle: string, pw: string, pw2: string): P
   handle = handle.trim();
   if (!handle || !pw) { ac.login = { kind: "failed", text: t("account.err.fill") }; return false; }
   if (ac.register && pw !== pw2) { ac.login = { kind: "failed", text: t("account.err.pw_mismatch") }; return false; }
+  const register = ac.register;
+  if (register) {
+    const id = handle.replace(/^@/, "").toLowerCase();
+    setup.active = setup.retry ?? makeSetup("register", id);
+    setup.active.handle = id;
+    setup.active.later = false;
+    setup.retry = null;
+  } else setup.retry = null;
   ac.busy = true; ac.login = { kind: "idle" };
   try {
-    const r = await backend().call<{ recovery_code?: string | null; handle: string }>("account_password_submit", { handle, password: pw, register: ac.register });
-    ac.recovery = r?.recovery_code ?? null; ac.recoveryVisible = false;
-    app.toast(tf("account.toast.signed_in", { handle: r?.handle ?? handle }));
-    await loadStatus();
-    ac.busy = false;
+    const r = await backend().call<{ recovery_code?: string | null; handle: string }>("account_password_submit", { handle, password: pw, register });
+    if (!r?.handle) throw new Error("login_failed");
+    ac.recovery = r.recovery_code ?? null;
+    ac.recoveryHandle = r.handle;
+    ac.recoveryVisible = false;
+    if (register && setup.active) {
+      setup.active.handle = r.handle;
+      setup.active.pending = false;
+    } else app.toast(tf("account.toast.signed_in", { handle: r.handle }));
+    ac.inApp = false;
+    ac.register = false;
+    // A failed status refresh must never turn a successful signup into a retry.
+    ac.st = null;
+    void loadStatus().catch(() => { ac.statusFailed = true; });
     return true;
-  } catch (e) { ac.login = { kind: "failed", text: errMessage(e), code: errCode(e) }; }
-  ac.busy = false;
-  return false;
+  } catch (e) {
+    if (register) {
+      setup.retry = setup.active;
+      setup.active = null;
+    }
+    ac.login = { kind: "failed", text: errMessage(e), code: errCode(e) };
+    return false;
+  } finally { ac.busy = false; }
+}
+
+export async function editSetup() {
+  const handle = app.account?.handle;
+  if (!handle || ac.setupLoading || setup.active) return;
+  ac.setupLoading = true;
+  try {
+    const s = await backend().call<ProfileSettingsData>("profile_settings");
+    if (s && handle === app.account?.handle) {
+      setup.offer = null;
+      setup.active = makeSetup("edit", handle, s);
+    }
+  } catch (e) { app.toastProblem(errMessage(e)); }
+  finally { ac.setupLoading = false; }
 }
 
 export function unlockKeys(pw: string, done: () => void) {
@@ -203,7 +243,7 @@ export function redeemSupporter(code: string, done: () => void) {
 }
 
 export function newRecoveryCode() {
-  call<string>("account_recovery", {}, (code) => { ac.recovery = code; ac.recoveryVisible = false; });
+  call<string>("account_recovery", {}, (code) => { ac.recovery = code; ac.recoveryHandle = ac.st?.handle ?? ""; ac.recoveryVisible = false; });
 }
 
 export async function copyRecovery(copy: (s: string) => Promise<boolean>) {
@@ -212,7 +252,7 @@ export async function copyRecovery(copy: (s: string) => Promise<boolean>) {
 
 export function downloadRecovery() {
   if (!ac.recovery) return;
-  const handle = ac.st?.handle ?? "";
+  const handle = ac.recoveryHandle;
   try { saveText(`glyph-recovery-code-${handle}.txt`, tf("account.recovery.file", { handle, code: ac.recovery })); app.toast(t("account.recovery.saved")); }
   catch (e) { app.toastProblem(tf("sp.transfer.error", { e: errText(e) })); }
 }

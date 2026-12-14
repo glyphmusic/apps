@@ -3,6 +3,7 @@
 // to the core; the Connect panel watches for updates while visible. Commands are listed at
 // the top of api/demo/extra.ts.
 import { backend } from "./api/backend";
+import { onWeb } from "./web";
 import { app } from "./state.svelte";
 import { t } from "./i18n.svelte";
 import type { Track } from "./api/types";
@@ -137,6 +138,10 @@ export function spawnBurst(reaction: Reaction) {
 
 export const QUEUE_SHOWN = 20;
 export const FEED_SHOWN = 8;
+export function jamAvailable() {
+  return !onWeb() && app.account != null && !/^(off|direct)$/i.test(app.config?.server_url?.trim() ?? "");
+}
+
 export const jamActive = () => jam.state != null;
 
 /** problem(): server error codes to texts. */

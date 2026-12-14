@@ -1,6 +1,8 @@
 // Keyboard shortcuts (ui/keys.rs SHORTCUTS, ui/mod.rs actions). Keys are
 // written like the app's config: "secondary-k" = Ctrl on Windows/Linux,
 // Cmd on macOS. The user's own keys come from config.ui.keys.
+import { setup } from "./settings/account-setup.svelte";
+import { crop, cancelCrop } from "./pages/profile/crop.svelte";
 import { smart } from "./smart-library.svelte";
 import { audioFx } from "./audio-fx.svelte";
 import { app } from "./state.svelte";
@@ -119,11 +121,30 @@ export function installKeys(focusSearch: () => void): () => void {
   const views = ["home", "search", "library", "now_playing"] as const;
   const down = (e: KeyboardEvent) => {
     if (e.isComposing || (e.key === "Escape" && e.defaultPrevented)) return;
+    if (setup.back) {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        if (crop.dlg) cancelCrop(); else setup.back();
+      }
+      return;
+    }
+    if (e.key === "F5" && !e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey) {
+      e.preventDefault();
+      if (!e.repeat && app.ready && !app.settingsOpen && !app.onboarding && !app.confirm &&
+          !app.changelogOpen && !app.playlistCheckId && !app.artistAbout && !smart.draft && !app.nameDialog && !app.feedbackOpen) {
+        void app.refreshPage();
+      }
+      return;
+    }
     if (app.confirm) {
       if (e.key === "Escape") app.confirm = null;
       return;
     }
     if (app.changelogOpen) return;
+    if (app.artistAbout) {
+      if (e.key === "Escape") app.artistAbout = null;
+      return;
+    }
     if (app.playlistCheckId) {
       if (e.key === "Escape") app.playlistCheckId = null;
       return;
@@ -224,7 +245,7 @@ export function installKeys(focusSearch: () => void): () => void {
     if (runPluginShortcut(k, typing)) e.preventDefault();
   };
   const mouse = (e: MouseEvent) => {
-    if (app.settingsOpen || app.nameDialog || app.feedbackOpen || app.confirm || app.playlistCheckId || smart.draft) return;
+    if (app.settingsOpen || app.nameDialog || app.feedbackOpen || app.confirm || app.playlistCheckId || app.artistAbout || smart.draft) return;
     if (e.button === 3) app.back();
     else if (e.button === 4) app.forward();
   };

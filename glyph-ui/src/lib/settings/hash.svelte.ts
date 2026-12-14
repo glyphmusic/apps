@@ -13,6 +13,7 @@ const PREFIX = "#settings";
 
 const SUB_SLUGS: Record<string, string> = {
   "sp.sub.general": "general",
+  "sp.sub.home": "home",
   "sp.sub.content": "content",
   "settings.sources": "sources",
   "sp.sub.player": "player",

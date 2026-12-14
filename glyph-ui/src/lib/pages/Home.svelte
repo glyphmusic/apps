@@ -10,6 +10,7 @@
   import HomeCards from "./home/HomeCards.svelte";
   import HomeSection from "./home/HomeSection.svelte";
   import LookBlock from "./home/LookBlock.svelte";
+  import Community from "./home/Community.svelte";
   import Personalized from "./home/Personalized.svelte";
   import HScroll from "./home/HScroll.svelte";
   import SongCard from "./home/SongCard.svelte";
@@ -19,24 +20,33 @@
   import MixCard from "./home/MixCard.svelte";
   import CardSkeleton from "./home/CardSkeleton.svelte";
   import Icon from "../components/Icon.svelte";
+  import IconButton from "../components/IconButton.svelte";
   import PluginSlot from "../components/PluginSlot.svelte";
   import { app } from "../state.svelte";
   import { iconOv } from "../icon-overrides.svelte";
   import { onWeb } from "../web";
   import { dismissInstallBanner, openInstallSheet, pwa, triggerNativeInstall } from "../pwa.svelte";
   import { t } from "../i18n.svelte";
+  import type { HomeFeed } from "../state/types";
   import { uniqBy } from "../fmt";
   import { listId, trackKey, type ListKey, type Track } from "../api/types";
   import { slide } from "svelte/transition";
+  import { cubicOut } from "svelte/easing";
   import { leave } from "../motion";
   import { fx } from "../ui.svelte";
-  import { isReleaseHidden } from "../notifications.svelte";
-  import { arrange, layout } from "../layout.svelte";
+  import { hideHomeReleases, isReleaseHidden } from "../notifications.svelte";
+  import type { Snippet } from "svelte";
+  import { homeSections } from "./home/sections.svelte";
+  import { setTab } from "../settings/settings.svelte";
 
-  // Plugin looks can put the sections in order or hide them (layout.svelte.ts).
-  const PARTS = ["greeting", "cards", "new_releases", "mixes", "recs", "recent", "community_played", "community_liked", "trending"] as const;
-  const blocks = $derived(new Map((layout.shell.blocks ?? []).map((b) => ["block_" + b.id, b])));
-  const parts = $derived(arrange([...blocks.keys(), ...PARTS], layout.areas.home));
+  const parts = $derived(homeSections.visible);
+  const showPlayed = $derived(parts.includes("charts") && homeSections.sources.includes("community_played"));
+  const showLiked = $derived(parts.includes("charts") && homeSections.sources.includes("community_liked"));
+
+  function customize() {
+    app.openSettings("appearance");
+    setTab("appearance", 1);
+  }
 
   type HomeRecentEntry =
     | { kind: "song"; track: Track; key: string }
@@ -102,7 +112,7 @@
   const trending = $derived(uniqBy(app.home.trending.filter((x) => app.allowed(x)), trackKey));
   const communityLiked = $derived(uniqBy((app.home.community_liked ?? []).filter((x) => app.allowed(x)), trackKey));
   const communityPlayed = $derived(uniqBy((app.home.community_played ?? []).filter((x) => app.allowed(x)), trackKey));
-  const releases = $derived(uniqBy(app.home.new_releases, (r) => r.id).filter((r) => !isReleaseHidden(r.artist, r.title)));
+  const releases = $derived(uniqBy(app.home.new_releases, (r) => r.id).filter((r) => !isReleaseHidden(r)));
   const loading = $derived(app.home.loading && !recs.length && !trending.length && !mixes.length && !communityLiked.length && !communityPlayed.length);
   // Only evaluated for a look that asks for native Home blocks. Keep these
   // tracks in the app, using the same filtered feeds as the built-in shelves.
@@ -115,7 +125,17 @@
     const k = trackKey(tr);
     app.play(recentSongs, Math.max(0, recentSongs.findIndex((x) => trackKey(x) === k)));
   }
-  const showAll = (title: string, icon: string, tracks: typeof recs) => () => app.openSection({ title, icon, tracks });
+  // Fold the section gap with the row, leaving the shelf free to reach the page edge.
+  function foldReleases(node: HTMLElement) {
+    const height = node.offsetHeight;
+    const gap = parseFloat(getComputedStyle(node.parentElement!).rowGap) || 0;
+    return {
+      duration: fx.reduce ? 0 : 240,
+      easing: cubicOut,
+      css: (k: number) => `height:${height * k}px; margin-bottom:${(k - 1) * gap}px; opacity:${k}; overflow-y:clip`,
+    };
+  }
+  const showAll = (title: string, icon: string, tracks: typeof recs, feed: HomeFeed) => () => app.openSection({ title, icon, tracks, feed });
   const showInstallBanner = $derived(onWeb() && app.compact && !pwa.installed && !pwa.bannerDismissed);
   async function installFromBanner() {
     if (pwa.canPrompt) {
@@ -140,91 +160,103 @@
     </div>
   {/if}
   <PluginSlot place="home.top" />
-  {#each parts as part (part)}
-    {@const block = blocks.get(part)}
-    {#if block}
-      <LookBlock {block} {feeds} mix={mixes[0]} />
-    {:else if part === "greeting"}
-      <!-- Phones: the greeting sits in the compact header (views.rs TOUCH). -->
-      {#if !app.compact && hasLibrary}<SectionTitle heading title={t("home.greeting")} />{/if}
-    {:else if part === "cards"}
-      {#if hasLibrary}<HomeCards />{/if}
-    {:else if part === "recent"}
-      {#if recent.length}
-        <HomeSection section={part} icon="disc-3" title={t("home.recent")} accent={t("home.recent.hl")} more={() => app.openListView({ kind: "recent" })}>
-          <HScroll>
-            {#each recent as it, i (it.key)}
-              {#if it.kind === "song"}
-                <SongCard track={it.track} onplay={() => playRecent(it.track)} from={{ list: { kind: "recent" }, index: i }} />
-              {:else if it.kind === "artist"}
-                <ArtistCard name={it.name} track={it.track} />
-              {:else if it.kind === "list"}
-                <ListCard list={it.list} />
-              {/if}
-            {/each}
-          </HScroll>
-        </HomeSection>
-      {/if}
-    {:else if part === "new_releases"}
-      {#if releases.length}
-        <HomeSection section={part} icon="sparkles" title={t("home.new_releases")} accent={t("home.new_releases.hl")}>
-          <HScroll>{#each releases as r (r.id)}<div class="rel" out:leave={{ duration: fx.reduce ? 0 : 240, axis: "x" }}><ReleaseCard release={r} /></div>{/each}</HScroll>
-        </HomeSection>
-      {/if}
-    {:else if part === "mixes"}
-      {#if mixes.length && !loading}
-        <HomeSection section={part} icon="sparkles" title={t("taste.home.mixes")} accent={t("home.for_you")} more={() => app.navigate("taste")} moreLabel={t("taste.title")}>
-          <HScroll>{#each mixes as mix, i (mix.id)}<MixCard {mix} n={i + 1} />{/each}</HScroll>
-        </HomeSection>
-      {/if}
-    {:else if part === "recs"}
-      {#if showRecs && tasteOn}
-        <Personalized recent={recentSongs} candidates={[...recs, ...mixes.flatMap((m) => m.tracks)]}
-          popular={[...trending, ...communityPlayed, ...communityLiked]} />
-      {/if}
-      {#if showRecs && (loading || recs.length)}
-        <SkeletonSwap {loading}>
-          {#snippet skeleton()}
-            <HomeSection section={part} icon={iconOv.style === "filled" ? "heart-fill" : "heart"} title={t("home.recs")} accent={t("home.for_you")}>
-              <HScroll>{#each Array(7) as _, i}<CardSkeleton id="home-recs" {i} />{/each}</HScroll>
-            </HomeSection>
-          {/snippet}
-          <HomeSection section={part} icon={iconOv.style === "filled" ? "heart-fill" : "heart"} title={t("home.recs")} accent={t("home.for_you")} more={showAll(t("home.recs"), iconOv.style === "filled" ? "heart-fill" : "heart", recs)}>
-            <HScroll>{#each recs as tr, i (trackKey(tr))}<SongCard track={tr} onplay={() => app.play(recs, i)} />{/each}</HScroll>
+  {#key app.account?.handle}
+    <Community played={showPlayed ? communityPlayed : []} liked={showLiked ? communityLiked : []}
+      showArtists={showPlayed} showPeople={parts.includes("people")} {sections} />
+  {/key}
+  {#snippet sections(charts: Snippet, people: Snippet)}
+    {#each parts as part (part)}
+      {@const block = homeSections.blocks.get(part)}
+      {#if block}
+        <LookBlock {block} {feeds} mix={mixes[0]} />
+      {:else if part === "greeting"}
+        <!-- Phones: the greeting sits in the compact header (views.rs TOUCH). -->
+        {#if !app.compact && hasLibrary}<SectionTitle heading title={t("home.greeting")} />{/if}
+      {:else if part === "cards"}
+        {#if hasLibrary}<HomeCards />{/if}
+      {:else if part === "recent"}
+        {#if recent.length}
+          <HomeSection section={part} icon="disc-3" title={t("home.recent")} accent={t("home.recent.hl")} more={() => app.openListView({ kind: "recent" })}>
+            <HScroll>
+              {#each recent as it, i (it.key)}
+                {#if it.kind === "song"}
+                  <SongCard track={it.track} onplay={() => playRecent(it.track)} from={{ list: { kind: "recent" }, index: i }} />
+                {:else if it.kind === "artist"}
+                  <ArtistCard name={it.name} track={it.track} />
+                {:else if it.kind === "list"}
+                  <ListCard list={it.list} />
+                {/if}
+              {/each}
+            </HScroll>
           </HomeSection>
-        </SkeletonSwap>
-      {/if}
-    {:else if part === "community_played"}
-      {#if communityPlayed.length}
-        <HomeSection section={part} icon="flame" title={t("home.community_played")} accent={t("home.community_played.hl")} more={showAll(t("home.community_played"), "flame", communityPlayed)}>
-          <HScroll>{#each communityPlayed as tr, i (trackKey(tr))}<SongCard track={tr} onplay={() => app.play(communityPlayed, i)} />{/each}</HScroll>
-        </HomeSection>
-      {/if}
-    {:else if part === "community_liked"}
-      {#if communityLiked.length}
-        <HomeSection section={part} icon="trophy" title={t("home.community_liked")} accent={t("home.community_liked.hl")} more={showAll(t("home.community_liked"), "trophy", communityLiked)}>
-          <HScroll>{#each communityLiked as tr, i (trackKey(tr))}<SongCard track={tr} onplay={() => app.play(communityLiked, i)} />{/each}</HScroll>
-        </HomeSection>
-      {/if}
-    {:else if part === "trending"}
-      {#if loading || trending.length}
-        <SkeletonSwap {loading}>
-          {#snippet skeleton()}
-            <HomeSection section={part} icon="headphones" title={t("home.trending")} accent={t("home.trending.hl")}>
-              <HScroll>{#each Array(7) as _, i}<CardSkeleton id="home-trend" {i} />{/each}</HScroll>
+        {/if}
+      {:else if part === "new_releases"}
+        {#if releases.length}
+          <div transition:foldReleases>
+            <HomeSection section={part} icon="sparkles" title={t("home.new_releases")} accent={t("home.new_releases.hl")}>
+              {#snippet actions()}
+                <IconButton name="x" size={22} box={app.compact ? 44 : 36} label={t("home.hide_releases")}
+                  onclick={() => hideHomeReleases(releases)} />
+              {/snippet}
+              <HScroll>{#each releases as r (r.id)}<div class="rel" out:leave={{ duration: fx.reduce ? 0 : 240, axis: "x" }}><ReleaseCard release={r} /></div>{/each}</HScroll>
             </HomeSection>
-          {/snippet}
-          <HomeSection section={part} icon="headphones" title={t("home.trending")} accent={t("home.trending.hl")} more={showAll(t("home.trending"), "headphones", trending)}>
-            <HScroll>{#each trending as tr, i (trackKey(tr))}<SongCard track={tr} onplay={() => app.play(trending, i)} />{/each}</HScroll>
+          </div>
+        {/if}
+      {:else if part === "mixes"}
+        {#if mixes.length && !loading}
+          <HomeSection section={part} icon="sparkles" title={t("taste.home.mixes")} accent={t("home.for_you")} more={() => app.navigate("taste")} moreLabel={t("taste.title")}>
+            <HScroll>{#each mixes as mix, i (mix.id)}<MixCard {mix} n={i + 1} />{/each}</HScroll>
           </HomeSection>
-        </SkeletonSwap>
+        {/if}
+      {:else if part === "personalized"}
+        {#if showRecs && tasteOn}
+          <Personalized recent={recentSongs} candidates={[...recs, ...mixes.flatMap((m) => m.tracks)]}
+            popular={[...trending, ...communityPlayed, ...communityLiked]} />
+        {/if}
+      {:else if part === "recs"}
+        {#if showRecs && (loading || recs.length)}
+          <SkeletonSwap {loading}>
+            {#snippet skeleton()}
+              <HomeSection section={part} icon={iconOv.style === "filled" ? "heart-fill" : "heart"} title={t("home.recs")} accent={t("home.for_you")}>
+                <HScroll>{#each Array(7) as _, i}<CardSkeleton id="home-recs" {i} />{/each}</HScroll>
+              </HomeSection>
+            {/snippet}
+            <HomeSection section={part} icon={iconOv.style === "filled" ? "heart-fill" : "heart"} title={t("home.recs")} accent={t("home.for_you")} more={showAll(t("home.recs"), iconOv.style === "filled" ? "heart-fill" : "heart", recs, "recs")}>
+              <HScroll>{#each recs as tr, i (trackKey(tr))}<SongCard track={tr} onplay={() => app.play(recs, i)} />{/each}</HScroll>
+            </HomeSection>
+          </SkeletonSwap>
+        {/if}
+      {:else if part === "charts"}
+        {@render charts()}
+      {:else if part === "people"}
+        {@render people()}
+      {:else if part === "trending"}
+        {#if loading || trending.length}
+          <SkeletonSwap {loading}>
+            {#snippet skeleton()}
+              <HomeSection section={part} icon="headphones" title={t("home.trending")} accent={t("home.trending.hl")}>
+                <HScroll>{#each Array(7) as _, i}<CardSkeleton id="home-trend" {i} />{/each}</HScroll>
+              </HomeSection>
+            {/snippet}
+            <HomeSection section={part} icon="headphones" title={t("home.trending")} accent={t("home.trending.hl")} more={showAll(t("home.trending"), "headphones", trending, "trending")}>
+              <HScroll>{#each trending as tr, i (trackKey(tr))}<SongCard track={tr} onplay={() => app.play(trending, i)} />{/each}</HScroll>
+            </HomeSection>
+          </SkeletonSwap>
+        {/if}
       {/if}
-    {/if}
-  {/each}
+    {/each}
+  {/snippet}
   <PluginSlot place="home.bottom" />
+  <button class="customize" onclick={customize}>
+    <Icon name="sliders-horizontal" size={18} color="currentColor" />
+    {t("home.customize")}
+  </button>
 </div>
 
 <style>
+  .customize { display: flex; align-items: center; align-self: center; gap: 8px; padding: 0 14px; min-height: 44px;
+    color: var(--dim); font-size: var(--sm); font-weight: 600; border-radius: 10px; }
+  .customize:hover, .customize:focus-visible { color: var(--text); background: var(--hover); }
   .rel { flex: none; display: flex; }
   .home { display: flex; flex-direction: column; gap: 24px; min-width: 0; }
   .home > :global(.hd) + :global(*) { margin-top: -10px; }

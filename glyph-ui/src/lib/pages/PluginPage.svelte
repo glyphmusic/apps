@@ -18,7 +18,7 @@
 
   const id = $derived(app.openPlugin ?? "");
   const page = $derived(views.byId[id]);
-  $effect(() => { if (id) void openPluginView(id); });
+  $effect(() => { void app.pageRefresh; if (id) void openPluginView(id); });
   const title = $derived(page?.view?.title || page?.title || t("plugins.view.title"));
   function htmlClick(e: MouseEvent) {
     const el = (e.target as Element | null)?.closest("[data-action]");

@@ -4,28 +4,30 @@
   // px) and a list that floats below it, right-aligned (min w 240, p 4,
   // radius 10, #1f1f1f, entries h 36 with a check on the selected one).
   // Portaled to document.body so ancestor transforms / overflow never displace it.
-  import { onDestroy } from "svelte";
+  import { onDestroy, tick } from "svelte";
   import { fly } from "svelte/transition";
   import { cubicOut } from "svelte/easing";
   import Icon from "../components/Icon.svelte";
   import SwapText from "../components/SwapText.svelte";
   import ListCover from "../components/ListCover.svelte";
-  import { fadeEdges } from "../ui.svelte";
+  import { fadeEdges, fx } from "../ui.svelte";
+  import OverlayScrollbar from "../shell/OverlayScrollbar.svelte";
   import type { ListKey } from "../api/types";
 
   type SubOpt<V> = { value?: V; label?: string; sub?: string; icon?: string; list?: ListKey; sep?: boolean };
   type Opt<V> = SubOpt<V> & { children?: SubOpt<V>[] };
 
-  let { value, options, onpick, label }: { value: T; options: Opt<T>[]; onpick: (v: T) => void; label?: string } = $props();
+  let { value, options, onpick, label, heading = false }: { heading?: boolean; value: T; options: Opt<T>[]; onpick: (v: T) => void; label?: string } = $props();
   let open = $state(false);
   let openSub = $state<number | null>(null);
   let drillSub = $state<number | null>(null);
   let wrap: HTMLDivElement | undefined = $state();
   let btn: HTMLButtonElement | undefined = $state();
   let listEl: HTMLDivElement | undefined = $state();
+  let scrollEl: HTMLDivElement | undefined = $state();
   let subEl: HTMLDivElement | undefined = $state();
   let rowEls: Record<number, HTMLButtonElement | undefined> = {};
-  let pos = $state<{ top?: number; bottom?: number; right: number; maxH: number; up: boolean }>({ top: 0, right: 0, maxH: 400, up: false });
+  let pos = $state<{ top?: number; bottom?: number; right: number; width?: number; maxH: number; up: boolean }>({ top: 0, right: 0, maxH: 400, up: false });
   let subTop = $state(0);
   let subFlip = $state(false);
 
@@ -80,17 +82,32 @@
 
   function toggle() {
     if (open) return close();
-    const r = btn!.getBoundingClientRect();
-    const spaceBelow = innerHeight - r.bottom - 16;
-    const spaceAbove = r.top - 16;
-    const up = spaceBelow < 180 && spaceAbove > spaceBelow;
-    const right = Math.max(8, Math.min(innerWidth - r.right, innerWidth - 248));
-    pos = up
-      ? { bottom: innerHeight - r.top + 6, right, maxH: Math.max(120, spaceAbove - 6), up: true }
-      : { top: r.bottom + 6, right, maxH: Math.max(120, spaceBelow - 6), up: false };
+    const mobile = heading && document.documentElement.classList.contains("compact");
+    const r = (mobile ? btn!.closest("h2") ?? btn! : btn!).getBoundingClientRect();
+    const section = mobile ? btn!.closest("section")?.getBoundingClientRect() : undefined;
+    const dock = mobile ? document.querySelector('[data-part="mobile-dock"]')?.getBoundingClientRect() : undefined;
+    const page = mobile ? btn!.closest("#main-scroll")?.getBoundingClientRect() : undefined;
+    const spaceBelow = (dock?.top || innerHeight) - r.bottom - 16;
+    const spaceAbove = r.top - (page?.top ?? 0) - 16;
+    const needed = heading ? options.length * (mobile ? 46 : 38) + 12 : 180;
+    const up = spaceBelow < needed && spaceAbove > spaceBelow;
+    const width = section ? Math.min(section.width, 360, innerWidth - 32) : undefined;
+    const edge = section && width ? section.left + width : heading ? r.left + 240 : r.right;
+    const right = Math.max(8, Math.min(innerWidth - edge, innerWidth - (width ?? 240) - 8));
+    pos = {
+      up, right, width,
+      maxH: Math.max(heading ? 44 : 120, (up ? spaceAbove : spaceBelow) - 6),
+      ...(up ? { bottom: innerHeight - r.top + 6 } : { top: r.bottom + 6 }),
+    };
     openSub = null;
     drillSub = null;
     open = true;
+    if (heading) void tick().then(() => {
+      if (!open) return;
+      const selected = listEl?.querySelector<HTMLButtonElement>('[aria-selected="true"]');
+      selected?.focus({ preventScroll: true });
+      selected?.scrollIntoView({ block: "nearest", behavior: "instant" });
+    });
     addEventListener("pointerdown", away, true);
     addEventListener("keydown", key, true);
     addEventListener("resize", close);
@@ -114,7 +131,21 @@
     if (!wrap?.contains(t) && !listEl?.contains(t) && !subEl?.contains(t)) close();
   }
   // Escape shuts the list, not the settings behind it.
-  function key(e: KeyboardEvent) { if (e.key === "Escape") { e.stopImmediatePropagation(); e.preventDefault(); close(); } }
+  function key(e: KeyboardEvent) {
+    if (e.key === "Escape" || (heading && e.key === "Tab")) {
+      if (e.key === "Escape") { e.stopImmediatePropagation(); e.preventDefault(); }
+      close();
+      if (heading) btn?.focus({ preventScroll: true });
+    } else if (heading && listEl && ["ArrowUp", "ArrowDown", "Home", "End"].includes(e.key)) {
+      e.stopImmediatePropagation();
+      e.preventDefault();
+      const items = Array.from(listEl.querySelectorAll<HTMLButtonElement>('[role="option"]'));
+      const i = items.findIndex((item) => item === document.activeElement);
+      const next = e.key === "Home" ? 0 : e.key === "End" ? items.length - 1
+        : (i + (e.key === "ArrowDown" ? 1 : -1) + items.length) % items.length;
+      items[next]?.focus();
+    }
+  }
   onDestroy(close);
 </script>
 
@@ -152,13 +183,13 @@
       role="option"
       aria-selected={selected}
       onpointerenter={() => { if (!inSub) openSub = null; }}
-      onclick={() => { if (o.value !== undefined) { close(); onpick(o.value); } }}
+      onclick={() => { if (o.value !== undefined) { close(); if (heading) btn?.focus({ preventScroll: true }); onpick(o.value); } }}
     >
       <span class="opt-l">
         {#if o.list}
           <ListCover list={o.list} size={28} />
         {:else if o.icon}
-          <Icon name={o.icon} size={14} color="currentColor" />
+          <Icon name={o.icon} size={heading ? 21 : 14} color="currentColor" />
         {/if}
         {#if o.sub}
           <span class="opt-tx">
@@ -169,27 +200,33 @@
           <span class="trunc">{o.label}</span>
         {/if}
       </span>
-      {#if selected}<Icon name="check" size={14} color="#fff" />{/if}
+      {#if selected}<Icon name="check" size={heading ? 20 : 14} color={heading ? "currentColor" : "#fff"} />{/if}
     </button>
   {/if}
 {/snippet}
 
-<div class="sel" bind:this={wrap}>
+<div class="sel" class:heading bind:this={wrap}>
   <button class="btn" class:open bind:this={btn} onclick={toggle} aria-haspopup="listbox" aria-expanded={open}>
-    <SwapText text={shown} />
-    <Icon name="chevron-down" size={14} color="rgba(255,255,255,.6)" />
+    {#if heading}
+      <span class="trunc">{shown}</span>
+      <span class="arrow"><Icon name="chevron-down" size={20} color="currentColor" /></span>
+    {:else}
+      <SwapText text={shown} />
+      <Icon name="chevron-down" size={14} color="rgba(255,255,255,.6)" />
+    {/if}
   </button>
   {#if open}
     <div
-      class="list-wrap"
+      class="list-wrap" class:heading
       use:portal
       style:top={pos.top != null ? `${pos.top}px` : undefined}
       style:bottom={pos.bottom != null ? `${pos.bottom}px` : undefined}
       style:right="{pos.right}px"
-      transition:fly={{ y: pos.up ? 6 : -6, duration: 140, easing: cubicOut }}
+      style:width={pos.width ? `${pos.width}px` : undefined}
+      transition:fly={{ y: pos.up ? 6 : -6, duration: heading && fx.reduce ? 0 : 140, easing: cubicOut }}
     >
       <div class="list" role="listbox" bind:this={listEl}>
-        <div class="list-in scroll" use:fadeEdges={{ top: 10, bottom: 10, minOverflow: 8 }} style:max-height="{pos.maxH}px">
+        <div class="list-in scroll" bind:this={scrollEl} use:fadeEdges={{ top: 10, bottom: 10, minOverflow: 8 }} style:max-height="{pos.maxH}px">
           {#if drillItems && drillOpt && !drillOpt.sep}
             <button class="opt back" onclick={() => (drillSub = null)}>
               <span class="opt-l">
@@ -207,6 +244,9 @@
             {/each}
           {/if}
         </div>
+        {#if heading && pos.width != null}
+          <OverlayScrollbar el={scrollEl} compact top={8} bottom={8} />
+        {/if}
       </div>
 
       {#if subItems}
@@ -255,4 +295,25 @@
   .opt-sub { font-size: calc(11.5px * var(--k)); color: rgba(255, 255, 255, .5); }
   .opt:hover { background: rgba(255, 255, 255, .05); color: #fff; }
   .opt.on { background: rgba(255, 255, 255, .08); color: #fff; }
+  .heading.sel { min-width: 0; }
+  .heading .btn { font: inherit; letter-spacing: inherit; color: var(--accent); background: transparent;
+    height: auto; min-height: 34px; padding: 0; gap: 4px; transition: color .16s; }
+  .heading .btn:hover { color: color-mix(in srgb, var(--accent), var(--text) 16%); }
+  .arrow { display: flex; flex: none; transition: transform .18s var(--ease); }
+  .open .arrow { transform: rotate(180deg); }
+  .heading.list-wrap { width: min(240px, calc(100vw - 16px)); min-width: 0; }
+  .heading .list { position: relative; }
+  .heading .list:has(:global(.osb.show)) .opt { padding-right: 28px; }
+  .heading .list :global(.osb.compact.show) { width: 20px; opacity: 1; }
+  .heading .list :global(.osb.compact:not(.active):not(.held):not(.scrolling) .thumb) { width: 4px; background: rgba(255,255,255,.42); }
+  .heading .opt:focus-visible { background: var(--active); }
+  .heading .opt.on { background: transparent; color: var(--accent); font-weight: 600; }
+  :global(html.compact) .heading .btn { min-height: 44px; margin-block: -4px; }
+  :global(html.compact) .heading .opt { height: auto; min-height: 44px; padding: 6px 12px; font-size: var(--md); }
+  :global(html.compact) .heading .opt-l > .trunc { white-space: normal; overflow-wrap: anywhere; }
+  :global(html.compact) .heading .list-in { overscroll-behavior: contain; }
+  @media (hover: none) {
+    .heading .opt:not(.on):hover { background: transparent; color: rgba(255,255,255,.7); }
+    .heading .opt:active { background: var(--active); }
+  }
 </style>

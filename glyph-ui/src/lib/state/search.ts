@@ -95,6 +95,12 @@ export class SearchController {
     }
     this.searchTimer = window.setTimeout(() => this.runSearch(q), 110);
   }
+  refresh() {
+    const q = this.host.searchQuery.trim();
+    if (!q || /^(https?:\/\/|glyph:)/i.test(q)) return;
+    this.searchCache.delete(q.toLowerCase());
+    this.runSearch(q, true);
+  }
   runSearch(q = this.host.searchQuery, resuming = false) {
     clearTimeout(this.searchTimer);
     this.suspendedQuery = "";

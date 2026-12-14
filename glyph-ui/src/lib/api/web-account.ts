@@ -20,6 +20,7 @@ import type { MonthStats, WebStats } from "./web-stats";
 import { installId, load, loadBig, remove, save } from "./web-store";
 import { computeTasteProfile } from "./web-taste";
 import type { MatchSummary } from "./types";
+import { emptyLibrary } from "./web-library";
 import { positiveShares } from "../taste-match";
 import { TASTE_SYNC_KEYS, applyTasteItem, isServerTaste, tasteSyncItems, type LocalTasteStore } from "./web-taste-sync";
 import { SYNCED_SECTIONS, applySyncedSection, syncSectionValue } from "./settings-share";
@@ -236,6 +237,8 @@ async function wireToProfileSettings(handle: string, token: string, w: Partial<P
     server.profileImageUrl(handle, av, token), server.profileImageUrl(handle, bn, token),
   ]);
   return {
+    display_name: w.display_name,
+    setup_done: w.setup_done,
     public: Boolean(w.public),
     show_recent: w.show_recent ?? true,
     show_top: Boolean(w.show_top),
@@ -258,7 +261,7 @@ export interface WebAccountHost {
   getConfig: () => Config;
   setConfig: (c: Config) => void;
   getLibrary: () => Library;
-  setLibrary: (l: Library) => void;
+  editLibrary: (edit: (lib: Library) => boolean | Library) => Promise<void>;
   getLyricsOffsets: () => Record<string, number>;
   setLyricsOffsets: (o: Record<string, number>) => void;
   /** Taste Profile (synced with the account while the server Taste Engine is on). */
@@ -385,7 +388,7 @@ export class WebAccountManager {
               if (!this.isUnauthorized(e2)) throw e2;
             }
           }
-          this.clearSessionAndRestoreGuest();
+          await this.clearSessionAndRestoreGuest();
           return null;
         }
         throw e;
@@ -489,59 +492,33 @@ export class WebAccountManager {
 
   // ---- Guest library backup & switch ----
 
-  private stashGuestBeforeSignIn(accountId: string) {
-    this.host.onBeforeAccountSwitch?.(null);
-    const curLib = this.host.getLibrary();
-    const curStats = this.host.stats.ownMonths();
-    const guestCount = curLib.liked.length + curLib.playlists.length + curLib.saved_albums.length + curLib.followed.length;
-    if (guestCount > 0 || Object.keys(curStats).length > 0) {
-      save("guest_backup", { library: curLib, stats: curStats });
-    }
-    const cachedLib = load<Library>(`account_lib.${accountId}`);
-    if (cachedLib) {
-      this.host.setLibrary(cachedLib);
-    } else {
-      // Too big for localStorage: the IndexedDB copy fills in as soon as it is read.
-      void loadBig<Library>(`account_lib.${accountId}`).then((lib) => {
-        const cur = this.host.getLibrary();
-        if (lib && !cur.liked.length && !cur.playlists.length) this.host.setLibrary(lib);
-      });
-      this.host.setLibrary({
-        liked: [],
-        recent: [],
-        playlists: [],
-        saved_albums: [],
-        pinned: [],
-        recent_lists: [],
-        followed: [],
-        downloads: [],
-        search_history: [],
-        hidden_sidebar: [],
-      });
-    }
-    this.host.onAfterAccountSwitch?.(accountId, false);
-  }
-
-  private checkGuestMergePrompt() {
-    const backup = load<GuestSnapshot>("guest_backup");
-    if (!backup) return;
-    const songs = backup.library.liked.length;
-    const playlists = backup.library.playlists.length;
-    const statsMonths = Object.keys(backup.stats ?? {}).length;
-    if (songs > 0 || playlists > 0 || statsMonths > 0) {
-      this.host.emit("account_merge", { needed: true });
-    } else {
-      remove("guest_backup");
+  private stashGuestBeforeSignIn(lib: Library) {
+    const stats = this.host.stats.ownMonths();
+    if (lib.liked.length || lib.playlists.length || lib.folders?.length || lib.saved_albums.length || lib.followed.length || Object.keys(stats).length) {
+      save("guest_backup", { library: lib, stats });
     }
   }
 
-  private clearSessionAndRestoreGuest(accountDeleted = false) {
+  private guestBackup() {
+    return load<GuestSnapshot>("guest_backup") ?? loadBig<GuestSnapshot>("guest_backup");
+  }
+
+  private async clearSessionAndRestoreGuest(accountDeleted = false) {
+    const backup = await this.guestBackup();
+    await this.host.editLibrary((lib) => this.restoreGuest(lib, accountDeleted, backup));
+    if (backup) remove("guest_backup");
+    this.host.emit("account", null);
+    this.host.emit("account_reset", { signed_in: false });
+    this.host.onSessionChange?.();
+  }
+
+  private restoreGuest(lib: Library, accountDeleted: boolean, backup: GuestSnapshot | null): Library {
     const prevId = this.session?.account.id ?? null;
     if (!accountDeleted) {
       this.host.onBeforeAccountSwitch?.(prevId);
     }
     if (prevId && !accountDeleted) {
-      save(`account_lib.${prevId}`, this.host.getLibrary());
+      save(`account_lib.${prevId}`, lib);
     }
     this.session = null;
     this.devices = [];
@@ -549,28 +526,8 @@ export class WebAccountManager {
     this.syncError = null;
     this.keysLocked = false;
     remove("account");
-    const backup = load<GuestSnapshot>("guest_backup");
-    if (backup) {
-      this.host.setLibrary(backup.library);
-      remove("guest_backup");
-    } else {
-      this.host.setLibrary({
-        liked: [],
-        recent: [],
-        playlists: [],
-        saved_albums: [],
-        pinned: [],
-        recent_lists: [],
-        followed: [],
-        downloads: [],
-        search_history: [],
-        hidden_sidebar: [],
-      });
-    }
     this.host.onAfterAccountSwitch?.(null, true);
-    this.host.emit("account", null);
-    this.host.emit("account_reset", { signed_in: false });
-    this.host.onSessionChange?.();
+    return backup?.library ?? emptyLibrary();
   }
 
   private hasOtherAccountOnDevice(accountId: string): boolean {
@@ -586,25 +543,30 @@ export class WebAccountManager {
   }
 
   private async mergeGuestBackup() {
-    const backup = load<GuestSnapshot>("guest_backup");
+    const owner = this.myUserId();
+    const backup = await this.guestBackup();
+    if (!backup || !owner || this.myUserId() !== owner) return;
+    await this.host.editLibrary((lib) => {
+      const haveLiked = new Set(lib.liked.map(trackKey));
+      for (const t of backup.library.liked) {
+        if (!haveLiked.has(trackKey(t))) lib.liked.push(t);
+      }
+      const havePl = new Set(lib.playlists.map((p) => p.id));
+      for (const p of backup.library.playlists) {
+        if (!havePl.has(p.id)) lib.playlists.push({ ...p, local_only: false });
+      }
+      for (const folder of backup.library.folders ?? []) {
+        if (!lib.folders?.some((f) => f.id === folder.id)) (lib.folders ??= []).push(folder);
+      }
+      for (const al of backup.library.saved_albums) {
+        if (!lib.saved_albums.some((x) => sameList(x, al))) lib.saved_albums.push(al);
+      }
+      for (const f of backup.library.followed) {
+        if (!lib.followed.some((x) => norm(x) === norm(f))) lib.followed.push(f);
+      }
+      return true;
+    });
     remove("guest_backup");
-    if (!backup) return;
-    const lib = this.host.getLibrary();
-    const haveLiked = new Set(lib.liked.map(trackKey));
-    for (const t of backup.library.liked) {
-      if (!haveLiked.has(trackKey(t))) lib.liked.push(t);
-    }
-    const havePl = new Set(lib.playlists.map((p) => p.id));
-    for (const p of backup.library.playlists) {
-      if (!havePl.has(p.id)) lib.playlists.push({ ...p, local_only: false });
-    }
-    for (const al of backup.library.saved_albums) {
-      if (!lib.saved_albums.some((x) => sameList(x, al))) lib.saved_albums.push(al);
-    }
-    for (const f of backup.library.followed) {
-      if (!lib.followed.some((x) => norm(x) === norm(f))) lib.followed.push(f);
-    }
-    this.host.setLibrary(lib);
     if (backup.stats && Object.keys(backup.stats).length > 0) {
       this.host.stats.mergeGuestMonths(backup.stats);
     }
@@ -617,9 +579,19 @@ export class WebAccountManager {
     const autoMerge = !this.hasOtherAccountOnDevice(ws.account.id);
     this.rememberAccountOnDevice(ws.account.id);
     if (isNewSignIn) {
-      this.stashGuestBeforeSignIn(ws.account.id);
+      const key = `account_lib.${ws.account.id}`;
+      const cached = load<Library>(key) ?? await loadBig<Library>(key);
+      await this.host.editLibrary((lib) => {
+        this.host.onBeforeAccountSwitch?.(prevId ?? null);
+        if (!prevId) this.stashGuestBeforeSignIn(lib);
+        else save(`account_lib.${prevId}`, lib);
+        this.saveSession(ws);
+        this.host.onAfterAccountSwitch?.(ws.account.id, false);
+        return cached ?? emptyLibrary();
+      });
+    } else {
+      this.saveSession(ws);
     }
-    this.saveSession(ws);
     this.host.emit("account", this.uiAccount());
     this.host.emit("account_reset", { signed_in: true });
     if (password) {
@@ -632,11 +604,11 @@ export class WebAccountManager {
     }
     this.host.onSessionChange?.();
     await this.refreshAccountAndSync();
-    if (isNewSignIn) {
+    if (isNewSignIn && this.myUserId() === ws.account.id) {
       if (autoMerge) {
         await this.mergeGuestBackup();
-      } else {
-        this.checkGuestMergePrompt();
+      } else if (await this.guestBackup()) {
+        this.host.emit("account_merge", { needed: true });
       }
     }
   }
@@ -648,7 +620,7 @@ export class WebAccountManager {
         if (String((e as Error)?.message ?? e) === "signed_out") throw e;
         return null;
       });
-      if (!this.session) return;
+      if (!this.session || (acc && this.session.account.id !== acc.id)) return;
       if (acc) {
         this.session.account = {
           id: acc.id,
@@ -912,7 +884,8 @@ export class WebAccountManager {
       }
 
       if (plainRemote.length > 0) {
-        this.applyRemoteItems(plainRemote, journal, latestRev);
+        if (this.myUserId() !== accountId) return;
+        await this.host.editLibrary(() => this.applyRemoteItems(plainRemote, journal, latestRev));
         // Handle E2E-encrypted Discord token (`secret/discord_token`) if present.
         if (dataKey) {
           let discordChanged = false;
@@ -953,6 +926,7 @@ export class WebAccountManager {
       // 2. Build local outbox (only if we have DataKey)
       if (dataKey) {
         const keyringOut = await this.buildKeyringOutbox(accountId, s.device_id, s.account.has_password, dataKey, journal);
+        if (this.myUserId() !== accountId) return;
         const plainDiff = this.collectLocalDiff(journal);
         // Optional E2E-encrypted Discord token sync (`secret/discord_token`).
         const cfgNow = this.host.getConfig();
@@ -1056,6 +1030,7 @@ export class WebAccountManager {
         }
       }
 
+      if (this.myUserId() !== accountId) return;
       this.saveJournal(accountId, journal);
       save(`account_lib.${accountId}`, this.host.getLibrary());
       this.lastSyncedAt = nowSec();
@@ -1335,10 +1310,10 @@ export class WebAccountManager {
       recordKnown(it, hashSource);
     }
 
-    if (libChanged) this.host.setLibrary(lib);
     if (offsetsChanged) this.host.setLyricsOffsets(offsets);
     if (taste && tasteChanged) this.host.setTaste?.(taste);
     if (cfg && cfgChanged) this.host.setConfig(cfg);
+    return libChanged;
   }
 
   private collectLocalDiff(journal: SyncJournal): SyncItem[] {
@@ -1548,11 +1523,10 @@ export class WebAccountManager {
   }
 
   /** Puts what the server knows about a joined playlist into the library mirror. */
-  private async mirrorCollab(lib: Library, cp: CollabPlaylist, ownerId = cp.owner.id): Promise<boolean> {
+  private async mirrorCollab(cp: CollabPlaylist, ownerId = cp.owner.id) {
+    const accountId = this.myUserId();
     const cover = cp.cover ? await server.profileImageUrl(cp.owner.handle, cp.cover, await this.validToken()) : null;
     const id = collabLibId(ownerId, cp.id);
-    const at = lib.playlists.findIndex((x) => x.id === id);
-    const prev = at >= 0 ? lib.playlists[at] : null;
     const pl: Playlist = {
       id,
       name: cp.name,
@@ -1565,45 +1539,53 @@ export class WebAccountManager {
       track_added_by: cp.added_by ?? {},
       collab: { owner: cp.owner.handle, owner_id: ownerId, id: cp.id, role: "member" },
     };
-    if (prev && quickHash(prev) === quickHash(pl)) return false;
-    if (at >= 0) lib.playlists.splice(at, 1, pl);
-    else lib.playlists.push(pl);
-    return true;
+    if (!accountId || this.myUserId() !== accountId) return;
+    await this.host.editLibrary((lib) => {
+      const at = lib.playlists.findIndex((x) => x.id === id);
+      if (at >= 0 && quickHash(lib.playlists[at]) === quickHash(pl)) return false;
+      if (at >= 0) lib.playlists.splice(at, 1, pl);
+      else lib.playlists.push(pl);
+      return true;
+    });
   }
 
   /** Mirrors joined playlists and marks my shared ones. Also what `collab_refresh` answers. */
   async refreshCollab(): Promise<CollabList | null> {
     if (!this.session) return null;
-    const list = await this.runAuthed((t) => server.collabList(t));
-    this.collabState = list;
     const acc = this.session.account;
-    const lib = this.host.getLibrary();
-    let changed = false;
-    const owned = new Set(list.owned ?? []);
-    for (const p of lib.playlists) {
-      if (isMemberCollab(p)) continue;
-      if (owned.has(p.id)) {
-        if (p.collab?.role !== "owner") {
-          p.collab = { owner: acc.handle, owner_id: acc.id, id: p.id, role: "owner" };
-          changed = true;
-        }
-      } else if (p.collab) {
-        p.collab = null;
-        changed = true;
-      }
-    }
+    const list = await this.runAuthed((t) => server.collabList(t));
+    if (this.myUserId() !== acc.id) return null;
+    this.collabState = list;
     const keep = new Set<string>();
     for (const sum of list.playlists ?? []) {
       keep.add(collabLibId(sum.owner.id, sum.id));
       try {
         const cp = await this.runAuthed((t) => server.collabGet(t, sum.owner.handle, sum.id));
-        if (await this.mirrorCollab(lib, cp, sum.owner.id)) changed = true;
+        if (this.myUserId() !== acc.id) return null;
+        await this.mirrorCollab(cp, sum.owner.id);
       } catch { /* keep the old copy */ }
     }
-    const before = lib.playlists.length;
-    lib.playlists = lib.playlists.filter((p) => !p.id.startsWith("collab:") || keep.has(p.id));
-    if (lib.playlists.length !== before) changed = true;
-    if (changed) this.host.setLibrary(lib);
+    if (this.myUserId() !== acc.id) return null;
+    await this.host.editLibrary((lib) => {
+      let changed = false;
+      const owned = new Set(list.owned ?? []);
+      for (const p of lib.playlists) {
+        if (isMemberCollab(p)) continue;
+        if (owned.has(p.id)) {
+          if (p.collab?.role !== "owner") {
+            p.collab = { owner: acc.handle, owner_id: acc.id, id: p.id, role: "owner" };
+            changed = true;
+          }
+        } else if (p.collab) {
+          p.collab = null;
+          changed = true;
+        }
+      }
+      const before = lib.playlists.length;
+      lib.playlists = lib.playlists.filter((p) => !p.id.startsWith("collab:") || keep.has(p.id));
+      if (lib.playlists.length !== before) changed = true;
+      return changed;
+    });
     return list;
   }
 
@@ -1617,9 +1599,9 @@ export class WebAccountManager {
       const body: { add?: Track[]; remove?: string[]; name?: string; order?: string[] } = { ...details };
       if (add.length) body.add = add.map(wireTrack);
       if (removeIds.length) body.remove = removeIds;
+      const owner = this.myUserId();
       const cp = await this.runAuthed((t) => server.collabEdit(t, ref.owner, ref.id, body));
-      const lib = this.host.getLibrary();
-      if (await this.mirrorCollab(lib, cp, ref.owner_id)) this.host.setLibrary(lib);
+      if (this.myUserId() === owner) await this.mirrorCollab(cp, ref.owner_id);
     } catch {
       this.host.toast("toast.collab_failed", "info");
       await this.refreshCollab().catch(() => null);
@@ -1633,8 +1615,10 @@ export class WebAccountManager {
     const pl = lib.playlists.find((p) => p.id === libId);
     const ref = pl?.collab;
     if (!pl || !ref || ref.role !== "member") return;
-    lib.playlists = lib.playlists.filter((p) => p.id !== libId);
-    this.host.setLibrary(lib);
+    await this.host.editLibrary((current) => {
+      current.playlists = current.playlists.filter((p) => p.id !== libId);
+      return true;
+    });
     try {
       await this.runAuthed((t) => server.collabRemoveMember(t, ref.owner, ref.id, this.session!.account.handle));
     } catch {
@@ -1870,7 +1854,7 @@ export class WebAccountManager {
             await server.deviceSignOut(token);
           } catch { /* ignore network error on sign out */ }
         }
-        this.clearSessionAndRestoreGuest();
+        await this.clearSessionAndRestoreGuest();
       },
 
       account_sign_out_all: async () => {
@@ -1892,7 +1876,7 @@ export class WebAccountManager {
           }
           await server.deviceSignOut(token);
         }
-        this.clearSessionAndRestoreGuest();
+        await this.clearSessionAndRestoreGuest();
       },
 
       account_delete: async () => {
@@ -1905,7 +1889,7 @@ export class WebAccountManager {
         remove(`sync.${prevId}`);
         remove(`keys.${prevId}`);
         remove(`devices.${prevId}`);
-        this.clearSessionAndRestoreGuest(true);
+        await this.clearSessionAndRestoreGuest(true);
       },
 
       account_sync_now: async () => {
@@ -1929,11 +1913,12 @@ export class WebAccountManager {
       collab_get: async (a) => {
         const t = this.collabTarget(String(a.id ?? ""));
         if (!t) return null;
+        const owner = this.myUserId();
         try {
           const cp = await this.runAuthed((tok) => server.collabGet(tok, t.handle, t.id));
+          if (this.myUserId() !== owner) return null;
           if (t.pl.collab?.role === "member") {
-            const lib = this.host.getLibrary();
-            if (await this.mirrorCollab(lib, cp, t.pl.collab.owner_id)) this.host.setLibrary(lib);
+            await this.mirrorCollab(cp, t.pl.collab.owner_id);
           } else if (cp.ready) {
             const localIds = t.pl.tracks.map((tr) => `${tr.source}:${tr.id}`);
             const remoteIds = cp.tracks.map((tr) => `${tr.source}:${tr.id}`);
@@ -2034,7 +2019,7 @@ export class WebAccountManager {
         ]);
         const out: Profile & { private?: boolean; recent?: Track[] } = {
           handle: pub.handle,
-          name: pub.handle,
+          name: pub.display_name || pub.handle,
           bio: "",
           avatar, banner,
           created_at: pub.created_at,
@@ -2111,6 +2096,8 @@ export class WebAccountManager {
         return this.runAuthed((token) => server.profileBlock(handle, Boolean(a.on), token));
       },
 
+      profile_discover: async (a) => this.runAuthed((token) => server.profileDiscover(a.targets, token)),
+
       profile_follow: async (a) => {
         const handle = String(a.handle ?? "").trim().replace(/^@/, "");
         return this.runAuthed((token) => server.profileFollow(handle, Boolean(a.on), token));
@@ -2126,8 +2113,10 @@ export class WebAccountManager {
       profile_update: async (a) => {
         const token = await this.validToken();
         const handle = this.session!.account.handle;
-        const patch: { public?: boolean; show_recent?: boolean; show_top?: boolean; show_now?: boolean; show_artists?: boolean; taste_match?: ProfileSettingsWire["taste_match"]; playlists?: string[]; sections?: string[]; links?: { kind: string; value: string }[]; color?: string } = {};
+        const patch: { display_name?: string; setup_done?: boolean; public?: boolean; show_recent?: boolean; show_top?: boolean; show_now?: boolean; show_artists?: boolean; taste_match?: ProfileSettingsWire["taste_match"]; playlists?: string[]; sections?: string[]; links?: { kind: string; value: string }[]; color?: string } = {};
         if (Array.isArray(a.links)) patch.links = a.links as { kind: string; value: string }[];
+        if (typeof a.display_name === "string") patch.display_name = a.display_name;
+        if (a.setup_done === true) patch.setup_done = true;
         if (typeof a.color === "string") patch.color = a.color;
         if (typeof a.public === "boolean") patch.public = a.public;
         if (typeof a.show_recent === "boolean") patch.show_recent = a.show_recent;
@@ -2166,8 +2155,12 @@ export class WebAccountManager {
         const lib = this.host.getLibrary();
         const pl = lib.playlists.find((p) => p.id === id);
         if (pl && pl.local_only) {
-          pl.local_only = false;
-          this.host.setLibrary(lib);
+          await this.host.editLibrary((current) => {
+            const target = current.playlists.find((p) => p.id === id);
+            if (!target?.local_only) return false;
+            target.local_only = false;
+            return true;
+          });
           await this.syncNow();
         }
         const cur = await server.profileSettingsGet(token);
@@ -2268,14 +2261,15 @@ export class WebAccountManager {
 
       privacy_clear: (a) => {
         const what = String(a.what ?? "");
-        const lib = this.host.getLibrary();
-        if (what === "search_history") {
-          lib.search_history = [];
-          this.host.setLibrary(lib);
-        } else if (what === "recent") {
-          lib.recent = [];
-          lib.recent_lists = [];
-          this.host.setLibrary(lib);
+        if (what === "search_history" || what === "recent") {
+          return this.host.editLibrary((lib) => {
+            if (what === "search_history") lib.search_history = [];
+            else {
+              lib.recent = [];
+              lib.recent_lists = [];
+            }
+            return true;
+          });
         } else if (what === "web_logins") {
           this.webLogins = [];
           remove("web_logins");

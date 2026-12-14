@@ -4,7 +4,7 @@
 // encrypted account sync, profiles and MCP relay go through here: resolve asks
 // for `direct=1`, so the answer holds the provider's own URL and never a
 // server audio path.
-import type { ArtistMetaItem, CollabList, CollabPlaylist, CollabSummary, InviteInfo, PublicSearch, ProviderId, MatchSummary, TasteMatchAudience, Track } from "./types";
+import type { ChartStats, DiscoveredProfile, ArtistMetaItem, CollabList, CollabPlaylist, CollabSummary, InviteInfo, PublicSearch, ProviderId, MatchSummary, TasteMatchAudience, Track } from "./types";
 import type { SyncItem } from "./web-e2e";
 import type { McpSession } from "../settings/types";
 import { installId } from "./web-store";
@@ -192,6 +192,8 @@ export interface SyncPushResponse {
 }
 
 export interface ProfileSettingsWire {
+  display_name?: string | null;
+  setup_done?: boolean;
   public: boolean;
   show_recent: boolean;
   show_top?: boolean;
@@ -223,6 +225,7 @@ export interface ProfilePlaylistWire {
 }
 
 export interface PublicProfile {
+  display_name?: string | null;
   handle: string;
   created_at: number;
   avatar?: string | null;
@@ -577,9 +580,9 @@ export const server = {
 
   /** Most saved and most played songs across all Glyph listeners. */
   communityCharts: (limit = 20) =>
-    getJson<{ most_liked?: Track[]; most_played?: Track[] }>("/v1/community/charts", { limit }).then(
-      (r) => ({ most_liked: r.most_liked ?? [], most_played: r.most_played ?? [] }),
-      () => ({ most_liked: [] as Track[], most_played: [] as Track[] }),
+    getJson<{ most_liked?: Track[]; most_played?: Track[]; stats?: ChartStats }>("/v1/community/charts", { limit }).then(
+      (r) => ({ stats: r.stats, most_liked: r.most_liked ?? [], most_played: r.most_played ?? [] }),
+      () => ({ stats: undefined, most_liked: [] as Track[], most_played: [] as Track[] }),
     ),
 
   /** Record or remove a like for community charts. */
@@ -754,7 +757,7 @@ export const server = {
   profileSettingsGet: (token: string) =>
     getJson<ProfileSettingsWire>("/v1/profile", {}, undefined, token),
 
-  profileSettingsPatch: (token: string, patch: { public?: boolean; show_recent?: boolean; show_top?: boolean; show_now?: boolean; show_artists?: boolean; taste_match?: TasteMatchAudience; playlists?: string[]; sections?: string[]; links?: ProfileLink[]; color?: string }) =>
+  profileSettingsPatch: (token: string, patch: { display_name?: string; setup_done?: boolean; public?: boolean; show_recent?: boolean; show_top?: boolean; show_now?: boolean; show_artists?: boolean; taste_match?: TasteMatchAudience; playlists?: string[]; sections?: string[]; links?: ProfileLink[]; color?: string }) =>
     sendJson<ProfileSettingsWire>("PATCH", "/v1/profile", patch, token),
 
   async profilePutImage(token: string, kind: "avatar" | "banner", mime: string, bytes: Uint8Array): Promise<{ sha?: string; avatar?: string; banner?: string }> {
@@ -846,6 +849,9 @@ export const server = {
 
   profileBlock: (handle: string, on: boolean, token: string) =>
     sendJson<void>(on ? "PUT" : "DELETE", `/v1/profiles/${encodeURIComponent(handle.replace(/^@/, ""))}/block`, undefined, token),
+
+  profileDiscover: (targets: unknown, token: string) =>
+    sendJson<DiscoveredProfile[]>("POST", "/v1/profile/discover", targets, token),
 
   profileFollow: (handle: string, on: boolean, token: string) =>
     sendJson<{ followers: number; following: number; follows: boolean; can_match?: boolean; match_percent?: number | null }>(on ? "PUT" : "DELETE", `/v1/profiles/${encodeURIComponent(handle.replace(/^@/, ""))}/follow`, undefined, token),

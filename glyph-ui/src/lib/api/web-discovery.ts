@@ -39,7 +39,7 @@ interface DiscoveryHost {
   isDriftPick?(track: Track): boolean;
   config(): Config;
   library(): Library;
-  saveLibrary(): void;
+  editLibrary(edit: (library: Library) => boolean): Promise<void>;
   scheduleSync(delay: number): void;
   rememberSearch(tracks: Track[]): void;
   emit<K extends "home" | "search">(event: K, value: BackendEvents[K]): void;
@@ -538,11 +538,19 @@ export class WebDiscovery {
     return !!activeBreaks(this.tasteStore)[trackKey(track)];
   }
 
+  private saveTasteLibrary() {
+    return this.host.editLibrary((lib) => {
+      lib.disliked_tracks = Object.keys(this.tasteStore.disliked_tracks);
+      lib.snoozed_tracks = activeBreaks(this.tasteStore);
+      return true;
+    });
+  }
+
   refreshSnoozes() {
     this.home = null;
     clearThemeMixCache(this.tasteStore);
     this.saveTaste();
-    this.host.saveLibrary();
+    return this.saveTasteLibrary();
   }
 
   saveTaste() {
@@ -674,7 +682,7 @@ export class WebDiscovery {
         );
         const community_liked = community.most_liked.filter((t) => !hidden.has(norm(primaryArtist(t.artist))));
         const community_played = community.most_played.filter((t) => !hidden.has(norm(primaryArtist(t.artist))));
-        const feeds: HomeFeeds = { recs, trending, community_liked, community_played, new_releases: [], mixes, loading: false };
+        const feeds: HomeFeeds = { recs, trending, community_liked, community_played, chart_stats: community.stats, new_releases: [], mixes, loading: false };
         if (trending.length || recs.length || mixes.length || community_liked.length || community_played.length) this.home = { at: Date.now(), feeds };
         this.syncFollowedToServer();
         this.syncLikesToServer();
@@ -713,7 +721,7 @@ export class WebDiscovery {
       : [];
     const community_liked = community.most_liked.filter((t) => !hidden.has(norm(primaryArtist(t.artist))));
     const community_played = community.most_played.filter((t) => !hidden.has(norm(primaryArtist(t.artist))));
-    const feeds: HomeFeeds = { recs, trending, community_liked, community_played, new_releases: [], mixes, loading: false };
+    const feeds: HomeFeeds = { recs, trending, community_liked, community_played, chart_stats: community.stats, new_releases: [], mixes, loading: false };
     if (trending.length || recs.length || mixes.length || community_liked.length || community_played.length) this.home = { at: Date.now(), feeds };
     this.syncFollowedToServer();
     this.syncLikesToServer();
@@ -767,10 +775,12 @@ export class WebDiscovery {
         this.tasteStore.onboarding_genres = Array.isArray(a.genres) ? a.genres.map(String) : [];
         this.tasteStore.onboarding_done = true;
         if (a.follow_artists === true) {
-          for (const name of this.tasteStore.onboarding_artists) {
-            if (!this.library.followed.some((f) => norm(f) === norm(name))) this.library.followed = [name, ...this.library.followed];
-          }
-          this.host.saveLibrary();
+          await this.host.editLibrary((lib) => {
+            for (const name of this.tasteStore.onboarding_artists) {
+              if (!lib.followed.some((f) => norm(f) === norm(name))) lib.followed.unshift(name);
+            }
+            return true;
+          });
         }
         clearThemeMixCache(this.tasteStore);
         forgetSavedMixes(this.tasteStore);
@@ -779,23 +789,23 @@ export class WebDiscovery {
         void this.refreshTasteOnline().then(() => this.homeFeeds()).then((f) => this.host.emit("home", f));
         return computeTasteProfile(this.library, this.tasteStore, this.tasteCfg(), true);
       },
-      taste_snooze_track: (a) => {
+      taste_snooze_track: async (a) => {
         snoozeTrack(this.tasteStore, a.track as Track, Number(a.days));
-        this.refreshSnoozes();
+        await this.refreshSnoozes();
         void this.homeFeeds().then(f => this.host.emit("home", f));
       },
       taste_reason: (a) => {
         const track = a.track as Track;
         return this.reasons.get(trackKey(track)) ?? (this.host.isDriftPick?.(track) ? { reason: "drift" } : null);
       },
-      taste_dislike_track: (a) => {
+      taste_dislike_track: async (a) => {
         const tr = a.track as Track;
         const k = trackKey(tr);
         if (a.disliked) this.tasteStore.disliked_tracks[k] = tr;
         else delete this.tasteStore.disliked_tracks[k];
         clearThemeMixCache(this.tasteStore);
         this.saveTaste();
-        this.host.saveLibrary();
+        await this.saveTasteLibrary();
         this.home = null;
         void this.homeFeeds().then((f) => this.host.emit("home", f));
         return computeTasteProfile(this.library, this.tasteStore, this.tasteCfg(), true);
@@ -827,22 +837,22 @@ export class WebDiscovery {
         return computeTasteProfile(this.library, this.tasteStore, this.tasteCfg(), true);
       },
       taste_export: () => exportTaste(this.tasteStore),
-      taste_import: (a) => {
+      taste_import: async (a) => {
         const n = importTaste(this.tasteStore, String(a.text ?? ""));
         if (!n) throw new Error("no taste data in this file");
         clearThemeMixCache(this.tasteStore);
         forgetSavedMixes(this.tasteStore, true);
         this.saveTaste();
-        this.host.saveLibrary();
+        await this.saveTasteLibrary();
         this.home = null;
         void this.homeFeeds().then((f) => this.host.emit("home", f));
         return { imported: n, profile: computeTasteProfile(this.library, this.tasteStore, this.tasteCfg(), true) };
       },
-      taste_reset: () => {
+      taste_reset: async () => {
         this.clearReasons();
         this.tasteStore = emptyTasteStore();
         this.saveTaste();
-        this.host.saveLibrary();
+        await this.saveTasteLibrary();
         this.home = null;
         void this.homeFeeds().then((f) => this.host.emit("home", f));
         return computeTasteProfile(this.library, this.tasteStore, this.tasteCfg(), true);

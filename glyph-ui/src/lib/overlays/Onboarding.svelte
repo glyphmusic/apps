@@ -19,10 +19,11 @@
   import { app } from "../state.svelte";
   import { t } from "../i18n.svelte";
   import { smoothSize } from "../motion";
-  import { animateUi, decode, fx, revealK, revealRestart } from "../ui.svelte";
+  import { animateUi, fx, revealRestart } from "../ui.svelte";
   import Icon from "../components/Icon.svelte";
   import Button from "../components/Button.svelte";
   import ModalLayer from "./ModalLayer.svelte";
+  import TourContent from "../pages/onboarding/TourContent.svelte";
   import Welcome from "../pages/onboarding/Welcome.svelte";
   import FirstPlaylistPage from "../pages/onboarding/FirstPlaylistPage.svelte";
   import ThemePage from "../pages/onboarding/ThemePage.svelte";
@@ -212,32 +213,14 @@
   {/snippet}
 
   {#snippet content()}
-
-    {#key page}
-      <div class="block" style:--dir={dir} class:still>
-        <div class="stage" style:width="{stageW}px" style:height="{stageH}px">{@render art()}</div>
-        <div class="text">
-          <div class="title">{decode(title, revealK(titleKey(page), 0.5))}</div>
-          <div class="body">{t(`onboarding.${key}.body`)}</div>
-        </div>
-      </div>
-    {/key}
-
-    <div class="foot">
-      <div class="dots">
-        {#each PAGES as _, i (i)}
-          {@const a = i === page ? switchK : i === prev ? 1 - switchK : 0}
-          <button class="dotw" aria-label={String(i + 1)} onclick={() => go(i)}>
-            <span class="dot" style:width="{6 + 16 * a}px" style:background="color-mix(in srgb, var(--accent) {a * 100}%, rgba(255,255,255,.2))"></span>
-          </button>
-        {/each}
-      </div>
-      <div class="btns">
+    <TourContent {page} {prev} {switchK} count={n} {dir} {title} titleKey={titleKey(page)}
+      body={t('onboarding.' + key + '.body')} {stageW} {stageH} {art} {go}>
+      {#snippet actions()}
         <!-- Skip sits where Back used to be; the dots, arrow keys and a swipe still go back. -->
         {#if !last}<Button class="skip" onclick={() => finish("none")}>{t("onboarding.skip")}</Button>{/if}
         <Button kind="primary" onclick={next}>{t(last ? "onboarding.start" : "onboarding.next")}<Icon name={last ? "check" : "arrow-right"} size={14} color="rgba(0,0,0,.9)" /></Button>
-      </div>
-    </div>
+      {/snippet}
+    </TourContent>
   {/snippet}
 
   {#if touch}
@@ -255,28 +238,5 @@
   .card { border-radius: 18px; background: rgba(19, 19, 19, .985); display: flex; flex-direction: column; gap: 16px; font-family: var(--font); }
   .sheet { position: fixed; inset: 0; z-index: 85; overflow: hidden; touch-action: pan-y; }
   .inner { height: 100%; display: flex; flex-direction: column; gap: 16px; font-family: var(--font); }
-  .block { display: flex; flex-direction: column; gap: 16px; animation: onb-in .36s var(--ease) both; }
-  .block.still { animation: none; }
-  @keyframes onb-in { from { opacity: 0; transform: translateX(calc(var(--dir) * 36px)); } to { opacity: 1; transform: none; } }
-  .stage { position: relative; border-radius: 14px; background: rgba(255, 255, 255, .035); overflow: hidden; max-width: 100%; }
-  .text { display: flex; flex-direction: column; gap: 8px; }
-  .title { font-size: calc(22px * var(--k)); font-weight: 700; color: rgba(255, 255, 255, .96); }
-  /* Room for the longest text (3 lines), so the card keeps its height. */
-  .body { min-height: 63px; font-size: calc(14px * var(--k)); line-height: 21px; color: rgba(255, 255, 255, .66); }
-  .foot { display: flex; align-items: center; justify-content: space-between; }
-  .dots { display: flex; align-items: center; }
-  .dotw { padding: 8px 3px; }
-  .dot { display: block; height: 6px; border-radius: 3px; }
-  .btns { display: flex; align-items: center; gap: 8px; }
-  /* Phones: clear of the status and navigation bars, big thumb-sized buttons
-     across the bottom (Skip | Next, "Bring my music" on its own row above). */
   .sheet .inner { padding-top: calc(10px + var(--safe-top, env(safe-area-inset-top, 0px))); padding-bottom: calc(16px + var(--safe-bottom, env(safe-area-inset-bottom, 0px))); }
-  .sheet .foot { margin-top: auto; flex-direction: column; gap: 14px; }
-  .sheet .dotw { padding: 10px 4px; }
-  .sheet .dot { height: 7px; }
-  .sheet .btns { width: 100%; flex-wrap: wrap; gap: 10px; }
-  .sheet .btns :global(.btn) { flex: 1; height: 52px; padding: 0 18px; border-radius: 12px; font-size: calc(15.5px * var(--k)); font-weight: 600; gap: 8px; }
-  .sheet .btns :global(.btn.primary) { flex: 1.7; }
-  .sheet .title { font-size: calc(26px * var(--k)); line-height: 1.15; }
-  .sheet .body { min-height: 115px; font-size: calc(15.5px * var(--k)); line-height: 23px; }
 </style>

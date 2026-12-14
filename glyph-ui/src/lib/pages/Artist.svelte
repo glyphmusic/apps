@@ -14,18 +14,8 @@
 
 <script lang="ts">
   import PluginSlot from "../components/PluginSlot.svelte";
-  // lists/artist.rs artist_view (desktop). Column gap 22:
-  // Hero: full bleed (mx -24, mt -12), h 420, rounded top 14; the photo (or
-  // the top song's cover once the info is in) fills it, fading out at the
-  // bottom (ascii.rs photo_fade: 80 % brightness, alpha falls from 60 % of
-  // the height), rising out of an ASCII shimmer over 0.8 s. Back pill at
-  // 20 / 32. Bottom-left (left 32, bottom 40): `[ARTIST]` mono 11 / 14 white
-  // 55 % → name 46 / 52 bold white + verified 24 (pt 2, gap 12) → `[ 05
-  // SONGS · 12K FANS ]` mono 11.5 white 60 % (pt 6) → actions (pt 18, gap
-  // 10): round play 48 (mr 6), shuffle, radio, Follow, more. About card
-  // bottom-right (w 340, p 14, radius 12, black 60 %, 1 px white 10 %).
-  // Then popular songs (5, "Show more") beside "Liked songs" (w 300, gap
-  // 32), releases (one sideways row, "Show all"), similar artists.
+  // The hero contains the artist name and desktop actions. On phones the
+  // actions sit below the photo so its pull gesture can expand it freely.
   import Icon from "../components/Icon.svelte";
   import SongRow from "../components/SongRow.svelte";
   import PhoneSongRow from "../compact/PhoneSongRow.svelte";
@@ -35,6 +25,7 @@
   import Skeleton from "../components/Skeleton.svelte";
   import SkeletonSwap from "../components/SkeletonSwap.svelte";
   import Button from "../components/Button.svelte";
+  import ExpandableRows from "../components/ExpandableRows.svelte";
   import Decode from "../components/Decode.svelte";
   import VerifiedBadge from "./lists/VerifiedBadge.svelte";
   import RoundPlay from "./lists/RoundPlay.svelte";
@@ -411,29 +402,11 @@
   const POP_COLLAPSED = 5;
   const POP_MAX = 10;
   let songsExpanded = $state(false);
-  let aboutOpen = $state(false);
-  /** The closed bio is cut off (more text than its three lines): only then "Show more". */
-  let aboutCut = $state(false);
   $effect(() => {
     void name;
     songsExpanded = false;
-    aboutOpen = false;
   });
   const shownCount = $derived(Math.min(songsExpanded ? POP_MAX : POP_COLLAPSED, tracks.length));
-  const baseCount = $derived(Math.min(POP_COLLAPSED, tracks.length));
-  const extraTracks = $derived(tracks.slice(POP_COLLAPSED + 1, POP_MAX));
-  const hasMoreSongs = $derived(tracks.length > POP_COLLAPSED);
-  function measureCut(el: HTMLElement, _text: string | null) {
-    let raf = 0;
-    const check = () => {
-      cancelAnimationFrame(raf);
-      raf = requestAnimationFrame(() => { if (!el.classList.contains("open")) aboutCut = el.scrollHeight > el.clientHeight + 2; });
-    };
-    const ro = new ResizeObserver(check);
-    ro.observe(el);
-    check();
-    return { update: check, destroy() { cancelAnimationFrame(raf); ro.disconnect(); } };
-  }
 
   // Hero picture: progressive 3-tier (low -> medium -> high) banner/photo,
   // falling back cleanly through banner -> photo -> top song cover when any
@@ -690,13 +663,12 @@
     app.openCtx({ x: e.clientX, y: e.clientY, track: tracks[0] ?? null, artist: name });
   }
 
-  const about = $derived(info?.bio?.trim() ? info.bio : null);
-  const tags = $derived((info?.tags ?? []).filter((g) => g.trim().length > 0).slice(0, 5));
-  const links = $derived((info?.links ?? []).filter((x) => x.url?.trim()));
-  const wiki = $derived(links.find((x) => /wikipedia/i.test(x.url) || /wikipedia/i.test(x.label))?.url ?? links[0]?.url ?? "");
-  const aboutK = $derived.by(() => (about ? revealK(`artist:about:${wiki || name}`, 0.5) : 1));
-  const slimAbout = $derived(!about && !tags.length && !infoLoading && links.length > 0);
-  const showAbout = $derived(!!about || links.length > 0 || tags.length > 0 || infoLoading);
+  const about = $derived.by(() => {
+    const bio = info?.bio?.trim() ?? "";
+    const tags = (info?.tags ?? []).filter((g) => g.trim()).slice(0, 5);
+    const links = (info?.links ?? []).filter((link) => link.url?.trim());
+    return bio || tags.length || links.length ? { name, bio, tags, links } : null;
+  });
 
   // Your liked songs by this artist.
   const likedList = $derived<ListKey>({ kind: "artist_liked", artist: name });
@@ -728,50 +700,18 @@
   }
 </script>
 
-{#snippet aboutCard(mobile: boolean)}
-  <!-- Only links (no bio, no tags): just the links as a small chip, no card. -->
-  {#if slimAbout}
-    <div data-part="artist-about" class="about slim" class:mob={mobile}>
-      <div class="alinks">
-        {#each links as lnk (lnk.url)}
-          <button class="wiki" onclick={() => backend().call("open_url", { url: lnk.url }).catch(() => {})}>{lnk.label}<Icon name="external-link" size={11} /></button>
-        {/each}
-      </div>
-    </div>
-  {:else}
-  <div data-part="artist-about" class="about" class:mob={mobile}>
-    <div class="at">{t("artist.about")}</div>
-    <SkeletonSwap loading={!about && !links.length && !tags.length && infoLoading}>
-      {#snippet skeleton()}
-        <Skeleton w="100%" h={64} radius={6} id="about-sk-{name}" />
-      {/snippet}
-      {#if tags.length}
-        <div class="atags">
-          {#each tags as g (g)}<span class="atag">{g}</span>{/each}
-        </div>
-      {/if}
-      {#if about}
-        <div class="ab scroll" class:open={aboutOpen} style:opacity={0.15 + 0.85 * aboutK} use:measureCut={about} use:fadeEdges={{ top: 16, bottom: 16, minOverflow: 8, active: aboutOpen }}>{about}</div>
-      {/if}
-      {#if aboutCut || aboutOpen || links.length}
-        <div class="af">
-          {#if aboutCut || aboutOpen}<button class="more" onclick={() => (aboutOpen = !aboutOpen)}>{aboutOpen ? t("artist.less") : t("artist.more")}</button>{:else}<span></span>{/if}
-          {#if links.length}
-            <div class="alinks">
-              {#each links as lnk (lnk.url)}
-                <button class="wiki" onclick={() => backend().call("open_url", { url: lnk.url }).catch(() => {})}>{lnk.label}<Icon name="external-link" size={11} /></button>
-              {/each}
-            </div>
-          {/if}
-        </div>
-      {/if}
-    </SkeletonSwap>
-  </div>
+{#snippet aboutButton()}
+  {#if about}
+    <button class="about-btn" data-part="artist-about" aria-haspopup="dialog"
+      onclick={() => (app.artistAbout = about)} transition:fade={{ duration: fx.reduce ? 0 : 160 }}>
+      <span class="trunc">{tf("artist.about_name", { name })}</span>
+      <Icon name="chevron-right" size={14} color="var(--dim)" />
+    </button>
   {/if}
 {/snippet}
 
 <div class="ap" data-part="artist" class:mob={compact} class:hero-full={compact && full} class:hero-pulling={compact && pulling} class:hero-animating={compact && heroAnim} use:heroPull>
-  <div class="hero-wrap" data-part="artist-header" class:has-about={showAbout && !compact} class:open={deskOpen}>
+  <div class="hero-wrap" data-part="artist-header">
     <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
     <section
       class="hero"
@@ -804,18 +744,17 @@
           </div>
           {#if !compact}
             <!-- Whole photo open: only the name stays; this part folds away. -->
-            <div class="hextra"><div class="hextra-in">
+            <div class="hextra" inert={deskOpen}><div class="hextra-in">
             {#if meta}<span data-part="artist-meta" class="hmeta">{meta}</span>{/if}
             <div class="hacts" data-part="artist-actions">
               {#if has}
                 <span class="pl"><RoundPlay size={48} playing={here && app.playing} loading={here && app.loading} onclick={play} /></span>
                 <HeroIcon name="shuffle" color={app.player.shuffle ? "var(--accent)" : "rgba(255,255,255,.72)"} pressed={app.player.shuffle} onclick={() => toggleListShuffle(tracks, name, here)} />
                 <HeroIcon name="radio" color={radioOn ? "var(--accent)" : undefined} pressed={radioOn} loading={app.isRadioLoading(artistRadioKey(name))} onclick={() => artistRadio(name)} />
-                <FollowButton {name} />
-                <HeroIcon name="ellipsis-vertical" onpointerdown={more} />
-              {:else}
-                <FollowButton {name} />
               {/if}
+              <FollowButton {name} />
+              {@render aboutButton()}
+              {#if has}<HeroIcon name="ellipsis-vertical" onpointerdown={more} />{/if}
             </div>
             </div></div>
           {/if}
@@ -828,16 +767,18 @@
         </button>
       {/if}
     </section>
-    {#if showAbout && !compact}
-      {@render aboutCard(false)}
-    {/if}
   </div>
 
   <div class="ap-body" data-part="artist-body" bind:this={bodyEl}>
     <PluginSlot place="artist" />
   {#if compact}
     <div class="mob-bar">
-      {#if compactMeta}<div data-part="artist-meta" class="mob-meta">{compactMeta}</div>{/if}
+      {#if compactMeta || about}
+        <div class="mob-info">
+          {#if compactMeta}<div data-part="artist-meta" class="mob-meta">{compactMeta}</div>{/if}
+          {@render aboutButton()}
+        </div>
+      {/if}
       <div data-part="artist-actions" class="mob-acts">
         <FollowButton {name} h={34} />
         {#if has}
@@ -868,44 +809,16 @@
         {:else}
           <div data-part="artist-tracks" class="pop-list">
             <div class="rows rise-list" bind:this={popRowsEl}>
-              {#each tracks.slice(0, baseCount) as _, i (i)}
-                {#if compact}
-                  <PhoneSongRow {tracks} index={i} context={name} number={i + 1} />
-                {:else}
-                  <SongRow {tracks} index={i} context={name} selected={app.selectedRow === i} />
-                {/if}
-              {/each}
-              {#if hasMoreSongs}
-                <div class="pop-peek" class:expanded={songsExpanded}>
-                  <div class="peek-row" aria-hidden={!songsExpanded} inert={!songsExpanded}>
-                    {#if compact}
-                      <PhoneSongRow {tracks} index={POP_COLLAPSED} context={name} number={POP_COLLAPSED + 1} />
-                    {:else}
-                      <SongRow {tracks} index={POP_COLLAPSED} context={name} selected={songsExpanded && app.selectedRow === POP_COLLAPSED} />
-                    {/if}
-                  </div>
-                  <div class="peek-btn" aria-hidden={songsExpanded} inert={songsExpanded}>
-                    <Button onclick={() => (songsExpanded = true)}>{t("artist.show_more_n")}</Button>
-                  </div>
-                </div>
-                <div class="pop-more" class:open={songsExpanded} aria-hidden={!songsExpanded} inert={!songsExpanded}>
-                  <div class="pop-more-in">
-                    {#each extraTracks as _, j (j)}
-                      {@const idx = POP_COLLAPSED + 1 + j}
-                      <div class="extra-row" style:--i={j}>
-                        {#if compact}
-                          <PhoneSongRow {tracks} index={idx} context={name} number={idx + 1} />
-                        {:else}
-                          <SongRow {tracks} index={idx} context={name} selected={songsExpanded && app.selectedRow === idx} />
-                        {/if}
-                      </div>
-                    {/each}
-                    <div class="all">
-                      <Button onclick={() => (songsExpanded = false)}>{t("artist.show_less")}</Button>
-                    </div>
-                  </div>
-                </div>
-              {/if}
+              <ExpandableRows count={Math.min(POP_MAX, tracks.length)} preview={POP_COLLAPSED}
+                bind:expanded={songsExpanded} moreLabel={t("artist.show_more_n")}>
+                {#snippet row(i)}
+                  {#if compact}
+                    <PhoneSongRow {tracks} index={i} context={name} number={i + 1} />
+                  {:else}
+                    <SongRow {tracks} index={i} context={name} selected={i < shownCount && app.selectedRow === i} />
+                  {/if}
+                {/snippet}
+              </ExpandableRows>
             </div>
           </div>
         {/if}
@@ -962,10 +875,6 @@
       </div>
     </div>
   {/if}
-
-  {#if compact && showAbout}
-    {@render aboutCard(true)}
-  {/if}
   </div>
 </div>
 
@@ -985,12 +894,10 @@
   .ap.mob .hero-wrap { z-index: 2; }
   .hero { position: relative; margin: -12px calc(-1 * var(--page-x)) 0; height: 480px; border-radius: 14px 14px 0 0; overflow: hidden; flex: none; transition: height .42s var(--ease); }
   /* Desktop "whole photo": the hero grows to the page height, the bottom fade
-     gets short and the name, buttons and About card fade away. */
+     gets short and the buttons fade away. */
   .hero.open { height: var(--hero-open-h, 80vh); cursor: zoom-out; }
   .hero-exp { position: absolute; top: 24px; right: 20px; z-index: 3; width: 34px; height: 34px; border-radius: 8px; display: grid; place-items: center; background: rgba(0, 0, 0, .45); transition: background-color .15s ease-out; }
   .hero-exp:hover { background: rgba(0, 0, 0, .65); }
-  .about { transition: opacity .3s var(--ease); }
-  .hero-wrap.open .about { opacity: 0; pointer-events: none; }
   /* Open: the fans line and buttons fold away, so the name slides down to the
      bottom left (like on phones). */
   .hextra { display: grid; grid-template-rows: 1fr; transition: grid-template-rows .42s var(--ease), opacity .3s var(--ease); }
@@ -1056,7 +963,6 @@
   .scrim-bot { position: absolute; left: 0; right: 0; bottom: 0; height: 210px; pointer-events: none; background: linear-gradient(to top, transparent 0px, rgba(0,0,0,.48) 54px, rgba(0,0,0,.34) 114px, transparent 210px); }
   .sk { position: absolute; inset: 0; }
   .hinfo { position: absolute; left: 32px; right: 32px; bottom: 40px; display: flex; flex-direction: column; min-width: 0; }
-  .hero-wrap.has-about .hinfo { right: 400px; }
   .hinfo.mob { left: var(--page-x, 16px); right: var(--page-x, 16px); bottom: 6px; transition: transform .38s var(--ease); }
   .hero.full .hinfo.mob { transform: translate3d(0, -12px, 0); }
   .nrow { padding-top: 2px; display: flex; align-items: center; gap: 12px; min-width: 0; }
@@ -1065,109 +971,20 @@
   .hmeta { padding-top: 6px; font-size: calc(13px * var(--k)); color: rgba(255, 255, 255, .65); }
   .hacts { padding-top: 18px; display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
   .mob-bar { display: flex; flex-direction: column; gap: 8px; }
-  .mob-meta { font-size: calc(13px * var(--k)); color: var(--dim); font-weight: 500; }
+  .mob-info { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+  .mob-meta { flex: none; font-size: calc(13px * var(--k)); color: var(--dim); font-weight: 500; }
+  .mob-meta:not(:only-child) { max-width: 60%; overflow-wrap: anywhere; }
   .mob-acts { display: flex; align-items: center; gap: 12px; }
   .pl { margin-right: 6px; display: flex; }
-  .about { position: absolute; right: 8px; bottom: 40px; z-index: 2; width: 340px; padding: 14px; border-radius: 12px; background: rgba(0, 0, 0, .6); display: flex; flex-direction: column; gap: 8px; }
-  .about.mob { position: static; width: 100%; background: var(--card); border-color: rgba(255, 255, 255, .07); }
-  .about.slim { width: auto; padding: 7px 12px; border-radius: 8px; }
-  .about.slim.mob { align-self: flex-start; width: auto; }
-  .about.slim .wiki { font-size: calc(12.5px * var(--k)); color: rgba(255, 255, 255, .6); }
-  .at { font-size: calc(14px * var(--k)); font-weight: 600; color: rgba(255, 255, 255, .95); }
-  .ab { font-size: calc(12.5px * var(--k)); line-height: 18px; color: rgba(255, 255, 255, .72); max-height: 72px; overflow: hidden; user-select: text; transition: max-height .25s var(--ease); white-space: pre-line; }
-  .ab.open { max-height: 198px; overflow-y: auto; }
-  .af { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
-  .atags { display: flex; flex-wrap: wrap; gap: 5px; }
-  .atag { height: 22px; padding: 0 8px; border-radius: 999px; background: rgba(255, 255, 255, .09); color: rgba(255, 255, 255, .78); font-size: calc(11px * var(--k)); font-weight: 500; display: inline-flex; align-items: center; }
-  .alinks { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-  .more { font-size: calc(12px * var(--k)); font-weight: 500; color: rgba(255, 255, 255, .6); transition: color .12s; }
-  .more:hover { color: rgba(255, 255, 255, .95); }
-  .wiki { display: flex; align-items: center; gap: 4px; font-size: calc(11.5px * var(--k)); color: rgba(255, 255, 255, .45); transition: color .12s; }
-  .wiki:hover { color: rgba(255, 255, 255, .85); }
+  .about-btn { display: inline-flex; align-items: center; gap: 6px; min-width: 0; max-width: min(260px, 100%); height: 36px; padding: 0 10px 0 14px; border-radius: 8px; background: #1c1c1f; font-size: var(--sm); font-weight: 600; color: var(--text); transition: background-color .12s, transform .14s var(--ease); }
+  .about-btn:hover { background: #26262a; }
+  .about-btn:active { background: #343438; transform: scale(.96); }
+  .mob-info .about-btn { height: 40px; margin-block: -6px; padding: 0; gap: 3px; background: transparent; }
   .top { display: flex; align-items: flex-start; gap: 32px; min-width: 0; }
   .top.mob { flex-direction: column; align-items: stretch; gap: 14px; }
   .pop { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
   .pop-list { display: flex; flex-direction: column; min-width: 0; }
   .rows { display: flex; flex-direction: column; min-width: 0; }
-  @property --peek-top { syntax: "<number>"; inherits: true; initial-value: 0.65; }
-  @property --peek-mid { syntax: "<number>"; inherits: true; initial-value: 0.28; }
-  @property --peek-bot { syntax: "<number>"; inherits: true; initial-value: 0; }
-  .pop-peek { position: relative; min-width: 0; }
-  .peek-row {
-    --peek-top: 0.65;
-    --peek-mid: 0.28;
-    --peek-bot: 0;
-    pointer-events: none;
-    user-select: none;
-    -webkit-mask-image: linear-gradient(to bottom, rgba(0, 0, 0, var(--peek-top)) 0%, rgba(0, 0, 0, var(--peek-mid)) 48%, rgba(0, 0, 0, var(--peek-bot)) 94%);
-    mask-image: linear-gradient(to bottom, rgba(0, 0, 0, var(--peek-top)) 0%, rgba(0, 0, 0, var(--peek-mid)) 48%, rgba(0, 0, 0, var(--peek-bot)) 94%);
-    transition: --peek-top .32s var(--ease), --peek-mid .32s var(--ease), --peek-bot .32s var(--ease);
-  }
-  .pop-peek.expanded .peek-row {
-    --peek-top: 1;
-    --peek-mid: 1;
-    --peek-bot: 1;
-    pointer-events: auto;
-    user-select: auto;
-  }
-  .peek-btn {
-    position: absolute;
-    inset: 0;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    transition: opacity .22s ease-out .08s, transform .28s var(--ease) .08s;
-  }
-  .pop-peek.expanded .peek-btn {
-    opacity: 0;
-    transform: scale(.92);
-    pointer-events: none;
-    transition: opacity .16s ease-out, transform .2s var(--ease);
-  }
-  .pop-more {
-    display: grid;
-    grid-template-rows: 0fr;
-    opacity: 0;
-    transition: grid-template-rows .34s var(--ease), opacity .24s ease-out;
-  }
-  .pop-more.open {
-    grid-template-rows: 1fr;
-    opacity: 1;
-    transition: grid-template-rows .38s var(--ease), opacity .28s ease-out;
-  }
-  .pop-more-in {
-    overflow: hidden;
-    min-height: 0;
-    display: flex;
-    flex-direction: column;
-  }
-  .extra-row {
-    min-width: 0;
-    opacity: 0;
-    transform: translateY(-6px);
-    transition: opacity .2s ease-out, transform .26s var(--ease);
-  }
-  .pop-more.open .extra-row {
-    opacity: 1;
-    transform: none;
-    transition: opacity .26s ease-out, transform .34s var(--ease);
-    transition-delay: calc(var(--i, 0) * 32ms);
-  }
-  .all {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: 10px;
-    padding: 8px 0 4px;
-    opacity: 0;
-    transform: translateY(-4px);
-    transition: opacity .18s ease-out, transform .22s var(--ease);
-  }
-  .pop-more.open .all {
-    opacity: 1;
-    transform: none;
-    transition: opacity .26s ease-out .1s, transform .32s var(--ease) .1s;
-  }
   .liked { flex: none; width: 300px; display: flex; flex-direction: column; gap: 12px; min-width: 0; }
   .liked.mob { order: -1; width: 100%; }
   .lcard { display: flex; align-items: center; gap: 14px; padding: 10px; border-radius: 8px; background: var(--card); transition: background-color .12s ease-out; width: 100%; min-width: 0; }
@@ -1187,18 +1004,15 @@
   .ap.mob .side { margin: 0 calc(-1 * var(--page-x)); padding: 0 var(--page-x); }
   .side::-webkit-scrollbar { display: none; }
 
-  /* Cramped desktop (e.g. narrow window or right side panel open): move About below hero and stack Liked songs below Popular songs. */
+  /* Stack liked songs below popular songs on narrow pages. */
   @container artist (max-width: 780px) {
-    .hero-wrap.has-about { gap: 16px; }
     .hero { height: 400px; }
-    .hero-wrap.has-about .hinfo { right: 32px; }
-    .hero-wrap > .about { position: static; width: 100%; background: var(--card); }
     .top { flex-direction: column; align-items: stretch; gap: 20px; }
     .liked { width: 100%; }
   }
   @container artist (max-width: 560px) {
     .hero { height: 360px; }
-    .hinfo, .hero-wrap.has-about .hinfo { left: 20px; right: 20px; bottom: 24px; }
+    .hinfo { left: 20px; right: 20px; bottom: 24px; }
     .name { font-size: clamp(26px, 8cqi, 40px); line-height: 1.22; }
   }
 </style>

@@ -250,9 +250,26 @@ pub struct ServerArtistLink {
 #[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize, PartialEq)]
 pub struct CommunityCharts {
     #[serde(default)]
+    pub stats: Option<ChartStats>,
+    #[serde(default)]
     pub most_liked: Vec<Track>,
     #[serde(default)]
     pub most_played: Vec<Track>,
+}
+
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq)]
+pub struct ChartStats {
+    pub artists: Vec<ChartCount>,
+    pub played: Vec<ChartCount>,
+    pub liked: Vec<ChartCount>,
+}
+
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq)]
+pub struct ChartCount {
+    pub artist: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    pub count: u64,
 }
 
 /// One release in `ServerArtist::releases` (Deezer album id).
@@ -2380,6 +2397,10 @@ impl ServerClient {
         let m = if on { reqwest::Method::PUT } else { reqwest::Method::DELETE };
         let _: serde_json::Value = Self::json_of(self.authed(m, &format!("/v1/profiles/{}/block", clean_handle(handle)), token)).await?;
         Ok(())
+    }
+
+    pub async fn profile_discover(&self, token: &str, targets: &serde_json::Value) -> Result<serde_json::Value> {
+        Self::json_of(self.authed(reqwest::Method::POST, "/v1/profile/discover", token).json(targets)).await
     }
 
     pub async fn profile_follow(&self, token: &str, handle: &str, on: bool) -> Result<ProfileFollow> {

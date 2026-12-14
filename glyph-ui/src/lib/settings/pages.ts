@@ -89,6 +89,7 @@ export function pageInfo(p: SettingsPage): { name: string; sub: string; icon: st
 /** The icon next to a sub-page's name (phone settings chips). */
 const SUBTAB_ICONS: Record<string, string> = {
   "sp.sub.general": "sliders-horizontal",
+  "sp.sub.home": "house",
   "sp.sub.content": "list-music",
   "settings.sources": "radio",
   "sp.sub.player": "play",
@@ -119,6 +120,7 @@ export function subtabs(p: SettingsPage): string[] {
     case "playback":
       if (onWeb()) return mobile ? ["sp.sub.content", "settings.sources"] : ["sp.sub.content", "settings.sources", "sp.sub.player"];
       return mobile ? ["sp.sub.general", "sp.sub.content", "settings.sources"] : ["sp.sub.general", "sp.sub.content", "settings.sources", "sp.sub.player"];
+    case "appearance": return ["sp.sub.general", "sp.sub.home"];
     case "account": return app.account ? ["sp.sub.overview", "sp.sub.profile", "sp.sub.devices", "account.security"] : [];
     case "server": return ["sp.sub.connection", "settings.keys", "privacy.tab"];
     case "integrations": return ["sp.discord.section", "sp.mcp.section"];
@@ -202,6 +204,7 @@ export const OPTIONS: [SettingsPage, number, string, string][] = [
   ["audio", 0, "sp.eq.preset", "preset bass treble höhen tiefen"],
   ["audio", 0, "sp.eq.share", "share teilen export import code datei file"],
   ["appearance", 0, "settings.language", "language sprache"],
+  ["appearance", 1, "home.customize", "home startseite layout order reihenfolge bereiche sections hide ausblenden charts releases"],
   ["appearance", 0, "settings.visuals.music_reactivity", "music musik reaction reaktion beat bass"],
   ["appearance", 0, "settings.visuals.intensity", "background hintergrund glow intensity intensität"],
   ["appearance", 0, "settings.visuals.ascii_covers", "ascii cover"],

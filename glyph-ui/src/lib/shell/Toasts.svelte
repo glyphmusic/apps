@@ -3,6 +3,7 @@
   // .98), 1 px white 7 %. Newest in front; older ones peek 9 px below as a
   // deck (each 30 px narrower, fainter); hovering fans them out. Fade in
   // 200 ms, lift 8 px while fading out; swipe up or sideways / click to dismiss.
+  import { setup } from "../settings/account-setup.svelte";
   import Icon from "../components/Icon.svelte";
   import ErrorCode from "../components/ErrorCode.svelte";
   import { app } from "../state.svelte";
@@ -182,6 +183,7 @@
 <div
   class="deck"
   data-part="toasts"
+  class:behind={!!setup.active && live[0]?.kind === "info" && !!live[0]?.undo}
   class:open={expanded}
   style:height="{height}px"
   role="status"
@@ -245,6 +247,7 @@
 </div>
 
 <style>
+  .deck.behind { z-index: 64; }
   .deck { position: fixed; top: 40px; left: 50%; transform: translateX(-50%); width: min(460px, calc(100vw - 32px)); z-index: 90; transition: height .25s var(--ease); pointer-events: none; }
   /* Fanned out: the gaps between toasts count as hover too, so the deck does
      not fold up while the pointer crosses from one toast to the next. */

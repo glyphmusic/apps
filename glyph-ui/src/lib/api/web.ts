@@ -3,7 +3,7 @@
 // API (web-server.ts); sound plays straight from the provider (web-player.ts),
 // never through the server. Settings, library, queue and recent lists stay in
 // this browser (web-store.ts). What a browser cannot do (downloads, local
-// files, yt-dlp, Cast / AirPlay / DLNA, MPD, Discord, plugins, autostart,
+// files, yt-dlp, Cast / AirPlay / DLNA, MPD, plugin code, autostart,
 // tray) is hidden in the UI (lib/web.ts `appOnly`); its commands answer
 // harmlessly here. Commands follow the lists at the top of demo.ts and
 // demo/*.ts.
@@ -15,7 +15,7 @@ import type {
 import { PROVIDER_NAME, isYoutubeCover, primaryArtist, trackKey } from "./types";
 import { WebDiscovery } from "./web-discovery";
 import { QueueUndo, WebDrift, smartOrder } from "./web-drift";
-import { computeHomeTop, webLibraryHandlers } from "./web-library";
+import { computeHomeTop, emptyLibrary, newPlaylistId, webLibraryHandlers } from "./web-library";
 import { webPreviewHandlers } from "./web-preview";
 import { direct, mergeInto, norm } from "./web-tracks";
 import { WebAccountManager } from "./web-account";
@@ -23,7 +23,6 @@ import { DISCORD_APP_ID, WebDiscordGateway, clearWebDiscordToken, loadWebDiscord
 import { WebConnectManager } from "./web-connect";
 import { WebMcpManager } from "./web-mcp";
 import { ApiError, server, serverOrigin, setServerDataSaver, type PlaybackCommandWire, type PlaybackSource } from "./web-server";
-import { installId } from "./web-store";
 import { highQualityUrl, lowQualityUrl, mediumQualityUrl } from "../images";
 import { PREFIX as SHARE_PREFIX, decodeShare, encodeShare, shareLinkId } from "./share-code";
 import { css, themeColors } from "../theme";
@@ -31,7 +30,7 @@ import { SETTINGS_FILE_NAME, applySharedSettings, decodeSettings, encodeSettings
 import { WebEngine } from "./web-player";
 import { WebStats } from "./web-stats";
 import { activeBreaks, buildServerRecommendPayload, detectVersions, recordWebSessionEvent, excludedKeys, recordFatigue } from "./web-taste";
-import { cancelSoon, load, loadBig, save, saveSoon } from "./web-store";
+import { cancelSoon, installId, load, save, saveSoon, LibraryStorage, watchLibrary } from "./web-store";
 import { bgAdd, bgList, bgRemove } from "./bg-store";
 import { webPluginHandlers } from "./web-plugins";
 
@@ -99,8 +98,6 @@ function saveCoverUrlsSoon(m: Map<string, { url: string | null; expiresAt: numbe
   }, 1500);
 }
 
-const emptyLibrary = (): Library => ({ liked: [], recent: [], playlists: [], saved_albums: [], pinned: [], recent_lists: [], followed: [], downloads: [], search_history: [], hidden_sidebar: [] });
-
 /** Deep copy, like Tauri's JSON bridge: the UI never holds our objects. */
 const wire = <T>(v: T): T => (v === undefined ? v : (JSON.parse(JSON.stringify(v)) as T));
 const shuffled = <T>(a: T[]) => { const b = [...a]; for (let i = b.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [b[i], b[j]] = [b[j], b[i]]; } return b; };
@@ -113,7 +110,9 @@ const isRateLimit = (e: unknown): e is ApiError =>
 export class WebBackend implements Backend {
   readonly kind = "web" as const;
   private config: Config;
-  private library: Library;
+  private library = emptyLibrary();
+  private readonly libraryStorage = new LibraryStorage();
+  private notifyLibrary?: () => void;
   private queue: QueueState;
   private player: PlayerState;
   private state: BackendState = { kind: "connecting" };
@@ -159,9 +158,6 @@ export class WebBackend implements Backend {
   private lastMediaDur: number | null = null;
   private settingsUndo: Config | null = null;
 
-  /** localStorage had no library (too big for it): read it from IndexedDB first. */
-  private libraryFromIdb = false;
-
   constructor() {
     this.config = { ...webConfig(), ...(load<Config>("config") ?? {}) };
     setServerDataSaver(Boolean(this.config.storage?.data_saver));
@@ -176,7 +172,7 @@ export class WebBackend implements Backend {
       isDriftPick: track => this.drift?.isPick(track) ?? false,
       config: () => this.config,
       library: () => this.library,
-      saveLibrary: () => this.saveLibrary(),
+      editLibrary: (edit) => this.editLibrary(edit),
       scheduleSync: (delay) => this.account?.scheduleSync(delay),
       rememberSearch: (tracks) => this.mcp.rememberSearch(tracks),
       emit: (ev, value) => this.emit(ev, value),
@@ -193,9 +189,6 @@ export class WebBackend implements Backend {
         settings: this.config.mcp?.access?.settings ?? "write",
       },
     };
-    const cachedLib = load<Library>("library");
-    this.libraryFromIdb = !cachedLib;
-    this.library = { ...emptyLibrary(), ...(cachedLib ?? {}) };
     this.lyricsOffsets = load<Record<string, number>>("lyrics_offsets") ?? {};
     this.activeAccountId = load<{ account?: { id?: string } }>("account")?.account?.id ?? null;
     this.queue = { items: [], index: null, user: 0 };
@@ -223,7 +216,7 @@ export class WebBackend implements Backend {
         this.emit("config", this.config);
       },
       getLibrary: () => this.library,
-      setLibrary: (l) => { this.pendingLibraryMeta = undefined; this.library = l; saveSoon("library", () => this.library); this.emit("library", this.library); },
+      editLibrary: (edit) => this.editLibrary(edit, { sync: false }),
       getLyricsOffsets: () => this.lyricsOffsets,
       setLyricsOffsets: (o) => { this.lyricsOffsets = o; save("lyrics_offsets", this.lyricsOffsets); },
       getTaste: () => this.discovery.tasteStore,
@@ -385,6 +378,7 @@ export class WebBackend implements Backend {
     this.mediaSession();
     if (this.player.current) this.metadata(this.player.current);
     if (typeof window !== "undefined") {
+      this.notifyLibrary = watchLibrary(() => { void this.editLibrary(); });
       const flush = () => this.saveSessionNow();
       window.addEventListener("pagehide", flush);
       window.addEventListener("beforeunload", flush);
@@ -393,6 +387,7 @@ export class WebBackend implements Backend {
           if (document.visibilityState === "hidden") {
             this.saveSessionNow();
           } else {
+            void this.editLibrary();
             this.emit("player", { ...this.player });
             this.syncMediaPlaybackState();
             this.syncMediaPositionState(true);
@@ -404,14 +399,7 @@ export class WebBackend implements Backend {
 
   // ---- Backend ----
   async snapshot(): Promise<Snapshot> {
-    if (this.libraryFromIdb) {
-      this.libraryFromIdb = false;
-      const lib = await loadBig<Library>("library");
-      if (lib) {
-        this.pendingLibraryMeta = undefined;
-        this.library = { ...emptyLibrary(), ...lib };
-      }
-    }
+    await this.editLibrary();
     try {
       const h = await server.health();
       this.state = h.protocol_version === 1 ? { kind: "ready", mode: "server" } : { kind: "incompatible", version: h.protocol_version };
@@ -551,8 +539,8 @@ export class WebBackend implements Backend {
           const cached = this.coverCache.get(item.key);
           const url = res?.url ?? (cached && cached.expiresAt > Date.now() ? cached.url : null) ?? item.t.cover_url ?? null;
           const album = res?.album?.trim() || null;
-          if (album || (res?.url && !isYoutubeCover(res.url))) {
-            this.backfillTrackMeta(item.t, album, res?.url ?? null);
+          if ((album || (res?.url && !isYoutubeCover(res.url))) && this.tracksMissingMeta().has(trackKey(item.t))) {
+            void this.editLibrary(() => this.backfillTrackMeta(item.t, album, res?.url ?? null), { metadataOnly: true });
           }
           if (this.coverCache.size >= 500) {
             const oldest = this.coverCache.keys().next().value;
@@ -582,11 +570,7 @@ export class WebBackend implements Backend {
     }
   }
 
-  private backfillTrackMeta(target: Track, album?: string | null, coverUrl?: string | null): boolean {
-    const k = trackKey(target);
-    const cleanAl = album?.trim() || null;
-    const cleanCv = coverUrl?.trim() && !isYoutubeCover(coverUrl.trim()) ? coverUrl.trim() : null;
-    if (!cleanAl && !cleanCv) return false;
+  private tracksMissingMeta() {
     // Build once per library revision. A single song may occur in multiple
     // playlists as well as in likes and history.
     if (!this.pendingLibraryMeta) {
@@ -603,6 +587,15 @@ export class WebBackend implements Backend {
       for (const r of this.library.recent) if (r.kind === "song") index(r.track);
       this.pendingLibraryMeta = bySong;
     }
+    return this.pendingLibraryMeta;
+  }
+
+  private backfillTrackMeta(target: Track, album?: string | null, coverUrl?: string | null): boolean {
+    const k = trackKey(target);
+    const cleanAl = album?.trim() || null;
+    const cleanCv = coverUrl?.trim() && !isYoutubeCover(coverUrl.trim()) ? coverUrl.trim() : null;
+    if (!cleanAl && !cleanCv) return false;
+    const bySong = this.tracksMissingMeta();
     const patch = (tr: Track) => {
       let hit = false;
       if (cleanAl && !tr.album?.trim()) { tr.album = cleanAl; hit = true; }
@@ -610,9 +603,8 @@ export class WebBackend implements Backend {
       return hit;
     };
     let changed = false;
-    for (const tr of this.pendingLibraryMeta.get(k) ?? []) changed = patch(tr) || changed;
-    if (cleanAl && cleanCv) this.pendingLibraryMeta.delete(k);
-    if (changed) this.saveLibrary({ metadataOnly: true });
+    for (const tr of bySong.get(k) ?? []) changed = patch(tr) || changed;
+    if (cleanAl && cleanCv) bySong.delete(k);
     return changed;
   }
 
@@ -665,16 +657,47 @@ export class WebBackend implements Backend {
   private toast(key: string, kind: "ok" | "info" = "ok", vars?: Record<string, string | number>) {
     this.emit("toast", { text: key, key, vars, kind });
   }
-  private saveLibrary({ metadataOnly = false } = {}) {
-    if (!metadataOnly) this.pendingLibraryMeta = undefined;
-    // Deleted playlists are gone for good after 7 days.
-    if (this.library.playlist_trash) {
-      const now = Date.now();
-      this.library.playlist_trash = this.library.playlist_trash.filter((x) => now - (x.at ??= now) < 7 * 86_400_000);
+  /** Apply the operation, never a stale tab's snapshot. Account switches are
+   *  the only edits that replace the library. Notify the UI after commit. */
+  private async editLibrary(
+    edit?: (library: Library) => boolean | Library,
+    { sync = true, metadataOnly = false } = {},
+  ) {
+    const owner = this.activeAccountId;
+    let updated = false, written = false;
+    await this.libraryStorage.transact((json) => {
+      if (owner !== this.activeAccountId) return;
+      const signedIn = load<{ account: { id: string } }>("account")?.account?.id ?? null;
+      if (owner !== signedIn) {
+        // A different tab switched accounts. Restart with its session, too.
+        window.location.reload();
+        return;
+      }
+      if (json) {
+        let saved: Library & { _owner?: string | null };
+        try { saved = JSON.parse(json) ?? emptyLibrary(); } catch { saved = emptyLibrary(); }
+        const { _owner = owner, ...library } = saved;
+        this.library = { ...emptyLibrary(), ...(_owner === owner ? library : {}) };
+        this.pendingLibraryMeta = undefined;
+        this.discovery.invalidateHome();
+        updated = true;
+      }
+      const result = edit?.(this.library);
+      if (!result) return;
+      if (result !== true) this.library = result;
+      if (!metadataOnly) this.pendingLibraryMeta = undefined;
+      if (this.library.playlist_trash) {
+        const now = Date.now();
+        this.library.playlist_trash = this.library.playlist_trash.filter((x) => now - (x.at ??= now) < 7 * 86_400_000);
+      }
+      written = true;
+      return JSON.stringify({ _owner: this.activeAccountId, ...this.library });
+    });
+    if (written) {
+      this.notifyLibrary?.();
+      if (sync) this.account.scheduleSync();
     }
-    saveSoon("library", () => this.library);
-    this.emit("library", this.libraryWithTop());
-    this.account.scheduleSync();
+    if (written || updated) this.emit("library", this.libraryWithTop());
   }
 
   private loadSessionData(accountId: string | null) {
@@ -1415,8 +1438,10 @@ export class WebBackend implements Backend {
     const k = trackKey(t);
     const from = this.playingFrom && this.playingFrom.kind !== "recent" ? this.playingFrom : undefined;
     const item: RecentItem = from ? { kind: "song", track: t, at: Date.now(), from } : { kind: "song", track: t, at: Date.now() };
-    this.library.recent = [item, ...this.library.recent.filter((r) => !(r.kind === "song" && trackKey(r.track) === k))].slice(0, 1000);
-    this.saveLibrary();
+    void this.editLibrary((lib) => {
+      lib.recent = [item, ...lib.recent.filter((r) => !(r.kind === "song" && trackKey(r.track) === k))].slice(0, 1000);
+      return true;
+    });
   }
 
   /** Lock screen, headset buttons and media keys (Media Session API). */
@@ -1766,7 +1791,7 @@ export class WebBackend implements Backend {
         library: lib,
         config: () => this.config,
         account: this.account,
-        saveLibrary: () => this.saveLibrary(),
+        editLibrary: (edit) => this.editLibrary(edit),
         syncLikesToServer: () => this.discovery.syncLikesToServer(),
         cachedArtist: (key) => this.discovery.cachedArtist(key),
         toast: (key, kind) => this.toast(key, kind),
@@ -1917,9 +1942,11 @@ export class WebBackend implements Backend {
       share_save: async (a) => {
         const { name, tracks } = await decodeShare(String(a.code ?? ""));
         if (!tracks.length) return null;
-        const id = `pl-${Date.now().toString(36)}`;
-        lib().playlists.unshift({ id, name, tracks, created_at: Date.now(), local_only: !this.account.isSignedIn(), shared_by: (a.author as string | null) ?? null });
-        this.saveLibrary();
+        const id = newPlaylistId();
+        await this.editLibrary((library) => {
+          library.playlists.unshift({ id, name, tracks, created_at: Date.now(), local_only: !this.account.isSignedIn(), shared_by: (a.author as string | null) ?? null });
+          return true;
+        });
         return id;
       },
       // Phone share menu: the browser's own share sheet, else copy.

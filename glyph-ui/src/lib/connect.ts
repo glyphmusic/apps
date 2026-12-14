@@ -2,6 +2,7 @@
 // platform_icon, playing_on, this_device, this_icon). `app.devices` (types.Device)
 // carries what the backend knows about each device; the optional fields below
 // are what the backend adds for the panel (see api/demo/extra.ts `devices_rescan`).
+import { backend } from "./api/backend";
 import type { Device } from "./api/types";
 import { app } from "./state.svelte";
 import { t } from "./i18n.svelte";
@@ -71,6 +72,12 @@ export const thisName = () => t(
       : "connect.this_computer",
 );
 export const isGlyphApp = (d: DeviceX) => d.kind === "glyph" || d.kind === "account";
+
+export async function selectDevice(d: DeviceX) {
+  const cmd = d.kind === "this" ? "device_use_local" : isGlyphApp(d) ? "device_connect" : "device_select";
+  const list = await backend().call<DeviceX[] | undefined>(cmd, d.kind === "this" ? {} : { id: d.id });
+  if (list) app.devices = list;
+}
 
 /** The other device music plays on (icon, name), if any. */
 export function playingOn(devices: DeviceX[]): { icon: string; name: string } | null {

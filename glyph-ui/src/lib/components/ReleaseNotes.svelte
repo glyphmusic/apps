@@ -2,7 +2,7 @@
   // Release notes of an app update (the GitHub release body): bullet lines
   // with **bold** lead-ins, shown in the update prompt and in Settings >
   // About. The heading line and the "See CHANGELOG.md" trailer are dropped.
-  let { notes, class: cls = "" }: { notes: string; class?: string } = $props();
+  let { notes, maxHeight, class: cls = "" }: { notes: string; maxHeight?: string; class?: string } = $props();
 
   type Part = { t: string; b: boolean };
   type Row = { bullet: boolean; parts: Part[] };
@@ -29,7 +29,7 @@
 </script>
 
 {#if rows.length}
-  <ul class="notes {cls}">
+  <ul class="notes {cls}" class:bounded={!!maxHeight} style:max-height={maxHeight}>
     {#each rows as row}
       <li class:plain={!row.bullet}>
         {#each row.parts as part}{#if part.b}<b>{part.t}</b>{:else}{part.t}{/if}{/each}
@@ -43,10 +43,8 @@
     margin: 0;
     padding: 0 8px 0 0;
     list-style: none;
-    max-height: var(--notes-height, 198px);
-    overflow-y: auto;
-    overscroll-behavior: contain;
   }
+  .bounded { overflow-y: auto; }
   li { position: relative; padding-left: 15px; font-size: var(--sm); line-height: 1.5; color: var(--dim); overflow-wrap: anywhere; }
   li + li { margin-top: 10px; }
   li:not(.plain)::before {

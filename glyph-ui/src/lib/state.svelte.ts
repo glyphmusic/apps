@@ -4,6 +4,7 @@
 // state kept here.
 import { setServiceDomain } from "./service";
 import { mixLabel } from "./brand/mix-cover";
+import { uniqBy } from "./fmt";
 import { admin } from "./admin/admin.svelte";
 import { statsState } from "./pages/stats/stats.svelte";
 import { loadAlternatives, syncKey } from "./pages/nowplaying/lyrics-state.svelte";
@@ -18,6 +19,8 @@ import { applyUnavailableDelta, hydrateUnavailable } from "./unavailable.svelte"
 import { initPluginEvents } from "./settings/plugin-events.svelte";
 import { openPasted } from "./settings/migrate-state.svelte";
 import { animateUi, trimReveals } from "./ui.svelte";
+import { considerSetup, setup } from "./settings/account-setup.svelte";
+import type { ProfileSettingsData } from "./settings/types";
 import { inMiniWindow, inSideWindow } from "./window";
 import { applyTheme } from "./theme";
 import { gpuProbe, recommendVisuals } from "./glow";
@@ -95,8 +98,99 @@ class App {
 
   // ---- navigation (app/navigation.rs) ----
   view = $state<View>("home");
+  // Only mounted page loaders observe this. Navigation and playback stay intact.
+  pageRefresh = $state(0);
+  // Saved snapshots and guest lists have no remote loader. Rebuild only their page.
+  localPageRevision = $state(0);
+  private nextRefreshAt = 0;
+  private refreshingPage = false;
+
+  async refreshPage() {
+    const now = performance.now();
+    if (this.refreshingPage || now < this.nextRefreshAt) return;
+    this.nextRefreshAt = now + 5_000;
+    this.refreshingPage = true;
+    try {
+      this.pageRefresh++;
+      switch (this.view) {
+        case "home":
+          await this.loadHome();
+          break;
+        case "section": {
+          const s = this.section;
+          if (s?.smartRule) {
+            await this.refreshLibrary();
+            break;
+          }
+          if (!s?.feed && !s?.mix) {
+            this.localPageRevision++;
+            break;
+          }
+          await this.loadHome();
+          if (this.section !== s || this.view !== "section") break;
+          if (s.feed) s.tracks = uniqBy((this.home[s.feed] ?? []).filter(x => this.allowed(x)), trackKey);
+          else if (s.mix) s.tracks = this.findMix(s.mix.id)?.tracks ?? s.tracks;
+          break;
+        }
+        case "search":
+          this.searchController.refresh();
+          break;
+        case "artist":
+        case "releases":
+        case "similar":
+          if (this.openArtist && !this.artists[this.openArtist.toLowerCase()]?.loading) this.retryArtist(this.openArtist);
+          break;
+        case "list":
+        case "library": {
+          const list = this.view === "list" ? this.openList : null;
+          if (list?.kind === "album") {
+            if (!list.loading) await this.refreshAlbum(list);
+          } else await this.refreshLibrary();
+          break;
+        }
+        case "now_playing":
+          if (!this.lyrics.loading) this.loadLyrics();
+          break;
+        case "server":
+          if (!admin.on && this.account?.handle) admin.refresh(this.account.handle);
+          else admin.reload++;
+          break;
+      }
+    } catch {
+      this.toastProblem(t("status.backend_offline"));
+    } finally {
+      this.refreshingPage = false;
+    }
+  }
+
+  private async refreshLibrary() {
+    if (!this.account || this.account.merge_pending) {
+      this.localPageRevision++;
+    } else if (!this.account.syncing) {
+      await backend().call("account_sync_now");
+    }
+  }
+
+  private async refreshAlbum(list: Extract<ListKey, { kind: "album" }>) {
+    if (list.deezerPlaylist) return this.loadDeezerPlaylist(list.deezerPlaylist.id);
+    if (list.profilePlaylistId) {
+      const { loadShownPlaylist } = await import("./collab.svelte");
+      const tracks = await loadShownPlaylist(list.artist.slice(1), list.profilePlaylistId, list.title);
+      if (this.openList === list) this.openList = { ...list, tracks };
+    } else if (this.sharedPreview?.id) {
+      const preview = this.sharedPreview;
+      const data = await backend().call<{ tracks?: Track[]; code?: string }>("share_open", { id: preview.id });
+      if (this.openList === list && this.sharedPreview === preview && data?.tracks && data.code) {
+        this.openList = { ...list, tracks: data.tracks };
+        preview.code = data.code;
+      }
+    } else if (!this.sharedPreview && list.artist && !list.artist.startsWith("@")) {
+      await this.fetchAlbumTracks(list);
+    } else this.localPageRevision++;
+  }
   openList = $state<ListKey | null>(null);
   openArtist = $state<string | null>(null);
+  artistAbout = $state.raw<{ name: string; bio: string; tags: string[]; links: { label: string; url: string }[] } | null>(null);
   /** The list or artist page the queue was last started from (`play`), for the "Playing from" link. */
   playOrigin = $state<{ context: string | null; list: ListKey | null; artist: string | null } | null>(null);
   openProfile = $state<string | null>(null);
@@ -350,6 +444,11 @@ class App {
     api.on("account", (a) => {
       const prev = this.account?.handle;
       this.account = a;
+      if (a?.handle !== prev) {
+        setup.offer = null;
+        if (!setup.active?.pending) setup.active = null;
+        setup.retry = null;
+      }
       if (!a) {
         this.ownAvatarUrl = null;
         this.ownProfileHandle = null;
@@ -960,6 +1059,8 @@ class App {
   toggleLike(t: Track) {
     const on = !this.isLiked(t);
     pulseSkinAction(on ? "like" : "unlike");
+    // Let the web backend confirm the heart when its transaction commits.
+    if (backend().kind === "web") return backend().call("like", { track: t, on });
     this.library.liked = on ? [t, ...this.library.liked] : this.library.liked.filter((x) => trackKey(x) !== trackKey(t));
     this.likeBatch.set(trackKey(t), { track: t, on });
     clearTimeout(this.likeTimer);
@@ -970,6 +1071,7 @@ class App {
    *  the list changes at once, the backend gets one call. */
   setLiked(tracks: Track[], on: boolean) {
     if (!tracks.length) return Promise.resolve();
+    if (backend().kind === "web") return backend().call("like_many", { tracks, on });
     const ks = new Set(tracks.map(trackKey));
     for (const k of ks) this.likeBatch.delete(k);
     const rest = this.library.liked.filter((x) => !ks.has(trackKey(x)));
@@ -1030,7 +1132,7 @@ class App {
         this.likeBatch.clear();
         clearTimeout(this.likeTimer);
         this.likeTimer = 0;
-        this.library.liked = [];
+        if (backend().kind !== "web") this.library.liked = [];
         void backend().call("clear_liked", {});
       } else {
         void this.setLiked(tracks, false);
@@ -1412,7 +1514,7 @@ class App {
     if (cached?.length && this.view === "list" && this.openList?.kind === "album" && sameList(this.openList, l) && !this.openList.tracks.length) {
       this.openList = { ...this.openList, tracks: cached, cover: this.openList.cover ?? cached[0] ?? null, loading: false };
     }
-    backend().call<Track[]>("album", { title: l.title, artist: l.artist }).then((full) => {
+    return backend().call<Track[]>("album", { title: l.title, artist: l.artist }).then((full) => {
       if (full?.length) albumCachePut(l.title, l.artist, $state.snapshot(full) as Track[]);
       if (this.view === "list" && this.openList?.kind === "album" && sameList(this.openList, l)) {
         // A failed refresh never empties a list that already shows songs.
@@ -1759,8 +1861,9 @@ class App {
     if (!force && this.ownProfileHandle === handle) return;
     this.ownProfileLoading = true;
     try {
-      const s = await backend().call<{ avatar_url?: string | null }>("profile_settings");
+      const s = await backend().call<ProfileSettingsData>("profile_settings");
       if (this.account?.handle === handle) {
+        if (s) considerSetup(this.config.server_url, handle, s);
         this.ownAvatarUrl = s?.avatar_url ?? null;
         this.ownProfileHandle = handle;
       }

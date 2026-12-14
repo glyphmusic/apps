@@ -16,6 +16,7 @@ export const CROP_BANNER: [number, number] = [432, 144];
 export const CROP_STAGE: [number, number] = [480, 320];
 
 export interface CropState {
+  onCropped?: (data: string) => void;
   url: string;
   banner: boolean;
   w: number;
@@ -73,7 +74,7 @@ export function profileError(e: unknown): string {
 }
 
 /** Opens the file picker; the picture goes into the crop dialog. */
-export function pickProfileImage(banner: boolean) {
+export function pickProfileImage(banner: boolean, onCropped?: (data: string) => void) {
   if (crop.busy) return;
   const input = document.createElement("input");
   input.type = "file";
@@ -85,7 +86,7 @@ export function pickProfileImage(banner: boolean) {
     const im = new Image();
     im.onload = () => {
       if (im.naturalWidth > 0 && im.naturalHeight > 0) {
-        crop.dlg = { url, banner, w: im.naturalWidth, h: im.naturalHeight, zoom: 1, cx: 0.5, cy: 0.5 };
+        crop.dlg = { url, banner, onCropped, w: im.naturalWidth, h: im.naturalHeight, zoom: 1, cx: 0.5, cy: 0.5 };
       } else {
         crop.notice = { text: tf("toast.cover_error", { e: "empty image" }), ok: false };
         URL.revokeObjectURL(url);
@@ -119,6 +120,10 @@ export async function applyCrop() {
     const [cv, g] = pictureCanvas(ow, oh);
     g.drawImage(im, x, y, w, h, 0, 0, ow, oh);
     const data = encodePicture(cv, 0.86);
+    if (d.onCropped) {
+      d.onCropped(data);
+      return;
+    }
     await backend().call("profile_set_image", { banner: d.banner, image: data });
     crop.notice = null;
     crop.version++;

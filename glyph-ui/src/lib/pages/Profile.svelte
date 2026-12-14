@@ -66,18 +66,25 @@
   let banEl = $state<HTMLImageElement | null>(null);
   let lastBanner: string | null | undefined;
 
+  // Share a slow request across F5 presses, but never across viewers or edits.
+  let inFlight: { key: string; result: Promise<ProfileX | null> } | undefined;
   $effect(() => {
+    void app.pageRefresh;
     const h = handle;
     // Access and the match audience depend on the signed-in viewer. A
     // previous visit cannot authorize a new one, even for the same handle.
-    void viewer;
-    void crop.version;
+    const key = JSON.stringify([h, viewer, crop.version]);
     page = null;
     error = null;
     signedOut = false;
     if (!h) return;
     let alive = true;
-    backend().call<ProfileX | null>("profile", { handle: h }).then(
+    if (inFlight?.key !== key) {
+      const result = backend().call<ProfileX | null>("profile", { handle: h });
+      inFlight = { key, result };
+    }
+    const request = inFlight;
+    request.result.then(
       (p) => {
         if (!alive) return;
         page = p ?? null;
@@ -89,7 +96,7 @@
         signedOut = String((e as Error)?.message ?? e).includes("signed_out");
         error = profileError(e);
       },
-    );
+    ).finally(() => { if (inFlight === request) inFlight = undefined; });
     return () => { alive = false; };
   });
 
@@ -404,7 +411,7 @@
   /** Top artists, as the owner shares them (most listened, from their stats). */
   const topArtists = $derived((p?.top_artists ?? []).slice(0, 5));
   const sections = $derived(normalizeProfileSections(p?.sections?.length ? p.sections : own ? app.config.sharing.profile_sections : undefined));
-  const listKeyOf = (pl: Playlist) => ({ kind: "album" as const, title: pl.name, playlistCreatedAt: pl.created_at, artist: `@${p!.handle}`, tracks: pl.tracks });
+  const listKeyOf = (pl: Playlist) => ({ kind: "album" as const, title: pl.name, profilePlaylistId: pl.id, playlistCreatedAt: pl.created_at, artist: `@${p!.handle}`, tracks: pl.tracks });
 
   $effect(() => {
     const url = p?.banner;

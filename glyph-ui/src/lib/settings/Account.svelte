@@ -22,13 +22,15 @@
   import Field from "./Field.svelte";
   import Tog from "./Tog.svelte";
   import Spin from "./Spin.svelte";
+  import { setup } from "./account-setup.svelte";
   import { ac } from "./account-state.svelte";
   import * as A from "./account-state.svelte";
   import Avatar from "../pages/profile/Avatar.svelte";
   import ProfileSettings from "./ProfileSettings.svelte";
   import { platformIconFor } from "../connect";
   import { tip } from "../ui.svelte";
-  import { copyText, whenMs } from "./util";
+  import RecoveryCode from "./RecoveryCode.svelte";
+  import { whenMs } from "./util";
   import { adv, advGrow } from "./advanced.svelte";
   let { sub = 0 }: { sub?: number } = $props();
 
@@ -46,7 +48,6 @@
     if (st.sync_pending > 0) s += ` · ${tf("account.sync.pending", { n: st.sync_pending })}`;
     return s;
   });
-  const shownCode = $derived(ac.recoveryVisible ? ac.recovery : ac.recovery?.replace(/./g, (c) => (c === "-" ? "-" : "•")));
   const failed = $derived(ac.login.kind === "failed" ? ac.login.text : null);
   const failedCode = $derived(ac.login.kind === "failed" ? ac.login.code ?? null : null);
   const ICON = "rgba(255,255,255,.6)";
@@ -79,6 +80,8 @@
     <div><Button onclick={A.pageOpened}>{t("common.retry")}</Button></div>
   {:else if st && st.available === false}
     <div class="pad dim">{t("account.unavailable")}</div>
+  {:else if !st && ac.statusFailed}
+    <div class="ret"><span>{t("account.unreachable")}</span><Button onclick={A.pageOpened}>{t("common.retry")}</Button></div>
   {:else if !st}
     <div class="pad"><Spin label={t("account.devices.loading")} /></div>
   {:else if !st.signed_in}
@@ -131,7 +134,7 @@
             <Field bind:value={pw} width="100%" height={38} icon="lock" masked placeholder={t("account.form.password")} onenter={submit} />
           {/if}
           {#if failed}<div class="fail">{stripErrorCode(failed)} <ErrorCode code={failedCode ?? extractErrorCode(failed) ?? ERROR_CODES.GX_AUTH_001} compact /></div>{/if}
-          <button class="pb" onclick={submit}>{ac.busy ? `| ${t("account.form.working")}` : ac.register ? t("account.form.create") : t("account.signin.button")}</button>
+          <button class="pb" disabled={ac.busy} onclick={submit}>{ac.busy ? `| ${t("account.form.working")}` : ac.register ? t("account.form.create") : t("account.signin.button")}</button>
         </div>
         <div class="or"><span class="ln"></span><span>{t("account.form.or")}</span><span class="ln"></span></div>
         {#if st.official}
@@ -256,6 +259,9 @@
         </button>
         <Button kind="danger" icon="log-out" onclick={A.requestSignOut}>{t("account.signout")}</Button>
       </Row>
+      <Row label={t("account.setup.title")} info={t("account.setup.desc")}>
+        <Button icon="sliders-horizontal" disabled={ac.setupLoading} onclick={A.editSetup}>{t("account.setup.open")}</Button>
+      </Row>
       <Row label={t("account.handle")} info={t("account.handle.desc")}>
         <Field bind:value={newHandle} width={200} placeholder={t("account.handle.placeholder")} onenter={() => A.rename(newHandle, () => (newHandle = ""))} />
         <Button onclick={() => A.rename(newHandle, () => (newHandle = ""))}>{t("account.handle.save")}</Button>
@@ -304,29 +310,11 @@
         <Tog on={app.config.sharing.community_charts !== false} onchange={(v) => app.setConfig((c) => { c.sharing.community_charts = v; })} label={t("account.community_charts")} />
       </Row>
     </Rows>
-    {@render recovery()}
+    {#if !setup.active}<RecoveryCode />{/if}
     <div class="priv">{t("account.privacy")}</div>
   {/if}
   {#if ac.notice && !st?.merge_pending}<div class="nt" class:warn={!ac.notice.ok} class:okc={ac.notice.ok}>{ac.notice.text}</div>{/if}
 </div>
-
-<!-- A fresh recovery code: dots until clicked, then the code; copy and save. -->
-{#snippet recovery()}
-  {#if ac.recovery}
-    <div class="rc">
-      <button class="mono codebox rcc" class:shown={ac.recoveryVisible} onclick={() => (ac.recoveryVisible = true)}>
-        <span class="rct">{shownCode}</span>
-        {#if !ac.recoveryVisible}<span class="rcs">{t("account.recovery.reveal")}</span>{/if}
-      </button>
-      <div class="rcf">
-        <span class="once">{t("account.recovery.once")}</span>
-        <Button onclick={() => (ac.recoveryVisible = !ac.recoveryVisible)}>{ac.recoveryVisible ? t("account.recovery.hide") : t("account.recovery.show")}<Icon name={ac.recoveryVisible ? "eye-off" : "eye"} size={14} color={ICON} /></Button>
-        <Button onclick={() => A.copyRecovery(copyText)}>{t("account.recovery.copy")}<Icon name="copy" size={14} color={ICON} /></Button>
-        <Button onclick={A.downloadRecovery}>{t("account.recovery.download")}<Icon name="download" size={14} color={ICON} /></Button>
-      </div>
-    </div>
-  {/if}
-{/snippet}
 
 <style>
   .col { display: flex; flex-direction: column; }
@@ -375,13 +363,6 @@
   .dim13 { font-size: calc(13px * var(--k)); color: rgba(255, 255, 255, .55); }
   .ok13 { font-size: calc(13px * var(--k)); color: var(--ok); }
   .priv { padding-top: 14px; font-size: calc(12px * var(--k)); color: rgba(255, 255, 255, .4); }
-  .rc { display: flex; flex-direction: column; }
-  .rcc { flex-direction: column; align-items: center; gap: 4px; font-size: calc(22px * var(--k)); color: rgba(255, 255, 255, .55); transition: background-color .12s; }
-  .rcc:not(.shown):hover { background: rgba(255, 255, 255, .03); }
-  .rcc.shown { color: #fff; cursor: default; }
-  .rcs { font-family: var(--font); font-size: calc(12px * var(--k)); color: rgba(255, 255, 255, .5); }
-  .rcf { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-  .once { flex: 1 1 200px; font-size: calc(12.5px * var(--k)); color: var(--warn); }
   .dicon { width: 40px; height: 40px; border-radius: 8px; background: rgba(255, 255, 255, .04); display: grid; place-items: center; }
   .dicon.cur { background: color-mix(in srgb, var(--accent) 14%, transparent); }
   .dvh { display: flex; align-items: center; gap: 10px; }

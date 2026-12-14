@@ -55,6 +55,7 @@
   let profBusy = $state(false);
   let profSignedOut = $state(false);
   $effect(() => {
+    void app.pageRefresh;
     const h = handleQ;
     prof = null; profSignedOut = false;
     if (!h) { profBusy = false; return; }
@@ -70,7 +71,7 @@
   });
   let people = $state<PublicSearch["profiles"]>([]);
   const profRows = $derived.by(() => {
-    if (filter !== "all" && filter !== "artists") return [];
+    if (filter !== "all" && filter !== "people") return [];
     const rows = (people ?? []).filter((p) => p.handle !== prof?.handle).slice(0, filter === "all" && !atQ ? 3 : 10)
       .map((p) => ({ handle: p.handle, name: p.handle, avatar: imageOf(p.handle, p.avatar) }));
     if (prof) rows.unshift({ handle: prof.handle, name: prof.name, avatar: prof.avatar ?? null });
@@ -80,6 +81,7 @@
   let hits = $state<PlaylistHit[]>([]);
   let hitsBusy = $state(false);
   $effect(() => {
+    void app.pageRefresh;
     const q = query.trim();
     hits = [];
     people = [];
@@ -98,10 +100,11 @@
   let deezer = $state<DeezerPlaylist[]>([]);
   let deezerBusy = $state(false);
   $effect(() => {
+    void app.pageRefresh;
     const q = query.trim();
     deezer = [];
     deezerBusy = false;
-    if (!deezerEnabled || atQ || q.length < 3 || q.length > 100 || !/[\p{L}\p{N}]/u.test(q)) return;
+    if (filter === "people" || !deezerEnabled || atQ || q.length < 3 || q.length > 100 || !/[\p{L}\p{N}]/u.test(q)) return;
     let alive = true;
     deezerBusy = true;
     const timer = setTimeout(async () => {
@@ -138,12 +141,13 @@
   }
   // Mixes made for the user that fit the query ("Today's Mix", "hip hop"), All only, max 3.
   const mixRows = $derived(filter === "all" ? (s.mixes ?? []).slice(0, 3) : []);
-  const any = $derived(filter === "playlists" ? hitRows.length > 0 : s.tracks.length > 0 || s.albums.length > 0 || s.artists.length > 0 || s.lyric_hits.length > 0 || mixRows.length > 0 || profRows.length > 0 || hitRows.length > 0);
+  const any = $derived(filter === "people" ? profRows.length > 0 : filter === "playlists" ? hitRows.length > 0 : s.tracks.length > 0 || s.albums.length > 0 || s.artists.length > 0 || s.lyric_hits.length > 0 || mixRows.length > 0 || profRows.length > 0 || hitRows.length > 0);
   function openProf(p: Pick<Profile, "handle">) { app.openProfilePage(p.handle); }
-  const failing = $derived(!offline && (s.errors.length > 0 || !!s.error));
+  const failing = $derived(filter !== "people" && !offline && (s.errors.length > 0 || !!s.error));
   // "Plugins" only while running plugins add pages or commands (plugin-parts.svelte.ts).
   const hasPlugins = $derived(pluginSearchItems().length > 0);
-  const FILTERS = $derived<[SearchFilter, string][]>([["all", "search.filter.all"], ["tracks", "search.filter.tracks"], ["albums", "search.filter.albums"], ["artists", "search.filter.artists"], ...(app.account || app.library.playlists.length || deezerEnabled ? [["playlists", "library.filter.playlists"] as [SearchFilter, string]] : []), ...(hasPlugins ? [["plugins", "search.filter.plugins"] as [SearchFilter, string]] : [])]);
+  const FILTERS = $derived<[SearchFilter, string][]>([["all", "search.filter.all"], ["tracks", "search.filter.tracks"], ["albums", "search.filter.albums"], ["artists", "search.filter.artists"], ...(app.account ? [["people", "discover.people"] as [SearchFilter, string]] : []), ...(app.account || app.library.playlists.length || deezerEnabled ? [["playlists", "library.filter.playlists"] as [SearchFilter, string]] : []), ...(hasPlugins ? [["plugins", "search.filter.plugins"] as [SearchFilter, string]] : [])]);
+  $effect(() => { if (!app.account && filter === "people") app.searchFilter = "all"; });
   const pluginRows = $derived(filter === "plugins" ? matchPluginItems(query, 100, true) : []);
   // The last plugin with pages or commands went away: back to All.
   $effect(() => { if (filter === "plugins" && !hasPlugins && pl.loaded) app.searchFilter = "all"; });
@@ -310,7 +314,7 @@
   <!-- Phones: plugin pages and commands that match (desktop: the quick search). -->
   {#if app.compact && filter === "all" && matchPluginItems(query).length}<div><PhoneSearch part="plugins" /></div>{/if}
 
-  {#if completions.length}
+  {#if completions.length && filter !== "people"}
     {@const q = query.trim().toLowerCase()}
     <div data-part="search-suggestions" class="sugg-list" transition:slide={{ duration: 150 }}>
       {#each completions as c (c)}
@@ -349,7 +353,7 @@
     {/if}
   {:else if offline && !any}
     <EmptyState icon="refresh-cw" title={t("offline.title")} sub={t("offline.search")} />
-  {:else if s.error && !any && !hitsBusy && !deezerBusy && !profBusy}
+  {:else if filter !== "people" && s.error && !any && !hitsBusy && !deezerBusy && !profBusy}
     <EmptyState icon="refresh-cw" title={t("search.unavailable")} sub={t("search.retry_sources")} />
   {:else if !query.trim() && app.compact}
     <!-- phone: compact.rs search_recent is drawn by the phone layout -->
@@ -432,7 +436,7 @@
       <EmptyState icon="search" title={t("search.empty.title")} sub={t("search.empty.sub")} />
     {/if}
   {:else}
-    <SkeletonSwap loading={!any && (filter === "playlists" ? hitsBusy || deezerBusy : s.loading || (filter === "all" && deezerBusy) || ((filter === "all" || filter === "artists") && (hitsBusy || profBusy)))}>
+    <SkeletonSwap loading={!any && (filter === "people" ? hitsBusy || profBusy : filter === "playlists" ? hitsBusy || deezerBusy : s.loading || (filter === "all" && deezerBusy) || (filter === "all" && (hitsBusy || profBusy)))}>
       {#snippet skeleton()}
         <div class="skel">
           {#if filter === "all"}
@@ -445,7 +449,7 @@
           {/if}
         </div>
       {/snippet}
-      {#if !any && filter !== "playlists" && s.errors.length}
+      {#if !any && filter !== "people" && filter !== "playlists" && s.errors.length}
         <EmptyState icon="refresh-cw" title={t("search.unavailable")} sub={t("search.retry_sources")} />
       {:else if !any && atQ && profSignedOut}
         <EmptyState icon="user-round" title={t("profile.signed_out")} sub={t("profile.signed_out.sub")} />
@@ -519,7 +523,7 @@
               <Chip kind="kind">{t("search.kind.profile")}</Chip>
             </div>
           {/each}
-          <VirtualRows count={s.artists.length} pitch={58}>
+          <VirtualRows count={filter === "people" ? 0 : s.artists.length} pitch={58}>
             {#snippet row(i)}
               {@const a = s.artists[i]}
               {@const n = songsOf(a.name)}
@@ -536,7 +540,7 @@
   {/if}
 
   <div class="foot">
-    {#if s.loading && any}
+    {#if s.loading && any && filter !== "people"}
       <div transition:fade={{ duration: 140 }}><Spin dots label={t("search.more")} /></div>
     {/if}
     {#if failing}

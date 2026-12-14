@@ -16,6 +16,7 @@
   import { drop, smoothSize } from "../motion";
   import { fade, scale } from "svelte/transition";
   import type { SearchItem } from "../api/types";
+  import { searchActions, type SearchAction } from "./search-actions";
   import { buildQuickJump, type QuickJumpItem, type QuickJumpPage } from "./quick-jump";
   import { runCommand } from "../settings/plugin-extras.svelte";
   import { partMenu, pluginSearchItems, type PluginSearchItem } from "../settings/plugin-parts.svelte";
@@ -74,7 +75,7 @@
   });
   const pluginRows = $derived(new Map<string, PluginSearchItem>(pluginSearchItems().map((p) => [p.part === "search" ? `view:${p.plugin}` : `cmd:${p.plugin}:${p.part.slice(4)}`, p])));
   /** Right-click on a plugin's row: the app menu with "Hide". */
-  function quickMenu(e: MouseEvent, item: QuickJumpItem) {
+  function quickMenu(e: MouseEvent, item: QuickJumpItem | SearchAction) {
     const p = item.kind === "page" ? pluginRows.get(item.id) : undefined;
     if (p) { dismissed = true; partMenu(e, p.plugin, p.part, p.label); }
   }
@@ -92,8 +93,10 @@
     return out;
   });
 
-  const quickItems = $derived<QuickJumpItem[]>(
-    width != null && focused && typingMode
+  const searching = $derived(width != null && focused && typingMode);
+  const actions = $derived(searching ? searchActions(trimmed) : []);
+  const libraryItems = $derived(
+    searching
       ? buildQuickJump({
           query: trimmed,
           playlists: app.library.playlists,
@@ -106,6 +109,14 @@
         })
       : [],
   );
+  const quickItems = $derived([...actions, ...libraryItems].slice(0, 7));
+
+  // A device can disappear or a Jam can start while navigating with the keyboard.
+  const actionIds = $derived(JSON.stringify(actions.map(action => action.id)));
+  $effect(() => {
+    void actionIds;
+    activeIdx = -1;
+  });
 
   // Settings options for the query: on / off ones switch right here, the
   // others open Settings on their row. Plus a link to plugins for things
@@ -153,10 +164,12 @@
     else app.searchFor(item.text);
   }
 
-  function pickQuick(item: QuickJumpItem) {
+  function pickQuick(item: QuickJumpItem | SearchAction) {
     dismissed = true;
     input.blur();
-    if (item.kind === "list") {
+    if (item.kind === "action") {
+      item.run();
+    } else if (item.kind === "list") {
       app.openListView(item.list);
     } else if (item.kind === "artist") {
       app.openArtistPage(item.name);
@@ -289,11 +302,12 @@
                   {:else if item.kind === "song"}
                     {t("search.kind.song")} · {item.track.artist}
                   {:else}
-                    {t("search.kind.page")}
+                    {item.kind === "action" ? item.sub : t("search.kind.page")}
                   {/if}
                 </span>
               </span>
               {#if activeIdx === i}<span class="kbd mono">Enter</span>
+              {:else if item.kind === "action"}<Icon name="chevron-right" size={14} color="var(--dim)" />
               {:else}<span class="tag">{item.kind === "list" ? (item.list.kind === "album" ? t("list.kind.album") : t("list.kind.playlist")) : item.kind === "artist" ? t("search.kind.artist") : item.kind === "song" ? t("search.kind.song") : t("search.kind.page")}</span>{/if}
             </div>
           {/each}

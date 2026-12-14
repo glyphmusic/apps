@@ -87,7 +87,7 @@
     if (like && !allLiked) {
       const add = tracks.filter((x) => !app.isLiked(x));
       // The share sheet closes right after: one call now, not a batch later.
-      if (data.sheet) wait.push(app.setLiked(add, true));
+      if (data.sheet || backend().kind === "web") wait.push(app.setLiked(add, true));
       else for (const x of add) void app.toggleLike(x);
       n++;
     }

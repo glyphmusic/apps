@@ -220,6 +220,8 @@ export interface PrivacyEvent { at: number; code: string; detail: string; alarm:
 export interface PrivacyReport { lines: PrivacyLine[]; events: PrivacyEvent[]; has_password: boolean }
 
 export interface ProfileSettingsData {
+  display_name?: string | null;
+  setup_done?: boolean | null;
   avatar: string | null; banner: string | null;
   public: boolean; show_recent: boolean;
   /** Most played songs are shown on the profile. */

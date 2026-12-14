@@ -40,7 +40,7 @@ async fn profile_value(core: &Arc<Core>, acc: &Arc<Acct>, handle: &str) -> Res<V
     };
     Ok(json!({
         "handle": p.handle,
-        "name": p.handle,
+        "name": p.display_name.as_deref().unwrap_or(&p.handle),
         "avatar": avatar,
         "banner": banner,
         "bio": null,
@@ -130,6 +130,11 @@ pub async fn profile_block(core: C<'_>, handle: String, on: bool) -> Res {
     b.profile_block(handle.trim().trim_start_matches('@'), on).await.map_err(err)
 }
 
+pub async fn profile_discover(core: C<'_>, targets: Value) -> Res<Value> {
+    need_acct(core)?;
+    need_backend(core)?.profile_discover(targets).await.map_err(err)
+}
+
 /// Follows a person (or stops); answers the new counts.
 pub async fn profile_follow(core: C<'_>, handle: String, on: bool) -> Res<Value> {
     need_acct(core)?;
@@ -161,6 +166,7 @@ async fn settings_value(core: &Arc<Core>, acc: &Arc<Acct>, s: &ProfileSettings) 
         "taste_match": s.taste_match, "blocked": s.blocked,
         "show_now": s.show_now, "show_artists": s.show_artists,
         "playlists": s.playlists, "sections": effective_sections(core, &s.sections),
+        "display_name": s.display_name, "setup_done": s.setup_done,
         "links": s.links, "color": s.color, "supporter_tier": s.supporter_tier,
         "avatar_url": avatar_url, "banner_url": banner_url,
     })
@@ -255,9 +261,11 @@ pub async fn profile_update(
     sections: Option<Vec<String>>,
     links: Option<Vec<ProfileLink>>,
     color: Option<String>,
+    display_name: Option<String>,
+    setup_done: Option<bool>,
 ) -> Res {
     let acc = need_acct(core)?;
-    patch_profile(core, &acc, ProfilePatch { public, show_recent, show_top, show_now, show_artists, taste_match, playlists, sections, links, color }).await
+    patch_profile(core, &acc, ProfilePatch { public, show_recent, show_top, show_now, show_artists, taste_match, playlists, sections, links, color, display_name, setup_done }).await
 }
 
 async fn current_settings(core: &Arc<Core>, acc: &Arc<Acct>) -> Res<ProfileSettings> {

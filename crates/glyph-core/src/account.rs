@@ -2460,6 +2460,13 @@ impl Backend {
         }).await
     }
 
+    pub async fn profile_discover(&self, targets: serde_json::Value) -> Result<serde_json::Value> {
+        self.profile_call(move |c, t| {
+            let targets = targets.clone();
+            async move { c.profile_discover(&t, &targets).await }
+        }).await
+    }
+
     pub async fn profile_follow(&self, handle: &str, on: bool) -> Result<ProfileFollow> {
         let h = handle.to_string();
         self.profile_call(move |c, t| {

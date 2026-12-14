@@ -1133,8 +1133,10 @@ pub async fn profile_update(
     sections: Option<Vec<String>>,
     links: Option<Vec<glyph_protocol::ProfileLink>>,
     color: Option<String>,
+    display_name: Option<String>,
+    setup_done: Option<bool>,
 ) -> Res {
-    account::profile_update(&core, public, show_recent, show_top, show_now, show_artists, taste_match, playlists, sections, links, color).await
+    account::profile_update(&core, public, show_recent, show_top, show_now, show_artists, taste_match, playlists, sections, links, color, display_name, setup_done).await
 }
 
 #[tauri::command(rename_all = "snake_case")]

@@ -11,7 +11,7 @@ interface LibraryHost {
   library(): Library;
   config(): Config;
   account: Pick<WebAccountManager, "isSignedIn" | "myUserId" | "collabEdit" | "collabLeave">;
-  saveLibrary(): void;
+  editLibrary(edit: () => boolean): Promise<void>;
   syncLikesToServer(): void;
   cachedArtist(key: string): ArtistPage | undefined;
   toast(key: string, kind: "ok" | "info"): void;
@@ -73,8 +73,40 @@ export function computeHomeTop(library: Library, stats: WebStats): HomeTop {
   return { playlists, albums, artists, songs };
 }
 
+export const emptyLibrary = (): Library => ({ liked: [], recent: [], playlists: [], saved_albums: [], pinned: [], recent_lists: [], followed: [], downloads: [], search_history: [], hidden_sidebar: [] });
+
+export function newPlaylistId() {
+  return `pl-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
+// A row can move while this tab waits for a different tab's transaction.
+// Match each occurrence separately because playlists allow duplicate tracks.
+function remapRows(name: string, args: Record<string, any>, before: Track[], current: Track[]) {
+  const key = (t: Track) => `${t.source}:${t.id}`;
+  const positions = new Map<string, number[]>();
+  for (let i = current.length - 1; i >= 0; i--) {
+    const id = key(current[i]);
+    if (!positions.has(id)) positions.set(id, []);
+    positions.get(id)!.push(i);
+  }
+  const rows = before.map((t) => positions.get(key(t))?.pop());
+  if (name === "playlist_remove_many") {
+    args.indices = (args.indices as number[]).map((i) => rows[i]).filter((i) => i != null);
+    return args.indices.length > 0;
+  }
+  if (name === "playlist_remove") {
+    args.index = rows[args.index];
+    return args.index != null;
+  }
+  args.from = rows[args.from];
+  args.to = rows[args.to] ?? Math.min(args.to, current.length - 1);
+  return args.from != null;
+}
+
 export function webLibraryHandlers(host: LibraryHost): Record<string, Handler> {
   const lib = host.library;
+  let changed = false;
+  const save = () => { changed = true; };
   const playlist = (id: string) => lib().playlists.find((x) => x.id === id);
   const handlers: Record<string, Handler> = {
     like: (a) => {
@@ -89,7 +121,7 @@ export function webLibraryHandlers(host: LibraryHost): Record<string, Handler> {
       } else {
         delete l.liked_at[tid];
       }
-      host.saveLibrary();
+      save();
       if (!a.track.id.startsWith("local:") && host.config().sharing?.community_charts !== false) server.setCommunityLike(a.track, Boolean(a.on)).catch(() => {});
     },
     like_many: (a) => {
@@ -106,7 +138,7 @@ export function webLibraryHandlers(host: LibraryHost): Record<string, Handler> {
       } else {
         for (const t of tracks) delete l.liked_at[`${t.source}:${t.id}`];
       }
-      host.saveLibrary();
+      save();
       host.syncLikesToServer();
     },
     clear_liked: () => {
@@ -115,11 +147,11 @@ export function webLibraryHandlers(host: LibraryHost): Record<string, Handler> {
       l.liked = [];
       l.liked_at = {};
       l.liked_cleared_at = Math.max(Date.now(), (l.liked_cleared_at ?? 0) + 1);
-      host.saveLibrary();
+      save();
       host.syncLikesToServer();
     },
     playlist_create: (a) => {
-      const id = `pl-${Date.now().toString(36)}`;
+      const id = newPlaylistId();
       const tracks: Track[] = a.tracks ?? [];
       const base = Date.now();
       const track_added_at: Record<string, number> = {};
@@ -128,13 +160,13 @@ export function webLibraryHandlers(host: LibraryHost): Record<string, Handler> {
         id, name: a.name, tracks, created_at: base, local_only: !host.account.isSignedIn(),
         ...(tracks.length ? { track_added_at } : {}),
       });
-      host.saveLibrary();
+      save();
       return id;
     },
     playlist_rename: (a) => {
       const x = playlist(a.id);
       if (x) x.name = a.name;
-      host.saveLibrary();
+      save();
       if (x?.collab?.role === "member") void host.account.collabEdit(x.id, [], [], { name: a.name });
     },
     playlist_delete: (a) => {
@@ -144,16 +176,16 @@ export function webLibraryHandlers(host: LibraryHost): Record<string, Handler> {
       if (x.collab?.role === "member") { void host.account.collabLeave(x.id); return; }
       lib().playlists = lib().playlists.filter((y) => y.id !== a.id);
       lib().playlist_trash = [{ id: x.id, name: x.name, playlist: x, at: Date.now() }, ...(lib().playlist_trash ?? [])].slice(0, 30);
-      host.saveLibrary();
+      save();
     },
     playlist_restore: (a) => {
       const it = (lib().playlist_trash ?? []).find((x) => x.id === a.id);
       if (!it?.playlist) return;
       lib().playlist_trash = (lib().playlist_trash ?? []).filter((x) => x.id !== a.id);
       lib().playlists.unshift(it.playlist);
-      host.saveLibrary();
+      save();
     },
-    playlist_purge: (a) => { lib().playlist_trash = (lib().playlist_trash ?? []).filter((x) => x.id !== a.id); host.saveLibrary(); },
+    playlist_purge: (a) => { lib().playlist_trash = (lib().playlist_trash ?? []).filter((x) => x.id !== a.id); save(); },
     playlist_add: (a) => {
       const x = playlist(a.id);
       if (x) {
@@ -172,7 +204,7 @@ export function webLibraryHandlers(host: LibraryHost): Record<string, Handler> {
             if (me) x.track_added_by![tid] = me;
           });
           x.tracks.push(...fresh);
-          host.saveLibrary();
+          save();
           if (fresh.length) void host.account.collabEdit(x.id, fresh, []);
           return;
         }
@@ -184,7 +216,7 @@ export function webLibraryHandlers(host: LibraryHost): Record<string, Handler> {
         if (x.track_added_by) for (const t of added) delete x.track_added_by[`${t.source}:${t.id}`];
         x.tracks.push(...added);
       }
-      host.saveLibrary();
+      save();
     },
     playlist_remove: (a) => {
       const x = playlist(a.id);
@@ -196,13 +228,13 @@ export function webLibraryHandlers(host: LibraryHost): Record<string, Handler> {
           if (gone && x.track_added_at) delete x.track_added_at[tid];
           if (gone && x.track_added_by) delete x.track_added_by[tid];
           if (gone && x.collab?.role === "member") {
-            host.saveLibrary();
+            save();
             void host.account.collabEdit(x.id, [], [tid]);
             return;
           }
         }
       }
-      host.saveLibrary();
+      save();
     },
     playlist_remove_many: (a) => {
       const x = playlist(a.id);
@@ -217,7 +249,7 @@ export function webLibraryHandlers(host: LibraryHost): Record<string, Handler> {
       if (x.track_added_by) {
         for (const tid of Object.keys(x.track_added_by)) if (!present.has(tid)) delete x.track_added_by[tid];
       }
-      host.saveLibrary();
+      save();
       if (x.collab?.role === "member") {
         const removed = [...new Set(before.filter((tid) => !present.has(tid)))];
         if (removed.length) void host.account.collabEdit(x.id, [], removed);
@@ -225,33 +257,33 @@ export function webLibraryHandlers(host: LibraryHost): Record<string, Handler> {
     },
     playlist_move: (a) => {
       const x = playlist(a.id);
-      if (x) { const [it] = x.tracks.splice(a.from, 1); x.tracks.splice(a.to, 0, it); }
-      host.saveLibrary();
+      if (x?.tracks[a.from]) { const [it] = x.tracks.splice(a.from, 1); x.tracks.splice(a.to, 0, it); }
+      save();
       if (x?.collab?.role === "member") void host.account.collabEdit(x.id, [], [], { order: x.tracks.map((t) => `${t.source}:${t.id}`) });
     },
     // The UI picks and encodes the picture (lib/picture.ts); it stays in the browser.
     playlist_set_cover: (a) => {
       const x = playlist(a.id);
       if (x?.collab?.role === "member") { host.toast("collab.owner_only", "info"); return; }
-      if (x && typeof a.data === "string" && a.data.startsWith("data:image/")) { x.cover = a.data; host.saveLibrary(); }
+      if (x && typeof a.data === "string" && a.data.startsWith("data:image/")) { x.cover = a.data; save(); }
     },
-    playlist_remove_cover: (a) => { const x = playlist(a.id); if (x?.collab?.role === "member") { host.toast("collab.owner_only", "info"); return; } if (x) { x.cover = null; host.saveLibrary(); } },
+    playlist_remove_cover: (a) => { const x = playlist(a.id); if (x?.collab?.role === "member") { host.toast("collab.owner_only", "info"); return; } if (x) { x.cover = null; save(); } },
     list_insert: (a) => {
       const l = a.list as ListKey, tr = a.track as Track, i = a.index as number;
       if (l.kind === "playlist") playlist(l.id)?.tracks.splice(i, 0, tr);
       else if (l.kind === "liked") lib().liked.splice(i, 0, tr);
       else if (l.kind === "recent") lib().recent.splice(i, 0, { kind: "song", track: tr });
-      host.saveLibrary();
+      save();
     },
-    pin: (a) => { lib().pinned = a.on ? [...lib().pinned, a.list] : lib().pinned.filter((l) => !sameList(l, a.list)); host.saveLibrary(); },
-    ...folderHandlers(lib, () => host.saveLibrary()),
-    save_album: (a) => { const l = { ...a.list, tracks: [] } as ListKey; lib().saved_albums = a.on ? [...lib().saved_albums, l] : lib().saved_albums.filter((x) => !sameList(x, l)); host.saveLibrary(); },
+    pin: (a) => { lib().pinned = a.on ? [...lib().pinned, a.list] : lib().pinned.filter((l) => !sameList(l, a.list)); save(); },
+    ...folderHandlers(lib, save),
+    save_album: (a) => { const l = { ...a.list, tracks: [] } as ListKey; lib().saved_albums = a.on ? [...lib().saved_albums, l] : lib().saved_albums.filter((x) => !sameList(x, l)); save(); },
     follow: (a) => {
       const wasFollowing = lib().followed.some((x) => norm(x) === norm(a.artist));
       lib().followed = a.on
         ? (wasFollowing ? lib().followed : [...lib().followed, a.artist])
         : lib().followed.filter((x) => norm(x) !== norm(a.artist));
-      host.saveLibrary();
+      save();
       if (wasFollowing !== Boolean(a.on)) {
         const cached = host.cachedArtist(norm(a.artist));
         if (cached?.info) {
@@ -261,20 +293,37 @@ export function webLibraryHandlers(host: LibraryHost): Record<string, Handler> {
         server.setArtistFollow(a.artist, Boolean(a.on)).catch(() => {});
       }
     },
-    list_opened: (a) => { lib().recent_lists = [a.list, ...lib().recent_lists.filter((l) => !sameList(l, a.list))].slice(0, 20); host.saveLibrary(); },
-    recent_remove: (a) => { lib().recent.splice(a.index, 1); host.saveLibrary(); },
-    recent_remove_track: (a) => { const k = trackKey(a.track); lib().recent = lib().recent.filter((r) => !(r.kind === "song" && trackKey(r.track) === k)); host.saveLibrary(); },
-    hide_sidebar: (a) => { lib().hidden_sidebar.push(a.id); host.saveLibrary(); },
+    list_opened: (a) => { lib().recent_lists = [a.list, ...lib().recent_lists.filter((l) => !sameList(l, a.list))].slice(0, 20); save(); },
+    recent_remove: (a) => { lib().recent.splice(a.index, 1); save(); },
+    recent_remove_track: (a) => { const k = trackKey(a.track); lib().recent = lib().recent.filter((r) => !(r.kind === "song" && trackKey(r.track) === k)); save(); },
+    hide_sidebar: (a) => { lib().hidden_sidebar.push(a.id); save(); },
     hide_artist: (a) => {
       const n = norm(a.artist);
       const cur = (lib().hidden_artists ?? []).filter((x) => norm(x) !== n);
       lib().hidden_artists = a.on ? [...cur, a.artist] : cur;
-      host.saveLibrary();
+      save();
     },
     hidden_artists: () => lib().hidden_artists ?? [],
     toggle_hidden_artist: (a) => handlers.hide_artist({ artist: a.name, on: !(lib().hidden_artists ?? []).some((x) => norm(x) === norm(a.name)) }),
-    search_history_add: (a) => { lib().search_history = [a.item, ...lib().search_history.filter((x) => JSON.stringify(x) !== JSON.stringify(a.item))].slice(0, 20); host.saveLibrary(); },
-    search_history_remove: (a) => { lib().search_history.splice(a.index, 1); host.saveLibrary(); },
+    search_history_add: (a) => { lib().search_history = [a.item, ...lib().search_history.filter((x) => JSON.stringify(x) !== JSON.stringify(a.item))].slice(0, 20); save(); },
+    search_history_remove: (a) => { lib().search_history.splice(a.index, 1); save(); },
   };
-  return handlers;
+  // Only the synchronous mutation runs inside the transaction. Network
+  // requests (collaboration, charts) never hold up a different tab's edit.
+  return Object.fromEntries(Object.entries(handlers).map(([name, handler]) => [name, async (args: Record<string, any>) => {
+    let result: unknown;
+    const rows = name === "playlist_remove" || name === "playlist_remove_many" || name === "playlist_move"
+      ? playlist(args.id)?.tracks : undefined;
+    await host.editLibrary(() => {
+      if (rows) {
+        const current = playlist(args.id)?.tracks;
+        if (!current) return false;
+        if (current !== rows && !remapRows(name, args, rows, current)) return false;
+      }
+      changed = false;
+      result = handler(args);
+      return changed;
+    });
+    return result;
+  }]));
 }

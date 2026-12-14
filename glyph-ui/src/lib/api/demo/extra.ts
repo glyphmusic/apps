@@ -40,7 +40,7 @@ import { fuzzyMatchText } from "../../fuzzy";
 //
 // Also wanted from the shell: `app.devices` filled by the "devices" event or by the three device commands.
 import type { DemoCtx, DemoHandler } from "../demo";
-import type { Playlist, Profile, Track } from "../types";
+import type { ChartTarget, Playlist, Profile, Track } from "../types";
 import { ARTISTS, TRACKS, byArtist, demoCover, hash } from "../demo-data";
 import { st as demoSettings } from "./settings";
 import { DEMO_FAVICONS } from "./favicons";
@@ -52,7 +52,6 @@ import type { JamItem, JamSnapshot, JamState } from "../../jam.svelte";
 const OWN = "demo_user";
 
 // ---------------------------------------------------------------- profile
-const own: { avatar: string | null; banner: string | null } = { avatar: demoCover("own-avatar"), banner: null };
 const NAMES = ["Rowan Fell", "Ida Marsh", "Teo Lindqvist", "Nora Kade", "Pim Okafor", "Sol Varga"];
 /** Handles that exist in the demo (search finds people by exact handle). */
 /** People the demo user follows. */
@@ -61,8 +60,8 @@ const KNOWN = new Set([OWN, "demo", "quiet_one", "rowan", "ida_m", "teo", "nora"
 
 function profile(handle: string): Profile & { private?: boolean; recent?: Track[] } {
   const h = handle.toLowerCase();
-  if (!KNOWN.has(h) || demoSettings.profile.blocked?.includes(h)) throw new Error("not_found");
-  const isMe = h === OWN;
+  const isMe = demoSettings.signedIn && h === demoSettings.handle;
+  if ((!isMe && !KNOWN.has(h)) || demoSettings.profile.blocked?.includes(h)) throw new Error("not_found");
   const n = hash(h);
   const pick = (start: number, len: number) => Array.from({ length: len }, (_, i) => TRACKS[(start + i * 3) % TRACKS.length]);
   const playlists: Playlist[] = ["Evening Loop", "Gym Mix", "Slow Mornings"].slice(0, 1 + (n % 3)).map((name, i) => ({
@@ -70,9 +69,9 @@ function profile(handle: string): Profile & { private?: boolean; recent?: Track[
   }));
   return {
     handle: h,
-    name: isMe ? "You (demo)" : NAMES[n % NAMES.length],
-    avatar: isMe ? own.avatar : n % 4 === 0 ? null : demoCover(`${h}-avatar`),
-    banner: isMe ? own.banner : n % 3 === 0 ? null : demoCover(`${h}-banner`),
+    name: isMe ? demoSettings.profile.display_name || h : NAMES[n % NAMES.length],
+    avatar: isMe ? demoSettings.profile.avatar_url ?? null : n % 4 === 0 ? null : demoCover(`${h}-avatar`),
+    banner: isMe ? demoSettings.profile.banner_url ?? null : n % 3 === 0 ? null : demoCover(`${h}-banner`),
     bio: n % 2 === 0 ? "Analog synths, late night drives, and old records." : null,
     followers: (n % 900) + (follows.has(h) ? 1 : 0), following: n % 120, playlists,
     created_at: Date.UTC(2026, n % 12, 1 + (n % 27)),
@@ -85,11 +84,11 @@ function profile(handle: string): Profile & { private?: boolean; recent?: Track[
     ],
     color: isMe ? demoSettings.profile.color ?? null : ["#ff4fa3", "#7c5cff", "#2bb3a3", "#f0a030", null][n % 5],
     top_artists: (isMe ? demoSettings.profile.show_artists : n % 2) ? ARTISTS.slice(n % 4, (n % 4) + 5) : [],
-    top_tracks: pick(n % 11, 10),
+    top_tracks: isMe && !demoSettings.profile.show_top ? [] : pick(n % 11, 10),
     match_percent: !isMe && follows.has(h) && h !== "quiet_one" ? 65 + n % 26 : null,
     is_me: isMe, follows: follows.has(h), can_match: !isMe && follows.has(h),
-    private: h === "quiet_one",
-    recent: pick(n % 7 + 2, 12),
+    private: isMe ? !demoSettings.profile.public : h === "quiet_one",
+    recent: isMe && !demoSettings.profile.show_recent ? [] : pick(n % 7 + 2, 12),
     sections: isMe ? demoSettings.profile.sections ?? [] : ["now", "playlists", "top", "recent", "artists"],
   };
 }
@@ -279,6 +278,17 @@ export const handlers: Record<string, DemoHandler> = {
     else blocked.delete(h);
     demoSettings.profile.blocked = [...blocked];
   },
+  profile_discover: (_, a) => [...KNOWN]
+    .filter((h) => h !== OWN && h !== "demo" && !demoSettings.profile.blocked?.includes(h))
+    .map(profile).filter((p) => !p.private)
+    .map((p) => ({
+      handle: p.handle, avatar: "a".repeat(64), follows: p.follows, mutual: p.follows,
+      artists: p.top_artists.slice(0, 2), match_percent: p.match_percent,
+      fans: (a.targets as ChartTarget[]).flatMap(({ artist, title }, i) => {
+        const hit = title ? p.top_tracks.some((t) => t.title === title && t.artist === artist) : p.top_artists.includes(artist);
+        return hit ? [i] : [];
+      }),
+    })),
   profile_follow: (_, a) => {
     const h = String(a.handle).trim().replace(/^@/, "").toLowerCase();
     if (a.on) follows.add(h);
@@ -286,7 +296,10 @@ export const handlers: Record<string, DemoHandler> = {
     const p = profile(h);
     return { followers: p.followers, following: p.following, follows: p.follows, can_match: p.can_match, match_percent: p.match_percent };
   },
-  profile_set_image: (_, a) => { if (a.banner) own.banner = a.image; else own.avatar = a.image; },
+  profile_set_image: (_, a) => {
+    if (a.banner) demoSettings.profile.banner_url = a.image;
+    else demoSettings.profile.avatar_url = a.image;
+  },
   stats_summary: (_, a) => summary(a.range as StatsRange),
   stats_insights: (_, a) => {
     const now = Math.floor(Date.now() / 1000);

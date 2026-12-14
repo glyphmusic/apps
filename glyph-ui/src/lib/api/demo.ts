@@ -26,7 +26,12 @@ function demoAdmin(): boolean {
     return sessionStorage.getItem("glyph-demo-admin") === "1";
   } catch { return false; }
 }
-demoAdmin();
+// The home screen and the account settings must agree on the demo viewer.
+if (demoAdmin()) {
+  demoSettings.signedIn = true;
+  demoSettings.handle = "demo";
+  demoSettings.profile.avatar_url = demoCover("own-avatar");
+}
 
 const demoOutdatedParam = typeof location !== "undefined" && new URLSearchParams(location.search).has("outdated")
   ? (new URLSearchParams(location.search).get("outdated") || "0.16.0")
@@ -152,7 +157,7 @@ export class DemoBackend implements Backend, DemoCtx {
       config: this.config, library: this.library, queue: this.queue, player: this.player,
       backend: { kind: "ready", mode: "server" },
       // `?admin` signs in a demo admin (server dashboard, demo/admin.ts).
-      account: demoAdmin() ? { handle: "demo" } : null,
+      account: demoSettings.signedIn ? { handle: demoSettings.handle } : null,
       version: "0.12.4-demo", platform: ((typeof location !== "undefined" && new URLSearchParams(location.search).get("platform")) || "web") as Snapshot["platform"],
       // `?onboarding` in the address shows the first-start tour.
       first_run: typeof location !== "undefined" && new URLSearchParams(location.search).has("onboarding"), output_devices: ["System default", "Speakers (Demo)", "Headphones (Demo)"],
@@ -383,15 +388,23 @@ export class DemoBackend implements Backend, DemoCtx {
       search_history_add: (_, a) => { lib().search_history = [a.item, ...lib().search_history].slice(0, 20); this.saveLibrary(); },
       search_pick_feedback: () => {},
       search_history_remove: (_, a) => { lib().search_history.splice(a.index, 1); this.saveLibrary(); },
-      home: (): HomeFeeds => ({
-        recs: [27, 28, 29, 19, 20, 21, 33, 37, 41, 14, 32, 24].map((i) => TRACKS[i % TRACKS.length]),
-        trending: [17, 12, 14, 2, 3, 5, 38, 39, 43, 34, 25, 15].map((i) => TRACKS[i % TRACKS.length]),
-        community_liked: [0, 4, 8, 11, 16, 22, 26, 30, 35, 40, 6, 10].map((i) => TRACKS[i % TRACKS.length]),
-        community_played: [1, 7, 13, 18, 23, 31, 36, 42, 9, 15, 20, 28].map((i) => TRACKS[i % TRACKS.length]),
-        new_releases: DEMO_NEW_RELEASES,
-        mixes: demoMixes(this),
-        loading: false,
-      }),
+      home: (): HomeFeeds => {
+        const community_liked = [0, 4, 8, 11, 16, 22, 26, 30, 35, 40, 6, 10].map((i) => TRACKS[i % TRACKS.length]);
+        const community_played = [1, 7, 13, 18, 23, 31, 36, 42, 9, 15, 20, 28].map((i) => TRACKS[i % TRACKS.length]);
+        return {
+          community_liked, community_played,
+          chart_stats: {
+            artists: ARTISTS.slice(0, 12).map((artist, i) => ({ artist, count: 24060 - i * 1201 })),
+            played: community_played.map(({ artist, title }, i) => ({ artist, title, count: 9400 - i * 511 })),
+            liked: community_liked.map(({ artist, title }, i) => ({ artist, title, count: 820 - i * 53 })),
+          },
+          recs: [27, 28, 29, 19, 20, 21, 33, 37, 41, 14, 32, 24].map((i) => TRACKS[i % TRACKS.length]),
+          trending: [17, 12, 14, 2, 3, 5, 38, 39, 43, 34, 25, 15].map((i) => TRACKS[i % TRACKS.length]),
+          new_releases: DEMO_NEW_RELEASES,
+          mixes: demoMixes(this),
+          loading: false,
+        };
+      },
       album: (_, a) => TRACKS.filter((t) => t.album?.toLowerCase() === String(a.title).toLowerCase() && t.artist.toLowerCase() === String(a.artist).toLowerCase()),
       artist: (_, a) => {
         const tracks = byArtist(a.name);

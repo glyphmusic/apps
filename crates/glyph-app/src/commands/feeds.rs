@@ -151,12 +151,23 @@ fn load_releases_cache(scope: &std::path::Path, artists: &[String], max_age_s: u
     (now_s().saturating_sub(at) < max_age_s && names == artists).then_some(releases)
 }
 
+fn apply_charts(st: &mut crate::controller::State, charts: glyph_core::server_client::CommunityCharts) {
+    // Older servers omit counts. A failed request returns a completely empty default.
+    if charts.stats.is_none() && charts.most_liked.is_empty() && charts.most_played.is_empty() {
+        return;
+    }
+    st.feeds.community_liked = charts.most_liked.into_iter().filter(|t| feed_ok(st, t)).take(20).collect();
+    st.feeds.community_played = charts.most_played.into_iter().filter(|t| feed_ok(st, t)).take(20).collect();
+    st.feeds.chart_stats = charts.stats;
+}
+
 fn feeds_json(core: &Core) -> Value {
     let st = core.st();
     json!({
         "recs": st.feeds.recs, "trending": st.feeds.trending,
         "community_liked": st.feeds.community_liked,
         "community_played": st.feeds.community_played,
+        "chart_stats": st.feeds.chart_stats,
         "new_releases": st.feeds.new_releases.iter().map(dto::release).collect::<Vec<_>>(),
         "mixes": st.feeds.mixes,
         "loading": st.feeds.loading,
@@ -369,14 +380,7 @@ pub async fn load_feeds(core: &Arc<Core>) -> Value {
         }
         {
             let mut st = core.st();
-            if !community.most_liked.is_empty() || st.feeds.community_liked.is_empty() {
-                st.feeds.community_liked =
-                    community.most_liked.iter().filter(|t| feed_ok(&st, t)).take(20).cloned().collect();
-            }
-            if !community.most_played.is_empty() || st.feeds.community_played.is_empty() {
-                st.feeds.community_played =
-                    community.most_played.iter().filter(|t| feed_ok(&st, t)).take(20).cloned().collect();
-            }
+            apply_charts(&mut st, community);
         }
         if let Some(resp) = server_resp {
             if !resp.recommendations.is_empty() || !resp.mixes.is_empty() {
@@ -519,14 +523,7 @@ pub async fn load_feeds(core: &Arc<Core>) -> Value {
             let list: Vec<Track> = trending.iter().filter(|t| feed_ok(&st, t)).take(20).cloned().collect();
             st.feeds.trending = list;
         }
-        if !community.most_liked.is_empty() || st.feeds.community_liked.is_empty() {
-            st.feeds.community_liked =
-                community.most_liked.iter().filter(|t| feed_ok(&st, t)).take(20).cloned().collect();
-        }
-        if !community.most_played.is_empty() || st.feeds.community_played.is_empty() {
-            st.feeds.community_played =
-                community.most_played.iter().filter(|t| feed_ok(&st, t)).take(20).cloned().collect();
-        }
+        apply_charts(&mut st, community);
     }
     emit_feeds(core);
     // Songs suggested by several seeds, onboarding picks, and collaborative artists.
@@ -649,6 +646,7 @@ pub fn reload_feeds(core: &Arc<Core>) {
         st.feeds.trending.clear();
         st.feeds.community_liked.clear();
         st.feeds.community_played.clear();
+        st.feeds.chart_stats = None;
         st.feeds.new_releases.clear();
         st.feeds.mixes.clear();
         // A load still running belongs to the old state: let this one start.

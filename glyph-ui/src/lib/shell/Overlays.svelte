@@ -12,6 +12,7 @@
   import SmartPlaylistDialog from "../overlays/SmartPlaylistDialog.svelte";
   import NameDialog from "../overlays/NameDialog.svelte";
   import PlaylistDoctor from "../pages/lists/PlaylistDoctor.svelte";
+  import ArtistAbout from "../pages/lists/ArtistAbout.svelte";
   import AddShared from "../overlays/AddShared.svelte";
   import WrongSongModal from "../overlays/WrongSongModal.svelte";
   import ConfirmDialog from "../overlays/ConfirmDialog.svelte";
@@ -27,6 +28,7 @@
   import TastePickerModal from "../overlays/TastePickerModal.svelte";
   import UiRefreshModal from "../overlays/UiRefreshModal.svelte";
   import AutoPluginModal from "../overlays/AutoPluginModal.svelte";
+  import AccountSetup from "../settings/AccountSetup.svelte";
   import CropDialog from "../pages/profile/CropDialog.svelte";
   import CollabDialog from "../overlays/CollabDialog.svelte";
   import CollabAccept from "../overlays/CollabAccept.svelte";
@@ -36,6 +38,9 @@
   import { jam } from "../jam.svelte";
 
   const checkedPlaylist = $derived(app.playlistCheckId ? app.playlist(app.playlistCheckId) : undefined);
+  $effect(() => {
+    if (app.artistAbout && (app.view !== "artist" || app.openArtist !== app.artistAbout.name)) app.artistAbout = null;
+  });
   $effect(() => {
     if (app.playlistCheckId && (!checkedPlaylist?.tracks.length || app.view !== "list" ||
       app.openList?.kind !== "playlist" || app.openList.id !== app.playlistCheckId)) app.playlistCheckId = null;
@@ -56,6 +61,7 @@
 {#if app.autoPluginNotice}<AutoPluginModal />{/if}
 {#if smart.draft}<SmartPlaylistDialog draft={smart.draft} />{/if}
 {#if app.nameDialog}<NameDialog />{/if}
+{#if app.artistAbout}<ArtistAbout details={app.artistAbout} />{/if}
 {#if checkedPlaylist}{#key checkedPlaylist.id}<PlaylistDoctor playlist={checkedPlaylist} />{/key}{/if}
 {#if collab.inviteFor}<CollabDialog />{/if}
 {#if collab.accept}{#key collab.accept}<CollabAccept />{/key}{/if}
@@ -68,4 +74,5 @@
 {#if app.splash}<Splash />{/if}
 {#if pwa.sheetOpen}<InstallSheet />{/if}
 <McpApprove />
+<AccountSetup />
 <CropDialog />

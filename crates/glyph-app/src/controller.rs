@@ -85,6 +85,7 @@ pub struct Feeds {
     pub trending: Vec<Track>,
     pub community_liked: Vec<Track>,
     pub community_played: Vec<Track>,
+    pub chart_stats: Option<glyph_core::server_client::ChartStats>,
     pub new_releases: Vec<glyph_core::providers::deezer::Release>,
     pub mixes: Vec<glyph_core::taste::DailyMix>,
     /// Theme mixes made for searches ("Hip-Hop Mix"), by theme key: reused

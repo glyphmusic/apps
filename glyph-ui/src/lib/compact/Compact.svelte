@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { arrange, layout } from "../layout.svelte";
+  import { layout } from "../layout.svelte";
+  import { homeSections } from "../pages/home/sections.svelte";
   // Phone layout (compact.rs, ui/mod.rs compact branches): header per tab
   // (picture + title), a back bar on inner pages (title + play fade in once
   // the big heading scrolled away), the page edge to edge, the mini player
@@ -265,7 +266,7 @@
   onMount(() => {
     let startX = 0, startY = 0, tracking = false;
     const onTouchStart = (e: TouchEvent) => {
-      if (!pwa.standalone || tabView || phone.npOpen || phone.drawerOpen || phone.lyricsOpen || app.settingsOpen || app.showQueue || app.showDevices || app.shareSheet || app.feedbackOpen || app.playlistCheckId || pwa.sheetOpen) return;
+      if (!pwa.standalone || tabView || phone.npOpen || phone.drawerOpen || phone.lyricsOpen || app.settingsOpen || app.showQueue || app.showDevices || app.shareSheet || app.feedbackOpen || app.playlistCheckId || app.artistAbout || pwa.sheetOpen) return;
       if (e.touches.length !== 1) return;
       if ((e.target as Element | null)?.closest?.("[data-part='mini-bar']")) return;
       const t = e.touches[0];
@@ -333,7 +334,7 @@
   {#if app.view !== "artist" && app.view !== "profile" && !ownList && !ownSection}
   <div class="top" data-part="mobile-header" style:background="rgba(10, 10, 10, {topK})">
   {#if app.view === "home"}
-    <Header title={arrange(["greeting"], layout.areas.home).length ? t("home.greeting") : undefined}>
+    <Header title={homeSections.visible.includes("greeting") ? t("home.greeting") : undefined}>
       {#snippet actions()}
         {#if onWeb() && !pwa.installed}
           <span transition:scale={{ duration: 150, start: 0.85 }}><IconAction name="download" label={t("web.install_app")} onclick={openInstallSheet} /></span>

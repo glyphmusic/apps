@@ -29,6 +29,12 @@ Do not add unnecessary unit tests to pull requests: only include new tests when
 they cover genuinely critical behavior (security, auth, data integrity, sync,
 protocol compatibility, subtle regressions, or i18n parity).
 
+# Animation quality
+
+- Inspect UI transitions at normal speed and frame by frame in both directions. Compare the first and last moving frames with the actual resting UI. Check position, size, corner radii, artwork, gradients, text, controls and clipping for jumps, duplicate layers or flashes.
+- For interactive transitions, check a short drag and return, a longer drag and release, a flick, cancellation and reversal mid-animation. The UI should follow the finger and continue from the release frame. Check reduced motion and the first opening with cold assets.
+- Verify frame pacing separately from video playback. State the tested platform, disclose retimed footage and report any unverified cases.
+
 # Writing
 
 - Never write an em dash (the long dash, U+2014) anywhere: UI text, translations, docs, changelogs, release notes, comments and commit messages. Use a colon, a comma, a period or parentheses instead (`AUTH: Sign-in`, not `AUTH` + em dash + `Sign-in`). Not an en dash or `--` either.

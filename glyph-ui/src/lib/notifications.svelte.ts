@@ -10,7 +10,7 @@ import { collab, loadInfo, openAccept, refreshCollab } from "./collab.svelte";
 import { t, tf } from "./i18n.svelte";
 import { jam, admit } from "./jam.svelte";
 import { answerMcp, mcpq } from "./settings/plugin-events.svelte";
-import type { Person } from "./api/types";
+import type { Person, Release } from "./api/types";
 
 export type NotifKind = "invite" | "jam_knock" | "access" | "collab_joined" | "jam_joined" | "release" | "update";
 
@@ -396,9 +396,37 @@ export function releaseNotifId(artist: string, title: string): string {
   return `release:${artist}:${title}`;
 }
 
-/** Hidden from Home and the notifications (dismissed in either place). */
-export function isReleaseHidden(artist: string, title: string): boolean {
-  return dismissedIds.has(releaseNotifId(artist, title));
+// Dismissing the whole Home row leaves the notification center untouched.
+const homeReleaseKey = $derived("glyph.home.hiddenReleases:" + (app.account?.handle ?? ""));
+const hiddenOnHome = $derived(loadSet(homeReleaseKey));
+
+export function isReleaseHidden(release: Release): boolean {
+  return hiddenOnHome.has(release.id) || dismissedIds.has(releaseNotifId(release.artist, release.title));
+}
+
+export function hasHiddenHomeReleases(): boolean {
+  return app.home.new_releases.some((r) => hiddenOnHome.has(r.id) && !dismissedIds.has(releaseNotifId(r.artist, r.title)));
+}
+
+export function restoreHomeReleases() {
+  hiddenOnHome.clear();
+  saveSet(homeReleaseKey, hiddenOnHome);
+}
+
+export function hideHomeReleases(releases: Release[]) {
+  const key = homeReleaseKey;
+  const ids = releases.map((r) => r.id).filter((id) => !hiddenOnHome.has(id));
+  if (!ids.length) return;
+  for (const id of ids) hiddenOnHome.add(id);
+  saveSet(key, hiddenOnHome);
+  app.toast(t("home.releases_hidden"), "ok", {
+    label: t("toast.undo"),
+    run: () => {
+      if (key !== homeReleaseKey) return;
+      for (const id of ids) hiddenOnHome.delete(id);
+      saveSet(key, hiddenOnHome);
+    },
+  });
 }
 
 export function dismissNotification(id: string) {

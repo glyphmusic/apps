@@ -69,7 +69,7 @@
 {:else}
   <div class="frame" data-part="page-frame">
     <div class="scroll page-scroll" data-part="page-scroll" bind:this={scroller} bind:clientHeight={pageHeight} id={app.compact ? undefined : "main-scroll"} use:fadeEdges={{ top: pageChrome.stickyTop ? 0 : 28, bottom: app.view === "list" && pageHeight < 540 ? 16 : 52, active: !app.compact }}>
-      {#key key}<div class="pg" data-part="page-content" class:revisit={isRevisit(key)} in:fade={{ duration: app.compact ? 0 : 200 }}><svelte:boundary onerror={report}><Current />{#snippet failed(e, reset)}{@render broken(e, reset)}{/snippet}</svelte:boundary></div>{/key}
+      {#key key + app.localPageRevision}<div class="pg" data-part="page-content" class:revisit={isRevisit(key)} in:fade={{ duration: app.compact ? 0 : 200 }}><svelte:boundary onerror={report}><Current />{#snippet failed(e, reset)}{@render broken(e, reset)}{/snippet}</svelte:boundary></div>{/key}
     </div>
     {#if !app.compact}
       <OverlayScrollbar el={scroller} />

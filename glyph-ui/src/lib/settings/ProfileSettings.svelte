@@ -183,7 +183,8 @@
   function secCancel() { secAuto?.stop(); secFrom = null; secDy = 0; }
 
   function secDown(e: PointerEvent, i: number) {
-    if (e.button !== 0 || (e.target as HTMLElement).closest("button, input, [data-nodrag]")) return;
+    if (!e.isPrimary || e.button !== 0 || (e.target as HTMLElement).closest("button, input, [data-nodrag]")) return;
+    if (app.compact && !(e.target as HTMLElement).closest(".sec-grip")) return;
     const nodes = secWrap ? [...secWrap.querySelectorAll<HTMLElement>(":scope > .sec-card")] : [];
     secRects = nodes.map((n) => {
       const r = n.getBoundingClientRect();
@@ -393,6 +394,7 @@
               <span class="mini-handle trunc">@{handle}</span>
               <span class="handle-pen"><Icon name="pencil" size={13} color="rgba(255,255,255,.55)" /></span>
             </button>
+            {#if s.display_name}<span class="trunc display-name" dir="auto">{s.display_name}</span>{/if}
           {/if}
         </div>
         <Button onclick={() => { app.settingsOpen = false; app.openProfilePage(handle); }}>{t("profile.view.button")}</Button>
@@ -479,7 +481,7 @@
         >
           {#if sec === "playlists"}
             <div class="sec-head" onpointerdown={(e) => secDown(e, i)} onpointermove={secMove} onpointerup={secUp} onpointercancel={secCancel}>
-              <span class="sec-grip"><Icon name="grip-vertical" size={15} color="rgba(255,255,255,.5)" /></span>
+              <span class="sec-grip" data-drag-own><Icon name="grip-vertical" size={app.compact ? 20 : 15} color="rgba(255,255,255,.5)" /></span>
               <Icon name="library" size={14} color="rgba(255,255,255,.6)" />
               <span class="sec-title">{t("profile.playlists.section")}</span>
               <span class="sec-sub">{t(s.public ? "profile.playlists.desc" : "profile.playlists.desc_private")}</span>
@@ -488,10 +490,10 @@
               {#if !playlists.length}
                 <div class="pad dim">{t("profile.playlists.none")}</div>
               {:else}
-                <DragList items={playlists} pitch={56} key={(p) => p.id} onmove={reorder}>
+                <DragList items={playlists} pitch={56} key={(p) => p.id} onmove={reorder} handleOnly={app.compact}>
                   {#snippet row(p)}
                     <div class="pr">
-                      <span class="grip"><Icon name="grip-vertical" size={15} color="rgba(255,255,255,.6)" /></span>
+                      <span class="grip" data-drag-handle><Icon name="grip-vertical" size={app.compact ? 20 : 15} color="rgba(255,255,255,.6)" /></span>
                       <span class="cv"><ListCover list={{ kind: "playlist", id: (p as Playlist).id }} size={40} /></span>
                       <span class="tx"><span class="nm">{(p as Playlist).name}</span><span class="ct">{tf("common.n_songs", { n: (p as Playlist).tracks.length })}</span></span>
                       <span data-nodrag><Tog on={s!.playlists.includes((p as Playlist).id)} onchange={(v) => toggle((p as Playlist).id, v)} label={(p as Playlist).name} /></span>
@@ -502,7 +504,7 @@
             </div>
           {:else if sec === "top"}
             <div class="sec-head" onpointerdown={(e) => secDown(e, i)} onpointermove={secMove} onpointerup={secUp} onpointercancel={secCancel}>
-              <span class="sec-grip"><Icon name="grip-vertical" size={15} color="rgba(255,255,255,.5)" /></span>
+              <span class="sec-grip" data-drag-own><Icon name="grip-vertical" size={app.compact ? 20 : 15} color="rgba(255,255,255,.5)" /></span>
               <Icon name="trophy" size={14} color="rgba(255,255,255,.6)" />
               <span class="sec-title">{t("profile.top")}</span>
               <span class="sec-sub">{t("profile.show_top.desc")}</span>
@@ -511,7 +513,7 @@
             </div>
           {:else if sec === "now"}
             <div class="sec-head" onpointerdown={(e) => secDown(e, i)} onpointermove={secMove} onpointerup={secUp} onpointercancel={secCancel}>
-              <span class="sec-grip"><Icon name="grip-vertical" size={15} color="rgba(255,255,255,.5)" /></span>
+              <span class="sec-grip" data-drag-own><Icon name="grip-vertical" size={app.compact ? 20 : 15} color="rgba(255,255,255,.5)" /></span>
               <Icon name="audio-lines" size={14} color="rgba(255,255,255,.6)" />
               <span class="sec-title">{t("profile.now")}</span>
               <span class="sec-sub">{t("profile.show_now.desc")}</span>
@@ -520,7 +522,7 @@
             </div>
           {:else if sec === "artists"}
             <div class="sec-head" onpointerdown={(e) => secDown(e, i)} onpointermove={secMove} onpointerup={secUp} onpointercancel={secCancel}>
-              <span class="sec-grip"><Icon name="grip-vertical" size={15} color="rgba(255,255,255,.5)" /></span>
+              <span class="sec-grip" data-drag-own><Icon name="grip-vertical" size={app.compact ? 20 : 15} color="rgba(255,255,255,.5)" /></span>
               <Icon name="users" size={14} color="rgba(255,255,255,.6)" />
               <span class="sec-title">{t("stats.top_artists")}</span>
               <span class="sec-sub">{t("profile.show_artists.desc")}</span>
@@ -529,7 +531,7 @@
             </div>
           {:else}
             <div class="sec-head" onpointerdown={(e) => secDown(e, i)} onpointermove={secMove} onpointerup={secUp} onpointercancel={secCancel}>
-              <span class="sec-grip"><Icon name="grip-vertical" size={15} color="rgba(255,255,255,.5)" /></span>
+              <span class="sec-grip" data-drag-own><Icon name="grip-vertical" size={app.compact ? 20 : 15} color="rgba(255,255,255,.5)" /></span>
               <Icon name="music-2" size={14} color="rgba(255,255,255,.6)" />
               <span class="sec-title">{t("profile.recent")}</span>
               <span class="sec-sub">{t("profile.show_recent.desc")}</span>
@@ -588,6 +590,7 @@
   .mini-badge:hover { color: rgba(255, 255, 255, .85); }
   .mini-handle-btn { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; border-radius: 6px; padding: 1px 4px; margin-left: -4px; transition: background-color .12s ease-out; }
   .mini-handle-btn:hover { background: rgba(255, 255, 255, .07); }
+  .display-name { max-width: 100%; font-size: var(--sm); color: var(--dim); }
   .mini-handle { font-size: calc(20px * var(--k)); line-height: 24px; font-weight: 700; color: #fff; }
   .handle-pen { opacity: 0; display: inline-flex; transition: opacity .12s ease-out; }
   .mini-handle-btn:hover .handle-pen, .mini-handle-btn:focus-visible .handle-pen { opacity: 1; }
@@ -625,4 +628,19 @@
   .sec-sub { font-size: calc(12px * var(--k)); color: rgba(255, 255, 255, .48); }
   .sp { flex: 1; }
   .sec-body { padding-top: 8px; }
+  :global(html.compact) .sec-head {
+    display: grid; grid-template-columns: auto auto minmax(0, 1fr) auto; gap: 5px 8px;
+    touch-action: pan-y; cursor: default;
+  }
+  :global(html.compact) .sec-head .sp { display: none; }
+  :global(html.compact) .sec-head .sec-sub { grid-row: 2; grid-column: 1 / -1; line-height: 1.4; }
+  :global(html.compact) .sec-head [data-nodrag] { grid-column: 4; grid-row: 1; display: flex; }
+  :global(html.compact) .sec-card :global(.tog) { position: relative; }
+  :global(html.compact) .sec-card :global(.tog)::after { content: ""; position: absolute; inset: -12px -8px; }
+  :global(html.compact) .sec-grip, :global(html.compact) .grip {
+    display: flex; align-items: center; justify-content: center; flex: none; width: 44px; height: 44px;
+    touch-action: none; cursor: grab; margin: -6px -6px -6px -12px; opacity: .8;
+  }
+  :global(html.compact) .pr { padding-left: 0; gap: 8px; }
+  :global(html.compact) .grip { margin-block: 0; }
 </style>

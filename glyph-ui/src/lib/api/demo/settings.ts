@@ -376,7 +376,8 @@ export const handlers: Record<string, DemoHandler> = {
     await lag(500);
     if (a.password === "wrong") fail("login_failed");
     if (a.register && String(a.password).length < 8) fail("password_too_short");
-    st.signedIn = true; st.handle = String(a.handle).toLowerCase(); st.lastSync = Date.now(); acct(ctx);
+    if (a.register) st.profile = { avatar: null, banner: null, playlists: [], public: false, show_recent: false, setup_done: false };
+    st.signedIn = true; st.handle = String(a.handle).replace(/^@/, "").toLowerCase(); st.lastSync = Date.now(); acct(ctx);
     return { handle: st.handle, recovery_code: a.register ? "K7QD-M2XP-9WTE-4HFA" : null };
   },
   account_unlock_keys: () => {},

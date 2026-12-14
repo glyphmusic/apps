@@ -8,7 +8,7 @@
   import { hasFill } from "../icons";
   // `accent`: phrases ("for you", several split by "|"); the first one found
   // in the title is drawn in the accent colour.
-  let { icon, title, heading = false, accent, children }: { icon?: string; title: string; heading?: boolean; accent?: string; children?: Snippet } = $props();
+  let { icon, title, heading = false, accent, suffix, children }: { suffix?: Snippet; icon?: string; title: string; heading?: boolean; accent?: string; children?: Snippet } = $props();
   const parts = $derived.by(() => {
     const low = title.toLocaleLowerCase();
     for (const p of accent?.split("|") ?? []) {
@@ -23,9 +23,10 @@
   <h1 class="hd" data-part="heading" use:ink>{title}</h1>
 {:else}
   <div class="row">
-    <h2 class="sec" data-part="section-title" use:ink>
+    <h2 class="sec" class:selectable={!!suffix} data-part="section-title" use:ink>
       {#if icon}<Icon name={iconOv.style === "filled" && hasFill(icon) ? `${icon}-fill` : icon} size={18} />{/if}
       <span>{#if parts}{parts[0]}<span class="acc" data-part="section-accent">{parts[1]}</span>{parts[2]}{:else}{title}{/if}</span>
+      {@render suffix?.()}
     </h2>
     {#if children}<div class="extra">{@render children()}</div>{/if}
   </div>
@@ -35,6 +36,9 @@
   .hd { margin: 0; align-self: flex-start; font-size: var(--hd-fs, calc(24px * var(--k))); line-height: 1.25; font-weight: 700; color: var(--text); }
   .row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
   .sec { margin: 0; display: flex; align-items: center; gap: 9px; font-size: var(--lg); font-weight: 600; color: var(--text); }
+  .selectable { min-width: 0; gap: 0 .3em; }
+  .selectable > span { flex: none; max-width: 65%; overflow-wrap: anywhere; }
+  .selectable + .extra:empty { display: none; }
   .acc { color: var(--accent); }
   .extra { display: flex; align-items: center; gap: 6px; }
 </style>

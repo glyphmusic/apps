@@ -26,7 +26,8 @@
   import { isMobile } from "./util";
   import { motion, setMotion, type MotionPref } from "../ui.svelte";
 
-  let {}: { sub?: number } = $props();
+  import HomeSettings from "./HomeSettings.svelte";
+  let { sub = 0 }: { sub?: number } = $props();
   onMount(() => { if (!onWeb() && !pl.loaded) loadPlugins(); });
 
   const mobile = $derived(isMobile());
@@ -51,6 +52,9 @@
   ]);
 </script>
 
+{#if sub === 1}
+  <HomeSettings />
+{:else}
 <PluginHost page="appearance">
   <div class="col">
     <Rows>
@@ -114,6 +118,7 @@
     <AdvHint />
   </div>
 </PluginHost>
+{/if}
 
 <style>
   .col { display: flex; flex-direction: column; gap: 14px; }

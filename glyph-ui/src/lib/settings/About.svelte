@@ -144,7 +144,7 @@
           {#if avail?.notes?.trim()}
             <div class="wn">
               <div class="wn-head">{t("update.whats_new")}</div>
-              <ReleaseNotes notes={avail.notes} />
+              <ReleaseNotes notes={avail.notes} maxHeight="198px" />
             </div>
           {/if}
         </div>

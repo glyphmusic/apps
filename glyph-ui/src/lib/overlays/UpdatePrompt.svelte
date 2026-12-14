@@ -102,7 +102,7 @@
     {#if u.notes?.trim()}
       <div class="changes">
         <div class="heading">{t("update.whats_new")}</div>
-        <ReleaseNotes notes={u.notes} />
+        <ReleaseNotes notes={u.notes} maxHeight="52dvh" />
       </div>
     {:else}
       <div class="body">{t("update_prompt.body")}</div>
@@ -138,7 +138,7 @@
     gap: 14px;
   }
   .tt { font-size: calc(16px * var(--k)); font-weight: 600; color: var(--text); overflow-wrap: anywhere; }
-  .changes { display: flex; flex-direction: column; min-height: 5em; gap: 8px; --notes-height: 52dvh; }
+  .changes { display: flex; flex-direction: column; min-height: 5em; gap: 8px; }
   .heading { font-size: var(--sm); font-weight: 600; color: var(--text); }
   .body, .line { font-size: var(--sm); line-height: 1.45; color: var(--dim); overflow-wrap: anywhere; }
   .line.err { color: var(--warn); }

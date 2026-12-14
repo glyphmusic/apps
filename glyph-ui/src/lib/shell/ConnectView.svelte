@@ -10,10 +10,10 @@
   import { backend } from "../api/backend";
   import { app } from "../state.svelte";
   import { t, tf } from "../i18n.svelte";
-  import { jam, watchJam } from "../jam.svelte";
+  import { jam, jamAvailable, watchJam } from "../jam.svelte";
   import { onWeb } from "../web";
   import { fadeEdges, tip } from "../ui.svelte";
-  import { deviceIcon, isGlyphApp, kindLabel, thisIcon, thisName, type DeviceX } from "../connect";
+  import { deviceIcon, isGlyphApp, selectDevice, kindLabel, thisIcon, thisName, type DeviceX } from "../connect";
   import { drag } from "../compact/cstate.svelte";
   import Icon from "../components/Icon.svelte";
   import IconButton from "../components/IconButton.svelte";
@@ -66,8 +66,6 @@
   const apps = $derived(devices.filter((d) => isGlyphApp(d) && !d.active && !d.offline));
   const network = $derived(devices.filter((d) => !isGlyphApp(d) && d.kind !== "this" && !d.active));
   const signedIn = $derived(app.account != null);
-  const directServer = $derived(/^(off|direct)$/i.test(app.config?.server_url?.trim() ?? ""));
-  const jamAvailable = $derived(!web && !directServer && signedIn);
   /** "Download on a device": the song playing now, to any device of the
    *  account (offline ones get it as soon as they are back). Not on the web. */
   const dlSong = $derived(app.player.current);
@@ -118,7 +116,7 @@
   });
 
   $effect(() => {
-    if (!jamAvailable && !inJam && app.jamOpen) app.jamOpen = false;
+    if (!jamAvailable() && !inJam && app.jamOpen) app.jamOpen = false;
     if (app.jamOpen) qualityOpen = false;
     else if (jam.page !== "main") jam.page = "main";
   });
@@ -159,8 +157,7 @@
     error = null;
     sending = d.id;
     try {
-      const list = await backend().call<DeviceX[] | undefined>(isGlyphApp(d) ? "device_connect" : "device_select", { id: d.id });
-      if (list) app.devices = list;
+      await selectDevice(d);
     } catch (e) { error = String((e as Error)?.message ?? e); }
     sending = null;
   }
@@ -342,7 +339,7 @@
               {/each}
             </div>
           {/if}
-          {#if inJam || jamAvailable}
+          {#if inJam || jamAvailable()}
             {#if inJam}
               <button class="jamrow jamon" onclick={openJam}>
                 <Avatar src={hostAvatar} size={22} flat />

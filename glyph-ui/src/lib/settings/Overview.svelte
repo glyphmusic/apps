@@ -7,6 +7,7 @@
   import { allThemes, css } from "../theme";
   import { tip } from "../ui.svelte";
   import Icon from "../components/Icon.svelte";
+  import Avatar from "../pages/profile/Avatar.svelte";
   import Row from "./Row.svelte";
   import Rows from "./Rows.svelte";
   import Tog from "./Tog.svelte";
@@ -93,7 +94,13 @@
 <div class="col">
   <div class="cards">
     <button class="qcard jump" onclick={() => setTab("account")}>
-      <div class="qi"><Icon name="user-round" size={16} color={app.account ? "var(--accent)" : "rgba(255,255,255,.72)"} /></div>
+      {#if app.account && app.ownAvatarUrl}
+        <Avatar src={app.ownAvatarUrl} size={32} flat />
+      {:else if app.account}
+        <span class="qi initial" aria-hidden="true">{app.account.handle.slice(0, 1).toUpperCase()}</span>
+      {:else}
+        <div class="qi"><Icon name="user-round" size={18} color="rgba(255,255,255,.72)" /></div>
+      {/if}
       <div class="qt">
         <span class="ql">{t("sp.account")}</span>
         <span class="qs trunc">{app.account ? `@${app.account.handle}` : t("sp.overview.signed_out")}</span>
@@ -219,7 +226,7 @@
     display: flex;
     align-items: center;
     gap: 10px;
-    padding: 8px 12px;
+    padding: 8px 12px 8px 7px;
     border-radius: 10px;
     background: rgba(255, 255, 255, .04);
     transition: background-color .15s ease-out;
@@ -244,6 +251,7 @@
     display: grid;
     place-items: center;
   }
+  .qi.initial { border-radius: 50%; color: var(--accent); background: color-mix(in srgb, var(--accent) 15%, transparent); font-size: var(--md); font-weight: 700; }
   .qt { flex: 1; min-width: 0; display: flex; align-items: center; justify-content: space-between; gap: 10px; text-align: left; }
   .ql { font-size: calc(13.5px * var(--k)); font-weight: 500; color: rgba(255, 255, 255, .92); overflow-wrap: anywhere; }
   .qs { max-width: 50%; font-size: calc(12px * var(--k)); color: rgba(255, 255, 255, .52); }

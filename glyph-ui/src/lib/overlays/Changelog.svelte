@@ -110,7 +110,7 @@
   time, .arrow { color: var(--dim); font-weight: 400; }
   .arrow { margin-left: auto; display: flex; }
   .version[aria-expanded="true"] .arrow { transform: rotate(180deg); }
-  .body { padding: 12px 0 16px; --notes-height: none; }
+  .body { padding: 12px 0 16px; }
   dialog.fullscreen { width: 100%; height: 100dvh; border-radius: 0; overflow: hidden; background: #0a0a0a; }
   .fullscreen::backdrop { backdrop-filter: none; }
   .fullscreen .panel {
@@ -127,6 +127,5 @@
   .crumb { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; min-height: 44px; color: var(--dim); font-size: calc(16px * var(--k)); }
   .separator { color: var(--faint); margin: 0 3px; }
   .fullscreen .separator + h2 { font-size: calc(18px * var(--k)); overflow-wrap: anywhere; }
-  .detail { --notes-height: none; }
   .detail time { display: block; margin-bottom: 14px; }
 </style>

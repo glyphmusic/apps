@@ -6,7 +6,7 @@
   // same slot puts it back. Rows have a fixed height `pitch`.
   import type { Snippet } from "svelte";
   import { dragScroll } from "../dragscroll";
-  let { items, pitch, onmove, row, key }: { items: T[]; pitch: number; onmove: (from: number, to: number) => void; row: Snippet<[T, number]>; key: (x: T) => string } = $props();
+  let { items, pitch, onmove, row, key, handleOnly = false }: { items: T[]; pitch: number; onmove: (from: number, to: number) => void; row: Snippet<[T, number]>; key: (x: T) => string; handleOnly?: boolean } = $props();
   let from = $state<number | null>(null);
   let slot = $state(0);
   let dy = $state(0);
@@ -17,11 +17,15 @@
   let auto: ReturnType<typeof dragScroll> | undefined;
 
   function down(e: PointerEvent, i: number) {
-    if (e.button !== 0 || (e.target as HTMLElement).closest("[data-nodrag]")) return;
+    const target = e.target as HTMLElement;
+    const row = e.currentTarget as HTMLElement;
+    // A nested playlist can live inside a non-draggable part of its parent.
+    if (!e.isPrimary || e.button !== 0 || row.contains(target.closest("[data-nodrag]"))) return;
+    if (handleOnly && !target.closest("[data-drag-handle]")) return;
     from = i; slot = i; dy = 0; startY = lastY = e.clientY;
     startTop = list!.getBoundingClientRect().top;
     auto = dragScroll(list, place);
-    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+    row.setPointerCapture(e.pointerId);
   }
   function move(e: PointerEvent) {
     if (from == null) return;
@@ -57,7 +61,7 @@
 <div class="dl" bind:this={list}>
   {#each items as it, i (key(it))}
     <!-- svelte-ignore a11y_no_static_element_interactions -->
-    <div class="r" class:lift={from === i} data-drag-own style:height="{pitch}px" style:transform="translateY({shift(i)}px)"
+    <div class="r" class:handleOnly class:lift={from === i} data-drag-own style:height="{pitch}px" style:transform="translateY({shift(i)}px)"
       onpointerdown={(e) => down(e, i)} onpointermove={move} onpointerup={up} onpointercancel={cancel}>
       {@render row(it, i)}
     </div>
@@ -68,5 +72,6 @@
   .dl { display: flex; flex-direction: column; }
   .r { position: relative; flex: none; border-radius: 8px; cursor: grab; touch-action: none; transition: transform .15s var(--ease), background-color .12s; }
   .r:hover { background: rgba(255, 255, 255, .03); }
+  .r.handleOnly { touch-action: pan-y; cursor: default; }
   .r.lift { z-index: 3; transition: none; cursor: grabbing; background: rgba(48, 48, 52, .98); }
 </style>

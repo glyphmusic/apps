@@ -9,6 +9,8 @@ import { pwa } from "../pwa.svelte";
 import { cornerK } from "../corners";
 import { cancelWarning, closeDetail, pl } from "../settings/plugins-state.svelte";
 import { back as migrateBack, mg } from "../settings/migrate-state.svelte";
+import { setup } from "../settings/account-setup.svelte";
+import { crop, cancelCrop } from "../pages/profile/crop.svelte";
 import { ac } from "../settings/account-state.svelte";
 import { statsState } from "../pages/stats/stats.svelte";
 import { admin } from "../admin/admin.svelte";
@@ -427,6 +429,7 @@ export function settingsBack() {
 /** Handles Android hardware/gesture back before backgrounding the activity. */
 export function installAndroidBack() {
   (window as unknown as { __glyphBack?: () => boolean }).__glyphBack = () => {
+    if (setup.back) { if (crop.dlg) cancelCrop(); else setup.back(); return true; }
     if (pwa.sheetOpen) { pwa.sheetOpen = false; return true; }
     if (app.changelogOpen) { app.backFromChangelog(); return true; }
     if (app.feedbackOpen) { app.feedbackOpen = false; return true; }
@@ -440,6 +443,7 @@ export function installAndroidBack() {
     if (smart.draft) { smart.draft = null; return true; }
     if (app.nameDialog) { app.nameDialog = null; return true; }
     if (app.playlistCheckId) { app.playlistCheckId = null; return true; }
+    if (app.artistAbout) { app.artistAbout = null; return true; }
     if (app.addSongs) { app.addSongs = null; return true; }
     if (collab.accept) { collab.accept = null; return true; }
     if (jam.accept) { jam.accept = null; return true; }

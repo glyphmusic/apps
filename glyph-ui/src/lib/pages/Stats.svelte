@@ -49,19 +49,22 @@
   const RANGES: [StatsRange, string][] = [["month", "stats.range.month"], ["last_month", "stats.range.last_month"], ["year", "stats.range.year"], ["all", "stats.range.all"]];
   const WD = ["stats.mon", "stats.tue", "stats.wed", "stats.thu", "stats.fri", "stats.sat", "stats.sun"];
 
+  let lastRefresh = untrack(() => app.pageRefresh);
   const initialHit = untrack(() => statsCache.get(statsState.range) ?? null);
   let data = $state<StatsSummary | null>(initialHit?.data ?? null);
   let loading = $state(!initialHit);
   const enabled = $derived(app.config?.stats.enabled ?? false);
 
   $effect(() => {
+    const force = lastRefresh !== app.pageRefresh;
+    lastRefresh = app.pageRefresh;
     const r = statsState.range;
     if (!enabled) { loading = false; return; }
     const hit = statsCache.get(r);
     if (hit) {
       data = hit.data;
       loading = false;
-      if (Date.now() - hit.at < STATS_FRESH_MS) return;
+      if (!force && Date.now() - hit.at < STATS_FRESH_MS) return;
     } else {
       loading = true;
     }

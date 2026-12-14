@@ -947,6 +947,10 @@ pub const PROFILE_SECTIONS: &[&str] = &["now", "playlists", "top", "recent", "ar
 /// `GET|PATCH /v1/profile`: the owner's settings.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct ProfileSettings {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub display_name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub setup_done: Option<bool>,
     pub public: bool,
     pub show_recent: bool,
     /// Most played songs are shown (older servers leave it out: off).
@@ -1002,6 +1006,10 @@ pub struct ProfileLink {
 /// `PATCH /v1/profile`
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct ProfilePatch {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub display_name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub setup_done: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub public: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1092,6 +1100,8 @@ pub struct ProfilePlaylist {
 /// `GET /v1/profiles/{handle}`
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PublicProfile {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub display_name: Option<String>,
     pub handle: String,
     pub created_at: u64,
     #[serde(default)]

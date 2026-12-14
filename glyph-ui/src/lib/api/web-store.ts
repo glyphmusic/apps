@@ -1,7 +1,5 @@
-// What the web player keeps in the browser (localStorage): settings,
-// library, queue, a few player choices. Nothing of it leaves the browser.
-// Every read and write is guarded: private windows and blocked storage
-// just start empty.
+// Browser storage for settings, library, queue and player choices.
+// IndexedDB serializes library edits. Other settings use localStorage.
 
 const PREFIX = "glyph.web.";
 
@@ -14,10 +12,9 @@ export function load<T>(name: string): T | null {
   }
 }
 
-/** Big entries (the library) are mirrored into IndexedDB: localStorage only
- *  holds about 5 MB, and a large library that no longer fit there used to be
- *  lost on reload (empty playlists until the next sync). */
-const big = (name: string) => name === "library" || name === "stats" || name.startsWith("account_lib.");
+/** Mirror large caches in IndexedDB. The active library has its own
+ *  read-modify-write transaction below. */
+const big = (name: string) => name === "stats" || name === "guest_backup" || name.startsWith("account_lib.");
 
 export function save(name: string, value: unknown) {
   let json: string;
@@ -46,7 +43,10 @@ function db(): Promise<IDBDatabase | null> {
       if (typeof indexedDB === "undefined") return resolve(null);
       const req = indexedDB.open("glyph-web", 1);
       req.onupgradeneeded = () => { req.result.createObjectStore("kv"); };
-      req.onsuccess = () => resolve(req.result);
+      req.onsuccess = () => {
+        req.result.onversionchange = () => { req.result.close(); dbp = null; };
+        resolve(req.result);
+      };
       req.onerror = () => resolve(null);
       req.onblocked = () => resolve(null);
     } catch {
@@ -62,6 +62,95 @@ async function idbPut(name: string, json: string) {
     d.transaction("kv", "readwrite").objectStore("kv").put(json, name);
   } catch { /* ignore */ }
 }
+
+const LIBRARY = PREFIX + "library";
+
+function localLibrary(): string | null {
+  try { return localStorage.getItem(LIBRARY); } catch { return null; }
+}
+
+function cacheLibrary(json: string, committed: boolean) {
+  try { localStorage.setItem(LIBRARY, json); }
+  catch {
+    // Drop a smaller stale copy only once the larger one is safe in IndexedDB.
+    if (committed) {
+      try { localStorage.removeItem(LIBRARY); } catch { /* blocked */ }
+    }
+  }
+}
+
+/** IndexedDB serializes edits across tabs, even when localStorage is full.
+ *  Read just the revision on the common path. Fetch the whole library on
+ *  startup or when another tab committed a change. */
+export class LibraryStorage {
+  private revision?: number;
+
+  async transact(edit: (updated: string | null) => string | undefined) {
+    const d = await db();
+    if (!d) {
+      const run = () => {
+        const next = edit(localLibrary());
+        if (next !== undefined) cacheLibrary(next, false);
+      };
+      if (typeof navigator !== "undefined" && navigator.locks) await navigator.locks.request(LIBRARY, run);
+      else run();
+      return;
+    }
+    await new Promise<void>((resolve, reject) => {
+      const tx = d.transaction("kv", "readwrite");
+      const store = tx.objectStore("kv");
+      const version = store.get("library.revision");
+      let revision: number;
+      let next: string | undefined;
+      const apply = (json: string | null) => {
+        try {
+          next = edit(json);
+          if (next === undefined) return;
+          store.put(next, "library");
+          store.put(++revision, "library.revision");
+        } catch (error) {
+          tx.abort();
+          reject(error);
+        }
+      };
+      version.onsuccess = () => {
+        revision = version.result ?? 0;
+        if (revision === this.revision) return apply(null);
+        // Older versions saved synchronously in localStorage first. Their
+        // mirror may be behind or the only copy when the quota was reached.
+        const legacy = revision === 0 && localLibrary();
+        if (legacy) return apply(legacy);
+        const read = store.get("library");
+        read.onsuccess = () => apply(read.result ?? null);
+      };
+      tx.onabort = () => {
+        this.revision = undefined;
+        reject(tx.error ?? new Error("Library transaction aborted"));
+      };
+      tx.oncomplete = () => {
+        this.revision = revision;
+        if (next !== undefined) cacheLibrary(next, true);
+        resolve();
+      };
+    });
+  }
+}
+
+/** Messages carry no library data. Always read the current committed copy,
+ *  including when a suspended tab missed notifications. */
+export function watchLibrary(refresh: () => void) {
+  let channel: BroadcastChannel | undefined;
+  try {
+    channel = new BroadcastChannel(LIBRARY);
+    channel.onmessage = refresh;
+  } catch { /* storage events still work without BroadcastChannel */ }
+  window.addEventListener("storage", (e) => {
+    if (e.key === LIBRARY || e.key === PREFIX + "account" || e.key === null) refresh();
+  });
+  window.addEventListener("pageshow", (e) => { if (e.persisted) refresh(); });
+  return () => channel?.postMessage(null);
+}
+
 /** A big entry from IndexedDB (used when localStorage had none). */
 export async function loadBig<T>(name: string): Promise<T | null> {
   // Never hold up startup: a slow or stuck IndexedDB counts as "nothing saved".

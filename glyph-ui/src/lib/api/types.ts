@@ -118,7 +118,7 @@ export type ListKey =
   | { kind: "liked" }
   | { kind: "recent" }
   | { kind: "playlist"; id: string }
-  | { kind: "album"; title: string; artist: string; tracks: Track[]; cover?: Track | null; loading?: boolean; releaseKind?: ReleaseKind; expectedTracks?: number | null; deezerPlaylist?: DeezerPlaylist; playlistCreatedAt?: number | null }
+  | { kind: "album"; title: string; artist: string; tracks: Track[]; cover?: Track | null; loading?: boolean; releaseKind?: ReleaseKind; expectedTracks?: number | null; deezerPlaylist?: DeezerPlaylist; profilePlaylistId?: string; playlistCreatedAt?: number | null }
   | { kind: "artist_liked"; artist: string }
   | { kind: "downloads" }
   /** A mix made for the user (Daily Mix, "Rock Mix"); its songs come from today's mixes or the songs played from it. */
@@ -454,7 +454,21 @@ export interface DailyMix {
   tracks: Track[];
 }
 
+export interface ChartTarget { artist: string; title?: string }
+export interface ChartCount extends ChartTarget { count: number }
+export interface ChartStats { artists: ChartCount[]; played: ChartCount[]; liked: ChartCount[] }
+export interface DiscoveredProfile {
+  handle: string;
+  avatar?: string | null;
+  follows: boolean;
+  mutual: boolean;
+  match_percent?: number | null;
+  fans: number[];
+  artists: string[];
+}
+
 export interface HomeFeeds {
+  chart_stats?: ChartStats | null;
   recs: Track[];
   trending: Track[];
   community_liked?: Track[];

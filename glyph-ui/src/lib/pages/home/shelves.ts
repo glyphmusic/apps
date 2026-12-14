@@ -1,7 +1,7 @@
 import { primaryArtist, trackKey, type Track } from "../../api/types";
 import { lookupBuiltinGenres } from "../../api/web-taste";
 import { uniqBy } from "../../fmt";
-import type { Insights, Month } from "../taste/insights.svelte";
+import type { Insights, Month, Play } from "../taste/insights.svelte";
 
 export type Shelf = { key: string; tracks: Track[]; detail?: string };
 type Similarity = (a: Track, b: Track) => number | undefined;
@@ -25,7 +25,7 @@ export function monthGenres(month: Month, tags: Insights["tags"]) {
 
 export function buildShelves(
   stats: Insights | null, liked: Track[], recent: Track[], candidates: Track[],
-  popular: Set<string>, allowed: (track: Track) => boolean, similarity: Similarity,
+  popular: Set<string>, allowed: (track: Track) => boolean, similarity: Similarity, history: Play[] | null = null,
 ): Shelf[] {
   const tags = stats?.tags ?? {};
   const months = stats?.months ?? [];
@@ -70,6 +70,13 @@ export function buildShelves(
       if (shift.length) { add("shift", shift, name); break; }
     }
   }
+  // Same local hours as the late-night period in Taste. Keep this on device.
+  const night = (history ?? []).filter(({ at }) => {
+    const hour = new Date(at * 1000).getHours();
+    return hour >= 22 || hour < 5;
+  }).sort((a, b) => b.at - a.at);
+  const picks = uniqBy(night.map((play) => play.track).filter(allowed), trackKey).slice(0, 24);
+  if (picks.length) shelves.push({ key: "taste.period.night", tracks: picks });
   return shelves;
 }
 

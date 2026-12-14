@@ -48,6 +48,7 @@
   });
 
   $effect(() => {
+    void app.pageRefresh;
     void [local.tab, local.dir, local.artist, local.album, local.query, local.gen, local.scanning, tick, JSON.stringify(rs)];
     let alive = true;
     backend().call<LocalPage>("local_page", pageArgs()).then((p) => { if (alive && p) { page = p; loaded = true; } });

@@ -67,7 +67,10 @@
       .finally(() => { imgLoading.delete(sha); });
   }
 
+  let inFlight = false;
   async function load() {
+    if (inFlight) return;
+    inFlight = true;
     loading = true;
     error = null;
     // Each part shows as soon as it is there; the page no longer waits for
@@ -91,7 +94,8 @@
     } finally {
       loading = false;
     }
-    await Promise.all(parts);
+    await Promise.allSettled(parts);
+    inFlight = false;
   }
   $effect(() => admin.check(app.account?.handle, app.backendState.kind === "ready"));
   // `admin.reload` is bumped by the refresh button (also the phone's top bar).

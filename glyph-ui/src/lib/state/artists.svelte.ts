@@ -42,6 +42,22 @@ export class ArtistState {
   private verifiedRetryAt = new Map<string, number>();
   private verifiedPending = new Map<string, string>();
   private verifiedTimer: ReturnType<typeof setTimeout> | null = null;
+  private pruneQueued = false;
+
+  // Both lookups run in $derived expressions. Evict reactive entries after rendering.
+  private scheduleArtistPrune() {
+    const limit = 300;
+    if (this.pruneQueued || (this.photoAsked.size <= limit && this.verifiedAsked.size <= limit)) return;
+    this.pruneQueued = true;
+    queueMicrotask(() => {
+      this.pruneQueued = false;
+      if (this.photoAsked.size > limit) {
+        pruneTrackedKeys(this.photoAsked, this.artistPhotos, limit,
+          [this.artistPhotosLow, this.artistPhotosMedium, this.artistPhotoSettled], this.protectedArtistKeys());
+      }
+      pruneTrackedKeys(this.verifiedAsked, this.verified, limit);
+    });
+  }
 
   private protectedArtistKeys(): Set<string> {
     const keep = new Set<string>();
@@ -462,9 +478,8 @@ export class ArtistState {
     const needFetch = ds ? !knownLow : (!knownHigh);
     const at = this.photoAsked.get(k);
     if (needFetch && this.host.backendState.kind === "ready" && (at === undefined || performance.now() - at > 30_000)) {
-      const protect = this.protectedArtistKeys();
-      pruneTrackedKeys(this.photoAsked, this.artistPhotos, 299, [this.artistPhotosLow, this.artistPhotosMedium, this.artistPhotoSettled], protect);
       this.photoAsked.set(k, performance.now());
+      this.scheduleArtistPrune();
       const reqName = primaryArtist(name).trim() || k;
       backend().call<{ low?: string | null; medium?: string | null; high?: string | null } | undefined>("artist_photo_pair", { name: reqName }).then(async (pair) => {
         let low = pair?.low ?? null;
@@ -515,8 +530,8 @@ export class ArtistState {
     if (this.host.backendState.kind === "ready" && !this.verifiedAsked.has(k)) {
       const retryAt = this.verifiedRetryAt.get(k);
       if (retryAt !== undefined && performance.now() < retryAt) return false;
-      pruneTrackedKeys(this.verifiedAsked, this.verified, 299);
       this.verifiedAsked.add(k);
+      this.scheduleArtistPrune();
       this.verifiedPending.set(k, who);
       if (!this.verifiedTimer) {
         this.verifiedTimer = setTimeout(() => {

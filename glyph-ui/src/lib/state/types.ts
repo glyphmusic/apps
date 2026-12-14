@@ -8,12 +8,13 @@ export type View =
 export type SettingsPage =
   | "overview" | "playback" | "audio" | "appearance" | "server" | "account" | "storage" | "transfer" | "migrate" | "integrations" | "plugins" | "status" | "about" | "system" | "notifications";
 
-export type SearchFilter = "all" | "tracks" | "albums" | "artists" | "playlists" | "plugins";
+export type SearchFilter = "all" | "tracks" | "albums" | "artists" | "playlists" | "people" | "plugins";
 
 export type ControlMenu = "sleep" | "more" | "sort" | "mini" | "repeat" | "shuffle" | "back" | "forward" | "volume" | "account" | "create" | "download" | "pick";
 
 export interface Route { view: View; list: ListKey | null; artist: string | null; profile: string | null; section: Section | null; scrollTop?: number; plugin?: string | null }
-export interface Section { smartRule?: string; title: string; icon: string; tracks: Track[]; subtitle?: string; tags?: string[]; canSavePlaylist?: boolean; /** Creator line ("Made for you" for mixes). */ by?: string; /** Optional accent hue (0..360) for the hero gradient before cover tint loads. */ accentHue?: number; /** Generated mix: draw the brand cover (lib/brand/MixCover). */ mix?: { id: string; label: string } }
+export type HomeFeed = "recs" | "trending" | "community_played" | "community_liked";
+export interface Section { feed?: HomeFeed; smartRule?: string; title: string; icon: string; tracks: Track[]; subtitle?: string; tags?: string[]; canSavePlaylist?: boolean; /** Creator line ("Made for you" for mixes). */ by?: string; /** Optional accent hue (0..360) for the hero gradient before cover tint loads. */ accentHue?: number; /** Generated mix: draw the brand cover (lib/brand/MixCover). */ mix?: { id: string; label: string } }
 
 export interface VideoPlaybackProxy {
   readonly playing: boolean;

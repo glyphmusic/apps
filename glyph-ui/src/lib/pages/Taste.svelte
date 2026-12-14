@@ -9,6 +9,7 @@
   // (time-of-day, completion/skip rate, version/style preferences), interactive
   // Likes & Dislikes ("Mag ich / Mag ich nicht"), and optional server
   // collaborative recommendations. Follows DESIGN.md flat UI rules.
+  import { untrack } from "svelte";
   import { backend } from "../api/backend";
   import { app } from "../state.svelte";
   import { t, tf } from "../i18n.svelte";
@@ -80,10 +81,13 @@
     }
   }
 
+  let lastRefresh = untrack(() => app.pageRefresh);
   // Reload whenever Taste opens, config toggles, or library changes after Taste Picker closes.
   $effect(() => {
     const sig = tasteSig;
-    void loadProfile(sig);
+    const force = lastRefresh !== app.pageRefresh;
+    lastRefresh = app.pageRefresh;
+    untrack(() => void loadProfile(sig, force));
   });
 
   async function refresh() {

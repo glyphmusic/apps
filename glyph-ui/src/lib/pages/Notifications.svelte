@@ -1,7 +1,7 @@
 <script lang="ts">
   // Full-page Notification Center (opened from the Titlebar bell popover's
   // "View all" button or on phones from the Home header).
-  import { onMount } from "svelte";
+  import { untrack } from "svelte";
   import { fade } from "svelte/transition";
   import Button from "../components/Button.svelte";
   import IconButton from "../components/IconButton.svelte";
@@ -29,8 +29,9 @@
     return f === "all" || g === f || (f === "releases" && g === "updates");
   };
 
-  onMount(() => {
-    if (app.account) void refreshNotifications();
+  $effect(() => {
+    void app.pageRefresh;
+    untrack(() => { if (app.account) void refreshNotifications(); });
   });
 
   // Rows the user dismissed fold away; rows hidden by a filter tab just go.
