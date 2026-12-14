@@ -53,6 +53,10 @@ jobs:
           echo "tag=$RELEASE_TAG" >> "$GITHUB_OUTPUT"
           python3 scripts/release-targets.py "$RELEASE_TAG" --override "$TARGET_OVERRIDE"
 
+      - name: Select Latest for the unpublished 0.19.0 tag
+        if: github.event_name == 'workflow_dispatch' && inputs.tag == 'v0.19.0'
+        run: echo latest > RELEASE_CHANNEL
+
       - name: Reserve one draft for independent prerelease uploads
         id: prepare
         env:
