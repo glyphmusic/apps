@@ -2285,6 +2285,8 @@
 "admin.tile.of" = "su {n} consentiti"
 "admin.tile.no_cap" = "senza limite"
 "admin.tile.active" = "Attivi oggi"
+"admin.tile.guests" = "Senza accesso"
+"admin.tile.guests_sub" = "Dispositivi · ultime 24 ore"
 "admin.tile.active_sub" = "7 giorni: {w} · 30 giorni: {m}"
 "admin.tile.devices" = "Dispositivi"
 "admin.tile.bans" = "{n} ban"

@@ -2313,6 +2313,8 @@
 "admin.tile.of" = "лимит: {n}"
 "admin.tile.no_cap" = "без лимита"
 "admin.tile.active" = "Активны сегодня"
+"admin.tile.guests" = "Без входа"
+"admin.tile.guests_sub" = "Устройства · за 24 ч"
 "admin.tile.active_sub" = "7 дней: {w} · 30 дней: {m}"
 "admin.tile.devices" = "Устройства"
 "admin.tile.bans" = "Блокировок: {n}"

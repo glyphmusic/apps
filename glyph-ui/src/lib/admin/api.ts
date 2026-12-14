@@ -26,6 +26,7 @@ export interface StorageUsage {
 export interface ServerStats {
   uptime_s?: number | null;
   storage?: StorageUsage | null;
+  guests_1d?: number | null;
   accounts?: { accounts: number; devices: number; active_1d: number; active_7d: number; active_30d: number } | null;
   max_accounts: number;
   bans: number;

@@ -37,7 +37,7 @@
   import { ensureCoverPalette, getCoverPalette, rgbCss } from "./cover-palette.svelte";
   import { rating, splitArtists, trackKey, type Track } from "../api/types";
   import { fadeEdges, fx, haptic, press } from "../ui.svelte";
-  import { phone, drag, quietWhileMoving, shouldClose, SIDE, SWIPE_ACT } from "./cstate.svelte";
+  import { phone, drag, holdCover, quietWhileMoving, shouldClose, SIDE, SWIPE_ACT } from "./cstate.svelte";
   import { carouselSlides, inferTrackSlideDir, makeSlideSnapshot, nextTrack, prevTrack, type TrackSlideSnapshot } from "./track-slide";
   import { isUnavailable, checkUnavailable } from "../unavailable.svelte";
 
@@ -808,7 +808,7 @@
           <VideoPlayer compact={true} onOpenPicker={() => (phone.videoPickerOpen = true)} />
         </div>
       {:else if fullBleed}
-        <div class="bleed-hero" style:height="{bleedHeroH}px" use:drag={{ axis: "x", move: carouselMove, end: carouselEnd }}>
+        <div class="bleed-hero" style:height="{bleedHeroH}px" use:holdCover={{ label: viewCur.title }} use:drag={{ axis: "x", move: carouselMove, end: carouselEnd }}>
           <div class="art-fade">
             <div class="hz" style:transform="scale({1 + Math.min(1, Math.max(0, scrolled / 320)) * 0.28})">
               <div class="strip" bind:this={carStrip} class:settle={carSettling} style:transform="translateX({ax}px)">
@@ -820,7 +820,7 @@
           </div>
         </div>
       {:else}
-        <div class="car" style:width="{art}px" style:height="{art}px" use:drag={{ axis: "x", move: carouselMove, end: carouselEnd }}>
+        <div class="car" style:width="{art}px" style:height="{art}px" use:holdCover={{ label: viewCur.title }} use:drag={{ axis: "x", move: carouselMove, end: carouselEnd }}>
           <div class="strip" bind:this={carStrip} class:settle={carSettling} style:transform="translateX({ax}px)">
             {#each slides as s (s.id)}
               <span class="c" class:current={s.pos === 0} style:left="{s.pos * slideStep}px"><Cover track={s.track} size={art} radius={8} /></span>

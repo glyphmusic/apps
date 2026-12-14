@@ -2,7 +2,8 @@ import { smart } from "../smart-library.svelte";
 import { app } from "../state.svelte";
 import { collab } from "../collab.svelte";
 import { jam } from "../jam.svelte";
-import { fx, haptic, suspendBackground } from "../ui.svelte";
+import { fx, haptic, holdMenu, suspendBackground } from "../ui.svelte";
+import type { ListKey } from "../api/types";
 import { holdStill } from "../motion";
 import { pwa } from "../pwa.svelte";
 import { cornerK } from "../corners";
@@ -48,7 +49,33 @@ export const phone = $state({
   /** Open profile handle + avatar for the collapsed mobile top bar. */
   profileHandle: null as string | null,
   profileAvatar: null as string | null,
+  profilePreview: null as "avatar" | "banner" | null,
+  coverPreview: null as { src: string | ListKey; label: string } | null,
 });
+
+/** Reuse the artwork already displayed, including local and data-saver images.
+ *  A playlist mosaic needs the whole list instead of just its first tile. */
+export function holdCover(el: HTMLElement, options: { label: string; list?: ListKey }) {
+  const hold = holdMenu(el, () => {
+    if (claimedPointers.size) return;
+    const { label, list } = options;
+    const root = list ? el : el.querySelector(".current");
+    const image = root?.querySelector<HTMLImageElement>("img:not(.hidden):last-of-type");
+    const src = list && root?.querySelector(".mo") ? list : image?.naturalWidth && image.currentSrc;
+    if (src) phone.coverPreview = { src, label };
+  });
+  const release = (e: TouchEvent) => {
+    if (phone.coverPreview && e.cancelable) e.preventDefault();
+  };
+  el.addEventListener("touchend", release, { passive: false });
+  return {
+    update(next: typeof options) { options = next; },
+    destroy() {
+      hold.destroy();
+      el.removeEventListener("touchend", release);
+    },
+  };
+}
 
 /** The browser moves scroll-linked effects itself (on its own thread, in
  *  step with the finger), so they never stutter when the page is busy.
@@ -131,6 +158,7 @@ export function drag(el: HTMLElement, opts: { axis?: "x" | "y" | "any"; move?: (
   };
   const move = (e: PointerEvent) => {
     if (!start || e.pointerId !== start.id) return;
+    if (phone.coverPreview) return;
     const owner = claimedPointers.get(e.pointerId);
     if (owner && owner !== el) { start = null; touchStart = null; return; }
     const dx = e.clientX - start.x, dy = e.clientY - start.y;
@@ -422,6 +450,8 @@ export function settingsBack() {
 /** Handles Android hardware/gesture back before backgrounding the activity. */
 export function installAndroidBack() {
   (window as unknown as { __glyphBack?: () => boolean }).__glyphBack = () => {
+    if (phone.coverPreview) { phone.coverPreview = null; return true; }
+    if (phone.profilePreview) { phone.profilePreview = null; return true; }
     if (setup.back) { if (crop.dlg) cancelCrop(); else setup.back(); return true; }
     if (pwa.sheetOpen) { pwa.sheetOpen = false; return true; }
     if (app.changelogOpen) { app.backFromChangelog(); return true; }

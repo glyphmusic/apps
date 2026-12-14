@@ -234,7 +234,7 @@ class App {
   // ---- menus, dialogs, toasts ----
   ctx = $state<CtxMenu | null>(null);
   /** `tracks`: the songs of the "download" menu (this device or another device of the account). */
-  controlMenu = $state<{ menu: ControlMenu; x: number; y: number; tracks?: Track[]; title?: string; options?: { icon: string; label: string; on: boolean; run: () => void }[] } | null>(null);
+  controlMenu = $state<{ menu: ControlMenu; x: number; y: number; tracks?: Track[]; title?: string; options?: { icon: string; label: string; on?: boolean; danger?: boolean; run: () => void }[] } | null>(null);
   nameDialog = $state<NameDialog | null>(null);
   playlistCheckId = $state<string | null>(null);
   addSongs = $state<{ id: string; tab: number } | null>(null);
@@ -1933,6 +1933,13 @@ class App {
   // ---- menus, toasts ----
   openCtx(m: CtxMenu) { this.controlMenu = null; audioFx.closeMenu(); this.ctx = m; }
   closeMenus() { this.ctx = null; this.controlMenu = null; audioFx.closeMenu(); }
+
+  openActions(e: MouseEvent, title: string, options: NonNullable<typeof this.controlMenu>["options"]) {
+    e.stopPropagation();
+    const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    this.closeMenus();
+    this.controlMenu = { menu: "pick", x: r.left + r.width / 2, y: r.top + r.height / 2, title, options };
+  }
   openWrongSong(track: Track) { this.closeMenus(); this.wrongSong = track; }
   openFeatureGuide(tab = 0) { this.closeMenus(); this.settingsOpen = false; this.featureGuideTab = tab; this.featureGuide = true; }
   /** Phones show almost no toasts: only problems and the ones with a

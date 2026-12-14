@@ -2285,6 +2285,8 @@
 "admin.tile.of" = "en fazla {n}"
 "admin.tile.no_cap" = "sınır yok"
 "admin.tile.active" = "Bugün etkin"
+"admin.tile.guests" = "Giriş yapmadan"
+"admin.tile.guests_sub" = "Cihazlar · son 24 saat"
 "admin.tile.active_sub" = "7 gün: {w} · 30 gün: {m}"
 "admin.tile.devices" = "Cihazlar"
 "admin.tile.bans" = "{n} yasak"

@@ -2318,6 +2318,8 @@
 "admin.tile.of" = "of {n} allowed"
 "admin.tile.no_cap" = "no cap"
 "admin.tile.active" = "Active today"
+"admin.tile.guests" = "Signed out"
+"admin.tile.guests_sub" = "Devices · last 24 h"
 "admin.tile.active_sub" = "7 days: {w} · 30 days: {m}"
 "admin.tile.devices" = "Devices"
 "admin.tile.bans" = "{n} bans"

@@ -2285,6 +2285,8 @@
 "admin.tile.of" = "з {n} дозволених"
 "admin.tile.no_cap" = "без ліміту"
 "admin.tile.active" = "Активні сьогодні"
+"admin.tile.guests" = "Без входу"
+"admin.tile.guests_sub" = "Пристрої · за 24 год"
 "admin.tile.active_sub" = "7 днів: {w} · 30 днів: {m}"
 "admin.tile.devices" = "Пристрої"
 "admin.tile.bans" = "Блокувань: {n}"

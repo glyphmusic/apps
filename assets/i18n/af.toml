@@ -2311,6 +2311,8 @@
 "admin.tile.of" = "van {n} toegelaat"
 "admin.tile.no_cap" = "geen limiet"
 "admin.tile.active" = "Vandag aktief"
+"admin.tile.guests" = "Sonder aanmelding"
+"admin.tile.guests_sub" = "Toestelle · laaste 24 uur"
 "admin.tile.active_sub" = "7 dae: {w} · 30 dae: {m}"
 "admin.tile.devices" = "Toestelle"
 "admin.tile.bans" = "{n} verbannings"

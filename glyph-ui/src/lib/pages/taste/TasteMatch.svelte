@@ -52,6 +52,14 @@
   const discover = $derived(tf("match.discover", { handle: profile.handle }));
   const saved = $derived(app.savedMixPlaylist(title, tracks));
   let saving = $state(false);
+  const actions = $derived([
+    ...(selection.discoveries.length ? [{ icon: "sparkles", label: discover,
+      run: () => app.openSection({ title: discover, icon: "sparkles", tracks: selection.discoveries }) }] : []),
+    { icon: "list-music", label: t("match.listen"), run: () => app.openSection({ title, icon: "heart", tracks }) },
+    saved
+      ? { icon: "users", label: t("collab.invite_short"), run: () => openInvite(saved!.id) }
+      : { icon: "list-plus", label: t("taste.mix.save_playlist"), run: save },
+  ]);
   async function save() {
     if (saving || saved) return;
     saving = true;
@@ -67,17 +75,16 @@
   <section class="match">
     <div class="measure">
       <SectionTitle icon="heart" title={t("match.title")} />
-      <strong>{score}</strong>
+      {#if !app.compact}<strong>{score}</strong>{/if}
     </div>
-    <div class="actions">
-      {#if selection.discoveries.length}
-        <Button icon="sparkles" onclick={() => app.openSection({ title: discover, icon: "sparkles", tracks: selection.discoveries })}>{discover}</Button>
-      {/if}
-      <Button icon="list-music" onclick={() => app.openSection({ title, icon: "heart", tracks })}>{t("match.listen")}</Button>
-      {#if saved}
-        <Button icon="users" onclick={() => openInvite(saved!.id)}>{t("collab.invite_short")}</Button>
+    <div class="actions" class:mobile={app.compact}>
+      {#if app.compact}
+        <Button icon="chevron-down" disabled={saving} onclick={(e) => app.openActions(e, title, actions)}>{t("sp.group.options")}</Button>
+        <strong>{score}</strong>
       {:else}
-        <Button icon="list-plus" disabled={saving} onclick={save}>{t("taste.mix.save_playlist")}</Button>
+        {#each actions as action}
+          <Button icon={action.icon} disabled={saving && action.run === save} onclick={action.run}>{action.label}</Button>
+        {/each}
       {/if}
     </div>
   </section>
@@ -88,5 +95,6 @@
   .match { justify-content: space-between; flex-wrap: wrap; border-radius: 12px; background: var(--hover); padding: 14px 16px; }
   strong { color: var(--accent); font-size: calc(23px * var(--k)); white-space: nowrap; letter-spacing: -.03em; }
   .actions { flex-wrap: wrap; gap: 8px; max-width: 100%; }
+  .actions.mobile { width: 100%; justify-content: space-between; }
   .actions :global(.btn) { white-space: normal; max-width: 100%; overflow-wrap: anywhere; min-height: 32px; height: auto; padding-block: 6px; }
 </style>

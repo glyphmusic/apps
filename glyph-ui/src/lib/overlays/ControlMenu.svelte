@@ -109,7 +109,10 @@
         break;
       }
       case "pick": {
-        for (const o of m.options ?? []) choice(o.icon, o.label, o.on, o.run);
+        for (const o of m.options ?? []) {
+          if (o.on == null) plain(o.icon, o.label, o.run, o.danger);
+          else choice(o.icon, o.label, o.on, o.run);
+        }
         break;
       }
       case "sleep": {

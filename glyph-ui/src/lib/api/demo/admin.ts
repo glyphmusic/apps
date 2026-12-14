@@ -78,6 +78,7 @@ const call: DemoHandler = (_ctx, a) => {
     return {
       uptime_s: null,
       storage: { audio_bytes: 3_210_000_000, audio_files: 1843, audio_cap_bytes: 10_000_000_000, db_bytes: 312_000_000, db_cap_bytes: 500_000_000, sync_bytes: sum },
+      guests_1d: 18,
       accounts: { accounts: accounts.length, devices: accounts.reduce((n, x) => n + x.devices, 0), active_1d: 7, active_7d: 10, active_30d: 12 },
       max_accounts: limits.max_accounts, bans: bans.length, cache: { entries: 15_204, hits: 81_220, misses: 19_410 }, companion_enabled: true, youtube_per_day: 0,
     };

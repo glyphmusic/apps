@@ -38,6 +38,7 @@
   import PhoneListView from "./PhoneListView.svelte";
   import PhoneSectionView from "./PhoneSectionView.svelte";
   import PhoneSearch from "./PhoneSearch.svelte";
+  import ImagePreview from "../components/ImagePreview.svelte";
   import NowPlayingSheet from "./NowPlayingSheet.svelte";
   import LyricsView from "./LyricsView.svelte";
   import VideoPickerSheet from "./VideoPickerSheet.svelte";
@@ -97,6 +98,11 @@
   let winH = $state(innerHeight);
   const side = $derived(winW > winH && winW >= 560);
   $effect(() => { if (side) phone.bottomH = 0; });
+  $effect(() => {
+    void app.view;
+    void phone.npOpen;
+    return () => { phone.coverPreview = null; };
+  });
   const tabView = $derived(app.view === "home" || app.view === "search" || app.view === "library");
   const ownList = $derived(app.view === "list");
   import { ruleTracks, smart } from "../smart-library.svelte";
@@ -269,7 +275,7 @@
   onMount(() => {
     let startX = 0, startY = 0, tracking = false;
     const onTouchStart = (e: TouchEvent) => {
-      if (!pwa.standalone || tabView || phone.npOpen || phone.drawerOpen || phone.lyricsOpen || app.settingsOpen || app.showQueue || app.showDevices || app.shareSheet || app.feedbackOpen || app.playlistCheckId || app.addSongsOpen || app.artistAbout || pwa.sheetOpen) return;
+      if (phone.coverPreview || phone.profilePreview || !pwa.standalone || tabView || phone.npOpen || phone.drawerOpen || phone.lyricsOpen || app.settingsOpen || app.showQueue || app.showDevices || app.shareSheet || app.feedbackOpen || app.playlistCheckId || app.addSongsOpen || app.artistAbout || pwa.sheetOpen) return;
       if (e.touches.length !== 1) return;
       if ((e.target as Element | null)?.closest?.("[data-part='mini-bar']")) return;
       const t = e.touches[0];
@@ -485,6 +491,10 @@
       { selector: '[data-guide="mobile-tabs"]', titleKey: "guide.mobile.nav.title", bodyKey: "guide.mobile.nav.body", placement: "top" },
     ]}
   />
+{/if}
+
+{#if phone.coverPreview}
+  <ImagePreview {...phone.coverPreview} close={() => (phone.coverPreview = null)} />
 {/if}
 
 <div class="compact-overlays" class:hidden={hideShell}>

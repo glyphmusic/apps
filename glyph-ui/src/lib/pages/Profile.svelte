@@ -25,7 +25,7 @@
   import { loadShownPlaylist, refreshCollab } from "../collab.svelte";
   import { app } from "../state.svelte";
   import { t, tf } from "../i18n.svelte";
-  import { ink, setUiSuspended, suspendBackground, tip } from "../ui.svelte";
+  import { holdMenu, ink, setUiSuspended, suspendBackground, tip } from "../ui.svelte";
   import { themeColors, accentTile, css } from "../theme";
   import type { Playlist, Profile, Track } from "../api/types";
   import Button from "../components/Button.svelte";
@@ -47,6 +47,7 @@
   import { normalizeProfileSections } from "../api/types";
   import { colorNum, imageAccentColor, linkLabel, linkUrl } from "./profile/links";
   import LinkIcon from "./profile/LinkIcon.svelte";
+  import ImagePreview from "../components/ImagePreview.svelte";
   import CropDialog from "./profile/CropDialog.svelte";
   import { crop, pickProfileImage, profileError } from "./profile/crop.svelte";
   import { setTab } from "../settings/settings.svelte";
@@ -114,11 +115,16 @@
   $effect(() => () => {
     phone.profileHandle = null;
     phone.profileAvatar = null;
+    phone.profilePreview = null;
   });
   // Phones: full-bleed banner/gradient sits behind the top bar and avatar +
   // handle row. Scrolling down zooms the banner in; pulling down at the top
   // stretches it into a fullscreen banner (GPU transforms only, no reflow).
   const compact = $derived(app.compact);
+  const previewSrc = $derived(compact && phone.profilePreview && p?.[phone.profilePreview]);
+  $effect(() => {
+    if (!previewSrc) phone.profilePreview = null;
+  });
   const heroZoom = $derived.by(() => {
     if (!compact || scrollFx) return undefined;
     const y = Math.min(400, Math.max(0, phone.scroll));
@@ -317,7 +323,7 @@
       on = true;
     };
     const move = (e: TouchEvent) => {
-      if (!on) return;
+      if (!on || phone.profilePreview) return;
       const t = e.touches[0];
       const dx = t.clientX - sx, dy = t.clientY - sy;
       const now = performance.now();
@@ -349,6 +355,8 @@
       if (!dragRaf) dragRaf = requestAnimationFrame(flushDrag);
     };
     const end = (e: TouchEvent) => {
+      // The WebView can send the hold's release click to the newly opened dialog.
+      if (phone.profilePreview && e.cancelable) e.preventDefault();
       if (!on) return;
       on = false;
       if (!dragged) return;
@@ -368,7 +376,7 @@
     };
     el.addEventListener("touchstart", start, { passive: true });
     el.addEventListener("touchmove", move, { passive: false });
-    el.addEventListener("touchend", end, { passive: true });
+    el.addEventListener("touchend", end, { passive: false });
     el.addEventListener("touchcancel", end, { passive: true });
     return { destroy() {
       cancelDragRaf();
@@ -401,6 +409,7 @@
   });
   const own = $derived(!!p?.is_me);
   const priv = $derived(!!p?.private);
+  const canToggleFollow = $derived(!!p && !own && (!priv || p.follows));
   const recent = $derived(p?.recent ?? []);
   const top = $derived(p?.top_tracks ?? []);
   /** The song playing now; the server drops it after 10 minutes, so an older one is a stale copy. */
@@ -499,17 +508,41 @@
     void backend().call("copy_text", { text: value }).then(() => app.toast(t("profile.link.copied")));
   }
 
+  function profileMenu(e: MouseEvent) {
+    if (!p) return;
+    const title = `@${p.handle}`;
+    const base = backend().kind === "web" ? location.origin : "https://glyph.my";
+    const text = `${base}/web/profile/${encodeURIComponent(p.handle)}`;
+    async function copy() {
+      try {
+        await backend().call("copy_text", { text });
+        app.toast(t("toast.link_copied_plain"), "ok");
+      } catch { app.toast(t("share.failed")); }
+    }
+    app.openActions(e, title, [
+      ...(canToggleFollow ? [{ icon: "user-round", label: t(p.follows ? "artist.unfollow" : "artist.follow"), run: follow }] : []),
+      { icon: "share-2", label: t("share.title"), run: () => backend().call("share_system", { text, title }).catch(copy) },
+      { icon: "link-2", label: t("ctx.copy_link"), run: copy },
+      own
+        ? { icon: "image-plus", label: t("profile.banner.pick"), run: () => pickProfileImage(true) }
+        : { icon: "ban", label: t("profile.block"), danger: true, run: block },
+    ]);
+  }
+
   function edit() { setTab("account", 1); app.openSettings("account"); }
 </script>
 
-{#snippet socialActions()}
-  {#if p && !own}
-    {#if !priv || p.follows}
-      <Button kind={p.follows ? "default" : "primary"} disabled={pending} onclick={follow}>{t(p.follows ? "artist.following" : "artist.follow")}</Button>
-    {/if}
-    <button class="block" disabled={pending} onclick={block} aria-label={t("profile.block")} use:tip={t("profile.block")}>
-      <Icon name="ban" size={16} />
+{#snippet menuButton()}
+  <div class="bedit" class:mob={compact}>
+    <button class="bedit-btn" disabled={pending} aria-label={t("ctl.more")} aria-haspopup={compact ? "dialog" : "menu"} onclick={profileMenu}>
+      <Icon name="ellipsis-vertical" size={20} color="#fff" />
     </button>
+  </div>
+{/snippet}
+
+{#snippet socialActions()}
+  {#if p && canToggleFollow}
+    <Button kind={p.follows ? "default" : "primary"} disabled={pending} onclick={follow}>{t(p.follows ? "artist.following" : "artist.follow")}</Button>
   {/if}
 {/snippet}
 
@@ -596,10 +629,24 @@
               <div class="dim-veil"></div>
             </div>
             <div class="scrim-bot"></div>
+            {#if p.banner && bannerOk}
+              <button class="banner-preview" aria-label={t("artist.banner.open")} aria-haspopup="dialog"
+                use:holdMenu={() => { if (!pulling) phone.profilePreview = "banner"; }}
+                onclick={(e) => {
+                  if (e.detail === 0) { e.stopPropagation(); phone.profilePreview = "banner"; }
+                }}></button>
+            {/if}
             <div class="hinfo mob">
               <div class="name mob">
                 <div class="pic">
                   <Avatar src={p.avatar} size={96} crown={p.supporter_tier} />
+                  {#if p.avatar}
+                    <button class="avatar-preview" aria-label={t("profile.avatar")} aria-haspopup="dialog"
+                      onclick={(e) => {
+                        e.stopPropagation();
+                        if (performance.now() >= suppressClickUntil) phone.profilePreview = "avatar";
+                      }}></button>
+                  {/if}
                   {#if own}
                     <button class="pen" aria-label={t("profile.image.change")} onclick={(e) => { e.stopPropagation(); pickProfileImage(false); }}><Icon name="pencil" size={20} color="#fff" /></button>
                   {/if}
@@ -614,13 +661,7 @@
             </div>
           </div>
           <div class="scrim-top"></div>
-          {#if own}
-            <div class="bedit mob">
-              <button class="bedit-btn" aria-label={t("profile.image.change")} title={t("profile.image.change")} onclick={(e) => { e.stopPropagation(); pickProfileImage(true); }}>
-                <Icon name="image-plus" size={18} color="rgba(255,255,255,.92)" />
-              </button>
-            </div>
-          {/if}
+          {@render menuButton()}
         </section>
       </div>
     {:else}
@@ -630,11 +671,7 @@
         {:else}
           <div class="bmask"><img bind:this={banEl} class="ban" class:on={bannerOk} src={p.banner} alt="" draggable="false" onload={() => (bannerOk = true)} /></div>
         {/if}
-        {#if own}
-          <div class="bedit">
-            <Button kind="round" icon="image-plus" title={t("profile.image.change")} onclick={() => pickProfileImage(true)} />
-          </div>
-        {/if}
+        {@render menuButton()}
       </div>
 
       <div class="name">
@@ -757,6 +794,11 @@
 
 {#if crop.busy}<div class="busy" use:ink>{t("profile.image.uploading")}</div>{/if}
 <CropDialog />
+{#if previewSrc && phone.profilePreview}
+  {#key previewSrc}
+    <ImagePreview src={previewSrc} label={t(phone.profilePreview === "avatar" ? "profile.avatar" : "profile.banner")} close={() => (phone.profilePreview = null)} />
+  {/key}
+{/if}
 
 <style>
   .wrap { display: flex; flex-direction: column; gap: 16px; }
@@ -793,9 +835,6 @@
   .handle { margin: 0; font-size: calc(36px * var(--k)); line-height: 1.25; font-weight: 700; color: #fff; }
   .pname { font-size: var(--md); color: rgba(255, 255, 255, .7); }
   .act { flex: none; display: flex; align-items: center; gap: 8px; }
-  .block { width: 34px; height: 34px; display: grid; place-items: center; border-radius: 8px; background: var(--hover); color: var(--dim); }
-  .block:hover, .block:focus-visible { color: var(--danger); background: #202022; }
-  .mob-acts .block { width: 40px; height: 40px; }
   .bio { font-size: var(--md); color: var(--dim); max-width: 640px; line-height: 1.4; }
   .note { font-size: var(--sm); color: var(--faint); }
 
@@ -871,6 +910,9 @@
   .bedit-btn:active { transform: scale(.92); }
   .name.mob { flex-direction: row; align-items: center; gap: 16px; margin-top: 0; padding: 0; z-index: 1; }
   .name.mob .pic { width: 96px; height: 96px; }
+  .banner-preview, .avatar-preview { position: absolute; inset: 0; pointer-events: auto; }
+  .avatar-preview { border-radius: 50%; }
+  .avatar-preview + .pen { inset: auto -2px -2px auto; width: 36px; height: 36px; background: #141414; opacity: 1; }
   .name.mob .who { gap: 3px; }
   .name.mob .handle { font-size: clamp(22px, 6.5vw, 28px); line-height: 1.25; overflow-wrap: anywhere; }
   .name.mob .pname { font-size: calc(14px * var(--k)); }

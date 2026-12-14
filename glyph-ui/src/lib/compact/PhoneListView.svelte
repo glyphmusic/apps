@@ -37,7 +37,7 @@
   import { listId, trackKey, type Track } from "../api/types";
   import { albumSkeletonCount, downloadSummary, downloadsView, listSort, openNameDialog, playListTracks, removeDownloads, shownTracks, sortId, toggleListShuffle } from "../pages/lists/actions";
   import { cachedAlbumKind } from "../pages/lists/albumMeta.svelte";
-  import { phone, scrollFx } from "./cstate.svelte";
+  import { phone, scrollFx, holdCover } from "./cstate.svelte";
   import { REVEAL_BAR_H, REVEAL_TOP_BAR, canRevealOnPull, revealHeight, revealOpacity, revealSettleScroll, revealSnapTarget } from "./list-reveal";
   import { paletteFromColor } from "../glow";
   import { themeColors } from "../theme";
@@ -585,7 +585,7 @@
           </span>
         </button>
       {:else}
-        {#snippet cover()}<span class="cv" class:sd={scrollFx} style:--art={art} style:--rev={revealH} style:transform={scrollFx ? undefined : coverFx.transform} style:opacity={scrollFx ? undefined : coverFx.opacity}><ListCover list={l} size={art} /></span>{/snippet}
+        {#snippet cover()}<span use:holdCover={{ label: app.listTitle(l), list: l }} class="cv" class:sd={scrollFx} style:--art={art} style:--rev={revealH} style:transform={scrollFx ? undefined : coverFx.transform} style:opacity={scrollFx ? undefined : coverFx.opacity}><ListCover list={l} size={art} /></span>{/snippet}
         {#if l.kind === "playlist"}
           <button data-part="list-cover" class="art edit" onclick={() => openNameDialog([], l.id)} aria-label={t("list.edit")}>{@render cover()}</button>
         {:else}

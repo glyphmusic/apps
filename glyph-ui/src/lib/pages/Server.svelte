@@ -875,6 +875,9 @@
     <div class="tiles">
       <Tile label={t("admin.tile.accounts")} value={String(acc?.accounts ?? total)} ring={stats.max_accounts ? (acc?.accounts ?? total) / stats.max_accounts : null} sub={stats.max_accounts ? tf("admin.tile.of", { n: stats.max_accounts }) : t("admin.tile.no_cap")} />
       <Tile label={t("admin.tile.active")} value={String(acc?.active_1d ?? 0)} ring={acc?.accounts ? acc.active_1d / acc.accounts : null} sub={tf("admin.tile.active_sub", { w: acc?.active_7d ?? 0, m: acc?.active_30d ?? 0 })} delay={40} />
+      {#if stats.guests_1d != null}
+        <Tile label={t("admin.tile.guests")} value={`≈ ${stats.guests_1d.toLocaleString(getLang())}`} sub={t("admin.tile.guests_sub")} delay={60} />
+      {/if}
       <Tile label={t("admin.tile.devices")} value={String(acc?.devices ?? 0)} sub={tf("admin.bans", { n: stats.bans })} delay={80} />
       <Tile label={t("admin.tile.space")} value={st ? fmtBytes(used) : "–"} sub={uptime ?? (st?.audio_files != null ? tf("admin.tile.files", { n: st.audio_files }) : null)} delay={120} />
     </div>
