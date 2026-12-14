@@ -42,7 +42,8 @@
     if (app.artistAbout && (app.view !== "artist" || app.openArtist !== app.artistAbout.name)) app.artistAbout = null;
   });
   $effect(() => {
-    if (app.playlistCheckId && (!checkedPlaylist?.tracks.length || app.view !== "list" ||
+    const otherPanel = !app.compact && (app.showQueue || app.showDevices || app.addSongsOpen);
+    if (app.playlistCheckId && (otherPanel || !checkedPlaylist?.tracks.length || app.view !== "list" ||
       app.openList?.kind !== "playlist" || app.openList.id !== app.playlistCheckId)) app.playlistCheckId = null;
   });
 </script>
@@ -62,7 +63,7 @@
 {#if smart.draft}<SmartPlaylistDialog draft={smart.draft} />{/if}
 {#if app.nameDialog}<NameDialog />{/if}
 {#if app.artistAbout}<ArtistAbout details={app.artistAbout} />{/if}
-{#if checkedPlaylist}{#key checkedPlaylist.id}<PlaylistDoctor playlist={checkedPlaylist} />{/key}{/if}
+{#if app.compact && checkedPlaylist}{#key checkedPlaylist.id}<PlaylistDoctor playlist={checkedPlaylist} />{/key}{/if}
 {#if collab.inviteFor}<CollabDialog />{/if}
 {#if collab.accept}{#key collab.accept}<CollabAccept />{/key}{/if}
 {#if jam.accept}<JamAccept />{/if}

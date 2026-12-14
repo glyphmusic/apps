@@ -376,7 +376,7 @@
   // Song + lyrics in Now Playing carries its own transport: no bar there.
   const fullNp = $derived(app.view === "now_playing" && !!app.player.current && !(app.showLyrics && app.lyricsOnly) && !app.zen);
   const showBar = $derived(!fullNp && !!app.player.current);
-  const rightOpen = $derived(!app.zen && (app.showQueue || app.showDevices || app.addSongsOpen));
+  const rightOpen = $derived(!app.zen && (app.showQueue || app.showDevices || app.addSongsOpen || !!app.playlistCheckId));
   const zen = $derived(app.zen && app.view === "now_playing" && !!app.player.current && !app.settingsOpen);
   // Lyrics only: no sidebar either (the player bar stays for transport).
   const lyricsOnlyNp = $derived(app.view === "now_playing" && !!app.player.current && app.showLyrics && app.lyricsOnly && !app.videoMode && !app.zen);

@@ -131,7 +131,7 @@ export function installKeys(focusSearch: () => void): () => void {
     if (e.key === "F5" && !e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey) {
       e.preventDefault();
       if (!e.repeat && app.ready && !app.settingsOpen && !app.onboarding && !app.confirm &&
-          !app.changelogOpen && !app.playlistCheckId && !app.artistAbout && !smart.draft && !app.nameDialog && !app.feedbackOpen) {
+          !app.changelogOpen && !(app.compact && app.playlistCheckId) && !app.artistAbout && !smart.draft && !app.nameDialog && !app.feedbackOpen) {
         void app.refreshPage();
       }
       return;
@@ -145,7 +145,7 @@ export function installKeys(focusSearch: () => void): () => void {
       if (e.key === "Escape") app.artistAbout = null;
       return;
     }
-    if (app.playlistCheckId) {
+    if (app.compact && app.playlistCheckId) {
       if (e.key === "Escape") app.playlistCheckId = null;
       return;
     }
@@ -169,6 +169,11 @@ export function installKeys(focusSearch: () => void): () => void {
         return;
       }
       if (!app.compact && app.addSongsOpen) return (app.addSongs = null);
+      if (app.playlistCheckId && !typing) {
+        app.playlistCheckId = null;
+        document.querySelector<HTMLElement>('[data-control="playlist-check"]')?.focus({ preventScroll: true });
+        return;
+      }
       if (app.picking) return app.stopPicking();
       if (!typing && app.history.length) return app.back();
       return;
@@ -191,7 +196,7 @@ export function installKeys(focusSearch: () => void): () => void {
     if (nav) { e.preventDefault(); const v = views[+nav[1] - 1]; if (v) app.navigate(v); return; }
 
     // Track-list keyboard navigation (↑ / ↓ / Enter / Delete) when no overlay/input is active.
-    const listNav = !typing && !app.compact && !app.searchFocused && !app.ctx && !app.controlMenu && !audioFx.menu
+    const listNav = !target?.closest('[data-part="playlist-check"]') && !typing && !app.compact && !app.searchFocused && !app.ctx && !app.controlMenu && !audioFx.menu
       ? currentListNav()
       : null;
     if (listNav) {
@@ -245,7 +250,7 @@ export function installKeys(focusSearch: () => void): () => void {
     if (runPluginShortcut(k, typing)) e.preventDefault();
   };
   const mouse = (e: MouseEvent) => {
-    if (app.settingsOpen || app.nameDialog || app.feedbackOpen || app.confirm || app.playlistCheckId || app.artistAbout || smart.draft) return;
+    if (app.settingsOpen || app.nameDialog || app.feedbackOpen || app.confirm || (app.compact && app.playlistCheckId) || app.artistAbout || smart.draft) return;
     if (e.button === 3) app.back();
     else if (e.button === 4) app.forward();
   };

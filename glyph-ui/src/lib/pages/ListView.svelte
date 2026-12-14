@@ -224,6 +224,16 @@
     if (id) app.openListView({ kind: "playlist", id });
   }
   const adding = $derived(!!own && app.addSongs?.id === own.id);
+  async function toggleCheck(id: string, keyboard: boolean) {
+    if (app.playlistCheckId === id) { app.playlistCheckId = null; return; }
+    app.showQueue = app.showDevices = app.jamOpen = false;
+    app.addSongs = null;
+    app.playlistCheckId = id;
+    if (keyboard) {
+      await tick();
+      document.querySelector<HTMLElement>('[data-part="playlist-check"]')?.focus({ preventScroll: true });
+    }
+  }
   function addSongs() {
     if (!own) return;
     if (adding) { app.addSongs = null; return; }
@@ -809,7 +819,9 @@
           {#if own}
             <IconButton name="pencil" size={17} box={narrow ? actionSize : 36} label={t("list.edit")} onclick={() => openNameDialog([], own.id)} />
             {#if !q && has && !pickMode}
-              <IconButton name="activity" size={17} box={narrow ? actionSize : 36} label={t("doctor.title")} onclick={() => app.playlistCheckId = own.id} />
+              <IconButton name="activity" control="playlist-check" size={17} box={narrow ? actionSize : 36} label={t("doctor.title")}
+                pressed={app.playlistCheckId === own.id} color={app.playlistCheckId === own.id ? "var(--accent)" : undefined}
+                onclick={e => toggleCheck(own.id, e.detail === 0)} />
             {/if}
           {/if}
           {#if pickable && has && l}

@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Hide individual playlist check findings without removing songs, then show them again at any time. Rate a finding to help prioritize future checks. Local ratings stay on your device.
+- On desktop, playlist check opens beside the playlist. Rate findings with the thumbs or use the three dots to hide a finding, search for a song or remove it from the playlist. Hidden findings can be restored. Local ratings stay on your device.
 
 ## 0.19.0 - 2026-12-14
 
