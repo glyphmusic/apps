@@ -1038,6 +1038,22 @@ impl Backend {
         session().lock().unwrap().as_ref().map(|l| l.stored.clone()).filter(|s| s.server == base)
     }
 
+    pub async fn playlist_check_feedback(&self, keys: Vec<String>, vote: Option<i8>) -> Result<serde_json::Value> {
+        let inner = self.cur();
+        let account = self.account();
+        self.spawn(async move {
+            let server = inner.live_server().ok_or_else(|| anyhow!("offline"))?;
+            if let Some(expected) = account {
+                require_session(&expected)?;
+                anyhow::ensure!(crate::server_access::secure_base(server.base_url()), "insecure server");
+                with_auth(server, |token| server.playlist_check_feedback(&keys, vote, Some(token))).await
+            } else {
+                anyhow::ensure!(vote.is_none(), SIGNED_OUT);
+                server.playlist_check_feedback(&keys, None, None).await
+            }
+        }).await?
+    }
+
     /// Text to share for a list: a short link when signed in on the public
     /// server, else (or when that fails) the `glyph:playlist:` code. A list
     /// opened from a link and not changed since shares that same link, so its

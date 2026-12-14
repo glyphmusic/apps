@@ -1241,6 +1241,19 @@ impl ServerClient {
         Ok(Self::check(resp).await?.json().await?)
     }
 
+    pub(crate) async fn playlist_check_feedback(
+        &self, keys: &[String], vote: Option<i8>, token: Option<String>,
+    ) -> Result<serde_json::Value> {
+        let req = self.post("/v1/community/playlist-check");
+        let req = if let Some(token) = token { req.bearer_auth(token) } else { req };
+        let response = req
+            .timeout(Duration::from_secs(6))
+            .json(&serde_json::json!({ "keys": keys, "vote": vote }))
+            .send()
+            .await?;
+        Ok(Self::check(response).await?.json().await?)
+    }
+
     /// `POST /v1/community/like`: record or remove a like for community charts.
     pub async fn set_community_like(&self, track: &Track, on: bool) -> Result<()> {
         let body = serde_json::json!({ "track": track, "on": on });

@@ -485,6 +485,17 @@ pub fn search_history_remove(core: C, index: usize) {
     lib(&core, |l| l.remove_search(index));
 }
 
+pub async fn playlist_check_feedback(core: C<'_>, keys: Vec<String>, vote: Option<i8>) -> super::Res<Value> {
+    let allowed = {
+        let st = core.st();
+        st.config.taste.is_server_mode() && !st.config.storage.data_saver
+    };
+    if !allowed || crate::storage::is_offline() {
+        return Err("offline".into());
+    }
+    core.backend_or_err()?.playlist_check_feedback(keys, vote).await.map_err(super::err)
+}
+
 /// Sends anonymous satisfied-listen / early-skip feedback for a search result
 /// (only when Server Taste is enabled and not offline).
 pub fn search_pick_feedback(

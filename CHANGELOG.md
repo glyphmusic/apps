@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Hide individual playlist check findings without removing songs, then show them again at any time. Rate a finding to help prioritize future checks. Local ratings stay on your device.
+
 ## 0.19.0 - 2026-12-14
 
 - Choose and reorder sections on Home, preview the layout in Settings and find people who share your music taste.

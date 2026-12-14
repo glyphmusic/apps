@@ -22,7 +22,7 @@ pub(crate) use feeds::{forget_saved_mixes, settle_mixes, ForgetMixes};
 pub use library::{
     clear_liked, folder_create, folder_delete, folder_rename, folder_set, follow, hide_artist,
     hide_sidebar, like, like_many, list_insert, list_opened, lyrics_offset, pin, playlist_add,
-    playlist_create, playlist_delete, playlist_move, playlist_purge, playlist_remove,
+    playlist_check_feedback, playlist_create, playlist_delete, playlist_move, playlist_purge, playlist_remove,
     playlist_remove_many, playlist_rename, playlist_restore, recent_remove, recent_remove_track,
     save_album, search_history_add, search_history_remove, search_pick_feedback, set_follow,
 };

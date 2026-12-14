@@ -319,6 +319,9 @@ pub async fn dispatch(core: &Arc<Core>, cmd: &str, args: Value) -> Result<Value,
             commands::search_history_remove(core, req(&args, "index")?);
             Ok(Value::Null)
         }
+        "playlist_check_feedback" => res(commands::playlist_check_feedback(
+            core, req(&args, "keys")?, opt(&args, "vote")?,
+        ).await),
         "search_pick_feedback" => {
             commands::search_pick_feedback(
                 core,

@@ -285,6 +285,11 @@ pub fn search_history_remove(core: C, index: usize) {
 }
 
 #[tauri::command(rename_all = "snake_case")]
+pub async fn playlist_check_feedback(core: C<'_>, keys: Vec<String>, vote: Option<i8>) -> Res<Value> {
+    commands::playlist_check_feedback(&core, keys, vote).await
+}
+
+#[tauri::command(rename_all = "snake_case")]
 pub fn search_pick_feedback(
     core: C,
     query: String,

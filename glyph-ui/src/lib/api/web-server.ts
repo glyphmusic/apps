@@ -585,6 +585,9 @@ export const server = {
       () => ({ stats: undefined, most_liked: [] as Track[], most_played: [] as Track[] }),
     ),
 
+  playlistCheckFeedback: (keys: string[], vote?: number, token?: string) =>
+    sendJson<Record<string, { rank: number; mine: number }>>("POST", "/v1/community/playlist-check", { keys, vote }, token, undefined, false),
+
   /** Record or remove a like for community charts. */
   setCommunityLike: (track: Track, on: boolean) =>
     sendJson<Record<string, never>>("POST", "/v1/community/like", { track, on }),

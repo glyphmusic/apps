@@ -1797,6 +1797,15 @@ export class WebBackend implements Backend {
         toast: (key, kind) => this.toast(key, kind),
       }),
       ...this.discovery.handlers(),
+      playlist_check_feedback: (a) => {
+        const cfg = this.discovery.tasteCfg();
+        if (!cfg.enabled || !cfg.server_collab || this.config.storage.data_saver) throw new Error("offline");
+        if (this.account.isSignedIn()) {
+          return this.account.withToken(token => server.playlistCheckFeedback(a.keys, a.vote, token));
+        }
+        if (a.vote != null) throw new Error("signed_out");
+        return server.playlistCheckFeedback(a.keys);
+      },
       unavailable_tracks: (a) => this.queryUnavailableTracks(Array.isArray(a.tracks) ? a.tracks : []),
       unavailable_state: () => [...this.unavailableKeys],
       lyrics: (a) => this.lyrics(a.track),
