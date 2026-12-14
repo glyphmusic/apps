@@ -3119,6 +3119,7 @@
 "smart.downloads.info" = "Salva fino a 10 brani ascoltati almeno tre volte questo mese. Può usare dati mobili. Si ferma con risparmio dati o statistiche disattivate. Conserva i download."
 "doctor.title" = "Controlla playlist"
 "doctor.ok" = "Nessun problema noto"
+"doctor.jump" = "Mostra nella playlist"
 "doctor.duplicate" = "Possibile duplicato"
 "doctor.version" = "Verifica questa versione"
 "doctor.missing" = "Segnalato come non disponibile"

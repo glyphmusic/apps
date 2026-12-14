@@ -12,7 +12,7 @@
   import SongDeco from "../components/SongDeco.svelte";
   import { decoOf, reportShown } from "../plugin-songs.svelte";
   import { app } from "../state.svelte";
-  import { playlistScroll } from "../state/list-nav.svelte";
+  import { rowLocated } from "../state/list-nav.svelte";
   import { saveMenu } from "../pages/lists/actions";
   import { haptic, holdMenu } from "../ui.svelte";
   import { rating, trackKey, type ListKey, type Track } from "../api/types";
@@ -34,7 +34,7 @@
   $effect(() => { reportShown(tr); });
   const dlBusy = $derived(key in app.downloading && !app.isDownloaded(tr));
   const now = $derived(app.isCurrent(tr));
-  const located = $derived(playlistScroll.flashKey === key && playlistScroll.flashSeq > 0);
+  const located = $derived(rowLocated(key, from, index));
   const unavailable = $derived(!app.isDownloaded(tr) && isUnavailable(tr));
   $effect(() => { checkUnavailable(tr); });
   // Select mode of this list: a tap picks the row (check over the cover).
@@ -121,6 +121,7 @@
   .row.gone { display: none; }
   .row[style*="--deco-tint"] { box-shadow: inset 2px 0 0 var(--deco-tint); }
   .row.picked { background: color-mix(in srgb, var(--accent) 14%, transparent); }
+  :global(.reduce-motion) .row.located { background: color-mix(in srgb, var(--accent) 18%, transparent); }
   .row.located { animation: phone-row-locate 1.15s var(--ease); }
   @keyframes phone-row-locate {
     0% { background: color-mix(in srgb, var(--accent) 28%, transparent); }

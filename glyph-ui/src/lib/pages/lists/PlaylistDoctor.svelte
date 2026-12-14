@@ -5,7 +5,9 @@
   import type { Playlist, Track } from "../../api/types";
   import { app } from "../../state.svelte";
   import { t, tf } from "../../i18n.svelte";
-  import { fx } from "../../ui.svelte";
+  import { fx, tip } from "../../ui.svelte";
+  import { revealPlaylistEntry } from "../../state/list-nav.svelte";
+  import { decoOf } from "../../plugin-songs.svelte";
   import { backend } from "../../api/backend";
   import { checkUnavailable, isUnavailable } from "../../unavailable.svelte";
   import { drag, sheetIn, sheetOut, shouldClose } from "../../compact/cstate.svelte";
@@ -42,6 +44,12 @@
     const current = feedback;
     void current.load(findings, () => current === feedback && app.playlistCheckId === playlist.id);
   });
+
+  async function reveal(item: Finding) {
+    expanded = null;
+    const found = await revealPlaylistEntry(playlist, item.index, item.track);
+    if (found && !sidebar && app.playlistCheckId === playlist.id) close();
+  }
 
   async function rate(item: Finding, vote: number) {
     expanded = null;
@@ -83,7 +91,7 @@
   async function focusResult(row: number, scroll = false) {
     await tick();
     if (!panel?.isConnected || app.playlistCheckId !== playlist.id) return;
-    const buttons = panel.querySelectorAll<HTMLButtonElement>('.issue [data-control="check-more"]');
+    const buttons = panel.querySelectorAll<HTMLButtonElement>('.issue .jump');
     (buttons[row] ?? buttons[row - 1] ?? panel.querySelector<HTMLButtonElement>(".hidden-toggle button") ?? panel).focus({ preventScroll: !scroll });
   }
   function showMore() {
@@ -125,6 +133,20 @@
 
 <svelte:window onkeydowncapture={dismissActions} />
 
+{#snippet result(item: Finding)}
+  <button class="jump" type="button" disabled={!!decoOf(item.track)?.hide}
+    use:tip={sidebar ? t("doctor.jump") : undefined}
+    aria-label={`${t("doctor.jump")} · ${item.index + 1} · ${item.track.title} · ${item.track.artist} · ${t("doctor." + item.issue)}`}
+    onclick={() => reveal(item)}>
+    <span class="mono">{item.index + 1}</span>
+    <span class="song" id="playlist-check-song-{item.index}">
+      <strong class="trunc">{item.track.title}</strong>
+      <span class="trunc">{item.track.artist}</span>
+      <span class="reason">{t("doctor." + item.issue)}</span>
+    </span>
+  </button>
+{/snippet}
+
 {#snippet content()}
   <header>
     {#if !sidebar}<ListCover list={{ kind: "playlist", id: playlist.id }} size={42} />{/if}
@@ -139,12 +161,7 @@
       {@const tr = item.track}
       {@const scopeLabel = t(feedback.shares(item) ? "doctor.shared" : "doctor.local")}
       <div class="issue" role="group" aria-labelledby="playlist-check-song-{item.index}">
-        <span class="mono">{item.index + 1}</span>
-        <div class="song" id="playlist-check-song-{item.index}">
-          <strong class="trunc">{tr.title}</strong>
-          <span class="trunc">{tr.artist}</span>
-          <span class="reason">{t("doctor." + item.issue)}</span>
-        </div>
+        {@render result(item)}
         <div class="song-actions">
           {#each [1, -1] as vote}
             {@const selected = feedback.mine(item) === vote}
@@ -181,12 +198,7 @@
       {#if showHidden}
         {#each hidden as item (item.occurrence)}
           <div class="restorable">
-            <span class="mono">{item.index + 1}</span>
-            <div class="song">
-              <strong class="trunc">{item.track.title}</strong>
-              <span class="trunc">{item.track.artist}</span>
-              <span>{t("doctor." + item.issue)}</span>
-            </div>
+            {@render result(item)}
             <Button kind="text" icon="eye" onclick={() => restore(item)}>{t("doctor.restore")}</Button>
           </div>
         {/each}
@@ -245,8 +257,15 @@
   .title, .song { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
   h2 { margin: 0; font-size: var(--lg); color: var(--text); overflow-wrap: anywhere; }
   .results { min-height: 0; }
-  .issue, .restorable { padding: 10px 0 10px 8px; }
-  .issue { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; row-gap: 3px; }
+  .issue { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
+  .jump {
+    flex: 1; min-width: 0; display: flex; align-items: center; text-align: left;
+    padding: 10px 4px 10px 8px; border-radius: 8px; transition: background-color .15s ease-out;
+  }
+  .jump:disabled { cursor: default; }
+  @media (hover: hover) { .jump:enabled:hover { background: var(--hover); } }
+  .jump:enabled:active { background: var(--active); }
+  .restorable .reason { color: var(--dim); }
   .song-actions :global(button[aria-pressed="true"]) { background: var(--hover); }
   .options, .failed { grid-column: 1 / -1; }
   .options { display: grid; padding: 4px; background: var(--hover); border-radius: 10px; margin: 4px 4px 0 0; }

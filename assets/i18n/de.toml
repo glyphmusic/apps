@@ -3152,6 +3152,7 @@
 "smart.downloads.info" = "Speichert bis zu 10 Songs, die du diesen Monat mindestens dreimal gehört hast. Kann mobile Daten nutzen. Pausiert bei aktivem Datensparmodus oder deaktivierter Statistik. Bestehende Downloads bleiben erhalten."
 "doctor.title" = "Playlist prüfen"
 "doctor.ok" = "Keine bekannten Probleme"
+"doctor.jump" = "In der Playlist anzeigen"
 "doctor.duplicate" = "Mögliches Duplikat"
 "doctor.version" = "Version überprüfen"
 "doctor.missing" = "Als nicht verfügbar gemeldet"

@@ -3119,6 +3119,7 @@
 "smart.downloads.info" = "Enregistre jusqu’à 10 titres joués au moins trois fois ce mois-ci. Peut utiliser les données mobiles. En pause en mode économie ou sans statistiques. Conserve les téléchargements."
 "doctor.title" = "Vérifier la playlist"
 "doctor.ok" = "Aucun problème connu"
+"doctor.jump" = "Afficher dans la playlist"
 "doctor.duplicate" = "Doublon possible"
 "doctor.version" = "Vérifier cette version"
 "doctor.missing" = "Signalé indisponible"

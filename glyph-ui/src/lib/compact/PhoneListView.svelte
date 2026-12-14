@@ -442,6 +442,15 @@
   ));
   const hasPlayingInList = $derived(playingVisibleIdx >= 0 || playingUnfilteredIdx >= 0);
 
+  function centerRow(idx: number) {
+    return scrollVirtualRowToCenter(listEl, idx, 60, {
+      topInset: 68,
+      bottomInset: phone.bottomH + 24,
+      minScrollTop: revealH,
+      smooth: !fx.reduce && !fx.still,
+    });
+  }
+
   async function scrollToPlaying() {
     const ck = app.currentKey;
     if (!ck || !hasPlayingInList) return;
@@ -452,12 +461,7 @@
       idx = playingUnfilteredIdx;
     }
     if (idx < 0) return;
-    scrollVirtualRowToCenter(listEl, idx, 60, {
-      topInset: 68,
-      bottomInset: phone.bottomH + 24,
-      minScrollTop: revealH,
-      smooth: !fx.reduce && !fx.still,
-    });
+    centerRow(idx);
     triggerPlayingFlash(ck);
   }
 
@@ -466,6 +470,12 @@
     const syncMarker = () => {
       playlistScroll.hasPlaying = hasPlayingInList;
       playlistScroll.jump = hasPlayingInList ? scrollToPlaying : null;
+      playlistScroll.entries = ownPlaylist ? {
+        id: ownPlaylist.id,
+        visible: () => visibleTracks,
+        clearFilter: () => { filterQ = ""; },
+        center: centerRow,
+      } : null;
     };
     syncMarker();
     const raf = requestAnimationFrame(syncMarker);

@@ -3119,6 +3119,7 @@
 "smart.downloads.info" = "Bu ay en az üç kez çalınan en fazla 10 parçayı kaydeder. Mobil veri kullanabilir. Veri tasarrufunda veya istatistikler kapalıyken durur. Mevcut indirmeleri korur."
 "doctor.title" = "Çalma listesini kontrol et"
 "doctor.ok" = "Bilinen sorun yok"
+"doctor.jump" = "Çalma listesinde göster"
 "doctor.duplicate" = "Olası kopya"
 "doctor.version" = "Sürümü kontrol et"
 "doctor.missing" = "Kullanılamıyor olarak bildirildi"

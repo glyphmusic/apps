@@ -3152,6 +3152,7 @@
 "smart.downloads.info" = "Automatically save up to 10 songs played at least three times this month. May use mobile data. Paused with data saver or statistics off. Keeps existing downloads."
 "doctor.title" = "Playlist check"
 "doctor.ok" = "No known issues"
+"doctor.jump" = "Show in playlist"
 "doctor.duplicate" = "Possible duplicate"
 "doctor.version" = "Check this version"
 "doctor.missing" = "Reported unavailable"

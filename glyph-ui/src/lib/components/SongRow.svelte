@@ -67,7 +67,7 @@
   import SongDeco from "./SongDeco.svelte";
   import { decoOf, reportShown } from "../plugin-songs.svelte";
   import { app } from "../state.svelte";
-  import { playlistScroll } from "../state/list-nav.svelte";
+  import { rowLocated } from "../state/list-nav.svelte";
   import { saveMenu } from "../pages/lists/actions";
   import { fmtMs } from "../fmt";
   import { rating, trackKey, type ListKey, type Track } from "../api/types";
@@ -99,7 +99,7 @@
   const playing = $derived(app.isCurrent(tr));
   const liked = $derived(app.isLiked(tr));
   const key = $derived(trackKey(tr));
-  const located = $derived(!lifted && playlistScroll.flashKey === key && playlistScroll.flashSeq > 0);
+  const located = $derived(!lifted && rowLocated(key, from, index));
   // No internet: only songs saved on the device (or still in the play cache) can play.
   const saved = $derived(app.isDownloaded(tr) || net.keys.has(key));
   const unreachable = $derived(netDown() && !saved);
@@ -207,6 +207,7 @@
   .row[style*="--deco-tint"] { box-shadow: inset 2px 0 0 var(--deco-tint); }
   .cvw { position: relative; flex: none; display: flex; border-radius: 6px; }
   .row.picked { background: color-mix(in srgb, var(--accent) 12%, transparent); }
+  :global(.reduce-motion) .row.located { background: color-mix(in srgb, var(--accent) 18%, transparent); }
   .row.located { animation: row-locate 1.15s var(--ease); }
   @keyframes row-locate {
     0% { background: color-mix(in srgb, var(--accent) 26%, transparent); }

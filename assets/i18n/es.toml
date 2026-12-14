@@ -3119,6 +3119,7 @@
 "smart.downloads.info" = "Guarda hasta 10 canciones escuchadas al menos tres veces este mes. Puede usar datos móviles. Se pausa con ahorro de datos o sin estadísticas. Conserva las descargas."
 "doctor.title" = "Revisar lista"
 "doctor.ok" = "Sin problemas conocidos"
+"doctor.jump" = "Mostrar en la lista de reproducción"
 "doctor.duplicate" = "Posible duplicado"
 "doctor.version" = "Revisar esta versión"
 "doctor.missing" = "Marcada como no disponible"

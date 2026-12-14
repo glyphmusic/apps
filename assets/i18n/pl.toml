@@ -3119,6 +3119,7 @@
 "smart.downloads.info" = "Zapisuj do 10 utworów odtworzonych w tym miesiącu co najmniej trzy razy. Możliwe użycie danych mobilnych. Wstrzymane przy oszczędzaniu danych lub bez statystyk. Zachowuje pobrane pliki."
 "doctor.title" = "Sprawdź playlistę"
 "doctor.ok" = "Brak znanych problemów"
+"doctor.jump" = "Pokaż na playliście"
 "doctor.duplicate" = "Możliwy duplikat"
 "doctor.version" = "Sprawdź wersję"
 "doctor.missing" = "Zgłoszony jako niedostępny"

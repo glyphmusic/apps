@@ -1,5 +1,6 @@
 import { afterEach, expect, it, vi } from "vitest";
-import type { Track } from "../api/types";
+import { trackKey, type Track } from "../api/types";
+import { clearPlaylistScroll, playlistScroll, revealPlaylistEntry, rowLocated, triggerPlayingFlash } from "../state/list-nav.svelte";
 import { inspectPlaylist } from "../pages/lists/doctor";
 import { CheckFeedback } from "../pages/lists/doctor-feedback.svelte";
 
@@ -10,6 +11,27 @@ const song: Track = { source: "deezer", id: "123", artist: "Artist", title: "Son
 afterEach(() => {
   vi.unstubAllGlobals();
   call.mockReset();
+  clearPlaylistScroll();
+  triggerPlayingFlash(null);
+});
+
+it("reveals only the reported occurrence after sorting and clearing an obstructing filter", async () => {
+  const other = { ...song, title: "Z", id: "456" };
+  const playlist = { id: "p", name: "Mix", tracks: [song, other, song] };
+  const [duplicate] = inspectPlaylist(playlist.tracks, () => false);
+  let rows = [other];
+  const center = vi.fn(() => true);
+  const clearFilter = vi.fn(() => { rows = [song, song, other]; });
+  playlistScroll.entries = { id: playlist.id, visible: () => rows, clearFilter, center };
+  expect(await revealPlaylistEntry(playlist, duplicate.index, duplicate.track)).toBe(true);
+  expect(center).toHaveBeenCalledWith(1);
+  const from = { kind: "playlist" as const, id: playlist.id };
+  expect(rowLocated(trackKey(song), from, 0)).toBe(false);
+  expect(rowLocated(trackKey(song), from, 1)).toBe(true);
+  expect(rowLocated(trackKey(song), { ...from, id: "elsewhere" }, 1)).toBe(false);
+  rows = [song, song];
+  await revealPlaylistEntry(playlist, duplicate.index, duplicate.track);
+  expect(clearFilter).toHaveBeenCalledOnce();
 });
 
 it("keeps local matches private and hides only the selected occurrence after a reorder", async () => {

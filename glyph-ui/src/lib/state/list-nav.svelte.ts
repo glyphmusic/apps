@@ -1,3 +1,6 @@
+import { tick } from "svelte";
+import { trackKey, type ListKey, type Playlist, type Track } from "../api/types";
+
 // Active track-list keyboard navigation registry (↑ / ↓ / Enter / Delete).
 // Pages with playable track lists register their active handler while mounted.
 
@@ -145,6 +148,14 @@ export const playlistScroll = $state<{
   hasPlaying: boolean;
   /** Jumps smoothly to the playing song in the open list. */
   jump: (() => void) | null;
+  /** The active playlist view resolves its own sorting, search and virtual row layout. */
+  entries: {
+    id: string;
+    visible: () => Track[];
+    clearFilter: () => void;
+    center: (index: number) => boolean;
+  } | null;
+  flashEntry: { id: string; index: number } | null;
   /** Active highlight flash target track key after jumping. */
   flashKey: string | null;
   /** Monotonic counter so clicking again re-triggers the flash animation. */
@@ -152,14 +163,48 @@ export const playlistScroll = $state<{
 }>({
   hasPlaying: false,
   jump: null,
+  entries: null,
+  flashEntry: null,
   flashKey: null,
   flashSeq: 0,
 });
 
+// Sorting keeps references and breaks ties in playlist order. Even the same
+// object can appear twice, so preserve its occurrence among identical entries.
+function visibleEntryIndex(source: Track[], at: number, visible: Track[]) {
+  if (source === visible) return at;
+  const track = source[at];
+  let occurrence = 0;
+  for (let i = 0; i < at; i++) if (source[i] === track) occurrence++;
+  return visible.findIndex(row => row === track && occurrence-- === 0);
+}
+
+export async function revealPlaylistEntry(playlist: Playlist, at: number, track: Track) {
+  const view = playlistScroll.entries;
+  if (view?.id !== playlist.id || playlist.tracks[at] !== track) return false;
+  let index = visibleEntryIndex(playlist.tracks, at, view.visible());
+  if (index < 0) {
+    view.clearFilter();
+    await tick();
+    if (playlistScroll.entries?.id !== playlist.id || playlist.tracks[at] !== track) return false;
+    index = visibleEntryIndex(playlist.tracks, at, view.visible());
+  }
+  if (index < 0 || !view.center(index)) return false;
+  triggerPlayingFlash(trackKey(track), 1600, { id: playlist.id, index });
+  return true;
+}
+
+export function rowLocated(key: string, from: ListKey | null, index: number) {
+  if (playlistScroll.flashKey !== key) return false;
+  const entry = playlistScroll.flashEntry;
+  return !entry || (from?.kind === "playlist" && from.id === entry.id && index === entry.index);
+}
+
 let flashTimer = 0;
 
 /** Triggers a brief accent highlight pulse on the target track row. */
-export function triggerPlayingFlash(trackKey: string | null, durationMs = 1200) {
+export function triggerPlayingFlash(trackKey: string | null, durationMs = 1200, entry: { id: string; index: number } | null = null) {
+  playlistScroll.flashEntry = entry;
   if (typeof window !== "undefined") clearTimeout(flashTimer);
   if (!trackKey) {
     playlistScroll.flashKey = null;
@@ -169,7 +214,10 @@ export function triggerPlayingFlash(trackKey: string | null, durationMs = 1200) 
   playlistScroll.flashSeq += 1;
   if (typeof window !== "undefined") {
     flashTimer = window.setTimeout(() => {
-      if (playlistScroll.flashKey === trackKey) playlistScroll.flashKey = null;
+      if (playlistScroll.flashKey === trackKey) {
+        playlistScroll.flashKey = null;
+        playlistScroll.flashEntry = null;
+      }
     }, durationMs);
   }
 }
@@ -177,6 +225,7 @@ export function triggerPlayingFlash(trackKey: string | null, durationMs = 1200) 
 export function clearPlaylistScroll() {
   playlistScroll.hasPlaying = false;
   playlistScroll.jump = null;
+  playlistScroll.entries = null;
 }
 
 /**
