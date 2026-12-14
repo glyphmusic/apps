@@ -5,7 +5,7 @@
   // over the page (the UI behind fades out). Menus, dialogs, toasts and
   // tooltips float on top.
   import { onMount, tick, untrack } from "svelte";
-  import { slide } from "svelte/transition";
+  import { retainPlayer } from "./lib/player-retention.svelte";
   import { cubicOut } from "svelte/easing";
   import { loadSmart, watchDownloads, watchSmartPlaylists } from "./lib/smart-library.svelte";
   import { loadSound, listenForSound } from "./lib/audio-intelligence.svelte";
@@ -388,6 +388,8 @@
   // panel) instead of squeezing the sidebar above it. Without a sidebar the
   // player keeps its full width.
   const noSide = $derived(zen || fullNp || lyricsOnlyNp);
+  const keepSide = retainPlayer(() => !app.compact && !noSide);
+  const keepBar = retainPlayer(() => !app.compact && showBar);
   const npFloatBar = $derived(showBar && (zen || lyricsOnlyNp));
   const nav = $derived(layout.shell.navigation);
   const topNav = $derived(!noSide && nav === "top");
@@ -561,14 +563,14 @@
   {#if app.compact}
     <Compact />
   {:else}
-    <div class="root" class:tight class:flip class:dim={app.settingsOpen || app.onboarding} class:resizing={resizing !== null}
+    <div class="root" class:noSide class:fullNp class:tight class:flip class:dim={app.settingsOpen || app.onboarding} class:resizing={resizing !== null}
       style:--side-w="{leftW}px" data-skin data-view={app.view} data-navigation={nav} data-player={layout.shell.player}>
       <Titlebar bind:this={titlebar} bind:search hidden={zen && app.npIdle} onhover={(v) => (tbHovered = v)} />
       {#if topNav}<Sidebar horizontal />{/if}
       <div class="body" data-part="workspace" class:with-bar={showBar && !npFloatBar && !topPlayer} class:flip>
-        {#if !noSide && !topNav}
+        {#if keepSide() && nav !== "top"}
           <!-- Slides and fades out / in (lyrics only, full Now Playing) instead of popping. -->
-          <div class="side" data-part="sidebar-dock" transition:collapse>
+          <div class="side" data-part="sidebar-dock" inert={noSide}>
           <Sidebar width={leftW} />
           {#if !nav}
           <div class="sash left" class:on={resizing === "left"} role="separator" aria-orientation="vertical" aria-label={t("window.resize_nav")}
@@ -589,7 +591,7 @@
           </div>
         {/if}
       </div>
-      {#if showBar}
+      {#if keepBar() && app.player.current}
         <!-- svelte-ignore a11y_no_static_element_interactions -->
         <div
           class="barslot"
@@ -599,7 +601,7 @@
           class:np-hidden={npFloatBar && app.npIdle}
           onpointerenter={() => (barHovered = true)}
           onpointerleave={() => (barHovered = false)}
-          transition:slide={{ duration: 250 }}
+          inert={!showBar}
         ><PlayerBar above={topPlayer} /></div>
       {/if}
       {#if app.view === "home" && !app.onboarding && !app.splash}
@@ -637,7 +639,27 @@
   .body { flex: 1; min-height: 0; display: flex; gap: var(--gap); padding: 0 var(--gap); }
   .body.with-bar { margin-bottom: calc(-1 * var(--gap)); }
   .side, .rside { flex: none; display: flex; gap: var(--gap); min-height: 0; }
-  /* The sidebar keeps its inner edge while the column grows, so it slides in. */
+  /* Reserve the final layout immediately. Outgoing docks float over it
+     so the lyrics and page grids only need to wrap once. */
+  .side, .barslot {
+    transition: transform .24s cubic-bezier(.33, 1, .68, 1), opacity .24s ease-out, visibility .24s;
+  }
+  .root.noSide .side, .root.fullNp .barslot { visibility: hidden; opacity: 0; }
+  .root.noSide .side { transform: translateX(-100%); }
+  .root.noSide.flip .side { transform: translateX(100%); }
+  .root.fullNp .barslot { transform: translateY(100%); }
+  .root.fullNp .barslot.above { transform: translateY(-100%); }
+  @starting-style {
+    .side { transform: translateX(-100%); opacity: 0; }
+    .root.flip .side { transform: translateX(100%); }
+    .barslot { transform: translateY(100%); opacity: 0; }
+    .barslot.above { transform: translateY(-100%); }
+  }
+  .root.noSide .body { position: relative; }
+  .root.noSide .side { position: absolute; top: 0; bottom: 0; left: var(--gap); z-index: 2; pointer-events: none; }
+  .root.noSide.flip .side { left: auto; right: var(--gap); }
+  .root.fullNp .barslot { position: absolute; inset: auto 0 0; z-index: 16; pointer-events: none; }
+  .root.fullNp .barslot.above { top: var(--titlebar-h); bottom: auto; }
   .side { justify-content: flex-end; }
   .body.flip .side, .body.flip .rside { flex-direction: row-reverse; }
   .side > :global(nav) { padding-bottom: calc(12px + var(--gap)); }

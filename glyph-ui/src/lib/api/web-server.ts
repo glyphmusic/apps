@@ -856,6 +856,8 @@ export const server = {
   profileBlock: (handle: string, on: boolean, token: string) =>
     sendJson<void>(on ? "PUT" : "DELETE", `/v1/profiles/${encodeURIComponent(handle.replace(/^@/, ""))}/block`, undefined, token),
 
+  profileActivity: (token: string) => getJson("/v1/profile/activity", {}, undefined, token),
+
   profileDiscover: (targets: unknown, token: string) =>
     sendJson<DiscoveredProfile[]>("POST", "/v1/profile/discover", targets, token),
 

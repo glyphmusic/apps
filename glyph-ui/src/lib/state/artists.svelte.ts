@@ -36,7 +36,8 @@ export class ArtistState {
   private failedPhotoUrls = new Set<string>();
   private photoRetries = new Map<string, number>();
   private warmedImages = new Set<string>();
-  private warmingImages = new Set<string>();
+  // Keep the image alive through decoding even after the hover card unmounts.
+  private warmingImages = new Map<string, HTMLImageElement>();
   verified = $state<Record<string, boolean>>(loadArtistVerified());
   private verifiedAsked = new Set<string>(Object.keys(loadArtistVerified()));
   private verifiedRetryAt = new Map<string, number>();
@@ -189,6 +190,7 @@ export class ArtistState {
       const victim = this.artistLru.splice(dropIdx, 1)[0];
       delete this.artists[victim];
       delete this.artistPreloadDone[victim];
+      this.artistPreloadRetryAt.delete(victim);
     }
   }
 
@@ -246,8 +248,8 @@ export class ArtistState {
   warmImage(url: string | null | undefined) {
     if (!url || typeof Image === "undefined") return;
     if (this.failedPhotoUrls.has(url) || this.warmedImages.has(url) || this.warmingImages.has(url)) return;
-    this.warmingImages.add(url);
     const im = new Image();
+    this.warmingImages.set(url, im);
     im.decoding = "async";
     const done = (ok: boolean) => {
       this.warmingImages.delete(url);
@@ -306,8 +308,10 @@ export class ArtistState {
     const k = who.toLowerCase();
     if (!k) return Promise.resolve(null);
     const existing = this.artists[k];
-    if (existing && !existing.loading && !existing.info_loading) {
-      if (existing.info?.banner) this.warmImage(existing.info.banner);
+    const info = existing?.info;
+    if (existing && !existing.loading && !existing.info_loading && (info?.banner || info?.banner_medium || info?.banner_low)) {
+      this.warmImage(info.banner_medium || info.banner_low || info.banner);
+      if (info.banner) this.warmImage(info.banner);
       if (existing.info?.photo) this.warmImage(existing.info.photo);
       this.artistPreloadDone[k] = true;
       return Promise.resolve(existing);
@@ -315,14 +319,18 @@ export class ArtistState {
     const inflight = this.artistPreloadInFlight.get(k);
     if (inflight) return inflight;
     const retryAt = this.artistPreloadRetryAt.get(k);
-    if (this.artistPreloadDone[k] && (retryAt === undefined || performance.now() < retryAt)) {
+    if (retryAt !== undefined && performance.now() < retryAt) {
       return Promise.resolve(existing ?? null);
     }
     this.artistPreloading[k] = true;
     const p = backend().call<ArtistPage>("artist", { name: who, quiet: true }).then((a) => {
       if (a) this.cacheArtist(a, k);
       this.artistPreloadDone[k] = true;
-      this.artistPreloadRetryAt.delete(k);
+      // Stats may arrive without artwork. Allow a later hover to retry,
+      // but avoid repeated lookups for artists who have no banner.
+      const cached = this.artists[k]?.info;
+      if (cached?.banner || cached?.banner_medium || cached?.banner_low) this.artistPreloadRetryAt.delete(k);
+      else this.artistPreloadRetryAt.set(k, performance.now() + 30_000);
       return a ?? null;
     }).catch(() => {
       this.artistPreloadDone[k] = true;

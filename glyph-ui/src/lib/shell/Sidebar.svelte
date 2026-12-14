@@ -139,7 +139,7 @@
   const folded = $derived(horizontal ? extras.length > 0 : extras.length > 1 && navH > 0 && topH > 0 && midInline < 120);
 
   // Nothing left to list (plugin turned off) or room again: close the menu.
-  $effect(() => { if (!extras.length || !folded) moreOpen = false; });
+  $effect(() => { if (app.view === "now_playing" || !extras.length || !folded) moreOpen = false; });
 </script>
 
 <nav class="sb" class:wide={expanded} class:horizontal style:width={horizontal ? "100%" : width + "px"} data-part="sidebar" bind:clientHeight={navH}>

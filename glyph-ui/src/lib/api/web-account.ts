@@ -2101,6 +2101,7 @@ export class WebAccountManager {
         return this.runAuthed((token) => server.profileBlock(handle, Boolean(a.on), token));
       },
 
+      profile_activity: async () => this.runAuthed((token) => server.profileActivity(token)),
       profile_discover: async (a) => this.runAuthed((token) => server.profileDiscover(a.targets, token)),
 
       profile_follow: async (a) => {

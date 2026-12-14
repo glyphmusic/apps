@@ -1,6 +1,8 @@
 <script lang="ts">
+  import { refreshFollowActivity } from "../notifications.svelte";
   import { saveLabel, saves, updateSaves } from "../playlist-saves.svelte";
   import PlaylistDate from "../components/PlaylistDate.svelte";
+  import { confirmBlock, profileLinks } from "./profile/actions";
   import TasteMatch from "./taste/TasteMatch.svelte";
   // ui/profile.rs view(): the page of a profile (opened by handle).
   //  - not loaded: back pill + skeleton (banner 220 high radius 14 + 5 rows),
@@ -23,7 +25,7 @@
   // server sends none), and song lists that open with "Show more" like the
   // artist page (pages/profile/MoreRows.svelte).
   import { backend } from "../api/backend";
-  import { loadShownPlaylist, refreshCollab } from "../collab.svelte";
+  import { loadShownPlaylist } from "../collab.svelte";
   import { app } from "../state.svelte";
   import { t, tf } from "../i18n.svelte";
   import { holdMenu, ink, setUiSuspended, suspendBackground, tip } from "../ui.svelte";
@@ -464,6 +466,7 @@
       const result = await backend().call<Pick<Profile, "followers" | "follows" | "can_match" | "match_percent">>(
         "profile_follow", { handle: prof.handle, on: !prof.follows },
       );
+      void refreshFollowActivity();
       prof.followers = result.followers;
       prof.follows = result.follows;
       prof.can_match = result.can_match === true;
@@ -476,26 +479,11 @@
   function block() {
     if (!p || own || pending) return;
     const target = p.handle;
-    app.ask({
-      title: tf("profile.block.title", { handle: target }),
-      body: t("profile.block.body"),
-      ok: t("profile.block"),
-      danger: true,
-      run: async () => {
-        pending = true;
-        try {
-          await backend().call("profile_block", { handle: target, on: true });
-          if (p?.handle === target) {
-            page = null;
-            if (app.history.length) app.back();
-            else app.navigate("home");
-          }
-          app.toast(tf("profile.block.done", { handle: target }), "ok");
-          void refreshCollab();
-        } catch (e) {
-          app.toastProblem(profileError(e));
-        } finally { pending = false; }
-      },
+    confirmBlock(target, (value) => { pending = value; }, () => {
+      if (p?.handle !== target) return;
+      page = null;
+      if (app.history.length) app.back();
+      else app.navigate("home");
     });
   }
 
@@ -518,18 +506,9 @@
   function profileMenu(e: MouseEvent) {
     if (!p) return;
     const title = `@${p.handle}`;
-    const base = backend().kind === "web" ? location.origin : "https://glyph.my";
-    const text = `${base}/web/profile/${encodeURIComponent(p.handle)}`;
-    async function copy() {
-      try {
-        await backend().call("copy_text", { text });
-        app.toast(t("toast.link_copied_plain"), "ok");
-      } catch { app.toast(t("share.failed")); }
-    }
     app.openActions(e, title, [
       ...(canToggleFollow ? [{ icon: "user-round", label: t(p.follows ? "artist.unfollow" : "artist.follow"), run: follow }] : []),
-      { icon: "share-2", label: t("share.title"), run: () => backend().call("share_system", { text, title }).catch(copy) },
-      { icon: "link-2", label: t("ctx.copy_link"), run: copy },
+      ...profileLinks(p.handle),
       own
         ? { icon: "image-plus", label: t("profile.banner.pick"), run: () => pickProfileImage(true) }
         : { icon: "ban", label: t("profile.block"), danger: true, run: block },

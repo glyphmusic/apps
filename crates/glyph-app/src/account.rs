@@ -12,7 +12,7 @@ mod remote;
 mod shared_playlists;
 
 pub use profiles::{
-    profile, profile_block, profile_discover, profile_favicon, profile_follow, profile_image, profile_pick_image, profile_playlist,
+    profile, profile_activity, profile_block, profile_discover, profile_favicon, profile_follow, profile_image, profile_pick_image, profile_playlist,
     profile_remove_image, profile_reorder_playlist, profile_set_image, profile_settings,
     profile_toggle_playlist, profile_update,
 };

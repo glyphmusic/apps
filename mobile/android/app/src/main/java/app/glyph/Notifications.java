@@ -27,6 +27,7 @@ import org.json.JSONObject;
 final class Notifications {
     private static final String TAG = "glyph";
     /** The check while Glyph is closed ({@link CheckJob}). */
+    static final int ACTIVITY_JOB_ID = 4712;
     static final int JOB_ID = 4711;
     private static final long EVERY_MS = 12L * 60 * 60 * 1000;
     private static final long FLEX_MS = 2L * 60 * 60 * 1000;
@@ -94,21 +95,26 @@ final class Notifications {
         }
     }
 
-    /** Asks Android to run {@link CheckJob} about twice a day (once). */
+    /** Keep frequent social checks separate from the twice-daily library check. */
     static void schedule(Context ctx) {
         try {
             JobScheduler js = (JobScheduler) ctx.getSystemService(Context.JOB_SCHEDULER_SERVICE);
             if (js == null) {
                 return;
             }
-            if (Build.VERSION.SDK_INT >= 24 && js.getPendingJob(JOB_ID) != null) {
-                return;
+            ComponentName service = new ComponentName(ctx, CheckJob.class);
+            if (js.getPendingJob(JOB_ID) == null) {
+                js.schedule(new JobInfo.Builder(JOB_ID, service)
+                        .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
+                        .setPeriodic(EVERY_MS, FLEX_MS)
+                        .build());
             }
-            JobInfo job = new JobInfo.Builder(JOB_ID, new ComponentName(ctx, CheckJob.class))
-                    .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
-                    .setPeriodic(EVERY_MS, FLEX_MS)
-                    .build();
-            js.schedule(job);
+            if (js.getPendingJob(ACTIVITY_JOB_ID) == null) {
+                js.schedule(new JobInfo.Builder(ACTIVITY_JOB_ID, service)
+                        .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
+                        .setPeriodic(15L * 60 * 1000)
+                        .build());
+            }
         } catch (Exception e) {
             Log.w(TAG, "check job: " + e);
         }

@@ -73,6 +73,12 @@
       app.setLoop(a != null ? Math.min(a, at) : null, a != null ? Math.max(a, at) : at);
     }
   }
+  $effect(() => {
+    if (app.view === "now_playing") {
+      barMenu = null;
+      volHover = volFocused = false;
+    }
+  });
   function onWinKey(e: KeyboardEvent) {
     if (barMenu && e.key === "Escape") { e.preventDefault(); e.stopPropagation(); barMenu = null; }
   }

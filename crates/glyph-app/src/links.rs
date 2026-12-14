@@ -49,6 +49,10 @@ pub fn page_link(url: &str) -> Option<serde_json::Value> {
     };
     match rest {
         "update" => Some(json!({ "settings": "about" })),
+        _ if rest.starts_with("profile/") => {
+            let handle = dec(rest.strip_prefix("profile/")?)?;
+            (!handle.contains('/')).then(|| json!({ "profile": handle }))
+        }
         "open" => Some(json!({})),
         _ => {
             let parts: Vec<&str> = rest.strip_prefix("album/")?.split('/').collect();
@@ -183,6 +187,7 @@ mod tests {
     fn notification_links_open_pages() {
         use serde_json::json;
         assert_eq!(page_link("glyph://update"), Some(json!({ "settings": "about" })));
+        assert_eq!(page_link("glyph://profile/ida_m"), Some(json!({ "profile": "ida_m" })));
         assert_eq!(page_link("glyph://open/"), Some(json!({})));
         assert_eq!(page_link("glyph://album/AC%2FDC/Back%20in%20Black"), Some(json!({ "album": { "artist": "AC/DC", "title": "Back in Black" } })));
         assert_eq!(page_link("glyph://album/K%C3%A4ptn/Peng%21"), Some(json!({ "album": { "artist": "Käptn", "title": "Peng!" } })));

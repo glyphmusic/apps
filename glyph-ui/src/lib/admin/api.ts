@@ -50,6 +50,7 @@ export interface AdminDevice { id: string; name: string; platform: string; last_
 export interface AdminAccount {
   id: string; handle: string; created_at: number; device_limit: number; device_limit_set?: number | null;
   devices: AdminDevice[]; used_bytes: number; banned: boolean; admin: boolean;
+  private?: boolean;
   avatar?: string | null; banner?: string | null;
   /** Badges an admin gave (`team`, `plugin`, `supporter`); `early` comes from the account age. */
   badges: string[];

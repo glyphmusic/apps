@@ -1,5 +1,5 @@
 //! Phone notifications (Android): "Glyph x.y is ready", "New from
-//! <artist>" for artists you follow and "<owner> invites you to <playlist>". Each kind can be turned off in
+//! <artist>", playlist invites, follows and friendships. Each kind can be turned off in
 //! Settings > Notifications (`config.notifications`) and in Android's own
 //! settings (one channel per kind).
 //!
@@ -10,7 +10,8 @@
 //! check only learns the releases that are already out: following an
 //! artist does not bring a flood of old releases. Invites waiting for an
 //! answer are always news (each one once); while Glyph is open they are
-//! looked at more often ([`INVITES_EVERY`]).
+//! looked at more often ([`INVITES_EVERY`]). Follow activity uses the notification
+//! center response and a separate periodic Android job.
 
 use crate::controller::Core;
 use glyph_core::updater::UpdateStatus;
@@ -68,6 +69,9 @@ struct Seen {
     /// Codes of the invites already announced (the ones still waiting).
     #[serde(default)]
     invites: Vec<String>,
+    /// Last server time checked per account, shared by the UI and Android job.
+    #[serde(default)]
+    activity: std::collections::BTreeMap<String, u64>,
 }
 
 fn seen_path() -> PathBuf {
@@ -258,6 +262,102 @@ fn today() -> String {
 /// One check at a time in this process (the open app and the job).
 static RUNNING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
+#[derive(Deserialize)]
+struct FollowFeed {
+    owner: String,
+    now: u64,
+    rows: Vec<FollowRow>,
+}
+
+#[derive(Deserialize)]
+struct FollowRow {
+    id: String,
+    handle: String,
+    at: u64,
+    mutual_at: Option<u64>,
+}
+
+fn decide_activity(feed: FollowFeed, seen: &mut Seen, cfg: &Config) -> Vec<Notice> {
+    let last = seen.activity.entry(feed.owner.clone()).or_insert(feed.now);
+    let since = *last;
+    *last = since.max(feed.now);
+    let n = &cfg.notifications;
+    let lang = cfg.resolved_language();
+    let mut out = Vec::new();
+    for row in feed.rows {
+        let at = row.mutual_at.unwrap_or(row.at);
+        if !n.activity || at <= since {
+            continue;
+        }
+        let (kind, key) = if row.mutual_at.is_some() {
+            ("mutual", "notif.mutual_row")
+        } else {
+            ("follow", "notif.follow_row")
+        };
+        let event = format!("{kind}:{}:{}:{at}", feed.owner, row.id);
+        if n.read.contains(&event) || n.dismissed.contains(&event) {
+            continue;
+        }
+        let who = format!("@{}", row.handle);
+        out.push(Notice {
+            // A friendship replaces a pending follow from the same person.
+            id: release_id(&format!("activity:{}:{}", feed.owner, row.id)),
+            channel: "activity".into(),
+            channel_name: tr(lang, "sp.notify.activity", &[]),
+            title: tr(lang, key, &[("who", &who)]),
+            body: tr(lang, "profile.view.button", &[]),
+            url: format!("glyph://profile/{}", enc(&row.handle)),
+        });
+    }
+    out
+}
+
+async fn activity_notices(b: &Backend, cfg: &Config, value: &serde_json::Value) -> Vec<Notice> {
+    let Ok(feed) = FollowFeed::deserialize(value) else { return Vec::new() };
+    let _one = RUNNING.lock().await;
+    if !b.account().is_some_and(|s| s.account.id == feed.owner) {
+        return Vec::new();
+    }
+    let mut seen = load_seen();
+    let out = decide_activity(feed, &mut seen, cfg);
+    save_seen(&seen);
+    out
+}
+
+/// Reuse the notification center's response while the app is running.
+pub async fn post_activity(core: &Core, b: &Backend, value: &serde_json::Value) {
+    if core.host.can_notify() {
+        let cfg = core.st().config.clone();
+        for notice in activity_notices(b, &cfg, value).await {
+            core.host.notify(&notice);
+        }
+    }
+}
+
+/// The frequent Android job skips library loading, release lookups and updates.
+pub async fn check_activity(core: Option<&Core>) -> Vec<Notice> {
+    let cfg = match core {
+        Some(c) => c.st().config.clone(),
+        None => match Config::load() {
+            Ok(cfg) => cfg,
+            Err(_) => return Vec::new(),
+        },
+    };
+    if !cfg.notifications.activity {
+        return Vec::new();
+    }
+    let b = match core {
+        Some(c) => c.backend(),
+        None => Backend::new(cfg.clone()).await.ok().map(Arc::new),
+    };
+    let Some(b) = b else { return Vec::new() };
+    if b.account().is_none() {
+        return Vec::new();
+    }
+    let Ok(value) = b.profile_activity().await else { return Vec::new() };
+    activity_notices(&b, &cfg, &value).await
+}
+
 /// Checks with `b` what to say; `followed`: artists you follow, `hidden`:
 /// artists you hid (never announced).
 pub async fn find(b: &Backend, cfg: &Config, followed: Vec<String>, hidden: &[String]) -> Vec<Notice> {
@@ -396,6 +496,28 @@ mod tests {
     use super::*;
     use glyph_core::catalog::AlbumKind;
     use glyph_core::providers::deezer::Release;
+
+    #[test]
+    fn activity_is_quiet_on_first_check_and_announces_each_transition_once() {
+        let mut seen = Seen::default();
+        let mut cfg = Config::default();
+        let feed = |now, at, mutual_at| FollowFeed {
+            owner: "me".into(), now,
+            rows: vec![FollowRow { id: "friend".into(), handle: "ida_m".into(), at, mutual_at }],
+        };
+        assert!(decide_activity(feed(10, 5, None), &mut seen, &cfg).is_empty());
+        let follow = decide_activity(feed(20, 15, None), &mut seen, &cfg);
+        assert_eq!(follow[0].url, "glyph://profile/ida_m");
+        assert!(decide_activity(feed(21, 15, None), &mut seen, &cfg).is_empty());
+        let mutual = decide_activity(feed(30, 15, Some(25)), &mut seen, &cfg);
+        assert_eq!(mutual.len(), 1);
+        assert_eq!(follow[0].id, mutual[0].id);
+        assert_ne!(follow[0].title, mutual[0].title);
+        cfg.notifications.read.push("follow:me:friend:35".into());
+        assert!(decide_activity(feed(40, 35, None), &mut seen, &cfg).is_empty());
+        cfg.notifications.activity = false;
+        assert!(decide_activity(feed(50, 45, None), &mut seen, &cfg).is_empty());
+    }
 
     fn rel(id: &str, artist: &str, day: &str) -> Release {
         Release { id: id.into(), title: format!("Album {id}"), artist: artist.into(), cover_url: None, year: Some(2026), released: Some(day.into()), kind: AlbumKind::Album, tracks: None }

@@ -68,6 +68,21 @@
   }
 
   let inFlight = false;
+  async function loadPeople() {
+    type Page = { accounts: AdminAccountRow[]; total: number };
+    const first = await adminCall<Page>("GET", "accounts?limit=500");
+    const rows = first.accounts ?? [];
+    total = first.total ?? rows.length;
+    people = rows;
+    // Older, inactive accounts tend to be on the last pages.
+    while (rows.length && rows.length < total) {
+      const page = await adminCall<Page>("GET", `accounts?limit=500&offset=${rows.length}`);
+      if (!page.accounts.length) break;
+      rows.push(...page.accounts);
+    }
+    people = [...new Map(rows.map((row) => [row.id, row])).values()];
+  }
+
   async function load() {
     if (inFlight) return;
     inFlight = true;
@@ -77,10 +92,7 @@
     // the slowest call (GitHub releases, table counts) before showing anything.
     const parts = [
       adminCall<{ days: DayStats[] }>("GET", "history").then((h) => { days = h.days ?? []; }, () => { days = []; }),
-      adminCall<{ accounts: AdminAccountRow[]; total: number }>("GET", "accounts?limit=500").then((a) => {
-        people = a.accounts ?? [];
-        total = a.total ?? people.length;
-      }, () => { people = []; total = 0; }),
+      loadPeople().catch((e) => { error = String((e as Error).message ?? e); }),
       adminCall<Limits>("GET", "limits").then((l) => { limits = l; draft = l ? { ...l } : null; }, () => { limits = null; draft = null; }),
       adminCall<{ bans: Ban[] }>("GET", "bans").then((b) => { bans = b.bans ?? []; }, () => { bans = []; }),
       adminCall<{ blocks: ActiveBlock[] }>("GET", "blocks").then((bl) => { blocks = bl.blocks ?? []; }, () => { blocks = []; }),
@@ -183,14 +195,19 @@
   // ---- people
   const PREVIEW = 5;
   const recent = $derived([...people].sort((a, b) => (b.last_seen ?? 0) - (a.last_seen ?? 0)).slice(0, PREVIEW));
-  type PeopleFilter = "all" | "today" | "admins" | "banned" | "blocked";
+  type PeopleFilter = "all" | "today" | "inactive" | "trial" | "admins" | "banned" | "blocked";
   let peopleFilter = $state<PeopleFilter>("all");
   const PEOPLE_FILTERS = $derived(
-    ([["all", "users"], ["today", "clock"], ["admins", "badge-check"], ["banned", "ban"], ["blocked", "circle-alert"]] as [PeopleFilter, string][])
+    ([["all", "users"], ["today", "clock"], ["inactive", "timer"], ["trial", "clock"], ["admins", "badge-check"], ["banned", "ban"], ["blocked", "circle-alert"]] as [PeopleFilter, string][])
       .map(([value, icon]) => ({ value, icon, label: t(`admin.filter.${value}`) })),
   );
   function matches(p: AdminAccountRow, f: PeopleFilter): boolean {
     if (f === "today") return (p.last_seen ?? 0) > Date.now() - 86_400_000;
+    if (f === "inactive" || f === "trial") {
+      const day = 86_400_000;
+      if ((p.last_seen ?? p.created_at) > Date.now() - 3 * day) return false;
+      return f === "inactive" || (p.last_seen != null && p.last_seen >= p.created_at && p.last_seen < p.created_at + day);
+    }
     if (f === "admins") return p.admin;
     if (f === "banned") return p.banned || hasDeviceBan(p);
     if (f === "blocked") return personBlocks(p).length > 0;
@@ -258,6 +275,11 @@
         return;
       }
       detail = account;
+      // Older admin APIs omit visibility. Leave it unknown if the profile is unavailable.
+      if (account.private == null) {
+        const profile = await backend().call<{ private?: boolean } | null>("profile", { handle: p.handle }).catch(() => null);
+        if (id === request && detail?.id === p.id && profile?.private != null) detail.private = profile.private;
+      }
     } catch (e) {
       if (id !== request) return;
       void returnToList();
@@ -265,7 +287,7 @@
     }
   }
   function updateRow(a: AdminAccount) {
-    if (detail?.id === a.id) detail = a;
+    if (detail?.id === a.id) detail = { ...a, private: a.private ?? detail.private };
     people = people.map((p) => (p.id === a.id ? {
       ...p, banned: a.banned, devices: a.devices.length, device_limit: a.device_limit, device_limit_set: a.device_limit_set,
       avatar: a.avatar ?? null, banner: a.banner ?? null,
@@ -547,7 +569,10 @@
     {@render avatar(p)}
     <div class="who">
       <div class="name">
-        <SectionTitle heading title={`@${p.handle}`} />
+        <SectionTitle heading title={`@${p.handle}`}>
+          <button class="profile-link" onclick={() => app.openProfilePage(p.handle)}>@{p.handle}</button>
+        </SectionTitle>
+        {#if detail?.private != null}<span class="badge">{t(detail.private ? "profile.badge.private" : "profile.public")}</span>{/if}
         {#if p.admin}<span class="badge">{t("admin.badge.admin")}</span>{/if}
         {#if p.banned}<span class="badge bad">{t("admin.badge.banned")}</span>{/if}
         {#if hasDeviceBan(p)}<span class="badge bad">{t("admin.badge.device_banned")}</span>{/if}
@@ -986,6 +1011,8 @@
   .cover { position: absolute; inset: 0; z-index: -1; width: 100%; height: 100%; object-fit: cover; mask-image: linear-gradient(100deg, transparent, #0002 45%, #000); }
   .identity .av { width: 68px; height: 68px; font-size: var(--lg); }
   .name, .meta { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; overflow-wrap: anywhere; }
+  .profile-link { font: inherit; color: inherit; overflow-wrap: anywhere; text-align: start; }
+  .profile-link:hover, .profile-link:focus-visible { text-decoration: underline; text-underline-offset: .15em; }
   .meta { margin-top: 4px; color: var(--dim); font-size: var(--sm); }
   .profile-tiles :global(.v) { overflow-wrap: anywhere; }
   .profile-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(310px, 100%), 1fr)); gap: 18px; }

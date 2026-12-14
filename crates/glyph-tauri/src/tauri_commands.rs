@@ -1080,6 +1080,11 @@ pub async fn profile_block(core: C<'_>, handle: String, on: bool) -> Res {
 }
 
 #[tauri::command(rename_all = "snake_case")]
+pub async fn profile_activity(core: C<'_>) -> Res<Value> {
+    account::profile_activity(&core).await
+}
+
+#[tauri::command(rename_all = "snake_case")]
 pub async fn profile_follow(core: C<'_>, handle: String, on: bool) -> Res<Value> {
     account::profile_follow(&core, handle, on).await
 }

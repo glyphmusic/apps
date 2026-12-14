@@ -2498,6 +2498,10 @@ impl Backend {
         }).await
     }
 
+    pub async fn profile_activity(&self) -> Result<serde_json::Value> {
+        self.profile_call(|c, t| async move { c.profile_activity(&t).await }).await
+    }
+
     pub async fn profile_follow(&self, handle: &str, on: bool) -> Result<ProfileFollow> {
         let h = handle.to_string();
         self.profile_call(move |c, t| {

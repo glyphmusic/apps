@@ -35,17 +35,21 @@
     return () => { alive = false; };
   });
 
+  const side = $derived(Math.max(width, height));
   const edge = $derived(width > 0 ? Math.min(1, Math.abs(off) / (width * 0.4)) : 0);
   const swiping = $derived(edge > 0.005);
 </script>
 
 <div class="hs" style:--e={edge}>
-  <div class="mk" class:feathered={swiping}>{#if url}
-    <img class="no-fade" src={url} alt="" decoding="async" draggable="false" onerror={() => (url = null)} />
-  {:else}
-    <!-- Match the centered object-fit crop even when only the fallback loads. -->
-    <div class="fb"><Cover {track} size={Math.max(width, height)} radius={0} /></div>
-  {/if}</div>
+  <div class="mk" class:feathered={swiping}>
+    <div class="crop" style:width="{side}px" style:height="{side}px">
+      {#if url}
+        <img class="no-fade" src={url} alt="" decoding="async" draggable="false" onerror={() => (url = null)} />
+      {:else}
+        <Cover {track} size={side} radius={0} />
+      {/if}
+    </div>
+  </div>
   <!-- Edge strips blur and darken the sides only while swiping; idle slides pay no backdrop-filter cost. -->
   {#if swiping}
     <i class="ed l" aria-hidden="true"></i>
@@ -55,7 +59,7 @@
 
 <style>
   .hs { position: relative; width: 100%; height: 100%; overflow: hidden; }
-  .mk { width: 100%; height: 100%; }
+  .mk { width: 100%; height: 100%; display: grid; place-content: center; }
   .mk.feathered {
     -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 calc(var(--e, 0) * 120px), #000 calc(100% - var(--e, 0) * 120px), transparent 100%);
     mask-image: linear-gradient(90deg, transparent 0, #000 calc(var(--e, 0) * 120px), #000 calc(100% - var(--e, 0) * 120px), transparent 100%);
@@ -79,5 +83,4 @@
     -webkit-mask-image: linear-gradient(270deg, #000 0%, #000 35%, transparent 100%);
     mask-image: linear-gradient(270deg, #000 0%, #000 35%, transparent 100%);
   }
-  .fb { width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; overflow: hidden; }
 </style>

@@ -4,25 +4,21 @@ import android.app.job.JobParameters;
 import android.app.job.JobService;
 import android.util.Log;
 
-/**
- * Runs about twice a day, also with Glyph closed: asks Rust whether there is
- * a new Glyph version or a new release of an artist you follow
- * (`glyph-app/src/notify.rs`) and shows what is new. Rust checks the
- * settings itself; with both kinds off it returns nothing.
- */
+/** Scheduled checks for follow activity and less frequent updates, releases and invites. */
 public class CheckJob extends JobService {
     static {
         System.loadLibrary("glyph_android");
     }
 
     /** JSON array of notices; "[]" when there is nothing new. */
-    static native String nativeCheck(String filesDir, String packageName);
+    static synchronized native String nativeCheck(String filesDir, String packageName, boolean activityOnly);
 
     @Override
     public boolean onStartJob(JobParameters params) {
         Thread t = new Thread(() -> {
             try {
-                String json = nativeCheck(getFilesDir().getAbsolutePath(), getPackageName());
+                String json = nativeCheck(getFilesDir().getAbsolutePath(), getPackageName(),
+                        params.getJobId() == Notifications.ACTIVITY_JOB_ID);
                 Notifications.post(getApplicationContext(), json);
             } catch (Throwable e) {
                 Log.w("glyph", "check job failed: " + e);

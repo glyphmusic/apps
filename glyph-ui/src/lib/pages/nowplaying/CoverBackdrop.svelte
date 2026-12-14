@@ -59,10 +59,10 @@
 </script>
 
 {#if active && (artistImg || pal)}
-  <div data-part="player-backdrop" class="cb-host" class:blurred transition:fade|global={{ duration: 600 }} aria-hidden="true">
+  <div data-part="player-backdrop" class="cb-host" class:blurred transition:fade|global={{ duration: fx.reduce ? 0 : 240 }} aria-hidden="true">
     {#if artistImg}
       {#key artistImg}
-        <div class="ar-layer" transition:fade={{ duration: 650 }}>
+        <div class="ar-layer" transition:fade={{ duration: fx.reduce ? 0 : 320 }}>
           <img
             class="ar-img no-fade"
             class:zen

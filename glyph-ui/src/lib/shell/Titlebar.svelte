@@ -341,11 +341,11 @@
 
 <style>
   .tb { position: relative; flex: none; height: var(--titlebar-h); width: 100%; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 420px) minmax(0, 1fr); align-items: center; gap: 12px; padding: 0 8px 0 18px; z-index: 20; container-type: inline-size; }
-  .tb { transition: padding-left .15s var(--ease), opacity .32s ease-out, transform .36s cubic-bezier(.22, 1, .36, 1); }
+  .tb { transition: opacity .32s ease-out, transform .36s cubic-bezier(.22, 1, .36, 1); }
   .tb.hidden { opacity: 0; transform: translateY(-8px); pointer-events: none; }
-  .tb.np { padding-left: 8px; }
+  .tb.np:not(.mac) .left { transform: translateX(-10px); }
   .tb.mac { padding-left: 84px; }
-  .left { justify-self: start; display: flex; align-items: center; gap: 14px; min-width: 0; }
+  .left { transition: transform .15s var(--ease); justify-self: start; display: flex; align-items: center; gap: 14px; min-width: 0; }
   .logo { display: inline-flex; align-items: center; cursor: pointer; transition: opacity .14s ease-out, transform .22s var(--ease-spring); }
   .logo:hover { opacity: .82; }
   .logo:active { transform: scale(.93); transition-duration: .06s; }

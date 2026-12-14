@@ -278,6 +278,7 @@ export const handlers: Record<string, DemoHandler> = {
     else blocked.delete(h);
     demoSettings.profile.blocked = [...blocked];
   },
+  profile_activity: () => ({ owner: "demo", now: Date.now(), rows: [] }),
   profile_discover: (_, a) => [...KNOWN]
     .filter((h) => h !== OWN && h !== "demo" && !demoSettings.profile.blocked?.includes(h))
     .map(profile).filter((p) => !p.private)

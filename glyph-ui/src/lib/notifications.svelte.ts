@@ -1,6 +1,6 @@
 // Notification center state: combines pending playlist invites, people
 // waiting to join your Jam, AI assistants asking for access (with their code),
-// activity (someone joined your shared playlist or your Jam), followed artist
+// activity (follows, friendships, playlist and Jam joins), followed artist
 // releases and app updates. Read/dismissed state persists in localStorage.
 import { SvelteSet } from "svelte/reactivity";
 import { untrack } from "svelte";
@@ -12,7 +12,7 @@ import { jam, admit } from "./jam.svelte";
 import { answerMcp, mcpq } from "./settings/plugin-events.svelte";
 import type { Person, Release } from "./api/types";
 
-export type NotifKind = "invite" | "jam_knock" | "access" | "collab_joined" | "jam_joined" | "release" | "update";
+export type NotifKind = "follow" | "mutual" | "invite" | "jam_knock" | "access" | "collab_joined" | "jam_joined" | "release" | "update";
 
 /** Filter tab of the full Notifications page (the bell's release row opens "releases"). */
 export const notifUi = $state({ filter: "all" as "all" | "invites" | "activity" | "releases" });
@@ -24,6 +24,8 @@ export const NOTIF_GROUP: Record<NotifKind, "invites" | "activity" | "releases" 
   access: "invites",
   collab_joined: "activity",
   jam_joined: "activity",
+  follow: "activity",
+  mutual: "activity",
   release: "releases",
   update: "updates",
 };
@@ -238,12 +240,58 @@ function checkJam() {
   }
 }
 
+interface FollowFeed {
+  owner: string;
+  now: number;
+  rows: (Person & { at: number; mutual_at: number | null })[];
+}
+
+const followHandle = $derived(app.account?.handle);
+let follows = $state<NotifItem[]>([]);
+let followRequest = 0;
+const followWindows = new Map<string, { start: number; last: number }>();
+
+export async function refreshFollowActivity() {
+  const handle = app.account?.handle;
+  if (!handle) return;
+  const request = ++followRequest;
+  try {
+    const feed = await backend().call<FollowFeed>("profile_activity");
+    if (request !== followRequest || app.account?.handle !== handle) return;
+    // Use server time so existing contacts stay quiet even with a skewed device clock.
+    const key = "glyph.notif.follows." + feed.owner;
+    let times = followWindows.get(key);
+    if (!times) {
+      times = { start: feed.now, last: feed.now };
+      try {
+        const saved = JSON.parse(localStorage.getItem(key) ?? "null");
+        if (saved?.start > 0 && saved.last >= saved.start) times = { start: saved.start, last: saved.last };
+      } catch { /* Session only when storage is disabled. */ }
+      followWindows.set(key, times);
+    }
+    const { start, last } = times;
+    const items: NotifItem[] = [];
+    for (const { at, mutual_at, ...person } of feed.rows) {
+      const time = mutual_at ?? at;
+      if (time <= start) continue;
+      const kind = mutual_at == null ? "follow" : "mutual";
+      const id = kind + ":" + feed.owner + ":" + person.id + ":" + time;
+      // A restart or an unfollow can surface an older row again.
+      if (time <= last) known?.add(id);
+      items.push({ id, kind, person, target: "", at: time, unread: true });
+    }
+    times.last = feed.now;
+    try { localStorage.setItem(key, JSON.stringify(times)); } catch {}
+    follows = items;
+  } catch { /* Offline or older server. Keep the last successful response. */ }
+}
+
 /** Pull fresh invites and owned playlist member lists from the server. */
 export async function refreshNotifications(): Promise<void> {
   if (!app.account || refreshing) return;
   refreshing = true;
   try {
-    await refreshCollab();
+    await Promise.all([refreshCollab(), refreshFollowActivity()]);
     const owned = app.library.playlists.filter((p) => p.collab?.role === "owner");
     await Promise.all(owned.slice(0, 8).map((p) => loadInfo(p.id, true)));
     checkOwnedMembers();
@@ -317,6 +365,9 @@ function collect(all: boolean): NotifItem[] {
   }
 
   if (app.account && allowActivity) {
+    for (const item of follows) {
+      if (!dismissedIds.has(item.id)) out.push({ ...item, unread: !readIds.has(item.id) });
+    }
     for (const ev of activities) {
       if (dismissedIds.has(ev.id)) continue;
       out.push({
@@ -462,6 +513,8 @@ export function openNotification(item: NotifItem) {
   app.settingsOpen = false;
   if (item.kind === "invite" && item.code) {
     openAccept(item.code);
+  } else if (item.kind === "follow" || item.kind === "mutual") {
+    openNotifPerson(item);
   } else if (item.kind === "jam_knock" || item.kind === "jam_joined") {
     app.showDevices = true;
     app.showQueue = false;
@@ -478,14 +531,15 @@ export function openNotification(item: NotifItem) {
 
 // Pop-ups ("notify me" in Settings > Notifications). Only items that come in
 // while Glyph is open pop up; what was there at the start stays quiet. On
-// Android, invites, releases and updates already come as phone
-// notifications, so only playlist activity pops up there.
+// Android, only playlist and Jam activity still need an in-app pop-up.
 const POP_KIND: Record<NotifKind, "invites" | "activity" | "new_releases" | "app_updates"> = {
   invite: "invites",
   jam_knock: "invites",
   access: "invites",
   collab_joined: "activity",
   jam_joined: "activity",
+  follow: "activity",
+  mutual: "activity",
   release: "new_releases",
   update: "app_updates",
 };
@@ -493,6 +547,8 @@ const POP_KIND: Record<NotifKind, "invites" | "activity" | "new_releases" | "app
 function popText(item: NotifItem): string {
   const who = item.person ? `@${item.person.handle}` : "";
   switch (item.kind) {
+    case "follow": return tf("notif.follow_row", { who });
+    case "mutual": return tf("notif.mutual_row", { who });
     case "invite": return tf("notif.invite_row", { who, name: item.target });
     case "collab_joined": return tf("notif.joined_row", { who, name: item.target });
     case "jam_joined": return tf(item.wasHost ? "notif.jam_joined_row" : "notif.jam_joined_neutral", { who, code: item.code ?? "" });
@@ -518,12 +574,18 @@ function announce(items: NotifItem[]) {
     if (!item.unread || cfg?.[POP_KIND[item.kind]] === false) continue;
     // The AI access request opens its own dialog already.
     if (item.kind === "access") continue;
-    if (app.platform === "android" && (item.kind === "invite" || item.kind === "release" || item.kind === "update")) continue;
+    if (app.platform === "android" && (item.kind === "invite" || item.kind === "release" || item.kind === "update" || item.kind === "follow" || item.kind === "mutual")) continue;
     app.toast(popText(item), "info", { label: t("ctx.open"), run: () => openNotification(item) });
   }
 }
 
 $effect.root(() => {
+  $effect(() => {
+    const handle = followHandle;
+    followRequest++;
+    follows = [];
+    if (handle) untrack(() => void refreshFollowActivity());
+  });
   $effect(() => { if (app.config && app.account) announce(collect(true)); });
   $effect(() => { if (jam.state) checkJam(); });
   // Look for new invites and people who joined now and then while Glyph is open.

@@ -817,16 +817,15 @@ pub extern "system" fn Java_app_glyph_MainActivity_nativeInit<'local>(
     });
 }
 
-/// `CheckJob` (Android's job scheduler, about twice a day): what to tell the
-/// user (a new Glyph version, new releases of followed artists) as a JSON
-/// array of notices. Uses the running app when there is one, else starts a
-/// backend just for this check.
+/// Android schedules follow activity separately from releases, invites and updates.
+/// Both jobs reuse the running app when possible and return a JSON array of notices.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_app_glyph_CheckJob_nativeCheck<'local>(
     mut env: EnvUnowned<'local>,
     _class: JClass<'local>,
     files_dir: JString<'local>,
     package_name: JString<'local>,
+    activity_only: jboolean,
 ) -> jni::sys::jstring {
     android_logger::init_once(
         android_logger::Config::default()
@@ -841,12 +840,17 @@ pub extern "system" fn Java_app_glyph_CheckJob_nativeCheck<'local>(
     configure_android_variant(&pkg);
     let notices = if let Some(state) = STATE.get().cloned() {
         let core = state.core.clone();
-        state.rt.block_on(glyph_app::notify::check_core(&core))
+        if activity_only {
+            state.rt.block_on(glyph_app::notify::check_activity(Some(&core)))
+        } else {
+            state.rt.block_on(glyph_app::notify::check_core(&core))
+        }
     } else if dir.is_empty() {
         Vec::new()
     } else {
         configure_dirs(&dir);
         match tokio::runtime::Builder::new_current_thread().enable_all().build() {
+            Ok(rt) if activity_only => rt.block_on(glyph_app::notify::check_activity(None)),
             Ok(rt) => rt.block_on(glyph_app::notify::check_headless()),
             Err(e) => {
                 log::warn!("check job: {e}");

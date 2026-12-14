@@ -10,6 +10,7 @@
   import { isRevisit } from "../revisit";
   import { onMount, tick, untrack } from "svelte";
   import { app } from "../state.svelte";
+  import { retainPlayer } from "../player-retention.svelte";
   import { listId } from "../api/types";
   import { onWeb } from "../web";
   import { openInstallSheet, pwa } from "../pwa.svelte";
@@ -57,6 +58,8 @@
   $effect(() => admin.check(app.account?.handle, app.backendState.kind === "ready"));
 
   onMount(() => installCompactLongPress());
+
+  const keepPlayer = retainPlayer(() => phone.npOpen || phone.npRise > 0 || phone.npMounted);
 
   // Now Playing from shared code (shortcuts, menus) opens the sheet instead.
   $effect(() => {
@@ -329,6 +332,7 @@
   class:side
   data-skin data-view={app.view} data-mobile={layout.shell.mobile}
   class:under={phone.npMounted || hideShell}
+  style:pointer-events={hideShell ? "none" : undefined}
   style:opacity={hideShell ? 0 : 1}
 >
   {#if side}
@@ -497,9 +501,8 @@
   <ImagePreview {...phone.coverPreview} close={() => (phone.coverPreview = null)} />
 {/if}
 
-<div class="compact-overlays" class:hidden={hideShell}>
-  <!-- Keep the player alive until its own slide down finishes. -->
-  {#if (phone.npOpen || phone.npRise > 0 || phone.npMounted) && app.player.current}<NowPlayingSheet />{/if}
+<div class="compact-overlays" class:hidden={hideShell} class:covered={phone.npMounted}>
+  {#if keepPlayer() && app.player.current}<NowPlayingSheet />{/if}
   {#if phone.lyricsOpen && app.player.current}<LyricsView />{/if}
   {#if phone.videoPickerOpen && app.player.current}<VideoPickerSheet />{/if}
   {#if app.showQueue || app.showDevices}<BottomSheet />{/if}
@@ -542,7 +545,9 @@
   .lsx { flex: none; width: 40px; height: 40px; border-radius: 10px; display: grid; place-items: center; }
   .lsx:active { background: rgba(255, 255, 255, .08); }
   .phone.under::before, .phone.under::after { animation-play-state: paused; }
-  .phone.under { pointer-events: none; }
+  /* Block taps behind the moving sheet without changing the inherited
+     pointer-events value of every song, card and control on the page. */
+  .compact-overlays.covered::before { content: ""; position: fixed; inset: 0; touch-action: none; }
   .phone::before { content: ""; position: fixed; inset: 0; z-index: -1; background: rgba(0, 0, 0, .5); pointer-events: none; }
   .backbar { flex: none; height: 52px; padding: 0 16px 0 4px; display: flex; align-items: center; gap: 4px; }
   .backbar.over { position: absolute; top: 0; left: 0; right: 0; z-index: 6; height: calc(52px + var(--safe-top, env(safe-area-inset-top))); padding-top: var(--safe-top, env(safe-area-inset-top)); pointer-events: none; }

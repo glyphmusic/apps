@@ -80,6 +80,12 @@
   });
 
   $effect(() => {
+    if (app.view !== "now_playing") {
+      scrollInit = false;
+      userAt = -1e9;
+      lastT = vel = 0;
+      return;
+    }
     if (activity.hidden) return;
     const smooth = activity.focused;
     let stop: (() => void) | undefined;
@@ -98,8 +104,9 @@
       const vh = f.clientHeight;
       const max = Math.max(0, f.scrollHeight - vh);
       cachedTarget = Math.min(max, Math.max(0, el.offsetTop + el.offsetHeight / 2 - vh * 0.5));
-      if (!scrollInit) {
-        curScroll = f.scrollTop;
+      // Start on the current line. Only subsequent line changes need the spring.
+      if (!scrollInit && vh > 0) {
+        if (performance.now() - userAt >= 4000) f.scrollTop = cachedTarget;
         scrollInit = true;
       }
     };
@@ -115,7 +122,7 @@
       }
 
       const now = performance.now();
-      if (a !== cachedLine || rt.frameH !== cachedFrameH || rt.frameW !== cachedFrameW) {
+      if (!scrollInit || a !== cachedLine || rt.frameH !== cachedFrameH || rt.frameW !== cachedFrameW) {
         cachedLine = a;
         cachedFrameH = rt.frameH;
         cachedFrameW = rt.frameW;

@@ -135,6 +135,14 @@ pub async fn profile_discover(core: C<'_>, targets: Value) -> Res<Value> {
     need_backend(core)?.profile_discover(targets).await.map_err(err)
 }
 
+pub async fn profile_activity(core: C<'_>) -> Res<Value> {
+    need_acct(core)?;
+    let b = need_backend(core)?;
+    let value = b.profile_activity().await.map_err(err)?;
+    crate::notify::post_activity(core, &b, &value).await;
+    Ok(value)
+}
+
 /// Follows a person (or stops); answers the new counts.
 pub async fn profile_follow(core: C<'_>, handle: String, on: bool) -> Res<Value> {
     need_acct(core)?;

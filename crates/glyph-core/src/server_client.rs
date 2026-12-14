@@ -2434,6 +2434,10 @@ impl ServerClient {
         Self::json_of(self.authed(reqwest::Method::POST, "/v1/profile/discover", token).json(targets)).await
     }
 
+    pub async fn profile_activity(&self, token: &str) -> Result<serde_json::Value> {
+        Self::json_of(self.authed(reqwest::Method::GET, "/v1/profile/activity", token)).await
+    }
+
     pub async fn profile_follow(&self, token: &str, handle: &str, on: bool) -> Result<ProfileFollow> {
         let m = if on { reqwest::Method::PUT } else { reqwest::Method::DELETE };
         Self::json_of(self.authed(m, &format!("/v1/profiles/{}/follow", clean_handle(handle)), token)).await

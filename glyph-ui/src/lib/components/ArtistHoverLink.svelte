@@ -114,9 +114,7 @@
   });
 
   function preload() {
-    // Load again whenever the text or pictures are missing (the cache may
-    // have dropped the artist since the last hover); the app joins requests.
-    if (preloading || (preloadDone && info && !page?.info_loading)) return;
+    if (preloading) return;
     const k = key;
     preloading = true;
     void app.preloadArtist(targetName).finally(() => {
@@ -165,8 +163,11 @@
     clearTimeout(closeTimer);
     if (open) return;
     clearTimeout(openTimer);
+    // Leaving cancels only the popup delay. ArtistState owns the download.
+    preload();
     openTimer = setTimeout(async () => {
-      preload();
+      // A transient image failure only rules out that URL for this opening.
+      failedBanners = [];
       claimHoverCard(closeNow);
       open = true;
       place();
@@ -287,7 +288,10 @@
   >
     {#if banner}
       <div class="banner" aria-hidden="true">
-        <img src={banner} alt="" decoding="async" onerror={() => banner && failedBanners.push(banner)} />
+        {#key banner}
+          {@const url = banner}
+          <img src={url} alt="" decoding="async" onerror={() => open && banner === url && failedBanners.push(url)} />
+        {/key}
         <div class="banner-fade"></div>
       </div>
     {/if}

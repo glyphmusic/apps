@@ -201,7 +201,7 @@ export function pulseSkinAction(action: SkinSongAction) {
     '[data-part="now-playing-cover"], [data-part="now-playing"] .car, [data-part="now-playing"] .bleed-hero',
   );
   const bar =
-    cover ??
+    (cover?.closest("[inert]") ? null : cover) ??
     document.querySelector<HTMLElement>('[data-part="player-bar"], [data-part="mini-player"], [data-part="mini-bar"]');
   if (bar) {
     const wind = action === "next" ? -28 : action === "prev" ? 28 : 0;

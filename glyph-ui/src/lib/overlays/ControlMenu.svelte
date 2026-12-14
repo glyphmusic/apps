@@ -291,6 +291,7 @@
       <button
         class="item"
         class:mob={mobile}
+        class:wrap={m?.menu === "pick"}
         class:on={r.on}
         class:sub-active={!mobile && !!r.submenu && subOpen === r.submenu}
         class:danger={r.danger}
@@ -450,6 +451,9 @@
   .bs-list { flex: 1; min-height: 0; padding: 6px 8px; display: flex; flex-direction: column; gap: 2px; }
   .bs-list .cap { padding: 8px 12px 4px; font-size: calc(12px * var(--k)); }
   .bs-list .sep { margin: 6px 8px; }
+  .item.wrap { height: auto; min-height: 32px; padding-block: 6px; }
+  .item.wrap .lb { white-space: normal; overflow-wrap: anywhere; }
+  .item.mob.wrap { height: auto; min-height: 48px; padding-block: 8px; }
   .item.mob { height: 48px; padding: 0 12px; gap: 14px; border-radius: 10px; font-size: calc(15px * var(--k)); }
   .item.mob:active { background: rgba(255, 255, 255, .09); }
   .item.mob.on { color: #fff; font-weight: 500; }

@@ -41,7 +41,7 @@
   let vw = $state(1200), vh = $state(800), pageW = $state(1200);
   let moreOpen = $state(false);
   const cur = $derived(app.player.current);
-  $effect(() => { void cur?.id; moreOpen = false; });
+  $effect(() => { void cur?.id; void app.view; moreOpen = false; });
   function onWinKey(e: KeyboardEvent) {
     if (!moreOpen || e.key !== "Escape") return;
     e.preventDefault();

@@ -5,6 +5,9 @@
   import { isUnavailable } from "../../unavailable.svelte";
   import { openInvite } from "../../collab.svelte";
   import { uniqBy } from "../../fmt";
+  import Icon from "../../components/Icon.svelte";
+  import { tip } from "../../ui.svelte";
+  import ShareMatch from "./ShareMatch.svelte";
   import Button from "../../components/Button.svelte";
   import SectionTitle from "../../components/SectionTitle.svelte";
   import { backend } from "../../api/backend";
@@ -52,9 +55,13 @@
   const discover = $derived(tf("match.discover", { handle: profile.handle }));
   const saved = $derived(app.savedMixPlaylist(title, tracks));
   let saving = $state(false);
-  const actions = $derived([
+  let share = $state<ShareMatch>();
+  const more = $derived([
+    ...(app.account?.handle ? [{ icon: "share-2", label: t("share.title"), run: () => share?.preview() }] : []),
     ...(selection.discoveries.length ? [{ icon: "sparkles", label: discover,
       run: () => app.openSection({ title: discover, icon: "sparkles", tracks: selection.discoveries }) }] : []),
+  ]);
+  const actions = $derived([
     { icon: "list-music", label: t("match.listen"), run: () => app.openSection({ title, icon: "heart", tracks }) },
     saved
       ? { icon: "users", label: t("collab.invite_short"), run: () => openInvite(saved!.id) }
@@ -76,15 +83,24 @@
     <div class="measure">
       <SectionTitle icon="heart" title={t("match.title")} />
       {#if !app.compact}<strong>{score}</strong>{/if}
+      {#key profile.handle}
+        <ShareMatch bind:this={share} {profile} {score} />
+      {/key}
     </div>
     <div class="actions" class:mobile={app.compact}>
       {#if app.compact}
-        <Button icon="chevron-down" disabled={saving} onclick={(e) => app.openActions(e, title, actions)}>{t("sp.group.options")}</Button>
         <strong>{score}</strong>
+        <Button icon="chevron-down" disabled={saving} onclick={(e) => app.openActions(e, title, [...actions, ...more])}>{t("sp.group.options")}</Button>
       {:else}
         {#each actions as action}
           <Button icon={action.icon} disabled={saving && action.run === save} onclick={action.run}>{action.label}</Button>
         {/each}
+        {#if more.length}
+          <button class="more" aria-label={t("ctl.more") + " · " + title} use:tip={t("ctl.more")}
+            aria-haspopup="menu" onclick={(e) => app.openActions(e, title, more)}>
+            <Icon name="ellipsis-vertical" size={18} />
+          </button>
+        {/if}
       {/if}
     </div>
   </section>
@@ -93,8 +109,10 @@
 <style>
   .match, .measure, .actions { display: flex; align-items: center; gap: 12px; }
   .match { justify-content: space-between; flex-wrap: wrap; border-radius: 12px; background: var(--hover); padding: 14px 16px; }
+  .more { flex: none; display: grid; place-items: center; width: 32px; height: 32px; border-radius: 8px; }
+  .more:hover, .more:focus-visible { background: var(--active); }
   strong { color: var(--accent); font-size: calc(23px * var(--k)); white-space: nowrap; letter-spacing: -.03em; }
-  .actions { flex-wrap: wrap; gap: 8px; max-width: 100%; }
+  .actions { margin-inline-start: auto; justify-content: flex-end; flex-wrap: wrap; gap: 8px; max-width: 100%; }
   .actions.mobile { width: 100%; justify-content: space-between; }
   .actions :global(.btn) { white-space: normal; max-width: 100%; overflow-wrap: anywhere; min-height: 32px; height: auto; padding-block: 6px; }
 </style>

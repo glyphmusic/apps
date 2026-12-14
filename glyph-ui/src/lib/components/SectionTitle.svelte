@@ -20,7 +20,7 @@
 </script>
 
 {#if heading}
-  <h1 class="hd" data-part="heading" use:ink>{title}</h1>
+  <h1 class="hd" data-part="heading" use:ink>{#if children}{@render children()}{:else}{title}{/if}</h1>
 {:else}
   <div class="row">
     <h2 class="sec" class:selectable={!!suffix} data-part="section-title" use:ink>
