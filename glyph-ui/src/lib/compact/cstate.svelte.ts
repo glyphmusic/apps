@@ -63,7 +63,7 @@ export function holdCover(el: HTMLElement, options: { label: string; list?: List
     const image = root?.querySelector<HTMLImageElement>("img:not(.hidden):last-of-type");
     const src = list && root?.querySelector(".mo") ? list : image?.naturalWidth && image.currentSrc;
     if (src) phone.coverPreview = { src, label };
-  });
+  }, { delayMs: 1500, tolerancePx: 4 });
   const release = (e: TouchEvent) => {
     if (phone.coverPreview && e.cancelable) e.preventDefault();
   };
@@ -245,17 +245,25 @@ export function drag(el: HTMLElement, opts: { axis?: "x" | "y" | "any"; move?: (
   // must decide per move (pull down a sheet only when its list is at the
   // top) keep a blocking listener.
   const ta = o.axis === "x" ? "pan-y" : o.axis === "y" && !o.onlyAtTop ? "pan-x" : o.axis === "any" || !o.axis ? "none" : "";
-  const cur = typeof getComputedStyle === "function" ? getComputedStyle(el).touchAction : "";
-  if (ta && (cur === "auto" || cur === "")) el.style.touchAction = ta;
-  const blocking = !ta || !(el.style.touchAction === ta || cur === ta || cur === "none");
   el.addEventListener("touchstart", tstart, { passive: true });
-  if (blocking) el.addEventListener("touchmove", tmove, { passive: false });
+  const listenMove = () => el.addEventListener("touchmove", tmove, { passive: false });
+  // Finish mounting the list before reading styles. Otherwise every song
+  // row forces a fresh layout while its siblings are still being inserted.
+  let destroyed = false;
+  if (!ta) listenMove();
+  else queueMicrotask(() => {
+    if (destroyed) return;
+    const cur = typeof getComputedStyle === "function" ? getComputedStyle(el).touchAction : "";
+    if (!cur || cur === "auto") el.style.touchAction = ta;
+    else if (cur !== ta && cur !== "none") listenMove();
+  });
   el.addEventListener("touchend", tend, { passive: true });
   el.addEventListener("touchcancel", tend, { passive: true });
   el.addEventListener("click", click, true);
   return {
     update(n: typeof opts) { o = n; },
     destroy() {
+      destroyed = true;
       if (raf) cancelAnimationFrame(raf);
       releaseClaim();
       el.removeEventListener("pointerdown", down); el.removeEventListener("pointermove", move);
@@ -466,6 +474,7 @@ export function installAndroidBack() {
     if (smart.draft) { smart.draft = null; return true; }
     if (app.nameDialog) { app.nameDialog = null; return true; }
     if (app.playlistCheckId) { app.playlistCheckId = null; return true; }
+    if (app.timelinePlays) { app.timelinePlays = null; return true; }
     if (app.artistAbout) { app.artistAbout = null; return true; }
     if (app.addSongs) { app.addSongs = null; return true; }
     if (collab.accept) { collab.accept = null; return true; }

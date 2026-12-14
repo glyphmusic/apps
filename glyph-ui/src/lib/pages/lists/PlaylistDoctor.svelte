@@ -109,10 +109,27 @@
     app.playlistCheckId = null;
     if (sidebar) document.querySelector<HTMLElement>('[data-control="playlist-check"]')?.focus({ preventScroll: true });
   }
-  async function toggleActions(item: Finding) {
-    expanded = expanded === item.occurrence ? null : item.occurrence;
-    await tick();
-    panel?.querySelector(".options")?.scrollIntoView({ block: "nearest" });
+  function positionActions(menu: HTMLElement) {
+    const trigger = menu.previousElementSibling!.querySelector<HTMLElement>('[data-control="check-more"]')!;
+    const rect = trigger.getBoundingClientRect();
+    menu.showPopover();
+    const below = innerHeight - rect.bottom - 14;
+    const above = rect.top - 14;
+    const up = below < menu.offsetHeight && above > below;
+    menu.style.maxHeight = Math.max(0, up ? above : below) + "px";
+    menu.style.right = Math.max(8, innerWidth - rect.right) + "px";
+    menu.style.top = (up ? rect.top - menu.offsetHeight - 6 : rect.bottom + 6) + "px";
+    const dismiss = () => { expanded = null; };
+    const outside = (event: Event) => {
+      if (!menu.contains(event.target as Node) && !trigger.contains(event.target as Node)) dismiss();
+    };
+    const controller = new AbortController();
+    const options = { capture: true, signal: controller.signal };
+    document.addEventListener("pointerdown", outside, options);
+    document.addEventListener("focusin", outside, options);
+    document.addEventListener("scroll", outside, options);
+    window.addEventListener("resize", dismiss, options);
+    return { destroy: () => controller.abort() };
   }
   function dismissActions(event: KeyboardEvent) {
     if (event.key !== "Escape" || !expanded || !panel?.contains(event.target as Node)) return;
@@ -205,13 +222,13 @@
           {/each}
           <IconButton name="ellipsis-vertical" control="check-more" size={16} box={actionSize}
             label={t("tip.ellipsis-vertical")} notip={!sidebar} pressed={expanded === item.occurrence}
-            onclick={() => toggleActions(item)} />
+            onclick={() => expanded = expanded === item.occurrence ? null : item.occurrence} />
         </div>
         {#if expanded === item.occurrence}
-          <div class="options">
+          <div class="options" popover="manual" use:positionActions>
             <Button kind="text" icon="eye-off" onclick={() => hide(item, row)}>{t("ctx.hide")}</Button>
             <Button kind="text" icon="search" onclick={() => { close(); app.searchFor(tr.artist + " " + tr.title); }}>{t("nav.search")}</Button>
-            <Button kind="text" icon="trash-2" disabled={removing} onclick={() => remove(tr, item.index, row)}>{t("ctx.remove")}</Button>
+            <Button kind="text" class="remove" icon="trash-2" disabled={removing} onclick={() => remove(tr, item.index, row)}>{t("ctx.remove")}</Button>
           </div>
         {/if}
         {#if failed === item.key}<span class="failed" role="alert">{t("doctor.failed")}</span>{/if}
@@ -301,10 +318,13 @@
   .jump:enabled:active { background: var(--active); }
   .restorable .reason { color: var(--dim); }
   .song-actions :global(button[aria-pressed="true"]) { background: var(--hover); }
-  .options, .failed { grid-column: 1 / -1; }
-  .options { display: grid; padding: 4px; background: var(--hover); border-radius: 10px; margin: 4px 4px 0 0; }
-  .options :global(.btn) { justify-content: flex-start; gap: 10px; }
-  .failed { color: var(--danger); padding-bottom: 6px; }
+  .options {
+    position: fixed; inset: auto; margin: 0; width: min(250px, 100vw - 16px); overflow: auto;
+    padding: 4px; border: 0; background: #1f1f1f; border-radius: 10px; box-shadow: 0 6px 24px #0006;
+  }
+  .options :global(.btn) { width: 100%; justify-content: flex-start; text-align: left; gap: 10px; }
+  .options :global(.btn.remove) { color: var(--danger); }
+  .failed { grid-column: 1 / -1; color: var(--danger); padding-bottom: 6px; }
   .hidden-toggle :global(.btn), .results > :global(.btn) { width: 100%; }
   .restorable :global(.btn) { max-width: 46%; }
   .issue + .issue { border-top: 1px solid var(--hover); }

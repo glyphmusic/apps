@@ -200,6 +200,7 @@ fn main() {
             tauri_commands::list_opened,
             tauri_commands::search_history_add,
             tauri_commands::search_history_remove,
+            tauri_commands::playlist_saves,
             tauri_commands::playlist_check_feedback,
             tauri_commands::search_pick_feedback,
             tauri_commands::lyrics_offset,

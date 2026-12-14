@@ -397,11 +397,13 @@ export class DemoBackend implements Backend, DemoCtx {
       search_history_remove: (_, a) => { lib().search_history.splice(a.index, 1); this.saveLibrary(); },
       home: (): HomeFeeds => {
         const community_liked = [0, 4, 8, 11, 16, 22, 26, 30, 35, 40, 6, 10].map((i) => TRACKS[i % TRACKS.length]);
+        const community_hot = [17, 12, 14, 2, 3, 5, 38, 39].map((i) => TRACKS[i % TRACKS.length]);
         const community_played = [1, 7, 13, 18, 23, 31, 36, 42, 9, 15, 20, 28].map((i) => TRACKS[i % TRACKS.length]);
         return {
-          community_liked, community_played,
+          community_liked, community_played, community_hot,
           chart_stats: {
             artists: ARTISTS.slice(0, 12).map((artist, i) => ({ artist, count: 24060 - i * 1201 })),
+            hot: community_hot.map(({ artist, title }, i) => ({ artist, title, count: 352 - i * 31 })),
             played: community_played.map(({ artist, title }, i) => ({ artist, title, count: 9400 - i * 511 })),
             liked: community_liked.map(({ artist, title }, i) => ({ artist, title, count: 820 - i * 53 })),
           },

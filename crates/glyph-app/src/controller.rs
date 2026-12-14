@@ -85,6 +85,7 @@ pub struct Feeds {
     pub trending: Vec<Track>,
     pub community_liked: Vec<Track>,
     pub community_played: Vec<Track>,
+    pub community_hot: Vec<Track>,
     pub chart_stats: Option<glyph_core::server_client::ChartStats>,
     pub new_releases: Vec<glyph_core::providers::deezer::Release>,
     pub mixes: Vec<glyph_core::taste::DailyMix>,
@@ -544,6 +545,7 @@ impl Core {
             st.feeds.trending.shrink_to_fit();
             st.feeds.community_liked.shrink_to_fit();
             st.feeds.community_played.shrink_to_fit();
+            st.feeds.community_hot.shrink_to_fit();
             st.feeds.new_releases.shrink_to_fit();
         }
         self.emit(

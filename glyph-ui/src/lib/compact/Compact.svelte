@@ -275,7 +275,7 @@
   onMount(() => {
     let startX = 0, startY = 0, tracking = false;
     const onTouchStart = (e: TouchEvent) => {
-      if (phone.coverPreview || phone.profilePreview || !pwa.standalone || tabView || phone.npOpen || phone.drawerOpen || phone.lyricsOpen || app.settingsOpen || app.showQueue || app.showDevices || app.shareSheet || app.feedbackOpen || app.playlistCheckId || app.addSongsOpen || app.artistAbout || pwa.sheetOpen) return;
+      if (phone.coverPreview || phone.profilePreview || !pwa.standalone || tabView || phone.npOpen || phone.drawerOpen || phone.lyricsOpen || app.settingsOpen || app.showQueue || app.showDevices || app.shareSheet || app.feedbackOpen || app.playlistCheckId || app.addSongsOpen || app.timelinePlays || app.artistAbout || pwa.sheetOpen) return;
       if (e.touches.length !== 1) return;
       if ((e.target as Element | null)?.closest?.("[data-part='mini-bar']")) return;
       const t = e.touches[0];

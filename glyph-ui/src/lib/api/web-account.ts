@@ -166,6 +166,8 @@ function playlistSyncValue(p: Playlist) {
   const out: Record<string, unknown> = {
     id: p.id,
     name: p.name,
+    origin: p.origin ?? null,
+    shared_by: p.shared_by ?? null,
     description: p.description ?? "",
     tracks: p.tracks.map(canonicalTrack),
     created_at: p.created_at ?? 0,
@@ -1167,6 +1169,8 @@ export class WebAccountManager {
             const pl: Playlist = {
               id: it.key,
               name: String(it.value.name),
+              origin: it.value.origin ?? null,
+              shared_by: it.value.shared_by ?? null,
               description: it.value.description ?? "",
               tracks,
               created_at: Number(it.value.created_at) || (at >= 0 ? lib.playlists[at].created_at : undefined),
@@ -1184,18 +1188,14 @@ export class WebAccountManager {
         }
         case SYNC_KIND.ALBUM: {
           lib.saved_albums = lib.saved_albums.filter(
-            (a) => !(a.kind === "album" && (`${norm(a.title)}|${norm(a.artist)}` === it.key || `${norm(a.artist)}|${norm(a.title)}` === it.key)),
+            (a) => !(a.kind === "album" && (a.playlistSource ? a.playlistSource === it.key : `${norm(a.title)}|${norm(a.artist)}` === it.key || `${norm(a.artist)}|${norm(a.title)}` === it.key)),
           );
           if (!it.deleted && it.value?.title && it.value?.artist) {
             const title = String(it.value.title);
             const artist = String(it.value.artist);
-            lib.saved_albums.push({
-              kind: "album",
-              title,
-              artist,
-              tracks: [],
-            });
-            hashSource = { title, artist };
+            const source = it.value.playlistSource === it.key ? { playlistSource: it.key } : {};
+            lib.saved_albums.push({ kind: "album", title, artist, ...source, tracks: [] });
+            hashSource = { title, artist, ...source };
           }
           libChanged = true;
           break;
@@ -1351,8 +1351,9 @@ export class WebAccountManager {
     }
     for (const a of lib.saved_albums) {
       if (a.kind !== "album") continue;
-      const k = pickJournalKey(journal, SYNC_KIND.ALBUM, `${norm(a.title)}|${norm(a.artist)}`, `${norm(a.artist)}|${norm(a.title)}`);
+      const k = a.playlistSource ?? pickJournalKey(journal, SYNC_KIND.ALBUM, `${norm(a.title)}|${norm(a.artist)}`, `${norm(a.artist)}|${norm(a.title)}`);
       put(SYNC_KIND.ALBUM, k, {
+        ...(a.playlistSource ? { playlistSource: a.playlistSource } : {}),
         title: a.title,
         artist: a.artist,
       });
@@ -1980,6 +1981,9 @@ export class WebAccountManager {
         void this.refreshCollab().catch(() => null);
       },
 
+      playlist_saves: (a) => this.session
+        ? this.runAuthed((tok) => server.playlistSaves(a.keys, a.on, tok))
+        : server.playlistSaves(a.keys, a.on),
       playlist_search: async (a) => {
         const q = String(a.q ?? "").trim().slice(0, 100);
         if (!q) return { profiles: [], playlists: [] };
@@ -2003,6 +2007,7 @@ export class WebAccountManager {
         const playlists: Playlist[] = (pub.playlists ?? []).map((pl) => ({
           id: pl.id,
           name: pl.name,
+          owner_id: pl.owner_id,
           created_at: pl.created_at || undefined,
           cover: pl.cover ?? pl.preview?.[0]?.cover_url ?? null,
           tracks: pl.preview?.length

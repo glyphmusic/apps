@@ -23,7 +23,7 @@ pub struct Player {
     pub error: Option<String>,
     pub loop_a: Option<f64>,
     pub loop_b: Option<f64>,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    // Player events merge into UI state. Explicit null clears the previous effects.
     pub audio_fx: Option<glyph_protocol::playback::AudioFx>,
 }
 

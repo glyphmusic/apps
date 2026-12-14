@@ -220,7 +220,7 @@
   const sheetArtists = $derived(
     m.artists?.length ? m.artists
     : tr ? splitArtists(tr.artist)
-    : list && (list.kind === "album" || list.kind === "artist_liked") ? splitArtists(list.artist)
+    : list?.kind === "album" ? splitArtists(list.artist)
     : [],
   );
   function openPerson(handle: string) {
@@ -457,7 +457,7 @@
   <MenuItem icon="list-music" label={t("ctx.open")} onenter={() => (moreSub = null)} onclick={() => openList(k)} />
   {#if k.kind === "album" || k.kind === "artist_liked"}
     {@const a = k.artist}
-    {@const listArtists = splitArtists(a)}
+    {@const listArtists = k.kind === "album" ? splitArtists(a) : [a]}
     {#if listArtists.length > 1 && !compact}
       <div class="sub-wrap" role="none" onmouseenter={(e) => enterMoreSub("artists", e)}>
         <MenuItem icon="user-round" label={t("ctx.artist")} sub open={moreSub === "artists"} onenter={() => (moreSub = "artists")} />
@@ -815,7 +815,7 @@
     <MenuItem icon="ellipsis" label={t("ctx.more")} sub open={!compact && subOpen("more")}
       onenter={() => { if (!compact) { sub = "more"; moreSub = null; } }} onclick={compact ? () => setSub("more") : undefined}>
       {#if !compact && subOpen("more")}
-        {@const listArtists = list.kind === "album" || list.kind === "artist_liked" ? splitArtists(list.artist) : []}
+        {@const listArtists = list.kind === "album" ? splitArtists(list.artist) : []}
         <Flyout {flip}>
           {@render listMoreBody(list)}
           {#snippet aside()}

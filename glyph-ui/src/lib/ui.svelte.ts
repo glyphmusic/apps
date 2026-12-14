@@ -412,7 +412,7 @@ export function menuPoint(e: MouseEvent) {
 /** Press and hold (touch, pen) runs `fn` like a right-click, for buttons the
  *  phone's own hold handler (compact/cstate) leaves out. Mouse right-clicks
  *  keep going through `oncontextmenu`. No `fn`: does nothing. */
-export function holdMenu(el: HTMLElement, fn: ((e: MouseEvent) => void) | undefined) {
+export function holdMenu(el: HTMLElement, fn: ((e: MouseEvent) => void) | undefined, { delayMs = 420, tolerancePx = 10 } = {}) {
   let handler = fn;
   let timer = 0, sx = 0, sy = 0, firedAt = -1e9;
   const mark = () => { if (handler) el.setAttribute("data-no-longpress", ""); else el.removeAttribute("data-no-longpress"); };
@@ -426,9 +426,9 @@ export function holdMenu(el: HTMLElement, fn: ((e: MouseEvent) => void) | undefi
       firedAt = performance.now();
       haptic("hold");
       handler?.(new MouseEvent("contextmenu", { cancelable: true, clientX: sx, clientY: sy }));
-    }, 420);
+    }, delayMs);
   };
-  const move = (e: PointerEvent) => { if (timer && Math.hypot(e.clientX - sx, e.clientY - sy) > 10) clear(); };
+  const move = (e: PointerEvent) => { if (timer && Math.hypot(e.clientX - sx, e.clientY - sy) > tolerancePx) clear(); };
   // The tap that ends the hold, and the system's own long-press menu, are swallowed.
   const recent = () => performance.now() - firedAt < 800;
   const click = (e: MouseEvent) => { if (recent()) { e.preventDefault(); e.stopImmediatePropagation(); firedAt = -1e9; } };
@@ -599,13 +599,13 @@ export function fadeEdges(el: HTMLElement, initial: FadeEdgesOpts = {}) {
   // reading the page size there forced the browser to lay the page out early.
   const onScroll = () => { if (!raf) raf = requestAnimationFrame(update); };
   el.addEventListener("scroll", onScroll, { passive: true });
-  update();
+  // Measure after the list has mounted, alongside the resize observer.
   schedule();
 
   return {
     update(next: FadeEdgesOpts = {}) {
       opts = next;
-      update();
+      schedule();
     },
     destroy() {
       cancelAnimationFrame(raf);

@@ -8,6 +8,8 @@
 "nav.back" = "Zurück"
 "nav.forward" = "Vor"
 
+"playlist.one_save" = "{n} Save"
+"playlist.n_saves" = "{n} Saves"
 "common.n_songs" = "{n} Songs"
 "common.play" = "Abspielen"
 "common.pause" = "Pause"
@@ -3089,6 +3091,8 @@
 "discover.charts" = "Glyph-Charts"
 "discover.played" = "Meistgehört"
 "discover.loved" = "Am beliebtesten"
+"discover.hot" = "Gerade heiß"
+"discover.hot_period" = "Letzte 12 Stunden"
 "discover.saved" = "Songs, die die meisten Hörer gespeichert haben"
 "discover.plays" = "{n} Plays"
 "discover.saves" = "{n} Mal gespeichert"

@@ -269,7 +269,7 @@ function previousMonth(ym: string): string {
 
 function creditedArtists(artist: string): [string, string][] {
   const parts = artist
-    .split(/\s*(?:,|&|\bfeat\.?\b|\bft\.?\b|\bwith\b|\bx\b|;|\/)\s*/i)
+    .split(/,|\s+(?:&|with|x)\s+|\s+(?:feat(?:uring)?|ft)(?:\.|\s+)|;|\//i)
     .map((s) => s.trim())
     .filter(Boolean);
   const list = parts.length ? parts.slice(0, 3) : [primaryArtist(artist)].filter(Boolean);

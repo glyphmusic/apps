@@ -535,7 +535,7 @@
 
 <svelte:window bind:innerWidth={winW} bind:innerHeight={winH} />
 
-{#if !mini && !share && (app.ready || error)}<Background blurred={app.settingsOpen || app.onboarding} />{/if}
+{#if !mini && !share && (app.ready || error)}<Background blurred={(!app.compact && app.settingsOpen) || app.onboarding} />{/if}
 {#if app.ready && !app.compact}<CoverBackdrop blurred={app.settingsOpen || app.onboarding} />{/if}
 
 {#if share}

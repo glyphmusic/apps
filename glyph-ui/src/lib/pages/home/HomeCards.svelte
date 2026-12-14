@@ -155,7 +155,7 @@
   const openAlbum = (l: Extract<ListKey, { kind: "album" }>) => app.openAlbum(l.title, l.artist, l.tracks ?? [], l.cover ?? null);
   function listMenu(l: ListKey) { return (e: MouseEvent) => { e.preventDefault(); e.stopPropagation(); app.openCtx({ x: e.clientX, y: e.clientY, track: null, list: l }); }; }
   function songMenu(tr: Track) { return (e: MouseEvent) => { e.preventDefault(); e.stopPropagation(); app.openCtx({ x: e.clientX, y: e.clientY, track: tr }); }; }
-  function artistMenu(name: string) { return (e: MouseEvent) => { e.preventDefault(); e.stopPropagation(); app.openCtx({ x: e.clientX, y: e.clientY, track: null, artist: primaryArtist(name) }); }; }
+  function artistMenu(name: string) { return (e: MouseEvent) => { e.preventDefault(); e.stopPropagation(); app.openCtx({ x: e.clientX, y: e.clientY, track: null, artist: name }); }; }
 </script>
 
 <div class="wrap" style:--cg="{app.compact ? 10 : 14}px" bind:clientWidth={w}>
@@ -202,7 +202,7 @@
           <div class="tx">
             <div class="tl"><SongTitle badges={false} rating={rating(c.track)} track={c.track}>{c.track.title}</SongTitle></div>
             <div class="sub">
-              <ArtistHoverLink name={c.track.artist} track={c.track} trunc delay={300} oncontextmenu={artistMenu(c.track.artist)} />
+              <ArtistHoverLink name={c.track.artist} track={c.track} trunc delay={300} oncontextmenu={artistMenu(primaryArtist(c.track.artist))} />
               <SongBadges track={c.track} rating={rating(c.track)} />
             </div>
           </div>

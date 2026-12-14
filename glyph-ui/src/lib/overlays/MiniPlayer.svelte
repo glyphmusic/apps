@@ -28,6 +28,7 @@
   import Cover from "../components/Cover.svelte";
   import { seekSlider } from "../components/slider";
   import FracBar from "./mini/FracBar.svelte";
+  import { primaryArtist } from "../api/types";
   import { app } from "../state.svelte";
   import { t } from "../i18n.svelte";
   import { fmtTime } from "../fmt";
@@ -224,7 +225,7 @@
       </div>
       <div class="tx">
         <div class="t trunc" onpointerdown={grab} role="presentation">{title}</div>
-        {#if cur}<button class="a trunc" onclick={() => app.openArtistPage(cur.artist)}>{cur.artist}</button>{/if}
+        {#if cur}<button class="a trunc" onclick={() => app.openArtistPage(primaryArtist(cur.artist))}>{cur.artist}</button>{/if}
       </div>
     </div>
     {#if cur}<ToggleButton name="heart" size={15} on={liked} accent="var(--accent)" onclick={() => app.toggleLike(cur)} />{/if}
@@ -288,7 +289,7 @@
     <div class="info" style:width="{side}px" style:height="{INFO_H}px">
       <div class="itx">
         <div class="it trunc" onpointerdown={grab} role="presentation">{title}</div>
-        {#if cur}<button class="ia trunc" onclick={() => app.openArtistPage(cur.artist)}>{cur.artist}</button>{/if}
+        {#if cur}<button class="ia trunc" onclick={() => app.openArtistPage(primaryArtist(cur.artist))}>{cur.artist}</button>{/if}
       </div>
       {#if cur}<ToggleButton name="heart" size={18} on={liked} accent="var(--accent)" onclick={() => app.toggleLike(cur)} />{/if}
     </div>

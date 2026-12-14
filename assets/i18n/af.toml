@@ -5,6 +5,8 @@
 "nav.back" = "Terug"
 "nav.forward" = "Vorentoe"
 
+"playlist.one_save" = "{n} keer gestoor"
+"playlist.n_saves" = "{n} keer gestoor"
 "common.n_songs" = "{n} liedjies"
 "common.play" = "Speel"
 "common.pause" = "Pouseer"
@@ -3082,6 +3084,8 @@
 "discover.charts" = "Glyph-treffers"
 "discover.played" = "Meeste gespeel"
 "discover.loved" = "Gewildste"
+"discover.hot" = "Nou gewild"
+"discover.hot_period" = "Afgelope 12 uur"
 "discover.saved" = "Liedjies wat die meeste luisteraars gestoor het"
 "discover.plays" = "{n} keer gespeel"
 "discover.saves" = "{n} keer gestoor"

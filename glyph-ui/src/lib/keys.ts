@@ -131,7 +131,7 @@ export function installKeys(focusSearch: () => void): () => void {
     if (e.key === "F5" && !e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey) {
       e.preventDefault();
       if (!e.repeat && app.ready && !app.settingsOpen && !app.onboarding && !app.confirm &&
-          !app.changelogOpen && !(app.compact && app.playlistCheckId) && !app.artistAbout && !smart.draft && !app.nameDialog && !app.feedbackOpen) {
+          !app.changelogOpen && !(app.compact && app.playlistCheckId) && !app.timelinePlays && !app.artistAbout && !smart.draft && !app.nameDialog && !app.feedbackOpen) {
         void app.refreshPage();
       }
       return;
@@ -141,6 +141,10 @@ export function installKeys(focusSearch: () => void): () => void {
       return;
     }
     if (app.changelogOpen) return;
+    if (app.timelinePlays) {
+      if (e.key === "Escape") app.timelinePlays = null;
+      return;
+    }
     if (app.artistAbout) {
       if (e.key === "Escape") app.artistAbout = null;
       return;
@@ -254,7 +258,7 @@ export function installKeys(focusSearch: () => void): () => void {
     if (runPluginShortcut(k, typing)) e.preventDefault();
   };
   const mouse = (e: MouseEvent) => {
-    if (app.settingsOpen || app.nameDialog || app.feedbackOpen || app.confirm || (app.compact && app.playlistCheckId) || app.artistAbout || smart.draft) return;
+    if (app.settingsOpen || app.nameDialog || app.feedbackOpen || app.confirm || (app.compact && app.playlistCheckId) || app.timelinePlays || app.artistAbout || smart.draft) return;
     if (e.button === 3) app.back();
     else if (e.button === 4) app.forward();
   };

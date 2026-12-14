@@ -8,6 +8,7 @@ import { uniqBy } from "./fmt";
 import { admin } from "./admin/admin.svelte";
 import { statsState } from "./pages/stats/stats.svelte";
 import { loadAlternatives, syncKey } from "./pages/nowplaying/lyrics-state.svelte";
+import { importedSource, trackImports, updateSaves } from "./playlist-saves.svelte";
 import { backend, connect, type Backend } from "./api/backend";
 import type {
   Account, ArtistPage, BackendState, Config, DailyMix, DeezerPlaylist, Device, HomeFeeds, Library, ListKey, Lyrics, PlayerState, Playlist,
@@ -190,6 +191,7 @@ class App {
   }
   openList = $state<ListKey | null>(null);
   openArtist = $state<string | null>(null);
+  timelinePlays = $state.raw<import("./pages/taste/insights.svelte").Play[] | null>(null);
   artistAbout = $state.raw<{ name: string; bio: string; tags: string[]; links: { label: string; url: string }[] } | null>(null);
   /** The list or artist page the queue was last started from (`play`), for the "Playing from" link. */
   playOrigin = $state<{ context: string | null; list: ListKey | null; artist: string | null } | null>(null);
@@ -303,6 +305,7 @@ class App {
   private toastTimers = new Map<number, ReturnType<typeof setTimeout>>();
   private toastsPaused = false;
   ownAvatarUrl = $state<string | null>(null);
+  publicPlaylistIds = $state<string[]>([]);
   private ownProfileHandle: string | null = null;
   private ownProfileLoading = false;
 
@@ -347,7 +350,7 @@ class App {
         }
       }
       const next = { ...this.player, ...p };
-      this.setPlayer(next, true);
+      this.setPlayer(next, p);
       this.searchController.tickSearchPick(next);
       for (const fn of this.backendPlayerListeners) fn(next.status);
     });
@@ -369,6 +372,9 @@ class App {
       // Rate incoming tracks before Svelte wraps them. A sidebar or folder
       // change should neither visit every song nor invalidate unrelated lists.
       syncLibraryRatings(patch ?? l, patch ? this.library : undefined);
+      if (this.account && !inSideWindow() && (!patch || patch.playlists)) {
+        trackImports(this.library, patch ?? l);
+      }
       if (patch) Object.assign(this.library, patch);
       else this.library = l;
       if (!patch || patch.snoozed_tracks) this.home = this.withoutBreaks(this.home);
@@ -415,8 +421,9 @@ class App {
       syncTrackRatings(h.trending);
       if (h.community_liked?.length) syncTrackRatings(h.community_liked);
       if (h.community_played?.length) syncTrackRatings(h.community_played);
+      if (h.community_hot?.length) syncTrackRatings(h.community_hot);
       this.home = this.withoutBreaks(h);
-      if (!h.loading && (h.recs.length || h.trending.length || h.community_liked?.length || h.community_played?.length)) homeCacheSave($state.snapshot(h) as HomeFeeds);
+      if (!h.loading && (h.recs.length || h.trending.length || h.community_liked?.length || h.community_played?.length || h.community_hot?.length)) homeCacheSave($state.snapshot(h) as HomeFeeds);
     });
     api.on("artist", (a) => this.artistState.cacheArtist(a));
     api.on("lyrics", (l) => { if (l.key === this.lyrics.key || l.key === this.currentKey) this.lyrics = l; });
@@ -445,6 +452,7 @@ class App {
       const prev = this.account?.handle;
       this.account = a;
       if (a?.handle !== prev) {
+        this.publicPlaylistIds = [];
         setup.offer = null;
         if (!setup.active?.pending) setup.active = null;
         setup.retry = null;
@@ -628,7 +636,7 @@ class App {
   }
 
   // ---- player ----
-  private setPlayer(p: PlayerState, mergedEvent = false) {
+  private setPlayer(p: PlayerState, patch?: Partial<PlayerState>) {
     const prev = this.player.current;
     // Backend player snapshots create fresh `current` JSON objects on every
     // position tick; keep the object reference when metadata is unchanged so
@@ -638,7 +646,7 @@ class App {
     const prevRepeat = this.player.repeat;
     // Merged events contain all existing keys. Keep the reactive proxy so a
     // position report leaves every subscriber to unchanged fields alone.
-    if (mergedEvent) Object.assign(this.player, p);
+    if (patch) Object.assign(this.player, p);
     else this.player = p;
     setSkinPlaying(p.status === "playing");
     this.posAnchor = { pos: p.position, at: performance.now() };
@@ -648,7 +656,8 @@ class App {
     }
     const key = p.current ? trackKey(p.current) : null;
     audioFx.hydrate();
-    audioFx.syncFromBackend(p.audio_fx);
+    // Position and volume updates can carry stale effects in the merged state.
+    audioFx.syncFromBackend(patch ? patch.audio_fx : (p.audio_fx ?? null));
     if (key && key !== prevKey) {
       audioFx.onTrackKey(key, this.config.audio.fx_tracks);
       this.loadLyrics();
@@ -918,7 +927,7 @@ class App {
   setLoop(a: number | null, b: number | null) { this.optimistic({ loop_a: a, loop_b: b }); return backend().call("set_loop", { a, b }); }
   get volume() { return this.player.muted ? 0 : this.player.volume; }
 
-  private optimistic(p: Partial<PlayerState>) { this.setPlayer({ ...this.player, ...p }); }
+  private optimistic(p: Partial<PlayerState>) { this.setPlayer({ ...this.player, ...p }, p); }
 
   // ---- queue ----
   queueAdd(tracks: Track[], next: boolean) {
@@ -1311,7 +1320,17 @@ class App {
   isPinned(l: ListKey) { return this.library.pinned.some((p) => sameList(p, l)); }
   togglePin(l: ListKey) { return backend().call("pin", { list: l, on: !this.isPinned(l) }); }
   isSavedAlbum(l: ListKey) { return this.library.saved_albums.some((p) => sameList(p, l)); }
-  toggleSaveAlbum(l: ListKey) { return backend().call("save_album", { list: l, on: !this.isSavedAlbum(l) }); }
+  async toggleSaveAlbum(l: ListKey) {
+    const on = !this.isSavedAlbum(l);
+    const account = this.account?.handle;
+    await backend().call("save_album", { list: l, on });
+    if (account && account === this.account?.handle && l.kind === "album" && l.playlistSource) {
+      const source = l.playlistSource;
+      if (on || !this.library.playlists.some(p => !p.local_only && importedSource(p.origin) === source)) {
+        void updateSaves([source], on);
+      }
+    }
+  }
   follows(a: string) { return this.library.followed.some((x) => x.toLowerCase() === a.toLowerCase()); }
   toggleFollow(a: string) {
     const on = !this.follows(a);
@@ -1596,7 +1615,7 @@ class App {
   openDeezerPlaylist(deezerPlaylist: DeezerPlaylist) {
     this.sharedPreview = null;
     const prev = this.pushView("list");
-    this.openList = { kind: "album", artist: deezerPlaylist.platform, title: deezerPlaylist.name, tracks: [], loading: true, deezerPlaylist };
+    this.openList = { kind: "album", artist: deezerPlaylist.platform, title: deezerPlaylist.name, playlistSource: `deezer:${deezerPlaylist.id}`, tracks: [], loading: true, deezerPlaylist };
     this.trimOffscreen(prev, true);
     void this.loadDeezerPlaylist(deezerPlaylist.id);
   }
@@ -1617,10 +1636,15 @@ class App {
   }
 
   openListView(l: ListKey, fetchAlbum = true) {
+    if (l.kind === "album" && l.playlistSource && !l.deezerPlaylist && !l.profilePlaylistId) {
+      const [provider, id, playlist] = l.playlistSource.split(":");
+      if (provider === "deezer") return this.openDeezerPlaylist({ platform: "Deezer", id, name: l.title, songs: l.tracks.length, cover: null });
+      if (provider === "glyph") l = { ...l, profilePlaylistId: playlist };
+    }
     if (l.kind === "album" && l.deezerPlaylist) return this.openDeezerPlaylist(l.deezerPlaylist);
     if (l.kind === "mix") { this.openMix(l); return; }
     const albumEmpty = l.kind === "album" && !l.tracks.length && !l.artist.startsWith("@");
-    const cached = albumEmpty ? albumCacheGet(l.title, l.artist) : null;
+    const cached = albumEmpty && l.kind === "album" ? albumCacheGet(l.title, l.artist) : null;
     const meta = l.kind === "album" && !l.artist.startsWith("@") && (!l.releaseKind || l.expectedTracks == null)
       ? this.albumReleaseMeta(l.title, l.artist)
       : null;
@@ -1641,7 +1665,9 @@ class App {
     this.openList = target;
     this.trimOffscreen(prev, true);
     backend().call("list_opened", { list: target });
-    if (fetchAlbum && target.kind === "album" && !target.artist.startsWith("@") && (albumEmpty || !target.tracks.length || target.loading)) {
+    if (fetchAlbum && target.kind === "album" && target.profilePlaylistId) {
+      void this.refreshAlbum(target).catch(() => this.toast(t("collab.failed"), "info"));
+    } else if (fetchAlbum && target.kind === "album" && !target.artist.startsWith("@") && (albumEmpty || !target.tracks.length || target.loading)) {
       this.fetchAlbumTracks(target);
     }
   }
@@ -1668,8 +1694,9 @@ class App {
     this.openListView(l, false);
     this.fetchAlbumTracks(l);
   }
+  /** Accept a single profile name. Split multi-artist song credits at the caller. */
   openArtistPage(name: string) {
-    name = primaryArtist(name);
+    name = name.trim();
     if (!name) return;
     const prev = this.pushView("artist");
     this.openArtist = name;
@@ -1687,7 +1714,7 @@ class App {
   }
   /** Card play button: plays an artist's top songs without opening the page. */
   async playArtist(name: string) {
-    name = primaryArtist(name);
+    name = name.trim();
     if (!name) return;
     let tracks = this.artists[name.toLowerCase()]?.tracks ?? [];
     if (!tracks.length) {
@@ -1757,7 +1784,7 @@ class App {
     try { r = await backend().call("share_open", { id }); } catch { r = null; }
     if (!r?.code) { this.toastProblem(t("share.gone")); return; }
     if (r.share_kind === "artist" && r.name) { this.openArtistPage(r.name); return; }
-    this.openListView({ kind: "album", title: r.name ?? "", artist: "", tracks: r.tracks ?? [] });
+    this.openListView({ kind: "album", title: r.name ?? "", artist: "", tracks: r.tracks ?? [], playlistSource: r.share_kind === "playlist" ? `share:${id}` : undefined });
     this.sharedPreview = { code: r.code, link: r.link ?? "", author: r.author ?? null, id, name: r.name ?? "", prompt: true };
   }
   /** Links or codes pasted / shared to Glyph. Several service links open
@@ -1779,7 +1806,7 @@ class App {
     else if (r.kind === "artist" && r.name) this.openArtistPage(r.name);
     else if (r.kind === "share_preview" && r.code) {
       // A shared playlist: shown in the background, dialog asks to add to library.
-      this.openListView({ kind: "album", title: r.name ?? "", artist: "", tracks: r.tracks ?? [] });
+      this.openListView({ kind: "album", title: r.name ?? "", artist: "", tracks: r.tracks ?? [], playlistSource: r.author ? importedSource(r.link) : undefined });
       this.sharedPreview = { code: r.code, link: r.link ?? "", author: r.author ?? null, name: r.name ?? "", prompt: true };
     }
   }
@@ -1793,13 +1820,14 @@ class App {
     }
     return backend().call<HomeFeeds>("home").then((h) => {
       if (!h) return;
-      const empty = !h.recs.length && !h.trending.length && !h.new_releases.length && !(h.community_liked?.length) && !(h.community_played?.length);
+      const empty = !h.recs.length && !h.trending.length && !h.new_releases.length && !(h.community_liked?.length) && !(h.community_played?.length) && !h.community_hot?.length;
       // A failed refresh (offline, server busy) keeps the cached feeds.
-      if (empty && (this.home.recs.length || this.home.trending.length || this.home.community_liked?.length || this.home.community_played?.length)) { this.home = { ...this.home, loading: false }; return; }
+      if (empty && (this.home.recs.length || this.home.trending.length || this.home.community_liked?.length || this.home.community_played?.length || this.home.community_hot?.length)) { this.home = { ...this.home, loading: false }; return; }
       syncTrackRatings(h.recs);
       syncTrackRatings(h.trending);
       if (h.community_liked?.length) syncTrackRatings(h.community_liked);
       if (h.community_played?.length) syncTrackRatings(h.community_played);
+      if (h.community_hot?.length) syncTrackRatings(h.community_hot);
       this.home = this.withoutBreaks(h);
       if (!empty) homeCacheSave($state.snapshot(h) as HomeFeeds);
     }).catch(() => { this.home = { ...this.home, loading: false }; });
@@ -1864,6 +1892,7 @@ class App {
       const s = await backend().call<ProfileSettingsData>("profile_settings");
       if (this.account?.handle === handle) {
         if (s) considerSetup(this.config.server_url, handle, s);
+        this.publicPlaylistIds = s?.public ? s.playlists : [];
         this.ownAvatarUrl = s?.avatar_url ?? null;
         this.ownProfileHandle = handle;
       }

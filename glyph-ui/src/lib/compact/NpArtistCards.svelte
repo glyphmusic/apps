@@ -37,7 +37,7 @@
 
   // Shared reactive artist cache populated in the background as soon as a song
   // plays (and reused if the artist page was opened already).
-  const key = $derived(primaryArtist(main).trim().toLowerCase() || main.toLowerCase());
+  const key = $derived(main.trim().toLowerCase());
   const cachedPage = $derived(app.artists[key]);
   const info = $derived(cachedPage?.info ?? null);
   const infoLoading = $derived(

@@ -168,6 +168,8 @@ pub struct ProfileHit {
 #[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
 pub struct PlaylistHit {
     #[serde(default)]
+    pub saves: u64,
+    #[serde(default)]
     pub created_at: Option<u64>,
     pub owner: Person,
     pub id: String,
@@ -255,12 +257,16 @@ pub struct CommunityCharts {
     pub most_liked: Vec<Track>,
     #[serde(default)]
     pub most_played: Vec<Track>,
+    #[serde(default)]
+    pub hot: Vec<Track>,
 }
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq)]
 pub struct ChartStats {
     pub artists: Vec<ChartCount>,
     pub played: Vec<ChartCount>,
+    #[serde(default)]
+    pub hot: Vec<ChartCount>,
     pub liked: Vec<ChartCount>,
 }
 
@@ -1241,6 +1247,18 @@ impl ServerClient {
         Ok(Self::check(resp).await?.json().await?)
     }
 
+    pub(crate) async fn playlist_saves(
+        &self, keys: &[String], on: Option<bool>, token: Option<String>,
+    ) -> Result<serde_json::Value> {
+        let req = self.post("/v1/playlists/saves");
+        let req = if let Some(token) = token { req.bearer_auth(token) } else { req };
+        let response = req
+            .timeout(Duration::from_secs(6))
+            .json(&serde_json::json!({ "keys": keys, "on": on }))
+            .send()
+            .await?;
+        Ok(Self::check(response).await?.json().await?)
+    }
     pub(crate) async fn playlist_check_feedback(
         &self, keys: &[String], vote: Option<i8>, token: Option<String>,
     ) -> Result<serde_json::Value> {

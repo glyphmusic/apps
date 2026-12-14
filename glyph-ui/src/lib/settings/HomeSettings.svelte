@@ -20,7 +20,6 @@
     recent: ["history", "home.recent"],
     charts: ["chart-column", "discover.charts"],
     people: ["users", "discover.find"],
-    trending: ["headphones", "home.trending"],
   };
   function title(id: string) {
     const block = home.blocks.get(id);

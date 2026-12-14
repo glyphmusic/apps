@@ -171,7 +171,8 @@ fn preserve_cached_artist_info(fresh: &mut Value, cached: &Value) {
 pub async fn artist(core: C<'_>, name: String, quiet: Option<bool>) -> Res<Value> {
     let core = core.clone();
     let backend = core.backend_or_err();
-    let name = glyph_core::dedupe::primary_artist(&name);
+    // The caller selected one profile. Its name can contain credit separators.
+    let name = name.trim().to_owned();
     if name.is_empty() {
         return Err("no artist".into());
     }
@@ -248,7 +249,7 @@ pub async fn artist(core: C<'_>, name: String, quiet: Option<bool>) -> Res<Value
             }
             for sim in &s.similar_artists {
                 if let Some(v) = sim.verified {
-                    let k = glyph_core::dedupe::primary_artist(&sim.name).to_lowercase();
+                    let k = sim.name.trim().to_lowercase();
                     if !k.is_empty() {
                         entries.push((k, v));
                     }
@@ -528,7 +529,7 @@ pub async fn artist(core: C<'_>, name: String, quiet: Option<bool>) -> Res<Value
 pub async fn artist_photo(core: C<'_>, name: String) -> Res<Option<String>> {
     let b = core.backend_or_err()?;
     let lang = core.st().config.resolved_language().to_string();
-    let name = glyph_core::dedupe::primary_artist(&name);
+    let name = name.trim().to_owned();
     Ok(b.artist_photo(&name, &lang).await.map_err(err)?.map(|p| crate::host::asset_url(&p)))
 }
 
@@ -536,7 +537,7 @@ pub async fn artist_photo(core: C<'_>, name: String) -> Res<Option<String>> {
 pub async fn artist_photo_pair(core: C<'_>, name: String) -> Res<Value> {
     let b = core.backend_or_err()?;
     let lang = core.st().config.resolved_language().to_string();
-    let name = glyph_core::dedupe::primary_artist(&name);
+    let name = name.trim().to_owned();
     let pair = b.artist_photo_pair(&name, &lang).await.map_err(err)?;
     Ok(json!({
         "low": pair.low.as_ref().map(|p| crate::host::asset_url(p)),
@@ -647,7 +648,7 @@ pub async fn artists_meta(core: C<'_>, names: Vec<String>) -> Res<Vec<glyph_prot
     let mut cleaned: Vec<(String, String)> = Vec::new();
     let mut seen_keys = std::collections::HashSet::new();
     for raw in names {
-        let who = glyph_core::dedupe::primary_artist(&raw);
+        let who = raw.trim().to_owned();
         let key = who.to_lowercase();
         if !key.is_empty() && seen_keys.insert(key.clone()) {
             cleaned.push((who, key));
@@ -696,7 +697,7 @@ pub async fn artists_meta(core: C<'_>, names: Vec<String>) -> Res<Vec<glyph_prot
             item.photo = Some(if data_saver { low } else { high });
         }
         if let Some(v) = item.verified {
-            let key = glyph_core::dedupe::primary_artist(&item.name).to_lowercase();
+            let key = item.name.trim().to_lowercase();
             if !key.is_empty() {
                 to_save.push((key, v));
             }
@@ -709,7 +710,7 @@ pub async fn artists_meta(core: C<'_>, names: Vec<String>) -> Res<Vec<glyph_prot
 
 /// Is the artist verified? Uses the same server-backed batch lookup + persistent cache.
 pub async fn artist_verified(core: C<'_>, name: String) -> Res<bool> {
-    let who = glyph_core::dedupe::primary_artist(&name);
+    let who = name.trim().to_owned();
     let key = who.to_lowercase();
     if key.is_empty() {
         return Ok(false);

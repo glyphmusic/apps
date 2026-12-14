@@ -372,7 +372,7 @@ export class WebDiscovery {
     }
     const similarArtists: ArtistMetaItem[] = (infoRes?.similar_artists ?? []).filter((a) => norm(a.name) !== k);
     for (const sim of similarArtists) {
-      const sk = norm(primaryArtist(sim.name));
+      const sk = norm(sim.name);
       if (sk && (sim.verified != null || sim.photo)) {
         const prev = this.artistMetaCache.get(sk);
         const nextVerified = sim.verified ?? prev?.verified ?? null;
@@ -467,7 +467,7 @@ export class WebDiscovery {
     const seen = new Set<string>();
     const ds = Boolean(this.config.storage.data_saver);
     for (const raw of names) {
-      const n = primaryArtist(String(raw)).trim();
+      const n = String(raw).trim();
       const k = norm(n);
       if (!k || seen.has(k)) continue;
       seen.add(k);
@@ -493,7 +493,7 @@ export class WebDiscovery {
     const resp = await server.artistsMeta(missing).catch(() => null);
     let metaDirty = false;
     for (const item of resp?.items ?? []) {
-      const k = norm(primaryArtist(item.name));
+      const k = norm(item.name);
       const low = item.photo_low ?? (item.photo ? lowQualityUrl(item.photo) : null);
       const medium = item.photo_medium ?? (item.photo ? mediumQualityUrl(item.photo) : null);
       const high = item.photo ? highQualityUrl(item.photo) : null;
@@ -681,9 +681,10 @@ export class WebDiscovery {
           [...recs, ...trending],
         );
         const community_liked = community.most_liked.filter((t) => !hidden.has(norm(primaryArtist(t.artist))));
+        const community_hot = community.hot.filter((t) => !hidden.has(norm(primaryArtist(t.artist))));
         const community_played = community.most_played.filter((t) => !hidden.has(norm(primaryArtist(t.artist))));
-        const feeds: HomeFeeds = { recs, trending, community_liked, community_played, chart_stats: community.stats, new_releases: [], mixes, loading: false };
-        if (trending.length || recs.length || mixes.length || community_liked.length || community_played.length) this.home = { at: Date.now(), feeds };
+        const feeds: HomeFeeds = { recs, trending, community_liked, community_played, community_hot, chart_stats: community.stats, new_releases: [], mixes, loading: false };
+        if (trending.length || recs.length || mixes.length || community_liked.length || community_played.length || community_hot.length) this.home = { at: Date.now(), feeds };
         this.syncFollowedToServer();
         this.syncLikesToServer();
         return feeds;
@@ -720,9 +721,10 @@ export class WebDiscovery {
       ? this.keptMixes(buildLocalDailyMixes(this.library, this.tasteStore, [...recs, ...trending], cfg), [...recs, ...trending])
       : [];
     const community_liked = community.most_liked.filter((t) => !hidden.has(norm(primaryArtist(t.artist))));
+    const community_hot = community.hot.filter((t) => !hidden.has(norm(primaryArtist(t.artist))));
     const community_played = community.most_played.filter((t) => !hidden.has(norm(primaryArtist(t.artist))));
-    const feeds: HomeFeeds = { recs, trending, community_liked, community_played, chart_stats: community.stats, new_releases: [], mixes, loading: false };
-    if (trending.length || recs.length || mixes.length || community_liked.length || community_played.length) this.home = { at: Date.now(), feeds };
+    const feeds: HomeFeeds = { recs, trending, community_liked, community_played, community_hot, chart_stats: community.stats, new_releases: [], mixes, loading: false };
+    if (trending.length || recs.length || mixes.length || community_liked.length || community_played.length || community_hot.length) this.home = { at: Date.now(), feeds };
     this.syncFollowedToServer();
     this.syncLikesToServer();
     return feeds;
@@ -869,7 +871,7 @@ export class WebDiscovery {
       },
       artist_photo_pair: async (a) => {
         const name = String(a.name);
-        const k = norm(primaryArtist(name));
+        const k = norm(name);
         const ds = Boolean(this.config.storage.data_saver);
         const pgInfo = this.artists.get(k)?.info;
         const meta = this.artistMetaCache.get(k);

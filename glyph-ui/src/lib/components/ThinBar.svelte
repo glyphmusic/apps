@@ -86,7 +86,7 @@
   role="slider" aria-label={ariaLabel} aria-orientation={vertical ? "vertical" : "horizontal"}
   aria-valuenow={Math.round(shown * 100)} aria-valuetext={valueText ?? label?.(shown) ?? `${Math.round(shown * 100)}%`}
   aria-disabled={disabled} tabindex={disabled ? -1 : 0}>
-  <div data-part="slider-track" class="track"><div data-part="slider-fill" class="fill" style:width={vertical ? undefined : `${shown * 100}%`} style:height={vertical ? `${shown * 100}%` : undefined}></div></div>
+  <div data-part="slider-track" class="track"><div data-part="slider-fill" class="fill" class:seek={!live && !vertical} style:transform={vertical ? undefined : `translateX(${(shown - 1) * 100}%)`} style:height={vertical ? `${shown * 100}%` : undefined}></div></div>
   {#if hot}
     <div data-part="slider-thumb" class="knob" transition:scale={{ duration: 120, start: 0.6 }} style:left={vertical ? undefined : `calc(${shown * 100}% - 5.5px)`} style:bottom={vertical ? `calc(${shown * 100}% - 5.5px)` : undefined}></div>
     {#if label && !vertical}<div class="lbl mono" transition:fly={{ y: 4, duration: 120 }} style:left="{at * 100}%">{label(at)}</div>{/if}
@@ -99,6 +99,7 @@
   .thin::before { content: ""; position: absolute; inset: -4px; }
   .track { position: absolute; left: 0; right: 0; top: 5px; height: 4px; border-radius: 2px; background: rgba(var(--ink), .22); overflow: hidden; transition: height .14s var(--ease), top .14s var(--ease), width .14s var(--ease), left .14s var(--ease); }
   .fill { height: 100%; background: var(--text); border-radius: inherit; transition: background-color .14s ease-out; }
+  .fill.seek { will-change: transform; }
   .hot .track { top: 4.5px; height: 5px; border-radius: 2.5px; }
   .hot .fill { background: var(--accent); }
   .knob { position: absolute; top: 1.5px; width: 11px; height: 11px; border-radius: 50%; background: var(--text); pointer-events: none; }

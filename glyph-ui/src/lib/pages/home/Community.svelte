@@ -15,8 +15,8 @@
   import People from "./People.svelte";
   import { loadChoice, saveChoice } from "./choices";
 
-  let { played, liked, showArtists, showPeople, sections }: {
-    played: Track[]; liked: Track[]; showArtists: boolean; showPeople: boolean;
+  let { hot, played, liked, showArtists, showPeople, sections }: {
+    hot: Track[]; played: Track[]; liked: Track[]; showArtists: boolean; showPeople: boolean;
     sections: Snippet<[Snippet, Snippet]>;
   } = $props();
   type Row = ChartTarget & { count?: number; track?: Track };
@@ -26,6 +26,7 @@
     .map(({ artist, count }) => ({ artist: primaryArtist(artist), count }))
     .filter((a) => !hidden.has(a.artist.toLowerCase())) : []);
   const options = $derived([
+    { value: "hot", label: t("discover.hot"), icon: "flame", size: hot.length },
     { value: "artists", label: t("stats.top_artists"), icon: "chart-column", size: artists.length },
     { value: "played", label: t("discover.played"), icon: "headphones", size: played.length },
     { value: "liked", label: t("discover.loved"), icon: "heart", size: liked.length },
@@ -33,10 +34,10 @@
   let selection = $state(loadChoice("charts"));
   const mode = $derived(options.find((o) => o.value === selection)?.value ?? options[0]?.value);
   let expanded = $state(false);
-  const tracks = $derived(mode === "liked" ? liked : played);
+  const tracks = $derived(mode === "hot" ? hot : mode === "liked" ? liked : played);
   const rows = $derived.by<Row[]>(() => {
     if (mode === "artists") return artists;
-    const counts = mode === "liked" ? stats?.liked : stats?.played;
+    const counts = mode === "hot" ? stats?.hot : mode === "liked" ? stats?.liked : stats?.played;
     return tracks.map((track) => ({
       artist: track.artist, title: track.title, track,
       count: counts?.find((c) => c.artist === track.artist && c.title === track.title)?.count,
@@ -45,12 +46,12 @@
   const PREVIEW = 4;
   const LIMIT = 20;
   const count = $derived(Math.min(rows.length, LIMIT));
-  // One request covers all three previews. Only expanded lists need a different batch.
+  // One request covers all chart previews. Only expanded lists need a different batch.
   const keyOf = ({ artist, title }: ChartTarget) => JSON.stringify([artist, title]);
   const waitingForCharts = $derived(!options.length && app.home.loading);
   const request = $derived.by(() => {
     const entries = expanded ? rows.slice(0, LIMIT)
-      : [artists, played, liked].flatMap<ChartTarget>((list) => list.slice(0, PREVIEW + 1));
+      : [hot, artists, played, liked].flatMap<ChartTarget>((list) => list.slice(0, PREVIEW + 1));
     const unique = new Map(entries.map(({ artist, title }: ChartTarget) => [keyOf({ artist, title }), { artist, title }]));
     return JSON.stringify([...unique.values()]);
   });
@@ -114,7 +115,10 @@
         {:else}
           {#if stats}
             <div class="period">
-              <span class:reserve={mode === "liked"} aria-hidden={mode === "liked"}>{t("admin.history")}</span>
+              <span class:reserve={mode === "liked" || mode === "hot"} aria-hidden={mode === "liked" || mode === "hot"}>{t("admin.history")}</span>
+              {#if hot.length}
+                <span class:reserve={mode !== "hot"} aria-hidden={mode !== "hot"}>{t("discover.hot_period")}</span>
+              {/if}
               {#if liked.length}
                 <span class:reserve={mode !== "liked"} aria-hidden={mode !== "liked"}>{t("discover.saved")}</span>
               {/if}
@@ -140,7 +144,7 @@
                         <span class="sub trunc">
                           {row.title ? row.artist : ""}
                           {#if row.count != null}
-                            {row.title ? " · " : ""}{tf(mode === "liked" ? "discover.saves" : "discover.plays", { n: row.count.toLocaleString() })}
+                            {row.title ? " · " : ""}{tf(mode === "hot" ? "np.listeners" : mode === "liked" ? "discover.saves" : "discover.plays", { n: row.count.toLocaleString() })}
                           {/if}
                         </span>
                       </span>

@@ -153,11 +153,12 @@ fn load_releases_cache(scope: &std::path::Path, artists: &[String], max_age_s: u
 
 fn apply_charts(st: &mut crate::controller::State, charts: glyph_core::server_client::CommunityCharts) {
     // Older servers omit counts. A failed request returns a completely empty default.
-    if charts.stats.is_none() && charts.most_liked.is_empty() && charts.most_played.is_empty() {
+    if charts.stats.is_none() && charts.most_liked.is_empty() && charts.most_played.is_empty() && charts.hot.is_empty() {
         return;
     }
     st.feeds.community_liked = charts.most_liked.into_iter().filter(|t| feed_ok(st, t)).take(20).collect();
     st.feeds.community_played = charts.most_played.into_iter().filter(|t| feed_ok(st, t)).take(20).collect();
+    st.feeds.community_hot = charts.hot.into_iter().filter(|t| feed_ok(st, t)).take(20).collect();
     st.feeds.chart_stats = charts.stats;
 }
 
@@ -167,6 +168,7 @@ fn feeds_json(core: &Core) -> Value {
         "recs": st.feeds.recs, "trending": st.feeds.trending,
         "community_liked": st.feeds.community_liked,
         "community_played": st.feeds.community_played,
+        "community_hot": st.feeds.community_hot,
         "chart_stats": st.feeds.chart_stats,
         "new_releases": st.feeds.new_releases.iter().map(dto::release).collect::<Vec<_>>(),
         "mixes": st.feeds.mixes,
@@ -646,6 +648,7 @@ pub fn reload_feeds(core: &Arc<Core>) {
         st.feeds.trending.clear();
         st.feeds.community_liked.clear();
         st.feeds.community_played.clear();
+        st.feeds.community_hot.clear();
         st.feeds.chart_stats = None;
         st.feeds.new_releases.clear();
         st.feeds.mixes.clear();

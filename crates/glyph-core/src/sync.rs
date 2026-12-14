@@ -397,8 +397,12 @@ pub fn snapshot(lib: &Library, downloads: &[Track]) -> Snapshot {
         push(k(kind::HIDDEN, a.trim().to_lowercase()), serde_json::json!({ "name": a }));
     }
     for l in lib.saved_albums.iter().rev() {
-        if let ListKey::Album { title, artist, tracks } = l {
-            push(k(kind::ALBUM, album_key(title, artist)), serde_json::json!({ "title": title, "artist": artist, "tracks": tracks }));
+        if let ListKey::Album { title, artist, tracks, playlist_source } = l {
+            let mut value = serde_json::json!({ "title": title, "artist": artist, "tracks": tracks });
+            if let Some(source) = playlist_source {
+                value["playlistSource"] = source.as_str().into();
+            }
+            push(k(kind::ALBUM, playlist_source.clone().unwrap_or_else(|| album_key(title, artist))), value);
         }
     }
     for i in lib.search_items.iter().rev() {
@@ -971,8 +975,9 @@ pub fn apply(lib: &mut Library, state: &mut SyncState, items: &[SyncItem], downl
                 }
             }
             kind::ALBUM => {
-                let pos = lib.saved_albums.iter().position(|l| matches!(l, ListKey::Album { title, artist, .. } if album_key(title, artist) == i.key));
+                let pos = lib.saved_albums.iter().position(|l| matches!(l, ListKey::Album { title, artist, playlist_source, .. } if playlist_source.as_ref().map_or_else(|| album_key(title, artist) == i.key, |source| source == &i.key)));
                 let album = i.value.as_ref().map(|v| ListKey::Album {
+                    playlist_source: v["playlistSource"].as_str().map(String::from),
                     title: v["title"].as_str().unwrap_or_default().to_string(),
                     artist: v["artist"].as_str().unwrap_or_default().to_string(),
                     tracks: serde_json::from_value(v["tracks"].clone()).unwrap_or_default(),
@@ -1562,6 +1567,12 @@ mod tests {
         let mut srv = Server::default();
         let (mut a, mut sa) = (lib_with(&["One", "Two", "Three"]), SyncState::default());
         a.create_playlist("Mix").tracks.push(test_track("Four", "Artist"));
+        let playlist = |id| ListKey::Album {
+            title: "Same name".into(), artist: "Deezer".into(), tracks: vec![],
+            playlist_source: Some(format!("deezer:{id}")),
+        };
+        a.toggle_saved(playlist(1));
+        a.toggle_saved(playlist(2));
         a.toggle_follow("Daft Punk", None);
         let (mut b, mut sb) = (lib_with(&["B1"]), SyncState::default());
         round(&mut srv, &mut a, &mut sa, 10);
@@ -1573,16 +1584,19 @@ mod tests {
         assert_eq!(b.playlists.len(), 1);
         assert_eq!(b.playlists[0].tracks.len(), 1);
         assert!(b.is_following("daft punk"));
+        assert!(b.is_saved(&playlist(1)) && b.is_saved(&playlist(2)));
         assert!(sb.changes(&snapshot(&b, &[]), 13).is_empty());
         assert!(sa.changes(&snapshot(&a, &[]), 13).is_empty());
 
         let two = b.liked[1].clone();
         b.toggle_like(&two);
         b.toggle_hidden("Nickelback");
+        b.toggle_saved(playlist(1));
         round(&mut srv, &mut b, &mut sb, 20);
         round(&mut srv, &mut a, &mut sa, 21);
         assert!(!a.is_liked(&two));
         assert!(a.is_hidden("nickelback"));
+        assert!(!a.is_saved(&playlist(1)) && a.is_saved(&playlist(2)));
         assert!(sa.changes(&snapshot(&a, &[]), 22).is_empty());
     }
 

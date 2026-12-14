@@ -1,8 +1,8 @@
-# Glyph 0.19.1 - 2026-12-14
+# Glyph 0.19.2 - 2026-12-14
 
-- On phones, press and hold cover art to zoom in. Profile pictures and banners also support zoom. Taste Match groups actions in one menu.
-- Server admins can see an estimate of how many devices used Glyph without signing in over the last 24 hours.
-- On desktop, playlist check opens beside the playlist. Select a finding to jump to the exact song without starting playback. On phones, reopen the check from the top bar to return to the same finding. Rate findings with the thumbs or use the three dots to hide a finding, search for a song or remove it from the playlist. Hidden findings can be restored. Local ratings stay on your device.
-- Smart playlists keep the original dates for songs that still match when the rules change. Duplicate songs are removed in the same update.
-- On phones, add songs from a panel you can drag down to dismiss.
-- Signed-in listeners can help rank playlist findings with their ratings. Profile search also handles missing underscores and typing mistakes.
+- Public Glyph and Deezer playlists show how many Glyph listeners saved them. When playlist names match equally well, search puts the most saved ones first. Personal mixes stay private.
+- Hot right now replaces Popular right now on Home. Open Glyph Charts to see which songs are gaining listeners across Glyph in the last 12 hours.
+- On phones, Now Playing opens from the current cover and closes back into it, even after skipping songs. Playback progress and cover animations also redraw less of the screen while menus and panels move.
+- In Recently played, select the clock to browse listening sessions by day. The timeline opens in a bottom sheet on phones and a dialog on desktop.
+- Fixed artist links that opened the wrong profile for names like FEM&M.
+- The Sound menu no longer shows Slowed or other effects as active again after you turn them off or reset them, even when switching songs. Opening the mini player also leaves playback speed unchanged.

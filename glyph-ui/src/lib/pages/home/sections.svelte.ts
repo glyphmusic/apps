@@ -9,6 +9,7 @@ const sources = $derived(arrange([...blocks.keys(), ...feeds], layout.areas.home
 const defaults = $derived.by(() => {
   const parts: string[] = [];
   for (const id of sources) {
+    if (id === "trending") continue;
     if (id === "community_played" || id === "community_liked") {
       if (!parts.includes("charts")) parts.push("charts", "people");
     } else {

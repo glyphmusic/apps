@@ -9,11 +9,11 @@
   import ArtistName from "./ArtistName.svelte";
   import { app } from "../../state.svelte";
   import { t } from "../../i18n.svelte";
-  import { primaryArtist, type Track } from "../../api/types";
+  import { type Track } from "../../api/types";
   let { name, track = null }: { name: string; track?: Track | null } = $props();
   function menu(e: MouseEvent) {
     e.preventDefault(); e.stopPropagation();
-    app.openCtx({ x: e.clientX, y: e.clientY, track: null, artist: primaryArtist(name) });
+    app.openCtx({ x: e.clientX, y: e.clientY, track: null, artist: name });
   }
 </script>
 

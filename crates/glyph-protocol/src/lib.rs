@@ -1086,6 +1086,8 @@ pub struct ProfileFollow {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ProfilePlaylist {
     #[serde(default)]
+    pub owner_id: String,
+    #[serde(default)]
     pub created_at: Option<u64>,
     pub id: String,
     pub name: String,

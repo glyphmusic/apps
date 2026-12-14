@@ -44,6 +44,11 @@ describe("core helpers", () => {
     expect(trackKey(a)).toBe(trackKey(b));
     expect(sameTrackKeys([a], [b])).toBe(true);
     expect(uniqBy([a, b], trackKey)).toHaveLength(1);
+    expect(splitArtists("X&Y feat. R&B")).toEqual(["X&Y", "R&B"]);
+    expect(splitArtists("FEM&M, X&Y & FEM&M")).toEqual(["FEM&M", "X&Y"]);
+    expect(splitArtists("FEM&M ft.X&Y")).toEqual(["FEM&M", "X&Y"]);
+    expect(primaryArtist("FEM&M")).toBe("FEM&M");
+    expect(splitArtists("FEM&M & Guest")).toEqual(["FEM&M", "Guest"]);
     expect(splitArtists("A, B feat. C & B")).toEqual(["A", "B", "C"]);
     expect(primaryArtist("Daft Punk feat. Pharrell Williams")).toBe("Daft Punk");
     expect(sameList({ kind: "playlist", id: "pl-1" }, { kind: "playlist", id: "pl-1" })).toBe(true);

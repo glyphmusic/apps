@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { saveLabel, saves, updateSaves } from "../playlist-saves.svelte";
   import PlaylistDate from "../components/PlaylistDate.svelte";
   import TasteMatch from "./taste/TasteMatch.svelte";
   // ui/profile.rs view(): the page of a profile (opened by handle).
@@ -420,7 +421,13 @@
   /** Top artists, as the owner shares them (most listened, from their stats). */
   const topArtists = $derived((p?.top_artists ?? []).slice(0, 5));
   const sections = $derived(normalizeProfileSections(p?.sections?.length ? p.sections : own ? app.config.sharing.profile_sections : undefined));
-  const listKeyOf = (pl: Playlist) => ({ kind: "album" as const, title: pl.name, profilePlaylistId: pl.id, playlistCreatedAt: pl.created_at, artist: `@${p!.handle}`, tracks: pl.tracks });
+  const sourceOf = (pl: Playlist) => pl.owner_id ? `glyph:${pl.owner_id}:${pl.id}` : undefined;
+  $effect(() => {
+    const keys = p?.playlists.map(sourceOf).filter((key): key is string => !!key) ?? [];
+    for (let i = 0; i < keys.length; i += 50) void updateSaves(keys.slice(i, i + 50));
+  });
+
+  const listKeyOf = (pl: Playlist) => ({ kind: "album" as const, title: pl.name, playlistSource: sourceOf(pl), profilePlaylistId: pl.id, playlistCreatedAt: pl.created_at, artist: `@${p!.handle}`, tracks: pl.tracks });
 
   $effect(() => {
     const url = p?.banner;
@@ -438,11 +445,11 @@
     // The songs of a profile playlist come from the server.
     try {
       const full = await loadShownPlaylist(h, pl.id, pl.name);
-      if (app.openList?.kind === "album" && app.openList.artist === `@${h}` && app.openList.title === pl.name) {
+      if (app.openList?.kind === "album" && app.openList.artist === `@${h}` && app.openList.profilePlaylistId === pl.id) {
         app.openList = { ...app.openList, tracks: full?.length ? full : app.openList.tracks, loading: false };
       }
     } catch (e) {
-      if (app.openList?.kind === "album" && app.openList.artist === `@${h}` && app.openList.title === pl.name) {
+      if (app.openList?.kind === "album" && app.openList.artist === `@${h}` && app.openList.profilePlaylistId === pl.id) {
         app.openList = { ...app.openList, loading: false };
       }
       app.toastProblem(profileError(e));
@@ -723,6 +730,7 @@
             <SectionTitle title={t("profile.playlists")} />
             <div class="cards">
               {#each p.playlists as pl, i (pl.id)}
+                {@const count = saves[sourceOf(pl) ?? ""]}
                 <button class="card" style:animation-delay="{Math.min(i, 8) * 30}ms" onclick={() => openPlaylist(pl)}>
                   {#if pl.cover}
                     <img class="art" src={pl.cover} alt="" draggable="false" />
@@ -732,7 +740,7 @@
                     <div class="art ph"><Icon name="music-2" size={32} color="rgba(255,255,255,.4)" /></div>
                   {/if}
                   <div class="pn trunc">{pl.name}</div>
-                  <div class="pc">{tf("common.n_songs", { n: pl.tracks.length })}<PlaylistDate value={pl.created_at} /></div>
+                  <div class="pc">{tf("common.n_songs", { n: pl.tracks.length })}{#if count != null} · {saveLabel(count)}{/if}<PlaylistDate value={pl.created_at} /></div>
                 </button>
               {/each}
             </div>

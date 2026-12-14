@@ -176,7 +176,13 @@ pub enum ListKey {
     Liked,
     Recent,
     Playlist { id: String },
-    Album { title: String, artist: String, tracks: Vec<Track> },
+    Album {
+        title: String,
+        artist: String,
+        tracks: Vec<Track>,
+        #[serde(default, rename = "playlistSource", skip_serializing_if = "Option::is_none")]
+        playlist_source: Option<String>,
+    },
     ArtistLiked { artist: String },
     /// Songs saved for offline use.
     Downloads,
@@ -197,6 +203,7 @@ impl ListKey {
     /// Same list (albums compare by title + artist, not by their songs).
     pub fn same(&self, other: &ListKey) -> bool {
         match (self, other) {
+            (ListKey::Album { playlist_source: Some(a), .. }, ListKey::Album { playlist_source: Some(b), .. }) => a == b,
             (ListKey::Album { title: a, artist: b, .. }, ListKey::Album { title: c, artist: d, .. }) => {
                 a.eq_ignore_ascii_case(c) && b.eq_ignore_ascii_case(d)
             }
@@ -1463,7 +1470,7 @@ impl Library {
         // 2. Albums (saved + albums heard in stats / activity / library)
         let mut album_acc: HashMap<String, (String, String, Option<Track>, f64, u64)> = HashMap::new();
         for al in &self.saved_albums {
-            if let ListKey::Album { title, artist, tracks } = al {
+            if let ListKey::Album { title, artist, tracks, .. } = al {
                 let key = format!("{}|{}", title.trim().to_lowercase(), artist.trim().to_lowercase());
                 let w = self.list_weight(al, now) * 120_000.0 + 30_000.0;
                 album_acc.insert(key, (title.clone(), artist.clone(), tracks.first().cloned(), w, 0));
@@ -1632,7 +1639,7 @@ impl Library {
     pub fn save_albums(&mut self, albums: impl IntoIterator<Item = (String, String, Vec<Track>)>) -> usize {
         let mut added = 0;
         for (title, artist, tracks) in albums {
-            let key = ListKey::Album { title, artist, tracks };
+            let key = ListKey::Album { title, artist, tracks, playlist_source: None };
             if !tracks_empty(&key) && !self.is_saved(&key) {
                 self.saved_albums.push(key);
                 added += 1;
@@ -1937,8 +1944,8 @@ mod tests {
         ]);
         assert_eq!((n, lib.saved_albums.len()), (1, 1));
 
-        let a = ListKey::Album { title: "Discovery".into(), artist: "Daft Punk".into(), tracks: vec![tr("1", "One")] };
-        let same = ListKey::Album { title: "discovery".into(), artist: "daft punk".into(), tracks: vec![] };
+        let a = ListKey::Album { playlist_source: None, title: "Discovery".into(), artist: "Daft Punk".into(), tracks: vec![tr("1", "One")] };
+        let same = ListKey::Album { playlist_source: None, title: "discovery".into(), artist: "daft punk".into(), tracks: vec![] };
         assert!(lib.toggle_saved(a) && lib.is_saved(&same) && !lib.toggle_saved(same));
         assert_eq!(lib.saved_albums.len(), 1);
         for i in 0..(RECENT_LISTS_LIMIT + 2) {

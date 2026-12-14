@@ -1038,6 +1038,21 @@ impl Backend {
         session().lock().unwrap().as_ref().map(|l| l.stored.clone()).filter(|s| s.server == base)
     }
 
+    pub async fn playlist_saves(&self, keys: Vec<String>, on: Option<bool>) -> Result<serde_json::Value> {
+        let inner = self.cur();
+        let account = self.account();
+        self.spawn(async move {
+            let server = inner.live_server().ok_or_else(|| anyhow!("offline"))?;
+            if let Some(expected) = account {
+                require_session(&expected)?;
+                anyhow::ensure!(crate::server_access::secure_base(server.base_url()), "insecure server");
+                with_auth(server, |token| server.playlist_saves(&keys, on, Some(token))).await
+            } else {
+                anyhow::ensure!(on.is_none(), SIGNED_OUT);
+                server.playlist_saves(&keys, None, None).await
+            }
+        }).await?
+    }
     pub async fn playlist_check_feedback(&self, keys: Vec<String>, vote: Option<i8>) -> Result<serde_json::Value> {
         let inner = self.cur();
         let account = self.account();

@@ -147,7 +147,7 @@ export class ArtistState {
       if (alias && alias !== k) this.artistPhotoSettled[alias] = true;
     }
     for (const sim of merged.similar_artists ?? []) {
-      const sk = primaryArtist(sim.name).toLowerCase();
+      const sk = sim.name.trim().toLowerCase();
       if (!sk) continue;
       if (typeof sim.verified === "boolean") {
         if (this.verified[sk] !== sim.verified) verifiedChanged = true;
@@ -231,7 +231,7 @@ export class ArtistState {
     });
   }
   retryArtist(name: string) {
-    name = primaryArtist(name);
+    name = name.trim();
     if (!name) return;
     const k = name.toLowerCase();
     this.artistFreshAt.delete(k);
@@ -287,12 +287,12 @@ export class ArtistState {
   }
 
   isArtistPreloading(name: string): boolean {
-    const k = primaryArtist(name).trim().toLowerCase();
+    const k = name.trim().toLowerCase();
     return !!k && !!this.artistPreloading[k];
   }
 
   hasArtistPreloadDone(name: string): boolean {
-    const k = primaryArtist(name).trim().toLowerCase();
+    const k = name.trim().toLowerCase();
     return !!k && !!this.artistPreloadDone[k];
   }
 
@@ -302,7 +302,7 @@ export class ArtistState {
    */
   preloadArtist(name: string): Promise<ArtistPage | null> {
     if (inSideWindow() || this.host.backendState.kind !== "ready" || this.host.config.storage.data_saver) return Promise.resolve(null);
-    const who = primaryArtist(name).trim();
+    const who = name.trim();
     const k = who.toLowerCase();
     if (!k) return Promise.resolve(null);
     const existing = this.artists[k];
@@ -373,7 +373,7 @@ export class ArtistState {
           if (gen !== this.upcomingArtistGen || this.host.backendState.kind !== "ready") return;
           const people = trackPeople(tr);
           const main = people[0]?.name ?? primaryArtist(tr.artist);
-          const k = primaryArtist(main).trim().toLowerCase();
+          const k = main.trim().toLowerCase();
           for (const feat of people.slice(1)) {
             const p = this.artistPhoto(feat.name);
             if (p) this.warmImage(p);
@@ -389,7 +389,7 @@ export class ArtistState {
 
   /** A cached artist photo failed to load (file gone or broken URL): forget it and retry once. */
   dropArtistPhoto(name: string, failedUrl?: string | null) {
-    const k = primaryArtist(name).toLowerCase();
+    const k = name.trim().toLowerCase();
     if (!k) return;
     if (failedUrl) {
       this.failedPhotoUrls.add(failedUrl);
@@ -437,7 +437,7 @@ export class ArtistState {
     }
   }
   artistPhotoLoading(name: string): boolean {
-    const k = primaryArtist(name).toLowerCase();
+    const k = name.trim().toLowerCase();
     if (!k) return false;
     const ds = Boolean(this.host.config.storage?.data_saver);
     const pageLow = this.artists[k]?.info?.photo_low;
@@ -460,7 +460,7 @@ export class ArtistState {
    * Under Data Saver, `medium` and `high` are always `null` so only low-res images are fetched.
    */
   artistPhotoPair(name: string): ImagePair {
-    const k = primaryArtist(name).toLowerCase();
+    const k = name.trim().toLowerCase();
     if (!k) return { low: null, medium: null, high: null };
     const ds = Boolean(this.host.config.storage?.data_saver);
     const ok = (u: string | null | undefined) => (u && !this.failedPhotoUrls.has(u) ? u : null);
@@ -480,7 +480,7 @@ export class ArtistState {
     if (needFetch && this.host.backendState.kind === "ready" && (at === undefined || performance.now() - at > 30_000)) {
       this.photoAsked.set(k, performance.now());
       this.scheduleArtistPrune();
-      const reqName = primaryArtist(name).trim() || k;
+      const reqName = name.trim() || k;
       backend().call<{ low?: string | null; medium?: string | null; high?: string | null } | undefined>("artist_photo_pair", { name: reqName }).then(async (pair) => {
         let low = pair?.low ?? null;
         let medium = pair?.medium ?? null;
@@ -521,7 +521,7 @@ export class ArtistState {
   }
   /** Is the artist verified? Coalesced into batch `/v1/artists/meta` calls; transient failures retry after a cooldown. */
   isVerifiedArtist(name: string): boolean {
-    const who = primaryArtist(name).trim();
+    const who = name.trim();
     const k = who.toLowerCase();
     if (!k) return false;
     const page = this.artists[k]?.info;
@@ -558,7 +558,7 @@ export class ArtistState {
         let verifiedChanged = false;
         let photosChanged = false;
         for (const item of items ?? []) {
-          const ik = primaryArtist(item.name).toLowerCase();
+          const ik = item.name.trim().toLowerCase();
           if (!ik) continue;
           if (typeof item.verified === "boolean") {
             if (this.verified[ik] !== item.verified) verifiedChanged = true;

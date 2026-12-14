@@ -216,6 +216,7 @@ export interface ProfileSettingsWire {
 export interface ProfileLink { kind: string; value: string; plate?: boolean }
 
 export interface ProfilePlaylistWire {
+  owner_id?: string;
   created_at?: number | null;
   id: string;
   name: string;
@@ -580,11 +581,13 @@ export const server = {
 
   /** Most saved and most played songs across all Glyph listeners. */
   communityCharts: (limit = 20) =>
-    getJson<{ most_liked?: Track[]; most_played?: Track[]; stats?: ChartStats }>("/v1/community/charts", { limit }).then(
-      (r) => ({ stats: r.stats, most_liked: r.most_liked ?? [], most_played: r.most_played ?? [] }),
-      () => ({ stats: undefined, most_liked: [] as Track[], most_played: [] as Track[] }),
+    getJson<{ most_liked?: Track[]; most_played?: Track[]; hot?: Track[]; stats?: ChartStats }>("/v1/community/charts", { limit }).then(
+      (r) => ({ stats: r.stats, hot: r.hot ?? [], most_liked: r.most_liked ?? [], most_played: r.most_played ?? [] }),
+      () => ({ stats: undefined, hot: [] as Track[], most_liked: [] as Track[], most_played: [] as Track[] }),
     ),
 
+  playlistSaves: (keys: string[], on?: boolean, token?: string) =>
+    sendJson<Record<string, number>>("POST", "/v1/playlists/saves", { keys, on }, token, undefined, false),
   playlistCheckFeedback: (keys: string[], vote?: number, token?: string) =>
     sendJson<Record<string, { rank: number; mine: number }>>("POST", "/v1/community/playlist-check", { keys, vote }, token, undefined, false),
 

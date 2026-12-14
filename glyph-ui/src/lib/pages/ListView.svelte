@@ -28,7 +28,7 @@
   import ArtistHoverLink from "../components/ArtistHoverLink.svelte";
   import Icon from "../components/Icon.svelte";
   import VirtualRows from "../components/VirtualRows.svelte";
-  import Timeline from "./lists/Timeline.svelte";
+  import TimelineButton from "./lists/TimelineButton.svelte";
   import IconButton from "../components/IconButton.svelte";
   import SwapText from "../components/SwapText.svelte";
   import SearchToggle from "../components/SearchToggle.svelte";
@@ -48,6 +48,7 @@
   import ListPickBar from "./lists/ListPickBar.svelte";
   import { cachedAlbumKind } from "./lists/albumMeta.svelte";
   import { clampDragSlot, dragShift } from "./lists/list-drag";
+  import { saveLabel, saveSource, saves, updateSaves } from "../playlist-saves.svelte";
   import { app } from "../state.svelte";
   import { dragScroll } from "../dragscroll";
   import {
@@ -87,6 +88,9 @@
   // Another list, or leaving it: select mode ends.
   $effect(() => { void (l && listId(l)); return () => app.stopPicking(); });
   const own = $derived(l?.kind === "playlist" ? playlistX(l.id) : undefined);
+  const source = $derived(saveSource(l, own, !!app.account, app.publicPlaylistIds));
+  const saveCount = $derived(source ? saves[source] : undefined);
+  $effect(() => { if (source) void updateSaves([source]); });
   // Made together: owner, the people who edit it, who added each song.
   const member = $derived(own?.collab?.role === "member");
   const mine = $derived(!!own && !member);
@@ -780,6 +784,7 @@
             {/if}
             {#if !albumLoading}
               <span class="meta" use:ink in:fade={{ duration: fadeMs, easing: cubicOut }}>{listMeta(tracks.length, total, t("search.kind.song"), tf("common.n_songs", { n: tracks.length }))}</span>
+              {#if saveCount != null}<span class="sep">·</span><span>{saveLabel(saveCount)}</span>{/if}
               {#if !narrow}<PlaylistDate full value={createdAt} />{/if}
             {/if}
           </div>
@@ -834,6 +839,7 @@
                 onclick={e => toggleCheck(own.id, e.detail === 0)} />
             {/if}
           {/if}
+          {#if l.kind === "recent" && !q && app.config.stats.enabled}<TimelineButton box={actionSize} />{/if}
           {#if pickable && has && l}
             <IconButton name="list-checks" size={18} box={actionSize} label={t("pick.select")} color={pickMode ? "var(--accent)" : undefined} onclick={() => (pickMode ? app.stopPicking() : app.startPicking(l))} />
           {/if}
@@ -858,7 +864,6 @@
     </header>
 
     <PluginSlot place="list" />
-    {#if l.kind === "recent" && !q && app.config.stats.enabled}<Timeline />{/if}
     {@render listBody()}
   </div>
 

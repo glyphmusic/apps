@@ -96,7 +96,7 @@ export function rating(t: Track): Rating {
 export function splitArtists(s: string): string[] {
   const seen = new Set<string>();
   const out: string[] = [];
-  for (const part of s.split(/\s*(?:,(?!\s*the\s+creator\b)|&|\bfeat\.?|\bft\.?|\bx\b|\band\b|\bи\b)\s*/i)) {
+  for (const part of s.split(/,(?!\s*the\s+creator\b)|\s+(?:&|x|and|и)\s+|\s+(?:feat(?:uring)?|ft)(?:\.|\s+)/i)) {
     const name = part.trim();
     const key = name.toLowerCase();
     if (name && !seen.has(key)) {
@@ -118,7 +118,7 @@ export type ListKey =
   | { kind: "liked" }
   | { kind: "recent" }
   | { kind: "playlist"; id: string }
-  | { kind: "album"; title: string; artist: string; tracks: Track[]; cover?: Track | null; loading?: boolean; releaseKind?: ReleaseKind; expectedTracks?: number | null; deezerPlaylist?: DeezerPlaylist; profilePlaylistId?: string; playlistCreatedAt?: number | null }
+  | { kind: "album"; title: string; artist: string; tracks: Track[]; cover?: Track | null; loading?: boolean; releaseKind?: ReleaseKind; expectedTracks?: number | null; deezerPlaylist?: DeezerPlaylist; playlistSource?: string; profilePlaylistId?: string; playlistCreatedAt?: number | null }
   | { kind: "artist_liked"; artist: string }
   | { kind: "downloads" }
   /** A mix made for the user (Daily Mix, "Rock Mix"); its songs come from today's mixes or the songs played from it. */
@@ -128,7 +128,11 @@ export function sameList(a: ListKey | null | undefined, b: ListKey | null | unde
   if (!a || !b || a.kind !== b.kind) return false;
   switch (a.kind) {
     case "playlist": return a.id === (b as typeof a).id;
-    case "album": return a.title.toLowerCase() === (b as typeof a).title.toLowerCase() && a.artist.toLowerCase() === (b as typeof a).artist.toLowerCase();
+    case "album": {
+      const other = b as typeof a;
+      if (a.playlistSource && other.playlistSource) return a.playlistSource === other.playlistSource;
+      return a.title.toLowerCase() === other.title.toLowerCase() && a.artist.toLowerCase() === other.artist.toLowerCase();
+    }
     case "artist_liked": return a.artist.toLowerCase() === (b as typeof a).artist.toLowerCase();
     case "mix": return a.id === (b as typeof a).id;
     default: return true;
@@ -138,7 +142,7 @@ export function sameList(a: ListKey | null | undefined, b: ListKey | null | unde
 export function listId(k: ListKey): string {
   switch (k.kind) {
     case "playlist": return `playlist:${k.id}`;
-    case "album": return `album:${k.artist}:${k.title}`;
+    case "album": return k.playlistSource ?? `album:${k.artist}:${k.title}`;
     case "artist_liked": return `liked:${k.artist}`;
     case "mix": return `mix:${k.id}`;
     default: return k.kind;
@@ -146,6 +150,8 @@ export function listId(k: ListKey): string {
 }
 
 export interface Playlist {
+  origin?: string | null;
+  owner_id?: string;
   id: string;
   name: string;
   tracks: Track[];
@@ -266,6 +272,7 @@ export interface PublicSearch {
 }
 
 export interface PlaylistHit {
+  saves?: number;
   created_at?: number | null;
   owner: Person;
   id: string;
@@ -456,7 +463,7 @@ export interface DailyMix {
 
 export interface ChartTarget { artist: string; title?: string }
 export interface ChartCount extends ChartTarget { count: number }
-export interface ChartStats { artists: ChartCount[]; played: ChartCount[]; liked: ChartCount[] }
+export interface ChartStats { hot?: ChartCount[]; artists: ChartCount[]; played: ChartCount[]; liked: ChartCount[] }
 export interface DiscoveredProfile {
   handle: string;
   avatar?: string | null;
@@ -473,6 +480,7 @@ export interface HomeFeeds {
   trending: Track[];
   community_liked?: Track[];
   community_played?: Track[];
+  community_hot?: Track[];
   new_releases: Release[];
   mixes?: DailyMix[];
   loading: boolean;

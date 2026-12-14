@@ -2,6 +2,7 @@
 // reverb, per-song saved presets (local + synced via config.audio.fx_tracks),
 // and auto-search for official slowed / sped up releases.
 import { backend } from "./api/backend";
+import { inSideWindow } from "./window";
 import { primaryArtist, trackKey, type AudioFxWire, type SearchResults, type Track } from "./api/types";
 
 export const MIN_SPEED = 0.5;
@@ -118,6 +119,7 @@ class AudioFxState {
   private searchSeq = 0;
 
   private lastTrackKey = "";
+  private readonly mirrorOnly = inSideWindow();
   private hydrated = false;
   private remoteMode = false;
   private localSnapshot: {
@@ -132,6 +134,8 @@ class AudioFxState {
   private pushRaf = 0;
 
   constructor() {
+    // Secondary windows only mirror playback. The main window owns saved effects.
+    if (this.mirrorOnly) return;
     const s = loadSaved();
     if (typeof s.enabled === "boolean") this.enabled = s.enabled;
     if (typeof s.linkSpeedPitch === "boolean") this.linkSpeedPitch = s.linkSpeedPitch;
@@ -206,7 +210,7 @@ class AudioFxState {
 
   /** Pushes current state to the active audio backend once connected. */
   hydrate() {
-    if (this.hydrated || this.remoteMode) return;
+    if (this.mirrorOnly || this.hydrated || this.remoteMode) return;
     this.hydrated = true;
     if (this.active) this.pushNow();
   }
@@ -244,6 +248,8 @@ class AudioFxState {
 
   /** Mirrors backend/remote AudioFx state into the UI without echoing back. */
   syncFromBackend(fx: AudioFxWire | null | undefined) {
+    // An omitted field leaves effects alone. Explicit null clears them.
+    if (fx === undefined) return;
     if (this.pushRaf || performance.now() < this.suppressSyncUntil) return;
     const incomingActive = !!fx && (
       Math.abs(fx.speed - 1.0) > 0.005 ||
@@ -437,6 +443,7 @@ class AudioFxState {
   }
 
   onTrackKey(key: string, remoteMap?: Record<string, TrackAudioFx>) {
+    if (this.mirrorOnly) return;
     if (remoteMap) this.syncFromConfig(remoteMap);
     if (key === this.lastTrackKey) return;
 
@@ -451,11 +458,10 @@ class AudioFxState {
 
     const prevKey = this.lastTrackKey;
     this.lastTrackKey = key;
-    if (!prevKey || !key || this.remoteMode) return;
+    if (!prevKey || !key || this.remoteMode || !this.enabled) return;
 
     const saved = this.savedTracks[key];
     if (saved) {
-      this.enabled = true;
       this.linkSpeedPitch = saved.link;
       this.speed = round2(clamp(saved.speed, MIN_SPEED, MAX_SPEED));
       this.pitch = round1(clamp(saved.pitch, MIN_PITCH, MAX_PITCH));
@@ -589,6 +595,7 @@ class AudioFxState {
   }
 
   private scheduleSave() {
+    if (this.mirrorOnly) return;
     clearTimeout(this.saveTimer);
     this.saveTimer = window.setTimeout(() => {
       try {
@@ -619,6 +626,7 @@ class AudioFxState {
   }
 
   private pushNow() {
+    if (this.mirrorOnly) return;
     if (this.pushRaf) {
       cancelAnimationFrame(this.pushRaf);
       this.pushRaf = 0;

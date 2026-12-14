@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { importedSource, saveLabel, saves, updateSaves } from "../playlist-saves.svelte";
   import PlaylistDate from "../components/PlaylistDate.svelte";
   // views.rs search: column gap 18: heading (“query” / "Search"), filter
   // chips (gap 8), query completions as chips, the body, footer. Body: All /
@@ -110,7 +111,10 @@
     const timer = setTimeout(async () => {
       try {
         const rows = await backend().call<DeezerPlaylist[]>("deezer_playlists", { query: q });
-        if (alive && Array.isArray(rows)) deezer = rows;
+        if (alive && Array.isArray(rows)) {
+          deezer = rows;
+          void updateSaves(rows.map((p) => `deezer:${p.id}`));
+        }
       } catch {
         // Older servers only offer Glyph playlists.
       } finally {
@@ -120,10 +124,37 @@
     return () => { alive = false; clearTimeout(timer); };
   });
   type ListHit = PlaylistHit | Playlist | DeezerPlaylist;
+  function hitSaves(p: ListHit) {
+    if ("platform" in p) return saves[`deezer:${p.id}`];
+    if ("tracks" in p) {
+      const own = hits.find(h => h.id === p.id && h.owner.handle === app.account?.handle);
+      if (own) return own.saves;
+      const source = importedSource(p.origin);
+      return source ? saves[source] : undefined;
+    }
+    return p.saves;
+  }
+  const localMatches = $derived.by(() => {
+    const q = query.trim().toLowerCase();
+    if (!q || (filter !== "all" && filter !== "playlists")) return [];
+    return app.library.playlists.filter(p => fuzzyMatchText(p.name, q));
+  });
+  $effect(() => {
+    if (offline || !app.account) return;
+    const keys = new Set<string>();
+    for (const p of localMatches) {
+      const key = !p.local_only && importedSource(p.origin);
+      if (key) keys.add(key);
+      if (keys.size === 50) break;
+    }
+    if (!keys.size) return;
+    const timer = setTimeout(() => void updateSaves([...keys]), 200);
+    return () => clearTimeout(timer);
+  });
   const hitRows = $derived.by(() => {
     const q = query.trim().toLowerCase();
     if (!q || (filter !== "all" && filter !== "playlists")) return [];
-    const local = app.library.playlists.filter((p) => fuzzyMatchText(p.name, q));
+    const local = localMatches;
     const ids = new Set(local.map((p) => p.id));
     const rows: ListHit[] = [...local, ...hits.filter((p) => p.owner.handle !== app.account?.handle || !ids.has(p.id))];
     rows.push(...deezer);
@@ -131,7 +162,7 @@
       const name = p.name.toLowerCase();
       return name === q ? 0 : name.startsWith(q) ? 1 : name.includes(q) ? 2 : 3;
     };
-    rows.sort((a, b) => rank(a) - rank(b));
+    rows.sort((a, b) => rank(a) - rank(b) || (hitSaves(b) ?? 0) - (hitSaves(a) ?? 0));
     return filter === "all" ? rows.slice(0, 3) : rows;
   });
   function openHit(h: ListHit) {
@@ -218,7 +249,7 @@
     app.pickSearch({ kind: "artist", name: a.name, track: artistTrack(a) });
     app.openArtistPage(a.name);
   }
-  function artistMenu(name: string) { return (e: MouseEvent) => { e.preventDefault(); e.stopPropagation(); app.openCtx({ x: e.clientX, y: e.clientY, track: null, artist: primaryArtist(name) }); }; }
+  function artistMenu(name: string) { return (e: MouseEvent) => { e.preventDefault(); e.stopPropagation(); app.openCtx({ x: e.clientX, y: e.clientY, track: null, artist: name }); }; }
   function albumMenu(r: Release) { return (e: MouseEvent) => { e.preventDefault(); e.stopPropagation(); app.openCtx({ x: e.clientX, y: e.clientY, track: null, list: { kind: "album", title: r.title, artist: r.artist, tracks: [asTrack(r)] } }); }; }
 
   function pickHistory(it: SearchItem) {
@@ -280,6 +311,7 @@
 </script>
 
 {#snippet hitRow(h: ListHit)}
+  {@const count = hitSaves(h)}
   {@const cover = "tracks" in h || "platform" in h ? h.cover : imageOf(h.owner.handle, h.cover)}
   <div class="grow" onclick={() => openHit(h)} onkeydown={(e) => e.key === "Enter" && openHit(h)} role="button" tabindex="-1">
     <span class="pcov">{#if cover}<img src={cover} alt="" draggable="false" />{:else}<Icon name="list-music" size={20} color="var(--dim)" />{/if}</span>
@@ -293,7 +325,7 @@
         {/if}
       </div>
     </div>
-    <div class="gn">{tf("common.n_songs", { n: "tracks" in h ? h.tracks.length : h.songs })}</div>
+    <div class="gn">{#if count != null}{saveLabel(count)}{" · "}{/if}{tf("common.n_songs", { n: "tracks" in h ? h.tracks.length : h.songs })}</div>
   </div>
 {/snippet}
 

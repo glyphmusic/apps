@@ -518,6 +518,10 @@ pub fn search_history_remove(core: C, index: usize) {
     lib(&core, |l| l.remove_search(index));
 }
 
+pub async fn playlist_saves(core: C<'_>, keys: Vec<String>, on: Option<bool>) -> super::Res<Value> {
+    core.backend_or_err()?.playlist_saves(keys, on).await.map_err(super::err)
+}
+
 pub async fn playlist_check_feedback(core: C<'_>, keys: Vec<String>, vote: Option<i8>) -> super::Res<Value> {
     let allowed = {
         let st = core.st();

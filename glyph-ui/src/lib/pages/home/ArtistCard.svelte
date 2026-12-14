@@ -13,14 +13,14 @@
   import { artistTrack } from "../lists/actions";
   import { app } from "../../state.svelte";
   import { t } from "../../i18n.svelte";
-  import { primaryArtist, type Track } from "../../api/types";
+  import { type Track } from "../../api/types";
   let { name, track = null }: { name: string; track?: Track | null } = $props();
   const dataSaver = $derived(Boolean(app.config?.storage?.data_saver));
   const pair = $derived(app.artistPhotoPair(name));
   const hasPhoto = $derived(Boolean(pair.low || pair.medium || pair.high));
   const loading = $derived(!hasPhoto && app.artistPhotoLoading(name));
   const fallbackTrack = $derived(hasPhoto || loading ? null : (track ?? artistTrack(name)));
-  const here = $derived(!!app.player.current && app.queue.context === primaryArtist(name));
+  const here = $derived(!!app.player.current && app.queue.context === name);
   function menu(e: MouseEvent) { e.preventDefault(); e.stopPropagation(); app.openCtx({ x: e.clientX, y: e.clientY, track: null, artist: name }); }
 </script>
 

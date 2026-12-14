@@ -11,7 +11,6 @@
   import { app } from "../../state.svelte";
   import { t } from "../../i18n.svelte";
   import { artistTrack } from "./actions";
-  import { primaryArtist } from "../../api/types";
   let { name, fluid = false }: { name: string; fluid?: boolean } = $props();
   const dataSaver = $derived(Boolean(app.config?.storage?.data_saver));
   const pair = $derived(app.artistPhotoPair(name));
@@ -20,7 +19,7 @@
   const tr = $derived(hasPhoto || loading ? null : artistTrack(name));
   function menu(e: MouseEvent) {
     e.preventDefault(); e.stopPropagation();
-    app.openCtx({ x: e.clientX, y: e.clientY, track: null, artist: primaryArtist(name) });
+    app.openCtx({ x: e.clientX, y: e.clientY, track: null, artist: name });
   }
 </script>
 

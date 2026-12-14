@@ -16,9 +16,10 @@
   import DownloadBadge from "../components/DownloadBadge.svelte";
   import PhoneSongRow from "./PhoneSongRow.svelte";
   import VirtualRows from "../components/VirtualRows.svelte";
-  import Timeline from "../pages/lists/Timeline.svelte";
+  import TimelineButton from "../pages/lists/TimelineButton.svelte";
   import SkeletonSwap from "../components/SkeletonSwap.svelte";
   import Skeletons from "../pages/search/Skeletons.svelte";
+  import { saveLabel, saveSource, saves, updateSaves } from "../playlist-saves.svelte";
   import { app } from "../state.svelte";
   import { backend } from "../api/backend";
   import {
@@ -97,6 +98,9 @@
 
   // Top header tint derived from the artist photo, playlist/album cover (custom image, single cover, or 2x2 mosaic).
   const ownPlaylist = $derived(l.kind === "playlist" ? app.playlist(l.id) : undefined);
+  const source = $derived(saveSource(l, ownPlaylist, !!app.account, app.publicPlaylistIds));
+  const saveCount = $derived(source ? saves[source] : undefined);
+  $effect(() => { if (source) void updateSaves([source]); });
   // Made together: owner, the people who edit it, who added each song.
   const member = $derived(ownPlaylist?.collab?.role === "member");
   const mine = $derived(!!ownPlaylist && !member);
@@ -593,7 +597,7 @@
         {/if}
       {/if}
     {/if}
-    {#snippet created()}{#if ownPlaylist?.created_at}<span class="dt">{" · "}<span data-guide="pl-date">{tf("list.created", { date: fmtDay(ownPlaylist.created_at, getLang()) })}</span></span>{/if}{/snippet}
+    {#snippet created()}{#if saveCount != null}{" · "}{saveLabel(saveCount)}{/if}{#if ownPlaylist?.created_at}<span class="dt">{" · "}<span data-guide="pl-date">{tf("list.created", { date: fmtDay(ownPlaylist.created_at, getLang()) })}</span></span>{/if}{/snippet}
     {#snippet smallActs()}
       {#if app.sharedPreview}
         <IconAction name="circle-plus" label={t("list.add_shared")} onclick={addShared} />
@@ -616,6 +620,7 @@
           {/if}
         {/if}
       {/if}
+      {#if l.kind === "recent" && !q && app.config.stats.enabled}<TimelineButton />{/if}
       {#if l.kind === "playlist"}<IconAction name="pencil" label={t("list.edit")} onclick={() => openNameDialog([], l.id)} />{/if}
       {#if ownPlaylist && !q && tracks.length}
         <IconAction name="activity" label={t("doctor.title")} onclick={() => app.playlistCheckId = ownPlaylist.id} />
@@ -717,7 +722,6 @@
     {/if}
   {/if}
   <PluginSlot place="list" />
-  {#if l.kind === "recent" && !q && app.config.stats.enabled}<Timeline />{/if}
   <SkeletonSwap loading={albumLoading}>
     {#snippet skeleton()}
       <div class="rows"><Skeletons kind="rows" n={skCount} prefix="album" /></div>

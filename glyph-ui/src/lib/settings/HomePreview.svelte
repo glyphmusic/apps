@@ -23,7 +23,7 @@
       case "recent": tracks = app.library.recent.slice(0, 12).flatMap((r) => r.kind === "song" ? [r.track] : []); break;
       case "recs": if (app.config.ui.recommendations !== false) tracks = app.home.recs; break;
       case "trending": tracks = app.home.trending; break;
-      case "charts": tracks = app.home.community_played ?? []; break;
+      case "charts": tracks = app.home.community_hot?.length ? app.home.community_hot : app.home.community_played ?? []; break;
     }
     return [...new Set(tracks.slice(0, 12).filter((tr) => app.allowed(tr)).map(cachedCover).filter(Boolean))];
   });

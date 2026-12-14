@@ -373,7 +373,7 @@ pub(super) fn list_saved_albums(core: &Arc<Core>) -> Value {
         .saved_albums
         .iter()
         .filter_map(|l| match l {
-            glyph_core::ListKey::Album { title, artist, tracks } => Some(json!({ "album": title, "artist": artist, "songs": tracks.len() })),
+            glyph_core::ListKey::Album { title, artist, tracks, .. } => Some(json!({ "album": title, "artist": artist, "songs": tracks.len() })),
             _ => None,
         })
         .collect();
@@ -394,7 +394,7 @@ pub(super) async fn save_album(core: &Arc<Core>, args: &Value) -> Value {
     } else {
         Vec::new()
     };
-    crate::commands::save_album(core, glyph_core::ListKey::Album { title: title.clone(), artist: artist.clone(), tracks }, save);
+    crate::commands::save_album(core, glyph_core::ListKey::Album { playlist_source: None, title: title.clone(), artist: artist.clone(), tracks }, save);
     ok(json!({ "album": title, "artist": artist, "saved": save }))
 }
 
@@ -451,7 +451,7 @@ pub(super) async fn share_link(core: &Arc<Core>, args: &Value) -> Value {
         if tracks.is_empty() {
             return fail(format!("No album \"{title}\" by {artist} found."));
         }
-        let list = glyph_core::ListKey::Album { title: title.to_string(), artist: artist.to_string(), tracks };
+        let list = glyph_core::ListKey::Album { playlist_source: None, title: title.to_string(), artist: artist.to_string(), tracks };
         crate::discover::share(core, None, Some(list), Some(false)).await
     } else if args["ref"].as_str().is_some() || args["query"].as_str().is_some() {
         match song(core, args).await {

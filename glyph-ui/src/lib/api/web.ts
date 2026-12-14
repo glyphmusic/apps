@@ -1953,7 +1953,7 @@ export class WebBackend implements Backend {
         if (!tracks.length) return null;
         const id = newPlaylistId();
         await this.editLibrary((library) => {
-          library.playlists.unshift({ id, name, tracks, created_at: Date.now(), local_only: !this.account.isSignedIn(), shared_by: (a.author as string | null) ?? null });
+          library.playlists.unshift({ id, name, tracks, created_at: Date.now(), local_only: !this.account.isSignedIn(), origin: a.link ?? null, shared_by: (a.author as string | null) ?? null });
           return true;
         });
         return id;

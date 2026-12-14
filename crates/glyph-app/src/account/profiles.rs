@@ -29,7 +29,7 @@ async fn profile_value(core: &Arc<Core>, acc: &Arc<Acct>, handle: &str) -> Res<V
             Some(sha) => acc.image_url(&b, &p.handle, sha).await,
             None => None,
         };
-        playlists.push(json!({ "id": pl.id, "created_at": pl.created_at, "name": pl.name, "tracks": tracks, "cover": cover }));
+        playlists.push(json!({ "id": pl.id, "owner_id": pl.owner_id, "created_at": pl.created_at, "name": pl.name, "tracks": tracks, "cover": cover }));
     }
     let sections = if !p.sections.is_empty() {
         glyph_core::config::normalize_profile_sections(&p.sections)

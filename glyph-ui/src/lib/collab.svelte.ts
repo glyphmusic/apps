@@ -204,8 +204,8 @@ export function openAccept(code: string) {
  *  songs come from the server, like on the profile page. */
 export async function openPublicPlaylist(hit: PlaylistHit) {
   const h = hit.owner.handle;
-  const same = () => app.openList?.kind === "album" && app.openList.artist === `@${h}` && app.openList.title === hit.name;
-  app.openListView({ kind: "album", title: hit.name, profilePlaylistId: hit.id, playlistCreatedAt: hit.created_at, artist: `@${h}`, tracks: [], loading: true }, false);
+  const same = () => app.openList?.kind === "album" && app.openList.artist === `@${h}` && app.openList.profilePlaylistId === hit.id;
+  app.openListView({ kind: "album", title: hit.name, playlistSource: `glyph:${hit.owner.id}:${hit.id}`, profilePlaylistId: hit.id, playlistCreatedAt: hit.created_at, artist: `@${h}`, tracks: [], loading: true }, false);
   try {
     const full = await loadShownPlaylist(h, hit.id, hit.name);
     if (same() && app.openList?.kind === "album") app.openList = { ...app.openList, tracks: full, loading: false };

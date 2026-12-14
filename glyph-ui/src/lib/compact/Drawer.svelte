@@ -53,7 +53,7 @@
 
 <div class="back" transition:fade|global={{ duration: 200 }} onoutrostart={(e) => ((e.currentTarget as HTMLElement).style.pointerEvents = "none")} onpointerdown={() => { eatTap(); close(); }} role="presentation"
   use:drag={{ axis: "x", move: (dx) => (sx = Math.min(0, dx)), end: (dx, _dy, vx) => { if (shouldClose(-dx, -vx)) { close(); return; } sx = 0; } }}>
-  <div data-part="mobile-drawer" class="panel" style:transform="translateX({sx}px)" in:sheetIn|global={{ axis: "x", dir: -1, duration: 300 }} out:sheetOut|global={{ axis: "x", dir: -1, duration: 200 }} onpointerdown={(e) => e.stopPropagation()} role="dialog" tabindex="-1">
+  <div data-part="mobile-drawer" class="panel" class:dragging={sx !== 0} style:transform="translateX({sx}px)" in:sheetIn|global={{ axis: "x", dir: -1, duration: 300 }} out:sheetOut|global={{ axis: "x", dir: -1, duration: 200 }} onpointerdown={(e) => e.stopPropagation()} role="dialog" tabindex="-1">
     <button data-part="drawer-profile" class="prof" onclick={() => go(() => (app.account ? app.openProfilePage(app.account.handle) : app.openSettings("account")))}>
       <Avatar size={52} />
       <span class="pt">
@@ -104,6 +104,7 @@
 <style>
   .back { position: fixed; inset: 0; z-index: 60; background: rgba(0, 0, 0, .55); touch-action: pan-y; }
   .panel { position: absolute; top: 0; bottom: 0; left: 0; width: min(86vw, calc(360px + var(--safe-left, env(safe-area-inset-left, 0px)))); background: hsl(0 0% 7%); padding: calc(var(--safe-top, env(safe-area-inset-top, 0px)) + 8px) 0 0 var(--safe-left, env(safe-area-inset-left, 0px)); display: flex; flex-direction: column; overflow: hidden; transition: transform .2s var(--ease); }
+  .panel.dragging { transition: none; }
   .prof { flex: none; display: flex; align-items: center; gap: 14px; padding: 14px 16px; text-align: left; }
   .prof:active, .mr:active { background: rgba(255, 255, 255, .06); }
   .pt { display: flex; flex-direction: column; gap: 2px; min-width: 0; }

@@ -13,6 +13,7 @@
   import NameDialog from "../overlays/NameDialog.svelte";
   import PlaylistDoctor from "../pages/lists/PlaylistDoctor.svelte";
   import AddSongsSheet from "../compact/AddSongsSheet.svelte";
+  import Timeline from "../pages/lists/Timeline.svelte";
   import ArtistAbout from "../pages/lists/ArtistAbout.svelte";
   import AddShared from "../overlays/AddShared.svelte";
   import WrongSongModal from "../overlays/WrongSongModal.svelte";
@@ -40,6 +41,7 @@
 
   const checkedPlaylist = $derived(app.playlistCheckId ? app.playlist(app.playlistCheckId) : undefined);
   $effect(() => {
+    if (app.timelinePlays && (app.view !== "list" || app.openList?.kind !== "recent" || !app.config.stats.enabled)) app.timelinePlays = null;
     if (app.artistAbout && (app.view !== "artist" || app.openArtist !== app.artistAbout.name)) app.artistAbout = null;
   });
   $effect(() => {
@@ -63,6 +65,7 @@
 {#if app.autoPluginNotice}<AutoPluginModal />{/if}
 {#if smart.draft}<SmartPlaylistDialog draft={smart.draft} />{/if}
 {#if app.nameDialog}<NameDialog />{/if}
+{#if app.timelinePlays}<Timeline plays={app.timelinePlays} />{/if}
 {#if app.artistAbout}<ArtistAbout details={app.artistAbout} />{/if}
 {#if app.compact && checkedPlaylist}{#key checkedPlaylist.id}<PlaylistDoctor playlist={checkedPlaylist} />{/key}{/if}
 {#if app.compact && app.addSongsOpen}<AddSongsSheet />{/if}

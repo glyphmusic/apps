@@ -239,8 +239,8 @@
   }
 </script>
 
-{#snippet slide(tr: Track, offset: string, op: number)}
-  <span class="in" style:transform="translateX({offset})" style:opacity={op}>
+{#snippet slide(tr: Track, pos: number, op: number)}
+  <span class="in" class:current={pos === 0} style:transform="translateX({pos * 100}%)" style:opacity={op}>
     <Cover track={tr} size={48} radius={6} />
     <span class="tx">
       <span data-part="player-title" class="t"><SongTitle badges={false} rating={rating(tr)} track={tr}>{tr.title}</SongTitle></span>
@@ -263,14 +263,14 @@
       {#each carouselSlides(viewPrev, viewCur, viewNext, sx) as s (s.id)}
         {@render slide(
           s.track,
-          s.pos === -1 ? "-100%" : s.pos === 1 ? "100%" : "0",
+          s.pos,
           s.pos === 0 ? 1 - fade : (s.pos === -1 ? sx > 0 : sx < 0) ? fade : 0,
         )}
       {/each}
     </span>
   </button>
   {#if stacked}
-    <span data-part="timeline" class="prog"><i style:width="{frac * 100}%"></i></span>
+    <span data-part="timeline" class="prog"><i style:transform="scaleX({frac})"></i></span>
     <div class="acts row">
       <ToggleButton control="like" name="heart" size={22} on={app.isLiked(cur)} accent="var(--accent)" notip onclick={() => app.toggleLike(cur)} oncontextmenu={saveMenu(cur)} />
       <button data-control="play" class="play big" use:press onclick={() => app.togglePlay()} aria-label="Play">
@@ -285,7 +285,7 @@
       <i><PlayGlyph loading={app.loading} playing={app.playing} size={20} button={34} color="var(--text)" /></i>
     </button>
   </div>
-  <span data-part="timeline" class="prog"><i style:width="{frac * 100}%"></i></span>
+  <span data-part="timeline" class="prog"><i style:transform="scaleX({frac})"></i></span>
   {/if}
 </div>
 
@@ -311,7 +311,7 @@
   .play i { display: grid; place-items: center; transition: transform .26s var(--ease-spring); }
   .play:global(.pressing) i { transform: scale(.86); transition-duration: .09s; transition-timing-function: var(--ease); }
   .prog { position: absolute; z-index: 1; left: 8px; right: 8px; bottom: 0; height: 2px; border-radius: 1px; background: rgba(255, 255, 255, .12); }
-  .prog i { display: block; height: 100%; border-radius: inherit; background: #fff; }
+  .prog i { display: block; transform-origin: left; will-change: transform; height: 100%; border-radius: inherit; background: #fff; }
   /* Side rail: song on top, progress line, then like / play / next in a row. */
   .mini.stacked { height: auto; flex-direction: column; align-items: stretch; gap: 0; padding: 0 8px 8px; }
   .stacked .open { flex: none; height: 64px; }

@@ -1,7 +1,7 @@
 <script lang="ts">
   // views.rs home: page column gap 24 (greeting heading, home cards, then
   // sections with gap 10): Recently played (songs and artists, newest
-  // first, 12), New from artists you follow, Recommended, Popular. "Show
+  // first, 12), New from artists you follow, Recommended, Glyph Charts. "Show
   // all" opens the full list (Recent) or a Section page. Empty parts are
   // left out (no greeting/cards for a new library, no empty Recently
   // played). While the feeds load: ASCII skeleton cards.
@@ -111,9 +111,10 @@
   const mixes = $derived(showRecs && tasteOn ? (app.home.mixes ?? []).filter((m) => m.tracks.length > 0) : []);
   const trending = $derived(uniqBy(app.home.trending.filter((x) => app.allowed(x)), trackKey));
   const communityLiked = $derived(uniqBy((app.home.community_liked ?? []).filter((x) => app.allowed(x)), trackKey));
+  const hot = $derived(uniqBy((app.home.community_hot ?? []).filter((x) => app.allowed(x)), trackKey));
   const communityPlayed = $derived(uniqBy((app.home.community_played ?? []).filter((x) => app.allowed(x)), trackKey));
   const releases = $derived(uniqBy(app.home.new_releases, (r) => r.id).filter((r) => !isReleaseHidden(r)));
-  const loading = $derived(app.home.loading && !recs.length && !trending.length && !mixes.length && !communityLiked.length && !communityPlayed.length);
+  const loading = $derived(app.home.loading && !recs.length && !hot.length && !mixes.length && !communityLiked.length && !communityPlayed.length);
   // Only evaluated for a look that asks for native Home blocks. Keep these
   // tracks in the app, using the same filtered feeds as the built-in shelves.
   const feeds = $derived({
@@ -161,7 +162,7 @@
   {/if}
   <PluginSlot place="home.top" />
   {#key app.account?.handle}
-    <Community played={showPlayed ? communityPlayed : []} liked={showLiked ? communityLiked : []}
+    <Community hot={showPlayed ? hot : []} played={showPlayed ? communityPlayed : []} liked={showLiked ? communityLiked : []}
       showArtists={showPlayed} showPeople={parts.includes("people")} {sections} />
   {/key}
   {#snippet sections(charts: Snippet, people: Snippet)}
@@ -211,7 +212,7 @@
       {:else if part === "personalized"}
         {#if showRecs && tasteOn}
           <Personalized recent={recentSongs} candidates={[...recs, ...mixes.flatMap((m) => m.tracks)]}
-            popular={[...trending, ...communityPlayed, ...communityLiked]} />
+            popular={[...hot, ...trending, ...communityPlayed, ...communityLiked]} />
         {/if}
       {:else if part === "recs"}
         {#if showRecs && (loading || recs.length)}
@@ -230,19 +231,6 @@
         {@render charts()}
       {:else if part === "people"}
         {@render people()}
-      {:else if part === "trending"}
-        {#if loading || trending.length}
-          <SkeletonSwap {loading}>
-            {#snippet skeleton()}
-              <HomeSection section={part} icon="headphones" title={t("home.trending")} accent={t("home.trending.hl")}>
-                <HScroll>{#each Array(7) as _, i}<CardSkeleton id="home-trend" {i} />{/each}</HScroll>
-              </HomeSection>
-            {/snippet}
-            <HomeSection section={part} icon="headphones" title={t("home.trending")} accent={t("home.trending.hl")} more={showAll(t("home.trending"), "headphones", trending, "trending")}>
-              <HScroll>{#each trending as tr, i (trackKey(tr))}<SongCard track={tr} onplay={() => app.play(trending, i)} />{/each}</HScroll>
-            </HomeSection>
-          </SkeletonSwap>
-        {/if}
       {/if}
     {/each}
   {/snippet}

@@ -6,7 +6,7 @@
   // artist, like 24, seek, transport (68 px play), device / share / queue,
   // then the lyrics card (accent tile), artist card, "Next in queue", and
   // song info card.
-  import { onDestroy, onMount, untrack } from "svelte";
+  import { onDestroy, onMount, tick, untrack } from "svelte";
   import { fade } from "svelte/transition";
   import Cover from "../components/Cover.svelte";
   import HeroSlide from "./HeroSlide.svelte";
@@ -100,8 +100,12 @@
     : phone.npRise > 0 ? Math.max(0, vh - 64 - phone.npRise) : null);
   const translate = (px: number) => `translate3d(0, ${px}px, 0)`;
 
+  let measured = $state(false);
   onMount(() => {
     phone.npMounted = true;
+    // The safe insets and measured body height change the cover geometry.
+    // Wait for that layout to reach the DOM before taking either endpoint.
+    void tick().then(() => { measured = true; });
     return () => {
       motion?.cancel();
       cancelExpansion();
@@ -117,8 +121,9 @@
     const bar = mini.getBoundingClientRect();
     if (!bar.height || bar.top < 0 || bar.bottom > innerHeight + 1) return;
     const radius = getComputedStyle(mini).borderTopLeftRadius;
-    const car = sheet.querySelector<HTMLElement>(".car, .art-fade");
-    const thumb = mini.querySelector('[data-part="player-open"] .cv');
+    const car = sheet.querySelector<HTMLElement>(".car, .bleed-hero");
+    // The previous slide comes first in the DOM, one bar width offscreen.
+    const thumb = mini.querySelector<HTMLElement>('[data-part="player-open"] .current .cv');
     // Finish the geometry before revealing the live bar. Offsets are in
     // eased progress, with the compact end at zero in both directions.
     const dock = DOCK;
@@ -141,6 +146,8 @@
     let top = 0;
     if (car && thumb && !low && !scrolled && thumb.clientWidth && car.clientWidth) {
       const small = thumb.getBoundingClientRect();
+      // During a track change the outgoing slide can already be leaving.
+      if (small.left < bar.left || small.right > bar.right) return;
       const large = car.getBoundingClientRect();
       top = Math.max(0, large.top - (small.top - bar.top));
       if (fullBleed) {
@@ -154,57 +161,55 @@
       const scaleY = small.height / large.height;
       const insetY = small.top - bar.top - (large.top - top);
       const compactCover = {
-        transformOrigin: "50% 0",
-        transform: `translateY(${insetY}px) scale(${scaleX}, ${scaleY})`,
+        transform: `translate3d(${dx}px, ${insetY}px, 0) scale(${scaleX}, ${scaleY})`,
       };
       animateArtwork(car, [
         compactCover,
         { ...compactCover, offset: dock },
-        { transformOrigin: "50% 0", transform: "translateY(0px) scale(1, 1)", offset: 1 },
+        { transform: "translate3d(0, 0, 0) scale(1, 1)", offset: 1 },
       ]);
-      animateArtwork(car, [
-        { translate: `${dx}px 0` },
-        { translate: `${dx}px 0`, offset: dock },
-        { translate: "0px 0", offset: 1 },
-      ]);
-      const cover = fullBleed ? car : car.querySelector<HTMLElement>(".current .cv");
-      if (cover) {
-        // Compensate for the scale of the parent so the visible corners
-        // stay close to the two covers' actual radii throughout the move.
-        const smallR = parseFloat(getComputedStyle(thumb).borderTopLeftRadius);
-        const largeR = parseFloat(getComputedStyle(cover).borderTopLeftRadius);
-        const steps = [0, 0.04, 0.08, 0.16, 0.25, 0.4, 0.55, 0.75, 1];
-        const corners = steps.map(k => {
-          const r = lerp(smallR, largeR, k);
-          return {
-            offset: lerp(dock, 1, k),
-            borderRadius: `${r / lerp(scaleX, 1, k)}px / ${r / lerp(scaleY, 1, k)}px`,
-          };
-        });
-        animateArtwork(cover, [{ ...corners[0], offset: 0 }, ...corners]);
-        if (fullBleed) {
-          // A square thumbnail becomes a rectangular crop. Keep the image
-          // square inside that moving window, including on short screens.
-          const image = car.querySelector<HTMLElement>(".hc.current");
-          if (image) {
-            const side = Math.max(large.width, large.height);
-            const center = `translate(${(large.width - side) / 2}px, ${(large.height - side) / 2}px)`;
-            const crop = steps.map(k => {
-              const w = lerp(small.width, large.width, k);
-              const h = lerp(small.height, large.height, k);
-              const zoom = Math.max(w, h) / side;
-              return {
-                offset: lerp(dock, 1, k),
-                width: `${side}px`, height: `${side}px`,
-                transform: `${center} scale(${zoom / lerp(scaleX, 1, k)}, ${zoom / lerp(scaleY, 1, k)})`,
-              };
-            });
-            animateArtwork(image, [{ ...crop[0], offset: 0 }, ...crop]);
-          }
-          animateArtwork(car, [
-            { maskSize: "100% 160%" }, { maskSize: "100% 160%", offset: dock },
-            { maskSize: "100% 100%", offset: 0.6 }, { maskSize: "100% 100%", offset: 1 },
+      const steps = [0, 0.04, 0.08, 0.16, 0.25, 0.4, 0.55, 0.75, 1];
+      if (fullBleed) {
+        // The sheet already clips the outer corners. Scale the static fade
+        // down past the thumbnail instead of repainting a mask every frame.
+        const fade = car.querySelector<HTMLElement>(".art-fade");
+        const image = car.querySelector<HTMLElement>(".hc.current");
+        if (fade && image) {
+          const side = Math.max(large.width, large.height);
+          const mask = steps.map(k => ({
+            k, offset: lerp(dock, 1, k),
+            stretch: 1 + Math.max(0, 0.6 - k),
+          }));
+          animateArtwork(fade, [
+            { transform: "scaleY(1.6)" },
+            ...mask.map(({ offset, stretch }) => ({ offset, transform: `scaleY(${stretch})` })),
           ]);
+          // Keep the square image centered and undistorted inside both
+          // transforms as the thumbnail becomes a rectangular crop.
+          const crop = mask.map(({ k, offset, stretch }) => {
+            const sx = lerp(scaleX, 1, k), sy = lerp(scaleY, 1, k);
+            const zoom = Math.max(large.width * sx, large.height * sy) / side;
+            const x = (large.width - side) / 2;
+            const y = (large.height / stretch - side) / 2;
+            return {
+              offset, width: `${side}px`, height: `${side}px`,
+              transform: `translate(${x}px, ${y}px) scale(${zoom / sx}, ${zoom / (sy * stretch)})`,
+            };
+          });
+          animateArtwork(image, [{ ...crop[0], offset: 0 }, ...crop]);
+        }
+      } else {
+        const cover = car.querySelector<HTMLElement>(".current .cv");
+        if (cover) {
+          const smallR = parseFloat(getComputedStyle(thumb).borderTopLeftRadius);
+          const largeR = parseFloat(getComputedStyle(cover).borderTopLeftRadius);
+          // A rounded clip can follow the scale without repainting the
+          // cover texture for every intermediate border radius.
+          const corners = steps.map(k => ({
+            offset: lerp(dock, 1, k),
+            clipPath: `inset(0px round ${lerp(smallR, largeR, k) / lerp(scaleX, 1, k)}px)`,
+          }));
+          animateArtwork(cover, [{ ...corners[0], offset: 0 }, ...corners]);
         }
       }
       // Keep the title and controls directly below the growing artwork.
@@ -352,6 +357,7 @@
   }
 
   $effect(() => {
+    if (!measured) return;
     const open = phone.npOpen, drag = dragY, reduce = fx.reduce;
     untrack(() => moveSheet(open, drag, reduce));
   });
@@ -793,7 +799,7 @@
           {#if remote}<span class="dev"><Icon name="cast" size={12} color="var(--accent)" />{remote.name}</span>{:else}<span class="a" style="display: flex; align-items: center; gap: 5px; min-width: 0"><span class="trunc"><Decode text={cur.artist} key={metaKey} dur={0.56} /></span><SongBadges track={cur} rating={rating(cur)} /></span>{/if}</span>
         <ToggleButton name="heart" size={20} on={app.isLiked(cur)} accent="var(--accent)" onclick={() => app.toggleLike(cur)} oncontextmenu={saveMenu(cur)} />
         <span class="p34" onclick={(e) => { e.stopPropagation(); app.togglePlay(); }} onkeydown={() => {}} role="button" tabindex="-1"><PlayGlyph loading={app.loading} playing={app.playing} size={13} button={34} /></span>
-        <span class="prog"><i style:width="{frac * 100}%"></i></span>
+        <span class="prog"><i style:transform="scaleX({frac})"></i></span>
       </button>
     {/if}
   </div>
@@ -850,7 +856,7 @@
             <button data-part="player-artist" class="ar trunc" onclick={() => {
               const list = splitArtists(cur.artist);
               if (list.length > 1) app.openCtx({ x: 0, y: 0, track: cur, artists: list });
-              else { app.openArtistPage(cur.artist); close(); }
+              else { app.openArtistPage(list[0] ?? cur.artist); close(); }
             }}><Decode text={cur.artist} key={metaKey} dur={0.56} /></button>
             <SongBadges track={cur} rating={rating(cur)} />
             </span>
@@ -992,6 +998,7 @@
   .hz { position: absolute; inset: 0; transform-origin: 50% 40%; }
   .hc { position: absolute; top: 0; width: 100%; height: 100%; }
   .sheet.moving { will-change: transform; }
+  .sheet.moving .car, .sheet.moving .bleed-hero, .art-fade { transform-origin: 50% 0; }
   .sheet.moving::before, .sheet.moving::after { animation-play-state: paused; }
   /* Paused snow still needs a full sheet texture. Skip painting theme
      overlays until the first opening settles. Keep them on later pulls. */
@@ -1031,7 +1038,7 @@
   .dev { display: flex; align-items: center; gap: 5px; font-size: calc(12px * var(--k)); color: var(--accent); }
   .p34 { flex: none; width: 34px; height: 34px; border-radius: 50%; background: #fff; display: grid; place-items: center; }
   .prog { position: absolute; left: 16px; right: 16px; bottom: 0; height: 2px; border-radius: 1px; background: rgba(255, 255, 255, .12); }
-  .prog i { display: block; height: 100%; background: #fff; border-radius: inherit; }
+  .prog i { display: block; transform-origin: left; will-change: transform; height: 100%; background: #fff; border-radius: inherit; }
   .body { position: relative; z-index: 1; flex: 1; min-height: 0; overscroll-behavior-y: contain; }
   .content { padding: 12px 24px calc(var(--safe-bottom, env(safe-area-inset-bottom)) + 32px); display: flex; flex-direction: column; }
   .vstage { margin: 2px -8px 0; }

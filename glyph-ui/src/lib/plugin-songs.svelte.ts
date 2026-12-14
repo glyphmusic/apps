@@ -37,7 +37,7 @@ function matches(w: SongWhen, t: Track): boolean {
   if (w.playing !== undefined && app.isCurrent(t) !== w.playing) return false;
   if (w.artists?.length) {
     const a = t.artist.toLowerCase();
-    const names = a.split(/[,&;/]/).map((n) => n.split(" feat")[0].trim().replace(/\.$/, ""));
+    const names = a.split(/[,;/]|\s+&\s+/).map((n) => n.split(" feat")[0].trim().replace(/\.$/, ""));
     if (!w.artists.some((x) => a === x || names.includes(x))) return false;
   }
   if (w.words?.length && !w.words.some((x) => t.title.toLowerCase().includes(x))) return false;

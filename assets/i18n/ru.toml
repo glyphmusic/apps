@@ -5,6 +5,8 @@
 "nav.back" = "Назад"
 "nav.forward" = "Вперёд"
 
+"playlist.one_save" = "{n} сохранение"
+"playlist.n_saves" = "{n} сохранений"
 "common.n_songs" = "Песен: {n}"
 "common.play" = "Слушать"
 "common.pause" = "Пауза"
@@ -3084,6 +3086,8 @@
 "discover.charts" = "Чарты Glyph"
 "discover.played" = "Чаще слушают"
 "discover.loved" = "Любимые"
+"discover.hot" = "Сейчас в тренде"
+"discover.hot_period" = "Последние 12 часов"
 "discover.saved" = "Песни, которые сохранило больше всего слушателей"
 "discover.plays" = "Прослушиваний: {n}"
 "discover.saves" = "Сохранений: {n}"
