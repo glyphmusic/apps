@@ -33,9 +33,10 @@
 
   let w = $state(390);
   let listEl: HTMLDivElement | undefined = $state();
-  const section = $derived(app.section ?? { title: "", icon: "music-2", tracks: [] as Track[] });
-  import { ruleTracks, smart } from "../smart-library.svelte";
+  import ListCover from "../components/ListCover.svelte";
+  import { editRule, ruleTracks, smart } from "../smart-library.svelte";
   const rule = $derived(app.section?.smartRule ? smart.rules.find((r) => r.id === app.section?.smartRule) : null);
+  const section = $derived(rule && app.section ? { ...app.section, title: rule.name } : app.section ?? { title: "", icon: "music-2", tracks: [] as Track[] });
   const tracks = $derived(rule ? ruleTracks(rule) : section.tracks);
   const art = $derived(Math.min(280, Math.max(140, w * 0.62)));
   const radius = $derived(Math.min(12, Math.max(6, art * 0.06)));
@@ -52,7 +53,7 @@
     void artSig;
     const ds = dataSaver;
     const ts = tracks.slice(0, 12);
-    if (ts.length < 2 || section.mix) { mosaicUrls = []; return; }
+    if (ts.length < 2 || rule || section.mix) { mosaicUrls = []; return; }
     let alive = true;
     const ac = new AbortController();
     const b = backend();
@@ -203,7 +204,9 @@
         style:opacity={scrollFx ? undefined : coverFx.opacity}
       >
         <span class="box" style:width="{art}px" style:height="{art}px" style:--r={cornerPx(radius)}>
-          {#if section.mix}
+          {#if rule}
+            <ListCover list={{ kind: "smart", id: rule.id, cover: rule.cover }} size={art} />
+          {:else if section.mix}
             <MixCover size={art} hue={section.accentHue ?? 316} id={section.mix.id} label={section.mix.label} radius={cornerPx(radius)} />
           {:else if mosaicUrls.length >= 2}
             <span class="mo m{Math.min(4, mosaicUrls.length)}">
@@ -235,6 +238,10 @@
         {:else}
           <IconAction name="arrow-down-to-line" label={t("tip.download")} onclick={() => app.download(tracks)} oncontextmenu={(e) => app.openDownloadMenu(e, tracks)} />
         {/if}
+      {/if}
+      {#if rule}
+        {@const selected = rule}
+        <IconAction name="pencil" label={t("list.edit")} onclick={() => editRule(selected)} />
       {/if}
       {#if section.canSavePlaylist && tracks.length}
         <IconAction name={savedCopy ? "list-checks" : "list-plus"} label={t(savedCopy ? "taste.mix.remove_playlist" : "taste.mix.save_playlist")} onclick={saveAsPlaylist} />

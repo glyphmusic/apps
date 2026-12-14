@@ -71,7 +71,7 @@
       if (filter === 0 && app.library.downloads.length) out.push({ l: { kind: "downloads" }, kind: pl });
       // Playlists in a folder show inside it; a search finds them anyway.
       for (const p of app.library.playlists) {
-        if (inFolder.has(p.id) && !searching) continue;
+        if (isSmartPlaylist(p.id) || (inFolder.has(p.id) && !searching)) continue;
         out.push({ l: { kind: "playlist", id: p.id }, kind: t(scopeKey(p)) });
       }
     }
@@ -191,6 +191,7 @@
     phone.libFilter = next;
   };
 
+  import { isSmartPlaylist } from "../smart-library.svelte";
   import SmartLists from "./lists/SmartLists.svelte";
   import { editRule, smart } from "../smart-library.svelte";
   type LibAction = "smart" | "local" | "migrate" | "stats" | "taste" | "new" | "folder";

@@ -6,6 +6,7 @@ import { listSortDirs } from "../../ui.svelte";
 import { backend } from "../../api/backend";
 import { listId, primaryArtist, splitArtists, trackKey, type ArtistPage, type Library, type ListKey, type Playlist, type Track } from "../../api/types";
 import { t, tf } from "../../i18n.svelte";
+import { editRule, smart } from "../../smart-library.svelte";
 import { pickSquarePicture } from "../../picture";
 import { listShuffleAction } from "./shuffle-action";
 
@@ -219,6 +220,8 @@ export function toggleInPlaylist(id: string, tr: Track) {
 
 export function openNameDialog(tracks: Track[] = [], rename: string | null = null) {
   app.ctx = null;
+  const rule = rename && smart.rules.find((r) => r.playlistId === rename);
+  if (rule) return editRule(rule);
   app.nameDialog = { tracks, rename, initial: rename ? app.playlist(rename)?.name ?? "" : "" };
 }
 /** lists.rs remove_shown: removes the row shown at `i` (the rows may be

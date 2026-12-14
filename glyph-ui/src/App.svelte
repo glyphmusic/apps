@@ -7,7 +7,7 @@
   import { onMount, tick, untrack } from "svelte";
   import { slide } from "svelte/transition";
   import { cubicOut } from "svelte/easing";
-  import { loadSmart, watchDownloads } from "./lib/smart-library.svelte";
+  import { loadSmart, watchDownloads, watchSmartPlaylists } from "./lib/smart-library.svelte";
   import { loadSound, listenForSound } from "./lib/audio-intelligence.svelte";
   import { app } from "./lib/state.svelte";
   import { audioFx } from "./lib/audio-fx.svelte";
@@ -145,6 +145,9 @@
   });
   $effect(() => {
     if (app.ready && !mini && !share && profileScope) return watchDownloads();
+  });
+  $effect(() => {
+    if (app.ready && !mini && !share && profileScope) return watchSmartPlaylists();
   });
   const audioEnabled = $derived(app.ready && app.config.taste?.enabled !== false && !app.config.visuals.performance_mode);
   const sampling = $derived.by(() => {

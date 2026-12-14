@@ -1,4 +1,3 @@
-import { cubicOut } from "svelte/easing";
 import { smart } from "../smart-library.svelte";
 import { app } from "../state.svelte";
 import { collab } from "../collab.svelte";
@@ -247,28 +246,6 @@ export function shouldClose(dist: number, vel: number, threshold = SWIPE_ACT): b
   return dist > threshold;
 }
 
-/**
- * The curve phone sheets move on: a quick start that slows down gently at
- * the end, like a sheet that is thrown and lands (cubic-bezier(.32, .72, 0, 1)).
- */
-export function sheetEase(t: number): number {
-  if (t <= 0) return 0;
-  if (t >= 1) return 1;
-  // Finds the curve's x for t (a few Newton steps), then returns its y.
-  const x1 = 0.32, y1 = 0.72, x2 = 0, y2 = 1;
-  const cx = 3 * x1, bx = 3 * (x2 - x1) - cx, ax = 1 - cx - bx;
-  const cy = 3 * y1, by = 3 * (y2 - y1) - cy, ay = 1 - cy - by;
-  let u = t;
-  for (let i = 0; i < 6; i++) {
-    const x = ((ax * u + bx) * u + cx) * u - t;
-    const d = (3 * ax * u + 2 * bx) * u + cx;
-    if (Math.abs(x) < 1e-5 || Math.abs(d) < 1e-6) break;
-    u -= x / d;
-  }
-  u = Math.min(1, Math.max(0, u));
-  return ((ay * u + by) * u + cy) * u;
-}
-
 /** While a sheet moves, the moving background and loading shimmer wait. */
 export function quietWhileMoving(ms: number) {
   if (ms <= 1) return;
@@ -276,42 +253,58 @@ export function quietWhileMoving(ms: number) {
   suspendBackground(ms + 60);
 }
 
-export function sheetIn(_node: HTMLElement, opts: { axis?: "x" | "y"; dir?: 1 | -1; duration?: number } = {}) {
-  const axis = opts.axis === "x" ? "X" : "Y";
-  const dir = opts.dir ?? 1;
-  const duration = fx.reduce ? 1 : (opts.duration ?? 340);
-  quietWhileMoving(duration);
-  return {
-    duration,
-    easing: sheetEase,
-    css: (t: number) => `transform: translate${axis}(${((1 - t) * dir * 100).toFixed(3)}%);`,
+// Svelte keeps the sheet mounted for the transition duration. Use one native
+// animation from the first paint, without a gap between a delay and a slide.
+// Svelte can reuse a transition after a reversal. Return factories below
+// so each direction samples the current position again.
+const sheetSlides = new WeakMap<HTMLElement, Animation>();
+
+function slideSheet(node: HTMLElement, from: string, to: string, duration: number, opening: boolean, round = false) {
+  sheetSlides.get(node)?.cancel();
+  sheetSlides.delete(node);
+  if (duration) {
+    quietWhileMoving(duration);
+    // Keep exit corners constant and release them if the slide reverses.
+    const r = round ? `${(22 * cornerK("dialogs")).toFixed(1)}px` : "";
+    const corners = round ? { borderRadius: `${r} ${r} 0 0` } : {};
+    const slide = node.animate([{ ...corners, transform: from }, { ...corners, transform: to }], {
+      duration,
+      easing: opening ? "cubic-bezier(.32,.72,0,1)" : "cubic-bezier(.33,1,.67,1)",
+      // Release the transform to dragging at rest. On exit, stay offscreen
+      // until the backdrop and any nested transitions have also finished.
+      fill: opening ? "backwards" : "both",
+    });
+    sheetSlides.set(node, slide);
+  }
+  return { duration };
+}
+
+export function sheetIn(node: HTMLElement, opts: { axis?: "x" | "y"; dir?: 1 | -1; duration?: number } = {}) {
+  return () => {
+    const axis = opts.axis === "x" ? "X" : "Y";
+    const dir = opts.dir ?? 1;
+    const duration = fx.reduce ? 0 : (opts.duration ?? 340);
+    const previous = sheetSlides.get(node);
+    const from = previous && previous.playState !== "idle"
+      ? getComputedStyle(node).transform
+      : `translate${axis}(${dir * 100}%)`;
+    return slideSheet(node, from, `translate${axis}(0%)`, duration, true);
   };
 }
 
 export function sheetOut(node: HTMLElement, opts: { axis?: "x" | "y"; dir?: 1 | -1; duration?: number; radius?: boolean } = {}) {
-  const axis = opts.axis === "x" ? "X" : "Y";
-  const dir = opts.dir ?? 1;
-  const cs = getComputedStyle(node);
-  const m = new DOMMatrix(cs.transform);
-  const start = axis === "X" ? m.m41 : m.m42;
-  const end = dir * ((axis === "X" ? node.offsetWidth : node.offsetHeight) || (axis === "X" ? innerWidth : innerHeight));
-  // Round corners right away instead of growing them on the way: the
-  // phone can only slide a sheet smoothly on its own (GPU) when the slide
-  // changes nothing but the position.
-  if (opts.radius) {
-    const r = `${(22 * cornerK("dialogs")).toFixed(1)}px`;
-    node.style.transition = "none";
-    node.style.borderRadius = `${r} ${r} 0 0`;
-  }
-  // Already pulled most of the way down: the rest takes less time, so a
-  // flicked sheet keeps its speed instead of slowing down.
-  const left = end ? Math.min(1, Math.max(0, (end - start) / end)) : 1;
-  const duration = fx.reduce ? 1 : Math.round((opts.duration ?? 220) * (0.45 + 0.55 * left));
-  quietWhileMoving(duration);
-  return {
-    duration,
-    easing: cubicOut,
-    css: (_t: number, u: number) => `transform: translate${axis}(${(start + (end - start) * u).toFixed(1)}px);`,
+  return () => {
+    const axis = opts.axis === "x" ? "X" : "Y";
+    const dir = opts.dir ?? 1;
+    const cs = getComputedStyle(node);
+    const m = new DOMMatrix(cs.transform);
+    const start = axis === "X" ? m.m41 : m.m42;
+    const end = dir * ((axis === "X" ? node.offsetWidth : node.offsetHeight) || (axis === "X" ? innerWidth : innerHeight));
+    // Already pulled most of the way down: the rest takes less time, so a
+    // flicked sheet keeps its speed instead of slowing down.
+    const left = end ? Math.min(1, Math.max(0, (end - start) / end)) : 1;
+    const duration = fx.reduce ? 0 : Math.round((opts.duration ?? 220) * (0.45 + 0.55 * left));
+    return slideSheet(node, `translate${axis}(${start}px)`, `translate${axis}(${end}px)`, duration, false, opts.radius);
   };
 }
 
@@ -464,7 +457,7 @@ export function installAndroidBack() {
     if (app.view === "library" && phone.libSearch) { phone.libSearch = false; phone.libQuery = ""; return true; }
     if (app.view === "library" && app.libraryFolder) { app.libraryFolder = null; return true; }
     if (app.view === "stats" && statsState.recap) { statsState.recap = null; return true; }
-    if (app.view === "server" && admin.sub) { admin.sub = ""; return true; }
+    if (app.view === "server" && admin.back()) return true;
     if (app.history.length > 0) { app.back(); return true; }
     if (app.view !== "home") { app.navigate("home"); return true; }
     return false;

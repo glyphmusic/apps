@@ -1568,7 +1568,7 @@ class App {
   }
   back() {
     if (this.view === "stats" && statsState.recap && !this.settingsOpen) { statsState.recap = null; return; }
-    if (this.view === "server" && admin.sub && !this.settingsOpen) { admin.sub = ""; return; }
+    if (this.view === "server" && !this.settingsOpen && admin.back()) return;
     this.sharedPreview = null;
     const r = this.history.pop();
     this.settingsOpen = false;

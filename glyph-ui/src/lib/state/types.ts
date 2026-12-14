@@ -61,6 +61,7 @@ export interface CtxMenu {
   /** The people of a playlist made together: pick whose profile to open. */
   people?: Person[] | null;
   list?: ListKey | null;
+  smartRule?: string;
   /** Library folder (its id). */
   folder?: string | null;
   /** Right-click on the library background or Library sidebar item: quick actions menu. */

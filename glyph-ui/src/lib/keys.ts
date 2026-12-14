@@ -145,6 +145,10 @@ export function installKeys(focusSearch: () => void): () => void {
       if (e.key === "Escape") app.artistAbout = null;
       return;
     }
+    if (app.compact && app.addSongsOpen) {
+      if (e.key === "Escape") app.addSongs = null;
+      return;
+    }
     if (app.compact && app.playlistCheckId) {
       if (e.key === "Escape") app.playlistCheckId = null;
       return;

@@ -39,10 +39,10 @@
   import { asciiCoverSrc } from "../ascii-cover.svelte";
   import { accentHueSat, drawTileField, mixBg, type TileShape } from "../brand/mix-cover";
   import MixCover from "../brand/MixCover.svelte";
-  let { list, size = 36 }: { list: ListKey; size?: number } = $props();
+  let { list, size = 36 }: { list: ListKey | { kind: "smart"; id: string; cover?: string }; size?: number } = $props();
   const r = $derived(Math.min(12, Math.max(6, size * 0.06)));
   const accent = $derived(themeColors(app.config?.visuals.theme ?? "glyph").accent);
-  const tracks = $derived(app.listTracks(list).slice(0, 8));
+  const tracks = $derived(list.kind === "smart" ? [] : app.listTracks(list).slice(0, 8));
   const coverTrack = $derived(list.kind === "album" ? (list.cover ?? tracks[0] ?? null) : (tracks[0] ?? null));
   const own = $derived(list.kind === "playlist" ? app.playlist(list.id) : undefined);
   let failedCover = $state<string | null>(null);
@@ -122,6 +122,7 @@
   const artistOffset = $derived(size >= 96 ? (app.compact ? 2 : 4) : -2);
   const tile = $derived(
     list.kind === "liked" ? { bg: accentTile(0.22, 0.45, accent), icon: "heart-fill", fg: "var(--accent)" }
+    : list.kind === "smart" ? { bg: accentTile(0.22, 0.45, accent), icon: "sparkles", fg: "var(--accent)" }
     : list.kind === "recent" ? { bg: "var(--card)", icon: "history", fg: "rgba(255,255,255,.75)" }
     : list.kind === "downloads" ? { bg: accentTile(0.16, 0.3, accent), icon: "download", fg: "var(--accent)" }
     : null,
@@ -144,7 +145,10 @@
   }
 </script>
 
-{#if list.kind === "mix"}
+{#if list.kind === "smart" && list.cover && list.cover !== failedCover}
+  {@const picture = list.cover}
+  <img class="one" src={picture} onerror={() => failedCover = picture} alt="" decoding="async" style:width="{size}px" style:height="{size}px" style:border-radius={cornerPx(r)} />
+{:else if list.kind === "mix"}
   <MixCover {size} hue={list.hue ?? 316} id={list.id} label={size >= 120 ? (list.label ?? "") : ""} radius={cornerPx(r)} />
 {:else if isArtistLiked && list.kind === "artist_liked"}
   <div class="artist-wrap" style:width="{size}px" style:height="{size}px">
@@ -163,7 +167,7 @@
   </div>
 {:else if tile}
   <div class="tile" style:width="{size}px" style:height="{size}px" style:border-radius={cornerPx(r)} style:background={mixBg(tone.hue, tone.sat)}>
-    <canvas use:paintTile={{ s: size, hue: tone.hue, sat: tone.sat, id: list.kind === "recent" || list.kind === "downloads" ? list.kind : "liked", isz }} aria-hidden="true"></canvas>
+    <canvas use:paintTile={{ s: size, hue: tone.hue, sat: tone.sat, id: list.kind === "smart" || list.kind === "recent" || list.kind === "downloads" ? list.kind : "liked", seed: list.kind === "smart" ? list.id : undefined, isz }} aria-hidden="true"></canvas>
     <span class="ic"><Icon name={tile.icon} size={isz} color={tile.fg} /></span>
   </div>
 {:else if playlistCover && playlistCover !== failedCover}

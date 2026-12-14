@@ -6,7 +6,7 @@
   import { t, tf } from "../../i18n.svelte";
   import { imageOf } from "../../collab.svelte";
   import { fx } from "../../ui.svelte";
-  import { smoothSize } from "../../motion";
+  import ExpandableRows from "../../components/ExpandableRows.svelte";
   import Skeleton from "../../components/Skeleton.svelte";
   import Avatar from "../profile/Avatar.svelte";
   import { profileError } from "../profile/crop.svelte";
@@ -19,7 +19,6 @@
   let panel: HTMLDivElement;
   let filter = $state("");
   let query = $state("");
-  let expanded = $state(false);
   let busy = $state("");
   let searching = $state(false);
   let results = $state<NonNullable<PublicSearch["profiles"]>>([]);
@@ -38,15 +37,14 @@
       rows: profiles.filter((p) => p.fans.includes(i)),
     })).filter((o) => o.rows.length),
   ]);
-  // Fill the three reserved places when there are only one or two taste matches.
-  const defaultFilter = $derived(similar.length >= 3 ? "similar" : "public");
+  const PREVIEW = 4;
+  const defaultFilter = $derived(similar.length >= PREVIEW ? "similar" : "public");
   const active = $derived(options.find((o) => o.value === filter) ?? options.find((o) => o.value === defaultFilter)!);
   const shown = $derived(term ? results : active.rows);
   const loading = $derived(term ? searching : pending);
 
   function pick(key: string) {
     query = "";
-    expanded = false;
     filter = key;
   }
   export async function meet(index: number) {
@@ -84,12 +82,10 @@
   }
 </script>
 
-<div bind:this={panel} class="people" use:smoothSize={{ axis: "y" }}>
+<div bind:this={panel} class="people">
   <HomeSection section="people" title={t("discover.find")} icon="users"
     loadingPicker={!term && pending}
-    picker={!term && options.length > 1 ? { value: active.value, options, onpick: pick } : undefined}
-    more={shown.length > 3 && !term ? () => { expanded = !expanded; } : undefined}
-    moreLabel={expanded ? t("artist.show_less") : undefined}>
+    picker={!term && options.length > 1 ? { value: active.value, options, onpick: pick } : undefined}>
     <label class="field">
       <Icon name="search" size={17} color="var(--dim)" />
       <input type="search" bind:value={query} maxlength="21" placeholder={t("discover.search")}
@@ -97,7 +93,7 @@
     </label>
     {#if loading}
       <div class="slots" aria-busy="true" aria-label={t("common.loading")}>
-        {#each [0, 1, 2] as i}
+        {#each Array(PREVIEW + 1) as _, i}
           <div class="placeholder">
             <Skeleton w={44} h={44} round id="person-{i}" />
             <Skeleton w={76 + 12 * i} h={13} id="handle-{i}" />
@@ -108,33 +104,38 @@
     {:else if term && !results.length}
       <span class="hint">{t("search.none.title")}</span>
     {:else}
-      {#each shown.slice(0, expanded || term ? shown.length : 3) as hit (hit.handle)}
-        {@const person = profiles.find((p) => p.handle === hit.handle)}
-        <div class="person">
-          <button class="identity" onclick={() => app.openProfilePage(hit.handle)}>
-            <Avatar src={imageOf(hit.handle, hit.avatar)} size={44} flat />
-            <span class="bio">
-              <span class="trunc">@{hit.handle}</span>
-              {#if person?.artists.length}
-                <span class="artists trunc">{person.artists.join(" · ")}</span>
+      {#key term || active.value}
+        <ExpandableRows count={shown.length} preview={PREVIEW} moreLabel={t("home.show_all")}>
+          {#snippet row(i: number)}
+            {@const hit = shown[i]}
+            {@const person = profiles.find((p) => p.handle === hit.handle)}
+            <div class="person">
+              <button class="identity" onclick={() => app.openProfilePage(hit.handle)}>
+                <Avatar src={imageOf(hit.handle, hit.avatar)} size={44} flat />
+                <span class="bio">
+                  <span class="trunc">@{hit.handle}</span>
+                  {#if person?.artists.length}
+                    <span class="artists trunc">{person.artists.join(" · ")}</span>
+                  {/if}
+                </span>
+              </button>
+              {#if person}
+                {#if taste && person.match_percent != null}
+                  <span class="match" title={t("match.title")}>{person.match_percent}%</span>
+                {/if}
+                <button class="follow" class:on={person.follows} disabled={!!busy} aria-pressed={person.follows}
+                  aria-label={(person.follows ? t("artist.unfollow") : t("artist.follow")) + " @" + hit.handle}
+                  onclick={() => follow(person)}>
+                  <Icon name={person.follows ? "check" : "plus"} size={14} color="currentColor" />
+                  {t(person.follows ? "artist.following" : "artist.follow")}
+                </button>
+              {:else}
+                <Icon name="chevron-right" size={15} color="var(--dim)" />
               {/if}
-            </span>
-          </button>
-          {#if person}
-            {#if taste && person.match_percent != null}
-              <span class="match" title={t("match.title")}>{person.match_percent}%</span>
-            {/if}
-            <button class="follow" class:on={person.follows} disabled={!!busy} aria-pressed={person.follows}
-              aria-label={(person.follows ? t("artist.unfollow") : t("artist.follow")) + " @" + hit.handle}
-              onclick={() => follow(person)}>
-              <Icon name={person.follows ? "check" : "plus"} size={14} color="currentColor" />
-              {t(person.follows ? "artist.following" : "artist.follow")}
-            </button>
-          {:else}
-            <Icon name="chevron-right" size={15} color="var(--dim)" />
-          {/if}
-        </div>
-      {/each}
+            </div>
+          {/snippet}
+        </ExpandableRows>
+      {/key}
     {/if}
   </HomeSection>
 </div>

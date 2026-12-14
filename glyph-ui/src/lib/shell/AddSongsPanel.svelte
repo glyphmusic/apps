@@ -32,6 +32,7 @@
   import { rating, type SearchResults, type Track } from "../api/types";
   import { isUnavailable, checkUnavailable } from "../unavailable.svelte";
 
+  let { sheet = false }: { sheet?: boolean } = $props();
   const a = $derived(app.addSongs);
   const id = $derived(a?.id ?? "");
   const tab = $derived(a?.tab ?? 0);
@@ -76,10 +77,12 @@
     let alive = true;
     suggLoading = true;
     backend().call<Track[]>("add_suggestions", { id: pid }).then((v) => { if (alive) { sugg = (v ?? []).filter((x) => app.allowed(x)); suggLoading = false; } });
-    return () => { alive = false; };
+    return () => { alive = false; clearTimeout(timer); seq++; };
   });
 
-  function onInput() {
+  function onInput(value: string) {
+    query = value;
+    scrollEl?.scrollTo(0, 0);
     clearTimeout(timer);
     const mine = ++seq, text = q;
     results = [];
@@ -123,10 +126,10 @@
   $effect(() => { for (const tr of songs) checkUnavailable(tr); });
 </script>
 
-<div class="ap">
+<div class="ap" class:sheet>
   <div class="head">
     <div class="ttl">{t("add.title")}</div>
-    <IconButton name="x" size={16} onclick={() => (app.addSongs = null)} />
+    <IconButton name="x" size={sheet ? 22 : 16} onclick={() => (app.addSongs = null)} />
   </div>
   {#if !q}
     <div class="tabs" transition:slide={{ duration: 160 }}><Segmented fill value={tab} options={tabOptions} onpick={setTab} /></div>
@@ -134,7 +137,7 @@
   {#if tab !== 3}
     <label class="search" transition:slide={{ duration: 160 }}>
       <Icon name="search" size={14} color="var(--dim)" />
-      <input bind:value={query} oninput={onInput} placeholder={t("add.search")} spellcheck="false" />
+      <input value={query} oninput={(e) => onInput(e.currentTarget.value)} placeholder={t("add.search")} aria-label={t("add.search")} spellcheck="false" />
     </label>
   {/if}
   <FadeScroll bind:el={scrollEl} pad="0 10px 10px">
@@ -179,7 +182,7 @@
                       <span class="t"><SongTitle badges={false} rating={rating(tr)} track={tr}>{tr.title}</SongTitle></span>
                       <span class="ar" style="display: flex; align-items: center; gap: 5px; min-width: 0"><span class="trunc">{tr.artist}</span><SongBadges track={tr} rating={rating(tr)} /></span>
                     </span>
-                    <ToggleButton name="circle-plus" onName="circle-check" size={18} on={added} accent="var(--accent)" notip onclick={() => toggle(tr)} />
+                    <ToggleButton name="circle-plus" onName="circle-check" size={sheet ? 24 : 18} label={t(added ? "ctx.remove" : "ctx.add_playlist") + ", " + tr.title} on={added} accent="var(--accent)" notip onclick={() => toggle(tr)} />
                   </div>
                 {/each}
               {/if}
@@ -219,4 +222,14 @@
   .tx { flex: 1; min-width: 0; display: flex; flex-direction: column; }
   .t { font-size: var(--sm); min-width: 0; }
   .ar { font-size: var(--xs); color: var(--dim); }
+  .ap.sheet { flex: 1; min-height: 0; background: transparent; border-radius: 0; }
+  .sheet .head { padding: 0 8px 8px 16px; touch-action: none; }
+  .sheet .ttl { font-size: calc(20px * var(--k)); }
+  .sheet .head :global(button), .sheet .row :global(.tb) { min-width: 44px; min-height: 44px; }
+  .sheet .tabs :global(.o) { height: 38px; }
+  .sheet .search { height: 44px; border-radius: 12px; }
+  .sheet .search input, .sheet .imp-in { font-size: 16px; }
+  .sheet .row { height: 60px; padding-right: 0; }
+  .sheet .t { font-size: var(--md); }
+  .sheet .ar { font-size: var(--sm); }
 </style>

@@ -239,6 +239,7 @@ pub async fn dispatch(core: &Arc<Core>, cmd: &str, args: Value) -> Result<Value,
             Ok(Value::Null)
         }
         "playlist_create" => ok(commands::playlist_create(core, req(&args, "name")?, req(&args, "tracks")?)),
+        "playlist_set_smart_tracks" => ok(commands::playlist_set_smart_tracks(core, req(&args, "id")?, req(&args, "tracks")?)),
         "playlist_rename" => {
             commands::playlist_rename(core, req(&args, "id")?, req(&args, "name")?);
             Ok(Value::Null)

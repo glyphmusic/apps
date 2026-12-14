@@ -176,6 +176,7 @@ fn main() {
             tauri_commands::like_many,
             tauri_commands::clear_liked,
             tauri_commands::playlist_create,
+            tauri_commands::playlist_set_smart_tracks,
             tauri_commands::playlist_rename,
             tauri_commands::playlist_delete,
             tauri_commands::playlist_restore,

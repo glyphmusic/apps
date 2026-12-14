@@ -165,6 +165,11 @@ pub fn clear_liked(core: C) {
 }
 
 #[tauri::command(rename_all = "snake_case")]
+pub fn playlist_set_smart_tracks(core: C, id: String, tracks: Vec<Track>) -> bool {
+    commands::playlist_set_smart_tracks(&core, id, tracks)
+}
+
+#[tauri::command(rename_all = "snake_case")]
 pub fn playlist_create(core: C, name: String, tracks: Vec<Track>) -> String {
     commands::playlist_create(&core, name, tracks)
 }

@@ -55,7 +55,7 @@ export function mixLabel(mix: { title: string; tags?: string[]; tracks: { artist
   return (tag || name || artist || "mix").toLowerCase();
 }
 
-export type TileShape = "liked" | "recent" | "downloads" | "playlist" | "album" | "folder" | "track";
+export type TileShape = "liked" | "recent" | "downloads" | "smart" | "playlist" | "album" | "folder" | "track";
 
 /** Extract HSL hue (0..360) and saturation (0..1) from a packed 0xRRGGBB theme accent. */
 export function accentHueSat(accent: number): { hue: number; sat: number } {
@@ -83,6 +83,7 @@ export function drawTileField(cv: HTMLCanvasElement, size: number, kind: TileSha
   const safeR = ((iconSize ?? size * 0.36) * 0.68) / size + 0.55 / n + 0.02;
   if (safeR >= 0.48) return;
   let s = hash(seed ? `${kind}:${seed}` : kind);
+  const motif = s % 4;
   const r = () => (s = (s * 16807) % 2147483647) / 2147483647;
   const step = size / n;
   ctx.fillStyle = `hsl(${hue} ${70 * sat}% 64%)`;
@@ -114,6 +115,17 @@ export function drawTileField(cv: HTMLCanvasElement, size: number, kind: TileSha
         const d = gy - heads[gx];
         if (d === 0) { ch = "v"; a = 0.85; } else if (d < 0 && d > -5) { ch = r() < 0.5 ? "0" : "1"; a = 0.55 + d * 0.1; }
         else if (r() < 0.3) { ch = r() < 0.5 ? "0" : "1"; a = 0.12; }
+      } else if (kind === "smart") {
+        // The rule ID fixes the motif, orientation and texture across renames.
+        const angle = Math.atan2(dy, dx);
+        const wave = motif === 0 ? Math.cos(angle * 5 + phase + dist * 9)
+          : motif === 1 ? Math.cos((dx + dy) * 8 * freq + phase)
+          : motif === 2 ? Math.cos((Math.abs(dx) + Math.abs(dy)) * 30 + phase)
+          : Math.cos(dy * 22 + Math.sin(dx * 9 + phase) * 2);
+        const ramp = [".:+*#", ".:/%#", ".:<>+", ".:~=*"][motif];
+        const strength = (wave + 1) * 0.4 + r() * 0.2;
+        ch = ramp[Math.floor(strength * ramp.length)];
+        a = 0.12 + strength * 0.64;
       } else if (kind === "playlist") {
         // Equalizer columns rising from the bottom
         const h = 1 - v;

@@ -169,6 +169,39 @@ pub(crate) fn is_member_playlist(core: &Core, id: &str) -> bool {
     core.st().library.playlist(id).is_some_and(|p| p.is_collab_member())
 }
 
+/// Materialize a smart rule in one library event. Keep addition dates for retained songs.
+pub fn playlist_set_smart_tracks(core: C, id: String, mut tracks: Vec<Track>) -> bool {
+    use glyph_core::sync::track_id;
+    let mut keys = HashSet::new();
+    tracks.retain(|t| keys.insert(track_id(t)));
+    tracks.truncate(glyph_core::library::playlist_track_limit());
+    {
+        let mut st = core.st();
+        let Some(p) = st.library.playlist_mut(&id) else { return false };
+        if p.collab.is_some() {
+            return false;
+        }
+        if p.tracks.iter().map(track_id).eq(tracks.iter().map(track_id)) {
+            return true;
+        }
+        let mut next = glyph_core::paths::now_ms();
+        let mut dates = std::collections::BTreeMap::new();
+        for track in &tracks {
+            let key = track_id(track);
+            let date = p.track_added_at.get(&key).copied().unwrap_or_else(|| {
+                next = next.saturating_add(1);
+                next
+            });
+            dates.insert(key, date);
+        }
+        p.track_added_by.retain(|key, _| dates.contains_key(key));
+        p.track_added_at = dates;
+        p.tracks = tracks;
+    }
+    core.library_changed();
+    true
+}
+
 pub fn playlist_rename(core: C, id: String, name: String) {
     let member = is_member_playlist(core, &id);
     lib(&core, |l| {

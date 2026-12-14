@@ -21,7 +21,7 @@
 // Demo data: "Sunday Morning" (pl-2) is shared with two people and has the
 // open invite link https://glyph.my/i/demo1234ab; one direct invite
 // ("Road Trip Radio" from sol_v, code demoinv001) waits to be accepted.
-import { fuzzyMatchText } from "../../fuzzy";
+import { fuzzyMatchText, fuzzyWordEq } from "../../fuzzy";
 import type { DemoCtx, DemoHandler } from "../demo";
 import type { CollabList, CollabPlaylist, CollabSummary, InviteInfo, PendingInvite, Person, Playlist, PlaylistHit, Track } from "../types";
 import { TRACKS, hash } from "../demo-data";
@@ -125,6 +125,23 @@ function joinSol(ctx: DemoCtx, inv: InviteInfo): CollabSummary {
 
 const NAMES = ["Evening Loop", "Gym Mix", "Slow Mornings"];
 const SEARCHABLE = ["rowan", "ida_m", "teo", "nora", "pim", "sol_v", "maria", "mailo"];
+
+function profileRank(handle: string, query: string): number {
+  if (handle === query) return 0;
+  if (handle.startsWith(query)) return 1;
+  if (handle.includes(query)) return 2;
+  if (fuzzyMatchText(handle, query)) return 3;
+  const needle = query.replaceAll("_", "");
+  if (needle.length < 3) return Infinity;
+  const compact = handle.replaceAll("_", "");
+  if (compact.includes(needle)) return 4;
+  const edits = needle.length >= 7 ? 2 : 1;
+  for (let end = needle.length - edits; end <= Math.min(compact.length, needle.length + edits); end++) {
+    if (fuzzyWordEq(needle, compact.slice(0, end))) return 4;
+  }
+  return Infinity;
+}
+
 
 export const handlers: Record<string, DemoHandler> = {
   collab_refresh: (ctx) => listOf(ctx),
@@ -239,7 +256,10 @@ export const handlers: Record<string, DemoHandler> = {
     if (!q) return { profiles: [], playlists: [] };
     const handle = q.replace(/^@/, "");
     const profiles = /^[a-z0-9_]{3,22}$/.test(handle) && /[a-z0-9]/.test(handle)
-      ? SEARCHABLE.filter((h) => fuzzyMatchText(h, handle)).map(person) : [];
+      ? SEARCHABLE.map((h) => ({ h, rank: profileRank(h, handle) }))
+          .filter(({ rank }) => Number.isFinite(rank))
+          .sort((a, b) => a.rank - b.rank)
+          .map(({ h }) => person(h)) : [];
     const hits: PlaylistHit[] = [];
     for (const h of SEARCHABLE) {
       const n = hash(h);

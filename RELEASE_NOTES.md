@@ -1,12 +1,6 @@
-# Glyph 0.19.0 - 2026-12-14
+# Glyph 0.19.1 - 2026-12-14
 
-- Choose and reorder sections on Home, preview the layout in Settings and find people who share your music taste.
-
-- Set up a profile, privacy and Home while an in-app account is being created. Existing accounts with untouched profiles get a shorter invitation. Reopen setup under Settings > Account.
-
-- On phones, the full-screen cover grows from the mini player thumbnail. It stays edge to edge during short pulls and shrinks back into the thumbnail as you drag farther down.
-- Scrolling over release notes now works in the changelog, update prompt and settings on desktop and mobile.
-- Artist pages keep scrolling when the pointer or finger is over a short biography.
-- On phones, tapping the down arrow returns the cover directly to the mini player. Dragging down keeps the cover centered through the first half of the gesture. A short, slow pull returns to full size. The artist banner has more room on tall screens.
-- F5 refreshes the current page without interrupting playback or losing your place in navigation. Holding F5 or pressing it repeatedly sends at most one refresh every five seconds.
-- The web player saves library changes before confirming them. Playlists, folders and liked songs survive a quick reload, and edits in one tab no longer overwrite changes from another tab.
+- On desktop, playlist check opens beside the playlist. Select a finding to jump to the exact song without starting playback. On phones, reopen the check from the top bar to return to the same finding. Rate findings with the thumbs or use the three dots to hide a finding, search for a song or remove it from the playlist. Hidden findings can be restored. Local ratings stay on your device.
+- Smart playlists keep the original dates for songs that still match when the rules change. Duplicate songs are removed in the same update.
+- On phones, add songs from a panel you can drag down to dismiss.
+- Signed-in listeners can help rank playlist findings with their ratings. Profile search also handles missing underscores and typing mistakes.

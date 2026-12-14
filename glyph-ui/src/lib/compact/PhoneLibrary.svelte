@@ -7,8 +7,7 @@
   // Android back closes it). Playlists inside a folder leave the top level.
   import { fade } from "svelte/transition";
   import Icon from "../components/Icon.svelte";
-  import SmartLists from "../pages/lists/SmartLists.svelte";
-  import { smart } from "../smart-library.svelte";
+  import { openRule, smart, isSmartPlaylist } from "../smart-library.svelte";
   import Chip from "../components/Chip.svelte";
   import ArtistAvatar from "../components/ArtistAvatar.svelte";
   import ListCover from "../components/ListCover.svelte";
@@ -30,7 +29,7 @@
   // Library search (header bar): matches names; playlists inside folders show too.
   const q = $derived(phone.libQuery.trim().toLowerCase());
   const hit = (name: string) => !q || name.toLowerCase().includes(q);
-  const hasSmart = $derived(!folder && f <= 1 && smart.rules.some((r) => hit(r.name)));
+  const rules = $derived(!folder && f <= 1 ? smart.rules.filter((r) => hit(r.name)) : []);
   const inFolder = $derived(q ? new Set<string>() : new Set((app.library.folders ?? []).flatMap((x) => x.playlists)));
   const folders = $derived(!folder && f <= 1 ? (app.library.folders ?? []).filter((x) => hit(x.name)) : []);
   const lists = $derived.by(() => {
@@ -45,7 +44,7 @@
       if (f === 0 && app.library.recent.length) out.push({ list: { kind: "recent" }, sub: pl });
       if (f === 0 && app.library.downloads.length) out.push({ list: { kind: "downloads" }, sub: `${pl} · ${tf("common.n_songs", { n: app.library.downloads.length })}` });
       for (const p of app.library.playlists) {
-        if (inFolder.has(p.id)) continue;
+        if (isSmartPlaylist(p.id) || inFolder.has(p.id)) continue;
         out.push({ list: { kind: "playlist", id: p.id }, sub: `${pl} · ${tf("common.n_songs", { n: p.tracks.length })}` });
       }
     }
@@ -53,7 +52,7 @@
     // Pinned lists show here too, as in the sidebar on a computer (an album
     // pinned without saving it, Recent or Downloads under a filter, ...).
     if (f === 0) for (const p of app.library.pinned) {
-      if (p.kind === "playlist" && inFolder.has(p.id)) continue;
+      if (p.kind === "playlist" && (isSmartPlaylist(p.id) || inFolder.has(p.id))) continue;
       if (out.some((x) => sameList(x.list, p))) continue;
       const n = app.listTracks(p).length;
       out.push({ list: p, sub: p.kind === "album" ? `${t("list.kind.album")} · ${p.artist}` : `${pl} · ${tf("common.n_songs", { n })}` });
@@ -72,6 +71,10 @@
   function folderMenu(e: MouseEvent, id: string) {
     e.preventDefault(); e.stopPropagation();
     app.openCtx({ x: e.clientX, y: e.clientY, track: app.folderTracks(id)[0] ?? null, folder: id });
+  }
+  function smartMenu(e: MouseEvent, id: string) {
+    e.preventDefault(); e.stopPropagation();
+    app.openCtx({ x: e.clientX, y: e.clientY, track: null, smartRule: id });
   }
   function listMenu(e: MouseEvent, l: ListKey) {
     e.preventDefault(); e.stopPropagation();
@@ -130,9 +133,6 @@
     <Chip on={f === 3} onclick={() => set(3)}>{t("search.filter.artists")}</Chip>
   </div>
 {/if}
-{#if hasSmart}
-  <div class="invw"><SmartLists query={q} /></div>
-{/if}
 <div data-part="library" class="stage" bind:this={stageEl}>
   {#key `${f}:${folder?.id ?? ""}`}
     <div
@@ -152,8 +152,17 @@
           </span>
         </button>
       {/each}
+      {#each rules as rule (rule.id)}
+        <button data-part="library-card" class="lr" data-kind="smart" onclick={() => openRule(rule)} oncontextmenu={(e) => smartMenu(e, rule.id)}>
+          <ListCover list={{ kind: "smart", id: rule.id, cover: rule.cover }} size={56} />
+          <span class="tx">
+            <span data-part="card-title" class="t trunc">{rule.name}</span>
+            <span data-part="card-subtitle" class="s"><span class="trunc">{t("smart.playlist")}</span></span>
+          </span>
+        </button>
+      {/each}
       {#each lists.slice(headN) as it}{@render listRow(it)}{/each}
-      {#if q && !hasSmart && !lists.length && !folders.length && !artists.length}
+      {#if q && !rules.length && !lists.length && !folders.length && !artists.length}
         <div class="none">{t("search.none.title")}</div>
       {:else if folder && !lists.length}
         <div class="fempty">

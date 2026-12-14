@@ -7,6 +7,10 @@
   import { t, tf } from "../i18n.svelte";
   import { fx } from "../ui.svelte";
   import { libraryPool, ruleTracks, smart, saveRules, type Rule } from "../smart-library.svelte";
+  import { backend } from "../api/backend";
+  import type { ProfileSettingsData } from "../settings/types";
+  import { pickSquarePicture } from "../picture";
+  import ListCover from "../components/ListCover.svelte";
   import Button from "../components/Button.svelte";
   import Switch from "../components/Switch.svelte";
   import ModalLayer from "./ModalLayer.svelte";
@@ -16,10 +20,22 @@
   const count = $derived(ruleTracks(draft, pool).length);
   const energy = ["any", "low", "high"] as const;
   const title = $derived(t(draft.id ? "smart.playlist" : "smart.new"));
+  const newId = crypto.randomUUID?.() || crypto.getRandomValues(new Uint32Array(4)).join(".");
+  let listed = $state<boolean | null>(null);
+  let publish = $state<boolean | null>(null);
+  let unavailable = $state(false);
+  let saving = $state(false);
+  const visibilityError = () => new Error(t("dialog.playlist.public.unavailable"));
   let panel: HTMLDivElement;
   let name: HTMLInputElement;
 
   onMount(() => {
+    if (app.account) {
+      if (!draft.playlistId) listed = publish = false;
+      else backend().call<ProfileSettingsData>("profile_settings").then((settings) => {
+        listed = publish = settings.playlists.includes(draft.playlistId!);
+      }).catch(() => unavailable = true);
+    }
     const previous = document.activeElement;
     (app.compact ? panel : name).focus({ preventScroll: true });
     return () => { if (previous instanceof HTMLElement) previous.focus({ preventScroll: true }); };
@@ -31,24 +47,93 @@
     if (e.shiftKey && (e.target === first || e.target === panel)) { e.preventDefault(); last.focus(); }
     else if (!e.shiftKey && e.target === last) { e.preventDefault(); first.focus(); }
   }
-  function close() { smart.draft = null; }
-  function save() {
-    if (!draft.name.trim()) return;
+  function close() { if (!saving && smart.draft === draft) smart.draft = null; }
+  async function pick() {
     try {
-      const id = draft.id || crypto.randomUUID?.() || crypto.getRandomValues(new Uint32Array(4)).join(".");
-      const item = { ...draft, id, name: draft.name.trim(), artist: draft.artist.trim() };
-      saveRules(draft.id ? smart.rules.map((r) => r.id === draft.id ? item : r) : [item, ...smart.rules]);
+      const cover = await pickSquarePicture();
+      if (cover) draft.cover = cover;
+    } catch (e) { app.toastProblem(tf("toast.cover_error", { e: String(e) })); }
+  }
+  async function setPublic(id: string, value: boolean) {
+    // Recheck before toggling in case another device changed the profile.
+    const settings = await backend().call<ProfileSettingsData>("profile_settings");
+    if (smart.draft !== draft || !app.account || !settings) throw visibilityError();
+    const local = app.playlist(id);
+    if (value && local?.local_only) {
+      await backend().call("playlist_storage", { id, mode: local.auto_download ? 2 : 1 });
+      if (smart.draft !== draft) throw visibilityError();
+    }
+    if (settings.playlists.includes(id) !== value) await backend().call("profile_toggle_playlist", { id });
+    listed = value;
+  }
+  async function save() {
+    if (saving || !draft.name.trim()) return;
+    saving = true;
+    const item = { ...draft, id: draft.id || newId, name: draft.name.trim(), artist: draft.artist.trim() };
+    const previous = smart.rules.find((r) => r.id === item.id);
+    const changed = publish !== null && publish !== listed;
+    const check = () => {
+      if (smart.draft !== draft || !app.account) throw visibilityError();
+    };
+    try {
+      let id = item.playlistId;
+      if (id || changed) check();
+      if (id && app.playlist(id)?.collab) throw visibilityError();
+      // Hide first so a private edit never goes through the public profile.
+      if (id && changed && !publish) {
+        await setPublic(id, false);
+        check();
+      }
+      if (!id && publish) {
+        id = await app.createPlaylist(item.name, ruleTracks(item, pool));
+        check();
+        // Keep the ID on retry if cover upload or profile settings fail.
+        draft.playlistId = item.playlistId = id;
+      }
+      if (id) {
+        if (app.playlist(id) && app.playlist(id)?.name !== item.name) await app.renamePlaylist(id, item.name);
+        check();
+        if (item.cover !== previous?.cover || (!previous?.playlistId && item.cover)) {
+          if (item.cover) await backend().call("playlist_set_cover", { id, data: item.cover });
+          else await backend().call("playlist_remove_cover", { id });
+          check();
+        }
+        if (previous?.playlistId && !await backend().call<boolean>("playlist_set_smart_tracks", { id, tracks: ruleTracks(item, pool) })) {
+          throw visibilityError();
+        }
+        check();
+      }
+      saveRules(previous ? smart.rules.map((r) => r.id === item.id ? item : r) : [item, ...smart.rules]);
       if (!draft.id) {
         app.libraryFolder = null;
         if (phone.libFilter > 1) phone.libFilter = app.libraryTab = 0;
       }
-      close();
+      if (id && changed && publish) {
+        await setPublic(id, true);
+      }
+      if (smart.draft === draft) smart.draft = null;
     } catch (e) { app.toastProblem(String(e)); }
+    finally { saving = false; }
   }
   function remove() {
     const id = draft.id;
-    app.ask({ title: t("list.delete.confirm.title"), body: draft.name, ok: t("list.delete.confirm.ok"), danger: true, run() {
-      try { saveRules(smart.rules.filter((r) => r.id !== id)); close(); } catch (e) { app.toastProblem(String(e)); }
+    app.ask({ title: t("list.delete.confirm.title"), body: draft.name, ok: t("list.delete.confirm.ok"), danger: true, async run() {
+      if (smart.draft !== draft || saving) return;
+      saving = true;
+      try {
+        if (draft.playlistId) {
+          if (app.playlist(draft.playlistId)?.collab) throw visibilityError();
+          await setPublic(draft.playlistId, false);
+          if (smart.draft !== draft) return;
+          listed = publish = false;
+          await app.deletePlaylist(draft.playlistId);
+          if (smart.draft !== draft) return;
+        }
+        saveRules(smart.rules.filter((r) => r.id !== id));
+        smart.draft = null;
+        if (app.view === "section" && app.section?.smartRule === id) app.back();
+      } catch (e) { app.toastProblem(String(e)); }
+      finally { saving = false; }
     } });
   }
 </script>
@@ -62,8 +147,17 @@
         <span aria-live="polite">{tf("common.n_songs", { n: count })}</span>
       </header>
       <form onsubmit={(e) => { e.preventDefault(); save(); }}>
-        <div class="scroll">
+        <div class="scroll" inert={saving}>
           <p>{t("smart.info")}</p>
+          <div class="picture">
+            <button type="button" aria-label={t("dialog.playlist.pick")} onclick={pick}>
+              <ListCover list={{ kind: "smart", id: draft.id || newId, cover: draft.cover }} size={72} />
+            </button>
+            <div>
+              <Button kind="text" onclick={pick}>{t("dialog.playlist.pick")}</Button>
+              {#if draft.cover}<Button kind="text" onclick={() => draft.cover = undefined}>{t("dialog.playlist.unpick")}</Button>{/if}
+            </div>
+          </div>
           <input bind:this={name} required maxlength="96" placeholder={t("dialog.playlist.placeholder")} aria-label={t("dialog.playlist.placeholder")} bind:value={draft.name} />
           <input maxlength="96" placeholder={t("search.kind.artist")} aria-label={t("search.kind.artist")} bind:value={draft.artist} />
           <div class="rules">
@@ -78,16 +172,21 @@
               <button type="button" aria-pressed={draft.energy === value} onclick={() => draft.energy = value}>{t("smart." + value)}</button>
             {/each}
           </div>
+          <div class="rules publish">
+            <Switch label={t("dialog.playlist.public")} on={!!publish} disabled={!app.account || publish === null || saving}
+              why={!app.account ? t("dialog.playlist.public.signed_out") : unavailable ? t("dialog.playlist.public.unavailable") : undefined}
+              onchange={(v) => publish = v} />
+          </div>
         </div>
         <footer>
           {#if draft.id}
-            <Button kind="danger" icon="trash-2" title={t("list.delete")} onclick={remove}>
+            <Button kind="danger" icon="trash-2" title={t("list.delete")} disabled={saving} onclick={remove}>
               <span class="delete-label">{t("list.delete.confirm.ok")}</span>
             </Button>
           {/if}
           <div class="actions">
-            <Button kind="text" onclick={close}>{t("common.cancel")}</Button>
-            <Button type="submit" kind="primary" disabled={!draft.name.trim()}>{t("common.save")}</Button>
+            <Button kind="text" disabled={saving} onclick={close}>{t("common.cancel")}</Button>
+            <Button type="submit" kind="primary" disabled={saving || !draft.name.trim()}>{t("common.save")}</Button>
           </div>
         </footer>
       </form>
@@ -113,10 +212,13 @@
   header strong { font-size: var(--lg); }
   header span { color: var(--dim); font-size: var(--xs); font-variant-numeric: tabular-nums; }
   p { color: var(--dim); margin: 8px 0 16px; line-height: 1.45; }
+  .picture { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; }
+  .picture > div { display: flex; flex-direction: column; align-items: start; }
   input { display: block; width: 100%; padding: 0 12px; height: 42px; border: 0; background: var(--hover); border-radius: 10px; caret-color: var(--accent); }
   input + input { margin-top: 8px; }
   .panel :global(button:focus-visible), input:focus { outline: 2px solid var(--accent); outline-offset: -2px; }
   .rules { display: grid; gap: 2px; margin-block: 16px; border-radius: 12px; overflow: hidden; }
+  .rules.publish { margin-bottom: 6px; }
   .rules :global(.sw) {
     flex-direction: row-reverse; justify-content: space-between; min-height: 44px;
     padding: 8px 12px; background: #222224; font-weight: 500;

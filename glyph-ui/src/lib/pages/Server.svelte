@@ -1,16 +1,12 @@
 <script lang="ts">
-  // Server dashboard (admins only, sidebar "Server"), built from the stats
-  // page's pieces. The overview keeps the important bits: four tiles, two
-  // ring charts (where the space goes, space per person), 30 days of history,
-  // the five people seen last, the main settings, both update channels,
-  // cache and bans. "All" opens a sub page (/server/people, /server/settings,
-  // /server/versions); back returns to the overview. On phones the role and
-  // refresh sit in the top bar next to back (compact/Compact.svelte).
+  // Server dashboard. The overview focuses on activity and storage.
+  // People, limits and release channels have their own routes.
   // Everything goes through the server's admin API with the app sign-in.
+  import { tick } from "svelte";
   import { slide } from "svelte/transition";
   import { backend } from "../api/backend";
   import { app } from "../state.svelte";
-  import { t, tf } from "../i18n.svelte";
+  import { getLang, t, tf } from "../i18n.svelte";
   import Button from "../components/Button.svelte";
   import IconButton from "../components/IconButton.svelte";
   import Icon from "../components/Icon.svelte";
@@ -51,8 +47,12 @@
   let error = $state<string | null>(null);
   let metric = $state<Metric>("accounts");
   let query = $state("");
-  let open = $state<string | null>(null);
+  let selectedId = $state<string | null>(null);
+  const selected = $derived(people.find(p => p.id === selectedId));
   let detail = $state<AdminAccount | null>(null);
+  let request = 0;
+  let listTop = 0;
+  let origin = "";
   let busy = $state(false);
   let imgUrls = $state<Record<string, string | null>>({});
   const imgLoading = new Set<string>();
@@ -103,10 +103,12 @@
 
   const sub = $derived(admin.sub);
   const SUB_TITLE: Record<AdminSub, string> = { "": "admin.title", people: "admin.people.title", settings: "admin.limits", versions: "admin.versions" };
+  const sections: AdminSub[] = ["", "people", "settings", "versions"];
+  const sectionOptions = $derived(sections.map(value => ({
+    value, label: t(value ? SUB_TITLE[value] : "sp.sub.overview"),
+  })));
   function go(s: AdminSub) {
     admin.sub = s;
-    open = null;
-    detail = null;
     document.getElementById("main-scroll")?.scrollTo({ top: 0 });
     document.querySelector("[data-part='page-scroll']")?.scrollTo({ top: 0 });
   }
@@ -198,6 +200,8 @@
     const q = query.trim().replace(/^@/, "").toLowerCase();
     return people.filter((p) => matches(p, peopleFilter) && (!q || p.handle.toLowerCase().includes(q)));
   });
+  const neighbors = $derived(sub === "people" ? shown : recent);
+  const position = $derived(neighbors.findIndex(p => p.id === selectedId));
   const capBytes = $derived((limits?.account_max_mb ?? 0) * 1e6);
   $effect(() => {
     const list = sub === "people" ? shown : recent;
@@ -210,14 +214,58 @@
     if (detail.avatar) loadImage(detail.handle, detail.avatar);
     if (detail.banner) loadImage(detail.handle, detail.banner);
   });
-  async function toggle(p: AdminAccountRow) {
-    if (open === p.handle) { open = null; detail = null; return; }
-    open = p.handle;
+  function scroller() {
+    return document.getElementById("main-scroll") ?? document.querySelector<HTMLElement>("[data-part='page-scroll']");
+  }
+  function closePerson() {
+    request++;
+    selectedId = null;
     detail = null;
-    detail = await act(() => adminCall<AdminAccount>("GET", `accounts/${encodeURIComponent(p.handle)}`));
+  }
+  async function returnToList() {
+    closePerson();
+    await tick();
+    scroller()?.scrollTo({ top: listTop });
+    document.querySelectorAll<HTMLButtonElement>(".prow").forEach(row => {
+      if (row.dataset.account === origin) row.focus({ preventScroll: true });
+    });
+  }
+  $effect(() => { void sub; void admin.reload; void admin.on; closePerson(); });
+  $effect(() => {
+    if (!selected) return;
+    admin.closeProfile = returnToList;
+    return () => { admin.closeProfile = null; };
+  });
+
+  async function showPerson(p: AdminAccountRow) {
+    if (!selected) {
+      listTop = scroller()?.scrollTop ?? 0;
+      origin = p.id;
+    }
+    selectedId = p.id;
+    detail = null;
+    const id = ++request;
+    await tick();
+    if (id !== request) return;
+    scroller()?.scrollTo({ top: 0 });
+    document.querySelector<HTMLButtonElement>(".profile-back button")?.focus({ preventScroll: true });
+    try {
+      const account = await adminCall<AdminAccount>("GET", `accounts/${encodeURIComponent(p.handle)}`);
+      if (id !== request) return;
+      if (account.id !== p.id) {
+        void returnToList();
+        app.toastProblem(t("admin.err.generic"));
+        return;
+      }
+      detail = account;
+    } catch (e) {
+      if (id !== request) return;
+      void returnToList();
+      app.toastProblem(words(String((e as Error).message ?? e)));
+    }
   }
   function updateRow(a: AdminAccount) {
-    detail = a;
+    if (detail?.id === a.id) detail = a;
     people = people.map((p) => (p.id === a.id ? {
       ...p, banned: a.banned, devices: a.devices.length, device_limit: a.device_limit, device_limit_set: a.device_limit_set,
       avatar: a.avatar ?? null, banner: a.banner ?? null,
@@ -321,33 +369,35 @@
     if (a) updateRow(a);
   }
 
-  // ---- settings (all on the sub page, the main ones on the overview)
   type Flag = "require_account" | "youtube_require_account" | "companion_enabled" | "mcp_relay";
-  const TOGS: [Flag, string][] = [
-    ["require_account", "admin.limit.require_account"],
-    ["youtube_require_account", "admin.limit.youtube_account"],
-    ["companion_enabled", "admin.limit.companion"],
-    ["mcp_relay", "admin.limit.mcp"],
+  type Numeric = { [K in keyof Limits]-?: Limits[K] extends number ? K : never }[keyof Limits];
+  const groups: {
+    icon: string; title: string; flags: [Flag, string][]; numbers: [Numeric, string][];
+  }[] = [
+    {
+      icon: "server", title: "sp.sub.general",
+      flags: [["require_account", "require_account"]],
+      numbers: [["max_accounts", "max_accounts"], ["rate_limit_per_min", "rate"]],
+    },
+    {
+      icon: "radio", title: "sp.integrations",
+      flags: [["companion_enabled", "companion"], ["youtube_require_account", "youtube_account"], ["mcp_relay", "mcp"]],
+      numbers: [["youtube_per_day", "youtube_day"], ["youtube_daily_budget_units", "youtube_budget"]],
+    },
+    {
+      icon: "list-music", title: "nav.library", flags: [],
+      numbers: [["account_max_mb", "account_mb"], ["playlist_max_tracks", "playlist"], ["import_max_pages", "import"]],
+    },
+    {
+      icon: "hard-drive", title: "account.storage", flags: [],
+      numbers: [["audio_cache_max_gb", "cache_gb"], ["audio_cache_days", "cache_days"], ["d1_max_mb", "db_mb"]],
+    },
   ];
-  const NUMS: [keyof Limits, string][] = [
-    ["max_accounts", "admin.limit.max_accounts"],
-    ["account_max_mb", "admin.limit.account_mb"],
-    ["rate_limit_per_min", "admin.limit.rate"],
-    ["youtube_per_day", "admin.limit.youtube_day"],
-    ["youtube_daily_budget_units", "admin.limit.youtube_budget"],
-    ["playlist_max_tracks", "admin.limit.playlist"],
-    ["import_max_pages", "admin.limit.import"],
-    ["audio_cache_max_gb", "admin.limit.cache_gb"],
-    ["audio_cache_days", "admin.limit.cache_days"],
-    ["d1_max_mb", "admin.limit.db_mb"],
-  ];
-  const MAIN_TOGS = new Set<Flag>(["require_account", "companion_enabled"]);
-  const MAIN_NUMS = new Set<keyof Limits>(["max_accounts", "account_max_mb"]);
   const dirty = $derived(!!draft && !!limits && JSON.stringify(draft) !== JSON.stringify(limits));
-  function num(key: keyof Limits, v: string) {
+  function num(key: Numeric, v: string) {
     if (!draft) return;
     const n = Number.parseInt(v.replace(/\D/g, ""), 10);
-    (draft as unknown as Record<string, unknown>)[key] = Number.isFinite(n) ? n : 0;
+    draft[key] = Number.isFinite(n) ? n : 0;
   }
   async function saveLimits() {
     if (!draft) return;
@@ -360,7 +410,12 @@
   async function pick(ch: Channel, version: string | null) {
     if (!limits) return;
     const l = await act(() => adminCall<Limits>("PUT", "limits", { ...limits, [ch]: version ?? "" }), t("admin.saved"));
-    if (l) { limits = l; draft = { ...l, min_app_version: draft?.min_app_version ?? l.min_app_version }; }
+    if (l) {
+      // Keep unsaved limits when switching update channels on another tab.
+      if (draft && dirty) draft[ch] = l[ch];
+      else draft = { ...l };
+      limits = l;
+    }
   }
   const newestStable = $derived(releases.find((r) => !r.prerelease)?.version ?? null);
   const newest = $derived(releases[0]?.version ?? null);
@@ -368,7 +423,7 @@
     ["stable_app_version", "admin.versions.stable", "admin.versions.auto_stable"],
     ["latest_app_version", "admin.versions.latest", "admin.versions.auto_latest"],
   ];
-  const day = (iso?: string | null) => (iso ? new Date(iso).toLocaleDateString() : "");
+  const day = (iso?: string | null) => (iso ? new Date(iso).toLocaleDateString(getLang(), { dateStyle: "medium" }) : "");
 
   // ---- cache
   const hitRate = $derived(stats?.cache && stats.cache.hits + stats.cache.misses > 0 ? stats.cache.hits / (stats.cache.hits + stats.cache.misses) : null);
@@ -439,43 +494,81 @@
   <button class="more-link" onclick={() => go(to)}>{label}<Icon name="chevron-right" size={14} color="var(--dim)" /></button>
 {/snippet}
 
+{#snippet avatar(p: AdminAccountRow)}
+  {@const avSrc = p.avatar ? imgUrls[p.avatar] : null}
+  <span class="av" class:adm={p.admin && !avSrc} class:pic={!!avSrc}>
+    {#if avSrc}
+      <img src={avSrc} alt="" draggable="false" onerror={() => { if (p.avatar) imgUrls[p.avatar] = null; }} />
+    {:else}
+      {initial(p.handle)}
+    {/if}
+  </span>
+{/snippet}
+
 {#snippet person(p: AdminAccountRow)}
   {@const share = capBytes > 0 ? Math.min(1, p.sync_bytes / capBytes) : 0}
-  {@const avSrc = p.avatar ? imgUrls[p.avatar] : null}
-  {@const pBlocks = personBlocks(p)}
-  {@const topBlock = pBlocks[0] ?? null}
-  <button class="prow" class:open={open === p.handle} onclick={() => toggle(p)}>
-    <span class="av" class:adm={p.admin && !avSrc} class:pic={!!avSrc}>
-      {#if avSrc}
-        <img src={avSrc} alt="" draggable="false" onerror={() => { if (p.avatar) imgUrls[p.avatar] = null; }} />
-      {:else}
-        {initial(p.handle)}
-      {/if}
-    </span>
+  {@const topBlock = personBlocks(p)[0]}
+  <button class="prow" data-account={p.id} onclick={() => showPerson(p)}>
+    {@render avatar(p)}
     <span class="who">
-      <span class="hd trunc">@{p.handle}</span>
+      <span class="person-name">
+        <span class="hd trunc">@{p.handle}</span>
+        {#if p.admin || p.banned || hasDeviceBan(p) || topBlock}
+          <span class="statuses">
+            {#if p.admin}<span class="badge">{t("admin.badge.admin")}</span>{/if}
+            {#if p.banned}<span class="badge bad">{t("admin.badge.banned")}</span>{/if}
+            {#if hasDeviceBan(p)}<span class="badge bad">{t("admin.badge.device_banned")}</span>{/if}
+            {#if topBlock}<span class="badge" class:bad={topBlock.reason === "abuse_block" || topBlock.reason === "login_lockout"} class:warn={topBlock.reason === "rate_limited" || topBlock.reason === "youtube_limit"}>{blockLabel(topBlock.reason)}</span>{/if}
+          </span>
+        {/if}
+      </span>
       <span class="sub trunc">{p.last_seen ? whenMs(p.last_seen, t, tf) : t("admin.people.never")} · {tf("admin.people.devices", { n: p.devices, max: p.device_limit })}</span>
     </span>
-    {#if p.admin}<span class="badge">{t("admin.badge.admin")}</span>{/if}
-    {#if p.banned}<span class="badge bad">{t("admin.badge.banned")}</span>{/if}
-    {#if hasDeviceBan(p)}<span class="badge bad">{t("admin.badge.device_banned")}</span>{/if}
-    {#if topBlock}<span class="badge" class:bad={topBlock.reason === "abuse_block" || topBlock.reason === "login_lockout"} class:warn={topBlock.reason === "rate_limited" || topBlock.reason === "youtube_limit"}>{blockLabel(topBlock.reason)}</span>{/if}
     {#if !app.compact}<span class="track"><span class="fill" class:full={share >= 0.9} style:width="{share * 100}%"></span></span>{/if}
     <span class="sz mono">{fmtBytes(p.sync_bytes)}</span>
-    <span class="chev"><Icon name="chevron-down" size={14} color="var(--faint)" /></span>
+    <span class="chev"><Icon name="chevron-right" size={14} color="var(--faint)" /></span>
   </button>
-  {#if open === p.handle}
-    <div class="more" transition:slide={{ duration: 180 }}>
-      {#if !detail}
-        <Skeleton w="100%" h={60} radius={8} id="admin-d" />
-      {:else}
-        {@const may = !p.admin || !!admin.me?.owner || p.handle === admin.me?.handle}
-        {@const banSrc = detail.banner ? imgUrls[detail.banner] : null}
-        {#if banSrc}
-          <div class="pban">
-            <img src={banSrc} alt="" draggable="false" onerror={() => { if (detail?.banner) imgUrls[detail.banner] = null; }} />
-          </div>
-        {/if}
+{/snippet}
+
+{#snippet profile(p: AdminAccountRow)}
+  {@const prev = neighbors[position - 1]}
+  {@const next = position >= 0 ? neighbors[position + 1] : undefined}
+  <div class="head">
+    <div class="profile-back"><Button kind="back" icon="arrow-left" onclick={returnToList}>{t(SUB_TITLE[sub])}</Button></div>
+    <div class="hr">
+      {#if position >= 0}<span class="count mono">{position + 1} / {neighbors.length}</span>{/if}
+      <IconButton name="chevron-left" label={t("tip.skip-back")} disabled={!prev} onclick={() => prev && showPerson(prev)} />
+      <IconButton name="chevron-right" label={t("tip.skip-forward")} disabled={!next} onclick={() => next && showPerson(next)} />
+    </div>
+  </div>
+  {@const banner = p.banner ? imgUrls[p.banner] : null}
+  <div class="identity" class:covered={!!banner}>
+    {#if banner}<img class="cover" src={banner} alt="" draggable="false" onerror={() => { if (p.banner) imgUrls[p.banner] = null; }} />{/if}
+    {@render avatar(p)}
+    <div class="who">
+      <div class="name">
+        <SectionTitle heading title={`@${p.handle}`} />
+        {#if p.admin}<span class="badge">{t("admin.badge.admin")}</span>{/if}
+        {#if p.banned}<span class="badge bad">{t("admin.badge.banned")}</span>{/if}
+        {#if hasDeviceBan(p)}<span class="badge bad">{t("admin.badge.device_banned")}</span>{/if}
+      </div>
+      <div class="meta">
+        {#if p.created_at}<span>{tf("profile.joined", { date: new Date(p.created_at).toLocaleDateString(getLang(), { dateStyle: "medium" }) })}</span>{/if}
+        <span>{p.last_seen ? tf("sp.mcp.sessions.last_used", { when: whenMs(p.last_seen, t, tf) }) : t("admin.people.never")}</span>
+      </div>
+    </div>
+  </div>
+  {#if !detail}
+    <Skeleton w="100%" h={92} radius={12} id="admin-d" />
+  {:else}
+    {@const may = !detail.admin || !!admin.me?.owner || p.handle === admin.me?.handle}
+    {@const pBlocks = personBlocks(p)}
+    <div class="tiles profile-tiles">
+      <Tile label={t("admin.tile.space")} value={capBytes ? Math.round(detail.used_bytes / capBytes * 100) + "%" : fmtBytes(detail.used_bytes)} sub={capBytes ? tf("account.storage.used", { used: (detail.used_bytes / 1e6).toLocaleString(getLang(), { maximumFractionDigits: 1 }), max: capBytes / 1e6 }) : null} ring={capBytes ? detail.used_bytes / capBytes : null} />
+      <Tile label={t("admin.tile.devices")} value={String(detail.devices.length)} sub={tf("admin.tile.of", { n: detail.device_limit })} ring={detail.devices.length / detail.device_limit} delay={40} />
+    </div>
+    {#if pBlocks.length}
+      <div class="card cbox">
         {#each pBlocks as blk (blk.id)}
           <div class="blk">
             <Icon name="circle-alert" size={14} color={blk.reason === "abuse_block" || blk.reason === "login_lockout" ? "var(--danger)" : "#e5a93b"} />
@@ -484,54 +577,73 @@
             {#if blk.clearable && may}<Button kind="text" onclick={() => clearBlock(blk.id)} disabled={busy}>{t("admin.blocks.clear")}</Button>{/if}
           </div>
         {/each}
-        {#each detail.devices as d (d.id)}
-          <div class="dev">
-            <Icon name={platformIconFor(d.platform, d.name)} size={14} color="var(--dim)" />
-            <span class="dn trunc">{d.name}</span>
-            {#if d.app_version}<span class="badge sm mono">v{d.app_version}</span>{/if}
-            <span class="dm">{d.platform} · {whenMs(d.last_seen, t, tf)}</span>
-            {#if may}<IconButton name="log-out" size={14} box={26} label={t("admin.signout.ok")} disabled={busy} onclick={() => signOutDevice(p, d)} />{/if}
+      </div>
+    {/if}
+    <div class="profile-grid">
+      <section class="sec">
+        <SectionTitle icon="smartphone" title={t("sp.sub.devices")} />
+        <div class="card cbox">
+          {#each detail.devices as d (d.id)}
+            <div class="dev">
+              <Icon name={platformIconFor(d.platform, d.name)} size={18} color="var(--dim)" />
+              <div class="who">
+                <span class="dn">{d.name}</span>
+                <span class="sub">{d.platform} · {whenMs(d.last_seen, t, tf)}</span>
+              </div>
+              {#if d.app_version}<span class="badge sm mono">v{d.app_version}</span>{/if}
+              {#if may}<IconButton name="log-out" size={15} box={32} label={t("admin.signout.ok")} disabled={busy} onclick={() => signOutDevice(p, d)} />{/if}
+            </div>
+          {:else}
+            <div class="na">{t("admin.people.no_devices")}</div>
+          {/each}
+        </div>
+      </section>
+      {#if may}
+        <section class="sec">
+          <SectionTitle icon="sliders-horizontal" title={t("nav.settings")} />
+          <div class="card cbox">
+            <div class="lim">
+              <span class="ll">{t("admin.people.limit")}</span>
+              <IconButton name="minus" label={t("admin.people.fewer")} disabled={busy || detail.device_limit <= 1} onclick={() => setDevices(p, detail!.device_limit - 1)} />
+              <span class="lv mono">{detail.device_limit}</span>
+              <IconButton name="plus" label={t("admin.people.more")} disabled={busy || detail.device_limit >= 100} onclick={() => setDevices(p, detail!.device_limit + 1)} />
+              {#if detail.device_limit_set != null}<Button kind="text" onclick={() => setDevices(p, null)} disabled={busy}>{t("admin.people.default")}</Button>{/if}
+            </div>
+            <div class="lim">
+              <span class="ll badges-label">{t("admin.people.badges")}</span>
+              {#each GIVEN_BADGES as b (b)}
+                <Chip on={(detail.badges ?? []).includes(b)} onclick={() => { if (!busy) void toggleBadge(p, b); }}>{t(`profile.badge.${b}`)}</Chip>
+              {/each}
+            </div>
+            <div class="lim">
+              <span class="ll">{t("admin.people.companion")}</span>
+              <Tog on={!detail.companion_blocked} onchange={(v) => { if (!busy) void setCompanion(p, v); }} label={t("admin.people.companion")} />
+            </div>
           </div>
-        {:else}
-          <div class="na">{t("admin.people.no_devices")}</div>
-        {/each}
-        {#if may}
-          <div class="lim">
-            <span class="ll">{t("admin.people.limit")}</span>
-            <IconButton name="minus" label={t("admin.people.fewer")} disabled={busy || detail.device_limit <= 1} onclick={() => setDevices(p, detail!.device_limit - 1)} />
-            <span class="lv mono">{detail.device_limit}</span>
-            <IconButton name="plus" label={t("admin.people.more")} disabled={busy || detail.device_limit >= 100} onclick={() => setDevices(p, detail!.device_limit + 1)} />
-            {#if detail.device_limit_set != null}<Button kind="text" onclick={() => setDevices(p, null)} disabled={busy}>{t("admin.people.default")}</Button>{/if}
-          </div>
-          <div class="lim">
-            <span class="ll">{t("admin.people.badges")}</span>
-            {#each GIVEN_BADGES as b (b)}
-              <Chip on={(detail.badges ?? []).includes(b)} onclick={() => { if (!busy) void toggleBadge(p, b); }}>{t(`profile.badge.${b}`)}</Chip>
-            {/each}
-          </div>
-          <div class="lim">
-            <span class="ll">{t("admin.people.companion")}</span>
-            <Tog on={!detail.companion_blocked} onchange={(v) => { if (!busy) void setCompanion(p, v); }} label={t("admin.people.companion")} />
-          </div>
-          <div class="acts">
-            <Button icon="log-out" onclick={() => signOut(p)} disabled={busy || !detail.devices.length}>{t("admin.signout.ok")}</Button>
-            {#if detail.avatar}
-              <Button icon="rotate-ccw" onclick={() => resetProfile(p, { avatar: true })} disabled={busy}>{t("admin.profile.reset_avatar")}</Button>
-            {/if}
-            {#if detail.banner}
-              <Button icon="rotate-ccw" onclick={() => resetProfile(p, { banner: true })} disabled={busy}>{t("admin.profile.reset_banner")}</Button>
-            {/if}
-            {#if detail.banned}
-              <Button icon="ban" onclick={() => unban(p.handle)} disabled={busy}>{t("admin.unban")}</Button>
-            {:else}
-              <Button kind="danger" icon="ban" onclick={() => ban(p)} disabled={busy}>{t("admin.ban.ok")}</Button>
-            {/if}
-          </div>
-        {:else}
-          <span class="note">{t("admin.people.other_admin")}</span>
-        {/if}
+        </section>
+      {:else}
+        <span class="note">{t("admin.people.other_admin")}</span>
       {/if}
     </div>
+    {#if may}
+      <section class="sec">
+        <SectionTitle icon="user-round" title={t("sp.account")} />
+        <div class="card acts">
+          <Button icon="log-out" onclick={() => signOut(p)} disabled={busy || !detail.devices.length}>{t("admin.signout.ok")}</Button>
+          {#if detail.avatar}
+            <Button icon="rotate-ccw" onclick={() => resetProfile(p, { avatar: true })} disabled={busy}>{t("admin.profile.reset_avatar")}</Button>
+          {/if}
+          {#if detail.banner}
+            <Button icon="rotate-ccw" onclick={() => resetProfile(p, { banner: true })} disabled={busy}>{t("admin.profile.reset_banner")}</Button>
+          {/if}
+          {#if detail.banned}
+            <Button icon="ban" onclick={() => unban(p.handle)} disabled={busy}>{t("admin.unban")}</Button>
+          {:else}
+            <Button kind="danger" icon="ban" onclick={() => ban(p)} disabled={busy}>{t("admin.ban.ok")}</Button>
+          {/if}
+        </div>
+      </section>
+    {/if}
   {/if}
 {/snippet}
 
@@ -542,8 +654,8 @@
       {@const auto = ch === "stable_app_version" ? newestStable : newest}
       <div class="card chan">
         <span class="ct">
-          <span class="cl">{t(label)}</span>
-          <span class="cv mono">{set ?? auto ?? "–"}</span>
+          <span class="cl"><Icon name={ch === "stable_app_version" ? "badge-check" : "sparkles"} size={16} color="var(--accent)" />{t(label)}</span>
+          <span class="cv mono">{set ?? auto ?? t("admin.versions.none")}</span>
           <span class="cs">{set ? t("admin.versions.picked") : t(autoLabel)}</span>
         </span>
         {#if set}<Button kind="text" onclick={() => pick(ch, null)} disabled={busy}>{t("admin.versions.unpin")}</Button>{/if}
@@ -553,110 +665,138 @@
 {/snippet}
 
 {#snippet jamsCard()}
-  <div class="card cbox">
+  <section class="sec">
     <div class="ch row">
       <SectionTitle icon="radio" title={tf("admin.jams", { n: jams.length })} />
       {#if jams.length}<FilterButton value={jamFilter} options={JAM_FILTERS} onpick={(v) => (jamFilter = v)} />{/if}
     </div>
-    {#each shownJams as j (j.n)}
-      <div class="kv"><span>{tf("admin.jams.room", { n: j.n })}</span><span class="mono">{fmtJamDur(j.created_at, nowTick)}</span></div>
-    {:else}
-      <div class="na">{jams.length ? t("admin.filter.none") : t("admin.jams.none")}</div>
-    {/each}
-  </div>
+    <div class="card cbox rooms">
+      {#each shownJams as j (j.n)}
+        <div class="kv"><span>{tf("admin.jams.room", { n: j.n })}</span><span class="mono">{fmtJamDur(j.created_at, nowTick)}</span></div>
+      {:else}
+        <div class="na">{jams.length ? t("admin.filter.none") : t("admin.jams.none")}</div>
+      {/each}
+    </div>
+  </section>
 {/snippet}
 
 {#snippet blocksCard(max: number)}
-  <div class="card cbox">
-    <div class="ch"><SectionTitle icon="circle-alert" title={tf("admin.blocks", { n: blocks.length })} /></div>
-    {#each blocks.slice(0, max) as b (b.id)}
-      <div class="ban">
-        <span class="bl trunc">{b.label}</span>
-        <span class="badge sm" class:bad={b.reason === "abuse_block" || b.reason === "login_lockout"} class:warn={b.reason === "rate_limited" || b.reason === "youtube_limit"}>{blockLabel(b.reason)}</span>
-        <span class="bm">{#if b.scope}{b.scope} · {/if}{b.hits}× · {fmtLeft(b.expires_at)}</span>
-        {#if b.clearable}<Button kind="text" onclick={() => clearBlock(b.id)} disabled={busy}>{t("admin.blocks.clear")}</Button>{/if}
-      </div>
-    {:else}
-      <div class="na">{t("admin.blocks.none")}</div>
-    {/each}
-  </div>
+  <section class="sec">
+    <SectionTitle icon="circle-alert" title={tf("admin.blocks", { n: blocks.length })} />
+    <div class="card cbox">
+      {#each blocks.slice(0, max) as b (b.id)}
+        <div class="ban">
+          <span class="lt">
+            <span class="bl">{b.label}</span>
+            <span class="bm">{#if b.scope}{b.scope} · {/if}{b.hits}× · {fmtLeft(b.expires_at)}</span>
+          </span>
+          <span class="badge sm" class:bad={b.reason === "abuse_block" || b.reason === "login_lockout"} class:warn={b.reason === "rate_limited" || b.reason === "youtube_limit"}>{blockLabel(b.reason)}</span>
+          {#if b.clearable}<Button kind="text" onclick={() => clearBlock(b.id)} disabled={busy}>{t("admin.blocks.clear")}</Button>{/if}
+        </div>
+      {:else}
+        <div class="na">{t("admin.blocks.none")}</div>
+      {/each}
+    </div>
+  </section>
 {/snippet}
 
 {#snippet bansCard(max: number)}
-  <div class="card cbox">
-    <div class="ch"><SectionTitle icon="ban" title={tf("admin.bans", { n: banRows.length })} /></div>
-    {#each banRows.slice(0, max) as row (row.key)}
-      {@const b = row.ban}
-      <div class="ban">
-        <span class="bl trunc">{(b.kind === "account" ? b.label : b.label?.split(" / ")[0]) ?? `${b.kind} ${b.value.slice(0, 12)}`}</span>
-        <span class="bm">{#if row.extra > 0}{tf("admin.bans.devices", { n: row.extra })} · {/if}{b.expires_at ? tf("admin.bans.until", { d: new Date(b.expires_at).toLocaleDateString() }) : t("admin.bans.forever")}</span>
-        <Button kind="text" onclick={() => unban(row.target)} disabled={busy}>{t("admin.unban")}</Button>
-      </div>
-    {:else}
-      <div class="na">{t("admin.bans.none")}</div>
-    {/each}
-  </div>
+  <section class="sec">
+    <SectionTitle icon="ban" title={tf("admin.bans", { n: banRows.length })} />
+    <div class="card cbox">
+      {#each banRows.slice(0, max) as row (row.key)}
+        {@const b = row.ban}
+        <div class="ban">
+          <span class="lt">
+            <span class="bl">{(b.kind === "account" ? b.label : b.label?.split(" / ")[0]) ?? `${b.kind} ${b.value.slice(0, 12)}`}</span>
+            <span class="bm">{#if row.extra > 0}{tf("admin.bans.devices", { n: row.extra })} · {/if}{b.expires_at ? tf("admin.bans.until", { d: new Date(b.expires_at).toLocaleDateString() }) : t("admin.bans.forever")}</span>
+          </span>
+          <Button kind="text" onclick={() => unban(row.target)} disabled={busy}>{t("admin.unban")}</Button>
+        </div>
+      {:else}
+        <div class="na">{t("admin.bans.none")}</div>
+      {/each}
+    </div>
+  </section>
 {/snippet}
 
 {#snippet cacheCard()}
-  <div class="card cbox">
-    <div class="ch row">
-      <SectionTitle icon="database" title={t("admin.cache")} />
+  <section class="sec">
+    <SectionTitle icon="database" title={t("admin.cache")}>
       <Button kind="danger" icon="trash-2" onclick={clearCache} disabled={busy}>{t("admin.cache.clear")}</Button>
-    </div>
-    {#if stats?.cache}
-      <div class="kv"><span>{t("admin.cache.entries")}</span><span class="mono">{stats.cache.entries}</span></div>
-      <div class="kv"><span>{t("admin.cache.hits")}</span><span class="mono">{hitRate != null ? `${Math.round(hitRate * 100)} %` : "–"}</span></div>
-    {/if}
-    {#if st?.audio_files != null}<div class="kv"><span>{t("admin.cache.songs")}</span><span class="mono">{st.audio_files} · {fmtBytes(st.audio_bytes)}</span></div>{/if}
-  </div>
-{/snippet}
-
-{#snippet settingsRows(all: boolean)}
-  {#if draft}
-    <div class="card list">
-      {#each TOGS.filter(([k]) => all || MAIN_TOGS.has(k)) as [key, label] (key)}
-        <div class="lrow">
-          <span class="lt"><span class="lname">{t(label)}</span><span class="linfo">{t(`${label}.info`)}</span></span>
-          <Tog on={draft[key]} onchange={(v) => (draft![key] = v)} label={t(label)} />
-        </div>
-      {/each}
-      {#each NUMS.filter(([k]) => all || MAIN_NUMS.has(k)) as [key, label] (key)}
-        <div class="lrow">
-          <span class="lt"><span class="lname">{t(label)}</span><span class="linfo">{t(`${label}.info`)}</span></span>
-          <Field value={String(draft[key] ?? "")} width={84} oninput={(v) => num(key, v)} label={t(label)} />
-        </div>
-      {/each}
-      <div class="lrow">
-        <span class="lt"><span class="lname">{t("admin.limit.min_version")}</span><span class="linfo">{t("admin.limit.min_version.info")}</span></span>
-        <Field value={draft.min_app_version ?? ""} width={84} placeholder="–" oninput={(v) => (draft!.min_app_version = v.trim() || null)} label={t("admin.limit.min_version")} />
-      </div>
-      {#if dirty}
-        <div class="lfoot" transition:slide={{ duration: 150 }}>
-          <Button kind="text" disabled={busy} onclick={() => (draft = limits ? { ...limits } : null)}>{t("admin.reset")}</Button>
-          <Button kind="primary" disabled={busy} onclick={saveLimits}>{t("admin.save")}</Button>
-        </div>
+    </SectionTitle>
+    <div class="tiles">
+      {#if stats?.cache}
+        <Tile label={t("admin.cache.entries")} value={stats.cache.entries.toLocaleString(getLang())} />
+        {#if hitRate != null}
+          <Tile label={t("admin.cache.hits")} value={Math.round(hitRate * 100) + "%"} ring={hitRate} delay={40} />
+        {/if}
+      {/if}
+      {#if st?.audio_files != null}
+        <Tile label={t("admin.cache.songs")} value={st.audio_files.toLocaleString(getLang())} sub={fmtBytes(st.audio_bytes)} delay={80} />
       {/if}
     </div>
+  </section>
+{/snippet}
+
+{#snippet settingsRows()}
+  {#if draft}
+    <div class="two settings">
+      {#each groups as group (group.title)}
+        <section class="sec">
+          <SectionTitle icon={group.icon} title={t(group.title)} />
+          <div class="card list">
+            {#each group.flags as [key, suffix] (key)}
+              {@const label = `admin.limit.${suffix}`}
+              <div class="lrow">
+                <span class="lt"><span class="lname">{t(label)}</span><span class="linfo">{t(`${label}.info`)}</span></span>
+                <Tog on={draft[key]} onchange={(v) => (draft![key] = v)} label={t(label)} />
+              </div>
+            {/each}
+            {#each group.numbers as [key, suffix] (key)}
+              {@const label = `admin.limit.${suffix}`}
+              <div class="lrow">
+                <span class="lt"><span class="lname">{t(label)}</span><span class="linfo">{t(`${label}.info`)}</span></span>
+                <Field value={String(draft[key] ?? "")} width={84} oninput={(v) => num(key, v)} label={t(label)} />
+              </div>
+            {/each}
+            {#if group.title === "sp.sub.general"}
+              <div class="lrow">
+                <span class="lt"><span class="lname">{t("admin.limit.min_version")}</span><span class="linfo">{t("admin.limit.min_version.info")}</span></span>
+                <Field value={draft.min_app_version ?? ""} width={84} oninput={(v) => (draft!.min_app_version = v.trim() || null)} label={t("admin.limit.min_version")} />
+              </div>
+            {/if}
+          </div>
+        </section>
+      {/each}
+    </div>
+    {#if dirty}
+      <div class="lfoot" transition:slide={{ duration: 150 }}>
+        <Button kind="text" disabled={busy} onclick={() => (draft = limits ? { ...limits } : null)}>{t("admin.reset")}</Button>
+        <Button kind="primary" disabled={busy} onclick={saveLimits}>{t("admin.save")}</Button>
+      </div>
+    {/if}
   {/if}
 {/snippet}
 
 <div class="pg">
-  {#if sub}
-    {#if !app.compact}<div class="bp"><Button kind="back" icon="arrow-left" onclick={() => go("")}>{t("admin.title")}</Button></div>{/if}
-  {:else}
-    <BackPill />
-  {/if}
-
-  <div class="head">
-    {#if !app.compact}
-      <SectionTitle heading title={t(SUB_TITLE[sub])} />
+  {#if !selected}
+    {#if !sub}<BackPill />{/if}
+    <div class="head">
+      {#if !app.compact}
+        <div class="name">
+          <SectionTitle heading title={t("admin.title")} />
+          {#if admin.me}<span class="badge">{admin.me.owner ? t("admin.role.owner") : tf("admin.role.admin", { handle: admin.me.handle ?? "" })}</span>{/if}
+        </div>
+      {/if}
       <div class="hr">
-        {#if admin.me}<span class="role">{admin.me.owner ? t("admin.role.owner") : tf("admin.role.admin", { handle: admin.me.handle ?? "" })}</span>{/if}
-        <IconButton name="refresh-cw" label={t("admin.refresh")} onclick={() => { if (!admin.on && app.account?.handle) admin.refresh(app.account.handle); else admin.reload++; }} disabled={loading} />
+        {#if admin.on}<Segmented value={sub} options={sectionOptions} onpick={go} stretch={app.compact} />{/if}
+        {#if !app.compact}
+          <IconButton name="refresh-cw" label={t("admin.refresh")} onclick={() => { if (!admin.on && app.account?.handle) admin.refresh(app.account.handle); else admin.reload++; }} disabled={loading} />
+        {/if}
       </div>
-    {/if}
-  </div>
+    </div>
+  {/if}
 
   {#if !admin.on && (admin.pending || app.backendState.kind === "connecting")}
     <div class="tiles">{#each [0, 1, 2, 3] as i (i)}<div class="sk"><Skeleton w="100%" h={92} radius={12} id="admin-{i}" /></div>{/each}</div>
@@ -667,181 +807,203 @@
   {:else if loading && !stats}
     <div class="tiles">{#each [0, 1, 2, 3] as i (i)}<div class="sk"><Skeleton w="100%" h={92} radius={12} id="admin-{i}" /></div>{/each}</div>
     <div class="two">{#each [0, 1] as i (i)}<div class="sk"><Skeleton w="100%" h={200} radius={12} id="admin-r{i}" /></div>{/each}</div>
+  {:else if stats && selected}
+    {@render profile(selected)}
   {:else if stats && sub === "people"}
     <!-- ---- all people -->
-    <div class="searchrow">
-      <div class="grow"><Field bind:value={query} placeholder={t("admin.people.search")} icon="search" width="100%" mono={false} /></div>
-      <FilterButton value={peopleFilter} options={PEOPLE_FILTERS} onpick={(v) => (peopleFilter = v)} />
+    <section class="sec">
+      <SectionTitle icon="users" title={tf("admin.people", { n: shown.length })}>
+        <FilterButton value={peopleFilter} options={PEOPLE_FILTERS} onpick={(v) => (peopleFilter = v)} />
+      </SectionTitle>
+      <Field bind:value={query} placeholder={t("admin.people.search")} icon="search" width="100%" mono={false} />
+      <div class="card list">
+        {#each shown as p (p.id)}
+          {@render person(p)}
+        {:else}
+          <div class="na pad">{query ? t("admin.people.no_match") : peopleFilter !== "all" ? t("admin.filter.none") : t("admin.people.none")}</div>
+        {/each}
+      </div>
+    </section>
+    <div class="two">
+      {@render blocksCard(100)}
+      {@render bansCard(100)}
     </div>
-    <div class="card list">
-      {#each shown as p (p.id)}
-        {@render person(p)}
-      {:else}
-        <div class="na pad">{query ? t("admin.people.no_match") : peopleFilter !== "all" ? t("admin.filter.none") : t("admin.people.none")}</div>
-      {/each}
-    </div>
-    {@render blocksCard(100)}
-    {@render bansCard(100)}
   {:else if stats && sub === "settings"}
     <!-- ---- all settings -->
-    {@render settingsRows(true)}
+    {@render settingsRows()}
     {@render cacheCard()}
   {:else if stats && sub === "versions"}
     <!-- ---- version manager -->
-    {@render chans()}
-    <div class="filters"><FilterButton value={relFilter} options={REL_FILTERS} onpick={(v) => (relFilter = v)} /></div>
-    <div class="card list">
-      {#each shownReleases as r (r.version)}
-        {@const isStable = (limits?.stable_app_version ?? newestStable) === r.version}
-        {@const isLatest = (limits?.latest_app_version ?? newest) === r.version}
-        <div class="rel">
-          <span class="rinfo">
-            <span class="rv mono">{r.version}</span>
-            <span class="rmeta">
-              <span class="rd">{day(r.published_at)}</span>
-              {#if r.prerelease}<span class="badge sm">{t("admin.versions.pre")}</span>{/if}
-              {#if limits?.min_app_version === r.version}<span class="badge sm bad">{t("admin.versions.min")}</span>{/if}
+    <section class="sec">
+      <SectionTitle icon="github" title={t("admin.versions")} />
+      {@render chans()}
+      <div class="note">{t("admin.versions.note")}</div>
+    </section>
+    <section class="sec">
+      <SectionTitle icon="list-music" title={t("sp.link.releases")}>
+        <FilterButton value={relFilter} options={REL_FILTERS} onpick={(v) => (relFilter = v)} />
+      </SectionTitle>
+      <div class="card list">
+        {#each shownReleases as r (r.version)}
+          {@const isStable = (limits?.stable_app_version ?? newestStable) === r.version}
+          {@const isLatest = (limits?.latest_app_version ?? newest) === r.version}
+          <div class="rel" class:current={isStable || isLatest}>
+            <span class="rinfo">
+              <span class="rv mono">{r.version}</span>
+              <span class="rmeta">
+                <span class="rd">{day(r.published_at)}</span>
+                {#if r.prerelease}<span class="badge sm">{t("admin.versions.pre")}</span>{/if}
+                {#if limits?.min_app_version === r.version}<span class="badge sm bad">{t("admin.versions.min")}</span>{/if}
+              </span>
             </span>
-          </span>
-          <span class="pills">
-            <button class="pill" class:on={isStable} disabled={busy} aria-pressed={isStable} onclick={() => pick("stable_app_version", isStable && limits?.stable_app_version ? null : r.version)}>
-              <Icon name="badge-check" size={13} color={isStable ? "#000" : "var(--dim)"} />{t("admin.versions.stable")}
-            </button>
-            <button class="pill" class:on={isLatest} disabled={busy} aria-pressed={isLatest} onclick={() => pick("latest_app_version", isLatest && limits?.latest_app_version ? null : r.version)}>
-              <Icon name="sparkles" size={13} color={isLatest ? "#000" : "var(--dim)"} />{t("admin.versions.latest")}
-            </button>
-          </span>
-        </div>
-      {:else}
-        <div class="na pad">{releases.length ? t("admin.filter.none") : t("admin.versions.none")}</div>
-      {/each}
-    </div>
-    <div class="note">{t("admin.versions.note")}</div>
+            <span class="pills">
+              <button class="pill" class:on={isStable} disabled={busy} aria-pressed={isStable} onclick={() => pick("stable_app_version", isStable && limits?.stable_app_version ? null : r.version)}>
+                <Icon name="badge-check" size={13} color={isStable ? "currentColor" : "var(--dim)"} />{t("admin.versions.stable")}
+              </button>
+              <button class="pill" class:on={isLatest} disabled={busy} aria-pressed={isLatest} onclick={() => pick("latest_app_version", isLatest && limits?.latest_app_version ? null : r.version)}>
+                <Icon name="sparkles" size={13} color={isLatest ? "currentColor" : "var(--dim)"} />{t("admin.versions.latest")}
+              </button>
+            </span>
+          </div>
+        {:else}
+          <div class="na pad">{releases.length ? t("admin.filter.none") : t("admin.versions.none")}</div>
+        {/each}
+      </div>
+    </section>
   {:else if stats}
     <!-- ---- overview -->
     <div class="tiles">
-      <Tile label={t("admin.tile.accounts")} value={String(acc?.accounts ?? total)} sub={stats.max_accounts ? tf("admin.tile.of", { n: stats.max_accounts }) : t("admin.tile.no_cap")} />
-      <Tile label={t("admin.tile.active")} value={String(acc?.active_1d ?? 0)} sub={tf("admin.tile.active_sub", { w: acc?.active_7d ?? 0, m: acc?.active_30d ?? 0 })} delay={40} />
-      <Tile label={t("admin.tile.devices")} value={String(acc?.devices ?? 0)} sub={tf("admin.tile.bans", { n: stats.bans })} delay={80} />
-      <Tile label={t("admin.tile.jams")} value={String(jams.length)} sub={jams.length ? null : t("admin.jams.idle")} delay={120} />
-      <Tile label={t("admin.tile.space")} value={st ? fmtBytes(used) : "–"} sub={uptime ?? (st?.audio_files != null ? tf("admin.tile.files", { n: st.audio_files }) : null)} delay={160} />
+      <Tile label={t("admin.tile.accounts")} value={String(acc?.accounts ?? total)} ring={stats.max_accounts ? (acc?.accounts ?? total) / stats.max_accounts : null} sub={stats.max_accounts ? tf("admin.tile.of", { n: stats.max_accounts }) : t("admin.tile.no_cap")} />
+      <Tile label={t("admin.tile.active")} value={String(acc?.active_1d ?? 0)} ring={acc?.accounts ? acc.active_1d / acc.accounts : null} sub={tf("admin.tile.active_sub", { w: acc?.active_7d ?? 0, m: acc?.active_30d ?? 0 })} delay={40} />
+      <Tile label={t("admin.tile.devices")} value={String(acc?.devices ?? 0)} sub={tf("admin.bans", { n: stats.bans })} delay={80} />
+      <Tile label={t("admin.tile.space")} value={st ? fmtBytes(used) : "–"} sub={uptime ?? (st?.audio_files != null ? tf("admin.tile.files", { n: st.audio_files }) : null)} delay={120} />
     </div>
 
-    {@render jamsCard()}
-
-    <div class="two">
-      <div class="card cbox">
-        <div class="ch"><SectionTitle icon="hard-drive" title={t("admin.space.title")} /></div>
-        {#if st}
-          <Donut slices={space} total={fmtBytes(used)} />
-          <div class="caps">
-            {#if st.audio_cap_bytes}<span>{tf("admin.space.songs_cap", { used: fmtBytes(st.audio_bytes), cap: fmtBytes(st.audio_cap_bytes) })}</span>{/if}
-            {#if st.db_cap_bytes}<span>{tf("admin.space.db_cap", { used: fmtBytes(st.db_bytes), cap: fmtBytes(st.db_cap_bytes) })}</span>{/if}
+    <div class="dashboard">
+      <div class="stack">
+        <div class="card cbox">
+          <div class="ch row">
+            <SectionTitle icon="chart-column" title={t("admin.history")} />
+            <Segmented value={metric} options={metricOptions} onpick={(v) => (metric = v)} fill={app.compact} />
           </div>
-        {:else}
-          <div class="na">{t("admin.space.unknown")}</div>
-        {/if}
+          {#if series.values.length > 1}
+            <Trend height={128} days={series.days} values={series.values} fmt={fmtMetric} />
+          {:else}
+            <div class="na">{t("admin.history.soon")}</div>
+          {/if}
+        </div>
+        <section class="sec">
+          <SectionTitle icon="users" title={tf("admin.people", { n: total })}>
+            {@render more(t("admin.all"), "people")}
+          </SectionTitle>
+          <div class="card list">
+            {#each recent as p (p.id)}
+              {@render person(p)}
+            {:else}
+              <div class="na pad">{t("admin.people.none")}</div>
+            {/each}
+          </div>
+        </section>
+        {@render jamsCard()}
       </div>
-      <div class="card cbox">
-        <div class="ch"><SectionTitle icon="users" title={t("admin.people_space")} /></div>
-        {#if perPerson.length}
-          <Donut slices={perPerson} total={fmtBytes(personTotal)} />
-        {:else}
-          <div class="na">{t("admin.people_space.none")}</div>
-        {/if}
+      <div class="stack">
+        <div class="card cbox">
+          <div class="ch"><SectionTitle icon="hard-drive" title={t("admin.space.title")} /></div>
+          {#if st}
+            <Donut size={116} slices={space} total={fmtBytes(used)} />
+            <div class="caps">
+              {#if st.audio_cap_bytes}<span>{tf("admin.space.songs_cap", { used: fmtBytes(st.audio_bytes), cap: fmtBytes(st.audio_cap_bytes) })}</span>{/if}
+              {#if st.db_cap_bytes}<span>{tf("admin.space.db_cap", { used: fmtBytes(st.db_bytes), cap: fmtBytes(st.db_cap_bytes) })}</span>{/if}
+            </div>
+          {:else}
+            <div class="na">{t("admin.space.unknown")}</div>
+          {/if}
+        </div>
+        <div class="card cbox">
+          <div class="ch"><SectionTitle icon="users" title={t("admin.people_space")} /></div>
+          {#if perPerson.length}
+            <Donut size={116} slices={perPerson} total={fmtBytes(personTotal)} />
+          {:else}
+            <div class="na">{t("admin.people_space.none")}</div>
+          {/if}
+        </div>
+        {@render blocksCard(3)}
+        {@render bansCard(3)}
       </div>
     </div>
-
-    <div class="card cbox">
-      <div class="ch row">
-        <SectionTitle icon="chart-column" title={t("admin.history")} />
-        <Segmented value={metric} options={metricOptions} onpick={(v) => (metric = v)} fill={app.compact} />
-      </div>
-      {#if series.values.length > 1}
-        <Trend days={series.days} values={series.values} fmt={fmtMetric} />
-      {:else}
-        <div class="na">{t("admin.history.soon")}</div>
-      {/if}
-    </div>
-
-    <section class="sec">
-      <div class="ch row">
-        <SectionTitle icon="user-round" title={tf("admin.people", { n: total })} />
-        {@render more(t("admin.all"), "people")}
-      </div>
-      <div class="card list">
-        {#each recent as p (p.id)}
-          {@render person(p)}
-        {:else}
-          <div class="na pad">{t("admin.people.none")}</div>
-        {/each}
-        {#if total > PREVIEW}
-          <button class="all-row" onclick={() => go("people")}>{tf("admin.people.all", { n: total })}<Icon name="chevron-right" size={14} color="var(--dim)" /></button>
-        {/if}
-      </div>
-    </section>
-
-    <section class="sec">
-      <div class="ch row">
-        <SectionTitle icon="sliders-horizontal" title={t("admin.limits")} />
-        {@render more(t("admin.all"), "settings")}
-      </div>
-      {@render settingsRows(false)}
-    </section>
-
-    <section class="sec">
-      <div class="ch row">
-        <SectionTitle icon="github" title={t("admin.versions")} />
-        {@render more(t("admin.versions.manage"), "versions")}
-      </div>
-      {@render chans()}
-    </section>
-
-    <div class="two">
-      {@render blocksCard(5)}
-      {@render bansCard(3)}
-    </div>
-
-    {@render cacheCard()}
 
     <div class="note">{admin.me?.owner ? t("admin.note.owner") : t("admin.note.admin")}</div>
   {/if}
 </div>
 
 <style>
-  .pg { display: flex; flex-direction: column; gap: 24px; }
-  .bp { flex: none; display: flex; align-self: flex-start; }
+  .pg { display: flex; flex-direction: column; gap: 16px; container-type: inline-size; }
+  .dashboard { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 12px; }
+  @container (max-width: 800px) {
+    .dashboard { grid-template-columns: minmax(0, 1fr); }
+  }
+  .tiles :global(.tile) { padding: 11px 14px; gap: 3px; }
+  .tiles :global(.v) { font-size: calc(23px * var(--k)); }
+  .tiles :global(.ring) { width: 28px; height: 28px; }
+  .prow:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+  :global(html.compact) .head > .hr:has(:global(.seg)) { width: 100%; }
+  .count { color: var(--dim); font-size: var(--xs); white-space: nowrap; }
   .head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; }
-  .hr { display: flex; align-items: center; gap: 8px; margin-left: auto; }
-  .role { height: 26px; padding: 0 10px; border-radius: 13px; background: rgba(255, 255, 255, .06); display: inline-flex; align-items: center; font-size: var(--xs); color: var(--dim); white-space: nowrap; }
+  .hr { max-width: 100%; display: flex; align-items: center; gap: 8px; margin-left: auto; }
   .tiles { display: flex; flex-wrap: wrap; gap: 10px; }
   .sk { flex: 1; min-width: 150px; }
   :global(html.compact) .tiles :global(.tile) { min-width: calc(50% - 5px); }
-  .two { display: flex; flex-wrap: wrap; gap: 12px; }
-  .two > :global(*) { flex: 1; min-width: 320px; }
-  :global(html.compact) .two > :global(*) { min-width: 0; flex-basis: 100%; }
+  .two { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(360px, 100%), 1fr)); gap: 16px 12px; }
+  .two > *, .sec { min-width: 0; }
+  .stack .rooms { max-height: 230px; overflow-y: auto; }
+  .stack { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+  .settings .lt { overflow-wrap: anywhere; }
+  .stack .list { container-type: inline-size; }
+  @container (max-width: 490px) {
+    .prow .track { display: none; }
+    .prow .sub { white-space: normal; }
+  }
+  :global(html.compact) .two { grid-template-columns: minmax(0, 1fr); }
   .card { background: var(--card); border-radius: 12px; }
-  .cbox { padding: 16px 18px; display: flex; flex-direction: column; gap: 14px; animation: rise-in .3s var(--ease) both; }
+  .cbox { padding: 12px 14px; display: flex; flex-direction: column; gap: 10px; animation: rise-in .3s var(--ease) both; }
   .ch :global(.sec) { font-size: var(--md); }
+  .stack .sec, .stack .sec .ch { min-width: 0; }
+  .stack .sec :global(h2) { font-size: var(--md); }
   .ch.row { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
   :global(html.compact) .cbox .ch.row :global(.seg) { width: 100%; }
-  .sec { display: flex; flex-direction: column; gap: 12px; }
+  .sec { display: flex; flex-direction: column; gap: 8px; }
   .more-link { display: inline-flex; align-items: center; gap: 4px; height: 28px; padding: 0 6px 0 10px; border-radius: 8px; font-size: var(--sm); color: var(--dim); transition: background-color .12s ease-out, color .12s; }
   .more-link:hover { background: rgba(255, 255, 255, .06); color: var(--text); }
-  .all-row { display: flex; align-items: center; justify-content: center; gap: 6px; height: 40px; border-radius: 8px; font-size: var(--sm); color: var(--dim); transition: background-color .12s ease-out; }
-  .all-row:hover { background: rgba(255, 255, 255, .05); color: var(--text); }
   .caps { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: var(--xs); color: var(--faint); }
   .na { font-size: var(--sm); color: var(--faint); }
   .na.pad { padding: 14px 10px; }
-  .list { display: flex; flex-direction: column; gap: 2px; padding: 8px; }
-  .prow { display: flex; align-items: center; gap: 12px; min-height: 52px; padding: 0 10px; border-radius: 8px; text-align: left; transition: background-color .12s ease-out; }
-  .prow:hover, .prow.open { background: rgba(255, 255, 255, .05); }
+  .list { display: flex; flex-direction: column; gap: 1px; padding: 5px; }
+  .identity { display: flex; align-items: center; gap: 18px; min-width: 0; }
+  .covered { position: relative; isolation: isolate; overflow: hidden; border-radius: 12px; background: var(--bg); padding: 16px 18px; }
+  .cover { position: absolute; inset: 0; z-index: -1; width: 100%; height: 100%; object-fit: cover; mask-image: linear-gradient(100deg, transparent, #0002 45%, #000); }
+  .identity .av { width: 68px; height: 68px; font-size: var(--lg); }
+  .name, .meta { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; overflow-wrap: anywhere; }
+  .meta { margin-top: 4px; color: var(--dim); font-size: var(--sm); }
+  .profile-tiles :global(.v) { overflow-wrap: anywhere; }
+  .profile-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(310px, 100%), 1fr)); gap: 18px; }
+  .profile-grid .sec { min-width: 0; }
+  .acts { padding: 14px 16px; }
+  :global(html.compact) .identity { gap: 12px; }
+  :global(html.compact) .covered { padding: 16px; }
+  :global(html.compact) .cover { opacity: .46; }
+  :global(html.compact) .identity .av { width: 48px; height: 48px; }
+  :global(html.compact) .profile-tiles :global(.tile) { padding: 12px; }
+  :global(html.compact) .profile-tiles :global(.v) { font-size: var(--lg); }
+  :global(html.compact) .profile-tiles :global(.ring) { width: 24px; height: 24px; }
+  .person-name, .statuses { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 7px; min-width: 0; }
+  .person-name .hd { max-width: 100%; }
+  .statuses .badge { max-width: 100%; height: auto; min-height: 20px; white-space: normal; overflow-wrap: anywhere; }
+  .prow { width: 100%; display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 5px 8px; border-radius: 8px; text-align: left; transition: background-color .12s ease-out; }
+  .prow:hover { background: rgba(var(--ink), .05); }
   .av { flex: none; width: 32px; height: 32px; border-radius: 50%; background: rgba(255, 255, 255, .08); display: grid; place-items: center; font-size: var(--sm); font-weight: 600; color: var(--dim); overflow: hidden; }
   .av.adm { background: var(--accent); color: #000; }
   .av.pic { background: rgba(255, 255, 255, .06); }
   .av img { width: 100%; height: 100%; object-fit: cover; display: block; animation: fade-in .25s var(--ease) both; }
-  .pban { width: 100%; height: 76px; border-radius: 6px; overflow: hidden; background: rgba(255, 255, 255, .05); }
-  .pban img { width: 100%; height: 100%; object-fit: cover; display: block; animation: fade-in .25s var(--ease) both; }
   .who { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
   .hd { font-size: var(--md); font-weight: 500; color: var(--text); }
   .sub { font-size: var(--xs); color: var(--faint); }
@@ -849,54 +1011,55 @@
   .badge.sm { height: 18px; padding: 0 7px; font-size: calc(10.5px * var(--k)); }
   .badge.bad { color: var(--danger); }
   .badge.warn { color: #e5a93b; }
-  .blk { display: flex; align-items: center; gap: 8px; font-size: var(--sm); min-width: 0; }
-  .track { flex: none; width: 160px; height: 4px; border-radius: 2px; background: rgba(255, 255, 255, .07); overflow: hidden; }
+  .blk { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: var(--sm); min-width: 0; }
+  .track { flex: none; width: min(22%, 160px); height: 4px; border-radius: 2px; background: rgba(255, 255, 255, .07); overflow: hidden; }
   .fill { display: block; height: 100%; border-radius: 2px; background: var(--accent); transform-origin: left; animation: fillin .35s var(--ease) both; }
   .fill.full { background: var(--danger); }
   @keyframes fillin { from { transform: scaleX(0); } to { transform: scaleX(1); } }
   .chev { flex: none; display: grid; transition: transform .2s var(--ease); }
-  .prow.open .chev { transform: rotate(180deg); }
   .sz { flex: none; width: 64px; text-align: right; font-size: var(--sm); color: var(--dim); }
-  .more { margin: 2px 0 8px 54px; padding: 10px 12px; border-radius: 8px; background: rgba(255, 255, 255, .03); display: flex; flex-direction: column; gap: 8px; }
-  :global(html.compact) .more { margin-left: 0; }
-  .dev { display: flex; align-items: center; gap: 8px; font-size: var(--sm); min-width: 0; }
-  .dn { color: var(--text); min-width: 0; }
-  .dm { margin-left: auto; flex: none; font-size: var(--xs); color: var(--faint); }
-  .lim { display: flex; align-items: center; gap: 4px; }
+  .dev { display: flex; align-items: center; gap: 10px; font-size: var(--sm); min-width: 0; }
+  .dn { color: var(--text); overflow-wrap: anywhere; }
+  .dev .sub { overflow-wrap: anywhere; }
+  .dev .badge { max-width: 35%; overflow: hidden; }
+  .dm { margin-left: auto; font-size: var(--xs); color: var(--dim); overflow-wrap: anywhere; }
+  .lim { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+  .badges-label { flex-basis: 100%; }
+  .lim .ll { margin-right: auto; }
+  :global(html.compact) .prow { gap: 6px; }
+  :global(html.compact) .prow .sub { white-space: normal; }
   .ll { font-size: var(--sm); color: var(--dim); margin-right: 4px; }
   .lv { width: 24px; text-align: center; font-size: var(--sm); }
   .acts { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
-  .lrow { display: flex; align-items: center; gap: 16px; min-height: 56px; padding: 6px 10px; }
+  .lrow { display: flex; align-items: center; gap: 16px; min-height: 50px; padding: 5px 9px; }
   .lt { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
   .lname { font-size: var(--md); color: var(--text); }
   .linfo { font-size: var(--xs); color: var(--faint); }
-  .lfoot { display: flex; justify-content: flex-end; gap: 8px; padding: 8px 10px 4px; }
-  .kv { display: flex; justify-content: space-between; font-size: var(--sm); color: var(--dim); }
+  .lfoot { position: sticky; bottom: 8px; z-index: 1; background: var(--bg); border-radius: 12px; display: flex; justify-content: flex-end; gap: 8px; padding: 8px 10px; }
+  .kv { gap: 12px; display: flex; justify-content: space-between; font-size: var(--sm); color: var(--dim); }
   .kv .mono { color: var(--text); }
-  .ban { display: flex; align-items: center; gap: 10px; font-size: var(--sm); }
-  .bl { flex: 1; min-width: 0; color: var(--text); }
+  .ban { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; font-size: var(--sm); }
+  .ban .lt { flex-basis: 110px; overflow-wrap: anywhere; }
+  .bl { min-width: 0; color: var(--text); }
   .bm { flex: none; font-size: var(--xs); color: var(--faint); }
-  .searchrow { display: flex; align-items: center; gap: 8px; }
-  .grow { flex: 1; min-width: 0; }
-  .filters { display: flex; justify-content: flex-end; margin-bottom: -16px; }
-  .chans { display: flex; flex-wrap: wrap; gap: 10px; }
-  .chan { flex: 1; min-width: 220px; padding: 14px 18px; display: flex; align-items: center; gap: 8px; animation: rise-in .3s var(--ease) both; }
-  :global(html.compact) .chan { min-width: calc(50% - 5px); padding: 12px 14px; flex-direction: column; align-items: flex-start; }
-  :global(html.compact) .chan :global(.btn) { height: 26px; padding: 0; }
+  .chans { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(290px, 100%), 1fr)); gap: 10px; }
+  .chan { min-width: 0; padding: 11px 14px; display: flex; align-items: center; gap: 8px; animation: rise-in .3s var(--ease) both; }
   .ct { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
-  .cl { font-size: var(--sm); font-weight: 500; color: var(--dim); }
-  .cv { font-size: calc(22px * var(--k)); font-weight: 700; color: var(--text); }
+  .cl { display: flex; align-items: center; gap: 8px; font-size: var(--sm); font-weight: 500; color: var(--dim); }
+  .cv { overflow-wrap: anywhere; font-size: calc(24px * var(--k)); font-weight: 700; color: var(--text); }
   .cs { font-size: var(--xs); color: var(--faint); }
-  .rel { display: flex; align-items: center; gap: 12px; min-height: 52px; padding: 6px 10px; border-radius: 8px; }
+  .rel.current { background: rgba(var(--ink), .05); }
+  .rel { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; min-height: 44px; padding: 5px 9px; border-radius: 8px; }
   .rel:hover { background: rgba(255, 255, 255, .03); }
-  .rinfo { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+  .rinfo { flex: 1 1 105px; overflow-wrap: anywhere; min-width: 0; display: flex; align-items: center; flex-wrap: wrap; gap: 3px 12px; }
+  .rv { min-width: 90px; }
   .rv { font-size: var(--md); font-weight: 600; color: var(--text); }
   .rmeta { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
   .rd { font-size: var(--xs); color: var(--faint); }
   .pills { flex: none; display: flex; gap: 6px; }
   .pill { height: 28px; padding: 0 11px; border-radius: 14px; display: inline-flex; align-items: center; gap: 5px; background: rgba(255, 255, 255, .06); font-size: var(--xs); font-weight: 600; color: var(--dim); white-space: nowrap; transition: background-color .12s ease-out, transform .15s var(--ease); }
   .pill:hover { background: rgba(255, 255, 255, .1); }
-  .pill.on { background: var(--text); color: #000; }
+  .pill.on { background: var(--text); color: rgb(var(--ink-inv)); }
   .pill.on:active { transform: scale(.94); }
   .pill:disabled { opacity: .5; }
   .note { font-size: var(--xs); color: var(--faint); }

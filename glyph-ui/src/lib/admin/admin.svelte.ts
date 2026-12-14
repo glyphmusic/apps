@@ -28,6 +28,15 @@ export class AdminState {
   pending = $state(false);
   /** Open sub page; back returns to the overview first. */
   sub = $state<AdminSub>("");
+  closeProfile: (() => void) | null = null;
+
+  back(): boolean {
+    if (this.closeProfile) this.closeProfile();
+    else if (this.sub) this.sub = "";
+    else return false;
+    return true;
+  }
+
   /** Bumped by the refresh buttons: the page loads again. */
   reload = $state(0);
 

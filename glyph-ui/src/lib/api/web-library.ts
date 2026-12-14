@@ -163,6 +163,24 @@ export function webLibraryHandlers(host: LibraryHost): Record<string, Handler> {
       save();
       return id;
     },
+    playlist_set_smart_tracks: (a) => {
+      const p = playlist(a.id);
+      if (!p || p.collab) return false;
+      const tracks: Track[] = a.tracks;
+      const base = Date.now();
+      const dates: Record<string, number> = {};
+      tracks.forEach((tr, i) => {
+        const key = `${tr.source}:${tr.id}`;
+        dates[key] = p.track_added_at?.[key] ?? base + i;
+      });
+      if (p.track_added_by) for (const key of Object.keys(p.track_added_by)) {
+        if (!(key in dates)) delete p.track_added_by[key];
+      }
+      p.track_added_at = dates;
+      p.tracks = tracks;
+      save();
+      return true;
+    },
     playlist_rename: (a) => {
       const x = playlist(a.id);
       if (x) x.name = a.name;

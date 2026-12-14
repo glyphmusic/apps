@@ -53,9 +53,10 @@
   const PITCH = 56;
   const PIN_H = 56;
 
-  const section = $derived(app.section ?? { title: "", icon: "music-2", tracks: [] });
-  import { ruleTracks, smart } from "../smart-library.svelte";
+  import ListCover from "../components/ListCover.svelte";
+  import { editRule, ruleTracks, smart } from "../smart-library.svelte";
   const rule = $derived(app.section?.smartRule ? smart.rules.find((r) => r.id === app.section?.smartRule) : null);
+  const section = $derived(rule && app.section ? { ...app.section, title: rule.name } : app.section ?? { title: "", icon: "music-2", tracks: [] });
   const tracks = $derived(rule ? ruleTracks(rule) : section.tracks);
   const has = $derived(tracks.length > 0);
   const total = $derived(tracks.reduce((s, x) => s + (x.duration_ms ?? 0), 0));
@@ -78,7 +79,7 @@
     void artSig;
     const ds = dataSaver;
     const ts = tracks.slice(0, 12);
-    if (ts.length < 2 || section.mix) { mosaicUrls = []; return; }
+    if (ts.length < 2 || rule || section.mix) { mosaicUrls = []; return; }
     let alive = true;
     const ac = new AbortController();
     const b = backend();
@@ -347,9 +348,11 @@
     {/if}
 
     <div class="hero-main" class:narrow>
-      {#if has}
+      {#if has || rule}
         <div class="art" style:width="{coverSize}px" style:height="{coverSize}px" style:--r={cornerPx(radius)}>
-          {#if section.mix}
+          {#if rule}
+            <ListCover list={{ kind: "smart", id: rule.id, cover: rule.cover }} size={coverSize} />
+          {:else if section.mix}
             <MixCover size={coverSize} hue={section.accentHue ?? 316} id={section.mix.id} label={section.mix.label} radius={cornerPx(radius)} />
           {:else if mosaicUrls.length >= 2}
             <div class="mo m{Math.min(4, mosaicUrls.length)}">
@@ -394,6 +397,10 @@
             <RoundPlay size={48} playing={here && app.playing} loading={here && app.loading} onclick={playAll} />
             <IconButton name="shuffle" size={19} box={38} label={t("tip.shuffle")} color={app.player.shuffle ? "var(--accent)" : undefined} pressed={app.player.shuffle} onclick={() => toggleListShuffle(visibleTracks, section.title, here)} />
           </span>
+        {/if}
+        {#if rule}
+          {@const selected = rule}
+          <IconButton name="pencil" label={t("list.edit")} onclick={() => editRule(selected)} />
         {/if}
         {#if section.canSavePlaylist && has}
           <Button icon={savedCopy ? "check" : "plus"} onclick={saveAsPlaylist}>{t(savedCopy ? "taste.mix.remove_playlist" : "taste.mix.save_playlist")}</Button>

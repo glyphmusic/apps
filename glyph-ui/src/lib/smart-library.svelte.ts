@@ -1,3 +1,4 @@
+import { t } from "./i18n.svelte";
 import { backend } from "./api/backend";
 import { trackKey, splitArtists, rating, type Track } from "./api/types";
 import { app } from "./state.svelte";
@@ -9,6 +10,9 @@ import { soundProfile } from "./audio-intelligence.svelte";
 export interface Rule {
   id: string;
   name: string;
+  cover?: string;
+  /** Stable library entry used for normal account sync and profile visibility. */
+  playlistId?: string;
   artist: string;
   liked: boolean;
   downloaded: boolean;
@@ -18,6 +22,10 @@ export interface Rule {
 }
 
 export const smart = $state({ rules: [] as Rule[], downloads: false, draft: null as Rule | null });
+
+export function openRule(rule: Rule) {
+  app.openSection({ smartRule: rule.id, title: rule.name, subtitle: t("smart.playlist"), icon: "sparkles", tracks: [] });
+}
 
 export function editRule(rule?: Rule) {
   smart.draft = rule ? { ...rule } : {
@@ -57,6 +65,10 @@ export function eligible() {
     && !splitArtists(tr.artist).some((artist) => hidden.has(artist.toLowerCase()));
 }
 
+const smartPlaylistIds = $derived(new Set(smart.rules.flatMap((r) => r.playlistId ? [r.playlistId] : [])));
+
+export const isSmartPlaylist = (id: string) => smartPlaylistIds.has(id);
+
 export function libraryPool() {
   const all = new Map<string, Track>();
   const add = (track: Track) => {
@@ -65,7 +77,8 @@ export function libraryPool() {
   };
   app.library.liked.forEach(add);
   app.library.downloads.forEach(add);
-  for (const p of app.library.playlists) p.tracks.forEach(add);
+  // Generated results must never keep each other in the source library.
+  for (const p of app.library.playlists) if (!smartPlaylistIds.has(p.id)) p.tracks.forEach(add);
   for (const r of app.library.recent) if (r.kind === "song") add(r.track);
   return [...all.values()];
 }
@@ -85,6 +98,28 @@ export function ruleTracks(rule: Rule, pool = libraryPool()) {
     }
     return !recent.has(trackKey(tr)) && allowed(tr);
   });
+}
+
+// Recompute on this device. The regular playlist sync carries only the resulting songs.
+export function watchSmartPlaylists() {
+  if (!app.account || app.account.merge_pending || !smartPlaylistIds.size) return;
+  const pool = libraryPool();
+  const updates = smart.rules.flatMap((rule) => {
+    const id = rule.playlistId;
+    const p = id && app.playlist(id);
+    if (!id || !p || p.collab) return [];
+    const tracks = ruleTracks(rule, pool);
+    if (p.tracks.length === tracks.length && p.tracks.every((tr, i) =>
+      tr.id === tracks[i].id && tr.source === tracks[i].source)) return [];
+    return [{ id, tracks }];
+  });
+  if (!updates.length) return;
+  const timer = setTimeout(() => {
+    for (const update of updates) {
+      backend().call("playlist_set_smart_tracks", update).catch((e) => app.toastProblem(String(e)));
+    }
+  }, 500);
+  return () => clearTimeout(timer);
 }
 
 // Never reclaim user files. Only replenish vacant slots, remembering removals

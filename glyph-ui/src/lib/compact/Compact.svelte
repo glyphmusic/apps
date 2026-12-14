@@ -198,7 +198,7 @@
   });
   function back() {
     if (app.view === "stats" && statsState.recap) { statsState.recap = null; return; }
-    if (app.view === "server" && admin.sub) { admin.sub = ""; return; }
+    if (app.view === "server" && admin.back()) return;
     if (!app.history.length) app.navigate("home"); else app.back();
   }
   const barAlwaysTitled = $derived(
@@ -269,7 +269,7 @@
   onMount(() => {
     let startX = 0, startY = 0, tracking = false;
     const onTouchStart = (e: TouchEvent) => {
-      if (!pwa.standalone || tabView || phone.npOpen || phone.drawerOpen || phone.lyricsOpen || app.settingsOpen || app.showQueue || app.showDevices || app.shareSheet || app.feedbackOpen || app.playlistCheckId || app.artistAbout || pwa.sheetOpen) return;
+      if (!pwa.standalone || tabView || phone.npOpen || phone.drawerOpen || phone.lyricsOpen || app.settingsOpen || app.showQueue || app.showDevices || app.shareSheet || app.feedbackOpen || app.playlistCheckId || app.addSongsOpen || app.artistAbout || pwa.sheetOpen) return;
       if (e.touches.length !== 1) return;
       if ((e.target as Element | null)?.closest?.("[data-part='mini-bar']")) return;
       const t = e.touches[0];

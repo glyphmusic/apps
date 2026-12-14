@@ -78,20 +78,24 @@
   let sheet: HTMLDivElement;
   let motion: Animation | undefined;
   let canReverse = false;
-  let scrubbing = false;
-  let travel = 0;
   let startFrame = 0;
   const expansion: Animation[] = [];
 
   function cancelExpansion() {
     cancelAnimationFrame(startFrame);
-    scrubbing = false;
     for (const animation of expansion) animation.cancel();
     expansion.length = 0;
   }
   let offset = innerHeight;
   let moving = $state(true);
   let settled = $state(false);
+  let decorationsReady = $state(false);
+  $effect(() => {
+    if (!settled) return;
+    // Restore the theme's own transitions after the initial fade.
+    const timer = window.setTimeout(() => { decorationsReady = true; }, 400);
+    return () => clearTimeout(timer);
+  });
   const dragY = $derived(phone.npOpen ? pull || null
     : phone.npRise > 0 ? Math.max(0, vh - 64 - phone.npRise) : null);
   const translate = (px: number) => `translate3d(0, ${px}px, 0)`;
@@ -106,8 +110,8 @@
     };
   });
 
-  // Both directions and the interactive pull share the same bounds.
-  function animateMiniBar(timing: KeyframeAnimationOptions, release: number, interactive = false) {
+  // Measure the resting artwork and the mini bar for both directions.
+  function animateMiniBar(timing: KeyframeAnimationOptions, release: number) {
     const mini = document.querySelector<HTMLElement>('[data-part="mini-bar"]:not(.stacked)');
     if (!mini) return;
     const bar = mini.getBoundingClientRect();
@@ -115,20 +119,19 @@
     const radius = getComputedStyle(mini).borderTopLeftRadius;
     const car = sheet.querySelector<HTMLElement>(".car, .art-fade");
     const thumb = mini.querySelector('[data-part="player-open"] .cv');
-    travel = bar.top;
     // Finish the geometry before revealing the live bar. Offsets are in
     // eased progress, with the compact end at zero in both directions.
     const dock = DOCK;
-    // A full-width cover travels with the sheet during a pull. Only fold
-    // it into the thumbnail near the bar, after the controls have left view.
-    const holdCover = interactive && fullBleed;
-    const halfway = lerp(dock, 1, 0.5);
-    // Keep the dock fade and the sheet itself on the full timeline.
+    // Only a tap needs a short vertical lead-in. After a drag the sheet
+    // is already at the release position, ready to fold into the bar.
+    const leadIn = fullBleed && timing.direction === "reverse" && release === 0;
+    const artworkSpan = 0.8;
+    let dockClip: string | undefined;
     function animateArtwork(el: HTMLElement, frames: Keyframe[]) {
-      if (holdCover) {
+      if (leadIn) {
         for (const frame of frames) {
           if (typeof frame.offset === "number" && frame.offset > dock) {
-            frame.offset = lerp(dock, frame.offset, 0.5);
+            frame.offset = lerp(dock, frame.offset, artworkSpan);
           }
         }
         frames.push({ ...frames[frames.length - 1], offset: 1 });
@@ -140,6 +143,12 @@
       const small = thumb.getBoundingClientRect();
       const large = car.getBoundingClientRect();
       top = Math.max(0, large.top - (small.top - bar.top));
+      if (fullBleed) {
+        // Reveal the live bar beside the shrinking cover. Clipping to the
+        // whole bar would leave a blank strip of player tint on the right.
+        const r = getComputedStyle(thumb).borderTopLeftRadius;
+        dockClip = `inset(${small.top - bar.top}px ${innerWidth - small.right}px ${innerHeight - (small.bottom - bar.top)}px ${small.left}px round ${r})`;
+      }
       const dx = small.left + small.width / 2 - (large.left + large.width / 2);
       const scaleX = small.width / large.width;
       const scaleY = small.height / large.height;
@@ -153,16 +162,12 @@
         { ...compactCover, offset: dock },
         { transformOrigin: "50% 0", transform: "translateY(0px) scale(1, 1)", offset: 1 },
       ]);
-      // Taps take the direct path both ways. A pull keeps the artwork
-      // centered for the first half, even when released partway through.
-      const horizontal: Keyframe[] = [
+      animateArtwork(car, [
         { translate: `${dx}px 0` },
-        { translate: `${dx}px 0`, offset: dock, easing: interactive && !holdCover ? "ease-in-out" : "linear" },
-      ];
-      if (interactive) horizontal.push({ translate: "0px 0", offset: halfway });
-      horizontal.push({ translate: "0px 0" });
-      expansion.push(car.animate(horizontal, timing));
-      const cover = fullBleed ? car : car.querySelector<HTMLElement>(".cv");
+        { translate: `${dx}px 0`, offset: dock },
+        { translate: "0px 0", offset: 1 },
+      ]);
+      const cover = fullBleed ? car : car.querySelector<HTMLElement>(".current .cv");
       if (cover) {
         // Compensate for the scale of the parent so the visible corners
         // stay close to the two covers' actual radii throughout the move.
@@ -204,7 +209,20 @@
       }
       // Keep the title and controls directly below the growing artwork.
       const info = sheet.querySelector<HTMLElement>('[data-part="now-playing-meta"]');
-      if (info) animateArtwork(info, [
+      if (info && fullBleed) {
+        // Fit the controls under the moving cover so the clip never cuts
+        // through a title or a button as the sides narrow.
+        const compactInfo = {
+          transformOrigin: "50% 0",
+          transform: `translate(${dx}px, ${insetY + small.height - large.height}px) scale(${scaleX})`,
+          opacity: 0,
+        };
+        animateArtwork(info, [
+          compactInfo, { ...compactInfo, offset: dock },
+          { opacity: 0, offset: 0.55 },
+          { transformOrigin: "50% 0", transform: "translate(0px, 0px) scale(1)", opacity: 1, offset: 1 },
+        ]);
+      } else if (info) animateArtwork(info, [
         { transform: translate(insetY + small.height - large.height), opacity: 0 },
         { opacity: 0, offset: 0.14 },
         { opacity: 1, offset: 0.34 },
@@ -223,11 +241,18 @@
     ], timing));
     const compact = {
       transform: translate(bar.top - top),
-      clipPath: `inset(${top}px ${right}px ${bottom}px ${bar.left}px round ${radius})`,
+      clipPath: dockClip ?? `inset(${top}px ${right}px ${bottom}px ${bar.left}px round ${radius})`,
     };
+    const frames: Keyframe[] = [compact, { ...compact, offset: dock }];
+    if (dockClip && leadIn) {
+      // Keep the sheet full width until the artwork starts shrinking.
+      frames.push({
+        offset: lerp(dock, 1, artworkSpan),
+        clipPath: `inset(0px 0px ${bottom * (1 - artworkSpan)}px 0px round ${round}px ${round}px 0px 0px)`,
+      });
+    }
     return sheet.animate([
-      compact,
-      { ...compact, offset: dock },
+      ...frames,
       {
         transform: translate(release),
         clipPath: `inset(0px round ${round}px ${round}px 0px 0px)`,
@@ -235,46 +260,7 @@
     ], timing);
   }
 
-  // Seek the same animation while dragging. Only the first move measures
-  // the bar. Keep the top edge under the finger until it reaches the dock.
-  function scrub(drag: number) {
-    const time = CLOSE_MS * (1 - DOCK) * Math.min(1, drag / travel);
-    for (const part of [motion!, ...expansion]) part.currentTime = time;
-  }
-
-  function releaseDrag(open: boolean) {
-    scrubbing = false;
-    pull = 0;
-    const slide = motion!;
-    const progress = slide.effect!.getComputedTiming().progress!;
-    const duration = open ? 540 : CLOSE_MS;
-    const easing = open ? "cubic-bezier(.18,0,.24,1)" : CLOSE_EASE;
-    const timing: OptionalEffectTiming = { duration, easing, direction: open ? "normal" : "reverse" };
-    // Locate the exact release pose on the eased timeline once. Changing
-    // easing without remapping time would jump on the first frame.
-    const effect = slide.effect!;
-    effect.updateTiming(timing);
-    let lo = 0, hi = duration;
-    for (let i = 0; i < 14; i++) {
-      const mid = (lo + hi) / 2;
-      slide.currentTime = mid;
-      if ((effect.getComputedTiming().progress! < progress) === open) lo = mid;
-      else hi = mid;
-    }
-    quietWhileMoving(duration - lo);
-    for (const part of [slide, ...expansion]) {
-      part.effect!.updateTiming(timing);
-      part.currentTime = lo;
-      part.play();
-    }
-  }
-
   function moveSheet(open: boolean, drag: number | null, reduce: boolean) {
-    if (scrubbing && !reduce) {
-      if (drag === null) releaseDrag(open);
-      else scrub(drag);
-      return;
-    }
     if (motion) {
       if (canReverse && drag === null && !reduce) {
         cancelAnimationFrame(startFrame);
@@ -299,8 +285,9 @@
       motion = undefined;
     }
     moving = true;
-    const interactive = drag !== null && open && settled && !reduce && !!sheet.animate;
-    if (drag !== null && !interactive) {
+    // Keep the entire player under the finger. Only a committed dismissal
+    // moves the artwork toward the thumbnail, starting at the release offset.
+    if (drag !== null) {
       offset = drag;
       sheet.style.transform = translate(drag);
       return;
@@ -321,47 +308,39 @@
       }
     };
     const distance = Math.min(1, Math.abs(offset - from) / innerHeight);
-    if (reduce || (!distance && !interactive) || !sheet.animate) { finish(); return; }
+    if (reduce || !distance || !sheet.animate) { finish(); return; }
     // A tap starts from rest. Keep the momentum of a swipe or reversal.
-    const tap = open && !interactive && distance === 1;
-    const duration = interactive ? CLOSE_MS : Math.round((tap ? OPEN_MS : open ? 300 : CLOSE_MS) * Math.sqrt(distance));
+    const tap = open && distance === 1;
+    // Even near the bar the cover still has to shrink to a thumbnail.
+    const minDuration = !open && settled ? 260 : 0;
+    const duration = Math.max(minDuration, Math.round((tap ? OPEN_MS : open ? 300 : CLOSE_MS) * Math.sqrt(distance)));
     const easing = tap ? "cubic-bezier(.32,0,.26,1)" : "cubic-bezier(.25,.5,.5,1)";
     quietWhileMoving(duration);
     // Let the browser start the slide when ready so mounting cannot skip frames.
     const timing: KeyframeAnimationOptions = { duration, fill: "both", easing };
-    const collapse = (!open || interactive) && settled;
+    const collapse = !open && settled;
     const morph = tap ? animateMiniBar(timing, 0) : collapse ? animateMiniBar({
       ...timing, direction: "reverse",
       // Reversed playback mirrors the curve too. Ease into the mini bar.
-      easing: interactive ? "linear" : CLOSE_EASE,
-    }, interactive ? 0 : from, interactive) : undefined;
-    if (interactive && !morph) {
-      offset = drag;
-      sheet.style.transform = translate(drag);
-      return;
-    }
+      easing: CLOSE_EASE,
+    }, from) : undefined;
     canReverse = !!morph && (tap || from === 0);
     const slide = morph || sheet.animate(
       [{ transform: translate(from) }, { transform: translate(offset) }],
       timing,
     );
     motion = slide;
-    if (morph && (tap || interactive)) {
+    if (morph && tap) {
       for (const part of [slide, ...expansion]) {
         part.pause();
         part.currentTime = 0;
       }
-      if (interactive) {
-        scrubbing = true;
-        scrub(drag);
-      } else {
-        // Paint the mounted sheet at its source before starting the clock.
+      // Paint the mounted sheet at its source before starting the clock.
+      startFrame = requestAnimationFrame(() => {
         startFrame = requestAnimationFrame(() => {
-          startFrame = requestAnimationFrame(() => {
-            for (const part of [slide, ...expansion]) part.play();
-          });
+          for (const part of [slide, ...expansion]) part.play();
         });
-      }
+      });
     }
     slide.onfinish = slide.oncancel = () => {
       if (motion !== slide) return;
@@ -759,6 +738,7 @@
 <svelte:window bind:innerHeight={vh} />
 
 <div class="sheet" bind:this={sheet} class:bleed={fullBleed} class:moving data-part="now-playing"
+  class:entering={!settled} class:revealing={settled && !decorationsReady && !fx.reduce}
   inert={!phone.npOpen} style:border-radius={moving ? `${cornerPx(22)} ${cornerPx(22)} 0 0` : undefined}>
   <div class="glow" style:opacity={coverGlow || peekGlow ? (app.videoMode ? 0.3 : Math.max(0.16, 1 - sk * 0.84)) : 0}>
     <div class="glow-base" class:settle={carSettling} class:instant={fx.reduce} style:opacity={1 - peekK}>
@@ -833,7 +813,7 @@
             <div class="hz" style:transform="scale({1 + Math.min(1, Math.max(0, scrolled / 320)) * 0.28})">
               <div class="strip" bind:this={carStrip} class:settle={carSettling} style:transform="translateX({ax}px)">
                 {#each slides as s (s.id)}
-                  <span class="hc" class:current={s.pos === 0} style:left="{s.pos * slideStep}px"><HeroSlide track={s.track} width={vw} off={ax ? s.pos * slideStep + ax : 0} /></span>
+                  <span class="hc" class:current={s.pos === 0} style:left="{s.pos * slideStep}px"><HeroSlide track={s.track} width={vw} height={bleedHeroH} off={ax ? s.pos * slideStep + ax : 0} /></span>
                 {/each}
               </div>
             </div>
@@ -843,7 +823,7 @@
         <div class="car" style:width="{art}px" style:height="{art}px" use:drag={{ axis: "x", move: carouselMove, end: carouselEnd }}>
           <div class="strip" bind:this={carStrip} class:settle={carSettling} style:transform="translateX({ax}px)">
             {#each slides as s (s.id)}
-              <span class="c" style:left="{s.pos * slideStep}px"><Cover track={s.track} size={art} radius={8} /></span>
+              <span class="c" class:current={s.pos === 0} style:left="{s.pos * slideStep}px"><Cover track={s.track} size={art} radius={8} /></span>
             {/each}
           </div>
         </div>
@@ -1013,6 +993,21 @@
   .hc { position: absolute; top: 0; width: 100%; height: 100%; }
   .sheet.moving { will-change: transform; }
   .sheet.moving::before, .sheet.moving::after { animation-play-state: paused; }
+  /* Paused snow still needs a full sheet texture. Skip painting theme
+     overlays until the first opening settles. Keep them on later pulls. */
+  .sheet.entering::before, .sheet.entering::after,
+  .sheet.entering .art::before, .sheet.entering .car::before,
+  .sheet.entering .bleed-hero::before {
+    opacity: 0 !important;
+    will-change: auto;
+    transition: none !important;
+  }
+  /* Fade to each decoration's own opacity, including translucent snow. */
+  .sheet.revealing::before, .sheet.revealing::after,
+  .sheet.revealing .art::before, .sheet.revealing .car::before,
+  .sheet.revealing .bleed-hero::before {
+    transition: opacity .36s ease-in-out !important;
+  }
   .sheet.bleed .glow { height: 100%; }
   .glow { position: absolute; inset: 0 0 auto; height: 78%; pointer-events: none; transition: opacity .45s ease-out; }
   .glow-base, .glow-peek { position: absolute; inset: 0; }
@@ -1046,6 +1041,7 @@
   .hero.low { display: flex; align-items: center; gap: 28px; }
   .low .art { display: block; flex: none; }
   .low .art:has(.vstage) { flex: 0 0 50%; }
+  .sheet.moving .car { overflow: hidden; }
   .low .car { overflow: hidden; border-radius: 8px; }
   .low .info { flex: 1; }
   .low .info > :first-child { margin-top: 0 !important; }

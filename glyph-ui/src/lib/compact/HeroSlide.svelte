@@ -6,7 +6,7 @@
   import { backend } from "../api/backend";
   import type { Track } from "../api/types";
 
-  let { track, width, off = 0 }: { track: Track; width: number; off?: number } = $props();
+  let { track, width, height, off = 0 }: { track: Track; width: number; height: number; off?: number } = $props();
 
   let url = $state<string | null>(untrack(() => cachedCover(track)));
   $effect(() => {
@@ -43,7 +43,8 @@
   <div class="mk" class:feathered={swiping}>{#if url}
     <img class="no-fade" src={url} alt="" decoding="async" draggable="false" onerror={() => (url = null)} />
   {:else}
-    <div class="fb"><Cover {track} size={Math.min(width, 420)} radius={0} /></div>
+    <!-- Match the centered object-fit crop even when only the fallback loads. -->
+    <div class="fb"><Cover {track} size={Math.max(width, height)} radius={0} /></div>
   {/if}</div>
   <!-- Edge strips blur and darken the sides only while swiping; idle slides pay no backdrop-filter cost. -->
   {#if swiping}

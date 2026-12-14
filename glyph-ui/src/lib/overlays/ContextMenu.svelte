@@ -27,6 +27,7 @@
   import { fade, fly } from "svelte/transition";
   import { cubicOut } from "svelte/easing";
   import Cover from "../components/Cover.svelte";
+  import { editRule, openRule, smart } from "../smart-library.svelte";
   import ListCover from "../components/ListCover.svelte";
   import FolderCover from "../components/FolderCover.svelte";
   import ArtistAvatar from "../components/ArtistAvatar.svelte";
@@ -67,6 +68,11 @@
   let m = $state(app.ctx!);
   $effect.pre(() => { if (app.ctx) m = app.ctx; });
   const tr = $derived(m.track);
+  const rule = $derived.by(() => {
+    if (m.smartRule) return smart.rules.find((r) => r.id === m.smartRule);
+    const target = m.list;
+    return target?.kind === "playlist" ? smart.rules.find((r) => r.playlistId === target.id) : null;
+  });
   const list = $derived(m.list ?? null);
   const artist = $derived(m.artist ?? null);
   const libCtx = $derived(m.library ?? null);
@@ -524,6 +530,14 @@
 {#snippet header()}
   {#if m.pluginPart}
     <div class="ah trunc">{m.pluginPart.label}</div>
+  {:else if rule}
+    <div class="hd">
+      <ListCover list={{ kind: "smart", id: rule.id, cover: rule.cover }} size={compact ? 42 : 36} />
+      <div class="ht">
+        <span class="t1 trunc">{rule.name}</span>
+        <span class="t2 trunc">{t("smart.playlist")}</span>
+      </div>
+    </div>
   {:else if artist}
     <div class="ah trunc">{artist}</div>
   {:else if fold}
@@ -585,6 +599,10 @@
 {#snippet rootItems()}
   {#if m.pluginPart}
     {@render pluginPartItems(m.pluginPart)}
+  {:else if rule}
+    {@const selected = rule}
+    <MenuItem icon="sparkles" label={t("ctx.open")} onclick={run(() => openRule(selected))} />
+    <MenuItem icon="pencil" label={t("list.edit")} onclick={run(() => editRule(selected))} />
   {:else if libCtx}
     {@const lc = libCtx}
     {#if fold}
@@ -950,7 +968,7 @@
                     {#if subContext}<span class="t2 trunc">{subContext}</span>{/if}
                   </span>
                 </button>
-              {:else if artist || list || tr || fold || m.pluginPart || libCtx || npCtx || qCtx}
+              {:else if artist || list || tr || fold || rule || m.pluginPart || libCtx || npCtx || qCtx}
                 <div class="bs-hd">{@render header()}</div>
               {/if}
             </div>
@@ -1000,7 +1018,7 @@
       <Sep />
       {@render peopleBody(m.people, 24)}
     {:else}
-      {#if artist || list || tr || fold || m.pluginPart || libCtx || npCtx || qCtx}{@render header()}<Sep />{/if}
+      {#if artist || list || tr || fold || rule || m.pluginPart || libCtx || npCtx || qCtx}{@render header()}<Sep />{/if}
       {@render rootItems()}
     {/if}
   </div>

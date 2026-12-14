@@ -12,6 +12,7 @@
   import SmartPlaylistDialog from "../overlays/SmartPlaylistDialog.svelte";
   import NameDialog from "../overlays/NameDialog.svelte";
   import PlaylistDoctor from "../pages/lists/PlaylistDoctor.svelte";
+  import AddSongsSheet from "../compact/AddSongsSheet.svelte";
   import ArtistAbout from "../pages/lists/ArtistAbout.svelte";
   import AddShared from "../overlays/AddShared.svelte";
   import WrongSongModal from "../overlays/WrongSongModal.svelte";
@@ -64,6 +65,7 @@
 {#if app.nameDialog}<NameDialog />{/if}
 {#if app.artistAbout}<ArtistAbout details={app.artistAbout} />{/if}
 {#if app.compact && checkedPlaylist}{#key checkedPlaylist.id}<PlaylistDoctor playlist={checkedPlaylist} />{/key}{/if}
+{#if app.compact && app.addSongsOpen}<AddSongsSheet />{/if}
 {#if collab.inviteFor}<CollabDialog />{/if}
 {#if collab.accept}{#key collab.accept}<CollabAccept />{/key}{/if}
 {#if jam.accept}<JamAccept />{/if}

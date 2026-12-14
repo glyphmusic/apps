@@ -338,6 +338,13 @@ export class DemoBackend implements Backend, DemoCtx {
         this.saveLibrary();
       },
       playlist_create: (_, a) => { const id = `pl-${Date.now()}`; lib().playlists.unshift({ id, name: a.name, tracks: a.tracks ?? [], created_at: Date.now() }); this.saveLibrary(); return id; },
+      playlist_set_smart_tracks: (_, a) => {
+        const p = lib().playlists.find((x) => x.id === a.id);
+        if (!p || p.collab) return false;
+        p.tracks = a.tracks;
+        this.saveLibrary();
+        return true;
+      },
       playlist_rename: (_, a) => { const pl = lib().playlists.find((x) => x.id === a.id); if (pl) pl.name = a.name; this.saveLibrary(); },
       playlist_delete: (_, a) => { lib().playlists = lib().playlists.filter((x) => x.id !== a.id); this.saveLibrary(); },
       playlist_add: (_, a) => { const pl = lib().playlists.find((x) => x.id === a.id); pl?.tracks.push(...a.tracks); this.saveLibrary(); },
