@@ -4,7 +4,8 @@
 
 use crate::Track;
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::sync::OnceLock;
 
 fn default_true() -> bool {
     true
@@ -540,15 +541,53 @@ const ERA_RULES: &[(&str, &str)] = &[
 ];
 
 /// Canonical genre rules: `(needle, canonical_label)`.
-/// Checked longest/most-specific first.
+/// Compound tags use the longest matching phrase.
 const GENRE_RULES: &[(&str, &str)] = &[
+    ("electronic dance music", "EDM"),
+    ("liquid drum and bass", "Liquid DnB"),
+    ("liquid drum & bass", "Liquid DnB"),
+    ("liquid drum n bass", "Liquid DnB"),
+    ("psychedelic trance", "Psytrance"),
+    ("progressive trance", "Progressive Trance"),
+    ("industrial techno", "Industrial Techno"),
+    ("funk brasileiro", "Brazilian Funk"),
+    ("melodic dubstep", "Melodic Dubstep"),
+    ("brazilian phonk", "Brazilian Phonk"),
+    ("big room house", "Big Room"),
+    ("tropical house", "Tropical House"),
+    ("happy hardcore", "Happy Hardcore"),
+    ("brazilian funk", "Brazilian Funk"),
+    ("electro house", "Electro House"),
+    ("hyper techno", "Hypertechno"),
+    ("funk carioca", "Brazilian Funk"),
+    ("future house", "Future House"),
+    ("drum n bass", "Drum & Bass"),
+    ("drum'n'bass", "Drum & Bass"),
+    ("electro pop", "Electropop"),
+    ("liquid d&b", "Liquid DnB"),
+    ("hardtechno", "Hard Techno"),
+    ("psy trance", "Psytrance"),
+    ("baile funk", "Brazilian Funk"),
+    ("bass house", "Bass House"),
+    ("frenchcore", "Frenchcore"),
+    ("drum&bass", "Drum & Bass"),
+    ("reggaetón", "Reggaeton"),
+    ("dance-pop", "Dance Pop"),
+    ("neurofunk", "Neurofunk"),
+    ("eurodance", "Eurodance"),
+    ("dance pop", "Dance Pop"),
+    ("breakbeat", "Breakbeat"),
+    ("big room", "Big Room"),
+    ("gabber", "Gabber"),
+    ("d&b", "Drum & Bass"),
+    ("ukg", "UK Garage"),
     ("drum and bass", "Drum & Bass"),
     ("drum & bass", "Drum & Bass"),
     ("dnb", "Drum & Bass"),
-    ("liquid funk", "Drum & Bass"),
-    ("liquid dnb", "Drum & Bass"),
+    ("liquid funk", "Liquid DnB"),
+    ("liquid dnb", "Liquid DnB"),
     ("breakcore", "Breakcore"),
-    ("jungle", "Drum & Bass"),
+    ("jungle", "Jungle"),
     ("psychedelic rock", "Psychedelic"),
     ("psychedelic pop", "Psychedelic"),
     ("neo-psychedelia", "Psychedelic"),
@@ -589,12 +628,12 @@ const GENRE_RULES: &[(&str, &str)] = &[
     ("hiphop", "Hip-Hop"),
     ("boom bap", "Hip-Hop"),
     ("conscious hip hop", "Hip-Hop"),
-    ("deutschrap", "Rap"),
-    ("german rap", "Rap"),
-    ("german hip-hop", "Hip-Hop"),
-    ("german hip hop", "Hip-Hop"),
+    ("deutschrap", "Deutschrap"),
+    ("german rap", "Deutschrap"),
+    ("german hip-hop", "Deutschrap"),
+    ("german hip hop", "Deutschrap"),
     ("cloud rap", "Trap & Cloud Rap"),
-    ("melodic rap", "Rap"),
+    ("melodic rap", "Melodic Rap"),
     ("trap", "Trap"),
     ("uk drill", "Drill"),
     ("drill", "Drill"),
@@ -610,23 +649,23 @@ const GENRE_RULES: &[(&str, &str)] = &[
     ("funk", "Funk"),
     ("disco", "Disco"),
     ("nu-disco", "Disco"),
-    ("afro house", "House"),
-    ("melodic house", "House"),
-    ("deep house", "House"),
-    ("tech house", "House"),
-    ("french house", "House"),
-    ("progressive house", "House"),
+    ("afro house", "Afro House"),
+    ("melodic house", "Melodic House"),
+    ("deep house", "Deep House"),
+    ("tech house", "Tech House"),
+    ("french house", "French House"),
+    ("progressive house", "Progressive House"),
     ("house", "House"),
-    ("hard techno", "Techno"),
-    ("melodic techno", "Techno"),
-    ("acid techno", "Techno"),
-    ("minimal techno", "Techno"),
-    ("hypertechno", "Techno"),
+    ("hard techno", "Hard Techno"),
+    ("melodic techno", "Melodic Techno"),
+    ("acid techno", "Acid Techno"),
+    ("minimal techno", "Minimal Techno"),
+    ("hypertechno", "Hypertechno"),
     ("techno", "Techno"),
     ("hardstyle", "Hardstyle"),
     ("trance", "Trance"),
-    ("psytrance", "Trance"),
-    ("future bass", "Electronic"),
+    ("psytrance", "Psytrance"),
+    ("future bass", "Future Bass"),
     ("dubstep", "Dubstep"),
     ("uk garage", "UK Garage"),
     ("2-step", "UK Garage"),
@@ -640,10 +679,10 @@ const GENRE_RULES: &[(&str, &str)] = &[
     ("lo-fi", "Lo-Fi"),
     ("lofi", "Lo-Fi"),
     ("chillhop", "Lo-Fi"),
-    ("edm", "Electronic"),
+    ("edm", "EDM"),
     ("electropop", "Electropop"),
     ("dark pop", "Electropop"),
-    ("electro", "Electronic"),
+    ("electro", "Electro"),
     ("electronic", "Electronic"),
     ("electronica", "Electronic"),
     ("hyperpop", "Hyperpop"),
@@ -662,19 +701,19 @@ const GENRE_RULES: &[(&str, &str)] = &[
     ("chamber pop", "Indie Pop"),
     ("pop", "Pop"),
     ("heavy metal", "Metal"),
-    ("death metal", "Metal"),
-    ("black metal", "Metal"),
-    ("thrash metal", "Metal"),
-    ("nu metal", "Metal"),
-    ("nu-metal", "Metal"),
+    ("death metal", "Death Metal"),
+    ("black metal", "Black Metal"),
+    ("thrash metal", "Thrash Metal"),
+    ("nu metal", "Nu Metal"),
+    ("nu-metal", "Nu Metal"),
     ("metalcore", "Metalcore"),
-    ("deathcore", "Metalcore"),
-    ("progressive metal", "Metal"),
+    ("deathcore", "Deathcore"),
+    ("progressive metal", "Progressive Metal"),
     ("doom metal", "Metal"),
     ("metal", "Metal"),
     ("hardcore punk", "Punk"),
-    ("pop punk", "Punk"),
-    ("pop-punk", "Punk"),
+    ("pop punk", "Pop Punk"),
+    ("pop-punk", "Pop Punk"),
     ("punk rock", "Punk"),
     ("skate punk", "Punk"),
     ("punk", "Punk"),
@@ -682,10 +721,10 @@ const GENRE_RULES: &[(&str, &str)] = &[
     ("grunge", "Grunge"),
     ("stoner rock", "Rock"),
     ("deutschrock", "Rock"),
-    ("hard rock", "Rock"),
-    ("classic rock", "Rock"),
-    ("progressive rock", "Rock"),
-    ("prog rock", "Rock"),
+    ("hard rock", "Hard Rock"),
+    ("classic rock", "Classic Rock"),
+    ("progressive rock", "Progressive Rock"),
+    ("prog rock", "Progressive Rock"),
     ("blues rock", "Rock"),
     ("garage rock", "Rock"),
     ("folk rock", "Folk & Acoustic"),
@@ -713,17 +752,17 @@ const GENRE_RULES: &[(&str, &str)] = &[
     ("americana", "Country"),
     ("reggae", "Reggae"),
     ("dub", "Reggae"),
-    ("reggaeton", "Latin"),
+    ("reggaeton", "Reggaeton"),
     ("latin", "Latin"),
     ("bossa nova", "Bossa Nova"),
     ("afrobeats", "Afrobeats"),
     ("afrobeat", "Afrobeats"),
     ("afropop", "Afrobeats"),
-    ("amapiano", "Afrobeats"),
+    ("amapiano", "Amapiano"),
     ("dancehall", "Dancehall"),
     ("dance", "Dance"),
+    ("drift phonk", "Drift Phonk"),
     ("phonk", "Phonk"),
-    ("drift phonk", "Phonk"),
     ("gospel", "Soul"),
     ("new wave", "New Wave"),
     ("britpop", "Indie Rock"),
@@ -826,6 +865,14 @@ const GENRE_MOODS: &[(&str, &[&str])] = &[
     ("Dubstep", &["Intense", "Dark"]),
     ("UK Garage", &["Groovy", "Late Night"]),
     ("IDM", &["Atmospheric", "Focus"]),
+    ("Deep House", &["Groovy", "Chill"]),
+    ("Melodic Techno", &["Atmospheric", "Energetic"]),
+    ("Hard Techno", &["Intense", "Energetic"]),
+    ("Liquid DnB", &["Atmospheric", "Groovy"]),
+    ("Future Bass", &["Upbeat", "Atmospheric"]),
+    ("Gabber", &["Intense", "Energetic"]),
+    ("Frenchcore", &["Intense", "Energetic"]),
+    ("Happy Hardcore", &["Energetic", "Upbeat"]),
     ("Electronic", &["Energetic", "Atmospheric"]),
     ("Synthpop", &["Upbeat", "Nostalgic"]),
     ("Electropop", &["Upbeat", "Energetic"]),
@@ -881,6 +928,7 @@ pub fn genre_default_moods(genre: &str) -> &'static [&'static str] {
         .iter()
         .find(|(name, _)| name.eq_ignore_ascii_case(genre))
         .map(|(_, moods)| *moods)
+        .or_else(|| genre_parent(genre).map(genre_default_moods))
         .unwrap_or(&[])
 }
 
@@ -1031,6 +1079,76 @@ const GENRE_NEIGHBORS: &[(&str, &str, f32)] = &[
     ("Folk & Acoustic", "Country", 0.72),
 ];
 
+/// A subgenre can stand in for its parent in mixes without both taking a
+/// share of the same artist in the listening stats.
+pub fn genre_parent(genre: &str) -> Option<&'static str> {
+    Some(match genre {
+        "Deep House" | "Tech House" | "Afro House" | "Melodic House" | "Progressive House"
+        | "French House" | "Tropical House" | "Future House" | "Bass House" | "Electro House"
+        | "Big Room" => "House",
+        "Hard Techno" | "Melodic Techno" | "Acid Techno" | "Minimal Techno"
+        | "Industrial Techno" | "Hypertechno" => "Techno",
+        "Psytrance" | "Progressive Trance" => "Trance",
+        "Liquid DnB" | "Neurofunk" | "Jungle" => "Drum & Bass",
+        "Melodic Dubstep" => "Dubstep",
+        "Eurodance" | "Dance Pop" => "Dance",
+        "Electro" | "Future Bass" | "Breakbeat" | "Gabber" | "Happy Hardcore" | "Frenchcore"
+        | "Hardstyle" | "House" | "Techno" | "Trance" | "Drum & Bass" | "Dubstep" | "UK Garage" => "EDM",
+        "EDM" => "Dance",
+        "IDM" | "Breakcore" | "Downtempo" | "Trip-Hop" | "Ambient"
+        | "Synthwave" | "Chillwave" | "Vaporwave" | "Electropop" | "Synthpop" | "Hyperpop"
+        | "Phonk" | "Dance" => "Electronic",
+        "Drift Phonk" | "Brazilian Phonk" => "Phonk",
+        "Brazilian Funk" => "Funk",
+        "Deutschrap" | "Melodic Rap" => "Rap",
+        "Reggaeton" => "Latin",
+        "Amapiano" => "Afrobeats",
+        "Pop Punk" => "Punk",
+        "Nu Metal" | "Death Metal" | "Black Metal" | "Thrash Metal" | "Progressive Metal"
+        | "Metalcore" => "Metal",
+        "Deathcore" => "Metalcore",
+        "Hard Rock" | "Progressive Rock" | "Classic Rock" => "Rock",
+        _ => return None,
+    })
+}
+
+fn genre_ancestors(genre: &str) -> impl Iterator<Item = &'static str> {
+    std::iter::successors(genre_parent(genre), |p| genre_parent(p))
+}
+
+fn prefer_specific_genres(genres: &mut Vec<String>) {
+    if genres.len() > 1 {
+        let redundant: HashSet<_> = genres.iter().flat_map(|g| genre_ancestors(g)).collect();
+        genres.retain(|g| !redundant.contains(g.as_str()));
+    }
+}
+
+/// Recover specific styles from provider tags saved by older clients and servers.
+/// The clean tag list can be truncated, so keep any other known genres too.
+pub fn artist_genres(norm: &str, cached: &[String], tags: &[String]) -> Vec<String> {
+    let mut genres = Vec::new();
+    for g in tags.iter().filter_map(|t| exact_genre(t)).chain(cached.iter().map(String::as_str)) {
+        if !genres.iter().any(|label| label == g) {
+            genres.push(g.to_owned());
+        }
+    }
+    prefer_specific_genres(&mut genres);
+    if let Some(known) = builtin_artist_genres(norm) {
+        if genres.iter().all(|g| matches!(g.as_str(), "Electronic" | "Dance" | "EDM")) {
+            return known.iter().map(|g| g.to_string()).collect();
+        }
+        // A provider may only know the parent, for example House for Daft Punk.
+        if let Some(primary) = known.first() {
+            if genre_parent(primary).is_some_and(|p| genres.iter().any(|g| g == p)) {
+                genres.insert(0, primary.to_string());
+                prefer_specific_genres(&mut genres);
+            }
+        }
+    }
+    genres.truncate(6);
+    genres
+}
+
 /// Soft similarity between two canonical genres in `0.0..=1.0`.
 pub fn genre_similarity(a: &str, b: &str) -> f32 {
     if a.eq_ignore_ascii_case(b) {
@@ -1042,6 +1160,19 @@ pub fn genre_similarity(a: &str, b: &str) -> f32 {
         {
             return sim;
         }
+    }
+    let pa = genre_parent(a);
+    let pb = genre_parent(b);
+    if pa.is_some_and(|p| p.eq_ignore_ascii_case(b)) || pb.is_some_and(|p| p.eq_ignore_ascii_case(a)) {
+        return 0.86;
+    }
+    if genre_ancestors(a).skip(1).any(|p| p.eq_ignore_ascii_case(b))
+        || genre_ancestors(b).skip(1).any(|p| p.eq_ignore_ascii_case(a))
+    {
+        return 0.68;
+    }
+    if pa == pb && !matches!(pa, None | Some("Electronic" | "Dance" | "EDM")) {
+        return 0.70;
     }
     0.0
 }
@@ -1059,7 +1190,7 @@ pub fn mood_similarity(a: &str, b: &str) -> f32 {
     (1.0 - dist / 0.65).clamp(0.0, 0.85)
 }
 
-/// Built-in genre lookup for ~80 well-known artists across global & European
+/// Built-in genre lookup for well-known artists across global & European
 /// scenes so cold-start, offline, and newly started servers immediately understand
 /// artist genres & moods without waiting on upstream APIs.
 pub fn builtin_artist_genres(norm_artist: &str) -> Option<&'static [&'static str]> {
@@ -1067,9 +1198,9 @@ pub fn builtin_artist_genres(norm_artist: &str) -> Option<&'static [&'static str
         "tame impala" => &["Psychedelic", "Indie", "Dream Pop"],
         "arctic monkeys" => &["Indie Rock", "Alternative", "Rock"],
         "men i trust" => &["Dream Pop", "Indie Pop", "Chillwave"],
-        "daft punk" => &["Electronic", "House", "Disco"],
-        "fred again" => &["Electronic", "House", "UK Garage"],
-        "kaytranada" => &["House", "Electronic", "R&B"],
+        "daft punk" => &["French House", "Disco"],
+        "fred again" => &["House", "UK Garage"],
+        "kaytranada" => &["House", "R&B"],
         "kendrick lamar" => &["Hip-Hop", "Rap"],
         "tyler" | "tyler the creator" => &["Hip-Hop", "Alternative", "Soul"],
         "travis scott" => &["Trap", "Hip-Hop"],
@@ -1090,11 +1221,11 @@ pub fn builtin_artist_genres(norm_artist: &str) -> Option<&'static [&'static str
         "burna boy" => &["Afrobeats", "Pop"],
         "hans zimmer" => &["Soundtrack", "Classical"],
         "ludovico einaudi" => &["Classical", "Instrumental"],
-        "gorillaz" => &["Alternative", "Electronic", "Hip-Hop"],
-        "flume" => &["Electronic", "Downtempo"],
+        "gorillaz" => &["Alternative", "Hip-Hop"],
+        "flume" => &["Future Bass", "Downtempo"],
         "khruangbin" => &["Psychedelic", "Funk", "Soul"],
         "crumb" => &["Psychedelic", "Indie", "Jazz"],
-        "m83" => &["Synthpop", "Dream Pop", "Electronic"],
+        "m83" => &["Synthpop", "Dream Pop"],
         "beach house" => &["Dream Pop", "Shoegaze", "Indie"],
         "mac demarco" => &["Indie", "Indie Rock", "Dream Pop"],
         "clairo" => &["Indie Pop", "Dream Pop"],
@@ -1103,24 +1234,44 @@ pub fn builtin_artist_genres(norm_artist: &str) -> Option<&'static [&'static str
         "pink floyd" => &["Rock", "Psychedelic"],
         "nirvana" => &["Grunge", "Rock", "Alternative"],
         "taylor swift" => &["Pop", "Indie Folk"],
-        "justice" => &["Electronic", "House", "Disco"],
-        "disclosure" => &["House", "UK Garage", "Electronic"],
-        "bicep" => &["Electronic", "House", "Techno"],
-        "four tet" => &["Electronic", "IDM", "House"],
-        "aphex twin" => &["IDM", "Electronic", "Ambient"],
+        "justice" => &["French House", "Electro", "Disco"],
+        "disclosure" => &["House", "UK Garage"],
+        "bicep" => &["House", "Breakbeat", "Techno"],
+        "four tet" => &["IDM", "House"],
+        "aphex twin" => &["IDM", "Ambient"],
         "boards of canada" => &["IDM", "Ambient", "Downtempo"],
-        "bonobo" => &["Downtempo", "Electronic", "Trip-Hop"],
-        "massive attack" => &["Trip-Hop", "Downtempo", "Electronic"],
+        "bonobo" => &["Downtempo", "Trip-Hop"],
+        "massive attack" => &["Trip-Hop", "Downtempo"],
         "portishead" => &["Trip-Hop", "Downtempo", "Alternative"],
         "burial" => &["UK Garage", "Dubstep", "Ambient"],
-        "charlotte de witte" => &["Techno", "Electronic"],
-        "amelie lens" => &["Techno", "Electronic"],
-        "peggy gou" => &["House", "Techno", "Electronic"],
-        "paul kalkbrenner" => &["Techno", "Electronic"],
+        "charlotte de witte" => &["Acid Techno"],
+        "amelie lens" => &["Techno"],
+        "peggy gou" => &["House", "Techno"],
+        "paul kalkbrenner" => &["Melodic Techno"],
+        "skrillex" => &["Dubstep", "Electro House"],
+        "deadmau5" => &["Progressive House", "Electro House"],
+        "avicii" => &["Progressive House", "Dance Pop"],
+        "martin garrix" => &["Big Room", "Progressive House"],
+        "kygo" => &["Tropical House", "Dance Pop"],
+        "fisher" => &["Tech House"],
+        "dom dolla" => &["Tech House"],
+        "black coffee" => &["Afro House"],
+        "boris brejcha" => &["Minimal Techno"],
+        "anyma" => &["Melodic Techno"],
+        "armin van buuren" => &["Trance"],
+        "sub focus" => &["Drum & Bass"],
+        "pendulum" => &["Drum & Bass", "Rock"],
+        "netsky" => &["Liquid DnB"],
+        "noisia" => &["Neurofunk", "Dubstep"],
+        "the prodigy" | "prodigy" => &["Breakbeat", "Rock"],
+        "illenium" => &["Melodic Dubstep", "Future Bass"],
+        "kordhell" => &["Drift Phonk"],
+        "interworld" => &["Drift Phonk"],
+        "headhunterz" => &["Hardstyle"],
         "charli xcx" => &["Hyperpop", "Electropop", "Pop"],
         "lorde" => &["Electropop", "Indie Pop", "Art Pop"],
-        "fka twigs" => &["Art Pop", "R&B", "Electronic"],
-        "bjork" => &["Art Pop", "Electronic", "Alternative"],
+        "fka twigs" => &["Art Pop", "R&B"],
+        "bjork" => &["Art Pop", "Alternative"],
         "slowdive" => &["Shoegaze", "Dream Pop"],
         "my bloody valentine" => &["Shoegaze", "Alternative"],
         "cigarettes after sex" => &["Dream Pop", "Ambient", "Indie"],
@@ -1148,15 +1299,15 @@ pub fn builtin_artist_genres(norm_artist: &str) -> Option<&'static [&'static str
         "kraftklub" => &["Indie Rock", "Rock"],
         "annenmaykantereit" => &["Indie", "Pop", "Rock"],
         "provinz" => &["Indie Pop", "Indie"],
-        "apache 207" => &["Rap", "Pop"],
-        "pashanim" => &["Rap", "Hip-Hop"],
-        "cro" => &["Rap", "Pop", "Hip-Hop"],
+        "apache 207" => &["Deutschrap", "Pop"],
+        "pashanim" => &["Deutschrap", "Hip-Hop"],
+        "cro" => &["Deutschrap", "Pop"],
         "peter fox" => &["Hip-Hop", "Dancehall", "Pop"],
         "seeed" => &["Dancehall", "Reggae", "Hip-Hop"],
         "nina chuba" => &["Pop", "Rap"],
-        "kiz" | "k i z" => &["Rap", "Hip-Hop"],
-        "alligatoah" => &["Rap", "Hip-Hop", "Pop"],
-        "casper" => &["Rap", "Indie Rock", "Alternative"],
+        "kiz" | "k i z" => &["Deutschrap", "Hip-Hop"],
+        "alligatoah" => &["Deutschrap", "Hip-Hop", "Pop"],
+        "casper" => &["Deutschrap", "Indie Rock", "Alternative"],
         "bill evans" => &["Jazz", "Instrumental"],
         "john coltrane" => &["Jazz"],
         "robert glasper" => &["Jazz", "R&B", "Hip-Hop"],
@@ -1166,10 +1317,10 @@ pub fn builtin_artist_genres(norm_artist: &str) -> Option<&'static [&'static str
         "yoasobi" => &["J-Pop", "Pop"],
         "newjeans" => &["K-Pop", "R&B", "UK Garage"],
         "bts" => &["K-Pop", "Pop"],
-        "blackpink" => &["K-Pop", "Pop", "Electronic"],
+        "blackpink" => &["K-Pop", "Pop"],
         "rosalia" => &["Latin", "Pop", "Art Pop"],
         "stromae" => &["Electropop", "Hip-Hop", "Dance"],
-        "kavinsky" => &["Synthwave", "Electronic"],
+        "kavinsky" => &["Synthwave"],
         "perturbator" => &["Synthwave", "Darkwave"],
         "the midnight" | "midnight" => &["Synthwave", "Synthpop"],
         "system of a down" => &["Metal", "Alternative", "Rock"],
@@ -1225,22 +1376,32 @@ fn is_noise(tag: &str, artist_lower: &str) -> bool {
     NOISE_TAGS.contains(&tag)
 }
 
-fn match_genre(tag: &str) -> Option<&'static str> {
-    for &(needle, canonical) in GENRE_RULES {
-        if tag == needle {
-            return Some(canonical);
+fn exact_genre(tag: &str) -> Option<&'static str> {
+    static RULES: OnceLock<HashMap<&str, &str>> = OnceLock::new();
+    let rules = RULES.get_or_init(|| GENRE_RULES.iter().copied().collect());
+    rules.get(tag).copied().or_else(|| {
+        if tag.contains(['-', '/']) {
+            rules.get(tag.replace(['-', '/'], " ").as_str()).copied()
+        } else {
+            None
         }
+    })
+}
+
+fn match_genre(tag: &str) -> Option<&'static str> {
+    if let Some(canonical) = exact_genre(tag) {
+        return Some(canonical);
     }
     // Word-level containment fallback for compound tags like "french indie pop" or "uk rap".
     let padded = format!(" {tag} ");
     let dehyphen = format!(" {} ", tag.replace(['-', '/'], " "));
-    for &(needle, canonical) in GENRE_RULES {
-        let token = format!(" {needle} ");
-        if padded.contains(&token) || dehyphen.contains(&token) {
-            return Some(canonical);
-        }
-    }
-    None
+    GENRE_RULES.iter()
+        .filter(|(needle, _)| {
+            let token = format!(" {needle} ");
+            padded.contains(&token) || dehyphen.contains(&token)
+        })
+        .max_by_key(|(needle, _)| needle.len())
+        .map(|&(_, label)| label)
 }
 
 fn match_mood(tag: &str) -> Option<&'static str> {
@@ -1282,7 +1443,7 @@ pub fn classify_tags_full(
     let mut moods: Vec<String> = Vec::new();
     let mut eras: Vec<String> = Vec::new();
     let mut clean: Vec<String> = Vec::new();
-    let mut seen_g: HashSet<String> = HashSet::new();
+    let mut seen_g = HashSet::new();
     let mut seen_m: HashSet<String> = HashSet::new();
     let mut seen_e: HashSet<String> = HashSet::new();
     let mut seen_c: HashSet<String> = HashSet::new();
@@ -1298,7 +1459,7 @@ pub fn classify_tags_full(
             continue;
         }
         if let Some(g) = match_genre(&tag) {
-            if genres.len() < 6 && seen_g.insert(g.to_string()) {
+            if seen_g.insert(g) {
                 genres.push(g.to_string());
             }
         }
@@ -1311,6 +1472,9 @@ pub fn classify_tags_full(
             clean.push(tag);
         }
     }
+
+    prefer_specific_genres(&mut genres);
+    genres.truncate(6);
 
     // Fill moods from canonical genres if provider returned genres without mood words.
     if moods.len() < 3 {
@@ -1479,16 +1643,24 @@ pub fn extract_query_intent(query: &str) -> (Vec<String>, Vec<String>, Vec<Strin
     let orig_padded = format!(" {q} ");
     let words: Vec<&str> = padded.split_whitespace().collect();
 
-    for &(needle, canonical) in GENRE_RULES {
-        let token = format!(" {needle} ");
-        if (orig_padded.contains(&token) || padded.contains(&token) || phrase_fuzzy_in(&words, needle))
-            && seen_g.insert(canonical)
-        {
-            genres.push(canonical.to_string());
-            if genres.len() >= 4 {
-                break;
+    if let Some(g) = exact_genre(&q) {
+        genres.push(g.to_string());
+    } else {
+        for &(needle, canonical) in GENRE_RULES {
+            let token = format!(" {needle} ");
+            if (orig_padded.contains(&token) || padded.contains(&token)) && seen_g.insert(canonical) {
+                genres.push(canonical.to_string());
             }
         }
+        if genres.is_empty() {
+            for &(needle, canonical) in GENRE_RULES {
+                if phrase_fuzzy_in(&words, needle) && seen_g.insert(canonical) {
+                    genres.push(canonical.to_string());
+                }
+            }
+        }
+        prefer_specific_genres(&mut genres);
+        genres.truncate(4);
     }
     for &(needle, mood) in MOOD_TAG_RULES {
         let token = format!(" {needle} ");
@@ -1843,6 +2015,15 @@ mod tests {
 
         let (g, _, _) = classify_tags(&["french indie pop".to_string(), "drum and bass".to_string()], "Artist");
         assert!(g.contains(&"Indie Pop".to_string()) && g.contains(&"Drum & Bass".to_string()));
+
+        // The narrowest tag may arrive after the six-genre display limit.
+        let raw = ["electronic", "dance", "edm", "house", "d&b", "jazz", "deep-house", "liquid dnb"]
+            .map(String::from);
+        let (g, _, tags) = classify_tags(&raw, "Artist");
+        assert_eq!(g, ["Jazz", "Deep House", "Liquid DnB"]);
+        assert_eq!(artist_genres("artist", &["Electronic".into(), "House".into()], &tags), g);
+        assert_eq!(artist_genres("unknown", &["Electronic".into()], &[]), ["Electronic"]);
+        assert_eq!(artist_genres("flume", &["Electronic".into()], &[])[0], "Future Bass");
     }
 
     #[test]
@@ -1851,6 +2032,8 @@ mod tests {
         assert!(genre_similarity("Dream Pop", "Shoegaze") > 0.8);
         assert!(genre_similarity("Shoegaze", "Dream Pop") > 0.8);
         assert_eq!(genre_similarity("Classical", "Metalcore"), 0.0);
+        assert!(genre_similarity("House", "Deep House") > genre_similarity("Electronic", "Deep House"));
+        assert!(genre_similarity("Electronic", "Deep House") >= 0.65);
 
         assert_eq!(mood_similarity("Chill", "Chill"), 1.0);
         assert!(mood_similarity("Dreamy", "Atmospheric") > 0.6);
@@ -1864,6 +2047,8 @@ mod tests {
         assert_eq!(hh.title(), "Hip-Hop Mix");
         assert_eq!(MixTheme::from_query("Hip-Hop Mix").map(|t| t.key()), Some(hh.key()));
         assert!(MixTheme::from_query("chill").is_some_and(|t| t.moods == vec!["Chill".to_string()]));
+        assert_eq!(extract_query_intent("liquid dnb mix").0, ["Liquid DnB"]);
+        assert_eq!(extract_query_intent("tech house").0, ["Tech House"]);
         assert!(MixTheme::from_query("Daft Punk").is_none());
         assert!(MixTheme::from_query("Kendrick Lamar").is_none());
         assert!(MixTheme::from_query("Today's Mix").is_none());
