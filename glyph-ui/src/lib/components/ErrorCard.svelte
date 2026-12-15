@@ -1,4 +1,5 @@
 <script lang="ts">
+  import SwapText from "./SwapText.svelte";
   // An error shown as a calm card instead of a raw line of text: no icon,
   // just a plain title and sentence, the technical details folded
   // away (copyable), and buttons to try again or go back.
@@ -42,7 +43,7 @@
     {#if open}
       <div class="det" transition:slide={{ duration: 180, easing: cubicOut }}>
         <pre class="mono">{detail}</pre>
-        <button class="cp" onclick={copy}><Icon name={copied ? "check" : "copy"} size={14} />{copied ? t("error.copied") : t("error.copy")}</button>
+        <button class="cp" onclick={copy}><Icon name={copied ? "check" : "copy"} size={14} /><SwapText text={copied ? t("error.copied") : t("error.copy")} /></button>
       </div>
     {/if}
   {/if}

@@ -28,7 +28,7 @@
   import { admin, adminCall, type AdminSub } from "../admin/admin.svelte";
   import {
     fmtBytes, OTHER, SERIES,
-    type ActiveBlock, type AdminAccount, type AdminAccountRow, type AdminDevice, type AdminJam, type AppRelease, type Ban, type BlockReason, type DayStats, type Limits, type ServerStats, type Slice,
+    type ActiveBlock, type AdminAccount, type AdminBadge, type AdminAccountRow, type AdminDevice, type AdminJam, type AppRelease, type Ban, type BlockReason, type CloudflarePlan, type DayStats, type Limits, type ServerStats, type Slice,
   } from "../admin/api";
 
   type Metric = "accounts" | "active" | "space";
@@ -98,6 +98,8 @@
       adminCall<{ blocks: ActiveBlock[] }>("GET", "blocks").then((bl) => { blocks = bl.blocks ?? []; }, () => { blocks = []; }),
       adminCall<{ jams: AdminJam[]; total: number }>("GET", "jams").then((jm) => { jams = jm.jams ?? []; }, () => { jams = []; }),
       adminCall<{ releases: AppRelease[] }>("GET", "app-releases").then((r) => { releases = r.releases ?? []; }, () => { releases = []; }),
+      // Older servers have no badge list: the four built-in badges then.
+      adminCall<AdminBadge[]>("GET", "badges").then((b) => { badgeList = Array.isArray(b) ? b : null; }, () => { badgeList = null; }),
     ];
     try {
       stats = await adminCall<ServerStats>("GET", "stats");
@@ -375,12 +377,74 @@
     }
     return [...rows.values()];
   });
-  const GIVEN_BADGES = ["team", "plugin", "supporter", "bugcatcher"] as const;
+  // ---- badges: the server keeps the list (names, picture, avatar frame), so
+  // new ones show in the apps without an update. `early` comes from the
+  // account age and cannot be given.
+  let badgeList = $state<AdminBadge[] | null>(null);
+  const BUILTIN_GIVEN = ["team", "plugin", "supporter", "bugcatcher"];
+  const givenBadges = $derived(badgeList ? badgeList.map((b) => b.id).filter((id) => id !== "early") : BUILTIN_GIVEN);
+  function badgeLabel(id: string): string {
+    const b = badgeList?.find((x) => x.id === id);
+    const lang = getLang();
+    return b?.name?.[lang] ?? b?.name?.[lang.split("-")[0]] ?? b?.name?.en ?? t(`profile.badge.${id}`);
+  }
   async function toggleBadge(p: AdminAccountRow, b: string) {
     const cur = detail?.badges ?? [];
     const next = cur.includes(b) ? cur.filter((x) => x !== b) : [...cur, b];
-    const a = await act(() => adminCall<AdminAccount>("POST", `accounts/${encodeURIComponent(p.handle)}/badges`, { badges: next }));
+    // `all`: this list is the whole set (older servers ignore it).
+    const a = await act(() => adminCall<AdminAccount>("POST", `accounts/${encodeURIComponent(p.handle)}/badges`, { badges: next, all: true }));
     if (a) updateRow(a);
+  }
+  /** Badge being edited (`id` empty = a new one). */
+  let badgeEdit = $state<{ id: string; isNew: boolean; en: string; de: string; desc: string; color: string } | null>(null);
+  function editBadge(b: AdminBadge | null) {
+    badgeEdit = b
+      ? { id: b.id, isNew: false, en: b.name?.en ?? "", de: b.name?.de ?? "", desc: b.desc?.en ?? "", color: b.color ?? "" }
+      : { id: "", isNew: true, en: "", de: "", desc: "", color: "" };
+  }
+  async function saveBadge() {
+    const e = badgeEdit;
+    if (!e) return;
+    const id = e.id.trim().toLowerCase();
+    const old = badgeList?.find((b) => b.id === id);
+    const name: Record<string, string> = { ...(old?.name ?? {}), en: e.en.trim(), de: e.de.trim() };
+    const desc: Record<string, string> = { ...(old?.desc ?? {}), en: e.desc.trim() };
+    const r = await act(() => adminCall<AdminBadge[]>("PUT", `badges/${encodeURIComponent(id)}`, { name, desc, color: e.color.trim() || null }), t("admin.done"));
+    if (r) { badgeList = r; badgeEdit = null; }
+  }
+  function deleteBadge(b: AdminBadge) {
+    app.ask({
+      title: tf("admin.badges.delete.title", { name: badgeLabel(b.id) }),
+      body: t("admin.badges.delete.body"),
+      ok: t("admin.badges.delete"),
+      danger: true,
+      run: async () => {
+        const r = await act(() => adminCall<AdminBadge[]>("POST", `badges/${encodeURIComponent(b.id)}/delete`), t("admin.done"));
+        if (r) { badgeList = r; if (badgeEdit?.id === b.id) badgeEdit = null; }
+      },
+    });
+  }
+  /** Picks a picture (`frame` false) or an avatar frame and uploads it; the server makes it WebP. */
+  function pickBadgeImage(b: AdminBadge, frame: boolean) {
+    const input = document.createElement("input");
+    input.type = "file";
+    input.accept = "image/png,image/webp,image/jpeg,image/gif";
+    input.onchange = () => {
+      const file = input.files?.[0];
+      if (!file) return;
+      if (file.size > 2 * 1024 * 1024) { app.toastProblem(t("profile.image.too_big")); return; }
+      const reader = new FileReader();
+      reader.onload = async () => {
+        const r = await act(() => adminCall<AdminBadge[]>("PUT", `badges/${encodeURIComponent(b.id)}/${frame ? "frame" : "icon"}`, { image: String(reader.result) }), t("admin.done"));
+        if (r) badgeList = r;
+      };
+      reader.readAsDataURL(file);
+    };
+    input.click();
+  }
+  async function clearBadgeImage(b: AdminBadge, frame: boolean) {
+    const r = await act(() => adminCall<AdminBadge[]>("PUT", `badges/${encodeURIComponent(b.id)}/${frame ? "frame" : "icon"}`, { image: null }), t("admin.done"));
+    if (r) badgeList = r;
   }
   async function setCompanion(p: AdminAccountRow, allowed: boolean) {
     const a = await act(() => adminCall<AdminAccount>("POST", `accounts/${encodeURIComponent(p.handle)}/companion`, { blocked: !allowed }), t("admin.done"));
@@ -416,6 +480,18 @@
     },
   ];
   const dirty = $derived(!!draft && !!limits && JSON.stringify(draft) !== JSON.stringify(limits));
+  // Cloudflare plan (Worker only): what one request may do follows it.
+  const cfOptions = $derived<{ value: CloudflarePlan; label: string }[]>([
+    { value: "auto", label: t("admin.limit.cf_plan.auto") },
+    { value: "free", label: t("admin.limit.cf_plan.free") },
+    { value: "paid", label: t("admin.limit.cf_plan.paid") },
+  ]);
+  const cfInfo = $derived.by(() => {
+    const plan = draft?.cloudflare_plan ?? "auto";
+    if (plan !== "auto") return t(`admin.limit.cf_plan.info_${plan}`);
+    const found = draft?.cloudflare?.detected;
+    return found ? tf("admin.limit.cf_plan.info_found", { plan: t(`admin.limit.cf_plan.${found}`) }) : t("admin.limit.cf_plan.info_unchecked");
+  });
   function num(key: Numeric, v: string) {
     if (!draft) return;
     const n = Number.parseInt(v.replace(/\D/g, ""), 10);
@@ -636,8 +712,8 @@
             </div>
             <div class="lim">
               <span class="ll badges-label">{t("admin.people.badges")}</span>
-              {#each GIVEN_BADGES as b (b)}
-                <Chip on={(detail.badges ?? []).includes(b)} onclick={() => { if (!busy) void toggleBadge(p, b); }}>{t(`profile.badge.${b}`)}</Chip>
+              {#each givenBadges as b (b)}
+                <Chip on={(detail.badges ?? []).includes(b)} onclick={() => { if (!busy) void toggleBadge(p, b); }}>{badgeLabel(b)}</Chip>
               {/each}
             </div>
             <div class="lim">
@@ -687,6 +763,50 @@
       </div>
     {/each}
   </div>
+{/snippet}
+
+{#snippet badgesCard(list: AdminBadge[])}
+  <section class="sec">
+    <SectionTitle icon="badge-check" title={tf("admin.badges", { n: list.length })}>
+      <IconButton name="plus" label={t("admin.badges.add")} disabled={busy} onclick={() => editBadge(null)} />
+    </SectionTitle>
+    {#if badgeEdit}
+      <div class="card cbox" transition:slide={{ duration: 200 }}>
+        <div class="lim"><span class="ll">{t("admin.badges.id")}</span><Field bind:value={badgeEdit.id} placeholder="dj" disabled={!badgeEdit.isNew} width={220} /></div>
+        <div class="lim"><span class="ll">{t("admin.badges.name")} (English)</span><Field bind:value={badgeEdit.en} width={220} mono={false} /></div>
+        <div class="lim"><span class="ll">{t("admin.badges.name")} (Deutsch)</span><Field bind:value={badgeEdit.de} width={220} mono={false} /></div>
+        <div class="lim"><span class="ll">{t("admin.badges.desc")}</span><Field bind:value={badgeEdit.desc} width={220} mono={false} /></div>
+        <div class="lim"><span class="ll">{t("admin.badges.color")}</span><Field bind:value={badgeEdit.color} placeholder="#f472b6" width={220} /></div>
+        <div class="lim end">
+          <Button kind="text" onclick={() => (badgeEdit = null)}>{t("common.cancel")}</Button>
+          <Button kind="primary" disabled={busy || !badgeEdit.id.trim() || (badgeEdit.isNew && !badgeEdit.en.trim())} onclick={() => void saveBadge()}>{t("common.save")}</Button>
+        </div>
+      </div>
+    {/if}
+    <div class="card list">
+      {#each list as b (b.id)}
+        <div class="brow">
+          <span class="bpic" style:background={b.color ? `color-mix(in srgb, ${b.color} 20%, transparent)` : null}>
+            {#if b.icon}<img src={b.icon} alt="" draggable="false" />{:else}<Icon name="badge-check" size={14} color="var(--faint)" />{/if}
+          </span>
+          {#if b.frame}<span class="bpic frame"><img src={b.frame} alt="" draggable="false" /></span>{/if}
+          <span class="binfo">
+            <span class="bn">{badgeLabel(b.id)}</span>
+            <span class="bid mono">{b.id}{b.builtin ? ` · ${t("admin.badges.builtin")}` : ""}</span>
+          </span>
+          <span class="bact">
+            <IconButton name="pencil" label={t("admin.badges.edit")} disabled={busy} onclick={() => editBadge(b)} />
+            <IconButton name="image-plus" label={t("admin.badges.icon")} disabled={busy} onclick={() => pickBadgeImage(b, false)} />
+            <IconButton name="circle" label={t("admin.badges.frame")} disabled={busy} onclick={() => pickBadgeImage(b, true)} />
+            {#if b.icon}<IconButton name="x" label={t("admin.badges.icon.remove")} disabled={busy} onclick={() => void clearBadgeImage(b, false)} />{/if}
+            {#if b.frame}<IconButton name="circle-minus" label={t("admin.badges.frame.remove")} disabled={busy} onclick={() => void clearBadgeImage(b, true)} />{/if}
+            {#if !b.builtin}<IconButton name="trash-2" label={t("admin.badges.delete")} disabled={busy} onclick={() => deleteBadge(b)} />{/if}
+          </span>
+        </div>
+      {/each}
+    </div>
+    <div class="note">{t("admin.badges.note")}</div>
+  </section>
 {/snippet}
 
 {#snippet jamsCard()}
@@ -785,6 +905,12 @@
                 <Field value={String(draft[key] ?? "")} width={84} oninput={(v) => num(key, v)} label={t(label)} />
               </div>
             {/each}
+            {#if group.title === "account.storage" && draft.cloudflare}
+              <div class="lrow">
+                <span class="lt"><span class="lname">{t("admin.limit.cf_plan")}</span><span class="linfo">{cfInfo}</span></span>
+                <Segmented value={draft.cloudflare_plan ?? "auto"} options={cfOptions} onpick={(v) => (draft!.cloudflare_plan = v)} />
+              </div>
+            {/if}
             {#if group.title === "sp.sub.general"}
               <div class="lrow">
                 <span class="lt"><span class="lname">{t("admin.limit.min_version")}</span><span class="linfo">{t("admin.limit.min_version.info")}</span></span>
@@ -853,6 +979,7 @@
       {@render blocksCard(100)}
       {@render bansCard(100)}
     </div>
+    {#if badgeList}{@render badgesCard(badgeList)}{/if}
   {:else if stats && sub === "settings"}
     <!-- ---- all settings -->
     {@render settingsRows()}
@@ -1093,4 +1220,14 @@
   .pill.on:active { transform: scale(.94); }
   .pill:disabled { opacity: .5; }
   .note { font-size: var(--xs); color: var(--faint); }
+  .lim.end { justify-content: flex-end; }
+  .brow { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 4px 8px; border-radius: 8px; }
+  .bpic { flex: none; width: 28px; height: 28px; border-radius: 8px; display: grid; place-items: center; background: rgba(255, 255, 255, .06); overflow: hidden; }
+  .bpic.frame { border-radius: 50%; }
+  .bpic img { width: 22px; height: 22px; object-fit: contain; animation: fade-in .3s var(--ease) both; }
+  .bpic.frame img { width: 28px; height: 28px; }
+  .binfo { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+  .bn { font-size: var(--md); font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .bid { font-size: var(--xs); color: var(--faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .bact { flex: none; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 2px; }
 </style>

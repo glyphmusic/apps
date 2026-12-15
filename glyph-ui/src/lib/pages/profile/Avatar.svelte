@@ -5,9 +5,13 @@
   import Icon from "../../components/Icon.svelte";
   import Ladybug from "./Ladybug.svelte";
   import Crown from "../../components/Crown.svelte";
-  let { src = null, size, flat = false, crown = null, bugcatcher = false }: { src?: string | null; size: number; flat?: boolean; crown?: number | null; bugcatcher?: boolean } = $props();
+  // `frame`: an avatar frame picture from the server's badge list, drawn over
+  // the picture and a bit larger than it (hidden if it fails to load).
+  let { src = null, size, flat = false, crown = null, bugcatcher = false, frame = null }: { src?: string | null; size: number; flat?: boolean; crown?: number | null; bugcatcher?: boolean; frame?: string | null } = $props();
   let failed = $state(false);
+  let frameFailed = $state(false);
   $effect(() => { void src; failed = false; });
+  $effect(() => { void frame; frameFailed = false; });
 </script>
 
 <span class="av-wrap" style:width="{size}px" style:height="{size}px">
@@ -18,6 +22,9 @@
       <Icon name="user-round" size={size * 0.42} color="rgba(255,255,255,.6)" />
     {/if}
   </span>
+  {#if frame && !frameFailed}
+    <img class="av-frame" src={frame} alt="" draggable="false" onerror={() => (frameFailed = true)} />
+  {/if}
   {#if bugcatcher}
     <span class="bugcatcher" aria-hidden="true">
       <svg viewBox="0 0 100 100" fill="none">
@@ -38,6 +45,7 @@
   .av { width: 100%; height: 100%; display: inline-flex; align-items: center; justify-content: center; border-radius: 50%; overflow: hidden; background: rgba(255, 255, 255, .10); border: 2px solid rgba(0, 0, 0, .6); position: relative; }
   .av.flat { border: 0; }
   img { width: 100%; height: 100%; object-fit: cover; animation: fade-in .3s var(--ease) both; }
+  .av-frame { position: absolute; inset: -14%; width: 128%; height: 128%; max-width: none; object-fit: contain; pointer-events: none; z-index: 1; }
   .bugcatcher { position: absolute; inset: 0; pointer-events: none; filter: drop-shadow(0 1px 2px #0009); }
   .bugcatcher svg { width: 100%; height: 100%; overflow: visible; }
   .beetle { position: absolute; left: 0; bottom: 1%; transform: rotate(-37deg); line-height: 0; }

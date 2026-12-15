@@ -231,6 +231,8 @@ export interface ProfileSettingsData {
   /** The top artists are shown on the profile. */
   show_artists?: boolean;
   taste_match?: import("../api/types").TasteMatchAudience;
+  /** New followers must ask first and wait until I accept. */
+  follow_requests?: boolean;
   blocked?: string[];
   /** Ids of the playlists shown on the profile, in order. */
   playlists: string[];

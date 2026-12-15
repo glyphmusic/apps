@@ -1,4 +1,5 @@
 <script lang="ts">
+  import SwapText from "../components/SwapText.svelte";
   // Settings > Appearance > Background picture: the same 16:9 tiles as the
   // glow shapes (GlowVisual), three a row: "None" (the glow), the user's own
   // pictures (remove on hover), pictures from plugins' looks (their name
@@ -42,7 +43,7 @@
 <VisualCard label={t("bg.title")} info={t("bg.desc")} extraLabels={[t("bg.dim"), t("bg.blur"), t("bg.contrast")]}>
   {#snippet right()}
     <div class="hr-pills">
-      <span class="cur-pill">{curItem ? (curItem.plugin ?? t("bg.own")) : t("bg.none")}</span>
+      <span class="cur-pill"><SwapText text={curItem ? (curItem.plugin ?? t("bg.own")) : t("bg.none")} /></span>
       {#if cur}<AdvHint variant="pill" />{/if}
     </div>
   {/snippet}

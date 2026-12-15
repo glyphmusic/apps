@@ -965,6 +965,9 @@ pub struct ProfileSettings {
     pub show_artists: bool,
     #[serde(default)]
     pub taste_match: Option<String>,
+    /// New followers must ask first and wait until the owner accepts.
+    #[serde(default)]
+    pub follow_requests: bool,
     #[serde(default)]
     pub blocked: Vec<String>,
     /// Ids of the playlists shown on the profile.
@@ -1023,6 +1026,9 @@ pub struct ProfilePatch {
     pub show_artists: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub taste_match: Option<String>,
+    /// Turning it off accepts every open request.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub follow_requests: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub playlists: Option<Vec<String>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1078,10 +1084,35 @@ pub struct ProfileFollow {
     pub followers: u64,
     pub following: u64,
     pub follows: bool,
+    /// The person has follow requests on: the viewer only asked and waits.
+    #[serde(default)]
+    pub requested: bool,
     #[serde(default)]
     pub can_match: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub match_percent: Option<u8>,
+}
+
+/// A person in a short list: a mutual friend or a follow request.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ProfilePerson {
+    pub handle: String,
+    #[serde(default)]
+    pub avatar: Option<String>,
+    /// When the request was sent (ms), for follow requests.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub at: Option<u64>,
+}
+
+/// `GET /v1/profile/requests`: open follow requests.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct FollowRequests {
+    /// People who asked to follow me, newest first.
+    #[serde(default)]
+    pub incoming: Vec<ProfilePerson>,
+    /// People I asked to follow, newest first.
+    #[serde(default)]
+    pub sent: Vec<ProfilePerson>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -1129,9 +1160,13 @@ pub struct PublicProfile {
     /// The song playing now, if the owner shares it.
     #[serde(default)]
     pub now: Option<ProfileNowPlaying>,
-    /// `team`, `plugin`, `supporter`, `bugcatcher`, `early`.
+    /// Badge ids: built-in `team`, `plugin`, `supporter`, `bugcatcher`,
+    /// `early`, and any id from the server's badge list.
     #[serde(default)]
     pub badges: Vec<String>,
+    /// The same badges with names, picture and avatar frame (newer servers).
+    #[serde(default)]
+    pub badge_info: Vec<BadgeInfo>,
     #[serde(default)]
     pub followers: u64,
     #[serde(default)]
@@ -1139,6 +1174,18 @@ pub struct PublicProfile {
     /// The viewer follows this person.
     #[serde(default)]
     pub follows: bool,
+    /// The viewer asked to follow and waits for an answer.
+    #[serde(default)]
+    pub requested: bool,
+    /// New followers must ask first.
+    #[serde(default)]
+    pub follow_requests: bool,
+    /// The first few people who are friends with both the viewer and this person.
+    #[serde(default)]
+    pub mutual_friends: Vec<ProfilePerson>,
+    /// How many such people there are.
+    #[serde(default)]
+    pub mutual_count: u64,
     #[serde(default)]
     pub can_match: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1153,6 +1200,31 @@ pub struct PublicProfile {
     /// Supporter crown tier (`1..=4`), if the user donated or has the supporter badge.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub supporter_tier: Option<u8>,
+}
+
+/// A profile badge from the server's list (`GET /v1/badges`). Names and
+/// descriptions are by language (`en`, `de`, ...); built-in badges may leave
+/// them empty and the app uses its own texts and icon.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct BadgeInfo {
+    pub id: String,
+    #[serde(default)]
+    pub name: std::collections::BTreeMap<String, String>,
+    #[serde(default)]
+    pub desc: std::collections::BTreeMap<String, String>,
+    /// Picture URL.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub icon: Option<String>,
+    /// Avatar frame URL, drawn over the profile picture.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub frame: Option<String>,
+    /// `#rrggbb`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color: Option<String>,
+    #[serde(default)]
+    pub builtin: bool,
+    #[serde(default)]
+    pub order: i32,
 }
 
 /// `POST /v1/account/redeem`: request body for a one-time supporter code.

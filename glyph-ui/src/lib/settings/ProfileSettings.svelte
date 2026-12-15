@@ -59,6 +59,12 @@
   }
   onMount(load);
 
+  async function setRequests(v: boolean) {
+    if (!s) return;
+    s.follow_requests = v;
+    try { await backend().call("profile_update", { follow_requests: v }); } catch (e) { notice = { text: errText(e), ok: false }; load(); }
+  }
+
   async function image(banner: boolean, remove: boolean) {
     if (busy) return;
     busy = true;
@@ -455,6 +461,9 @@
       <Rows>
         <Row label={t("profile.public")} info={t("profile.public.desc")}>
           <Tog on={s.public} onchange={(v) => update({ public: v })} label={t("profile.public")} />
+        </Row>
+        <Row label={t("profile.requests")} info={t("profile.requests.desc")}>
+          <Tog on={!!s.follow_requests} onchange={setRequests} label={t("profile.requests")} />
         </Row>
         {#if s.taste_match}
           <Row label={t("match.title")} info={t("profile.match.desc")}>

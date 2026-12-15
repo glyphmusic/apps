@@ -4,7 +4,7 @@
   // follows smoothly instead of jumping.
   import { cubicOut } from "svelte/easing";
 
-  let { text }: { text: string } = $props();
+  let { text, trunc = false }: { text: string; trunc?: boolean } = $props();
 
   let box: HTMLSpanElement | undefined = $state();
   let from = 0;
@@ -32,7 +32,7 @@
   }
 </script>
 
-<span class="sw" bind:this={box}>
+<span class="sw" class:trunc bind:this={box}>
   {#key text}
     <span class="t" in:enter out:leave>{text}</span>
   {/key}
@@ -42,4 +42,7 @@
   /* Never cut short with "...": the full label always shows. */
   .sw { flex: none; display: inline-grid; align-items: center; overflow: hidden; vertical-align: middle; }
   .t { grid-area: 1 / 1; justify-self: start; white-space: nowrap; }
+  /* Tight spots (headings, small buttons): may shrink and end in "...". */
+  .sw.trunc { flex: 0 1 auto; min-width: 0; max-width: 100%; }
+  .sw.trunc .t { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
 </style>

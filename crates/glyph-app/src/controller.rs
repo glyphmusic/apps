@@ -114,6 +114,8 @@ pub struct State {
     /// Volume before muting.
     pub muted_volume: Option<f32>,
     pub loop_ab: Option<(f64, f64)>,
+    /// The A and B marks as set, also while only one is there yet.
+    pub loop_marks: (Option<f64>, Option<f64>),
     /// The section saved for the song that is loading: set once it plays.
     pub pending_saved_loop: Option<(f64, f64)>,
     pub error: Option<String>,
@@ -278,6 +280,7 @@ impl Core {
                 resolving: false,
                 muted_volume: None,
                 loop_ab: None,
+                loop_marks: (None, None),
                 pending_saved_loop: None,
                 error: None,
                 first_run,

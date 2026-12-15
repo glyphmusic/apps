@@ -3,7 +3,7 @@
 // updates, logs and handing out the role stay with the owner's password.
 // Same list as `admin_path_ok` in crates/glyph-app/src/account.rs.
 
-const ROOTS = ["me", "stats", "history", "status", "limits", "accounts", "account-defaults", "bans", "blocks", "jams", "cache/stats", "cache/clear", "companion/status", "app-releases"];
+const ROOTS = ["me", "stats", "history", "status", "limits", "accounts", "account-defaults", "bans", "blocks", "jams", "cache/stats", "cache/clear", "companion/status", "app-releases", "badges"];
 
 /** Admin API paths the dashboard may call. */
 export function adminPathOk(path: string): boolean {
@@ -14,6 +14,18 @@ export function adminPathOk(path: string): boolean {
     !path.includes("..") &&
     ROOTS.some((r) => root === r || root.startsWith(`${r}/`))
   );
+}
+
+/** One badge in the server's list (`GET /admin/v1/badges`); `icon` and `frame` are picture URLs. */
+export interface AdminBadge {
+  id: string;
+  name?: Record<string, string>;
+  desc?: Record<string, string>;
+  icon?: string | null;
+  frame?: string | null;
+  color?: string | null;
+  builtin?: boolean;
+  order?: number;
 }
 
 export interface AdminMe { owner: boolean; handle?: string | null; keys: boolean; updates: boolean; roles: boolean }
@@ -41,7 +53,7 @@ export interface AdminAccountRow {
   id: string; handle: string; created_at: number; device_limit: number; device_limit_set?: number | null;
   devices: number; last_seen?: number | null; sync_bytes: number; banned: boolean; admin: boolean;
   avatar?: string | null; banner?: string | null;
-  /** Badges an admin gave (`team`, `plugin`, `supporter`, `bugcatcher`). */
+  /** Badges an admin gave (built-in `team`, `plugin`, `supporter`, `bugcatcher`, or ids from the badge list). */
   badges?: string[];
 }
 
@@ -52,7 +64,7 @@ export interface AdminAccount {
   devices: AdminDevice[]; used_bytes: number; banned: boolean; admin: boolean;
   private?: boolean;
   avatar?: string | null; banner?: string | null;
-  /** Badges an admin gave (`team`, `plugin`, `supporter`, `bugcatcher`); `early` comes from the account age. */
+  /** Badges an admin gave (built-in or from the badge list); `early` comes from the account age. */
   badges: string[];
   companion_blocked?: boolean;
 }
@@ -63,7 +75,13 @@ export interface Limits {
   audio_cache_max_gb: number; d1_max_mb: number; account_max_mb: number; max_accounts: number;
   youtube_per_day: number; youtube_require_account: boolean; min_app_version?: string | null;
   stable_app_version?: string | null; latest_app_version?: string | null;
+  /** Cloudflare Workers plan: `auto` follows the server's daily check. */
+  cloudflare_plan?: CloudflarePlan;
+  /** Read-only, only from a Worker: what its plan check found. */
+  cloudflare?: { detected?: "free" | "paid" | null; checked_at?: number | null } | null;
 }
+
+export type CloudflarePlan = "auto" | "free" | "paid";
 
 export interface AppRelease { version: string; prerelease: boolean; published_at?: string | null }
 

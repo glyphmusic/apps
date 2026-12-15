@@ -12,7 +12,7 @@ import { jam, admit } from "./jam.svelte";
 import { answerMcp, mcpq } from "./settings/plugin-events.svelte";
 import type { Person, Release } from "./api/types";
 
-export type NotifKind = "follow" | "mutual" | "invite" | "jam_knock" | "access" | "collab_joined" | "jam_joined" | "release" | "update";
+export type NotifKind = "follow" | "mutual" | "follow_request" | "invite" | "jam_knock" | "access" | "collab_joined" | "jam_joined" | "release" | "update";
 
 /** Filter tab of the full Notifications page (the bell's release row opens "releases"). */
 export const notifUi = $state({ filter: "all" as "all" | "invites" | "activity" | "releases" });
@@ -22,6 +22,7 @@ export const NOTIF_GROUP: Record<NotifKind, "invites" | "activity" | "releases" 
   invite: "invites",
   jam_knock: "invites",
   access: "invites",
+  follow_request: "invites",
   collab_joined: "activity",
   jam_joined: "activity",
   follow: "activity",
@@ -248,6 +249,19 @@ interface FollowFeed {
 
 const followHandle = $derived(app.account?.handle);
 let follows = $state<NotifItem[]>([]);
+/** People who asked to follow me (profile with follow requests on). */
+let followAsks = $state<{ handle: string; avatar?: string | null; at: number }[]>([]);
+
+/** Accepts or declines someone's request to follow me. */
+export async function answerFollowRequest(handle: string, accept: boolean) {
+  followAsks = followAsks.filter((r) => r.handle !== handle);
+  try {
+    await backend().call("follow_request_answer", { handle, accept });
+  } catch (e) {
+    app.toastProblem(e instanceof Error ? e.message : String(e));
+  }
+  void refreshFollowActivity();
+}
 let followRequest = 0;
 const followWindows = new Map<string, { start: number; last: number }>();
 
@@ -256,8 +270,12 @@ export async function refreshFollowActivity() {
   if (!handle) return;
   const request = ++followRequest;
   try {
-    const feed = await backend().call<FollowFeed>("profile_activity");
+    const [feed, asks] = await Promise.all([
+      backend().call<FollowFeed>("profile_activity"),
+      backend().call<{ incoming: typeof followAsks }>("follow_requests").catch(() => null),
+    ]);
     if (request !== followRequest || app.account?.handle !== handle) return;
+    if (asks) followAsks = asks.incoming ?? [];
     // Use server time so existing contacts stay quiet even with a skewed device clock.
     const key = "glyph.notif.follows." + feed.owner;
     let times = followWindows.get(key);
@@ -327,6 +345,20 @@ function collect(all: boolean): NotifItem[] {
         live: true,
         at: Date.now(),
         unread: !readIds.has(id),
+      });
+    }
+  }
+
+  if (app.account && allowInvites) {
+    for (const r of followAsks) {
+      out.push({
+        id: `follow_request:${r.handle}:${r.at}`,
+        kind: "follow_request",
+        person: { id: r.handle, handle: r.handle, avatar: r.avatar ?? null },
+        target: "",
+        ask: { allow: () => void answerFollowRequest(r.handle, true), deny: () => void answerFollowRequest(r.handle, false), allowLabel: t("profile.request.accept"), denyLabel: t("profile.request.decline") },
+        at: r.at,
+        unread: true,
       });
     }
   }
@@ -513,7 +545,7 @@ export function openNotification(item: NotifItem) {
   app.settingsOpen = false;
   if (item.kind === "invite" && item.code) {
     openAccept(item.code);
-  } else if (item.kind === "follow" || item.kind === "mutual") {
+  } else if (item.kind === "follow" || item.kind === "mutual" || item.kind === "follow_request") {
     openNotifPerson(item);
   } else if (item.kind === "jam_knock" || item.kind === "jam_joined") {
     app.showDevices = true;
@@ -536,6 +568,7 @@ const POP_KIND: Record<NotifKind, "invites" | "activity" | "new_releases" | "app
   invite: "invites",
   jam_knock: "invites",
   access: "invites",
+  follow_request: "invites",
   collab_joined: "activity",
   jam_joined: "activity",
   follow: "activity",
@@ -549,6 +582,7 @@ function popText(item: NotifItem): string {
   switch (item.kind) {
     case "follow": return tf("notif.follow_row", { who });
     case "mutual": return tf("notif.mutual_row", { who });
+    case "follow_request": return tf("notif.follow_request_row", { who });
     case "invite": return tf("notif.invite_row", { who, name: item.target });
     case "collab_joined": return tf("notif.joined_row", { who, name: item.target });
     case "jam_joined": return tf(item.wasHost ? "notif.jam_joined_row" : "notif.jam_joined_neutral", { who, code: item.code ?? "" });
@@ -584,6 +618,7 @@ $effect.root(() => {
     const handle = followHandle;
     followRequest++;
     follows = [];
+    followAsks = [];
     if (handle) untrack(() => void refreshFollowActivity());
   });
   $effect(() => { if (app.config && app.account) announce(collect(true)); });

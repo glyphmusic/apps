@@ -19,6 +19,7 @@
   import SectionTitle from "../components/SectionTitle.svelte";
   import Button from "../components/Button.svelte";
   import Icon from "../components/Icon.svelte";
+  import SwapText from "../components/SwapText.svelte";
   import ArtistAvatar from "../components/ArtistAvatar.svelte";
   import Cover from "../components/Cover.svelte";
   import EmptyState from "../components/EmptyState.svelte";
@@ -395,7 +396,7 @@
               <div class="card intent-card">
                 <div class="intent-main">
                   <div class="intent-head">
-                    <span class="intent-pill">{t(`taste.intent.mode.${intentMode}`)}</span>
+                    <span class="intent-pill"><SwapText text={t(`taste.intent.mode.${intentMode}`)} /></span>
                     {#if profile.intent.vibe_pivot}
                       <span class="intent-pivot">{t("taste.intent.vibe_pivot")}</span>
                     {/if}
@@ -553,7 +554,7 @@
             <div class="note">
               <span class="mode" class:hybrid={isServerMode}>
                 <Icon name={isServerMode ? "globe" : profile.mode === "off" ? "eye-off" : "lock"} size={12} color={isServerMode ? "var(--accent)" : "var(--dim)"} />
-                <span>{modeLabel}</span>
+                <SwapText text={modeLabel} />
               </span>
               <span class="nt">{t(serverCollab ? "taste.note.server" : "taste.note.local")}</span>
             </div>

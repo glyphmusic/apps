@@ -1,6 +1,6 @@
 # Retention for this checkout only. Never starts a build.
 [CmdletBinding(SupportsShouldProcess=$true)]
-param([ValidateSet('debug','fast','release')][string]$KeepProfile='debug', [switch]$Plan, [int]$UnusedDays=14, [int]$MaxSizeGB=50)
+param([ValidateSet('debug','fast','release')][string]$KeepProfile='debug', [switch]$Plan, [int]$UnusedDays=14, [int]$MaxSizeGB=50, [int]$IncrementalDays=3)
 $ErrorActionPreference='Stop'
 $repo=[IO.Path]::GetFullPath((Split-Path -Parent $PSScriptRoot))
 $target=[IO.Path]::GetFullPath((Join-Path $repo 'target'))
@@ -66,6 +66,18 @@ foreach ($profileDir in $profiles) {
     $profileDir=Assert-OwnedPath $profileDir
     # Stable runtime copy is overwritten in place; obsolete preview copies go away.
     Remove-OldOutput (Join-Path $profileDir 'glyph-preview.exe')
+    # Incremental caches: rustc adds one folder per crate and build kind (lib,
+    # test, other flags) and never removes old ones, so they pile up to
+    # 100+ GB. Folders no build touched for $IncrementalDays days go away; a
+    # build that needs one again only recompiles Glyph's own crate.
+    $incremental=Join-Path $profileDir 'incremental'
+    if (Test-Path -LiteralPath $incremental) {
+        $incremental=Assert-OwnedPath $incremental
+        $incCutoff=[DateTime]::UtcNow.AddDays(-$IncrementalDays)
+        foreach ($old in @(Get-ChildItem -LiteralPath $incremental -Directory -Force | Where-Object { $_.LastWriteTimeUtc -lt $incCutoff })) {
+            Remove-OldOutput $old.FullName -Tree
+        }
+    }
     # Retain the newest executable for each Cargo hash family, plus recent outputs.
     $deps=Join-Path $profileDir 'deps'
     if (-not (Test-Path -LiteralPath $deps)) { continue }

@@ -44,6 +44,7 @@ import type { ChartTarget, Playlist, Profile, Track } from "../types";
 import { ARTISTS, TRACKS, byArtist, demoCover, hash } from "../demo-data";
 import { st as demoSettings } from "./settings";
 import { DEMO_FAVICONS } from "./favicons";
+import { demoBadgeList } from "./admin";
 import type { StatsRange, StatsRecap, StatsSummary } from "../../pages/stats/types";
 import type { LocalPage } from "../../pages/local/local.svelte";
 import type { DeviceX } from "../../connect";
@@ -56,6 +57,11 @@ const NAMES = ["Rowan Fell", "Ida Marsh", "Teo Lindqvist", "Nora Kade", "Pim Oka
 /** Handles that exist in the demo (search finds people by exact handle). */
 /** People the demo user follows. */
 const follows = new Set(["rowan"]);
+/** People with follow requests on, people the demo user asked, and people who asked the demo user. */
+const ASKS_FIRST = new Set(["teo", "nora"]);
+const requested = new Set(["teo"]);
+const incoming = new Map([["pim", Date.now() - 3_600_000], ["sol_v", Date.now() - 86_400_000]]);
+const FRIENDS = ["rowan", "ida_m", "maria", "mailo"];
 const KNOWN = new Set([OWN, "demo", "quiet_one", "rowan", "ida_m", "teo", "nora", "pim", "sol_v", "maria", "mailo"]);
 
 function profile(handle: string): Profile & { private?: boolean; recent?: Track[] } {
@@ -75,7 +81,10 @@ function profile(handle: string): Profile & { private?: boolean; recent?: Track[
     bio: n % 2 === 0 ? "Analog synths, late night drives, and old records." : null,
     followers: (n % 900) + (follows.has(h) ? 1 : 0), following: n % 120, playlists,
     created_at: Date.UTC(2026, n % 12, 1 + (n % 27)),
-    badges: [["team", "early"], ["plugin", "early"], ["supporter"], ["bugcatcher", "early"], []][n % 5],
+    // Ids and server-list details (`badge_info`), like a server with a badge list sends them.
+    ...((badges: string[]) => ({ badges, badge_info: demoBadgeList().filter((b) => badges.includes(b.id)) }))(
+      [["team", "early", "dj"], ["plugin", "early"], ["supporter", "dj"], ["bugcatcher", "early"], []][n % 5],
+    ),
     now: (isMe ? demoSettings.profile.show_now : n % 2 === 0) ? { track: TRACKS[n % TRACKS.length], at: Date.now() } : null,
     links: isMe ? demoSettings.profile.links ?? [] : [
       { kind: "discord", value: h },
@@ -87,6 +96,11 @@ function profile(handle: string): Profile & { private?: boolean; recent?: Track[
     top_tracks: isMe && !demoSettings.profile.show_top ? [] : pick(n % 11, 10),
     match_percent: !isMe && follows.has(h) && h !== "quiet_one" ? 65 + n % 26 : null,
     is_me: isMe, follows: follows.has(h), can_match: !isMe && follows.has(h),
+    requested: !isMe && requested.has(h), follow_requests: ASKS_FIRST.has(h),
+    ...(() => {
+      const mutual = isMe ? [] : FRIENDS.filter((f) => f !== h).slice(0, n % 4);
+      return { mutual_friends: mutual.slice(0, 3).map((f) => ({ handle: f, avatar: demoCover(`${f}-avatar`) })), mutual_count: mutual.length + (mutual.length === 3 ? n % 5 : 0) };
+    })(),
     private: isMe ? !demoSettings.profile.public : h === "quiet_one",
     recent: isMe && !demoSettings.profile.show_recent ? [] : pick(n % 7 + 2, 12),
     sections: isMe ? demoSettings.profile.sections ?? [] : ["now", "playlists", "top", "recent", "artists"],
@@ -298,11 +312,17 @@ export const handlers: Record<string, DemoHandler> = {
   share_match: (_, a) => `https://glyph.my/m/demo${String(a.with ?? "").replace(/[^a-z0-9]/gi, "").slice(0, 4)}`,
   profile_follow: (_, a) => {
     const h = String(a.handle).trim().replace(/^@/, "").toLowerCase();
-    if (a.on) follows.add(h);
-    else follows.delete(h);
+    if (a.on && ASKS_FIRST.has(h) && !follows.has(h)) requested.add(h);
+    else if (a.on) follows.add(h);
+    else { follows.delete(h); requested.delete(h); }
     const p = profile(h);
-    return { followers: p.followers, following: p.following, follows: p.follows, can_match: p.can_match, match_percent: p.match_percent };
+    return { followers: p.followers, following: p.following, follows: p.follows, requested: p.requested, can_match: p.can_match, match_percent: p.match_percent };
   },
+  follow_requests: () => ({
+    incoming: [...incoming].map(([handle, at]) => ({ handle, avatar: demoCover(`${handle}-avatar`), at })),
+    sent: [...requested].map((handle) => ({ handle, avatar: demoCover(`${handle}-avatar`), at: Date.now() - 7_200_000 })),
+  }),
+  follow_request_answer: (_, a) => { incoming.delete(String(a.handle).trim().replace(/^@/, "").toLowerCase()); },
   profile_set_image: (_, a) => {
     if (a.banner) demoSettings.profile.banner_url = a.image;
     else demoSettings.profile.avatar_url = a.image;

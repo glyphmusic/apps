@@ -357,6 +357,8 @@ fn main() {
             tauri_commands::profile,
             tauri_commands::profile_block,
             tauri_commands::profile_activity,
+            tauri_commands::follow_requests,
+            tauri_commands::follow_request_answer,
             tauri_commands::profile_follow,
             tauri_commands::share_match,
             tauri_commands::collab_refresh,

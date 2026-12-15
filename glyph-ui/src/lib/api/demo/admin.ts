@@ -37,11 +37,24 @@ const days = Array.from({ length: 29 }, (_, i) => {
   };
 });
 
+// Badge list: the built-in ones plus a made-up "dj" badge with a picture and an avatar frame.
+const svgUrl = (svg: string) => `data:image/svg+xml,${encodeURIComponent(svg)}`;
+const DJ_ICON = svgUrl(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" fill="#f472b6"/><circle cx="12" cy="12" r="3" fill="#111"/></svg>`);
+const DJ_FRAME = svgUrl(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><circle cx="50" cy="50" r="44" fill="none" stroke="#f472b6" stroke-width="4" stroke-dasharray="6 5"/></svg>`);
+type DemoBadge = { id: string; color?: string | null; name?: Record<string, string>; desc?: Record<string, string>; icon?: string | null; frame?: string | null; builtin?: boolean; order: number };
+let badgeList: DemoBadge[] = [
+  ...["team", "plugin", "supporter", "bugcatcher", "early"].map((id, order) => ({ id, builtin: true, order })),
+  { id: "dj", name: { en: "DJ", de: "DJ" }, desc: { en: "Hosts Jams every week." }, icon: DJ_ICON, frame: DJ_FRAME, color: "#f472b6", order: 100 },
+];
+export function demoBadgeList() { return badgeList; }
+
 let limits = {
   require_account: false, rate_limit_per_min: 120, youtube_daily_budget_units: 10_000, import_max_pages: 5,
   playlist_max_tracks: 5000, companion_enabled: true, mcp_relay: true, audio_cache_days: 15, audio_cache_max_gb: 10,
   d1_max_mb: 500, account_max_mb: 50, max_accounts: 25, youtube_per_day: 0, youtube_require_account: false,
   min_app_version: "0.12.0" as string | null, stable_app_version: "0.12.10" as string | null, latest_app_version: null as string | null,
+  cloudflare_plan: "auto" as "auto" | "free" | "paid",
+  cloudflare: { detected: "paid" as "free" | "paid" | null, checked_at: Date.now() - 3_600_000 } as { detected?: "free" | "paid" | null; checked_at?: number | null } | null,
 };
 const releases = ["0.12.12", "0.12.11", "0.12.10", "0.12.9", "0.12.8", "0.12.7", "0.12.6", "0.12.5", "0.12.4", "0.12.0"].map((version, i) => ({
   version, prerelease: version !== "0.12.10" && version !== "0.12.0", published_at: new Date(Date.now() - (i * 2 + 0.5) * DAY).toISOString(),
@@ -119,6 +132,23 @@ const call: DemoHandler = (_ctx, a) => {
     return { blocks: blocks.filter((b) => b.expires_at > Date.now()) };
   }
   if (root === "jams") return { jams, total: jams.length };
+  if (root === "badges") return badgeList;
+  if (root.startsWith("badges/")) {
+    const [id, kind] = root.slice(7).split("/");
+    const body = (a.body ?? {}) as { name?: Record<string, string>; desc?: Record<string, string>; color?: string | null; image?: string | null };
+    if (kind === "delete") badgeList = badgeList.filter((b) => b.id !== id || b.builtin);
+    else if (kind === "icon" || kind === "frame") {
+      const b = badgeList.find((x) => x.id === id);
+      if (!b) throw new Error("not_found");
+      b[kind] = body.image ?? null;
+    } else {
+      if (!/^[a-z0-9-]{2,24}$/.test(id)) throw new Error("bad_request: badge id: 2 to 24 of a-z, 0-9 and -");
+      const b = badgeList.find((x) => x.id === id);
+      if (b) { b.name = body.name; b.desc = body.desc; b.color = body.color; } else badgeList.push({ id, name: body.name, desc: body.desc, color: body.color, order: 101 + badgeList.length });
+    }
+    badgeList = [...badgeList];
+    return badgeList;
+  }
   if (root === "cache/clear") return { cleared: true };
   if (root.startsWith("accounts/")) {
     const rest = root.slice(9);
@@ -131,7 +161,7 @@ const call: DemoHandler = (_ctx, a) => {
       if (b.banner) acc.banner = null;
     } else if (acc && rest.endsWith("/badges")) {
       const want = ((a.body as { badges?: string[] } | null)?.badges ?? []);
-      acc.badges = ["team", "plugin", "supporter", "bugcatcher"].filter((b) => want.includes(b));
+      acc.badges = badgeList.map((b) => b.id).filter((b) => b !== "early" && want.includes(b));
     } else if (acc && rest.endsWith("/companion")) {
       (acc as { companion_blocked?: boolean }).companion_blocked = !!(a.body as { blocked?: boolean } | null)?.blocked;
     } else if (acc && rest.endsWith("/revoke")) {

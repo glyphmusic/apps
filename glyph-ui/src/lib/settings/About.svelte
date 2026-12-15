@@ -1,4 +1,5 @@
 <script lang="ts">
+  import SwapText from "../components/SwapText.svelte";
   // settings/about.rs about + support: Settings > About. Sub-tabs Version,
   // Support, Shortcuts. Version: a card (surface, centred, py 20) with the
   // mark, "Glyph" (20 bold) and the version chip (h 20, radius 6, white 8 %,
@@ -202,7 +203,7 @@
               <div class="re-head">
                 <button type="button" class="re-act" onclick={copyAllErrors}>
                   <Icon name={copiedAll ? "check" : "copy"} size={13} />
-                  <span>{copiedAll ? t("error.code.copied") : t("about.recent_errors.copy_all")}</span>
+                  <SwapText text={copiedAll ? t("error.code.copied") : t("about.recent_errors.copy_all")} />
                 </button>
                 <button type="button" class="re-act" onclick={() => recentErrors.clear()}>
                   <Icon name="trash-2" size={13} />

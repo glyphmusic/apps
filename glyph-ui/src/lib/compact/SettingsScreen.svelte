@@ -1,4 +1,5 @@
 <script lang="ts">
+  import SwapText from "../components/SwapText.svelte";
   import { fuzzyMatchText } from "../fuzzy";
   // compact.rs settings: a full screen list (quick tiles for data saver,
   // equalizer, hide explicit; then one row per page with its icon and a
@@ -184,7 +185,7 @@
           <button class="qt" class:on={q.on} onclick={q.run}>
             <Icon name={q.icon} size={22} color={q.on ? "var(--accent)" : "rgba(255,255,255,.8)"} />
             <span class="ql">{q.label}</span>
-            <span class="qs">{q.on ? t("common.on") : t("common.off")}</span>
+            <span class="qs"><SwapText text={q.on ? t("common.on") : t("common.off")} /></span>
           </button>
         {/each}
       </div>

@@ -105,8 +105,11 @@ pub async fn dispatch(core: &Arc<Core>, cmd: &str, args: Value) -> Result<Value,
             opt(&args, "color")?,
             opt(&args, "display_name")?,
             opt(&args, "setup_done")?,
+            opt(&args, "follow_requests")?,
         )
         .await),
+        "follow_requests" => res(account::follow_requests(core).await),
+        "follow_request_answer" => res(account::follow_request_answer(core, req(&args, "handle")?, req(&args, "accept")?).await),
         "profile_reorder_playlist" => res(account::profile_reorder_playlist(
             core,
             req(&args, "order")?,

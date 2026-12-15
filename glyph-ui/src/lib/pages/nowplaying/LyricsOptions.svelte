@@ -9,6 +9,7 @@
   import { fade } from "svelte/transition";
   import Spin from "../../settings/Spin.svelte";
   import Icon from "../../components/Icon.svelte";
+  import SwapText from "../../components/SwapText.svelte";
   import Button from "../../components/Button.svelte";
   import { fadeEdges } from "../../ui.svelte";
   import { t, tf } from "../../i18n.svelte";
@@ -43,7 +44,7 @@
       {:else}
         <span class="val">
           <button class="tb" onclick={() => cycle(-1)}><Icon name="chevron-left" size={13} /></button>
-          <span class="mono s12">{idx + 1}/{n}</span>
+          <span class="mono s12"><SwapText text={`${idx + 1}/${n}`} /></span>
           <button class="tb" onclick={() => cycle(1)}><Icon name="chevron-right" size={13} /></button>
         </span>
       {/if}

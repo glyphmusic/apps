@@ -208,7 +208,7 @@
 <div class="sel" class:heading bind:this={wrap}>
   <button class="btn" class:open bind:this={btn} onclick={toggle} aria-haspopup="listbox" aria-expanded={open}>
     {#if heading}
-      <span class="trunc">{shown}</span>
+      <SwapText text={shown} trunc />
       <span class="arrow"><Icon name="chevron-down" size={20} color="currentColor" /></span>
     {:else}
       <SwapText text={shown} />

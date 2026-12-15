@@ -1,5 +1,6 @@
 <script lang="ts">
   import Icon from "../../components/Icon.svelte";
+  import SwapText from "../../components/SwapText.svelte";
   import LyricsOptions from "./LyricsOptions.svelte";
   import { app } from "../../state.svelte";
   import { t } from "../../i18n.svelte";
@@ -45,7 +46,7 @@
         onclick={(e) => { e.stopPropagation(); open = !open; }}
       >
         <Icon name="sliders-horizontal" size={13} />
-        <span>{l.source ?? ""}</span>
+        <SwapText trunc text={l.source ?? ""} />
         {#if !inline && off !== 0}<span class="of mono">{off >= 0 ? "+" : "-"}{(Math.abs(off) / 1000).toFixed(1)}s</span>{/if}
         <Icon name="chevron-down" size={13} />
       </button>

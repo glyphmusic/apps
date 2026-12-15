@@ -8,6 +8,7 @@
   import { cubicOut } from "svelte/easing";
   import ArtistHoverLink from "../components/ArtistHoverLink.svelte";
   import Icon from "../components/Icon.svelte";
+  import LoopMenu from "../overlays/LoopMenu.svelte";
   import IconButton from "../components/IconButton.svelte";
   import ToggleButton from "../components/ToggleButton.svelte";
   import { seekSlider } from "../components/slider";
@@ -59,19 +60,6 @@
       }
     }
     barMenu = { x, y, kind: "bar", at: null };
-  }
-  function setLoopFromMenu(kind: "a" | "b" | "clear") {
-    const at = barMenu?.at ?? pos;
-    barMenu = null;
-    if (kind === "clear") { void app.clearLoop(); return; }
-    if (!dur) return;
-    if (kind === "a") {
-      const b = app.player.loop_b;
-      app.setLoop(b != null ? Math.min(at, b) : at, b != null ? Math.max(at, b) : null);
-    } else {
-      const a = app.player.loop_a;
-      app.setLoop(a != null ? Math.min(a, at) : null, a != null ? Math.max(a, at) : at);
-    }
   }
   $effect(() => {
     if (app.view === "now_playing") {
@@ -326,7 +314,9 @@
   </div>
 </div>
 
-{#if barMenu}
+{#if barMenu?.kind === "loop" && barMenu.at != null}
+  <LoopMenu x={barMenu.x} y={barMenu.y} at={barMenu.at} onclose={() => (barMenu = null)} />
+{:else if barMenu}
   <div
     class="bm-back"
     transition:fade={{ duration: 110 }}
@@ -346,33 +336,6 @@
     onclick={(e) => e.stopPropagation()}
     onkeydown={(e) => e.stopPropagation()}
   >
-    {#if barMenu.kind === "loop"}
-      <button type="button" class="bmi" role="menuitem" onclick={() => setLoopFromMenu("a")}>
-        <Icon name="repeat" size={15} color={app.player.loop_a != null ? "var(--accent)" : undefined} />
-        <span class="bml">{t("sp.keys.loop_start")}</span>
-        {#if app.player.loop_a != null}<span class="bmt mono">{fmtTime(app.player.loop_a)}</span>{/if}
-      </button>
-      <button type="button" class="bmi" role="menuitem" onclick={() => setLoopFromMenu("b")}>
-        <Icon name="repeat" size={15} color={app.player.loop_b != null ? "var(--accent)" : undefined} />
-        <span class="bml">{t("sp.keys.loop_end")}</span>
-        {#if app.player.loop_b != null}<span class="bmt mono">{fmtTime(app.player.loop_b)}</span>{/if}
-      </button>
-      {#if cur && app.player.loop_a != null && app.player.loop_b != null}
-        {@const saved = app.loopSaved(cur)}
-        <button type="button" class="bmi" role="menuitemcheckbox" aria-checked={saved} onclick={() => { barMenu = null; app.saveLoop(cur, !saved); }}>
-          <Icon name="pin" size={15} color={saved ? "var(--accent)" : undefined} />
-          <span class="bml">{t("loop.save")}</span>
-          <span class="bmc">{#if saved}<Icon name="check" size={14} color="var(--accent)" />{/if}</span>
-        </button>
-      {/if}
-      {#if app.player.loop_a != null || app.player.loop_b != null}
-        <div class="bm-sep"></div>
-        <button type="button" class="bmi" role="menuitem" onclick={() => setLoopFromMenu("clear")}>
-          <Icon name="x" size={15} />
-          <span class="bml">{t("sp.keys.loop_clear")}</span>
-        </button>
-      {/if}
-    {:else}
       <button type="button" class="bmi" role="menuitemcheckbox" aria-checked={useCoverColor} onclick={toggleCoverColor}>
         <Icon name="sparkles" size={15} color={useCoverColor ? "var(--accent)" : undefined} />
         <span class="bml">{t("sp.appearance.cover_color")}</span>
@@ -383,7 +346,6 @@
         <Icon name="sliders-horizontal" size={15} />
         <span class="bml">{t("sp.appearance")}</span>
       </button>
-    {/if}
   </div>
 {/if}
 
@@ -469,7 +431,6 @@
   }
   .bmi:hover { background: rgba(255, 255, 255, .08); color: #fff; }
   .bml { flex: 1; text-align: left; }
-  .bmt { flex: none; font-size: calc(11px * var(--k)); color: var(--accent); }
   .bmc { width: 16px; display: grid; place-items: center; flex: none; }
   .bm-sep { height: 1px; margin: 3px 6px; background: rgba(255, 255, 255, .08); }
   @keyframes jam-float {

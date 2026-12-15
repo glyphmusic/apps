@@ -27,6 +27,7 @@
   import * as A from "./account-state.svelte";
   import Avatar from "../pages/profile/Avatar.svelte";
   import ProfileSettings from "./ProfileSettings.svelte";
+  import RequestsSettings from "./RequestsSettings.svelte";
   import { platformIconFor } from "../connect";
   import { tip } from "../ui.svelte";
   import RecoveryCode from "./RecoveryCode.svelte";
@@ -163,6 +164,8 @@
   {:else if sub === 1}
     <ProfileSettings />
   {:else if sub === 2}
+    <RequestsSettings />
+  {:else if sub === 3}
     <!-- -------------------------------------------------------------- devices -->
     <div class="dvh">
       <SectionLabel text={tf("account.devices", { n: st.devices?.filter((d) => !d.service || d.service === "music").length ?? 0, max: st.device_limit })} />
@@ -213,7 +216,7 @@
         </Rows>
       </div>
     {/if}
-  {:else if sub === 3}
+  {:else if sub === 4}
     <!-- ------------------------------------------------------------- security -->
     <Rows>
       <Row label={st.has_password ? t("account.password.change") : t("account.password.set")} info={t("account.password.browser.desc")}>

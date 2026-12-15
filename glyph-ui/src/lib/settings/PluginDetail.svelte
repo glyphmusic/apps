@@ -55,9 +55,31 @@
     const p: string[] = [];
     if (installed?.version === v.version) p.push(t("plugins.version.current"));
     else if (v.version === listing?.version) p.push(t("plugins.version.newest"));
-    if (!v.fits) p.push(t("plugins.version.no_fit"));
     if (v.changes.trim()) p.push(v.changes);
     return p.join(" · ");
+  }
+  /** Compares two versions like 0.12.10 and 0.13.0 number by number. */
+  function cmpVer(a: string, b: string) {
+    const n = (s: string) => s.replace(/^v/, "").split(/[.+-]/).map((x) => parseInt(x, 10) || 0);
+    const x = n(a), y = n(b);
+    for (let i = 0; i < Math.max(x.length, y.length); i++) if ((x[i] ?? 0) !== (y[i] ?? 0)) return (x[i] ?? 0) - (y[i] ?? 0);
+    return 0;
+  }
+  /** Why a version does not fit this Glyph: the Glyph versions it is made for. */
+  function noFitWhy(v: PluginVersion) {
+    if (v.min_app && cmpVer(app.version, v.min_app) < 0) return tf("plugins.paused.newer", { v: v.min_app });
+    if (v.max_app) return tf("plugins.paused.older", { v: v.max_app });
+    return t("plugins.version.no_fit");
+  }
+  /** Loads the catalog again and says what it found for this plugin. */
+  async function checkVersions() {
+    await refreshCatalog(true);
+    if (pl.error) { app.toastProblem(pl.error); return; }
+    const top = findListing(id);
+    const mine = findInstalled(id);
+    if (!top || !mine || top.version === mine.version) app.toast(t("plugins.version.latest"));
+    else if (top.installable === "ok") app.toast(tf("plugins.version.found", { v: top.version }));
+    else app.toast(tf("plugins.version.found_no_fit", { v: top.version }));
   }
   /** Picks a version from the list; an earlier one is kept afterwards. */
   function pickVersion(v: PluginVersion) {
@@ -177,13 +199,20 @@
     {/if}
   {:else if pl.detailPage === "versions" && installed}
     {#if pl.failed[id]}<div class="wn">{pl.failed[id]}</div>{/if}
-    <SectionLabel text={t("plugins.versions")} />
+    <div class="vhead">
+      <SectionLabel text={t("plugins.versions")} />
+      <button class="check-updates" onclick={checkVersions} disabled={pl.loading}>
+        {#if pl.loading}<Spin />{:else}<Icon name="refresh-cw" size={13} color="currentColor" />{/if}
+        {pl.loading ? t("plugins.version.checking") : t("plugins.check_updates")}
+      </button>
+    </div>
     <Rows>
       <div class="srow"><RowBase label={t("plugins.held")} info={t("plugins.held.desc")}><Tog on={held} onchange={(v) => setHeld(id, v)} label={t("plugins.held")} /></RowBase></div>
       {#each versions as v (v.rev)}
-        <div class="srow"><RowBase label={`v${v.version}`} status={versionStatus(v)}>
-          {#if busy}<Spin />
-          {:else if installed.version !== v.version && v.fits}<Button onclick={() => pickVersion(v)}>{t("plugins.install")}</Button>{/if}
+        <div class="srow" class:nofit={!v.fits}><RowBase label={`v${v.version}`} status={versionStatus(v)}>
+          {#if !v.fits}<span class="why">{noFitWhy(v)}</span>
+          {:else if busy}<Spin />
+          {:else if installed.version !== v.version}<Button onclick={() => pickVersion(v)}>{t("plugins.install")}</Button>{/if}
         </RowBase></div>
       {/each}
     </Rows>
@@ -509,5 +538,10 @@
   .bar { padding-top: 6px; display: flex; }
   .srch { flex: 1 1 200px; min-width: 0; height: 34px; padding: 0 10px; display: flex; align-items: center; gap: 8px; border-radius: 8px; background: rgba(255, 255, 255, .06); }
   .srch input { flex: 1; min-width: 0; border: 0; outline: 0; background: none; font-size: calc(13px * var(--k)); color: #fff; }
+  .vhead { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; }
+  .check-updates { display: inline-flex; align-items: center; gap: 6px; padding: 5px 8px; border-radius: 7px; color: rgba(255,255,255,.68); font-size: calc(13px * var(--k)); transition: color .12s, background-color .12s; }
+  .check-updates:hover:enabled { color: #fff; background: rgba(255,255,255,.06); }
+  .nofit :global(.lab) { color: rgba(255, 255, 255, .5); }
+  .why { padding: 4px 9px; border-radius: 7px; background: rgba(255, 255, 255, .06); font-size: calc(12px * var(--k)); color: var(--warn); text-align: right; }
   .none { padding: 24px 0; font-size: calc(13px * var(--k)); color: rgba(255, 255, 255, .55); }
 </style>

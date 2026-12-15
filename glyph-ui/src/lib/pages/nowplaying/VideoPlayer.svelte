@@ -7,6 +7,7 @@
   import { fade, fly, scale } from "svelte/transition";
   import { cubicOut } from "svelte/easing";
   import Icon from "../../components/Icon.svelte";
+  import SwapText from "../../components/SwapText.svelte";
   import ErrorCode from "../../components/ErrorCode.svelte";
   import { seekSlider } from "../../components/slider";
   import ThinBar from "../../components/ThinBar.svelte";
@@ -366,7 +367,7 @@
         <div class="ov-top">
           <div class="ov-meta">
             {#if sel}
-              <span class="kind-pill">{t(videoState.kindLabelKey(sel.kind))}</span>
+              <span class="kind-pill"><SwapText text={t(videoState.kindLabelKey(sel.kind))} /></span>
               <span class="ov-title trunc">{sel.title}</span>
             {/if}
           </div>

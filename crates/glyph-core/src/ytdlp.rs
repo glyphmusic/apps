@@ -28,16 +28,21 @@ use std::time::Duration;
 
 /// Hard limit for one yt-dlp run.
 pub const RUN_TIMEOUT: Duration = Duration::from_secs(20);
-/// Audio formats glyph-audio can decode (symphonia has no Opus): AAC in MP4
-/// first, MP3 as a fallback. WebM/Opus-only videos fail and use the embed.
-const AUDIO_FORMAT: &str = "bestaudio[ext=m4a]/bestaudio[acodec^=mp4a]/bestaudio[acodec=mp3]";
-/// Data-saver downloads: the smallest AAC stream (often ~48 kbps), else the
-/// normal one. AAC ~128 kbps is the best YouTube offers that symphonia plays.
+/// Audio formats glyph-audio can decode (symphonia has no Opus): AAC-LC in
+/// MP4 first, any other AAC, then MP3 as a fallback. WebM/Opus-only videos
+/// fail and use the embed. HE-AAC (`mp4a.40.5`, YouTube's ~48 kbps stream)
+/// only comes last: symphonia has no SBR, so it plays without its highs.
+const AUDIO_FORMAT: &str =
+    "bestaudio[acodec^=mp4a.40.2][audio_channels<=?2]/bestaudio[ext=m4a]/bestaudio[acodec^=mp4a]/bestaudio[acodec=mp3]";
 /// Spatial audio: a multichannel (5.1 / 7.1) AAC-LC stream, the only
 /// multichannel format glyph-audio decodes. Fails when a video has none.
 const SURROUND_FORMAT: &str = "bestaudio[audio_channels>2][acodec^=mp4a.40.2]";
+/// Data-saver downloads: the smallest AAC-LC stream, else the normal one.
+/// Never the smaller HE-AAC stream while an AAC-LC one exists (it would
+/// sound dull, see [`AUDIO_FORMAT`]). AAC ~128 kbps is the best YouTube
+/// offers that symphonia plays.
 const SMALL_AUDIO_FORMAT: &str =
-    "worstaudio[ext=m4a]/worstaudio[acodec^=mp4a]/bestaudio[ext=m4a]/bestaudio[acodec^=mp4a]/bestaudio[acodec=mp3]";
+    "worstaudio[acodec^=mp4a.40.2][audio_channels<=?2]/bestaudio[ext=m4a]/bestaudio[acodec^=mp4a]/bestaudio[acodec=mp3]";
 /// Results per search, like the API search.
 pub const SEARCH_RESULTS: usize = 10;
 /// Videos per batch run, and the extra time each one gets.

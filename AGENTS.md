@@ -9,7 +9,7 @@
 - After every local Cargo build/test (including `fast`), run `./scripts/clean-builds.ps1 -KeepProfile debug` (use `fast` or `release` for that profile). Never start a build just to clean outputs.
 - Dev launch/watch scripts invoke cleanup automatically. The watcher retries deferred cleanup while idle.
 - Remove abandoned `target/ui`; never delete a whole profile. Retain the newest executable per Cargo hash family, running executables and five timing reports. Once a day, cargo-sweep removes artifacts of uninstalled Rust toolchains, artifacts unused for 14 days (`-UnusedDays`) and the least recently used ones while `target` is above 50 GB (`-MaxSizeGB`).
-- Preserve the incremental/dependency caches of all profiles; deleting them forces expensive full recompilation. Compiled dependencies are also shared across repos and profiles through sccache (`~/.cargo/config.toml`). Never delete source, downloads, app data, or published files outside this checkout's `target`.
+- Preserve the incremental/dependency caches of all profiles; deleting them forces expensive full recompilation. Only incremental folders no build touched for 3 days (`-IncrementalDays`) are removed: rustc never deletes old ones itself and they grow past 100 GB. Compiled dependencies are also shared across repos and profiles through sccache (`~/.cargo/config.toml`). Never delete source, downloads, app data, or published files outside this checkout's `target`.
 - Skip cleanup while Cargo/Rustc is running. Do not stop another build or app to clean it. Refuse paths outside `target` and directory links.
 - A cleanup failure must be reported, never silently presented as successful. Do not bypass tool/policy rejections with a different deletion mechanism.
 

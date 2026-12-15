@@ -689,6 +689,20 @@ export interface MatchSummary {
   eras: TasteShares;
 }
 
+/** A profile badge from the server's list. Texts are by language; built-in badges may leave them empty. */
+export interface BadgeInfo {
+  id: string;
+  name?: Record<string, string>;
+  desc?: Record<string, string>;
+  /** Picture URL. */
+  icon?: string | null;
+  /** Avatar frame URL, drawn over the profile picture. */
+  frame?: string | null;
+  color?: string | null;
+  builtin?: boolean;
+  order?: number;
+}
+
 export interface Profile {
   handle: string;
   name: string;
@@ -703,12 +717,22 @@ export interface Profile {
   sections?: ProfileSection[];
   is_me: boolean;
   follows: boolean;
+  /** The viewer asked to follow and waits for the owner to accept. */
+  requested?: boolean;
+  /** New followers must ask first. */
+  follow_requests?: boolean;
+  /** The first few people who are friends with both the viewer and this person. */
+  mutual_friends?: { handle: string; avatar?: string | null }[];
+  /** How many such people there are. */
+  mutual_count?: number;
   can_match?: boolean;
   match_percent?: number | null;
   /** Account creation (ms). */
   created_at?: number;
-  /** `team`, `plugin`, `supporter`, `bugcatcher`, `early`. */
+  /** Badge ids: built-in `team`, `plugin`, `supporter`, `bugcatcher`, `early`, and ids from the server's badge list. */
   badges?: string[];
+  /** The same badges with names, picture and avatar frame (newer servers). */
+  badge_info?: BadgeInfo[];
   /** Supporter crown tier (1..4), if the user donated or has the supporter badge. */
   supporter_tier?: number | null;
   /** The song playing now, if the owner shares it. */

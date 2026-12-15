@@ -223,6 +223,7 @@ impl Core {
             st.upcoming_prefetched = adopted.is_some();
             st.error = None;
             st.loop_ab = None;
+            st.loop_marks = (None, None);
             st.pending_saved_loop = st.config.player.saved_loop(&track.title, &track.artist);
             st.listen_counted = false;
             // The queue may already point at the next list when a user changes songs.

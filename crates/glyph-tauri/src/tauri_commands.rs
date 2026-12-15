@@ -1159,8 +1159,19 @@ pub async fn profile_update(
     color: Option<String>,
     display_name: Option<String>,
     setup_done: Option<bool>,
+    follow_requests: Option<bool>,
 ) -> Res {
-    account::profile_update(&core, public, show_recent, show_top, show_now, show_artists, taste_match, playlists, sections, links, color, display_name, setup_done).await
+    account::profile_update(&core, public, show_recent, show_top, show_now, show_artists, taste_match, playlists, sections, links, color, display_name, setup_done, follow_requests).await
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub async fn follow_requests(core: C<'_>) -> Res<Value> {
+    account::follow_requests(&core).await
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub async fn follow_request_answer(core: C<'_>, handle: String, accept: bool) -> Res {
+    account::follow_request_answer(&core, handle, accept).await
 }
 
 #[tauri::command(rename_all = "snake_case")]

@@ -69,6 +69,7 @@
     switch (item.kind) {
       case "follow": return parts(t("notif.follow_row"), { who });
       case "mutual": return parts(t("notif.mutual_row"), { who });
+      case "follow_request": return parts(t("notif.follow_request_row"), { who });
       case "invite": return parts(t("notif.invite_row"), { who, name: item.target });
       case "collab_joined": return parts(t("notif.joined_row"), { who, name: item.target });
       case "jam_joined": return parts(t(item.wasHost ? "notif.jam_joined_row" : "notif.jam_joined_neutral"), { who, code: item.code });
@@ -79,7 +80,7 @@
     }
   });
 
-  const BADGE: Record<string, string> = { follow: "user", mutual: "users", invite: "music-2", collab_joined: "users", jam_joined: "radio", jam_knock: "radio" };
+  const BADGE: Record<string, string> = { follow: "user", mutual: "users", follow_request: "user-round", invite: "music-2", collab_joined: "users", jam_joined: "radio", jam_knock: "radio" };
   const group = $derived(NOTIF_GROUP[item.kind]);
   const groupLabel = $derived(
     group === "invites" ? t("notif.filter.invites") : group === "activity" ? t("notif.filter.activity") : group === "releases" ? t("notif.filter.releases") : t("notif.kind.update"),

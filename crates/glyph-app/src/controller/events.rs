@@ -114,7 +114,7 @@ impl Core {
             volume,
             queue: &st.queue,
             error: st.error.as_ref(),
-            loop_ab: st.loop_ab,
+            loop_marks: st.loop_marks,
             restored_pos: st.restored_pos,
             restored_duration: st.restored_duration,
             resume_at: st.resume_at,

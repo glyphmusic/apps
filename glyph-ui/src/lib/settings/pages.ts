@@ -95,6 +95,7 @@ const SUBTAB_ICONS: Record<string, string> = {
   "sp.sub.player": "play",
   "sp.sub.overview": "user-round",
   "sp.sub.profile": "eye",
+  "sp.sub.requests": "users",
   "sp.sub.devices": "smartphone",
   "account.security": "lock",
   "sp.sub.connection": "server",
@@ -121,7 +122,7 @@ export function subtabs(p: SettingsPage): string[] {
       if (onWeb()) return mobile ? ["sp.sub.content", "settings.sources"] : ["sp.sub.content", "settings.sources", "sp.sub.player"];
       return mobile ? ["sp.sub.general", "sp.sub.content", "settings.sources"] : ["sp.sub.general", "sp.sub.content", "settings.sources", "sp.sub.player"];
     case "appearance": return ["sp.sub.general", "sp.sub.home"];
-    case "account": return app.account ? ["sp.sub.overview", "sp.sub.profile", "sp.sub.devices", "account.security"] : [];
+    case "account": return app.account ? ["sp.sub.overview", "sp.sub.profile", "sp.sub.requests", "sp.sub.devices", "account.security"] : [];
     case "server": return ["sp.sub.connection", "settings.keys", "privacy.tab"];
     case "integrations": return ["sp.discord.section", "sp.mcp.section"];
     // Installed, Browse, then one tab per plugin with its own page.
@@ -226,11 +227,13 @@ export const OPTIONS: [SettingsPage, number, string, string][] = [
   ["account", 1, "match.title", "taste match privacy privatsphäre musikgeschmack mutual follows"],
   ["account", 1, "profile.public", "privacy privatsphäre public öffentlich private privat profile profil"],
   ["account", 1, "profile.show_recent", "privacy privatsphäre recent zuletzt songs history verlauf"],
-  ["account", 2, "account.pair", "pair koppeln code device gerät add hinzufügen"],
-  ["account", 3, "account.password.change", "password passwort"],
-  ["account", 3, "account.passkey.add", "passkey"],
-  ["account", 3, "account.recovery", "recovery wiederherstellung code"],
-  ["account", 3, "account.delete", "delete löschen account"],
+  ["account", 1, "profile.requests", "follow requests folgeanfragen anfragen private privat accept annehmen"],
+  ["account", 2, "profile.requests.sent", "follow requests folgeanfragen gesendete anfragen sent withdraw zurückziehen accept annehmen decline ablehnen"],
+  ["account", 3, "account.pair", "pair koppeln code device gerät add hinzufügen"],
+  ["account", 4, "account.password.change", "password passwort"],
+  ["account", 4, "account.passkey.add", "passkey"],
+  ["account", 4, "account.recovery", "recovery wiederherstellung code"],
+  ["account", 4, "account.delete", "delete löschen account"],
   ["server", 0, "settings.server.url", "server url adresse"],
   ["server", 1, "settings.keys.lastfm", "api key lastfm last.fm"],
   ["server", 1, "settings.keys.youtube", "api key youtube"],

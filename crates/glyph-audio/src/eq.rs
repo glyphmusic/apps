@@ -9,34 +9,46 @@
 //! right at the top and the limiter after it has (almost) nothing to do.
 
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
-use std::sync::Mutex;
 
 /// Band centre frequencies (Hz).
 pub const BANDS: [f32; 10] = [32.0, 64.0, 125.0, 250.0, 500.0, 1000.0, 2000.0, 4000.0, 8000.0, 16000.0];
 /// Gain range per band (dB).
 pub const MAX_DB: f32 = 12.0;
 
+// The audio thread never waits for the UI: settings are plain atomics (f32
+// stored as bits), published by bumping `GEN` (Release) after the values.
+// A reader racing a second write may see a mix for one block; that write's
+// own `GEN` bump makes it refresh again right after.
 static ENABLED: AtomicBool = AtomicBool::new(false);
 static GEN: AtomicU32 = AtomicU32::new(0);
-static GAINS: Mutex<[f32; 10]> = Mutex::new([0.0; 10]);
+static GAINS: [AtomicU32; 10] = [const { AtomicU32::new(0) }; 10];
 /// Bass shelf gain and extra headroom (dB).
-static EXTRAS: Mutex<(f32, f32)> = Mutex::new((0.0, 0.0));
+static BASS: AtomicU32 = AtomicU32::new(0);
+static HEADROOM: AtomicU32 = AtomicU32::new(0);
+
+fn load_f32(a: &AtomicU32) -> f32 {
+    f32::from_bits(a.load(Ordering::Relaxed))
+}
 /// Corner of the bass shelf (Hz).
 pub const BASS_HZ: f32 = 90.0;
 
 /// Applies immediately to everything playing.
 pub fn set(enabled: bool, gains: [f32; 10]) {
-    *GAINS.lock().unwrap() = gains.map(|g| if g.is_finite() { g.clamp(-MAX_DB, MAX_DB) } else { 0.0 });
+    for (slot, g) in GAINS.iter().zip(gains) {
+        let g = if g.is_finite() { g.clamp(-MAX_DB, MAX_DB) } else { 0.0 };
+        slot.store(g.to_bits(), Ordering::Relaxed);
+    }
     ENABLED.store(enabled, Ordering::Relaxed);
-    GEN.fetch_add(1, Ordering::Relaxed);
+    GEN.fetch_add(1, Ordering::Release);
 }
 
 /// Bass shelf (-12 ..= 12 dB) and headroom taken off before the equalizer
 /// (0 ..= 12 dB). Both only act while the equalizer is on.
 pub fn set_extras(bass_db: f32, headroom_db: f32) {
     let clean = |v: f32, lo: f32, hi: f32| if v.is_finite() { v.clamp(lo, hi) } else { 0.0 };
-    *EXTRAS.lock().unwrap() = (clean(bass_db, -MAX_DB, MAX_DB), clean(headroom_db, 0.0, MAX_DB));
-    GEN.fetch_add(1, Ordering::Relaxed);
+    BASS.store(clean(bass_db, -MAX_DB, MAX_DB).to_bits(), Ordering::Relaxed);
+    HEADROOM.store(clean(headroom_db, 0.0, MAX_DB).to_bits(), Ordering::Relaxed);
+    GEN.fetch_add(1, Ordering::Release);
 }
 
 #[derive(Clone, Copy, Default)]
@@ -174,14 +186,14 @@ impl Equalizer {
     }
 
     fn refresh(&mut self) {
-        let gen = GEN.load(Ordering::Relaxed);
+        let gen = GEN.load(Ordering::Acquire);
         if gen == self.gen {
             return;
         }
         self.gen = gen;
         self.on = ENABLED.load(Ordering::Relaxed);
-        let gains = *GAINS.lock().unwrap();
-        let (bass, headroom) = *EXTRAS.lock().unwrap();
+        let gains: [f32; 10] = std::array::from_fn(|i| load_f32(&GAINS[i]));
+        let (bass, headroom) = (load_f32(&BASS), load_f32(&HEADROOM));
         self.coefs.clear();
         self.need_db = 0.0;
         self.extra_db = 0.0;

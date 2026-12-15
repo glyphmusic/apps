@@ -31,6 +31,10 @@ async fn profile_value(core: &Arc<Core>, acc: &Arc<Acct>, handle: &str) -> Res<V
         };
         playlists.push(json!({ "id": pl.id, "owner_id": pl.owner_id, "created_at": pl.created_at, "name": pl.name, "tracks": tracks, "cover": cover }));
     }
+    let mut mutual_friends = Vec::new();
+    for m in &p.mutual_friends {
+        mutual_friends.push(person_value(acc, &b, m).await);
+    }
     let sections = if !p.sections.is_empty() {
         glyph_core::config::normalize_profile_sections(&p.sections)
     } else if p.own {
@@ -48,6 +52,7 @@ async fn profile_value(core: &Arc<Core>, acc: &Arc<Acct>, handle: &str) -> Res<V
         "followers": p.followers,
         "following": p.following,
         "badges": p.badges,
+        "badge_info": p.badge_info,
         "supporter_tier": p.supporter_tier,
         "links": p.links,
         "color": p.color,
@@ -57,12 +62,47 @@ async fn profile_value(core: &Arc<Core>, acc: &Arc<Acct>, handle: &str) -> Res<V
         "top_tracks": p.top,
         "is_me": p.own,
         "follows": p.follows,
+        "requested": p.requested,
+        "follow_requests": p.follow_requests,
+        "mutual_friends": mutual_friends,
+        "mutual_count": p.mutual_count,
         "can_match": p.can_match,
         "match_percent": p.match_percent,
         "private": p.private,
         "recent": p.recent,
         "sections": sections,
     }))
+}
+
+/// `{ handle, avatar, at }` with the picture as a link the UI can show.
+async fn person_value(acc: &Arc<Acct>, b: &Arc<Backend>, p: &glyph_protocol::ProfilePerson) -> Value {
+    let avatar = match &p.avatar {
+        Some(sha) => acc.image_url(b, &p.handle, sha).await,
+        None => None,
+    };
+    json!({ "handle": p.handle, "avatar": avatar, "at": p.at })
+}
+
+/// `{ incoming, sent }`: people who asked to follow me, and people I asked.
+pub async fn follow_requests(core: C<'_>) -> Res<Value> {
+    let acc = need_acct(core)?;
+    let b = need_backend(core)?;
+    let r = b.follow_requests().await.map_err(err)?;
+    let (mut incoming, mut sent) = (Vec::new(), Vec::new());
+    for p in &r.incoming {
+        incoming.push(person_value(&acc, &b, p).await);
+    }
+    for p in &r.sent {
+        sent.push(person_value(&acc, &b, p).await);
+    }
+    Ok(json!({ "incoming": incoming, "sent": sent }))
+}
+
+/// Accepts or declines someone's request to follow me.
+pub async fn follow_request_answer(core: C<'_>, handle: String, accept: bool) -> Res {
+    need_acct(core)?;
+    let b = need_backend(core)?;
+    b.follow_request_answer(handle.trim().trim_start_matches('@'), accept).await.map_err(err)
 }
 
 pub async fn profile(core: C<'_>, handle: String) -> Res<Value> {
@@ -179,7 +219,7 @@ async fn settings_value(core: &Arc<Core>, acc: &Arc<Acct>, s: &ProfileSettings) 
     }
     json!({
         "avatar": s.avatar, "banner": s.banner, "public": s.public, "show_recent": s.show_recent, "show_top": s.show_top,
-        "taste_match": s.taste_match, "blocked": s.blocked,
+        "taste_match": s.taste_match, "blocked": s.blocked, "follow_requests": s.follow_requests,
         "show_now": s.show_now, "show_artists": s.show_artists,
         "playlists": s.playlists, "sections": effective_sections(core, &s.sections),
         "display_name": s.display_name, "setup_done": s.setup_done,
@@ -233,6 +273,9 @@ async fn patch_profile(core: &Arc<Core>, acc: &Arc<Acct>, mut patch: ProfilePatc
         if let Some(v) = patch.show_artists {
             s.show_artists = v;
         }
+        if let Some(v) = patch.follow_requests {
+            s.follow_requests = v;
+        }
         if let Some(v) = patch.playlists.clone() {
             s.playlists = v;
         }
@@ -283,9 +326,10 @@ pub async fn profile_update(
     color: Option<String>,
     display_name: Option<String>,
     setup_done: Option<bool>,
+    follow_requests: Option<bool>,
 ) -> Res {
     let acc = need_acct(core)?;
-    patch_profile(core, &acc, ProfilePatch { public, show_recent, show_top, show_now, show_artists, taste_match, playlists, sections, links, color, display_name, setup_done }).await
+    patch_profile(core, &acc, ProfilePatch { public, show_recent, show_top, show_now, show_artists, taste_match, follow_requests, playlists, sections, links, color, display_name, setup_done }).await
 }
 
 async fn current_settings(core: &Arc<Core>, acc: &Arc<Acct>) -> Res<ProfileSettings> {

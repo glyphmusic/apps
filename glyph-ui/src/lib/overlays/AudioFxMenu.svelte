@@ -6,6 +6,7 @@
   import { cubicOut } from "svelte/easing";
   import { drop } from "../motion";
   import Icon from "../components/Icon.svelte";
+  import SwapText from "../components/SwapText.svelte";
   import Switch from "../components/Switch.svelte";
   import ThinBar from "../components/ThinBar.svelte";
   import InfoTip from "../settings/InfoTip.svelte";
@@ -233,15 +234,7 @@
         >
           <Icon name="disc-3" size={14} color={activeVersion || showVers ? "var(--accent)" : "rgba(255, 255, 255, .62)"} />
           <span class="albl">{t("fx.versions.title")}</span>
-          <span class="asum mono" class:ac={!!activeVersion}>
-            {#if audioFx.searchingVersions}
-              ...
-            {:else if activeVersion}
-              {activeVersion.label}
-            {:else}
-              {audioFx.foundVersions.length}
-            {/if}
-          </span>
+          <span class="asum mono" class:ac={!!activeVersion}><SwapText trunc text={audioFx.searchingVersions ? "..." : activeVersion ? activeVersion.label : String(audioFx.foundVersions.length)} /></span>
           <span class="achev" class:open={showVers}>
             <Icon name="chevron-down" size={14} color="rgba(255, 255, 255, .45)" />
           </span>
@@ -293,7 +286,7 @@
 
     <button type="button" class="arow" disabled={!cur} onclick={toggleSaveTrack}>
       <Icon name={savedExact ? "check" : "heart"} size={14} color={hasSaved ? "var(--accent)" : "rgba(255, 255, 255, .62)"} />
-      <span class="albl">{savedExact ? t("fx.saved_song") : t("fx.save_song")}</span>
+      <span class="albl"><SwapText text={savedExact ? t("fx.saved_song") : t("fx.save_song")} /></span>
       {#if hasSaved && !savedExact}<span class="apill">{t("fx.saved_other")}</span>{/if}
     </button>
 
@@ -305,7 +298,7 @@
     >
       <Icon name="sliders-horizontal" size={14} color={showAdv ? "var(--accent)" : "rgba(255, 255, 255, .62)"} />
       <span class="albl">{t("sp.advanced")}</span>
-      <span class="asum mono" class:ac={audioFx.active}>{advSummary}</span>
+      <span class="asum mono" class:ac={audioFx.active}><SwapText trunc text={advSummary} /></span>
       <span class="achev" class:open={showAdv}>
         <Icon name="chevron-down" size={14} color="rgba(255, 255, 255, .45)" />
       </span>

@@ -27,7 +27,7 @@
   import { backend } from "../api/backend";
   import { loadShownPlaylist } from "../collab.svelte";
   import { app } from "../state.svelte";
-  import { t, tf } from "../i18n.svelte";
+  import { t, tf, getLang } from "../i18n.svelte";
   import { holdMenu, ink, setUiSuspended, suspendBackground, tip } from "../ui.svelte";
   import { themeColors, accentTile, css } from "../theme";
   import type { Playlist, Profile, Track } from "../api/types";
@@ -413,13 +413,30 @@
   });
   const own = $derived(!!p?.is_me);
   const priv = $derived(!!p?.private);
-  const canToggleFollow = $derived(!!p && !own && (!priv || p.follows));
+  const canToggleFollow = $derived(!!p && !own && (!priv || p.follows || !!p.requested));
+  /** Following, or asked and waiting: the button undoes it. */
+  const followOn = $derived(!!p && (p.follows || !!p.requested));
+  const followLabel = $derived(p?.follows ? "artist.following" : p?.requested ? "profile.request.sent" : "artist.follow");
+  /** People who are friends with both of us; the rest only as a number. */
+  const mutual = $derived(p?.mutual_friends ?? []);
+  const mutualMore = $derived(Math.max(0, (p?.mutual_count ?? 0) - mutual.length));
   const recent = $derived(p?.recent ?? []);
   const top = $derived(p?.top_tracks ?? []);
   /** The song playing now; the server drops it after 10 minutes, so an older one is a stale copy. */
   const nowTrack = $derived(p?.now?.track && (!p.now.at || Date.now() - p.now.at < 12 * 60_000) ? p.now.track : null);
   const BADGE_ICON: Record<string, string> = { team: "badge-check", plugin: "puzzle", supporter: "heart-fill", early: "sparkles" };
-  const badges = $derived((p?.badges ?? []).filter((b) => b === "bugcatcher" || BADGE_ICON[b]));
+  // Badges from the server's list (`badge_info`) carry their own picture,
+  // names and an optional avatar frame; built-in ones fall back to our icons
+  // and translations. Ids we cannot draw are skipped.
+  const badgeInfo = $derived(new Map((p?.badge_info ?? []).map((b) => [b.id, b])));
+  const badges = $derived((p?.badges ?? []).filter((b) => b === "bugcatcher" || BADGE_ICON[b] || badgeInfo.get(b)?.icon));
+  const avatarFrame = $derived(badges.map((b) => badgeInfo.get(b)?.frame).find(Boolean) ?? null);
+  function pickText(m: Record<string, string> | undefined, key: string): string {
+    const lang = getLang();
+    return m?.[lang] ?? m?.[lang.split("-")[0]] ?? m?.en ?? t(key);
+  }
+  const badgeName = (b: string) => pickText(badgeInfo.get(b)?.name, `profile.badge.${b}`);
+  const badgeDesc = (b: string) => pickText(badgeInfo.get(b)?.desc, `profile.badge.${b}.desc`);
   const joined = $derived(p?.created_at ? new Date(p.created_at).toLocaleDateString(undefined, { month: "short", year: "numeric" }) : "");
   /** Top artists, as the owner shares them (most listened, from their stats). */
   const topArtists = $derived((p?.top_artists ?? []).slice(0, 5));
@@ -464,12 +481,13 @@
     const prof = p;
     pending = true;
     try {
-      const result = await backend().call<Pick<Profile, "followers" | "follows" | "can_match" | "match_percent">>(
-        "profile_follow", { handle: prof.handle, on: !prof.follows },
+      const result = await backend().call<Pick<Profile, "followers" | "follows" | "requested" | "can_match" | "match_percent">>(
+        "profile_follow", { handle: prof.handle, on: !(prof.follows || prof.requested) },
       );
       void refreshFollowActivity();
       prof.followers = result.followers;
       prof.follows = result.follows;
+      prof.requested = result.requested === true;
       prof.can_match = result.can_match === true;
       prof.match_percent = prof.can_match ? result.match_percent : null;
     } catch (e) {
@@ -508,7 +526,7 @@
     if (!p) return;
     const title = `@${p.handle}`;
     app.openActions(e, title, [
-      ...(canToggleFollow ? [{ icon: "user-round", label: t(p.follows ? "artist.unfollow" : "artist.follow"), run: follow }] : []),
+      ...(canToggleFollow ? [{ icon: "user-round", label: t(p.follows ? "artist.unfollow" : p.requested ? "profile.request.cancel" : "artist.follow"), run: follow }] : []),
       ...profileLinks(p.handle),
       own
         ? { icon: "image-plus", label: t("profile.banner.pick"), run: () => pickProfileImage(true) }
@@ -529,7 +547,7 @@
 
 {#snippet socialActions()}
   {#if p && canToggleFollow}
-    <Button kind={p.follows ? "default" : "primary"} disabled={pending} onclick={follow}>{t(p.follows ? "artist.following" : "artist.follow")}</Button>
+    <Button kind={followOn ? "default" : "primary"} disabled={pending} title={p.requested ? t("profile.request.cancel") : undefined} onclick={follow}>{t(followLabel)}</Button>
   {/if}
 {/snippet}
 
@@ -537,13 +555,17 @@
   {#if badges.length}
     <span class="bdgs">
       {#each badges as b (b)}
-        {#if b === "supporter"}
+        {@const pic = badgeInfo.get(b)?.icon}
+        {#if b === "supporter" && !pic}
           {@const tier = p?.supporter_tier ?? 1}
           {@const tierName = t(`profile.supporter.tier.${tier}`)}
-          <span class="bdg bdg-sup" role="img" aria-label="{t(`profile.badge.${b}`)} ({tierName})" use:tip={{ label: `${t(`profile.badge.${b}`)} (${tierName}) · ${t(`profile.badge.${b}.desc`)}`, wrap: true, tap: true }}><Crown {tier} size={13} /></span>
+          <span class="bdg bdg-sup" role="img" aria-label="{badgeName(b)} ({tierName})" use:tip={{ label: `${badgeName(b)} (${tierName}) · ${badgeDesc(b)}`, wrap: true, tap: true }}><Crown {tier} size={13} /><span class="bdg-n">{badgeName(b)}</span></span>
         {:else}
-          <span class="bdg" role="img" aria-label={t(`profile.badge.${b}`)} use:tip={{ label: `${t(`profile.badge.${b}`)} · ${t(`profile.badge.${b}.desc`)}`, wrap: true, tap: true }}>
-            {#if b === "bugcatcher"}<Ladybug size={16} />{:else}<Icon name={BADGE_ICON[b]} size={12} />{/if}
+          {@const desc = badgeDesc(b)}
+          {@const color = badgeInfo.get(b)?.color}
+          <span class="bdg" class:tinted={!!color} style:--bc={color} role="img" aria-label={badgeName(b)} use:tip={{ label: desc && desc !== `profile.badge.${b}.desc` ? `${badgeName(b)} · ${desc}` : badgeName(b), wrap: true, tap: true }}>
+            {#if pic}<img class="bdg-pic" src={pic} alt="" draggable="false" />{:else if b === "bugcatcher"}<Ladybug size={15} />{:else}<Icon name={BADGE_ICON[b]} size={12} />{/if}
+            <span class="bdg-n">{badgeName(b)}</span>
           </span>
         {/if}
       {/each}
@@ -628,7 +650,7 @@
             <div class="hinfo mob">
               <div class="name mob">
                 <div class="pic">
-                  <Avatar src={p.avatar} size={96} crown={p.supporter_tier} bugcatcher={badges.includes("bugcatcher")} />
+                  <Avatar src={p.avatar} size={96} crown={p.supporter_tier} bugcatcher={badges.includes("bugcatcher")} frame={avatarFrame} />
                   {#if p.avatar}
                     <button class="avatar-preview" aria-label={t("profile.avatar")} aria-haspopup="dialog"
                       onclick={(e) => {
@@ -665,7 +687,7 @@
 
       <div class="name">
         <div class="pic">
-          <Avatar src={p.avatar} size={112} crown={p.supporter_tier} bugcatcher={badges.includes("bugcatcher")} />
+          <Avatar src={p.avatar} size={112} crown={p.supporter_tier} bugcatcher={badges.includes("bugcatcher")} frame={avatarFrame} />
           {#if own}
             <button class="pen" aria-label={t("profile.image.change")} onclick={() => pickProfileImage(false)}><Icon name="pencil" size={20} color="#fff" /></button>
           {/if}
@@ -698,6 +720,17 @@
 
     {#if !compact && p.links?.length}<div class="links">{@render linkButtons()}</div>{/if}
     {#if p.bio}<div class="bio" use:ink>{p.bio}</div>{/if}
+    {#if !own && mutual.length}
+      <div class="mutual" use:ink>
+        <span class="mface">
+          {#each mutual as m (m.handle)}<span class="mav"><Avatar src={m.avatar ?? null} size={22} /></span>{/each}
+        </span>
+        <span class="mtext">
+          {t("profile.mutual")}
+          {#each mutual as m, i (m.handle)}{i ? ", " : " "}<button class="mname" onclick={() => app.openProfilePage(m.handle)}>@{m.handle}</button>{/each}{#if mutualMore}{" "}{tf("profile.mutual.more", { n: mutualMore })}{/if}
+        </span>
+      </div>
+    {/if}
     {#if own && priv}<div class="note" use:ink>{t("profile.own_private")}</div>{/if}
 
     {#if priv && !own}
@@ -938,9 +971,23 @@
   .hrow { display: flex; align-items: center; gap: 10px; min-width: 0; }
   .name.mob .hrow { flex-wrap: wrap; gap: 5px 10px; }
   .hrow .handle { min-width: 0; }
-  .bdgs { display: flex; flex: none; gap: 4px; }
-  .bdg { width: 22px; height: 22px; border-radius: 6px; display: grid; place-items: center; background: rgba(255, 255, 255, .08); color: rgba(255, 255, 255, .7); }
+  /* Flat chips: picture or icon, then the name. A badge with a server colour is tinted with it. */
+  .bdgs { display: flex; flex: 0 1 auto; min-width: 0; flex-wrap: wrap; gap: 6px; }
+  .bdg { height: 24px; padding: 0 9px 0 6px; border-radius: 6px; display: inline-flex; align-items: center; gap: 5px; background: rgba(255, 255, 255, .08); color: rgba(255, 255, 255, .78); transition: background-color .15s ease-out; animation: fade-in .3s var(--ease) both; }
+  .bdg:hover { background: rgba(255, 255, 255, .13); }
+  .bdg.tinted { background: color-mix(in srgb, var(--bc) 18%, transparent); color: color-mix(in srgb, var(--bc) 70%, #fff); }
+  .bdg.tinted:hover { background: color-mix(in srgb, var(--bc) 28%, transparent); }
+  .bdg-n { font-size: var(--xs); font-weight: 600; line-height: 1; white-space: nowrap; }
+  .bdg-pic { width: 16px; height: 16px; object-fit: contain; animation: fade-in .3s var(--ease) both; }
   .stats { align-self: flex-start; font-size: var(--sm); color: rgba(255, 255, 255, .5); }
+  /* Mutual friends: small overlapping pictures, then their handles. */
+  .mutual { display: flex; align-items: center; gap: 10px; min-width: 0; font-size: var(--sm); color: rgba(255, 255, 255, .55); }
+  .mface { display: flex; flex: none; }
+  .mav { display: flex; border-radius: 50%; box-shadow: 0 0 0 2px var(--bg, #000); }
+  .mav + .mav { margin-left: -7px; }
+  .mtext { min-width: 0; line-height: 1.4; }
+  .mname { padding: 0; border: 0; background: none; font: inherit; color: rgba(255, 255, 255, .85); cursor: pointer; }
+  .mname:hover { color: #fff; }
   /* Top songs: one card (same surface as the settings cards); the row number is the rank. */
   .topcard { display: flex; flex-direction: column; padding: 6px; border-radius: 12px; background: rgba(255, 255, 255, .035); }
   .busy { position: fixed; right: 24px; bottom: 100px; font-size: var(--xs); color: var(--faint); }

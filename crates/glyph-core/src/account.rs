@@ -14,7 +14,7 @@ use anyhow::{anyhow, Context, Result};
 use glyph_protocol::{
     password_kdf, Account, AccountPatch, ApproveResponse, DevicesResponse, HandleCheck, LinkStartResponse,
     LoginPollResponse, LoginStartResponse, PasswordLoginRequest, PasswordRegisterRequest, PasswordSetRequest,
-    ProfileFollow, ProfilePatch, ProfilePlaylistSongs, ProfileSettings, PublicProfile, Session, SyncItem, Track,
+    FollowRequests, ProfileFollow, ProfilePatch, ProfilePlaylistSongs, ProfileSettings, PublicProfile, Session, SyncItem, Track,
 };
 use serde::{Deserialize, Serialize};
 use std::future::Future;
@@ -2510,6 +2510,19 @@ impl Backend {
 
     pub async fn profile_activity(&self) -> Result<serde_json::Value> {
         self.profile_call(|c, t| async move { c.profile_activity(&t).await }).await
+    }
+
+    pub async fn follow_requests(&self) -> Result<FollowRequests> {
+        self.profile_call(|c, t| async move { c.follow_requests(&t).await }).await
+    }
+
+    pub async fn follow_request_answer(&self, handle: &str, accept: bool) -> Result<()> {
+        let h = handle.to_string();
+        self.profile_call(move |c, t| {
+            let h = h.clone();
+            async move { c.follow_request_answer(&t, &h, accept).await }
+        })
+        .await
     }
 
     pub async fn profile_follow(&self, handle: &str, on: bool) -> Result<ProfileFollow> {

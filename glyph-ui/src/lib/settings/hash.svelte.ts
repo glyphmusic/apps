@@ -19,6 +19,7 @@ const SUB_SLUGS: Record<string, string> = {
   "sp.sub.player": "player",
   "sp.sub.overview": "overview",
   "sp.sub.profile": "profile",
+  "sp.sub.requests": "requests",
   "sp.sub.devices": "devices",
   "account.security": "security",
   "sp.sub.connection": "connection",

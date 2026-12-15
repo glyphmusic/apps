@@ -250,7 +250,7 @@
     <div class="colhead">
       <button type="button" class="ch ch-num" onclick={() => setListSort(l, "custom", "asc")}>#</button>
       <button type="button" class="ch ch-title" class:on={titleActive} onclick={cycleTitleSort}>
-        <span>{sort === "artist" ? t("sort.by_artist") : t("sort.by_title")}</span>
+        <SwapText text={sort === "artist" ? t("sort.by_artist") : t("sort.by_title")} />
         {#if titleActive}{@render sortArrow(dir)}{/if}
       </button>
       <button type="button" class="ch ch-al" class:on={sort === "album"} onclick={() => toggleColSort("album")}>

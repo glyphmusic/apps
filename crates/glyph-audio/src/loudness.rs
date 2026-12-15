@@ -25,9 +25,11 @@
 //!   (equalizer boosts, Loud, extreme peaks) is caught by a look-ahead limiter
 //!   in two parts: a bass-dominated peak shaves only the excess off the bass,
 //!   and any other peak is caught with an adaptive release so short transients
-//!   do not pump or dull the mix. With normalization off, the look-ahead
-//!   limiter stays idle and only a memoryless soft-clipper above -0.45 dBFS
-//!   prevents digital clipping, so surrounding audio is never ducked.
+//!   do not pump or dull the mix. With normalization off, a short over (a
+//!   codec overshoot on a snare) is only rounded off by a memoryless
+//!   soft-clipper above -0.45 dBFS, so the audio after it is never ducked.
+//!   An over that lasts (a long 808 above the top) is turned down by the
+//!   limiter instead: soft-clipping it bent every cycle, about 1 % distortion.
 //!
 //! Embedded players (YouTube, SoundCloud) never pass through here: their
 //! audio is not ours to touch.
@@ -107,6 +109,10 @@ const CEILING: f32 = 0.891_250_9;
 /// (-0.45 dBFS): passes everything below unchanged and smoothly rounds only
 /// individual clipping samples into (-1, 1) with zero gain pumping.
 const SOFT_KNEE: f32 = 0.95;
+/// With normalization off, how fast the limiter takes over from the
+/// soft-clipper as an over lasts (times the limiter's sustain measure,
+/// then squared).
+const OPEN_SUSTAIN_GAIN: f32 = 20.0;
 const MAX_BOOST_DB: f32 = 12.0;
 const MAX_CUT_DB: f32 = -24.0;
 /// Assumed loudness of a song not measured yet (a typical modern master):
@@ -538,8 +544,11 @@ impl Leveller {
         if self.bypass {
             return s;
         }
-        let ceiling = if NORMALIZE.load(Ordering::Relaxed) { CEILING } else { f32::INFINITY };
-        self.limiter.push_ceiling(s, ceiling)
+        if NORMALIZE.load(Ordering::Relaxed) {
+            self.limiter.push_ceiling(s, CEILING)
+        } else {
+            self.limiter.push_open(s)
+        }
     }
 }
 
@@ -709,6 +718,8 @@ struct Limiter {
     full_pos: usize,
     mid: Vec<f32>,
     out: Vec<f32>,
+    /// Normalization off: see [`Limiter::push_open`].
+    open: bool,
 }
 
 impl Limiter {
@@ -748,7 +759,16 @@ impl Limiter {
             full_pos: 0,
             mid: vec![0.0; ch],
             out: vec![0.0; ch],
+            open: false,
         }
+    }
+
+    /// Normalization off: catches only what goes over full scale, short
+    /// overs soft-clipped, lasting ones turned down.
+    #[inline]
+    fn push_open(&mut self, s: f32) -> f32 {
+        self.open = true;
+        self.push_ceiling_inner(s, SOFT_KNEE)
     }
 
     #[cfg_attr(not(test), allow(dead_code))]
@@ -759,6 +779,12 @@ impl Limiter {
 
     #[inline]
     fn push_ceiling(&mut self, s: f32, ceiling: f32) -> f32 {
+        self.open = false;
+        self.push_ceiling_inner(s, ceiling)
+    }
+
+    #[inline]
+    fn push_ceiling_inner(&mut self, s: f32, ceiling: f32) -> f32 {
         let c = self.ch;
         // Bass and rest only decide how far the bass must come down; the
         // sound itself goes on unsplit (see `frame`).
@@ -816,7 +842,7 @@ impl Limiter {
         //    triggered on crossover phase dispersion and slammed bass to -15 dB
         //    on normal balanced loud mixes whenever `hi` was also near ceiling.
         let mut want = 1.0f32;
-        if ceiling.is_finite() {
+        if ceiling.is_finite() && !self.open {
             for c in 0..ch {
                 let (xe, le, he) = (self.x_env[c], self.lo_env[c], self.hi_env[c]);
                 if xe > ceiling && le > ceiling && le > 2.5 * he {
@@ -853,10 +879,19 @@ impl Limiter {
         self.full_delay[w..w + ch].copy_from_slice(&self.mid);
         self.full_pos = (self.full_pos + 1) % self.full_len;
         let r = self.full_pos * ch;
-        let use_soft = !ceiling.is_finite();
+        // Normalization off: short overs go to the soft-clipper (no
+        // ducking); the limiter only steps in as far as an over lasts.
+        let open = self.open;
+        let g = if open {
+            // Squared: a click barely counts, a lasting over fully.
+            let t = (self.full.sustain * OPEN_SUSTAIN_GAIN).clamp(0.0, 1.0);
+            1.0 - (1.0 - g) * t * t
+        } else {
+            g
+        };
         for c in 0..ch {
             let v = g * self.full_delay[r + c];
-            self.out[c] = if use_soft { soft_clip(v) } else { v.clamp(-1.0, 1.0) };
+            self.out[c] = if open { soft_clip(v) } else { v.clamp(-1.0, 1.0) };
         }
     }
 }

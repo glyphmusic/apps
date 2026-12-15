@@ -11,6 +11,7 @@
   import { flip } from "svelte/animate";
   import { cubicOut } from "svelte/easing";
   import Icon from "../components/Icon.svelte";
+  import SwapText from "../components/SwapText.svelte";
   import Cover from "../components/Cover.svelte";
   import SongTitle from "../components/SongTitle.svelte";
   import SongBadges from "../components/SongBadges.svelte";
@@ -267,7 +268,7 @@
         <div class="q-top">
           <div class="q-ht">
             <div class="q-title-row">
-              <h2 data-part="queue-title">{editing ? t("queue.edit") : t("queue.title")}</h2>
+              <h2 data-part="queue-title"><SwapText text={editing ? t("queue.edit") : t("queue.title")} /></h2>
               {#if editing && selected.length}<span class="ecnt">({selected.length})</span>{/if}
             </div>
             {#if !editing}
@@ -445,7 +446,7 @@
             </button>
             <button class="ctl-btn" class:on={app.sleep != null} onclick={() => (timerOpen = true)}>
               <Icon name="timer" size={20} color={app.sleep != null ? "var(--accent)" : "rgba(255,255,255,.88)"} />
-              <span class="trunc">{sleepLabelText}</span>
+              <SwapText trunc text={sleepLabelText} />
             </button>
           </div>
         {/if}

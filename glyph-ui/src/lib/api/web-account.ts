@@ -247,6 +247,7 @@ async function wireToProfileSettings(handle: string, token: string, w: Partial<P
     show_now: Boolean(w.show_now),
     show_artists: Boolean(w.show_artists),
     taste_match: w.taste_match,
+    follow_requests: Boolean(w.follow_requests),
     blocked: w.blocked ?? [],
     playlists: w.playlists ?? [],
     sections: normalizeSections(w.sections?.length ? w.sections : fallback),
@@ -2031,9 +2032,14 @@ export class WebAccountManager {
           followers: pub.followers ?? 0,
           following: pub.following ?? 0,
           follows: Boolean(pub.follows),
+          requested: Boolean(pub.requested),
+          follow_requests: Boolean(pub.follow_requests),
+          mutual_friends: await Promise.all((pub.mutual_friends ?? []).map(async (m) => ({ handle: m.handle, avatar: await server.profileImageUrl(m.handle, m.avatar, token) }))),
+          mutual_count: pub.mutual_count ?? 0,
           can_match: pub.can_match === true,
           match_percent: pub.can_match ? pub.match_percent : null,
           badges: pub.badges ?? [],
+          badge_info: pub.badge_info ?? [],
           supporter_tier: pub.supporter_tier ?? null,
           now: pub.now ?? null,
           links: pub.links ?? [],
@@ -2109,6 +2115,17 @@ export class WebAccountManager {
         return this.runAuthed((token) => server.shareMatch(token, String(a.with ?? ""), Number(a.score ?? 0), png));
       },
 
+      follow_requests: async () => this.runAuthed(async (token) => {
+        const r = await server.followRequests(token);
+        const person = async (p: { handle: string; avatar?: string | null; at: number }) => ({ handle: p.handle, avatar: await server.profileImageUrl(p.handle, p.avatar, token), at: p.at });
+        return { incoming: await Promise.all((r.incoming ?? []).map(person)), sent: await Promise.all((r.sent ?? []).map(person)) };
+      }),
+
+      follow_request_answer: async (a) => {
+        const handle = String(a.handle ?? "").trim().replace(/^@/, "");
+        return this.runAuthed((token) => server.followRequestAnswer(handle, Boolean(a.accept), token));
+      },
+
       profile_follow: async (a) => {
         const handle = String(a.handle ?? "").trim().replace(/^@/, "");
         return this.runAuthed((token) => server.profileFollow(handle, Boolean(a.on), token));
@@ -2124,7 +2141,7 @@ export class WebAccountManager {
       profile_update: async (a) => {
         const token = await this.validToken();
         const handle = this.session!.account.handle;
-        const patch: { display_name?: string; setup_done?: boolean; public?: boolean; show_recent?: boolean; show_top?: boolean; show_now?: boolean; show_artists?: boolean; taste_match?: ProfileSettingsWire["taste_match"]; playlists?: string[]; sections?: string[]; links?: { kind: string; value: string }[]; color?: string } = {};
+        const patch: { display_name?: string; setup_done?: boolean; public?: boolean; show_recent?: boolean; show_top?: boolean; show_now?: boolean; show_artists?: boolean; taste_match?: ProfileSettingsWire["taste_match"]; follow_requests?: boolean; playlists?: string[]; sections?: string[]; links?: { kind: string; value: string }[]; color?: string } = {};
         if (Array.isArray(a.links)) patch.links = a.links as { kind: string; value: string }[];
         if (typeof a.display_name === "string") patch.display_name = a.display_name;
         if (a.setup_done === true) patch.setup_done = true;
@@ -2135,6 +2152,7 @@ export class WebAccountManager {
         if (typeof a.show_now === "boolean") patch.show_now = a.show_now;
         if (typeof a.show_artists === "boolean") patch.show_artists = a.show_artists;
         if (a.taste_match === "everyone" || a.taste_match === "mutual" || a.taste_match === "nobody") patch.taste_match = a.taste_match;
+        if (typeof a.follow_requests === "boolean") patch.follow_requests = a.follow_requests;
         if (Array.isArray(a.playlists)) patch.playlists = a.playlists;
         if (Array.isArray(a.sections)) {
           const sec = normalizeSections(a.sections as string[]);

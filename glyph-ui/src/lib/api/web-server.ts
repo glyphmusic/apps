@@ -4,7 +4,7 @@
 // encrypted account sync, profiles and MCP relay go through here: resolve asks
 // for `direct=1`, so the answer holds the provider's own URL and never a
 // server audio path.
-import type { ChartStats, DiscoveredProfile, ArtistMetaItem, CollabList, CollabPlaylist, CollabSummary, InviteInfo, PublicSearch, ProviderId, MatchSummary, TasteMatchAudience, Track } from "./types";
+import type { BadgeInfo, ChartStats, DiscoveredProfile, ArtistMetaItem, CollabList, CollabPlaylist, CollabSummary, InviteInfo, PublicSearch, ProviderId, MatchSummary, TasteMatchAudience, Track } from "./types";
 import type { SyncItem } from "./web-e2e";
 import type { McpSession } from "../settings/types";
 import { installId } from "./web-store";
@@ -200,6 +200,7 @@ export interface ProfileSettingsWire {
   show_now?: boolean;
   show_artists?: boolean;
   taste_match?: TasteMatchAudience;
+  follow_requests?: boolean;
   blocked?: string[];
   playlists: string[];
   /** Own playlist ids with members or an open invite link (they stay readable for the server). */
@@ -225,6 +226,14 @@ export interface ProfilePlaylistWire {
   preview?: Track[];
 }
 
+/** A follow request: who asked me, or whom I asked. */
+export interface FollowRequestWire {
+  handle: string;
+  /** sha256 of the profile picture. */
+  avatar?: string | null;
+  at: number;
+}
+
 export interface PublicProfile {
   display_name?: string | null;
   handle: string;
@@ -241,10 +250,18 @@ export interface PublicProfile {
   /** The song playing now, if shared (older servers leave these out). */
   now?: { track: Track; at: number } | null;
   badges?: string[];
+  badge_info?: BadgeInfo[];
   supporter_tier?: number | null;
   followers?: number;
   following?: number;
   follows?: boolean;
+  /** The viewer asked to follow and waits for an answer. */
+  requested?: boolean;
+  /** New followers must ask first. */
+  follow_requests?: boolean;
+  /** The first few people who are friends with both the viewer and this person. */
+  mutual_friends?: { handle: string; avatar?: string | null }[];
+  mutual_count?: number;
   can_match?: boolean;
   match_percent?: number | null;
   links?: ProfileLink[];
@@ -763,7 +780,7 @@ export const server = {
   profileSettingsGet: (token: string) =>
     getJson<ProfileSettingsWire>("/v1/profile", {}, undefined, token),
 
-  profileSettingsPatch: (token: string, patch: { display_name?: string; setup_done?: boolean; public?: boolean; show_recent?: boolean; show_top?: boolean; show_now?: boolean; show_artists?: boolean; taste_match?: TasteMatchAudience; playlists?: string[]; sections?: string[]; links?: ProfileLink[]; color?: string }) =>
+  profileSettingsPatch: (token: string, patch: { display_name?: string; setup_done?: boolean; public?: boolean; show_recent?: boolean; show_top?: boolean; show_now?: boolean; show_artists?: boolean; taste_match?: TasteMatchAudience; follow_requests?: boolean; playlists?: string[]; sections?: string[]; links?: ProfileLink[]; color?: string }) =>
     sendJson<ProfileSettingsWire>("PATCH", "/v1/profile", patch, token),
 
   async profilePutImage(token: string, kind: "avatar" | "banner", mime: string, bytes: Uint8Array): Promise<{ sha?: string; avatar?: string; banner?: string }> {
@@ -874,8 +891,14 @@ export const server = {
   profileDiscover: (targets: unknown, token: string) =>
     sendJson<DiscoveredProfile[]>("POST", "/v1/profile/discover", targets, token),
 
+  followRequests: (token: string) =>
+    getJson<{ incoming: FollowRequestWire[]; sent: FollowRequestWire[] }>("/v1/profile/requests", {}, undefined, token),
+
+  followRequestAnswer: (handle: string, accept: boolean, token: string) =>
+    sendJson<void>(accept ? "PUT" : "DELETE", `/v1/profile/requests/${encodeURIComponent(handle.replace(/^@/, ""))}`, undefined, token),
+
   profileFollow: (handle: string, on: boolean, token: string) =>
-    sendJson<{ followers: number; following: number; follows: boolean; can_match?: boolean; match_percent?: number | null }>(on ? "PUT" : "DELETE", `/v1/profiles/${encodeURIComponent(handle.replace(/^@/, ""))}/follow`, undefined, token),
+    sendJson<{ followers: number; following: number; follows: boolean; requested?: boolean; can_match?: boolean; match_percent?: number | null }>(on ? "PUT" : "DELETE", `/v1/profiles/${encodeURIComponent(handle.replace(/^@/, ""))}/follow`, undefined, token),
 
   publicProfilePlaylist: (handle: string, id: string, token?: string) =>
     getJson<PublicPlaylistFull>(`/v1/profiles/${encodeURIComponent(handle.replace(/^@/, ""))}/playlists/${encodeURIComponent(id)}`, {}, undefined, token),

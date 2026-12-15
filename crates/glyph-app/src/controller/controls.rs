@@ -576,7 +576,16 @@ impl Core {
 
     pub fn set_loop(&self, a: Option<f64>, b: Option<f64>) {
         let ab = a.zip(b).filter(|(a, b)| b > a);
-        self.st().loop_ab = ab;
+        {
+            let mut st = self.st();
+            st.loop_ab = ab;
+            // Keep a lone A (or B) so the other end can be set next.
+            st.loop_marks = match ab {
+                Some((a, b)) => (Some(a), Some(b)),
+                None if a.is_some() && b.is_some() => (None, None),
+                None => (a, b),
+            };
+        }
         if let Some(p) = &self.player {
             // Embedded players cannot loop by themselves: the pump seeks them back.
             let embed = self.player_state().is_some_and(|s| s.backend == Some(glyph_audio::BackendKind::Embed));

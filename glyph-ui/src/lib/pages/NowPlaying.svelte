@@ -37,6 +37,7 @@
   import PluginSlot from "../components/PluginSlot.svelte";
   import Flyout from "../overlays/menu/Flyout.svelte";
   import SleepBody from "../overlays/menu/SleepBody.svelte";
+  import LoopMenu from "../overlays/LoopMenu.svelte";
 
   let vw = $state(1200), vh = $state(800), pageW = $state(1200);
   let moreOpen = $state(false);
@@ -109,6 +110,21 @@
     moreOpen = false;
     app.openCtx({ ...menuPoint(e), track: cur ?? null, nowPlayingMenu: { inView: true } });
   }
+  // Right-click on the seek bar: A-B loop at that time.
+  let seekEl: HTMLDivElement | undefined = $state();
+  let loopMenu = $state<{ x: number; y: number; at: number } | null>(null);
+  $effect(() => { void cur?.id; void app.view; loopMenu = null; });
+  function openLoopMenu(e: MouseEvent) {
+    e.preventDefault();
+    e.stopPropagation();
+    if (!seekEl || !dur || app.videoMode) return;
+    app.closeMenus();
+    moreOpen = false;
+    const r = seekEl.getBoundingClientRect();
+    loopMenu = { x: e.clientX, y: e.clientY, at: Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)) * dur };
+  }
+  const laPct = $derived(dur && app.player.loop_a != null ? Math.min(100, Math.max(0, (app.player.loop_a / dur) * 100)) : null);
+  const lbPct = $derived(dur && app.player.loop_b != null ? Math.min(100, Math.max(0, (app.player.loop_b / dur) * 100)) : null);
   function wheelSeek(n: number) { const s = app.config.ui.wheel_seek_s; if (s && dur) app.seekRelative(n * s); }
   function wheelVol(n: number) {
     const s = app.config.ui.wheel_volume_pct / 100;
@@ -185,8 +201,14 @@
                 <ToggleButton name="heart" size={17} on={app.isLiked(cur)} accent="var(--accent)" onclick={() => app.toggleLike(cur)} oncontextmenu={saveMenu(cur)} />
               </div>
             </div>
-            <div data-part="timeline" class="seek-col">
-              <ThinBar {...seekSlider(dur, frac, (s) => app.seek(s))} width="100%" live={false} label={dur ? (f) => fmtTime(f * dur) : undefined} onwheelstep={wheelSeek} />
+            <!-- svelte-ignore a11y_no_static_element_interactions -->
+            <div data-part="timeline" class="seek-col" oncontextmenu={openLoopMenu}>
+              <div class="seek-line" bind:this={seekEl}>
+                <ThinBar {...seekSlider(dur, frac, (s) => app.seek(s))} width="100%" live={false} label={dur ? (f) => fmtTime(f * dur) : undefined} onwheelstep={wheelSeek} />
+                {#if laPct != null && lbPct != null}<span class="loop-band" style:left="{laPct}%" style:width="{Math.max(0, lbPct - laPct)}%"></span>{/if}
+                {#if laPct != null}<span class="loop-mark" style:left="{laPct}%"></span>{/if}
+                {#if lbPct != null}<span class="loop-mark" style:left="{lbPct}%"></span>{/if}
+              </div>
               <div data-part="player-time" class="seek-times">
                 <span class="tm mono">{fmtTime(pos)}</span>
                 <span class="tm mono">{dur != null ? fmtTime(dur) : "-:--"}</span>
@@ -264,6 +286,10 @@
   </div>
 {/if}
 
+{#if loopMenu}
+  <LoopMenu x={loopMenu.x} y={loopMenu.y} at={loopMenu.at} onclose={() => (loopMenu = null)} />
+{/if}
+
 <style>
   .empty { width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; }
   .np-song { display: flex; flex-direction: column; align-items: center; gap: 20px; }
@@ -287,6 +313,9 @@
   .by { display: flex; align-items: center; gap: 6px; min-width: 0; max-width: 100%; font-size: var(--md); color: var(--dim); }
   .pv { flex: none; font-size: var(--xs); color: var(--warn); }
   .seek-col { width: 100%; display: flex; flex-direction: column; gap: 3px; }
+  .seek-line { position: relative; }
+  .loop-band { position: absolute; top: 50%; height: 4px; margin-top: -2px; border-radius: 2px; background: var(--accent); opacity: .35; pointer-events: none; transition: left .15s ease-out, width .15s ease-out; }
+  .loop-mark { position: absolute; top: 50%; width: 2px; height: 10px; margin: -5px 0 0 -1px; border-radius: 1px; background: var(--accent); pointer-events: none; transition: left .15s ease-out; }
   .seek-times { display: flex; justify-content: space-between; }
   .tm { font-size: var(--xs); color: var(--dim); }
   .tr { display: flex; align-items: center; gap: 16px; }

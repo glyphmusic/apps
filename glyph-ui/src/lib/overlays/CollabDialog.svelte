@@ -1,4 +1,5 @@
 <script lang="ts">
+  import SwapText from "../components/SwapText.svelte";
   // Who edits a playlist (collab.svelte.ts). The owner gets the invite link,
   // invites a person by name and removes people; someone who helps edit it
   // sees the people and can leave. Built from ConfirmDialog's panel (title,
@@ -139,7 +140,7 @@
   {#if owner}
     <div class="sec">{t("collab.link")}</div>
     <div class="row2">
-      <Button kind="primary" class="grow" disabled={linkBusy} onclick={copyLink}>{copied ? t("share.copied") : t("ctx.copy_link")}</Button>
+      <Button kind="primary" class="grow" disabled={linkBusy} onclick={copyLink}><SwapText text={copied ? t("share.copied") : t("ctx.copy_link")} /></Button>
       {#if app.compact}<Button class="grow" disabled={linkBusy} onclick={shareLink}>{t("share.title")}</Button>{/if}
     </div>
     {#if link}

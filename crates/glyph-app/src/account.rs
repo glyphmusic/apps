@@ -12,7 +12,7 @@ mod remote;
 mod shared_playlists;
 
 pub use profiles::{
-    profile, profile_activity, profile_block, profile_discover, profile_favicon, profile_follow, profile_image, profile_pick_image, profile_playlist,
+    follow_request_answer, follow_requests, profile, profile_activity, profile_block, profile_discover, profile_favicon, profile_follow, profile_image, profile_pick_image, profile_playlist,
     profile_remove_image, profile_reorder_playlist, profile_set_image, profile_settings,
     profile_toggle_playlist, profile_update, share_match,
 };
@@ -1035,6 +1035,7 @@ impl Acct {
             st.resume_at = None;
             st.hold_play = false;
             st.loop_ab = None;
+            st.loop_marks = (None, None);
             st.error = None;
             st.preloaded = None;
             st.preload_attempt = None;
@@ -1643,7 +1644,7 @@ pub async fn account_recovery(core: C<'_>) -> Res<String> {
 
 /// Admin API paths the dashboard may call (`/admin/v1/<path>`).
 fn admin_path_ok(path: &str) -> bool {
-    const ROOTS: &[&str] = &["me", "stats", "history", "status", "limits", "accounts", "account-defaults", "bans", "blocks", "jams", "cache/stats", "cache/clear", "companion/status", "app-releases", "supporters"];
+    const ROOTS: &[&str] = &["me", "stats", "history", "status", "limits", "accounts", "account-defaults", "bans", "blocks", "jams", "cache/stats", "cache/clear", "companion/status", "app-releases", "supporters", "badges"];
     let root = path.split('?').next().unwrap_or("");
     path.len() <= 200
         && path.bytes().all(|b| b.is_ascii_alphanumeric() || b"_-./?=&@%".contains(&b))

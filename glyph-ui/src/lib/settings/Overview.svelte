@@ -1,4 +1,5 @@
 <script lang="ts">
+  import SwapText from "../components/SwapText.svelte";
   import { onMount } from "svelte";
   import { app } from "../state.svelte";
   import { onWeb } from "../web";
@@ -114,7 +115,7 @@
           <div class="qi"><Icon name="volume-2" size={16} color={au.eq_enabled ? "var(--accent)" : "rgba(255,255,255,.72)"} /></div>
           <div class="qt">
             <span class="ql">{t("sp.eq.enable")}</span>
-            <span class="qs trunc">{au.eq_enabled ? eqPresetLabel(au.eq_preset) : t("common.off")}</span>
+            <span class="qs trunc"><SwapText trunc text={au.eq_enabled ? eqPresetLabel(au.eq_preset) : t("common.off")} /></span>
           </div>
         </button>
         <Tog on={au.eq_enabled} onchange={(x) => app.setConfig((c) => { c.audio.eq_enabled = x; })} label={t("sp.eq.enable")} />
@@ -125,7 +126,7 @@
           <div class="qi"><Icon name="chart-column" size={16} color={st.data_saver ? "var(--accent)" : "rgba(255,255,255,.72)"} /></div>
           <div class="qt">
             <span class="ql">{t("sp.storage.saver")}</span>
-            <span class="qs trunc">{st.data_saver ? t("common.on") : t("common.off")}</span>
+            <span class="qs trunc"><SwapText trunc text={st.data_saver ? t("common.on") : t("common.off")} /></span>
           </div>
         </button>
         <Tog on={st.data_saver} onchange={(x) => app.setConfig((c) => { c.storage.data_saver = x; })} label={t("sp.storage.saver")} />

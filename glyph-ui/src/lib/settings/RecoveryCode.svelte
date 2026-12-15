@@ -1,4 +1,5 @@
 <script lang="ts">
+  import SwapText from "../components/SwapText.svelte";
   import { app } from "../state.svelte";
   import { t } from "../i18n.svelte";
   import Button from "../components/Button.svelte";
@@ -18,7 +19,7 @@
       </button>
       <div class="rcf">
         <span class="once">{t("account.recovery.once")}</span>
-        <Button onclick={() => (ac.recoveryVisible = !ac.recoveryVisible)}>{ac.recoveryVisible ? t("account.recovery.hide") : t("account.recovery.show")}<Icon name={ac.recoveryVisible ? "eye-off" : "eye"} size={14} color={ICON} /></Button>
+        <Button onclick={() => (ac.recoveryVisible = !ac.recoveryVisible)}><SwapText text={ac.recoveryVisible ? t("account.recovery.hide") : t("account.recovery.show")} /><Icon name={ac.recoveryVisible ? "eye-off" : "eye"} size={14} color={ICON} /></Button>
         <Button onclick={() => A.copyRecovery(copyText)}>{t("account.recovery.copy")}<Icon name="copy" size={14} color={ICON} /></Button>
         <Button onclick={A.downloadRecovery}>{t("account.recovery.download")}<Icon name="download" size={14} color={ICON} /></Button>
       </div>

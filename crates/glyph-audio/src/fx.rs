@@ -5,7 +5,7 @@
 //! Settings are global and apply live; each song's processor picks up changes
 //! within a few milliseconds and bypasses completely when neutral.
 
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::Mutex;
 
 pub const MIN_SPEED: f32 = 0.5;
@@ -85,23 +85,45 @@ impl Params {
     }
 }
 
-static PARAMS: Mutex<Params> = Mutex::new(Params {
-    speed: 1.0,
-    pitch_st: 0.0,
-    link_speed_pitch: true,
-    reverb_enabled: false,
-    reverb_mix: 0.35,
-});
+// The audio thread never waits for the UI: each field is an atomic (f32 as
+// bits), published by bumping `GEN` (Release) after the values. A reader
+// racing a second write may see a mix for one block; that write's own `GEN`
+// bump makes it refresh again right after. `WRITE` only orders writers.
+static SPEED: AtomicU32 = AtomicU32::new(1.0f32.to_bits());
+static PITCH_ST: AtomicU32 = AtomicU32::new(0.0f32.to_bits());
+static LINK_SPEED_PITCH: AtomicBool = AtomicBool::new(true);
+static REVERB_ENABLED: AtomicBool = AtomicBool::new(false);
+static REVERB_MIX: AtomicU32 = AtomicU32::new(0.35f32.to_bits());
 static GEN: AtomicU32 = AtomicU32::new(0);
+static WRITE: Mutex<()> = Mutex::new(());
 
 /// Applies immediately to every natively playing song.
 pub fn set(params: Params) {
-    *PARAMS.lock().unwrap() = params.sanitized();
-    GEN.fetch_add(1, Ordering::Relaxed);
+    let p = params.sanitized();
+    let _w = WRITE.lock().unwrap_or_else(|e| e.into_inner());
+    SPEED.store(p.speed.to_bits(), Ordering::Relaxed);
+    PITCH_ST.store(p.pitch_st.to_bits(), Ordering::Relaxed);
+    LINK_SPEED_PITCH.store(p.link_speed_pitch, Ordering::Relaxed);
+    REVERB_ENABLED.store(p.reverb_enabled, Ordering::Relaxed);
+    REVERB_MIX.store(p.reverb_mix.to_bits(), Ordering::Relaxed);
+    GEN.fetch_add(1, Ordering::Release);
 }
 
 pub fn get() -> Params {
-    *PARAMS.lock().unwrap()
+    let _w = WRITE.lock().unwrap_or_else(|e| e.into_inner());
+    load()
+}
+
+/// Lock-free read for the audio thread.
+fn load() -> Params {
+    let f = |a: &AtomicU32| f32::from_bits(a.load(Ordering::Relaxed));
+    Params {
+        speed: f(&SPEED),
+        pitch_st: f(&PITCH_ST),
+        link_speed_pitch: LINK_SPEED_PITCH.load(Ordering::Relaxed),
+        reverb_enabled: REVERB_ENABLED.load(Ordering::Relaxed),
+        reverb_mix: f(&REVERB_MIX),
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -655,12 +677,12 @@ impl Processor {
         if self.bypass {
             return;
         }
-        let gen = GEN.load(Ordering::Relaxed);
+        let gen = GEN.load(Ordering::Acquire);
         if gen == self.gen {
             return;
         }
         self.gen = gen;
-        self.params = *PARAMS.lock().unwrap();
+        self.params = load();
     }
 
     /// Resets internal delay/overlap buffers (e.g. after a seek).

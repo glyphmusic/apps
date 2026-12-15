@@ -5,6 +5,7 @@
   import { cubicOut } from "svelte/easing";
   import ArtistHoverLink from "../../components/ArtistHoverLink.svelte";
   import Icon from "../../components/Icon.svelte";
+  import SwapText from "../../components/SwapText.svelte";
   import IconButton from "../../components/IconButton.svelte";
   import ToggleButton from "../../components/ToggleButton.svelte";
   import SongTitle from "../../components/SongTitle.svelte";
@@ -69,7 +70,7 @@
             <div class="vtitle-row">
               <div class="vtitle"><SongTitle badges={false} rating={rating(cur)} track={cur}>{sel?.title ?? cur.title}</SongTitle></div>
               {#if sel}
-                <span class="kpill">{t(videoState.kindLabelKey(sel.kind))}</span>
+                <span class="kpill"><SwapText text={t(videoState.kindLabelKey(sel.kind))} /></span>
               {/if}
             </div>
             <div class="vsub">
