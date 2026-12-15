@@ -429,7 +429,7 @@
   // names and an optional avatar frame; built-in ones fall back to our icons
   // and translations. Ids we cannot draw are skipped.
   const badgeInfo = $derived(new Map((p?.badge_info ?? []).map((b) => [b.id, b])));
-  const badges = $derived((p?.badges ?? []).filter((b) => b === "bugcatcher" || BADGE_ICON[b] || badgeInfo.get(b)?.icon));
+  const badges = $derived((p?.badges ?? []).filter((b) => b === "bugcatcher" || BADGE_ICON[b] || badgeInfo.has(b)));
   const avatarFrame = $derived(badges.map((b) => badgeInfo.get(b)?.frame).find(Boolean) ?? null);
   function pickText(m: Record<string, string> | undefined, key: string): string {
     const lang = getLang();
@@ -564,7 +564,7 @@
           {@const desc = badgeDesc(b)}
           {@const color = badgeInfo.get(b)?.color}
           <span class="bdg" class:tinted={!!color} style:--bc={color} role="img" aria-label={badgeName(b)} use:tip={{ label: desc && desc !== `profile.badge.${b}.desc` ? `${badgeName(b)} · ${desc}` : badgeName(b), wrap: true, tap: true }}>
-            {#if pic}<img class="bdg-pic" src={pic} alt="" draggable="false" />{:else if b === "bugcatcher"}<Ladybug size={15} />{:else}<Icon name={BADGE_ICON[b]} size={12} />{/if}
+            {#if pic}<img class="bdg-pic" src={pic} alt="" draggable="false" />{:else if b === "bugcatcher"}<Ladybug size={15} />{:else}<Icon name={BADGE_ICON[b] ?? "badge-check"} size={12} />{/if}
             <span class="bdg-n">{badgeName(b)}</span>
           </span>
         {/if}

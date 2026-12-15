@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.19.6 - 2026-12-15
+
+- Profile badges without a picture, such as a new custom badge before an admin uploads an icon, now show on profiles as text with a badge icon instead of being hidden.
+
 ## 0.19.5 - 2026-12-15
 
 - You can now let people follow you only after you accept them: turn on Follow requests under Settings, Account, Profile. Requests show in your notifications with Accept and Decline. The new Requests page under Settings, Account lists them too, together with the requests you sent, so you can take them back. A profile also shows the mutual friends you have with that person.
