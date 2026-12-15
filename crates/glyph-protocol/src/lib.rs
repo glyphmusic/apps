@@ -19,7 +19,8 @@ pub mod service;
 pub mod taste;
 pub mod trust;
 pub use taste::{
-    ArtistTags, CollabArtistRec, DailyMix, InferredIntent, ListeningMode, OnboardingArtist,
+    ArtistTags, CollabArtistRec, DailyMix, InferredIntent, ListeningMode, MisfitKind, MisfitSignal,
+    OnboardingArtist,
     OnboardingCatalogResponse, RecommendedTrack, SessionEventContext, SessionEventOutcome,
     SessionEventSignal, TasteArtistSignal, TasteCollabRequest, TasteCollabResponse, TastePurpose,
     TasteRecommendRequest, TasteRecommendResponse, TasteSeedTrack, TasteSessionContext,
@@ -1128,7 +1129,7 @@ pub struct PublicProfile {
     /// The song playing now, if the owner shares it.
     #[serde(default)]
     pub now: Option<ProfileNowPlaying>,
-    /// `team`, `plugin`, `supporter`, `early`.
+    /// `team`, `plugin`, `supporter`, `bugcatcher`, `early`.
     #[serde(default)]
     pub badges: Vec<String>,
     #[serde(default)]

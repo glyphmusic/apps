@@ -22,6 +22,7 @@
 
 mod graph;
 mod inference;
+mod misfits;
 mod mixes;
 mod profile;
 mod search;
@@ -30,6 +31,7 @@ mod signals;
 mod tests;
 
 pub use graph::build_artist_links;
+pub use misfits::{MisfitPlace, StoredMisfit, MADE_PLAYLIST_ORIGIN};
 pub use mixes::{
     build_daily_mixes, build_theme_mix, build_weekly_mix, keep_theme_fits, mixes_for_query,
     title_contradicts_theme,
@@ -1042,6 +1044,7 @@ impl Taste {
             region: self.region.clone(),
             limit,
             contribute: true,
+            misfits: lib.taste.misfit_signals(now_s),
         }
     }
 

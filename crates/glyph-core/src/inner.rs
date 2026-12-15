@@ -316,6 +316,8 @@ impl Inner {
         }
         // The URLs are cached now; fetch the audio so the songs start at once.
         for id in &ids {
+            // Long songs are never downloaded whole ahead of time.
+            if crate::ytdlp::long::known_long(id) { continue; }
             if let Err(e) = yt.audio_file(&self.http, id).await {
                 tracing::debug!(video_id = %id, "prefetch download failed: {e:#}");
             }

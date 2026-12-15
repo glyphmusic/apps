@@ -75,7 +75,7 @@ function profile(handle: string): Profile & { private?: boolean; recent?: Track[
     bio: n % 2 === 0 ? "Analog synths, late night drives, and old records." : null,
     followers: (n % 900) + (follows.has(h) ? 1 : 0), following: n % 120, playlists,
     created_at: Date.UTC(2026, n % 12, 1 + (n % 27)),
-    badges: [["team", "early"], ["plugin", "early"], ["supporter"], ["early"], []][n % 5],
+    badges: [["team", "early"], ["plugin", "early"], ["supporter"], ["bugcatcher", "early"], []][n % 5],
     now: (isMe ? demoSettings.profile.show_now : n % 2 === 0) ? { track: TRACKS[n % TRACKS.length], at: Date.now() } : null,
     links: isMe ? demoSettings.profile.links ?? [] : [
       { kind: "discord", value: h },
@@ -113,6 +113,8 @@ function summary(range: StatsRange): StatsSummary {
     range, ms, plays: Math.round(212 * k), skips: Math.round(31 * k), artists: ARTISTS.length, songs: Math.min(TRACKS.length, Math.round(18 * k) + 6),
     active_days: Math.max(1, Math.round(Math.min(26, 9 * k))), top_artists, top_tracks, hours, weekdays, months,
     years: [String(now.getFullYear()), String(now.getFullYear() - 1)],
+    jam_ms: Math.round(5.5 * 3_600_000 * k),
+    jam_people: ["mila", "jonas", "ari"].map((handle, i) => ({ handle, ms: Math.round((4.2 - i * 1.3) * 3_600_000 * k), avatar: null })),
   };
 }
 function recap(year: string): StatsRecap {
@@ -286,10 +288,14 @@ export const handlers: Record<string, DemoHandler> = {
       handle: p.handle, avatar: "a".repeat(64), follows: p.follows, mutual: p.follows,
       artists: p.top_artists.slice(0, 2), match_percent: p.match_percent,
       fans: (a.targets as ChartTarget[]).flatMap(({ artist, title }, i) => {
-        const hit = title ? p.top_tracks.some((t) => t.title === title && t.artist === artist) : p.top_artists.includes(artist);
-        return hit ? [i] : [];
+        const song = !!title && p.top_tracks.some((t) => t.title === title && t.artist === artist);
+        const fan = p.top_artists.includes(artist) || (!!title && p.top_tracks.some((t) => t.artist === artist));
+        return song || fan ? [i] : [];
       }),
+      song_fans: (a.targets as ChartTarget[]).flatMap(({ artist, title }, i) =>
+        title && p.top_tracks.some((t) => t.title === title && t.artist === artist) ? [i] : []),
     })),
+  share_match: (_, a) => `https://glyph.my/m/demo${String(a.with ?? "").replace(/[^a-z0-9]/gi, "").slice(0, 4)}`,
   profile_follow: (_, a) => {
     const h = String(a.handle).trim().replace(/^@/, "").toLowerCase();
     if (a.on) follows.add(h);

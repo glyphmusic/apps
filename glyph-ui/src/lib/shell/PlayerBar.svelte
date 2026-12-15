@@ -63,7 +63,7 @@
   function setLoopFromMenu(kind: "a" | "b" | "clear") {
     const at = barMenu?.at ?? pos;
     barMenu = null;
-    if (kind === "clear") { app.setLoop(null, null); return; }
+    if (kind === "clear") { void app.clearLoop(); return; }
     if (!dur) return;
     if (kind === "a") {
       const b = app.player.loop_b;
@@ -187,10 +187,13 @@
         else app.setLoop(app.player.loop_a ?? null, Math.max(f, app.player.loop_a ?? 0));
       };
       el.addEventListener("pointermove", move);
-      el.addEventListener("pointerup", () => el.removeEventListener("pointermove", move), { once: true });
+      el.addEventListener("pointerup", () => {
+        el.removeEventListener("pointermove", move);
+        if (cur && app.loopSaved(cur)) app.saveLoop(cur, true, true);
+      }, { once: true });
     };
   }
-  const la = $derived(dur && app.player.loop_a != null ? (app.player.loop_a / dur) * SEEK_W : null);
+  const la =$derived(dur && app.player.loop_a != null ? (app.player.loop_a / dur) * SEEK_W : null);
   const lb = $derived(dur && app.player.loop_b != null ? (app.player.loop_b / dur) * SEEK_W : null);
 </script>
 
@@ -354,6 +357,14 @@
         <span class="bml">{t("sp.keys.loop_end")}</span>
         {#if app.player.loop_b != null}<span class="bmt mono">{fmtTime(app.player.loop_b)}</span>{/if}
       </button>
+      {#if cur && app.player.loop_a != null && app.player.loop_b != null}
+        {@const saved = app.loopSaved(cur)}
+        <button type="button" class="bmi" role="menuitemcheckbox" aria-checked={saved} onclick={() => { barMenu = null; app.saveLoop(cur, !saved); }}>
+          <Icon name="pin" size={15} color={saved ? "var(--accent)" : undefined} />
+          <span class="bml">{t("loop.save")}</span>
+          <span class="bmc">{#if saved}<Icon name="check" size={14} color="var(--accent)" />{/if}</span>
+        </button>
+      {/if}
       {#if app.player.loop_a != null || app.player.loop_b != null}
         <div class="bm-sep"></div>
         <button type="button" class="bmi" role="menuitem" onclick={() => setLoopFromMenu("clear")}>

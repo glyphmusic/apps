@@ -4,7 +4,7 @@ const GUIDE_KEYS = [
   "glyph.guide.home_v1",
   "glyph.np_guide_v1",
   "glyph.guide.mobile_v1",
-  "glyph.guide.mobile_np_v1",
+  "glyph.guide.mobile_np_v2",
   "glyph.guide.playlist_v1",
 ] as const;
 

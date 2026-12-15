@@ -127,8 +127,14 @@
     phone.npMounted = true;
     // The safe insets and measured body height change the cover geometry.
     // Wait for that layout to reach the DOM before taking either endpoint.
-    void tick().then(() => { measured = true; });
+    // The size bindings report after the next layout, not after tick().
+    // Keep the sheet below the screen until then.
+    sheet.style.transform = translate(innerHeight);
+    let frame = requestAnimationFrame(() => {
+      frame = requestAnimationFrame(() => { void tick().then(() => { measured = true; }); });
+    });
     return () => {
+      cancelAnimationFrame(frame);
       motion?.cancel();
       cancelExpansion();
       motion = undefined;
@@ -366,14 +372,23 @@
     );
     motion = slide;
     if (morph && tap) {
-      for (const part of [slide, ...expansion]) {
+      const parts = [slide, ...expansion];
+      for (const part of parts) {
         part.pause();
         part.currentTime = 0;
       }
-      // Paint the mounted sheet at its source before starting the clock.
-      startFrame = requestAnimationFrame(() => {
+      // Decode the big artwork first (capped), so the first frames of the
+      // slide do not wait on the image. Then paint the sheet at its source
+      // before starting the clock.
+      const images = [...sheet.querySelectorAll<HTMLImageElement>(".car .current img, .hc.current img")];
+      const decoded = Promise.all(images.map((img) => img.decode?.().catch(() => {})));
+      void Promise.race([decoded, new Promise((done) => setTimeout(done, 160))]).then(() => {
+        if (motion !== slide) return;
         startFrame = requestAnimationFrame(() => {
-          for (const part of [slide, ...expansion]) part.play();
+          startFrame = requestAnimationFrame(() => {
+            if (motion !== slide) return;
+            for (const part of parts) if (part.playState === "paused") part.play();
+          });
         });
       });
     }
@@ -459,18 +474,21 @@
   const sk = $derived(Math.min(1, Math.max(0, (scrolled - art - (180 - Math.round(c * 24))) / 40)));
   const dur = $derived(app.duration ?? 0);
   const frac = $derived(dur ? Math.min(1, app.position / dur) : 0);
-  // Mobile A-B section loop: long-press the seekbar to set A, then B, then clear.
+  // Mobile A-B section loop: tap the A-B button to set A at the current
+  // moment, tap again to set B. The ends can then be dragged on the bar.
   let seekWrap: HTMLDivElement | undefined = $state();
   const loopA = $derived(app.player.loop_a);
   const loopB = $derived(app.player.loop_b);
+  const loopSaved = $derived(app.loopSaved(cur));
   const laPct = $derived(dur && loopA != null ? Math.min(100, Math.max(0, (loopA / dur) * 100)) : null);
   const lbPct = $derived(dur && loopB != null ? Math.min(100, Math.max(0, (loopB / dur) * 100)) : null);
-  function holdSeek(f: number) {
+  function tapLoop() {
     if (!dur) return;
-    const pos = f * dur;
-    if (loopA == null) app.setLoop(pos, null);
-    else if (loopB == null) app.setLoop(Math.min(loopA, pos), Math.max(loopA, pos));
-    else app.setLoop(null, null);
+    const pos = app.position;
+    haptic("tick");
+    if (loopA == null) { app.setLoop(pos, null); return; }
+    if (Math.abs(pos - loopA) < 1) return;
+    app.setLoop(Math.min(loopA, pos), Math.max(loopA, pos));
   }
   function dragLoop(start: boolean) {
     return (e: PointerEvent) => {
@@ -485,10 +503,14 @@
         else app.setLoop(app.player.loop_a ?? null, Math.max(pos, app.player.loop_a ?? 0));
       };
       el.addEventListener("pointermove", move);
-      el.addEventListener("pointerup", () => el.removeEventListener("pointermove", move), { once: true });
+      el.addEventListener("pointerup", () => {
+        el.removeEventListener("pointermove", move);
+        // A saved section follows the new ends.
+        if (app.loopSaved(cur)) app.saveLoop(cur, true, true);
+      }, { once: true });
     };
   }
-  const prev = $derived(prevTrack(app.queue, app.player.repeat));
+  const prev =$derived(prevTrack(app.queue, app.player.repeat));
   const next = $derived(nextTrack(upcoming, app.queue, app.player.repeat));
   const viewPrev = $derived(carFrozen ? carFrozen.prev : prev);
   const viewCur = $derived(carFrozen ? carFrozen.cur : cur);
@@ -805,7 +827,7 @@
               {:else}<span class="pn">{t("nav.now_playing")}</span>{/if}
             </div>
           {/if}
-          <button type="button" class="bleed-btn" aria-label={t("tip.ellipsis-vertical")} onclick={(e) => app.openCtx({ x: e.clientX, y: e.clientY, track: cur, nowPlaying: true })}>
+          <button type="button" class="bleed-btn" data-guide="np-menu" aria-label={t("tip.ellipsis-vertical")} onclick={(e) => app.openCtx({ x: e.clientX, y: e.clientY, track: cur, nowPlaying: true })}>
             <Icon name="ellipsis-vertical" size={18} color="#fff" />
           </button>
         {:else}
@@ -822,7 +844,7 @@
               {:else}<span class="pn">{t("nav.now_playing")}</span>{/if}
             </div>
           {/if}
-          <IconAction name="ellipsis-vertical" onclick={(e) => app.openCtx({ x: e.clientX, y: e.clientY, track: cur, nowPlaying: true })} />
+          <span data-guide="np-menu" style="display: inline-flex"><IconAction name="ellipsis-vertical" onclick={(e) => app.openCtx({ x: e.clientX, y: e.clientY, track: cur, nowPlaying: true })} /></span>
         {/if}
       </div>
     {:else}
@@ -913,7 +935,7 @@
       {:else}
         <div data-part="timeline" class="seek" style:margin-top="{seekMt}px">
           <div class="seek-bar" bind:this={seekWrap} data-no-longpress>
-            <ThinBar {...seekSlider(dur, frac, (s) => app.seek(s))} width="100%" live={false} onhold={holdSeek} />
+            <ThinBar {...seekSlider(dur, frac, (s) => app.seek(s))} width="100%" live={false} />
             {#if laPct != null && lbPct != null}<span class="loop-band" transition:fade={{ duration: 140 }} style:left="{laPct}%" style:width="{Math.max(0, lbPct - laPct)}%"></span>{/if}
             {#if laPct != null}<span class="lh" transition:fade={{ duration: 140 }} style:left="calc({laPct}% - 10px)" onpointerdown={dragLoop(true)} role="slider" aria-valuenow={Math.round(laPct)} tabindex="-1"><i></i></span>{/if}
             {#if lbPct != null}<span class="lh" transition:fade={{ duration: 140 }} style:left="calc({lbPct}% - 10px)" onpointerdown={dragLoop(false)} role="slider" aria-valuenow={Math.round(lbPct)} tabindex="-1"><i></i></span>{/if}
@@ -921,10 +943,18 @@
           <div data-part="player-time" class="times mono">
             <span>{fmtTime(app.position)}</span>
             {#if loopA != null}
-              <button type="button" class="loop-pill" transition:fade={{ duration: 140 }} onclick={() => app.setLoop(null, null)}>
-                <span>A {fmtTime(loopA)}{loopB != null ? ` – B ${fmtTime(loopB)}` : " …"}</span>
-                <Icon name="x" size={11} color="var(--accent)" />
-              </button>
+            <span class="loop" transition:fade={{ duration: 160 }}>
+              {#if loopB != null}
+                <button type="button" class="loop-pill on" class:saved={loopSaved} onclick={() => app.saveLoop(cur, !loopSaved)} aria-pressed={loopSaved} aria-label={t("loop.save")}>
+                  <Icon name={loopSaved ? "pin-fill" : "pin"} size={12} color={loopSaved ? "var(--accent)" : "var(--dim)"} />
+                  <span>{fmtTime(loopA)} · {fmtTime(loopB)}</span>
+                </button>
+                <button type="button" class="loop-x" onclick={() => app.clearLoop()} aria-label={t("sp.keys.loop_clear")}><Icon name="x" size={13} color="var(--accent)" /></button>
+              {:else}
+                <button type="button" class="loop-pill on" onclick={tapLoop}><span>A {fmtTime(loopA)} · {t("loop.set_b")}</span></button>
+                <button type="button" class="loop-x" onclick={() => app.setLoop(null, null)} aria-label={t("sp.keys.loop_clear")}><Icon name="x" size={13} color="var(--accent)" /></button>
+              {/if}
+            </span>
             {/if}
             <span>{dur ? fmtTime(dur) : ""}</span>
           </div>
@@ -984,10 +1014,11 @@
   {#if fullBleed && scrolled <= 0}<div class="bottom-fade"></div>{/if}
   {#if settled && phone.npOpen && !phone.lyricsOpen}
     <CoachMark
-      storageKey="glyph.guide.mobile_np_v1"
+      storageKey="glyph.guide.mobile_np_v2"
       delay={550}
       steps={[
         { selector: ".sheet .hd", titleKey: "guide.mobile.np.close.title", bodyKey: "guide.mobile.np.close.body", placement: "bottom" },
+        { selector: '.sheet [data-guide="np-menu"]', titleKey: "guide.mobile.np.loop.title", bodyKey: "guide.mobile.np.loop.body", placement: "bottom" },
         { selector: ".sheet .line, .sheet .card.ly", titleKey: "guide.mobile.np.lyrics.title", bodyKey: "guide.mobile.np.lyrics.body", placement: "top" },
       ]}
     />
@@ -1162,10 +1193,16 @@
   .seek { margin-top: 16px; display: flex; flex-direction: column; gap: 4px; }
   .seek-bar { position: relative; }
   .loop-band { position: absolute; top: 4px; height: 6px; border-radius: 3px; background: color-mix(in srgb, var(--accent) 32%, transparent); pointer-events: none; }
-  .lh { position: absolute; top: -6px; width: 20px; height: 26px; display: grid; place-items: center; touch-action: none; }
+  .lh { position: absolute; top: -12px; width: 20px; height: 38px; display: grid; place-items: center; touch-action: none; }
+  .lh::before { content: ""; position: absolute; inset: 0 -8px; }
   .lh i { width: 3px; height: 14px; border-radius: 2px; background: var(--accent); }
   .times { display: flex; align-items: center; justify-content: space-between; font-size: calc(11.5px * var(--k)); color: var(--faint); }
-  .loop-pill { display: inline-flex; align-items: center; gap: 5px; height: 20px; padding: 0 7px; border-radius: 6px; background: color-mix(in srgb, var(--accent) 18%, rgba(255, 255, 255, .06)); color: var(--accent); font-size: calc(10.5px * var(--k)); font-weight: 600; }
+  .loop { display: inline-flex; align-items: center; gap: 2px; min-width: 0; }
+  .loop-pill { display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 10px; border-radius: 8px; background: rgba(255, 255, 255, .06); color: var(--dim); font-size: calc(11px * var(--k)); font-weight: 600; white-space: nowrap; transition: background .18s, color .18s; }
+  .loop-pill.on { background: color-mix(in srgb, var(--accent) 18%, rgba(255, 255, 255, .06)); color: var(--accent); }
+  .loop-pill.saved { background: color-mix(in srgb, var(--accent) 30%, rgba(255, 255, 255, .06)); }
+  .loop-pill:active, .loop-x:active { opacity: .7; }
+  .loop-x { width: 28px; height: 26px; display: grid; place-items: center; border-radius: 8px; }
   .transport { margin-top: 10px; display: flex; align-items: center; justify-content: space-between; }
   .side { width: 40px; height: 40px; display: grid; place-items: center; transition: transform .26s var(--ease-spring); }
   .side:global(.pressing) { transform: scale(.86); transition-duration: .09s; transition-timing-function: var(--ease); }

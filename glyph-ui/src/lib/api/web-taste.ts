@@ -234,6 +234,14 @@ export function snoozeTrack(store: LocalTasteStore, track: Track, days: number) 
   }
 }
 
+/** Drift also observes instant skips that never reach the playback counters. */
+export function isTemporarySkip(store: LocalTasteStore, tr: Track, now = unixNow()): boolean {
+  const k = trackKey(tr);
+  const entry = store.rotation?.[k];
+  return (store.snoozed_tracks?.[k] ?? 0) > now || (entry?.until ?? 0) > now
+    || (entry?.plays.filter(at => now - at <= ROTATION_WINDOW).length ?? 0) >= 5;
+}
+
 /** Protect long-term affinity after heavy rotation. Two skips pause suggestions for three days. */
 export function recordFatigue(store: LocalTasteStore, tr: Track, played: boolean, now = unixNow()): boolean {
   const k = trackKey(tr);

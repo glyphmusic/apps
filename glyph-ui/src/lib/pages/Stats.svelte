@@ -12,6 +12,7 @@
   //   recap cards (one per year, h 52, sparkles in accent) → four tiles →
   //   top artists (the top three as big pictures, then rows with a share bar,
   //   click opens the artist) → top songs (song rows + "n plays · time") →
+  //   people from Jams (most time together first, click opens the profile) →
   //   when you listen: a 24-hour clock and seven weekday circles (peak in
   //   accent) → month by month as a line (last 12) → note.
   //  A recap card opens the year view (stats/Recap.svelte) in place.
@@ -24,6 +25,7 @@
   import Button from "../components/Button.svelte";
   import Icon from "../components/Icon.svelte";
   import ArtistAvatar from "../components/ArtistAvatar.svelte";
+  import Avatar from "./profile/Avatar.svelte";
   import EmptyState from "../components/EmptyState.svelte";
   import SectionTitle from "../components/SectionTitle.svelte";
   import SongRow from "../components/SongRow.svelte";
@@ -89,6 +91,8 @@
   const peakH = $derived(data ? peakOf(data.hours) : null);
   const peakD = $derived(data ? peakOf(data.weekdays) : null);
   const months = $derived((data?.months ?? []).slice(-12));
+  const jamPeople = $derived(data?.jam_people ?? []);
+  const maxJ = $derived(Math.max(1, jamPeople[0]?.ms ?? 1));
   const rangeOptions = $derived(RANGES.map(([value, key]) => ({ value, label: t(key) })));
 </script>
 
@@ -169,6 +173,23 @@
           {/each}
         </div>
       </section>
+
+      {#if jamPeople.length}
+        <section class="sec">
+          <SectionTitle icon="users" title={tf("stats.jam_people", { t: fmtListen(data.jam_ms ?? 0) })} />
+          <div class="card list rise-list">
+            {#each jamPeople as p, i (p.handle)}
+              <button class="arow" onclick={() => app.openProfilePage(p.handle)}>
+                <span class="n mono">{String(i + 1).padStart(2, "0")}</span>
+                <Avatar src={p.avatar} size={32} flat />
+                <span class="an trunc">@{p.handle}</span>
+                {#if !app.compact}<span class="track"><span class="fill" style:width="{(p.ms / maxJ) * 100}%" style:animation-delay="{i * 30}ms"></span></span>{/if}
+                <span class="tm mono">{fmtListen(p.ms)}</span>
+              </button>
+            {/each}
+          </div>
+        </section>
+      {/if}
 
       <div class="when">
         <div class="card cbox wh">

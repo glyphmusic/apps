@@ -3,8 +3,9 @@
   // black 60 % (none for `flat`: own_avatar / jam person use .border_0()),
   // picture cover-fitted; without one the user-round icon (size x 0.42, white 60 %).
   import Icon from "../../components/Icon.svelte";
+  import Ladybug from "./Ladybug.svelte";
   import Crown from "../../components/Crown.svelte";
-  let { src = null, size, flat = false, crown = null }: { src?: string | null; size: number; flat?: boolean; crown?: number | null } = $props();
+  let { src = null, size, flat = false, crown = null, bugcatcher = false }: { src?: string | null; size: number; flat?: boolean; crown?: number | null; bugcatcher?: boolean } = $props();
   let failed = $state(false);
   $effect(() => { void src; failed = false; });
 </script>
@@ -17,6 +18,14 @@
       <Icon name="user-round" size={size * 0.42} color="rgba(255,255,255,.6)" />
     {/if}
   </span>
+  {#if bugcatcher}
+    <span class="bugcatcher" aria-hidden="true">
+      <svg viewBox="0 0 100 100" fill="none">
+        <path d="M20 92 C31 105 48 96 41 93 S35 107 62 102" stroke="#ffb6a6" stroke-width="2" stroke-linecap="round" stroke-dasharray="1 4" />
+      </svg>
+      <span class="beetle"><Ladybug size={size * 0.29} /></span>
+    </span>
+  {/if}
   {#if crown && crown >= 1}
     <span class="crown-hat" aria-hidden="true">
       <Crown tier={crown} size={Math.max(12, Math.round(size * 0.34))} />
@@ -29,5 +38,8 @@
   .av { width: 100%; height: 100%; display: inline-flex; align-items: center; justify-content: center; border-radius: 50%; overflow: hidden; background: rgba(255, 255, 255, .10); border: 2px solid rgba(0, 0, 0, .6); position: relative; }
   .av.flat { border: 0; }
   img { width: 100%; height: 100%; object-fit: cover; animation: fade-in .3s var(--ease) both; }
+  .bugcatcher { position: absolute; inset: 0; pointer-events: none; filter: drop-shadow(0 1px 2px #0009); }
+  .bugcatcher svg { width: 100%; height: 100%; overflow: visible; }
+  .beetle { position: absolute; left: 0; bottom: 1%; transform: rotate(-37deg); line-height: 0; }
   .crown-hat { position: absolute; top: -2%; right: -12%; transform: rotate(42deg); transform-origin: center; pointer-events: none; line-height: 0; z-index: 2; }
 </style>

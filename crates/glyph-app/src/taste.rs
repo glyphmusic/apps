@@ -47,6 +47,26 @@ fn server_taste_available(core: &Core) -> bool {
     core.backend().is_some_and(|b| b.server_taste_available())
 }
 
+/// The place Glyph made that is playing now (a mix, a playlist Glyph made, a
+/// radio queue), if any: a skip in its first seconds says the song does not
+/// fit there (see [`glyph_core::taste::MisfitPlace`]).
+pub fn misfit_place(st: &crate::controller::State) -> Option<glyph_core::taste::MisfitPlace> {
+    if st.queue.current_is_manual() {
+        return None;
+    }
+    queue_place(st)
+}
+
+pub fn queue_place(st: &crate::controller::State) -> Option<glyph_core::taste::MisfitPlace> {
+    use glyph_core::taste::MisfitPlace;
+    match st.playing_from.as_ref() {
+        Some(ListKey::Mix { id, label, .. }) => MisfitPlace::of_mix(id, label),
+        Some(ListKey::Playlist { id }) => MisfitPlace::of_origin(st.library.playlist(id).and_then(|p| p.origin.as_deref())),
+        Some(_) => None,
+        None => MisfitPlace::of_radio(&st.library.taste, st.radio_artist.as_deref()?),
+    }
+}
+
 /// Maps the current queue/list source into a semantic listening context so skip
 /// and completion signals reflect real user intention.
 pub fn play_context_from_state(

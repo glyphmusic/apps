@@ -24,6 +24,15 @@ export interface StatsSummary {
   months: { month: string; ms: number }[];
   /** Years with data, newest first ("2026"). */
   years: string[];
+  /** Time in Jams with someone else, and with whom (most time first). */
+  jam_ms?: number;
+  jam_people?: JamPerson[];
+}
+
+export interface JamPerson {
+  handle: string;
+  ms: number;
+  avatar?: string | null;
 }
 
 export interface StatsRecap {

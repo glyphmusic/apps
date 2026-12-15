@@ -100,10 +100,12 @@
   .cb-host { position: fixed; inset: 0; z-index: 0; pointer-events: none; overflow: hidden; contain: strict; background: #050505; transition: filter .18s ease-out; }
   .cb-host.blurred { filter: blur(14px) saturate(1.1); }
   .cb { position: absolute; inset: 0; overflow: hidden; background: linear-gradient(160deg, rgba(var(--c0), .95), rgba(var(--c0), .55) 60%, #050505), #050505; }
-  .b { position: absolute; width: 70vmax; height: 70vmax; border-radius: 50%; filter: blur(90px); opacity: .75; will-change: transform; }
-  .b1 { left: -18vmax; top: -22vmax; background: radial-gradient(circle, rgb(var(--c1)) 0%, rgba(var(--c1), 0) 68%); animation: drift1 26s ease-in-out infinite alternate; }
-  .b2 { right: -20vmax; bottom: -26vmax; background: radial-gradient(circle, rgb(var(--c2)) 0%, rgba(var(--c2), 0) 68%); opacity: .6; animation: drift2 32s ease-in-out infinite alternate; }
-  .b3 { left: 30%; top: 25%; width: 55vmax; height: 55vmax; background: radial-gradient(circle, rgb(var(--c1)) 0%, rgba(var(--c1), 0) 70%); opacity: .5; animation: drift3 38s ease-in-out infinite alternate; }
+  /* No CSS blur: soft radial gradients look the same and stay cheap while drifting
+     (blur(90px) on three moving full-window layers made opening Now Playing stutter). */
+  .b { position: absolute; width: 70vmax; height: 70vmax; opacity: .75; will-change: transform; }
+  .b1 { left: -18vmax; top: -22vmax; background: radial-gradient(circle closest-side, rgba(var(--c1), 1) 0%, rgba(var(--c1), .55) 35%, rgba(var(--c1), .18) 65%, rgba(var(--c1), 0) 100%); animation: drift1 26s ease-in-out infinite alternate; }
+  .b2 { right: -20vmax; bottom: -26vmax; background: radial-gradient(circle closest-side, rgba(var(--c2), 1) 0%, rgba(var(--c2), .55) 35%, rgba(var(--c2), .18) 65%, rgba(var(--c2), 0) 100%); opacity: .6; animation: drift2 32s ease-in-out infinite alternate; }
+  .b3 { left: 30%; top: 25%; width: 55vmax; height: 55vmax; background: radial-gradient(circle closest-side, rgba(var(--c1), 1) 0%, rgba(var(--c1), .55) 35%, rgba(var(--c1), .18) 65%, rgba(var(--c1), 0) 100%); opacity: .5; animation: drift3 38s ease-in-out infinite alternate; }
   /* Keeps white lyrics readable on bright covers. */
   .shade { position: absolute; inset: 0; background: rgba(0, 0, 0, .26); }
   .still .b { animation: none; }

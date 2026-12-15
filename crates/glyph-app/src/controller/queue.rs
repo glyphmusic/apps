@@ -97,9 +97,21 @@ impl Core {
     }
 
     pub fn queue_remove_upcoming(&self, index: usize) {
+        let mut recorded = false;
         {
             let mut st = self.st();
+            if st.config.taste.is_server_mode() && index >= st.queue.manual_len() {
+                if let Some(place) = crate::taste::queue_place(&st) {
+                    if let Some(track) = st.queue.upcoming().get(index).copied().cloned() {
+                        recorded = true;
+                        st.library.taste.record_misfit(&track, &place, glyph_protocol::taste::MisfitKind::Removed, glyph_core::paths::now_unix());
+                    }
+                }
+            }
             st.queue.remove(index);
+        }
+        if recorded {
+            self.library_changed_soon();
         }
         self.queue_changed();
         self.emit_queue();

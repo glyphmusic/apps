@@ -3,7 +3,7 @@
   import { tick } from "svelte";
   import { app } from "../../state.svelte";
   import { backend } from "../../api/backend";
-  import type { ChartTarget, DiscoveredProfile, Profile, PublicSearch } from "../../api/types";
+  import { fansOf, type ChartTarget, type DiscoveredProfile, type Profile, type PublicSearch } from "../../api/types";
   import { t, tf } from "../../i18n.svelte";
   import { imageOf } from "../../collab.svelte";
   import { fx } from "../../ui.svelte";
@@ -36,7 +36,7 @@
       value: JSON.stringify([target.artist, target.title]),
       label: tf("discover.fans", { name: target.title ?? target.artist }),
       icon: target.title ? "music-2" : "user-round",
-      rows: profiles.filter((p) => p.fans.includes(i)),
+      rows: fansOf(profiles, i),
     })).filter((o) => o.rows.length),
   ]);
   const PREVIEW = 4;

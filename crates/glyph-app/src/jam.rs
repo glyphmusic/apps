@@ -337,6 +337,96 @@ pub fn jam_active() -> bool {
     lock(&rt().jam).jam.is_some()
 }
 
+/// `track` was picked by this person, so it may shape their recommendations
+/// and play counts. In a jam only the songs they added themselves do; the
+/// host's own list counts for the host. Take it before the `st` lock
+/// (jam -> st).
+pub fn picked_by_me(track: &Track) -> bool {
+    let u = lock(&rt().jam);
+    let Some(j) = u.jam.as_ref() else { return true };
+    let key = j
+        .state
+        .now
+        .as_ref()
+        .filter(|n| same_song(&n.track, track))
+        .map(|n| track_key(&n.track))
+        .unwrap_or_else(|| track_key(track));
+    let by = j
+        .state
+        .queue
+        .iter()
+        .find(|i| i.id == key)
+        .map(|i| &i.by)
+        .or_else(|| j.by.get(&key))
+        .or_else(|| j.picked.get(&key));
+    match by {
+        Some(h) => *h == j.me,
+        None => j.host,
+    }
+}
+
+/// Remembers who added each song and counts the time in the jam (while
+/// music plays, with someone else in it) for the statistics.
+fn tick_stats(core: &Core) {
+    let flush = {
+        let mut u = lock(&rt().jam);
+        let Some(j) = u.jam.as_mut() else { return };
+        if j.picked.len() > 2_000 {
+            j.picked.clear();
+        }
+        for i in &j.state.queue {
+            j.picked.insert(i.id.clone(), i.by.clone());
+        }
+        for (k, by) in &j.by {
+            j.picked.insert(k.clone(), by.clone());
+        }
+        let now = Instant::now();
+        let last = j.stats_at.replace(now);
+        let playing = j.state.now.as_ref().is_some_and(|n| n.playing) && (j.host || j.state.host_online);
+        if let (true, Some(last)) = (playing, last) {
+            // Long gaps (sleep, a stalled app) are not time together.
+            j.stats_ms += now.duration_since(last).min(Duration::from_secs(5)).as_millis() as u64;
+        }
+        (j.stats_ms >= 60_000).then(|| take_stats(j))
+    };
+    if let Some((ms, people)) = flush {
+        write_stats(core, ms, &people);
+    }
+}
+
+fn take_stats(j: &mut Jam) -> (u64, Vec<(String, Option<String>)>) {
+    let ms = std::mem::take(&mut j.stats_ms);
+    let people = j.state.members.iter().filter(|m| m.handle != j.me).map(|m| (m.handle.clone(), m.avatar.clone())).collect();
+    (ms, people)
+}
+
+fn write_stats(core: &Core, ms: u64, people: &[(String, Option<String>)]) {
+    if ms == 0 || people.is_empty() {
+        return;
+    }
+    {
+        let mut st = core.st();
+        if !st.config.stats.enabled {
+            return;
+        }
+        st.library.stats.add_jam_time(ms, people, glyph_core::stats::When::now());
+    }
+    core.library_changed_soon();
+}
+
+/// Writes the jam time counted so far (opening the statistics).
+pub fn flush_stats(core: &Core) {
+    let taken = lock(&rt().jam).jam.as_mut().map(take_stats);
+    if let Some((ms, people)) = taken {
+        write_stats(core, ms, &people);
+    }
+}
+
+/// A person's picture for the statistics (fetched when not here yet).
+pub fn person_avatar_url(core: &Core, handle: &str, sha: Option<String>) -> Option<String> {
+    avatar_url(core, handle, sha)
+}
+
 /// Discord: the jam as `(party_id, people, max, join_link)`.
 pub fn discord_party() -> Option<(String, usize, usize, String)> {
     use std::hash::{Hash, Hasher};
@@ -545,6 +635,12 @@ struct Jam {
     claiming: bool,
     /// Newest feed entry already shown (server ms).
     feed_seen: u64,
+    /// Song key -> handle of who added it, kept after the song left the
+    /// queue (so it is still known once it plays).
+    picked: HashMap<String, String>,
+    /// Jam time not yet written to the statistics.
+    stats_at: Option<Instant>,
+    stats_ms: u64,
 }
 
 impl Jam {
@@ -590,6 +686,9 @@ impl Jam {
             host_gone: None,
             claiming: false,
             feed_seen,
+            picked: HashMap::new(),
+            stats_at: None,
+            stats_ms: 0,
         }
     }
 
@@ -1241,7 +1340,9 @@ fn demote(core: &Arc<Core>) {
 
 /// Back to normal after a jam: tempo, the own queue (never keeping the jam
 /// queue), nothing shown that is not loaded here.
-fn after(core: &Core, j: Jam) {
+fn after(core: &Core, mut j: Jam) {
+    let (ms, people) = take_stats(&mut j);
+    write_stats(core, ms, &people);
     if !j.host {
         if (j.speed - 1.0).abs() > f32::EPSILON {
             if let Some(p) = &core.player {
@@ -1534,6 +1635,7 @@ fn jam_tick(core: &Arc<Core>) {
     if clock_due {
         clock_sample(core);
     }
+    tick_stats(core);
     if host {
         resume(core);
         maybe_publish(core);

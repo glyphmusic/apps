@@ -2343,6 +2343,13 @@ impl ServerClient {
         Self::json_of(self.authed(reqwest::Method::GET, "/v1/sync/pull", token).query(&[("since", since)])).await
     }
 
+    /// `PUT /v1/share/match`: a link to a Taste Match picture (PNG).
+    pub async fn share_match(&self, token: &str, with: &str, score: u32, png: Vec<u8>) -> Result<String> {
+        let req = self.authed(reqwest::Method::PUT, "/v1/share/match", token).query(&[("with", with), ("score", &score.to_string())]);
+        let value: serde_json::Value = Self::json_of(req.header("content-type", "image/png").body(png)).await?;
+        value["url"].as_str().map(str::to_string).ok_or_else(|| anyhow!("server sent no link"))
+    }
+
     pub async fn upload_cover(&self, token: &str, sha256: &str, bytes: Vec<u8>) -> Result<()> {
         Self::check(self.authed(reqwest::Method::PUT, &format!("/v1/sync/covers/{sha256}"), token).body(bytes).send().await?).await?;
         Ok(())

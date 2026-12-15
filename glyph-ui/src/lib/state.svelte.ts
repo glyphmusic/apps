@@ -925,6 +925,25 @@ class App {
   }
   setRepeat(mode: RepeatMode) { this.optimistic({ repeat: mode }); return backend().call("set_repeat", { mode }); }
   setLoop(a: number | null, b: number | null) { this.optimistic({ loop_a: a, loop_b: b }); return backend().call("set_loop", { a, b }); }
+  /** A-B section saved for this song (it then plays only that part). */
+  loopSaved(tr: Track | null | undefined) { return !!tr && !!this.config.player.saved_loops?.[trackKey(tr)]; }
+  /** Saves the current A-B section for `tr`, or forgets it. */
+  saveLoop(tr: Track, on: boolean, quiet = false) {
+    const a = this.player.loop_a, b = this.player.loop_b, k = trackKey(tr);
+    if (on && (a == null || b == null || b <= a)) return;
+    void this.setConfig((c) => {
+      const m = { ...(c.player.saved_loops ?? {}) };
+      if (on) m[k] = [a!, b!]; else delete m[k];
+      c.player.saved_loops = m;
+    });
+    if (!quiet) this.toast(t(on ? "loop.saved" : "loop.forgotten"));
+  }
+  /** Turns the A-B loop off; a section saved for the song is forgotten too. */
+  clearLoop() {
+    const cur = this.player.current;
+    if (this.loopSaved(cur)) this.saveLoop(cur!, false);
+    return this.setLoop(null, null);
+  }
   get volume() { return this.player.muted ? 0 : this.player.volume; }
 
   private optimistic(p: Partial<PlayerState>) { this.setPlayer({ ...this.player, ...p }, p); }
@@ -1230,13 +1249,13 @@ class App {
     ) ?? null;
   }
   /** Saves a mix as a playlist, or removes its unchanged saved copy again. */
-  async toggleMixPlaylist(name: string, tracks: Track[]) {
+  async toggleMixPlaylist(name: string, tracks: Track[], mix?: { id: string; label: string }) {
     const own = this.savedMixPlaylist(name, tracks);
     if (own) {
       await this.deletePlaylist(own.id);
       this.toast(t("taste.mix.removed_playlist"), "ok");
     } else if (tracks.length) {
-      await this.createPlaylist(name, tracks);
+      await backend().call<string>("playlist_create", { name, tracks, mixId: mix?.id, mixLabel: mix?.label });
       this.toast(t("taste.mix.saved_playlist"), "ok");
     }
   }

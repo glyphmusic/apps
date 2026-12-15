@@ -2104,6 +2104,11 @@ export class WebAccountManager {
       profile_activity: async () => this.runAuthed((token) => server.profileActivity(token)),
       profile_discover: async (a) => this.runAuthed((token) => server.profileDiscover(a.targets, token)),
 
+      share_match: async (a) => {
+        const png = Uint8Array.from(atob(String(a.image ?? "")), (c) => c.charCodeAt(0));
+        return this.runAuthed((token) => server.shareMatch(token, String(a.with ?? ""), Number(a.score ?? 0), png));
+      },
+
       profile_follow: async (a) => {
         const handle = String(a.handle ?? "").trim().replace(/^@/, "");
         return this.runAuthed((token) => server.profileFollow(handle, Boolean(a.on), token));

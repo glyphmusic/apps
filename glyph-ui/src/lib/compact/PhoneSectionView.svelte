@@ -179,7 +179,7 @@
   }
   // Saving again removes the copy, but only while it is unchanged.
   const savedCopy = $derived(!!app.savedMixPlaylist(section.title, tracks));
-  const saveAsPlaylist = () => app.toggleMixPlaylist(section.title, tracks);
+  const saveAsPlaylist = () => app.toggleMixPlaylist(section.title, tracks, section.mix);
 </script>
 
 <div class="sv" bind:clientWidth={w}>

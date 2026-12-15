@@ -449,7 +449,7 @@ async fn radio_tracks(core: &Arc<Core>, b: &glyph_core::Backend, picked: &[Track
 /// Plays the radio songs. `append`: they go on after the ended queue
 /// (`ended_on`) instead of replacing it.
 /// `song`: a song radio; its songs become a playlist (see [`song_radio_playlist`]).
-fn finish_radio(core: &Arc<Core>, tracks: Vec<Track>, error: Option<String>, title: &str, append: bool, ended_on: Option<String>, song: Option<Track>) {
+fn finish_radio(core: &Arc<Core>, tracks: Vec<Track>, error: Option<String>, title: &str, append: bool, ended_on: Option<String>, song: Option<Track>, radio_artist: &str) {
     let label = tr(lang(core), "queue.radio_from", &[("title", title)]);
     match (tracks.is_empty(), error) {
         (false, _) if append => {
@@ -463,6 +463,8 @@ fn finish_radio(core: &Arc<Core>, tracks: Vec<Track>, error: Option<String>, tit
                     let f = st.queue.skip_next().cloned();
                     if f.is_some() {
                         st.context = Some(label);
+                        st.playing_from = None;
+                        st.radio_artist = Some(radio_artist.to_owned());
                     }
                     f
                 } else {
@@ -477,7 +479,9 @@ fn finish_radio(core: &Arc<Core>, tracks: Vec<Track>, error: Option<String>, tit
         }
         (false, _) => match song {
             Some(seed) => song_radio_playlist(core, seed, tracks),
-            None => core.play_list(tracks, 0, Some(label)),
+            None => core.play_list_from(tracks, 0, Some(label), crate::controller::PlayFrom {
+                radio_artist: Some(radio_artist.to_owned()), ..Default::default()
+            }),
         },
         (true, e) => {
             let err_msg = e.as_deref().unwrap_or("radio_empty").to_string();
@@ -511,12 +515,14 @@ fn song_radio_playlist(core: &Arc<Core>, seed: Track, tracks: Vec<Track>) {
     let all: Vec<Track> = std::iter::once(seed).chain(tracks.into_iter().filter(|t| track_key(t) != key)).take(limit).collect();
     let id = {
         let mut st = core.st();
+        let origin = glyph_core::taste::MisfitPlace::of_radio(&st.library.taste, &all[0].artist).map(|p| p.origin());
         let old = st.library.playlists.iter().find(|p| p.name == name).map(|p| p.id.clone());
         let id = match old {
             Some(id) => id,
             None => st.library.create_playlist(&name).id.clone(),
         };
         if let Some(p) = st.library.playlist_mut(&id) {
+            p.origin = origin;
             p.tracks = all.clone();
         }
         id
@@ -572,7 +578,7 @@ fn radio_from_seeds(core: &Arc<Core>, seeds: Vec<Track>, exclude: HashSet<String
     let core = core.clone();
     crate::rt::spawn(async move {
         let (tracks, error) = radio_tracks(&core, &b, &picked, &skip).await;
-        finish_radio(&core, tracks, error, &title, append, ended_on, song);
+        finish_radio(&core, tracks, error, &title, append, ended_on, song, &picked[0].artist);
     });
 }
 
@@ -664,7 +670,7 @@ pub fn on_queue_end(core: &Arc<Core>, auto: bool) -> bool {
         drop_unwanted(core, &mut scored);
         if !scored.is_empty() {
             toast(core, "toast.radio", Some(json!({ "title": current.title })), None, "ok");
-            finish_radio(core, scored.into_iter().map(|(t, _)| t).collect(), None, &current.title, true, Some(key), None);
+            finish_radio(core, scored.into_iter().map(|(t, _)| t).collect(), None, &current.title, true, Some(key), None, &current.artist);
             return true;
         }
     }
@@ -870,6 +876,7 @@ fn drift_refill(core: &Arc<Core>, ended: bool) {
                     if f.is_some() {
                         st.context = Some(label);
                         st.playing_from = None;
+                        st.radio_artist = seeds.first().map(|seed| seed.artist.clone());
                         d.g().playing_from = None;
                     }
                     f
@@ -1392,8 +1399,20 @@ pub fn stats_insights(core: C, timeline: bool) -> Value {
     json!({ "months": months, "current": ranked(current), "dormant": ranked(dormant), "tags": tags })
 }
 
+/// The people most time was spent with in Jams.
+fn jam_people_json(core: &Core, s: &stats::MonthStats) -> Vec<Value> {
+    stats::top_jam_people(s, 10)
+        .into_iter()
+        .map(|(handle, p)| {
+            let avatar = crate::jam::person_avatar_url(core, &handle, p.avatar.clone());
+            json!({ "handle": handle, "ms": p.ms, "avatar": avatar })
+        })
+        .collect()
+}
+
 pub fn stats_summary(core: C, range: String) -> Value {
     flush_stats(core);
+    crate::jam::flush_stats(core);
     let r = match range.as_str() {
         "last_month" => Range::LastMonth,
         "year" => Range::Year,
@@ -1411,11 +1430,13 @@ pub fn stats_summary(core: C, range: String) -> Value {
         "top_artists": top_artists_json(&s, 10), "top_tracks": top_tracks_json(&s, 10),
         "hours": padded(s.hours.clone(), 24), "weekdays": padded(s.weekdays.clone(), 7),
         "months": months_json(months), "years": st.library.stats.years(),
+        "jam_ms": s.jam_ms, "jam_people": jam_people_json(core, &s),
     })
 }
 
 pub fn stats_recap(core: C, year: String) -> Value {
     flush_stats(core);
+    crate::jam::flush_stats(core);
     let st = core.st();
     let s = st.library.stats.year(&year);
     let months: Vec<(String, u64)> = st.library.stats.by_month().into_iter().filter(|(m, _)| m.starts_with(year.as_str())).collect();
@@ -1424,6 +1445,7 @@ pub fn stats_recap(core: C, year: String) -> Value {
         "top_artists": top_artists_json(&s, 5), "top_tracks": top_tracks_json(&s, 50),
         "hours": padded(s.hours.clone(), 24), "weekdays": padded(s.weekdays.clone(), 7),
         "months": months_json(months),
+        "jam_ms": s.jam_ms, "jam_people": jam_people_json(core, &s),
     })
 }
 
@@ -1495,7 +1517,8 @@ pub fn set_playing_from(core: C, list: Option<ListKey>) {
 /// Hook: a song was skipped within 30 s (next to `library.record_skip`).
 pub fn on_skip(core: &Arc<Core>, track: Option<&Track>) {
     if let (Some(d), Some(t)) = (core.discover(), track) {
-        let refresh = {
+        let song_only = core.st().library.taste.temporary_skip(t, glyph_core::paths::now_unix());
+        let refresh = !song_only && {
             let mut g = d.g();
             g.drift.as_mut().is_some_and(|dr| {
                 if !dr.generated.contains(&track_key(t)) { return false; }
@@ -1766,9 +1789,12 @@ pub fn on_song_ended(core: &Arc<Core>) {
             }
         }
     }
+    // In a jam only the songs this person added count (jam -> st).
+    let cur = core.st().current.clone();
+    let counts = cur.as_ref().is_none_or(crate::jam::picked_by_me);
     {
         let mut st = core.st();
-        if st.config.taste.enabled && !st.outcome_recorded {
+        if counts && st.config.taste.enabled && !st.outcome_recorded {
             if let Some(cur) = st.current.clone() {
                 let dur = cur.duration_ms.unwrap_or(180_000);
                 let hour = glyph_core::taste::local_hour();
@@ -1902,13 +1928,18 @@ fn tick_stats(core: &Arc<Core>, d: &Discover, ps: Option<&glyph_audio::PlayerSta
         add_time(core, &t, ms);
     }
     if let Some(t) = listen {
+        // Statistics count every song; in a jam only the songs this person
+        // added shape what they are recommended (jam -> st).
+        let mine = crate::jam::picked_by_me(&t);
         {
             let mut st = core.st();
             st.listen_counted = true;
-            st.library.record_listen(&t, glyph_core::paths::now_unix());
-            let from = core.discover().and_then(|d| d.g().playing_from.clone());
-            if let Some(l) = from {
-                st.library.record_list_use(&l, 1.0, glyph_core::paths::now_unix());
+            if mine {
+                st.library.record_listen(&t, glyph_core::paths::now_unix());
+                let from = core.discover().and_then(|d| d.g().playing_from.clone());
+                if let Some(l) = from {
+                    st.library.record_list_use(&l, 1.0, glyph_core::paths::now_unix());
+                }
             }
             if st.config.stats.enabled {
                 st.library.stats.add_play(&t, When::now());

@@ -22,6 +22,7 @@ pub const SYNC_KIND: &str = "stats";
 const MAX_ARTISTS: usize = 500;
 const MAX_TRACKS: usize = 1000;
 const MAX_ALBUMS: usize = 300;
+const MAX_JAM_PEOPLE: usize = 100;
 /// Months kept on this device (older ones fold into `earlier`).
 const KEEP_MONTHS: usize = 25;
 
@@ -167,6 +168,25 @@ pub struct MonthStats {
     /// The device this month was counted on (one month = one device).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub device: Option<DeviceInfo>,
+    /// Time in a Jam with someone else while music played.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub jam_ms: u64,
+    /// @handle (without `@`) -> time in a Jam together.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub jam_people: BTreeMap<String, JamPerson>,
+}
+
+fn is_zero(v: &u64) -> bool {
+    *v == 0
+}
+
+/// Someone this person was in a Jam with.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct JamPerson {
+    pub ms: u64,
+    /// sha256 of their profile picture, as last seen.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub avatar: Option<String>,
 }
 
 impl MonthStats {
@@ -186,6 +206,10 @@ impl MonthStats {
         }
         for (key, ms) in &mut delta.sources {
             *ms = ms.saturating_sub(baseline.sources.get(key).copied().unwrap_or(0));
+        }
+        delta.jam_ms = delta.jam_ms.saturating_sub(baseline.jam_ms);
+        for (key, p) in &mut delta.jam_people {
+            p.ms = p.ms.saturating_sub(baseline.jam_people.get(key).map_or(0, |o| o.ms));
         }
         for (dst, old) in [(&mut delta.hours, &baseline.hours), (&mut delta.weekdays, &baseline.weekdays), (&mut delta.days, &baseline.days)] {
             for (i, d) in dst.iter_mut().enumerate() { *d = d.saturating_sub(old.get(i).copied().unwrap_or(0)); }
@@ -217,6 +241,11 @@ impl MonthStats {
         if self.device.is_none() {
             self.device = other.device.clone();
         }
+        self.jam_ms = self.jam_ms.max(other.jam_ms);
+        for (k, p) in &other.jam_people {
+            let e = self.jam_people.entry(k.clone()).or_insert_with(|| p.clone());
+            e.ms = e.ms.max(p.ms);
+        }
         for (dst, src) in [(&mut self.hours, &other.hours), (&mut self.weekdays, &other.weekdays), (&mut self.days, &other.days)] {
             dst.resize(dst.len().max(src.len()), 0);
             for (d, s) in dst.iter_mut().zip(src) { *d = (*d).max(*s); }
@@ -243,6 +272,12 @@ impl MonthStats {
             v.sort_by(|a, b| b.1.ms.cmp(&a.1.ms));
             v.truncate(MAX_ALBUMS);
             self.albums = v.into_iter().collect();
+        }
+        if self.jam_people.len() > MAX_JAM_PEOPLE {
+            let mut v: Vec<_> = std::mem::take(&mut self.jam_people).into_iter().collect();
+            v.sort_by(|a, b| b.1.ms.cmp(&a.1.ms));
+            v.truncate(MAX_JAM_PEOPLE);
+            self.jam_people = v.into_iter().collect();
         }
     }
 
@@ -285,6 +320,14 @@ impl MonthStats {
         }
         for (k, ms) in &other.sources {
             *self.sources.entry(k.clone()).or_default() += ms;
+        }
+        self.jam_ms += other.jam_ms;
+        for (k, p) in &other.jam_people {
+            let e = self.jam_people.entry(k.clone()).or_default();
+            e.ms += p.ms;
+            if p.avatar.is_some() {
+                e.avatar = p.avatar.clone();
+            }
         }
         for (dst, src) in [(&mut self.hours, &other.hours), (&mut self.weekdays, &other.weekdays), (&mut self.days, &other.days)] {
             if dst.len() < src.len() {
@@ -434,6 +477,27 @@ impl Stats {
         m.trim();
     }
 
+    /// `ms` in a Jam with `people` (@handle, picture sha) while music played.
+    pub fn add_jam_time(&mut self, ms: u64, people: &[(String, Option<String>)], when: When) {
+        if ms == 0 || people.is_empty() {
+            return;
+        }
+        let m = self.month_mut(&when);
+        if m.device.is_none() {
+            m.device = Some(DeviceInfo::this());
+        }
+        m.jam_ms += ms;
+        for (handle, avatar) in people {
+            let p = m.jam_people.entry(handle.clone()).or_default();
+            p.ms += ms;
+            if avatar.is_some() {
+                p.avatar = avatar.clone();
+            }
+        }
+        m.trim();
+        self.prune();
+    }
+
     /// A song skipped within 30 s (the song is counted only if it was
     /// already in this month's list, so skips alone never fill it).
     pub fn add_skip(&mut self, track: Option<&Track>, when: When) {
@@ -574,6 +638,14 @@ pub fn top_artists(s: &MonthStats, n: usize) -> Vec<(String, ArtistStat)> {
     // more than once. Keep the first (biggest) entry per name.
     let mut seen = std::collections::HashSet::new();
     v.retain(|(name, _)| seen.insert(name.trim().to_lowercase()));
+    v.truncate(n);
+    v
+}
+
+/// The people most time was spent with in Jams.
+pub fn top_jam_people(s: &MonthStats, n: usize) -> Vec<(String, JamPerson)> {
+    let mut v: Vec<(String, JamPerson)> = s.jam_people.iter().map(|(k, p)| (k.clone(), p.clone())).collect();
+    v.sort_by(|a, b| b.1.ms.cmp(&a.1.ms).then(a.0.cmp(&b.0)));
     v.truncate(n);
     v
 }

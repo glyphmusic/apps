@@ -382,6 +382,9 @@ fn decode_thread(
         }
         _ => None,
     };
+    if url.starts_with("http") && duration.is_some_and(|d| d > crate::http::MAX_CACHED_LENGTH) {
+        crate::http::skip_cache(url);
+    }
     let mut decoder = symphonia::default::get_codecs()
         .make(&track.codec_params, &DecoderOptions::default())
         .map_err(|e| format!("unsupported codec: {e}"))?;

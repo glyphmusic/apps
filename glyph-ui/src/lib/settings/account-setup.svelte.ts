@@ -19,7 +19,8 @@ export function makeSetup(kind: "register" | "invite" | "edit", handle: string, 
     kind, handle, pending: kind === "register", later: false, step: 0,
     name: profile?.display_name ?? "", color: profile?.color ?? "",
     avatar: profile?.avatar_url ?? "", banner: profile?.banner_url ?? "",
-    profile, public: !!profile?.public, show_top: !!profile?.show_top, show_artists: !!profile?.show_artists,
+    // A new account starts with a public profile; existing ones keep their choice.
+    profile, public: profile ? !!profile.public : kind === "register", show_top: !!profile?.show_top, show_artists: !!profile?.show_artists,
     feeds: {} as Record<string, boolean>,
   };
 }

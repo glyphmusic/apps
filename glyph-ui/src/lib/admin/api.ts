@@ -41,7 +41,7 @@ export interface AdminAccountRow {
   id: string; handle: string; created_at: number; device_limit: number; device_limit_set?: number | null;
   devices: number; last_seen?: number | null; sync_bytes: number; banned: boolean; admin: boolean;
   avatar?: string | null; banner?: string | null;
-  /** Badges an admin gave (`team`, `plugin`, `supporter`). */
+  /** Badges an admin gave (`team`, `plugin`, `supporter`, `bugcatcher`). */
   badges?: string[];
 }
 
@@ -52,7 +52,7 @@ export interface AdminAccount {
   devices: AdminDevice[]; used_bytes: number; banned: boolean; admin: boolean;
   private?: boolean;
   avatar?: string | null; banner?: string | null;
-  /** Badges an admin gave (`team`, `plugin`, `supporter`); `early` comes from the account age. */
+  /** Badges an admin gave (`team`, `plugin`, `supporter`, `bugcatcher`); `early` comes from the account age. */
   badges: string[];
   companion_blocked?: boolean;
 }

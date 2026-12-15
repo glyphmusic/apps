@@ -836,6 +836,19 @@ export const server = {
   profileDeleteImage: (token: string, kind: "avatar" | "banner") =>
     sendJson<void>("DELETE", `/v1/profile/${kind}`, undefined, token),
 
+  /** A short link to a Taste Match picture (PNG). */
+  shareMatch: async (token: string, withHandle: string, score: number, png: Uint8Array) => {
+    const q = new URLSearchParams({ with: withHandle.replace(/^@/, ""), score: String(Math.round(score)) });
+    const r = await fetch(`${BASE}/v1/share/match?${q}`, {
+      method: "PUT",
+      headers: { ...headers(false, token), "content-type": "image/png" },
+      body: png as BufferSource,
+      credentials: "omit",
+    });
+    if (!r.ok) return fail(r);
+    return ((await r.json()) as { url: string }).url;
+  },
+
   profilePutTop: (token: string, tracks: Track[], match_summary?: MatchSummary) =>
     sendJson<void>("PUT", "/v1/profile/top", { tracks: tracks.map(wireTrack), match_summary }, token),
 

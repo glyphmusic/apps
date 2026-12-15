@@ -40,6 +40,7 @@
   import Icon from "../components/Icon.svelte";
   import Crown from "../components/Crown.svelte";
   import ArtistName from "./lists/ArtistName.svelte";
+  import Ladybug from "./profile/Ladybug.svelte";
   import Avatar from "./profile/Avatar.svelte";
   import SkeletonRows from "./profile/SkeletonRows.svelte";
   import MoreRows from "./profile/MoreRows.svelte";
@@ -418,7 +419,7 @@
   /** The song playing now; the server drops it after 10 minutes, so an older one is a stale copy. */
   const nowTrack = $derived(p?.now?.track && (!p.now.at || Date.now() - p.now.at < 12 * 60_000) ? p.now.track : null);
   const BADGE_ICON: Record<string, string> = { team: "badge-check", plugin: "puzzle", supporter: "heart-fill", early: "sparkles" };
-  const badges = $derived((p?.badges ?? []).filter((b) => BADGE_ICON[b]));
+  const badges = $derived((p?.badges ?? []).filter((b) => b === "bugcatcher" || BADGE_ICON[b]));
   const joined = $derived(p?.created_at ? new Date(p.created_at).toLocaleDateString(undefined, { month: "short", year: "numeric" }) : "");
   /** Top artists, as the owner shares them (most listened, from their stats). */
   const topArtists = $derived((p?.top_artists ?? []).slice(0, 5));
@@ -541,7 +542,9 @@
           {@const tierName = t(`profile.supporter.tier.${tier}`)}
           <span class="bdg bdg-sup" role="img" aria-label="{t(`profile.badge.${b}`)} ({tierName})" use:tip={{ label: `${t(`profile.badge.${b}`)} (${tierName}) · ${t(`profile.badge.${b}.desc`)}`, wrap: true, tap: true }}><Crown {tier} size={13} /></span>
         {:else}
-          <span class="bdg" role="img" aria-label={t(`profile.badge.${b}`)} use:tip={{ label: `${t(`profile.badge.${b}`)} · ${t(`profile.badge.${b}.desc`)}`, wrap: true, tap: true }}><Icon name={BADGE_ICON[b]} size={12} /></span>
+          <span class="bdg" role="img" aria-label={t(`profile.badge.${b}`)} use:tip={{ label: `${t(`profile.badge.${b}`)} · ${t(`profile.badge.${b}.desc`)}`, wrap: true, tap: true }}>
+            {#if b === "bugcatcher"}<Ladybug size={16} />{:else}<Icon name={BADGE_ICON[b]} size={12} />{/if}
+          </span>
         {/if}
       {/each}
     </span>
@@ -625,7 +628,7 @@
             <div class="hinfo mob">
               <div class="name mob">
                 <div class="pic">
-                  <Avatar src={p.avatar} size={96} crown={p.supporter_tier} />
+                  <Avatar src={p.avatar} size={96} crown={p.supporter_tier} bugcatcher={badges.includes("bugcatcher")} />
                   {#if p.avatar}
                     <button class="avatar-preview" aria-label={t("profile.avatar")} aria-haspopup="dialog"
                       onclick={(e) => {
@@ -662,7 +665,7 @@
 
       <div class="name">
         <div class="pic">
-          <Avatar src={p.avatar} size={112} crown={p.supporter_tier} />
+          <Avatar src={p.avatar} size={112} crown={p.supporter_tier} bugcatcher={badges.includes("bugcatcher")} />
           {#if own}
             <button class="pen" aria-label={t("profile.image.change")} onclick={() => pickProfileImage(false)}><Icon name="pencil" size={20} color="#fff" /></button>
           {/if}
@@ -933,6 +936,7 @@
   .an { min-width: 0; font-size: var(--md); font-weight: 500; }
   /* Badges next to the handle, and followers / following / joined under it. */
   .hrow { display: flex; align-items: center; gap: 10px; min-width: 0; }
+  .name.mob .hrow { flex-wrap: wrap; gap: 5px 10px; }
   .hrow .handle { min-width: 0; }
   .bdgs { display: flex; flex: none; gap: 4px; }
   .bdg { width: 22px; height: 22px; border-radius: 6px; display: grid; place-items: center; background: rgba(255, 255, 255, .08); color: rgba(255, 255, 255, .7); }

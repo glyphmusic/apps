@@ -855,11 +855,23 @@ pub struct PlayerPrefs {
     /// Size of the card (the user can resize it freely).
     pub mini_card_w: f32,
     pub mini_card_h: f32,
+    /// A-B sections saved per song ("title|artist", lowercased): the song
+    /// then plays only that part, over and over.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub saved_loops: BTreeMap<String, [f64; 2]>,
 }
 
 impl Default for PlayerPrefs {
     fn default() -> Self {
-        Self { volume: 1.0, shuffle: false, repeat: "off".into(), show_queue: false, mini_on_top: true, mini_large: false, mini_card_w: 300.0, mini_card_h: 384.0 }
+        Self { volume: 1.0, shuffle: false, repeat: "off".into(), show_queue: false, mini_on_top: true, mini_large: false, mini_card_w: 300.0, mini_card_h: 384.0, saved_loops: BTreeMap::new() }
+    }
+}
+
+impl PlayerPrefs {
+    /// The section saved for a song, keyed like the UI's `trackKey`.
+    pub fn saved_loop(&self, title: &str, artist: &str) -> Option<(f64, f64)> {
+        let key = format!("{}|{}", title.trim().to_lowercase(), artist.trim().to_lowercase());
+        self.saved_loops.get(&key).map(|[a, b]| (*a, *b)).filter(|(a, b)| b > a)
     }
 }
 

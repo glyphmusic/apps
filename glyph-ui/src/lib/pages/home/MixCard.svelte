@@ -30,7 +30,7 @@
   // Saved = an unchanged copy of the mix is in the library (same name and
   // songs); tapping again removes it. A copy the user changed is left alone.
   const saved = $derived(!!app.savedMixPlaylist(mix.title, mix.tracks));
-  const saveMix = () => app.toggleMixPlaylist(mix.title, mix.tracks);
+  const saveMix = () => app.toggleMixPlaylist(mix.title, mix.tracks, { id: mix.id, label });
 
   function playMix() {
     if (mix.tracks.length) app.play(mix.tracks, 0, mix.title, app.mixKey(mix));

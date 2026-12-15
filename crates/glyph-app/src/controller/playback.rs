@@ -77,6 +77,7 @@ impl Core {
                 st.library.record_use(&glyph_core::Library::artist_id(a), 1.0, now);
                 library_touched = true;
             }
+            st.radio_artist = from.radio_artist;
             st.playing_from = from.list;
             st.recent_artist_ctx = from.artist.clone();
             st.pending_recent_artist = from.artist.map(|a| (a, Some(track.clone())));
@@ -130,6 +131,7 @@ impl Core {
             let first = st.queue.set_shuffled(tracks).cloned();
             st.config.player.shuffle = true;
             st.context = context;
+            st.radio_artist = None;
             st.playing_from = from.list;
             st.recent_artist_ctx = from.artist.clone();
             st.pending_recent_artist = from.artist.zip(first.clone()).map(|(a, t)| (a, Some(t)));
@@ -153,11 +155,16 @@ impl Core {
             return;
         }
         let ps_prev = if adopted.is_none() { self.player_state() } else { None };
+        // In a jam only the songs this person added shape their taste and
+        // play counts (lock order jam -> st: asked before `st`).
+        let prev = self.st().current.clone();
+        let prev_mine = prev.as_ref().is_none_or(crate::jam::picked_by_me);
+        let mine = crate::jam::picked_by_me(&track);
         let seq = {
             let mut st = self.st();
             // Record the outgoing track's playback outcome when the user manually
             // switches to a different song (instead of pressing Next or letting it end).
-            if adopted.is_none() && !st.outcome_recorded && st.config.taste.enabled {
+            if prev_mine && adopted.is_none() && !st.outcome_recorded && st.config.taste.enabled {
                 if let Some(prev) = st.current.clone() {
                     let same_song = glyph_core::dedupe::track_key(&prev) == glyph_core::dedupe::track_key(&track);
                     let active_ps = (!st.player_stale).then_some(ps_prev.as_ref()).flatten();
@@ -182,6 +189,9 @@ impl Core {
                             now_s,
                         );
                     } else if !same_song && pos_ms >= 1_500 {
+                        if let Some(place) = st.current_place.clone().filter(|_| st.config.taste.is_server_mode()) {
+                            st.library.taste.record_misfit_skip(&prev, pos_ms, dur_ms, &place, now_s);
+                        }
                         st.library.taste.record_playback_outcome_ctx(
                             &prev,
                             pos_ms,
@@ -213,7 +223,10 @@ impl Core {
             st.upcoming_prefetched = adopted.is_some();
             st.error = None;
             st.loop_ab = None;
+            st.pending_saved_loop = st.config.player.saved_loop(&track.title, &track.artist);
             st.listen_counted = false;
+            // The queue may already point at the next list when a user changes songs.
+            st.current_place = crate::taste::misfit_place(&st);
             st.outcome_recorded = false;
             st.last_replay_s = 0;
             st.retried_expired = None;
@@ -231,7 +244,7 @@ impl Core {
             // played" stands for their songs (no row per song on top of it).
             let from_artist = st.recent_artist_ctx.as_ref().is_some_and(|a| glyph_core::dedupe::by_artist(&track.artist, a))
                 && !st.queue.current_is_manual();
-            if adopted.is_none() && st.config.taste.enabled && (st.queue.current_is_manual() || from_artist) {
+            if mine && adopted.is_none() && st.config.taste.enabled && (st.queue.current_is_manual() || from_artist) {
                 let ctx = crate::taste::play_context_from_state(
                     st.playing_from.as_ref(),
                     st.context.as_deref(),
@@ -251,7 +264,9 @@ impl Core {
                     .filter(|l| !matches!(l, glyph_core::ListKey::Recent));
                 st.library.push_recent_from(track.clone(), from_list);
             }
-            st.library.record_play(&track);
+            if mine {
+                st.library.record_play(&track);
+            }
             if let Some((name, art)) = artist_ctx {
                 st.library.push_recent_artist(&name, art);
             }
@@ -259,8 +274,9 @@ impl Core {
         };
         crate::jam::on_track_changed(self);
         crate::discover::on_track_started(self, &track);
+        if let Some(b) = self.backend() { b.note_played(&track); }
         // Report listen to the Glyph server for anonymous community charts.
-        if !track.id.starts_with("local:") && self.st().config.sharing.community_charts {
+        if mine && !track.id.starts_with("local:") && self.st().config.sharing.community_charts {
             if let Some(b) = self.backend() {
                 let tr = track.clone();
                 crate::rt::spawn(async move {

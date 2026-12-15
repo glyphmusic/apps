@@ -143,6 +143,14 @@ pub async fn profile_activity(core: C<'_>) -> Res<Value> {
     Ok(value)
 }
 
+/// A short link to a Taste Match picture (`image`: PNG as base64).
+pub async fn share_match(core: C<'_>, with: String, score: u32, image: String) -> Res<String> {
+    need_acct(core)?;
+    let b = need_backend(core)?;
+    let png = super::b64_decode(image.trim()).filter(|p| !p.is_empty()).ok_or_else(|| err(anyhow::anyhow!("not a picture")))?;
+    b.share_match(&with, score.min(100), png).await.map_err(err)
+}
+
 /// Follows a person (or stops); answers the new counts.
 pub async fn profile_follow(core: C<'_>, handle: String, on: bool) -> Res<Value> {
     need_acct(core)?;
@@ -185,7 +193,11 @@ pub async fn profile_settings(core: C<'_>) -> Res<Value> {
     let core = core.clone();
     let b = need_backend(&core)?;
     let s = b.profile_settings().await.map_err(err)?;
-    acc.g().settings = Some(s.clone());
+    {
+        let mut g = acc.g();
+        g.settings = Some(s.clone());
+        g.settings_checked = Some(Instant::now());
+    }
     Ok(settings_value(&core, &acc, &s).await)
 }
 
@@ -281,7 +293,11 @@ async fn current_settings(core: &Arc<Core>, acc: &Arc<Acct>) -> Res<ProfileSetti
         return Ok(s);
     }
     let s = need_backend(core)?.profile_settings().await.map_err(err)?;
-    acc.g().settings = Some(s.clone());
+    {
+        let mut g = acc.g();
+        g.settings = Some(s.clone());
+        g.settings_checked = Some(Instant::now());
+    }
     Ok(s)
 }
 

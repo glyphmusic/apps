@@ -295,6 +295,11 @@ impl YouTube {
         }
         let audio = yt.resolve(video_id).await?;
         crate::ytdlp::register_playing_stream(&audio);
+        // Long songs load in blocks and only their start is kept.
+        if crate::ytdlp::long::is_long(&audio) {
+            crate::ytdlp::long::start(yt.clone(), self.http.clone(), &audio);
+            return Ok(PlaybackSource::Stream { provider: ProviderId::YouTube, url: audio.url, mime: audio.mime });
+        }
         let (runner, http, id) = (yt.clone(), self.http.clone(), video_id.to_string());
         tokio::spawn(async move {
             if let Err(e) = runner.audio_file(&http, &id).await {

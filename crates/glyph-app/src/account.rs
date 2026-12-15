@@ -14,7 +14,7 @@ mod shared_playlists;
 pub use profiles::{
     profile, profile_activity, profile_block, profile_discover, profile_favicon, profile_follow, profile_image, profile_pick_image, profile_playlist,
     profile_remove_image, profile_reorder_playlist, profile_set_image, profile_settings,
-    profile_toggle_playlist, profile_update,
+    profile_toggle_playlist, profile_update, share_match,
 };
 pub use shared_playlists::{
     collab_accept, collab_decline, collab_get, collab_invite, collab_invite_info, collab_refresh,
@@ -45,6 +45,8 @@ const SYNC_EVERY: Duration = Duration::from_secs(5 * 60);
 const SYNC_DEBOUNCE: Duration = Duration::from_secs(2);
 /// Recent songs for the profile are sent this long after the last change.
 const RECENT_DEBOUNCE: Duration = Duration::from_secs(5);
+/// Profile sharing settings are read again after this, in case another device changed them.
+const SETTINGS_REFRESH: Duration = Duration::from_secs(10 * 60);
 const RECENT_SHOWN: usize = 20;
 /// Most played songs sent to the profile.
 const TOP_SHOWN: usize = 10;
@@ -127,6 +129,9 @@ struct Inner {
     favicons: HashMap<String, Option<String>>,
     own_avatar: Option<String>,
     settings: Option<ProfileSettings>,
+    /// When the profile pushes last read `settings` from the server; another
+    /// device may have changed them since.
+    settings_checked: Option<Instant>,
     recent_gen: u64,
     recent_sent: Vec<String>,
     /// Last published songs and taste shares. Either can change independently.
@@ -1003,6 +1008,7 @@ impl Acct {
             g.last_sync = None;
             g.own_avatar = None;
             g.settings = None;
+            g.settings_checked = None;
             g.recent_sent.clear();
             g.top_sent = None;
             g.now_sent = None;
@@ -1291,18 +1297,21 @@ impl Acct {
             if !ok(&me.g()) || b.account() != owner {
                 return;
             }
-            let known = me.g().settings.as_ref().map(|p| (p.show_recent, p.show_top, p.show_artists));
-            let (on, top_on, artists_on) = match known {
-                Some(v) => v,
-                None => match b.profile_settings().await {
-                    Ok(p) => {
-                        let v = (p.show_recent, p.show_top, p.show_artists);
-                        me.g().settings = Some(p);
-                        v
+            let fresh = me.g().settings_checked.is_some_and(|at| at.elapsed() < SETTINGS_REFRESH);
+            if !fresh {
+                // Another device may have turned sharing on: read it again now and then.
+                if let Ok(p) = b.profile_settings().await {
+                    let mut g = me.g();
+                    let share = |s: &ProfileSettings| (s.public, s.show_top, s.taste_match.clone());
+                    if g.settings.as_ref().map(share) != Some(share(&p)) {
+                        g.top_sent = None;
                     }
-                    Err(_) => return,
-                },
-            };
+                    g.settings = Some(p);
+                    g.settings_checked = Some(Instant::now());
+                }
+            }
+            let known = me.g().settings.as_ref().map(|p| (p.show_recent, p.show_top, p.show_artists));
+            let Some((on, top_on, artists_on)) = known else { return };
             if top_on {
                 me.push_top(&b, generation).await;
             }
@@ -1394,7 +1403,11 @@ impl Acct {
             g.settings.as_ref().is_some_and(|p| p.public && matches!(p.taste_match.as_deref(), Some("everyone" | "mutual")))
         };
         let tracks = top_tracks(&self.core);
-        let match_summary = if share && !tracks.is_empty() {
+        if tracks.is_empty() {
+            // A device without listening stats yet must not wipe the songs another device sent.
+            return;
+        }
+        let match_summary = if share {
             match_summary(&self.core)
         } else {
             None

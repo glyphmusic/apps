@@ -33,6 +33,9 @@ impl Core {
         let did_skip;
         let did_manual_leave;
         let mut skipped: Option<Track> = None;
+        // In a jam only the songs this person added count (jam -> st).
+        let cur = self.st().current.clone();
+        let counts = cur.as_ref().is_none_or(crate::jam::picked_by_me);
         let (next, preloaded) = {
             let mut st = self.st();
             let active_ps = (!st.player_stale).then_some(ps_now.as_ref()).flatten();
@@ -49,11 +52,13 @@ impl Core {
             did_manual_leave = !auto && has_active;
             if did_skip {
                 if let Some(cur) = st.current.clone() {
-                    st.library.record_skip(&cur);
+                    if counts {
+                        st.library.record_skip(&cur);
+                    }
                     skipped = Some(cur);
                 }
             }
-            if did_manual_leave && st.config.taste.enabled && !st.outcome_recorded {
+            if counts && did_manual_leave && st.config.taste.enabled && !st.outcome_recorded {
                 if let Some(cur) = st.current.clone() {
                     let hour = glyph_core::taste::local_hour();
                     let is_weekend = glyph_core::taste::local_is_weekend();
@@ -74,6 +79,11 @@ impl Core {
                         is_weekend,
                         now_s,
                     );
+                    // Skipped in its first seconds while playing from something
+                    // Glyph made: maybe it does not fit there.
+                    if let Some(place) = st.current_place.clone().filter(|_| st.config.taste.is_server_mode()) {
+                        st.library.taste.record_misfit_skip(&cur, eff_pos_ms, eff_dur_ms, &place, now_s);
+                    }
                     st.outcome_recorded = true;
                 }
             }

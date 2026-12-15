@@ -554,6 +554,7 @@ impl Engine {
         }
         let id = self.alloc_id();
         self.set_track_state(&track, BackendKind::Native, is_preview, None);
+        skip_long_cache(&track, &url);
         let ctl = native::spawn_decoder(id, url.clone(), mime.clone(), self.tx.clone());
         self.pending_cur = Some(Pending { id, track, is_preview, url, mime, ctl: CancelOnDrop::new(ctl) });
         self.want_loudness();
@@ -985,6 +986,7 @@ impl Engine {
         }
         let id = self.alloc_id();
         self.next_load = Some((track.clone(), next_source));
+        skip_long_cache(&track, &url);
         let ctl = native::spawn_decoder(id, url.clone(), mime.clone(), self.tx.clone());
         self.pending_next = Some(Pending { id, track, is_preview, url, mime, ctl: CancelOnDrop::new(ctl) });
         self.want_loudness();
@@ -2065,5 +2067,12 @@ mod tests {
         for ev in events_rx.try_iter() {
             assert_ne!(ev, PlayerEvent::Ended);
         }
+    }
+}
+
+/// Long songs and videos (over 10 minutes) are streamed, never cached.
+fn skip_long_cache(track: &Track, url: &str) {
+    if url.starts_with("http") && track.duration_ms.is_some_and(|ms| ms > crate::http::MAX_CACHED_LENGTH.as_millis() as u64) {
+        crate::http::skip_cache(url);
     }
 }

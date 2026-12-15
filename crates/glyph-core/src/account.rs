@@ -2344,6 +2344,16 @@ impl Backend {
     }
 
     /// Most played songs, for profiles that show them.
+    /// A short link to a Taste Match picture with `with` (PNG bytes).
+    pub async fn share_match(&self, with: &str, score: u32, png: Vec<u8>) -> Result<String> {
+        let with = with.trim().trim_start_matches('@').to_string();
+        self.profile_call(move |c, t| {
+            let (with, png) = (with.clone(), png.clone());
+            async move { c.share_match(&t, &with, score, png).await }
+        })
+        .await
+    }
+
     pub async fn profile_push_top(&self, top: glyph_protocol::ProfileTop) -> Result<()> {
         self.profile_call(move |c, t| {
             let top = top.clone();

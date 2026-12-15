@@ -29,7 +29,7 @@ import { css, themeColors } from "../theme";
 import { SETTINGS_FILE_NAME, applySharedSettings, decodeSettings, encodeSettings, isSettingsCode, settingsToJson } from "./settings-share";
 import { WebEngine } from "./web-player";
 import { WebStats } from "./web-stats";
-import { activeBreaks, buildServerRecommendPayload, detectVersions, recordWebSessionEvent, excludedKeys, recordFatigue } from "./web-taste";
+import { activeBreaks, buildServerRecommendPayload, detectVersions, recordWebSessionEvent, excludedKeys, isTemporarySkip, recordFatigue } from "./web-taste";
 import { cancelSoon, installId, load, save, saveSoon, LibraryStorage, watchLibrary } from "./web-store";
 import { bgAdd, bgList, bgRemove } from "./bg-store";
 import { webPluginHandlers } from "./web-plugins";
@@ -1043,6 +1043,9 @@ export class WebBackend implements Backend {
     const gen = ++this.gen;
     const p = this.player;
     const key = trackKey(t);
+    // A section saved for this song: it plays only that part, over and over.
+    const saved = this.config.player.saved_loops?.[key];
+    if (saved && (start < saved[0] || start >= saved[1])) start = saved[0];
     const resumingRestored = !this.loaded && this.playTrackState?.key === key && start > 0;
     const cached = play ? this.peekResolvedTrack(t) : undefined;
     this.loaded = false;
@@ -1061,8 +1064,8 @@ export class WebBackend implements Backend {
       source: cached ? cached.provider : t.source,
       preview: cached ? cached.kind === "preview" : false,
       error: null,
-      loop_a: null,
-      loop_b: null,
+      loop_a: saved ? saved[0] : null,
+      loop_b: saved ? saved[1] : null,
       status: play ? "loading" : "paused",
     });
     this.saveSessionNow();
@@ -1166,19 +1169,19 @@ export class WebBackend implements Backend {
             for (const st of detectVersions(p.current.title)) {
               this.discovery.tasteStore.version_skips[st] = (this.discovery.tasteStore.version_skips[st] ?? 0) + 1;
             }
+            const ctx = this.drift?.isPick(p.current) || this.queue.context?.toLowerCase().includes("radio") || this.queue.context?.toLowerCase().includes("mix")
+              ? "radio"
+              : "unknown";
+            recordWebSessionEvent(this.discovery.tasteStore, {
+              title: p.current.title,
+              artist: p.current.artist,
+              album: p.current.album,
+              outcome: this.playTrackState.listenedMs < 20_000 ? "skipped_early" : "skipped_mid",
+              context: ctx,
+            });
           } else if (this.discovery.isSnoozed(p.current)) {
             this.discovery.refreshSnoozes();
           }
-          const ctx = this.drift?.isPick(p.current) || this.queue.context?.toLowerCase().includes("radio") || this.queue.context?.toLowerCase().includes("mix")
-            ? "radio"
-            : "unknown";
-          recordWebSessionEvent(this.discovery.tasteStore, {
-            title: p.current.title,
-            artist: p.current.artist,
-            album: p.current.album,
-            outcome: this.playTrackState.listenedMs < 20_000 ? "skipped_early" : "skipped_mid",
-            context: ctx,
-          });
           this.discovery.saveTaste();
         }
       }
@@ -1211,7 +1214,9 @@ export class WebBackend implements Backend {
       return;
     }
     const station = this.drift;
-    if (!back && station && station.observe(q.items[q.index], !auto && (this.playTrackState?.listenedMs ?? 0) < 30_000)) {
+    const skipped = !auto && (this.playTrackState?.listenedMs ?? 0) < 30_000;
+    if (!back && station && !(skipped && isTemporarySkip(this.discovery.tasteStore, q.items[q.index]))
+      && station.observe(q.items[q.index], skipped)) {
       station.steer(station.mode, this.library, this.discovery.tasteStore, this.config.audio.hide_explicit, true);
     }
     let i = q.index + (back ? -1 : 1);

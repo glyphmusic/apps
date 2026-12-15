@@ -263,7 +263,8 @@ async fn write_stream_to_disk(
 /// Saves a playing stream directly to disk in bounded 64 KiB buffered chunks
 /// (never buffering the full audio file in RAM; `.part` is cleaned up on failure).
 async fn cache_stream(http: reqwest::Client, t: Track, url: String, mime: Option<String>) {
-    if stream_cached(&t).is_some() {
+    // Long songs (over 10 minutes) keep only their link.
+    if stream_cached(&t).is_some() || t.duration_ms.is_some_and(|ms| ms > ytdlp::long::LONG_MS) {
         return;
     }
     let ext_of = |m: &str| match m {
@@ -468,6 +469,21 @@ fn config_needs_rebuild(old: &Config, new: &Config) -> bool {
 }
 
 impl Backend {
+    /// A song really started playing: its cached YouTube file stays (files
+    /// only loaded ahead leave the cache after two days).
+    pub fn note_played(&self, track: &Track) {
+        let id = if track.source == ProviderId::YouTube {
+            Some(track.id.clone())
+        } else {
+            let resolver = &self.cur().resolver;
+            resolver.pinned_override(track).filter(|p| p.source == ProviderId::YouTube).map(|p| p.id)
+                .or_else(|| resolver.cached_at(track, ProviderId::YouTube).map(|(m, _)| m.id))
+        };
+        if let Some(id) = id {
+            std::thread::spawn(move || ytdlp::mark_played(&id));
+        }
+    }
+
     /// Loads config side effects (cache dirs), checks `/v1/health` if a server
     /// is configured and decides the [`BackendMode`].
     pub async fn new(config: Config) -> anyhow::Result<Self> {
@@ -950,7 +966,8 @@ impl Backend {
             let (inner, cache) = (self.cur(), self.warm.clone());
             rt.spawn(async move {
                 let r = inner.resolve(&t).await.ok().flatten();
-                if !inner.config.storage.data_saver {
+                // Long tracks (over 10 min) keep only their link, no audio.
+                if !inner.config.storage.data_saver && !t.duration_ms.is_some_and(|ms| ms > ytdlp::long::LONG_MS) {
                     if let Some(Resolved { source: PlaybackSource::Stream { url, .. }, .. }) = &r {
                         if url.starts_with("https://") || url.starts_with("http://") {
                             let url = inner.live_server().map(|s| s.audio_quality_url(url, inner.config.audio.quality)).unwrap_or_else(|| url.clone());
@@ -1020,7 +1037,8 @@ impl Backend {
         let ok = self
             .spawn(async move {
                 let r = inner.resolve(&t).await.ok().flatten();
-                if !inner.config.storage.data_saver {
+                // Long tracks (over 10 min) keep only their link, no audio.
+                if !inner.config.storage.data_saver && !t.duration_ms.is_some_and(|ms| ms > ytdlp::long::LONG_MS) {
                     if let Some(Resolved { source: PlaybackSource::Stream { url, .. }, .. }) = &r {
                         if url.starts_with("https://") || url.starts_with("http://") {
                             let url = inner

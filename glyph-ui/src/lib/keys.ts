@@ -100,7 +100,7 @@ function run(id: string, focusSearch: () => void) {
     }
     case "loop_start": return app.setLoop(app.position, app.player.loop_b ?? null);
     case "loop_end": return app.setLoop(app.player.loop_a ?? 0, app.position);
-    case "loop_clear": return app.setLoop(null, null);
+    case "loop_clear": return app.clearLoop();
     // Opens the search field's dropdown where it is; App falls back to the search page.
     case "search": return focusSearch();
     case "lyrics": if (app.view !== "now_playing") app.navigate("now_playing"); else app.showLyrics = !app.showLyrics; return;

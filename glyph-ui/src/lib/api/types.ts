@@ -470,8 +470,19 @@ export interface DiscoveredProfile {
   follows: boolean;
   mutual: boolean;
   match_percent?: number | null;
+  /** Chart rows this person is a fan of (the song, or for a song row also its artist). */
   fans: number[];
+  /** Song rows whose exact song is on this person's profile; shown first. Older servers omit it. */
+  song_fans?: number[];
   artists: string[];
+}
+
+/** Profiles that are fans of chart row `index`, people with the song itself first. */
+export function fansOf(profiles: DiscoveredProfile[], index: number): DiscoveredProfile[] {
+  if (index < 0) return [];
+  const rows = profiles.filter((p) => p.fans.includes(index));
+  const song = (p: DiscoveredProfile) => (p.song_fans?.includes(index) ? 0 : 1);
+  return rows.sort((a, b) => song(a) - song(b));
 }
 
 export interface HomeFeeds {
@@ -696,7 +707,7 @@ export interface Profile {
   match_percent?: number | null;
   /** Account creation (ms). */
   created_at?: number;
-  /** `team`, `plugin`, `supporter`, `early`. */
+  /** `team`, `plugin`, `supporter`, `bugcatcher`, `early`. */
   badges?: string[];
   /** Supporter crown tier (1..4), if the user donated or has the supporter badge. */
   supporter_tier?: number | null;
@@ -771,7 +782,7 @@ export interface Config {
   storage: { cache_limit_mb: number; data_saver: boolean; download_dir: string | null };
   integrations: { discord_presence: boolean; discord_jam_invite: boolean; discord_client_id: string; discord_relay: boolean; discord_desktop_mode: string; discord_mobile_mode: string; discord_sync_token: boolean };
   sharing: { glyph_links: boolean; community_charts?: boolean; profile_sections?: ProfileSection[] };
-  player: { volume: number; shuffle: boolean; repeat: string; show_queue: boolean; mini_on_top: boolean; mini_large: boolean; mini_card_w?: number; mini_card_h?: number };
+  player: { volume: number; shuffle: boolean; repeat: string; show_queue: boolean; mini_on_top: boolean; mini_large: boolean; mini_card_w?: number; mini_card_h?: number; saved_loops?: Record<string, [number, number]> };
   playback: { shuffle: ShuffleStyle; skip_unplayable: boolean; patient_search: boolean; pause_for_others?: boolean; resume_after_others?: boolean; media_buttons?: "like" | "modes"; autoplay?: boolean; gapless?: boolean };
   lists: { sort: Record<string, string> };
   stats: { enabled: boolean };

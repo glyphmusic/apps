@@ -465,6 +465,11 @@ pub fn local_stream_access(url: &str) -> Option<(Vec<(String, String)>, Option<P
     Some((audio.headers, file))
 }
 
+/// Where the player reads a long song (loaded in blocks, see [`long`]).
+pub fn local_stream_part(url: &str, at: u64) -> Option<(PathBuf, u64, u64)> {
+    long::part_access(url, at)
+}
+
 /// Drops every cached URL (after a 403 the whole batch is suspect).
 pub fn forget_urls() {
     *URL_CACHE.lock().unwrap() = None;
@@ -818,8 +823,48 @@ pub fn cached_surround(video_id: &str) -> Option<PathBuf> {
     Some(p)
 }
 
+/// Songs loaded ahead of time but never listened to leave the cache after this.
+const UNPLAYED_KEEP: Duration = Duration::from_secs(2 * 86_400);
+
+/// Notes that a song was really listened to (not only loaded ahead), so its
+/// cached file stays. An empty `<id>.played` file next to the song.
+pub fn mark_played(video_id: &str) {
+    if !valid_video_id(video_id) {
+        return;
+    }
+    let dir = audio_cache_dir();
+    let marker = dir.join(format!("{video_id}.played"));
+    if !marker.exists() && std::fs::create_dir_all(&dir).is_ok() {
+        let _ = std::fs::write(marker, b"");
+    }
+}
+
+/// Removes songs that were loaded ahead (or downloaded) but never listened to
+/// for [`UNPLAYED_KEEP`], and markers of songs that are gone.
+fn drop_unplayed(dir: &Path) {
+    let Ok(rd) = std::fs::read_dir(dir) else { return };
+    let old = |m: &std::fs::Metadata| m.modified().ok().and_then(|t| t.elapsed().ok()).is_some_and(|age| age > UNPLAYED_KEEP);
+    let entries: Vec<_> = rd.flatten().filter_map(|e| Some((e.path(), e.metadata().ok()?))).collect();
+    let has = |stem: &str, ext: &str| dir.join(format!("{stem}.{ext}")).is_file();
+    for (path, meta) in &entries {
+        let (Some(stem), Some(ext)) = (path.file_stem().and_then(|v| v.to_str()), path.extension().and_then(|v| v.to_str())) else { continue };
+        match ext {
+            "m4a" | "mp3" | "webm" if valid_video_id(stem) && old(meta) && !has(stem, "played") => {
+                let _ = std::fs::remove_file(path);
+            }
+            "played" if old(meta) && !["m4a", "mp3", "webm"].iter().any(|e| has(stem, e)) => {
+                let _ = std::fs::remove_file(path);
+            }
+            _ => {}
+        }
+    }
+}
+
 /// Deletes the oldest songs until the cache fits `max_bytes`.
 pub fn prune_audio_cache(dir: &Path, max_bytes: u64) {
+    if dir == audio_cache_dir() {
+        drop_unplayed(dir);
+    }
     let Ok(rd) = std::fs::read_dir(dir) else { return };
     let mut files: Vec<(std::time::SystemTime, u64, PathBuf)> = rd
         .flatten()
@@ -883,7 +928,7 @@ async fn open_range(http: &reqwest::Client, a: &LocalAudio, from: u64, to: u64) 
         }
         status => bail!(ProviderError::Http(status)),
     };
-    if total.is_some_and(|size| size > MAX_AUDIO_BYTES || size == 0) {
+    if total == Some(0) {
         bail!("invalid audio stream size");
     }
     Ok(AudioResponse { response, started, transfer, total, len })
@@ -932,6 +977,9 @@ impl AudioResponse {
 async fn read_audio(http: &reqwest::Client, a: &LocalAudio) -> Result<Vec<u8>> {
     let first = open_range(http, a, 0, PART - 1).await?;
     let Some(total) = first.total else { return first.read_unknown_size().await };
+    if total > MAX_AUDIO_BYTES {
+        bail!("invalid audio stream size");
+    }
     crate::downloads::report(|p| p.set_total(total));
     let mut data = vec![0u8; total as usize];
     let (head, rest) = data.split_at_mut(first.len.context("stream size unknown")? as usize);
@@ -1209,6 +1257,8 @@ pub async fn install(http: &reqwest::Client) -> Result<String> {
     let exe = managed_path().ok_or_else(|| anyhow!("installed yt-dlp is missing"))?;
     version(&exe).await.ok_or_else(|| anyhow!("installed yt-dlp does not start"))
 }
+
+pub mod long;
 
 #[cfg(test)]
 mod tests;

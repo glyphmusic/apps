@@ -375,7 +375,7 @@
     }
     return [...rows.values()];
   });
-  const GIVEN_BADGES = ["team", "plugin", "supporter"] as const;
+  const GIVEN_BADGES = ["team", "plugin", "supporter", "bugcatcher"] as const;
   async function toggleBadge(p: AdminAccountRow, b: string) {
     const cur = detail?.badges ?? [];
     const next = cur.includes(b) ? cur.filter((x) => x !== b) : [...cur, b];

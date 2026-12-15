@@ -2,7 +2,7 @@
   import type { Snippet } from "svelte";
   import { app } from "../../state.svelte";
   import { backend } from "../../api/backend";
-  import { primaryArtist, type ChartTarget, type DiscoveredProfile, type Track } from "../../api/types";
+  import { fansOf, primaryArtist, type ChartTarget, type DiscoveredProfile, type Track } from "../../api/types";
   import { imageOf } from "../../collab.svelte";
   import { t, tf } from "../../i18n.svelte";
   import ArtistAvatar from "../../components/ArtistAvatar.svelte";
@@ -130,7 +130,7 @@
                 {#snippet row(i)}
                   {@const row = rows[i]}
                   {@const index = targets.findIndex((t) => keyOf(t) === keyOf(row))}
-                  {@const fans = index < 0 ? [] : profiles.filter((p) => p.fans.includes(index))}
+                  {@const fans = fansOf(profiles, index)}
                   <div class="row">
                     <button class="main" onclick={() => row.track ? app.play(tracks, i) : app.openArtistPage(row.artist)}>
                       <span class="rank">{i + 1}</span>

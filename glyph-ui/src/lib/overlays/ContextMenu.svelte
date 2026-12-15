@@ -913,6 +913,13 @@
     {@const lyricLine = app.config.ui.np_lyric_line !== false}
     {@const bgMode = app.npBgMode}
     <Sep />
+    {#if !app.videoMode}
+      {#if app.player.loop_a != null}
+        <MenuItem icon="x" label={t("sp.keys.loop_clear")} onenter={closesSub} onclick={run(() => app.clearLoop())} />
+      {:else}
+        <MenuItem icon="repeat" label={t("loop.start")} onenter={closesSub} onclick={run(() => app.setLoop(app.position, null))} />
+      {/if}
+    {/if}
     <MenuItem icon={bgMode === "artist" ? "image" : "palette"} label={t("np.bg.title")} sub onclick={() => setSub("npbg")} />
     <button
       class="sw-row"

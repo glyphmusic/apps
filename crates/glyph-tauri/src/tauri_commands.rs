@@ -170,8 +170,8 @@ pub fn playlist_set_smart_tracks(core: C, id: String, tracks: Vec<Track>) -> boo
 }
 
 #[tauri::command(rename_all = "snake_case")]
-pub fn playlist_create(core: C, name: String, tracks: Vec<Track>) -> String {
-    commands::playlist_create(&core, name, tracks)
+pub fn playlist_create(core: C, name: String, tracks: Vec<Track>, mix_id: Option<String>, mix_label: Option<String>) -> String {
+    commands::playlist_create_from_mix(&core, name, tracks, mix_id, mix_label)
 }
 
 #[tauri::command(rename_all = "snake_case")]
@@ -1082,6 +1082,11 @@ pub async fn profile_block(core: C<'_>, handle: String, on: bool) -> Res {
 #[tauri::command(rename_all = "snake_case")]
 pub async fn profile_activity(core: C<'_>) -> Res<Value> {
     account::profile_activity(&core).await
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub async fn share_match(core: C<'_>, with: String, score: u32, image: String) -> Res<String> {
+    account::share_match(&core, with, score, image).await
 }
 
 #[tauri::command(rename_all = "snake_case")]

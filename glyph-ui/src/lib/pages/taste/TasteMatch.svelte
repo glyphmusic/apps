@@ -84,7 +84,7 @@
       <SectionTitle icon="heart" title={t("match.title")} />
       {#if !app.compact}<strong>{score}</strong>{/if}
       {#key profile.handle}
-        <ShareMatch bind:this={share} {profile} {score} />
+        <ShareMatch bind:this={share} {profile} {score} percent={profile.match_percent ?? selection.artistPercent} />
       {/key}
     </div>
     <div class="actions" class:mobile={app.compact}>

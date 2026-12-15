@@ -131,7 +131,7 @@ const call: DemoHandler = (_ctx, a) => {
       if (b.banner) acc.banner = null;
     } else if (acc && rest.endsWith("/badges")) {
       const want = ((a.body as { badges?: string[] } | null)?.badges ?? []);
-      acc.badges = ["team", "plugin", "supporter"].filter((b) => want.includes(b));
+      acc.badges = ["team", "plugin", "supporter", "bugcatcher"].filter((b) => want.includes(b));
     } else if (acc && rest.endsWith("/companion")) {
       (acc as { companion_blocked?: boolean }).companion_blocked = !!(a.body as { blocked?: boolean } | null)?.blocked;
     } else if (acc && rest.endsWith("/revoke")) {

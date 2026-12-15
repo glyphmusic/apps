@@ -206,6 +206,45 @@ pub enum SessionEventContext {
     Search,
 }
 
+/// How a listener said a song does not belong where Glyph put it.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MisfitKind {
+    /// Removed from a server-made mix or playlist.
+    #[default]
+    Removed,
+    /// Skipped in the first seconds while playing from a server-made mix or queue.
+    SkippedEarly,
+}
+
+/// "This song does not fit here": one song a listener removed from, or skipped
+/// early in, a server-made mix, playlist or radio queue. The server lets it
+/// leave that place for this listener at once and, once two different people
+/// agree, for everyone.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct MisfitSignal {
+    pub title: String,
+    pub artist: String,
+    /// The place, in plain words: `genre:hip-hop`, `theme:<theme key>`,
+    /// `radio:<artist>`, `mix:discovery`, `mix:time`, `mix:intent`, `mix:weekly`
+    /// or `mix:recs`.
+    pub context: String,
+    /// Canonical genres of that place (at most 3), so the vote also counts for
+    /// the genre itself.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub context_genres: Vec<String>,
+    #[serde(default)]
+    pub kind: MisfitKind,
+    /// Days ago (`0..=60`), so no wall-clock time is sent.
+    #[serde(default)]
+    pub age_days: u16,
+}
+
+/// Longest `MisfitSignal::context` the server keeps.
+pub const MISFIT_CONTEXT_MAX: usize = 80;
+/// Most misfit signals one request carries.
+pub const MAX_MISFITS: usize = 40;
+
 /// One compact, anonymized event from the user's current listening session.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct SessionEventSignal {
@@ -318,6 +357,10 @@ pub struct TasteRecommendRequest {
     /// Whether anonymized signals may refine the community co-occurrence graph.
     #[serde(default = "default_true")]
     pub contribute: bool,
+    /// Songs the user removed from or skipped early in server-made mixes and
+    /// queues lately (newest first, at most [`MAX_MISFITS`]).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub misfits: Vec<MisfitSignal>,
 }
 
 /// One scored and explained track returned by the Taste Engine.

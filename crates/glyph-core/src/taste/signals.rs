@@ -324,6 +324,10 @@ pub struct TasteData {
     /// Most recent server-inferred listening intention (cleared on local-only opt-out).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_server_intent: Option<InferredIntent>,
+    /// Songs removed from, or skipped early in, mixes and queues Glyph made
+    /// (newest first, see [`super::misfits`]).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub misfits: Vec<super::misfits::StoredMisfit>,
 }
 
 fn ui_key(track: &Track) -> String {
@@ -539,8 +543,11 @@ impl TasteData {
             }
             ts.rotation_skip_s = Some(now_s);
         }
-        let temporary_skip = rapid_burst || overplayed || explicit_break
-            || ts.fatigue.as_ref().is_some_and(|(_, until)| *until > now_s);
+        // A break from one song says nothing about the artist or session intent.
+        if !is_play && (overplayed || explicit_break || ts.fatigue.as_ref().is_some_and(|(_, until)| *until > now_s)) {
+            self.trim();
+            return;
+        }
 
         if is_complete {
             ts.plays = ts.plays.saturating_add(1);
@@ -551,7 +558,7 @@ impl TasteData {
             ts.plays = ts.plays.saturating_add(1);
             ts.consecutive_skips = 0;
             ts.last_played_s = now_s;
-        } else if !temporary_skip {
+        } else if !rapid_burst {
             if is_instant_skip && !is_library_skip {
                 ts.instant_skips = ts.instant_skips.saturating_add(1);
                 ts.consecutive_skips = ts.consecutive_skips.saturating_add(1);
@@ -593,13 +600,7 @@ impl TasteData {
                 entry.time_buckets[bucket] += 0.65;
                 if is_weekend { entry.weekend_plays += 0.65; } else { entry.weekday_plays += 0.65; }
                 entry.bump_recent(0.85, now_s);
-            } else if temporary_skip {
-                // Skipping a familiar radio pick still says a little about
-                // this time of day. Leave artist, track and version affinity alone.
-                if overplayed && !rapid_burst && !explicit_break && context == SessionEventContext::Radio {
-                    entry.bucket_skips[bucket] += 0.2;
-                }
-            } else {
+            } else if !rapid_burst {
                 entry.bucket_skips[bucket] += if is_library_skip {
                     0.5
                 } else if is_instant_skip {
@@ -641,7 +642,7 @@ impl TasteData {
                 v.completions = v.completions.saturating_add(1);
             } else if is_play {
                 v.plays = v.plays.saturating_add(1);
-            } else if !temporary_skip {
+            } else if !rapid_burst {
                 v.skips = v.skips.saturating_add(1);
             }
         }

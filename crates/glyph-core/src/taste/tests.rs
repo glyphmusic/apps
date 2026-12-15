@@ -251,6 +251,16 @@ fn context_burst_and_autoplay_skips_respect_intent() {
 
     lib.taste.record_playback_outcome_ctx(&fav, 4_000, Some(200_000), true, false, SessionEventContext::Library, 18, false, now + 60);
     let radio_skip = tr("Unwanted Radio", "Radio Reject");
+    let place = super::MisfitPlace::of_radio(&lib.taste, &fav.artist).unwrap();
+    lib.taste.record_misfit_skip(&radio_skip, 900, Some(200_000), &place, now);
+    lib.taste.record_misfit_skip(&radio_skip, 45_000, Some(600_000), &place, now);
+    assert!(lib.taste.misfit_signals(now).is_empty());
+    lib.taste.record_misfit_skip(&radio_skip, 4_000, Some(200_000), &place, now);
+    assert_eq!(lib.taste.misfit_signals(now)[0].context, "radio:Tame Impala");
+    lib.taste.record_misfit(&radio_skip, &place, glyph_protocol::taste::MisfitKind::Removed, now);
+    lib.taste.record_misfit_skip(&radio_skip, 4_000, Some(200_000), &place, now);
+    lib.taste.undo_misfit_removal(&radio_skip, &place);
+    assert!(lib.taste.misfit_signals(now).is_empty());
     lib.taste.record_playback_outcome_ctx(&radio_skip, 4_000, Some(200_000), true, false, SessionEventContext::Radio, 18, false, now + 120);
 
     let skipped = tr("Unwanted Autoplay", "Random Autoplay Artist");
@@ -273,10 +283,12 @@ fn context_burst_and_autoplay_skips_respect_intent() {
     for i in 1..=5 {
         lib.taste.record_playback_outcome(&hit, 180_000, Some(180_000), false, true, 18, now + i * 200);
     }
+    let events = lib.taste.session_events.len();
     for i in 1..=2 {
         lib.taste.record_playback_outcome(&hit, 7_000, Some(180_000), true, false, 18, now + 1000 + i * 60);
         assert_eq!(lib.taste.is_snoozed(&hit, now + 1120), i == 2);
     }
+    assert_eq!(lib.taste.session_events.len(), events);
     assert_eq!(lib.taste.artist_signals["rotation"].total_skips(), 0);
     assert!(!lib.taste.is_disliked_track(&hit));
     assert!(!lib.taste.is_snoozed(&hit, now + 1120 + 3 * 86_400));
@@ -311,8 +323,12 @@ fn genres_are_learned_per_time_of_day_and_skips_then_lower_them() {
     assert!(taste.day_genres(2)[TimeBucket::Evening.index()].iter().any(|g| g.contains("Metal") || g.contains("Rock")));
 
     let before = taste.time_genre_affinity(&pop, TimeBucket::Morning);
+    lib.taste.record_playback_outcome_ctx(&pop, 3_000, Some(200_000), true, false, SessionEventContext::Radio, 8, false, now + 40_000);
+    let tired = Taste::from_library_context(&lib, now + 40_000, 8, false);
+    assert_eq!(tired.time_genre_affinity(&pop, TimeBucket::Morning), before);
+    let other = tr("New Rules", "Dua Lipa");
     for i in 0..6u64 {
-        lib.taste.record_playback_outcome_ctx(&pop, 3_000, Some(200_000), true, false, SessionEventContext::Radio, 8, false, now + 40_000 + i * 600);
+        lib.taste.record_playback_outcome_ctx(&other, 3_000, Some(200_000), true, false, SessionEventContext::Radio, 8, false, now + 40_000 + i * 600);
     }
     let after = Taste::from_library_context(&lib, now + 50_000, 8, false);
     assert!(after.time_genre_affinity(&pop, TimeBucket::Morning) < before);

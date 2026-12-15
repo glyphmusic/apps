@@ -11,7 +11,7 @@ import fs from "node:fs";
 // Set CHROME to a Chromium binary, or let Playwright find its own.
 const exe = process.env.CHROME || undefined;
 const URL = "http://localhost:5199/";
-const KEYS = ["glyph.ui_style_notice.v1", "glyph.guide.home_v1", "glyph.np_guide_v1", "glyph.guide.mobile_v1", "glyph.guide.mobile_np_v1"];
+const KEYS = ["glyph.ui_style_notice.v1", "glyph.guide.home_v1", "glyph.np_guide_v1", "glyph.guide.mobile_v1", "glyph.guide.mobile_np_v2"];
 const W = 390, H = 694;
 
 // A visible mouse pointer (Playwright videos have none) with a soft click mark.

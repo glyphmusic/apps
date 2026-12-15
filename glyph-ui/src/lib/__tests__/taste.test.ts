@@ -5,6 +5,7 @@ import { TRACKS } from "../api/demo-data";
 import {
   buildLocalDailyMixes,
   activeBreaks,
+  isTemporarySkip,
   recordFatigue,
   snoozeTrack,
   buildServerRecommendPayload,
@@ -134,6 +135,8 @@ describe("taste engine (web & demo)", () => {
     store.disliked_tracks[trackKey(hated)] = hated;
     const hit = TRACKS[1], key = trackKey(hit);
     for (let i = 0; i < 5; i++) recordFatigue(store, hit, true, 100 + i);
+    expect(isTemporarySkip(store, hit, 200)).toBe(true);
+    expect(isTemporarySkip(store, { ...hit, title: "Another song" }, 200)).toBe(false);
     expect(recordFatigue(store, hit, false, 200)).toBe(true);
     expect(activeBreaks(store, 200)[key]).toBeUndefined();
     recordFatigue(store, hit, false, 300);

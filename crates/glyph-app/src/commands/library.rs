@@ -148,10 +148,17 @@ pub fn clear_liked(core: C) {
 }
 
 pub fn playlist_create(core: C, name: String, tracks: Vec<Track>) -> String {
+    playlist_create_from_mix(core, name, tracks, None, None)
+}
+
+pub fn playlist_create_from_mix(core: C, name: String, tracks: Vec<Track>, mix_id: Option<String>, mix_label: Option<String>) -> String {
+    let origin = mix_id.and_then(|id| glyph_core::taste::MisfitPlace::of_mix(&id, mix_label.as_deref().unwrap_or_default())).map(|p| p.origin());
     let limit = glyph_core::library::playlist_track_limit();
     let over = tracks.len() > limit;
     let id = lib(&core, |l| {
-        let id = l.create_playlist(&name).id.clone();
+        let playlist = l.create_playlist(&name);
+        playlist.origin = origin;
+        let id = playlist.id.clone();
         for t in tracks.into_iter().take(limit) {
             l.add_to_playlist(&id, t);
         }
@@ -295,9 +302,7 @@ fn member_track_ids(core: &Core, id: &str, indices: &[usize]) -> Vec<String> {
 }
 
 pub fn playlist_remove(core: C, id: String, index: usize) {
-    let removed = member_track_ids(core, &id, &[index]);
-    lib(&core, |l| l.remove_from_playlist(&id, index));
-    crate::account::collab_push_edit(core, &id, Vec::new(), removed);
+    playlist_remove_many(core, id, vec![index]);
 }
 
 /// Removes several songs of a playlist (a selection) with one save and one
@@ -310,8 +315,16 @@ pub fn playlist_remove_many(core: C, id: String, mut indices: Vec<usize>) {
     indices.sort_unstable_by(|a, b| b.cmp(a));
     indices.dedup();
     let removed = member_track_ids(core, &id, &indices);
+    let enabled = core.st().config.taste.is_server_mode();
     lib(&core, |l| {
+        let place = glyph_core::taste::MisfitPlace::of_origin(l.playlist(&id).and_then(|p| p.origin.as_deref()));
+        let now = glyph_core::paths::now_unix();
         for i in indices {
+            if let Some(place) = place.as_ref().filter(|_| enabled) {
+                if let Some(track) = l.playlist(&id).and_then(|p| p.tracks.get(i)).cloned() {
+                    l.taste.record_misfit(&track, place, glyph_protocol::taste::MisfitKind::Removed, now);
+                }
+            }
             l.remove_from_playlist(&id, i);
         }
     });
@@ -336,7 +349,12 @@ pub fn list_insert(core: C, list: ListKey, index: usize, track: Track) {
     lib(&core, |l| match list {
         ListKey::Liked => l.insert_liked(index, track),
         ListKey::Playlist { id } => {
-            l.insert_into_playlist(&id, index, track);
+            let place = glyph_core::taste::MisfitPlace::of_origin(l.playlist(&id).and_then(|p| p.origin.as_deref()));
+            if l.insert_into_playlist(&id, index, track.clone()) {
+                if let Some(place) = place {
+                    l.taste.undo_misfit_removal(&track, &place);
+                }
+            }
         }
         ListKey::Recent => l.insert_recent_song(index, track),
         _ => {}

@@ -146,6 +146,13 @@
     finally { privacyBusy = false; }
   }
 
+  /** What Taste Match needs on this side; `fix` turns a missing one on. */
+  const matchSteps = $derived(s ? [
+    { ok: s.public, label: t("match.need.public"), fix: () => update({ public: true }) },
+    { ok: !!s.show_top, label: t("match.need.top"), fix: () => update({ show_top: true }) },
+    { ok: s.taste_match !== "nobody", label: tf("match.need.audience", { setting: t("match.title"), nobody: t("profile.match.nobody") }), fix: () => setAudience("mutual") },
+  ] : []);
+
   async function unblock(target: string) {
     if (!s || privacyBusy) return;
     privacyBusy = true;
@@ -457,6 +464,21 @@
           </Row>
         {/if}
       </Rows>
+      {#if s.taste_match}
+        <ul class="match-steps">
+          {#each matchSteps as step (step.label)}
+            <li class:ok={step.ok}>
+              <span class="mark">{#if step.ok}<Icon name="check" size={13} />{/if}</span>
+              <span class="what">{step.label}</span>
+              {#if !step.ok}<button class="fix" disabled={privacyBusy} onclick={step.fix}>{t("match.need.fix")}</button>{/if}
+            </li>
+          {/each}
+          {#if s.taste_match === "mutual"}
+            <li><span class="mark"><Icon name="users" size={13} /></span><span class="what">{t("match.need.follow")}</span></li>
+          {/if}
+          <li class="note">{t("match.need.both")}</li>
+        </ul>
+      {/if}
       {#if s.blocked?.length}
         <details>
           <summary>{t("profile.blocked")} · {s.blocked.length}</summary>
@@ -598,6 +620,15 @@
   .act-ic:disabled, .hero-hit:disabled, .mini-pen:disabled, .av-rm:disabled { pointer-events: none; }
 
   .priv-box { padding-top: 6px; }
+  .match-steps { list-style: none; margin: 4px 0 8px; padding: 10px 12px; border-radius: 10px; background: var(--hover); display: flex; flex-direction: column; gap: 8px; font-size: var(--sm); }
+  .match-steps li { display: flex; align-items: center; gap: 10px; min-height: 22px; color: var(--text); }
+  .match-steps .mark { flex: none; display: grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; background: var(--active); color: var(--dim); transition: background .2s ease, color .2s ease; }
+  .match-steps li.ok .mark { background: var(--accent); color: #fff; }
+  .match-steps li.ok .what { color: var(--dim); }
+  .match-steps .what { flex: 1; min-width: 0; }
+  .match-steps .fix { flex: none; padding: 3px 10px; border-radius: 6px; background: var(--active); color: var(--text); font-size: var(--sm); }
+  .match-steps .fix:hover, .match-steps .fix:focus-visible { filter: brightness(1.25); }
+  .match-steps .note { color: var(--dim); padding-top: 2px; }
   summary { cursor: pointer; font-size: var(--sm); color: var(--dim); padding: 12px 0; }
   /* Colour picker: a solid strip under the hero buttons. */
   .swatches { position: absolute; z-index: 3; top: 46px; right: 10px; max-width: calc(100% - 20px); display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 6px; padding: 7px; border-radius: 10px; background: #161616; }

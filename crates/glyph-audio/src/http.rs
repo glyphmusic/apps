@@ -8,7 +8,7 @@ use std::time::Duration;
 
 #[path = "range_cache.rs"]
 mod range_cache;
-pub use range_cache::set_cache_dir;
+pub use range_cache::{set_cache_dir, skip_cache, MAX_CACHED_LENGTH};
 
 /// Shared bounded worker pool for audio prefetch and prewarm jobs so chunk
 /// boundaries never pay OS thread creation/teardown overhead during playback.
@@ -99,6 +99,17 @@ pub fn set_local_access_provider(provider: LocalAccess) { *LOCAL_ACCESS.write().
 fn local_access(url: &str) -> Option<(Vec<(String,String)>, Option<std::path::PathBuf>)> {
     LOCAL_ACCESS.read().unwrap().as_ref()?(url)
 }
+/// Long songs load in blocks (app side): the file, offset and ready bytes
+/// for a position. Zero ready bytes means the block is still loading.
+type LocalPart = std::sync::Arc<dyn Fn(&str, u64) -> Option<(std::path::PathBuf, u64, u64)> + Send + Sync>;
+static LOCAL_PART: std::sync::RwLock<Option<LocalPart>> = std::sync::RwLock::new(None);
+pub fn set_local_part_provider(provider: LocalPart) { *LOCAL_PART.write().unwrap() = Some(provider); }
+fn local_part(url: &str, at: u64) -> Option<(std::path::PathBuf, u64, u64)> {
+    LOCAL_PART.read().unwrap().as_ref()?(url, at)
+}
+/// How long a read waits for a block of a long song before asking the network.
+const PART_WAIT: Duration = Duration::from_secs(30);
+
 // Only the app's local extractor can associate a signed URL with a file.
 // Its background download may have finished between prefetch and playback.
 fn completed_audio(url: &str) -> Option<std::fs::File> {
@@ -418,6 +429,25 @@ impl HttpSource {
         Ok(())
     }
 
+    /// A long song is read from the blocks the app loads ahead; reading it
+    /// from the network at playback pace would get the URL refused.
+    fn read_part(&self, at: u64, total: u64) -> io::Result<Option<Vec<u8>>> {
+        let started = std::time::Instant::now();
+        loop {
+            let Some((path, offset, ready)) = local_part(&self.url, at) else { return Ok(None) };
+            if ready > 0 {
+                let Ok(mut file) = std::fs::File::open(&path) else { return Ok(None) };
+                file.seek(SeekFrom::Start(offset))?;
+                let mut bytes = Vec::new();
+                file.take(CHUNK.min(ready).min(total.saturating_sub(at))).read_to_end(&mut bytes)?;
+                return Ok((!bytes.is_empty()).then_some(bytes));
+            }
+            if is_cancelled(self.cancel.as_ref()) { return Err(cancelled_err()); }
+            if started.elapsed() > PART_WAIT { return Ok(None); }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    }
+
     fn fetch(&mut self, at: u64, progressive: bool) -> io::Result<()> {
         self.initial = None;
         let Mode::Ranged { total } = self.mode else { unreachable!() };
@@ -437,6 +467,11 @@ impl HttpSource {
                     return Ok(());
                 }
             }
+        }
+        if let Some(bytes) = self.read_part(at, total)? {
+            self.buf = bytes;
+            self.buf_start = at;
+            return Ok(());
         }
         let mut last = None;
         for (attempt, pause) in REFILL_BACKOFF_MS.iter().enumerate() {

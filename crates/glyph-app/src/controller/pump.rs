@@ -196,6 +196,17 @@ impl Core {
                     self.prefetch_upcoming(&b);
                 }
             }
+            // A section saved for this song: once the player has it, loop
+            // that part and jump into it.
+            let same = cur_track.as_ref().zip(ps.track.as_ref()).is_some_and(|(c, t)| t.id == c.id && t.source == c.source);
+            let saved = if same { self.st().pending_saved_loop.take() } else { None };
+            if let Some((a, b)) = saved {
+                self.set_loop(Some(a), Some(b));
+                let p = ps.position.as_secs_f64();
+                if p < a || p >= b {
+                    self.seek(a);
+                }
+            }
         }
         if !resolving && has_current {
             if (*was_playing && !playing) || ended {

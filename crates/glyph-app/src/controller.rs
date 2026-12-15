@@ -35,6 +35,8 @@ pub struct PlayFrom {
     pub artist: Option<String>,
     /// Picked from the search results: remembered in the search dropdown.
     pub search: bool,
+    #[serde(skip)]
+    pub radio_artist: Option<String>,
 }
 
 /// The last search of the UI: what `search_more` adds to (src/app/search.rs).
@@ -112,6 +114,8 @@ pub struct State {
     /// Volume before muting.
     pub muted_volume: Option<f32>,
     pub loop_ab: Option<(f64, f64)>,
+    /// The section saved for the song that is loading: set once it plays.
+    pub pending_saved_loop: Option<(f64, f64)>,
     pub error: Option<String>,
     pub first_run: bool,
     /// Gapless: the next song, already handed to the player (key, resolved).
@@ -138,6 +142,8 @@ pub struct State {
     pub listen_counted: bool,
     /// The playback outcome (completion or skip) of `current` was already recorded for Taste.
     pub outcome_recorded: bool,
+    pub current_place: Option<glyph_core::taste::MisfitPlace>,
+    pub radio_artist: Option<String>,
     /// Last unix timestamp a replay/rewind intent was logged for `current` (debounce).
     pub last_replay_s: u64,
     /// Incremented whenever the active track changes (guards position sidecar merges).
@@ -272,6 +278,7 @@ impl Core {
                 resolving: false,
                 muted_volume: None,
                 loop_ab: None,
+                pending_saved_loop: None,
                 error: None,
                 first_run,
                 preloaded: None,
@@ -286,6 +293,8 @@ impl Core {
                 pending_recent_artist: None,
                 listen_counted: false,
                 outcome_recorded: false,
+                current_place: None,
+                radio_artist: None,
                 last_replay_s: 0,
                 playback_seq: 0,
                 restored_pos: None,
@@ -357,6 +366,7 @@ impl Core {
                     glyph_audio::http::set_server_access(b.server_media_credentials());
                     glyph_audio::http::set_account_access_provider(Arc::new(glyph_core::account::media_access));
                     glyph_audio::http::set_local_access_provider(Arc::new(glyph_core::ytdlp::local_stream_access));
+                    glyph_audio::http::set_local_part_provider(Arc::new(glyph_core::ytdlp::local_stream_part));
                     glyph_audio::http::set_cache_dir(glyph_core::paths::cache_dir().join("audio-ranges"));
                     glyph_audio::loudness::set_store(glyph_core::paths::cache_dir().join("loudness-v1.tsv"));
                     glyph_core::set_stream_warmer(Arc::new(glyph_audio::http::prewarm));

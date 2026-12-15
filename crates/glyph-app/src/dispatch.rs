@@ -79,6 +79,7 @@ pub async fn dispatch(core: &Arc<Core>, cmd: &str, args: Value) -> Result<Value,
         "profile_block" => res(account::profile_block(core, req(&args, "handle")?, req(&args, "on")?).await),
         "profile_activity" => res(account::profile_activity(core).await),
         "profile_discover" => res(account::profile_discover(core, req(&args, "targets")?).await),
+        "share_match" => res(account::share_match(core, req(&args, "with")?, req(&args, "score")?, req(&args, "image")?).await),
         "profile_follow" => res(account::profile_follow(core, req(&args, "handle")?, req(&args, "on")?).await),
         "collab_refresh" => res(account::collab_refresh(core).await),
         "collab_get" => res(account::collab_get(core, req(&args, "id")?).await),
@@ -239,7 +240,7 @@ pub async fn dispatch(core: &Arc<Core>, cmd: &str, args: Value) -> Result<Value,
             commands::clear_liked(core);
             Ok(Value::Null)
         }
-        "playlist_create" => ok(commands::playlist_create(core, req(&args, "name")?, req(&args, "tracks")?)),
+        "playlist_create" => ok(commands::playlist_create_from_mix(core, req(&args, "name")?, req(&args, "tracks")?, opt(&args, "mixId")?, opt(&args, "mixLabel")?)),
         "playlist_set_smart_tracks" => ok(commands::playlist_set_smart_tracks(core, req(&args, "id")?, req(&args, "tracks")?)),
         "playlist_rename" => {
             commands::playlist_rename(core, req(&args, "id")?, req(&args, "name")?);
