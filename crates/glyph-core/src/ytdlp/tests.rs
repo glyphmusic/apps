@@ -90,7 +90,8 @@ fn video_ids_and_command_args_are_safe() {
     }
     assert!(!a.iter().any(|x| x.contains("cookies-from-browser") || x == "--username" || x == "--js-runtimes"));
     let f = a.iter().position(|x| x == "-f").unwrap();
-    assert!(a[f + 1].starts_with("bestaudio[ext=m4a]"));
+    assert_eq!(a[f + 1], AUDIO_FORMAT);
+    assert!(AUDIO_FORMAT.starts_with("bestaudio[acodec^=mp4a.40.2]"));
     assert!(resolve_args("--exec=rm -rf", None).is_err());
     assert!(resolve_args("https://evil.example/x", None).is_err());
 
