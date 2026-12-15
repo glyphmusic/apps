@@ -155,7 +155,6 @@
   /** What Taste Match needs on this side; `fix` turns a missing one on. */
   const matchSteps = $derived(s ? [
     { ok: s.public, label: t("match.need.public"), fix: () => update({ public: true }) },
-    { ok: !!s.show_top, label: t("match.need.top"), fix: () => update({ show_top: true }) },
     { ok: s.taste_match !== "nobody", label: tf("match.need.audience", { setting: t("match.title"), nobody: t("profile.match.nobody") }), fix: () => setAudience("mutual") },
   ] : []);
 

@@ -19,12 +19,19 @@
   const allowed = (track: Track) => app.allowed(track) && !app.isSnoozed(track) && !app.isDislikedTrack(track)
     && !isUnavailable(track) && !splitArtists(track.artist).some((a) => hidden.has(a.toLowerCase()));
   const theirs = $derived(uniqBy(profile.top_tracks.filter(allowed), trackKey).slice(0, 20));
-  let stats = $state.raw<Track[]>([]);
-  const mine = $derived(uniqBy(stats.length ? stats.filter(allowed).slice(0, 10) : [
-    ...(app.library.home_top?.songs ?? []).map((s) => s.track),
-    ...app.library.liked.slice(0, 60),
-  ].filter(allowed), trackKey).slice(0, 20));
+  let stats = $state.raw<StatsSummary | null>(null);
   let taste = $state.raw<TasteProfile | null>(null);
+  const listening = $derived(uniqBy([
+    ...(stats?.top_tracks ?? []).map((s) => s.track),
+    ...(app.library.home_top?.songs ?? []).map((s) => s.track),
+    ...app.library.liked,
+    ...app.library.recent.flatMap((item) => item.kind === "song" ? [item.track] : []),
+  ].filter(allowed), trackKey));
+  const artists = $derived([
+    ...(stats?.top_artists ?? []),
+    ...(app.library.home_top?.artists ?? []),
+    ...(taste?.liked_artists ?? []),
+  ].map((a) => a.name).filter((name) => !hidden.has(name.trim().toLowerCase())));
   let ready = $state(false);
   $effect(() => {
     let active = true;
@@ -34,22 +41,21 @@
     ]).then(([value, summary]) => {
       if (!active) return;
       taste = value;
-      stats = summary?.top_tracks.map((s) => s.track) ?? [];
+      stats = summary;
       ready = true;
     });
     return () => { active = false; };
   });
   const known = $derived.by(() => {
-    const keys = new Set([...mine, ...stats, ...app.library.downloads].map(trackKey));
-    for (const track of app.library.liked) keys.add(trackKey(track));
-    for (const item of app.library.recent) if (item.kind === "song") keys.add(trackKey(item.track));
+    const keys = new Set([...listening, ...app.library.downloads].map(trackKey));
     for (const list of app.library.playlists) for (const track of list.tracks) keys.add(trackKey(track));
     return keys;
   });
-  const selection = $derived(matchTracks(mine, theirs, taste, known));
-  const score = $derived(new Intl.NumberFormat(getLang(), { style: "percent" }).format(
-    (profile.match_percent ?? selection.artistPercent) / 100,
-  ));
+  // Use public songs as a local fallback when no shared taste summary is available.
+  const selection = $derived(matchTracks(listening, artists, theirs, taste, known));
+  const percent = $derived(profile.match_percent ?? selection.percent);
+  const canMix = $derived(ready && listening.length > 0 && theirs.length > 0);
+  const score = $derived(new Intl.NumberFormat(getLang(), { style: "percent" }).format(percent / 100));
   const tracks = $derived(selection.tracks);
   const title = $derived(t("match.title") + " · @" + profile.handle);
   const discover = $derived(tf("match.discover", { handle: profile.handle }));
@@ -58,10 +64,10 @@
   let share = $state<ShareMatch>();
   const more = $derived([
     ...(app.account?.handle ? [{ icon: "share-2", label: t("share.title"), run: () => share?.preview() }] : []),
-    ...(selection.discoveries.length ? [{ icon: "sparkles", label: discover,
+    ...(canMix && selection.discoveries.length ? [{ icon: "sparkles", label: discover,
       run: () => app.openSection({ title: discover, icon: "sparkles", tracks: selection.discoveries }) }] : []),
   ]);
-  const actions = $derived([
+  const actions = $derived(!canMix ? [] : [
     { icon: "list-music", label: t("match.listen"), run: () => app.openSection({ title, icon: "heart", tracks }) },
     saved
       ? { icon: "users", label: t("collab.invite_short"), run: () => openInvite(saved!.id) }
@@ -78,19 +84,21 @@
   }
 </script>
 
-{#if ready && mine.length && theirs.length}
+{#if profile.match_percent != null || canMix}
   <section class="match">
     <div class="measure">
       <SectionTitle icon="heart" title={t("match.title")} />
       {#if !app.compact}<strong>{score}</strong>{/if}
-      {#key profile.handle}
-        <ShareMatch bind:this={share} {profile} {score} percent={profile.match_percent ?? selection.artistPercent} />
+      {#key profile.handle + ":" + percent}
+        <ShareMatch bind:this={share} {profile} {score} {percent} />
       {/key}
     </div>
     <div class="actions" class:mobile={app.compact}>
       {#if app.compact}
         <strong>{score}</strong>
-        <Button icon="chevron-down" disabled={saving} onclick={(e) => app.openActions(e, title, [...actions, ...more])}>{t("sp.group.options")}</Button>
+        {#if actions.length || more.length}
+          <Button icon="chevron-down" disabled={saving} onclick={(e) => app.openActions(e, title, [...actions, ...more])}>{t("sp.group.options")}</Button>
+        {/if}
       {:else}
         {#each actions as action}
           <Button icon={action.icon} disabled={saving && action.run === save} onclick={action.run}>{action.label}</Button>

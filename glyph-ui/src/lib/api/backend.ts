@@ -12,6 +12,8 @@ export type { ImagePair };
 export interface Backend {
   readonly kind: "tauri" | "web" | "demo";
   snapshot(): Promise<Snapshot>;
+  /** Native event registration is asynchronous. Wait for it before reading startup state. */
+  listenBackend?(cb: (state: BackendEvents["backend"]) => void): Promise<() => void>;
   call<T = void>(cmd: string, args?: Record<string, unknown>): Promise<T>;
   on<K extends keyof BackendEvents>(ev: K, cb: (payload: BackendEvents[K]) => void): () => void;
   /** URL of a song's cover picture (cached by the backend), or null. */

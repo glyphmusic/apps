@@ -6,13 +6,13 @@
 import type { DemoHandler } from "../demo";
 
 const DAY = 86_400_000;
-const NAMES = ["mira", "jonas_beats", "lena", "theo", "kaito", "sam", "noor", "felix", "ava", "rio", "juno", "pia"];
+export const demoAccountHandles = ["mira", "jonas_beats", "lena", "theo", "kaito", "sam", "noor", "felix", "ava", "rio", "juno", "pia"];
 const seed = (i: number) => ((i * 9301 + 49297) % 233280) / 233280;
 
 const demoSha = (tag: string, i: number) => `${tag}${i.toString(16).padStart(62, "0")}`.slice(0, 64);
 const DEMO_COLORS = ["#f97316", "#3987e5", "#199e70", "#9085e9", "#d95926", "#c98500"];
 
-const accounts = NAMES.map((handle, i) => ({
+const accounts = demoAccountHandles.map((handle, i) => ({
   id: `u_${i}`,
   handle,
   created_at: Date.now() - (40 - i * 3) * DAY,
@@ -46,7 +46,12 @@ let badgeList: DemoBadge[] = [
   ...["team", "plugin", "supporter", "bugcatcher", "early"].map((id, order) => ({ id, builtin: true, order })),
   { id: "dj", name: { en: "DJ", de: "DJ" }, desc: { en: "Hosts Jams every week." }, icon: DJ_ICON, frame: DJ_FRAME, color: "#f472b6", order: 100 },
 ];
-export function demoBadgeList() { return badgeList; }
+export function demoProfileBadges(handle: string, fallback: string[]) {
+  const account = accounts.find((a) => a.handle === handle);
+  const ids = account ? [...account.badges, "early"] : fallback;
+  const badge_info = badgeList.filter((b) => ids.includes(b.id) || (account?.admin && b.id === "team"));
+  return { badges: badge_info.map((b) => b.id), badge_info };
+}
 
 let limits = {
   require_account: false, rate_limit_per_min: 120, youtube_daily_budget_units: 10_000, import_max_pages: 5,
@@ -177,7 +182,7 @@ const call: DemoHandler = (_ctx, a) => {
 const demoImage: DemoHandler = (_ctx, a) => {
   const handle = String(a.handle ?? "").replace(/^@/, "");
   const sha = String(a.sha ?? "");
-  const idx = Math.max(0, NAMES.indexOf(handle));
+  const idx = Math.max(0, demoAccountHandles.indexOf(handle));
   const c1 = DEMO_COLORS[idx % DEMO_COLORS.length];
   const c2 = DEMO_COLORS[(idx + 2) % DEMO_COLORS.length];
   const svg = sha.startsWith("bb")

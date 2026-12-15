@@ -12,6 +12,7 @@
   import Logo from "../brand/Logo.svelte";
   import Avatar from "../pages/profile/Avatar.svelte";
   import { app } from "../state.svelte";
+  import { glyphOrigin } from "../service";
   import { press, tip } from "../ui.svelte";
   import { getAppUrl, onWeb } from "../web";
   import { openInstallSheet, pwa } from "../pwa.svelte";
@@ -105,6 +106,18 @@
     await toggleMaximize();
     maximized = await isMaximized();
   }
+  const connectionTip = $derived.by(() => {
+    if (app.backendState.kind !== "connecting" || !app.config) return;
+    const url = app.config.server_url.trim();
+    if (/^(off|direct)$/i.test(url)) return t("settings.server.direct");
+    // Match effective_server_url for saved addresses of the old public server.
+    const legacy = /^https:\/\/(glyph-server|server)\.glyphmusic\.workers\.dev\/*$/i.test(url);
+    try {
+      const address = !url || legacy ? glyphOrigin("api") : url;
+      const target = new URL(/^https?:\/\//i.test(address) ? address : "https://" + address);
+      if (target.host) return tf("status.connecting_to", { server: target.host });
+    } catch { /* Never display an unparsed URL with possible credentials. */ }
+  });
   const status = $derived.by(() => {
     const b = app.backendState;
     if (b.kind === "connecting") return { text: t("status.connecting"), warn: false };
@@ -241,8 +254,14 @@
         {#if compactActions}<Icon name="arrow-up" size={15} color="var(--ok)" />{:else}{updateLabel}{/if}
       </button>
     {/if}
-    {#if status}
-      <button class="st mono" class:warn={status.warn} transition:fade={{ duration: 160 }} onclick={() => !onWeb() && app.openSettings("server")}>{status.text}</button>
+    {#if status?.warn}
+      <button class="st mono warn" transition:fade={{ duration: 160 }} onclick={() => !onWeb() && app.openSettings("server")}>{status.text}</button>
+    {:else if status}
+      <button class="st connecting" use:tip={{ label: connectionTip, instant: true, wrap: true, tap: false }}
+        transition:fade={{ duration: 160 }} onclick={() => !onWeb() && app.openSettings("server")}>
+        <span class="spinner" aria-hidden="true"></span>
+        {status.text}
+      </button>
     {/if}
     {#if webInstall}
       {#if onWeb()}
@@ -381,6 +400,17 @@
   .np-sep { flex: none; width: 1px; height: 15px; background: rgba(255, 255, 255, .12); margin: 0 3px; }
   .right { justify-self: end; display: flex; align-items: center; gap: 12px; min-width: 0; }
   .st, .up { flex: none; white-space: nowrap; font-size: var(--xs); color: var(--faint); position: relative; }
+  .st.connecting {
+    display: inline-flex; align-items: center; gap: 7px; height: 32px; padding: 0 11px;
+    border-radius: 8px; background: #141414; color: var(--dim); font-size: var(--sm); font-weight: 500;
+  }
+  .st.connecting:hover { background: #222224; color: var(--text); }
+  .spinner {
+    width: 13px; height: 13px; border: 2px solid currentColor; border-right-color: transparent;
+    border-radius: 50%; animation: spin .8s linear infinite;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  @media (prefers-reduced-motion: reduce) { .spinner { animation: none; } }
   .st.warn { color: var(--warn); }
   .up { color: var(--ok); }
   .up:hover { color: var(--text); }

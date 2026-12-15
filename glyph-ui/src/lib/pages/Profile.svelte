@@ -425,17 +425,21 @@
   /** The song playing now; the server drops it after 10 minutes, so an older one is a stale copy. */
   const nowTrack = $derived(p?.now?.track && (!p.now.at || Date.now() - p.now.at < 12 * 60_000) ? p.now.track : null);
   const BADGE_ICON: Record<string, string> = { team: "badge-check", plugin: "puzzle", supporter: "heart-fill", early: "sparkles" };
-  // Badges from the server's list (`badge_info`) carry their own picture,
-  // names and an optional avatar frame; built-in ones fall back to our icons
-  // and translations. Ids we cannot draw are skipped.
+  // Both fields describe awarded badges. Keep custom ids visible even on
+  // responses without metadata, and accept a detailed list on its own.
   const badgeInfo = $derived(new Map((p?.badge_info ?? []).map((b) => [b.id, b])));
-  const badges = $derived((p?.badges ?? []).filter((b) => b === "bugcatcher" || BADGE_ICON[b] || badgeInfo.has(b)));
+  const badges = $derived([...new Set([...(p?.badges ?? []), ...badgeInfo.keys()])]);
   const avatarFrame = $derived(badges.map((b) => badgeInfo.get(b)?.frame).find(Boolean) ?? null);
   function pickText(m: Record<string, string> | undefined, key: string): string {
     const lang = getLang();
     return m?.[lang] ?? m?.[lang.split("-")[0]] ?? m?.en ?? t(key);
   }
-  const badgeName = (b: string) => pickText(badgeInfo.get(b)?.name, `profile.badge.${b}`);
+  function badgeName(b: string) {
+    const key = `profile.badge.${b}`;
+    const names = badgeInfo.get(b)?.name;
+    const label = pickText(names, key);
+    return label === key ? Object.values(names ?? {}).find(Boolean) || b : label;
+  }
   const badgeDesc = (b: string) => pickText(badgeInfo.get(b)?.desc, `profile.badge.${b}.desc`);
   const joined = $derived(p?.created_at ? new Date(p.created_at).toLocaleDateString(undefined, { month: "short", year: "numeric" }) : "");
   /** Top artists, as the owner shares them (most listened, from their stats). */
@@ -564,7 +568,7 @@
           {@const desc = badgeDesc(b)}
           {@const color = badgeInfo.get(b)?.color}
           <span class="bdg" class:tinted={!!color} style:--bc={color} role="img" aria-label={badgeName(b)} use:tip={{ label: desc && desc !== `profile.badge.${b}.desc` ? `${badgeName(b)} · ${desc}` : badgeName(b), wrap: true, tap: true }}>
-            {#if pic}<img class="bdg-pic" src={pic} alt="" draggable="false" />{:else if b === "bugcatcher"}<Ladybug size={15} />{:else}<Icon name={BADGE_ICON[b] ?? "badge-check"} size={12} />{/if}
+            {#if pic}<img class="bdg-pic" src={pic} alt="" draggable="false" />{:else if b === "bugcatcher"}<Ladybug size={15} />{:else}<Icon name={Object.hasOwn(BADGE_ICON, b) ? BADGE_ICON[b] : "badge-check"} size={12} />{/if}
             <span class="bdg-n">{badgeName(b)}</span>
           </span>
         {/if}
@@ -736,7 +740,7 @@
     {#if priv && !own}
       <EmptyState icon="music-2" title={t("profile.private")} sub={t("profile.private.sub")} />
     {:else}
-      {#if !own && p.can_match && top.length && sections.includes("top") && app.config.taste?.enabled !== false}
+      {#if !own && p.can_match && app.config.taste?.enabled !== false}
         <TasteMatch profile={p} />
       {/if}
       {#each sections as sec (sec)}
@@ -968,16 +972,16 @@
   .n { min-width: 10px; font-size: var(--md); font-weight: 600; color: var(--dim); text-align: center; }
   .an { min-width: 0; font-size: var(--md); font-weight: 500; }
   /* Badges next to the handle, and followers / following / joined under it. */
-  .hrow { display: flex; align-items: center; gap: 10px; min-width: 0; }
+  .hrow { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; min-width: 0; }
   .name.mob .hrow { flex-wrap: wrap; gap: 5px 10px; }
   .hrow .handle { min-width: 0; }
   /* Flat chips: picture or icon, then the name. A badge with a server colour is tinted with it. */
   .bdgs { display: flex; flex: 0 1 auto; min-width: 0; flex-wrap: wrap; gap: 6px; }
-  .bdg { height: 24px; padding: 0 9px 0 6px; border-radius: 6px; display: inline-flex; align-items: center; gap: 5px; background: rgba(255, 255, 255, .08); color: rgba(255, 255, 255, .78); transition: background-color .15s ease-out; animation: fade-in .3s var(--ease) both; }
+  .bdg { max-width: 100%; height: 24px; padding: 0 9px 0 6px; border-radius: 6px; display: inline-flex; align-items: center; gap: 5px; background: rgba(255, 255, 255, .08); color: rgba(255, 255, 255, .78); transition: background-color .15s ease-out; animation: fade-in .3s var(--ease) both; }
   .bdg:hover { background: rgba(255, 255, 255, .13); }
   .bdg.tinted { background: color-mix(in srgb, var(--bc) 18%, transparent); color: color-mix(in srgb, var(--bc) 70%, #fff); }
   .bdg.tinted:hover { background: color-mix(in srgb, var(--bc) 28%, transparent); }
-  .bdg-n { font-size: var(--xs); font-weight: 600; line-height: 1; white-space: nowrap; }
+  .bdg-n { overflow: hidden; text-overflow: ellipsis; font-size: var(--xs); font-weight: 600; line-height: 1; white-space: nowrap; }
   .bdg-pic { width: 16px; height: 16px; object-fit: contain; animation: fade-in .3s var(--ease) both; }
   .stats { align-self: flex-start; font-size: var(--sm); color: rgba(255, 255, 255, .5); }
   /* Mutual friends: small overlapping pictures, then their handles. */

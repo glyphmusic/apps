@@ -3,6 +3,10 @@
 ## 0.19.6 - 2026-12-15
 
 - Profile badges without a picture, such as a new custom badge before an admin uploads an icon, now show on profiles as text with a badge icon instead of being hidden.
+- Taste Match no longer needs the Top songs card: your top songs and artists can stay private, others only see the match percentage. The match also counts your liked songs, recent plays and top artists, so it is fairer when the other person shares only a few songs.
+- Admins can place a badge's avatar frame in a new editor in the server dashboard: drag it, zoom it or move it with the arrow keys, with your own profile picture as preview. Click the badge to change its picture.
+- While Glyph connects, hovering the status in the title bar shows which server it connects to. The status no longer stays on connecting when the server answered during startup.
+- Long badge names no longer push the profile header out of shape.
 
 ## 0.19.5 - 2026-12-15
 

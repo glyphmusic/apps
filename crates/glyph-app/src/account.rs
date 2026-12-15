@@ -1311,11 +1311,9 @@ impl Acct {
                     g.settings_checked = Some(Instant::now());
                 }
             }
-            let known = me.g().settings.as_ref().map(|p| (p.show_recent, p.show_top, p.show_artists));
-            let Some((on, top_on, artists_on)) = known else { return };
-            if top_on {
-                me.push_top(&b, generation).await;
-            }
+            let known = me.g().settings.as_ref().map(|p| (p.show_recent, p.show_artists));
+            let Some((on, artists_on)) = known else { return };
+            me.push_top(&b, generation).await;
             if artists_on {
                 me.push_artists(&b, generation).await;
             }
@@ -1392,27 +1390,26 @@ impl Acct {
         }
     }
 
-    /// Sends the most played songs (all time, from the listening stats) to
-    /// the profile when they changed since the last time.
+    /// Send only the parts enabled for this profile. A match needs no public songs.
     async fn push_top(self: &Arc<Self>, b: &Arc<Backend>, generation: u64) {
         let owner = b.account();
-        let share = {
+        let (show_top, share) = {
             let g = self.g();
             if g.recent_gen != generation || g.merge_pending || g.signing_out || owner.is_none() {
                 return;
             }
-            g.settings.as_ref().is_some_and(|p| p.public && matches!(p.taste_match.as_deref(), Some("everyone" | "mutual")))
+            let Some(p) = g.settings.as_ref() else { return };
+            (p.show_top, p.public && matches!(p.taste_match.as_deref(), Some("everyone" | "mutual")))
         };
-        let tracks = top_tracks(&self.core);
-        if tracks.is_empty() {
-            // A device without listening stats yet must not wipe the songs another device sent.
-            return;
-        }
+        let tracks = if show_top { top_tracks(&self.core) } else { vec![] };
         let match_summary = if share {
             match_summary(&self.core)
         } else {
             None
         };
+        if tracks.is_empty() && match_summary.is_none() {
+            return;
+        }
         let top = glyph_protocol::ProfileTop { tracks, match_summary };
         {
             let mut g = self.g();

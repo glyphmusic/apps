@@ -44,7 +44,7 @@ import type { ChartTarget, Playlist, Profile, Track } from "../types";
 import { ARTISTS, TRACKS, byArtist, demoCover, hash } from "../demo-data";
 import { st as demoSettings } from "./settings";
 import { DEMO_FAVICONS } from "./favicons";
-import { demoBadgeList } from "./admin";
+import { demoAccountHandles, demoProfileBadges } from "./admin";
 import type { StatsRange, StatsRecap, StatsSummary } from "../../pages/stats/types";
 import type { LocalPage } from "../../pages/local/local.svelte";
 import type { DeviceX } from "../../connect";
@@ -62,7 +62,7 @@ const ASKS_FIRST = new Set(["teo", "nora"]);
 const requested = new Set(["teo"]);
 const incoming = new Map([["pim", Date.now() - 3_600_000], ["sol_v", Date.now() - 86_400_000]]);
 const FRIENDS = ["rowan", "ida_m", "maria", "mailo"];
-const KNOWN = new Set([OWN, "demo", "quiet_one", "rowan", "ida_m", "teo", "nora", "pim", "sol_v", "maria", "mailo"]);
+const KNOWN = new Set([...demoAccountHandles, OWN, "demo", "quiet_one", "rowan", "ida_m", "teo", "nora", "pim", "sol_v", "maria", "mailo"]);
 
 function profile(handle: string): Profile & { private?: boolean; recent?: Track[] } {
   const h = handle.toLowerCase();
@@ -81,8 +81,7 @@ function profile(handle: string): Profile & { private?: boolean; recent?: Track[
     bio: n % 2 === 0 ? "Analog synths, late night drives, and old records." : null,
     followers: (n % 900) + (follows.has(h) ? 1 : 0), following: n % 120, playlists,
     created_at: Date.UTC(2026, n % 12, 1 + (n % 27)),
-    // Ids and server-list details (`badge_info`), like a server with a badge list sends them.
-    ...((badges: string[]) => ({ badges, badge_info: demoBadgeList().filter((b) => badges.includes(b.id)) }))(
+    ...demoProfileBadges(h,
       [["team", "early", "dj"], ["plugin", "early"], ["supporter", "dj"], ["bugcatcher", "early"], []][n % 5],
     ),
     now: (isMe ? demoSettings.profile.show_now : n % 2 === 0) ? { track: TRACKS[n % TRACKS.length], at: Date.now() } : null,

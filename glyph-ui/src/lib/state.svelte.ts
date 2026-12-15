@@ -311,7 +311,14 @@ class App {
 
   async init() {
     const api = await connect();
-    const snap = await fetchInitialSnapshot(api);
+    // The core can finish connecting while the startup snapshot is in flight.
+    let pendingBackend: BackendState | undefined;
+    let receiveBackend = (b: BackendState) => { pendingBackend = b; };
+    const stop = await api.listenBackend?.((b) => receiveBackend(b));
+    const snap = await fetchInitialSnapshot(api).catch((error) => {
+      stop?.();
+      throw error;
+    });
     this.config = normalizeConfig(snap.config);
     setServiceDomain(this.config.service_domain);
     if (typeof document !== "undefined") {
@@ -319,7 +326,7 @@ class App {
     }
     this.library = snap.library;
     this.queue = snap.queue;
-    this.backendState = snap.backend;
+    this.backendState = pendingBackend ?? snap.backend;
     this.setPlayer(snap.player);
     this.artistState.scheduleUpcomingArtistPreload();
     this.account = snap.account;
@@ -396,7 +403,7 @@ class App {
       this.config = normalizeConfig(c);
       setServiceDomain(this.config.service_domain);
     });
-    api.on("backend", (b) => {
+    receiveBackend = (b) => {
       const was = this.backendState.kind;
       this.backendState = b;
       if (b.kind === "offline" && was !== "offline") {
@@ -410,7 +417,8 @@ class App {
         }
         void hydrateUnavailable();
       }
-    });
+    };
+    if (!stop) api.on("backend", receiveBackend);
     api.on("unavailable", (u) => {
       applyUnavailableDelta(u);
     });

@@ -67,6 +67,10 @@ export class TauriBackend implements Backend {
   private coverMedActive = 0;
   private coverHighActive = 0;
 
+  listenBackend(cb: (state: BackendEvents["backend"]) => void) {
+    return listen<BackendEvents["backend"]>("glyph://backend", (e) => cb(e.payload));
+  }
+
   snapshot(): Promise<Snapshot> {
     return invoke<Snapshot>("snapshot");
   }

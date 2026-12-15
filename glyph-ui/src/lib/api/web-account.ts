@@ -1458,12 +1458,11 @@ export class WebAccountManager {
   private lastTop = "";
 
   private async publishTop(w: ProfileSettingsWire, owner: string) {
-    if (!w.show_top || !w.public || !w.taste_match || this.session?.account.id !== owner) {
+    if (!w.public || !w.taste_match || this.session?.account.id !== owner) {
       this.lastTop = "";
       return;
     }
-    const tracks = this.host.stats.summary("all").top_tracks.slice(0, 10).map((s) => s.track);
-    if (!tracks.length) return;
+    const tracks = w.show_top ? this.host.stats.summary("all").top_tracks.slice(0, 10).map((s) => s.track) : [];
     const cfg = this.host.getConfig();
     const store = this.host.getTaste?.();
     let summary: MatchSummary | undefined;
@@ -1471,6 +1470,7 @@ export class WebAccountManager {
       const taste = computeTasteProfile(this.host.getLibrary(), store, cfg.taste, true);
       summary = positiveShares(taste);
     }
+    if (!tracks.length && !summary) return;
     const key = JSON.stringify([owner, tracks.map(trackKey), summary]);
     if (this.lastTop === key) return;
     const token = await this.validToken();
