@@ -253,6 +253,9 @@
     const source = hero?.naturalWidth ? hero : thumb.querySelector<HTMLImageElement>("img");
     if (!source || !paintCover(source)) return;
     const side = Math.max(large.width, large.height) * getCoverZoom(viewCur);
+    // Keep the copied artwork concentric with the mini bar at either end.
+    const radius = parseFloat(getComputedStyle(thumb).borderTopLeftRadius);
+    openingCover.style.borderRadius = `${100 * radius / thumb.clientWidth}%`;
     const square = { transform: "translateY(0px) scale(1)", opacity: 1 };
     const cropped = { transform: `translateY(${(large.height - large.width) / 2}px) scale(${side / large.width})` };
     expansion.push(openingCover.animate([
@@ -1226,8 +1229,7 @@
   .viewport.zoom { overflow: clip; will-change: transform; }
   .zoom .sheet, .opening-artwork { transform-origin: 50% 0; }
   .opening-artwork { position: absolute; inset: 0 0 auto; z-index: 41; overflow: hidden; pointer-events: none; }
-  /* Match the mini cover's 6 px radius at 48 px, including the active look. */
-  .opening-artwork canvas { display: block; width: 100%; aspect-ratio: 1; border-radius: calc(12.5% * var(--radius-k, 1)); opacity: 0; }
+  .opening-artwork canvas { display: block; width: 100%; aspect-ratio: 1; opacity: 0; }
   .parked .opening-artwork canvas { opacity: 1; will-change: transform, opacity; }
   .viewport:global(.folding) { overflow: clip; border-radius: 0 0 22px 22px; }
   /* Block taps above the closing player without changing its children. */

@@ -11,7 +11,7 @@
   const w = $derived(typeof width === "number" ? `${width}px` : width);
 </script>
 
-<div class="box" style:width={w} style:height="{height}px" class:dis={disabled}>
+<div class="box" data-glass-control style:width={w} style:height="{height}px" class:dis={disabled}>
   {#if icon}<span class="ic-wrap"><Icon name={icon} size={14} color="rgba(255,255,255,.35)" /></span>{/if}
   <input bind:value type={masked ? "password" : "text"} size={1} {placeholder} {disabled} aria-label={label ?? placeholder} class:mono autocomplete="off" spellcheck="false"
     oninput={() => oninput?.(value)} onblur={() => onblur?.(value)} onkeydown={(e) => e.key === "Enter" && onenter?.(value)} />

@@ -1,6 +1,7 @@
 <script lang="ts">
   // Glyph Sound popover above the player bar (TitlePopover / CoachMark card
   // style on desktop, swipe-to-dismiss bottom sheet on mobile/compact).
+  import { liquid } from "../glass/glass.svelte";
   import { fade, fly, slide } from "svelte/transition";
   import { dialogFocus } from "../dialog-focus";
   import { cubicOut } from "svelte/easing";
@@ -429,7 +430,7 @@
       role="presentation"
     >
       <div
-        class="bs-panel ink-light"
+        class="bs-panel ink-light" use:liquid={"panel"}
         data-audio-fx
         style:transform="translateY({pull}px)"
         class:settle={pull === 0}
@@ -482,7 +483,7 @@
     ></div>
 
     <div
-      class="pop ink-light"
+      class="pop ink-light" use:liquid={"panel"}
       data-audio-fx
       role="dialog"
       aria-modal="true"

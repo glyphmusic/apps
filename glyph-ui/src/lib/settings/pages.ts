@@ -196,6 +196,7 @@ export const OPTIONS: [SettingsPage, number, string, string][] = [
   ["playback", 3, "sp.player.keys", "hotkey shortcut tastenkürzel taste ändern change rebind belegen zen download"],
   ["audio", 0, "sp.eq.bass", "bass boost tiefen low"],
   ["audio", 0, "sp.eq.headroom", "headroom preamp clipping übersteuern verzerrung distortion pegel gain"],
+  ["appearance", 0, "glass.title", "liquid glass glas blur unschärfe refraction lichtbrechung transparency transparenz tint tönung reflexionen rim"],
   ["appearance", 0, "sp.appearance.shape", "visualizer visualisierer hintergrund background shape form glow standard default favorite liebling"],
   ["appearance", 0, "sp.appearance.text", "text size schrift größe ui scale skalierung zoom font"],
   ["storage", 0, "sp.storage.dl_dir", "download folder ordner pfad path speicherort location"],

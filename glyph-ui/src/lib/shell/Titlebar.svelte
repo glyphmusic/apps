@@ -2,6 +2,7 @@
   // chrome.rs titlebar: 44 px, the brand logo (ASCII mark + "glyph"), the search
   // field centred on the window, backend status / update notice, and the
   // window pill (min / max / close) on Windows and Linux.
+  import { liquid } from "../glass/glass.svelte";
   import { onMount, tick } from "svelte";
   import { fade, scale } from "svelte/transition";
   import SearchField from "./SearchField.svelte";
@@ -193,7 +194,7 @@
   <div class="center" data-part="title-center">
     {#if npMode && !searchReveal}
       <div
-        data-part="now-playing-toolbar" class="np-dock ink-light"
+        data-part="now-playing-toolbar" use:liquid class="np-dock ink-light"
         data-no-drag
         data-guide="np-dock"
         use:smoothSize={{ axis: "x", clip: false }}
@@ -348,7 +349,7 @@
       <!-- Keeps the room for the window pill, which lives on <body> so no dialog,
            overlay or blur can ever cover it. -->
       <div class="pill-slot" aria-hidden="true"></div>
-      <div class="pill" data-part="window-controls" data-no-drag use:portal>
+      <div class="pill" data-part="window-controls" use:liquid data-no-drag use:portal>
         <button class="wb" aria-label={t("window.minimize")} onclick={minimize}><Icon name="minus" size={13} /></button>
         <button class="wb" aria-label={maximized ? t("window.restore") : t("window.maximize")} onclick={onMaximize}>
           <span class="ico" class:restore={maximized}><Icon name={maximized ? "copy" : "square"} size={maximized ? 12 : 11} /></span>

@@ -1,6 +1,7 @@
 <script lang="ts">
   // Desktop Connect panel (320 px, Settings-styled): delegates content and
   // state to ConnectView inside the right-hand floating panel shell.
+  import { liquid } from "../glass/glass.svelte";
   import { app } from "../state.svelte";
   import { jam } from "../jam.svelte";
   import ConnectView from "./ConnectView.svelte";
@@ -12,7 +13,7 @@
   }
 </script>
 
-<section class="panel p">
+<section class="panel p" use:liquid={"panel"}>
   <ConnectView onclose={close} />
 </section>
 

@@ -1,0 +1,66 @@
+/* Keep the original component fill when the material is off. Only the
+   decorative layers filter pixels. The controls retain their hit areas. */
+:root body [data-liquid] {
+  --lens: saturate(1);
+  --face: 22, 22, 26;
+  --opacity: var(--glass-tint);
+  --blur: var(--glass-blur);
+  isolation: isolate;
+  background: transparent;
+}
+:root body [data-liquid="panel"] {
+  --opacity: calc(.54 + .46 * var(--glass-tint));
+  --blur: calc(6px + var(--glass-blur));
+}
+/* The playing track must stay readable above scrolling cover art. */
+:root body [data-liquid]:is([data-part="mini-bar"], [data-part="player-bar"], [data-part="mini-player"]) {
+  --face: 12, 12, 15;
+  --opacity: calc(.78 + .22 * var(--glass-tint));
+  --blur: calc(8px + var(--glass-blur));
+}
+:root body [data-liquid="rail"] {
+  --face: var(--ink-inv);
+  border-radius: 16px;
+}
+:root body [data-liquid]::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  z-index: -1;
+  background: linear-gradient(155deg, rgb(195 198 208 / calc(.065 * var(--glass-rim))), transparent 48%, rgb(195 198 208 / calc(.035 * var(--glass-rim)))),
+    rgba(var(--face), var(--opacity));
+  -webkit-backdrop-filter: blur(var(--blur)) saturate(var(--glass-saturation));
+  backdrop-filter: blur(var(--blur)) saturate(var(--glass-saturation)) var(--lens);
+  box-shadow: var(--rg-edge), 0 6px 16px rgb(0 0 0 / .16);
+}
+:root body [data-liquid][data-part="sidebar"]:not(.horizontal) {
+  height: calc(100% - var(--gap));
+  padding-bottom: 12px;
+}
+[data-liquid][data-part="now-playing-toolbar"] { backdrop-filter: none; }
+[data-liquid]:is(.qp, [data-part="now-playing-toolbar"], .fly-box, .list, .sub-box, section.p, .ap) { position: relative; }
+:root body [data-liquid][data-part="tab-bar"] { position: relative; border-radius: 28px; }
+:root body [data-liquid][data-part="sidebar"] .it.on {
+  background: rgba(var(--ink), .12);
+  box-shadow: var(--rg-edge);
+}
+:root body [data-liquid][data-part="tab-bar"]:not(.vertical) {
+  border-radius: 99px;
+  --face: 13, 13, 16;
+  --opacity: calc(.62 + .38 * var(--glass-tint));
+  --blur: calc(6px + var(--glass-blur));
+}
+:root body [data-liquid][data-part="search-field"]:is(:hover, .focused) { background: rgb(255 255 255 / .05); }
+/* App.svelte already blurs the entire scene under the settings panel. */
+:root body [data-liquid][data-part="settings"]::before {
+  background: rgb(13 13 16 / calc(.64 + .36 * var(--glass-tint)));
+  box-shadow: inset 0 1px 3px rgb(255 255 255 / calc(.035 * var(--glass-rim)));
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+:root body [data-liquid][data-part="settings"] > .content { background: rgb(7 7 9 / .65); }
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  :root body [data-liquid]::before { background: rgba(var(--face), .94); }
+}

@@ -5,6 +5,7 @@
   // over the page (the UI behind fades out). Menus, dialogs, toasts and
   // tooltips float on top.
   import { onMount, tick, untrack } from "svelte";
+  import { applyGlass } from "./lib/glass/glass.svelte";
   import { retainPlayer } from "./lib/player-retention.svelte";
   import { cubicOut } from "svelte/easing";
   import { loadSmart, watchDownloads, watchSmartPlaylists } from "./lib/smart-library.svelte";
@@ -328,6 +329,8 @@
   });
   const flip = $derived(sideRight());
   const playerPos = $derived(playerAt());
+
+  $effect(applyGlass);
 
   let uiNoticeChecked = false;
   $effect(() => {

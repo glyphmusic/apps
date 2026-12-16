@@ -6,6 +6,7 @@
   // play/pause, and bottom Shuffle / Repeat / Sleep Timer bar. Swipe a row
   // right to add the song to the queue again, left to take it out; songs
   // added to the queue by hand carry an accent queue mark.
+  import { liquid } from "../glass/glass.svelte";
   import { tick } from "svelte";
   import { fade, fly, scale } from "svelte/transition";
   import { flip } from "svelte/animate";
@@ -245,7 +246,7 @@
 </script>
 
 <div class="dim" transition:fade|global={{ duration: 200 }} onoutrostart={(e) => ((e.currentTarget as HTMLElement).style.pointerEvents = "none")} onpointerdown={() => { eatTap(); close(); }} role="presentation">
-  <div data-part={kind} class="panel" style:transform="translateY({pull}px)" class:settle={pull === 0} class:dragging={pull > 0} in:sheetIn|global={{ duration: 340 }} out:sheetOut|global={{ duration: 210 }} onintroend={() => requestAnimationFrame(grow)} onpointerdown={(e) => e.stopPropagation()} role="dialog" tabindex="-1">
+  <div data-part={kind} use:liquid={"panel"} class="panel" style:transform="translateY({pull}px)" class:settle={pull === 0} class:dragging={pull > 0} in:sheetIn|global={{ duration: 340 }} out:sheetOut|global={{ duration: 210 }} onintroend={() => requestAnimationFrame(grow)} onpointerdown={(e) => e.stopPropagation()} role="dialog" tabindex="-1">
     {#if kind === "devices"}
       <ConnectView
         sheet

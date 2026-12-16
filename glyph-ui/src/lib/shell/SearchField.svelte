@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { liquid } from "../glass/glass.svelte";
   import PlaylistDate from "../components/PlaylistDate.svelte";
   // chrome.rs search_field + search_dropdown: flat dark field with Ctrl+K
   // quick-jump command palette while typing (playlists, artists, albums, local
@@ -236,7 +237,7 @@
 </script>
 
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-<div class="sf" bind:this={fieldEl} class:focused class:wide={width == null} style:width={width ? `${width}px` : undefined} data-no-drag data-part="search-field"
+<div class="sf" bind:this={fieldEl} class:focused class:wide={width == null} style:width={width ? `${width}px` : undefined} data-no-drag data-part="search-field" use:liquid
   onclick={(e) => { if (!(e.target as HTMLElement)?.closest("button, .dd")) input?.focus(); }}>
   <Icon name="search" size={width == null ? 16 : 15} color="rgba(255,255,255,.55)" />
   <input bind:this={input} id="search-input" value={app.searchQuery} placeholder={t("search.placeholder")} spellcheck="false" autocomplete="off"
@@ -256,7 +257,7 @@
   {#if width && !app.searchQuery}<span class="kbd mono" transition:fade={{ duration: 140 }}>{shortcut()}</span>{/if}
 
   {#if open}
-    <div data-part="search-popup" id="search-options" class="dd" role="listbox" bind:this={ddEl} use:smoothSize={{ axis: "y" }} in:drop out:drop={{ duration: 130 }}>
+    <div data-part="search-popup" use:liquid={"panel"} id="search-options" class="dd" role="listbox" bind:this={ddEl} use:smoothSize={{ axis: "y" }} in:drop out:drop={{ duration: 130 }}>
       <div class="dd-in scroll" use:fadeEdges={{ top: 10, bottom: 10, minOverflow: 8 }}>
         {#if typingMode}
           {#if quickItems.length}<div class="dh">{t("search.quick_jump")}</div>{/if}

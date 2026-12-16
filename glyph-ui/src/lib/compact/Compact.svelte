@@ -7,6 +7,8 @@
   // and the tab bar at the bottom. Now Playing is a sheet; lyrics, queue,
   // Connect, the profile drawer and settings sit on top.
   import { fade, scale, slide } from "svelte/transition";
+  import { Tween } from "svelte/motion";
+  import { cubicOut } from "svelte/easing";
   import { isRevisit } from "../revisit";
   import { onMount, tick, untrack } from "svelte";
   import { app } from "../state.svelte";
@@ -21,7 +23,7 @@
   import { playListTracks, playingFrom } from "../pages/lists/actions";
   import { checkScope, sheetPosition } from "../pages/lists/doctor-position";
   import PlayGlyph from "../components/PlayGlyph.svelte";
-  import { warmCovers } from "../components/Cover.svelte";
+  import Cover, { warmCovers } from "../components/Cover.svelte";
   import { ensureCoverPalette } from "./cover-palette.svelte";
   import Icon from "../components/Icon.svelte";
   import { sideRight } from "../layout.svelte";
@@ -30,6 +32,7 @@
   import ProfileAvatar from "../pages/profile/Avatar.svelte";
   import VerifiedBadge from "../pages/lists/VerifiedBadge.svelte";
   import TabBar from "./TabBar.svelte";
+  import { glassActive, liquid } from "../glass/glass.svelte";
   import MiniBar from "./MiniBar.svelte";
   import CoachMark from "../components/CoachMark.svelte";
   import OfflineBar from "../shell/OfflineBar.svelte";
@@ -60,6 +63,24 @@
   $effect(() => admin.check(app.account?.handle, app.backendState.kind === "ready"));
 
   onMount(() => installCompactLongPress());
+
+  const glassDock = $derived(glassActive());
+  const mini = new Tween(0, { easing: cubicOut });
+  let miniOpen = $state(false);
+  const showMini = $derived(!!app.player.current && (!glassDock || miniOpen || mini.current > 0));
+
+  function setMini(open: boolean) {
+    miniOpen = open;
+    const target = open ? 1 : 0;
+    const distance = Math.abs(target - mini.current);
+    void mini.set(target, { duration: fx.reduce ? 0 : 280 * Math.sqrt(distance) });
+  }
+
+  function foldMini(dy: number, close?: boolean) {
+    if (close !== undefined) return setMini(!close);
+    // Keep a sliver visible until release so a cancelled drag can return.
+    if (!fx.reduce) void mini.set(Math.max(.12, 1 - dy / 80), { duration: 0 });
+  }
 
   const keepPlayer = retainPlayer(() => phone.npOpen || phone.npRise > 0 || phone.npMounted);
   // Keep the current song's controls ready on Android. Rebuilding the icon
@@ -122,6 +143,12 @@
   let winH = $state(innerHeight);
   const side = $derived(winW > winH && winW >= 560);
   $effect(() => { if (side) phone.bottomH = 0; });
+  $effect(() => {
+    if (side || !glassDock || !app.player.current) {
+      miniOpen = false;
+      void mini.set(0, { duration: 0 });
+    }
+  });
   $effect(() => {
     void app.view;
     void phone.npOpen;
@@ -481,7 +508,7 @@
       </div>
     {/key}
     </div>
-    <div class="tail" class:with-mini={!!app.player.current}></div>
+    <div class="tail" class:with-mini={showMini}></div>
   </main>
   {#if ownList || ownSection}
     <OverlayScrollbar
@@ -495,12 +522,34 @@
   </div>
 
   {#if !side}
-  {@const tabsFirst = layout.shell.mobile === "tabs-first"}
+  {@const tabsFirst = !glassDock && layout.shell.mobile === "tabs-first"}
   {#snippet tabs()}<div data-guide="mobile-tabs"><TabBar /></div>{/snippet}
-  <div class="bottom" data-part="mobile-dock" class:tabsFirst class:has-mini={!!app.player.current} bind:offsetHeight={phone.bottomH}>
-    {#if tabsFirst}{@render tabs()}{/if}
-    {#if app.player.current}<div transition:slide={{ duration: 200 }}><MiniBar prepare={keepPlayer.prepare} /></div>{/if}
-    {#if !tabsFirst}{@render tabs()}{/if}
+  <div class="bottom" data-part="mobile-dock" class:tabsFirst class:has-mini={showMini} bind:offsetHeight={phone.bottomH}>
+    {#if glassDock}
+      {#if showMini}
+        {@const k = mini.current}
+        <div class="glass-mini" inert={!miniOpen} style:opacity={Math.min(1, k * 2)}
+          style:transform="translateY({(1 - k) * 71}px) scale({k * (1.35 - .35 * k)})">
+          <MiniBar prepare={keepPlayer.prepare} fold={foldMini} />
+        </div>
+      {/if}
+      <div class="glass-dock">
+        {@render tabs()}
+        {#if app.player.current}
+          {@const track = app.player.current}
+          <button class="music" data-part="mini-toggle" use:liquid aria-expanded={miniOpen}
+            aria-label={miniOpen ? t("ctl.mini.close") : [t("ctl.mini"), track.title, track.artist].join(", ")}
+            onclick={() => setMini(!miniOpen)}>
+            <Cover {track} size={52} round />
+            <span class="collapse" style:opacity={mini.current}><Icon name="chevron-down" size={26} color="#fff" /></span>
+          </button>
+        {/if}
+      </div>
+    {:else}
+      {#if tabsFirst}{@render tabs()}{/if}
+      {#if app.player.current}<div transition:slide={{ duration: 200 }}><MiniBar prepare={keepPlayer.prepare} /></div>{/if}
+      {#if !tabsFirst}{@render tabs()}{/if}
+    {/if}
     <div class="offrow"><OfflineBar phone /></div>
   </div>
   {/if}
@@ -619,6 +668,13 @@
   .tail { height: calc(78px + var(--safe-bottom, env(safe-area-inset-bottom))); }
   .tail.with-mini { height: calc(150px + var(--safe-bottom, env(safe-area-inset-bottom))); }
   .bottom { position: absolute; left: 0; right: 0; bottom: 0; z-index: 5; padding: 6px 10px calc(6px + var(--safe-bottom, env(safe-area-inset-bottom))); display: flex; flex-direction: column; gap: 8px; pointer-events: none; background: linear-gradient(to bottom, rgba(10, 10, 10, 0), rgba(10, 10, 10, .55) 60%, rgba(10, 10, 10, .75)); }
+  .glass-dock { display: flex; align-items: center; gap: 12px; }
+  .glass-dock > [data-guide="mobile-tabs"] { flex: 1; min-width: 0; }
+  .music { position: relative; z-index: 2; touch-action: manipulation; display: grid; place-items: center; flex: none; width: 62px; height: 62px; border-radius: 50%; }
+  .music > :global(*) { pointer-events: none; }
+  .collapse { position: absolute; inset: 5px; display: grid; place-items: center; border-radius: inherit; background: rgb(0 0 0 / .55); }
+  /* The cover centre sits 31px from the right and 71px below the mini bar centre. */
+  .glass-mini { z-index: 1; transform-origin: calc(100% - 31px) center; }
   .bottom.tabsFirst { background: rgba(10, 10, 10, .97); }
   .bottom > :global(*) { pointer-events: auto; }
   .offrow { margin: 0 -10px calc(-6px - var(--safe-bottom, env(safe-area-inset-bottom))); padding-bottom: var(--safe-bottom, env(safe-area-inset-bottom)); background: hsla(0, 0%, 6%, .98); }

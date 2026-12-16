@@ -3,6 +3,7 @@
   // (cover 48, title / artist + source badge, like), transport (shuffle, prev,
   // play, next, repeat) + seek row centred on the whole bar, right pill
   // (connect, volume, sleep, mini, queue). Right click on a control opens its menu.
+  import { liquid } from "../glass/glass.svelte";
   import { untrack } from "svelte";
   import { fade, fly } from "svelte/transition";
   import { cubicOut } from "svelte/easing";
@@ -169,7 +170,7 @@
 <svelte:window onkeydowncapture={onWinKey} />
 
 <!-- svelte-ignore a11y_no_static_element_interactions -->
-<div class="bar ink-light" class:above class:dense class:tight bind:clientWidth={barW} data-part="player-bar" oncontextmenu={openBarMenu}>
+<div class="bar ink-light" class:above class:dense class:tight bind:clientWidth={barW} data-part="player-bar" use:liquid oncontextmenu={openBarMenu}>
   <span class="tint" data-part="player-tint" aria-hidden="true" style:opacity={barTint ? 1 : 0}>
     <i class="tint-l" class:on={tintSlot === 0 && !!tintSlots[0]} class:instant={fx.reduce} style:background={tintSlots[0]}></i>
     <i class="tint-l" class:on={tintSlot === 1 && !!tintSlots[1]} class:instant={fx.reduce} style:background={tintSlots[1]}></i>
@@ -305,7 +306,7 @@
     role="presentation"
   ></div>
   <div
-    class="bm ink-light"
+    class="bm ink-light" use:liquid={"panel"}
     role="menu"
     tabindex="-1"
     in:fly={{ y: 6, duration: 140, easing: cubicOut }}

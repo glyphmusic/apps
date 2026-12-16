@@ -1,6 +1,7 @@
 <script lang="ts">
   // Right-click menu of a seek bar: sets the A and B ends of the loop at the
   // clicked time, saves the section for the song or clears it.
+  import { liquid } from "../glass/glass.svelte";
   import { fade, fly } from "svelte/transition";
   import { cubicOut } from "svelte/easing";
   import Icon from "../components/Icon.svelte";
@@ -47,7 +48,7 @@
   class="bm ink-light"
   role="menu"
   tabindex="-1"
-  data-part="menu"
+  data-part="menu" use:liquid={"panel"}
   in:fly={{ y: 6, duration: 140, easing: cubicOut }}
   out:fly={{ y: 6, duration: 110, easing: cubicOut }}
   style:left="{Math.min(window.innerWidth - 236, Math.max(8, x))}px"

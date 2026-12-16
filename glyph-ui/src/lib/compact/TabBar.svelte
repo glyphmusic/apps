@@ -1,6 +1,8 @@
 <script lang="ts">
   // compact.rs tab_bar: Home / Search / Library, h 50, 22 px icons, 10 px
   // labels; active in text colour (medium), the rest faint.
+  import { dragThumb } from "../glass/drag";
+  import { liquid } from "../glass/glass.svelte";
   import Icon from "../components/Icon.svelte";
   import { app, type View } from "../state.svelte";
   import { t } from "../i18n.svelte";
@@ -21,7 +23,10 @@
   function go(v: View) { app.settingsOpen = false; if (app.view === v) { document.getElementById("main-scroll")?.scrollTo({ top: 0, behavior: "smooth" }); return; } app.navigate(v); }
 </script>
 
-<nav class="tabs" class:vertical data-no-longpress data-part="tab-bar">
+<nav class="tabs" class:vertical data-no-longpress data-part="tab-bar" style:--count={tabs.length} use:liquid use:dragThumb>
+  {#if !vertical && !app.settingsOpen && tabs.some(tab => tab.view === app.view)}
+    <span class="drop" aria-hidden="true" style:--index={tabs.findIndex(tab => tab.view === app.view)}></span>
+  {/if}
   {#each tabs as tb}
     {@const on = app.view === tb.view && !app.settingsOpen}
     <button class="tab" data-item={tb.view} aria-current={on ? "page" : undefined} class:on use:press use:holdMenu={menuFor(tb.view)} oncontextmenu={menuFor(tb.view)} onclick={() => go(tb.view)}>
@@ -42,4 +47,22 @@
   .vertical .tab { flex: none; height: 52px; flex-direction: row; justify-content: flex-start; gap: 16px; padding: 0 14px; border-radius: 10px; font-size: calc(16px * var(--k)); font-weight: 500; }
   .vertical .tab:active { transform: scale(.97); background: rgba(255, 255, 255, .06); }
   .vertical .tab.on { font-weight: 600; }
+  .drop { display: none; }
+  :global(.liquid-glass) .tabs:not(.vertical) {
+    width: 100%; height: 62px; padding: 4px 8.5px; touch-action: pan-y;
+  }
+  :global(.liquid-glass) .tabs:not(.vertical) .tab { min-width: 0; }
+  :global(.liquid-glass) .tabs:not(.vertical) .tab.on { color: #fff; }
+  :global(.liquid-glass) .tab > span { max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  :global(.liquid-glass) .tab { position: relative; }
+  :global(.liquid-glass) .tabs.vertical { border-radius: 28px; }
+  :global(.liquid-glass) .vertical .tab.on { border-radius: 99px; background: var(--rg-fill); }
+  :global(.liquid-glass) .drop {
+    display: block; position: absolute; left: 0; top: 4px; height: 54px;
+    width: calc((100% - 17px) / var(--count) + 9px); border-radius: 99px; pointer-events: none;
+    transform: translateX(var(--thumb-x, calc(4px + (100% - 9px) * var(--index)))) scale(var(--lift, 1));
+    background: var(--rg-fill); transition: transform .3s var(--ease), scale .2s var(--ease), background .2s;
+  }
+  :global(.liquid-glass.full-motion) .tabs:has(.tab:active) .drop { --lift: 1.10, 1.22; box-shadow: var(--rg-edge), var(--rg-shadow); }
+  :global(.liquid-glass) .tabs:global(.sliding) .drop { transition-property: background; }
 </style>

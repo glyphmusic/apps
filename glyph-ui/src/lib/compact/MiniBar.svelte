@@ -3,6 +3,8 @@
   // title md medium / artist sm dim, like toggle + plain play icon,
   // and a 2 px progress line along the bottom. Swipe sideways to reveal &
   // skip to prev/next track, up (or tap) to open Now Playing.
+  import { cornerPx } from "../corners";
+  import { liquid } from "../glass/glass.svelte";
   import { onDestroy, untrack } from "svelte";
   import Cover from "../components/Cover.svelte";
   import SongTitle from "../components/SongTitle.svelte";
@@ -14,24 +16,31 @@
   import { saveMenu } from "../pages/lists/actions";
   import { fx, haptic, press } from "../ui.svelte";
   import { rating, trackKey, type Track } from "../api/types";
-  import { phone, drag, quietWhileMoving, SWIPE_ACT } from "./cstate.svelte";
+  import { phone, drag, quietWhileMoving, shouldClose, SWIPE_ACT } from "./cstate.svelte";
   import { ensureCoverPalette, getCoverPalette, rgbCss } from "./cover-palette.svelte";
   import { carouselSlides, inferTrackSlideDir, makeSlideSnapshot, nextTrack, prevTrack, type TrackSlideSnapshot } from "./track-slide";
 
   // stacked: the side rail of the sideways phone layout. The song sits on
   // top, like / play / next get their own row below it.
-  let { stacked = false, prepare }: { stacked?: boolean; prepare: () => void } = $props();
+  let { stacked = false, prepare, fold }: {
+    stacked?: boolean;
+    prepare: () => void;
+    fold?: (distance: number, close?: boolean) => void;
+  } = $props();
 
   type Slides = { prev: Track | null; cur: Track; next: Track | null };
   type Frozen = Slides & { fromKey: string; fromIdx: number | null; doneAt: number; auto?: boolean; arrived?: boolean };
   const MINI_ANIM_MS = 220;
+  const glassRadius = 22;
+  // The 48px artwork sits 8px inside the 64px bar on three sides.
+  const coverRadius = $derived(fold ? glassRadius - 8 : 6);
 
   let sx = $state(0);
   let ow = $state(240);
   let settling = $state(false);
   let frozen = $state<Frozen | null>(null);
   let stripEl: HTMLElement | undefined = $state();
-  let dirLock: "x" | "y" | null = null;
+  let dirLock: "x" | "y" | "down" | null = null;
   let dragging = false;
   let timer = 0;
   let animRaf = 0;
@@ -190,7 +199,11 @@
   });
 
   function move(dx: number, dy: number) {
-    if (!dirLock) dirLock = Math.abs(dx) > Math.abs(dy) ? "x" : "y";
+    if (!dirLock) dirLock = Math.abs(dx) > Math.abs(dy) ? "x" : fold && dy > 0 ? "down" : "y";
+    if (dirLock === "down") {
+      fold?.(Math.max(0, dy));
+      return;
+    }
     if (dirLock !== "x") {
       // Pulling up: Now Playing comes up with the finger.
       phone.npRise = Math.max(0, -dy);
@@ -208,6 +221,10 @@
     const lock = dirLock;
     dirLock = null;
     dragging = false;
+    if (lock === "down") {
+      fold?.(dy, shouldClose(dy, vy, 28));
+      return;
+    }
     if (lock === "x" || (lock === null && Math.abs(dx) > Math.abs(dy))) {
       phone.npRise = 0;
       const goNext = dx <= -SWIPE_ACT || (vx < -0.4 && dx < -18);
@@ -242,7 +259,7 @@
 
 {#snippet slide(tr: Track, pos: number, op: number)}
   <span class="in" class:current={pos === 0} style:transform="translateX({pos * 100}%)" style:opacity={op}>
-    <Cover track={tr} size={48} radius={6} />
+    <Cover track={tr} size={48} radius={coverRadius} />
     <span class="tx">
       <span data-part="player-title" class="t"><SongTitle badges={false} rating={rating(tr)} track={tr}>{tr.title}</SongTitle></span>
       <span data-part="player-artist" class="a" style="display: flex; align-items: center; gap: 5px; min-width: 0"><span class="trunc">{tr.artist}</span><SongBadges track={tr} rating={rating(tr)} /></span>
@@ -250,7 +267,8 @@
   </span>
 {/snippet}
 
-<div class="mini" class:stacked data-part="mini-bar" role="group"
+<div class="mini" class:stacked data-part="mini-bar" use:liquid role="group"
+  style:border-radius={fold ? cornerPx(glassRadius) : undefined}
   use:drag={{ axis: "any", move, end, tapOnRelease: '[data-part="player-open"]' }}
   oncontextmenu={(e) => { e.preventDefault(); e.stopPropagation(); app.openCtx({ x: e.clientX, y: e.clientY, track: cur }); }}>
   <span data-part="player-tint" class="tint" style:opacity={miniTint || peekTint ? 1 : 0}>
@@ -299,6 +317,7 @@
 
 <style>
   .mini { position: relative; height: 64px; padding: 0 8px; display: flex; align-items: center; gap: 8px; border-radius: 12px; background: #141414; overflow: hidden; touch-action: none; transition: transform .16s var(--ease); }
+  :global(.liquid-glass) .mini:not(.stacked) .prog { left: 22px; right: 22px; }
   .mini:not(.stacked) { will-change: opacity; }
   .tint { position: absolute; inset: 0; pointer-events: none; transition: opacity .35s ease-out; }
   .tint-base, .tint-peek { position: absolute; inset: 0; will-change: opacity; }

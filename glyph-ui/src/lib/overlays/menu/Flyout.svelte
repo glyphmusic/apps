@@ -3,6 +3,7 @@
   // radius 10, hsla(0,0,.075,.98), 1 px white 10 %. Hangs 5 px right of the
   // menu (or left when it would not fit), top -6; slides up to stay 8 px
   // inside the window.
+  import { liquid } from "../../glass/glass.svelte";
   import type { Snippet } from "svelte";
   import { fade, fly } from "svelte/transition";
   import { cubicOut } from "svelte/easing";
@@ -28,7 +29,7 @@
   in:fly|global={{ x: flip ? 6 : -6, duration: 120, easing: cubicOut }} out:fade|global={{ duration: 90 }}
   onoutrostart={(e) => ((e.currentTarget as HTMLElement).style.pointerEvents = "none")}
   onclick={(e) => e.stopPropagation()} onkeydown={() => {}} role="menu" tabindex="-1">
-  <div class="fly-box" use:smoothSize={{ axis: "y" }}>
+  <div class="fly-box" use:liquid={"panel"} use:smoothSize={{ axis: "y" }}>
     <div class="fly-in scroll" use:fadeEdges={{ top: 10, bottom: 10, minOverflow: 8 }}>
       {@render children()}
     </div>

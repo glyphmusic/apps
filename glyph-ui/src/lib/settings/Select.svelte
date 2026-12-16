@@ -4,6 +4,7 @@
   // px) and a list that floats below it, right-aligned (min w 240, p 4,
   // radius 10, #1f1f1f, entries h 36 with a check on the selected one).
   // Portaled to document.body so ancestor transforms / overflow never displace it.
+  import { liquid } from "../glass/glass.svelte";
   import { onDestroy, tick } from "svelte";
   import { fly } from "svelte/transition";
   import { cubicOut } from "svelte/easing";
@@ -206,7 +207,7 @@
 {/snippet}
 
 <div class="sel" class:heading bind:this={wrap}>
-  <button class="btn" class:open bind:this={btn} onclick={toggle} aria-haspopup="listbox" aria-expanded={open}>
+  <button class="btn" data-glass-control={!heading || undefined} class:open bind:this={btn} onclick={toggle} aria-haspopup="listbox" aria-expanded={open}>
     {#if heading}
       <SwapText text={shown} trunc />
       <span class="arrow"><Icon name="chevron-down" size={20} color="currentColor" /></span>
@@ -225,7 +226,7 @@
       style:width={pos.width ? `${pos.width}px` : undefined}
       transition:fly={{ y: pos.up ? 6 : -6, duration: heading && fx.reduce ? 0 : 140, easing: cubicOut }}
     >
-      <div class="list" role="listbox" bind:this={listEl}>
+      <div class="list" role="listbox" use:liquid={"panel"} bind:this={listEl}>
         <div class="list-in scroll" bind:this={scrollEl} use:fadeEdges={{ top: 10, bottom: 10, minOverflow: 8 }} style:max-height="{pos.maxH}px">
           {#if drillItems && drillOpt && !drillOpt.sep}
             <button class="opt back" onclick={() => (drillSub = null)}>
@@ -258,7 +259,7 @@
           style:top="{subTop}px"
           transition:fly={{ x: subFlip ? 6 : -6, duration: 120, easing: cubicOut }}
         >
-          <div class="sub-box">
+          <div class="sub-box" use:liquid={"panel"}>
             <div class="list-in scroll" use:fadeEdges={{ top: 10, bottom: 10, minOverflow: 8 }}>
               {#each subItems as child, ci (`s-${ci}`)}
                 {@render renderOption(child, ci, true)}

@@ -14,6 +14,7 @@
   import Segmented from "./Segmented.svelte";
   import PluginHost from "./PluginHost.svelte";
   import TextScaleVisual from "./TextScaleVisual.svelte";
+  import GlassVisual from "./GlassVisual.svelte";
   import GlowVisual from "./GlowVisual.svelte";
   import BackgroundVisual from "./BackgroundVisual.svelte";
   import MiniPlayerVisual from "./MiniPlayerVisual.svelte";
@@ -88,6 +89,8 @@
         </Row>
       {/if}
     </Rows>
+
+    <GlassVisual />
 
     <TextScaleVisual />
 

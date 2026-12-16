@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { liquid } from "../glass/glass.svelte";
   import { eatTap, fadeEdges } from "../ui.svelte";
   // compact.rs drawer: the profile menu from the left, 86 % of the width (max
   // 360), surface hsla(0 0 7%); profile row (52 px picture, @handle 19 bold),
@@ -58,7 +59,7 @@
 
 <div class="back" transition:fade|global={{ duration: 200 }} onoutrostart={(e) => ((e.currentTarget as HTMLElement).style.pointerEvents = "none")} onpointerdown={() => { eatTap(); close(); }} role="presentation"
   use:drag={{ axis: "x", move: (dx) => (sx = right ? Math.max(0, dx) : Math.min(0, dx)), end: (dx, _dy, vx) => { if (shouldClose(dx * dir, vx * dir)) { close(); return; } sx = 0; } }}>
-  <div data-part="mobile-drawer" class="panel" class:right class:dragging={sx !== 0} style:transform="translateX({sx}px)" in:sheetIn|global={{ axis: "x", dir, duration: 300 }} out:sheetOut|global={{ axis: "x", dir, duration: 200 }} onpointerdown={(e) => e.stopPropagation()} role="dialog" tabindex="-1">
+  <div data-part="mobile-drawer" use:liquid={"panel"} class="panel" class:right class:dragging={sx !== 0} style:transform="translateX({sx}px)" in:sheetIn|global={{ axis: "x", dir, duration: 300 }} out:sheetOut|global={{ axis: "x", dir, duration: 200 }} onpointerdown={(e) => e.stopPropagation()} role="dialog" tabindex="-1">
     <button data-part="drawer-profile" class="prof" onclick={() => go(() => (app.account ? app.openProfilePage(app.account.handle) : app.openSettings("account")))}>
       <Avatar size={52} />
       <span class="pt">

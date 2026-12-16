@@ -1,5 +1,7 @@
 import { mount } from "svelte";
 import "./app.css";
+import "./lib/glass/glass.css";
+import "./lib/glass/widgets.css";
 import App from "./App.svelte";
 import { installAndroidBack } from "./lib/compact/cstate.svelte";
 import { isTauri } from "./lib/api/backend";

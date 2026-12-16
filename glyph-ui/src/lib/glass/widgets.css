@@ -1,0 +1,99 @@
+/* rust-glass widgets/toggle.rs and thumb.rs. A solid thumb at rest
+   becomes a larger, clear lens while held. */
+html.liquid-glass {
+  --rg-fill: rgb(255 255 255 / .13);
+  --rg-strong: rgb(255 255 255 / .22);
+  --rg-shadow: 0 2.5px 9px rgb(0 0 0 / .15);
+  --rg-edge: inset 0 1px 3px rgb(184 188 200 / calc(.16 * var(--glass-rim))),
+    inset 0 -1px 4px rgb(165 171 184 / calc(.10 * var(--glass-rim)));
+}
+html.liquid-glass body [data-switch-track] {
+  --stop: 0px;
+  --amount: 0%;
+  display: flex;
+  flex: none;
+  padding: 2px;
+  width: 60px;
+  height: 27px;
+  border-radius: 99px;
+  touch-action: pan-y;
+  background: color-mix(in srgb, #34c759 var(--thumb-fill, var(--amount)), var(--rg-strong));
+  transition: background-color .18s ease-out;
+}
+html.liquid-glass [aria-checked="true"][data-switch-track],
+html.liquid-glass [aria-checked="true"] [data-switch-track] { --stop: 20px; --amount: 100%; }
+html.liquid-glass body [data-switch-track] > :is(.knob, .sw-knob) {
+  --lens: saturate(1);
+  width: 36px;
+  height: 23px;
+  border-radius: 99px;
+  background: #f5f5f5;
+  box-shadow: var(--rg-shadow);
+  transform: translateX(var(--thumb-x, var(--stop))) scale(var(--lift, 1));
+  transition: transform .32s var(--ease-spring), scale .2s var(--ease), background-color .15s, box-shadow .15s;
+}
+html.liquid-glass body [data-switch-track].sliding { transition: none; }
+html.liquid-glass body [data-switch-track].sliding > span { transition-property: scale, background-color, box-shadow; }
+html.liquid-glass body [data-switch-track]:is(:active,.sliding):not(.off) > :is(.knob, .sw-knob) {
+  --lift: 1.444, 1.522;
+  background: rgb(255 255 255 / calc(.08 + .18 * var(--glass-tint)));
+  box-shadow: var(--rg-edge), var(--rg-shadow);
+  backdrop-filter: saturate(var(--glass-saturation)) var(--lens);
+}
+html.liquid-glass body [data-liquid="thumb"] {
+  --face: 107, 107, 107;
+  --opacity: .94;
+  --blur: 0px;
+}
+html.liquid-glass body :active > [data-liquid="thumb"] { --opacity: .68; }
+
+/* Panel, popup, dialog and sheet corner radii from rust-glass. */
+html.liquid-glass [data-liquid="panel"]:is([role="menu"], [role="listbox"], .fly-box, .sub-box, .pop) { border-radius: 22px; }
+html.liquid-glass [data-part="settings"][data-liquid],
+html.liquid-glass [data-part="queue"][data-liquid] { border-radius: 28px; }
+html.liquid-glass [data-part="settings"][data-liquid] > .content { border-radius: 20px; }
+html.liquid-glass [data-liquid="panel"]:is(.bs-panel, .sheet, [data-part="devices"], [data-part="queue"][role="dialog"]) { border-radius: 34px 34px 0 0; }
+html.liquid-glass [data-liquid="panel"] .hdl { width: 40px; height: 5px; }
+html.liquid-glass body :is([data-part="dialog"], [role="dialog"].card, [role="dialog"].panel:not([data-liquid]), [role="dialog"].setup, [role="dialog"].bs-panel:not([data-liquid]), [role="menu"].more-menu:not([data-liquid])) {
+  background: rgb(22 22 26 / calc(.54 + .46 * var(--glass-tint)));
+  backdrop-filter: blur(calc(6px + var(--glass-blur))) saturate(var(--glass-saturation));
+  box-shadow: var(--rg-edge), 0 14px 34px rgb(0 0 0 / .26);
+}
+html.liquid-glass body :is([data-part="dialog"], [role="dialog"].card) { border-radius: 30px; }
+html.liquid-glass body :is([data-part="tooltip"] .box, [data-part="toasts"] .toast) {
+  background: rgb(28 28 30 / calc(.56 + .4 * var(--glass-tint)));
+  border-radius: 99px;
+  backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
+  box-shadow: var(--rg-edge), var(--rg-shadow);
+}
+html.liquid-glass [data-part="tooltip"] .arrow { display: none; }
+
+/* Button, menu and text-edit widgets use the surface fill inside a panel. */
+html.liquid-glass body :is([data-glass-control], [data-part="filter"], [data-part="local-search-field"],
+  [data-part="player-tools"], [data-part="title-end"] :is(.install,.gs)) {
+  background: var(--rg-fill);
+  border-radius: 99px;
+}
+html.liquid-glass body :is([data-part="search-field"], [data-part="window-controls"], [data-part="now-playing-toolbar"],
+  [data-part="sidebar"] .it, [data-part="settings"] .nav :is(.pg, .sub), [data-part="drawer-item"]) { border-radius: 99px; }
+html.liquid-glass body :is([data-glass-control], [data-part="filter"], [data-part="title-end"] :is(.install,.gs)):is(:hover,:focus-within) { background: var(--rg-strong); }
+html.liquid-glass body [data-part="settings"] .nav .search { border-radius: 99px; background: rgb(255 255 255 / .055); }
+html.liquid-glass body [data-part="settings"] .nav :is(.pg.on,.sub.sel) { background: rgb(255 255 255 / .085); }
+html.liquid-glass body [data-glass-control]:not([data-liquid] *, [role="dialog"] *),
+html.liquid-glass body [data-part="filter"]:not([data-liquid] *, [role="dialog"] *) {
+  backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
+  box-shadow: var(--rg-edge), var(--rg-shadow);
+}
+html.liquid-glass body button[data-glass-control]:is(.primary, .pill) {
+  color: #111;
+  background: color-mix(in srgb, var(--accent) 86%, white);
+}
+html.liquid-glass body button[data-part="filter"][aria-pressed="true"] { background: #f5f5f5; color: #111; }
+html.liquid-glass body [data-liquid] [role="menuitem"] { border-radius: 14px; }
+html.liquid-glass body :is(.seg[role="radiogroup"]:not(.slid), .ms.ink-light, .tabs[role="tablist"]) > button { border-radius: 99px; }
+html.liquid-glass body :is(.seg[role="radiogroup"]:not(.slid), .ms.ink-light) { border-radius: 99px; }
+html.liquid-glass body :is(.seg[role="radiogroup"]:not(.slid), .ms.ink-light, .tabs[role="tablist"]) > button.on {
+  background: #6b6b6b;
+  box-shadow: var(--rg-edge), var(--rg-shadow);
+}
+html.liquid-glass.reduce-motion body [data-switch-track]:is(:active,.sliding):not(.off) > :is(.knob, .sw-knob) { --lift: 1; }

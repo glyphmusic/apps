@@ -24,7 +24,7 @@
   }
 </script>
 
-<button type="button" class="sort-btn" class:on={value !== options[0]?.value} onclick={open}>
+<button type="button" class="sort-btn" data-glass-control class:on={value !== options[0]?.value} onclick={open}>
   <SwapText text={label} />
   <Icon name="arrow-up-down" size={15} />
 </button>

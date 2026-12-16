@@ -107,7 +107,7 @@
   ]);
 </script>
 
-<div class="screen" transition:fly|global={{ x: 24, duration: 200, easing: cubicOut }} onoutrostart={(e) => ((e.currentTarget as HTMLElement).style.pointerEvents = "none")}>
+<div class="screen" data-part="settings-screen" transition:fly|global={{ x: 24, duration: 200, easing: cubicOut }} onoutrostart={(e) => ((e.currentTarget as HTMLElement).style.pointerEvents = "none")}>
   <div class="head">
     <button class="bk" onclick={settingsBack} aria-label={t("tip.chevron-left")}><Icon name="arrow-left" size={22} color="#fff" /></button>
     <h1 class:gone={searching}>{phone.settingsInPage ? pageInfo(page).name : t("nav.settings")}</h1>

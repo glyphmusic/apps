@@ -9,6 +9,7 @@
   // plugin content scroll in the middle, and plugin pages plus the server
   // entry stay above settings while there is room (a "More" menu in a short
   // sidebar).
+  import { liquid } from "../glass/glass.svelte";
   import { sideScroll } from "../scroll-intent";
   import { fly, scale, slide } from "svelte/transition";
   import { cubicOut } from "svelte/easing";
@@ -146,7 +147,7 @@
   $effect(() => { if (app.view === "now_playing" || !extras.length || !folded) moreOpen = false; });
 </script>
 
-<nav class="sb" class:wide={expanded} class:horizontal style:width={horizontal ? "100%" : width + "px"} data-part="sidebar" bind:clientHeight={navH}>
+<nav class="sb" class:wide={expanded} class:horizontal style:width={horizontal ? "100%" : width + "px"} data-part="sidebar" use:liquid={"rail"} bind:clientHeight={navH}>
   <!-- Glyph's four views: fixed at the top, whatever the window height. -->
   <div class="zone top" use:scrollLinks data-part="navigation" bind:clientHeight={topH}>
     {#each navParts as part (part)}
@@ -206,7 +207,7 @@
         </button>
         {#if moreOpen}
           <button class="mback" tabindex="-1" aria-hidden="true" onclick={() => (moreOpen = false)}></button>
-          <div class="more-menu scroll" class:flip={tipSide === "left"} role="menu" aria-label={t("ctx.more")} in:fly|global={{ y: 6, duration: 140, easing: cubicOut }} out:fly|global={{ y: 6, duration: 110, easing: cubicOut }}>
+          <div class="more-menu scroll" use:liquid={"panel"} class:flip={tipSide === "left"} role="menu" aria-label={t("ctx.more")} in:fly|global={{ y: 6, duration: 140, easing: cubicOut }} out:fly|global={{ y: 6, duration: 110, easing: cubicOut }}>
             {#each extras as x (x.key)}
               <button class="mrow" class:on={x.on} role="menuitem" onclick={() => { moreOpen = false; x.run(); }}
                 oncontextmenu={(e) => { moreOpen = false; x.menu?.(e); }}>

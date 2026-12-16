@@ -3,6 +3,7 @@
   // (CoachMark.svelte: #202024, curved pointer, x to close). "mode": local
   // mode is on, says so and switches. "status": what of Glyph is down, with a
   // way to the full Settings > Status page. Closes on a click outside or Esc.
+  import { liquid } from "../glass/glass.svelte";
   import { onMount } from "svelte";
   import { fade } from "svelte/transition";
   import { drop, leave, smoothSize } from "../motion";
@@ -96,7 +97,7 @@
 </script>
 
 <div
-  class="pop ink-light"
+  class="pop ink-light" use:liquid={"panel"}
   bind:this={card}
   use:smoothSize={{ axis: "y", clip: false }}
   role="dialog"

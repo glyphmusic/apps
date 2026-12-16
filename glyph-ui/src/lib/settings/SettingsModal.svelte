@@ -8,6 +8,7 @@
   // 55 %, the body below (pt 10); px 28, py 22, 22 px fade at the top and
   // bottom edge; close button 30 at the top right. Switching page or sub-tab
   // fades the new page in. Escape is handled globally (state.svelte keys).
+  import { liquid } from "../glass/glass.svelte";
   import { fade } from "svelte/transition";
   import { cubicOut } from "svelte/easing";
   import { app } from "../state.svelte";
@@ -135,7 +136,7 @@
     <div class="drag" role="presentation" onmousedown={titlebarDown} onclick={(e) => e.stopPropagation()}></div>
   {/if}
   <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-  <div class="panel" data-part="settings" transition:panelMotion role="dialog" aria-modal="true" use:dialogFocus tabindex="-1" aria-label={info.name} onclick={(e) => e.stopPropagation()}>
+  <div class="panel" data-part="settings" use:liquid={"panel"} transition:panelMotion role="dialog" aria-modal="true" use:dialogFocus tabindex="-1" aria-label={info.name} onclick={(e) => e.stopPropagation()}>
     <Nav />
     <div class="content">
       <div class="scroll page" bind:this={scroller} use:fadeEdges={{ top: 22, bottom: 22 }}>

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { liquid } from "../glass/glass.svelte";
   import { fade } from "svelte/transition";
   import { sections, type SongCredits, type Role } from "../api/song-credits";
   import { PROVIDER_NAME, type Track } from "../api/types";
@@ -37,7 +38,7 @@
 </script>
 
 <div class="dim" transition:fade={{ duration: fx.reduce ? 0 : 180 }} onclick={close} role="presentation"></div>
-<div class="sheet" role="dialog" aria-modal="true" aria-label={t("np.song_info")} tabindex="-1" use:dialogFocus
+<div class="sheet" role="dialog" use:liquid={"panel"} aria-modal="true" aria-label={t("np.song_info")} tabindex="-1" use:dialogFocus
   onkeydown={(e) => { if (e.key === "Escape") { e.preventDefault(); close(); } }}
   style:transform="translateY({pull}px)" class:settle={!pull && !fx.reduce}
   in:sheetIn|global out:sheetOut|global={{ radius: true }}>

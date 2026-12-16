@@ -10,6 +10,7 @@
   // Menus: sleep (timer minutes, end of song, off), sort (lists), mini (card
   // / bar / close), repeat, shuffle, back / forward (10 s, 30 s, restart /
   // previous / next), volume (output, Connect, channels, mute).
+  import { liquid } from "../glass/glass.svelte";
   import { fade, fly } from "svelte/transition";
   import { cubicOut } from "svelte/easing";
   import Icon from "../components/Icon.svelte";
@@ -326,7 +327,7 @@
       role="presentation"
     >
       <div
-        class="bs-panel"
+        class="bs-panel" use:liquid={"panel"}
         data-part="menu"
         style:transform="translateY({pull}px)"
         class:settle={pull === 0}
@@ -372,7 +373,7 @@
   {:else}
     <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
     <div class="bd" data-control-menu use:menuKeys={() => { cancelCloseSub(); subOpen = null; }} onpointerdown={close} oncontextmenu={(e) => { e.preventDefault(); close(); }} onwheel={close} transition:fade|global={{ duration: 110 }} onoutrostart={(e) => ((e.currentTarget as HTMLElement).style.pointerEvents = "none")}>
-      <div class="menu" role="menu" tabindex="-1" use:smoothSize={{ axis: "y" }} in:fly|global={{ y: 6, duration: 140, easing: cubicOut }} out:fly|global={{ y: 6, duration: 110, easing: cubicOut }}
+      <div class="menu" role="menu" use:liquid={"panel"} tabindex="-1" use:smoothSize={{ axis: "y" }} in:fly|global={{ y: 6, duration: 140, easing: cubicOut }} out:fly|global={{ y: 6, duration: 110, easing: cubicOut }}
         style:left="{left}px" style:bottom={up ? `${vh - edge}px` : undefined} style:top={up ? undefined : `${edge}px`}
         onpointerdown={(e) => e.stopPropagation()} oncontextmenu={(e) => { e.preventDefault(); e.stopPropagation(); }}>
         <div class="menu-in scroll" use:fadeEdges={{ top: 10, bottom: 10, minOverflow: 8 }} style:max-height="{Math.min(420, up ? edge - 8 : vh - edge - 8)}px">
@@ -381,7 +382,7 @@
       </div>
       {#if subOpen && subList.length}
         <div
-          class="menu sub"
+          class="menu sub" use:liquid={"panel"}
           role="menu"
           tabindex="-1"
           in:fly={{ x: subLeft > left ? -6 : 6, duration: 130, easing: cubicOut }}

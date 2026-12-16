@@ -4,8 +4,10 @@
   // #222222 on hover. Options h 28, px 12, radius 7 (--seg-r), 13 px.
   // The fill is one shape that slides to the picked option (and resizes to
   // it); it appears without a slide the first time.
+  import { dragThumb } from "../glass/drag";
+  import { glassActive, liquid } from "../glass/glass.svelte";
   import { onMount, tick } from "svelte";
-  let { value, options, onpick, stretch = false, fill = false }: { value: T; options: { value: T; label: string }[]; onpick: (v: T) => void; stretch?: boolean; fill?: boolean } = $props();
+  let { value, options, onpick, stretch = false, fill = false }: { value: T | null; options: { value: T; label: string }[]; onpick: (v: T) => void; stretch?: boolean; fill?: boolean } = $props();
 
   let box: HTMLDivElement | undefined = $state();
   let pos = $state<{ x: number; y: number; w: number; h: number } | null>(null);
@@ -18,7 +20,7 @@
     pos = { x: el.offsetLeft, y: el.offsetTop, w: el.offsetWidth, h: el.offsetHeight };
   }
   $effect(() => {
-    void value; void options.length;
+    void value; void options; glassActive();
     void tick().then(() => {
       measure();
       if (!ready && pos) requestAnimationFrame(() => (ready = true));
@@ -33,9 +35,9 @@
   });
 </script>
 
-<div class="seg" class:stretch class:fill class:slid={!!pos} role="radiogroup" bind:this={box}>
+<div class="seg" class:stretch class:fill class:slid={!!pos} role="radiogroup" bind:this={box} use:dragThumb>
   {#if pos}
-    <span class="ind" class:ready aria-hidden="true" style:width="{pos.w}px" style:height="{pos.h}px" style:transform="translate({pos.x}px, {pos.y}px)"></span>
+    <span class="ind" use:liquid={"thumb"} class:ready aria-hidden="true" style:width="var(--thumb-w, {pos.w}px)" style:height="{pos.h}px" style:transform="translate(var(--thumb-x, {pos.x}px), {pos.y}px) scale(var(--lift, 1))"></span>
   {/if}
   {#each options as o (String(o.value))}
     <button class="o" class:on={o.value === value} role="radio" aria-checked={o.value === value} onclick={() => onpick(o.value)}><span class="l">{o.label}</span></button>
@@ -58,4 +60,14 @@
   /* With the sliding fill the picked option itself stays clear. */
   .seg.slid .o.on, .seg.slid .o.on:hover { background: transparent; }
   :global(.reduce-motion) .ind.ready { transition: none; }
+  /* rust-glass segmented.rs: a 34px track, one pixel inset and a lifted lens. */
+  :global(.liquid-glass) .seg { padding: 1px; gap: 0; border-radius: 17px; background: rgb(255 255 255 / .13); touch-action: pan-y; }
+  :global(.liquid-glass) .seg .o { height: 32px; border-radius: 99px; justify-content: center; padding-inline: 16px; }
+  :global(.liquid-glass) .seg.fill .o { padding-inline: 6px; }
+  :global(.liquid-glass) .seg .o:hover { background: transparent; color: white; }
+  :global(.liquid-glass) .seg .o.on { font-weight: 600; }
+  :global(.liquid-glass) .ind { border-radius: 99px; }
+  :global(.liquid-glass) .ind.ready { transition: transform .32s var(--ease-spring), width .28s var(--ease), scale .2s var(--ease); }
+  :global(.liquid-glass.full-motion) .seg:active .ind { --lift: 1.02, 1.13; }
+  :global(.liquid-glass) .seg:global(.sliding) .ind { transition: scale .16s var(--ease); }
 </style>

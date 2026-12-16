@@ -4,6 +4,7 @@
 </script>
 
 <script lang="ts">
+  import { liquid } from "../glass/glass.svelte";
   import PluginSlot from "../components/PluginSlot.svelte";
   // Settings-styled queue side panel (320 px). Sections use clean uppercase
   // labels (no bracketed monospace headers) and surface cards; tracks show
@@ -187,7 +188,7 @@
 </script>
 
 <!-- svelte-ignore a11y_no_static_element_interactions -->
-<div class="qp" data-part="queue" bind:this={panelEl} oncontextmenu={openQueueMenu}>
+<div class="qp" data-part="queue" use:liquid={"panel"} bind:this={panelEl} oncontextmenu={openQueueMenu}>
   <div class="head">
     <div class="heading">
       <div data-part="queue-title" class="ttl">{t("queue.title")}</div>

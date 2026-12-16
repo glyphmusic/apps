@@ -5,6 +5,8 @@
 </script>
 
 <script lang="ts">
+  import { dragThumb } from "../glass/drag";
+  import { liquid } from "../glass/glass.svelte";
   import { dismissNotification, releaseNotifId } from "../notifications.svelte";
   // lists/ctx_menu.rs ctx_menu: w 244 (MENU_W), p 6, radius 10,
   // hsla(0,0,.075,.98), 1 px white 10 %; opens with a fade and a 6 px slide
@@ -1043,13 +1045,13 @@
     <MenuItem icon={bgMode === "artist" ? "image" : "palette"} label={t("np.bg.title")} sub onclick={() => setSub("npbg")} />
     <button
       class="sw-row"
-      role="switch"
+      role="switch" use:dragThumb
       aria-checked={lyricLine}
       onclick={() => app.setConfig((c) => { c.ui.np_lyric_line = !(c.ui.np_lyric_line !== false); })}
     >
       <Icon name="mic-vocal" size={18} color="rgba(255,255,255,.7)" />
       <span class="sw-lb trunc">{t("ctx.lyric_line")}</span>
-      <span class="sw-tog" class:on={lyricLine} aria-hidden="true"><span class="sw-knob"></span></span>
+      <span class="sw-tog" data-switch-track class:on={lyricLine} aria-hidden="true"><span class="sw-knob"></span></span>
     </button>
   {/if}
 
@@ -1070,7 +1072,7 @@
 
 {#if compact}
   <div class="bs-dim" transition:fade|global={{ duration: 180 }} onoutrostart={(e) => ((e.currentTarget as HTMLElement).style.pointerEvents = "none")} onpointerdown={() => { eatTap(); close(); }} oncontextmenu={(e) => e.preventDefault()} role="presentation">
-    <div class="bs-panel" bind:this={panelEl} class:loading={!ready} data-part="menu" style:--bs-body-max="{bodyMax}px" style:transform="translateY({pull}px)" class:settle={pull === 0} class:dragging={pull > 0} in:sheetIn|global={{ duration: 340 }} out:sheetOut|global={{ duration: 210 }} onintroend={() => requestAnimationFrame(() => void reveal())} onpointerdown={(e) => e.stopPropagation()} role="dialog" tabindex="-1">
+    <div class="bs-panel" use:liquid={"panel"} bind:this={panelEl} class:loading={!ready} data-part="menu" style:--bs-body-max="{bodyMax}px" style:transform="translateY({pull}px)" class:settle={pull === 0} class:dragging={pull > 0} in:sheetIn|global={{ duration: 340 }} out:sheetOut|global={{ duration: 210 }} onintroend={() => requestAnimationFrame(() => void reveal())} onpointerdown={(e) => e.stopPropagation()} role="dialog" tabindex="-1">
       <div class="bs-grab" bind:this={grabEl} use:drag={{ axis: "y", move: (_, dy) => (pull = Math.max(0, dy)), end: (_, dy, _vx, vy) => { if (shouldClose(dy, vy)) { close(); return; } pull = 0; } }}>
         <span class="hdl"></span>
         {#if ready}
@@ -1147,7 +1149,7 @@
     </div>
   </div>
 {:else}
-  <div class="ctx" data-part="menu" use:menuKeys={() => { if (moreSub) moreSub = null; else sub = null; }} bind:this={el} bind:clientWidth={w} bind:clientHeight={h} style:left="{left}px" style:top="{top}px" use:outside={close} use:smoothSize={{ axis: "y", clip: false }}
+  <div class="ctx" data-part="menu" use:liquid={"panel"} use:menuKeys={() => { if (moreSub) moreSub = null; else sub = null; }} bind:this={el} bind:clientWidth={w} bind:clientHeight={h} style:left="{left}px" style:top="{top}px" use:outside={close} use:smoothSize={{ axis: "y", clip: false }}
     oncontextmenu={(e) => e.preventDefault()} role="menu" tabindex="-1"
     in:fly|global={{ y: -6, duration: 140, easing: cubicOut }} out:fly|global={{ y: -6, duration: 110, easing: cubicOut }}>
     {#if m.people?.length}

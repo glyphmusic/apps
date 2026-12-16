@@ -13,7 +13,7 @@
   const isz = $derived(iconSize ?? (kind === "round" ? 16 : 14));
 </script>
 
-<button class="btn {kind} {cls}" {onclick} {disabled} {type} use:press use:tip={title}>
+<button data-glass-control={kind !== "text" || undefined} class="btn {kind} {cls}" {onclick} {disabled} {type} use:press use:tip={title}>
   {#if icon}<Icon name={icon} size={isz} />{/if}
   {#if children}{@render children()}{/if}
 </button>

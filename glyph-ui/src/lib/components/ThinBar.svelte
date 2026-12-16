@@ -3,8 +3,10 @@
   // in text colour. Hover / drag: 5 px, accent fill, 11 px white knob, value
   // label above. Seek bars (`live` false) seek on release; volume applies
   // while dragging. The wheel steps by `step` (or calls `onwheelstep`).
+  import { untrack } from "svelte";
   import { fly, scale } from "svelte/transition";
   import { sliderKey, type SliderProps } from "./slider";
+  import { glassActive, liftThumb } from "../glass/glass.svelte";
   import { haptic } from "../ui.svelte";
   let {
     width = 340, value, onpick, onhold, live = true, label, step = 0.05, onwheelstep, vertical = false,
@@ -14,7 +16,15 @@
     step?: number; onwheelstep?: (n: number) => void; vertical?: boolean;
   } = $props();
   let el: HTMLDivElement;
+  const glass = $derived(glassActive());
+  let knob: HTMLDivElement | undefined = $state();
+  $effect(() => {
+    const thumb = knob;
+    if (heldDown && thumb) return untrack(() => liftThumb(thumb));
+  });
+  let grab = 0;
   let drag = $state<number | null>(null);
+  const heldDown = $derived(drag != null);
   let hoverAt = $state<number | null>(null);
   let holdTimer = 0;
   let holdX = 0, holdY = 0;
@@ -25,15 +35,25 @@
   const hot = $derived(!disabled && (drag != null || hoverAt != null || focused));
   const at = $derived(Math.min(1, Math.max(0, drag ?? hoverAt ?? shown)));
   const len = $derived(typeof width === "number" ? `${width}px` : width);
-  function frac(e: PointerEvent) {
+  function frac(e: PointerEvent, pressed = false) {
     const r = el.getBoundingClientRect();
-    return Math.min(1, Math.max(0, vertical ? 1 - (e.clientY - r.top) / r.height : (e.clientX - r.left) / r.width));
+    const length = vertical ? r.height : r.width;
+    const px = vertical ? r.bottom - e.clientY : e.clientX - r.left;
+    if (!glass) return Math.min(1, Math.max(0, px / length));
+    // slider.rs: the thumb travels inside the track. Preserve where it was grabbed.
+    const half = Math.min((length - 1) / 2, ((vertical ? knob?.offsetHeight : knob?.offsetWidth) ?? 0) / 2);
+    const travel = Math.max(1, length - 2 * half);
+    if (pressed) {
+      const offset = px - half - shown * travel;
+      grab = Math.abs(offset) <= half ? offset : 0;
+    }
+    return Math.min(1, Math.max(0, (px - half - (pressed || drag != null ? grab : 0)) / travel));
   }
   function down(e: PointerEvent) {
     if (disabled || e.button !== 0) return;
     e.stopPropagation();
     el.setPointerCapture(e.pointerId);
-    const f = frac(e);
+    const f = frac(e, true);
     drag = f;
     held = false;
     clearHold();
@@ -79,7 +99,7 @@
   }
 </script>
 
-<div class="thin" class:hot class:vertical data-drag-own bind:this={el} style:width={vertical ? undefined : len} style:height={vertical ? len : undefined}
+<div class="thin" class:glass class:held={drag != null} class:hot class:vertical data-drag-own bind:this={el} style:width={vertical ? undefined : len} style:height={vertical ? len : undefined}
   onpointerdown={down} onpointermove={move} onpointerup={up} onpointercancel={cancel} onpointerleave={() => (hoverAt = null)} onwheel={wheel}
   onfocus={() => (focused = el.matches(":focus-visible"))} onblur={() => (focused = false)}
   onkeydown={(e) => !disabled && sliderKey(e, shown, keyStep, onpick)}
@@ -87,10 +107,12 @@
   aria-valuenow={Math.round(shown * 100)} aria-valuetext={valueText ?? label?.(shown) ?? `${Math.round(shown * 100)}%`}
   aria-disabled={disabled} tabindex={disabled ? -1 : 0}>
   <div data-part="slider-track" class="track"><div data-part="slider-fill" class="fill" class:seek={!live && !vertical} style:transform={vertical ? undefined : `translateX(${(shown - 1) * 100}%)`} style:height={vertical ? `${shown * 100}%` : undefined}></div></div>
-  {#if hot}
+  {#if glass}
+    <div data-part="slider-thumb" class="knob" bind:this={knob} style:--fraction={shown}></div>
+  {:else if hot}
     <div data-part="slider-thumb" class="knob" transition:scale={{ duration: 120, start: 0.6 }} style:left={vertical ? undefined : `calc(${shown * 100}% - 5.5px)`} style:bottom={vertical ? `calc(${shown * 100}% - 5.5px)` : undefined}></div>
-    {#if label && !vertical}<div class="lbl mono" transition:fly={{ y: 4, duration: 120 }} style:left="{at * 100}%">{label(at)}</div>{/if}
   {/if}
+  {#if hot && label && !vertical}<div class="lbl mono" transition:fly={{ y: 4, duration: 120 }} style:left="{at * 100}%">{label(at)}</div>{/if}
 </div>
 
 <style>
@@ -109,4 +131,27 @@
   .vertical .fill { width: 100%; }
   .vertical.hot .track { left: 4.5px; width: 5px; top: 0; height: auto; }
   .vertical .knob { left: 1.5px; top: auto; }
+  /* The 37 x 24 slider from rust-glass, scaled down in transport controls. */
+  .glass { --thumb: 20px; --cross: 13px; --line: 4px; cursor: grab; }
+  :global([data-part="settings"]) .glass:not(.vertical), :global([data-part="settings-screen"]) .glass:not(.vertical) {
+    --thumb: 37px; --cross: 24px; --line: 7.2px; height: 32px;
+  }
+  .glass:not(.vertical) .track { height: var(--line); top: calc(50% - var(--line) / 2); border-radius: 99px; }
+  .glass .track { background: var(--rg-strong); }
+  .glass .fill { border-radius: 99px; background: var(--accent); }
+  .glass .knob {
+    --lens: saturate(1);
+    width: var(--thumb); height: var(--cross); top: calc(50% - var(--cross) / 2);
+    left: calc((100% - var(--thumb)) * var(--fraction)); border-radius: 99px;
+    background: #f5f5f5; box-shadow: var(--rg-shadow);
+    transition: scale .2s var(--ease-spring), background-color .15s, box-shadow .15s;
+  }
+  .glass.vertical .knob {
+    height: var(--thumb); width: var(--cross); top: auto; left: calc(50% - var(--cross) / 2);
+    bottom: calc((100% - var(--thumb)) * var(--fraction));
+  }
+  .glass.held { cursor: grabbing; }
+  .glass.held .knob { background: rgb(255 255 255 / calc(.08 + .18 * var(--glass-tint))); box-shadow: var(--rg-edge), var(--rg-shadow); backdrop-filter: saturate(var(--glass-saturation)) var(--lens); }
+  :global(.full-motion) .glass.held .knob { scale: 1.36 1.44; }
+  .glass .lbl { bottom: calc(100% + 6px); border-radius: 99px; }
 </style>

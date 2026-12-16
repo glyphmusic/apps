@@ -1,0 +1,71 @@
+import { MediaQuery } from "svelte/reactivity";
+import { fx } from "../ui.svelte";
+import { canRefract, createLens } from "./lens";
+
+// rust-glass Material::{CLEAR, REGULAR, THICK}, with a darker face for
+// Glyph's light text. Keep the device preference independent of account sync.
+export const presets = {
+  clear:   { blur: 0.5, refraction: 24, tint: 34, rim: 85, saturation: 1.25 },
+  regular: { blur: 4.2, refraction: 17, tint: 54, rim: 75, saturation: 1.45 },
+  thick:   { blur: 11,  refraction: 34, tint: 72, rim: 75, saturation: 1.6 },
+};
+export const limits = { blur: 24, refraction: 40, tint: 100, rim: 100, saturation: 2 };
+export type Parameter = keyof typeof limits;
+const storageKey = "glyph.glass";
+
+function load() {
+  const values = { enabled: true, ...presets.regular };
+  try {
+    const saved = JSON.parse(localStorage.getItem(storageKey) ?? "null");
+    if (typeof saved?.enabled === "boolean") values.enabled = saved.enabled;
+    for (const key of Object.keys(limits) as Parameter[]) {
+      const n = saved?.[key];
+      if (Number.isFinite(n)) values[key] = Math.max(0, Math.min(n, limits[key]));
+    }
+  } catch { /* Storage may be disabled in a private WebView. */ }
+  return values;
+}
+
+export const glass = $state(load());
+const reduced = new MediaQuery("(prefers-reduced-transparency: reduce), (forced-colors: active)");
+export function glassPaused() {
+  return fx.still || reduced.current;
+}
+
+export function glassActive() {
+  return glass.enabled && !glassPaused();
+}
+
+export function applyGlass() {
+  const root = document.documentElement;
+  root.classList.toggle("liquid-glass", glassActive());
+  root.style.setProperty("--glass-blur", `${glass.blur}px`);
+  root.style.setProperty("--glass-saturation", String(glass.saturation));
+  root.style.setProperty("--glass-tint", String(glass.tint / 100));
+  root.style.setProperty("--glass-rim", String(glass.rim / 100));
+  try { localStorage.setItem(storageKey, JSON.stringify(glass)); } catch {}
+}
+
+// Only the raised thumb needs a lens (widgets/thumb.rs).
+export function liftThumb(node: HTMLElement) {
+  if (!canRefract || !glassActive()) return;
+  const lens = createLens(node, "thumb");
+  lens.setStrength(glass.refraction);
+  return lens.destroy;
+}
+
+// A separate backdrop layer keeps text crisp and fixed-position menus
+// anchored to the viewport even inside a glass surface.
+export function liquid(node: HTMLElement, kind: "bar" | "panel" | "rail" | "thumb" | false = "bar") {
+  $effect(() => {
+    if (!kind || !glassActive()) return;
+    node.dataset.liquid = kind;
+    const lens = canRefract && node.dataset.part !== "settings"
+      ? createLens(node, kind === "thumb" ? "segment" : "surface") : null;
+    if (lens) $effect(() => lens.setStrength(kind === "thumb" ? glass.refraction * 0.72 : glass.refraction));
+    return () => {
+      lens?.destroy();
+      delete node.dataset.liquid;
+    };
+  });
+}

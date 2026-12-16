@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { liquid } from "../glass/glass.svelte";
   import { rowEnter } from "../ui.svelte";
   // views.rs add_songs_panel: "Add songs" next to an own playlist (320 px
   // panel like the queue). Header (pl 16, pr 10, pt 20, pb 12: title lg
@@ -126,7 +127,7 @@
   $effect(() => { for (const tr of songs) checkUnavailable(tr); });
 </script>
 
-<div class="ap" class:sheet>
+<div class="ap" class:sheet use:liquid={sheet ? false : "panel"}>
   <div class="head">
     <div class="ttl">{t("add.title")}</div>
     <IconButton name="x" size={sheet ? 22 : 16} onclick={() => (app.addSongs = null)} />

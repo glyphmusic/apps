@@ -6,7 +6,7 @@
   let { icon, label, url }: { icon: string; label: string; url: string } = $props();
 </script>
 
-<button class="lb" onclick={() => openUrl(url)}>
+<button class="lb" data-glass-control onclick={() => openUrl(url)}>
   <Icon name={icon} size={14} color="rgba(255,255,255,.8)" />
   <span>{label}</span>
 </button>
