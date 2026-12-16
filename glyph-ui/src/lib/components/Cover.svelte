@@ -19,7 +19,7 @@
     map.set(sig, url);
     if (map.size > 1500) map.delete(map.keys().next().value!);
   }
-  const sigOf = (t: Track) => `${trackKey(t)}|${t.source}|${t.id}|${t.cover_url ?? ""}`;
+  const sigOf = (t: Track) => `${app.coverGeneration}|${trackKey(t)}|${t.source}|${t.id}|${t.cover_url ?? ""}`;
   /** Cached cover URL for `t` (highest tier already known), or null. */
   export function cachedCover(t: Track | null | undefined): string | null {
     if (!t) return null;
@@ -109,7 +109,7 @@
   import { drawTileField } from "../brand/mix-cover";
   let { track, size = 40, radius = 6, round = false }: { track: Track | null | undefined; size?: number; radius?: number; round?: boolean } = $props();
   const r = $derived(round ? size / 2 : radius);
-  const key = $derived(track ? trackKey(track) : "");
+  const key = $derived(track ? `${app.coverGeneration}:${trackKey(track)}` : "");
   const loadSig = $derived(track ? sigOf(track) : "");
   const dataSaver = $derived(Boolean(app.config?.storage?.data_saver));
   // Largest tier worth loading for this size: a 40 px row never needs the
@@ -489,6 +489,7 @@
   function onImgError() {
     if (!box?.isConnected) return;
     const sig = untrack(() => loadSig);
+    errSig = sig;
     if (displayUrl && displayUrl === highUrl && ((medUrl && medUrl !== highUrl) || (lowUrl && lowUrl !== highUrl))) {
       knownHigh.delete(sig);
       highUrl = null;
@@ -514,7 +515,6 @@
       phase = "loading";
       return;
     }
-    errSig = sig;
     phase = "none";
   }
   const phIconSize = $derived(Math.min(64, Math.max(14, size * 0.36)));
@@ -524,7 +524,9 @@
   }
 </script>
 
-<div class="cv" bind:this={box} style:width="{size}px" style:height="{size}px" style:border-radius={round ? `${r}px` : cornerPx(r)} style:--cv-blur="{Math.round(Math.min(14, Math.max(3, size * 0.08)))}px">
+<div class="cv" bind:this={box} data-artwork={r >= size / 2 ? "round" : "cover"}
+  style:width="{size}px" style:height="{size}px" style:--cv-corner={round ? `${r}px` : cornerPx(r)}
+  style:border-radius="calc(var(--cv-corner) * var(--cv-extent, 1))" style:--cv-blur="{Math.round(Math.min(14, Math.max(3, size * 0.08)))}px">
   {#if near && ((displayPhase === "loading" && !timedOut) || showUnveil || (asciiMode && displayUrl && !renderSrc))}
     <Skeleton w={size} h={size} radius={r} id={key} />
   {:else if displayPhase === "none" || (displayPhase === "loading" && timedOut)}

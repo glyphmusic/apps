@@ -2,6 +2,7 @@
   // compact.rs tab_bar: Home / Search / Library, h 50, 22 px icons, 10 px
   // labels; active in text colour (medium), the rest faint.
   import { dragThumb } from "../glass/drag";
+  import { musicIcons, musicTabs } from "../glass/music";
   import { liquid } from "../glass/glass.svelte";
   import Icon from "../components/Icon.svelte";
   import { app, type View } from "../state.svelte";
@@ -9,21 +10,23 @@
   import { press, holdMenu } from "../ui.svelte";
   import { arrange, layout } from "../layout.svelte";
   // vertical: the side rail of the landscape phone layout (big icon + label per row).
-  let { vertical = false }: { vertical?: boolean } = $props();
+  let { vertical = false, music = false, onsearch }: { vertical?: boolean; music?: boolean; onsearch?: () => void } = $props();
   const ALL = {
     home: { view: "home" as View, icon: "house", label: "nav.home" },
     search: { view: "search" as View, icon: "search", label: "nav.search" },
     library: { view: "library" as View, icon: "library", label: "nav.library" },
   };
   // Plugin looks can put the tabs in order or hide some (never all).
-  const tabs = $derived(arrange(["home", "search", "library"] as const, layout.areas.tabs, true).map((k) => ALL[k]));
+  const tabs = $derived(music
+    ? musicTabs.map(view => ({ view, icon: musicIcons[view], label: "nav." + view }))
+    : arrange(["home", "search", "library"] as const, layout.areas.tabs, true).map((k) => ALL[k]));
   // Hold (or right-click) the Library tab: the same "create" menu as the + in the Library header.
   function createMenu(e: MouseEvent) { e.preventDefault(); app.closeMenus(); app.controlMenu = { menu: "create", x: e.clientX, y: e.clientY }; }
   const menuFor = (v: View) => (v === "library" ? createMenu : undefined);
-  function go(v: View) { app.settingsOpen = false; if (app.view === v) { document.getElementById("main-scroll")?.scrollTo({ top: 0, behavior: "smooth" }); return; } app.navigate(v); }
+  function go(v: View) { app.settingsOpen = false; if (v === "search") onsearch?.(); if (app.view === v) { document.getElementById("main-scroll")?.scrollTo({ top: 0, behavior: "smooth" }); return; } app.navigate(v); }
 </script>
 
-<nav class="tabs" class:vertical data-no-longpress data-part="tab-bar" style:--count={tabs.length} use:liquid use:dragThumb>
+<nav class="tabs" class:music class:vertical data-no-longpress data-part="tab-bar" style:--count={tabs.length} use:liquid use:dragThumb>
   {#if !vertical && !app.settingsOpen && tabs.some(tab => tab.view === app.view)}
     <span class="drop" aria-hidden="true" style:--index={tabs.findIndex(tab => tab.view === app.view)}></span>
   {/if}
@@ -53,6 +56,7 @@
   }
   :global(.liquid-glass) .tabs:not(.vertical) .tab { min-width: 0; }
   :global(.liquid-glass) .tabs:not(.vertical) .tab.on { color: #fff; }
+  :global(.liquid-glass) .tabs.music:not(.vertical) .tab.on { color: #359dff; }
   :global(.liquid-glass) .tab > span { max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
   :global(.liquid-glass) .tab { position: relative; }
   :global(.liquid-glass) .tabs.vertical { border-radius: 28px; }

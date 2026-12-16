@@ -14,15 +14,19 @@
   import { primaryArtist, rating, type ListKey, type Track } from "../../api/types";
   import { t } from "../../i18n.svelte";
   import { isUnavailable, checkUnavailable } from "../../unavailable.svelte";
+  import { isElsewhere, checkLocalHere, elsewhereLabel } from "../../local-here.svelte";
   let { track, onplay, from = null }: { track: Track; onplay: () => void; from?: { list: ListKey; index: number } | null } = $props();
-  const blocked = $derived(!app.allowed(track));
+  // A local song whose file is on another device: never plays here.
+  const elsewhere = $derived(isElsewhere(track));
+  $effect(() => { checkLocalHere(track); });
+  const blocked = $derived(!app.allowed(track) || elsewhere);
   const unavailable = $derived(!app.isDownloaded(track) && isUnavailable(track));
   $effect(() => { checkUnavailable(track); });
   function menu(e: MouseEvent) { e.preventDefault(); e.stopPropagation(); app.openCtx({ x: e.clientX, y: e.clientY, track, from }); }
   function artistMenu(e: MouseEvent) { e.preventDefault(); e.stopPropagation(); app.openCtx({ x: e.clientX, y: e.clientY, track: null, artist: primaryArtist(track.artist) }); }
 </script>
 
-<div class="card" data-part="song-card" class:off={blocked || unavailable} class:menu={app.ctx?.track === track} title={unavailable && !blocked ? t("tip.track_unavailable") : undefined} onclick={onplay} oncontextmenu={menu} onkeydown={(e) => rowEnter(e, onplay)} role="button" tabindex="-1">
+<div class="card" data-part="song-card" class:off={blocked || unavailable} class:menu={app.ctx?.track === track} title={elsewhere ? t("tip.local_elsewhere") : unavailable && !blocked ? t("tip.track_unavailable") : undefined} onclick={() => !elsewhere && onplay()} oncontextmenu={menu} onkeydown={(e) => rowEnter(e, () => !elsewhere && onplay())} role="button" tabindex="-1">
   <div class="art" data-part="card-art">
     <Cover {track} size={176} radius={8} />
     {#if !blocked}
@@ -32,7 +36,7 @@
   </div>
   <div class="t" data-part="card-title"><SongTitle badges={false} rating={rating(track)} track={track}>{track.title}</SongTitle></div>
   <div class="a" data-part="card-subtitle">
-    <ArtistHoverLink name={track.artist} {track} trunc delay={300} oncontextmenu={artistMenu} />
+    {#if elsewhere}<span class="trunc">{elsewhereLabel(track)}</span>{:else}<ArtistHoverLink name={track.artist} {track} trunc delay={300} oncontextmenu={artistMenu} />{/if}
     <SongBadges track={track} rating={rating(track)} />
   </div>
 </div>

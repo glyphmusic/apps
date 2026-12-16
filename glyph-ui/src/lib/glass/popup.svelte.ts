@@ -3,7 +3,7 @@ import { fx } from "../ui.svelte";
 
 // rust-glass animation.rs and widgets/popup.rs. The exact spring step
 // keeps velocity on reversal and stays stable across dropped frames.
-class Spring {
+export class Spring {
   value = $state(0);
   velocity = 0;
 
@@ -53,9 +53,11 @@ export function popupMotion() {
     const dt = Math.max(0, now - last) / 1000;
     last = now;
     const target = Number(open);
-    position.step(target, dt, open ? .36 : .30, open ? .80 : .95);
-    size.step(target, dt, open ? .40 : .30, open ? .72 : .95);
-    fade.step(target, dt, open ? .30 : .24, 1);
+    // Stagger the lift, leading edge and content like SplitButton's drops.
+    const response = open ? .62 : .52;
+    position.step(target, dt, response, open ? .80 : .95);
+    size.step(target, dt, response + .055, open ? .72 : .90);
+    fade.step(target, dt, response + .11, 1);
     if (fx.reduce || (!open && size.value < .005)) snap(target);
     else if ([position, size, fade].some(s => s.value !== target || s.velocity)) frame = requestAnimationFrame(tick);
     else frame = 0;
@@ -67,11 +69,18 @@ export function popupMotion() {
     get lift() {
       // Clear the tabs early, before the bubble reaches its full width.
       const y = position.value;
-      return y + .65 * y * (1 - y);
+      return 1 - (1 - y) ** 2;
     },
-    get width() { return size.value * smoothstep(0, .16, size.value); },
+    get width() { return size.value * smoothstep(.08, .58, size.value); },
+    // SplitButton in widgets/button.rs. The 22px join thins as the
+    // trailing part clears the button, then disappears at rest.
+    get fuse() {
+      const lead = Math.max(position.value, size.value);
+      const tail = Math.min(position.value, size.value);
+      return 22 * smoothstep(0, .25, lead) * (1 - smoothstep(.55, .96, tail));
+    },
     // Crossfade while the two covers still overlap, in either direction.
-    get presence() { return smoothstep(0, .08, size.value); },
+    get presence() { return smoothstep(0, .06, size.value); },
     get content() { return smoothstep(.30, .85, fade.value) * smoothstep(.38, .78, size.value); },
     set(next: boolean, instant = false) {
       open = next;
@@ -85,7 +94,7 @@ export function popupMotion() {
       // Keep short pulls mostly vertical. A released drag resumes from here.
       if (!fx.reduce) {
         // Invert the lift curve to track the finger one to one.
-        const drop = (Math.sqrt(.35 ** 2 + 2.6 * amount) - .35) / 1.3;
+        const drop = Math.sqrt(amount);
         snap(1 - drop, 1 - amount * amount);
       }
     },

@@ -450,6 +450,7 @@
   let coverMedUrl = $state<string | null>(null);
   let coverHighUrl = $state<string | null>(null);
   $effect(() => {
+    void app.coverGeneration;
     const first = tracks[0];
     const ds = dataSaver;
     coverLowUrl = null;

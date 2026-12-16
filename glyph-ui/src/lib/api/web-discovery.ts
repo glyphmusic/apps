@@ -3,6 +3,7 @@ import type {
   Release, ReleaseKind, SearchResults, TasteThemeResponse, Track,
 } from "./types";
 import { primaryArtist, trackKey } from "./types";
+import { privateCountsLate } from "./private-listen";
 import type { Handler } from "./web";
 import { server, type SearchEvent } from "./web-server";
 import { load, save, saveSoon } from "./web-store";
@@ -729,7 +730,7 @@ export class WebDiscovery {
         if (!cfg.enabled || !cfg.server_collab) return;
         const q = String(a.query ?? "").trim();
         const tr = a.track as Track | undefined;
-        if (q.length < 2 || !tr || tr.id.startsWith("local:")) return;
+        if (q.length < 2 || !tr || tr.id.startsWith("local:") || !privateCountsLate(trackKey(tr))) return;
         void server.recordSearchPick(q, tr, Number(a.listened_ms ?? 0), a.duration_ms != null ? Number(a.duration_ms) : null, Boolean(a.skipped)).catch(() => {});
       },
       recommend_feedback: (a) => {

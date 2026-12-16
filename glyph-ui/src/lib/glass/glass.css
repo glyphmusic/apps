@@ -1,3 +1,5 @@
+@import "./squircle.css";
+
 /* Keep the original component fill when the material is off. Only the
    decorative layers filter pixels. The controls retain their hit areas. */
 :root body [data-liquid] {
@@ -20,7 +22,6 @@
 }
 :root body [data-liquid="rail"] {
   --face: var(--ink-inv);
-  border-radius: 16px;
 }
 :root body [data-liquid]::before {
   content: "";

@@ -153,7 +153,7 @@
               {/if}
             {/each}
           </div>
-          <div class="sub">{tab === "sp.sub.home" ? t("home.customize_hint") : pageSub}</div>
+          <div class="sub">{tab === "sp.sub.home" ? t("home.customize_hint") : tab === "sp.sub.beta" ? t("sp.appearance.beta.desc") : pageSub}</div>
         </div>
         <div class="bstack">
           {#key `${page}:${sui.sub}:${tab ?? ""}`}

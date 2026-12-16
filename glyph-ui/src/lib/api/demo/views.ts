@@ -19,6 +19,10 @@
 //       Sleep timer (app/sleep.rs): pause after `mins` minutes or at the end
 //       of the song; null / false = off. Also fades the volume over the last
 //       30 s. The UI keeps `app.sleep` itself and clears it when it runs out.
+//   set_private { mins: number | null, next_song: boolean } -> void
+//   private_status -> { active, remaining_s, next_song }
+//       Private listening (app/private.rs): nothing counts for that time or
+//       for the next song. Not saved.
 import type { DemoHandler } from "../demo";
 import type { Lyrics, Track } from "../types";
 import { TRACKS, byArtist, demoLyrics } from "../demo-data";
@@ -49,4 +53,6 @@ export const handlers: Record<string, DemoHandler> = {
   lyrics_offset: () => undefined,
   set_radio: () => undefined,
   set_sleep: () => undefined,
+  set_private: () => undefined,
+  private_status: () => ({ active: false, remaining_s: null, next_song: false }),
 };

@@ -3,6 +3,8 @@ import {
   __resetStatusForTest,
   checkStatusSoon,
   gstatus,
+  inspectLatency,
+  latency,
   statusMark,
   watchStatus,
   type GlyphStatus,
@@ -112,6 +114,40 @@ describe("glyph-status live push, 5-minute check, and offline trigger", () => {
     // Server clears the outage: mark disappears immediately.
     ws.emitMessage({ t: "status", data: OK_STATUS });
     expect(statusMark()).toBeNull();
+  });
+
+  it("ignores pongs across suspension and never assigns a late pong to a new ping", async () => {
+    watchStatus();
+    const ws = MockWebSocket.instances[0];
+    ws.emitOpen();
+    const stop = inspectLatency();
+    expect(ws.sent).toEqual(["ping"]);
+    const visibility = (hidden: boolean) => {
+      Object.assign(document, { hidden });
+      listeners.get("visibilitychange")?.forEach((fn) => fn());
+    };
+    visibility(true);
+    await vi.advanceTimersByTimeAsync(1_000);
+    visibility(false);
+    ws.emitMessage("pong");
+    expect(latency.samples).toEqual([]);
+    expect(ws.sent).toEqual(["ping", "ping"]);
+    await vi.advanceTimersByTimeAsync(40);
+    ws.emitMessage("pong");
+    expect(latency.samples).toEqual([40]);
+    await vi.advanceTimersByTimeAsync(9_000);
+    expect(ws.closed).toBe(true);
+    expect(latency.timedOut).toBe(true);
+    await vi.advanceTimersByTimeAsync(3_000);
+    const next = MockWebSocket.instances[1];
+    next.emitOpen();
+    ws.emitMessage("pong");
+    expect(latency.samples).toEqual([]);
+    await vi.advanceTimersByTimeAsync(70);
+    next.emitMessage("pong");
+    expect(latency.samples).toEqual([70]);
+    expect(latency.timedOut).toBe(false);
+    stop();
   });
 
   it("polls every 5 minutes when the live socket is not connected", async () => {

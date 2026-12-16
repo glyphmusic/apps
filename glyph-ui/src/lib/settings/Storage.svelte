@@ -87,6 +87,19 @@
     }
     refresh();
   }
+  function resetLocalData() {
+    app.ask({
+      title: t("sp.storage.erase"),
+      body: t("sp.storage.erase.body"),
+      ok: t("sp.storage.erase"),
+      danger: true,
+      run: async () => {
+        if (app.account) return;
+        try { await backend().call("reset_local_data"); }
+        catch (e) { app.toastProblem(String(e)); }
+      },
+    });
+  }
   async function pickDir() { await backend().call("storage_set_download_dir", { pick: true }); refresh(); }
   async function resetDir() { await backend().call("storage_set_download_dir", { dir: null }); refresh(); }
   const dlDir = $derived(app.config.storage.download_dir ?? stats?.default_download_dir ?? "");
@@ -218,6 +231,13 @@
         {/if}
       </AdvHint>
     </div>
+  {/if}
+  {#if !app.account && ["windows", "linux", "macos", "android"].includes(app.platform)}
+    <Rows>
+      <Row label={t("sp.transfer.reset.section")} info={t("sp.storage.erase.desc")}>
+        <Button kind="danger" onclick={resetLocalData}>{t("sp.storage.erase")}</Button>
+      </Row>
+    </Rows>
   {/if}
 </PluginHost>
 

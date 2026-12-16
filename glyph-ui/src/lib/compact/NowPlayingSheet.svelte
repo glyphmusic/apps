@@ -47,7 +47,7 @@
   type CarSlides = { prev: Track | null; cur: Track; next: Track | null };
   type CarFrozen = CarSlides & { fromKey: string; fromIdx: number | null; doneAt: number; auto?: boolean; arrived?: boolean };
   const CAR_ANIM_MS = 280;
-  const OPEN_MS = 420;
+  const OPEN_MS = 360;
   const CLOSE_MS = 390;
   const REVEAL_CONTROLS = 0.22;
   const COVER_ALIGNED = 0.66;
@@ -503,8 +503,9 @@
         // A second tap should retrace the current frame, including the clip and cover.
         motion.reverse();
         for (const animation of expansion) animation.reverse();
-        guardMotion(motion, OPEN_MS);
-        quietWhileMoving(OPEN_MS);
+        const duration = Math.max(OPEN_MS, CLOSE_MS);
+        guardMotion(motion, duration);
+        quietWhileMoving(duration);
         return;
       }
       // Sample only on reversal, never during the per-frame drag path.
@@ -1240,7 +1241,9 @@
     position: absolute; inset: auto 0 0; height: 18px; z-index: 2;
     pointer-events: none; background: linear-gradient(transparent, #080808);
   }
-  .sheet.moving .car { transform-origin: 50% 0; }
+  /* Keep the same layers when the zoom hands off to the resting player. */
+  .sheet:not(.bleed) .car { transform-origin: 50% 0; will-change: transform; }
+  .sheet:not(.bleed) .info { will-change: transform, opacity; }
   .sheet.moving::before, .sheet.moving::after { animation-play-state: paused; }
   /* Paused snow still needs a full sheet texture. Skip painting theme
      overlays until the first opening settles. Keep them on later pulls. */
@@ -1284,7 +1287,8 @@
   .body { position: relative; z-index: 1; flex: 1; min-height: 0; overscroll-behavior-y: contain; }
   /* Avoid rasterizing the entire scroll surface as the player scales.
      Overflow hidden retains scrollTop for a cancelled dismissal. */
-  .sheet.moving .body { overflow: hidden; }
+  .sheet.bleed.moving .body { overflow: hidden; }
+  .sheet:not(.bleed).moving .body { touch-action: none; }
   .content { padding: 12px 24px calc(var(--safe-bottom, env(safe-area-inset-bottom)) + 32px); display: flex; flex-direction: column; }
   .vstage { margin: 2px -8px 0; }
   /* Give the cover and controls a real layout box across close/reopen.

@@ -35,7 +35,7 @@ impl Core {
         let mut skipped: Option<Track> = None;
         // In a jam only the songs this person added count (jam -> st).
         let cur = self.st().current.clone();
-        let counts = cur.as_ref().is_none_or(crate::jam::picked_by_me);
+        let counts = cur.as_ref().is_none_or(|t| crate::jam::picked_by_me(t) && crate::private::counts(t));
         let (next, preloaded) = {
             let mut st = self.st();
             let active_ps = (!st.player_stale).then_some(ps_now.as_ref()).flatten();

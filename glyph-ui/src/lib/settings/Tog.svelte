@@ -3,10 +3,10 @@
   // white 14 % with a white 75 % knob when off. `disabled` = unavailable (40 %, with a tip).
   import { dragThumb } from "../glass/drag";
   import { tip } from "../ui.svelte";
-  let { on, onchange, disabled = false, why, label }: { on: boolean; onchange?: (v: boolean) => void; disabled?: boolean; why?: string; label?: string } = $props();
+  let { on, onchange, disabled = false, why, label, describedBy }: { on: boolean; onchange?: (v: boolean) => void; disabled?: boolean; why?: string; label?: string; describedBy?: string } = $props();
 </script>
 
-<button class="tog" data-switch-track class:on class:off={disabled} role="switch" use:dragThumb aria-checked={on} aria-disabled={disabled} aria-label={label} onclick={() => !disabled && onchange?.(!on)} use:tip={disabled ? why : undefined}>
+<button class="tog" data-switch-track class:on class:off={disabled} role="switch" use:dragThumb aria-checked={on} aria-disabled={disabled} aria-label={label} aria-describedby={describedBy} onclick={() => !disabled && onchange?.(!on)} use:tip={disabled ? why : undefined}>
   <span class="knob"></span>
 </button>
 

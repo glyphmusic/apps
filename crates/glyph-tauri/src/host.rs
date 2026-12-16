@@ -157,6 +157,12 @@ impl Host for TauriHost {
         self.app.restart();
     }
 
+    fn reset_local_data(&self) -> Result<(), String> {
+        crate::reset::request(&self.app)?;
+        self.restart();
+        Ok(())
+    }
+
     fn discord_builtin(&self) -> bool {
         crate::discord::client_id(&glyph_core::Config::default()).is_some()
     }

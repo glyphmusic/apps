@@ -132,11 +132,9 @@ pub fn read_track(path: &Path) -> Result<(Track, Option<Vec<u8>>)> {
     let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("").to_string();
     let (file_artist, file_title) = super::files::split_artist_title(&clean_stem(&stem));
     let title = tags.title.unwrap_or(file_title);
-    let artist = tags.artist.or(tags.album_artist).filter(|a| !a.is_empty()).unwrap_or(if file_artist.is_empty() {
-        "Unknown".to_string()
-    } else {
-        file_artist
-    });
+    // No artist in the tags or the file name: no artist at all (a made-up
+    // "Unknown" would group unrelated songs under one artist).
+    let artist = tags.artist.or(tags.album_artist).filter(|a| !a.is_empty()).unwrap_or(file_artist);
     if title.trim().is_empty() {
         return Err(anyhow!("no title"));
     }

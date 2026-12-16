@@ -76,6 +76,7 @@
   import { backend } from "../api/backend";
   import { net, netDown, checkOffline } from "../net.svelte";
   import { isUnavailable, checkUnavailable } from "../unavailable.svelte";
+  import { isElsewhere, checkLocalHere, elsewhereLabel } from "../local-here.svelte";
   import Avatar from "../pages/profile/Avatar.svelte";
   import { avatarOf } from "../collab.svelte";
   import type { Person } from "../api/types";
@@ -106,7 +107,10 @@
   $effect(() => { if (netDown() && !app.isDownloaded(tr)) checkOffline(tr); });
   $effect(() => { if (!lifted && !netDown()) checkUnavailable(tr); });
   const unavailable = $derived(!saved && isUnavailable(tr));
-  const blocked = $derived(!app.allowed(tr) || unreachable);
+  // A local song whose file is on another device: never plays here.
+  const elsewhere = $derived(!lifted && isElsewhere(tr));
+  $effect(() => { if (!lifted) checkLocalHere(tr); });
+  const blocked = $derived(!app.allowed(tr) || unreachable || elsewhere);
   const dimmed = $derived(blocked || unavailable);
   const dl = $derived(app.isDownloaded(tr) ? "done" : key in app.downloading ? "busy" : "none");
   // ui/lists/rows.rs download_tip_one: the phase and, while bytes flow, how far it is.
@@ -145,7 +149,7 @@
   }
 </script>
 
-<div data-part="song-row" data-current={playing} data-selected={picking ? picked : selected} class="row {deco?.class ?? ''}" class:gone={deco?.hide && !picking} class:deco-row={!!deco?.html?.row} class:lifted class:located class:off={(dimmed || deco?.dim) && !picking} style:--deco-tint={deco?.tint} class:sel={selected && !picking && !lifted} class:picking class:picked class:menu={!lifted && app.ctx?.track === tr} title={unavailable && !blocked ? t("tip.track_unavailable") : undefined} data-nav-row={index} onclick={play} oncontextmenu={menu}
+<div data-part="song-row" data-current={playing} data-selected={picking ? picked : selected} class="row {deco?.class ?? ''}" class:gone={deco?.hide && !picking} class:deco-row={!!deco?.html?.row} class:lifted class:located class:off={(dimmed || deco?.dim) && !picking} style:--deco-tint={deco?.tint} class:sel={selected && !picking && !lifted} class:picking class:picked class:menu={!lifted && app.ctx?.track === tr} title={elsewhere ? t("tip.local_elsewhere") : unavailable && !blocked ? t("tip.track_unavailable") : undefined} data-nav-row={index} onclick={play} oncontextmenu={menu}
   onpointerenter={hoverIn} onpointerleave={hoverOut}
   onpointerdown={(e) => draggable && !picking && e.button === 0 && ondragstart?.(e)} onkeydown={(e) => rowEnter(e, play)} role="row" tabindex="-1" aria-selected={picking ? picked : undefined}>
   <span data-part="song-index" class="num">
@@ -178,7 +182,7 @@
           <DownloadBadge state="busy" progress={app.downloading[key] ?? null} size={14} cancellable />
         </button>
       {/if}
-      {#if deco?.subtitle}<span class="trunc">{deco.subtitle}</span>{:else}<ArtistHoverLink name={tr.artist} track={tr} trunc delay={320} preview={!lifted} />{/if}
+      {#if elsewhere}<span class="trunc">{elsewhereLabel(tr)}</span>{:else if deco?.subtitle}<span class="trunc">{deco.subtitle}</span>{:else}<ArtistHoverLink name={tr.artist} track={tr} trunc delay={320} preview={!lifted} />{/if}
       <SongBadges track={tr} rating={rating(tr)} />
     </span>
   </span>

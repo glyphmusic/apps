@@ -3,6 +3,7 @@
   // turning once every 0.8 s while a song loads. Morphs smoothly between the
   // loading arc and the icon.
   import { untrack } from "svelte";
+  import { glassActive } from "../glass/glass.svelte";
   import Icon from "./Icon.svelte";
 
   let {
@@ -24,6 +25,7 @@
   const ring = $derived(button * 0.56);
   const stroke = $derived(Math.max(2, button / 16));
   const glyph = $derived(icon ?? (playing ? "pause" : "play"));
+  const ink = $derived(`var(--rg-play-ink, ${color})`);
 
   let mountSpin = $state(untrack(() => loading));
   let spinShow = $state(untrack(() => loading));
@@ -64,17 +66,26 @@
   });
 </script>
 
-<span class="pg">
+<span class="pg" data-play-glyph={icon == null || undefined}>
   {#if mountSpin}
     <span class="slot spin-slot" class:show={spinShow} aria-hidden="true">
-      <svg class="spin" width={ring} height={ring} viewBox="0 0 {ring} {ring}">
-        <circle cx={ring / 2} cy={ring / 2} r={ring / 2 - stroke / 2} fill="none" stroke={color} stroke-width={stroke} stroke-linecap="round"
-          stroke-dasharray="{Math.PI * (ring - stroke) * 0.28} 999" />
-      </svg>
+      {#if glassActive()}
+        <!-- widgets/progress.rs Spinner, eight fading spokes at 1.1 Hz. -->
+        <svg width={ring} height={ring} viewBox="-50 -50 100 100" stroke={ink} stroke-width="10" stroke-linecap="round">
+          {#each Array(8) as _, i}
+            <path class="spoke" d="M0 -23V-43" transform="rotate({i * 45})" style:animation-delay="{(i - 8) / 8.8}s" />
+          {/each}
+        </svg>
+      {:else}
+        <svg class="spin" width={ring} height={ring} viewBox="0 0 {ring} {ring}">
+          <circle cx={ring / 2} cy={ring / 2} r={ring / 2 - stroke / 2} fill="none" stroke={ink} stroke-width={stroke} stroke-linecap="round"
+            stroke-dasharray="{Math.PI * (ring - stroke) * 0.28} 999" />
+        </svg>
+      {/if}
     </span>
   {/if}
   <span class="slot icon-slot" class:show={!loading}>
-    <Icon name={glyph} {size} {color} />
+    <Icon name={glyph} {size} color={ink} />
   </span>
 </span>
 
@@ -94,4 +105,7 @@
   .slot.show { opacity: 1; transform: scale(1) rotate(0deg); filter: blur(0px); pointer-events: auto; }
   :global(html.perf) .slot { filter: none !important; }
   .spin { animation: spin .8s linear infinite; }
+  .spoke { opacity: .58; }
+  :global(.full-motion) .spoke { animation: spoke .90909s cubic-bezier(.333, .6, .667, 1) infinite; }
+  @keyframes spoke { from { opacity: .74; } to { opacity: .12; } }
 </style>

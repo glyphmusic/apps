@@ -374,15 +374,38 @@ pub struct LocalShortcut {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
+#[serde(default, from = "StatsRaw")]
 pub struct StatsConfig {
     /// On for new installs; the user can turn it off (which deletes them).
     pub enabled: bool,
+    /// Saved after statistics became on by default (0.15.4). An older
+    /// "off" (local or synced from the account) was only the old default,
+    /// so it is turned on once; an "off" saved after that stays off.
+    pub default_on: bool,
 }
 
 impl Default for StatsConfig {
     fn default() -> Self {
-        Self { enabled: true }
+        Self { enabled: true, default_on: true }
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(default)]
+struct StatsRaw {
+    enabled: bool,
+    default_on: bool,
+}
+
+impl Default for StatsRaw {
+    fn default() -> Self {
+        Self { enabled: true, default_on: false }
+    }
+}
+
+impl From<StatsRaw> for StatsConfig {
+    fn from(r: StatsRaw) -> Self {
+        Self { enabled: r.enabled || !r.default_on, default_on: true }
     }
 }
 

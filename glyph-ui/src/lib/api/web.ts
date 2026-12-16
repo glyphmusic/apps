@@ -29,6 +29,7 @@ import { css, themeColors } from "../theme";
 import { SETTINGS_FILE_NAME, applySharedSettings, decodeSettings, encodeSettings, isSettingsCode, settingsToJson } from "./settings-share";
 import { WebEngine } from "./web-player";
 import { WebStats } from "./web-stats";
+import { privateCounts, privateOnStart, privateStatus, setPrivate } from "./private-listen";
 import { activeBreaks, buildServerRecommendPayload, detectVersions, recordWebSessionEvent, excludedKeys, isTemporarySkip, recordFatigue } from "./web-taste";
 import { cancelSoon, installId, load, save, saveSoon, LibraryStorage, watchLibrary } from "./web-store";
 import { bgAdd, bgList, bgRemove } from "./bg-store";
@@ -55,6 +56,14 @@ export type Handler = (a: Record<string, any>) => unknown;
 const WEB_SOURCES: ProviderId[] = ["audius", "jamendo", "archive", "youtube"];
 const VERSION = String(import.meta.env.VITE_GLYPH_VERSION ?? "0.0.0");
 
+/** Statistics are on by default since 0.15.4: an "off" saved before that
+ *  (here or synced from the account) was only the old default, so it is
+ *  turned on once. An "off" saved after that stays off (same as Rust). */
+function upgradeStats(c: Config): Config {
+  if (c.stats?.default_on) return c;
+  return { ...c, stats: { enabled: true, default_on: true } };
+}
+
 export function webConfig(): Config {
   return {
     server_url: "", language: "", keys: {},
@@ -68,7 +77,7 @@ export function webConfig(): Config {
     player: { volume: 0.8, shuffle: false, repeat: "off", show_queue: false, mini_on_top: false, mini_large: false },
     playback: { shuffle: "smart", skip_unplayable: true, patient_search: false },
     lists: { sort: {} },
-    stats: { enabled: true },
+    stats: { enabled: true, default_on: true },
     taste: { enabled: true, server_collab: true, metadata_enrichment: true },
     mcp: { enabled: false, mode: "server", port: 0, token: "", access: { playback: "write", library: "read", stats: "none", settings: "write" } },
     mpd: { enabled: false, address: "" },
@@ -135,7 +144,7 @@ export class WebBackend implements Backend {
   private connect: WebConnectManager;
   private discord: WebDiscordGateway;
   private mcp: WebMcpManager;
-  private playTrackState: { key: string; listenedMs: number; countedPlay: boolean; lastPos: number } | null = null;
+  private playTrackState: { key: string; listenedMs: number; countedPlay: boolean; lastPos: number; priv?: boolean } | null = null;
   private activeAccountId: string | null = null;
   private lastSavedPos = 0;
   private resolvedCache = new Map<string, { src: PlaybackSource | null; expiresAt: number }>();
@@ -159,7 +168,7 @@ export class WebBackend implements Backend {
   private settingsUndo: Config | null = null;
 
   constructor() {
-    this.config = { ...webConfig(), ...(load<Config>("config") ?? {}) };
+    this.config = upgradeStats({ ...webConfig(), ...(load<Config>("config") ?? {}) });
     setServerDataSaver(Boolean(this.config.storage?.data_saver));
     this.config.taste = {
       enabled: this.config.taste?.enabled ?? true,
@@ -206,7 +215,7 @@ export class WebBackend implements Backend {
         // "Count toward Glyph charts" turned back on elsewhere: send this browser's likes too.
         const wasCommunity = this.config.sharing?.community_charts !== false;
         const nextCommunity = c.sharing?.community_charts !== false;
-        this.config = c;
+        this.config = upgradeStats(c);
         if (wasCommunity && !nextCommunity) this.discovery.resetLikesSync();
         else if (!wasCommunity && nextCommunity) this.discovery.syncLikesToServer();
         setServerDataSaver(Boolean(c.storage?.data_saver));
@@ -300,10 +309,12 @@ export class WebBackend implements Backend {
           if (deltaSec > 0 && deltaSec < 5) {
             const addMs = deltaSec * 1000;
             this.playTrackState.listenedMs += addMs;
-            if (this.config.stats.enabled) this.stats.addTime(p.current, addMs);
+            const priv = this.playTrackState.priv || !privateCounts(this.playTrackState.key);
+            if (this.config.stats.enabled && !priv) this.stats.addTime(p.current, addMs);
             const durSec = p.duration ?? (p.current.duration_ms ? p.current.duration_ms / 1000 : 60);
             const threshMs = Math.max(5, Math.min(30, durSec / 2)) * 1000;
-            if (!this.playTrackState.countedPlay && this.playTrackState.listenedMs >= threshMs) {
+            // Private listening: the song counts nowhere.
+            if (!priv && !this.playTrackState.countedPlay && this.playTrackState.listenedMs >= threshMs) {
               this.playTrackState.countedPlay = true;
               if (this.config.stats.enabled) this.stats.addPlay(p.current, this.activeAccountId);
               if (!p.current.id.startsWith("local:") && this.config.sharing?.community_charts !== false) server.recordCommunityPlay(p.current).catch(() => {});
@@ -1054,9 +1065,12 @@ export class WebBackend implements Backend {
     } else if (cached === undefined) {
       this.engine.beginTransition();
     }
+    // Private listening: "next song" turns into this one; a different song ends it.
+    if (play && privateOnStart(key)) this.emit("private", { active: false });
+    const priv = !privateCounts(key);
     this.playTrackState = resumingRestored
-      ? { ...this.playTrackState!, lastPos: start }
-      : { key, listenedMs: 0, countedPlay: false, lastPos: start };
+      ? { ...this.playTrackState!, lastPos: start, priv }
+      : { key, listenedMs: 0, countedPlay: false, lastPos: start, priv };
     Object.assign(p, {
       current: t,
       position: start,
@@ -1074,8 +1088,10 @@ export class WebBackend implements Backend {
     this.syncMediaPositionState(true);
     this.metadata(t);
     if (!play) return;
-    this.addRecent(t);
-    this.account.scheduleRecentUpdate();
+    if (!priv) {
+      this.addRecent(t);
+      this.account.scheduleRecentUpdate();
+    }
     if (cached) {
       await this.loadResolved(gen, cached, start);
       return;
@@ -1159,7 +1175,7 @@ export class WebBackend implements Backend {
   private advance(back: boolean, auto = false) {
     const q = this.queue, p = this.player;
     if (q.index == null || !q.items.length) return;
-    if (!auto && !back && this.playTrackState) {
+    if (!auto && !back && this.playTrackState && !this.playTrackState.priv && privateCounts(this.playTrackState.key)) {
       if (this.playTrackState.listenedMs > 1000 && this.playTrackState.listenedMs < 30_000 && !this.playTrackState.countedPlay) {
         if (this.config.stats.enabled) this.stats.addSkip(p.current);
         if (this.discovery.tasteCfg().enabled && p.current) {
@@ -1187,7 +1203,7 @@ export class WebBackend implements Backend {
       }
     }
     if (auto && p.repeat === "one" && p.current) {
-      if (this.discovery.tasteCfg().enabled) {
+      if (this.discovery.tasteCfg().enabled && !this.playTrackState?.priv && privateCounts(trackKey(p.current))) {
         const ak = norm(primaryArtist(p.current.artist));
         if (ak) {
           this.discovery.tasteStore.artist_replays ??= {};
@@ -1683,6 +1699,8 @@ export class WebBackend implements Backend {
         return active;
       },
       set_sleep: () => undefined,
+      set_private: (a) => { setPrivate(a.mins != null ? Number(a.mins) : null, Boolean(a.next_song)); },
+      private_status: () => privateStatus(),
       set_audio_fx: (a) => {
         const speed = Number.isFinite(Number(a.speed)) ? Math.max(0.5, Math.min(2.0, Number(a.speed))) : 1.0;
         const pitch_st = Number.isFinite(Number(a.pitch_st)) ? Math.max(-12, Math.min(12, Number(a.pitch_st))) : 0.0;
@@ -1813,6 +1831,8 @@ export class WebBackend implements Backend {
       },
       unavailable_tracks: (a) => this.queryUnavailableTracks(Array.isArray(a.tracks) ? a.tracks : []),
       unavailable_state: () => [...this.unavailableKeys],
+      // The browser has no local files: every local song is on another device.
+      local_here: () => [],
       lyrics: (a) => this.lyrics(a.track),
       lyrics_alternatives: () => [],
       lyrics_pick: () => undefined,

@@ -14,6 +14,8 @@
   import Segmented from "./Segmented.svelte";
   import PluginHost from "./PluginHost.svelte";
   import TextScaleVisual from "./TextScaleVisual.svelte";
+  import { glass } from "../glass/glass.svelte";
+  import VisualCard from "./VisualCard.svelte";
   import GlassVisual from "./GlassVisual.svelte";
   import GlowVisual from "./GlowVisual.svelte";
   import BackgroundVisual from "./BackgroundVisual.svelte";
@@ -29,6 +31,7 @@
 
   import HomeSettings from "./HomeSettings.svelte";
   import { playerAt, sideRight } from "../layout.svelte";
+  import { pins, setPinned } from "../shell/indicators.svelte";
   let { sub = 0 }: { sub?: number } = $props();
   onMount(() => { if (!onWeb() && !pl.loaded) loadPlugins(); });
 
@@ -67,6 +70,18 @@
 
 {#if sub === 1}
   <HomeSettings />
+{:else if sub === 2}
+  <div class="col">
+    {#if !mobile}
+      <VisualCard alwaysVisible label={t("glass.music")}>
+        {#snippet right()}
+          <Tog on={glass.musicStyle} label={t("glass.music")} describedBy="music-plugin-info" onchange={on => glass.musicStyle = on} />
+        {/snippet}
+        <p class="notice" id="music-plugin-info">{t("glass.music.desc")}</p>
+      </VisualCard>
+    {/if}
+    <GlassVisual />
+  </div>
 {:else}
 <PluginHost page="appearance">
   <div class="col">
@@ -90,7 +105,14 @@
       {/if}
     </Rows>
 
-    <GlassVisual />
+    <Rows>
+      <Row label={t("connection.pin")} info={t("connection.pin.desc")}>
+        <Tog label={t("connection.pin")} on={pins.connection} onchange={(v) => setPinned("connection", v)} />
+      </Row>
+      <Row label={t("mode.pin")} info={t("mode.pin.desc")}>
+        <Tog label={t("mode.pin")} on={pins.mode} onchange={(v) => setPinned("mode", v)} />
+      </Row>
+    </Rows>
 
     <TextScaleVisual />
 
@@ -149,5 +171,6 @@
 {/if}
 
 <style>
+  .notice { margin: 0; color: var(--dim); font-size: var(--sm); line-height: 1.45; }
   .col { display: flex; flex-direction: column; gap: 14px; }
 </style>

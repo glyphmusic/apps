@@ -164,9 +164,15 @@ impl LocalLibrary {
     /// folders here).
     pub fn load() -> Self {
         let lib = Self::default();
-        let files: Vec<LocalFile> = paths::read_json(&index_path()).unwrap_or_default();
+        let mut files: Vec<LocalFile> = paths::read_json(&index_path()).unwrap_or_default();
+        let mut opened: Vec<LocalFile> = paths::read_json(&opened_path()).unwrap_or_default();
+        // Older scans named songs without an artist "Unknown".
+        for f in files.iter_mut().chain(opened.iter_mut()) {
+            if f.track.artist == "Unknown" {
+                f.track.artist.clear();
+            }
+        }
         lib.install(files);
-        let opened: Vec<LocalFile> = paths::read_json(&opened_path()).unwrap_or_default();
         *lib.opened.write().unwrap() = opened;
         lib
     }
@@ -399,12 +405,16 @@ impl LocalLibrary {
         self.files.read().unwrap().iter().filter(|f| f.path.starts_with(root)).count()
     }
 
-    /// Artists with their number of songs, by name.
+    /// Artists with their number of songs, by name (songs without an artist
+    /// are left out).
     pub fn artists(&self) -> Vec<(String, usize)> {
         let files = self.files.read().unwrap();
         let mut m: HashMap<String, (String, usize)> = HashMap::new();
         for f in files.iter() {
             let a = crate::dedupe::primary_artist(&f.track.artist);
+            if a.trim().is_empty() {
+                continue;
+            }
             m.entry(sort_key(&a)).or_insert_with(|| (a.clone(), 0)).1 += 1;
         }
         let mut v: Vec<(String, (String, usize))> = m.into_iter().collect();

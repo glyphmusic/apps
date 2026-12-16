@@ -812,7 +812,7 @@ export interface Config {
   player: { volume: number; shuffle: boolean; repeat: string; show_queue: boolean; mini_on_top: boolean; mini_large: boolean; mini_card_w?: number; mini_card_h?: number; saved_loops?: Record<string, [number, number]> };
   playback: { shuffle: ShuffleStyle; skip_unplayable: boolean; patient_search: boolean; pause_for_others?: boolean; resume_after_others?: boolean; media_buttons?: "like" | "modes"; autoplay?: boolean; gapless?: boolean };
   lists: { sort: Record<string, string> };
-  stats: { enabled: boolean };
+  stats: { enabled: boolean; default_on?: boolean };
   taste?: TasteConfig;
   mcp: { enabled: boolean; mode: string; local_override?: boolean; port: number; token: string; access?: Partial<Record<"playback" | "library" | "stats" | "settings" | "plugins", "none" | "read" | "write">> };
   mpd: { enabled: boolean; address: string };
@@ -882,9 +882,12 @@ export interface BackendEvents {
   /** Signed in with local data: the merge question (Settings > Account). */
   account_merge: { needed: boolean };
   /** Signed in (after the merge choice) or out: reload feeds; out also goes Home. */
+  covers_cleared: Record<string, never>;
   account_reset: { signed_in: boolean };
   /** The sleep timer ran out. */
   sleep: { state: "done" };
+  /** Private listening ended (the "next song" one is over). */
+  private: { active: false };
   /** Mobile Discord Rich Presence status update. */
   discord: { mode: string; state: string; username: string | null; error: string | null; has_token: boolean; desktop_name: string | null; signed_in: boolean; can_login: boolean };
   update: UpdateInfo | null;

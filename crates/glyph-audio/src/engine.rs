@@ -1474,13 +1474,21 @@ impl Engine {
                 && cur.shared.playback_gen.load(Ordering::Acquire) == cur.ctl.gen.load(Ordering::SeqCst);
             let pos = Duration::from_secs_f64(cur.shared.pos_frames.load(Ordering::Relaxed) as f64 / cur.rate.max(1) as f64);
             let duration = cur.duration;
-            let due = started && near_end_due(pos, duration, cur.near_end_sent, self.crossfade);
+            let scan_tail = !self.crossfade.is_zero()
+                && duration.is_some_and(|d| d.saturating_sub(pos) <= Duration::from_secs(45));
+            cur.ctl.scan_tail.store(scan_tail, Ordering::Relaxed);
+            // Keep the original duration for seeking, progress and gapless playback.
+            let fade_end = cur.ctl.audible_end.get()
+                .filter(|(gen, _)| !self.crossfade.is_zero() && *gen == cur.ctl.gen.load(Ordering::SeqCst))
+                .map(|&(_, end)| duration.map_or(end, |d| d.min(end)))
+                .or(duration);
+            let due = started && near_end_due(pos, fade_end, cur.near_end_sent, self.crossfade);
             let fade_due = self.want_play
                 && !self.crossfade.is_zero()
                 && self.fading.is_none()
                 && self.next_player.is_some()
                 && started
-                && duration.is_some_and(|d| d.saturating_sub(pos) <= self.crossfade);
+                && fade_end.is_some_and(|d| d.saturating_sub(pos) <= self.crossfade);
             if due {
                 cur.near_end_sent = true;
             }

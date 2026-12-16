@@ -44,6 +44,8 @@ const withQuery = (base: string, sp: URLSearchParams) => {
 function pathOf(r: Route, query: string): string | null {
   switch (r.view) {
     case "home": return "/";
+    case "new": return "/new";
+    case "radio": return "/radio";
     case "search": {
       const sp = new URLSearchParams();
       if (query) sp.set("q", query);
@@ -156,7 +158,7 @@ function applyParams(view: View, list: ListKey | null, search: string) {
 function open(path: string, search: string) {
   const parts = path.split("/").filter(Boolean).map((s) => { try { return decodeURIComponent(s); } catch { return s; } });
   const [head, a, b] = parts;
-  const simple: Record<string, View> = { library: "library", playing: "now_playing", stats: "stats", taste: "taste", local: "local", releases: "releases", notifications: "notifications" };
+  const simple: Record<string, View> = { new: "new", radio: "radio", library: "library", playing: "now_playing", stats: "stats", taste: "taste", local: "local", releases: "releases", notifications: "notifications" };
   if (!head) return;
   if (head === "search") {
     const q = new URLSearchParams(search).get("q") ?? "";

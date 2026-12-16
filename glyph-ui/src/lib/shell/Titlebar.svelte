@@ -2,7 +2,7 @@
   // chrome.rs titlebar: 44 px, the brand logo (ASCII mark + "glyph"), the search
   // field centred on the window, backend status / update notice, and the
   // window pill (min / max / close) on Windows and Linux.
-  import { liquid } from "../glass/glass.svelte";
+  import { glass, liquid } from "../glass/glass.svelte";
   import { onMount, tick } from "svelte";
   import { fade, scale } from "svelte/transition";
   import SearchField from "./SearchField.svelte";
@@ -20,7 +20,9 @@
   import { isTauri } from "../api/backend";
   import { t, tf } from "../i18n.svelte";
   import { statusLine, statusMark, watchStatus } from "../glyph-status.svelte";
-  import { anyLocal, playModeNow, sendStatusReport, tempLocalParts } from "../play-mode.svelte";
+  import { sendStatusReport } from "../play-mode.svelte";
+  import TitleIndicators from "./TitleIndicators.svelte";
+  import type { TitlePop } from "./indicators.svelte";
   import TitlePopover from "./TitlePopover.svelte";
   import PluginTopButton from "./PluginTopButton.svelte";
   import { refreshNotifications, unreadCount } from "../notifications.svelte";
@@ -28,7 +30,7 @@
   import { isPartHidden } from "../settings/plugin-parts.svelte";
   import { close, isMac, isMaximized, minimize, titlebarDown, toggleMaximize, watchMaximized } from "../window";
   import { smoothSize } from "../motion";
-  let { search = $bindable(), hidden = false, onhover }: { search?: SearchField; hidden?: boolean; onhover?: (on: boolean) => void } = $props();
+  let { search = $bindable(), hidden = false, onhover, musicNarrow = false }: { musicNarrow?: boolean; search?: SearchField; hidden?: boolean; onhover?: (on: boolean) => void } = $props();
   const mac = isMac();
   let maximized = $state(false);
   let searchReveal = $state(false);
@@ -80,21 +82,13 @@
     observer.observe(titlebar);
     return () => observer.disconnect();
   });
-  // Local mode is on (everything runs on this device): a blue mark next to
-  // the profile picture, so a switch never goes unseen. Both marks open a
-  // small card under them (TitlePopover).
-  // While status.glyph.my reports the server or Companion down, the parts
-  // that use it run here for now: the same mark with an hourglass.
   $effect(() => sendStatusReport());
-  const temp = $derived(!onWeb() && tempLocalParts().length > 0);
-  const local = $derived(!onWeb() && (anyLocal() || temp));
-  const localLabel = $derived(t(`mode.${temp ? "temp." : ""}${playModeNow() === "device" ? "local" : "mixed"}.title`));
   const showBell = $derived(app.config.notifications?.bell !== false);
   const notifUnread = $derived(unreadCount());
   $effect(() => { if (app.account) void refreshNotifications(); });
-  let pop = $state<{ kind: "mode" | "status" | "notifications"; anchor: HTMLElement } | null>(null);
-  $effect(() => { if ((pop?.kind === "mode" && !local) || (pop?.kind === "status" && !mark) || (pop?.kind === "notifications" && !showBell)) pop = null; });
-  function togglePop(kind: "mode" | "status" | "notifications", e: MouseEvent) {
+  let pop = $state<TitlePop | null>(null);
+  $effect(() => { if ((pop?.kind === "status" && !mark) || (pop?.kind === "notifications" && !showBell)) pop = null; });
+  function togglePop(kind: "status" | "notifications", e: MouseEvent) {
     const next = pop?.kind === kind ? null : { kind, anchor: e.currentTarget as HTMLElement };
     pop = next;
     if (next?.kind === "notifications") void refreshNotifications();
@@ -281,7 +275,19 @@
         </a>
       {/if}
     {/if}
-    {#each (pl.ui.views ?? []).filter((v) => v.topbar && !isPartHidden(v.id, "topbar")) as v (v.id)}<PluginTopButton view={v} />{/each}
+    {#if musicNarrow}
+      {#if app.player.current && !npMode}
+        <button class="gs" data-no-drag data-control="queue" aria-label={t("queue.title")} aria-pressed={app.showQueue} use:tip={t("queue.title")}
+          onclick={() => { app.showQueue = !app.showQueue; if (app.showQueue) { app.showDevices = false; app.jamOpen = false; } }}>
+          <Icon name="list-music" size={16} />
+        </button>
+      {/if}
+      <button class="gs" data-no-drag data-item="settings" aria-label={t("nav.settings")} use:tip={t("nav.settings")} onclick={() => app.navigate("settings")}>
+        <Icon name="settings" size={16} />
+      </button>
+    {:else if !glass.musicStyle}
+      {#each (pl.ui.views ?? []).filter((v) => v.topbar && !isPartHidden(v.id, "topbar")) as v (v.id)}<PluginTopButton view={v} />{/each}
+    {/if}
     {#if mark}
       <button
         class="gs {mark}"
@@ -297,21 +303,7 @@
         <Icon name={mark === "info" ? "info" : "circle-alert"} size={16} />
       </button>
     {/if}
-    {#if local}
-      <button
-        class="gs local"
-        class:open={pop?.kind === "mode"}
-        data-no-drag
-        transition:scale={{ duration: 150, start: 0.85 }}
-        aria-label={localLabel}
-        aria-expanded={pop?.kind === "mode"}
-        use:tip={pop?.kind === "mode" ? undefined : localLabel}
-        onmousedown={(e) => e.stopPropagation()}
-        onclick={(e) => togglePop("mode", e)}
-      >
-        <Icon name={temp ? "hourglass" : "monitor"} size={temp ? 17 : 18} />
-      </button>
-    {/if}
+    <TitleIndicators bind:pop />
     {#if showBell}
       <button
         class="gs notif"
@@ -439,7 +431,6 @@
   .gs.down { color: var(--danger); }
   .gs.issue { color: var(--warn); }
   .gs.info { color: var(--accent); }
-  .gs.local { color: hsl(212 95% 62%); }
   .gs.notif { position: relative; color: var(--dim); }
   .gs.notif:hover, .gs.notif.open { color: #fff; }
   .ndot { position: absolute; top: 6px; right: 6px; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 2px #141414; pointer-events: none; }
@@ -459,8 +450,11 @@
     .install { width: 32px; justify-content: center; gap: 0; padding: 0; }
     .install-label { max-width: 0; opacity: 0; }
   }
-  @media (max-width: 800px) {
+  @media (max-width: 1180px) {
     .tb { grid-template-columns: auto minmax(0, 1fr) auto; gap: 8px; }
+    .right { gap: 6px; }
+  }
+  @media (max-width: 800px) {
     .center { justify-self: start; max-width: 420px; }
     .search-wrap { max-width: 100%; }
   }

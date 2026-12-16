@@ -3,7 +3,7 @@
   // (cover 48, title / artist + source badge, like), transport (shuffle, prev,
   // play, next, repeat) + seek row centred on the whole bar, right pill
   // (connect, volume, sleep, mini, queue). Right click on a control opens its menu.
-  import { liquid } from "../glass/glass.svelte";
+  import { glassActive, liquid } from "../glass/glass.svelte";
   import { untrack } from "svelte";
   import { fade, fly } from "svelte/transition";
   import { cubicOut } from "svelte/easing";
@@ -39,7 +39,7 @@
 
   import { arrange, layout } from "../layout.svelte";
 
-  let { above = false }: { above?: boolean } = $props();
+  let { above = false, music = false }: { above?: boolean; music?: boolean } = $props();
   const transport = $derived(arrange(["shuffle", "previous", "play", "next", "repeat"] as const, layout.shell.transport));
   const tools = $derived(arrange(["more", "effects", "devices", "volume", "mini", "queue"] as const, layout.shell.tools));
 
@@ -170,7 +170,7 @@
 <svelte:window onkeydowncapture={onWinKey} />
 
 <!-- svelte-ignore a11y_no_static_element_interactions -->
-<div class="bar ink-light" class:above class:dense class:tight bind:clientWidth={barW} data-part="player-bar" use:liquid oncontextmenu={openBarMenu}>
+<div class="bar ink-light" class:music class:above class:dense class:tight bind:clientWidth={barW} data-part="player-bar" use:liquid oncontextmenu={openBarMenu}>
   <span class="tint" data-part="player-tint" aria-hidden="true" style:opacity={barTint ? 1 : 0}>
     <i class="tint-l" class:on={tintSlot === 0 && !!tintSlots[0]} class:instant={fx.reduce} style:background={tintSlots[0]}></i>
     <i class="tint-l" class:on={tintSlot === 1 && !!tintSlots[1]} class:instant={fx.reduce} style:background={tintSlots[1]}></i>
@@ -191,7 +191,7 @@
     {#if cur}
       <div class="now" role="group" oncontextmenu={(e) => { e.preventDefault(); e.stopPropagation(); app.openCtx({ x: e.clientX, y: e.clientY, track: cur }); }}>
         <button class="open" data-part="player-open" onclick={() => app.navigate("now_playing")}>
-          <Cover track={cur} size={tight ? 36 : dense ? 40 : 48} radius={6} />
+          <Cover track={cur} size={music ? 36 : tight ? 36 : dense ? 40 : 48} radius={music || glassActive() ? 9 : 6} />
           <span class="nt">
             <span data-part="player-title" class="t"><SongTitle badges={false} rating={rating(cur)} track={cur}><Decode text={cur.title} key="bar-meta:{key}" /></SongTitle></span>
             <span data-part="player-artist" class="a">
@@ -220,13 +220,13 @@
         {#if control === "shuffle"}
           <ToggleButton {control} name="shuffle" on={app.player.shuffle || app.controlMenu?.menu === "shuffle"} accent="var(--accent)" onclick={() => app.toggleShuffle()} oncontextmenu={menu("shuffle")} />
         {:else if control === "previous"}
-          <IconButton {control} name="skip-back" size={19} box={32} color="var(--text)" onclick={() => app.previous()} oncontextmenu={menu("back")} />
+          <IconButton {control} name={music ? "rg-backward" : "skip-back"} label={t("ctl.previous")} size={music ? 22 : 19} box={32} color="var(--text)" onclick={() => app.previous()} oncontextmenu={menu("back")} />
         {:else if control === "play"}
           <button class="play" data-control="play" use:press aria-label={app.playing ? t("common.pause") : t("common.play")} onclick={() => app.togglePlay()}>
-            <i><PlayGlyph loading={app.loading} playing={app.playing} size={15} button={34} /></i>
+            <i><PlayGlyph loading={app.loading} playing={app.playing} icon={music ? (app.playing ? "rg-pause" : "rg-play") : undefined} size={music ? 22 : 15} button={34} /></i>
           </button>
         {:else if control === "next"}
-          <IconButton {control} name="skip-forward" size={19} box={32} color="var(--text)" onclick={() => app.next()} oncontextmenu={menu("forward")} />
+          <IconButton {control} name={music ? "rg-forward" : "skip-forward"} label={t("ctl.next")} size={music ? 22 : 19} box={32} color="var(--text)" onclick={() => app.next()} oncontextmenu={menu("forward")} />
         {:else if control === "repeat"}
           <ToggleButton {control} name={app.player.repeat === "one" ? "repeat-1" : "repeat"} on={app.player.repeat !== "off" || app.controlMenu?.menu === "repeat"} accent="var(--accent)" onclick={() => app.cycleRepeat()} oncontextmenu={menu("repeat")} />
         {/if}
@@ -235,7 +235,7 @@
     <div class="seekrow" data-part="timeline">
       <span data-part="player-time" class="tm r mono">{fmtTime(pos)}</span>
       <div class="seek" bind:this={seekEl}>
-        <ThinBar {...seekSlider(dur, frac, (s) => app.seek(s))} width={SEEK_W} live={false} label={dur ? (f) => fmtTime(f * dur) : undefined} onwheelstep={wheelSeek} />
+        <ThinBar {...seekSlider(dur, frac, (s) => app.seek(s))} width={music ? "100%" : SEEK_W} live={false} label={dur ? (f) => fmtTime(f * dur) : undefined} onwheelstep={wheelSeek} />
         <LoopHandles />
       </div>
       <span data-part="player-time" class="tm mono">{dur != null ? fmtTime(dur) : "-:--"}</span>
@@ -250,7 +250,7 @@
           <ToggleButton {control}
             name="ellipsis"
             label={t("ctl.more")}
-            on={app.sleep != null || app.videoMode || app.controlMenu?.menu === "more" || app.controlMenu?.menu === "sleep"}
+            on={app.sleep != null || app.privateListen != null || app.videoMode || app.controlMenu?.menu === "more" || app.controlMenu?.menu === "sleep" || app.controlMenu?.menu === "private"}
             accent="var(--accent)"
             onclick={menu("more")}
             oncontextmenu={menu("more")}
@@ -369,6 +369,29 @@
   .bar.tight { padding-inline: 8px; gap: 6px; }
   .tight .tr { gap: 7px; }
   .tight .open { gap: 6px; }
+  /* The Mac transport, track and tools share a single floating material. */
+  .bar.music {
+    width: min(100%, 790px); height: 62px; padding: 0 16px;
+    grid-template-columns: auto minmax(0, 1fr) auto; gap: 16px;
+    border-radius: 32px; --rg-play-ink: var(--text);
+  }
+  .music .center { display: contents; }
+  .music .tr { grid-column: 1; grid-row: 1; z-index: 1; gap: 2px; }
+  .music .side.l { grid-column: 2; grid-row: 1; max-width: none; padding-bottom: 6px; }
+  .music .now { width: 100%; }
+  .music .open { text-align: left; }
+  .music .nt { gap: 0; }
+  .music .t { font-size: calc(13px * var(--k)); font-weight: 600; }
+  .music .a { font-size: calc(12px * var(--k)); }
+  .music .side.r { grid-column: 3; grid-row: 1; gap: 0; }
+  .music .seekrow { grid-column: 2; grid-row: 1; align-self: end; margin: 0 2px 2px 44px; z-index: 2; }
+  .music .seek { flex: 1; }
+  .music .tm { display: none; }
+  .music .seek :global(.thin) { --line: 3px; --cross: 10px; --thumb: 14px; }
+  .music .seek :global([data-part="slider-thumb"]) { opacity: 0; }
+  .music .seek:is(:hover, :focus-within) :global([data-part="slider-thumb"]) { opacity: 1; }
+  .music .play i, .music .pill { background: transparent; }
+  .music .tint { filter: saturate(.5); }
   .vgroup { display: flex; align-items: center; gap: 6px; padding: 0 4px; }
   .vfold { position: relative; }
   .vpop { position: absolute; bottom: 29px; left: 1px; width: 28px; height: 108px; padding: 10px 0 18px; display: flex; justify-content: center; z-index: 30; }

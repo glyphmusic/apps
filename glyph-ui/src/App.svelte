@@ -5,7 +5,10 @@
   // over the page (the UI behind fades out). Menus, dialogs, toasts and
   // tooltips float on top.
   import { onMount, tick, untrack } from "svelte";
-  import { applyGlass } from "./lib/glass/glass.svelte";
+  import { applyGlass, glass, watchGlass } from "./lib/glass/glass.svelte";
+  import { provideWideMusic } from "./lib/glass/music";
+  import MusicDock from "./lib/glass/MusicDock.svelte";
+  import "./lib/glass/music.css";
   import { retainPlayer } from "./lib/player-retention.svelte";
   import { cubicOut } from "svelte/easing";
   import { loadSmart, watchDownloads, watchSmartPlaylists } from "./lib/smart-library.svelte";
@@ -306,7 +309,8 @@
   // Plugins' looks: font, corners, icons, style sheet (skin.ts). Paused on
   // Settings > Plugins and the install warning: there a look can always be
   // turned off, and the plugin warnings always look like Glyph.
-  const looksPaused = $derived((app.settingsOpen && app.settingsPage === "plugins") || !!pl.confirm);
+  const music = $derived(glass.musicStyle && !app.compact && !mini && !share);
+  const looksPaused = $derived(music || (app.settingsOpen && app.settingsPage === "plugins") || !!pl.confirm);
   $effect(() => {
     const looks = app.config && !looksPaused ? activeLooks(pl.ui.looks ?? [], app.config.visuals.theme, app.config.plugins?.own) : [];
     applyLooks(looks, app.config?.visuals.performance_mode);
@@ -316,7 +320,7 @@
   // restart straight after installing already shows it.
   $effect(() => {
     if (!app.config || !pl.loaded) return;
-    rememberSplash(activeLooks(pl.ui.looks ?? [], app.config.visuals.theme, app.config.plugins?.own).find((l) => l.splash)?.splash);
+    rememberSplash(music ? undefined : activeLooks(pl.ui.looks ?? [], app.config.visuals.theme, app.config.plugins?.own).find((l) => l.splash)?.splash);
   });
   // The user (Settings > Appearance) or a look can put the sidebar on the
   // right; the side panel then opens on the left.
@@ -327,10 +331,11 @@
       player: ui?.player_position === "bottom" || ui?.player_position === "top" ? ui.player_position : "",
     };
   });
-  const flip = $derived(sideRight());
+  const flip = $derived(!music && sideRight());
   const playerPos = $derived(playerAt());
 
-  $effect(applyGlass);
+  onMount(watchGlass);
+  $effect(() => applyGlass(music));
 
   let uiNoticeChecked = false;
   $effect(() => {
@@ -403,10 +408,14 @@
   const keepSide = retainPlayer(() => !app.compact && !noSide);
   const keepBar = retainPlayer(() => !app.compact && showBar);
   const npFloatBar = $derived(showBar && (zen || lyricsOnlyNp));
-  const nav = $derived(layout.shell.navigation);
-  const topNav = $derived(!noSide && nav === "top");
+  const musicDock = $derived(music && !noSide);
+  // Keep the five tabs when a narrow workspace cannot fit both columns.
+  const musicWide = $derived(music && winW - (rightOpen ? app.rightSidebarW : 0) >= 1120);
+  provideWideMusic(() => musicWide);
+  const nav = $derived(music ? "wide" : layout.shell.navigation);
+  const topNav = $derived(!music && !noSide && nav === "top");
   const topPlayer = $derived(!npFloatBar && playerPos === "top");
-  const tight = $derived(showBar && !noSide && !topNav &&
+  const tight = $derived(!music && showBar && !noSide && !topNav &&
     (playerPos === "inset" || (!playerPos && winH < 660)));
   const shellSlots = $derived(!looksPaused && !noSide && !app.onboarding && app.view !== "server");
 
@@ -457,7 +466,7 @@
     };
   });
   const desiredW = $derived(nav === "rail" ? 64 : nav === "wide" ? 232 : app.leftSidebarW);
-  const leftW = $derived(topNav ? 0 : Math.min(desiredW, Math.max(64, winW - (rightOpen ? 260 : 0) - 340)));
+  const leftW = $derived(music ? (musicWide ? 216 : 0) : topNav ? 0 : Math.min(desiredW, Math.max(64, winW - (rightOpen ? 260 : 0) - 340)));
   const rightW = $derived(Math.min(app.rightSidebarW, Math.max(260, winW - leftW - 340)));
 
   $effect(() => {
@@ -577,22 +586,23 @@
   {:else}
     <div class="root" class:noSide class:fullNp class:tight class:flip class:dim={app.settingsOpen || app.onboarding} class:resizing={resizing !== null}
       style:--side-w="{leftW}px" data-skin data-view={app.view} data-navigation={nav} data-player={playerPos}>
-      <Titlebar bind:this={titlebar} bind:search hidden={zen && app.npIdle} onhover={(v) => (tbHovered = v)} />
+      <Titlebar musicNarrow={music && !musicWide} bind:this={titlebar} bind:search hidden={zen && app.npIdle} onhover={(v) => (tbHovered = v)} />
       {#if topNav}<Sidebar horizontal />{/if}
-      <div class="body" data-part="workspace" class:with-bar={showBar && !npFloatBar && !topPlayer} class:flip>
-        {#if keepSide() && nav !== "top"}
+      <div class="body" data-part="workspace" class:with-bar={!musicDock && showBar && !npFloatBar && !topPlayer} class:flip>
+        {#if (!music || musicWide) && keepSide() && nav !== "top"}
           <!-- Slides and fades out / in (lyrics only, full Now Playing) instead of popping. -->
           <div class="side" data-part="sidebar-dock" inert={noSide}>
-          <Sidebar width={leftW} />
+          <Sidebar width={leftW} music={musicWide} onsearch={() => titlebar?.revealSearch()} />
           {#if !nav}
           <div class="sash left" class:on={resizing === "left"} role="separator" aria-orientation="vertical" aria-label={t("window.resize_nav")}
             onpointerdown={(e) => startResize(e, "left")} ondblclick={() => app.setLeftSidebarW(app.leftSidebarW > 64 ? 64 : 210, true)}></div>
           {/if}
           </div>
         {/if}
-        <main class="main" data-part="page">
+        <main class="main" data-part="page" class:musicDock class:musicWide class:ink-light={musicDock}>
           {#if shellSlots}<PluginSlot place="shell.top" />{/if}
           <Page />
+          {#if musicDock}<MusicDock wide={musicWide} onsearch={() => titlebar?.revealSearch()} />{/if}
           {#if shellSlots}<PluginSlot place="shell.bottom" />{/if}
         </main>
         {#if rightOpen}
@@ -603,7 +613,7 @@
           </div>
         {/if}
       </div>
-      {#if keepBar() && app.player.current}
+      {#if (!music || npFloatBar) && keepBar() && app.player.current}
         <!-- svelte-ignore a11y_no_static_element_interactions -->
         <div
           class="barslot"
@@ -616,7 +626,7 @@
           inert={!showBar}
         ><PlayerBar above={topPlayer} /></div>
       {/if}
-      {#if app.view === "home" && !app.onboarding && !app.splash}
+      {#if !music && app.view === "home" && !app.onboarding && !app.splash}
         <CoachMark
           storageKey="glyph.guide.home_v1"
           delay={700}

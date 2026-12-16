@@ -525,6 +525,9 @@ pub fn list_opened(core: C, list: ListKey) {
 }
 
 pub fn search_history_add(core: C, item: SearchItem) {
+    if crate::private::active() {
+        return;
+    }
     lib(&core, |l| match item {
         SearchItem::Song { track } => l.push_search(track),
         SearchItem::Artist { name, track } => l.push_search_artist(&name, track),
@@ -561,7 +564,7 @@ pub fn search_pick_feedback(
     duration_ms: Option<u64>,
     skipped: bool,
 ) {
-    if crate::storage::is_offline() || query.trim().len() < 2 || track.id.starts_with("local:") {
+    if crate::storage::is_offline() || query.trim().len() < 2 || track.id.starts_with("local:") || !crate::private::counts_late(&track) {
         return;
     }
     let allowed = {

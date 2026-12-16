@@ -5,6 +5,7 @@ import type { WebAccountManager } from "./web-account";
 import type { WebStats } from "./web-stats";
 import { server } from "./web-server";
 import { norm } from "./web-tracks";
+import { privateActive } from "./private-listen";
 import { folderHandlers } from "../folders";
 
 interface LibraryHost {
@@ -323,7 +324,7 @@ export function webLibraryHandlers(host: LibraryHost): Record<string, Handler> {
     },
     hidden_artists: () => lib().hidden_artists ?? [],
     toggle_hidden_artist: (a) => handlers.hide_artist({ artist: a.name, on: !(lib().hidden_artists ?? []).some((x) => norm(x) === norm(a.name)) }),
-    search_history_add: (a) => { lib().search_history = [a.item, ...lib().search_history.filter((x) => JSON.stringify(x) !== JSON.stringify(a.item))].slice(0, 20); save(); },
+    search_history_add: (a) => { if (privateActive()) return; lib().search_history = [a.item, ...lib().search_history.filter((x) => JSON.stringify(x) !== JSON.stringify(a.item))].slice(0, 20); save(); },
     search_history_remove: (a) => { lib().search_history.splice(a.index, 1); save(); },
   };
   // Only the synchronous mutation runs inside the transaction. Network

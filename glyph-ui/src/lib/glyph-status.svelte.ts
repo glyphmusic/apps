@@ -12,7 +12,7 @@ import { serviceDomain, svc } from "./service";
 // right away (throttled so it never hammers the Worker).
 
 // The status Worker runs on status.<service domain>.
-const statusHost = () => `status.${serviceDomain()}`;
+export const statusHost = () => `status.${serviceDomain()}`;
 export const statusPageUrl = () => svc("/status");
 const apiUrl = () => `https://${statusHost()}/api/status`;
 const liveUrl = () => `wss://${statusHost()}/api/live`;
@@ -66,9 +66,42 @@ try { cool = { ...cool, ...JSON.parse(localStorage.getItem(COOL_KEY) || "{}") };
 let inflight: Promise<void> | null = null;
 let ws: WebSocket | null = null;
 let wsTries = 0;
-let wsPingTimer: ReturnType<typeof setInterval> | undefined;
+let wsPingTimer: ReturnType<typeof setTimeout> | undefined;
 let wsRetryTimer: ReturnType<typeof setTimeout> | undefined;
 let lastSuspectCheck = 0;
+let pingStarted: number | "background" | null = null;
+let inspecting = false;
+export const SLOW_MS = 200;
+export const POOR_MS = 500;
+export const latency = $state({ samples: [] as number[], timedOut: false });
+
+// Only one outstanding ping: the status service echoes a bare "pong" with no ID.
+// Leave the background heartbeat alone and never time it across a hidden tab.
+function schedulePing() {
+  clearTimeout(wsPingTimer);
+  const confirm = latency.samples.slice(-2).some((ms) => ms >= SLOW_MS);
+  const delay = inspecting || confirm ? 3_000 : 15_000;
+  wsPingTimer = setTimeout(ping, document.hidden ? WS_PING_MS : delay);
+}
+
+function ping() {
+  if (!ws || !gstatus.live || pingStarted !== null) return;
+  clearTimeout(wsPingTimer);
+  try { ws.send("ping"); } catch { ws.close(); return; }
+  pingStarted = document.hidden ? "background" : performance.now();
+  wsPingTimer = setTimeout(() => {
+    if (pingStarted !== "background") latency.timedOut = true;
+    pingStarted = null;
+    // A delayed pong must never be attributed to the next sample.
+    ws?.close();
+  }, document.hidden ? WS_PING_MS : 6_000);
+}
+
+export function inspectLatency() {
+  inspecting = true;
+  ping();
+  return () => { inspecting = false; };
+}
 
 function applyStatus(next: GlyphStatus) {
   gstatus.data = next;
@@ -114,14 +147,25 @@ function connectLive() {
     const missed = wsTries > 0 || (gstatus.at > 0 && Date.now() - gstatus.at > 60_000);
     gstatus.live = true;
     wsTries = 0;
-    clearInterval(wsPingTimer);
-    wsPingTimer = setInterval(() => {
-      try { if (ws === socket) socket.send("ping"); } catch { /* closing */ }
-    }, WS_PING_MS);
+    ping();
     if (missed) void refreshStatus();
   };
   socket.onmessage = (e) => {
-    if (ws !== socket || e.data === "pong" || typeof e.data !== "string") return;
+    if (ws !== socket || typeof e.data !== "string") return;
+    if (e.data === "pong") {
+      if (pingStarted === "background") {
+        pingStarted = null;
+        if (document.hidden) schedulePing();
+        else ping();
+      } else if (pingStarted !== null) {
+        const ms = Math.max(1, Math.round(performance.now() - pingStarted));
+        latency.samples = [...latency.samples.slice(-7), ms];
+        latency.timedOut = false;
+        pingStarted = null;
+        schedulePing();
+      }
+      return;
+    }
     let m: { t?: string; data?: GlyphStatus } | null = null;
     try { m = JSON.parse(e.data); } catch { return; }
     if (m && m.t === "status" && m.data) {
@@ -133,7 +177,9 @@ function connectLive() {
   };
   socket.onclose = () => {
     if (ws !== socket) return;
-    clearInterval(wsPingTimer);
+    clearTimeout(wsPingTimer);
+    pingStarted = null;
+    latency.samples = [];
     wsPingTimer = undefined;
     ws = null;
     gstatus.live = false;
@@ -180,12 +226,20 @@ export function watchStatus() {
   connectLive();
   autoRefresh(EVERY_MS);
   document.addEventListener("visibilitychange", () => {
-    if (document.hidden) return;
+    if (document.hidden) {
+      if (gstatus.live) {
+        if (pingStarted !== null) pingStarted = "background";
+        else schedulePing();
+      }
+      return;
+    }
     if (!ws) connectLive();
+    else ping();
     if (Date.now() - gstatus.at > STALE_MS) void refreshStatus();
   });
   window.addEventListener("online", () => {
     if (!ws) connectLive();
+    else ping();
     if (gstatus.failed || Date.now() - gstatus.at > SUSPECT_FRESH_MS) void refreshStatus();
   });
 }
@@ -210,7 +264,11 @@ export function __resetStatusForTest() {
   inflight = null;
   lastSuspectCheck = 0;
   wsTries = 0;
-  clearInterval(wsPingTimer);
+  clearTimeout(wsPingTimer);
+  pingStarted = null;
+  inspecting = false;
+  latency.samples = [];
+  latency.timedOut = false;
   wsPingTimer = undefined;
   clearTimeout(wsRetryTimer);
   wsRetryTimer = undefined;

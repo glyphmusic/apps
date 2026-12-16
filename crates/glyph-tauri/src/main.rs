@@ -6,6 +6,9 @@
 mod clip;
 mod desktop;
 mod host;
+#[cfg(target_os = "macos")]
+mod native_glass;
+mod reset;
 mod tauri_commands;
 
 #[allow(dead_code)]
@@ -91,6 +94,7 @@ fn main() {
         // Linux start Glyph again with the link (instance.rs forwards it).
         .plugin(tauri_plugin_deep_link::init())
         .setup(|app| {
+            reset::finish(app)?;
             glyph_app::rt::set_handle(tauri::async_runtime::block_on(async {
                 tokio::runtime::Handle::current()
             }));
@@ -119,6 +123,9 @@ fn main() {
             }
             #[cfg(target_os = "macos")]
             let wb = wb
+                // Allow AppKit materials behind the webview. Keep the configured
+                // opaque background until Liquid Glass is actually enabled.
+                .transparent(true)
                 .decorations(true)
                 .title_bar_style(tauri::TitleBarStyle::Overlay)
                 .hidden_title(true)
@@ -147,6 +154,8 @@ fn main() {
             }
         })
         .invoke_handler(tauri::generate_handler![
+            #[cfg(target_os = "macos")]
+            native_glass::set_native_glass,
             tauri_commands::sound_frames,
             tauri_commands::sound_profiles,
             tauri_commands::snapshot,

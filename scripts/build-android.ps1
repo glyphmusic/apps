@@ -14,7 +14,9 @@ param(
     [switch]$Test,
     [switch]$HyperOS,
     [switch]$OriginOS,
-    [switch]$Run
+    [switch]$Run,
+    # build-desktop-test.ps1 -WithAndroid has already built the shared test UI.
+    [switch]$SkipUi
 )
 # -Test: installs next to the real app and sends every glyph.my address to the
 # test copy (debug.glyph.my, Worker `server-debug`), Rust and UI alike.
@@ -57,8 +59,12 @@ $jni = Join-Path $android "app\src\main\jniLibs"
 $targets = $Abi | ForEach-Object { @("-t", $_) }
 Push-Location $root
 try {
-    npm --prefix (Join-Path $root "glyph-ui") run build
-    if ($LASTEXITCODE -ne 0) { throw "glyph-ui build failed" }
+    if ($SkipUi) {
+        if (-not $Test -or -not (Test-Path "glyph-ui\dist\index.html")) { throw "Missing shared test UI" }
+    } else {
+        npm --prefix (Join-Path $root "glyph-ui") run build
+        if ($LASTEXITCODE -ne 0) { throw "glyph-ui build failed" }
+    }
     # Written out per branch: PowerShell mangles a splatted "--release".
     if ($Fast) {
         & cargo ndk @targets -P 26 -o $jni build -p glyph-android --profile fast

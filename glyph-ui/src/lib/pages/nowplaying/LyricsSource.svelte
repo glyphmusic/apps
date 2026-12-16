@@ -46,7 +46,7 @@
         onclick={(e) => { e.stopPropagation(); open = !open; }}
       >
         <Icon name="sliders-horizontal" size={13} />
-        <SwapText trunc text={l.source ?? ""} />
+        <SwapText wrap text={l.source ?? ""} />
         {#if !inline && off !== 0}<span class="of mono">{off >= 0 ? "+" : "-"}{(Math.abs(off) / 1000).toFixed(1)}s</span>{/if}
         <Icon name="chevron-down" size={13} />
       </button>

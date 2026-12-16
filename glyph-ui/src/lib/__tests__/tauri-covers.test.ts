@@ -36,6 +36,16 @@ describe("tauri cover loading", () => {
     expect(calls).toEqual(["cover_local:a"]);
   });
 
+  it("ignores a local cover lookup that finishes after the cache is cleared", async () => {
+    const api = new TauriBackend();
+    answer = async () => ({ low: "/deleted.jpg" });
+    const pending = api.coverLocalPair(song("a"));
+    api.trimCovers(0);
+    await pending;
+    answer = async () => "/fresh.jpg";
+    expect(await api.coverLow(song("a"))).toBe("asset:///fresh.jpg");
+  });
+
   it("tries again quietly when the server is busy instead of answering no cover", async () => {
     vi.useFakeTimers();
     let busy = true;

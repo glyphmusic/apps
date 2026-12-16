@@ -1,6 +1,6 @@
 <script lang="ts">
   // settings/sources.rs content: Playback > Content. Shuffle style, skip
-  // unplayable, patient search, statistics, explicit, radio (off + tip when
+  // unplayable, patient search, statistics, private listening, explicit, radio (off + tip when
   // the server has no Last.fm key) and, under a hairline, the artists hidden
   // with "Don't show this artist" as chips (h 28, pl 10, pr 6, radius 8,
   // white 6 %, border white 8 %, 12.5 px) with an eye to show them again.
@@ -15,6 +15,9 @@
   import Rows from "./Rows.svelte";
   import Tog from "./Tog.svelte";
   import Segmented from "./Segmented.svelte";
+  import Select from "./Select.svelte";
+  import { PRIVATE_MINUTES, setPrivate } from "../overlays/private.svelte";
+  import { sleepLabel } from "../overlays/sleep.svelte";
   import ShuffleVisual from "./ShuffleVisual.svelte";
   import PluginHost from "./PluginHost.svelte";
   import AppOnly from "./AppOnly.svelte";
@@ -63,6 +66,14 @@
       if (r) app.toast(tf("toast.taste_imported", { n: r.imported }));
     } catch (e) { app.toastProblem(`${t("toast.taste_import_failed")} · ${errText(e)}`); }
   }
+  // Private listening: off, the next song, or a while (not saved).
+  const privateValue = $derived(app.privateListen?.nextSong ? "song" : app.privateListen?.mins ? String(app.privateListen.mins) : "off");
+  const privateOptions = $derived([
+    { value: "off", label: t("private.setting.off") },
+    { value: "song", label: t("private.next_song") },
+    ...PRIVATE_MINUTES.map((m) => ({ value: String(m), label: sleepLabel(m) })),
+  ]);
+  function pickPrivate(v: string) { setPrivate(v === "off" ? null : v === "song" ? "song" : Number(v)); }
   function openTasteProfile() {
     app.settingsOpen = false;
     app.navigate("taste");
@@ -92,6 +103,9 @@
       </Row>
       <Row label={t("sp.taste_profile")} info={t("sp.taste_profile.desc")}>
         <Button icon="sparkles" onclick={openTasteProfile}>{t("taste.title")}</Button>
+      </Row>
+      <Row label={t("private.title")} info={t("private.setting.desc")}>
+        <Select value={privateValue} options={privateOptions} onpick={pickPrivate} />
       </Row>
     </Rows>
     <Rows>

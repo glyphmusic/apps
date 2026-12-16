@@ -61,6 +61,7 @@
   });
   const dataSaver = $derived(Boolean(app.config?.storage?.data_saver));
   $effect(() => {
+    void app.coverGeneration;
     const ds = dataSaver;
     if (!mosaic || own?.cover || !near) return;
     const ts = tracks;

@@ -93,6 +93,11 @@ pub trait Host: Send + Sync + 'static {
     /// Restarts the application after an update.
     fn restart(&self) {}
 
+    /// Erase local app data after the user confirmed while signed out.
+    fn reset_local_data(&self) -> Result<(), String> {
+        Err("Unsupported platform".into())
+    }
+
     /// Whether a built-in Discord client ID is configured for Rich Presence.
     fn discord_builtin(&self) -> bool {
         false

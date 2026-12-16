@@ -4,6 +4,9 @@
   // chrome.rs search_field + search_dropdown: flat dark field with Ctrl+K
   // quick-jump command palette while typing (playlists, artists, albums, local
   // songs, app pages) and recent searches when empty, navigable with ↑ / ↓ / Enter.
+  // The "Search privately" pill at the top right of the list turns on private
+  // listening for the next song: this search is not saved and the song played
+  // from it counts nowhere (pink while on).
   import Icon from "../components/Icon.svelte";
   import Cover from "../components/Cover.svelte";
   import ListCover from "../components/ListCover.svelte";
@@ -14,6 +17,7 @@
   import { adv } from "../settings/advanced.svelte";
   import { shortcut } from "../window";
   import { fadeEdges } from "../ui.svelte";
+  import PrivateSearchPill from "../components/PrivateSearchPill.svelte";
   import { drop, smoothSize } from "../motion";
   import { fade, scale } from "svelte/transition";
   import { pickHistory } from "../pages/search/history-actions";
@@ -149,6 +153,8 @@
 
   $effect(() => { app.searchFocused = focused; });
 
+  const priv = $derived(app.privateListen != null);
+
   function scrollActiveIntoView(idx: number) {
     if (!ddEl || idx < 0) return;
     const row = ddEl.querySelector<HTMLElement>(`[data-dd-idx="${idx}"]`);
@@ -240,7 +246,7 @@
 <div class="sf" bind:this={fieldEl} class:focused class:wide={width == null} style:width={width ? `${width}px` : undefined} data-no-drag data-part="search-field" use:liquid
   onclick={(e) => { if (!(e.target as HTMLElement)?.closest("button, .dd")) input?.focus(); }}>
   <Icon name="search" size={width == null ? 16 : 15} color="rgba(255,255,255,.55)" />
-  <input bind:this={input} id="search-input" value={app.searchQuery} placeholder={t("search.placeholder")} spellcheck="false" autocomplete="off"
+  <input bind:this={input} id="search-input" value={app.searchQuery} placeholder={priv ? t("search.placeholder_private") : t("search.placeholder")} spellcheck="false" autocomplete="off"
     role="combobox" aria-expanded={open} aria-autocomplete="list" aria-controls={open ? "search-options" : undefined}
     aria-activedescendant={open && activeIdx >= 0 ? `search-option-${activeIdx}` : undefined}
     oninput={(e) => { app.setQuery(e.currentTarget.value); pulseSkinType(fieldEl); }}
@@ -260,7 +266,7 @@
     <div data-part="search-popup" use:liquid={"panel"} id="search-options" class="dd" role="listbox" bind:this={ddEl} use:smoothSize={{ axis: "y" }} in:drop out:drop={{ duration: 130 }}>
       <div class="dd-in scroll" use:fadeEdges={{ top: 10, bottom: 10, minOverflow: 8 }}>
         {#if typingMode}
-          {#if quickItems.length}<div class="dh">{t("search.quick_jump")}</div>{/if}
+          <div class="dh hrow">{#if quickItems.length}<span>{t("search.quick_jump")}</span>{/if}<PrivateSearchPill onpick={() => input?.focus()} /></div>
           {#each quickItems as item, i}
             <div
               class="it"
@@ -357,7 +363,7 @@
             {#if activeIdx < 0 || activeIdx === rowCount - 1}<span class="kbd mono">Enter</span>{/if}
           </div>
         {:else}
-          <div class="dh">{history ? t("search.history") : t("search.recently_played")}</div>
+          <div class="dh hrow"><span>{history ? t("search.history") : t("search.recently_played")}</span><PrivateSearchPill onpick={() => input?.focus()} /></div>
           {#each idleItems as item, i}
             <div
               class="it"
@@ -408,6 +414,8 @@
   .clr:hover { background: rgba(255, 255, 255, .24); }
   .clr:active { transform: scale(.92); }
   .sf.wide .clr { width: 26px; height: 26px; }
+  :global(html:is(.liquid-glass, .music-style)) .sf > .kbd { display: none; }
+  :global(html:is(.liquid-glass, .music-style)) .sf > .clr { border-radius: 50%; }
   .kbd { flex: none; height: 22px; padding: 0 6px; display: flex; align-items: center; border-radius: 5px; background: rgba(255, 255, 255, .08); font-size: calc(11px * var(--k)); color: rgba(255, 255, 255, .55); }
   .dd { position: absolute; top: 38px; left: 0; right: 0; border-radius: 10px; background: #18181b; box-shadow: 0 14px 36px rgba(0, 0, 0, .55); overflow: hidden; z-index: 50; cursor: default; }
   .dd-in { max-height: 440px; padding: 8px; display: flex; flex-direction: column; gap: 2px; }
@@ -427,6 +435,9 @@
   .s { font-size: var(--xs); color: rgba(255, 255, 255, .58); }
   .tag { flex: none; padding: 2px 7px; border-radius: 5px; background: rgba(255, 255, 255, .06); font-size: calc(11px * var(--k)); color: rgba(255, 255, 255, .52); }
   .dh2 { padding-top: 10px; }
+  /* The pill sits as far from the right edge as from the top (8 px). */
+  .hrow { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-top: 0; padding-right: 0; padding-bottom: 4px; }
+  .hrow > :global(.pp) { margin-left: auto; }
   .tg { flex: none; display: flex; pointer-events: none; }
   .dsep { height: 1px; margin: 4px 6px; background: rgba(255, 255, 255, .07); }
   .x { flex: none; width: 28px; height: 28px; border-radius: 6px; display: grid; place-items: center; opacity: 0; visibility: hidden; transition: opacity .12s; }

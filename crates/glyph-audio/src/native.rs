@@ -29,6 +29,7 @@ use symphonia::core::units::Time;
 /// Chunks (one per codec packet) buffered between decoder and audio thread.
 // ~12 seconds of AAC packets, insulating playback from brief CPU/network stalls.
 const CHUNK_CAP: usize = 512;
+const TAIL_CHUNK_CAP: usize = 2048;
 #[cfg(test)]
 pub(crate) static TEST_UNDERRUNS: AtomicU64 = AtomicU64::new(0);
 /// Mono samples collected per tap flush.
@@ -62,6 +63,9 @@ pub struct DecodeCtl {
     pub seek: Mutex<Option<f64>>,
     /// Set on decoder exit. False means a DecodeError command follows.
     pub completed_ok: std::sync::OnceLock<bool>,
+    pub scan_tail: AtomicBool,
+    /// Only published at clean EOF, so a pause before a reprise never counts.
+    pub audible_end: std::sync::OnceLock<(u64, Duration)>,
     /// Set by the audio thread (lock-free) when buffered chunks drop to half
     /// capacity; consumed by the engine thread to wake the decode condvar.
     pub need_fill: AtomicBool,
@@ -86,6 +90,8 @@ impl Default for DecodeCtl {
             gen: AtomicU64::new(0),
             seek: Mutex::new(None),
             completed_ok: std::sync::OnceLock::new(),
+            scan_tail: AtomicBool::new(false),
+            audible_end: std::sync::OnceLock::new(),
             need_fill: AtomicBool::new(false),
             paused: AtomicBool::new(false),
             wake_mu: Mutex::new(()),
@@ -389,7 +395,8 @@ fn decode_thread(
         .make(&track.codec_params, &DecoderOptions::default())
         .map_err(|e| format!("unsupported codec: {e}"))?;
 
-    let (tx, rx) = flume::bounded::<Chunk>(CHUNK_CAP);
+    let (tx, rx) = flume::bounded::<Chunk>(TAIL_CHUNK_CAP);
+    let mut last_sound = None;
     let mut rx = Some(rx);
     let mut sample_buf: Option<SampleBuffer<f32>> = None;
     let mut announced = false;
@@ -405,6 +412,7 @@ fn decode_thread(
         // Seek request?
         let pending = ctl.seek.lock().unwrap().take();
         if let Some(secs) = pending {
+            last_sound = None;
             gen = ctl.gen.load(Ordering::SeqCst);
             discard_until = (secs * rate_hz as f64) as u64;
             match format.seek(
@@ -437,6 +445,11 @@ fn decode_thread(
                     && duration.is_some_and(|d| d.saturating_sub(decoded) > crate::engine::RECOVER_MIN_LEFT)
                 {
                     return Err(format!("stream error: unexpected end of audio at {decoded:?}"));
+                }
+                if let Some(end) = last_sound {
+                    if decoded.saturating_sub(end) >= Duration::from_secs(2) {
+                        let _ = ctl.audible_end.set((gen, end));
+                    }
                 }
                 return Ok(());
             }
@@ -477,6 +490,12 @@ fn decode_thread(
         }
         let mut samples = ctl.take_recycled();
         samples.extend_from_slice(&sb.samples()[skip as usize * ch..]);
+        // Find the last frame above -50 dBFS in any channel before volume,
+        // EQ or fades. Searching backwards usually needs only a few samples.
+        if let Some(i) = samples.iter().rposition(|s| s.abs() > 0.0031623) {
+            let end = start_frame + (i / ch) as u64 + 1;
+            last_sound = Some(Duration::from_secs_f64(end as f64 / rate_hz.max(1) as f64));
+        }
         let chunk = Chunk { gen, start_frame, samples };
 
         if !announced {
@@ -506,7 +525,19 @@ fn decode_thread(
             if ctl.seek.lock().unwrap().is_some() {
                 break; // drop it, seek handled at the top of the loop
             }
-            match tx.try_send(c) {
+            // Only extend read-ahead near a crossfade. Budget about 16 MiB
+            // for ordinary stereo packets, retaining the normal minimum.
+            let limit = if ctl.scan_tail.load(Ordering::Relaxed) {
+                (4 * 1024 * 1024 / c.samples.len()).clamp(CHUNK_CAP, TAIL_CHUNK_CAP)
+            } else {
+                CHUNK_CAP
+            };
+            let sent = if tx.len() >= limit && !tx.is_disconnected() {
+                Err(TrySendError::Full(c))
+            } else {
+                tx.try_send(c)
+            };
+            match sent {
                 Ok(()) => {}
                 Err(TrySendError::Full(c)) => {
                     chunk = Some(c);
@@ -960,6 +991,21 @@ mod tests {
         assert!((a.peak_db - 20.0 * 0.95f32.log10()).abs() < 0.1, "{a:?}");
         // A song no longer wanted stops early.
         assert_eq!(measure(path.to_str().unwrap(), Some("audio/wav"), 900.0, &|| false).unwrap(), None);
+        // A quiet break followed by music in just one channel is not the tail.
+        let frame = |sec: usize| 44 + sec * rate as usize * 4;
+        wav[frame(1)..frame(4)].fill(0);
+        wav[frame(3) + 3] = 64;
+        let decode_end = |bytes: &[u8]| {
+            std::fs::write(&path, bytes).unwrap();
+            let (tx, _rx) = flume::unbounded();
+            let ctl = Arc::new(DecodeCtl::default());
+            decode_thread(1, path.to_str().unwrap(), Some("audio/wav"), &tx, ctl.clone()).unwrap();
+            ctl.audible_end.get().copied()
+        };
+        assert_eq!(decode_end(&wav), None);
+        wav[frame(3) + 3] = 0;
+        let (_, end) = decode_end(&wav).unwrap();
+        assert_eq!(end, Duration::from_secs(1));
         let _ = std::fs::remove_file(&path);
     }
 

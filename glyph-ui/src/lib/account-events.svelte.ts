@@ -5,6 +5,7 @@ import { app } from "./state.svelte";
 import * as J from "./jam.svelte";
 import { ac, loadStatus } from "./settings/account-state.svelte";
 import { sleepFinished } from "./overlays/sleep.svelte";
+import { privateFinished } from "./overlays/private.svelte";
 
 /** Home and the other feeds come from the account now: load them again. */
 function reloadFeeds() {
@@ -54,6 +55,7 @@ export function installAccountEvents() {
     J.refresh();
   });
   api.on("sleep", () => sleepFinished());
+  api.on("private", () => privateFinished());
   // A merge question or a jam that came before this listener.
   if (app.account?.merge_pending) mergeQuestion();
   J.refresh();

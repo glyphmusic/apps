@@ -728,6 +728,9 @@ pub async fn storage_clear(core: C<'_>, kind: String) -> Res {
         other => return Err(format!("unknown kind {other}")),
     };
     crate::rt::spawn_blocking(move || glyph_core::storage::clear(k)).await.map_err(err)?.map_err(|e| format!("{e:#}"))?;
+    if matches!(k, StorageKind::Covers) {
+        core.emit("covers_cleared", json!({}));
+    }
     if let Some(b) = core.backend() {
         match k {
             StorageKind::Catalog => b.clear_catalog_caches(),
@@ -1000,6 +1003,18 @@ pub async fn offline_playable(core: C<'_>, tracks: Vec<Track>) -> Vec<String> {
         .filter(|t| available_offline(core, t))
         .map(ui_key)
         .filter(|k| seen.insert(k.clone()))
+        .collect()
+}
+
+/// Which of the local songs in `tracks` (music folders, opened or imported
+/// files: ids `file:` / `local:`) have their file on this device, as ids.
+/// The UI shows the others as local songs of another device. Disk lookups only.
+pub fn local_here(core: C<'_>, tracks: Vec<Track>) -> Vec<String> {
+    let Some(b) = core.backend() else { return Vec::new() };
+    tracks
+        .into_iter()
+        .filter(|t| (t.id.starts_with("file:") || t.id.starts_with("local:")) && b.has_local_file(t))
+        .map(|t| t.id)
         .collect()
 }
 

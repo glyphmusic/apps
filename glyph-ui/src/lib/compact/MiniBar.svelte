@@ -222,7 +222,7 @@
     dirLock = null;
     dragging = false;
     if (lock === "down") {
-      fold?.(dy, shouldClose(dy, vy, 28));
+      fold?.(dy, shouldClose(dy, vy, 24));
       return;
     }
     if (lock === "x" || (lock === null && Math.abs(dx) > Math.abs(dy))) {

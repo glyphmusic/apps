@@ -5,6 +5,7 @@
 // to Glyph's page, storage, cookies or account), a content policy that loads
 // nothing at all and runs only Glyph's inline bridge (plugin-slot-bridge.ts,
 // allowed by its exact hash).
+import { glass } from "./glass/glass.svelte";
 import { backend } from "./api/backend";
 import { app } from "./state.svelte";
 import { pl } from "./settings/plugins-state.svelte";
@@ -17,6 +18,8 @@ const BANNED = /<\s*(script|iframe|frame|object|embed|applet|link|meta|base|port
 
 /** Slots of running plugins in `place` that show something (of `plugin` only, when given). */
 export function slotsIn(place: string, plugin?: string): PluginSlot[] {
+  // Keep the plugin’s own pages and settings available.
+  if (glass.musicStyle && !app.compact && !plugin) return [];
   return (pl.ui.slots ?? []).filter((s) => s.place === place && (!plugin || s.plugin === plugin) && !!s.html && s.html.length <= 64 * 1024 && !BANNED.test(s.html));
 }
 

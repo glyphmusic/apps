@@ -19,6 +19,7 @@
   import { t } from "../i18n.svelte";
   import { drag, SWIPE_ACT } from "./cstate.svelte";
   import { isUnavailable, checkUnavailable } from "../unavailable.svelte";
+  import { isElsewhere, checkLocalHere, elsewhereLabel, noArtist } from "../local-here.svelte";
   import Avatar from "../pages/profile/Avatar.svelte";
   import { avatarOf } from "../collab.svelte";
   import type { Person } from "../api/types";
@@ -37,12 +38,15 @@
   const located = $derived(rowLocated(key, from, index));
   const unavailable = $derived(!app.isDownloaded(tr) && isUnavailable(tr));
   $effect(() => { checkUnavailable(tr); });
+  // A local song whose file is on another device: never plays here.
+  const elsewhere = $derived(isElsewhere(tr));
+  $effect(() => { checkLocalHere(tr); });
   // Select mode of this list: a tap picks the row (check over the cover).
   const picking = $derived(!!from && app.isPicking(from));
   const picked = $derived(picking && app.isPicked(tr));
   function tap() {
     if (picking) { app.togglePicked(tr); return; }
-    if (app.allowed(tr)) app.play(tracks, index, context);
+    if (app.allowed(tr) && !elsewhere) app.play(tracks, index, context);
   }
   let sx = $state(0);
   const armed = $derived(sx >= SWIPE_ACT);
@@ -63,7 +67,7 @@
       <span class="u-ic" class:pop={armed}><Icon name="list-plus" size={21} color={armed ? "#0d0d0d" : "var(--accent)"} /></span>
     </div>
   {/if}
-  <div data-part="song-row" class="row {deco?.class ?? ''}" class:gone={deco?.hide && !picking} style:--deco-tint={deco?.tint} class:located class:off={(!app.allowed(tr) || unavailable || deco?.dim) && !picking} class:picked class:swiping={sx > 0} style:transform={sx ? `translateX(${sx}px)` : undefined} class:settle={sx === 0}
+  <div data-part="song-row" class="row {deco?.class ?? ''}" class:gone={deco?.hide && !picking} style:--deco-tint={deco?.tint} class:located class:off={(!app.allowed(tr) || unavailable || elsewhere || deco?.dim) && !picking} class:picked class:swiping={sx > 0} style:transform={sx ? `translateX(${sx}px)` : undefined} class:settle={sx === 0}
     onclick={tap} oncontextmenu={(e) => (picking ? e.preventDefault() : menu(e))} onkeydown={() => {}} role="row" tabindex="-1" aria-selected={picking ? picked : undefined}
     use:drag={{ axis: "x", move: (dx) => (sx = picking ? 0 : dampSwipe(dx)), end: (dx, _dy, vx) => { if (!picking && (dx >= SWIPE_ACT || (vx > 0.5 && dx > 28))) { haptic("confirm"); app.queueAdd([tr], false); } sx = 0; } }}>
     {#if number !== undefined}<span data-part="song-index" class="num mono">{number}</span>{/if}
@@ -77,7 +81,7 @@
       <span data-part="song-title" class="t" class:on={now}><SongTitle rating={rating(tr)} track={tr} badges={false}>{deco?.title ?? tr.title}</SongTitle>{#if deco}<SongDeco {deco} part="title" />{/if}</span>
       <span data-part="song-artist" class="a">
         {#if by}<span class="by" aria-label={`@${by.handle}`}><Avatar src={avatarOf(by)} size={16} flat /></span>{/if}
-        <span class="trunc">{deco?.subtitle ?? tr.artist}</span>
+        <span class="trunc">{elsewhere ? elsewhereLabel(tr) : deco?.subtitle ?? (noArtist(tr.artist, tr) ? "" : tr.artist)}</span>
         <SongBadges track={tr} rating={rating(tr)} />
       </span>
     </span>

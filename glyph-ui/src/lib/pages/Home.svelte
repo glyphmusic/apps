@@ -36,10 +36,15 @@
   import { fx } from "../ui.svelte";
   import { hideHomeReleases, isReleaseHidden } from "../notifications.svelte";
   import type { Snippet } from "svelte";
+  import MusicBrowse from "./MusicBrowse.svelte";
+  import { glass } from "../glass/glass.svelte";
   import { homeSections } from "./home/sections.svelte";
   import { setTab } from "../settings/settings.svelte";
 
-  const parts = $derived(homeSections.visible);
+  const music = $derived(glass.musicStyle && !app.compact);
+  const parts = $derived(music
+    ? homeSections.visible.filter(part => !["greeting", "new_releases", "recs"].includes(part))
+    : homeSections.visible);
   const showPlayed = $derived(parts.includes("charts") && homeSections.sources.includes("community_played"));
   const showLiked = $derived(parts.includes("charts") && homeSections.sources.includes("community_liked"));
 
@@ -160,6 +165,7 @@
       <button class="pwa-x" onclick={dismissInstallBanner} aria-label={t("tip.x")}><Icon name="x" size={15} /></button>
     </div>
   {/if}
+  {#if music}<MusicBrowse home />{/if}
   <PluginSlot place="home.top" />
   {#key app.account?.handle}
     <Community hot={showPlayed ? hot : []} played={showPlayed ? communityPlayed : []} liked={showLiked ? communityLiked : []}

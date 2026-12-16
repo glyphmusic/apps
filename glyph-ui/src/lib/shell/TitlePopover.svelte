@@ -11,13 +11,19 @@
   import NotifRow from "../components/NotifRow.svelte";
   import { app } from "../state.svelte";
   import { t, tf } from "../i18n.svelte";
-  import { gstatus } from "../glyph-status.svelte";
-  import { PLAY_PARTS, partLocal, playMode, playModeNow, reportedDown, setPartLocal, setPlayMode, tempLocalParts } from "../play-mode.svelte";
+  import { gstatus, inspectLatency, statusHost } from "../glyph-status.svelte";
+  import { connectionInfo, modeLabel, type TitlePop } from "./indicators.svelte";
+  import { onWeb } from "../web";
+  import { PLAY_PARTS, partLocal, playMode, reportedDown, setPartLocal, setPlayMode, tempLocalParts } from "../play-mode.svelte";
   import { adv } from "../settings/advanced.svelte";
   import { fadeEdges, fx, tip } from "../ui.svelte";
   import { dismissNotification, markAllRead, markRead, notifUi, notificationItems, openNotification, unreadCount, type NotifItem } from "../notifications.svelte";
 
-  let { kind, anchor, onclose }: { kind: "mode" | "status" | "notifications"; anchor: HTMLElement; onclose: () => void } = $props();
+  let { kind, anchor, onclose }: TitlePop & { onclose: () => void } = $props();
+  const info = $derived(connectionInfo());
+  $effect(() => {
+    if (kind === "connection") return inspectLatency();
+  });
 
   let card: HTMLDivElement | undefined = $state();
   let pos = $state({ left: 12, top: 56, arrow: 160, width: 324 });
@@ -61,7 +67,7 @@
   const svcName = (s: { id: string; name: string }) => (t(`gstatus.svc.${s.id}`) !== `gstatus.svc.${s.id}` ? t(`gstatus.svc.${s.id}`) : s.name);
   // Parts that run here only while the status page reports the server or
   // the Companion down (play-mode.svelte.ts): said above the normal choice.
-  const temp = $derived(tempLocalParts());
+  const temp = $derived(onWeb() ? [] : tempLocalParts());
   const tempBody = $derived.by(() => {
     if (!temp.length) return "";
     if (reportedDown().server) return tf("mode.temp.server", { parts: temp.map((p) => t(`mode.part.${p}`)).join(", ") });
@@ -90,8 +96,8 @@
   const title = $derived(
     kind === "notifications"
       ? t("notif.title")
-      : kind === "mode"
-      ? t(`mode.${temp.length ? "temp." : ""}${(temp.length ? playModeNow() : mode) === "device" ? "local" : "mixed"}.title`)
+      : kind === "connection" ? t("connection.title")
+      : kind === "mode" ? modeLabel()
       : data ? t(`gstatus.overall.${data.overall}`) : "",
   );
 </script>
@@ -105,8 +111,8 @@
   style:left="{pos.left}px"
   style:top="{pos.top}px"
   style:width="{pos.width}px"
-  in:drop={{ duration: 220, y: -8, from: 0.94 }}
-  out:drop={{ duration: 130 }}
+  in:drop={{ duration: fx.reduce ? 0 : 220, y: -8, from: kind === "connection" ? 1 : 0.94 }}
+  out:drop={{ duration: fx.reduce ? 0 : 130 }}
 >
   <svg class="arrow" style:left="{pos.arrow}px" width="32" height="13" viewBox="0 0 32 13" aria-hidden="true">
     <path d="M0 13.5 L0 12.5 C7 12.5 11 1.5 16 1.5 C21 1.5 25 12.5 32 12.5 L32 13.5 Z" fill="#202024" />
@@ -155,16 +161,32 @@
         <Icon name="settings" size={16} />
       </button>
     </div>
+  {:else if kind === "connection"}
+    <div class="svc connection">
+      <span class="trunc">{statusHost()}</span>
+      <span class="st {info.state}">{info.label}</span>
+    </div>
+    {#if info.ms !== undefined}
+      <ul class="svcs">
+        <li class="svc">{t("connection.latency")}<strong>{info.ms} ms</strong></li>
+        {#if info.jitter !== undefined}
+          <li class="svc">{t("connection.jitter")}<strong>{info.jitter} ms</strong></li>
+          <li class="svc">{tf("connection.range", { n: info.samples.length })}<strong>{Math.min(...info.samples)} / {Math.max(...info.samples)} ms</strong></li>
+        {/if}
+      </ul>
+    {/if}
   {:else if kind === "mode"}
     {#if temp.length}
       <p class="body temp"><Icon name="hourglass" size={14} />{tempBody}</p>
     {/if}
-    {#if temp.length && mode === "server"}
-      <!-- Saved choice is the server: nothing else to explain. -->
-    {:else}
+    {#if mode !== "server"}
       <p class="body">{t(mode === "device" ? "mode.local.body" : "mode.mixed.body")}</p>
+    {:else if !temp.length}
+      <p class="body">{t("mode.server.body")}</p>
     {/if}
-    {#if adv.on}
+    {#if onWeb()}
+      <!-- Web playback settings are read-only here. -->
+    {:else if adv.on}
       <!-- Advanced settings: each part on its own. -->
       <div class="parts">
         {#each PLAY_PARTS as part (part)}
@@ -262,8 +284,13 @@
   .dot.down { background: var(--danger); }
   .dot.slow { background: var(--warn); }
   .st { flex: none; white-space: nowrap; font-size: calc(12px * var(--k)); font-weight: 500; }
-  .st.down { color: var(--danger); }
+  .st.down, .st.poor, .st.offline, .st.unreachable { color: var(--danger); }
   .st.slow { color: var(--warn); }
+  .connection { padding: 0; color: var(--dim); }
+  .connection .st { white-space: normal; max-width: 62%; text-align: right; }
+  .connection .slow { color: #ffa047; }
+  .connection .good { color: var(--ok); }
+  .svc strong { font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
   .more { align-self: flex-start; display: inline-flex; align-items: center; gap: 4px; height: 29px; margin-top: 4px; padding: 0 11px; border-radius: 8px; background: rgba(255, 255, 255, .06); font-size: calc(12px * var(--k)); color: rgba(255, 255, 255, .8); transition: background-color .12s, color .12s; }
   .more:hover { background: rgba(255, 255, 255, .11); color: #fff; }
 </style>

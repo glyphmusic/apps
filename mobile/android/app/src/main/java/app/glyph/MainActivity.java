@@ -1750,6 +1750,11 @@ public class MainActivity extends AppCompatActivity {
                 + "," + toSafeJsLiteral(payloadJson) + ");", isLibraryPatch(payloadJson));
     }
 
+    public boolean gpuiClearAppData() {
+        android.app.ActivityManager manager = (android.app.ActivityManager) getSystemService(ACTIVITY_SERVICE);
+        return manager != null && manager.clearApplicationUserData();
+    }
+
     public void gpuiOpenUrl(String url) {
         runOnUiThread(() -> {
             try {

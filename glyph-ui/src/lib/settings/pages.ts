@@ -90,6 +90,7 @@ export function pageInfo(p: SettingsPage): { name: string; sub: string; icon: st
 const SUBTAB_ICONS: Record<string, string> = {
   "sp.sub.general": "sliders-horizontal",
   "sp.sub.home": "house",
+  "sp.sub.beta": "sparkles",
   "sp.sub.content": "list-music",
   "settings.sources": "radio",
   "sp.sub.player": "play",
@@ -121,7 +122,7 @@ export function subtabs(p: SettingsPage): string[] {
     case "playback":
       if (onWeb()) return mobile ? ["sp.sub.content", "settings.sources"] : ["sp.sub.content", "settings.sources", "sp.sub.player"];
       return mobile ? ["sp.sub.general", "sp.sub.content", "settings.sources"] : ["sp.sub.general", "sp.sub.content", "settings.sources", "sp.sub.player"];
-    case "appearance": return ["sp.sub.general", "sp.sub.home"];
+    case "appearance": return ["sp.sub.general", "sp.sub.home", "sp.sub.beta"];
     case "account": return app.account ? ["sp.sub.overview", "sp.sub.profile", "sp.sub.requests", "sp.sub.devices", "account.security"] : [];
     case "server": return ["sp.sub.connection", "settings.keys", "privacy.tab"];
     case "integrations": return ["sp.discord.section", "sp.mcp.section"];
@@ -179,6 +180,7 @@ export const OPTIONS: [SettingsPage, number, string, string][] = [
   ["playback", 0, "sp.audio.channels", "mono stereo spatial surround 5.1 7.1 hrtf binaural 3d räumlich raumklang channels kanäle"],
   ["playback", 1, "sp.shuffle", "shuffle zufall random smart"],
   ["playback", 1, "sp.stats", "stats statistics statistik analytics hörzeit listening time tracking"],
+  ["playback", 1, "private.title", "private privat incognito inkognito session geheim secret verlauf history stats statistik taste"],
   ["playback", 2, "sp.extractor", "r-dlp rdlp yt-dlp extractor youtube schneller faster"],
   ["playback", 2, "sp.search.mode", "search suche lokal local server rate limit ban quellen sources"],
   ["playback", 1, "sp.other_apps", "pause pausieren other apps andere youtube spotify video audio focus fokus weiterspielen resume"],
@@ -196,7 +198,8 @@ export const OPTIONS: [SettingsPage, number, string, string][] = [
   ["playback", 3, "sp.player.keys", "hotkey shortcut tastenkürzel taste ändern change rebind belegen zen download"],
   ["audio", 0, "sp.eq.bass", "bass boost tiefen low"],
   ["audio", 0, "sp.eq.headroom", "headroom preamp clipping übersteuern verzerrung distortion pegel gain"],
-  ["appearance", 0, "glass.title", "liquid glass glas blur unschärfe refraction lichtbrechung transparency transparenz tint tönung reflexionen rim"],
+  ["appearance", 2, "glass.music", "apple music style stil layout beta plugins navigation radio"],
+  ["appearance", 2, "glass.title", "liquid glass glas beta experimental experimentell blur unschärfe refraction lichtbrechung transparency transparenz tint tönung reflexionen rim"],
   ["appearance", 0, "sp.appearance.shape", "visualizer visualisierer hintergrund background shape form glow standard default favorite liebling"],
   ["appearance", 0, "sp.appearance.text", "text size schrift größe ui scale skalierung zoom font"],
   ["storage", 0, "sp.storage.dl_dir", "download folder ordner pfad path speicherort location"],
@@ -206,6 +209,8 @@ export const OPTIONS: [SettingsPage, number, string, string][] = [
   ["audio", 0, "sp.eq.preset", "preset bass treble höhen tiefen"],
   ["audio", 0, "sp.eq.share", "share teilen export import code datei file"],
   ["appearance", 0, "settings.language", "language sprache"],
+  ["appearance", 0, "connection.pin", "internet network netzwerk verbindung balken ping latency latenz jitter signal"],
+  ["appearance", 0, "mode.pin", "client server device lokal local mixed gemischt modus mode"],
   ["appearance", 1, "home.customize", "home startseite layout order reihenfolge bereiche sections hide ausblenden charts releases"],
   ["appearance", 0, "settings.visuals.music_reactivity", "music musik reaction reaktion beat bass"],
   ["appearance", 0, "settings.visuals.intensity", "background hintergrund glow intensity intensität"],
@@ -255,6 +260,7 @@ export const OPTIONS: [SettingsPage, number, string, string][] = [
   ["storage", 0, "sp.storage.limit", "cache limit size größe"],
   ["storage", 0, "smart.downloads", "smart downloads offline automatisch"],
   ["storage", 0, "sp.storage.saver", "data saver datensparmodus mobile traffic daten sparen"],
+  ["storage", 0, "sp.storage.erase", "reset zurücksetzen delete löschen clear wipe alles everything"],
   ["storage", 0, "sp.storage.usage", "clear leeren cache downloads covers lyrics speicher"],
   ["transfer", 0, "sp.transfer.code", "share teilen export code copy kopieren"],
   ["transfer", 0, "sp.transfer.file", "export file datei save speichern backup"],

@@ -26,6 +26,7 @@
   import { fx, rowEnter } from "../ui.svelte";
   import { t, tf } from "../i18n.svelte";
   import { primaryArtist, type ArtistInfo, type Track } from "../api/types";
+  import { noArtist } from "../local-here.svelte";
 
   let {
     name,
@@ -241,7 +242,9 @@
   $effect(() => () => closeNow());
 </script>
 
-{#if asSpan}
+{#if !children && noArtist(name, track)}
+  <!-- A song without an artist (local file without tags): no link. -->
+{:else if asSpan}
   <span
     class="artist-link {extraClass}"
     class:trunc

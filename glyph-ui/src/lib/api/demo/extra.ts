@@ -19,6 +19,7 @@ import { fuzzyMatchText } from "../../fuzzy";
 //   pick_folders       { prompt }                      -> string[] | null   (native folder dialog, several allowed)
 //   local_scan         { folders: string[] }           -> { files, read, failed }
 //   local_page         { tab, dir, artist, album, query } -> LocalPage   (tab 0 folders, 1 artists, 2 albums, 3 songs; query lower-case)
+//   local_here         { tracks }                      -> string[]  (ids of the local songs whose file is on this device)
 //   local_play         { tab, dir, artist, album, query, shuffle, deep } -> void  (plays what local_page lists; in a folder only its own songs unless `deep` or it has none)
 // Connect panel (ui/connect.rs; type DeviceX in lib/connect.ts)
 //   devices_rescan     { now }                         -> DeviceX[]  (search the network; resolves when the search is over)
@@ -367,6 +368,8 @@ export const handlers: Record<string, DemoHandler> = {
     if (a.shuffle) tracks = [...tracks].sort(() => Math.random() - 0.5);
     if (tracks.length) return (ctx as unknown as { call: (c: string, x: object) => Promise<unknown> }).call("play", { tracks, index: 0, context: "Local files" });
   },
+  // Every demo local song is on this device.
+  local_here: (_, a) => (Array.isArray(a.tracks) ? a.tracks : []).map((x: { id: string }) => x.id).filter((id: string) => id.startsWith("file:") || id.startsWith("local:")),
   devices_rescan: () => new Promise((r) => setTimeout(() => r(devs), 700)),
   device_select: (ctx, a) => activate(ctx, a.id),
   device_connect: (ctx, a) => activate(ctx, a.id),

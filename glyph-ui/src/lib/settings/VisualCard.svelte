@@ -18,6 +18,7 @@
     info,
     extraLabels = [],
     dim = false,
+    alwaysVisible = false,
     right,
     children,
   }: {
@@ -25,6 +26,7 @@
     info?: string | null;
     extraLabels?: string[];
     dim?: boolean;
+    alwaysVisible?: boolean;
     right?: Snippet;
     children: Snippet;
   } = $props();
@@ -43,7 +45,7 @@
   const inFold = getContext<(() => boolean) | undefined>("adv-fold");
   const flat = $derived(inFold?.() ?? false);
   const allLabels = $derived([label, ...extraLabels]);
-  const hidden = $derived(hiddenLabels().has(label) || hiddenAdvancedLabels().has(label));
+  const hidden = $derived(!alwaysVisible && (hiddenLabels().has(label) || hiddenAdvancedLabels().has(label)));
   const lit = $derived(sui.flash != null && allLabels.includes(sui.flash.label));
   const after = $derived(
     host

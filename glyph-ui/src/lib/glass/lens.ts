@@ -9,7 +9,7 @@ function bevel(t: number) {
 // live backdrop, so scroll, playback and slider changes need no new bitmap.
 type Lens = "surface" | "thumb" | "segment";
 
-function lensMap(width: number, height: number, radius: number, kind: Lens) {
+function lensMap(width: number, height: number, style: CSSStyleDeclaration, kind: Lens) {
   const thumb = kind !== "surface";
   const canvas = document.createElement("canvas");
   const scale = Math.min(1, 960 / Math.max(width, height), Math.sqrt(160000 / (width * height)));
@@ -19,17 +19,29 @@ function lensMap(width: number, height: number, radius: number, kind: Lens) {
   if (!ctx) return;
   const pixels = ctx.createImageData(w, h);
   const half = Math.min(width, height) / 2;
-  const r = Math.min(radius, half);
+  const radius = (value: string) => Math.min(parseFloat(value) || 0, half);
+  const top = radius(style.borderTopLeftRadius), bottom = radius(style.borderBottomLeftRadius);
+  const continuous = style.getPropertyValue("corner-top-left-shape").startsWith("superellipse(");
   const depth = Math.min(half, thumb ? 9.4 * (kind === "segment" ? 0.55 : 1) : 13);
   for (let y = 0; y < h; y++) {
     const py = (y + 0.5) * height / h - height / 2;
+    const r = py < 0 ? top : bottom;
     const dy = Math.abs(py) - height / 2 + r;
     for (let x = 0; x < w; x++) {
       const px = (x + 0.5) * width / w - width / 2;
       const dx = Math.abs(px) - width / 2 + r;
-      const nx = Math.max(dx, 0), ny = Math.max(dy, 0);
-      const len = Math.sqrt(nx * nx + ny * ny);
-      const inset = r - len - Math.min(Math.max(dx, dy), 0);
+      let nx = Math.max(dx, 0), ny = Math.max(dy, 0);
+      let len = Math.sqrt(nx * nx + ny * ny);
+      let inset = r - len - Math.min(Math.max(dx, dy), 0);
+      if (continuous && dx > 0 && dy > 0) {
+        // common.wgsl sd_squircle, simplified for equal x/y corner radii.
+        const n = 2 ** 1.5;
+        const distance = (dx ** n + dy ** n) ** (1 / n);
+        nx = dx ** (n - 1);
+        ny = dy ** (n - 1);
+        len = Math.sqrt(nx * nx + ny * ny);
+        inset = (r - distance) * distance ** (n - 1) / len;
+      }
       const shift = (thumb ? 6 / 20 : 3 / 17) * bevel(inset / (thumb ? 1.6 : 4)) - bevel(inset / depth);
       const i = 4 * (y * w + x);
       pixels.data[i] = 128 + 127 * shift * Math.sign(px) * (len ? nx / len : Number(dx > dy));
@@ -76,7 +88,7 @@ export function createLens(node: HTMLElement, kind: Lens) {
   function paint() {
     const w = node.clientWidth, h = node.clientHeight;
     if (!w || !h) return;
-    const src = lensMap(w, h, parseFloat(getComputedStyle(node).borderTopLeftRadius) || 0, kind);
+    const src = lensMap(w, h, getComputedStyle(node), kind);
     if (!src) return;
     map.setAttribute("href", src);
     node.style.setProperty("--lens", `url(#${filter.id})`);

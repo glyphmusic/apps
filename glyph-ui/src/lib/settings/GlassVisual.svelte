@@ -21,7 +21,7 @@
   }
 </script>
 
-<VisualCard label={title} info={t("glass.desc")}>
+<VisualCard alwaysVisible label={title} info={t("glass.desc")}>
   {#snippet right()}
     <Tog on={glass.enabled} label={title} onchange={(on) => glass.enabled = on} />
   {/snippet}

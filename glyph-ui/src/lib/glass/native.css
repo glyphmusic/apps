@@ -1,0 +1,15 @@
+/* Only reveal the native window material after the host has accepted it.
+   The dark backing and the user's own background keep text legible. */
+html.liquid-glass.native-glass,
+html.liquid-glass.native-glass body {
+  background: transparent;
+}
+html.liquid-glass.native-glass:not(.mini-window) #app {
+  background: rgb(8 8 10 / .36);
+}
+html.liquid-glass.native-glass #app > .bg:is(.solid, .glow, .pic) {
+  opacity: calc(.54 + .46 * var(--glass-tint));
+}
+html.liquid-glass.native-glass.mini-window [data-liquid][data-part="mini-player"] {
+  --opacity: calc(.38 + .62 * var(--glass-tint));
+}

@@ -1794,7 +1794,7 @@ pub fn on_song_ended(core: &Arc<Core>) {
     }
     // In a jam only the songs this person added count (jam -> st).
     let cur = core.st().current.clone();
-    let counts = cur.as_ref().is_none_or(crate::jam::picked_by_me);
+    let counts = cur.as_ref().is_none_or(|t| crate::jam::picked_by_me(t) && crate::private::counts(t));
     {
         let mut st = core.st();
         if counts && st.config.taste.enabled && !st.outcome_recorded {
@@ -1899,7 +1899,7 @@ fn tick_stats(core: &Arc<Core>, d: &Discover, ps: Option<&glyph_audio::PlayerSta
         let last = g.stats_tick.replace(now);
         if !on {
             g.stats_pending = None;
-        } else if let (true, Some(cur), Some(last)) = (playing, cur, last) {
+        } else if let (true, Some(cur), Some(last)) = (playing, cur.filter(|t| crate::private::counts(t)), last) {
             // Long gaps (sleep, a stalled frame) are not listening; cap accommodates
             // 500 ms background pump ticks without undercounting.
             let dt = now.duration_since(last).min(Duration::from_millis(1500)).as_millis() as u64;
@@ -1930,7 +1930,7 @@ fn tick_stats(core: &Arc<Core>, d: &Discover, ps: Option<&glyph_audio::PlayerSta
     for (t, ms) in flush {
         add_time(core, &t, ms);
     }
-    if let Some(t) = listen {
+    if let Some(t) = listen.filter(|t| crate::private::counts(t)) {
         // Statistics count every song; in a jam only the songs this person
         // added shape what they are recommended (jam -> st).
         let mine = crate::jam::picked_by_me(&t);

@@ -25,6 +25,7 @@
   import { fmtMs } from "../../fmt";
   import { primaryArtist, rating, trackKey, type ListKey, type Track } from "../../api/types";
   import { isUnavailable, checkUnavailable } from "../../unavailable.svelte";
+  import { isElsewhere, checkLocalHere, elsewhereLabel, noArtist } from "../../local-here.svelte";
   let {
     tracks, index, kind = "section", from = null, context, lyric = null, chip,
   }: {
@@ -36,6 +37,9 @@
   const playing = $derived(app.isCurrent(tr));
   const liked = $derived(app.isLiked(tr));
   const blocked = $derived(!app.allowed(tr));
+  // A local song whose file is on another device: never plays here.
+  const elsewhere = $derived(isElsewhere(tr));
+  $effect(() => { checkLocalHere(tr); });
   const unavailable = $derived(!app.isDownloaded(tr) && isUnavailable(tr));
   $effect(() => { checkUnavailable(tr); });
   const selId = $derived(lyric != null ? -(index + 1) : index);
@@ -45,6 +49,7 @@
   function play() {
     app.selectedRow = selId;
     if (blocked) return app.toastProblem(t("toast.explicit_blocked"));
+    if (elsewhere) return app.toastProblem(t("local.elsewhere_play"));
     if (kind === "search") app.noteSearchPick(tr);
     app.play(tracks, index, context);
   }
@@ -56,7 +61,7 @@
   const stop = (f: () => void) => (e: MouseEvent) => { e.stopPropagation(); f(); };
 </script>
 
-<div data-part="song-row" class="row" class:lyrics={!!lyric} class:off={blocked || unavailable} class:sel={selected} class:menu={app.ctx?.track === tr} title={unavailable && !blocked ? t("tip.track_unavailable") : undefined} data-nav-row={selId} onclick={play} oncontextmenu={menu} onkeydown={(e) => rowEnter(e, play)} role="row" tabindex="-1">
+<div data-part="song-row" class="row" class:lyrics={!!lyric} class:off={blocked || unavailable || elsewhere} class:sel={selected} class:menu={app.ctx?.track === tr} title={elsewhere ? t("tip.local_elsewhere") : unavailable && !blocked ? t("tip.track_unavailable") : undefined} data-nav-row={selId} onclick={play} oncontextmenu={menu} onkeydown={(e) => rowEnter(e, play)} role="row" tabindex="-1">
   <Cover track={tr} size={44} radius={6} />
   <div data-part="song-meta" class="tx">
     <div data-part="song-title" class="tl" class:on={playing}>
@@ -68,7 +73,7 @@
         <span class="kind-txt">{chip ?? t("search.kind.song")}</span>
         <span class="dot">·</span>
       {/if}
-      <ArtistHoverLink name={tr.artist} track={tr} trunc delay={320} oncontextmenu={artistMenu}><Decode text={tr.artist} key={reveal} /></ArtistHoverLink>
+      {#if elsewhere}<span class="trunc">{elsewhereLabel(tr)}</span>{:else if !noArtist(tr.artist, tr)}<ArtistHoverLink name={tr.artist} track={tr} trunc delay={320} oncontextmenu={artistMenu}><Decode text={tr.artist} key={reveal} /></ArtistHoverLink>{/if}
       <SongBadges track={tr} rating={rating(tr)} />
       {#if tr.album && !app.compact}
         <span class="dot">·</span>

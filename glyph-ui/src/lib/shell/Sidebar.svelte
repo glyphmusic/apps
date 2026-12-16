@@ -37,14 +37,16 @@
       : "",
   );
 
-  let { width = app.leftSidebarW, horizontal = false }: { width?: number; horizontal?: boolean } = $props();
+  let { width = app.leftSidebarW, horizontal = false, music = false, onsearch }: { width?: number; horizontal?: boolean; music?: boolean; onsearch?: () => void } = $props();
   function scrollLinks(node: HTMLElement) {
     $effect(() => { if (horizontal) return sideScroll(node)?.destroy; });
   }
   const expanded = $derived(horizontal || width >= 112);
 
-  type NavPart = "home" | "search" | "library" | "now_playing";
+  type NavPart = "new" | "radio" | "home" | "search" | "library" | "now_playing";
   const nav: Record<NavPart, { view: View; icon: string; label: string; motion: string }> = {
+    new: { view: "new", icon: "rg-grid", label: "nav.new", motion: "grow" },
+    radio: { view: "radio", icon: "radio", label: "nav.radio", motion: "hop" },
     home: { view: "home", icon: "house", label: "nav.home", motion: "hop" },
     search: { view: "search", icon: "search", label: "nav.search", motion: "wiggle" },
     library: { view: "library", icon: "library", label: "nav.library", motion: "grow" },
@@ -56,7 +58,18 @@
   const parts = $derived(arrange(PARTS, layout.areas.sidebar));
   // The four views are the fixed top; "lists" always belongs to the middle,
   // whatever order a look asks for, so the top never moves.
-  const navParts = $derived(parts.filter((p): p is NavPart => p !== "lists"));
+  const navParts = $derived<NavPart[]>(music
+    ? ["search", "home", "new", "radio"]
+    : parts.filter(p => p !== "lists"));
+  function openNav(view: View) {
+    app.navigate(view);
+    if (music && view === "search") onsearch?.();
+  }
+  const shortcutsMusic = [
+    { kind: "recent", icon: "history", label: "library.recent" },
+    { kind: "liked", icon: "heart", label: "library.liked" },
+    { kind: "downloads", icon: "download", label: "library.downloads" },
+  ] as const;
   const items = $derived(app.sidebarItems(5));
   const showLists = $derived(parts.includes("lists") && items.length > 0);
   // "Local files" folders pinned on this device: above the pinned lists.
@@ -147,13 +160,13 @@
   $effect(() => { if (app.view === "now_playing" || !extras.length || !folded) moreOpen = false; });
 </script>
 
-<nav class="sb" class:wide={expanded} class:horizontal style:width={horizontal ? "100%" : width + "px"} data-part="sidebar" use:liquid={"rail"} bind:clientHeight={navH}>
+<nav class="sb" class:music class:wide={expanded} class:horizontal style:width={horizontal ? "100%" : width + "px"} data-part="sidebar" use:liquid={"rail"} bind:clientHeight={navH}>
   <!-- Glyph's four views: fixed at the top, whatever the window height. -->
   <div class="zone top" use:scrollLinks data-part="navigation" bind:clientHeight={topH}>
     {#each navParts as part (part)}
       {@const n = nav[part]}
-      <button class="it {iconHover(n.icon, n.motion)}" class:on={active(n.view)} onclick={() => app.navigate(n.view)} oncontextmenu={navMenu(part)} use:tip={{ label: expanded ? "" : t(n.label), side: tipSide }} aria-label={t(n.label)} data-item={part} aria-current={active(n.view) ? "page" : undefined}>
-        <span class="ico"><Icon name={n.icon} size={22} color={active(n.view) ? "var(--text)" : "var(--dim)"} /></span>
+      <button class="it {iconHover(n.icon, n.motion)}" class:on={active(n.view)} onclick={() => openNav(n.view)} oncontextmenu={navMenu(part)} use:tip={{ label: expanded ? "" : t(n.label), side: tipSide }} aria-label={t(n.label)} data-item={part} aria-current={active(n.view) ? "page" : undefined}>
+        <span class="ico"><Icon name={n.icon} size={music ? 18 : 22} color={music ? "var(--accent)" : active(n.view) ? "var(--text)" : "var(--dim)"} /></span>
         {#if expanded}<span class="lab trunc">{t(n.label)}</span>{/if}
       </button>
     {/each}
@@ -161,6 +174,21 @@
 
   <!-- Recent lists / artists and plugin content: the only scrolling part. -->
   <div class="zone mid" data-part="shortcuts" use:scrollLinks use:fadeEdges={{ axis: horizontal ? "x" : "y", top: 10, bottom: 10, minOverflow: 8 }}>
+    {#if music}
+      <span class="group-label">{t("nav.library")}</span>
+      <button class="it" class:on={active("library")} data-item="library" onclick={() => app.navigate("library")} oncontextmenu={libraryMenu}>
+        <span class="ico"><Icon name="library" size={18} color="var(--accent)" /></span>
+        <span class="lab trunc">{t("sp.overview")}</span>
+      </button>
+      {#each shortcutsMusic as link}
+        {#if link.kind !== "downloads" || app.library.downloads.length}
+          <button class="it" class:on={app.view === "list" && app.openList?.kind === link.kind} data-item={link.kind} onclick={() => app.openListView({ kind: link.kind })}>
+            <span class="ico"><Icon name={link.icon} size={18} color="var(--accent)" /></span>
+            <span class="lab trunc">{t(link.label)}</span>
+          </button>
+        {/if}
+      {/each}
+    {/if}
     {#if showLists || localPins.length}<span class="rule"></span>{/if}
     {#each localPins as sc (sc.path)}
       {@const title = shortcutName(sc)}
@@ -258,6 +286,14 @@
   .it { flex: none; width: 44px; height: 44px; display: grid; place-items: center; border-radius: 10px; transition: background-color .12s ease-out, transform .22s var(--ease-spring); }
   .sb.wide .it { width: 100%; height: 42px; padding: 0 10px 0 5px; display: flex; align-items: center; gap: 10px; justify-content: flex-start; }
   .sb.wide .ico { width: 32px; height: 32px; }
+  .sb.music { padding: 12px 10px; gap: 8px; }
+  .music .zone { gap: 2px; }
+  .sb.music .it { height: 36px; gap: 8px; padding-inline: 8px; border-radius: 10px; }
+  .sb.music .ico { width: 24px; }
+  .sb.music .lab { color: var(--text); font-weight: 450; font-size: calc(14px * var(--k)); }
+  .sb.music .on .lab { font-weight: 650; }
+  .music .group-label { color: var(--faint); font-size: calc(12px * var(--k)); padding: 10px 10px 4px; font-weight: 600; }
+  .music .cov { scale: .8; margin-inline: -4px; }
   .it:hover { background: var(--hover); }
   .it:active { transform: scale(.91); transition-duration: .06s; }
   .sb.wide .it:active { transform: scale(.96); }

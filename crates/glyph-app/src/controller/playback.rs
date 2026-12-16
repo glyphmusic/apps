@@ -158,8 +158,12 @@ impl Core {
         // In a jam only the songs this person added shape their taste and
         // play counts (lock order jam -> st: asked before `st`).
         let prev = self.st().current.clone();
-        let prev_mine = prev.as_ref().is_none_or(crate::jam::picked_by_me);
-        let mine = crate::jam::picked_by_me(&track);
+        // Private listening: the song counts nowhere (asked before and after
+        // the switch, so the outgoing private song stays private).
+        let prev_mine = prev.as_ref().is_none_or(|t| crate::jam::picked_by_me(t) && crate::private::counts(t));
+        crate::private::on_track_start(self, &track);
+        let private = !crate::private::counts(&track);
+        let mine = crate::jam::picked_by_me(&track) && !private;
         let seq = {
             let mut st = self.st();
             // Record the outgoing track's playback outcome when the user manually
@@ -259,7 +263,7 @@ impl Core {
                     glyph_core::paths::now_unix(),
                 );
             }
-            if !from_artist {
+            if !from_artist && !private {
                 let from_list = (!st.queue.current_is_manual())
                     .then(|| st.playing_from.clone())
                     .flatten()
@@ -269,7 +273,7 @@ impl Core {
             if mine {
                 st.library.record_play(&track);
             }
-            if let Some((name, art)) = artist_ctx {
+            if let Some((name, art)) = artist_ctx.filter(|_| !private) {
                 st.library.push_recent_artist(&name, art);
             }
             seq
@@ -278,7 +282,7 @@ impl Core {
         crate::discover::on_track_started(self, &track);
         if let Some(b) = self.backend() { b.note_played(&track); }
         // Report listen to the Glyph server for anonymous community charts.
-        if mine && !track.id.starts_with("local:") && self.st().config.sharing.community_charts {
+        if mine && !track.id.starts_with("local:") && !track.id.starts_with("file:") && self.st().config.sharing.community_charts {
             if let Some(b) = self.backend() {
                 let tr = track.clone();
                 crate::rt::spawn(async move {

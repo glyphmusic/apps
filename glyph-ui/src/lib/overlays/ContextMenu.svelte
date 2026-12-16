@@ -46,6 +46,7 @@
   import Sep from "./menu/Sep.svelte";
   import Flyout from "./menu/Flyout.svelte";
   import SleepBody from "./menu/SleepBody.svelte";
+  import PrivateBody from "./menu/PrivateBody.svelte";
   import RecommendationReason from "./menu/RecommendationReason.svelte";
   import { deviceIcon, thisIcon, thisName, type DeviceX } from "../connect";
   import { smoothSize } from "../motion";
@@ -72,7 +73,7 @@
   } from "../pages/lists/actions";
 
   const MENU_W = 244, SUB_W = 228, SUB_GAP = 5;
-  type Sub = "playlist" | "recommend" | "more" | "storage" | "versions" | "artists" | "people" | "folder" | "sort" | "sleep" | "devices" | "npbg" | "local_icon" | "local_folder" | null;
+  type Sub = "playlist" | "recommend" | "more" | "storage" | "versions" | "artists" | "people" | "folder" | "sort" | "sleep" | "private" | "devices" | "npbg" | "local_icon" | "local_folder" | null;
   type MoreSub = "artists" | "storage" | "versions" | "devices" | null;
 
   let m = $state(app.ctx!);
@@ -186,6 +187,7 @@
     : sub === "local_icon" ? t("local.lib.icon")
     : sub === "local_folder" ? t("ctx.move_to_folder")
     : sub === "sleep" ? t("tip.timer")
+    : sub === "private" ? t("private.title")
     : sub === "devices" ? t("dl_device.menu")
     : sub === "npbg" ? t("np.bg.title")
     : "",
@@ -790,6 +792,10 @@
       onenter={() => { if (!compact) sub = "sleep"; }} onclick={compact ? () => setSub("sleep") : undefined}>
       {#if !compact && subOpen("sleep")}<Flyout {flip}><SleepBody onpick={close} /></Flyout>{/if}
     </MenuItem>
+    <MenuItem icon="eye-off" label={t("private.title")} color={app.privateListen != null ? "var(--accent)" : undefined} sub open={!compact && subOpen("private")}
+      onenter={() => { if (!compact) sub = "private"; }} onclick={compact ? () => setSub("private") : undefined}>
+      {#if !compact && subOpen("private")}<Flyout {flip}><PrivateBody onpick={close} /></Flyout>{/if}
+    </MenuItem>
     <button class="sort-row" class:on={app.showQueue} role="menuitemcheckbox" aria-checked={app.showQueue} onpointerenter={closesSub}
       onclick={run(() => { app.showQueue = !app.showQueue; if (app.showQueue) { app.showDevices = false; app.jamOpen = false; app.addSongs = null; } })}>
       <Icon name="list-music" size={compact ? 18 : 15} color={app.showQueue ? "var(--accent)" : "rgba(255,255,255,.7)"} />
@@ -1139,6 +1145,7 @@
             {:else if sub === "local_icon" && localDir}{@render localIconBody(localDir)}
             {:else if sub === "local_folder" && localDir}{@render localFolderBody(localDir)}
             {:else if sub === "sleep"}<SleepBody onpick={close} />
+            {:else if sub === "private"}<PrivateBody onpick={close} />
             {:else if sub === "devices" && tr}{@render devicesBody(tr)}
             {:else if sub === "npbg"}{@render npBgBody()}
             {:else}{@render rootItems()}{/if}

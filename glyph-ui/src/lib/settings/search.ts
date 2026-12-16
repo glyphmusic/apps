@@ -22,6 +22,7 @@ const WEB_HIDDEN_KEYS = new Set([
   "sp.keys.download",
 ]);
 const MOBILE_HIDDEN_KEYS = new Set([
+  "glass.music",
   "sp.extractor",
   "sp.discord.relay",
   "ytdlp.title",

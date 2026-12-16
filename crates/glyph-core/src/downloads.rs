@@ -270,6 +270,38 @@ pub struct Revision {
     pub quality: AudioQuality,
 }
 
+// A custom folder can contain unrelated music and even an unrelated index.
+// Only delete files still matching Glyph's index, never the folder itself.
+pub fn clear_indexed_downloads(dir: PathBuf) -> Result<()> {
+    let index = dir.join(INDEX);
+    if !dir.is_absolute() || dir.is_symlink() || index.is_symlink() {
+        return Ok(());
+    }
+    let Some(entries) = paths::read_json::<std::collections::HashMap<String, Entry>>(&index) else {
+        return Ok(());
+    };
+    for entry in entries.values() {
+        if entry.file.contains(['/', '\\', ':']) || entry.file.is_empty() {
+            continue;
+        }
+        let file = dir.join(&entry.file);
+        match file.symlink_metadata() {
+            Ok(m) if m.is_file() && m.len() == entry.bytes => {
+                if let Some(expected) = &entry.revision.sha256 {
+                    if digest_file(&file)? != *expected {
+                        continue;
+                    }
+                }
+                std::fs::remove_file(file)?;
+            }
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e.into()),
+            _ => {}
+        }
+    }
+    std::fs::remove_file(index)?;
+    Ok(())
+}
+
 fn digest_file(path: &Path) -> Result<String> {
     use sha2::{Digest, Sha256};
     use std::io::Read;
@@ -1192,6 +1224,15 @@ mod tests {
         assert_eq!(downloads.dir(), b.path());
         assert_eq!(std::fs::read(&path).unwrap(), b"abc");
         assert!(super::Downloads::load(b.path().to_path_buf()).contains(&song));
+
+        // Reset must preserve both unrelated files and same-size replacements.
+        let other = crate::dedupe::test_track(glyph_protocol::ProviderId::Archive, "2", "Other", "Band", Some(200));
+        let replaced = downloads.store_file(&other, glyph_protocol::ProviderId::Archive, &src, "mp3").unwrap();
+        std::fs::write(&replaced, b"xyz").unwrap();
+        super::clear_indexed_downloads(b.path().to_path_buf()).unwrap();
+        assert!(!path.exists() && !b.path().join(super::INDEX).exists());
+        assert_eq!(std::fs::read(b.path().join(&name)).unwrap(), b"mine");
+        assert_eq!(std::fs::read(replaced).unwrap(), b"xyz");
     }
 
     #[test]

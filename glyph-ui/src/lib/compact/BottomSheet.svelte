@@ -447,7 +447,7 @@
             </button>
             <button class="ctl-btn" class:on={app.sleep != null} onclick={() => (timerOpen = true)}>
               <Icon name="timer" size={20} color={app.sleep != null ? "var(--accent)" : "rgba(255,255,255,.88)"} />
-              <SwapText trunc text={sleepLabelText} />
+              <SwapText wrap text={sleepLabelText} />
             </button>
           </div>
         {/if}

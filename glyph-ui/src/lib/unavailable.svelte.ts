@@ -20,7 +20,7 @@ let pending = new Map<string, Track>();
 let timer: ReturnType<typeof setTimeout> | undefined;
 
 function isLocalTrack(t: Track): boolean {
-  return t.id.startsWith("local:") || t.id.startsWith("import:");
+  return t.id.startsWith("local:") || t.id.startsWith("import:") || t.id.startsWith("file:");
 }
 
 export function isUnavailable(t: Track | null | undefined): boolean {

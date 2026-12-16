@@ -15,7 +15,11 @@ pub fn requested() -> bool {
 /// Glyph's entries as `keyring` names them (`<user>.<service>`).
 fn is_glyph_target(target: &str) -> bool {
     if let Some(user) = target.strip_suffix(".glyph") {
-        return user.starts_with("account:") || user.starts_with("settings-key:");
+        return ["account:", "settings-key:", "data-key:", "device-key:", "vault-key:"]
+            .iter().any(|prefix| user.starts_with(prefix));
+    }
+    if let Some(user) = target.strip_suffix(".glyph-plugin") {
+        return user.starts_with("plugin:");
     }
     target.strip_suffix(".glyph-server-access").is_some_and(|h| !h.is_empty() && h.bytes().all(|b| b.is_ascii_hexdigit()))
 }
@@ -56,6 +60,9 @@ mod tests {
     #[test]
     fn only_glyph_entries() {
         assert!(is_glyph_target("account:4f2a.glyph"));
+        assert!(is_glyph_target("plugin:player:token:abc.glyph-plugin"));
+        assert!(is_glyph_target("device-key:acc_1.glyph"));
+        assert!(!is_glyph_target("other.glyph-plugin"));
         assert!(is_glyph_target("settings-key:acc_1.glyph"));
         assert!(is_glyph_target("0a1b2c.glyph-server-access"));
         assert!(!is_glyph_target("someone.glyph"));

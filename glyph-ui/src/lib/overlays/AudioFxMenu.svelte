@@ -235,7 +235,7 @@
         >
           <Icon name="disc-3" size={14} color={activeVersion || showVers ? "var(--accent)" : "rgba(255, 255, 255, .62)"} />
           <span class="albl">{t("fx.versions.title")}</span>
-          <span class="asum mono" class:ac={!!activeVersion}><SwapText trunc text={audioFx.searchingVersions ? "..." : activeVersion ? activeVersion.label : String(audioFx.foundVersions.length)} /></span>
+          <span class="asum mono" class:ac={!!activeVersion}><SwapText wrap text={audioFx.searchingVersions ? "..." : activeVersion ? activeVersion.label : String(audioFx.foundVersions.length)} /></span>
           <span class="achev" class:open={showVers}>
             <Icon name="chevron-down" size={14} color="rgba(255, 255, 255, .45)" />
           </span>
@@ -299,7 +299,7 @@
     >
       <Icon name="sliders-horizontal" size={14} color={showAdv ? "var(--accent)" : "rgba(255, 255, 255, .62)"} />
       <span class="albl">{t("sp.advanced")}</span>
-      <span class="asum mono" class:ac={audioFx.active}><SwapText trunc text={advSummary} /></span>
+      <span class="asum mono" class:ac={audioFx.active}><SwapText wrap text={advSummary} /></span>
       <span class="achev" class:open={showAdv}>
         <Icon name="chevron-down" size={14} color="rgba(255, 255, 255, .45)" />
       </span>

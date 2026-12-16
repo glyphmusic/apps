@@ -76,6 +76,7 @@
   const artSig = $derived(tracks.slice(0, 10).map(trackKey).join("|"));
   const dataSaver = $derived(Boolean(app.config?.storage?.data_saver));
   $effect(() => {
+    void app.coverGeneration;
     void artSig;
     const ds = dataSaver;
     const ts = tracks.slice(0, 12);

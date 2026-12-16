@@ -1,10 +1,7 @@
 <script lang="ts" generics="T extends string | number | null">
-  // controls.rs select: a button with the current value (h 34, pl 12, pr 10,
-  // radius 8, white 6 % / 10 % open, border white 6 %, 13.5, value max 220
-  // px) and a list that floats below it, right-aligned (min w 240, p 4,
-  // radius 10, #1f1f1f, entries h 36 with a check on the selected one).
   // Portaled to document.body so ancestor transforms / overflow never displace it.
-  import { liquid } from "../glass/glass.svelte";
+  import { glassActive, liquid } from "../glass/glass.svelte";
+  import { comboPopup } from "../glass/combo";
   import { onDestroy, tick } from "svelte";
   import { fly } from "svelte/transition";
   import { cubicOut } from "svelte/easing";
@@ -49,6 +46,8 @@
   }
 
   const shown = $derived(label ?? findSelected(options)?.label ?? String(value ?? ""));
+  const combo = $derived(glassActive());
+  const picker = $derived(!label || hasSelected(options));
   const subOpt = $derived(openSub != null ? options[openSub] : undefined);
   const subItems = $derived(subOpt && !subOpt.sep && subOpt.children ? subOpt.children : null);
   const drillOpt = $derived(drillSub != null ? options[drillSub] : undefined);
@@ -58,6 +57,7 @@
     document.body.appendChild(node);
     return {
       destroy() {
+        if (btn) btn.style.opacity = "";
         node.remove();
       },
     };
@@ -71,7 +71,7 @@
     const rr = row.getBoundingClientRect();
     const lr = listEl.getBoundingClientRect();
     subFlip = innerWidth - lr.right < 260 && lr.left >= 240;
-    subTop = rr.top - lr.top - 4;
+    subTop = rr.top - lr.top - (combo ? 8 : 4);
   }
 
   $effect(() => {
@@ -81,29 +81,75 @@
     if (overBottom > 0) subTop = Math.max(8 - listEl.getBoundingClientRect().top, subTop - overBottom);
   });
 
+  function expand(node: HTMLElement) {
+    if (combo && btn) return comboPopup(node, btn, fx.reduce);
+    return fly(node, { y: pos.up ? 6 : -6, duration: heading && fx.reduce ? 0 : 140, easing: cubicOut });
+  }
+
+  // widgets/menu.rs opens on press. Keep the pointer captured so releasing
+  // over the first row after an ordinary tap cannot select it by accident.
+  let start: PointerEvent | undefined;
+  let hovered: HTMLButtonElement | undefined;
+  function press(e: PointerEvent) {
+    if (!combo || !e.isPrimary || e.button !== 0 || !btn) return;
+    btn.setPointerCapture(e.pointerId);
+    start = e;
+    toggle();
+  }
+  function slide(e: PointerEvent) {
+    if (!start || e.pointerId !== start.pointerId) return;
+    hovered?.removeAttribute("data-sliding");
+    hovered = undefined;
+    if (!open || Math.hypot(e.clientX - start.clientX, e.clientY - start.clientY) <= 12) return;
+    const row = document.elementFromPoint(e.clientX, e.clientY)?.closest<HTMLButtonElement>("button.opt");
+    if (row && (listEl?.contains(row) || subEl?.contains(row))) {
+      hovered = row;
+      hovered.dataset.sliding = "";
+    }
+  }
+  function release(e: PointerEvent) {
+    if (!start || e.pointerId !== start.pointerId) return;
+    slide(e);
+    const row = hovered;
+    start = undefined;
+    hovered?.removeAttribute("data-sliding");
+    hovered = undefined;
+    if (e.type === "pointercancel") return close();
+    if (row && Number(getComputedStyle(row.parentElement!).opacity) > .6) row.click();
+  }
+  // Mobile WebViews hit-test a second, synthetic click after touchend.
+  // The freshly expanded menu can already be under the finger by then.
+  function touchEnd(e: TouchEvent) {
+    if (combo && e.cancelable) e.preventDefault();
+  }
+
   function toggle() {
     if (open) return close();
     const mobile = heading && document.documentElement.classList.contains("compact");
-    const r = (mobile ? btn!.closest("h2") ?? btn! : btn!).getBoundingClientRect();
+    const r = (mobile && !combo ? btn!.closest("h2") ?? btn! : btn!).getBoundingClientRect();
     const section = mobile ? btn!.closest("section")?.getBoundingClientRect() : undefined;
     const dock = mobile ? document.querySelector('[data-part="mobile-dock"]')?.getBoundingClientRect() : undefined;
     const page = mobile ? btn!.closest("#main-scroll")?.getBoundingClientRect() : undefined;
-    const spaceBelow = (dock?.top || innerHeight) - r.bottom - 16;
-    const spaceAbove = r.top - (page?.top ?? 0) - 16;
-    const needed = heading ? options.length * (mobile ? 46 : 38) + 12 : 180;
+    const spaceBelow = (dock?.top || innerHeight) - (combo ? r.top + 8 : r.bottom + 16);
+    const spaceAbove = (combo ? r.bottom - 8 : r.top - 16) - (page?.top ?? 0);
+    const needed = combo || heading ? options.length * (mobile ? 46 : 38) + 16 : 180;
     const up = spaceBelow < needed && spaceAbove > spaceBelow;
-    const width = section ? Math.min(section.width, 360, innerWidth - 32) : undefined;
-    const edge = section && width ? section.left + width : heading ? r.left + 240 : r.right;
+    const menuWidth = heading || options.some(o => o.list || o.sub || o.children) ? 256 : picker ? 190 : 230;
+    const width = section ? Math.min(section.width, 360, innerWidth - 32)
+      : combo ? Math.min(Math.max(menuWidth, r.width), innerWidth - 16) : undefined;
+    const edge = section && width ? section.left + width
+      : combo && width ? (r.left + r.width / 2 > innerWidth / 2 ? r.right : r.left + width)
+      : heading ? r.left + 240 : r.right;
     const right = Math.max(8, Math.min(innerWidth - edge, innerWidth - (width ?? 240) - 8));
     pos = {
       up, right, width,
-      maxH: Math.max(heading ? 44 : 120, (up ? spaceAbove : spaceBelow) - 6),
-      ...(up ? { bottom: innerHeight - r.top + 6 } : { top: r.bottom + 6 }),
+      maxH: Math.max(heading ? 44 : 120, (up ? spaceAbove : spaceBelow) - (combo ? 0 : 6)),
+      ...(up ? { bottom: innerHeight - (combo ? r.bottom : r.top - 6) } : { top: combo ? r.top : r.bottom + 6 }),
     };
     openSub = null;
     drillSub = null;
     open = true;
-    if (heading) void tick().then(() => {
+    if (heading || combo) void tick().then(() => {
       if (!open) return;
       const selected = listEl?.querySelector<HTMLButtonElement>('[aria-selected="true"]');
       selected?.focus({ preventScroll: true });
@@ -115,6 +161,9 @@
     addEventListener("scroll", scrolled, true);
   }
   function close() {
+    start = undefined;
+    hovered?.removeAttribute("data-sliding");
+    hovered = undefined;
     open = false;
     openSub = null;
     drillSub = null;
@@ -133,16 +182,17 @@
   }
   // Escape shuts the list, not the settings behind it.
   function key(e: KeyboardEvent) {
-    if (e.key === "Escape" || (heading && e.key === "Tab")) {
+    if (e.key === "Escape" || ((heading || combo) && e.key === "Tab")) {
       if (e.key === "Escape") { e.stopImmediatePropagation(); e.preventDefault(); }
       close();
-      if (heading) btn?.focus({ preventScroll: true });
-    } else if (heading && listEl && ["ArrowUp", "ArrowDown", "Home", "End"].includes(e.key)) {
+      if (heading || combo) btn?.focus({ preventScroll: true });
+    } else if ((heading || combo) && listEl && ["ArrowUp", "ArrowDown", "Home", "End"].includes(e.key)) {
       e.stopImmediatePropagation();
       e.preventDefault();
-      const items = Array.from(listEl.querySelectorAll<HTMLButtonElement>('[role="option"]'));
+      const items = Array.from((subEl ?? listEl).querySelectorAll<HTMLButtonElement>("button.opt"));
       const i = items.findIndex((item) => item === document.activeElement);
       const next = e.key === "Home" ? 0 : e.key === "End" ? items.length - 1
+        : i < 0 ? (e.key === "ArrowDown" ? 0 : items.length - 1)
         : (i + (e.key === "ArrowDown" ? 1 : -1) + items.length) % items.length;
       items[next]?.focus();
     }
@@ -167,7 +217,7 @@
       onclick={() => { if (innerWidth < 540) drillSub = i; else openFlyout(i); }}
     >
       <span class="opt-l">
-        {#if o.icon}<Icon name={o.icon} size={14} color="currentColor" />{/if}
+        {#if o.icon}<Icon name={o.icon} size={combo ? 18 : 14} color="currentColor" />{/if}
         <span class="trunc">{o.label}</span>
       </span>
       <span class="opt-r">
@@ -184,13 +234,13 @@
       role="option"
       aria-selected={selected}
       onpointerenter={() => { if (!inSub) openSub = null; }}
-      onclick={() => { if (o.value !== undefined) { close(); if (heading) btn?.focus({ preventScroll: true }); onpick(o.value); } }}
+      onclick={() => { if (o.value !== undefined) { close(); if (heading || combo) btn?.focus({ preventScroll: true }); onpick(o.value); } }}
     >
       <span class="opt-l">
         {#if o.list}
           <ListCover list={o.list} size={28} />
         {:else if o.icon}
-          <Icon name={o.icon} size={heading ? 21 : 14} color="currentColor" />
+          <Icon name={o.icon} size={combo ? 18 : heading ? 21 : 14} color="currentColor" />
         {/if}
         {#if o.sub}
           <span class="opt-tx">
@@ -201,15 +251,25 @@
           <span class="trunc">{o.label}</span>
         {/if}
       </span>
-      {#if selected}<Icon name="check" size={heading ? 20 : 14} color={heading ? "currentColor" : "#fff"} />{/if}
+      {#if selected}<Icon name="check" size={combo ? 16 : heading ? 20 : 14} color={heading || combo ? "currentColor" : "#fff"} />{/if}
     </button>
   {/if}
 {/snippet}
 
-<div class="sel" class:heading bind:this={wrap}>
-  <button class="btn" data-glass-control={!heading || undefined} class:open bind:this={btn} onclick={toggle} aria-haspopup="listbox" aria-expanded={open}>
-    {#if heading}
-      <SwapText text={shown} trunc />
+<div class="sel" class:heading class:combo class:picker bind:this={wrap}>
+  <button class="btn" data-glass-control={!heading || undefined} class:open bind:this={btn}
+    onpointerdown={press} onpointermove={slide} onpointerup={release} onpointercancel={release} ontouchend={touchEnd}
+    onclick={(e) => { if (!combo || !e.detail) toggle(); }}
+    aria-haspopup="listbox" aria-expanded={open}>
+    {#if combo}
+      <SwapText text={shown} wrap />
+      {#if picker}
+        <svg class="chevrons" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M8 9.5 L12 5.5 L16 9.5 M8 14.5 L12 18.5 L16 14.5"/>
+        </svg>
+      {/if}
+    {:else if heading}
+      <SwapText text={shown} wrap />
       <span class="arrow"><Icon name="chevron-down" size={20} color="currentColor" /></span>
     {:else}
       <SwapText text={shown} />
@@ -218,13 +278,13 @@
   </button>
   {#if open}
     <div
-      class="list-wrap" class:heading
+      class="list-wrap" class:heading class:combo
       use:portal
       style:top={pos.top != null ? `${pos.top}px` : undefined}
       style:bottom={pos.bottom != null ? `${pos.bottom}px` : undefined}
       style:right="{pos.right}px"
       style:width={pos.width ? `${pos.width}px` : undefined}
-      transition:fly={{ y: pos.up ? 6 : -6, duration: heading && fx.reduce ? 0 : 140, easing: cubicOut }}
+      transition:expand
     >
       <div class="list" role="listbox" use:liquid={"panel"} bind:this={listEl}>
         <div class="list-in scroll" bind:this={scrollEl} use:fadeEdges={{ top: 10, bottom: 10, minOverflow: 8 }} style:max-height="{pos.maxH}px">
@@ -257,7 +317,7 @@
           bind:this={subEl}
           role="menu"
           style:top="{subTop}px"
-          transition:fly={{ x: subFlip ? 6 : -6, duration: 120, easing: cubicOut }}
+          transition:fly={{ x: subFlip ? 6 : -6, duration: combo && fx.reduce ? 0 : 120, easing: cubicOut }}
         >
           <div class="sub-box" use:liquid={"panel"}>
             <div class="list-in scroll" use:fadeEdges={{ top: 10, bottom: 10, minOverflow: 8 }}>
@@ -317,4 +377,29 @@
     .heading .opt:not(.on):hover { background: transparent; color: rgba(255,255,255,.7); }
     .heading .opt:active { background: var(--active); }
   }
+
+  /* Showcase Menus & Pickers, widgets/menu.rs. A ComboBox reserves
+     space for its chevrons. Action-only MenuButtons hug their label. */
+  .sel.combo .btn { touch-action: none; }
+  .sel.combo .btn.open { opacity: 0; }
+  .sel.combo:not(.heading) .btn {
+    min-height: 36px; height: auto; padding: 8px 15px;
+    font-size: calc(14px * var(--k)); font-weight: 600; text-align: left;
+  }
+  :global([data-part="settings"]) .sel.combo.picker { width: 190px; }
+  .sel.combo.picker:not(.heading) .btn {
+    min-width: min(190px, 100%); justify-content: space-between; padding-right: 11px;
+  }
+  .combo .chevrons { flex: none; opacity: .65; }
+  .combo.list-wrap { min-width: 0; }
+  .combo .list-in { padding: 8px; overscroll-behavior: contain; }
+  .combo .opt {
+    min-height: 36px; height: auto; padding: 7px 12px; border-radius: 14px;
+    font-size: calc(14px * var(--k)); font-weight: 500; color: var(--text); background: transparent;
+  }
+  .combo .opt-l { gap: 12px; }
+  .combo .opt-l > .trunc { white-space: normal; overflow-wrap: anywhere; }
+  .combo .opt:is(:focus-visible, :hover, :global([data-sliding]), [aria-expanded="true"]) { background: var(--rg-fill); }
+  .combo.heading .opt.on { color: var(--text); font-weight: 500; }
+  :global(html.compact) .combo .opt { min-height: 44px; }
 </style>

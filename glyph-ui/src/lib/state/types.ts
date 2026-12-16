@@ -1,7 +1,7 @@
 import type { ListKey, Person, Track } from "../api/types";
 
 export type View =
-  | "home" | "search" | "library" | "now_playing" | "list" | "artist" | "profile" | "section" | "releases" | "similar" | "stats" | "taste" | "local" | "server" | "notifications"
+  | "home" | "new" | "radio" | "search" | "library" | "now_playing" | "list" | "artist" | "profile" | "section" | "releases" | "similar" | "stats" | "taste" | "local" | "server" | "notifications"
   /** A plugin's own page (`openPlugin` names the plugin). */
   | "plugin";
 
@@ -10,7 +10,7 @@ export type SettingsPage =
 
 export type SearchFilter = "all" | "tracks" | "albums" | "artists" | "playlists" | "people" | "plugins";
 
-export type ControlMenu = "sleep" | "more" | "sort" | "mini" | "repeat" | "shuffle" | "back" | "forward" | "volume" | "account" | "create" | "download" | "pick";
+export type ControlMenu = "sleep" | "private" | "more" | "sort" | "mini" | "repeat" | "shuffle" | "back" | "forward" | "volume" | "account" | "create" | "download" | "pick";
 
 export interface Route { view: View; list: ListKey | null; artist: string | null; profile: string | null; section: Section | null; scrollTop?: number; plugin?: string | null }
 export type HomeFeed = "recs" | "trending" | "community_played" | "community_liked";

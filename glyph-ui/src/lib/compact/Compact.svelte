@@ -68,7 +68,7 @@
   const showMini = $derived(!!app.player.current && (!glassDock || mini.visible));
 
   function setMini(open: boolean) {
-    if (!fx.reduce) quietWhileMoving(open ? 400 : 300);
+    if (!fx.reduce) quietWhileMoving(open ? 690 : 600);
     mini.set(open);
   }
 
@@ -146,7 +146,7 @@
     void phone.npOpen;
     return () => { phone.coverPreview = null; };
   });
-  const tabView = $derived(app.view === "home" || app.view === "search" || app.view === "library");
+  const tabView = $derived(app.view === "new" || app.view === "radio" || app.view === "home" || app.view === "search" || app.view === "library");
   const ownList = $derived(app.view === "list");
   import { ruleTracks, smart } from "../smart-library.svelte";
   const ownSection = $derived(app.view === "section" && !!app.section);
@@ -239,7 +239,7 @@
   }
   // The bar of the tab pages and plain pages turns dark as the page scrolls
   // under it; its status-bar part with it, so no lighter strip stays above.
-  const topK = $derived(app.view === "home" || app.view === "search" || app.view === "library" ? clamp01(scrollTop / 24) : barBgK);
+  const topK = $derived(tabView ? clamp01(scrollTop / 24) : barBgK);
   onMount(() => {
     const onResize = () => syncBar();
     addEventListener("resize", onResize);
@@ -402,6 +402,8 @@
         <span data-guide="mobile-devices"><IconAction name="monitor-speaker" label={t("connect.title")} color={connectActive ? "var(--accent)" : undefined} onclick={() => { app.showQueue = false; app.showDevices = true; }} /></span>
       {/snippet}
     </Header>
+  {:else if app.view === "new" || app.view === "radio"}
+    <Header title={t("nav." + app.view)} />
   {:else if app.view === "search"}<PhoneSearch part="bar" />
   {:else if app.view === "library"}
     <div class="lhd" class:right={sideRight()}>
@@ -528,6 +530,10 @@
         </div>
       {/if}
       <div class="glass-dock">
+        {#if mini.fuse > 0}
+          <span class="join" aria-hidden="true" style:opacity={Math.min(1, mini.fuse / 8)}
+            style:transform="scale({mini.fuse / 22}, {mini.lift})"></span>
+        {/if}
         {@render tabs()}
         {#if app.player.current}
           {@const track = app.player.current}
@@ -541,7 +547,7 @@
       </div>
     {:else}
       {#if tabsFirst}{@render tabs()}{/if}
-      {#if app.player.current}<div transition:slide={{ duration: 200 }}><MiniBar prepare={keepPlayer.prepare} /></div>{/if}
+      {#if app.player.current}<div transition:slide={{ duration: fx.reduce ? 0 : 200 }}><MiniBar prepare={keepPlayer.prepare} /></div>{/if}
       {#if !tabsFirst}{@render tabs()}{/if}
     {/if}
     <div class="offrow"><OfflineBar phone /></div>
@@ -662,10 +668,18 @@
   .tail { height: calc(78px + var(--safe-bottom, env(safe-area-inset-bottom))); }
   .tail.with-mini { height: calc(150px + var(--safe-bottom, env(safe-area-inset-bottom))); }
   .bottom { position: absolute; left: 0; right: 0; bottom: 0; z-index: 5; padding: 6px 10px calc(6px + var(--safe-bottom, env(safe-area-inset-bottom))); display: flex; flex-direction: column; gap: 8px; pointer-events: none; background: linear-gradient(to bottom, rgba(10, 10, 10, 0), rgba(10, 10, 10, .55) 60%, rgba(10, 10, 10, .75)); }
-  .glass-dock { display: flex; align-items: center; gap: 12px; }
+  .glass-dock { position: relative; display: flex; align-items: center; gap: 12px; }
   .glass-dock > [data-guide="mobile-tabs"] { flex: 1; min-width: 0; }
   .music { position: relative; z-index: 2; touch-action: manipulation; display: grid; place-items: center; flex: none; width: 62px; height: 62px; border-radius: 50%; }
   .music > :global(*) { pointer-events: none; }
+  /* The two rounded ends overlap the bar and cover button during the split. */
+  .join {
+    position: absolute; pointer-events: none; bottom: 50%; right: 0; width: 62px; height: 71px;
+    transform-origin: bottom center;
+    clip-path: path("M0 0 H62 C62 19 43 23 43 36 S62 53 62 71 H0 C0 53 19 49 19 36 S0 19 0 0");
+    background: linear-gradient(90deg, #343338, #19191d 43% 57%, #343338);
+    mask-image: linear-gradient(transparent, black 35% 65%, transparent);
+  }
   .music > :global(.cv) { opacity: calc(1 - var(--presence)); }
   .collapse { position: absolute; inset: 5px; display: grid; place-items: center; opacity: var(--presence); }
   /* The cover centre is 71px below the mini bar centre. */

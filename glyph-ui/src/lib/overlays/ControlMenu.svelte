@@ -22,6 +22,7 @@
   import { t, tf } from "../i18n.svelte";
   import { adv } from "../settings/advanced.svelte";
   import { SLEEP_MINUTES, setSleep, sleepCountdown, sleepLabel } from "./sleep.svelte";
+  import { PRIVATE_MINUTES, privateStatusText, setPrivate } from "./private.svelte";
   import { setTab } from "../settings/settings.svelte";
   import { requestSignOut } from "../settings/account-state.svelte";
   import { listSort, listSortDir, setListSort, type ListSort } from "../pages/lists/actions";
@@ -32,16 +33,17 @@
   import { smoothSize } from "../motion";
   import { menuKeys } from "./menu/keyboard";
 
-  type Row = { kind: "row"; icon: string; label: string; on?: boolean; danger?: boolean; submenu?: "sleep"; run: () => void } | { kind: "account_head"; handle: string; avatar: string | null } | { kind: "caption"; text: string } | { kind: "sep" };
+  type Row = { kind: "row"; icon: string; label: string; on?: boolean; danger?: boolean; submenu?: Sub; run: () => void } | { kind: "account_head"; handle: string; avatar: string | null } | { kind: "caption"; text: string } | { kind: "sep" };
   // Kept after the menu closed so the fade-out can still draw it.
   let m = $state(app.controlMenu);
   $effect.pre(() => { if (app.controlMenu) m = app.controlMenu; });
   const close = () => { clearTimeout(subTimer); subOpen = null; app.closeMenus(); };
   const pick = (f: () => void) => () => { close(); f(); };
 
-  let subOpen = $state<"sleep" | null>(null);
+  type Sub = "sleep" | "private";
+  let subOpen = $state<Sub | null>(null);
   let subTimer = 0;
-  function openSub(kind: "sleep") {
+  function openSub(kind: Sub) {
     clearTimeout(subTimer);
     subOpen = kind;
   }
@@ -63,6 +65,7 @@
       case "sort": return t("sort.title");
       case "pick": return m.title ?? "";
       case "sleep": return t("sleep.title");
+      case "private": return t("private.title");
       case "more": return t("ctl.more");
       case "repeat": return t("tip.repeat");
       case "shuffle": return t("tip.shuffle");
@@ -125,6 +128,10 @@
         if (s) { out.push({ kind: "sep" }); plain("x", t("sleep.off"), () => setSleep(null)); }
         break;
       }
+      case "private": {
+        out.push(...privateRows());
+        break;
+      }
       case "more": {
         const s = app.sleep;
         void app.clock;
@@ -141,6 +148,14 @@
           on: s != null,
           submenu: "sleep",
           run: () => { app.controlMenu = { menu: "sleep", x: anchor.x, y: anchor.y }; },
+        });
+        out.push({
+          kind: "row",
+          icon: "eye-off",
+          label: app.privateListen ? privateStatusText() : t("private.title"),
+          on: app.privateListen != null,
+          submenu: "private",
+          run: () => { app.controlMenu = { menu: "private", x: anchor.x, y: anchor.y }; },
         });
         if (app.player.current) {
           choice("tv", t("np.mode.video"), app.videoMode, () => {
@@ -271,7 +286,18 @@
     if (s) { out.push({ kind: "sep" }); plain("x", t("sleep.off"), () => setSleep(null)); }
     return out;
   }
-  const subList = $derived(subOpen === "sleep" ? sleepRows() : []);
+  /** Private listening: the next song, the lengths and "off" (PrivateBody). */
+  function privateRows(): Row[] {
+    const out: Row[] = [];
+    const p = app.privateListen;
+    const choice = (icon: string, label: string, on: boolean, run: () => void) => out.push({ kind: "row", icon, label, on, run: pick(run) });
+    out.push({ kind: "caption", text: privateStatusText() });
+    choice("music-2", t("private.next_song"), !!p?.nextSong, () => setPrivate("song"));
+    for (const mins of PRIVATE_MINUTES) choice("timer", sleepLabel(mins), p?.mins === mins, () => setPrivate(mins));
+    if (p) { out.push({ kind: "sep" }); out.push({ kind: "row", icon: "x", label: t("private.off"), run: pick(() => setPrivate(null)) }); }
+    return out;
+  }
+  const subList = $derived(subOpen === "sleep" ? sleepRows() : subOpen === "private" ? privateRows() : []);
   const subLeft = $derived(left + W + 6 + W <= vw - 8 ? left + W + 6 : Math.max(8, left - W - 6));
 </script>
 
@@ -299,7 +325,7 @@
         role="menuitem"
         aria-haspopup={!mobile && r.submenu ? "menu" : undefined}
         aria-expanded={!mobile && r.submenu ? subOpen === r.submenu : undefined}
-        onclick={!mobile && r.submenu ? () => openSub("sleep") : r.run}
+        onclick={!mobile && r.submenu ? () => openSub(r.submenu!) : r.run}
         onpointerenter={!mobile ? () => { if (r.submenu) openSub(r.submenu); else scheduleCloseSub(); } : undefined}
         onpointerleave={!mobile && r.submenu ? scheduleCloseSub : undefined}
       >

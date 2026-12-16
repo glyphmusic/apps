@@ -1,0 +1,65 @@
+/* Give the desktop rails, panels and player the same corner profile.
+   The floating music dock keeps its two capsule shapes. */
+html:is(.liquid-glass, .music-style) body [data-part="side-panel"] { padding-top: 0; }
+html:is(.liquid-glass, .music-style) body :is(
+  [data-part="sidebar"], [data-part="side-panel-content"] > *,
+  [data-part="player-bar"]:not([data-part="music-dock"] *)
+) {
+  border-radius: 28px;
+  corner-shape: superellipse(1.5);
+}
+html:is(.liquid-glass, .music-style) body :is(
+  [data-part="sidebar"] .it, [data-part="settings"] .nav :is(.pg, .sub)
+) {
+  border-radius: 14px;
+  corner-shape: superellipse(1.5);
+}
+html:is(.liquid-glass, .music-style) [data-part="player-tint"] { corner-shape: inherit; }
+
+/* rust-glass material.rs, Corner::Radius. CSS superellipse uses log2(n),
+   so 1.5 gives the showcase's 2.83 exponent. Keep pills and discs round. */
+@supports (corner-shape: superellipse(1.5)) {
+  html:is(.liquid-glass, .music-style) :is(
+    [data-part="song-card"], [data-part="list-card"], [data-part="release-card"],
+    [data-part="card-art"] :is(img.one, .tile), .mo:is(.m2, .m3, .m4) > img,
+    [data-part="settings"] :is(.vcard, .rows.card, .content, span.cb),
+    [data-part="dialog"], [role="dialog"].card, textarea,
+    [role="menuitem"], [role="menuitemcheckbox"], [role="menuitemradio"],
+    [role="listbox"] button.opt, [role="option"] .mark[aria-hidden],
+    [data-part="page"].musicDock, .musicDock [data-part="page-frame"], .browse .station,
+    [data-part="sidebar"] :is(.one, .tile, .lcv, .pi),
+    [data-part="queue-current"], [data-part="queue-group"], [data-liquid="panel"]
+  ) {
+    corner-shape: superellipse(1.5);
+  }
+  [data-liquid]::before { corner-shape: inherit; }
+
+  html:is(.liquid-glass, .music-style) .cv[data-artwork="cover"]:not([data-part="mini-bar"] *, .sheet[data-part="now-playing"] *) {
+    corner-shape: superellipse(1.5);
+    --cv-extent: 1.35;
+  }
+}
+
+/* WebKit can clip the background layers independently of buttons and flyouts. */
+@supports (clip-path: shape(from 0 0, line to 100% 100%, close)) and (not (corner-shape: superellipse(1.5))) {
+  html:is(.liquid-glass, .music-style) .cv[data-artwork="cover"]:not([data-part="mini-bar"] *, .sheet[data-part="now-playing"] *) {
+    --cv-extent: 0;
+    --shape-extent: calc(var(--cv-corner) * 1.35);
+  }
+  html:is(.liquid-glass, .music-style) :is(
+    .cv[data-artwork="cover"]:not([data-part="mini-bar"] *, .sheet[data-part="now-playing"] *),
+    [data-part="side-panel-content"] > *, [data-part="player-bar"]:not([data-part="music-dock"] *) > [data-part="player-tint"]
+  ),
+  html.liquid-glass body :is([data-part="sidebar"], [data-part="player-bar"]:not([data-part="music-dock"] *))::before {
+    border-radius: 0;
+    --cv-e: min(50%, var(--shape-extent, 28px));
+    --cv-c: calc(var(--cv-e) * .246);
+    --cv-end: calc(100% - var(--cv-e));
+    --cv-control: calc(100% - var(--cv-c));
+    clip-path: shape(from var(--cv-e) 0,
+      line to var(--cv-end) 0, curve to 100% var(--cv-e) with var(--cv-control) 0 / 100% var(--cv-c),
+      line to 100% var(--cv-end), curve to var(--cv-end) 100% with 100% var(--cv-control) / var(--cv-control) 100%,
+      line to var(--cv-e) 100%, curve to 0 var(--cv-end) with var(--cv-c) 100% / 0 var(--cv-control),
+      line to 0 var(--cv-e), curve to var(--cv-e) 0 with 0 var(--cv-c) / var(--cv-c) 0, close);
+  }
+}

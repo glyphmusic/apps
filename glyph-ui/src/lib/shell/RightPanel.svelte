@@ -12,7 +12,7 @@
 
 <div class="wrap">
   {#key which}
-    <div class="p" in:fade={{ duration: 180, delay: 30 }} out:fade={{ duration: 140 }}>
+    <div class="p" data-part="side-panel-content" in:fade={{ duration: 180, delay: 30 }} out:fade={{ duration: 140 }}>
       {#if which === "add"}
         <AddSongsPanel />
       {:else if which === "devices"}

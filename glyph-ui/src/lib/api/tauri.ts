@@ -50,6 +50,7 @@ export function coverRetryDelay(tries: number, busyMs = 0, spread = Math.random(
 
 export class TauriBackend implements Backend {
   readonly kind = "tauri" as const;
+  private coverGeneration = 0;
   private covers = new Map<string, Promise<string | null>>();
   private coversLow = new Map<string, Promise<string | null>>();
   private coversMed = new Map<string, Promise<string | null>>();
@@ -96,7 +97,7 @@ export class TauriBackend implements Backend {
   /** The core caches covers on disk; the webview loads them through Tauri's asset protocol. */
   cover(t: Track, signal?: AbortSignal): Promise<string | null> {
     if (signal?.aborted) return Promise.resolve(null);
-    const k = trackKey(t);
+    const k = this.coverGeneration + ":" + trackKey(t);
     const cached = this.covers.get(k);
     if (cached) {
       // Touch for LRU order.
@@ -236,12 +237,12 @@ export class TauriBackend implements Backend {
 
   /** Instant zero-network local cache check for low, medium, and high cover files. */
   async coverLocalPair(t: Track): Promise<ImagePair> {
+    const k = this.coverGeneration + ":" + trackKey(t);
     try {
       const res = await invoke<{ low?: string | null; medium?: string | null; high?: string | null }>("cover_local_pair", { track: t });
       const low = res?.low ? convertFileSrc(res.low) : null;
       const medium = res?.medium ? convertFileSrc(res.medium) : null;
       const high = res?.high ? convertFileSrc(res.high) : null;
-      const k = trackKey(t);
       if (low) this.rememberIn(this.coversLow, k, Promise.resolve(low));
       if (medium) this.rememberIn(this.coversMed, k, Promise.resolve(medium));
       if (high) this.rememberIn(this.coversHigh, k, Promise.resolve(high));
@@ -305,7 +306,7 @@ export class TauriBackend implements Backend {
 
   private coverTier(t: Track, tier: "low" | "medium" | "high", signal?: AbortSignal): Promise<string | null> {
     if (signal?.aborted) return Promise.resolve(null);
-    const k = trackKey(t);
+    const k = this.coverGeneration + ":" + trackKey(t);
     const { map, queue } = this.tierState(tier);
     const cached = map.get(k);
     if (cached) {
@@ -418,6 +419,8 @@ export class TauriBackend implements Backend {
   }
 
   trimCovers(keep: number): void {
+    // Late answers for deleted files must never satisfy a new lookup.
+    if (keep === 0) this.coverGeneration++;
     const cap = Math.max(0, keep);
     for (const m of [this.covers, this.coversLow, this.coversMed, this.coversHigh]) {
       while (m.size > cap) {

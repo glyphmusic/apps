@@ -262,6 +262,15 @@ fn fetch_cover_if_needed(core: &Arc<Core>, track: &Track, cache: &Arc<Mutex<(Opt
 }
 
 impl Host for AndroidHost {
+    fn reset_local_data(&self) -> Result<(), String> {
+        match with_activity("reset", |env, activity| {
+            env.call_method(activity, jni_str!("gpuiClearAppData"), jni_sig!("()Z"), &[])?.z()
+        }) {
+            Some(true) => Ok(()),
+            _ => Err("Android could not clear app data".into()),
+        }
+    }
+
     fn emit(&self, event: &str, payload: Value) {
         // While the UI is backgrounded (and no share sheet is visible), drop
         // transient UI-only events instead of crossing JNI into a paused

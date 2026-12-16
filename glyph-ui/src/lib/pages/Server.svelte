@@ -8,6 +8,7 @@
   import { app } from "../state.svelte";
   import { getLang, t, tf } from "../i18n.svelte";
   import BadgeFrame from "./profile/BadgeFrame.svelte";
+  import DetailDialog from "./lists/DetailDialog.svelte";
   import { tip } from "../ui.svelte";
   import Button from "../components/Button.svelte";
   import IconButton from "../components/IconButton.svelte";
@@ -795,35 +796,11 @@
   </div>
 {/snippet}
 
-{#snippet badgeFields(current: AdminBadge | null)}
-    {#if badgeEdit}
-      <div class="cbox badge-edit">
-        <div class="lim"><span class="ll">{t("admin.badges.id")}</span><Field bind:value={badgeEdit.id} placeholder="dj" disabled={!badgeEdit.isNew} width={220} /></div>
-        <div class="lim"><span class="ll">{t("admin.badges.name")} (English)</span><Field bind:value={badgeEdit.en} width={220} mono={false} /></div>
-        <div class="lim"><span class="ll">{t("admin.badges.name")} (Deutsch)</span><Field bind:value={badgeEdit.de} width={220} mono={false} /></div>
-        <div class="lim"><span class="ll">{t("admin.badges.desc")}</span><Field bind:value={badgeEdit.desc} width={220} mono={false} /></div>
-        <div class="lim"><span class="ll">{t("admin.badges.color")}</span><input class="swatch" aria-label={t("admin.badges.color")} type="color" value={/^#[0-9a-f]{6}$/i.test(badgeEdit.color) ? badgeEdit.color : "#b7a3ff"} oninput={(e) => { if (badgeEdit) badgeEdit.color = e.currentTarget.value; }} /><Field bind:value={badgeEdit.color} placeholder="#f472b6" width={220} /></div>
-        {#if current}
-          <div class="lim">
-            {#if current.icon}<Button kind="text" disabled={busy} onclick={() => setBadgeImage(current, false, null)}>{t("admin.badges.icon.remove")}</Button>{/if}
-            {#if current.frame}<Button kind="text" disabled={busy} onclick={() => setBadgeImage(current, true, null)}>{t("admin.badges.frame.remove")}</Button>{/if}
-            {#if !current.builtin}<IconButton name="trash-2" color="#ff9099" label={t("admin.badges.delete")} disabled={busy} onclick={() => deleteBadge(current)} />{/if}
-          </div>
-        {/if}
-        <div class="lim end">
-          <Button kind="text" onclick={() => (badgeEdit = null)}>{t("common.cancel")}</Button>
-          <Button kind="primary" disabled={busy || !badgeEdit.id.trim() || (badgeEdit.isNew && !badgeEdit.en.trim())} onclick={() => void saveBadge()}>{t("common.save")}</Button>
-        </div>
-      </div>
-    {/if}
-{/snippet}
-
 {#snippet badgesCard(list: AdminBadge[])}
   <section class="sec">
     <SectionTitle icon="badge-check" title={tf("admin.badges", { n: list.length })}>
       <IconButton name="plus" label={t("admin.badges.add")} disabled={busy} onclick={() => editBadge(null)} />
     </SectionTitle>
-    {#if badgeEdit?.isNew}{@render badgeFields(null)}{/if}
     <div class="card list">
       {#each list as b (b.id)}
         {@const accent = b.color || (b.builtin ? "#88baff" : "#62d9bc")}
@@ -842,9 +819,6 @@
           </button>
           <IconButton name="pencil" color="#88baff" label={t("admin.badges.edit")} disabled={busy} onclick={() => editBadge(b)} />
         </div>
-        {#if badgeEdit && !badgeEdit.isNew && badgeEdit.id === b.id}
-          {@render badgeFields(b)}
-        {/if}
       {/each}
     </div>
     <div class="note">{t("admin.badges.note")}</div>
@@ -1133,6 +1107,44 @@
   {/if}
 </div>
 
+{#if badgeEdit}
+  {@const edit = badgeEdit}
+  {@const current = edit.isNew ? null : badgeList?.find((b) => b.id === edit.id) ?? null}
+  {@const accent = /^#[0-9a-f]{6}$/i.test(edit.color) ? edit.color : (current?.builtin ? "#88baff" : "#62d9bc")}
+  <DetailDialog title={edit.isNew ? t("admin.badges.add") : badgeLabel(edit.id)} close={() => (badgeEdit = null)}>
+    {#snippet leading()}
+      <span class="bpic still" style:--badge={accent}>
+        {#if current?.icon}<img src={current.icon} alt="" draggable="false" />{:else}<Icon name="badge-check" size={19} color="currentColor" />{/if}
+      </span>
+    {/snippet}
+    <div class="bmodal">
+      <div class="lim"><span class="ll">{t("admin.badges.id")}</span><Field bind:value={badgeEdit.id} placeholder="dj" disabled={!edit.isNew} width={220} /></div>
+      <div class="lim"><span class="ll">{t("admin.badges.name")} (English)</span><Field bind:value={badgeEdit.en} width={220} mono={false} /></div>
+      <div class="lim"><span class="ll">{t("admin.badges.name")} (Deutsch)</span><Field bind:value={badgeEdit.de} width={220} mono={false} /></div>
+      <div class="lim"><span class="ll">{t("admin.badges.desc")}</span><Field bind:value={badgeEdit.desc} width={220} mono={false} /></div>
+      <div class="lim"><span class="ll">{t("admin.badges.color")}</span><input class="swatch" aria-label={t("admin.badges.color")} type="color" value={/^#[0-9a-f]{6}$/i.test(edit.color) ? edit.color : "#b7a3ff"} oninput={(e) => { edit.color = e.currentTarget.value; }} /><Field bind:value={badgeEdit.color} placeholder="#f472b6" width={220} /></div>
+      {#if current}
+        <div class="lim">
+          <span class="ll">{t("admin.badges.picture")}</span>
+          {#if current.icon}<IconButton name="x" label={t("admin.badges.icon.remove")} disabled={busy} onclick={() => setBadgeImage(current, false, null)} />{/if}
+          <Button disabled={busy} icon="image" onclick={() => pickBadgeImage(current, false)}>{t("admin.badges.icon")}</Button>
+        </div>
+        <div class="lim">
+          <span class="ll">{t("admin.badges.frame.label")}</span>
+          {#if current.frame}<IconButton name="x" label={t("admin.badges.frame.remove")} disabled={busy} onclick={() => setBadgeImage(current, true, null)} />{/if}
+          <Button disabled={busy} icon="circle" onclick={() => pickBadgeImage(current, true)}>{t("admin.badges.frame")}</Button>
+        </div>
+      {/if}
+    </div>
+    <div class="bfoot">
+      {#if current && !current.builtin}<Button kind="danger" icon="trash-2" disabled={busy} onclick={() => deleteBadge(current)}>{t("admin.badges.delete")}</Button>{/if}
+      <span class="sp"></span>
+      <Button kind="text" onclick={() => (badgeEdit = null)}>{t("common.cancel")}</Button>
+      <Button kind="primary" disabled={busy || !edit.id.trim() || (edit.isNew && !edit.en.trim())} onclick={() => void saveBadge()}>{t("common.save")}</Button>
+    </div>
+  </DetailDialog>
+{/if}
+
 {#if frameDraft}
   {@const draft = frameDraft}
   <BadgeFrame image={draft.image} {busy} cancel={() => (frameDraft = null)} save={(png) => void setBadgeImage(draft.badge, true, png)} />
@@ -1269,7 +1281,6 @@
   .pill.on:active { transform: scale(.94); }
   .pill:disabled { opacity: .5; }
   .note { font-size: var(--xs); color: var(--faint); }
-  .lim.end { justify-content: flex-end; }
   .brow { display: flex; align-items: center; gap: 10px; min-height: 56px; padding: 8px; }
   .brow + .brow { border-top: 1px solid rgba(255,255,255,.06); }
   .bpic { flex: none; width: 36px; height: 36px; border-radius: 10px; display: grid; place-items: center; color: color-mix(in srgb, var(--badge) 80%, white); background: color-mix(in srgb, var(--badge) 15%, transparent); }
@@ -1280,7 +1291,16 @@
   .binfo { flex: 1; min-width: 0; display: flex; flex-direction: column; text-align: start; color: var(--text); gap: 2px; }
   .binfo:hover .bn { text-decoration: underline; }
   .swatch { width: 32px; height: 30px; background: transparent; border: 0; cursor: pointer; }
-  .badge-edit { background: rgba(255,255,255,.035); border-radius: 10px; animation: none; }
+  .bmodal { min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 0 20px 4px; display: flex; flex-direction: column; gap: 10px; }
+  .bfoot { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 16px 20px 20px; }
+  .bfoot .sp { flex: 1; min-width: 0; }
+  :global(html.compact) .bmodal .ll { flex-basis: 100%; }
+  :global(html.compact) .bmodal .lim :global(.box) { flex: 1 1 0; width: auto !important; }
+  :global(html.compact) .bfoot :global(.primary), :global(html.compact) .bfoot :global(.text) { flex: 1; height: 40px; }
+  :global(html.compact) .bfoot :global(.danger) { order: 1; flex-basis: 100%; height: 40px; }
+  :global(html.compact) .bfoot .sp { display: none; }
+  .bpic.still { cursor: default; }
+  .bpic.still:hover { background: color-mix(in srgb, var(--badge) 15%, transparent); }
   .bn { font-size: var(--md); font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .bid { font-size: var(--xs); color: var(--faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 </style>

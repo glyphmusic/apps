@@ -1,0 +1,65 @@
+/* Desktop sheet, floating controls and insets from showcase/player.rs. */
+html.music-style [data-skin] {
+  --accent: #429bff;
+  --accent-rgb: 66, 155, 255;
+  font-family: -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+}
+html.music-style [data-part="page"].musicDock {
+  --page-x: 26px;
+  --page-top: 24px;
+  margin-bottom: 14px;
+  height: auto;
+  border-radius: 26px;
+  background: #121212;
+  color: #f5f5f7;
+  isolation: isolate;
+}
+html.music-style .musicDock.musicWide { --page-x: 32px; }
+html.music-style .musicDock.musicWide [data-part="page-content"] { padding-bottom: 108px; }
+html.music-style .musicDock.musicWide:not(:has([data-part="player-bar"])) [data-part="page-content"] { padding-bottom: 32px; }
+/* Let the page frame clip the gradient once, flush with the top edge. */
+html.music-style .musicDock :is([data-part="list-header"], .hero:has(> .hero-bg)) {
+  margin-top: calc(-1 * var(--page-top));
+  border-radius: 0;
+}
+html.music-style:not(.liquid-glass) [data-part="sidebar"].music {
+  background: #232326;
+  height: calc(100% - 14px);
+}
+html.music-style .musicDock [data-part="page-frame"] { border-radius: inherit; overflow: hidden; }
+html.music-style .musicDock [data-part="page-content"] { padding-bottom: 104px; }
+html.music-style .musicDock:not(.musicWide):has([data-part="player-bar"]) [data-part="page-content"] { padding-bottom: 170px; }
+html.music-style [data-skin] :is(h1, h2, [data-part="heading"]) { letter-spacing: -.02em; }
+html.music-style [data-part="music-dock"] [data-part="tab-bar"] {
+  width: 100%;
+  max-width: 400px;
+  height: 62px;
+  padding: 4px 8.5px;
+  border-radius: 99px;
+}
+html.music-style:not(.liquid-glass) [data-part="music-dock"] [data-part="tab-bar"] {
+  background: #1c1c1e;
+}
+html.music-style [data-part="music-dock"] .tab {
+  min-width: 0;
+  color: #f5f5f7;
+  font-size: calc(11px * var(--k));
+  font-weight: 550;
+}
+html.music-style [data-part="tab-bar"] .tab > span {
+  max-width: 100%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+html.music-style body [data-part="music-dock"] [data-part="tab-bar"] .tab.on { color: #359dff; }
+html.music-style:not(.liquid-glass) [data-part="tab-bar"] .tab.on {
+  border-radius: 99px;
+  background: #101013;
+}
+html.music-style [data-part="tab-bar"] .drop { background: rgb(0 0 0 / .38); }
+html.music-style.liquid-glass body [data-part="music-dock"] [data-liquid] {
+  --opacity: calc(.44 + .50 * var(--glass-tint));
+  --blur: calc(10px + var(--glass-blur));
+  --face: 21, 21, 22;
+}

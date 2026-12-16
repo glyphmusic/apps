@@ -466,6 +466,11 @@ pub async fn dispatch(core: &Arc<Core>, cmd: &str, args: Value) -> Result<Value,
         }
         "providers_cooling" => ok(discover::providers_cooling(core)),
         "playback_status" => Ok(discover::playback_status()),
+        "set_private" => {
+            crate::private::set(opt(&args, "mins")?, req(&args, "next_song")?);
+            Ok(Value::Null)
+        }
+        "private_status" => Ok(crate::private::status()),
         "set_sleep" => {
             discover::set_sleep(core, opt(&args, "mins")?, req(&args, "end_of_song")?);
             Ok(Value::Null)
@@ -551,6 +556,7 @@ pub async fn dispatch(core: &Arc<Core>, cmd: &str, args: Value) -> Result<Value,
 
         // ---- storage / downloads / local library ----
         "offline_playable" => ok(storage::offline_playable(core, req(&args, "tracks")?).await),
+        "local_here" => ok(storage::local_here(core, req(&args, "tracks")?)),
         "download" => {
             storage::download(core, req(&args, "tracks")?);
             Ok(Value::Null)
@@ -593,6 +599,12 @@ pub async fn dispatch(core: &Arc<Core>, cmd: &str, args: Value) -> Result<Value,
         }
         "album_meta" => res(storage::album_meta(core, req(&args, "title")?, req(&args, "artist")?).await),
         "storage_stats" => res(storage::storage_stats(core).await),
+        "reset_local_data" => {
+            if core.backend_or_err()?.account().is_some() {
+                return Err("Sign out before resetting Glyph".into());
+            }
+            res(core.host.reset_local_data())
+        }
         "storage_clear" => res(storage::storage_clear(core, req(&args, "kind")?).await),
         "storage_set_download_dir" => res(storage::storage_set_download_dir(core, opt(&args, "pick")?, opt(&args, "dir")?).await),
         "pick_folders" => res(storage::pick_folders(core, opt(&args, "prompt")?).await),

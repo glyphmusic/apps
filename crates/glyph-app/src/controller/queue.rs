@@ -51,7 +51,7 @@ impl Core {
         }
         {
             let mut st = self.st();
-            if st.config.taste.enabled {
+            if st.config.taste.enabled && !crate::private::active() {
                 let now_s = glyph_core::paths::now_unix();
                 for t in tracks.iter().take(5) {
                     st.library.taste.record_intent_action(

@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.19.9 - 2026-12-16
+
+- In Settings > Appearance, customize Liquid Glass or use the Apple Music layout independently. On phones, collapse the mini player to its cover.
+- Search privately for one song or listen privately for 30 minutes, 1 hour or 3 hours. Private activity stays out of search history, recently played, statistics and recommendations. Restarting Glyph ends the session.
+- Signing in turns listening statistics back on once for accounts with an old disabled setting. New opt-outs apply across devices.
+- Crossfade starts the next song sooner when a track ends with several seconds of silence.
+- Local songs from another device appear unavailable instead of playing an online match. Tracks without artist information no longer share an invented artist.
+
 ## 0.19.8 - 2026-12-16
 
 - Settings > Appearance: put the sidebar on the left or right and the player at the bottom or top of the window. On phones, the same setting moves the profile picture (and the menu it opens) to the left or right of the top bar.

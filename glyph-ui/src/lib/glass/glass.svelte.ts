@@ -1,5 +1,6 @@
 import { MediaQuery } from "svelte/reactivity";
 import { fx } from "../ui.svelte";
+import { syncNativeGlass } from "./native";
 import { canRefract, createLens } from "./lens";
 
 // rust-glass Material::{CLEAR, REGULAR, THICK}, with a darker face for
@@ -14,10 +15,11 @@ export type Parameter = keyof typeof limits;
 const storageKey = "glyph.glass";
 
 function load() {
-  const values = { enabled: true, ...presets.regular };
+  const values = { enabled: false, musicStyle: false, ...presets.regular };
   try {
     const saved = JSON.parse(localStorage.getItem(storageKey) ?? "null");
     if (typeof saved?.enabled === "boolean") values.enabled = saved.enabled;
+    if (typeof saved?.musicStyle === "boolean") values.musicStyle = saved.musicStyle;
     for (const key of Object.keys(limits) as Parameter[]) {
       const n = saved?.[key];
       if (Number.isFinite(n)) values[key] = Math.max(0, Math.min(n, limits[key]));
@@ -36,14 +38,30 @@ export function glassActive() {
   return glass.enabled && !glassPaused();
 }
 
-export function applyGlass() {
+// Tauri's mini player is a separate WebView. Keep the two local
+// preferences in sync without changing account or plugin configuration.
+export function watchGlass() {
+  const update = (event: StorageEvent) => {
+    if (event.key === storageKey || event.key === null) Object.assign(glass, load());
+  };
+  window.addEventListener("storage", update);
+  return () => window.removeEventListener("storage", update);
+}
+
+export function applyGlass(music: boolean) {
   const root = document.documentElement;
-  root.classList.toggle("liquid-glass", glassActive());
+  const active = glassActive();
+  syncNativeGlass(active);
+  root.classList.toggle("liquid-glass", active);
+  root.classList.toggle("music-style", music);
   root.style.setProperty("--glass-blur", `${glass.blur}px`);
   root.style.setProperty("--glass-saturation", String(glass.saturation));
   root.style.setProperty("--glass-tint", String(glass.tint / 100));
   root.style.setProperty("--glass-rim", String(glass.rim / 100));
-  try { localStorage.setItem(storageKey, JSON.stringify(glass)); } catch {}
+  try {
+    const value = JSON.stringify(glass);
+    if (localStorage.getItem(storageKey) !== value) localStorage.setItem(storageKey, value);
+  } catch {}
 }
 
 // Only the raised thumb needs a lens (widgets/thumb.rs).

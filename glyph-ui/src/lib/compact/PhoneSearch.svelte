@@ -18,6 +18,7 @@
   import { profileHandle } from "../pages/search/history-filter";
   import type { SearchItem } from "../api/types";
   import { matchPluginItems, partMenu } from "../settings/plugin-parts.svelte";
+  import PrivateSearchPill from "../components/PrivateSearchPill.svelte";
   let { part, bg = 0 }: { part: "bar" | "recent" | "plugins"; bg?: number } = $props();
   // The "Plugins" filter lists all that match; "All" shows the best few on top.
   const pluginItems = $derived(part === "plugins" ? (app.searchFilter === "plugins" ? matchPluginItems(app.searchQuery, 100, true) : matchPluginItems(app.searchQuery)) : []);
@@ -65,9 +66,10 @@
     </div>
   {/each}
 {:else if !items.length}
+  <div class="hrow"><PrivateSearchPill big /></div>
   <p class="hint">{t("search.empty.sub")}</p>
 {:else}
-  <h2>{history ? t("search.history") : t("search.recently_played")}</h2>
+  <div class="hrow"><h2>{history ? t("search.history") : t("search.recently_played")}</h2><PrivateSearchPill big /></div>
   {#each items as it, i}
     <div data-part="search-recent" class="it" onclick={() => pickHistory(it)} oncontextmenu={(e) => itemMenu(e, it)} onkeydown={() => {}} role="button" tabindex="-1">
       {#if it.kind === "song"}<Cover track={it.track} size={52} radius={4} />
@@ -90,6 +92,8 @@
   .field { padding: 0 16px 8px; transition: padding-top .22s var(--ease); }
   .field.up { padding-top: 8px; }
   .hint { margin: 0; padding-top: 24px; font-size: calc(14px * var(--k)); color: var(--dim); }
+  .hrow { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+  .hrow > :global(.pp) { margin-left: auto; margin-bottom: 6px; }
   h2 { margin: 0; padding-bottom: 6px; font-size: calc(18px * var(--k)); font-weight: 700; color: var(--text); }
   .it { height: 64px; display: flex; align-items: center; gap: 12px; border-radius: 8px; transition: background-color .12s var(--ease), transform .16s var(--ease); }
   .it:active { background: rgba(255, 255, 255, .05); transform: scale(.98); }

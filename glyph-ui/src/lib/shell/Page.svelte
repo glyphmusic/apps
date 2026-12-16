@@ -12,6 +12,7 @@
   import { fadeEdges, fx, pageChrome } from "../ui.svelte";
   import ErrorCard from "../components/ErrorCard.svelte";
   import OverlayScrollbar from "./OverlayScrollbar.svelte";
+  import MusicBrowse from "../pages/MusicBrowse.svelte";
   import Home from "../pages/Home.svelte";
   import Search from "../pages/Search.svelte";
   import Library from "../pages/Library.svelte";
@@ -29,7 +30,7 @@
   import PluginPage from "../pages/PluginPage.svelte";
   import Notifications from "../pages/Notifications.svelte";
 
-  const pages = { home: Home, search: Search, library: Library, list: ListView, artist: Artist, profile: Profile, section: Section, releases: Releases, similar: Similar, stats: Stats, taste: Taste, local: Local, now_playing: NowPlaying, server: Server, notifications: Notifications, plugin: PluginPage };
+  const pages = { home: Home, new: MusicBrowse, radio: MusicBrowse, search: Search, library: Library, list: ListView, artist: Artist, profile: Profile, section: Section, releases: Releases, similar: Similar, stats: Stats, taste: Taste, local: Local, now_playing: NowPlaying, server: Server, notifications: Notifications, plugin: PluginPage };
   // Keep the existing Home cards only for a direct round trip through
   // Now Playing. Detail pages depend on route data cleared on navigation.
   const playing = $derived(app.view === "now_playing");

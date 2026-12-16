@@ -104,7 +104,7 @@
       {/if}
       <div class="qt">
         <span class="ql">{t("sp.account")}</span>
-        <span class="qs trunc">{app.account ? `@${app.account.handle}` : t("sp.overview.signed_out")}</span>
+        <span class="qs">{app.account ? `@${app.account.handle}` : t("sp.overview.signed_out")}</span>
       </div>
       <Icon name="chevron-right" size={14} color="rgba(255,255,255,.35)" />
     </button>
@@ -115,7 +115,7 @@
           <div class="qi"><Icon name="volume-2" size={16} color={au.eq_enabled ? "var(--accent)" : "rgba(255,255,255,.72)"} /></div>
           <div class="qt">
             <span class="ql">{t("sp.eq.enable")}</span>
-            <span class="qs trunc"><SwapText trunc text={au.eq_enabled ? eqPresetLabel(au.eq_preset) : t("common.off")} /></span>
+            <span class="qs"><SwapText wrap text={au.eq_enabled ? eqPresetLabel(au.eq_preset) : t("common.off")} /></span>
           </div>
         </button>
         <Tog on={au.eq_enabled} onchange={(x) => app.setConfig((c) => { c.audio.eq_enabled = x; })} label={t("sp.eq.enable")} />
@@ -126,7 +126,7 @@
           <div class="qi"><Icon name="chart-column" size={16} color={st.data_saver ? "var(--accent)" : "rgba(255,255,255,.72)"} /></div>
           <div class="qt">
             <span class="ql">{t("sp.storage.saver")}</span>
-            <span class="qs trunc"><SwapText trunc text={st.data_saver ? t("common.on") : t("common.off")} /></span>
+            <span class="qs"><SwapText wrap text={st.data_saver ? t("common.on") : t("common.off")} /></span>
           </div>
         </button>
         <Tog on={st.data_saver} onchange={(x) => app.setConfig((c) => { c.storage.data_saver = x; })} label={t("sp.storage.saver")} />

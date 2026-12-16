@@ -18,6 +18,7 @@ import { SvelteMap } from "svelte/reactivity";
 import { listId, primaryArtist, rating, sameList, sameTrack, trackKey } from "./api/types";
 import { setLang, t, tf } from "./i18n.svelte";
 import { applyUnavailableDelta, hydrateUnavailable } from "./unavailable.svelte";
+import { isElsewhere } from "./local-here.svelte";
 import { initPluginEvents } from "./settings/plugin-events.svelte";
 import { openPasted } from "./settings/migrate-state.svelte";
 import { animateUi, trimReveals } from "./ui.svelte";
@@ -83,6 +84,7 @@ class App {
     return this.playedDurations.get(track.source + ":" + track.id);
   }
   backendState = $state<BackendState>({ kind: "connecting" });
+  coverGeneration = $state(0);
   account = $state<Account | null>(null);
   update = $state<UpdateInfo | null>(null);
   /** Soft, dismissible update prompt (overlays/UpdatePrompt.svelte). Shown
@@ -280,6 +282,8 @@ class App {
   splash = $state(false);
   jamOpen = $state(false);
   sleep = $state<{ until: number | null; mins: number | null; endOfSong: boolean } | null>(null);
+  /** Private listening (overlays/private.svelte.ts); null = off. */
+  privateListen = $state<{ until: number | null; mins: number | null; nextSong: boolean } | null>(null);
 
   // ---- data pages ----
   search = $state<SearchResults>({ query: "", tracks: [], artists: [], albums: [], suggestions: [], lyric_hits: [], loading: false, more: false, errors: [] });
@@ -384,6 +388,10 @@ class App {
     });
     // The core sends only the parts that changed (`{ __patch: {..} }`); the
     // rest stays the same object, so lists that did not change do not redraw.
+    api.on("covers_cleared", () => {
+      api.trimCovers?.(0);
+      this.coverGeneration++;
+    });
     api.on("library", (l) => {
       const patch = (l as { __patch?: Partial<Library> }).__patch;
       // Rate incoming tracks before Svelte wraps them. A sidebar or folder
@@ -632,8 +640,8 @@ class App {
     }
     this.stopClockFrames?.();
     this.stopClockFrames = undefined;
-    // Inactive windows and sleep countdowns only need elapsed time.
-    if (visible && (moving || this.sleep?.until != null)) {
+    // Inactive windows and sleep / private countdowns only need elapsed time.
+    if (visible && (moving || this.sleep?.until != null || this.privateListen?.until != null)) {
       this.clockTimer = window.setTimeout(() => {
         this.clock = performance.now();
         this.scheduleClock();
@@ -779,6 +787,13 @@ class App {
   }
 
   play(tracks: Track[], index = 0, context?: string, fromListOverride?: ListKey | null) {
+    // Local songs of another device have no file here: they never play.
+    if (isElsewhere(tracks[index])) { this.toastProblem(t("local.elsewhere_play")); return; }
+    if (tracks.some(isElsewhere)) {
+      const pick = tracks[index];
+      tracks = tracks.filter((x) => !isElsewhere(x));
+      index = tracks.indexOf(pick);
+    }
     const t0 = tracks[index];
     if (!t0) return;
     this.skipHint = null;
@@ -976,6 +991,8 @@ class App {
 
   // ---- queue ----
   queueAdd(tracks: Track[], next: boolean) {
+    tracks = tracks.filter((x) => !isElsewhere(x));
+    if (!tracks.length) { this.toastProblem(t("local.elsewhere_play")); return Promise.resolve(); }
     this.toast(tracks.length === 1 ? tf(next ? "toast.play_next" : "toast.queued", { title: tracks[0].title }) : tf("toast.queued_n", { n: tracks.length }));
     return backend().call("queue_add", { tracks, next });
   }
@@ -1490,6 +1507,11 @@ class App {
   private albumCoverSeed(title: string, artist: string): Track {
     return { id: `album:${artist}:${title}`, source: "deezer", title, artist, album: title };
   }
+  /** The album's cover song: the title-only seed gives way to the first real song once the songs are known. */
+  private realAlbumCover(cover: Track | null | undefined, tracks: Track[]): Track | null {
+    if (cover && !cover.id.startsWith("album:")) return cover;
+    return tracks[0] ?? cover ?? null;
+  }
   private albumReleaseMeta(title: string, artist: string): { kind?: ReleaseKind; tracks?: number | null } | null {
     const tl = title.trim().toLowerCase();
     const al = primaryArtist(artist).trim().toLowerCase();
@@ -1576,7 +1598,7 @@ class App {
     // Seen before: show the cached songs at once, refresh quietly behind them.
     const cached = albumCacheGet(l.title, l.artist);
     if (cached?.length && this.view === "list" && this.openList?.kind === "album" && sameList(this.openList, l) && !this.openList.tracks.length) {
-      this.openList = { ...this.openList, tracks: cached, cover: this.openList.cover ?? cached[0] ?? null, loading: false };
+      this.openList = { ...this.openList, tracks: cached, cover: this.realAlbumCover(this.openList.cover, cached), loading: false };
     }
     return backend().call<Track[]>("album", { title: l.title, artist: l.artist }).then((full) => {
       if (full?.length) albumCachePut(l.title, l.artist, $state.snapshot(full) as Track[]);
@@ -1584,13 +1606,14 @@ class App {
         // A failed refresh never empties a list that already shows songs.
         const tracks = full?.length ? full : this.openList.tracks;
         if (cached?.length && full?.length && sameTrackKeys(full, this.openList.tracks)) {
-          if (this.openList.loading) this.openList = { ...this.openList, loading: false };
+          const cover = this.realAlbumCover(this.openList.cover, this.openList.tracks);
+          if (this.openList.loading || cover !== this.openList.cover) this.openList = { ...this.openList, cover, loading: false };
           return;
         }
         this.openList = {
           ...this.openList,
           tracks,
-          cover: this.openList.cover ?? l.cover ?? tracks[0] ?? null,
+          cover: this.realAlbumCover(this.openList.cover ?? l.cover, tracks),
           loading: false,
         };
       }

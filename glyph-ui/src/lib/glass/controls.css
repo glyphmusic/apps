@@ -1,0 +1,176 @@
+/* Showcase pages/buttons.rs, widgets/button.rs. Use a single glass
+   surface for a group, translucent fills for controls already on glass. */
+html.liquid-glass {
+  --rg-surface: rgb(29 30 35 / calc(.38 + .48 * var(--glass-tint)));
+  --rg-filter: blur(max(4px, var(--glass-blur))) saturate(var(--glass-saturation));
+  --rg-prominent: color-mix(in srgb, var(--accent) 86%, #f5f5f7);
+  --rg-focus: color-mix(in srgb, var(--accent) 55%, transparent);
+}
+
+/* Preserve the layout's existing small, regular and large hit areas. */
+html.liquid-glass body :is(
+  button[data-glass-control], button[data-part="filter"], button.btn.text,
+  button.ib, button.tb, button.ia[aria-label], button.hi, button.cbtn,
+  button.fb, button.follow, button.plus, button.act-ic, button.act-pill,
+  button.pill-btn, button.loop-pill, button.tbtn, button.save, button.pl,
+  button.s-btn, button.reset, button.close, .hero .acts button.act,
+  :is(.ways, .form) button.pb, button.pchip[role="radio"],
+  button.swatch[aria-pressed], button.th[aria-pressed], .swatches button.sw,
+  button.play, button.bar-play, button.center-play, button[data-control="play"],
+  button[data-part="play-button"], [role="button"].p34,
+  button.act:is(.sec, .pri), [data-part="transport"] > button,
+  [data-part="title-start"] button.nb, [data-part="title-end"] :is(.install,.gs)
+) {
+  --rg-button: 1;
+  border-radius: 999px;
+}
+
+html.liquid-glass body button.btn[data-glass-control] {
+  font-weight: 600;
+  gap: 7px;
+}
+html.liquid-glass body button.btn.text { color: var(--accent); }
+html.liquid-glass body :is(.ways, .form) button.pb {
+  color: #101013;
+  background-color: var(--rg-prominent);
+  box-shadow: var(--rg-edge);
+}
+html.liquid-glass body button.btn.danger {
+  color: var(--danger);
+  background-color: color-mix(in srgb, var(--danger) 14%, transparent);
+}
+html.liquid-glass body :is(button.fb, button.follow, button.hi, button.act-pill,
+  button.pill-btn, button.act.sec, button.act-ic, button.plus, button.ia[aria-label],
+  button.s-btn, button.reset, button.close, .hero .acts button.act,
+  [data-part="history"]) {
+  background-color: var(--rg-fill);
+  box-shadow: var(--rg-edge);
+}
+html.liquid-glass body :is(button.fb, button.hi, button.ia[aria-label], button.pill-btn,
+  [data-part="history"]):not(:where([data-liquid], [role="dialog"], [data-part="now-playing"]) *) {
+  background-color: var(--rg-surface);
+  -webkit-backdrop-filter: var(--rg-filter);
+  backdrop-filter: var(--rg-filter);
+}
+html.liquid-glass body button:is(.ib,.tb,.ia[aria-label],.hi,.fb,.follow,.cbtn,.act-ic,.plus,.tbtn):where(:hover,:focus-visible) {
+  background-color: var(--rg-fill);
+}
+html.liquid-glass body button:is(.ib,.tb,.ia,.hi,.follow)[aria-pressed="true"],
+html.liquid-glass body button.fb.on {
+  background-color: color-mix(in srgb, var(--accent) 18%, rgb(20 20 24 / .54));
+}
+
+/* Preserve the swatch's actual colour. A tinted well marks the selection. */
+html.liquid-glass body :is(.swatches button.sw, button.swatch[aria-pressed], .sw .th) {
+  border-color: transparent;
+  box-shadow: var(--rg-edge);
+}
+html.liquid-glass body :is(button.swatch[aria-pressed="true"], .sw .th.on) {
+  background-color: var(--rg-strong);
+  box-shadow: var(--rg-edge), 0 0 0 2px var(--rg-focus);
+}
+html.liquid-glass body .sw .th .ring.solid { box-shadow: var(--rg-edge); }
+html.liquid-glass body button[role="radio"]:is(.mode, .pchip, .opt) {
+  background-color: rgb(170 178 195 / .09);
+  box-shadow: var(--rg-edge);
+}
+html.liquid-glass body button[role="radio"]:is(.mode, .pchip, .opt):hover:not(:disabled) {
+  background-color: var(--rg-fill);
+}
+html.liquid-glass body button[role="radio"]:is(.mode, .pchip, .opt)[aria-checked="true"] {
+  background-color: color-mix(in srgb, var(--accent) 18%, var(--rg-fill));
+}
+
+/* Player, playlist, album, lyrics and video transport. Keep the loading
+   ring and play/pause glyph in the same foreground throughout a swap. */
+html.liquid-glass body :is(button[data-control="play"], button[data-part="play-button"],
+  button.play, button.bar-play, button.center-play, [role="button"].p34, button.act.pri
+):not(:where([data-part="mini-bar"]:not(.stacked) *, [data-part="music-dock"] *)) {
+  --rg-play-ink: #101013;
+  color: #101013;
+  background: var(--rg-light, linear-gradient(165deg, rgb(255 255 255 / .12), transparent 60%)),
+    var(--rg-prominent);
+  box-shadow: var(--rg-edge), 0 3px 10px color-mix(in srgb, var(--accent) 19%, transparent);
+}
+html.liquid-glass body [data-part="player-bar"] button[data-control="play"] > i {
+  background: none;
+}
+/* Clear glass over artwork, with enough contrast even on white covers. */
+html.liquid-glass body .card button.play:has(> [data-play-glyph]),
+html.liquid-glass body .card button.save[aria-pressed],
+html.liquid-glass body .cv .pp:has(> [data-play-glyph]),
+html.liquid-glass body .ctrl-l button.cbtn:first-child,
+html.liquid-glass body [data-part="search-mix"] button.pl {
+  --rg-play-ink: #fff;
+  background: rgb(12 13 16 / calc(.46 + .32 * var(--glass-tint)));
+  box-shadow: var(--rg-edge), 0 3px 10px rgb(0 0 0 / .24);
+  -webkit-backdrop-filter: var(--rg-filter);
+  backdrop-filter: var(--rg-filter);
+}
+
+html.liquid-glass body [data-part="history"] {
+  border-radius: 999px;
+  background-color: rgb(170 178 195 / .11);
+  box-shadow: var(--rg-edge);
+}
+/* The surrounding bar already provides glass, as in showcase/player.rs. */
+html.liquid-glass body [data-part="player-bar"] [data-part="player-tools"] {
+  background: transparent;
+  padding-inline: 0;
+}
+html.liquid-glass body [data-part="now-playing"] [data-part="player-tools"] .dv {
+  padding-inline-start: 14px;
+  border-radius: inherit;
+}
+html.liquid-glass body :is([data-part="history"],[data-part="transport"],[data-part="player-tools"])
+  button:not([data-control="play"]):is(:hover,:focus-visible),
+html.liquid-glass body [data-part="mini-bar"]:not(.stacked) button.play:is(:hover,:focus-visible) {
+  background-color: var(--rg-fill);
+}
+
+/* press.rs supplies the live shape. Suppress the older scale-down while
+   leaving positioning transforms (video centring, card reveal) untouched. */
+html.liquid-glass body button.pressing:is(.btn,.ib,.tb,.ia[aria-label],.chip,.rp,.play,.big,.side,.bar-play,.nb),
+html.liquid-glass body button.pressing:is(.ib,.play,.big,.nb,.cbtn) > :is(i,.ic) {
+  transform: none;
+}
+html.liquid-glass.full-motion body [data-glass-press] {
+  translate: var(--rg-offset, 0 0);
+  scale: var(--rg-scale, 1);
+  background-image: var(--rg-light, none);
+}
+html.liquid-glass.full-motion body [data-glass-press]:not([data-liquid] *, [role="dialog"] *) {
+  -webkit-backdrop-filter: var(--rg-filter);
+  backdrop-filter: var(--rg-filter) var(--lens, saturate(1));
+}
+
+/* widgets/text_edit.rs. Single-line editors are capsules. Apply the
+   surface to the whole field, including its search icon and clear button. */
+html.liquid-glass body :is(input,textarea) { caret-color: var(--accent); }
+html.liquid-glass body :is(input,textarea)::selection {
+  background-color: color-mix(in srgb, var(--accent) 30%, transparent);
+}
+html.liquid-glass body :is(
+  [data-part="local-search-field"], [data-glass-control]:has(> input),
+  [data-part="account-setup"] .input,
+  :is(.search,.field,.srch,.fbox,.msearch,.psearch,.sbar.open,.lsbar.open):has(> input),
+  :is(.byname,.join) > input, input.lin, input.f2, [data-part="dialog"] .scroll > input, textarea
+) {
+  border-radius: var(--rg-field-radius, 999px);
+  background-color: var(--rg-fill);
+  box-shadow: var(--rg-edge);
+}
+html.liquid-glass body textarea { --rg-field-radius: 16px; }
+html.liquid-glass body :is([data-part="local-search-field"], .msearch, .sbar.open, .lsbar.open,
+  .field:has(> input), .search:has(> input)):not([data-liquid] *, [role="dialog"] *) {
+  -webkit-backdrop-filter: var(--rg-filter);
+  backdrop-filter: var(--rg-filter);
+}
+html.liquid-glass body :is([data-part="search-field"], [data-part="local-search-field"],
+  [data-part="account-setup"] .input,
+  [data-glass-control], .search, .field, .srch, .fbox, .msearch, .psearch, .sbar, .lsbar):has(> input:focus),
+html.liquid-glass body :is(.byname > input, .join > input, input.lin, input.f2,
+  [data-part="dialog"] .scroll > input, textarea):focus {
+  outline: 2px solid var(--rg-focus);
+  outline-offset: 2px;
+}
