@@ -6,7 +6,7 @@ import { t } from "../i18n.svelte";
 import { OPTIONS, pageInfo, pageShown, subtabs } from "./pages";
 import { onWeb } from "../web";
 import { isMobile } from "./util";
-import { adv, ADVANCED_ROWS, ADVANCED_SUBTABS, pageAdvanced } from "./advanced.svelte";
+import { adv, ADVANCED_SUBTABS, pageAdvanced } from "./advanced.svelte";
 
 const WEB_HIDDEN_KEYS = new Set([
   "sp.playback.mode",
@@ -42,9 +42,10 @@ const MOBILE_HIDDEN_KEYS = new Set([
 
 // OPTIONS count Playback sub-tabs the desktop way (the web player drops General).
 const PLAYBACK_TABS = ["sp.sub.general", "sp.sub.content", "settings.sources", "sp.sub.player"];
-/** An option that only shows with Advanced on (its page, sub-tab or row). */
-const advOpt = (p: SettingsPage, s: number, key: string) =>
-  pageAdvanced(p) || ADVANCED_ROWS.has(key) || ADVANCED_SUBTABS.has((p === "playback" ? PLAYBACK_TABS[s] : subtabs(p)[s]) ?? "");
+/** An option that only shows with Advanced on (its page or sub-tab). Extra
+ *  rows are always found: picking one opens its page's "More options" fold. */
+const advOpt = (p: SettingsPage, s: number, _key: string) =>
+  pageAdvanced(p) || ADVANCED_SUBTABS.has((p === "playback" ? PLAYBACK_TABS[s] : subtabs(p)[s]) ?? "");
 
 export type Found = { page: SettingsPage; sub: number; label: string; key: string };
 

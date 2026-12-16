@@ -7,13 +7,6 @@ on:
         type: string
         default: ""
 
-      release_id:
-        type: string
-        default: ""
-    secrets:
-      GLYPH_RELEASE_KEY:
-        required: false
-
 jobs:
   platform:
     strategy:
@@ -32,9 +25,6 @@ jobs:
     uses: ./.github/workflows/release-desktop.yml
     with:
       tag: ${{ inputs.tag }}
-      release_id: ${{ inputs.release_id }}
       os: ${{ matrix.os }}
       target: ${{ matrix.target }}
       ext: ${{ matrix.ext }}
-    secrets:
-      GLYPH_RELEASE_KEY: ${{ secrets.GLYPH_RELEASE_KEY }}

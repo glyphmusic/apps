@@ -19,7 +19,7 @@ import { fuzzyMatchText } from "../../fuzzy";
 //   pick_folders       { prompt }                      -> string[] | null   (native folder dialog, several allowed)
 //   local_scan         { folders: string[] }           -> { files, read, failed }
 //   local_page         { tab, dir, artist, album, query } -> LocalPage   (tab 0 folders, 1 artists, 2 albums, 3 songs; query lower-case)
-//   local_play         { tab, dir, artist, album, query, shuffle } -> void  (plays what local_page lists; everything while it lists folders / artists / albums)
+//   local_play         { tab, dir, artist, album, query, shuffle, deep } -> void  (plays what local_page lists; in a folder only its own songs unless `deep` or it has none)
 // Connect panel (ui/connect.rs; type DeviceX in lib/connect.ts)
 //   devices_rescan     { now }                         -> DeviceX[]  (search the network; resolves when the search is over)
 //   device_select      { id }                          -> DeviceX[]  (play on a found device)
@@ -155,11 +155,19 @@ function localTracks(ctx: DemoCtx, a: Record<string, any>): Track[] {
   const files = localFiles(ctx), q = String(a.query ?? "");
   if (a.tab === 0) {
     const inside = a.dir ? files.filter((f) => f.dir === a.dir || f.dir.startsWith(`${a.dir}/`)) : files;
-    return (a.dir ? inside : files).map((f) => f.track).filter((t) => matches(t, q));
+    const direct = a.dir && !a.deep && !q ? inside.filter((f) => f.dir === a.dir) : [];
+    return (direct.length ? direct : inside).map((f) => f.track).filter((t) => matches(t, q));
   }
   if (a.tab === 1) return files.map((f) => f.track).filter((t) => (a.artist ? t.artist === a.artist : !q || fuzzyMatchText(t.artist, q)));
   if (a.tab === 2) return files.map((f) => f.track).filter((t) => (a.album ? t.album === a.album[0] && t.artist === a.album[1] : true));
   return files.map((f) => f.track).filter((t) => matches(t, q));
+}
+
+/** Folders directly in `dir` that hold songs. */
+function subfolders(files: { dir: string }[], dir: string): number {
+  const s = new Set<string>();
+  for (const f of files) if (f.dir.startsWith(`${dir}/`)) s.add(f.dir.slice(dir.length + 1).split("/")[0]);
+  return s.size;
 }
 
 function localPage(ctx: DemoCtx, a: Record<string, any>): LocalPage {
@@ -167,13 +175,13 @@ function localPage(ctx: DemoCtx, a: Record<string, any>): LocalPage {
   const page: LocalPage = { total: files.length, progress: scanned > Date.now() ? [Math.round((1 - (scanned - Date.now()) / 1400) * files.length), files.length] : null, dirs: [], artists: [], albums: [], tracks: [] };
   if (a.tab === 0) {
     if (!a.dir) {
-      page.dirs = ctx.config.local.folders.map((r) => ({ path: r, name: base(r), count: files.filter((f) => f.root === r).length }));
+      page.dirs = ctx.config.local.folders.map((r) => ({ path: r, name: base(r), count: files.filter((f) => f.root === r).length, folders: subfolders(files, r) }));
     } else {
       const here = files.filter((f) => f.dir === a.dir || f.dir.startsWith(`${a.dir}/`));
       if (!q) {
         const sub = new Map<string, number>();
         for (const f of here) if (f.dir !== a.dir) { const first = f.dir.slice(String(a.dir).length + 1).split("/")[0]; sub.set(first, (sub.get(first) ?? 0) + 1); }
-        page.dirs = [...sub].map(([name, count]) => ({ path: `${a.dir}/${name}`, name, count }));
+        page.dirs = [...sub].map(([name, count]) => ({ path: `${a.dir}/${name}`, name, count, folders: subfolders(files, `${a.dir}/${name}`) }));
         page.tracks = here.filter((f) => f.dir === a.dir).map((f) => f.track);
       } else page.tracks = here.map((f) => f.track).filter((t) => matches(t, q));
     }

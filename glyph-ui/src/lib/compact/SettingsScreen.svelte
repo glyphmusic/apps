@@ -16,7 +16,7 @@
   import { onWeb } from "../web";
   import Tog from "../settings/Tog.svelte";
   import Chip from "../components/Chip.svelte";
-  import { adv, advGrow, setAdvanced, subHidden } from "../settings/advanced.svelte";
+  import { adv, advGrow, revealOption, setAdvanced, subHidden } from "../settings/advanced.svelte";
   import { GROUPS, PAGE_WORDS, pageComponent, pageInfo, pageShown, subtabIcon, subtabs } from "../settings/pages";
   import { crumb, findOptions, hiddenHits, pluginHint } from "../settings/search";
   import { flashOption } from "../settings/settings.svelte";
@@ -73,8 +73,9 @@
     searchEl?.focus();
   }
   function closeSearch() { phone.settingsSearch = false; phone.settingsQuery = ""; }
-  function pick(f: { page: SettingsPage; sub: number; label: string }) {
+  function pick(f: { page: SettingsPage; sub: number; label: string; key: string }) {
     searchEl?.blur();
+    revealOption(f.page, f.key);
     flashOption(f.label);
     app.settingsPage = f.page;
     phone.settingsSub = f.sub;

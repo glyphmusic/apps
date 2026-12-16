@@ -831,7 +831,7 @@ pub async fn local_page(
     let q = query.unwrap_or_default();
     let roots: Vec<PathBuf> = core.st().config.local.folders.iter().map(PathBuf::from).collect();
     let (mut dirs, mut artists, mut albums, mut tracks) = (Vec::<Value>::new(), Vec::<Value>::new(), Vec::<Value>::new(), Vec::<Track>::new());
-    let dir_json = |p: &Path, n: usize| json!({ "path": p.to_string_lossy(), "name": dir_name(p), "count": n });
+    let dir_json = |p: &Path, n: usize| json!({ "path": p.to_string_lossy(), "name": dir_name(p), "count": n, "folders": lib.subfolders_in(p) });
     match tab {
         0 => match dir {
             // The music folders themselves, with their counts.
@@ -894,14 +894,19 @@ pub async fn local_play(
     album: Option<(String, String)>,
     query: Option<String>,
     shuffle: Option<bool>,
+    deep: Option<bool>,
 ) -> Res {
     let b = core.backend_or_err()?;
     let lib = b.local_library();
     let q = query.unwrap_or_default();
     let tracks: Vec<Track> = match tab {
         0 => match dir {
-            // Everything below the folder, like the GPUI page.
-            Some(d) => filtered(lib.tracks_below(Path::new(&d)), &q),
+            // The songs right in the folder; with `deep`, a search, or a
+            // folder that only holds subfolders: everything below it.
+            Some(d) => {
+                let direct = if deep.unwrap_or(false) || !q.is_empty() { Vec::new() } else { lib.folder(Path::new(&d)).tracks };
+                if direct.is_empty() { filtered(lib.tracks_below(Path::new(&d)), &q) } else { direct }
+            }
             None => filtered(lib.tracks(), &q),
         },
         1 => match artist {

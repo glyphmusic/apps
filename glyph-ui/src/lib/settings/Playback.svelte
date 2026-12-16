@@ -10,7 +10,7 @@
   import { backend } from "../api/backend";
   import { t, tf } from "../i18n.svelte";
   import Row from "./Row.svelte";
-  import Rows from "./Rows.svelte";
+  import Group from "./Group.svelte";
   import Tog from "./Tog.svelte";
   import Select from "./Select.svelte";
   import Segmented from "./Segmented.svelte";
@@ -84,7 +84,7 @@
       </div>
     {/if}
     <div class="gap"></div>
-    <Rows>
+    <Group title={t("sp.grp.sound")}>
       <Row label={t("sp.audio.dl_quality")} info={t("sp.audio.dl_quality.desc")}>
         <Select value={au.download_quality} options={qOptions} onpick={(v) => app.setConfig((c) => { c.audio.download_quality = v; })} />
       </Row>
@@ -103,34 +103,40 @@
         />
         <span class="mono val">{fade(au.crossfade_s)}</span>
       </Row>
-      <Row label={t("sp.output")} info={t("sp.output.desc")}>
-        <Select value={au.output_device} options={outputOptions} label={au.output_device ?? t("sp.output.default")} onpick={(v) => app.setConfig((c) => { c.audio.output_device = v; })} />
-      </Row>
-      <Row label={t("sp.level")} info={t("sp.level.desc")}>
-        <Select value={au.level} options={levelOptions} onpick={(v) => app.setConfig((c) => { c.audio.level = v; })} />
-      </Row>
       <Row label={t("sp.normalize")} info={t("sp.normalize.desc")}>
         <Tog on={au.normalize} onchange={(v) => app.setConfig((c) => { c.audio.normalize = v; })} label={t("sp.normalize")} />
       </Row>
-      <!-- MPD is a music daemon on a computer; phones have nothing to talk to. -->
-      {#if !mobile}
-        <Row label={t("sp.mpd")} info={t("sp.mpd.desc")} status={mpdStatus}>
-          <Field bind:value={mpdAddr} width={170} placeholder={t("sp.mpd.placeholder")} onenter={(v) => app.setConfig((c) => { c.mpd.address = v.trim(); })} onblur={(v) => v.trim() !== app.config.mpd.address && app.setConfig((c) => { c.mpd.address = v.trim(); })} />
-          <Tog on={app.config.mpd.enabled} onchange={(v) => app.setConfig((c) => { c.mpd.enabled = v; })} label={t("sp.mpd")} />
-        </Row>
-      {/if}
+    </Group>
+    <div class="gap"></div>
+    <Group title={t("sp.grp.output")}>
+      <Row label={t("sp.output")} info={t("sp.output.desc")}>
+        <Select value={au.output_device} options={outputOptions} label={au.output_device ?? t("sp.output.default")} onpick={(v) => app.setConfig((c) => { c.audio.output_device = v; })} />
+      </Row>
       <Row label={t("sp.devices")} info={t("sp.devices.desc")} status={devStatus}>
         <Tog on={app.config.devices.discovery} onchange={(v) => app.setConfig((c) => { c.devices.discovery = v; })} label={t("sp.devices")} />
       </Row>
-      <Row label={t("sp.audio.channels")} info={t("sp.audio.channels.desc")} status={au.channels === "spatial" ? t("sp.audio.channels.spatial.note") : undefined}>
-        <Segmented value={au.channels} options={channelOptions} onpick={(v) => app.setConfig((c) => { c.audio.channels = v; })} />
-      </Row>
-    </Rows>
-    <AdvHint />
+    </Group>
+    <AdvHint>
+      <Group>
+        <Row label={t("sp.level")} info={t("sp.level.desc")}>
+          <Select value={au.level} options={levelOptions} onpick={(v) => app.setConfig((c) => { c.audio.level = v; })} />
+        </Row>
+        <!-- MPD is a music daemon on a computer; phones have nothing to talk to. -->
+        {#if !mobile}
+          <Row label={t("sp.mpd")} info={t("sp.mpd.desc")} status={mpdStatus}>
+            <Field bind:value={mpdAddr} width={170} placeholder={t("sp.mpd.placeholder")} onenter={(v) => app.setConfig((c) => { c.mpd.address = v.trim(); })} onblur={(v) => v.trim() !== app.config.mpd.address && app.setConfig((c) => { c.mpd.address = v.trim(); })} />
+            <Tog on={app.config.mpd.enabled} onchange={(v) => app.setConfig((c) => { c.mpd.enabled = v; })} label={t("sp.mpd")} />
+          </Row>
+        {/if}
+        <Row label={t("sp.audio.channels")} info={t("sp.audio.channels.desc")} status={au.channels === "spatial" ? t("sp.audio.channels.spatial.note") : undefined}>
+          <Segmented value={au.channels} options={channelOptions} onpick={(v) => app.setConfig((c) => { c.audio.channels = v; })} />
+        </Row>
+      </Group>
+    </AdvHint>
   </PluginHost>
 {/if}
 
 <style>
   .val { width: 36px; text-align: right; font-size: calc(13px * var(--k)); color: rgba(255, 255, 255, .75); }
-  .gap { height: 14px; }
+  .gap { height: 20px; }
 </style>

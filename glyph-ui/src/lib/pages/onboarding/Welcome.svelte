@@ -1,10 +1,8 @@
 <script lang="ts">
-  // onboarding.rs welcome(): the note assembles out of its characters and
-  // dodges the mouse; row_h = clamp((h - 34) / 33, 3.5, 6); a mono hint
-  // (11, white 40 %) fades in at 2.2 s (not on touch).
+  import { GLYPH_MARK } from "../../overlays/splash-art";
   import NoteLogo from "../../overlays/NoteLogo.svelte";
   let { h }: { s?: number; h: number } = $props();
-  const rowH = $derived(Math.min(6, Math.max(3.5, (h - 34) / 33)));
+  const rowH = $derived(Math.min(12, Math.max(7, (h - 34) / (GLYPH_MARK.rows + 4))));
 </script>
 
 <div class="w">

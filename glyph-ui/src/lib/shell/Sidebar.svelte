@@ -13,6 +13,8 @@
   import { fly, scale, slide } from "svelte/transition";
   import { cubicOut } from "svelte/easing";
   import Icon from "../components/Icon.svelte";
+  import { onWeb } from "../web";
+  import { local as localState, openShortcut, shortcutMenu, shortcutName, shortcuts } from "../pages/local/local.svelte";
   import ListCover from "../components/ListCover.svelte";
   import ArtistAvatar from "../components/ArtistAvatar.svelte";
   import PluginSlot from "../components/PluginSlot.svelte";
@@ -22,7 +24,7 @@
   import { sameList, type ListKey } from "../api/types";
   import { admin } from "../admin/admin.svelte";
   import { mg, migrateRunning, serviceOf } from "../settings/migrate-state.svelte";
-  import { arrange, layout } from "../layout.svelte";
+  import { arrange, layout, sideRight } from "../layout.svelte";
   import { pl } from "../settings/plugins-state.svelte";
   import { iconHover } from "../icon-overrides.svelte";
   import { isPartHidden, partMenu } from "../settings/plugin-parts.svelte";
@@ -56,8 +58,10 @@
   const navParts = $derived(parts.filter((p): p is NavPart => p !== "lists"));
   const items = $derived(app.sidebarItems(5));
   const showLists = $derived(parts.includes("lists") && items.length > 0);
+  // "Local files" folders pinned on this device: above the pinned lists.
+  const localPins = $derived(parts.includes("lists") && !onWeb() ? shortcuts().filter((x) => x.pinned) : []);
   // Tooltips point away from the window edge the sidebar sits at.
-  const tipSide = $derived(horizontal ? undefined : layout.sidebarRight ? "left" : "right");
+  const tipSide = $derived(horizontal ? undefined : sideRight() ? "left" : "right");
   const showLabels = $derived(expanded && !horizontal);
   // The server dashboard shows up only for accounts the server made admins.
   $effect(() => admin.check(app.account?.handle, app.backendState.kind === "ready"));
@@ -156,8 +160,20 @@
 
   <!-- Recent lists / artists and plugin content: the only scrolling part. -->
   <div class="zone mid" data-part="shortcuts" use:scrollLinks use:fadeEdges={{ axis: horizontal ? "x" : "y", top: 10, bottom: 10, minOverflow: 8 }}>
+    {#if showLists || localPins.length}<span class="rule"></span>{/if}
+    {#each localPins as sc (sc.path)}
+      {@const title = shortcutName(sc)}
+      <button class="it" aria-label={title} class:on={app.view === "local" && localState.dir === sc.path} onclick={() => openShortcut(sc.path)} oncontextmenu={(e) => shortcutMenu(e, sc.path)}
+        use:tip={{ label: showLabels ? "" : `${title} · ${t("ctx.pinned")}`, side: tipSide }}>
+        <span class="cov">
+          <span class="lcv" style:width="{expanded ? 32 : 36}px" style:height="{expanded ? 32 : 36}px"><Icon name={sc.icon ?? "folder"} size={expanded ? 16 : 18} color="var(--dim)" /></span>
+          <span class="pinb" transition:scale={{ duration: 160, start: 0.6 }} aria-hidden="true"><Icon name="pin-fill" size={9} /></span>
+        </span>
+        {#if showLabels}<span class="lab trunc">{title}</span>{/if}
+      </button>
+    {/each}
+    {#if localPins.length && showLists}<span class="rule pins"></span>{/if}
     {#if showLists}
-      <span class="rule"></span>
       {#each items as it, i}
         {@const title = it.kind === "list" ? app.listTitle(it.list) : it.name}
         {@const pinned = it.kind === "list" && app.isPinned(it.list)}
@@ -247,6 +263,7 @@
   .it.on { background: var(--active); }
   .ico { flex: none; display: grid; place-items: center; transition: transform .3s cubic-bezier(.33, 1, .68, 1); }
   .cov { position: relative; display: inline-flex; flex: none; }
+  .lcv { display: grid; place-items: center; border-radius: 6px; background: rgba(var(--ink), .08); }
   .pinb { position: absolute; right: -4px; bottom: -4px; width: 16px; height: 16px; border-radius: 50%; display: grid; place-items: center; background: var(--accent); color: #fff; box-shadow: 0 0 0 2px var(--sb-bg, #000); }
   .rule.pins { opacity: .6; }
   .lab { flex: 1; min-width: 0; font-size: var(--sm); font-weight: 500; color: var(--dim); text-align: left; transition: color .12s ease-out; }

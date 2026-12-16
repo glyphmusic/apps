@@ -11,12 +11,12 @@
   import { onMount, tick, untrack } from "svelte";
   import { app } from "../state.svelte";
   import { retainPlayer } from "../player-retention.svelte";
-  import { listId } from "../api/types";
+  import { listId, trackKey } from "../api/types";
   import { onWeb } from "../web";
   import { openInstallSheet, pwa } from "../pwa.svelte";
   import { unreadCount } from "../notifications.svelte";
   import { jam } from "../jam.svelte";
-  import { press } from "../ui.svelte";
+  import { fx, press } from "../ui.svelte";
   import { t, tf } from "../i18n.svelte";
   import { playListTracks, playingFrom } from "../pages/lists/actions";
   import { checkScope, sheetPosition } from "../pages/lists/doctor-position";
@@ -24,6 +24,7 @@
   import { warmCovers } from "../components/Cover.svelte";
   import { ensureCoverPalette } from "./cover-palette.svelte";
   import Icon from "../components/Icon.svelte";
+  import { sideRight } from "../layout.svelte";
   import Header from "./Header.svelte";
   import IconAction from "./IconAction.svelte";
   import ProfileAvatar from "../pages/profile/Avatar.svelte";
@@ -43,6 +44,7 @@
   import NowPlayingSheet from "./NowPlayingSheet.svelte";
   import LyricsView from "./LyricsView.svelte";
   import VideoPickerSheet from "./VideoPickerSheet.svelte";
+  import SongCreditsSheet from "./SongCreditsSheet.svelte";
   import BottomSheet from "./BottomSheet.svelte";
   import SettingsScreen from "./SettingsScreen.svelte";
   import ShareSheet from "./ShareSheet.svelte";
@@ -60,6 +62,21 @@
   onMount(() => installCompactLongPress());
 
   const keepPlayer = retainPlayer(() => phone.npOpen || phone.npRise > 0 || phone.npMounted);
+  // Keep the current song's controls ready on Android. Rebuilding the icon
+  // masks and measuring the layout inside pointerdown delays the click.
+  let preparedTrack = $state<string | null>(null);
+  const warmTrack = $derived(app.platform === "android" &&
+    !app.onboarding && !app.videoMode && !fx.reduce && !app.config.storage.data_saver &&
+    app.player.current ? trackKey(app.player.current) : null);
+  $effect(() => {
+    if (!warmTrack || typeof requestIdleCallback !== "function") return;
+    const key = warmTrack;
+    const idle = requestIdleCallback(() => { preparedTrack = key; }, { timeout: 500 });
+    return () => {
+      cancelIdleCallback(idle);
+      preparedTrack = null;
+    };
+  });
 
   // Now Playing from shared code (shortcuts, menus) opens the sheet instead.
   $effect(() => {
@@ -70,6 +87,10 @@
   });
   $effect(() => { if (!app.player.current) { phone.npOpen = false; phone.lyricsOpen = false; phone.videoPickerOpen = false; app.videoMode = false; } });
   $effect(() => { if (!app.settingsOpen) phone.settingsInPage = false; });
+  $effect(() => {
+    if (phone.songCredits && (!phone.npOpen || phone.songCredits.track.id !== app.player.current?.id ||
+        phone.songCredits.track.source !== app.player.current?.source)) phone.songCredits = null;
+  });
   // The next songs' covers are ready before the queue or Now Playing opens,
   // so those sheets slide in without loading pictures on the way.
   $effect(() => {
@@ -213,6 +234,7 @@
   const barAlwaysTitled = $derived(
     app.view === "server" ||
     app.view === "taste" ||
+    app.view === "local" ||
     app.view === "releases" ||
     app.view === "similar" ||
     app.view === "notifications" ||
@@ -339,7 +361,7 @@
     <aside class="rail" data-part="side-rail">
       <TabBar vertical />
       <span class="rsp"></span>
-      {#if app.player.current}<div transition:slide={{ duration: 200 }}><MiniBar stacked /></div>{/if}
+      {#if app.player.current}<div transition:slide={{ duration: 200 }}><MiniBar stacked prepare={keepPlayer.prepare} /></div>{/if}
       <div class="roff"><OfflineBar phone /></div>
     </aside>
   {/if}
@@ -363,7 +385,7 @@
     </Header>
   {:else if app.view === "search"}<PhoneSearch part="bar" />
   {:else if app.view === "library"}
-    <div class="lhd">
+    <div class="lhd" class:right={sideRight()}>
       <Header title={t("nav.library")} titleGone={phone.libSearch}>
         {#snippet actions()}
           <span class="lacts" class:gone={phone.libSearch}>
@@ -477,7 +499,7 @@
   {#snippet tabs()}<div data-guide="mobile-tabs"><TabBar /></div>{/snippet}
   <div class="bottom" data-part="mobile-dock" class:tabsFirst class:has-mini={!!app.player.current} bind:offsetHeight={phone.bottomH}>
     {#if tabsFirst}{@render tabs()}{/if}
-    {#if app.player.current}<div transition:slide={{ duration: 200 }}><MiniBar /></div>{/if}
+    {#if app.player.current}<div transition:slide={{ duration: 200 }}><MiniBar prepare={keepPlayer.prepare} /></div>{/if}
     {#if !tabsFirst}{@render tabs()}{/if}
     <div class="offrow"><OfflineBar phone /></div>
   </div>
@@ -489,7 +511,7 @@
     delay={750}
     paused={phone.npOpen || phone.drawerOpen || phone.lyricsOpen || app.settingsOpen || app.showDevices || app.showQueue}
     steps={[
-      { selector: '[data-guide="mobile-drawer"]', titleKey: "guide.mobile.drawer.title", bodyKey: "guide.mobile.drawer.body", placement: "bottom" },
+      { selector: '[data-guide="mobile-drawer"]', titleKey: "guide.mobile.drawer.title", bodyKey: sideRight() ? "guide.mobile.drawer.body_right" : "guide.mobile.drawer.body", placement: "bottom" },
       { selector: '[data-guide="mobile-devices"]', titleKey: "guide.mobile.devices.title", bodyKey: "guide.mobile.devices.body", placement: "bottom" },
       { selector: '[data-part="mini-bar"]', titleKey: "guide.mobile.bar.title", bodyKey: "guide.mobile.bar.body", placement: "top" },
       { selector: '[data-guide="mobile-tabs"]', titleKey: "guide.mobile.nav.title", bodyKey: "guide.mobile.nav.body", placement: "top" },
@@ -502,9 +524,12 @@
 {/if}
 
 <div class="compact-overlays" class:hidden={hideShell} class:covered={phone.npMounted}>
-  {#if keepPlayer() && app.player.current}<NowPlayingSheet />{/if}
+  {#if (keepPlayer() || (preparedTrack && preparedTrack === warmTrack)) && app.player.current}
+    <NowPlayingSheet standby={!keepPlayer()} />
+  {/if}
   {#if phone.lyricsOpen && app.player.current}<LyricsView />{/if}
   {#if phone.videoPickerOpen && app.player.current}<VideoPickerSheet />{/if}
+  {#if phone.songCredits}<SongCreditsSheet {...phone.songCredits} />{/if}
   {#if app.showQueue || app.showDevices}<BottomSheet />{/if}
   {#if offline.sheetOpen}<OfflineSheet />{/if}
   {#if phone.drawerOpen}<Drawer />{/if}
@@ -538,6 +563,9 @@
   .lsbar { position: absolute; top: 10px; right: 68px; width: 40px; height: 40px; border-radius: 10px; display: flex; align-items: center; overflow: hidden; background: rgba(255, 255, 255, 0); transition: width .28s cubic-bezier(.2, .8, .2, 1), right .28s cubic-bezier(.2, .8, .2, 1), background-color .2s ease-out; }
   .lsbar:not(.open):active { background: rgba(255, 255, 255, .08); }
   .lsbar.open { right: 16px; width: calc(100% - 84px); background: rgba(255, 255, 255, .08); }
+  /* Profile picture on the right: the button sits one place further left and grows up to the picture from the left edge. */
+  .lhd.right .lsbar { right: 120px; }
+  .lhd.right .lsbar.open { right: 68px; }
   .lsi { flex: none; width: 40px; height: 40px; display: grid; place-items: center; }
   .lsbar input { flex: 1; min-width: 0; height: 100%; border: 0; outline: 0; background: none; font-size: calc(15px * var(--k)); color: #fff; opacity: 0; pointer-events: none; transition: opacity .16s ease-out; }
   .lsbar.open input { opacity: 1; pointer-events: auto; transition-delay: .1s; }

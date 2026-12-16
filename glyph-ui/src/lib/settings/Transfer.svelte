@@ -70,18 +70,12 @@
     <Row label={t("sp.transfer.code")} info={t("sp.transfer.code.desc")}>
       <Button onclick={copy}>{t("sp.transfer.code.button")}<Icon name="copy" size={14} color={ICON} /></Button>
     </Row>
-    <Row label={t("sp.transfer.file")} info={t("sp.transfer.file.desc")}>
-      <Button onclick={save}>{t("sp.transfer.file.button")}<Icon name="download" size={14} color={ICON} /></Button>
-    </Row>
   </Rows>
   <SectionLabel text={t("sp.transfer.apply")} />
   <Rows>
     <Row label={t("sp.transfer.import")} info={t("sp.transfer.import.desc")}>
       <Field bind:value={code} width={200} placeholder={t("sp.transfer.placeholder")} onenter={apply} label={t("sp.transfer.import")} />
       <Button onclick={apply}>{t("sp.transfer.import.button")}</Button>
-    </Row>
-    <Row label={t("sp.transfer.open")} info={t("sp.transfer.open.desc")}>
-      <Button onclick={openFile}>{t("sp.transfer.open.button")}<Icon name="folder-open" size={14} color={ICON} /></Button>
     </Row>
     {#if undo}
       <Row label={t("sp.transfer.undo")} info={t("sp.transfer.undo.desc")}>
@@ -98,7 +92,16 @@
       </Row>
     </Rows>
   {/if}
-  <AdvHint />
+  <AdvHint>
+    <Rows>
+      <Row label={t("sp.transfer.file")} info={t("sp.transfer.file.desc")}>
+        <Button onclick={save}>{t("sp.transfer.file.button")}<Icon name="download" size={14} color={ICON} /></Button>
+      </Row>
+      <Row label={t("sp.transfer.open")} info={t("sp.transfer.open.desc")}>
+        <Button onclick={openFile}>{t("sp.transfer.open.button")}<Icon name="folder-open" size={14} color={ICON} /></Button>
+      </Row>
+    </Rows>
+  </AdvHint>
 </div>
 
 <style>

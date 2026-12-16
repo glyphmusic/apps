@@ -19,7 +19,6 @@
   import SectionLabel from "./SectionLabel.svelte";
   import Select from "./Select.svelte";
   import AdvHint from "./AdvHint.svelte";
-  import { adv, advGrow } from "./advanced.svelte";
 
   const web = onWeb();
   const editable = $derived(app.platform !== "android" && app.platform !== "ios" && !app.compact);
@@ -138,20 +137,21 @@
     <SectionLabel text={t("sp.keys.group.fixed")} />
     <Rows>{#each fixed as [label, k] (label)}<Row label={t(label)}>{@render combo(k)}</Row>{/each}</Rows>
   </div>
-  {#if editable && adv.on}
-    <div class="grp" transition:advGrow>
-      <SectionLabel text={t("sp.keys.group.mouse")} />
-      <Rows>
-        <Row label={t("sp.player.wheel_seek")} info={t("sp.player.wheel_seek.desc")}>
-          <Select value={ui.wheel_seek_s} options={seekOpts} onpick={(v) => app.setConfig((c) => { c.ui.wheel_seek_s = v; })} />
-        </Row>
-        <Row label={t("sp.player.wheel_volume")} info={t("sp.player.wheel_volume.desc")}>
-          <Select value={ui.wheel_volume_pct} options={volOpts} onpick={(v) => app.setConfig((c) => { c.ui.wheel_volume_pct = v; })} />
-        </Row>
-      </Rows>
-    </div>
+  {#if editable}
+    <AdvHint>
+      <div class="grp">
+        <SectionLabel text={t("sp.keys.group.mouse")} />
+        <Rows>
+          <Row label={t("sp.player.wheel_seek")} info={t("sp.player.wheel_seek.desc")}>
+            <Select value={ui.wheel_seek_s} options={seekOpts} onpick={(v) => app.setConfig((c) => { c.ui.wheel_seek_s = v; })} />
+          </Row>
+          <Row label={t("sp.player.wheel_volume")} info={t("sp.player.wheel_volume.desc")}>
+            <Select value={ui.wheel_volume_pct} options={volOpts} onpick={(v) => app.setConfig((c) => { c.ui.wheel_volume_pct = v; })} />
+          </Row>
+        </Rows>
+      </div>
+    </AdvHint>
   {/if}
-  {#if editable}<AdvHint />{/if}
 </div>
 
 <style>

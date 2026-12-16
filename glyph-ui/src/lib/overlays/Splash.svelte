@@ -1,19 +1,13 @@
 <script lang="ts">
-  // ui/splash.rs Splash::element / paint: ASCII characters stream in from
-  // beyond the window edges in six curved currents and assemble the Glyph
-  // note in the centre; then the black lifts off (2.45 s in, 0.45 s out).
-  // Every character is real text on a canvas (bold mono, size row_h x 0.95,
-  // row_h = 26 % of the smaller window side / 29 rows, clamped 5..11 px;
-  // white 96 %, pink in the accent). A click skips; when done
-  // `app.splash = false`. With reduced motion it does not play at all.
   import { onMount } from "svelte";
   import { app } from "../state.svelte";
   import { animateUi, fx } from "../ui.svelte";
-  import { ART, CELL_ASPECT, currentSplash, easeInOut, makeParticles, pathAt, REST, smooth, T_OUT, T_OUT_START, TOTAL, TRAIL } from "./splash-art";
+  import { GLYPH_MARK, MARK_FONT_SCALE, CELL_ASPECT, currentSplash, easeInOut, makeParticles, pathAt, REST, smooth, T_OUT, T_OUT_START, TOTAL, TRAIL } from "./splash-art";
 
   let cv: HTMLCanvasElement;
-  // Glyph's note, or a plugin look's picture (remembered from the last start).
+  // Glyph's mark, or a plugin look's picture (remembered from the last start).
   const art = currentSplash();
+  const mark = art === GLYPH_MARK;
   const COLS = art.cols, ROWS = art.rows;
   const parts = makeParticles(art);
 
@@ -35,8 +29,7 @@
     const safetyTimer = window.setTimeout(finish, (TOTAL / art.speed + 1.5) * 1000);
     skip = finish;
 
-    // Pre-render the 5 unique characters in white and accent once per scale
-    // so each frame uses fast drawImage blits instead of 1,200+ fillText calls.
+    // Cache each character and colour once per scale.
     let cacheKey = "";
     let cachePad = 0;
     let cacheSw = 0;
@@ -44,13 +37,13 @@
     const sprites = new Map<string, HTMLCanvasElement>();
     const buildSprites = (rowH: number, cellW: number, dpr: number) => {
       const accent = getComputedStyle(document.documentElement).getPropertyValue("--accent").trim() || "#ff5fd2";
-      const fontSpec = `700 ${rowH * 0.95}px "JetBrains Mono", Consolas, monospace`;
+      const fontSpec = `700 ${rowH * (mark ? MARK_FONT_SCALE : 0.95)}px "JetBrains Mono", Consolas, monospace`;
       const fontReady = document.fonts ? document.fonts.check(fontSpec) : true;
       const key = `${rowH.toFixed(2)}:${dpr}:${accent}:${fontReady}`;
       if (key === cacheKey) return true;
       cacheKey = key;
       sprites.clear();
-      cachePad = Math.ceil(rowH * 0.2);
+      cachePad = Math.ceil(rowH * (mark ? 0.5 : 0.2));
       cacheSw = Math.ceil(cellW) + cachePad * 2;
       cacheSh = Math.ceil(rowH) + cachePad * 2;
       for (const p of parts) {
@@ -63,9 +56,10 @@
         if (!sctx) return false;
         sctx.setTransform(dpr, 0, 0, dpr, 0, 0);
         sctx.font = fontSpec;
-        sctx.textBaseline = "top";
+        sctx.textBaseline = mark ? "middle" : "top";
+        sctx.textAlign = mark ? "center" : "left";
         sctx.fillStyle = p.pink ? accent : "#f5f5f5";
-        sctx.fillText(p.ch, cachePad, cachePad);
+        sctx.fillText(p.ch, cachePad + (mark ? cellW / 2 : 0), cachePad + (mark ? rowH / 2 : 0));
         sprites.set(k, sc);
       }
       return true;
@@ -84,9 +78,8 @@
         ctx.fillRect(0, 0, w, h);
 
         // The note is about a quarter of the smaller window side tall.
-        // A look's smaller picture may draw bigger characters than the note.
-        const rowH = Math.min(art.art === ART ? 11 : 28, Math.max(5, (Math.min(w, h) * 0.26) / ROWS));
-        const cellW = rowH / CELL_ASPECT, cellH = rowH;
+        const rowH = Math.min(28, Math.max(5, (Math.min(w, h) * 0.26) / ROWS));
+        const cellW = mark ? rowH : rowH / CELL_ASPECT, cellH = rowH;
         if (!buildSprites(rowH, cellW, dpr)) { finish(); return; }
         const cx = w / 2, cy = h / 2;
         const o = { cx, cy, reach: Math.max(w, h) * 0.78, lane: 120, left: cx - (COLS * cellW) / 2, top: cy - (ROWS * cellH) / 2, cellW, cellH };

@@ -35,6 +35,7 @@ import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewParent;
+import android.view.WindowManager;
 import android.webkit.JavascriptInterface;
 import android.webkit.RenderProcessGoneDetail;
 import android.webkit.ValueCallback;
@@ -203,6 +204,7 @@ public class MainActivity extends AppCompatActivity {
         }
     };
     private WebView webView;
+    private boolean playerRateRequested;
     private boolean pageReady;
     private boolean showingFallbackError;
     /** The next page load is a self-restart (restartUi): the page shows "Glyph is restarting". */
@@ -468,6 +470,7 @@ public class MainActivity extends AppCompatActivity {
                 if (wv != webView) {
                     return;
                 }
+                setPlayerFrameRate(false, false);
                 mainFrameErrorThisLoad = false;
                 if (readyPageToken < latestPageToken.get()) {
                     pageReady = false;
@@ -587,6 +590,7 @@ public class MainActivity extends AppCompatActivity {
         if (isFinishing() || isDestroyed()) {
             return;
         }
+        setPlayerFrameRate(false, false);
         WebView old = webView;
         webView = null;
         pageReady = false;
@@ -686,7 +690,45 @@ public class MainActivity extends AppCompatActivity {
         }
     }
 
+    // A WebView animation can run entirely on the compositor, without an
+    // Android scroll or fling to tell the display that the page is moving.
+    private void setPlayerFrameRate(boolean moving, boolean performance) {
+        if (webView == null || isSheet() || Build.VERSION.SDK_INT < 31) return;
+        if (!moving && !playerRateRequested) return;
+        if (Build.VERSION.SDK_INT >= 35) {
+            webView.setRequestedFrameRate(!moving ? View.REQUESTED_FRAME_RATE_CATEGORY_DEFAULT
+                    : performance ? View.REQUESTED_FRAME_RATE_CATEGORY_NORMAL
+                    : View.REQUESTED_FRAME_RATE_CATEGORY_HIGH);
+        } else {
+            // Older versions only have a window preference. Never switch
+            // resolution or ask for a mode change that can blank the screen.
+            WindowManager.LayoutParams params = getWindow().getAttributes();
+            float requested = 0f;
+            if (moving) {
+                Display display = webView.getDisplay();
+                if (display == null || params.preferredDisplayModeId != 0 || params.preferredRefreshRate != 0f) return;
+                Display.Mode mode = display.getMode();
+                float current = mode.getRefreshRate();
+                requested = current;
+                for (float hz : mode.getAlternativeRefreshRates()) {
+                    if (hz > requested && (!performance || hz <= 60.1f)) requested = hz;
+                }
+                if (requested == current) return;
+            }
+            params.preferredRefreshRate = requested;
+            getWindow().setAttributes(params);
+        }
+        playerRateRequested = moving;
+    }
+
     private final class Bridge {
+        @JavascriptInterface
+        public void playerMotion(boolean moving, boolean performance) {
+            runOnUiThread(() -> {
+                if (!activityPaused && !isDestroyed()) setPlayerFrameRate(moving, performance);
+            });
+        }
+
         @JavascriptInterface
         public void ready(int token) {
             runOnUiThread(() -> markBridgeReady(token));
@@ -1350,6 +1392,7 @@ public class MainActivity extends AppCompatActivity {
     @Override
     protected void onStop() {
         activityPaused = true;
+        setPlayerFrameRate(false, false);
         if (countedVisible) {
             countedVisible = false;
             visibleActivities = Math.max(0, visibleActivities - 1);
@@ -1990,6 +2033,87 @@ public class MainActivity extends AppCompatActivity {
             Log.w("glyph", "cannot read the picked file", e);
             return null;
         }
+    }
+
+    /** Permission that lets Rust read songs in shared folders by path. */
+    private static String audioPermission() {
+        return Build.VERSION.SDK_INT >= 33 ? Manifest.permission.READ_MEDIA_AUDIO : Manifest.permission.READ_EXTERNAL_STORAGE;
+    }
+
+    /**
+     * Picks a music folder for "Local files" (system folder picker). The
+     * answer goes to nativeFilePicked: the folder's path, null when
+     * cancelled, or "" when reading music was not allowed or the folder has
+     * no path (for example a cloud folder).
+     */
+    public void gpuiPickFolder() {
+        runOnUiThread(() -> {
+            if (checkSelfPermission(audioPermission()) == PackageManager.PERMISSION_GRANTED) {
+                launchFolderPicker();
+            } else {
+                try {
+                    audioPermissionLauncher.launch(audioPermission());
+                } catch (Exception e) {
+                    nativeFilePicked("");
+                }
+            }
+        });
+    }
+
+    private void launchFolderPicker() {
+        try {
+            folderPickLauncher.launch(new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE));
+        } catch (Exception e) {
+            Log.w("glyph", "folder picker unavailable", e);
+            nativeFilePicked(null);
+        }
+    }
+
+    private final ActivityResultLauncher<String> audioPermissionLauncher =
+            registerForActivityResult(new ActivityResultContracts.RequestPermission(), granted -> {
+                if (granted) {
+                    launchFolderPicker();
+                } else {
+                    nativeFilePicked("");
+                }
+            });
+
+    private final ActivityResultLauncher<Intent> folderPickLauncher =
+            registerForActivityResult(new ActivityResultContracts.StartActivityForResult(), result -> {
+                Uri uri = result.getResultCode() == RESULT_OK && result.getData() != null ? result.getData().getData() : null;
+                if (uri == null) {
+                    nativeFilePicked(null);
+                    return;
+                }
+                String path = treePath(uri);
+                nativeFilePicked(path == null ? "" : path);
+            });
+
+    /**
+     * File path of a folder from the system picker: "primary:Music" is
+     * /storage/emulated/0/Music, "1234-ABCD:Music" an SD card. Null for
+     * folders of other apps (cloud drives), which have no path.
+     */
+    private static String treePath(Uri uri) {
+        if (!"com.android.externalstorage.documents".equals(uri.getAuthority())) {
+            return null;
+        }
+        String id;
+        try {
+            id = android.provider.DocumentsContract.getTreeDocumentId(uri);
+        } catch (Exception e) {
+            return null;
+        }
+        int colon = id.indexOf(':');
+        if (colon < 0) {
+            return null;
+        }
+        String volume = id.substring(0, colon);
+        String rest = id.substring(colon + 1);
+        String base = "primary".equalsIgnoreCase(volume)
+                ? android.os.Environment.getExternalStorageDirectory().getAbsolutePath()
+                : "/storage/" + volume;
+        return rest.isEmpty() ? base : base + "/" + rest;
     }
 
     /** Opens the Android share sheet with a link or text (phone share menu, "More"). */

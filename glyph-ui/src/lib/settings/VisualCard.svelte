@@ -2,7 +2,7 @@
   // Flat dark surface card for visual settings previews. Registers its label
   // (and any extra labels) with PluginHost and highlights + scrolls into view
   // when picked from the settings search.
-  import { getContext, onMount, type Snippet } from "svelte";
+  import { getContext, onMount, setContext, type Snippet } from "svelte";
   import { slide } from "svelte/transition";
   import Icon from "../components/Icon.svelte";
   import { tip } from "../ui.svelte";
@@ -31,12 +31,17 @@
 
   // Phones: the explanation under the label (two lines, a tap shows all).
   // Desktop: clicking the header or its (i) expands the description inline.
+  // Rows inside sit flat on this card.
+  setContext("settings-card", true);
   let more = $state(false);
   let open = $state(false);
   const expandable = $derived(!!info && !inlineTips());
   const host = getContext<PluginHost | undefined>("plugin-host");
   let el: HTMLDivElement | undefined = $state();
 
+  // Inside an open "More options" fold the fold already is the card.
+  const inFold = getContext<(() => boolean) | undefined>("adv-fold");
+  const flat = $derived(inFold?.() ?? false);
   const allLabels = $derived([label, ...extraLabels]);
   const hidden = $derived(hiddenLabels().has(label) || hiddenAdvancedLabels().has(label));
   const lit = $derived(sui.flash != null && allLabels.includes(sui.flash.label));
@@ -58,7 +63,7 @@
 </script>
 
 {#if !hidden}
-  <div class="vcard" class:lit class:dim bind:this={el} transition:advGrow>
+  <div class="vcard" class:lit class:dim class:flat bind:this={el} transition:advGrow>
     <div class="head">
       <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
       <div class="lt" class:expandable onclick={() => { if (expandable) open = !open; }}>
@@ -101,6 +106,12 @@
     transition: opacity .2s ease-out;
   }
   .vcard.dim { opacity: .45; }
+  .vcard.flat { padding: 16px 0; border-radius: 0; background: none; }
+  .vcard.flat.lit { animation-name: vflash-flat; }
+  @keyframes vflash-flat {
+    0%, 39% { background: rgba(var(--accent-rgb, 255, 95, 210), .14); }
+    100% { background: rgba(var(--accent-rgb, 255, 95, 210), 0); }
+  }
   .vcard.lit { animation: vflash 1.8s linear forwards; }
   @keyframes vflash {
     0%, 39% { background: rgba(var(--accent-rgb, 255, 95, 210), .14); }

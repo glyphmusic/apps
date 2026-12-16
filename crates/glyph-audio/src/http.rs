@@ -145,6 +145,34 @@ fn credential(url: &str) -> Option<reqwest::header::HeaderValue> {
     Some(value)
 }
 
+/// Start of the error for audio the Glyph server itself turned down (YouTube
+/// off on the server, account blocked, daily limit) or could not serve. That
+/// is no expired link: fetching a new one does not help.
+pub const SERVER_REFUSED: &str = "Glyph server could not stream this song";
+
+pub fn server_refused(message: &str) -> bool {
+    message.contains(SERVER_REFUSED)
+}
+
+/// The error for a failed audio response. On the Glyph server's media routes
+/// a Glyph error (JSON with a code) or a server error is the server's own
+/// answer; only a missing or expired sign-in stays a refused link. Plain 4xx
+/// text is the source's answer passed through and keeps `HTTP <status>`.
+fn status_error(resp: reqwest::blocking::Response, glyph_media: bool) -> io::Error {
+    let status = resp.status();
+    if glyph_media {
+        let mut body = String::new();
+        let _ = resp.take(4096).read_to_string(&mut body);
+        let api = serde_json::from_str::<glyph_protocol::ApiError>(&body).ok();
+        let sign_in = api.as_ref().is_some_and(|a| matches!(a.code.as_str(), "account_required" | "token_expired" | "unauthorized"));
+        if !sign_in && (api.is_some() || status.is_server_error()) {
+            let code = api.and_then(|a| a.error_code).unwrap_or_else(|| glyph_errors::codes::GX_SRV_021.to_string());
+            return io_err(format!("{SERVER_REFUSED} (status {}) {code}", status.as_u16()));
+        }
+    }
+    io_err(format!("HTTP {status}"))
+}
+
 const CHUNK: u64 = 384 * 1024;
 // About 12 seconds at 160 kbps: covers companion latency during the first refill.
 const FIRST_CHUNK: u64 = 256 * 1024;
@@ -372,7 +400,7 @@ impl HttpSource {
                 cancel,
             })
         } else {
-            Err(io_err(format!("HTTP {status}")))
+            Err(status_error(resp, account_media))
         }
     }
 
@@ -503,9 +531,18 @@ impl HttpSource {
             let r = request
                 .header(reqwest::header::RANGE, range_header(at, chunk_bytes, Some(total)))
                 .timeout(Duration::from_secs(20))
-                .send()
-                .and_then(|r| r.error_for_status());
+                .send();
             match r {
+                Ok(resp) if !resp.status().is_success() => {
+                    // An expired or refused link (4xx) does not heal by
+                    // waiting: hand it to the player at once. Server errors
+                    // get the pauses above like a network error.
+                    let client_error = resp.status().is_client_error();
+                    last = Some(status_error(resp, self.account_media));
+                    if client_error {
+                        break;
+                    }
+                }
                 Ok(mut resp) => {
                     let mut limit = chunk_bytes.min(total.saturating_sub(at));
                     if resp.status().as_u16() == 200 {
@@ -547,15 +584,7 @@ impl HttpSource {
                         Err(e) => last = Some(io_err(e)),
                     }
                 }
-                Err(e) => {
-                    // An expired or refused link (4xx) does not heal by
-                    // waiting: hand it to the player's re-resolve at once.
-                    let refused = e.status().is_some_and(|s| s.is_client_error());
-                    last = Some(io_err(e));
-                    if refused {
-                        break;
-                    }
-                }
+                Err(e) => last = Some(io_err(e)),
             }
         }
         Err(last.unwrap())

@@ -14,6 +14,7 @@
   import { activity } from "../../window-activity.svelte";
   import { t } from "../../i18n.svelte";
   import { videoState } from "./video-state.svelte";
+  import { applySink, canPickSink, sinkIdFor } from "./audio-sink";
 
   let parkEl: HTMLDivElement | undefined = $state();
   let hostEl: HTMLDivElement | undefined = $state();
@@ -276,6 +277,19 @@
       v.volume = muted ? 0 : vol;
       v.muted = muted;
     }
+  });
+
+  // Play video sound on the same output the user picked for songs (#96).
+  $effect(() => {
+    const dev = app.platform === "android" || app.platform === "web" ? null : (app.config?.audio.output_device ?? null);
+    const v = videoEl;
+    const a = audioEl;
+    if (isDemo || (!v && !a) || !canPickSink()) return;
+    let stale = false;
+    void sinkIdFor(dev).then((id) => {
+      if (!stale) void applySink([v, a], id);
+    });
+    return () => { stale = true; };
   });
 
   // The host keeps time even when the demo canvas is minimized.

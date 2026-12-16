@@ -44,7 +44,7 @@
   {#snippet right()}
     <div class="hr-pills">
       <span class="cur-pill"><SwapText text={curItem ? (curItem.plugin ?? t("bg.own")) : t("bg.none")} /></span>
-      {#if cur}<AdvHint variant="pill" />{/if}
+      {#if cur}<AdvHint variant="pill" global />{/if}
     </div>
   {/snippet}
 

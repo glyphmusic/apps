@@ -19,6 +19,10 @@
   import { pl } from "../settings/plugins-state.svelte";
   import { isPartHidden, partMenu } from "../settings/plugin-parts.svelte";
   import { holdMenu } from "../ui.svelte";
+  import { sideRight } from "../layout.svelte";
+  // Opens from the side the profile picture sits on (Settings > Appearance).
+  const right = sideRight();
+  const dir = right ? 1 : -1;
   let sx = $state(0);
   $effect(() => admin.onResume(app.account?.handle, app.backendState.kind === "ready"));
   const close = () => (phone.drawerOpen = false);
@@ -39,6 +43,7 @@
     { icon: "history", label: t("home.recent"), run: () => app.openListView({ kind: "recent" }) },
     ...(app.library.downloads.length ? [{ icon: "arrow-down-to-line", label: t("library.downloads"), run: () => app.openListView({ kind: "downloads" }) }] : []),
     ...(onWeb() ? [] : [
+      ...(app.platform === "android" ? [{ icon: "hard-drive", label: t("local.title"), run: () => app.navigate("local") }] : []),
       ...(app.account != null && !directServer ? [{ icon: "users", label: t("jam.title"), run: () => { app.showQueue = false; app.showDevices = true; app.jamOpen = true; } }] : []),
       { icon: "arrow-right-left", label: t("library.migrate"), run: () => app.openSettings("migrate") },
     ]),
@@ -52,8 +57,8 @@
 </script>
 
 <div class="back" transition:fade|global={{ duration: 200 }} onoutrostart={(e) => ((e.currentTarget as HTMLElement).style.pointerEvents = "none")} onpointerdown={() => { eatTap(); close(); }} role="presentation"
-  use:drag={{ axis: "x", move: (dx) => (sx = Math.min(0, dx)), end: (dx, _dy, vx) => { if (shouldClose(-dx, -vx)) { close(); return; } sx = 0; } }}>
-  <div data-part="mobile-drawer" class="panel" class:dragging={sx !== 0} style:transform="translateX({sx}px)" in:sheetIn|global={{ axis: "x", dir: -1, duration: 300 }} out:sheetOut|global={{ axis: "x", dir: -1, duration: 200 }} onpointerdown={(e) => e.stopPropagation()} role="dialog" tabindex="-1">
+  use:drag={{ axis: "x", move: (dx) => (sx = right ? Math.max(0, dx) : Math.min(0, dx)), end: (dx, _dy, vx) => { if (shouldClose(dx * dir, vx * dir)) { close(); return; } sx = 0; } }}>
+  <div data-part="mobile-drawer" class="panel" class:right class:dragging={sx !== 0} style:transform="translateX({sx}px)" in:sheetIn|global={{ axis: "x", dir, duration: 300 }} out:sheetOut|global={{ axis: "x", dir, duration: 200 }} onpointerdown={(e) => e.stopPropagation()} role="dialog" tabindex="-1">
     <button data-part="drawer-profile" class="prof" onclick={() => go(() => (app.account ? app.openProfilePage(app.account.handle) : app.openSettings("account")))}>
       <Avatar size={52} />
       <span class="pt">
@@ -105,6 +110,7 @@
   .back { position: fixed; inset: 0; z-index: 60; background: rgba(0, 0, 0, .55); touch-action: pan-y; }
   .panel { position: absolute; top: 0; bottom: 0; left: 0; width: min(86vw, calc(360px + var(--safe-left, env(safe-area-inset-left, 0px)))); background: hsl(0 0% 7%); padding: calc(var(--safe-top, env(safe-area-inset-top, 0px)) + 8px) 0 0 var(--safe-left, env(safe-area-inset-left, 0px)); display: flex; flex-direction: column; overflow: hidden; transition: transform .2s var(--ease); }
   .panel.dragging { transition: none; }
+  .panel.right { left: auto; right: 0; width: min(86vw, calc(360px + var(--safe-right, env(safe-area-inset-right, 0px)))); padding-left: 0; padding-right: var(--safe-right, env(safe-area-inset-right, 0px)); }
   .prof { flex: none; display: flex; align-items: center; gap: 14px; padding: 14px 16px; text-align: left; }
   .prof:active, .mr:active { background: rgba(255, 255, 255, .06); }
   .pt { display: flex; flex-direction: column; gap: 2px; min-width: 0; }

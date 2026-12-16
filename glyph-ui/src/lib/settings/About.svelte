@@ -134,7 +134,7 @@
     <div class="col">
       <Surface gap={10} pad={20}>
         <div class="card">
-          <NoteLogo rowH={9} mark />
+          <NoteLogo rowH={9} />
           <div class="nm"><span class="g">Glyph</span><span class="ver"><span class="dot"></span><span class="mono">v{app.version}</span></span></div>
           <div class="acts">
             {#if !web}<button class="chk" onclick={check} disabled={u.checking}><Icon name="refresh-cw" size={14} color="rgba(255,255,255,.85)" /><span>{t("update.check")}</span></button>{/if}
@@ -175,10 +175,6 @@
         </Row>
         <Row label={t("update.prompt_show")} info={t("update.prompt_show.desc")}>
           <Tog on={!app.updatePromptOff} onchange={(v) => app.setUpdatePromptOff(!v)} label={t("update.prompt_show")} />
-        </Row>
-        <Row label={t("update.channel")} info={t("sp.about.channel.latest_desc")}>
-          <Segmented value={prerelease} options={[{ value: false, label: t("update.channel.stable") }, { value: true, label: t("update.channel.latest") }]}
-            onpick={setChannel} />
         </Row>
         {/if}
         <Row label={t("sp.about.intro")} info={t("sp.about.intro.desc")}>
@@ -227,7 +223,16 @@
         {/if}
         {#if manual}<div class="srow man" transition:slide={{ duration: 180 }}>{manual}</div>{/if}
       </Rows>
-      {#if !web}<AdvHint />{/if}
+      {#if !web}
+        <AdvHint>
+          <Rows>
+            <Row label={t("update.channel")} info={t("sp.about.channel.latest_desc")}>
+              <Segmented value={prerelease} options={[{ value: false, label: t("update.channel.stable") }, { value: true, label: t("update.channel.latest") }]}
+                onpick={setChannel} />
+            </Row>
+          </Rows>
+        </AdvHint>
+      {/if}
       <!-- Links at the very bottom of the page, loaded from the service domain. -->
       {#if aboutLinks.items.length > 0}
         <div class="links">

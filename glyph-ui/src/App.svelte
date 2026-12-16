@@ -37,7 +37,7 @@
   import SettingsModal from "./lib/settings/SettingsModal.svelte";
   import Compact from "./lib/compact/Compact.svelte";
   import { installCampaignPlugins, loadPlugins, pl } from "./lib/settings/plugins-state.svelte";
-  import { layout } from "./lib/layout.svelte";
+  import { layout, playerAt, sideRight } from "./lib/layout.svelte";
   import PluginSlot from "./lib/components/PluginSlot.svelte";
   import { rememberSplash } from "./lib/overlays/splash-art";
   import { installMigrateEvents } from "./lib/settings/migrate-state.svelte";
@@ -317,8 +317,17 @@
     if (!app.config || !pl.loaded) return;
     rememberSplash(activeLooks(pl.ui.looks ?? [], app.config.visuals.theme, app.config.plugins?.own).find((l) => l.splash)?.splash);
   });
-  // A look can put the sidebar on the right; the side panel then opens on the left.
-  const flip = $derived(layout.sidebarRight);
+  // The user (Settings > Appearance) or a look can put the sidebar on the
+  // right; the side panel then opens on the left.
+  $effect(() => {
+    const ui = app.config?.ui;
+    layout.pref = {
+      side: ui?.sidebar_side === "left" || ui?.sidebar_side === "right" ? ui.sidebar_side : "",
+      player: ui?.player_position === "bottom" || ui?.player_position === "top" ? ui.player_position : "",
+    };
+  });
+  const flip = $derived(sideRight());
+  const playerPos = $derived(playerAt());
 
   let uiNoticeChecked = false;
   $effect(() => {
@@ -393,9 +402,9 @@
   const npFloatBar = $derived(showBar && (zen || lyricsOnlyNp));
   const nav = $derived(layout.shell.navigation);
   const topNav = $derived(!noSide && nav === "top");
-  const topPlayer = $derived(!npFloatBar && layout.shell.player === "top");
+  const topPlayer = $derived(!npFloatBar && playerPos === "top");
   const tight = $derived(showBar && !noSide && !topNav &&
-    (layout.shell.player === "inset" || (!layout.shell.player && winH < 660)));
+    (playerPos === "inset" || (!playerPos && winH < 660)));
   const shellSlots = $derived(!looksPaused && !noSide && !app.onboarding && app.view !== "server");
 
   let barHovered = $state(false);
@@ -564,7 +573,7 @@
     <Compact />
   {:else}
     <div class="root" class:noSide class:fullNp class:tight class:flip class:dim={app.settingsOpen || app.onboarding} class:resizing={resizing !== null}
-      style:--side-w="{leftW}px" data-skin data-view={app.view} data-navigation={nav} data-player={layout.shell.player}>
+      style:--side-w="{leftW}px" data-skin data-view={app.view} data-navigation={nav} data-player={playerPos}>
       <Titlebar bind:this={titlebar} bind:search hidden={zen && app.npIdle} onhover={(v) => (tbHovered = v)} />
       {#if topNav}<Sidebar horizontal />{/if}
       <div class="body" data-part="workspace" class:with-bar={showBar && !npFloatBar && !topPlayer} class:flip>

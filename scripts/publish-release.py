@@ -1,4 +1,4 @@
-"""Publish signed platform sets and a combined manifest without replacing assets."""
+"""Publish all selected packages with one signed checksum manifest."""
 import argparse
 import hashlib
 import json
@@ -131,12 +131,14 @@ def remote_assets(repo, tag, release_id):
     release = json.loads(gh('api', f'repos/{repo}/releases/{int(release_id)}'))
     if release['tag_name'] != tag or not release['prerelease']:
         raise ValueError('Release identity or channel changed')
-    return release['draft'], {a['name']: a['digest'] for a in release['assets']}
+    if not release['draft']:
+        raise ValueError('Refusing to modify a published release')
+    return {a['name']: a['digest'] for a in release['assets']}
 
 
 def append_verified(repo, tag, release_id, directory, names):
     # GitHub rejects duplicate filenames. A retry may only reuse identical bytes.
-    _, assets = remote_assets(repo, tag, release_id)
+    assets = remote_assets(repo, tag, release_id)
     hashes = {name: 'sha256:' + digest(directory / name) for name in names}
     missing = []
     for name, value in hashes.items():
@@ -146,17 +148,16 @@ def append_verified(repo, tag, release_id, directory, names):
             raise ValueError(f'Cannot replace existing asset: {name}')
     if missing:
         gh('release', 'upload', tag, '--repo', repo, *missing)
-    draft, assets = remote_assets(repo, tag, release_id)
+    assets = remote_assets(repo, tag, release_id)
     if any(assets.get(name) != value for name, value in hashes.items()):
         raise ValueError('Uploaded digests differ from the verified build')
-    return draft
 
 
 def append_signed(repo, tag, release_id, directory, filename, content):
     sums = directory / filename
     sums.write_text(content, encoding='utf-8', newline='\n')
     sig = filename + '.minisig'
-    _, assets = remote_assets(repo, tag, release_id)
+    assets = remote_assets(repo, tag, release_id)
     if sig in assets:
         # Minisign uses randomness. Verify the original signature on retries.
         gh('release', 'download', tag, '--repo', repo, '--pattern', sig, '--dir', str(directory))
@@ -166,46 +167,30 @@ def append_signed(repo, tag, release_id, directory, filename, content):
     append_verified(repo, tag, release_id, directory, [filename, sig])
 
 
-def publish_platform(repo, tag, release_id, directory, platform):
-    names = platform_assets(tag[1:], platform)
-    content = manifest(directory, names)
-    # Clients can see an installer only after both verification files exist.
-    append_signed(repo, tag, release_id, directory, f'SHA256SUMS-{platform}.txt', content)
-    if append_verified(repo, tag, release_id, directory, names) and platform != 'play':
-        gh('api', '--method', 'PATCH', f'repos/{repo}/releases/{int(release_id)}',
-           '-F', 'draft=false', '-f', 'make_latest=false')
-
-
 def finish(repo, tag, release_id, directory, targets):
     names = expected_assets('apps', tag[1:], targets)
     content = manifest(directory, names)
-    platforms = platforms_for(targets)
-    draft, assets = remote_assets(repo, tag, release_id)
-    checks = {f'SHA256SUMS-{p}.txt{ext}' for p in platforms for ext in ('', '.minisig')}
-    required = names | checks
-    allowed = required | {'SHA256SUMS.txt', 'SHA256SUMS.txt.minisig'}
-    if draft or not required <= assets.keys() <= allowed:
-        raise ValueError('Incomplete or unexpected platform inventory')
-    if any(assets[n] != 'sha256:' + digest(directory / n) for n in names):
-        raise ValueError('Published assets differ from the workflow artifacts')
-    # Verify the complete remote inventory independently before signing for older apps.
+    required = names | {'SHA256SUMS.txt', 'SHA256SUMS.txt.minisig'}
+    if not remote_assets(repo, tag, release_id).keys() <= required:
+        raise ValueError('Unexpected draft inventory')
+    append_verified(repo, tag, release_id, directory, names)
+    append_signed(repo, tag, release_id, directory, 'SHA256SUMS.txt', content)
+    verify_uploads(repo, tag, directory, required)
+    if remote_assets(repo, tag, release_id).keys() != required:
+        raise ValueError('Final inventory mismatch')
+    gh('api', '--method', 'PATCH', f'repos/{repo}/releases/{int(release_id)}',
+       '-F', 'draft=false', '-f', 'make_latest=false')
+
+
+def verify_uploads(repo, tag, directory, uploads):
     with tempfile.TemporaryDirectory(prefix='glyph-release-verify-') as tmp:
         gh('release', 'download', tag, '--repo', repo, '--dir', tmp)
         downloaded = Path(tmp)
-        for name in required:
-            if 'sha256:' + digest(downloaded / name) != assets[name]:
+        if {p.name for p in downloaded.iterdir()} != set(uploads):
+            raise ValueError('Remote release inventory differs from the verified build')
+        for name in uploads:
+            if digest(downloaded / name) != digest(directory / name):
                 raise ValueError(f'Remote release checksum mismatch: {name}')
-        for platform in platforms:
-            sums = downloaded / f'SHA256SUMS-{platform}.txt'
-            subset = platform_assets(tag[1:], platform)
-            expected = ''.join(f'{digest(directory / n)}  {n}\n' for n in sorted(subset))
-            if sums.read_bytes() != expected.encode():
-                raise ValueError(f'Unexpected checksum list for {platform}')
-            subprocess.run(['sh', 'scripts/sign-release.sh', str(sums), repo, tag, 'verify'], check=True)
-    append_signed(repo, tag, release_id, directory, 'SHA256SUMS.txt', content)
-    _, assets = remote_assets(repo, tag, release_id)
-    if assets.keys() != allowed:
-        raise ValueError('Final inventory mismatch')
 
 
 def publish(kind, tag, repo, directory, app_targets=None):
@@ -230,14 +215,7 @@ def publish(kind, tag, repo, directory, app_targets=None):
     # No clobber: concurrent or resumed publishers fail closed.
     uploads = sorted(expected | {'SHA256SUMS.txt', 'SHA256SUMS.txt.minisig'})
     gh('release', 'upload', tag, '--repo', repo, *(str(directory / n) for n in uploads))
-    with tempfile.TemporaryDirectory(prefix='glyph-release-verify-') as tmp:
-        gh('release', 'download', tag, '--repo', repo, '--dir', tmp)
-        downloaded = Path(tmp)
-        if {p.name for p in downloaded.iterdir()} != set(uploads):
-            raise ValueError('Remote release inventory differs from the verified build')
-        for name in uploads:
-            if digest(downloaded / name) != digest(directory / name):
-                raise ValueError(f'Remote release checksum mismatch: {name}')
+    verify_uploads(repo, tag, directory, uploads)
     gh('release', 'edit', tag, '--repo', repo, '--draft=false',
        '--latest' if stable else '--latest=false')
 
@@ -250,9 +228,7 @@ if __name__ == '__main__':
     parser.add_argument('directory', type=Path)
     parser.add_argument('--targets', default=None,
                         help='Comma-separated app targets to expect (desktop,android,wearos)')
-    mode = parser.add_mutually_exclusive_group()
-    mode.add_argument('--prepare', action='store_true')
-    mode.add_argument('--platform', choices=sorted(platforms_for(APP_TARGETS)))
+    parser.add_argument('--prepare', action='store_true')
     args = parser.parse_args()
     if not re.fullmatch(r'v\d+\.\d+\.\d+(?:-[A-Za-z0-9.-]+)?', args.tag):
         parser.error('Invalid release tag')
@@ -261,8 +237,6 @@ if __name__ == '__main__':
     if args.prepare:
         if not is_stable(args.kind, args.tag):
             prepare(args.repo, args.tag)
-    elif args.platform:
-        publish_platform(args.repo, args.tag, release_id, args.directory, args.platform)
     elif release_id:
         finish(args.repo, args.tag, release_id, args.directory, app_targets)
     else:

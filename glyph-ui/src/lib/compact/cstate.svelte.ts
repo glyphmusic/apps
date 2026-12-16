@@ -3,7 +3,8 @@ import { app } from "../state.svelte";
 import { collab } from "../collab.svelte";
 import { jam } from "../jam.svelte";
 import { fx, haptic, holdMenu, suspendBackground } from "../ui.svelte";
-import type { ListKey } from "../api/types";
+import type { ListKey, Track } from "../api/types";
+import type { SongCredits } from "../api/song-credits";
 import { holdStill } from "../motion";
 import { pwa } from "../pwa.svelte";
 import { cornerK } from "../corners";
@@ -32,6 +33,7 @@ export const phone = $state({
   bottomH: 120,
   lyricsOpen: false,
   videoPickerOpen: false,
+  songCredits: null as { track: Track; credits: SongCredits } | null,
   drawerOpen: false,
   settingsInPage: false,
   settingsSub: 0,
@@ -119,8 +121,15 @@ function nestedScrollNotAtTop(target: EventTarget | null, host: HTMLElement): bo
  * A finger drag on `el`: `move(dx, dy)` while dragging, `end(dx, dy, vx, vy)` on
  * release (velocities in px/ms). `axis` claims only drags along it (the other axis scrolls).
  */
-export function drag(el: HTMLElement, opts: { axis?: "x" | "y" | "any"; move?: (dx: number, dy: number) => void; end?: (dx: number, dy: number, vx: number, vy: number) => void; onlyAtTop?: () => boolean }) {
+export function drag(el: HTMLElement, opts: {
+  axis?: "x" | "y" | "any";
+  move?: (dx: number, dy: number) => void;
+  end?: (dx: number, dy: number, vx: number, vy: number) => void;
+  onlyAtTop?: () => boolean;
+  tapOnRelease?: string;
+}) {
   let o = opts;
+  const directTap = !!opts.tapOnRelease && app.platform === "android";
   let start: { x: number; y: number; id: number; lx: number; ly: number; lt: number; vx: number; vy: number } | null = null;
   let touchStart: { x: number; y: number } | null = null;
   let claimed = false;
@@ -186,7 +195,7 @@ export function drag(el: HTMLElement, opts: { axis?: "x" | "y" | "any"; move?: (
     else if (!raf) raf = requestAnimationFrame(flush);
   };
   const tstart = (e: TouchEvent) => {
-    if (e.touches.length !== 1) return;
+    if (e.touches.length !== 1) { touchStart = null; return; }
     if (ignoredByChild(e.target, el)) { touchStart = null; return; }
     if (o.axis === "y" && o.onlyAtTop && nestedScrollNotAtTop(e.target, el)) { touchStart = null; return; }
     touchStart = { x: e.touches[0].clientX, y: e.touches[0].clientY };
@@ -204,7 +213,19 @@ export function drag(el: HTMLElement, opts: { axis?: "x" | "y" | "any"; move?: (
     else if (axis === "y" && vert && (!o.onlyAtTop || (o.onlyAtTop() && dy > 0))) e.preventDefault();
     else if (axis === "any") e.preventDefault();
   };
-  const tend = () => { touchStart = null; };
+  const tend = (e: TouchEvent) => {
+    const first = touchStart;
+    touchStart = null;
+    // WebView can queue synthesized mouse events behind several draws.
+    // Send a stationary tap through the normal click and long-press guards.
+    if (!directTap || !o.tapOnRelease || !first || e.type !== "touchend" || e.touches.length ||
+        !e.cancelable || e.defaultPrevented || !(e.target instanceof Element)) return;
+    const button = e.target.closest("button");
+    const last = e.changedTouches[0];
+    if (!button?.matches(o.tapOnRelease) || !last || Math.hypot(last.clientX - first.x, last.clientY - first.y) >= 5) return;
+    e.preventDefault();
+    button.click();
+  };
   const up = (e: PointerEvent) => {
     if (!start || e.pointerId !== start.id) return;
     const cancel = e.type === "pointercancel";
@@ -212,6 +233,7 @@ export function drag(el: HTMLElement, opts: { axis?: "x" | "y" | "any"; move?: (
     const stale = cancel || performance.now() - start.lt > 85;
     const vx = stale ? 0 : start.vx, vy = stale ? 0 : start.vy;
     const was = claimed;
+    if (cancel || was) touchStart = null;
     start = null; claimed = false;
     releaseClaim(e.pointerId);
     if (was) {
@@ -228,7 +250,7 @@ export function drag(el: HTMLElement, opts: { axis?: "x" | "y" | "any"; move?: (
     }
   };
   const click = (e: MouseEvent) => {
-    if (claimed || performance.now() - suppressClick < 350) {
+    if (claimed || (suppressClick > 0 && performance.now() - suppressClick < 350)) {
       suppressClick = 0;
       e.stopPropagation();
       e.preventDefault();
@@ -257,7 +279,7 @@ export function drag(el: HTMLElement, opts: { axis?: "x" | "y" | "any"; move?: (
     if (!cur || cur === "auto") el.style.touchAction = ta;
     else if (cur !== ta && cur !== "none") listenMove();
   });
-  el.addEventListener("touchend", tend, { passive: true });
+  el.addEventListener("touchend", tend, { passive: !directTap });
   el.addEventListener("touchcancel", tend, { passive: true });
   el.addEventListener("click", click, true);
   return {
@@ -395,7 +417,9 @@ export function installCompactLongPress(holdMs = 360): () => void {
     if (!h) return;
     sx = e.clientX; sy = e.clientY; pid = e.pointerId; target = t;
     host = h;
-    holdTimer = window.setTimeout(() => { h.classList.add("lp-hold"); }, 85);
+    // Keep the zoom's origin fixed. A returning press scale changes the
+    // measured thumbnail size between touch release and the first frame.
+    if (!h.matches(".mini")) holdTimer = window.setTimeout(() => { h.classList.add("lp-hold"); }, 85);
     fireTimer = window.setTimeout(() => {
       const el = target, popEl = host, x = sx, y = sy, activePid = pid;
       clearHold();
@@ -416,7 +440,10 @@ export function installCompactLongPress(holdMs = 360): () => void {
     }, holdMs);
   };
   const onMove = (e: PointerEvent) => {
-    if (fireTimer && e.pointerId === pid && Math.hypot(e.clientX - sx, e.clientY - sy) > 12) clearHold();
+    if (!fireTimer || e.pointerId !== pid) return;
+    // Once the mini player starts following a drag, it cannot also be a hold.
+    const distance = Math.hypot(e.clientX - sx, e.clientY - sy);
+    if (distance > 12 || (distance >= 5 && host?.matches(".mini"))) clearHold();
   };
   const onUp = (e: PointerEvent) => {
     if (e.pointerId === pid) clearHold();
@@ -508,6 +535,7 @@ export function installAndroidBack() {
     if (phone.drawerOpen) { phone.drawerOpen = false; return true; }
     if (phone.lyricsOpen) { phone.lyricsOpen = false; return true; }
     if (phone.videoPickerOpen) { phone.videoPickerOpen = false; return true; }
+    if (phone.songCredits) { phone.songCredits = null; return true; }
     if (app.settingsOpen) { settingsBack(); return true; }
     if (app.showQueue) { app.showQueue = false; return true; }
     if (app.showDevices) { app.showDevices = false; return true; }

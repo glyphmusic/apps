@@ -13,6 +13,7 @@
 import { AsciiGl, glyphCoverage } from "./glow-gl";
 import { FieldGpu, type GpuFrame, type GpuProbe } from "./glow-gpu";
 import { animateFrames } from "./animation-frames";
+import { coverZoom } from "./cover-frame";
 
 export type Rgb = [number, number, number];
 export type Palette = [Rgb, Rgb, Rgb];
@@ -336,9 +337,14 @@ function sample(p: Preset, x: number, y: number, aspect: number, m: Motion): [nu
 }
 
 /** palette.rs Palette::from_image: median cut over a 64 px thumbnail. */
-const pendingPalettes = new Map<string, Promise<Palette | null>>();
+export type CoverSample = { palette: Palette; zoom: number };
+const pendingPalettes = new Map<string, Promise<CoverSample | null>>();
 
-export function paletteFromImage(url: string): Promise<Palette | null> {
+export async function paletteFromImage(url: string): Promise<Palette | null> {
+  return (await sampleCover(url))?.palette ?? null;
+}
+
+export function sampleCover(url: string): Promise<CoverSample | null> {
   // The player and background can request the same cover on a track change.
   const pending = pendingPalettes.get(url);
   if (pending) return pending;
@@ -347,7 +353,7 @@ export function paletteFromImage(url: string): Promise<Palette | null> {
   return result;
 }
 
-async function extractPalette(url: string): Promise<Palette | null> {
+async function extractPalette(url: string): Promise<CoverSample | null> {
   let img: HTMLImageElement | null = null;
   let c: HTMLCanvasElement | null = null;
   try {
@@ -385,7 +391,10 @@ async function extractPalette(url: string): Promise<Palette | null> {
     while (picked.length < 3) picked.push(lighten(picked[picked.length - 1], 0.35));
     picked.sort((a, b) => luma(a) - luma(b));
     const boost = (c: Rgb) => scale(c, Math.min(2.5, 0.95 / Math.max(0.05, ...c)));
-    return [scale(boost(picked[0]), 0.75), boost(picked[1]), boost(picked[2])];
+    return {
+      palette: [scale(boost(picked[0]), 0.75), boost(picked[1]), boost(picked[2])],
+      zoom: img.naturalWidth === img.naturalHeight ? coverZoom(d) : 1,
+    };
   } catch {
     return null;
   } finally {
@@ -439,6 +448,7 @@ export interface GlowOptions {
   reactivity: number;
   /** No characters / dots: plain glow only. */
   reduce: boolean;
+  compact?: boolean;
   /** Top dot-matrix strip under the desktop titlebar. */
   titlebarDots?: boolean;
   /** Plain solid base background: no glow field, no ASCII characters, no dots. */
@@ -801,7 +811,14 @@ export class Glow {
   /** Field grid: performance mode and a strong blur make it coarser. */
   private wantPitch() {
     const base = this.opts.perf ? 12 : PITCH;
-    return (this.opts.blurPx ?? 0) >= COARSE_BLUR ? Math.max(base, COARSE_PITCH) : base;
+    const pitch = (this.opts.blurPx ?? 0) >= COARSE_BLUR ? Math.max(base, COARSE_PITCH) : base;
+    if (!this.opts.compact || this.W <= this.H) return pitch;
+
+    // Rims scale with viewport height. Keep roughly a portrait screen's
+    // worth of rows in landscape, with a work limit for very short screens.
+    const rows = this.opts.perf ? 40 : 56;
+    const minPitch = this.opts.perf ? 8 : 6;
+    return Math.min(pitch, Math.max(minPitch, Math.round(this.H / rows)));
   }
 
   /** Characters fully shown (1) up to a light blur, gone (0) under a strong one. */

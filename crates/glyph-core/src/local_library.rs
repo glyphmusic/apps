@@ -380,6 +380,20 @@ impl LocalLibrary {
         v.into_iter().map(|f| f.track.clone()).collect()
     }
 
+    /// Folders directly in `dir` that hold songs (at any level below).
+    pub fn subfolders_in(&self, dir: &Path) -> usize {
+        let files = self.files.read().unwrap();
+        let mut seen = std::collections::HashSet::new();
+        for f in files.iter() {
+            let Ok(rel) = f.path.strip_prefix(dir) else { continue };
+            let mut parts = rel.components();
+            if let (Some(first), Some(_)) = (parts.next(), parts.next()) {
+                seen.insert(first.as_os_str().to_owned());
+            }
+        }
+        seen.len()
+    }
+
     /// Songs in `root` and every folder below it (a music folder's count).
     pub fn count_in(&self, root: &Path) -> usize {
         self.files.read().unwrap().iter().filter(|f| f.path.starts_with(root)).count()

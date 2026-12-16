@@ -22,7 +22,7 @@
 <VisualCard label={t("sp.playback.mode")} info={t("sp.playback.mode.desc")}>
   {#snippet right()}
     <div class="hr-pills">
-      <AdvHint variant="pill" />
+      <AdvHint variant="pill" global />
     </div>
   {/snippet}
   <div class="grid" class:three={mode === "custom"} role="radiogroup" aria-label={t("sp.playback.mode")}>

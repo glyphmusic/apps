@@ -769,8 +769,9 @@ pub async fn local_play(
     album: Option<(String, String)>,
     query: Option<String>,
     shuffle: Option<bool>,
+    deep: Option<bool>,
 ) -> Res {
-    storage::local_play(&core, tab, dir, artist, album, query, shuffle).await
+    storage::local_play(&core, tab, dir, artist, album, query, shuffle, deep).await
 }
 
 // ---- system ----

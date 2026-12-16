@@ -37,6 +37,8 @@ static LAST_PAUSE_FOR_OTHERS: std::sync::atomic::AtomicU8 = std::sync::atomic::A
 static LAST_MEDIA_BUTTONS: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
 /// Waits for the file picker's answer (`nativeFilePicked`).
 static PICK: Mutex<Option<flume::Sender<Option<String>>>> = Mutex::new(None);
+/// Error of `pick_folders` the page turns into its own message.
+const NO_FOLDER_ACCESS: &str = "no_folder_access";
 
 fn with_activity<R>(
     label: &str,
@@ -529,6 +531,32 @@ impl Host for AndroidHost {
                 return Err("activity unavailable (GX-MOB-003)".into());
             }
             Ok(rx.recv_async().await.ok().flatten().map(PathBuf::from))
+        })
+    }
+
+    /// The system folder picker (`gpuiPickFolder`), one folder at a time.
+    /// The answer comes back through `nativeFilePicked`: "" means reading
+    /// music was not allowed or the folder has no path.
+    fn pick_folders(
+        &self,
+        _prompt: Option<String>,
+        _multiple: bool,
+    ) -> glyph_app::host::BoxFuture<'static, Result<Option<Vec<PathBuf>>, String>> {
+        let (tx, rx) = flume::bounded(1);
+        *PICK.lock().unwrap_or_else(|e| e.into_inner()) = Some(tx);
+        let called = with_activity("gpuiPickFolder", |env, activity| {
+            env.call_method(activity, jni_str!("gpuiPickFolder"), jni_sig!("()V"), &[])?;
+            Ok(())
+        });
+        Box::pin(async move {
+            if called.is_none() {
+                return Err("activity unavailable (GX-MOB-003)".into());
+            }
+            match rx.recv_async().await.ok().flatten() {
+                None => Ok(None),
+                Some(p) if p.is_empty() => Err(NO_FOLDER_ACCESS.into()),
+                Some(p) => Ok(Some(vec![PathBuf::from(p)])),
+            }
         })
     }
 

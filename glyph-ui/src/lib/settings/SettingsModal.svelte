@@ -135,7 +135,7 @@
     <div class="drag" role="presentation" onmousedown={titlebarDown} onclick={(e) => e.stopPropagation()}></div>
   {/if}
   <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-  <div class="panel" data-part="settings" transition:panelMotion role="dialog" aria-modal="true" use:dialogFocus={"input"} tabindex="-1" aria-label={info.name} onclick={(e) => e.stopPropagation()}>
+  <div class="panel" data-part="settings" transition:panelMotion role="dialog" aria-modal="true" use:dialogFocus tabindex="-1" aria-label={info.name} onclick={(e) => e.stopPropagation()}>
     <Nav />
     <div class="content">
       <div class="scroll page" bind:this={scroller} use:fadeEdges={{ top: 22, bottom: 22 }}>
@@ -170,7 +170,8 @@
   .back { position: fixed; inset: 0; z-index: 30; display: flex; align-items: center; justify-content: center; background: rgba(0, 0, 0, .45); }
   .back.closing { pointer-events: none; }
   .drag { position: absolute; top: 0; left: 0; right: 0; height: var(--titlebar-h); }
-  .panel { position: relative; display: flex; gap: 4px; padding: 8px; width: 920px; max-width: 94%; height: 660px; max-height: 90%; border-radius: 16px; overflow: hidden; background: #141414; }
+  .panel { position: relative; display: flex; gap: 4px; padding: 8px; width: 1040px; max-width: 94%; height: 760px; max-height: 90%; border-radius: 16px; overflow: hidden; background: #141414; }
+  .panel:focus { outline: none; }
   .content { position: relative; flex: 1; min-width: 0; height: 100%; border-radius: 12px; overflow: hidden; background: #0c0c0c; }
   .page { height: 100%; padding: 22px 28px; scrollbar-width: none; -ms-overflow-style: none; }
   .page::-webkit-scrollbar { display: none; width: 0; height: 0; }

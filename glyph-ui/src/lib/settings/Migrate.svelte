@@ -357,18 +357,6 @@
 
       {:else if mg.step === "connect" && svc}
         {#if svc.connect === "paste" || svc.connect === "takeout"}
-          {#if svc.id === "liner" && linerDetected}
-            <Rows>
-              <Row label="Liner" info={t("migrate.liner.found")}>
-                {#if mg.files.some((f) => f.name === "Liner.json")}
-                  <Icon name="check" size={16} color="var(--accent)" />
-                {:else}
-                  <Button onclick={M.loadLinerSaved}>{t("migrate.liner.add")}</Button>
-                {/if}
-              </Row>
-            </Rows>
-            <div class="sp10"></div>
-          {/if}
           {#if svc.id === "spotify" || svc.id === "youtube"}
             <Surface pad={14} gap={8}>
               {#each [1, 2, 3] as stepNum}
@@ -417,6 +405,12 @@
               </div>
               <div class="dc-btns">
                 {#if svc.exportUrl}<Button onclick={() => openUrl(svc.exportUrl!)}>{t("migrate.takeout.open")}<Icon name="external-link" size={13} color={ICON} /></Button>{/if}
+                {#if svc.id === "liner" && M.canDetectLiner()}
+                  <Button onclick={M.loadLinerSaved} disabled={mg.liner.busy || !!mg.liner.file}>
+                    {t("migrate.liner.detect")}
+                    {#if mg.liner.busy}<Spin />{:else}<Icon name={mg.liner.file ? "check" : "search"} size={14} color={ICON} />{/if}
+                  </Button>
+                {/if}
                 <Button onclick={M.pickPlaylistFiles}>{t("migrate.files.button")}<Icon name="folder-open" size={14} color={ICON} /></Button>
               </div>
             </div>
@@ -447,7 +441,7 @@
         {/if}
 
         <div class="foot end">
-          <Button kind="primary" disabled={!ready} onclick={M.connect}>{t("migrate.next")}<Icon name="arrow-right" size={14} color="currentColor" /></Button>
+          <Button kind="primary" disabled={!ready || (svc.id === "liner" && mg.liner.busy)} onclick={M.connect}>{t("migrate.next")}<Icon name="arrow-right" size={14} color="currentColor" /></Button>
         </div>
 
       {:else if mg.step === "link"}

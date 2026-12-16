@@ -5,10 +5,11 @@
   // icon 18 dim.
   import type { Snippet } from "svelte";
   import Icon from "../../components/Icon.svelte";
-  let { name, sub, icon, art, onclick, extra, delay = 0 }: { name: string; sub: string; icon?: string; art?: Snippet; onclick: () => void; extra?: Snippet; delay?: number } = $props();
+  import { holdMenu } from "../../ui.svelte";
+  let { name, sub, icon, art, onclick, onmenu, extra, delay = 0 }: { name: string; sub: string; icon?: string; art?: Snippet; onclick: () => void; onmenu?: (e: MouseEvent) => void; extra?: Snippet; delay?: number } = $props();
 </script>
 
-<div class="er" role="button" tabindex="0" {onclick} onkeydown={(e) => e.key === "Enter" && onclick()} style:animation-delay="{delay}ms">
+<div class="er" role="button" tabindex="0" {onclick} oncontextmenu={onmenu} use:holdMenu={onmenu} onkeydown={(e) => e.key === "Enter" && onclick()} style:animation-delay="{delay}ms">
   {#if art}{@render art()}{:else if icon}<span class="ia"><Icon name={icon} size={18} color="var(--dim)" /></span>{/if}
   <span class="tx">
     <span class="n trunc">{name}</span>

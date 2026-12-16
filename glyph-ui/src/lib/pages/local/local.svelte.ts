@@ -8,7 +8,7 @@
 import { backend } from "../../api/backend";
 import { app } from "../../state.svelte";
 import { t, tf } from "../../i18n.svelte";
-import type { Track } from "../../api/types";
+import type { LocalShortcut, Track } from "../../api/types";
 
 export const LOCAL_FOLDERS = 0, LOCAL_ARTISTS = 1, LOCAL_ALBUMS = 2, LOCAL_SONGS = 3;
 
@@ -17,7 +17,7 @@ export interface LocalPage {
   total: number;
   progress: [number, number] | null;
   /** Subfolders (folders tab) or the music folders themselves, with their song count. */
-  dirs: { path: string; name: string; count: number }[];
+  dirs: { path: string; name: string; count: number; folders?: number }[];
   /** Artists (artists tab, none open). */
   artists: { name: string; count: number }[];
   /** Albums (albums tab, none open); `cover` is the first song. */
@@ -37,6 +37,8 @@ export const local = $state({
   query: "",
   scanning: false,
   scanned: false,
+  /** Play in a folder includes the songs of its subfolders. */
+  deep: false,
   /** Bumped when the library changed (scan done). */
   gen: 0,
 });
@@ -52,8 +54,9 @@ export function displayName(p: string): string {
 /** Same arguments the backend gets for the page and for "play". */
 export const pageArgs = () => ({ tab: local.tab, dir: local.dir, artist: local.artist, album: local.album, query: local.query.trim().toLowerCase() });
 
+/** Reads the folders again whenever the page opens, so new songs show up (only changed files are read). */
 export function openLocal() {
-  if (!local.scanned) rescan();
+  if (!local.scanned || roots().length) rescan();
 }
 
 /** Reads the music folders again. */
@@ -77,7 +80,16 @@ export async function rescan() {
 
 /** Asks for a folder and adds it to the music folders. */
 export async function addFolder() {
-  const paths = await backend().call<string[] | null>("pick_folders", { prompt: t("local.add") });
+  let paths: string[] | null;
+  try {
+    paths = await backend().call<string[] | null>("pick_folders", { prompt: t("local.add") });
+  } catch (e) {
+    const msg = String((e as Error)?.message ?? e);
+    // Android: reading music was not allowed, or the folder has no path (a cloud folder).
+    if (msg.includes("no_folder_access")) app.toastProblem(t("local.no_access"));
+    else app.toastProblem(msg);
+    return;
+  }
   if (!paths?.length) return;
   let added = false;
   app.setConfig((c) => {
@@ -115,7 +127,101 @@ export function up(): boolean {
   return false;
 }
 
-/** Plays what the page lists (everything while it lists folders, artists or albums). */
-export function playLocal(shuffle: boolean) {
-  return backend().call("local_play", { ...pageArgs(), shuffle });
+/** Plays what the page lists. In a folder: only its own songs, or with
+ *  `deep` (or when it holds only subfolders) every song below it too. */
+export function playLocal(shuffle: boolean, deep = local.deep) {
+  return backend().call("local_play", { ...pageArgs(), shuffle, deep });
+}
+/** Plays one folder (menu of a folder row). */
+export function playFolder(dir: string, shuffle: boolean, deep: boolean) {
+  return backend().call("local_play", { tab: LOCAL_FOLDERS, dir, artist: null, album: null, query: "", shuffle, deep });
+}
+
+// ----------------------------------------------------- folders in the library
+// A local folder can be added to the library on this device (config.local.
+// shortcuts: never synced), with its own name and icon, and pinned so it
+// also shows in the sidebar. Opening one opens "Local files" at that folder.
+
+/** Icons a library folder can get. */
+export const SHORTCUT_ICONS = ["folder", "music-2", "disc-3", "headphones", "mic-vocal", "radio", "audio-lines", "heart", "flame", "sparkles", "trophy", "hard-drive"] as const;
+
+export const shortcuts = () => app.config?.local.shortcuts ?? [];
+export const shortcutOf = (path: string) => shortcuts().find((s) => s.path === path) ?? null;
+export const shortcutName = (s: LocalShortcut) => s.name?.trim() || displayName(s.path);
+
+function editShortcut(path: string, f: (s: LocalShortcut) => void) {
+  app.setConfig((c) => {
+    const s = (c.local.shortcuts ??= []).find((x) => x.path === path);
+    if (s) f(s);
+  });
+}
+
+export function addShortcut(path: string, pinned = false) {
+  if (shortcutOf(path)) { if (pinned) editShortcut(path, (s) => { s.pinned = true; }); return; }
+  app.setConfig((c) => { (c.local.shortcuts ??= []).push({ path, pinned }); });
+  app.toast(t("local.lib.added"));
+}
+export function removeShortcut(path: string) {
+  app.setConfig((c) => { c.local.shortcuts = (c.local.shortcuts ?? []).filter((s) => s.path !== path); });
+}
+export function togglePinShortcut(path: string) {
+  if (!shortcutOf(path)) { addShortcut(path, true); return; }
+  editShortcut(path, (s) => { s.pinned = !s.pinned; });
+}
+export function setShortcutIcon(path: string, icon: string) {
+  if (!shortcutOf(path)) addShortcut(path);
+  editShortcut(path, (s) => { s.icon = icon === "folder" ? null : icon; });
+}
+export function renameShortcut(path: string) {
+  const cur = shortcutOf(path);
+  app.nameDialog = {
+    tracks: [], initial: cur ? shortcutName(cur) : displayName(path), title: t("local.lib.rename"), placeholder: displayName(path), okLabel: t("dialog.save"), nonEmpty: true,
+    onSubmit: (name: string) => {
+      if (!shortcutOf(path)) addShortcut(path);
+      const clean = name.trim();
+      editShortcut(path, (s) => { s.name = clean && clean !== displayName(path) ? clean : null; });
+    },
+  };
+}
+/** Puts the folder into a library folder (only on this device; null = top level). */
+export function setShortcutFolder(path: string, folder: string | null) {
+  if (!shortcutOf(path)) addShortcut(path);
+  editShortcut(path, (s) => { s.folder = folder; });
+}
+/** New library folder; with `path`, that local folder moves into it. */
+export function newLibraryFolder(path: string | null = null) {
+  const n = (app.library.folders?.length ?? 0) + 1;
+  app.nameDialog = {
+    tracks: [], initial: "", title: t("library.folder.new"), placeholder: t("library.folder.placeholder"), fallback: tf("library.folder.default_name", { n }),
+    onSubmit: async (name: string) => {
+      const id = await backend().call<string>("folder_create", { name, playlists: [] });
+      if (id && path) setShortcutFolder(path, id);
+    },
+  };
+}
+/** Right click / long press on the empty part of "Local files". */
+export function localPageMenu(e: MouseEvent) {
+  const el = e.target as HTMLElement | null;
+  if (e.defaultPrevented || el?.closest("input, textarea, button, a, [role='button']")) return;
+  e.preventDefault(); e.stopPropagation();
+  app.openCtx({ x: e.clientX, y: e.clientY, track: null, localPage: true });
+}
+
+/** Library entries of the library folder `folder` (null = top level). Entries
+ *  whose library folder was deleted show at the top level again. */
+export function shortcutsIn(folder: string | null) {
+  const ids = new Set((app.library.folders ?? []).map((f) => f.id));
+  return shortcuts().filter((s) => (s.folder && ids.has(s.folder) ? s.folder : null) === folder);
+}
+
+/** Opens "Local files" at the folder. */
+export function openShortcut(path: string) {
+  local.tab = LOCAL_FOLDERS;
+  local.dir = path;
+  app.navigate("local");
+}
+/** Long press / right click on a folder row of "Local files" or a library folder. */
+export function shortcutMenu(e: MouseEvent, path: string) {
+  e.preventDefault(); e.stopPropagation();
+  app.openCtx({ x: e.clientX, y: e.clientY, track: null, localDir: path });
 }

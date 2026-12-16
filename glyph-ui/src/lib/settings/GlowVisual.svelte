@@ -67,7 +67,7 @@
   {#snippet right()}
     <div class="hr-pills">
       <span class="cur-pill">{shapeFullLabel(v.glow_shape)}</span>
-      <AdvHint variant="pill" />
+      <AdvHint variant="pill" global />
     </div>
   {/snippet}
 

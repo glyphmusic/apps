@@ -6,9 +6,8 @@
   import { t } from "../i18n.svelte";
   import type { NotificationsConfig } from "../api/types";
   import Row from "./Row.svelte";
-  import Rows from "./Rows.svelte";
   import Tog from "./Tog.svelte";
-  import SectionLabel from "./SectionLabel.svelte";
+  import Group from "./Group.svelte";
   import PluginHost from "./PluginHost.svelte";
 
   let {}: { sub?: number } = $props();
@@ -33,17 +32,15 @@
 
 <PluginHost page="notifications">
   <div class="col">
-    <SectionLabel text={t("sp.notify.push")} />
-    <Rows>
+    <Group title={t("sp.notify.push")}>
       {#each KINDS as k (k.push)}
         <Row label={t(k.label)} info={t(k.desc)}>
           <Tog on={n[k.push]} onchange={(on) => set(k.push, on)} label={t(k.label)} />
         </Row>
       {/each}
-    </Rows>
+    </Group>
 
-    <SectionLabel text={t("sp.notify.center")} />
-    <Rows>
+    <Group title={t("sp.notify.center")}>
       <Row label={t("sp.notify.bell")} info={t("sp.notify.bell.desc")}>
         <Tog on={n.bell} onchange={(on) => set("bell", on)} label={t("sp.notify.bell")} />
       </Row>
@@ -52,10 +49,10 @@
           <Tog on={n[k.center]} onchange={(on) => set(k.center, on)} label={t(k.label)} />
         </Row>
       {/each}
-    </Rows>
+    </Group>
   </div>
 </PluginHost>
 
 <style>
-  .col { display: flex; flex-direction: column; gap: 6px; }
+  .col { display: flex; flex-direction: column; gap: 22px; }
 </style>

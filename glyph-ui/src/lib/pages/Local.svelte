@@ -10,7 +10,8 @@
   //  folder rows (each with a remove x), subfolders + songs, artists,
   //  albums (cover 40) or songs (rows 56, virtualised).
   import { onMount } from "svelte";
-  import { slide } from "svelte/transition";
+  import { fade, slide } from "svelte/transition";
+  import { cubicOut } from "svelte/easing";
   import { backend } from "../api/backend";
   import { app } from "../state.svelte";
   import { t, tf } from "../i18n.svelte";
@@ -28,7 +29,7 @@
   import VirtualRows from "../components/VirtualRows.svelte";
   import {
     addFolder, displayName, emptyPage, local, LOCAL_ALBUMS, LOCAL_ARTISTS, LOCAL_FOLDERS, LOCAL_SONGS, openAlbum, openArtist, openDir, openLocal, pageArgs, playLocal,
-    removeFolder, rescan, roots, setTab, up, type LocalPage,
+    localPageMenu, removeFolder, rescan, roots, setTab, shortcutMenu, shortcutName, shortcutOf, up, type LocalPage,
   } from "./local/local.svelte";
   import { listShuffleAction } from "./lists/shuffle-action";
 
@@ -36,6 +37,13 @@
   let loaded = $state(false);
   let tick = $state(0);
   let query = $state(local.query);
+  // Phone: the search field opens with the magnifier at the top (stays open while it holds text).
+  let searchOpen = $state(local.query !== "");
+  let searchEl = $state<HTMLInputElement | undefined>();
+  function toggleSearch() {
+    if (searchOpen) { searchOpen = false; query = ""; }
+    else { searchOpen = true; requestAnimationFrame(() => searchEl?.focus()); }
+  }
   let lastLocalQuery = local.query;
   const rs = $derived(roots());
   const filtered = $derived(local.query.trim() !== "");
@@ -44,7 +52,10 @@
     openLocal();
     // While a scan runs the page asks again for the progress.
     const id = setInterval(() => { if (local.scanning) tick++; }, 700);
-    return () => clearInterval(id);
+    // Back from another app (a file manager, a download): look for new songs.
+    const back = () => { if (!document.hidden && roots().length) rescan(); };
+    document.addEventListener("visibilitychange", back);
+    return () => { clearInterval(id); document.removeEventListener("visibilitychange", back); };
   });
 
   $effect(() => {
@@ -77,6 +88,9 @@
   const hasSongs = $derived(page.total > 0);
   const here = $derived(!!app.player.current?.id.startsWith("file:"));
   const nSongs = (n: number) => tf("common.n_songs", { n });
+  /** "7 folders · 45 songs", or only the songs when there is no subfolder. */
+  const dirSub = (d: { count: number; folders?: number }) =>
+    d.folders ? `${d.folders === 1 ? t("local.one_folder") : tf("local.n_folders", { n: d.folders })} · ${nSongs(d.count)}` : nSongs(d.count);
   const info = $derived(
     page.progress ? tf("local.scanning", { done: page.progress[0], total: page.progress[1] })
       : local.scanning ? t("local.scanning_start")
@@ -116,6 +130,17 @@
     : "calc(clamp(28px, 3.4vw, 42px) * var(--k))",
   );
 
+  /** The search field grows open (height, width from the left, fade) and closes the same way. */
+  function expand(node: HTMLElement) {
+    const h = node.offsetHeight;
+    const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    return {
+      duration: still ? 0 : 240,
+      easing: cubicOut,
+      css: (k: number) => `height: ${k * h}px; opacity: ${k}; transform: scaleX(${0.6 + 0.4 * k}); transform-origin: left center; overflow: hidden;`,
+    };
+  }
+
   function playPause() { if (here) app.togglePlay(); else playLocal(app.player.shuffle); }
   function toggleShuffle() {
     const action = listShuffleAction(here, app.player.shuffle);
@@ -125,37 +150,51 @@
   }
 </script>
 
-<div class="pg" bind:clientWidth={pgW}>
-  <header class="hero">
-    <div class="hero-bg" aria-hidden="true"></div>
+<div class="pg" role="region" aria-label={t("local.title")} bind:clientWidth={pgW} oncontextmenu={localPageMenu}>
+  <!-- Phone: the top bar already shows "Local files" (like Your taste), so no card and no big title. -->
+  <header class="hero" class:flat={app.compact}>
+    {#if !app.compact}<div class="hero-bg" aria-hidden="true"></div>{/if}
+    {#if !app.compact || rs.length}
     <div class="hinfo">
-      <span class="kind" use:ink>{t("nav.library")}</span>
-      <h1 class="title" style:font-size={heroTitleSize} use:ink>{t("local.title")}</h1>
-      <div class="info" use:ink>{info}</div>
+      {#if !app.compact}
+        <span class="kind" use:ink>{t("nav.library")}</span>
+        <h1 class="title" style:font-size={heroTitleSize} use:ink>{t("local.title")}</h1>
+      {/if}
+      {#if rs.length}<div class="info" use:ink>{info}</div>{/if}
     </div>
+    {/if}
+    {#if rs.length}
     <div class="acts">
       <div class="acts-l">
         {#if hasSongs}
           <RoundPlay size={48} playing={here && app.playing} loading={here && app.loading} onclick={playPause} />
           <IconButton name="shuffle" size={19} box={38} label={t("local.shuffle")} color={app.player.shuffle ? "var(--accent)" : undefined} pressed={app.player.shuffle} onclick={toggleShuffle} />
         {/if}
-        {#if rs.length}<button class="act" class:busy={local.scanning} onclick={rescan}><Icon name="refresh-cw" size={14} color="rgba(255,255,255,.9)" />{t("local.rescan")}</button>{/if}
-        <button class="act" onclick={addFolder}><Icon name="folder-plus" size={14} color="rgba(255,255,255,.9)" />{t("local.add")}</button>
+        {#if narrow}
+          {#if hasSongs}<IconButton name="search" size={19} box={38} label={t("local.search")} pressed={searchOpen} color={searchOpen ? "var(--accent)" : undefined} onclick={toggleSearch} />{/if}
+          <IconButton name="folder-plus" size={19} box={38} label={t("local.add")} onclick={addFolder} />
+        {:else}
+          <button class="act" class:busy={local.scanning} onclick={rescan}><Icon name="refresh-cw" size={14} color="rgba(255,255,255,.9)" />{t("local.rescan")}</button>
+          <button class="act" onclick={addFolder}><Icon name="folder-plus" size={14} color="rgba(255,255,255,.9)" />{t("local.add")}</button>
+        {/if}
       </div>
     </div>
+    {/if}
   </header>
 
+  {#if rs.length}
   <div class="tabs">
     <div class="chips">
       {#each TABS as [k, key] (k)}<Chip on={local.tab === k} onclick={() => setTab(k)}>{t(key)}</Chip>{/each}
     </div>
-    {#if hasSongs}
-      <label class="field">
+    {#if hasSongs && (!narrow || searchOpen)}
+      <label class="field" transition:expand>
         <Icon name="search" size={14} color="rgba(255,255,255,.5)" />
-        <input bind:value={query} placeholder={t("local.search")} spellcheck="false" />
+        <input bind:this={searchEl} bind:value={query} placeholder={t("local.search")} spellcheck="false" />
       </label>
     {/if}
   </div>
+  {/if}
 
   {#if crumbs}
     <div class="crumbs" transition:slide={{ duration: 160 }}>
@@ -170,6 +209,10 @@
           {/if}
         </span>
       {/each}
+      <!-- Play in a folder takes only its own songs; this adds the subfolders. -->
+      {#if local.tab === LOCAL_FOLDERS && page.dirs.length && page.tracks.length}
+        <span class="deep" transition:fade={{ duration: 140 }}><Chip on={local.deep} onclick={() => (local.deep = !local.deep)}>{t("local.deep")}</Chip></span>
+      {/if}
     </div>
   {/if}
 
@@ -185,13 +228,14 @@
       <!-- The music folders themselves; each can be removed again. -->
       <div class="list">
         {#each page.dirs as d, i (d.path)}
-          <EntryRow icon="folder" name={d.name || displayName(d.path)} sub="{nSongs(d.count)} · {d.path}" delay={Math.min(i, 8) * 30} onclick={() => openDir(d.path)}>
+          {@const sc = shortcutOf(d.path)}
+          <EntryRow icon={sc?.icon ?? "folder"} name={sc ? shortcutName(sc) : d.name || displayName(d.path)} sub={narrow ? dirSub(d) : `${dirSub(d)} · ${d.path}`} delay={Math.min(i, 8) * 30} onclick={() => openDir(d.path)} onmenu={(e) => shortcutMenu(e, d.path)}>
             {#snippet extra()}
               <span use:tip={t("local.remove")} class="rm"><IconButton name="x" size={14} color="var(--dim)" notip label={t("local.remove")} onclick={(e) => { e.stopPropagation(); removeFolder(d.path); }} /></span>
             {/snippet}
           </EntryRow>
         {/each}
-        <div class="note" use:ink>{t("local.note")}</div>
+        {#if !narrow}<div class="note" use:ink>{t("local.note")}</div>{/if}
       </div>
     {:else if local.tab === LOCAL_FOLDERS}
       {#if !page.dirs.length && !page.tracks.length}
@@ -200,7 +244,8 @@
       {:else}
         <div class="list">
           {#each page.dirs as d, i (d.path)}
-            <EntryRow icon="folder" name={d.name || displayName(d.path)} sub={nSongs(d.count)} delay={Math.min(i, 8) * 30} onclick={() => openDir(d.path)} />
+            {@const sc = shortcutOf(d.path)}
+            <EntryRow icon={sc?.icon ?? "folder"} name={sc ? shortcutName(sc) : d.name || displayName(d.path)} sub={dirSub(d)} delay={Math.min(i, 8) * 30} onclick={() => openDir(d.path)} onmenu={(e) => shortcutMenu(e, d.path)} />
           {/each}
         </div>
         <VirtualRows count={page.tracks.length}>
@@ -242,6 +287,7 @@
 <style>
   .pg { display: flex; flex-direction: column; gap: 16px; min-width: 0; padding-bottom: 20px; }
   .hero { position: relative; isolation: isolate; margin: -12px calc(-1 * var(--page-x)) 0; padding: 20px var(--page-x) 14px; border-radius: 14px 14px 0 0; display: flex; flex-direction: column; gap: 18px; }
+  .hero.flat { margin: 0; padding: 0; border-radius: 0; gap: 12px; }
   .hero-bg { position: absolute; inset: 0; border-radius: inherit; pointer-events: none; z-index: 0; background: linear-gradient(180deg, rgba(255, 255, 255, .09) 0%, rgba(255, 255, 255, .025) 58%, rgba(255, 255, 255, 0) 100%); }
   .hinfo { position: relative; z-index: 1; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
   .kind { font-size: var(--sm); font-weight: 500; line-height: 18px; color: var(--dim); }
@@ -254,12 +300,15 @@
   .act:hover { background: #28282d; }
   .act.busy { opacity: .5; }
   .tabs { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; }
-  .chips { display: flex; gap: 8px; }
+  .chips { display: flex; gap: 8px; min-width: 0; max-width: 100%; overflow-x: auto; scrollbar-width: none; }
+  .chips::-webkit-scrollbar { display: none; }
   .field { display: flex; align-items: center; gap: 8px; width: 240px; height: 32px; padding: 0 10px; border-radius: 8px; background: #1c1c1f; font-size: var(--sm); transition: border-color .15s; }
   .field:focus-within { border-color: rgba(255, 255, 255, .2); }
+  @media (max-width: 540px) { .field { width: 100%; } }
   .field input { flex: 1; min-width: 0; background: none; border: 0; padding: 0; outline: none; font-size: var(--sm); }
   .field input::placeholder { color: rgba(255, 255, 255, .4); }
   .crumbs { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+  .deep { margin-left: auto; }
   .crumb { display: flex; align-items: center; gap: 4px; }
   .cl { padding: 0 4px; border-radius: 6px; font-size: var(--sm); color: var(--dim); transition: color .12s; }
   button.cl:hover { color: var(--text); }

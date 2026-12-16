@@ -18,6 +18,8 @@
   import { sameList, type ListKey } from "../api/types";
   import { phone } from "./cstate.svelte";
   import InviteCards from "../pages/lists/InviteCards.svelte";
+  import { openShortcut, shortcutMenu, shortcutName, shortcuts, shortcutsIn } from "../pages/local/local.svelte";
+  import type { LocalShortcut } from "../api/types";
   const f = $derived(phone.libFilter);
   const set = (n: number) => {
     const next = phone.libFilter === n ? 0 : n;
@@ -32,6 +34,9 @@
   const rules = $derived(!folder && f <= 1 ? smart.rules.filter((r) => hit(r.name)) : []);
   const inFolder = $derived(q ? new Set<string>() : new Set((app.library.folders ?? []).flatMap((x) => x.playlists)));
   const folders = $derived(!folder && f <= 1 ? (app.library.folders ?? []).filter((x) => hit(x.name)) : []);
+  // "Local files" folders added to the library on this device; pinned ones sit with the pinned lists.
+  // Inside a library folder: the ones moved there (a search finds all of them).
+  const locals = $derived(f <= 1 && app.platform !== "ios" ? (q ? shortcuts() : shortcutsIn(folder?.id ?? null)).filter((x) => hit(shortcutName(x))) : []);
   const lists = $derived.by(() => {
     const out: { list: ListKey; sub: string }[] = [];
     const pl = t("list.kind.playlist");
@@ -112,6 +117,16 @@
   </button>
 {/snippet}
 
+{#snippet localRow(sc: LocalShortcut)}
+  <button data-part="library-card" class="lr" data-kind="local" onclick={() => openShortcut(sc.path)} oncontextmenu={(e) => shortcutMenu(e, sc.path)}>
+    <span class="lcv"><Icon name={sc.icon ?? "folder"} size={24} color="rgba(255,255,255,.75)" /></span>
+    <span class="tx">
+      <span data-part="card-title" class="t trunc">{shortcutName(sc)}</span>
+      <span data-part="card-subtitle" class="s">{#if sc.pinned}<Icon name="pin-fill" size={12} color="var(--accent)" />{/if}<span class="trunc">{t("local.title")}</span></span>
+    </span>
+  </button>
+{/snippet}
+
 {#if folder}
   <div class="fbar">
     <button class="fback" onclick={() => (app.libraryFolder = null)} aria-label={t("library.folder.back")}>
@@ -142,6 +157,7 @@
       onoutrostart={(e) => ((e.currentTarget as HTMLElement).style.pointerEvents = "none")}
     >
       {#each lists.slice(0, headN) as it}{@render listRow(it)}{/each}
+      {#each locals.filter((x) => x.pinned) as sc (sc.path)}{@render localRow(sc)}{/each}
       {#each folders as fo (fo.id)}
         {@const n = app.folderPlaylists(fo.id).length}
         <button data-part="library-card" class="lr" data-kind="folder" onclick={() => (app.libraryFolder = fo.id)} oncontextmenu={(e) => folderMenu(e, fo.id)}>
@@ -152,6 +168,7 @@
           </span>
         </button>
       {/each}
+      {#each locals.filter((x) => !x.pinned) as sc (sc.path)}{@render localRow(sc)}{/each}
       {#each rules as rule (rule.id)}
         <button data-part="library-card" class="lr" data-kind="smart" onclick={() => openRule(rule)} oncontextmenu={(e) => smartMenu(e, rule.id)}>
           <ListCover list={{ kind: "smart", id: rule.id, cover: rule.cover }} size={56} />
@@ -162,9 +179,9 @@
         </button>
       {/each}
       {#each lists.slice(headN) as it}{@render listRow(it)}{/each}
-      {#if q && !rules.length && !lists.length && !folders.length && !artists.length}
+      {#if q && !rules.length && !lists.length && !folders.length && !locals.length && !artists.length}
         <div class="none">{t("search.none.title")}</div>
-      {:else if folder && !lists.length}
+      {:else if folder && !lists.length && !locals.length}
         <div class="fempty">
           <Icon name="folder-open" size={28} color="rgba(255,255,255,.4)" />
           <span class="fe1">{t("library.folder.empty.title")}</span>
@@ -197,6 +214,7 @@
   .stage { display: grid; }
   .slot { grid-area: 1 / 1; min-width: 0; }
   .lr { width: 100%; display: flex; align-items: center; gap: 12px; padding: 6px 16px; text-align: left; border-radius: 8px; transition: background-color .12s var(--ease), transform .16s var(--ease); }
+  .lcv { flex: none; width: 56px; height: 56px; border-radius: 6px; background: rgba(var(--ink), .08); display: grid; place-items: center; }
   .lr:active { background: rgba(255, 255, 255, .05); transform: scale(.98); }
   .tx { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
   .t { font-size: calc(15px * var(--k)); color: var(--text); }

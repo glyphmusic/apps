@@ -22,12 +22,14 @@ export interface Play {
 export function useInsights<T extends boolean>(timeline: T) {
   type Result = T extends true ? Play[] : Insights;
   let data = $state.raw<Result | null>(null);
+  // Saving any setting replaces the config object. Only the stats switch affects this query.
+  const statsEnabled = $derived(app.config.stats.enabled);
   const recent = $derived(app.library.recent.find((r) => r.kind === "song")?.track.id);
   $effect(() => {
     void app.account?.handle;
     void recent;
     data = null;
-    if (!app.config.stats.enabled) return;
+    if (!statsEnabled) return;
     let active = true;
     backend().call<Result>("stats_insights", { timeline }).then((result) => {
       if (active && result) data = result;

@@ -22,6 +22,7 @@
   import { app } from "../state.svelte";
   import { phone } from "../compact/cstate.svelte";
   import { onWeb } from "../web";
+  import { openShortcut, shortcutMenu, shortcutName, shortcuts, shortcutsIn } from "./local/local.svelte";
   import { ink } from "../ui.svelte";
   import { t, tf } from "../i18n.svelte";
   import { adv } from "../settings/advanced.svelte";
@@ -109,7 +110,15 @@
   const isHead = ({ l, pinRank }: LibraryTile) => l.kind === "liked" || l.kind === "recent" || l.kind === "downloads" || pinRank < Infinity;
   const headTiles = $derived(sort === "default" ? tiles.filter(isHead) : []);
   const restTiles = $derived(sort === "default" ? tiles.filter((x) => !isHead(x)) : tiles);
-  const filterEmpty = $derived(searching && tiles.length === 0 && followed.length === 0 && folderTiles.length === 0);
+  // "Local files" folders added to the library on this device.
+  const localTiles = $derived.by(() => {
+    if (filter > 1 || onWeb() || app.platform === "ios") return [];
+    const matches = textMatcher(filterQ.trim().toLowerCase());
+    // Inside a library folder: the ones moved there (a search finds all of them).
+    const out = (searching ? shortcuts() : shortcutsIn(folder?.id ?? null)).filter((x) => !filterQ.trim() || matches(shortcutName(x)));
+    return out.sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned));
+  });
+  const filterEmpty = $derived(searching && tiles.length === 0 && followed.length === 0 && folderTiles.length === 0 && localTiles.length === 0);
 
   // ---- drag a playlist onto a folder (desktop) ----
   const DRAG_TYPE = "application/x-glyph-playlist";
@@ -197,7 +206,7 @@
   type LibAction = "smart" | "local" | "migrate" | "stats" | "taste" | "new" | "folder";
   const actionOptions = $derived.by(() => {
     const opts: { value?: LibAction; label?: string; icon?: string; sep?: boolean }[] = [];
-    if (!touch && !onWeb()) opts.push({ value: "local", label: t("local.title"), icon: "hard-drive" });
+    if (app.platform !== "ios" && !onWeb()) opts.push({ value: "local", label: t("local.title"), icon: "hard-drive" });
     if (!onWeb()) opts.push({ value: "migrate", label: t("library.migrate"), icon: "arrow-right-left" });
     opts.push({ value: "taste", label: t("taste.title"), icon: "sparkles" });
     if (adv.on) opts.push({ value: "stats", label: t("stats.title"), icon: "chart-column" });
@@ -327,11 +336,11 @@
       </EmptyState>
     </div>
   {:else}
-    {#if folder && !tiles.length && !searching}
+    {#if folder && !tiles.length && !localTiles.length && !searching}
       <div class="empty-wrap">
         <EmptyState icon="folder-open" title={t("library.folder.empty.title")} sub={t(touch ? "library.folder.empty.sub_touch" : "library.folder.empty.sub")} />
       </div>
-    {:else if tiles.length || folderTiles.length}
+    {:else if tiles.length || folderTiles.length || localTiles.length}
       <div class="grid" data-part="library-grid">
         {#each headTiles as tl (JSON.stringify({ ...tl.l, tracks: undefined }))}{@render listTile(tl)}{/each}
         {#each folderTiles as f (f.id)}
@@ -341,6 +350,13 @@
             <span data-part="card-art" class="art"><FolderCover id={f.id} size={168} open={dropOn === f.id} /></span>
             <span data-part="card-title" class="tl trunc">{f.name}</span>
             <span data-part="card-subtitle" class="sub trunc">{t("list.kind.folder")} · {tf(n === 1 ? "library.folder.one_playlist" : "library.folder.n_playlists", { n })}</span>
+          </button>
+        {/each}
+        {#each localTiles as sc (sc.path)}
+          <button data-part="library-card" class="tile" data-kind="local" onclick={() => openShortcut(sc.path)} oncontextmenu={(e) => shortcutMenu(e, sc.path)}>
+            <span data-part="card-art" class="art lart"><Icon name={sc.icon ?? "folder"} size={48} color="rgba(255,255,255,.7)" /></span>
+            <span data-part="card-title" class="tl trunc">{shortcutName(sc)}</span>
+            <span data-part="card-subtitle" class="sub trunc">{#if sc.pinned}<Icon name="pin-fill" size={11} color="var(--accent)" /> {/if}{t("local.title")}</span>
           </button>
         {/each}
         {#each restTiles as tl (JSON.stringify({ ...tl.l, tracks: undefined }))}{@render listTile(tl)}{/each}
@@ -392,6 +408,7 @@
   .crumb:hover { color: var(--text); }
   .slash { padding: 0 6px; color: var(--faint); font-weight: 500; }
   .art { position: relative; display: block; }
+  .lart { width: 168px; height: 168px; border-radius: 8px; background: rgba(var(--ink), .08); display: grid; place-items: center; }
   .pin { position: absolute; top: 8px; right: 8px; width: 24px; height: 24px; border-radius: 6px; background: rgba(0, 0, 0, .6); display: grid; place-items: center; animation: pop .26s var(--ease); }
   .tl { padding-top: 6px; font-size: var(--md); font-weight: 500; color: var(--text); }
   .sub { font-size: var(--sm); color: var(--dim); }

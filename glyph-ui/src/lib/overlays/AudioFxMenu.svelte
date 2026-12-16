@@ -308,7 +308,7 @@
   {#if showAdv}
     <div class="adv" transition:slide={{ duration: fx.reduce ? 0 : 170, easing: cubicOut }}>
       <div class="card sliders" class:muted={!audioFx.enabled}>
-        <div class="srow">
+        <div class="srow" class:linked={audioFx.linkSpeedPitch}>
           <div class="shead">
             <span class="slbl">{t("fx.speed")}</span>
             <button
@@ -327,9 +327,18 @@
             onwheelstep={(n) => audioFx.stepSpeed(n * 0.05)}
             label={(f) => fmtSpeed(fracToSpeed(f))}
           />
+          {#if audioFx.linkSpeedPitch}
+            <span
+              class="chain"
+              role="img"
+              aria-label={t("fx.tape")}
+              use:tip={t("fx.tape.tip")}
+              transition:fade={{ duration: fx.reduce ? 0 : 160 }}
+            ><Icon name="link" size={16} color="var(--accent)" /></span>
+          {/if}
         </div>
 
-        <div class="srow">
+        <div class="srow" class:linked={audioFx.linkSpeedPitch}>
           <div class="shead">
             <span class="slbl">{t("fx.pitch")}</span>
             <button
@@ -697,7 +706,11 @@
     flex-direction: column;
     gap: 5px;
     padding: 9px 12px 8px;
+    transition: padding .16s var(--ease);
   }
+  /* Room for the chain so it does not touch the bars. */
+  .srow.linked:first-child { padding-bottom: 15px; }
+  .srow.linked:first-child + .srow.linked { padding-top: 12px; }
   .trow {
     position: relative;
     display: flex;
@@ -724,6 +737,25 @@
     height: 1px;
     background: rgba(255, 255, 255, .07);
     pointer-events: none;
+  }
+
+  /* Tape link: both bars go grey (accent again on hover / drag). */
+  .srow.linked :global(.thin:not(.hot) [data-part="slider-fill"]) { background: rgba(255, 255, 255, .42); }
+
+  /* Tape link: chain on the line between speed and pitch, so it is clear
+     the two sliders move together. Solid card colour hides the divider. */
+  .chain {
+    position: absolute;
+    left: 50%;
+    bottom: 0;
+    z-index: 1;
+    display: grid;
+    place-items: center;
+    width: 34px;
+    height: 24px;
+    border-radius: 12px;
+    background: color-mix(in srgb, var(--accent) 22%, #29292d);
+    transform: translate(-50%, 50%);
   }
 
   .shead { display: flex; align-items: center; justify-content: space-between; gap: 8px; }

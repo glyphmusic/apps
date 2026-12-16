@@ -27,6 +27,7 @@
   import { motion, setMotion, type MotionPref } from "../ui.svelte";
 
   import HomeSettings from "./HomeSettings.svelte";
+  import { playerAt, sideRight } from "../layout.svelte";
   let { sub = 0 }: { sub?: number } = $props();
   onMount(() => { if (!onWeb() && !pl.loaded) loadPlugins(); });
 
@@ -45,6 +46,17 @@
     { value: "filled", label: t("sp.appearance.icons.filled") },
     { value: "outline", label: t("sp.appearance.icons.outline") },
   ]);
+  // Sidebar (desktop) or profile picture (mobile) side, and the desktop player's place.
+  const side = $derived<"left" | "right">(sideRight() ? "right" : "left");
+  const sideOptions = $derived<{ value: "left" | "right"; label: string }[]>([
+    { value: "left", label: t("sp.appearance.side.left") },
+    { value: "right", label: t("sp.appearance.side.right") },
+  ]);
+  const player = $derived<"bottom" | "top">(playerAt() === "top" ? "top" : "bottom");
+  const playerOptions = $derived<{ value: "bottom" | "top"; label: string }[]>([
+    { value: "bottom", label: t("sp.appearance.player.bottom") },
+    { value: "top", label: t("sp.appearance.player.top") },
+  ]);
   const motionOptions = $derived<{ value: MotionPref; label: string }[]>([
     { value: "system", label: t("sp.appearance.motion.system") },
     { value: "reduce", label: t("sp.appearance.motion.reduce") },
@@ -61,15 +73,20 @@
       <Row label={t("settings.language")} info={t("sp.appearance.lang.desc")}>
         <Select value={lang} options={langOptions} onpick={(c) => app.setConfig((cfg) => { cfg.language = c; })} />
       </Row>
-      <Row label={t("sp.appearance.font")} info={t("sp.appearance.font.desc")}>
-        <Segmented value={uiFont} options={fontOptions} onpick={(f) => app.setConfig((cfg) => { cfg.ui.font = f; })} />
-      </Row>
-      <Row label={t("sp.appearance.icons")} info={t("sp.appearance.icons.desc")}>
-        <Segmented value={iconStyle} options={iconOptions} onpick={(s) => app.setConfig((cfg) => { cfg.ui.icon_style = s; })} />
-      </Row>
       <Row label={t("sp.appearance.motion")} info={t("sp.appearance.motion.desc")}>
         <Segmented value={motion.pref} options={motionOptions} onpick={setMotion} />
       </Row>
+    </Rows>
+
+    <Rows>
+      <Row label={t(mobile ? "sp.appearance.pfp" : "sp.appearance.sidebar")} info={t(mobile ? "sp.appearance.pfp.desc" : "sp.appearance.sidebar.desc")}>
+        <Segmented value={side} options={sideOptions} onpick={(x) => app.setConfig((cfg) => { cfg.ui.sidebar_side = x; })} />
+      </Row>
+      {#if !mobile}
+        <Row label={t("sp.appearance.player")} info={t("sp.appearance.player.desc")}>
+          <Segmented value={player} options={playerOptions} onpick={(x) => app.setConfig((cfg) => { cfg.ui.player_position = x; })} />
+        </Row>
+      {/if}
     </Rows>
 
     <TextScaleVisual />
@@ -86,15 +103,7 @@
 
     <PerformanceVisual />
 
-    <RenderVisual />
-
     <Rows>
-      <Row label={t("sp.appearance.list_glow")} info={t("sp.appearance.list_glow.desc")}>
-        <Tog on={app.config.ui.list_glow !== false} onchange={(x) => app.setConfig((c) => { c.ui.list_glow = x; })} label={t("sp.appearance.list_glow")} />
-      </Row>
-      <Row label={t("sp.appearance.cover_color")} info={t("sp.appearance.cover_color.desc")}>
-        <Tog on={app.config.ui.np_cover_color !== false} onchange={(x) => app.setConfig((c) => { c.ui.np_cover_color = x; })} label={t("sp.appearance.cover_color")} />
-      </Row>
       <Row label={t("np.bg.title")} info={t("np.bg.desc")}>
         <Segmented
           value={app.npBgMode}
@@ -106,16 +115,32 @@
           onpick={(m) => app.setNpBgMode(m)}
         />
       </Row>
-      {#if !mobile}
-        <Row label={t("sp.appearance.throttle")} info={t("sp.appearance.throttle.desc")}>
-          <Tog on={v.throttle_unfocused} onchange={(x) => app.setConfig((c) => { c.visuals.throttle_unfocused = x; })} label={t("sp.appearance.throttle")} />
-        </Row>
-      {/if}
-      <Row label={t("sp.appearance.startup")} info={t("sp.appearance.startup.desc")}>
-        <Tog on={v.startup_animation} onchange={(x) => app.setConfig((c) => { c.visuals.startup_animation = x; })} label={t("sp.appearance.startup")} />
-      </Row>
     </Rows>
-    <AdvHint />
+    <AdvHint>
+      <Rows>
+        <Row label={t("sp.appearance.font")} info={t("sp.appearance.font.desc")}>
+          <Segmented value={uiFont} options={fontOptions} onpick={(f) => app.setConfig((cfg) => { cfg.ui.font = f; })} />
+        </Row>
+        <Row label={t("sp.appearance.icons")} info={t("sp.appearance.icons.desc")}>
+          <Segmented value={iconStyle} options={iconOptions} onpick={(s) => app.setConfig((cfg) => { cfg.ui.icon_style = s; })} />
+        </Row>
+        <Row label={t("sp.appearance.list_glow")} info={t("sp.appearance.list_glow.desc")}>
+          <Tog on={app.config.ui.list_glow !== false} onchange={(x) => app.setConfig((c) => { c.ui.list_glow = x; })} label={t("sp.appearance.list_glow")} />
+        </Row>
+        <Row label={t("sp.appearance.cover_color")} info={t("sp.appearance.cover_color.desc")}>
+          <Tog on={app.config.ui.np_cover_color !== false} onchange={(x) => app.setConfig((c) => { c.ui.np_cover_color = x; })} label={t("sp.appearance.cover_color")} />
+        </Row>
+        {#if !mobile}
+          <Row label={t("sp.appearance.throttle")} info={t("sp.appearance.throttle.desc")}>
+            <Tog on={v.throttle_unfocused} onchange={(x) => app.setConfig((c) => { c.visuals.throttle_unfocused = x; })} label={t("sp.appearance.throttle")} />
+          </Row>
+        {/if}
+        <Row label={t("sp.appearance.startup")} info={t("sp.appearance.startup.desc")}>
+          <Tog on={v.startup_animation} onchange={(x) => app.setConfig((c) => { c.visuals.startup_animation = x; })} label={t("sp.appearance.startup")} />
+        </Row>
+      </Rows>
+      <RenderVisual />
+    </AdvHint>
   </div>
 </PluginHost>
 {/if}

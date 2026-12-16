@@ -4,9 +4,8 @@
   //   main artist banner (photo as fallback, 3:2) with a smooth dark gradient
   //   scrim behind the bottom bar (picture 40, name + verified, fans /
   //   listeners and Follow).
-  // - part="credits": "Song info" (under "Next in queue"), everyone on the
-  //   song (main artist, then the ones in "A, B", "A feat. B" or "(feat. B)"
-  //   in the title), each row: round picture 44, name + role, Follow pill.
+  // - part="credits": artists first, then the people behind the recording.
+  import { untrack } from "svelte";
   import { fade } from "svelte/transition";
   import ArtistAvatar from "../components/ArtistAvatar.svelte";
   import Skeleton from "../components/Skeleton.svelte";
@@ -15,7 +14,10 @@
   import VerifiedBadge from "../pages/lists/VerifiedBadge.svelte";
   import { compactCount } from "../pages/lists/actions";
   import { app } from "../state.svelte";
-  import { isArtistInfoLoading, pickArtistBanner, trackPeople } from "../state/artist-cache";
+  import { isArtistInfoLoading, pickArtistBanner } from "../state/artist-cache";
+  import { creditKey, lookupCredits, songCredits, type SongCredits } from "../api/song-credits";
+  import { phone } from "./cstate.svelte";
+  import CreditRow from "./CreditRow.svelte";
   import { backend } from "../api/backend";
   import { t, tf } from "../i18n.svelte";
   import { primaryArtist, type Track } from "../api/types";
@@ -32,8 +34,40 @@
     marginTop?: number;
   } = $props();
 
-  const people = $derived(trackPeople(track));
-  const main = $derived(people[0]?.name ?? primaryArtist(track.artist));
+  const main = $derived(primaryArtist(track.artist));
+  const songKey = $derived(creditKey(track));
+  let loaded = $state.raw<{ key: string; credits: SongCredits } | null>(null);
+  const credits = $derived(loaded?.key === songKey ? loaded.credits : songCredits(track));
+  const showAll = $derived(credits.people.length > 3 || credits.people.some(p =>
+    p.roles.some(role => role !== "main" && role !== "featured")));
+  let card = $state<HTMLDivElement>();
+  let loading = $state(false);
+
+  // The player can stay mounted between openings. Only look up songs when
+  // the user scrolls near the credits, and discard late results after a skip.
+  $effect(() => {
+    if (!card || !phone.npOpen || loaded?.key === songKey || app.backendState.kind === "offline" ||
+        backend().kind === "demo" || (backend().kind === "tauri" &&
+        !app.config.providers.enabled.includes("musicbrainz"))) return;
+    const key = songKey;
+    const current = untrack(() => track);
+    const abort = new AbortController();
+    let timeout: number;
+    const observer = new IntersectionObserver(([entry]) => {
+      if (!entry.isIntersecting || abort.signal.aborted) return;
+      observer.disconnect();
+      loading = true;
+      timeout = window.setTimeout(() => { abort.abort(); loading = false; }, 15000);
+      lookupCredits(current, abort.signal).then(result => {
+        if (abort.signal.aborted || !result) return;
+        loaded = { key, credits: result };
+        if (phone.songCredits) phone.songCredits.credits = result;
+      }).catch(() => { /* Keep the track's own credits when offline or rate limited. */ })
+        .finally(() => { clearTimeout(timeout); if (!abort.signal.aborted) loading = false; });
+    }, { root: card.closest('[data-part="now-playing-body"]'), rootMargin: "320px 0px" });
+    observer.observe(card);
+    return () => { observer.disconnect(); clearTimeout(timeout); abort.abort(); loading = false; };
+  });
 
   // Shared reactive artist cache populated in the background as soon as a song
   // plays (and reused if the artist page was opened already).
@@ -158,33 +192,17 @@
     </div>
   </div>
 {:else}
-  <div class="card credits" transition:fade={{ duration: 180 }} style:margin-top={marginTop !== undefined ? `${marginTop}px` : undefined}>
-    <div class="ch"><b>{t("np.song_info")}</b></div>
-    {#each people as p (p.name)}
-      <div class="pr" onclick={() => open(p.name)} onkeydown={() => {}} role="button" tabindex="-1">
-        {#if p.main && usablePhoto}
-          <img
-            class="av"
-            style:width="44px"
-            style:height="44px"
-            src={usablePhoto}
-            alt=""
-            draggable="false"
-            decoding={app.isImageWarm(usablePhoto) ? "sync" : "async"}
-            onload={() => app.markImageWarm(usablePhoto)}
-            onerror={() => onPhotoError(usablePhoto)}
-          />
-        {:else if p.main && infoLoading}
-          <Skeleton w={44} h={44} radius={22} id="np-cr-{key}" />
-        {:else}
-          <ArtistAvatar name={p.name} size={44} track={p.main ? track : null} />
-        {/if}
-        <span class="pt">
-          <span class="pn trunc">{p.name}</span>
-          <span class="role">{t(p.main ? "np.role_main" : "np.role_featured")}</span>
-        </span>
-        <FollowButton name={p.name} h={32} pill />
-      </div>
+  <div class="card credits" bind:this={card} transition:fade={{ duration: 180 }} style:margin-top={marginTop !== undefined ? `${marginTop}px` : undefined}>
+    <div class="ch">
+      <b>{t("np.song_info")}</b>
+      {#if showAll}
+        <button onclick={() => phone.songCredits = { track, credits }}>{t("artist.show_all")}</button>
+      {:else if loading}
+        <span class="loading" role="status">{t("common.loading")}</span>
+      {/if}
+    </div>
+    {#each credits.people.slice(0, 3) as person (person.name)}
+      <CreditRow {person} {open} preview />
     {/each}
     {#if track.album}
       <div class="alb"><Icon name="disc-3" size={15} color="rgba(255,255,255,.55)" /><span class="trunc">{track.album}</span></div>
@@ -194,13 +212,11 @@
 
 <style>
   .card { margin-top: 16px; padding: 16px; border-radius: 12px; background: rgba(255, 255, 255, .07); display: flex; flex-direction: column; gap: 4px; }
-  .ch { flex: none; height: 32px; display: flex; align-items: center; }
+  .ch { flex: none; min-height: 36px; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
   .ch b { font-size: calc(16px * var(--k)); color: #fff; }
-  .pr { margin: 0 -8px; padding: 8px; border-radius: 8px; display: flex; align-items: center; gap: 12px; text-align: left; }
-  .pr:active { background: rgba(255, 255, 255, .06); }
-  .pt { flex: 1; min-width: 0; display: flex; flex-direction: column; }
-  .pn { font-size: calc(14px * var(--k)); font-weight: 600; color: #fff; }
-  .role { font-size: calc(12.5px * var(--k)); color: rgba(255, 255, 255, .6); }
+  .ch button { min-height: 36px; text-align: right; color: var(--accent); font-size: var(--sm); font-weight: 600; }
+  .ch button:active { opacity: .7; }
+  .loading { font-size: var(--sm); color: var(--dim); }
   .alb { margin-top: 4px; display: flex; align-items: center; gap: 8px; font-size: calc(12.5px * var(--k)); color: rgba(255, 255, 255, .6); min-width: 0; }
   .about { position: relative; aspect-ratio: 3 / 2; padding: 14px 16px 16px; gap: 0; justify-content: space-between; overflow: hidden; background: #141417; }
   .about:active::after { content: ""; position: absolute; inset: 0; z-index: 2; background: rgba(255, 255, 255, .05); pointer-events: none; }

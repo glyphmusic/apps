@@ -8,7 +8,7 @@
 </script>
 
 <div class="rs" role="status" aria-live="polite" transition:fade|global={{ duration: 200 }}>
-  <NoteLogo rowH={9} mark />
+  <NoteLogo rowH={9} />
   <h2>{restartTitle()}</h2>
   <p>{restartBody()}</p>
 </div>

@@ -4,6 +4,7 @@
   import { untrack } from "svelte";
   import Cover, { cachedCover, cachedHighCover, rememberHighCover } from "../components/Cover.svelte";
   import { backend } from "../api/backend";
+  import { getCoverZoom } from "./cover-palette.svelte";
   import type { Track } from "../api/types";
 
   let { track, width, height, off = 0 }: { track: Track; width: number; height: number; off?: number } = $props();
@@ -42,7 +43,7 @@
 
 <div class="hs" style:--e={edge}>
   <div class="mk" class:feathered={swiping}>
-    <div class="crop" style:width="{side}px" style:height="{side}px">
+    <div class="crop" style:width="{side}px" style:height="{side}px" style:transform="scale({getCoverZoom(track)})">
       {#if url}
         <img class="no-fade" src={url} alt="" decoding="async" draggable="false" onerror={() => (url = null)} />
       {:else}

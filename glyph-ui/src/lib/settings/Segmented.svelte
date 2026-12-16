@@ -1,5 +1,5 @@
 <script lang="ts" generics="T extends string | number | boolean">
-  // controls.rs segmented: one pill (p 3, gap 2, radius 9, neutral #161616),
+  // controls.rs segmented: one pill (p 3, gap 2, radius 9, white 5 % so it shows on cards too),
   // the selected option filled (#2c2c2c, medium); others white 60 % and
   // #222222 on hover. Options h 28, px 12, radius 7 (--seg-r), 13 px.
   // The fill is one shape that slides to the picked option (and resizes to
@@ -43,7 +43,7 @@
 </div>
 
 <style>
-  .seg { position: relative; display: flex; flex-wrap: wrap; padding: 3px; gap: 2px; border-radius: 9px; background: #161616; max-width: 100%; }
+  .seg { position: relative; display: flex; flex-wrap: wrap; padding: 3px; gap: 2px; border-radius: 9px; background: rgba(255, 255, 255, .05); max-width: 100%; }
   .seg.stretch { width: 100%; margin-bottom: 4px; }
   /* fill: all options share one row in equal parts (never wrap to a second row). */
   .seg.fill { width: 100%; flex-wrap: nowrap; }

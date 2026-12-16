@@ -1,27 +1,15 @@
 <script lang="ts">
-  // splash.rs note_logo / note_logo_flying / paint_logo: the note as a live
-  // logo (onboarding welcome page, Settings > About). With `flyIn` the
-  // characters stream in and assemble first, like the splash, inside the
-  // box; then they react to the mouse: characters near the cursor are
-  // pushed out of a bubble (4.5 rows), a spring (0.06) pulls them home and
-  // they push each other apart; now and then one flickers in the accent.
-  // `mark`: the brand mark (big characters on square cells) instead of the note.
-  import { onMount, untrack } from "svelte";
+  import { onMount } from "svelte";
   import { animationFps } from "../animation-frames";
   import { animateUi, fx } from "../ui.svelte";
-  import { CELL_ASPECT, easeInOut, GLYPH_MARK, GLYPH_SPLASH, makeParticles, pathAt, REST, rnd, TRAIL, charColor } from "./splash-art";
+  import { easeInOut, GLYPH_MARK, MARK_FONT_SCALE, makeParticles, pathAt, REST, rnd, TRAIL, charColor } from "./splash-art";
 
-  let { rowH, flyIn = false, mark: showMark = false }: { rowH: number; flyIn?: boolean; mark?: boolean } = $props();
-  // The particle buffers and the drawing loop share one design for this mount.
-  const mark = untrack(() => showMark);
-  const src = mark ? GLYPH_MARK : GLYPH_SPLASH;
-  const COLS = src.cols, ROWS = src.rows;
-  const ASPECT = mark ? 1 : CELL_ASPECT, FONT = mark ? 1.5 : 0.95;
-  const cellW = $derived(rowH / ASPECT);
+  let { rowH, flyIn = false }: { rowH: number; flyIn?: boolean } = $props();
+  const { cols: COLS, rows: ROWS } = GLYPH_MARK;
   const pad = $derived(rowH * 2);
-  const W = $derived(COLS * cellW + pad * 2), H = $derived(ROWS * rowH + pad * 2);
+  const W = $derived(COLS * rowH + pad * 2), H = $derived(ROWS * rowH + pad * 2);
   let cv = $state<HTMLCanvasElement>();
-  const parts = makeParticles(src);
+  const parts = makeParticles(GLYPH_MARK);
   const settled = Math.max(...parts.map((p) => p.delay + p.dur));
   const FLICKER = [".", "-", "+", "#", "0"];
 
@@ -44,7 +32,7 @@
     c.addEventListener("pointerleave", leave);
 
     const frame = () => {
-      const rh = rowH, cw = rh / ASPECT, w = COLS * cw + rh * 4, h = ROWS * rh + rh * 4;
+      const rh = rowH, cw = rh, w = COLS * cw + rh * 4, h = ROWS * rh + rh * 4;
       const dpr = devicePixelRatio || 1;
       if (c.width !== Math.round(w * dpr)) { c.width = Math.round(w * dpr); c.height = Math.round(h * dpr); }
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -65,7 +53,7 @@
           glitch[i] = { until: t + 0.12 + rnd(seed, 9) * 0.2, ch: FLICKER[(seed >>> 13) % FLICKER.length] };
         }
         // Spring home, cursor bubble, characters pushing each other apart.
-        const bubble = rh * (mark ? 2.5 : 4.5), gap = cw * 0.95;
+        const bubble = rh * 2.5, gap = cw * 0.95;
         const pos = parts.map((p, i) => {
           const e = easeInOut(Math.min(1, Math.max(0, (t - p.delay) / p.dur)));
           const [x, y] = pathAt(p, e, o);
@@ -95,11 +83,11 @@
         }
       }
 
-      ctx.font = `700 ${rh * FONT}px "JetBrains Mono", Consolas, monospace`;
+      ctx.font = `700 ${rh * MARK_FONT_SCALE}px "JetBrains Mono", Consolas, monospace`;
       // Mark: characters centred in their square cell (bigger than the cell).
-      ctx.textBaseline = mark ? "middle" : "top";
-      ctx.textAlign = mark ? "center" : "left";
-      const dx = mark ? cw / 2 : 0, dy = mark ? rh / 2 : 0;
+      ctx.textBaseline = "middle";
+      ctx.textAlign = "center";
+      const dx = cw / 2, dy = rh / 2;
       parts.forEach((p, i) => {
         const raw = Math.min(1, Math.max(0, (t - p.delay) / p.dur));
         if (raw <= 0) return;

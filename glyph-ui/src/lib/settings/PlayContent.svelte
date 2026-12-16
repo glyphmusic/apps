@@ -73,36 +73,16 @@
   <div class="col">
     <ShuffleVisual />
     <Rows>
-      <Row label={t("sp.skip_unplayable")} info={t("sp.skip_unplayable.desc")}>
-        <Tog on={app.config.playback.skip_unplayable} onchange={(v) => app.setConfig((c) => { c.playback.skip_unplayable = v; })} label={t("sp.skip_unplayable")} />
-      </Row>
       {#if app.platform === "android"}
       <Row label={t("sp.other_apps")} info={t("sp.other_apps.desc")}>
         <Tog on={app.config.playback.pause_for_others !== false} onchange={(v) => app.setConfig((c) => { c.playback.pause_for_others = v; })} label={t("sp.other_apps")} />
       </Row>
-      <Row label={t("sp.other_apps_resume")} info={t("sp.other_apps_resume.desc")}>
-        <Tog on={app.config.playback.resume_after_others !== false} disabled={app.config.playback.pause_for_others === false} why={t("sp.other_apps.off_why")} onchange={(v) => app.setConfig((c) => { c.playback.resume_after_others = v; })} label={t("sp.other_apps_resume")} />
-      </Row>
-      <Row label={t("sp.media_buttons")} info={t("sp.media_buttons.desc")}>
-        <Segmented value={app.config.playback.media_buttons ?? "like"} options={[{ value: "like", label: t("sp.media_buttons.like") }, { value: "modes", label: t("sp.media_buttons.modes") }]} onpick={(v) => app.setConfig((c) => { c.playback.media_buttons = v; })} />
-      </Row>
       {/if}
-      {#if !onWeb()}
-      <Row label={t("sp.patient_search")} info={t("sp.patient_search.desc")}>
-        <Tog on={app.config.playback.patient_search} onchange={(v) => app.setConfig((c) => { c.playback.patient_search = v; })} label={t("sp.patient_search")} />
-      </Row>
-      {/if}
-      <Row label={t("sp.stats")} info={t("sp.stats.desc")}>
-        <Tog on={app.config.stats.enabled} onchange={(v) => app.setConfig((c) => { c.stats.enabled = v; })} label={t("sp.stats")} />
-      </Row>
       <Row label={t("sp.explicit")} info={t("sp.explicit.desc")}>
         <Tog on={app.config.audio.hide_explicit} onchange={(v) => app.setConfig((c) => { c.audio.hide_explicit = v; })} label={t("sp.explicit")} />
       </Row>
       <Row label={t("sp.radio")} info={radio.ok === false && !drift ? t("radio.off") : t("sp.radio.desc")}>
         <Tog on={radio.on} disabled={radio.ok === false && !drift} why={t("radio.off")} onchange={setRadio} label={t("sp.radio")} />
-      </Row>
-      <Row label={t("sp.drift")} info={t("sp.drift.desc")}>
-        <Tog on={drift} disabled={!tasteOn} why={t("sp.taste.off_why")} onchange={(v) => { setTaste({ drift_radio: v }); if (v) setRadio(true); }} label={t("sp.drift")} />
       </Row>
       <Row label={t("sp.recommendations")} info={t("sp.recommendations.desc")}>
         <Tog on={app.config.ui.recommendations !== false} onchange={(v) => app.setConfig((c) => { c.ui.recommendations = v; })} label={t("sp.recommendations")} />
@@ -110,23 +90,11 @@
       <Row label={t("sp.taste")} info={t("sp.taste.desc")}>
         <Tog on={tasteOn} onchange={(v) => setTaste({ enabled: v })} label={t("sp.taste")} />
       </Row>
-      <Row label={t("sp.taste_server")} info={t("sp.taste_server.desc")}>
-        <Tog on={serverCollab} disabled={!tasteOn} why={t("sp.taste.off_why")} onchange={(v) => setTaste({ server_collab: v })} label={t("sp.taste_server")} />
-      </Row>
-      <Row label={t("sp.taste_meta")} info={t("sp.taste_meta.desc")}>
-        <Tog on={metaEnrich} disabled={!tasteOn} why={t("sp.taste.off_why")} onchange={(v) => setTaste({ metadata_enrichment: v })} label={t("sp.taste_meta")} />
-      </Row>
       <Row label={t("sp.taste_profile")} info={t("sp.taste_profile.desc")}>
         <Button icon="sparkles" onclick={openTasteProfile}>{t("taste.title")}</Button>
       </Row>
-      <Row label={t("sp.taste_file")} info={t("sp.taste_file.desc")}>
-        <div class="btns">
-          <Button onclick={exportTaste}>{t("sp.taste_file.export")}</Button>
-          <Button onclick={importTaste}>{t("sp.taste_file.import")}</Button>
-        </div>
-      </Row>
     </Rows>
-    <div class="hid">
+    <Rows>
       <Row label={t("sp.hidden")} info={hidden.length ? t("sp.hidden.desc") : t("sp.hidden.none")}>
         <div class="chips">
           {#each hidden as name (name)}
@@ -137,16 +105,52 @@
           {/each}
         </div>
       </Row>
-    </div>
+    </Rows>
     {#if onWeb()}<AppOnly />{/if}
-    <AdvHint />
+    <AdvHint>
+      <Rows>
+        <Row label={t("sp.skip_unplayable")} info={t("sp.skip_unplayable.desc")}>
+          <Tog on={app.config.playback.skip_unplayable} onchange={(v) => app.setConfig((c) => { c.playback.skip_unplayable = v; })} label={t("sp.skip_unplayable")} />
+        </Row>
+        {#if app.platform === "android"}
+        <Row label={t("sp.other_apps_resume")} info={t("sp.other_apps_resume.desc")}>
+          <Tog on={app.config.playback.resume_after_others !== false} disabled={app.config.playback.pause_for_others === false} why={t("sp.other_apps.off_why")} onchange={(v) => app.setConfig((c) => { c.playback.resume_after_others = v; })} label={t("sp.other_apps_resume")} />
+        </Row>
+        <Row label={t("sp.media_buttons")} info={t("sp.media_buttons.desc")}>
+          <Segmented value={app.config.playback.media_buttons ?? "like"} options={[{ value: "like", label: t("sp.media_buttons.like") }, { value: "modes", label: t("sp.media_buttons.modes") }]} onpick={(v) => app.setConfig((c) => { c.playback.media_buttons = v; })} />
+        </Row>
+        {/if}
+        {#if !onWeb()}
+        <Row label={t("sp.patient_search")} info={t("sp.patient_search.desc")}>
+          <Tog on={app.config.playback.patient_search} onchange={(v) => app.setConfig((c) => { c.playback.patient_search = v; })} label={t("sp.patient_search")} />
+        </Row>
+        {/if}
+        <Row label={t("sp.stats")} info={t("sp.stats.desc")}>
+          <Tog on={app.config.stats.enabled} onchange={(v) => app.setConfig((c) => { c.stats.enabled = v; })} label={t("sp.stats")} />
+        </Row>
+        <Row label={t("sp.drift")} info={t("sp.drift.desc")}>
+          <Tog on={drift} disabled={!tasteOn} why={t("sp.taste.off_why")} onchange={(v) => { setTaste({ drift_radio: v }); if (v) setRadio(true); }} label={t("sp.drift")} />
+        </Row>
+        <Row label={t("sp.taste_server")} info={t("sp.taste_server.desc")}>
+          <Tog on={serverCollab} disabled={!tasteOn} why={t("sp.taste.off_why")} onchange={(v) => setTaste({ server_collab: v })} label={t("sp.taste_server")} />
+        </Row>
+        <Row label={t("sp.taste_meta")} info={t("sp.taste_meta.desc")}>
+          <Tog on={metaEnrich} disabled={!tasteOn} why={t("sp.taste.off_why")} onchange={(v) => setTaste({ metadata_enrichment: v })} label={t("sp.taste_meta")} />
+        </Row>
+        <Row label={t("sp.taste_file")} info={t("sp.taste_file.desc")}>
+          <div class="btns">
+            <Button onclick={exportTaste}>{t("sp.taste_file.export")}</Button>
+            <Button onclick={importTaste}>{t("sp.taste_file.import")}</Button>
+          </div>
+        </Row>
+      </Rows>
+    </AdvHint>
   </div>
 </PluginHost>
 
 <style>
   .col { display: flex; flex-direction: column; gap: 10px; }
   .btns { display: flex; gap: 8px; }
-  .hid { border-top: 1px solid rgba(255, 255, 255, .06); }
   .chips { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; max-width: 320px; }
   .chip { height: 28px; padding: 0 5px 0 10px; display: flex; align-items: center; gap: 6px; border-radius: 8px; background: rgba(255, 255, 255, .07); font-size: calc(12.5px * var(--k)); color: rgba(255, 255, 255, .85); }
   .eye { width: 18px; height: 18px; border-radius: 4px; display: grid; place-items: center; transition: background-color .12s; }

@@ -214,7 +214,7 @@
       </Row>
     </Rows>
   </div>
-  <AdvHint />
+  <AdvHint global />
 </div>
 
 <style>

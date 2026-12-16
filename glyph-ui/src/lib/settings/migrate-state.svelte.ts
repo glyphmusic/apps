@@ -6,7 +6,7 @@ import { backend, isTauri } from "../api/backend";
 import { app } from "../state.svelte";
 import { t, tf } from "../i18n.svelte";
 import { createDraftPlaylists, draftIdOf, draftValue, isDraftValue } from "../draft-playlists.svelte";
-import { errText, pickFiles, readClipboard } from "./util";
+import { errText, onPhone, pickFiles, readClipboard } from "./util";
 import type { MigrateOverview, MigrateProgress, MigrateResume, MigrateRunItem, MigrateService, MigrateTarget } from "./types";
 
 export interface ServiceDef {
@@ -49,6 +49,7 @@ export const mg = $state({
   /** Brief highlight pulse after appending pasted links. */
   justAdded: false,
   files: [] as { name: string; text: string }[],
+  liner: { busy: false, file: null as string | null },
   /** Unfinished run from an earlier start (undefined: not looked at yet). */
   resume: undefined as MigrateResume | null | undefined,
   overview: null as MigrateOverview | null,
@@ -195,18 +196,35 @@ export function installMigrateEvents(): () => void {
   };
 }
 
+export function canDetectLiner(): boolean {
+  return isTauri() && !onPhone();
+}
+
 export async function detectLiner(): Promise<boolean> {
-  return isTauri() && !!(await backend().call<boolean>("liner_detected").catch(() => false));
+  return canDetectLiner() && !!(await backend().call<boolean>("liner_detected").catch(() => false));
 }
 
 export async function loadLinerSaved() {
-  const text = await backend().call<string | null>("liner_saved").catch(() => null);
-  if (mg.service !== "liner" || mg.step !== "connect") return;
-  if (!text) {
-    mg.error = t("migrate.liner.empty");
-    return;
+  const liner = mg.liner;
+  if (liner.busy || liner.file || !canDetectLiner() || mg.service !== "liner" || mg.step !== "connect") return;
+  liner.busy = true;
+  mg.error = null;
+  try {
+    const text = await backend().call<string | null>("liner_saved").catch(() => null);
+    const missing = !text && !(await detectLiner());
+    if (mg.liner !== liner || mg.service !== "liner" || mg.step !== "connect") return;
+    if (!text) {
+      mg.error = missing ? t("migrate.liner.missing") : t("migrate.liner.empty");
+      return;
+    }
+    // Keep a manually chosen file with the same name in the batch.
+    let name = "Liner.json";
+    for (let n = 2; mg.files.some((f) => f.name === name); n++) name = `Liner (${n}).json`;
+    addFiles([{ name, text }]);
+    liner.file = name;
+  } finally {
+    liner.busy = false;
   }
-  addFiles([{ name: "Liner.json", text }]);
 }
 
 export function pick(service: MigrateService, profile = "") {
@@ -216,6 +234,7 @@ export function pick(service: MigrateService, profile = "") {
   mg.pasted = null;
   mg.pastedCounts = [0, 0];
   mg.files = [];
+  mg.liner = { busy: false, file: null };
   mg.error = null;
   mg.returnStep = "connect";
   mg.step = "connect";
@@ -329,6 +348,7 @@ export function addFiles(got: { name: string; text: string }[]) {
 
 export function removeFile(name: string) {
   mg.files = mg.files.filter((f) => f.name !== name);
+  if (mg.liner.file === name) mg.liner.file = null;
 }
 
 export async function pickPlaylistFiles() {

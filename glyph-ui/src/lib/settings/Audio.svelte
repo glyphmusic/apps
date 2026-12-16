@@ -18,7 +18,6 @@
   import VisualCard from "./VisualCard.svelte";
   import PluginHost from "./PluginHost.svelte";
   import AdvHint from "./AdvHint.svelte";
-  import { adv, advGrow } from "./advanced.svelte";
   import { EQ_PRESETS, addEqPreset, currentEqPreset, dbLabel, deleteEqPreset, eqGains, eqPresetLabel, eqToast, setEq, setEqExtras } from "./eq";
   import { copyText, errText, pickFiles, readClipboard, saveText } from "./util";
   import type { EqPreset } from "../api/types";
@@ -106,11 +105,6 @@
       <Row label={t("sp.eq.enable")} info={t("sp.eq.enable.desc")}>
         <Tog on={on} onchange={(v) => setEq(v, preset, eqGains(a.eq_gains))} label={t("sp.eq.enable")} />
       </Row>
-      {#if adv.on}
-        <Row label={t("sp.eq.preset")} info={t("sp.eq.preset.desc")}>
-          <Select value={preset} options={presetOptions} label={eqPresetLabel(preset)} onpick={pick} />
-        </Row>
-      {/if}
       <Row label={t("sp.eq.bass")} info={t("sp.eq.bass.desc")}>
         <div class="bar" class:dim={!on}>
           <ThinBar ariaLabel={t("sp.eq.bass")} width={180} value={(a.eq_bass_db + 12) / 24} step={0.5 / 24} live={false} label={(f) => dbLabel(Math.round((f * 24 - 12) * 2) / 2)}
@@ -118,35 +112,32 @@
           <span class="mono val">{dbLabel(a.eq_bass_db)}</span>
         </div>
       </Row>
-      <Row label={t("sp.eq.headroom")} info={t("sp.eq.headroom.desc")}>
-        <div class="bar" class:dim={!on}>
-          <ThinBar ariaLabel={t("sp.eq.headroom")} width={180} value={a.eq_headroom_db / 12} step={0.5 / 12} live={false} label={(f) => dbLabel(-Math.round(f * 12 * 2) / 2)}
-            onpick={(f) => setEqExtras(a.eq_bass_db, f * 12)} />
-          <span class="mono val">{dbLabel(-a.eq_headroom_db)}</span>
-        </div>
-      </Row>
-      <Row label={t("sp.eq.share")} info={t("sp.eq.share.desc")}>
-        <Select value="" options={share} label={t("sp.eq.share.button")} onpick={doShare} />
-      </Row>
     </Rows>
-    {#if !adv.on}
-      <div transition:advGrow>
-        <VisualCard label={t("sp.eq.preset")} info={t("sp.eq.preset.desc")} dim={!on}>
-          {#snippet right()}<AdvHint variant="pill" />{/snippet}
-          <div class="presets" role="radiogroup" aria-label={t("sp.eq.preset")}>
-            {#each presetOptions as opt (opt.value)}
-              {@const active = preset === opt.value}
-              <button class="pchip" class:on={active} role="radio" aria-checked={active} disabled={opt.value === "custom"} onclick={() => pick(opt.value)}>
-                <span class="pic"><Icon name={presetIcon(opt.value)} size={15} color={active && on ? "var(--accent)" : active ? "#fff" : "rgba(255,255,255,.52)"} /></span>
-                <span class="plab">{opt.label}</span>
-              </button>
-            {/each}
-          </div>
-        </VisualCard>
-        <AdvHint />
+    <VisualCard label={t("sp.eq.preset")} info={t("sp.eq.preset.desc")} dim={!on}>
+      <div class="presets" role="radiogroup" aria-label={t("sp.eq.preset")}>
+        {#each presetOptions as opt (opt.value)}
+          {@const active = preset === opt.value}
+          <button class="pchip" class:on={active} role="radio" aria-checked={active} disabled={opt.value === "custom"} onclick={() => pick(opt.value)}>
+            <span class="pic"><Icon name={presetIcon(opt.value)} size={15} color={active && on ? "var(--accent)" : active ? "#fff" : "rgba(255,255,255,.52)"} /></span>
+            <span class="plab">{opt.label}</span>
+          </button>
+        {/each}
       </div>
-    {:else}
-      <div class="adv-eq" transition:advGrow>
+    </VisualCard>
+    <AdvHint>
+      <Rows>
+        <Row label={t("sp.eq.headroom")} info={t("sp.eq.headroom.desc")}>
+          <div class="bar" class:dim={!on}>
+            <ThinBar ariaLabel={t("sp.eq.headroom")} width={180} value={a.eq_headroom_db / 12} step={0.5 / 12} live={false} label={(f) => dbLabel(-Math.round(f * 12 * 2) / 2)}
+              onpick={(f) => setEqExtras(a.eq_bass_db, f * 12)} />
+            <span class="mono val">{dbLabel(-a.eq_headroom_db)}</span>
+          </div>
+        </Row>
+        <Row label={t("sp.eq.share")} info={t("sp.eq.share.desc")}>
+          <Select value="" options={share} label={t("sp.eq.share.button")} onpick={doShare} />
+        </Row>
+      </Rows>
+      <div class="adv-eq">
         <EqCurve {on} />
         <div class="foot">
           <div class="hint">{t("sp.eq.hint")}</div>
@@ -157,7 +148,7 @@
           </div>
         </div>
       </div>
-    {/if}
+    </AdvHint>
   </div>
 </PluginHost>
 
@@ -169,7 +160,7 @@
   .foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
   .hint { font-size: calc(12px * var(--k)); color: rgba(255, 255, 255, .45); }
   .btns { display: flex; gap: 8px; }
-  .adv-eq { display: flex; flex-direction: column; gap: 18px; }
+  .adv-eq { display: flex; flex-direction: column; gap: 18px; padding: 16px 0 10px; }
   .presets { display: grid; grid-template-columns: repeat(auto-fill, minmax(144px, 1fr)); gap: 8px; }
   .pchip {
     height: 38px; padding: 0 12px; border-radius: 9px; background: #0b0b0b;

@@ -687,6 +687,30 @@ impl Core {
             return;
         }
         crate::account::player_error(self, &e);
+        // The server itself turned the song down or is out (YouTube off,
+        // account blocked, limit): the song is fine and the next one would
+        // fail the same way, so neither mark it nor skip ahead.
+        if glyph_audio::http::server_refused(&e) {
+            // A YouTube song: this device fetches it itself (local mode for
+            // a while) and the song goes on from where it stopped.
+            let youtube = self.player_state()
+                .and_then(|s| s.track)
+                .is_some_and(|t| t.source == glyph_protocol::ProviderId::YouTube);
+            if youtube && self.backend().is_some_and(|b| b.youtube_here_instead()) && self.retry_expired_stream() {
+                tracing::info!("server could not stream the song, playing it from this device");
+                return;
+            }
+            let tagged = glyph_errors::append_code(&e, glyph_core::errors::classify_message(&e, glyph_errors::codes::GX_SRV_021));
+            let ended = self.player_state().is_some_and(|s| s.status == glyph_audio::Status::Ended);
+            {
+                let mut st = self.st();
+                st.error = Some(tagged.clone());
+                st.player_stale |= ended;
+            }
+            self.toast_vars("toast.player_error", json!({ "e": tagged }), "info");
+            self.emit_player();
+            return;
+        }
         if !refused && self.repair_broken_file(&e) {
             tracing::info!("broken local file dropped, playing online: {e}");
             return;

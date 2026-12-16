@@ -6,16 +6,9 @@ on:
         description: Release tag to package. Leave empty to warm dependencies only.
         type: string
         default: ""
-
-      release_id:
-        type: string
-        default: ""
       os: {type: string, required: true}
       target: {type: string, required: true}
       ext: {type: string, required: true}
-    secrets:
-      GLYPH_RELEASE_KEY:
-        required: false
 
 jobs:
   build:
@@ -156,14 +149,3 @@ jobs:
             dist/*.AppImage
             dist/*.sha256
           if-no-files-found: error
-
-  publish:
-    needs: build
-    if: inputs.release_id != ''
-    uses: ./.github/workflows/release-platform.yml
-    with:
-      release_id: ${{ inputs.release_id }}
-      tag: ${{ inputs.tag }}
-      platform: ${{ inputs.target }}
-    secrets:
-      GLYPH_RELEASE_KEY: ${{ secrets.GLYPH_RELEASE_KEY }}

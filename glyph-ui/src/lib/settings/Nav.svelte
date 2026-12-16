@@ -18,7 +18,7 @@
   import { fadeEdges } from "../ui.svelte";
   import { clickPage, flashOption, setTab, sui } from "./settings.svelte";
   import Tog from "./Tog.svelte";
-  import { adv, advGrow, setAdvanced, subHidden } from "./advanced.svelte";
+  import { adv, advGrow, revealOption, setAdvanced, subHidden } from "./advanced.svelte";
   import { migrateRunning } from "./migrate-state.svelte";
 
   const q = $derived(sui.query.trim().toLowerCase());
@@ -28,6 +28,26 @@
   const hiddenCount = $derived(hiddenHits(q));
   const found = $derived(findOptions(q));
   const plugHint = $derived(pluginHint(q));
+
+  // Sub-tabs unfolding near the bottom of the list: the list follows them
+  // down frame by frame while they grow, so they end fully in view (the
+  // page button above them stays on screen).
+  function subsIn(node: HTMLElement) {
+    const s = slide(node, { duration: 180, easing: cubicInOut });
+    const list = node.closest(".list") as HTMLElement | null;
+    const head = node.previousElementSibling as HTMLElement | null;
+    return {
+      ...s,
+      tick: (_t: number) => {
+        if (!list) return;
+        const box = list.getBoundingClientRect();
+        const over = node.getBoundingClientRect().bottom + 8 - box.bottom;
+        const room = (head?.getBoundingClientRect().top ?? box.bottom) - box.top - 8;
+        const d = Math.min(over, room);
+        if (d > 0) list.scrollTop += d;
+      },
+    };
+  }
 
   const groups = $derived(GROUPS.map((g) => ({
     label: t(g.label),
@@ -61,7 +81,7 @@
           {#if hasSubs}<span class="chev" class:open><Icon name="chevron-right" size={14} color="rgba(255,255,255,.45)" /></span>{/if}
         </button>
         {#if open}
-          <div class="subs" transition:slide={{ duration: 180, easing: cubicInOut }}>
+          <div class="subs" in:subsIn out:slide={{ duration: 180, easing: cubicInOut }}>
             {#each subs as key, i (key)}
               {#if !subHidden(key)}<button class="sub" class:sel={on && sui.sub === i} onclick={() => setTab(p, i)} transition:advGrow>{t(key)}</button>{/if}
             {/each}
@@ -73,7 +93,7 @@
       <div transition:slide={{ duration: 160 }}>
         <div class="gl found">{t("sp.group.options")}</div>
         {#each found as f (f.page + f.sub + f.label)}
-          <button class="opt" onclick={() => { flashOption(f.label); setTab(f.page, f.sub); }}>
+          <button class="opt" onclick={() => { revealOption(f.page, f.key); flashOption(f.label); setTab(f.page, f.sub); }}>
             <span class="ol">{f.label}</span>
             <span class="oc">{crumb(f.page, f.sub)}</span>
           </button>

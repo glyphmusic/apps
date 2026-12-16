@@ -16,5 +16,9 @@ export function retainPlayer(visible: () => boolean) {
       return () => clearTimeout(timer);
     }
   });
-  return () => visible() || (retained !== null && retained === song);
+  const keep = () => visible() || (retained !== null && retained === song);
+  // A press on the mini player can prepare the same inert audio controls
+  // before the click. A swipe or cancelled press uses the normal expiry.
+  keep.prepare = () => { retained = song; };
+  return keep;
 }

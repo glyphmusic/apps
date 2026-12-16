@@ -945,7 +945,9 @@ impl Engine {
             // buffered plays on, then the song goes on from there
             // (`on_current_finished`) instead of ending early. An expired
             // link is reported at once, so the app fetches a new one meanwhile.
-            let refused = link_refused(&message);
+            // The server turning the song down is reported at once too: the
+            // app fetches it on this device while the buffer still plays.
+            let refused = link_refused(&message) || crate::http::server_refused(&message);
             tracing::warn!(track_id = id, refused, "stream failed midway: {message}");
             if refused {
                 self.emit(PlayerEvent::Error(message.clone()));

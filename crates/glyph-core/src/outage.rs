@@ -96,11 +96,19 @@ static COMPANION_BLOCKED: Mutex<Option<SystemTime>> = Mutex::new(None);
 /// official server moves YouTube to this device for [`COMPANION_RETRY`].
 /// Returns `true` when it did.
 pub fn note_companion(base: &str, error: &anyhow::Error) -> bool {
-    if !is_official(base) || !is_forbidden(error) { return false; }
+    if !is_forbidden(error) { return false; }
+    move_youtube_here(base)
+}
+
+/// The official server could not stream a YouTube song (its Companion is
+/// off or refused it): YouTube runs on this device for [`COMPANION_RETRY`].
+/// Returns `true` when it did.
+pub fn move_youtube_here(base: &str) -> bool {
+    if !is_official(base) { return false; }
     let until = SystemTime::now() + COMPANION_RETRY;
     let mut b = COMPANION_BLOCKED.lock().unwrap_or_else(|e| e.into_inner());
     if b.is_none_or(|t| SystemTime::now() >= t) {
-        tracing::warn!("official server refused YouTube (403), running YouTube here for now");
+        tracing::warn!("official server refused or could not stream YouTube, running YouTube here for now");
     }
     *b = Some(until);
     true

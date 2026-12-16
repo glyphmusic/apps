@@ -35,18 +35,22 @@
   import { t } from "../i18n.svelte";
   import { fmtTime } from "../fmt";
   import { accentTile, themeColors } from "../theme";
-  import { ensureCoverPalette, getCoverPalette, rgbCss } from "./cover-palette.svelte";
+  import { ensureCoverPalette, getCoverPalette, getCoverZoom, rgbCss } from "./cover-palette.svelte";
   import { rating, splitArtists, trackKey, type Track } from "../api/types";
   import { fadeEdges, fx, haptic, press } from "../ui.svelte";
   import { phone, drag, holdCover, quietWhileMoving, shouldClose, SIDE, SWIPE_ACT } from "./cstate.svelte";
   import { carouselSlides, inferTrackSlideDir, makeSlideSnapshot, nextTrack, prevTrack, type TrackSlideSnapshot } from "./track-slide";
   import { isUnavailable, checkUnavailable } from "../unavailable.svelte";
 
+  let { standby }: { standby: boolean } = $props();
+
   type CarSlides = { prev: Track | null; cur: Track; next: Track | null };
   type CarFrozen = CarSlides & { fromKey: string; fromIdx: number | null; doneAt: number; auto?: boolean; arrived?: boolean };
   const CAR_ANIM_MS = 280;
   const OPEN_MS = 420;
   const CLOSE_MS = 390;
+  const REVEAL_CONTROLS = 0.22;
+  const COVER_ALIGNED = 0.66;
   const DOCK = 0.045;
   const CLOSE_EASE = "cubic-bezier(.82,0,.76,1)";
 
@@ -80,11 +84,13 @@
   let viewport: HTMLDivElement;
   let motion: Animation | undefined;
   let canReverse = false;
-  let startFrame = 0;
+  let motionTimeout = 0;
   const expansion: Animation[] = [];
+  let openingCover: HTMLCanvasElement | undefined = $state();
+  let paintedSource = "";
 
   function cancelExpansion() {
-    cancelAnimationFrame(startFrame);
+    clearTimeout(motionTimeout);
     viewport?.classList.remove("folding");
     for (const animation of expansion) animation.cancel();
     expansion.length = 0;
@@ -135,6 +141,12 @@
     return () => cancelAnimationFrame(frame);
   });
   let decorationsReady = $state(false);
+  // When the short reopen window expires, discard the long scroll content
+  // and neighboring artwork. Only the first screen stays prepared.
+  $effect(() => {
+    if (!standby) return;
+    settled = rested = artistReady = queueReady = neighborsReady = decorationsReady = false;
+  });
   $effect(() => {
     if (!settled) return;
     // Restore the theme's own transitions after the initial fade.
@@ -146,17 +158,49 @@
   const translate = (px: number) => `translate3d(0, ${px}px, 0)`;
 
   let measured = $state(false);
+  const parked = $derived(!measured || (!phone.npMounted && !phone.npOpen && !phone.npRise));
+  // Sample on entry and resume live updates when the zoom finishes. The
+  // hidden sheet and the moving controls need no per-tick layout or paint.
+  const position = $derived(parked || moving ? untrack(() => app.position) : app.position);
+  const playerMotion = $derived(app.platform === "android" && !fx.reduce && !parked && moving);
+  $effect(() => {
+    if (!playerMotion) return;
+    // The JavaScript interface crosses processes synchronously. Let the
+    // compositor receive the animation before asking Android for a boost.
+    const perf = fx.still;
+    const bridge = (window as Window & {
+      __GLYPH_ANDROID__?: { playerMotion?: (active: boolean, performance: boolean) => void };
+    }).__GLYPH_ANDROID__;
+    let requested = false;
+    const timer = window.setTimeout(() => {
+      if (!bridge?.playerMotion) return;
+      bridge.playerMotion(true, perf);
+      requested = true;
+    }, 0);
+    return () => {
+      clearTimeout(timer);
+      if (requested) bridge?.playerMotion?.(false, false);
+    };
+  });
   onMount(() => {
-    phone.npMounted = true;
-    // The safe insets and measured body height change the cover geometry.
-    // Wait for that layout to reach the DOM before taking either endpoint.
-    // The size bindings report after the next layout, not after tick().
-    // Keep the sheet below the screen until then.
-    sheet.style.transform = translate(innerHeight);
-    let frame = requestAnimationFrame(() => {
-      frame = requestAnimationFrame(() => { void tick().then(() => { measured = true; }); });
+    // A prepared sheet must not block taps or pause the page underneath.
+    phone.npMounted = phone.npOpen || phone.npRise > 0;
+    // The effects below read the actual scroller and safe insets during
+    // mount. Flush their layout changes before measuring the two covers.
+    sheet.style.transform = translate(0);
+    let alive = true, frame = 0;
+    void tick().then(() => {
+      if (!alive) return;
+      // When a tap beats the idle callback, let WebView paint the player
+      // once at full resolution before starting its animation clock.
+      if (app.platform === "android" && !fx.reduce && !phone.npRise && !app.videoMode) {
+        frame = requestAnimationFrame(() => {
+          frame = requestAnimationFrame(() => { measured = true; });
+        });
+      } else measured = true;
     });
     return () => {
+      alive = false;
       cancelAnimationFrame(frame);
       motion?.cancel();
       cancelExpansion();
@@ -165,20 +209,79 @@
     };
   });
 
+  // Only the moving preview uses a smaller texture in performance mode.
+  // The full-size hero is already underneath it and stays sharp at rest.
+  const previewSize = $derived(Math.ceil(vw * (fx.still ? Math.min(1.5, devicePixelRatio) : devicePixelRatio)));
+
+  // Keep one square texture for both directions. Reuse an already decoded
+  // cover and avoid rasterizing larger copies partway through the zoom.
+  function paintCover(source: HTMLImageElement) {
+    const canvas = openingCover;
+    if (!canvas || !source.naturalWidth || !source.naturalHeight) return false;
+    const src = source.currentSrc || source.src;
+    const side = Math.min(source.naturalWidth, source.naturalHeight);
+    const size = Math.min(side, previewSize);
+    if (paintedSource === src && canvas.width === size && canvas.height === size) return true;
+    const ctx = canvas.getContext("2d");
+    if (!ctx || !size) return false;
+    canvas.width = canvas.height = size;
+    ctx.drawImage(source, (source.naturalWidth - side) / 2, (source.naturalHeight - side) / 2,
+      side, side, 0, 0, size, size);
+    paintedSource = src;
+    return true;
+  }
+
+  // Resizing or switching quality doesn't fire another image load. Refresh
+  // the prepared texture now so the next tap can use it without resampling.
+  $effect(() => {
+    if (!openingCover || (!parked && moving)) return;
+    void previewSize;
+    const hero = sheet.querySelector<HTMLImageElement>(".hc.current .crop img");
+    if (hero?.complete) paintCover(hero);
+  });
+
+  function prepareArtwork(e: Event) {
+    if (openingCover && (parked || !moving) && e.target instanceof HTMLImageElement && e.target.matches(".hc.current .crop img")) {
+      paintCover(e.target);
+    }
+  }
+
+  // Reveal the gradient once the images have the same centre and crop.
+  function animateCoverFrame(car: HTMLElement, thumb: HTMLElement, large: DOMRect, timing: KeyframeAnimationOptions) {
+    if (!openingCover?.parentElement) return;
+    const hero = car.querySelector<HTMLImageElement>(".hc.current .crop img");
+    const source = hero?.naturalWidth ? hero : thumb.querySelector<HTMLImageElement>("img");
+    if (!source || !paintCover(source)) return;
+    const side = Math.max(large.width, large.height) * getCoverZoom(viewCur);
+    const square = { transform: "translateY(0px) scale(1)", opacity: 1 };
+    const cropped = { transform: `translateY(${(large.height - large.width) / 2}px) scale(${side / large.width})` };
+    expansion.push(openingCover.animate([
+      square, { ...square, offset: REVEAL_CONTROLS, easing: "ease-in-out" },
+      { ...cropped, opacity: 1, offset: COVER_ALIGNED, easing: "ease-in-out" },
+      { ...cropped, opacity: 0 },
+    ], timing));
+    // The taller image underneath would otherwise peek out below the square.
+    expansion.push(car.animate([
+      { opacity: 0 }, { opacity: 0, offset: REVEAL_CONTROLS },
+      { opacity: 1, offset: COVER_ALIGNED }, { opacity: 1 },
+    ], timing));
+    // Only hide the original once its moving copy is ready.
+    expansion.push(thumb.animate([{ opacity: 0 }, { opacity: 0 }], timing));
+    return openingCover.parentElement;
+  }
+
   // Measure the resting artwork and the mini bar for both directions.
   function animateMiniBar(timing: KeyframeAnimationOptions, release: number) {
     const mini = document.querySelector<HTMLElement>('[data-part="mini-bar"]:not(.stacked)');
     if (!mini) return;
     const bar = mini.getBoundingClientRect();
     if (!bar.height || bar.top < 0 || bar.bottom > innerHeight + 1) return;
-    const radius = getComputedStyle(mini).borderTopLeftRadius;
     const car = sheet.querySelector<HTMLElement>(".car, .bleed-hero");
     // The previous slide comes first in the DOM, one bar width offscreen.
     const thumb = mini.querySelector<HTMLElement>('[data-part="player-open"] .current .cv');
     // Finish the geometry before revealing the live bar. Offsets are in
     // eased progress, with the compact end at zero in both directions.
-    const dock = DOCK;
-    const round = 22 * cornerK();
+    const dock = fullBleed ? 0 : DOCK;
     // Only a tap needs a short vertical lead-in. After a drag the sheet
     // is already at the release position, ready to fold into the bar.
     const leadIn = fullBleed && timing.direction === "reverse" && release === 0;
@@ -205,6 +308,38 @@
       const dx = small.left + small.width / 2 - (large.left + large.width / 2);
       const scaleX = small.width / large.width;
       const scaleY = small.height / large.height;
+      if (androidZoom) {
+        const artwork = animateCoverFrame(car, thumb, large, timing);
+        expansion.push(mini.animate([
+          { opacity: 1 }, { opacity: 0, offset: REVEAL_CONTROLS }, { opacity: 0 },
+        ], timing));
+        // Keep the bottom edge at the foot of the square while the whole
+        // thumbnail is visible, then uncover the controls as the frame recedes.
+        const edge = small.bottom - innerHeight;
+        const y = small.top - large.top * scaleX - edge;
+        const reveal = REVEAL_CONTROLS;
+        const cut = (innerHeight - release - large.width) * reveal;
+        expansion.push(viewport.animate([
+          { transform: translate(edge) },
+          { transform: translate(edge * (1 - reveal) - cut), offset: reveal },
+          { transform: translate(0) },
+        ], timing));
+        const path: Keyframe[] = [
+          { transform: `translate3d(${dx}px, ${y}px, 0) scale(${scaleX})` },
+          { transform: `translate3d(${dx * (1 - reveal)}px, ${lerp(y, release, reveal) + cut}px, 0) scale(${lerp(scaleX, 1, reveal)})`, offset: reveal },
+          { transform: `${translate(release)} scale(1)` },
+        ];
+        if (artwork) {
+          // Keep the mini cover's rounded corners while the square player
+          // fades in behind it. A moving clip would repaint on every frame.
+          expansion.push(artwork.animate(path, timing));
+          // At zero Chromium defers rasterizing the entire sheet until
+          // the second moving frame, stalling the first zoom.
+          path[0].opacity = 0.01;
+          path[1].opacity = path[2].opacity = 1;
+        }
+        return sheet.animate(path, timing);
+      }
       const insetY = small.top - bar.top - (large.top - top);
       const steps = [0, 0.04, 0.08, 0.16, 0.25, 0.4, 0.55, 0.75, 1];
       if (fullBleed) {
@@ -231,27 +366,21 @@
         frame(1, 0);
         if (leadIn) frame(1, 0, 1);
         viewport.classList.add("folding");
-        expansion.push(sheet.animate([{ ...contentFrames[0], offset: 0 }, ...contentFrames], timing));
-        bleedMotion = viewport.animate([{ ...windowFrames[0], offset: 0 }, ...windowFrames], timing);
-        // Blend a narrow strip of the backdrop over the cover. Masking
-        // the entire moving carousel needs a second full artwork texture.
-        const fade = car.querySelector<HTMLElement>(".fold-fade");
-        if (fade) animateArtwork(fade, [
-          { opacity: 0 }, { opacity: 0, offset: 0.35 },
-          { opacity: 1, offset: 0.6 }, { opacity: 1, offset: 1 },
-        ]);
+        expansion.push(sheet.animate(contentFrames, timing));
+        bleedMotion = viewport.animate(windowFrames, timing);
         const image = car.querySelector<HTMLElement>(".hc.current .crop");
         if (image) {
           const side = Math.max(large.width, large.height);
+          const fullZoom = getCoverZoom(viewCur);
           const crop = steps.map(k => {
             const sx = lerp(scaleX, 1, k), sy = lerp(scaleY, 1, k);
-            const zoom = Math.max(large.width * sx, large.height * sy) / side;
+            const zoom = Math.max(large.width * sx, large.height * sy) / side * lerp(1, fullZoom, k);
             return {
               offset: lerp(dock, 1, k),
               transform: `scale(${zoom / sx}, ${zoom / sy})`,
             };
           });
-          animateArtwork(image, [{ ...crop[0], offset: 0 }, ...crop]);
+          animateArtwork(image, crop);
         }
       } else {
         const compactCover = {
@@ -288,16 +417,22 @@
         { transform: translate(0), opacity: 1, offset: 1 },
       ]);
     }
+    // A scrolled player no longer has a visible cover to zoom.
+    if (androidZoom) return;
     const header = sheet.querySelector<HTMLElement>(".hdr");
     if (header) expansion.push(header.animate([
       { opacity: 0 }, { opacity: 0, offset: 0.55 }, { opacity: 1 },
     ], timing));
+    // The full-bleed viewport already starts clipped to the thumbnail.
+    // Fading the entire sheet from zero makes WebView raster it mid-slide.
+    if (bleedMotion) return bleedMotion;
+    const radius = getComputedStyle(mini).borderTopLeftRadius;
+    const round = 22 * cornerK();
     const right = innerWidth - bar.right;
     const bottom = innerHeight - top - bar.height;
     expansion.push(sheet.animate([
       { opacity: 0 }, { opacity: 1, offset: dock }, { opacity: 1 },
     ], timing));
-    if (bleedMotion) return bleedMotion;
     const compact = {
       transform: translate(bar.top - top),
       clipPath: `inset(${top}px ${right}px ${bottom}px ${bar.left}px round ${radius})`,
@@ -314,10 +449,40 @@
 
   function parkSheet() {
     offset = innerHeight;
-    sheet.style.transform = translate(offset);
+    sheet.style.transform = translate(0);
     phone.npMounted = false;
     pull = scrolled = 0;
     if (scroller) scroller.scrollTop = 0;
+  }
+
+  // WebView can suspend animation events while the activity is hidden.
+  // Never leave an invisible, clipped sheet blocking the page on return.
+  function guardMotion(slide: Animation, duration: number) {
+    clearTimeout(motionTimeout);
+    const fallback = () => window.setTimeout(() => finishMotion(slide), duration + 180);
+    motionTimeout = fallback();
+    // A cold GPU can delay the start. Give a running animation its whole
+    // duration, but keep the fallback if WebView never starts it.
+    void slide.ready.then(() => {
+      if (slide !== motion) return;
+      clearTimeout(motionTimeout);
+      motionTimeout = fallback();
+    }, () => {});
+  }
+
+  function finishMotion(slide?: Animation) {
+    if (slide !== motion) return;
+    motion = undefined;
+    slide?.cancel();
+    cancelExpansion();
+    if (!phone.npOpen) {
+      parkSheet();
+      return;
+    }
+    offset = 0;
+    sheet.style.transform = translate(0);
+    moving = false;
+    settled = true;
   }
 
   function moveSheet(open: boolean, drag: number | null, reduce: boolean) {
@@ -327,18 +492,15 @@
     }
     if (motion) {
       if (canReverse && drag === null && !reduce) {
-        cancelAnimationFrame(startFrame);
         // reverse() at time zero jumps to the far end of the animation.
-        if (!open && motion.currentTime === 0 && motion.effect?.getTiming().direction === "normal") {
-          motion.cancel();
-          motion = undefined;
-          cancelExpansion();
-          parkSheet();
+        if (motion.currentTime === 0) {
+          finishMotion(motion);
           return;
         }
         // A second tap should retrace the current frame, including the clip and cover.
         motion.reverse();
         for (const animation of expansion) animation.reverse();
+        guardMotion(motion, OPEN_MS);
         quietWhileMoving(OPEN_MS);
         return;
       }
@@ -361,32 +523,22 @@
     offset = open ? 0 : innerHeight;
     // Measure the cover in the sheet's resting coordinates in either direction.
     sheet.style.transform = translate(0);
-    const finish = () => {
-      if (phone.npOpen) {
-        offset = 0;
-        sheet.style.transform = translate(0);
-        moving = false;
-        settled = true;
-      } else {
-        parkSheet();
-      }
-    };
     const distance = Math.min(1, Math.abs(offset - from) / innerHeight);
-    if (reduce || !distance || !sheet.animate) { finish(); return; }
+    if (reduce || !distance || !sheet.animate) { finishMotion(); return; }
     // A tap starts from rest. Keep the momentum of a swipe or reversal.
     const tap = open && distance === 1;
     // Even near the bar the cover still has to shrink to a thumbnail.
     const minDuration = !open && settled ? 260 : 0;
     const duration = Math.max(minDuration, Math.round((tap ? OPEN_MS : open ? 300 : CLOSE_MS) * Math.sqrt(distance)));
-    const easing = tap ? "cubic-bezier(.32,0,.26,1)" : "cubic-bezier(.25,.5,.5,1)";
+    const openEase = androidZoom ? "cubic-bezier(.28,.18,.58,.96)" : "cubic-bezier(.36,.08,.38,1)";
+    const easing = tap ? openEase : "cubic-bezier(.25,.5,.5,1)";
     quietWhileMoving(duration);
-    // Let the browser start the slide when ready so mounting cannot skip frames.
     const timing: KeyframeAnimationOptions = { duration, fill: "both", easing };
     const collapse = !open && settled;
     const morph = tap ? animateMiniBar(timing, 0) : collapse ? animateMiniBar({
       ...timing, direction: "reverse",
       // Reversed playback mirrors the curve too. Ease into the mini bar.
-      easing: CLOSE_EASE,
+      easing: androidZoom ? "cubic-bezier(.48,0,.62,1)" : CLOSE_EASE,
     }, from) : undefined;
     canReverse = !!morph && (tap || from === 0);
     const slide = morph || sheet.animate(
@@ -394,35 +546,8 @@
       timing,
     );
     motion = slide;
-    if (morph && tap) {
-      const parts = [slide, ...expansion];
-      for (const part of parts) {
-        part.pause();
-        part.currentTime = 0;
-      }
-      // Decode the big pictures first (capped), so the frames of the slide
-      // do not wait on them: the artwork, and the artist banner that the
-      // growing player reveals near its end. Then paint the sheet at its
-      // source before starting the clock.
-      const images = [...sheet.querySelectorAll<HTMLImageElement>(".car .current img, .hc.current img, .about img.bg")];
-      const decoded = Promise.all(images.map((img) => img.decode?.().catch(() => {})));
-      void Promise.race([decoded, new Promise((done) => setTimeout(done, 160))]).then(() => {
-        if (motion !== slide) return;
-        startFrame = requestAnimationFrame(() => {
-          startFrame = requestAnimationFrame(() => {
-            if (motion !== slide) return;
-            for (const part of parts) if (part.playState === "paused") part.play();
-          });
-        });
-      });
-    }
-    slide.onfinish = slide.oncancel = () => {
-      if (motion !== slide) return;
-      motion = undefined;
-      slide.cancel();
-      cancelExpansion();
-      finish();
-    };
+    slide.onfinish = slide.oncancel = () => finishMotion(slide);
+    guardMotion(slide, duration);
   }
 
   $effect(() => {
@@ -436,7 +561,7 @@
   const lines = $derived(app.lyrics.lyrics?.synced ? app.lyrics.lyrics.lines : []);
   const showLyricLine = $derived(app.config.ui.np_lyric_line !== false);
   const active = $derived.by(() => {
-    const ms = app.position * 1000 + (app.lyrics.lyrics?.offset_ms ?? 0);
+    const ms = position * 1000 + (app.lyrics.lyrics?.offset_ms ?? 0);
     let a = -1;
     for (let i = 0; i < lines.length; i++) if ((lines[i].time_ms ?? 0) <= ms) a = i; else break;
     return a;
@@ -449,6 +574,7 @@
   const low = $derived(bodyH < 470 && vw > bodyH * 1.2);
   const bgMode = $derived(app.npBgMode);
   const fullBleed = $derived(bgMode === "artist" && !app.videoMode && !low);
+  const androidZoom = $derived(fullBleed && app.platform === "android");
   const basePadTop = $derived(Math.round(lerp(12, 6, c)));
   const baseLineMt = $derived(Math.round(lerp(18, 8, c)));
   const baseTitleGapNoLine = $derived(Math.round(lerp(24, 12, c)));
@@ -497,7 +623,7 @@
   const cardMt = $derived(baseCardMt + extraCard);
   const sk = $derived(Math.min(1, Math.max(0, (scrolled - art - (180 - Math.round(c * 24))) / 40)));
   const dur = $derived(app.duration ?? 0);
-  const frac = $derived(dur ? Math.min(1, app.position / dur) : 0);
+  const frac = $derived(dur ? Math.min(1, position / dur) : 0);
   // Mobile A-B section loop: hold the seek bar to set A there, hold again to
   // set B (or "A-B loop" in the menu, then the button under the bar). Later
   // holds move the nearer end. The ends can also be dragged on the bar.
@@ -534,7 +660,9 @@
   const slides = $derived(carouselSlides(showSides ? viewPrev : null, viewCur, showSides ? viewNext : null, ax));
   const remote = $derived(app.devices.find((d) => d.active && d.kind !== "this"));
   // Android: where this phone plays (speaker, Bluetooth box, headphones).
-  if (app.platform === "android") void loadAudioOutputs();
+  $effect(() => {
+    if (app.platform === "android" && phone.npOpen && !moving) void loadAudioOutputs();
+  });
   // The phone speaker alone stays "This phone"; a box or headphones show their name.
   const localOut = $derived.by(() => {
     const o = app.platform === "android" ? activeOutput(app.config.audio.output_device) : null;
@@ -725,13 +853,13 @@
         return;
       }
       if (!lyCur) {
-        lyCur = { id: ++lySeq, idx: i, text, dir: 1, anim: !fx.reduce };
+        lyCur = { id: ++lySeq, idx: i, text, dir: 1, anim: !fx.reduce && !moving };
         return;
       }
       if (i === lyCur.idx && text === lyCur.text) return;
       const dir: 1 | -1 = i < lyCur.idx ? -1 : 1;
       clearTimeout(lyTimer);
-      if (fx.reduce) {
+      if (fx.reduce || moving || !phone.npMounted) {
         lyOut = null;
         lyCur = { id: ++lySeq, idx: i, text, dir, anim: false };
         return;
@@ -768,7 +896,7 @@
   let lyPlaced: HTMLDivElement | undefined;
   $effect(() => {
     const i = active;
-    if (!phone.npMounted) { lyPlaced = undefined; return; }
+    if (!phone.npMounted || moving) { lyPlaced = undefined; return; }
     if (i < 0 || !lyBox) return;
     const el = lyBox.children[i] as HTMLElement | undefined;
     if (!el) return;
@@ -812,10 +940,10 @@
 
 <svelte:window bind:innerHeight={vh} />
 
-<div class="viewport" bind:this={viewport} class:parked={!phone.npMounted && !phone.npOpen && !phone.npRise}>
+<div class="viewport" bind:this={viewport} class:zoom={androidZoom} class:parked inert={parked} class:closing={!phone.npOpen && !parked}>
 <div class="sheet" bind:this={sheet} class:bleed={fullBleed} class:moving data-part="now-playing"
   class:entering={!settled} class:revealing={settled && !decorationsReady && !fx.reduce}
-  inert={!phone.npOpen} style:border-radius={moving && (!fullBleed || pull > 0 || phone.npRise > 0) ? `${cornerPx(22)} ${cornerPx(22)} 0 0` : undefined}>
+  style:border-radius={moving && (!fullBleed || pull > 0 || phone.npRise > 0) ? `${cornerPx(22)} ${cornerPx(22)} 0 0` : undefined}>
   <div class="glow" style:opacity={coverGlow || peekGlow ? (app.videoMode ? 0.3 : Math.max(0.16, 1 - sk * 0.84)) : 0}>
     <div class="glow-base" class:settle={carSettling} class:instant={fx.reduce} style:opacity={1 - peekK}>
       <div class="glow-l" class:on={glowSlot === 0 && !!glowSlots[0]} class:instant={fx.reduce} style:background={glowSlots[0]}></div>
@@ -824,7 +952,7 @@
     <div class="glow-peek" class:settle={carSettling} class:instant={fx.reduce} style:opacity={peekK} style:background={peekGlow}></div>
   </div>
   <div class="hdr" class:bleed-hdr={fullBleed} style:background="rgba(15,15,15,{0.94 * sk})"
-    use:drag={{ axis: "y", move: (_, dy) => (pull = Math.max(0, dy)), end: (_, dy, _vx, vy) => { if (shouldClose(dy, vy)) { close(); return; } pull = 0; } }}>
+    use:drag={{ axis: "y", tapOnRelease: ".normal > button:first-child", move: (_, dy) => (pull = Math.max(0, dy)), end: (_, dy, _vx, vy) => { if (shouldClose(dy, vy)) { close(); return; } pull = 0; } }}>
     {#if sk < 0.5}
       <div class="normal" style:opacity={1 - sk * 2}>
         {#if fullBleed}
@@ -884,7 +1012,7 @@
           <VideoPlayer compact={true} onOpenPicker={() => (phone.videoPickerOpen = true)} />
         </div>
       {:else if fullBleed}
-        <div class="bleed-hero" style:height="{bleedHeroH}px" use:holdCover={{ label: viewCur.title }} use:drag={{ axis: "x", move: carouselMove, end: carouselEnd }}>
+        <div class="bleed-hero" style:height="{bleedHeroH}px" onloadcapture={prepareArtwork} use:holdCover={{ label: viewCur.title }} use:drag={{ axis: "x", move: carouselMove, end: carouselEnd }}>
           <div class="art-fade">
             <div class="hz" style:transform="scale({1 + Math.min(1, Math.max(0, scrolled / 320)) * 0.28})">
               <div class="strip" bind:this={carStrip} class:settle={carSettling} style:transform="translateX({ax}px)">
@@ -896,8 +1024,6 @@
               </div>
             </div>
           </div>
-          <div class="fold-fade" style:background-image={coverGlow || "none"}
-            style:background-size="100% {vh}px" style:background-position="0 {-bleedHeroH * 0.66}px"></div>
         </div>
       {:else}
         <div class="car" style:width="{art}px" style:height="{art}px" use:holdCover={{ label: viewCur.title }} use:drag={{ axis: "x", move: carouselMove, end: carouselEnd }}>
@@ -954,7 +1080,7 @@
             <LoopHandles touch />
           </div>
           <div data-part="player-time" class="times mono">
-            <span>{fmtTime(app.position)}</span>
+            <span>{fmtTime(position)}</span>
             {#if loopA != null}
             <span class="loop" transition:fade={{ duration: 160 }}>
               {#if loopB != null}
@@ -1004,7 +1130,7 @@
           </div>
         </div>
       {/if}
-      {#if !app.videoMode && (!hasLyrics || artistReady)}
+      {#if !app.videoMode && (artistReady || (rested && !hasLyrics))}
         <NpArtistCards track={cur} onopen={close} part="about" marginTop={!hasLyrics ? cardMt : undefined} />
       {/if}
       {#if (app.videoMode ? rested : queueReady) && upcoming.length}
@@ -1037,6 +1163,11 @@
     />
   {/if}
 </div>
+{#if androidZoom && !fx.reduce}
+  <div class="opening-artwork" aria-hidden="true" style:height="{Math.max(vw, bleedHeroH)}px">
+    <canvas bind:this={openingCover}></canvas>
+  </div>
+{/if}
 </div>
 
 <style>
@@ -1061,8 +1192,8 @@
   .sheet.bleed .hdr.bleed-hdr::before {
     content: "";
     position: absolute;
-    inset: 0 0 -18px;
-    background: linear-gradient(180deg, rgba(8, 8, 10, .54) 0%, rgba(8, 8, 10, .2) 62%, transparent 100%);
+    inset: 0 0 -42px;
+    background: linear-gradient(180deg, rgba(8, 8, 10, .54), rgba(8, 8, 10, .4) 60%, transparent);
     pointer-events: none;
   }
   .bleed-hero {
@@ -1073,20 +1204,14 @@
     user-select: none;
     -webkit-user-select: none;
   }
-  /* Theme decorations can extend beyond the hero. Keep the artwork mask
-     on its own clipped box so its top cannot repeat at the lower edge. */
+  /* Some releases have a solid frame baked into the cover. Blend inside
+     that frame at both ends, including during the opening and track swipes. */
   .art-fade {
     position: absolute; inset: 0; overflow: hidden;
-    -webkit-mask: linear-gradient(#000 66%, rgba(0, 0, 0, .55) 84%, transparent 99%) no-repeat;
-    mask: linear-gradient(#000 66%, rgba(0, 0, 0, .55) 84%, transparent 99%) no-repeat;
-  }
-  .fold-fade { display: none; }
-  .viewport:global(.folding) .art-fade { mask-image: none; }
-  .viewport:global(.folding) .fold-fade {
-    display: block; position: absolute; inset: 66% 0 0; pointer-events: none;
-    background-color: #080808; background-repeat: no-repeat;
-    /* Inverse of the last 34% of the resting cover mask. */
-    mask-image: linear-gradient(transparent, rgba(0, 0, 0, .45) 53%, #000 97%);
+    --art-mask: linear-gradient(rgba(0,0,0,.08), rgba(0,0,0,.16) 15%, rgba(0,0,0,.86) 25%,
+      #000 32%, #000 63%, rgba(0,0,0,.88) 71%, rgba(0,0,0,.12) 91%, transparent 99%);
+    -webkit-mask: var(--art-mask) no-repeat;
+    mask: var(--art-mask) no-repeat;
   }
   .hz { position: absolute; inset: 0; transform-origin: 50% 40%; }
   .hc { position: absolute; top: 0; width: 100%; height: 100%; }
@@ -1095,9 +1220,19 @@
      of every opening rebuilt the whole player's layout and layers, so the
      last frames stuttered on phones. Folding only adds the rounded clip. */
   .viewport { position: fixed; inset: 0; z-index: 40; pointer-events: none; transform-origin: 50% 0; }
-  .viewport.parked .sheet { visibility: hidden; }
+  /* WebView skips painting children of a transparent parent. Apply the
+     filter after paint so it can prepare the artwork while idle. */
+  .viewport.parked { filter: opacity(0); }
+  .viewport.zoom { overflow: clip; will-change: transform; }
+  .zoom .sheet, .opening-artwork { transform-origin: 50% 0; }
+  .opening-artwork { position: absolute; inset: 0 0 auto; z-index: 41; overflow: hidden; pointer-events: none; }
+  /* Match the mini cover's 6 px radius at 48 px, including the active look. */
+  .opening-artwork canvas { display: block; width: 100%; aspect-ratio: 1; border-radius: calc(12.5% * var(--radius-k, 1)); opacity: 0; }
+  .parked .opening-artwork canvas { opacity: 1; will-change: transform, opacity; }
   .viewport:global(.folding) { overflow: clip; border-radius: 0 0 22px 22px; }
-  .sheet:not([inert]) { pointer-events: auto; }
+  /* Block taps above the closing player without changing its children. */
+  .viewport.closing::after { content: ""; position: absolute; inset: 0; z-index: 41; pointer-events: auto; touch-action: none; }
+  .sheet { pointer-events: auto; }
   .viewport:global(.folding) .sheet { border-radius: 22px 22px 0 0; }
   .bottom-fade {
     position: absolute; inset: auto 0 0; height: 18px; z-index: 2;
@@ -1145,12 +1280,16 @@
   .prog { position: absolute; left: 16px; right: 16px; bottom: 0; height: 2px; border-radius: 1px; background: rgba(255, 255, 255, .12); }
   .prog i { display: block; transform-origin: left; will-change: transform; height: 100%; background: #fff; border-radius: inherit; }
   .body { position: relative; z-index: 1; flex: 1; min-height: 0; overscroll-behavior-y: contain; }
+  /* Avoid rasterizing the entire scroll surface as the player scales.
+     Overflow hidden retains scrollTop for a cancelled dismissal. */
+  .sheet.moving .body { overflow: hidden; }
   .content { padding: 12px 24px calc(var(--safe-bottom, env(safe-area-inset-bottom)) + 32px); display: flex; flex-direction: column; }
   .vstage { margin: 2px -8px 0; }
-  /* Tall screens: the wrappers do nothing. Low screens: cover left, the rest right. */
-  .hero, .art { display: contents; }
+  /* Give the cover and controls a real layout box across close/reopen.
+     In landscape the same group lays out as a row. */
+  .hero, .art { display: flex; flex: none; flex-direction: column; min-width: 0; }
   .info { display: flex; flex-direction: column; min-width: 0; }
-  .hero.low { display: flex; align-items: center; gap: 28px; }
+  .hero.low { flex-direction: row; align-items: center; gap: 28px; }
   .low .art { display: block; flex: none; }
   .low .art:has(.vstage) { flex: 0 0 50%; }
   .sheet.moving .car { overflow: hidden; }

@@ -614,6 +614,7 @@ pub async fn dispatch(core: &Arc<Core>, cmd: &str, args: Value) -> Result<Value,
             opt(&args, "album")?,
             opt(&args, "query")?,
             opt(&args, "shuffle")?,
+            opt(&args, "deep")?,
         )
         .await),
 

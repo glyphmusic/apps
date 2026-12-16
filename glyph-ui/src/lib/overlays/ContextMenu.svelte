@@ -55,6 +55,8 @@
   import type { PluginMenuEntry } from "../settings/types";
   import { hiddenPartsOf, hidePart, openPluginDetail, showPart, showPartLabel } from "../settings/plugin-parts.svelte";
   import { onWeb } from "../web";
+  import { addFolder as addLocalFolder, newLibraryFolder, rescan as rescanLocal } from "../pages/local/local.svelte";
+  import { SHORTCUT_ICONS, displayName, openShortcut, playFolder, removeShortcut, renameShortcut, setShortcutFolder, setShortcutIcon, shortcutName, shortcutOf, addShortcut, togglePinShortcut, local as localPage } from "../pages/local/local.svelte";
   import { avatarOf, openInvite } from "../collab.svelte";
   import { t, tf } from "../i18n.svelte";
   import { fadeEdges, outside, eatTap } from "../ui.svelte";
@@ -68,7 +70,7 @@
   } from "../pages/lists/actions";
 
   const MENU_W = 244, SUB_W = 228, SUB_GAP = 5;
-  type Sub = "playlist" | "recommend" | "more" | "storage" | "versions" | "artists" | "people" | "folder" | "sort" | "sleep" | "devices" | "npbg" | null;
+  type Sub = "playlist" | "recommend" | "more" | "storage" | "versions" | "artists" | "people" | "folder" | "sort" | "sleep" | "devices" | "npbg" | "local_icon" | "local_folder" | null;
   type MoreSub = "artists" | "storage" | "versions" | "devices" | null;
 
   let m = $state(app.ctx!);
@@ -84,8 +86,10 @@
   const libCtx = $derived(m.library ?? null);
   const npCtx = $derived(m.nowPlayingMenu ?? null);
   const qCtx = $derived(m.queueMenu ?? null);
+  /** A folder of "Local files" and its library entry (if added). */
+  const localDir = $derived(m.localDir ?? null);
+  const localSc = $derived(localDir ? shortcutOf(localDir) : null);
   const fold = $derived(m.folder ? app.folder(m.folder) ?? null : libCtx?.folder ? app.folder(libCtx.folder) ?? null : null);
-  const touch = $derived(app.platform === "android" || app.platform === "ios");
   // Songs the menu acts on: one song, a whole list or a whole folder.
   const songs = $derived<Track[]>(m.tracks?.length ? m.tracks : fold ? app.folderTracks(fold.id) : list ? shownTracks(list) : tr ? [tr] : []);
   let sub = $state<Sub>(null);
@@ -177,6 +181,8 @@
     : sub === "artists" ? t("library.artists")
     : sub === "folder" ? t("ctx.move_to_folder")
     : sub === "sort" ? t("sort.title")
+    : sub === "local_icon" ? t("local.lib.icon")
+    : sub === "local_folder" ? t("ctx.move_to_folder")
     : sub === "sleep" ? t("tip.timer")
     : sub === "devices" ? t("dl_device.menu")
     : sub === "npbg" ? t("np.bg.title")
@@ -559,6 +565,35 @@
   </MenuItem>
 {/snippet}
 
+{#snippet localIconBody(path: string)}
+  {@const cur = shortcutOf(path)?.icon ?? "folder"}
+  <div class="icon-grid">
+    {#each SHORTCUT_ICONS as name (name)}
+      <button class="icon-pick" class:on={cur === name} aria-label={name} onclick={run(() => setShortcutIcon(path, name))}>
+        <Icon {name} size={compact ? 20 : 17} color={cur === name ? "var(--accent)" : "rgba(255,255,255,.8)"} />
+      </button>
+    {/each}
+  </div>
+{/snippet}
+
+{#snippet localFolderBody(path: string)}
+  {@const cur = shortcutOf(path)?.folder ?? null}
+  <MenuItem icon="folder-plus" label={t("library.folder.new")} onclick={run(() => newLibraryFolder(path))} />
+  {#if app.library.folders?.length}<Sep />{/if}
+  {#each app.library.folders ?? [] as f (f.id)}
+    {@const on = cur === f.id}
+    <button class="pl-row" role="menuitemradio" aria-checked={on} onclick={run(() => setShortcutFolder(path, on ? null : f.id))}>
+      <FolderCover id={f.id} size={compact ? 38 : 28} />
+      <span class="pl-tx"><span class="pl-nm trunc">{f.name}</span></span>
+      {@render saveMark(on)}
+    </button>
+  {/each}
+  {#if cur}
+    <Sep />
+    <MenuItem icon="circle-minus" label={t("ctx.remove_from_folder")} onclick={run(() => setShortcutFolder(path, null))} />
+  {/if}
+{/snippet}
+
 {#snippet libSortBody(lc: LibraryCtx)}
   {#each [
     ["default", "pin", "library.sort.default"],
@@ -587,6 +622,16 @@
     </div>
   {:else if artist}
     <div class="ah trunc">{artist}</div>
+  {:else if m.localPage}
+    <div class="ah trunc">{t("local.title")}</div>
+  {:else if localDir}
+    <div class="hd">
+      <span class="lhd"><Icon name={localSc?.icon ?? "folder"} size={compact ? 20 : 17} color="var(--dim)" /></span>
+      <div class="ht">
+        <span class="t1 trunc">{localSc ? shortcutName(localSc) : displayName(localDir)}</span>
+        <span class="t2 trunc">{t("local.title")}</span>
+      </div>
+    </div>
   {:else if fold}
     {@const n = app.folderPlaylists(fold.id).length}
     <div class="hd">
@@ -692,7 +737,7 @@
         {/if}
       {/if}
       <Sep />
-      {#if !touch && !onWeb()}
+      {#if app.platform !== "ios" && !onWeb()}
         <MenuItem icon="hard-drive" label={t("local.title")} onenter={closesSub} onclick={run(() => app.navigate("local"))} />
       {/if}
       {#if !onWeb()}
@@ -809,6 +854,34 @@
       <MenuItem icon="ban" label={t("ctx.hide_artist")} danger onenter={closesSub} onclick={run(() => toggleHiddenArtist(artist))} />
     {/if}
     {@render pluginItems("artist", { artist })}
+  {:else if localDir}
+    {@const path = localDir}
+    <MenuItem icon="play" label={t("ctx.play")} onenter={closesSub} onclick={run(() => playFolder(path, false, false))} />
+    <MenuItem icon="shuffle" label={t("ctx.shuffle")} onenter={closesSub} onclick={run(() => playFolder(path, true, false))} />
+    <MenuItem icon="list-music" label={t("local.play_deep")} onenter={closesSub} onclick={run(() => playFolder(path, false, true))} />
+    <Sep />
+    {#if !(app.view === "local" && localPage.dir === path)}
+      <MenuItem icon="folder-open" label={t("ctx.open")} onenter={closesSub} onclick={run(() => openShortcut(path))} />
+    {/if}
+    {#if localSc}
+      <MenuItem icon="library" label={t("local.lib.remove")} onenter={closesSub} onclick={run(() => removeShortcut(path))} />
+    {:else}
+      <MenuItem icon="library" label={t("local.lib.add")} onenter={closesSub} onclick={run(() => addShortcut(path))} />
+    {/if}
+    <MenuItem icon={localSc?.pinned ? "pin-fill" : "pin"} label={t(localSc?.pinned ? "ctx.unpin" : "ctx.pin")} onenter={closesSub} onclick={run(() => togglePinShortcut(path))} />
+    <MenuItem icon="pencil" label={t("local.lib.rename")} onenter={closesSub} onclick={run(() => renameShortcut(path))} />
+    <MenuItem icon="palette" label={t("local.lib.icon")} sub open={!compact && subOpen("local_icon")}
+      onenter={() => { if (!compact) sub = "local_icon"; }} onclick={compact ? () => setSub("local_icon") : undefined}>
+      {#if !compact && subOpen("local_icon")}<Flyout {flip}>{@render localIconBody(path)}</Flyout>{/if}
+    </MenuItem>
+    <MenuItem icon="folder" label={t("ctx.move_to_folder")} sub open={!compact && subOpen("local_folder")}
+      onenter={() => { if (!compact) sub = "local_folder"; }} onclick={compact ? () => setSub("local_folder") : undefined}>
+      {#if !compact && subOpen("local_folder")}<Flyout {flip}>{@render localFolderBody(path)}</Flyout>{/if}
+    </MenuItem>
+  {:else if m.localPage}
+    <MenuItem icon="folder-plus" label={t("local.add")} onenter={closesSub} onclick={run(() => addLocalFolder())} />
+    <MenuItem icon="folder" label={t("library.folder.new")} onenter={closesSub} onclick={run(() => newLibraryFolder())} />
+    <MenuItem icon="refresh-cw" label={t("local.rescan")} onenter={closesSub} onclick={run(() => rescanLocal())} />
   {:else if fold}
     {@const fid = fold.id}
     {#if has}
@@ -1061,6 +1134,8 @@
             {:else if sub === "artists"}{@render artistsBody(sheetArtists, 44)}
             {:else if sub === "people" && m.people?.length}{@render peopleBody(m.people, 44)}
             {:else if sub === "sort" && libCtx?.onSort}{@render libSortBody(libCtx)}
+            {:else if sub === "local_icon" && localDir}{@render localIconBody(localDir)}
+            {:else if sub === "local_folder" && localDir}{@render localFolderBody(localDir)}
             {:else if sub === "sleep"}<SleepBody onpick={close} />
             {:else if sub === "devices" && tr}{@render devicesBody(tr)}
             {:else if sub === "npbg"}{@render npBgBody()}
@@ -1149,6 +1224,12 @@
 
   .sort-row { flex: none; width: 100%; height: var(--mi-h, 32px); padding: 0 var(--mi-px, 10px); border-radius: var(--mi-r, 6px); display: flex; align-items: center; gap: var(--mi-gap, 10px); text-align: left; font-size: var(--mi-fs, 13px); color: rgba(255, 255, 255, .88); cursor: pointer; transition: background-color .12s ease-out, color .12s ease-out, transform .16s var(--ease); }
   .sort-row:hover { background: rgba(255, 255, 255, .07); }
+  .icon-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; padding: 4px; }
+  .icon-pick { height: var(--mi-h, 36px); border-radius: var(--mi-r, 6px); display: grid; place-items: center; transition: background-color .12s ease-out, transform .16s var(--ease); }
+  .icon-pick:hover { background: rgba(255, 255, 255, .07); }
+  .icon-pick.on { background: rgba(255, 255, 255, .1); }
+  .icon-pick:active { transform: scale(.94); }
+  .lhd { flex: none; width: 36px; height: 36px; border-radius: 6px; background: rgba(var(--ink), .08); display: grid; place-items: center; }
   .sort-row:active { background: rgba(255, 255, 255, .1); transform: scale(.975); }
   .sort-row.on { color: var(--accent); }
   .sort-lb { flex: 1; min-width: 0; }

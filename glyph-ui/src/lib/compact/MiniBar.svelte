@@ -14,13 +14,13 @@
   import { saveMenu } from "../pages/lists/actions";
   import { fx, haptic, press } from "../ui.svelte";
   import { rating, trackKey, type Track } from "../api/types";
-  import { phone, drag, SWIPE_ACT } from "./cstate.svelte";
+  import { phone, drag, quietWhileMoving, SWIPE_ACT } from "./cstate.svelte";
   import { ensureCoverPalette, getCoverPalette, rgbCss } from "./cover-palette.svelte";
   import { carouselSlides, inferTrackSlideDir, makeSlideSnapshot, nextTrack, prevTrack, type TrackSlideSnapshot } from "./track-slide";
 
   // stacked: the side rail of the sideways phone layout. The song sits on
   // top, like / play / next get their own row below it.
-  let { stacked = false }: { stacked?: boolean } = $props();
+  let { stacked = false, prepare }: { stacked?: boolean; prepare: () => void } = $props();
 
   type Slides = { prev: Track | null; cur: Track; next: Track | null };
   type Frozen = Slides & { fromKey: string; fromIdx: number | null; doneAt: number; auto?: boolean; arrived?: boolean };
@@ -41,7 +41,8 @@
   const idx = $derived(app.queue.index);
   const prev = $derived(prevTrack(app.queue, app.player.repeat));
   const next = $derived(nextTrack(app.upcoming(1), app.queue, app.player.repeat));
-  const frac = $derived(app.duration ? Math.min(1, app.position / app.duration) : 0);
+  const progress = () => app.duration ? Math.min(1, app.position / app.duration) : 0;
+  const frac = $derived(phone.npMounted && phone.npOpen ? untrack(progress) : progress());
   const viewPrev = $derived(frozen ? frozen.prev : prev);
   const viewCur = $derived(frozen ? frozen.cur : cur);
   const viewNext = $derived(frozen ? frozen.next : next);
@@ -249,7 +250,8 @@
   </span>
 {/snippet}
 
-<div class="mini" class:stacked data-part="mini-bar" role="group" use:drag={{ axis: "any", move, end }}
+<div class="mini" class:stacked data-part="mini-bar" role="group"
+  use:drag={{ axis: "any", move, end, tapOnRelease: '[data-part="player-open"]' }}
   oncontextmenu={(e) => { e.preventDefault(); e.stopPropagation(); app.openCtx({ x: e.clientX, y: e.clientY, track: cur }); }}>
   <span data-part="player-tint" class="tint" style:opacity={miniTint || peekTint ? 1 : 0}>
     <span class="tint-base" class:settling class:instant={fx.reduce} style:opacity={1 - peekK}>
@@ -258,7 +260,13 @@
     </span>
     <i class="tint-peek" class:settling class:instant={fx.reduce} style:opacity={peekK} style:background={peekTint}></i>
   </span>
-  <button data-part="player-open" class="open" bind:clientWidth={ow} onclick={() => (phone.npOpen = true)}>
+  <button data-part="player-open" class="open" bind:clientWidth={ow}
+    onpointerdown={(e) => {
+      if (!e.isPrimary || e.button !== 0 || fx.reduce) return;
+      if (app.platform === "android") quietWhileMoving(200);
+      prepare();
+    }}
+    onclick={() => (phone.npOpen = true)}>
     <span class="strip" bind:this={stripEl} class:settling style:transform="translateX({sx}px)">
       {#each carouselSlides(viewPrev, viewCur, viewNext, sx) as s (s.id)}
         {@render slide(
@@ -291,6 +299,7 @@
 
 <style>
   .mini { position: relative; height: 64px; padding: 0 8px; display: flex; align-items: center; gap: 8px; border-radius: 12px; background: #141414; overflow: hidden; touch-action: none; transition: transform .16s var(--ease); }
+  .mini:not(.stacked) { will-change: opacity; }
   .tint { position: absolute; inset: 0; pointer-events: none; transition: opacity .35s ease-out; }
   .tint-base, .tint-peek { position: absolute; inset: 0; will-change: opacity; }
   .tint-base.settling, .tint-peek.settling { transition: opacity .22s var(--ease); }

@@ -64,6 +64,10 @@ export interface CtxMenu {
   smartRule?: string;
   /** Library folder (its id). */
   folder?: string | null;
+  /** A folder of "Local files" (its path): add to library, pin, rename, icon. */
+  localDir?: string | null;
+  /** Right click on the empty part of "Local files": add folder, new folder, rescan. */
+  localPage?: boolean;
   /** Right-click on the library background or Library sidebar item: quick actions menu. */
   library?: LibraryCtx | null;
   /** Right-click on Now Playing background or sidebar button: view & playback quick actions. */

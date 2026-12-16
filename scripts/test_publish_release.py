@@ -20,7 +20,7 @@ targets_spec.loader.exec_module(release_targets)
 
 class PublicationTests(unittest.TestCase):
     @unittest.skipUnless(shutil.which('minisign') and shutil.which('sh'), 'requires minisign and sh')
-    def test_failed_mac_can_resume_without_replacing_published_platforms(self):
+    def test_retry_publishes_one_signed_manifest_only_after_complete_upload(self):
         # Simulate the release API, but actually sign and verify with a disposable key.
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -61,27 +61,24 @@ class PublicationTests(unittest.TestCase):
 
             args = ('test/apps', 'v1.2.3', '42')
             targets = {'desktop', 'android'}
-            mac = 'x86_64-apple-darwin'
+            names = publisher.expected_assets('apps', '1.2.3', targets)
             previous = Path.cwd()
             try:
                 os.chdir(root)
                 with patch.object(publisher, 'gh', github), patch.dict(os.environ, GLYPH_RELEASE_KEY=Path('test.key').read_text()):
-                    for platform in sorted(publisher.platforms_for(targets) - {mac}):
-                        folder = fixture(Path(platform), publisher.platform_assets('1.2.3', platform))
-                        publisher.publish_platform(*args, folder, platform)
-                    self.assertFalse(draft)
-                    self.assertIn('glyph-1.2.3-android.apk', files)
-                    all_files = fixture(Path('combined'), publisher.expected_assets('apps', '1.2.3', targets))
+                    incomplete = fixture(Path('partial'), names - {'glyph-1.2.3-android.apk'})
                     with self.assertRaisesRegex(ValueError, 'inventory'):
-                        publisher.finish(*args, all_files, targets)
-                    self.assertNotIn('SHA256SUMS.txt', files)
+                        publisher.finish(*args, incomplete, targets)
+                    self.assertFalse(files)
+                    with patch.object(publisher, 'verify_uploads', side_effect=ConnectionError):
+                        with self.assertRaises(ConnectionError):
+                            publisher.finish(*args, fixture(Path('initial'), names), targets)
+                    self.assertTrue(draft)
+                    self.assertEqual(set(files), names | {'SHA256SUMS.txt', 'SHA256SUMS.txt.minisig'})
                     first = files.copy()
-                    for attempt in ('mac', 'retry'):
-                        folder = fixture(Path(attempt), publisher.platform_assets('1.2.3', mac))
-                        publisher.publish_platform(*args, folder, mac)
-                    publisher.finish(*args, all_files, targets)
-                    self.assertTrue(first.items() <= files.items())
-                    self.assertIn('SHA256SUMS.txt.minisig', files)
+                    publisher.finish(*args, fixture(Path('retry'), names), targets)
+                    self.assertFalse(draft)
+                    self.assertEqual(first, files)
             finally:
                 os.chdir(previous)
 

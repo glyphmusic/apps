@@ -43,7 +43,7 @@
   {#snippet right()}
     <div class="hr-pills">
       <span class="mono pct">{Math.round(scale * 100)} %</span>
-      <AdvHint variant="pill" />
+      <AdvHint variant="pill" global />
     </div>
   {/snippet}
 

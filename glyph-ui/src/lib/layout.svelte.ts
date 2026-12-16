@@ -55,9 +55,26 @@ function readShell(s?: ShellSpec | null): ShellSpec {
   };
 }
 
-export const layout = $state<{ areas: Partial<Record<LayoutArea, LayoutSpec>>; sidebarRight: boolean; shell: ShellSpec }>({
-  areas: {}, sidebarRight: false, shell: {},
+export const layout = $state<{
+  areas: Partial<Record<LayoutArea, LayoutSpec>>; sidebarRight: boolean; shell: ShellSpec;
+  /** The user's own choice (Settings > Appearance); empty: the look decides. */
+  pref: { side: "left" | "right" | ""; player: "bottom" | "top" | "" };
+}>({
+  areas: {}, sidebarRight: false, shell: {}, pref: { side: "", player: "" },
 });
+
+/** Sidebar (desktop) and profile button (mobile) on the right. */
+export function sideRight(): boolean {
+  return layout.pref.side ? layout.pref.side === "right" : layout.sidebarRight;
+}
+
+/** Where the desktop player sits: the user's choice wins over the look's. */
+export function playerAt(): ShellSpec["player"] {
+  const look = layout.shell.player;
+  if (layout.pref.player === "top") return "top";
+  if (layout.pref.player === "bottom") return look === "top" ? "bottom" : look;
+  return look;
+}
 
 /**
  * Sets the layouts in use (first look per area wins) and where the sidebar

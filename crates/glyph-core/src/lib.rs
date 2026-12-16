@@ -1090,6 +1090,18 @@ impl Backend {
         self.resolve_playback(track, true).await
     }
 
+    /// The server could not stream `track` (its Companion is off or refused
+    /// it): YouTube moves to this device for a while and the song is looked
+    /// up again, so it plays from here. `false` when it cannot (not the
+    /// official server, or no YouTube on this device).
+    pub fn youtube_here_instead(&self) -> bool {
+        let inner = self.cur();
+        let Some(server) = inner.live_server() else { return false };
+        let here = inner.config.providers.enabled.contains(&glyph_protocol::ProviderId::YouTube)
+            && inner.providers.youtube.as_ref().is_some_and(|y| y.local().is_some());
+        here && !inner.local_youtube_on() && crate::outage::move_youtube_here(server.base_url())
+    }
+
     /// Resolves one exact candidate `(source, id)` directly (for 30-second
     /// previews in "Not the right one" without hitting generic caches).
     pub async fn resolve_exact(&self, candidate: &Track) -> anyhow::Result<Option<Resolved>> {

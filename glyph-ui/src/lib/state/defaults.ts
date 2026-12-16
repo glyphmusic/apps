@@ -25,6 +25,7 @@ export function normalizeConfig(c: Config): Config {
   c.ui.list_glow ??= true;
   c.ui.shake_feedback ??= true;
   c.local.folders ??= [];
+  c.local.shortcuts ??= [];
   c.plugins.disabled ??= [];
   c.mcp.token ??= "";
   c.visuals.glow_shape ??= "";

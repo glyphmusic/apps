@@ -26,10 +26,24 @@
     open = !open;
   }
   $effect(() => { if (lit && el) el.scrollIntoView({ block: "center", behavior: "smooth" }); });
+  // The control fell under the label (narrow window): it then starts on the
+  // left under the label instead of hanging alone at the right edge.
+  let ctl: HTMLDivElement | undefined = $state();
+  let wrapped = $state(false);
+  $effect(() => {
+    if (!el || !ctl) return;
+    const row = el, c = ctl;
+    const lead = row.firstElementChild as HTMLElement;
+    const check = () => { wrapped = c.offsetTop >= lead.offsetTop + lead.offsetHeight; };
+    const ro = new ResizeObserver(check);
+    ro.observe(row);
+    check();
+    return () => ro.disconnect();
+  });
 </script>
 
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-<div class="row" class:lit class:expandable bind:this={el} onclick={onRowClick}>
+<div class="row" class:lit class:expandable class:wrapped bind:this={el} onclick={onRowClick}>
   <div class="lead-row">
     {#if leading}<div class="lead">{@render leading()}</div>{/if}
     <div class="l">
@@ -57,7 +71,7 @@
       {#if status}<div class="st" transition:slide={{ duration: 160 }} style:color={statusColor}>{status}</div>{/if}
     </div>
   </div>
-  {#if children}<div class="c">{@render children()}</div>{/if}
+  {#if children}<div class="c" bind:this={ctl}>{@render children()}</div>{/if}
 </div>
 
 <style>
@@ -79,4 +93,5 @@
   .desc-exp { margin-top: 2px; font: 400 calc(13px * var(--k))/18px var(--font); color: rgba(255, 255, 255, .58); user-select: text; }
   .st { font-size: calc(12.5px * var(--k)); color: rgba(255, 255, 255, .55); overflow-wrap: anywhere; }
   .c { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 8px; flex: none; max-width: 100%; margin-left: auto; }
+  .row.wrapped .c { margin-left: 0; justify-content: flex-start; }
 </style>

@@ -114,6 +114,9 @@ export function primaryArtist(s: string): string {
 
 export type ReleaseKind = "album" | "ep" | "single" | "compilation";
 
+/** A "Local files" folder added to the library on this device (config.local.shortcuts). */
+export interface LocalShortcut { path: string; name?: string | null; icon?: string | null; pinned?: boolean; /** Library folder it sits in on this device. */ folder?: string | null }
+
 export type ListKey =
   | { kind: "liked" }
   | { kind: "recent" }
@@ -820,8 +823,8 @@ export interface Config {
   notifications?: NotificationsConfig;
   /** Settings groups this device keeps for itself instead of syncing (Settings > Account > Devices). */
   sync?: { local: string[] };
-  ui: { wheel_seek_s: number; wheel_volume_pct: number; np_download: boolean; np_lyrics: boolean; np_lyric_line?: boolean; np_cover_color?: boolean; np_cover_bg?: boolean; np_bg?: "cover" | "artist" | "off" | ""; list_glow?: boolean; shake_feedback?: boolean; keys: Record<string, string>; reveal_downloads: boolean; text_scale: number; recommendations?: boolean; zen?: boolean; reduce_motion?: boolean; font?: "figtree" | "onest" | "inter"; icon_style?: "filled" | "outline"; ui_style_notice_seen?: boolean };
-  local: { folders: string[] };
+  ui: { wheel_seek_s: number; wheel_volume_pct: number; np_download: boolean; np_lyrics: boolean; np_lyric_line?: boolean; np_cover_color?: boolean; np_cover_bg?: boolean; np_bg?: "cover" | "artist" | "off" | ""; list_glow?: boolean; shake_feedback?: boolean; keys: Record<string, string>; reveal_downloads: boolean; text_scale: number; recommendations?: boolean; zen?: boolean; reduce_motion?: boolean; font?: "figtree" | "onest" | "inter"; icon_style?: "filled" | "outline"; ui_style_notice_seen?: boolean; sidebar_side?: "left" | "right" | ""; player_position?: "bottom" | "top" | "" };
+  local: { folders: string[]; shortcuts?: LocalShortcut[] };
   [k: string]: unknown;
 }
 

@@ -298,6 +298,14 @@ pub struct UiConfig {
     /// already been seen or does not apply to a fresh install.
     #[serde(default)]
     pub ui_style_notice_seen: bool,
+    /// Side of the sidebar (desktop) and of the profile button (mobile):
+    /// "left", "right", or empty (a plugin look decides, else left).
+    #[serde(default)]
+    pub sidebar_side: String,
+    /// Where the desktop player bar sits: "bottom", "top", or empty (a
+    /// plugin look decides, else bottom).
+    #[serde(default)]
+    pub player_position: String,
 }
 
 fn default_font() -> String { "figtree".to_string() }
@@ -323,6 +331,8 @@ impl Default for UiConfig {
             font: default_font(),
             icon_style: default_icon_style(),
             ui_style_notice_seen: false,
+            sidebar_side: String::new(),
+            player_position: String::new(),
         }
     }
 }
@@ -341,6 +351,26 @@ pub struct LocalConfig {
     /// never copied or uploaded).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub folders: Vec<String>,
+    /// Folders of "Local files" added to the library on this device, with
+    /// their own name and icon; pinned ones also show in the sidebar.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub shortcuts: Vec<LocalShortcut>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct LocalShortcut {
+    pub path: String,
+    /// Shown name; `None` = the folder's own name.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    /// Icon name; `None` = folder.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub icon: Option<String>,
+    pub pinned: bool,
+    /// Library folder (its id) it sits in on this device; `None` = top level.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub folder: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

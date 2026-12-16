@@ -168,26 +168,6 @@
         {/if}
       </div>
 
-      <VisualCard label={t("sp.storage.limit")} info={t("sp.storage.limit.desc")}>
-        {#snippet right()}
-          <span class="mono badge">{limitLabel(cur)}</span>
-        {/snippet}
-        <!-- svelte-ignore a11y_no_static_element_interactions -->
-        <div class="stops" onwheel={wheel}>
-          {#each LIMITS as mb, i (mb)}
-            {@const on = i === curI}
-            <button class="stop" class:on onclick={() => setLimit(mb)}>
-              <span class="trk">
-                <span class="seg2" class:vis={i > 0}></span>
-                <span class="seg2" class:vis={i + 1 < LIMITS.length}></span>
-                <span class="sdot"></span>
-              </span>
-              <span class="sl" class:on>{limitLabel(mb)}</span>
-            </button>
-          {/each}
-        </div>
-      </VisualCard>
-
       <Rows>
         {#if app.platform !== "web"}
           <Row label={t("smart.downloads")} info={t("smart.downloads.info")}>
@@ -204,15 +184,39 @@
             {#if app.config.storage.download_dir}<Button onclick={resetDir}>{t("sp.storage.dl_dir.reset")}</Button>{/if}
             <Button onclick={pickDir}>{t("sp.storage.dl_dir.change")}</Button>
           </Row>
-          <Row label={t("sp.storage.reveal")} info={t("sp.storage.reveal.desc")}>
-            <Tog on={app.config.ui.reveal_downloads} onchange={(v) => app.setConfig((c) => { c.ui.reveal_downloads = v; })} label={t("sp.storage.reveal")} />
-          </Row>
           <Row label={t("sp.storage.local")} info={t("sp.storage.local.desc")} status={localStatus}>
             <Button onclick={openLocal}>{t("sp.storage.local.open")}</Button>
           </Row>
         {/if}
       </Rows>
-      <AdvHint />
+      <AdvHint>
+        <VisualCard label={t("sp.storage.limit")} info={t("sp.storage.limit.desc")}>
+          {#snippet right()}
+            <span class="mono badge">{limitLabel(cur)}</span>
+          {/snippet}
+          <!-- svelte-ignore a11y_no_static_element_interactions -->
+          <div class="stops" onwheel={wheel}>
+            {#each LIMITS as mb, i (mb)}
+              {@const on = i === curI}
+              <button class="stop" class:on onclick={() => setLimit(mb)}>
+                <span class="trk">
+                  <span class="seg2" class:vis={i > 0}></span>
+                  <span class="seg2" class:vis={i + 1 < LIMITS.length}></span>
+                  <span class="sdot"></span>
+                </span>
+                <span class="sl" class:on>{limitLabel(mb)}</span>
+              </button>
+            {/each}
+          </div>
+        </VisualCard>
+        {#if !touch}
+          <Rows>
+            <Row label={t("sp.storage.reveal")} info={t("sp.storage.reveal.desc")}>
+              <Tog on={app.config.ui.reveal_downloads} onchange={(v) => app.setConfig((c) => { c.ui.reveal_downloads = v; })} label={t("sp.storage.reveal")} />
+            </Row>
+          </Rows>
+        {/if}
+      </AdvHint>
     </div>
   {/if}
 </PluginHost>

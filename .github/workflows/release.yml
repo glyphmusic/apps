@@ -53,7 +53,7 @@ jobs:
           echo "tag=$RELEASE_TAG" >> "$GITHUB_OUTPUT"
           python3 scripts/release-targets.py "$RELEASE_TAG" --override "$TARGET_OVERRIDE"
 
-      - name: Reserve one draft for independent prerelease uploads
+      - name: Reserve a private draft for the complete prerelease
         id: prepare
         env:
           GH_TOKEN: ${{ github.token }}
@@ -61,16 +61,11 @@ jobs:
         run: python3 scripts/publish-release.py apps "$TAG" "$GITHUB_REPOSITORY" release-assets --prepare >> "$GITHUB_OUTPUT"
 
   build:
-    permissions:
-      contents: write
     needs: detect
     if: needs.detect.outputs.desktop == 'true'
     uses: ./.github/workflows/release-build.yml
     with:
       tag: ${{ needs.detect.outputs.tag }}
-      release_id: ${{ needs.detect.outputs.release_id }}
-    secrets:
-      GLYPH_RELEASE_KEY: ${{ secrets.GLYPH_RELEASE_KEY }}
 
   android:
     needs: detect
@@ -87,32 +82,6 @@ jobs:
     with:
       tag: ${{ needs.detect.outputs.tag }}
     secrets: inherit
-
-  publish-android:
-    needs: [detect, android]
-    if: needs.detect.outputs.release_id != '' && needs.android.result == 'success'
-    permissions:
-      contents: write
-    uses: ./.github/workflows/release-platform.yml
-    with:
-      tag: ${{ needs.detect.outputs.tag }}
-      platform: android
-      release_id: ${{ needs.detect.outputs.release_id }}
-    secrets:
-      GLYPH_RELEASE_KEY: ${{ secrets.GLYPH_RELEASE_KEY }}
-
-  publish-wearos:
-    needs: [detect, wearos]
-    if: needs.detect.outputs.release_id != '' && needs.wearos.result == 'success'
-    permissions:
-      contents: write
-    uses: ./.github/workflows/release-platform.yml
-    with:
-      tag: ${{ needs.detect.outputs.tag }}
-      platform: wearos
-      release_id: ${{ needs.detect.outputs.release_id }}
-    secrets:
-      GLYPH_RELEASE_KEY: ${{ secrets.GLYPH_RELEASE_KEY }}
 
   play:
     needs: [detect, android, wearos]
@@ -149,28 +118,11 @@ jobs:
           if-no-files-found: error
           compression-level: 0
 
-  publish-play:
-    needs: [detect, play]
-    if: >-
-      !cancelled() && needs.detect.outputs.release_id != '' && needs.play.result == 'success'
-    permissions:
-      contents: write
-    uses: ./.github/workflows/release-platform.yml
-    with:
-      tag: ${{ needs.detect.outputs.tag }}
-      platform: play
-      release_id: ${{ needs.detect.outputs.release_id }}
-    secrets:
-      GLYPH_RELEASE_KEY: ${{ secrets.GLYPH_RELEASE_KEY }}
-
   publish:
-    needs: [detect, build, android, wearos, play, publish-android, publish-wearos, publish-play]
+    needs: [detect, build, android, wearos, play]
     if: >-
       !cancelled() &&
       (needs.play.result == 'success' || needs.play.result == 'skipped') &&
-      (needs.publish-play.result == 'success' || needs.publish-play.result == 'skipped') &&
-      (needs.publish-android.result == 'success' || needs.publish-android.result == 'skipped') &&
-      (needs.publish-wearos.result == 'success' || needs.publish-wearos.result == 'skipped') &&
       needs.detect.result == 'success' &&
       (needs.build.result == 'success' || needs.build.result == 'skipped') &&
       (needs.android.result == 'success' || needs.android.result == 'skipped') &&

@@ -33,8 +33,9 @@
         <Tog on={d.clipboard_links !== false} onchange={(on) => app.setConfig((c) => { c.desktop.clipboard_links = on; })} label={t("sp.system.clipboard_links")} />
       </Row>
     </Rows>
-    <StartModeVisual />
-    <AdvHint />
+    <AdvHint>
+      <StartModeVisual />
+    </AdvHint>
   </div>
 </PluginHost>
 

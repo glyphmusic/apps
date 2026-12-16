@@ -388,7 +388,7 @@
           </Row>
         {/if}
       </Rows>
-      <AdvHint />
+      <AdvHint global />
     {:else}
       <Rows>
         <Row label={t("sp.mcp")} info={onWeb() || phone ? modeDesc : t("sp.mcp.desc")}>
@@ -562,7 +562,7 @@
           {/if}
         {/if}
       {/if}
-      <AdvHint />
+      <AdvHint global />
     {/if}
   </div>
 </PluginHost>

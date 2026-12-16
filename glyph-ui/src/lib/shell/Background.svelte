@@ -106,7 +106,7 @@
     const compact = app.compact;
     const v = app.config!.visuals;
     const c = themeColors(v.theme);
-    glow.opts = { intensity: v.intensity, reactivity: v.music_reactivity, reduce: fx.reduce, titlebarDots: !compact, solid: false, base: c.base, perf: !!v.performance_mode, blurPx: bgBlurPx, blurField };
+    glow.opts = { intensity: v.intensity, reactivity: v.music_reactivity, reduce: fx.reduce, compact, titlebarDots: !compact, solid: false, base: c.base, perf: !!v.performance_mode, blurPx: bgBlurPx, blurField };
     glow.refreshLayout();
     glow.setTheme(c.glow ? (c.glow.map(hex) as Palette) : null);
   });
