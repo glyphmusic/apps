@@ -1394,8 +1394,11 @@ pub fn stats_insights(core: C, timeline: bool) -> Value {
         items.into_iter().take(48).map(|(_, _, t)| json!(t)).collect::<Vec<_>>()
     };
     let tags: HashMap<_, _> = st.library.taste.artist_tags.iter()
-        .filter(|(_, t)| !t.genres.is_empty() && st.config.taste.enabled)
-        .map(|(k, t)| (k, &t.genres)).collect();
+        .filter(|_| st.config.taste.enabled)
+        .filter_map(|(k, t)| {
+            let genres = glyph_protocol::taste::artist_genres(k, &t.genres, &t.tags);
+            (!genres.is_empty()).then_some((k, genres))
+        }).collect();
     json!({ "months": months, "current": ranked(current), "dormant": ranked(dormant), "tags": tags })
 }
 

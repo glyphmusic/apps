@@ -190,7 +190,7 @@
   {/if}
   <span data-part="song-like" class="like" class:keep={liked}><ToggleButton name="heart" size={15} on={liked} accent="var(--accent)" onclick={() => app.toggleLike(tr)} oncontextmenu={saveMenu(tr)} /></span>
   {#if deco?.html?.row}<SongDeco {deco} part="row" />{/if}
-  <span data-part="song-duration" class="du mono">{fmtMs(tr.duration_ms)}</span>
+  <span data-part="song-duration" class="du mono">{fmtMs(app.songDurationMs(tr))}</span>
   <button data-part="song-more" class="more" aria-label={t("tip.ellipsis-vertical")} onclick={menu}><Icon name="ellipsis-vertical" size={16} color="var(--dim)" /></button>
 </div>
 

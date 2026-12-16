@@ -38,6 +38,7 @@
   import Flyout from "../overlays/menu/Flyout.svelte";
   import SleepBody from "../overlays/menu/SleepBody.svelte";
   import LoopMenu from "../overlays/LoopMenu.svelte";
+  import LoopHandles from "../components/LoopHandles.svelte";
 
   let vw = $state(1200), vh = $state(800), pageW = $state(1200);
   let moreOpen = $state(false);
@@ -123,8 +124,6 @@
     const r = seekEl.getBoundingClientRect();
     loopMenu = { x: e.clientX, y: e.clientY, at: Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)) * dur };
   }
-  const laPct = $derived(dur && app.player.loop_a != null ? Math.min(100, Math.max(0, (app.player.loop_a / dur) * 100)) : null);
-  const lbPct = $derived(dur && app.player.loop_b != null ? Math.min(100, Math.max(0, (app.player.loop_b / dur) * 100)) : null);
   function wheelSeek(n: number) { const s = app.config.ui.wheel_seek_s; if (s && dur) app.seekRelative(n * s); }
   function wheelVol(n: number) {
     const s = app.config.ui.wheel_volume_pct / 100;
@@ -205,9 +204,7 @@
             <div data-part="timeline" class="seek-col" oncontextmenu={openLoopMenu}>
               <div class="seek-line" bind:this={seekEl}>
                 <ThinBar {...seekSlider(dur, frac, (s) => app.seek(s))} width="100%" live={false} label={dur ? (f) => fmtTime(f * dur) : undefined} onwheelstep={wheelSeek} />
-                {#if laPct != null && lbPct != null}<span class="loop-band" style:left="{laPct}%" style:width="{Math.max(0, lbPct - laPct)}%"></span>{/if}
-                {#if laPct != null}<span class="loop-mark" style:left="{laPct}%"></span>{/if}
-                {#if lbPct != null}<span class="loop-mark" style:left="{lbPct}%"></span>{/if}
+                <LoopHandles />
               </div>
               <div data-part="player-time" class="seek-times">
                 <span class="tm mono">{fmtTime(pos)}</span>
@@ -314,8 +311,6 @@
   .pv { flex: none; font-size: var(--xs); color: var(--warn); }
   .seek-col { width: 100%; display: flex; flex-direction: column; gap: 3px; }
   .seek-line { position: relative; }
-  .loop-band { position: absolute; top: 50%; height: 4px; margin-top: -2px; border-radius: 2px; background: var(--accent); opacity: .35; pointer-events: none; transition: left .15s ease-out, width .15s ease-out; }
-  .loop-mark { position: absolute; top: 50%; width: 2px; height: 10px; margin: -5px 0 0 -1px; border-radius: 1px; background: var(--accent); pointer-events: none; transition: left .15s ease-out; }
   .seek-times { display: flex; justify-content: space-between; }
   .tm { font-size: var(--xs); color: var(--dim); }
   .tr { display: flex; align-items: center; gap: 16px; }

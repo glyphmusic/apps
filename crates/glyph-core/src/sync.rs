@@ -1437,7 +1437,9 @@ mod tests {
         let mut srv = Server::default();
         let (mut a, mut sa) = (Library::default(), SyncState::default());
         let (mut b, mut sb) = (Library::default(), SyncState::default());
-        let older = test_track("OlderOffline", "Artist");
+        let mut older = test_track("OlderOffline", "Artist");
+        older.duration_ms = None;
+        a.create_playlist("Imported").tracks.push(older.clone());
         let newer = test_track("NewerOnline", "Artist");
         a.liked.insert(0, older.clone());
         a.liked_at.insert(track_id(&older), 1000);
@@ -1451,9 +1453,12 @@ mod tests {
 
         // Metadata backfill on the oldest song must not jump it to top on a fresh device.
         a.liked[1].album = Some("Backfilled Album".into());
+        assert!(a.backfill_duration(&older, 100_000));
         round(&mut srv, &mut a, &mut sa, 4000);
         let (mut fresh, mut sf) = (Library::default(), SyncState::default());
         round(&mut srv, &mut fresh, &mut sf, 4100);
+        assert_eq!(fresh.liked[1].duration_ms, Some(100_000));
+        assert_eq!(fresh.playlists[0].tracks[0].duration_ms, Some(100_000));
         assert_eq!(fresh.liked.iter().map(|t| t.title.as_str()).collect::<Vec<_>>(), vec!["NewerOnline", "OlderOffline"]);
         assert_eq!(fresh.liked[1].album.as_deref(), Some("Backfilled Album"));
     }

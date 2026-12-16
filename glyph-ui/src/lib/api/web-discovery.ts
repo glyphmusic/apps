@@ -13,6 +13,7 @@ import { filterTrackByEnabled } from "../settings/sources";
 import { fuzzyMatchText, splitArtistQuery, splitMatchScore } from "../fuzzy";
 import {
   activeBreaks,
+  artistGenres,
   excludedKeys,
   snoozeTrack,
   buildLocalDailyMixes,
@@ -246,14 +247,7 @@ export class WebDiscovery {
             if (!resp || abort.signal.aborted) return;
             themeServer = resp;
             if (resp.artist_tags?.length) {
-              for (const it of resp.artist_tags) {
-                this.tasteStore.artist_tags[norm(it.artist)] = {
-                  genres: it.genres ?? [],
-                  moods: it.moods ?? [],
-                  eras: it.eras ?? [],
-                  similar: it.similar ?? [],
-                };
-              }
+              this.mergeArtistTags(resp.artist_tags);
               this.saveTaste();
             }
             if (this.search === s) update(false);
@@ -564,18 +558,23 @@ export class WebDiscovery {
     return this.config.taste ?? { enabled: true, server_collab: true, metadata_enrichment: true };
   }
 
+  private mergeArtistTags(items: NonNullable<TasteThemeResponse["artist_tags"]>) {
+    for (const it of items) {
+      const key = norm(it.artist);
+      this.tasteStore.artist_tags[key] = {
+        genres: artistGenres(key, it.genres, it.tags),
+        moods: it.moods ?? [],
+        eras: it.eras ?? [],
+        similar: it.similar ?? [],
+      };
+    }
+  }
+
   applyServerTasteResponse(resp: import("./types").TasteRecommendResponse) {
     if (!this.tasteCfg().server_collab) return;
     for (const rec of resp.recommendations ?? []) this.rememberReason(rec.track, rec.reason, rec.because_of ?? []);
     if (resp.artist_tags?.length) {
-      for (const it of resp.artist_tags) {
-        this.tasteStore.artist_tags[norm(it.artist)] = {
-          genres: it.genres ?? [],
-          moods: it.moods ?? [],
-          eras: it.eras ?? [],
-          similar: it.similar ?? [],
-        };
-      }
+      this.mergeArtistTags(resp.artist_tags);
     }
     if (resp.collab) {
       this.tasteStore.collab_recs = resp.collab.recommendations ?? [];
@@ -622,14 +621,7 @@ export class WebDiscovery {
       if (missing.length) {
         const res = await server.tasteTags(missing).catch(() => null);
         if (res?.items) {
-          for (const it of res.items) {
-            this.tasteStore.artist_tags[norm(it.artist)] = {
-              genres: it.genres ?? [],
-              moods: it.moods ?? [],
-              eras: it.eras ?? [],
-              similar: it.similar ?? [],
-            };
-          }
+          this.mergeArtistTags(res.items);
         }
       }
     }

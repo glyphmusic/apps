@@ -9,7 +9,7 @@ use super::{
 use crate::dedupe::{normalize_artist, normalize_title, primary_artist};
 use crate::library::Library;
 use glyph_protocol::taste::{
-    builtin_artist_genres, classify_tags_full, extract_query_intent, mood_energy_valence,
+    artist_genres, builtin_artist_genres, classify_tags_full, extract_query_intent, mood_energy_valence,
     InferredIntent, ListeningMode, SessionEventContext, SessionEventOutcome,
 };
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -423,18 +423,13 @@ impl Taste {
             if !c.artist.is_empty() {
                 display_map.entry(k.clone()).or_insert_with(|| c.artist.clone());
             }
-            let (mut genres, mut moods, eras) = (c.genres.clone(), c.moods.clone(), c.eras.clone());
-            if genres.is_empty() {
-                if let Some(gs) = builtin_artist_genres(k) {
-                    let raw: Vec<String> = gs.iter().map(|s| (*s).to_string()).collect();
-                    let (fg, fm, _, _) = classify_tags_full(&raw, k);
-                    genres = fg;
-                    if moods.is_empty() {
-                        moods = fm;
-                    }
-                }
-            }
-            artist_meta.insert(k.clone(), (genres, moods, eras, c.similar.clone()));
+            let genres = artist_genres(k, &c.genres, &c.tags);
+            let moods = if c.moods.is_empty() && !genres.is_empty() {
+                classify_tags_full(&genres, k).1
+            } else {
+                c.moods.clone()
+            };
+            artist_meta.insert(k.clone(), (genres, moods, c.eras.clone(), c.similar.clone()));
         }
         for k in artist_affinities
             .keys()
@@ -459,8 +454,14 @@ impl Taste {
         let mut mood_raw: HashMap<String, f32> = HashMap::new();
         let mut era_raw: HashMap<String, f32> = HashMap::new();
 
+        // The old picker automatically saved Electronic with these starter artists.
+        let legacy_electronic = lib.taste.onboarding_artists.iter().any(|a| {
+            matches!(normalize_artist(a).as_str(), "daft punk" | "fred again" | "flume")
+        });
         for g in &lib.taste.onboarding_genres {
-            *genre_raw.entry(g.clone()).or_default() += 1.25;
+            if g != "Electronic" || !legacy_electronic {
+                *genre_raw.entry(g.clone()).or_default() += 1.25;
+            }
         }
         for g in &query_genres {
             *genre_raw.entry(g.clone()).or_default() += 0.55;

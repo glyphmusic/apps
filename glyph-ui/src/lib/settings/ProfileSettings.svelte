@@ -148,6 +148,7 @@
     try {
       await backend().call("profile_update", { taste_match: value });
       s.taste_match = value;
+      app.discoveryRevision++;
     } catch (e) { app.toastProblem(errText(e)); }
     finally { privacyBusy = false; }
   }
@@ -163,6 +164,7 @@
     privacyBusy = true;
     try {
       await backend().call("profile_block", { handle: target, on: false });
+      app.discoveryRevision++;
       s.blocked = s.blocked?.filter((h) => h !== target);
       crop.version++;
       void refreshCollab();

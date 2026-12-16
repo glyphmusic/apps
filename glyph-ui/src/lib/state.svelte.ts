@@ -14,6 +14,7 @@ import type {
   Account, ArtistPage, BackendState, Config, DailyMix, DeezerPlaylist, Device, HomeFeeds, Library, ListKey, Lyrics, PlayerState, Playlist,
   QueueState, RecentItem, ReleaseKind, RepeatMode, SearchResults, Snapshot, Track, UpdateInfo,
 } from "./api/types";
+import { SvelteMap } from "svelte/reactivity";
 import { listId, primaryArtist, rating, sameList, sameTrack, trackKey } from "./api/types";
 import { setLang, t, tf } from "./i18n.svelte";
 import { applyUnavailableDelta, hydrateUnavailable } from "./unavailable.svelte";
@@ -74,6 +75,13 @@ class App {
   private dislikedKeys = $derived(new Set(this.library.disliked_tracks ?? []));
   queue = $state<QueueState>({ items: [], index: null, user: 0 });
   player = $state<PlayerState>(emptyPlayer());
+  // Search results and open lists can outlive their original library snapshot.
+  private readonly playedDurations = new SvelteMap<string, number>();
+
+  songDurationMs(track: Track) {
+    if (track.duration_ms && track.duration_ms >= 1000) return track.duration_ms;
+    return this.playedDurations.get(track.source + ":" + track.id);
+  }
   backendState = $state<BackendState>({ kind: "connecting" });
   account = $state<Account | null>(null);
   update = $state<UpdateInfo | null>(null);
@@ -305,6 +313,8 @@ class App {
   private toastTimers = new Map<number, ReturnType<typeof setTimeout>>();
   private toastsPaused = false;
   ownAvatarUrl = $state<string | null>(null);
+  // Refresh Home after profile changes, independently of the settings overlay.
+  discoveryRevision = $state(0);
   publicPlaylistIds = $state<string[]>([]);
   private ownProfileHandle: string | null = null;
   private ownProfileLoading = false;
@@ -656,6 +666,14 @@ class App {
     // position report leaves every subscriber to unchanged fields alone.
     if (patch) Object.assign(this.player, p);
     else this.player = p;
+    if (p.current && !p.preview && p.status === "playing") {
+      const ms = p.current.duration_ms || Math.round((p.duration ?? 0) * 1000);
+      if (Number.isFinite(ms) && ms >= 1000) {
+        const id = p.current.source + ":" + p.current.id;
+        this.playedDurations.set(id, ms);
+        if (this.playedDurations.size > 4000) this.playedDurations.delete(this.playedDurations.keys().next().value!);
+      }
+    }
     setSkinPlaying(p.status === "playing");
     this.posAnchor = { pos: p.position, at: performance.now() };
     if (this.radioPending) {

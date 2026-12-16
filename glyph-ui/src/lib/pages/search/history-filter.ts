@@ -2,6 +2,11 @@
 import type { ListKey, SearchItem, Track } from "../../api/types";
 import type { SearchFilter } from "../../state.svelte";
 
+// Store profile picks as @handle queries so older clients can read the same history.
+export function profileHandle(item: SearchItem): string | null {
+  return item.kind === "query" && /^@(?!_+$)[a-z0-9_]{3,20}$/i.test(item.text) ? item.text.slice(1) : null;
+}
+
 export type FilteredHistoryEntry =
   | { kind: "history"; item: SearchItem; origIndex: number }
   | { kind: "album"; list: Extract<ListKey, { kind: "album" }>; coverTrack: Track | null };
@@ -42,6 +47,7 @@ export function filterSearchHistory(
     const it = history[i];
     if (
       filter === "all"
+      || (filter === "people" && profileHandle(it) !== null)
       || (filter === "tracks" && it.kind === "song")
       || (filter === "artists" && it.kind === "artist")
     ) {

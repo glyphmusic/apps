@@ -107,7 +107,7 @@ input, textarea { font: inherit; color: inherit; user-select: text; -webkit-user
 a { color: inherit; text-decoration: none; }
 img { display: block; -webkit-user-drag: none; }
 :focus { outline: none; }
-:is(button, a, select, [tabindex], [role="slider"]):focus-visible {
+:is(button, a, select, [tabindex], [role="slider"]):focus-visible:where(:not([data-pointer-focus])) {
   outline: 2px solid var(--accent);
   outline-offset: -2px;
 }

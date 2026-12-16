@@ -9,6 +9,7 @@
   import { onMount } from "svelte";
   import { app } from "../state.svelte";
   import { t, tf } from "../i18n.svelte";
+  import LinkButton from "./LinkButton.svelte";
   import Button from "../components/Button.svelte";
   import Icon from "../components/Icon.svelte";
   import IconButton from "../components/IconButton.svelte";
@@ -268,6 +269,9 @@
       <Row label={t("account.handle")} info={t("account.handle.desc")}>
         <Field bind:value={newHandle} width={200} placeholder={t("account.handle.placeholder")} onenter={() => A.rename(newHandle, () => (newHandle = ""))} />
         <Button onclick={() => A.rename(newHandle, () => (newHandle = ""))}>{t("account.handle.save")}</Button>
+      </Row>
+      <Row label="GitHub Sponsors">
+        <LinkButton icon="external-link" label={t("account.supporter.github")} url="https://glyph.my/v1/supporters/github" />
       </Row>
       <Row
         label={t("account.supporter")}

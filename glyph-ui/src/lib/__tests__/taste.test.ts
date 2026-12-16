@@ -3,6 +3,7 @@ import { DemoBackend } from "../api/demo";
 import { WebDrift } from "../api/web-drift";
 import { TRACKS } from "../api/demo-data";
 import {
+  artistGenres,
   buildLocalDailyMixes,
   activeBreaks,
   isTemporarySkip,
@@ -22,7 +23,7 @@ import {
 import type { OnboardingCatalogResponse, TasteProfile, DailyMix, HomeFeeds, SearchResults } from "../api/types";
 import { primaryArtist, trackKey } from "../api/types";
 import { WebStats } from "../api/web-stats";
-import { buildShelves } from "../pages/home/shelves";
+import { buildShelves, monthGenres } from "../pages/home/shelves";
 
 describe("taste engine (web & demo)", () => {
   const prevWindow = (globalThis as { window?: unknown }).window;
@@ -126,6 +127,29 @@ describe("taste engine (web & demo)", () => {
     await backend.call("recommend_feedback", { artist: "Skip Demo", preference: null });
     const after = await backend.call<TasteProfile>("taste_profile");
     expect(after.disliked_artists.some((d) => d.name.toLowerCase() === "skip demo")).toBe(false);
+  });
+
+  it("counts specific styles once in both the taste profile and monthly listening time", () => {
+    const backend = new DemoBackend();
+    const library = { ...backend.library, liked: [], recent: [], followed: [] };
+    backend.destroy();
+    const store = emptyTasteStore();
+    store.onboarding_artists = ["Daft Punk"];
+    store.onboarding_genres = ["Electronic"];
+    store.artist_plays = { alpha: 30, beta: 20, gamma: 10 };
+    const tags = {
+      alpha: artistGenres("alpha", ["Electronic", "House"], ["electronic", "deep house", "house"]),
+      beta: ["Electronic", "EDM", "Deep House", "House"],
+      gamma: ["Electronic", "Drum & Bass"],
+    };
+    for (const [k, genres] of Object.entries(tags)) store.artist_tags[k] = { genres, moods: [], similar: [] };
+    const profile = computeTasteProfile(library, store, { enabled: true, server_collab: true, metadata_enrichment: true }, true);
+    expect(profile.top_genres[0].name).toBe("Deep House");
+    expect(profile.top_genres.map((g) => g.name)).not.toContain("Electronic");
+    expect(monthGenres({ month: "2026-12", artists: [["Alpha", 30], ["Beta", 20], ["Gamma", 10]] }, tags))
+      .toEqual([{ name: "deep house", share: 5 / 6 }, { name: "drum & bass", share: 1 / 6 }]);
+    expect(artistGenres("unknown", ["Electronic"])).toEqual(["Electronic"]);
+    expect(artistGenres("flume", ["Electronic"])[0]).toBe("Future Bass");
   });
 
   it("builds Daily Mixes without hidden artists, disliked tracks, or consecutive same-artist tracks", () => {
@@ -284,6 +308,8 @@ describe("taste engine (web & demo)", () => {
     expect(extractWebTheme("hipp hop")?.title).toBe("Hip-Hop Mix");
     expect(extractWebTheme("Chill")?.title).toBe("Chill Mix");
     expect(extractWebTheme("chilll")?.title).toBe("Chill Mix");
+    expect(extractWebTheme("dnb")?.genres).toEqual(["Drum & Bass"]);
+    expect(extractWebTheme("deep house")?.genres).toEqual(["Deep House"]);
     expect(extractWebTheme("elctronic")?.title).toBe("Electronic Mix");
     expect(extractWebTheme("90er rap")?.title).toBe("90s Rap Mix");
     expect(extractWebTheme("Daft Punk")).toBeNull();

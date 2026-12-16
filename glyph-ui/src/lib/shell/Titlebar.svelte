@@ -102,6 +102,10 @@
     if (mac || !isTauri() || onWeb()) return;
     return watchMaximized((v) => (maximized = v));
   });
+  function portal(node: HTMLElement) {
+    document.body.appendChild(node);
+    return { destroy() { node.remove(); } };
+  }
   async function onMaximize() {
     await toggleMaximize();
     maximized = await isMaximized();
@@ -341,7 +345,10 @@
       <Avatar src={app.ownAvatarUrl} size={28} flat />
     </button>
     {#if windowControls}
-      <div class="pill" data-part="window-controls" data-no-drag>
+      <!-- Keeps the room for the window pill, which lives on <body> so no dialog,
+           overlay or blur can ever cover it. -->
+      <div class="pill-slot" aria-hidden="true"></div>
+      <div class="pill" data-part="window-controls" data-no-drag use:portal>
         <button class="wb" aria-label={t("window.minimize")} onclick={minimize}><Icon name="minus" size={13} /></button>
         <button class="wb" aria-label={maximized ? t("window.restore") : t("window.maximize")} onclick={onMaximize}>
           <span class="ico" class:restore={maximized}><Icon name={maximized ? "copy" : "square"} size={maximized ? 12 : 11} /></span>
@@ -437,7 +444,9 @@
   .ndot { position: absolute; top: 6px; right: 6px; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 2px #141414; pointer-events: none; }
   .gs.notif:hover .ndot, .gs.notif.open .ndot { box-shadow: 0 0 0 2px #222224; }
   /* Window pill: 3 x 26 px buttons, 2 px gaps, 3 px padding, solid dark surface */
-  .pill { position: relative; flex: none; display: flex; align-items: center; height: 32px; padding: 0 3px; gap: 2px; border-radius: 8px; background: #141414; }
+  /* Fixed on <body> above everything (dialogs, overlays, tooltips); .pill-slot keeps its room in the titlebar. */
+  .pill-slot { flex: none; width: 88px; height: 32px; }
+  .pill { position: fixed; top: calc((var(--titlebar-h) - 32px) / 2); right: 8px; z-index: 2147483000; display: flex; align-items: center; height: 32px; padding: 0 3px; gap: 2px; border-radius: 8px; background: #141414; }
   .wb { width: 26px; height: 26px; display: grid; place-items: center; border-radius: 6px; color: rgba(255, 255, 255, .7); transition: background-color .12s ease-out, color .12s ease-out, transform .2s var(--ease-spring); }
   .wb:hover { background: rgba(255, 255, 255, .1); color: #fff; }
   .wb:active { transform: scale(.9); transition-duration: .06s; }

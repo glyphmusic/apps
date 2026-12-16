@@ -59,9 +59,10 @@
   $effect(() => {
     const q = term;
     void app.pageRefresh;
+    void app.discoveryRevision;
     results = [];
     searching = false;
-    if (!q || app.settingsOpen) return;
+    if (!q) return;
     let active = true;
     searching = true;
     const timer = setTimeout(() => {

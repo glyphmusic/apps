@@ -1,5 +1,5 @@
 import { backend } from "../api/backend";
-import { trackKey, type Library, type PlayerState, type SearchResults, type Track } from "../api/types";
+import { trackKey, type Library, type PlayerState, type SearchItem, type SearchResults, type Track } from "../api/types";
 import { t } from "../i18n.svelte";
 import { syncTrackRatings } from "./cache";
 import type { SettingsPage, View } from "./types";
@@ -157,7 +157,7 @@ export class SearchController {
   }
   searchFor(text: string) { this.host.searchQuery = text; this.runSearch(text); }
   removeSearchHistory(i: number) { this.host.library.search_history.splice(i, 1); return backend().call("search_history_remove", { index: i }); }
-  pickSearch(item: { kind: "song"; track: Track } | { kind: "artist"; name: string; track?: Track | null }) {
+  pickSearch(item: SearchItem) {
     return backend().call("search_history_add", { item });
   }
 

@@ -39,9 +39,9 @@ const BUILTIN_GENRES: Record<string, string[]> = {
   "tame impala": ["Psychedelic", "Indie", "Dream Pop"],
   "arctic monkeys": ["Indie Rock", "Alternative", "Rock"],
   "men i trust": ["Dream Pop", "Indie Pop", "Chillwave"],
-  "daft punk": ["Electronic", "House", "Disco"],
-  "fred again..": ["Electronic", "House", "UK Garage"],
-  "kaytranada": ["House", "Electronic", "R&B"],
+  "daft punk": ["French House", "Disco"],
+  "fred again..": ["House", "UK Garage"],
+  "kaytranada": ["House", "R&B"],
   "kendrick lamar": ["Hip-Hop", "Rap"],
   "tyler, the creator": ["Hip-Hop", "Alternative", "Soul"],
   "travis scott": ["Trap", "Hip-Hop"],
@@ -62,21 +62,60 @@ const BUILTIN_GENRES: Record<string, string[]> = {
   "burna boy": ["Afrobeats", "Pop"],
   "hans zimmer": ["Soundtrack", "Classical"],
   "ludovico einaudi": ["Classical", "Instrumental"],
-  "gorillaz": ["Alternative", "Electronic", "Hip-Hop"],
-  "flume": ["Electronic", "Downtempo"],
+  "gorillaz": ["Alternative", "Hip-Hop"],
+  "flume": ["Future Bass", "Downtempo"],
   "khruangbin": ["Psychedelic", "Funk", "Soul"],
   "crumb": ["Psychedelic", "Indie", "Jazz"],
   "beach house": ["Dream Pop", "Shoegaze", "Indie"],
   "slowdive": ["Shoegaze", "Dream Pop"],
-  "justice": ["Electronic", "House", "Disco"],
-  "apache 207": ["Rap", "Pop"],
+  "justice": ["French House", "Electro", "Disco"],
+  "apache 207": ["Deutschrap", "Pop"],
   "kraftklub": ["Indie Rock", "Rock"],
   "annenmaykantereit": ["Indie", "Pop", "Rock"],
-  "paul kalkbrenner": ["Techno", "Electronic"],
+  "paul kalkbrenner": ["Melodic Techno"],
   "mgmt": ["Psychedelic", "Indie Pop", "Synthpop"],
   "mac demarco": ["Indie", "Dream Pop", "Lo-Fi"],
   "unknown mortal orchestra": ["Psychedelic", "Indie", "Funk"],
   "blood orange": ["R&B", "Indie Pop", "Soul"],
+  "disclosure": ["House", "UK Garage"],
+  "bicep": ["House", "Breakbeat", "Techno"],
+  "four tet": ["IDM", "House"],
+  "aphex twin": ["IDM", "Ambient"],
+  "bonobo": ["Downtempo", "Trip-Hop"],
+  "massive attack": ["Trip-Hop", "Downtempo"],
+  "charlotte de witte": ["Acid Techno"],
+  "amelie lens": ["Techno"],
+  "peggy gou": ["House", "Techno"],
+  "kavinsky": ["Synthwave"],
+  "m83": ["Synthpop", "Dream Pop"],
+  "blackpink": ["K-Pop", "Pop"],
+  "bjork": ["Art Pop", "Alternative"],
+  "fka twigs": ["Art Pop", "R&B"],
+  "pashanim": ["Deutschrap", "Hip-Hop"],
+  "cro": ["Deutschrap", "Pop"],
+  "kiz": ["Deutschrap", "Hip-Hop"],
+  "alligatoah": ["Deutschrap", "Hip-Hop", "Pop"],
+  "casper": ["Deutschrap", "Indie Rock", "Alternative"],
+  "skrillex": ["Dubstep", "Electro House"],
+  "deadmau5": ["Progressive House", "Electro House"],
+  "avicii": ["Progressive House", "Dance Pop"],
+  "martin garrix": ["Big Room", "Progressive House"],
+  "kygo": ["Tropical House", "Dance Pop"],
+  "fisher": ["Tech House"],
+  "dom dolla": ["Tech House"],
+  "black coffee": ["Afro House"],
+  "boris brejcha": ["Minimal Techno"],
+  "anyma": ["Melodic Techno"],
+  "armin van buuren": ["Trance"],
+  "sub focus": ["Drum & Bass"],
+  "pendulum": ["Drum & Bass", "Rock"],
+  "netsky": ["Liquid DnB"],
+  "noisia": ["Neurofunk", "Dubstep"],
+  "prodigy": ["Breakbeat", "Rock"],
+  "illenium": ["Melodic Dubstep", "Future Bass"],
+  "kordhell": ["Drift Phonk"],
+  "interworld": ["Drift Phonk"],
+  "headhunterz": ["Hardstyle"],
 };
 
 export function lookupBuiltinGenres(k: string): string[] {
@@ -90,6 +129,58 @@ export function lookupBuiltinGenres(k: string): string[] {
     (clean === "tyler" || clean === "tyler the creator" ? BUILTIN_GENRES["tyler, the creator"] : undefined) ??
     []
   );
+}
+
+// Mirror glyph_protocol::taste. Only the most specific tag in each branch
+// gets a share of an artist, while broader mixes can still find the artist.
+const GENRE_FAMILIES: Record<string, string[]> = {
+  "House": ["Deep House", "Tech House", "Afro House", "Melodic House", "Progressive House", "French House",
+    "Tropical House", "Future House", "Bass House", "Electro House", "Big Room"],
+  "Techno": ["Hard Techno", "Melodic Techno", "Acid Techno", "Minimal Techno", "Industrial Techno", "Hypertechno"],
+  "Trance": ["Psytrance", "Progressive Trance"],
+  "Drum & Bass": ["Liquid DnB", "Neurofunk", "Jungle"],
+  "Dubstep": ["Melodic Dubstep"],
+  "Dance": ["Eurodance", "Dance Pop", "EDM"],
+  "Electronic": ["IDM", "Breakcore", "Downtempo", "Trip-Hop", "Ambient", "Synthwave", "Chillwave", "Vaporwave",
+    "Electropop", "Synthpop", "Hyperpop", "Phonk", "Dance"],
+  "Phonk": ["Drift Phonk", "Brazilian Phonk"],
+  "Funk": ["Brazilian Funk"],
+  "Rap": ["Deutschrap", "Melodic Rap"],
+  "Latin": ["Reggaeton"],
+  "Afrobeats": ["Amapiano"],
+  "Punk": ["Pop Punk"],
+  "Metal": ["Nu Metal", "Death Metal", "Black Metal", "Thrash Metal", "Progressive Metal", "Metalcore"],
+  "Metalcore": ["Deathcore"],
+  "Rock": ["Hard Rock", "Progressive Rock", "Classic Rock"],
+  "EDM": ["Electro", "Future Bass", "Breakbeat", "Gabber", "Happy Hardcore", "Frenchcore", "Hardstyle", "House",
+    "Techno", "Trance", "Drum & Bass", "Dubstep", "UK Garage"],
+};
+const parentGenre = new Map(Object.entries(GENRE_FAMILIES).flatMap(([parent, children]) =>
+  children.map((g) => [g, parent] as const)));
+
+function ancestors(genre: string): string[] {
+  const parents: string[] = [];
+  for (let p = parentGenre.get(genre); p; p = parentGenre.get(p)) parents.push(p);
+  return parents;
+}
+
+function specificGenres(genres: string[]): string[] {
+  const redundant = new Set(genres.flatMap(ancestors));
+  return genres.filter((g) => !redundant.has(g));
+}
+
+export function artistGenres(key: string, cached: string[] = [], tags: string[] = []): string[] {
+  const known = lookupBuiltinGenres(key);
+  if (!cached.length && !tags.length) return known;
+  const raw = tags.map((tag) => {
+    const name = tag.trim().toLowerCase();
+    return genreRules.get(name) ?? genreRules.get(name.replace(/[-/]/g, " "));
+  }).filter((g): g is string => !!g);
+  let genres = specificGenres([...new Set([...raw, ...cached])]);
+  if (known.length && genres.every((g) => g === "Electronic" || g === "Dance" || g === "EDM")) return known;
+  const parent = parentGenre.get(known[0]);
+  if (parent && genres.includes(parent)) genres = specificGenres([known[0], ...genres]);
+  return genres.slice(0, 6);
 }
 
 export const GENRE_MOODS: Record<string, string[]> = {
@@ -119,7 +210,40 @@ export const GENRE_MOODS: Record<string, string[]> = {
   "Folk & Acoustic": ["Warm", "Chill"],
   "Latin": ["Upbeat", "Groovy"],
   "Afrobeats": ["Groovy", "Upbeat"],
+  "Synthwave": ["Late Night", "Nostalgic"],
+  "Chillwave": ["Chill", "Dreamy"],
+  "Vaporwave": ["Nostalgic", "Dreamy"],
+  "Ambient": ["Atmospheric", "Focus"],
+  "Downtempo": ["Chill", "Late Night"],
+  "Trip-Hop": ["Dark", "Late Night"],
+  "Hardstyle": ["Intense", "Energetic"],
+  "Breakcore": ["Intense", "Energetic"],
+  "IDM": ["Atmospheric", "Focus"],
+  "Deep House": ["Groovy", "Chill"],
+  "Melodic Techno": ["Atmospheric", "Energetic"],
+  "Hard Techno": ["Intense", "Energetic"],
+  "Liquid DnB": ["Atmospheric", "Groovy"],
+  "Future Bass": ["Upbeat", "Atmospheric"],
+  "Gabber": ["Intense", "Energetic"],
+  "Frenchcore": ["Intense", "Energetic"],
+  "Happy Hardcore": ["Energetic", "Upbeat"],
+  "Synthpop": ["Upbeat", "Nostalgic"],
+  "Electropop": ["Upbeat", "Energetic"],
+  "Hyperpop": ["Energetic", "Intense"],
+  "Trance": ["Energetic", "Atmospheric"],
+  "Drum & Bass": ["Energetic", "Intense"],
+  "Dubstep": ["Intense", "Dark"],
+  "Drill": ["Dark", "Intense"],
+  "Phonk": ["Dark", "Energetic"],
+  "Funk": ["Groovy", "Upbeat"],
+  "Disco": ["Groovy", "Upbeat"],
+  "Punk": ["Intense", "Energetic"],
+  "Metalcore": ["Intense"],
+  "Dance": ["Energetic", "Upbeat"],
 };
+for (const genre of parentGenre.keys()) {
+  GENRE_MOODS[genre] ??= ancestors(genre).map((p) => GENRE_MOODS[p]).find(Boolean) ?? [];
+}
 
 export interface WebSessionEvent {
   title: string;
@@ -451,11 +575,15 @@ export function computeTasteProfile(
   const genreRaw = new Map<string, number>();
   const moodRaw = new Map<string, number>();
   const eraRaw = new Map<string, number>();
-  for (const g of store.onboarding_genres) genreRaw.set(g, (genreRaw.get(g) ?? 0) + 1.25);
+  // Older pickers automatically assigned Electronic to these starter artists.
+  const legacyElectronic = store.onboarding_artists.some((a) => /^(daft punk|fred again\.*|flume)$/i.test(a.trim()));
+  for (const g of store.onboarding_genres) {
+    if (g !== "Electronic" || !legacyElectronic) genreRaw.set(g, (genreRaw.get(g) ?? 0) + 1.25);
+  }
   for (const [k, v] of weights) {
     const normAff = v.w >= 0 ? sublinearPos(v.w) / maxComp : Math.max(-1, v.w / 6);
     const meta = store.artist_tags[k];
-    const gs = meta?.genres?.length ? meta.genres : lookupBuiltinGenres(k);
+    const gs = artistGenres(k, meta?.genres);
     const ms = meta?.moods?.length ? meta.moods : gs.flatMap((g) => GENRE_MOODS[g] ?? []);
     const es = meta?.eras ?? [];
     gs.forEach((g, i) => genreRaw.set(g, (genreRaw.get(g) ?? 0) + normAff / (1 + i * 0.35)));
@@ -544,7 +672,7 @@ export function computeTasteProfile(
 
   const liked_artists = pos.slice(0, 12).map(([k, v]) => {
     const tagged = store.artist_tags[k]?.genres;
-    const gs = tagged?.length ? tagged : lookupBuiltinGenres(k);
+    const gs = artistGenres(k, tagged);
     return {
       name: v.name,
       score: Math.min(1, sublinearPos(v.w) / maxComp),
@@ -755,8 +883,8 @@ export function buildLocalDailyMixes(
       if (used.has(trackKey(t))) return false;
       const ak = primaryArtist(t.artist).toLowerCase();
       const tagged = store.artist_tags[ak]?.genres;
-      const gs = tagged?.length ? tagged : lookupBuiltinGenres(ak);
-      return gs.some((x) => x.toLowerCase() === g.name.toLowerCase());
+      const gs = artistGenres(ak, tagged);
+      return gs.some((x) => x === g.name || ancestors(x).includes(g.name));
     });
     const tracks = spread(match, 16);
     if (tracks.length >= 3) {
@@ -990,26 +1118,31 @@ const THEME_FILLER = new Set([
   "&", "my", "mein", "meine", "dein", "deine", "glyph",
 ]);
 
-const WEB_GENRE_RULES: [string, string][] = [
-  ["hip hop", "Hip-Hop"], ["hip-hop", "Hip-Hop"], ["hiphop", "Hip-Hop"], ["boom bap", "Hip-Hop"],
-  ["deutschrap", "Rap"], ["rap", "Rap"], ["trap", "Trap"], ["drill", "Trap"],
-  ["r&b", "R&B"], ["rnb", "R&B"], ["neo soul", "Soul"], ["soul", "Soul"],
-  ["dream pop", "Dream Pop"], ["dreampop", "Dream Pop"], ["shoegaze", "Shoegaze"],
-  ["psychedelic", "Psychedelic"], ["psych rock", "Psychedelic"], ["psych", "Psychedelic"],
-  ["indie rock", "Indie Rock"], ["indie pop", "Indie Pop"], ["indie folk", "Indie Folk"], ["indie", "Indie"],
-  ["uk garage", "UK Garage"], ["deep house", "House"], ["tech house", "House"], ["house", "House"],
-  ["techno", "Techno"], ["drum and bass", "Electronic"], ["dnb", "Electronic"], ["edm", "Electronic"], ["electronic", "Electronic"], ["electro", "Electronic"],
-  ["synthpop", "Synthpop"], ["synthwave", "Synthpop"], ["electropop", "Electropop"],
-  ["lo-fi", "Lo-Fi"], ["lofi", "Lo-Fi"], ["lo fi", "Lo-Fi"], ["chillwave", "Chillwave"], ["downtempo", "Downtempo"],
-  ["alternative", "Alternative"], ["alt rock", "Alternative"],
-  ["classic rock", "Rock"], ["hard rock", "Rock"], ["rock", "Rock"],
-  ["heavy metal", "Metal"], ["metal", "Metal"], ["punk", "Punk"],
-  ["jazz", "Jazz"], ["blues", "Blues"], ["funk", "Funk"], ["disco", "Disco"],
-  ["classical", "Classical"], ["klassik", "Classical"], ["soundtrack", "Soundtrack"], ["ost", "Soundtrack"],
-  ["folk", "Folk & Acoustic"], ["acoustic", "Folk & Acoustic"], ["akustik", "Folk & Acoustic"],
-  ["latin", "Latin"], ["reggaeton", "Latin"], ["afrobeats", "Afrobeats"], ["afrobeat", "Afrobeats"],
-  ["k-pop", "K-Pop"], ["kpop", "K-Pop"], ["pop", "Pop"], ["ambient", "Ambient"], ["reggae", "Reggae"], ["country", "Country"],
-];
+const genreRules = new Map<string, string>([
+  ["liquid funk", "Liquid DnB"], ["liquid drum and bass", "Liquid DnB"], ["liquid drum & bass", "Liquid DnB"],
+  ["liquid drum n bass", "Liquid DnB"], ["liquid d&b", "Liquid DnB"], ["drum n bass", "Drum & Bass"],
+  ["drum and bass", "Drum & Bass"], ["drum&bass", "Drum & Bass"], ["drum'n'bass", "Drum & Bass"],
+  ["d&b", "Drum & Bass"], ["dnb", "Drum & Bass"], ["hardtechno", "Hard Techno"], ["hyper techno", "Hypertechno"],
+  ["psy trance", "Psytrance"], ["psychedelic trance", "Psytrance"], ["big room house", "Big Room"],
+  ["ukg", "UK Garage"], ["2-step", "UK Garage"], ["electro pop", "Electropop"],
+  ["funk carioca", "Brazilian Funk"], ["baile funk", "Brazilian Funk"], ["funk brasileiro", "Brazilian Funk"],
+  ["german rap", "Deutschrap"], ["german hip hop", "Deutschrap"], ["german hip-hop", "Deutschrap"],
+  ["reggaetón", "Reggaeton"], ["pop-punk", "Pop Punk"], ["nu-metal", "Nu Metal"],
+  ["prog rock", "Progressive Rock"], ["electronic dance music", "EDM"], ["dance-pop", "Dance Pop"],
+  ["hip hop", "Hip-Hop"], ["hip-hop", "Hip-Hop"], ["hiphop", "Hip-Hop"], ["boom bap", "Hip-Hop"], ["rap", "Rap"],
+  ["trap", "Trap"], ["drill", "Drill"], ["r&b", "R&B"], ["rnb", "R&B"], ["neo soul", "Soul"], ["soul", "Soul"],
+  ["dream pop", "Dream Pop"], ["dreampop", "Dream Pop"], ["shoegaze", "Shoegaze"], ["psychedelic", "Psychedelic"],
+  ["psych rock", "Psychedelic"], ["psych", "Psychedelic"], ["indie rock", "Indie Rock"],
+  ["indie pop", "Indie Pop"], ["indie folk", "Indie Folk"], ["indie", "Indie"], ["electronic", "Electronic"],
+  ["lo-fi", "Lo-Fi"], ["lofi", "Lo-Fi"], ["lo fi", "Lo-Fi"], ["alternative", "Alternative"],
+  ["alt rock", "Alternative"], ["rock", "Rock"], ["heavy metal", "Metal"], ["metal", "Metal"], ["punk", "Punk"],
+  ["jazz", "Jazz"], ["blues", "Blues"], ["funk", "Funk"], ["disco", "Disco"], ["classical", "Classical"],
+  ["klassik", "Classical"], ["soundtrack", "Soundtrack"], ["ost", "Soundtrack"], ["folk", "Folk & Acoustic"],
+  ["acoustic", "Folk & Acoustic"], ["akustik", "Folk & Acoustic"], ["latin", "Latin"], ["afrobeats", "Afrobeats"],
+  ["afrobeat", "Afrobeats"], ["k-pop", "K-Pop"], ["kpop", "K-Pop"], ["pop", "Pop"], ["reggae", "Reggae"],
+  ["country", "Country"], ["electronica", "Electronic"],
+]);
+for (const g of parentGenre.keys()) genreRules.set(g.toLowerCase(), g);
 
 const WEB_MOOD_RULES: [string, string][] = [
   ["chill", "Chill"], ["chillig", "Chill"], ["chillen", "Chill"], ["relax", "Chill"], ["entspannt", "Chill"],
@@ -1075,12 +1208,22 @@ function extractIntentRaw(q: string): { genres: string[]; moods: string[]; eras:
   const genres: string[] = [];
   const moods: string[] = [];
   const eras: string[] = [];
-  const add = (arr: string[], val: string, cap: number) => {
+  const add = (arr: string[], val: string, cap = Infinity) => {
     if (arr.length < cap && !arr.includes(val)) arr.push(val);
   };
-  for (const [needle, canon] of WEB_GENRE_RULES) {
-    const tok = ` ${needle} `;
-    if (origPadded.includes(tok) || padded.includes(tok) || phraseFuzzyIn(words, needle)) add(genres, canon, 4);
+  const exact = genreRules.get(q) ?? genreRules.get(clean);
+  if (exact) genres.push(exact);
+  else {
+    for (const [needle, canon] of genreRules) {
+      const tok = " " + needle + " ";
+      if (origPadded.includes(tok) || padded.includes(tok)) add(genres, canon);
+    }
+    // A real match such as Punk should never also add the near-match Funk.
+    if (!genres.length) {
+      for (const [needle, canon] of genreRules) {
+        if (phraseFuzzyIn(words, needle)) add(genres, canon, 4);
+      }
+    }
   }
   for (const [needle, canon] of WEB_MOOD_RULES) {
     const tok = ` ${needle} `;
@@ -1095,7 +1238,7 @@ function extractIntentRaw(q: string): { genres: string[]; moods: string[]; eras:
     const tok = ` ${needle} `;
     if (origPadded.includes(tok) || padded.includes(tok)) add(eras, canon, 2);
   }
-  return { genres, moods, eras };
+  return { genres: specificGenres(genres).slice(0, 4), moods, eras };
 }
 
 /** Recognizes a theme query ("hip hop", "hipp hop", "chilll", "90er rap"), every non-filler word must count. */
@@ -1231,7 +1374,7 @@ export function buildLocalThemeMix(
   const artistFitsTheme = (artist: string): number => {
     const ak = primaryArtist(artist).toLowerCase();
     const tagged = store.artist_tags[ak];
-    const gs = tagged?.genres?.length ? tagged.genres : lookupBuiltinGenres(ak);
+    const gs = artistGenres(ak, tagged?.genres);
     const ms = new Set<string>(tagged?.moods ?? []);
     for (const g of gs) for (const m of GENRE_MOODS[g] ?? []) ms.add(m);
     const moodList = [...ms];
@@ -1242,7 +1385,10 @@ export function buildLocalThemeMix(
       if (hasIntense || (hasEnergetic && !exactMood)) return -1;
     }
     let score = 0;
-    for (const g of gs) if (wantGenres.has(g.toLowerCase())) score += 1.0;
+    for (const g of gs) {
+      if (wantGenres.has(g.toLowerCase())) score += 1.0;
+      else if (ancestors(g).some((p) => wantGenres.has(p.toLowerCase()))) score += 0.7;
+    }
     for (const m of moodList) if (wantMoods.has(m.toLowerCase())) score += 0.7;
     return score;
   };

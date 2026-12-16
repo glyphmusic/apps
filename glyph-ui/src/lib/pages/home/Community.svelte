@@ -67,7 +67,8 @@
   $effect(() => {
     void app.pageRefresh;
     void revision;
-    if (!online || document.hidden || app.settingsOpen) {
+    void app.discoveryRevision;
+    if (!online || document.hidden) {
       discovery = undefined;
       return;
     }

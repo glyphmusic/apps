@@ -168,7 +168,7 @@ impl Core {
         let ended = ps.status == glyph_audio::Status::Ended;
         // A song that plays ends the skip streak (the listen itself and
         // the list it came from are counted in `discover::on_tick`).
-        let (has_current, resolving, seq, cur_track, need_prefetch) = {
+        let (has_current, resolving, seq, cur_track, need_prefetch, duration_matches) = {
             let mut st = self.st();
             let mut need_prefetch = false;
             if playing && !st.resolving {
@@ -178,16 +178,20 @@ impl Core {
                     need_prefetch = true;
                 }
             }
-            (st.current.is_some(), st.resolving, st.playback_seq, st.current.clone(), need_prefetch)
+            let duration_matches = !st.player_stale && !ps.is_preview && ps.track.as_ref().is_some_and(|t| {
+                st.current.as_ref().is_some_and(|c| c.source == t.source && c.id == t.id)
+                    || st.loaded_track.as_ref().is_some_and(|(seq, source, id)| {
+                        *seq == st.playback_seq && *source == t.source && *id == t.id
+                    })
+            });
+            (st.current.is_some(), st.resolving, st.playback_seq, st.current.clone(), need_prefetch, duration_matches)
         };
         if playing && !resolving {
             if let Some(cur) = cur_track.as_ref() {
                 self.clear_unavailable(cur, true, Some("playing"));
-                if cur.duration_ms.is_none_or(|d| d < 1_000) {
+                if duration_matches && cur.duration_ms.is_none_or(|d| d < 1_000) {
                     if let Some(d) = ps.duration.filter(|d| *d >= Duration::from_secs(1)) {
-                        if ps.track.as_ref().is_some_and(|t| t.id == cur.id && t.source == cur.source) {
-                            self.backfill_duration(cur, d.as_millis() as u64);
-                        }
+                        self.backfill_duration(cur, d.as_millis() as u64);
                     }
                 }
             }

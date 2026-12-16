@@ -750,10 +750,7 @@
               <span class="date" data-guide="pl-date"><PlaylistDate value={createdAt} separate={false} /></span>
             {/if}
           </span>
-          <div class="trow">
-            <h1 data-part="list-title" class="title" style:font-size={heroTitleSize} use:ink>{title}</h1>
-            {#if author && !people.length}<button class="author" onclick={() => app.openProfilePage(author.slice(1))}>{author}</button>{/if}
-          </div>
+          <h1 data-part="list-title" class="title" style:font-size={heroTitleSize} use:ink>{title}</h1>
           <div data-part="list-meta" class="sub">
             {#if people.length}
               <span class="people" in:fade={{ duration: fadeMs, easing: cubicOut }}>
@@ -769,7 +766,10 @@
               </span>
               <span class="sep">·</span>
             {/if}
-            {#if app.sharedPreview && l.kind === "album" && !l.artist.trim()}
+            {#if author && !people.length}
+              <button class="author trunc" onclick={() => app.openProfilePage(author.slice(1))}>{author}</button>
+              <span class="sep">·</span>
+            {:else if app.sharedPreview && l.kind === "album" && !l.artist.trim()}
               <!-- A shared playlist before it is saved: who shared it, not an empty artist. -->
               {#if app.sharedPreview.author}<span>{tf("list.shared_by", { handle: app.sharedPreview.author })}</span><span class="sep">·</span>{/if}
             {:else if deezerList}
@@ -925,9 +925,8 @@
   .edit:hover .veil, .edit:focus-visible .veil { opacity: 1; }
   .info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; padding-bottom: 2px; }
   .kind { font-size: var(--sm); font-weight: 500; line-height: 18px; color: var(--dim); }
-  .trow { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 10px; min-width: 0; }
   .title { margin: 0; font-weight: 700; line-height: 1.22; letter-spacing: -.02em; color: var(--text); overflow: hidden; display: -webkit-box; -webkit-line-clamp: 3; line-clamp: 3; -webkit-box-orient: vertical; overflow-wrap: anywhere; }
-  .author { font-size: var(--sm); color: var(--faint); transition: color .12s; }
+  .author { max-width: 100%; font-size: inherit; color: inherit; transition: color .12s; }
   .author:hover { color: var(--text); }
   .desc { margin: 6px 0 0; font-size: var(--sm); line-height: 1.4; color: var(--dim); max-width: 640px; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow-wrap: anywhere; }
   .sub { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-height: 20px; font-size: var(--sm); color: var(--dim); min-width: 0; }

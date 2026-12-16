@@ -1400,6 +1400,18 @@ impl Library {
                 changed |= patch(track);
             }
         }
+        for album in &mut self.saved_albums {
+            if let ListKey::Album { tracks, .. } = album {
+                for t in tracks {
+                    changed |= patch(t);
+                }
+            }
+        }
+        for item in &mut self.search_items {
+            if let SearchItem::Song { track } = item {
+                changed |= patch(track);
+            }
+        }
         for act in self.song_activity.values_mut() {
             changed |= patch(&mut act.track);
         }

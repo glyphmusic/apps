@@ -16,6 +16,7 @@
   import SongBadges from "../components/SongBadges.svelte";
   import { seekSlider } from "../components/slider";
   import ThinBar from "../components/ThinBar.svelte";
+  import LoopHandles from "../components/LoopHandles.svelte";
   import Icon from "../components/Icon.svelte";
   import IconButton from "../components/IconButton.svelte";
   import ToggleButton from "../components/ToggleButton.svelte";
@@ -96,8 +97,30 @@
   let artistReady = $state(false);
   let queueReady = $state(false);
   let neighborsReady = $state(false);
+  // The rest waits until the last frame of the opening is on screen. Mounting
+  // it in the frame the slide ends made the end of the opening stutter on
+  // phones. A scroll asks for it at once.
+  let rested = $state(false);
   $effect(() => {
-    if (!settled || !phone.npOpen || neighborsReady) return;
+    if (!settled || rested) return;
+    if (scrolled > 0 || fx.reduce) {
+      rested = true;
+      return;
+    }
+    let timer = 0;
+    let frame = requestAnimationFrame(() => {
+      frame = requestAnimationFrame(() => {
+        frame = 0;
+        timer = window.setTimeout(() => { rested = true; }, 120);
+      });
+    });
+    return () => {
+      cancelAnimationFrame(frame);
+      clearTimeout(timer);
+    };
+  });
+  $effect(() => {
+    if (!rested || !phone.npOpen || neighborsReady) return;
     if (scrolled > 0 || fx.reduce) {
       artistReady = queueReady = neighborsReady = true;
       return;
@@ -377,10 +400,11 @@
         part.pause();
         part.currentTime = 0;
       }
-      // Decode the big artwork first (capped), so the first frames of the
-      // slide do not wait on the image. Then paint the sheet at its source
-      // before starting the clock.
-      const images = [...sheet.querySelectorAll<HTMLImageElement>(".car .current img, .hc.current img")];
+      // Decode the big pictures first (capped), so the frames of the slide
+      // do not wait on them: the artwork, and the artist banner that the
+      // growing player reveals near its end. Then paint the sheet at its
+      // source before starting the clock.
+      const images = [...sheet.querySelectorAll<HTMLImageElement>(".car .current img, .hc.current img, .about img.bg")];
       const decoded = Promise.all(images.map((img) => img.decode?.().catch(() => {})));
       void Promise.race([decoded, new Promise((done) => setTimeout(done, 160))]).then(() => {
         if (motion !== slide) return;
@@ -474,41 +498,32 @@
   const sk = $derived(Math.min(1, Math.max(0, (scrolled - art - (180 - Math.round(c * 24))) / 40)));
   const dur = $derived(app.duration ?? 0);
   const frac = $derived(dur ? Math.min(1, app.position / dur) : 0);
-  // Mobile A-B section loop: tap the A-B button to set A at the current
-  // moment, tap again to set B. The ends can then be dragged on the bar.
-  let seekWrap: HTMLDivElement | undefined = $state();
+  // Mobile A-B section loop: hold the seek bar to set A there, hold again to
+  // set B (or "A-B loop" in the menu, then the button under the bar). Later
+  // holds move the nearer end. The ends can also be dragged on the bar.
   const loopA = $derived(app.player.loop_a);
   const loopB = $derived(app.player.loop_b);
   const loopSaved = $derived(app.loopSaved(cur));
-  const laPct = $derived(dur && loopA != null ? Math.min(100, Math.max(0, (loopA / dur) * 100)) : null);
-  const lbPct = $derived(dur && loopB != null ? Math.min(100, Math.max(0, (loopB / dur) * 100)) : null);
+  function setLoopAt(at: number) {
+    const a = app.player.loop_a, b = app.player.loop_b;
+    if (a == null) { app.setLoop(at, null); return; }
+    if (b == null) {
+      if (Math.abs(at - a) < 1) return;
+      app.setLoop(Math.min(a, at), Math.max(a, at));
+      return;
+    }
+    const saved = app.loopSaved(cur);
+    if (Math.abs(at - a) <= Math.abs(at - b)) app.setLoop(Math.min(at, b - 1), b);
+    else app.setLoop(a, Math.max(at, a + 1));
+    if (saved && cur) app.saveLoop(cur, true, true);
+  }
   function tapLoop() {
     if (!dur) return;
-    const pos = app.position;
     haptic("tick");
-    if (loopA == null) { app.setLoop(pos, null); return; }
-    if (Math.abs(pos - loopA) < 1) return;
-    app.setLoop(Math.min(loopA, pos), Math.max(loopA, pos));
+    setLoopAt(app.position);
   }
-  function dragLoop(start: boolean) {
-    return (e: PointerEvent) => {
-      e.stopPropagation();
-      const el = e.currentTarget as HTMLElement;
-      el.setPointerCapture(e.pointerId);
-      const move = (ev: PointerEvent) => {
-        if (!seekWrap || !dur) return;
-        const r = seekWrap.getBoundingClientRect();
-        const pos = Math.min(1, Math.max(0, (ev.clientX - r.left) / r.width)) * dur;
-        if (start) app.setLoop(Math.min(pos, app.player.loop_b ?? dur), app.player.loop_b ?? null);
-        else app.setLoop(app.player.loop_a ?? null, Math.max(pos, app.player.loop_a ?? 0));
-      };
-      el.addEventListener("pointermove", move);
-      el.addEventListener("pointerup", () => {
-        el.removeEventListener("pointermove", move);
-        // A saved section follows the new ends.
-        if (app.loopSaved(cur)) app.saveLoop(cur, true, true);
-      }, { once: true });
-    };
+  function holdLoop(f: number) {
+    if (dur) setLoopAt(Math.min(dur, Math.max(0, f * dur)));
   }
   const prev =$derived(prevTrack(app.queue, app.player.repeat));
   const next = $derived(nextTrack(upcoming, app.queue, app.player.repeat));
@@ -859,7 +874,7 @@
     {/if}
   </div>
 
-  <div data-part="now-playing-body" class="scroll body" bind:this={scroller} bind:clientWidth={vw} bind:clientHeight={bodyH} use:fadeEdges={{ active: settled && (!fullBleed || scrolled > 0), top: fullBleed ? 0 : 18, bottom: 18 }} onscroll={() => (scrolled = scroller?.scrollTop ?? 0)}
+  <div data-part="now-playing-body" class="scroll body" bind:this={scroller} bind:clientWidth={vw} bind:clientHeight={bodyH} use:fadeEdges={{ active: rested && (!fullBleed || scrolled > 0), top: fullBleed ? 0 : 18, bottom: 18 }} onscroll={() => (scrolled = scroller?.scrollTop ?? 0)}
     use:drag={{ axis: "y", onlyAtTop: () => (scroller?.scrollTop ?? 0) <= 0, move: (_, dy) => (pull = Math.max(0, dy)), end: (_, dy, _vx, vy) => { if (shouldClose(dy, vy)) { close(); return; } pull = 0; } }}>
     <div class="content" class:bleed-content={fullBleed} bind:this={contentEl} style:padding-top={fullBleed ? "0px" : `${padTop}px`}>
       <div class="hero" class:low>
@@ -934,11 +949,9 @@
         </div>
       {:else}
         <div data-part="timeline" class="seek" style:margin-top="{seekMt}px">
-          <div class="seek-bar" bind:this={seekWrap} data-no-longpress>
-            <ThinBar {...seekSlider(dur, frac, (s) => app.seek(s))} width="100%" live={false} />
-            {#if laPct != null && lbPct != null}<span class="loop-band" transition:fade={{ duration: 140 }} style:left="{laPct}%" style:width="{Math.max(0, lbPct - laPct)}%"></span>{/if}
-            {#if laPct != null}<span class="lh" transition:fade={{ duration: 140 }} style:left="calc({laPct}% - 10px)" onpointerdown={dragLoop(true)} role="slider" aria-valuenow={Math.round(laPct)} tabindex="-1"><i></i></span>{/if}
-            {#if lbPct != null}<span class="lh" transition:fade={{ duration: 140 }} style:left="calc({lbPct}% - 10px)" onpointerdown={dragLoop(false)} role="slider" aria-valuenow={Math.round(lbPct)} tabindex="-1"><i></i></span>{/if}
+          <div class="seek-bar" data-no-longpress>
+            <ThinBar {...seekSlider(dur, frac, (s) => app.seek(s))} width="100%" live={false} onhold={holdLoop} />
+            <LoopHandles touch />
           </div>
           <div data-part="player-time" class="times mono">
             <span>{fmtTime(app.position)}</span>
@@ -975,7 +988,7 @@
       </div>
       </div>
       </div>
-      {#if settled && !app.videoMode && hasLyrics}
+      {#if rested && !app.videoMode && hasLyrics}
         <div data-part="lyrics" class="card ly" transition:fade={{ duration: 180 }} style:margin-top="{cardMt}px" style:background={tile} onclick={() => (phone.lyricsOpen = true)} onkeydown={() => {}} role="button" tabindex="-1">
           <div class="ch"><b>{t("np.mode.lyrics")}</b><span class="ex"><Icon name="maximize-2" size={15} color="#fff" /></span></div>
           <div data-part="lyrics-scroll" data-has-active={active >= 0} class="ly-scroll scroll" bind:this={lyBox} use:fadeEdges={{ top: 20, bottom: 20, minOverflow: 8 }}>
@@ -994,7 +1007,7 @@
       {#if !app.videoMode && (!hasLyrics || artistReady)}
         <NpArtistCards track={cur} onopen={close} part="about" marginTop={!hasLyrics ? cardMt : undefined} />
       {/if}
-      {#if (app.videoMode ? settled : queueReady) && upcoming.length}
+      {#if (app.videoMode ? rested : queueReady) && upcoming.length}
         <div data-part="queue-group" class="card q" transition:fade={{ duration: 180 }} style:margin-top={app.videoMode ? `${cardMt}px` : undefined}>
           <div class="ch"><b>{t("queue.next")}</b><button class="oq" onclick={() => (app.showQueue = true)}>{t("np.open_queue")}<Icon name="chevron-right" size={14} /></button></div>
           {#each upcoming as u}
@@ -1012,7 +1025,7 @@
     </div>
   </div>
   {#if fullBleed && scrolled <= 0}<div class="bottom-fade"></div>{/if}
-  {#if settled && phone.npOpen && !phone.lyricsOpen}
+  {#if rested && phone.npOpen && !phone.lyricsOpen}
     <CoachMark
       storageKey="glyph.guide.mobile_np_v2"
       delay={550}
@@ -1027,7 +1040,9 @@
 </div>
 
 <style>
-  .sheet { position: fixed; inset: 0; z-index: 40; display: flex; flex-direction: column; overflow: hidden; background: #080808; }
+  /* Keeps its own layer from the slide into rest, so the end of an opening
+     does not paint the whole player into a new layer. */
+  .sheet { position: absolute; inset: 0; z-index: 40; display: flex; flex-direction: column; overflow: hidden; background: #080808; will-change: transform; }
   .sheet.bleed .hdr.bleed-hdr { position: absolute; left: 0; right: 0; top: 0; z-index: 5; }
   .bleed-btn {
     width: 38px;
@@ -1075,19 +1090,19 @@
   }
   .hz { position: absolute; inset: 0; transform-origin: 50% 40%; }
   .hc { position: absolute; top: 0; width: 100%; height: 100%; }
-  .viewport { display: contents; }
+  /* Always a real box. Switching it between display: contents and a fixed
+     box (or the sheet between fixed and absolute) at the start and the end
+     of every opening rebuilt the whole player's layout and layers, so the
+     last frames stuttered on phones. Folding only adds the rounded clip. */
+  .viewport { position: fixed; inset: 0; z-index: 40; pointer-events: none; transform-origin: 50% 0; }
   .viewport.parked .sheet { visibility: hidden; }
-  .viewport:global(.folding) {
-    display: block; position: fixed; inset: 0; z-index: 40; overflow: hidden;
-    pointer-events: none; transform-origin: 50% 0; border-radius: 0 0 22px 22px;
-  }
-  .viewport:global(.folding) .sheet:not([inert]) { pointer-events: auto; }
-  .viewport:global(.folding) .sheet { position: absolute; border-radius: 22px 22px 0 0; }
+  .viewport:global(.folding) { overflow: clip; border-radius: 0 0 22px 22px; }
+  .sheet:not([inert]) { pointer-events: auto; }
+  .viewport:global(.folding) .sheet { border-radius: 22px 22px 0 0; }
   .bottom-fade {
     position: absolute; inset: auto 0 0; height: 18px; z-index: 2;
     pointer-events: none; background: linear-gradient(transparent, #080808);
   }
-  .sheet.moving { will-change: transform; }
   .sheet.moving .car { transform-origin: 50% 0; }
   .sheet.moving::before, .sheet.moving::after { animation-play-state: paused; }
   /* Paused snow still needs a full sheet texture. Skip painting theme
@@ -1192,10 +1207,6 @@
   .ar:active { color: var(--text); }
   .seek { margin-top: 16px; display: flex; flex-direction: column; gap: 4px; }
   .seek-bar { position: relative; }
-  .loop-band { position: absolute; top: 4px; height: 6px; border-radius: 3px; background: color-mix(in srgb, var(--accent) 32%, transparent); pointer-events: none; }
-  .lh { position: absolute; top: -12px; width: 20px; height: 38px; display: grid; place-items: center; touch-action: none; }
-  .lh::before { content: ""; position: absolute; inset: 0 -8px; }
-  .lh i { width: 3px; height: 14px; border-radius: 2px; background: var(--accent); }
   .times { display: flex; align-items: center; justify-content: space-between; font-size: calc(11.5px * var(--k)); color: var(--faint); }
   .loop { display: inline-flex; align-items: center; gap: 2px; min-width: 0; }
   .loop-pill { display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 10px; border-radius: 8px; background: rgba(255, 255, 255, .06); color: var(--dim); font-size: calc(11px * var(--k)); font-weight: 600; white-space: nowrap; transition: background .18s, color .18s; }

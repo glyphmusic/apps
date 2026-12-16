@@ -117,9 +117,11 @@
 {#if part === "about"}
   <div class="card about" transition:fade={{ duration: 180 }} style:margin-top={marginTop !== undefined ? `${marginTop}px` : undefined} onclick={() => open(main)} onkeydown={() => {}} role="button" tabindex="-1">
     {#if banner}
+      <!-- Only its own opacity fade: the global blur fade repaints the big
+           banner every frame, which stalled the player opening on phones. -->
       <img
         bind:this={bannerEl}
-        class="bg"
+        class="bg no-fade"
         src={banner}
         alt=""
         draggable="false"

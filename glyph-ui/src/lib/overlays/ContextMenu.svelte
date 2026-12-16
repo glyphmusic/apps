@@ -1,3 +1,9 @@
+<script lang="ts" module>
+  // The first sheet of a session is cold (code, icons, layout): it slides in
+  // small with a spinner, then grows to its rows. Later sheets open full.
+  let warm = false;
+</script>
+
 <script lang="ts">
   import { dismissNotification, releaseNotifId } from "../notifications.svelte";
   // lists/ctx_menu.rs ctx_menu: w 244 (MENU_W), p 6, radius 10,
@@ -93,6 +99,42 @@
   let bodyEl: HTMLDivElement | undefined = $state();
   let bodyH = $state<string | undefined>(undefined);
   const compact = $derived(app.compact);
+  let ready = $state(warm || !app.compact);
+  let appear = $state(false);
+  let panelEl: HTMLDivElement | undefined = $state();
+  /** Shows the header and rows after the first slide-in and grows the sheet to them. */
+  async function reveal() {
+    if (ready) return;
+    const el = panelEl;
+    const from = el?.offsetHeight ?? 0;
+    if (el) el.style.height = `${from}px`;
+    ready = true;
+    appear = true;
+    setTimeout(() => (appear = false), 300);
+    warm = true;
+    await tick();
+    if (!el || !el.isConnected) return;
+    el.style.height = "";
+    const to = el.offsetHeight;
+    if (Math.abs(to - from) < 1) return;
+    el.style.height = `${from}px`;
+    void el.offsetHeight;
+    el.classList.add("grow");
+    el.style.height = `${to}px`;
+    const done = (e: TransitionEvent) => {
+      if (e.target !== el || e.propertyName !== "height") return;
+      el.removeEventListener("transitionend", done);
+      el.classList.remove("grow");
+      el.style.height = "";
+    };
+    el.addEventListener("transitionend", done);
+  }
+  // Safety net if the slide-in never reports its end.
+  $effect(() => {
+    if (ready) return;
+    const id = setTimeout(reveal, 500);
+    return () => clearTimeout(id);
+  });
   const subOpen = (s: Sub) => sub === s;
   const closesSub = () => { if (!compact) { sub = null; moreSub = null; } };
   function enterMoreSub(next: MoreSub, e?: MouseEvent) {
@@ -100,7 +142,12 @@
     moreSub = next;
     if (next && e) moreSubTop = (e.currentTarget as HTMLElement).offsetTop - 6;
   }
-  const bodyMax = $derived(Math.max(120, Math.min(vh * 0.82, vh - 16) - (grabEl?.offsetHeight ?? 76) - 16));
+  // While the first sheet loads the grab area is still empty: assume its usual height.
+  const bodyMax = $derived.by(() => {
+    void ready;
+    const gh = grabEl?.offsetHeight ?? 0;
+    return Math.max(120, Math.min(vh * 0.82, vh - 16) - (gh > 40 ? gh : 76) - 16);
+  });
   async function setSub(next: Sub, dirOverride?: 1 | -1) {
     if (sub === next) return;
     const dir: 1 | -1 = dirOverride ?? (next ? 1 : -1);
@@ -950,13 +997,15 @@
 
 {#if compact}
   <div class="bs-dim" transition:fade|global={{ duration: 180 }} onoutrostart={(e) => ((e.currentTarget as HTMLElement).style.pointerEvents = "none")} onpointerdown={() => { eatTap(); close(); }} oncontextmenu={(e) => e.preventDefault()} role="presentation">
-    <div class="bs-panel" data-part="menu" style:--bs-body-max="{bodyMax}px" style:transform="translateY({pull}px)" class:settle={pull === 0} class:dragging={pull > 0} in:sheetIn|global={{ duration: 340 }} out:sheetOut|global={{ duration: 210 }} onpointerdown={(e) => e.stopPropagation()} role="dialog" tabindex="-1">
+    <div class="bs-panel" bind:this={panelEl} class:loading={!ready} data-part="menu" style:--bs-body-max="{bodyMax}px" style:transform="translateY({pull}px)" class:settle={pull === 0} class:dragging={pull > 0} in:sheetIn|global={{ duration: 340 }} out:sheetOut|global={{ duration: 210 }} onintroend={() => requestAnimationFrame(() => void reveal())} onpointerdown={(e) => e.stopPropagation()} role="dialog" tabindex="-1">
       <div class="bs-grab" bind:this={grabEl} use:drag={{ axis: "y", move: (_, dy) => (pull = Math.max(0, dy)), end: (_, dy, _vx, vy) => { if (shouldClose(dy, vy)) { close(); return; } pull = 0; } }}>
         <span class="hdl"></span>
+        {#if ready}
         <div class="bs-stage">
           {#key sub ?? "root"}
             <div
               class="bs-slot"
+              class:appear
               in:fly|local={{ x: subDir * 36, duration: subDir ? 220 : 0, easing: cubicOut }}
               out:fly|local={{ x: -subDir * 24, duration: subDir ? 150 : 0, easing: cubicOut }}
               onoutrostart={(e) => (e.currentTarget as HTMLElement).classList.add("leaving")}
@@ -981,6 +1030,7 @@
             </div>
           {/key}
         </div>
+        {/if}
       </div>
       <div
         class="bs-stage bs-body"
@@ -988,9 +1038,13 @@
         style:height={bodyH}
         ontransitionend={(e) => { if (e.target === bodyEl && e.propertyName === "height") bodyH = undefined; }}
       >
+        {#if !ready}
+          <div class="bs-slot bs-wait" aria-busy="true"><span class="bs-spin" aria-hidden="true"></span></div>
+        {:else}
         {#key sub ?? "root"}
           <div
             class="bs-slot bs-list scroll"
+            class:appear
             use:fadeEdges={{ top: 12, bottom: 12, minOverflow: 8 }}
             use:drag={{ axis: "y", onlyAtTop: () => (bodyEl?.querySelector<HTMLElement>(".bs-slot:not(.leaving)")?.scrollTop ?? 0) <= 0, move: (_, dy) => (pull = Math.max(0, dy)), end: (_, dy, _vx, vy) => { if (shouldClose(dy, vy)) { close(); return; } pull = 0; } }}
             in:fly|local={{ x: subDir * 40, duration: subDir ? 220 : 0, easing: cubicOut }}
@@ -1013,6 +1067,7 @@
             {:else}{@render rootItems()}{/if}
           </div>
         {/key}
+        {/if}
       </div>
     </div>
   </div>
@@ -1068,6 +1123,11 @@
   .bs-stage { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); align-items: start; overflow: hidden; }
   .bs-body { flex: 0 1 auto; min-height: 0; transition: height .22s var(--ease); }
   .bs-slot { grid-area: 1 / 1; min-width: 0; }
+  .bs-wait { height: 72px; display: grid; place-items: center; }
+  .bs-panel:global(.grow) { transition: transform .24s var(--ease), height .3s var(--ease); }  .bs-spin { width: 20px; height: 20px; border-radius: 50%; border: 2px solid rgba(255, 255, 255, .15); border-top-color: var(--accent); animation: bs-spin .8s linear infinite; }
+  @keyframes bs-spin { to { transform: rotate(360deg); } }
+  .bs-slot.appear { animation: bs-appear .2s ease-out; }
+  @keyframes bs-appear { from { opacity: 0; } }
   .bs-slot:global(.leaving) { position: absolute; top: 0; left: 0; right: 0; pointer-events: none; }
   .bs-list { flex: 0 1 auto; min-height: 0; max-height: var(--bs-body-max, 65vh); padding: 6px 8px; display: flex; flex-direction: column; }
 

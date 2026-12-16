@@ -34,7 +34,8 @@
   import Avatar from "./profile/Avatar.svelte";
   import { imageOf, openPublicPlaylist } from "../collab.svelte";
   import { backend } from "../api/backend";
-  import { filterSearchHistory } from "./search/history-filter";
+  import { openSearchProfile, pickHistory } from "./search/history-actions";
+  import { filterSearchHistory, profileHandle } from "./search/history-filter";
   import { app, type SearchFilter } from "../state.svelte";
   import { registerListNav, scrollVirtualRowIntoView } from "../state/list-nav.svelte";
   import { t, tf } from "../i18n.svelte";
@@ -173,7 +174,6 @@
   // Mixes made for the user that fit the query ("Today's Mix", "hip hop"), All only, max 3.
   const mixRows = $derived(filter === "all" ? (s.mixes ?? []).slice(0, 3) : []);
   const any = $derived(filter === "people" ? profRows.length > 0 : filter === "playlists" ? hitRows.length > 0 : s.tracks.length > 0 || s.albums.length > 0 || s.artists.length > 0 || s.lyric_hits.length > 0 || mixRows.length > 0 || profRows.length > 0 || hitRows.length > 0);
-  function openProf(p: Pick<Profile, "handle">) { app.openProfilePage(p.handle); }
   const failing = $derived(filter !== "people" && !offline && (s.errors.length > 0 || !!s.error));
   // "Plugins" only while running plugins add pages or commands (plugin-parts.svelte.ts).
   const hasPlugins = $derived(pluginSearchItems().length > 0);
@@ -252,17 +252,6 @@
   function artistMenu(name: string) { return (e: MouseEvent) => { e.preventDefault(); e.stopPropagation(); app.openCtx({ x: e.clientX, y: e.clientY, track: null, artist: name }); }; }
   function albumMenu(r: Release) { return (e: MouseEvent) => { e.preventDefault(); e.stopPropagation(); app.openCtx({ x: e.clientX, y: e.clientY, track: null, list: { kind: "album", title: r.title, artist: r.artist, tracks: [asTrack(r)] } }); }; }
 
-  function pickHistory(it: SearchItem) {
-    if (it.kind === "song") {
-      app.playOne(it.track);
-      app.pickSearch(it);
-    } else if (it.kind === "artist") {
-      app.openArtistPage(it.name);
-      app.pickSearch(it);
-    } else {
-      app.searchFor(it.text);
-    }
-  }
   function historyMenu(e: MouseEvent, it: SearchItem) {
     if (it.kind === "song") {
       e.preventDefault();
@@ -436,13 +425,13 @@
                         {:else if it.kind === "artist"}
                           <ArtistAvatar name={it.name} track={it.track ?? null} size={44} iconSize={20} />
                         {:else}
-                          <span class="ph"><Icon name="search" size={20} color="rgba(255,255,255,.6)" /></span>
+                          <span class="ph"><Icon name={profileHandle(it) ? "user-round" : "search"} size={20} color="rgba(255,255,255,.6)" /></span>
                         {/if}
                         <div class="gt">
                           <div class="g1 trunc">
                             {#if it.kind === "artist"}<ArtistName name={it.name} badge={14} />{:else}{it.kind === "song" ? it.track.title : it.text}{/if}
                           </div>
-                          <div class="g2 trunc">{it.kind === "song" ? `${t("search.kind.song")} • ${it.track.artist}` : it.kind === "artist" ? t("search.kind.artist") : t("search.kind.query")}</div>
+                          <div class="g2 trunc">{it.kind === "song" ? `${t("search.kind.song")} • ${it.track.artist}` : it.kind === "artist" ? t("search.kind.artist") : profileHandle(it) ? t("search.kind.profile") : t("search.kind.query")}</div>
                         </div>
                         <button
                           class="x"
@@ -490,7 +479,7 @@
       {:else if filter === "all" || filter === "tracks"}
         <div data-part="search-results" class="list">
           {#each profRows as pr (pr.handle)}
-            <div class="arow" onclick={() => openProf(pr)} onkeydown={(e) => e.key === "Enter" && openProf(pr)} role="button" tabindex="-1">
+            <div class="arow" onclick={() => openSearchProfile(pr.handle)} onkeydown={(e) => e.key === "Enter" && openSearchProfile(pr.handle)} role="button" tabindex="-1">
               <Avatar src={pr.avatar} size={48} flat />
               <span class="an pn"><span class="trunc">{pr.name || pr.handle}</span><span class="ph-h trunc">@{pr.handle}</span></span>
               <Chip kind="kind">{t("search.kind.profile")}</Chip>
@@ -549,7 +538,7 @@
       {:else}
         <div data-part="search-results" class="list">
           {#each profRows as pr (pr.handle)}
-            <div class="arow" onclick={() => openProf(pr)} onkeydown={(e) => e.key === "Enter" && openProf(pr)} role="button" tabindex="-1">
+            <div class="arow" onclick={() => openSearchProfile(pr.handle)} onkeydown={(e) => e.key === "Enter" && openSearchProfile(pr.handle)} role="button" tabindex="-1">
               <Avatar src={pr.avatar} size={44} flat />
               <span class="an pn"><span class="trunc">{pr.name || pr.handle}</span><span class="ph-h trunc">@{pr.handle}</span></span>
               <Chip kind="kind">{t("search.kind.profile")}</Chip>

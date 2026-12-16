@@ -31,7 +31,10 @@
 
   async function withdraw(target: string) {
     if (asks) asks = { ...asks, sent: asks.sent.filter((a) => a.handle !== target) };
-    try { await backend().call("profile_follow", { handle: target, on: false }); } catch (e) { app.toastProblem(errText(e)); }
+    try {
+      await backend().call("profile_follow", { handle: target, on: false });
+      app.discoveryRevision++;
+    } catch (e) { app.toastProblem(errText(e)); }
     void load();
   }
 

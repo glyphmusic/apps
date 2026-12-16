@@ -12,16 +12,21 @@
   const cur = $derived(app.player.current);
 
   function set(kind: "a" | "b" | "clear") {
+    // Read the clicked time before closing: the parent drops `at` on close.
+    const t0 = at;
     onclose();
     if (kind === "clear") { void app.clearLoop(); return; }
-    if (!app.player.duration) return;
+    if (!app.duration) return;
+    const saved = app.loopSaved(cur);
     if (kind === "a") {
       const b = app.player.loop_b;
-      void app.setLoop(b != null ? Math.min(at, b) : at, b != null ? Math.max(at, b) : null);
+      void app.setLoop(b != null ? Math.min(t0, b) : t0, b != null ? Math.max(t0, b) : null);
     } else {
       const a = app.player.loop_a;
-      void app.setLoop(a != null ? Math.min(a, at) : null, a != null ? Math.max(a, at) : at);
+      void app.setLoop(a != null ? Math.min(a, t0) : null, a != null ? Math.max(a, t0) : t0);
     }
+    // A saved section follows the new ends.
+    if (saved && cur) app.saveLoop(cur, true, true);
   }
   function onWinKey(e: KeyboardEvent) {
     if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); onclose(); }

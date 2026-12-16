@@ -150,6 +150,8 @@ pub struct State {
     pub last_replay_s: u64,
     /// Incremented whenever the active track changes (guards position sidecar merges).
     pub playback_seq: u64,
+    /// The audio provider may use a different ID from the selected library song.
+    pub loaded_track: Option<(u64, glyph_protocol::ProviderId, String)>,
     /// Position restored from disk while playback is still paused and unresolved.
     pub restored_pos: Option<Duration>,
     /// Duration restored from disk as a fallback before the audio engine opens.
@@ -300,6 +302,7 @@ impl Core {
                 radio_artist: None,
                 last_replay_s: 0,
                 playback_seq: 0,
+                loaded_track: None,
                 restored_pos: None,
                 restored_duration: None,
                 resume_at: None,

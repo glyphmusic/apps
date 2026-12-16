@@ -295,9 +295,21 @@ export function quietWhileMoving(ms: number) {
 // so each direction samples the current position again.
 const sheetSlides = new WeakMap<HTMLElement, Animation>();
 
-function slideSheet(node: HTMLElement, from: string, to: string, duration: number, opening: boolean, round = false) {
+// A fresh sheet waits below the screen for two frames before it slides: its
+// first paint and the observers right after it (edge fades, measured sizes)
+// then run before the slide instead of in its first frames, which made the
+// first opening of a sheet stall halfway on phones.
+const SHEET_LEAD_MS = 34;
+
+function slideSheet(node: HTMLElement, from: string, to: string, duration: number, opening: boolean, round = false, lead = false) {
   sheetSlides.get(node)?.cancel();
   sheetSlides.delete(node);
+  // Keep the sheet on its own layer until it is removed. When the slide
+  // ended it moved into a new layer together with the backdrop, and Android
+  // WebView showed one frame without both (the sheet flickered). Only for
+  // sheets that keep a transform at rest anyway (pull to close), so fixed
+  // children keep the same containing block.
+  if (node.style.transform) node.style.willChange = "transform";
   if (duration) {
     quietWhileMoving(duration);
     // Keep exit corners constant and release them if the slide reverses.
@@ -311,6 +323,14 @@ function slideSheet(node: HTMLElement, from: string, to: string, duration: numbe
       fill: opening ? "backwards" : "both",
     });
     sheetSlides.set(node, slide);
+    if (lead) {
+      slide.pause();
+      requestAnimationFrame(() => requestAnimationFrame(() => {
+        if (sheetSlides.get(node) === slide && slide.playState === "paused") slide.play();
+      }));
+      // Svelte keeps the sheet's intro running until the slide has ended.
+      return { duration: duration + SHEET_LEAD_MS };
+    }
   }
   return { duration };
 }
@@ -321,10 +341,10 @@ export function sheetIn(node: HTMLElement, opts: { axis?: "x" | "y"; dir?: 1 | -
     const dir = opts.dir ?? 1;
     const duration = fx.reduce ? 0 : (opts.duration ?? 340);
     const previous = sheetSlides.get(node);
-    const from = previous && previous.playState !== "idle"
-      ? getComputedStyle(node).transform
-      : `translate${axis}(${dir * 100}%)`;
-    return slideSheet(node, from, `translate${axis}(0%)`, duration, true);
+    const reversing = !!previous && previous.playState !== "idle";
+    const from = reversing ? getComputedStyle(node).transform : `translate${axis}(${dir * 100}%)`;
+    // A reversal keeps moving at once from where the sheet is.
+    return slideSheet(node, from, `translate${axis}(0%)`, duration, true, false, !reversing);
   };
 }
 

@@ -1,5 +1,5 @@
 import { primaryArtist, trackKey, type Track } from "../../api/types";
-import { lookupBuiltinGenres } from "../../api/web-taste";
+import { artistGenres } from "../../api/web-taste";
 import { uniqBy } from "../../fmt";
 import type { Insights, Month, Play } from "../taste/insights.svelte";
 
@@ -10,7 +10,7 @@ export const artistKey = (name: string) => primaryArtist(name).trim().toLowerCas
 const byArtist = (track: Track) => artistKey(track.artist);
 function genres(name: string, tags: Insights["tags"]): string[] {
   const key = artistKey(name);
-  return (tags[key]?.length ? tags[key] : lookupBuiltinGenres(key)).map((g) => g.toLowerCase());
+  return artistGenres(key, tags[key]).map((g) => g.toLowerCase());
 }
 
 export function monthGenres(month: Month, tags: Insights["tags"]) {

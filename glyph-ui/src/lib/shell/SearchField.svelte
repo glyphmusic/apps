@@ -15,6 +15,8 @@
   import { fadeEdges } from "../ui.svelte";
   import { drop, smoothSize } from "../motion";
   import { fade, scale } from "svelte/transition";
+  import { pickHistory } from "../pages/search/history-actions";
+  import { profileHandle } from "../pages/search/history-filter";
   import type { SearchItem } from "../api/types";
   import { searchActions, type SearchAction } from "./search-actions";
   import { buildQuickJump, type QuickJumpItem, type QuickJumpPage } from "./quick-jump";
@@ -135,21 +137,16 @@
   const open = $derived(width != null && focused && !dismissed && (typingMode ? quickItems.length + settingRows.length > 0 : idleItems.length > 0));
 
   $effect(() => {
-    void trimmed;
+    void app.searchQuery;
     activeIdx = -1;
     dismissed = false;
   });
 
   $effect(() => {
-    if (activeIdx >= rowCount) activeIdx = rowCount - 1;
+    if (activeIdx >= rowCount) activeIdx = -1;
   });
 
   $effect(() => { app.searchFocused = focused; });
-
-  function pointAt(e: PointerEvent, index: number) {
-    // Opening or scrolling the list under a stationary mouse must not select a result.
-    if (e.pointerType !== "touch" && (e.movementX || e.movementY)) activeIdx = index;
-  }
 
   function scrollActiveIntoView(idx: number) {
     if (!ddEl || idx < 0) return;
@@ -159,9 +156,7 @@
 
   function pickIdle(item: SearchItem) {
     input.blur();
-    if (item.kind === "song") { app.playOne(item.track); app.pickSearch(item); }
-    else if (item.kind === "artist") { app.openArtistPage(item.name); app.pickSearch(item); }
-    else app.searchFor(item.text);
+    pickHistory(item);
   }
 
   function pickQuick(item: QuickJumpItem | SearchAction) {
@@ -200,6 +195,7 @@
 
   function runFullSearch() {
     dismissed = true;
+    input.blur();
     app.runSearch();
   }
 
@@ -273,7 +269,6 @@
               role="option"
               aria-selected={activeIdx === i}
               tabindex="-1"
-              onpointermove={(e) => pointAt(e, i)}
               onpointerdown={(e) => { e.preventDefault(); if (e.button === 0) pickQuick(item); }}
               oncontextmenu={(e) => quickMenu(e, item)}
             >
@@ -324,7 +319,6 @@
                 role="option"
                 aria-selected={activeIdx === i}
                 tabindex="-1"
-                onpointermove={(e) => pointAt(e, i)}
                 onpointerdown={(e) => { e.preventDefault(); if (e.button === 0) pickSetting(row); }}
               >
                 <span class="ph sm"><Icon name={row.kind === "plugins" ? "puzzle" : "settings"} size={16} color="rgba(255,255,255,.72)" /></span>
@@ -353,7 +347,6 @@
             role="option"
             aria-selected={activeIdx === quickItems.length + settingRows.length}
             tabindex="-1"
-            onpointermove={(e) => pointAt(e, quickItems.length + settingRows.length)}
             onpointerdown={(e) => { e.preventDefault(); runFullSearch(); }}
           >
             <span class="ph sm"><Icon name="search" size={15} color="var(--accent)" /></span>
@@ -373,7 +366,6 @@
               role="option"
               aria-selected={activeIdx === i}
               tabindex="-1"
-              onpointermove={(e) => pointAt(e, i)}
               onpointerdown={(e) => { e.preventDefault(); pickIdle(item); }}
             >
               <span class="art">
@@ -383,12 +375,12 @@
                 {:else if item.kind === "artist"}
                   <ArtistAvatar name={item.name} track={item.track} size={44} iconSize={18} />
                 {:else}
-                  <span class="ph"><Icon name="search" size={18} color="rgba(255,255,255,.6)" /></span>
+                  <span class="ph"><Icon name={profileHandle(item) ? "user-round" : "search"} size={18} color="rgba(255,255,255,.6)" /></span>
                 {/if}
               </span>
               <span class="tx">
                 <span class="t trunc">{item.kind === "song" ? item.track.title : item.kind === "artist" ? item.name : item.text}</span>
-                <span class="s trunc">{item.kind === "song" ? `${t("search.kind.song")} • ${item.track.artist}` : item.kind === "artist" ? t("search.kind.artist") : t("search.kind.query")}</span>
+                <span class="s trunc">{item.kind === "song" ? `${t("search.kind.song")} • ${item.track.artist}` : item.kind === "artist" ? t("search.kind.artist") : profileHandle(item) ? t("search.kind.profile") : t("search.kind.query")}</span>
               </span>
               {#if activeIdx === i}<span class="kbd mono">Enter</span>{/if}
               {#if history}
@@ -423,10 +415,10 @@
   .dh { padding: 4px 8px 6px; font-size: calc(11.5px * var(--k)); font-weight: 600; color: rgba(255, 255, 255, .45); }
   .it { display: flex; align-items: center; gap: 11px; padding: 6px 8px; border-radius: 7px; cursor: pointer; transition: background-color .1s, transform .16s var(--ease); }
   .it:active { transform: scale(.985); }
-  .it.hi { background: rgba(255, 255, 255, .09); }
+  .it:is(.hi, :hover) { background: rgba(255, 255, 255, .09); }
   .art { position: relative; flex: none; display: grid; place-items: center; }
   .po { position: absolute; inset: 0; border-radius: 4px; display: grid; place-items: center; background: rgba(0, 0, 0, .45); opacity: 0; transition: opacity .12s; }
-  .it.hi .po { opacity: 1; }
+  .it:is(.hi, :hover) .po { opacity: 1; }
   .ph { width: 44px; height: 44px; border-radius: 6px; background: rgba(255, 255, 255, .07); display: grid; place-items: center; }
   .ph.sm { width: 36px; height: 36px; }
   .tx { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
@@ -437,6 +429,6 @@
   .tg { flex: none; display: flex; pointer-events: none; }
   .dsep { height: 1px; margin: 4px 6px; background: rgba(255, 255, 255, .07); }
   .x { flex: none; width: 28px; height: 28px; border-radius: 6px; display: grid; place-items: center; opacity: 0; visibility: hidden; transition: opacity .12s; }
-  .it.hi .x, .it:focus-within .x { opacity: 1; visibility: visible; }
+  .it:is(.hi, :hover) .x, .it:focus-within .x { opacity: 1; visibility: visible; }
   .x:hover { background: rgba(255, 255, 255, .1); }
 </style>

@@ -1313,8 +1313,8 @@ pub(crate) fn local_onboarding_catalog(tracks: Vec<Track>) -> glyph_protocol::On
         ("Tame Impala", "Indie"),
         ("Arctic Monkeys", "Indie Rock"),
         ("Men I Trust", "Dream Pop"),
-        ("Daft Punk", "Electronic"),
-        ("Fred again..", "Electronic"),
+        ("Daft Punk", "French House"),
+        ("Fred again..", "House"),
         ("Kaytranada", "House"),
         ("Kendrick Lamar", "Hip-Hop"),
         ("Tyler, The Creator", "Hip-Hop"),
@@ -1337,7 +1337,7 @@ pub(crate) fn local_onboarding_catalog(tracks: Vec<Track>) -> glyph_protocol::On
         ("Hans Zimmer", "Soundtrack"),
         ("Ludovico Einaudi", "Classical"),
         ("Gorillaz", "Alternative"),
-        ("Flume", "Electronic"),
+        ("Flume", "Future Bass"),
     ];
     let mut artists = Vec::with_capacity(STARTERS.len());
     let mut genres = Vec::new();

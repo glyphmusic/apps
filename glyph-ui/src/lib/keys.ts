@@ -119,7 +119,33 @@ export function isBareShortcut(key: string): boolean {
 
 export function installKeys(focusSearch: () => void): () => void {
   const views = ["home", "search", "library", "now_playing"] as const;
+  // Keep the clicked control focused for Enter without showing a ring on Space.
+  let clicked: HTMLElement | null = null;
+  const clearClicked = () => {
+    clicked?.removeAttribute("data-pointer-focus");
+    clicked = null;
+  };
+  const click = (e: MouseEvent) => {
+    if (!e.detail) return;
+    clearClicked();
+    const el = document.activeElement;
+    if (el instanceof HTMLElement && el.contains(e.target as Node) && el.matches("button, a, [tabindex]")) {
+      clicked = el;
+      el.setAttribute("data-pointer-focus", "");
+    }
+  };
+  // Run after window shortcut recording, before menus and buttons consume Space.
+  const playbackSpace = (e: KeyboardEvent) => {
+    if (e.key !== " " || e.isComposing || e.defaultPrevented || eventKey(e) !== "space" || keyOf("play") !== "space") return;
+    const target = e.target;
+    if (target instanceof HTMLElement && (target.isContentEditable ||
+        target.closest("textarea, [role='textbox'], input:not([type='range']):not([type='checkbox']):not([type='radio']):not([type='button']):not([type='submit'])"))) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    if (!e.repeat) run("play", focusSearch);
+  };
   const down = (e: KeyboardEvent) => {
+    if (e.key !== " ") clearClicked();
     if (e.isComposing || (e.key === "Escape" && e.defaultPrevented)) return;
     if (setup.back) {
       if (e.key === "Escape") {
@@ -197,7 +223,7 @@ export function installKeys(focusSearch: () => void): () => void {
       }
       return;
     }
-    if (k === "space" && target?.closest("button, [role='button'], [role='switch']")) return;
+    if (k === "space" && (e.defaultPrevented || target?.closest("select, [role='dialog'], [role='menu']"))) return;
     if (k === "alt-left") { e.preventDefault(); app.back(); return; }
     if (k === "alt-right") { e.preventDefault(); app.forward(); return; }
     const nav = /^secondary-([1-9])$/.exec(k);
@@ -251,6 +277,7 @@ export function installKeys(focusSearch: () => void): () => void {
       if (!key || key !== k) continue;
       if (isBareShortcut(key) && typing) return;
       e.preventDefault();
+      if (sc.id === "play" && e.repeat) return;
       run(sc.id, focusSearch);
       return;
     }
@@ -262,9 +289,19 @@ export function installKeys(focusSearch: () => void): () => void {
     if (e.button === 3) app.back();
     else if (e.button === 4) app.forward();
   };
+  globalThis.document?.addEventListener("keydown", playbackSpace, true);
+  addEventListener("click", click, true);
+  addEventListener("focusout", clearClicked, true);
   addEventListener("keydown", down);
   addEventListener("mouseup", mouse);
-  return () => { removeEventListener("keydown", down); removeEventListener("mouseup", mouse); };
+  return () => {
+    clearClicked();
+    globalThis.document?.removeEventListener("keydown", playbackSpace, true);
+    removeEventListener("click", click, true);
+    removeEventListener("focusout", clearClicked, true);
+    removeEventListener("keydown", down);
+    removeEventListener("mouseup", mouse);
+  };
 }
 
 const BLOCKED_BROWSER_KEYS = new Set([

@@ -413,7 +413,7 @@
             <div class="dc-row">
               <div class="dc-info">
                 <div class="dc-title">{svc.connect === "takeout" ? t("migrate.takeout") : t("migrate.file")}</div>
-                <div class="dc-sub">{svc.connect === "takeout" ? t("migrate.takeout.desc") : t("migrate.file.desc")}</div>
+                <div class="dc-sub">{svc.connect === "takeout" ? t("migrate.takeout.desc") : svc.id === "liner" || svc.id === "spotify" ? t(`migrate.file.desc.${svc.id}`) : t("migrate.file.desc")}</div>
               </div>
               <div class="dc-btns">
                 {#if svc.exportUrl}<Button onclick={() => openUrl(svc.exportUrl!)}>{t("migrate.takeout.open")}<Icon name="external-link" size={13} color={ICON} /></Button>{/if}

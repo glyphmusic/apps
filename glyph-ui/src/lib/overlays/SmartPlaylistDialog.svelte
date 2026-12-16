@@ -1,11 +1,12 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import { fade, scale } from "svelte/transition";
+  import { fade, scale, slide } from "svelte/transition";
   import { cubicOut } from "svelte/easing";
   import { app } from "../state.svelte";
   import { phone } from "../compact/cstate.svelte";
   import { t, tf } from "../i18n.svelte";
-  import { fx } from "../ui.svelte";
+  import { fadeEdges, fx } from "../ui.svelte";
+  import Icon from "../components/Icon.svelte";
   import { libraryPool, ruleTracks, smart, saveRules, type Rule } from "../smart-library.svelte";
   import { backend } from "../api/backend";
   import type { ProfileSettingsData } from "../settings/types";
@@ -26,6 +27,9 @@
   let unavailable = $state(false);
   let saving = $state(false);
   const visibilityError = () => new Error(t("dialog.playlist.public.unavailable"));
+  // Rules most people never touch stay folded away; open when one is set.
+  const advCount = $derived([draft.downloaded, draft.clean, draft.excludeRecent, draft.energy !== "any"].filter(Boolean).length);
+  let showAdv = $state(advCount > 0);
   let panel: HTMLDivElement;
   let name: HTMLInputElement;
 
@@ -147,7 +151,7 @@
         <span aria-live="polite">{tf("common.n_songs", { n: count })}</span>
       </header>
       <form onsubmit={(e) => { e.preventDefault(); save(); }}>
-        <div class="scroll" inert={saving}>
+        <div class="scroll" inert={saving} use:fadeEdges={{ top: 16, bottom: 16, minOverflow: 8 }}>
           <p>{t("smart.info")}</p>
           <div class="picture">
             <button type="button" aria-label={t("dialog.playlist.pick")} onclick={pick}>
@@ -162,16 +166,28 @@
           <input maxlength="96" placeholder={t("search.kind.artist")} aria-label={t("search.kind.artist")} bind:value={draft.artist} />
           <div class="rules">
             <Switch label={t("library.liked")} on={draft.liked} onchange={(v) => draft.liked = v} />
-            <Switch label={t("library.downloads")} on={draft.downloaded} onchange={(v) => draft.downloaded = v} />
-            <Switch label={t("smart.clean")} on={draft.clean} onchange={(v) => draft.clean = v} />
-            <Switch label={t("smart.older")} on={draft.excludeRecent} onchange={(v) => draft.excludeRecent = v} />
           </div>
-          <strong class="energy-label">{t("taste.intent.energy")}</strong>
-          <div class="energy" role="group" aria-label={t("taste.intent.energy")}>
-            {#each energy as value}
-              <button type="button" aria-pressed={draft.energy === value} onclick={() => draft.energy = value}>{t("smart." + value)}</button>
-            {/each}
-          </div>
+          <button type="button" class="adv-row" aria-expanded={showAdv} onclick={() => (showAdv = !showAdv)}>
+            <Icon name="sliders-horizontal" size={15} color={showAdv || advCount ? "var(--accent)" : "rgba(255, 255, 255, .62)"} />
+            <span class="adv-lbl">{t("sp.advanced")}</span>
+            {#if advCount && !showAdv}<span class="adv-n" transition:fade={{ duration: fx.reduce ? 0 : 120 }}>{advCount}</span>{/if}
+            <span class="adv-chev" class:open={showAdv}><Icon name="chevron-down" size={15} color="rgba(255, 255, 255, .45)" /></span>
+          </button>
+          {#if showAdv}
+            <div class="adv" transition:slide={{ duration: fx.reduce ? 0 : 180, easing: cubicOut }}>
+              <div class="rules">
+                <Switch label={t("library.downloads")} on={draft.downloaded} onchange={(v) => draft.downloaded = v} />
+                <Switch label={t("smart.clean")} on={draft.clean} onchange={(v) => draft.clean = v} />
+                <Switch label={t("smart.older")} on={draft.excludeRecent} onchange={(v) => draft.excludeRecent = v} />
+              </div>
+              <strong class="energy-label">{t("taste.intent.energy")}</strong>
+              <div class="energy" role="group" aria-label={t("taste.intent.energy")}>
+                {#each energy as value}
+                  <button type="button" aria-pressed={draft.energy === value} onclick={() => draft.energy = value}>{t("smart." + value)}</button>
+                {/each}
+              </div>
+            </div>
+          {/if}
           <div class="rules publish">
             <Switch label={t("dialog.playlist.public")} on={!!publish} disabled={!app.account || publish === null || saving}
               why={!app.account ? t("dialog.playlist.public.signed_out") : unavailable ? t("dialog.playlist.public.unavailable") : undefined}
@@ -219,6 +235,18 @@
   .panel :global(button:focus-visible), input:focus { outline: 2px solid var(--accent); outline-offset: -2px; }
   .rules { display: grid; gap: 2px; margin-block: 16px; border-radius: 12px; overflow: hidden; }
   .rules.publish { margin-bottom: 6px; }
+  .rules + .adv-row { margin-top: -10px; }
+  .adv-row {
+    width: 100%; min-height: 44px; padding: 8px 12px; border-radius: 12px; background: #222224;
+    display: flex; align-items: center; gap: 10px; font-weight: 500; text-align: left;
+  }
+  .adv-row[aria-expanded="true"] { border-radius: 12px 12px 4px 4px; }
+  .adv-lbl { flex: 1; min-width: 0; }
+  .adv-n { min-width: 20px; height: 20px; padding: 0 6px; border-radius: 10px; background: rgba(var(--accent-rgb), .16); color: var(--accent); font-size: var(--xs); font-weight: 600; display: grid; place-items: center; }
+  .adv-chev { display: grid; place-items: center; transition: transform .18s var(--ease); }
+  .adv-chev.open { transform: rotate(180deg); }
+  .adv { padding-bottom: 2px; }
+  .adv .rules { margin-top: 2px; border-radius: 4px 4px 12px 12px; }
   .rules :global(.sw) {
     flex-direction: row-reverse; justify-content: space-between; min-height: 44px;
     padding: 8px 12px; background: #222224; font-weight: 500;

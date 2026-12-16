@@ -1,10 +1,12 @@
-# Glyph 0.19.5 - 2026-12-15
+# Glyph 0.19.7 - 2026-12-16
 
-- You can now let people follow you only after you accept them: turn on Follow requests under Settings, Account, Profile. Requests show in your notifications with Accept and Decline. The new Requests page under Settings, Account lists them too, together with the requests you sent, so you can take them back. A profile also shows the mutual friends you have with that person.
-- Profile badges now come from the server, so new badges with their own picture and an avatar frame show up without an app update. Admins make them in the server dashboard under People.
-- Server limits have a new Cloudflare plan choice (Auto, Free, Paid). Auto shows which plan the server found; on Workers Paid the server does more work per request.
-- With volume levelling off, loud songs with long, heavy bass no longer sound crunchy: bass that stays above the top is turned down cleanly instead of being bent, while short peaks are still only rounded off.
-- Songs no longer load in YouTube's small HE-AAC format, which played without its highs and sounded dull. The data saver now uses the smallest normal AAC stream.
-- Changing the equalizer or effects while music plays can no longer stop playback.
-- More labels slide to their new value when you change them: the sleep timer, the lyrics source and version, audio versions and advanced effects, the Taste mode and style, the video type, picker headings, the title/artist sort column, on/off values in settings, the background pick, the queue edit title, and copy and show/hide buttons.
-- A plugin's Versions page shows clearly which versions do not fit your Glyph and which Glyph they need, and has its own "Check for updates" button.
+- Top genres and monthly stats now distinguish 49 more styles, including Deep House, Hard Techno, Liquid DnB, Future Bass and Deutschrap. An artist tagged Deep House no longer counts again under House and Electronic.
+- Profiles you open from search now appear in recent searches. Select a handle to reopen the profile.
+- GitHub Sponsors can get a one-time supporter code in Settings > Account and redeem it for a crown and profile badge.
+- A-B loop fixes: setting A or B with a right click on the player bar works again, the ends of the loop can now be dragged in the full player too, and on the phone you can hold the seek bar to set A, then B (a later hold moves the nearer end). Dragging an end no longer jumps back and shows the time while you drag.
+- On the phone, opening the player no longer stutters in its last frames, and menus and other sheets no longer flicker when they finish sliding up or stall the first time they open.
+- On the phone, the first song menu after starting Glyph now slides in small with a loading circle and then grows to show all options, instead of stuttering.
+- The smart playlist window is shorter: Downloads, Clean only, Skip recently played and Energy now sit under Advanced, which opens by itself when one of them is set. Its content now fades out at the edges when it scrolls.
+- Transfer music: hints and error messages now fit the service you picked. YouTube and Liner no longer tell you to press Ctrl+A and Ctrl+C in Spotify, and Liner shows its own help text. The playlist file hint also names the right files for each service.
+- Missing song lengths now update in saved albums and recent searches after playback.
+- Profile suggestions refresh after you accept a follow request.

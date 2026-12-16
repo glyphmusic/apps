@@ -216,6 +216,7 @@ impl Core {
             st.hold_play = false;
             st.playback_seq += 1;
             let seq = st.playback_seq;
+            st.loaded_track = adopted.as_ref().map(|t| (seq, t.source, t.id.clone()));
             st.current = Some(track.clone());
             st.resolving = adopted.is_none();
             st.radio_loading = false;
@@ -446,11 +447,13 @@ impl Core {
         if self.st().playback_seq != seq {
             return false;
         }
+        let loaded = (seq, res.track.source, res.track.id.clone());
         if crate::jam::route_load(self, &res.track, &res.source) {
             let mut st = self.st();
             if st.playback_seq != seq {
                 return false;
             }
+            st.loaded_track = Some(loaded);
             st.player_stale = false;
             st.resume_at = None;
             st.hold_play = false;
@@ -460,6 +463,7 @@ impl Core {
         if st.playback_seq != seq {
             return false;
         }
+        st.loaded_track = Some(loaded);
         st.player_stale = false;
         let resume_at = st.resume_at.take();
         let hold = std::mem::take(&mut st.hold_play);

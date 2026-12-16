@@ -5,11 +5,21 @@
   import CardSave from "./CardSave.svelte";
   import { app } from "../../state.svelte";
   import { t, tf } from "../../i18n.svelte";
-  import type { ListKey } from "../../api/types";
+  import { sameList, type ListKey } from "../../api/types";
 
   let { list }: { list: ListKey } = $props();
   const title = $derived(list.kind === "artist_liked" ? list.artist : app.listTitle(list));
   const tracks = $derived(app.listTracks(list));
+  const profile = $derived(list.kind === "album" && list.artist.startsWith("@") ? list : null);
+  // Playback history omits tracks. Use the profile preview for artwork only.
+  const artwork = $derived.by(() => {
+    if (!profile || profile.tracks.length) return list;
+    const preview = app.library.recent_lists.find(l => l.kind === "album" && l.tracks.length && sameList(l, profile))
+      ?? app.library.saved_albums.find(l => l.kind === "album" && l.tracks.length && sameList(l, profile));
+    if (preview) return preview;
+    const songs = app.library.recent.flatMap(r => r.kind === "song" && sameList(r.from, profile) ? [r.track] : []);
+    return { ...profile, tracks: songs.slice(0, 8) };
+  });
   const sub = $derived.by(() => {
     switch (list.kind) {
       case "liked":
@@ -18,6 +28,7 @@
       case "playlist":
         return `${t("list.kind.playlist")} · ${tf("common.n_songs", { n: tracks.length })}`;
       case "album":
+        if (profile) return `${t("list.kind.playlist")} · ${profile.artist}`;
         return list.artist ? `${t("list.kind.album")} · ${list.artist}` : t("list.kind.album");
       case "artist_liked":
         return `${t("library.liked")} · ${tracks.length === 1 ? `1 ${t("search.kind.song")}` : tf("common.n_songs", { n: tracks.length })}`;
@@ -39,7 +50,21 @@
       app.openListView(list);
     }
   }
-  function play() {
+  async function play() {
+    if (profile) {
+      const key = profile;
+      const id = key.profilePlaylistId ?? (key.playlistSource?.startsWith("glyph:") ? key.playlistSource.split(":")[2] : undefined);
+      if (!id) return tracks.length ? app.play(tracks, 0, title, key) : open();
+      try {
+        const { loadShownPlaylist } = await import("../../collab.svelte");
+        const songs = await loadShownPlaylist(key.artist.slice(1), id, key.title);
+        if (songs.length) return app.play(songs, 0, key.title, key);
+        app.openListView(key, false);
+      } catch {
+        app.toast(t("collab.failed"), "info");
+      }
+      return;
+    }
     if (tracks.length) app.play(tracks, 0, app.listTitle(list), list);
     else if (list.kind === "album" && !list.artist.startsWith("@")) return app.playAlbum(list.title, list.artist);
   }
@@ -52,7 +77,7 @@
 
 <div data-part="list-card" class="card" onclick={open} oncontextmenu={menu} onkeydown={(e) => e.key === "Enter" && open()} role="button" tabindex="-1">
   <div data-part="card-art" class="art">
-    <ListCover {list} size={176} />
+    <ListCover list={artwork} size={176} />
     {#if savable}<CardSave on={app.isSavedAlbum(list)} onclick={() => app.toggleSaveAlbum(list)} label={t(app.isSavedAlbum(list) ? "ctx.unsave" : "ctx.save")} />{/if}
     <CardPlay {here} onplay={play} />
   </div>

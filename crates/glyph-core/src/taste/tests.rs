@@ -425,6 +425,23 @@ fn build_profile_modes_and_empty_library_defaults() {
     );
     assert_eq!(off.mode, "off");
     assert!(off.collab_recs.is_empty());
+
+    // A common umbrella tag used to win on breadth alone, even for three
+    // artists whose original provider tags identified the actual styles.
+    let mut lib = Library::default();
+    lib.taste.set_onboarding(vec!["Daft Punk".into()], vec![], vec!["Electronic".into()]);
+    for (a, style) in [("alpha", "deep house"), ("beta", "deep house"), ("gamma", "dnb")] {
+        lib.liked.push(tr("Song", a));
+        lib.taste.artist_tags.insert(a.into(), CachedArtistTags {
+            genres: vec!["Electronic".into()],
+            tags: vec!["electronic".into(), style.into()],
+            ..Default::default()
+        });
+    }
+    let profile = build_profile(&lib, &TasteConfig::default(), true, 1000, 20);
+    assert_eq!(profile.top_genres[0].name, "Deep House");
+    assert!(!profile.top_genres.iter().any(|g| g.name == "Electronic"));
+    assert!(profile.top_genres.iter().any(|g| g.name == "Drum & Bass"));
 }
 
 #[test]

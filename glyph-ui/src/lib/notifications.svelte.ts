@@ -257,6 +257,7 @@ export async function answerFollowRequest(handle: string, accept: boolean) {
   followAsks = followAsks.filter((r) => r.handle !== handle);
   try {
     await backend().call("follow_request_answer", { handle, accept });
+    if (accept) app.discoveryRevision++;
   } catch (e) {
     app.toastProblem(e instanceof Error ? e.message : String(e));
   }

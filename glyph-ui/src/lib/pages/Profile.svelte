@@ -566,8 +566,9 @@
           <span class="bdg bdg-sup" role="img" aria-label="{badgeName(b)} ({tierName})" use:tip={{ label: `${badgeName(b)} (${tierName}) · ${badgeDesc(b)}`, wrap: true, tap: true }}><Crown {tier} size={13} /><span class="bdg-n">{badgeName(b)}</span></span>
         {:else}
           {@const desc = badgeDesc(b)}
+          {@const hasDesc = !!desc && desc !== `profile.badge.${b}.desc`}
           {@const color = badgeInfo.get(b)?.color}
-          <span class="bdg" class:tinted={!!color} style:--bc={color} role="img" aria-label={badgeName(b)} use:tip={{ label: desc && desc !== `profile.badge.${b}.desc` ? `${badgeName(b)} · ${desc}` : badgeName(b), wrap: true, tap: true }}>
+          <span class="bdg" class:tinted={!!color} style:--bc={color} role="img" aria-label={badgeName(b)} use:tip={{ label: hasDesc ? `${badgeName(b)} · ${desc}` : badgeName(b), wrap: hasDesc, tap: true }}>
             {#if pic}<img class="bdg-pic" src={pic} alt="" draggable="false" />{:else if b === "bugcatcher"}<Ladybug size={15} />{:else}<Icon name={Object.hasOwn(BADGE_ICON, b) ? BADGE_ICON[b] : "badge-check"} size={12} />{/if}
             <span class="bdg-n">{badgeName(b)}</span>
           </span>

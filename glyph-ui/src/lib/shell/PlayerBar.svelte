@@ -9,6 +9,7 @@
   import ArtistHoverLink from "../components/ArtistHoverLink.svelte";
   import Icon from "../components/Icon.svelte";
   import LoopMenu from "../overlays/LoopMenu.svelte";
+  import LoopHandles from "../components/LoopHandles.svelte";
   import IconButton from "../components/IconButton.svelte";
   import ToggleButton from "../components/ToggleButton.svelte";
   import { seekSlider } from "../components/slider";
@@ -161,28 +162,8 @@
     if (!s) return;
     setBarVolume(Math.min(1, Math.max(0, Math.round((volVal + n * s) / s) * s)));
   }
-  // A-B loop ends: drag along the seek bar.
+  // Seek bar wrapper: a right click on it opens the A-B loop menu.
   let seekEl: HTMLDivElement | undefined = $state();
-  function dragLoop(start: boolean) {
-    return (e: PointerEvent) => {
-      e.stopPropagation();
-      const el = e.currentTarget as HTMLElement;
-      el.setPointerCapture(e.pointerId);
-      const move = (ev: PointerEvent) => {
-        if (!seekEl || !dur) return;
-        const r = seekEl.getBoundingClientRect(), f = Math.min(1, Math.max(0, (ev.clientX - r.left) / r.width)) * dur;
-        if (start) app.setLoop(Math.min(f, app.player.loop_b ?? dur), app.player.loop_b ?? null);
-        else app.setLoop(app.player.loop_a ?? null, Math.max(f, app.player.loop_a ?? 0));
-      };
-      el.addEventListener("pointermove", move);
-      el.addEventListener("pointerup", () => {
-        el.removeEventListener("pointermove", move);
-        if (cur && app.loopSaved(cur)) app.saveLoop(cur, true, true);
-      }, { once: true });
-    };
-  }
-  const la =$derived(dur && app.player.loop_a != null ? (app.player.loop_a / dur) * SEEK_W : null);
-  const lb = $derived(dur && app.player.loop_b != null ? (app.player.loop_b / dur) * SEEK_W : null);
 </script>
 
 <svelte:window onkeydowncapture={onWinKey} />
@@ -254,9 +235,7 @@
       <span data-part="player-time" class="tm r mono">{fmtTime(pos)}</span>
       <div class="seek" bind:this={seekEl}>
         <ThinBar {...seekSlider(dur, frac, (s) => app.seek(s))} width={SEEK_W} live={false} label={dur ? (f) => fmtTime(f * dur) : undefined} onwheelstep={wheelSeek} />
-        {#if la != null && lb != null}<span class="loop" style:left="{la}px" style:width="{Math.max(0, lb - la)}px"></span>{/if}
-        {#if la != null}<span class="lh" style:left="{la - 7}px" onpointerdown={dragLoop(true)} role="slider" aria-valuenow={la} tabindex="-1"><i></i></span>{/if}
-        {#if lb != null}<span class="lh" style:left="{lb - 7}px" onpointerdown={dragLoop(false)} role="slider" aria-valuenow={lb} tabindex="-1"><i></i></span>{/if}
+        <LoopHandles />
       </div>
       <span data-part="player-time" class="tm mono">{dur != null ? fmtTime(dur) : "-:--"}</span>
     </div>
@@ -366,10 +345,6 @@
   .tm { flex: none; width: 38px; font-size: calc(11px * var(--k)); color: var(--faint); }
   .tm.r { text-align: right; }
   .seek { position: relative; }
-  .loop { position: absolute; top: 0; bottom: 0; background: rgba(var(--accent-rgb, 255, 95, 210), .25); pointer-events: none; }
-  .lh { position: absolute; top: -8px; width: 14px; height: 20px; display: grid; place-items: center; cursor: ew-resize; }
-  .lh i { width: 2px; height: 12px; border-radius: 2px; background: var(--accent); transition: width .12s, height .12s; }
-  .lh:hover i { width: 4px; height: 18px; }
   .side { position: relative; width: 100%; max-width: 300px; min-width: 0; display: flex; }
   .side.l { justify-self: start; align-items: center; }
   .pslot { flex: 0 1 180px; min-width: 0; margin-left: 10px; }

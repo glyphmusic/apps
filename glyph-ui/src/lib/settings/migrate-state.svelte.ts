@@ -274,16 +274,22 @@ function flashAdded() {
   pulseTimer = window.setTimeout(() => { mg.justAdded = false; }, 1600);
 }
 
+/** "Nothing on the clipboard" with a hint for the service the user picked. */
+function clipboardError(): string {
+  const s = mg.service;
+  return s === "spotify" || s === "youtube" || s === "liner" ? t(`migrate.error.clipboard.${s}`) : t("migrate.error.clipboard");
+}
+
 /** Appends links from `text` onto the current pasted batch (or replaces when `replace` is true). */
 export async function appendPasted(text: string, replace = false): Promise<boolean> {
   const trimmed = text.trim();
   if (!trimmed) {
-    mg.error = t("migrate.error.clipboard");
+    mg.error = clipboardError();
     return false;
   }
   const [newSongs, newLists] = (await backend().call<[number, number]>("migrate_pasted", { text: trimmed })) ?? [0, 0];
   if (newSongs + newLists === 0) {
-    mg.error = t("migrate.error.clipboard");
+    mg.error = clipboardError();
     return false;
   }
   const combined = replace ? trimmed : mergePastedText(mg.pasted, trimmed);
