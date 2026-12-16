@@ -7,8 +7,7 @@
   // and the tab bar at the bottom. Now Playing is a sheet; lyrics, queue,
   // Connect, the profile drawer and settings sit on top.
   import { fade, scale, slide } from "svelte/transition";
-  import { Tween } from "svelte/motion";
-  import { cubicOut } from "svelte/easing";
+  import { popupMotion } from "../glass/popup.svelte";
   import { isRevisit } from "../revisit";
   import { onMount, tick, untrack } from "svelte";
   import { app } from "../state.svelte";
@@ -54,7 +53,7 @@
   import { pl } from "../settings/plugins-state.svelte";
   import Page from "../shell/Page.svelte";
   import OverlayScrollbar from "../shell/OverlayScrollbar.svelte";
-  import { installCompactLongPress, phone } from "./cstate.svelte";
+  import { installCompactLongPress, phone, quietWhileMoving } from "./cstate.svelte";
   import { ARM, pull, pullRefresh } from "./pull-refresh.svelte";
   import { restoreScrollPosition } from "../state/list-nav.svelte";
   import { admin } from "../admin/admin.svelte";
@@ -65,21 +64,17 @@
   onMount(() => installCompactLongPress());
 
   const glassDock = $derived(glassActive());
-  const mini = new Tween(0, { easing: cubicOut });
-  let miniOpen = $state(false);
-  const showMini = $derived(!!app.player.current && (!glassDock || miniOpen || mini.current > 0));
+  const mini = popupMotion();
+  const showMini = $derived(!!app.player.current && (!glassDock || mini.visible));
 
   function setMini(open: boolean) {
-    miniOpen = open;
-    const target = open ? 1 : 0;
-    const distance = Math.abs(target - mini.current);
-    void mini.set(target, { duration: fx.reduce ? 0 : 280 * Math.sqrt(distance) });
+    if (!fx.reduce) quietWhileMoving(open ? 400 : 300);
+    mini.set(open);
   }
 
   function foldMini(dy: number, close?: boolean) {
-    if (close !== undefined) return setMini(!close);
-    // Keep a sliver visible until release so a cancelled drag can return.
-    if (!fx.reduce) void mini.set(Math.max(.12, 1 - dy / 80), { duration: 0 });
+    if (close !== undefined) setMini(!close);
+    else mini.pull(Math.min(.88, dy / 80));
   }
 
   const keepPlayer = retainPlayer(() => phone.npOpen || phone.npRise > 0 || phone.npMounted);
@@ -144,10 +139,7 @@
   const side = $derived(winW > winH && winW >= 560);
   $effect(() => { if (side) phone.bottomH = 0; });
   $effect(() => {
-    if (side || !glassDock || !app.player.current) {
-      miniOpen = false;
-      void mini.set(0, { duration: 0 });
-    }
+    if (side || !glassDock || !app.player.current) mini.set(false, true);
   });
   $effect(() => {
     void app.view;
@@ -527,9 +519,11 @@
   <div class="bottom" data-part="mobile-dock" class:tabsFirst class:has-mini={showMini} bind:offsetHeight={phone.bottomH}>
     {#if glassDock}
       {#if showMini}
-        {@const k = mini.current}
-        <div class="glass-mini" inert={!miniOpen} style:opacity={Math.min(1, k * 2)}
-          style:transform="translateY({(1 - k) * 71}px) scale({k * (1.35 - .35 * k)})">
+        {@const inset = Math.max(0, 1 - mini.width)}
+        <div class="glass-mini" inert={!mini.open || mini.lift < .5} style:opacity={mini.presence}
+          class:forming={inset > 0 || mini.content < 1} style:--fold={inset} style:--reveal={mini.content}
+          style:transform="translateY({(1 - mini.lift) * 71}px) scale({1 + Math.max(0, mini.width - 1) * .55})"
+          style:clip-path={inset ? `inset(0 0 0 calc((100% - 64px) * ${inset}) round ${22 + inset * 10}px)` : undefined}>
           <MiniBar prepare={keepPlayer.prepare} fold={foldMini} />
         </div>
       {/if}
@@ -537,11 +531,11 @@
         {@render tabs()}
         {#if app.player.current}
           {@const track = app.player.current}
-          <button class="music" data-part="mini-toggle" use:liquid aria-expanded={miniOpen}
-            aria-label={miniOpen ? t("ctl.mini.close") : [t("ctl.mini"), track.title, track.artist].join(", ")}
-            onclick={() => setMini(!miniOpen)}>
+          <button class="music" style:--presence={mini.presence} data-part="mini-toggle" use:liquid aria-expanded={mini.open}
+            aria-label={mini.open ? t("ctl.mini.close") : [t("ctl.mini"), track.title, track.artist].join(", ")}
+            onclick={() => setMini(!mini.open)}>
             <Cover {track} size={52} round />
-            <span class="collapse" style:opacity={mini.current}><Icon name="chevron-down" size={26} color="#fff" /></span>
+            <span class="collapse"><Icon name="chevron-down" size={26} color="#fff" /></span>
           </button>
         {/if}
       </div>
@@ -672,9 +666,10 @@
   .glass-dock > [data-guide="mobile-tabs"] { flex: 1; min-width: 0; }
   .music { position: relative; z-index: 2; touch-action: manipulation; display: grid; place-items: center; flex: none; width: 62px; height: 62px; border-radius: 50%; }
   .music > :global(*) { pointer-events: none; }
-  .collapse { position: absolute; inset: 5px; display: grid; place-items: center; border-radius: inherit; background: rgb(0 0 0 / .55); }
-  /* The cover centre sits 31px from the right and 71px below the mini bar centre. */
-  .glass-mini { z-index: 1; transform-origin: calc(100% - 31px) center; }
+  .music > :global(.cv) { opacity: calc(1 - var(--presence)); }
+  .collapse { position: absolute; inset: 5px; display: grid; place-items: center; opacity: var(--presence); }
+  /* The cover centre is 71px below the mini bar centre. */
+  .glass-mini { z-index: 3; container-type: inline-size; }
   .bottom.tabsFirst { background: rgba(10, 10, 10, .97); }
   .bottom > :global(*) { pointer-events: auto; }
   .offrow { margin: 0 -10px calc(-6px - var(--safe-bottom, env(safe-area-inset-bottom))); padding-bottom: var(--safe-bottom, env(safe-area-inset-bottom)); background: hsla(0, 0%, 6%, .98); }

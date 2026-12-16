@@ -318,6 +318,19 @@
 <style>
   .mini { position: relative; height: 64px; padding: 0 8px; display: flex; align-items: center; gap: 8px; border-radius: 12px; background: #141414; overflow: hidden; touch-action: none; transition: transform .16s var(--ease); }
   :global(.liquid-glass) .mini:not(.stacked) .prog { left: 22px; right: 22px; }
+  /* Move the artwork with the rounded leading edge. Text and buttons
+     keep their resting dimensions while the glass unfolds around them. */
+  :global(.glass-mini.forming) .open { transform: translateX(calc((100cqw - 64px) * var(--fold))); }
+  :global(.glass-mini.forming) .tx {
+    flex: 1;
+    clip-path: inset(0 calc((100cqw - 64px) * var(--fold)) 0 0);
+  }
+  :global(.glass-mini.forming) .in :global(.cv) { clip-path: inset(0 round calc(14px + 10px * var(--fold))); }
+  :global(.glass-mini.forming) :is(.tx, .acts, .prog) { opacity: var(--reveal); }
+  :global(.glass-mini.forming) :is(.tx, .acts) {
+    transform: translateY(calc(6px * (1 - var(--reveal))));
+    filter: blur(calc(5px * (1 - var(--reveal))));
+  }
   .mini:not(.stacked) { will-change: opacity; }
   .tint { position: absolute; inset: 0; pointer-events: none; transition: opacity .35s ease-out; }
   .tint-base, .tint-peek { position: absolute; inset: 0; will-change: opacity; }
