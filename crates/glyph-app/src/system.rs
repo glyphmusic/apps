@@ -80,7 +80,7 @@ pub fn settings_file(core: C) -> Value {
 
 /// Applies a settings code or file content; the old settings stay for undo.
 pub async fn settings_import(core: C<'_>, text: String) -> Res<Value> {
-    let shared = settings_share::decode(&text).map_err(err)?;
+    let shared = settings_share::decode(&text).map_err(|e| glyph_core::errors::format_coded(&e, glyph_errors::codes::GX_CFG_003))?;
     let before = core.st().config.clone();
     let mut cfg = before.clone();
     let r = shared.apply(&mut cfg);
@@ -152,7 +152,7 @@ pub async fn resolve_versions(core: C<'_>, track: glyph_protocol::Track) -> Res<
     let Some(b) = core.backend() else {
         return Ok(json!({ "versions": [], "cached": false }));
     };
-    b.resolve_versions(&track).await.map_err(err)
+    b.resolve_versions(&track).await.map_err(|e| glyph_core::errors::format_coded(&e, glyph_errors::codes::GX_SRC_004))
 }
 
 /// Records a listener's chosen official version in the shared server cache.
@@ -166,7 +166,7 @@ pub async fn pick_version(
     let Some(b) = core.backend() else {
         return Ok(json!({ "ok": false, "versions": [] }));
     };
-    b.pick_version(&base, &version, label, kind).await.map_err(err)
+    b.pick_version(&base, &version, label, kind).await.map_err(|e| glyph_core::errors::format_coded(&e, glyph_errors::codes::GX_SRC_004))
 }
 
 pub fn eq_code(name: String, gains: Vec<f32>) -> String {
@@ -184,7 +184,7 @@ pub fn eq_import(text: String) -> Res<Option<Value>> {
     if !eq::is_code(&text) && !text.trim().starts_with('{') {
         return Ok(None);
     }
-    let p = eq::decode(&text).map_err(err)?;
+    let p = eq::decode(&text).map_err(|e| glyph_core::errors::format_coded(&e, glyph_errors::codes::GX_CFG_004))?;
     Ok(Some(json!({ "name": p.name, "gains": p.gains() })))
 }
 
@@ -289,14 +289,14 @@ pub async fn ytdlp_status(core: C<'_>, force: Option<bool>) -> Res<Value> {
         }
     }
     let b = core.backend_or_err()?;
-    let v = ytdlp_json(&b.ytdlp_status().await.map_err(err)?);
+    let v = ytdlp_json(&b.ytdlp_status().await.map_err(|e| glyph_core::errors::format_coded(&e, glyph_errors::codes::GX_SRC_011))?);
     *ytdlp_cache() = Some((Instant::now(), v.clone()));
     Ok(v)
 }
 
 pub async fn ytdlp_install(core: C<'_>) -> Res<Value> {
     let b = core.backend_or_err()?;
-    let v = ytdlp_json(&b.install_ytdlp().await.map_err(err)?);
+    let v = ytdlp_json(&b.install_ytdlp().await.map_err(|e| glyph_core::errors::format_coded(&e, glyph_errors::codes::GX_SRC_011))?);
     *ytdlp_cache() = Some((Instant::now(), v.clone()));
     Ok(v)
 }

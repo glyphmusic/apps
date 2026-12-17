@@ -2,6 +2,7 @@
 
 use super::Core;
 use glyph_core::{Config, Library};
+use glyph_errors::codes;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
@@ -14,7 +15,26 @@ pub(super) enum SaveJob {
     Flush(flume::Sender<()>),
 }
 
-pub(super) fn spawn_saver() -> flume::Sender<SaveJob> {
+fn save_failed(host: &dyn crate::host::Host, err: anyhow::Error, fallback: &'static str) {
+    use std::collections::HashMap;
+    use std::sync::{LazyLock, Mutex};
+    use std::time::Instant;
+
+    let code = glyph_core::errors::classify(&err, fallback);
+    tracing::warn!(%code, %fallback, error = %err, "save failed");
+    // A full drive can affect every autosave at once, including position updates.
+    static LAST: LazyLock<Mutex<HashMap<String, Instant>>> = LazyLock::new(Default::default);
+    let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
+    if last.get(&code).is_some_and(|t| t.elapsed() < Duration::from_secs(60)) {
+        return;
+    }
+    last.insert(code.clone(), Instant::now());
+    drop(last);
+    let key = glyph_errors::lookup(fallback).map(|spec| spec.i18n_key);
+    host.emit("glyph://toast", serde_json::json!({ "kind": "warn", "text": "", "key": key, "code": code }));
+}
+
+pub(super) fn spawn_saver(host: std::sync::Arc<dyn crate::host::Host>) -> flume::Sender<SaveJob> {
     let (tx, rx) = flume::unbounded::<SaveJob>();
     let _ = std::thread::Builder::new().name("glyph-save".into()).spawn(move || {
         while let Ok(first) = rx.recv() {
@@ -52,25 +72,25 @@ pub(super) fn spawn_saver() -> flume::Sender<SaveJob> {
             }
             if let Some(lib) = library {
                 if let Err(e) = lib.save() {
-                    tracing::warn!(error = %e, "library: save failed");
+                    save_failed(host.as_ref(), e, codes::GX_LIB_002);
                 }
             } else if let Some((path, act)) = activity {
                 if let Err(e) = act.save_to(&Library::activity_path_for(&path)) {
-                    tracing::warn!(error = %e, "library activity: save failed");
+                    save_failed(host.as_ref(), e, codes::GX_LIB_002);
                 }
             }
             if let Some(cfg) = config {
                 if let Err(e) = cfg.save() {
-                    tracing::warn!(error = %e, "config: save failed");
+                    save_failed(host.as_ref(), e, codes::GX_CFG_002);
                 }
             }
             if let Some((path, snap)) = playback {
                 if let Err(e) = snap.save_to(&path) {
-                    tracing::warn!(error = %e, "playback session: save failed");
+                    save_failed(host.as_ref(), e, codes::GX_CFG_009);
                 }
             } else if let Some((path, pos)) = playback_pos {
                 if let Err(e) = pos.save_to(&path) {
-                    tracing::warn!(error = %e, "playback position: save failed");
+                    save_failed(host.as_ref(), e, codes::GX_CFG_009);
                 }
             }
             for done in flushes {
@@ -232,7 +252,7 @@ impl Core {
                     Some((snap.seq, snap.position_ms));
             }
             if let Err(e) = snap.save_to(&path) {
-                tracing::warn!(error = %e, "playback session: save failed");
+                save_failed(self.host.as_ref(), e, codes::GX_CFG_009);
             }
         }
     }

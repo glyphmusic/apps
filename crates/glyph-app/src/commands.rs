@@ -37,10 +37,8 @@ pub use tracks::{
 type Res<T = ()> = Result<T, String>;
 type C<'a> = &'a Arc<Core>;
 
-fn err(e: impl std::fmt::Display) -> String {
-    let msg = e.to_string();
-    let code = glyph_core::errors::classify_message(&msg, glyph_errors::codes::GX_CFG_002);
-    glyph_errors::append_code(&msg, code)
+fn err(e: impl Into<anyhow::Error>) -> String {
+    glyph_core::errors::format_coded(&e.into(), glyph_errors::codes::GX_CFG_002)
 }
 
 fn hidden_artist(lib: &glyph_core::Library, credit: &str) -> bool {

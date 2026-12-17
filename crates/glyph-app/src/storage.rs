@@ -21,10 +21,8 @@ use std::time::Duration;
 type Res<T = ()> = Result<T, String>;
 type C<'a> = &'a Arc<Core>;
 
-fn err(e: impl std::fmt::Display) -> String {
-    let msg = e.to_string();
-    let code = glyph_core::errors::classify_message(&msg, glyph_errors::codes::GX_FS_005);
-    glyph_errors::append_code(&msg, code)
+fn err(e: impl Into<anyhow::Error>) -> String {
+    glyph_core::errors::format_coded(&e.into(), glyph_errors::codes::GX_FS_005)
 }
 
 /// A toast with values in it (`Core::toast_key` has none).
@@ -197,6 +195,7 @@ fn start_downloads(core: &Arc<Core>, tracks: Vec<Track>, auto: bool, silent: boo
     let core = core.clone();
     crate::rt::spawn(async move {
         let (mut ok, mut missing, mut failed) = (0usize, 0usize, 0usize);
+        let mut failure_code = None;
         let mut saved_at: Option<PathBuf> = None;
         let mut pending = futures::stream::iter(jobs)
             .map(|(tr, cancel)| {
@@ -238,7 +237,12 @@ fn start_downloads(core: &Arc<Core>, tracks: Vec<Track>, auto: bool, silent: boo
                     false
                 }
                 JobOutcome::Finished(Err(e)) => {
-                    tracing::warn!(title = %tr.title, "download failed: {e:#}");
+                    let code = glyph_core::errors::classify(&e, glyph_errors::codes::GX_DL_001);
+                    tracing::warn!(%code, "download failed");
+                    // Prefer an actionable storage failure in a mixed batch.
+                    if failure_code.is_none() || matches!(code.as_str(), glyph_errors::codes::GX_FS_007 | glyph_errors::codes::GX_FS_008) {
+                        failure_code = Some(code);
+                    }
                     failed += 1;
                     false
                 }
@@ -289,6 +293,10 @@ fn start_downloads(core: &Arc<Core>, tracks: Vec<Track>, auto: bool, silent: boo
                 parts.push(crate::i18n::trf(&core, "toast.dl_failed", &[("n", &failed.to_string())]));
             }
             msg["text"] = parts.join(" · ").into();
+        }
+        if let Some(code) = failure_code {
+            msg["kind"] = "warn".into();
+            msg["code"] = code.into();
         }
         if let Some(a) = action {
             msg["action"] = a;
@@ -665,11 +673,11 @@ pub fn playlist_set_cover(core: C, id: String, data: String) -> Res {
         }
     }
     let dir = glyph_core::paths::data_dir().join("playlist-covers");
-    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    std::fs::create_dir_all(&dir).map_err(err)?;
     // New name per change: the webview caches pictures by address.
     let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0);
     let path = dir.join(format!("{id}-{stamp}.{}", glyph_core::sync::image_ext(&bytes)));
-    std::fs::write(&path, &bytes).map_err(|e| e.to_string())?;
+    std::fs::write(&path, &bytes).map_err(err)?;
     let old = core.st().library.playlist(&id).and_then(|p| p.cover.clone());
     lib(&core, |l| l.set_playlist_cover(&id, Some(path.display().to_string())));
     if let Some(old) = old {
@@ -727,7 +735,8 @@ pub async fn storage_clear(core: C<'_>, kind: String) -> Res {
         "streams" => StorageKind::AudioRanges,
         other => return Err(format!("unknown kind {other}")),
     };
-    crate::rt::spawn_blocking(move || glyph_core::storage::clear(k)).await.map_err(err)?.map_err(|e| format!("{e:#}"))?;
+    crate::rt::spawn_blocking(move || glyph_core::storage::clear(k)).await.map_err(err)?
+        .map_err(|e| glyph_core::errors::format_coded(&e, glyph_errors::codes::GX_FS_006))?;
     if matches!(k, StorageKind::Covers) {
         core.emit("covers_cleared", json!({}));
     }
@@ -774,7 +783,8 @@ pub async fn storage_set_download_dir(core: C<'_>, pick: Option<bool>, dir: Opti
             Ok(())
         }
         Err(e) => {
-            core.emit("toast", json!({ "text": format!("{e:#}"), "kind": "info" }));
+            let code = glyph_core::errors::classify(&e, glyph_errors::codes::GX_DL_010);
+            core.emit("toast", json!({ "key": "error.cause.move", "text": "", "code": code, "kind": "warn" }));
             Ok(())
         }
     }
@@ -791,8 +801,8 @@ pub async fn pick_folders(core: C<'_>, prompt: Option<String>) -> Res<Option<Vec
 /// Reads the music folders again.
 pub async fn local_scan(core: C<'_>, folders: Vec<String>) -> Res<Value> {
     let b = core.backend_or_err()?;
-    let r = b.scan_local(folders.into_iter().map(PathBuf::from).collect()).await.map_err(|e| format!("{e:#}"))?;
-    Ok(json!({ "files": r.files, "read": r.read, "failed": r.failed }))
+    let r = b.scan_local(folders.into_iter().map(PathBuf::from).collect()).await.map_err(err)?;
+    Ok(json!({ "files": r.files, "read": r.read, "failed": r.failed, "code": r.error_code }))
 }
 
 pub(crate) fn matches_text(text: &str, q: &str) -> bool {

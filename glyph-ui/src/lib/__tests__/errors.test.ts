@@ -43,6 +43,10 @@ describe("glyph-errors TypeScript catalog", () => {
     expect(errorCodeFromApi(503, "provider_unavailable", "GX-SRV-021")).toBe("GX-SRV-021");
     expect(errorCodeFromApi(426, "app_outdated")).toBe(ERROR_CODES.GX_UPD_002);
     expect(errorCodeFromApi(409, "device_limit")).toBe(ERROR_CODES.GX_AUTH_010);
+    expect(errorCodeFromApi(409)).toBe(ERROR_CODES.GX_SRV_025);
+    expect(errorCodeFromApi(507, "account_full")).toBe(ERROR_CODES.GX_SYNC_002);
+    expect(errorCodeFromApi(507)).toBe(ERROR_CODES.GX_SRV_024);
+    expect(errorCodeFromApi(504)).toBe(ERROR_CODES.GX_SRV_023);
     expect(inferErrorCodeFromKey("toast.no_source")).toBe(ERROR_CODES.GX_SRC_001);
 
     recentErrors.clear();

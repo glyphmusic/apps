@@ -1,5 +1,8 @@
 # Glyph Unreleased
 
+- Glyph tells you when storage is full, a file is locked or a download was interrupted. Check recent errors for the code and suggested fix.
+- Turning off Jolly also stops snow when you type or use the player.
+
 - Glyph retries interrupted streams and keeps your place if playback stops mid-song.
 - Playback errors now tell you whether the source refused access, the connection timed out or the audio ended early.
 

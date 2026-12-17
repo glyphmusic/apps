@@ -49,14 +49,12 @@ pub fn write_atomic(path: &Path, bytes: &[u8]) -> anyhow::Result<()> {
         std::fs::create_dir_all(parent)?;
     }
     let tmp = path.with_extension(format!("tmp{}", std::process::id()));
-    std::fs::write(&tmp, bytes)?;
-    if let Err(e) = std::fs::rename(&tmp, path) {
-        // Windows cannot rename over an open file in some cases; fall back to copy.
-        let r = std::fs::copy(&tmp, path).map(|_| ());
+    // A partial copy over the destination would destroy the last good save.
+    let result = std::fs::write(&tmp, bytes).and_then(|_| std::fs::rename(&tmp, path));
+    if result.is_err() {
         let _ = std::fs::remove_file(&tmp);
-        r.map_err(|_| e)?;
     }
-    Ok(())
+    result.map_err(Into::into)
 }
 
 /// Writes a credential or key atomically with owner-only Unix permissions.

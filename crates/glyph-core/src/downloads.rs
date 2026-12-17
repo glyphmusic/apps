@@ -608,14 +608,16 @@ impl Downloads {
 
     /// Copies `src` into the folder as `<name>.<ext>` and records it for `t`.
     pub fn store_file(&self, t: &Track, provider: ProviderId, src: &Path, ext: &str) -> Result<PathBuf> {
-        let path = self.store_file_unflushed(t, provider, src, ext)?;
-        self.save();
-        Ok(path)
+        self.copy_file(t, provider, src, ext, true)
     }
 
     /// Same as [`Self::store_file`] without immediately rewriting `index.json`;
     /// call [`Self::flush_index`] once after a batch import to avoid O(N²) disk writes.
     pub(crate) fn store_file_unflushed(&self, t: &Track, provider: ProviderId, src: &Path, ext: &str) -> Result<PathBuf> {
+        self.copy_file(t, provider, src, ext, false)
+    }
+
+    fn copy_file(&self, t: &Track, provider: ProviderId, src: &Path, ext: &str, flush: bool) -> Result<PathBuf> {
         use sha2::{Digest, Sha256};
         use std::io::Read;
         let mut source = std::fs::File::open(src)?;
@@ -643,8 +645,12 @@ impl Downloads {
         out.commit(&path)?;
         let entry = Entry { track: t.clone(), file: name, provider, bytes: len, ts: now(),
             revision: Revision { sha256: Some(format!("{:x}", digest.finalize())), checked_at: now(), hashed_at: now(), quality: job_quality(), ..Default::default() } };
-        self.map.lock().unwrap().insert(track_key(t), entry);
-        Ok(path)
+        if flush {
+            self.commit_entry(entry, path)
+        } else {
+            self.map.lock().unwrap().insert(track_key(t), entry);
+            Ok(path)
+        }
     }
 
     /// Fills in the album and cover link found after `t` was saved. The key
@@ -880,9 +886,7 @@ impl Downloads {
                 quality: AudioQuality::High,
             },
         };
-        self.map.lock().unwrap().insert(track_key(t), entry);
-        self.save();
-        Ok(path)
+        self.commit_entry(entry, path)
     }
 
     async fn save_response(&self, resp: reqwest::Response, t: &Track, provider: ProviderId) -> Result<PathBuf> {
@@ -947,8 +951,23 @@ impl Downloads {
         out.commit(&path)?;
         let entry = Entry { track: t.clone(), file: name, provider, bytes, ts: now(),
             revision: Revision { etag, modified, sha256: Some(format!("{:x}", digest.finalize())), checked_at: now(), hashed_at: now(), quality } };
-        self.map.lock().unwrap().insert(track_key(t), entry);
-        self.save();
+        self.commit_entry(entry, path)
+    }
+
+    // Publish a download only after its index entry has been persisted.
+    // On failure remove only the new copy so the same song can be retried.
+    fn commit_entry(&self, entry: Entry, path: PathBuf) -> Result<PathBuf> {
+        let _index_io = self.index_io.lock().unwrap();
+        let mut map = self.map.lock().unwrap();
+        let mut snapshot = map.clone();
+        snapshot.insert(track_key(&entry.track), entry);
+        if let Err(e) = paths::write_json(&self.path().join(INDEX), &snapshot) {
+            let _ = std::fs::remove_file(&path);
+            return Err(e.context("save offline music index"));
+        }
+        *map = snapshot;
+        drop(map);
+        *self.tracks_snapshot.lock().unwrap() = None;
         Ok(path)
     }
 
@@ -1233,6 +1252,25 @@ mod tests {
         assert!(!path.exists() && !b.path().join(super::INDEX).exists());
         assert_eq!(std::fs::read(b.path().join(&name)).unwrap(), b"mine");
         assert_eq!(std::fs::read(replaced).unwrap(), b"xyz");
+    }
+
+    #[test]
+    fn failed_index_write_does_not_publish_a_download_or_remove_the_source() {
+        let dir = tempfile::tempdir().unwrap();
+        let downloads = Downloads::load(dir.path().to_owned());
+        let source = dir.path().join("original.mp3");
+        std::fs::write(&source, b"audio").unwrap();
+        let song = track("Retry");
+        let index = dir.path().join(INDEX);
+        std::fs::create_dir(&index).unwrap();
+        let result = downloads.store_copy(&song, ProviderId::Archive, &source);
+        assert!(result.is_err());
+        assert!(!downloads.contains(&song));
+        assert_eq!(std::fs::read(&source).unwrap(), b"audio");
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 2);
+        std::fs::remove_dir(index).unwrap();
+        downloads.store_copy(&song, ProviderId::Archive, &source).unwrap();
+        assert!(Downloads::load(dir.path().to_owned()).contains(&song));
     }
 
     #[test]

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { WebBackend } from "../api/web";
-import { load } from "../api/web-store";
+import { load, save } from "../api/web-store";
 import type { Library } from "../api/types";
 
 vi.mock("../api/web-player", () => ({
@@ -47,4 +47,43 @@ it("removes the selected recording if another tab already shifted the rows", asy
   await a.call("playlist_remove", { id, index: 0 });
   await b.call("playlist_remove", { id, index: 1 });
   expect(stored().playlists[0]).toMatchObject({ name: "Updated", tracks: [song("C")] });
+});
+
+it("rejects a failed edit without announcing or syncing an unsaved playlist", async () => {
+  const app = new WebBackend();
+  const id = await app.call<string>("playlist_create", { name: "Saved" });
+  const changed = vi.fn(), warning = vi.fn();
+  app.on("library", changed);
+  app.on("toast", warning);
+  const write = vi.spyOn(localStorage, "setItem").mockImplementation(() => {
+    throw new DOMException("Full", "QuotaExceededError");
+  });
+  await expect(app.call("playlist_create", { name: "Lost" })).rejects.toThrow("GX-WEB-007");
+  expect(warning).toHaveBeenCalledWith(expect.objectContaining({ code: "GX-WEB-007" }));
+  expect(changed).not.toHaveBeenCalled();
+  expect(stored().playlists.map(p => p.id)).toEqual([id]);
+  write.mockRestore();
+  await app.call("playlist_rename", { id, name: "Recovered" });
+  expect(stored().playlists.map(p => p.name)).toEqual(["Recovered"]);
+});
+
+it("retains a guest backup when neither storage backend can save the replacement", async () => {
+  const app = new WebBackend();
+  const warning = vi.fn();
+  app.on("toast", warning);
+  save("guest_backup", { name: "Previous" });
+  vi.spyOn(localStorage, "setItem").mockImplementation(() => {
+    throw new DOMException("Blocked", "SecurityError");
+  });
+  save("guest_backup", { name: "New" });
+  await vi.advanceTimersByTimeAsync(0);
+  expect(load("guest_backup")).toEqual({ name: "Previous" });
+  expect(warning).toHaveBeenCalledWith(expect.objectContaining({ code: "GX-WEB-008" }));
+});
+
+it("keeps a damaged library intact when the next edit would replace it", async () => {
+  localStorage.setItem("glyph.web.library", "{broken");
+  const app = new WebBackend();
+  await expect(app.call("playlist_create", { name: "New" })).rejects.toThrow("GX-LIB-001");
+  expect(localStorage.getItem("glyph.web.library")).toBe("{broken");
 });

@@ -195,6 +195,7 @@ export function pulseSkinAction(action: SkinSongAction) {
   actionTimer = window.setTimeout(() => {
     if (el.dataset.songAction === action) delete el.dataset.songAction;
   }, 750);
+  if (!jollySnow) return;
   // The mobile full player covers the mini bar while it is open, so its cover art
   // (which may carry a snowdrift) takes the shake instead of the hidden bar.
   const cover = document.querySelector<HTMLElement>(
@@ -210,7 +211,20 @@ export function pulseSkinAction(action: SkinSongAction) {
   }
 }
 
-const snowState = new WeakMap<HTMLElement, { level: number; jolt: number; idle: number; stop?: () => void }>();
+let jollySnow = false;
+const snowState = new Map<HTMLElement, { level: number; jolt: number; idle: number; stop?: () => void }>();
+
+function clearSnow() {
+  for (const [el, state] of snowState) {
+    clearTimeout(state.jolt);
+    clearTimeout(state.idle);
+    state.stop?.();
+    el.style.removeProperty("--snow-level");
+    delete el.dataset.typing;
+  }
+  snowState.clear();
+  document.querySelectorAll(".skin-snow-puff").forEach((p) => p.remove());
+}
 
 /** Shakes off tiny snow particles from a snow-capped element (search field or player bar),
  *  lowers `--snow-level`, and slowly refills it back to 1 after a pause. Only runs when
@@ -219,10 +233,10 @@ export function pulseSkinType(
   el: HTMLElement | null | undefined,
   opts?: { wind?: number; count?: number; drop?: number },
 ) {
-  if (!el || typeof document === "undefined" || typeof window === "undefined") return;
+  if (!jollySnow || !el || typeof document === "undefined" || typeof window === "undefined") return;
   const root = document.documentElement;
   if (root.classList.contains("reduce-motion") || window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
-  if (root.getAttribute("data-opt-jolly-snow-caps") === "false" || root.getAttribute("data-opt-jolly-playback-motion") === "false") return;
+  if (root.getAttribute("data-opt-jolly-snow") === "false" || root.getAttribute("data-opt-jolly-snow-caps") === "false" || root.getAttribute("data-opt-jolly-playback-motion") === "false") return;
   const before = getComputedStyle(el, "::before");
   if (!before || before.content === "none" || before.display === "none") return;
 
@@ -275,6 +289,7 @@ export function pulseSkinType(
       if (st.level < 1) el.style.setProperty("--snow-level", st.level.toFixed(3));
       else {
         st.stop?.();
+        snowState.delete(el);
         el.style.removeProperty("--snow-level");
       }
     });
@@ -356,6 +371,10 @@ export function applyLooks(looks: PluginLook[], performanceMode = false) {
   const side = looks.find((l) => l.sidebar_position === "left" || l.sidebar_position === "right")?.sidebar_position;
   setLayouts(areas, side === "right", looks.find((l) => l.shell)?.shell);
   const sheets = looks.filter((l) => l.css.trim() && safe(l.css));
+  // Other themes and the built-in player also use ::before for decoration.
+  const active = sheets.some((l) => l.plugin === "jolly");
+  if (jollySnow && !active) clearSnow();
+  jollySnow = active;
   if (!sheets.length && !faces.length) {
     stopScroll?.();
     stopScroll = undefined;

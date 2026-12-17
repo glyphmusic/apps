@@ -155,6 +155,12 @@ pub fn stats() -> StorageStats {
 /// Deletes one kind of stored data. Downloads are only removed when asked
 /// for explicitly.
 pub fn clear(kind: StorageKind) -> anyhow::Result<()> {
+    let remove_file = |path: PathBuf| -> std::io::Result<()> {
+        match std::fs::remove_file(path) {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            result => result,
+        }
+    };
     let remove_dir = |d: PathBuf| -> anyhow::Result<()> {
         match std::fs::remove_dir_all(&d) {
             Ok(()) => Ok(()),
@@ -171,7 +177,7 @@ pub fn clear(kind: StorageKind) -> anyhow::Result<()> {
             // The user's own folder: only Glyph's downloads go.
             Some(dir) => {
                 for f in indexed_files(&dir) {
-                    let _ = std::fs::remove_file(f);
+                    remove_file(f)?;
                 }
                 Ok(())
             }
@@ -180,7 +186,7 @@ pub fn clear(kind: StorageKind) -> anyhow::Result<()> {
         StorageKind::Lyrics => remove_dir(lyrics_dir()),
         StorageKind::Catalog => {
             for f in catalog_files() {
-                let _ = std::fs::remove_file(f);
+                remove_file(f)?;
             }
             Ok(())
         }

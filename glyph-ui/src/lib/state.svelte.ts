@@ -465,6 +465,11 @@ class App {
         ?? (isProblem ? inferErrorCodeFromKey(m.key) : null)
         ?? undefined;
       const reason = lookupError(code)?.i18nKey;
+      if (reason?.startsWith("error.cause.")) {
+        // Only keep explicitly safe context (batch counts or the save target).
+        const context = m.kind === "warn" && (!m.key || m.key.startsWith("error.cause.")) ? text : "";
+        text = context && context !== t(reason) ? `${context} · ${t(reason)}` : t(reason);
+      }
       if (reason?.startsWith("error.play.")) {
         // Show the same cause in the toast and local history, including when
         // automatic skipping has already moved on to the next song.
@@ -2055,6 +2060,12 @@ class App {
   get quietToasts() { return this.platform === "android" || this.platform === "ios" || (this.platform === "web" && this.compact); }
   toast(msg: string, kind: Toast["kind"] = "ok", undo?: Toast["undo"], problem = false, explicitCode?: string) {
     const resolvedCode = normalizeErrorCode(explicitCode) ?? extractErrorCode(msg) ?? undefined;
+    const reason = lookupError(resolvedCode)?.i18nKey;
+    if (reason?.startsWith("error.cause.")) {
+      problem = true;
+      // Direct command errors can contain private paths or signed URLs.
+      if (!explicitCode || !msg.endsWith(t(reason))) msg = t(reason);
+    }
     const cut = msg.indexOf(" · ");
     const rawTitle = cut > 0 ? msg.slice(0, cut) : msg;
     const rawSub = cut > 0 ? msg.slice(cut + 3) : undefined;

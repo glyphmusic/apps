@@ -47,6 +47,8 @@ pub struct ScanReport {
     pub read: usize,
     /// Files that could not be read.
     pub failed: usize,
+    /// First unreadable entry or the failure to save the resulting index.
+    pub error_code: Option<&'static str>,
 }
 
 /// Subfolders and songs of one folder (the folder browser).
@@ -127,11 +129,21 @@ fn mtime_of(m: &std::fs::Metadata) -> u64 {
 /// Audio files below `roots`, sorted by path. Hidden folders and links to
 /// folders are skipped (no loops).
 pub fn walk(roots: &[PathBuf]) -> Vec<PathBuf> {
-    fn go(dir: &Path, depth: usize, out: &mut Vec<PathBuf>) {
+    walk_checked(roots, &mut Vec::new())
+}
+
+fn walk_checked(roots: &[PathBuf], unavailable: &mut Vec<(PathBuf, std::io::Error)>) -> Vec<PathBuf> {
+    fn go(dir: &Path, depth: usize, out: &mut Vec<PathBuf>, unavailable: &mut Vec<(PathBuf, std::io::Error)>) {
         if out.len() >= MAX_FILES || depth > MAX_DEPTH {
             return;
         }
-        let Ok(rd) = std::fs::read_dir(dir) else { return };
+        let rd = match std::fs::read_dir(dir) {
+            Ok(rd) => rd,
+            Err(e) => {
+                unavailable.push((dir.to_owned(), e));
+                return;
+            }
+        };
         let mut entries: Vec<(PathBuf, std::fs::FileType)> = rd.flatten().filter_map(|e| Some((e.path(), e.file_type().ok()?))).collect();
         entries.sort_by(|a, b| a.0.cmp(&b.0));
         for (p, ty) in entries {
@@ -140,7 +152,7 @@ pub fn walk(roots: &[PathBuf]) -> Vec<PathBuf> {
             }
             let hidden = p.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.starts_with('.'));
             if ty.is_dir() && !hidden {
-                go(&p, depth + 1, out);
+                go(&p, depth + 1, out, unavailable);
             } else if ty.is_file() && is_audio(&p) {
                 out.push(p);
             }
@@ -148,7 +160,7 @@ pub fn walk(roots: &[PathBuf]) -> Vec<PathBuf> {
     }
     let mut out = Vec::new();
     for r in roots {
-        go(r, 0, &mut out);
+        go(r, 0, &mut out, unavailable);
     }
     out.sort();
     out.dedup();
@@ -306,16 +318,33 @@ impl LocalLibrary {
             }
         }
         let _done = Done(&self.scanning);
-        let found = walk(roots);
+        let mut unavailable = Vec::new();
+        let found = walk_checked(roots, &mut unavailable);
         self.progress.0.store(0, Ordering::Relaxed);
         self.progress.1.store(found.len(), Ordering::Relaxed);
         let known: HashMap<PathBuf, LocalFile> = self.files.read().unwrap().iter().map(|f| (f.path.clone(), f.clone())).collect();
         let mut report = ScanReport { files: found.len(), ..Default::default() };
         let mut out = Vec::with_capacity(found.len());
-        let mut changed = known.len() != found.len();
+        // A disconnected drive should not erase its index or prevent the
+        // remaining music folders from being scanned.
+        if let Some((_, e)) = unavailable.first() {
+            report.error_code = Some(glyph_errors::io_code(e));
+            out.extend(known.values().filter(|file| {
+                unavailable.iter().any(|(dir, _)| file.path.starts_with(dir))
+                    && found.binary_search(&file.path).is_err()
+            }).cloned());
+        }
+        let mut changed = known.len() != found.len() + out.len();
         for path in found {
             self.progress.0.fetch_add(1, Ordering::Relaxed);
-            let Ok(meta) = std::fs::metadata(&path) else { continue };
+            let meta = match std::fs::metadata(&path) {
+                Ok(meta) => meta,
+                Err(e) => {
+                    report.failed += 1;
+                    report.error_code.get_or_insert(glyph_errors::io_code(&e));
+                    continue;
+                }
+            };
             let (mtime, size) = (mtime_of(&meta), meta.len());
             if let Some(f) = known.get(&path).filter(|f| f.mtime == mtime && f.size == size) {
                 out.push(f.clone());
@@ -330,13 +359,18 @@ impl LocalLibrary {
                 }
                 Err(e) => {
                     tracing::debug!("local file {shown} unreadable: {e:#}");
+                    report.error_code.get_or_insert_with(|| e.downcast_ref::<std::io::Error>()
+                        .map(glyph_errors::io_code).unwrap_or(glyph_errors::codes::GX_FS_004));
                     report.failed += 1;
                 }
             }
         }
         if changed {
             if let Err(e) = paths::write_json(&index_path(), &out) {
+                report.error_code = Some(e.downcast_ref::<std::io::Error>()
+                    .map(glyph_errors::io_code).unwrap_or(glyph_errors::codes::GX_LIB_002));
                 tracing::warn!("could not save the local library: {e}");
+                return report;
             }
             self.install(out);
         }

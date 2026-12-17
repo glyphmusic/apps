@@ -36,33 +36,30 @@ pub fn classify(err: &anyhow::Error, fallback: &'static str) -> String {
         }
         .to_string();
     }
-    if let Some(re) = err.downcast_ref::<reqwest::Error>() {
-        if re.is_timeout() {
-            return codes::GX_NET_003.to_string();
-        }
-        if re.is_connect() {
-            return codes::GX_NET_002.to_string();
-        }
-        if re.status().is_some_and(|s| s.as_u16() == 429) {
-            return codes::GX_NET_008.to_string();
-        }
-        return codes::GX_NET_010.to_string();
-    }
-    if let Some(io) = err.downcast_ref::<std::io::Error>() {
-        use std::io::ErrorKind::*;
-        let c = match io.kind() {
-            NotFound => codes::GX_FS_001,
-            PermissionDenied => codes::GX_FS_002,
-            TimedOut => codes::GX_NET_003,
-            ConnectionRefused | ConnectionReset | ConnectionAborted | NotConnected | BrokenPipe => {
-                codes::GX_NET_010
+    let mut unclassified_io = false;
+    for cause in err.chain() {
+        if let Some(re) = cause.downcast_ref::<reqwest::Error>() {
+            let code = glyph_errors::request_code(re);
+            if fallback.starts_with("GX-DL-") && (re.is_body() || re.is_decode())
+                && matches!(code, codes::GX_NET_010 | codes::GX_NET_015) {
+                return codes::GX_DL_012.to_string();
             }
-            WriteZero => codes::GX_FS_003,
-            _ => codes::GX_FS_005,
-        };
-        return c.to_string();
+            return code.to_string();
+        }
+        if let Some(io) = cause.downcast_ref::<std::io::Error>() {
+            let code = glyph_errors::io_code(io);
+            if code != codes::GX_FS_005 {
+                return code.to_string();
+            }
+            unclassified_io = true;
+        }
+        if let Some(json) = cause.downcast_ref::<serde_json::Error>() {
+            if let Some(kind) = json.io_error_kind() {
+                return glyph_errors::io_code(&kind.into()).to_string();
+            }
+        }
     }
-    classify_message(&full, fallback).to_string()
+    classify_message(&full, if unclassified_io { codes::GX_FS_005 } else { fallback }).to_string()
 }
 
 // The decoder and demuxer can wrap a failed read as an open or format error.
@@ -116,7 +113,23 @@ pub fn classify_message(msg: &str, fallback: &'static str) -> &'static str {
     }
     let m = msg.to_ascii_lowercase();
 
-    if m.contains("github") { return codes::GX_UPD_003; }
+    // Some native and plugin boundaries only pass Display strings through.
+    // OS numbers are interpreted on this host, never as HTTP status codes.
+    if let Some(raw) = m.rsplit_once("(os error ")
+        .and_then(|(_, tail)| tail.strip_suffix(')')?.parse::<i32>().ok()) {
+        let code = glyph_errors::io_code(&std::io::Error::from_raw_os_error(raw));
+        if code != codes::GX_FS_005 { return code; }
+    }
+    if m.contains("no space left on device") || m.contains("enospc") || m.contains("disk is full") { return codes::GX_FS_007; }
+    if m.contains("disk quota exceeded") || m.contains("edquot") { return codes::GX_FS_008; }
+    if m.contains("read-only file system") || m.contains("erofs:") { return codes::GX_FS_009; }
+    if m.contains("sharing violation") || m.contains("device or resource busy") { return codes::GX_FS_010; }
+    if m.contains("file name too long") || m.contains("filename too long") { return codes::GX_FS_012; }
+    if m.contains("too many open files") { return codes::GX_FS_016; }
+    if m.contains("out of memory") || m.contains("cannot allocate memory") { return codes::GX_FS_017; }
+    if m.contains("persist sync outbox") { return codes::GX_SYNC_013; }
+    if m.contains("persist sync acknowledgement") || m.contains("save sync state") { return codes::GX_SYNC_014; }
+    if m.contains("save offline music index") { return codes::GX_DL_016; }
 
     // Playback & audio
     if m.contains("no audio output device") { return codes::GX_PLAY_006; }
@@ -193,13 +206,24 @@ pub fn classify_message(msg: &str, fallback: &'static str) -> &'static str {
     if m.contains("mpd") { return codes::GX_DEV_011; }
 
     // Downloads
+    if m.contains("refusing non-https download") && fallback.starts_with("GX-UPD-") { return codes::GX_UPD_010; }
     if m.contains("refusing non-https download") || m.contains("unusable source file") { return codes::GX_DL_006; }
-    if m.contains("document instead of audio") || m.contains("download cut off") || m.contains("empty file") {
-        return codes::GX_DL_007;
+    if m.contains("document instead of audio") { return codes::GX_DL_014; }
+    if m.contains("download cut off") || m == "empty file" { return codes::GX_DL_012; }
+    if m.contains("source grew during copy") || m.contains("source truncated during copy") { return codes::GX_DL_015; }
+    if fallback.starts_with("GX-DL-") {
+        if m.contains("file too large") { return codes::GX_DL_008; }
+        if ["content-range", "expected a partial download", "expected http 206 for range",
+            "unexpected range bounds", "range response changed", "range part exceeded",
+            "download exceeded expected length", "expected a complete download"]
+            .iter().any(|part| m.contains(part)) {
+            return codes::GX_DL_013;
+        }
     }
-    if m.contains("file too large") { return codes::GX_DL_008; }
 
     // Updates
+    if m.contains("checksum manifest has no valid, unique entry") { return codes::GX_UPD_013; }
+    if m.contains("update is unreasonably large") { return codes::GX_UPD_014; }
     if m.contains("sha-256 mismatch") { return codes::GX_UPD_008; }
     if m.contains("release is not signed") || m.contains("no checksum manifest") { return codes::GX_UPD_007; }
     if m.contains("update refused") || m.contains("signature") { return codes::GX_UPD_009; }
@@ -209,16 +233,19 @@ pub fn classify_message(msg: &str, fallback: &'static str) -> &'static str {
     if m.contains("package installer") { return codes::GX_UPD_012; }
     if m.contains("github answered") { return codes::GX_UPD_003; }
     if m.contains("no update available") { return codes::GX_UPD_004; }
-    if m.contains("update is unreasonably large") || m.contains("update download") { return codes::GX_UPD_010; }
+    if m.contains("update download") { return codes::GX_UPD_010; }
 
     // Plugins & backgrounds
+    if m.contains("plugin code is larger") || m.contains("the script is larger") { return codes::GX_PLG_015; }
+    if m.contains("icon must be square") || m.contains("icon may have") || m.contains("icon is not a") { return codes::GX_PLG_016; }
+    if m.contains("plugin's code is missing") || m.contains("of the look is missing") { return codes::GX_PLG_017; }
     if m.contains("github rate limit") { return codes::GX_PLG_002; }
     if m.contains("plugin catalog") { return codes::GX_PLG_001; }
     if m.contains("plugins not ready") { return codes::GX_PLG_003; }
     if m.contains("not a .zip") || m.contains("glyph-plugin.json") || m.contains("more than one plugin") {
         return codes::GX_PLG_004;
     }
-    if m.contains("webassembly") || m.contains("plugin code is larger") { return codes::GX_PLG_005; }
+    if m.contains("webassembly") { return codes::GX_PLG_005; }
     if m.contains("already uses the id") { return codes::GX_PLG_006; }
     if m.contains("plugin was stopped") { return codes::GX_PLG_007; }
     if m.contains("private or reserved network") || m.contains("belongs to a glyph server") {
@@ -244,6 +271,9 @@ pub fn classify_message(msg: &str, fallback: &'static str) -> &'static str {
     if m.contains("dns") { return codes::GX_NET_004; }
     if m.contains("certificate") || m.contains("tls") { return codes::GX_NET_005; }
     if m.contains("timed out") || m.contains("timeout") { return codes::GX_NET_003; }
+    if m.contains("connection refused") { return codes::GX_NET_011; }
+    if m.contains("connection reset") || m.contains("broken pipe") { return codes::GX_NET_012; }
+    if m.contains("network is unreachable") || m.contains("no route to host") { return codes::GX_NET_013; }
     if m.contains("backend_offline") { return codes::GX_NET_002; }
 
     fallback
@@ -252,6 +282,13 @@ pub fn classify_message(msg: &str, fallback: &'static str) -> &'static str {
 /// Formats an `anyhow::Error` with its canonical `GX-AREA-NNN` code appended.
 pub fn format_coded(err: &anyhow::Error, fallback: &'static str) -> String {
     let code = classify(err, fallback);
+    // Inline command errors may also be copied into the recent error list.
+    // Avoid exposing request URLs or local paths for classified failures.
+    if let Some(spec) = glyph_errors::lookup(&code) {
+        if spec.i18n_key.starts_with("error.cause.") || err.chain().any(|e| e.is::<reqwest::Error>()) {
+            return glyph_errors::append_code(spec.title, &code);
+        }
+    }
     glyph_errors::append_code(format!("{err:#}"), &code)
 }
 
@@ -288,6 +325,19 @@ mod tests {
         ] {
             assert_eq!(classify_message(detail, codes::GX_PLAY_012), code, "{detail}");
         }
+        for (detail, fallback, expected) in [
+            ("write config.toml: No space left on device", codes::GX_CFG_002, codes::GX_FS_007),
+            ("disk quota exceeded", codes::GX_SYNC_001, codes::GX_FS_008),
+            ("download cut off", codes::GX_DL_001, codes::GX_DL_012),
+            ("missing Content-Range header", codes::GX_DL_001, codes::GX_DL_013),
+            ("GitHub rate limit", codes::GX_PLG_001, codes::GX_PLG_002),
+            ("GitHub checksum manifest has no valid, unique entry for Glyph", codes::GX_UPD_001, codes::GX_UPD_013),
+        ] {
+            assert_eq!(classify_message(detail, fallback), expected);
+        }
+        let full = anyhow::Error::new(std::io::Error::from(std::io::ErrorKind::StorageFull))
+            .context("persist sync outbox before sending");
+        assert_eq!(classify(&full, codes::GX_SYNC_001), codes::GX_FS_007);
         assert_eq!(classify_message("HTTP 403 Forbidden", codes::GX_IMP_004), codes::GX_IMP_004);
         assert_eq!(
             classify_message("Song not found on YouTube.", codes::GX_SRC_004),

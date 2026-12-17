@@ -32,7 +32,7 @@ import { ERROR_CODES } from "../errors";
 import { WebStats } from "./web-stats";
 import { privateCounts, privateOnStart, privateStatus, setPrivate } from "./private-listen";
 import { activeBreaks, buildServerRecommendPayload, detectVersions, recordWebSessionEvent, excludedKeys, isTemporarySkip, recordFatigue } from "./web-taste";
-import { cancelSoon, installId, load, save, saveSoon, LibraryStorage, watchLibrary } from "./web-store";
+import { cancelSoon, installId, load, save, saveSoon, LibraryStorage, watchLibrary, onStorageFailure, storageErrorCode } from "./web-store";
 import { bgAdd, bgList, bgRemove } from "./bg-store";
 import { webPluginHandlers } from "./web-plugins";
 
@@ -171,6 +171,7 @@ export class WebBackend implements Backend {
   private settingsUndo: Config | null = null;
 
   constructor() {
+    onStorageFailure((error) => this.storageFailure(error));
     this.config = upgradeStats({ ...webConfig(), ...(load<Config>("config") ?? {}) });
     setServerDataSaver(Boolean(this.config.storage?.data_saver));
     this.config.taste = {
@@ -670,6 +671,19 @@ export class WebBackend implements Backend {
   private toast(key: string, kind: "ok" | "info" = "ok", vars?: Record<string, string | number>) {
     this.emit("toast", { text: key, key, vars, kind });
   }
+  private storageWarnings = new Map<string, number>();
+  private storageFailure(error: unknown) {
+    const code = error instanceof Error && error.message === ERROR_CODES.GX_LIB_001 ? error.message : storageErrorCode(error);
+    const now = Date.now();
+    if (now - (this.storageWarnings.get(code) ?? -Infinity) >= 60_000) {
+      this.storageWarnings.set(code, now);
+      this.emit("toast", { text: "", code, kind: "warn" });
+    }
+    return code;
+  }
+  // Retain the last committed serialization so a failed edit can be rolled
+  // back without an extra deep copy of the library on every successful edit.
+  private committedLibrary?: string;
   /** Apply the operation, never a stale tab's snapshot. Account switches are
    *  the only edits that replace the library. Notify the UI after commit. */
   private async editLibrary(
@@ -678,6 +692,8 @@ export class WebBackend implements Backend {
   ) {
     const owner = this.activeAccountId;
     let updated = false, written = false;
+    let serialized: string | undefined;
+    let editError: unknown;
     await this.libraryStorage.transact((json) => {
       if (owner !== this.activeAccountId) return;
       const signedIn = load<{ account: { id: string } }>("account")?.account?.id ?? null;
@@ -688,14 +704,18 @@ export class WebBackend implements Backend {
       }
       if (json) {
         let saved: Library & { _owner?: string | null };
-        try { saved = JSON.parse(json) ?? emptyLibrary(); } catch { saved = emptyLibrary(); }
+        try { saved = JSON.parse(json) ?? emptyLibrary(); }
+        catch { throw new Error(ERROR_CODES.GX_LIB_001); }
         const { _owner = owner, ...library } = saved;
+        this.committedLibrary = _owner === owner ? json : undefined;
         this.library = { ...emptyLibrary(), ...(_owner === owner ? library : {}) };
         this.pendingLibraryMeta = undefined;
         this.discovery.invalidateHome();
         updated = true;
       }
-      const result = edit?.(this.library);
+      let result: boolean | Library | undefined;
+      try { result = edit?.(this.library); }
+      catch (error) { editError = error; throw error; }
       if (!result) return;
       if (result !== true) this.library = result;
       if (!metadataOnly) this.pendingLibraryMeta = undefined;
@@ -704,9 +724,22 @@ export class WebBackend implements Backend {
         this.library.playlist_trash = this.library.playlist_trash.filter((x) => now - (x.at ??= now) < 7 * 86_400_000);
       }
       written = true;
-      return JSON.stringify({ _owner: this.activeAccountId, ...this.library });
+      serialized = JSON.stringify({ _owner: this.activeAccountId, ...this.library });
+      return serialized;
+    }).catch((error) => {
+      if ((written || editError) && owner === this.activeAccountId) {
+        const { _owner, ...saved } = JSON.parse(this.committedLibrary ?? "{}");
+        this.library = { ...emptyLibrary(), ...(_owner === undefined || _owner === owner ? saved : {}) };
+        this.pendingLibraryMeta = undefined;
+        this.discovery.invalidateHome();
+      }
+      if (editError) throw editError;
+      const code = this.storageFailure(error);
+      if (edit && !metadataOnly) throw new Error(code, { cause: error });
+      written = false;
     });
     if (written) {
+      this.committedLibrary = serialized;
       this.notifyLibrary?.();
       if (sync) this.account.scheduleSync();
     }
@@ -1503,7 +1536,7 @@ export class WebBackend implements Backend {
     void this.editLibrary((lib) => {
       lib.recent = [item, ...lib.recent.filter((r) => !(r.kind === "song" && trackKey(r.track) === k))].slice(0, 1000);
       return true;
-    });
+    }).catch(() => { /* storageFailure already reported the failed write */ });
   }
 
   /** Lock screen, headset buttons and media keys (Media Session API). */

@@ -265,7 +265,7 @@ impl Core {
             p.set_volume(config.player.volume);
         }
         let (pump_wake_tx, pump_wake_rx) = flume::bounded(4);
-        let save_tx = spawn_saver();
+        let save_tx = spawn_saver(host.clone());
         let core = Arc::new_cyclic(|this| Self {
             this: this.clone(),
             host,

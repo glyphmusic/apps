@@ -67,8 +67,8 @@ export async function rescan() {
   const folders = [...roots()];
   const quiet = folders.length === 0;
   try {
-    const r = await backend().call<{ files: number; read: number; failed: number }>("local_scan", { folders });
-    if (r && r.failed > 0) app.toastProblem(tf("local.scan.failed", { n: r.failed }));
+    const r = await backend().call<{ files: number; read: number; failed: number; code?: string }>("local_scan", { folders });
+    if (r && (r.failed > 0 || r.code)) app.toastProblem(tf("local.scan.failed", { n: r.failed }), r.code);
     else if (r && r.read > 0 && !quiet) app.toast(tf("local.scan.done", { n: r.files }));
   } catch (e) {
     app.toastProblem(String((e as Error)?.message ?? e));

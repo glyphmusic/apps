@@ -1,7 +1,26 @@
 // Browser storage for settings, library, queue and player choices.
 // IndexedDB serializes library edits. Other settings use localStorage.
 
+import { ERROR_CODES } from "../errors";
+
 const PREFIX = "glyph.web.";
+
+export function storageErrorCode(error: unknown): string {
+  switch ((error as { name?: string })?.name) {
+    case "QuotaExceededError":
+    case "NS_ERROR_DOM_QUOTA_REACHED": return ERROR_CODES.GX_WEB_007;
+    case "SecurityError":
+    case "NotAllowedError": return ERROR_CODES.GX_WEB_008;
+    default: return ERROR_CODES.GX_WEB_009;
+  }
+}
+
+// The web player has one backend per window. Keep failures of background
+// writes visible even when the caller has no promise to await.
+let reportFailure: ((error: unknown) => void) | undefined;
+export function onStorageFailure(report: (error: unknown) => void) {
+  reportFailure = report;
+}
 
 export function load<T>(name: string): T | null {
   try {
@@ -20,18 +39,32 @@ export function save(name: string, value: unknown) {
   let json: string;
   try {
     json = JSON.stringify(value);
-  } catch {
+  } catch (error) {
+    reportFailure?.(error);
     return;
   }
   try {
     localStorage.setItem(PREFIX + name, json);
-  } catch {
-    /* storage full or blocked: IndexedDB below keeps big entries */
-    if (big(name)) {
-      try { localStorage.removeItem(PREFIX + name); } catch { /* ignore */ }
+  } catch (error) {
+    if (!big(name)) {
+      reportFailure?.(error);
+      return;
     }
+    // A previous copy is still useful if both stores fail. Do not remove a
+    // newer local write that completed while IndexedDB was committing.
+    let previous: string | null = null;
+    try { previous = localStorage.getItem(PREFIX + name); } catch { /* blocked */ }
+    void idbPut(name, json).then((committed) => {
+      if (!committed) return reportFailure?.(error);
+      try {
+        if (previous !== null && localStorage.getItem(PREFIX + name) === previous) {
+          localStorage.removeItem(PREFIX + name);
+        }
+      } catch { /* blocked */ }
+    }, (failure) => reportFailure?.(failure ?? error));
+    return;
   }
-  if (big(name)) void idbPut(name, json);
+  if (big(name)) void idbPut(name, json).catch(() => { /* saved locally */ });
 }
 
 // ---- IndexedDB mirror ----
@@ -57,10 +90,13 @@ function db(): Promise<IDBDatabase | null> {
 }
 async function idbPut(name: string, json: string) {
   const d = await db();
-  if (!d) return;
-  try {
-    d.transaction("kv", "readwrite").objectStore("kv").put(json, name);
-  } catch { /* ignore */ }
+  if (!d) return false;
+  return new Promise<boolean>((resolve, reject) => {
+    const tx = d.transaction("kv", "readwrite");
+    tx.oncomplete = () => resolve(true);
+    tx.onabort = () => reject(tx.error);
+    tx.objectStore("kv").put(json, name);
+  });
 }
 
 const LIBRARY = PREFIX + "library";
@@ -71,11 +107,10 @@ function localLibrary(): string | null {
 
 function cacheLibrary(json: string, committed: boolean) {
   try { localStorage.setItem(LIBRARY, json); }
-  catch {
+  catch (error) {
+    if (!committed) throw error;
     // Drop a smaller stale copy only once the larger one is safe in IndexedDB.
-    if (committed) {
-      try { localStorage.removeItem(LIBRARY); } catch { /* blocked */ }
-    }
+    try { localStorage.removeItem(LIBRARY); } catch { /* blocked */ }
   }
 }
 
@@ -89,10 +124,10 @@ export class LibraryStorage {
     const d = await db();
     if (!d) {
       const run = () => {
-        const next = edit(localLibrary());
+        const next = edit(localStorage.getItem(LIBRARY));
         if (next !== undefined) cacheLibrary(next, false);
       };
-      if (typeof navigator !== "undefined" && navigator.locks) await navigator.locks.request(LIBRARY, run);
+      if (typeof navigator !== "undefined" && navigator.locks) await navigator.locks.request(LIBRARY, async () => run());
       else run();
       return;
     }

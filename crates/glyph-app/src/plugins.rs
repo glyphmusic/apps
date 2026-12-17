@@ -957,7 +957,7 @@ async fn install_listing(b: &Arc<glyph_core::Backend>, listing: &Listing) -> Res
     let code = crate::guard::guard_async(b.plugin_code(listing.clone())).await?;
     let look = crate::guard::guard_async(b.plugin_look(listing.clone())).await?;
     let l2 = listing.clone();
-    tokio::task::spawn_blocking(move || plugins::install_with_look(&l2, code.as_deref(), &look).map(|_| ()).map_err(|e| format!("{e:#}")))
+    tokio::task::spawn_blocking(move || plugins::install_with_look(&l2, code.as_deref(), &look).map(|_| ()).map_err(plugin_error))
         .await
         .map_err(|e| e.to_string())?
 }
@@ -1033,7 +1033,7 @@ async fn plugin_uninstall_inner(core: C<'_>, id: String, sync_remote: bool) -> R
     // Stopped before its folder goes.
     st.lock().running.remove(&id);
     let gone = id.clone();
-    tokio::task::spawn_blocking(move || plugins::uninstall(&gone).map_err(|e| format!("{e:#}"))).await.map_err(|e| e.to_string())??;
+    tokio::task::spawn_blocking(move || plugins::uninstall(&gone).map_err(plugin_error)).await.map_err(|e| e.to_string())??;
     {
         let mut s = core.st();
         s.config.plugins.disabled.retain(|d| *d != id);
@@ -1144,7 +1144,7 @@ pub fn plugins_reload(core: C<'_>) {
 
 /// A packed plugin from base64 text (the UI and AI assistants send it so).
 fn zip_from_base64(data: &str) -> Res<plugins::Package> {
-    plugins::read_zip_base64(data).map_err(|e| format!("{e:#}"))
+    plugins::read_zip_base64(data).map_err(plugin_error)
 }
 
 /// What Glyph tells about a checked package (for the UI and assistants).
@@ -1155,7 +1155,7 @@ pub fn report_json(r: &plugins::Report) -> Value {
 /// Checks a packed plugin without installing it.
 pub fn plugin_check_zip(data: String) -> Res<Value> {
     let pkg = zip_from_base64(&data)?;
-    pkg.check().map(|r| report_json(&r)).map_err(|e| format!("{e:#}"))
+    pkg.check().map(|r| report_json(&r)).map_err(plugin_error)
 }
 
 /// Installs a packed plugin the user picked or dropped in Settings > Plugins.
@@ -1184,7 +1184,7 @@ pub async fn install_package_opts(
     let is_theme = pkg.manifest.theme.is_some();
     // A running copy stops before its folder is replaced.
     st.lock().running.remove(&id);
-    let report = crate::rt::spawn_blocking(move || pkg.install().map(|(_, r)| r).map_err(|e| format!("{e:#}")))
+    let report = crate::rt::spawn_blocking(move || pkg.install().map(|(_, r)| r).map_err(plugin_error))
         .await
         .map_err(|e| e.to_string())??;
     let on = !report.code || code_on;
@@ -1388,7 +1388,7 @@ pub async fn sync_account_plugins(core: &Arc<Core>) {
                                 tracing::warn!(id = %p.id, "synced own plugin blob digest mismatch");
                                 None
                             } else {
-                                let pkg_res = crate::rt::spawn_blocking(move || plugins::read_zip(&bytes).map_err(|e| format!("{e:#}")))
+                                let pkg_res = crate::rt::spawn_blocking(move || plugins::read_zip(&bytes).map_err(plugin_error))
                                     .await
                                     .map_err(|e| e.to_string())
                                     .and_then(|r| r);
@@ -1453,7 +1453,7 @@ pub async fn sync_account_plugins(core: &Arc<Core>) {
                     let code = crate::guard::guard_async(b.plugin_code(listing.clone())).await?;
                     let look = crate::guard::guard_async(b.plugin_look(listing.clone())).await?;
                     let l2 = listing.clone();
-                    tokio::task::spawn_blocking(move || plugins::install_with_look(&l2, code.as_deref(), &look).map(|_| ()).map_err(|e| format!("{e:#}")))
+                    tokio::task::spawn_blocking(move || plugins::install_with_look(&l2, code.as_deref(), &look).map(|_| ()).map_err(plugin_error))
                         .await
                         .map_err(|e| e.to_string())??;
                     load(&c2, &st2);
@@ -1533,7 +1533,7 @@ fn watch_zips(core: &Arc<Core>) {
         let file = p.file_name().and_then(|n| n.to_str()).unwrap_or("").to_string();
         let res = std::fs::read(&p)
             .map_err(|e| e.to_string())
-            .and_then(|b| plugins::read_zip(&b).map_err(|e| format!("{e:#}")))
+            .and_then(|b| plugins::read_zip(&b).map_err(plugin_error))
             .and_then(|pkg| crate::rt::block_on(install_package(core, pkg, true)));
         match res {
             Ok(r) => {
@@ -1572,25 +1572,32 @@ pub fn plugin_set_value(core: C<'_>, plugin: String, item: String, value: Value)
                 sync_code(&core, &st);
                 send(&st.lock(), &plugin, json!({ "type": "credential", "id": item, "configured": !value.as_str().unwrap_or("").is_empty() }));
             }
-            Err(_) => core.toast_key("plugins.setup.save_failed", "info"),
+            Err(e) => {
+                let code = glyph_core::errors::classify(&e, glyph_errors::codes::GX_PLG_012);
+                core.emit("toast", json!({ "key": "plugins.setup.save_failed", "text": "", "kind": "warn", "code": code }));
+            }
         }
         return Value::Null;
     }
     let Some(v) = plugins::coerce_value(&setting, &value) else { return Value::Null };
-    store_value(&st, &plugin, &item, v.clone());
+    if let Err(e) = store_value(&st, &plugin, &item, v.clone()) {
+        let code = glyph_core::errors::classify(&e, glyph_errors::codes::GX_PLG_012);
+        core.emit("toast", json!({ "key": "error.cause.plugin_save", "text": "", "kind": "warn", "code": code }));
+        return Value::Null;
+    }
     send(&st.lock(), &plugin, json!({ "type": "setting", "id": item, "value": v }));
     // Ordinary settings only need the normalized value back. Secrets and
     // changes to the running plugin set require a fresh state snapshot.
     v
 }
 
-fn store_value(st: &PluginState, id: &str, item: &str, value: Value) {
+fn store_value(st: &PluginState, id: &str, item: &str, value: Value) -> anyhow::Result<()> {
     let mut rt = st.lock();
-    let values = rt.values.entry(id.to_string()).or_default();
+    let mut values = rt.values.get(id).cloned().unwrap_or_default();
     values.insert(item.to_string(), value);
-    if let Err(e) = plugins::save_values(id, values) {
-        tracing::warn!(plugin = %id, error = %format!("{e:#}"), "saving plugin settings");
-    }
+    plugins::save_values(id, &values)?;
+    rt.values.insert(id.to_string(), values);
+    Ok(())
 }
 
 /// A plugin's button was pressed.
@@ -1705,6 +1712,10 @@ fn control_allowed(_core: &Arc<Core>) -> bool {
 
 fn ok(v: Value) -> Value {
     json!({ "ok": v })
+}
+
+fn plugin_error(error: anyhow::Error) -> String {
+    glyph_core::errors::format_coded(&error, glyph_errors::codes::GX_PLG_004)
 }
 
 fn err(msg: impl Into<String>) -> Value {
@@ -2073,8 +2084,10 @@ fn other_call(core: &Arc<Core>, st: &Arc<PluginState>, p: &Installed, func: &str
         }
         "ui.set" => match args["id"].as_str().and_then(|i| p.manifest.item(i)).filter(|i| !i.secret).and_then(|item| plugins::coerce_value(item, &args["value"]).map(|v| (item.id.clone(), v))) {
             Some((item, v)) => {
-                store_value(st, id, &item, v);
-                ok(Value::Null)
+                match store_value(st, id, &item, v) {
+                    Ok(()) => ok(Value::Null),
+                    Err(e) => err(glyph_core::errors::classify(&e, glyph_errors::codes::GX_PLG_012)),
+                }
             }
             None => err("no settings item with this id, or the value does not fit it"),
         },
