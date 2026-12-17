@@ -312,6 +312,8 @@ function renderTs() {
   lines.push("  if (status === 403) return ERROR_CODES.GX_AUTH_019;");
   lines.push("  if (status === 404) return ERROR_CODES.GX_SRV_002;");
   lines.push("  if (status === 405) return ERROR_CODES.GX_SRV_003;");
+  lines.push("  if (status === 408) return ERROR_CODES.GX_NET_003;");
+  lines.push("  if (status === 409) return ERROR_CODES.GX_SRV_025;");
   lines.push("  if (status === 413) return ERROR_CODES.GX_SRV_004;");
   lines.push("  if (status === 416) return ERROR_CODES.GX_SRV_022;");
   lines.push("  if (status === 426) return ERROR_CODES.GX_UPD_002;");
@@ -319,6 +321,8 @@ function renderTs() {
   lines.push("  if (status === 501) return ERROR_CODES.GX_SRV_014;");
   lines.push("  if (status === 502) return ERROR_CODES.GX_SRV_011;");
   lines.push("  if (status === 503) return ERROR_CODES.GX_SRV_009;");
+  lines.push("  if (status === 504) return ERROR_CODES.GX_SRV_023;");
+  lines.push("  if (status === 507) return ERROR_CODES.GX_SRV_024;");
   lines.push("  if (status >= 500) return ERROR_CODES.GX_SRV_012;");
   lines.push("  return ERROR_CODES.GX_NET_010;");
   lines.push("}");

@@ -102,50 +102,113 @@ impl fmt::Display for GlyphError {
 
 impl std::error::Error for GlyphError {}
 
+/// Shared by the native command layer and direct conversions. Inspect the
+/// platform error first where ErrorKind groups distinct failures together.
+pub fn io_code(err: &std::io::Error) -> &'static str {
+    #[cfg(windows)]
+    match err.raw_os_error() {
+        Some(39 | 112) => return codes::GX_FS_007,
+        Some(1295) => return codes::GX_FS_008, // ERROR_DISK_QUOTA_EXCEEDED
+        Some(19) => return codes::GX_FS_009,
+        Some(32 | 33 | 1224) => return codes::GX_FS_010,
+        Some(223) => return codes::GX_FS_011,
+        Some(123 | 161 | 206) => return codes::GX_FS_012,
+        Some(15 | 21 | 55 | 1167) => return codes::GX_FS_015,
+        Some(4) => return codes::GX_FS_016,
+        Some(8 | 14 | 1455) => return codes::GX_FS_017,
+        _ => {}
+    }
+    #[cfg(unix)]
+    match err.raw_os_error() {
+        Some(6 | 19) => return codes::GX_FS_015,
+        Some(23 | 24) => return codes::GX_FS_016,
+        _ => {}
+    }
+    io_kind_code(err.kind())
+}
+
+fn io_kind_code(kind: std::io::ErrorKind) -> &'static str {
+    use std::io::ErrorKind::*;
+    match kind {
+        NotFound => codes::GX_FS_001,
+        PermissionDenied => codes::GX_FS_002,
+        WriteZero => codes::GX_FS_003,
+        StorageFull => codes::GX_FS_007,
+        QuotaExceeded => codes::GX_FS_008,
+        ReadOnlyFilesystem => codes::GX_FS_009,
+        ResourceBusy | ExecutableFileBusy => codes::GX_FS_010,
+        FileTooLarge => codes::GX_FS_011,
+        InvalidFilename => codes::GX_FS_012,
+        AlreadyExists => codes::GX_FS_013,
+        NotADirectory | IsADirectory => codes::GX_FS_014,
+        OutOfMemory => codes::GX_FS_017,
+        DirectoryNotEmpty => codes::GX_FS_018,
+        CrossesDevices => codes::GX_FS_019,
+        TimedOut => codes::GX_NET_003,
+        ConnectionRefused => codes::GX_NET_011,
+        ConnectionReset | ConnectionAborted | NotConnected | BrokenPipe => codes::GX_NET_012,
+        NetworkUnreachable | HostUnreachable | NetworkDown => codes::GX_NET_013,
+        _ => codes::GX_FS_005,
+    }
+}
+
 impl From<std::io::Error> for GlyphError {
     fn from(err: std::io::Error) -> Self {
-        use std::io::ErrorKind::*;
-        let code = match err.kind() {
-            NotFound => codes::GX_FS_001,
-            PermissionDenied => codes::GX_FS_002,
-            TimedOut => codes::GX_NET_003,
-            ConnectionRefused | ConnectionReset | ConnectionAborted | NotConnected | BrokenPipe => {
-                codes::GX_NET_010
-            }
-            WriteZero => codes::GX_FS_003,
-            _ => codes::GX_FS_005,
-        };
-        Self::with_detail(code, err.to_string())
+        Self::with_detail(io_code(&err), err.to_string())
     }
 }
 
 #[cfg(feature = "serde_json")]
 impl From<serde_json::Error> for GlyphError {
     fn from(err: serde_json::Error) -> Self {
-        Self::with_detail(codes::GX_CFG_001, err.to_string())
+        let code = err.io_error_kind().map(io_kind_code).unwrap_or(codes::GX_CFG_001);
+        Self::with_detail(code, err.to_string())
     }
+}
+
+#[cfg(feature = "reqwest")]
+pub fn request_code(err: &reqwest::Error) -> &'static str {
+    use std::error::Error;
+    if err.is_timeout() { return codes::GX_NET_003; }
+    if err.is_redirect() { return codes::GX_NET_014; }
+    if let Some(status) = err.status() {
+        return match status.as_u16() {
+            429 => codes::GX_NET_008,
+            401 => codes::GX_AUTH_001,
+            403 => codes::GX_AUTH_019,
+            404 => codes::GX_SRV_002,
+            408 => codes::GX_NET_003,
+            409 => codes::GX_SRV_025,
+            504 => codes::GX_SRV_023,
+            507 => codes::GX_SRV_024,
+            500..=599 => codes::GX_SRV_012,
+            _ => codes::GX_NET_010,
+        };
+    }
+    let mut cause = err.source();
+    while let Some(e) = cause {
+        let message = e.to_string().to_ascii_lowercase();
+        if message.contains("dns") || message.contains("lookup address") {
+            return codes::GX_NET_004;
+        }
+        if message.contains("certificate") || message.contains("tls") {
+            return codes::GX_NET_005;
+        }
+        if let Some(io) = e.downcast_ref::<std::io::Error>() {
+            let code = io_code(io);
+            if code.starts_with("GX-NET-") { return code; }
+        }
+        cause = e.source();
+    }
+    if err.is_connect() { return codes::GX_NET_002; }
+    if err.is_decode() { return codes::GX_NET_015; }
+    codes::GX_NET_010
 }
 
 #[cfg(feature = "reqwest")]
 impl From<reqwest::Error> for GlyphError {
     fn from(err: reqwest::Error) -> Self {
-        let code = if err.is_timeout() {
-            codes::GX_NET_003
-        } else if err.is_connect() {
-            codes::GX_NET_002
-        } else if let Some(st) = err.status() {
-            match st.as_u16() {
-                429 => codes::GX_NET_008,
-                401 => codes::GX_AUTH_001,
-                403 => codes::GX_AUTH_019,
-                404 => codes::GX_SRV_002,
-                500..=599 => codes::GX_SRV_012,
-                _ => codes::GX_NET_010,
-            }
-        } else {
-            codes::GX_NET_010
-        };
-        Self::with_detail(code, err.to_string())
+        Self::with_detail(request_code(&err), err.without_url().to_string())
     }
 }
 
@@ -209,7 +272,7 @@ pub fn extract_code(text: &str) -> Option<String> {
                 if end <= len {
                     let boundary_after = end == len || !bytes[end].is_ascii_alphanumeric();
                     if boundary_after {
-                        if let Some(norm) = normalize_code(&text[i..end]) {
+                        if let Some(norm) = text.get(i..end).and_then(normalize_code) {
                             return Some(norm);
                         }
                     }
@@ -261,6 +324,8 @@ pub fn from_api_error(
         403 => codes::GX_AUTH_019,
         404 => codes::GX_SRV_002,
         405 => codes::GX_SRV_003,
+        408 => codes::GX_NET_003,
+        409 => codes::GX_SRV_025,
         413 => codes::GX_SRV_004,
         416 => codes::GX_SRV_022,
         426 => codes::GX_UPD_002,
@@ -268,6 +333,8 @@ pub fn from_api_error(
         501 => codes::GX_SRV_014,
         502 => codes::GX_SRV_011,
         503 => codes::GX_SRV_009,
+        504 => codes::GX_SRV_023,
+        507 => codes::GX_SRV_024,
         500..=599 => codes::GX_SRV_012,
         _ => codes::GX_NET_010,
     };
@@ -364,5 +431,19 @@ mod tests {
         let ge: GlyphError = io_err.into();
         assert_eq!(ge.code(), codes::GX_FS_001);
         assert!(ge.detail().unwrap().contains("missing.toml"));
+        use std::io::ErrorKind::*;
+        for (kind, expected) in [
+            (StorageFull, codes::GX_FS_007), (QuotaExceeded, codes::GX_FS_008),
+            (ReadOnlyFilesystem, codes::GX_FS_009), (OutOfMemory, codes::GX_FS_017),
+            (ConnectionReset, codes::GX_NET_012), (WriteZero, codes::GX_FS_003),
+        ] {
+            assert_eq!(io_code(&kind.into()), expected);
+        }
+        #[cfg(windows)]
+        for (raw, expected) in [(112, codes::GX_FS_007), (32, codes::GX_FS_010), (1295, codes::GX_FS_008)] {
+            assert_eq!(io_code(&std::io::Error::from_raw_os_error(raw)), expected);
+        }
+        assert_eq!(from_api_error(507, "", None), codes::GX_SRV_024);
+        assert_eq!(from_api_error(507, "account_full", None), codes::GX_SYNC_002);
     }
 }

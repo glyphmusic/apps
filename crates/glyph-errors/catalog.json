@@ -390,13 +390,13 @@
     },
 
     {
-      "code": "GX-LIB-001", "area": "LIB", "title": "Library database is corrupt", "i18n_key": "toast.config_error",
+      "code": "GX-LIB-001", "area": "LIB", "title": "Library database is corrupt", "i18n_key": "error.cause.corrupt",
       "what_happened": "Glyph could not parse the local library file. A backup copy of the broken file was kept on disk.",
       "what_to_do": "If you use a Glyph account, sign in to restore from sync. Otherwise check the backup file in Glyph's data folder.",
       "when_to_report": "Open an issue and mention what happened before the crash or shutdown."
     },
     {
-      "code": "GX-LIB-002", "area": "LIB", "title": "Could not save library", "i18n_key": "toast.config_error",
+      "code": "GX-LIB-002", "area": "LIB", "title": "Could not save library", "i18n_key": "error.cause.library",
       "what_happened": "Writing updated library or playlist data to disk failed.",
       "what_to_do": "Check that your disk has free space and Glyph's data folder is writable.",
       "when_to_report": "Open an issue if disk space and permissions are fine."
@@ -630,6 +630,18 @@
       "what_happened": "Saving changes to your profile or public playlists failed.",
       "what_to_do": "Check your internet connection and save your profile changes again.",
       "when_to_report": "Open an issue if profile updates always fail while signed in."
+    },
+    {
+      "code": "GX-SYNC-013", "area": "SYNC", "title": "Sync queue could not be saved", "i18n_key": "error.cause.outbox",
+      "what_happened": "Glyph could not record pending changes locally before sending them.",
+      "what_to_do": "Keep the app open, check local storage and retry sync.",
+      "when_to_report": "If this persists, include the code, platform and failing action. Omit private paths and credentials."
+    },
+    {
+      "code": "GX-SYNC-014", "area": "SYNC", "title": "Sync progress could not be saved", "i18n_key": "error.cause.sync_state",
+      "what_happened": "The local sync state or acknowledgement could not be written.",
+      "what_to_do": "Check local storage and retry sync before switching accounts.",
+      "when_to_report": "If this persists, include the code, platform and failing action. Omit private paths and credentials."
     },
 
     {
@@ -984,7 +996,7 @@
       "when_to_report": "No issue needed."
     },
     {
-      "code": "GX-DL-010", "area": "DL", "title": "Failed to move download folder", "i18n_key": "toast.dl_dir_failed",
+      "code": "GX-DL-010", "area": "DL", "title": "Failed to move download folder", "i18n_key": "error.cause.move",
       "what_happened": "Moving existing downloaded tracks to the new directory failed.",
       "what_to_do": "Check permissions and free space on the destination drive, then try again.",
       "when_to_report": "Open an issue if the destination is writable and has plenty of space."
@@ -994,6 +1006,36 @@
       "what_happened": "A previously saved offline file failed playback integrity checks and was removed or queued for re-download.",
       "what_to_do": "Play online or let Glyph re-download the track automatically.",
       "when_to_report": "Open an issue if freshly downloaded tracks repeatedly become damaged."
+    },
+    {
+      "code": "GX-DL-012", "area": "DL", "title": "Incomplete download", "i18n_key": "error.cause.cut",
+      "what_happened": "The audio transfer ended before the expected number of bytes arrived.",
+      "what_to_do": "Check the connection and download the song again.",
+      "when_to_report": "If this persists, include the code, platform and failing action. Omit private paths and credentials."
+    },
+    {
+      "code": "GX-DL-013", "area": "DL", "title": "Inconsistent download ranges", "i18n_key": "error.cause.range",
+      "what_happened": "The server returned a missing, invalid or changed byte range or length.",
+      "what_to_do": "Restart the download. Try another source if the same song fails again.",
+      "when_to_report": "If this persists, include the code, platform and failing action. Omit private paths and credentials."
+    },
+    {
+      "code": "GX-DL-014", "area": "DL", "title": "Download returned a document", "i18n_key": "error.cause.document",
+      "what_happened": "The server sent a web page or document in place of audio.",
+      "what_to_do": "Check for a network sign-in page and try another source.",
+      "when_to_report": "If this persists, include the code, platform and failing action. Omit private paths and credentials."
+    },
+    {
+      "code": "GX-DL-015", "area": "DL", "title": "Source changed during copy", "i18n_key": "error.cause.changed",
+      "what_happened": "The local audio file grew or shrank while Glyph was copying it.",
+      "what_to_do": "Wait for the other app to finish writing the file and retry.",
+      "when_to_report": "If this persists, include the code, platform and failing action. Omit private paths and credentials."
+    },
+    {
+      "code": "GX-DL-016", "area": "DL", "title": "Offline music index could not be saved", "i18n_key": "error.cause.index",
+      "what_happened": "Audio was copied but Glyph could not persist its entry in the local index.",
+      "what_to_do": "Check the offline folder and its permissions before importing or downloading again.",
+      "when_to_report": "If this persists, include the code, platform and failing action. Omit private paths and credentials."
     },
 
     {
@@ -1068,6 +1110,18 @@
       "what_to_do": "On Android, allow installing unknown apps for Glyph. On desktop, download and run the installer from GitHub Releases.",
       "when_to_report": "Open an issue with your OS version if installer launch keeps failing."
     },
+    {
+      "code": "GX-UPD-013", "area": "UPD", "title": "Update checksum entry missing or ambiguous", "i18n_key": "error.cause.manifest",
+      "what_happened": "The signed manifest lacks a unique valid checksum for this asset.",
+      "what_to_do": "Wait for a corrected release. Keep signature verification enabled.",
+      "when_to_report": "Report the release tag, platform and asset name."
+    },
+    {
+      "code": "GX-UPD-014", "area": "UPD", "title": "Update exceeds the size limit", "i18n_key": "error.cause.update_size",
+      "what_happened": "Glyph stopped downloading an unexpectedly large update.",
+      "what_to_do": "Check the official release for your platform.",
+      "when_to_report": "Report the release tag, platform and asset name."
+    },
 
     {
       "code": "GX-PLG-001", "area": "PLG", "title": "Plugin catalog unreachable", "i18n_key": "plugins.err.offline",
@@ -1136,7 +1190,7 @@
       "when_to_report": "Report to the theme author, or open an issue for official themes."
     },
     {
-      "code": "GX-PLG-012", "area": "PLG", "title": "Plugin settings could not be saved", "i18n_key": "plugins.setup.save_failed",
+      "code": "GX-PLG-012", "area": "PLG", "title": "Plugin settings could not be saved", "i18n_key": "error.cause.plugin_save",
       "what_happened": "Saving configuration or credentials for a plugin failed.",
       "what_to_do": "Verify all required fields are filled and check disk/keyring availability, then save again.",
       "when_to_report": "Open an issue if saving always fails."
@@ -1152,6 +1206,24 @@
       "what_happened": "The chosen background picture is unsupported, too large, or you reached the maximum number of saved backgrounds.",
       "what_to_do": "Use a PNG, JPEG, or WebP picture within the size limit, or remove an old background first.",
       "when_to_report": "No issue needed."
+    },
+    {
+      "code": "GX-PLG-015", "area": "PLG", "title": "Plugin code exceeds the size limit", "i18n_key": "error.cause.plugin_size",
+      "what_happened": "The plugin script or module exceeds the permitted size.",
+      "what_to_do": "Ask the author for a smaller package.",
+      "when_to_report": "Report persistent failures to the plugin author with the plugin version and code."
+    },
+    {
+      "code": "GX-PLG-016", "area": "PLG", "title": "Invalid plugin icon", "i18n_key": "error.cause.plugin_icon",
+      "what_happened": "An icon has an unsupported format, size or shape.",
+      "what_to_do": "Ask the plugin author to check the icon requirements.",
+      "when_to_report": "Report persistent failures to the plugin author with the plugin version and code."
+    },
+    {
+      "code": "GX-PLG-017", "area": "PLG", "title": "Plugin files missing", "i18n_key": "error.cause.plugin_missing",
+      "what_happened": "The plugin package is missing declared code or theme assets.",
+      "what_to_do": "Download a fresh package and check its contents.",
+      "when_to_report": "Report persistent failures to the plugin author with the plugin version and code."
     },
 
     {
@@ -1214,6 +1286,36 @@
       "what_to_do": "Check your network connection and retry.",
       "when_to_report": "Open an issue if this occurs repeatedly on a reliable network."
     },
+    {
+      "code": "GX-NET-011", "area": "NET", "title": "Connection refused", "i18n_key": "error.cause.refused",
+      "what_happened": "The destination rejected the connection attempt.",
+      "what_to_do": "Check the server address and port and confirm the service is running.",
+      "when_to_report": "If this persists, include the code, platform and failing action. Omit private paths and credentials."
+    },
+    {
+      "code": "GX-NET-012", "area": "NET", "title": "Connection interrupted", "i18n_key": "error.cause.reset",
+      "what_happened": "The connection closed unexpectedly during a request.",
+      "what_to_do": "Reconnect and retry the operation.",
+      "when_to_report": "If this persists, include the code, platform and failing action. Omit private paths and credentials."
+    },
+    {
+      "code": "GX-NET-013", "area": "NET", "title": "Network or host unreachable", "i18n_key": "error.cause.route",
+      "what_happened": "The system has no working route to the destination.",
+      "what_to_do": "Check the network and VPN connection and verify the host address.",
+      "when_to_report": "If this persists, include the code, platform and failing action. Omit private paths and credentials."
+    },
+    {
+      "code": "GX-NET-014", "area": "NET", "title": "Request redirection failed", "i18n_key": "error.cause.redirect",
+      "what_happened": "The client could not follow a redirect or reached the redirect limit.",
+      "what_to_do": "Check the configured address and any sign-in page on the network.",
+      "when_to_report": "If this persists, include the code, platform and failing action. Omit private paths and credentials."
+    },
+    {
+      "code": "GX-NET-015", "area": "NET", "title": "Response could not be decoded", "i18n_key": "error.cause.response",
+      "what_happened": "The server returned data in an unexpected or damaged format.",
+      "what_to_do": "Check the server version and retry.",
+      "when_to_report": "If this persists, include the code, platform and failing action. Omit private paths and credentials."
+    },
 
     {
       "code": "GX-CFG-001", "area": "CFG", "title": "Configuration file is corrupt or invalid", "i18n_key": "toast.config_error",
@@ -1222,7 +1324,7 @@
       "when_to_report": "Open an issue if Glyph corrupted config.toml without manual editing."
     },
     {
-      "code": "GX-CFG-002", "area": "CFG", "title": "Could not save settings", "i18n_key": "toast.config_error",
+      "code": "GX-CFG-002", "area": "CFG", "title": "Could not save settings", "i18n_key": "error.cause.settings",
       "what_happened": "Writing updated settings to config.toml failed.",
       "what_to_do": "Check that Glyph's data directory is writable and the disk is not full.",
       "when_to_report": "Open an issue if disk permissions and space are normal."
@@ -1263,22 +1365,28 @@
       "what_to_do": "Restart Glyph. If you are using a development build, make sure UI and backend versions match.",
       "when_to_report": "Open an issue with the command name from Details."
     },
+    {
+      "code": "GX-CFG-009", "area": "CFG", "title": "Playback session could not be saved", "i18n_key": "error.cause.session",
+      "what_happened": "The queue or playback position may be missing on the next launch.",
+      "what_to_do": "Check access to the app data folder and retry playback.",
+      "when_to_report": "If this persists, include the code, platform and failing action. Omit private paths and credentials."
+    },
 
     {
-      "code": "GX-FS-001", "area": "FS", "title": "File or folder not found", "i18n_key": "open.file_unreadable",
+      "code": "GX-FS-001", "area": "FS", "title": "File or folder not found", "i18n_key": "error.cause.missing",
       "what_happened": "The requested file or directory no longer exists at its saved path.",
       "what_to_do": "Verify the file or removable drive is still present and re-add the folder if it moved.",
       "when_to_report": "No issue needed for moved or deleted files."
     },
     {
-      "code": "GX-FS-002", "area": "FS", "title": "File permission denied", "i18n_key": "open.file_unreadable",
+      "code": "GX-FS-002", "area": "FS", "title": "File permission denied", "i18n_key": "error.cause.denied",
       "what_happened": "The operating system denied Glyph permission to read or write the file or folder.",
       "what_to_do": "Grant Glyph storage/folder permissions or choose a folder inside your user directory.",
       "when_to_report": "Open an issue if Glyph cannot access its own data directory."
     },
     {
-      "code": "GX-FS-003", "area": "FS", "title": "Folder not writable or disk full", "i18n_key": "toast.config_error",
-      "what_happened": "Glyph could not write data because the disk is full or the directory is read-only.",
+      "code": "GX-FS-003", "area": "FS", "title": "Incomplete file write", "i18n_key": "error.cause.write",
+      "what_happened": "The file writer stopped accepting data before the write finished.",
       "what_to_do": "Free disk space or choose a writable directory in Settings.",
       "when_to_report": "No issue needed when the disk is full."
     },
@@ -1289,7 +1397,7 @@
       "when_to_report": "Open an issue if a valid audio file that plays in other players fails here."
     },
     {
-      "code": "GX-FS-005", "area": "FS", "title": "Local file I/O error", "i18n_key": "toast.config_error",
+      "code": "GX-FS-005", "area": "FS", "title": "Local file I/O error", "i18n_key": "error.cause.io",
       "what_happened": "Reading or writing a local file failed unexpectedly.",
       "what_to_do": "Retry the action and check disk health or antivirus exclusions if it repeats.",
       "when_to_report": "Open an issue with the details if this happens regularly."
@@ -1299,6 +1407,84 @@
       "what_happened": "Clearing cached covers, audio cache, or downloads failed, or an unknown storage category was requested.",
       "what_to_do": "Pause playback and try clearing storage again in Settings > Storage.",
       "when_to_report": "Open an issue if clearing cache fails repeatedly."
+    },
+    {
+      "code": "GX-FS-007", "area": "FS", "title": "Device storage full", "i18n_key": "error.cause.disk_full",
+      "what_happened": "The target drive ran out of space while writing.",
+      "what_to_do": "Free space on the destination and system drives, then repeat the operation.",
+      "when_to_report": "If this persists, include the code, platform and failing action. Omit private paths and credentials."
+    },
+    {
+      "code": "GX-FS-008", "area": "FS", "title": "Local storage quota reached", "i18n_key": "error.cause.quota",
+      "what_happened": "The operating system refused a write because this user or folder reached its quota.",
+      "what_to_do": "Free space under this account or ask the administrator to raise the local quota.",
+      "when_to_report": "If this persists, include the code, platform and failing action. Omit private paths and credentials."
+    },
+    {
+      "code": "GX-FS-009", "area": "FS", "title": "Read-only storage", "i18n_key": "error.cause.readonly",
+      "what_happened": "The file system or storage medium is write protected.",
+      "what_to_do": "Check write protection or choose a writable destination.",
+      "when_to_report": "If this persists, include the code, platform and failing action. Omit private paths and credentials."
+    },
+    {
+      "code": "GX-FS-010", "area": "FS", "title": "File or folder in use", "i18n_key": "error.cause.locked",
+      "what_happened": "Another process holds a lock on the file or directory.",
+      "what_to_do": "Close other apps using the file, then retry.",
+      "when_to_report": "If this persists, include the code, platform and failing action. Omit private paths and credentials."
+    },
+    {
+      "code": "GX-FS-011", "area": "FS", "title": "File exceeds the file system limit", "i18n_key": "error.cause.size",
+      "what_happened": "The destination cannot hold a single file of this size.",
+      "what_to_do": "Choose storage that supports larger files.",
+      "when_to_report": "If this persists, include the code, platform and failing action. Omit private paths and credentials."
+    },
+    {
+      "code": "GX-FS-012", "area": "FS", "title": "Invalid or excessively long path", "i18n_key": "error.cause.path",
+      "what_happened": "The operating system rejected a file name or path.",
+      "what_to_do": "Use a shorter path without reserved characters.",
+      "when_to_report": "If this persists, include the code, platform and failing action. Omit private paths and credentials."
+    },
+    {
+      "code": "GX-FS-013", "area": "FS", "title": "Destination already exists", "i18n_key": "error.cause.exists",
+      "what_happened": "Creating a new file would overwrite an existing entry.",
+      "what_to_do": "Choose another name or an empty destination.",
+      "when_to_report": "If this persists, include the code, platform and failing action. Omit private paths and credentials."
+    },
+    {
+      "code": "GX-FS-014", "area": "FS", "title": "File and folder conflict", "i18n_key": "error.cause.type",
+      "what_happened": "A folder was expected at a file path or a file was expected at a folder path.",
+      "what_to_do": "Select the correct file or folder again.",
+      "when_to_report": "If this persists, include the code, platform and failing action. Omit private paths and credentials."
+    },
+    {
+      "code": "GX-FS-015", "area": "FS", "title": "Storage device unavailable", "i18n_key": "error.cause.drive",
+      "what_happened": "The system could not access the selected drive or device.",
+      "what_to_do": "Reconnect or unlock the drive and check the folder in Settings.",
+      "when_to_report": "If this persists, include the code, platform and failing action. Omit private paths and credentials."
+    },
+    {
+      "code": "GX-FS-016", "area": "FS", "title": "Too many open files", "i18n_key": "error.cause.handles",
+      "what_happened": "The system or Glyph ran out of file handles.",
+      "what_to_do": "Close unused apps and restart Glyph.",
+      "when_to_report": "If this persists, include the code, platform and failing action. Omit private paths and credentials."
+    },
+    {
+      "code": "GX-FS-017", "area": "FS", "title": "Insufficient memory", "i18n_key": "error.cause.memory",
+      "what_happened": "The system could not allocate enough memory to complete the operation.",
+      "what_to_do": "Close memory-intensive apps and try again with a smaller batch.",
+      "when_to_report": "If this persists, include the code, platform and failing action. Omit private paths and credentials."
+    },
+    {
+      "code": "GX-FS-018", "area": "FS", "title": "Folder still contains files", "i18n_key": "error.cause.nonempty",
+      "what_happened": "The operating system refused to remove a nonempty directory.",
+      "what_to_do": "Check for hidden files and pause other apps writing to the folder.",
+      "when_to_report": "If this persists, include the code, platform and failing action. Omit private paths and credentials."
+    },
+    {
+      "code": "GX-FS-019", "area": "FS", "title": "Move across drives refused", "i18n_key": "error.cause.cross",
+      "what_happened": "An operation required the source and destination on the same file system.",
+      "what_to_do": "Choose a folder on the same drive.",
+      "when_to_report": "If this persists, include the code, platform and failing action. Omit private paths and credentials."
     },
 
     {
@@ -1391,6 +1577,24 @@
       "what_happened": "The browser or OS denied access to the clipboard.",
       "what_to_do": "Allow clipboard access in browser site permissions or copy the text manually.",
       "when_to_report": "No issue needed."
+    },
+    {
+      "code": "GX-WEB-007", "area": "WEB", "title": "Browser storage quota reached", "i18n_key": "error.cause.browser_full",
+      "what_happened": "The browser refused to store data for this site because its quota was exhausted.",
+      "what_to_do": "Free space or increase site storage. Keep unsynced Glyph data when managing site storage.",
+      "when_to_report": "If this persists, include the code, platform and failing action. Omit private paths and credentials."
+    },
+    {
+      "code": "GX-WEB-008", "area": "WEB", "title": "Browser storage blocked", "i18n_key": "error.cause.browser_blocked",
+      "what_happened": "Site permissions or privacy settings prevented storage access.",
+      "what_to_do": "Allow site data for Glyph and try again.",
+      "when_to_report": "If this persists, include the code, platform and failing action. Omit private paths and credentials."
+    },
+    {
+      "code": "GX-WEB-009", "area": "WEB", "title": "Browser storage write failed", "i18n_key": "error.cause.browser_write",
+      "what_happened": "The browser failed to commit a local change.",
+      "what_to_do": "Keep the tab open, check storage permissions and retry the edit.",
+      "when_to_report": "If this persists, include the code, platform and failing action. Omit private paths and credentials."
     },
 
     {
@@ -1597,6 +1801,24 @@
       "what_happened": "The server rejected an unsatisfiable HTTP Range request (HTTP 416).",
       "what_to_do": "Restart playback of the song from the beginning.",
       "when_to_report": "Open an issue if seeking in the app triggers HTTP 416."
+    },
+    {
+      "code": "GX-SRV-023", "area": "SRV", "title": "Gateway timed out (HTTP 504)", "i18n_key": "error.cause.gateway",
+      "what_happened": "The gateway timed out waiting for an upstream service.",
+      "what_to_do": "Retry later and check the server status.",
+      "when_to_report": "Include the time, server version and action if this keeps happening."
+    },
+    {
+      "code": "GX-SRV-024", "area": "SRV", "title": "Server storage insufficient (HTTP 507)", "i18n_key": "error.cause.server_full",
+      "what_happened": "The remote service could not allocate storage for the request.",
+      "what_to_do": "Contact the server operator to check server storage.",
+      "when_to_report": "Include the time, server version and action if this keeps happening."
+    },
+    {
+      "code": "GX-SRV-025", "area": "SRV", "title": "Request conflict (HTTP 409)", "i18n_key": "error.cause.conflict",
+      "what_happened": "The request conflicts with the current state of a server resource.",
+      "what_to_do": "Refresh the affected item before retrying the change.",
+      "when_to_report": "Include the time, server version and action if this keeps happening."
     },
 
     {
