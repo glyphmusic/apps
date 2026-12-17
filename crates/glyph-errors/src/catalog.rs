@@ -222,7 +222,7 @@ pub mod codes {
     pub const GX_PLAY_007: &str = "GX-PLAY-007";
     /// Audio output busy or unavailable
     pub const GX_PLAY_008: &str = "GX-PLAY-008";
-    /// Audio stream link expired
+    /// Audio access refused (older versions)
     pub const GX_PLAY_009: &str = "GX-PLAY-009";
     /// Audio stream HTTP error
     pub const GX_PLAY_010: &str = "GX-PLAY-010";
@@ -254,6 +254,28 @@ pub mod codes {
     pub const GX_PLAY_023: &str = "GX-PLAY-023";
     /// Playback transfer between devices failed
     pub const GX_PLAY_024: &str = "GX-PLAY-024";
+    /// Audio request requires authorization (HTTP 401)
+    pub const GX_PLAY_025: &str = "GX-PLAY-025";
+    /// Audio request denied (HTTP 403)
+    pub const GX_PLAY_026: &str = "GX-PLAY-026";
+    /// Audio no longer available (HTTP 404 or 410)
+    pub const GX_PLAY_027: &str = "GX-PLAY-027";
+    /// Audio requests rate limited (HTTP 429)
+    pub const GX_PLAY_028: &str = "GX-PLAY-028";
+    /// Audio host failed (HTTP 5xx)
+    pub const GX_PLAY_029: &str = "GX-PLAY-029";
+    /// Audio position rejected (HTTP 416)
+    pub const GX_PLAY_030: &str = "GX-PLAY-030";
+    /// Audio transfer cut short
+    pub const GX_PLAY_031: &str = "GX-PLAY-031";
+    /// Audio ended before the expected duration
+    pub const GX_PLAY_032: &str = "GX-PLAY-032";
+    /// Stream ended before playback started
+    pub const GX_PLAY_033: &str = "GX-PLAY-033";
+    /// Audio request timed out
+    pub const GX_PLAY_034: &str = "GX-PLAY-034";
+    /// Audio decoder could not start
+    pub const GX_PLAY_035: &str = "GX-PLAY-035";
     /// No playable source found
     pub const GX_SRC_001: &str = "GX-SRC-001";
     /// Song not found on YouTube
@@ -718,6 +740,10 @@ pub mod codes {
     pub const GX_CMP_007: &str = "GX-CMP-007";
     /// Companion request invalid
     pub const GX_CMP_008: &str = "GX-CMP-008";
+    /// YouTube denied audio access after a Companion retry
+    pub const GX_CMP_009: &str = "GX-CMP-009";
+    /// Invalid or incomplete media range from YouTube
+    pub const GX_CMP_010: &str = "GX-CMP-010";
     /// Invalid JSON request to r-dlp
     pub const GX_RDLP_001: &str = "GX-RDLP-001";
     /// r-dlp request frame invalid
@@ -855,9 +881,9 @@ pub const CATALOG: &[ErrorSpec] = &[
     ErrorSpec {
         code: "GX-PLAY-009",
         area: Area::Play,
-        title: "Audio stream link expired",
+        title: "Audio access refused (older versions)",
         i18n_key: "toast.player_error",
-        what_happened: "The upstream audio URL rejected the request with HTTP 401 or 403, usually because a temporary stream signature expired.",
+        what_happened: "Earlier Glyph versions used one code for HTTP 401 and 403. New versions distinguish missing authorization (GX-PLAY-025) from access denied (GX-PLAY-026).",
         what_to_do: "Press Play again so Glyph resolves a fresh stream link.",
         when_to_report: "Open an issue if freshly resolved tracks immediately fail with this code.",
         docs_anchor: "gx-play-009",
@@ -1026,6 +1052,127 @@ pub const CATALOG: &[ErrorSpec] = &[
         what_to_do: "Make sure the target device is online, signed into the same account, and has Glyph open, then try again.",
         when_to_report: "Open an issue if both devices are online and transfers always fail.",
         docs_anchor: "gx-play-024",
+        deprecated: false,
+    },
+    ErrorSpec {
+        code: "GX-PLAY-025",
+        area: Area::Play,
+        title: "Audio request requires authorization (HTTP 401)",
+        i18n_key: "error.play.auth",
+        what_happened: "The source did not accept the credentials for this audio request.",
+        what_to_do: "Play the song again to request a new link. If you use a private server, check your sign-in.",
+        when_to_report: "Report repeated failures after signing in again. Include the source and whether playback had started.",
+        docs_anchor: "gx-play-025",
+        deprecated: false,
+    },
+    ErrorSpec {
+        code: "GX-PLAY-026",
+        area: Area::Play,
+        title: "Audio request denied (HTTP 403)",
+        i18n_key: "error.play.forbidden",
+        what_happened: "The media host refused this request. A 403 alone does not tell us whether the link expired or the host restricted access.",
+        what_to_do: "Try the song again to get a new link. If the problem persists, try a different source from Wrong song.",
+        when_to_report: "Report whether this happens on one song or many. Include the source and the time playback stopped. Never share signed media links.",
+        docs_anchor: "gx-play-026",
+        deprecated: false,
+    },
+    ErrorSpec {
+        code: "GX-PLAY-027",
+        area: Area::Play,
+        title: "Audio no longer available (HTTP 404 or 410)",
+        i18n_key: "error.play.missing",
+        what_happened: "The audio host could not find the requested stream.",
+        what_to_do: "Play the song again to refresh the link or select a different source from Wrong song.",
+        when_to_report: "Report if several fresh links from the same source fail.",
+        docs_anchor: "gx-play-027",
+        deprecated: false,
+    },
+    ErrorSpec {
+        code: "GX-PLAY-028",
+        area: Area::Play,
+        title: "Audio requests rate limited (HTTP 429)",
+        i18n_key: "error.play.limited",
+        what_happened: "The media host is limiting how often it will serve audio.",
+        what_to_do: "Wait a few minutes before trying again. Repeated retries can prolong the limit.",
+        when_to_report: "Report if the limit persists after a break. Include the source and approximate time.",
+        docs_anchor: "gx-play-028",
+        deprecated: false,
+    },
+    ErrorSpec {
+        code: "GX-PLAY-029",
+        area: Area::Play,
+        title: "Audio host failed (HTTP 5xx)",
+        i18n_key: "error.play.host",
+        what_happened: "The media host failed while serving audio.",
+        what_to_do: "Try another song or source and try this one again later.",
+        when_to_report: "Report the HTTP status, source and playback time if this keeps happening.",
+        docs_anchor: "gx-play-029",
+        deprecated: false,
+    },
+    ErrorSpec {
+        code: "GX-PLAY-030",
+        area: Area::Play,
+        title: "Audio position rejected (HTTP 416)",
+        i18n_key: "error.play.range",
+        what_happened: "The server could not serve the requested part of the audio file.",
+        what_to_do: "Start the song from the beginning. If seeking still fails, try another source.",
+        when_to_report: "Include the position and whether you were seeking or resuming playback.",
+        docs_anchor: "gx-play-030",
+        deprecated: false,
+    },
+    ErrorSpec {
+        code: "GX-PLAY-031",
+        area: Area::Play,
+        title: "Audio transfer cut short",
+        i18n_key: "error.play.incomplete",
+        what_happened: "The response ended before all requested audio bytes arrived.",
+        what_to_do: "Resume playback. If it always stops at the same time, try another source.",
+        when_to_report: "Include the song, source and stopping position. Mention if it repeats on a different network.",
+        docs_anchor: "gx-play-031",
+        deprecated: false,
+    },
+    ErrorSpec {
+        code: "GX-PLAY-032",
+        area: Area::Play,
+        title: "Audio ended before the expected duration",
+        i18n_key: "error.play.early",
+        what_happened: "The decoder reached the end of the audio while the song still had time left.",
+        what_to_do: "Resume playback or try another version of the song. For a damaged download, download it again.",
+        when_to_report: "Include the song, source, expected duration and exact stopping position.",
+        docs_anchor: "gx-play-032",
+        deprecated: false,
+    },
+    ErrorSpec {
+        code: "GX-PLAY-033",
+        area: Area::Play,
+        title: "Stream ended before playback started",
+        i18n_key: "error.play.empty",
+        what_happened: "The decoder reached the end of the stream without receiving a playable audio packet.",
+        what_to_do: "Play the song from another source. For local audio, check that the file plays in another app.",
+        when_to_report: "Report the source if new streams repeatedly fail before the first sound.",
+        docs_anchor: "gx-play-033",
+        deprecated: false,
+    },
+    ErrorSpec {
+        code: "GX-PLAY-034",
+        area: Area::Play,
+        title: "Audio request timed out",
+        i18n_key: "error.play.timeout",
+        what_happened: "The request for audio data exceeded the time limit.",
+        what_to_do: "Try again. If playback keeps pausing, set audio quality to Auto and try another source.",
+        when_to_report: "Report whether playback timed out at startup or at a specific position, and which source you used.",
+        docs_anchor: "gx-play-034",
+        deprecated: false,
+    },
+    ErrorSpec {
+        code: "GX-PLAY-035",
+        area: Area::Play,
+        title: "Audio decoder could not start",
+        i18n_key: "error.play.decoder",
+        what_happened: "Glyph could not start the audio decoder for this track.",
+        what_to_do: "Restart Glyph and play the track again.",
+        when_to_report: "Report the platform and whether the same thing happens with local files.",
+        docs_anchor: "gx-play-035",
         deprecated: false,
     },
     ErrorSpec {
@@ -3578,6 +3725,28 @@ pub const CATALOG: &[ErrorSpec] = &[
         what_to_do: "Make sure Glyph server and Companion are running compatible versions.",
         when_to_report: "Open an issue if both server and Companion are on the latest release.",
         docs_anchor: "gx-cmp-008",
+        deprecated: false,
+    },
+    ErrorSpec {
+        code: "GX-CMP-009",
+        area: Area::Cmp,
+        title: "YouTube denied audio access after a Companion retry",
+        i18n_key: "error.play.youtube_denied",
+        what_happened: "YouTube still refused the media request after Companion retried it.",
+        what_to_do: "Try another source. If you run Companion, check its YouTube connectivity and proxy status.",
+        when_to_report: "Include the time, Companion version and whether other YouTube songs work. Keep tokens and stream URLs private.",
+        docs_anchor: "gx-cmp-009",
+        deprecated: false,
+    },
+    ErrorSpec {
+        code: "GX-CMP-010",
+        area: Area::Cmp,
+        title: "Invalid or incomplete media range from YouTube",
+        i18n_key: "error.play.youtube_range",
+        what_happened: "Companion did not receive the requested part of the YouTube stream in full or received a different byte range.",
+        what_to_do: "Start the song again. If it stops at the same point, try another source.",
+        when_to_report: "Report the song and the time playback stopped, including whether you had just used seek.",
+        docs_anchor: "gx-cmp-010",
         deprecated: false,
     },
     ErrorSpec {
