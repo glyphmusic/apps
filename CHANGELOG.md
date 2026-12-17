@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.20.1 - 2026-12-17
+
+- Browsing albums and artists uses less memory. Glyph loads artwork near the visible area and picks a resolution suited to its display size.
+- Small covers that load quickly appear without a loading animation.
+- Liquid Glass releases its graphics resources when you close the last view that uses its controls.
+
 ## 0.20.0 - 2026-12-17
 
 - Glyph loads pages and panels on demand and shows long queues in batches of 40 songs.

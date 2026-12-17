@@ -3,10 +3,7 @@
   import { app } from "../state.svelte";
   import { trackKey, type Track } from "../api/types";
   import { scrolledLately } from "../scroll-intent";
-  // Shared observer so offscreen covers do not decode until near the viewport,
-  // and scrolled-far-away thumbnails unload cleanly to bound memory.
-  const callbacks = new WeakMap<Element, (visible: boolean) => void>();
-  let observer: IntersectionObserver | null = null;
+  import { artworkTier, observeArtwork } from "./artwork";
   /**
    * Low-, medium-, and high-resolution covers already shown once (kept
    * separately so a low/medium preview never prevents upgrading to high).
@@ -68,31 +65,6 @@
       }).catch(() => {}).finally(() => warming.delete(sig));
     }
   }
-  function observeVisibility(el: Element, cb: (visible: boolean) => void): () => void {
-    if (typeof IntersectionObserver === "undefined") {
-      cb(true);
-      return () => {};
-    }
-    if (!observer) {
-      // rootMargin alone stops at the nested page and shelf clips. WebViews
-      // with scrollMargin can start a cover just before it enters either.
-      const options = { rootMargin: "120px 160px", scrollMargin: "120px 160px" };
-      observer = new IntersectionObserver(
-        (entries) => {
-          for (const e of entries) {
-            callbacks.get(e.target)?.(e.isIntersecting);
-          }
-        },
-        options,
-      );
-    }
-    callbacks.set(el, cb);
-    observer.observe(el);
-    return () => {
-      callbacks.delete(el);
-      observer?.unobserve(el);
-    };
-  }
 </script>
 
 <script lang="ts">
@@ -112,17 +84,27 @@
   const key = $derived(track ? `${app.coverGeneration}:${trackKey(track)}` : "");
   const loadSig = $derived(track ? sigOf(track) : "");
   const dataSaver = $derived(Boolean(app.config?.storage?.data_saver));
-  // Largest tier worth loading for this size: a 40 px row never needs the
-  // 1000 px picture (it only filled the slow queue in front of the big covers).
-  const dpr = typeof window !== "undefined" ? Math.min(3, window.devicePixelRatio || 1) : 1;
-  const maxTier = $derived<"low" | "med" | "high">(size * dpr <= 220 ? "low" : size * dpr <= 560 ? "med" : "high");
+  // Use a larger cached tier only if the thumbnail is missing.
+  const maxTier = $derived(artworkTier(size));
   let errSig = $state("");
   let stripCoverForSig = $state("");
 
   const knownHighUrl = $derived(loadSig && loadSig !== errSig ? (knownHigh.get(loadSig) ?? null) : null);
   const knownMedUrl = $derived(!dataSaver && loadSig && loadSig !== errSig ? (knownMed.get(loadSig) ?? null) : null);
   const knownLowUrl = $derived(loadSig && loadSig !== errSig ? (knownLow.get(loadSig) ?? null) : null);
-  const knownUrl = $derived(knownHighUrl ?? knownMedUrl ?? knownLowUrl);
+  const isLocalAsset = (u: string | null) => Boolean(u && !/^https?:\/\//i.test(u)) || Boolean(u && /^https?:\/\/(?:asset\.localhost|127\.0\.0\.1|localhost)(?::\d+)?\//i.test(u));
+
+  function pick(low: string | null, med: string | null, high: string | null) {
+    // Data Saver can reuse full-size local art without a network request.
+    if (dataSaver) {
+      if (maxTier !== "low" && isLocalAsset(high)) return high;
+      return low ?? (isLocalAsset(high) ? high : null);
+    }
+    if (maxTier === "low") return low ?? med ?? high;
+    if (maxTier === "med") return med ?? high ?? low;
+    return high ?? med ?? low;
+  }
+  const knownUrl = $derived(pick(knownLowUrl, knownMedUrl, knownHighUrl));
   const knownReady = $derived(!!knownUrl && painted.has(knownUrl));
 
   let lowUrl = $state<string | null>(untrack(() => knownLowUrl));
@@ -132,24 +114,12 @@
   let unveiling = $state(false);
   let loadedKey = $state(untrack(() => (knownReady ? key : "")));
   let box: HTMLDivElement | undefined = $state();
-  let near = $state(untrack(() => !!knownUrl));
-
-  const isLocalAsset = (u: string | null) => Boolean(u && !/^https?:\/\//i.test(u)) || Boolean(u && /^https?:\/\/(?:asset\.localhost|127\.0\.0\.1|localhost)(?::\d+)?\//i.test(u));
+  let near = $state(false);
 
   const displayUrl = $derived.by(() => {
-    if (!track) return null;
-    if (dataSaver) {
-      // Under Data Saver, display already-cached local high-res art (0 network bytes),
-      // otherwise stay strictly on low quality.
-      if (knownHighUrl && isLocalAsset(knownHighUrl)) return knownHighUrl;
-      if (key === loadedKey && highUrl && isLocalAsset(highUrl)) return highUrl;
-      return knownLowUrl ?? (key === loadedKey ? lowUrl : null);
-    }
-    if (knownHighUrl) return knownHighUrl;
-    if (key === loadedKey && highUrl) return highUrl;
-    if (knownMedUrl) return knownMedUrl;
-    if (key === loadedKey && medUrl) return medUrl;
-    return knownLowUrl ?? (key === loadedKey ? lowUrl : null);
+    if (!near || !track) return null;
+    if (key !== loadedKey) return knownUrl;
+    return pick(knownLowUrl ?? lowUrl, knownMedUrl ?? medUrl, knownHighUrl ?? highUrl);
   });
   const asciiMode = $derived(Boolean(app.config?.visuals?.ascii_covers));
   const renderSrc = $derived.by(() => {
@@ -180,11 +150,22 @@
   const showUnveil = $derived(!knownReady && unveiling);
 
   let timedOut = $state(false);
+  // Fast thumbnails often finish before a shimmer has painted a useful
+  // frame. Avoid allocating an animated layer and blur for each cache hit.
+  const waiting = $derived(near && ((displayPhase === "loading" && !timedOut)
+    || (asciiMode && !!displayUrl && !renderSrc)));
+  let showLoader = $state(false);
   $effect(() => {
-    if (!track) { near = false; return; }
-    if (size >= 180) { near = true; return; }
+    void key;
+    showLoader = waiting && size > 220;
+    if (!waiting || size > 220) return;
+    const timer = setTimeout(() => { showLoader = true; }, 150);
+    return () => clearTimeout(timer);
+  });
+
+  $effect(() => {
     if (!box) return;
-    return observeVisibility(box, (visible) => {
+    return observeArtwork(box, (visible) => {
       near = visible;
       if (!visible) {
         loadedKey = "";
@@ -224,13 +205,15 @@
     const seenMed = !ds && !useStripped ? knownMed.get(sig) ?? null : null;
     const seenLow = !useStripped ? knownLow.get(sig) ?? null : null;
 
-    const sameTrack = k === loadedKey;
+    // Updating loadedKey below must not restart this effect and issue the
+    // same local lookup twice before the first response arrives.
+    const sameTrack = untrack(() => k === loadedKey);
     if (!sameTrack) {
       loadedKey = k;
       lowUrl = seenLow;
       medUrl = seenMed;
       highUrl = seenHigh;
-      phase = painted.has(seenHigh ?? seenMed ?? seenLow ?? "") ? "ready" : "loading";
+      phase = painted.has(untrack(() => pick(seenLow, seenMed, seenHigh)) ?? "") ? "ready" : "loading";
       timedOut = false;
       unveiling = false;
     } else if (ds) {
@@ -459,7 +442,7 @@
         swap++;
         clearTimeout(underTimer);
         underTimer = setTimeout(() => { under = null; }, 520);
-      } else if (k !== prevKey) {
+      } else if (!src || k !== prevKey) {
         clearTimeout(underTimer);
         under = null;
       }
@@ -479,7 +462,7 @@
     phase = "ready";
     timedOut = false;
     clearTimeout(veilTimer);
-    if (!fx.reduce && !scrolledLately()) {
+    if (showLoader && !fx.reduce && !scrolledLately()) {
       unveiling = true;
       veilTimer = setTimeout(() => { unveiling = false; }, 480);
     } else {
@@ -489,16 +472,15 @@
   function onImgError() {
     if (!box?.isConnected) return;
     const sig = untrack(() => loadSig);
+    const failed = displayUrl;
     errSig = sig;
-    if (displayUrl && displayUrl === highUrl && ((medUrl && medUrl !== highUrl) || (lowUrl && lowUrl !== highUrl))) {
-      knownHigh.delete(sig);
-      highUrl = null;
-      return;
-    }
-    if (displayUrl && displayUrl === medUrl && lowUrl && lowUrl !== medUrl) {
-      knownMed.delete(sig);
-      medUrl = null;
-      return;
+    // A cached file can disappear. Keep any other usable tier, even
+    // when several tiers pointed at the same local file.
+    if (failed) {
+      if (failed === lowUrl) { knownLow.delete(sig); lowUrl = null; }
+      if (failed === medUrl) { knownMed.delete(sig); medUrl = null; }
+      if (failed === highUrl) { knownHigh.delete(sig); highUrl = null; }
+      if (pick(lowUrl, medUrl, highUrl)) return;
     }
     knownLow.delete(sig);
     knownMed.delete(sig);
@@ -527,9 +509,9 @@
 <div class="cv" bind:this={box} data-artwork={r >= size / 2 ? "round" : "cover"}
   style:width="{size}px" style:height="{size}px" style:--cv-corner={round ? `${r}px` : cornerPx(r)}
   style:border-radius="calc(var(--cv-corner) * var(--cv-extent, 1))" style:--cv-blur="{Math.round(Math.min(14, Math.max(3, size * 0.08)))}px">
-  {#if near && ((displayPhase === "loading" && !timedOut) || showUnveil || (asciiMode && displayUrl && !renderSrc))}
+  {#if near && (showLoader || showUnveil)}
     <Skeleton w={size} h={size} radius={r} id={key} />
-  {:else if displayPhase === "none" || (displayPhase === "loading" && timedOut)}
+  {:else if near && (displayPhase === "none" || (displayPhase === "loading" && timedOut))}
     <div class="ph">
       {#if size >= 28}<canvas use:paintPh={{ s: size, seed: key || track?.title || "track", isz: phIconSize }} aria-hidden="true"></canvas>{/if}
       <span class="ic"><Icon name="music-2" size={phIconSize} color="var(--faint)" /></span>

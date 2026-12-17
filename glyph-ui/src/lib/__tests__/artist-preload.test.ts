@@ -17,7 +17,7 @@ it("shares an artist preload and retries a stats-only response after the cooldow
     constructor() { images.push(this as unknown as HTMLImageElement); }
   });
   const page = { name: "Ceci", tracks: [], releases: [], similar: [], loading: false, info: { fans: 2600 } };
-  call.mockResolvedValueOnce(page).mockResolvedValueOnce({ ...page, info: { banner_medium: "banner.jpg" } });
+  call.mockResolvedValueOnce(page).mockResolvedValueOnce({ ...page, info: { banner_low: "small.jpg", banner_medium: "banner.jpg", banner: "full.jpg" } });
   vi.useFakeTimers();
   try {
     await Promise.all([state.preloadArtist("Ceci"), state.preloadArtist("Ceci")]);

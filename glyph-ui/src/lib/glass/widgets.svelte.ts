@@ -26,19 +26,32 @@ type Tile = {
 const tiles = new Set<Tile>();
 const pad = 24;
 let nextId = 0;
-let atlas: HTMLCanvasElement;
+let atlas: HTMLCanvasElement | undefined;
 let renderer: Widgets | undefined;
 let loading = false;
 let failed = false;
 let frame = 0;
 let active: { tile: Tile; pointer: PointerEvent; start?: PointerEvent } | undefined;
 
+function disposeRenderer() {
+  cancelAnimationFrame(frame);
+  frame = 0;
+  const old = renderer;
+  renderer = undefined;
+  if (atlas) atlas.width = atlas.height = 0;
+  atlas = undefined;
+  old?.free();
+}
+
 function fallback(error: unknown) {
   failed = true;
+  active = undefined;
   for (const tile of tiles) {
     delete tile.node.dataset.rustGlass;
     tile.ctx.canvas.remove();
   }
+  tiles.clear();
+  disposeRenderer();
   console.warn("Rust Glass unavailable, using DOM controls", error);
 }
 
@@ -47,10 +60,13 @@ async function load() {
   loading = true;
   try {
     const { default: init, Widgets } = await import("./runtime/rust_glass");
+    if (!tiles.size) return;
     await init();
+    if (!tiles.size) return;
     atlas = document.createElement("canvas");
     renderer = await Widgets.create(atlas);
-    schedule();
+    if (tiles.size) schedule();
+    else disposeRenderer();
   } catch (error) {
     fallback(error);
   } finally {
@@ -65,7 +81,7 @@ function schedule(tile?: Tile) {
 
 function draw(now: number) {
   frame = 0;
-  if (!renderer || failed) return;
+  if (!renderer || !atlas || failed) return;
   // Keep the last frame in each canvas. Animating one slider should not
   // re-render every other slider, label and switch in the settings window.
   const rows = [...tiles].filter(t => (t.dirty || t === active?.tile) && t.visible && t.width && t.height);
@@ -173,6 +189,7 @@ export function rustWidget(node: HTMLElement, state: () => Control | false) {
     const resize = new ResizeObserver(() => measure(tile));
     const visibility = new IntersectionObserver(([entry]) => {
       tile.visible = entry.isIntersecting;
+      if (tile.visible && tiles.has(tile)) void load();
       schedule(tile);
     });
     const events = new AbortController();
@@ -186,7 +203,12 @@ export function rustWidget(node: HTMLElement, state: () => Control | false) {
       release();
       resize.disconnect();
       visibility.disconnect();
-      if (tiles.delete(tile)) renderer?.remove(tile.id);
+      if (tiles.delete(tile) && renderer) {
+        renderer.remove(tile.id);
+        // A view change may mount replacements in the same Svelte flush.
+        // Otherwise release the WebGPU surface and font atlas with the last control.
+        if (!tiles.size) queueMicrotask(() => { if (!tiles.size) disposeRenderer(); });
+      }
       delete node.dataset.rustGlass;
       canvas.remove();
     }
@@ -214,7 +236,6 @@ export function rustWidget(node: HTMLElement, state: () => Control | false) {
         tiles.add(tile);
         resize.observe(node);
         visibility.observe(node);
-        load();
         measure(tile);
       } else if (control.kind === "tabs" || (control.kind === "slider" &&
         previous.kind === "slider" && control.vertical !== previous.vertical)) {

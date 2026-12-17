@@ -1,8 +1,7 @@
 <script lang="ts">
-  // Progressive 3-tier image (low -> medium -> high): paints `low` immediately
-  // so the user never waits on a blank frame, sharpens to `medium`, and swaps
-  // cleanly to `high` with zero flicker once decoded. Under Data Saver
-  // (`dataSaver = true`), `medium` and `high` are never requested.
+  // Keep the layout box while offscreen. Only decode tiers the visible
+  // portrait can use, with larger files as fallback for missing previews.
+  import { artworkTier, observeArtwork } from "./artwork";
   import { app } from "../state.svelte";
   import { untrack } from "svelte";
   import { fx } from "../ui.svelte";
@@ -29,12 +28,28 @@
     onerror?: (failedUrl: string) => void;
   } = $props();
 
-  const targetHigh = $derived(!dataSaver && high && high !== low ? high : null);
-  const targetMedium = $derived(!dataSaver && medium && medium !== low && medium !== targetHigh ? medium : null);
+  let el: HTMLImageElement | undefined = $state();
+  let width = $state(0);
+  let near = $state(false);
+  $effect(() => {
+    if (el) return observeArtwork(el, visible => { near = visible; });
+  });
   let readyMedium = $state<string | null>(null);
   let readyHigh = $state<string | null>(null);
   let failedLow = $state<string | null>(null);
   let failedMedium = $state<string | null>(null);
+
+  const tier = $derived(artworkTier(width));
+  const preview = $derived(near && low !== failedLow ? low : null);
+  const targetMedium = $derived.by(() => {
+    if (!near || dataSaver || (tier === "low" && preview)) return null;
+    return medium !== preview && medium !== failedLow && medium !== failedMedium ? medium : null;
+  });
+  const targetHigh = $derived.by(() => {
+    if (!near || dataSaver || high === failedLow || high === failedMedium) return null;
+    if (tier !== "high" && (targetMedium || (tier === "low" && preview))) return null;
+    return high !== preview && high !== targetMedium ? high : null;
+  });
 
   $effect(() => {
     const m = targetMedium;
@@ -67,7 +82,7 @@
     im.onerror = () => {
       if (alive) {
         failedMedium = m;
-        if (!low && !h) onerror?.(m);
+        if (!preview && !high) onerror?.(m);
       }
     };
     im.src = m;
@@ -107,7 +122,7 @@
       else promote();
     };
     im.onerror = () => {
-      if (alive && !low && !targetMedium) onerror?.(h);
+      if (alive && !preview && !targetMedium) onerror?.(h);
     };
     im.src = h;
     return () => {
@@ -119,20 +134,14 @@
   });
 
   const activeSrc = $derived.by(() => {
-    if (!dataSaver) {
-      if (targetHigh && (readyHigh === targetHigh || app.isImageWarm(targetHigh))) return targetHigh;
-      if (targetMedium && targetMedium !== failedMedium && (readyMedium === targetMedium || app.isImageWarm(targetMedium))) return targetMedium;
-      if (low && low !== failedLow) return low;
-      if (targetMedium && targetMedium !== failedMedium) return targetMedium;
-      return high ?? medium ?? low;
-    }
-    return low ?? medium ?? high;
+    if (!near) return null;
+    if (targetHigh && (readyHigh === targetHigh || app.isImageWarm(targetHigh))) return targetHigh;
+    if (targetMedium && (readyMedium === targetMedium || app.isImageWarm(targetMedium))) return targetMedium;
+    return preview ?? targetMedium ?? targetHigh;
   });
 
-  // First picture comes out of a blur; a sharper tier un-blurs in place.
-  // Pictures already shown before skip the first part.
-  let el: HTMLImageElement | undefined = $state();
-  let seen = $state(untrack(() => Boolean(activeSrc && app.isImageWarm(activeSrc))));
+  // First picture fades in. Sharper tiers replace it in place.
+  let seen = $state(false);
   let look = $state<"" | "in" | "sharpen">("");
   let lastSrc: string | null = null;
   const still = $derived(fx.still || fx.reduce);
@@ -141,7 +150,10 @@
     untrack(() => {
       // A sharper tier is decoded ahead (warm): un-blur in place. A picture
       // not loaded yet is another one: hide it and fade it in once it loads.
-      if (src && lastSrc && src !== lastSrc && seen) {
+      if (!src || !lastSrc) {
+        seen = !!src && app.isImageWarm(src);
+        look = "";
+      } else if (src !== lastSrc && seen) {
         if (app.isImageWarm(src)) { if (!still) look = "sharpen"; }
         else { seen = false; look = ""; }
       }
@@ -150,7 +162,7 @@
   });
   $effect(() => {
     // Loaded before the handler was attached (cache): show it.
-    if (el && el.complete && el.naturalWidth > 0 && !seen) {
+    if (activeSrc && el && el.complete && el.naturalWidth > 0 && !seen) {
       seen = true;
       if (!fx.reduce) look = "in";
     }
@@ -168,21 +180,23 @@
   function handleError(event: Event) {
     if (!(event.currentTarget as HTMLImageElement).isConnected) return;
     if (!activeSrc) return;
-    if (activeSrc === low && !dataSaver) {
+    const failed = activeSrc;
+    if (failed === low && !dataSaver) {
       failedLow = low;
-      if (targetMedium || high) return;
+      if (targetMedium || targetHigh) return;
     }
-    if (activeSrc === targetMedium && !dataSaver) {
+    if (failed === targetMedium && !dataSaver) {
       failedMedium = targetMedium;
-      if (high) return;
+      if (targetHigh) return;
     }
-    onerror?.(activeSrc);
+    onerror?.(failed);
   }
 </script>
 
-{#if activeSrc}
+{#if low || medium || high}
   <img
     bind:this={el}
+    bind:clientWidth={width}
     class="{className} pi"
     class:pi-wait={!seen && !fx.reduce}
     class:pi-in={look === "in"}
@@ -190,7 +204,7 @@
     class:pi-sharpen={look === "sharpen"}
     onanimationend={() => (look = "")}
     {style}
-    src={activeSrc}
+    src={activeSrc ?? undefined}
     {alt}
     {draggable}
     decoding={app.isImageWarm(activeSrc) ? "sync" : "async"}

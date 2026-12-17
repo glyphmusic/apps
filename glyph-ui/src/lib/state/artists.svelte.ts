@@ -90,17 +90,7 @@ export class ArtistState {
     this.artists[k] = merged;
     if (alias && alias !== k) this.artists[alias] = merged;
     const ds = Boolean(this.host.config.storage?.data_saver);
-    if (ds) {
-      if (merged.info?.banner_low) this.warmImage(merged.info.banner_low);
-      if (merged.info?.photo_low) this.warmImage(merged.info.photo_low);
-    } else {
-      if (merged.info?.banner_low) this.warmImage(merged.info.banner_low);
-      if (merged.info?.banner_medium) this.warmImage(merged.info.banner_medium);
-      if (merged.info?.banner) this.warmImage(merged.info.banner);
-      if (merged.info?.photo_low) this.warmImage(merged.info.photo_low);
-      if (merged.info?.photo_medium) this.warmImage(merged.info.photo_medium);
-      if (merged.info?.photo) this.warmImage(merged.info.photo);
-    }
+    this.warmArtistPreview(merged);
     if (!merged.loading && !merged.info_loading && merged.tracks.length > 0 && merged.info) {
       const stamp = `${ds ? "1" : "0"}:${Date.now()}`;
       this.artistFreshAt.set(k, stamp);
@@ -244,6 +234,16 @@ export class ArtistState {
     this.fetchArtist(name, true);
   }
 
+  // The queue preloads several artists. A preview is enough until a view
+  // actually needs the full banner or portrait.
+  private warmArtistPreview(page: ArtistPage) {
+    const info = page.info;
+    if (!info) return;
+    const saver = this.host.config.storage?.data_saver;
+    this.warmImage(saver ? info.banner_low : info.banner_medium || info.banner_low || info.banner);
+    this.warmImage(saver ? info.photo_low : info.photo_low || info.photo_medium || info.photo);
+  }
+
   /** Pre-decodes an artist banner or portrait so opening Now Playing or Artist shows it immediately. */
   warmImage(url: string | null | undefined) {
     if (!url || typeof Image === "undefined") return;
@@ -310,9 +310,7 @@ export class ArtistState {
     const existing = this.artists[k];
     const info = existing?.info;
     if (existing && !existing.loading && !existing.info_loading && (info?.banner || info?.banner_medium || info?.banner_low)) {
-      this.warmImage(info.banner_medium || info.banner_low || info.banner);
-      if (info.banner) this.warmImage(info.banner);
-      if (existing.info?.photo) this.warmImage(existing.info.photo);
+      this.warmArtistPreview(existing);
       this.artistPreloadDone[k] = true;
       return Promise.resolve(existing);
     }
@@ -350,7 +348,7 @@ export class ArtistState {
     const people = trackPeople(track);
     const main = people[0]?.name ?? primaryArtist(track.artist);
     for (const feat of people.slice(1)) {
-      const p = this.artistPhoto(feat.name);
+      const p = this.artistPhotoPair(feat.name).low;
       if (p) this.warmImage(p);
     }
     return main ? this.preloadArtist(main) : Promise.resolve(null);
@@ -383,7 +381,7 @@ export class ArtistState {
           const main = people[0]?.name ?? primaryArtist(tr.artist);
           const k = main.trim().toLowerCase();
           for (const feat of people.slice(1)) {
-            const p = this.artistPhoto(feat.name);
+            const p = this.artistPhotoPair(feat.name).low;
             if (p) this.warmImage(p);
           }
           if (k && !seenMain.has(k)) {
@@ -509,7 +507,6 @@ export class ArtistState {
         }
         if (!ds && high && !this.failedPhotoUrls.has(high)) {
           this.artistPhotos[k] = high;
-          this.warmImage(high);
           saveArtistPhotos($state.snapshot(this.artistPhotos) as Record<string, string | null>);
         }
         this.artistPhotoSettled[k] = true;
