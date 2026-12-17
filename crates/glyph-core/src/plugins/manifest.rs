@@ -945,11 +945,13 @@ pub(super) fn protected(key: &str) -> bool {
     PROTECTED_KEYS.iter().any(|p| key.starts_with(p))
 }
 
-/// `api.example.com` or `*.example.com`: lowercase DNS name, no port or path.
+/// `api.example.com` or `*.example.com`: lowercase DNS name, no port, path or IP literal.
 pub fn valid_host(host: &str) -> bool {
     let name = host.strip_prefix("*.").unwrap_or(host);
     (3..=253).contains(&name.len())
         && name.contains('.')
+        && name.parse::<std::net::IpAddr>().is_err()
+        && name.rsplit('.').next().is_some_and(|tld| !tld.bytes().all(|b| b.is_ascii_digit()))
         && name.split('.').all(|l| !l.is_empty() && l.len() <= 63 && !l.starts_with('-') && !l.ends_with('-') && l.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-'))
 }
 

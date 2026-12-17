@@ -295,11 +295,16 @@ function updateInks() {
   // Not while a page scrolls: reading where the text sits would cost the
   // scroll a frame; the next check comes a moment later.
   if (!glow || document.hidden || glow.isPaused() || holdingStill() || scrolledLately() || inked.size === 0) return;
+  // Batch all layout reads before class writes to avoid forced synchronous reflows.
+  const updates: [HTMLElement, boolean][] = [];
   for (const el of inked) {
     const lum = glow.lumAt(el.getBoundingClientRect());
     if (lum == null) continue;
     const v = Math.min(1, Math.max(0, lum)), lin = v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
-    el.classList.toggle("ink-dark", lin > 0.22);
+    updates.push([el, lin > 0.22]);
+  }
+  for (let i = 0; i < updates.length; i++) {
+    updates[i][0].classList.toggle("ink-dark", updates[i][1]);
   }
 }
 /** `use:ink` on text that sits on the background. */

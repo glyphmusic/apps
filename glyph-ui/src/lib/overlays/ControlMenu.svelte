@@ -10,7 +10,7 @@
   // Menus: sleep (timer minutes, end of song, off), sort (lists), mini (card
   // / bar / close), repeat, shuffle, back / forward (10 s, 30 s, restart /
   // previous / next), volume (output, Connect, channels, mute).
-  import { liquid } from "../glass/glass.svelte";
+  import { glassActive, liquid } from "../glass/glass.svelte";
   import { fade, fly } from "svelte/transition";
   import { cubicOut } from "svelte/easing";
   import Icon from "../components/Icon.svelte";
@@ -121,7 +121,7 @@
       }
       case "sleep": {
         const s = app.sleep;
-        void app.clock;
+        void app.secondClock;
         out.push({ kind: "caption", text: s?.endOfSong ? t("sleep.status.song") : s?.until ? tf("sleep.status.left", { time: sleepCountdown(s.until - Date.now()) }) : t("sleep.title") });
         for (const mins of SLEEP_MINUTES) choice("timer", sleepLabel(mins), s?.mins === mins, () => setSleep(mins));
         choice("music-2", t("sleep.end_of_song"), !!s?.endOfSong, () => setSleep("song"));
@@ -134,7 +134,7 @@
       }
       case "more": {
         const s = app.sleep;
-        void app.clock;
+        void app.secondClock;
         const sleepText = s?.endOfSong
           ? t("sleep.status.song")
           : s?.until
@@ -277,7 +277,7 @@
   function sleepRows(): Row[] {
     const out: Row[] = [];
     const s = app.sleep;
-    void app.clock;
+    void app.secondClock;
     const choice = (icon: string, label: string, on: boolean, run: () => void) => out.push({ kind: "row", icon, label, on, run: pick(run) });
     const plain = (icon: string, label: string, run: () => void, danger = false) => out.push({ kind: "row", icon, label, danger, run: pick(run) });
     out.push({ kind: "caption", text: s?.endOfSong ? t("sleep.status.song") : s?.until ? tf("sleep.status.left", { time: sleepCountdown(s.until - Date.now()) }) : t("sleep.title") });
@@ -329,7 +329,7 @@
         onpointerenter={!mobile ? () => { if (r.submenu) openSub(r.submenu); else scheduleCloseSub(); } : undefined}
         onpointerleave={!mobile && r.submenu ? scheduleCloseSub : undefined}
       >
-        <Icon name={r.icon} size={mobile ? 18 : 15} />
+        <Icon name={r.icon} size={mobile || glassActive() ? 18 : 15} />
         <span class="lb trunc">{r.label}</span>
         {#if r.submenu && !mobile}
           <Icon name="chevron-right" size={14} color="rgba(255, 255, 255, .45)" />
@@ -429,7 +429,7 @@
                 <div class="sep"></div>
               {:else if r.kind === "row"}
                 <button class="item" class:on={r.on} class:danger={r.danger} role="menuitem" onclick={r.run}>
-                  <Icon name={r.icon} size={15} />
+                  <Icon name={r.icon} size={glassActive() ? 18 : 15} />
                   <span class="lb trunc">{r.label}</span>
                   {#if r.on}<Icon name="check" size={14} color="var(--accent)" />{/if}
                 </button>

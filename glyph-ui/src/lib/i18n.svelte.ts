@@ -1,9 +1,10 @@
 // UI strings from glyph-apps/assets/i18n/*.toml (same files as the Rust
 // app). English is bundled eagerly as the instant fallback; other locales load
 // on demand in their own chunks so startup stays lean.
-import enSrc from "$assets/i18n/en.toml?raw";
+// Compiled at build time via `?i18n` so runtime boot does zero regex parsing.
+import enTable from "$assets/i18n/en.toml?i18n";
 
-const loaders = import.meta.glob(["$assets/i18n/*.toml", "!$assets/i18n/en.toml"], { query: "?raw", import: "default" }) as Record<string, () => Promise<string>>;
+const loaders = import.meta.glob(["$assets/i18n/*.toml", "!$assets/i18n/en.toml"], { query: "?i18n", import: "default" }) as Record<string, () => Promise<Record<string, string>>>;
 
 export const LANGS = [
   ["en", "English"], ["af", "Afrikaans"], ["de", "Deutsch"], ["es", "Español"], ["fr", "Français"], ["it", "Italiano"],
@@ -11,29 +12,14 @@ export const LANGS = [
 ] as const;
 
 const KNOWN = new Set<string>(LANGS.map(([code]) => code));
-const loaderByLang = new Map<string, () => Promise<string>>();
+const loaderByLang = new Map<string, () => Promise<Record<string, string>>>();
 for (const [path, load] of Object.entries(loaders)) {
   const code = path.split("/").pop()!.replace(".toml", "");
   if (code !== "en") loaderByLang.set(code, load);
 }
 
-function unescape(s: string): string {
-  return s.replace(/\\(u[0-9a-fA-F]{4}|U[0-9a-fA-F]{8}|.)/g, (_, c: string) => {
-    if (c[0] === "u" || c[0] === "U") return String.fromCodePoint(parseInt(c.slice(1), 16));
-    return ({ n: "\n", t: "\t", r: "\r", '"': '"', "\\": "\\", b: "\b", f: "\f" } as Record<string, string>)[c] ?? c;
-  });
-}
-
-/** The language files are flat `"key" = "value"` tables. */
-function parse(src: string): Map<string, string> {
-  const m = new Map<string, string>();
-  const re = /^\s*"((?:[^"\\]|\\.)*)"\s*=\s*"((?:[^"\\]|\\.)*)"\s*$/gm;
-  for (let r; (r = re.exec(src)); ) m.set(unescape(r[1]), unescape(r[2]));
-  return m;
-}
-
-const en = parse(enSrc);
-const tables = new Map<string, Map<string, string>>([["en", en]]);
+const en: Record<string, string> = enTable;
+const tables = new Map<string, Record<string, string>>([["en", en]]);
 const loading = new Set<string>();
 let loadedRev = $state(0);
 
@@ -42,8 +28,8 @@ function ensureLoaded(code: string) {
   const load = loaderByLang.get(code);
   if (!load) return;
   loading.add(code);
-  load().then((src) => {
-    tables.set(code, parse(src));
+  load().then((table) => {
+    tables.set(code, table);
     loadedRev += 1;
   }).catch(() => {}).finally(() => {
     loading.delete(code);
@@ -71,7 +57,7 @@ export function setOverrides(o: Record<string, Record<string, string>>) { overri
 
 export function t(key: string): string {
   void loadedRev;
-  return overrides[lang]?.[key] ?? tables.get(lang)?.get(key) ?? overrides.en?.[key] ?? en.get(key) ?? key;
+  return overrides[lang]?.[key] ?? tables.get(lang)?.[key] ?? overrides.en?.[key] ?? en[key] ?? key;
 }
 
 /** Translated string with `{name}` placeholders. */

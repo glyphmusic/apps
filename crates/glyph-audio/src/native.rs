@@ -596,9 +596,9 @@ fn decode_thread(
     }
 }
 
-/// rodio source fed from the decode thread. Never blocks the audio thread:
-/// on underrun it emits silence; it ends once the decoder is gone and drained.
-pub struct TrackSource {
+/// Core decode/EQ/spatial stage separated from outer resampler/FX so
+/// `TrackSource::next` borrows disjoint fields with zero per-frame struct moves.
+struct CoreSource {
     rx: Receiver<Chunk>,
     cur: Vec<f32>,
     idx: usize,
@@ -615,17 +615,24 @@ pub struct TrackSource {
     tap_acc: f32,
     tap_n: usize,
     counter: u32,
-    /// Samples handed out since the last `beat`.
-    pulled: u32,
     silence_remaining: usize,
     starving: bool,
     level: crate::loudness::Leveller,
     eq: crate::eq::Equalizer,
     /// Mono / stereo / spatial rendering of each decoded frame.
     render: crate::spatial::Renderer,
-    out_channels: ChannelCount,
-    /// One decoded frame and the rendered frame being handed out.
+    /// One decoded frame at the song's channel layout.
     frame_in: Vec<f32>,
+}
+
+/// rodio source fed from the decode thread. Never blocks the audio thread:
+/// on underrun it emits silence; it ends once the decoder is gone and drained.
+pub struct TrackSource {
+    core: CoreSource,
+    /// Samples handed out since the last `beat`.
+    pulled: u32,
+    out_channels: ChannelCount,
+    /// The rendered frame being handed out.
     frame_out: Vec<f32>,
     out_idx: usize,
     /// To the output device's rate (None: same rate, or not known).
@@ -645,37 +652,41 @@ impl TrackSource {
         let resample = crate::resample::Resampler::new(opened.rate.get(), out_rate.get(), out_channels.get() as usize);
         let fx = Some(crate::fx::Processor::new(out_rate.get(), out_channels.get() as usize));
         Self {
+            core: CoreSource {
+                rx: opened.rx,
+                cur: Vec::new(),
+                idx: 0,
+                base_frame: 0,
+                gen: 0,
+                channels: opened.channels,
+                rate: opened.rate,
+                duration: opened.duration,
+                ctl: opened.ctl,
+                shared,
+                tap,
+                tap_local: Vec::with_capacity(TAP_KEEP),
+                tap_acc: 0.0,
+                tap_n: 0,
+                counter: 0,
+                silence_remaining: 0,
+                starving: false,
+                level,
+                eq,
+                render,
+                frame_in: vec![0.0; opened.channels.get() as usize],
+            },
             resample,
             fx,
             out_rate,
-            render,
             out_channels,
-            frame_in: vec![0.0; opened.channels.get() as usize],
             frame_out: vec![0.0; out_channels.get() as usize],
             out_idx: usize::MAX,
-            rx: opened.rx,
-            cur: Vec::new(),
-            idx: 0,
-            base_frame: 0,
-            gen: 0,
-            channels: opened.channels,
-            rate: opened.rate,
-            duration: opened.duration,
-            ctl: opened.ctl,
-            shared,
-            tap,
-            tap_local: Vec::with_capacity(TAP_KEEP),
-            tap_acc: 0.0,
-            tap_n: 0,
-            counter: 0,
             pulled: 0,
-            silence_remaining: 0,
-            starving: false,
-            level,
-            eq,
         }
     }
+}
 
+impl CoreSource {
     fn publish_pos(&self) {
         let ch = self.channels.get() as usize;
         let frame = self.base_frame + (self.idx / ch) as u64;
@@ -697,7 +708,7 @@ impl TrackSource {
     }
 }
 
-impl Drop for TrackSource {
+impl Drop for CoreSource {
     fn drop(&mut self) {
         self.ctl.recycle(std::mem::take(&mut self.cur));
         self.ctl.recycle(std::mem::take(&mut self.tap_local));
@@ -712,8 +723,8 @@ impl TrackSource {
         self.frame_out = vec![0.0; r.out_channels() as usize];
         self.resample = None;
         self.fx = None;
-        self.out_rate = self.rate;
-        self.render = r;
+        self.out_rate = self.core.rate;
+        self.core.render = r;
         self
     }
 }
@@ -727,22 +738,21 @@ impl Iterator for TrackSource {
         self.pulled += 1;
         if self.pulled >= 1024 {
             self.pulled = 0;
-            self.shared.beat.fetch_add(1, Ordering::Relaxed);
+            self.core.shared.beat.fetch_add(1, Ordering::Relaxed);
         }
         if self.out_idx < self.frame_out.len() {
             let s = self.frame_out[self.out_idx];
             self.out_idx += 1;
             return Some(s);
         }
-        let mut out = std::mem::take(&mut self.frame_out);
-        let more = if let Some(mut fx) = self.fx.take() {
-            let m = fx.next_frame(&mut out, |f| self.next_resampled_frame(f));
-            self.fx = Some(fx);
-            m
-        } else {
-            self.next_resampled_frame(&mut out)
+        let core = &mut self.core;
+        let out = &mut self.frame_out;
+        let more = match (self.fx.as_mut(), self.resample.as_mut()) {
+            (Some(fx), Some(rs)) => fx.next_frame(out, |f| rs.next_frame(f, |g| core.render_frame(g))),
+            (Some(fx), None) => fx.next_frame(out, |f| core.render_frame(f)),
+            (None, Some(rs)) => rs.next_frame(out, |f| core.render_frame(f)),
+            (None, None) => core.render_frame(out),
         };
-        self.frame_out = out;
         if !more {
             return None;
         }
@@ -751,18 +761,7 @@ impl Iterator for TrackSource {
     }
 }
 
-impl TrackSource {
-    /// Pulls one rendered frame at the output device rate (before FX).
-    fn next_resampled_frame(&mut self, out: &mut [f32]) -> bool {
-        if let Some(mut rs) = self.resample.take() {
-            let more = rs.next_frame(out, |f| self.render_frame(f));
-            self.resample = Some(rs);
-            more
-        } else {
-            self.render_frame(out)
-        }
-    }
-
+impl CoreSource {
     /// Decodes, filters and renders one frame at the song's rate into `out`.
     /// `false` at the end of the song.
     fn render_frame(&mut self, out: &mut [f32]) -> bool {
@@ -954,7 +953,7 @@ impl Source for TrackSource {
         self.out_rate
     }
     fn total_duration(&self) -> Option<Duration> {
-        self.duration
+        self.core.duration
     }
 }
 
@@ -1094,8 +1093,8 @@ mod tests {
         let opened = Opened { rx, rate: NonZeroU32::new(48_000).unwrap(),
             channels: NonZeroU16::new(2).unwrap(), layout: 0, duration: None, ctl: ctl.clone() };
         let mut src = TrackSource::new(opened, shared.clone(), Arc::new(Tap::default()));
-        src.level = crate::loudness::Leveller::bypass();
-        src.eq = crate::eq::Equalizer::bypass();
+        src.core.level = crate::loudness::Leveller::bypass();
+        src.core.eq = crate::eq::Equalizer::bypass();
         src = src.with_renderer(crate::spatial::Renderer::bypass(2));
         tx.send(Chunk { gen: 0, start_frame: 100, samples: vec![0.5; 4096] }).unwrap();
         assert_eq!(src.next(), Some(0.5));
@@ -1129,8 +1128,8 @@ mod tests {
         };
         let shared = Arc::new(TrackShared::default());
         let mut src = TrackSource::new(opened, shared.clone(), Arc::new(Tap::default()));
-        src.level = crate::loudness::Leveller::bypass();
-        src.eq = crate::eq::Equalizer::bypass();
+        src.core.level = crate::loudness::Leveller::bypass();
+        src.core.eq = crate::eq::Equalizer::bypass();
         src = src.with_renderer(crate::spatial::Renderer::bypass(2));
         let got: Vec<f32> = src.by_ref().collect();
         assert_eq!(got, vec![0.5, 0.25, 0.125, 0.0625]);
@@ -1147,8 +1146,8 @@ mod tests {
             channels: NonZeroU16::new(2).unwrap(), layout: 0, duration: None,
             ctl: Arc::new(DecodeCtl::default()) };
         let mut src = TrackSource::new(opened, shared.clone(), Arc::new(Tap::default()));
-        src.level = crate::loudness::Leveller::bypass();
-        src.eq = crate::eq::Equalizer::bypass();
+        src.core.level = crate::loudness::Leveller::bypass();
+        src.core.eq = crate::eq::Equalizer::bypass();
         src = src.with_renderer(crate::spatial::Renderer::bypass(2));
         assert_eq!(src.next(), Some(0.0)); // missing left channel
         assert!(shared.buffering.load(Ordering::Relaxed));

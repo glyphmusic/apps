@@ -23,6 +23,7 @@
   let btn: HTMLButtonElement | undefined = $state();
   let listEl: HTMLDivElement | undefined = $state();
   let scrollEl: HTMLDivElement | undefined = $state();
+  let subScrollEl: HTMLDivElement | undefined = $state();
   let subEl: HTMLDivElement | undefined = $state();
   let rowEls: Record<number, HTMLButtonElement | undefined> = {};
   let pos = $state<{ top?: number; bottom?: number; right: number; width?: number; maxH: number; up: boolean }>({ top: 0, right: 0, maxH: 400, up: false });
@@ -47,6 +48,7 @@
 
   const shown = $derived(label ?? findSelected(options)?.label ?? String(value ?? ""));
   const combo = $derived(glassActive());
+  const overlay = $derived(combo || (heading && pos.width != null));
   const picker = $derived(!label || hasSelected(options));
   const subOpt = $derived(openSub != null ? options[openSub] : undefined);
   const subItems = $derived(subOpt && !subOpt.sep && subOpt.children ? subOpt.children : null);
@@ -262,14 +264,14 @@
     onclick={(e) => { if (!combo || !e.detail) toggle(); }}
     aria-haspopup="listbox" aria-expanded={open}>
     {#if combo}
-      <SwapText text={shown} wrap />
+      <SwapText text={shown} wrap={!heading} truncate={heading} />
       {#if picker}
         <svg class="chevrons" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <path d="M8 9.5 L12 5.5 L16 9.5 M8 14.5 L12 18.5 L16 14.5"/>
         </svg>
       {/if}
     {:else if heading}
-      <SwapText text={shown} wrap />
+      <SwapText text={shown} truncate />
       <span class="arrow"><Icon name="chevron-down" size={20} color="currentColor" /></span>
     {:else}
       <SwapText text={shown} />
@@ -287,7 +289,7 @@
       transition:expand
     >
       <div class="list" role="listbox" use:liquid={"panel"} bind:this={listEl}>
-        <div class="list-in scroll" bind:this={scrollEl} use:fadeEdges={{ top: 10, bottom: 10, minOverflow: 8 }} style:max-height="{pos.maxH}px">
+        <div class="list-in scroll" class:overlay bind:this={scrollEl} use:fadeEdges={{ top: 10, bottom: 10, minOverflow: 8 }} style:max-height="{pos.maxH}px">
           {#if drillItems && drillOpt && !drillOpt.sep}
             <button class="opt back" onclick={() => (drillSub = null)}>
               <span class="opt-l">
@@ -305,7 +307,7 @@
             {/each}
           {/if}
         </div>
-        {#if heading && pos.width != null}
+        {#if overlay}
           <OverlayScrollbar el={scrollEl} compact top={8} bottom={8} />
         {/if}
       </div>
@@ -320,11 +322,14 @@
           transition:fly={{ x: subFlip ? 6 : -6, duration: combo && fx.reduce ? 0 : 120, easing: cubicOut }}
         >
           <div class="sub-box" use:liquid={"panel"}>
-            <div class="list-in scroll" use:fadeEdges={{ top: 10, bottom: 10, minOverflow: 8 }}>
+            <div class="list-in scroll" class:overlay={combo} bind:this={subScrollEl} use:fadeEdges={{ top: 10, bottom: 10, minOverflow: 8 }}>
               {#each subItems as child, ci (`s-${ci}`)}
                 {@render renderOption(child, ci, true)}
               {/each}
             </div>
+            {#if combo}
+              <OverlayScrollbar el={subScrollEl} compact top={8} bottom={8} />
+            {/if}
           </div>
         </div>
       {/if}
@@ -344,6 +349,8 @@
   .sub-box { border-radius: 10px; background: #1f1f1f; overflow: hidden; }
   .sub-box .list-in { max-height: min(340px, calc(100vh - 24px)); }
   .list-in { padding: 4px; display: flex; flex-direction: column; gap: 2px; }
+  .list-in.overlay { scrollbar-width: none; }
+  .list-in.overlay::-webkit-scrollbar { display: none; }
   .sep { flex: none; height: 1px; margin: 4px 6px; background: rgba(255, 255, 255, .07); }
   .opt { flex: none; width: 100%; height: 36px; padding: 0 10px; display: flex; align-items: center; justify-content: space-between; gap: 12px; border-radius: 7px; font-size: calc(13.5px * var(--k)); color: rgba(255, 255, 255, .7); transition: background-color .12s, color .12s; text-align: left; }
   .opt.rich { height: auto; min-height: 40px; padding: 5px 10px; }
@@ -364,9 +371,9 @@
   .open .arrow { transform: rotate(180deg); }
   .heading.list-wrap { width: min(240px, calc(100vw - 16px)); min-width: 0; }
   .heading .list { position: relative; }
-  .heading .list:has(:global(.osb.show)) .opt { padding-right: 28px; }
-  .heading .list :global(.osb.compact.show) { width: 20px; opacity: 1; }
-  .heading .list :global(.osb.compact:not(.active):not(.held):not(.scrolling) .thumb) { width: 4px; background: rgba(255,255,255,.42); }
+  .overlay:has(+ :global(.osb.show)) .opt { padding-right: 24px; }
+  .overlay + :global(.osb.compact.show) { width: 20px; opacity: 1; }
+  .overlay + :global(.osb.compact:not(.active):not(.held):not(.scrolling) .thumb) { width: 4px; background: rgba(255,255,255,.42); }
   .heading .opt:focus-visible { background: var(--active); }
   .heading .opt.on { background: transparent; color: var(--accent); font-weight: 600; }
   :global(html.compact) .heading .btn { min-height: 44px; margin-block: -4px; }

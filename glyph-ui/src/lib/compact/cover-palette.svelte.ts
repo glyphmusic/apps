@@ -37,7 +37,8 @@ export function getCoverZoom(track: Track): number {
 /** Extracts and caches a track's cover palette once per session. */
 export function ensureCoverPalette(track: Track | null | undefined): void {
   if (!track) return;
-  void load(artworkKey(track), () => backend().cover(track), trackKey(track));
+  const b = backend();
+  void load(artworkKey(track), () => (b.coverLow ? b.coverLow(track) : b.cover(track)), trackKey(track));
 }
 
 /** Reactive read of a cached palette extracted directly from an image URL (e.g. custom playlist cover). */

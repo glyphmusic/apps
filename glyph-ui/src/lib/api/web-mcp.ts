@@ -244,11 +244,14 @@ export class WebMcpManager {
     }
     const now = Date.now();
     if (this.accessBusy || now < this.accessRetryAt) return;
+    const hidden = typeof document !== "undefined" && document.hidden;
     const local = effectiveAccess(cfg);
     const localState = { enabled: Boolean(cfg.mcp.enabled), ...local };
     const localKey = JSON.stringify(localState);
     const push = this.savedAccess !== null && this.savedAccess !== localKey;
-    if (!push && now < this.accessCheckAt) return;
+    if (!push && hidden && !cfg.mcp.enabled && this.savedAccess !== null) return;
+    const minCheckAt = hidden ? this.accessCheckAt + 100_000 : this.accessCheckAt;
+    if (!push && now < minCheckAt) return;
     this.accessBusy = true;
     try {
       const authToken = await this.host.account.validToken();

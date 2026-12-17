@@ -21,10 +21,10 @@ use futures::stream::{FuturesUnordered, StreamExt};
 use glyph_protocol::{PlaybackSource, ProviderId, SearchEvent, Track};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
-use std::path::PathBuf;
-use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, RwLock};
-use std::time::Duration;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::{Arc, Condvar, Mutex, OnceLock, RwLock, Weak};
+use std::time::{Duration, Instant};
 use tokio::sync::mpsc;
 use tokio::time::timeout;
 
@@ -48,38 +48,202 @@ struct Mapping {
     /// re-resolution and is never overwritten by `remember`.
     #[serde(default)]
     pinned: bool,
+    /// Monotonic in-memory revision so a stale failed lookup never removes a
+    /// newer replacement or user pin written while the lookup was awaiting.
+    #[serde(skip)]
+    rev: u64,
+}
+
+static NEXT_MAPPING_REV: AtomicU64 = AtomicU64::new(1);
+const WRITE_FAIL_BACKOFF: Duration = Duration::from_secs(30);
+
+struct RegistryEntry {
+    weak: Weak<MappingInner>,
+    /// Number of live or currently-dropping `MappingInner` instances for this
+    /// path. Incremented on creation and decremented only AFTER `MappingInner::drop`
+    /// finishes its final `persist_once()`, so a concurrent `load()` waits for
+    /// final persistence before reading from disk.
+    active: usize,
+}
+
+static MAPPING_REGISTRY: OnceLock<(Mutex<HashMap<PathBuf, RegistryEntry>>, Condvar)> = OnceLock::new();
+
+fn mapping_registry() -> &'static (Mutex<HashMap<PathBuf, RegistryEntry>>, Condvar) {
+    MAPPING_REGISTRY.get_or_init(|| (Mutex::new(HashMap::new()), Condvar::new()))
+}
+
+/// Stable registry key regardless of whether `p` exists on disk yet (avoids
+/// Windows verbatim `\\?\` or relative-path key drift after first creation).
+fn registry_key(p: &Path) -> PathBuf {
+    let abs = if p.is_absolute() {
+        p.to_path_buf()
+    } else {
+        std::env::current_dir().map(|cwd| cwd.join(p)).unwrap_or_else(|_| p.to_path_buf())
+    };
+    if let (Some(parent), Some(name)) = (abs.parent(), abs.file_name()) {
+        let canon_parent = std::fs::canonicalize(parent).unwrap_or_else(|_| parent.to_path_buf());
+        return canon_parent.join(name);
+    }
+    std::fs::canonicalize(&abs).unwrap_or(abs)
+}
+
+struct MappingInner {
+    path: Option<PathBuf>,
+    registry_key: Option<PathBuf>,
+    map: Mutex<HashMap<String, Mapping>>,
+    /// Serializes all disk writes, explicit flushes and clears for this cache.
+    /// Lock order is strictly `write_lock` -> `map` (`mapping_registry` is never
+    /// acquired while holding `write_lock` or `map`).
+    write_lock: Mutex<()>,
+    unsaved: AtomicUsize,
+    flush_running: std::sync::atomic::AtomicBool,
+    last_fail: Mutex<Option<Instant>>,
+}
+
+impl MappingInner {
+    fn persist_once(&self) -> bool {
+        let Some(p) = &self.path else {
+            self.unsaved.store(0, Ordering::Release);
+            return true;
+        };
+        let _io = self.write_lock.lock().unwrap_or_else(|e| e.into_inner());
+        let (pending, snapshot) = {
+            let m = self.map.lock().unwrap_or_else(|e| e.into_inner());
+            let pending = self.unsaved.load(Ordering::Acquire);
+            if pending == 0 {
+                return true;
+            }
+            (pending, m.clone())
+        };
+        match paths::write_json(p, &snapshot) {
+            Ok(()) => {
+                // Only subtract the changes covered by this snapshot; concurrent
+                // updates made while writing stay counted as unsaved.
+                let _ = self.unsaved.fetch_update(Ordering::AcqRel, Ordering::Acquire, |cur| {
+                    Some(cur.saturating_sub(pending))
+                });
+                if let Ok(mut f) = self.last_fail.lock() {
+                    *f = None;
+                }
+                true
+            }
+            Err(e) => {
+                if let Ok(mut f) = self.last_fail.lock() {
+                    *f = Some(Instant::now());
+                }
+                tracing::warn!("could not save resolver cache: {e}");
+                false
+            }
+        }
+    }
+}
+
+impl Drop for MappingInner {
+    fn drop(&mut self) {
+        if self.path.is_some() && self.unsaved.load(Ordering::Acquire) > 0 {
+            self.persist_once();
+        }
+        if let Some(key) = self.registry_key.as_ref() {
+            let (lock, cvar) = mapping_registry();
+            let mut reg = lock.lock().unwrap_or_else(|e| e.into_inner());
+            if let Some(entry) = reg.get_mut(key) {
+                entry.active = entry.active.saturating_sub(1);
+                if entry.active == 0 {
+                    reg.remove(key);
+                }
+            }
+            cvar.notify_all();
+        }
+    }
 }
 
 /// Persistent mapping "song -> track at a full source" (JSON in the data dir).
+#[derive(Clone)]
 pub struct MappingCache {
-    path: Option<PathBuf>,
-    map: Mutex<HashMap<String, Mapping>>,
-    unsaved: AtomicUsize,
+    inner: Arc<MappingInner>,
 }
 
 impl MappingCache {
     pub fn load(path: Option<PathBuf>) -> Self {
-        let map = path
-            .as_ref()
-            .and_then(|p| paths::read_json::<HashMap<String, Mapping>>(p))
-            .unwrap_or_default();
-        Self { path, map: Mutex::new(map), unsaved: AtomicUsize::new(0) }
+        if let Some(ref p) = path {
+            let key = registry_key(p);
+            let (lock, cvar) = mapping_registry();
+            let mut reg = lock.lock().unwrap_or_else(|e| e.into_inner());
+            loop {
+                if let Some(entry) = reg.get(&key) {
+                    if let Some(existing) = entry.weak.upgrade() {
+                        return Self { inner: existing };
+                    }
+                    if entry.active > 0 {
+                        // Previous owner's Arc just reached 0 and its Drop is
+                        // finishing final persistence; wait so we never read stale disk.
+                        reg = cvar.wait(reg).unwrap_or_else(|e| e.into_inner());
+                        continue;
+                    }
+                }
+                break;
+            }
+            let map = paths::read_json::<HashMap<String, Mapping>>(p).unwrap_or_default();
+            let inner = Arc::new(MappingInner {
+                path: Some(p.clone()),
+                registry_key: Some(key.clone()),
+                map: Mutex::new(map),
+                write_lock: Mutex::new(()),
+                unsaved: AtomicUsize::new(0),
+                flush_running: std::sync::atomic::AtomicBool::new(false),
+                last_fail: Mutex::new(None),
+            });
+            reg.insert(
+                key,
+                RegistryEntry {
+                    weak: Arc::downgrade(&inner),
+                    active: 1,
+                },
+            );
+            return Self { inner };
+        }
+        Self {
+            inner: Arc::new(MappingInner {
+                path: None,
+                registry_key: None,
+                map: Mutex::new(HashMap::new()),
+                write_lock: Mutex::new(()),
+                unsaved: AtomicUsize::new(0),
+                flush_running: std::sync::atomic::AtomicBool::new(false),
+                last_fail: Mutex::new(None),
+            }),
+        }
     }
 
     fn get(&self, keys: &[String]) -> Option<(String, Mapping)> {
-        let m = self.map.lock().unwrap();
+        let m = self.inner.map.lock().unwrap_or_else(|e| e.into_inner());
         keys.iter().find_map(|k| m.get(k).map(|v| (k.clone(), v.clone())))
     }
 
-    fn remove(&self, key: &str) {
-        self.map.lock().unwrap().remove(key);
-        self.unsaved.fetch_add(1, Ordering::Relaxed);
+    /// Removes `key` only if the stored mapping is still the exact same unpinned
+    /// entry that failed resolution, preserving newer replacements and explicit
+    /// user pins (pins survive transient source failures until replaced by the
+    /// user or cleared via catalog cache cleanup).
+    fn remove_if_unchanged(&self, key: &str, expected: &Mapping) {
+        let mut m = self.inner.map.lock().unwrap_or_else(|e| e.into_inner());
+        let matches = m.get(key).is_some_and(|cur| {
+            !cur.pinned
+                && cur.rev == expected.rev
+                && cur.provider == expected.provider
+                && cur.track.id == expected.track.id
+                && cur.ts == expected.ts
+        });
+        if matches {
+            m.remove(key);
+            self.inner.unsaved.fetch_add(1, Ordering::SeqCst);
+        }
     }
 
-    fn insert(&self, keys: &[String], mapping: Mapping) {
+    fn insert(&self, keys: &[String], mut mapping: Mapping) {
         let force_flush = mapping.pinned;
-        {
-            let mut m = self.map.lock().unwrap();
+        mapping.rev = NEXT_MAPPING_REV.fetch_add(1, Ordering::Relaxed);
+        let count = {
+            let mut m = self.inner.map.lock().unwrap_or_else(|e| e.into_inner());
             for k in keys {
                 if !mapping.pinned && m.get(k).is_some_and(|cur| cur.pinned) {
                     continue;
@@ -94,44 +258,87 @@ impl MappingCache {
                     m.remove(&k);
                 }
             }
-        }
-        if force_flush || self.unsaved.fetch_add(1, Ordering::Relaxed) + 1 >= 10 {
-            self.unsaved.fetch_add(1, Ordering::Relaxed);
-            self.flush();
+            self.inner.unsaved.fetch_add(1, Ordering::SeqCst) + 1
+        };
+        if force_flush || count >= 10 {
+            self.flush_async();
         }
     }
 
     pub fn len(&self) -> usize {
-        self.map.lock().unwrap().len()
+        self.inner.map.lock().unwrap_or_else(|e| e.into_inner()).len()
     }
 
     pub fn is_empty(&self) -> bool {
         self.len() == 0
     }
 
-    /// Clears all in-memory mappings without writing to disk.
+    /// Clears all in-memory mappings atomically with `write_lock` and `map`
+    /// held so neither an in-flight writer nor a concurrent insertion can race.
     pub fn clear(&self) {
-        self.map.lock().unwrap().clear();
-        self.unsaved.store(0, Ordering::Relaxed);
+        let _io = self.inner.write_lock.lock().unwrap_or_else(|e| e.into_inner());
+        let mut m = self.inner.map.lock().unwrap_or_else(|e| e.into_inner());
+        m.clear();
+        self.inner.unsaved.store(0, Ordering::Release);
     }
 
-    /// Writes the cache to disk if there are unsaved changes.
-    pub fn flush(&self) {
-        if self.unsaved.swap(0, Ordering::Relaxed) == 0 {
+    /// Runs disk removal while holding `write_lock` and `map`, then clears the
+    /// in-memory mappings and dirty counter atomically so deleted files can
+    /// never be resurrected by a racing writer and later inserts are never lost.
+    pub fn clear_with<F>(&self, on_disk: F) -> Result<()>
+    where
+        F: FnOnce() -> Result<()>,
+    {
+        let _io = self.inner.write_lock.lock().unwrap_or_else(|e| e.into_inner());
+        let mut m = self.inner.map.lock().unwrap_or_else(|e| e.into_inner());
+        on_disk()?;
+        m.clear();
+        self.inner.unsaved.store(0, Ordering::Release);
+        Ok(())
+    }
+
+    /// Coalesces and serializes background cache writes off the Tokio worker
+    /// thread; falls back to synchronous flush outside a Tokio runtime.
+    fn flush_async(&self) {
+        if self.inner.path.is_none() || self.inner.unsaved.load(Ordering::SeqCst) == 0 {
             return;
         }
-        if let Some(p) = &self.path {
-            let snapshot = self.map.lock().unwrap().clone();
-            if let Err(e) = paths::write_json(p, &snapshot) {
-                tracing::warn!("could not save resolver cache: {e}");
-            }
+        if self.inner.last_fail.lock().ok().is_some_and(|f| f.is_some_and(|t| t.elapsed() < WRITE_FAIL_BACKOFF)) {
+            return;
         }
-    }
-}
-
-impl Drop for MappingCache {
-    fn drop(&mut self) {
+        if let Ok(handle) = tokio::runtime::Handle::try_current() {
+            if self.inner.flush_running.swap(true, Ordering::SeqCst) {
+                // An active writer is already running and will pick up the new dirty count.
+                return;
+            }
+            let inner = Arc::clone(&self.inner);
+            handle.spawn_blocking(move || {
+                loop {
+                    if !inner.persist_once() {
+                        inner.flush_running.swap(false, Ordering::SeqCst);
+                        break;
+                    }
+                    if inner.unsaved.load(Ordering::SeqCst) == 0 {
+                        // SeqCst swap-then-load paired with insert's fetch_add +
+                        // flush_running.swap(true, SeqCst) guarantees no missed flush.
+                        inner.flush_running.swap(false, Ordering::SeqCst);
+                        if inner.unsaved.load(Ordering::SeqCst) == 0
+                            || inner.flush_running.swap(true, Ordering::SeqCst)
+                        {
+                            break;
+                        }
+                    }
+                }
+            });
+            return;
+        }
         self.flush();
+    }
+
+    /// Synchronously writes all pending changes to disk, serialized with any
+    /// active background writer.
+    pub fn flush(&self) {
+        self.inner.persist_once();
     }
 }
 
@@ -260,11 +467,20 @@ impl Resolver {
         priority: Vec<ProviderId>,
         cache_path: Option<PathBuf>,
     ) -> Self {
+        Self::with_cache(providers, cooldowns, priority, MappingCache::load(cache_path))
+    }
+
+    pub fn with_cache(
+        providers: Arc<Providers>,
+        cooldowns: Arc<Cooldowns>,
+        priority: Vec<ProviderId>,
+        cache: MappingCache,
+    ) -> Self {
         Self {
             providers,
             cooldowns,
             priority: RwLock::new(priority),
-            cache: MappingCache::load(cache_path),
+            cache,
             search_timeout: SEARCH_TIMEOUT,
         }
     }
@@ -445,7 +661,7 @@ impl Resolver {
         match self.source_of(m.provider, &m.track).await {
             Some(source) => Some(Resolved { track: m.track, source, confidence: m.confidence }),
             None => {
-                self.cache.remove(&key);
+                self.cache.remove_if_unchanged(&key, &m);
                 None
             }
         }
@@ -550,6 +766,7 @@ impl Resolver {
                 confidence,
                 ts: paths::now_unix(),
                 pinned: false,
+                rev: 0,
             },
         );
     }
@@ -564,6 +781,7 @@ impl Resolver {
                 confidence: 1.0,
                 ts: paths::now_unix(),
                 pinned: true,
+                rev: 0,
             },
         );
     }
@@ -979,8 +1197,10 @@ mod tests {
         let path = dir.path().join("resolver_cache.json");
         let c = MappingCache::load(Some(path.clone()));
         let tr = t(ProviderId::Audius, "a", "Song", "Band", None);
-        c.insert(&["k1".into()], Mapping { provider: ProviderId::Audius, track: tr, confidence: 0.9, ts: 1, pinned: false });
+        c.insert(&["k1".into()], Mapping { provider: ProviderId::Audius, track: tr, confidence: 0.9, ts: 1, pinned: false, rev: 0 });
         c.flush();
+        // Drop the in-memory cache first so the second load exercises a real disk round-trip.
+        drop(c);
         let c2 = MappingCache::load(Some(path));
         assert_eq!(c2.get(&["k1".into()]).unwrap().1.track.id, "a");
         assert!(!c2.is_empty());

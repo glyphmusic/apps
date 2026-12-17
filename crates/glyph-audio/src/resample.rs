@@ -8,7 +8,9 @@
 //! everything up to about 20 kHz flat and cuts the mirror images, so rodio
 //! sees the device rate and passes the samples straight through.
 
+use std::collections::HashMap;
 use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::{Arc, Mutex, OnceLock};
 
 /// Rate of the opened output device (0 = not known yet).
 static DEVICE_RATE: AtomicU32 = AtomicU32::new(0);
@@ -61,13 +63,54 @@ pub struct Resampler {
     head: usize,
     /// Scratch buffer for one pulled interleaved input frame.
     frame: Vec<f32>,
-    /// `PHASES + 1` rows of `TAPS` filter weights.
-    table: Vec<f32>,
+    /// `PHASES + 1` rows of `TAPS` filter weights (shared per `(from, to)` pair).
+    table: Arc<[f32]>,
     primed: bool,
     /// Input frames still to feed after the song ended (silence), so its
     /// last samples come out too.
     tail: usize,
     ended: bool,
+}
+
+fn filter_table(from: u32, to: u32) -> Arc<[f32]> {
+    static TABLES: OnceLock<Mutex<HashMap<(u32, u32), Arc<[f32]>>>> = OnceLock::new();
+    let cache = TABLES.get_or_init(|| Mutex::new(HashMap::new()));
+    if let Some(hit) = cache.lock().unwrap_or_else(|e| e.into_inner()).get(&(from, to)) {
+        return Arc::clone(hit);
+    }
+    // Cut just below the lower of the two Nyquist rates.
+    let fc = (to as f64 / from as f64).min(1.0) * 0.95;
+    let mut table = vec![0f32; (PHASES + 1) * TAPS];
+    let norm = bessel_i0(BETA);
+    for p in 0..=PHASES {
+        let t = p as f64 / PHASES as f64;
+        let row = &mut table[p * TAPS..(p + 1) * TAPS];
+        let mut sum = 0.0;
+        for (k, w) in row.iter_mut().enumerate() {
+            // Distance of input sample k from the output point.
+            let d = (HALF - 1) as f64 + t - k as f64;
+            let x = std::f64::consts::PI * fc * d;
+            let sinc = if x.abs() < 1e-9 { 1.0 } else { x.sin() / x };
+            let r = d / HALF as f64;
+            let win = if r.abs() >= 1.0 { 0.0 } else { bessel_i0(BETA * (1.0 - r * r).sqrt()) / norm };
+            let v = fc * sinc * win;
+            *w = v as f32;
+            sum += v;
+        }
+        // Unity gain at every step (no ripple from rounding).
+        if sum.abs() > 1e-9 {
+            for w in row.iter_mut() {
+                *w = (*w as f64 / sum) as f32;
+            }
+        }
+    }
+    let shared: Arc<[f32]> = Arc::from(table);
+    let mut guard = cache.lock().unwrap_or_else(|e| e.into_inner());
+    if guard.len() >= 16 {
+        guard.clear();
+    }
+    guard.insert((from, to), Arc::clone(&shared));
+    shared
 }
 
 impl Resampler {
@@ -76,32 +119,7 @@ impl Resampler {
         if from == 0 || to == 0 || from == to || channels == 0 {
             return None;
         }
-        // Cut just below the lower of the two Nyquist rates.
-        let fc = (to as f64 / from as f64).min(1.0) * 0.95;
-        let mut table = vec![0f32; (PHASES + 1) * TAPS];
-        let norm = bessel_i0(BETA);
-        for p in 0..=PHASES {
-            let t = p as f64 / PHASES as f64;
-            let row = &mut table[p * TAPS..(p + 1) * TAPS];
-            let mut sum = 0.0;
-            for (k, w) in row.iter_mut().enumerate() {
-                // Distance of input sample k from the output point.
-                let d = (HALF - 1) as f64 + t - k as f64;
-                let x = std::f64::consts::PI * fc * d;
-                let sinc = if x.abs() < 1e-9 { 1.0 } else { x.sin() / x };
-                let r = d / HALF as f64;
-                let win = if r.abs() >= 1.0 { 0.0 } else { bessel_i0(BETA * (1.0 - r * r).sqrt()) / norm };
-                let v = fc * sinc * win;
-                *w = v as f32;
-                sum += v;
-            }
-            // Unity gain at every step (no ripple from rounding).
-            if sum.abs() > 1e-9 {
-                for w in row.iter_mut() {
-                    *w = (*w as f64 / sum) as f32;
-                }
-            }
-        }
+        let table = filter_table(from, to);
         Some(Self {
             ch: channels,
             step: from as f64 / to as f64,

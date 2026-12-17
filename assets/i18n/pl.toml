@@ -3141,6 +3141,7 @@
 "glass.tint" = "Zabarwienie"
 "glass.rim" = "Blask krawędzi"
 "glass.saturation" = "Nasycenie"
+"glass.liquidity" = "Sprężystość"
 "sp.appearance.motion" = "Ruch"
 "sp.appearance.motion.desc" = "Ile ruchu jest w aplikacji. System działa jak ustawienie urządzenia, Ograniczony skraca animacje."
 "sp.appearance.motion.system" = "System"

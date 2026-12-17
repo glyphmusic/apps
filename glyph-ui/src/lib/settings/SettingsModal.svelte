@@ -18,7 +18,8 @@
   import { fx, tip, fadeEdges } from "../ui.svelte";
   import Nav from "./Nav.svelte";
   import { dialogFocus } from "../dialog-focus";
-  import { pageComponent, pageInfo, pageShown, subtabs } from "./pages";
+  import Lazy from "../components/Lazy.svelte";
+  import { pageInfo, pageLoader, pageShown, subtabs } from "./pages";
   import { setTab, sui } from "./settings.svelte";
   import { subHidden } from "./advanced.svelte";
   import { closeDetail, findListing, loadPlugins, pl } from "./plugins-state.svelte";
@@ -93,7 +94,7 @@
             ? t("migrate.choose.hint")
             : info.sub,
   );
-  const C = $derived(pageComponent(page));
+  const bodyLoader = $derived(pageLoader(page));
   let scroller: HTMLDivElement | undefined = $state();
   let closing = $state(false);
   let downOnBack = false;
@@ -157,7 +158,7 @@
         </div>
         <div class="bstack">
           {#key `${page}:${sui.sub}:${tab ?? ""}`}
-            <div class="body" in:fade={{ duration: 160, delay: 30 }} out:fade={{ duration: 120 }}><C sub={sui.sub} /></div>
+            <div class="body" in:fade={{ duration: 160, delay: 30 }} out:fade={{ duration: 120 }}><Lazy load={bodyLoader} props={{ sub: sui.sub }} /></div>
           {/key}
         </div>
       </div>

@@ -17,7 +17,8 @@
   import Tog from "../settings/Tog.svelte";
   import Chip from "../components/Chip.svelte";
   import { adv, advGrow, revealOption, setAdvanced, subHidden } from "../settings/advanced.svelte";
-  import { GROUPS, PAGE_WORDS, pageComponent, pageInfo, pageShown, subtabIcon, subtabs } from "../settings/pages";
+  import Lazy from "../components/Lazy.svelte";
+  import { GROUPS, PAGE_WORDS, pageInfo, pageLoader, pageShown, subtabIcon, subtabs } from "../settings/pages";
   import { crumb, findOptions, hiddenHits, pluginHint } from "../settings/search";
   import { flashOption } from "../settings/settings.svelte";
   import { closeDetail, pl } from "../settings/plugins-state.svelte";
@@ -41,7 +42,7 @@
       .filter((g) => g.pages.length),
   );
   const page = $derived(app.settingsPage);
-  const Body = $derived(pageComponent(page));
+  const bodyLoader = $derived(pageLoader(page));
   let pageEl: HTMLElement | undefined = $state();
   const tabs = $derived(subtabs(page));
   // Sub-tabs keep their index (the page body maps it), Advanced ones just hide.
@@ -141,7 +142,7 @@
       </div>
     {/if}
     <div class="scroll body page" class:tabbed={shownTabs.length > 0} bind:this={pageEl} use:fadeEdges={{ top: 18, bottom: 18 }}>
-      {#if Body}<Body {sub} />{/if}
+      <Lazy load={bodyLoader} props={{ sub }} />
     </div>
   {:else if searching && q}
     <div class="scroll body" use:fadeEdges={{ top: 18, bottom: 18 }}>

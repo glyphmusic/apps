@@ -585,7 +585,7 @@
     { value: "short" as JamFilter, icon: "timer", label: t("admin.filter.under_hour") },
     { value: "long" as JamFilter, icon: "clock", label: t("admin.filter.over_hour") },
   ]);
-  const nowTick = $derived.by(() => { void app.clock; return Date.now(); });
+  const nowTick = $derived.by(() => { void app.secondClock; return Date.now(); });
   function fmtJamDur(createdAt: number, now: number): string {
     const mins = Math.floor(Math.max(0, now - createdAt) / 60_000);
     if (mins < 1) return t("admin.jams.dur_lt_min");

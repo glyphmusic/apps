@@ -25,7 +25,7 @@ export function privateFinished() {
 /** Caption for the menus: "Private for 42:10 more", "Private: next song". */
 export function privateStatusText(): string {
   const p = app.privateListen;
-  void app.clock;
+  void app.secondClock;
   return p?.nextSong ? t("private.status.song") : p?.until ? tf("private.status.left", { time: sleepCountdown(p.until - Date.now()) }) : t("private.title");
 }
 

@@ -3,7 +3,7 @@ resolver = "2"
 members = ["crates/glyph-errors", "crates/glyph-protocol", "crates/glyph-core", "crates/glyph-audio", "crates/glyph-app", "crates/glyph-android", "crates/glyph-tauri"]
 
 [workspace.package]
-version = "0.19.9"
+version = "0.20.0"
 edition = "2021"
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/glyphmusic/apps"
@@ -62,6 +62,6 @@ codegen-units = 16
 incremental = false
 
 [profile.release]
-lto = "thin"
+lto = "fat"
 codegen-units = 1
 strip = true

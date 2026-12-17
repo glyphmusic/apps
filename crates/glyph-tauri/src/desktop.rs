@@ -49,6 +49,7 @@ struct Desk {
     discord_sent: Option<(Option<String>, bool, u64, Option<crate::discord::Party>)>,
     title: String,
     dock_keys: Vec<String>,
+    jump_list_gen: Option<u64>,
     tray: bool,
     /// Last accent (`0xrrggbb`) and plugin icon (hash of its bytes) applied
     /// to window, tray, and Dock icons.
@@ -763,6 +764,11 @@ pub fn tick(core: &Arc<Core>) {
 
 /// Recently played songs + play / next / previous in the taskbar jump list.
 fn update_jump_list(core: &Arc<Core>) {
+    let gen = core.library_gen();
+    if DESK.with(|d| d.borrow().jump_list_gen == Some(gen)) {
+        return;
+    }
+    DESK.with(|d| d.borrow_mut().jump_list_gen = Some(gen));
     let recent: Vec<Track> = core.st().library.recent_tracks().take(5).cloned().collect();
     let keys: Vec<String> = recent.iter().map(track_key).collect();
     if DESK.with(|d| d.borrow().dock_keys == keys) {

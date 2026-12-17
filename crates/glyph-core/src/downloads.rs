@@ -146,18 +146,51 @@ pub async fn run_job<F: Future>(job: Job, fut: F) -> F::Output {
     JOB.scope(job, fut).await
 }
 
+struct PublicMediaResolver;
+
+impl reqwest::dns::Resolve for PublicMediaResolver {
+    fn resolve(&self, name: reqwest::dns::Name) -> reqwest::dns::Resolving {
+        let host = name.as_str().to_owned();
+        Box::pin(async move {
+            let addrs: Vec<_> = tokio::net::lookup_host((host.as_str(), 443))
+                .await
+                .map_err(|e| Box::new(e) as Box<dyn std::error::Error + Send + Sync>)?
+                .collect();
+            if addrs.is_empty() || addrs.iter().any(|a| !glyph_protocol::network::public_ip(a.ip())) {
+                return Err(Box::new(std::io::Error::other("invalid media destination")) as Box<dyn std::error::Error + Send + Sync>);
+            }
+            let iter: reqwest::dns::Addrs = Box::new(addrs.into_iter());
+            Ok(iter)
+        })
+    }
+}
+
 async fn media_client(http: &reqwest::Client, url: &str) -> Result<reqwest::Client> {
     let parsed = reqwest::Url::parse(url)?;
-    let builder = reqwest::Client::builder().redirect(reqwest::redirect::Policy::none())
-        .connect_timeout(Duration::from_secs(10));
-    if let Some(host) = parsed.domain().filter(|h| glyph_protocol::network::media_host(h)) {
-        let addresses: Vec<_> = tokio::net::lookup_host((host, 443)).await?.collect();
-        anyhow::ensure!(parsed.scheme() == "https" && !addresses.is_empty()
-            && addresses.iter().all(|a| glyph_protocol::network::public_ip(a.ip())), "invalid media destination");
-        return Ok(builder.no_proxy().resolve_to_addrs(host, &addresses).build()?);
+    if parsed.domain().is_some_and(glyph_protocol::network::media_host) {
+        anyhow::ensure!(parsed.scheme() == "https", "invalid media destination");
+        static MEDIA_HOST: std::sync::OnceLock<reqwest::Client> = std::sync::OnceLock::new();
+        if let Some(c) = MEDIA_HOST.get() {
+            return Ok(c.clone());
+        }
+        let built = reqwest::Client::builder()
+            .redirect(reqwest::redirect::Policy::none())
+            .connect_timeout(Duration::from_secs(10))
+            .no_proxy()
+            .dns_resolver(Arc::new(PublicMediaResolver))
+            .build()?;
+        return Ok(MEDIA_HOST.get_or_init(|| built).clone());
     }
     if parsed.path().contains("/v1/download/") || parsed.path().contains("/v1/audio/") {
-        return Ok(builder.build()?);
+        static NO_REDIRECT: std::sync::OnceLock<reqwest::Client> = std::sync::OnceLock::new();
+        if let Some(c) = NO_REDIRECT.get() {
+            return Ok(c.clone());
+        }
+        let built = reqwest::Client::builder()
+            .redirect(reqwest::redirect::Policy::none())
+            .connect_timeout(Duration::from_secs(10))
+            .build()?;
+        return Ok(NO_REDIRECT.get_or_init(|| built).clone());
     }
     Ok(http.clone())
 }

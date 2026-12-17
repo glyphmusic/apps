@@ -2,28 +2,13 @@
 // groups of settings/nav.rs). Shared by the desktop modal and the phone
 // settings: a page body is a component with an optional `sub` prop (the
 // selected sub-tab); on desktop the modal keeps the sub-tab in `sui.sub`.
-import type { Component } from "svelte";
+import type { LazyLoader } from "../lazy.svelte";
 import { app, type SettingsPage } from "../state.svelte";
 import { t } from "../i18n.svelte";
 import { pl } from "./plugins-state.svelte";
 import { onWeb } from "../web";
 import { isMobile, onPhone } from "./util";
 import { adv, pageAdvanced } from "./advanced.svelte";
-import Overview from "./Overview.svelte";
-import Playback from "./Playback.svelte";
-import Audio from "./Audio.svelte";
-import Appearance from "./Appearance.svelte";
-import Server from "./Server.svelte";
-import Account from "./Account.svelte";
-import Storage from "./Storage.svelte";
-import Transfer from "./Transfer.svelte";
-import Migrate from "./Migrate.svelte";
-import Integrations from "./Integrations.svelte";
-import Plugins from "./Plugins.svelte";
-import About from "./About.svelte";
-import Status from "./Status.svelte";
-import System from "./System.svelte";
-import Notifications from "./Notifications.svelte";
 
 /** Every page, in the order of the nav (nav.rs groups: preferences, then the app). */
 export const PAGES: SettingsPage[] = [
@@ -133,14 +118,26 @@ export function subtabs(p: SettingsPage): string[] {
   }
 }
 
-/** The component that renders a page body; it takes an optional `sub` prop. */
-export function pageComponent(p: SettingsPage): Component<{ sub?: number }> {
-  return COMPONENTS[p];
+/** Lazy loader for a settings page body; the component takes an optional `sub` prop. */
+export function pageLoader(p: SettingsPage): LazyLoader<{ sub?: number }> {
+  return LOADERS[p];
 }
-const COMPONENTS: Record<SettingsPage, Component<{ sub?: number }>> = {
-  overview: Overview, playback: Playback, audio: Audio, appearance: Appearance, server: Server, account: Account,
-  storage: Storage, transfer: Transfer, migrate: Migrate, integrations: Integrations, plugins: Plugins, status: Status, about: About, system: System,
-  notifications: Notifications,
+const LOADERS: Record<SettingsPage, LazyLoader<{ sub?: number }>> = {
+  overview: () => import("./Overview.svelte"),
+  playback: () => import("./Playback.svelte"),
+  audio: () => import("./Audio.svelte"),
+  appearance: () => import("./Appearance.svelte"),
+  server: () => import("./Server.svelte"),
+  account: () => import("./Account.svelte"),
+  storage: () => import("./Storage.svelte"),
+  transfer: () => import("./Transfer.svelte"),
+  migrate: () => import("./Migrate.svelte"),
+  integrations: () => import("./Integrations.svelte"),
+  plugins: () => import("./Plugins.svelte"),
+  status: () => import("./Status.svelte"),
+  about: () => import("./About.svelte"),
+  system: () => import("./System.svelte"),
+  notifications: () => import("./Notifications.svelte"),
 };
 
 /** A page is shown at all (phones have no autostart/tray or integrations; Web player shows a smaller set). */
@@ -200,6 +197,7 @@ export const OPTIONS: [SettingsPage, number, string, string][] = [
   ["audio", 0, "sp.eq.headroom", "headroom preamp clipping übersteuern verzerrung distortion pegel gain"],
   ["appearance", 2, "glass.music", "apple music style stil layout beta plugins navigation radio"],
   ["appearance", 2, "glass.title", "liquid glass glas beta experimental experimentell blur unschärfe refraction lichtbrechung transparency transparenz tint tönung reflexionen rim"],
+  ["appearance", 2, "glass.liquidity", "liquidity elasticity elastizität flüssigkeit federung stretch"],
   ["appearance", 0, "sp.appearance.shape", "visualizer visualisierer hintergrund background shape form glow standard default favorite liebling"],
   ["appearance", 0, "sp.appearance.text", "text size schrift größe ui scale skalierung zoom font"],
   ["storage", 0, "sp.storage.dl_dir", "download folder ordner pfad path speicherort location"],

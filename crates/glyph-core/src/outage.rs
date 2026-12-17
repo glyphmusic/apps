@@ -221,7 +221,13 @@ fn classify(error: &anyhow::Error) -> Option<(Kind, bool)> {
 
 /// Any of [`PROBES`] answering (any status) means the internet works.
 pub(crate) async fn internet_up() -> bool {
-    let Ok(http) = reqwest::Client::builder().timeout(PROBE_TIMEOUT).build() else { return true };
+    static PROBE_CLIENT: std::sync::OnceLock<reqwest::Client> = std::sync::OnceLock::new();
+    let http = if let Some(c) = PROBE_CLIENT.get() {
+        c
+    } else {
+        let Ok(built) = reqwest::Client::builder().timeout(PROBE_TIMEOUT).build() else { return true };
+        PROBE_CLIENT.get_or_init(|| built)
+    };
     let mut probes: futures::stream::FuturesUnordered<_> = PROBES.iter().map(|url| http.head(*url).send()).collect();
     use futures::StreamExt;
     while let Some(r) = probes.next().await {

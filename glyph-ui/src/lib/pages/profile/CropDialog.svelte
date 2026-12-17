@@ -131,7 +131,7 @@
     </div>
   </div>
 {:else if d && crop.host === me}
-  <div transition:fade={{ duration: 180 }}>
+  <div transition:fade|global={{ duration: 180 }}>
     <ModalLayer dim={0.55} onbackdrop={cancelCrop}>
       <div class="panel" style:width="{sw * fit + pad * 2}px" style:padding="{pad}px" transition:fly|global={{ y: 8, duration: 180, easing: cubicOut }} role="dialog">
         <div class="head">

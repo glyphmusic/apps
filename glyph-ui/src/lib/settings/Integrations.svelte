@@ -408,7 +408,7 @@
       {#if mcp.enabled}
         {#if !adv.on}
           <div class="simple-mcp" transition:advGrow>
-            <Rows>
+            <Rows spaced>
               {#if info.url}
                 <Row label={t("sp.mcp.url")} info={!local ? `${info.url}: ${t("sp.mcp.url.quick")}` : info.url}>
                   <Button onclick={() => copy(info.url)}>{t("sp.mcp.copy")}</Button>

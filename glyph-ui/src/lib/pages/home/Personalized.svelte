@@ -38,7 +38,7 @@
       options: shelves.map(({ key }) => ({ value: key, label: t(key), icon: icons[key] })),
       onpick: (key) => { selection = key; saveChoice("picks", key); },
     } : undefined} more={show}>
-    {#if active.detail}<span class="detail trunc">{active.detail}</span>{/if}
+    {#if shelves.some(shelf => shelf.detail)}<span class="detail trunc">{active.detail ?? ""}</span>{/if}
     {#key active.key}
       <HScroll>
         {#each active.tracks as track, i (trackKey(track))}
@@ -50,5 +50,5 @@
 {/if}
 
 <style>
-  .detail { color: var(--dim); font-size: var(--sm); margin: 3px 0; }
+  .detail { color: var(--dim); font-size: var(--sm); min-height: 1lh; margin: 3px 0; }
 </style>

@@ -494,7 +494,7 @@ impl Backend {
             .build()?;
         storage::set_downloads_dir(config.storage.download_dir.as_deref().map(PathBuf::from));
         cover::set_data_saver(config.storage.data_saver);
-        let inner = rt.spawn(Inner::build(config, None)).await.map_err(|e| anyhow!("backend start failed: {e}"))??;
+        let inner = rt.spawn(Inner::build(config, None, None)).await.map_err(|e| anyhow!("backend start failed: {e}"))??;
         let downloads = Arc::new(downloads::Downloads::load(storage::downloads_dir()));
         let imports = Arc::new(downloads::Downloads::load(storage::imports_dir()));
         let local = Arc::new(rt.spawn_blocking(local_library::LocalLibrary::load).await.unwrap_or_default());
@@ -571,9 +571,9 @@ impl Backend {
 
     async fn rebuild_config(&self, config: Config) -> anyhow::Result<()> {
         let old = self.cur();
-        old.resolver.cache().flush();
         let cooldowns = old.cooldowns.clone();
-        let inner = self.spawn(Inner::build(config, Some(cooldowns))).await??;
+        let cache = old.resolver.cache().clone();
+        let inner = self.spawn(Inner::build(config, Some(cooldowns), Some(cache))).await??;
         self.download_queue.configure(if inner.config.storage.data_saver { 1 } else { inner.config.audio.download_parallelism }, inner.config.audio.download_adaptive);
         *self.inner.write().unwrap() = Arc::new(inner);
         self.warm.entries.lock().unwrap_or_else(|e| e.into_inner()).clear();
@@ -1544,6 +1544,19 @@ impl Backend {
         self.search_cache.lock().unwrap_or_else(|e| e.into_inner()).clear();
         self.warm.entries.lock().unwrap_or_else(|e| e.into_inner()).clear();
         self.warm.changed.notify_waiters();
+    }
+
+    /// Runs `on_disk` while holding the resolver cache's write and map locks,
+    /// then clears all catalog caches so in-flight writers cannot recreate files.
+    pub fn clear_catalog_caches_with<F>(&self, on_disk: F) -> anyhow::Result<()>
+    where
+        F: FnOnce() -> anyhow::Result<()>,
+    {
+        self.cur().resolver.cache().clear_with(on_disk)?;
+        self.search_cache.lock().unwrap_or_else(|e| e.into_inner()).clear();
+        self.warm.entries.lock().unwrap_or_else(|e| e.into_inner()).clear();
+        self.warm.changed.notify_waiters();
+        Ok(())
     }
 
     /// Shrinks in-memory search and warm-resolve caches under memory pressure

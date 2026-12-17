@@ -7,50 +7,110 @@ function bevel(t: number) {
 
 // Encode the normal times the lens profile in R/G. The filter samples the
 // live backdrop, so scroll, playback and slider changes need no new bitmap.
-type Lens = "surface" | "thumb" | "segment";
+// material.rs: the outer bend is relative to the selected refraction.
+const lenses = {
+  surface: { depth: 13, rim: 3 / 17, rimDepth: 4 },
+  panel:   { depth: 26, rim: 4 / 34, rimDepth: 5 },
+  thumb:   { depth: 9.4, rim: 6 / 20, rimDepth: 1.6 },
+  segment: { depth: 9.4 * .55, rim: 6 / 20, rimDepth: 1.6 },
+  blob:    { depth: 8, rim: 0, rimDepth: 2 },
+};
+type Lens = keyof typeof lenses;
+
+const LENS_CACHE_MAX = 64;
+const lensCache = new Map<string, string>();
+
+const SQUIRCLE_N = 2 ** 1.5;
+const SQUIRCLE_INV_N = 1 / SQUIRCLE_N;
+const SQUIRCLE_NM1 = SQUIRCLE_N - 1;
 
 function lensMap(width: number, height: number, style: CSSStyleDeclaration, kind: Lens) {
-  const thumb = kind !== "surface";
-  const canvas = document.createElement("canvas");
+  const profile = lenses[kind];
   const scale = Math.min(1, 960 / Math.max(width, height), Math.sqrt(160000 / (width * height)));
-  const w = canvas.width = Math.max(1, Math.round(width * scale));
-  const h = canvas.height = Math.max(1, Math.round(height * scale));
-  const ctx = canvas.getContext("2d");
-  if (!ctx) return;
-  const pixels = ctx.createImageData(w, h);
+  const w = Math.max(1, Math.round(width * scale));
+  const h = Math.max(1, Math.round(height * scale));
   const half = Math.min(width, height) / 2;
   const radius = (value: string) => Math.min(parseFloat(value) || 0, half);
   const top = radius(style.borderTopLeftRadius), bottom = radius(style.borderBottomLeftRadius);
   const continuous = style.getPropertyValue("corner-top-left-shape").startsWith("superellipse(");
-  const depth = Math.min(half, thumb ? 9.4 * (kind === "segment" ? 0.55 : 1) : 13);
+
+  const key = `${w}x${h}:${Math.round(width)}x${Math.round(height)}:${Math.round(top * 2)}:${Math.round(bottom * 2)}:${continuous ? 1 : 0}:${kind}`;
+  const cached = lensCache.get(key);
+  if (cached !== undefined) {
+    lensCache.delete(key);
+    lensCache.set(key, cached);
+    return cached;
+  }
+
+  const canvas = document.createElement("canvas");
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return;
+  const pixels = ctx.createImageData(w, h);
+  const data = pixels.data;
+  // Pre-fill neutral displacement (R=128, G=128, B=0, A=255) so flat interior pixels can be skipped.
+  new Uint32Array(data.buffer).fill(0xff008080);
+
+  const invDepth = 1 / Math.min(half, profile.depth);
+  const rimGain = profile.rim;
+  const invRim = 1 / profile.rimDepth;
+  // The lifted tab has a second, wider bend behind its edge (Material::BLOB).
+  const depth = Math.min(half, kind === "blob" ? 26 : profile.depth);
+  const halfW = width / 2;
+  const halfH = height / 2;
+  const sx = width / w;
+  const sy = height / h;
+  // Pixels beyond both bends have no displacement.
+  const innerX = halfW - depth;
+  const innerY = halfH - depth;
+
   for (let y = 0; y < h; y++) {
-    const py = (y + 0.5) * height / h - height / 2;
+    const py = (y + 0.5) * sy - halfH;
+    const apy = py < 0 ? -py : py;
     const r = py < 0 ? top : bottom;
-    const dy = Math.abs(py) - height / 2 + r;
+    const dy = apy - halfH + r;
+    const ySign = py < 0 ? -1 : py > 0 ? 1 : 0;
+    const inInnerY = apy < innerY;
+    const cornerBoundX = halfW - r;
+    const rowOff = y * w;
     for (let x = 0; x < w; x++) {
-      const px = (x + 0.5) * width / w - width / 2;
-      const dx = Math.abs(px) - width / 2 + r;
-      let nx = Math.max(dx, 0), ny = Math.max(dy, 0);
+      const px = (x + 0.5) * sx - halfW;
+      const apx = px < 0 ? -px : px;
+      // Only skip pixels outside the rounded corner box where inset is guaranteed >= depth.
+      if (inInnerY && apx < innerX && (dy <= 0 || apx <= cornerBoundX)) continue;
+      const dx = apx - halfW + r;
+      let nx = dx > 0 ? dx : 0;
+      let ny = dy > 0 ? dy : 0;
       let len = Math.sqrt(nx * nx + ny * ny);
-      let inset = r - len - Math.min(Math.max(dx, dy), 0);
+      let inset = r - len - (dx > dy ? (dx < 0 ? dx : 0) : (dy < 0 ? dy : 0));
       if (continuous && dx > 0 && dy > 0) {
         // common.wgsl sd_squircle, simplified for equal x/y corner radii.
-        const n = 2 ** 1.5;
-        const distance = (dx ** n + dy ** n) ** (1 / n);
-        nx = dx ** (n - 1);
-        ny = dy ** (n - 1);
+        const distance = (dx ** SQUIRCLE_N + dy ** SQUIRCLE_N) ** SQUIRCLE_INV_N;
+        nx = dx ** SQUIRCLE_NM1;
+        ny = dy ** SQUIRCLE_NM1;
         len = Math.sqrt(nx * nx + ny * ny);
-        inset = (r - distance) * distance ** (n - 1) / len;
+        inset = (r - distance) * distance ** SQUIRCLE_NM1 / len;
       }
-      const shift = (thumb ? 6 / 20 : 3 / 17) * bevel(inset / (thumb ? 1.6 : 4)) - bevel(inset / depth);
-      const i = 4 * (y * w + x);
-      pixels.data[i] = 128 + 127 * shift * Math.sign(px) * (len ? nx / len : Number(dx > dy));
-      pixels.data[i + 1] = 128 + 127 * shift * Math.sign(py) * (len ? ny / len : Number(dy >= dx));
-      pixels.data[i + 3] = 255;
+      if (inset >= depth) continue;
+      let shift = rimGain * bevel(inset * invRim) - bevel(inset * invDepth);
+      if (kind === "blob" && inset > 0) shift += (6 / 24) * Math.sin(Math.PI * inset / depth) ** 2;
+      if (shift === 0) continue;
+      const xSign = px < 0 ? -1 : px > 0 ? 1 : 0;
+      const i = 4 * (rowOff + x);
+      const s = 127 * shift;
+      data[i] = 128 + s * xSign * (len ? nx / len : (dx > dy ? 1 : 0));
+      data[i + 1] = 128 + s * ySign * (len ? ny / len : (dy >= dx ? 1 : 0));
     }
   }
   ctx.putImageData(pixels, 0, 0);
-  return canvas.toDataURL();
+  const url = canvas.toDataURL();
+  if (lensCache.size >= LENS_CACHE_MAX) {
+    const oldest = lensCache.keys().next().value;
+    if (oldest !== undefined) lensCache.delete(oldest);
+  }
+  lensCache.set(key, url);
+  return url;
 }
 
 let nextId = 0;

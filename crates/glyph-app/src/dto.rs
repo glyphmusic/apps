@@ -151,86 +151,322 @@ pub fn upcoming_index(q: &Queue, ui_index: usize) -> Option<usize> {
 }
 
 pub fn library(lib: &Library, downloads: &[Track]) -> Value {
-    let recent: Vec<Value> = lib
-        .recent
-        .iter()
-        .map(|r| match r {
-            RecentItem::Song { track, from } => match from {
-                Some(list) => json!({ "kind": "song", "track": track, "from": list }),
-                None => json!({ "kind": "song", "track": track }),
-            },
-            RecentItem::Artist { name, track } => json!({ "kind": "artist", "name": name, "track": track }),
-        })
-        .collect();
-    let trash: Vec<Value> = lib
-        .playlist_trash
-        .iter()
-        .map(|(id, p)| json!({ "id": id, "name": p.name }))
-        .collect();
-    // Own playlist covers are files; the webview loads them via the asset protocol.
-    let playlists: Vec<Value> = lib
-        .playlists
-        .iter()
-        .map(|p| {
-            let mut v = json!(p);
-            if let Some(c) = p.cover.as_deref().filter(|c| !c.starts_with("http")) {
-                v["cover"] = json!(crate::host::asset_url(std::path::Path::new(c)));
+    library_diff(lib, downloads, None).0.unwrap_or_else(|| json!({}))
+}
+
+/// Streaming zero-allocation hasher for JSON-serializable sections.
+struct HashWriter(std::collections::hash_map::DefaultHasher);
+
+impl std::io::Write for HashWriter {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        use std::hash::Hasher;
+        self.0.write(buf);
+        Ok(buf.len())
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+fn hash_track(h: &mut impl std::hash::Hasher, t: &Track) {
+    use std::hash::Hash;
+    let Track {
+        id,
+        source,
+        title,
+        artist,
+        album,
+        duration_ms,
+        cover_url,
+        isrc,
+        permalink,
+        external_ids,
+        explicit,
+        explicit_rating,
+        popularity,
+    } = t;
+    id.hash(h);
+    source.hash(h);
+    title.hash(h);
+    artist.hash(h);
+    album.hash(h);
+    duration_ms.hash(h);
+    cover_url.hash(h);
+    isrc.hash(h);
+    permalink.hash(h);
+    external_ids.hash(h);
+    explicit.hash(h);
+    explicit_rating.map(|r| r as u8).hash(h);
+    popularity.hash(h);
+}
+
+fn hash_tracks(tracks: &[Track]) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    tracks.len().hash(&mut h);
+    for t in tracks {
+        hash_track(&mut h, t);
+    }
+    h.finish()
+}
+
+fn hash_playlists(playlists: &[glyph_core::Playlist]) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    playlists.len().hash(&mut h);
+    for p in playlists {
+        let glyph_core::Playlist {
+            created_at,
+            local_only,
+            id,
+            name,
+            tracks,
+            origin,
+            cover,
+            auto_download,
+            shared_by,
+            track_added_at,
+            description,
+            track_added_by,
+            collab,
+        } = p;
+        created_at.hash(&mut h);
+        local_only.hash(&mut h);
+        id.hash(&mut h);
+        name.hash(&mut h);
+        tracks.len().hash(&mut h);
+        for t in tracks {
+            hash_track(&mut h, t);
+        }
+        origin.hash(&mut h);
+        cover.hash(&mut h);
+        auto_download.hash(&mut h);
+        shared_by.hash(&mut h);
+        track_added_at.hash(&mut h);
+        description.hash(&mut h);
+        track_added_by.hash(&mut h);
+        if let Some(c) = collab {
+            let glyph_core::library::CollabRef { owner, owner_id, id, role } = c;
+            true.hash(&mut h);
+            owner.hash(&mut h);
+            owner_id.hash(&mut h);
+            id.hash(&mut h);
+            role.hash(&mut h);
+        } else {
+            false.hash(&mut h);
+        }
+    }
+    h.finish()
+}
+
+fn serialize_hash<T: Serialize + ?Sized>(val: &T) -> u64 {
+    use std::hash::Hasher;
+    let mut w = HashWriter(std::collections::hash_map::DefaultHasher::new());
+    let _ = serde_json::to_writer(&mut w, val);
+    w.0.finish()
+}
+
+/// Builds either the full library DTO (when `prev` is `None`) or a minimal
+/// `{"__patch": {..}}` object containing only the top-level sections whose
+/// serialized hash changed. Unchanged heavy sections (`liked`, `playlists`,
+/// `downloads`, `saved_albums`, ...) are hashed directly without allocating
+/// any `serde_json::Value` tree or intermediate `String`.
+pub fn library_diff(
+    lib: &Library,
+    downloads: &[Track],
+    prev: Option<&std::collections::HashMap<String, u64>>,
+) -> (Option<Value>, std::collections::HashMap<String, u64>) {
+    let mut hashes = std::collections::HashMap::with_capacity(24);
+    let mut out = serde_json::Map::new();
+    let full = prev.is_none();
+
+    macro_rules! section_direct {
+        ($key:expr, $val:expr) => {{
+            let h = serialize_hash(&$val);
+            let changed = full || prev.and_then(|p| p.get($key)).copied() != Some(h);
+            hashes.insert($key.to_string(), h);
+            if changed {
+                out.insert($key.to_string(), json!($val));
             }
-            v
-        })
-        .collect();
-    let mut v = json!({
-        "liked": lib.liked,
-        "saved_albums": lib.saved_albums,
-        "pinned": lib.pinned,
-        "folders": lib.folders,
-        "recent_lists": lib.recent_lists,
-        "downloads": downloads,
-        "search_history": lib.search_items,
-    });
-    // These are already JSON objects. Move them without reserializing every track.
-    v["recent"] = Value::Array(recent);
-    v["playlists"] = Value::Array(playlists);
-    v["playlist_trash"] = Value::Array(trash);
-    v["liked_auto_download"] = json!(lib.liked_auto_download);
-    // Older saved versions of own playlists (newest first), not the current state.
-    let mut versions: Vec<(&String, &glyph_core::library::PlaylistRevision)> = lib
-        .playlist_versions
-        .iter()
-        .filter(|(_, r)| lib.playlist(&r.playlist.id) != Some(&r.playlist))
-        .collect();
-    versions.sort_by_key(|(_, r)| std::cmp::Reverse(r.saved_at));
-    v["playlist_versions"] = json!(versions
-        .iter()
-        .map(|(k, r)| json!({ "revision": k, "id": r.playlist.id, "saved_at": date_text(r.saved_at) }))
-        .collect::<Vec<_>>());
-    // Sidebar: artist pages opened lately, and how much each entry is used
-    // (listening counts most, ties go by recency).
-    v["recent_artists"] = json!(lib.recent_artists.iter().map(|a| json!({ "name": a.name, "track": a.track })).collect::<Vec<_>>());
+        }};
+    }
+
+    {
+        let h = hash_tracks(&lib.liked);
+        let changed = full || prev.and_then(|p| p.get("liked")).copied() != Some(h);
+        hashes.insert("liked".to_string(), h);
+        if changed {
+            out.insert("liked".to_string(), json!(lib.liked));
+        }
+    }
+    section_direct!("saved_albums", lib.saved_albums);
+    section_direct!("pinned", lib.pinned);
+    section_direct!("folders", lib.folders);
+    section_direct!("recent_lists", lib.recent_lists);
+    {
+        let h = hash_tracks(downloads);
+        let changed = full || prev.and_then(|p| p.get("downloads")).copied() != Some(h);
+        hashes.insert("downloads".to_string(), h);
+        if changed {
+            out.insert("downloads".to_string(), json!(downloads));
+        }
+    }
+    section_direct!("search_history", lib.search_items);
+    section_direct!("liked_auto_download", lib.liked_auto_download);
+    section_direct!("hidden_sidebar", lib.sidebar_hidden);
+    section_direct!("hidden_artists", lib.hidden_artists);
+
+    // Playlists: hash the raw Rust slice directly (includes cover paths, tracks, names)
+    // and only allocate JSON + asset_url rewrites when the playlists actually changed.
+    {
+        let h = hash_playlists(&lib.playlists);
+        let changed = full || prev.and_then(|p| p.get("playlists")).copied() != Some(h);
+        hashes.insert("playlists".to_string(), h);
+        if changed {
+            let playlists: Vec<Value> = lib
+                .playlists
+                .iter()
+                .map(|p| {
+                    let mut v = json!(p);
+                    if let Some(c) = p.cover.as_deref().filter(|c| !c.starts_with("http")) {
+                        v["cover"] = json!(crate::host::asset_url(std::path::Path::new(c)));
+                    }
+                    v
+                })
+                .collect();
+            out.insert("playlists".to_string(), Value::Array(playlists));
+        }
+    }
+
+    // Recent items
+    {
+        let h = serialize_hash(&lib.recent);
+        let changed = full || prev.and_then(|p| p.get("recent")).copied() != Some(h);
+        hashes.insert("recent".to_string(), h);
+        if changed {
+            let recent: Vec<Value> = lib
+                .recent
+                .iter()
+                .map(|r| match r {
+                    RecentItem::Song { track, from } => match from {
+                        Some(list) => json!({ "kind": "song", "track": track, "from": list }),
+                        None => json!({ "kind": "song", "track": track }),
+                    },
+                    RecentItem::Artist { name, track } => json!({ "kind": "artist", "name": name, "track": track }),
+                })
+                .collect();
+            out.insert("recent".to_string(), Value::Array(recent));
+        }
+    }
+
+    // Playlist trash
+    {
+        let h = serialize_hash(&lib.playlist_trash);
+        let changed = full || prev.and_then(|p| p.get("playlist_trash")).copied() != Some(h);
+        hashes.insert("playlist_trash".to_string(), h);
+        if changed {
+            let trash: Vec<Value> = lib
+                .playlist_trash
+                .iter()
+                .map(|(id, p)| json!({ "id": id, "name": p.name }))
+                .collect();
+            out.insert("playlist_trash".to_string(), Value::Array(trash));
+        }
+    }
+
+    // Playlist versions
+    {
+        let mut versions: Vec<(&String, &glyph_core::library::PlaylistRevision)> = lib
+            .playlist_versions
+            .iter()
+            .filter(|(_, r)| lib.playlist(&r.playlist.id) != Some(&r.playlist))
+            .collect();
+        versions.sort_by_key(|(_, r)| std::cmp::Reverse(r.saved_at));
+        let v = json!(versions
+            .iter()
+            .map(|(k, r)| json!({ "revision": k, "id": r.playlist.id, "saved_at": date_text(r.saved_at) }))
+            .collect::<Vec<_>>());
+        let h = serialize_hash(&v);
+        let changed = full || prev.and_then(|p| p.get("playlist_versions")).copied() != Some(h);
+        hashes.insert("playlist_versions".to_string(), h);
+        if changed {
+            out.insert("playlist_versions".to_string(), v);
+        }
+    }
+
+    // Recent artists
+    {
+        let h = serialize_hash(&lib.recent_artists);
+        let changed = full || prev.and_then(|p| p.get("recent_artists")).copied() != Some(h);
+        hashes.insert("recent_artists".to_string(), h);
+        if changed {
+            out.insert(
+                "recent_artists".to_string(),
+                json!(lib.recent_artists.iter().map(|a| json!({ "name": a.name, "track": a.track })).collect::<Vec<_>>()),
+            );
+        }
+    }
+
     let now = glyph_core::paths::now_unix();
-    let mut weights = serde_json::Map::new();
-    for k in lib.recent_lists.iter().chain(lib.pinned.iter()) {
-        let id = Library::list_id(k);
-        weights.insert(id, json!(lib.list_weight(k, now)));
+    {
+        let mut weights = serde_json::Map::new();
+        for k in lib.recent_lists.iter().chain(lib.pinned.iter()) {
+            let id = Library::list_id(k);
+            weights.insert(id, json!(lib.list_weight(k, now)));
+        }
+        for a in &lib.recent_artists {
+            let id = Library::artist_id(&a.name);
+            weights.insert(id.clone(), json!(lib.use_weight(&id, now)));
+        }
+        let v = Value::Object(weights);
+        let h = serialize_hash(&v);
+        let changed = full || prev.and_then(|p| p.get("sidebar_weights")).copied() != Some(h);
+        hashes.insert("sidebar_weights".to_string(), h);
+        if changed {
+            out.insert("sidebar_weights".to_string(), v);
+        }
     }
-    for a in &lib.recent_artists {
-        let id = Library::artist_id(&a.name);
-        weights.insert(id.clone(), json!(lib.use_weight(&id, now)));
+
+    {
+        let followed: Vec<&str> = lib.followed.iter().map(|f| f.name.as_str()).collect();
+        section_direct!("followed", followed);
     }
-    v["sidebar_weights"] = Value::Object(weights);
-    v["followed"] = json!(lib.followed.iter().map(|f| f.name.as_str()).collect::<Vec<_>>());
-    v["hidden_sidebar"] = json!(lib.sidebar_hidden);
-    v["hidden_artists"] = json!(lib.hidden_artists);
-    v["snoozed_tracks"] = json!(lib.taste.active_breaks(now)
-        .map(|(_, (key, until))| (key, until)).collect::<std::collections::BTreeMap<_, _>>());
-    v["disliked_tracks"] = json!(lib
-        .taste
-        .disliked_tracks
-        .values()
-        .map(|t| format!("{}|{}", t.title.trim().to_lowercase(), t.artist.trim().to_lowercase()))
-        .collect::<Vec<_>>());
-    v["home_top"] = lib.home_top(now);
-    v
+
+    {
+        let snoozed: std::collections::BTreeMap<_, _> = lib.taste.active_breaks(now).map(|(_, (key, until))| (key, until)).collect();
+        section_direct!("snoozed_tracks", snoozed);
+    }
+
+    {
+        let disliked: Vec<String> = lib
+            .taste
+            .disliked_tracks
+            .values()
+            .map(|t| format!("{}|{}", t.title.trim().to_lowercase(), t.artist.trim().to_lowercase()))
+            .collect();
+        section_direct!("disliked_tracks", disliked);
+    }
+
+    {
+        let v = lib.home_top(now);
+        let h = serialize_hash(&v);
+        let changed = full || prev.and_then(|p| p.get("home_top")).copied() != Some(h);
+        hashes.insert("home_top".to_string(), h);
+        if changed {
+            out.insert("home_top".to_string(), v);
+        }
+    }
+
+    let payload = if full {
+        Some(Value::Object(out))
+    } else if out.is_empty() {
+        None
+    } else {
+        let mut p = serde_json::Map::with_capacity(1);
+        p.insert("__patch".to_string(), Value::Object(out));
+        Some(Value::Object(p))
+    };
+    (payload, hashes)
 }
 
 pub fn lyrics(l: &Lyrics, offset_ms: i64) -> Value {

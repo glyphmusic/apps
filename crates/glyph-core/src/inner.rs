@@ -1,7 +1,11 @@
 use super::*;
 
 impl Inner {
-    pub(super) async fn build(config: Config, old_cooldowns: Option<Arc<Cooldowns>>) -> Result<Inner> {
+    pub(super) async fn build(
+        config: Config,
+        old_cooldowns: Option<Arc<Cooldowns>>,
+        old_cache: Option<resolver::MappingCache>,
+    ) -> Result<Inner> {
         let _ = std::fs::create_dir_all(paths::data_dir());
         let http = reqwest::Client::builder()
             .user_agent(user_agent(&config))
@@ -10,38 +14,61 @@ impl Inner {
             .build()?;
         let providers = Arc::new(Providers::build(&config, &http));
         let cooldowns = old_cooldowns.unwrap_or_else(|| Arc::new(Cooldowns::new()));
-        let resolver = Arc::new(Resolver::new(
-            providers.clone(),
-            cooldowns.clone(),
-            config.providers.priority.clone(),
-            Some(paths::data_dir().join("resolver_cache.json")),
-        ));
         let limit = match config.storage.cache_limit_mb {
             0 => u64::MAX,
             mb => mb.saturating_mul(1024 * 1024),
         };
-        crate::album_names::set_store(paths::data_dir().join("album-names.tsv"));
+        library::set_playlist_track_limit(library::MAX_PLAYLIST_TRACKS);
+
+        // Overlap synchronous disk loads (resolver cache + album names TSV)
+        // with the server token load and health check RTT.
+        let disk_init = {
+            let providers = providers.clone();
+            let cooldowns = cooldowns.clone();
+            let priority = config.providers.priority.clone();
+            tokio::task::spawn_blocking(move || {
+                let resolver = Arc::new(match old_cache {
+                    Some(cache) => Resolver::with_cache(providers, cooldowns, priority, cache),
+                    None => Resolver::new(
+                        providers,
+                        cooldowns,
+                        priority,
+                        Some(paths::data_dir().join("resolver_cache.json")),
+                    ),
+                });
+                crate::album_names::set_store(paths::data_dir().join("album-names.tsv"));
+                resolver
+            })
+        };
+
+        let url = server_client::normalize_base_url(config.effective_server_url());
+        let server_init = async {
+            if url.is_empty() {
+                return Ok((None, None));
+            }
+            let key_url = url.clone();
+            let token = tokio::task::spawn_blocking(move || server_access::load(&key_url)).await.ok().flatten();
+            let client = ServerClient::new(&url, http.clone(), server_client::install_id()).with_bearer(token)?;
+            let compat = client.check_compat().await;
+            Ok::<_, anyhow::Error>((Some(client), Some(compat)))
+        };
+
+        let (resolver_res, server_res) = tokio::join!(disk_init, server_init);
+        let resolver = resolver_res.map_err(|e| anyhow!("disk init failed: {e}"))?;
+        let (server, compat_res) = server_res?;
+
         let covers = CoverCache::new(storage::covers_dir(), http.clone(), providers.clone()).with_max_bytes(limit);
         covers.spawn_prune();
         let lyrics_cache = LyricsCache::new(paths::data_dir().join("lyrics"));
 
-        library::set_playlist_track_limit(library::MAX_PLAYLIST_TRACKS);
-        let url = server_client::normalize_base_url(config.effective_server_url());
-        let server = if url.is_empty() {
-            None
-        } else {
-            let key_url = url.clone();
-            let token = tokio::task::spawn_blocking(move || server_access::load(&key_url)).await.ok().flatten();
-            Some(ServerClient::new(&url, http.clone(), server_client::install_id()).with_bearer(token)?)
-        };
         let mut inner = Inner {
             config: Arc::new(config), mode: BackendMode::Direct, http, providers, cooldowns, resolver,
             covers: Arc::new(covers.with_server(server.clone())), lyrics_cache: Arc::new(lyrics_cache),
             server, server_providers: None, server_rates: false, server_wrong_song: false,
             server_taste: false, server_taste_engine: false, server_taste_theme: false,
         };
-        if let Some(client) = &inner.server {
-            match client.check_compat().await {
+        if let Some(compat) = compat_res {
+            match compat {
                 Ok(Compat::Compatible(h)) => inner.apply_health(url, h),
                 Ok(Compat::Incompatible(h)) => {
                     tracing::warn!(

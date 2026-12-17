@@ -97,7 +97,7 @@
   const remote = $derived(app.devices.find((d) => d.active && d.kind !== "this"));
   const devName = $derived(remote?.name ?? (app.platform === "android" ? outputLabel(app.config.audio.output_device) : (app.config.audio.output_device ?? thisName())));
   const sleepLabelText = $derived.by(() => {
-    void app.clock;
+    void app.secondClock;
     const s = app.sleep;
     if (!s) return t("sleep.short");
     if (s.endOfSong) return t("sleep.end_of_song");

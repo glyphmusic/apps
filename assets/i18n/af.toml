@@ -3167,6 +3167,7 @@
 "glass.tint" = "Tint"
 "glass.rim" = "Randlig"
 "glass.saturation" = "Versadiging"
+"glass.liquidity" = "Elastisiteit"
 "sp.appearance.motion" = "Beweging"
 "sp.appearance.motion.desc" = "Hoeveel in die app beweeg. Stelsel volg jou toestel se instelling, Minder hou animasies kort."
 "sp.appearance.motion.system" = "Stelsel"

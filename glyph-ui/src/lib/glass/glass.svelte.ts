@@ -10,12 +10,12 @@ export const presets = {
   regular: { blur: 4.2, refraction: 17, tint: 54, rim: 75, saturation: 1.45 },
   thick:   { blur: 11,  refraction: 34, tint: 72, rim: 75, saturation: 1.6 },
 };
-export const limits = { blur: 24, refraction: 40, tint: 100, rim: 100, saturation: 2 };
+export const limits = { blur: 24, refraction: 40, tint: 100, rim: 100, saturation: 2, liquidity: 100 };
 export type Parameter = keyof typeof limits;
 const storageKey = "glyph.glass";
 
 function load() {
-  const values = { enabled: false, musicStyle: false, ...presets.regular };
+  const values = { enabled: false, musicStyle: false, liquidity: 50, ...presets.regular };
   try {
     const saved = JSON.parse(localStorage.getItem(storageKey) ?? "null");
     if (typeof saved?.enabled === "boolean") values.enabled = saved.enabled;
@@ -29,6 +29,12 @@ function load() {
 }
 
 export const glass = $state(load());
+// ThumbFlex::liquid in rust-glass. Keep the middle at the original tuning,
+// with a rigid lower stop and up to 60% more stretch above the midpoint.
+export function glassFlex() {
+  const t = glass.liquidity / 50;
+  return t <= 1 ? t : 1 + .6 * (t - 1);
+}
 const reduced = new MediaQuery("(prefers-reduced-transparency: reduce), (forced-colors: active)");
 export function glassPaused() {
   return fx.still || reduced.current;
@@ -58,6 +64,9 @@ export function applyGlass(music: boolean) {
   root.style.setProperty("--glass-saturation", String(glass.saturation));
   root.style.setProperty("--glass-tint", String(glass.tint / 100));
   root.style.setProperty("--glass-rim", String(glass.rim / 100));
+  const flex = fx.reduce ? 0 : glassFlex();
+  root.style.setProperty("--rg-flex", String(flex));
+  root.style.setProperty("--rg-settle", `${.16 + .16 * flex}s cubic-bezier(.34, ${1 + .4 * flex}, .64, 1)`);
   try {
     const value = JSON.stringify(glass);
     if (localStorage.getItem(storageKey) !== value) localStorage.setItem(storageKey, value);
@@ -65,10 +74,10 @@ export function applyGlass(music: boolean) {
 }
 
 // Only the raised thumb needs a lens (widgets/thumb.rs).
-export function liftThumb(node: HTMLElement) {
+export function liftThumb(node: HTMLElement, kind: "thumb" | "blob" = "thumb") {
   if (!canRefract || !glassActive()) return;
-  const lens = createLens(node, "thumb");
-  lens.setStrength(glass.refraction);
+  const lens = createLens(node, kind);
+  lens.setStrength(kind === "blob" ? glass.refraction * (24 / 17) * (1 - .55 * glass.tint / 100) : glass.refraction);
   return lens.destroy;
 }
 
@@ -78,8 +87,8 @@ export function liquid(node: HTMLElement, kind: "bar" | "panel" | "rail" | "thum
   $effect(() => {
     if (!kind || !glassActive()) return;
     node.dataset.liquid = kind;
-    const lens = canRefract && node.dataset.part !== "settings"
-      ? createLens(node, kind === "thumb" ? "segment" : "surface") : null;
+    const profile = kind === "thumb" ? "segment" : kind === "panel" ? "panel" : "surface";
+    const lens = canRefract && node.dataset.part !== "settings" ? createLens(node, profile) : null;
     if (lens) $effect(() => lens.setStrength(kind === "thumb" ? glass.refraction * 0.72 : glass.refraction));
     return () => {
       lens?.destroy();

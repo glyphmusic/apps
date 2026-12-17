@@ -735,19 +735,28 @@ pub async fn storage_clear(core: C<'_>, kind: String) -> Res {
         "streams" => StorageKind::AudioRanges,
         other => return Err(format!("unknown kind {other}")),
     };
-    crate::rt::spawn_blocking(move || glyph_core::storage::clear(k)).await.map_err(err)?
-        .map_err(|e| glyph_core::errors::format_coded(&e, glyph_errors::codes::GX_FS_006))?;
+    let backend = core.backend();
+    let backend_for_clear = backend.clone();
+    crate::rt::spawn_blocking(move || match k {
+        StorageKind::AudioRanges => {
+            glyph_audio::http::clear_cache_with(|| glyph_core::storage::clear(k))
+        }
+        StorageKind::Catalog => match backend_for_clear {
+            Some(b) => b.clear_catalog_caches_with(|| glyph_core::storage::clear(k)),
+            None => glyph_core::storage::clear(k),
+        },
+        _ => glyph_core::storage::clear(k),
+    })
+    .await
+    .map_err(err)?
+    .map_err(|e| glyph_core::errors::format_coded(&e, glyph_errors::codes::GX_FS_006))?;
     if matches!(k, StorageKind::Covers) {
         core.emit("covers_cleared", json!({}));
     }
-    if let Some(b) = core.backend() {
-        match k {
-            StorageKind::Catalog => b.clear_catalog_caches(),
-            StorageKind::Downloads => {
-                b.reload_downloads();
-                core.emit_library();
-            }
-            _ => {}
+    if let Some(b) = backend {
+        if matches!(k, StorageKind::Downloads) {
+            b.reload_downloads();
+            core.emit_library();
         }
     }
     Ok(())

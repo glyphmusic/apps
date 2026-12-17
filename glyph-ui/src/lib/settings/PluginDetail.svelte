@@ -390,7 +390,7 @@
 
     {#if installed}<PluginHiddenParts {id} />{/if}
     {#if installed && app.account}
-      <Rows>
+      <Rows spaced>
         <div class="srow">
           <RowBase label={t("plugins.sync")} info={t("plugins.sync.desc")}>
             <Tog on={!installed.local_only} onchange={(v) => setLocalOnly(id, !v)} label={t("plugins.sync")} />

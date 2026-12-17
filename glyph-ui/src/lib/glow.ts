@@ -366,25 +366,78 @@ async function extractPalette(url: string): Promise<CoverSample | null> {
     const x = c.getContext("2d", { willReadFrequently: true })!;
     x.drawImage(img, 0, 0, 64, 64);
     const d = x.getImageData(0, 0, 64, 64).data;
-    const all: number[][] = [];
-    for (let i = 0; i < d.length; i += 4) all.push([d[i], d[i + 1], d[i + 2]]);
-    let px = all.filter((p) => { const r: Rgb = [p[0] / 255, p[1] / 255, p[2] / 255]; return luma(r) > 0.06 && (sat(r) > 0.18 || luma(r) > 0.85); });
-    if (px.length < 16) px = all;
-    if (!px.length) return null;
-    const widest = (b: number[][]) => { const lo = [255, 255, 255], hi = [0, 0, 0]; for (const p of b) for (let k = 0; k < 3; k++) { lo[k] = Math.min(lo[k], p[k]); hi[k] = Math.max(hi[k], p[k]); } let ch = 0; for (let k = 1; k < 3; k++) if (hi[k] - lo[k] > hi[ch] - lo[ch]) ch = k; return [ch, hi[ch] - lo[ch]]; };
-    const boxes = [px];
-    while (boxes.length < 6) {
-      let idx = 0, best = [-1, -1];
-      boxes.forEach((b, i) => { const w = widest(b); if (w[1] > best[1]) { best = w; idx = i; } });
-      if (best[1] < 8 || boxes[idx].length < 2) break;
-      const b = boxes.splice(idx, 1)[0].sort((a, z) => a[best[0]] - z[best[0]]);
-      boxes.push(b.slice(0, b.length >> 1), b.slice(b.length >> 1));
+    const totalPixels = d.length >> 2;
+    const idxBuf = new Int32Array(totalPixels);
+    let count = 0;
+    for (let i = 0; i < d.length; i += 4) {
+      const r = d[i] / 255, g = d[i + 1] / 255, b = d[i + 2] / 255;
+      const lum = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+      if (lum > 0.06) {
+        const mx = r > g ? (r > b ? r : b) : (g > b ? g : b);
+        const mn = r < g ? (r < b ? r : b) : (g < b ? g : b);
+        const s = mx > 0 ? (mx - mn) / mx : 0;
+        if (s > 0.18 || lum > 0.85) idxBuf[count++] = i;
+      }
     }
-    const cols = boxes.filter((b) => b.length).map((b) => {
-      const s = b.reduce((a, p) => [a[0] + p[0], a[1] + p[1], a[2] + p[2]], [0, 0, 0]);
-      const c: Rgb = [s[0] / b.length / 255, s[1] / b.length / 255, s[2] / b.length / 255];
-      return { c, w: b.length * (0.35 + sat(c)) };
-    }).sort((a, b) => b.w - a.w);
+    if (count < 16) {
+      count = 0;
+      for (let i = 0; i < d.length; i += 4) idxBuf[count++] = i;
+    }
+    if (!count) return null;
+    // Median cut in-place over index ranges [start, end) without per-pixel JS array allocations.
+    type Box = { start: number; end: number };
+    const boxes: Box[] = [{ start: 0, end: count }];
+    const hist = new Int32Array(256);
+    const tmp = new Int32Array(count);
+    const widest = (box: Box): [number, number] => {
+      let lo0 = 255, lo1 = 255, lo2 = 255, hi0 = 0, hi1 = 0, hi2 = 0;
+      for (let j = box.start; j < box.end; j++) {
+        const o = idxBuf[j];
+        const r = d[o], g = d[o + 1], b = d[o + 2];
+        if (r < lo0) lo0 = r; if (r > hi0) hi0 = r;
+        if (g < lo1) lo1 = g; if (g > hi1) hi1 = g;
+        if (b < lo2) lo2 = b; if (b > hi2) hi2 = b;
+      }
+      const r0 = hi0 - lo0, r1 = hi1 - lo1, r2 = hi2 - lo2;
+      if (r0 >= r1 && r0 >= r2) return [0, r0];
+      return r1 >= r2 ? [1, r1] : [2, r2];
+    };
+    while (boxes.length < 6) {
+      let bestIdx = 0, bestCh = -1, bestRange = -1;
+      for (let i = 0; i < boxes.length; i++) {
+        const [ch, range] = widest(boxes[i]);
+        if (range > bestRange) { bestCh = ch; bestRange = range; bestIdx = i; }
+      }
+      const box = boxes[bestIdx];
+      const len = box.end - box.start;
+      if (bestRange < 8 || len < 2) break;
+      // Counting sort on 0..255 channel value: O(N + 256) instead of O(N log N).
+      hist.fill(0);
+      for (let j = box.start; j < box.end; j++) hist[d[idxBuf[j] + bestCh]]++;
+      let acc = 0;
+      for (let v = 0; v < 256; v++) { const c = hist[v]; hist[v] = acc; acc += c; }
+      for (let j = box.start; j < box.end; j++) {
+        const o = idxBuf[j];
+        tmp[hist[d[o + bestCh]]++] = o;
+      }
+      idxBuf.set(tmp.subarray(0, len), box.start);
+      const mid = box.start + (len >> 1);
+      boxes.splice(bestIdx, 1, { start: box.start, end: mid }, { start: mid, end: box.end });
+    }
+    const cols: { c: Rgb; w: number }[] = [];
+    for (const box of boxes) {
+      const len = box.end - box.start;
+      if (!len) continue;
+      let sr = 0, sg = 0, sb = 0;
+      for (let j = box.start; j < box.end; j++) {
+        const o = idxBuf[j];
+        sr += d[o]; sg += d[o + 1]; sb += d[o + 2];
+      }
+      const inv = 1 / (len * 255);
+      const rgb: Rgb = [sr * inv, sg * inv, sb * inv];
+      cols.push({ c: rgb, w: len * (0.35 + sat(rgb)) });
+    }
+    cols.sort((a, b) => b.w - a.w);
     const picked: Rgb[] = [];
     for (const { c } of cols) { if (picked.every((p) => Math.hypot(p[0] - c[0], p[1] - c[1], p[2] - c[2]) > 0.18)) picked.push(c); if (picked.length === 3) break; }
     if (!picked.length) return null;

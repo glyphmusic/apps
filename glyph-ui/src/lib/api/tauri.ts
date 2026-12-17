@@ -76,13 +76,19 @@ export class TauriBackend implements Backend {
     return invoke<Snapshot>("snapshot");
   }
 
+  private coreDispatched = new Set<string>();
+
   /** Commands the Rust side does not have yet (docs/TAURI.md) answer
    *  nothing instead of breaking the page, like the demo backend. */
   call<T = void>(cmd: string, args: Record<string, unknown> = {}): Promise<T> {
+    if (this.coreDispatched.has(cmd)) return invoke<T>("core_dispatch", { cmd, args });
     return invoke<T>(cmd, args).catch((e: unknown) => {
       // No own Tauri command: the shared core command list has it (the same
       // one Android uses), so it works instead of doing nothing.
-      if (/command .* not found/i.test(String(e))) return invoke<T>("core_dispatch", { cmd, args });
+      if (/command .* not found/i.test(String(e))) {
+        this.coreDispatched.add(cmd);
+        return invoke<T>("core_dispatch", { cmd, args });
+      }
       throw e;
     });
   }

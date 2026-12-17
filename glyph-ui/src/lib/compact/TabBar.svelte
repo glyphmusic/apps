@@ -4,6 +4,7 @@
   import { dragThumb } from "../glass/drag";
   import { musicIcons, musicTabs } from "../glass/music";
   import { liquid } from "../glass/glass.svelte";
+  import { rustWidget } from "../glass/widgets.svelte";
   import Icon from "../components/Icon.svelte";
   import { app, type View } from "../state.svelte";
   import { t } from "../i18n.svelte";
@@ -26,7 +27,9 @@
   function go(v: View) { app.settingsOpen = false; if (v === "search") onsearch?.(); if (app.view === v) { document.getElementById("main-scroll")?.scrollTo({ top: 0, behavior: "smooth" }); return; } app.navigate(v); }
 </script>
 
-<nav class="tabs" class:music class:vertical data-no-longpress data-part="tab-bar" style:--count={tabs.length} use:liquid use:dragThumb>
+<nav class="tabs" class:music class:vertical data-no-longpress data-part="tab-bar" style:--count={tabs.length} use:liquid use:dragThumb
+  use:rustWidget={() => !vertical && !app.settingsOpen && tabs.some(tab => tab.view === app.view)
+    && { kind: "tabs", value: tabs.findIndex(tab => tab.view === app.view), labels: tabs.map(tab => t(tab.label)), views: tabs.map(tab => tab.view) }}>
   {#if !vertical && !app.settingsOpen && tabs.some(tab => tab.view === app.view)}
     <span class="drop" aria-hidden="true" style:--index={tabs.findIndex(tab => tab.view === app.view)}></span>
   {/if}
@@ -52,10 +55,13 @@
   .vertical .tab.on { font-weight: 600; }
   .drop { display: none; }
   :global(.liquid-glass) .tabs:not(.vertical) {
-    width: 100%; height: 62px; padding: 4px 8.5px; touch-action: pan-y;
+    width: 100%; max-width: calc(77px * var(--count) + 17px); margin-inline: auto;
+    height: 62px; padding: 4px 8.5px; touch-action: pan-y;
   }
-  :global(.liquid-glass) .tabs:not(.vertical) .tab { min-width: 0; }
-  :global(.liquid-glass) .tabs:not(.vertical) .tab.on { color: #fff; }
+  :global(.liquid-glass) .tabs:not(.vertical) .tab { min-width: 0; border-radius: 99px; }
+  :global(.liquid-glass) .tabs:not(.vertical) .tab.on { color: color-mix(in srgb, var(--accent) 85%, white); font-weight: 600; }
+  :global(.liquid-glass) .tabs:not(.vertical) .tab:active,
+  :global(.liquid-glass) .tabs:not(.vertical) .tab:global(.pressing) .ic { transform: none; }
   :global(.liquid-glass) .tabs.music:not(.vertical) .tab.on { color: #359dff; }
   :global(.liquid-glass) .tab > span { max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
   :global(.liquid-glass) .tab { position: relative; }
@@ -64,9 +70,19 @@
   :global(.liquid-glass) .drop {
     display: block; position: absolute; left: 0; top: 4px; height: 54px;
     width: calc((100% - 17px) / var(--count) + 9px); border-radius: 99px; pointer-events: none;
-    transform: translateX(var(--thumb-x, calc(4px + (100% - 9px) * var(--index)))) scale(var(--lift, 1));
-    background: var(--rg-fill); transition: transform .3s var(--ease), scale .2s var(--ease), background .2s;
+    translate: var(--thumb-x, calc(4px + (100% - 9px) * var(--index)));
+    background: rgb(0 0 0 / .5);
+    transition: translate .3s var(--ease), scale var(--rg-settle), background-color var(--rg-snap), box-shadow var(--rg-snap);
   }
-  :global(.liquid-glass.full-motion) .tabs:has(.tab:active) .drop { --lift: 1.10, 1.22; box-shadow: var(--rg-edge), var(--rg-shadow); }
-  :global(.liquid-glass) .tabs:global(.sliding) .drop { transition-property: background; }
+  /* tab_bar.rs lifts an 86 x 54 pill into a 112 x 77 lens. Keep the
+     overhang small on narrow phones and the hit areas in place. */
+  :global(.liquid-glass.full-motion) .tabs:is(:has(.tab:active), :global(.sliding)) .drop {
+    scale: calc(1 + .24 * var(--rg-flex)) calc(1 + .426 * var(--rg-flex));
+    background: rgb(120 124 134 / calc(.1 + .4 * var(--glass-tint)));
+    backdrop-filter: saturate(1.05) var(--lens, saturate(1));
+    box-shadow: var(--rg-edge), 0 5px 11px rgb(0 0 0 / .13);
+  }
+  :global(.liquid-glass) .tabs:global(.sliding) .drop {
+    transition-property: scale, background-color, box-shadow;
+  }
 </style>

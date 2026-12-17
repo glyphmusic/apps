@@ -15,6 +15,22 @@ installImgFade();
 installGlassPress();
 if (isTauri()) installBrowserKeyBlocker();
 
+// Recover once if an open web tab tries to load a stale lazy chunk after a deploy.
+if (!isTauri() && typeof window !== "undefined") {
+  window.addEventListener("vite:preloadError", (event) => {
+    const key = "glyph.preload_reloaded";
+    try {
+      const prev = Number(sessionStorage.getItem(key) || 0);
+      if (Date.now() - prev < 15_000) return;
+      sessionStorage.setItem(key, String(Date.now()));
+    } catch {
+      return;
+    }
+    event.preventDefault();
+    window.location.reload();
+  });
+}
+
 // Right click belongs to Glyph's own menus, not the webview's.
 addEventListener("contextmenu", (e) => {
   const el = e.target as HTMLElement;

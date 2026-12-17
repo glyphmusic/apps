@@ -305,6 +305,9 @@ class App {
   /** Guards optimistic `play()` against an in-flight `player` event for the previous song. */
   private pendingPlay: { key: string; at: number } | null = null;
   clock = $state(0);
+  /** 1-Hz reactive tick for second-level timers, countdowns and duration labels. */
+  secondClock = $state(0);
+  private lastClockSec = 0;
   private clockUntil = 0;
   private clockTimer = 0;
   private stopClockFrames?: () => void;
@@ -640,6 +643,15 @@ class App {
     return this.audioPlaying || performance.now() < this.clockUntil;
   }
 
+  private tickClock(now = performance.now()) {
+    this.clock = now;
+    const sec = Math.floor(now / 1000);
+    if (sec !== this.lastClockSec) {
+      this.lastClockSec = sec;
+      this.secondClock = sec;
+    }
+  }
+
   private scheduleClock() {
     if (typeof document === "undefined") return;
     clearTimeout(this.clockTimer);
@@ -649,7 +661,7 @@ class App {
     if (visible && moving && document.hasFocus()) {
       // Player reports can arrive between frames. Keep the same animation clock.
       this.stopClockFrames ??= animateUi(() => {
-        this.clock = performance.now();
+        this.tickClock();
         if (!document.hasFocus() || !this.clockAnimating()) this.scheduleClock();
       });
       return;
@@ -659,7 +671,7 @@ class App {
     // Inactive windows and sleep / private countdowns only need elapsed time.
     if (visible && (moving || this.sleep?.until != null || this.privateListen?.until != null)) {
       this.clockTimer = window.setTimeout(() => {
-        this.clock = performance.now();
+        this.tickClock();
         this.scheduleClock();
       }, 1000);
     }
@@ -772,6 +784,17 @@ class App {
     if (this.player.status !== "playing") return pos * 1000;
     const d = this.player.duration ?? Infinity;
     return Math.min(d, pos + ((performance.now() - at) / 1000) * audioFx.effectiveSpeed) * 1000;
+  }
+
+  /** Whole-second playback position (updates at 1 Hz instead of 60 Hz). */
+  get positionSec(): number {
+    if (this.videoMode && this.videoPlayback) return Math.floor(this.videoPlayback.position);
+    void this.secondClock;
+    void this.player.position;
+    const { pos, at } = this.posAnchor;
+    if (this.player.status !== "playing") return Math.floor(pos);
+    const d = this.player.duration ?? Infinity;
+    return Math.floor(Math.min(d, pos + ((performance.now() - at) / 1000) * audioFx.effectiveSpeed));
   }
 
   /** Smooth position between reports (delegates to video position while in video mode). */

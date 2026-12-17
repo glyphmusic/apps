@@ -3169,6 +3169,7 @@
 "glass.tint" = "Оттенок"
 "glass.rim" = "Подсветка краёв"
 "glass.saturation" = "Насыщенность"
+"glass.liquidity" = "Упругость"
 "sp.appearance.motion" = "Движение"
 "sp.appearance.motion.desc" = "Сколько движения в приложении. «Система» следует настройке устройства, «Меньше» делает анимации короткими."
 "sp.appearance.motion.system" = "Система"

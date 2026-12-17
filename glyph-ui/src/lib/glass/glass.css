@@ -4,6 +4,7 @@
    decorative layers filter pixels. The controls retain their hit areas. */
 :root body [data-liquid] {
   --lens: saturate(1);
+  --rg-depth-shadow: 0 6px 16px rgb(0 0 0 / .16);
   --face: 22, 22, 26;
   --opacity: var(--glass-tint);
   --blur: var(--glass-blur);
@@ -13,6 +14,7 @@
 :root body [data-liquid="panel"] {
   --opacity: calc(.54 + .46 * var(--glass-tint));
   --blur: calc(6px + var(--glass-blur));
+  --rg-depth-shadow: 0 14px 34px rgb(0 0 0 / .26);
 }
 /* The playing track must stay readable above scrolling cover art. */
 :root body [data-liquid]:is([data-part="mini-bar"], [data-part="player-bar"], [data-part="mini-player"]) {
@@ -34,7 +36,7 @@
     rgba(var(--face), var(--opacity));
   -webkit-backdrop-filter: blur(var(--blur)) saturate(var(--glass-saturation));
   backdrop-filter: blur(var(--blur)) saturate(var(--glass-saturation)) var(--lens);
-  box-shadow: var(--rg-edge), 0 6px 16px rgb(0 0 0 / .16);
+  box-shadow: var(--rg-edge), var(--rg-depth-shadow);
 }
 :root body [data-liquid][data-part="sidebar"]:not(.horizontal) {
   height: calc(100% - var(--gap));

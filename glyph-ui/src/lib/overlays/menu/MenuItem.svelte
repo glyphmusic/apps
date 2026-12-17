@@ -7,14 +7,16 @@
   import type { Snippet } from "svelte";
   import Icon from "../../components/Icon.svelte";
   import { app } from "../../state.svelte";
+  import { glassActive } from "../../glass/glass.svelte";
   let {
     icon, label, color = "rgba(255,255,255,.7)", danger = false, open = false, sub = false, onclick, onenter, children,
   }: {
     icon: string; label: string; color?: string; danger?: boolean; open?: boolean; sub?: boolean;
     onclick?: (e: MouseEvent) => void; onenter?: () => void; children?: Snippet;
   } = $props();
-  const iconSize = $derived(app.compact ? 18 : 15);
-  const chevSize = $derived(app.compact ? 16 : 14);
+  const large = $derived(app.compact || glassActive());
+  const iconSize = $derived(large ? 18 : 15);
+  const chevSize = $derived(large ? 16 : 14);
 </script>
 
 <div class="mi-wrap">

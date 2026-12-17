@@ -8,7 +8,7 @@ use std::time::Duration;
 
 #[path = "range_cache.rs"]
 mod range_cache;
-pub use range_cache::{set_cache_dir, skip_cache, MAX_CACHED_LENGTH};
+pub use range_cache::{clear_cache, clear_cache_with, set_cache_dir, skip_cache, MAX_CACHED_LENGTH};
 
 /// Shared bounded worker pool for audio prefetch and prewarm jobs so chunk
 /// boundaries never pay OS thread creation/teardown overhead during playback.
@@ -209,6 +209,80 @@ pub fn client() -> reqwest::Result<reqwest::blocking::Client> {
     pooled_client(false)
 }
 
+/// Dedicated DNS worker pool so blocking prefetch jobs in `spawn_bg` can never
+/// starve their own DNS lookups.
+fn spawn_dns(job: impl FnOnce() + Send + 'static) -> bool {
+    static POOL: std::sync::OnceLock<flume::Sender<Box<dyn FnOnce() + Send>>> = std::sync::OnceLock::new();
+    let tx = POOL.get_or_init(|| {
+        let (tx, rx) = flume::bounded::<Box<dyn FnOnce() + Send>>(32);
+        for i in 0..4 {
+            let rx = rx.clone();
+            let _ = std::thread::Builder::new()
+                .name(format!("glyph-audio-dns-{i}"))
+                .spawn(move || {
+                    while let Ok(task) = rx.recv() {
+                        task();
+                    }
+                });
+        }
+        tx
+    });
+    tx.try_send(Box::new(job)).is_ok()
+}
+
+/// DNS resolver for direct media hosts that enforces public IPs on every lookup,
+/// allowing one shared pooled client (reusing TLS sessions and HTTP/2 connections)
+/// while keeping the exact same SSRF / DNS-rebinding protection.
+struct PublicMediaResolver;
+
+impl reqwest::dns::Resolve for PublicMediaResolver {
+    fn resolve(&self, name: reqwest::dns::Name) -> reqwest::dns::Resolving {
+        let host = name.as_str().to_owned();
+        Box::pin(async move {
+            let (tx, rx) = flume::bounded(1);
+            let job = move || {
+                // Skip lookups whose waiting HTTP request already timed out or cancelled.
+                if tx.is_disconnected() {
+                    return;
+                }
+                use std::net::ToSocketAddrs;
+                let res = (host.as_str(), 443).to_socket_addrs().map(|it| it.collect::<Vec<_>>());
+                let _ = tx.send(res);
+            };
+            if !spawn_dns(job) {
+                return Err(Box::new(io::Error::other("dns resolver busy")) as Box<dyn std::error::Error + Send + Sync>);
+            }
+            let addrs = rx
+                .into_recv_async()
+                .await
+                .map_err(|_| Box::new(io::Error::other("dns lookup aborted")) as Box<dyn std::error::Error + Send + Sync>)?
+                .map_err(|e| Box::new(e) as Box<dyn std::error::Error + Send + Sync>)?;
+            if addrs.is_empty() || addrs.iter().any(|a| !glyph_protocol::network::public_ip(a.ip())) {
+                return Err(Box::new(io::Error::other("invalid media destination")));
+            }
+            let iter: reqwest::dns::Addrs = Box::new(addrs.into_iter());
+            Ok(iter)
+        })
+    }
+}
+
+fn pooled_media_client() -> reqwest::Result<reqwest::blocking::Client> {
+    use std::sync::OnceLock;
+    static MEDIA: OnceLock<reqwest::blocking::Client> = OnceLock::new();
+    if let Some(client) = MEDIA.get() {
+        return Ok(client.clone());
+    }
+    let client = reqwest::blocking::Client::builder()
+        .no_proxy()
+        .no_gzip()
+        .connect_timeout(Duration::from_secs(10))
+        .redirect(reqwest::redirect::Policy::none())
+        .pool_max_idle_per_host(4)
+        .dns_resolver(Arc::new(PublicMediaResolver))
+        .build()?;
+    Ok(MEDIA.get_or_init(|| client).clone())
+}
+
 /// Reuse the blocking runtime and connections across prefetch, playback and
 /// seeking. Credentials stay on each request and never follow a redirect.
 fn pooled_client(protected: bool) -> reqwest::Result<reqwest::blocking::Client> {
@@ -324,16 +398,11 @@ impl HttpSource {
         let account = account_credential(url);
         let parsed = reqwest::Url::parse(url).map_err(io_err)?;
         let account_media = account.is_some() || parsed.path().contains("/v1/audio/") || parsed.path().contains("/v1/video/");
-        let client = if let Some(host) = parsed.domain().filter(|h| glyph_protocol::network::media_host(h)) {
-            use std::net::ToSocketAddrs;
-            let addresses: Vec<_> = (host, 443).to_socket_addrs()?.collect();
-            if parsed.scheme() != "https" || addresses.is_empty() || addresses.iter().any(|a| !glyph_protocol::network::public_ip(a.ip())) {
+        let client = if parsed.domain().is_some_and(glyph_protocol::network::media_host) {
+            if parsed.scheme() != "https" {
                 return Err(io::Error::other("invalid media destination"));
             }
-            reqwest::blocking::Client::builder().no_proxy().no_gzip()
-                .connect_timeout(Duration::from_secs(10))
-                .redirect(reqwest::redirect::Policy::none())
-                .resolve_to_addrs(host, &addresses).build().map_err(io_err)?
+            pooled_media_client().map_err(io_err)?
         } else {
             pooled_client(bearer.is_some() || account_media).map_err(io_err)?
         };

@@ -26,42 +26,67 @@ function stripOnce(src: string): string {
   }
 }
 
+const rawOutline: Record<string, string> = {};
+const rawFilled: Record<string, string> = {};
+for (const [path, src] of Object.entries(files)) {
+  rawOutline[path.split("/").pop()!.replace(/\.svg$/, "")] = src;
+}
+for (const [path, src] of Object.entries(filledFiles)) {
+  rawFilled[path.split("/").pop()!.replace(/\.svg$/, "")] = src;
+}
+
+// "Filled" style: icons without a filled variant get a thicker stroke instead.
+const BOLD_STROKE = "2.6";
+
 const icons: Record<string, string> = {};
 const masks: Record<string, string> = {};
 const filledIcons: Record<string, string> = {};
 const filledMasks: Record<string, string> = {};
-function loadSet(srcFiles: Record<string, string>, outIcons: Record<string, string>, outMasks: Record<string, string>) {
-  for (const [path, src] of Object.entries(srcFiles)) {
-    const name = path.split("/").pop()!.replace(/\.svg$/, "");
-    const clean = stripComments(src).trim();
-    // Size only the outer <svg>; rects inside keep their width / height.
-    outIcons[name] = clean.replace(/<svg\b[^>]*>/, (tag) =>
-      tag.replace(/\s(width|height|class)="[^"]*"/g, "").replace("<svg", '<svg aria-hidden="true" width="100%" height="100%"'),
-    );
-    const solid = clean.replace(/currentColor/g, "#fff").replace(/\s+/g, " ").replace(/>\s+</g, "><");
-    outMasks[name] = `url("data:image/svg+xml,${encodeURIComponent(solid)}")`;
-  }
-}
-loadSet(files, icons, masks);
-loadSet(filledFiles, filledIcons, filledMasks);
 
-// "Filled" style: icons without a filled variant get a thicker stroke instead.
-const BOLD_STROKE = "2.6";
-const boldFiles: Record<string, string> = {};
-for (const [path, src] of Object.entries(files)) {
-  const name = path.split("/").pop()!.replace(/\.svg$/, "");
-  if (!filledIcons[name]) boldFiles[path] = src.replace(/stroke-width="2"/g, `stroke-width="${BOLD_STROKE}"`);
+function sourceFor(name: string, filled: boolean): string | undefined {
+  if (filled) {
+    const direct = rawFilled[name];
+    if (direct !== undefined) return direct;
+    const base = rawOutline[name];
+    return base !== undefined ? base.replace(/stroke-width="2"/g, `stroke-width="${BOLD_STROKE}"`) : undefined;
+  }
+  return rawOutline[name];
 }
-loadSet(boldFiles, filledIcons, filledMasks);
+
+function buildSvg(src: string): string {
+  const clean = stripComments(src).trim();
+  // Size only the outer <svg>; rects inside keep their width / height.
+  return clean.replace(/<svg\b[^>]*>/, (tag) =>
+    tag.replace(/\s(width|height|class)="[^"]*"/g, "").replace("<svg", '<svg aria-hidden="true" width="100%" height="100%"'),
+  );
+}
+
+function buildMask(src: string): string {
+  const clean = stripComments(src).trim();
+  const solid = clean.replace(/currentColor/g, "#fff").replace(/\s+/g, " ").replace(/>\s+</g, "><");
+  return `url("data:image/svg+xml,${encodeURIComponent(solid)}")`;
+}
 
 /** SVG markup of icon `name` (empty when unknown). */
 export function iconSvg(name: string, filled = false): string {
-  return (filled ? filledIcons[name] : undefined) ?? icons[name] ?? "";
+  const cache = filled ? filledIcons : icons;
+  const hit = cache[name];
+  if (hit !== undefined) return hit;
+  const src = sourceFor(name, filled);
+  const val = src !== undefined ? buildSvg(src) : "";
+  cache[name] = val;
+  return val;
 }
 
 /** CSS `mask-image` URL for icon `name` (empty when unknown). */
 export function iconMask(name: string, filled = false): string {
-  return (filled ? filledMasks[name] : undefined) ?? masks[name] ?? "";
+  const cache = filled ? filledMasks : masks;
+  const hit = cache[name];
+  if (hit !== undefined) return hit;
+  const src = sourceFor(name, filled);
+  const val = src !== undefined ? buildMask(src) : "";
+  cache[name] = val;
+  return val;
 }
 
 /** Toggle icons that have a filled "on" variant (widgets/buttons.rs has_fill). */

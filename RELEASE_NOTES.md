@@ -1,4 +1,8 @@
-# Glyph Unreleased
+# Glyph 0.20.0 - 2026-12-17
+
+- Glyph loads pages and panels on demand and shows long queues in batches of 40 songs.
+
+- Adjust how much Liquid Glass controls stretch in Settings > Appearance > Beta. Hovering over a tab keeps a single selection, and dropdowns show one scrollbar.
 
 - Glyph tells you when storage is full, a file is locked or a download was interrupted. Check recent errors for the code and suggested fix.
 - Turning off Jolly also stops snow when you type or use the player.

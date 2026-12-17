@@ -5,7 +5,6 @@ use crate::dto;
 use glyph_audio::{PlayerController, PlayerState};
 use serde::Serialize;
 use serde_json::{json, Value};
-use std::collections::HashMap;
 use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
@@ -164,28 +163,15 @@ impl Core {
             return;
         }
         let mut sent = self.library_sent.lock().unwrap_or_else(|e| e.into_inner());
-        let dto = self.library_dto();
-        let Value::Object(parts) = dto else {
-            self.emit("library", dto);
-            return;
+        let downloads = self.backend().map(|b| b.downloaded_tracks()).unwrap_or_default();
+        let (payload, hashes) = {
+            let mut st = self.st();
+            glyph_core::album_names::fill_library(&mut st.library);
+            dto::library_diff(&st.library, &downloads, sent.as_ref())
         };
-        let hashes: HashMap<String, u64> = parts.iter().map(|(k, v)| (k.clone(), value_hash(v))).collect();
-        let payload = match sent.as_ref() {
-            Some(old) => {
-                let mut patch = serde_json::Map::new();
-                for (k, v) in parts {
-                    if old.get(&k) != hashes.get(&k) {
-                        patch.insert(k, v);
-                    }
-                }
-                if patch.is_empty() {
-                    return;
-                }
-                let mut payload = json!({});
-                payload["__patch"] = Value::Object(patch);
-                payload
-            }
-            None => Value::Object(parts),
+        let Some(payload) = payload else {
+            *sent = Some(hashes);
+            return;
         };
         *sent = Some(hashes);
         self.emit("library", payload);
@@ -416,12 +402,4 @@ fn toast_code_for(key: &str, detail: Option<&str>) -> Option<String> {
         return Some(glyph_core::errors::classify_message(d, fallback).to_string());
     }
     Some(fallback.to_string())
-}
-
-/// Stable hash of a JSON value (library parts: did this part change?).
-fn value_hash(v: &Value) -> u64 {
-    use std::hash::{Hash, Hasher};
-    let mut h = std::collections::hash_map::DefaultHasher::new();
-    serde_json::to_string(v).unwrap_or_default().hash(&mut h);
-    h.finish()
 }

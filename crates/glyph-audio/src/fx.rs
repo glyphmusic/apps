@@ -6,7 +6,7 @@
 //! within a few milliseconds and bypasses completely when neutral.
 
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 pub const MIN_SPEED: f32 = 0.5;
 pub const MAX_SPEED: f32 = 2.0;
@@ -96,11 +96,133 @@ static REVERB_ENABLED: AtomicBool = AtomicBool::new(false);
 static REVERB_MIX: AtomicU32 = AtomicU32::new(0.35f32.to_bits());
 static GEN: AtomicU32 = AtomicU32::new(0);
 static WRITE: Mutex<()> = Mutex::new(());
+static ACTIVE_RATE: AtomicU32 = AtomicU32::new(48_000);
+static ACTIVE_CH: AtomicU32 = AtomicU32::new(2);
+/// Live non-bypass processors `(lifetime_token, sample_rate, channels)` so
+/// `prepare_for` pre-allocates one instance per active track (including
+/// crossfade pairs). Holding a second strong `Arc<()>` here guarantees that
+/// dropping `Processor` on the audio thread only decrements strong count from
+/// 2 to 1 (wait-free, no lock, and never deallocates on the audio thread);
+/// final token deallocation happens off-thread when `retain` sweeps entries
+/// whose `Arc::strong_count` dropped to 1.
+static ACTIVE_SPECS: Mutex<Vec<(Arc<()>, u32, usize)>> = Mutex::new(Vec::new());
+
+const MAX_POOLED_PER_KIND: usize = 4;
+
+struct PreparedBank {
+    wsola: Vec<(u32, usize, Wsola)>,
+    pitch: Vec<(usize, PitchResampler)>,
+    reverb: Vec<(u32, Freeverb)>,
+}
+
+static PREPARED: Mutex<PreparedBank> = Mutex::new(PreparedBank {
+    wsola: Vec::new(),
+    pitch: Vec::new(),
+    reverb: Vec::new(),
+});
+
+/// Pre-allocates needed FX processors off the real-time audio thread for every
+/// live processor whenever the user turns an effect on mid-song. Allocations
+/// happen outside `PREPARED.lock()` so the audio thread's `try_lock()` only
+/// ever sees a brief pointer pop.
+fn prepare_for(p: Params) {
+    let need_stretch = (p.stretch_ratio() - 1.0).abs() >= 1e-3;
+    let need_pitch = (p.pitch_ratio() - 1.0).abs() >= 1e-3;
+    let need_reverb = p.reverb_enabled && p.reverb_mix > 1e-4;
+    if !need_stretch && !need_pitch && !need_reverb {
+        return;
+    }
+    let mut specs: Vec<(u32, usize)> = {
+        let mut active = ACTIVE_SPECS.lock().unwrap_or_else(|e| e.into_inner());
+        active.retain(|(token, _, _)| Arc::strong_count(token) > 1);
+        active.iter().map(|&(_, r, c)| (r, c)).collect()
+    };
+    if specs.is_empty() {
+        specs.push((
+            ACTIVE_RATE.load(Ordering::Relaxed).max(8_000),
+            (ACTIVE_CH.load(Ordering::Relaxed) as usize).max(1),
+        ));
+    }
+    specs.truncate(MAX_POOLED_PER_KIND);
+
+    let (missing_wsola, missing_pitch, missing_reverb) = {
+        let bank = PREPARED.lock().unwrap_or_else(|e| e.into_inner());
+        let mut mw = Vec::new();
+        let mut mp = Vec::new();
+        let mut mr = Vec::new();
+        if need_stretch {
+            let mut have: Vec<(u32, usize)> = bank.wsola.iter().map(|(r, c, _)| (*r, *c)).collect();
+            for &(r, c) in &specs {
+                if let Some(pos) = have.iter().position(|x| *x == (r, c)) {
+                    have.swap_remove(pos);
+                } else {
+                    mw.push((r, c));
+                }
+            }
+        }
+        if need_pitch {
+            let mut have: Vec<usize> = bank.pitch.iter().map(|(c, _)| *c).collect();
+            for &(_, c) in &specs {
+                if let Some(pos) = have.iter().position(|x| *x == c) {
+                    have.swap_remove(pos);
+                } else {
+                    mp.push(c);
+                }
+            }
+        }
+        if need_reverb {
+            let mut have: Vec<u32> = bank.reverb.iter().map(|(r, _)| *r).collect();
+            for &(r, _) in &specs {
+                if let Some(pos) = have.iter().position(|x| *x == r) {
+                    have.swap_remove(pos);
+                } else {
+                    mr.push(r);
+                }
+            }
+        }
+        (mw, mp, mr)
+    };
+
+    if missing_wsola.is_empty() && missing_pitch.is_empty() && missing_reverb.is_empty() {
+        return;
+    }
+
+    let built_wsola: Vec<(u32, usize, Wsola)> =
+        missing_wsola.into_iter().map(|(r, c)| (r, c, Wsola::new(r, c))).collect();
+    let built_pitch: Vec<(usize, PitchResampler)> =
+        missing_pitch.into_iter().map(|c| (c, PitchResampler::new(c))).collect();
+    let built_reverb: Vec<(u32, Freeverb)> =
+        missing_reverb.into_iter().map(|r| (r, Freeverb::new(r))).collect();
+
+    let mut bank = PREPARED.lock().unwrap_or_else(|e| e.into_inner());
+    for item in built_wsola {
+        if bank.wsola.len() >= MAX_POOLED_PER_KIND {
+            bank.wsola.remove(0);
+        }
+        bank.wsola.push(item);
+    }
+    for item in built_pitch {
+        if bank.pitch.len() >= MAX_POOLED_PER_KIND {
+            bank.pitch.remove(0);
+        }
+        bank.pitch.push(item);
+    }
+    for item in built_reverb {
+        if bank.reverb.len() >= MAX_POOLED_PER_KIND {
+            bank.reverb.remove(0);
+        }
+        bank.reverb.push(item);
+    }
+}
 
 /// Applies immediately to every natively playing song.
 pub fn set(params: Params) {
     let p = params.sanitized();
+    prepare_for(p);
     let _w = WRITE.lock().unwrap_or_else(|e| e.into_inner());
+    // Re-check under WRITE so a Processor::new racing between prepare_for and
+    // WRITE.lock() is guaranteed to have a prepared instance before GEN bumps.
+    prepare_for(p);
     SPEED.store(p.speed.to_bits(), Ordering::Relaxed);
     PITCH_ST.store(p.pitch_st.to_bits(), Ordering::Relaxed);
     LINK_SPEED_PITCH.store(p.link_speed_pitch, Ordering::Relaxed);
@@ -171,7 +293,10 @@ impl Wsola {
             half_win,
             seek_len,
             window,
-            in_buf: Vec::with_capacity((win_len + seek_len * 2) * channels),
+            // Worst-case input demand across the full 0.25..=4.0 stretch range:
+            // on hop 2, `in_pos` can be up to `4 * half_win = 2 * win_len`,
+            // so `need = in_pos + win_len + seek_len + 2 <= 3 * win_len + seek_len + 2`.
+            in_buf: Vec::with_capacity((win_len * 3 + seek_len + 4) * channels),
             in_pos: 0.0,
             overlap: vec![0.0; half_win * channels],
             out_buf: Vec::with_capacity(half_win * channels),
@@ -633,14 +758,20 @@ impl Freeverb {
 // ---------------------------------------------------------------------------
 
 pub struct Processor {
+    /// Lifetime marker paired with a second strong `Arc<()>` in `ACTIVE_SPECS`
+    /// so retired processors are swept off-thread without locking or freeing
+    /// the token on the audio thread.
+    _alive: Option<Arc<()>>,
+    rate: u32,
     channels: usize,
     gen: u32,
     params: Params,
     check: u32,
     bypass: bool,
-    wsola: Wsola,
-    pitch: PitchResampler,
-    reverb: Freeverb,
+    // Lazily populated from off-thread pre-allocations so default playback pays zero heap overhead.
+    wsola: Option<Wsola>,
+    pitch: Option<PitchResampler>,
+    reverb: Option<Freeverb>,
     /// Track whether WSOLA or PitchResampler was active on the previous frame
     /// so we cleanly reset stale buffers when transitioning on/off.
     was_stretching: bool,
@@ -650,27 +781,83 @@ pub struct Processor {
 impl Processor {
     pub fn bypass(channels: usize) -> Self {
         Self {
+            _alive: None,
+            rate: 48_000,
+            channels: channels.max(1),
+            gen: u32::MAX,
+            params: Params::default(),
+            check: 0,
             bypass: true,
-            ..Self::new(48_000, channels)
+            wsola: None,
+            pitch: None,
+            reverb: None,
+            was_stretching: false,
+            was_pitching: false,
         }
     }
 
     pub fn new(rate: u32, channels: usize) -> Self {
         let ch = channels.max(1);
+        let eff_rate = rate.max(8_000);
+        let alive = Arc::new(());
+        let reg_token = Arc::clone(&alive);
         let mut p = Self {
+            _alive: Some(alive),
+            rate: eff_rate,
             channels: ch,
             gen: u32::MAX,
             params: Params::default(),
             check: 0,
             bypass: false,
-            wsola: Wsola::new(rate, ch),
-            pitch: PitchResampler::new(ch),
-            reverb: Freeverb::new(rate),
+            wsola: None,
+            pitch: None,
+            reverb: None,
             was_stretching: false,
             was_pitching: false,
         };
-        p.refresh();
+        {
+            // Coordinate registration and initial params read with `fx::set`
+            // under WRITE (never acquired by the audio callback) so a concurrent
+            // `fx::set` can never miss this processor.
+            let _w = WRITE.lock().unwrap_or_else(|e| e.into_inner());
+            ACTIVE_RATE.store(eff_rate, Ordering::Relaxed);
+            ACTIVE_CH.store(ch as u32, Ordering::Relaxed);
+            if let Ok(mut active) = ACTIVE_SPECS.lock() {
+                active.retain(|(token, _, _)| Arc::strong_count(token) > 1);
+                active.push((reg_token, eff_rate, ch));
+            }
+            p.refresh();
+        }
+        // If effects are already enabled at track open, allocate here off the
+        // audio callback thread; when neutral (default), stay zero-allocation.
+        if (p.params.stretch_ratio() - 1.0).abs() >= 1e-3 {
+            p.wsola = Some(Wsola::new(eff_rate, ch));
+        }
+        if (p.params.pitch_ratio() - 1.0).abs() >= 1e-3 {
+            p.pitch = Some(PitchResampler::new(ch));
+        }
+        if p.params.reverb_enabled && p.params.reverb_mix > 1e-4 {
+            p.reverb = Some(Freeverb::new(eff_rate));
+        }
         p
+    }
+
+    fn try_take_wsola(rate: u32, ch: usize) -> Option<Wsola> {
+        let mut bank = PREPARED.try_lock().ok()?;
+        let pos = bank.wsola.iter().position(|(r, c, _)| *r == rate && *c == ch)?;
+        Some(bank.wsola.swap_remove(pos).2)
+    }
+
+    fn try_take_pitch(ch: usize) -> Option<PitchResampler> {
+        let mut bank = PREPARED.try_lock().ok()?;
+        let pos = bank.pitch.iter().position(|(c, _)| *c == ch)?;
+        Some(bank.pitch.swap_remove(pos).1)
+    }
+
+    fn try_take_reverb(rate: u32) -> Option<Freeverb> {
+        let mut bank = PREPARED.try_lock().ok()?;
+        let pos = bank.reverb.iter().position(|(r, _)| *r == rate)?;
+        Some(bank.reverb.swap_remove(pos).1)
     }
 
     fn refresh(&mut self) {
@@ -687,9 +874,15 @@ impl Processor {
 
     /// Resets internal delay/overlap buffers (e.g. after a seek).
     pub fn reset(&mut self) {
-        self.wsola.reset();
-        self.pitch.reset();
-        self.reverb.clear();
+        if let Some(w) = self.wsola.as_mut() {
+            w.reset();
+        }
+        if let Some(p) = self.pitch.as_mut() {
+            p.reset();
+        }
+        if let Some(r) = self.reverb.as_mut() {
+            r.clear();
+        }
         self.was_stretching = false;
         self.was_pitching = false;
     }
@@ -715,24 +908,38 @@ impl Processor {
         let do_pitch = (pitch_ratio - 1.0).abs() >= 1e-3;
 
         if do_stretch != self.was_stretching {
-            self.wsola.reset();
+            if let Some(w) = self.wsola.as_mut() {
+                w.reset();
+            }
             self.was_stretching = do_stretch;
         }
         if do_pitch != self.was_pitching {
-            self.pitch.reset();
+            if let Some(p) = self.pitch.as_mut() {
+                p.reset();
+            }
             self.was_pitching = do_pitch;
         }
 
-        let ok = match (do_pitch, do_stretch) {
-            (false, false) => pull(out),
-            (true, false) => self.pitch.next_frame(pitch_ratio, out, &mut pull),
-            (false, true) => self.wsola.next_frame(stretch_ratio, out, &mut pull),
-            (true, true) => {
-                let wsola = &mut self.wsola;
-                self.pitch.next_frame(pitch_ratio, out, &mut |f| {
-                    wsola.next_frame(stretch_ratio, f, &mut pull)
-                })
-            }
+        let rate = self.rate;
+        let channels = self.channels;
+        // Never allocate on the real-time audio callback: only activate an
+        // effect once its pre-allocated instance is ready in `PREPARED`.
+        if do_stretch && self.wsola.is_none() {
+            self.wsola = Self::try_take_wsola(rate, channels);
+        }
+        if do_pitch && self.pitch.is_none() {
+            self.pitch = Self::try_take_pitch(channels);
+        }
+        let ok = match (
+            do_pitch.then(|| self.pitch.as_mut()).flatten(),
+            do_stretch.then(|| self.wsola.as_mut()).flatten(),
+        ) {
+            (None, None) => pull(out),
+            (Some(pitch), None) => pitch.next_frame(pitch_ratio, out, &mut pull),
+            (None, Some(wsola)) => wsola.next_frame(stretch_ratio, out, &mut pull),
+            (Some(pitch), Some(wsola)) => pitch.next_frame(pitch_ratio, out, &mut |f| {
+                wsola.next_frame(stretch_ratio, f, &mut pull)
+            }),
         };
 
         if !ok {
@@ -744,8 +951,17 @@ impl Processor {
         } else {
             0.0
         };
-        if target_wet > 1e-4 || self.reverb.wet > 1e-4 {
-            self.reverb.process_frame(&mut out[..self.channels], target_wet);
+        if target_wet > 1e-4 {
+            if self.reverb.is_none() {
+                self.reverb = Self::try_take_reverb(rate);
+            }
+            if let Some(rev) = self.reverb.as_mut() {
+                rev.process_frame(&mut out[..channels], target_wet);
+            }
+        } else if let Some(rev) = self.reverb.as_mut() {
+            if rev.wet > 1e-4 {
+                rev.process_frame(&mut out[..channels], 0.0);
+            }
         }
         true
     }
@@ -811,6 +1027,9 @@ mod tests {
                 reverb_enabled: false,
                 reverb_mix: 0.0,
             };
+            // Match a live speed change. The callback never allocates DSP
+            // buffers and otherwise stays at normal speed.
+            prepare_for(proc.params);
             proc.gen = GEN.load(Ordering::Relaxed);
             let mut idx = 0usize;
             let mut out = [0.0f32; 2];

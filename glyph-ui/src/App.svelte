@@ -1,3 +1,23 @@
+<script lang="ts" module>
+  import type { LazyLoader } from "./lib/lazy.svelte";
+
+  const loadCompact: LazyLoader = () => import("./lib/compact/Compact.svelte");
+  const loadSettingsModal: LazyLoader = () => import("./lib/settings/SettingsModal.svelte");
+  const loadRightPanel: LazyLoader = () => import("./lib/shell/RightPanel.svelte");
+  const loadCoverBackdrop: LazyLoader<any> = () => import("./lib/pages/nowplaying/CoverBackdrop.svelte");
+  const loadMusicDock: LazyLoader<any> = () => import("./lib/glass/MusicDock.svelte");
+  const loadCoachMark: LazyLoader<any> = () => import("./lib/components/CoachMark.svelte");
+  const loadOutdated: LazyLoader = () => import("./lib/overlays/Outdated.svelte");
+  const loadUpdatePrompt: LazyLoader = () => import("./lib/overlays/UpdatePrompt.svelte");
+  const loadVariantPrompt: LazyLoader<any> = () => import("./lib/overlays/VariantPrompt.svelte");
+  const loadPlaybackHelp: LazyLoader = () => import("./lib/overlays/PlaybackHelp.svelte");
+  const loadAddShared: LazyLoader = () => import("./lib/overlays/AddShared.svelte");
+  const loadNameDialog: LazyLoader = () => import("./lib/overlays/NameDialog.svelte");
+  const loadMiniPlayer: LazyLoader = () => import("./lib/overlays/MiniPlayer.svelte");
+  const loadVideoHost: LazyLoader = () => import("./lib/pages/nowplaying/VideoHost.svelte");
+  const loadRestarting: LazyLoader = () => import("./lib/overlays/Restarting.svelte");
+</script>
+
 <script lang="ts">
   // ui/mod.rs: the window root. Glow behind everything; titlebar; sidebar,
   // page and the right panel (queue / Connect / add songs) in a row with
@@ -7,7 +27,6 @@
   import { onMount, tick, untrack } from "svelte";
   import { applyGlass, glass, watchGlass } from "./lib/glass/glass.svelte";
   import { provideWideMusic } from "./lib/glass/music";
-  import MusicDock from "./lib/glass/MusicDock.svelte";
   import "./lib/glass/music.css";
   import { retainPlayer } from "./lib/player-retention.svelte";
   import { cubicOut } from "svelte/easing";
@@ -23,23 +42,15 @@
   import { installKeys } from "./lib/keys";
   import { installShakeFeedback } from "./lib/feedback";
   import Background from "./lib/shell/Background.svelte";
-  import CoverBackdrop from "./lib/pages/nowplaying/CoverBackdrop.svelte";
   import Titlebar from "./lib/shell/Titlebar.svelte";
   import Sidebar from "./lib/shell/Sidebar.svelte";
-  import CoachMark from "./lib/components/CoachMark.svelte";
   import PlayerBar from "./lib/shell/PlayerBar.svelte";
   import OfflineBar from "./lib/shell/OfflineBar.svelte";
   import Toasts from "./lib/shell/Toasts.svelte";
   import TooltipLayer from "./lib/shell/TooltipLayer.svelte";
-  import RightPanel from "./lib/shell/RightPanel.svelte";
   import Page from "./lib/shell/Page.svelte";
   import Overlays from "./lib/shell/Overlays.svelte";
-  import Outdated from "./lib/overlays/Outdated.svelte";
-  import UpdatePrompt from "./lib/overlays/UpdatePrompt.svelte";
-  import VariantPrompt from "./lib/overlays/VariantPrompt.svelte";
-  import PlaybackHelp from "./lib/overlays/PlaybackHelp.svelte";
-  import SettingsModal from "./lib/settings/SettingsModal.svelte";
-  import Compact from "./lib/compact/Compact.svelte";
+  import Lazy from "./lib/components/Lazy.svelte";
   import { installCampaignPlugins, loadPlugins, pl } from "./lib/settings/plugins-state.svelte";
   import { layout, playerAt, sideRight } from "./lib/layout.svelte";
   import PluginSlot from "./lib/components/PluginSlot.svelte";
@@ -54,8 +65,6 @@
   import Icon from "./lib/components/Icon.svelte";
   import { setLang, t } from "./lib/i18n.svelte";
   import { isMac, minimize, close as closeWindow, titlebarDown, inMiniWindow, inShareSheet } from "./lib/window";
-  import AddShared from "./lib/overlays/AddShared.svelte";
-  import NameDialog from "./lib/overlays/NameDialog.svelte";
   import { closeShareSheet, shareSheetFailed, showShareSheet, startShareSheet } from "./lib/share-sheet.svelte";
   import { mcpq, type McpApproval } from "./lib/settings/plugin-events.svelte";
   import {
@@ -65,11 +74,13 @@
     notifyWebMiniClosed,
     requestWebMiniSync,
   } from "./lib/web-mini.svelte";
-  import MiniPlayer from "./lib/overlays/MiniPlayer.svelte";
-  import VideoHost from "./lib/pages/nowplaying/VideoHost.svelte";
-  import Restarting from "./lib/overlays/Restarting.svelte";
   import { restartApp, restartDone, restarting } from "./lib/restart.svelte";
   import type SearchField from "./lib/shell/SearchField.svelte";
+
+  let videoMounted = $state(false);
+  $effect(() => { if (app.videoMode) videoMounted = true; });
+  let coverBackdropMounted = $state(false);
+  $effect(() => { if (!app.compact && app.view === "now_playing" && app.npBgMode !== "off") coverBackdropMounted = true; });
 
   let search: SearchField | undefined = $state();
   let titlebar: Titlebar | undefined = $state();
@@ -559,13 +570,13 @@
 <svelte:window bind:innerWidth={winW} bind:innerHeight={winH} />
 
 {#if !mini && !share && (app.ready || error)}<Background blurred={(!app.compact && app.settingsOpen) || app.onboarding} />{/if}
-{#if app.ready && !app.compact}<CoverBackdrop blurred={app.settingsOpen || app.onboarding} />{/if}
+{#if app.ready && !app.compact && coverBackdropMounted}<Lazy load={loadCoverBackdrop} props={{ blurred: app.settingsOpen || app.onboarding }} onfail={() => (coverBackdropMounted = false)} />{/if}
 
 {#if share}
-  {#if app.pickSongs}<AddShared />{/if}
-  {#if app.nameDialog}<NameDialog />{/if}
+  {#if app.pickSongs}<Lazy load={loadAddShared} />{/if}
+  {#if app.nameDialog}<Lazy load={loadNameDialog} />{/if}
 {:else if mini}
-  {#if app.ready}<MiniPlayer />{:else if error}<p class="mini-err">{error}</p>{/if}
+  {#if app.ready}<Lazy load={loadMiniPlayer} />{:else if error}<p class="mini-err">{error}</p>{/if}
 {:else if error}
   <div class="fatal">
     <div class="ftb" class:mac={isMac()} onmousedown={titlebarDown} role="presentation" data-tauri-drag-region>
@@ -582,7 +593,14 @@
   </div>
 {:else if app.ready}
   {#if app.compact}
-    <Compact />
+    <svelte:boundary>
+      <Lazy load={loadCompact} propagateError />
+      {#snippet failed(err, reset)}
+        <div class="fbody">
+          <ErrorCard title={t("error.start.title")} body={t("error.start.body")} detail={err instanceof Error ? err.message : String(err)} code="GX-WEB-005" onretry={reset} />
+        </div>
+      {/snippet}
+    </svelte:boundary>
   {:else}
     <div class="root" class:noSide class:fullNp class:tight class:flip class:dim={app.settingsOpen || app.onboarding} class:resizing={resizing !== null}
       style:--side-w="{leftW}px" data-skin data-view={app.view} data-navigation={nav} data-player={playerPos}>
@@ -602,14 +620,14 @@
         <main class="main" data-part="page" class:musicDock class:musicWide class:ink-light={musicDock}>
           {#if shellSlots}<PluginSlot place="shell.top" />{/if}
           <Page />
-          {#if musicDock}<MusicDock wide={musicWide} onsearch={() => titlebar?.revealSearch()} />{/if}
+          {#if musicDock}<Lazy load={loadMusicDock} props={{ wide: musicWide, onsearch: () => titlebar?.revealSearch() }} />{/if}
           {#if shellSlots}<PluginSlot place="shell.bottom" />{/if}
         </main>
         {#if rightOpen}
           <div class="rside" data-part="panel-dock" transition:collapse={{ before: true }}>
           <div class="sash" class:on={resizing === "right"} role="separator" aria-orientation="vertical" aria-label={t("window.resize_panel")}
             onpointerdown={(e) => startResize(e, "right")} ondblclick={() => app.setRightSidebarW(320, true)}></div>
-          <aside class="right" style:width="{rightW}px" data-part="side-panel"><RightPanel /></aside>
+          <aside class="right" style:width="{rightW}px" data-part="side-panel"><Lazy load={loadRightPanel} /></aside>
           </div>
         {/if}
       </div>
@@ -627,30 +645,30 @@
         ><PlayerBar above={topPlayer} /></div>
       {/if}
       {#if !music && app.view === "home" && !app.onboarding && !app.splash}
-        <CoachMark
-          storageKey="glyph.guide.home_v1"
-          delay={700}
-          paused={app.settingsOpen}
-          steps={[
+        <Lazy load={loadCoachMark} onfail={() => {}} props={{
+          storageKey: "glyph.guide.home_v1",
+          delay: 700,
+          paused: app.settingsOpen,
+          steps: [
             { selector: '[data-guide="search"]', titleKey: "guide.search.title", bodyKey: "guide.search.body", placement: "bottom" },
             { selector: '[data-part="sidebar"] [data-item="library"]', titleKey: "guide.library.title", bodyKey: "guide.library.body", placement: "right" },
             { selector: '[data-part="player-bar"]', titleKey: "guide.bar.title", bodyKey: "guide.bar.body", placement: "top" },
             { selector: '[data-part="sidebar"] button.turn', titleKey: "guide.settings.title", bodyKey: "guide.settings.body", placement: "right" },
-          ]}
-        />
+          ],
+        }} />
       {/if}
       <OfflineBar />
     </div>
-    {#if app.settingsOpen}<SettingsModal />{/if}
+    {#if app.settingsOpen}<Lazy load={loadSettingsModal} onfail={() => (app.settingsOpen = false)} />{/if}
   {/if}
-  <VideoHost />
+  {#if videoMounted}<Lazy load={loadVideoHost} onfail={() => { videoMounted = false; app.videoMode = false; }} />{/if}
   <Overlays />
   <Toasts />
   <TooltipLayer />
-  {#if app.outdated}<Outdated />{:else if app.update && app.updatePromptOpen && !app.settingsOpen}<UpdatePrompt />{:else if variantHint && !app.settingsOpen && !app.onboarding}<VariantPrompt variant={variantHint} onclose={() => (variantHint = null)} />{/if}
-  {#if app.playbackHelp}<PlaybackHelp />{/if}
+  {#if app.outdated}<Lazy load={loadOutdated} />{:else if app.update && app.updatePromptOpen && !app.settingsOpen}<Lazy load={loadUpdatePrompt} onfail={() => (app.updatePromptOpen = false)} />{:else if variantHint && !app.settingsOpen && !app.onboarding}<Lazy load={loadVariantPrompt} props={{ variant: variantHint, onclose: () => (variantHint = null) }} onfail={() => (variantHint = null)} />{/if}
+  {#if app.playbackHelp}<Lazy load={loadPlaybackHelp} onfail={() => (app.playbackHelp = false)} />{/if}
 {/if}
-{#if restarting.on && !share && !mini}<Restarting />{/if}
+{#if restarting.on && !share && !mini}<Lazy load={loadRestarting} />{/if}
 
 <style>
   .root { position: relative; z-index: 1; height: 100%; display: flex; flex-direction: column; transition: opacity .2s ease-out, filter .18s ease-out; }

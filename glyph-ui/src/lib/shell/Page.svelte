@@ -1,3 +1,29 @@
+<script lang="ts" module>
+  import type { LazyLoader } from "../lazy.svelte";
+
+  const loadNowPlaying: LazyLoader = () => import("../pages/NowPlaying.svelte");
+  const loadMusicBrowse: LazyLoader = () => import("../pages/MusicBrowse.svelte");
+  const pageLoaders: Record<string, LazyLoader> = {
+    new: loadMusicBrowse,
+    radio: loadMusicBrowse,
+    search: () => import("../pages/Search.svelte"),
+    library: () => import("../pages/Library.svelte"),
+    list: () => import("../pages/ListView.svelte"),
+    artist: () => import("../pages/Artist.svelte"),
+    profile: () => import("../pages/Profile.svelte"),
+    section: () => import("../pages/Section.svelte"),
+    releases: () => import("../pages/Releases.svelte"),
+    similar: () => import("../pages/Similar.svelte"),
+    stats: () => import("../pages/Stats.svelte"),
+    taste: () => import("../pages/Taste.svelte"),
+    local: () => import("../pages/Local.svelte"),
+    now_playing: loadNowPlaying,
+    server: () => import("../pages/Server.svelte"),
+    notifications: () => import("../pages/Notifications.svelte"),
+    plugin: () => import("../pages/PluginPage.svelte"),
+  };
+</script>
+
 <script lang="ts">
   // The page for `app.view` (ui/mod.rs main match). Every page switch fades
   // the new page in; the scroll frame fades out at its edges (fade_edges).
@@ -11,26 +37,9 @@
   import { t } from "../i18n.svelte";
   import { fadeEdges, fx, pageChrome } from "../ui.svelte";
   import ErrorCard from "../components/ErrorCard.svelte";
+  import Lazy from "../components/Lazy.svelte";
   import OverlayScrollbar from "./OverlayScrollbar.svelte";
-  import MusicBrowse from "../pages/MusicBrowse.svelte";
   import Home from "../pages/Home.svelte";
-  import Search from "../pages/Search.svelte";
-  import Library from "../pages/Library.svelte";
-  import ListView from "../pages/ListView.svelte";
-  import Artist from "../pages/Artist.svelte";
-  import Profile from "../pages/Profile.svelte";
-  import Section from "../pages/Section.svelte";
-  import Releases from "../pages/Releases.svelte";
-  import Similar from "../pages/Similar.svelte";
-  import Stats from "../pages/Stats.svelte";
-  import Taste from "../pages/Taste.svelte";
-  import Server from "../pages/Server.svelte";
-  import Local from "../pages/Local.svelte";
-  import NowPlaying from "../pages/NowPlaying.svelte";
-  import PluginPage from "../pages/PluginPage.svelte";
-  import Notifications from "../pages/Notifications.svelte";
-
-  const pages = { home: Home, new: MusicBrowse, radio: MusicBrowse, search: Search, library: Library, list: ListView, artist: Artist, profile: Profile, section: Section, releases: Releases, similar: Similar, stats: Stats, taste: Taste, local: Local, now_playing: NowPlaying, server: Server, notifications: Notifications, plugin: PluginPage };
   // Keep the existing Home cards only for a direct round trip through
   // Now Playing. Detail pages depend on route data cleared on navigation.
   const playing = $derived(app.view === "now_playing");
@@ -42,7 +51,7 @@
   const keepHome = $derived(playing && !app.compact && homeMounted && app.history.at(-1)?.view === "home");
   const page = $derived(keepHome ? "home" : app.view);
   const key = $derived(JSON.stringify([page, app.openList ? listId(app.openList) : null, app.openArtist, app.openProfile, app.section?.title, app.openPlugin]));
-  const Current = $derived(pages[page]);
+  const currentLoader = $derived(page === "home" ? null : pageLoaders[page]);
   let scroller: HTMLDivElement | undefined = $state();
   let pageHeight = $state(800);
   $effect(() => {
@@ -77,12 +86,12 @@
 {/snippet}
 
 {#if playing || keepPlayer()}
-  <div class="fill" class:parked={!playing} inert={!playing} data-part="page-frame" class:enter={playing && !fx.reduce}><svelte:boundary onerror={report}><NowPlaying />{#snippet failed(e, reset)}{@render broken(e, reset)}{/snippet}</svelte:boundary></div>
+  <div class="fill" class:parked={!playing} inert={!playing} data-part="page-frame" class:enter={playing && !fx.reduce}><svelte:boundary onerror={report}><Lazy load={loadNowPlaying} propagateError />{#snippet failed(e, reset)}{@render broken(e, reset)}{/snippet}</svelte:boundary></div>
 {/if}
 {#if !playing || keepHome}
   <div class="frame" class:parked={playing} inert={playing} data-part="page-frame">
     <div class="scroll page-scroll" data-part="page-scroll" bind:this={scroller} bind:clientHeight={pageHeight} id={app.compact || playing ? undefined : "main-scroll"} use:fadeEdges={{ top: pageChrome.stickyTop ? 0 : 28, bottom: app.view === "list" && pageHeight < 540 ? 16 : 52, active: !app.compact && !playing }}>
-      {#key key + app.localPageRevision}<div class="pg" data-part="page-content" class:revisit={isRevisit(key)} in:fade={{ duration: app.compact ? 0 : 200 }}><svelte:boundary onerror={report}><Current />{#snippet failed(e, reset)}{@render broken(e, reset)}{/snippet}</svelte:boundary></div>{/key}
+      {#key key + app.localPageRevision}<div class="pg" data-part="page-content" class:revisit={isRevisit(key)} in:fade={{ duration: app.compact ? 0 : 200 }}><svelte:boundary onerror={report}>{#if currentLoader}<Lazy load={currentLoader} propagateError />{:else}<Home />{/if}{#snippet failed(e, reset)}{@render broken(e, reset)}{/snippet}</svelte:boundary></div>{/key}
     </div>
     {#if !app.compact}
       <OverlayScrollbar el={scroller} />

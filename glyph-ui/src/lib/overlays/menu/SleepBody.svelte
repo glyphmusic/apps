@@ -11,7 +11,7 @@
   let { onpick }: { onpick?: () => void } = $props();
   const s = $derived(app.sleep);
   const caption = $derived.by(() => {
-    void app.clock;
+    void app.secondClock;
     return s?.endOfSong ? t("sleep.status.song") : s?.until ? tf("sleep.status.left", { time: sleepCountdown(s.until - Date.now()) }) : t("sleep.title");
   });
   const iconSize = $derived(app.compact ? 18 : 15);

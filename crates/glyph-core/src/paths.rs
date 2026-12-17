@@ -43,12 +43,15 @@ pub fn cache_dir() -> PathBuf {
     dirs::cache_dir().unwrap_or_else(|| PathBuf::from(".")).join(APP_DIR)
 }
 
-/// Writes via a temp file + rename so a crash never leaves a half-written file.
+/// Writes via a unique temp file + rename so a crash never leaves a half-written file.
 pub fn write_atomic(path: &Path, bytes: &[u8]) -> anyhow::Result<()> {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static TMP_SEQ: AtomicU64 = AtomicU64::new(0);
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?;
     }
-    let tmp = path.with_extension(format!("tmp{}", std::process::id()));
+    let seq = TMP_SEQ.fetch_add(1, Ordering::Relaxed);
+    let tmp = path.with_extension(format!("tmp{}-{seq}", std::process::id()));
     // A partial copy over the destination would destroy the last good save.
     let result = std::fs::write(&tmp, bytes).and_then(|_| std::fs::rename(&tmp, path));
     if result.is_err() {
@@ -219,7 +222,7 @@ pub fn read_json<T: serde::de::DeserializeOwned>(path: &Path) -> Option<T> {
 }
 
 pub fn write_json<T: serde::Serialize>(path: &Path, value: &T) -> anyhow::Result<()> {
-    write_atomic(path, &serde_json::to_vec_pretty(value)?)
+    write_atomic(path, &serde_json::to_vec(value)?)
 }
 
 pub fn now_unix() -> u64 {
@@ -239,8 +242,14 @@ pub fn now_ms() -> u64 {
 /// Stable short hex hash (SHA-256 prefix) for cache file names.
 pub fn hash_hex(s: &str) -> String {
     use sha2::{Digest, Sha256};
+    const HEX: &[u8; 16] = b"0123456789abcdef";
     let d = Sha256::digest(s.as_bytes());
-    d.iter().take(10).map(|b| format!("{b:02x}")).collect()
+    let mut out = String::with_capacity(20);
+    for &b in d.iter().take(10) {
+        out.push(HEX[(b >> 4) as usize] as char);
+        out.push(HEX[(b & 0x0f) as usize] as char);
+    }
+    out
 }
 
 /// Runs a blocking OS-keyring operation safely off the caller thread on Linux

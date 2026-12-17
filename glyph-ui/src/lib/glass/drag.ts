@@ -19,7 +19,11 @@ export function dragThumb(node: HTMLElement) {
     if (!track && (!selected || options.some(o => o.offsetTop !== selected.offsetTop))) return;
     const start = selected ? selected.offsetLeft + selected.offsetWidth / 2
       : node.getAttribute("aria-checked") === "true" ? 20 : 0;
-    if (track?.firstElementChild instanceof HTMLElement) release = liftThumb(track.firstElementChild);
+    if (track?.firstElementChild instanceof HTMLElement && !track.dataset.rustGlass) release = liftThumb(track.firstElementChild);
+    if (node.dataset.part === "tab-bar" && !node.dataset.rustGlass && document.documentElement.classList.contains("full-motion")) {
+      const drop = node.querySelector<HTMLElement>(".drop");
+      if (drop) release = liftThumb(drop, "blob");
+    }
     drag = { id: e.pointerId, x: e.clientX, start, track: track ?? node, options };
     // Capture on the pressed button so a tap still activates that button.
     ((e.target as HTMLElement).closest("button") ?? node).setPointerCapture(e.pointerId);

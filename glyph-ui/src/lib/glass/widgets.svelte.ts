@@ -1,0 +1,232 @@
+import { fx } from "../ui.svelte";
+import { glass, glassActive } from "./glass.svelte";
+import type { Widgets } from "./runtime/rust_glass";
+
+type Control =
+  | { kind: "slider"; value: number; disabled: boolean; vertical: boolean }
+  | { kind: "toggle"; value: boolean; disabled: boolean }
+  | { kind: "tabs"; value: number; labels: string[]; views: string[] }
+  | { kind: "segments"; value: number; labels: string[]; fit: boolean };
+
+// Each DOM control keeps its own focus, input and accessibility semantics.
+// The Rust widgets share a WebGPU surface, device and font atlas. Copy the
+// corresponding tile into each control, so scrolling and clipping stay local.
+type Tile = {
+  id: number;
+  node: HTMLElement;
+  ctx: CanvasRenderingContext2D;
+  control: Control;
+  width: number;
+  height: number;
+  top: number;
+  visible: boolean;
+  dirty: boolean;
+  accent: number;
+};
+const tiles = new Set<Tile>();
+const pad = 24;
+let nextId = 0;
+let atlas: HTMLCanvasElement;
+let renderer: Widgets | undefined;
+let loading = false;
+let failed = false;
+let frame = 0;
+let active: { tile: Tile; pointer: PointerEvent; start?: PointerEvent } | undefined;
+
+function fallback(error: unknown) {
+  failed = true;
+  for (const tile of tiles) {
+    delete tile.node.dataset.rustGlass;
+    tile.ctx.canvas.remove();
+  }
+  console.warn("Rust Glass unavailable, using DOM controls", error);
+}
+
+async function load() {
+  if (loading || renderer || failed) return;
+  loading = true;
+  try {
+    const { default: init, Widgets } = await import("./runtime/rust_glass");
+    await init();
+    atlas = document.createElement("canvas");
+    renderer = await Widgets.create(atlas);
+    schedule();
+  } catch (error) {
+    fallback(error);
+  } finally {
+    loading = false;
+  }
+}
+
+function schedule(tile?: Tile) {
+  if (tile) tile.dirty = true;
+  if (renderer && !failed && !frame) frame = requestAnimationFrame(draw);
+}
+
+function draw(now: number) {
+  frame = 0;
+  if (!renderer || failed) return;
+  // Keep the last frame in each canvas. Animating one slider should not
+  // re-render every other slider, label and switch in the settings window.
+  const rows = [...tiles].filter(t => (t.dirty || t === active?.tile) && t.visible && t.width && t.height);
+  if (!rows.length) return;
+  if (active && rows.includes(active.tile)) {
+    // Keep the pressed row at the same origin when other tiles settle.
+    rows.splice(rows.indexOf(active.tile), 1);
+    rows.unshift(active.tile);
+  }
+  let w = 0, h = 0;
+  for (const tile of rows) {
+    tile.top = h;
+    w = Math.max(w, tile.width + pad * 2);
+    h += tile.height + pad * 2;
+  }
+  const dpr = Math.min(devicePixelRatio, 2, 8192 / Math.max(w, h));
+  const width = Math.ceil(w * dpr), height = Math.ceil(h * dpr);
+  if (atlas.width !== width) atlas.width = width;
+  if (atlas.height !== height) atlas.height = height;
+  let x = -1, y = -1;
+  if (active && active.tile.visible) {
+    const { tile } = active;
+    // A flick can generate several moves before the press gets a frame.
+    // Rust needs the initial grab position before it can follow the drag.
+    const pointer = active.start ?? active.pointer;
+    active.start = undefined;
+    if (pointer !== active.pointer) schedule();
+    const box = tile.node.getBoundingClientRect();
+    const vertical = tile.control.kind === "slider" && tile.control.vertical;
+    const u = (pointer.clientX - box.left) / box.width;
+    const v = (pointer.clientY - box.top) / box.height;
+    x = pad + (vertical ? 1 - v : u) * tile.width;
+    y = tile.top + pad + (vertical ? u : v) * tile.height;
+  }
+  try {
+    renderer.begin(width, height, dpr, now / 1000, x, y, active?.tile.visible ? active.tile.id : 0,
+      glass.liquidity / 100, glass.tint / 100, fx.reduce);
+    for (const { id, top, width, height, control, accent } of rows) {
+      const cy = top + pad + height / 2;
+      switch (control.kind) {
+        case "slider":
+          renderer.slider(id, pad, cy, width, height >= 32 ? 1 : 20 / 37, control.value, accent);
+          break;
+        case "toggle":
+          renderer.toggle(id, pad, cy, control.value);
+          break;
+        case "segments":
+          renderer.segments(id, pad, cy, width, control.value, control.labels.join("\n"), control.fit);
+          break;
+        case "tabs":
+          renderer.tabs(id, pad + width / 2, cy, control.value, control.labels.join("\n"), control.views.join("\n"));
+          break;
+      }
+    }
+    const moving = renderer.end();
+    if (moving) schedule();
+    for (const tile of rows) {
+      tile.dirty = moving;
+      const { node, ctx, width, height, top, control } = tile;
+      const w = Math.round((width + 2 * pad) * dpr);
+      const h = Math.round((height + 2 * pad) * dpr);
+      if (ctx.canvas.width !== w) ctx.canvas.width = w;
+      if (ctx.canvas.height !== h) ctx.canvas.height = h;
+      ctx.globalCompositeOperation = "copy";
+      ctx.drawImage(atlas, 0, Math.round(top * dpr), w, h, 0, 0, w, h);
+      if (!node.dataset.rustGlass) node.dataset.rustGlass = control.kind;
+    }
+  } catch (error) {
+    fallback(error);
+  }
+}
+
+function measure(tile: Tile) {
+  const { node, control, ctx } = tile;
+  const vertical = control.kind === "slider" && control.vertical;
+  const width = vertical ? node.offsetHeight : node.offsetWidth;
+  const height = vertical ? node.offsetWidth : node.offsetHeight;
+  // tab_bar.rs uses a 77 point pitch with 8.5 points at either end.
+  tile.width = control.kind === "tabs" ? control.labels.length * 77 + 17 : width;
+  tile.height = height;
+  const scale = width / (tile.width || 1);
+  const style = ctx.canvas.style;
+  style.width = `${width + 2 * pad * scale}px`;
+  style.height = `${height + 2 * pad}px`;
+  style.left = `${(node.offsetWidth - width) / 2 - pad * scale}px`;
+  style.top = `${(node.offsetHeight - height) / 2 - pad}px`;
+  style.rotate = vertical ? "-90deg" : "";
+  if (control.kind === "slider") {
+    ctx.fillStyle = getComputedStyle(node).getPropertyValue("--accent").trim();
+    tile.accent = parseInt(ctx.fillStyle.slice(1), 16);
+  }
+  schedule(tile);
+}
+
+export function rustWidget(node: HTMLElement, state: () => Control | false) {
+  $effect(() => {
+    if (!glassActive() || !("gpu" in navigator && navigator.gpu) || failed) return;
+    const canvas = document.createElement("canvas");
+    canvas.className = "rust-widget";
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+    canvas.setAttribute("aria-hidden", "true");
+    const tile: Tile = { id: ++nextId, node, ctx, width: 0, height: 0, top: 0, visible: false, dirty: true,
+      accent: 0, control: { kind: "toggle", value: false, disabled: true } };
+    const resize = new ResizeObserver(() => measure(tile));
+    const visibility = new IntersectionObserver(([entry]) => {
+      tile.visible = entry.isIntersecting;
+      schedule(tile);
+    });
+    const events = new AbortController();
+    const opts = { capture: true, passive: true, signal: events.signal };
+    function release() {
+      if (active?.tile !== tile) return;
+      active = undefined;
+      schedule(tile);
+    }
+    function detach() {
+      release();
+      resize.disconnect();
+      visibility.disconnect();
+      if (tiles.delete(tile)) renderer?.remove(tile.id);
+      delete node.dataset.rustGlass;
+      canvas.remove();
+    }
+    node.addEventListener("pointerdown", e => {
+      if (!e.isPrimary || e.button || !node.dataset.rustGlass || ("disabled" in tile.control && tile.control.disabled)) return;
+      active = { tile, pointer: e, start: e };
+      schedule(tile);
+    }, opts);
+    // Switches can capture the pointer on their enclosing button.
+    const owner: HTMLElement = node.closest("button") ?? node;
+    owner.addEventListener("pointermove", e => {
+      if (active?.tile !== tile || active.pointer.pointerId !== e.pointerId) return;
+      active.pointer = e;
+      schedule(tile);
+    }, opts);
+    for (const type of ["pointerup", "pointercancel", "lostpointercapture"]) owner.addEventListener(type, release, opts);
+    window.addEventListener("blur", release, opts);
+    $effect(() => {
+      const control = state();
+      if (!control || failed) return detach();
+      const previous = tile.control;
+      tile.control = control;
+      if (!tiles.has(tile)) {
+        node.append(canvas);
+        tiles.add(tile);
+        resize.observe(node);
+        visibility.observe(node);
+        load();
+        measure(tile);
+      } else if (control.kind === "tabs" || (control.kind === "slider" &&
+        previous.kind === "slider" && control.vertical !== previous.vertical)) {
+        measure(tile);
+      }
+      if (control.kind === "tabs") void glass.tint;
+      void fx.reduce;
+      schedule(tile);
+    });
+    return () => {
+      events.abort();
+      detach();
+    };
+  });
+}

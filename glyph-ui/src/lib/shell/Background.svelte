@@ -115,7 +115,10 @@
     app.videoMode && (app.compact ? (phone.npOpen || phone.npRise > 0) : app.view === "now_playing"),
   );
   const compactCovered = $derived(app.compact && phone.npMounted);
-  const pauseBackground = $derived(app.splash || app.settingsOpen || app.onboarding || videoActive || compactCovered ||
+  const desktopCovered = $derived(
+    !app.compact && app.view === "now_playing" && app.npBgMode !== "off" && !!app.player.current && !app.videoMode,
+  );
+  const pauseBackground = $derived(app.splash || app.settingsOpen || app.onboarding || videoActive || compactCovered || desktopCovered ||
     (!activity.focused && !!app.config?.visuals.throttle_unfocused));
   $effect(() => { glow?.setPaused(pauseBackground); });
   $effect(() => { if (glow) glow.playing = app.playing; });
@@ -147,7 +150,8 @@
     if (!cur) { g.setPalette(null); return; }
     g.kick();
     let alive = true;
-    backend().cover(cur).then(async (u) => {
+    const b = backend();
+    (b.coverLow ? b.coverLow(cur) : b.cover(cur)).then(async (u) => {
       if (!alive || glow !== g) return;
       const p = (u && (await paletteFromImage(u))) || paletteFromSeed(key);
       if (alive && glow === g) g.setPalette(p);

@@ -10,7 +10,8 @@
   const paused = $derived(glassPaused());
   const profiles = Object.keys(presets) as (keyof typeof presets)[];
   const controls = (Object.keys(limits) as Parameter[]).filter(k => k !== "refraction" || canRefract);
-  const profile = $derived(profiles.find(name => controls.every(k => glass[k] === presets[name][k])) ?? null);
+  // Changing the material keeps the user's preferred motion and vice versa.
+  const profile = $derived(profiles.find(name => controls.every(k => k === "liquidity" || glass[k] === presets[name][k])) ?? null);
   const title = $derived(t("glass.title"));
   const label = (key: Parameter) => t(key === "blur" ? "bg.blur" : `glass.${key}`);
   const step = (key: Parameter) => key === "saturation" ? 0.01 : key === "blur" ? 0.1 : 1;
@@ -21,7 +22,7 @@
   }
 </script>
 
-<VisualCard alwaysVisible label={title} info={t("glass.desc")}>
+<VisualCard alwaysVisible label={title} extraLabels={[t("glass.liquidity")]} info={t("glass.desc")}>
   {#snippet right()}
     <Tog on={glass.enabled} label={title} onchange={(on) => glass.enabled = on} />
   {/snippet}

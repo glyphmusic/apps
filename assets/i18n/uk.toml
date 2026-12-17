@@ -3141,6 +3141,7 @@
 "glass.tint" = "Відтінок"
 "glass.rim" = "Підсвічування країв"
 "glass.saturation" = "Насиченість"
+"glass.liquidity" = "Пружність"
 "sp.appearance.motion" = "Рух"
 "sp.appearance.motion.desc" = "Скільки руху в застосунку. «Система» стежить за налаштуванням пристрою, «Менше» робить анімації короткими."
 "sp.appearance.motion.system" = "Система"

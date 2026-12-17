@@ -83,6 +83,7 @@
   const folded = $derived(barW < 1072);
   const cur = $derived(app.player.current);
   const pos = $derived(app.position);
+  const posSec = $derived(Math.floor(pos));
   const dur = $derived(app.duration);
   const frac = $derived(dur ? pos / dur : 0);
   const volVal = $derived(app.videoMode ? (videoState.muted ? 0 : videoState.volume) : app.volume);
@@ -233,7 +234,7 @@
       {/each}
     </div>
     <div class="seekrow" data-part="timeline">
-      <span data-part="player-time" class="tm r mono">{fmtTime(pos)}</span>
+      <span data-part="player-time" class="tm r mono">{fmtTime(posSec)}</span>
       <div class="seek" bind:this={seekEl}>
         <ThinBar {...seekSlider(dur, frac, (s) => app.seek(s))} width={music ? "100%" : SEEK_W} live={false} label={dur ? (f) => fmtTime(f * dur) : undefined} onwheelstep={wheelSeek} />
         <LoopHandles />

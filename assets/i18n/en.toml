@@ -3175,6 +3175,7 @@
 "glass.tint" = "Tint"
 "glass.rim" = "Edge light"
 "glass.saturation" = "Saturation"
+"glass.liquidity" = "Liquidity"
 "sp.appearance.motion" = "Motion"
 "sp.appearance.motion.desc" = "How much moves in the app. System follows your device setting; Reduced keeps animations short."
 "sp.appearance.motion.system" = "System"

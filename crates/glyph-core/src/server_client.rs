@@ -515,7 +515,19 @@ impl ServerClient {
     pub fn with_bearer(mut self, token: Option<String>) -> Result<Self> {
         if token.is_some() && !crate::server_access::secure_base(&self.base) { return Err(anyhow!("protected servers require HTTPS")); }
         // A custom credential header must never follow redirects to another host.
-        self.http = reqwest::Client::builder().redirect(reqwest::redirect::Policy::none()).connect_timeout(HEALTH_TIMEOUT).user_agent(concat!("Glyph/", env!("CARGO_PKG_VERSION"))).build()?;
+        // Share one pooled no-redirect client across ServerClient instances to preserve TLS / HTTP/2 reuse.
+        static NO_REDIRECT: std::sync::OnceLock<reqwest::Client> = std::sync::OnceLock::new();
+        self.http = if let Some(client) = NO_REDIRECT.get() {
+            client.clone()
+        } else {
+            let built = reqwest::Client::builder()
+                .redirect(reqwest::redirect::Policy::none())
+                .connect_timeout(HEALTH_TIMEOUT)
+                .timeout(Duration::from_secs(30))
+                .user_agent(concat!("Glyph/", env!("CARGO_PKG_VERSION")))
+                .build()?;
+            NO_REDIRECT.get_or_init(|| built).clone()
+        };
         self.artist_requests = Default::default();
         self.bearer = token;
         Ok(self)

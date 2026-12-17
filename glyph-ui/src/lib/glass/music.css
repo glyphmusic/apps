@@ -32,7 +32,7 @@ html.music-style .musicDock:not(.musicWide):has([data-part="player-bar"]) [data-
 html.music-style [data-skin] :is(h1, h2, [data-part="heading"]) { letter-spacing: -.02em; }
 html.music-style [data-part="music-dock"] [data-part="tab-bar"] {
   width: 100%;
-  max-width: 400px;
+  max-width: 402px;
   height: 62px;
   padding: 4px 8.5px;
   border-radius: 99px;
@@ -57,7 +57,7 @@ html.music-style:not(.liquid-glass) [data-part="tab-bar"] .tab.on {
   border-radius: 99px;
   background: #101013;
 }
-html.music-style [data-part="tab-bar"] .drop { background: rgb(0 0 0 / .38); }
+html.music-style [data-part="tab-bar"] .drop { background: rgb(0 0 0 / .5); }
 html.music-style.liquid-glass body [data-part="music-dock"] [data-liquid] {
   --opacity: calc(.44 + .50 * var(--glass-tint));
   --blur: calc(10px + var(--glass-blur));

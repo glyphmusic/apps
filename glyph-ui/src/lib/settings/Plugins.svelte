@@ -170,7 +170,7 @@
 
 {#snippet guide(installed: boolean)}
   {@const lit = sui.flash?.label === t("plugins.publish")}
-  <div class="foot" class:lit>
+  <div class="foot" class:lit class:catalog={!installed}>
     {#if installed && !onWeb()}
       <div class="fgrp">
         {#if !isMobile()}
@@ -362,7 +362,7 @@
   .check-updates { display: inline-flex; align-items: center; gap: 6px; padding: 5px 8px; border-radius: 7px; color: rgba(255,255,255,.68); font-size: calc(13px * var(--k)); }
   .check-updates:hover:enabled { color: #fff; background: rgba(255,255,255,.06); }
   .foot { position: relative; margin-top: 0; padding: 10px 0 0; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; border-radius: 6px; }
-  .foot::before { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 1px; background: rgba(255, 255, 255, .06); pointer-events: none; }
+  .foot.catalog::before { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 1px; background: rgba(255, 255, 255, .06); pointer-events: none; }
   .foot.lit { animation: fflash 1.8s linear forwards; }
   @keyframes fflash { 0%, 39% { background: rgba(var(--accent-rgb, 255, 95, 210), .12); } 100% { background: transparent; } }
   .fgrp { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }

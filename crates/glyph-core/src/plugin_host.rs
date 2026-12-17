@@ -517,7 +517,9 @@ fn runtime() -> &'static tokio::runtime::Runtime {
 
 fn checked_url(manifest: &Manifest, args: &Value, blocked_hosts: &[String]) -> Result<reqwest::Url> {
     let url = reqwest::Url::parse(args["url"].as_str().unwrap_or("")).map_err(|_| anyhow!("net.fetch needs a valid URL"))?;
-    let host = url.host_str().unwrap_or("");
+    let Some(host) = url.domain() else {
+        bail!("private or reserved network destination");
+    };
     if url.scheme() != "https" || !url.username().is_empty() || url.password().is_some()
         || url.port().is_some_and(|p| p != 443) || url.fragment().is_some() {
         bail!("net.fetch requires HTTPS on port 443 without user information or fragments");
@@ -578,7 +580,6 @@ fn allowed_header(name: &str) -> bool {
 
 fn fetch(manifest: &Manifest, args: &Value, blocked_hosts: &[String], active: Option<&AtomicBool>) -> Result<Value> {
     let mut url = checked_url(manifest, args, blocked_hosts)?;
-    let host = url.host_str().unwrap_or("").to_string();
     let method = match args["method"].as_str().unwrap_or("GET").to_ascii_uppercase().as_str() {
         "GET" => reqwest::Method::GET, "POST" => reqwest::Method::POST,
         "PUT" => reqwest::Method::PUT, "PATCH" => reqwest::Method::PATCH,
@@ -607,26 +608,78 @@ fn fetch(manifest: &Manifest, args: &Value, blocked_hosts: &[String], active: Op
         tokio::select! {
             result = async {
         use futures::StreamExt;
-        // Reject the whole lookup if any answer is private; pin this exact set
-        // into reqwest so a second DNS lookup cannot rebind the destination.
-        let addresses: Vec<_> = tokio::time::timeout(Duration::from_secs(5), tokio::net::lookup_host((host.as_str(), 443)))
-            .await.map_err(|_| anyhow!("DNS lookup timed out"))?.map_err(|_| anyhow!("DNS lookup failed"))?.take(32).collect();
-        if addresses.is_empty() || addresses.iter().any(|a| !crate::plugin_policy::public_ip(a.ip())) { bail!("private or reserved network destination"); }
-        // DNS aliases must not reach a configured Glyph server either.
-        for blocked in blocked_hosts {
-            if let Ok(Ok(ips)) = tokio::time::timeout(Duration::from_secs(2), tokio::net::lookup_host((blocked.as_str(), 443))).await {
-                if ips.into_iter().take(32).any(|b| addresses.iter().any(|a| a.ip() == b.ip())) { bail!("destination belongs to a Glyph server"); }
+        #[derive(Debug)]
+        struct PluginDnsError(&'static str);
+        impl std::fmt::Display for PluginDnsError {
+            fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { f.write_str(self.0) }
+        }
+        impl std::error::Error for PluginDnsError {}
+
+        struct PluginDnsResolver {
+            blocked_hosts: Vec<String>,
+        }
+        impl reqwest::dns::Resolve for PluginDnsResolver {
+            fn resolve(&self, name: reqwest::dns::Name) -> reqwest::dns::Resolving {
+                let host = name.as_str().to_owned();
+                let blocked_hosts = self.blocked_hosts.clone();
+                Box::pin(async move {
+                    // Reject the whole lookup if any answer is private; returning this exact
+                    // set directly to reqwest prevents DNS rebinding between check and connect.
+                    let addresses: Vec<_> = tokio::time::timeout(Duration::from_secs(5), tokio::net::lookup_host((host.as_str(), 443)))
+                        .await
+                        .map_err(|_| Box::new(PluginDnsError("DNS lookup timed out")) as Box<dyn std::error::Error + Send + Sync>)?
+                        .map_err(|_| Box::new(PluginDnsError("DNS lookup failed")) as Box<dyn std::error::Error + Send + Sync>)?
+                        .take(32)
+                        .collect();
+                    if addresses.is_empty() || addresses.iter().any(|a| !crate::plugin_policy::public_ip(a.ip())) {
+                        return Err(Box::new(PluginDnsError("private or reserved network destination")) as Box<dyn std::error::Error + Send + Sync>);
+                    }
+                    // DNS aliases must not reach a configured Glyph server either.
+                    for blocked in blocked_hosts {
+                        if let Ok(Ok(ips)) = tokio::time::timeout(Duration::from_secs(2), tokio::net::lookup_host((blocked.as_str(), 443))).await {
+                            if ips.into_iter().take(32).any(|b| addresses.iter().any(|a| a.ip() == b.ip())) {
+                                return Err(Box::new(PluginDnsError("destination belongs to a Glyph server")) as Box<dyn std::error::Error + Send + Sync>);
+                            }
+                        }
+                    }
+                    let iter: reqwest::dns::Addrs = Box::new(addresses.into_iter());
+                    Ok(iter)
+                })
             }
         }
-        let http = reqwest::Client::builder().no_proxy()
-            .user_agent(concat!("Glyph/", env!("CARGO_PKG_VERSION"), " (plugin)"))
-            .redirect(reqwest::redirect::Policy::none()).timeout(Duration::from_secs(20))
-            .resolve_to_addrs(&host, &addresses).build().map_err(|_| anyhow!("could not create plugin HTTP client"))?;
+
+        // Reuse one pooled TLS/HTTP2 client per blocked_hosts configuration.
+        static PLUGIN_HTTP: std::sync::OnceLock<std::sync::Mutex<Option<(Vec<String>, reqwest::Client)>>> = std::sync::OnceLock::new();
+        let http = {
+            let slot = PLUGIN_HTTP.get_or_init(|| std::sync::Mutex::new(None));
+            let mut guard = slot.lock().unwrap_or_else(|e| e.into_inner());
+            if let Some((cached_blocked, client)) = guard.as_ref().filter(|(b, _)| b.as_slice() == blocked_hosts) {
+                let _ = cached_blocked;
+                client.clone()
+            } else {
+                let built = reqwest::Client::builder().no_proxy()
+                    .user_agent(concat!("Glyph/", env!("CARGO_PKG_VERSION"), " (plugin)"))
+                    .redirect(reqwest::redirect::Policy::none()).timeout(Duration::from_secs(20))
+                    .dns_resolver(std::sync::Arc::new(PluginDnsResolver { blocked_hosts: blocked_hosts.to_vec() }))
+                    .build().map_err(|_| anyhow!("could not create plugin HTTP client"))?;
+                *guard = Some((blocked_hosts.to_vec(), built.clone()));
+                built
+            }
+        };
         let mut req = http.request(method, url).headers(checked_headers);
         if let Some(j) = args.get("json").filter(|v| !v.is_null()) { req = req.json(j); }
         else if let Some(b) = args["body"].as_str() { req = req.body(b.to_string()); }
         // Do not include URLs (which may contain injected credentials) in errors.
-        let r = req.send().await.map_err(|_| anyhow!("plugin network request failed"))?;
+        let r = req.send().await.map_err(|e| {
+            let mut cur: Option<&dyn std::error::Error> = Some(&e);
+            while let Some(err) = cur {
+                if let Some(dns) = err.downcast_ref::<PluginDnsError>() {
+                    return anyhow!("{}", dns.0);
+                }
+                cur = err.source();
+            }
+            anyhow!("plugin network request failed")
+        })?;
         let status = r.status().as_u16();
         let headers: Map<String, Value> = r.headers().iter()
             .filter(|(k, _)| !matches!(k.as_str(), "set-cookie" | "location"))

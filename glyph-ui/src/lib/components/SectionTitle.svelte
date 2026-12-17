@@ -37,7 +37,7 @@
   .row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
   .sec { margin: 0; display: flex; align-items: center; gap: 9px; font-size: var(--lg); font-weight: 600; color: var(--text); }
   .selectable { min-width: 0; gap: 0 .3em; }
-  .selectable > span { flex: none; max-width: 65%; overflow-wrap: anywhere; }
+  .selectable > span { flex: none; max-width: 65%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .selectable + .extra:empty { display: none; }
   .acc { color: var(--accent); }
   .extra { display: flex; align-items: center; gap: 6px; }

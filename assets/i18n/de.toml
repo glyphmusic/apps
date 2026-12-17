@@ -3174,6 +3174,7 @@
 "glass.tint" = "Tönung"
 "glass.rim" = "Kantenlicht"
 "glass.saturation" = "Sättigung"
+"glass.liquidity" = "Elastizität"
 "sp.appearance.motion" = "Bewegung"
 "sp.appearance.motion.desc" = "Wie viel sich in der App bewegt. System folgt der Einstellung deines Geräts, Weniger hält Animationen kurz."
 "sp.appearance.motion.system" = "System"

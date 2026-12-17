@@ -5,6 +5,7 @@
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::Mutex;
 
 pub struct PageCache {
@@ -12,11 +13,12 @@ pub struct PageCache {
     /// In memory at most this many; on disk at most `max * 8`.
     max: usize,
     mem: Mutex<HashMap<String, (u64, Value)>>,
+    writes: AtomicU32,
 }
 
 impl PageCache {
     pub fn new(name: &'static str, max: usize) -> Self {
-        Self { name, max, mem: Mutex::new(HashMap::new()) }
+        Self { name, max, mem: Mutex::new(HashMap::new()), writes: AtomicU32::new(0) }
     }
 
     fn dir(&self) -> PathBuf {
@@ -51,11 +53,14 @@ impl PageCache {
         let body = json!({ "key": key, "at": at, "page": page });
         let dir = self.dir();
         let max_files = self.max * 8;
-        // Off the caller's thread: writing must never hold up a page.
-        std::thread::spawn(move || {
+        let should_prune = self.writes.fetch_add(1, Ordering::Relaxed) % 16 == 0;
+        // Off the caller's thread on Tokio's blocking pool (avoids spawning an OS thread per write).
+        crate::rt::spawn_blocking(move || {
             let _ = std::fs::create_dir_all(&dir);
             let _ = glyph_core::paths::write_json(&path, &body);
-            prune_dir(&dir, max_files);
+            if should_prune {
+                prune_dir(&dir, max_files);
+            }
         });
     }
 

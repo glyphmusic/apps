@@ -1,6 +1,7 @@
 /* rust-glass widgets/toggle.rs and thumb.rs. A solid thumb at rest
    becomes a larger, clear lens while held. */
 html.liquid-glass {
+  --rg-snap: .22s cubic-bezier(.2, .62, .32, 1);
   --rg-fill: rgb(255 255 255 / .13);
   --rg-strong: rgb(255 255 255 / .22);
   --rg-shadow: 0 2.5px 9px rgb(0 0 0 / .15);
@@ -8,6 +9,7 @@ html.liquid-glass {
     inset 0 -1px 4px rgb(165 171 184 / calc(.10 * var(--glass-rim)));
 }
 html.liquid-glass body [data-switch-track] {
+  position: relative;
   --stop: 0px;
   --amount: 0%;
   display: flex;
@@ -29,13 +31,21 @@ html.liquid-glass body [data-switch-track] > :is(.knob, .sw-knob) {
   border-radius: 99px;
   background: #f5f5f5;
   box-shadow: var(--rg-shadow);
-  transform: translateX(var(--thumb-x, var(--stop))) scale(var(--lift, 1));
-  transition: transform .32s var(--ease-spring), scale .2s var(--ease), background-color .15s, box-shadow .15s;
+  transform: none;
+  translate: var(--thumb-x, var(--stop));
+  transition: translate var(--rg-settle), scale var(--rg-settle), background-color .15s, box-shadow .15s;
 }
 html.liquid-glass body [data-switch-track].sliding { transition: none; }
 html.liquid-glass body [data-switch-track].sliding > span { transition-property: scale, background-color, box-shadow; }
-html.liquid-glass body [data-switch-track]:is(:active,.sliding):not(.off) > :is(.knob, .sw-knob) {
-  --lift: 1.444, 1.522;
+@media (hover: hover) {
+  html.liquid-glass.full-motion body [role="switch"]:not([aria-disabled="true"]):hover:not(:active)
+    :is(.knob,.sw-knob) {
+    scale: calc(1 + .07 * var(--rg-flex)) calc(1 + .1 * var(--rg-flex));
+    box-shadow: var(--rg-edge), 0 3px 10px rgb(0 0 0 / .24);
+  }
+}
+html.liquid-glass body [data-switch-track]:is(:active,.sliding):not(.off, .off *) > :is(.knob, .sw-knob) {
+  scale: calc(1 + .444 * var(--rg-flex)) calc(1 + .522 * var(--rg-flex));
   background: rgb(255 255 255 / calc(.08 + .18 * var(--glass-tint)));
   box-shadow: var(--rg-edge), var(--rg-shadow);
   backdrop-filter: saturate(var(--glass-saturation)) var(--lens);
@@ -45,7 +55,11 @@ html.liquid-glass body [data-liquid="thumb"] {
   --opacity: .94;
   --blur: 0px;
 }
-html.liquid-glass body :active > [data-liquid="thumb"] { --opacity: .68; }
+html.liquid-glass body :is(:active,.sliding) > [data-liquid="thumb"] { --opacity: .68; }
+html.liquid-glass body [data-liquid="thumb"]::before {
+  box-shadow: var(--rg-edge), var(--rg-shadow);
+  transition: background-color var(--rg-snap), box-shadow var(--rg-snap);
+}
 
 /* Panel, popup, dialog and sheet corner radii from rust-glass. */
 html.liquid-glass [data-liquid="panel"]:is([role="menu"], [role="listbox"], .fly-box, .sub-box, .pop) { border-radius: 22px; }
@@ -82,7 +96,15 @@ html.liquid-glass body :is([data-part="search-field"], [data-part="window-contro
   [data-part="drawer-item"]) { border-radius: 99px; }
 html.liquid-glass body :is([data-glass-control], [data-part="filter"], [data-part="title-end"] :is(.install,.gs)):where(:hover,:focus-within) { background: var(--rg-strong); }
 html.liquid-glass body [data-part="settings"] .nav .search { border-radius: 99px; background: rgb(255 255 255 / .055); }
-html.liquid-glass body [data-part="settings"] .nav :is(.pg.on,.sub.sel) { background: rgb(255 255 255 / .085); }
+/* widgets/list.rs, nav_list */
+html.liquid-glass body :is([data-part="settings"] .nav :is(.pg,.sub,.opt), [data-part="sidebar"] .it, .sel.heading .btn) {
+  --rg-row: 1;
+}
+html.liquid-glass body [data-part="settings"] .nav .pg { height: 38px; gap: 12px; }
+html.liquid-glass body [data-part="settings"] .nav :is(.pg.on,.sub.sel) { background: var(--rg-strong); font-weight: 600; }
+html.liquid-glass body :is([data-part="settings"] .nav :is(.pg,.sub,.opt), [data-part="sidebar"] .it):not(.on,.sel):is(:hover,:focus-visible) {
+  background-color: rgb(255 255 255 / .091);
+}
 html.liquid-glass body [data-glass-control]:not([data-liquid] *, [role="dialog"] *),
 html.liquid-glass body [data-part="filter"]:not([data-liquid] *, [role="dialog"] *) {
   backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
@@ -93,14 +115,29 @@ html.liquid-glass body button[data-glass-control]:is(.primary, .pill) {
   background: color-mix(in srgb, var(--accent) 86%, white);
 }
 html.liquid-glass body button[data-part="filter"][aria-pressed="true"] { background: #f5f5f5; color: #111; }
-/* widgets/menu.rs uses the panel fill to highlight a row. A nested
-   listbox and a flyout share the same hover and keyboard treatment. */
-html.liquid-glass body :is([role="menuitem"], [role="menuitemcheckbox"], [role="menuitemradio"],
-  [data-liquid][role="listbox"] button.opt) {
-  border-radius: 14px;
+/* widgets/menu.rs. Keep the larger touch targets in bottom sheets. */
+html.liquid-glass body :is([data-liquid="panel"][role="menu"], .fly-box[data-liquid]) {
+  --mi-h: 36px;
+  --mi-gap: 12px;
+  --mi-px: 12px;
+  --mi-fs: calc(14px * var(--k));
+}
+html.liquid-glass body .ctx[data-liquid],
+html.liquid-glass body [data-liquid] > :is(.menu-in, .fly-in, .dd-in) { padding: 8px; }
+html.liquid-glass body [role="menu"][data-liquid] :is(.item, .mrow)[role="menuitem"] {
+  min-height: var(--mi-h);
+  padding-inline: var(--mi-px);
+  font-size: var(--mi-fs);
+  gap: var(--mi-gap);
 }
 html.liquid-glass body :is([role="menuitem"], [role="menuitemcheckbox"], [role="menuitemradio"],
-  [data-liquid][role="listbox"] button.opt):is(:hover, :focus-visible, [aria-expanded="true"]):not(:disabled, [aria-disabled="true"]) {
+  [data-liquid] [role="option"], [data-liquid][role="listbox"] button.opt) {
+  --rg-row: 1;
+  border-radius: 14px;
+  transition: background-color var(--rg-snap), color var(--rg-snap), transform .16s var(--ease);
+}
+html.liquid-glass body :is([role="menuitem"], [role="menuitemcheckbox"], [role="menuitemradio"],
+  [data-liquid] [role="option"], [data-liquid][role="listbox"] button.opt):is(:hover, :focus-visible, [data-sliding], [aria-expanded="true"]):not(:disabled, [aria-disabled="true"], .danger) {
   background-color: var(--rg-fill);
 }
 
@@ -116,12 +153,12 @@ html.liquid-glass body :is([role="menuitemcheckbox"], [role="option"], [role="me
   background-color: var(--accent);
 }
 html.liquid-glass.full-motion body :is(span.cb, .mark[aria-hidden], button.stop[role="radio"] .dot) {
-  transition: background-color .18s ease-out, scale .32s var(--ease-spring);
+  transition: background-color .18s ease-out, scale var(--rg-settle);
 }
 html.liquid-glass.full-motion body :is(button,label):active > span.cb,
 html.liquid-glass.full-motion body :is([role="menuitemcheckbox"], [role="option"], [role="menuitemradio"]):active .mark[aria-hidden],
 html.liquid-glass.full-motion body button.stop[role="radio"]:active .dot {
-  scale: 1.12;
+  scale: calc(1 + .12 * var(--rg-flex));
 }
 html.liquid-glass body button.stop[role="radio"] .dot {
   border-color: transparent;
@@ -153,4 +190,24 @@ html.liquid-glass body :is(.seg[role="radiogroup"]:not(.slid), .ms.ink-light, .t
   background: #6b6b6b;
   box-shadow: var(--rg-edge), var(--rg-shadow);
 }
-html.liquid-glass.reduce-motion body [data-switch-track]:is(:active,.sliding):not(.off) > :is(.knob, .sw-knob) { --lift: 1; }
+
+/* Swap only after the first WebGPU frame. Preserve the controls and focus
+   outlines, with a single painted selection even during a drag. */
+html.liquid-glass body [data-rust-glass]:is([data-switch-track], .seg) { background: transparent; }
+html.liquid-glass body [data-rust-glass] > :is(.knob-rail,.track,.knob,.sw-knob,.ind,.drop) { visibility: hidden; }
+html.liquid-glass body [data-rust-glass] > :is(.tab,.o) > span { opacity: 0; }
+canvas.rust-widget {
+  position: absolute;
+  pointer-events: none;
+  max-width: none;
+}
+@media (hover: hover) {
+  html.liquid-glass.full-motion [data-rust-glass] > canvas { transition: filter var(--rg-snap); }
+  html.liquid-glass.full-motion [data-rust-glass]:hover:not(:active, [aria-disabled="true"], .off *) > canvas {
+    filter: brightness(calc(1 + .14 * var(--rg-flex)));
+  }
+}
+html.liquid-glass body [data-rust-glass="tabs"]::before { content: none; }
+/* The Rust widget draws the only pill. A hover fill on the invisible
+   HTML button would look like a second selection over its neighbour. */
+html.liquid-glass body [data-rust-glass] > button:is(.tab,.o) { z-index: 1; background: transparent; }

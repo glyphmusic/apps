@@ -1,6 +1,10 @@
 # Changelog
 
-## Unreleased
+## 0.20.0 - 2026-12-17
+
+- Glyph loads pages and panels on demand and shows long queues in batches of 40 songs.
+
+- Liquid Glass uses rust-glass sliders, switches, tab bars and segmented controls on WebGPU. Adjust Liquidity in Appearance > Beta. Icon buttons stay round on hover, and dropdowns show one scrollbar.
 
 - Storage, sync, network, download, plugin and update errors now identify more causes. Failed background saves and incomplete downloads show a code in the error history.
 - Jolly snow particles appear only while its look is active.

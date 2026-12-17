@@ -3141,6 +3141,7 @@
 "glass.tint" = "Renk tonu"
 "glass.rim" = "Kenar ışığı"
 "glass.saturation" = "Doygunluk"
+"glass.liquidity" = "Esneklik"
 "sp.appearance.motion" = "Hareket"
 "sp.appearance.motion.desc" = "Uygulamada ne kadar hareket olduğu. Sistem cihazının ayarını izler, Azaltılmış animasyonları kısaltır."
 "sp.appearance.motion.system" = "Sistem"

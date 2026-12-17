@@ -3141,6 +3141,7 @@
 "glass.tint" = "Tinte"
 "glass.rim" = "Luz del borde"
 "glass.saturation" = "Saturación"
+"glass.liquidity" = "Elasticidad"
 "sp.appearance.motion" = "Movimiento"
 "sp.appearance.motion.desc" = "Cuánto se mueve en la app. Sistema sigue el ajuste de tu dispositivo; Reducido acorta las animaciones."
 "sp.appearance.motion.system" = "Sistema"

@@ -6,6 +6,7 @@
 
 <script lang="ts">
   import { dragThumb } from "../glass/drag";
+  import { rustWidget } from "../glass/widgets.svelte";
   import { liquid } from "../glass/glass.svelte";
   import { dismissNotification, releaseNotifId } from "../notifications.svelte";
   // lists/ctx_menu.rs ctx_menu: w 244 (MENU_W), p 6, radius 10,
@@ -1057,7 +1058,7 @@
     >
       <Icon name="mic-vocal" size={18} color="rgba(255,255,255,.7)" />
       <span class="sw-lb trunc">{t("ctx.lyric_line")}</span>
-      <span class="sw-tog" data-switch-track class:on={lyricLine} aria-hidden="true"><span class="sw-knob"></span></span>
+      <span class="sw-tog" data-switch-track use:rustWidget={() => ({ kind: "toggle", value: lyricLine, disabled: false })} class:on={lyricLine} aria-hidden="true"><span class="sw-knob"></span></span>
     </button>
   {/if}
 

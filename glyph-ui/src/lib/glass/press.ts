@@ -1,5 +1,6 @@
 import { Spring } from "./popup.svelte";
-import { liftThumb } from "./glass.svelte";
+import { glassFlex, liftThumb } from "./glass.svelte";
+import { installGlassHover } from "./hover";
 
 // rust-glass widgets/press.rs. Capture the original bounds once so the
 // stretched surface doesn't feed its movement back into the pointer math.
@@ -12,6 +13,7 @@ function press(button: HTMLElement, start: PointerEvent, done: () => void) {
   const { width, height } = bounds;
   if (!width || !height) return;
   const limit = Math.max(8, Math.min(18, height * .42));
+  const flex = glassFlex();
   const swell = new Spring(), x = new Spring(), y = new Spring(), glow = new Spring();
   const events = new AbortController();
   const options = { capture: true, passive: true, signal: events.signal };
@@ -40,13 +42,13 @@ function press(button: HTMLElement, start: PointerEvent, done: () => void) {
     const px = pointer.clientX - bounds.left, py = pointer.clientY - bounds.top;
     const inside = px >= 0 && px <= width && py >= 0 && py <= height;
     const amount = down ? (inside ? 1 : .55) : 0;
-    const dx = down ? rubberBand(pointer.clientX - start.clientX, limit) : 0;
-    const dy = down ? rubberBand(pointer.clientY - start.clientY, limit) : 0;
-    swell.step(amount, dt, down ? .24 : .40, down ? .78 : .80);
-    x.step(dx, dt, down ? .16 : .42, .62);
-    y.step(dy, dt, down ? .16 : .42, .62);
+    const dx = down ? rubberBand(pointer.clientX - start.clientX, limit) * flex : 0;
+    const dy = down ? rubberBand(pointer.clientY - start.clientY, limit) * flex : 0;
+    swell.step(amount, dt, down ? .24 : .24 + .16 * flex, 1 - (down ? .22 : .20) * flex);
+    x.step(dx, dt, down ? .16 : .25 + .17 * flex, 1 - .38 * flex);
+    y.step(dy, dt, down ? .16 : .25 + .17 * flex, 1 - .38 * flex);
     glow.step(Number(down), dt, down ? .16 : .55, 1);
-    const grow = Math.min(height * .16, 7) * swell.value;
+    const grow = Math.min(height * .16, 7) * Math.max(0, swell.value) * flex;
     const ax = Math.abs(x.value), ay = Math.abs(y.value);
     const sx = 1 + (grow + ax * .55 - ay * .22) / width;
     const sy = 1 + (grow + ay * .55 - ax * .22) / height;
@@ -82,6 +84,7 @@ function press(button: HTMLElement, start: PointerEvent, done: () => void) {
 // One passive listener covers virtualized lists and portalled controls.
 // The app still handles click, hold menus, gestures and pointer capture.
 export function installGlassPress() {
+  const removeHover = installGlassHover();
   let stop: (() => void) | undefined;
   function down(e: PointerEvent) {
     if (!e.isPrimary || e.button !== 0 || !(e.target instanceof Element)) return;
@@ -94,6 +97,7 @@ export function installGlassPress() {
   }
   window.addEventListener("pointerdown", down, { capture: true, passive: true });
   if (import.meta.hot) import.meta.hot.dispose(() => {
+    removeHover();
     window.removeEventListener("pointerdown", down, true);
     stop?.();
   });

@@ -1,11 +1,16 @@
+<script lang="ts" module>
+  import type { LazyLoader } from "../lazy.svelte";
+  const loadQueue: LazyLoader = () => import("./QueuePanel.svelte");
+  const loadAddSongs: LazyLoader = () => import("./AddSongsPanel.svelte");
+  const loadConnect: LazyLoader = () => import("./ConnectPanel.svelte");
+  const loadDoctor: LazyLoader<any> = () => import("../pages/lists/PlaylistDoctor.svelte");
+</script>
+
 <script lang="ts">
   // Playlist tools, Connect and the queue share the resizable side panel.
   import { fade } from "svelte/transition";
   import { app } from "../state.svelte";
-  import QueuePanel from "./QueuePanel.svelte";
-  import AddSongsPanel from "./AddSongsPanel.svelte";
-  import ConnectPanel from "./ConnectPanel.svelte";
-  import PlaylistDoctor from "../pages/lists/PlaylistDoctor.svelte";
+  import Lazy from "../components/Lazy.svelte";
   const checked = $derived(app.playlistCheckId ? app.playlist(app.playlistCheckId) : undefined);
   const which = $derived(app.showDevices ? "devices" : app.showQueue ? "queue" : app.addSongsOpen ? "add" : "check");
 </script>
@@ -14,13 +19,13 @@
   {#key which}
     <div class="p" data-part="side-panel-content" in:fade={{ duration: 180, delay: 30 }} out:fade={{ duration: 140 }}>
       {#if which === "add"}
-        <AddSongsPanel />
+        <Lazy load={loadAddSongs} />
       {:else if which === "devices"}
-        <ConnectPanel />
+        <Lazy load={loadConnect} />
       {:else if which === "queue"}
-        <QueuePanel />
+        <Lazy load={loadQueue} />
       {:else if checked}
-        {#key checked.id}<PlaylistDoctor playlist={checked} sidebar />{/key}
+        {#key checked.id}<Lazy load={loadDoctor} props={{ playlist: checked, sidebar: true }} />{/key}
       {/if}
     </div>
   {/key}

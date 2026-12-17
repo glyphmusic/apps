@@ -24,11 +24,22 @@ html.liquid-glass body :is(
   --rg-button: 1;
   border-radius: 999px;
 }
+html.liquid-glass body button[aria-label]:has(> .ic:only-child):not(.wb, [role], [data-part="window-controls"] *) {
+  --rg-button: 1;
+  border-radius: 999px;
+  corner-shape: round;
+}
 
 html.liquid-glass body button.btn[data-glass-control] {
   font-weight: 600;
   gap: 7px;
 }
+html.liquid-glass body button.btn:is(.default,.primary,.danger) {
+  min-height: 36px;
+  padding-inline: 15px;
+  font-size: calc(14px * var(--k));
+}
+html.liquid-glass body button.btn:is(.primary,.pill):hover:not(:disabled) { opacity: 1; }
 html.liquid-glass body button.btn.text { color: var(--accent); }
 html.liquid-glass body :is(.ways, .form) button.pb {
   color: #101013;
@@ -88,8 +99,8 @@ html.liquid-glass body :is(button[data-control="play"], button[data-part="play-b
 ):not(:where([data-part="mini-bar"]:not(.stacked) *, [data-part="music-dock"] *)) {
   --rg-play-ink: #101013;
   color: #101013;
-  background: var(--rg-light, linear-gradient(165deg, rgb(255 255 255 / .12), transparent 60%)),
-    var(--rg-prominent);
+  --rg-base-light: linear-gradient(165deg, rgb(255 255 255 / .12), transparent 60%);
+  background: var(--rg-base-light), var(--rg-prominent);
   box-shadow: var(--rg-edge), 0 3px 10px color-mix(in srgb, var(--accent) 19%, transparent);
 }
 html.liquid-glass body [data-part="player-bar"] button[data-control="play"] > i {
@@ -101,6 +112,7 @@ html.liquid-glass body .card button.save[aria-pressed],
 html.liquid-glass body .cv .pp:has(> [data-play-glyph]),
 html.liquid-glass body .ctrl-l button.cbtn:first-child,
 html.liquid-glass body [data-part="search-mix"] button.pl {
+  --rg-base-light: none;
   --rg-play-ink: #fff;
   background: rgb(12 13 16 / calc(.46 + .32 * var(--glass-tint)));
   box-shadow: var(--rg-edge), 0 3px 10px rgb(0 0 0 / .24);
@@ -137,7 +149,10 @@ html.liquid-glass body button.pressing:is(.ib,.play,.big,.nb,.cbtn) > :is(i,.ic)
 html.liquid-glass.full-motion body [data-glass-press] {
   translate: var(--rg-offset, 0 0);
   scale: var(--rg-scale, 1);
-  background-image: var(--rg-light, none);
+}
+/* Keep the hover and press highlights independent through release. */
+html.liquid-glass.full-motion body :is([data-glass-hover], [data-glass-press]):not(.swatch, .swatches .sw, .th) {
+  background-image: var(--rg-light, none), var(--rg-sheen, none), var(--rg-base-light, none);
 }
 html.liquid-glass.full-motion body [data-glass-press]:not([data-liquid] *, [role="dialog"] *) {
   -webkit-backdrop-filter: var(--rg-filter);
@@ -159,6 +174,10 @@ html.liquid-glass body :is(
   border-radius: var(--rg-field-radius, 999px);
   background-color: var(--rg-fill);
   box-shadow: var(--rg-edge);
+  transition: background-color var(--rg-snap), box-shadow var(--rg-snap);
+  @media (hover: hover) {
+    &:hover:not(:disabled, :has(> input:disabled)) { background-color: rgb(255 255 255 / .182); }
+  }
 }
 html.liquid-glass body textarea { --rg-field-radius: 16px; }
 html.liquid-glass body :is([data-part="local-search-field"], .msearch, .sbar.open, .lsbar.open,

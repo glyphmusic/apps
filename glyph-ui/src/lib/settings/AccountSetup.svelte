@@ -295,7 +295,7 @@
           turn(e.key === "ArrowRight" ? 1 : -1);
         }
       }}
-      aria-label={title} tabindex="-1" use:dialogFocus inert={!!crop.dlg} transition:fly={{ y: 16, duration: fx.reduce ? 0 : 210, easing: cubicOut }}>
+      aria-label={title} tabindex="-1" use:dialogFocus inert={!!crop.dlg} transition:fly|global={{ y: 16, duration: fx.reduce ? 0 : 210, easing: cubicOut }}>
       <TourContent page={draft.step} count={recovery || draft.later ? 0 : steps} {dir} {title}
         {body} {art} {actions} {status} {stageH} disabled={saving || crop.busy} {go} />
     </div>

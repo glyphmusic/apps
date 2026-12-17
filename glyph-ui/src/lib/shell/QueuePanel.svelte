@@ -29,10 +29,19 @@
   import { dragScroll } from "../dragscroll";
 
   const ROW_H = 44;
+  const QUEUE_PAGE = 40;
 
   const up = $derived(app.upNext);
   const n = $derived(up.length);
+  let queueCap = $state(QUEUE_PAGE);
+  $effect(() => {
+    void app.queue.index;
+    if (n <= QUEUE_PAGE) queueCap = QUEUE_PAGE;
+    else if (queueCap > n) queueCap = Math.max(QUEUE_PAGE, n);
+  });
+  const shownCount = $derived(Math.min(n, queueCap));
   const manual = $derived(Math.min(app.queue.user, n));
+  const shownManual = $derived(Math.min(manual, shownCount));
   const base = $derived((app.queue.index ?? -1) + 1);
   const cur = $derived(app.player.current);
   const offline = $derived(app.backendState.kind === "offline");
@@ -40,16 +49,47 @@
   type GroupItem = { i: number; tr: Track; gapKey: number };
   type Group = { head: string; items: GroupItem[]; link?: boolean };
 
+  // Cached row midpoints (in scroll content coordinates) during an active drag,
+  // avoiding O(N) DOM queries and getBoundingClientRect() on every pointermove.
+  let dragMids: number[] = [];
+  let dragBaseScroll = 0;
+  let dragMeasured = false;
+  let dragGapH = ROW_H;
+  function measureDragRows() {
+    const sc = scrollEl;
+    if (!sc || !listEl || !drag) { dragMids = []; dragMeasured = false; return; }
+    dragBaseScroll = sc.scrollTop;
+    const rows = listEl.querySelectorAll<HTMLElement>("[data-qslot]");
+    const mids = new Array<number>(rows.length);
+    let accGap = 0;
+    for (let idx = 0; idx < rows.length; idx++) {
+      const g = gaps[idx] ?? 0;
+      if (g > 0.5) accGap += g;
+      const rr = rows[idx].getBoundingClientRect();
+      mids[idx] = rr.top + rr.height / 2 - accGap;
+    }
+    dragMids = mids;
+    dragMeasured = true;
+    if (!drag.settle) drag.slot = slotAt(drag.y);
+  }
+
   /** Drop slot (index among the upcoming songs) for a cursor viewport y. */
   function slotAt(clientY: number): number {
-    const rows = [...(listEl?.querySelectorAll<HTMLElement>("[data-qslot]") ?? [])];
-    if (!rows.length) return 0;
-    let slot = 0;
-    for (let idx = 0; idx < rows.length; idx++) {
-      const rr = rows[idx].getBoundingClientRect();
-      if (clientY > rr.top + rr.height / 2) slot = idx + 1;
+    if (!dragMeasured || !dragMids.length) return drag?.slot ?? 0;
+    const scrollDelta = (scrollEl?.scrollTop ?? dragBaseScroll) - dragBaseScroll;
+    const y = clientY + scrollDelta;
+    // Binary search over gap-aware row midpoints: rows at or below the current
+    // open gap (`curSlot`) sit shifted down by dragGapH, preserving full-row
+    // hysteresis so short drags never jump unintentionally.
+    const curSlot = drag?.slot ?? 0;
+    let lo = 0, hi = dragMids.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >>> 1;
+      const threshold = dragMids[mid] + (mid >= curSlot ? dragGapH : 0);
+      if (y > threshold) lo = mid + 1;
+      else hi = mid;
     }
-    return Math.min(Math.max(0, slot), Math.max(0, n - 1));
+    return Math.min(Math.max(0, lo), Math.max(0, shownCount - 1));
   }
 
   // ---- drag state ----
@@ -63,15 +103,15 @@
   const groups = $derived.by<Group[]>(() => {
     const out: Group[] = [];
     let slot = 0;
-    if (manual > 0) {
+    if (shownManual > 0) {
       const items: GroupItem[] = [];
-      for (let i = 0; i < manual; i++) {
+      for (let i = 0; i < shownManual; i++) {
         if (drag && drag.from === i) continue;
         items.push({ i, tr: up[i].track, gapKey: slot++ });
       }
       out.push({ head: tf("queue.next_n", { n: manual }), items });
     }
-    if (n > manual) {
+    if (shownCount > shownManual) {
       const rest = n - manual;
       const head = app.queue.context
         ? tf("queue.from_n", { name: app.queue.context, n: rest })
@@ -79,13 +119,35 @@
           ? tf("queue.later_n", { n: rest })
           : tf("queue.next_n", { n: rest });
       const items: GroupItem[] = [];
-      for (let i = manual; i < n; i++) {
+      for (let i = shownManual; i < shownCount; i++) {
         if (drag && drag.from === i) continue;
         items.push({ i, tr: up[i].track, gapKey: slot++ });
       }
       out.push({ head, items, link: !!app.queue.context && !!app.playingFromTarget() });
     }
     return out;
+  });
+
+  $effect(() => {
+    const sc = scrollEl;
+    void n;
+    if (!sc) return;
+    const maybeGrow = () => {
+      if (queueCap >= n) return;
+      if (sc.scrollHeight - sc.scrollTop - sc.clientHeight < 300) {
+        const needed = Math.max(QUEUE_PAGE, Math.ceil((sc.clientHeight + 300) / ROW_H));
+        queueCap = Math.min(n, queueCap + needed);
+        if (drag && !drag.settle) void tick().then(measureDragRows);
+      }
+    };
+    const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(maybeGrow) : null;
+    ro?.observe(sc);
+    sc.addEventListener("scroll", maybeGrow, { passive: true });
+    void tick().then(maybeGrow);
+    return () => {
+      ro?.disconnect();
+      sc.removeEventListener("scroll", maybeGrow);
+    };
   });
 
   function down(e: PointerEvent, i: number) {
@@ -98,7 +160,19 @@
       if (!started) {
         if (Math.abs(ev.clientY - startY) < 4) return;
         started = didDrag = true;
+        dragMids = [];
+        dragMeasured = false;
+        // Initialize the replacement gap synchronously with the dragged item's
+        // full height (including its separator border) so scrollHeight never
+        // collapses or clamps scrollTop near the bottom before measurement.
+        const itemEl = row.closest<HTMLElement>(".qitem");
+        dragGapH = itemEl?.getBoundingClientRect().height || r.height || ROW_H;
+        const slots = Math.max(0, shownCount - 1);
+        const initGaps = new Array(slots + 1).fill(0);
+        initGaps[Math.min(i, slots)] = dragGapH;
+        gaps = initGaps;
         drag = { from: i, slot: i, y: ev.clientY, grab: startY - r.top, left: r.left, w: r.width, inside: true, settle: false };
+        void tick().then(measureDragRows);
         loop();
         auto = dragScroll(scrollEl, () => { if (drag && !drag.settle) drag.slot = slotAt(drag.y); });
       }
@@ -110,10 +184,12 @@
       auto?.move(ev.clientY);
     };
     const stop = () => { auto?.stop(); removeEventListener("pointermove", move); removeEventListener("pointerup", end); removeEventListener("pointercancel", cancel); };
-    const cancel = () => { stop(); drag = null; };
+    const cancel = () => { stop(); drag = null; dragMids = []; dragMeasured = false; };
     const end = () => {
       stop();
       const d = drag;
+      dragMids = [];
+      dragMeasured = false;
       if (!d) return;
       if (!d.inside || d.slot === d.from) { drag = null; return; }
       // The lifted row settles into the gap, then the move is committed.
@@ -133,10 +209,10 @@
     const tick = (now: number) => {
       const d = drag;
       if (!d) { gaps = []; return; }
-      const slots = n - 1, dt = Math.min(0.05, (now - last) / 1000);
+      const slots = shownCount - 1, dt = Math.min(0.05, (now - last) / 1000);
       last = now;
-      if (gaps.length !== slots + 1) { const v = new Array(slots + 1).fill(0); v[Math.min(d.slot, slots)] = ROW_H; gaps = v; }
-      else { const k = 1 - Math.exp(-dt / 0.06); gaps = gaps.map((h, i) => h + ((i === d.slot ? ROW_H : 0) - h) * k); }
+      if (gaps.length !== slots + 1) { const v = new Array(slots + 1).fill(0); v[Math.min(d.slot, slots)] = dragGapH; gaps = v; }
+      else { const k = 1 - Math.exp(-dt / 0.06); gaps = gaps.map((h, i) => h + ((i === d.slot ? dragGapH : 0) - h) * k); }
       requestAnimationFrame(tick);
     };
     requestAnimationFrame(tick);
@@ -183,7 +259,8 @@
   $effect(() => { backend().call<{ on: boolean } | undefined>("radio_state").then((r) => { if (r) ui.radio = r.on; }); });
   $effect(() => {
     if (cur) checkUnavailable(cur);
-    for (const item of up) checkUnavailable(item.track);
+    const limit = Math.min(shownCount, up.length);
+    for (let i = 0; i < limit; i++) checkUnavailable(up[i].track);
   });
 </script>
 
@@ -249,8 +326,8 @@
             </div>
           {/each}
           {#if drag && gi === groups.length - 1}
-            {@const endGap = gaps[n - 1] ?? 0}
-            {#if endGap > 0.5}<div class="gap" data-slot={n - 1} style:height="{endGap}px"></div>{/if}
+            {@const endGap = gaps[shownCount - 1] ?? 0}
+            {#if endGap > 0.5}<div class="gap" data-slot={shownCount - 1} style:height="{endGap}px"></div>{/if}
           {/if}
         </div>
       {/each}

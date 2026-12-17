@@ -8,6 +8,8 @@ function smooth(from: number, to: number, value: number) {
 // widgets/popup.rs. Clip the full-size rows while the glass grows from
 // the button. Resizing the actual scroll area would move the selected row.
 export function comboPopup(node: HTMLElement, button: HTMLElement, reduce: boolean) {
+  // Zero-duration outros run synchronously inside Svelte's render phase.
+  if (reduce) return { duration: 0 };
   const anchor = button.getBoundingClientRect();
   const panel = node.querySelector<HTMLElement>(".list")!;
   const rows = panel.querySelector<HTMLElement>(".list-in")!;
@@ -17,7 +19,7 @@ export function comboPopup(node: HTMLElement, button: HTMLElement, reduce: boole
   const center = new Spring(), size = new Spring(), fade = new Spring();
   let last = Number(node.inert);
   for (const spring of [center, size, fade]) spring.snap(last);
-  const duration = reduce ? 0 : node.inert ? 300 : 450;
+  const duration = node.inert ? 300 : 450;
   return {
     duration,
     tick(t: number) {
