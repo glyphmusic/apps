@@ -245,11 +245,20 @@ pub fn hint_for(url: &str, mime: Option<&str>) -> Hint {
 /// Spawn the open+decode thread. Result is delivered as `Cmd::Opened` /
 /// `Cmd::DecodeError` to the engine. Returns the control block so the engine
 /// can cancel an in-flight open immediately if the track is superseded.
-pub fn spawn_decoder(id: u64, url: String, mime: Option<String>, engine: Sender<Cmd>) -> Arc<DecodeCtl> {
+pub fn spawn_decoder(
+    id: u64, url: String, mime: Option<String>, engine: Sender<Cmd>,
+    start: Duration, youtube_duration: Option<Duration>,
+) -> Arc<DecodeCtl> {
     let ctl = Arc::new(DecodeCtl::default());
+    // Install a reconnect seek before the decoder can fill its queue or
+    // reach EOF. Waiting for Opened races a short or fully cached stream.
+    if !start.is_zero() {
+        *ctl.seek.lock().unwrap() = Some(start.as_secs_f64());
+    }
     let ctl2 = ctl.clone();
+    let tx = engine.clone();
     let spawned = std::thread::Builder::new().name(format!("glyph-decode-{id}")).spawn(move || {
-        let res = decode_thread(id, &url, mime.as_deref(), &engine, ctl2.clone());
+        let res = decode_thread(id, &url, mime.as_deref(), &engine, ctl2.clone(), youtube_duration);
         let _ = ctl2.completed_ok.set(res.is_ok());
         if let Err(msg) = res {
             if !ctl2.stop.load(Ordering::SeqCst) {
@@ -258,7 +267,8 @@ pub fn spawn_decoder(id: u64, url: String, mime: Option<String>, engine: Sender<
         }
     });
     if let Err(e) = spawned {
-        tracing::error!("cannot spawn decode thread: {e}");
+        let _ = ctl.completed_ok.set(false);
+        let _ = tx.send(Cmd::DecodeError { id, message: format!("stream error: cannot start decoder: {e}") });
     }
     ctl
 }
@@ -321,10 +331,10 @@ pub(crate) fn open_format_cancellable(
     mime: Option<&str>,
     cancel: Option<Arc<AtomicBool>>,
 ) -> Result<Box<dyn FormatReader>, String> {
-    let mut src = AudioSource::open_cancellable(url, cancel).map_err(|e| format!("cannot open stream: {e} [url={url}]"))?;
+    let mut src = AudioSource::open_cancellable(url, cancel).map_err(|e| format!("cannot open stream: {e}"))?;
     // Step over an empty ID3v2 tag (Deezer previews) that symphonia cannot parse.
     if let Some(off) = degenerate_id3v2_offset(&mut src) {
-        tracing::debug!("skipping degenerate ID3v2 header ({off} bytes) in {url}");
+        tracing::debug!("skipping degenerate ID3v2 header ({off} bytes)");
     }
     // Symphonia scans every atom in seekable MP4s during try_new, even when
     // moov and the first segment index are at the front. Use its streaming
@@ -367,6 +377,7 @@ fn decode_thread(
     mime: Option<&str>,
     engine: &Sender<Cmd>,
     ctl: Arc<DecodeCtl>,
+    youtube_duration: Option<Duration>,
 ) -> Result<(), String> {
     let mut format = open_format_cancellable(url, mime, Some(ctl.stop.clone()))?;
     let started = std::time::Instant::now();
@@ -429,6 +440,11 @@ fn decode_thread(
                         None => (secs * rate_hz as f64) as u64,
                     };
                 }
+                // A failed range read while locating an MP4 fragment can
+                // leave the demuxer at EOF. Preserve the actual HTTP error.
+                Err(SymError::IoError(e)) if e.kind() != std::io::ErrorKind::Unsupported => {
+                    return Err(format!("stream error: {e}"));
+                }
                 // Sequential streams cannot seek. Decode through the missing
                 // prefix on reconnect without replaying it on the output.
                 Err(e) => tracing::warn!("seek failed, decoding forward if needed: {e}"),
@@ -438,12 +454,25 @@ fn decode_thread(
         let packet = match format.next_packet() {
             Ok(p) => p,
             Err(SymError::IoError(e)) if e.kind() == std::io::ErrorKind::UnexpectedEof => {
-                // Symphonia uses the same EOF for a complete and a truncated
-                // stream. Only trust the container here, never catalog length.
+                // Before Opened, a clean return would leave a pending track
+                // in Loading forever, with no samples and no error event.
+                if !announced {
+                    if !url.starts_with("http") {
+                        return Err("decode error: empty audio file".into());
+                    }
+                    crate::http::skip_cache(url);
+                    return Err("stream error: stream ended before first audio packet".into());
+                }
+                // Fragmented YouTube MP4s may have no container duration.
+                // Allow extra slack for rounded video lengths, and never
+                // compare a preview to the length of the full song.
                 let decoded = Duration::from_secs_f64(frames_sent as f64 / rate_hz.max(1) as f64);
-                if announced && url.starts_with("http")
-                    && duration.is_some_and(|d| d.saturating_sub(decoded) > crate::engine::RECOVER_MIN_LEFT)
-                {
+                let early = match duration {
+                    Some(d) => d.saturating_sub(decoded) > crate::engine::RECOVER_MIN_LEFT,
+                    None => youtube_duration.is_some_and(|d| d.saturating_sub(decoded) > Duration::from_secs(8)),
+                };
+                if url.starts_with("http") && early {
+                    crate::http::skip_cache(url);
                     return Err(format!("stream error: unexpected end of audio at {decoded:?}"));
                 }
                 if let Some(end) = last_sound {
@@ -999,13 +1028,26 @@ mod tests {
             std::fs::write(&path, bytes).unwrap();
             let (tx, _rx) = flume::unbounded();
             let ctl = Arc::new(DecodeCtl::default());
-            decode_thread(1, path.to_str().unwrap(), Some("audio/wav"), &tx, ctl.clone()).unwrap();
+            decode_thread(1, path.to_str().unwrap(), Some("audio/wav"), &tx, ctl.clone(), None).unwrap();
             ctl.audible_end.get().copied()
         };
         assert_eq!(decode_end(&wav), None);
         wav[frame(3) + 3] = 0;
         let (_, end) = decode_end(&wav).unwrap();
         assert_eq!(end, Duration::from_secs(1));
+        // Even a short, fully buffered track must resume at the requested
+        // sample, without waiting for a seek command after Opened.
+        let (tx, rx) = flume::unbounded();
+        let ctl = spawn_decoder(1, path.to_string_lossy().into_owned(), Some("audio/wav".into()), tx, Duration::from_secs(2), None);
+        let Cmd::Opened { opened, .. } = rx.recv_timeout(Duration::from_secs(2)).unwrap() else { panic!("no resumed audio") };
+        assert_eq!(opened.rx.recv().unwrap().start_frame, 2 * rate as u64);
+        ctl.request_stop();
+        drop(opened);
+        // A valid header without audio must send a terminal error.
+        std::fs::write(&path, &wav[..44]).unwrap();
+        let (tx, rx) = flume::unbounded();
+        let _ctl = spawn_decoder(2, path.to_string_lossy().into_owned(), Some("audio/wav".into()), tx, Duration::ZERO, None);
+        assert!(matches!(rx.recv_timeout(Duration::from_secs(2)), Ok(Cmd::DecodeError { id: 2, .. })));
         let _ = std::fs::remove_file(&path);
     }
 

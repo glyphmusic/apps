@@ -65,6 +65,48 @@ pub fn classify(err: &anyhow::Error, fallback: &'static str) -> String {
     classify_message(&full, fallback).to_string()
 }
 
+// The decoder and demuxer can wrap a failed read as an open or format error.
+// Look for the inner transport failure before matching those outer messages.
+fn audio_failure(m: &str) -> Option<&'static str> {
+    let status = m.split_once("http ")
+        .and_then(|(_, tail)| tail.split_whitespace().next()?.parse::<u16>().ok())
+        .or_else(|| {
+            if m.contains("403 forbidden") { Some(403) }
+            else if m.contains("401 unauthorized") { Some(401) }
+            else { None }
+        });
+    if let Some(status) = status {
+        return Some(match status {
+            401 => codes::GX_PLAY_025,
+            403 => codes::GX_PLAY_026,
+            404 | 410 => codes::GX_PLAY_027,
+            408 => codes::GX_PLAY_034,
+            416 => codes::GX_PLAY_030,
+            429 => codes::GX_PLAY_028,
+            500..=599 => codes::GX_PLAY_029,
+            _ => codes::GX_PLAY_010,
+        });
+    }
+    if m.contains("timed out") || m.contains("timeout") {
+        return Some(codes::GX_PLAY_034);
+    }
+    if m.contains("incomplete full audio") || m.contains("incomplete audio byte range")
+        || m.contains("interrupted audio byte range") || m.contains("audio response ended before")
+        || m.contains("error decoding response body") || m.contains("end of file before message length")
+    {
+        return Some(codes::GX_PLAY_031);
+    }
+    if m.contains("content-range") || m.contains("audio length changed") || m.contains("wrong byte range") {
+        return Some(codes::GX_PLAY_011);
+    }
+    if m.contains("unexpected audio response status") { return Some(codes::GX_PLAY_010); }
+    if m.contains("unexpected end of audio") { return Some(codes::GX_PLAY_032); }
+    if m.contains("stream ended before first audio packet") { return Some(codes::GX_PLAY_033); }
+    if m.contains("cannot start decoder") { return Some(codes::GX_PLAY_035); }
+    if m.contains("decoder reset required") { return Some(codes::GX_PLAY_004); }
+    None
+}
+
 /// Classifies a plain error message string into a specific `GX-AREA-NNN` code.
 pub fn classify_message(msg: &str, fallback: &'static str) -> &'static str {
     if let Some(code) = glyph_errors::extract_code(msg) {
@@ -74,25 +116,21 @@ pub fn classify_message(msg: &str, fallback: &'static str) -> &'static str {
     }
     let m = msg.to_ascii_lowercase();
 
-    // Update checks talk to GitHub: their HTTP errors are updater errors,
-    // not expired audio links (the plain "HTTP 403" rule below would
-    // otherwise claim them).
     if m.contains("github") { return codes::GX_UPD_003; }
 
     // Playback & audio
     if m.contains("no audio output device") { return codes::GX_PLAY_006; }
     if m.contains("output is not responding") { return codes::GX_PLAY_007; }
     if m.contains("audio output not available") { return codes::GX_PLAY_008; }
+    if fallback.starts_with("GX-PLAY-") || m.contains("cannot open stream") || m.contains("stream error") {
+        if let Some(code) = audio_failure(&m) {
+            return code;
+        }
+    }
     if m.contains("unsupported audio format") { return codes::GX_PLAY_002; }
     if m.contains("unsupported codec") { return codes::GX_PLAY_003; }
     if m.contains("decode error") { return codes::GX_PLAY_004; }
     if m.contains("cannot open stream") { return codes::GX_PLAY_001; }
-    if m.contains("http 401") || m.contains("http 403") || m.contains("403 forbidden") || m.contains("401 unauthorized") {
-        return codes::GX_PLAY_009;
-    }
-    if m.contains("content-range") || m.contains("audio length changed") || m.contains("incomplete full audio") {
-        return codes::GX_PLAY_011;
-    }
     if m.contains("stream error") || m.contains("read error") { return codes::GX_PLAY_005; }
     if m.contains("has no embed player") { return codes::GX_PLAY_016; }
     if m.contains("mini-player unavailable") { return codes::GX_PLAY_017; }
@@ -239,6 +277,18 @@ mod tests {
             classify_message("no audio output device: none", codes::GX_PLAY_012),
             codes::GX_PLAY_006
         );
+        for (detail, code) in [
+            ("cannot open stream: HTTP 403 Forbidden", codes::GX_PLAY_026),
+            ("stream error: HTTP 401 Unauthorized", codes::GX_PLAY_025),
+            ("stream error: HTTP 401 Unauthorized (GX-AUTH-002)", codes::GX_AUTH_002),
+            ("unsupported audio format: HTTP 502 (GX-CMP-009)", codes::GX_CMP_009),
+            ("read error: incomplete audio byte range", codes::GX_PLAY_031),
+            ("stream error: unexpected end of audio at 49s", codes::GX_PLAY_032),
+            ("cannot open stream: audio request timed out", codes::GX_PLAY_034),
+        ] {
+            assert_eq!(classify_message(detail, codes::GX_PLAY_012), code, "{detail}");
+        }
+        assert_eq!(classify_message("HTTP 403 Forbidden", codes::GX_IMP_004), codes::GX_IMP_004);
         assert_eq!(
             classify_message("Song not found on YouTube.", codes::GX_SRC_004),
             codes::GX_SRC_002

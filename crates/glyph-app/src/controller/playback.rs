@@ -235,7 +235,7 @@ impl Core {
             st.current_place = crate::taste::misfit_place(&st);
             st.outcome_recorded = false;
             st.last_replay_s = 0;
-            st.retried_expired = None;
+            st.stream_refresh_at = None;
             st.repaired_file = None;
             st.pending_start = false;
             if adopted.is_none() {
@@ -322,22 +322,7 @@ impl Core {
                 self.st().pending_start = true;
                 return;
             }
-            {
-                let mut st = self.st();
-                if st.playback_seq != seq {
-                    return;
-                }
-                st.resolving = false;
-                st.resume_at = None;
-                st.hold_play = false;
-                st.player_stale = true;
-                st.error = Some("offline".into());
-            }
-            if let Some(p) = &self.player {
-                p.stop();
-            }
-            self.toast_key("status.backend_offline", "info");
-            self.emit_player();
+            self.playback_offline(seq);
             return;
         };
         let core = self.clone();
@@ -349,7 +334,10 @@ impl Core {
             // used to skip song after song within a second and then stop.
             // Wait a little and ask again for the same song first.
             for wait in [2u64, 4, 6] {
-                let transient = matches!(&r, Err(e) if transient_net_error(&e.to_string()));
+                // resolve() returns Ok(None) when the OS reports a network
+                // switch. It says nothing about availability of this song.
+                let transient = matches!(&r, Err(e) if transient_net_error(&e.to_string()))
+                    || (!matches!(&r, Ok(Some(_))) && glyph_core::connectivity::platform_online() == Some(false));
                 if !transient {
                     break;
                 }
@@ -382,6 +370,10 @@ impl Core {
                         return;
                     }
                 }
+                _ if glyph_core::connectivity::platform_online() == Some(false) => {
+                    core.playback_offline(seq);
+                    return;
+                }
                 Ok(None) => {
                     let report_server = core.st().config.providers.youtube_mode == glyph_core::config::YouTubeMode::Local;
                     core.mark_unavailable(&track, report_server, Some("no_source"));
@@ -395,7 +387,7 @@ impl Core {
                         st.player_stale = true;
                     }
                     crate::jam::no_source(&core, &key);
-                    if !core.skip_unplayable() {
+                    if !core.skip_unplayable(None) {
                         let mut st = core.st();
                         if st.playback_seq != seq {
                             return;
@@ -424,7 +416,7 @@ impl Core {
                         st.hold_play = false;
                         st.player_stale = true;
                     }
-                    if !core.skip_unplayable() {
+                    if transient_net_error(&e) || !core.skip_unplayable(Some(&e)) {
                         let mut st = core.st();
                         if st.playback_seq != seq {
                             return;
@@ -443,6 +435,21 @@ impl Core {
             }
             core.emit_player();
         });
+    }
+
+    fn playback_offline(&self, seq: u64) {
+        {
+            let mut st = self.st();
+            if st.playback_seq != seq { return; }
+            st.resolving = false;
+            st.resume_at = None;
+            st.hold_play = false;
+            st.player_stale = true;
+            st.error = Some("offline".into());
+            if let Some(p) = &self.player { p.stop(); }
+        }
+        self.toast_key("status.backend_offline", "info");
+        self.emit_player();
     }
 
     /// Hands a found source to MPD / a network device, or this player.
@@ -642,7 +649,7 @@ impl Core {
     /// decides what plays (jam guest, another device), not after
     /// `MAX_SKIPS` failures in a row and not when switched off in
     /// Settings > Playback. `true` if the next song was started.
-    pub fn skip_unplayable(self: &Arc<Self>) -> bool {
+    fn skip_unplayable(self: &Arc<Self>, detail: Option<&str>) -> bool {
         let (on, streak) = {
             let st = self.st();
             (st.config.playback.skip_unplayable, st.skip_streak)
@@ -661,7 +668,7 @@ impl Core {
             st.skip_streak += 1;
             (failed, next)
         };
-        self.toast_sub("toast.skipped", &failed.title, "info");
+        self.toast_skipped(&failed.title, detail);
         self.start_track(next);
         true
     }
@@ -684,27 +691,29 @@ impl Core {
 
     /// The player reported an error (src/app/poll.rs).
     pub(super) fn on_player_error(self: &Arc<Self>, e: String) {
+        use glyph_errors::codes;
         tracing::warn!(error = %e, "player error");
         let refused = glyph_audio::link_refused(&e);
-        if refused && self.retry_expired_stream() {
-            tracing::info!("refused audio URL, resolving a fresh source");
+        let server_refused = glyph_audio::http::server_refused(&e);
+        let fallback = if server_refused { codes::GX_SRV_021 } else { codes::GX_PLAY_012 };
+        let err_code = glyph_core::errors::classify_message(&e, fallback);
+        let interrupted = transient_net_error(&e) || matches!(err_code,
+            codes::GX_PLAY_011 | codes::GX_PLAY_028 | codes::GX_PLAY_029 | codes::GX_PLAY_030 |
+            codes::GX_PLAY_031 | codes::GX_PLAY_032 | codes::GX_PLAY_033 | codes::GX_PLAY_034
+        );
+        let renew_access = matches!(err_code, codes::GX_AUTH_001 | codes::GX_AUTH_002 | codes::GX_AUTH_017);
+        if (refused || server_refused || interrupted) && err_code != codes::GX_PLAY_028
+            && self.retry_stream(renew_access, server_refused)
+        {
+            tracing::info!("audio stream failed, resolving a fresh source");
             return;
         }
         crate::account::player_error(self, &e);
         // The server itself turned the song down or is out (YouTube off,
         // account blocked, limit): the song is fine and the next one would
         // fail the same way, so neither mark it nor skip ahead.
-        if glyph_audio::http::server_refused(&e) {
-            // A YouTube song: this device fetches it itself (local mode for
-            // a while) and the song goes on from where it stopped.
-            let youtube = self.player_state()
-                .and_then(|s| s.track)
-                .is_some_and(|t| t.source == glyph_protocol::ProviderId::YouTube);
-            if youtube && self.backend().is_some_and(|b| b.youtube_here_instead()) && self.retry_expired_stream() {
-                tracing::info!("server could not stream the song, playing it from this device");
-                return;
-            }
-            let tagged = glyph_errors::append_code(&e, glyph_core::errors::classify_message(&e, glyph_errors::codes::GX_SRV_021));
+        if server_refused {
+            let tagged = glyph_errors::append_code(&e, err_code);
             let ended = self.player_state().is_some_and(|s| s.status == glyph_audio::Status::Ended);
             {
                 let mut st = self.st();
@@ -715,14 +724,14 @@ impl Core {
             self.emit_player();
             return;
         }
-        if !refused && self.repair_broken_file(&e) {
+        if !refused && !interrupted && !output_error(&e) && self.repair_broken_file(&e) {
             tracing::info!("broken local file dropped, playing online: {e}");
             return;
         }
         let resolving = self.st().resolving;
         if !refused && !output_error(&e)
             && !resolving
-            && !transient_net_error(&e)
+            && !interrupted
             && glyph_core::connectivity::platform_online() != Some(false)
         {
             if let Some(cur) = self.st().current.clone() {
@@ -731,14 +740,15 @@ impl Core {
                 }
             }
         }
-        // It never started (a song that fails midway ends and moves on by
-        // itself): go on with the next one.
-        if !output_error(&e) && !resolving && self.player_idle() && self.skip_unplayable() {
+        // A temporary source failure can affect every song in the queue.
+        // Only skip a genuinely unplayable song that never started.
+        if !refused && !interrupted && !output_error(&e) && !resolving && self.player_idle()
+            && glyph_core::connectivity::platform_online() != Some(false) && self.skip_unplayable(Some(&e))
+        {
             tracing::warn!("playback error, skipped: {e}");
             return;
         }
         let ended = self.player_state().is_some_and(|s| s.status == glyph_audio::Status::Ended);
-        let err_code = glyph_core::errors::classify_message(&e, glyph_errors::codes::GX_PLAY_012);
         let tagged = glyph_errors::append_code(&e, err_code);
         if output_error(&e) || self.player_idle() || ended {
             let mut st = self.st();
@@ -751,10 +761,9 @@ impl Core {
         self.emit_player();
     }
 
-    /// `true` if the error was an expired / denied stream URL and a fresh
-    /// resolve was started for the current song. Once per song, so a
-    /// provider that is down does not loop.
-    fn retry_expired_stream(self: &Arc<Self>) -> bool {
+    /// Refresh once per interruption. A long song can outlive several
+    /// signed links, but a broken source must not loop on the same bytes.
+    fn retry_stream(self: &Arc<Self>, renew_access: bool, server_refused: bool) -> bool {
         let Some(backend) = self.backend() else { return false };
         let Some(failed) = self.player.as_ref().map(|p| p.state()) else { return false };
         let Some(failed_track) = failed.track else { return false };
@@ -762,10 +771,23 @@ impl Core {
             let mut st = self.st();
             let Some(cur) = st.current.clone() else { return false };
             let key = glyph_core::dedupe::track_key(&cur);
-            if st.resolving || st.player_stale || st.retried_expired.as_deref() == Some(key.as_str()) {
+            if st.resolving || st.player_stale || st.loaded_track.as_ref().is_none_or(|(seq, source, id)| {
+                *seq != st.playback_seq || *source != failed_track.source || *id != failed_track.id
+            }) {
                 return false;
             }
-            st.retried_expired = Some(key.clone());
+            // If the server refuses a refreshed YouTube link too, switch
+            // once to the device's extractor. The backend only allows this
+            // on the official server and when local playback is available.
+            let repeated = st.stream_refresh_at.is_some_and(|at| failed.position.saturating_sub(at) < Duration::from_secs(30));
+            if server_refused || repeated {
+                if failed.is_preview || failed_track.source != glyph_protocol::ProviderId::YouTube
+                    || !backend.youtube_here_instead()
+                {
+                    return false;
+                }
+            }
+            st.stream_refresh_at = Some(failed.position);
             (cur, key, st.playback_seq)
         };
         let core = self.clone();
@@ -773,7 +795,7 @@ impl Core {
             // The catalog track and the resolved stream can have different
             // providers. Only a real preview should retry as a preview.
             let r = if !failed.is_preview {
-                backend.refresh_source(&current).await.map(|r| r.filter(|res| {
+                backend.refresh_source(&current, renew_access).await.map(|r| r.filter(|res| {
                     !matches!(res.source, glyph_protocol::PlaybackSource::Preview { .. })
                 }))
             } else {
@@ -786,9 +808,10 @@ impl Core {
                 Ok(Some(res)) => {
                     // Ordered with prepare_switch under the same lock. The
                     // decoder also checks for a gapless promotion.
-                    let st = core.st();
+                    let mut st = core.st();
                     if st.playback_seq == seq && !st.player_stale {
                         if let Some(player) = &core.player {
+                            st.loaded_track = Some((seq, res.track.source, res.track.id.clone()));
                             player.refresh_stream(failed_track, res.track, res.source);
                         }
                     }
@@ -873,7 +896,8 @@ impl Core {
 /// A problem of the audio output itself: every song would fail the same
 /// way, so skipping to the next one does not help.
 fn output_error(e: &str) -> bool {
-    ["no audio output device", "audio output not available", "The selected audio output"].iter().any(|p| e.starts_with(p))
+    ["no audio output device", "audio output not available", "The selected audio output", "stream error: cannot start decoder"]
+        .iter().any(|p| e.starts_with(p))
 }
 
 /// A failed resolve as a toast key with values: the known YouTube cases get

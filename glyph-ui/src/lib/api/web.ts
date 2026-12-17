@@ -28,6 +28,7 @@ import { PREFIX as SHARE_PREFIX, decodeShare, encodeShare, shareLinkId } from ".
 import { css, themeColors } from "../theme";
 import { SETTINGS_FILE_NAME, applySharedSettings, decodeSettings, encodeSettings, isSettingsCode, settingsToJson } from "./settings-share";
 import { WebEngine } from "./web-player";
+import { ERROR_CODES } from "../errors";
 import { WebStats } from "./web-stats";
 import { privateCounts, privateOnStart, privateStatus, setPrivate } from "./private-listen";
 import { activeBreaks, buildServerRecommendPayload, detectVersions, recordWebSessionEvent, excludedKeys, isTemporarySkip, recordFatigue } from "./web-taste";
@@ -133,6 +134,8 @@ export class WebBackend implements Backend {
   /** Bumped on every new song; late answers for an old one are dropped. */
   private gen = 0;
   private skips = 0;
+  private streamRetries = 0;
+  private retryPosition = 0;
   private radio = false;
   private station?: WebDrift;
   private readonly queueUndo = new QueueUndo();
@@ -379,8 +382,7 @@ export class WebBackend implements Backend {
       ended: () => { if (!this.connect.isControlling()) this.advance(false, true); },
       error: (m) => {
         if (this.connect.isControlling()) return;
-        if (m === "server_failed") this.serverFailed();
-        this.unplayable(m);
+        void this.recoverStream(m);
       },
     });
     this.engine.setVolume(this.player.volume, false);
@@ -875,7 +877,7 @@ export class WebBackend implements Backend {
     }
   }
 
-  private resolveTrack(t: Track, throwOnRateLimit = false, queueCheck = false, skipNegativeCache = false): Promise<PlaybackSource | null> {
+  private resolveTrack(t: Track, foreground = false, queueCheck = false, skipNegativeCache = false): Promise<PlaybackSource | null> {
     const { enabled, priority, youtubeOnly } = this.resolveParams();
     if (!priority.length && !(youtubeOnly && enabled.includes("youtube"))) return Promise.resolve(null);
     const cacheKey = this.resolveCacheKey(t, priority, youtubeOnly);
@@ -887,7 +889,7 @@ export class WebBackend implements Backend {
       return Promise.resolve(cached.src);
     }
     const inflight = this.resolving.get(cacheKey);
-    if (inflight) return inflight;
+    if (inflight) return foreground ? inflight : inflight.catch(() => null);
 
     const job = (async () => {
       try {
@@ -910,18 +912,18 @@ export class WebBackend implements Backend {
       } catch (e) {
         if (isRateLimit(e)) {
           this.noteRateLimit(e);
-          if (throwOnRateLimit) throw e;
-        } else if (e instanceof ApiError && e.status < 500 && e.status >= 400) {
+        } else if (e instanceof ApiError && [404, 410].includes(e.status)) {
           this.resolvedCache.set(cacheKey, { src: null, expiresAt: Date.now() + 60_000 });
+          return null;
         }
-        return null;
+        throw e;
       } finally {
         this.resolving.delete(cacheKey);
       }
     })();
 
     this.resolving.set(cacheKey, job);
-    return job;
+    return foreground ? job : job.catch(() => null);
   }
 
   private warmCover(t: Track) {
@@ -1045,13 +1047,51 @@ export class WebBackend implements Backend {
         this.scheduleQueuePreload(typeof document !== "undefined" && document.hidden ? 0 : 250);
       }
     } catch (e) {
-      if (gen === this.gen) this.unplayable(String((e as Error)?.message ?? e));
+      if (gen === this.gen) void this.recoverStream(String((e as Error)?.message ?? e));
     }
+  }
+
+  /** Refresh the source without starting a new queue item or counting a second play. */
+  private async recoverStream(reason: string, explicitCode?: string) {
+    const p = this.player, track = p.current;
+    if (!track || p.status === "error" || p.status === "paused") return;
+    const at = p.position;
+    if (at >= this.retryPosition + 15) this.streamRetries = 0;
+    if (this.streamRetries < 2 && !["embed_unsupported", "server_audio"].includes(reason)) {
+      const gen = ++this.gen;
+      this.loaded = false;
+      this.engine.stop();
+      this.setStatus("loading");
+      this.retryPosition = at;
+      const { priority, youtubeOnly } = this.resolveParams();
+      this.resolvedCache.delete(this.resolveCacheKey(track, priority, youtubeOnly));
+      await new Promise(resolve => setTimeout(resolve, ++this.streamRetries === 1 ? 300 : 1200));
+      if (gen !== this.gen || this.connect.isControlling()) return;
+      let src: PlaybackSource | null;
+      try {
+        src = await this.resolveTrack(track, true, false, true);
+      } catch (e) {
+        if (gen !== this.gen || this.connect.isControlling()) return;
+        if (isRateLimit(e)) return this.unplayable("rate_limit", e.errorCode);
+        return void this.recoverStream(reason, e instanceof ApiError ? e.errorCode : explicitCode);
+      }
+      if (gen !== this.gen || this.connect.isControlling()) return;
+      if (!src) return void this.recoverStream(reason, explicitCode);
+      if (at > 0 && !p.preview && src.kind === "preview") return this.unplayable(reason);
+      p.source = src.provider;
+      p.preview = src.kind === "preview";
+      this.emit("player", { source: p.source, preview: p.preview });
+      return this.loadResolved(gen, src, p.position);
+    }
+    if (reason === "server_failed") this.serverFailed();
+    this.unplayable(reason, explicitCode);
   }
 
   /** Make `t` the current song and, with `play`, start it from `start` seconds. */
   private async start(t: Track, play: boolean, start = 0) {
     const gen = ++this.gen;
+    this.streamRetries = 0;
+    this.retryPosition = start;
     const p = this.player;
     const key = trackKey(t);
     // A section saved for this song: it plays only that part, over and over.
@@ -1102,13 +1142,8 @@ export class WebBackend implements Backend {
       if (gen !== this.gen) return;
     } catch (e) {
       if (gen !== this.gen) return;
-      if (isRateLimit(e)) {
-        this.engine.stop();
-        this.toast("toast.server_out.offline", "info");
-        this.setStatus("error");
-        return;
-      }
-      src = null;
+      if (isRateLimit(e)) return this.unplayable("rate_limit", e.errorCode);
+      return this.recoverStream("network_error", e instanceof ApiError ? e.errorCode : undefined);
     }
     if (!src) {
       this.engine.stop();
@@ -1131,28 +1166,34 @@ export class WebBackend implements Backend {
   }
 
   /** No source, or the source failed: say so, then go on (sp.skip_unplayable) or stop. */
-  private unplayable(reason: string) {
+  private unplayable(reason: string, explicitCode?: string) {
     const p = this.player;
-    if (p.current) {
-      this.markUnavailable(p.current, reason !== "no_source", reason === "no_source" ? "no_source" : "stream_failed");
+    const code = explicitCode ?? ({
+      early_end: ERROR_CODES.GX_PLAY_032, audio_timeout: ERROR_CODES.GX_PLAY_034,
+      network_error: ERROR_CODES.GX_PLAY_005, decode_error: ERROR_CODES.GX_PLAY_004,
+      format_unsupported: ERROR_CODES.GX_PLAY_002, no_source: ERROR_CODES.GX_SRC_001,
+      server_failed: ERROR_CODES.GX_SRV_021,
+    } as Record<string, string>)[reason] ?? ERROR_CODES.GX_PLAY_001;
+    const interrupted = p.position > 0 || ["early_end", "network_error", "audio_timeout", "rate_limit", "server_failed"].includes(reason);
+    if (p.current && !interrupted && reason === "no_source") {
+      this.markUnavailable(p.current, false);
     }
     p.error = reason;
     this.loaded = false;
     const many = this.skips >= Math.min(5, this.queue.items.length - 1);
-    if (this.config.playback.skip_unplayable && !many && this.hasNext()) {
+    if (!interrupted && this.config.playback.skip_unplayable && !many && this.hasNext()) {
       this.skips++;
-      if (reason === "server_failed") this.emit("toast", { text: "toast.web_server_failed", key: "toast.web_server_failed", sub_key: "toast.web_server_failed_sub", kind: "plain" });
-      else this.toast("toast.skipped", "info");
+      this.emit("toast", { text: "toast.skipped", key: "toast.skipped", code, kind: "info" });
       this.advance(false, true);
       return;
     }
     this.skips = 0;
     this.engine.stop();
-    if (reason === "server_failed") this.emit("toast", { text: "toast.web_server_failed", key: "toast.web_server_failed", sub_key: "toast.web_server_failed_sub", kind: "plain" });
-    else this.toast(reason === "no_source" ? "toast.no_source" : "toast.skipped", "info");
-    p.position = 0;
+    const key = reason === "no_source" ? "toast.no_source" : reason === "server_failed" ? "toast.web_server_failed" : "toast.player_error";
+    this.emit("toast", { text: key, key, vars: { e: p.current?.title ?? code }, code, kind: "warn" });
     p.status = "error";
-    this.emit("player", { status: "error", error: reason, position: 0 });
+    this.emit("player", { status: "error", error: reason, position: p.position });
+    this.saveSessionNow();
     this.syncMediaPlaybackState();
     this.syncMediaPositionState(true);
   }

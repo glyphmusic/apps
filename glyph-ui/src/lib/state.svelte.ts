@@ -4,7 +4,7 @@
 // state kept here.
 import { setServiceDomain } from "./service";
 import { mixLabel } from "./brand/mix-cover";
-import { uniqBy } from "./fmt";
+import { fmtTime, uniqBy } from "./fmt";
 import { admin } from "./admin/admin.svelte";
 import { statsState } from "./pages/stats/stats.svelte";
 import { loadAlternatives, syncKey } from "./pages/nowplaying/lyrics-state.svelte";
@@ -38,7 +38,7 @@ import { SearchController } from "./state/search";
 import { pickRangeKeys, selectedTracksOf, toggleAllKeys, togglePickedKey } from "./state/pick";
 import { pulseSkinAction, setSkinPlaying } from "./skin";
 import { cleanFolderName, deleteFolder as dropFolder, folderOf, renameFolder as setFolderName, setPlaylistFolder } from "./folders";
-import { extractErrorCode, inferErrorCodeFromKey, normalizeErrorCode, stripErrorCode } from "./errors";
+import { extractErrorCode, inferErrorCodeFromKey, lookupError, normalizeErrorCode, stripErrorCode } from "./errors";
 import { recentErrors } from "./recent-errors.svelte";
 import { checkStatusSoon } from "./glyph-status.svelte";
 import { audioFx } from "./audio-fx.svelte";
@@ -455,15 +455,26 @@ class App {
     api.on("lyrics", (l) => { if (l.key === this.lyrics.key || l.key === this.currentKey) this.lyrics = l; });
     api.on("toast", (m) => {
       if (m.key === "toast.radio_empty" || m.key === "toast.radio_error") this.radioPending = null;
-      const text = m.key ? (m.vars ? tf(m.key, m.vars) : t(m.key)) : m.text;
+      let text = m.key ? (m.vars ? tf(m.key, m.vars) : t(m.key)) : m.text;
       const a = m.action;
       const sub = m.sub_key ? t(m.sub_key) : m.sub;
-      const isProblem = m.key ? PROBLEM_KEY.test(m.key) : m.kind !== "ok";
+      const isProblem = m.key ? m.key === "toast.skipped" || PROBLEM_KEY.test(m.key) : m.kind !== "ok";
       const code = normalizeErrorCode(m.code)
         ?? extractErrorCode(text)
         ?? extractErrorCode(sub)
         ?? (isProblem ? inferErrorCodeFromKey(m.key) : null)
         ?? undefined;
+      const reason = lookupError(code)?.i18nKey;
+      if (reason?.startsWith("error.play.")) {
+        // Show the same cause in the toast and local history, including when
+        // automatic skipping has already moved on to the next song.
+        const detail = String(m.vars?.e ?? "");
+        const status = detail.match(/\bHTTP (404|410|5\d\d)\b/)?.[1];
+        const position = this.player.position;
+        const when = m.key === "toast.player_error" && position > 0 ? fmtTime(position) : "";
+        text = [m.key === "toast.skipped" ? text : "", t(reason), status ? `HTTP ${status}` : "", when]
+          .filter(Boolean).join(" · ");
+      }
       if (m.key && STATUS_CHECK_TOAST_KEY.test(m.key)) checkStatusSoon();
       this.toast(sub ? `${text} · ${sub}` : text, m.kind === "ok" || !m.kind ? "ok" : m.kind === "plain" ? "plain" : "info",
         a ? { label: t(a.key), run: () => { void backend().call(a.command, a.args ?? {}); } } : undefined,

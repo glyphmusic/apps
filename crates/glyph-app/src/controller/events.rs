@@ -25,6 +25,10 @@ impl Core {
             .and_then(|v| v.get("e").or_else(|| v.get("detail")).and_then(|s| s.as_str()))
             .or(sub);
         let code = toast_code_for(key, detail);
+        self.emit_coded_toast(key, vars, sub, kind, code);
+    }
+
+    fn emit_coded_toast(&self, key: &str, vars: Option<Value>, sub: Option<&str>, kind: &str, code: Option<String>) {
         let mut obj = serde_json::Map::new();
         obj.insert("key".into(), json!(key));
         obj.insert("text".into(), json!(key));
@@ -328,6 +332,14 @@ impl Core {
     /// A toast "Title · sub" (sub is shown as it is).
     pub fn toast_sub(&self, key: &str, sub: &str, kind: &str) {
         self.emit_toast(key, None, Some(sub), kind);
+    }
+
+    /// Keep the cause in the error history even when the queue advances.
+    /// The song title is metadata and must never be classified as an error.
+    pub(super) fn toast_skipped(&self, title: &str, detail: Option<&str>) {
+        // A resolve with no candidate has no error string of its own.
+        let code = toast_code_for("toast.skipped", Some(detail.unwrap_or(glyph_errors::codes::GX_SRC_001)));
+        self.emit_coded_toast("toast.skipped", None, Some(title), "info", code);
     }
 }
 

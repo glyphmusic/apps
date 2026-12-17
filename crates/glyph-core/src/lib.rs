@@ -1081,11 +1081,11 @@ impl Backend {
 
     /// Bypass prefetched links after a refused stream, including queue checks
     /// that were still resolving when the refusal arrived.
-    pub async fn refresh_source(&self, track: &Track) -> anyhow::Result<Option<Resolved>> {
+    pub async fn refresh_source(&self, track: &Track, access_refused: bool) -> anyhow::Result<Option<Resolved>> {
         ytdlp::forget_urls();
         self.warm.entries.lock().unwrap_or_else(|e| e.into_inner()).remove(&dedupe::track_key(track));
         if let Some(server) = self.cur().live_server().cloned() {
-            self.spawn(async move { account::renew_media_access(&server).await }).await?;
+            self.spawn(async move { account::renew_media_access(&server, access_refused).await }).await?;
         }
         self.resolve_playback(track, true).await
     }

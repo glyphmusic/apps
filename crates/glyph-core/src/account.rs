@@ -790,9 +790,12 @@ pub fn media_access(url: &str) -> Option<String> {
 
 /// Playback can outlive the cached access token. Use the existing refresh
 /// lock so a concurrent account sync and a media retry share one refresh.
-pub(crate) async fn renew_media_access(client: &ServerClient) {
+pub(crate) async fn renew_media_access(client: &ServerClient, access_refused: bool) {
     if crate::server_access::secure_base(client.base_url()) {
-        let _ = access_token(client, None).await;
+        // A 401 can arrive before the locally cached expiry. Passing None
+        // would hand exactly the rejected token back to the next range.
+        let rejected = access_refused.then(|| cached_access(client.base_url())).flatten();
+        let _ = access_token(client, rejected.as_deref()).await;
     }
 }
 

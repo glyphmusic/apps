@@ -1,4 +1,9 @@
-# Glyph 0.19.9 - 2026-12-16
+# Glyph Unreleased
+
+- Glyph retries interrupted streams and keeps your place if playback stops mid-song.
+- Playback errors now tell you whether the source refused access, the connection timed out or the audio ended early.
+
+## Glyph 0.19.9 - 2026-12-16
 
 - In Settings > Appearance, customize Liquid Glass or use the Apple Music layout independently. On phones, collapse the mini player to its cover.
 - Search privately for one song or listen privately for 30 minutes, 1 hour or 3 hours. Private activity stays out of search history, recently played, statistics and recommendations. Restarting Glyph ends the session.

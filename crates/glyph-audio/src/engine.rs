@@ -42,7 +42,7 @@ const STALL_RETRIES: u32 = 3;
 /// A song whose stream broke midway goes on from there this often.
 const RECOVER_TRIES: u32 = 2;
 /// ... unless less than this is left of it.
-pub(crate) const RECOVER_MIN_LEFT: Duration = Duration::from_secs(8);
+pub(crate) const RECOVER_MIN_LEFT: Duration = Duration::from_secs(2);
 
 // ------------------------------------------------------------------ pure parts
 
@@ -84,6 +84,10 @@ pub fn embed_fade(pos: Duration, duration: Option<Duration>, cf: Duration) -> f3
 
 fn same_track(a: &Track, b: &Track) -> bool {
     a.id == b.id && a.source == b.source
+}
+
+fn youtube_duration(track: &Track, is_preview: bool) -> Option<Duration> {
+    track.duration_ms.filter(|_| !is_preview && track.source == ProviderId::YouTube).map(Duration::from_millis)
 }
 
 /// Watches whether the output takes samples of the current song.
@@ -533,6 +537,10 @@ impl Engine {
 
     /// Starts `track` afresh (stops everything else first).
     fn load(&mut self, track: Track, source: PlaybackSource) {
+        self.load_at(track, source, Duration::ZERO);
+    }
+
+    fn load_at(&mut self, track: Track, source: PlaybackSource, start: Duration) {
         self.stop_all();
         self.paused_resume_pos = None;
         self.paused_since = None;
@@ -542,20 +550,21 @@ impl Engine {
         self.pending_seek = None;
         self.last_load = Some((track.clone(), source.clone()));
         match source {
-            PlaybackSource::Stream { url, mime, .. } => self.start_native(track, url, mime, false),
-            PlaybackSource::Preview { url, .. } => self.start_native(track, url, None, true),
+            PlaybackSource::Stream { url, mime, .. } => self.start_native(track, url, mime, false, start),
+            PlaybackSource::Preview { url, .. } => self.start_native(track, url, None, true, start),
             PlaybackSource::Embed { provider, embed_id } => self.start_embed(track, provider, embed_id),
         }
     }
 
-    fn start_native(&mut self, track: Track, url: String, mime: Option<String>, is_preview: bool) {
+    fn start_native(&mut self, track: Track, url: String, mime: Option<String>, is_preview: bool, start: Duration) {
         if !self.ensure_device() {
             return;
         }
         let id = self.alloc_id();
         self.set_track_state(&track, BackendKind::Native, is_preview, None);
         skip_long_cache(&track, &url);
-        let ctl = native::spawn_decoder(id, url.clone(), mime.clone(), self.tx.clone());
+        self.shared.state.lock().unwrap().position = start;
+        let ctl = native::spawn_decoder(id, url.clone(), mime.clone(), self.tx.clone(), start, youtube_duration(&track, is_preview));
         self.pending_cur = Some(Pending { id, track, is_preview, url, mime, ctl: CancelOnDrop::new(ctl) });
         self.want_loudness();
         self.set_status(Status::Loading);
@@ -597,13 +606,10 @@ impl Engine {
     fn resume_at(&mut self, track: Track, source: PlaybackSource, pos: Duration, had_next: bool) {
         let had_next = had_next || self.next.is_some() || self.pending_next.is_some();
         let was_playing = self.want_play;
-        self.load(track, source);
-        self.pending_seek = Some(pos);
+        self.load_at(track, source, pos);
         if !was_playing {
             self.want_play = false;
         }
-        // The time stays where it is while the song opens again.
-        self.shared.state.lock().unwrap().position = pos;
         if had_next {
             self.emit(PlayerEvent::PreloadFailed);
         }
@@ -934,7 +940,8 @@ impl Engine {
     fn on_decode_error(&mut self, id: u64, message: String) {
         if self.pending_cur.as_ref().is_some_and(|p| p.id == id) {
             self.pending_cur = None;
-            if let Some(pos) = self.pending_seek.filter(|p| self.recover_tries > 0 && !p.is_zero()) {
+            let pos = self.shared.state.lock().unwrap().position;
+            if !pos.is_zero() {
                 self.pause_interrupted(pos);
                 self.emit(PlayerEvent::Error(message));
             } else {
@@ -989,7 +996,7 @@ impl Engine {
         let id = self.alloc_id();
         self.next_load = Some((track.clone(), next_source));
         skip_long_cache(&track, &url);
-        let ctl = native::spawn_decoder(id, url.clone(), mime.clone(), self.tx.clone());
+        let ctl = native::spawn_decoder(id, url.clone(), mime.clone(), self.tx.clone(), Duration::ZERO, youtube_duration(&track, is_preview));
         self.pending_next = Some(Pending { id, track, is_preview, url, mime, ctl: CancelOnDrop::new(ctl) });
         self.want_loudness();
     }
@@ -1178,10 +1185,7 @@ impl Engine {
                     }
                 } else if let Some((t, s)) = self.last_load.clone() {
                     // Decoder already finished (or track ended): restart at `pos`.
-                    let was_playing = self.want_play;
-                    self.load(t, s);
-                    self.want_play = was_playing || self.want_play;
-                    self.pending_seek = Some(pos);
+                    self.resume_at(t, s, pos, false);
                 } else {
                     return;
                 }
@@ -1354,15 +1358,10 @@ impl Engine {
         *url = updated;
         if !changed { self.last_load = Some((track,source)); return; }
         let pos = self.shared.state.lock().unwrap().position;
-        let playing = self.want_play;
         // Each MP4 has its own byte offsets and decoder state. Reopen and seek
         // by timestamp, never splice bytes from different representations.
         self.promoted = None;
-        self.drop_next();
-        self.load(track,source);
-        self.pending_seek = Some(pos);
-        self.want_play = playing;
-        self.shared.state.lock().unwrap().position = pos;
+        self.resume_at(track, source, pos, false);
         self.variant_changed = Instant::now();
     }
 
@@ -1760,7 +1759,7 @@ impl Engine {
                         self.resume_at(t, s, pos, false);
                         return;
                     }
-                    Some(_) if left > RECOVER_MIN_LEFT && !pos.is_zero() => {
+                    Some(_) if left > RECOVER_MIN_LEFT => {
                         self.pause_interrupted(pos);
                         if !reported {
                             self.emit(PlayerEvent::Error(message));

@@ -129,8 +129,8 @@ pub struct State {
     pub pending_start: bool,
     /// Unplayable songs skipped in a row.
     pub skip_streak: u32,
-    /// The track whose expired stream URL was already refreshed once.
-    pub retried_expired: Option<String>,
+    /// Where this play last needed a new stream. Reset on a track switch.
+    pub stream_refresh_at: Option<Duration>,
     /// The track whose broken local file was already dropped.
     pub repaired_file: Option<String>,
     pub redownloaded_broken: HashSet<String>,
@@ -290,7 +290,7 @@ impl Core {
                 preload_attempt: None,
                 pending_start: false,
                 skip_streak: 0,
-                retried_expired: None,
+                stream_refresh_at: None,
                 repaired_file: None,
                 redownloaded_broken: HashSet::new(),
                 playing_from: None,

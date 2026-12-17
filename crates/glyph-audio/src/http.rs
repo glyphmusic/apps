@@ -161,13 +161,25 @@ pub fn server_refused(message: &str) -> bool {
 fn status_error(resp: reqwest::blocking::Response, glyph_media: bool) -> io::Error {
     let status = resp.status();
     if glyph_media {
+        let header_code = resp.headers().get("x-glyph-error-code")
+            .and_then(|v| v.to_str().ok())
+            .and_then(glyph_errors::normalize_code);
         let mut body = String::new();
         let _ = resp.take(4096).read_to_string(&mut body);
         let api = serde_json::from_str::<glyph_protocol::ApiError>(&body).ok();
-        let sign_in = api.as_ref().is_some_and(|a| matches!(a.code.as_str(), "account_required" | "token_expired" | "unauthorized"));
-        if !sign_in && (api.is_some() || status.is_server_error()) {
-            let code = api.and_then(|a| a.error_code).unwrap_or_else(|| glyph_errors::codes::GX_SRV_021.to_string());
-            return io_err(format!("{SERVER_REFUSED} (status {}) {code}", status.as_u16()));
+        let code = header_code.or_else(|| {
+            let a = api.as_ref()?;
+            a.error_code.as_deref().and_then(glyph_errors::normalize_code)
+                .or_else(|| glyph_errors::normalize_code(&a.code))
+                .or_else(|| glyph_errors::from_legacy_api_code(&a.code).map(str::to_owned))
+        });
+        use glyph_errors::codes;
+        if let Some(auth @ (codes::GX_AUTH_001 | codes::GX_AUTH_002 | codes::GX_AUTH_017)) = code.as_deref() {
+            return io_err(glyph_errors::append_code(format!("HTTP {status}"), auth));
+        }
+        if code.is_some() || api.is_some() || status.is_server_error() {
+            let code = code.as_deref().unwrap_or(codes::GX_SRV_021);
+            return io_err(format!("{SERVER_REFUSED} (status {}) ({code})", status.as_u16()));
         }
     }
     io_err(format!("HTTP {status}"))
@@ -182,6 +194,16 @@ const RETRIES: usize = 3;
 /// seconds; under one second of retries stopped playback there. The player
 /// just waits (buffering) meanwhile. About 11 s in total.
 const REFILL_BACKOFF_MS: [u64; 7] = [0, 300, 700, 1200, 2000, 3000, 4000];
+
+/// Bound the whole retry sequence. Seven full request timeouts would keep
+/// the decoder stuck in buffering for more than two minutes on one range.
+fn request_timeout(since: std::time::Instant) -> io::Result<Duration> {
+    let remaining = Duration::from_secs(30).saturating_sub(since.elapsed());
+    if remaining.is_zero() {
+        return Err(io::Error::new(io::ErrorKind::TimedOut, "audio request timed out"));
+    }
+    Ok(remaining.min(Duration::from_secs(20)))
+}
 
 pub fn client() -> reqwest::Result<reqwest::blocking::Client> {
     pooled_client(false)
@@ -268,6 +290,16 @@ fn io_err(e: impl std::fmt::Display) -> io::Error {
     io::Error::other(e.to_string())
 }
 
+// reqwest's Display includes the signed media URL and omits the timeout cause.
+// This string reaches the toast, local error history and remote players.
+fn request_error(e: reqwest::Error) -> io::Error {
+    if e.is_timeout() {
+        io::Error::new(io::ErrorKind::TimedOut, "audio request timed out")
+    } else {
+        io_err(e.without_url())
+    }
+}
+
 fn read_progress(reader: &mut impl Read, limit: u64, out: &mut Vec<u8>, transfer: &glyph_protocol::network::Transfer) -> io::Result<()> {
     let mut body=reader.take(limit);
     let mut block=[0u8;16*1024];
@@ -312,6 +344,7 @@ impl HttpSource {
                     initial: None, cache: Some(cache), prefetch_enabled: true, cancel });
             }
         }
+        let started = std::time::Instant::now();
         let mut last = None;
         for attempt in 0..RETRIES {
             if is_cancelled(cancel.as_ref()) {
@@ -328,14 +361,23 @@ impl HttpSource {
             let request = if let Some(value) = &bearer { request.header("x-glyph-server-authorization",value.clone()) } else { request };
             match request
                 .header(reqwest::header::RANGE, range_header(0, FIRST_CHUNK, None))
-                .timeout(Duration::from_secs(20))
+                .timeout(request_timeout(started)?)
                 .send()
             {
+                Ok(resp) if attempt + 1 < RETRIES
+                    && !resp.headers().contains_key("x-glyph-error-code")
+                    && (resp.status().as_u16() == 408 || resp.status().is_server_error()) =>
+                {
+                    // Retry gateway failures on open just as we do on a
+                    // refill. Explicit refusals need a different source.
+                    tracing::debug!(status = %resp.status(), "retrying audio open");
+                    continue;
+                }
                 Ok(resp) => return Self::from_first_response(client, url, resp, account_media, cancel),
                 Err(e) => last = Some(e),
             }
         }
-        Err(io_err(last.unwrap()))
+        Err(request_error(last.unwrap()))
     }
 
     fn from_first_response(
@@ -378,8 +420,13 @@ impl HttpSource {
             // behave exactly as they do on ranged or local audio.
             if let Some(size) = total.filter(|n| *n > 0 && *n <= 2 * 1024 * 1024) {
                 let mut buf = Vec::with_capacity(size as usize);
-                (&mut resp).take(size + 1).read_to_end(&mut buf)?;
-                if buf.len() as u64 != size { return Err(io_err("incomplete full audio response")); }
+                let result = (&mut resp).take(size + 1).read_to_end(&mut buf);
+                // A disconnected full response may still contain a usable
+                // prefix. The ranged reader will fetch the missing suffix.
+                if buf.is_empty() || buf.len() as u64 > size {
+                    result?;
+                    return Err(io_err("incomplete full audio response"));
+                }
                 let cache = range_cache::Entry::open(url, Some(size));
                 if let Some(cache) = &cache { cache.write(0, &buf); }
                 return Ok(Self { client, account_media, bearer: credential(url), url: url.into(),
@@ -501,6 +548,7 @@ impl HttpSource {
             self.buf_start = at;
             return Ok(());
         }
+        let refill_started = std::time::Instant::now();
         let mut last = None;
         for (attempt, pause) in REFILL_BACKOFF_MS.iter().enumerate() {
             if is_cancelled(self.cancel.as_ref()) {
@@ -530,16 +578,20 @@ impl HttpSource {
             let request = if let Some(value) = &self.bearer { request.header("x-glyph-server-authorization",value.clone()) } else { request };
             let r = request
                 .header(reqwest::header::RANGE, range_header(at, chunk_bytes, Some(total)))
-                .timeout(Duration::from_secs(20))
+                .timeout(request_timeout(refill_started)?)
                 .send();
             match r {
                 Ok(resp) if !resp.status().is_success() => {
                     // An expired or refused link (4xx) does not heal by
                     // waiting: hand it to the player at once. Server errors
                     // get the pauses above like a network error.
-                    let client_error = resp.status().is_client_error();
+                    let stop = (resp.status().is_client_error() && resp.status().as_u16() != 408)
+                        || resp.headers().contains_key("x-glyph-error-code");
+                    if resp.status().as_u16() == 416 {
+                        skip_cache(&self.url);
+                    }
                     last = Some(status_error(resp, self.account_media));
-                    if client_error {
+                    if stop {
                         break;
                     }
                 }
@@ -550,6 +602,9 @@ impl HttpSource {
                         // earlier ranged response. Keep our logical position:
                         // discard exactly the prefix, never decode it twice.
                         if resp.content_length().is_some_and(|n| n != total) {
+                            // Never reopen the same cached header against a
+                            // new representation with different byte offsets.
+                            skip_cache(&self.url);
                             return Err(io_err("audio length changed during playback"));
                         }
                         let skipped = io::copy(&mut resp.by_ref().take(at), &mut io::sink())?;
@@ -560,7 +615,11 @@ impl HttpSource {
                         let bounds = resp.headers().get(reqwest::header::CONTENT_RANGE)
                             .and_then(|h| h.to_str().ok()).and_then(range_bounds);
                         let Some((start, end, size)) = bounds else { return Err(io_err("invalid audio Content-Range")); };
-                        if start != at || size != total || end - start + 1 > limit {
+                        if size != total {
+                            skip_cache(&self.url);
+                            return Err(io_err("audio length changed during playback"));
+                        }
+                        if start != at || end - start + 1 > limit {
                             return Err(io_err("audio response returned the wrong byte range"));
                         }
                         limit = end - start + 1;
@@ -571,20 +630,22 @@ impl HttpSource {
                         self.initial = Some((resp, at + limit));
                         return Ok(());
                     }
-                    let mut buf = Vec::with_capacity(CHUNK as usize);
-                    match read_progress(&mut resp, limit, &mut buf, &transfer) {
-                        Ok(_) => {
-                            if buf.len() as u64 != limit { return Err(io_err("audio response ended before requested byte range")); }
-                            glyph_protocol::network::observe(buf.len() as u64, started.elapsed());
-                            if let Some(cache) = &self.cache { cache.write(at, &buf); }
-                            self.buf = buf;
-                            self.buf_start = at;
-                            return Ok(());
-                        }
-                        Err(e) => last = Some(io_err(e)),
+                    let mut buf = Vec::with_capacity(limit as usize);
+                    let result = read_progress(&mut resp, limit, &mut buf, &transfer);
+                    if buf.is_empty() {
+                        last = Some(result.err().unwrap_or_else(|| io_err("audio response ended before requested byte range")));
+                        continue;
                     }
+                    // A tunnel that repeatedly drops after the same number
+                    // of bytes would otherwise keep requesting the same
+                    // range. Publish only the validated prefix actually read.
+                    glyph_protocol::network::observe(buf.len() as u64, started.elapsed());
+                    if let Some(cache) = &self.cache { cache.write(at, &buf); }
+                    self.buf = buf;
+                    self.buf_start = at;
+                    return Ok(());
                 }
-                Err(e) => last = Some(io_err(e)),
+                Err(e) => last = Some(request_error(e)),
             }
         }
         Err(last.unwrap())
@@ -597,8 +658,16 @@ impl Read for HttpSource {
             return Ok(0);
         }
         match &self.mode {
-            Mode::Sequential { body, .. } => {
-                let n = body.lock().unwrap().read(out)?;
+            Mode::Sequential { body, total } => {
+                let result = body.lock().unwrap().read(out);
+                if let Some(total) = total.filter(|&len| self.pos < len && matches!(result, Ok(0) | Err(_))) {
+                    // A proxy can ignore the first Range and then disconnect.
+                    // Fetch the missing suffix, validating the total length.
+                    // fetch() also handles a second full-body response.
+                    self.mode = Mode::Ranged { total };
+                    return self.read(out);
+                }
+                let n = result?;
                 if let Some(cache) = &self.cache { cache.write(self.pos, &out[..n]); }
                 self.pos += n as u64;
                 Ok(n)
@@ -620,9 +689,12 @@ impl Read for HttpSource {
                     let cached = self.ahead.take().and_then(|(at, rx)| {
                         (at == self.pos).then(|| rx.recv().ok()).flatten()
                     });
-                    if let Some(Ok(bytes)) = cached {
+                    if let Some(bytes) = cached {
+                        // The worker already exhausted its retry budget.
+                        // Propagate its 401/403 instead of fetching the same
+                        // refused URL a second time before asking for a new one.
+                        self.buf = bytes?;
                         self.buf_start = self.pos;
-                        self.buf = bytes;
                     } else { self.fetch(self.pos, true)?; }
                     self.read_initial(out.len())?;
                 }
@@ -630,7 +702,7 @@ impl Read for HttpSource {
                 let off = (self.pos - self.buf_start) as usize;
                 let n = out.len().min(self.buf.len().saturating_sub(off));
                 if n == 0 {
-                    return Ok(0);
+                    return Err(io_err("stream error: interrupted audio byte range"));
                 }
                 out[..n].copy_from_slice(&self.buf[off..off + n]);
                 self.pos += n as u64;
@@ -734,11 +806,38 @@ mod tests {
     use std::net::TcpListener;
 
     #[test]
+    fn media_errors_keep_companion_codes_and_distinguish_expired_sessions() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/v1/audio/youtube/id?sig=private", listener.local_addr().unwrap());
+        let server = std::thread::spawn(move || {
+            for (status, header, body) in [
+                ("502 Bad Gateway", "x-glyph-error-code: GX-CMP-009\r\n", "private"),
+                ("502 Bad Gateway", "", r#"{"code":"GX-CMP-010","message":"private"}"#),
+                ("401 Unauthorized", "", r#"{"code":"token_expired","message":"private"}"#),
+            ] {
+                let (mut stream, _) = listener.accept().unwrap();
+                let mut request = [0; 4096];
+                stream.read(&mut request).unwrap();
+                write!(stream, "HTTP/1.1 {status}\r\n{header}Content-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).unwrap();
+            }
+        });
+        let client = reqwest::blocking::Client::builder().no_proxy().build().unwrap();
+        for (code, refresh_session) in [("GX-CMP-009", false), ("GX-CMP-010", false), ("GX-AUTH-002", true)] {
+            let error = status_error(client.get(&url).send().unwrap(), true).to_string();
+            assert_eq!(glyph_errors::extract_code(&error).as_deref(), Some(code));
+            assert_eq!(server_refused(&error), !refresh_session);
+            assert_eq!(crate::link_refused(&error), refresh_session);
+            assert!(!error.contains("private"));
+        }
+        server.join().unwrap();
+    }
+
+    #[test]
     fn interrupted_range_resumes_without_replaying_prefix() {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let address = listener.local_addr().unwrap();
         let server = std::thread::spawn(move || {
-            for (start, body) in [(0, "abcd"), (4, "efghij")] {
+            for (start, body) in [(0, ""), (0, "abcd"), (4, "efghij")] {
                 let (mut stream, _) = listener.accept().unwrap();
                 let mut request = String::new();
                 let mut reader = std::io::BufReader::new(&stream);
@@ -746,6 +845,10 @@ mod tests {
                     assert_ne!(std::io::BufRead::read_line(&mut reader, &mut request).unwrap(), 0);
                 }
                 assert!(request.to_ascii_lowercase().contains(&format!("range: bytes={start}-")));
+                if body.is_empty() {
+                    write!(stream, "HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").unwrap();
+                    continue;
+                }
                 write!(stream, "HTTP/1.1 206 Partial Content\r\nContent-Range: bytes {start}-9/10\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", 10 - start).unwrap();
             }
         });
@@ -753,6 +856,29 @@ mod tests {
         let mut audio = Vec::new();
         source.read_to_end(&mut audio).unwrap();
         assert_eq!(audio, b"abcdefghij");
+        server.join().unwrap();
+    }
+
+    #[test]
+    fn interrupted_full_body_resumes_at_first_missing_byte() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        let server = std::thread::spawn(move || {
+            let mut request = [0; 4096];
+            let (mut stream, _) = listener.accept().unwrap();
+            stream.read(&mut request).unwrap();
+            write!(stream, "HTTP/1.1 200 OK\r\nContent-Length: 3000000\r\nConnection: close\r\n\r\nabcd").unwrap();
+            drop(stream);
+            let (mut stream, _) = listener.accept().unwrap();
+            let n = stream.read(&mut request).unwrap();
+            assert!(String::from_utf8_lossy(&request[..n]).contains("bytes=4-"));
+            write!(stream, "HTTP/1.1 206 Partial Content\r\nContent-Range: bytes 4-9/3000000\r\nContent-Length: 6\r\nConnection: close\r\n\r\nefghij").unwrap();
+        });
+        let mut source = HttpSource::open(&format!("http://{address}/song")).unwrap();
+        source.prefetch_enabled = false;
+        let mut audio = [0; 10];
+        source.read_exact(&mut audio).unwrap();
+        assert_eq!(&audio, b"abcdefghij");
         server.join().unwrap();
     }
 
@@ -916,13 +1042,14 @@ mod tests {
         let served = data.clone();
         let (requested, received) = std::sync::mpsc::channel();
         let server = std::thread::spawn(move || {
-            for index in 0..2 {
+            let cut = FIRST_CHUNK as usize + 64 * 1024;
+            for (index, start) in [0, FIRST_CHUNK as usize, cut].into_iter().enumerate() {
                 let (mut stream, _) = listener.accept().unwrap();
                 let mut request = [0u8; 4096];
                 let n = stream.read(&mut request).unwrap();
                 let headers = String::from_utf8_lossy(&request[..n]).to_ascii_lowercase();
                 assert!(headers.contains(&format!("authorization: bearer token{index}")));
-                let start = if index == 0 { 0 } else { FIRST_CHUNK as usize };
+                assert!(headers.contains(&format!("range: bytes={start}-")));
                 let end = if index == 0 { FIRST_CHUNK as usize } else { served.len() };
                 if index == 1 {
                     requested.send(()).unwrap();
@@ -930,7 +1057,10 @@ mod tests {
                     std::thread::sleep(Duration::from_millis(150));
                 }
                 write!(stream, "HTTP/1.1 206 Partial Content\r\nContent-Range: bytes {}-{}/{}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", start, end-1, served.len(), end-start).unwrap();
-                stream.write_all(&served[start..end]).unwrap();
+                // The first prefetch disconnects after 64 KiB. Only the
+                // unread suffix should be requested again.
+                let sent_end = if index == 1 { cut } else { end };
+                stream.write_all(&served[start..sent_end]).unwrap();
             }
         });
         let mut source = HttpSource::open(&url).unwrap();
