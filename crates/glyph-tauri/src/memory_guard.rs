@@ -5,7 +5,8 @@
 //! 1. Chromium/WebView2 startup caps (`--js-flags=--max-old-space-size=128`,
 //!    process/cache limits) set before Tauri initializes WebView2.
 //! 2. Proactive in-app + WebView2 cache shedding (`Core::trim_memory` and
-//!    `ICoreWebView2_19::SetMemoryUsageTargetLevel(LOW)`) above soft thresholds.
+//!    `ICoreWebView2_19::SetMemoryUsageTargetLevel(LOW)`) under pressure.
+//!    A background window can also shed renderer caches without trimming audio.
 //! 3. Windows kernel working-set trimming (`EmptyWorkingSet`) and proportional
 //!    per-process `QUOTA_LIMITS_HARDWS_MAX_ENABLE` working-set limits so the
 //!    tree's physical private RAM stays strictly under 500 MB without failing
@@ -153,6 +154,34 @@ fn compute_working_set_caps(procs: &[ProcMem], cap_private: usize) -> Vec<(u32, 
 #[cfg(any(windows, test))]
 use std::time::{Duration, Instant};
 
+/// Keep the inactive renderer's target separate from process-wide pressure.
+/// A quick task switch should not evict caches or trigger a native trim.
+#[cfg(any(windows, test))]
+#[derive(Default)]
+struct WebviewMemory {
+    inactive_since: Option<Instant>,
+    // Unknown after suspension, which can change the target independently.
+    low: Option<bool>,
+}
+
+#[cfg(any(windows, test))]
+impl WebviewMemory {
+    fn update(&mut self, now: Instant, inactive: bool, pressure: Pressure) -> Option<bool> {
+        let background = if inactive {
+            now.duration_since(*self.inactive_since.get_or_insert(now)) >= Duration::from_secs(5)
+        } else {
+            self.inactive_since = None;
+            false
+        };
+        let low = background || pressure != Pressure::Low;
+        if self.low == Some(low) {
+            return None;
+        }
+        self.low = Some(low);
+        Some(low)
+    }
+}
+
 #[cfg(any(windows, test))]
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct DormantController {
@@ -286,6 +315,7 @@ mod win {
         GetCurrentProcessId, OpenProcess, PROCESS_QUERY_INFORMATION, PROCESS_QUERY_LIMITED_INFORMATION,
         PROCESS_SET_QUOTA,
     };
+    use windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
 
     static DORMANT: Mutex<DormantController> = Mutex::new(DormantController {
         is_dormant: false,
@@ -310,7 +340,6 @@ mod win {
                 }
             }
             crate::desktop::resume_main_webview(app);
-            crate::desktop::set_webview_low_memory(app, false);
             tracing::debug!("memory_guard: exited dormant mode (WebView resumed, EcoQoS disabled)");
         }
         DORMANT_NOTIFY.notify_all();
@@ -452,7 +481,8 @@ mod win {
         // Let initial WebView2 startup settle before applying memory pressure checks.
         std::thread::sleep(Duration::from_secs(4));
         let root_pid = unsafe { GetCurrentProcessId() };
-        let mut low_target = false;
+        let mut under_pressure = false;
+        let mut main_memory = WebviewMemory::default();
         let mut hard_pinned = false;
         let mut last_soft_trim = Instant::now() - Duration::from_secs(60);
         let mut last_hard_trim = Instant::now() - Duration::from_secs(60);
@@ -467,7 +497,8 @@ mod win {
             let total_priv: usize = stats.iter().map(|s| s.private_ws).sum();
             let total_commit: usize = stats.iter().map(|s| s.commit).sum();
 
-            let is_hidden_or_minimized = app.get_webview_window("main").map_or(false, |w| {
+            let main = app.get_webview_window("main");
+            let is_hidden_or_minimized = main.as_ref().is_some_and(|w| {
                 w.is_minimized().unwrap_or(false) || !w.is_visible().unwrap_or(true)
             });
             let now = Instant::now();
@@ -479,9 +510,16 @@ mod win {
             };
 
             let audio_playing = is_audio_playing(&core);
+            let pressure = classify_pressure(total_priv, total_commit, under_pressure);
+            let was_under_pressure = under_pressure;
+            under_pressure = pressure != Pressure::Low;
+            if under_pressure != was_under_pressure {
+                crate::desktop::set_webview_low_memory(&app, "mini", under_pressure);
+            }
 
             if just_entered_dormant {
-                crate::desktop::set_webview_low_memory(&app, true);
+                // Reapply the desired level on restore even if TrySuspend was denied.
+                main_memory = WebviewMemory::default();
                 crate::desktop::suspend_main_webview(&app);
                 for &pid in &pids {
                     let throttle = DormantController::should_throttle_process(true, pid == root_pid, audio_playing);
@@ -489,8 +527,8 @@ mod win {
                 }
                 dormant_qos = Some((audio_playing, pids.clone()));
                 core.trim_memory(true);
-                for (h, can_quota, _) in &entries {
-                    if *can_quota {
+                for (h, can_quota, m) in &entries {
+                    if *can_quota && (!audio_playing || m.pid != root_pid) {
                         unsafe { let _ = EmptyWorkingSet(h.0); }
                     }
                 }
@@ -521,23 +559,26 @@ mod win {
                     tracing::debug!("memory_guard: dormant periodic 20s memory trim");
                 }
             } else {
-                let pressure = classify_pressure(total_priv, total_commit, low_target);
+                if !is_hidden_or_minimized {
+                    // WebView2's child can hold keyboard focus while the parent
+                    // is still the foreground window. Compare top-level HWNDs.
+                    // SAFETY: this reads a borrowed handle only for comparison.
+                    let foreground = unsafe { GetForegroundWindow() };
+                    let inactive = !foreground.0.is_null()
+                        && main.as_ref().and_then(|w| w.hwnd().ok()).is_some_and(|h| h.0 != foreground.0)
+                        && core.st().config.visuals.throttle_unfocused;
+                    if let Some(low) = main_memory.update(now, inactive, pressure) {
+                        crate::desktop::set_webview_low_memory(&app, "main", low);
+                    }
+                }
                 match pressure {
                     Pressure::Low => {
-                        if low_target {
-                            low_target = false;
-                            crate::desktop::set_webview_low_memory(&app, false);
-                        }
                         if hard_pinned {
                             hard_pinned = false;
                             clear_hard_ws(&entries);
                         }
                     }
                     Pressure::Soft => {
-                        if !low_target {
-                            low_target = true;
-                            crate::desktop::set_webview_low_memory(&app, true);
-                        }
                         if last_soft_trim.elapsed() >= Duration::from_secs(8) {
                             last_soft_trim = Instant::now();
                             core.trim_memory(false);
@@ -545,10 +586,6 @@ mod win {
                     }
                     Pressure::HardTrim | Pressure::EnforceCap => {
                         let enforce = pressure == Pressure::EnforceCap;
-                        if !low_target {
-                            low_target = true;
-                            crate::desktop::set_webview_low_memory(&app, true);
-                        }
                         // Emptied pages that are still in use come straight
                         // back (page faults cost CPU): not too often, and
                         // never the process that plays the audio.
@@ -598,7 +635,6 @@ mod win {
                 }
             }
 
-            let pressure = classify_pressure(total_priv, total_commit, low_target);
             // Minimized or hidden: a window change wakes this loop at once
             // (`DORMANT_NOTIFY`), so it can sleep long.
             let sleep_ms = if is_dormant {
@@ -673,6 +709,26 @@ mod tests {
         let (_h, _quota, mem) = win::read_proc_mem(pid).expect("read_proc_mem on self");
         assert!(mem.working_set > 0);
         assert!(mem.private_ws > 0);
+    }
+
+    #[test]
+    fn background_memory_survives_pressure_changes_without_repeated_trims() {
+        let start = Instant::now();
+        let at = |s| start + Duration::from_secs(s);
+        let mut memory = WebviewMemory::default();
+        assert_eq!(memory.update(at(0), true, Pressure::Low), Some(false));
+        assert_eq!(memory.update(at(4), false, Pressure::Low), None);
+        assert_eq!(memory.update(at(5), true, Pressure::Low), None);
+        assert_eq!(memory.update(at(9), true, Pressure::Low), None);
+        assert_eq!(memory.update(at(10), true, Pressure::Low), Some(true));
+        // Returning to a busy window must not override a pressure request.
+        assert_eq!(memory.update(at(11), false, Pressure::Soft), None);
+        assert_eq!(memory.update(at(12), false, Pressure::Low), Some(false));
+        assert_eq!(memory.update(at(13), true, Pressure::HardTrim), Some(true));
+        assert_eq!(memory.update(at(18), true, Pressure::Low), None);
+        assert_eq!(memory.update(at(19), false, Pressure::Low), Some(false));
+        // A fresh controller or a resume must also apply existing pressure.
+        assert_eq!(WebviewMemory::default().update(at(20), false, Pressure::Soft), Some(true));
     }
 
     #[test]

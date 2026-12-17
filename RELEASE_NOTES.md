@@ -1,4 +1,9 @@
-# Glyph 0.20.1 - 2026-12-17
+# Glyph 0.20.2 - 2026-12-17
+
+- On Windows, Glyph asks WebView2 to use less memory after a few seconds in the background when background throttling is on.
+- Minimizing Glyph now lets the main window go to sleep while music keeps playing. Restoring the window wakes it again.
+
+## Glyph 0.20.1 - 2026-12-17
 
 - Browsing albums and artists uses less memory. Glyph loads artwork near the visible area and picks a resolution suited to its display size.
 - Small covers that load quickly appear without a loading animation.

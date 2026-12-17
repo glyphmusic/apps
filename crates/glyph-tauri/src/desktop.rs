@@ -189,106 +189,87 @@ pub fn harden_webview(win: &tauri::WebviewWindow) {
     let _ = win;
 }
 
-/// Switches all open Tauri WebView2 instances between `LOW` (flush V8 / image
-/// caches under RAM pressure) and `NORMAL` memory target level. Windows only
-/// (memory_guard's Windows part is the only caller).
+/// Change only the selected renderer. The mini player can remain active
+/// while the main window is in the background.
 #[cfg(windows)]
-pub fn set_webview_low_memory(app: &tauri::AppHandle, low: bool) {
-    {
-        let h = app.clone();
-        let _ = app.run_on_main_thread(move || {
-            use webview2_com::Microsoft::Web::WebView2::Win32::{
-                ICoreWebView2_19, COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW,
-                COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL,
-            };
-            use windows_core::Interface;
-            let level = if low {
-                COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW
-            } else {
-                COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL
-            };
-            for label in ["main", "mini"] {
-                let Some(win) = h.get_webview_window(label) else { continue };
-                let _ = win.with_webview(move |wv| unsafe {
-                    if let Ok(core) = wv.controller().CoreWebView2() {
-                        if let Ok(c19) = core.cast::<ICoreWebView2_19>() {
-                            let _ = c19.SetMemoryUsageTargetLevel(level);
-                        }
-                    }
-                });
+pub fn set_webview_low_memory(app: &tauri::AppHandle, label: &'static str, low: bool) {
+    use webview2_com::Microsoft::Web::WebView2::Win32::{
+        ICoreWebView2_19, COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW,
+        COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL,
+    };
+    use windows_core::Interface;
+    let Some(win) = app.get_webview_window(label) else { return };
+    let level = if low {
+        COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW
+    } else {
+        COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL
+    };
+    // with_webview dispatches the COM calls to the window's UI thread.
+    let _ = win.with_webview(move |wv| unsafe {
+        let Ok(core) = wv.controller().CoreWebView2() else { return };
+        if let Ok(c19) = core.cast::<ICoreWebView2_19>() {
+            if let Err(error) = c19.SetMemoryUsageTargetLevel(level) {
+                tracing::debug!(?error, label, low, "WebView2 memory target failed");
             }
-        });
-    }
+        }
+    });
 }
 
-/// Suspends the main WebView2 instance when the window is hidden or minimized.
-/// Windows only, like `set_webview_low_memory`.
+/// TrySuspend requires the controller itself to be invisible. Minimizing
+/// the parent HWND alone does not satisfy this precondition.
 #[cfg(windows)]
 pub fn suspend_main_webview(app: &tauri::AppHandle) {
-    {
-        let h = app.clone();
-        let _ = app.run_on_main_thread(move || {
-            use webview2_com::Microsoft::Web::WebView2::Win32::{
-                ICoreWebView2_3, ICoreWebView2_19,
-                COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW,
-            };
-            use webview2_com::TrySuspendCompletedHandler;
-            use windows_core::Interface;
+    use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2_3;
+    use webview2_com::TrySuspendCompletedHandler;
+    use windows_core::Interface;
 
-            let Some(win) = h.get_webview_window("main") else { return };
-            let is_minimized = win.is_minimized().unwrap_or(false);
-            let is_visible = win.is_visible().unwrap_or(true);
-            if !is_minimized && is_visible {
+    let Some(win) = app.get_webview_window("main") else { return };
+    let window = win.clone();
+    let _ = win.with_webview(move |wv| {
+        // A restore may already have overtaken the monitor's queued request.
+        if !window.is_minimized().unwrap_or(false) && window.is_visible().unwrap_or(true) {
+            return;
+        }
+        unsafe {
+            let controller = wv.controller();
+            let Ok(core) = controller.CoreWebView2() else { return };
+            let Ok(c3) = core.cast::<ICoreWebView2_3>() else { return };
+            if let Err(error) = controller.SetIsVisible(false) {
+                tracing::debug!(?error, "WebView2 hide failed");
                 return;
             }
-
-            let _ = win.with_webview(move |wv| unsafe {
-                if let Ok(core) = wv.controller().CoreWebView2() {
-                    if let Ok(c19) = core.cast::<ICoreWebView2_19>() {
-                        let _ = c19.SetMemoryUsageTargetLevel(COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW);
-                    }
-                    if let Ok(c3) = core.cast::<ICoreWebView2_3>() {
-                        let handler = TrySuspendCompletedHandler::create(Box::new(|res, is_suspended| {
-                            tracing::debug!(?res, is_suspended, "ICoreWebView2_3::TrySuspend completed");
-                            Ok(())
-                        }));
-                        let res = c3.TrySuspend(&handler);
-                        tracing::debug!(?res, "ICoreWebView2_3::TrySuspend initiated");
-                    }
-                }
-            });
-        });
-    }
+            let handler = TrySuspendCompletedHandler::create(Box::new(|res, is_suspended| {
+                tracing::debug!(?res, is_suspended, "ICoreWebView2_3::TrySuspend completed");
+                Ok(())
+            }));
+            if let Err(error) = c3.TrySuspend(&handler) {
+                tracing::debug!(?error, "WebView2 suspend failed");
+            }
+        }
+    });
 }
 
-/// Immediately resumes the main WebView2 instance if suspended and restores normal memory level.
+/// Only called on exit from dormancy. Ordinary focus changes leave the
+/// memory target to the monitor, including any ongoing memory pressure.
+#[cfg(windows)]
 pub fn resume_main_webview(app: &tauri::AppHandle) {
-    #[cfg(windows)]
-    {
-        let h = app.clone();
-        let _ = app.run_on_main_thread(move || {
-            use webview2_com::Microsoft::Web::WebView2::Win32::{
-                ICoreWebView2_3, ICoreWebView2_19,
-                COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL,
-            };
-            use windows_core::Interface;
+    use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2_3;
+    use windows_core::Interface;
 
-            let Some(win) = h.get_webview_window("main") else { return };
-            let _ = win.with_webview(move |wv| unsafe {
-                if let Ok(core) = wv.controller().CoreWebView2() {
-                    if let Ok(c3) = core.cast::<ICoreWebView2_3>() {
-                        let res = c3.Resume();
-                        tracing::debug!(?res, "ICoreWebView2_3::Resume completed");
-                    }
-                    if let Ok(c19) = core.cast::<ICoreWebView2_19>() {
-                        let _ = c19.SetMemoryUsageTargetLevel(COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL);
-                    }
+    let Some(win) = app.get_webview_window("main") else { return };
+    let _ = win.with_webview(move |wv| unsafe {
+        let controller = wv.controller();
+        if let Err(error) = controller.SetIsVisible(true) {
+            tracing::warn!(?error, "WebView2 restore failed");
+        }
+        if let Ok(core) = controller.CoreWebView2() {
+            if let Ok(c3) = core.cast::<ICoreWebView2_3>() {
+                if let Err(error) = c3.Resume() {
+                    tracing::debug!(?error, "WebView2 resume failed");
                 }
-            });
-        });
-    }
-    #[cfg(not(windows))]
-    let _ = app;
+            }
+        }
+    });
 }
 
 /// Starts window event listening for minimize / focus / visibility dormancy tracking.
@@ -299,7 +280,6 @@ pub fn start(app: &tauri::AppHandle) {
             match event {
                 tauri::WindowEvent::Focused(focused) => {
                     if *focused {
-                        resume_main_webview(&handle);
                         if let Some(core) = handle.try_state::<Arc<Core>>() {
                             crate::clip::on_focus(&handle, &core);
                         }
@@ -379,11 +359,10 @@ pub fn setup(app: &tauri::App, core: &Arc<Core>) {
 /// Shows the window (tray click, second start).
 pub fn show_window(app: &tauri::AppHandle) {
     PENDING_SHOW.store(false, Ordering::Release);
-    resume_main_webview(app);
-    crate::memory_guard::notify_window_state(app);
     if let Some(w) = app.get_webview_window("main") {
         let _ = w.show();
         let _ = w.unminimize();
+        crate::memory_guard::notify_window_state(app);
         let _ = w.set_focus();
     }
 }
