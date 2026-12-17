@@ -295,10 +295,53 @@ pub fn start(app: &tauri::AppHandle) {
     }
 }
 
+/// Tao keeps a hidden but "visible" helper window on the main thread that
+/// carries the app's event loop. Tools that close an app by sending WM_CLOSE
+/// to its top-level windows (`taskkill` without `/f`, installers, .NET's
+/// `CloseMainWindow`) can hit it first: it is destroyed, the event loop stops
+/// and Glyph keeps playing with no window. Such a close becomes a normal quit.
+#[cfg(windows)]
+fn guard_event_target() {
+    use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
+    use windows::Win32::System::Threading::GetCurrentThreadId;
+    use windows::Win32::UI::Shell::{DefSubclassProc, SetWindowSubclass};
+    use windows::Win32::UI::WindowsAndMessaging::{EnumThreadWindows, GetClassNameW, WM_CLOSE};
+
+    unsafe extern "system" fn on_message(
+        hwnd: HWND,
+        msg: u32,
+        wparam: WPARAM,
+        lparam: LPARAM,
+        _id: usize,
+        _data: usize,
+    ) -> LRESULT {
+        if msg == WM_CLOSE {
+            crate::instance::post("quit");
+            return LRESULT(0);
+        }
+        unsafe { DefSubclassProc(hwnd, msg, wparam, lparam) }
+    }
+    unsafe extern "system" fn each(hwnd: HWND, _: LPARAM) -> windows::core::BOOL {
+        let mut buf = [0u16; 64];
+        let n = unsafe { GetClassNameW(hwnd, &mut buf) } as usize;
+        if String::from_utf16_lossy(&buf[..n]) == "Tao Thread Event Target" {
+            let _ = unsafe { SetWindowSubclass(hwnd, Some(on_message), 1, 0) };
+        }
+        true.into()
+    }
+    // SAFETY: runs on the main thread that owns the event target; the
+    // subclass lives as long as the window.
+    unsafe {
+        let _ = EnumThreadWindows(GetCurrentThreadId(), Some(each), LPARAM(0));
+    }
+}
+
 /// Window at start-up: shown, or hidden with a tray icon.
 pub fn setup(app: &tauri::App, core: &Arc<Core>) {
     let handle = app.handle().clone();
     let _ = APP.set(handle.clone());
+    #[cfg(windows)]
+    guard_event_target();
     start(&handle);
     // glyph:// links the system hands to the running app (macOS) or at cold start.
     {

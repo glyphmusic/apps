@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.20.3 - 2026-12-17
+
+- On Windows, Glyph now quits properly when another program (such as an installer or `taskkill`) asks it to close. Before, it could keep playing with no window.
+
 ## 0.20.2 - 2026-12-17
 
 - On Windows, Glyph asks WebView2 to use less memory after a few seconds in the background when background throttling is on.
