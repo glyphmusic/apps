@@ -31,7 +31,7 @@
 </button>
 
 <style>
-  .fb { position: relative; flex: none; display: flex; align-items: center; padding: 0 16px; border-radius: var(--corner-control); background: #2a2a2f; font-size: var(--sm); font-weight: 600; color: rgba(255, 255, 255, .95); white-space: nowrap; transition: background-color .12s ease-out, transform .14s var(--ease); }
+  .fb { position: relative; flex: none; display: flex; align-items: center; padding: 0 16px; border-radius: 8px; background: #2a2a2f; font-size: var(--sm); font-weight: 600; color: rgba(255, 255, 255, .95); white-space: nowrap; transition: background-color .12s ease-out, transform .14s var(--ease); }
   .fb.on { background: #1c1c1f; }
   .fb::after { content: ""; position: absolute; inset: 0; border-radius: inherit; background: rgba(255, 255, 255, .1); opacity: 0; transition: opacity .12s ease-out; pointer-events: none; }
   .fb:hover { background: #34343a; }

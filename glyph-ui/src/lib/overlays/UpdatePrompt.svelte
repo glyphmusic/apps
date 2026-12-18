@@ -127,7 +127,7 @@
     max-height: 100%;
     overflow-y: auto;
     padding: 20px;
-    border-radius: var(--corner-lg);
+    border-radius: 12px;
     background: #161616;
     display: flex;
     flex-direction: column;

@@ -375,7 +375,7 @@
   .card {
     position: fixed;
     z-index: 600;
-    border-radius: var(--corner-md);
+    border-radius: 12px;
     background: #1b1b20;
     overflow: hidden;
     cursor: pointer;
@@ -457,7 +457,7 @@
   .tag {
     max-width: 120px;
     padding: 2px 8px;
-    border-radius: var(--corner-sm);
+    border-radius: 6px;
     background: #26262c;
     font-size: var(--xs);
     color: var(--dim);

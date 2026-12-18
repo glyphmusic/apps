@@ -11,6 +11,6 @@
 <button class="hi" style:color={color} use:tip={tipFor(name)} aria-label={tipFor(name) ?? name} aria-pressed={pressed} aria-busy={loading || undefined} {onclick} {onpointerdown}><PlayGlyph {loading} icon={name} size={18} button={32} color="currentColor" /></button>
 
 <style>
-  .hi { flex: none; width: 36px; height: 36px; display: grid; place-items: center; border-radius: var(--corner-control); transition: background-color .12s ease-out, color .15s ease-out; }
+  .hi { flex: none; width: 36px; height: 36px; display: grid; place-items: center; border-radius: 8px; transition: background-color .12s ease-out, color .15s ease-out; }
   .hi:hover { background: rgba(255, 255, 255, .1); }
 </style>

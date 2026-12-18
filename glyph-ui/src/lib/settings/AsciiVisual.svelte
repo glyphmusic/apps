@@ -112,7 +112,7 @@
         </div>
         <InfoTip text={t("sp.appearance.ascii_fx.desc")} under />
         <div class="preview sk-row" aria-hidden="true">
-          <Skeleton w={44} h={44} radius={4} id="ascii-prev-c" ascii={fx.ascii} />
+          <Skeleton w={44} h={44} radius={6} id="ascii-prev-c" ascii={fx.ascii} />
           <div class="sk-bars">
             <div style:width="68%"><Skeleton w="100%" h={12} radius={4} id="ascii-prev-t" ascii={fx.ascii} /></div>
             <div style:width="44%"><Skeleton w="100%" h={10} radius={4} id="ascii-prev-a" ascii={fx.ascii} /></div>
@@ -138,7 +138,7 @@
     justify-content: space-between;
     gap: 12px;
     padding: 14px 16px;
-    border-radius: var(--corner-md);
+    border-radius: 12px;
     background: rgba(255, 255, 255, .035);
     border: 1.5px solid transparent;
     cursor: pointer;
@@ -172,13 +172,13 @@
     align-items: center;
     gap: 12px;
     padding: 10px 12px;
-    border-radius: var(--corner-md);
+    border-radius: 9px;
     background: #0b0b0b;
   }
   .cover-box {
     width: 44px;
     height: 44px;
-    border-radius: var(--corner-md);
+    border-radius: 6px;
     overflow: hidden;
     flex: none;
     background: #141418;
@@ -205,8 +205,8 @@
   .arow { display: flex; justify-content: space-between; }
 
   .meta-bars { flex: 1; display: flex; flex-direction: column; gap: 7px; }
-  .b1 { width: 72%; height: 8px; border-radius: var(--corner-sm); background: rgba(255, 255, 255, .14); }
-  .b2 { width: 46%; height: 6px; border-radius: var(--corner-sm); background: rgba(255, 255, 255, .08); }
+  .b1 { width: 72%; height: 8px; border-radius: 4px; background: rgba(255, 255, 255, .14); }
+  .b2 { width: 46%; height: 6px; border-radius: 3px; background: rgba(255, 255, 255, .08); }
 
   .sk-row { gap: 12px; }
   .sk-bars { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px; }

@@ -35,26 +35,6 @@ protocol compatibility, subtle regressions, or i18n parity).
 - For interactive transitions, check a short drag and return, a longer drag and release, a flick, cancellation and reversal mid-animation. The UI should follow the finger and continue from the release frame. Check reduced motion and the first opening with cold assets.
 - Verify frame pacing separately from video playback. State the tested platform, disclose retimed footage and report any unverified cases.
 
-# Corner radii
-
-Use only these four tokens from `glyph-ui/src/app.css` across desktop, compact,
-Music and Liquid Glass. Do not add a radius, hardcode pixel corners in a
-component, or introduce a different scale for a single screen.
-
-| Token | Size | Use |
-| --- | --- | --- |
-| `--corner-sm` | 4 px | Small icons, badges, thumbnails up to 48 px |
-| `--corner-control` | 6 px | Buttons, inputs, navigation, menu rows |
-| `--corner-md` | 8 px | Album covers, cards, menus |
-| `--corner-lg` | 12 px | Dialogs, sheets, large panels |
-
-Use `var(...)` in CSS. For numeric props use 4, 6, 8 or 12 via `cornerPx`.
-Match placeholders and overlays to their content. Step down for inset
-surfaces. Use `0` on flush edges and `inherit` for matching layers.
-Keep artist pictures, avatars, play and adjacent save buttons, verified
-badges, colour swatches, dots, spinners, switch knobs and rails fully round.
-Theme scaling and animation interpolation may vary these values at runtime.
-
 # Writing
 
 - Never write an em dash (the long dash, U+2014) anywhere: UI text, translations, docs, changelogs, release notes, comments and commit messages. Use a colon, a comma, a period or parentheses instead (`AUTH: Sign-in`, not `AUTH` + em dash + `Sign-in`). Not an en dash or `--` either.

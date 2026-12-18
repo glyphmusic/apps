@@ -29,9 +29,9 @@
     {#if hasPhoto}
       <ProgressiveImg class="hac-pic" low={pair.low} medium={pair.medium} high={pair.high} {dataSaver} onerror={(u) => app.dropArtistPhoto(name, u)} />
     {:else if loading}
-      <Skeleton w={176} h={176} round id="hac-{name.toLowerCase()}" />
+      <Skeleton w={176} h={176} radius={88} id="hac-{name.toLowerCase()}" />
     {:else if fallbackTrack}
-      <Cover track={fallbackTrack} size={176} round />
+      <Cover track={fallbackTrack} size={176} radius={88} />
     {:else}
       <div class="ph"><Icon name="user-round" size={56} color="rgba(255,255,255,.55)" /></div>
     {/if}
@@ -43,7 +43,7 @@
 </div>
 
 <style>
-  .card { flex: none; width: 192px; padding: 8px; border-radius: var(--corner-md); display: flex; flex-direction: column; gap: 4px; cursor: pointer; transition: background-color .24s ease-out; }
+  .card { flex: none; width: 192px; padding: 8px; border-radius: 10px; display: flex; flex-direction: column; gap: 4px; cursor: pointer; transition: background-color .24s ease-out; }
   .card:hover { background: rgba(255, 255, 255, .05); transition-duration: .12s; }
   .card :global(.hac-pic), .ph { flex: none; width: 176px; height: 176px; border-radius: 50%; }
   .card :global(.hac-pic) { display: block; object-fit: cover; background: var(--card); }

@@ -10,7 +10,7 @@
 <div class="rows">
   {#each Array.from({ length: n }, (_, i) => i) as i (i)}
     <div class="r">
-      <Skeleton w={44} h={44} radius={4} id="{prefix}-c{i}" />
+      <Skeleton w={44} h={44} radius={6} id="{prefix}-c{i}" />
       <div class="m">
         <div style:width="{T[i % 6] * 100}%"><Skeleton w="100%" h={12} radius={4} id="{prefix}-t{i}" /></div>
         <div style:width="{A[i % 6] * 100}%"><Skeleton w="100%" h={10} radius={4} id="{prefix}-a{i}" /></div>

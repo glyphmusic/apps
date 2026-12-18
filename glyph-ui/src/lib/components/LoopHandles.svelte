@@ -92,13 +92,13 @@
 
 <style>
   .lp { position: absolute; inset: 0; pointer-events: none; }
-  .band { position: absolute; top: 50%; height: 6px; margin-top: -3px; border-radius: var(--corner-sm); background: color-mix(in srgb, var(--accent) 32%, transparent); }
+  .band { position: absolute; top: 50%; height: 6px; margin-top: -3px; border-radius: 3px; background: color-mix(in srgb, var(--accent) 32%, transparent); }
   .h { position: absolute; top: 50%; width: 14px; height: 22px; margin: -11px 0 0 -7px; display: grid; place-items: center; cursor: ew-resize; pointer-events: auto; touch-action: none; }
-  .h i { width: 2px; height: 12px; border-radius: var(--corner-sm); background: var(--accent); transition: width .12s ease-out, height .12s ease-out; }
+  .h i { width: 2px; height: 12px; border-radius: 2px; background: var(--accent); transition: width .12s ease-out, height .12s ease-out; }
   .h:hover i, .h.on i { width: 4px; height: 18px; }
   .touch .h { width: 24px; height: 40px; margin: -20px 0 0 -12px; }
   .touch .h::before { content: ""; position: absolute; inset: 0 -6px; }
   .touch .h i { width: 3px; height: 14px; }
   .touch .h.on i { width: 5px; height: 22px; }
-  .lbl { position: absolute; bottom: calc(50% + 14px); transform: translateX(-50%); height: 19px; padding: 0 6px; border-radius: var(--corner-sm); background: rgba(31, 31, 31, .98); color: rgba(255, 255, 255, .95); font-size: calc(11px * var(--k)); line-height: 19px; white-space: nowrap; z-index: 5; }
+  .lbl { position: absolute; bottom: calc(50% + 14px); transform: translateX(-50%); height: 19px; padding: 0 6px; border-radius: 5px; background: rgba(31, 31, 31, .98); color: rgba(255, 255, 255, .95); font-size: calc(11px * var(--k)); line-height: 19px; white-space: nowrap; z-index: 5; }
 </style>

@@ -136,7 +136,7 @@
                     <button class="main" onclick={() => row.track ? app.play(tracks, i) : app.openArtistPage(row.artist)}>
                       <span class="rank">{i + 1}</span>
                       {#if row.track}
-                        <Cover track={row.track} size={44} radius={4} />
+                        <Cover track={row.track} size={44} radius={7} />
                       {:else}
                         <ArtistAvatar name={row.artist} size={44} />
                       {/if}
@@ -186,7 +186,7 @@
   .reserve { visibility: hidden; }
   .ranking { margin: 4px -8px 0; }
   .row, .main, button, .pile { display: flex; align-items: center; }
-  .row { border-radius: var(--corner-control); transition: background .16s; }
+  .row { border-radius: 10px; transition: background .16s; }
   .row:hover { background: var(--hover); }
   .main { flex: 1; min-width: 0; gap: 12px; text-align: left; padding: 8px; }
   .rank { width: 18px; text-align: center; color: var(--dim); font-variant-numeric: tabular-nums; }

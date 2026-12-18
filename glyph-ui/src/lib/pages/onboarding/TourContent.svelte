@@ -43,7 +43,7 @@
   @keyframes step-in { from { opacity: .78; transform: translateX(calc(var(--dir) * 12px)); } to { opacity: 1; transform: none; } }
   .block.still { animation: none; }
   @keyframes onb-in { from { opacity: 0; transform: translateX(calc(var(--dir) * 36px)); } to { opacity: 1; transform: none; } }
-  .stage { position: relative; border-radius: var(--corner-md); background: rgba(255, 255, 255, .035); overflow: hidden; max-width: 100%; }
+  .stage { position: relative; border-radius: 14px; background: rgba(255, 255, 255, .035); overflow: hidden; max-width: 100%; }
   .text { display: flex; flex-direction: column; gap: 8px; }
   .title { font-size: calc(22px * var(--k)); font-weight: 700; color: rgba(255, 255, 255, .96); }
   /* Room for the longest text (3 lines), so the card keeps its height. */
@@ -51,7 +51,7 @@
   .foot { display: flex; align-items: center; justify-content: space-between; }
   .dots { display: flex; align-items: center; }
   .dotw { padding: 8px 3px; }
-  .dot { display: block; height: 6px; border-radius: 999px; }
+  .dot { display: block; height: 6px; border-radius: 3px; }
   .btns { display: flex; align-items: center; gap: 8px; }
   /* Phones: clear of the status and navigation bars, big thumb-sized buttons
      across the bottom (Skip | Next, "Bring my music" on its own row above). */
@@ -59,7 +59,7 @@
   .touch .dotw { padding: 10px 4px; }
   .touch .dot { height: 7px; }
   .touch .btns { width: 100%; flex-wrap: wrap; gap: 10px; }
-  .touch .btns :global(.btn) { flex: 1; height: 52px; padding: 0 18px; border-radius: var(--corner-control); font-size: calc(15.5px * var(--k)); font-weight: 600; gap: 8px; }
+  .touch .btns :global(.btn) { flex: 1; height: 52px; padding: 0 18px; border-radius: 12px; font-size: calc(15.5px * var(--k)); font-weight: 600; gap: 8px; }
   .touch .btns :global(.btn.primary) { flex: 1.7; }
   .touch .title { font-size: calc(26px * var(--k)); line-height: 1.15; }
   .touch .body { min-height: 115px; font-size: calc(15.5px * var(--k)); line-height: 23px; }

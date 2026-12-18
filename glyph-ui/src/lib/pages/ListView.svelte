@@ -624,8 +624,8 @@
   <div class="rows" aria-busy="true">
     {#each Array(skCount) as _, i}
       <div class="sk-row">
-        <span class="sk-num"><Skeleton w={14} h={10} radius={4} id="album-sk-n{i}" /></span>
-        <Skeleton w={40} h={40} radius={4} id="album-sk-c{i}" />
+        <span class="sk-num"><Skeleton w={14} h={10} radius={3} id="album-sk-n{i}" /></span>
+        <Skeleton w={40} h={40} radius={6} id="album-sk-c{i}" />
         <span class="sk-tx">
           <span style:width="{SK_TW[i % 6] * 100}%"><Skeleton w="100%" h={12} radius={4} id="album-sk-t{i}" /></span>
           <span style:width="{SK_AW[i % 6] * 100}%"><Skeleton w="100%" h={10} radius={4} id="album-sk-a{i}" /></span>
@@ -879,16 +879,16 @@
 
   /* Sticky compact bar on scroll (height 0 anchor avoids any flow shift). */
   .pin-anchor { position: sticky; top: 0; z-index: 20; height: 0; overflow: visible; margin: 0 calc(-1 * var(--page-x)); }
-  .pin-bar { border-radius: var(--corner-md); overflow: hidden; box-shadow: 0 12px 30px rgba(0, 0, 0, .55), inset 0 -1px 0 rgba(255, 255, 255, .06); animation: pin-drop .14s var(--ease); }
+  .pin-bar { border-radius: 14px; overflow: hidden; box-shadow: 0 12px 30px rgba(0, 0, 0, .55), inset 0 -1px 0 rgba(255, 255, 255, .06); animation: pin-drop .14s var(--ease); }
   @keyframes pin-drop { from { transform: translateY(-6px); } to { transform: none; } }
   .pin-top { height: 56px; padding: 0 var(--page-x); display: flex; align-items: center; gap: 12px; min-width: 0; }
   .pin-title { font-size: calc(18px * var(--k)); font-weight: 700; color: var(--text); min-width: 0; }
-  .pin-chip { display: inline-flex; align-items: center; gap: 6px; max-width: 160px; height: 26px; padding: 0 9px; border-radius: var(--corner-sm); background: #202024; font-size: var(--xs); color: var(--text); }
+  .pin-chip { display: inline-flex; align-items: center; gap: 6px; max-width: 160px; height: 26px; padding: 0 9px; border-radius: 99px; background: #202024; font-size: var(--xs); color: var(--text); }
   .pin-chip:hover { background: #2c2c32; }
   .pin-cols { padding: 0 var(--page-x); border-top: 1px solid rgba(255, 255, 255, .08); }
 
   /* Top Spotify-style hero */
-  .hero { position: relative; isolation: isolate; margin: -12px calc(-1 * var(--page-x)) 0; padding: 20px var(--page-x) 16px; border-radius: var(--corner-md) var(--corner-md) 0 0; display: flex; flex-direction: column; gap: 18px; }
+  .hero { position: relative; isolation: isolate; margin: -12px calc(-1 * var(--page-x)) 0; padding: 20px var(--page-x) 16px; border-radius: 14px 14px 0 0; display: flex; flex-direction: column; gap: 18px; }
   .hero-bg { position: absolute; inset: 0; border-radius: inherit; pointer-events: none; z-index: 0; transition: opacity .42s ease-out; }
   .hero-base.off { opacity: 0; }
   .hero-tint { opacity: 0; }
@@ -920,8 +920,8 @@
   .tight .dlb { width: 30px; height: 30px; }
   .tight .people { flex-basis: 100%; }
   .tight .people + .sep { display: none; }
-  .art { position: relative; flex: none; display: block; border-radius: var(--corner-md); box-shadow: 0 12px 32px rgba(0, 0, 0, .42); }
-  .veil { position: absolute; inset: 0; border-radius: var(--corner-md); background: rgba(0, 0, 0, .55); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; font-size: var(--sm); color: rgba(255, 255, 255, .95); opacity: 0; transition: opacity .15s ease-out; }
+  .art { position: relative; flex: none; display: block; border-radius: 12px; box-shadow: 0 12px 32px rgba(0, 0, 0, .42); }
+  .veil { position: absolute; inset: 0; border-radius: 12px; background: rgba(0, 0, 0, .55); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; font-size: var(--sm); color: rgba(255, 255, 255, .95); opacity: 0; transition: opacity .15s ease-out; }
   .edit:hover .veil, .edit:focus-visible .veil { opacity: 1; }
   .info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; padding-bottom: 2px; }
   .kind { font-size: var(--sm); font-weight: 500; line-height: 18px; color: var(--dim); }
@@ -938,7 +938,7 @@
   .plus { flex: none; width: 26px; height: 26px; box-sizing: border-box; border-radius: 50%; display: grid; place-items: center; background: rgba(255, 255, 255, .1); border: 2px solid rgba(0, 0, 0, .6); color: var(--text); position: relative; z-index: 4; transition: background-color .12s ease-out, transform .12s ease-out; }
   .plus:hover { background: rgba(255, 255, 255, .18); }
   .plus:active { transform: scale(.94); }
-  .avs { flex: none; display: inline-flex; align-items: center; border-radius: 999px; }
+  .avs { flex: none; display: inline-flex; align-items: center; border-radius: 99px; }
   .avs.after { margin-left: -14px; }
   .av { display: inline-flex; position: relative; }
   .av + .av { margin-left: -8px; }
@@ -950,10 +950,10 @@
   .acts-l { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; min-width: 0; }
   .acts-play { display: inline-flex; align-items: center; gap: 8px; }
   .acts-r { display: flex; align-items: center; gap: 8px; margin-left: auto; min-width: 0; }
-  .dlb { flex: none; width: 38px; height: 38px; display: grid; place-items: center; border-radius: var(--corner-control); transition: background-color .12s ease-out; }
+  .dlb { flex: none; width: 38px; height: 38px; display: grid; place-items: center; border-radius: 8px; transition: background-color .12s ease-out; }
   .act-btn:hover { background: var(--hover); }
   .act-btn:active { background: var(--active); }
-  .sort-btn { display: inline-flex; align-items: center; gap: 7px; height: 32px; padding: 0 10px; border-radius: var(--corner-control); font-size: var(--sm); color: var(--dim); transition: background-color .12s ease-out, color .12s; }
+  .sort-btn { display: inline-flex; align-items: center; gap: 7px; height: 32px; padding: 0 10px; border-radius: 8px; font-size: var(--sm); color: var(--dim); transition: background-color .12s ease-out, color .12s; }
   .sort-btn:hover { background: var(--hover); color: var(--text); }
   .sort-btn.on { color: var(--accent); background: rgba(var(--accent-rgb), .12); }
 

@@ -459,11 +459,11 @@
 
 <style>
   .dim { position: fixed; inset: 0; z-index: 55; background: rgba(0, 0, 0, .55); }
-  .panel { position: absolute; left: 0; right: 0; bottom: 0; height: min(86vh, calc(100vh - var(--safe-top, env(safe-area-inset-top)) - 12px)); height: min(86dvh, calc(100dvh - var(--safe-top, env(safe-area-inset-top)) - 12px)); max-width: var(--sheet-max); margin-inline: auto; border-radius: var(--corner-lg) var(--corner-lg) 0 0; background: hsl(0 0% 8%); padding-bottom: max(var(--safe-bottom, env(safe-area-inset-bottom)), var(--ime-bottom, 0px)); display: flex; flex-direction: column; overflow: hidden; }
+  .panel { position: absolute; left: 0; right: 0; bottom: 0; height: min(86vh, calc(100vh - var(--safe-top, env(safe-area-inset-top)) - 12px)); height: min(86dvh, calc(100dvh - var(--safe-top, env(safe-area-inset-top)) - 12px)); max-width: var(--sheet-max); margin-inline: auto; border-radius: 16px 16px 0 0; background: hsl(0 0% 8%); padding-bottom: max(var(--safe-bottom, env(safe-area-inset-bottom)), var(--ime-bottom, 0px)); display: flex; flex-direction: column; overflow: hidden; }
   .panel.settle { transition: transform .24s var(--ease); }
   .panel.dragging { will-change: transform; }
   .grab { flex: none; touch-action: none; }
-  .hdl { display: block; width: 36px; height: 4px; margin: 10px auto 8px; border-radius: 999px; background: rgba(255, 255, 255, .25); }
+  .hdl { display: block; width: 36px; height: 4px; margin: 10px auto 8px; border-radius: 2px; background: rgba(255, 255, 255, .25); }
   .q-top { padding: 0 16px 10px; display: flex; align-items: flex-start; gap: 12px; }
   .q-ht { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
   .q-title-row { display: flex; align-items: baseline; gap: 8px; }
@@ -472,9 +472,9 @@
   .sub { font-size: calc(13px * var(--k)); color: var(--dim); }
   .dev-line { align-self: flex-start; max-width: 100%; margin-top: 2px; display: flex; align-items: center; gap: 5px; font-size: calc(12px * var(--k)); font-weight: 500; color: var(--accent); }
   .q-acts { flex: none; display: flex; align-items: center; gap: 6px; }
-  .clear-btn { flex: none; width: 32px; height: 32px; border-radius: var(--corner-control); background: rgba(255, 255, 255, .1); display: grid; place-items: center; transition: background-color .14s ease-out, transform .14s var(--ease); }
+  .clear-btn { flex: none; width: 32px; height: 32px; border-radius: 8px; background: rgba(255, 255, 255, .1); display: grid; place-items: center; transition: background-color .14s ease-out, transform .14s var(--ease); }
   .clear-btn:active { background: rgba(255, 255, 255, .18); transform: scale(.96); }
-  .edit-pill { flex: none; height: 32px; padding: 0 14px; border-radius: var(--corner-control); background: rgba(255, 255, 255, .1); font-size: calc(13px * var(--k)); font-weight: 600; color: #fff; transition: background-color .14s ease-out, transform .14s var(--ease); }
+  .edit-pill { flex: none; height: 32px; padding: 0 14px; border-radius: 8px; background: rgba(255, 255, 255, .1); font-size: calc(13px * var(--k)); font-weight: 600; color: #fff; transition: background-color .14s ease-out, transform .14s var(--ease); }
   .edit-pill:active { background: rgba(255, 255, 255, .18); transform: scale(.96); }
 
   .now-row { padding: 6px 16px 10px; display: flex; align-items: center; gap: 12px; border-bottom: 1px solid rgba(255, 255, 255, .07); }
@@ -483,12 +483,12 @@
   .now-play:active { transform: scale(.92); }
 
   .t-back { width: 100%; padding: 2px 16px 12px; display: flex; align-items: center; gap: 10px; text-align: left; border-bottom: 1px solid rgba(255, 255, 255, .07); }
-  .bk-ic { flex: none; width: 34px; height: 34px; border-radius: var(--corner-sm); background: rgba(255, 255, 255, .07); display: grid; place-items: center; }
+  .bk-ic { flex: none; width: 34px; height: 34px; border-radius: 8px; background: rgba(255, 255, 255, .07); display: grid; place-items: center; }
   .t-hd { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
   .t-hd b { font-size: calc(16px * var(--k)); color: #fff; }
   .t-hd span { font-size: calc(12.5px * var(--k)); color: var(--dim); }
   .t-list { padding: 8px 10px; display: flex; flex-direction: column; gap: 2px; }
-  .t-opt { width: 100%; height: 48px; padding: 0 12px; border-radius: var(--corner-control); display: flex; align-items: center; gap: 12px; font-size: calc(15px * var(--k)); color: rgba(255, 255, 255, .9); text-align: left; transition: background-color .12s ease-out; }
+  .t-opt { width: 100%; height: 48px; padding: 0 12px; border-radius: 10px; display: flex; align-items: center; gap: 12px; font-size: calc(15px * var(--k)); color: rgba(255, 255, 255, .9); text-align: left; transition: background-color .12s ease-out; }
   .t-opt:active { background: rgba(255, 255, 255, .08); }
   .t-opt.on { color: var(--accent); font-weight: 600; }
   .t-opt.off { color: hsla(0, 75%, 68%, .9); }
@@ -498,7 +498,7 @@
   .list { flex: 1; min-height: 0; position: relative; }
   .sec { padding: 12px 16px 4px; font-size: calc(13px * var(--k)); font-weight: 700; color: var(--dim); }
   .r { width: 100%; height: 60px; padding: 0 4px 0 10px; display: flex; align-items: center; gap: 12px; text-align: left; }
-  .q-wrap { position: relative; border-radius: var(--corner-md); margin: 0 6px; transition: opacity .2s ease-out; }
+  .q-wrap { position: relative; border-radius: 10px; margin: 0 6px; transition: opacity .2s ease-out; }
   .q-wrap.reordering { transition: transform .18s var(--ease), opacity .2s ease-out; }
   .q-wrap.dragging { z-index: 10; transition: none; }
   .q-wrap.dragging.dropping { transition: transform .17s var(--ease); }
@@ -507,7 +507,7 @@
   .under {
     position: absolute;
     inset: 0;
-    border-radius: var(--corner-md);
+    border-radius: 10px;
     padding: 0 18px;
     display: flex;
     align-items: center;
@@ -519,16 +519,16 @@
   .under.add.armed { background: var(--accent); color: #0d0d0d; }
   .under.rm { justify-content: flex-end; background: hsla(0, 72%, 52%, .18); color: hsla(0, 78%, 70%, .95); }
   .under.rm.armed { background: hsl(0 72% 52%); color: #fff; }
-  .u-ic { width: 38px; height: 38px; border-radius: var(--corner-sm); display: grid; place-items: center; transition: transform .18s var(--ease); }
+  .u-ic { width: 38px; height: 38px; border-radius: 8px; display: grid; place-items: center; transition: transform .18s var(--ease); }
   .u-ic.pop { transform: scale(1.18); }
-  .q-row { position: relative; border-radius: var(--corner-control); background: hsl(0 0% 8%); touch-action: pan-y; transition: transform .22s var(--ease), background-color .12s ease-out; }
+  .q-row { position: relative; border-radius: 10px; background: hsl(0 0% 8%); touch-action: pan-y; transition: transform .22s var(--ease), background-color .12s ease-out; }
   .q-row.off { opacity: .4; }
   .q-row.swiping { transition: background-color .12s ease-out; background: #161618; }
   /* Solid while pressed, so the swipe icons underneath never show through. */
   .q-row.tap:active { background: hsl(0 0% 11%); }
-  .q-row.dragging { transition: none; background: #1e1e22; border-radius: var(--corner-control); }
+  .q-row.dragging { transition: none; background: #1e1e22; border-radius: 10px; }
   .tap:active { background: rgba(255, 255, 255, .06); }
-  .chk { flex: none; width: 19px; height: 19px; border-radius: var(--corner-sm); background: rgba(255, 255, 255, .16); display: grid; place-items: center; transition: background-color .12s ease-out; }
+  .chk { flex: none; width: 19px; height: 19px; border-radius: 4px; background: rgba(255, 255, 255, .16); display: grid; place-items: center; transition: background-color .12s ease-out; }
   .chk.on { background: var(--accent); }
   .tx { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
   .t { font-size: calc(15px * var(--k)); color: var(--text); min-width: 0; display: flex; align-items: center; }
@@ -542,13 +542,13 @@
 
   .foot { flex: none; padding: 10px 14px 12px; border-top: 1px solid rgba(255, 255, 255, .07); background: hsl(0 0% 8%); }
   .ctl-bar { display: flex; gap: 8px; }
-  .ctl-btn { flex: 1; min-width: 0; height: 60px; padding: 8px 6px; border-radius: var(--corner-control); background: rgba(255, 255, 255, .07); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 5px; font-size: calc(11.5px * var(--k)); font-weight: 500; color: rgba(255, 255, 255, .88); transition: background-color .14s ease-out, transform .14s var(--ease), color .14s ease-out; }
+  .ctl-btn { flex: 1; min-width: 0; height: 60px; padding: 8px 6px; border-radius: 10px; background: rgba(255, 255, 255, .07); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 5px; font-size: calc(11.5px * var(--k)); font-weight: 500; color: rgba(255, 255, 255, .88); transition: background-color .14s ease-out, transform .14s var(--ease), color .14s ease-out; }
   .ctl-btn.on { color: var(--accent); background: rgba(255, 255, 255, .1); }
   .ctl-btn:active { transform: scale(.96); }
   .edit-bar { display: flex; align-items: center; justify-content: center; gap: 10px; }
-  .x-circ { flex: none; width: 40px; height: 40px; border-radius: var(--corner-control); background: rgba(255, 255, 255, .1); display: grid; place-items: center; transition: transform .14s var(--ease); }
+  .x-circ { flex: none; width: 40px; height: 40px; border-radius: 10px; background: rgba(255, 255, 255, .1); display: grid; place-items: center; transition: transform .14s var(--ease); }
   .x-circ:active { transform: scale(.92); }
-  .act-pill { height: 40px; padding: 0 18px; border-radius: var(--corner-control); background: rgba(255, 255, 255, .14); font-size: calc(13.5px * var(--k)); font-weight: 600; color: #fff; transition: opacity .14s, background-color .14s, transform .14s var(--ease); }
+  .act-pill { height: 40px; padding: 0 18px; border-radius: 10px; background: rgba(255, 255, 255, .14); font-size: calc(13.5px * var(--k)); font-weight: 600; color: #fff; transition: opacity .14s, background-color .14s, transform .14s var(--ease); }
   .act-pill:disabled { opacity: .4; pointer-events: none; }
   .act-pill:active { transform: scale(.96); }
 </style>

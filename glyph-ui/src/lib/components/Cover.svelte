@@ -79,8 +79,8 @@
   import { cornerPx } from "../corners";
   import { asciiCoverSrc } from "../ascii-cover.svelte";
   import { drawTileField } from "../brand/mix-cover";
-  let { track, size = 40, radius, round = false }: { track: Track | null | undefined; size?: number; radius?: number; round?: boolean } = $props();
-  const r = $derived(round ? size / 2 : radius ?? (size <= 48 ? 4 : 8));
+  let { track, size = 40, radius = 6, round = false }: { track: Track | null | undefined; size?: number; radius?: number; round?: boolean } = $props();
+  const r = $derived(round ? size / 2 : radius);
   const key = $derived(track ? `${app.coverGeneration}:${trackKey(track)}` : "");
   const loadSig = $derived(track ? sigOf(track) : "");
   const dataSaver = $derived(Boolean(app.config?.storage?.data_saver));
@@ -510,7 +510,7 @@
   style:width="{size}px" style:height="{size}px" style:--cv-corner={round ? `${r}px` : cornerPx(r)}
   style:border-radius="calc(var(--cv-corner) * var(--cv-extent, 1))" style:--cv-blur="{Math.round(Math.min(14, Math.max(3, size * 0.08)))}px">
   {#if near && (showLoader || showUnveil)}
-    <Skeleton w={size} h={size} radius={r} {round} id={key} />
+    <Skeleton w={size} h={size} radius={r} id={key} />
   {:else if near && (displayPhase === "none" || (displayPhase === "loading" && timedOut))}
     <div class="ph">
       {#if size >= 28}<canvas use:paintPh={{ s: size, seed: key || track?.title || "track", isz: phIconSize }} aria-hidden="true"></canvas>{/if}

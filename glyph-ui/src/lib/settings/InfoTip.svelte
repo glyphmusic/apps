@@ -47,7 +47,7 @@
 {/if}
 
 <style>
-  .info { position: relative; flex: none; width: 18px; height: 18px; border-radius: var(--corner-control); padding: 0; display: grid; place-items: center; cursor: pointer; transition: background-color .12s; }
+  .info { position: relative; flex: none; width: 18px; height: 18px; border-radius: 9px; padding: 0; display: grid; place-items: center; cursor: pointer; transition: background-color .12s; }
   .info:hover, .info.open { background: rgba(255, 255, 255, .10); }
   .info::after { content: ""; position: absolute; inset: -10px; }
   .desc { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; margin-top: 2px; padding: 0; text-align: left; font: 400 calc(13px * var(--k))/18px var(--font); color: rgba(255, 255, 255, .55); }

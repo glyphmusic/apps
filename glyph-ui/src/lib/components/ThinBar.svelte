@@ -116,14 +116,14 @@
   .thin { position: relative; flex: none; height: 14px; cursor: pointer; touch-action: none; }
   .thin[aria-disabled="true"] { cursor: default; }
   .thin::before { content: ""; position: absolute; inset: -4px; }
-  .track { position: absolute; left: 0; right: 0; top: 5px; height: 4px; border-radius: 999px; background: rgba(var(--ink), .22); overflow: hidden; transition: height .14s var(--ease), top .14s var(--ease), width .14s var(--ease), left .14s var(--ease); }
+  .track { position: absolute; left: 0; right: 0; top: 5px; height: 4px; border-radius: 2px; background: rgba(var(--ink), .22); overflow: hidden; transition: height .14s var(--ease), top .14s var(--ease), width .14s var(--ease), left .14s var(--ease); }
   .fill { height: 100%; background: var(--text); border-radius: inherit; transition: background-color .14s ease-out; }
   .fill.seek { will-change: transform; }
-  .hot .track { top: 4.5px; height: 5px; border-radius: 999px; }
+  .hot .track { top: 4.5px; height: 5px; border-radius: 2.5px; }
   .hot .fill { background: var(--accent); }
   .knob-rail { position: absolute; inset: 0; pointer-events: none; transform: translateX(calc(var(--fraction) * 100%)); will-change: transform; }
   .knob { position: absolute; left: -5.5px; top: 1.5px; width: 11px; height: 11px; border-radius: 50%; background: var(--text); pointer-events: none; }
-  .lbl { position: absolute; bottom: 21px; transform: translateX(-50%); height: 19px; padding: 0 6px; border-radius: var(--corner-sm); background: rgba(31, 31, 31, .98); color: rgba(255, 255, 255, .95); font-size: calc(11px * var(--k)); line-height: 19px; white-space: nowrap; pointer-events: none; z-index: 5; }
+  .lbl { position: absolute; bottom: 21px; transform: translateX(-50%); height: 19px; padding: 0 6px; border-radius: 5px; background: rgba(31, 31, 31, .98); color: rgba(255, 255, 255, .95); font-size: calc(11px * var(--k)); line-height: 19px; white-space: nowrap; pointer-events: none; z-index: 5; }
   .vertical { width: 14px; }
   .vertical .track { left: 5px; right: auto; top: 0; bottom: 0; width: 4px; height: auto; display: flex; align-items: flex-end; }
   .vertical .fill { width: 100%; }
@@ -131,18 +131,18 @@
   .vertical .knob-rail { transform: translateY(calc(var(--fraction) * -100%)); }
   .vertical .knob { left: 1.5px; top: auto; bottom: -5.5px; }
   /* The 37 x 24 slider from rust-glass, scaled down in transport controls. */
-  .glass { --thumb: 20px; --cross: 13px; --line: 4px; cursor: grab; border-radius: 999px; }
+  .glass { --thumb: 20px; --cross: 13px; --line: 4px; cursor: grab; border-radius: 99px; }
   .glass:focus-visible { outline-offset: 2px; }
   :global([data-part="settings"]) .glass:not(.vertical), :global([data-part="settings-screen"]) .glass:not(.vertical) {
     --thumb: 37px; --cross: 24px; --line: 7.2px; height: 32px;
   }
-  .glass:not(.vertical) .track { height: var(--line); top: calc(50% - var(--line) / 2); border-radius: 999px; }
+  .glass:not(.vertical) .track { height: var(--line); top: calc(50% - var(--line) / 2); border-radius: 99px; }
   .glass .track { background: var(--rg-strong); }
-  .glass .fill { border-radius: 999px; background: var(--accent); }
+  .glass .fill { border-radius: 99px; background: var(--accent); }
   .glass:not(.vertical) .knob-rail { left: 0; right: var(--thumb); top: 0; bottom: 0; }
   .glass .knob {
     left: 0; width: var(--thumb); height: var(--cross); top: calc(50% - var(--cross) / 2);
-    border-radius: 999px;
+    border-radius: 99px;
     background: #f5f5f5; box-shadow: var(--rg-shadow);
     transition: scale var(--rg-settle), background-color .15s, box-shadow .15s;
   }
@@ -157,5 +157,5 @@
     box-shadow: var(--rg-edge), inset 0 -1px 1px rgb(255 255 255 / .22), var(--rg-shadow);
   }
   :global(.full-motion) .glass.held .knob { scale: calc(1 + .36 * var(--rg-flex)) calc(1 + .44 * var(--rg-flex)); }
-  .glass .lbl { bottom: calc(100% + 6px); border-radius: 999px; }
+  .glass .lbl { bottom: calc(100% + 6px); border-radius: 99px; }
 </style>

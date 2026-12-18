@@ -27,7 +27,7 @@
 </div>
 
 <style>
-  .ar { display: flex; align-items: center; gap: 14px; height: 56px; padding: 0 10px; border-radius: var(--corner-md); cursor: pointer; transition: background-color .12s ease-out; }
+  .ar { display: flex; align-items: center; gap: 14px; height: 56px; padding: 0 10px; border-radius: 8px; cursor: pointer; transition: background-color .12s ease-out; }
   .ar:hover { background: rgba(255, 255, 255, .05); }
   .n { flex: none; width: 26px; display: grid; place-items: center; }
   .tx { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }

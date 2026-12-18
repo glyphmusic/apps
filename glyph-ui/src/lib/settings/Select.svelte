@@ -339,20 +339,20 @@
 
 <style>
   .sel { position: relative; max-width: 100%; }
-  .btn { min-height: 34px; padding: 0 10px 0 12px; text-align: left; display: flex; align-items: center; gap: 8px; max-width: 100%; border-radius: var(--corner-control); background: #1e1e20; font-size: calc(13.5px * var(--k)); color: #fff; transition: background-color .12s ease-out; }
+  .btn { min-height: 34px; padding: 0 10px 0 12px; text-align: left; display: flex; align-items: center; gap: 8px; max-width: 100%; border-radius: 8px; background: #1e1e20; font-size: calc(13.5px * var(--k)); color: #fff; transition: background-color .12s ease-out; }
   .btn:hover, .btn.open { background: #2a2a2e; }
   .list-wrap { position: fixed; z-index: 70; min-width: 240px; }
-  .list { border-radius: var(--corner-md); background: #1f1f1f; overflow: hidden; }
+  .list { border-radius: 10px; background: #1f1f1f; overflow: hidden; }
   .sub-list { position: absolute; left: calc(100% + 6px); width: 256px; z-index: 1; }
   .sub-list::before { content: ""; position: absolute; inset: 0 -8px; z-index: -1; }
   .sub-list.flip { left: auto; right: calc(100% + 6px); }
-  .sub-box { border-radius: var(--corner-md); background: #1f1f1f; overflow: hidden; }
+  .sub-box { border-radius: 10px; background: #1f1f1f; overflow: hidden; }
   .sub-box .list-in { max-height: min(340px, calc(100vh - 24px)); }
   .list-in { padding: 4px; display: flex; flex-direction: column; gap: 2px; }
   .list-in.overlay { scrollbar-width: none; }
   .list-in.overlay::-webkit-scrollbar { display: none; }
   .sep { flex: none; height: 1px; margin: 4px 6px; background: rgba(255, 255, 255, .07); }
-  .opt { flex: none; width: 100%; height: 36px; padding: 0 10px; display: flex; align-items: center; justify-content: space-between; gap: 12px; border-radius: var(--corner-control); font-size: calc(13.5px * var(--k)); color: rgba(255, 255, 255, .7); transition: background-color .12s, color .12s; text-align: left; }
+  .opt { flex: none; width: 100%; height: 36px; padding: 0 10px; display: flex; align-items: center; justify-content: space-between; gap: 12px; border-radius: 7px; font-size: calc(13.5px * var(--k)); color: rgba(255, 255, 255, .7); transition: background-color .12s, color .12s; text-align: left; }
   .opt.rich { height: auto; min-height: 40px; padding: 5px 10px; }
   .opt.back { color: #fff; font-weight: 500; }
   .opt-l { flex: 1; min-width: 0; display: flex; align-items: center; gap: 9px; }
@@ -401,7 +401,7 @@
   .combo.list-wrap { min-width: 0; }
   .combo .list-in { padding: 8px; overscroll-behavior: contain; }
   .combo .opt {
-    min-height: 36px; height: auto; padding: 7px 12px; border-radius: var(--corner-control);
+    min-height: 36px; height: auto; padding: 7px 12px; border-radius: 14px;
     font-size: calc(14px * var(--k)); font-weight: 500; color: var(--text); background: transparent;
   }
   .combo .opt-l { gap: 12px; }

@@ -691,7 +691,7 @@
     </div>
   </div>
   {#if !detail}
-    <Skeleton w="100%" h={92} radius={8} id="admin-d" />
+    <Skeleton w="100%" h={92} radius={12} id="admin-d" />
   {:else}
     {@const may = !detail.admin || !!admin.me?.owner || p.handle === admin.me?.handle}
     {@const pBlocks = personBlocks(p)}
@@ -966,14 +966,14 @@
   {/if}
 
   {#if !admin.on && (admin.pending || app.backendState.kind === "connecting")}
-    <div class="tiles">{#each [0, 1, 2, 3] as i (i)}<div class="sk"><Skeleton w="100%" h={92} radius={8} id="admin-{i}" /></div>{/each}</div>
+    <div class="tiles">{#each [0, 1, 2, 3] as i (i)}<div class="sk"><Skeleton w="100%" h={92} radius={12} id="admin-{i}" /></div>{/each}</div>
   {:else if !admin.on}
     <EmptyState icon="server" title={t("admin.err.not_admin")} sub={t("admin.err.not_admin.sub")} />
   {:else if error && !stats}
     <ErrorCard title={t("admin.err.title")} body={words(error)} detail={error} onretry={() => load()} />
   {:else if loading && !stats}
-    <div class="tiles">{#each [0, 1, 2, 3] as i (i)}<div class="sk"><Skeleton w="100%" h={92} radius={8} id="admin-{i}" /></div>{/each}</div>
-    <div class="two">{#each [0, 1] as i (i)}<div class="sk"><Skeleton w="100%" h={200} radius={8} id="admin-r{i}" /></div>{/each}</div>
+    <div class="tiles">{#each [0, 1, 2, 3] as i (i)}<div class="sk"><Skeleton w="100%" h={92} radius={12} id="admin-{i}" /></div>{/each}</div>
+    <div class="two">{#each [0, 1] as i (i)}<div class="sk"><Skeleton w="100%" h={200} radius={12} id="admin-r{i}" /></div>{/each}</div>
   {:else if stats && selected}
     {@render profile(selected)}
   {:else if stats && sub === "people"}
@@ -1178,7 +1178,7 @@
     .prow .sub { white-space: normal; }
   }
   :global(html.compact) .two { grid-template-columns: minmax(0, 1fr); }
-  .card { background: var(--card); border-radius: var(--corner-md); }
+  .card { background: var(--card); border-radius: 12px; }
   .cbox { padding: 12px 14px; display: flex; flex-direction: column; gap: 10px; animation: rise-in .3s var(--ease) both; }
   .ch :global(.sec) { font-size: var(--md); }
   .stack .sec, .stack .sec .ch { min-width: 0; }
@@ -1186,14 +1186,14 @@
   .ch.row { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
   :global(html.compact) .cbox .ch.row :global(.seg) { width: 100%; }
   .sec { display: flex; flex-direction: column; gap: 8px; }
-  .more-link { display: inline-flex; align-items: center; gap: 4px; height: 28px; padding: 0 6px 0 10px; border-radius: var(--corner-control); font-size: var(--sm); color: var(--dim); transition: background-color .12s ease-out, color .12s; }
+  .more-link { display: inline-flex; align-items: center; gap: 4px; height: 28px; padding: 0 6px 0 10px; border-radius: 8px; font-size: var(--sm); color: var(--dim); transition: background-color .12s ease-out, color .12s; }
   .more-link:hover { background: rgba(255, 255, 255, .06); color: var(--text); }
   .caps { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: var(--xs); color: var(--faint); }
   .na { font-size: var(--sm); color: var(--faint); }
   .na.pad { padding: 14px 10px; }
   .list { display: flex; flex-direction: column; gap: 1px; padding: 5px; }
   .identity { display: flex; align-items: center; gap: 18px; min-width: 0; }
-  .covered { position: relative; isolation: isolate; overflow: hidden; border-radius: var(--corner-md); background: var(--bg); padding: 16px 18px; }
+  .covered { position: relative; isolation: isolate; overflow: hidden; border-radius: 12px; background: var(--bg); padding: 16px 18px; }
   .cover { position: absolute; inset: 0; z-index: -1; width: 100%; height: 100%; object-fit: cover; mask-image: linear-gradient(100deg, transparent, #0002 45%, #000); }
   .identity .av { width: 68px; height: 68px; font-size: var(--lg); }
   .name, .meta { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; overflow-wrap: anywhere; }
@@ -1214,7 +1214,7 @@
   .person-name, .statuses { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 7px; min-width: 0; }
   .person-name .hd { max-width: 100%; }
   .statuses .badge { max-width: 100%; height: auto; min-height: 20px; white-space: normal; overflow-wrap: anywhere; }
-  .prow { width: 100%; display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 5px 8px; border-radius: var(--corner-control); text-align: left; transition: background-color .12s ease-out; }
+  .prow { width: 100%; display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 5px 8px; border-radius: 8px; text-align: left; transition: background-color .12s ease-out; }
   .prow:hover { background: rgba(var(--ink), .05); }
   .av { flex: none; width: 32px; height: 32px; border-radius: 50%; background: rgba(255, 255, 255, .08); display: grid; place-items: center; font-size: var(--sm); font-weight: 600; color: var(--dim); overflow: hidden; }
   .av.adm { background: var(--accent); color: #000; }
@@ -1223,15 +1223,15 @@
   .who { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
   .hd { font-size: var(--md); font-weight: 500; color: var(--text); }
   .sub { font-size: var(--xs); color: var(--faint); }
-  .badge { flex: none; height: 20px; padding: 0 8px; border-radius: var(--corner-sm); background: rgba(255, 255, 255, .08); font-size: calc(11px * var(--k)); font-weight: 600; color: var(--dim); display: inline-flex; align-items: center; white-space: nowrap; }
+  .badge { flex: none; height: 20px; padding: 0 8px; border-radius: 10px; background: rgba(255, 255, 255, .08); font-size: calc(11px * var(--k)); font-weight: 600; color: var(--dim); display: inline-flex; align-items: center; white-space: nowrap; }
   .badge.sm { height: 18px; padding: 0 7px; font-size: calc(10.5px * var(--k)); }
   .badge.awarded { max-width: 100%; gap: 5px; background: color-mix(in srgb, var(--accent) 18%, transparent); color: color-mix(in srgb, var(--accent) 70%, white); }
   .awarded img { width: 14px; height: 14px; object-fit: contain; }
   .badge.bad { color: var(--danger); }
   .badge.warn { color: #e5a93b; }
   .blk { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: var(--sm); min-width: 0; }
-  .track { flex: none; width: min(22%, 160px); height: 4px; border-radius: 999px; background: rgba(255, 255, 255, .07); overflow: hidden; }
-  .fill { display: block; height: 100%; border-radius: 999px; background: var(--accent); transform-origin: left; animation: fillin .35s var(--ease) both; }
+  .track { flex: none; width: min(22%, 160px); height: 4px; border-radius: 2px; background: rgba(255, 255, 255, .07); overflow: hidden; }
+  .fill { display: block; height: 100%; border-radius: 2px; background: var(--accent); transform-origin: left; animation: fillin .35s var(--ease) both; }
   .fill.full { background: var(--danger); }
   @keyframes fillin { from { transform: scaleX(0); } to { transform: scaleX(1); } }
   .chev { flex: none; display: grid; transition: transform .2s var(--ease); }
@@ -1253,7 +1253,7 @@
   .lt { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
   .lname { font-size: var(--md); color: var(--text); }
   .linfo { font-size: var(--xs); color: var(--faint); }
-  .lfoot { position: sticky; bottom: 8px; z-index: 1; background: var(--bg); border-radius: var(--corner-md); display: flex; justify-content: flex-end; gap: 8px; padding: 8px 10px; }
+  .lfoot { position: sticky; bottom: 8px; z-index: 1; background: var(--bg); border-radius: 12px; display: flex; justify-content: flex-end; gap: 8px; padding: 8px 10px; }
   .kv { gap: 12px; display: flex; justify-content: space-between; font-size: var(--sm); color: var(--dim); }
   .kv .mono { color: var(--text); }
   .ban { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; font-size: var(--sm); }
@@ -1267,7 +1267,7 @@
   .cv { overflow-wrap: anywhere; font-size: calc(24px * var(--k)); font-weight: 700; color: var(--text); }
   .cs { font-size: var(--xs); color: var(--faint); }
   .rel.current { background: rgba(var(--ink), .05); }
-  .rel { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; min-height: 44px; padding: 5px 9px; border-radius: var(--corner-md); }
+  .rel { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; min-height: 44px; padding: 5px 9px; border-radius: 8px; }
   .rel:hover { background: rgba(255, 255, 255, .03); }
   .rinfo { flex: 1 1 105px; overflow-wrap: anywhere; min-width: 0; display: flex; align-items: center; flex-wrap: wrap; gap: 3px 12px; }
   .rv { min-width: 90px; }
@@ -1275,7 +1275,7 @@
   .rmeta { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
   .rd { font-size: var(--xs); color: var(--faint); }
   .pills { flex: none; display: flex; gap: 6px; }
-  .pill { height: 28px; padding: 0 11px; border-radius: var(--corner-control); display: inline-flex; align-items: center; gap: 5px; background: rgba(255, 255, 255, .06); font-size: var(--xs); font-weight: 600; color: var(--dim); white-space: nowrap; transition: background-color .12s ease-out, transform .15s var(--ease); }
+  .pill { height: 28px; padding: 0 11px; border-radius: 14px; display: inline-flex; align-items: center; gap: 5px; background: rgba(255, 255, 255, .06); font-size: var(--xs); font-weight: 600; color: var(--dim); white-space: nowrap; transition: background-color .12s ease-out, transform .15s var(--ease); }
   .pill:hover { background: rgba(255, 255, 255, .1); }
   .pill.on { background: var(--text); color: rgb(var(--ink-inv)); }
   .pill.on:active { transform: scale(.94); }
@@ -1283,7 +1283,7 @@
   .note { font-size: var(--xs); color: var(--faint); }
   .brow { display: flex; align-items: center; gap: 10px; min-height: 56px; padding: 8px; }
   .brow + .brow { border-top: 1px solid rgba(255,255,255,.06); }
-  .bpic { flex: none; width: 36px; height: 36px; border-radius: var(--corner-control); display: grid; place-items: center; color: color-mix(in srgb, var(--badge) 80%, white); background: color-mix(in srgb, var(--badge) 15%, transparent); }
+  .bpic { flex: none; width: 36px; height: 36px; border-radius: 10px; display: grid; place-items: center; color: color-mix(in srgb, var(--badge) 80%, white); background: color-mix(in srgb, var(--badge) 15%, transparent); }
   .bpic:hover { background: color-mix(in srgb, var(--badge) 28%, transparent); }
   .bpic.frame { border-radius: 50%; }
   .bpic img { width: 26px; height: 26px; object-fit: contain; }

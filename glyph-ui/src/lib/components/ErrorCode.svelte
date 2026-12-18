@@ -64,7 +64,7 @@
   .gx-sep { color: rgba(255, 255, 255, .3); font-size: calc(12.5px * var(--k)); user-select: none; }
   .gx-code {
     display: inline-flex; align-items: center; gap: 4px;
-    height: 22px; padding: 0 6px; border-radius: var(--corner-control);
+    height: 22px; padding: 0 6px; border-radius: 6px;
     background: rgba(255, 255, 255, .07);
     color: rgba(255, 255, 255, .82);
     font-size: calc(11.5px * var(--k)); line-height: 1;
@@ -75,7 +75,7 @@
   .gx-ck { display: inline-flex; align-items: center; }
   .gx-help {
     display: inline-flex; align-items: center;
-    height: 22px; padding: 0 6px; border-radius: var(--corner-control);
+    height: 22px; padding: 0 6px; border-radius: 6px;
     color: var(--accent);
     font-size: calc(12px * var(--k)); font-weight: 500; line-height: 1;
     cursor: pointer;

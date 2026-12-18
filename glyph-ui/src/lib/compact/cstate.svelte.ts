@@ -335,7 +335,7 @@ function slideSheet(node: HTMLElement, from: string, to: string, duration: numbe
   if (duration) {
     quietWhileMoving(duration);
     // Keep exit corners constant and release them if the slide reverses.
-    const r = round ? `${(12 * cornerK("dialogs")).toFixed(1)}px` : "";
+    const r = round ? `${(22 * cornerK("dialogs")).toFixed(1)}px` : "";
     const corners = round ? { borderRadius: `${r} ${r} 0 0` } : {};
     const slide = node.animate([{ ...corners, transform: from }, { ...corners, transform: to }], {
       duration,

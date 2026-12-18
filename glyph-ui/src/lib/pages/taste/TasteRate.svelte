@@ -506,7 +506,7 @@
   {#if loading}
     <div class="card">
       <div class="stage">
-        <Skeleton w="{coverSize}px" h={coverSize} radius={8} id="taste-rate-cv" />
+        <Skeleton w="{coverSize}px" h={coverSize} radius={10} id="taste-rate-cv" />
         <div class="info">
           <div class="top">
             <Skeleton w="92px" h={22} radius={6} id="taste-rate-tag" />
@@ -516,7 +516,7 @@
             <Skeleton w="42%" h={16} radius={6} id="taste-rate-ar" />
           </div>
           <div class="foot">
-            <Skeleton w="140px" h={44} radius={6} id="taste-rate-btn" />
+            <Skeleton w="140px" h={44} radius={10} id="taste-rate-btn" />
           </div>
         </div>
       </div>
@@ -542,9 +542,9 @@
             onclick={() => (!started ? start() : isCardPlaying ? app.togglePlay() : void playCard())}
           >
             {#if cardTrack}
-              <Cover track={cardTrack} size={coverSize} radius={8} />
+              <Cover track={cardTrack} size={coverSize} radius={10} />
             {:else}
-              <Skeleton w="{coverSize}px" h={coverSize} radius={8} id="taste-rate-artist" />
+              <Skeleton w="{coverSize}px" h={coverSize} radius={10} id="taste-rate-artist" />
             {/if}
             <span class="pp" class:show={started && !(isCardPlaying && app.playing)}>
               <PlayGlyph loading={isCardLoading} playing={isCardPlaying && app.playing} size={20} button={48} />
@@ -656,7 +656,7 @@
 
   .card {
     background: var(--card);
-    border-radius: var(--corner-md);
+    border-radius: 14px;
     padding: 24px;
     min-width: 0;
     overflow: hidden;
@@ -680,7 +680,7 @@
 
   .cv {
     position: relative;
-    border-radius: var(--corner-md);
+    border-radius: 10px;
     display: block;
     align-self: center;
     justify-self: center;
@@ -721,7 +721,7 @@
   .tag {
     height: 24px;
     padding: 0 10px;
-    border-radius: var(--corner-sm);
+    border-radius: 6px;
     display: inline-flex;
     align-items: center;
     gap: 6px;
@@ -734,7 +734,7 @@
     margin-left: auto;
     height: 24px;
     padding: 0 9px;
-    border-radius: var(--corner-sm);
+    border-radius: 6px;
     background: rgba(255, 255, 255, .05);
     display: inline-flex;
     align-items: center;
@@ -783,14 +783,14 @@
     display: block;
     width: 100%;
     height: 4px;
-    border-radius: 999px;
+    border-radius: 2px;
     background: rgba(255, 255, 255, .08);
     overflow: hidden;
   }
   .bar-fill {
     display: block;
     height: 100%;
-    border-radius: 999px;
+    border-radius: 2px;
     background: var(--accent);
     transition: width .12s linear;
   }
@@ -798,7 +798,7 @@
     position: absolute;
     inset: 0;
     width: 38%;
-    border-radius: 999px;
+    border-radius: 2px;
     background: var(--accent);
     opacity: .8;
     animation: barload 1.1s var(--ease) infinite;
@@ -829,7 +829,7 @@
   .act {
     height: 44px;
     padding: 0 18px;
-    border-radius: var(--corner-control);
+    border-radius: 10px;
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -873,7 +873,7 @@
   .srow {
     height: 32px;
     padding: 0 10px;
-    border-radius: var(--corner-control);
+    border-radius: 8px;
     display: flex;
     align-items: center;
     gap: 8px;
@@ -920,7 +920,7 @@
   :global(html.compact) .prog { gap: 3px; }
   :global(html.compact) .bar { padding: 4px 0; }
   :global(html.compact) .acts { width: 100%; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-  :global(html.compact) .act { height: 46px; padding: 0 10px; border-radius: var(--corner-control); font-size: calc(14px * var(--k)); }
+  :global(html.compact) .act { height: 46px; padding: 0 10px; border-radius: 12px; font-size: calc(14px * var(--k)); }
   :global(html.compact) .act.start { width: 100%; }
   :global(html.compact) .act.bad { order: 1; }
   :global(html.compact) .act.good { order: 2; }

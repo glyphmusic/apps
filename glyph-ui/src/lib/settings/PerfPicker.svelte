@@ -58,7 +58,7 @@
   .grid.compact { gap: 10px; }
   .opt {
     display: flex; flex-direction: column; gap: 10px; padding: 12px;
-    border-radius: var(--corner-control); background: #0b0b0b; border: 0;
+    border-radius: 10px; background: #0b0b0b; border: 0;
     text-align: left; min-width: 0;
     transition: border-color .15s ease-out, background-color .15s ease-out, transform .15s var(--ease);
   }
@@ -73,7 +73,7 @@
      blank (empty cards). The first background is for WebViews without
      color-mix; the second follows the theme's accent. */
   .stage {
-    position: relative; height: 74px; border-radius: var(--corner-md);
+    position: relative; height: 74px; border-radius: 7px;
     background: radial-gradient(66% 80% at 62% 40%, rgba(255, 95, 210, .55), rgba(255, 95, 210, 0) 70%), #050505;
     background: radial-gradient(66% 80% at 62% 40%, color-mix(in srgb, var(--accent) 55%, transparent), transparent 70%), #050505;
   }
@@ -90,7 +90,7 @@
   }
   .stage.lite .chars { color: rgba(255, 255, 255, .32); }
   .rec {
-    position: absolute; left: 8px; top: 6px; padding: 1px 6px; border-radius: var(--corner-sm);
+    position: absolute; left: 8px; top: 6px; padding: 1px 6px; border-radius: 4px;
     font-size: calc(10px * var(--k)); font-weight: 600; color: #000; background: var(--accent);
   }
   .fps { position: absolute; right: 8px; bottom: 6px; font-size: calc(10px * var(--k)); color: rgba(255, 255, 255, .5); }

@@ -199,7 +199,7 @@
 
 <style>
   .card {
-    border-radius: var(--corner-lg); background: rgba(19, 19, 19, .985);
+    border-radius: 18px; background: rgba(19, 19, 19, .985);
     display: flex; flex-direction: column; gap: 14px; font-family: var(--font);
   }
   .sheet { position: fixed; inset: 0; z-index: 86; overflow: hidden; touch-action: pan-y; }
@@ -212,11 +212,11 @@
   .top { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
   .kicker { display: flex; align-items: center; gap: 7px; font-size: calc(13px * var(--k)); font-weight: 600; color: rgba(255, 255, 255, .86); }
   .step {
-    padding: 2px 7px; border-radius: var(--corner-control); background: rgba(255, 255, 255, .07);
+    padding: 2px 7px; border-radius: 6px; background: rgba(255, 255, 255, .07);
     font-size: calc(11px * var(--k)); font-weight: 500; color: rgba(255, 255, 255, .58);
   }
   .xbtn {
-    width: 30px; height: 30px; border-radius: var(--corner-control); background: rgba(255, 255, 255, .06);
+    width: 30px; height: 30px; border-radius: 8px; background: rgba(255, 255, 255, .06);
     display: grid; place-items: center; transition: background-color .14s var(--ease);
   }
   .xbtn:hover { background: rgba(255, 255, 255, .12); }
@@ -228,7 +228,7 @@
   .chapters::-webkit-scrollbar { display: none; }
   .ch-pill {
     flex: none; display: inline-flex; align-items: center; gap: 5px;
-    height: 30px; padding: 0 9px; border-radius: var(--corner-control);
+    height: 30px; padding: 0 9px; border-radius: 8px;
     background: rgba(255, 255, 255, .04);
     font-size: calc(11.5px * var(--k)); font-weight: 500; color: rgba(255, 255, 255, .64);
     transition: background-color .16s var(--ease), color .16s var(--ease);
@@ -242,7 +242,7 @@
 
   .stage {
     position: relative; align-self: center; max-width: 100%; aspect-ratio: 16 / 9;
-    border-radius: var(--corner-md); overflow: hidden; background: rgba(255, 255, 255, .04);
+    border-radius: 8px; overflow: hidden; background: rgba(255, 255, 255, .04);
   }
   .stage.tall { aspect-ratio: 9 / 16; }
   .stage video { display: block; width: 100%; height: 100%; object-fit: cover; }
@@ -257,6 +257,6 @@
   .sheet .foot { margin-top: auto; flex-direction: column; align-items: stretch; gap: 12px; }
   .sheet .where { white-space: normal; }
   .sheet .btns { width: 100%; }
-  .sheet .btns :global(.btn) { flex: 1; height: 48px; border-radius: var(--corner-control); font-size: calc(15px * var(--k)); font-weight: 600; }
+  .sheet .btns :global(.btn) { flex: 1; height: 48px; border-radius: 12px; font-size: calc(15px * var(--k)); font-weight: 600; }
   .sheet .title { font-size: calc(23px * var(--k)); }
 </style>

@@ -610,7 +610,7 @@
   .lacts > :global(*) { transition: opacity .16s ease-out; }
   .lacts.gone > :global(*) { opacity: 0; pointer-events: none; }
   .lsp { flex: none; width: 40px; height: 40px; }
-  .lsbar { position: absolute; top: 10px; right: 68px; width: 40px; height: 40px; border-radius: var(--corner-md); display: flex; align-items: center; overflow: hidden; background: rgba(255, 255, 255, 0); transition: width .28s cubic-bezier(.2, .8, .2, 1), right .28s cubic-bezier(.2, .8, .2, 1), background-color .2s ease-out; }
+  .lsbar { position: absolute; top: 10px; right: 68px; width: 40px; height: 40px; border-radius: 10px; display: flex; align-items: center; overflow: hidden; background: rgba(255, 255, 255, 0); transition: width .28s cubic-bezier(.2, .8, .2, 1), right .28s cubic-bezier(.2, .8, .2, 1), background-color .2s ease-out; }
   .lsbar:not(.open):active { background: rgba(255, 255, 255, .08); }
   .lsbar.open { right: 16px; width: calc(100% - 84px); background: rgba(255, 255, 255, .08); }
   /* Profile picture on the right: the button sits one place further left and grows up to the picture from the left edge. */
@@ -620,7 +620,7 @@
   .lsbar input { flex: 1; min-width: 0; height: 100%; border: 0; outline: 0; background: none; font-size: calc(15px * var(--k)); color: #fff; opacity: 0; pointer-events: none; transition: opacity .16s ease-out; }
   .lsbar.open input { opacity: 1; pointer-events: auto; transition-delay: .1s; }
   .lsbar input::placeholder { color: rgba(255, 255, 255, .4); }
-  .lsx { flex: none; width: 40px; height: 40px; border-radius: var(--corner-control); display: grid; place-items: center; }
+  .lsx { flex: none; width: 40px; height: 40px; border-radius: 10px; display: grid; place-items: center; }
   .lsx:active { background: rgba(255, 255, 255, .08); }
   .phone.under::before, .phone.under::after { animation-play-state: paused; }
   /* Block taps behind the moving sheet without changing the inherited
@@ -634,7 +634,7 @@
   .backbar.over:not(.artist) { padding-left: 4px; padding-right: 4px; }
   /* Starts at the very top, so once it turns dark on scroll it covers the status bar too. */
   .backbar.over.artist { top: 0; height: calc(54px + var(--safe-top, env(safe-area-inset-top))); padding: var(--safe-top, env(safe-area-inset-top)) 12px 0; gap: 8px; }
-  .pill-ic { display: grid; place-items: center; width: 38px; height: 38px; border-radius: var(--corner-control); background: color-mix(in srgb, #141414, transparent calc(var(--bar-k, 0) * 100%)); }
+  .pill-ic { display: grid; place-items: center; width: 38px; height: 38px; border-radius: 8px; background: color-mix(in srgb, #141414, transparent calc(var(--bar-k, 0) * 100%)); }
   .pill-ic > :global(*) { width: 38px; height: 38px; }
   .bt { flex: 1; min-width: 0; overflow: hidden; display: flex; align-items: center; font-size: calc(16px * var(--k)); font-weight: 700; color: var(--text); }
   .bti { display: block; max-width: 100%; will-change: transform; }
@@ -660,7 +660,7 @@
   .ptr-at { position: sticky; top: 0; height: 0; z-index: 2; }
   .pull-body { transition: transform .34s var(--ease); }
   .pull-body.live, .ptr.live { transition: none; }
-  .ptr { position: absolute; top: 0; left: 50%; margin-left: -18px; width: 36px; height: 36px; border-radius: var(--corner-md); background: rgba(28, 28, 30, .96); display: grid; place-items: center; pointer-events: none; transition: transform .34s var(--ease), opacity .34s ease-out; }
+  .ptr { position: absolute; top: 0; left: 50%; margin-left: -18px; width: 36px; height: 36px; border-radius: 9px; background: rgba(28, 28, 30, .96); display: grid; place-items: center; pointer-events: none; transition: transform .34s var(--ease), opacity .34s ease-out; }
   .ptr-ic { display: grid; place-items: center; }
   .ptr.busy .ptr-ic { animation: spin .8s linear infinite; }
   /* Desktop pages inside the phone frame: the frame scrolls, not the page. */
@@ -689,5 +689,5 @@
   .bottom > :global(*) { pointer-events: auto; }
   .offrow { margin: 0 -10px calc(-6px - var(--safe-bottom, env(safe-area-inset-bottom))); padding-bottom: var(--safe-bottom, env(safe-area-inset-bottom)); background: hsla(0, 0%, 6%, .98); }
   .offrow:empty { display: none; }
-  .admin-role { flex: none; max-width: 46%; height: 26px; padding: 0 10px; border-radius: var(--corner-md); background: rgba(255, 255, 255, .08); display: inline-flex; align-items: center; font-size: var(--xs); color: var(--dim); }
+  .admin-role { flex: none; max-width: 46%; height: 26px; padding: 0 10px; border-radius: 13px; background: rgba(255, 255, 255, .08); display: inline-flex; align-items: center; font-size: var(--xs); color: var(--dim); }
 </style>

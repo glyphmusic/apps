@@ -88,9 +88,9 @@
 {/if}
 
 <style>
-  dialog { margin: auto; width: min(660px, 94vw); padding: 12px; background: #161618; color: var(--text); border: 0; border-radius: var(--corner-lg); }
+  dialog { margin: auto; width: min(660px, 94vw); padding: 12px; background: #161618; color: var(--text); border: 0; border-radius: 16px; }
   dialog::backdrop { background: rgb(0 0 0 / 65%); }
-  img { display: block; width: 100%; border-radius: var(--corner-md); }
+  img { display: block; width: 100%; border-radius: 10px; }
   .controls { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
   .state { margin-inline-end: auto; color: var(--dim); font-size: var(--sm); animation: pulse 1.4s ease-in-out infinite; }
   .state.failed { animation: none; }

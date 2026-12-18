@@ -249,7 +249,7 @@
 
 <style>
   .customize { display: flex; align-items: center; align-self: center; gap: 8px; padding: 0 14px; min-height: 44px;
-    color: var(--dim); font-size: var(--sm); font-weight: 600; border-radius: var(--corner-control); }
+    color: var(--dim); font-size: var(--sm); font-weight: 600; border-radius: 10px; }
   .customize:hover, .customize:focus-visible { color: var(--text); background: var(--hover); }
   .rel { flex: none; display: flex; }
   .home { display: flex; flex-direction: column; gap: 24px; min-width: 0; }
@@ -260,10 +260,10 @@
     align-items: center;
     gap: 11px;
     padding: 10px 10px 10px 12px;
-    border-radius: var(--corner-control);
+    border-radius: 12px;
     background: rgba(255, 255, 255, .07);
   }
-  .pwa-ic { flex: none; width: 40px; height: 40px; border-radius: var(--corner-control); background: #050505; }
+  .pwa-ic { flex: none; width: 40px; height: 40px; border-radius: 10px; background: #050505; }
   .pwa-tx { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
   .pwa-tx b { font-size: calc(13.5px * var(--k)); font-weight: 600; color: #fff; }
   .pwa-tx span { font-size: calc(12px * var(--k)); color: var(--dim); }
@@ -271,7 +271,7 @@
     flex: none;
     height: 32px;
     padding: 0 13px;
-    border-radius: var(--corner-control);
+    border-radius: 8px;
     background: var(--accent);
     color: #000;
     font-size: calc(12.5px * var(--k));
@@ -284,7 +284,7 @@
     flex: none;
     width: 28px;
     height: 28px;
-    border-radius: var(--corner-control);
+    border-radius: 8px;
     display: grid;
     place-items: center;
     color: var(--faint);

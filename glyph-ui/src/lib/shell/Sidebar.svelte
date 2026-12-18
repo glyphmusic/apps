@@ -283,12 +283,12 @@
   .mid { flex: 1 1 auto; min-height: 0; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; -ms-overflow-style: none; }
   .mid::-webkit-scrollbar { display: none; width: 0; height: 0; }
   .bot { position: relative; }
-  .it { flex: none; width: 44px; height: 44px; display: grid; place-items: center; border-radius: var(--corner-control); transition: background-color .12s ease-out, transform .22s var(--ease-spring); }
+  .it { flex: none; width: 44px; height: 44px; display: grid; place-items: center; border-radius: 10px; transition: background-color .12s ease-out, transform .22s var(--ease-spring); }
   .sb.wide .it { width: 100%; height: 42px; padding: 0 10px 0 5px; display: flex; align-items: center; gap: 10px; justify-content: flex-start; }
   .sb.wide .ico { width: 32px; height: 32px; }
   .sb.music { padding: 12px 10px; gap: 8px; }
   .music .zone { gap: 2px; }
-  .sb.music .it { height: 36px; gap: 8px; padding-inline: 8px; border-radius: var(--corner-control); }
+  .sb.music .it { height: 36px; gap: 8px; padding-inline: 8px; border-radius: 10px; }
   .sb.music .ico { width: 24px; }
   .sb.music .lab { color: var(--text); font-weight: 450; font-size: calc(14px * var(--k)); }
   .sb.music .on .lab { font-weight: 650; }
@@ -300,7 +300,7 @@
   .it.on { background: var(--active); }
   .ico { flex: none; display: grid; place-items: center; transition: transform .3s cubic-bezier(.33, 1, .68, 1); }
   .cov { position: relative; display: inline-flex; flex: none; }
-  .lcv { display: grid; place-items: center; border-radius: var(--corner-sm); background: rgba(var(--ink), .08); }
+  .lcv { display: grid; place-items: center; border-radius: 6px; background: rgba(var(--ink), .08); }
   .pinb { position: absolute; right: -4px; bottom: -4px; width: 16px; height: 16px; border-radius: 50%; display: grid; place-items: center; background: var(--accent); color: #fff; box-shadow: 0 0 0 2px var(--sb-bg, #000); }
   .rule.pins { opacity: .6; }
   .lab { flex: 1; min-width: 0; font-size: var(--sm); font-weight: 500; color: var(--dim); text-align: left; transition: color .12s ease-out; }
@@ -333,7 +333,7 @@
   .trbadge { position: absolute; top: 0; right: 0; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); animation: sbtrpulse 1.5s ease-in-out infinite; }
   .trlab { color: var(--text); }
   @keyframes sbtrpulse { 0%, 100% { opacity: 1; } 50% { opacity: .4; } }
-  .pi { border-radius: var(--corner-sm); object-fit: cover; }
+  .pi { border-radius: 5px; object-fit: cover; }
   .sslot { flex: none; padding: 0 5px; }
   .sslot:empty { display: none; }
 
@@ -341,9 +341,9 @@
   .mwrap { position: relative; width: 100%; display: flex; flex-direction: column; align-items: center; }
   .sb.wide .mwrap { align-items: stretch; }
   .mback { position: fixed; inset: 0; z-index: 40; cursor: default; }
-  .more-menu { position: absolute; bottom: 0; left: calc(100% + 10px); z-index: 41; width: 220px; max-height: min(320px, calc(100vh - 120px)); overflow-y: auto; padding: 5px; border-radius: var(--corner-md); background: #1f1f1f; box-shadow: 0 12px 32px rgba(0, 0, 0, .55); display: flex; flex-direction: column; gap: 2px; }
+  .more-menu { position: absolute; bottom: 0; left: calc(100% + 10px); z-index: 41; width: 220px; max-height: min(320px, calc(100vh - 120px)); overflow-y: auto; padding: 5px; border-radius: 10px; background: #1f1f1f; box-shadow: 0 12px 32px rgba(0, 0, 0, .55); display: flex; flex-direction: column; gap: 2px; }
   .more-menu.flip { left: auto; right: calc(100% + 10px); }
-  .mrow { display: flex; align-items: center; gap: 10px; width: 100%; height: 34px; padding: 0 9px; border-radius: var(--corner-control); font-size: var(--sm); font-weight: 500; color: var(--dim); text-align: left; transition: background-color .12s ease-out, color .12s ease-out, transform .2s var(--ease-spring); }
+  .mrow { display: flex; align-items: center; gap: 10px; width: 100%; height: 34px; padding: 0 9px; border-radius: 7px; font-size: var(--sm); font-weight: 500; color: var(--dim); text-align: left; transition: background-color .12s ease-out, color .12s ease-out, transform .2s var(--ease-spring); }
   .mrow:hover { background: var(--hover); color: var(--text); }
   .mrow:active { transform: scale(.96); transition-duration: .06s; }
   .mrow.on { background: var(--active); color: var(--text); }

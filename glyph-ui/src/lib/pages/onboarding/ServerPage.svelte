@@ -64,7 +64,7 @@
   .grid.compact { gap: 10px; }
   .opt {
     display: flex; flex-direction: column; gap: 10px; padding: 12px;
-    border-radius: var(--corner-control); background: #0b0b0b; border: 0; text-align: left; min-width: 0;
+    border-radius: 10px; background: #0b0b0b; border: 0; text-align: left; min-width: 0;
     transition: background-color .15s ease-out, transform .15s var(--ease);
   }
   .compact .opt { padding: 10px; gap: 8px; }
@@ -72,15 +72,15 @@
   .opt.on { background: #26262b; }
   .opt:active { transform: scale(.985); }
   .stage {
-    position: relative; height: 74px; border-radius: var(--corner-md); background: #050505;
+    position: relative; height: 74px; border-radius: 7px; background: #050505;
     display: flex; align-items: center; justify-content: center;
   }
   .compact .stage { height: 64px; }
   .path { display: flex; align-items: center; gap: 6px; }
-  .line { width: 22px; height: 2px; border-radius: 999px; background: rgba(255, 255, 255, .18); }
+  .line { width: 22px; height: 2px; border-radius: 1px; background: rgba(255, 255, 255, .18); }
   .opt.on .line { background: color-mix(in srgb, var(--accent) 55%, transparent); }
   .rec {
-    position: absolute; left: 8px; top: 6px; padding: 1px 6px; border-radius: var(--corner-sm);
+    position: absolute; left: 8px; top: 6px; padding: 1px 6px; border-radius: 4px;
     font-size: calc(10px * var(--k)); font-weight: 600; color: #000; background: var(--accent);
   }
   .meta { display: flex; flex-direction: column; gap: 2px; min-width: 0; }

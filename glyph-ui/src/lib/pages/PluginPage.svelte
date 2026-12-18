@@ -71,20 +71,20 @@
 <style>
   .pp { display: flex; flex-direction: column; gap: 16px; padding: 6px 0 20px; max-width: 760px; }
   .hd { display: flex; align-items: center; gap: 14px; }
-  .mark { width: 48px; height: 48px; border-radius: var(--corner-sm); flex: none; display: grid; place-items: center; background: color-mix(in srgb, var(--accent) 14%, rgba(255, 255, 255, .04)); color: var(--accent); }
+  .mark { width: 48px; height: 48px; border-radius: 14px; flex: none; display: grid; place-items: center; background: color-mix(in srgb, var(--accent) 14%, rgba(255, 255, 255, .04)); color: var(--accent); }
   .hd-t { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
   .hd-t :global(h1), .hd-t :global(h2) { margin: 0; }
   .hd.mini { gap: 10px; }
-  .hd.mini .mark { width: 30px; height: 30px; border-radius: var(--corner-sm); }
+  .hd.mini .mark { width: 30px; height: 30px; border-radius: 9px; }
   .from { display: inline-flex; align-items: center; gap: 8px; font-size: var(--sm); color: var(--dim); }
-  .pill { height: 20px; padding: 0 8px; border-radius: var(--corner-control); display: inline-flex; align-items: center; background: rgba(255, 255, 255, .07); font-size: calc(11px * var(--k)); font-weight: 600; color: rgba(255, 255, 255, .7); }
-  .card { padding: 2px 16px; border-radius: var(--corner-md); background: rgba(255, 255, 255, .04); }
-  .foot { display: flex; flex-direction: column; gap: 8px; margin-top: 4px; padding: 12px 14px; border-radius: var(--corner-md); background: rgba(255, 255, 255, .025); }
+  .pill { height: 20px; padding: 0 8px; border-radius: 99px; display: inline-flex; align-items: center; background: rgba(255, 255, 255, .07); font-size: calc(11px * var(--k)); font-weight: 600; color: rgba(255, 255, 255, .7); }
+  .card { padding: 2px 16px; border-radius: 12px; background: rgba(255, 255, 255, .04); }
+  .foot { display: flex; flex-direction: column; gap: 8px; margin-top: 4px; padding: 12px 14px; border-radius: 12px; background: rgba(255, 255, 255, .025); }
   .tx { margin: 0; font-size: var(--sm); line-height: 1.5; color: var(--dim); white-space: pre-line; }
   .rows > .row + .row { border-top: 1px solid rgba(255, 255, 255, .06); }
-  .val { height: 24px; padding: 0 10px; border-radius: var(--corner-control); display: inline-flex; align-items: center; background: rgba(255, 255, 255, .07); font-size: calc(12px * var(--k)); font-weight: 500; color: rgba(255, 255, 255, .82); }
+  .val { height: 24px; padding: 0 10px; border-radius: 99px; display: inline-flex; align-items: center; background: rgba(255, 255, 255, .07); font-size: calc(12px * var(--k)); font-weight: 500; color: rgba(255, 255, 255, .82); }
   /* Free content in its own card; tags styled like Glyph's own parts. */
-  .html { position: relative; overflow: hidden; contain: paint; padding: 16px 18px; border-radius: var(--corner-md); background: rgba(255, 255, 255, .04); font-size: var(--sm); line-height: 1.55; color: rgba(255, 255, 255, .66); }
+  .html { position: relative; overflow: hidden; contain: paint; padding: 16px 18px; border-radius: 12px; background: rgba(255, 255, 255, .04); font-size: var(--sm); line-height: 1.55; color: rgba(255, 255, 255, .66); }
   .html > :global(:first-child) { margin-top: 0; }
   .html > :global(:last-child) { margin-bottom: 0; }
   .html :global(h1), .html :global(h2), .html :global(h3), .html :global(h4) { margin: 22px 0 4px; color: rgba(255, 255, 255, .95); font-weight: 600; line-height: 1.3; }
@@ -96,10 +96,10 @@
   .html :global(li::marker) { color: rgba(255, 255, 255, .35); }
   .html :global(a) { color: var(--text); text-decoration: underline; text-decoration-color: rgba(255, 255, 255, .3); }
   .html :global(b), .html :global(strong) { color: rgba(255, 255, 255, .92); font-weight: 600; }
-  .html :global(code) { padding: 1px 6px; border-radius: var(--corner-sm); background: rgba(255, 255, 255, .08); color: #fff; font-family: var(--mono, monospace); font-size: .92em; }
+  .html :global(code) { padding: 1px 6px; border-radius: 5px; background: rgba(255, 255, 255, .08); color: #fff; font-family: var(--mono, monospace); font-size: .92em; }
   .html :global([data-action]) { cursor: pointer; }
   /* Buttons like Glyph's Button (default). */
-  .html :global(button) { height: 32px; padding: 0 14px; margin: 0 6px 6px 0; border-radius: var(--corner-control); background: #2a2a2e; color: var(--text); font-size: var(--sm); font-weight: 500; transition: background-color .12s ease-out; }
+  .html :global(button) { height: 32px; padding: 0 14px; margin: 0 6px 6px 0; border-radius: 8px; background: #2a2a2e; color: var(--text); font-size: var(--sm); font-weight: 500; transition: background-color .12s ease-out; }
   .html :global(button:hover) { background: #34343a; }
   .html :global(button:first-of-type) { background: var(--text); color: #000; font-weight: 600; }
   .html :global(button:first-of-type:hover) { opacity: .88; }
@@ -111,6 +111,6 @@
   .html :global(th:last-child), .html :global(td:last-child) { padding-right: 0; text-align: right; }
   .html :global(tr:hover td) { color: #fff; }
   .html :global(hr) { border: 0; height: 1px; background: rgba(255, 255, 255, .07); margin: 16px 0; }
-  .html :global(img) { max-width: 100%; border-radius: var(--corner-md); }
+  .html :global(img) { max-width: 100%; border-radius: 8px; }
   .by { font-size: var(--xs); color: var(--dim); }
 </style>

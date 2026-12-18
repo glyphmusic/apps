@@ -311,7 +311,7 @@
   .setup {
     display: flex; flex-direction: column; font-family: var(--font); width: min(640px, calc(100vw - 48px));
     max-height: calc(100dvh - 2 * var(--titlebar-h) - 24px);
-    padding: 20px; background: rgba(19,19,19,.985); border-radius: var(--corner-lg);
+    padding: 20px; background: rgba(19,19,19,.985); border-radius: 18px;
     overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin;
   }
   .setup.touch {
@@ -321,16 +321,16 @@
   }
   .art { height: 100%; display: grid; align-items: safe center; justify-items: center; grid-template-columns: minmax(0,1fr); overflow-x: hidden; overflow-y: auto; scrollbar-width: thin; padding: 12px; }
   .profile { display: grid; grid-template-columns: minmax(0,1fr); gap: 16px; width: min(100%, 414px); }
-  .preview { border-radius: var(--corner-md); background: #111; overflow: hidden; }
+  .preview { border-radius: 12px; background: #111; overflow: hidden; }
   .banner, .avatar, .edit, .swatch, .symbol { display: grid; place-items: center; }
   .banner { position: relative; width: 100%; height: clamp(90px, 16vh, 132px); background: linear-gradient(0deg,#111, color-mix(in srgb,var(--tint) 34%,#111)); }
   .banner img { width: 100%; height: 100%; position: absolute; inset: 0; object-fit: cover; }
   .wave { width: 70%; height: 56%; display: flex; gap: 1.2%; align-items: center; justify-content: center; }
-  .wave i { width: 1%; min-width: 2px; background: color-mix(in srgb,var(--tint) 72%,white); opacity: .8; border-radius: var(--corner-sm); transition: background-color .25s; }
-  .edit { position: absolute; width: 32px; height: 32px; border-radius: var(--corner-control); top: 10px; right: 10px; background: #111a; }
+  .wave i { width: 1%; min-width: 2px; background: color-mix(in srgb,var(--tint) 72%,white); opacity: .8; border-radius: 2px; transition: background-color .25s; }
+  .edit { position: absolute; width: 32px; height: 32px; border-radius: 8px; top: 10px; right: 10px; background: #111a; }
   .identity { display: flex; gap: 16px; align-items: flex-start; position: relative; margin-top: -26px; padding: 0 16px 14px; pointer-events: none; }
   .avatar { position: relative; border-radius: 50%; background: #151515; pointer-events: auto; }
-  .avatar .edit { width: 26px; height: 26px; background: #303030; right: -2px; top: auto; bottom: -2px; border-radius: var(--corner-control); }
+  .avatar .edit { width: 26px; height: 26px; background: #303030; right: -2px; top: auto; bottom: -2px; border-radius: 6px; }
   .banner:hover .edit, .avatar:hover .edit { background: #222; }
   label { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; flex: 1; pointer-events: auto; margin-top: 21px; gap: 2px; font-size: calc(12px * var(--k)); color: var(--dim); }
   .input { min-width: 0; display: flex; gap: 6px; align-items: center; cursor: text; }
@@ -345,7 +345,7 @@
   .option { gap: 12px; padding: 0 12px; }
   .label { flex: 1; min-width: 0; min-height: 76px; gap: 14px; padding: 8px 0; text-align: left; font-weight: 600; font-size: calc(14px * var(--k)); overflow-wrap: anywhere; }
   .option + .option { border-top: 1px solid #ffffff0f; }
-  .symbol { width: 38px; height: 38px; background: #ffffff0c; border-radius: var(--corner-md); flex: none; }
+  .symbol { width: 38px; height: 38px; background: #ffffff0c; border-radius: 8px; flex: none; }
   .locked .label { opacity: .54; cursor: default; }
   small { display: block; font-size: calc(12.5px * var(--k)); font-weight: 450; color: #ffffffa6; line-height: 1.35; }
   .option small { margin-top: 4px; }

@@ -38,8 +38,8 @@
   .content > * + * { margin-top: 16px; }
   p { margin: 0; font-size: var(--md); line-height: 1.6; color: rgba(255,255,255,.85); white-space: pre-line; user-select: text; }
   .tags, .links { display: flex; flex-wrap: wrap; gap: 6px; }
-  .tags span { padding: 4px 9px; border-radius: var(--corner-control); background: var(--hover); font-size: var(--xs); color: var(--dim); }
-  .links button { display: inline-flex; align-items: center; gap: 6px; padding: 0 12px; min-height: 34px; border-radius: var(--corner-control); background: var(--hover); color: var(--text); font-size: var(--sm); font-weight: 550; transition: background-color .12s, transform .14s var(--ease); }
+  .tags span { padding: 4px 9px; border-radius: 6px; background: var(--hover); font-size: var(--xs); color: var(--dim); }
+  .links button { display: inline-flex; align-items: center; gap: 6px; padding: 0 12px; min-height: 34px; border-radius: 8px; background: var(--hover); color: var(--text); font-size: var(--sm); font-weight: 550; transition: background-color .12s, transform .14s var(--ease); }
   .links button:hover { background: var(--active); }
   .links button:active { transform: scale(.96); }
   :global(.mobile) .links button { min-height: 42px; }

@@ -51,11 +51,7 @@
   --sidebar-w: 64px;
   --player-h: 80px;
   --gap: 10px;
-  --corner-sm: 4px;
-  --corner-control: 6px;
-  --corner-md: 8px;
-  --corner-lg: 12px;
-  --radius: var(--corner-lg);
+  --radius: 10px;
   --page-x: 32px;
   --page-top: 20px;
   --font: Figtree, Inter, system-ui, -apple-system, "Segoe UI", sans-serif;
@@ -167,9 +163,9 @@ img { display: block; -webkit-user-drag: none; }
 
 /* Panels (widgets/buttons.rs panel / card / pill) */
 /* No outlines: panels stand out by their fill only (user wish, 2026-11-15). */
-.panel { background: var(--panel); border-radius: var(--corner-lg); color: var(--text); }
+.panel { background: var(--panel); border-radius: var(--radius); color: var(--text); }
 /* Named app-card so a component's own scoped .card does not pick it up. */
-.app-card { background: var(--card); border-radius: var(--corner-md); overflow: hidden; color: var(--text); }
+.app-card { background: var(--card); border-radius: 8px; overflow: hidden; color: var(--text); }
 
 /* Scrollbars: thin, flat, arrow-less (widgets/scroll.rs) */
 .scroll { overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; }
@@ -179,7 +175,7 @@ img { display: block; -webkit-user-drag: none; }
 }
 *::-webkit-scrollbar { width: 8px; height: 8px; }
 *::-webkit-scrollbar-button { display: none; width: 0; height: 0; }
-*::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, .18); border-radius: 999px; border: 2px solid transparent; background-clip: padding-box; }
+*::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, .18); border-radius: 99px; border: 2px solid transparent; background-clip: padding-box; }
 *::-webkit-scrollbar-thumb:hover { background-color: rgba(255, 255, 255, .32); }
 *::-webkit-scrollbar-track { background: transparent; }
 *::-webkit-scrollbar-corner { background: transparent; }

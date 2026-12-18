@@ -18,9 +18,9 @@
 </span>
 
 <style>
-  .cb { flex: none; width: 16px; height: 16px; border-radius: var(--corner-sm); display: grid; place-items: center; background: rgba(255, 255, 255, .16); transition: background-color .12s; }
+  .cb { flex: none; width: 16px; height: 16px; border-radius: 4px; display: grid; place-items: center; background: rgba(255, 255, 255, .16); transition: background-color .12s; }
   .cb.on { background: #fff; }
-  :global(.liquid-glass) .cb { border-radius: var(--corner-control); background: var(--rg-strong); }
+  :global(.liquid-glass) .cb { border-radius: 7px; background: var(--rg-strong); }
   :global(.liquid-glass) .cb.on { background: var(--accent); }
   .cb > svg > path { stroke-dashoffset: 1; }
   .cb.on > svg > path { stroke-dashoffset: 0; }

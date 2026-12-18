@@ -122,7 +122,7 @@
     {#each rows as tr (trackKey(tr))}
       {@const on = pickedKeys.has(trackKey(tr))}
       <button class="row" class:on aria-pressed={on} onclick={() => toggle(tr)}>
-        <Cover track={tr} size={touch ? 42 : 38} />
+        <Cover track={tr} size={touch ? 42 : 38} radius={6} />
         <span class="tx">
           <span class="t trunc">{tr.title}</span>
           <span class="a trunc">{tr.artist}</span>
@@ -137,9 +137,9 @@
 
 <style>
   .fp { width: 100%; height: 100%; padding: 12px; display: flex; flex-direction: column; gap: 10px; font-family: var(--font); }
-  .name { flex: none; display: flex; align-items: center; gap: 12px; padding: 8px; border-radius: var(--corner-md); background: rgba(255, 255, 255, .045); cursor: text; transition: background-color .14s ease-out; }
+  .name { flex: none; display: flex; align-items: center; gap: 12px; padding: 8px; border-radius: 12px; background: rgba(255, 255, 255, .045); cursor: text; transition: background-color .14s ease-out; }
   .name:hover, .name:focus-within { background: rgba(255, 255, 255, .07); }
-  .cover { flex: none; border-radius: var(--corner-md); display: grid; place-items: center; background: rgba(255, 255, 255, .06); overflow: hidden; }
+  .cover { flex: none; border-radius: 8px; display: grid; place-items: center; background: rgba(255, 255, 255, .06); overflow: hidden; }
   .mosaic { display: grid; grid-template-columns: 1fr 1fr; width: 100%; height: 100%; }
   .nm { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
   .nline { display: flex; align-items: center; gap: 8px; }
@@ -147,7 +147,7 @@
   .nm input::placeholder { color: rgba(255, 255, 255, .45); }
   .ct { font-size: calc(11.5px * var(--k)); color: var(--dim); transition: color .15s; }
   .ct.on { color: var(--accent); font-weight: 500; }
-  .search { flex: none; height: 34px; padding: 0 10px; display: flex; align-items: center; gap: 7px; border-radius: var(--corner-control); background: rgba(255, 255, 255, .07); }
+  .search { flex: none; height: 34px; padding: 0 10px; display: flex; align-items: center; gap: 7px; border-radius: 9px; background: rgba(255, 255, 255, .07); }
   .touch .search { height: 42px; }
   .search input { flex: 1; min-width: 0; font: 400 calc(13px * var(--k)) var(--font); color: var(--text); background: none; border: 0; outline: 0; }
   .search input::placeholder { color: var(--faint); }
@@ -159,7 +159,7 @@
     mask-image: linear-gradient(180deg, #000 calc(100% - 28px), transparent);
   }
   .list::-webkit-scrollbar { display: none; }
-  .row { flex: none; display: flex; align-items: center; gap: 11px; padding: 5px 8px 5px 5px; border-radius: var(--corner-control); text-align: left; transition: background-color .14s ease-out; }
+  .row { flex: none; display: flex; align-items: center; gap: 11px; padding: 5px 8px 5px 5px; border-radius: 10px; text-align: left; transition: background-color .14s ease-out; }
   .row:hover { background: rgba(255, 255, 255, .05); }
   .row.on { background: color-mix(in srgb, var(--accent) 14%, transparent); }
   .row:active { transform: scale(.99); }
@@ -169,7 +169,7 @@
   .a { font-size: calc(11.5px * var(--k)); color: var(--dim); }
   .touch .t { font-size: calc(15px * var(--k)); }
   .touch .a { font-size: calc(13px * var(--k)); }
-  .mark { flex: none; width: 24px; height: 24px; border-radius: var(--corner-sm); display: grid; place-items: center; background: rgba(255, 255, 255, .08); transition: background-color .15s; }
+  .mark { flex: none; width: 24px; height: 24px; border-radius: 12px; display: grid; place-items: center; background: rgba(255, 255, 255, .08); transition: background-color .15s; }
   .row:hover .mark:not(.on) { background: rgba(255, 255, 255, .14); }
   .mark.on { background: var(--accent); animation: pop .22s var(--ease); }
   @keyframes pop { from { transform: scale(.7); } 60% { transform: scale(1.15); } to { transform: none; } }

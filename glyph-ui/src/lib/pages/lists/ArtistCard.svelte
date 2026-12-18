@@ -25,7 +25,7 @@
 
 <button data-part="artist-card" class="ac" class:fluid onclick={() => app.openArtistPage(name)} oncontextmenu={menu}>
   {#if hasPhoto}<ProgressiveImg class="lac-ph" low={pair.low} medium={pair.medium} high={pair.high} {dataSaver} onerror={(u) => app.dropArtistPhoto(name, u)} />
-  {:else if loading}<span class="none sk-wrap"><Skeleton w="100%" h="100%" round id="lac-{name.toLowerCase()}" /></span>
+  {:else if loading}<span class="none sk-wrap"><Skeleton w="100%" h="100%" radius={999} id="lac-{name.toLowerCase()}" /></span>
   {:else if tr}<Cover track={tr} size={168} round />
   {:else}<span class="none"><Icon name="user-round" size={48} color="rgba(255,255,255,.5)" /></span>{/if}
   <span data-part="card-title" class="nm"><ArtistName {name} /></span>
@@ -33,7 +33,7 @@
 </button>
 
 <style>
-  .ac { flex: none; width: 184px; padding: 8px; border-radius: var(--corner-control); display: flex; flex-direction: column; gap: 4px; transition: background-color .12s ease-out; }
+  .ac { flex: none; width: 184px; padding: 8px; border-radius: 10px; display: flex; flex-direction: column; gap: 4px; transition: background-color .12s ease-out; }
   .ac:hover { background: rgba(255, 255, 255, .05); }
   .ac :global(.lac-ph), .none { width: 168px; height: 168px; border-radius: 50%; flex: none; }
   .ac :global(.lac-ph) { object-fit: cover; display: block; }

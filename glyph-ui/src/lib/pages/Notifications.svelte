@@ -119,12 +119,12 @@
   .bar { display: flex; align-items: center; gap: 4px; }
   .tabs { flex: 1; min-width: 0; display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; }
   .tabs::-webkit-scrollbar { display: none; }
-  .tab { flex: none; white-space: nowrap; display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 12px; border-radius: var(--corner-control); background: rgba(255, 255, 255, .05); font-size: calc(13px * var(--k)); font-weight: 500; color: var(--dim); transition: background-color .14s ease-out, color .14s ease-out; }
+  .tab { flex: none; white-space: nowrap; display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 12px; border-radius: 8px; background: rgba(255, 255, 255, .05); font-size: calc(13px * var(--k)); font-weight: 500; color: var(--dim); transition: background-color .14s ease-out, color .14s ease-out; }
   .tab:hover { background: rgba(255, 255, 255, .09); color: #fff; }
   .tab.on { background: rgba(255, 255, 255, .14); color: #fff; font-weight: 600; }
   .cnt { font-size: calc(11.5px * var(--k)); color: rgba(255, 255, 255, .55); }
   .tab.on .cnt { color: rgba(255, 255, 255, .82); }
-  .list { --notif-ring: #141416; display: flex; flex-direction: column; gap: 2px; padding: 4px; border-radius: var(--corner-md); background: rgba(255, 255, 255, .035); }
+  .list { --notif-ring: #141416; display: flex; flex-direction: column; gap: 2px; padding: 4px; border-radius: 14px; background: rgba(255, 255, 255, .035); }
   :global(html.compact) .list { margin: 0 -8px; }
   .empty-wrap { padding: 36px 0; }
 </style>

@@ -370,7 +370,7 @@
   .logo:hover { opacity: .82; }
   .logo:active { transform: scale(.93); transition-duration: .06s; }
   .nav { display: flex; align-items: center; gap: 2px; }
-  .nb { width: 28px; height: 28px; display: grid; place-items: center; border-radius: var(--corner-control); color: var(--text); opacity: .82; transition: background-color .12s ease-out, opacity .12s ease-out, transform .26s var(--ease-spring); }
+  .nb { width: 28px; height: 28px; display: grid; place-items: center; border-radius: 7px; color: var(--text); opacity: .82; transition: background-color .12s ease-out, opacity .12s ease-out, transform .26s var(--ease-spring); }
   .nb :global(.ic) { transition: transform .26s var(--ease-spring); }
   .nb:hover:not(:disabled) { background: var(--hover); opacity: 1; }
   .nb:active:not(:disabled) { background: var(--active); }
@@ -386,14 +386,14 @@
     align-items: center;
     gap: 4px;
     padding: 3px;
-    border-radius: var(--corner-md);
+    border-radius: 10px;
     background: rgba(18, 18, 20, .74);
     backdrop-filter: blur(14px);
     opacity: .78;
     transition: opacity .2s ease-out, background-color .2s ease-out;
   }
   .np-dock:hover, .np-dock:focus-within { opacity: 1; background: rgba(22, 22, 26, .92); }
-  .np-tog { flex: none; width: 28px; height: 28px; display: grid; place-items: center; border-radius: var(--corner-control); color: rgba(255, 255, 255, .55); transition: background-color .14s ease-out, color .14s ease-out, transform .2s var(--ease-spring); }
+  .np-tog { flex: none; width: 28px; height: 28px; display: grid; place-items: center; border-radius: 7px; color: rgba(255, 255, 255, .55); transition: background-color .14s ease-out, color .14s ease-out, transform .2s var(--ease-spring); }
   .np-tog:hover { background: rgba(255, 255, 255, .09); color: var(--text); }
   .np-tog:active { transform: scale(.9); transition-duration: .06s; }
   .np-tog.on, .np-tog.on:hover { background: rgba(255, 255, 255, .14); color: var(--text); }
@@ -403,7 +403,7 @@
   .st { flex: none; white-space: nowrap; font-size: var(--xs); color: var(--faint); position: relative; }
   .st.connecting {
     display: inline-flex; align-items: center; gap: 7px; height: 32px; padding: 0 11px;
-    border-radius: var(--corner-control); background: #141414; color: var(--dim); font-size: var(--sm); font-weight: 500;
+    border-radius: 8px; background: #141414; color: var(--dim); font-size: var(--sm); font-weight: 500;
   }
   .st.connecting:hover { background: #222224; color: var(--text); }
   .spinner {
@@ -413,11 +413,11 @@
   @keyframes spin { to { transform: rotate(360deg); } }
   @media (prefers-reduced-motion: reduce) { .spinner { animation: none; } }
   .st.warn { color: var(--warn); }
-  .up { flex: none; width: 32px; height: 32px; display: grid; place-items: center; border-radius: var(--corner-control); background: #141414; transition: background-color .12s, transform .22s var(--ease-spring); }
+  .up { flex: none; width: 32px; height: 32px; display: grid; place-items: center; border-radius: 8px; background: #141414; transition: background-color .12s, transform .22s var(--ease-spring); }
   .up:hover { background: #222224; }
   .up:active { transform: scale(.9); transition-duration: .06s; }
   .up-ic { grid-area: 1 / 1; display: grid; place-items: center; }
-  .install { flex: none; height: 32px; padding: 0 11px; display: inline-flex; align-items: center; gap: 6px; border-radius: var(--corner-control); background: #141414; font-size: var(--sm); font-weight: 500; color: var(--dim); white-space: nowrap; transition: background-color .12s ease-out, color .12s ease-out, transform .22s var(--ease-spring); }
+  .install { flex: none; height: 32px; padding: 0 11px; display: inline-flex; align-items: center; gap: 6px; border-radius: 8px; background: #141414; font-size: var(--sm); font-weight: 500; color: var(--dim); white-space: nowrap; transition: background-color .12s ease-out, color .12s ease-out, transform .22s var(--ease-spring); }
   .install-label { max-width: 220px; overflow: hidden; transition: max-width .18s ease-out, opacity .14s ease-out; }
   .install:hover { background: #222224; color: var(--text); }
   .install:active { background: rgba(255, 255, 255, .1); transform: scale(.93); transition-duration: .06s; }
@@ -426,7 +426,7 @@
   .pfp:hover, .pfp.open { background: #222224; transform: scale(1.04); }
   .pfp:active { transform: scale(.91); transition-duration: .06s; }
   /* Status mark (glyph-status.svelte.ts): rounded square like the window pill, icon in the state's colour. */
-  .gs { flex: none; width: 32px; height: 32px; display: grid; place-items: center; border-radius: var(--corner-control); background: #141414; transition: background-color .12s, transform .22s var(--ease-spring); }
+  .gs { flex: none; width: 32px; height: 32px; display: grid; place-items: center; border-radius: 8px; background: #141414; transition: background-color .12s, transform .22s var(--ease-spring); }
   .gs:hover, .gs.open { background: #222224; }
   .gs:active { transform: scale(.9); transition-duration: .06s; }
   .gs.down { color: var(--danger); }
@@ -439,8 +439,8 @@
   /* Window pill: 3 x 26 px buttons, 2 px gaps, 3 px padding, solid dark surface */
   /* Fixed on <body> above everything (dialogs, overlays, tooltips); .pill-slot keeps its room in the titlebar. */
   .pill-slot { flex: none; width: 88px; height: 32px; }
-  .pill { position: fixed; top: calc((var(--titlebar-h) - 32px) / 2); right: 8px; z-index: 2147483000; display: flex; align-items: center; height: 32px; padding: 0 3px; gap: 2px; border-radius: var(--corner-control); background: #141414; }
-  .wb { width: 26px; height: 26px; display: grid; place-items: center; border-radius: var(--corner-control); color: rgba(255, 255, 255, .7); transition: background-color .12s ease-out, color .12s ease-out, transform .2s var(--ease-spring); }
+  .pill { position: fixed; top: calc((var(--titlebar-h) - 32px) / 2); right: 8px; z-index: 2147483000; display: flex; align-items: center; height: 32px; padding: 0 3px; gap: 2px; border-radius: 8px; background: #141414; }
+  .wb { width: 26px; height: 26px; display: grid; place-items: center; border-radius: 6px; color: rgba(255, 255, 255, .7); transition: background-color .12s ease-out, color .12s ease-out, transform .2s var(--ease-spring); }
   .wb:hover { background: rgba(255, 255, 255, .1); color: #fff; }
   .wb:active { transform: scale(.9); transition-duration: .06s; }
   .wb.close:hover { background: #e81123; }

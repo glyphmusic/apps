@@ -110,7 +110,7 @@
 
 <PluginHost page="storage">
   {#if !stats}
-    <div class="sk"><Skeleton w="100%" h={160} radius={8} id="storage-sk" /></div>
+    <div class="sk"><Skeleton w="100%" h={160} radius={10} id="storage-sk" /></div>
   {:else}
     <div class="col">
       <Surface pad={14}>
@@ -249,12 +249,12 @@
   .simple-sum { flex: 1 1 240px; min-width: 0; display: flex; flex-direction: column; gap: 8px; padding: 4px 6px; }
   .srow-st { display: flex; align-items: center; gap: 10px; font-size: calc(13.5px * var(--k)); }
   .s-hint { padding-top: 4px; font-size: calc(12px * var(--k)); color: rgba(255, 255, 255, .48); line-height: 1.4; }
-  .lg { height: 36px; padding: 0 10px; display: flex; align-items: center; gap: 10px; border-radius: var(--corner-control); font-size: calc(13.5px * var(--k)); transition: background-color .12s; }
+  .lg { height: 36px; padding: 0 10px; display: flex; align-items: center; gap: 10px; border-radius: 8px; font-size: calc(13.5px * var(--k)); transition: background-color .12s; }
   .lg:hover, .lg.lit { background: rgba(255, 255, 255, .06); }
   .dot { width: 8px; height: 8px; border-radius: 50%; margin-left: 4px; flex: none; }
   .nm { font-weight: 500; color: #fff; transition: color .15s; }
   .nm.off { color: rgba(255, 255, 255, .55); }
-  .pc { padding: 0 6px; border-radius: var(--corner-sm); background: rgba(255, 255, 255, .08); font-size: calc(11px * var(--k)); color: rgba(255, 255, 255, .6); }
+  .pc { padding: 0 6px; border-radius: 4px; background: rgba(255, 255, 255, .08); font-size: calc(11px * var(--k)); color: rgba(255, 255, 255, .6); }
   .fl { flex: 1; }
   .sz { font-size: calc(12.5px * var(--k)); font-weight: 500; color: rgba(255, 255, 255, .85); }
   .sz.off { color: rgba(255, 255, 255, .45); }
@@ -265,7 +265,7 @@
   .num { font-size: calc(22px * var(--k)); font-weight: 700; color: #fff; }
   .un { font-size: calc(10.5px * var(--k)); color: rgba(255, 255, 255, .6); }
   .cap { font-size: calc(12px * var(--k)); color: rgba(255, 255, 255, .6); }
-  .badge { padding: 2px 8px; border-radius: var(--corner-sm); background: rgba(255, 255, 255, .07); font-size: calc(12px * var(--k)); color: rgba(255, 255, 255, .75); }
+  .badge { padding: 2px 8px; border-radius: 6px; background: rgba(255, 255, 255, .07); font-size: calc(12px * var(--k)); color: rgba(255, 255, 255, .75); }
   .stops { display: flex; padding: 4px 0 2px; }
   .stop { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 10px; }
   .trk { position: relative; width: 100%; height: 18px; display: flex; align-items: center; }
@@ -289,9 +289,9 @@
   .stop:hover .sl { color: rgba(255, 255, 255, .85); }
   .sl.on { font-weight: 600; color: #fff; }
   .act { padding-top: 2px; display: flex; flex-wrap: wrap; gap: 10px; }
-  .clr { flex: 1 1 200px; height: 40px; display: flex; align-items: center; justify-content: center; border-radius: var(--corner-control); background: #fff; font-size: calc(13.5px * var(--k)); font-weight: 500; color: #000; transition: opacity .15s; }
+  .clr { flex: 1 1 200px; height: 40px; display: flex; align-items: center; justify-content: center; border-radius: 10px; background: #fff; font-size: calc(13.5px * var(--k)); font-weight: 500; color: #000; transition: opacity .15s; }
   .clr:hover:not(:disabled) { opacity: .88; }
   .clr:disabled { opacity: .4; cursor: default; }
-  .opn { flex: none; height: 40px; padding: 0 18px; display: flex; align-items: center; gap: 8px; border-radius: var(--corner-control); background: rgba(255, 255, 255, .07); font-size: calc(13.5px * var(--k)); font-weight: 500; color: #fff; transition: background-color .12s; }
+  .opn { flex: none; height: 40px; padding: 0 18px; display: flex; align-items: center; gap: 8px; border-radius: 10px; background: rgba(255, 255, 255, .07); font-size: calc(13.5px * var(--k)); font-weight: 500; color: #fff; transition: background-color .12s; }
   .opn:hover { background: rgba(255, 255, 255, .12); }
 </style>

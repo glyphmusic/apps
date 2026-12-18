@@ -60,7 +60,7 @@
     flex-direction: column;
     gap: 10px;
     padding: 12px;
-    border-radius: var(--corner-control);
+    border-radius: 10px;
     background: #0b0b0b;
     border: 0;
     text-align: left;
@@ -76,13 +76,13 @@
     grid-template-columns: repeat(2, 1fr);
     gap: 5px 10px;
     padding: 8px 10px;
-    border-radius: var(--corner-control);
+    border-radius: 7px;
     background: rgba(255, 255, 255, .03);
   }
   .track { display: flex; align-items: center; gap: 6px; }
   .dot { width: 7px; height: 7px; border-radius: 50%; flex: none; opacity: .82; }
   .opt.on .dot { opacity: 1; }
-  .bar { height: 4px; border-radius: 999px; background: rgba(255, 255, 255, .24); }
+  .bar { height: 4px; border-radius: 2px; background: rgba(255, 255, 255, .24); }
   .opt.on .bar { background: rgba(255, 255, 255, .42); }
 
   .meta { display: flex; flex-direction: column; gap: 2px; }

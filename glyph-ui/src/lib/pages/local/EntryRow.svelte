@@ -20,9 +20,9 @@
 </div>
 
 <style>
-  .er { display: flex; align-items: center; gap: 14px; height: 56px; padding: 0 10px; border-radius: var(--corner-md); cursor: pointer; transition: background-color .12s ease-out; animation: fade-in .25s ease-out both; }
+  .er { display: flex; align-items: center; gap: 14px; height: 56px; padding: 0 10px; border-radius: 8px; cursor: pointer; transition: background-color .12s ease-out; animation: fade-in .25s ease-out both; }
   .er:hover { background: rgba(255, 255, 255, .05); }
-  .ia { flex: none; width: 40px; height: 40px; border-radius: var(--corner-control); background: rgba(var(--ink), .08); display: grid; place-items: center; }
+  .ia { flex: none; width: 40px; height: 40px; border-radius: 6px; background: rgba(var(--ink), .08); display: grid; place-items: center; }
   .tx { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
   .n { font-size: var(--md); color: var(--text); }
   .s { font-size: var(--sm); color: var(--dim); }

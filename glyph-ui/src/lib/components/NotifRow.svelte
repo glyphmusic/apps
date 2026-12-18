@@ -258,7 +258,7 @@
 </div>
 
 <style>
-  .row { position: relative; border-radius: var(--corner-control); transition: background-color .14s ease-out; touch-action: pan-y; }
+  .row { position: relative; border-radius: 12px; transition: background-color .14s ease-out; touch-action: pan-y; }
   .row.settle { transition: background-color .14s ease-out, transform .17s var(--ease), opacity .17s var(--ease); }
   .row:hover { background: rgba(255, 255, 255, .06); }
   .main { display: flex; align-items: flex-start; gap: 12px; padding: 11px 12px; text-align: left; cursor: pointer; border-radius: inherit; outline: none; }
@@ -266,11 +266,11 @@
   .row.compact .main { padding: 9px 10px; gap: 11px; }
   .lead { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 38px; }
   .row.compact .lead { width: 34px; }
-  .cov { width: 38px; height: 38px; border-radius: var(--corner-md); object-fit: cover; background: rgba(255, 255, 255, .08); display: grid; place-items: center; color: var(--dim); }
+  .cov { width: 38px; height: 38px; border-radius: 8px; object-fit: cover; background: rgba(255, 255, 255, .08); display: grid; place-items: center; color: var(--dim); }
   .row.compact .cov { width: 34px; height: 34px; }
   .stack { position: relative; width: 38px; height: 38px; }
   .row.compact .stack { width: 34px; height: 34px; }
-  .cov.st { position: absolute; width: 28px; height: 28px; top: calc(var(--i) * 4px); left: calc(var(--i) * 4px); border-radius: var(--corner-control); box-shadow: 0 0 0 2px var(--notif-ring, #202024); }
+  .cov.st { position: absolute; width: 28px; height: 28px; top: calc(var(--i) * 4px); left: calc(var(--i) * 4px); border-radius: 6px; box-shadow: 0 0 0 2px var(--notif-ring, #202024); }
   .pfp { position: relative; display: inline-flex; }
   .pfp-link { padding: 0; border-radius: 50%; cursor: pointer; transition: filter .12s ease-out; }
   .pfp-link:hover, .pfp-link:focus-visible { filter: brightness(1.12); }
@@ -288,19 +288,19 @@
   .trunc { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .mention { font-weight: 600; color: #fff; }
   .target-link { font-weight: 600; color: rgba(255, 255, 255, .96); }
-  .inline-link { display: inline; padding: 0; border: 0; background: none; font-size: inherit; line-height: inherit; text-align: left; cursor: pointer; border-radius: var(--corner-sm); }
+  .inline-link { display: inline; padding: 0; border: 0; background: none; font-size: inherit; line-height: inherit; text-align: left; cursor: pointer; border-radius: 4px; }
   .inline-link:hover, .inline-link:focus-visible { text-decoration: underline; text-underline-offset: 2px; color: #fff; }
-  .code-chip { display: inline-flex; align-items: center; gap: 2px; padding: 0 2px 0 6px; margin: 0 1px; border-radius: var(--corner-control); background: rgba(255, 255, 255, .1); color: #fff; font-weight: 600; letter-spacing: .04em; vertical-align: baseline; line-height: 1.5; }
-  .copy { width: 18px; height: 18px; border-radius: var(--corner-sm); display: inline-grid; place-items: center; color: var(--dim); transition: background-color .12s, color .12s; }
+  .code-chip { display: inline-flex; align-items: center; gap: 2px; padding: 0 2px 0 6px; margin: 0 1px; border-radius: 6px; background: rgba(255, 255, 255, .1); color: #fff; font-weight: 600; letter-spacing: .04em; vertical-align: baseline; line-height: 1.5; }
+  .copy { width: 18px; height: 18px; border-radius: 4px; display: inline-grid; place-items: center; color: var(--dim); transition: background-color .12s, color .12s; }
   .copy:hover { background: rgba(255, 255, 255, .12); color: #fff; }
   .copy.copied { color: var(--accent); }
   .ask { display: flex; gap: 6px; margin-top: 6px; }
-  .btn { height: 28px; padding: 0 12px; border-radius: var(--corner-control); font-size: calc(12px * var(--k)); font-weight: 600; background: rgba(255, 255, 255, .08); color: rgba(255, 255, 255, .85); transition: background-color .12s, filter .12s; }
+  .btn { height: 28px; padding: 0 12px; border-radius: 8px; font-size: calc(12px * var(--k)); font-weight: 600; background: rgba(255, 255, 255, .08); color: rgba(255, 255, 255, .85); transition: background-color .12s, filter .12s; }
   .btn:hover { background: rgba(255, 255, 255, .14); }
   .btn.pri { background: var(--accent); color: #fff; }
   .btn.pri:hover { filter: brightness(1.1); }
   .meta { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-  .pill { display: inline-flex; align-items: center; gap: 5px; height: 18px; padding: 0 7px; border-radius: var(--corner-control); background: rgba(255, 255, 255, .07); font-size: calc(10.5px * var(--k)); font-weight: 600; color: rgba(255, 255, 255, .5); }
+  .pill { display: inline-flex; align-items: center; gap: 5px; height: 18px; padding: 0 7px; border-radius: 99px; background: rgba(255, 255, 255, .07); font-size: calc(10.5px * var(--k)); font-weight: 600; color: rgba(255, 255, 255, .5); }
   .pill.live { background: color-mix(in srgb, var(--ok) 15%, transparent); color: var(--ok); }
   .pulse { width: 6px; height: 6px; border-radius: 50%; background: currentColor; animation: pulse 1.6s ease-in-out infinite; }
   @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: .35; } }
@@ -310,7 +310,7 @@
   .old .code-chip { background: rgba(255, 255, 255, .05); color: rgba(255, 255, 255, .5); text-decoration: line-through; text-decoration-color: rgba(255, 255, 255, .3); }
   .old .pfp { filter: grayscale(1); opacity: .6; }
   .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); flex: none; margin-top: 6px; }
-  .dismiss { position: absolute; top: 8px; right: 8px; width: 26px; height: 26px; border-radius: var(--corner-control); display: grid; place-items: center; background: #2a2a2f; color: rgba(255, 255, 255, .5); opacity: 0; transition: opacity .12s ease-out, background-color .12s ease-out, color .12s ease-out; }
+  .dismiss { position: absolute; top: 8px; right: 8px; width: 26px; height: 26px; border-radius: 7px; display: grid; place-items: center; background: #2a2a2f; color: rgba(255, 255, 255, .5); opacity: 0; transition: opacity .12s ease-out, background-color .12s ease-out, color .12s ease-out; }
   .row:hover .dismiss, .dismiss:focus-visible { opacity: 1; }
   .dismiss:hover { background: #34343a; color: #fff; }
   /* Phones: no hover, so the x stays visible (quiet, beside the text). */

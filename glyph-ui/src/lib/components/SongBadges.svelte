@@ -38,7 +38,7 @@
   button { position: relative; border: 0; margin: 0; cursor: default; }
   .e { padding: 0; }
   button::before { content: ""; position: absolute; inset: -8px -4px; }
-  .e { flex: none; width: 14px; height: 14px; border-radius: var(--corner-sm); background: rgba(255, 255, 255, .4); color: rgba(0, 0, 0, .85); font: 700 calc(9px * var(--k))/14px var(--font); text-align: center; font-style: normal; }
+  .e { flex: none; width: 14px; height: 14px; border-radius: 3px; background: rgba(255, 255, 255, .4); color: rgba(0, 0, 0, .85); font: 700 calc(9px * var(--k))/14px var(--font); text-align: center; font-style: normal; }
   .e.unk { background: rgba(255, 255, 255, .12); color: rgba(255, 255, 255, .6); }
-  .sp { flex: none; display: inline-flex; align-items: center; gap: 3px; height: 15px; padding: 0 5px; border-radius: var(--corner-sm); background: rgba(255, 255, 255, .1); color: rgba(255, 255, 255, .8); font: 500 calc(10.5px * var(--k))/15px var(--font); font-style: normal; }
+  .sp { flex: none; display: inline-flex; align-items: center; gap: 3px; height: 15px; padding: 0 5px; border-radius: 4px; background: rgba(255, 255, 255, .1); color: rgba(255, 255, 255, .8); font: 500 calc(10.5px * var(--k))/15px var(--font); font-style: normal; }
 </style>

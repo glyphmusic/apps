@@ -66,7 +66,7 @@
 <style>
   .stage {
     padding: 14px;
-    border-radius: var(--corner-md);
+    border-radius: 10px;
     background: #0a0a0c;
     display: flex;
     justify-content: center;
@@ -91,7 +91,7 @@
   .np-cov {
     width: 62px;
     height: 62px;
-    border-radius: var(--corner-md);
+    border-radius: 8px;
     background: linear-gradient(135deg, color-mix(in srgb, var(--accent) 34%, #181818), rgba(255, 255, 255, .07));
     display: grid;
     place-items: center;
@@ -111,12 +111,12 @@
     align-items: flex-start;
     gap: 3px;
   }
-  .t1 { width: 82%; height: 4.5px; border-radius: var(--corner-sm); background: rgba(255, 255, 255, .6); }
-  .t2 { width: 54%; height: 3.5px; border-radius: var(--corner-sm); background: rgba(255, 255, 255, .28); }
+  .t1 { width: 82%; height: 4.5px; border-radius: 2px; background: rgba(255, 255, 255, .6); }
+  .t2 { width: 54%; height: 3.5px; border-radius: 2px; background: rgba(255, 255, 255, .28); }
   .np-seek {
     width: 100%;
     height: 2.5px;
-    border-radius: 999px;
+    border-radius: 2px;
     background: rgba(255, 255, 255, .14);
     overflow: hidden;
   }
@@ -131,7 +131,7 @@
     flex: none;
     width: 20px;
     height: 20px;
-    border-radius: var(--corner-sm);
+    border-radius: 6px;
     background: rgba(255, 255, 255, .05);
     display: grid;
     place-items: center;
@@ -146,10 +146,10 @@
     flex-direction: column;
     gap: 8px;
     padding: 8px 12px;
-    border-radius: var(--corner-md);
+    border-radius: 8px;
     background: rgba(255, 255, 255, .03);
   }
-  .ll { height: 5px; border-radius: var(--corner-sm); background: rgba(255, 255, 255, .16); }
+  .ll { height: 5px; border-radius: 3px; background: rgba(255, 255, 255, .16); }
   .ll.active { background: #fff; height: 6px; box-shadow: 0 0 10px color-mix(in srgb, var(--accent) 45%, transparent); }
   .ll.w70 { width: 70%; }
   .ll.w85 { width: 88%; }

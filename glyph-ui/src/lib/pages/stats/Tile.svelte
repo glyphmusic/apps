@@ -21,7 +21,7 @@
 </div>
 
 <style>
-  .tile { flex: 1; min-width: 150px; padding: 16px 18px; border-radius: var(--corner-md); background: var(--card); display: flex; flex-direction: column; gap: 6px; animation: rise-in .3s var(--ease) both; }
+  .tile { flex: 1; min-width: 150px; padding: 16px 18px; border-radius: 12px; background: var(--card); display: flex; flex-direction: column; gap: 6px; animation: rise-in .3s var(--ease) both; }
   .l { font-size: var(--sm); font-weight: 500; color: var(--dim); }
   .v { font-size: calc(26px * var(--k)); font-weight: 700; color: var(--text); letter-spacing: -.01em; }
   .vr { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; }

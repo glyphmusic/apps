@@ -49,7 +49,7 @@
     top: 0,
     width: 0,
     height: 0,
-    radius: 8,
+    radius: 10,
   });
 
   function done() {
@@ -325,7 +325,7 @@
     z-index: 96;
     width: min(308px, calc(100vw - 32px));
     padding: 15px 16px 13px;
-    border-radius: var(--corner-md);
+    border-radius: 14px;
     background: #202024;
     border: 1px solid rgba(255, 255, 255, .07);
     box-shadow: 0 20px 48px rgba(0, 0, 0, .72);
@@ -360,7 +360,7 @@
   }
   .head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
   .title { font-size: calc(14px * var(--k)); font-weight: 600; color: rgba(255, 255, 255, .95); }
-  .x { width: 24px; height: 24px; border-radius: var(--corner-control); display: grid; place-items: center; color: rgba(255, 255, 255, .45); transition: background-color .12s, color .12s; flex: none; }
+  .x { width: 24px; height: 24px; border-radius: 6px; display: grid; place-items: center; color: rgba(255, 255, 255, .45); transition: background-color .12s, color .12s; flex: none; }
   .x:hover { background: rgba(255, 255, 255, .08); color: #fff; }
   .body { margin: 0; font-size: calc(12.5px * var(--k)); line-height: 1.48; color: rgba(255, 255, 255, .64); }
   .foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 6px; }
@@ -369,7 +369,7 @@
     width: 6px;
     height: 6px;
     padding: 0;
-    border-radius: 999px;
+    border-radius: 99px;
     background: rgba(255, 255, 255, .20);
     cursor: pointer;
     transition: width .22s var(--ease), background-color .18s ease-out;
@@ -377,8 +377,8 @@
   .dot:hover { background: rgba(255, 255, 255, .45); }
   .dot.on { width: 16px; background: var(--accent); }
   .acts { display: flex; align-items: center; gap: 6px; margin-left: auto; }
-  .back { height: 29px; padding: 0 11px; border-radius: var(--corner-control); background: rgba(255, 255, 255, .06); font-size: calc(12px * var(--k)); color: rgba(255, 255, 255, .74); transition: background-color .12s, color .12s; }
+  .back { height: 29px; padding: 0 11px; border-radius: 8px; background: rgba(255, 255, 255, .06); font-size: calc(12px * var(--k)); color: rgba(255, 255, 255, .74); transition: background-color .12s, color .12s; }
   .back:hover { background: rgba(255, 255, 255, .11); color: #fff; }
-  .ok { height: 29px; padding: 0 13px; border-radius: var(--corner-control); background: #fff; font-size: calc(12px * var(--k)); font-weight: 600; color: #0c0c0c; transition: opacity .12s; }
+  .ok { height: 29px; padding: 0 13px; border-radius: 8px; background: #fff; font-size: calc(12px * var(--k)); font-weight: 600; color: #0c0c0c; transition: opacity .12s; }
   .ok:hover { opacity: .9; }
 </style>

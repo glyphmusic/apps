@@ -246,7 +246,7 @@
     flex: none;
     height: 20px;
     padding: 0 7px;
-    border-radius: var(--corner-sm);
+    border-radius: 5px;
     background: #222227;
     color: var(--dim);
     font-size: calc(11px * var(--k));
@@ -266,7 +266,7 @@
     gap: 6px;
     height: 32px;
     padding: 0 12px;
-    border-radius: var(--corner-control);
+    border-radius: 8px;
     background: #1a1a1e;
     color: var(--dim);
     font-size: calc(12.5px * var(--k));
@@ -282,7 +282,7 @@
     width: 348px;
     max-height: 100%;
     height: 100%;
-    border-radius: var(--corner-lg);
+    border-radius: 12px;
     background: #131316;
     display: flex;
     flex-direction: column;
@@ -299,7 +299,7 @@
   .pcnt {
     height: 20px;
     padding: 0 7px;
-    border-radius: var(--corner-control);
+    border-radius: 99px;
     background: #222227;
     color: var(--dim);
     font-size: calc(11px * var(--k));
@@ -317,7 +317,7 @@
     display: flex;
     align-items: center;
     background: #1c1c21;
-    border-radius: var(--corner-control);
+    border-radius: 8px;
     height: 34px;
     padding: 0 6px 0 10px;
     gap: 8px;
@@ -336,7 +336,7 @@
   .clr {
     width: 22px;
     height: 22px;
-    border-radius: var(--corner-control);
+    border-radius: 6px;
     display: grid;
     place-items: center;
     color: var(--dim);
@@ -353,7 +353,7 @@
   .fpill {
     height: 26px;
     padding: 0 10px;
-    border-radius: var(--corner-control);
+    border-radius: 7px;
     background: #1c1c21;
     color: var(--dim);
     font-size: calc(12px * var(--k));
@@ -378,7 +378,7 @@
     align-items: flex-start;
     gap: 10px;
     padding: 7px;
-    border-radius: var(--corner-control);
+    border-radius: 9px;
     text-align: left;
     transition: background-color .14s ease-out;
   }
@@ -390,7 +390,7 @@
     flex: none;
     width: 104px;
     height: 58px;
-    border-radius: var(--corner-sm);
+    border-radius: 6px;
     overflow: hidden;
     background: #1c1c20;
   }
@@ -401,7 +401,7 @@
     right: 4px;
     bottom: 4px;
     padding: 1px 5px;
-    border-radius: var(--corner-sm);
+    border-radius: 4px;
     background: rgba(8, 8, 10, .86);
     color: #fff;
     font-size: calc(10.5px * var(--k));
@@ -413,7 +413,7 @@
     top: 5px;
     width: 18px;
     height: 18px;
-    border-radius: var(--corner-sm);
+    border-radius: 5px;
     background: var(--accent);
     display: grid;
     place-items: center;
@@ -445,7 +445,7 @@
   .vrow-kind {
     flex: none;
     padding: 1px 6px;
-    border-radius: var(--corner-sm);
+    border-radius: 4px;
     background: #1e1e23;
     color: var(--dim);
     font-size: calc(10.5px * var(--k));

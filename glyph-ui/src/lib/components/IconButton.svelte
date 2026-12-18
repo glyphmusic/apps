@@ -21,7 +21,7 @@
 </button>
 
 <style>
-  .ib { flex: none; display: grid; place-items: center; border-radius: var(--corner-control); transition: background-color .12s ease-out, color .15s ease-out; }
+  .ib { flex: none; display: grid; place-items: center; border-radius: 8px; transition: background-color .12s ease-out, color .15s ease-out; }
   .ib:hover { background: var(--hover); }
   .ib:active { background: var(--active); }
   .ib:disabled { opacity: .4; pointer-events: none; }

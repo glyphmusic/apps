@@ -430,7 +430,7 @@
     // Fading the entire sheet from zero makes WebView raster it mid-slide.
     if (bleedMotion) return bleedMotion;
     const radius = getComputedStyle(mini).borderTopLeftRadius;
-    const round = 12 * cornerK();
+    const round = 22 * cornerK();
     const right = innerWidth - bar.right;
     const bottom = innerHeight - top - bar.height;
     expansion.push(sheet.animate([
@@ -968,7 +968,7 @@
 <div class="viewport" bind:this={viewport} class:zoom={androidZoom} class:parked inert={parked} class:closing={!phone.npOpen && !parked}>
 <div class="sheet" bind:this={sheet} class:bleed={fullBleed} class:moving data-part="now-playing"
   class:entering={!settled} class:revealing={settled && !decorationsReady && !fx.reduce}
-  style:border-radius={moving && (!fullBleed || pull > 0 || phone.npRise > 0) ? `${cornerPx(12)} ${cornerPx(12)} 0 0` : undefined}>
+  style:border-radius={moving && (!fullBleed || pull > 0 || phone.npRise > 0) ? `${cornerPx(22)} ${cornerPx(22)} 0 0` : undefined}>
   <div class="glow" style:opacity={coverGlow || peekGlow ? (app.videoMode ? 0.3 : Math.max(0.16, 1 - sk * 0.84)) : 0}>
     <div class="glow-base" class:settle={carSettling} class:instant={fx.reduce} style:opacity={1 - peekK}>
       <div class="glow-l" class:on={glowSlot === 0 && !!glowSlots[0]} class:instant={fx.reduce} style:background={glowSlots[0]}></div>
@@ -1204,7 +1204,7 @@
     width: 38px;
     height: 38px;
     margin: 0 10px;
-    border-radius: var(--corner-control);
+    border-radius: 8px;
     background: rgba(24, 24, 28, .54);
     display: grid;
     place-items: center;
@@ -1253,11 +1253,11 @@
   .opening-artwork { position: absolute; inset: 0 0 auto; z-index: 41; overflow: hidden; pointer-events: none; }
   .opening-artwork canvas { display: block; width: 100%; aspect-ratio: 1; opacity: 0; }
   .parked .opening-artwork canvas { opacity: 1; will-change: transform, opacity; }
-  .viewport:global(.folding) { overflow: clip; border-radius: 0 0 var(--corner-lg) var(--corner-lg); }
+  .viewport:global(.folding) { overflow: clip; border-radius: 0 0 22px 22px; }
   /* Block taps above the closing player without changing its children. */
   .viewport.closing::after { content: ""; position: absolute; inset: 0; z-index: 41; pointer-events: auto; touch-action: none; }
   .sheet { pointer-events: auto; }
-  .viewport:global(.folding) .sheet { border-radius: var(--corner-lg) var(--corner-lg) 0 0; }
+  .viewport:global(.folding) .sheet { border-radius: 22px 22px 0 0; }
   .bottom-fade {
     position: absolute; inset: auto 0 0; height: 18px; z-index: 2;
     pointer-events: none; background: linear-gradient(transparent, #080808);
@@ -1294,7 +1294,7 @@
   .from { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; }
   .pf { font-size: calc(11.5px * var(--k)); color: var(--dim); }
   .pn { max-width: 100%; font-size: calc(13.5px * var(--k)); font-weight: 700; color: var(--text); }
-  .from.link { padding: 2px 8px; border-radius: var(--corner-control); transition: background-color .12s ease-out, transform .14s var(--ease); }
+  .from.link { padding: 2px 8px; border-radius: 8px; transition: background-color .12s ease-out, transform .14s var(--ease); }
   .from.link:active { background: rgba(255, 255, 255, .08); transform: scale(.97); }
   .pn-row { max-width: 100%; min-width: 0; display: flex; align-items: center; gap: 2px; }
   .mb { position: absolute; inset: var(--safe-top, env(safe-area-inset-top)) 0 0; padding: 0 8px 0 16px; display: flex; align-items: center; gap: 10px; text-align: left; }
@@ -1303,7 +1303,7 @@
   .a { font-size: var(--sm); color: var(--dim); }
   .dev { display: flex; align-items: center; gap: 5px; font-size: calc(12px * var(--k)); color: var(--accent); }
   .p34 { flex: none; width: 34px; height: 34px; border-radius: 50%; background: #fff; display: grid; place-items: center; }
-  .prog { position: absolute; left: 16px; right: 16px; bottom: 0; height: 2px; border-radius: 999px; background: rgba(255, 255, 255, .12); }
+  .prog { position: absolute; left: 16px; right: 16px; bottom: 0; height: 2px; border-radius: 1px; background: rgba(255, 255, 255, .12); }
   .prog i { display: block; transform-origin: left; will-change: transform; height: 100%; background: #fff; border-radius: inherit; }
   .body { position: relative; z-index: 1; flex: 1; min-height: 0; overscroll-behavior-y: contain; }
   /* Avoid rasterizing the entire scroll surface as the player scales.
@@ -1320,7 +1320,7 @@
   .low .art { display: block; flex: none; }
   .low .art:has(.vstage) { flex: 0 0 50%; }
   .sheet.moving .car { overflow: hidden; }
-  .low .car { overflow: hidden; border-radius: var(--corner-control); }
+  .low .car { overflow: hidden; border-radius: 8px; }
   .low .info { flex: 1; }
   .low .info > :first-child { margin-top: 0 !important; }
   .vactions {
@@ -1333,7 +1333,7 @@
     flex: 1;
     height: 36px;
     padding: 0 12px;
-    border-radius: var(--corner-control);
+    border-radius: 9px;
     background: #1b1b20;
     color: var(--text);
     font-size: calc(13px * var(--k));
@@ -1377,11 +1377,11 @@
   .seek-bar { position: relative; }
   .times { display: flex; align-items: center; justify-content: space-between; font-size: calc(11.5px * var(--k)); color: var(--faint); }
   .loop { display: inline-flex; align-items: center; gap: 2px; min-width: 0; }
-  .loop-pill { display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 10px; border-radius: var(--corner-control); background: rgba(255, 255, 255, .06); color: var(--dim); font-size: calc(11px * var(--k)); font-weight: 600; white-space: nowrap; transition: background .18s, color .18s; }
+  .loop-pill { display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 10px; border-radius: 8px; background: rgba(255, 255, 255, .06); color: var(--dim); font-size: calc(11px * var(--k)); font-weight: 600; white-space: nowrap; transition: background .18s, color .18s; }
   .loop-pill.on { background: color-mix(in srgb, var(--accent) 18%, rgba(255, 255, 255, .06)); color: var(--accent); }
   .loop-pill.saved { background: color-mix(in srgb, var(--accent) 30%, rgba(255, 255, 255, .06)); }
   .loop-pill:active, .loop-x:active { opacity: .7; }
-  .loop-x { width: 28px; height: 26px; display: grid; place-items: center; border-radius: var(--corner-control); }
+  .loop-x { width: 28px; height: 26px; display: grid; place-items: center; border-radius: 8px; }
   .transport { margin-top: 10px; display: flex; align-items: center; justify-content: space-between; }
   .side { width: 40px; height: 40px; display: grid; place-items: center; transition: transform .26s var(--ease-spring); }
   .side:global(.pressing) { transform: scale(.86); transition-duration: .09s; transition-timing-function: var(--ease); }
@@ -1391,12 +1391,12 @@
   .tools :global(.ib:last-child) { margin-right: -8px; }
   .dv { flex: 1; min-width: 0; height: 40px; display: flex; align-items: center; gap: 8px; font-size: calc(12.5px * var(--k)); font-weight: 500; color: var(--dim); }
   .dv.on { color: var(--accent); }
-  .card { margin-top: 16px; padding: 16px; border-radius: var(--corner-md); background: rgba(255, 255, 255, .07); display: flex; flex-direction: column; gap: 10px; }
+  .card { margin-top: 16px; padding: 16px; border-radius: 12px; background: rgba(255, 255, 255, .07); display: flex; flex-direction: column; gap: 10px; }
   .card.ly { margin-top: 22px; height: 252px; gap: 6px; overflow: hidden; }
   .card.q { gap: 4px; }
   .ch { flex: none; display: flex; align-items: center; justify-content: space-between; }
   .ch b { font-size: calc(16px * var(--k)); color: #fff; }
-  .ex { width: 32px; height: 32px; border-radius: var(--corner-control); background: rgba(0, 0, 0, .25); display: grid; place-items: center; }
+  .ex { width: 32px; height: 32px; border-radius: 8px; background: rgba(0, 0, 0, .25); display: grid; place-items: center; }
   .ly-scroll { position: relative; flex: 1; min-height: 0; padding: 12px 0 36px; display: flex; flex-direction: column; gap: 10px; scrollbar-width: none; }
   .ly-scroll::-webkit-scrollbar { display: none; }
   .ll { font-size: calc(19px * var(--k)); line-height: 1.28; font-weight: 700; color: rgba(255, 255, 255, .4); transition: color .24s; }
@@ -1404,7 +1404,7 @@
   .ll.on { color: #fff; }
   .plain { white-space: pre-line; font-size: calc(17px * var(--k)); font-weight: 500; color: rgba(255, 255, 255, .8); }
   .oq { height: 32px; padding-left: 10px; display: flex; align-items: center; gap: 2px; font-size: calc(12.5px * var(--k)); color: rgba(255, 255, 255, .6); }
-  .up { margin: 0 -8px; padding: 8px; border-radius: var(--corner-control); display: flex; align-items: center; gap: 12px; text-align: left; }
+  .up { margin: 0 -8px; padding: 8px; border-radius: 8px; display: flex; align-items: center; gap: 12px; text-align: left; }
   .up.off { opacity: .4; }
   .up:active { background: rgba(255, 255, 255, .06); }
   .ut { flex: 1; min-width: 0; display: flex; flex-direction: column; font-size: calc(14px * var(--k)); color: #fff; }

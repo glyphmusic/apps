@@ -10,7 +10,7 @@
 <button class="ia" aria-label={label} aria-pressed={pressed} {onclick} {oncontextmenu} use:press use:holdMenu={oncontextmenu} style:background={bg} style:color={color}><Icon {name} {size} /></button>
 
 <style>
-  .ia { flex: none; width: 40px; height: 40px; display: grid; place-items: center; border-radius: var(--corner-control); transition: background-color .12s, color .15s ease-out, transform .26s var(--ease-spring); }
+  .ia { flex: none; width: 40px; height: 40px; display: grid; place-items: center; border-radius: 10px; transition: background-color .12s, color .15s ease-out, transform .26s var(--ease-spring); }
   .ia:active { background: rgba(255, 255, 255, .08) !important; }
   .ia:global(.pressing) { transform: scale(.87); transition-duration: .09s; transition-timing-function: var(--ease); }
 </style>

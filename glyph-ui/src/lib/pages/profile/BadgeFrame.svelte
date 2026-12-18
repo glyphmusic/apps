@@ -162,13 +162,13 @@
 {/if}
 
 <style>
-  .panel { width: min(528px, 100vw - 24px); max-height: calc(100dvh - 2 * var(--titlebar-h) - 24px); overflow: auto; overscroll-behavior: contain; border-radius: var(--corner-lg); background: rgba(23,23,23,.99); display: flex; flex-direction: column; gap: 18px; font-family: var(--font); }
+  .panel { width: min(528px, 100vw - 24px); max-height: calc(100dvh - 2 * var(--titlebar-h) - 24px); overflow: auto; overscroll-behavior: contain; border-radius: 12px; background: rgba(23,23,23,.99); display: flex; flex-direction: column; gap: 18px; font-family: var(--font); }
   .head { display: flex; align-items: center; }
   .title { flex: 1; font-size: calc(20px * var(--k)); font-weight: 700; color: rgba(255,255,255,.95); }
-  .box { flex: none; align-self: center; border-radius: var(--corner-md); background: rgba(255,255,255,.04); }
+  .box { flex: none; align-self: center; border-radius: 8px; background: rgba(255,255,255,.04); }
   .stage { position: relative; display: grid; place-items: center; grid-template: 100% / 100%; width: 100%; aspect-ratio: 1; }
   .stage :global(.av-wrap) { max-width: 78.125%; max-height: 78.125%; }
-  canvas { position: absolute; inset: 0; width: 100%; height: 100%; border-radius: var(--corner-md); cursor: grab; touch-action: none; }
+  canvas { position: absolute; inset: 0; width: 100%; height: 100%; border-radius: 8px; cursor: grab; touch-action: none; }
   canvas:active { cursor: grabbing; }
   .hint { text-align: center; font-size: var(--sm); color: var(--dim); }
   .slider { display: flex; align-items: center; justify-content: center; gap: 12px; }
@@ -196,7 +196,7 @@
   .m-title { margin: 0; font-size: calc(19px * var(--k)); font-weight: 600; letter-spacing: -0.01em; color: rgba(255, 255, 255, .92); text-align: center; }
   .m-stage .box { background: rgba(255, 255, 255, .04); }
   .m-acts { display: flex; align-items: center; justify-content: center; gap: 10px; }
-  .m-btn { height: 40px; padding: 0 22px; border-radius: var(--corner-control); font-size: calc(14px * var(--k)); font-weight: 600; cursor: pointer; transition: background-color .14s ease-out, opacity .14s ease-out; }
+  .m-btn { height: 40px; padding: 0 22px; border-radius: 10px; font-size: calc(14px * var(--k)); font-weight: 600; cursor: pointer; transition: background-color .14s ease-out, opacity .14s ease-out; }
   .m-cancel { background: #202022; color: rgba(255, 255, 255, .88); }
   .m-cancel:active { background: #2c2c30; }
   .m-create { padding: 0 26px; background: #fff; color: #000; }

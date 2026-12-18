@@ -404,7 +404,7 @@
                         role="button"
                         tabindex="-1"
                       >
-                        <Cover track={entry.coverTrack} size={44} />
+                        <Cover track={entry.coverTrack} size={44} radius={6} />
                         <div class="gt">
                           <div class="g1 trunc">{al.title}</div>
                           <div class="g2 trunc">{t("list.kind.album")} • {al.artist}</div>
@@ -421,7 +421,7 @@
                         tabindex="-1"
                       >
                         {#if it.kind === "song"}
-                          <Cover track={it.track} size={44} />
+                          <Cover track={it.track} size={44} radius={6} />
                         {:else if it.kind === "artist"}
                           <ArtistAvatar name={it.name} track={it.track ?? null} size={44} iconSize={20} />
                         {:else}
@@ -528,7 +528,7 @@
             {#snippet row(i)}
               {@const r = s.albums[i]}
               <div data-part="search-album" class="grow" onclick={() => app.openAlbum(r.title, r.artist, [], asTrack(r), { kind: r.kind, tracks: r.tracks })} oncontextmenu={albumMenu(r)} onkeydown={(e) => e.key === "Enter" && app.openAlbum(r.title, r.artist, [], asTrack(r), { kind: r.kind, tracks: r.tracks })} role="button" tabindex="-1">
-                <Cover track={asTrack(r)} size={44} />
+                <Cover track={asTrack(r)} size={44} radius={6} />
                 <div class="gt"><div class="g1 trunc">{r.title}</div><div class="g2 trunc">{r.artist}</div></div>
                 {#if r.tracks}<div class="gn">{tf("common.n_songs", { n: r.tracks })}</div>{/if}
               </div>
@@ -577,13 +577,13 @@
   .search { display: flex; flex-direction: column; gap: 18px; min-width: 0; }
   .chips { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
   .sugg-list { display: flex; flex-direction: column; margin: -6px 0 -4px; }
-  .sl-row { display: flex; align-items: center; gap: 14px; height: 42px; padding: 0 10px; border-radius: var(--corner-control); cursor: pointer; transition: background-color .16s ease-out; }
+  .sl-row { display: flex; align-items: center; gap: 14px; height: 42px; padding: 0 10px; border-radius: 8px; cursor: pointer; transition: background-color .16s ease-out; }
   .sl-row:hover { background: var(--card); }
   .sl-row:active:not(:has(.sl-fill:active)) { background: rgba(255, 255, 255, .08); }
   .sl-tx { flex: 1; min-width: 0; font-size: var(--md); }
   .sl-q { color: var(--dim); }
   .sl-hi { color: var(--text); font-weight: 500; }
-  .sl-fill { flex: none; width: 34px; height: 34px; border-radius: var(--corner-control); display: grid; place-items: center; transition: background-color .12s; }
+  .sl-fill { flex: none; width: 34px; height: 34px; border-radius: 8px; display: grid; place-items: center; transition: background-color .12s; }
   .sl-fill:hover { background: rgba(255, 255, 255, .08); }
   .sl-fill:active { background: rgba(255, 255, 255, .14); }
   :global(html.compact) .sl-row { height: 44px; padding: 0 4px; }
@@ -593,7 +593,7 @@
   .skel { padding-top: 8px; }
   .r { content-visibility: auto; contain-intrinsic-size: auto 56px; }
   /* artist row: gap 14, py 6, pl 6, pr 10, radius 8, hover card colour */
-  .arow, .grow { display: flex; align-items: center; gap: 14px; padding: 6px 10px 6px 6px; border-radius: var(--corner-md); cursor: pointer; transition: background-color .24s ease-out; }
+  .arow, .grow { display: flex; align-items: center; gap: 14px; padding: 6px 10px 6px 6px; border-radius: 8px; cursor: pointer; transition: background-color .24s ease-out; }
   .arow:hover:not(:has(.fb:hover, .fb:active)), .grow:hover { background: var(--card); transition-duration: .12s; }
   .arow:active:not(:has(.fb:active)), .grow:active { background: rgba(255, 255, 255, .08); transition-duration: .08s; }
   :global(html.compact) .arow, :global(html.compact) .grow { padding: 6px 4px; }
@@ -604,7 +604,7 @@
   .g1 { font-size: var(--md); }
   .g2 { font-size: var(--sm); color: var(--dim); }
   .gn { font-size: var(--sm); color: var(--dim); }
-  .pcov { flex: none; width: 44px; height: 44px; border-radius: var(--corner-control); overflow: hidden; display: grid; place-items: center; background: rgba(255, 255, 255, .06); }
+  .pcov { flex: none; width: 44px; height: 44px; border-radius: 6px; overflow: hidden; display: grid; place-items: center; background: rgba(255, 255, 255, .06); }
   .pcov img { width: 100%; height: 100%; object-fit: cover; animation: fade-in .3s var(--ease) both; }
   /* lyric hits */
   .lyr { display: flex; flex-direction: column; gap: 2px; padding-bottom: 10px; }
@@ -612,8 +612,8 @@
   .hist { display: flex; flex-direction: column; gap: 4px; }
   .stage { display: grid; }
   .slot { grid-area: 1 / 1; min-width: 0; }
-  .ph { flex: none; width: 44px; height: 44px; border-radius: var(--corner-sm); background: rgba(255, 255, 255, .08); display: grid; place-items: center; }
-  .x { flex: none; width: 32px; height: 32px; border-radius: var(--corner-control); display: grid; place-items: center; transition: background-color .12s; }
+  .ph { flex: none; width: 44px; height: 44px; border-radius: 6px; background: rgba(255, 255, 255, .08); display: grid; place-items: center; }
+  .x { flex: none; width: 32px; height: 32px; border-radius: 8px; display: grid; place-items: center; transition: background-color .12s; }
   .x:hover { background: rgba(255, 255, 255, .08); }
   .foot { display: flex; flex-direction: column; gap: 4px; }
   .part { display: flex; flex-direction: column; gap: 8px; }

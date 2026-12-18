@@ -221,7 +221,7 @@
   <div class="mini bar" data-part="mini-player" use:liquid={pipWindow ? false : "bar"} transition:fade|global={{ duration: 150 }} oncontextmenu={menu} role="presentation" class:pip={!!pipWindow} class:win={windowed} style:left="{left}px" style:top="{top}px" style:width="{windowed ? '100%' : `${MINI_W}px`}" style:height="{windowed ? '100%' : `${MINI_H}px`}">
     <div class="grp">
       <div class="art" onpointerdown={grab} role="presentation">
-        {#if cur}<Cover track={cur} size={34} />{:else}<span class="ph"><Icon name="music-2" size={16} color="var(--faint)" /></span>{/if}
+        {#if cur}<Cover track={cur} size={34} radius={6} />{:else}<span class="ph"><Icon name="music-2" size={16} color="var(--faint)" /></span>{/if}
         <button class="exp" aria-label={t("ctl.mini.card")} use:tip={t("ctl.mini.card")} onpointerdown={(e) => e.stopPropagation()} onclick={() => setBig(true)}><Icon name="maximize-2" size={14} color="#fff" /></button>
       </div>
       <div class="tx">
@@ -299,15 +299,15 @@
 {/if}
 
 <style>
-  .mini { position: fixed; z-index: 80; border-radius: var(--corner-lg); overflow: hidden; font-family: var(--font); color: var(--text); animation: rise-in .25s var(--ease); --ink: 242, 242, 242; }
+  .mini { position: fixed; z-index: 80; border-radius: 12px; overflow: hidden; font-family: var(--font); color: var(--text); animation: rise-in .25s var(--ease); --ink: 242, 242, 242; }
   .mini.win { animation: none; }
   .mini.pip { border-radius: 0; }
   /* ---- bar ---- */
   .bar { display: flex; align-items: center; gap: 2px; padding: 0 8px 0 9px; background: hsl(0 0% 6% / .98); }
   .grp { flex: 1; min-width: 0; height: 100%; display: flex; align-items: center; gap: 10px; }
   .art { position: relative; flex: none; width: 34px; height: 34px; cursor: grab; }
-  .ph { width: 34px; height: 34px; border-radius: var(--corner-sm); background: var(--card); display: grid; place-items: center; }
-  .exp { position: absolute; inset: 0; border-radius: var(--corner-control); background: rgba(0, 0, 0, .6); display: grid; place-items: center; opacity: 0; transition: opacity .15s; }
+  .ph { width: 34px; height: 34px; border-radius: 6px; background: var(--card); display: grid; place-items: center; }
+  .exp { position: absolute; inset: 0; border-radius: 6px; background: rgba(0, 0, 0, .6); display: grid; place-items: center; opacity: 0; transition: opacity .15s; }
   .art:hover .exp, .exp:focus-visible { opacity: 1; }
   .tx { flex: 1; min-width: 0; display: flex; flex-direction: column; }
   .t { font-size: calc(13px * var(--k)); line-height: 16px; font-weight: 600; cursor: grab; }
@@ -325,12 +325,12 @@
   .cardw.resizing { transition: none; }
   .topbar { position: absolute; top: 0; left: 0; right: 0; display: flex; align-items: flex-start; opacity: 0; transition: opacity .2s ease-out; z-index: 3; }
   .cardw:hover .topbar, .cardw:has(:focus-visible) .topbar { opacity: 1; }
-  .tbtn { width: 24px; height: 24px; display: grid; place-items: center; border-radius: var(--corner-control); color: var(--dim); transition: background-color .12s; }
+  .tbtn { width: 24px; height: 24px; display: grid; place-items: center; border-radius: 8px; color: var(--dim); transition: background-color .12s; }
   .tbtn:hover { background: var(--hover); }
   .gripbar { flex: 1; height: 100%; display: flex; align-items: center; justify-content: center; cursor: grab; }
-  .cover { position: relative; flex: none; border-radius: var(--corner-md); overflow: hidden; background: var(--card); }
+  .cover { position: relative; flex: none; border-radius: 8px; overflow: hidden; background: var(--card); }
   .cph { width: 100%; height: 100%; display: grid; place-items: center; }
-  .ov { position: absolute; inset: 0; border-radius: var(--corner-md); background: rgba(0, 0, 0, .55); display: flex; flex-direction: column; opacity: 0; transition: opacity .2s ease-out; }
+  .ov { position: absolute; inset: 0; border-radius: 8px; background: rgba(0, 0, 0, .55); display: flex; flex-direction: column; opacity: 0; transition: opacity .2s ease-out; }
   .cover:hover .ov, .cover:has(:focus-visible) .ov, .cover.pinned .ov { opacity: 1; }
   .fl { flex: 1; }
   .ctl { display: flex; align-items: center; justify-content: center; gap: 14px; }

@@ -12,7 +12,7 @@
 </button>
 
 <style>
-  .tog { flex: none; width: 36px; height: 20px; padding: 2px; border-radius: 999px; display: flex; background: rgba(255, 255, 255, .14); cursor: pointer; transition: background-color .15s ease-out; }
+  .tog { flex: none; width: 36px; height: 20px; padding: 2px; border-radius: 10px; display: flex; background: rgba(255, 255, 255, .14); cursor: pointer; transition: background-color .15s ease-out; }
   .knob { width: 16px; height: 16px; border-radius: 50%; background: rgba(255, 255, 255, .75); transition: transform .18s var(--ease), background-color .15s; }
   .on { background: #fff; }
   .on .knob { background: #000; transform: translateX(16px); }

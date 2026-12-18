@@ -39,7 +39,7 @@
   .inline { display: inline-flex; align-items: center; gap: 4px; flex: none; min-width: 0; max-width: 50%; max-height: 18px; overflow: hidden; contain: paint; vertical-align: middle; }
   [data-part="song-deco-row"] { max-width: 120px; }
   .inline .html { display: inline-flex; align-items: center; min-width: 0; overflow: hidden; white-space: nowrap; font-size: var(--xs); color: var(--dim); }
-  .chip { display: inline-flex; align-items: center; gap: 2px; padding: 0 4px; border-radius: var(--corner-sm); font-size: calc(10px * var(--k)); font-weight: 600; line-height: 15px; color: var(--dim); background: rgba(255, 255, 255, .07); white-space: nowrap; }
+  .chip { display: inline-flex; align-items: center; gap: 2px; padding: 0 4px; border-radius: 3px; font-size: calc(10px * var(--k)); font-weight: 600; line-height: 15px; color: var(--dim); background: rgba(255, 255, 255, .07); white-space: nowrap; }
   .chip.on-cover { position: absolute; color: var(--text); background: rgba(0, 0, 0, .62); }
   .at-top-left { top: 2px; left: 2px; }
   .at-top-right { top: 2px; right: 2px; }

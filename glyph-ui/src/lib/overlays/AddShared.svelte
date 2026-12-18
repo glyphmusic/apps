@@ -165,7 +165,7 @@
 {#snippet head()}
   <div class="hd">
     {#if data.loading}
-      <Skeleton w={compact ? 48 : 44} h={compact ? 48 : 44} radius={4} id="share-head" />
+      <Skeleton w={compact ? 48 : 44} h={compact ? 48 : 44} radius={6} id="share-head" />
       <div class="ht">
         <span class="t1 trunc">{data.files ? t("share_in.reading_files") : t("share_in.reading")}</span>
         <span class="t2 trunc">{shareProgress.total ? tf("share_in.found", { done: shareProgress.done, total: shareProgress.total }) : data.label ?? ""}</span>
@@ -177,7 +177,7 @@
         <span class="t2 trunc">{list.author ? `${list.author} · ` : ""}{tf("common.n_songs", { n: tracks.length })}</span>
       </div>
     {:else if first}
-      <Cover track={first} size={compact ? 48 : 44} />
+      <Cover track={first} size={compact ? 48 : 44} radius={6} />
       <div class="ht">
         <span class="t1 trunc">{tracks.length === 1 ? first?.title : tf("common.n_songs", { n: tracks.length })}</span>
         <span class="t2 trunc">{tracks.length === 1 ? first?.artist : tracks.slice(0, 3).map((x) => x.title).join(", ")}</span>
@@ -306,7 +306,7 @@
   .t1 { font-size: calc(14px * var(--k)); font-weight: 600; color: rgba(255, 255, 255, .95); }
   .t2 { font-size: calc(12.5px * var(--k)); color: rgba(255, 255, 255, .55); }
 
-  .row { flex: none; width: 100%; min-height: 44px; padding: 6px 10px; border-radius: var(--corner-control); display: flex; align-items: center; gap: 12px; text-align: left; cursor: pointer; transition: background-color .12s ease-out, transform .16s var(--ease); }
+  .row { flex: none; width: 100%; min-height: 44px; padding: 6px 10px; border-radius: 8px; display: flex; align-items: center; gap: 12px; text-align: left; cursor: pointer; transition: background-color .12s ease-out, transform .16s var(--ease); }
   .row:hover { background: rgba(255, 255, 255, .07); }
   .row:active { background: rgba(255, 255, 255, .1); transform: scale(.985); }
   .row:disabled { cursor: default; }
@@ -316,23 +316,23 @@
   .tx { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
   .nm { font-size: calc(13.5px * var(--k)); font-weight: 500; color: rgba(255, 255, 255, .9); }
   .ct { font-size: calc(12px * var(--k)); color: rgba(255, 255, 255, .5); }
-  .nw { flex: none; width: 32px; height: 32px; border-radius: var(--corner-sm); display: grid; place-items: center; }
+  .nw { flex: none; width: 32px; height: 32px; border-radius: 4px; display: grid; place-items: center; }
   .nw { background: rgba(255, 255, 255, .08); }
-  .chk { flex: none; width: 20px; height: 20px; border-radius: var(--corner-sm); background: rgba(255, 255, 255, .16); display: grid; place-items: center; transition: background-color .12s ease-out; }
+  .chk { flex: none; width: 20px; height: 20px; border-radius: 5px; background: rgba(255, 255, 255, .16); display: grid; place-items: center; transition: background-color .12s ease-out; }
   .chk.on { background: var(--accent); }
   .row:disabled .chk.on { opacity: .5; }
   .sep { height: 1px; margin: 4px 8px; background: rgba(255, 255, 255, .07); }
   .err { padding: 18px 14px 20px; display: flex; flex-direction: column; gap: 6px; }
   .err-t { font-size: calc(16px * var(--k)); font-weight: 700; color: rgba(255, 255, 255, .95); }
   .err-b { margin: 0; font-size: calc(14px * var(--k)); line-height: 1.45; color: rgba(255, 255, 255, .64); }
-  .err-l { margin-top: 4px; align-self: flex-start; max-width: 100%; padding: 4px 10px; border-radius: var(--corner-md); background: rgba(255, 255, 255, .07); font-size: calc(12px * var(--k)); color: rgba(255, 255, 255, .58); }
+  .err-l { margin-top: 4px; align-self: flex-start; max-width: 100%; padding: 4px 10px; border-radius: 8px; background: rgba(255, 255, 255, .07); font-size: calc(12px * var(--k)); color: rgba(255, 255, 255, .58); }
   .bg { padding: 6px 10px 10px; font-size: calc(13px * var(--k)); color: rgba(255, 255, 255, .55); }
 
   /* desktop dialog (NameDialog) */
   .layer { position: fixed; inset: 0; z-index: 90; }
   .tdim { position: absolute; left: 0; right: 0; top: 0; height: var(--titlebar-h); pointer-events: none; background: rgba(0, 0, 0, .45); }
   .bd { position: absolute; top: var(--titlebar-h); left: 0; right: 0; bottom: 0; padding-bottom: var(--titlebar-h); display: flex; align-items: center; justify-content: center; background: rgba(0, 0, 0, .45); }
-  .panel { width: 380px; max-width: calc(100vw - 32px); max-height: calc(100vh - var(--titlebar-h) * 2 - 32px); padding: 20px; border-radius: var(--corner-lg); background: #161616; display: flex; flex-direction: column; gap: 14px; }
+  .panel { width: 380px; max-width: calc(100vw - 32px); max-height: calc(100vh - var(--titlebar-h) * 2 - 32px); padding: 20px; border-radius: 12px; background: #161616; display: flex; flex-direction: column; gap: 14px; }
   .panel .err { padding: 4px 2px 6px; }
   .tt { font-size: calc(16px * var(--k)); font-weight: 600; color: rgba(255, 255, 255, .95); }
   .list { flex: 0 1 auto; min-height: 0; max-height: 320px; margin: 0 -6px; padding: 0 6px; display: flex; flex-direction: column; }
@@ -344,10 +344,10 @@
   /* Over another app the window itself is dimmed (it shows before the page). */
   .bs-dim.sheet { background: transparent; }
   .bs-dim.under-name { opacity: 0; pointer-events: none; }
-  .bs-panel { position: absolute; left: 0; right: 0; bottom: 0; max-height: min(82vh, calc(100vh - var(--safe-top, env(safe-area-inset-top)) - 16px)); max-width: var(--sheet-max); margin-inline: auto; border-radius: var(--corner-lg) var(--corner-lg) 0 0; border-top: 1px solid rgba(255, 255, 255, .08); background: hsl(0 0% 8%); box-shadow: 0 -12px 40px rgba(0, 0, 0, .6); padding-bottom: max(10px, var(--safe-bottom, env(safe-area-inset-bottom)), var(--ime-bottom, 0px)); display: flex; flex-direction: column; overflow: hidden; }
+  .bs-panel { position: absolute; left: 0; right: 0; bottom: 0; max-height: min(82vh, calc(100vh - var(--safe-top, env(safe-area-inset-top)) - 16px)); max-width: var(--sheet-max); margin-inline: auto; border-radius: 16px 16px 0 0; border-top: 1px solid rgba(255, 255, 255, .08); background: hsl(0 0% 8%); box-shadow: 0 -12px 40px rgba(0, 0, 0, .6); padding-bottom: max(10px, var(--safe-bottom, env(safe-area-inset-bottom)), var(--ime-bottom, 0px)); display: flex; flex-direction: column; overflow: hidden; }
   .bs-panel.settle { transition: transform .24s var(--ease); }
   .bs-grab { flex: none; touch-action: none; padding: 0 10px 10px; border-bottom: 1px solid rgba(255, 255, 255, .07); }
-  .hdl { display: block; width: 36px; height: 4px; margin: 10px auto 6px; border-radius: 999px; background: rgba(255, 255, 255, .25); }
+  .hdl { display: block; width: 36px; height: 4px; margin: 10px auto 6px; border-radius: 2px; background: rgba(255, 255, 255, .25); }
   .title { padding: 2px 6px 10px; font-size: calc(16px * var(--k)); font-weight: 700; color: rgba(255, 255, 255, .95); }
   .title.tight { padding-bottom: 4px; }
   .bs-panel .t1 { font-size: calc(15px * var(--k)); }
@@ -358,12 +358,12 @@
   .bs-list .nw { width: 40px; height: 40px; }
   .foot { flex: none; padding: 10px 14px 4px; border-top: 1px solid rgba(255, 255, 255, .07); }
   .foot-row { display: flex; align-items: center; gap: 10px; }
-  .act { flex: 1; height: 46px; border-radius: var(--corner-control); font-size: calc(15px * var(--k)); font-weight: 700; text-align: center; transition: transform .14s var(--ease), background-color .12s ease-out, opacity .14s ease-out; }
+  .act { flex: 1; height: 46px; border-radius: 12px; font-size: calc(15px * var(--k)); font-weight: 700; text-align: center; transition: transform .14s var(--ease), background-color .12s ease-out, opacity .14s ease-out; }
   .act:active { transform: scale(.98); }
   .act.pri { background: #fff; color: #000; }
   .act.sec { background: #202022; color: rgba(255, 255, 255, .9); }
   .act.sec:active { background: #2c2c30; }
-  .done { width: 100%; height: 46px; border-radius: var(--corner-control); background: #fff; color: #000; font-size: calc(15px * var(--k)); font-weight: 700; text-align: center; transition: transform .14s var(--ease), opacity .14s ease-out; }
+  .done { width: 100%; height: 46px; border-radius: 12px; background: #fff; color: #000; font-size: calc(15px * var(--k)); font-weight: 700; text-align: center; transition: transform .14s var(--ease), opacity .14s ease-out; }
   .done.sec { background: #202022; color: rgba(255, 255, 255, .9); }
   .done:active { transform: scale(.98); }
   .done:disabled { opacity: .4; }

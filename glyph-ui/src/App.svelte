@@ -675,7 +675,7 @@
   .root.resizing .main, .root.resizing .right, .root.resizing :global(nav.sb) { pointer-events: none; }
   /* Blur the background UI directly so WebView2 never drops backdrop-filter after transitions settle. */
   .root.dim { pointer-events: none; filter: blur(14px) saturate(1.1); }
-  .mini-err { margin: 0; padding: 10px 12px; border-radius: var(--corner-lg); background: #141414; color: var(--text); font-size: calc(11px * var(--k)); }
+  .mini-err { margin: 0; padding: 10px 12px; border-radius: 12px; background: #141414; color: var(--text); font-size: calc(11px * var(--k)); }
   .body { flex: 1; min-height: 0; display: flex; gap: var(--gap); padding: 0 var(--gap); }
   .body.with-bar { margin-bottom: calc(-1 * var(--gap)); }
   .side, .rside { flex: none; display: flex; gap: var(--gap); min-height: 0; }
@@ -711,7 +711,7 @@
   .sash.left { margin: 12px -5px 12px -15px; }
   .body.flip { flex-direction: row-reverse; }
   .body.flip .sash.left { margin: 12px -15px 12px -5px; }
-  .sash::after { content: ""; position: absolute; top: 50%; left: 50%; width: 2px; height: 36px; border-radius: 999px; background: rgba(255, 255, 255, .24); opacity: 0; transform: translate(-50%, -50%) scaleY(.75); transition: opacity .15s ease-out, transform .15s ease-out, background-color .15s ease-out, height .15s ease-out; }
+  .sash::after { content: ""; position: absolute; top: 50%; left: 50%; width: 2px; height: 36px; border-radius: 2px; background: rgba(255, 255, 255, .24); opacity: 0; transform: translate(-50%, -50%) scaleY(.75); transition: opacity .15s ease-out, transform .15s ease-out, background-color .15s ease-out, height .15s ease-out; }
   .sash:hover::after, .sash.on::after { opacity: 1; transform: translate(-50%, -50%) scaleY(1); }
   .sash.on::after { height: 56px; background: var(--accent); }
   .barslot { flex: none; padding: var(--gap); }
@@ -744,7 +744,7 @@
   .ftb.mac { padding-left: 84px; }
   .ftb .logo { display: inline-flex; align-items: center; }
   .ftb .sp { flex: 1; }
-  .ftb .wb { width: 34px; height: 28px; border-radius: var(--corner-control); display: grid; place-items: center; color: var(--dim); transition: background-color .12s, color .12s; }
+  .ftb .wb { width: 34px; height: 28px; border-radius: 6px; display: grid; place-items: center; color: var(--dim); transition: background-color .12s, color .12s; }
   .ftb .wb:hover { background: rgba(255, 255, 255, .08); color: var(--text); }
   .ftb .wb.close:hover { background: #c42b1c; color: #fff; }
   .fbody { flex: 1; min-width: 0; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr); place-items: center; padding: 16px; }

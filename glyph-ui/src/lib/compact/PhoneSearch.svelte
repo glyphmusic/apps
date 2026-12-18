@@ -95,11 +95,11 @@
   .hrow { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
   .hrow > :global(.pp) { margin-left: auto; margin-bottom: 6px; }
   h2 { margin: 0; padding-bottom: 6px; font-size: calc(18px * var(--k)); font-weight: 700; color: var(--text); }
-  .it { height: 64px; display: flex; align-items: center; gap: 12px; border-radius: var(--corner-control); transition: background-color .12s var(--ease), transform .16s var(--ease); }
+  .it { height: 64px; display: flex; align-items: center; gap: 12px; border-radius: 8px; transition: background-color .12s var(--ease), transform .16s var(--ease); }
   .it:active { background: rgba(255, 255, 255, .05); transform: scale(.98); }
-  .ph { flex: none; width: 52px; height: 52px; border-radius: var(--corner-sm); background: rgba(255, 255, 255, .08); display: grid; place-items: center; }
+  .ph { flex: none; width: 52px; height: 52px; border-radius: 4px; background: rgba(255, 255, 255, .08); display: grid; place-items: center; }
   .tx { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
   .t { font-size: calc(15px * var(--k)); color: var(--text); }
   .s { font-size: calc(12.5px * var(--k)); color: var(--dim); }
-  .x { flex: none; width: 40px; height: 40px; border-radius: var(--corner-control); display: grid; place-items: center; }
+  .x { flex: none; width: 40px; height: 40px; border-radius: 10px; display: grid; place-items: center; }
 </style>

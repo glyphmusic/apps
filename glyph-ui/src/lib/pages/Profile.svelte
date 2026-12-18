@@ -596,7 +596,7 @@
   {#snippet skeleton()}
     <div class="wrap" class:mob={compact}>
       <div class="load">
-        <Skeleton w="100%" h={280} radius={8} id="profile-banner" />
+        <Skeleton w="100%" h={280} radius={14} id="profile-banner" />
         <SkeletonRows prefix="profile" n={5} />
       </div>
     </div>
@@ -841,8 +841,8 @@
   .links :global(.btn.lbtn), .mob-acts :global(.btn.lbtn) { padding: 0 12px 0 9px; }
 
   /* hero: full frame bleed, mt -12, h 320, rounded top 14 */
-  .hero { position: relative; margin: -12px calc(-1 * var(--page-x)) 0; height: 320px; border-radius: var(--corner-md) var(--corner-md) 0 0; overflow: hidden; flex: none; }
-  .grad { position: absolute; inset: 0; border-radius: var(--corner-md) var(--corner-md) 0 0; }
+  .hero { position: relative; margin: -12px calc(-1 * var(--page-x)) 0; height: 320px; border-radius: 14px 14px 0 0; overflow: hidden; flex: none; }
+  .grad { position: absolute; inset: 0; border-radius: 14px 14px 0 0; }
   /* photo_fade: dimmed to 80 %, alpha smoothstep over the lower 40 % */
   .ban { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 50% 30%; opacity: 0; filter: brightness(.8); transition: opacity .5s ease-out;
     -webkit-mask-image: linear-gradient(to bottom, #000 0, #000 60%, rgba(0,0,0,.84) 70%, rgba(0,0,0,.5) 80%, rgba(0,0,0,.16) 90%, transparent 100%);
@@ -933,7 +933,7 @@
   .hero.mob.full .hinfo.mob { transform: translate3d(0, -12px, 0); }
   .hinfo.mob .pen, .hinfo.mob .bdg { pointer-events: auto; }
   .bedit.mob { top: calc(var(--safe-top, env(safe-area-inset-top, 0px)) + 8px); right: 12px; z-index: 2; }
-  .bedit-btn { width: 38px; height: 38px; border-radius: var(--corner-control); background: #141414; display: grid; place-items: center; transition: background-color .12s ease-out, transform .14s var(--ease); }
+  .bedit-btn { width: 38px; height: 38px; border-radius: 8px; background: #141414; display: grid; place-items: center; transition: background-color .12s ease-out, transform .14s var(--ease); }
   .bedit-btn:hover { background: #1e1e22; }
   .bedit-btn:active { transform: scale(.92); }
   .name.mob { flex-direction: row; align-items: center; gap: 16px; margin-top: 0; padding: 0; z-index: 1; }
@@ -945,20 +945,20 @@
   .name.mob .handle { font-size: clamp(22px, 6.5vw, 28px); line-height: 1.25; overflow-wrap: anywhere; }
   .name.mob .pname { font-size: calc(14px * var(--k)); }
   .mob-acts { position: relative; z-index: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-  .mob-acts :global(.btn) { height: 34px; padding: 0 18px; border-radius: var(--corner-control); font-weight: 600; }
+  .mob-acts :global(.btn) { height: 34px; padding: 0 18px; border-radius: 8px; font-weight: 600; }
 
   .sec { display: flex; flex-direction: column; gap: 12px; }
   .sec.sm { gap: 8px; }
   .cards { display: flex; flex-wrap: wrap; gap: 4px; margin-left: -8px; }
-  .card { flex: none; width: 176px; padding: 8px; border-radius: var(--corner-md); display: flex; flex-direction: column; gap: 4px; transition: background-color .12s ease-out; animation: rise-in .3s var(--ease) both; }
+  .card { flex: none; width: 176px; padding: 8px; border-radius: 10px; display: flex; flex-direction: column; gap: 4px; transition: background-color .12s ease-out; animation: rise-in .3s var(--ease) both; }
   .card:hover { background: rgba(255, 255, 255, .05); }
-  .art { width: 160px; height: 160px; border-radius: var(--corner-md); object-fit: cover; }
+  .art { width: 160px; height: 160px; border-radius: 8px; object-fit: cover; }
   .art.ph { background: rgba(255, 255, 255, .06); display: grid; place-items: center; }
   .pn { padding-top: 4px; font-size: var(--md); font-weight: 500; color: var(--text); }
   .pc { font-size: calc(11px * var(--k)); color: var(--faint); }
   /* Top artists: numbered chips with the artist picture, wrapping. */
   .artists { display: flex; flex-wrap: wrap; gap: 8px; }
-  .achip { display: flex; align-items: center; gap: 10px; height: 44px; max-width: 100%; padding: 0 14px 0 12px; border-radius: var(--corner-control); background: rgba(255, 255, 255, .06); transition: background-color .12s ease-out; animation: rise-in .3s var(--ease) both; }
+  .achip { display: flex; align-items: center; gap: 10px; height: 44px; max-width: 100%; padding: 0 14px 0 12px; border-radius: 10px; background: rgba(255, 255, 255, .06); transition: background-color .12s ease-out; animation: rise-in .3s var(--ease) both; }
   .achip:hover { background: rgba(255, 255, 255, .1); }
   /* Cards with a soft colour from their pictures behind (like Liner): the
      picture blurred far out and faded, only in the background; rows stay flat. */
@@ -978,7 +978,7 @@
   .hrow .handle { min-width: 0; }
   /* Flat chips: picture or icon, then the name. A badge with a server colour is tinted with it. */
   .bdgs { display: flex; flex: 0 1 auto; min-width: 0; flex-wrap: wrap; gap: 6px; }
-  .bdg { max-width: 100%; height: 24px; padding: 0 9px 0 6px; border-radius: var(--corner-control); display: inline-flex; align-items: center; gap: 5px; background: rgba(255, 255, 255, .08); color: rgba(255, 255, 255, .78); transition: background-color .15s ease-out; animation: fade-in .3s var(--ease) both; }
+  .bdg { max-width: 100%; height: 24px; padding: 0 9px 0 6px; border-radius: 6px; display: inline-flex; align-items: center; gap: 5px; background: rgba(255, 255, 255, .08); color: rgba(255, 255, 255, .78); transition: background-color .15s ease-out; animation: fade-in .3s var(--ease) both; }
   .bdg:hover { background: rgba(255, 255, 255, .13); }
   .bdg.tinted { background: color-mix(in srgb, var(--bc) 18%, transparent); color: color-mix(in srgb, var(--bc) 70%, #fff); }
   .bdg.tinted:hover { background: color-mix(in srgb, var(--bc) 28%, transparent); }
@@ -994,6 +994,6 @@
   .mname { padding: 0; border: 0; background: none; font: inherit; color: rgba(255, 255, 255, .85); cursor: pointer; }
   .mname:hover { color: #fff; }
   /* Top songs: one card (same surface as the settings cards); the row number is the rank. */
-  .topcard { display: flex; flex-direction: column; padding: 6px; border-radius: var(--corner-md); background: rgba(255, 255, 255, .035); }
+  .topcard { display: flex; flex-direction: column; padding: 6px; border-radius: 12px; background: rgba(255, 255, 255, .035); }
   .busy { position: fixed; right: 24px; bottom: 100px; font-size: var(--xs); color: var(--faint); }
 </style>

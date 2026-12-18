@@ -163,7 +163,7 @@
   .adv-eq { display: flex; flex-direction: column; gap: 18px; padding: 16px 0 10px; }
   .presets { display: grid; grid-template-columns: repeat(auto-fill, minmax(144px, 1fr)); gap: 8px; }
   .pchip {
-    height: 38px; padding: 0 12px; border-radius: var(--corner-control); background: #0b0b0b;
+    height: 38px; padding: 0 12px; border-radius: 9px; background: #0b0b0b;
     display: flex; align-items: center; gap: 8px; text-align: left; min-width: 0;
     font-size: calc(13px * var(--k)); color: rgba(255, 255, 255, .75);
     transition: background-color .15s ease-out, color .15s ease-out, transform .15s var(--ease);

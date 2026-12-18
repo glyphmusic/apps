@@ -176,7 +176,7 @@
   .col { display: flex; flex-direction: column; }
   .gap { height: 8px; }
   .wait { padding: 24px 0; display: flex; justify-content: center; }
-  .err { padding: 22px 16px; border-radius: var(--corner-md); background: rgba(255, 255, 255, .035); display: flex; flex-direction: column; align-items: center; gap: 10px; text-align: center; }
+  .err { padding: 22px 16px; border-radius: 10px; background: rgba(255, 255, 255, .035); display: flex; flex-direction: column; align-items: center; gap: 10px; text-align: center; }
   .et { font-size: calc(13.5px * var(--k)); color: rgba(255, 255, 255, .75); }
   .overall { display: flex; align-items: center; gap: 10px; font-size: calc(15px * var(--k)); font-weight: 600; color: #fff; }
   .dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: rgba(255, 255, 255, .3); }
@@ -191,7 +191,7 @@
   .mx { font-size: calc(13.5px * var(--k)); line-height: 1.5; color: rgba(255, 255, 255, .88); white-space: pre-line; overflow-wrap: anywhere; }
   .meta { padding: 10px 0 0; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; font-size: calc(12.5px * var(--k)); color: rgba(255, 255, 255, .5); }
   /* Refresh: small rounded square (h 28, radius 8), waits longer after each press. */
-  .rf { flex: none; height: 28px; padding: 0 10px; display: inline-flex; align-items: center; gap: 6px; border-radius: var(--corner-control); background: rgba(255, 255, 255, .07); font-size: calc(12.5px * var(--k)); color: rgba(255, 255, 255, .85); transition: background-color .12s, transform .12s; }
+  .rf { flex: none; height: 28px; padding: 0 10px; display: inline-flex; align-items: center; gap: 6px; border-radius: 8px; background: rgba(255, 255, 255, .07); font-size: calc(12.5px * var(--k)); color: rgba(255, 255, 255, .85); transition: background-color .12s, transform .12s; }
   .rf:hover:not(:disabled) { background: rgba(255, 255, 255, .12); color: #fff; }
   .rf:active:not(:disabled) { transform: scale(.96); }
   .rf:disabled { background: rgba(255, 255, 255, .04); color: rgba(255, 255, 255, .4); cursor: default; }
@@ -199,18 +199,18 @@
   .svc { padding: 14px 0 12px; display: flex; flex-direction: column; gap: 10px; }
   .top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 16px; }
   .lab { font-size: calc(14px * var(--k)); font-weight: 500; color: #fff; }
-  .chip { height: 24px; padding: 0 9px; display: inline-flex; align-items: center; gap: 7px; border-radius: var(--corner-sm); background: rgba(255, 255, 255, .07); font-size: calc(12.5px * var(--k)); color: rgba(255, 255, 255, .85); white-space: nowrap; }
+  .chip { height: 24px; padding: 0 9px; display: inline-flex; align-items: center; gap: 7px; border-radius: 6px; background: rgba(255, 255, 255, .07); font-size: calc(12.5px * var(--k)); color: rgba(255, 255, 255, .85); white-space: nowrap; }
   .chip .dim { color: rgba(255, 255, 255, .5); }
   .bars { display: flex; gap: 2px; height: 22px; padding-bottom: 4px; box-sizing: content-box; }
-  .b { position: relative; flex: 1; min-width: 0; border-radius: var(--corner-sm); background: rgba(255, 255, 255, .07); transition: filter .12s ease-out; }
+  .b { position: relative; flex: 1; min-width: 0; border-radius: 2px; background: rgba(255, 255, 255, .07); transition: filter .12s ease-out; }
   .b:hover { filter: brightness(1.45); }
   .b.up { background: hsl(145 45% 45% / .75); }
   .b.slow { background: var(--warn); }
   .b.down { background: var(--danger, hsl(0 75% 64%)); }
   .b.none:hover { background: rgba(255, 255, 255, .18); filter: none; }
   /* A pink line under a bar: the owner's message was up then. */
-  .b.inc::after { content: ""; position: absolute; left: 0; right: 0; bottom: -4px; height: 2px; border-radius: var(--corner-sm); background: var(--accent, #ff5fd2); }
+  .b.inc::after { content: ""; position: absolute; left: 0; right: 0; bottom: -4px; height: 2px; border-radius: 1px; background: var(--accent, #ff5fd2); }
   .axis { display: flex; justify-content: space-between; font-size: calc(11.5px * var(--k)); color: rgba(255, 255, 255, .4); }
   .links { padding: 20px 0 8px; display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
-  @media (max-width: 560px) { .bars { gap: 1px; height: 20px; } .b { border-radius: var(--corner-sm); } }
+  @media (max-width: 560px) { .bars { gap: 1px; height: 20px; } .b { border-radius: 1px; } }
 </style>

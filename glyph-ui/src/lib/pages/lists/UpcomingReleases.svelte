@@ -46,13 +46,13 @@
 
 <style>
   .upcoming { container-type: inline-size; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
-  .release { display: flex; align-items: center; gap: 12px; padding: 10px; border-radius: var(--corner-md, 12px); background: var(--hover); }
-  .calendar { flex: none; width: 60px; height: 60px; display: grid; place-items: center; border-radius: var(--corner-control, 8px); background: var(--active); color: var(--dim); }
+  .release { display: flex; align-items: center; gap: 12px; padding: 10px; border-radius: 12px; background: var(--hover); }
+  .calendar { flex: none; width: 60px; height: 60px; display: grid; place-items: center; border-radius: 8px; background: var(--active); color: var(--dim); }
   .info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
   time { font-size: var(--sm); color: var(--accent); font-weight: 600; }
   .title { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; color: var(--text); font-size: var(--md); font-weight: 600; }
   .meta { font-size: var(--sm); color: var(--dim); }
-  button { flex: none; display: inline-flex; gap: 7px; align-items: center; justify-content: center; height: 40px; padding: 0 14px; border-radius: var(--corner-control, 10px); background: var(--active); color: var(--text); font-size: var(--sm); font-weight: 600; transition: background-color .15s, color .15s, transform .2s var(--ease-spring); }
+  button { flex: none; display: inline-flex; gap: 7px; align-items: center; justify-content: center; height: 40px; padding: 0 14px; border-radius: 10px; background: var(--active); color: var(--text); font-size: var(--sm); font-weight: 600; transition: background-color .15s, color .15s, transform .2s var(--ease-spring); }
   button.on { color: var(--accent); }
   .label { display: grid; }
   .label span { grid-area: 1 / 1; transition: opacity .15s; }

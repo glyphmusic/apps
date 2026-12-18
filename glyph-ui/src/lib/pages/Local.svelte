@@ -268,7 +268,7 @@
           {#snippet row(i)}
             {@const a = page.albums[i]}
             <EntryRow name={a.title} sub="{a.artist} · {nSongs(a.count)}" onclick={() => openAlbum([a.title, a.artist])}>
-              {#snippet art()}<Cover track={a.cover} size={40} />{/snippet}
+              {#snippet art()}<Cover track={a.cover} size={40} radius={6} />{/snippet}
             </EntryRow>
           {/snippet}
         </VirtualRows>
@@ -286,7 +286,7 @@
 
 <style>
   .pg { display: flex; flex-direction: column; gap: 16px; min-width: 0; padding-bottom: 20px; }
-  .hero { position: relative; isolation: isolate; margin: -12px calc(-1 * var(--page-x)) 0; padding: 20px var(--page-x) 14px; border-radius: var(--corner-md) var(--corner-md) 0 0; display: flex; flex-direction: column; gap: 18px; }
+  .hero { position: relative; isolation: isolate; margin: -12px calc(-1 * var(--page-x)) 0; padding: 20px var(--page-x) 14px; border-radius: 14px 14px 0 0; display: flex; flex-direction: column; gap: 18px; }
   .hero.flat { margin: 0; padding: 0; border-radius: 0; gap: 12px; }
   .hero-bg { position: absolute; inset: 0; border-radius: inherit; pointer-events: none; z-index: 0; background: linear-gradient(180deg, rgba(255, 255, 255, .09) 0%, rgba(255, 255, 255, .025) 58%, rgba(255, 255, 255, 0) 100%); }
   .hinfo { position: relative; z-index: 1; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
@@ -296,13 +296,13 @@
   .acts { position: relative; z-index: 1; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; min-height: 50px; padding-top: 2px; }
   .acts-l { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
   /* action: h 32, px 14, radius 8, solid dark surface, sm, white 90 % */
-  .act { display: flex; align-items: center; gap: 6px; height: 32px; padding: 0 14px; border-radius: var(--corner-control); background: #222226; font-size: var(--sm); color: rgba(255, 255, 255, .9); transition: background-color .12s ease-out, opacity .15s; }
+  .act { display: flex; align-items: center; gap: 6px; height: 32px; padding: 0 14px; border-radius: 8px; background: #222226; font-size: var(--sm); color: rgba(255, 255, 255, .9); transition: background-color .12s ease-out, opacity .15s; }
   .act:hover { background: #28282d; }
   .act.busy { opacity: .5; }
   .tabs { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; }
   .chips { display: flex; gap: 8px; min-width: 0; max-width: 100%; overflow-x: auto; scrollbar-width: none; }
   .chips::-webkit-scrollbar { display: none; }
-  .field { display: flex; align-items: center; gap: 8px; width: 240px; height: 32px; padding: 0 10px; border-radius: var(--corner-control); background: #1c1c1f; font-size: var(--sm); transition: border-color .15s; }
+  .field { display: flex; align-items: center; gap: 8px; width: 240px; height: 32px; padding: 0 10px; border-radius: 8px; background: #1c1c1f; font-size: var(--sm); transition: border-color .15s; }
   .field:focus-within { border-color: rgba(255, 255, 255, .2); }
   @media (max-width: 540px) { .field { width: 100%; } }
   .field input { flex: 1; min-width: 0; background: none; border: 0; padding: 0; outline: none; font-size: var(--sm); }
@@ -310,7 +310,7 @@
   .crumbs { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
   .deep { margin-left: auto; }
   .crumb { display: flex; align-items: center; gap: 4px; }
-  .cl { padding: 0 4px; border-radius: var(--corner-control); font-size: var(--sm); color: var(--dim); transition: color .12s; }
+  .cl { padding: 0 4px; border-radius: 6px; font-size: var(--sm); color: var(--dim); transition: color .12s; }
   button.cl:hover { color: var(--text); }
   .cl.last { font-weight: 600; color: var(--text); }
   .body { display: flex; flex-direction: column; }

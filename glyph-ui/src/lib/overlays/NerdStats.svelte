@@ -2,7 +2,7 @@
   // "Stats for nerds" (app.nerdStats), like YouTube's: a small window over
   // the page that shows what plays right now and where it comes from. It
   // blocks nothing and stays open across songs. Look: ControlMenu's panel
-  // (#181818, no border), radius 12, 12 px rows, label white 50 %.
+  // (#181818, no border), radius 14, 12 px rows, label white 50 %.
   // Desktop: bottom right, next to the player bar (above it, or below when the
   // bar is at the top); the title moves it. Phone: full width below the
   // header. Closes with x, Escape or the menu entry.
@@ -180,7 +180,7 @@
 </div>
 
 <style>
-  .ns { position: fixed; z-index: 58; width: 380px; max-width: calc(100vw - 16px); max-height: calc(100vh - var(--titlebar-h) - 120px); border-radius: var(--corner-lg); background: #181818; overflow: hidden; display: flex; flex-direction: column; font-family: var(--font); }
+  .ns { position: fixed; z-index: 58; width: 380px; max-width: calc(100vw - 16px); max-height: calc(100vh - var(--titlebar-h) - 120px); border-radius: 14px; background: #181818; overflow: hidden; display: flex; flex-direction: column; font-family: var(--font); }
   .ns.compact { left: 8px; right: 8px; top: calc(var(--safe-top, env(safe-area-inset-top)) + 56px); width: auto; max-height: 60vh; }
   .hd { flex: none; display: flex; align-items: center; gap: 2px; padding: 6px 6px 0 14px; cursor: grab; touch-action: none; user-select: none; }
   .hd:active { cursor: grabbing; }

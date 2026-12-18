@@ -202,7 +202,7 @@
 <style>
   .chips { display: flex; gap: 8px; padding: 0 16px 10px; }
   .fbar { display: flex; align-items: center; gap: 6px; padding: 0 8px 10px; }
-  .fback, .fmore { flex: none; width: 40px; height: 40px; border-radius: var(--corner-control); display: grid; place-items: center; transition: background-color .12s var(--ease), transform .16s var(--ease); }
+  .fback, .fmore { flex: none; width: 40px; height: 40px; border-radius: 10px; display: grid; place-items: center; transition: background-color .12s var(--ease), transform .16s var(--ease); }
   .fback:active, .fmore:active { background: rgba(255, 255, 255, .08); transform: scale(.94); }
   .ftx { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
   .ft { font-size: calc(17px * var(--k)); font-weight: 600; color: var(--text); }
@@ -213,8 +213,8 @@
   .none { padding: 28px 16px; text-align: center; font-size: calc(14px * var(--k)); color: rgba(255, 255, 255, .5); }
   .stage { display: grid; }
   .slot { grid-area: 1 / 1; min-width: 0; }
-  .lr { width: 100%; display: flex; align-items: center; gap: 12px; padding: 6px 16px; text-align: left; border-radius: var(--corner-control); transition: background-color .12s var(--ease), transform .16s var(--ease); }
-  .lcv { flex: none; width: 56px; height: 56px; border-radius: var(--corner-sm); background: rgba(var(--ink), .08); display: grid; place-items: center; }
+  .lr { width: 100%; display: flex; align-items: center; gap: 12px; padding: 6px 16px; text-align: left; border-radius: 8px; transition: background-color .12s var(--ease), transform .16s var(--ease); }
+  .lcv { flex: none; width: 56px; height: 56px; border-radius: 6px; background: rgba(var(--ink), .08); display: grid; place-items: center; }
   .lr:active { background: rgba(255, 255, 255, .05); transform: scale(.98); }
   .tx { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
   .t { font-size: calc(15px * var(--k)); color: var(--text); }

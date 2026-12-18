@@ -77,7 +77,7 @@
       <div class="recs-sk" aria-busy="true">
         {#each Array(4) as _, i}
           <div class="rec-row sk-rec">
-            <Skeleton w={40} h={40} radius={4} id="recs-sk-c{i}" />
+            <Skeleton w={40} h={40} radius={6} id="recs-sk-c{i}" />
             <span class="rec-tx sk-tx">
               <span style:width="{SK_TW[i % 6] * 100}%"><Skeleton w="100%" h={12} radius={4} id="recs-sk-t{i}" /></span>
               <span style:width="{SK_AW[i % 6] * 100}%"><Skeleton w="100%" h={10} radius={4} id="recs-sk-a{i}" /></span>
@@ -85,7 +85,7 @@
             {#if showAlbumCol}
               <span class="rec-al"><span style:width="{SK_ALW[i % 6] * 100}%"><Skeleton w="100%" h={10} radius={4} id="recs-sk-al{i}" /></span></span>
             {/if}
-            <Skeleton w={56} h={28} radius={6} id="recs-sk-b{i}" />
+            <Skeleton w={56} h={28} radius={99} id="recs-sk-b{i}" />
           </div>
         {/each}
       </div>
@@ -95,7 +95,7 @@
         {#each recTracks as tr, i (`${trackKey(tr)}:${i}`)}
           {@const unavail = !app.isDownloaded(tr) && isUnavailable(tr)}
           <div class="rec-row" class:off={!app.allowed(tr) || unavail} title={unavail ? t("tip.track_unavailable") : undefined} role="row" tabindex="-1" onclick={() => app.play(recTracks, i)} onkeydown={(e) => rowEnter(e, () => app.play(recTracks, i))}>
-            <Cover track={tr} size={40} />
+            <Cover track={tr} size={40} radius={6} />
             <span class="rec-tx">
               <span class="rec-tl"><SongTitle badges={false} rating={rating(tr)} track={tr}>{tr.title}</SongTitle></span>
               <span class="rec-ar">
@@ -128,7 +128,7 @@
   .sk-rec:hover { background: none; }
   .sk-tx { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 7px; }
   .recs-list { display: flex; flex-direction: column; }
-  .rec-row { display: flex; align-items: center; gap: 14px; height: 56px; padding: 0 10px; border-radius: var(--corner-control); cursor: pointer; transition: background-color .12s ease-out; min-width: 0; }
+  .rec-row { display: flex; align-items: center; gap: 14px; height: 56px; padding: 0 10px; border-radius: 8px; cursor: pointer; transition: background-color .12s ease-out; min-width: 0; }
   .rec-row.off { opacity: .4; }
   .rec-row:hover { background: rgba(255, 255, 255, .05); }
   .rec-tx { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
@@ -137,7 +137,7 @@
   .rec-al { flex: 0 1 200px; width: 200px; min-width: 0; display: flex; font-size: var(--sm); color: var(--faint); }
   .link { max-width: 100%; font-weight: 500; color: var(--text); }
   .link:hover { text-decoration: underline; }
-  .rec-add { flex: none; height: 30px; padding: 0 14px; border-radius: var(--corner-control); background: #222226; font-size: var(--xs); font-weight: 600; color: var(--text); transition: background-color .12s ease-out, transform .12s ease-out; }
+  .rec-add { flex: none; height: 30px; padding: 0 14px; border-radius: 8px; background: #222226; font-size: var(--xs); font-weight: 600; color: var(--text); transition: background-color .12s ease-out, transform .12s ease-out; }
   .rec-add:hover { background: #303036; }
   .rec-add:active { transform: scale(.96); }
 </style>

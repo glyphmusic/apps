@@ -484,7 +484,7 @@
     position: relative;
     width: 100%;
     aspect-ratio: 16 / 9;
-    border-radius: var(--corner-md);
+    border-radius: 12px;
     overflow: hidden;
     isolation: isolate;
     contain: paint;
@@ -496,7 +496,7 @@
     user-select: none;
     -webkit-user-select: none;
   }
-  .stage.compact { border-radius: var(--corner-md); }
+  .stage.compact { border-radius: 10px; }
   .stage.fs {
     position: fixed;
     inset: 0;
@@ -561,14 +561,14 @@
     gap: 12px;
     max-width: 340px;
     padding: 20px 24px;
-    border-radius: var(--corner-md);
+    border-radius: 12px;
     background: #161619;
     text-align: center;
   }
   .err-ic {
     width: 38px;
     height: 38px;
-    border-radius: var(--corner-md);
+    border-radius: 9px;
     background: rgba(255, 255, 255, .07);
     display: grid;
     place-items: center;
@@ -582,7 +582,7 @@
     gap: 6px;
     height: 32px;
     padding: 0 14px;
-    border-radius: var(--corner-control);
+    border-radius: 8px;
     background: #26262b;
     color: var(--text);
     font-size: calc(12.5px * var(--k));
@@ -616,7 +616,7 @@
     flex: none;
     height: 22px;
     padding: 0 8px;
-    border-radius: var(--corner-control);
+    border-radius: 6px;
     background: rgba(255, 255, 255, .14);
     color: #fff;
     font-size: calc(11px * var(--k));
@@ -632,7 +632,7 @@
     gap: 5px;
     height: 28px;
     padding: 0 10px;
-    border-radius: var(--corner-control);
+    border-radius: 7px;
     background: rgba(22, 22, 26, .88);
     color: #fff;
     font-size: calc(12px * var(--k));
@@ -673,7 +673,7 @@
   .cbtn {
     width: 30px;
     height: 30px;
-    border-radius: var(--corner-control);
+    border-radius: 7px;
     display: grid;
     place-items: center;
     color: #fff;
@@ -692,7 +692,7 @@
   .q-btn {
     height: 26px;
     padding: 0 8px;
-    border-radius: var(--corner-control);
+    border-radius: 6px;
     background: rgba(255, 255, 255, .12);
     color: #fff;
     font-size: calc(11.5px * var(--k));
@@ -706,7 +706,7 @@
     bottom: 34px;
     min-width: 108px;
     padding: 4px;
-    border-radius: var(--corner-md);
+    border-radius: 9px;
     background: #18181b;
     display: flex;
     flex-direction: column;
@@ -720,7 +720,7 @@
     gap: 10px;
     height: 28px;
     padding: 0 10px;
-    border-radius: var(--corner-control);
+    border-radius: 6px;
     font-size: calc(12px * var(--k));
     color: var(--dim);
     text-align: left;

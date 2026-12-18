@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.20.5 - 2026-12-18
+
+- Rounded corners look like they did in 0.20.3 again.
+
 ## 0.20.4 - 2026-12-18
 
 - New: stats for nerds. Open it from the "More options" menu in the player or the menu of the playing song to see codec, bitrate, sample rate, file size, buffer, dropouts, loudness and output device. The copy button puts everything on the clipboard.

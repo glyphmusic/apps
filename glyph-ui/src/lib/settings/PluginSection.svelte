@@ -81,8 +81,8 @@
   .nl { font-size: calc(14px * var(--k)); font-weight: 500; color: #fff; }
   .nb { font-size: calc(12.5px * var(--k)); line-height: 18px; color: rgba(255, 255, 255, .6); }
   .ns { font-size: calc(12.5px * var(--k)); color: rgba(255, 255, 255, .55); }
-  .prog { width: 160px; height: 6px; border-radius: 999px; background: rgba(255, 255, 255, .08); }
-  .pf { height: 6px; border-radius: var(--corner-sm); background: var(--accent); transition: width .3s var(--ease); }
+  .prog { width: 160px; height: 6px; border-radius: 3px; background: rgba(255, 255, 255, .08); }
+  .pf { height: 6px; border-radius: 3px; background: var(--accent); transition: width .3s var(--ease); }
   .sl { display: flex; align-items: center; gap: 10px; }
   .sl.dis { opacity: .5; }
   .sv { width: 48px; display: flex; justify-content: flex-end; font-size: calc(12px * var(--k)); color: rgba(255, 255, 255, .6); }

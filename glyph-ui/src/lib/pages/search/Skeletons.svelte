@@ -11,7 +11,7 @@
   {#each Array(n) as _, i}
     {#if kind === "rows"}
       <div class="row">
-        <Skeleton w={44} h={44} radius={4} id="{prefix}-sk-c{i}" />
+        <Skeleton w={44} h={44} radius={6} id="{prefix}-sk-c{i}" />
         <div class="bars">
           <div style:width="{TW[i % 6] * 100}%"><Skeleton w="100%" h={12} radius={4} id="{prefix}-sk-t{i}" /></div>
           <div style:width="{AW[i % 6] * 100}%"><Skeleton w="100%" h={10} radius={4} id="{prefix}-sk-a{i}" /></div>
@@ -20,7 +20,7 @@
       </div>
     {:else}
       <div class="row art">
-        <Skeleton w={48} h={48} round id="{prefix}-ska-c{i}" />
+        <Skeleton w={48} h={48} radius={24} id="{prefix}-ska-c{i}" />
         <div class="bars"><div style:width="{NW[i % 3] * 100}%"><Skeleton w="100%" h={13} radius={4} id="{prefix}-ska-n{i}" /></div></div>
         <Skeleton w={46} h={18} radius={4} id="{prefix}-ska-k{i}" />
       </div>

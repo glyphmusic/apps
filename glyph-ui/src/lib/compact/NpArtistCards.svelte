@@ -180,7 +180,7 @@
           onerror={() => onPhotoError(usablePhoto)}
         />
       {:else if infoLoading}
-        <Skeleton w={40} h={40} round id="np-av-{key}" />
+        <Skeleton w={40} h={40} radius={20} id="np-av-{key}" />
       {:else}
         <ArtistAvatar name={main} size={40} track={track} />
       {/if}
@@ -211,7 +211,7 @@
 {/if}
 
 <style>
-  .card { margin-top: 16px; padding: 16px; border-radius: var(--corner-md); background: rgba(255, 255, 255, .07); display: flex; flex-direction: column; gap: 4px; }
+  .card { margin-top: 16px; padding: 16px; border-radius: 12px; background: rgba(255, 255, 255, .07); display: flex; flex-direction: column; gap: 4px; }
   .ch { flex: none; min-height: 36px; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
   .ch b { font-size: calc(16px * var(--k)); color: #fff; }
   .ch button { min-height: 36px; text-align: right; color: var(--accent); font-size: var(--sm); font-weight: 600; }

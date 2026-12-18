@@ -94,13 +94,13 @@
 
 <style>
   .item { position: relative; width: 100%; display: flex; align-items: center; gap: 14px; padding: 14px 0; text-align: left; }
-  .item::before { content: ""; position: absolute; inset: 4px -10px; border-radius: var(--corner-control); pointer-events: none; transition: background-color .12s; }
+  .item::before { content: ""; position: absolute; inset: 4px -10px; border-radius: 10px; pointer-events: none; transition: background-color .12s; }
   .item:hover::before { background: rgba(255, 255, 255, .045); }
   .item.static:hover::before { background: transparent; }
   .item.lit::before { animation: sflash 1.8s linear forwards; }
   @keyframes sflash { 0%, 39% { background: rgba(var(--accent-rgb, 255, 95, 210), .14); } 100% { background: transparent; } }
   .ic, .tx, .tr { position: relative; }
-  .ic { flex: none; width: 32px; height: 32px; border-radius: var(--corner-sm); background: rgba(255, 255, 255, .06); display: grid; place-items: center; }
+  .ic { flex: none; width: 32px; height: 32px; border-radius: 8px; background: rgba(255, 255, 255, .06); display: grid; place-items: center; }
   .tx { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
   .lb { font-size: calc(14px * var(--k)); font-weight: 500; color: #fff; }
   .ds { font-size: calc(12.5px * var(--k)); color: rgba(255, 255, 255, .52); }

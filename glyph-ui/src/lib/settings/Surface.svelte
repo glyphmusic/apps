@@ -9,5 +9,5 @@
 <div class="surface" style:padding="{pad}px" style:gap="{gap}px">{@render children()}</div>
 
 <style>
-  .surface { border-radius: var(--corner-md); background: rgba(255, 255, 255, .035); display: flex; flex-direction: column; }
+  .surface { border-radius: 10px; background: rgba(255, 255, 255, .035); display: flex; flex-direction: column; }
 </style>

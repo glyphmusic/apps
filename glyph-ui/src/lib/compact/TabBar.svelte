@@ -50,7 +50,7 @@
   .tab .ic { display: grid; place-items: center; transition: transform .26s var(--ease-spring); }
   .tab:global(.pressing) .ic { transform: scale(.84); transition-duration: .09s; transition-timing-function: var(--ease); }
   .tabs.vertical { flex-direction: column; align-items: stretch; height: auto; gap: 2px; }
-  .vertical .tab { flex: none; height: 52px; flex-direction: row; justify-content: flex-start; gap: 16px; padding: 0 14px; border-radius: var(--corner-control); font-size: calc(16px * var(--k)); font-weight: 500; }
+  .vertical .tab { flex: none; height: 52px; flex-direction: row; justify-content: flex-start; gap: 16px; padding: 0 14px; border-radius: 10px; font-size: calc(16px * var(--k)); font-weight: 500; }
   .vertical .tab:active { transform: scale(.97); background: rgba(255, 255, 255, .06); }
   .vertical .tab.on { font-weight: 600; }
   .drop { display: none; }
@@ -58,18 +58,18 @@
     width: 100%; max-width: calc(77px * var(--count) + 17px); margin-inline: auto;
     height: 62px; padding: 4px 8.5px; touch-action: pan-y;
   }
-  :global(.liquid-glass) .tabs:not(.vertical) .tab { min-width: 0; border-radius: var(--corner-control); }
+  :global(.liquid-glass) .tabs:not(.vertical) .tab { min-width: 0; border-radius: 99px; }
   :global(.liquid-glass) .tabs:not(.vertical) .tab.on { color: color-mix(in srgb, var(--accent) 85%, white); font-weight: 600; }
   :global(.liquid-glass) .tabs:not(.vertical) .tab:active,
   :global(.liquid-glass) .tabs:not(.vertical) .tab:global(.pressing) .ic { transform: none; }
   :global(.liquid-glass) .tabs.music:not(.vertical) .tab.on { color: #359dff; }
   :global(.liquid-glass) .tab > span { max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
   :global(.liquid-glass) .tab { position: relative; }
-  :global(.liquid-glass) .tabs.vertical { border-radius: var(--corner-control); }
-  :global(.liquid-glass) .vertical .tab.on { border-radius: var(--corner-control); background: var(--rg-fill); }
+  :global(.liquid-glass) .tabs.vertical { border-radius: 28px; }
+  :global(.liquid-glass) .vertical .tab.on { border-radius: 99px; background: var(--rg-fill); }
   :global(.liquid-glass) .drop {
     display: block; position: absolute; left: 0; top: 4px; height: 54px;
-    width: calc((100% - 17px) / var(--count) + 9px); border-radius: var(--corner-control); pointer-events: none;
+    width: calc((100% - 17px) / var(--count) + 9px); border-radius: 99px; pointer-events: none;
     translate: var(--thumb-x, calc(4px + (100% - 9px) * var(--index)));
     background: rgb(0 0 0 / .5);
     transition: translate .3s var(--ease), scale var(--rg-settle), background-color var(--rg-snap), box-shadow var(--rg-snap);

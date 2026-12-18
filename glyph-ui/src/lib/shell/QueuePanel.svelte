@@ -288,7 +288,7 @@
       <!-- svelte-ignore a11y_no_static_element_interactions -->
       <div data-part="queue-current" class="card now" class:off={!app.isDownloaded(cur) && isUnavailable(cur)}
         oncontextmenu={(e) => { e.preventDefault(); e.stopPropagation(); app.openCtx({ x: e.clientX, y: e.clientY, track: cur }); }}>
-        <Cover track={cur} size={44} />
+        <Cover track={cur} size={44} radius={6} />
         <div class="nt">
           <div class="n1"><SongTitle badges={false} rating={rating(cur)} track={cur}>{cur.title}</SongTitle></div>
           <div class="n2" style="display: flex; align-items: center; gap: 5px; min-width: 0"><span class="trunc">{cur.artist}</span><SongBadges track={cur} rating={rating(cur)} /></div>
@@ -349,13 +349,13 @@
 {/if}
 
 <style>
-  .qp { width: 100%; height: 100%; display: flex; flex-direction: column; background: rgba(12, 12, 12, .94); border-radius: var(--corner-md); overflow: hidden; }
+  .qp { width: 100%; height: 100%; display: flex; flex-direction: column; background: rgba(12, 12, 12, .94); border-radius: 12px; overflow: hidden; }
   .head { flex: none; display: flex; align-items: flex-start; padding: 16px 10px 8px 16px; }
   .heading { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
   .ttl { flex: 1 0 auto; max-width: 100%; min-height: 30px; display: flex; align-items: center; overflow-wrap: anywhere; font-size: var(--lg); font-weight: 600; color: #fff; }
   .actions { display: flex; align-items: center; }
   .lbl { flex: none; padding: 10px 16px 6px; font-size: calc(11.5px * var(--k)); font-weight: 600; color: rgba(255, 255, 255, .45); }
-  .card { border-radius: var(--corner-md); background: rgba(255, 255, 255, .035); }
+  .card { border-radius: 10px; background: rgba(255, 255, 255, .035); }
   .now { flex: none; margin: 0 12px 4px; padding: 10px; display: flex; align-items: center; gap: 12px; }
   .now.off { opacity: .4; }
   .nt { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }

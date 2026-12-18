@@ -575,8 +575,8 @@
   .row-controls { display: flex; align-items: center; gap: 12px; }
   .out { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; padding: 20px 0; }
   .notice { font-size: calc(13.5px * var(--k)); color: rgba(255, 255, 255, .7); margin: 0; line-height: 1.5; }
-  .dicon { width: 40px; height: 40px; border-radius: var(--corner-md); background: rgba(255, 255, 255, .04); display: grid; place-items: center; overflow: hidden; }
-  .dicon img { width: 22px; height: 22px; object-fit: contain; border-radius: var(--corner-sm); }
+  .dicon { width: 40px; height: 40px; border-radius: 8px; background: rgba(255, 255, 255, .04); display: grid; place-items: center; overflow: hidden; }
+  .dicon img { width: 22px; height: 22px; object-fit: contain; border-radius: 4px; }
   .pad { padding: 14px 0; font-size: calc(13px * var(--k)); }
   .dim13 { font-size: calc(13px * var(--k)); color: rgba(255, 255, 255, .55); padding: 10px 0; }
   .inline-edit { display: flex; align-items: center; gap: 8px; padding: 10px 0; width: 100%; }

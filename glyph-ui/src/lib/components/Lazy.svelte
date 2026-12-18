@@ -66,7 +66,7 @@
   .lazy-retry {
     margin: 16px auto;
     padding: 6px 14px;
-    border-radius: var(--corner-control);
+    border-radius: 8px;
     background: var(--panel);
     border: 1px solid var(--border);
     color: var(--text);

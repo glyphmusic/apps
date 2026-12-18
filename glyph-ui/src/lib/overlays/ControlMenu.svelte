@@ -446,13 +446,13 @@
 
 <style>
   .bd { position: fixed; inset: 0; z-index: 90; }
-  .menu { position: absolute; width: 236px; border-radius: var(--corner-md); background: #181818; overflow: hidden; font-family: var(--font); }
+  .menu { position: absolute; width: 236px; border-radius: 10px; background: #181818; overflow: hidden; font-family: var(--font); }
   .menu-in { padding: 6px; display: flex; flex-direction: column; }
   .ahead { display: flex; align-items: center; gap: 8px; padding: 6px 10px; }
   .ahandle { min-width: 0; font-size: calc(13px * var(--k)); font-weight: 500; color: rgba(255, 255, 255, .9); }
   .cap { padding: 6px 10px 2px; font-size: calc(11px * var(--k)); color: rgba(255, 255, 255, .45); }
   .sep { height: 1px; margin: 4px 6px; background: rgba(255, 255, 255, .07); flex: none; }
-  .item { flex: none; display: flex; align-items: center; gap: 10px; height: 32px; padding: 0 10px; border-radius: var(--corner-control); font-size: calc(13px * var(--k)); color: rgba(255, 255, 255, .88); transition: background-color .12s ease-out; }
+  .item { flex: none; display: flex; align-items: center; gap: 10px; height: 32px; padding: 0 10px; border-radius: 6px; font-size: calc(13px * var(--k)); color: rgba(255, 255, 255, .88); transition: background-color .12s ease-out; }
   .item :global(.ic) { color: rgba(255, 255, 255, .7); }
   .item:hover, .item.sub-active { background: rgba(255, 255, 255, .07); }
   .item.on :global(.ic:first-child) { color: var(--accent); }
@@ -466,7 +466,7 @@
     max-height: min(76vh, calc(100vh - var(--safe-top, env(safe-area-inset-top)) - 16px));
     max-width: var(--sheet-max);
     margin-inline: auto;
-    border-radius: var(--corner-lg) var(--corner-lg) 0 0;
+    border-radius: 16px 16px 0 0;
     border-top: 1px solid rgba(255, 255, 255, .08);
     background: hsl(0 0% 8%);
     box-shadow: 0 -12px 40px rgba(0, 0, 0, .6);
@@ -475,7 +475,7 @@
   }
   .bs-panel.settle { transition: transform .24s var(--ease); }
   .bs-grab { flex: none; touch-action: none; }
-  .hdl { display: block; width: 36px; height: 4px; margin: 10px auto 6px; border-radius: 999px; background: rgba(255, 255, 255, .25); }
+  .hdl { display: block; width: 36px; height: 4px; margin: 10px auto 6px; border-radius: 2px; background: rgba(255, 255, 255, .25); }
   .bs-title { padding: 4px 16px 10px; font-size: calc(15px * var(--k)); font-weight: 600; color: rgba(255, 255, 255, .95); border-bottom: 1px solid rgba(255, 255, 255, .07); }
   .bs-list { flex: 1; min-height: 0; padding: 6px 8px; display: flex; flex-direction: column; gap: 2px; }
   .bs-list .cap { padding: 8px 12px 4px; font-size: calc(12px * var(--k)); }
@@ -483,7 +483,7 @@
   .item.wrap { height: auto; min-height: 32px; padding-block: 6px; }
   .item.wrap .lb { white-space: normal; overflow-wrap: anywhere; }
   .item.mob.wrap { height: auto; min-height: 48px; padding-block: 8px; }
-  .item.mob { height: 48px; padding: 0 12px; gap: 14px; border-radius: var(--corner-control); font-size: calc(15px * var(--k)); }
+  .item.mob { height: 48px; padding: 0 12px; gap: 14px; border-radius: 10px; font-size: calc(15px * var(--k)); }
   .item.mob:active { background: rgba(255, 255, 255, .09); }
   .item.mob.on { color: #fff; font-weight: 500; }
 </style>

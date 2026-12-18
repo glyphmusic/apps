@@ -186,7 +186,8 @@
           </div>
         </div>
       {:else if c.kind === "artist"}
-        <div class="c" onclick={() => app.openArtistPage(c.name)} oncontextmenu={artistMenu(c.name)} onkeydown={(e) => e.key === "Enter" && app.openArtistPage(c.name)} role="button" tabindex="-1">
+        <!-- Round on the left like the picture, so no card corners show around it. -->
+        <div class="c artist" onclick={() => app.openArtistPage(c.name)} oncontextmenu={artistMenu(c.name)} onkeydown={(e) => e.key === "Enter" && app.openArtistPage(c.name)} role="button" tabindex="-1">
           <ArtistAvatar name={c.name} track={c.track} size={56} iconSize={22} />
           <div class="tx">
             <div class="tl"><ArtistName name={c.name} badge={14} /></div>
@@ -214,10 +215,11 @@
 <style>
   .wrap { width: 100%; position: relative; }
   .grid { display: grid; gap: 10px; width: 100%; }
-  .c { position: relative; display: flex; align-items: center; gap: var(--cg, 14px); height: 56px; width: 100%; min-width: 0; overflow: hidden; border-radius: var(--corner-md); background: var(--card); cursor: pointer; --ink: 242, 242, 242; }
+  .c { position: relative; display: flex; align-items: center; gap: var(--cg, 14px); height: 56px; width: 100%; min-width: 0; overflow: hidden; border-radius: 8px; background: var(--card); cursor: pointer; --ink: 242, 242, 242; }
   .c::before { content: ""; position: absolute; inset: 0; background: rgba(255, 255, 255, .04); opacity: 0; transition: opacity .24s ease-out; pointer-events: none; }
   .c:hover::before { opacity: 1; transition-duration: .12s; }
   .c.off { opacity: .4; }
+  .c.artist { border-radius: 28px 8px 8px 28px; }
   .tx { position: relative; min-width: 0; display: flex; flex-direction: column; gap: 2px; padding-right: 10px; }
   .tl { font-size: var(--md); font-weight: 500; min-width: 0; }
   .sub { display: flex; align-items: center; gap: 5px; min-width: 0; font-size: var(--sm); color: var(--dim); }

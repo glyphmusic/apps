@@ -286,7 +286,7 @@
     background: #161616; color: var(--dim); font-size: var(--sm);
   }
   .sidebar {
-    width: 100%; height: 100%; padding: 16px 8px 8px; border-radius: var(--corner-lg);
+    width: 100%; height: 100%; padding: 16px 8px 8px; border-radius: 12px;
     background: rgba(12, 12, 12, .94); overflow: hidden;
   }
   .sidebar h2 { font-weight: 600; }
@@ -295,14 +295,14 @@
   .sidebar strong { font-size: var(--sm); }
   .mobile { --titlebar-h: 0px; }
   .mobile .panel {
-    align-self: flex-end; width: min(100%, var(--sheet-max)); border-radius: var(--corner-lg) var(--corner-lg) 0 0;
+    align-self: flex-end; width: min(100%, var(--sheet-max)); border-radius: 16px 16px 0 0;
     max-height: min(86%, 100% - var(--safe-top, env(safe-area-inset-top)) - 12px);
     padding: 0 8px max(12px, var(--safe-bottom, env(safe-area-inset-bottom)), var(--ime-bottom, 0px));
   }
   .mobile header { touch-action: none; }
   .mobile .panel.settle { transition: transform .24s var(--ease); }
   .grab { flex: none; padding-top: 10px; touch-action: none; }
-  .handle { display: block; width: 36px; height: 4px; background: var(--ghost); border-radius: 999px; margin: 0 auto 10px; }
+  .handle { display: block; width: 36px; height: 4px; background: var(--ghost); border-radius: 2px; margin: 0 auto 10px; }
   header, .restorable, .song-actions, .ok { display: flex; align-items: center; }
   header { flex: none; gap: 12px; padding: 0 0 12px 8px; }
   .title, .song { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
@@ -311,7 +311,7 @@
   .issue { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
   .jump {
     flex: 1; min-width: 0; display: flex; align-items: center; text-align: left;
-    padding: 10px 4px 10px 8px; border-radius: var(--corner-control); transition: background-color .15s ease-out;
+    padding: 10px 4px 10px 8px; border-radius: 8px; transition: background-color .15s ease-out;
   }
   .jump:disabled { cursor: default; }
   @media (hover: hover) { .jump:enabled:hover { background: var(--hover); } }
@@ -320,7 +320,7 @@
   .song-actions :global(button[aria-pressed="true"]) { background: var(--hover); }
   .options {
     position: fixed; inset: auto; margin: 0; width: min(250px, 100vw - 16px); overflow: auto;
-    padding: 4px; border: 0; background: #1f1f1f; border-radius: var(--corner-control); box-shadow: 0 6px 24px #0006;
+    padding: 4px; border: 0; background: #1f1f1f; border-radius: 10px; box-shadow: 0 6px 24px #0006;
   }
   .options :global(.btn) { width: 100%; justify-content: flex-start; text-align: left; gap: 10px; }
   .options :global(.btn.remove) { color: var(--danger); }
@@ -331,7 +331,7 @@
   .mono { min-width: 2ch; margin-right: 8px; text-align: right; font-size: var(--xs); }
   strong { color: var(--text); font-weight: 600; font-size: var(--md); }
   .reason { color: var(--accent); overflow-wrap: anywhere; }
-  .ok { justify-content: center; gap: 9px; padding: 18px 10px; border-radius: var(--corner-control); background: var(--hover); color: var(--text); font-size: var(--md); }
+  .ok { justify-content: center; gap: 9px; padding: 18px 10px; border-radius: 10px; background: var(--hover); color: var(--text); font-size: var(--md); }
   .results :global(.btn) { min-height: 36px; white-space: normal; overflow-wrap: anywhere; }
   .mobile .results :global(.btn) { min-height: 48px; }
   .panel :global(button:focus-visible) { outline: 2px solid var(--accent); outline-offset: -2px; }

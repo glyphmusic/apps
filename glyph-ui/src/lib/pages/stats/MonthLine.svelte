@@ -67,7 +67,7 @@
   .line { fill: none; stroke: var(--accent); stroke-width: 2.5; stroke-linejoin: round; stroke-linecap: round; }
   @keyframes fadein { from { opacity: 0; } to { opacity: 1; } }
   .dot { position: absolute; width: 10px; height: 10px; margin: -5px 0 0 -5px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 25%, transparent); pointer-events: none; transition: left .15s ease-out, top .15s ease-out; }
-  .tip { position: absolute; transform: translate(var(--tx, -50%), calc(-100% - 12px)); padding: 3px 7px; border-radius: var(--corner-control); background: rgba(255, 255, 255, .1); font-size: var(--xs); color: var(--text); white-space: nowrap; pointer-events: none; transition: left .15s ease-out, top .15s ease-out; }
+  .tip { position: absolute; transform: translate(var(--tx, -50%), calc(-100% - 12px)); padding: 3px 7px; border-radius: 6px; background: rgba(255, 255, 255, .1); font-size: var(--xs); color: var(--text); white-space: nowrap; pointer-events: none; transition: left .15s ease-out, top .15s ease-out; }
   .hit { position: absolute; inset: 0; display: flex; }
   .hit span { flex: 1; }
   .lbls { display: flex; justify-content: space-between; padding: 0 2px; }

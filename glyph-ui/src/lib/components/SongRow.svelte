@@ -163,8 +163,8 @@
     {/if}
   </span>
   <span data-part="song-cover" class="cvw">
-    <Cover track={tr} size={40} />
-    {#if dl === "done"}<DownloadCorner label={dlTip} />{/if}
+    <Cover track={tr} size={40} radius={6} />
+    {#if dl === "done"}<DownloadCorner radius={6} label={dlTip} />{/if}
     {#if deco}<SongDeco {deco} part="cover" />{/if}
   </span>
   <span data-part="song-meta" class="tx">
@@ -199,7 +199,7 @@
 </div>
 
 <style>
-  .row { container-type: inline-size; display: flex; align-items: center; gap: var(--song-gap, 14px); height: 56px; padding: 0 var(--song-inset, 10px); border-radius: var(--corner-control); cursor: pointer; transition: background-color .12s ease-out; min-width: 0; }
+  .row { container-type: inline-size; display: flex; align-items: center; gap: var(--song-gap, 14px); height: 56px; padding: 0 var(--song-inset, 10px); border-radius: 8px; cursor: pointer; transition: background-color .12s ease-out; min-width: 0; }
   .row:not(.lifted):hover, .row.menu { background: rgba(255, 255, 255, .05); transition-duration: .12s; }
   .row:not(:hover) { transition-duration: .24s; }
   .row.lifted { background: hsl(0 0% 18%); cursor: grabbing; }
@@ -209,7 +209,7 @@
   /* A plugin's row HTML takes its room from the title, not the album column. */
   .row.deco-row .al { flex-shrink: 0; }
   .row[style*="--deco-tint"] { box-shadow: inset 2px 0 0 var(--deco-tint); }
-  .cvw { position: relative; flex: none; display: flex; border-radius: var(--corner-control); }
+  .cvw { position: relative; flex: none; display: flex; border-radius: 6px; }
   .row.picked { background: color-mix(in srgb, var(--accent) 12%, transparent); }
   :global(.reduce-motion) .row.located { background: color-mix(in srgb, var(--accent) 18%, transparent); }
   .row.located { animation: row-locate 1.15s var(--ease); }
@@ -230,7 +230,7 @@
   .tl.on { color: var(--accent); font-weight: 600; }
   .ar { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: var(--sm); color: var(--dim); }
   .dl { flex: none; width: 16px; height: 16px; display: grid; place-items: center; }
-  .dl-cancel { width: 18px; height: 18px; margin: -1px; border-radius: var(--corner-sm); cursor: pointer; transition: background-color .12s ease-out; }
+  .dl-cancel { width: 18px; height: 18px; margin: -1px; border-radius: 5px; cursor: pointer; transition: background-color .12s ease-out; }
   .dl-cancel:hover { background: rgba(255, 255, 255, .14); }
   .dl-cancel:active { background: rgba(255, 255, 255, .22); }
   .link { min-width: 0; max-width: 100%; }
@@ -241,7 +241,7 @@
   .like { flex: none; opacity: 0; transition: opacity .12s; }
   .like.keep, .row:hover .like, .like:focus-within { opacity: 1; }
   .du { flex: none; width: 40px; font-size: var(--sm); color: var(--faint); }
-  .more { flex: none; width: 28px; height: 28px; display: grid; place-items: center; border-radius: var(--corner-control); }
+  .more { flex: none; width: 28px; height: 28px; display: grid; place-items: center; border-radius: 6px; }
   .more:hover { background: rgba(255, 255, 255, .08); }
   @container (max-width: 360px) { .num { width: 20px; } .du { display: none; } }
 </style>

@@ -42,7 +42,7 @@
 </div>
 
 <style>
-  .card { flex: none; width: 192px; padding: 8px; border-radius: var(--corner-md); display: flex; flex-direction: column; gap: 2px; cursor: pointer; transition: background-color .24s ease-out; }
+  .card { flex: none; width: 192px; padding: 8px; border-radius: 10px; display: flex; flex-direction: column; gap: 2px; cursor: pointer; transition: background-color .24s ease-out; }
   .card:hover, .card.menu { background: rgba(255, 255, 255, .05); transition-duration: .12s; }
   .card.off { opacity: .4; }
   .art { position: relative; width: 176px; height: 176px; }

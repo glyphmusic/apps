@@ -116,8 +116,8 @@
 
 <style>
   .match, .measure, .actions { display: flex; align-items: center; gap: 12px; }
-  .match { justify-content: space-between; flex-wrap: wrap; border-radius: var(--corner-md); background: var(--hover); padding: 14px 16px; }
-  .more { flex: none; display: grid; place-items: center; width: 32px; height: 32px; border-radius: var(--corner-control); }
+  .match { justify-content: space-between; flex-wrap: wrap; border-radius: 12px; background: var(--hover); padding: 14px 16px; }
+  .more { flex: none; display: grid; place-items: center; width: 32px; height: 32px; border-radius: 8px; }
   .more:hover, .more:focus-visible { background: var(--active); }
   strong { color: var(--accent); font-size: calc(23px * var(--k)); white-space: nowrap; letter-spacing: -.03em; }
   .actions { margin-inline-start: auto; justify-content: flex-end; flex-wrap: wrap; gap: 8px; max-width: 100%; }

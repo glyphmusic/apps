@@ -78,19 +78,19 @@
   .layer { position: fixed; inset: 0; z-index: 92; }
   .tdim { position: absolute; left: 0; right: 0; top: 0; height: var(--titlebar-h); background: rgba(0, 0, 0, .55); pointer-events: none; }
   .bd { position: absolute; top: var(--titlebar-h); left: 0; right: 0; bottom: 0; padding-bottom: var(--titlebar-h); background: rgba(0, 0, 0, .55); display: flex; align-items: center; justify-content: center; }
-  .panel { width: 460px; max-width: calc(100vw - 32px); padding: 24px; border-radius: var(--corner-lg); background: #171717; display: flex; flex-direction: column; gap: 18px; }
+  .panel { width: 460px; max-width: calc(100vw - 32px); padding: 24px; border-radius: 12px; background: #171717; display: flex; flex-direction: column; gap: 18px; }
 
   /* phone sheet (AddShared bs-*) */
   .bs-dim { position: fixed; inset: 0; z-index: 92; background: rgba(0, 0, 0, .55); }
-  .bs-panel { position: absolute; left: 0; right: 0; bottom: 0; max-height: min(82vh, calc(100vh - var(--safe-top, env(safe-area-inset-top)) - 16px)); max-width: var(--sheet-max); margin-inline: auto; border-radius: var(--corner-lg) var(--corner-lg) 0 0; border-top: 1px solid rgba(255, 255, 255, .08); background: hsl(0 0% 8%); box-shadow: 0 -12px 40px rgba(0, 0, 0, .6); padding-bottom: max(10px, var(--safe-bottom, env(safe-area-inset-bottom))); display: flex; flex-direction: column; overflow: hidden; }
+  .bs-panel { position: absolute; left: 0; right: 0; bottom: 0; max-height: min(82vh, calc(100vh - var(--safe-top, env(safe-area-inset-top)) - 16px)); max-width: var(--sheet-max); margin-inline: auto; border-radius: 16px 16px 0 0; border-top: 1px solid rgba(255, 255, 255, .08); background: hsl(0 0% 8%); box-shadow: 0 -12px 40px rgba(0, 0, 0, .6); padding-bottom: max(10px, var(--safe-bottom, env(safe-area-inset-bottom))); display: flex; flex-direction: column; overflow: hidden; }
   .bs-panel.settle { transition: transform .24s var(--ease); }
   .bs-grab { flex: none; touch-action: none; padding: 0 10px 10px; border-bottom: 1px solid rgba(255, 255, 255, .07); }
-  .hdl { display: block; width: 36px; height: 4px; margin: 10px auto 6px; border-radius: 999px; background: rgba(255, 255, 255, .25); }
+  .hdl { display: block; width: 36px; height: 4px; margin: 10px auto 6px; border-radius: 2px; background: rgba(255, 255, 255, .25); }
   .title { padding: 2px 6px 0; font-size: calc(16px * var(--k)); font-weight: 700; color: rgba(255, 255, 255, .95); }
   .bs-body { flex: 0 1 auto; min-height: 0; overflow-y: auto; padding: 14px 16px; display: flex; flex-direction: column; gap: 10px; }
   .bs-body .hint { text-align: center; }
   .bs-foot { flex: none; padding: 10px 14px 4px; border-top: 1px solid rgba(255, 255, 255, .07); display: flex; align-items: center; gap: 10px; }
-  .act { flex: 1; height: 46px; border-radius: var(--corner-control); font-size: calc(15px * var(--k)); font-weight: 700; text-align: center; transition: transform .14s var(--ease), background-color .12s ease-out; }
+  .act { flex: 1; height: 46px; border-radius: 12px; font-size: calc(15px * var(--k)); font-weight: 700; text-align: center; transition: transform .14s var(--ease), background-color .12s ease-out; }
   .act:active { transform: scale(.98); }
   .act.pri { background: #fff; color: #000; }
   .act.sec { background: #202022; color: rgba(255, 255, 255, .9); }
@@ -100,7 +100,7 @@
   .tt { flex: 1; font-size: calc(20px * var(--k)); font-weight: 700; color: rgba(255, 255, 255, .95); }
   .body { font-size: calc(14px * var(--k)); line-height: 1.45; color: rgba(255, 255, 255, .7); }
   .col { display: flex; flex-direction: column; gap: 8px; }
-  .code { height: 64px; display: flex; align-items: center; justify-content: center; border-radius: var(--corner-md); background: rgba(255, 255, 255, .07); font-size: calc(26px * var(--k)); font-weight: 700; color: var(--accent); }
+  .code { height: 64px; display: flex; align-items: center; justify-content: center; border-radius: 8px; background: rgba(255, 255, 255, .07); font-size: calc(26px * var(--k)); font-weight: 700; color: var(--accent); }
   .hint { font-size: var(--sm); color: rgba(255, 255, 255, .45); }
   .foot { display: flex; align-items: center; gap: 8px; }
   .flex1 { flex: 1; }

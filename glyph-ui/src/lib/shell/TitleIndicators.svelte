@@ -53,7 +53,7 @@
 {/if}
 
 <style>
-  .indicator { flex: none; display: grid; place-items: center; width: 32px; height: 32px; border-radius: var(--corner-control); background: #141414; color: var(--dim); transition: color .18s, background-color .12s, transform .22s var(--ease-spring); }
+  .indicator { flex: none; display: grid; place-items: center; width: 32px; height: 32px; border-radius: 8px; background: #141414; color: var(--dim); transition: color .18s, background-color .12s, transform .22s var(--ease-spring); }
   .mobile { width: 40px; height: 40px; background: transparent; }
   .indicator:hover, .indicator[aria-expanded="true"] { background: #222224; }
   .indicator:active { transform: scale(.9); transition-duration: .06s; }

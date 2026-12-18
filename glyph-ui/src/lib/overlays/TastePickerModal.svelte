@@ -85,7 +85,7 @@
     width: min(calc(100vw - 32px), 660px);
     max-height: min(calc(100vh - 48px), 620px);
     padding: 22px;
-    border-radius: var(--corner-lg);
+    border-radius: 16px;
     background: rgba(19, 19, 19, .985);
     display: flex;
     flex-direction: column;
@@ -96,11 +96,11 @@
   .htx { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
   .title { font-size: calc(18px * var(--k)); font-weight: 700; color: var(--text); }
   .sub { font-size: calc(13px * var(--k)); color: var(--dim); }
-  .xbtn { width: 30px; height: 30px; border-radius: var(--corner-control); display: grid; place-items: center; flex: none; }
+  .xbtn { width: 30px; height: 30px; border-radius: 8px; display: grid; place-items: center; flex: none; }
   .xbtn:hover { background: rgba(255, 255, 255, .08); }
   .stage {
     height: min(400px, 56vh);
-    border-radius: var(--corner-md);
+    border-radius: 12px;
     background: rgba(255, 255, 255, .035);
     overflow: hidden;
     display: flex;

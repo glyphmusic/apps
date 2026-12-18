@@ -24,10 +24,10 @@
 </button>
 
 <style>
-  .pb { flex: none; height: 32px; min-width: 32px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; border-radius: var(--corner-control); background: #141414; color: var(--dim); transition: background-color .12s, transform .12s, color .12s; }
+  .pb { flex: none; height: 32px; min-width: 32px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; border-radius: 8px; background: #141414; color: var(--dim); transition: background-color .12s, transform .12s, color .12s; }
   .pb.wide { padding: 0 10px; }
   .pb:hover, .pb.on { background: #222224; color: var(--text); }
   .pb:active { transform: scale(.94); }
-  .pb img { border-radius: var(--corner-sm); object-fit: cover; }
+  .pb img { border-radius: 4px; object-fit: cover; }
   .tx { max-width: 140px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--xs); }
 </style>

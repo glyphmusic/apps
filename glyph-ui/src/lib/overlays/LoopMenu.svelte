@@ -90,7 +90,7 @@
     z-index: 91;
     min-width: 224px;
     padding: 5px;
-    border-radius: var(--corner-md);
+    border-radius: 10px;
     background: #1f1f1f;
     box-shadow: 0 12px 32px rgba(0, 0, 0, .58);
     display: flex;
@@ -104,7 +104,7 @@
     width: 100%;
     height: 34px;
     padding: 0 10px;
-    border-radius: var(--corner-control);
+    border-radius: 7px;
     font-size: calc(13px * var(--k));
     color: rgba(255, 255, 255, .88);
     white-space: nowrap;

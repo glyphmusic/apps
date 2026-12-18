@@ -49,7 +49,7 @@
       {#each days.get(day) ?? [] as session}
         {@const first = session[session.length - 1]}
         <button class="session" use:press onclick={() => openSession(session)}>
-          <Cover track={first.track} size={42} />
+          <Cover track={first.track} size={42} radius={6} />
           <span class="info">
             <span class="time">{time(first)}{session.length > 1 ? " / " + time(session[0]) : ""}</span>
             <span class="trunc">{first.track.artist} · {first.track.title}</span>
@@ -65,11 +65,11 @@
 <style>
   .days { display: flex; flex: none; overflow-x: auto; scrollbar-width: thin; gap: 6px; padding: 2px 20px 10px; }
   button { color: var(--dim); font-size: var(--sm); transition: transform .18s, background .18s, color .18s; }
-  .days button { flex: none; min-height: 36px; border-radius: var(--corner-control); padding: 0 12px; background: var(--hover); }
+  .days button { flex: none; min-height: 36px; border-radius: 8px; padding: 0 12px; background: var(--hover); }
   .days button[aria-pressed=true] { color: #000; background: var(--text); }
   button:global(.pressing) { transform: scale(.98); }
   .sessions { min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 0 10px 12px; }
-  .session { display: flex; align-items: center; width: 100%; gap: 10px; padding: 9px 10px; border-radius: var(--corner-control); font-size: var(--xs); }
+  .session { display: flex; align-items: center; width: 100%; gap: 10px; padding: 9px 10px; border-radius: 10px; font-size: var(--xs); }
   .info { display: flex; flex-direction: column; flex: 1; min-width: 0; text-align: left; gap: 3px; font-size: var(--sm); }
   .time { font-variant-numeric: tabular-nums; color: var(--text); font-weight: 600; font-size: var(--md); }
   @media (hover: hover) {

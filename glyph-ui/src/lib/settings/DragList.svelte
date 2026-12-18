@@ -70,7 +70,7 @@
 
 <style>
   .dl { display: flex; flex-direction: column; }
-  .r { position: relative; flex: none; border-radius: var(--corner-md); cursor: grab; touch-action: none; transition: transform .15s var(--ease), background-color .12s; }
+  .r { position: relative; flex: none; border-radius: 8px; cursor: grab; touch-action: none; transition: transform .15s var(--ease), background-color .12s; }
   .r:hover { background: rgba(255, 255, 255, .03); }
   .r.handleOnly { touch-action: pan-y; cursor: default; }
   .r.lift { z-index: 3; transition: none; cursor: grabbing; background: rgba(48, 48, 52, .98); }

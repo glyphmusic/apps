@@ -157,7 +157,7 @@
     max-height: min(82vh, calc(100vh - var(--safe-top, env(safe-area-inset-top)) - 16px));
     max-width: var(--sheet-max);
     margin-inline: auto;
-    border-radius: var(--corner-lg) var(--corner-lg) 0 0;
+    border-radius: 16px 16px 0 0;
     border-top: 1px solid rgba(255, 255, 255, .08);
     background: hsl(0 0% 8%);
     box-shadow: 0 -12px 40px rgba(0, 0, 0, .6);
@@ -168,28 +168,28 @@
   }
   .sheet.settle { transition: transform .24s var(--ease); }
   .grab { flex: none; padding: 0 10px 10px; border-bottom: 1px solid rgba(255, 255, 255, .07); }
-  .hdl { display: block; width: 36px; height: 4px; margin: 10px auto 6px; border-radius: 999px; background: rgba(255, 255, 255, .25); }
+  .hdl { display: block; width: 36px; height: 4px; margin: 10px auto 6px; border-radius: 2px; background: rgba(255, 255, 255, .25); }
   .title { padding: 2px 6px 0; font-size: calc(16px * var(--k)); font-weight: 700; color: rgba(255, 255, 255, .95); }
   .inner { padding: 14px 16px; display: flex; flex-direction: column; gap: 14px; }
   .sfoot { flex: none; padding: 10px 14px 4px; border-top: 1px solid rgba(255, 255, 255, .07); }
 
   /* computer dialog */
-  .box { width: 460px; max-width: 100%; max-height: calc(100dvh - 40px); overflow-y: auto; padding: 24px; border-radius: var(--corner-md); background: #171717; display: flex; flex-direction: column; gap: 18px; }
+  .box { width: 460px; max-width: 100%; max-height: calc(100dvh - 40px); overflow-y: auto; padding: 24px; border-radius: 12px; background: #171717; display: flex; flex-direction: column; gap: 18px; }
   .head { display: flex; align-items: center; gap: 10px; }
   .tt { flex: 1; font-size: calc(20px * var(--k)); font-weight: 700; color: rgba(255, 255, 255, .95); }
 
   .sub { margin: 0; font-size: calc(14px * var(--k)); line-height: 1.45; color: rgba(255, 255, 255, .7); }
 
   .cta { display: flex; flex-direction: column; gap: 8px; }
-  .act { width: 100%; height: 46px; border-radius: var(--corner-control); font-size: calc(15px * var(--k)); font-weight: 700; text-align: center; transition: transform .14s var(--ease), opacity .12s; }
+  .act { width: 100%; height: 46px; border-radius: 12px; font-size: calc(15px * var(--k)); font-weight: 700; text-align: center; transition: transform .14s var(--ease), opacity .12s; }
   .act:active { transform: scale(.98); }
   .act:disabled { opacity: .6; }
   .act.pri { background: #fff; color: #000; }
   .hint { margin: 0; font-size: var(--sm); color: rgba(255, 255, 255, .45); text-align: center; }
 
-  .safari-note { padding: 10px 12px; border-radius: var(--corner-md); background: rgba(255, 255, 255, .06); display: flex; align-items: center; gap: 10px; }
+  .safari-note { padding: 10px 12px; border-radius: 10px; background: rgba(255, 255, 255, .06); display: flex; align-items: center; gap: 10px; }
   .sn-tx { flex: 1; font-size: calc(13px * var(--k)); color: rgba(255, 255, 255, .85); line-height: 1.35; }
-  .sn-copy { flex: none; height: 30px; padding: 0 12px; border-radius: var(--corner-control); background: rgba(255, 255, 255, .12); font-size: calc(12px * var(--k)); font-weight: 600; color: #fff; }
+  .sn-copy { flex: none; height: 30px; padding: 0 12px; border-radius: 8px; background: rgba(255, 255, 255, .12); font-size: calc(12px * var(--k)); font-weight: 600; color: #fff; }
   .sn-copy:active { background: rgba(255, 255, 255, .2); }
 
   .steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 14px; }
@@ -199,7 +199,7 @@
   .step-tx b { font-size: calc(14px * var(--k)); font-weight: 600; color: rgba(255, 255, 255, .95); }
   .step-tx span { font-size: calc(13px * var(--k)); color: rgba(255, 255, 255, .55); line-height: 1.4; }
 
-  .native { display: flex; align-items: center; gap: 12px; padding: 10px 6px; border-radius: var(--corner-md); transition: background-color .12s; }
+  .native { display: flex; align-items: center; gap: 12px; padding: 10px 6px; border-radius: 10px; transition: background-color .12s; }
   .native:hover { background: rgba(255, 255, 255, .05); }
   .native:active { background: rgba(255, 255, 255, .08); }
   .nt { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }

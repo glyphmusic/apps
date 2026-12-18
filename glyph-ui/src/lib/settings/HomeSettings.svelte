@@ -102,14 +102,14 @@
   .head :global(.btn:enabled) { color: var(--accent); }
   p { color: var(--dim); font-size: var(--sm); margin: 0 0 14px; line-height: 1.45; }
   .editor :global(.dl > .r) { background: transparent; }
-  .entry { height: calc(100% - 6px); background: rgba(255,255,255,.045); border-radius: var(--corner-md); user-select: none; transition: background-color .15s; }
+  .entry { height: calc(100% - 6px); background: rgba(255,255,255,.045); border-radius: 10px; user-select: none; transition: background-color .15s; }
   @media (hover: hover) {
     .entry:hover { background: rgba(255,255,255,.075); }
   }
   :global(.r.lift) .entry { background: #303034; transition: none; }
   .grip, .fixed { flex: 0 0 36px; height: 100%; }
   :global(html.compact) .grip, :global(html.compact) .fixed { flex-basis: 44px; margin-left: -4px; }
-  .grip { touch-action: none; justify-content: center; color: var(--dim); cursor: grab; border-radius: var(--corner-md); }
+  .grip { touch-action: none; justify-content: center; color: var(--dim); cursor: grab; border-radius: 8px; }
   .grip:active { cursor: grabbing; }
   .grip:hover, .grip:focus-visible { color: var(--accent); }
   .content, .caption { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; }

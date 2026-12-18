@@ -104,7 +104,7 @@
     flex-direction: column;
     gap: 10px;
     padding: 14px 16px;
-    border-radius: var(--corner-md);
+    border-radius: 12px;
     background: var(--panel);
   }
   .head {
@@ -126,7 +126,7 @@
   }
   .pill {
     padding: 2px 8px;
-    border-radius: var(--corner-control);
+    border-radius: 99px;
     background: var(--active);
     font-size: calc(11px * var(--k));
     color: var(--dim);
@@ -137,7 +137,7 @@
     gap: 6px;
     height: 30px;
     padding: 0 10px;
-    border-radius: var(--corner-control);
+    border-radius: 8px;
     background: var(--active);
     font-size: calc(12px * var(--k));
     font-weight: 500;
@@ -158,7 +158,7 @@
     resize: none;
     padding: 12px 14px;
     border: 1px solid var(--border);
-    border-radius: var(--corner-control);
+    border-radius: 10px;
     background: rgba(0, 0, 0, .28);
     color: var(--text);
     font-size: calc(13px * var(--k));

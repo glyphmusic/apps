@@ -122,7 +122,7 @@
     gap: 6px 10px;
     margin: 10px 0 0;
     padding: 8px 10px 8px 8px;
-    border-radius: var(--corner-md);
+    border-radius: 12px;
     background: #161618;
   }
   /* The count is the biggest thing in the bar: how many songs the buttons on the right will touch. */
@@ -131,7 +131,7 @@
   .of { font-size: var(--md); color: rgba(255, 255, 255, .72); }
   .hint { font-size: var(--md); color: var(--dim); }
   @keyframes pick-pop { from { transform: scale(.7); } 60% { transform: scale(1.12); } to { transform: none; } }
-  .all { height: 28px; padding: 0 10px; border-radius: var(--corner-control); background: rgba(255, 255, 255, .06); font-size: var(--sm); font-weight: 500; color: rgba(255, 255, 255, .8); transition: background-color .12s, color .12s; }
+  .all { height: 28px; padding: 0 10px; border-radius: 7px; background: rgba(255, 255, 255, .06); font-size: var(--sm); font-weight: 500; color: rgba(255, 255, 255, .8); transition: background-color .12s, color .12s; }
   .all:hover { background: rgba(255, 255, 255, .11); color: #fff; }
   /* The actions stay on one line: while the width animates in (or the bar is
      narrow) the group must never break into a second row. If the bar is too

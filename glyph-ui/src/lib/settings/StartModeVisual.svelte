@@ -47,7 +47,7 @@
     align-items: center;
     gap: 9px;
     padding: 12px;
-    border-radius: var(--corner-control);
+    border-radius: 10px;
     background: #0b0b0b;
     border: 0;
     transition: border-color .15s ease-out, background-color .15s ease-out, transform .15s var(--ease);
@@ -62,7 +62,7 @@
     width: 128px;
     max-width: 100%;
     height: 78px;
-    border-radius: var(--corner-control);
+    border-radius: 7px;
     background: rgba(255, 255, 255, .04);
     border: 1px solid rgba(255, 255, 255, .1);
     overflow: hidden;
@@ -73,7 +73,7 @@
     width: 82px;
     height: 48px;
     margin-bottom: 6px;
-    border-radius: var(--corner-sm);
+    border-radius: 5px;
     background: #17171b;
     border: 1px solid rgba(255, 255, 255, .2);
     padding: 4px;
@@ -85,9 +85,9 @@
   .win-top { display: flex; gap: 2px; }
   .win-top span { width: 3px; height: 3px; border-radius: 50%; background: rgba(255, 255, 255, .3); }
   .win-body { flex: 1; display: flex; gap: 4px; }
-  .win-side { width: 12px; border-radius: var(--corner-sm); background: rgba(255, 255, 255, .14); }
+  .win-side { width: 12px; border-radius: 2px; background: rgba(255, 255, 255, .14); }
   .win-main { flex: 1; display: flex; flex-direction: column; gap: 3px; justify-content: center; }
-  .win-main span { height: 4px; border-radius: var(--corner-sm); background: rgba(255, 255, 255, .28); }
+  .win-main span { height: 4px; border-radius: 2px; background: rgba(255, 255, 255, .28); }
   .opt.on .win-main span { background: var(--accent); }
 
   .taskbar {
@@ -105,7 +105,7 @@
   .tb-app {
     width: 14px;
     height: 4px;
-    border-radius: var(--corner-sm);
+    border-radius: 2px;
     background: rgba(255, 255, 255, .5);
   }
   .opt.on .tb-app { background: var(--accent); }

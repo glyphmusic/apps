@@ -159,7 +159,7 @@
         </div>
       {:else}
         <div class="lhead">
-          {#if what.list}<ListCover list={what.list} size={72} />{:else}<Cover track={tracks[0]} size={72} />{/if}
+          {#if what.list}<ListCover list={what.list} size={72} />{:else}<Cover track={tracks[0]} size={72} radius={6} />{/if}
           <div class="meta">
             <b class="trunc">{title}</b>
             <span class="trunc">{kindLabel} · {tf("share.songs", { n: tracks.length })}</span>
@@ -202,18 +202,18 @@
 
 <style>
   .dim { position: fixed; inset: 0; z-index: 60; background: rgba(0, 0, 0, .55); }
-  .panel { position: absolute; left: 0; right: 0; bottom: 0; max-height: calc(100vh - var(--safe-top, env(safe-area-inset-top)) - 12px); max-height: calc(100dvh - var(--safe-top, env(safe-area-inset-top)) - 12px); max-width: var(--sheet-max); margin-inline: auto; border-radius: var(--corner-lg) var(--corner-lg) 0 0; background: hsl(0 0% 8%); padding-bottom: calc(14px + var(--safe-bottom, env(safe-area-inset-bottom))); display: flex; flex-direction: column; align-items: center; overflow: hidden; }
+  .panel { position: absolute; left: 0; right: 0; bottom: 0; max-height: calc(100vh - var(--safe-top, env(safe-area-inset-top)) - 12px); max-height: calc(100dvh - var(--safe-top, env(safe-area-inset-top)) - 12px); max-width: var(--sheet-max); margin-inline: auto; border-radius: 16px 16px 0 0; background: hsl(0 0% 8%); padding-bottom: calc(14px + var(--safe-bottom, env(safe-area-inset-bottom))); display: flex; flex-direction: column; align-items: center; overflow: hidden; }
   .panel.settle { transition: transform .24s var(--ease); }
-  .hdl { flex: none; display: block; width: 36px; height: 4px; margin: 10px auto 14px; border-radius: 999px; background: rgba(255, 255, 255, .25); }
+  .hdl { flex: none; display: block; width: 36px; height: 4px; margin: 10px auto 14px; border-radius: 2px; background: rgba(255, 255, 255, .25); }
 
-  .card { flex: none; width: min(264px, max(152px, calc(100vw - 64px))); padding: 16px; border-radius: var(--corner-lg); display: flex; flex-direction: column; gap: 12px; color: #fff; }
+  .card { flex: none; width: min(264px, max(152px, calc(100vw - 64px))); padding: 16px; border-radius: 16px; display: flex; flex-direction: column; gap: 12px; color: #fff; }
   .art { display: grid; place-items: center; }
   .meta { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
   .meta b { font-size: calc(17px * var(--k)); font-weight: 700; min-width: 0; }
   .meta span { font-size: calc(13.5px * var(--k)); color: rgba(255, 255, 255, .7); }
   .lhead { display: flex; align-items: center; gap: 12px; }
   .lhead .meta { flex: 1; }
-  .ricon { flex: none; width: 72px; height: 72px; border-radius: var(--corner-md); display: grid; place-items: center; background: rgba(255, 255, 255, .12); color: inherit; }
+  .ricon { flex: none; width: 72px; height: 72px; border-radius: 12px; display: grid; place-items: center; background: rgba(255, 255, 255, .12); color: inherit; }
   .rows { display: flex; flex-direction: column; gap: 8px; }
   .row { display: flex; align-items: center; gap: 10px; }
   .rt { flex: 1; min-width: 0; display: flex; flex-direction: column; font-size: calc(13.5px * var(--k)); }
@@ -232,16 +232,16 @@
   .dots::-webkit-scrollbar { display: none; }
   .dot { flex: none; width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; transition: transform .14s var(--ease); }
   .dot:active { transform: scale(.9); }
-  .chk { display: grid; place-items: center; width: 22px; height: 22px; border-radius: var(--corner-sm); background: #fff; color: #000; }
+  .chk { display: grid; place-items: center; width: 22px; height: 22px; border-radius: 6px; background: #fff; color: #000; }
   .fail { flex: none; height: 32px; margin-top: 8px; display: flex; align-items: center; gap: 10px; font-size: calc(12.5px * var(--k)); color: var(--dim); }
-  .again { height: 28px; padding: 0 12px; border-radius: var(--corner-control); background: rgba(255, 255, 255, .1); font-size: calc(12.5px * var(--k)); font-weight: 600; color: #fff; }
+  .again { height: 28px; padding: 0 12px; border-radius: 8px; background: rgba(255, 255, 255, .1); font-size: calc(12.5px * var(--k)); font-weight: 600; color: #fff; }
 
   .targets { flex: none; align-self: stretch; margin-top: 14px; padding: 8px 16px 4px; display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; touch-action: pan-x; }
   .targets::-webkit-scrollbar { display: none; }
   .tg { flex: none; width: 72px; display: flex; flex-direction: column; align-items: center; gap: 8px; transition: opacity .2s; }
   .tg.wait { opacity: .5; }
   .tg:disabled { opacity: .3; }
-  .ic { width: 56px; height: 56px; border-radius: var(--corner-sm); background: rgba(255, 255, 255, .08); display: grid; place-items: center; color: #fff; transition: background-color .12s ease-out, transform .14s var(--ease); }
+  .ic { width: 56px; height: 56px; border-radius: 12px; background: rgba(255, 255, 255, .08); display: grid; place-items: center; color: #fff; transition: background-color .12s ease-out, transform .14s var(--ease); }
   .tg:active .ic { background: rgba(255, 255, 255, .16); transform: scale(.94); }
   .tg.done .ic { background: var(--accent); color: #000; }
   .tl { max-width: 100%; font-size: calc(12.5px * var(--k)); color: rgba(255, 255, 255, .85); text-align: center; line-height: 1.25; }

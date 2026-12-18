@@ -130,7 +130,7 @@
   .fine { display: flex; flex-direction: column; gap: 10px; }
   .pct {
     padding: 2px 8px;
-    border-radius: var(--corner-control);
+    border-radius: 6px;
     background: rgba(255, 255, 255, .07);
     font-size: 12px;
     color: rgba(255, 255, 255, .82);
@@ -157,7 +157,7 @@
     max-width: 112px;
     height: 74px;
     padding: 6px;
-    border-radius: var(--corner-md);
+    border-radius: 6px;
     background: #0a0a0a;
     transition: background-color .15s ease-out, transform .15s var(--ease);
   }
@@ -169,17 +169,17 @@
   .wf-head { display: grid; gap: 2.5px; }
   .wf-head.h5 { grid-template-columns: repeat(5, 1fr); }
   .wf-head.h4 { grid-template-columns: repeat(4, 1fr); }
-  .wf-head span { height: 4px; border-radius: var(--corner-sm); background: rgba(255, 255, 255, .2); transition: background-color .15s; }
+  .wf-head span { height: 4px; border-radius: 1px; background: rgba(255, 255, 255, .2); transition: background-color .15s; }
   .wf-head.h5 span { height: 3px; }
   .wf-grid { display: grid; gap: 2.5px; flex: 1; }
   .wf-grid.g5 { grid-template-columns: repeat(5, 1fr); grid-template-rows: repeat(3, 1fr); gap: 2px; }
   .wf-grid.g4 { grid-template-columns: repeat(4, 1fr); grid-template-rows: repeat(2, 1fr); gap: 3px; }
   .wf-grid.g3 { grid-template-columns: repeat(3, 1fr); gap: 4px; flex: 0 0 24px; }
-  .wf-grid span { border-radius: var(--corner-sm); background: rgba(255, 255, 255, .22); transition: background-color .15s; }
+  .wf-grid span { border-radius: 2px; background: rgba(255, 255, 255, .22); transition: background-color .15s; }
 
   .wf-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; }
   .wf-lines { display: flex; flex-direction: column; gap: 2.5px; }
-  .wf-lines span { height: 5.5px; border-radius: var(--corner-sm); background: rgba(255, 255, 255, .2); transition: background-color .15s; }
+  .wf-lines span { height: 5.5px; border-radius: 1.5px; background: rgba(255, 255, 255, .2); transition: background-color .15s; }
 
   .thumb.on .wf-head span,
   .thumb.on .wf-lines span {
@@ -258,7 +258,7 @@
   .reset {
     height: 32px;
     padding: 0 18px;
-    border-radius: var(--corner-control);
+    border-radius: 8px;
     background: rgba(255, 255, 255, .1);
     font-size: 13px;
     font-weight: 600;

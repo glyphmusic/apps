@@ -84,6 +84,7 @@ const FONTS: Record<string, string> = {
   serif: 'ui-serif, "New York", Georgia, Cambria, "Times New Roman", serif',
   mono: '"JetBrains Mono", Consolas, "Cascadia Mono", Menlo, monospace',
 };
+const BASE_RADIUS = 10;
 
 /** Limit paint-heavy decorations even on high-refresh desktop displays.
  * Only inspect the validated plugin sheet. Leave controls, finite effects,
@@ -334,7 +335,7 @@ export function applyLooks(looks: PluginLook[], performanceMode = false) {
   const radius = looks.find((l) => l.radius != null && Number.isFinite(l.radius))?.radius;
   if (radius != null) {
     const k = Math.min(2, Math.max(0, radius));
-    root.setProperty("--radius", "calc(var(--corner-lg) * " + k + ")");
+    root.setProperty("--radius", `${Math.round(BASE_RADIUS * k * 10) / 10}px`);
     root.setProperty("--radius-k", String(k));
   } else {
     root.removeProperty("--radius");

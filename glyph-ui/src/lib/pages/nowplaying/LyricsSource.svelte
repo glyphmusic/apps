@@ -70,11 +70,11 @@
   .grp { display: inline-flex; align-items: center; gap: 4px; }
   .ob {
     display: flex; align-items: center; gap: 6px; height: 34px; padding: 0 10px 0 12px;
-    border-radius: var(--corner-control); background: #1e1e20;
+    border-radius: 8px; background: #1e1e20;
     font-size: calc(12.5px * var(--k)); font-weight: 500; color: rgba(255, 255, 255, .88);
     transition: background-color .14s ease-out, color .14s ease-out;
   }
-  .optw.inline .ob { height: 28px; padding: 0 8px; border-radius: var(--corner-control); background: transparent; }
+  .optw.inline .ob { height: 28px; padding: 0 8px; border-radius: 7px; background: transparent; }
   .ob:hover, .ob.open { background: #2a2a2e; color: #fff; }
   .optw.inline .ob:hover, .optw.inline .ob.open { background: rgba(255, 255, 255, .10); }
   .ob :global(.ic) { color: rgba(255, 255, 255, .65); transition: color .14s ease-out, transform .14s var(--ease); }
@@ -83,7 +83,7 @@
   .ob.open :global(.ic:last-child) { transform: rotate(180deg); color: rgba(255, 255, 255, .8); }
   .sep { width: 1px; height: 14px; background: rgba(255, 255, 255, .12); margin: 0 2px; }
   .timing { display: inline-flex; align-items: center; gap: 2px; }
-  .tb { width: 24px; height: 24px; border-radius: var(--corner-control); display: grid; place-items: center; color: rgba(255, 255, 255, .65); transition: background-color .12s, color .12s; }
+  .tb { width: 24px; height: 24px; border-radius: 6px; display: grid; place-items: center; color: rgba(255, 255, 255, .65); transition: background-color .12s, color .12s; }
   .tb:hover { background: rgba(255, 255, 255, .10); color: #fff; }
   .of { font-size: calc(11px * var(--k)); color: rgba(255, 255, 255, .72); min-width: 38px; text-align: center; }
   .pop { position: absolute; z-index: 31; top: 40px; right: 0; white-space: normal; }

@@ -13,9 +13,9 @@
 {/if}
 
 <style>
-  .chip { flex: none; height: 28px; padding: 0 12px; display: flex; align-items: center; justify-content: center; border-radius: var(--corner-sm); font-size: calc(12px * var(--k)); line-height: 14px; background: #141414; color: rgba(255, 255, 255, .85); transition: background-color .12s, transform .26s var(--ease-spring); }
+  .chip { flex: none; height: 28px; padding: 0 12px; display: flex; align-items: center; justify-content: center; border-radius: 8px; font-size: calc(12px * var(--k)); line-height: 14px; background: #141414; color: rgba(255, 255, 255, .85); transition: background-color .12s, transform .26s var(--ease-spring); }
   .chip:hover { background: #1f1f1f; }
   .chip:global(.pressing) { transform: scale(.91); transition-duration: .09s; transition-timing-function: var(--ease); }
   .chip.on { background: #fff; color: #000; }
-  .kc { flex: none; height: 18px; padding: 0 6px; display: flex; align-items: center; border-radius: var(--corner-sm); background: rgba(255, 255, 255, .08); font-size: calc(11px * var(--k)); color: rgba(255, 255, 255, .6); }
+  .kc { flex: none; height: 18px; padding: 0 6px; display: flex; align-items: center; border-radius: 4px; background: rgba(255, 255, 255, .08); font-size: calc(11px * var(--k)); color: rgba(255, 255, 255, .6); }
 </style>

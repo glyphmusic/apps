@@ -95,13 +95,13 @@
 
 <style>
   .preview { flex: none; width: min(100%, 220px); height: 60px; padding: 6px 9px; display: grid; align-items: center;
-    border-radius: var(--corner-md); background: #0a0a0c; overflow: hidden; pointer-events: none; color: #fff; font-size: 10px; }
+    border-radius: 7px; background: #0a0a0c; overflow: hidden; pointer-events: none; color: #fff; font-size: 10px; }
   .welcome, .line, .tile, .fans, .picker, .albums { display: flex; align-items: center; }
   .welcome { gap: 7px; min-width: 0; height: 60px; margin: -6px -9px; padding: 0 10px;
     background: radial-gradient(ellipse at 30% 110%, color-mix(in srgb, var(--accent) 25%, transparent), transparent 78%); }
   .welcome strong { flex: 1; font-size: 11px; }
   .quick { display: grid; grid-template-columns: repeat(2, 1fr); gap: 4px; }
-  .tile { height: 22px; background: #242428; border-radius: var(--corner-sm); overflow: hidden; gap: 6px; }
+  .tile { height: 22px; background: #242428; border-radius: 4px; overflow: hidden; gap: 6px; }
   .heart, .person, .follow { display: grid; place-items: center; }
   .heart { height: 22px; width: 22px; background: linear-gradient(140deg, #7d31ff, #ce95da); }
   .list { display: grid; gap: 5px; }
@@ -115,19 +115,19 @@
   .fans i:last-child { background: #9272bc; }
   .person { width: 21px; height: 21px; border-radius: 50%; background: linear-gradient(150deg,#539589,#155d60); }
   .line + .line .person { background: linear-gradient(150deg,#cf8654,#ae3965); }
-  .follow { width: 35px; border-radius: var(--corner-sm); height: 14px; background: #282828; }
+  .follow { width: 35px; border-radius: 4px; height: 14px; background: #282828; }
   .line + .line .follow { background: white; color: black; }
   .shelf { min-width: 0; }
   .picker { font-weight: 700; font-size: 9px; color: var(--accent); margin-bottom: 3px; gap: 2px; }
   .albums { gap: 6px; justify-content: space-between; }
   .album { flex: 1; min-width: 0; max-width: 37px; display: grid; gap: 3px; }
-  .art, .mix { display: block; position: relative; width: 21px; aspect-ratio: 1; border-radius: var(--corner-sm); overflow: hidden; }
+  .art, .mix { display: block; position: relative; width: 21px; aspect-ratio: 1; border-radius: 3px; overflow: hidden; }
   .album .art, .album .mix { width: 100%; }
   .round .art { border-radius: 50%; }
   .small .album { max-width: 30px; }
   .small .lines { display: none; }
   .lines { display: grid; gap: 3px; width: 65%; }
-  .lines::before, .lines::after { content: ""; height: 3px; border-radius: 999px; background: #bbb; }
+  .lines::before, .lines::after { content: ""; height: 3px; border-radius: 3px; background: #bbb; }
   .lines::after { width: 62%; height: 2px; background: #666; }
   .album:nth-child(even) .lines { width: 90%; }
   .mix { display: grid; align-content: space-between; padding: 3px; color: hsl(var(--hue) 80% 75%);

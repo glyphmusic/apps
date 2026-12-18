@@ -222,12 +222,12 @@
   .layer { position: fixed; inset: 0; z-index: 90; }
   .tdim { position: absolute; left: 0; right: 0; top: 0; height: var(--titlebar-h); background: rgba(0, 0, 0, .45); pointer-events: none; }
   .bd { position: absolute; top: var(--titlebar-h); left: 0; right: 0; bottom: 0; padding-bottom: var(--titlebar-h); background: rgba(0, 0, 0, .45); display: flex; align-items: center; justify-content: center; }
-  .panel { width: 420px; max-width: calc(100vw - 32px); max-height: calc(100vh - var(--titlebar-h) - 48px); padding: 20px; border-radius: var(--corner-lg); background: #161616; display: flex; flex-direction: column; gap: 10px; }
+  .panel { width: 420px; max-width: calc(100vw - 32px); max-height: calc(100vh - var(--titlebar-h) - 48px); padding: 20px; border-radius: 12px; background: #161616; display: flex; flex-direction: column; gap: 10px; }
 
   .dim { position: fixed; inset: 0; z-index: 60; background: rgba(0, 0, 0, .55); }
-  .sheet { position: absolute; left: 0; right: 0; bottom: 0; max-height: calc(100dvh - var(--safe-top, env(safe-area-inset-top)) - 12px); max-width: var(--sheet-max); margin-inline: auto; border-radius: var(--corner-lg) var(--corner-lg) 0 0; background: hsl(0 0% 8%); padding: 0 16px calc(14px + var(--safe-bottom, env(safe-area-inset-bottom))); display: flex; flex-direction: column; gap: 10px; }
+  .sheet { position: absolute; left: 0; right: 0; bottom: 0; max-height: calc(100dvh - var(--safe-top, env(safe-area-inset-top)) - 12px); max-width: var(--sheet-max); margin-inline: auto; border-radius: 16px 16px 0 0; background: hsl(0 0% 8%); padding: 0 16px calc(14px + var(--safe-bottom, env(safe-area-inset-bottom))); display: flex; flex-direction: column; gap: 10px; }
   .sheet.settle { transition: transform .24s var(--ease); }
-  .hdl { flex: none; display: block; width: 36px; height: 4px; margin: 10px auto 4px; border-radius: 999px; background: rgba(255, 255, 255, .25); }
+  .hdl { flex: none; display: block; width: 36px; height: 4px; margin: 10px auto 4px; border-radius: 2px; background: rgba(255, 255, 255, .25); }
 
   .tt { font-size: calc(16px * var(--k)); font-weight: 600; color: rgba(255, 255, 255, .95); }
   .txt { font-size: var(--sm); line-height: 1.45; color: var(--dim); }
@@ -237,18 +237,18 @@
   .lrow { display: flex; align-items: center; gap: 8px; min-width: 0; }
   .lurl { flex: 1; min-width: 0; font-size: var(--xs); color: var(--dim); }
   .byname { display: flex; align-items: center; gap: 8px; }
-  .byname input { flex: 1; min-width: 0; height: 32px; padding: 0 10px; border: 0; border-radius: var(--corner-control); background: rgba(255, 255, 255, .06); font-size: var(--sm); color: var(--text); outline: none; transition: background-color .15s ease-out; }
+  .byname input { flex: 1; min-width: 0; height: 32px; padding: 0 10px; border: 0; border-radius: 8px; background: rgba(255, 255, 255, .06); font-size: var(--sm); color: var(--text); outline: none; transition: background-color .15s ease-out; }
   .byname input::placeholder { color: rgba(255, 255, 255, .4); }
   .byname input:focus { background: rgba(255, 255, 255, .1); }
   .note { font-size: var(--xs); color: var(--dim); }
   .note.bad { color: var(--danger, #ff6b6b); }
-  .list { display: flex; flex-direction: column; padding: 0 2px; max-height: 240px; overflow-y: auto; border-radius: var(--corner-md); background: rgba(255, 255, 255, .035); padding: 4px 10px; }
+  .list { display: flex; flex-direction: column; padding: 0 2px; max-height: 240px; overflow-y: auto; border-radius: 10px; background: rgba(255, 255, 255, .035); padding: 4px 10px; }
   .p { display: flex; align-items: center; gap: 10px; min-height: 42px; padding: 4px 0; }
   .p.sep { border-top: 1px solid rgba(255, 255, 255, .06); }
   .pn { flex: 1; min-width: 0; font-size: var(--sm); color: var(--text); text-align: left; }
   .pn:hover { text-decoration: underline; }
   .drop { display: flex; flex-direction: column; gap: 6px; margin-top: 2px; }
-  .drop-hd { display: flex; align-items: center; justify-content: space-between; width: 100%; padding: 6px 10px; border-radius: var(--corner-control); background: rgba(255, 255, 255, .04); color: var(--dim); font-size: var(--xs); font-weight: 500; transition: background-color .15s ease-out, color .15s ease-out; }
+  .drop-hd { display: flex; align-items: center; justify-content: space-between; width: 100%; padding: 6px 10px; border-radius: 8px; background: rgba(255, 255, 255, .04); color: var(--dim); font-size: var(--xs); font-weight: 500; transition: background-color .15s ease-out, color .15s ease-out; }
   .drop-hd:hover { background: rgba(255, 255, 255, .07); color: var(--text); }
   .drop-t { text-align: left; }
   .drop-ic { display: grid; place-items: center; transition: transform .18s var(--ease); }

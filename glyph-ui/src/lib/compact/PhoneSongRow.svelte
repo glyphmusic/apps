@@ -73,7 +73,7 @@
     {#if number !== undefined}<span data-part="song-index" class="num mono">{number}</span>{/if}
     <span data-part="song-cover" class="cvw">
       <Cover track={tr} size={48} radius={4} />
-      {#if app.isDownloaded(tr) && !picking}<DownloadCorner />{/if}
+      {#if app.isDownloaded(tr) && !picking}<DownloadCorner radius={4} />{/if}
       {#if deco && !picking}<SongDeco {deco} part="cover" />{/if}
       {#if picking}<span class="ck" class:on={picked} transition:scale|local={{ duration: 150, start: 0.7 }}><Icon name={picked ? "check" : "circle"} size={picked ? 20 : 22} color={picked ? "#000" : "rgba(255,255,255,.9)"} /></span>{/if}
     </span>
@@ -99,12 +99,12 @@
 </div>
 
 <style>
-  .wrap { position: relative; margin: 0 calc(var(--row-bleed, 8px) * -1); border-radius: var(--corner-md); }
+  .wrap { position: relative; margin: 0 calc(var(--row-bleed, 8px) * -1); border-radius: 10px; }
   .wrap.swiping-wrap { overflow: hidden; }
   .under {
     position: absolute;
     inset: 0;
-    border-radius: var(--corner-md);
+    border-radius: 10px;
     padding: 0 16px;
     display: flex;
     align-items: center;
@@ -115,9 +115,9 @@
     transition: background-color .16s ease-out, color .16s ease-out;
   }
   .under.armed { background: var(--accent); color: #0d0d0d; }
-  .u-ic { width: 38px; height: 38px; border-radius: var(--corner-sm); display: grid; place-items: center; transition: transform .18s var(--ease); }
+  .u-ic { width: 38px; height: 38px; border-radius: 8px; display: grid; place-items: center; transition: transform .18s var(--ease); }
   .u-ic.pop { transform: scale(1.18); }
-  .row { position: relative; height: 56px; padding: 0 8px; display: flex; align-items: center; gap: 12px; touch-action: pan-y; background: transparent; border-radius: var(--corner-control); transition: background-color .12s var(--ease), transform .16s var(--ease); }
+  .row { position: relative; height: 56px; padding: 0 8px; display: flex; align-items: center; gap: 12px; touch-action: pan-y; background: transparent; border-radius: 10px; transition: background-color .12s var(--ease), transform .16s var(--ease); }
   .row.swiping { transition: background-color .12s ease-out; background: #141416; }
   .row.settle { transition: transform .22s var(--ease); }
   .row:active:not(:has(.b:active)) { background: rgba(255, 255, 255, .05); transform: scale(.982); }
@@ -132,8 +132,8 @@
     35% { background: color-mix(in srgb, var(--accent) 18%, transparent); }
     100% { background: transparent; }
   }
-  .cvw { position: relative; flex: none; display: block; border-radius: var(--corner-sm); }
-  .ck { position: absolute; inset: 0; display: grid; place-items: center; border-radius: var(--corner-sm); background: rgba(0, 0, 0, .45); }
+  .cvw { position: relative; flex: none; display: block; border-radius: 4px; }
+  .ck { position: absolute; inset: 0; display: grid; place-items: center; border-radius: 4px; background: rgba(0, 0, 0, .45); }
   .ck.on { background: color-mix(in srgb, var(--accent) 88%, transparent); }
   .num { flex: none; width: 20px; text-align: center; font-size: calc(13px * var(--k)); color: var(--dim); }
   .by { flex: none; display: inline-flex; }
@@ -141,6 +141,6 @@
   .t { display: flex; align-items: center; gap: 6px; font-size: calc(15px * var(--k)); color: var(--text); min-width: 0; }
   .t.on { color: var(--accent); }
   .a { display: flex; align-items: center; gap: 5px; min-width: 0; font-size: calc(12.5px * var(--k)); color: var(--dim); }
-  .b { flex: none; width: 40px; height: 40px; display: grid; place-items: center; border-radius: var(--corner-control); }
+  .b { flex: none; width: 40px; height: 40px; display: grid; place-items: center; border-radius: 10px; }
   .b:active { background: rgba(255, 255, 255, .08); }
 </style>

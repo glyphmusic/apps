@@ -3,7 +3,7 @@
   // (cover 48, title / artist + source badge, like), transport (shuffle, prev,
   // play, next, repeat) + seek row centred on the whole bar, right pill
   // (connect, volume, sleep, mini, queue). Right click on a control opens its menu.
-  import { liquid } from "../glass/glass.svelte";
+  import { glassActive, liquid } from "../glass/glass.svelte";
   import { untrack } from "svelte";
   import { fade, fly } from "svelte/transition";
   import { cubicOut } from "svelte/easing";
@@ -192,7 +192,7 @@
     {#if cur}
       <div class="now" role="group" oncontextmenu={(e) => { e.preventDefault(); e.stopPropagation(); app.openCtx({ x: e.clientX, y: e.clientY, track: cur }); }}>
         <button class="open" data-part="player-open" onclick={() => app.navigate("now_playing")}>
-          <Cover track={cur} size={music ? 36 : tight ? 36 : dense ? 40 : 48} radius={4} />
+          <Cover track={cur} size={music ? 36 : tight ? 36 : dense ? 40 : 48} radius={music || glassActive() ? 9 : 6} />
           <span class="nt">
             <span data-part="player-title" class="t"><SongTitle badges={false} rating={rating(cur)} track={cur}><Decode text={cur.title} key="bar-meta:{key}" /></SongTitle></span>
             <span data-part="player-artist" class="a">
@@ -331,7 +331,7 @@
 {/if}
 
 <style>
-  .bar { position: relative; flex: none; height: var(--player-h); width: 100%; padding: 0 16px; display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 12px; border-radius: var(--corner-md); background: rgba(15, 15, 15, .94); }
+  .bar { position: relative; flex: none; height: var(--player-h); width: 100%; padding: 0 16px; display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 12px; border-radius: 12px; background: rgba(15, 15, 15, .94); }
   .tint { position: absolute; inset: 0; border-radius: inherit; overflow: hidden; pointer-events: none; z-index: 0; transition: opacity .45s ease-out; }
   .tint-l { position: absolute; inset: 0; opacity: 0; transition: opacity .65s ease-out; }
   .tint-l.on { opacity: 1; }
@@ -354,12 +354,12 @@
   .side.r { justify-self: end; flex-direction: column; align-items: flex-end; justify-content: center; gap: 5px; }
   .now { display: flex; align-items: center; gap: 10px; min-width: 0; max-width: 100%; }
   .open { display: flex; align-items: center; gap: 12px; min-width: 0; flex: 1; }
-  .ph { flex: none; width: 48px; height: 48px; border-radius: var(--corner-sm); background: rgba(255, 255, 255, .06); display: grid; place-items: center; }
+  .ph { flex: none; width: 48px; height: 48px; border-radius: 6px; background: rgba(255, 255, 255, .06); display: grid; place-items: center; }
   .nt { display: flex; flex-direction: column; justify-content: center; gap: 2px; min-width: 0; }
   .t { font-size: var(--md); font-weight: 500; min-width: 0; }
   .a { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: var(--sm); color: var(--dim); }
   .pv { flex: none; font-size: var(--xs); color: var(--warn); }
-  .pill { flex: none; display: flex; align-items: center; gap: 2px; height: 36px; padding: 0 4px; border-radius: var(--corner-control); background: rgba(255, 255, 255, .04); }
+  .pill { flex: none; display: flex; align-items: center; gap: 2px; height: 36px; padding: 0 4px; border-radius: 10px; background: rgba(255, 255, 255, .04); }
   .pill:empty { display: none; }
   .bar.dense { padding: 0 10px; gap: 8px; }
   .dense .now { gap: 4px; }
@@ -374,7 +374,7 @@
   .bar.music {
     width: min(100%, 790px); height: 62px; padding: 0 16px;
     grid-template-columns: auto minmax(0, 1fr) auto; gap: 16px;
-    border-radius: var(--corner-md); --rg-play-ink: var(--text);
+    border-radius: 32px; --rg-play-ink: var(--text);
   }
   .music .center { display: contents; }
   .music .tr { grid-column: 1; grid-row: 1; z-index: 1; gap: 2px; }
@@ -398,7 +398,7 @@
   .vpop { position: absolute; bottom: 29px; left: 1px; width: 28px; height: 108px; padding: 10px 0 18px; display: flex; justify-content: center; z-index: 30; }
   .above .vpop { bottom: auto; top: 29px; padding: 18px 0 10px; }
   .above .vpop::before { inset: 4px 0 0; }
-  .vpop::before { content: ""; position: absolute; inset: 0 0 4px; border-radius: var(--corner-md); background: rgba(26, 26, 26, .98); }
+  .vpop::before { content: ""; position: absolute; inset: 0 0 4px; border-radius: 8px; background: rgba(26, 26, 26, .98); }
   .vpop :global(.thin) { position: relative; }
   .bursts { position: absolute; left: 0; right: 0; bottom: calc(100% + 4px); height: 0; pointer-events: none; overflow: visible; z-index: 25; }
   .burst { position: absolute; bottom: 0; display: inline-flex; color: rgba(255, 255, 255, .92); user-select: none; will-change: transform, opacity; animation: jam-float 1.6s cubic-bezier(.2, .8, .25, 1) both; }
@@ -409,7 +409,7 @@
     z-index: 91;
     min-width: 224px;
     padding: 5px;
-    border-radius: var(--corner-md);
+    border-radius: 10px;
     background: #1f1f1f;
     box-shadow: 0 12px 32px rgba(0, 0, 0, .58);
     display: flex;
@@ -423,7 +423,7 @@
     width: 100%;
     height: 34px;
     padding: 0 10px;
-    border-radius: var(--corner-control);
+    border-radius: 7px;
     font-size: calc(13px * var(--k));
     color: rgba(255, 255, 255, .88);
     white-space: nowrap;

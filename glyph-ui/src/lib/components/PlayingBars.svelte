@@ -25,7 +25,7 @@
   .pb { flex: none; display: flex; align-items: flex-end; justify-content: center; }
   i {
     height: var(--rest, 30%);
-    border-radius: 999px;
+    border-radius: 99px;
     transition: height .24s var(--ease);
   }
   .run i { animation: eq cubic-bezier(.45, .05, .55, .95) infinite alternate; }

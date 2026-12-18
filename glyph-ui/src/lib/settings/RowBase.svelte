@@ -75,7 +75,7 @@
 </div>
 
 <style>
-  .row { position: relative; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 24px; padding: 14px 0; border-radius: var(--corner-control); }
+  .row { position: relative; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 24px; padding: 14px 0; border-radius: 8px; }
   .row.lit { margin: 0 -10px; padding: 14px 10px; animation: flash 1.8s linear forwards; }
   @keyframes flash { 0%, 39% { background: rgba(var(--accent-rgb, 255, 95, 210), .14); } 100% { background: rgba(var(--accent-rgb, 255, 95, 210), 0); } }
   .lead-row { display: flex; align-items: center; gap: 12px; min-width: 0; flex: 1 1 200px; }
@@ -85,7 +85,7 @@
   .l { display: flex; flex-direction: column; gap: 3px; min-width: 0; flex: 1; }
   .lt { display: flex; align-items: center; gap: 6px; }
   .lab { min-width: 0; font-size: calc(14px * var(--k)); font-weight: 500; color: #fff; }
-  .info { position: relative; flex: none; width: 18px; height: 18px; border-radius: var(--corner-control); padding: 0; display: grid; place-items: center; cursor: pointer; transition: background-color .12s; }
+  .info { position: relative; flex: none; width: 18px; height: 18px; border-radius: 9px; padding: 0; display: grid; place-items: center; cursor: pointer; transition: background-color .12s; }
   .info:hover, .info.open { background: rgba(255, 255, 255, .10); }
   .info::after { content: ""; position: absolute; inset: -10px; }
   .desc { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; margin-top: 2px; padding: 0; text-align: left; font: 400 calc(13px * var(--k))/18px var(--font); color: rgba(255, 255, 255, .55); }

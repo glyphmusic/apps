@@ -424,7 +424,7 @@
 
 <style>
   .grab { flex: none; touch-action: none; }
-  .hdl { display: block; width: 36px; height: 4px; margin: 10px auto 8px; border-radius: 999px; background: rgba(255, 255, 255, .25); }
+  .hdl { display: block; width: 36px; height: 4px; margin: 10px auto 8px; border-radius: 2px; background: rgba(255, 255, 255, .25); }
   header { display: flex; align-items: center; gap: 2px; padding: 14px 10px 8px 16px; }
   header.sheet { padding: 0 10px 10px 16px; }
   .hwrap { position: relative; flex: 1; min-width: 0; height: 30px; }
@@ -440,8 +440,8 @@
   .body { position: absolute; inset: 0; padding-bottom: 12px; display: flex; flex-direction: column; }
   .body.sheet { padding-bottom: 16px; }
   .body > :not(.spacer) { flex-shrink: 0; }
-  .card { border-radius: var(--corner-md); background: rgba(255, 255, 255, .035); }
-  .tile { flex: none; width: 40px; height: 40px; border-radius: var(--corner-md); background: rgba(255, 255, 255, .05); display: grid; place-items: center; transition: background-color .15s; }
+  .card { border-radius: 10px; background: rgba(255, 255, 255, .035); }
+  .tile { flex: none; width: 40px; height: 40px; border-radius: 8px; background: rgba(255, 255, 255, .05); display: grid; place-items: center; transition: background-color .15s; }
   .tx { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
 
   .curcard { flex: none; margin: 0 12px 6px; display: flex; flex-direction: column; overflow: hidden; animation: fade-in .25s ease-out both; }
@@ -456,7 +456,7 @@
   .volbar { flex: 1; min-width: 0; display: flex; align-items: center; height: 28px; }
   .volpct { flex: none; width: 34px; text-align: right; font-size: var(--xs); color: var(--dim); }
   .outs { padding: 0 4px 4px; display: flex; flex-direction: column; border-top: 1px solid rgba(255, 255, 255, .06); padding-top: 4px; }
-  .outopt { width: 100%; min-height: 40px; padding: 8px 10px; border-radius: var(--corner-control); display: flex; align-items: center; gap: 12px; font-size: var(--sm); font-weight: 500; color: rgba(255, 255, 255, .88); text-align: left; transition: background-color .12s; }
+  .outopt { width: 100%; min-height: 40px; padding: 8px 10px; border-radius: 7px; display: flex; align-items: center; gap: 12px; font-size: var(--sm); font-weight: 500; color: rgba(255, 255, 255, .88); text-align: left; transition: background-color .12s; }
   .outopt:hover { background: rgba(255, 255, 255, .055); }
   .outopt.on { color: var(--accent); }
   .jamrow { width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 12px 12px; border-top: 1px solid rgba(255, 255, 255, .06); text-align: left; }
@@ -464,13 +464,13 @@
   .jamon:hover { background: rgba(255, 255, 255, .04); }
   .jamhost { flex: 1; min-width: 0; font-size: var(--sm); font-weight: 600; color: var(--text); }
   .jamdesc { flex: 1; min-width: 0; font-size: var(--xs); line-height: 1.35; color: var(--dim); }
-  .jampill { flex: none; height: 32px; padding: 0 12px; border-radius: var(--corner-control); background: rgba(255, 255, 255, .1); display: inline-flex; align-items: center; gap: 6px; font-size: var(--xs); font-weight: 600; color: #fff; white-space: nowrap; transition: background-color .12s, border-color .12s, color .12s; }
+  .jampill { flex: none; height: 32px; padding: 0 12px; border-radius: 8px; background: rgba(255, 255, 255, .1); display: inline-flex; align-items: center; gap: 6px; font-size: var(--xs); font-weight: 600; color: #fff; white-space: nowrap; transition: background-color .12s, border-color .12s, color .12s; }
   .jampill:hover { background: rgba(255, 255, 255, .08); border-color: rgba(255, 255, 255, .55); }
 
   .sec { padding: 12px 4px 6px; font-size: calc(11.5px * var(--k)); font-weight: 600; color: rgba(255, 255, 255, .45); }
   .psec { padding: 12px 16px 6px; }
   .list { margin: 0 12px; padding: 4px; display: flex; flex-direction: column; }
-  .row { position: relative; display: flex; flex-direction: row; align-items: center; gap: 12px; height: 52px; padding: 0 6px; border-radius: var(--corner-control); width: 100%; text-align: left; flex: none; transition: background-color .12s ease-out, opacity .15s; animation: fade-in .25s ease-out both; }
+  .row { position: relative; display: flex; flex-direction: row; align-items: center; gap: 12px; height: 52px; padding: 0 6px; border-radius: 7px; width: 100%; text-align: left; flex: none; transition: background-color .12s ease-out, opacity .15s; animation: fade-in .25s ease-out both; }
   .row + .row::before { content: ""; position: absolute; left: 6px; right: 6px; top: 0; height: 1px; background: rgba(255, 255, 255, .06); pointer-events: none; transition: opacity .12s ease-out; }
   .row:hover:not(.off) { background: rgba(255, 255, 255, .055); }
   .row:hover:not(.off)::before, .row:hover:not(.off) + .row::before { opacity: 0; }
@@ -489,7 +489,7 @@
   .qval { font-size: calc(18px * var(--k)); font-weight: 700; color: var(--accent); line-height: 1.25; }
   .qdesc { font-size: var(--xs); color: var(--dim); line-height: 1.4; margin-top: 2px; }
   .grp { padding: 4px; display: flex; flex-direction: column; }
-  .opt { position: relative; width: 100%; min-height: 40px; padding: 8px 10px; border-radius: var(--corner-control); display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: var(--sm); font-weight: 500; color: rgba(255, 255, 255, .88); transition: background-color .12s; text-align: left; }
+  .opt { position: relative; width: 100%; min-height: 40px; padding: 8px 10px; border-radius: 7px; display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: var(--sm); font-weight: 500; color: rgba(255, 255, 255, .88); transition: background-color .12s; text-align: left; }
   .opt.sep::before { content: ""; position: absolute; left: 8px; right: 8px; top: 0; height: 1px; background: rgba(255, 255, 255, .06); pointer-events: none; transition: opacity .12s; }
   .opt:hover { background: rgba(255, 255, 255, .055); }
   .opt:hover::before, .opt:hover + .opt.sep::before { opacity: 0; }
@@ -498,7 +498,7 @@
   .spacer { flex: 1; min-height: 12px; }
 
   footer { margin-top: 4px; padding: 6px 0 0; border-top: 1px solid rgba(255, 255, 255, .06); }
-  .help { margin: 0 12px; width: calc(100% - 24px); height: 42px; padding: 0 10px; border-radius: var(--corner-control); display: flex; align-items: center; gap: 10px; transition: background-color .12s ease-out; text-align: left; }
+  .help { margin: 0 12px; width: calc(100% - 24px); height: 42px; padding: 0 10px; border-radius: 8px; display: flex; align-items: center; gap: 10px; transition: background-color .12s ease-out; text-align: left; }
   .help:hover { background: rgba(255, 255, 255, .055); }
   .ht { flex: 1; font-size: var(--sm); color: var(--text); text-decoration: underline; }
 </style>

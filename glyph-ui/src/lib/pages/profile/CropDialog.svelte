@@ -151,15 +151,15 @@
 {/if}
 
 <style>
-  .panel { padding: 24px; border-radius: var(--corner-lg); background: rgba(23, 23, 23, .99); display: flex; flex-direction: column; gap: 18px; font-family: var(--font); }
+  .panel { padding: 24px; border-radius: 12px; background: rgba(23, 23, 23, .99); display: flex; flex-direction: column; gap: 18px; font-family: var(--font); }
   .head { display: flex; align-items: center; }
   .title { flex: 1; font-size: calc(20px * var(--k)); font-weight: 700; color: rgba(255, 255, 255, .95); }
   .box { position: relative; flex: none; }
-  .stage { position: absolute; left: 0; top: 0; transform-origin: 0 0; border-radius: var(--corner-md); overflow: hidden; background: rgba(255, 255, 255, .04); cursor: grab; touch-action: none; }
+  .stage { position: absolute; left: 0; top: 0; transform-origin: 0 0; border-radius: 8px; overflow: hidden; background: rgba(255, 255, 255, .04); cursor: grab; touch-action: none; }
   .stage:active { cursor: grabbing; }
   .stage img { position: absolute; max-width: none; pointer-events: none; }
   .shade { position: absolute; background: rgba(0, 0, 0, .6); pointer-events: none; }
-  .frame { position: absolute; border: 2px solid rgba(255, 255, 255, .95); border-radius: var(--corner-md); pointer-events: none; }
+  .frame { position: absolute; border: 2px solid rgba(255, 255, 255, .95); border-radius: 8px; pointer-events: none; }
   .frame.round { border-radius: 50%; }
   .slider { display: flex; align-items: center; justify-content: center; gap: 12px; }
   .foot { display: flex; align-items: center; gap: 8px; }
@@ -200,7 +200,7 @@
     color: rgba(255, 255, 255, .92);
     text-align: center;
   }
-  .m-stage .stage { border-radius: var(--corner-md); }
+  .m-stage .stage { border-radius: 12px; }
   .m-acts {
     display: flex;
     align-items: center;
@@ -210,7 +210,7 @@
   .m-btn {
     height: 40px;
     padding: 0 22px;
-    border-radius: var(--corner-control);
+    border-radius: 10px;
     font-size: calc(14px * var(--k));
     font-weight: 600;
     cursor: pointer;

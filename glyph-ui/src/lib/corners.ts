@@ -1,6 +1,11 @@
-// Looks can scale all four corner tokens together or override a part.
-// CSSOM leaves individual corners empty for shorthands containing var().
-// Scale each use so per-part overrides can share a token.
+// A look's corner roundness (LookSpec.radius: 0 square, 1 Glyph's, 2 very
+// round) for the whole interface. Glyph's components set their corners in
+// pixels in their own styles, so one variable can't reach them all: this
+// scales every pixel corner radius in Glyph's style sheets instead (and in
+// sheets loaded later, like a page's styles). Round shapes stay round:
+// percentages and pill radii (100px and more) are left alone, and so is the
+// looks' own style sheet. Scale 1 puts the original values back.
+//
 // A look can also set single parts (LookSpec.radii): each rule is sorted
 // into a part by what its selector styles (its last piece), see partOf.
 
@@ -46,21 +51,15 @@ function scaleOf(part: CornerPart): number {
   return parts[part] ?? scale;
 }
 
-const tokens = new Map([
-  [4, "var(--corner-sm)"], [6, "var(--corner-control)"],
-  [8, "var(--corner-md)"], [12, "var(--corner-lg)"],
-]);
-
 /** A corner of `px` pixels set from code (inline styles), scaled with the
  *  look's corners like the style sheets (the root's `--radius-k`). */
 export function cornerPx(px: number): string {
-  const length = tokens.get(px) ?? px + "px";
-  return "calc(" + length + " * var(--radius-k, 1))";
+  return `calc(${px}px * var(--radius-k, 1))`;
 }
 
 /** `value` with every pixel length times `k` (pills stay pills). */
 export function scaleRadius(value: string, k: number): string {
-  return value.replace(/var\(--corner-(?:sm|control|md|lg)\)/g, token => "calc(" + token + " * " + k + ")").replace(/(\d*\.?\d+)px/g, (m, n: string) => {
+  return value.replace(/(\d*\.?\d+)px/g, (m, n: string) => {
     const x = parseFloat(n);
     return x >= PILL ? m : `${Math.round(x * k * 10) / 10}px`;
   });
@@ -69,9 +68,10 @@ export function scaleRadius(value: string, k: number): string {
 function fix(style: CSSStyleDeclaration, selector: string) {
   let orig = originals.get(style);
   if (!orig) {
-    const props = style.getPropertyValue("border-radius").includes("--corner-") ? ["border-radius"] : PROPS;
-    const vars = Array.from(style).filter((p) => p !== "--radius" && p.startsWith("--") && RADIUS_VAR.test(p));
-    orig = [...props, ...vars].map((p) => [p, style.getPropertyValue(p).trim(), style.getPropertyPriority(p)] as [string, string, string]).filter(([, v]) => v.includes("px") || v.includes("--corner-"));
+    // Corner variables too (like a menu's `--mi-r: 10px`): rules that use
+    // them read as empty corners here, so the variable is scaled instead.
+    const vars = Array.from(style).filter((p) => p.startsWith("--") && RADIUS_VAR.test(p));
+    orig = [...PROPS, ...vars].map((p) => [p, style.getPropertyValue(p).trim(), style.getPropertyPriority(p)] as [string, string, string]).filter(([, v]) => v && v.includes("px"));
     if (!orig.length) return;
     originals.set(style, orig);
     partsOf.set(style, partOf(selector));

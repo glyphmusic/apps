@@ -18,5 +18,5 @@
 </section>
 
 <style>
-  .p { width: 100%; height: 100%; background: rgba(12, 12, 12, .94); border-radius: var(--corner-md); display: flex; flex-direction: column; overflow: hidden; }
+  .p { width: 100%; height: 100%; background: rgba(12, 12, 12, .94); border-radius: 12px; display: flex; flex-direction: column; overflow: hidden; }
 </style>

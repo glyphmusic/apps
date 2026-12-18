@@ -39,7 +39,7 @@ export function comboPopup(node: HTMLElement, button: HTMLElement, reduce: boole
       const x = cx * (1 - center.value), y = cy * (1 - center.value);
       const w = (full.width - anchor.width) * (1 - size.value) / 2;
       const h = (full.height - anchor.height) * (1 - size.value) / 2;
-      const radius = 8 + (anchor.height / 2 - 8) * (1 - fade.value);
+      const radius = 22 + (anchor.height / 2 - 22) * (1 - fade.value);
       const presence = smooth(0, .4, fade.value);
       button.style.opacity = String(1 - presence);
       panel.style.opacity = String(presence);
