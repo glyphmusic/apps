@@ -6,6 +6,7 @@
 // player, or it plays no sound for 15 seconds, the song plays from
 // glyph-server's `/v1/audio/youtube/<id>` instead.
 import { serverOrigin, type PlaybackSource } from "./web-server";
+import type { PlaybackStats } from "./types";
 
 export interface EngineHooks {
   /** Seconds. */
@@ -29,6 +30,7 @@ interface YTPlayer {
   unMute(): void;
   getCurrentTime(): number;
   getDuration(): number;
+  getVideoLoadedFraction?(): number;
   destroy(): void;
 }
 interface YTNamespace {
@@ -150,6 +152,9 @@ export class WebEngine {
   private serverTimer = 0;
   private audioWanted = false;
   private knownDuration = 0;
+  /** Pauses to buffer since the song started making sound. */
+  private stalls = 0;
+  private sounded = false;
 
   private watchAudio(gen: number) {
     clearTimeout(this.serverTimer);
@@ -205,11 +210,13 @@ export class WebEngine {
     a.addEventListener("playing", () => {
       this.loadingAudio = false;
       clearTimeout(this.serverTimer);
-      if (!this.keepalive && this.mode === "audio") this.hooks.playing(true);
+      if (!this.keepalive && this.mode === "audio") { this.sounded = true; this.hooks.playing(true); }
     });
     a.addEventListener("pause", () => !this.keepalive && !this.loadingAudio && this.mode === "audio" && !a.ended && !a.error && this.hooks.playing(false));
     a.addEventListener("waiting", () => {
       if (this.keepalive || this.mode !== "audio" || !this.audioWanted) return;
+      // Jumping to another place waits too, but is no dropout.
+      if (this.sounded && !a.seeking) this.stalls++;
       this.hooks.waiting();
       this.watchAudio(this.gen);
     });
@@ -281,6 +288,8 @@ export class WebEngine {
   async load(src: PlaybackSource, autoplay: boolean, start = 0) {
     const gen = ++this.gen;
     this.knownDuration = 0;
+    this.stalls = 0;
+    this.sounded = false;
     clearTimeout(this.ytResumeTimer);
     if (src.kind === "embed") {
       if (src.provider !== "youtube") throw new Error("embed_unsupported");
@@ -395,6 +404,30 @@ export class WebEngine {
     if ("preservesPitch" in a) a.preservesPitch = preserve;
     if ("webkitPreservesPitch" in a) a.webkitPreservesPitch = preserve;
     if ("mozPreservesPitch" in a) a.mozPreservesPitch = preserve;
+  }
+  /** "Stats for nerds": only what a browser tells. Codec, bitrate and output stay unknown. */
+  stats(): PlaybackStats | null {
+    if (this.mode === "youtube" && this.yt) {
+      let buffer: number | null = null;
+      try {
+        const ahead = (this.yt.getVideoLoadedFraction?.() ?? 0) * this.yt.getDuration() - this.yt.getCurrentTime();
+        if (ahead >= 0) buffer = ahead;
+      } catch { /* player not ready */ }
+      return { player: "embed", stream: { buffer }, output: null };
+    }
+    const a = this.audio;
+    if (this.mode !== "audio" || this.keepalive || !a.src) return null;
+    let url: URL | null = null;
+    try { url = new URL(a.currentSrc || a.src); } catch { /* not loaded yet */ }
+    let buffer = 0;
+    for (let i = 0; i < a.buffered.length; i++) {
+      if (a.buffered.start(i) <= a.currentTime + 0.1 && a.buffered.end(i) >= a.currentTime) buffer = a.buffered.end(i) - a.currentTime;
+    }
+    return {
+      player: "native",
+      stream: { delivery: "network", host: url?.host || null, quality: this.fromServer ? url?.searchParams.get("quality") : null, buffer, stalls: this.stalls },
+      output: null,
+    };
   }
   stop() {
     this.gen++;

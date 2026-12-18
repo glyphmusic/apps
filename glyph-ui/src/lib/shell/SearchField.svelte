@@ -402,7 +402,7 @@
 </div>
 
 <style>
-  .sf { position: relative; display: flex; align-items: center; gap: 10px; max-width: 100%; height: 32px; padding: 0 4px 0 12px; border-radius: 8px; background: #141414; border: 1px solid transparent; font-size: var(--sm); cursor: text; transition: border-color .18s var(--ease), background-color .18s var(--ease), box-shadow .22s var(--ease); }
+  .sf { position: relative; display: flex; align-items: center; gap: 10px; max-width: 100%; height: 32px; padding: 0 4px 0 12px; border-radius: var(--corner-control); background: #141414; border: 1px solid transparent; font-size: var(--sm); cursor: text; transition: border-color .18s var(--ease), background-color .18s var(--ease), box-shadow .22s var(--ease); }
   .sf:hover { background: #18181a; }
   .sf > :global(svg:first-child) { transition: transform .22s var(--ease); }
   .sf.focused > :global(svg:first-child) { transform: scale(1.1); }
@@ -410,37 +410,36 @@
   .sf.focused { border-color: rgba(255, 255, 255, .22); background: #18181a; box-shadow: 0 0 0 3px rgba(255, 255, 255, .04); }
   input { flex: 1; min-width: 0; height: 100%; background: none; border: 0; outline: none; color: rgba(255, 255, 255, .95); font-size: var(--sm); line-height: normal; padding: 0; }
   input::placeholder { color: rgba(255, 255, 255, .55); }
-  .clr { flex: none; width: 22px; height: 22px; border-radius: 5px; display: grid; place-items: center; background: rgba(255, 255, 255, .14); color: rgba(255, 255, 255, .88); transition: background-color .12s, transform .12s; }
+  .clr { flex: none; width: 22px; height: 22px; border-radius: var(--corner-sm); display: grid; place-items: center; background: rgba(255, 255, 255, .14); color: rgba(255, 255, 255, .88); transition: background-color .12s, transform .12s; }
   .clr:hover { background: rgba(255, 255, 255, .24); }
   .clr:active { transform: scale(.92); }
   .sf.wide .clr { width: 26px; height: 26px; }
   :global(html:is(.liquid-glass, .music-style)) .sf > .kbd { display: none; }
-  :global(html:is(.liquid-glass, .music-style)) .sf > .clr { border-radius: 50%; }
-  .kbd { flex: none; height: 22px; padding: 0 6px; display: flex; align-items: center; border-radius: 5px; background: rgba(255, 255, 255, .08); font-size: calc(11px * var(--k)); color: rgba(255, 255, 255, .55); }
-  .dd { position: absolute; top: 38px; left: 0; right: 0; border-radius: 10px; background: #18181b; box-shadow: 0 14px 36px rgba(0, 0, 0, .55); overflow: hidden; z-index: 50; cursor: default; }
+  .kbd { flex: none; height: 22px; padding: 0 6px; display: flex; align-items: center; border-radius: var(--corner-sm); background: rgba(255, 255, 255, .08); font-size: calc(11px * var(--k)); color: rgba(255, 255, 255, .55); }
+  .dd { position: absolute; top: 38px; left: 0; right: 0; border-radius: var(--corner-md); background: #18181b; box-shadow: 0 14px 36px rgba(0, 0, 0, .55); overflow: hidden; z-index: 50; cursor: default; }
   .dd-in { max-height: 440px; padding: 8px; display: flex; flex-direction: column; gap: 2px; }
   /* Rows slide in one after another when the list opens. */
   .dh, .it { animation: rise-in .26s var(--ease) backwards; animation-delay: calc(min(var(--i, 0), 8) * 22ms + 40ms); }
   .dh { padding: 4px 8px 6px; font-size: calc(11.5px * var(--k)); font-weight: 600; color: rgba(255, 255, 255, .45); }
-  .it { display: flex; align-items: center; gap: 11px; padding: 6px 8px; border-radius: 7px; cursor: pointer; transition: background-color .1s, transform .16s var(--ease); }
+  .it { display: flex; align-items: center; gap: 11px; padding: 6px 8px; border-radius: var(--corner-control); cursor: pointer; transition: background-color .1s, transform .16s var(--ease); }
   .it:active { transform: scale(.985); }
   .it:is(.hi, :hover) { background: rgba(255, 255, 255, .09); }
   .art { position: relative; flex: none; display: grid; place-items: center; }
-  .po { position: absolute; inset: 0; border-radius: 4px; display: grid; place-items: center; background: rgba(0, 0, 0, .45); opacity: 0; transition: opacity .12s; }
+  .po { position: absolute; inset: 0; border-radius: var(--corner-sm); display: grid; place-items: center; background: rgba(0, 0, 0, .45); opacity: 0; transition: opacity .12s; }
   .it:is(.hi, :hover) .po { opacity: 1; }
-  .ph { width: 44px; height: 44px; border-radius: 6px; background: rgba(255, 255, 255, .07); display: grid; place-items: center; }
+  .ph { width: 44px; height: 44px; border-radius: var(--corner-sm); background: rgba(255, 255, 255, .07); display: grid; place-items: center; }
   .ph.sm { width: 36px; height: 36px; }
   .tx { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
   .t { font-size: var(--md); font-weight: 500; color: #fff; }
   .s { font-size: var(--xs); color: rgba(255, 255, 255, .58); }
-  .tag { flex: none; padding: 2px 7px; border-radius: 5px; background: rgba(255, 255, 255, .06); font-size: calc(11px * var(--k)); color: rgba(255, 255, 255, .52); }
+  .tag { flex: none; padding: 2px 7px; border-radius: var(--corner-sm); background: rgba(255, 255, 255, .06); font-size: calc(11px * var(--k)); color: rgba(255, 255, 255, .52); }
   .dh2 { padding-top: 10px; }
   /* The pill sits as far from the right edge as from the top (8 px). */
   .hrow { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-top: 0; padding-right: 0; padding-bottom: 4px; }
   .hrow > :global(.pp) { margin-left: auto; }
   .tg { flex: none; display: flex; pointer-events: none; }
   .dsep { height: 1px; margin: 4px 6px; background: rgba(255, 255, 255, .07); }
-  .x { flex: none; width: 28px; height: 28px; border-radius: 6px; display: grid; place-items: center; opacity: 0; visibility: hidden; transition: opacity .12s; }
+  .x { flex: none; width: 28px; height: 28px; border-radius: var(--corner-control); display: grid; place-items: center; opacity: 0; visibility: hidden; transition: opacity .12s; }
   .it:is(.hi, :hover) .x, .it:focus-within .x { opacity: 1; visibility: visible; }
   .x:hover { background: rgba(255, 255, 255, .1); }
 </style>

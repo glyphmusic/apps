@@ -56,8 +56,30 @@ fn sample_reaper() -> &'static Sender<Vec<f32>> {
     })
 }
 
+/// The container and size of an opened source.
+#[derive(Debug, Clone, Copy)]
+pub struct SourceInfo {
+    pub container: Option<&'static str>,
+    pub bytes: Option<u64>,
+    pub delivery: crate::http::Delivery,
+}
+
+/// A song's file as it arrives, before any processing (stats for nerds).
+#[derive(Debug, Clone, Copy)]
+pub struct MediaInfo {
+    pub source: SourceInfo,
+    /// symphonia's short codec name: `aac`, `mp3`, `flac`, `pcm_s16le`, ...
+    pub codec: Option<&'static str>,
+    pub bits: Option<u32>,
+    pub channels: Option<usize>,
+}
+
 /// Control block shared between engine and decode thread.
 pub struct DecodeCtl {
+    /// What the file is, known once its header was read.
+    pub media: std::sync::OnceLock<MediaInfo>,
+    /// Song position (frames) decoded so far: ahead of playback by the buffer.
+    pub decoded_frames: AtomicU64,
     pub stop: Arc<AtomicBool>,
     pub gen: AtomicU64,
     pub seek: Mutex<Option<f64>>,
@@ -86,6 +108,8 @@ impl Default for DecodeCtl {
         sample_reaper();
         let (recycle_tx, recycle_rx) = flume::bounded(CHUNK_CAP * 2);
         Self {
+            media: std::sync::OnceLock::new(),
+            decoded_frames: AtomicU64::new(0),
             stop: Arc::new(AtomicBool::new(false)),
             gen: AtomicU64::new(0),
             seek: Mutex::new(None),
@@ -155,6 +179,8 @@ pub struct TrackShared {
     pub finished: AtomicBool,
     /// Decoder starvation events; consumed and logged by the engine, never the callback.
     pub underruns: AtomicU64,
+    /// All starvation events of this song (the engine adds up `underruns`).
+    pub stalls: AtomicU64,
     /// Goes up while the output pulls samples (silence included): the
     /// engine sees from it that the output still runs.
     pub beat: AtomicU64,
@@ -331,11 +357,44 @@ pub(crate) fn open_format_cancellable(
     mime: Option<&str>,
     cancel: Option<Arc<AtomicBool>>,
 ) -> Result<Box<dyn FormatReader>, String> {
+    open_source(url, mime, cancel).map(|(format, _)| format)
+}
+
+/// The container by its first bytes. Reads only the already loaded start and
+/// leaves the position as it was.
+fn container_of(src: &mut AudioSource) -> Option<&'static str> {
+    if !src.is_seekable() {
+        return None;
+    }
+    let original = src.stream_position().ok()?;
+    let mut h = [0u8; 12];
+    let read = src.seek(SeekFrom::Start(0)).and_then(|_| src.read_exact(&mut h));
+    let _ = src.seek(SeekFrom::Start(original));
+    read.ok()?;
+    match h {
+        [_, _, _, _, b'f', b't', b'y', b'p', ..] => Some("MP4"),
+        [b'f', b'L', b'a', b'C', ..] => Some("FLAC"),
+        [b'O', b'g', b'g', b'S', ..] => Some("Ogg"),
+        [b'R', b'I', b'F', b'F', ..] => Some("WAV"),
+        [0x1a, 0x45, 0xdf, 0xa3, ..] => Some("Matroska / WebM"),
+        // ADTS has layer bits 00, which MPEG audio never uses.
+        [0xff, b, ..] if b & 0xf6 == 0xf0 => Some("ADTS"),
+        [0xff, b, ..] if b & 0xe0 == 0xe0 => Some("MPEG"),
+        _ => None,
+    }
+}
+
+fn open_source(
+    url: &str,
+    mime: Option<&str>,
+    cancel: Option<Arc<AtomicBool>>,
+) -> Result<(Box<dyn FormatReader>, SourceInfo), String> {
     let mut src = AudioSource::open_cancellable(url, cancel).map_err(|e| format!("cannot open stream: {e}"))?;
     // Step over an empty ID3v2 tag (Deezer previews) that symphonia cannot parse.
     if let Some(off) = degenerate_id3v2_offset(&mut src) {
         tracing::debug!("skipping degenerate ID3v2 header ({off} bytes)");
     }
+    let info = SourceInfo { container: container_of(&mut src), bytes: src.byte_len(), delivery: src.delivery(url) };
     // Symphonia scans every atom in seekable MP4s during try_new, even when
     // moov and the first segment index are at the front. Use its streaming
     // initialization for these network files, then restore real Range seeks.
@@ -350,7 +409,7 @@ pub(crate) fn open_format_cancellable(
         )
         .map_err(|e| format!("unsupported audio format: {e}"))?;
     incremental_probe.store(false, Ordering::Relaxed);
-    Ok(probed.format)
+    Ok((probed.format, info))
 }
 
 /// Probes the container header of a local audio file for its duration (fast, no decode).
@@ -379,7 +438,7 @@ fn decode_thread(
     ctl: Arc<DecodeCtl>,
     youtube_duration: Option<Duration>,
 ) -> Result<(), String> {
-    let mut format = open_format_cancellable(url, mime, Some(ctl.stop.clone()))?;
+    let (mut format, source) = open_source(url, mime, Some(ctl.stop.clone()))?;
     let started = std::time::Instant::now();
     tracing::info!(track_id = id, local = !url.starts_with("http"), "playback: decoder format opened");
     let track = format
@@ -388,6 +447,12 @@ fn decode_thread(
         .find(|t| t.codec_params.codec != CODEC_TYPE_NULL)
         .ok_or("no audio track")?
         .clone();
+    let _ = ctl.media.set(MediaInfo {
+        source,
+        codec: symphonia::default::get_codecs().get_codec(track.codec_params.codec).map(|c| c.short_name),
+        bits: track.codec_params.bits_per_sample,
+        channels: track.codec_params.channels.map(|c| c.count()),
+    });
     let track_id = track.id;
     let time_base = track.codec_params.time_base;
     let duration = match (track.codec_params.n_frames, time_base) {
@@ -514,6 +579,7 @@ fn decode_thread(
         let start_frame = frames_sent.max(discard_until);
         let skip = start_frame - frames_sent;
         frames_sent += (sb.samples().len() / ch) as u64;
+        ctl.decoded_frames.store(frames_sent, Ordering::Relaxed);
         if frames_sent <= start_frame {
             continue;
         }

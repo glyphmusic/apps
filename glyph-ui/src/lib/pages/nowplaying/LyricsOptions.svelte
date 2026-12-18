@@ -85,7 +85,7 @@
 </div>
 
 <style>
-  .op { width: 340px; max-width: calc(100vw - 32px); border-radius: 10px; background: #1f1f1f; box-shadow: 0 12px 32px rgba(0, 0, 0, .55); overflow: hidden; animation: op-in .18s var(--ease); }
+  .op { width: 340px; max-width: calc(100vw - 32px); border-radius: var(--corner-md); background: #1f1f1f; box-shadow: 0 12px 32px rgba(0, 0, 0, .55); overflow: hidden; animation: op-in .18s var(--ease); }
   .op.sheet { width: 100%; max-width: none; border-radius: 0; background: none; box-shadow: none; animation: none; }
   .op-in { max-height: 440px; padding: 10px 12px; display: flex; flex-direction: column; gap: 2px; }
   .op.sheet .op-in { max-height: 62vh; padding: 4px 16px 14px; gap: 6px; }
@@ -105,14 +105,14 @@
   .s12 { font-size: calc(12px * var(--k)); }
   .op.sheet .s12 { font-size: calc(13.5px * var(--k)); }
   .off { width: 48px; display: flex; justify-content: center; }
-  .tb { width: 26px; height: 26px; display: grid; place-items: center; border-radius: 7px; background: rgba(255, 255, 255, .06); color: rgba(255, 255, 255, .85); transition: background-color .12s; }
-  .op.sheet .tb { width: 34px; height: 34px; border-radius: 8px; background: rgba(255, 255, 255, .08); }
+  .tb { width: 26px; height: 26px; display: grid; place-items: center; border-radius: var(--corner-control); background: rgba(255, 255, 255, .06); color: rgba(255, 255, 255, .85); transition: background-color .12s; }
+  .op.sheet .tb { width: 34px; height: 34px; border-radius: var(--corner-control); background: rgba(255, 255, 255, .08); }
   .tb:hover { background: rgba(255, 255, 255, .10); color: #fff; }
   .tb:active { background: rgba(255, 255, 255, .14); }
   .sep { height: 1px; margin: 8px 0; background: rgba(255, 255, 255, .08); }
   .pick { padding: 0 2px 6px; font-size: calc(12px * var(--k)); line-height: 17px; color: rgba(255, 255, 255, .5); }
   .alts { display: flex; flex-direction: column; gap: 2px; }
-  .alt { width: 100%; min-width: 0; overflow: hidden; display: flex; flex-direction: column; gap: 3px; padding: 8px 10px; border-radius: 7px; transition: background-color .12s; }
+  .alt { width: 100%; min-width: 0; overflow: hidden; display: flex; flex-direction: column; gap: 3px; padding: 8px 10px; border-radius: var(--corner-control); transition: background-color .12s; }
   .alt:hover { background: rgba(255, 255, 255, .05); }
   .alt.on { background: rgba(255, 255, 255, .08); }
   .ah { display: flex; align-items: center; gap: 6px; font-size: calc(12px * var(--k)); color: rgba(255, 255, 255, .85); }

@@ -424,6 +424,9 @@ pub async fn download_on_device(core: &Arc<Core>, id: &str, tracks: Vec<Track>, 
         download(core, tracks);
         return Ok((DeviceDownloadOutcome::Started, name));
     }
+    if !crate::account::can_download_device(&target.device) {
+        return Err(format!("{name} cannot download songs."));
+    }
     let n = tracks.len();
     let mut sent = false;
     if target.online && target.state.available {

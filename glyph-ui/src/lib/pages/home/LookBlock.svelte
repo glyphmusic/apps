@@ -95,7 +95,7 @@
 <style>
   .block { min-width: 0; container-type: inline-size; }
   .hero { isolation: isolate; position: relative; display: flex; flex-direction: column; justify-content: center;
-    gap: 24px; min-height: clamp(200px, 24cqw, 328px); overflow: hidden; border-radius: 16px;
+    gap: 24px; min-height: clamp(200px, 24cqw, 328px); overflow: hidden; border-radius: var(--corner-md);
     padding: clamp(18px, 4cqw, 52px); color: #fff; background: #101013; }
   .art { position: absolute; inset: 0; display: grid; place-content: center; z-index: -2; pointer-events: none;
     transform: scale(1.25); filter: blur(40px) saturate(1.4); opacity: .8; }
@@ -106,7 +106,7 @@
     font-weight: 800; white-space: pre-line; overflow-wrap: anywhere; text-wrap: balance; }
   .actions { display: flex; gap: 10px; }
   button { height: 44px; min-width: 44px; display: inline-flex; gap: 10px; align-items: center; justify-content: center;
-    background: rgb(255 255 255 / .15); border-radius: 12px; font-size: var(--md); font-weight: 600; }
+    background: rgb(255 255 255 / .15); border-radius: var(--corner-control); font-size: var(--md); font-weight: 600; }
   button:hover { filter: brightness(1.12); }
   .play { padding: 0 24px; background: var(--accent); color: #090909; }
   .rows { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr)); gap: 4px 16px; }

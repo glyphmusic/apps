@@ -64,7 +64,7 @@ pub mod spatial;
 pub mod spectrum;
 
 pub use media_keys::MediaKeys;
-pub use native::probe_file_duration;
+pub use native::{probe_file_duration, MediaInfo, SourceInfo};
 
 use flume::{Receiver, Sender};
 use glyph_protocol::{PlaybackSource, ProviderId, Track};
@@ -147,6 +147,40 @@ pub struct MiniPlayerOptions {
     pub position: Option<(f64, f64)>,
 }
 
+/// A look at the song playing now ("stats for nerds").
+#[derive(Debug, Clone)]
+pub struct Stats {
+    pub backend: Option<BackendKind>,
+    /// Native playback only: an embedded player tells nothing about its file.
+    pub stream: Option<StreamStats>,
+    pub output: Option<OutputStats>,
+}
+
+#[derive(Debug, Clone)]
+pub struct StreamStats {
+    /// Can be a signed link: never show or send it as a whole.
+    pub url: String,
+    pub mime: Option<String>,
+    pub media: Option<MediaInfo>,
+    pub rate: u32,
+    pub duration: Option<Duration>,
+    /// Bytes loaded so far and the full size.
+    pub loaded: Option<(u64, u64)>,
+    /// Decoded audio waiting to play.
+    pub buffer: Option<Duration>,
+    /// How often the sound ran out since the song started.
+    pub stalls: u64,
+    pub loudness: Option<loudness::Analysis>,
+    pub gain_db: f32,
+}
+
+#[derive(Debug, Clone)]
+pub struct OutputStats {
+    pub name: Option<String>,
+    pub rate: u32,
+    pub channels: u16,
+}
+
 /// Messages to the player thread.
 pub(crate) enum Cmd {
     Load(Track, PlaybackSource),
@@ -175,6 +209,7 @@ pub(crate) enum Cmd {
     DecodeError { id: u64, message: String },
     Embed(u64, embed::EmbedEvent),
     HostAttached,
+    Stats(Sender<Stats>),
     Shutdown,
 }
 
@@ -458,6 +493,13 @@ impl PlayerController {
         let state = self.shared.state.lock().unwrap();
         let changed = previous.is_none_or(|old| state.ui_changed(old));
         changed.then(|| state.clone())
+    }
+
+    /// Asks the player thread for [`Stats`]; the answer arrives on the channel.
+    pub fn stats(&self) -> Receiver<Stats> {
+        let (tx, rx) = flume::bounded(1);
+        self.send(Cmd::Stats(tx));
+        rx
     }
 
     pub fn events(&self) -> Receiver<PlayerEvent> {

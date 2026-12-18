@@ -39,7 +39,7 @@
   const section = $derived(rule && app.section ? { ...app.section, title: rule.name } : app.section ?? { title: "", icon: "music-2", tracks: [] as Track[] });
   const tracks = $derived(rule ? ruleTracks(rule) : section.tracks);
   const art = $derived(Math.min(280, Math.max(140, w * 0.62)));
-  const radius = $derived(Math.min(12, Math.max(6, art * 0.06)));
+  const radius = 8;
 
   // Kind line ("Made for you" / tag) and the mix's artists, then the song count.
   const kindLine = $derived(section.by || section.tags?.[0] || "");
@@ -297,7 +297,7 @@
   h1 { margin: 0; font-size: calc(24px * var(--k)); font-weight: 700; color: var(--text); }
   .n { font-size: calc(13px * var(--k)); color: var(--dim); }
   .acts { margin-top: 8px; display: flex; align-items: center; gap: 4px; }
-  .dl-act { flex: none; width: 40px; height: 40px; display: grid; place-items: center; border-radius: 10px; transition: background-color .12s; }
+  .dl-act { flex: none; width: 40px; height: 40px; display: grid; place-items: center; border-radius: var(--corner-control); transition: background-color .12s; }
   .dl-act:active { background: rgba(255, 255, 255, .08); }
   .play { flex: none; width: 52px; height: 52px; border-radius: 50%; background: var(--accent); display: grid; place-items: center; }
   .rows { position: relative; z-index: 1; padding: 0 16px; }

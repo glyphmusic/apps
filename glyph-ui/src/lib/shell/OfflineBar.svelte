@@ -90,9 +90,9 @@
   .s { font-size: calc(11.5px * var(--k)); color: var(--dim); }
   .info:not(:disabled):hover .s { color: var(--text); }
   .covers { display: flex; flex: none; }
-  .cv { display: block; border-radius: 5px; box-shadow: 0 0 0 1.5px hsla(0, 0%, 6%, 1); }
+  .cv { display: block; border-radius: var(--corner-sm); box-shadow: 0 0 0 1.5px hsla(0, 0%, 6%, 1); }
   .cv + .cv { margin-left: -5px; }
-  .play { flex: none; height: 20px; padding: 0 9px 0 7px; border-radius: 6px; display: inline-flex; align-items: center; gap: 5px; background: var(--accent); color: rgba(10, 10, 10, 1); font-size: calc(11px * var(--k)); font-weight: 700; transition: opacity .15s; }
+  .play { flex: none; height: 20px; padding: 0 9px 0 7px; border-radius: var(--corner-control); display: inline-flex; align-items: center; gap: 5px; background: var(--accent); color: rgba(10, 10, 10, 1); font-size: calc(11px * var(--k)); font-weight: 700; transition: opacity .15s; }
   .play:hover { opacity: .92; }
-  .phone .play { height: 22px; border-radius: 7px; }
+  .phone .play { height: 22px; border-radius: var(--corner-control); }
 </style>

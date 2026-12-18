@@ -89,7 +89,7 @@
   }
   .box {
     padding: 8px 10px;
-    border-radius: 9px;
+    border-radius: var(--corner-md);
     background: #0b0b0b;
     display: flex;
     flex-direction: column;

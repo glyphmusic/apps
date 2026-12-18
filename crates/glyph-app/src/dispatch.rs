@@ -35,6 +35,7 @@ fn res<T: Serialize>(r: Result<T, String>) -> Result<Value, String> {
 pub async fn dispatch(core: &Arc<Core>, cmd: &str, args: Value) -> Result<Value, String> {
     match cmd {
         "sound_frames" => Ok(commands::sound_frames(core, req(&args, "source")?, req(&args, "id")?)),
+        "playback_stats" => Ok(commands::playback_stats(core).await),
         "sound_profiles" => {
             glyph_core::sound::update(req(&args, "reset")?, req(&args, "rows")?);
             Ok(Value::Null)

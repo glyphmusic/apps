@@ -102,16 +102,16 @@
   .mp { font-size: calc(22px * var(--k)); font-weight: 700; color: var(--text); }
   .mn { max-width: 100%; font-size: var(--xs); color: var(--dim); }
   .legend { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
-  .row { display: flex; align-items: center; gap: 10px; height: 32px; padding: 0 6px; border-radius: 8px; }
+  .row { display: flex; align-items: center; gap: 10px; height: 32px; padding: 0 6px; border-radius: var(--corner-control); }
   .row:hover { background: rgba(255, 255, 255, .04); }
-  .dot { width: 10px; height: 10px; border-radius: 3px; background: var(--accent); flex: none; }
+  .dot { width: 10px; height: 10px; border-radius: 999px; background: var(--accent); flex: none; }
   .gn { flex: 1; min-width: 0; font-size: var(--sm); font-weight: 500; color: var(--text); }
   .pct { width: 34px; flex: none; text-align: right; font-size: var(--xs); color: var(--dim); }
   .fb { display: flex; gap: 2px; flex: none; opacity: 0; transition: opacity .12s ease-out; }
   .row:hover .fb, .row.rated .fb, .fb:focus-within { opacity: 1; }
-  .fbb { width: 26px; height: 26px; border-radius: 6px; display: grid; place-items: center; }
+  .fbb { width: 26px; height: 26px; border-radius: var(--corner-control); display: grid; place-items: center; }
   .fbb:hover { background: rgba(255, 255, 255, .09); }
-  .more { height: 32px; border-radius: 8px; display: flex; align-items: center; justify-content: center; gap: 6px; font-size: var(--sm); color: var(--dim); }
+  .more { height: 32px; border-radius: var(--corner-control); display: flex; align-items: center; justify-content: center; gap: 6px; font-size: var(--sm); color: var(--dim); }
   .more:hover { background: rgba(255, 255, 255, .04); }
   @media (hover: none) { .fb { opacity: 1; } }
 
@@ -119,6 +119,6 @@
   :global(html.compact) .donut { flex-direction: column; align-items: stretch; padding: 12px 6px; }
   :global(html.compact) .chart { align-self: center; width: 170px; height: 170px; }
   :global(html.compact) .row { height: 44px; }
-  :global(html.compact) .fbb { width: 36px; height: 36px; border-radius: 8px; }
+  :global(html.compact) .fbb { width: 36px; height: 36px; border-radius: var(--corner-control); }
   :global(html.compact) .more { height: 40px; }
 </style>

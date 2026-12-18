@@ -17,7 +17,7 @@ html.liquid-glass body [data-switch-track] {
   padding: 2px;
   width: 60px;
   height: 27px;
-  border-radius: 99px;
+  border-radius: 999px;
   touch-action: pan-y;
   background: color-mix(in srgb, #34c759 var(--thumb-fill, var(--amount)), var(--rg-strong));
   transition: background-color .18s ease-out;
@@ -28,7 +28,7 @@ html.liquid-glass body [data-switch-track] > :is(.knob, .sw-knob) {
   --lens: saturate(1);
   width: 36px;
   height: 23px;
-  border-radius: 99px;
+  border-radius: 999px;
   background: #f5f5f5;
   box-shadow: var(--rg-shadow);
   transform: none;
@@ -61,26 +61,26 @@ html.liquid-glass body [data-liquid="thumb"]::before {
   transition: background-color var(--rg-snap), box-shadow var(--rg-snap);
 }
 
-/* Panel, popup, dialog and sheet corner radii from rust-glass. */
-html.liquid-glass [data-liquid="panel"]:is([role="menu"], [role="listbox"], .fly-box, .sub-box, .pop) { border-radius: 22px; }
+/* Keep the same panel and menu corners as the base UI. */
+html.liquid-glass [data-liquid="panel"]:is([role="menu"], [role="listbox"], .fly-box, .sub-box, .pop) { border-radius: var(--corner-md); }
 /* Pickers expand directly over other controls and their labels. */
 html.liquid-glass body .combo [data-liquid="panel"] {
   --opacity: calc(.89 + .11 * var(--glass-tint));
 }
 html.liquid-glass [data-part="settings"][data-liquid],
-html.liquid-glass [data-part="queue"][data-liquid] { border-radius: 28px; }
-html.liquid-glass [data-part="settings"][data-liquid] > .content { border-radius: 20px; }
-html.liquid-glass [data-liquid="panel"]:is(.bs-panel, .sheet, [data-part="devices"], [data-part="queue"][role="dialog"]) { border-radius: 34px 34px 0 0; }
+html.liquid-glass [data-part="queue"][data-liquid] { border-radius: var(--corner-lg); }
+html.liquid-glass [data-part="settings"][data-liquid] > .content { border-radius: var(--corner-sm); }
+html.liquid-glass [data-liquid="panel"]:is(.bs-panel, .sheet, [data-part="devices"], [data-part="queue"][role="dialog"]) { border-radius: var(--corner-lg) var(--corner-lg) 0 0; }
 html.liquid-glass [data-liquid="panel"] .hdl { width: 40px; height: 5px; }
 html.liquid-glass body :is([data-part="dialog"], [role="dialog"].card, [role="dialog"].panel:not([data-liquid]), [role="dialog"].setup, [role="dialog"].bs-panel:not([data-liquid]), [role="menu"].more-menu:not([data-liquid])) {
   background: rgb(22 22 26 / calc(.54 + .46 * var(--glass-tint)));
   backdrop-filter: blur(calc(6px + var(--glass-blur))) saturate(var(--glass-saturation));
   box-shadow: var(--rg-edge), 0 14px 34px rgb(0 0 0 / .26);
 }
-html.liquid-glass body :is([data-part="dialog"], [role="dialog"].card) { border-radius: 30px; }
+html.liquid-glass body :is([data-part="dialog"], [role="dialog"].card) { border-radius: var(--corner-lg); }
 html.liquid-glass body :is([data-part="tooltip"] .box, [data-part="toasts"] .toast) {
   background: rgb(28 28 30 / calc(.56 + .4 * var(--glass-tint)));
-  border-radius: 99px;
+  border-radius: var(--corner-md);
   backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
   box-shadow: var(--rg-edge), var(--rg-shadow);
 }
@@ -90,12 +90,12 @@ html.liquid-glass [data-part="tooltip"] .arrow { display: none; }
 html.liquid-glass body :is([data-glass-control], [data-part="filter"], [data-part="local-search-field"],
   [data-part="now-playing"] [data-part="player-tools"], [data-part="title-end"] :is(.install,.gs)) {
   background: var(--rg-fill);
-  border-radius: 99px;
+  border-radius: var(--corner-control);
 }
 html.liquid-glass body :is([data-part="search-field"], [data-part="window-controls"], [data-part="now-playing-toolbar"],
-  [data-part="drawer-item"]) { border-radius: 99px; }
+  [data-part="drawer-item"]) { border-radius: var(--corner-control); }
 html.liquid-glass body :is([data-glass-control], [data-part="filter"], [data-part="title-end"] :is(.install,.gs)):where(:hover,:focus-within) { background: var(--rg-strong); }
-html.liquid-glass body [data-part="settings"] .nav .search { border-radius: 99px; background: rgb(255 255 255 / .055); }
+html.liquid-glass body [data-part="settings"] .nav .search { border-radius: var(--corner-control); background: rgb(255 255 255 / .055); }
 /* widgets/list.rs, nav_list */
 html.liquid-glass body :is([data-part="settings"] .nav :is(.pg,.sub,.opt), [data-part="sidebar"] .it, .sel.heading .btn) {
   --rg-row: 1;
@@ -133,7 +133,7 @@ html.liquid-glass body [role="menu"][data-liquid] :is(.item, .mrow)[role="menuit
 html.liquid-glass body :is([role="menuitem"], [role="menuitemcheckbox"], [role="menuitemradio"],
   [data-liquid] [role="option"], [data-liquid][role="listbox"] button.opt) {
   --rg-row: 1;
-  border-radius: 14px;
+  border-radius: var(--corner-control);
   transition: background-color var(--rg-snap), color var(--rg-snap), transform .16s var(--ease);
 }
 html.liquid-glass body :is([role="menuitem"], [role="menuitemcheckbox"], [role="menuitemradio"],
@@ -144,7 +144,7 @@ html.liquid-glass body :is([role="menuitem"], [role="menuitemcheckbox"], [role="
 /* checkbox.rs draws a strong fill on glass, without a stroked edge. */
 html.liquid-glass body .pl-row:hover .mark:not(.on)[aria-hidden],
 html.liquid-glass body :is([role="menuitemcheckbox"], [role="option"], [role="menuitemradio"]) .mark[aria-hidden] {
-  border-radius: 7px;
+  border-radius: var(--corner-control);
   background-color: var(--rg-strong);
   box-shadow: none;
   animation: none;
@@ -174,18 +174,18 @@ html.liquid-glass body button.stop[role="radio"][aria-checked="true"] .dot {
 html.liquid-glass body :is(.pbar:has(> .pfill), .prog:has(> .pf), .meter > .track,
   span.bar:has(> .fill), span.track:has(> .fill), .prog .bar-track) {
   background: var(--rg-strong);
-  border-radius: 99px;
+  border-radius: 999px;
 }
 html.liquid-glass body :is(.pbar > .pfill, .prog > .pf, .meter > .track > .fill,
   span.bar > .fill, span.track > .fill, .prog .bar-fill):not(.full) {
   background: var(--accent);
-  border-radius: 99px;
+  border-radius: 999px;
 }
 html.liquid-glass.full-motion body :is(.pbar > .pfill:not(.ind), .prog > .pf) {
   transition: width .5s cubic-bezier(.16, 1, .3, 1);
 }
-html.liquid-glass body :is(.seg[role="radiogroup"]:not(.slid), .ms.ink-light, .tabs[role="tablist"]) > button { border-radius: 99px; }
-html.liquid-glass body :is(.seg[role="radiogroup"]:not(.slid), .ms.ink-light) { border-radius: 99px; }
+html.liquid-glass body :is(.seg[role="radiogroup"]:not(.slid), .ms.ink-light, .tabs[role="tablist"]) > button { border-radius: var(--corner-control); }
+html.liquid-glass body :is(.seg[role="radiogroup"]:not(.slid), .ms.ink-light) { border-radius: var(--corner-control); }
 html.liquid-glass body :is(.seg[role="radiogroup"]:not(.slid), .ms.ink-light, .tabs[role="tablist"]) > button.on {
   background: #6b6b6b;
   box-shadow: var(--rg-edge), var(--rg-shadow);

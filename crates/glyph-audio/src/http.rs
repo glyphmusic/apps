@@ -8,7 +8,7 @@ use std::time::Duration;
 
 #[path = "range_cache.rs"]
 mod range_cache;
-pub use range_cache::{clear_cache, clear_cache_with, set_cache_dir, skip_cache, MAX_CACHED_LENGTH};
+pub use range_cache::{clear_cache, clear_cache_with, loaded_bytes, set_cache_dir, skip_cache, MAX_CACHED_LENGTH};
 
 /// Shared bounded worker pool for audio prefetch and prewarm jobs so chunk
 /// boundaries never pay OS thread creation/teardown overhead during playback.
@@ -349,7 +349,19 @@ pub struct HttpSource {
     initial: Option<(reqwest::blocking::Response, u64)>,
     cache: Option<range_cache::Entry>,
     prefetch_enabled: bool,
+    /// The first bytes were already stored: no request was needed to start.
+    from_cache: bool,
     cancel: Option<Arc<AtomicBool>>,
+}
+
+/// Where the bytes of a song come from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Delivery {
+    /// A file on this device.
+    File,
+    /// Opened from Glyph's audio cache (missing parts still stream).
+    Cache,
+    Network,
 }
 
 fn is_cancelled(cancel: Option<&Arc<AtomicBool>>) -> bool {
@@ -410,7 +422,7 @@ impl HttpSource {
             if let Some(buf) = cache.read(0, FIRST_CHUNK) {
                 return Ok(Self { client, url: url.into(), pos: 0, buf, buf_start: 0,
                     mode: Mode::Ranged { total: cache.total }, bearer, account_media, ahead: None,
-                    initial: None, cache: Some(cache), prefetch_enabled: true, cancel });
+                    initial: None, cache: Some(cache), prefetch_enabled: true, from_cache: true, cancel });
             }
         }
         let started = std::time::Instant::now();
@@ -479,7 +491,7 @@ impl HttpSource {
                 ahead: None,
                 initial: Some((resp, end + 1)),
                 cache: range_cache::Entry::open(url, Some(total)),
-                prefetch_enabled: true,
+                prefetch_enabled: true, from_cache: false,
                 cancel,
             })
         } else if status.is_success() {
@@ -499,7 +511,7 @@ impl HttpSource {
                 let cache = range_cache::Entry::open(url, Some(size));
                 if let Some(cache) = &cache { cache.write(0, &buf); }
                 return Ok(Self { client, account_media, bearer: credential(url), url: url.into(),
-                    pos: 0, buf, buf_start: 0, ahead: None, initial: None, cache, prefetch_enabled: true, cancel, mode: Mode::Ranged { total: size } });
+                    pos: 0, buf, buf_start: 0, ahead: None, initial: None, cache, prefetch_enabled: true, from_cache: false, cancel, mode: Mode::Ranged { total: size } });
             }
             Ok(Self {
                 client,
@@ -512,7 +524,7 @@ impl HttpSource {
                 ahead: None,
                 initial: None,
                 cache: total.and_then(|size| range_cache::Entry::open(url, Some(size))),
-                prefetch_enabled: true,
+                prefetch_enabled: true, from_cache: false,
                 cancel,
             })
         } else {
@@ -545,7 +557,7 @@ impl HttpSource {
             bearer: self.bearer.clone(), account_media: self.account_media, ahead: None,
             initial: None,
             cache: self.cache.clone(),
-            prefetch_enabled: true,
+            prefetch_enabled: true, from_cache: false,
             cancel: self.cancel.clone(),
         };
         let (tx, rx) = flume::bounded(1);
@@ -831,6 +843,18 @@ impl AudioSource {
                 path
             };
             std::fs::File::open(path).map(Self::File)
+        }
+    }
+}
+
+impl AudioSource {
+    /// Asked right after opening: a cached start needed no request.
+    pub fn delivery(&self, url: &str) -> Delivery {
+        match self {
+            Self::File(_) if url.starts_with("http") => Delivery::Cache,
+            Self::File(_) => Delivery::File,
+            Self::Http(h) if h.from_cache => Delivery::Cache,
+            Self::Http(_) => Delivery::Network,
         }
     }
 }

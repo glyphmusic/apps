@@ -15,6 +15,7 @@
   const loadConfirmDialog: LazyLoader = () => import("../overlays/ConfirmDialog.svelte");
   const loadMcpApprove: LazyLoader = () => import("../overlays/McpApprove.svelte");
   const loadMiniPlayer: LazyLoader = () => import("../overlays/MiniPlayer.svelte");
+  const loadNerdStats: LazyLoader = () => import("../overlays/NerdStats.svelte");
   const loadJam: LazyLoader = () => import("../overlays/Jam.svelte");
   const loadOnboarding: LazyLoader = () => import("../overlays/Onboarding.svelte");
   const loadFeatureGuide: LazyLoader = () => import("../overlays/FeatureGuide.svelte");
@@ -66,6 +67,7 @@
 
 <!-- Tauri: the mini player is a window of its own (App.svelte, #mini); Web opens a separate popup, falling back to in-page if blocked. -->
 {#if app.miniShown && !isTauri() && isWebMiniFallback()}<Lazy load={loadMiniPlayer} onfail={() => (app.miniShown = false)} />{/if}
+{#if app.nerdStats}<Lazy load={loadNerdStats} onfail={() => (app.nerdStats = false)} />{/if}
 {#if app.ctx}<Lazy load={loadContextMenu} onfail={() => (app.ctx = null)} />{/if}
 {#if app.controlMenu}<Lazy load={loadControlMenu} onfail={() => (app.controlMenu = null)} />{/if}
 {#if audioFxMounted}<Lazy load={loadAudioFxMenu} onfail={() => { audioFxMounted = false; audioFx.menu = null; }} />{/if}

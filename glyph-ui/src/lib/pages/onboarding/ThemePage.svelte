@@ -44,8 +44,8 @@
 
 <style>
   .p { width: 100%; height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px; }
-  .card { height: 64px; padding: 0 10px; border-radius: 12px; background: rgba(255, 255, 255, .05); display: flex; align-items: center; gap: 12px; }
-  .tile { flex: none; width: 44px; height: 44px; border-radius: 8px; display: grid; place-items: center; transition: background-color .3s ease-out; }
+  .card { height: 64px; padding: 0 10px; border-radius: var(--corner-md); background: rgba(255, 255, 255, .05); display: flex; align-items: center; gap: 12px; }
+  .tile { flex: none; width: 44px; height: 44px; border-radius: var(--corner-md); display: grid; place-items: center; transition: background-color .3s ease-out; }
   .bars { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
   .bars i { display: block; border-radius: 999px; font-style: normal; }
   .b1 { width: 110px; height: 8px; background: rgba(255, 255, 255, .75); }

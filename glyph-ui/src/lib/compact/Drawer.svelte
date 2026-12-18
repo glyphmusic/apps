@@ -20,6 +20,7 @@
   import { pl } from "../settings/plugins-state.svelte";
   import { isPartHidden, partMenu } from "../settings/plugin-parts.svelte";
   import { holdMenu } from "../ui.svelte";
+  import PluginSlot from "../components/PluginSlot.svelte";
   import { sideRight } from "../layout.svelte";
   // Opens from the side the profile picture sits on (Settings > Appearance).
   const right = sideRight();
@@ -75,6 +76,7 @@
           <span class="trunc">{r.label}</span>
         </button>
       {/each}
+      <PluginSlot place="sidebar" />
       {#if (mark && gstatus.data) || local || app.update}<span class="sp"></span>{/if}
       {#if mark && gstatus.data}
         <button class="upd gsr" class:solo={!app.update && !local} onclick={() => go(() => { app.settingsDirect = "status"; app.openSettings("status"); })}>
@@ -95,11 +97,11 @@
         </button>
       {/if}
       {#if app.update}
-        <button class="upd" onclick={() => go(() => app.openUpdatePrompt())}>
-          <span class="ui"><Icon name="arrow-up" size={18} color="#000" /></span>
+        <button class="upd" onclick={() => go(() => app.runUpdateAction())}>
+          <span class="ui"><Icon name={app.updatePhase === "restart" ? "rotate-cw" : app.updatePhase === "downloading" ? "arrow-down" : "arrow-up"} size={18} color="#000" /></span>
           <span class="pt">
-            <span class="ut trunc">{tf("update.badge", { v: app.update.version.replace(/^v/, "") })}</span>
-            <span class="s">{t("update.tap")}</span>
+            <span class="ut trunc">{app.updateLabel}</span>
+            {#if app.updatePhase !== "downloading"}<span class="s">{t(app.updatePhase === "restart" ? "update.restart" : "update.tap")}</span>{/if}
           </span>
         </button>
       {/if}
@@ -119,8 +121,9 @@
   .s { font-size: calc(13px * var(--k)); color: rgba(255, 255, 255, .6); }
   .rule { flex: none; height: 1px; margin: 0 16px; background: rgba(255, 255, 255, .1); }
   .body { flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 6px 0 calc(var(--safe-bottom, env(safe-area-inset-bottom, 0px)) + 8px); touch-action: pan-y; }
+  .body :global([data-part="plugin-slot"]) { flex: none; margin: 8px 16px; }
   .sp { flex: 1 0 12px; }
-  .upd { flex: none; margin: 0 12px 4px; display: flex; align-items: center; gap: 12px; padding: 12px; border-radius: 14px; background: rgba(255, 255, 255, .06); text-align: left; }
+  .upd { flex: none; margin: 0 12px 4px; display: flex; align-items: center; gap: 12px; padding: 12px; border-radius: var(--corner-control); background: rgba(255, 255, 255, .06); text-align: left; }
   .upd:active { background: rgba(255, 255, 255, .1); }
   /* Status row: above the update row, both at the bottom (the spacer pushes them down). */
   .gsr:not(.solo) { margin-bottom: 8px; }
@@ -129,7 +132,7 @@
   .gsi.info { background: var(--accent); }
   .ui.lmi { background: hsl(212 95% 62%); }
   .gsm { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
-  .ui { flex: none; width: 32px; height: 32px; border-radius: 8px; display: grid; place-items: center; background: var(--accent); }
+  .ui { flex: none; width: 32px; height: 32px; border-radius: var(--corner-md); display: grid; place-items: center; background: var(--accent); }
   .ut { font-size: calc(15px * var(--k)); font-weight: 600; color: #fff; }
   .mr { flex: none; display: flex; align-items: center; gap: 16px; min-height: 52px; padding: 8px 16px; font-size: calc(15px * var(--k)); color: #fff; text-align: left; }
 </style>

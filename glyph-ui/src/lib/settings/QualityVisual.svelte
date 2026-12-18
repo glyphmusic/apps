@@ -42,7 +42,7 @@
   .grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
   .opt {
     display: flex; flex-direction: column; align-items: flex-start; gap: 4px; padding: 10px;
-    border-radius: 10px; background: #0b0b0b; border: 0;
+    border-radius: var(--corner-control); background: #0b0b0b; border: 0;
     text-align: left; min-width: 0;
     transition: border-color .15s ease-out, background-color .15s ease-out, transform .15s var(--ease);
   }
@@ -52,7 +52,7 @@
   .opt:active { transform: scale(.985); }
   .stage { height: 34px; width: 100%; display: flex; align-items: center; justify-content: flex-start; margin-bottom: 4px; }
   .bars { display: flex; align-items: flex-end; gap: 3px; height: 24px; }
-  .bar { width: 5px; border-radius: 2px; background: rgba(255, 255, 255, .14); }
+  .bar { width: 5px; border-radius: 999px; background: rgba(255, 255, 255, .14); }
   .bar.lit { background: rgba(255, 255, 255, .55); }
   .opt.on .bar.lit { background: var(--accent); }
   .lbl { font-size: calc(12.5px * var(--k)); font-weight: 500; color: rgba(255, 255, 255, .78); line-height: 1.25; }

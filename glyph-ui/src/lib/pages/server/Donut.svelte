@@ -59,7 +59,7 @@
   .big { font-size: calc(17px * var(--k)); font-weight: 700; fill: var(--text); }
   .sm { font-size: calc(11px * var(--k)); fill: var(--dim); font-family: var(--mono); }
   .legend { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
-  .lg { display: flex; align-items: center; gap: 10px; min-height: 25px; padding: 3px 5px; border-radius: 7px; transition: background-color .12s ease-out; }
+  .lg { display: flex; align-items: center; gap: 10px; min-height: 25px; padding: 3px 5px; border-radius: var(--corner-control); transition: background-color .12s ease-out; }
   .lg:hover, .lg.on { background: rgba(255, 255, 255, .05); }
   .dot { flex: none; width: 10px; height: 10px; border-radius: 50%; }
   .ln { overflow-wrap: anywhere; white-space: normal; flex: 1; min-width: 0; font-size: var(--sm); color: var(--text); text-align: left; }

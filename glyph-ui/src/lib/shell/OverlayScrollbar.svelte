@@ -300,7 +300,7 @@
     bottom: 0;
     right: 4px;
     width: 4px;
-    border-radius: 99px;
+    border-radius: 999px;
     background: rgba(255, 255, 255, .24);
     transition: width .14s ease-out, right .14s ease-out, background-color .14s ease-out;
   }

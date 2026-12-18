@@ -295,7 +295,7 @@
             {@const on = hasTrack(tr)}
             <button type="button" class="scard" class:on onclick={() => toggleTrack(tr)}>
               <span class="cov">
-                <Cover track={tr} size={compact ? 34 : 40} radius={6} />
+                <Cover track={tr} size={compact ? 34 : 40} />
                 {#if on}
                   <span class="chk"><Icon name="check" size={12} color="#000" /></span>
                 {/if}
@@ -352,7 +352,7 @@
     min-width: 0;
     height: 34px;
     padding: 0 6px 0 10px;
-    border-radius: 9px;
+    border-radius: var(--corner-control);
     background: rgba(255, 255, 255, .07);
     display: flex;
     align-items: center;
@@ -369,20 +369,20 @@
     font-family: var(--font);
   }
   .search input::placeholder { color: var(--faint); }
-  .clr { width: 22px; height: 22px; border-radius: 5px; display: grid; place-items: center; flex: none; }
+  .clr { width: 22px; height: 22px; border-radius: var(--corner-sm); display: grid; place-items: center; flex: none; }
   .clr:hover { background: rgba(255, 255, 255, .1); }
   .modes {
     flex: none;
     display: flex;
     padding: 3px;
-    border-radius: 9px;
+    border-radius: var(--corner-control);
     background: rgba(255, 255, 255, .06);
     gap: 2px;
   }
   .mtab {
     height: 28px;
     padding: 0 11px;
-    border-radius: 7px;
+    border-radius: var(--corner-control);
     font-size: calc(12.5px * var(--k));
     font-weight: 500;
     color: var(--dim);
@@ -404,7 +404,7 @@
     flex: none;
     height: 25px;
     padding: 0 10px;
-    border-radius: 6px;
+    border-radius: var(--corner-control);
     background: rgba(255, 255, 255, .06);
     color: var(--dim);
     font-size: calc(12px * var(--k));
@@ -431,7 +431,7 @@
   .compact .agrid { grid-template-columns: repeat(auto-fill, minmax(90px, 1fr)); gap: 8px 2px; }
   .bub {
     display: flex; flex-direction: column; align-items: center; gap: 2px;
-    padding: 6px 4px; border-radius: 12px; min-width: 0; text-align: center;
+    padding: 6px 4px; border-radius: var(--corner-control); min-width: 0; text-align: center;
     transition: background-color .14s ease-out;
   }
   .bub:hover { background: rgba(255, 255, 255, .05); }
@@ -463,7 +463,7 @@
     align-items: center;
     gap: 9px;
     padding: 6px 9px 6px 6px;
-    border-radius: 10px;
+    border-radius: var(--corner-md);
     background: rgba(255, 255, 255, .045);
     text-align: left;
     min-width: 0;
@@ -479,7 +479,7 @@
     bottom: -2px;
     width: 17px;
     height: 17px;
-    border-radius: 5px;
+    border-radius: var(--corner-sm);
     background: var(--accent);
     display: grid;
     place-items: center;
@@ -498,7 +498,7 @@
     min-height: 26px;
   }
   .meter { display: flex; gap: 3px; }
-  .seg { width: 14px; height: 4px; border-radius: 2px; background: rgba(255, 255, 255, .14); transition: background-color .2s ease-out; }
+  .seg { width: 14px; height: 4px; border-radius: var(--corner-sm); background: rgba(255, 255, 255, .14); transition: background-color .2s ease-out; }
   .seg.full { background: var(--accent); }
   .status { display: flex; align-items: center; gap: 8px; font-size: calc(12px * var(--k)); color: var(--dim); flex: none; }
   .status.ready { color: var(--text); font-weight: 500; }
@@ -509,7 +509,7 @@
     max-width: 110px;
     height: 22px;
     padding: 0 7px;
-    border-radius: 6px;
+    border-radius: var(--corner-control);
     background: rgba(255, 255, 255, .09);
     color: var(--text);
     font-size: calc(11.5px * var(--k));

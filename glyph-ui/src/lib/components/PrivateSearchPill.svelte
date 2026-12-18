@@ -20,7 +20,7 @@
 </button>
 
 <style>
-  .pp { flex: none; display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 10px 0 8px; border-radius: 999px; background: rgba(255, 255, 255, .06); color: rgba(255, 255, 255, .6); font-size: calc(11.5px * var(--k)); font-weight: 500; cursor: pointer; transition: background-color .18s var(--ease), color .18s var(--ease), transform .12s; }
+  .pp { flex: none; display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 10px 0 8px; border-radius: var(--corner-control); background: rgba(255, 255, 255, .06); color: rgba(255, 255, 255, .6); font-size: calc(11.5px * var(--k)); font-weight: 500; cursor: pointer; transition: background-color .18s var(--ease), color .18s var(--ease), transform .12s; }
   .pp:hover { background: rgba(255, 255, 255, .1); color: rgba(255, 255, 255, .85); }
   .pp:active { transform: scale(.95); }
   .pp.on { background: color-mix(in srgb, var(--accent) 18%, transparent); color: var(--accent); }

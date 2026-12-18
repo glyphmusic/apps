@@ -39,7 +39,7 @@
 
 <style>
   .fly { position: absolute; left: calc(100% + 12px); z-index: 1; width: 228px; cursor: default; }
-  .fly-box { border-radius: 10px; background: #181818; overflow: hidden; }
+  .fly-box { border-radius: var(--corner-md); background: #181818; overflow: hidden; }
   .fly-in { max-height: 320px; padding: 6px; display: flex; flex-direction: column; }
   .fly.flip { left: auto; right: calc(100% + 12px); }
 </style>

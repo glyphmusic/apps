@@ -11,6 +11,8 @@ import { t, tf } from "./i18n.svelte";
 import { jam, admit } from "./jam.svelte";
 import { answerMcp, mcpq } from "./settings/plugin-events.svelte";
 import type { Person, Release } from "./api/types";
+import { dueReminders, markNotified, remindersToNotify } from "./release-reminders.svelte";
+import { inSideWindow } from "./window";
 
 export type NotifKind = "follow" | "mutual" | "follow_request" | "invite" | "jam_knock" | "access" | "collab_joined" | "jam_joined" | "release" | "update";
 
@@ -431,23 +433,29 @@ function collect(all: boolean): NotifItem[] {
     }
   }
 
-  if (allowReleases && app.home.new_releases.length) {
+  if (allowReleases) {
+    // Explicit reminders also work for unfollowed artists and outside the
+    // six Home slots. Their once-only pop-up is handled separately below.
+    const seen = new Set<string>();
+    for (const r of dueReminders()) {
+      const id = releaseNotifId(r.artist, r.title);
+      if (!all && !seen.has(id) && !dismissedIds.has(id)) out.push(releaseItem(r));
+      seen.add(id);
+    }
     for (const r of app.home.new_releases.slice(0, 6)) {
       const id = releaseNotifId(r.artist, r.title);
-      if (dismissedIds.has(id)) continue;
-      const ts = r.date ? Date.parse(r.date) || 0 : 0;
-      out.push({
-        id,
-        kind: "release",
-        target: r.title,
-        release: { artist: r.artist, title: r.title, cover: r.cover_url, released: r.date },
-        at: ts,
-        unread: !readIds.has(id),
-      });
+      if (!seen.has(id) && !dismissedIds.has(id)) out.push(releaseItem(r));
+      seen.add(id);
     }
   }
 
-  return out;
+  // New releases are the primary reason to open the notification center.
+  // Keep them above activity, invites, and app updates in both the popover
+  // and the full notifications page. The filter-specific views still use
+  // the same stable order within each kind.
+  const releases = out.filter((item) => item.kind === "release");
+  if (!releases.length) return out;
+  return [...releases, ...out.filter((item) => item.kind !== "release")];
 }
 
 export function unreadCount(): number {
@@ -478,6 +486,16 @@ export function markAllRead() {
 /** Id of a new release, shared by its notification and its Home card. */
 export function releaseNotifId(artist: string, title: string): string {
   return `release:${artist}:${title}`;
+}
+
+function releaseItem(r: Release): NotifItem {
+  const id = releaseNotifId(r.artist, r.title);
+  return {
+    id, kind: "release", target: r.title,
+    release: { artist: r.artist, title: r.title, cover: r.cover_url, released: r.date },
+    at: r.date ? Date.parse(r.date + "T00:00:00") || 0 : 0,
+    unread: !readIds.has(id),
+  };
 }
 
 // Dismissing the whole Home row leaves the notification center untouched.
@@ -623,6 +641,22 @@ $effect.root(() => {
     if (handle) untrack(() => void refreshFollowActivity());
   });
   $effect(() => { if (app.config && app.account) announce(collect(true)); });
+  $effect(() => {
+    if (!app.ready || app.splash || app.onboarding || inSideWindow()) return;
+    const due = remindersToNotify();
+    if (!due.length) return;
+    untrack(() => {
+      markNotified();
+      if (app.config.notifications?.new_releases === false) return;
+      for (const r of due) {
+        const item = releaseItem(r);
+        if (!item.unread || dismissedIds.has(item.id)) continue;
+        app.toast(`${tf("notify.release.title", { artist: r.artist })} · ${r.title}`, "info", {
+          label: t("ctx.open"), run: () => openNotification(item),
+        });
+      }
+    });
+  });
   $effect(() => { if (jam.state) checkJam(); });
   // Look for new invites and people who joined now and then while Glyph is open.
   const every = setInterval(() => { void refreshNotifications(); }, 5 * 60_000);

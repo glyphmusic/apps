@@ -276,7 +276,7 @@
   {:else}
     <SkeletonSwap loading={loading && !profile}>
       {#snippet skeleton()}
-        <div class="tiles">{#each [0, 1, 2, 3] as i (i)}<div class="sk"><Skeleton w="100%" h={88} radius={12} id="taste-{i}" /></div>{/each}</div>
+        <div class="tiles">{#each [0, 1, 2, 3] as i (i)}<div class="sk"><Skeleton w="100%" h={88} radius={8} id="taste-{i}" /></div>{/each}</div>
       {/snippet}
 
       {#if empty}
@@ -491,7 +491,7 @@
 
                   {#each profile.disliked_tracks.slice(0, 8) as tr (trackKey(tr))}
                     <div class="drow">
-                      <Cover track={tr} size={app.compact ? 40 : 30} radius={6} />
+                      <Cover track={tr} size={app.compact ? 40 : 30} />
                       <span class="atx">
                         <span class="an trunc">{tr.title}</span>
                         <span class="ameta trunc">{tr.artist}</span>
@@ -583,7 +583,7 @@
   .mode {
     height: 24px;
     padding: 0 9px;
-    border-radius: 6px;
+    border-radius: var(--corner-control);
     background: rgba(255, 255, 255, .07);
     color: var(--dim);
     font-size: calc(11.5px * var(--k));
@@ -604,7 +604,7 @@
     .two { grid-template-columns: minmax(0, 1fr); }
   }
   .sec { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
-  .card { background: var(--card); border-radius: 12px; min-width: 0; }
+  .card { background: var(--card); border-radius: var(--corner-md); min-width: 0; }
   .list { display: flex; flex-direction: column; gap: 2px; padding: 10px; }
   .pad { padding: 14px 16px; display: flex; flex-direction: column; gap: 12px; }
   .cbox { padding: 16px 18px; }
@@ -616,7 +616,7 @@
   .mpill {
     height: 32px;
     padding: 0 12px;
-    border-radius: 6px;
+    border-radius: var(--corner-control);
     background: color-mix(in srgb, var(--accent) calc(12% + var(--s, 0.5) * 24%), rgba(255, 255, 255, .05));
     color: var(--text);
     font-size: calc(13px * var(--k));
@@ -641,7 +641,7 @@
   .vpill {
     height: 30px;
     padding: 0 10px;
-    border-radius: 8px;
+    border-radius: var(--corner-control);
     background: rgba(255, 255, 255, .06);
     color: var(--dim);
     font-size: calc(12px * var(--k));
@@ -659,7 +659,7 @@
     gap: 10px;
     height: 46px;
     padding: 0 8px;
-    border-radius: 8px;
+    border-radius: var(--corner-control);
     text-align: left;
     min-width: 0;
   }
@@ -668,13 +668,13 @@
   .atx { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
   .an { font-size: var(--md); font-weight: 500; color: var(--text); min-width: 0; }
   .ameta { font-size: var(--xs); color: var(--dim); }
-  .undo { width: 28px; height: 28px; border-radius: 7px; display: grid; place-items: center; flex: none; }
+  .undo { width: 28px; height: 28px; border-radius: var(--corner-control); display: grid; place-items: center; flex: none; }
   .undo:hover { background: rgba(255, 255, 255, .09); }
   .avtags { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px 6px 2px; }
   .avchip {
     height: 26px;
     padding: 0 9px;
-    border-radius: 6px;
+    border-radius: var(--corner-control);
     background: rgba(255, 255, 255, .06);
     color: var(--dim);
     font-size: calc(12px * var(--k));
@@ -694,7 +694,7 @@
     align-items: center;
     gap: 6px;
     padding: 16px 10px 14px;
-    border-radius: 12px;
+    border-radius: var(--corner-md);
     background: var(--card);
     text-align: center;
     min-width: 0;
@@ -707,12 +707,12 @@
   .footer { display: flex; flex-direction: column; gap: 10px; padding: 14px 16px 8px; }
   .note { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; font-size: var(--xs); line-height: 1.5; color: var(--dim); }
   .factions { display: flex; flex-wrap: wrap; gap: 2px 8px; margin: 0 -8px; }
-  .frow { height: 36px; padding: 0 8px; border-radius: 8px; display: inline-flex; align-items: center; gap: 10px; font-size: var(--sm); color: var(--text); transition: background-color .12s ease-out; }
+  .frow { height: 36px; padding: 0 8px; border-radius: var(--corner-control); display: inline-flex; align-items: center; gap: 10px; font-size: var(--sm); color: var(--text); transition: background-color .12s ease-out; }
   .frow:hover { background: rgba(255, 255, 255, .06); }
   .frow.danger { color: var(--danger); }
-  .track { flex: 1; height: 5px; border-radius: 3px; background: rgba(255, 255, 255, .07); overflow: hidden; }
-  .mini-track { width: 72px; flex: none; height: 4px; border-radius: 2px; background: rgba(255, 255, 255, .07); overflow: hidden; }
-  .fill { display: block; height: 100%; border-radius: 3px; background: var(--accent); transform-origin: left; animation: fillin .35s var(--ease) both; }
+  .track { flex: 1; height: 5px; border-radius: 999px; background: rgba(255, 255, 255, .07); overflow: hidden; }
+  .mini-track { width: 72px; flex: none; height: 4px; border-radius: 999px; background: rgba(255, 255, 255, .07); overflow: hidden; }
+  .fill { display: block; height: 100%; border-radius: 999px; background: var(--accent); transform-origin: left; animation: fillin .35s var(--ease) both; }
   @keyframes fillin { from { transform: scaleX(0); } to { transform: scaleX(1); } }
   .meter .track { flex: none; }
   .intent-card { padding: 14px 16px; display: flex; flex-direction: column; gap: 16px; }
@@ -721,7 +721,7 @@
   .intent-pill {
     height: 24px;
     padding: 0 10px;
-    border-radius: 6px;
+    border-radius: var(--corner-control);
     background: color-mix(in srgb, var(--accent) 20%, rgba(255, 255, 255, .05));
     color: var(--text);
     font-size: calc(12px * var(--k));
@@ -732,7 +732,7 @@
   .intent-pivot {
     height: 22px;
     padding: 0 8px;
-    border-radius: 6px;
+    border-radius: var(--corner-control);
     background: rgba(255, 255, 255, .08);
     color: var(--dim);
     font-size: calc(11px * var(--k));
@@ -744,7 +744,7 @@
   .itag {
     height: 24px;
     padding: 0 9px;
-    border-radius: 6px;
+    border-radius: var(--corner-control);
     background: rgba(255, 255, 255, .06);
     color: var(--dim);
     font-size: calc(11.5px * var(--k));
@@ -779,7 +779,7 @@
   :global(html.compact) .arow, :global(html.compact) .drow { height: 56px; }
   :global(html.compact) .arow:active { background: rgba(255, 255, 255, .05); }
   :global(html.compact) .mini-track { display: none; }
-  :global(html.compact) .undo { width: 36px; height: 36px; border-radius: 8px; }
+  :global(html.compact) .undo { width: 36px; height: 36px; border-radius: var(--corner-control); }
   :global(html.compact) .mpill, :global(html.compact) .vpill { height: 36px; }
   :global(html.compact) .avchip { height: 32px; }
   :global(html.compact) .collab-off :global(.btn) { width: 100%; }

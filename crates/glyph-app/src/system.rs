@@ -7,7 +7,7 @@ use crate::settings::{apply_to_player, eq_gains};
 use glyph_core::eq::{self, EqPreset};
 use glyph_core::settings_share;
 use glyph_core::spatial::ServerFact;
-use glyph_core::updater::UpdateStatus;
+use glyph_core::updater::{UpdateInfo, UpdateStatus};
 use glyph_core::Config;
 use serde_json::{json, Value};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -576,7 +576,7 @@ pub async fn run_check(core: &Arc<Core>, manual: bool) -> Res<Value> {
                 // no "update" event, never installed by itself.
                 if let UpdateStatus::Available(i) = &st {
                     if !i.downgrade {
-                        core.emit("update", json!({ "version": i.version, "notes": i.notes, "installed": u.installed }));
+                        core.emit("update", update_json(&u, i));
                         if !manual && i.can_self_install && core.st().config.updates.auto_install {
                             auto_install = Some(i.clone());
                         }
@@ -621,35 +621,54 @@ pub async fn install(core: &Arc<Core>) -> Res {
         _ => return Err(err("no update available")),
     };
     upd().installing = Some((0, 0));
+    core.emit("update_progress", json!([0, 0]));
     let (tx, mut rx) = glyph_core::flume_like::channel::<(u64, u64)>();
-    crate::rt::spawn(async move {
-        while let Some(p) = rx.recv().await {
-            upd().installing = Some(p);
+    // Joined, not spawned: a late progress value must not arrive after the end.
+    let progress = async {
+        let mut shown = 0;
+        while let Some((done, total)) = rx.recv().await {
+            upd().installing = Some((done, total));
+            let percent = (done * 100).checked_div(total).unwrap_or(0);
+            if percent != shown {
+                shown = percent;
+                core.emit("update_progress", json!([done, total]));
+            }
         }
-    });
-    let r = b.install_update(info, tx).await;
-    let installed_info = {
+    };
+    let (r, ()) = tokio::join!(b.install_update(info, tx), progress);
+    let installed = {
         let mut u = upd();
         u.installing = None;
         match r {
             Ok(()) => {
                 u.installed = true;
                 match &u.status {
-                    Some(UpdateStatus::Available(i)) if !i.downgrade => Some((i.version.clone(), i.notes.clone())),
+                    Some(UpdateStatus::Available(i)) if !i.downgrade => Some(update_json(&u, i)),
                     _ => None,
                 }
             }
             Err(e) => {
                 let msg = coded(&e);
                 u.error = Some(msg.clone());
+                drop(u);
+                core.emit("update_progress", Value::Null);
                 return Err(msg);
             }
         }
     };
-    if let Some((version, notes)) = installed_info {
-        core.emit("update", json!({ "version": version, "notes": notes, "installed": true }));
+    core.emit("update_progress", Value::Null);
+    if let Some(update) = installed {
+        core.emit("update", update);
     }
     Ok(())
+}
+
+/// The `update` event and snapshot value.
+fn update_json(u: &Upd, i: &UpdateInfo) -> Value {
+    json!({
+        "version": i.version, "notes": i.notes, "installed": u.installed,
+        "installing": u.installing, "can_self_install": i.can_self_install,
+    })
 }
 
 /// Currently known non-downgrade update for the initial UI snapshot.
@@ -657,7 +676,7 @@ pub fn current_update() -> Value {
     let u = upd();
     match &u.status {
         Some(UpdateStatus::Available(i)) if !i.downgrade => {
-            json!({ "version": i.version, "notes": i.notes, "installed": u.installed })
+            update_json(&u, i)
         }
         _ => Value::Null,
     }

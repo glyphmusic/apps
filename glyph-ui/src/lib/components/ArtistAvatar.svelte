@@ -40,7 +40,7 @@
     onerror={(u) => app.dropArtistPhoto(name, u)}
   />
 {:else if loading}
-  <Skeleton w={size} h={size} radius={size / 2} id="av-{name.toLowerCase()}" />
+  <Skeleton w={size} h={size} round id="av-{name.toLowerCase()}" />
 {:else if tr}
   <Cover track={tr} {size} round />
 {:else if initials}

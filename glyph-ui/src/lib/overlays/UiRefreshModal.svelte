@@ -103,7 +103,7 @@
   .card {
     width: min(calc(100vw - 32px), 440px);
     padding: 22px;
-    border-radius: 16px;
+    border-radius: var(--corner-lg);
     background: rgba(19, 19, 19, .985);
     display: flex;
     flex-direction: column;
@@ -118,7 +118,7 @@
     flex: none;
     width: 30px;
     height: 30px;
-    border-radius: 8px;
+    border-radius: var(--corner-control);
     display: grid;
     place-items: center;
     transition: background-color .12s ease-out;
@@ -127,7 +127,7 @@
 
   .preview {
     padding: 14px 16px;
-    border-radius: 12px;
+    border-radius: var(--corner-md);
     background: #0e0e10;
     display: flex;
     flex-direction: column;
@@ -137,7 +137,7 @@
   .p-ic {
     width: 36px;
     height: 36px;
-    border-radius: 9px;
+    border-radius: var(--corner-md);
     background: rgba(255, 255, 255, .05);
     display: grid;
     place-items: center;

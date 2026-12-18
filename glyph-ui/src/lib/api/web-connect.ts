@@ -97,20 +97,39 @@ export class WebConnectManager {
 
   devicesJson(): DeviceX[] {
     return this.outputs
-      .filter((o) => !o.device.current)
-      .map((o) => ({
-        id: o.device.id,
-        name: o.device.name,
-        kind: "account" as const,
-        active: this.targetId === o.device.id,
-        offline: !o.online,
-        platform: o.device.platform.toLowerCase(),
-        playing: o.online && o.state.playing,
-        track: o.state.track ? `${o.state.track.artist} · ${o.state.track.title}` : null,
-        busy: !o.state.available,
-        connecting: this.transferToId === o.device.id,
-        error: this.errorAt === o.device.id ? this.error : null,
-      }));
+      .filter((o) => {
+        if (o.device.current) return false;
+        const p = o.device.platform.trim().toLowerCase();
+        if (p === "wearos") return false;
+        if (o.online) return true;
+        const svc = (o.device.service ?? "").trim().toLowerCase();
+        if (svc && svc !== "music") return false;
+        const n = o.device.name.trim().toLowerCase();
+        return !n.startsWith("glyph id") && !n.startsWith("glyph browser");
+      })
+      .map((o) => {
+        const p = o.device.platform.trim().toLowerCase();
+        const svc = (o.device.service ?? "").trim().toLowerCase();
+        const n = o.device.name.trim().toLowerCase();
+        const canDownload =
+          (!svc || svc === "music") &&
+          p !== "wearos" && p !== "web" && p !== "browser" &&
+          !n.startsWith("glyph web") && !n.startsWith("glyph id") && !n.startsWith("glyph browser");
+        return {
+          id: o.device.id,
+          name: o.device.name,
+          kind: "account" as const,
+          active: this.targetId === o.device.id,
+          offline: !o.online,
+          platform: p,
+          can_download: canDownload,
+          playing: o.online && o.state.playing,
+          track: o.state.track ? `${o.state.track.artist} · ${o.state.track.title}` : null,
+          busy: !o.state.available,
+          connecting: this.transferToId === o.device.id,
+          error: this.errorAt === o.device.id ? this.error : null,
+        };
+      });
   }
 
   sync() {

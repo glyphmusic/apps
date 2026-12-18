@@ -203,7 +203,7 @@
     {#if !j.host && j.now}
       <div class="card now">
         <div class="nr">
-          <Cover track={j.now.track} size={48} radius={6} />
+          <Cover track={j.now.track} size={48} />
           <span class="tx">
             <SongTitle badges={false} rating={rating(j.now.track)} track={j.now.track} class="sm">{j.now.track.title}</SongTitle>
             <span class="b" style="display: flex; align-items: center; gap: 5px; min-width: 0"><span class="trunc">{j.now.track.artist}</span><SongBadges track={j.now.track} rating={rating(j.now.track)} /></span>
@@ -282,7 +282,7 @@
           {@const removable = j.host || item.by === j.me}
           {@const canVote = j.perms.add || j.host}
           <div class="q" class:sep={i > 0} style:animation-delay="{Math.min(i, 8) * 25}ms">
-            <Cover track={item.track} size={40} radius={6} />
+            <Cover track={item.track} size={40} />
             <span class="tx">
               <SongTitle badges={false} rating={rating(item.track)} track={item.track} class="sm">{item.track.title}</SongTitle>
               <span class="b" style="display: flex; align-items: center; gap: 5px; min-width: 0"><span class="trunc">{item.track.artist}</span><SongBadges track={item.track} rating={rating(item.track)} /></span>
@@ -311,11 +311,11 @@
   .tx :global(.sm) { font-size: var(--sm); color: var(--text); }
   .fl { display: flex; margin: 0 12px; }
   .pm { margin-top: 6px; }
-  .card { border-radius: 10px; background: rgba(255, 255, 255, .035); }
+  .card { border-radius: var(--corner-md); background: rgba(255, 255, 255, .035); }
   .mtop { margin-top: 10px; }
 
   /* waiting card */
-  .wait { margin: 0 12px; padding: 12px; border-radius: 10px; background: rgba(255, 255, 255, .035); display: flex; flex-direction: column; gap: 8px; }
+  .wait { margin: 0 12px; padding: 12px; border-radius: var(--corner-md); background: rgba(255, 255, 255, .035); display: flex; flex-direction: column; gap: 8px; }
   .wr { display: flex; align-items: center; gap: 8px; }
   .wt { flex: 1; font-size: var(--sm); color: var(--text); display: flex; align-items: center; gap: 8px; }
   .wc { font-size: var(--xs); color: var(--dim); }
@@ -324,13 +324,13 @@
   /* not-in-jam cards */
   .startcard { margin: 0 12px; padding: 14px; display: flex; flex-direction: column; gap: 12px; }
   .schead { display: flex; align-items: center; gap: 12px; }
-  .ic { flex: none; width: 42px; height: 42px; border-radius: 10px; background: rgba(255, 255, 255, .05); display: grid; place-items: center; }
+  .ic { flex: none; width: 42px; height: 42px; border-radius: var(--corner-sm); background: rgba(255, 255, 255, .05); display: grid; place-items: center; }
   .sa { font-size: var(--md); font-weight: 600; color: var(--text); }
   .sb { font-size: var(--xs); color: var(--dim); line-height: 1.35; }
   .startcard :global(.full) { width: 100%; height: 34px; }
   .joincard { margin: 0 12px; padding: 10px; }
   .join { display: flex; align-items: center; gap: 8px; }
-  .join input { flex: 1; min-width: 0; height: 32px; padding: 0 10px; border: 0; border-radius: 8px; background: rgba(255, 255, 255, .06); font-size: var(--sm); color: var(--text); outline: none; text-transform: uppercase; transition: background-color .15s ease-out; }
+  .join input { flex: 1; min-width: 0; height: 32px; padding: 0 10px; border: 0; border-radius: var(--corner-control); background: rgba(255, 255, 255, .06); font-size: var(--sm); color: var(--text); outline: none; text-transform: uppercase; transition: background-color .15s ease-out; }
   .join input::placeholder { text-transform: none; color: rgba(255, 255, 255, .4); }
   .join input:focus { background: rgba(255, 255, 255, .1); }
 
@@ -341,7 +341,7 @@
   /* invite sub-view */
   .invite { margin: 0 12px; padding: 16px 14px; display: flex; flex-direction: column; align-items: center; gap: 14px; text-align: center; }
   .qrwrap { display: flex; justify-content: center; }
-  .qr { flex: none; padding: 10px; border-radius: 10px; background: #fff; display: block; line-height: 0; animation: fade-in .3s ease-out both; }
+  .qr { flex: none; padding: 10px; border-radius: var(--corner-md); background: #fff; display: block; line-height: 0; animation: fade-in .3s ease-out both; }
   .invmeta { display: flex; flex-direction: column; gap: 4px; align-items: center; }
   .code { font-size: calc(22px * var(--k)); font-weight: 700; letter-spacing: .08em; color: var(--text); }
   .hint { font-size: var(--xs); color: var(--faint); }
@@ -359,14 +359,14 @@
   .nr { display: flex; align-items: center; gap: 10px; }
   .bar { display: flex; align-items: center; gap: 8px; }
   .tm { font-size: calc(10px * var(--k)); color: var(--faint); }
-  .tr { flex: 1; height: 3px; border-radius: 2px; background: var(--active); overflow: hidden; }
-  .fi { display: block; height: 100%; border-radius: 2px; background: var(--dim); transition: width .25s linear; }
+  .tr { flex: 1; height: 3px; border-radius: 999px; background: var(--active); overflow: hidden; }
+  .fi { display: block; height: 100%; border-radius: var(--corner-sm); background: var(--dim); transition: width .25s linear; }
   .chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 
   /* reactions strip */
   .rcard { margin: 0 12px; padding: 6px; }
   .reacts { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
-  .rpill { height: 34px; border-radius: 8px; background: rgba(255, 255, 255, .04); display: grid; place-items: center; transition: background-color .12s, transform .12s; }
+  .rpill { height: 34px; border-radius: var(--corner-control); background: rgba(255, 255, 255, .04); display: grid; place-items: center; transition: background-color .12s, transform .12s; }
   .rpill:hover { background: rgba(255, 255, 255, .09); }
   .rpill:hover .remoji { transform: scale(1.14); }
   .rpill:active { transform: scale(.93); }

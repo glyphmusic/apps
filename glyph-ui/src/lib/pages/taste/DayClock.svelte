@@ -100,7 +100,7 @@
   .rows { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 10px; }
   .row { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
   .top { display: flex; align-items: center; gap: 8px; }
-  .dot { width: 10px; height: 10px; border-radius: 3px; background: var(--accent); flex: none; }
+  .dot { width: 10px; height: 10px; border-radius: 999px; background: var(--accent); flex: none; }
   .rl { flex: 1; font-size: var(--sm); font-weight: 500; color: var(--dim); }
   .pk .rl { color: var(--text); font-weight: 600; }
   .rp { font-size: var(--xs); color: var(--dim); }

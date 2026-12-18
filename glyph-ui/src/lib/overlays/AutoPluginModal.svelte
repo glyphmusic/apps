@@ -92,7 +92,7 @@
     position: relative;
     width: min(calc(100vw - 32px), 440px);
     padding: 22px;
-    border-radius: 16px;
+    border-radius: var(--corner-lg);
     background: rgba(19, 19, 19, .985);
     display: flex;
     flex-direction: column;
@@ -104,13 +104,13 @@
     flex: none;
     width: 42px;
     height: 42px;
-    border-radius: 10px;
+    border-radius: var(--corner-md);
     background: rgba(255, 255, 255, .06);
     display: grid;
     place-items: center;
     overflow: hidden;
   }
-  .ico img { width: 100%; height: 100%; object-fit: cover; border-radius: 10px; }
+  .ico img { width: 100%; height: 100%; object-fit: cover; border-radius: var(--corner-md); }
   .htx { flex: 1; min-width: 0; padding-right: 34px; display: flex; flex-direction: column; gap: 5px; }
   .title { font-size: calc(16px * var(--k)); font-weight: 700; color: var(--text); line-height: 1.25; }
   .sub { font-size: calc(13px * var(--k)); color: var(--dim); line-height: 1.45; }
@@ -121,7 +121,7 @@
     flex: none;
     width: 30px;
     height: 30px;
-    border-radius: 8px;
+    border-radius: var(--corner-control);
     display: grid;
     place-items: center;
     transition: background-color .12s ease-out;

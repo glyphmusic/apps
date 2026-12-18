@@ -69,14 +69,14 @@
   .qslot { display: grid; justify-items: end; align-items: center; }
   .qslot > * { grid-area: 1 / 1; }
   .qbtn { display: flex; }
-  .qbox { display: flex; align-items: center; gap: 8px; width: 204px; height: 32px; padding: 0 5px 0 10px; border-radius: 8px; background: #1a1a1d; box-shadow: inset 0 0 0 1px transparent; transition: background-color .14s, box-shadow .2s var(--ease); }
+  .qbox { display: flex; align-items: center; gap: 8px; width: 204px; height: 32px; padding: 0 5px 0 10px; border-radius: var(--corner-md); background: #1a1a1d; box-shadow: inset 0 0 0 1px transparent; transition: background-color .14s, box-shadow .2s var(--ease); }
   .qbox.narrow { width: 156px; }
   .qbox:focus-within { background: #242428; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .08); }
   .qico { flex: none; display: flex; animation: q-spin .42s var(--ease); }
   @keyframes q-spin { from { transform: rotate(-90deg) scale(.6); } to { transform: none; } }
   .qbox input { flex: 1; min-width: 0; background: none; border: 0; padding: 0; outline: none; font-size: var(--sm); color: var(--text); animation: rise-in .3s var(--ease) 60ms backwards; }
   .qbox input::placeholder { color: var(--faint); }
-  .qclr { flex: none; width: 22px; height: 22px; border-radius: 5px; display: grid; place-items: center; transition: background-color .12s, transform .12s var(--ease); animation: pop .26s var(--ease) 80ms backwards; }
+  .qclr { flex: none; width: 22px; height: 22px; border-radius: var(--corner-sm); display: grid; place-items: center; transition: background-color .12s, transform .12s var(--ease); animation: pop .26s var(--ease) 80ms backwards; }
   .qclr:hover { background: rgba(255, 255, 255, .1); }
   .qclr:active { transform: scale(.85); }
   .qclr :global(svg) { transition: transform .2s var(--ease); }

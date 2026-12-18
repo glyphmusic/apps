@@ -228,7 +228,7 @@
     align-items: center;
     gap: 10px;
     padding: 8px 12px 8px 7px;
-    border-radius: 10px;
+    border-radius: var(--corner-md);
     background: rgba(255, 255, 255, .04);
     transition: background-color .15s ease-out;
   }
@@ -240,14 +240,14 @@
     align-items: center;
     gap: 10px;
     text-align: left;
-    border-radius: 6px;
+    border-radius: var(--corner-control);
   }
   .qmain:hover .ql { color: #fff; }
   .qi {
     flex: none;
     width: 32px;
     height: 32px;
-    border-radius: 8px;
+    border-radius: var(--corner-sm);
     background: rgba(255, 255, 255, .05);
     display: grid;
     place-items: center;

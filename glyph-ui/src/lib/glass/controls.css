@@ -22,11 +22,11 @@ html.liquid-glass body :is(
   [data-part="title-start"] button.nb, [data-part="title-end"] :is(.install,.gs)
 ) {
   --rg-button: 1;
-  border-radius: 999px;
+  border-radius: var(--corner-control);
 }
 html.liquid-glass body button[aria-label]:has(> .ic:only-child):not(.wb, [role], [data-part="window-controls"] *) {
   --rg-button: 1;
-  border-radius: 999px;
+  border-radius: var(--corner-control);
   corner-shape: round;
 }
 
@@ -121,7 +121,7 @@ html.liquid-glass body [data-part="search-mix"] button.pl {
 }
 
 html.liquid-glass body [data-part="history"] {
-  border-radius: 999px;
+  border-radius: var(--corner-control);
   background-color: rgb(170 178 195 / .11);
   box-shadow: var(--rg-edge);
 }
@@ -171,7 +171,7 @@ html.liquid-glass body :is(
   :is(.search,.field,.srch,.fbox,.msearch,.psearch,.sbar.open,.lsbar.open):has(> input),
   :is(.byname,.join) > input, input.lin, input.f2, [data-part="dialog"] .scroll > input, textarea
 ) {
-  border-radius: var(--rg-field-radius, 999px);
+  border-radius: var(--corner-control);
   background-color: var(--rg-fill);
   box-shadow: var(--rg-edge);
   transition: background-color var(--rg-snap), box-shadow var(--rg-snap);
@@ -179,7 +179,7 @@ html.liquid-glass body :is(
     &:hover:not(:disabled, :has(> input:disabled)) { background-color: rgb(255 255 255 / .182); }
   }
 }
-html.liquid-glass body textarea { --rg-field-radius: 16px; }
+
 html.liquid-glass body :is([data-part="local-search-field"], .msearch, .sbar.open, .lsbar.open,
   .field:has(> input), .search:has(> input)):not([data-liquid] *, [role="dialog"] *) {
   -webkit-backdrop-filter: var(--rg-filter);
@@ -192,4 +192,8 @@ html.liquid-glass body :is(.byname > input, .join > input, input.lin, input.f2,
   [data-part="dialog"] .scroll > input, textarea):focus {
   outline: 2px solid var(--rg-focus);
   outline-offset: 2px;
+}
+
+html.liquid-glass body button:is(.play, .bar-play, .center-play, .plus, .save, [data-control="play"], [data-part="play-button"], .swatch) {
+  border-radius: 50%;
 }

@@ -8,6 +8,7 @@
   import { app } from "../../state.svelte";
   import { t } from "../../i18n.svelte";
   import { tip } from "../../ui.svelte";
+  import { videoBeta } from "../../video-beta.svelte";
   import { smoothSize } from "../../motion";
   let { minimal = false }: { minimal?: boolean } = $props();
   const segs = $derived([
@@ -25,12 +26,14 @@
           run: () => { app.zen = false; app.videoMode = false; app.lyricsOnly = true; },
         }]
       : []),
-    {
-      icon: "tv",
-      label: t("np.mode.video"),
-      on: !app.zen && app.videoMode,
-      run: () => { app.zen = false; app.lyricsOnly = false; app.videoMode = true; },
-    },
+    ...(videoBeta.on
+      ? [{
+          icon: "tv",
+          label: t("np.mode.video"),
+          on: !app.zen && app.videoMode,
+          run: () => { app.zen = false; app.lyricsOnly = false; app.videoMode = true; },
+        }]
+      : []),
     {
       icon: "maximize-2",
       label: t("np.mode.zen"),
@@ -55,10 +58,10 @@
 </div>
 
 <style>
-  .ms { display: inline-flex; align-items: center; gap: 2px; padding: 3px; border-radius: 9px; background: #161618; }
+  .ms { display: inline-flex; align-items: center; gap: 2px; padding: 3px; border-radius: var(--corner-md); background: #161618; }
   .ms.minimal { padding: 0; background: transparent; gap: 2px; }
-  .seg { display: flex; align-items: center; justify-content: center; gap: 6px; height: 28px; padding: 0 12px; border-radius: 7px; font-size: calc(13px * var(--k)); color: rgba(255, 255, 255, .6); transition: background-color .14s ease-out, color .14s ease-out; }
-  .ms.minimal .seg { width: 28px; padding: 0; border-radius: 7px; }
+  .seg { display: flex; align-items: center; justify-content: center; gap: 6px; height: 28px; padding: 0 12px; border-radius: var(--corner-control); font-size: calc(13px * var(--k)); color: rgba(255, 255, 255, .6); transition: background-color .14s ease-out, color .14s ease-out; }
+  .ms.minimal .seg { width: 28px; padding: 0; border-radius: var(--corner-control); }
   .seg :global(.ic) { color: rgba(255, 255, 255, .55); transition: color .14s ease-out; }
   .seg:hover { background: rgba(255, 255, 255, .09); color: var(--text); }
   .seg:hover :global(.ic) { color: var(--text); }

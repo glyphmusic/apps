@@ -82,7 +82,7 @@
 
   .opt {
     display: flex; flex-direction: column; gap: 10px; padding: 12px;
-    border-radius: 10px; background: #0b0b0b; border: 0; text-align: left; min-width: 0;
+    border-radius: var(--corner-control); background: #0b0b0b; border: 0; text-align: left; min-width: 0;
     transition: background-color .15s ease-out, transform .15s var(--ease);
   }
   .compact .opt { padding: 10px; gap: 8px; }
@@ -90,27 +90,27 @@
   .opt:active { transform: scale(.985); }
 
   .stage {
-    position: relative; height: 82px; border-radius: 7px; background: #050505;
+    position: relative; height: 82px; border-radius: var(--corner-md); background: #050505;
     display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px;
   }
   .compact .stage { height: 70px; }
 
   .flow { display: flex; align-items: center; gap: 10px; }
   .chip {
-    width: 32px; height: 32px; border-radius: 8px;
+    width: 32px; height: 32px; border-radius: var(--corner-sm);
     background: rgba(255, 255, 255, .06); display: grid; place-items: center;
   }
   .chip.accent { background: color-mix(in srgb, var(--accent) 18%, #050505); }
 
   .guide-mini { display: flex; align-items: center; gap: 6px; }
   .g-pill {
-    width: 28px; height: 26px; border-radius: 7px;
+    width: 28px; height: 26px; border-radius: var(--corner-control);
     background: rgba(255, 255, 255, .06); display: grid; place-items: center;
   }
   .g-pill.on { background: color-mix(in srgb, var(--accent) 20%, #050505); }
   .badge {
     display: inline-flex; align-items: center; gap: 4px;
-    padding: 2px 7px; border-radius: 6px;
+    padding: 2px 7px; border-radius: var(--corner-sm);
     background: rgba(255, 255, 255, .06);
     font-size: 10.5px; font-weight: 500; color: rgba(255, 255, 255, .72);
   }

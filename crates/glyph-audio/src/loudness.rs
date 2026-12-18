@@ -94,6 +94,14 @@ pub fn set(level: Level, normalize: bool) {
     SETTINGS_GEN.fetch_add(1, Ordering::Relaxed);
 }
 
+/// The gain (dB) a song gets with the current settings.
+pub fn current_gain_db(known: Option<Analysis>) -> f32 {
+    if !is_normalized() {
+        return level().fixed_db();
+    }
+    gain_db_for(level(), known.unwrap_or(Analysis { lufs: GUESS_LUFS, peak_db: 0.0 }))
+}
+
 fn level() -> Level {
     match LEVEL.load(Ordering::Relaxed) {
         0 => Level::Loud,

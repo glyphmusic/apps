@@ -1,10 +1,14 @@
 <script lang="ts">
   import { onMount, tick } from "svelte";
+  import { fade } from "svelte/transition";
+  import { fx } from "../ui.svelte";
   import { app } from "../state.svelte";
   import { t } from "../i18n.svelte";
   import Icon from "../components/Icon.svelte";
   import IconButton from "../components/IconButton.svelte";
   import IconAction from "../compact/IconAction.svelte";
+  import Chip from "../components/Chip.svelte";
+  import { stableVersions } from "../release-channel";
   import ReleaseNotes from "../components/ReleaseNotes.svelte";
 
   type Release = NonNullable<typeof app.changelogRelease>;
@@ -33,6 +37,8 @@
   let dialog: HTMLDialogElement;
   let releases = $state(loadReleases());
   let selected = $state(0);
+  let stable = $state.raw<Set<string> | null>(null);
+  void stableVersions().then((s) => (stable = s));
   const detail = $derived(app.compact ? app.changelogRelease : null);
   let origin: HTMLButtonElement | undefined;
   let title: HTMLHeadingElement;
@@ -57,6 +63,10 @@
   });
 </script>
 
+{#snippet channel(version: string)}
+  {#if stable}<span class="channel" in:fade={{ duration: fx.reduce ? 0 : 150 }}><Chip kind="kind">{t(stable.has(version) ? "update.channel.stable" : "update.channel.latest")}</Chip></span>{/if}
+{/snippet}
+
 <dialog bind:this={dialog} class:fullscreen={app.compact} data-part="dialog" aria-labelledby="changelog-title" oncancel={(e) => { e.preventDefault(); back(); }}
   onpointerdown={(e) => { if (e.target === dialog) back(); }}>
   <div class="panel">
@@ -76,6 +86,7 @@
         {#each versions as release, i (release.version)}
           <button class="version" aria-expanded={app.compact ? undefined : selected === i} onclick={(e) => toggle(release, i, e.currentTarget)}>
             Glyph {release.version}
+            {@render channel(release.version)}
             {#if release.date}<time datetime={release.date}>{release.date}</time>{/if}
             <span class="arrow"><Icon name={app.compact ? "chevron-right" : "chevron-down"} size={15} /></span>
           </button>
@@ -89,7 +100,7 @@
     </div>
     {#if detail}
       <div class="list detail">
-        {#if detail.date}<time datetime={detail.date}>{detail.date}</time>{/if}
+        <div class="meta">{@render channel(detail.version)}{#if detail.date}<time datetime={detail.date}>{detail.date}</time>{/if}</div>
         <ReleaseNotes notes={detail.notes} />
       </div>
     {/if}
@@ -97,14 +108,14 @@
 </dialog>
 
 <style>
-  dialog { width: min(500px, calc(100vw - 32px)); max-width: none; max-height: none; margin: auto; padding: 0; border: 0; border-radius: 12px; background: #161616; color: var(--text); }
+  dialog { width: min(500px, calc(100vw - 32px)); max-width: none; max-height: none; margin: auto; padding: 0; border: 0; border-radius: var(--corner-lg); background: #161616; color: var(--text); }
   dialog::backdrop { background: rgba(0, 0, 0, .68); backdrop-filter: blur(10px); }
   .panel { display: flex; flex-direction: column; max-height: min(620px, calc(100dvh - 48px)); padding: 16px 10px 16px 20px; gap: 12px; }
   header, .version { display: flex; align-items: center; gap: 10px; }
   header { justify-content: space-between; padding-right: 4px; }
   h2 { margin: 0; font-size: calc(16px * var(--k)); font-weight: 600; }
   .list { overflow-y: auto; overscroll-behavior: contain; padding-right: 10px; font-size: var(--sm); color: var(--dim); }
-  .version { width: 100%; padding: 10px 12px; border-radius: 8px; background: var(--hover); color: var(--text); font-weight: 600; }
+  .version { width: 100%; padding: 10px 12px; border-radius: var(--corner-control); background: var(--hover); color: var(--text); font-weight: 600; }
   .version:hover { background: var(--active); }
   .version + .version { margin-top: 6px; }
   time, .arrow { color: var(--dim); font-weight: 400; }
@@ -123,9 +134,10 @@
   .fullscreen header { flex: none; height: 60px; padding: 0 16px 0 4px; justify-content: flex-start; gap: 6px; }
   .fullscreen h2 { font-size: calc(22px * var(--k)); font-weight: 700; }
   .fullscreen .list { flex: 1; padding: 0 16px calc(16px + var(--safe-bottom, env(safe-area-inset-bottom))); }
-  .fullscreen .version { min-height: 46px; border-radius: 12px; }
+  .fullscreen .version { min-height: 46px; border-radius: var(--corner-control); }
   .crumb { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; min-height: 44px; color: var(--dim); font-size: calc(16px * var(--k)); }
   .separator { color: var(--faint); margin: 0 3px; }
   .fullscreen .separator + h2 { font-size: calc(18px * var(--k)); overflow-wrap: anywhere; }
-  .detail time { display: block; margin-bottom: 14px; }
+  .channel { flex: none; font-weight: 500; }
+  .meta { display: flex; align-items: center; gap: 10px; min-height: 18px; margin-bottom: 14px; }
 </style>

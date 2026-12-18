@@ -117,7 +117,7 @@
     {:else}
       <SkeletonSwap loading={loading && !data}>
         {#snippet skeleton()}
-          <div class="tiles">{#each [0, 1, 2, 3] as i (i)}<div class="sk"><Skeleton w="100%" h={92} radius={12} id="stats-{i}" /></div>{/each}</div>
+          <div class="tiles">{#each [0, 1, 2, 3] as i (i)}<div class="sk"><Skeleton w="100%" h={92} radius={8} id="stats-{i}" /></div>{/each}</div>
         {/snippet}
         {#if empty}
           <EmptyState icon="music-2" title={t("stats.empty.title")} sub={t("stats.empty.sub")} />
@@ -226,19 +226,19 @@
   .tiles { display: flex; flex-wrap: wrap; gap: 10px; }
   .sk { flex: 1; min-width: 150px; }
   .cards { display: flex; flex-wrap: wrap; gap: 10px; }
-  .rcard { display: flex; align-items: center; gap: 10px; height: 46px; padding: 0 14px; border-radius: 10px; background: var(--card); transition: background-color .12s ease-out; animation: rise-in .3s var(--ease) both; }
+  .rcard { display: flex; align-items: center; gap: 10px; height: 46px; padding: 0 14px; border-radius: var(--corner-md); background: var(--card); transition: background-color .12s ease-out; animation: rise-in .3s var(--ease) both; }
   .rcard:hover { background: var(--card-hover); }
   .rt { font-size: var(--md); font-weight: 500; }
   .sec { display: flex; flex-direction: column; gap: 12px; }
-  .card { background: var(--card); border-radius: 12px; }
+  .card { background: var(--card); border-radius: var(--corner-md); }
   .list { display: flex; flex-direction: column; gap: 2px; padding: 8px; }
-  .arow { display: flex; align-items: center; gap: 12px; height: 46px; padding: 0 10px; border-radius: 8px; transition: background-color .12s ease-out; }
+  .arow { display: flex; align-items: center; gap: 12px; height: 46px; padding: 0 10px; border-radius: var(--corner-control); transition: background-color .12s ease-out; }
   .arow:hover { background: rgba(255, 255, 255, .05); }
   .n { width: 22px; font-size: var(--sm); color: var(--faint); flex: none; }
   .an { width: 180px; min-width: 0; font-size: var(--md); font-weight: 500; flex: none; }
   :global(html.compact) .an { flex: 1; width: auto; min-width: 0; }
-  .track { flex: 1; height: 4px; border-radius: 2px; background: rgba(255, 255, 255, .07); overflow: hidden; }
-  .fill { display: block; height: 100%; border-radius: 2px; background: var(--accent); transform-origin: left; animation: fillin .35s var(--ease) both; }
+  .track { flex: 1; height: 4px; border-radius: 999px; background: rgba(255, 255, 255, .07); overflow: hidden; }
+  .fill { display: block; height: 100%; border-radius: 999px; background: var(--accent); transform-origin: left; animation: fillin .35s var(--ease) both; }
   @keyframes fillin { from { transform: scaleX(0); } to { transform: scaleX(1); } }
   .tm { width: 84px; flex: none; text-align: right; font-size: var(--sm); color: var(--dim); }
   .rows { display: flex; flex-direction: column; padding: 8px; --row-bleed: 0px; }

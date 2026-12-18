@@ -27,7 +27,7 @@
   {/if}
 
 <style>
-  .codebox { margin: 8px 0; padding: 14px 0; display: flex; justify-content: center; border-radius: 8px; border: 1px dashed rgba(255, 255, 255, .25); font-size: calc(24px * var(--k)); color: #fff; }
+  .codebox { margin: 8px 0; padding: 14px 0; display: flex; justify-content: center; border-radius: var(--corner-md); border: 1px dashed rgba(255, 255, 255, .25); font-size: calc(24px * var(--k)); color: #fff; }
   .rc { display: flex; flex-direction: column; }
   .rcc { padding-inline: 8px; flex-direction: column; align-items: center; gap: 4px; font-size: min(calc(22px * var(--k)), 5.2vw); color: rgba(255, 255, 255, .55); transition: background-color .12s; }
   .rcc:not(.shown):hover { background: rgba(255, 255, 255, .03); }

@@ -195,6 +195,7 @@ export function installKeys(focusSearch: () => void): () => void {
       if (app.nameDialog) return (app.nameDialog = null);
       if (app.feedbackOpen) return (app.feedbackOpen = false);
       if (app.settingsOpen) return (app.settingsOpen = false);
+      if (app.nerdStats && !typing) return (app.nerdStats = false);
       if (app.zen) return (app.zen = false);
       if (!app.compact && (app.showQueue || app.showDevices)) {
         const control = app.showDevices ? "devices" : "queue";

@@ -59,7 +59,7 @@
     align-items: center;
     gap: 9px;
     padding: 12px;
-    border-radius: 10px;
+    border-radius: var(--corner-control);
     background: #0b0b0b;
     border: 0;
     transition: border-color .15s ease-out, background-color .15s ease-out, transform .15s var(--ease);
@@ -82,7 +82,7 @@
     max-width: 100%;
     height: 36px;
     padding: 0 8px 0 6px;
-    border-radius: 9px;
+    border-radius: var(--corner-lg);
     background: rgba(255, 255, 255, .07);
     display: flex;
     align-items: center;
@@ -92,7 +92,7 @@
   .mb-cov {
     width: 24px;
     height: 24px;
-    border-radius: 5px;
+    border-radius: var(--corner-sm);
     background: rgba(255, 255, 255, .1);
     display: grid;
     place-items: center;
@@ -100,8 +100,8 @@
   }
   .opt.on .mb-cov { background: color-mix(in srgb, var(--accent) 26%, #181818); }
   .mb-txt { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
-  .l1 { width: 72%; height: 4px; border-radius: 2px; background: rgba(255, 255, 255, .45); }
-  .l2 { width: 48%; height: 3px; border-radius: 2px; background: rgba(255, 255, 255, .2); }
+  .l1 { width: 72%; height: 4px; border-radius: var(--corner-sm); background: rgba(255, 255, 255, .45); }
+  .l2 { width: 48%; height: 3px; border-radius: var(--corner-sm); background: rgba(255, 255, 255, .2); }
   .mb-ctl { display: flex; align-items: center; gap: 5px; flex: none; }
   .d { width: 5px; height: 5px; border-radius: 50%; background: rgba(255, 255, 255, .35); }
   .play { width: 14px; height: 14px; border-radius: 50%; background: rgba(255, 255, 255, .75); }
@@ -120,7 +120,7 @@
   .mini-card {
     width: 76px;
     padding: 6px;
-    border-radius: 9px;
+    border-radius: var(--corner-lg);
     background: rgba(255, 255, 255, .07);
     display: flex;
     flex-direction: column;
@@ -130,7 +130,7 @@
     position: relative;
     width: 100%;
     height: 54px;
-    border-radius: 6px;
+    border-radius: var(--corner-sm);
     background: rgba(255, 255, 255, .08);
     display: grid;
     place-items: center;
@@ -145,14 +145,14 @@
     right: 5px;
     bottom: 5px;
     height: 2px;
-    border-radius: 1px;
+    border-radius: 999px;
     background: rgba(255, 255, 255, .18);
   }
   .mc-prog i {
     display: block;
     width: 60%;
     height: 100%;
-    border-radius: 1px;
+    border-radius: var(--corner-sm);
     background: rgba(255, 255, 255, .5);
   }
   .opt.on .mc-prog i { background: var(--accent); }

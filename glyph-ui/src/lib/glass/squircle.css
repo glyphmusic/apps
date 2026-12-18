@@ -1,17 +1,17 @@
 /* Give the desktop rails, panels and player the same corner profile.
-   The floating music dock keeps its two capsule shapes. */
+   Use the same tokens in both appearance modes. */
 html:is(.liquid-glass, .music-style) body [data-part="side-panel"] { padding-top: 0; }
 html:is(.liquid-glass, .music-style) body :is(
   [data-part="sidebar"], [data-part="side-panel-content"] > *,
   [data-part="player-bar"]:not([data-part="music-dock"] *)
 ) {
-  border-radius: 28px;
+  border-radius: var(--corner-lg);
   corner-shape: superellipse(1.5);
 }
 html:is(.liquid-glass, .music-style) body :is(
   [data-part="sidebar"] .it, [data-part="settings"] .nav :is(.pg, .sub)
 ) {
-  border-radius: 14px;
+  border-radius: var(--corner-control);
   corner-shape: superellipse(1.5);
 }
 html:is(.liquid-glass, .music-style) [data-part="player-tint"] { corner-shape: inherit; }

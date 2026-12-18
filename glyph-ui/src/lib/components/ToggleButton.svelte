@@ -56,7 +56,7 @@
 </button>
 
 <style>
-  .tb { position: relative; flex: none; display: grid; place-items: center; border-radius: 8px; transition: background-color .12s ease-out, color .15s ease-out, transform .26s var(--ease-spring); }
+  .tb { position: relative; flex: none; display: grid; place-items: center; border-radius: var(--corner-control); transition: background-color .12s ease-out, color .15s ease-out, transform .26s var(--ease-spring); }
   .tb:hover { background: var(--hover); }
   .tb:active { background: var(--active); }
   .tb:global(.pressing) { transform: scale(.88); transition-duration: .09s; transition-timing-function: var(--ease); }

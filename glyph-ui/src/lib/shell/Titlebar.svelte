@@ -10,6 +10,7 @@
   import LyricsSource from "../pages/nowplaying/LyricsSource.svelte";
   import NpGuide from "../pages/nowplaying/NpGuide.svelte";
   import Icon from "../components/Icon.svelte";
+  import DownloadBadge from "../components/DownloadBadge.svelte";
   import Logo from "../brand/Logo.svelte";
   import Avatar from "../pages/profile/Avatar.svelte";
   import { app } from "../state.svelte";
@@ -22,7 +23,7 @@
   import { statusLine, statusMark, watchStatus } from "../glyph-status.svelte";
   import { sendStatusReport } from "../play-mode.svelte";
   import TitleIndicators from "./TitleIndicators.svelte";
-  import type { TitlePop } from "./indicators.svelte";
+  import { titleHidden, titleMenu, type TitlePop } from "./indicators.svelte";
   import TitlePopover from "./TitlePopover.svelte";
   import PluginTopButton from "./PluginTopButton.svelte";
   import { refreshNotifications, unreadCount } from "../notifications.svelte";
@@ -35,8 +36,6 @@
   let maximized = $state(false);
   let searchReveal = $state(false);
   let searchWrap: HTMLDivElement | undefined = $state();
-  let titlebar: HTMLElement | undefined = $state();
-  let compactActions = $state(false);
   const npMode = $derived(app.view === "now_playing" && !!app.player.current && !app.settingsOpen);
   $effect(() => { if (!npMode) searchReveal = false; });
 
@@ -76,12 +75,6 @@
   // the profile picture that opens Settings > Status.
   const mark = $derived(statusMark());
   onMount(() => watchStatus());
-  onMount(() => {
-    if (!titlebar) return;
-    const observer = new ResizeObserver(([entry]) => { compactActions = entry.contentRect.width < 1360; });
-    observer.observe(titlebar);
-    return () => observer.disconnect();
-  });
   $effect(() => sendStatusReport());
   const showBell = $derived(app.config.notifications?.bell !== false);
   const notifUnread = $derived(unreadCount());
@@ -127,7 +120,7 @@
 </script>
 
 <!-- svelte-ignore a11y_no_static_element_interactions -->
-<header class="tb" class:mac class:np={npMode} class:hidden bind:this={titlebar} onmousedown={titlebarDown} onpointerenter={() => onhover?.(true)} onpointerleave={() => onhover?.(false)} data-part="titlebar">
+<header class="tb" class:mac class:np={npMode} class:hidden onmousedown={titlebarDown} onpointerenter={() => onhover?.(true)} onpointerleave={() => onhover?.(false)} data-part="titlebar">
   <div class="left" data-part="title-start" data-guide="np-back">
     {#if npMode}
       <button
@@ -247,10 +240,16 @@
     {/if}
   </div>
   <div class="right" data-part="title-end">
-    {#if app.update}
-      {@const updateLabel = tf("update.badge", { v: app.update.version.replace(/^v/, "") })}
-      <button type="button" class="up mono" class:icon-only={compactActions} transition:fade={{ duration: 160 }} aria-label={updateLabel} use:tip={updateLabel} onclick={() => app.openUpdatePrompt()}>
-        {#if compactActions}<Icon name="arrow-up" size={15} color="var(--ok)" />{:else}{updateLabel}{/if}
+    {#if app.updatePhase && !titleHidden.update}
+      {@const progress = app.updateProgress}
+      <button type="button" class="up" data-no-drag transition:fade={{ duration: 160 }} aria-label={app.updateLabel} use:tip={app.updateLabel}
+        onclick={() => app.runUpdateAction()} oncontextmenu={(e) => titleMenu(e, "update", app.updateLabel)}>
+        {#key app.updatePhase}
+          <span class="up-ic" transition:fade={{ duration: 160 }}>
+            {#if app.updatePhase === "downloading"}<DownloadBadge state="busy" size={18} progress={progress && progress[1] > 0 ? progress[0] / progress[1] : null} />
+            {:else}<Icon name={app.updatePhase === "restart" ? "rotate-cw" : "arrow-up"} size={15} color="var(--ok)" />{/if}
+          </span>
+        {/key}
       </button>
     {/if}
     {#if status?.warn}
@@ -262,9 +261,9 @@
         {status.text}
       </button>
     {/if}
-    {#if webInstall}
+    {#if webInstall && !titleHidden.install}
       {#if onWeb()}
-        <button type="button" class="install ink-light" aria-label={t("web.install_app")} use:tip={t("web.install_app")} onclick={openInstallSheet} data-no-drag>
+        <button type="button" class="install ink-light" aria-label={t("web.install_app")} use:tip={t("web.install_app")} onclick={openInstallSheet} oncontextmenu={(e) => titleMenu(e, "install", t("web.install_app"))} data-no-drag>
           <Icon name="download" size={16} />
           <span class="install-label">{t("web.install_app")}</span>
         </button>
@@ -288,7 +287,7 @@
     {:else if !glass.musicStyle}
       {#each (pl.ui.views ?? []).filter((v) => v.topbar && !isPartHidden(v.id, "topbar")) as v (v.id)}<PluginTopButton view={v} />{/each}
     {/if}
-    {#if mark}
+    {#if mark && !titleHidden.status}
       <button
         class="gs {mark}"
         data-no-drag
@@ -299,12 +298,13 @@
         use:tip={pop?.kind === "status" ? undefined : { label: statusLine(t), wrap: true }}
         onmousedown={(e) => e.stopPropagation()}
         onclick={(e) => togglePop("status", e)}
+        oncontextmenu={(e) => { pop = null; titleMenu(e, "status", statusLine(t)); }}
       >
         <Icon name={mark === "info" ? "info" : "circle-alert"} size={16} />
       </button>
     {/if}
     <TitleIndicators bind:pop />
-    {#if showBell}
+    {#if showBell && !titleHidden.notifications}
       <button
         class="gs notif"
         class:open={pop?.kind === "notifications" || (app.view === "notifications" && !app.settingsOpen)}
@@ -315,6 +315,7 @@
         use:tip={pop?.kind === "notifications" ? undefined : t("notif.title")}
         onmousedown={(e) => e.stopPropagation()}
         onclick={(e) => togglePop("notifications", e)}
+        oncontextmenu={(e) => { pop = null; titleMenu(e, "notifications", t("notif.title")); }}
       >
         <Icon name="bell" size={16} />
         {#if notifUnread > 0}
@@ -369,7 +370,7 @@
   .logo:hover { opacity: .82; }
   .logo:active { transform: scale(.93); transition-duration: .06s; }
   .nav { display: flex; align-items: center; gap: 2px; }
-  .nb { width: 28px; height: 28px; display: grid; place-items: center; border-radius: 7px; color: var(--text); opacity: .82; transition: background-color .12s ease-out, opacity .12s ease-out, transform .26s var(--ease-spring); }
+  .nb { width: 28px; height: 28px; display: grid; place-items: center; border-radius: var(--corner-control); color: var(--text); opacity: .82; transition: background-color .12s ease-out, opacity .12s ease-out, transform .26s var(--ease-spring); }
   .nb :global(.ic) { transition: transform .26s var(--ease-spring); }
   .nb:hover:not(:disabled) { background: var(--hover); opacity: 1; }
   .nb:active:not(:disabled) { background: var(--active); }
@@ -385,24 +386,24 @@
     align-items: center;
     gap: 4px;
     padding: 3px;
-    border-radius: 10px;
+    border-radius: var(--corner-md);
     background: rgba(18, 18, 20, .74);
     backdrop-filter: blur(14px);
     opacity: .78;
     transition: opacity .2s ease-out, background-color .2s ease-out;
   }
   .np-dock:hover, .np-dock:focus-within { opacity: 1; background: rgba(22, 22, 26, .92); }
-  .np-tog { flex: none; width: 28px; height: 28px; display: grid; place-items: center; border-radius: 7px; color: rgba(255, 255, 255, .55); transition: background-color .14s ease-out, color .14s ease-out, transform .2s var(--ease-spring); }
+  .np-tog { flex: none; width: 28px; height: 28px; display: grid; place-items: center; border-radius: var(--corner-control); color: rgba(255, 255, 255, .55); transition: background-color .14s ease-out, color .14s ease-out, transform .2s var(--ease-spring); }
   .np-tog:hover { background: rgba(255, 255, 255, .09); color: var(--text); }
   .np-tog:active { transform: scale(.9); transition-duration: .06s; }
   .np-tog.on, .np-tog.on:hover { background: rgba(255, 255, 255, .14); color: var(--text); }
   .np-extra { flex: none; display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
   .np-sep { flex: none; width: 1px; height: 15px; background: rgba(255, 255, 255, .12); margin: 0 3px; }
   .right { justify-self: end; display: flex; align-items: center; gap: 12px; min-width: 0; }
-  .st, .up { flex: none; white-space: nowrap; font-size: var(--xs); color: var(--faint); position: relative; }
+  .st { flex: none; white-space: nowrap; font-size: var(--xs); color: var(--faint); position: relative; }
   .st.connecting {
     display: inline-flex; align-items: center; gap: 7px; height: 32px; padding: 0 11px;
-    border-radius: 8px; background: #141414; color: var(--dim); font-size: var(--sm); font-weight: 500;
+    border-radius: var(--corner-control); background: #141414; color: var(--dim); font-size: var(--sm); font-weight: 500;
   }
   .st.connecting:hover { background: #222224; color: var(--text); }
   .spinner {
@@ -412,11 +413,11 @@
   @keyframes spin { to { transform: rotate(360deg); } }
   @media (prefers-reduced-motion: reduce) { .spinner { animation: none; } }
   .st.warn { color: var(--warn); }
-  .up { color: var(--ok); }
-  .up:hover { color: var(--text); }
-  .up.icon-only { width: 32px; height: 32px; display: grid; place-items: center; padding: 0; border-radius: 8px; background: #141414; }
-  .up.icon-only:hover { background: #222224; }
-  .install { flex: none; height: 32px; padding: 0 11px; display: inline-flex; align-items: center; gap: 6px; border-radius: 8px; background: #141414; font-size: var(--sm); font-weight: 500; color: var(--dim); white-space: nowrap; transition: background-color .12s ease-out, color .12s ease-out, transform .22s var(--ease-spring); }
+  .up { flex: none; width: 32px; height: 32px; display: grid; place-items: center; border-radius: var(--corner-control); background: #141414; transition: background-color .12s, transform .22s var(--ease-spring); }
+  .up:hover { background: #222224; }
+  .up:active { transform: scale(.9); transition-duration: .06s; }
+  .up-ic { grid-area: 1 / 1; display: grid; place-items: center; }
+  .install { flex: none; height: 32px; padding: 0 11px; display: inline-flex; align-items: center; gap: 6px; border-radius: var(--corner-control); background: #141414; font-size: var(--sm); font-weight: 500; color: var(--dim); white-space: nowrap; transition: background-color .12s ease-out, color .12s ease-out, transform .22s var(--ease-spring); }
   .install-label { max-width: 220px; overflow: hidden; transition: max-width .18s ease-out, opacity .14s ease-out; }
   .install:hover { background: #222224; color: var(--text); }
   .install:active { background: rgba(255, 255, 255, .1); transform: scale(.93); transition-duration: .06s; }
@@ -425,7 +426,7 @@
   .pfp:hover, .pfp.open { background: #222224; transform: scale(1.04); }
   .pfp:active { transform: scale(.91); transition-duration: .06s; }
   /* Status mark (glyph-status.svelte.ts): rounded square like the window pill, icon in the state's colour. */
-  .gs { flex: none; width: 32px; height: 32px; display: grid; place-items: center; border-radius: 8px; background: #141414; transition: background-color .12s, transform .22s var(--ease-spring); }
+  .gs { flex: none; width: 32px; height: 32px; display: grid; place-items: center; border-radius: var(--corner-control); background: #141414; transition: background-color .12s, transform .22s var(--ease-spring); }
   .gs:hover, .gs.open { background: #222224; }
   .gs:active { transform: scale(.9); transition-duration: .06s; }
   .gs.down { color: var(--danger); }
@@ -438,8 +439,8 @@
   /* Window pill: 3 x 26 px buttons, 2 px gaps, 3 px padding, solid dark surface */
   /* Fixed on <body> above everything (dialogs, overlays, tooltips); .pill-slot keeps its room in the titlebar. */
   .pill-slot { flex: none; width: 88px; height: 32px; }
-  .pill { position: fixed; top: calc((var(--titlebar-h) - 32px) / 2); right: 8px; z-index: 2147483000; display: flex; align-items: center; height: 32px; padding: 0 3px; gap: 2px; border-radius: 8px; background: #141414; }
-  .wb { width: 26px; height: 26px; display: grid; place-items: center; border-radius: 6px; color: rgba(255, 255, 255, .7); transition: background-color .12s ease-out, color .12s ease-out, transform .2s var(--ease-spring); }
+  .pill { position: fixed; top: calc((var(--titlebar-h) - 32px) / 2); right: 8px; z-index: 2147483000; display: flex; align-items: center; height: 32px; padding: 0 3px; gap: 2px; border-radius: var(--corner-control); background: #141414; }
+  .wb { width: 26px; height: 26px; display: grid; place-items: center; border-radius: var(--corner-control); color: rgba(255, 255, 255, .7); transition: background-color .12s ease-out, color .12s ease-out, transform .2s var(--ease-spring); }
   .wb:hover { background: rgba(255, 255, 255, .1); color: #fff; }
   .wb:active { transform: scale(.9); transition-duration: .06s; }
   .wb.close:hover { background: #e81123; }

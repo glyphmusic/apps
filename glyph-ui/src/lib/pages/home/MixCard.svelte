@@ -63,7 +63,7 @@
     flex: none;
     width: 192px;
     padding: 8px;
-    border-radius: 10px;
+    border-radius: var(--corner-md);
     display: flex;
     flex-direction: column;
     gap: 4px;
@@ -75,7 +75,7 @@
     position: relative;
     width: 176px;
     height: 176px;
-    border-radius: 8px;
+    border-radius: var(--corner-md);
     overflow: hidden;
   }
   .photo { height: 100%; background: hsl(var(--mix-hue) 52% 24%); }

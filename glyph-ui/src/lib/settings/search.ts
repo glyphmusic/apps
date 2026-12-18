@@ -20,6 +20,7 @@ const WEB_HIDDEN_KEYS = new Set([
   "sp.mcp.mode",
   "sp.support.data",
   "sp.keys.download",
+  "sp.notify.updates",
 ]);
 const MOBILE_HIDDEN_KEYS = new Set([
   "glass.music",

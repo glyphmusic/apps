@@ -9,7 +9,7 @@ html.music-style [data-part="page"].musicDock {
   --page-top: 24px;
   margin-bottom: 14px;
   height: auto;
-  border-radius: 26px;
+  border-radius: var(--corner-lg);
   background: #121212;
   color: #f5f5f7;
   isolation: isolate;
@@ -35,7 +35,7 @@ html.music-style [data-part="music-dock"] [data-part="tab-bar"] {
   max-width: 402px;
   height: 62px;
   padding: 4px 8.5px;
-  border-radius: 99px;
+  border-radius: var(--corner-lg);
 }
 html.music-style:not(.liquid-glass) [data-part="music-dock"] [data-part="tab-bar"] {
   background: #1c1c1e;
@@ -54,7 +54,7 @@ html.music-style [data-part="tab-bar"] .tab > span {
 }
 html.music-style body [data-part="music-dock"] [data-part="tab-bar"] .tab.on { color: #359dff; }
 html.music-style:not(.liquid-glass) [data-part="tab-bar"] .tab.on {
-  border-radius: 99px;
+  border-radius: var(--corner-control);
   background: #101013;
 }
 html.music-style [data-part="tab-bar"] .drop { background: rgb(0 0 0 / .5); }

@@ -70,6 +70,6 @@
 {/if}
 
 <style>
-  .fav { flex: none; border-radius: 3px; object-fit: contain; }
-  .fav.plate { padding: 1.5px; border-radius: 4px; background: #ececec; }
+  .fav { flex: none; border-radius: var(--corner-sm); object-fit: contain; }
+  .fav.plate { padding: 1.5px; border-radius: var(--corner-sm); background: #ececec; }
 </style>

@@ -89,7 +89,7 @@
 </div>
 
 <style>
-  .card { flex: none; width: 192px; padding: 8px; border-radius: 10px; display: flex; flex-direction: column; gap: 4px; cursor: pointer; transition: background-color .24s ease-out; }
+  .card { flex: none; width: 192px; padding: 8px; border-radius: var(--corner-md); display: flex; flex-direction: column; gap: 4px; cursor: pointer; transition: background-color .24s ease-out; }
   .card:hover { background: rgba(255, 255, 255, .05); transition-duration: .12s; }
   .art { position: relative; width: 176px; height: 176px; }
   .card:hover .art :global(.artist-badge) { opacity: 0; transform: scale(.85); }

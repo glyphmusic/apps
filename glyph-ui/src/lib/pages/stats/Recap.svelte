@@ -57,7 +57,7 @@
   </div>
 
   {#if !data}
-    <div class="tiles">{#each [0, 1, 2, 3] as i (i)}<div class="sk"><Skeleton w="100%" h={92} radius={12} id="recap-{i}" /></div>{/each}</div>
+    <div class="tiles">{#each [0, 1, 2, 3] as i (i)}<div class="sk"><Skeleton w="100%" h={92} radius={8} id="recap-{i}" /></div>{/each}</div>
   {:else if data.ms === 0}
     <EmptyState icon="music-2" title={t("stats.empty.title")} sub={t("stats.empty.sub")} />
   {:else}
@@ -70,7 +70,7 @@
 
     {#if top}
       <button class="top" onclick={() => app.openArtistPage(top.name)}>
-        {#if seed}<Cover track={seed} size={120} radius={10} />{/if}
+        {#if seed}<Cover track={seed} size={120} radius={8} />{/if}
         <div class="tt">
           <div class="l">{t("recap.top_artist")}</div>
           <div class="nm"><ArtistName name={top.name} badge={20} /></div>
@@ -128,16 +128,16 @@
   .tag { font-size: var(--xs); font-weight: 600; color: var(--faint); }
   .tiles { display: flex; flex-wrap: wrap; gap: 10px; }
   .sk { flex: 1; min-width: 150px; }
-  .top { display: flex; align-items: center; gap: 20px; padding: 16px; border-radius: 12px; background: var(--card); text-align: left; transition: background-color .12s ease-out; animation: rise-in .3s var(--ease) both; }
+  .top { display: flex; align-items: center; gap: 20px; padding: 16px; border-radius: var(--corner-control); background: var(--card); text-align: left; transition: background-color .12s ease-out; animation: rise-in .3s var(--ease) both; }
   .top:hover { background: var(--card-hover); }
   .tt { min-width: 0; display: flex; flex-direction: column; gap: 4px; }
   .l { font-size: var(--sm); font-weight: 500; color: var(--dim); }
   .nm { font-size: calc(28px * var(--k)); font-weight: 700; color: var(--text); min-width: 0; }
   .ln { font-size: var(--sm); color: var(--dim); }
   .sec { display: flex; flex-direction: column; gap: 12px; }
-  .card { background: var(--card); border-radius: 12px; }
+  .card { background: var(--card); border-radius: var(--corner-md); }
   .list { display: flex; flex-direction: column; gap: 2px; padding: 8px; }
-  .arow { display: flex; align-items: center; gap: 12px; height: 46px; padding: 0 10px; border-radius: 8px; transition: background-color .12s ease-out; }
+  .arow { display: flex; align-items: center; gap: 12px; height: 46px; padding: 0 10px; border-radius: var(--corner-control); transition: background-color .12s ease-out; }
   .arow:hover { background: rgba(255, 255, 255, .05); }
   .n { width: 22px; font-size: var(--sm); color: var(--faint); flex: none; }
   .an { flex: 1; min-width: 0; font-size: var(--md); font-weight: 500; }

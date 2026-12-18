@@ -3,7 +3,7 @@
   // title md medium / artist sm dim, like toggle + plain play icon,
   // and a 2 px progress line along the bottom. Swipe sideways to reveal &
   // skip to prev/next track, up (or tap) to open Now Playing.
-  import { cornerPx } from "../corners";
+
   import { liquid } from "../glass/glass.svelte";
   import { onDestroy, untrack } from "svelte";
   import Cover from "../components/Cover.svelte";
@@ -31,9 +31,9 @@
   type Slides = { prev: Track | null; cur: Track; next: Track | null };
   type Frozen = Slides & { fromKey: string; fromIdx: number | null; doneAt: number; auto?: boolean; arrived?: boolean };
   const MINI_ANIM_MS = 220;
-  const glassRadius = 22;
+
   // The 48px artwork sits 8px inside the 64px bar on three sides.
-  const coverRadius = $derived(fold ? glassRadius - 8 : 6);
+
 
   let sx = $state(0);
   let ow = $state(240);
@@ -259,7 +259,7 @@
 
 {#snippet slide(tr: Track, pos: number, op: number)}
   <span class="in" class:current={pos === 0} style:transform="translateX({pos * 100}%)" style:opacity={op}>
-    <Cover track={tr} size={48} radius={coverRadius} />
+    <Cover track={tr} size={48} />
     <span class="tx">
       <span data-part="player-title" class="t"><SongTitle badges={false} rating={rating(tr)} track={tr}>{tr.title}</SongTitle></span>
       <span data-part="player-artist" class="a" style="display: flex; align-items: center; gap: 5px; min-width: 0"><span class="trunc">{tr.artist}</span><SongBadges track={tr} rating={rating(tr)} /></span>
@@ -268,7 +268,7 @@
 {/snippet}
 
 <div class="mini" class:stacked data-part="mini-bar" use:liquid role="group"
-  style:border-radius={fold ? cornerPx(glassRadius) : undefined}
+
   use:drag={{ axis: "any", move, end, tapOnRelease: '[data-part="player-open"]' }}
   oncontextmenu={(e) => { e.preventDefault(); e.stopPropagation(); app.openCtx({ x: e.clientX, y: e.clientY, track: cur }); }}>
   <span data-part="player-tint" class="tint" style:opacity={miniTint || peekTint ? 1 : 0}>
@@ -316,7 +316,7 @@
 </div>
 
 <style>
-  .mini { position: relative; height: 64px; padding: 0 8px; display: flex; align-items: center; gap: 8px; border-radius: 12px; background: #141414; overflow: hidden; touch-action: none; transition: transform .16s var(--ease); }
+  .mini { position: relative; height: 64px; padding: 0 8px; display: flex; align-items: center; gap: 8px; border-radius: var(--corner-lg); background: #141414; overflow: hidden; touch-action: none; transition: transform .16s var(--ease); }
   :global(.liquid-glass) .mini:not(.stacked) .prog { left: 22px; right: 22px; }
   /* Move the artwork with the rounded leading edge. Text and buttons
      keep their resting dimensions while the glass unfolds around them. */
@@ -351,7 +351,7 @@
   .play { flex: none; width: 40px; height: 44px; display: grid; place-items: center; }
   .play i { display: grid; place-items: center; transition: transform .26s var(--ease-spring); }
   .play:global(.pressing) i { transform: scale(.86); transition-duration: .09s; transition-timing-function: var(--ease); }
-  .prog { position: absolute; z-index: 1; left: 8px; right: 8px; bottom: 0; height: 2px; border-radius: 1px; background: rgba(255, 255, 255, .12); }
+  .prog { position: absolute; z-index: 1; left: 8px; right: 8px; bottom: 0; height: 2px; border-radius: 999px; background: rgba(255, 255, 255, .12); }
   .prog i { display: block; transform-origin: left; will-change: transform; height: 100%; border-radius: inherit; background: #fff; }
   /* Side rail: song on top, progress line, then like / play / next in a row. */
   .mini.stacked { height: auto; flex-direction: column; align-items: stretch; gap: 0; padding: 0 8px 8px; }

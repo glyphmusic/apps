@@ -58,7 +58,7 @@
     align-items: center;
     gap: 9px;
     padding: 12px;
-    border-radius: 10px;
+    border-radius: var(--corner-control);
     background: #0b0b0b;
     border: 0;
     transition: border-color .15s ease-out, background-color .15s ease-out, transform .15s var(--ease);
@@ -84,7 +84,7 @@
   .node {
     width: 32px;
     height: 32px;
-    border-radius: 8px;
+    border-radius: var(--corner-md);
     background: rgba(255, 255, 255, .06);
     display: grid;
     place-items: center;
@@ -96,7 +96,7 @@
   .line {
     flex: 1;
     height: 2px;
-    border-radius: 1px;
+    border-radius: 999px;
     background: rgba(255, 255, 255, .18);
   }
   .opt.on .line { background: var(--accent); opacity: .75; }

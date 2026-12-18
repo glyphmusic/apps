@@ -45,7 +45,8 @@
   import { artistRadio, artistRadioKey, compactCount, groupAlbums, playListTracks, playingFrom, releaseKind, toggleListShuffle } from "./lists/actions";
   import { albumLabel } from "./lists/albumMeta.svelte";
   import type { ListKey, Release, Track } from "../api/types";
-  import { uniqBy } from "../fmt";
+  import UpcomingReleases from "./lists/UpcomingReleases.svelte";
+  import { artistReleases, updateReminderDates } from "../release-reminders.svelte";
   import { phone, scrollFx } from "../compact/cstate.svelte";
   import { sideScroll } from "../scroll-intent";
   import { heroExpandBounds, heroPhotoScale, heroPullDelta, heroShouldFull } from "./artist-hero";
@@ -677,8 +678,9 @@
   const accent = $derived(themeColors(app.config?.visuals.theme ?? "glyph").accent);
 
   // The catalog's discography when known, else the songs found grouped.
-  const releases = $derived(uniqBy(page?.releases ?? [], (r) => r.id));
-  const grouped = $derived(releases.length ? [] : groupAlbums(tracks));
+  const { upcoming, released: releases } = $derived(artistReleases(page?.releases ?? []));
+  const grouped = $derived(page?.releases.length ? [] : groupAlbums(tracks));
+  $effect(() => updateReminderDates(page?.releases ?? []));
   const seed = (r: Release): Track => ({ id: r.id, source: "deezer", title: r.title, artist: r.artist, album: r.title, cover_url: r.cover_url ?? undefined });
   const similar = $derived(page?.similar ?? []);
 
@@ -733,8 +735,8 @@
               <img data-part="artist-photo" class="photo" in:fade={{ duration: !heroInstant && !fx.reduce && (fx.still || !fx.ascii) ? 350 : 0 }} class:mob={compact} class:sd={compact && scrollFx} src={loaded} alt="" style:opacity={0.1 + 0.9 * heroE} style:transform={heroZoom} onerror={() => { if (loaded) markHeroFailed(loaded); }} />
             {/if}
           </div>
-          {#if heroReady && heroE < 1}<div class="sk" style:opacity={1 - heroE}><Skeleton w="100%" h="100%" radius={compact ? 0 : 14} id="hero-rv-{name}" /></div>{/if}
-          {#if stillLoading}<div class="sk" out:fade={{ duration: 200 }}><Skeleton w="100%" h="100%" radius={compact ? 0 : 14} id="hero-sk-{name}" /></div>{/if}
+          {#if heroReady && heroE < 1}<div class="sk" style:opacity={1 - heroE}><Skeleton w="100%" h="100%" radius={compact ? 0 : 8} id="hero-rv-{name}" /></div>{/if}
+          {#if stillLoading}<div class="sk" out:fade={{ duration: 200 }}><Skeleton w="100%" h="100%" radius={compact ? 0 : 8} id="hero-sk-{name}" /></div>{/if}
           {#if compact}<div class="dim-veil"></div>{/if}
         </div>
         {#if compact}<div class="scrim-bot"></div>{/if}
@@ -791,6 +793,8 @@
       </div>
     </div>
   {/if}
+
+  <UpcomingReleases releases={upcoming} />
 
   <div class="top" class:mob={compact}>
     <div data-part="artist-popular" class="pop">
@@ -893,11 +897,11 @@
   .ap.mob.hero-animating .ap-body { will-change: transform, opacity; }
   .hero-wrap { position: relative; display: flex; flex-direction: column; min-width: 0; }
   .ap.mob .hero-wrap { z-index: 2; }
-  .hero { position: relative; margin: -12px calc(-1 * var(--page-x)) 0; height: 480px; border-radius: 14px 14px 0 0; overflow: hidden; flex: none; transition: height .42s var(--ease); }
+  .hero { position: relative; margin: -12px calc(-1 * var(--page-x)) 0; height: 480px; border-radius: var(--corner-md) var(--corner-md) 0 0; overflow: hidden; flex: none; transition: height .42s var(--ease); }
   /* Desktop "whole photo": the hero grows to the page height, the bottom fade
      gets short and the buttons fade away. */
   .hero.open { height: var(--hero-open-h, 80vh); cursor: zoom-out; }
-  .hero-exp { position: absolute; top: 24px; right: 20px; z-index: 3; width: 34px; height: 34px; border-radius: 8px; display: grid; place-items: center; background: rgba(0, 0, 0, .45); transition: background-color .15s ease-out; }
+  .hero-exp { position: absolute; top: 24px; right: 20px; z-index: 3; width: 34px; height: 34px; border-radius: var(--corner-md); display: grid; place-items: center; background: rgba(0, 0, 0, .45); transition: background-color .15s ease-out; }
   .hero-exp:hover { background: rgba(0, 0, 0, .65); }
   /* Open: the fans line and buttons fold away, so the name slides down to the
      bottom left (like on phones). */
@@ -942,7 +946,7 @@
   .hero.mob.animating .photo-scale { will-change: transform; }
   /* ascii.rs photo_fade: crop at 30 % from the top, 80 % brightness, alpha
      fades (smoothstep) from 60 % of the height to the bottom. */
-  .pmask { --fs: 60%; position: absolute; inset: 0; overflow: hidden; border-radius: 14px 14px 0 0; transition: --fs .42s var(--ease);
+  .pmask { --fs: 60%; position: absolute; inset: 0; overflow: hidden; border-radius: var(--corner-md) var(--corner-md) 0 0; transition: --fs .42s var(--ease);
     -webkit-mask-image: linear-gradient(#000 var(--fs), rgba(0,0,0,.84) calc(var(--fs) + (100% - var(--fs)) * .2), rgba(0,0,0,.5) calc(var(--fs) + (100% - var(--fs)) * .5), rgba(0,0,0,.16) calc(var(--fs) + (100% - var(--fs)) * .8), transparent);
     mask-image: linear-gradient(#000 var(--fs), rgba(0,0,0,.84) calc(var(--fs) + (100% - var(--fs)) * .2), rgba(0,0,0,.5) calc(var(--fs) + (100% - var(--fs)) * .5), rgba(0,0,0,.16) calc(var(--fs) + (100% - var(--fs)) * .8), transparent); }
   .hero.open .pmask { --fs: 88%; }
@@ -977,7 +981,7 @@
   .mob-meta:not(:only-child) { max-width: 60%; overflow-wrap: anywhere; }
   .mob-acts { display: flex; align-items: center; gap: 12px; }
   .pl { margin-right: 6px; display: flex; }
-  .about-btn { display: inline-flex; align-items: center; gap: 6px; min-width: 0; max-width: min(260px, 100%); height: 36px; padding: 0 10px 0 14px; border-radius: 8px; background: #1c1c1f; font-size: var(--sm); font-weight: 600; color: var(--text); transition: background-color .12s, transform .14s var(--ease); }
+  .about-btn { display: inline-flex; align-items: center; gap: 6px; min-width: 0; max-width: min(260px, 100%); height: 36px; padding: 0 10px 0 14px; border-radius: var(--corner-control); background: #1c1c1f; font-size: var(--sm); font-weight: 600; color: var(--text); transition: background-color .12s, transform .14s var(--ease); }
   .about-btn:hover { background: #26262a; }
   .about-btn:active { background: #343438; transform: scale(.96); }
   .mob-info .about-btn { height: 40px; margin-block: -6px; padding: 0; gap: 3px; background: transparent; }
@@ -988,10 +992,10 @@
   .rows { display: flex; flex-direction: column; min-width: 0; }
   .liked { flex: none; width: 300px; display: flex; flex-direction: column; gap: 12px; min-width: 0; }
   .liked.mob { order: -1; width: 100%; }
-  .lcard { display: flex; align-items: center; gap: 14px; padding: 10px; border-radius: 8px; background: var(--card); transition: background-color .12s ease-out; width: 100%; min-width: 0; }
-  .lcard.mob { padding: 8px 10px; border-radius: 10px; }
+  .lcard { display: flex; align-items: center; gap: 14px; padding: 10px; border-radius: var(--corner-md); background: var(--card); transition: background-color .12s ease-out; width: 100%; min-width: 0; }
+  .lcard.mob { padding: 8px 10px; border-radius: var(--corner-md); }
   .l-av { position: relative; flex: none; }
-  .l-badge { position: absolute; right: -3px; bottom: -3px; width: 20px; height: 20px; border-radius: 6px; background: var(--accent); border: 2px solid #0e0e0e; display: grid; place-items: center; }
+  .l-badge { position: absolute; right: -3px; bottom: -3px; width: 20px; height: 20px; border-radius: var(--corner-sm); background: var(--accent); border: 2px solid #0e0e0e; display: grid; place-items: center; }
   .lcard:hover { background: linear-gradient(rgba(255, 255, 255, .04), rgba(255, 255, 255, .04)), var(--card); }
   .ltx { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 2px; }
   .ln { font-size: var(--md); font-weight: 500; color: rgba(255, 255, 255, .95); }

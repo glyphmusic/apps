@@ -235,7 +235,7 @@
 {/if}
 
 <style>
-  .card { border-radius: 18px; background: rgba(19, 19, 19, .985); display: flex; flex-direction: column; gap: 16px; font-family: var(--font); }
+  .card { border-radius: var(--corner-lg); background: rgba(19, 19, 19, .985); display: flex; flex-direction: column; gap: 16px; font-family: var(--font); }
   .sheet { position: fixed; inset: 0; z-index: 85; overflow: hidden; touch-action: pan-y; }
   .inner { height: 100%; display: flex; flex-direction: column; gap: 16px; font-family: var(--font); }
   .sheet .inner { padding-top: calc(10px + var(--safe-top, env(safe-area-inset-top, 0px))); padding-bottom: calc(16px + var(--safe-bottom, env(safe-area-inset-bottom, 0px))); }

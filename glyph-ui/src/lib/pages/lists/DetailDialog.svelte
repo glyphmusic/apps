@@ -52,12 +52,12 @@
 <style>
   .overlay { position: fixed; inset: 0; z-index: 80; pointer-events: none; }
   .shade { position: absolute; inset: 0; background: rgba(0,0,0,.55); }
-  .panel { display: flex; flex-direction: column; width: min(520px, 100vw - 32px); max-height: min(640px, 100% - 32px); background: #161616; border-radius: 14px; overflow: hidden; overflow-wrap: anywhere; }
+  .panel { display: flex; flex-direction: column; width: min(520px, 100vw - 32px); max-height: min(640px, 100% - 32px); background: #161616; border-radius: var(--corner-lg); overflow: hidden; overflow-wrap: anywhere; }
   header { position: relative; flex: none; display: flex; align-items: center; gap: 12px; padding: 18px 20px 16px; }
   h2 { flex: 1; min-width: 0; margin: 0; font-size: var(--lg); font-weight: 650; color: var(--text); line-height: 1.25; display: -webkit-box; line-clamp: 2; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
   .mobile { --titlebar-h: 0px; }
-  .mobile .panel { align-self: flex-end; width: min(100%, var(--sheet-max)); max-height: min(86%, 100% - var(--safe-top, env(safe-area-inset-top)) - 12px); border-radius: 16px 16px 0 0; padding-bottom: var(--safe-bottom, env(safe-area-inset-bottom)); }
+  .mobile .panel { align-self: flex-end; width: min(100%, var(--sheet-max)); max-height: min(86%, 100% - var(--safe-top, env(safe-area-inset-top)) - 12px); border-radius: var(--corner-lg) var(--corner-lg) 0 0; padding-bottom: var(--safe-bottom, env(safe-area-inset-bottom)); }
   .mobile .panel.settle { transition: transform .24s var(--ease); }
   .mobile header { padding: 24px 12px 14px 20px; touch-action: none; }
-  .handle { position: absolute; top: 10px; left: calc(50% - 18px); width: 36px; height: 4px; background: var(--ghost); border-radius: 2px; }
+  .handle { position: absolute; top: 10px; left: calc(50% - 18px); width: 36px; height: 4px; background: var(--ghost); border-radius: 999px; }
 </style>

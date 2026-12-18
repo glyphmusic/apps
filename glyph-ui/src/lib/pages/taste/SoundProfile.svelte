@@ -55,13 +55,13 @@
 {/if}
 
 <style>
-  .sound { padding: 16px; border-radius: 14px; background: var(--surface, #ffffff08); color: var(--dim); font-size: var(--sm); }
+  .sound { padding: 16px; border-radius: var(--corner-md); background: var(--surface, #ffffff08); color: var(--dim); font-size: var(--sm); }
   .row, .metrics, .actions, .bars { display: flex; align-items: center; gap: 12px; }
   .metrics, .actions { flex-wrap: wrap; }
   .metrics { gap: 6px 20px; }
   .row { justify-content: space-between; font-size: var(--md); }
   .bars { height: 56px; gap: 4px; align-items: flex-end; margin: 8px 0 12px; }
-  i { flex: 1; background: var(--accent); opacity: .8; border-radius: 3px; }
+  i { flex: 1; background: var(--accent); opacity: .8; border-radius: var(--corner-sm); }
   strong { color: var(--text); }
   b { color: var(--accent); white-space: nowrap; }
   p { line-height: 1.5; margin: 8px 0 0; }

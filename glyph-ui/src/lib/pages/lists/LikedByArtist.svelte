@@ -275,7 +275,7 @@
 <style>
   .lba { display: flex; flex-direction: column; min-width: 0; padding-bottom: 20px; }
 
-  .hero { position: relative; isolation: isolate; margin: -12px calc(-1 * var(--page-x)) 0; padding: 20px var(--page-x) 16px; border-radius: 14px 14px 0 0; display: flex; flex-direction: column; gap: 18px; }
+  .hero { position: relative; isolation: isolate; margin: -12px calc(-1 * var(--page-x)) 0; padding: 20px var(--page-x) 16px; border-radius: var(--corner-md) var(--corner-md) 0 0; display: flex; flex-direction: column; gap: 18px; }
   .hero-bg { position: absolute; inset: 0; border-radius: inherit; pointer-events: none; z-index: 0; transition: opacity .42s ease-out; }
   .hero-base { background: linear-gradient(180deg, rgba(var(--accent-rgb), .24) 0%, rgba(var(--accent-rgb), .08) 58%, rgba(var(--accent-rgb), 0) 100%); }
   .hero-base.off { opacity: 0; }
@@ -286,7 +286,7 @@
   .art { position: relative; flex: none; display: block; border-radius: 50%; transition: transform .14s var(--ease); }
   .art:hover { transform: scale(1.02); }
   .art:active { transform: scale(.98); }
-  .art-badge { position: absolute; right: 4px; bottom: 4px; width: 34px; height: 34px; border-radius: 9px; background: var(--accent); border: 3px solid var(--bg); display: grid; place-items: center; }
+  .art-badge { position: absolute; right: 4px; bottom: 4px; width: 34px; height: 34px; border-radius: var(--corner-sm); background: var(--accent); border: 3px solid var(--bg); display: grid; place-items: center; }
   .hero-main.narrow .art-badge { width: 30px; height: 30px; right: 2px; bottom: 2px; }
   .info { flex: 1; display: flex; flex-direction: column; gap: 6px; min-width: 0; padding-bottom: 2px; }
   .kind { display: inline-flex; align-items: center; gap: 6px; font-size: var(--sm); font-weight: 500; line-height: 18px; color: var(--dim); }
@@ -297,7 +297,7 @@
   .acts { position: relative; z-index: 1; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; min-height: 50px; padding-top: 2px; min-width: 0; }
   .acts-l { display: flex; align-items: center; gap: 8px; }
   .acts-r { display: flex; align-items: center; gap: 8px; margin-left: auto; min-width: 0; }
-  .sort-btn { flex: none; display: inline-flex; align-items: center; gap: 7px; height: 32px; padding: 0 10px; border-radius: 8px; font-size: var(--sm); color: var(--dim); transition: background-color .12s ease-out, color .12s; }
+  .sort-btn { flex: none; display: inline-flex; align-items: center; gap: 7px; height: 32px; padding: 0 10px; border-radius: var(--corner-control); font-size: var(--sm); color: var(--dim); transition: background-color .12s ease-out, color .12s; }
   .sort-btn:hover { background: var(--hover); color: var(--text); }
   .sort-btn.on { color: var(--accent); background: rgba(var(--accent-rgb), .12); }
 

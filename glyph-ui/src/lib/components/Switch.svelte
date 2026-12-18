@@ -17,7 +17,7 @@
 <style>
   .sw { display: flex; align-items: center; gap: 10px; font-size: var(--sm); }
   .sw.off { opacity: .4; color: var(--faint); cursor: default; }
-  .track { flex: none; width: 30px; height: 18px; border-radius: 9px; padding: 2px; display: flex; background: var(--active); transition: background-color .15s ease-out; }
+  .track { flex: none; width: 30px; height: 18px; border-radius: 999px; padding: 2px; display: flex; background: var(--active); transition: background-color .15s ease-out; }
   .knob { width: 14px; height: 14px; border-radius: 50%; background: var(--dim); transition: transform .18s var(--ease), background-color .15s; }
   .on .track { background: var(--text); }
   .on .knob { background: #000; transform: translateX(12px); }

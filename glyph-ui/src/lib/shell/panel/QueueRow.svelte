@@ -42,10 +42,10 @@
 </div>
 
 <style>
-  .qr { position: relative; display: flex; align-items: center; gap: 8px; height: 44px; padding: 0 8px; border-radius: 7px; cursor: pointer; touch-action: none; transition: background-color .24s ease-out; }
+  .qr { position: relative; display: flex; align-items: center; gap: 8px; height: 44px; padding: 0 8px; border-radius: var(--corner-control); cursor: pointer; touch-action: none; transition: background-color .24s ease-out; }
   .qr:not(.lifted):hover { background: rgba(255, 255, 255, .055); transition-duration: .12s; }
   .qr.off { opacity: .4; }
-  .qr.lifted { background: hsl(0 0% 16%); cursor: grabbing; font-family: var(--font); color: var(--text); border-radius: 8px; }
+  .qr.lifted { background: hsl(0 0% 16%); cursor: grabbing; font-family: var(--font); color: var(--text); border-radius: var(--corner-md); }
   .h { position: relative; flex: none; width: 18px; height: 32px; display: grid; place-items: center; }
   .num { position: absolute; font-size: var(--xs); font-variant-numeric: tabular-nums; color: var(--faint); transition: opacity .12s; }
   .grip { position: absolute; display: grid; place-items: center; opacity: 0; transition: opacity .12s; }

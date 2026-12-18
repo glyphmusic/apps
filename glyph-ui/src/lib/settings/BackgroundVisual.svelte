@@ -43,7 +43,7 @@
 <VisualCard label={t("bg.title")} info={t("bg.desc")} extraLabels={[t("bg.dim"), t("bg.blur"), t("bg.contrast")]}>
   {#snippet right()}
     <div class="hr-pills">
-      <span class="cur-pill"><SwapText text={curItem ? (curItem.plugin ?? t("bg.own")) : t("bg.none")} /></span>
+      <span class="cur-pill"><SwapText wrap text={curItem ? (curItem.plugin ?? t("bg.own")) : t("bg.none")} /></span>
       {#if cur}<AdvHint variant="pill" global />{/if}
     </div>
   {/snippet}
@@ -131,26 +131,26 @@
 
 <style>
   .hr-pills { display: flex; align-items: center; gap: 6px; }
-  .cur-pill { padding: 2px 8px; border-radius: 6px; background: rgba(255, 255, 255, .07); font-size: calc(12px * var(--k)); color: rgba(255, 255, 255, .75); max-width: 180px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .cur-pill { padding: 2px 8px; border-radius: var(--corner-control); background: rgba(255, 255, 255, .07); font-size: calc(12px * var(--k)); color: rgba(255, 255, 255, .75); max-width: 180px; }
   .tiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
   .tile-wrap { position: relative; min-width: 0; }
   .tile-wrap .scard { width: 100%; }
-  .scard { display: flex; flex-direction: column; align-items: center; gap: 7px; padding: 6px; border-radius: 10px; min-width: 0; transition: background-color .15s ease-out; }
+  .scard { display: flex; flex-direction: column; align-items: center; gap: 7px; padding: 6px; border-radius: var(--corner-md); min-width: 0; transition: background-color .15s ease-out; }
   .scard:disabled { cursor: default; }
-  .prev { position: relative; width: 100%; aspect-ratio: 16 / 9; border-radius: 8px; overflow: hidden; background: #030303 center / cover no-repeat; transition: transform .15s var(--ease); }
+  .prev { position: relative; width: 100%; aspect-ratio: 16 / 9; border-radius: var(--corner-md); overflow: hidden; background: #030303 center / cover no-repeat; transition: transform .15s var(--ease); }
   .prev video { width: 100%; height: 100%; object-fit: cover; display: block; pointer-events: none; }
-  .vid-dot { position: absolute; left: 6px; bottom: 6px; width: 18px; height: 18px; border-radius: 5px; background: rgba(10, 10, 12, .72); display: grid; place-items: center; pointer-events: none; }
+  .vid-dot { position: absolute; left: 6px; bottom: 6px; width: 18px; height: 18px; border-radius: var(--corner-sm); background: rgba(10, 10, 12, .72); display: grid; place-items: center; pointer-events: none; }
   .prev.none { background: radial-gradient(120% 90% at 30% 110%, rgba(var(--accent-rgb), .55), transparent 60%), #030303; }
   .prev.add { background: #141416; }
   .prev.busy .mid :global(span) { animation: spin 1s linear infinite; }
-  .mid { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: 24px; height: 24px; border-radius: 6px; background: rgba(10, 10, 12, .72); display: grid; place-items: center; pointer-events: none; }
+  .mid { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: 24px; height: 24px; border-radius: var(--corner-control); background: rgba(10, 10, 12, .72); display: grid; place-items: center; pointer-events: none; }
   .scard:hover { background: #18181b; }
   .scard.on { background: #26262b; }
   .scard:active .prev { transform: scale(.97); }
   .sl { font-size: calc(12px * var(--k)); color: rgba(255, 255, 255, .68); text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; transition: color .15s; }
   .scard:hover .sl { color: #fff; }
   .scard.on .sl { color: #fff; font-weight: 600; }
-  .rm { position: absolute; top: 10px; right: 10px; width: 20px; height: 20px; border-radius: 6px; background: rgba(10, 10, 12, .78); display: grid; place-items: center; opacity: 0; transition: opacity .12s ease-out, background-color .12s ease-out; }
+  .rm { position: absolute; top: 10px; right: 10px; width: 20px; height: 20px; border-radius: var(--corner-control); background: rgba(10, 10, 12, .78); display: grid; place-items: center; opacity: 0; transition: opacity .12s ease-out, background-color .12s ease-out; }
   .tile-wrap:hover .rm, .rm:focus-visible { opacity: 1; }
   .rm:hover { background: var(--danger); }
   @media (hover: none) { .rm { opacity: 1; } }

@@ -9,7 +9,7 @@
 <div class="sr">
   {#each Array(n) as _, i}
     <div class="r">
-      <Skeleton w={48} h={48} radius={24} id="{prefix}-ska-c{i}" />
+      <Skeleton w={48} h={48} round id="{prefix}-ska-c{i}" />
       <div class="tx"><Skeleton w="{nw[i % 3] * 100}%" h={13} radius={4} id="{prefix}-ska-n{i}" /></div>
       <Skeleton w={46} h={18} radius={4} id="{prefix}-ska-k{i}" />
     </div>

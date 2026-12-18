@@ -88,7 +88,7 @@
     flex-direction: column;
     gap: 10px;
     padding: 12px;
-    border-radius: 10px;
+    border-radius: var(--corner-control);
     background: #0b0b0b;
     border: 0;
     text-align: left;
@@ -103,7 +103,7 @@
   .stage {
     width: 100%;
     height: 60px;
-    border-radius: 7px;
+    border-radius: var(--corner-md);
     background: #050505;
     display: flex;
     align-items: center;
@@ -120,7 +120,7 @@
   .node {
     width: 28px;
     height: 28px;
-    border-radius: 7px;
+    border-radius: var(--corner-control);
     background: rgba(255, 255, 255, .06);
     display: grid;
     place-items: center;
@@ -132,7 +132,7 @@
   .line {
     flex: 1;
     height: 2px;
-    border-radius: 1px;
+    border-radius: 999px;
     background: rgba(255, 255, 255, .18);
   }
   .opt.on .line { background: var(--accent); opacity: .75; }

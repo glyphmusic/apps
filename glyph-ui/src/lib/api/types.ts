@@ -381,6 +381,38 @@ export interface PlayerState {
   audio_fx?: AudioFxWire | null;
 }
 
+/** `playback_stats`: what plays on this device ("stats for nerds"). Fields the
+ *  player cannot know stay null or away (a browser does not tell the codec). */
+export interface PlaybackStats {
+  player: "native" | "embed" | null;
+  stream: {
+    delivery?: "file" | "cache" | "network" | null;
+    host?: string | null;
+    /** Quality the Glyph server was asked for. */
+    quality?: string | null;
+    /** Local files only. */
+    path?: string | null;
+    mime?: string | null;
+    container?: string | null;
+    codec?: string | null;
+    bits?: number | null;
+    channels?: number | null;
+    sample_rate?: number | null;
+    bytes?: number | null;
+    /** Bits per second, averaged over the file. */
+    bitrate?: number | null;
+    /** Bytes loaded so far. */
+    loaded?: number | null;
+    /** Seconds ready to play. */
+    buffer?: number | null;
+    stalls?: number | null;
+    lufs?: number | null;
+    peak_db?: number | null;
+    gain_db?: number | null;
+  } | null;
+  output: { name: string | null; sample_rate: number; channels: number } | null;
+}
+
 export interface QueueState {
   items: Track[];
   /** Index of the current song in `items`. */
@@ -771,7 +803,7 @@ export interface MonthStats {
   by_day: number[];
 }
 
-export interface UpdateInfo { version: string; notes?: string; date?: string; installed?: boolean }
+export interface UpdateInfo { version: string; notes?: string; date?: string; installed?: boolean; installing?: [number, number] | null; can_self_install?: boolean }
 
 export interface EqPreset { name: string; gains: number[] }
 
@@ -891,6 +923,8 @@ export interface BackendEvents {
   /** Mobile Discord Rich Presence status update. */
   discord: { mode: string; state: string; username: string | null; error: string | null; has_token: boolean; desktop_name: string | null; signed_in: boolean; can_login: boolean };
   update: UpdateInfo | null;
+  /** Update download: bytes done and total (0 = not known yet); null when it ended. */
+  update_progress: [number, number] | null;
   /** A tapped notification (glyph://update, glyph://album/..): the page to show. */
   open_page: { settings?: string; album?: { artist: string; title: string }; search?: string; artist?: string; list?: ListKey; profile?: string; invite?: string; view?: string };
   /** The server takes this app version no more (or again): "Update Glyph". */

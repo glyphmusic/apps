@@ -44,13 +44,13 @@
 }
 [data-liquid][data-part="now-playing-toolbar"] { backdrop-filter: none; }
 [data-liquid]:is(.qp, [data-part="now-playing-toolbar"], .fly-box, .list, .sub-box, section.p, .ap) { position: relative; }
-:root body [data-liquid][data-part="tab-bar"] { position: relative; border-radius: 28px; }
+:root body [data-liquid][data-part="tab-bar"] { position: relative; border-radius: var(--corner-md); }
 :root body [data-liquid][data-part="sidebar"] .it.on {
   background: rgba(var(--ink), .12);
   box-shadow: var(--rg-edge);
 }
 :root body [data-liquid][data-part="tab-bar"]:not(.vertical) {
-  border-radius: 99px;
+  border-radius: var(--corner-lg);
   --face: 13, 13, 16;
   --opacity: calc(.62 + .38 * var(--glass-tint));
   --blur: calc(6px + var(--glass-blur));

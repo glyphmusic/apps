@@ -1,9 +1,9 @@
 <script lang="ts">
   // settings/modal.rs modal_inner: Settings as a modal (Liner layout). A
   // black 30 % backdrop (a click closes), the panel 920 x 660 (max 94 % x
-  // 90 % of the window), p 8, gap 4, radius 16, #141414 98.5 %, border white
+  // 90 % of the window), p 8, gap 4, radius 12, #141414 98.5 %, border white
   // 7 %, rising 14 px while it fades in (180 ms). Left the nav (232), right
-  // the page in its own inset card (radius 12, #0c0c0c, border white 8 %):
+  // the page in its own inset card (radius 4, #0c0c0c, border white 8 %):
   // title 17 semibold (with the sub-tab after a chevron), subtitle 13 white
   // 55 %, the body below (pt 10); px 28, py 22, 22 px fade at the top and
   // bottom edge; close button 30 at the top right. Switching page or sub-tab
@@ -172,14 +172,14 @@
   .back { position: fixed; inset: 0; z-index: 30; display: flex; align-items: center; justify-content: center; background: rgba(0, 0, 0, .45); }
   .back.closing { pointer-events: none; }
   .drag { position: absolute; top: 0; left: 0; right: 0; height: var(--titlebar-h); }
-  .panel { position: relative; display: flex; gap: 4px; padding: 8px; width: 1040px; max-width: 94%; height: 760px; max-height: 90%; border-radius: 16px; overflow: hidden; background: #141414; }
+  .panel { position: relative; display: flex; gap: 4px; padding: 8px; width: 1040px; max-width: 94%; height: 760px; max-height: 90%; border-radius: var(--corner-lg); overflow: hidden; background: #141414; }
   .panel:focus { outline: none; }
-  .content { position: relative; flex: 1; min-width: 0; height: 100%; border-radius: 12px; overflow: hidden; background: #0c0c0c; }
+  .content { position: relative; flex: 1; min-width: 0; height: 100%; border-radius: var(--corner-sm); overflow: hidden; background: #0c0c0c; }
   .page { height: 100%; padding: 22px 28px; scrollbar-width: none; -ms-overflow-style: none; }
   .page::-webkit-scrollbar { display: none; width: 0; height: 0; }
   .inner { display: flex; flex-direction: column; gap: 4px; padding-right: 36px; }
   .title { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: calc(17px * var(--k)); font-weight: 600; color: #fff; }
-  .crumb { font: inherit; color: #fff; border-radius: 5px; transition: color .12s; }
+  .crumb { font: inherit; color: #fff; border-radius: var(--corner-sm); transition: color .12s; }
   .crumb.dim { color: rgba(255, 255, 255, .5); }
   button.crumb.dim { cursor: pointer; }
   button.crumb.dim:hover { color: #fff; }
@@ -187,7 +187,7 @@
   .sub { font-size: calc(13px * var(--k)); color: rgba(255, 255, 255, .55); }
   .body { grid-area: 1 / 1; min-width: 0; padding-top: 10px; }
   .bstack { display: grid; }
-  .x { position: absolute; top: 14px; right: 14px; width: 30px; height: 30px; display: grid; place-items: center; border-radius: 8px; transition: background-color .12s; }
+  .x { position: absolute; top: 14px; right: 14px; width: 30px; height: 30px; display: grid; place-items: center; border-radius: var(--corner-control); transition: background-color .12s; }
   .x:hover { background: rgba(255, 255, 255, .08); }
   :global(html.compact) .panel { width: 100%; max-width: 100%; height: 100%; max-height: 100%; border-radius: 0; }
 </style>

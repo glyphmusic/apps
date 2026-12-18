@@ -26,7 +26,7 @@
 
 <style>
   .st { display: flex; align-items: center; gap: 6px; min-width: 0; }
-  .e { flex: none; width: 15px; height: 15px; border-radius: 3px; background: rgba(255, 255, 255, .22); color: rgba(0, 0, 0, .85); font: 700 calc(9.5px * var(--k))/15px var(--font); text-align: center; font-style: normal; }
+  .e { flex: none; width: 15px; height: 15px; border-radius: var(--corner-sm); background: rgba(255, 255, 255, .22); color: rgba(0, 0, 0, .85); font: 700 calc(9.5px * var(--k))/15px var(--font); text-align: center; font-style: normal; }
   .sp { flex: none; display: inline-flex; color: rgba(255, 255, 255, .6); animation: sp-in .3s ease; }
   @keyframes sp-in { from { opacity: 0; } }
   .e.unk { background: rgba(255, 255, 255, .12); color: rgba(255, 255, 255, .6); }

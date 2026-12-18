@@ -59,9 +59,9 @@
 {/if}
 
 <style>
-  .history { border-radius: 12px; background: var(--hover); padding: 14px; margin-top: 10px; }
+  .history { border-radius: var(--corner-md); background: var(--hover); padding: 14px; margin-top: 10px; }
   .tabs { display: flex; gap: 5px; overflow-x: auto; padding-bottom: 5px; scrollbar-width: thin; }
-  button { flex: none; padding: 0 11px; height: 30px; border-radius: 8px; background: var(--hover); color: var(--dim);
+  button { flex: none; padding: 0 11px; height: 30px; border-radius: var(--corner-control); background: var(--hover); color: var(--dim);
     font-size: var(--sm); transition: transform .18s, background .18s, color .18s; }
   button:hover { color: var(--text); }
   button[aria-pressed=true] { color: #000; background: var(--text); }
@@ -73,6 +73,6 @@
   .line { display: flex; align-items: center; gap: 12px; min-width: 0; font-size: var(--sm); }
   .trunc { flex: 1; }
   .time { font-size: var(--xs); color: var(--dim); }
-  .bar { width: 25%; height: 4px; background: var(--hover); border-radius: 3px; }
+  .bar { width: 25%; height: 4px; background: var(--hover); border-radius: 999px; }
   .bar > span { display: block; height: 100%; background: var(--accent); border-radius: inherit; }
 </style>

@@ -63,7 +63,7 @@
 
 <svelte:window onkeydown={onKey} />
 
-<div data-part="lyrics" data-expanded class="lv" style:background={accentTile(0.24, 0.5, themeColors(app.config.visuals.theme).accent)} style:transform="translateY({pull}px)" style:border-radius={pull > 0 ? `${cornerPx(Math.min(22, 10 + pull * 0.3))} ${cornerPx(Math.min(22, 10 + pull * 0.3))} 0 0` : undefined} class:settle={pull === 0}
+<div data-part="lyrics" data-expanded class="lv" style:background={accentTile(0.24, 0.5, themeColors(app.config.visuals.theme).accent)} style:transform="translateY({pull}px)" style:border-radius={pull > 0 ? `${cornerPx(Math.min(12, 8 + pull * 0.3))} ${cornerPx(Math.min(12, 8 + pull * 0.3))} 0 0` : undefined} class:settle={pull === 0}
   in:sheetIn|global={{ duration: 360 }} out:sheetOut|global={{ duration: 230, radius: true }}
   onoutrostart={(e) => ((e.currentTarget as HTMLElement).style.pointerEvents = "none")}>
   <div class="hd" use:drag={{ axis: "y", move: (_, dy) => { if (!optsOpen) pull = Math.max(0, dy); }, end: (_, dy, _vx, vy) => { if (optsOpen) { pull = 0; return; } if (shouldClose(dy, vy)) { close(); return; } pull = 0; } }}>
@@ -146,13 +146,13 @@
   .c b { max-width: 100%; font-size: calc(14px * var(--k)); color: #fff; }
   .c span { max-width: 100%; font-size: calc(12.5px * var(--k)); color: rgba(255, 255, 255, .7); }
   .sp { width: 40px; flex: none; }
-  .opt-btn { flex: none; border-radius: 10px; transition: background-color .14s ease-out; }
+  .opt-btn { flex: none; border-radius: var(--corner-control); transition: background-color .14s ease-out; }
   .opt-btn.on { background: rgba(255, 255, 255, .14); }
   .bs-dim { position: fixed; inset: 0; z-index: 60; background: rgba(0, 0, 0, .55); }
-  .bs-panel { position: absolute; left: 0; right: 0; bottom: 0; max-width: var(--sheet-max); margin-inline: auto; border-radius: 16px 16px 0 0; background: hsl(0 0% 8%); padding-bottom: max(12px, var(--safe-bottom, env(safe-area-inset-bottom))); display: flex; flex-direction: column; overflow: hidden; }
+  .bs-panel { position: absolute; left: 0; right: 0; bottom: 0; max-width: var(--sheet-max); margin-inline: auto; border-radius: var(--corner-lg) var(--corner-lg) 0 0; background: hsl(0 0% 8%); padding-bottom: max(12px, var(--safe-bottom, env(safe-area-inset-bottom))); display: flex; flex-direction: column; overflow: hidden; }
   .bs-panel.settle { transition: transform .24s var(--ease); }
   .bs-grab { flex: none; touch-action: none; padding: 10px 0 6px; display: flex; justify-content: center; }
-  .hdl { display: block; width: 36px; height: 4px; border-radius: 2px; background: rgba(255, 255, 255, .25); }
+  .hdl { display: block; width: 36px; height: 4px; border-radius: 999px; background: rgba(255, 255, 255, .25); }
   .lines { flex: 1; min-height: 0; padding: 12px 20px 40vh; display: flex; flex-direction: column; gap: 14px; }
   .l { font-size: calc(24px * var(--k)); line-height: 1.25; font-weight: 700; color: rgba(255, 255, 255, .45); text-align: left; transition: color .3s; }
   .l.past { color: rgba(255, 255, 255, .7); }

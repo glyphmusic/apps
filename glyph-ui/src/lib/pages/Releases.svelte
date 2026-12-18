@@ -14,21 +14,24 @@
   import { groupAlbums, releaseKind } from "./lists/actions";
   import { albumLabel } from "./lists/albumMeta.svelte";
   import type { Release, Track } from "../api/types";
-  import { uniqBy } from "../fmt";
+  import UpcomingReleases from "./lists/UpcomingReleases.svelte";
+  import { artistReleases, updateReminderDates } from "../release-reminders.svelte";
 
   const name = $derived(app.openArtist ?? "");
   const page = $derived(app.artists[name.toLowerCase()]);
   const tracks = $derived(page?.tracks ?? []);
   const loading = $derived((!page || page.loading) && !tracks.length);
-  const releases = $derived(uniqBy(page?.releases ?? [], (r) => r.id));
-  const grouped = $derived(releases.length ? [] : groupAlbums(tracks));
+  const { upcoming, released: releases } = $derived(artistReleases(page?.releases ?? []));
+  const grouped = $derived(page?.releases.length ? [] : groupAlbums(tracks));
+  $effect(() => updateReminderDates(page?.releases ?? []));
   const seed = (r: Release): Track => ({ id: r.id, source: "deezer", title: r.title, artist: r.artist, album: r.title, cover_url: r.cover_url ?? undefined });
 </script>
 
 <div class="rv">
   <BackPill />
   {#if !app.compact}<SectionTitle heading title="{name} · {t('artist.albums')}" />{/if}
-  <SkeletonSwap loading={!releases.length && !grouped.length && loading}>
+  <UpcomingReleases releases={upcoming} />
+  <SkeletonSwap loading={!upcoming.length && !releases.length && !grouped.length && loading}>
     {#snippet skeleton()}
       <SkeletonArtistRows prefix="releases" n={2} />
     {/snippet}
@@ -44,7 +47,7 @@
           <ReleaseCard size={168} fluid={app.compact} title={g.title} artist={name} tracks={g.tracks} label={albumLabel(g.title, name, g.tracks.length)} onopen={() => app.openListView({ kind: "album", title: g.title, artist: name, tracks: g.tracks })} />
         {/each}
       </div>
-    {:else}
+    {:else if !upcoming.length}
       <EmptyState title={t("artist.empty")} sub={t("artist.empty.sub")} />
     {/if}
   </SkeletonSwap>

@@ -345,14 +345,44 @@ fn devices_changed() {
     }
 }
 
+/// Non-music account sessions (Glyph ID page, Glyph Browser) cannot play music
+/// or receive offline downloads.
+pub(crate) fn is_non_music_device(d: &glyph_protocol::Device) -> bool {
+    if !d.service.is_empty() && !d.service.eq_ignore_ascii_case("music") {
+        return true;
+    }
+    let n = d.name.trim().to_ascii_lowercase();
+    n.starts_with("glyph id") || n.starts_with("glyph browser")
+}
+
+/// True when an account device can receive offline downloads ("Download on
+/// another device"): excludes Wear OS watches, browser sessions (Glyph Web),
+/// and non-music sessions (Glyph ID, Glyph Browser).
+pub(crate) fn can_download_device(d: &glyph_protocol::Device) -> bool {
+    if is_non_music_device(d) {
+        return false;
+    }
+    let p = d.platform.trim().to_ascii_lowercase();
+    if p == "wearos" || p == "web" || p == "browser" {
+        return false;
+    }
+    let n = d.name.trim().to_ascii_lowercase();
+    !n.starts_with("glyph web")
+}
+
 /// Other Glyph apps of the account as `DeviceX` entries (kind "account").
 pub fn devices_json(core: &Core) -> Vec<Value> {
     let Some(a) = acct(core) else { return Vec::new() };
     let g = a.g();
     g.outputs
         .iter()
-        // Watches only control the others and never play: not a place to send music.
-        .filter(|o| !o.device.current && !o.device.platform.eq_ignore_ascii_case("wearos"))
+        // Watches only control the others and never play; Glyph ID / Glyph Browser
+        // are non-music sessions (kept only if actively online as a playback peer).
+        .filter(|o| {
+            !o.device.current
+                && !o.device.platform.eq_ignore_ascii_case("wearos")
+                && (o.online || !is_non_music_device(&o.device))
+        })
         .map(|o| {
             let track = o.state.track.as_ref().map(|t| format!("{} · {}", t.artist, t.title));
             json!({
@@ -362,6 +392,7 @@ pub fn devices_json(core: &Core) -> Vec<Value> {
                 "active": g.target.as_ref() == Some(&o.device.id),
                 "offline": !o.online,
                 "platform": o.device.platform.to_lowercase(),
+                "can_download": can_download_device(&o.device),
                 "playing": o.online && o.state.playing,
                 "track": track,
                 "busy": !o.state.available,

@@ -21,7 +21,7 @@
 
 <style>
   .podium { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; padding: 8px 4px 12px; }
-  .pod { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 10px 6px; border-radius: 10px; min-width: 0; text-align: center; animation: rise-in .3s var(--ease) both; transition: background-color .12s ease-out; }
+  .pod { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 10px 6px; border-radius: var(--corner-control); min-width: 0; text-align: center; animation: rise-in .3s var(--ease) both; transition: background-color .12s ease-out; }
   .pod:hover { background: rgba(255, 255, 255, .05); }
   .pav { position: relative; display: block; }
   .rank { position: absolute; right: -2px; bottom: -2px; width: 24px; height: 24px; border-radius: 50%; background: var(--accent); color: #000; font-size: var(--xs); font-weight: 700; display: grid; place-items: center; box-shadow: 0 0 0 3px var(--card); }

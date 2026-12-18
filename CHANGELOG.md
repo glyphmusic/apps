@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.20.4 - 2026-12-18
+
+- New: stats for nerds. Open it from the "More options" menu in the player or the menu of the playing song to see codec, bitrate, sample rate, file size, buffer, dropouts, loudness and output device. The copy button puts everything on the clipboard.
+- Video mode is now a beta and off by default. While it is off, Glyph hides it in Now Playing and in the menus. Turn it on in Settings > Appearance > Beta.
+- Artist pages now show upcoming singles, EPs and albums when the catalog lists a release date. Tap the bell to get a reminder in Glyph on this device. Manage reminders under Notifications > Releases.
+- With "Install updates automatically" on, new versions install in the background. The update button at the top shows the download progress, then turns into a restart button.
+- The update button at the top is always a small icon now. Wide windows no longer show the old text with the version.
+- "What's new" shows whether each version is Stable or Latest.
+- Right-click a button at the top right (press and hold on phones), such as connection quality or notifications, to hide it until Glyph restarts. Connection quality and playback mode can also be set to always show there. The notification bell can stay hidden until you turn it back on in Settings > Notifications, which the web player now has too.
+- When YouTube plays on this device, connection quality now measures the way to YouTube instead of the way to status.glyph.my.
+- New releases come first in the notifications.
+- Labels that slide when they change, like the pickers on Home, no longer end in dots: long ones move to the next line. On phones, a long lyric line under the cover glides sideways so you can read all of it.
+- Non-music account sessions (Glyph ID and Glyph Browser) no longer appear in playback device lists, and "Download on another device" excludes Glyph Web, Wear OS, Glyph ID and Glyph Browser.
+
 ## 0.20.3 - 2026-12-17
 
 - On Windows, Glyph now quits properly when another program (such as an installer or `taskkill`) asks it to close. Before, it could keep playing with no window.

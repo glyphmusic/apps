@@ -27,7 +27,7 @@
 <style>
   .invites { display: flex; flex-direction: column; gap: 8px; }
   .inv {
-    display: flex; align-items: center; gap: 10px; min-width: 0; padding: 9px 14px; border-radius: 10px;
+    display: flex; align-items: center; gap: 10px; min-width: 0; padding: 9px 14px; border-radius: var(--corner-control);
     background: rgba(255, 255, 255, .045); border: 1px solid rgba(255, 255, 255, .07);
     text-align: left; transition: background-color .14s ease-out, border-color .14s ease-out;
   }

@@ -31,17 +31,31 @@ Implementation helpers: `Slide` (app.rs) for in/out panels,
 and register any running animation in the app's frame loop
 (`app.rs`, "keep rendering while ...") so frames keep coming.
 
+## Corner radii
+
+Use only these four tokens from `glyph-ui/src/app.css` across desktop, compact,
+Music and Liquid Glass. Do not add a radius, hardcode pixel corners in a
+component, or introduce a different scale for a single screen.
+
+| Token | Size | Use |
+| --- | --- | --- |
+| `--corner-sm` | 4 px | Small icons, badges, thumbnails up to 48 px |
+| `--corner-control` | 6 px | Buttons, inputs, navigation, menu rows |
+| `--corner-md` | 8 px | Album covers, cards, menus |
+| `--corner-lg` | 12 px | Dialogs, sheets, large panels |
+
+Use `var(...)` in CSS. For numeric props use 4, 6, 8 or 12 via `cornerPx`.
+Match placeholders and overlays to their content. Step down for inset
+surfaces. Use `0` on flush edges and `inherit` for matching layers.
+Keep artist pictures, avatars, play and adjacent save buttons, verified
+badges, colour swatches, dots, spinners, switches (track and knob) and rails
+fully round.
+Theme scaling and animation interpolation may vary these values at runtime.
+
 ## Look
 
 - Flat UI. Gradients and glow only in the page background; panels, text and
   buttons are flat: no shadows, no glow, no coloured borders.
-- Buttons are rounded squares, not circles or pills (desktop and phone).
-  Exceptions that stay round: play buttons, the add/save (plus, heart) buttons
-  next to them, and the verified badge. Corner by height: under 28 px 6, 28-38 px 8,
-  40-44 px 10, 46 px and up 12. An icon never sits in a circle: badges,
-  check marks and icon backgrounds are rounded squares too (4-6 px when tiny).
-  Only things without an icon stay round: artist pictures, avatars, switch
-  knobs, dots, spinners, colour swatches and progress bars.
 - No outlines: menus, panels, dialogs and settings have no border. They stand
   out by a solid (not see-through) fill. Settings blur the page behind them.
 - Errors are shown as a calm card (round alert icon, plain sentence, details

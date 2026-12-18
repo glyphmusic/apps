@@ -17,6 +17,7 @@ import type {
 import { SvelteMap } from "svelte/reactivity";
 import { listId, primaryArtist, rating, sameList, sameTrack, trackKey } from "./api/types";
 import { setLang, t, tf } from "./i18n.svelte";
+import { restartApp } from "./restart.svelte";
 import { applyUnavailableDelta, hydrateUnavailable } from "./unavailable.svelte";
 import { isElsewhere } from "./local-here.svelte";
 import { initPluginEvents } from "./settings/plugin-events.svelte";
@@ -87,6 +88,23 @@ class App {
   coverGeneration = $state(0);
   account = $state<Account | null>(null);
   update = $state<UpdateInfo | null>(null);
+  /** Bytes done and total while an update downloads, also in the background. */
+  updateProgress = $state<[number, number] | null>(null);
+  /** What the update button shows. Android installs through the system, so it never needs "restart". */
+  readonly updatePhase = $derived.by((): "available" | "downloading" | "restart" | null => {
+    if (!this.update) return null;
+    if (this.update.installed && this.platform !== "android") return "restart";
+    return this.updateProgress ? "downloading" : "available";
+  });
+  readonly updateLabel = $derived.by(() => {
+    if (!this.update) return "";
+    if (this.updatePhase === "restart") return t("update.installed");
+    if (this.updatePhase === "downloading") {
+      const [done, total] = this.updateProgress!;
+      return tf("update.downloading", { p: total > 0 ? Math.floor((done * 100) / total) : 0 });
+    }
+    return tf("update.badge", { v: this.update.version.replace(/^v/, "") });
+  });
   /** Soft, dismissible update prompt (overlays/UpdatePrompt.svelte). Shown
    *  automatically once per new version, or when the user taps the update badge. */
   updatePromptOpen = $state(false);
@@ -279,6 +297,8 @@ class App {
   /** Optional interactive feature guide modal (overlays/FeatureGuide.svelte). */
   featureGuide = $state(false);
   featureGuideTab = $state(0);
+  /** "Stats for nerds" window (overlays/NerdStats.svelte). */
+  nerdStats = $state(false);
   splash = $state(false);
   jamOpen = $state(false);
   sleep = $state<{ until: number | null; mins: number | null; endOfSong: boolean } | null>(null);
@@ -515,6 +535,7 @@ class App {
       }
     });
     api.on("update", (u) => this.applyUpdate(u));
+    api.on("update_progress", (p) => (this.updateProgress = p));
     const setOutdated = (o: { outdated: boolean; min: string | null; current: string } | null | undefined) => {
       this.outdated = o?.outdated ? { min: o.min ?? null, current: o.current } : null;
     };
@@ -597,10 +618,13 @@ class App {
 
   private applyUpdate(u: UpdateInfo | null) {
     this.update = u;
+    this.updateProgress = u?.installing ?? null;
     if (!u || this.outdated || inSideWindow()) {
       if (!u) this.updatePromptOpen = false;
       return;
     }
+    // Installs by itself in the background: the title bar button shows it, no window needed.
+    if (this.config?.updates.auto_install && u.can_self_install && this.platform !== "android") return;
     const ver = u.version.replace(/^v/, "");
     let dismissed: string | null = null;
     try { dismissed = localStorage.getItem("glyph.update_dismissed_version"); } catch {}
@@ -619,6 +643,20 @@ class App {
       if (off) localStorage.setItem("glyph.update_prompt_off", "1");
       else localStorage.removeItem("glyph.update_prompt_off");
     } catch {}
+  }
+
+  /** Turned on while a new version is already known: install it right away. */
+  setAutoInstall(on: boolean) {
+    void this.setConfig((c) => { c.updates.auto_install = on; });
+    if (on && this.updatePhase === "available" && this.update?.can_self_install) {
+      void backend().call("update_install").catch((e) => this.toastProblem(String(e)));
+    }
+  }
+
+  /** The update button: restarts once the new version is in place, else opens the prompt. */
+  runUpdateAction() {
+    if (this.updatePhase === "restart") void restartApp("app");
+    else this.openUpdatePrompt();
   }
 
   openUpdatePrompt() {
@@ -1452,9 +1490,18 @@ class App {
     }
     return backend().call("download", { tracks });
   }
-  /** Other devices of the signed-in account that can download (watches cannot). */
+  /** Other devices of the signed-in account that can download (watches, web, Glyph ID and Glyph Browser cannot). */
   get downloadDevices(): Device[] {
-    return this.account ? this.devices.filter((d) => d.kind === "account" && (d as Device & { platform?: string }).platform !== "wearos") : [];
+    if (!this.account) return [];
+    return this.devices.filter((d) => {
+      if (d.kind !== "account") return false;
+      const x = d as Device & { platform?: string; can_download?: boolean };
+      if (x.can_download === false) return false;
+      const p = (x.platform ?? "").trim().toLowerCase();
+      if (p === "wearos" || p === "web" || p === "browser") return false;
+      const n = d.name.trim().toLowerCase();
+      return !n.startsWith("glyph web") && !n.startsWith("glyph id") && !n.startsWith("glyph browser");
+    });
   }
   /** Download button, right-click or long press: pick this device or another one of the account. */
   openDownloadMenu(e: MouseEvent, tracks: Track[]) {

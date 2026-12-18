@@ -75,7 +75,7 @@
     align-items: center;
     gap: 9px;
     padding: 12px;
-    border-radius: 10px;
+    border-radius: var(--corner-control);
     background: #0b0b0b;
     border: 0;
     transition: border-color .15s ease-out, background-color .15s ease-out, transform .15s var(--ease);
@@ -108,7 +108,7 @@
   .query {
     width: 68%;
     height: 4px;
-    border-radius: 2px;
+    border-radius: var(--corner-sm);
     background: rgba(255, 255, 255, .24);
   }
   .opt.on .query { background: rgba(255, 255, 255, .42); }
@@ -130,7 +130,7 @@
   .yt-tile {
     width: 38px;
     height: 28px;
-    border-radius: 7px;
+    border-radius: var(--corner-control);
     background: rgba(255, 255, 255, .08);
     display: grid;
     place-items: center;
@@ -140,7 +140,7 @@
   .node {
     width: 28px;
     height: 28px;
-    border-radius: 7px;
+    border-radius: var(--corner-control);
     background: rgba(255, 255, 255, .06);
     display: grid;
     place-items: center;
@@ -151,7 +151,7 @@
   .line {
     flex: 1;
     height: 2px;
-    border-radius: 1px;
+    border-radius: 999px;
     background: rgba(255, 255, 255, .18);
   }
   .opt.on .line { background: var(--accent); opacity: .75; }

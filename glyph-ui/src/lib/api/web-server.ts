@@ -128,6 +128,7 @@ export interface PlaybackOutputWire {
     name: string;
     platform: string;
     current: boolean;
+    service?: string;
     last_seen?: number;
     created_at?: number;
     approximate_location?: string | null;

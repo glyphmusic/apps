@@ -32,6 +32,14 @@ Write-Host "1/2 Marking $tag as Latest (stable) on glyphmusic/apps..."
 gh release edit $tag --repo glyphmusic/apps --prerelease=false --latest
 if ($LASTEXITCODE -ne 0) { throw "gh release edit failed" }
 
+# Listed as Stable in the app's "What's new" from the next build on.
+$stableFile = Join-Path $PSScriptRoot '..\glyph-ui\src\lib\stable-releases.json'
+$stable = @(Get-Content $stableFile -Raw | ConvertFrom-Json)
+if ($ver -notin $stable) {
+    ConvertTo-Json @(@($ver) + $stable) | Set-Content $stableFile
+    Write-Host "Added $ver to stable-releases.json: commit it with the next change."
+}
+
 Write-Host "2/2 Updating stable_app_version to $ver in remote D1 (server_settings)..."
 Push-Location $workerDir
 try {

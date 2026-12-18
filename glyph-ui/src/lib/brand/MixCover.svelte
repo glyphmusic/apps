@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { cornerPx } from "../corners";
   // Brand mix cover (docs/BRAND.md): ASCII field in the mix hue, the small
   // ASCII mark top left, a short label (what is in the mix) bottom left. Same look at every size
   // (Home card, mix page, search row); below 96 px only the mark shows.
@@ -27,7 +28,7 @@
   }
 </script>
 
-<span class="mc" style:width="{size}px" style:height="{size}px" style:border-radius={typeof radius === "number" ? `${radius}px` : radius} style:background={mixBg(hue)} style:--k2={k}>
+<span class="mc" style:width="{size}px" style:height="{size}px" style:border-radius={typeof radius === "number" ? cornerPx(radius) : radius} style:background={mixBg(hue)} style:--k2={k}>
   <canvas use:paint={{ s: size, hue, id }} aria-hidden="true"></canvas>
   <span class="bmk"><BrandMark small size="{Math.max(12, 22 * k)}px" /></span>
   {#if label && size >= 96}<span class="lbl" use:fitLabel={[label, size]}>{label}</span>{/if}

@@ -11,6 +11,8 @@ import { pwa } from "./pwa.svelte";
 export type DeviceX = Device & {
   /** Glyph apps: the platform it runs on ("windows", "android", ...). */
   platform?: string;
+  /** Glyph apps: whether this device supports offline downloads. */
+  can_download?: boolean;
   /** Network devices: "Google Cast", "Sonos", "DLNA", "MPD", "AirPlay". */
   protocol?: string;
   /** Glyph apps: what plays there ("Artist · Title") or null. */
@@ -32,8 +34,8 @@ export const platformIcon = (platform?: string) => platformIconFor(platform);
 export function platformIconFor(platform?: string, name?: string): string {
   const p = (platform ?? "").toLowerCase();
   const n = (name ?? "").toLowerCase();
-  // Glyph Web reports the OS it runs on, so its name tells it apart.
-  if (p === "web" || p === "browser" || n.startsWith("glyph web")) return "globe";
+  // Glyph Web, Glyph ID and Glyph Browser report the OS they run on, so their name tells them apart.
+  if (p === "web" || p === "browser" || n.startsWith("glyph web") || n.startsWith("glyph id") || n.startsWith("glyph browser")) return "globe";
   if (p === "android" || p === "ios") return "smartphone";
   if (p === "macos" || n.includes("macbook") || n.includes("laptop") || n.includes("thinkpad")) return "laptop";
   return "monitor";

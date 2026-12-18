@@ -63,10 +63,10 @@ h1,h2,h3,h4{margin:0 0 8px;font-weight:600}
 p{margin:0 0 8px;color:var(--dim)}
 a{color:var(--accent)}
 [data-action]{cursor:pointer}
-button{font:inherit;font-size:var(--sm);height:32px;padding:0 12px;border:0;border-radius:8px;background:#141414;color:var(--text);cursor:pointer}
+button{font:inherit;font-size:var(--sm);height:32px;padding:0 12px;border:0;border-radius:var(--corner-control);background:#141414;color:var(--text);cursor:pointer}
 button:hover{background:#222224}
 button.accent{background:var(--accent);color:#0d0d0d}
-input,select,textarea{font:inherit;font-size:var(--sm);border:0;border-radius:8px;background:#141414;color:var(--text);padding:0 10px;height:32px;box-sizing:border-box}
+input,select,textarea{font:inherit;font-size:var(--sm);border:0;border-radius:var(--corner-control);background:#141414;color:var(--text);padding:0 10px;height:32px;box-sizing:border-box}
 textarea{height:auto;padding:8px 10px}`;
   return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${csp}"><style>${css}</style><script>${BRIDGE}</script></head><body><div id="glyph-slot">${html}</div></body></html>`;
 }

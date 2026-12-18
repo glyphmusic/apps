@@ -306,7 +306,7 @@
     });
   });
 
-  const radius = $derived(Math.min(12, Math.max(8, coverSize * 0.06)));
+  const radius = 8;
 </script>
 
 {#snippet colHead(pinned: boolean)}
@@ -441,16 +441,16 @@
   .sv { display: flex; flex-direction: column; min-width: 0; padding-bottom: 20px; }
 
   .pin-anchor { position: sticky; top: 0; z-index: 20; height: 0; overflow: visible; margin: 0 calc(-1 * var(--page-x)); }
-  .pin-bar { border-radius: 14px; overflow: hidden; box-shadow: 0 12px 30px rgba(0, 0, 0, .55), inset 0 -1px 0 rgba(255, 255, 255, .06); animation: pin-drop .14s var(--ease); }
+  .pin-bar { border-radius: var(--corner-md); overflow: hidden; box-shadow: 0 12px 30px rgba(0, 0, 0, .55), inset 0 -1px 0 rgba(255, 255, 255, .06); animation: pin-drop .14s var(--ease); }
   @keyframes pin-drop { from { transform: translateY(-6px); } to { transform: none; } }
   .pin-top { height: 56px; padding: 0 var(--page-x); display: flex; align-items: center; gap: 12px; min-width: 0; }
   .pin-title { font-size: calc(18px * var(--k)); font-weight: 700; color: var(--text); min-width: 0; }
-  .pin-chip { display: inline-flex; align-items: center; gap: 6px; max-width: 160px; height: 26px; padding: 0 9px; border-radius: 99px; background: #202024; font-size: var(--xs); color: var(--text); }
+  .pin-chip { display: inline-flex; align-items: center; gap: 6px; max-width: 160px; height: 26px; padding: 0 9px; border-radius: var(--corner-sm); background: #202024; font-size: var(--xs); color: var(--text); }
   .pin-chip:hover { background: #2c2c32; }
   .pin-cols { padding: 0 var(--page-x); border-top: 1px solid rgba(255, 255, 255, .08); }
 
   /* Playlist-style full-bleed top hero */
-  .hero { position: relative; isolation: isolate; margin: -12px calc(-1 * var(--page-x)) 0; padding: 20px var(--page-x) 16px; border-radius: 14px 14px 0 0; display: flex; flex-direction: column; gap: 18px; }
+  .hero { position: relative; isolation: isolate; margin: -12px calc(-1 * var(--page-x)) 0; padding: 20px var(--page-x) 16px; border-radius: var(--corner-md) var(--corner-md) 0 0; display: flex; flex-direction: column; gap: 18px; }
   .hero-bg { position: absolute; inset: 0; border-radius: inherit; pointer-events: none; z-index: 0; transition: opacity .42s ease-out; }
   .hero-base.off { opacity: 0; }
   .hero-tint { opacity: 0; }

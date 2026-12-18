@@ -1773,6 +1773,7 @@ export class WebBackend implements Backend {
         return active;
       },
       set_sleep: () => undefined,
+      playback_stats: () => this.engine.stats(),
       set_private: (a) => { setPrivate(a.mins != null ? Number(a.mins) : null, Boolean(a.next_song)); },
       private_status: () => privateStatus(),
       set_audio_fx: (a) => {

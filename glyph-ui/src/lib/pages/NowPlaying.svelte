@@ -31,6 +31,7 @@
   import { saveMenu } from "./lists/actions";
   import { t, tf } from "../i18n.svelte";
   import { audioFx } from "../audio-fx.svelte";
+  import { videoBeta } from "../video-beta.svelte";
   import { fmtTime } from "../fmt";
   import { menuPoint, press, tip } from "../ui.svelte";
   import { rating } from "../api/types";
@@ -156,7 +157,7 @@
   <div class="zen" class:artist-zen={artistZen} oncontextmenu={npMenu}>
     {#if artistZen}
       <div class="zen-badge" class:bar-up={!app.npIdle} oncontextmenu={trackMenu}>
-        <Cover track={cur} size={64} radius={10} />
+        <Cover track={cur} size={64} radius={8} />
         <div class="zb-meta">
           <div class="zb-title"><SongTitle badges={false} rating={rating(cur)} track={cur}>{cur.title}</SongTitle></div>
           <div class="zb-sub">
@@ -169,7 +170,7 @@
       </div>
     {:else}
       <div class="np-song" oncontextmenu={trackMenu}>
-        <div class="cov-wrap" data-part="now-playing-cover"><Cover track={cur} size={cover} radius={12} /></div>
+        <div class="cov-wrap" data-part="now-playing-cover"><Cover track={cur} size={cover} radius={8} /></div>
         {@render meta()}
       </div>
     {/if}
@@ -185,7 +186,7 @@
       <div class="root" class:tight class:stacked style:--np-s={npScale}>
         <div class="wrap" data-part="now-playing-body">
           <div data-part="now-playing-controls" class="left" style:--cov="{cover}px">
-            <div class="cov-wrap" data-part="now-playing-cover" oncontextmenu={trackMenu}><Cover track={cur} size={cover} radius={14} /></div>
+            <div class="cov-wrap" data-part="now-playing-cover" oncontextmenu={trackMenu}><Cover track={cur} size={cover} radius={8} /></div>
             <div class="meta-row" data-part="now-playing-meta">
               <div class="meta left-align" oncontextmenu={trackMenu}>
                 <div data-part="player-title" class="title"><SongTitle badges={false} rating={rating(cur)} track={cur}>{cur.title}</SongTitle></div>
@@ -262,13 +263,19 @@
                       </button>
                       {#if sleepSub}<Flyout flip={sleepFlip} top={-5}><SleepBody onpick={() => (moreOpen = false)} /></Flyout>{/if}
                     </div>
-                    <button type="button" class="mi" role="menuitem" onpointerenter={() => (sleepSub = false)} onclick={() => { moreOpen = false; app.zen = false; app.lyricsOnly = false; app.videoMode = true; }}>
-                      <Icon name="tv" size={15} />
-                      <span>{t("np.mode.video")}</span>
-                    </button>
+                    {#if videoBeta.on}
+                      <button type="button" class="mi" role="menuitem" onpointerenter={() => (sleepSub = false)} onclick={() => { moreOpen = false; app.zen = false; app.lyricsOnly = false; app.videoMode = true; }}>
+                        <Icon name="tv" size={15} />
+                        <span>{t("np.mode.video")}</span>
+                      </button>
+                    {/if}
                     <button type="button" class="mi" role="menuitem" onpointerenter={() => (sleepSub = false)} onclick={() => { moreOpen = false; app.openWrongSong(cur); }}>
                       <Icon name="arrow-right-left" size={15} />
                       <span>{t("tip.wrong_song")}</span>
+                    </button>
+                    <button type="button" class="mi" class:on={app.nerdStats} role="menuitem" onpointerenter={() => (sleepSub = false)} onclick={() => { moreOpen = false; app.nerdStats = !app.nerdStats; }}>
+                      <Icon name="info" size={15} color={app.nerdStats ? "var(--accent)" : undefined} />
+                      <span>{t("nerd.title")}</span>
                     </button>
                   </div>
                 {/if}
@@ -320,7 +327,7 @@
   .vol { display: flex; align-items: center; gap: 10px; }
   .more-wrap { position: relative; flex: none; }
   .more-back { position: fixed; inset: 0; z-index: 29; }
-  .more-btn { width: 30px; height: 30px; display: grid; place-items: center; border-radius: 8px; color: var(--dim); transition: background-color .12s ease-out, color .12s ease-out; }
+  .more-btn { width: 30px; height: 30px; display: grid; place-items: center; border-radius: var(--corner-control); color: var(--dim); transition: background-color .12s ease-out, color .12s ease-out; }
   .more-btn:hover, .more-btn.open { background: var(--hover); color: var(--text); }
   .more-menu {
     position: absolute;
@@ -329,7 +336,7 @@
     z-index: 31;
     min-width: 210px;
     padding: 5px;
-    border-radius: 10px;
+    border-radius: var(--corner-md);
     background: #1f1f1f;
     box-shadow: 0 12px 32px rgba(0, 0, 0, .55);
     display: flex;
@@ -343,7 +350,7 @@
     width: 100%;
     height: 34px;
     padding: 0 10px;
-    border-radius: 7px;
+    border-radius: var(--corner-control);
     font-size: calc(13px * var(--k));
     color: rgba(255, 255, 255, .86);
     white-space: nowrap;

@@ -34,7 +34,7 @@
     font-size: var(--sm);
     color: var(--dim);
     cursor: pointer;
-    border-radius: 4px;
+    border-radius: var(--corner-sm);
   }
   input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: inherit; }
   label:hover { color: var(--text); }

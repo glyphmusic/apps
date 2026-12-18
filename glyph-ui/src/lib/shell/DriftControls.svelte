@@ -48,7 +48,7 @@
   .drift-controls { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5px; padding: 8px 0 2px; }
   button {
     background: color-mix(in srgb, currentColor 7%, transparent);
-    color: var(--text); padding: 7px; border-radius: 8px; font-size: var(--sm);
+    color: var(--text); padding: 7px; border-radius: var(--corner-control); font-size: var(--sm);
     font-weight: 550; overflow-wrap: anywhere; min-height: 32px;
   }
   button:hover, button.active { color: var(--accent); background: color-mix(in srgb, var(--accent) 15%, transparent); }

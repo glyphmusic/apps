@@ -65,7 +65,7 @@
 
 <style>
   .dim { position: fixed; inset: 0; z-index: 64; background: rgba(0, 0, 0, .62); }
-  .sheet { position: fixed; inset: auto 0 0; z-index: 65; max-width: var(--sheet-max); margin: auto; max-height: 88%; display: flex; flex-direction: column; background: #171719; border-radius: 16px 16px 0 0; padding-bottom: var(--safe-bottom, env(safe-area-inset-bottom)); overflow: hidden; }
+  .sheet { position: fixed; inset: auto 0 0; z-index: 65; max-width: var(--sheet-max); margin: auto; max-height: 88%; display: flex; flex-direction: column; background: #171719; border-radius: var(--corner-lg) var(--corner-lg) 0 0; padding-bottom: var(--safe-bottom, env(safe-area-inset-bottom)); overflow: hidden; }
   .sheet.settle { transition: transform .22s var(--ease); }
   .header { position: relative; flex: none; padding: 20px 52px 6px; display: flex; flex-direction: column; text-align: center; gap: 4px; touch-action: none; font-size: var(--sm); color: var(--dim); }
   .header b { font-size: calc(16px * var(--k)); color: var(--text); }

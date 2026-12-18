@@ -196,10 +196,10 @@
 </div>
 
 <style>
-  .ap { width: 100%; height: 100%; display: flex; flex-direction: column; background: rgba(12, 12, 12, .94); border-radius: 12px; overflow: hidden; }
+  .ap { width: 100%; height: 100%; display: flex; flex-direction: column; background: rgba(12, 12, 12, .94); border-radius: var(--corner-md); overflow: hidden; }
   .head { flex: none; display: flex; align-items: center; padding: 20px 10px 12px 16px; }
   .ttl { flex: 1; font-size: var(--lg); font-weight: 600; }
-  .search { flex: none; margin: 0 12px 10px; height: 34px; padding: 0 10px; display: flex; align-items: center; gap: 8px; border-radius: 8px; background: rgba(255, 255, 255, .06); transition: background-color .15s ease-out; cursor: text; }
+  .search { flex: none; margin: 0 12px 10px; height: 34px; padding: 0 10px; display: flex; align-items: center; gap: 8px; border-radius: var(--corner-control); background: rgba(255, 255, 255, .06); transition: background-color .15s ease-out; cursor: text; }
   .search:focus-within { background: rgba(255, 255, 255, .1); }
   .search input { flex: 1; min-width: 0; background: none; border: 0; font-size: var(--sm); color: var(--text); }
   .search input::placeholder { color: rgba(255, 255, 255, .4); }
@@ -208,7 +208,7 @@
   .pane { grid-area: 1 / 1; min-width: 0; }
   .px { padding: 0 6px; }
   .imp { padding: 4px 6px 12px; display: flex; flex-direction: column; gap: 10px; }
-  .imp-in { width: 100%; padding: 10px 12px; border-radius: 8px; background: rgba(255, 255, 255, .05); border: 0; outline: none; resize: vertical; font: inherit; font-size: var(--sm); color: var(--text); }
+  .imp-in { width: 100%; padding: 10px 12px; border-radius: var(--corner-control); background: rgba(255, 255, 255, .05); border: 0; outline: none; resize: vertical; font: inherit; font-size: var(--sm); color: var(--text); }
   .imp-in::placeholder { color: var(--faint); }
   .st { font-size: var(--xs); line-height: 1.45; }
   .err { display: flex; align-items: flex-start; gap: 6px; color: rgba(255, 255, 255, .8); }
@@ -217,7 +217,7 @@
   .ok { display: flex; align-items: center; gap: 6px; color: rgba(255, 255, 255, .75); }
   .bad { color: var(--dim); }
   .imp-act { display: flex; flex-wrap: wrap; gap: 8px; }
-  .row { display: flex; align-items: center; gap: 10px; height: 52px; padding: 0 6px; border-radius: 8px; cursor: pointer; transition: background-color .24s ease-out; }
+  .row { display: flex; align-items: center; gap: 10px; height: 52px; padding: 0 6px; border-radius: var(--corner-control); cursor: pointer; transition: background-color .24s ease-out; }
   .row.off { opacity: .4; }
   .row:hover { background: var(--card); transition-duration: .12s; }
   .tx { flex: 1; min-width: 0; display: flex; flex-direction: column; }
@@ -228,7 +228,7 @@
   .sheet .ttl { font-size: calc(20px * var(--k)); }
   .sheet .head :global(button), .sheet .row :global(.tb) { min-width: 44px; min-height: 44px; }
   .sheet .tabs :global(.o) { height: 38px; }
-  .sheet .search { height: 44px; border-radius: 12px; }
+  .sheet .search { height: 44px; border-radius: var(--corner-control); }
   .sheet .search input, .sheet .imp-in { font-size: 16px; }
   .sheet .row { height: 60px; padding-right: 0; }
   .sheet .t { font-size: var(--md); }

@@ -6,7 +6,7 @@
   // green dot 6, mono 11.5), Check for updates / Install / Restart buttons,
   // the status line (mono 11.5); then auto update, channel and the
   // introduction (opens onboarding); links (GitHub, X, Releases, Support) last.
-  import { onMount } from "svelte";
+  import { onMount, untrack } from "svelte";
   import { slide } from "svelte/transition";
   import { aboutLinks, loadAboutLinks, resolveAboutLinkIcon, resolveAboutLinkLabel, resolveAboutLinkUrl } from "../about-links.svelte";
   import { app } from "../state.svelte";
@@ -54,6 +54,9 @@
     if (s) Object.assign(u, s);
   }
   onMount(() => { if (web) return; sync(); const id = setInterval(() => u.installing && sync(), 700); return () => clearInterval(id); });
+
+  // An update that downloads in the background shows here too.
+  $effect(() => { void app.updatePhase; if (!web) untrack(() => void sync()); });
 
   async function check() {
     u.checking = true; u.error = null;
@@ -171,7 +174,7 @@
         </Row>
         {/if}
         <Row label={t("update.auto")} info={t("sp.about.auto.desc")}>
-          <Tog on={app.config.updates.auto_install} onchange={(v) => app.setConfig((c) => { c.updates.auto_install = v; })} label={t("update.auto")} />
+          <Tog on={app.config.updates.auto_install} onchange={(v) => app.setAutoInstall(v)} label={t("update.auto")} />
         </Row>
         <Row label={t("update.prompt_show")} info={t("update.prompt_show.desc")}>
           <Tog on={!app.updatePromptOff} onchange={(v) => app.setUpdatePromptOff(!v)} label={t("update.prompt_show")} />
@@ -251,28 +254,28 @@
   .card { display: flex; flex-direction: column; align-items: center; gap: 10px; }
   .nm { display: flex; align-items: center; gap: 8px; }
   .g { font-size: calc(20px * var(--k)); font-weight: 700; color: #fff; }
-  .ver { height: 20px; padding: 0 7px; display: flex; align-items: center; gap: 5px; border-radius: 6px; background: rgba(255, 255, 255, .08); }
+  .ver { height: 20px; padding: 0 7px; display: flex; align-items: center; gap: 5px; border-radius: var(--corner-control); background: rgba(255, 255, 255, .08); }
   .ver .mono { font-size: calc(11.5px * var(--k)); color: rgba(255, 255, 255, .85); }
   .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--ok); }
   .acts { padding-top: 6px; display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 8px; }
-  .chk { height: 34px; padding: 0 14px; display: flex; align-items: center; gap: 8px; border-radius: 8px; background: rgba(255, 255, 255, .08); font-size: calc(13.5px * var(--k)); color: #fff; transition: background-color .12s; }
+  .chk { height: 34px; padding: 0 14px; display: flex; align-items: center; gap: 8px; border-radius: var(--corner-sm); background: rgba(255, 255, 255, .08); font-size: calc(13.5px * var(--k)); color: #fff; transition: background-color .12s; }
   .chk:hover:not(:disabled) { background: rgba(255, 255, 255, .13); }
   .chk:disabled { opacity: .6; cursor: default; }
   .st { font-size: calc(11.5px * var(--k)); text-align: center; }
   .wn { display: flex; flex-direction: column; gap: 8px; width: 100%; max-width: 420px; text-align: left; }
   .wn-head { font-size: var(--sm); font-weight: 600; color: rgba(255, 255, 255, .85); }
   .links { padding: 20px 0 8px; display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
-  .pwa-ok { height: 30px; padding: 0 11px; border-radius: 999px; background: rgba(255, 255, 255, .07); display: inline-flex; align-items: center; gap: 6px; font-size: calc(12.5px * var(--k)); font-weight: 500; color: rgba(255, 255, 255, .86); }
+  .pwa-ok { height: 30px; padding: 0 11px; border-radius: var(--corner-control); background: rgba(255, 255, 255, .07); display: inline-flex; align-items: center; gap: 6px; font-size: calc(12.5px * var(--k)); font-weight: 500; color: rgba(255, 255, 255, .86); }
   .man { padding: 12px 0; font-size: calc(12.5px * var(--k)); color: rgba(255, 255, 255, .55); }
-  .re-box { padding: 10px 12px; border-radius: 10px; background: rgba(255, 255, 255, .04); display: flex; flex-direction: column; gap: 8px; }
+  .re-box { padding: 10px 12px; border-radius: var(--corner-md); background: rgba(255, 255, 255, .04); display: flex; flex-direction: column; gap: 8px; }
   .re-empty { font-size: calc(12.5px * var(--k)); color: rgba(255, 255, 255, .5); padding: 4px 2px; }
   .re-head { display: flex; align-items: center; justify-content: flex-end; gap: 6px; }
-  .re-act { display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 8px; border-radius: 6px; background: rgba(255, 255, 255, .06); font-size: calc(12px * var(--k)); color: rgba(255, 255, 255, .8); transition: background-color .12s; }
+  .re-act { display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 8px; border-radius: var(--corner-control); background: rgba(255, 255, 255, .06); font-size: calc(12px * var(--k)); color: rgba(255, 255, 255, .8); transition: background-color .12s; }
   .re-act:hover { background: rgba(255, 255, 255, .12); color: #fff; }
   .re-list { display: flex; flex-direction: column; gap: 6px; max-height: 220px; overflow: auto; }
-  .re-row { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 8px; background: rgba(255, 255, 255, .03); min-width: 0; }
+  .re-row { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: var(--corner-control); background: rgba(255, 255, 255, .03); min-width: 0; }
   .re-time { font-size: calc(11px * var(--k)); color: rgba(255, 255, 255, .45); flex: none; }
   .re-msg { flex: 1; min-width: 0; font-size: calc(12.5px * var(--k)); color: rgba(255, 255, 255, .82); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .re-cp { flex: none; width: 26px; height: 26px; border-radius: 6px; display: grid; place-items: center; color: rgba(255, 255, 255, .65); transition: background-color .12s, color .12s; }
+  .re-cp { flex: none; width: 26px; height: 26px; border-radius: var(--corner-control); display: grid; place-items: center; color: rgba(255, 255, 255, .65); transition: background-color .12s, color .12s; }
   .re-cp:hover { background: rgba(255, 255, 255, .08); color: #fff; }
 </style>

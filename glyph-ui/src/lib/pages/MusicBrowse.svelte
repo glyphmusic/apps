@@ -46,7 +46,7 @@
           aria-label={[active ? t(app.playing ? "common.pause" : "common.play") : t("ctx.radio"), track.title, track.artist].join(", ")}
           onclick={() => active ? app.togglePlay() : songRadio(track)}>
           <div class="art">
-            <Cover {track} size={192} radius={14} />
+            <Cover {track} size={192} radius={8} />
             <span class="listen">
               {#if active || loading}
                 <PlayGlyph {loading} playing={active && app.playing} size={20} button={40} color="white" />
@@ -127,8 +127,8 @@
   .grid :global([data-part="card-subtitle"]) { font-size: calc(14px * var(--k)); }
   .grid :global(.k.mono) { display: none; }
   .grid :global([data-part="card-art"]), .art { position: relative; width: 100%; height: auto; aspect-ratio: 1; }
-  .grid :global(.cv), .station :global(.cv) { width: 100% !important; height: 100% !important; border-radius: 14px !important; }
-  .station { display: flex; flex-direction: column; border-radius: 14px; text-align: left; }
+  .grid :global(.cv), .station :global(.cv) { width: 100% !important; height: 100% !important; border-radius: var(--corner-md) !important; }
+  .station { display: flex; flex-direction: column; border-radius: var(--corner-control); text-align: left; }
   .station:hover { background: var(--hover); }
   .station strong { margin-top: 7px; font-size: var(--md); font-weight: 600; }
   .station.active strong, .search { color: var(--accent); }

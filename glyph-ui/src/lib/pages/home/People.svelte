@@ -184,7 +184,7 @@
 <style>
   .people { min-width: 0; scroll-margin: 20px; }
   .field, .person, .identity, .follow { display: flex; align-items: center; gap: 12px; }
-  .field { margin: 10px 0 6px; height: 40px; padding: 0 12px; background: var(--hover); border-radius: 10px; }
+  .field { margin: 10px 0 6px; height: 40px; padding: 0 12px; background: var(--hover); border-radius: var(--corner-control); }
   .field:focus-within { background: var(--active); }
   input { appearance: none; border: 0; outline: none; flex: 1; background: transparent; color: var(--text); min-width: 0; font-size: var(--sm); }
   input::placeholder, .hint, .artists { color: var(--dim); font-size: var(--sm); font-weight: 500; }
@@ -192,14 +192,14 @@
   .placeholder { display: flex; gap: 12px; align-items: center; height: 60px; }
   .action { margin-left: auto; }
   .rows { container-type: inline-size; display: flex; flex-direction: column; gap: 2px; margin: 0 -8px; }
-  .person { animation: fade-in .2s var(--ease) both; padding: 0 8px; border-radius: 10px; }
-  .more { flex: none; display: grid; place-items: center; width: 32px; height: 32px; border-radius: 8px; color: var(--dim); }
+  .person { animation: fade-in .2s var(--ease) both; padding: 0 8px; border-radius: var(--corner-md); }
+  .more { flex: none; display: grid; place-items: center; width: 32px; height: 32px; border-radius: var(--corner-control); color: var(--dim); }
   .more:hover, .more:focus-visible { background: var(--active); color: var(--text); }
   .person:hover { background: var(--hover); }
   .identity { flex: 1; min-width: 0; text-align: left; padding: 8px 0; }
   .bio { display: grid; min-width: 0; gap: 2px; font-size: var(--md); font-weight: 600; }
   .match { color: var(--accent); font-size: var(--sm); font-weight: 600; }
-  .follow { gap: 5px; background: var(--text); color: rgb(var(--ink-inv)); border-radius: 8px;
+  .follow { gap: 5px; background: var(--text); color: rgb(var(--ink-inv)); border-radius: var(--corner-control);
     min-height: 32px; padding: 0 10px; font-size: var(--sm); font-weight: 600; }
   .follow.on { background: var(--active); color: var(--text); }
   @container (max-width: 380px) {

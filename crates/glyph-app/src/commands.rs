@@ -62,6 +62,47 @@ pub fn sound_frames(core: C, source: glyph_protocol::ProviderId, id: String) -> 
     core.player.as_ref().map_or(Value::Null, |p| serde_json::json!(p.sound_frames(source, id)))
 }
 
+/// "Stats for nerds": what plays right now, as the player sees it. Links can
+/// be signed, so only their host and quality leave this function.
+pub async fn playback_stats(core: C<'_>) -> Value {
+    use glyph_audio::http::Delivery;
+    let Some(rx) = core.player.as_ref().map(|p| p.stats()) else { return Value::Null };
+    let wait = std::time::Duration::from_millis(800);
+    let Ok(Ok(s)) = tokio::time::timeout(wait, rx.recv_async()).await else { return Value::Null };
+    let stream = s.stream.map(|s| {
+        let media = s.media;
+        let delivery = media.map(|m| m.source.delivery);
+        let link = reqwest::Url::parse(&s.url).ok().filter(|u| matches!(u.scheme(), "http" | "https"));
+        let bytes = media.and_then(|m| m.source.bytes).or(s.loaded.map(|l| l.1));
+        let secs = s.duration.map(|d| d.as_secs_f64()).filter(|d| *d > 0.0);
+        json!({
+            "delivery": delivery.map(|d| match d { Delivery::File => "file", Delivery::Cache => "cache", Delivery::Network => "network" }),
+            "host": link.as_ref().and_then(|u| u.host_str()),
+            "quality": link.as_ref().and_then(|u| u.query_pairs().find(|(k, _)| k == "quality").map(|(_, v)| v.into_owned())),
+            "path": link.is_none().then(|| s.url.strip_prefix("file://").unwrap_or(&s.url)),
+            "mime": s.mime,
+            "container": media.and_then(|m| m.source.container),
+            "codec": media.and_then(|m| m.codec),
+            "bits": media.and_then(|m| m.bits),
+            "channels": media.and_then(|m| m.channels),
+            "sample_rate": s.rate,
+            "bytes": bytes,
+            "bitrate": bytes.zip(secs).map(|(b, d)| (b as f64 * 8.0 / d).round()),
+            "loaded": s.loaded.map(|l| l.0),
+            "buffer": s.buffer.map(|b| b.as_secs_f64()),
+            "stalls": s.stalls,
+            "lufs": s.loudness.map(|l| l.lufs),
+            "peak_db": s.loudness.map(|l| l.peak_db),
+            "gain_db": s.gain_db,
+        })
+    });
+    json!({
+        "player": s.backend.map(|b| match b { glyph_audio::BackendKind::Native => "native", glyph_audio::BackendKind::Embed => "embed" }),
+        "stream": stream,
+        "output": s.output.map(|o| json!({ "name": o.name, "sample_rate": o.rate, "channels": o.channels })),
+    })
+}
+
 pub fn snapshot(core: C) -> Value {
     core.snapshot()
 }

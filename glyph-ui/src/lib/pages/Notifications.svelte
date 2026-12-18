@@ -7,6 +7,8 @@
   import IconButton from "../components/IconButton.svelte";
   import EmptyState from "../components/EmptyState.svelte";
   import NotifRow from "../components/NotifRow.svelte";
+  import UpcomingReleases from "./lists/UpcomingReleases.svelte";
+  import { pendingReminders } from "../release-reminders.svelte";
   import { app } from "../state.svelte";
   import { fadeEdges, fx } from "../ui.svelte";
   import { leave } from "../motion";
@@ -44,6 +46,7 @@
   const all = $derived(notificationItems());
   const unread = $derived(unreadCount());
   const visible = $derived(all.filter((item) => inGroup(item, notifUi.filter)));
+  const upcoming = $derived(notifUi.filter === "releases" ? pendingReminders() : []);
   const tabs: { id: Filter; label: string }[] = [
     { id: "all", label: "notif.filter.all" },
     { id: "invites", label: "notif.filter.invites" },
@@ -88,6 +91,7 @@
     {/if}
   </div>
 
+  <UpcomingReleases releases={upcoming} showArtist />
   {#if visible.length}
     <div class="list" in:fade={{ duration: 150 }} out:leave={{ duration: fx.reduce ? 0 : 200, x: 0 }}>
       {#each visible as item (item.id)}
@@ -100,7 +104,7 @@
         </div>
       {/each}
     </div>
-  {:else}
+  {:else if !upcoming.length}
     <div class="empty-wrap" in:fade={{ duration: 180, delay: fx.reduce ? 0 : 160 }}>
       <EmptyState icon="bell" title={t("notif.empty")} sub={t("notif.empty.sub")} />
     </div>
@@ -115,12 +119,12 @@
   .bar { display: flex; align-items: center; gap: 4px; }
   .tabs { flex: 1; min-width: 0; display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; }
   .tabs::-webkit-scrollbar { display: none; }
-  .tab { flex: none; white-space: nowrap; display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 12px; border-radius: 8px; background: rgba(255, 255, 255, .05); font-size: calc(13px * var(--k)); font-weight: 500; color: var(--dim); transition: background-color .14s ease-out, color .14s ease-out; }
+  .tab { flex: none; white-space: nowrap; display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 12px; border-radius: var(--corner-control); background: rgba(255, 255, 255, .05); font-size: calc(13px * var(--k)); font-weight: 500; color: var(--dim); transition: background-color .14s ease-out, color .14s ease-out; }
   .tab:hover { background: rgba(255, 255, 255, .09); color: #fff; }
   .tab.on { background: rgba(255, 255, 255, .14); color: #fff; font-weight: 600; }
   .cnt { font-size: calc(11.5px * var(--k)); color: rgba(255, 255, 255, .55); }
   .tab.on .cnt { color: rgba(255, 255, 255, .82); }
-  .list { --notif-ring: #141416; display: flex; flex-direction: column; gap: 2px; padding: 4px; border-radius: 14px; background: rgba(255, 255, 255, .035); }
+  .list { --notif-ring: #141416; display: flex; flex-direction: column; gap: 2px; padding: 4px; border-radius: var(--corner-md); background: rgba(255, 255, 255, .035); }
   :global(html.compact) .list { margin: 0 -8px; }
   .empty-wrap { padding: 36px 0; }
 </style>

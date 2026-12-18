@@ -3,7 +3,9 @@
   // notification on Android, a short pop-up in the app elsewhere); "In the
   // notification center" says which kinds show behind the bell.
   import { app } from "../state.svelte";
+  import { titleHidden } from "../shell/indicators.svelte";
   import { t } from "../i18n.svelte";
+  import { onWeb } from "../web";
   import type { NotificationsConfig } from "../api/types";
   import Row from "./Row.svelte";
   import Tog from "./Tog.svelte";
@@ -18,6 +20,7 @@
   };
   const n = $derived({ ...DEF, ...(app.config.notifications ?? {}) });
   function set(key: keyof NotificationsConfig, on: boolean) {
+    if (key === "bell" && on) titleHidden.notifications = false;
     app.setConfig((c) => { c.notifications = { ...DEF, ...(c.notifications ?? {}), [key]: on }; });
   }
 
@@ -28,12 +31,14 @@
     { label: "sp.notify.releases", desc: "sp.notify.releases.desc", push: "new_releases", center: "center_releases" },
     { label: "sp.notify.updates", desc: "sp.notify.updates.desc", push: "app_updates", center: "center_updates" },
   ] as const;
+  // The web player is always the newest version: no update notifications.
+  const kinds = KINDS.filter((k) => !onWeb() || k.push !== "app_updates");
 </script>
 
 <PluginHost page="notifications">
   <div class="col">
     <Group title={t("sp.notify.push")}>
-      {#each KINDS as k (k.push)}
+      {#each kinds as k (k.push)}
         <Row label={t(k.label)} info={t(k.desc)}>
           <Tog on={n[k.push]} onchange={(on) => set(k.push, on)} label={t(k.label)} />
         </Row>
@@ -44,7 +49,7 @@
       <Row label={t("sp.notify.bell")} info={t("sp.notify.bell.desc")}>
         <Tog on={n.bell} onchange={(on) => set("bell", on)} label={t("sp.notify.bell")} />
       </Row>
-      {#each KINDS as k (k.center)}
+      {#each kinds as k (k.center)}
         <Row label={t(k.label)} info={t("sp.notify.center.desc")}>
           <Tog on={n[k.center]} onchange={(on) => set(k.center, on)} label={t(k.label)} />
         </Row>

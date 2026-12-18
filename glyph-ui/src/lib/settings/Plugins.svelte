@@ -252,7 +252,7 @@
       <div class="cat-msg" transition:slide={{ duration: 160 }}>{catalogStatus}</div>
     {/if}
     {#if !pl.catalog}
-      <div class="sk">{#each [0, 1, 2, 3] as i}<div class="skr"><Skeleton w={44} h={44} radius={6} id={`pl-c${i}`} /><div class="skt"><Skeleton w="45%" h={12} radius={4} id={`pl-t${i}`} /><Skeleton w="25%" h={10} radius={4} id={`pl-a${i}`} /></div></div>{/each}</div>
+      <div class="sk">{#each [0, 1, 2, 3] as i}<div class="skr"><Skeleton w={44} h={44} radius={4} id={`pl-c${i}`} /><div class="skt"><Skeleton w="45%" h={12} radius={4} id={`pl-t${i}`} /><Skeleton w="25%" h={10} radius={4} id={`pl-a${i}`} /></div></div>{/each}</div>
     {:else}
       {#if query.trim() && !checkedHits.length && !communityHits.length}
         <div class="empty">{tf("plugins.no_match", { q: query.trim() })}</div>
@@ -345,10 +345,10 @@
 <style>
   .col { display: flex; flex-direction: column; }
   .pr { position: relative; display: flex; align-items: center; gap: 12px; padding: 14px 0; }
-  .pr::before { content: ""; position: absolute; inset: 4px -10px; border-radius: 10px; pointer-events: none; transition: background-color .12s; }
+  .pr::before { content: ""; position: absolute; inset: 4px -10px; border-radius: var(--corner-md); pointer-events: none; transition: background-color .12s; }
   .pr:hover::before { background: rgba(255, 255, 255, .045); }
   .open, .pc { position: relative; }
-  .open { flex: 1; min-width: 0; display: flex; align-items: center; gap: 14px; border-radius: 8px; }
+  .open { flex: 1; min-width: 0; display: flex; align-items: center; gap: 14px; border-radius: var(--corner-control); }
   .open:focus-visible { outline: none; }
   .px { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
   .pn, .ps { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -359,9 +359,9 @@
   .none { padding: 36px 0; display: flex; flex-direction: column; align-items: center; gap: 10px; }
   .nt { font-size: calc(14px * var(--k)); font-weight: 500; color: #fff; }
   .nd { font-size: calc(12.5px * var(--k)); color: rgba(255, 255, 255, .55); }
-  .check-updates { display: inline-flex; align-items: center; gap: 6px; padding: 5px 8px; border-radius: 7px; color: rgba(255,255,255,.68); font-size: calc(13px * var(--k)); }
+  .check-updates { display: inline-flex; align-items: center; gap: 6px; padding: 5px 8px; border-radius: var(--corner-control); color: rgba(255,255,255,.68); font-size: calc(13px * var(--k)); }
   .check-updates:hover:enabled { color: #fff; background: rgba(255,255,255,.06); }
-  .foot { position: relative; margin-top: 0; padding: 10px 0 0; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; border-radius: 6px; }
+  .foot { position: relative; margin-top: 0; padding: 10px 0 0; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; border-radius: var(--corner-control); }
   .foot.catalog::before { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 1px; background: rgba(255, 255, 255, .06); pointer-events: none; }
   .foot.lit { animation: fflash 1.8s linear forwards; }
   @keyframes fflash { 0%, 39% { background: rgba(var(--accent-rgb, 255, 95, 210), .12); } 100% { background: transparent; } }
@@ -370,10 +370,10 @@
   .fbtn { display: inline-flex; align-items: center; gap: 6px; font-size: calc(12px * var(--k)); color: rgba(255, 255, 255, .48); transition: color .12s; padding: 2px 0; }
   .fbtn:hover { color: rgba(255, 255, 255, .92); }
   .fsep { font-size: calc(12px * var(--k)); color: rgba(255, 255, 255, .2); user-select: none; }
-  .bar { padding-top: 6px; display: flex; flex-wrap: wrap; align-items: center; gap: 10px; border-radius: 8px; }
+  .bar { padding-top: 6px; display: flex; flex-wrap: wrap; align-items: center; gap: 10px; border-radius: var(--corner-md); }
   .bar.lit { animation: fflash 1.8s linear forwards; }
   .cat-msg { padding-top: 8px; font-size: calc(12px * var(--k)); color: rgba(255, 255, 255, .48); }
-  .srch { flex: 1 1 200px; min-width: 200px; height: 34px; padding: 0 10px; display: flex; align-items: center; gap: 8px; border-radius: 8px; background: rgba(255, 255, 255, .06); }
+  .srch { flex: 1 1 200px; min-width: 200px; height: 34px; padding: 0 10px; display: flex; align-items: center; gap: 8px; border-radius: var(--corner-control); background: rgba(255, 255, 255, .06); }
   .srch input { flex: 1; min-width: 0; border: 0; outline: 0; background: none; font-size: calc(13px * var(--k)); color: #fff; }
   .paused .pv { display: flex; opacity: .4; filter: grayscale(1); }
   .paused .pn { color: rgba(255, 255, 255, .45); }
@@ -389,7 +389,7 @@
   .bt { flex: 1; min-width: 0; font-size: calc(12.5px * var(--k)); line-height: 18px; color: rgba(255, 255, 255, .5); }
   .about { flex: none; font-size: calc(12.5px * var(--k)); color: rgba(255, 255, 255, .6); transition: color .12s; }
   .about:hover { color: #fff; }
-  .dropzone { position: fixed; inset: 12px; z-index: 50; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; border-radius: 14px; border: 1.5px dashed rgba(var(--accent-rgb, 255, 95, 210), .7); background: rgba(10, 10, 12, .82); pointer-events: none; }
+  .dropzone { position: fixed; inset: 12px; z-index: 50; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; border-radius: var(--corner-md); border: 1.5px dashed rgba(var(--accent-rgb, 255, 95, 210), .7); background: rgba(10, 10, 12, .82); pointer-events: none; }
   .dt { font-size: calc(14px * var(--k)); font-weight: 500; color: #fff; }
   .dd { font-size: calc(12.5px * var(--k)); color: rgba(255, 255, 255, .55); }
   .wn { padding-top: 10px; font-size: calc(12.5px * var(--k)); color: var(--warn); }

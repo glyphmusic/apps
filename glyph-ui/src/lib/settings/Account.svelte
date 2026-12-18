@@ -338,7 +338,7 @@
   .ways { width: 320px; max-width: 100%; display: flex; flex-direction: column; gap: 10px; }
   .ways.touch { width: 100%; }
   .ways :global(.wide), .form :global(.wide) { width: 100%; height: 40px; }
-  .pb { height: 38px; width: 100%; display: flex; align-items: center; justify-content: center; gap: 6px; border-radius: 8px; background: var(--text); color: #000; font-size: var(--sm); font-weight: 600; transition: opacity .12s; }
+  .pb { height: 38px; width: 100%; display: flex; align-items: center; justify-content: center; gap: 6px; border-radius: var(--corner-control); background: var(--text); color: #000; font-size: var(--sm); font-weight: 600; transition: opacity .12s; }
   .ways .pb { height: 40px; }
   .pb:hover { opacity: .88; }
   .form { width: 360px; max-width: 100%; display: flex; flex-direction: column; gap: 10px; }
@@ -357,11 +357,11 @@
   .lnk { padding-top: 14px; font-size: calc(12.5px * var(--k)); color: rgba(255, 255, 255, .5); transition: color .12s; }
   .lnk.c { padding-top: 10px; text-align: center; }
   .lnk:hover { color: rgba(255, 255, 255, .9); }
-  .warnbox { padding: 12px; border-radius: 8px; background: color-mix(in srgb, var(--warn) 12%, transparent); font-size: calc(12.5px * var(--k)); color: var(--warn); }
+  .warnbox { padding: 12px; border-radius: var(--corner-md); background: color-mix(in srgb, var(--warn) 12%, transparent); font-size: calc(12.5px * var(--k)); color: var(--warn); }
   .wb { padding-top: 4px; display: flex; gap: 8px; }
   .wait { width: 420px; max-width: 100%; display: flex; flex-direction: column; }
   .wt { font-size: calc(13px * var(--k)); color: rgba(255, 255, 255, .75); }
-  .codebox { margin: 8px 0; padding: 14px 0; display: flex; justify-content: center; border-radius: 8px; border: 1px dashed rgba(255, 255, 255, .25); font-size: calc(24px * var(--k)); color: #fff; }
+  .codebox { margin: 8px 0; padding: 14px 0; display: flex; justify-content: center; border-radius: var(--corner-md); border: 1px dashed rgba(255, 255, 255, .25); font-size: calc(24px * var(--k)); color: #fff; }
   .hint { font-size: calc(12.5px * var(--k)); color: rgba(255, 255, 255, .55); }
   .hint.warnc { padding-top: 8px; color: var(--warn); }
   .wf { padding-top: 12px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
@@ -370,7 +370,7 @@
   .dim13 { font-size: calc(13px * var(--k)); color: rgba(255, 255, 255, .55); }
   .ok13 { font-size: calc(13px * var(--k)); color: var(--ok); }
   .priv { padding-top: 14px; font-size: calc(12px * var(--k)); color: rgba(255, 255, 255, .4); }
-  .dicon { width: 40px; height: 40px; border-radius: 8px; background: rgba(255, 255, 255, .04); display: grid; place-items: center; }
+  .dicon { width: 40px; height: 40px; border-radius: var(--corner-md); background: rgba(255, 255, 255, .04); display: grid; place-items: center; }
   .dicon.cur { background: color-mix(in srgb, var(--accent) 14%, transparent); }
   .dvh { display: flex; align-items: center; gap: 10px; }
   .dva { padding-top: 16px; }
@@ -379,14 +379,14 @@
   .pfp-btn:disabled { cursor: wait; }
   .pfp-ov { position: absolute; inset: 0; display: grid; place-items: center; background: rgba(0, 0, 0, .55); opacity: 0; transition: opacity .12s ease-out; pointer-events: none; }
   .pfp-btn:hover .pfp-ov, .pfp-btn:focus-visible .pfp-ov, .pfp-ov.busy { opacity: 1; }
-  .sync-btn { flex: none; width: 32px; height: 32px; display: grid; place-items: center; border-radius: 8px; background: rgba(255, 255, 255, .09); transition: background-color .12s ease-out, opacity .12s ease-out; }
+  .sync-btn { flex: none; width: 32px; height: 32px; display: grid; place-items: center; border-radius: var(--corner-control); background: rgba(255, 255, 255, .09); transition: background-color .12s ease-out, opacity .12s ease-out; }
   .sync-btn:hover { background: rgba(255, 255, 255, .14); }
   .sync-btn:active { background: rgba(255, 255, 255, .19); }
   .sync-btn:disabled { opacity: .6; pointer-events: none; }
   .sync-btn .spin { display: inline-flex; animation: sync-spin 1s linear infinite; }
   @keyframes sync-spin { to { transform: rotate(360deg); } }
   .store { display: flex; align-items: center; gap: 10px; }
-  .bar { width: 120px; height: 6px; border-radius: 3px; background: rgba(255, 255, 255, .1); overflow: hidden; }
-  .fill { display: block; height: 100%; border-radius: 3px; background: var(--accent); }
+  .bar { width: 120px; height: 6px; border-radius: 999px; background: rgba(255, 255, 255, .1); overflow: hidden; }
+  .fill { display: block; height: 100%; border-radius: 999px; background: var(--accent); }
   .fill.full { background: var(--danger); }
 </style>

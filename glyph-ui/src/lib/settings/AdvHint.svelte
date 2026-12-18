@@ -98,7 +98,7 @@
   .pill {
     height: 24px;
     padding: 0 8px;
-    border-radius: 6px;
+    border-radius: var(--corner-control);
     background: rgba(255, 255, 255, .06);
     display: inline-flex;
     align-items: center;
@@ -113,14 +113,14 @@
 
   /* The fold is one card, shut or open: the bar never has a fill of its own
      (no square corners can show), the card brightens on hover while shut. */
-  .fold { display: flex; flex-direction: column; margin-top: 8px; border-radius: 12px; background: rgba(255, 255, 255, .035); transition: background-color .15s ease-out; }
+  .fold { display: flex; flex-direction: column; margin-top: 8px; border-radius: var(--corner-md); background: rgba(255, 255, 255, .035); transition: background-color .15s ease-out; }
   .fold:not(.open):has(.bar:hover) { background: rgba(255, 255, 255, .07); }
   .fold:not(.open):has(.bar:active) { background: rgba(255, 255, 255, .09); }
   .bar {
     width: 100%;
     min-height: 38px;
     padding: 8px 12px;
-    border-radius: 10px;
+    border-radius: var(--corner-control);
     background: rgba(255, 255, 255, .035);
     display: flex;
     align-items: center;
@@ -130,10 +130,10 @@
   }
   .bar:hover { background: rgba(255, 255, 255, .07); }
   .bar:active { background: rgba(255, 255, 255, .09); }
-  .fold .bar, .fold .bar:hover, .fold .bar:active { min-height: 42px; padding: 8px 16px; border-radius: 12px; background: none; }
+  .fold .bar, .fold .bar:hover, .fold .bar:active { min-height: 42px; padding: 8px 16px; border-radius: var(--corner-md); background: none; }
   .global-bar { margin-top: 8px; }
-  .fold:global(.joined), .global-bar:global(.joined) { border-radius: 0 0 12px 12px; border-top: 1px solid rgba(255, 255, 255, .06); }
-  .fold:global(.joined) .bar { border-radius: 0 0 12px 12px; }
+  .fold:global(.joined), .global-bar:global(.joined) { border-radius: 0 0 var(--corner-md) var(--corner-md); border-top: 1px solid rgba(255, 255, 255, .06); }
+  .fold:global(.joined) .bar { border-radius: 0 0 var(--corner-md) var(--corner-md); }
   .fold.open:global(.joined) .bar { border-radius: 0; }
   /* The card above squares its lower corners for as long as the bar sits
      right under it (pure CSS, so it holds through re-renders). */

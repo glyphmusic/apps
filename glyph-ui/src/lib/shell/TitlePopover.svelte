@@ -11,8 +11,8 @@
   import NotifRow from "../components/NotifRow.svelte";
   import { app } from "../state.svelte";
   import { t, tf } from "../i18n.svelte";
-  import { gstatus, inspectLatency, statusHost } from "../glyph-status.svelte";
-  import { connectionInfo, modeLabel, type TitlePop } from "./indicators.svelte";
+  import { gstatus } from "../glyph-status.svelte";
+  import { connectionInfo, inspectConnection, modeLabel, type TitlePop } from "./indicators.svelte";
   import { onWeb } from "../web";
   import { PLAY_PARTS, partLocal, playMode, reportedDown, setPartLocal, setPlayMode, tempLocalParts } from "../play-mode.svelte";
   import { adv } from "../settings/advanced.svelte";
@@ -22,7 +22,7 @@
   let { kind, anchor, onclose }: TitlePop & { onclose: () => void } = $props();
   const info = $derived(connectionInfo());
   $effect(() => {
-    if (kind === "connection") return inspectLatency();
+    if (kind === "connection") return inspectConnection();
   });
 
   let card: HTMLDivElement | undefined = $state();
@@ -163,7 +163,7 @@
     </div>
   {:else if kind === "connection"}
     <div class="svc connection">
-      <span class="trunc">{statusHost()}</span>
+      <span class="trunc">{info.host}</span>
       <span class="st {info.state}">{info.label}</span>
     </div>
     {#if info.ms !== undefined}
@@ -240,15 +240,15 @@
 </div>
 
 <style>
-  .pop { --local: hsl(212 95% 62%); position: fixed; z-index: 90; padding: 14px 16px 14px; border-radius: 14px; background: #202024; border: 1px solid rgba(255, 255, 255, .07); box-shadow: 0 20px 48px rgba(0, 0, 0, .72); display: flex; flex-direction: column; gap: 8px; }
+  .pop { --local: hsl(212 95% 62%); position: fixed; z-index: 90; padding: 14px 16px 14px; border-radius: var(--corner-md); background: #202024; border: 1px solid rgba(255, 255, 255, .07); box-shadow: 0 20px 48px rgba(0, 0, 0, .72); display: flex; flex-direction: column; gap: 8px; }
   .arrow { position: absolute; top: -13px; margin-left: -16px; display: block; overflow: visible; pointer-events: none; }
   .head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
   .head-r { display: flex; align-items: center; gap: 6px; flex: none; }
-  .mark-all { height: 24px; padding: 0 8px; border-radius: 6px; font-size: calc(11.5px * var(--k)); font-weight: 500; color: var(--dim); transition: background-color .12s, color .12s; }
+  .mark-all { height: 24px; padding: 0 8px; border-radius: var(--corner-control); font-size: calc(11.5px * var(--k)); font-weight: 500; color: var(--dim); transition: background-color .12s, color .12s; }
   .mark-all:hover { background: rgba(255, 255, 255, .08); color: #fff; }
   .nlist { display: flex; flex-direction: column; gap: 2px; max-height: min(400px, calc(100vh - 180px)); overflow-y: auto; scrollbar-width: none; margin: 2px -8px 0; padding: 0 2px; }
   .empty { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 18px 8px 14px; text-align: center; }
-  .empty-ic { width: 38px; height: 38px; border-radius: 10px; display: grid; place-items: center; background: rgba(255, 255, 255, .06); color: var(--dim); margin-bottom: 4px; }
+  .empty-ic { width: 38px; height: 38px; border-radius: var(--corner-md); display: grid; place-items: center; background: rgba(255, 255, 255, .06); color: var(--dim); margin-bottom: 4px; }
   .empty-t { font-size: calc(13px * var(--k)); font-weight: 600; color: rgba(255, 255, 255, .9); }
   .empty-s { font-size: calc(12px * var(--k)); color: var(--dim); line-height: 1.4; }
   .nlist::-webkit-scrollbar { display: none; }
@@ -257,13 +257,13 @@
   .more.wide { flex: 1; justify-content: center; }
   .more.sq { flex: none; width: 34px; padding: 0; justify-content: center; }
   .title { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: calc(14px * var(--k)); font-weight: 600; color: rgba(255, 255, 255, .95); }
-  .x { width: 24px; height: 24px; border-radius: 6px; display: grid; place-items: center; color: rgba(255, 255, 255, .45); transition: background-color .12s, color .12s; flex: none; }
+  .x { width: 24px; height: 24px; border-radius: var(--corner-control); display: grid; place-items: center; color: rgba(255, 255, 255, .45); transition: background-color .12s, color .12s; flex: none; }
   .x:hover { background: rgba(255, 255, 255, .08); color: #fff; }
   .body { margin: 0; font-size: calc(12.5px * var(--k)); line-height: 1.48; color: rgba(255, 255, 255, .64); overflow-wrap: anywhere; }
   .body.temp { display: flex; gap: 8px; align-items: flex-start; color: rgba(255, 255, 255, .82); }
   .body.temp :global(.ic) { flex: none; margin-top: 2px; color: var(--local); }
   .opts { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 4px; }
-  .opt { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 11px 6px; border-radius: 10px; background: rgba(255, 255, 255, .04); font-size: calc(12px * var(--k)); color: rgba(255, 255, 255, .7); white-space: nowrap; min-width: 0; transition: background-color .12s, color .12s; }
+  .opt { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 11px 6px; border-radius: var(--corner-control); background: rgba(255, 255, 255, .04); font-size: calc(12px * var(--k)); color: rgba(255, 255, 255, .7); white-space: nowrap; min-width: 0; transition: background-color .12s, color .12s; }
   .opt:hover { background: rgba(255, 255, 255, .09); color: #fff; }
   /* No outlines (like the Settings pickers): the picked one is the lighter one. */
   .opt.on { background: rgba(255, 255, 255, .13); color: #fff; font-weight: 600; }
@@ -271,12 +271,12 @@
   .parts { display: flex; flex-direction: column; gap: 8px; margin-top: 4px; }
   .part { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
   .pl { font-size: calc(12.5px * var(--k)); color: rgba(255, 255, 255, .8); min-width: 0; }
-  .seg { flex: none; display: flex; padding: 2px; gap: 2px; border-radius: 8px; background: rgba(255, 255, 255, .05); }
-  .seg button { display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 9px; border-radius: 6px; font-size: calc(12px * var(--k)); color: rgba(255, 255, 255, .55); transition: background-color .12s, color .12s; }
+  .seg { flex: none; display: flex; padding: 2px; gap: 2px; border-radius: var(--corner-md); background: rgba(255, 255, 255, .05); }
+  .seg button { display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 9px; border-radius: var(--corner-control); font-size: calc(12px * var(--k)); color: rgba(255, 255, 255, .55); transition: background-color .12s, color .12s; }
   .seg button:hover { color: #fff; }
   .seg button.on { background: rgba(255, 255, 255, .12); color: #fff; }
   .seg button.on.loc { color: var(--local); }
-  .svcs { list-style: none; margin: 2px 0 0; padding: 0; display: flex; flex-direction: column; border-radius: 10px; background: rgba(255, 255, 255, .04); overflow: hidden; }
+  .svcs { list-style: none; margin: 2px 0 0; padding: 0; display: flex; flex-direction: column; border-radius: var(--corner-md); background: rgba(255, 255, 255, .04); overflow: hidden; }
   .svc { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 11px; font-size: calc(12.5px * var(--k)); color: rgba(255, 255, 255, .88); }
   .svc:not(:last-child) { border-bottom: 1px solid rgba(255, 255, 255, .06); }
   .svc-name { display: flex; align-items: center; gap: 8px; min-width: 0; }
@@ -286,11 +286,11 @@
   .st { flex: none; white-space: nowrap; font-size: calc(12px * var(--k)); font-weight: 500; }
   .st.down, .st.poor, .st.offline, .st.unreachable { color: var(--danger); }
   .st.slow { color: var(--warn); }
-  .connection { padding: 0; color: var(--dim); }
+  .svc.connection { padding: 0; border-bottom: 0; color: var(--dim); }
   .connection .st { white-space: normal; max-width: 62%; text-align: right; }
   .connection .slow { color: #ffa047; }
   .connection .good { color: var(--ok); }
   .svc strong { font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
-  .more { align-self: flex-start; display: inline-flex; align-items: center; gap: 4px; height: 29px; margin-top: 4px; padding: 0 11px; border-radius: 8px; background: rgba(255, 255, 255, .06); font-size: calc(12px * var(--k)); color: rgba(255, 255, 255, .8); transition: background-color .12s, color .12s; }
+  .more { align-self: flex-start; display: inline-flex; align-items: center; gap: 4px; height: 29px; margin-top: 4px; padding: 0 11px; border-radius: var(--corner-control); background: rgba(255, 255, 255, .06); font-size: calc(12px * var(--k)); color: rgba(255, 255, 255, .8); transition: background-color .12s, color .12s; }
   .more:hover { background: rgba(255, 255, 255, .11); color: #fff; }
 </style>

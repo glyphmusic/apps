@@ -141,6 +141,15 @@ pub fn clear_cache() {
     let _ = clear_cache_with(|| Ok::<(), ()>(()));
 }
 
+/// Bytes of `url` stored so far and its full size, for an open stream.
+/// Never waits: a busy entry counts as unknown.
+pub fn loaded_bytes(url: &str) -> Option<(u64, u64)> {
+    let path = path_for(url)?;
+    let entry = entries_map().try_lock().ok()?.get(&path)?.clone();
+    let st = entry.try_lock().ok()?;
+    st.valid.then(|| (st.ranges.iter().map(|(a, b)| b - a).sum(), st.total))
+}
+
 /// Stops caching `url` (a long track) and drops what was already stored.
 pub fn skip_cache(url: &str) {
     let Some(path) = path_for(url) else { return };

@@ -20,7 +20,7 @@
 </button>
 
 <style>
-  .rc { flex: none; padding: 8px; border-radius: 10px; display: flex; flex-direction: column; gap: 4px; transition: background-color .12s ease-out; }
+  .rc { flex: none; padding: 8px; border-radius: var(--corner-control); display: flex; flex-direction: column; gap: 4px; transition: background-color .12s ease-out; }
   .rc:hover { background: rgba(255, 255, 255, .05); }
   .tl { padding-top: 4px; font-size: var(--md); font-weight: 500; color: var(--text); }
   .lb { font-size: calc(11px * var(--k)); color: var(--faint); }

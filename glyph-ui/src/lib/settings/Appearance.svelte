@@ -32,6 +32,7 @@
   import HomeSettings from "./HomeSettings.svelte";
   import { playerAt, sideRight } from "../layout.svelte";
   import { pins, setPinned } from "../shell/indicators.svelte";
+  import { setVideoBeta, videoBeta } from "../video-beta.svelte";
   let { sub = 0 }: { sub?: number } = $props();
   onMount(() => { if (!onWeb() && !pl.loaded) loadPlugins(); });
 
@@ -72,6 +73,11 @@
   <HomeSettings />
 {:else if sub === 2}
   <div class="col">
+    <Rows>
+      <Row label={t("sp.video")} info={t("sp.video.desc")}>
+        <Tog label={t("sp.video")} on={videoBeta.on} onchange={setVideoBeta} />
+      </Row>
+    </Rows>
     {#if !mobile}
       <VisualCard alwaysVisible label={t("glass.music")}>
         {#snippet right()}

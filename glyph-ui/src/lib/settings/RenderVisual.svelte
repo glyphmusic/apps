@@ -84,7 +84,7 @@
   .grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; }
   .opt {
     display: flex; flex-direction: column; gap: 10px; padding: 12px;
-    border-radius: 10px; background: #0b0b0b; border: 0;
+    border-radius: var(--corner-control); background: #0b0b0b; border: 0;
     text-align: left;
     transition: border-color .15s ease-out, background-color .15s ease-out, transform .15s var(--ease), opacity .15s ease-out;
   }
@@ -96,7 +96,7 @@
   .opt.locked:hover { background: #0b0b0b; }
   .opt.locked:active { transform: none; }
 
-  .stage { position: relative; height: 74px; border-radius: 7px; overflow: hidden; background: #050505; }
+  .stage { position: relative; height: 74px; border-radius: var(--corner-md); overflow: hidden; background: #050505; }
   .glow {
     position: absolute; inset: -20% -10%;
     background: radial-gradient(60% 55% at 62% 40%, rgba(var(--accent-rgb, 255, 95, 210), .55), rgba(var(--accent-rgb, 255, 95, 210), 0) 70%);
@@ -108,7 +108,7 @@
     color: rgba(255, 255, 255, .55); white-space: pre; overflow: hidden;
   }
   .chip {
-    position: absolute; right: 8px; bottom: 6px; padding: 1px 6px; border-radius: 4px;
+    position: absolute; right: 8px; bottom: 6px; padding: 1px 6px; border-radius: var(--corner-sm);
     font-size: calc(10px * var(--k)); color: rgba(255, 255, 255, .6); background: rgba(255, 255, 255, .08);
   }
   .opt.on .chip { color: #fff; background: rgba(255, 255, 255, .16); }

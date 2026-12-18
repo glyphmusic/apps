@@ -24,6 +24,6 @@
 <style>
   .lists, .item, .open { display: flex; gap: 8px; align-items: center; }
   .lists { flex-wrap: wrap; }
-  .item { font-size: var(--sm); background: #ffffff0c; border-radius: 10px; max-width: 100%; }
+  .item { font-size: var(--sm); background: #ffffff0c; border-radius: var(--corner-control); max-width: 100%; }
   .open { padding: 5px 0 5px 5px; min-width: 0; }
 </style>

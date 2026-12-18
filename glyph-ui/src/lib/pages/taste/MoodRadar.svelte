@@ -74,7 +74,7 @@
     align-items: center;
     gap: 0;
     padding: 3px 7px;
-    border-radius: 6px;
+    border-radius: var(--corner-sm);
     font-size: var(--xs);
     font-weight: 500;
     color: var(--text);

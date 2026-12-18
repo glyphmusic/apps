@@ -147,12 +147,11 @@ export function pageShown(p: SettingsPage): boolean {
   // plugins bring looks, themes and texts (web-plugins.ts).
   if (onWeb()) {
     if (p === "integrations") return true;
-    return p === "overview" || p === "account" || p === "playback" || p === "appearance" || p === "plugins" || p === "transfer" || p === "status" || p === "about";
+    return p === "overview" || p === "account" || p === "playback" || p === "appearance" || p === "notifications" || p === "plugins" || p === "transfer" || p === "status" || p === "about";
   }
   // Phones show integrations for the AI assistant settings only.
   if (p === "integrations") return onPhone() || !isMobile();
   if (p === "system") return !isMobile();
-  if (p === "notifications") return true;
   return true;
 }
 
@@ -195,6 +194,7 @@ export const OPTIONS: [SettingsPage, number, string, string][] = [
   ["playback", 3, "sp.player.keys", "hotkey shortcut tastenkürzel taste ändern change rebind belegen zen download"],
   ["audio", 0, "sp.eq.bass", "bass boost tiefen low"],
   ["audio", 0, "sp.eq.headroom", "headroom preamp clipping übersteuern verzerrung distortion pegel gain"],
+  ["appearance", 2, "sp.video", "video music video musikvideo clip youtube now playing beta watch ansehen"],
   ["appearance", 2, "glass.music", "apple music style stil layout beta plugins navigation radio"],
   ["appearance", 2, "glass.title", "liquid glass glas beta experimental experimentell blur unschärfe refraction lichtbrechung transparency transparenz tint tönung reflexionen rim"],
   ["appearance", 2, "glass.liquidity", "liquidity elasticity elastizität flüssigkeit federung stretch"],

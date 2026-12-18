@@ -21,7 +21,7 @@
     <div class="player" data-part="player-bar" use:liquid>
       <button class="open" data-part="player-open" onclick={() => app.navigate("now_playing")}
         oncontextmenu={e => { e.preventDefault(); app.openCtx({ x: e.clientX, y: e.clientY, track }); }}>
-        <Cover {track} size={38} radius={9} />
+        <Cover {track} size={38} radius={4} />
         <span class="meta">
           <strong class="trunc" data-part="player-title">{track.title}</strong>
           <span class="artist trunc" data-part="player-artist">{track.artist}</span>
@@ -42,7 +42,7 @@
 <style>
   .dock { position: absolute; z-index: 12; inset: auto 12px 16px; display: flex; flex-direction: column; align-items: center; gap: 12px; pointer-events: none; }
   .dock > :global(*) { pointer-events: auto; }
-  .player { position: relative; display: flex; align-items: center; width: min(100%, 452px); height: 60px; padding: 0 14px; border-radius: 30px; background: #1c1c1e; }
+  .player { position: relative; display: flex; align-items: center; width: min(100%, 452px); height: 60px; padding: 0 14px; border-radius: var(--corner-lg); background: #1c1c1e; }
   .open { flex: 1; min-width: 0; height: 100%; display: flex; gap: 12px; align-items: center; text-align: left; padding-right: 10px; }
   .meta { display: flex; flex-direction: column; min-width: 0; font-size: calc(14px * var(--k)); }
   .meta strong { font-weight: 600; }

@@ -485,8 +485,39 @@ impl Engine {
             Cmd::DecodeError { id, message } => self.on_decode_error(id, message),
             Cmd::Embed(session, ev) => self.on_embed(session, ev),
             Cmd::HostAttached => self.on_host_attached(),
+            Cmd::Stats(reply) => {
+                let _ = reply.send(self.stats());
+            }
             Cmd::Shutdown => {}
         }
+    }
+
+    fn stats(&self) -> crate::Stats {
+        let output = self.device.as_ref().map(|d| crate::OutputStats {
+            name: self.opened_device.clone(),
+            rate: d.config().sample_rate().get(),
+            channels: d.config().channel_count().get(),
+        });
+        let stream = self.cur.as_ref().map(|c| {
+            let pos = c.shared.pos_frames.load(Ordering::Relaxed);
+            // Until a seek lands the two positions belong to different places.
+            let settled = c.shared.playback_gen.load(Ordering::Acquire) == c.ctl.gen.load(Ordering::SeqCst);
+            let ahead = c.ctl.decoded_frames.load(Ordering::Relaxed).saturating_sub(pos);
+            let loudness = c.shared.loudness.known();
+            crate::StreamStats {
+                url: c.url.clone(),
+                mime: c.mime.clone(),
+                media: c.ctl.media.get().copied(),
+                rate: c.rate,
+                duration: c.duration,
+                loaded: crate::http::loaded_bytes(&c.url),
+                buffer: settled.then(|| Duration::from_secs_f64(ahead as f64 / c.rate.max(1) as f64)),
+                stalls: c.shared.stalls.load(Ordering::Relaxed),
+                loudness,
+                gain_db: crate::loudness::current_gain_db(loudness),
+            }
+        });
+        crate::Stats { backend: self.backend(), stream, output }
     }
 
     fn is_active(&self) -> bool {
@@ -1496,6 +1527,7 @@ impl Engine {
                 && !cur.shared.buffering.load(Ordering::Relaxed);
             let underruns = cur.shared.underruns.swap(0, Ordering::Relaxed);
             if underruns > 0 {
+                cur.shared.stalls.fetch_add(underruns, Ordering::Relaxed);
                 tracing::warn!(track_id = cur.id, underruns, "decoder audio buffer underrun");
             }
             if !finished {

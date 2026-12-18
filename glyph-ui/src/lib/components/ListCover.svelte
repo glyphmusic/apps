@@ -40,7 +40,7 @@
   import { accentHueSat, drawTileField, mixBg, type TileShape } from "../brand/mix-cover";
   import MixCover from "../brand/MixCover.svelte";
   let { list, size = 36 }: { list: ListKey | { kind: "smart"; id: string; cover?: string }; size?: number } = $props();
-  const r = $derived(Math.min(12, Math.max(6, size * 0.06)));
+  const r = $derived(size <= 48 ? 4 : 8);
   const accent = $derived(themeColors(app.config?.visuals.theme ?? "glyph").accent);
   const tracks = $derived(list.kind === "smart" ? [] : app.listTracks(list).slice(0, 8));
   const coverTrack = $derived(list.kind === "album" ? (list.cover ?? tracks[0] ?? null) : (tracks[0] ?? null));
@@ -189,7 +189,7 @@
 <style>
   .cv-wrap { flex: none; }
   .artist-wrap { position: relative; flex: none; border-radius: 50%; }
-  .artist-badge { position: absolute; border-radius: 28%; background: var(--accent); border-style: solid; border-color: var(--bg); display: grid; place-items: center; transition: opacity .16s ease-out, transform .18s var(--ease); }
+  .artist-badge { position: absolute; border-radius: var(--corner-sm); background: var(--accent); border-style: solid; border-color: var(--bg); display: grid; place-items: center; transition: opacity .16s ease-out, transform .18s var(--ease); }
   .tile { flex: none; display: grid; place-items: center; position: relative; overflow: hidden; }
   .tile .ic { position: relative; display: grid; place-items: center; }
   .tile canvas { position: absolute; inset: 0; width: 100%; height: 100%; }

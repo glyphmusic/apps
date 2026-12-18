@@ -59,19 +59,19 @@
 
 <style>
   .dim { position: fixed; inset: 0; z-index: 64; background: rgba(0, 0, 0, .62); }
-  .sheet { position: fixed; left: 0; right: 0; bottom: 0; z-index: 65; max-height: 70vh; max-width: var(--sheet-max); margin-inline: auto; border-radius: 16px 16px 0 0; background: #121215; display: flex; flex-direction: column; overflow: hidden; padding-bottom: var(--safe-bottom, env(safe-area-inset-bottom)); }
+  .sheet { position: fixed; left: 0; right: 0; bottom: 0; z-index: 65; max-height: 70vh; max-width: var(--sheet-max); margin-inline: auto; border-radius: var(--corner-lg) var(--corner-lg) 0 0; background: #121215; display: flex; flex-direction: column; overflow: hidden; padding-bottom: var(--safe-bottom, env(safe-area-inset-bottom)); }
   .sheet.settle { transition: transform .22s var(--ease); }
   .grab-area { flex: none; padding: 10px 16px 10px; display: flex; flex-direction: column; align-items: center; touch-action: none; }
-  .grab { width: 36px; height: 4px; border-radius: 2px; background: rgba(255, 255, 255, .2); margin-bottom: 12px; }
+  .grab { width: 36px; height: 4px; border-radius: 999px; background: rgba(255, 255, 255, .2); margin-bottom: 12px; }
   .head { width: 100%; display: flex; align-items: center; gap: 12px; }
-  .ic { flex: none; width: 38px; height: 38px; border-radius: 8px; background: #1f1f25; display: grid; place-items: center; }
+  .ic { flex: none; width: 38px; height: 38px; border-radius: var(--corner-sm); background: #1f1f25; display: grid; place-items: center; }
   .ht { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
   .t1 { font-size: calc(16px * var(--k)); font-weight: 700; color: var(--text); }
   .t2 { font-size: calc(12.5px * var(--k)); color: var(--dim); }
   .head :global(.ib) { margin-right: -6px; }
   .list { flex: 1; min-height: 0; overflow-y: auto; padding: 4px 8px 16px; display: flex; flex-direction: column; gap: 2px; }
   .row { display: flex; align-items: center; gap: 2px; }
-  .main { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; padding: 7px 8px; border-radius: 10px; text-align: left; }
+  .main { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; padding: 7px 8px; border-radius: var(--corner-control); text-align: left; }
   .main:active { background: #1e1e24; }
   .ri { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
   .rt { font-size: calc(14.5px * var(--k)); font-weight: 600; color: var(--text); }

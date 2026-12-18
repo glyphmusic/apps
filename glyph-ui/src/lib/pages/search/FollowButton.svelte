@@ -25,7 +25,7 @@
 </button>
 
 <style>
-  .fb { position: relative; flex: none; display: flex; align-items: center; padding: 0 16px; border-radius: 8px; background: #2a2a2f; font-size: var(--sm); font-weight: 600; color: rgba(255, 255, 255, .95); transition: background-color .12s ease-out, padding-left .3s var(--ease), transform .14s var(--ease); }
+  .fb { position: relative; flex: none; display: flex; align-items: center; padding: 0 16px; border-radius: var(--corner-control); background: #2a2a2f; font-size: var(--sm); font-weight: 600; color: rgba(255, 255, 255, .95); transition: background-color .12s ease-out, padding-left .3s var(--ease), transform .14s var(--ease); }
   .fb.on { background: #1c1c1f; padding-left: 12px; }
   .fb:hover { background: #34343a; }
   .fb.on:hover { background: #26262a; }

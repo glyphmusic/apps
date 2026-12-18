@@ -179,7 +179,7 @@
   .hr-pills { display: flex; align-items: center; gap: 6px; }
   .cur-pill {
     padding: 2px 8px;
-    border-radius: 6px;
+    border-radius: var(--corner-control);
     background: rgba(255, 255, 255, .07);
     font-size: calc(12px * var(--k));
     color: rgba(255, 255, 255, .75);
@@ -195,14 +195,14 @@
     align-items: center;
     gap: 7px;
     padding: 6px;
-    border-radius: 10px;
+    border-radius: var(--corner-md);
     transition: background-color .15s ease-out;
   }
   .prev {
     position: relative;
     width: 100%;
     aspect-ratio: 16 / 9;
-    border-radius: 8px;
+    border-radius: var(--corner-md);
     overflow: hidden;
     background: #030303;
     transition: transform .15s var(--ease);
@@ -231,7 +231,7 @@
     transform: translate(-50%, -50%);
     width: 24px;
     height: 24px;
-    border-radius: 6px;
+    border-radius: var(--corner-control);
     background: rgba(10, 10, 12, .72);
     display: grid;
     place-items: center;

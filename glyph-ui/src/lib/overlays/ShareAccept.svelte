@@ -76,9 +76,9 @@
   .layer { position: fixed; inset: 0; z-index: 90; }
   .tdim { position: absolute; left: 0; right: 0; top: 0; height: var(--titlebar-h); background: rgba(0, 0, 0, .45); pointer-events: none; }
   .bd { position: absolute; top: var(--titlebar-h); left: 0; right: 0; bottom: 0; padding-bottom: var(--titlebar-h); background: rgba(0, 0, 0, .45); display: flex; align-items: center; justify-content: center; }
-  .panel { width: 380px; max-width: calc(100vw - 32px); padding: 20px; border-radius: 12px; background: #161616; display: flex; flex-direction: column; gap: 14px; }
+  .panel { width: 380px; max-width: calc(100vw - 32px); padding: 20px; border-radius: var(--corner-lg); background: #161616; display: flex; flex-direction: column; gap: 14px; }
   .tt { font-size: calc(16px * var(--k)); font-weight: 600; color: rgba(255, 255, 255, .95); overflow-wrap: anywhere; }
   .body { font-size: var(--sm); line-height: 1.6; color: var(--dim); }
-  .mention { display: inline-flex; align-items: center; gap: 5px; padding: 2px 7px 2px 3px; border-radius: 6px; background: rgba(255, 255, 255, .09); color: rgba(255, 255, 255, .95); font-weight: 500; line-height: 1.2; vertical-align: baseline; }
+  .mention { display: inline-flex; align-items: center; gap: 5px; padding: 2px 7px 2px 3px; border-radius: var(--corner-control); background: rgba(255, 255, 255, .09); color: rgba(255, 255, 255, .95); font-weight: 500; line-height: 1.2; vertical-align: baseline; }
   .foot { display: flex; align-items: center; gap: 8px; }
 </style>

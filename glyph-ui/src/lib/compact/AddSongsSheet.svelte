@@ -36,8 +36,8 @@
     align-self: flex-end; width: min(100%, var(--sheet-max));
     height: min(86%, 100% - var(--safe-top, env(safe-area-inset-top)) - 12px);
     padding-bottom: max(var(--safe-bottom, env(safe-area-inset-bottom)), var(--ime-bottom, 0px));
-    display: flex; flex-direction: column; border-radius: 16px 16px 0 0; background: #161616;
+    display: flex; flex-direction: column; border-radius: var(--corner-lg) var(--corner-lg) 0 0; background: #161616;
   }
   .settle { transition: transform .24s var(--ease); }
-  .handle { flex: none; width: 36px; height: 4px; margin: 10px auto 4px; border-radius: 2px; background: var(--ghost); }
+  .handle { flex: none; width: 36px; height: 4px; margin: 10px auto 4px; border-radius: 999px; background: var(--ghost); }
 </style>

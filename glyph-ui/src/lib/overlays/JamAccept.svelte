@@ -90,12 +90,12 @@
   .layer { position: fixed; inset: 0; z-index: 90; }
   .tdim { position: absolute; left: 0; right: 0; top: 0; height: var(--titlebar-h); background: rgba(0, 0, 0, .45); pointer-events: none; }
   .bd { position: absolute; top: var(--titlebar-h); left: 0; right: 0; bottom: 0; padding-bottom: var(--titlebar-h); background: rgba(0, 0, 0, .45); display: flex; align-items: center; justify-content: center; }
-  .panel { width: 380px; max-width: calc(100vw - 32px); padding: 20px; border-radius: 12px; background: #161616; display: flex; flex-direction: column; gap: 14px; }
+  .panel { width: 380px; max-width: calc(100vw - 32px); padding: 20px; border-radius: var(--corner-lg); background: #161616; display: flex; flex-direction: column; gap: 14px; }
   .tt { font-size: calc(16px * var(--k)); font-weight: 600; color: rgba(255, 255, 255, .95); overflow-wrap: anywhere; }
   .body { font-size: var(--sm); line-height: 1.65; color: var(--dim); }
-  .code-chip { display: inline-flex; align-items: center; gap: 4px; padding: 2px 2px 2px 7px; border-radius: 6px; background: rgba(255, 255, 255, .09); vertical-align: baseline; line-height: 1.2; }
+  .code-chip { display: inline-flex; align-items: center; gap: 4px; padding: 2px 2px 2px 7px; border-radius: var(--corner-control); background: rgba(255, 255, 255, .09); vertical-align: baseline; line-height: 1.2; }
   .code-val { font-size: calc(12.5px * var(--k)); font-weight: 600; letter-spacing: 0.06em; color: rgba(255, 255, 255, .95); user-select: all; }
-  .copy-btn { width: 20px; height: 20px; border-radius: 5px; display: inline-flex; align-items: center; justify-content: center; color: var(--dim); transition: background-color .14s ease-out, color .14s ease-out, transform .12s ease-out; }
+  .copy-btn { width: 20px; height: 20px; border-radius: var(--corner-sm); display: inline-flex; align-items: center; justify-content: center; color: var(--dim); transition: background-color .14s ease-out, color .14s ease-out, transform .12s ease-out; }
   .copy-btn:hover { background: rgba(255, 255, 255, .1); color: #fff; }
   .copy-btn:active { transform: scale(0.92); }
   .copy-btn.copied { color: var(--accent); }

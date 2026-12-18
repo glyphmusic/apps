@@ -62,7 +62,7 @@
 </script>
 
 <div data-part="song-row" class="row" class:lyrics={!!lyric} class:off={blocked || unavailable || elsewhere} class:sel={selected} class:menu={app.ctx?.track === tr} title={elsewhere ? t("tip.local_elsewhere") : unavailable && !blocked ? t("tip.track_unavailable") : undefined} data-nav-row={selId} onclick={play} oncontextmenu={menu} onkeydown={(e) => rowEnter(e, play)} role="row" tabindex="-1">
-  <Cover track={tr} size={44} radius={6} />
+  <Cover track={tr} size={44} />
   <div data-part="song-meta" class="tx">
     <div data-part="song-title" class="tl" class:on={playing}>
       {#if playing}<PlayingBars size={13} />{/if}
@@ -103,7 +103,7 @@
 </div>
 
 <style>
-  .row { position: relative; display: flex; align-items: center; gap: 14px; padding: 6px 10px 6px 6px; border-radius: 8px; cursor: pointer; transition: background-color .24s ease-out; }
+  .row { position: relative; display: flex; align-items: center; gap: 14px; padding: 6px 10px 6px 6px; border-radius: var(--corner-control); cursor: pointer; transition: background-color .24s ease-out; }
   .row.lyrics { padding: 8px 10px 8px 6px; }
   .row:hover, .row.menu { background: var(--card); transition-duration: .12s; }
   .row.sel { background: rgba(255, 255, 255, .1); }
@@ -122,7 +122,7 @@
   .row:hover .acts, .row.menu .acts, .acts:focus-within { opacity: 1; }
   .kind-txt { flex: none; }
   .m-acts { flex: none; display: flex; align-items: center; gap: 2px; }
-  .mb { flex: none; width: 38px; height: 38px; display: grid; place-items: center; border-radius: 8px; }
+  .mb { flex: none; width: 38px; height: 38px; display: grid; place-items: center; border-radius: var(--corner-control); }
   .mb:active { background: rgba(255, 255, 255, .08); }
   :global(html.compact) .row { gap: 12px; padding: 6px 4px; }
   .du { flex: none; width: 44px; font-size: var(--sm); color: var(--faint); }

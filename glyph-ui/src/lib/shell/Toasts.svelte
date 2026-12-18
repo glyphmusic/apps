@@ -252,7 +252,7 @@
   /* Fanned out: the gaps between toasts count as hover too, so the deck does
      not fold up while the pointer crosses from one toast to the next. */
   .deck.open { pointer-events: auto; }
-  .toast { position: absolute; left: 50%; transform: translate(calc(-50% + var(--dx, 0px)), var(--dy, 0px)); height: 40px; padding: 0 16px; display: flex; align-items: center; border-radius: 10px; background: #1a1a1a; cursor: grab; touch-action: none; pointer-events: auto;
+  .toast { position: absolute; left: 50%; transform: translate(calc(-50% + var(--dx, 0px)), var(--dy, 0px)); height: 40px; padding: 0 16px; display: flex; align-items: center; border-radius: var(--corner-md); background: #1a1a1a; cursor: grab; touch-action: none; pointer-events: auto;
     transition: top .3s var(--ease), width .3s var(--ease), transform .22s var(--ease), opacity .25s ease-out; }
   .toast.entering { animation: toast-in .2s ease-out; }
   .toast.dragging { cursor: grabbing; transition: top .3s var(--ease), width .3s var(--ease); }
@@ -274,6 +274,6 @@
   i { font-style: normal; font-size: calc(13px * var(--k)); color: rgba(255, 255, 255, .3); flex: none; }
   em { font-style: normal; font-size: calc(13px * var(--k)); font-weight: 500; color: rgba(255, 255, 255, .45); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .tx.hover b, .tx.hover em { overflow: visible; text-overflow: clip; }
-  .undo { flex: none; height: 26px; padding: 0 10px; border-radius: 6px; font-size: calc(13px * var(--k)); font-weight: 600; color: var(--accent); }
+  .undo { flex: none; height: 26px; padding: 0 10px; border-radius: var(--corner-control); font-size: calc(13px * var(--k)); font-weight: 600; color: var(--accent); }
   .undo:hover { background: rgba(255, 255, 255, .08); }
 </style>

@@ -40,9 +40,9 @@
 <style>
   .hit { position: relative; display: flex; align-items: center; width: 100%; height: 14px; cursor: pointer; touch-action: none; }
   .hit.vertical { width: 20px; height: 100%; justify-content: center; }
-  .line { position: relative; width: 100%; height: 4px; border-radius: 2px; }
+  .line { position: relative; width: 100%; height: 4px; border-radius: 999px; }
   .vertical .line { width: 4px; height: 100%; }
-  .fill { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 2px; }
+  .fill { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 999px; }
   .vertical .fill { top: auto; right: 0; width: 100%; }
   .knob { position: absolute; top: -4px; width: 12px; height: 12px; border-radius: 50%; background: #fff; pointer-events: none; }
   .vertical .knob { top: auto; }

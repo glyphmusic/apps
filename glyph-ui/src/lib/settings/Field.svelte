@@ -18,7 +18,7 @@
 </div>
 
 <style>
-  .box { flex: none; max-width: 100%; padding: 0 10px; display: flex; align-items: center; gap: 8px; border-radius: 8px; background: rgba(255, 255, 255, .06); transition: background-color .15s ease-out; }
+  .box { flex: none; max-width: 100%; padding: 0 10px; display: flex; align-items: center; gap: 8px; border-radius: var(--corner-md); background: rgba(255, 255, 255, .06); transition: background-color .15s ease-out; }
   .ic-wrap { flex: none; display: inline-flex; }
   .box:focus-within { background: rgba(255, 255, 255, .1); }
   .box.dis { opacity: .5; }

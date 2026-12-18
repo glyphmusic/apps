@@ -24,7 +24,6 @@
   const android = $derived(app.platform === "android");
 
   let busy = $state<"checking" | "installing" | null>(null);
-  let progress = $state<[number, number] | null>(null);
   let installed = $state(false);
   let error = $state<string | null>(null);
   let page = $state<string | null>(null);
@@ -33,8 +32,11 @@
     if (u.installed) installed = true;
   });
 
+  /** Also true while the update downloads in the background. */
+  const installing = $derived(busy === "installing" || !!app.updateProgress);
+
+  // Closing is fine at any time: the download goes on, the title bar shows it.
   function close() {
-    if (busy) return;
     app.dismissUpdatePrompt();
   }
 
@@ -43,7 +45,7 @@
   }
 
   async function update() {
-    if (busy) return;
+    if (busy || installing) return;
     error = null;
     busy = "checking";
     try {
@@ -61,18 +63,12 @@
         return;
       }
       busy = "installing";
-      progress = [0, 0];
-      const poll = setInterval(async () => {
-        const st = await backend().call<{ installing: [number, number] | null } | undefined>("update_state").catch(() => undefined);
-        if (st?.installing) progress = st.installing;
-      }, 700);
-      try { await backend().call("update_install"); installed = true; }
-      finally { clearInterval(poll); }
+      await backend().call("update_install");
+      installed = true;
     } catch (e) {
       error = errText(e);
     }
     busy = null;
-    progress = null;
   }
 
   const restart = () => restartApp("app");
@@ -80,8 +76,8 @@
 
   const line = $derived.by(() => {
     if (busy === "checking") return t("update.checking");
-    if (busy === "installing" && progress) {
-      const [d, n] = progress;
+    if (installing) {
+      const [d, n] = app.updateProgress ?? [0, 0];
       return tf("update.downloading", { p: n > 0 ? Math.floor((d * 100) / n) : 0 });
     }
     if (installed) return t(android ? "update.android_confirm" : "update.installed");
@@ -112,12 +108,12 @@
       {#if page}
         <Button onclick={openPage}>{t("outdated.download")}</Button>
       {:else}
-        <Button onclick={close} disabled={!!busy}>{t("update_prompt.later")}</Button>
+        <Button onclick={close}>{t("update_prompt.later")}</Button>
       {/if}
       {#if installed && !android}
         <Button kind="primary" onclick={restart}>{t("update.restart")}</Button>
       {:else}
-        <Button kind="primary" onclick={update} disabled={!!busy}>{t("outdated.update")}</Button>
+        <Button kind="primary" onclick={update} disabled={!!busy || installing}>{t("outdated.update")}</Button>
       {/if}
     </PromptActions>
   </div>
@@ -131,7 +127,7 @@
     max-height: 100%;
     overflow-y: auto;
     padding: 20px;
-    border-radius: 12px;
+    border-radius: var(--corner-lg);
     background: #161616;
     display: flex;
     flex-direction: column;

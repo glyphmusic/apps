@@ -23,6 +23,8 @@
 //   private_status -> { active, remaining_s, next_song }
 //       Private listening (app/private.rs): nothing counts for that time or
 //       for the next song. Not saved.
+//   playback_stats -> PlaybackStats | null
+//       "Stats for nerds": codec, bitrate, buffer, output of the playing song.
 import type { DemoHandler } from "../demo";
 import type { Lyrics, Track } from "../types";
 import { TRACKS, byArtist, demoLyrics } from "../demo-data";
@@ -54,5 +56,13 @@ export const handlers: Record<string, DemoHandler> = {
   set_radio: () => undefined,
   set_sleep: () => undefined,
   set_private: () => undefined,
+  playback_stats: (ctx) => ctx.player.current && ({
+    player: "native",
+    stream: {
+      delivery: "network", host: "api.glyph.my", quality: "high", path: null, mime: "audio/mp4", container: "MP4", codec: "aac", bits: null, channels: 2,
+      sample_rate: 44100, bytes: 3_460_300, bitrate: 129_400, loaded: 2_100_000, buffer: 11.8, stalls: 0, lufs: -8.6, peak_db: 0.4, gain_db: -5.4,
+    },
+    output: { name: "Speakers", sample_rate: 48000, channels: 2 },
+  }),
   private_status: () => ({ active: false, remaining_s: null, next_song: false }),
 };

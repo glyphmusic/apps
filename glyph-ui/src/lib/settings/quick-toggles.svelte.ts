@@ -23,7 +23,7 @@ const TOGGLES: Record<string, QuickToggle> = {
   "sp.appearance.cover_color": cfg((c) => c.ui.np_cover_color !== false, (c, v) => { c.ui.np_cover_color = v; }),
   "sp.system.clipboard_links": cfg((c) => c.desktop.clipboard_links !== false, (c, v) => { c.desktop.clipboard_links = v; }),
   "sp.discord": cfg((c) => c.integrations.discord_presence, (c, v) => { c.integrations.discord_presence = v; }),
-  "update.auto": cfg((c) => c.updates.auto_install, (c, v) => { c.updates.auto_install = v; }),
+  "update.auto": { on: () => app.config.updates.auto_install, set: (v) => app.setAutoInstall(v) },
   "sp.appearance.ascii_fx": { on: () => fx.ascii, set: (v) => app.setAsciiFx(v) },
 };
 

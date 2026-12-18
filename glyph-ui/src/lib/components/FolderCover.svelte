@@ -11,12 +11,12 @@
   import { themeColors } from "../theme";
   import { accentHueSat, drawTileField } from "../brand/mix-cover";
   let { id, size = 36, open = false }: { id: string; size?: number; open?: boolean } = $props();
-  const r = $derived(Math.min(12, Math.max(6, size * 0.06)));
+  const r = $derived(size <= 48 ? 4 : 8);
   const lists = $derived(app.folderPlaylists(id).slice(0, 4));
   const pad = $derived(Math.max(4, Math.round(size * 0.07)));
   const gap = $derived(Math.max(2, Math.round(size * 0.04)));
   const cell = $derived(Math.floor((size - pad * 2 - gap) / 2));
-  const cr = $derived(Math.min(8, Math.max(2, cell * 0.08)));
+  const cr = 4;
   const isz = $derived(Math.min(72, Math.max(16, Math.round(size * 0.28 + 7))));
   const tone = $derived(accentHueSat(themeColors(app.config?.visuals.theme ?? "glyph").accent));
   function paintFolder(cv: HTMLCanvasElement, k: { s: number; hue: number; sat: number; seed: string; isz: number }) {

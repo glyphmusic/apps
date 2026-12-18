@@ -47,7 +47,7 @@
 
 <style>
   .layer { position: fixed; inset: 0; z-index: 190; box-sizing: border-box; display: flex; align-items: center; justify-content: center; padding: 16px; background: rgba(0, 0, 0, .68); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); }
-  .panel { width: min(380px, 100%); max-width: 100%; box-sizing: border-box; padding: 20px; border-radius: 12px; background: #161616; display: flex; flex-direction: column; gap: 14px; }
+  .panel { width: min(380px, 100%); max-width: 100%; box-sizing: border-box; padding: 20px; border-radius: var(--corner-lg); background: #161616; display: flex; flex-direction: column; gap: 14px; }
   .tt { font-size: calc(16px * var(--k)); font-weight: 600; color: rgba(255, 255, 255, .95); }
   .body { font-size: var(--sm); line-height: 1.45; color: var(--dim); }
 </style>
