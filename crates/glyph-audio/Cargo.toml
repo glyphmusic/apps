@@ -30,7 +30,7 @@ souvlaki = { version = "0.8", default-features = false, features = ["use_zbus"] 
 # Child webview for the embed player (Windows WebView2, macOS WKWebView).
 # `default-features = false` omits wry's optional Linux gtk3/webkit2gtk/glib stack.
 [target.'cfg(any(target_os = "windows", target_os = "macos"))'.dependencies]
-wry = { version = "0.57", default-features = false }
+wry = { version = "0.58", default-features = false }
 
 # CPAL only registers its WASAPI callback with Windows MMCSS when enabled.
 # Keep audio scheduled ahead of ordinary UI/background work when minimized.
