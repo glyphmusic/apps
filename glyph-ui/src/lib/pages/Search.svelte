@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { artistLine, watchArtists } from "../state/track-artists.svelte";
   import { importedSource, saveLabel, saves, updateSaves } from "../playlist-saves.svelte";
   import PlaylistDate from "../components/PlaylistDate.svelte";
   // views.rs search: column gap 18: heading (“query” / "Search"), filter
@@ -431,7 +432,7 @@
                           <div class="g1 trunc">
                             {#if it.kind === "artist"}<ArtistName name={it.name} badge={14} />{:else}{it.kind === "song" ? it.track.title : it.text}{/if}
                           </div>
-                          <div class="g2 trunc">{it.kind === "song" ? `${t("search.kind.song")} • ${it.track.artist}` : it.kind === "artist" ? t("search.kind.artist") : profileHandle(it) ? t("search.kind.profile") : t("search.kind.query")}</div>
+                          <div class="g2 trunc" use:watchArtists={it.kind === "song" ? it.track : null}>{it.kind === "song" ? `${t("search.kind.song")} • ${artistLine(it.track)}` : it.kind === "artist" ? t("search.kind.artist") : profileHandle(it) ? t("search.kind.profile") : t("search.kind.query")}</div>
                         </div>
                         <button
                           class="x"

@@ -892,6 +892,30 @@ impl Backend {
         .await?
     }
 
+    /// Search and album listings often omit the contributors of a Deezer track.
+    pub async fn track_artists(&self, ids: Vec<u64>) -> std::collections::BTreeMap<u64, String> {
+        use futures::{stream, StreamExt};
+        if ids.is_empty() || ids.len() > 8 || ids.contains(&0) || connectivity::platform_online() == Some(false) {
+            return Default::default();
+        }
+        let inner = self.cur();
+        self.spawn(async move {
+            if let Some(server) = inner.live_server().filter(|_| !inner.config.providers.local_search) {
+                return server.track_artists(&ids).await.unwrap_or_default();
+            }
+            let Some(deezer) = inner.providers.deezer.as_ref() else { return Default::default() };
+            stream::iter(ids)
+                .map(|id| async move {
+                    let track = deezer.track_by_id(&id.to_string()).await.ok()?;
+                    (track.id == id.to_string() && track.artist != "Unknown").then_some((id, track.artist))
+                })
+                .buffer_unordered(3)
+                .filter_map(futures::future::ready)
+                .collect::<std::collections::BTreeMap<_, _>>()
+                .await
+        }).await.unwrap_or_default()
+    }
+
     /// Queries the server for which tracks in `tracks` are currently marked
     /// unavailable globally. Returns `Some(keys)` on server reply, `None` when
     /// offline or unreachable.

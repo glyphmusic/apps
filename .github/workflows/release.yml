@@ -67,6 +67,32 @@ jobs:
     with:
       tag: ${{ needs.detect.outputs.tag }}
 
+  # The plugin for the Stream Deck app goes out with every desktop release.
+  stream-deck:
+    needs: detect
+    if: needs.detect.outputs.desktop == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.detect.outputs.tag }}
+      - name: Pack the Stream Deck plugin
+        env:
+          TAG: ${{ needs.detect.outputs.tag }}
+        run: |
+          VERSION="${TAG#v}"
+          NAME="glyph-$VERSION-stream-deck.streamDeckPlugin"
+          mkdir -p release-assets packed
+          npx --yes @elgato/cli@1.10.7 pack glyph-stream-deck/my.glyph.streamdeck.sdPlugin --version "${VERSION%%-*}.0" --output packed --no-update-check
+          mv packed/my.glyph.streamdeck.streamDeckPlugin "release-assets/$NAME"
+          (cd release-assets && sha256sum "$NAME" > "$NAME.sha256")
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release-stream-deck
+          path: release-assets/
+          if-no-files-found: error
+          compression-level: 0
+
   android:
     needs: detect
     if: needs.detect.outputs.android == 'true'
@@ -119,12 +145,13 @@ jobs:
           compression-level: 0
 
   publish:
-    needs: [detect, build, android, wearos, play]
+    needs: [detect, build, stream-deck, android, wearos, play]
     if: >-
       !cancelled() &&
       (needs.play.result == 'success' || needs.play.result == 'skipped') &&
       needs.detect.result == 'success' &&
       (needs.build.result == 'success' || needs.build.result == 'skipped') &&
+      (needs.stream-deck.result == 'success' || needs.stream-deck.result == 'skipped') &&
       (needs.android.result == 'success' || needs.android.result == 'skipped') &&
       (needs.wearos.result == 'success' || needs.wearos.result == 'skipped')
     runs-on: ubuntu-latest

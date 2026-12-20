@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { clearTrackArtists } from "../state/track-artists.svelte";
   // settings/storage.rs storage: Cache & storage. A flat surface (p 14) with
   // the legend (rows h 36: checkbox, colour dot 8, name medium, percent chip
   // mono 11, size mono 12.5; unchecked ones step back to white 55 %) and a
@@ -76,14 +77,14 @@
     for (let i = 0; i < KINDS.length; i++) if (selected[i]) {
       try { await backend().call("storage_clear", { kind: KINDS[i] }); } catch (e) { app.toastProblem(String((e as Error)?.message ?? e)); continue; }
       // app.rs clear_storage: the artist pages kept in memory go with the catalog cache.
-      if (KINDS[i] === "catalog") { const open = app.view === "artist" ? app.openArtist?.toLowerCase() : undefined; for (const k of Object.keys(app.artists)) if (k !== open) delete app.artists[k]; }
+      if (KINDS[i] === "catalog") { clearTrackArtists(); const open = app.view === "artist" ? app.openArtist?.toLowerCase() : undefined; for (const k of Object.keys(app.artists)) if (k !== open) delete app.artists[k]; }
     }
     refresh();
   }
   async function clearCache() {
     for (const k of ["covers", "lyrics", "catalog", "streams"] as const) {
       try { await backend().call("storage_clear", { kind: k }); } catch (e) { app.toastProblem(String((e as Error)?.message ?? e)); continue; }
-      if (k === "catalog") { const open = app.view === "artist" ? app.openArtist?.toLowerCase() : undefined; for (const a of Object.keys(app.artists)) if (a !== open) delete app.artists[a]; }
+      if (k === "catalog") { clearTrackArtists(); const open = app.view === "artist" ? app.openArtist?.toLowerCase() : undefined; for (const a of Object.keys(app.artists)) if (a !== open) delete app.artists[a]; }
     }
     refresh();
   }

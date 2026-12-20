@@ -999,6 +999,9 @@ const GENRE_NEIGHBORS: &[(&str, &str, f32)] = &[
     ("House", "Disco", 0.76),
     ("House", "UK Garage", 0.76),
     ("House", "Dance", 0.82),
+    ("House", "EDM", 0.80),
+    ("Dance", "Disco", 0.78),
+    ("Dance", "EDM", 0.82),
     ("Techno", "Trance", 0.74),
     ("Techno", "Hardstyle", 0.72),
     ("Techno", "Darkwave", 0.60),
@@ -1056,7 +1059,8 @@ const GENRE_NEIGHBORS: &[(&str, &str, f32)] = &[
     ("Metal", "Grunge", 0.65),
     // Pop / Global
     ("Pop", "Electropop", 0.82),
-    ("Pop", "Dance", 0.78),
+    ("Pop", "Dance Pop", 0.75),
+    ("Pop", "Dance", 0.55),
     ("Pop", "Disco", 0.70),
     ("Pop", "Art Pop", 0.72),
     ("Pop", "K-Pop", 0.72),
@@ -1091,13 +1095,12 @@ pub fn genre_parent(genre: &str) -> Option<&'static str> {
         "Psytrance" | "Progressive Trance" => "Trance",
         "Liquid DnB" | "Neurofunk" | "Jungle" => "Drum & Bass",
         "Melodic Dubstep" => "Dubstep",
-        "Eurodance" | "Dance Pop" => "Dance",
+        "Eurodance" | "Dance Pop" | "House" => "Dance",
         "Electro" | "Future Bass" | "Breakbeat" | "Gabber" | "Happy Hardcore" | "Frenchcore"
-        | "Hardstyle" | "House" | "Techno" | "Trance" | "Drum & Bass" | "Dubstep" | "UK Garage" => "EDM",
-        "EDM" => "Dance",
+        | "Hardstyle" | "Techno" | "Trance" | "Drum & Bass" | "Dubstep" | "UK Garage" => "EDM",
         "IDM" | "Breakcore" | "Downtempo" | "Trip-Hop" | "Ambient"
         | "Synthwave" | "Chillwave" | "Vaporwave" | "Electropop" | "Synthpop" | "Hyperpop"
-        | "Phonk" | "Dance" => "Electronic",
+        | "Phonk" | "Dance" | "EDM" => "Electronic",
         "Drift Phonk" | "Brazilian Phonk" => "Phonk",
         "Brazilian Funk" => "Funk",
         "Deutschrap" | "Melodic Rap" => "Rap",
@@ -1118,7 +1121,12 @@ fn genre_ancestors(genre: &str) -> impl Iterator<Item = &'static str> {
 
 fn prefer_specific_genres(genres: &mut Vec<String>) {
     if genres.len() > 1 {
-        let redundant: HashSet<_> = genres.iter().flat_map(|g| genre_ancestors(g)).collect();
+        let mut redundant: HashSet<&'static str> = genres.iter().flat_map(|g| genre_ancestors(g)).collect();
+        // When a specific EDM subgenre (Techno, Drum & Bass, Dubstep, etc.) is present,
+        // drop coarse "Dance" tags from providers like Deezer.
+        if redundant.contains("EDM") {
+            redundant.insert("Dance");
+        }
         genres.retain(|g| !redundant.contains(g.as_str()));
     }
 }
@@ -1175,6 +1183,127 @@ pub fn genre_similarity(a: &str, b: &str) -> f32 {
         return 0.70;
     }
     0.0
+}
+
+/// Minimum directional [`mix_genre_fit`] score required for a track to enter a
+/// genre Daily Mix or searched genre Theme Mix.
+pub const MIX_GENRE_FIT_THRESHOLD: f32 = 0.72;
+
+fn is_broad_umbrella(genre: &str) -> bool {
+    matches!(
+        genre.to_ascii_lowercase().as_str(),
+        "electronic" | "pop" | "rock" | "alternative" | "indie"
+    )
+}
+
+fn is_umbrella_or_club_hub(genre: &str) -> bool {
+    is_broad_umbrella(genre)
+        || matches!(genre.to_ascii_lowercase().as_str(), "dance" | "edm")
+}
+
+fn direct_genre_fit(track_genre: &str, target_genre: &str) -> f32 {
+    if track_genre.eq_ignore_ascii_case(target_genre) {
+        return 1.0;
+    }
+    if genre_parent(track_genre).is_some_and(|p| p.eq_ignore_ascii_case(target_genre)) {
+        return 0.92;
+    }
+    if let Some(depth) = genre_ancestors(track_genre)
+        .skip(1)
+        .position(|p| p.eq_ignore_ascii_case(target_genre))
+    {
+        return if depth == 0 { 0.82 } else { 0.76 };
+    }
+    0.0
+}
+
+fn neighbor_genre_fit(a: &str, b: &str) -> f32 {
+    for &(x, y, sim) in GENRE_NEIGHBORS {
+        if (x.eq_ignore_ascii_case(a) && y.eq_ignore_ascii_case(b))
+            || (x.eq_ignore_ascii_case(b) && y.eq_ignore_ascii_case(a))
+        {
+            return sim;
+        }
+    }
+    let pa = genre_parent(a);
+    let pb = genre_parent(b);
+    if pa == pb && pa.is_some_and(|p| !is_umbrella_or_club_hub(p)) {
+        return 0.74;
+    }
+    0.0
+}
+
+/// Directional fit of a single track genre inside a mix or theme targeting
+/// `target_genre` (`0.0..=1.0`).
+///
+/// Specific subgenres fit broader parent mixes (`Deep House` -> `House`, `Dance`,
+/// or `Electronic`), whereas broad umbrella tags (`Electronic`, `Pop`, `Rock`,
+/// `Alternative`, `Indie`) never qualify a track for a narrower subgenre mix.
+pub fn genre_fit_for_target(track_genre: &str, target_genre: &str) -> f32 {
+    let direct = direct_genre_fit(track_genre, target_genre);
+    if direct > 0.0 {
+        return direct;
+    }
+    if genre_ancestors(target_genre).any(|p| p.eq_ignore_ascii_case(track_genre)) {
+        return 0.0;
+    }
+    if is_broad_umbrella(track_genre) && !is_broad_umbrella(target_genre) {
+        return 0.0;
+    }
+    let neigh = neighbor_genre_fit(track_genre, target_genre);
+    if neigh > 0.0 {
+        return neigh;
+    }
+    if let Some(parent) = genre_parent(track_genre) {
+        if !is_umbrella_or_club_hub(parent) {
+            let p_neigh = neighbor_genre_fit(parent, target_genre);
+            if p_neigh >= 0.78 {
+                return p_neigh * 0.92;
+            }
+        }
+    }
+    0.0
+}
+
+/// Evaluates how well a track with rank-ordered `track_genres` fits a mix
+/// targeting `target_genre`. Returns `(score, is_direct)` where `is_direct`
+/// is true when one of the artist's top 3 genres is an exact match or subgenre
+/// of `target_genre` (not merely a lateral neighbor).
+pub fn mix_genre_fit(track_genres: &[String], target_genre: &str) -> (f32, bool) {
+    let mut best = 0.0f32;
+    let mut is_direct = false;
+    for (idx, g) in track_genres.iter().enumerate() {
+        let rank_w = match idx {
+            0 => 1.0,
+            1 => 0.90,
+            2 => 0.78,
+            _ => 0.62,
+        };
+        let direct = direct_genre_fit(g, target_genre);
+        if idx < 3 && direct >= 0.76 {
+            is_direct = true;
+        }
+        let fit = if direct > 0.0 {
+            direct
+        } else {
+            genre_fit_for_target(g, target_genre)
+        };
+        let weighted = fit * rank_w;
+        if weighted > best {
+            best = weighted;
+        }
+    }
+    (best, is_direct)
+}
+
+/// Expected energy (`0.0..=1.0`) of a canonical genre from its default moods.
+pub fn genre_energy_target(genre: &str) -> Option<f32> {
+    let moods = genre_default_moods(genre);
+    if moods.is_empty() {
+        return None;
+    }
+    let sum: f32 = moods.iter().map(|m| mood_energy_valence(m).0).sum();
+    Some(sum / moods.len() as f32)
 }
 
 /// Soft similarity between two canonical moods in `0.0..=1.0`, based on
@@ -1814,9 +1943,9 @@ impl MixTheme {
             let g = self
                 .genres
                 .iter()
-                .flat_map(|q| genres.iter().map(move |g| genre_similarity(q, g)))
+                .map(|q| mix_genre_fit(genres, q).0)
                 .fold(0.0f32, f32::max);
-            if g < 0.65 {
+            if g < MIX_GENRE_FIT_THRESHOLD {
                 return None;
             }
             parts.push(g);
@@ -2034,6 +2163,25 @@ mod tests {
         assert_eq!(genre_similarity("Classical", "Metalcore"), 0.0);
         assert!(genre_similarity("House", "Deep House") > genre_similarity("Electronic", "Deep House"));
         assert!(genre_similarity("Electronic", "Deep House") >= 0.65);
+
+        // Directional mix genre fit: subgenres fit broader mixes, never the reverse.
+        assert!(mix_genre_fit(&["Electronic".into()], "Dance").0 < MIX_GENRE_FIT_THRESHOLD);
+        assert!(mix_genre_fit(&["Pop".into(), "Latin".into(), "R&B".into()], "Dance").0 < MIX_GENRE_FIT_THRESHOLD);
+        assert!(mix_genre_fit(&["Electronic".into()], "Deep House").0 < MIX_GENRE_FIT_THRESHOLD);
+        assert!(mix_genre_fit(&["Drum & Bass".into()], "Dance").0 < MIX_GENRE_FIT_THRESHOLD);
+        assert!(
+            mix_genre_fit(
+                &["Alternative".into(), "Soundtrack".into(), "Rock".into(), "Electronic".into()],
+                "Electronic",
+            )
+            .0 < MIX_GENRE_FIT_THRESHOLD
+        );
+        let (house_in_dance, house_direct) = mix_genre_fit(&["French House".into(), "Disco".into()], "Dance");
+        assert!(house_in_dance >= MIX_GENRE_FIT_THRESHOLD && house_direct);
+        let (dh_in_elec, dh_direct) = mix_genre_fit(&["Deep House".into()], "Electronic");
+        assert!(dh_in_elec >= MIX_GENRE_FIT_THRESHOLD && dh_direct);
+        let (de_rap_in_hh, _) = mix_genre_fit(&["Deutschrap".into()], "Hip-Hop");
+        assert!(de_rap_in_hh >= MIX_GENRE_FIT_THRESHOLD);
 
         assert_eq!(mood_similarity("Chill", "Chill"), 1.0);
         assert!(mood_similarity("Dreamy", "Atmospheric") > 0.6);

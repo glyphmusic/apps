@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { artistLine, watchArtists } from "../state/track-artists.svelte";
   // compact/now_playing.rs sheet: slides up over the page, follows the
   // finger down to close. Header (chevron, "Playing from", ⋮) turns into a
   // small bar with cover / like / play once scrolled past the controls.
@@ -1019,7 +1020,7 @@
       <button class="mb" style:opacity={sk * 2 - 1} onclick={() => scroller?.scrollTo({ top: 0, behavior: "smooth" })}>
         <Cover track={cur} size={40} radius={4} />
         <span class="mt"><span class="t"><SongTitle badges={false} rating={rating(cur)} track={cur}><Decode text={cur.title} key={metaKey} dur={0.48} /></SongTitle></span>
-          {#if remote}<span class="dev"><Icon name="cast" size={12} color="var(--accent)" />{remote.name}</span>{:else}<span class="a" style="display: flex; align-items: center; gap: 5px; min-width: 0"><span class="trunc"><Decode text={cur.artist} key={metaKey} dur={0.56} /></span><SongBadges track={cur} rating={rating(cur)} /></span>{/if}</span>
+          {#if remote}<span class="dev"><Icon name="cast" size={12} color="var(--accent)" />{remote.name}</span>{:else}<span class="a" style="display: flex; align-items: center; gap: 5px; min-width: 0"><span class="trunc"><Decode text={artistLine(cur)} key={metaKey} dur={0.56} /></span><SongBadges track={cur} rating={rating(cur)} /></span>{/if}</span>
         <ToggleButton name="heart" size={20} on={app.isLiked(cur)} accent="var(--accent)" onclick={() => app.toggleLike(cur)} oncontextmenu={saveMenu(cur)} />
         <span class="p34" onclick={(e) => { e.stopPropagation(); app.togglePlay(); }} onkeydown={() => {}} role="button" tabindex="-1"><PlayGlyph loading={app.loading} playing={app.playing} size={13} button={34} /></span>
         <span class="prog"><i style:transform="scaleX({frac})"></i></span>
@@ -1078,11 +1079,11 @@
           <span class="tc" class:meta-next={!fx.ascii && !fx.reduce && metaGen > 0 && metaDir === -1} class:meta-prev={!fx.ascii && !fx.reduce && metaGen > 0 && metaDir === 1} class:meta-fade={!fx.ascii && !fx.reduce && metaGen > 0 && metaDir === 0}>
             <span data-part="player-title" class="tt"><SongTitle badges={false} rating={rating(cur)} track={cur}><Decode text={cur.title} key={metaKey} dur={0.48} /></SongTitle></span>
             <span style="display: flex; align-items: center; gap: 6px; min-width: 0; max-width: 100%">
-            <button data-part="player-artist" class="ar trunc" onclick={() => {
-              const list = splitArtists(cur.artist);
+            <button data-part="player-artist" use:watchArtists={cur} class="ar trunc" onclick={() => {
+              const list = splitArtists(artistLine(cur));
               if (list.length > 1) app.openCtx({ x: 0, y: 0, track: cur, artists: list });
               else { app.openArtistPage(list[0] ?? cur.artist); close(); }
-            }}><Decode text={cur.artist} key={metaKey} dur={0.56} /></button>
+            }}><Decode text={artistLine(cur)} key={metaKey} dur={0.56} /></button>
             <SongBadges track={cur} rating={rating(cur)} />
             </span>
           </span>
@@ -1165,7 +1166,7 @@
             {@const unavail = !app.isDownloaded(u.track) && isUnavailable(u.track)}
             <button class="up" class:off={!app.allowed(u.track) || unavail} onclick={() => app.queueJump(u.index)}>
               <Cover track={u.track} size={44} radius={4} />
-              <span class="ut"><span class="trunc">{u.track.title}</span><span class="trunc ua">{u.track.artist}</span></span>
+              <span class="ut"><span class="trunc">{u.track.title}</span><span class="trunc ua" use:watchArtists={u.track}>{artistLine(u.track)}</span></span>
             </button>
           {/each}
         </div>

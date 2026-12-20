@@ -26,12 +26,12 @@ export function privateFinished() {
 export function privateStatusText(): string {
   const p = app.privateListen;
   void app.secondClock;
-  return p?.nextSong ? t("private.status.song") : p?.until ? tf("private.status.left", { time: sleepCountdown(p.until - Date.now()) }) : t("private.title");
+  return p?.nextSong ? t("private.status.song") : p?.indefinite ? t("private.status.always") : p?.until ? tf("private.status.left", { time: sleepCountdown(p.until - Date.now()) }) : t("private.title");
 }
 
 /** `mins` minutes, "song" (the next song) or null (off). `quiet`: no toast
  *  (the search pill shows the change itself, and a toast would cover it). */
-export function setPrivate(s: number | "song" | null, quiet = false) {
+export function setPrivate(s: number | "song" | "always" | null, quiet = false) {
   clearTimeout(timer);
   if (s === null) {
     app.privateListen = null;
@@ -39,11 +39,14 @@ export function setPrivate(s: number | "song" | null, quiet = false) {
   } else if (s === "song") {
     app.privateListen = { until: null, mins: null, nextSong: true };
     if (!quiet) app.toastInfo(t("private.toast.song"));
+  } else if (s === "always") {
+    app.privateListen = { until: null, mins: null, nextSong: false, indefinite: true };
+    if (!quiet) app.toastInfo(t("private.toast.always"));
   } else {
     app.privateListen = { until: Date.now() + s * 60_000, mins: s, nextSong: false };
     app.toastInfo(tf("private.toast.set", { time: sleepLabel(s) }));
     timer = window.setTimeout(privateFinished, s * 60_000);
     app.pulseClock();
   }
-  backend().call("set_private", { mins: typeof s === "number" ? s : null, next_song: s === "song" });
+  backend().call("set_private", { mins: typeof s === "number" ? s : null, next_song: s === "song", indefinite: s === "always" });
 }

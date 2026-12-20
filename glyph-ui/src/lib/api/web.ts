@@ -1774,7 +1774,7 @@ export class WebBackend implements Backend {
       },
       set_sleep: () => undefined,
       playback_stats: () => this.engine.stats(),
-      set_private: (a) => { setPrivate(a.mins != null ? Number(a.mins) : null, Boolean(a.next_song)); },
+      set_private: (a) => { setPrivate(a.mins != null ? Number(a.mins) : null, Boolean(a.next_song), Boolean(a.indefinite)); },
       private_status: () => privateStatus(),
       set_audio_fx: (a) => {
         const speed = Number.isFinite(Number(a.speed)) ? Math.max(0.5, Math.min(2.0, Number(a.speed))) : 1.0;
@@ -1904,6 +1904,7 @@ export class WebBackend implements Backend {
         if (a.vote != null) throw new Error("signed_out");
         return server.playlistCheckFeedback(a.keys);
       },
+      track_artists: (a) => server.trackArtists(a.ids),
       unavailable_tracks: (a) => this.queryUnavailableTracks(Array.isArray(a.tracks) ? a.tracks : []),
       unavailable_state: () => [...this.unavailableKeys],
       // The browser has no local files: every local song is on another device.

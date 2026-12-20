@@ -389,6 +389,12 @@
         {/if}
       </Rows>
       <AdvHint global />
+    {:else if tab === 2}
+      <Rows>
+        <Row label={t("sp.deck")} info={t("sp.deck.desc")}>
+          <Tog on={app.config.desktop.stream_deck ?? false} onchange={(v) => app.setConfig((c) => { c.desktop.stream_deck = v; })} label={t("sp.deck")} />
+        </Row>
+      </Rows>
     {:else}
       <Rows>
         <Row label={t("sp.mcp")} info={onWeb() || phone ? modeDesc : t("sp.mcp.desc")}>

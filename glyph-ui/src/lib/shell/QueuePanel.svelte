@@ -4,6 +4,8 @@
 </script>
 
 <script lang="ts">
+  import ArtistLinks from "../components/ArtistLinks.svelte";
+  import { artistLine, watchArtists } from "../state/track-artists.svelte";
   import { liquid } from "../glass/glass.svelte";
   import PluginSlot from "../components/PluginSlot.svelte";
   // Settings-styled queue side panel (320 px). Sections use clean uppercase
@@ -291,7 +293,7 @@
         <Cover track={cur} size={44} radius={6} />
         <div class="nt">
           <div class="n1"><SongTitle badges={false} rating={rating(cur)} track={cur}>{cur.title}</SongTitle></div>
-          <div class="n2" style="display: flex; align-items: center; gap: 5px; min-width: 0"><span class="trunc">{cur.artist}</span><SongBadges track={cur} rating={rating(cur)} /></div>
+          <div class="n2" style="display: flex; align-items: center; gap: 5px; min-width: 0"><ArtistLinks track={cur} /><SongBadges track={cur} rating={rating(cur)} /></div>
         </div>
       </div>
     </div>

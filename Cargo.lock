@@ -945,8 +945,27 @@ version = "0.18.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d55f2d6c30eeec7d5c6f98bd4395d4abb1895629eab97ee6522d340623615f8a"
 dependencies = [
+ "percent-encoding",
  "time",
  "version_check",
+]
+
+[[package]]
+name = "cookie_store"
+version = "0.22.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "15b2c103cf610ec6cae3da84a766285b42fd16aad564758459e6ecf128c75206"
+dependencies = [
+ "cookie",
+ "document-features",
+ "idna",
+ "log",
+ "publicsuffix",
+ "serde",
+ "serde_derive",
+ "serde_json",
+ "time",
+ "url",
 ]
 
 [[package]]
@@ -1436,6 +1455,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "442039f5147480ba31067cb00ada1adae6892028e40e45fc5de7b7df6dcc1b5f"
 dependencies = [
  "const-random",
+]
+
+[[package]]
+name = "document-features"
+version = "0.2.12"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d4b8a88685455ed29a21542a33abd9cb6510b6b129abadabdcef0f4c55bc8f61"
+dependencies = [
+ "litrs",
 ]
 
 [[package]]
@@ -2178,7 +2206,7 @@ checksum = "e4eba85ea1d0a966a983acd07deee566e67395d2d96b6fb39e62b5a833f1eb0b"
 
 [[package]]
 name = "glyph-android"
-version = "0.20.5"
+version = "0.20.6"
 dependencies = [
  "android_logger",
  "anyhow",
@@ -2201,9 +2229,11 @@ dependencies = [
 
 [[package]]
 name = "glyph-app"
-version = "0.20.5"
+version = "0.20.6"
 dependencies = [
  "anyhow",
+ "base64 0.22.1",
+ "crc32fast",
  "flume",
  "futures",
  "glyph-audio",
@@ -2215,17 +2245,20 @@ dependencies = [
  "qrcode",
  "reqwest 0.12.28",
  "roxmltree",
+ "rustfft",
  "rustls",
  "serde",
  "serde_json",
  "socket2 0.6.5",
+ "tempfile",
  "tokio",
  "tracing",
+ "uuid",
 ]
 
 [[package]]
 name = "glyph-audio"
-version = "0.20.5"
+version = "0.20.6"
 dependencies = [
  "anyhow",
  "cpal",
@@ -2250,7 +2283,7 @@ dependencies = [
 
 [[package]]
 name = "glyph-core"
-version = "0.20.5"
+version = "0.20.6"
 dependencies = [
  "anyhow",
  "argon2",
@@ -2300,7 +2333,7 @@ dependencies = [
 
 [[package]]
 name = "glyph-errors"
-version = "0.20.5"
+version = "0.20.6"
 dependencies = [
  "reqwest 0.12.28",
  "serde",
@@ -2309,7 +2342,7 @@ dependencies = [
 
 [[package]]
 name = "glyph-protocol"
-version = "0.20.5"
+version = "0.20.6"
 dependencies = [
  "minisign-verify",
  "serde",
@@ -2318,7 +2351,7 @@ dependencies = [
 
 [[package]]
 name = "glyph-tauri"
-version = "0.20.5"
+version = "0.20.6"
 dependencies = [
  "anyhow",
  "flume",
@@ -3222,6 +3255,12 @@ name = "litemap"
 version = "0.8.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "47d9d19d1d6efa0109d2f65ff4c85cddd50bd572e5a00127ab10987290bcefae"
+
+[[package]]
+name = "litrs"
+version = "1.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "02b614978e47ce529faee66579f2b2fe19c94aa96d910a6a9a8043b2b02d8175"
 
 [[package]]
 name = "lock_api"
@@ -4321,6 +4360,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "psl-types"
+version = "2.0.11"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "33cb294fe86a74cbcf50d4445b37da762029549ebeea341421c7c70370f86cac"
+
+[[package]]
+name = "publicsuffix"
+version = "2.3.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6f42ea446cab60335f76979ec15e12619a2165b5ae2c12166bef27d283a9fadf"
+dependencies = [
+ "idna",
+ "psl-types",
+]
+
+[[package]]
 name = "pxfm"
 version = "0.1.30"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4597,6 +4652,8 @@ checksum = "eddd3ca559203180a307f12d114c268abf583f59b03cb906fd0b3ff8646c1147"
 dependencies = [
  "base64 0.22.1",
  "bytes",
+ "cookie",
+ "cookie_store",
  "futures-channel",
  "futures-core",
  "futures-util",

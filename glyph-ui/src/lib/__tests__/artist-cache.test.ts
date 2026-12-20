@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   isArtistInfoLoading,
   mergeArtistPage,
@@ -6,6 +6,8 @@ import {
   trackPeople,
   upcomingQueueTracks,
 } from "../state/artist-cache";
+import * as bridge from "../api/backend";
+import { artistLine, rememberArtists, watchArtists } from "../state/track-artists.svelte";
 import { pruneTrackedKeys } from "../state/cache";
 import type { ArtistPage, QueueState, Track } from "../api/types";
 
@@ -17,7 +19,33 @@ const track = (artist: string, title = "Song"): Track => ({
 });
 
 describe("artist-cache", () => {
+  it("shares one artist lookup across visible rows and ignores rows scrolled away", async () => {
+    vi.useFakeTimers();
+    const call = vi.fn().mockResolvedValue({ 42: "AGONY, hornja, 4GET, Ily" });
+    const api = vi.spyOn(bridge, "backend").mockReturnValue({ kind: "web", call } as unknown as bridge.Backend);
+    const song = { ...track("AGONY", "Kisses"), id: "42" };
+    const row = watchArtists({} as HTMLElement, song);
+    const player = watchArtists({} as HTMLElement, song);
+    try {
+      row.update({ ...song, id: "43" });
+      row.destroy();
+      await vi.advanceTimersByTimeAsync(200);
+      expect(call).toHaveBeenCalledExactlyOnceWith("track_artists", { ids: [42] });
+      expect(artistLine(song)).toBe("AGONY, hornja, 4GET, Ily");
+      expect(artistLine({ ...song, artist: "Other" })).toBe("Other");
+    } finally {
+      player.destroy();
+      api.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
   it("extracts track people without duplicates and picks upcoming queue tracks", () => {
+    const sparse = track("AGONY", "Kisses (feat. Ily)");
+    rememberArtists([{ ...sparse, artist: "AGONY, hornja, 4GET, Ily" }]);
+    expect(artistLine(sparse)).toBe("AGONY, hornja, 4GET, Ily");
+    expect(artistLine({ ...sparse, id: "2" })).toBe("AGONY, Ily");
+    expect(sparse.artist).toBe("AGONY");
     const people = trackPeople(track("Daft Punk, Pharrell Williams", "Get Lucky (feat. Nile Rodgers & Daft Punk)"));
     expect(people).toEqual([
       { name: "Daft Punk", main: true },

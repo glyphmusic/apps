@@ -1,0 +1,229 @@
+{
+  "$schema": "https://schemas.elgato.com/streamdeck/plugins/manifest.json",
+  "Name": "Glyph",
+  "UUID": "my.glyph.streamdeck",
+  "Version": "0.1.0.0",
+  "Author": "Glyph",
+  "Description": "Control Glyph: play, skip, like, volume, playlists and sound output.",
+  "URL": "https://glyph.my",
+  "Category": "Glyph",
+  "CategoryIcon": "imgs/music-2",
+  "Icon": "imgs/plugin",
+  "CodePath": "plugin.js",
+  "Nodejs": {
+    "Version": "24"
+  },
+  "SDKVersion": 2,
+  "Software": {
+    "MinimumVersion": "7.1"
+  },
+  "OS": [
+    {
+      "Platform": "windows",
+      "MinimumVersion": "10"
+    },
+    {
+      "Platform": "mac",
+      "MinimumVersion": "13"
+    }
+  ],
+  "Actions": [
+    {
+      "Name": "Song",
+      "UUID": "my.glyph.streamdeck.song",
+      "Icon": "imgs/music-2",
+      "Tooltip": "Shows the cover; press to play or pause",
+      "Controllers": [
+        "Keypad"
+      ],
+      "SupportedInMultiActions": true,
+      "States": [
+        {
+          "Image": "imgs/music-2",
+          "TitleAlignment": "bottom"
+        }
+      ],
+      "PropertyInspectorPath": "ui/song.html"
+    },
+    {
+      "Name": "Play / Pause",
+      "UUID": "my.glyph.streamdeck.play",
+      "Icon": "imgs/play",
+      "Tooltip": "Play or pause",
+      "Controllers": [
+        "Keypad"
+      ],
+      "SupportedInMultiActions": true,
+      "States": [
+        {
+          "Image": "imgs/play",
+          "TitleAlignment": "bottom"
+        }
+      ]
+    },
+    {
+      "Name": "Next",
+      "UUID": "my.glyph.streamdeck.next",
+      "Icon": "imgs/skip-forward",
+      "Tooltip": "Skip to the next song",
+      "Controllers": [
+        "Keypad"
+      ],
+      "SupportedInMultiActions": true,
+      "States": [
+        {
+          "Image": "imgs/skip-forward",
+          "TitleAlignment": "bottom"
+        }
+      ]
+    },
+    {
+      "Name": "Previous",
+      "UUID": "my.glyph.streamdeck.previous",
+      "Icon": "imgs/skip-back",
+      "Tooltip": "Back to the previous song",
+      "Controllers": [
+        "Keypad"
+      ],
+      "SupportedInMultiActions": true,
+      "States": [
+        {
+          "Image": "imgs/skip-back",
+          "TitleAlignment": "bottom"
+        }
+      ]
+    },
+    {
+      "Name": "Like",
+      "UUID": "my.glyph.streamdeck.like",
+      "Icon": "imgs/heart",
+      "Tooltip": "Add the song to Liked Songs or remove it",
+      "Controllers": [
+        "Keypad"
+      ],
+      "SupportedInMultiActions": true,
+      "States": [
+        {
+          "Image": "imgs/heart",
+          "TitleAlignment": "bottom"
+        }
+      ]
+    },
+    {
+      "Name": "Volume up",
+      "UUID": "my.glyph.streamdeck.volume-up",
+      "Icon": "imgs/plus",
+      "Tooltip": "Louder; hold to keep going",
+      "Controllers": [
+        "Keypad"
+      ],
+      "SupportedInMultiActions": true,
+      "States": [
+        {
+          "Image": "imgs/plus",
+          "TitleAlignment": "bottom"
+        }
+      ],
+      "PropertyInspectorPath": "ui/volume.html"
+    },
+    {
+      "Name": "Volume down",
+      "UUID": "my.glyph.streamdeck.volume-down",
+      "Icon": "imgs/minus",
+      "Tooltip": "Quieter; hold to keep going",
+      "Controllers": [
+        "Keypad"
+      ],
+      "SupportedInMultiActions": true,
+      "States": [
+        {
+          "Image": "imgs/minus",
+          "TitleAlignment": "bottom"
+        }
+      ],
+      "PropertyInspectorPath": "ui/volume.html"
+    },
+    {
+      "Name": "Mute",
+      "UUID": "my.glyph.streamdeck.mute",
+      "Icon": "imgs/volume-x",
+      "Tooltip": "Sound off or on",
+      "Controllers": [
+        "Keypad"
+      ],
+      "SupportedInMultiActions": true,
+      "States": [
+        {
+          "Image": "imgs/volume-x",
+          "TitleAlignment": "bottom"
+        }
+      ]
+    },
+    {
+      "Name": "Sound output",
+      "UUID": "my.glyph.streamdeck.output",
+      "Icon": "imgs/headphones",
+      "Tooltip": "Switch between speakers and headphones",
+      "Controllers": [
+        "Keypad"
+      ],
+      "SupportedInMultiActions": true,
+      "States": [
+        {
+          "Image": "imgs/headphones",
+          "TitleAlignment": "bottom"
+        }
+      ],
+      "PropertyInspectorPath": "ui/output.html"
+    },
+    {
+      "Name": "Shuffle",
+      "UUID": "my.glyph.streamdeck.shuffle",
+      "Icon": "imgs/shuffle",
+      "Tooltip": "Shuffle on or off",
+      "Controllers": [
+        "Keypad"
+      ],
+      "SupportedInMultiActions": true,
+      "States": [
+        {
+          "Image": "imgs/shuffle",
+          "TitleAlignment": "bottom"
+        }
+      ]
+    },
+    {
+      "Name": "Repeat",
+      "UUID": "my.glyph.streamdeck.repeat",
+      "Icon": "imgs/repeat",
+      "Tooltip": "Off, all songs, one song",
+      "Controllers": [
+        "Keypad"
+      ],
+      "SupportedInMultiActions": true,
+      "States": [
+        {
+          "Image": "imgs/repeat",
+          "TitleAlignment": "bottom"
+        }
+      ]
+    },
+    {
+      "Name": "Playlist",
+      "UUID": "my.glyph.streamdeck.playlist",
+      "Icon": "imgs/list-music",
+      "Tooltip": "Play a playlist",
+      "Controllers": [
+        "Keypad"
+      ],
+      "SupportedInMultiActions": true,
+      "States": [
+        {
+          "Image": "imgs/list-music",
+          "TitleAlignment": "bottom"
+        }
+      ],
+      "PropertyInspectorPath": "ui/playlist.html"
+    }
+  ]
+}

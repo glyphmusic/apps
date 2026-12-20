@@ -28,6 +28,7 @@ const SUB_SLUGS: Record<string, string> = {
   "privacy.tab": "privacy",
   "sp.discord.section": "discord",
   "sp.mcp.section": "mcp",
+  "sp.deck.section": "stream-deck",
   "plugins.tab.installed": "installed",
   "plugins.tab.browse": "browse",
   "sp.sub.version": "version",

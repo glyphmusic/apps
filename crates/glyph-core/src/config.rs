@@ -155,18 +155,50 @@ pub struct PlaybackConfig {
     /// music app, and not when it played longer than a few minutes.
     pub resume_after_others: bool,
     /// Phone media player: the extra buttons next to previous / next.
-    pub media_buttons: MediaButtons,
+    /// Extra buttons in the phone's media player. Android shows at most the
+    /// first two entries because the media card has two extra slots.
+    #[serde(default, deserialize_with = "deserialize_media_buttons")]
+    pub media_buttons: Vec<MediaButton>,
 }
 
 /// Extra buttons in the phone's media player (notification, lock screen).
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub enum MediaButtons {
+pub enum MediaButton {
     /// One button: add to / remove from Liked Songs.
-    #[default]
     Like,
-    /// Two buttons: shuffle and repeat.
-    Modes,
+    /// Save the current song for offline playback.
+    Download,
+    /// Toggle shuffle.
+    Shuffle,
+    /// Cycle repeat mode.
+    Repeat,
+    /// Increase playback speed.
+    SpeedUp,
+    /// Decrease playback speed.
+    SlowDown,
+}
+
+impl Default for MediaButton {
+    fn default() -> Self { Self::Like }
+}
+
+fn deserialize_media_buttons<'de, D>(deserializer: D) -> Result<Vec<MediaButton>, D::Error>
+where D: serde::Deserializer<'de> {
+    use serde::de::Error;
+    let value = serde_json::Value::deserialize(deserializer)?;
+    let mut buttons = match value {
+        serde_json::Value::String(s) => match s.as_str() {
+            "like" => vec![MediaButton::Like],
+            "modes" => vec![MediaButton::Shuffle, MediaButton::Repeat],
+            _ => return Err(D::Error::custom("invalid media_buttons preset")),
+        },
+        serde_json::Value::Array(_) => serde_json::from_value(value).map_err(D::Error::custom)?,
+        serde_json::Value::Null => Vec::new(),
+        _ => return Err(D::Error::custom("media_buttons must be an array")),
+    };
+    buttons.dedup();
+    Ok(buttons)
 }
 
 impl Default for PlaybackConfig {
@@ -177,7 +209,7 @@ impl Default for PlaybackConfig {
             patient_search: false,
             pause_for_others: true,
             resume_after_others: true,
-            media_buttons: MediaButtons::default(),
+            media_buttons: vec![MediaButton::Like],
         }
     }
 }
@@ -239,11 +271,13 @@ pub struct DesktopConfig {
     /// A music link copied in another app (Spotify, YouTube, ...) is
     /// offered when the Glyph window gets the focus ("Add to Glyph?").
     pub clipboard_links: bool,
+    /// The Stream Deck plugin on this computer may control Glyph.
+    pub stream_deck: bool,
 }
 
 impl Default for DesktopConfig {
     fn default() -> Self {
-        Self { autostart: false, start_in_tray: false, clipboard_links: true }
+        Self { autostart: false, start_in_tray: false, clipboard_links: true, stream_deck: false }
     }
 }
 

@@ -1005,7 +1005,7 @@ pub fn available_offline(core: &Core, t: &Track) -> bool {
 /// The key the UI uses for a song (`trackKey` in glyph-ui: `title|artist`,
 /// trimmed and lower case).
 fn ui_key(t: &Track) -> String {
-    format!("{}|{}", t.title.trim().to_lowercase(), t.artist.trim().to_lowercase())
+    glyph_core::dedupe::ui_track_key(t)
 }
 
 /// Which of `tracks` can play without internet (saved on the device or still

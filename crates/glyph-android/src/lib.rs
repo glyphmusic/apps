@@ -29,12 +29,14 @@ static ACTIVITY: Mutex<Option<Global<JObject<'static>>>> = Mutex::new(None);
 /// is one, does everything else.
 static SHEETS: Mutex<Vec<Global<JObject<'static>>>> = Mutex::new(Vec::new());
 static STATE: OnceLock<Arc<AndroidAppState>> = OnceLock::new();
+static INIT_NDK: std::sync::Once = std::sync::Once::new();
 static URL_WAITING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 static LAST_JAM_ACTIVE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 /// "Pause when other apps play" as last handed to the playback service (0 unknown, 1 off, 2 on).
 static LAST_PAUSE_FOR_OTHERS: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
 /// Last media player buttons sent to Java (choice, shuffle, repeat), 0 = none yet.
-static LAST_MEDIA_BUTTONS: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+static LAST_MEDIA_BUTTONS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+static MEDIA_SPEED: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(1.0f32.to_bits());
 /// Waits for the file picker's answer (`nativeFilePicked`).
 static PICK: Mutex<Option<flume::Sender<Option<String>>>> = Mutex::new(None);
 /// Error of `pick_folders` the page turns into its own message.
@@ -155,6 +157,45 @@ impl AndroidHost {
             discord: Mutex::new(DiscordState::default()),
         }
     }
+}
+
+fn initialize_runtime(
+    vm: JavaVM,
+    app: Global<JObject<'static>>,
+    files_dir: String,
+    package_name: String,
+    has_hyperos_rear: bool,
+    has_originos: bool,
+) {
+    configure_android_variant(&package_name);
+    configure_suggested_variant(&package_name, has_hyperos_rear, has_originos);
+    let _ = JVM.set(vm.clone());
+
+    INIT_NDK.call_once(|| unsafe {
+        ndk_context::initialize_android_context(vm.get_raw().cast(), app.as_raw().cast());
+        std::mem::forget(app);
+    });
+
+    STATE.get_or_init(|| {
+        std::panic::set_hook(Box::new(|info| log::error!("panic: {info}")));
+        configure_dirs(&files_dir);
+        install_platform_hooks();
+
+        let rt = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(2)
+            .enable_all()
+            .build()
+            .expect("tokio runtime");
+        glyph_app::rt::set_handle(rt.handle().clone());
+
+        let host = Arc::new(AndroidHost::new());
+        let core = Core::new(host);
+        glyph_app::setup(&core);
+        while let Some(raw) = take_open_url() {
+            glyph_app::links::apply(&core, &raw);
+        }
+        Arc::new(AndroidAppState { rt, core })
+    });
 }
 
 fn toggle_like_current(core: &Arc<Core>) {
@@ -332,6 +373,18 @@ impl Host for AndroidHost {
                 MediaKeyEvent::Like => toggle_like_current(core),
                 MediaKeyEvent::Shuffle => core.set_shuffle(!core.player_dto().shuffle),
                 MediaKeyEvent::Repeat => core.set_repeat(glyph_app::dto::next_repeat(core.player_dto().repeat)),
+                MediaKeyEvent::Download => {
+                    if let Some(track) = core.st().current.clone() {
+                        glyph_app::storage::download_tracks(core, vec![track], false);
+                    }
+                }
+                MediaKeyEvent::SpeedUp | MediaKeyEvent::SlowDown => {
+                    let delta = if matches!(ev, MediaKeyEvent::SpeedUp) { 0.1 } else { -0.1 };
+                    let old = f32::from_bits(MEDIA_SPEED.load(std::sync::atomic::Ordering::Relaxed));
+                    let speed = (old + delta).clamp(0.5, 2.0);
+                    MEDIA_SPEED.store(speed.to_bits(), std::sync::atomic::Ordering::Relaxed);
+                    if let Some(player) = &core.player { player.set_speed(speed); }
+                }
                 MediaKeyEvent::SeekTo(ms) => core.seek(ms as f64 / 1000.0),
                 MediaKeyEvent::Volume(v) => core.set_volume(f32::from(v) / 100.0),
             }
@@ -343,7 +396,7 @@ impl Host for AndroidHost {
         // lists never loaded, the app froze).
         let remote_on = glyph_app::jam::remote_on();
         let ps = core.player_state();
-        let (current, liked, playing, buffering, position, remote_volume, pause_for_others, modes, shuffle, repeat_str, discord_direct_id, discord_jam_invite) = {
+        let (current, liked, playing, buffering, position, remote_volume, pause_for_others, media_buttons, shuffle, repeat_str, discord_direct_id, discord_jam_invite) = {
             let st = core.st();
             let active_ps = (!st.player_stale).then_some(ps.as_ref()).flatten();
             let current = st.current.clone().or_else(|| active_ps.and_then(|s| s.track.clone()));
@@ -368,7 +421,16 @@ impl Host for AndroidHost {
                 None
             };
             let pause_for_others = st.config.playback.pause_for_others;
-            let modes = st.config.playback.media_buttons == glyph_core::config::MediaButtons::Modes;
+            let media_buttons = st.config.playback.media_buttons.iter().fold(0u32, |mask, button| {
+                mask | match button {
+                    glyph_core::config::MediaButton::Like => 1,
+                    glyph_core::config::MediaButton::Download => 2,
+                    glyph_core::config::MediaButton::Shuffle => 4,
+                    glyph_core::config::MediaButton::Repeat => 8,
+                    glyph_core::config::MediaButton::SpeedUp => 16,
+                    glyph_core::config::MediaButton::SlowDown => 32,
+                }
+            });
             let shuffle = st.queue.shuffle();
             let repeat_str = glyph_app::dto::repeat_name(st.queue.repeat());
             let discord_direct_id = (st.config.integrations.discord_presence
@@ -376,7 +438,7 @@ impl Host for AndroidHost {
                 .then(|| glyph_core::discord::client_id(&st.config))
                 .flatten();
             let discord_jam_invite = st.config.integrations.discord_jam_invite;
-            (current, liked, playing, buffering, pos, remote_vol, pause_for_others, modes, shuffle, repeat_str, discord_direct_id, discord_jam_invite)
+            (current, liked, playing, buffering, pos, remote_vol, pause_for_others, media_buttons, shuffle, repeat_str, discord_direct_id, discord_jam_invite)
         };
 
         glyph_app::other_audio::tick(core);
@@ -395,14 +457,14 @@ impl Host for AndroidHost {
             "one" => 2,
             _ => 0,
         };
-        let code = 1 + u8::from(modes) + (u8::from(shuffle) << 1) + ((repeat as u8) << 2);
+        let code = 1 + media_buttons + (u32::from(shuffle) << 8) + ((repeat as u32) << 10);
         if LAST_MEDIA_BUTTONS.swap(code, std::sync::atomic::Ordering::AcqRel) != code {
             with_playback("media buttons", |env, class, _| {
                 env.call_static_method(
                     class,
                     jni_str!("coreMediaButtons"),
-                    jni_sig!("(ZZI)V"),
-                    &[JValue::Bool(modes.into()), JValue::Bool(shuffle.into()), JValue::Int(repeat)],
+                    jni_sig!("(IZI)V"),
+                    &[JValue::Int(media_buttons as i32), JValue::Bool(shuffle.into()), JValue::Int(repeat)],
                 )?;
                 Ok(())
             });
@@ -812,46 +874,52 @@ pub extern "system" fn Java_app_glyph_MainActivity_nativeInit<'local>(
     let Some((vm, global_act, global_app, files_dir, package_name, has_hyperos_rear, has_originos)) = init_info else {
         return;
     };
-    configure_android_variant(&package_name);
-    configure_suggested_variant(&package_name, has_hyperos_rear, has_originos);
-    let _ = JVM.set(vm.clone());
     if sheet {
         SHEETS.lock().unwrap_or_else(|e| e.into_inner()).push(global_act);
     } else {
         *ACTIVITY.lock().unwrap_or_else(|e| e.into_inner()) = Some(global_act);
     }
+    initialize_runtime(vm, global_app, files_dir, package_name, has_hyperos_rear, has_originos);
+}
 
-    static INIT_NDK: std::sync::Once = std::sync::Once::new();
-    INIT_NDK.call_once(|| unsafe {
-        ndk_context::initialize_android_context(
-            vm.get_raw().cast(),
-            global_app.as_raw().cast(),
-        );
-        std::mem::forget(global_app);
-    });
-
-    STATE.get_or_init(|| {
-        std::panic::set_hook(Box::new(|info| log::error!("panic: {info}")));
-        configure_dirs(&files_dir);
-        install_platform_hooks();
-
-        let rt = tokio::runtime::Builder::new_multi_thread()
-            .worker_threads(2)
-            .enable_all()
-            .build()
-            .expect("tokio runtime");
-        glyph_app::rt::set_handle(rt.handle().clone());
-
-        let host = Arc::new(AndroidHost::new());
-        let core = Core::new(host);
-        glyph_app::setup(&core);
-
-        while let Some(raw) = take_open_url() {
-            glyph_app::links::apply(&core, &raw);
-        }
-
-        Arc::new(AndroidAppState { rt, core })
-    });
+/// Initializes the shared core from the media service without creating an
+/// Activity. Voice assistants can then start playback in the background.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_app_glyph_PlaybackService_nativeInitService<'local>(
+    mut env: EnvUnowned<'local>,
+    _class: JClass<'local>,
+    context: JObject<'local>,
+    files_dir: JString<'local>,
+) {
+    android_logger::init_once(
+        android_logger::Config::default()
+            .with_max_level(log::LevelFilter::Info)
+            .with_tag("glyph"),
+    );
+    let init = env
+        .with_env(|env| -> jni::errors::Result<Option<(JavaVM, Global<JObject<'static>>, String, String)>> {
+            let vm = env.get_java_vm()?;
+            let app = env
+                .call_method(&context, jni_str!("getApplicationContext"), jni_sig!("()Landroid/content/Context;"), &[])?
+                .l()?;
+            let package = env
+                .call_method(&context, jni_str!("getPackageName"), jni_sig!("()Ljava/lang/String;"), &[])?
+                .l()?;
+            let package = env.cast_local::<JString>(package)?.try_to_string(env)?;
+            if NOTIFY_WITHOUT_PAGE.get().is_none() {
+                let class = env.find_class(jni_str!("app/glyph/Notifications"))?;
+                let _ = NOTIFY_WITHOUT_PAGE.set((env.new_global_ref(&class)?, env.new_global_ref(&app)?));
+            }
+            if PLAYBACK.get().is_none() {
+                let class = env.find_class(jni_str!("app/glyph/PlaybackService"))?;
+                let _ = PLAYBACK.set((env.new_global_ref(&class)?, env.new_global_ref(&app)?));
+            }
+            Ok(Some((vm, env.new_global_ref(&app)?, files_dir.try_to_string(env)?, package)))
+        })
+        .resolve::<LogErrorAndDefault>();
+    if let Some((vm, app, files_dir, package)) = init {
+        initialize_runtime(vm, app, files_dir, package, false, false);
+    }
 }
 
 /// Android schedules follow activity separately from releases, invites and updates.
@@ -1155,6 +1223,9 @@ pub extern "system" fn Java_app_glyph_PlaybackService_nativeMediaKey<'local>(
         6 => MediaKeyEvent::Like,
         7 => MediaKeyEvent::Shuffle,
         8 => MediaKeyEvent::Repeat,
+        9 => MediaKeyEvent::Download,
+        10 => MediaKeyEvent::SpeedUp,
+        11 => MediaKeyEvent::SlowDown,
         _ => return,
     };
     glyph_audio::media_keys::push_event(ev);

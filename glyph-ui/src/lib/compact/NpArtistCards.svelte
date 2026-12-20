@@ -15,6 +15,7 @@
   import { compactCount } from "../pages/lists/actions";
   import { app } from "../state.svelte";
   import { isArtistInfoLoading, pickArtistBanner } from "../state/artist-cache";
+  import { artistLine } from "../state/track-artists.svelte";
   import { creditKey, lookupCredits, songCredits, type SongCredits } from "../api/song-credits";
   import { phone } from "./cstate.svelte";
   import CreditRow from "./CreditRow.svelte";
@@ -35,9 +36,10 @@
   } = $props();
 
   const main = $derived(primaryArtist(track.artist));
-  const songKey = $derived(creditKey(track));
+  const credited = $derived({ ...track, artist: artistLine(track) });
+  const songKey = $derived(creditKey(credited));
   let loaded = $state.raw<{ key: string; credits: SongCredits } | null>(null);
-  const credits = $derived(loaded?.key === songKey ? loaded.credits : songCredits(track));
+  const credits = $derived(loaded?.key === songKey ? loaded.credits : songCredits(credited));
   const showAll = $derived(credits.people.length > 3 || credits.people.some(p =>
     p.roles.some(role => role !== "main" && role !== "featured")));
   let card = $state<HTMLDivElement>();
@@ -50,7 +52,7 @@
         backend().kind === "demo" || (backend().kind === "tauri" &&
         !app.config.providers.enabled.includes("musicbrainz"))) return;
     const key = songKey;
-    const current = untrack(() => track);
+    const current = untrack(() => credited);
     const abort = new AbortController();
     let timeout: number;
     const observer = new IntersectionObserver(([entry]) => {
@@ -194,7 +196,7 @@
     <div class="ch">
       <b>{t("np.song_info")}</b>
       {#if showAll}
-        <button onclick={() => phone.songCredits = { track, credits }}>{t("artist.show_all")}</button>
+        <button onclick={() => phone.songCredits = { track: credited, credits }}>{t("artist.show_all")}</button>
       {:else if loading}
         <span class="loading" role="status">{t("common.loading")}</span>
       {/if}

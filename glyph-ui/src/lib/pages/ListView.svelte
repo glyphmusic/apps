@@ -25,7 +25,8 @@
   import { tick } from "svelte";
   import { fade, fly, slide } from "svelte/transition";
   import { cubicOut } from "svelte/easing";
-  import ArtistHoverLink from "../components/ArtistHoverLink.svelte";
+  import ArtistLinks from "../components/ArtistLinks.svelte";
+  import { artistLine } from "../state/track-artists.svelte";
   import Icon from "../components/Icon.svelte";
   import VirtualRows from "../components/VirtualRows.svelte";
   import TimelineButton from "./lists/TimelineButton.svelte";
@@ -315,7 +316,7 @@
   let filterQ = $state("");
   const q = $derived(filterQ.trim().toLowerCase());
   const matches = $derived(textMatcher(q));
-  const trackText = (tr: Track) => `${tr.title} ${tr.artist} ${tr.album ?? ""}`;
+  const trackText = (tr: Track) => `${tr.title} ${artistLine(tr)} ${tr.album ?? ""}`;
   // Keep the search strings only while filtering, across successive keystrokes.
   const filtering = $derived(q.length > 0);
   const searchText = $derived(filtering ? tracks.map(trackText) : null);
@@ -776,7 +777,7 @@
               <span>{deezerList.platform}</span><span class="sep">·</span>
               {#if deezerList.creator}<span class="trunc" title={deezerList.creator}>{deezerList.creator}</span><span class="sep">·</span>{/if}
             {:else if l.kind === "album" && !author}
-              <ArtistHoverLink name={l.artist} track={l.cover ?? tracks[0] ?? null} trunc delay={160} />
+              <ArtistLinks albumArtist={l.artist} track={l.cover ?? tracks[0] ?? null} delay={160} />
               {#if !albumLoading}<span class="sep" in:fade={{ duration: fadeMs, easing: cubicOut }}>·</span>{/if}
             {:else if own?.shared_by}
               <span>{tf("list.shared_by", { handle: own.shared_by })}</span>

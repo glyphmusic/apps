@@ -1,4 +1,6 @@
 <script lang="ts">
+  import ArtistLinks from "../../components/ArtistLinks.svelte";
+  import { artistLine, watchArtists } from "../../state/track-artists.svelte";
   import { tick, untrack } from "svelte";
   import { dialogFocus } from "../../dialog-focus";
   import { fade } from "svelte/transition";
@@ -186,12 +188,12 @@
 {#snippet result(item: Finding)}
   <button class="jump" data-finding={sidebar ? undefined : item.index} type="button" disabled={!!decoOf(item.track)?.hide}
     use:tip={sidebar ? t("doctor.jump") : undefined}
-    aria-label={`${t("doctor.jump")} · ${item.index + 1} · ${item.track.title} · ${item.track.artist} · ${t("doctor." + item.issue)}`}
+    aria-label={`${t("doctor.jump")} · ${item.index + 1} · ${item.track.title} · ${artistLine(item.track)} · ${t("doctor." + item.issue)}`}
     onclick={() => reveal(item)}>
     <span class="mono">{item.index + 1}</span>
     <span class="song" id="playlist-check-song-{item.index}">
       <strong class="trunc">{item.track.title}</strong>
-      <span class="trunc">{item.track.artist}</span>
+      <ArtistLinks track={item.track} />
       <span class="reason">{t("doctor." + item.issue)}</span>
     </span>
   </button>

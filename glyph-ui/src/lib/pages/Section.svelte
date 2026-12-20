@@ -11,6 +11,7 @@
 </script>
 
 <script lang="ts">
+  import { artistLine } from "../state/track-artists.svelte";
   // Playlist-style hero + full-width song table for Mixes (Daily Mixes, theme
   // mixes like "Chill Mix") and Home "Show all" sections. Matches ListView's
   // top gradient wash, mosaic artwork, compact 3-line header (kind / title /
@@ -204,7 +205,7 @@
     const out: { track: typeof tracks[number]; idx: number }[] = [];
     for (let i = 0; i < tracks.length; i++) {
       const tr = tracks[i];
-      if (matches(`${tr.title} ${tr.artist} ${tr.album ?? ""}`)) out.push({ track: tr, idx: i });
+      if (matches(`${tr.title} ${artistLine(tr)} ${tr.album ?? ""}`)) out.push({ track: tr, idx: i });
     }
     return out;
   });

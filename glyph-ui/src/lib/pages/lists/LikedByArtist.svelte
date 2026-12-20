@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { artistLine } from "../../state/track-artists.svelte";
   // Liked songs by one artist: Playlist-style top gradient hero matching
   // ListView's liked view (accent wash, compact 3-line header, unified
   // play/shuffle/filter/sort action bar, and full-width song table).
@@ -89,7 +90,7 @@
     const out: { track: typeof tracks[number]; idx: number }[] = [];
     for (let i = 0; i < tracks.length; i++) {
       const tr = tracks[i];
-      if (matches(`${tr.title} ${tr.artist} ${tr.album ?? ""}`)) out.push({ track: tr, idx: i });
+      if (matches(`${tr.title} ${artistLine(tr)} ${tr.album ?? ""}`)) out.push({ track: tr, idx: i });
     }
     return out;
   });

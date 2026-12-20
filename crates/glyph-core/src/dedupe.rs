@@ -207,6 +207,19 @@ pub fn normalize_artist(s: &str) -> String {
     n.strip_prefix("the ").map(str::to_string).unwrap_or(n)
 }
 
+/// Mirrors the UI's trackKey. Deezer list rows and legacy saves may contain
+/// just the first artist. Only strip the comma separator used by its converter.
+pub fn ui_track_key(t: &Track) -> String {
+    let mut artist = t.artist.trim().to_lowercase();
+    if t.source == glyph_protocol::ProviderId::Deezer {
+        let start = if artist.starts_with("tyler, the creator") { "tyler, the creator".len() } else { 0 };
+        if let Some(i) = artist[start..].find(", ") {
+            artist.truncate(start + i);
+        }
+    }
+    format!("{}|{}", t.title.trim().to_lowercase(), artist)
+}
+
 /// Key used for caches / per-song settings: normalised `title|artist`.
 pub fn track_key(t: &Track) -> String {
     format!("{}|{}", normalize_title(&t.title), normalize_artist(&t.artist))
@@ -340,6 +353,12 @@ pub fn prefer_cover(into: &mut Option<String>, incoming: &Option<String>) {
 /// Merges `incoming` into `into` (same song): records the other source id and
 /// fills missing metadata.
 pub fn merge_track(into: &mut Track, incoming: &Track) {
+    // A later catalog result can supply collaborators omitted by a list row.
+    if incoming.artist.len() > into.artist.len()
+        && incoming.artist.to_lowercase().starts_with(&(into.artist.to_lowercase() + ", "))
+    {
+        into.artist.clone_from(&incoming.artist);
+    }
     let merged_rating = into.rating().merge(incoming.rating());
     let keep_rating = into.explicit_rating.is_some() || incoming.explicit_rating.is_some();
     if incoming.source != into.source {

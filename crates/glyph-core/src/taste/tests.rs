@@ -492,6 +492,45 @@ fn daily_mixes_cluster_deterministically_with_no_back_to_back_artists() {
             );
         }
     }
+
+    // Broad Electronic/Pop/Alternative artists must never leak into a Dance mix,
+    // and a single Dance artist must not spawn a phantom Dance mix.
+    let mut mixed = Library::default();
+    let mut tag = |artist: &str, genres: &[&str]| {
+        mixed.taste.artist_tags.insert(
+            normalize_artist(artist),
+            CachedArtistTags {
+                artist: artist.into(),
+                genres: genres.iter().map(|s| (*s).to_string()).collect(),
+                ..Default::default()
+            },
+        );
+    };
+    tag("DJ UNIVXRSEL", &["Dance"]);
+    tag("Aloboi", &["Electronic"]);
+    tag("Kryd", &["Electronic", "Alternative"]);
+    tag("Kali Uchis", &["Pop", "Latin", "R&B"]);
+    tag("BoyWithUke", &["Pop", "Alternative", "Rock"]);
+    tag("The Living Tombstone", &["Alternative", "Soundtrack", "Electronic", "Rock"]);
+    for (t, a) in [
+        ("THE GREATEST", "DJ UNIVXRSEL"),
+        ("Want To Love", "Aloboi"),
+        ("Give Me More", "Aloboi"),
+        ("Dark Horse", "Kryd"),
+        ("fue mejor", "Kali Uchis"),
+        ("telepatia", "Kali Uchis"),
+        ("Migraine", "BoyWithUke"),
+        ("Sick of U", "BoyWithUke"),
+        ("Five Nights at Freddy's", "The Living Tombstone"),
+        ("Discord", "The Living Tombstone"),
+    ] {
+        mixed.liked.push(tr(t, a));
+    }
+    let mtaste = Taste::from_library_context(&mixed, now, 14, false);
+    let mmixes = build_daily_mixes(&mixed, &mtaste, &[], "2026-12-20", 14, false);
+    for m in mmixes.iter().filter(|m| m.kind == "genre" && m.tags.iter().any(|g| g == "Dance")) {
+        panic!("phantom Dance mix generated with non-Dance tracks: {:?}", m.tracks.iter().map(|t| &t.artist).collect::<Vec<_>>());
+    }
 }
 
 #[test]

@@ -1,4 +1,6 @@
 <script lang="ts">
+  import ArtistLinks from "../components/ArtistLinks.svelte";
+  import { artistLine, watchArtists } from "../state/track-artists.svelte";
   // compact/now_playing.rs lyrics_view: full screen on the accent tile;
   // header (chevron, title / artist), the synced lyrics following the song
   // (tap a line to jump there), seek and transport at the bottom. Pull down
@@ -13,7 +15,7 @@
   import Skeleton from "../components/Skeleton.svelte";
   import IconAction from "./IconAction.svelte";
   import LyricsOptions from "../pages/nowplaying/LyricsOptions.svelte";
-  import { lineLookup, wordFill } from "../pages/nowplaying/lyric-timing";
+  import { isRtlLyrics, lineLookup, wordFill } from "../pages/nowplaying/lyric-timing";
   import { syncKey } from "../pages/nowplaying/lyrics-state.svelte";
   import { app } from "../state.svelte";
   import { t } from "../i18n.svelte";
@@ -29,6 +31,7 @@
   let userScroll = 0;
   const cur = $derived(app.player.current!);
   const ly = $derived(app.lyrics.lyrics);
+  const rtl = $derived(isRtlLyrics(ly?.lines ?? []));
   const dur = $derived(app.player.duration ?? 0);
   $effect(() => { void app.lyrics.key; syncKey(); optsOpen = false; optsPull = 0; });
   $effect(() => { if (!ly || app.lyrics.loading) { optsOpen = false; optsPull = 0; } });
@@ -68,7 +71,7 @@
   onoutrostart={(e) => ((e.currentTarget as HTMLElement).style.pointerEvents = "none")}>
   <div class="hd" use:drag={{ axis: "y", move: (_, dy) => { if (!optsOpen) pull = Math.max(0, dy); }, end: (_, dy, _vx, vy) => { if (optsOpen) { pull = 0; return; } if (shouldClose(dy, vy)) { close(); return; } pull = 0; } }}>
     <IconAction name="chevron-down" onclick={close} />
-    <div class="c"><b class="trunc">{cur.title}</b><span class="trunc">{cur.artist}</span></div>
+    <div class="c"><b class="trunc">{cur.title}</b><ArtistLinks track={cur} /></div>
     {#if ly && !app.lyrics.loading}
       <span class="opt-btn" class:on={optsOpen} data-no-sheet-drag>
         <IconAction name="sliders-horizontal" label={t("lyrics.source")} onclick={(e) => { e.stopPropagation(); if (optsOpen) closeOpts(); else { optsPull = 0; optsOpen = true; } }} />
@@ -115,7 +118,7 @@
       {#each [0.62, 0.48, 0.7, 0.4, 0.56, 0.66, 0.44] as w}<div class="sk"><Skeleton w="{w * 100}%" h={24} radius={6} /></div>{/each}
     {:else if ly?.lines.length}
       {#each ly.lines as l, i}
-        <button data-part="lyrics-line" data-offset={active >= 0 ? i - active : undefined} class="l" data-active={i === active} class:on={i === active} class:past={ly.synced && i < active} onclick={() => l.time_ms != null && app.seek(Math.max(0, (l.time_ms - (ly.offset_ms ?? 0)) / 1000))}>
+        <button data-part="lyrics-line" data-offset={active >= 0 ? i - active : undefined} class="l" class:rtl={rtl} data-active={i === active} class:on={i === active} class:past={ly.synced && i < active} onclick={() => l.time_ms != null && app.seek(Math.max(0, (l.time_ms - (ly.offset_ms ?? 0)) / 1000))}>
           {#if i === active && l.words && l.words.length > 0}
             <span bind:this={wordsHost}>{#each l.words as w}<span class="mw" style:--wp={0}>{w.text}</span>{/each}</span>
           {:else}
@@ -144,7 +147,7 @@
   .hd { flex: none; height: 52px; padding: 0 4px; display: flex; align-items: center; gap: 4px; touch-action: none; }
   .c { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; }
   .c b { max-width: 100%; font-size: calc(14px * var(--k)); color: #fff; }
-  .c span { max-width: 100%; font-size: calc(12.5px * var(--k)); color: rgba(255, 255, 255, .7); }
+  .c :global(.byline) { max-width: 100%; font-size: calc(12.5px * var(--k)); color: rgba(255, 255, 255, .7); }
   .sp { width: 40px; flex: none; }
   .opt-btn { flex: none; border-radius: 10px; transition: background-color .14s ease-out; }
   .opt-btn.on { background: rgba(255, 255, 255, .14); }
@@ -157,6 +160,7 @@
   .l { font-size: calc(24px * var(--k)); line-height: 1.25; font-weight: 700; color: rgba(255, 255, 255, .45); text-align: left; transition: color .3s; }
   .l.past { color: rgba(255, 255, 255, .7); }
   .l.on { color: #fff; }
+  .l.rtl { direction: rtl; text-align: right; }
   .mw {
     white-space: pre-wrap;
     color: transparent;
@@ -164,6 +168,7 @@
     background-clip: text;
     background-image: linear-gradient(90deg, #fff calc(var(--wp, 0) * 1.1% - 10%), rgba(255, 255, 255, .42) calc(var(--wp, 0) * 1.1%), rgba(255, 255, 255, .42) 100%);
   }
+  .l.rtl .mw { background-image: linear-gradient(270deg, #fff calc(var(--wp, 0) * 1.1% - 10%), rgba(255, 255, 255, .42) calc(var(--wp, 0) * 1.1%), rgba(255, 255, 255, .42) 100%); }
   .sk { height: 24px; }
   .none { color: rgba(255, 255, 255, .7); }
   .ctl { flex: none; padding: 8px 24px 0; display: flex; flex-direction: column; gap: 6px; }

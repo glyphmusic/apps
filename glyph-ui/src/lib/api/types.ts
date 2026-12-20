@@ -27,9 +27,16 @@ export interface Track {
   popularity?: number | null;
 }
 
-/** Track identity across sources (glyph_core::dedupe::track_key). */
+/** Only split the separator used by the Deezer converter. Keep band names with "&" intact. */
+export function deezerLead(line: string): string {
+  const sep = line.indexOf(", ", /^Tyler, The Creator/i.test(line) ? "Tyler, The Creator".length : 0);
+  return sep < 0 ? line : line.slice(0, sep);
+}
+
+/** Keep sparse Deezer rows and existing saves aligned with glyph_core::dedupe::ui_track_key. */
 export function trackKey(t: Track): string {
-  return `${t.title.trim().toLowerCase()}|${t.artist.trim().toLowerCase()}`;
+  const artist = (t.source === "deezer" ? deezerLead(t.artist) : t.artist).trim().toLowerCase();
+  return `${t.title.trim().toLowerCase()}|${artist}`;
 }
 
 /**
@@ -92,19 +99,24 @@ export function rating(t: Track): Rating {
   return rated ? "clean" : "unknown";
 }
 
-/** Split a multi-artist credit string ("A, B", "A & B", "A feat. B") into unique artist names. */
-export function splitArtists(s: string): string[] {
+/** Keep the original separators outside the interactive artist names. */
+export function artistCredits(s: string): { name: string; separator: string }[] {
+  const parts = s.split(/(,(?!\s*the\s+creator\b)\s*|\s+(?:&|x|and|и)\s+|\s+(?:feat(?:uring)?|ft)(?:\.\s*|\s+))/i);
   const seen = new Set<string>();
-  const out: string[] = [];
-  for (const part of s.split(/,(?!\s*the\s+creator\b)|\s+(?:&|x|and|и)\s+|\s+(?:feat(?:uring)?|ft)(?:\.|\s+)/i)) {
-    const name = part.trim();
+  const out: { name: string; separator: string }[] = [];
+  for (let i = 0; i < parts.length; i += 2) {
+    const name = parts[i].trim();
     const key = name.toLowerCase();
-    if (name && !seen.has(key)) {
-      seen.add(key);
-      out.push(name);
-    }
+    if (!name || seen.has(key)) continue;
+    seen.add(key);
+    out.push({ name, separator: out.length ? parts[i - 1] : "" });
   }
-  return out.length ? out : s.trim() ? [s.trim()] : [];
+  return out.length || !s.trim() ? out : [{ name: s.trim(), separator: "" }];
+}
+
+/** Unique artist names in credit order. */
+export function splitArtists(s: string): string[] {
+  return artistCredits(s).map(credit => credit.name);
 }
 
 /** First artist of "A, B", "A & B", "A feat. B" (dedupe::primary_artist). */
@@ -350,6 +362,7 @@ export interface Library {
 
 export type RepeatMode = "off" | "all" | "one";
 export type ShuffleStyle = "off" | "smart" | "random";
+export type MediaButton = "like" | "download" | "shuffle" | "repeat" | "speed_up" | "slow_down";
 export type Status = "idle" | "loading" | "playing" | "paused" | "error";
 
 export interface AudioFxWire {
@@ -842,7 +855,7 @@ export interface Config {
   integrations: { discord_presence: boolean; discord_jam_invite: boolean; discord_client_id: string; discord_relay: boolean; discord_desktop_mode: string; discord_mobile_mode: string; discord_sync_token: boolean };
   sharing: { glyph_links: boolean; community_charts?: boolean; profile_sections?: ProfileSection[] };
   player: { volume: number; shuffle: boolean; repeat: string; show_queue: boolean; mini_on_top: boolean; mini_large: boolean; mini_card_w?: number; mini_card_h?: number; saved_loops?: Record<string, [number, number]> };
-  playback: { shuffle: ShuffleStyle; skip_unplayable: boolean; patient_search: boolean; pause_for_others?: boolean; resume_after_others?: boolean; media_buttons?: "like" | "modes"; autoplay?: boolean; gapless?: boolean };
+  playback: { shuffle: ShuffleStyle; skip_unplayable: boolean; patient_search: boolean; pause_for_others?: boolean; resume_after_others?: boolean; media_buttons?: MediaButton[] | "like" | "modes"; autoplay?: boolean; gapless?: boolean };
   lists: { sort: Record<string, string> };
   stats: { enabled: boolean; default_on?: boolean };
   taste?: TasteConfig;
@@ -850,7 +863,7 @@ export interface Config {
   mpd: { enabled: boolean; address: string };
   devices: { discovery: boolean };
   plugins: { auto_update: boolean; skip_install_warning: boolean; sort: string; disabled: string[]; held?: string[]; order?: string[]; local_only?: string[]; own?: string[] };
-  desktop: { autostart: boolean; start_in_tray: boolean; close_to_tray?: boolean; clipboard_links?: boolean };
+  desktop: { autostart: boolean; start_in_tray: boolean; close_to_tray?: boolean; clipboard_links?: boolean; stream_deck?: boolean };
   /** Phone notifications (Android, notify.rs); missing in older configs. */
   notifications?: NotificationsConfig;
   /** Settings groups this device keeps for itself instead of syncing (Settings > Account > Devices). */
@@ -884,6 +897,7 @@ export interface McpScreenshot {
 
 /** Events the backend pushes (Tauri `listen`). */
 export interface BackendEvents {
+  identify: { job: number } & ({ hit: [number, Track] } | { phase: "decode" | "lookup" | "library"; done: number; total: number });
   player: Partial<PlayerState>;
   queue: QueueState;
   library: Library;

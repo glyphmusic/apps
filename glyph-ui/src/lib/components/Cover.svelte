@@ -79,7 +79,7 @@
   import { cornerPx } from "../corners";
   import { asciiCoverSrc } from "../ascii-cover.svelte";
   import { drawTileField } from "../brand/mix-cover";
-  let { track, size = 40, radius = 6, round = false }: { track: Track | null | undefined; size?: number; radius?: number; round?: boolean } = $props();
+  let { track, size = 40, radius = 6, round = false, localOnly = false }: { track: Track | null | undefined; size?: number; radius?: number; round?: boolean; localOnly?: boolean } = $props();
   const r = $derived(round ? size / 2 : radius);
   const key = $derived(track ? `${app.coverGeneration}:${trackKey(track)}` : "");
   const loadSig = $derived(track ? sigOf(track) : "");
@@ -295,6 +295,11 @@
 
       const startNetwork = (hasLocalLow: boolean, hasLocalMed: boolean) => {
         if (!alive) return;
+        if (localOnly) {
+          clearTimeout(late);
+          if (!hasLocalLow && !hasLocalMed) phase = "none";
+          return;
+        }
         let lowDone = hasLocalLow;
         let medDone = !wantMed || hasLocalMed;
         let highDone = !wantHigh;

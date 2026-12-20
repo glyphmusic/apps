@@ -1,4 +1,6 @@
 <script lang="ts">
+  import ArtistLinks from "../components/ArtistLinks.svelte";
+  import { artistLine, watchArtists } from "../state/track-artists.svelte";
   // "Not the right one?" candidate picker modal (desktop dialog + mobile bottom
   // sheet). Lets the listener play and scrub the full song of alternative matches,
   // records their wrong-song vote without switching everyone else globally until
@@ -210,7 +212,7 @@
     <div class="orig-tx">
       <div class="orig-t trunc">{track.title}</div>
       <div class="orig-a">
-        <span class="trunc">{track.artist}</span>
+        <ArtistLinks track={track} />
         {#if currentSource}
           <Badges source={currentSource} />
         {:else}
@@ -333,7 +335,7 @@
                 {/if}
               </div>
               <div class="m-sub">
-                <span class="m-a trunc">{alt.track.artist}</span>
+                <ArtistLinks track={alt.track} />
                 <Badges source={alt.track.source} />
                 {#if alt.track.duration_ms}
                   <span class="dur mono">{fmtMs(alt.track.duration_ms)}</span>
@@ -527,7 +529,6 @@
   .m-top { display: flex; align-items: center; gap: 6px; min-width: 0; }
   .m-t { font-size: calc(13.5px * var(--k)); font-weight: 500; color: rgba(255, 255, 255, .94); }
   .m-sub { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: calc(12px * var(--k)); color: var(--dim); }
-  .m-a { min-width: 0; }
   .dur { flex: none; font-size: calc(11px * var(--k)); color: var(--faint); }
 
   .tag { flex: none; font-size: calc(11px * var(--k)); font-weight: 500; color: var(--dim); background: rgba(255, 255, 255, .07); padding: 2px 7px; border-radius: 999px; }

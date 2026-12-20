@@ -31,7 +31,7 @@
     paused?: boolean;
   } = $props();
 
-  const paused = $derived(parentPaused || app.settingsOpen);
+  const paused = $derived(parentPaused || app.settingsOpen || app.identifyOpen);
   let step = $state<number | null>(null);
   let ready = $state(false);
   // Slide the card only when the step changes, not while following a scroll.

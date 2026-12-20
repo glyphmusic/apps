@@ -495,6 +495,41 @@ impl Taste {
         (sum / styles.len() as f32).clamp(-1.0, 1.0)
     }
 
+    /// Genres and moods of the track's primary credited artist (for genre mixes),
+    /// avoiding leaking a featured artist's tags onto an unknown primary artist.
+    pub(super) fn primary_artist_genres_moods(&self, t: &Track) -> (Vec<String>, Vec<String>) {
+        let primary = normalize_artist(&primary_artist(&t.artist));
+        if primary.is_empty() {
+            return (Vec::new(), Vec::new());
+        }
+        if let Some((genres, moods, _, _)) = self.artist_meta.get(&primary) {
+            let mut ms = moods.clone();
+            if ms.is_empty() {
+                for g in genres {
+                    for &m in genre_default_moods(g) {
+                        if !ms.iter().any(|x| x == m) {
+                            ms.push(m.to_string());
+                        }
+                    }
+                }
+            }
+            return (genres.clone(), ms);
+        }
+        if let Some(builtin) = builtin_artist_genres(&primary) {
+            let gs: Vec<String> = builtin.iter().map(|g| (*g).to_string()).collect();
+            let mut ms: Vec<String> = Vec::new();
+            for &g in builtin {
+                for &m in genre_default_moods(g) {
+                    if !ms.iter().any(|x| x == m) {
+                        ms.push(m.to_string());
+                    }
+                }
+            }
+            return (gs, ms);
+        }
+        (Vec::new(), Vec::new())
+    }
+
     fn track_genres_moods_eras(&self, t: &Track) -> (Vec<String>, Vec<String>, Vec<String>) {
         let mut gs: Vec<String> = Vec::new();
         let mut ms: Vec<String> = Vec::new();
@@ -957,15 +992,25 @@ impl Taste {
             .map(|(a, b, _)| (a.clone(), b.clone()))
             .collect();
 
-        // Compact sample of familiar tracks (up to 32, stripped of heavy external_ids) for Home Daily Mixes.
+        // Compact, artist-diverse sample of familiar tracks (up to 48, stripped of
+        // heavy external_ids) for Home Daily Mixes so one heavily-liked artist never
+        // starves other genres in the user's library.
         let mut familiar_tracks: Vec<Track> = Vec::new();
         if purpose == TastePurpose::Home {
             let mut seen_fam: HashSet<String> = HashSet::new();
+            let mut per_artist: HashMap<String, usize> = HashMap::new();
+            let mut overflow: Vec<Track> = Vec::new();
+            let playlist_tracks = lib
+                .playlists
+                .iter()
+                .filter(|pl| pl.shared_by.is_none())
+                .flat_map(|pl| pl.tracks.iter());
             for t in lib
                 .liked
                 .iter()
                 .chain(lib.taste.onboarding_tracks.iter())
-                .chain(lib.recent_tracks().take(20))
+                .chain(playlist_tracks)
+                .chain(lib.recent_tracks().take(25))
             {
                 if (hide_explicit && t.maybe_explicit())
                     || self.is_hidden(&t.artist)
@@ -974,14 +1019,28 @@ impl Taste {
                     continue;
                 }
                 let k = song_key(t);
-                if seen_fam.insert(k) {
-                    let mut slim = t.clone();
-                    slim.external_ids.clear();
+                if !seen_fam.insert(k) {
+                    continue;
+                }
+                let mut slim = t.clone();
+                slim.external_ids.clear();
+                let ak = normalize_artist(&primary_artist(&slim.artist));
+                let cnt = per_artist.entry(ak).or_default();
+                if *cnt < 3 {
+                    *cnt += 1;
                     familiar_tracks.push(slim);
-                    if familiar_tracks.len() >= 32 {
+                    if familiar_tracks.len() >= 48 {
                         break;
                     }
+                } else if overflow.len() < 24 {
+                    overflow.push(slim);
                 }
+            }
+            for slim in overflow {
+                if familiar_tracks.len() >= 48 {
+                    break;
+                }
+                familiar_tracks.push(slim);
             }
         }
 

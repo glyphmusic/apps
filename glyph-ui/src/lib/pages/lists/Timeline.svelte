@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { artistLine, watchArtists } from "../../state/track-artists.svelte";
   import { app } from "../../state.svelte";
   import { t, tf, getLang } from "../../i18n.svelte";
   import { press } from "../../ui.svelte";
@@ -52,7 +53,7 @@
           <Cover track={first.track} size={42} radius={6} />
           <span class="info">
             <span class="time">{time(first)}{session.length > 1 ? " / " + time(session[0]) : ""}</span>
-            <span class="trunc">{first.track.artist} · {first.track.title}</span>
+            <span class="trunc" use:watchArtists={first.track}>{artistLine(first.track)} · {first.track.title}</span>
           </span>
           <span>{session.length === 1 ? "1 " + t("search.kind.song") : tf("common.n_songs", { n: session.length })}</span>
           <Icon name="chevron-right" size={15} />

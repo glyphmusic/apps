@@ -37,7 +37,7 @@ export const PAGE_WORDS: Record<SettingsPage, string> = {
   server: "url api key keys schlüssel",
   system: "system autostart startup start boot tray systray hintergrund background",
   notifications: "notifications benachrichtigungen mitteilungen push update version release releases neu new artist künstler follow folgen",
-  integrations: "discord rich presence integration integrations status activity listening mcp ai assistant claude",
+  integrations: "discord rich presence integration integrations status activity listening mcp ai assistant claude stream deck elgato",
   plugins: "plugin plugins erweiterungen extensions addons themes github community",
   storage: "cache download downloads speicher ordner folder lokal local",
   migrate: "transfer übertragen umzug move import spotify youtube soundcloud deezer last.fm lastfm apple bandcamp tidal library bibliothek playlists",
@@ -110,7 +110,8 @@ export function subtabs(p: SettingsPage): string[] {
     case "appearance": return ["sp.sub.general", "sp.sub.home", "sp.sub.beta"];
     case "account": return app.account ? ["sp.sub.overview", "sp.sub.profile", "sp.sub.requests", "sp.sub.devices", "account.security"] : [];
     case "server": return ["sp.sub.connection", "settings.keys", "privacy.tab"];
-    case "integrations": return ["sp.discord.section", "sp.mcp.section"];
+    // The Stream Deck is plugged into the computer.
+    case "integrations": return onWeb() || mobile ? ["sp.discord.section", "sp.mcp.section"] : ["sp.discord.section", "sp.mcp.section", "sp.deck.section"];
     // Installed, Browse, then one tab per plugin with its own page.
     case "plugins": return ["plugins.tab.installed", "plugins.tab.browse", ...pl.ui.pages.map((x) => `plugin-page.${x.id}`)];
     case "about": return mobile ? ["sp.sub.version", "sp.support"] : ["sp.sub.version", "sp.support", "sp.sub.shortcuts"];
@@ -253,6 +254,7 @@ export const OPTIONS: [SettingsPage, number, string, string][] = [
   ["integrations", 1, "sp.mcp.access.playback", "mcp ai assistant permissions berechtigungen rechte scopes tools read write lesen schreiben"],
   ["integrations", 1, "sp.mcp.access.settings", "mcp ai assistant settings einstellungen appearance theme equalizer audio playback sync"],
   ["integrations", 1, "sp.mcp.sessions", "mcp ai session sessions sitzungen revoke widerrufen rename umbenennen token connect verbinden"],
+  ["integrations", 2, "sp.deck", "stream deck elgato keys tasten buttons knöpfe control steuern"],
   ["plugins", 1, "plugins.catalog", "plugins plugin erweiterungen extensions addons add-ons themes farbschema github topic community"],
   ["plugins", 0, "plugins.publish", "plugin erstellen create publish veröffentlichen developer entwickler github"],
   ["storage", 0, "sp.storage.limit", "cache limit size größe"],

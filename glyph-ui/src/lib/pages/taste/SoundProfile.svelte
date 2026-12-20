@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { artistLine, watchArtists } from "../../state/track-artists.svelte";
   import { app } from "../../state.svelte";
   import { t } from "../../i18n.svelte";
   import { sound, soundProfile, clearSound, audioSimilarity } from "../../audio-intelligence.svelte";
@@ -26,7 +27,7 @@
     <SectionTitle icon="activity" title={t("sound.title")} />
     <div class="sound">
       {#if song && data}
-        <div class="row"><strong class="trunc">{song.title} · {song.artist}</strong>
+        <div class="row"><strong class="trunc" use:watchArtists={song}>{song.title} · {artistLine(song)}</strong>
           {#if data.vector[19]}<b>≈ {Math.round(data.vector[19] * 200)} BPM</b>{/if}
         </div>
         <div class="bars" aria-hidden="true">

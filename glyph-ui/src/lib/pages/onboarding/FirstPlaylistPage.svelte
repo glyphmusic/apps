@@ -1,4 +1,6 @@
 <script lang="ts">
+  import ArtistLinks from "../../components/ArtistLinks.svelte";
+  import { artistLine, watchArtists } from "../../state/track-artists.svelte";
   // The "first playlist" step of the onboarding: the user names a playlist
   // and ticks songs for it. Suggestions come from the step before (picked
   // songs, songs of picked artists) and the starter catalog; a search adds
@@ -125,7 +127,7 @@
         <Cover track={tr} size={touch ? 42 : 38} radius={6} />
         <span class="tx">
           <span class="t trunc">{tr.title}</span>
-          <span class="a trunc">{tr.artist}</span>
+          <ArtistLinks track={tr} class="a" />
         </span>
         <span class="mark" class:on aria-hidden="true">{#if on}<Icon name="check" size={13} color="#000" />{:else}<Icon name="plus" size={14} color="rgba(255,255,255,.7)" />{/if}</span>
       </button>
@@ -166,9 +168,7 @@
   .tx { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
   .t { font-size: calc(13px * var(--k)); font-weight: 500; color: rgba(255, 255, 255, .86); }
   .row.on .t { color: #fff; font-weight: 600; }
-  .a { font-size: calc(11.5px * var(--k)); color: var(--dim); }
   .touch .t { font-size: calc(15px * var(--k)); }
-  .touch .a { font-size: calc(13px * var(--k)); }
   .mark { flex: none; width: 24px; height: 24px; border-radius: 12px; display: grid; place-items: center; background: rgba(255, 255, 255, .08); transition: background-color .15s; }
   .row:hover .mark:not(.on) { background: rgba(255, 255, 255, .14); }
   .mark.on { background: var(--accent); animation: pop .22s var(--ease); }

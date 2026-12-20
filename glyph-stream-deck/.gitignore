@@ -1,0 +1,3 @@
+*.streamDeckPlugin
+my.glyph.streamdeck.sdPlugin/logs/
+node_modules/

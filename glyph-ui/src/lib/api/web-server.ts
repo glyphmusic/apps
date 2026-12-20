@@ -532,6 +532,8 @@ export const server = {
       ...(queueCheck ? { queue_check: true } : {}),
     }),
 
+  trackArtists: (ids: number[]) =>
+    sendJson<Record<string, string>>("POST", "/v1/tracks/artists", ids),
   tracksAvailability: (tracks: { key: string; title: string; artist: string }[]) =>
     sendJson<{ unavailable: string[] }>("POST", "/v1/tracks/availability", { tracks }),
 

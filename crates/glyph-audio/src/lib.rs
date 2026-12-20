@@ -584,6 +584,11 @@ pub enum MediaKeyEvent {
     Shuffle,
     /// Repeat off -> all -> one -> off (a phone media player button).
     Repeat,
+    /// Save the current song for offline playback.
+    Download,
+    /// Increase or decrease the current song's playback speed.
+    SpeedUp,
+    SlowDown,
     /// Jump to this point of the song, in milliseconds (the phone's media
     /// player or the system's seek bar was dragged).
     SeekTo(u64),

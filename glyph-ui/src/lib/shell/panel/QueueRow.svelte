@@ -1,4 +1,6 @@
 <script lang="ts">
+  import ArtistLinks from "../../components/ArtistLinks.svelte";
+  import { artistLine, watchArtists } from "../../state/track-artists.svelte";
   import { rowEnter } from "../../ui.svelte";
   // views.rs queue_row_inner: h 44, px 6, gap 8. Handle 18 x 32: the number
   // (mono xs faint, "01") fades out and a grip (14, dim) fades in on hover;
@@ -32,7 +34,7 @@
     <span data-part="song-title" class="t"><SongTitle badges={false} rating={rating(track)} track={track}>{track.title}</SongTitle></span>
     <span data-part="song-artist" class="a">
       {#if queued}<span class="qd" aria-label={t("queue.added")}><Icon name="list-plus" size={11} color="var(--accent)" /></span>{/if}
-      <span class="trunc">{track.artist}</span>
+      <ArtistLinks track={track} />
       <SongBadges track={track} rating={rating(track)} />
     </span>
   </span>

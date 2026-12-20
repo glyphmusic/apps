@@ -13,7 +13,7 @@
   const caption = $derived(privateStatusText());
   const iconSize = $derived(app.compact ? 18 : 15);
   const checkSize = $derived(app.compact ? 16 : 14);
-  function pick(v: number | "song" | null) { onpick?.(); setPrivate(v); }
+  function pick(v: number | "song" | "always" | null) { onpick?.(); setPrivate(v); }
 </script>
 
 <div class="cap">{caption}</div>
@@ -21,6 +21,11 @@
   <Icon name="music-2" size={iconSize} color={p?.nextSong ? "var(--accent)" : "rgba(255,255,255,.7)"} />
   <span class="lb trunc">{t("private.next_song")}</span>
   {#if p?.nextSong}<Icon name="check" size={checkSize} color="var(--accent)" />{/if}
+</button>
+<button class="row" class:on={!!p?.indefinite} role="menuitemradio" aria-checked={!!p?.indefinite} onclick={() => pick("always")}>
+  <Icon name="eye-off" size={iconSize} color={p?.indefinite ? "var(--accent)" : "rgba(255,255,255,.7)"} />
+  <span class="lb trunc">{t("private.always")}</span>
+  {#if p?.indefinite}<Icon name="check" size={checkSize} color="var(--accent)" />{/if}
 </button>
 {#each PRIVATE_MINUTES as mins (mins)}
   {@const on = p?.mins === mins}

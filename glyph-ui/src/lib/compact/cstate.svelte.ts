@@ -520,6 +520,7 @@ export function installAndroidBack() {
     if (app.pickSongs) { app.pickSongs = null; return true; }
     if (smart.draft) { smart.draft = null; return true; }
     if (app.nameDialog) { app.nameDialog = null; return true; }
+    if (app.identifyOpen) { app.identifyOpen = false; return true; }
     if (app.playlistCheckId) { app.playlistCheckId = null; return true; }
     if (app.timelinePlays) { app.timelinePlays = null; return true; }
     if (app.artistAbout) { app.artistAbout = null; return true; }

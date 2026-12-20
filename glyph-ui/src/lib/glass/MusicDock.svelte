@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { artistLine, watchArtists } from "../state/track-artists.svelte";
   // Desktop player and tab bar from showcase/src/pages/player.rs.
   import PlayerBar from "../shell/PlayerBar.svelte";
   import TabBar from "../compact/TabBar.svelte";
@@ -24,7 +25,7 @@
         <Cover {track} size={38} radius={9} />
         <span class="meta">
           <strong class="trunc" data-part="player-title">{track.title}</strong>
-          <span class="artist trunc" data-part="player-artist">{track.artist}</span>
+          <span class="artist trunc" data-part="player-artist" use:watchArtists={track}>{artistLine(track)}</span>
         </span>
       </button>
       <div class="acts">

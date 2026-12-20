@@ -7,8 +7,8 @@ export interface TrackPerson {
 
 /** Featured names written in a song title: "Song (feat. B & C)", "Song [with B]". */
 export function titleFeatures(title: string): string[] {
-  const m = title.match(/[([]\s*(?:feat\.?|ft\.?|featuring|with)\s+([^)\]]+)[)\]]/i);
-  return m ? splitArtists(m[1]) : [];
+  const matches = title.matchAll(/[([]\s*(?:feat\.?|ft\.?|featuring|with)\s+([^)\]]+)[)\]]/gi);
+  return splitArtists(Array.from(matches, m => m[1]).join(", "));
 }
 
 /** Returns up to `limit` tracks coming up next in the queue (wrapping on `repeat === "all"`). */

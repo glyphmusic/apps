@@ -13,7 +13,7 @@
   // right. Nothing playing: empty state.
   import { fly } from "svelte/transition";
   import { cubicOut } from "svelte/easing";
-  import ArtistHoverLink from "../components/ArtistHoverLink.svelte";
+  import ArtistLinks from "../components/ArtistLinks.svelte";
   import Icon from "../components/Icon.svelte";
   import IconButton from "../components/IconButton.svelte";
   import ToggleButton from "../components/ToggleButton.svelte";
@@ -141,7 +141,7 @@
       <div class="title" class:zen><SongTitle badges={false} rating={rating(cur)} track={cur}>{cur.title}</SongTitle></div>
       <div class="by">
         <Badges track={cur} />
-        <ArtistHoverLink name={cur.artist} track={cur} trunc delay={180} class="artist" />
+        <ArtistLinks track={cur} delay={180} class="artist" />
         <SongBadges track={cur} rating={rating(cur)} />
         {#if app.player.preview}<span class="pv mono">Preview 0:30</span>{/if}
       </div>
@@ -161,7 +161,7 @@
         <div class="zb-meta">
           <div class="zb-title"><SongTitle badges={false} rating={rating(cur)} track={cur}>{cur.title}</SongTitle></div>
           <div class="zb-sub">
-            <ArtistHoverLink name={cur.artist} track={cur} trunc delay={180} class="artist" />
+            <ArtistLinks track={cur} delay={180} class="artist" />
             <SongBadges track={cur} rating={rating(cur)} />
             {#if app.player.source}<span class="zb-dot" aria-hidden="true">·</span><Badges source={app.player.source} />{/if}
             {#if app.player.preview}<span class="pv mono">Preview 0:30</span>{/if}
@@ -192,7 +192,7 @@
                 <div data-part="player-title" class="title"><SongTitle badges={false} rating={rating(cur)} track={cur}>{cur.title}</SongTitle></div>
                 <div data-part="player-artist" class="by">
                   <Badges track={cur} />
-                  <ArtistHoverLink name={cur.artist} track={cur} trunc delay={180} class="artist" />
+                  <ArtistLinks track={cur} delay={180} class="artist" />
         <SongBadges track={cur} rating={rating(cur)} />
                   {#if app.player.preview}<span class="pv mono">Preview 0:30</span>{/if}
                 </div>

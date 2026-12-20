@@ -226,6 +226,7 @@ pub(crate) async fn commit_config(core: &Arc<Core>, mut cfg: Config, preserve_pl
     on_community_toggle(core, community_was, cfg.sharing.community_charts);
     crate::settings::apply_to_player(core, &cfg);
     core.config_changed();
+    crate::deck::sync(core);
     crate::theme_icon::sync_host_icon(core);
     if let Some(b) = core.backend() {
         b.set_config(cfg).await.map_err(err)?;

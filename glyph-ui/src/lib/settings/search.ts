@@ -14,6 +14,7 @@ const WEB_HIDDEN_KEYS = new Set([
   "sp.search.mode",
   "sp.extractor",
   "sp.discord.relay",
+  "sp.deck",
   "ytdlp.title",
   "sp.appearance.mini",
   "sp.discord.relay",
@@ -25,6 +26,7 @@ const WEB_HIDDEN_KEYS = new Set([
 const MOBILE_HIDDEN_KEYS = new Set([
   "glass.music",
   "sp.extractor",
+  "sp.deck",
   "sp.discord.relay",
   "ytdlp.title",
   "sp.player.lyrics",

@@ -48,8 +48,10 @@ pub(super) fn follow_artist(core: &Arc<Core>, args: &Value) -> Value {
 }
 
 pub(super) fn list_playlists(core: &Arc<Core>) -> Value {
+    // `tr` takes the state lock itself: before ours, or Glyph freezes.
+    let liked = crate::i18n::tr(core, "library.liked");
     let st = core.st();
-    let mut v = vec![json!({ "id": "liked", "name": crate::i18n::tr(core, "library.liked"), "songs": st.library.liked.len() })];
+    let mut v = vec![json!({ "id": "liked", "name": liked, "songs": st.library.liked.len() })];
     v.extend(st.library.playlists.iter().map(|p| json!({ "id": p.id, "name": p.name, "songs": p.tracks.len() })));
     ok(json!({ "playlists": v }))
 }
@@ -212,7 +214,7 @@ pub(super) fn set_lyrics(core: &Arc<Core>, args: &Value) -> Value {
     l.provider = "AI".into();
     l.source_id = "ai".into();
     b.pin_lyrics(&t, &l);
-    let ui_key = format!("{}|{}", t.title.trim().to_lowercase(), t.artist.trim().to_lowercase());
+    let ui_key = glyph_core::dedupe::ui_track_key(&t);
     let offset = core.st().library.lyrics_offset(&t);
     core.emit("lyrics", json!({ "key": ui_key, "lyrics": crate::dto::lyrics(&l, offset), "loading": false }));
     ok(json!({

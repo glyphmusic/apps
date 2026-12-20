@@ -8,7 +8,7 @@
   // (44 px). Search results decode in (ASCII, 0.9 s). The selected row
   // (clicked last) has a flat white 10 % fill (no outline). Hidden explicit
   // songs are dimmed and do not play.
-  import ArtistHoverLink from "../../components/ArtistHoverLink.svelte";
+  import ArtistLinks from "../../components/ArtistLinks.svelte";
   import Icon from "../../components/Icon.svelte";
   import Cover from "../../components/Cover.svelte";
   import SongTitle from "../../components/SongTitle.svelte";
@@ -23,9 +23,9 @@
   import { saveMenu } from "../lists/actions";
   import { t } from "../../i18n.svelte";
   import { fmtMs } from "../../fmt";
-  import { primaryArtist, rating, trackKey, type ListKey, type Track } from "../../api/types";
+  import { rating, trackKey, type ListKey, type Track } from "../../api/types";
   import { isUnavailable, checkUnavailable } from "../../unavailable.svelte";
-  import { isElsewhere, checkLocalHere, elsewhereLabel, noArtist } from "../../local-here.svelte";
+  import { isElsewhere, checkLocalHere, elsewhereLabel } from "../../local-here.svelte";
   let {
     tracks, index, kind = "section", from = null, context, lyric = null, chip,
   }: {
@@ -57,7 +57,6 @@
     e.preventDefault(); e.stopPropagation();
     app.openCtx({ ...menuPoint(e), track: tr, from: from ? { list: from, index } : null });
   }
-  function artistMenu(e: MouseEvent) { e.preventDefault(); e.stopPropagation(); app.openCtx({ x: e.clientX, y: e.clientY, track: null, artist: primaryArtist(tr.artist) }); }
   const stop = (f: () => void) => (e: MouseEvent) => { e.stopPropagation(); f(); };
 </script>
 
@@ -73,7 +72,7 @@
         <span class="kind-txt">{chip ?? t("search.kind.song")}</span>
         <span class="dot">·</span>
       {/if}
-      {#if elsewhere}<span class="trunc">{elsewhereLabel(tr)}</span>{:else if !noArtist(tr.artist, tr)}<ArtistHoverLink name={tr.artist} track={tr} trunc delay={320} oncontextmenu={artistMenu}><Decode text={tr.artist} key={reveal} /></ArtistHoverLink>{/if}
+      {#if elsewhere}<span class="trunc">{elsewhereLabel(tr)}</span>{:else}<ArtistLinks track={tr} delay={320} {reveal} />{/if}
       <SongBadges track={tr} rating={rating(tr)} />
       {#if tr.album && !app.compact}
         <span class="dot">·</span>

@@ -4,8 +4,9 @@ use super::{credited, song_key, Taste, TimeBucket};
 use crate::dedupe::{normalize_artist, primary_artist, track_key};
 use crate::library::Library;
 use glyph_protocol::taste::{
-    builtin_artist_genres, genre_default_moods, genre_similarity, mix_query_norm,
-    mood_energy_valence, DailyMix, ListeningMode, MixTheme,
+    builtin_artist_genres, genre_default_moods, genre_energy_target, genre_similarity,
+    mix_genre_fit, mix_query_norm, mood_energy_valence, DailyMix, ListeningMode, MixTheme,
+    MIX_GENRE_FIT_THRESHOLD,
 };
 use glyph_protocol::Track;
 use std::collections::{HashMap, HashSet, VecDeque};
@@ -174,7 +175,8 @@ pub fn build_daily_mixes(
         }
     }
 
-    // 1. Genre / Cluster Daily Mixes (up to 3 distinct top genres with soft genre-family matching).
+    // 1. Genre / Cluster Daily Mixes (up to 3 distinct top genres with directional
+    //    genre matching, energy coherence, and core-anchor validation).
     let mut top_genres: Vec<(String, f32)> = taste
         .genre_scores
         .iter()
@@ -183,52 +185,60 @@ pub fn build_daily_mixes(
         .collect();
     top_genres.sort_by(|a, b| b.1.total_cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
 
+    let energy_coherence = |ms: &[String], target_e: Option<f32>| -> f32 {
+        let Some(te) = target_e else { return 0.0 };
+        if ms.is_empty() {
+            return 0.0;
+        }
+        let avg_e = ms.iter().map(|m| mood_energy_valence(m).0).sum::<f32>() / ms.len() as f32;
+        if (te >= 0.75 && avg_e <= 0.34) || (te <= 0.35 && avg_e >= 0.80) {
+            return -0.50;
+        }
+        ((0.35 - (avg_e - te).abs()) * 0.55).clamp(-0.35, 0.22)
+    };
+
     let mut used_globally: HashSet<String> = HashSet::new();
+    let mut chosen_genres: Vec<String> = Vec::new();
     let mut cluster_idx = 0usize;
 
-    for (genre, _) in top_genres.into_iter().take(6) {
+    for (genre, _) in top_genres.into_iter().take(12) {
         if cluster_idx >= 3 {
             break;
         }
+        if chosen_genres.iter().any(|cg| genre_similarity(&genre, cg) >= 0.78) {
+            continue;
+        }
         let mix_id = format!("daily-genre-{}", cluster_idx + 1);
-        let genre_match = |t: &Track| -> f32 {
-            let (gs, _, _) = taste.track_genres_moods_eras(t);
-            gs.iter()
-                .map(|g| genre_similarity(g, &genre))
-                .fold(0.0f32, f32::max)
+        let target_e = genre_energy_target(&genre);
+
+        let score_genre_track = |t: &Track, is_familiar: bool| -> Option<(Track, f32)> {
+            if used_globally.contains(&track_key(t)) {
+                return None;
+            }
+            let (gs, ms) = taste.primary_artist_genres_moods(t);
+            let (gm, is_direct) = mix_genre_fit(&gs, &genre);
+            if gm < MIX_GENRE_FIT_THRESHOLD {
+                return None;
+            }
+            let e_coh = energy_coherence(&ms, target_e);
+            if !is_direct && e_coh <= -0.45 {
+                return None;
+            }
+            let base = 0.45 + gm * 1.15 + if is_direct { 0.30 } else { 0.0 } + e_coh;
+            let s = taste.score_recommendation(t, base, bucket, is_familiar)
+                + daily_jitter(date_key, &mix_id, &track_key(t)) * 0.8;
+            (s.is_finite() && s > -0.35).then(|| (t.clone(), s))
         };
 
         let mut fam_scored: Vec<(Track, f32)> = familiar_all
             .iter()
-            .filter_map(|t| {
-                if used_globally.contains(&track_key(t)) {
-                    return None;
-                }
-                let gm = genre_match(t);
-                if gm < 0.65 {
-                    return None;
-                }
-                let s = taste.score_recommendation(t, 0.7 + gm * 0.6, bucket, true)
-                    + daily_jitter(date_key, &mix_id, &track_key(t));
-                (s.is_finite() && s > -0.5).then(|| (t.clone(), s))
-            })
+            .filter_map(|t| score_genre_track(t, true))
             .collect();
         fam_scored.sort_by(|a, b| b.1.total_cmp(&a.1).then_with(|| a.0.id.cmp(&b.0.id)));
 
         let mut fresh_scored: Vec<(Track, f32)> = fresh_all
             .iter()
-            .filter_map(|t| {
-                if used_globally.contains(&track_key(t)) {
-                    return None;
-                }
-                let gm = genre_match(t);
-                if gm < 0.65 {
-                    return None;
-                }
-                let s = taste.score_recommendation(t, 0.7 + gm * 0.6, bucket, false)
-                    + daily_jitter(date_key, &mix_id, &track_key(t));
-                (s.is_finite() && s > -0.5).then(|| (t.clone(), s))
-            })
+            .filter_map(|t| score_genre_track(t, false))
             .collect();
         fresh_scored.sort_by(|a, b| b.1.total_cmp(&a.1).then_with(|| a.0.id.cmp(&b.0.id)));
 
@@ -243,9 +253,25 @@ pub fn build_daily_mixes(
         if tracks.len() < 3 {
             continue;
         }
+        let mut direct_tracks = 0usize;
+        let mut direct_artists: HashSet<String> = HashSet::new();
+        for t in &tracks {
+            let (gs, _) = taste.primary_artist_genres_moods(t);
+            if mix_genre_fit(&gs, &genre).1 {
+                direct_tracks += 1;
+                direct_artists.insert(normalize_artist(&primary_artist(&t.artist)));
+            }
+        }
+        if direct_tracks < 2.max(tracks.len().div_ceil(3)) {
+            continue;
+        }
+        if tracks.len() >= 6 && direct_artists.len() < 2 {
+            continue;
+        }
         for t in &tracks {
             used_globally.insert(track_key(t));
         }
+        chosen_genres.push(genre.clone());
         let subtitle = mix_artists_subtitle(&tracks, Some(&genre));
         let hue = (fnv1a(&genre) % 360) as u16;
         cluster_idx += 1;
@@ -684,7 +710,7 @@ fn theme_fit(taste: &Taste, t: &Track, theme: &MixTheme) -> Option<Option<f32>> 
     }
     let (gs, ms, es) = taste.track_genres_moods_eras(t);
     let fit = theme.fit_tags(&gs, &ms, &es)?;
-    if fit.is_some() && !theme.moods.is_empty() {
+    if fit.is_some() {
         let artists = credited(&t.artist);
         if artists.len() > 1 {
             let primary = &artists[0];

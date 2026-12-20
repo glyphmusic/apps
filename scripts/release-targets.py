@@ -15,6 +15,7 @@ DESKTOP_PREFIXES = (
     'packaging/windows/',
     'packaging/macos/',
     'packaging/linux/',
+    'glyph-stream-deck/',
 )
 DESKTOP_FILES = {
     'config.example.toml',

@@ -1,4 +1,6 @@
 <script lang="ts">
+  import ArtistLinks from "../components/ArtistLinks.svelte";
+  import { artistLine, watchArtists } from "../state/track-artists.svelte";
   import { liquid } from "../glass/glass.svelte";
   import { eatTap } from "../ui.svelte";
   // Phone share menu (app.shareSheet): a bottom sheet like the queue sheet
@@ -47,7 +49,7 @@
   /** "Title · Artist" for a song, the list name otherwise (mail subject,
    *  share sheet title). Messages carry only the link, so chats show it as
    *  a link with the share page's preview (cover, title). */
-  const label = track ? `${track.title} · ${track.artist}` : title;
+  const label = $derived(track ? `${track.title} · ${artistLine(track)}` : title);
   /** Card is min(264, screen - 64) wide with 16 px padding; the cover fills it. */
   const art = Math.max(120, Math.min(232, innerWidth - 96));
   const tile = $derived(accentTile(0.24, 0.5, themeColors(app.config.visuals.theme).accent));
@@ -155,7 +157,7 @@
         <div class="art"><Cover {track} size={art} radius={8} /></div>
         <div class="meta">
           <b class="trunc"><SongTitle badges={false} rating={rating(track)} track={track}>{track.title}</SongTitle></b>
-          <span style="display: flex; align-items: center; gap: 5px; min-width: 0"><span class="trunc">{track.artist}</span><SongBadges track={track} rating={rating(track)} /></span>
+          <span style="display: flex; align-items: center; gap: 5px; min-width: 0"><ArtistLinks track={track} /><SongBadges track={track} rating={rating(track)} /></span>
         </div>
       {:else}
         <div class="lhead">
@@ -169,7 +171,7 @@
           {#each tracks.slice(0, 4) as tr}
             <div class="row">
               <Cover track={tr} size={36} radius={4} />
-              <span class="rt"><span class="trunc">{tr.title}</span><span class="trunc ra">{tr.artist}</span></span>
+              <span class="rt"><span class="trunc">{tr.title}</span><span class="trunc ra" use:watchArtists={tr}>{artistLine(tr)}</span></span>
             </div>
           {/each}
         </div>

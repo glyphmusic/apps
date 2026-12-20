@@ -33,6 +33,8 @@ DESKTOP = {
 
 def platform_assets(version, platform):
     prefix = f'glyph-{version}-'
+    if platform == 'stream-deck':
+        return {prefix + 'stream-deck.streamDeckPlugin'}
     if platform == 'play':
         return {prefix + 'play-aab.zip'}
     if platform == 'wearos':
@@ -68,6 +70,7 @@ def platforms_for(selected):
     if 'desktop' in platforms:
         platforms.remove('desktop')
         platforms.update(DESKTOP)
+        platforms.add('stream-deck')
     if platforms & {'android', 'wearos'}:
         platforms.add('play')
     return platforms

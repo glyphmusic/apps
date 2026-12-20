@@ -136,6 +136,7 @@ export function installKeys(focusSearch: () => void): () => void {
   };
   // Run after window shortcut recording, before menus and buttons consume Space.
   const playbackSpace = (e: KeyboardEvent) => {
+    if (app.identifyOpen) return;
     if (e.key !== " " || e.isComposing || e.defaultPrevented || eventKey(e) !== "space" || keyOf("play") !== "space") return;
     const target = e.target;
     if (target instanceof HTMLElement && (target.isContentEditable ||
@@ -147,6 +148,10 @@ export function installKeys(focusSearch: () => void): () => void {
   const down = (e: KeyboardEvent) => {
     if (e.key !== " ") clearClicked();
     if (e.isComposing || (e.key === "Escape" && e.defaultPrevented)) return;
+    if (app.identifyOpen) {
+      if (e.key === "Escape") { e.preventDefault(); app.identifyOpen = false; }
+      return;
+    }
     if (setup.back) {
       if (e.key === "Escape") {
         e.preventDefault();

@@ -48,24 +48,33 @@ pub fn new_token() -> String {
     glyph_core::random_token()
 }
 
+/// Answers one JSON message (`None`: nothing to say).
+pub type Handler = Arc<dyn Fn(&serde_json::Value) -> Option<serde_json::Value> + Send + Sync>;
+
 /// Starts the local server. Calls arrive on `calls`.
 pub fn start_local(port: u16, token: String, calls: flume::Sender<McpRequest>) -> std::io::Result<LocalServer> {
+    start_server(port, token, "/mcp", Arc::new(move |m: &serde_json::Value| answer(m, &calls)))
+}
+
+/// A token-guarded JSON server for programs on this computer, answering
+/// POSTs to `path` (also used by `crate::deck`).
+pub fn start_server(port: u16, token: String, path: &'static str, answer: Handler) -> std::io::Result<LocalServer> {
     let listener = TcpListener::bind(("127.0.0.1", port))?;
     let port = listener.local_addr()?.port();
     let stop = Arc::new(AtomicBool::new(false));
     let stop2 = stop.clone();
     let token = Arc::new(token);
     let thread = std::thread::Builder::new().name("glyph-mcp".into()).spawn(move || {
-        tracing::info!(port, "MCP server listening on 127.0.0.1");
+        tracing::info!(port, path, "Local server listening on 127.0.0.1");
         while !stop2.load(Ordering::SeqCst) {
             match listener.accept() {
                 Ok((stream, _)) => {
                     if stop2.load(Ordering::SeqCst) {
                         break;
                     }
-                    let (token, calls) = (token.clone(), calls.clone());
+                    let (token, answer) = (token.clone(), answer.clone());
                     let _ = std::thread::Builder::new().name("glyph-mcp-conn".into()).spawn(move || {
-                        if let Err(e) = handle(stream, &token, &calls) {
+                        if let Err(e) = handle(stream, &token, path, &answer) {
                             tracing::debug!("MCP connection: {e}");
                         }
                     });
@@ -79,7 +88,7 @@ pub fn start_local(port: u16, token: String, calls: flume::Sender<McpRequest>) -
                 }
             }
         }
-        tracing::info!("MCP server stopped");
+        tracing::info!(path, "Local server stopped");
     })?;
     Ok(LocalServer { port, stop, thread: Some(thread) })
 }
@@ -101,7 +110,7 @@ fn same(a: &str, b: &str) -> bool {
     a.len() == b.len() && a.bytes().zip(b.bytes()).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
 }
 
-fn handle(stream: TcpStream, token: &str, calls: &flume::Sender<McpRequest>) -> std::io::Result<()> {
+fn handle(stream: TcpStream, token: &str, served: &str, answer: &Handler) -> std::io::Result<()> {
     stream.set_nonblocking(false)?;
     stream.set_read_timeout(Some(Duration::from_secs(15)))?;
     stream.set_write_timeout(Some(Duration::from_secs(15)))?;
@@ -136,7 +145,7 @@ fn handle(stream: TcpStream, token: &str, calls: &flume::Sender<McpRequest>) -> 
             return respond(&stream, "403 Forbidden", b"{\"error\":\"origin not allowed\",\"code\":\"GX-MCP-001\"}", "application/json");
         }
     }
-    if path.split('?').next() != Some("/mcp") {
+    if path.split('?').next() != Some(served) {
         return respond(&stream, "404 Not Found", b"", "text/plain");
     }
     let auth = header("authorization").and_then(|a| a.strip_prefix("Bearer ").or_else(|| a.strip_prefix("bearer "))).unwrap_or("");
@@ -165,8 +174,8 @@ fn handle(stream: TcpStream, token: &str, calls: &flume::Sender<McpRequest>) -> 
     };
     let answers: Vec<serde_json::Value> = match &msg {
         serde_json::Value::Array(batch) if batch.is_empty() => vec![invalid_request()],
-        serde_json::Value::Array(batch) => batch.iter().filter_map(|m| answer(m, calls)).collect(),
-        m => answer(m, calls).into_iter().collect(),
+        serde_json::Value::Array(batch) => batch.iter().filter_map(|m| answer(m)).collect(),
+        m => answer(m).into_iter().collect(),
     };
     if answers.is_empty() {
         // Only notifications / responses.

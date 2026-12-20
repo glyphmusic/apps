@@ -81,7 +81,7 @@ impl Core {
 
     /// The UI's key for a song (see `trackKey` in `glyph-ui/src/lib/api/types.ts`).
     fn ui_key(t: &Track) -> String {
-        format!("{}|{}", t.title.trim().to_lowercase(), t.artist.trim().to_lowercase())
+        glyph_core::dedupe::ui_track_key(t)
     }
 
     /// Remembers which UI key belongs to `t`'s `track_key`.

@@ -5,6 +5,7 @@
 </script>
 
 <script lang="ts">
+  import { artistLine, watchArtists } from "../state/track-artists.svelte";
   import { dragThumb } from "../glass/drag";
   import { rustWidget } from "../glass/widgets.svelte";
   import { liquid } from "../glass/glass.svelte";
@@ -278,7 +279,7 @@
 
   const sheetArtists = $derived(
     m.artists?.length ? m.artists
-    : tr ? splitArtists(tr.artist)
+    : tr ? splitArtists(artistLine(tr))
     : list?.kind === "album" ? splitArtists(list.artist)
     : [],
   );
@@ -669,7 +670,7 @@
       <Cover track={tr} size={compact ? 42 : 36} radius={5} />
       <div class="ht">
         <span class="t1 trunc">{tr.title}</span>
-        <span class="t2 trunc">{tr.artist}</span>
+        <span class="t2 trunc" use:watchArtists={tr}>{artistLine(tr)}</span>
       </div>
     </div>
   {/if}
@@ -986,7 +987,7 @@
   {:else if tr}
     {@const song = tr}
     {@const liked = app.isLiked(song)}
-    {@const songArtists = splitArtists(song.artist)}
+    {@const songArtists = splitArtists(artistLine(song))}
     <!-- Play first, then keep (like, playlist), then go (artist, album,
          radio); the rarely used ones live under "More". -->
     <MenuItem icon="play" label={t("ctx.play")} onenter={closesSub} onclick={run(() => app.play([song], 0))} />

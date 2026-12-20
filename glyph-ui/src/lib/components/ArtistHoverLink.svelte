@@ -25,7 +25,7 @@
   import { app } from "../state.svelte";
   import { fx, rowEnter } from "../ui.svelte";
   import { t, tf } from "../i18n.svelte";
-  import { primaryArtist, type ArtistInfo, type Track } from "../api/types";
+  import type { ArtistInfo, Track } from "../api/types";
   import { noArtist } from "../local-here.svelte";
 
   let {
@@ -70,7 +70,7 @@
   let openTimer: ReturnType<typeof setTimeout> | undefined;
   let closeTimer: ReturnType<typeof setTimeout> | undefined;
 
-  const targetName = $derived(primaryArtist(name).trim() || name.trim());
+  const targetName = $derived(name.trim());
   const key = $derived(targetName.toLowerCase());
   const page = $derived(app.artists[key]);
   // The last info this card showed stays, even if the cache drops or
@@ -250,17 +250,18 @@
     class:trunc
     class:active={open}
     role="link"
-    tabindex="-1"
+    tabindex="0"
     bind:this={linkEl}
     onclick={openProfile}
     {oncontextmenu}
-    onkeydown={(e) => { if (e.key === "Enter") { e.stopPropagation(); closeNow(); app.openArtistPage(targetName); } }}
+    onkeydown={(e) => { if (e.key === "Enter") { e.preventDefault(); e.stopPropagation(); closeNow(); app.openArtistPage(targetName); } }}
     onpointerenter={onLinkEnter}
     onpointerleave={onLinkLeave}
   >{#if children}{@render children()}{:else}{name}{/if}</span>
 {:else}
   <button
     type="button"
+    onkeydown={(e) => { if (e.key === "Enter" || e.key === " ") e.stopPropagation(); }}
     class="artist-link {extraClass}"
     class:trunc
     class:active={open}

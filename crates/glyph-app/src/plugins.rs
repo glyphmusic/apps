@@ -1650,7 +1650,7 @@ fn look_asset(p: &Installed, name: &str) -> Option<String> {
 
 /// The song key the UI uses (`trackKey` in types.ts).
 fn ui_key(t: &glyph_protocol::Track) -> String {
-    format!("{}|{}", t.title.trim().to_lowercase(), t.artist.trim().to_lowercase())
+    glyph_core::dedupe::ui_track_key(t)
 }
 
 /// Lyrics of running plugins for the song with this key.

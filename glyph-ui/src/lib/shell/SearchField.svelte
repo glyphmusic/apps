@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { artistLine, watchArtists } from "../state/track-artists.svelte";
   import { liquid } from "../glass/glass.svelte";
   import PlaylistDate from "../components/PlaylistDate.svelte";
   // chrome.rs search_field + search_dropdown: flat dark field with Ctrl+K
@@ -8,6 +9,7 @@
   // listening for the next song: this search is not saved and the song played
   // from it counts nowhere (pink while on).
   import Icon from "../components/Icon.svelte";
+  import IconButton from "../components/IconButton.svelte";
   import Cover from "../components/Cover.svelte";
   import ListCover from "../components/ListCover.svelte";
   import ArtistAvatar from "../components/ArtistAvatar.svelte";
@@ -32,6 +34,7 @@
   import { flashOption, setTab } from "../settings/settings.svelte";
   import { pulseSkinType } from "../skin";
   import Tog from "../settings/Tog.svelte";
+  import { isTauri } from "../api/backend";
 
   let { width = 420 as number | null }: { width?: number | null } = $props();
   let fieldEl: HTMLDivElement | undefined = $state();
@@ -260,6 +263,10 @@
       <Icon name="x" size={width == null ? 13 : 12} />
     </button>
   {/if}
+  {#if isTauri()}
+    <IconButton name="audio-lines" class="identify" size={width == null ? 19 : 16} box={width == null ? 30 : 24}
+      label={t("identify.title")} onclick={() => { dismissed = true; input.blur(); app.identifyOpen = true; }} />
+  {/if}
   {#if width && !app.searchQuery}<span class="kbd mono" transition:fade={{ duration: 140 }}>{shortcut()}</span>{/if}
 
   {#if open}
@@ -295,14 +302,14 @@
                 <span class="t trunc">
                   {item.kind === "list" ? item.title : item.kind === "artist" ? item.name : item.kind === "song" ? item.track.title : item.label}
                 </span>
-                <span class="s trunc">
+                <span class="s trunc" use:watchArtists={item.kind === "song" ? item.track : null}>
                   {#if item.kind === "list"}
                     {item.list.kind === "album" ? `${t("list.kind.album")} · ${item.sub}` : `${t("list.kind.playlist")} · ${item.list.kind === "playlist" ? tf("common.n_songs", { n: Number(item.sub) }) : item.sub}`}
                     {#if item.list.kind === "playlist"}<PlaylistDate value={app.playlist(item.list.id)?.created_at} />{/if}
                   {:else if item.kind === "artist"}
                     {t("search.kind.artist")}
                   {:else if item.kind === "song"}
-                    {t("search.kind.song")} · {item.track.artist}
+                    {t("search.kind.song")} · {artistLine(item.track)}
                   {:else}
                     {item.kind === "action" ? item.sub : t("search.kind.page")}
                   {/if}
@@ -387,7 +394,7 @@
               </span>
               <span class="tx">
                 <span class="t trunc">{item.kind === "song" ? item.track.title : item.kind === "artist" ? item.name : item.text}</span>
-                <span class="s trunc">{item.kind === "song" ? `${t("search.kind.song")} • ${item.track.artist}` : item.kind === "artist" ? t("search.kind.artist") : profileHandle(item) ? t("search.kind.profile") : t("search.kind.query")}</span>
+                <span class="s trunc" use:watchArtists={item.kind === "song" ? item.track : null}>{item.kind === "song" ? `${t("search.kind.song")} • ${artistLine(item.track)}` : item.kind === "artist" ? t("search.kind.artist") : profileHandle(item) ? t("search.kind.profile") : t("search.kind.query")}</span>
               </span>
               {#if activeIdx === i}<span class="kbd mono">Enter</span>{/if}
               {#if history}

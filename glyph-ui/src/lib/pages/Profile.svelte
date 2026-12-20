@@ -143,7 +143,7 @@
   let photoScaleEl: HTMLDivElement | undefined = $state();
   let bodyEl: HTMLDivElement | undefined = $state();
   let heroBaseH = 0;
-  let heroFullH = 0;
+  let bodyTravel = 0;
   let heroMaxDelta = 0;
   let currentDelta = 0;
   let animTimer = 0;
@@ -152,9 +152,10 @@
   function measureHeroBounds() {
     if (!compact || !heroEl) return;
     const sc = heroEl.closest<HTMLElement>(".main");
-    const b = heroExpandBounds(heroEl.offsetHeight, sc?.clientHeight ?? innerHeight, phone.bottomH);
+    const viewportH = sc?.clientHeight ?? innerHeight;
+    const b = heroExpandBounds(heroEl.offsetHeight, viewportH, phone.bottomH);
     heroBaseH = b.baseH;
-    heroFullH = b.fullH;
+    bodyTravel = Math.max(0, viewportH - b.baseH);
     heroMaxDelta = b.maxDelta;
     if (b.fullH > 0) heroEl.style.setProperty("--hero-full-h", `${b.fullH}px`);
   }
@@ -174,10 +175,10 @@
     if (stageEl) stageEl.style.transform = ty;
     if (photoScaleEl) photoScaleEl.style.transform = `scale(${s.toFixed(5)})`;
     if (bodyEl) {
-      bodyEl.style.transform = ty;
-      const fadeSpan = Math.max(1, heroMaxDelta * 0.65);
-      const op = Math.max(0, 1 - d / fadeSpan);
-      bodyEl.style.opacity = op.toFixed(3);
+      // Slide past the bottom bar instead of fading the entire song list to
+      // zero. WebView otherwise has to rasterize it again during the return.
+      const offset = heroMaxDelta > 0 ? d * bodyTravel / heroMaxDelta : 0;
+      bodyEl.style.transform = `translate3d(0, ${offset.toFixed(2)}px, 0)`;
     }
   }
 
@@ -185,10 +186,7 @@
     currentDelta = 0;
     if (stageEl) stageEl.style.transform = "";
     if (photoScaleEl) photoScaleEl.style.transform = "";
-    if (bodyEl) {
-      bodyEl.style.transform = "";
-      bodyEl.style.opacity = "";
-    }
+    if (bodyEl) bodyEl.style.transform = "";
   }
 
   function readLiveDelta(): number {
@@ -615,7 +613,6 @@
     class:mob={compact}
     class:hero-full={compact && full}
     class:hero-pulling={compact && pulling}
-    class:hero-animating={compact && heroAnim}
     style:--accent={accentCss}
     style:--accent-rgb={accentRgb}
     use:heroPull
@@ -711,6 +708,7 @@
       </div>
     {/if}
 
+    <div class="prof-window">
     <div class="prof-body" bind:this={bodyEl}>
     {#if compact}
       <div class="mob-acts">
@@ -816,6 +814,7 @@
       {/if}
     {/if}
     </div>
+    </div>
   </div>
   {/if}
 </SkeletonSwap>
@@ -870,11 +869,12 @@
      scroll-up zoom, matching Artist.svelte's GPU-composited hero stage. */
   .prof-body { display: flex; flex-direction: column; gap: 20px; min-width: 0; }
   .body.mob { gap: 12px; }
-  .body.mob .prof-body { position: relative; z-index: 1; transition: transform .38s var(--ease), opacity .32s var(--ease); }
-  .body.mob.hero-full .prof-body { opacity: 0; pointer-events: none; }
+  /* Keep the scroll range fixed as the list moves under the bottom bar. */
+  .prof-window { display: contents; }
+  .body.mob .prof-window { display: block; overflow-y: clip; }
+  .body.mob .prof-body { position: relative; z-index: 1; will-change: transform; transition: transform .38s var(--ease); }
+  .body.mob.hero-full .prof-body { pointer-events: none; }
   .body.mob.hero-pulling .prof-body { transition: none; }
-  .body.mob.hero-pulling .prof-body,
-  .body.mob.hero-animating .prof-body { will-change: transform, opacity; }
   .hero-wrap { position: relative; z-index: 2; display: flex; flex-direction: column; min-width: 0; }
   .hero.mob {
     --hero-base-h: max(calc(210px + var(--safe-top, env(safe-area-inset-top, 0px))), calc(min(240px, 32vh) + var(--safe-top, env(safe-area-inset-top, 0px))));
@@ -909,8 +909,8 @@
   }
   .hero.mob.pulling .hero-stage,
   .hero.mob.pulling .photo-scale { transition: none; }
-  .hero.mob.pulling .hero-stage,
-  .hero.mob.animating .hero-stage,
+  /* Keep the masked banner on the same layer when the pull settles. */
+  .hero.mob .hero-stage,
   .hero.mob.pulling .photo-scale,
   .hero.mob.animating .photo-scale { will-change: transform; }
   .pmask.mob {

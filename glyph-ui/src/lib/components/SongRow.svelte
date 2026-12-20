@@ -55,7 +55,7 @@
   // → title / artist (download badge) → album 200 (only when the row is at
   // least 700 px wide) → heart (on hover unless liked) → duration 40 → ⋮.
   // Click plays the list from this row; right click / ⋮ opens the menu.
-  import ArtistHoverLink from "./ArtistHoverLink.svelte";
+  import ArtistLinks from "./ArtistLinks.svelte";
   import Icon from "./Icon.svelte";
   import Cover from "./Cover.svelte";
   import SongTitle from "./SongTitle.svelte";
@@ -182,7 +182,7 @@
           <DownloadBadge state="busy" progress={app.downloading[key] ?? null} size={14} cancellable />
         </button>
       {/if}
-      {#if elsewhere}<span class="trunc">{elsewhereLabel(tr)}</span>{:else if deco?.subtitle}<span class="trunc">{deco.subtitle}</span>{:else}<ArtistHoverLink name={tr.artist} track={tr} trunc delay={320} preview={!lifted} />{/if}
+      {#if elsewhere}<span class="trunc">{elsewhereLabel(tr)}</span>{:else if deco?.subtitle}<span class="trunc">{deco.subtitle}</span>{:else}<ArtistLinks track={tr} delay={320} preview={!lifted} />{/if}
       <SongBadges track={tr} rating={rating(tr)} />
     </span>
   </span>

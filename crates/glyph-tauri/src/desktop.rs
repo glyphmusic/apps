@@ -592,6 +592,18 @@ pub fn tick(core: &Arc<Core>) {
             MediaKeyEvent::Like => toggle_like_current(core),
             MediaKeyEvent::Shuffle => core.set_shuffle(!core.player_dto().shuffle),
             MediaKeyEvent::Repeat => core.set_repeat(glyph_app::dto::next_repeat(core.player_dto().repeat)),
+            MediaKeyEvent::Download => {
+                if let Some(track) = core.st().current.clone() {
+                    glyph_app::storage::download_tracks(core, vec![track], false);
+                }
+            }
+            MediaKeyEvent::SpeedUp | MediaKeyEvent::SlowDown => {
+                let delta = if matches!(k, MediaKeyEvent::SpeedUp) { 0.1 } else { -0.1 };
+                let speed = (glyph_audio::fx::get().speed + delta).clamp(0.5, 2.0);
+                if let Some(player) = &core.player {
+                    player.set_speed(speed);
+                }
+            }
             MediaKeyEvent::SeekTo(ms) => core.seek(ms as f64 / 1000.0),
             MediaKeyEvent::Volume(_) => {}
         }

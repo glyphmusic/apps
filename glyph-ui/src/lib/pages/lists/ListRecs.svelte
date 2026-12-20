@@ -2,7 +2,7 @@
   import { rowEnter } from "../../ui.svelte";
   // Bottom "Recommended" songs section for own playlists (same suggestion engine
   // as AddSongsPanel). Extracted from ListView.svelte to keep list layout modular.
-  import ArtistHoverLink from "../../components/ArtistHoverLink.svelte";
+  import ArtistLinks from "../../components/ArtistLinks.svelte";
   import IconButton from "../../components/IconButton.svelte";
   import Button from "../../components/Button.svelte";
   import Cover from "../../components/Cover.svelte";
@@ -99,7 +99,7 @@
             <span class="rec-tx">
               <span class="rec-tl"><SongTitle badges={false} rating={rating(tr)} track={tr}>{tr.title}</SongTitle></span>
               <span class="rec-ar">
-                <ArtistHoverLink name={tr.artist} track={tr} trunc delay={320} />
+                <ArtistLinks track={tr} delay={320} />
                 <SongBadges track={tr} rating={rating(tr)} />
               </span>
             </span>

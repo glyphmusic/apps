@@ -13,7 +13,7 @@
   import { animateUi, fadeEdges } from "../../ui.svelte";
   import { activity } from "../../window-activity.svelte";
   import { lyr, syncKey, loadAlternatives, pick, offset } from "./lyrics-state.svelte";
-  import { lineLookup, wordFill } from "./lyric-timing";
+  import { isRtlLyrics, lineLookup, wordFill } from "./lyric-timing";
   import type { LyricLine } from "../../api/types";
 
   let { compact = false }: { compact?: boolean } = $props();
@@ -31,6 +31,7 @@
   // ---- active line ----
   const posMs = $derived(app.position * 1000 + off);
   const lines = $derived<LyricLine[]>(l?.lines ?? []);
+  const rtl = $derived(isRtlLyrics(lines));
   const synced = $derived(!!l?.synced && lines.some((x) => x.time_ms != null));
   const lookup = $derived(lineLookup(lines));
   const active = $derived.by(() => {
@@ -229,7 +230,7 @@
           {@const on = i === active}
           <div
             data-part="lyrics-line" data-offset={active != null ? i - active : undefined} class="line"
-            class:on data-active={on}
+            class:on class:rtl={rtl} data-active={on}
             class:compact
             bind:this={lineEls[i]}
             style:--a={alpha(i)}
@@ -283,6 +284,8 @@
   }
   .line.compact { font-size: calc(24px * var(--k) * var(--np-s, 1)); }
   .centered .line { text-align: center; transform-origin: center center; }
+  .line.rtl { direction: rtl; text-align: right; transform-origin: right center; }
+  .centered .line.rtl { text-align: center; transform-origin: center center; }
   .line:not(.on):hover { color: rgba(var(--ink), .82); }
   .line.on { transform: scale(1.08); color: rgb(var(--ink)); }
   .line.on.compact { transform: scale(1.06); }
@@ -299,6 +302,7 @@
       rgba(var(--ink), .38) 100%
     );
   }
+  .line.rtl .w { background-image: linear-gradient(270deg, rgb(var(--ink)) calc(var(--wp, 0) * 1.1% - 10%), rgba(var(--ink), .38) calc(var(--wp, 0) * 1.1%), rgba(var(--ink), .38) 100%); }
   .plain { overflow-wrap: anywhere; margin: auto 0; display: flex; flex-direction: column; gap: .45em; font-size: calc(18px * var(--k) * var(--np-s, 1)); color: var(--dim); }
   .plain.centered { align-items: center; text-align: center; }
   .sk { padding-top: 24px; display: flex; flex-direction: column; gap: 26px; }

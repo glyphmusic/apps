@@ -1,4 +1,6 @@
 <script lang="ts">
+  import ArtistLinks from "../../components/ArtistLinks.svelte";
+  import { artistLine, watchArtists } from "../../state/track-artists.svelte";
   // ui/jam.rs section_el / start / active / now_card / song_row: the Jam
   // page of the Connect panel (320 px wide). Not in a jam: waiting card
   // (while the host has to let us in), or "Start a Jam" row (h 52) plus the
@@ -206,7 +208,7 @@
           <Cover track={j.now.track} size={48} radius={6} />
           <span class="tx">
             <SongTitle badges={false} rating={rating(j.now.track)} track={j.now.track} class="sm">{j.now.track.title}</SongTitle>
-            <span class="b" style="display: flex; align-items: center; gap: 5px; min-width: 0"><span class="trunc">{j.now.track.artist}</span><SongBadges track={j.now.track} rating={rating(j.now.track)} /></span>
+            <span class="b" style="display: flex; align-items: center; gap: 5px; min-width: 0"><ArtistLinks track={j.now.track} /><SongBadges track={j.now.track} rating={rating(j.now.track)} /></span>
           </span>
           <Icon name={j.now.playing ? "audio-lines" : "pause"} size={14} color={j.now.playing ? "var(--accent)" : "var(--dim)"} />
         </div>
@@ -285,7 +287,7 @@
             <Cover track={item.track} size={40} radius={6} />
             <span class="tx">
               <SongTitle badges={false} rating={rating(item.track)} track={item.track} class="sm">{item.track.title}</SongTitle>
-              <span class="b" style="display: flex; align-items: center; gap: 5px; min-width: 0"><span class="trunc">{item.track.artist}</span><SongBadges track={item.track} rating={rating(item.track)} /></span>
+              <span class="b" style="display: flex; align-items: center; gap: 5px; min-width: 0"><ArtistLinks track={item.track} /><SongBadges track={item.track} rating={rating(item.track)} /></span>
             </span>
             <span use:tip={tf("jam.added_by", { who: `@${item.by}` })} class="by"><Avatar src={avatarOf(item.by)} size={20} flat /></span>
             <span class="vt">

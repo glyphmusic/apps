@@ -12,6 +12,7 @@
   import Cover from "../components/Cover.svelte";
   import { backend } from "../api/backend";
   import { net, netDown, resetOffline } from "../net.svelte";
+  import { resumeTrackArtists } from "../state/track-artists.svelte";
   import { checkStatusSoon } from "../glyph-status.svelte";
 
   let { phone = false }: { phone?: boolean } = $props();
@@ -37,6 +38,7 @@
   $effect(() => {
     const d = netDown();
     if (d && !wasDown) resetOffline();
+    if (!d && wasDown) resumeTrackArtists();
     wasDown = d;
   });
 

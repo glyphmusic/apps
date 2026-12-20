@@ -1,0 +1,53 @@
+{
+  "Name": "Glyph",
+  "Description": "Glyph steuern: Play, Weiter, Favorit, Lautstärke, Playlists und Tonausgabe.",
+  "Category": "Glyph",
+  "my.glyph.streamdeck.song": {
+    "Name": "Song",
+    "Tooltip": "Zeigt das Cover; drücken für Play oder Pause"
+  },
+  "my.glyph.streamdeck.play": {
+    "Name": "Play / Pause",
+    "Tooltip": "Abspielen oder pausieren"
+  },
+  "my.glyph.streamdeck.next": {
+    "Name": "Weiter",
+    "Tooltip": "Zum nächsten Song"
+  },
+  "my.glyph.streamdeck.previous": {
+    "Name": "Zurück",
+    "Tooltip": "Zum vorherigen Song"
+  },
+  "my.glyph.streamdeck.like": {
+    "Name": "Favorit",
+    "Tooltip": "Song zu den Lieblingssongs hinzufügen oder entfernen"
+  },
+  "my.glyph.streamdeck.volume-up": {
+    "Name": "Lauter",
+    "Tooltip": "Lauter; halten für mehr"
+  },
+  "my.glyph.streamdeck.volume-down": {
+    "Name": "Leiser",
+    "Tooltip": "Leiser; halten für mehr"
+  },
+  "my.glyph.streamdeck.mute": {
+    "Name": "Stumm",
+    "Tooltip": "Ton aus oder an"
+  },
+  "my.glyph.streamdeck.output": {
+    "Name": "Tonausgabe",
+    "Tooltip": "Zwischen Lautsprecher und Kopfhörer wechseln"
+  },
+  "my.glyph.streamdeck.shuffle": {
+    "Name": "Zufall",
+    "Tooltip": "Zufallswiedergabe an oder aus"
+  },
+  "my.glyph.streamdeck.repeat": {
+    "Name": "Wiederholen",
+    "Tooltip": "Aus, alle Songs, ein Song"
+  },
+  "my.glyph.streamdeck.playlist": {
+    "Name": "Playlist",
+    "Tooltip": "Eine Playlist abspielen"
+  }
+}

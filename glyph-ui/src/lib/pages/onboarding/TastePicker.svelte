@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { artistLine, watchArtists } from "../../state/track-artists.svelte";
   // Reusable interactive taste calibration picker: lets users pick 3+ favorite
   // artists and/or songs from genre-diverse starters or live Glyph search.
   // Used inside Onboarding (TastePage.svelte) and standalone TastePickerModal.
@@ -302,7 +303,7 @@
               </span>
               <span class="atx">
                 <span class="an trunc">{tr.title}</span>
-                <span class="ag trunc">{tr.artist}</span>
+                <span class="ag trunc" use:watchArtists={tr}>{artistLine(tr)}</span>
               </span>
             </button>
           {/each}

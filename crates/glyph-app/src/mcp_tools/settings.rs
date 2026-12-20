@@ -308,7 +308,7 @@ fn settings_snapshot_from(cfg: &glyph_core::config::Config, installed_themes: &[
             "backgrounds": backgrounds,
             "contrasts": ["auto", "light", "dark"],
             "channels": ["mono", "stereo", "spatial"],
-            "media_buttons": ["like", "modes"],
+            "media_buttons": ["like", "download", "shuffle", "repeat", "speed_up", "slow_down"],
             "text_size": { "min": 0.9, "max": 1.3 },
             "languages": langs,
             "themes": themes,
@@ -585,8 +585,12 @@ pub(super) fn apply_settings_patch_with(cfg: &mut glyph_core::config::Config, in
             updated.push("playback.resume_after_others".into());
         }
         if let Some(v) = pb.get("media_buttons") {
-            let m = v.as_str().ok_or("playback.media_buttons must be a string")?.trim().to_ascii_lowercase();
-            cfg.playback.media_buttons = serde_json::from_value(json!(m)).map_err(|_| format!("Invalid playback.media_buttons \"{m}\" (expected like or modes)."))?;
+            let value = match v.as_str().map(str::to_ascii_lowercase).as_deref() {
+                Some("like") => json!(["like"]),
+                Some("modes") => json!(["shuffle", "repeat"]),
+                _ => v.clone(),
+            };
+            cfg.playback.media_buttons = serde_json::from_value(value).map_err(|_| "Invalid playback.media_buttons (use an array of like, download, shuffle, repeat, speed_up or slow_down).".to_string())?;
             updated.push("playback.media_buttons".into());
         }
     }
@@ -897,7 +901,8 @@ mod tests {
         assert_eq!(v["appearance"]["text_size"].as_f64().unwrap() as f32, 1.15);
         assert_eq!(v["appearance"]["solid_color"], "#aabbcc");
         assert_eq!((v["audio"]["channels"].as_str(), v["audio"]["data_saver"].as_bool()), (Some("spatial"), Some(true)));
-        assert_eq!((v["playback"]["pause_for_others"].as_bool(), v["playback"]["media_buttons"].as_str()), (Some(false), Some("modes")));
+        assert_eq!(v["playback"]["pause_for_others"].as_bool(), Some(false));
+        assert_eq!(v["playback"]["media_buttons"], json!(["like"]));
         assert_eq!(v["player"]["np_lyrics"], false);
         assert_eq!((v["recommendations"]["drift_radio"].as_bool(), v["recommendations"]["suggestions"].as_bool()), (Some(true), Some(false)));
         assert_eq!(v["notifications"]["new_releases"], false);

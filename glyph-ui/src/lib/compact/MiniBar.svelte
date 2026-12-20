@@ -1,4 +1,6 @@
 <script lang="ts">
+  import ArtistLinks from "../components/ArtistLinks.svelte";
+  import { artistLine, watchArtists } from "../state/track-artists.svelte";
   // compact.rs mini_bar: h 64, radius 12, hsla(0 0 6% / .94), cover 48,
   // title md medium / artist sm dim, like toggle + plain play icon,
   // and a 2 px progress line along the bottom. Swipe sideways to reveal &
@@ -262,7 +264,7 @@
     <Cover track={tr} size={48} radius={coverRadius} />
     <span class="tx">
       <span data-part="player-title" class="t"><SongTitle badges={false} rating={rating(tr)} track={tr}>{tr.title}</SongTitle></span>
-      <span data-part="player-artist" class="a" style="display: flex; align-items: center; gap: 5px; min-width: 0"><span class="trunc">{tr.artist}</span><SongBadges track={tr} rating={rating(tr)} /></span>
+      <span data-part="player-artist" class="a" style="display: flex; align-items: center; gap: 5px; min-width: 0"><ArtistLinks track={tr} /><SongBadges track={tr} rating={rating(tr)} /></span>
     </span>
   </span>
 {/snippet}

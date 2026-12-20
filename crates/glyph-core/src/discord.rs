@@ -414,7 +414,7 @@ async fn presence_payload(
     party: Option<&Party>,
     asset_cache: &mut HashMap<String, Option<String>>,
 ) -> Value {
-    let activities = match now.and_then(|n| n.track.as_ref().map(|t| (t, n))) {
+    let activities = match now.and_then(|n| n.playing.then(|| n.track.as_ref()).flatten().map(|t| (t, n))) {
         Some((track, n)) => {
             let pos = if n.playing { n.position + n.captured.elapsed() } else { n.position };
             let large_image = match track.cover_url.as_deref() {

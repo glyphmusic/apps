@@ -14,10 +14,16 @@ use std::time::Duration;
 /// Feeds and releases up to this old are shown while fresh ones load.
 const STALE_FEEDS_S: u64 = 7 * 24 * 3600;
 
+/// Bump when the Daily Mix clustering algorithm changes so stale mixes saved
+/// earlier today are regenerated immediately on launch.
+const MIX_ALGO_VERSION: u8 = 2;
+
 /// The mixes made for the user, kept on disk: the Daily Mixes for the day
 /// (the time-of-day mix follows the hour) and the Weekly Mix for the week.
 #[derive(Default, serde::Serialize, serde::Deserialize)]
 struct SavedMixes {
+    #[serde(default)]
+    version: u8,
     #[serde(default)]
     day: String,
     #[serde(default)]
@@ -70,8 +76,9 @@ pub(crate) fn settle_mixes(
     let path = saved_mixes_path(scope);
     let mut saved: SavedMixes = glyph_core::paths::read_json(&path).unwrap_or_default();
     let mut changed = false;
-    if saved.day != day || saved.daily.is_empty() {
+    if saved.version != MIX_ALGO_VERSION || saved.day != day || saved.daily.is_empty() {
         if !fresh.is_empty() {
+            saved.version = MIX_ALGO_VERSION;
             saved.day = day;
             saved.daily = fresh.clone();
             changed = true;

@@ -15,6 +15,8 @@
 </script>
 
 <script lang="ts">
+  import ArtistLinks from "../../components/ArtistLinks.svelte";
+  import { artistLine, watchArtists } from "../../state/track-artists.svelte";
   // Easy Taste view: plays songs one by one and asks "good or not?".
   // "Good" only adds the song to the taste picks (onboarding_tracks), never to
   // Liked Songs. "Not for me" marks it disliked (restorable on the advanced page).
@@ -570,7 +572,7 @@
             <div class="meta">
               {#if card.kind === "song"}
                 <div class="ti">{card.track.title}</div>
-                <div class="ar trunc">{card.track.artist}</div>
+                <ArtistLinks track={card.track} />
               {:else}
                 <div class="ti">{card.name}</div>
                 {#if card.tracks?.length}

@@ -76,12 +76,10 @@ struct Now {
 impl Now {
     /// The activity to send; `None` clears the presence.
     fn activity(&self, party: Option<&Party>) -> Option<Value> {
-        let track = self.track.as_ref()?;
-        let position = if self.playing {
-            self.position + self.captured.elapsed()
-        } else {
-            self.position
-        };
+        // A paused player has no live listening activity. Clearing it also
+        // removes Discord's old countdown, which otherwise survives a pause.
+        let track = self.track.as_ref().filter(|_| self.playing)?;
+        let position = self.position + self.captured.elapsed();
         Some(glyph_core::discord::build_ipc_activity(track, self.playing, position, party))
     }
 }
@@ -314,9 +312,9 @@ mod tests {
         assert_eq!(a["buttons"][0]["label"].as_str(), Some("Listen on Glyph"));
         assert_eq!(a["buttons"][1]["label"].as_str(), Some("Download Glyph"));
         assert_eq!(a["buttons"][1]["url"].as_str(), Some(download_url().as_str()));
-        // Paused: a position would be a lie, so no timestamps.
+        // Paused: clear the activity instead of leaving a stale countdown.
         let paused = Now { playing: false, ..long_now };
-        assert!(paused.activity(None).unwrap().get("timestamps").is_none());
+        assert!(paused.activity(None).is_none());
 
         let empty = Now { track: None, playing: false, position: Duration::ZERO, captured: Instant::now() };
         assert!(empty.activity(None).is_none());

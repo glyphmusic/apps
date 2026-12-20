@@ -778,6 +778,12 @@ impl ServerClient {
         Ok(resolved)
     }
 
+    pub async fn track_artists(&self, ids: &[u64]) -> Result<std::collections::BTreeMap<u64, String>> {
+        let request = self.member_request(self.post("/v1/tracks/artists")).await
+            .timeout(Duration::from_secs(8)).json(ids);
+        Ok(Self::check(request.send().await?).await?.json().await?)
+    }
+
     /// `POST /v1/tracks/availability`: batch-query globally unavailable tracks.
     pub async fn tracks_availability(&self, tracks: &[TrackAvailabilityQuery]) -> Result<Vec<String>> {
         if tracks.is_empty() {

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { registerListNav, currentListNav, stepRowIndex } from "../state/list-nav.svelte";
 import { compact, fmtMs, fmtTime, fmtTotal, listMeta, uniqBy } from "../fmt";
-import { listId, primaryArtist, rating, sameList, sameTrack, splitArtists, trackKey, type Track } from "../api/types";
+import { artistCredits, listId, primaryArtist, rating, sameList, sameTrack, splitArtists, trackKey, type Track } from "../api/types";
 import { filterTrackByEnabled } from "../settings/sources";
 import { pruneTrackedKeys, sameTrackKeys } from "../state/cache";
 
@@ -42,6 +42,8 @@ describe("core helpers", () => {
     const a: Track = { id: "1", source: "deezer", title: "  Space Song ", artist: "Beach House" };
     const b: Track = { id: "2", source: "youtube", title: "space song", artist: "beach house" };
     expect(trackKey(a)).toBe(trackKey(b));
+    expect(trackKey({ ...a, artist: "Beach House, Guest" })).toBe(trackKey(a));
+    expect(trackKey({ ...a, artist: "Tyler, The Creator, Guest" })).toBe(trackKey({ ...a, artist: "Tyler, The Creator" }));
     expect(sameTrackKeys([a], [b])).toBe(true);
     expect(uniqBy([a, b], trackKey)).toHaveLength(1);
     expect(splitArtists("X&Y feat. R&B")).toEqual(["X&Y", "R&B"]);
@@ -50,6 +52,7 @@ describe("core helpers", () => {
     expect(primaryArtist("FEM&M")).toBe("FEM&M");
     expect(splitArtists("FEM&M & Guest")).toEqual(["FEM&M", "Guest"]);
     expect(splitArtists("A, B feat. C & B")).toEqual(["A", "B", "C"]);
+    expect(artistCredits("A, B feat. C").map((x) => [x.name, x.separator])).toEqual([["A", ""], ["B", ", "], ["C", " feat. "]]);
     expect(primaryArtist("Daft Punk feat. Pharrell Williams")).toBe("Daft Punk");
     expect(sameList({ kind: "playlist", id: "pl-1" }, { kind: "playlist", id: "pl-1" })).toBe(true);
     expect(listId({ kind: "liked" })).toBe("liked");

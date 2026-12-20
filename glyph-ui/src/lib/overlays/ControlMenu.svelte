@@ -295,6 +295,7 @@
     const choice = (icon: string, label: string, on: boolean, run: () => void) => out.push({ kind: "row", icon, label, on, run: pick(run) });
     out.push({ kind: "caption", text: privateStatusText() });
     choice("music-2", t("private.next_song"), !!p?.nextSong, () => setPrivate("song"));
+    choice("eye-off", t("private.always"), !!p?.indefinite, () => setPrivate("always"));
     for (const mins of PRIVATE_MINUTES) choice("timer", sleepLabel(mins), p?.mins === mins, () => setPrivate(mins));
     if (p) { out.push({ kind: "sep" }); out.push({ kind: "row", icon: "x", label: t("private.off"), run: pick(() => setPrivate(null)) }); }
     return out;

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { artistLine, watchArtists } from "../../state/track-artists.svelte";
   import type { Snippet } from "svelte";
   import { app } from "../../state.svelte";
   import { backend } from "../../api/backend";
@@ -142,8 +143,8 @@
                       {/if}
                       <span class="text">
                         <span class="trunc">{row.title ?? row.artist}</span>
-                        <span class="sub trunc">
-                          {row.title ? row.artist : ""}
+                        <span class="sub trunc" use:watchArtists={row.track}>
+                          {row.track ? artistLine(row.track) : row.title ? row.artist : ""}
                           {#if row.count != null}
                             {row.title ? " · " : ""}{tf(mode === "hot" ? "np.listeners" : mode === "liked" ? "discover.saves" : "discover.plays", { n: row.count.toLocaleString() })}
                           {/if}

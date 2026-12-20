@@ -24,6 +24,7 @@
   import AdvHint from "./AdvHint.svelte";
   import { onWeb } from "../web";
   import { errText, pickFiles, saveText } from "./util";
+  import type { MediaButton } from "../api/types";
 
   let radio = $state<{ on: boolean; ok: boolean | null }>({ on: false, ok: null });
   let hidden = $state<string[]>([]);
@@ -38,6 +39,25 @@
     loadHidden();
   }
   function setRadio(on: boolean) { radio.on = on; backend().call("set_radio", { on }); }
+  const mediaButtonOptions = $derived<{ value: MediaButton; label: string }[]>([
+    { value: "like", label: t("sp.media_buttons.like") },
+    { value: "download", label: t("sp.media_buttons.download") },
+    { value: "shuffle", label: t("sp.media_buttons.shuffle") },
+    { value: "repeat", label: t("sp.media_buttons.repeat") },
+    { value: "speed_up", label: t("sp.media_buttons.speed_up") },
+    { value: "slow_down", label: t("sp.media_buttons.slow_down") },
+  ]);
+  function mediaButtons(): MediaButton[] {
+    const value = app.config.playback.media_buttons;
+    if (Array.isArray(value)) return value as MediaButton[];
+    if (value === "modes") return ["shuffle", "repeat"];
+    return ["like"];
+  }
+  function toggleMediaButton(button: MediaButton) {
+    const selected = mediaButtons();
+    const next = selected.includes(button) ? selected.filter((item) => item !== button) : [...selected, button];
+    app.setConfig((c) => { c.playback.media_buttons = next; });
+  }
   const tasteOn = $derived(app.config.taste?.enabled !== false);
   const serverCollab = $derived(app.config.taste?.server_collab !== false);
   const metaEnrich = $derived(app.config.taste?.metadata_enrichment !== false);
@@ -67,13 +87,14 @@
     } catch (e) { app.toastProblem(`${t("toast.taste_import_failed")} · ${errText(e)}`); }
   }
   // Private listening: off, the next song, or a while (not saved).
-  const privateValue = $derived(app.privateListen?.nextSong ? "song" : app.privateListen?.mins ? String(app.privateListen.mins) : "off");
+  const privateValue = $derived(app.privateListen?.nextSong ? "song" : app.privateListen?.indefinite ? "always" : app.privateListen?.mins ? String(app.privateListen.mins) : "off");
   const privateOptions = $derived([
     { value: "off", label: t("private.setting.off") },
     { value: "song", label: t("private.next_song") },
+    { value: "always", label: t("private.always") },
     ...PRIVATE_MINUTES.map((m) => ({ value: String(m), label: sleepLabel(m) })),
   ]);
-  function pickPrivate(v: string) { setPrivate(v === "off" ? null : v === "song" ? "song" : Number(v)); }
+  function pickPrivate(v: string) { setPrivate(v === "off" ? null : v === "song" ? "song" : v === "always" ? "always" : Number(v)); }
   function openTasteProfile() {
     app.settingsOpen = false;
     app.navigate("taste");
@@ -130,8 +151,12 @@
         <Row label={t("sp.other_apps_resume")} info={t("sp.other_apps_resume.desc")}>
           <Tog on={app.config.playback.resume_after_others !== false} disabled={app.config.playback.pause_for_others === false} why={t("sp.other_apps.off_why")} onchange={(v) => app.setConfig((c) => { c.playback.resume_after_others = v; })} label={t("sp.other_apps_resume")} />
         </Row>
-        <Row label={t("sp.media_buttons")} info={t("sp.media_buttons.desc")}>
-          <Segmented value={app.config.playback.media_buttons ?? "like"} options={[{ value: "like", label: t("sp.media_buttons.like") }, { value: "modes", label: t("sp.media_buttons.modes") }]} onpick={(v) => app.setConfig((c) => { c.playback.media_buttons = v; })} />
+        <Row label={t("sp.media_buttons")} info={`${t("sp.media_buttons.desc")} ${t("sp.media_buttons.first_two")}`}>
+          <div class="media-button-picker">
+            {#each mediaButtonOptions as option (option.value)}
+              <button class:selected={mediaButtons().includes(option.value)} type="button" onclick={() => toggleMediaButton(option.value)}>{option.label}</button>
+            {/each}
+          </div>
         </Row>
         {/if}
         {#if !onWeb()}
@@ -165,6 +190,9 @@
 <style>
   .col { display: flex; flex-direction: column; gap: 10px; }
   .btns { display: flex; gap: 8px; }
+  .media-button-picker { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; max-width: min(540px, 100%); }
+  .media-button-picker button { border: 1px solid transparent; border-radius: 8px; padding: 7px 10px; color: rgba(255,255,255,.7); background: rgba(255,255,255,.05); cursor: pointer; }
+  .media-button-picker button.selected { color: #fff; background: var(--accent, rgba(255,255,255,.2)); border-color: transparent; }
   .chips { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; max-width: 320px; }
   .chip { height: 28px; padding: 0 5px 0 10px; display: flex; align-items: center; gap: 6px; border-radius: 8px; background: rgba(255, 255, 255, .07); font-size: calc(12.5px * var(--k)); color: rgba(255, 255, 255, .85); }
   .eye { width: 18px; height: 18px; border-radius: 4px; display: grid; place-items: center; transition: background-color .12s; }

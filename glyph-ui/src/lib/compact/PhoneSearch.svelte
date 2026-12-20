@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { artistLine, watchArtists } from "../state/track-artists.svelte";
   // compact.rs search_bar + search_recent: idle, the "Search" header with the
   // full-width field under it; while typing a back arrow + the field. Without
   // a query: recent searches (or recently played), 64 px rows, 52 px art.
@@ -77,7 +78,7 @@
       {:else}<span class="ph"><Icon name={profileHandle(it) ? "user-round" : "search"} size={22} color="rgba(255,255,255,.6)" /></span>{/if}
       <span class="tx">
         <span class="t trunc">{it.kind === "song" ? it.track.title : it.kind === "artist" ? it.name : it.text}</span>
-        <span class="s trunc">{it.kind === "song" ? `${t("search.kind.song")} • ${it.track.artist}` : it.kind === "artist" ? t("search.kind.artist") : profileHandle(it) ? t("search.kind.profile") : t("search.kind.query")}</span>
+        <span class="s trunc" use:watchArtists={it.kind === "song" ? it.track : null}>{it.kind === "song" ? `${t("search.kind.song")} • ${artistLine(it.track)}` : it.kind === "artist" ? t("search.kind.artist") : profileHandle(it) ? t("search.kind.profile") : t("search.kind.query")}</span>
       </span>
       {#if history}<button class="x" aria-label={t("tip.x")} onclick={(e) => { e.stopPropagation(); app.removeSearchHistory(i); }}><Icon name="x" size={20} color="var(--dim)" /></button>{/if}
     </div>

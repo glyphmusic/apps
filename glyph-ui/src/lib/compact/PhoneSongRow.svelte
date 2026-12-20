@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { artistLine, watchArtists } from "../state/track-artists.svelte";
   // compact.rs song_row: h 56, gap 12, cover 48 (radius 4), title 15 (accent
   // while it plays), artist 12.5 dim with a downloaded mark; a pink heart
   // when liked; ⋮ 44 px. Swipe right adds it to the queue.
@@ -75,13 +76,13 @@
       <Cover track={tr} size={48} radius={4} />
       {#if app.isDownloaded(tr) && !picking}<DownloadCorner radius={4} />{/if}
       {#if deco && !picking}<SongDeco {deco} part="cover" />{/if}
-      {#if picking}<span class="ck" class:on={picked} transition:scale|local={{ duration: 150, start: 0.7 }}><Icon name={picked ? "check" : "circle"} size={picked ? 20 : 22} color={picked ? "#000" : "rgba(255,255,255,.9)"} /></span>{/if}
+      {#if picking}<span class="ck" class:on={picked} in:scale|local={{ duration: 150, start: 0.7 }}><Icon name={picked ? "check" : "circle"} size={picked ? 20 : 22} color={picked ? "#000" : "rgba(255,255,255,.9)"} /></span>{/if}
     </span>
     <span data-part="song-meta" class="tx">
       <span data-part="song-title" class="t" class:on={now}><SongTitle rating={rating(tr)} track={tr} badges={false}>{deco?.title ?? tr.title}</SongTitle>{#if deco}<SongDeco {deco} part="title" />{/if}</span>
-      <span data-part="song-artist" class="a">
+      <span data-part="song-artist" class="a" use:watchArtists={tr}>
         {#if by}<span class="by" aria-label={`@${by.handle}`}><Avatar src={avatarOf(by)} size={16} flat /></span>{/if}
-        <span class="trunc">{elsewhere ? elsewhereLabel(tr) : deco?.subtitle ?? (noArtist(tr.artist, tr) ? "" : tr.artist)}</span>
+        <span class="trunc">{elsewhere ? elsewhereLabel(tr) : deco?.subtitle ?? (noArtist(tr.artist, tr) ? "" : artistLine(tr))}</span>
         <SongBadges track={tr} rating={rating(tr)} />
       </span>
     </span>

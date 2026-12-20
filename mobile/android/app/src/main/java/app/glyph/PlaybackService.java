@@ -93,16 +93,16 @@ public class PlaybackService extends MediaBrowserServiceCompat {
 
     private static final String CHANNEL = "playback";
     private static final int NOTIFICATION_ID = 1;
-    /** Custom action / intent action of the add (like) button. */
-    private static final String ACTION_LIKE = "app.glyph.LIKE";
-    /** Custom actions / intent actions of the shuffle and repeat buttons. */
-    private static final String ACTION_SHUFFLE = "app.glyph.SHUFFLE", ACTION_REPEAT = "app.glyph.REPEAT";
+    /** Custom actions / intent actions of configurable extra buttons. */
+    private static final String ACTION_LIKE = "app.glyph.LIKE", ACTION_DOWNLOAD = "app.glyph.DOWNLOAD",
+            ACTION_SHUFFLE = "app.glyph.SHUFFLE", ACTION_REPEAT = "app.glyph.REPEAT",
+            ACTION_SPEED_UP = "app.glyph.SPEED_UP", ACTION_SLOW_DOWN = "app.glyph.SLOW_DOWN";
     /** Longest side of the artwork bitmap (the system scales it anyway). */
     private static final int ART_PX = 720;
 
     // Codes for nativeMediaKey (see glyph-android: nativeMediaKey).
     static final int KEY_PLAY = 0, KEY_PAUSE = 1, KEY_TOGGLE = 2, KEY_NEXT = 3, KEY_PREVIOUS = 4, KEY_STOP = 5,
-            KEY_LIKE = 6, KEY_SHUFFLE = 7, KEY_REPEAT = 8;
+            KEY_LIKE = 6, KEY_SHUFFLE = 7, KEY_REPEAT = 8, KEY_DOWNLOAD = 9, KEY_SPEED_UP = 10, KEY_SLOW_DOWN = 11;
 
     static native void nativeMediaKey(int code);
 
@@ -127,6 +127,9 @@ public class PlaybackService extends MediaBrowserServiceCompat {
      */
     static native boolean nativeVoice(String payload);
 
+    /** Starts the shared Rust core without opening an Activity. */
+    static native void nativeInitService(Context context, String filesDir);
+
     /** Actions the session always offers: what the assistants ask for. */
     private static final long VOICE_ACTIONS = PlaybackStateCompat.ACTION_PLAY_FROM_SEARCH
             | PlaybackStateCompat.ACTION_PREPARE_FROM_SEARCH;
@@ -145,7 +148,8 @@ public class PlaybackService extends MediaBrowserServiceCompat {
     private static boolean playing = false, buffering = false, liked = false, jamActive = false;
     private static long positionMs = 0, durationMs = 0;
     /** Settings > Playback: shuffle + repeat buttons instead of the add button. */
-    private static boolean modeButtons = false, shuffleOn = false;
+    private static int buttonMask = 1;
+    private static boolean shuffleOn = false;
     /** Repeat: 0 off, 1 the whole queue, 2 this song. */
     private static int repeatMode = 0;
     /** Volume of the network device playing now, -1 when the phone plays. */
@@ -193,8 +197,8 @@ public class PlaybackService extends MediaBrowserServiceCompat {
         MAIN.post(() -> setPauseForOthers(on));
     }
 
-    static void coreMediaButtons(boolean modes, boolean shuffle, int repeat) {
-        MAIN.post(() -> setButtons(modes, shuffle, repeat));
+    static void coreMediaButtons(int buttons, boolean shuffle, int repeat) {
+        MAIN.post(() -> setButtons(buttons, shuffle, repeat));
     }
 
     static void coreJamActive(Context app, boolean active) {
@@ -273,11 +277,11 @@ public class PlaybackService extends MediaBrowserServiceCompat {
      * From Rust: which extra buttons the media player shows (the add
      * button, or shuffle + repeat) and whether shuffle / repeat are on.
      */
-    static void setButtons(boolean modes, boolean shuffle, int repeat) {
-        if (modeButtons == modes && shuffleOn == shuffle && repeatMode == repeat) {
+    static void setButtons(int buttons, boolean shuffle, int repeat) {
+        if (buttonMask == buttons && shuffleOn == shuffle && repeatMode == repeat) {
             return;
         }
-        modeButtons = modes;
+        buttonMask = buttons;
         shuffleOn = shuffle;
         repeatMode = repeat;
         if (instance != null) {
@@ -366,6 +370,7 @@ public class PlaybackService extends MediaBrowserServiceCompat {
     @Override
     public void onCreate() {
         super.onCreate();
+        nativeInitService(getApplicationContext(), getFilesDir().getAbsolutePath());
         instance = this;
         if (Build.VERSION.SDK_INT >= 26) {
             NotificationChannel ch = new NotificationChannel(CHANNEL, "Playback", NotificationManager.IMPORTANCE_LOW);
@@ -423,6 +428,12 @@ public class PlaybackService extends MediaBrowserServiceCompat {
                     nativeMediaKey(KEY_SHUFFLE);
                 } else if (ACTION_REPEAT.equals(action)) {
                     nativeMediaKey(KEY_REPEAT);
+                } else if (ACTION_DOWNLOAD.equals(action)) {
+                    nativeMediaKey(KEY_DOWNLOAD);
+                } else if (ACTION_SPEED_UP.equals(action)) {
+                    nativeMediaKey(KEY_SPEED_UP);
+                } else if (ACTION_SLOW_DOWN.equals(action)) {
+                    nativeMediaKey(KEY_SLOW_DOWN);
                 }
             }
         });
@@ -520,6 +531,10 @@ public class PlaybackService extends MediaBrowserServiceCompat {
             case AudioManager.AUDIOFOCUS_GAIN:
                 hasFocus = true;
                 otherStopped();
+                // SystemUI may have selected the other app's session while it
+                // had the focus. Re-announce Glyph so its controls come back
+                // even when playback never changed state (ducking).
+                refreshSession();
                 break;
             case AudioManager.AUDIOFOCUS_LOSS_TRANSIENT:
                 // Comes back with AUDIOFOCUS_GAIN when the other app is done.
@@ -533,9 +548,27 @@ public class PlaybackService extends MediaBrowserServiceCompat {
                 focusLost = true;
                 nativeOtherAudio(true, false, false);
                 break;
-            default:
-                // AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK: the system turns Glyph down.
+            case AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK:
+                // The other app can take the media controls while Glyph keeps
+                // playing at a lower volume. Refresh on its next focus gain.
+                session.setActive(true);
                 break;
+            default:
+                break;
+        }
+    }
+
+    /** Re-announce the current session after another app briefly owned audio focus. */
+    private void refreshSession() {
+        if (session == null) {
+            return;
+        }
+        session.setActive(true);
+        if (!title.isEmpty()) {
+            // Force a notification update as well. Older SystemUI versions
+            // keep the previous app's transport card until it is notified.
+            notificationKey = null;
+            apply(false);
         }
     }
 
@@ -569,7 +602,14 @@ public class PlaybackService extends MediaBrowserServiceCompat {
      */
     private void voice(String query, Bundle extras) {
         String payload = Voice.fromSession(query, extras);
-        if (payload == null || nativeVoice(payload)) {
+        if (payload == null) {
+            return;
+        }
+        // A media browser can wake only this service after the process was
+        // killed. Initialize Rust headlessly and retry before considering the
+        // Activity fallback, which would visibly interrupt another app.
+        nativeInitService(getApplicationContext(), getFilesDir().getAbsolutePath());
+        if (nativeVoice(payload)) {
             return;
         }
         Intent open = new Intent(this, MainActivity.class)
@@ -634,6 +674,12 @@ public class PlaybackService extends MediaBrowserServiceCompat {
             nativeMediaKey(KEY_SHUFFLE);
         } else if (ACTION_REPEAT.equals(action)) {
             nativeMediaKey(KEY_REPEAT);
+        } else if (ACTION_DOWNLOAD.equals(action)) {
+            nativeMediaKey(KEY_DOWNLOAD);
+        } else if (ACTION_SPEED_UP.equals(action)) {
+            nativeMediaKey(KEY_SPEED_UP);
+        } else if (ACTION_SLOW_DOWN.equals(action)) {
+            nativeMediaKey(KEY_SLOW_DOWN);
         } else {
             MediaButtonReceiver.handleIntent(session, intent);
         }
@@ -644,6 +690,10 @@ public class PlaybackService extends MediaBrowserServiceCompat {
 
     /** Hands the current state to the session and the notification. */
     private void apply(boolean mustStartForeground) {
+        // Android can move another app's session to the front while it owns
+        // audio focus. Keep Glyph eligible for the system media controls when
+        // playback continues or resumes.
+        session.setActive(true);
         applyVolume();
         syncFocus();
         String meta = title + '\u0000' + artist + '\u0000' + durationMs + '\u0000' + coverPath;
@@ -683,7 +733,7 @@ public class PlaybackService extends MediaBrowserServiceCompat {
 
         boolean active = playing || buffering || jamActive;
         String key = meta + '\u0000' + playing + '\u0000' + buffering + '\u0000' + liked + '\u0000' + jamActive
-                + '\u0000' + modeButtons + '\u0000' + shuffleOn + '\u0000' + repeatMode;
+                + '\u0000' + buttonMask + '\u0000' + shuffleOn + '\u0000' + repeatMode;
         // Paused (and not in a Jam): the grace timer already runs (or the foreground is gone).
         if (!mustStartForeground && key.equals(notificationKey) && (foreground || !active)) {
             return;
@@ -864,16 +914,14 @@ public class PlaybackService extends MediaBrowserServiceCompat {
     /** The extra buttons picked in Settings > Playback, in their current state. */
     private static List<Extra> extraButtons() {
         List<Extra> out = new ArrayList<>();
-        if (modeButtons) {
-            out.add(new Extra(ACTION_SHUFFLE, shuffleOn ? "Shuffle off" : "Shuffle on",
-                    shuffleOn ? R.drawable.ic_shuffle_on : R.drawable.ic_shuffle));
-            out.add(new Extra(ACTION_REPEAT, repeatMode == 0 ? "Repeat all" : repeatMode == 1 ? "Repeat one" : "Repeat off",
-                    repeatMode == 2 ? R.drawable.ic_repeat_one : repeatMode == 1 ? R.drawable.ic_repeat_on : R.drawable.ic_repeat));
-        } else {
-            out.add(new Extra(ACTION_LIKE, liked ? "Remove from Liked Songs" : "Add to Liked Songs",
-                    liked ? R.drawable.ic_liked : R.drawable.ic_like));
-        }
-        return out;
+        if ((buttonMask & 1) != 0) out.add(new Extra(ACTION_LIKE, liked ? "Remove from Liked Songs" : "Add to Liked Songs", liked ? R.drawable.ic_liked : R.drawable.ic_like));
+        if ((buttonMask & 2) != 0) out.add(new Extra(ACTION_DOWNLOAD, "Save for offline playback", android.R.drawable.ic_menu_save));
+        if ((buttonMask & 4) != 0) out.add(new Extra(ACTION_SHUFFLE, shuffleOn ? "Shuffle off" : "Shuffle on", shuffleOn ? R.drawable.ic_shuffle_on : R.drawable.ic_shuffle));
+        if ((buttonMask & 8) != 0) out.add(new Extra(ACTION_REPEAT, repeatMode == 0 ? "Repeat all" : repeatMode == 1 ? "Repeat one" : "Repeat off", repeatMode == 2 ? R.drawable.ic_repeat_one : repeatMode == 1 ? R.drawable.ic_repeat_on : R.drawable.ic_repeat));
+        if ((buttonMask & 16) != 0) out.add(new Extra(ACTION_SPEED_UP, "Speed up", android.R.drawable.ic_media_ff));
+        if ((buttonMask & 32) != 0) out.add(new Extra(ACTION_SLOW_DOWN, "Slow down", android.R.drawable.ic_media_rew));
+        // Android exposes two custom slots beside previous and next.
+        return out.size() > 2 ? new ArrayList<>(out.subList(0, 2)) : out;
     }
 
     private Notification buildNotification(List<Extra> extras) {

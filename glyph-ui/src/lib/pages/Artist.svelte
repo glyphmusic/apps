@@ -803,11 +803,11 @@
       </div>
       <div class="side rise-list" use:sideScroll use:fadeEdges={{ axis: "x", size: 28, minOverflow: 16 }}>
         {#if releases.length}
-          {#each releases.slice(0, ROW) as r (r.id)}
+          {#each releases.slice(0, ROW) as r, i (`${r.id}:${i}`)}
             <ReleaseCard title={r.title} artist={r.artist} tracks={[seed(r)]} label={r.year ? `${r.year} · ${releaseKind(r.kind)}` : releaseKind(r.kind)} onopen={() => app.openAlbum(r.title, r.artist, [], seed(r), { kind: r.kind, tracks: r.tracks })} />
           {/each}
         {:else}
-          {#each grouped.slice(0, ROW) as g (g.title)}
+          {#each grouped.slice(0, ROW) as g, i (`${g.title}:${i}`)}
             <ReleaseCard title={g.title} artist={name} tracks={g.tracks} label={albumLabel(g.title, name, g.tracks.length)} onopen={() => app.openListView({ kind: "album", title: g.title, artist: name, tracks: g.tracks })} />
           {/each}
         {/if}
@@ -823,7 +823,7 @@
         <Button kind="text" onclick={() => app.navigate("similar")}>{t("artist.show_all")}</Button>
       </div>
       <div class="side rise-list" use:sideScroll use:fadeEdges={{ axis: "x", size: 28, minOverflow: 16 }}>
-        {#each similar as n (n)}<ArtistCard name={n} />{/each}
+        {#each similar as n, i (`${n}:${i}`)}<ArtistCard name={n} />{/each}
       </div>
     </div>
   {/if}

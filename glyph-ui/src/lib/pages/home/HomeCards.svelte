@@ -7,7 +7,7 @@
   // listening time & activity (falling back to recent items when stats empty).
   // The listening time itself is not shown. Artist cards are round on the
   // left, like their picture.
-  import ArtistHoverLink from "../../components/ArtistHoverLink.svelte";
+  import ArtistLinks from "../../components/ArtistLinks.svelte";
   import ListCover from "../../components/ListCover.svelte";
   import Cover from "../../components/Cover.svelte";
   import SongTitle from "../../components/SongTitle.svelte";
@@ -16,7 +16,7 @@
   import { app } from "../../state.svelte";
   import { t, tf } from "../../i18n.svelte";
   import ArtistAvatar from "../../components/ArtistAvatar.svelte";
-  import { listId, primaryArtist, rating, trackKey, type ListKey, type Playlist, type Track } from "../../api/types";
+  import { listId, rating, trackKey, type ListKey, type Playlist, type Track } from "../../api/types";
   import { isUnavailable, checkUnavailable } from "../../unavailable.svelte";
 
   const MAX = 420;
@@ -46,8 +46,11 @@
       add({ kind: "liked", key: "liked" });
     }
 
-    // Build ordered candidate pools per category (listening time + activity first, then recent fallback)
+    // Recent playback is a fallback only when a ranked category has no data.
+    // Adding the just-played item to a populated pool would reshuffle visible
+    // cards while the player is starting.
     const playlistPool: CardItem[] = [];
+    const hasTopPlaylists = (top?.playlists?.length ?? 0) > 0;
     const plSeen = new Set<string>();
     for (const item of top?.playlists ?? []) {
       if (item.list.kind !== "playlist") continue;
@@ -56,7 +59,7 @@
       plSeen.add(p.id);
       playlistPool.push({ kind: "playlist", list: item.list, playlist: p, ms: item.ms, key: `pl:${p.id}` });
     }
-    for (const r of app.library.recent) {
+    if (!hasTopPlaylists) for (const r of app.library.recent) {
       const l = r.kind === "list" ? r.list : r.kind === "song" ? r.from : undefined;
       if (l?.kind === "playlist" && !plSeen.has(l.id)) {
         const p = app.playlist(l.id);
@@ -90,13 +93,14 @@
 
     const artistPool: CardItem[] = [];
     const arSeen = new Set<string>();
+    const hasTopArtists = (top?.artists?.length ?? 0) > 0;
     for (const a of top?.artists ?? []) {
       const ak = a.name.trim().toLowerCase();
       if (!ak || arSeen.has(ak)) continue;
       arSeen.add(ak);
       artistPool.push({ kind: "artist", name: a.name, track: a.track ?? null, ms: a.ms, key: `ar:${ak}` });
     }
-    for (const r of app.library.recent) {
+    if (!hasTopArtists) for (const r of app.library.recent) {
       if (r.kind !== "artist") continue;
       const ak = r.name.trim().toLowerCase();
       if (ak && !arSeen.has(ak)) {
@@ -107,6 +111,7 @@
 
     const songPool: CardItem[] = [];
     const sSeen = new Set<string>();
+    const hasTopSongs = (top?.songs?.length ?? 0) > 0;
     for (const s of top?.songs ?? []) {
       if (!app.allowed(s.track)) continue;
       const sk = trackKey(s.track);
@@ -114,7 +119,7 @@
       sSeen.add(sk);
       songPool.push({ kind: "song", track: s.track, ms: s.ms, key: `s:${sk}` });
     }
-    for (const r of app.library.recent) {
+    if (!hasTopSongs) for (const r of app.library.recent) {
       if (r.kind !== "song" || !app.allowed(r.track)) continue;
       const sk = trackKey(r.track);
       if (!sSeen.has(sk)) {
@@ -202,7 +207,7 @@
           <div class="tx">
             <div class="tl"><SongTitle badges={false} rating={rating(c.track)} track={c.track}>{c.track.title}</SongTitle></div>
             <div class="sub">
-              <ArtistHoverLink name={c.track.artist} track={c.track} trunc delay={300} oncontextmenu={artistMenu(primaryArtist(c.track.artist))} />
+              <ArtistLinks track={c.track} delay={300} />
               <SongBadges track={c.track} rating={rating(c.track)} />
             </div>
           </div>

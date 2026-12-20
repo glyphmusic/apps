@@ -331,7 +331,7 @@ pub struct TasteData {
 }
 
 fn ui_key(track: &Track) -> String {
-    format!("{}|{}", track.title.trim().to_lowercase(), track.artist.trim().to_lowercase())
+    crate::dedupe::ui_track_key(track)
 }
 
 impl TasteData {

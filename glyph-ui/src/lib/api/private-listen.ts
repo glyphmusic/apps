@@ -8,21 +8,23 @@ let until = 0;
 let once: null | "armed" | { key: string } = null;
 /** The private song that just ended (late search-pick feedback). */
 let last: string | null = null;
+let indefinite = false;
 
-export function setPrivate(mins: number | null, nextSong: boolean) {
+export function setPrivate(mins: number | null, nextSong: boolean, keepOn = false) {
   until = mins && mins > 0 ? Date.now() + mins * 60_000 : 0;
+    indefinite = keepOn;
   once = nextSong ? "armed" : null;
   last = null;
 }
 
 /** Private listening is on right now (searches are not saved). */
 export function privateActive(): boolean {
-  return until > Date.now() || once != null;
+  return indefinite || until > Date.now() || once != null;
 }
 
 /** False while this song is played privately: it must not count anywhere. */
 export function privateCounts(key: string): boolean {
-  if (until > Date.now()) return false;
+  if (indefinite || until > Date.now()) return false;
   return !(once && once !== "armed" && once.key === key);
 }
 
@@ -44,5 +46,5 @@ export function privateOnStart(key: string): boolean {
 
 export function privateStatus() {
   const left = Math.max(0, Math.ceil((until - Date.now()) / 1000));
-  return { active: left > 0 || once != null, remaining_s: left > 0 ? left : null, next_song: once != null };
+  return { active: indefinite || left > 0 || once != null, remaining_s: left > 0 ? left : null, next_song: once != null, indefinite };
 }

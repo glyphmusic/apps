@@ -1,4 +1,6 @@
 <script lang="ts">
+  import ArtistLinks from "../components/ArtistLinks.svelte";
+  import { artistLine, watchArtists } from "../state/track-artists.svelte";
   // compact/now_playing.rs bottom_sheet: queue or Connect as a sheet from
   // the bottom (86 % of the height), a grab handle, dim behind; pull down or
   // tap outside to close. Queue sheet supports edit mode (multi-select
@@ -300,7 +302,7 @@
                 <span class="now-ic"><Icon name="audio-lines" size={14} color="var(--accent)" /></span>
                 <SongTitle badges={false} rating={rating(cur)} track={cur}>{cur.title}</SongTitle>
               </span>
-              <span class="a" style="display: flex; align-items: center; gap: 5px; min-width: 0"><span class="trunc">{cur.artist}</span><SongBadges track={cur} rating={rating(cur)} /></span>
+              <span class="a" style="display: flex; align-items: center; gap: 5px; min-width: 0"><ArtistLinks track={cur} /><SongBadges track={cur} rating={rating(cur)} /></span>
             </span>
             <button data-control="play" class="now-play" onclick={(e) => { e.stopPropagation(); app.togglePlay(); }} aria-label={t(app.playing ? "common.pause" : "common.play")}>
               <PlayGlyph loading={app.loading} playing={app.playing} size={15} button={38} />
@@ -406,7 +408,7 @@
               <span data-part="song-title" class="t"><SongTitle badges={false} rating={rating(u.track)} track={u.track}>{u.track.title}</SongTitle></span>
               <span class="a qa">
                 {#if queued}<span class="qd" aria-label={t("queue.added")}><Icon name="list-plus" size={12} color="var(--accent)" /></span>{/if}
-                <span class="trunc">{u.track.artist}</span>
+                <ArtistLinks track={u.track} />
                 <SongBadges track={u.track} rating={rating(u.track)} />
               </span>
             </span>

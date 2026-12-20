@@ -363,7 +363,22 @@ pub async fn lookup_with_server(
 ) -> Result<Option<ArtistInfo>> {
     let lang = if matches!(lang, "en" | "de" | "ru") { lang } else { "en" };
     let data_saver = crate::cover::data_saver();
-    if let Some(cached) = load_disk_cache(name, lang) {
+    if let Some(mut cached) = load_disk_cache(name, lang) {
+        // Artwork can be cached before the server has finished enriching an
+        // artist. Keep the artwork, but accept a newly available biography or
+        // source URL instead of returning the metadata-poor cached entry.
+        if let Some(server_info) = server_info.as_ref() {
+            if cached.about.trim().is_empty() {
+                if let Some(bio) = server_info.bio.as_deref().map(str::trim).filter(|bio| !bio.is_empty()) {
+                    cached.about = bio.to_string();
+                }
+            }
+            if cached.url.trim().is_empty() {
+                if let Some(url) = server_info.url.as_deref().map(str::trim).filter(|url| !url.is_empty()) {
+                    cached.url = url.to_string();
+                }
+            }
+        }
         if data_saver {
             // Under Data Saver, reuse any locally cached artwork (including
             // high-res files already on disk, costing 0 network bytes).
@@ -393,7 +408,9 @@ pub async fn lookup_with_server(
                 .and_then(|s| s.banner.as_deref().or(s.photo.as_deref()))
                 .is_some_and(|u| !u.trim().is_empty())
                 && cached.banner.is_none();
-            if !missing_expected_photo && !missing_expected_banner {
+            let missing_bio = cached.about.trim().is_empty()
+                && server_info.as_ref().and_then(|s| s.bio.as_deref()).is_some_and(|bio| !bio.trim().is_empty());
+            if !missing_expected_photo && !missing_expected_banner && !missing_bio {
                 return Ok(Some(cached));
             }
         }

@@ -21,13 +21,15 @@ enum Once {
 struct State {
     /// Unix seconds; 0 = no timed private listening.
     until: u64,
+    /// Private listening stays active until the user turns it off.
+    indefinite: bool,
     once: Once,
     /// The private song that just ended: feedback about it that arrives
     /// late (search picks) must still stay private.
     last: Option<String>,
 }
 
-static STATE: Mutex<State> = Mutex::new(State { until: 0, once: Once::Off, last: None });
+static STATE: Mutex<State> = Mutex::new(State { until: 0, indefinite: false, once: Once::Off, last: None });
 
 fn now() -> u64 {
     glyph_core::paths::now_unix()
@@ -37,10 +39,11 @@ fn lock() -> std::sync::MutexGuard<'static, State> {
     STATE.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-/// `mins` minutes, the next song (`next_song`), or off (neither).
-pub fn set(mins: Option<u32>, next_song: bool) {
+/// `mins` minutes, indefinitely (`indefinite`), the next song (`next_song`), or off.
+pub fn set(mins: Option<u32>, next_song: bool, indefinite: bool) {
     let mut s = lock();
     s.until = mins.filter(|m| *m > 0).map(|m| now() + m as u64 * 60).unwrap_or(0);
+    s.indefinite = indefinite;
     s.once = if next_song { Once::Armed } else { Once::Off };
     s.last = None;
 }
@@ -48,13 +51,13 @@ pub fn set(mins: Option<u32>, next_song: bool) {
 /// Private listening is on right now (searches are not saved).
 pub fn active() -> bool {
     let s = lock();
-    s.until > now() || !matches!(s.once, Once::Off)
+    s.indefinite || s.until > now() || !matches!(s.once, Once::Off)
 }
 
 /// False while this song is played privately: it must not count anywhere.
 pub fn counts(track: &Track) -> bool {
     let s = lock();
-    if s.until > now() {
+    if s.indefinite || s.until > now() {
         return false;
     }
     !matches!(&s.once, Once::Song(k) if *k == track_key(track))
@@ -93,8 +96,9 @@ pub fn status() -> Value {
     let s = lock();
     let left = s.until.saturating_sub(now());
     json!({
-        "active": left > 0 || !matches!(s.once, Once::Off),
+        "active": s.indefinite || left > 0 || !matches!(s.once, Once::Off),
         "remaining_s": (left > 0).then_some(left),
         "next_song": !matches!(s.once, Once::Off),
+        "indefinite": s.indefinite,
     })
 }

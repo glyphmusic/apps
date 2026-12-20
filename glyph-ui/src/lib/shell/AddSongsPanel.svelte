@@ -1,4 +1,6 @@
 <script lang="ts">
+  import ArtistLinks from "../components/ArtistLinks.svelte";
+  import { artistLine, watchArtists } from "../state/track-artists.svelte";
   import { liquid } from "../glass/glass.svelte";
   import { rowEnter } from "../ui.svelte";
   // views.rs add_songs_panel: "Add songs" next to an own playlist (320 px
@@ -181,7 +183,7 @@
                     <Cover track={tr} size={40} radius={4} />
                     <span class="tx">
                       <span class="t"><SongTitle badges={false} rating={rating(tr)} track={tr}>{tr.title}</SongTitle></span>
-                      <span class="ar" style="display: flex; align-items: center; gap: 5px; min-width: 0"><span class="trunc">{tr.artist}</span><SongBadges track={tr} rating={rating(tr)} /></span>
+                      <span class="ar" style="display: flex; align-items: center; gap: 5px; min-width: 0"><ArtistLinks track={tr} /><SongBadges track={tr} rating={rating(tr)} /></span>
                     </span>
                     <ToggleButton name="circle-plus" onName="circle-check" size={sheet ? 24 : 18} label={t(added ? "ctx.remove" : "ctx.add_playlist") + ", " + tr.title} on={added} accent="var(--accent)" notip onclick={() => toggle(tr)} />
                   </div>

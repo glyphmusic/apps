@@ -5,6 +5,7 @@
 </script>
 
 <script lang="ts">
+  import { artistLine, watchArtists } from "../state/track-artists.svelte";
   // Visible Taste Profile page (/taste): genres, moods, listening habits
   // (time-of-day, completion/skip rate, version/style preferences), interactive
   // Likes & Dislikes ("Mag ich / Mag ich nicht"), and optional server
@@ -494,7 +495,7 @@
                       <Cover track={tr} size={app.compact ? 40 : 30} radius={6} />
                       <span class="atx">
                         <span class="an trunc">{tr.title}</span>
-                        <span class="ameta trunc">{tr.artist}</span>
+                        <span class="ameta trunc" use:watchArtists={tr}>{artistLine(tr)}</span>
                       </span>
                       <button type="button" class="undo" onclick={() => restoreTrack(tr)} aria-label={t("taste.restore")}>
                         <Icon name="rotate-ccw" size={13} color="var(--dim)" />

@@ -26,6 +26,7 @@ fn err(e: impl std::fmt::Display) -> String {
 /// Called once at start-up from `glyph_app::setup`.
 pub fn setup(core: &Arc<Core>) {
     crate::mcp_tools::start(core);
+    crate::deck::sync(core);
     // Once the first backend is ready, run the startup update check if enabled
     // and exit the polling task instead of waking every 500 ms forever.
     let core = core.clone();
@@ -60,6 +61,7 @@ async fn adopt(core: &Arc<Core>, cfg: Config, providers_changed: bool) {
     core.st().config = cfg.clone();
     apply_to_player(core, &cfg);
     core.config_changed();
+    crate::deck::sync(core);
     if providers_changed {
         core.set_backend_state(json!({ "kind": "connecting" }));
         core.start_backend();

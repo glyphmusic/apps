@@ -15,6 +15,7 @@ import type {
   QueueState, RecentItem, ReleaseKind, RepeatMode, SearchResults, Snapshot, Track, UpdateInfo,
 } from "./api/types";
 import { SvelteMap } from "svelte/reactivity";
+import { artistLine, resumeTrackArtists } from "./state/track-artists.svelte";
 import { listId, primaryArtist, rating, sameList, sameTrack, trackKey } from "./api/types";
 import { setLang, t, tf } from "./i18n.svelte";
 import { restartApp } from "./restart.svelte";
@@ -303,13 +304,14 @@ class App {
   jamOpen = $state(false);
   sleep = $state<{ until: number | null; mins: number | null; endOfSong: boolean } | null>(null);
   /** Private listening (overlays/private.svelte.ts); null = off. */
-  privateListen = $state<{ until: number | null; mins: number | null; nextSong: boolean } | null>(null);
+  privateListen = $state<{ until: number | null; mins: number | null; nextSong: boolean; indefinite?: boolean } | null>(null);
 
   // ---- data pages ----
   search = $state<SearchResults>({ query: "", tracks: [], artists: [], albums: [], suggestions: [], lyric_hits: [], loading: false, more: false, errors: [] });
   searchQuery = $state("");
   searchFilter = $state<SearchFilter>("all");
   searchFocused = $state(false);
+  identifyOpen = $state(false);
   home = $state<HomeFeeds>({ recs: [], trending: [], community_liked: [], community_played: [], new_releases: [], mixes: [], loading: true });
   private readonly artistState = new ArtistState(this, () => this.scheduleClock());
   private readonly searchController = new SearchController(this, () => this.scheduleClock());
@@ -1546,7 +1548,7 @@ class App {
       case "recent": return this.library.recent.flatMap((r) => (r.kind === "song" ? [r.track] : []));
       case "playlist": return this.playlist(l.id)?.tracks ?? [];
       case "album": return l.tracks;
-      case "artist_liked": return this.library.liked.filter((x) => x.artist.toLowerCase().includes(l.artist.toLowerCase()));
+      case "artist_liked": return this.library.liked.filter((x) => artistLine(x).toLowerCase().includes(l.artist.toLowerCase()));
       case "downloads": return this.library.downloads;
       case "mix": {
         const today = this.findMix(l.id);
@@ -1916,6 +1918,7 @@ class App {
 
   /** The backend came up (or came back): what failed meanwhile loads again. */
   private onBackendReady() {
+    resumeTrackArtists();
     this.loadHome();
     if (this.account) {
       this.ensureOwnProfile();

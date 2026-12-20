@@ -31,6 +31,8 @@ pub(crate) struct DTrack {
     #[serde(default)]
     artist: Option<DArtist>,
     #[serde(default)]
+    contributors: Option<Vec<DArtist>>,
+    #[serde(default)]
     album: Option<DAlbum>,
     #[serde(default)]
     explicit_lyrics: Option<bool>,
@@ -42,6 +44,8 @@ pub(crate) struct DTrack {
 
 #[derive(Debug, Deserialize)]
 struct DArtist {
+    #[serde(default)]
+    role: Option<String>,
     #[serde(default)]
     name: String,
     #[serde(default, deserialize_with = "de_opt_flex_string")]
@@ -71,6 +75,27 @@ pub(crate) struct DList {
 }
 
 const EMPTY_DEEZER_HASH: &str = "d41d8cd98f00b204e9800998ecf8427e";
+
+impl DTrack {
+    // The top list and track details include contributors. Search and album
+    // rows often have only the lead artist, even for the same recording.
+    fn artist_line(&self) -> String {
+        let mut names = Vec::new();
+        let mut seen = std::collections::HashSet::new();
+        for artist in self.artist.iter().chain(self.contributors.iter().flatten()) {
+            if let Some(role) = &artist.role {
+                if !matches!(role.trim().to_ascii_lowercase().as_str(), "" | "main" | "featured" | "remixer" | "performer") {
+                    continue;
+                }
+            }
+            let name = artist.name.trim();
+            if !name.is_empty() && seen.insert(name.to_lowercase()) {
+                names.push(name);
+            }
+        }
+        names.join(", ")
+    }
+}
 
 /// Deezer keeps a normal-looking picture hash for many artists without a
 /// photo; its CDN then redirects to the blank picture (grey person icon).
@@ -105,6 +130,7 @@ pub(crate) fn convert(t: DTrack) -> Option<Track> {
     if t.readable == Some(false) || t.title.is_empty() {
         return None;
     }
+    let artist = t.artist_line();
     let album = t.album;
     let code = t.explicit_content_lyrics.map(|v| v as u64);
     let explicit_rating = match (t.explicit_lyrics, code) {
@@ -118,7 +144,7 @@ pub(crate) fn convert(t: DTrack) -> Option<Track> {
         id: t.id,
         source: ProviderId::Deezer,
         title: t.title,
-        artist: t.artist.map(|a| a.name).unwrap_or_else(|| "Unknown".into()),
+        artist: if artist.is_empty() { "Unknown".into() } else { artist },
         cover_url: album.as_ref().and_then(|a| {
             [&a.cover_xl, &a.cover_big, &a.cover_medium]
                 .into_iter()
@@ -824,9 +850,11 @@ mod tests {
     fn parses_search_and_maps_errors() {
         let json = r#"{"data":[{"id":67238732,"readable":true,"title":"Instant Crush","isrc":"USQX91300105",
           "link":"https://www.deezer.com/track/67238732","duration":337,"preview":"https://cdn/p.mp3",
-          "artist":{"name":"Daft Punk"},"album":{"title":"RAM","cover_xl":"https://c/xl.jpg"}}],"total":1}"#;
+          "artist":{"name":"Daft Punk"},"contributors":[{"name":"daft punk","role":"Main"},
+          {"name":" Julian Casablancas ","role":"Featured"},{"name":"Studio","role":"Producer"}],"album":{"title":"RAM","cover_xl":"https://c/xl.jpg"}}],"total":1}"#;
         let t = parse_search(json).unwrap();
         assert_eq!(t[0].id, "67238732");
+        assert_eq!(t[0].artist, "Daft Punk, Julian Casablancas");
         assert_eq!(t[0].duration_ms, Some(337_000));
         assert_eq!(t[0].isrc.as_deref(), Some("USQX91300105"));
         assert_eq!(t[0].album.as_deref(), Some("RAM"));

@@ -54,6 +54,7 @@ export function mergeInto(list: Track[], add: Track[]): Track[] {
       : cur.cover_url;
     list[i] = {
       ...cur,
+      artist: t.artist.toLowerCase().startsWith(cur.artist.toLowerCase() + ", ") ? t.artist : cur.artist,
       external_ids: ids,
       cover_url,
       album: cur.album ?? t.album,

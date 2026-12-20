@@ -6,6 +6,7 @@
 </script>
 
 <script lang="ts">
+  import ArtistLinks from "../components/ArtistLinks.svelte";
   // mini.rs: the mini player. In the app it is an always-on-top window; in
   // the browser an in-page floating card (fixed, bottom right, drag it by the
   // cover / title / grip). Two looks, switched in place (the bottom right
@@ -29,7 +30,6 @@
   import Cover from "../components/Cover.svelte";
   import { seekSlider } from "../components/slider";
   import FracBar from "./mini/FracBar.svelte";
-  import { primaryArtist } from "../api/types";
   import { app } from "../state.svelte";
   import { t } from "../i18n.svelte";
   import { fmtTime } from "../fmt";
@@ -226,7 +226,7 @@
       </div>
       <div class="tx">
         <div class="t trunc" onpointerdown={grab} role="presentation">{title}</div>
-        {#if cur}<button class="a trunc" onclick={() => app.openArtistPage(primaryArtist(cur.artist))}>{cur.artist}</button>{/if}
+        {#if cur}<span class="a"><ArtistLinks track={cur} preview={!windowed} /></span>{/if}
       </div>
     </div>
     {#if cur}<ToggleButton name="heart" size={15} on={liked} accent="var(--accent)" onclick={() => app.toggleLike(cur)} />{/if}
@@ -290,7 +290,7 @@
     <div class="info" style:width="{side}px" style:height="{INFO_H}px">
       <div class="itx">
         <div class="it trunc" onpointerdown={grab} role="presentation">{title}</div>
-        {#if cur}<button class="ia trunc" onclick={() => app.openArtistPage(primaryArtist(cur.artist))}>{cur.artist}</button>{/if}
+        {#if cur}<span class="ia"><ArtistLinks track={cur} preview={!windowed} /></span>{/if}
       </div>
       {#if cur}<ToggleButton name="heart" size={18} on={liked} accent="var(--accent)" onclick={() => app.toggleLike(cur)} />{/if}
     </div>
@@ -312,7 +312,7 @@
   .tx { flex: 1; min-width: 0; display: flex; flex-direction: column; }
   .t { font-size: calc(13px * var(--k)); line-height: 16px; font-weight: 600; cursor: grab; }
   .a { align-self: flex-start; max-width: 100%; font-size: calc(11px * var(--k)); line-height: 13px; color: var(--dim); }
-  .a:hover, .ia:hover { color: var(--text); text-decoration: underline; }
+  .a, .ia { display: flex; min-width: 0; }
   .play { flex: none; display: grid; place-items: center; border-radius: 50%; background: #fff; transition: opacity .12s, transform .26s var(--ease-spring); }
   .play:hover { opacity: .88; }
   .play.sm { width: 28px; height: 28px; }

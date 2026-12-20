@@ -17,7 +17,7 @@
 {#if releases.length}
   <section class="upcoming" data-part="artist-upcoming" in:fade={{ duration: fx.reduce ? 0 : 180 }}>
     <SectionTitle title={t("artist.upcoming")} />
-    {#each releases as r (r.id)}
+    {#each releases as r, i (`${r.id}:${i}`)}
       {@const on = hasReminder(r.id)}
       {@const action = t(on ? "artist.reminder_cancel" : "artist.remind")}
       <div class="release">

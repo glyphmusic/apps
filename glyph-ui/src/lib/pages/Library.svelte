@@ -49,6 +49,22 @@
   let libEl: HTMLDivElement | undefined = $state();
   let searchToggle: ReturnType<typeof SearchToggle> | undefined = $state();
 
+  type LibraryView = "tiles" | "cards" | "list";
+  const LIBRARY_VIEW_KEY = "glyph.library.view";
+  function initialLibraryView(): LibraryView {
+    try {
+      const saved = localStorage.getItem(LIBRARY_VIEW_KEY);
+      if (saved === "tiles" || saved === "cards" || saved === "list") return saved;
+    } catch { /* browser storage can be unavailable */ }
+    return app.compact ? "list" : "tiles";
+  }
+  let viewMode = $state<LibraryView>(initialLibraryView());
+  const coverSize = $derived(viewMode === "tiles" ? 168 : viewMode === "cards" ? 92 : 56);
+  function setViewMode(next: LibraryView) {
+    viewMode = next;
+    try { localStorage.setItem(LIBRARY_VIEW_KEY, next); } catch { /* ignore storage failures */ }
+  }
+
   const sortOptions = $derived([
     { value: "default" as LibrarySort, label: t("library.sort.default"), icon: "pin" },
     { value: "name" as LibrarySort, label: t("library.sort.name"), icon: "arrow-up-down" },
@@ -254,7 +270,7 @@
   <button data-part="library-card" class="tile" data-kind={l.kind} class:dragging={l.kind === "playlist" && dragId === l.id} onclick={() => app.openListView(l)} oncontextmenu={(e) => menu(e, l)}
     draggable={canDrag && l.kind === "playlist"} ondragstart={(e) => dragStart(e, l)} ondragend={dragEnd}>
     <span data-part="card-art" class="art">
-      <ListCover list={l} size={168} />
+      <ListCover list={l} size={coverSize} />
       {#if pinRank < Infinity}<span class="pin" out:scale={{ duration: 140, start: 0.7 }}><Icon name="pin-fill" size={12} color="var(--accent)" /></span>{/if}
     </span>
     <span data-part="card-title" class="tl trunc">{title}</span>
@@ -284,6 +300,11 @@
       <SectionTitle heading title={t("nav.library")} />
     {/if}
     <div data-part="library-actions" class="hacts">
+      <div class="view-picker" role="group" aria-label={t("library.view.label")}>
+        <IconButton name="rg-grid" size={15} box={30} ariaLabel={t("library.view.tiles")} pressed={viewMode === "tiles"} notip onclick={() => setViewMode("tiles")} />
+        <IconButton name="layout-split" size={15} box={30} ariaLabel={t("library.view.cards")} pressed={viewMode === "cards"} notip onclick={() => setViewMode("cards")} />
+        <IconButton name="list-music" size={15} box={30} ariaLabel={t("library.view.list")} pressed={viewMode === "list"} notip onclick={() => setViewMode("list")} />
+      </div>
       {#if !app.compact}
         <SearchToggle bind:this={searchToggle} bind:value={filterQ} bind:open={filterOpen} placeholder={t("library.filter.placeholder")} size={16} box={32} />
         <Select value={sort} options={sortOptions} onpick={(v) => (sort = v)} />
@@ -341,20 +362,20 @@
         <EmptyState icon="folder-open" title={t("library.folder.empty.title")} sub={t(touch ? "library.folder.empty.sub_touch" : "library.folder.empty.sub")} />
       </div>
     {:else if tiles.length || folderTiles.length || localTiles.length}
-      <div class="grid" data-part="library-grid">
+      <div class="grid view-{viewMode}" data-part="library-grid">
         {#each headTiles as tl (JSON.stringify({ ...tl.l, tracks: undefined }))}{@render listTile(tl)}{/each}
         {#each folderTiles as f (f.id)}
           {@const n = app.folderPlaylists(f.id).length}
           <button data-part="library-card" class="tile" data-kind="folder" class:drop={dropOn === f.id} onclick={() => openFolder(f.id)} oncontextmenu={(e) => folderMenu(e, f.id)}
             ondragover={(e) => dragOver(e, f.id)} ondragleave={(e) => dragLeave(e, f.id)} ondrop={(e) => drop(e, f.id)}>
-            <span data-part="card-art" class="art"><FolderCover id={f.id} size={168} open={dropOn === f.id} /></span>
+            <span data-part="card-art" class="art"><FolderCover id={f.id} size={coverSize} open={dropOn === f.id} /></span>
             <span data-part="card-title" class="tl trunc">{f.name}</span>
             <span data-part="card-subtitle" class="sub trunc">{t("list.kind.folder")} · {tf(n === 1 ? "library.folder.one_playlist" : "library.folder.n_playlists", { n })}</span>
           </button>
         {/each}
         {#each localTiles as sc (sc.path)}
           <button data-part="library-card" class="tile" data-kind="local" onclick={() => openShortcut(sc.path)} oncontextmenu={(e) => shortcutMenu(e, sc.path)}>
-            <span data-part="card-art" class="art lart"><Icon name={sc.icon ?? "folder"} size={48} color="rgba(255,255,255,.7)" /></span>
+            <span data-part="card-art" class="art lart"><Icon name={sc.icon ?? "folder"} size={viewMode === "tiles" ? 48 : 28} color="rgba(255,255,255,.7)" /></span>
             <span data-part="card-title" class="tl trunc">{shortcutName(sc)}</span>
             <span data-part="card-subtitle" class="sub trunc">{#if sc.pinned}<Icon name="pin-fill" size={11} color="var(--accent)" /> {/if}{t("local.title")}</span>
           </button>
@@ -378,6 +399,8 @@
   .lib { display: flex; flex-direction: column; gap: 18px; }
   .head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; }
   .hacts { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+  .view-picker { display: flex; align-items: center; gap: 2px; padding: 2px; border: 1px solid rgba(255, 255, 255, .09); border-radius: 9px; background: rgba(255, 255, 255, .035); }
+  .view-picker :global(.ib[aria-pressed="true"]) { color: var(--text); background: rgba(255, 255, 255, .12); }
   .empty-wrap { padding-top: 12px; }
   .trban {
     display: flex; flex-direction: column; gap: 8px; padding: 11px 14px; border-radius: 10px;
@@ -413,4 +436,22 @@
   .tl { padding-top: 6px; font-size: var(--md); font-weight: 500; color: var(--text); }
   .sub { font-size: var(--sm); color: var(--dim); }
   .artists { display: flex; flex-direction: column; gap: 10px; padding-top: 10px; }
+  .grid.view-cards { gap: 10px; }
+  .view-cards .tile { width: 280px; min-height: 108px; display: grid; grid-template-columns: 92px minmax(0, 1fr); grid-template-rows: auto auto auto; column-gap: 10px; align-content: center; }
+  .view-cards .art { grid-row: 1 / -1; }
+  .view-cards .lart { width: 92px; height: 92px; }
+  .view-cards .tl { padding-top: 0; align-self: end; }
+  .view-cards .sub { align-self: start; }
+  .grid.view-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; margin-left: 0; }
+  .view-list .tile { width: 100%; min-height: 68px; padding: 6px 10px; display: grid; grid-template-columns: 56px minmax(0, 1fr) auto; grid-template-rows: auto auto; column-gap: 12px; align-items: center; }
+  .view-list .art { grid-row: 1 / -1; }
+  .view-list .lart { width: 56px; height: 56px; }
+  .view-list .tl { padding-top: 0; align-self: end; }
+  .view-list .sub { align-self: start; }
+  .view-list .tile > :global(.sub:last-child) { grid-column: 3; grid-row: 1 / -1; align-self: center; }
+  .view-list .pin { top: 4px; right: 4px; }
+  @media (max-width: 760px) {
+    .view-picker { order: 2; }
+    .view-cards .tile { width: min(280px, calc(100vw - 80px)); }
+  }
 </style>

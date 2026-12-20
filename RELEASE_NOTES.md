@@ -1,3 +1,11 @@
+# Glyph 0.20.6 - 2026-12-20
+
+- Android background playback no longer opens the main window for media-session voice requests (#106).
+- Word-synced lyrics now fill in the correct direction for right-to-left scripts (#107).
+- Discord Rich Presence clears its activity when playback pauses instead of keeping a stale countdown (#108).
+- New: control Glyph with an Elgato Stream Deck. Turn it on in Settings > Integrations > Stream Deck and open the .streamDeckPlugin file from this release: play and pause, skip, like, volume, shuffle, repeat, playlists and sound output.
+- Glyph no longer freezes when an AI assistant asks for your playlists.
+
 # Glyph 0.20.5 - 2026-12-18
 
 - Rounded corners look like they did in 0.20.3 again.
@@ -50,3 +58,4 @@
 - Signing in turns listening statistics back on once for accounts with an old disabled setting. New opt-outs apply across devices.
 - Crossfade starts the next song sooner when a track ends with several seconds of silence.
 - Local songs from another device appear unavailable instead of playing an online match. Tracks without artist information no longer share an invented artist.
+

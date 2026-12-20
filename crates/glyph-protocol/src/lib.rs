@@ -1780,7 +1780,7 @@ pub mod mcp {
                                 "patient_search": { "type": "boolean" },
                                 "pause_for_others": { "type": "boolean", "description": "Pause when another app plays sound." },
                                 "resume_after_others": { "type": "boolean", "description": "Play on when that other sound stops." },
-                                "media_buttons": { "type": "string", "enum": ["like", "modes"], "description": "Extra buttons in the phone's media player: like, or shuffle and repeat." }
+                                "media_buttons": { "type": "array", "items": { "type": "string", "enum": ["like", "download", "shuffle", "repeat", "speed_up", "slow_down"] }, "description": "Extra buttons in the phone's media player. Android shows the first two." }
                             }
                         },
                         "player": {

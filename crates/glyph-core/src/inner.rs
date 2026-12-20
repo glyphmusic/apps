@@ -1293,6 +1293,8 @@ async fn local_deezer_artist_tags(
     let (albums, related) = futures::join!(alb_fut, rel_fut);
     let mut raw_tags = Vec::new();
     if let Some(a) = albums {
+        let mut counts: Vec<(&'static str, usize)> = Vec::new();
+        let mut total_tagged = 0usize;
         for item in a.data {
             let g = match item.genre_id.unwrap_or(0) {
                 2 => Some("afrobeats"),
@@ -1317,8 +1319,21 @@ async fn local_deezer_artist_tags(
                 _ => None,
             };
             if let Some(name) = g {
-                raw_tags.push(name.to_string());
+                total_tagged += 1;
+                if let Some((_, c)) = counts.iter_mut().find(|(n, _)| *n == name) {
+                    *c += 1;
+                } else {
+                    counts.push((name, 1));
+                }
             }
+        }
+        let max_c = counts.iter().map(|(_, c)| *c).max().unwrap_or(0);
+        counts.sort_by(|x, y| y.1.cmp(&x.1));
+        for (name, c) in counts {
+            if total_tagged >= 4 && max_c >= 3 && c == 1 {
+                continue;
+            }
+            raw_tags.push(name.to_string());
         }
     }
     let (genres, moods, eras, tags) = glyph_protocol::taste::classify_tags_full(&raw_tags, artist);

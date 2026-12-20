@@ -1,5 +1,40 @@
 import type { LyricLine, LyricWord } from "../../api/types";
 
+function charDirection(code: number): boolean | null {
+  if (
+    (code >= 0x0590 && code <= 0x08ff) ||
+    (code >= 0xfb1d && code <= 0xfdff) ||
+    (code >= 0xfe70 && code <= 0xfefc) ||
+    (code >= 0x10800 && code <= 0x10fff)
+  ) return true;
+  if ((code >= 0x0041 && code <= 0x005a) || (code >= 0x0061 && code <= 0x007a) || (code >= 0x00c0 && code <= 0x02af)) return false;
+  return null;
+}
+
+/** Whether the first strong character uses a right-to-left script. */
+export function isRtlText(text: string): boolean {
+  for (const char of text) {
+    const direction = charDirection(char.codePointAt(0)!);
+    if (direction != null) return direction;
+  }
+  return false;
+}
+
+/** Whether the lyric text as a whole is written in an RTL script. */
+export function isRtlLyrics(lines: LyricLine[]): boolean {
+  let rtl = 0;
+  let ltr = 0;
+  for (const line of lines) {
+    const text = line.text || line.words?.map((word) => word.text).join("") || "";
+    for (const char of text) {
+      const direction = charDirection(char.codePointAt(0)!);
+      if (direction === true) rtl++;
+      else if (direction === false) ltr++;
+    }
+  }
+  return rtl > 0 && ltr === 0;
+}
+
 /** Preserve the first future timestamp as a stop point, even when a
  * provider sends lines out of order. Desktop skips untimed lines and
  * the compact view treats them as starting at zero. */

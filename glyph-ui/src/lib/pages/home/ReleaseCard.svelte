@@ -3,7 +3,7 @@
   // medium, artist link, mono 11 faint "SINGLE · 2026-10-12"); click opens
   // the release's song list, right click = album menu. On hover, left of the
   // play button: save to / remove from the library (heart, as on the album page).
-  import ArtistHoverLink from "../../components/ArtistHoverLink.svelte";
+  import ArtistLinks from "../../components/ArtistLinks.svelte";
   import Cover from "../../components/Cover.svelte";
   import CardPlay from "./CardPlay.svelte";
   import CardSave from "./CardSave.svelte";
@@ -28,7 +28,6 @@
     e.preventDefault(); e.stopPropagation();
     app.openCtx({ x: e.clientX, y: e.clientY, track: null, list, release: { artist: release.artist, title: release.title } });
   }
-  function artistMenu(e: MouseEvent) { e.preventDefault(); e.stopPropagation(); app.openCtx({ x: e.clientX, y: e.clientY, track: null, artist: primaryArtist(release.artist) }); }
 </script>
 
 <div data-part="release-card" class="card" onclick={open} oncontextmenu={menu} onkeydown={(e) => e.key === "Enter" && open()} role="button" tabindex="-1">
@@ -39,7 +38,7 @@
   </div>
   <div data-part="card-title" class="t trunc">{release.title}</div>
   <div data-part="card-subtitle" class="a">
-    <ArtistHoverLink name={release.artist} track={seed} trunc delay={300} oncontextmenu={artistMenu} />
+    <ArtistLinks albumArtist={release.artist} track={seed} delay={300} />
   </div>
   <div class="k mono">{label}</div>
 </div>

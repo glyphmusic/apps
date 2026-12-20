@@ -347,6 +347,9 @@ pub async fn dispatch(core: &Arc<Core>, cmd: &str, args: Value) -> Result<Value,
             commands::lyrics_offset(core, req(&args, "track")?, req(&args, "offset_ms")?);
             Ok(Value::Null)
         }
+        "identify_file_chunk" => res(crate::identify::append(req(&args, "job")?, req(&args, "chunk")?, req(&args, "first")?)),
+        "identify_cancel" => ok(crate::identify::cancel(req(&args, "job")?)),
+        "identify" => res(crate::identify::run(core, req(&args, "job")?, req(&args, "online")?, req(&args, "source")?).await),
         "search_paste_kind" => ok(commands::search_paste_kind(req(&args, "query")?)),
         "search" => res(commands::search(core, req(&args, "query")?, opt(&args, "page")?).await),
         "deezer_playlists" => res(commands::deezer_playlists(core, req(&args, "query")?, opt(&args, "id")?).await),
@@ -361,6 +364,7 @@ pub async fn dispatch(core: &Arc<Core>, cmd: &str, args: Value) -> Result<Value,
         "artist_photo_pair" => res(commands::artist_photo_pair(core, req(&args, "name")?).await),
         "artist_verified" => res(commands::artist_verified(core, req(&args, "name")?).await),
         "artists_meta" => res(commands::artists_meta(core, req(&args, "names")?).await),
+        "track_artists" => ok(core.backend_or_err()?.track_artists(req(&args, "ids")?).await),
         "unavailable_tracks" => ok(commands::unavailable_tracks(core, req(&args, "tracks")?).await),
         "unavailable_state" => ok(commands::unavailable_state(core)),
         "album" => res(commands::album(core, req(&args, "title")?, req(&args, "artist")?).await),
@@ -468,7 +472,7 @@ pub async fn dispatch(core: &Arc<Core>, cmd: &str, args: Value) -> Result<Value,
         "providers_cooling" => ok(discover::providers_cooling(core)),
         "playback_status" => Ok(discover::playback_status()),
         "set_private" => {
-            crate::private::set(opt(&args, "mins")?, req(&args, "next_song")?);
+            crate::private::set(opt(&args, "mins")?, req(&args, "next_song")?, opt(&args, "indefinite")?.unwrap_or(false));
             Ok(Value::Null)
         }
         "private_status" => Ok(crate::private::status()),

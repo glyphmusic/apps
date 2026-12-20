@@ -807,7 +807,7 @@ impl Pasted {
     }
 }
 
-fn youtube_video_id(url: &reqwest::Url) -> Option<String> {
+pub fn youtube_video_id(url: &reqwest::Url) -> Option<String> {
     let host = url.host_str()?.trim_start_matches("www.").to_lowercase();
     let id = match host.as_str() {
         "link.tryliner.fun" if url.path().trim_end_matches('/') == "/track" =>

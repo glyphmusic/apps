@@ -1,4 +1,6 @@
 <script lang="ts">
+  import ArtistLinks from "../components/ArtistLinks.svelte";
+  import { artistLine, watchArtists } from "../state/track-artists.svelte";
   import { useWideMusic } from "../glass/music";
   import { app } from "../state.svelte";
   import { t, tf } from "../i18n.svelte";
@@ -43,7 +45,7 @@
         {@const active = app.isRadioOn(key)}
         {@const loading = app.isRadioLoading(key)}
         <button class="station" class:active aria-busy={loading} disabled={loading}
-          aria-label={[active ? t(app.playing ? "common.pause" : "common.play") : t("ctx.radio"), track.title, track.artist].join(", ")}
+          aria-label={[active ? t(app.playing ? "common.pause" : "common.play") : t("ctx.radio"), track.title, artistLine(track)].join(", ")}
           onclick={() => active ? app.togglePlay() : songRadio(track)}>
           <div class="art">
             <Cover {track} size={192} radius={14} />
@@ -56,7 +58,7 @@
             </span>
           </div>
           <strong class="trunc">{tf("queue.radio_from", { title: track.title })}</strong>
-          <span class="artist trunc">{track.artist}</span>
+          <ArtistLinks track={track} class="artist" />
         </button>
       {/each}
     </div>
@@ -132,7 +134,6 @@
   .station:hover { background: var(--hover); }
   .station strong { margin-top: 7px; font-size: var(--md); font-weight: 600; }
   .station.active strong, .search { color: var(--accent); }
-  .artist { color: var(--dim); font-size: var(--sm); }
   .station .trunc { max-width: 100%; }
   .listen { position: absolute; bottom: 10px; right: 10px; display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; color: white; background: rgb(12 12 14 / .82); }
   :global(.liquid-glass) .listen { backdrop-filter: var(--rg-filter); box-shadow: var(--rg-edge); }

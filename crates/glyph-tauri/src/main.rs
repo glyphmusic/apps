@@ -276,6 +276,7 @@ fn main() {
             tauri_commands::download_cancel,
             tauri_commands::download_remove,
             tauri_commands::offline_playable,
+            tauri_commands::track_artists,
             tauri_commands::unavailable_tracks,
             tauri_commands::unavailable_state,
             tauri_commands::wrong_song_alternatives,

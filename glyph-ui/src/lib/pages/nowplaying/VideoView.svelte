@@ -3,7 +3,7 @@
   // collapsible search & video picker panel on the right.
   import { fly, scale } from "svelte/transition";
   import { cubicOut } from "svelte/easing";
-  import ArtistHoverLink from "../../components/ArtistHoverLink.svelte";
+  import ArtistLinks from "../../components/ArtistLinks.svelte";
   import Icon from "../../components/Icon.svelte";
   import SwapText from "../../components/SwapText.svelte";
   import IconButton from "../../components/IconButton.svelte";
@@ -74,7 +74,7 @@
               {/if}
             </div>
             <div class="vsub">
-              <ArtistHoverLink name={cur.artist} track={cur} trunc delay={180} class="artist" />
+              <ArtistLinks track={cur} delay={180} class="artist" />
               <SongBadges track={cur} rating={rating(cur)} />
               {#if sel?.channel && sel.channel.toLowerCase() !== cur.artist.toLowerCase()}
                 <span class="dot">·</span>

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { artistLine } from "../state/track-artists.svelte";
   import PluginSlot from "../components/PluginSlot.svelte";
   // compact.rs list_view: big cover (62 % of the width, 140..280) centred,
   // title 24 bold, "n songs" 13 dim, actions (download, shuffle, 52 px
@@ -6,7 +7,7 @@
   // scroll threshold sits a pull-to-reveal bar with inline search + sort.
   import { decoOf } from "../plugin-songs.svelte";
   import { tick, untrack } from "svelte";
-  import { fade, fly, scale, slide } from "svelte/transition";
+  import { fly, scale } from "svelte/transition";
   import { cubicOut } from "svelte/easing";
   import ListCover from "../components/ListCover.svelte";
   import ArtistAvatar from "../components/ArtistAvatar.svelte";
@@ -60,7 +61,7 @@
   const q = $derived(filterQ.trim().toLowerCase());
   const visibleTracks = $derived<Track[]>(
     q
-      ? tracks.filter((tr) => !decoOf(tr)?.hide && (tr.title.toLowerCase().includes(q) || tr.artist.toLowerCase().includes(q) || (tr.album ?? "").toLowerCase().includes(q)))
+      ? tracks.filter((tr) => !decoOf(tr)?.hide && (tr.title.toLowerCase().includes(q) || artistLine(tr).toLowerCase().includes(q) || (tr.album ?? "").toLowerCase().includes(q)))
       : tracks.some((tr) => decoOf(tr)?.hide) ? tracks.filter((tr) => !decoOf(tr)?.hide) : tracks,
   );
   const albumLoading = $derived(l.kind === "album" && !!l.loading && !tracks.length);
@@ -689,7 +690,7 @@
     {/if}
   </div>
   {#if pickMode}
-    <div class="picks" transition:slide={{ duration: 180, easing: cubicOut }}>
+    <div class="picks" class:no-art={noArt}>
       <div class="pickbar" role="toolbar">
         <button class="pk x" aria-label={t("pick.done")} onclick={() => app.stopPicking()}><Icon name="x" size={18} /></button>
         <span class="pick-n" aria-live="polite">
@@ -700,14 +701,12 @@
             <span class="hint trunc">{t("pick.hint")}</span>
           {/if}
         </span>
+        {#if l.kind === "liked" && !pickedN}
+          <IconAction name="trash-2" size={18} label={t("liked.clear")} onclick={() => app.clearLiked()} />
+        {/if}
         <button class="pk all" onclick={() => app.pickAll(tracks)}>{t(allPicked ? "pick.none" : "pick.all")}</button>
       </div>
     </div>
-    {#if l.kind === "liked" && !pickedN}
-      <div class="pick-more" transition:fade={{ duration: 140 }}>
-        <button class="chip" onclick={() => app.clearLiked()}><Icon name="trash-2" size={15} />{t("liked.clear")}</button>
-      </div>
-    {/if}
     <!-- What to do with the picked songs: a bar over the mini player, in
          thumb reach (it used to be only "Remove", up top). -->
     {#if pickedN}
@@ -775,7 +774,7 @@
   .msort:active { background: rgba(255, 255, 255, .14); }
   .msort.on { color: var(--accent); background: rgba(var(--accent-rgb), .14); }
   .head { position: relative; z-index: 1; display: flex; flex-direction: column; gap: 4px; padding: 0 16px; }
-  .head.no-art { padding-top: 56px; }
+  .head.no-art { padding-top: 56px; transition-property: none; }
   .trow { display: flex; align-items: center; gap: 12px; }
   .tw { flex: 1; min-width: 0; display: flex; flex-direction: column; }
   .acts.mini { margin-top: 4px; margin-left: -10px; }
@@ -820,6 +819,9 @@
   /* Stays under the top bar while the rows scroll. */
   .picks { position: sticky; top: calc(52px + var(--safe-top, env(safe-area-inset-top))); z-index: 3; padding: 0 16px; display: flex; flex-direction: column; }
   .pickbar { margin-top: 4px; height: 52px; padding: 0 6px; display: flex; align-items: center; gap: 4px; border-radius: 14px; background: #161618; }
+  /* Match the mini actions' 4px margin and 40px height across the 8px list gap. */
+  .picks.no-art { margin-top: -4px; }
+  .picks.no-art .pickbar { margin-top: 0; height: 40px; gap: 0; padding-inline: 2px 4px; }
   .pick-n { flex: 1; min-width: 0; padding: 0 4px; display: flex; align-items: baseline; gap: 6px; font-size: calc(14px * var(--k)); color: rgba(255, 255, 255, .72); white-space: nowrap; }
   .num { flex: none; font-size: calc(18px * var(--k)); font-weight: 700; color: var(--accent); display: inline-block; animation: pick-pop .22s var(--ease); }
   .hint { color: var(--dim); font-size: calc(13.5px * var(--k)); }
@@ -836,7 +838,6 @@
   .pick-room { height: 78px; }
   .pk { flex: none; height: 40px; padding: 0 12px; display: inline-flex; align-items: center; gap: 6px; border-radius: 10px; font-size: calc(14px * var(--k)); font-weight: 500; color: rgba(255, 255, 255, .85); }
   .pk:active { background: rgba(255, 255, 255, .08); }
-  .pick-more { padding: 8px 16px 2px; display: flex; flex-wrap: wrap; gap: 8px; }
   .chip { height: 36px; padding: 0 12px 0 10px; display: inline-flex; align-items: center; gap: 6px; border-radius: 8px; font-size: calc(13.5px * var(--k)); color: rgba(255, 255, 255, .8); background: rgba(255, 255, 255, .07); }
   .chip:active { background: rgba(255, 255, 255, .13); }
   .empty { position: relative; z-index: 1; margin: 0; padding: 8px 16px 0; font-size: calc(14px * var(--k)); color: var(--dim); }

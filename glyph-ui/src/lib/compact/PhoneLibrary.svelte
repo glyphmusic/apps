@@ -21,6 +21,21 @@
   import { openShortcut, shortcutMenu, shortcutName, shortcuts, shortcutsIn } from "../pages/local/local.svelte";
   import type { LocalShortcut } from "../api/types";
   const f = $derived(phone.libFilter);
+  type LibraryView = "tiles" | "cards" | "list";
+  const LIBRARY_VIEW_KEY = "glyph.library.view";
+  function initialLibraryView(): LibraryView {
+    try {
+      const saved = localStorage.getItem(LIBRARY_VIEW_KEY);
+      if (saved === "tiles" || saved === "cards" || saved === "list") return saved;
+    } catch { /* browser storage can be unavailable */ }
+    return "list";
+  }
+  let viewMode = $state<LibraryView>(initialLibraryView());
+  const coverSize = $derived(viewMode === "tiles" ? 104 : viewMode === "cards" ? 76 : 56);
+  function setViewMode(next: LibraryView) {
+    viewMode = next;
+    try { localStorage.setItem(LIBRARY_VIEW_KEY, next); } catch { /* ignore storage failures */ }
+  }
   const set = (n: number) => {
     const next = phone.libFilter === n ? 0 : n;
     phone.libFilter = next;
@@ -109,7 +124,7 @@
 
 {#snippet listRow(it: { list: ListKey; sub: string })}
   <button data-part="library-card" class="lr" data-kind={it.list.kind} onclick={() => app.openListView(it.list)} oncontextmenu={(e) => listMenu(e, it.list)}>
-    <ListCover list={it.list} size={56} />
+    <ListCover list={it.list} size={coverSize} />
     <span class="tx">
       <span data-part="card-title" class="t trunc">{app.listTitle(it.list)}</span>
       <span data-part="card-subtitle" class="s">{#if app.isPinned(it.list)}<Icon name="pin-fill" size={12} color="var(--accent)" />{/if}<span class="trunc">{it.sub}</span></span>
@@ -117,9 +132,17 @@
   </button>
 {/snippet}
 
+{#snippet viewPicker()}
+  <div class="view-picker" role="group" aria-label={t("library.view.label")}>
+    <button class:on={viewMode === "tiles"} aria-label={t("library.view.tiles")} aria-pressed={viewMode === "tiles"} onclick={() => setViewMode("tiles")}><Icon name="rg-grid" size={15} /></button>
+    <button class:on={viewMode === "cards"} aria-label={t("library.view.cards")} aria-pressed={viewMode === "cards"} onclick={() => setViewMode("cards")}><Icon name="layout-split" size={15} /></button>
+    <button class:on={viewMode === "list"} aria-label={t("library.view.list")} aria-pressed={viewMode === "list"} onclick={() => setViewMode("list")}><Icon name="list-music" size={15} /></button>
+  </div>
+{/snippet}
+
 {#snippet localRow(sc: LocalShortcut)}
   <button data-part="library-card" class="lr" data-kind="local" onclick={() => openShortcut(sc.path)} oncontextmenu={(e) => shortcutMenu(e, sc.path)}>
-    <span class="lcv"><Icon name={sc.icon ?? "folder"} size={24} color="rgba(255,255,255,.75)" /></span>
+    <span class="lcv"><Icon name={sc.icon ?? "folder"} size={viewMode === "tiles" ? 34 : 24} color="rgba(255,255,255,.75)" /></span>
     <span class="tx">
       <span data-part="card-title" class="t trunc">{shortcutName(sc)}</span>
       <span data-part="card-subtitle" class="s">{#if sc.pinned}<Icon name="pin-fill" size={12} color="var(--accent)" />{/if}<span class="trunc">{t("local.title")}</span></span>
@@ -142,13 +165,17 @@
   </div>
 {:else}
   <div class="invw"><InviteCards /></div>
-  <div data-part="library-filters" class="chips">
-    <Chip on={f === 1} onclick={() => set(1)}>{t("library.filter.playlists")}</Chip>
-    <Chip on={f === 2} onclick={() => set(2)}>{t("search.filter.albums")}</Chip>
-    <Chip on={f === 3} onclick={() => set(3)}>{t("search.filter.artists")}</Chip>
+  <div class="toolbar">
+    <div data-part="library-filters" class="chips">
+      <Chip on={f === 1} onclick={() => set(1)}>{t("library.filter.playlists")}</Chip>
+      <Chip on={f === 2} onclick={() => set(2)}>{t("search.filter.albums")}</Chip>
+      <Chip on={f === 3} onclick={() => set(3)}>{t("search.filter.artists")}</Chip>
+    </div>
+    {@render viewPicker()}
   </div>
 {/if}
-<div data-part="library" class="stage" bind:this={stageEl}>
+{#if folder}{@render viewPicker()}{/if}
+<div data-part="library" class="stage view-{viewMode}" bind:this={stageEl}>
   {#key `${f}:${folder?.id ?? ""}`}
     <div
       class="slot"
@@ -161,7 +188,7 @@
       {#each folders as fo (fo.id)}
         {@const n = app.folderPlaylists(fo.id).length}
         <button data-part="library-card" class="lr" data-kind="folder" onclick={() => (app.libraryFolder = fo.id)} oncontextmenu={(e) => folderMenu(e, fo.id)}>
-          <FolderCover id={fo.id} size={56} />
+          <FolderCover id={fo.id} size={coverSize} />
           <span class="tx">
             <span data-part="card-title" class="t trunc">{fo.name}</span>
             <span data-part="card-subtitle" class="s"><span class="trunc">{t("list.kind.folder")} · {tf(n === 1 ? "library.folder.one_playlist" : "library.folder.n_playlists", { n })}</span></span>
@@ -171,7 +198,7 @@
       {#each locals.filter((x) => !x.pinned) as sc (sc.path)}{@render localRow(sc)}{/each}
       {#each rules as rule (rule.id)}
         <button data-part="library-card" class="lr" data-kind="smart" onclick={() => openRule(rule)} oncontextmenu={(e) => smartMenu(e, rule.id)}>
-          <ListCover list={{ kind: "smart", id: rule.id, cover: rule.cover }} size={56} />
+          <ListCover list={{ kind: "smart", id: rule.id, cover: rule.cover }} size={coverSize} />
           <span class="tx">
             <span data-part="card-title" class="t trunc">{rule.name}</span>
             <span data-part="card-subtitle" class="s"><span class="trunc">{t("smart.playlist")}</span></span>
@@ -190,7 +217,7 @@
       {/if}
       {#each artists as name (name)}
         <button data-part="library-card" class="lr" data-kind="artist" onclick={() => app.openArtistPage(name)} oncontextmenu={(e) => artistMenu(e, name)}>
-          <ArtistAvatar {name} size={56} iconSize={22} />
+          <ArtistAvatar {name} size={coverSize} iconSize={viewMode === "tiles" ? 30 : 22} />
           <span class="tx"><span data-part="card-title" class="t trunc">{name}</span><span data-part="card-subtitle" class="s">{t("search.kind.artist")}</span></span>
         </button>
       {/each}
@@ -200,7 +227,12 @@
 </div>
 
 <style>
-  .chips { display: flex; gap: 8px; padding: 0 16px 10px; }
+  .toolbar { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 0 16px 10px; }
+  .chips { display: flex; gap: 8px; min-width: 0; }
+  .view-picker { display: flex; gap: 2px; flex: none; margin: 0 16px 10px; padding: 2px; width: max-content; border-radius: 9px; background: #17171a; }
+  .toolbar .view-picker { margin: 0; }
+  .view-picker button { width: 34px; height: 30px; border-radius: 7px; display: grid; place-items: center; color: var(--dim); }
+  .view-picker button.on { color: var(--text); background: rgba(255, 255, 255, .12); }
   .fbar { display: flex; align-items: center; gap: 6px; padding: 0 8px 10px; }
   .fback, .fmore { flex: none; width: 40px; height: 40px; border-radius: 10px; display: grid; place-items: center; transition: background-color .12s var(--ease), transform .16s var(--ease); }
   .fback:active, .fmore:active { background: rgba(255, 255, 255, .08); transform: scale(.94); }
@@ -221,4 +253,12 @@
   .s { display: flex; align-items: center; gap: 5px; min-width: 0; font-size: calc(12.5px * var(--k)); color: var(--dim); }
   .invw { padding: 0 16px; }
   .invw:has(:global(.invites)) { margin-bottom: 10px; }
+  .view-tiles .slot { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; padding: 0 12px; }
+  .view-tiles .lr { display: flex; flex-direction: column; align-items: stretch; gap: 7px; padding: 8px; min-width: 0; }
+  .view-tiles .lr > :global(.tile), .view-tiles .lr > :global(.cv-wrap), .view-tiles .lr > :global(.artist-wrap) { width: 100% !important; height: auto !important; aspect-ratio: 1; }
+  .view-tiles .lcv { width: 100%; height: auto; aspect-ratio: 1; }
+  .view-tiles .tx { gap: 2px; padding: 0 2px 2px; }
+  .view-tiles .t { font-size: calc(14px * var(--k)); }
+  .view-cards .lr { padding-top: 8px; padding-bottom: 8px; }
+  .view-cards .lcv { width: 76px; height: 76px; }
 </style>

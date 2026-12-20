@@ -188,7 +188,9 @@ pub async fn artist(core: C<'_>, name: String, quiet: Option<bool>) -> Res<Value
     }
     let lang = core.st().config.resolved_language().to_string();
     let data_saver = core.st().config.storage.data_saver;
-    let cache_key = format!("v6|{}|{lang}|ds={}", name.to_lowercase(), u8::from(data_saver));
+    // Refresh pages written before the server-side biography fallback was
+    // added. Otherwise a 14-day page cache can keep showing an empty bio.
+    let cache_key = format!("v8|{}|{lang}|ds={}", name.to_lowercase(), u8::from(data_saver));
     let cached = artist_pages().get(&cache_key).filter(|(age, _)| *age < ARTIST_KEEP_S);
     if let Some((age, v)) = &cached {
         if *age < ARTIST_FRESH_S {

@@ -442,7 +442,7 @@ pub fn library_diff(
             .taste
             .disliked_tracks
             .values()
-            .map(|t| format!("{}|{}", t.title.trim().to_lowercase(), t.artist.trim().to_lowercase()))
+            .map(|t| glyph_core::dedupe::ui_track_key(t))
             .collect();
         section_direct!("disliked_tracks", disliked);
     }

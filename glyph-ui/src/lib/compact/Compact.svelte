@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { artistLine } from "../state/track-artists.svelte";
   import { layout } from "../layout.svelte";
   import { homeSections } from "../pages/home/sections.svelte";
   // Phone layout (compact.rs, ui/mod.rs compact branches): header per tab
@@ -36,6 +37,7 @@
   import MiniBar from "./MiniBar.svelte";
   import CoachMark from "../components/CoachMark.svelte";
   import OfflineBar from "../shell/OfflineBar.svelte";
+  import StatusStrip from "../shell/StatusStrip.svelte";
   import OfflineSheet from "./OfflineSheet.svelte";
   import { offline } from "../offline.svelte";
   import Drawer from "./Drawer.svelte";
@@ -520,6 +522,7 @@
   {@const tabsFirst = !glassDock && layout.shell.mobile === "tabs-first"}
   {#snippet tabs()}<div data-guide="mobile-tabs"><TabBar /></div>{/snippet}
   <div class="bottom" data-part="mobile-dock" class:tabsFirst class:has-mini={showMini} bind:offsetHeight={phone.bottomH}>
+    <StatusStrip />
     {#if glassDock}
       {#if showMini}
         {@const inset = Math.max(0, 1 - mini.width)}
@@ -539,7 +542,7 @@
         {#if app.player.current}
           {@const track = app.player.current}
           <button class="music" style:--presence={mini.presence} data-part="mini-toggle" use:liquid aria-expanded={mini.open}
-            aria-label={mini.open ? t("ctl.mini.close") : [t("ctl.mini"), track.title, track.artist].join(", ")}
+            aria-label={mini.open ? t("ctl.mini.close") : [t("ctl.mini"), track.title, artistLine(track)].join(", ")}
             onclick={() => setMini(!mini.open)}>
             <Cover {track} size={52} round />
             <span class="collapse"><Icon name="chevron-down" size={26} color="#fff" /></span>
@@ -687,6 +690,7 @@
   .glass-mini { z-index: 3; container-type: inline-size; }
   .bottom.tabsFirst { background: rgba(10, 10, 10, .97); }
   .bottom > :global(*) { pointer-events: auto; }
+  .bottom > :global(.strip) { align-self: flex-end; }
   .offrow { margin: 0 -10px calc(-6px - var(--safe-bottom, env(safe-area-inset-bottom))); padding-bottom: var(--safe-bottom, env(safe-area-inset-bottom)); background: hsla(0, 0%, 6%, .98); }
   .offrow:empty { display: none; }
   .admin-role { flex: none; max-width: 46%; height: 26px; padding: 0 10px; border-radius: 13px; background: rgba(255, 255, 255, .08); display: inline-flex; align-items: center; font-size: var(--xs); color: var(--dim); }

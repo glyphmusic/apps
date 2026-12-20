@@ -6,6 +6,7 @@
   const loadAudioFxMenu: LazyLoader = () => import("../overlays/AudioFxMenu.svelte");
   const loadSmartPlaylistDialog: LazyLoader<any> = () => import("../overlays/SmartPlaylistDialog.svelte");
   const loadNameDialog: LazyLoader = () => import("../overlays/NameDialog.svelte");
+  const loadIdentify: LazyLoader = () => import("./Identify.svelte");
   const loadPlaylistDoctor: LazyLoader<any> = () => import("../pages/lists/PlaylistDoctor.svelte");
   const loadAddSongsSheet: LazyLoader = () => import("../compact/AddSongsSheet.svelte");
   const loadTimeline: LazyLoader<any> = () => import("../pages/lists/Timeline.svelte");
@@ -80,6 +81,7 @@
 {#if app.autoPluginNotice}<Lazy load={loadAutoPluginModal} onfail={() => (app.autoPluginNotice = null)} />{/if}
 {#if smart.draft}<Lazy load={loadSmartPlaylistDialog} props={{ draft: smart.draft }} onfail={() => (smart.draft = null)} />{/if}
 {#if app.nameDialog}<Lazy load={loadNameDialog} onfail={() => (app.nameDialog = null)} />{/if}
+{#if app.identifyOpen}<Lazy load={loadIdentify} onfail={() => (app.identifyOpen = false)} />{/if}
 {#if app.timelinePlays}<Lazy load={loadTimeline} props={{ plays: app.timelinePlays }} onfail={() => (app.timelinePlays = null)} />{/if}
 {#if app.artistAbout}<Lazy load={loadArtistAbout} props={{ details: app.artistAbout }} onfail={() => (app.artistAbout = null)} />{/if}
 {#if app.compact && checkedPlaylist}{#key checkedPlaylist.id}<Lazy load={loadPlaylistDoctor} props={{ playlist: checkedPlaylist }} onfail={() => (app.playlistCheckId = null)} />{/key}{/if}

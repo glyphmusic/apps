@@ -7,7 +7,7 @@
   import { untrack } from "svelte";
   import { fade, fly } from "svelte/transition";
   import { cubicOut } from "svelte/easing";
-  import ArtistHoverLink from "../components/ArtistHoverLink.svelte";
+  import ArtistLinks from "../components/ArtistLinks.svelte";
   import Icon from "../components/Icon.svelte";
   import LoopMenu from "../overlays/LoopMenu.svelte";
   import LoopHandles from "../components/LoopHandles.svelte";
@@ -196,7 +196,7 @@
           <span class="nt">
             <span data-part="player-title" class="t"><SongTitle badges={false} rating={rating(cur)} track={cur}><Decode text={cur.title} key="bar-meta:{key}" /></SongTitle></span>
             <span data-part="player-artist" class="a">
-              <ArtistHoverLink name={cur.artist} track={cur} asSpan trunc delay={180} class="artist"><Decode text={cur.artist} key="bar-meta:{key}" /></ArtistHoverLink>
+              <ArtistLinks track={cur} asSpan delay={180} class="artist" reveal="bar-meta:{key}" />
               <SongBadges track={cur} rating={rating(cur)} />
               {#if app.player.source && !dense}<Badges source={app.player.source} />{/if}
               {#if app.player.preview}<span class="pv mono">Preview 0:30</span>{/if}

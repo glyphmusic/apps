@@ -479,7 +479,7 @@ impl Taste {
                 for (i, g) in genres.iter().enumerate() {
                     let rank_w = 1.0 / (1.0 + i as f32 * 0.35);
                     *genre_raw.entry(g.clone()).or_default() += eff_aff * rank_w;
-                    if *aff > 0.15 {
+                    if *aff > 0.15 && i < 2 {
                         *genre_artists.entry(g.clone()).or_default() += 1;
                     }
                 }

@@ -2,6 +2,7 @@ import { backend } from "../api/backend";
 import { primaryArtist, type ArtistMetaItem, type ArtistPage, type BackendState, type Config, type PlayerState, type QueueState, type Track } from "../api/types";
 import { highQualityUrl, lowQualityUrl, mediumQualityUrl, type ImagePair } from "../images";
 import { inSideWindow } from "../window";
+import { rememberArtists } from "./track-artists.svelte";
 import { mergeArtistPage, trackPeople, upcomingQueueTracks } from "./artist-cache";
 import { loadArtistPhotos, loadArtistVerified, pruneTrackedKeys, saveArtistPhotos, saveArtistVerified, syncTrackRatings } from "./cache";
 
@@ -83,6 +84,7 @@ export class ArtistState {
 
   cacheArtist(a: ArtistPage, aliasKey?: string) {
     syncTrackRatings(a.tracks);
+    rememberArtists(a.tracks);
     const k = a.name.toLowerCase();
     const alias = aliasKey?.trim().toLowerCase();
     const prev = this.artists[k] ?? (alias ? this.artists[alias] : undefined);

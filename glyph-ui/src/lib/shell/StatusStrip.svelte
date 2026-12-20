@@ -12,10 +12,14 @@
   import { tf } from "../i18n.svelte";
   import { jamActive } from "../jam.svelte";
   import { connectTo, deviceIcon, playingOn, type DeviceX } from "../connect";
+  import { privateStatusText, setPrivate } from "../overlays/private.svelte";
+  import { t } from "../i18n.svelte";
   import Icon from "../components/Icon.svelte";
+  import { tip } from "../ui.svelte";
 
   const on = $derived(playingOn(app.devices as DeviceX[]));
   const other = $derived(!on && !app.playing && !jamActive() ? connectTo(app.devices as DeviceX[]) : null);
+  const privateOn = $derived(app.privateListen != null);
 
   function open() { if (!app.showDevices) { app.showDevices = true; app.showQueue = false; } }
   async function take(d: DeviceX) {
@@ -24,7 +28,12 @@
   }
 </script>
 
-{#if on}
+{#if privateOn}
+  <button class="strip private" transition:fade={{ duration: 150 }} onclick={() => setPrivate(null)} aria-label={`${t("private.off")}. ${t("private.status.click_hint")}`} title={t("private.status.click_hint")} use:tip={t("private.status.click_hint")}>
+    <Icon name="eye-off" size={12} color="var(--accent)" />
+    <span class="l trunc">{privateStatusText()}</span>
+  </button>
+{:else if on}
   <button class="strip on" onclick={open} transition:fade={{ duration: 150 }}>
     <Icon name={on.icon} size={12} color="rgba(10,10,10,1)" />
     <span class="l trunc">{tf("connect.playing_on", { name: on.name })}</span>
@@ -41,5 +50,6 @@
   .strip:hover { background: rgba(255, 255, 255, .11); color: var(--text); }
   .strip.on { background: var(--accent); color: rgba(10, 10, 10, 1); }
   .strip.on:hover { background: var(--accent); color: rgba(10, 10, 10, 1); opacity: .92; }
+  .strip.private { background: color-mix(in srgb, var(--accent) 18%, transparent); color: var(--accent); }
   .l { font-size: calc(11px * var(--k)); font-weight: 600; line-height: 1; }
 </style>

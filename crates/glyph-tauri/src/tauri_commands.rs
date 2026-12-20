@@ -669,6 +669,11 @@ pub async fn offline_playable(core: C<'_>, tracks: Vec<Track>) -> Res<Vec<String
 }
 
 #[tauri::command(rename_all = "snake_case")]
+pub async fn track_artists(core: C<'_>, ids: Vec<u64>) -> Res<std::collections::BTreeMap<u64, String>> {
+    Ok(core.backend_or_err()?.track_artists(ids).await)
+}
+
+#[tauri::command(rename_all = "snake_case")]
 pub async fn unavailable_tracks(core: C<'_>, tracks: Vec<Track>) -> Res<Vec<String>> {
     Ok(commands::unavailable_tracks(&core, tracks).await)
 }
