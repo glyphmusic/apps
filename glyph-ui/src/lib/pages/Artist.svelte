@@ -437,16 +437,8 @@
     return s && !failedHeroUrls.has(s) ? s : null;
   }
 
-  const hasArtistArt = $derived(
-    Boolean(
-      liveUrl(info?.banner) ||
-      liveUrl(info?.banner_medium) ||
-      liveUrl(info?.banner_low) ||
-      liveUrl(info?.photo) ||
-      liveUrl(info?.photo_medium) ||
-      liveUrl(info?.photo_low),
-    ),
-  );
+  const hasBanner = $derived(Boolean(liveUrl(info?.banner) || liveUrl(info?.banner_medium) || liveUrl(info?.banner_low)));
+  const hasArtistArt = $derived(hasBanner || Boolean(liveUrl(info?.photo) || liveUrl(info?.photo_medium) || liveUrl(info?.photo_low)));
   let coverLowUrl = $state<string | null>(null);
   let coverMedUrl = $state<string | null>(null);
   let coverHighUrl = $state<string | null>(null);
@@ -476,6 +468,7 @@
       if (!failedHeroUrls.has(derived)) return derived;
       return bRaw;
     }
+    if (hasBanner) return null;
     const pLow = liveUrl(info?.photo_low);
     if (pLow) return pLow;
     const pRaw = liveUrl(info?.photo);
@@ -495,6 +488,7 @@
       const derived = /^https?:\/\//i.test(bRaw) ? mediumBannerUrl(bRaw) : bRaw;
       if (!failedHeroUrls.has(derived)) return derived;
     }
+    if (hasBanner) return null;
     const pMed = liveUrl(info?.photo_medium);
     if (pMed) return pMed;
     const pRaw = liveUrl(info?.photo);
@@ -507,142 +501,95 @@
   const isLocalAsset = (u: string | null) =>
     Boolean(u && (!/^https?:\/\//i.test(u) || /^https?:\/\/(?:asset\.localhost|127\.0\.0\.1|localhost)(?::\d+)?\//i.test(u)));
   const highSrc = $derived.by(() => {
-    const candidate = liveUrl(info?.banner) ?? liveUrl(info?.photo) ?? (!infoLoading ? liveUrl(coverHighUrl) : null);
+    const candidate = hasBanner ? liveUrl(info?.banner) : liveUrl(info?.photo) ?? (!infoLoading ? liveUrl(coverHighUrl) : null);
     if (dataSaver) {
       // Under Data Saver, still display locally cached high-res files (0 network bytes).
       return candidate && isLocalAsset(candidate) ? candidate : null;
     }
     return candidate;
   });
-  const src = $derived(highSrc ?? medSrc ?? lowSrc);
-  const initialWarmHero = untrack(() => {
-    const k = name.toLowerCase();
-    const remembered = knownHero.get(k) ?? null;
-    const candidates = [highSrc, medSrc, lowSrc].filter((u): u is string => Boolean(u));
-    for (const c of candidates) {
-      if (c === remembered || app.isImageWarm(c)) return c;
-    }
-    return null;
+  // A tile or the profile preload may already have the portrait. It can
+  // bridge a slow banner host without triggering another artist lookup.
+  const portraitPreview = $derived.by(() => {
+    if (!hasBanner && (hasArtistArt || !infoLoading)) return null;
+    const key = name.toLowerCase();
+    const low = liveUrl(info?.photo_low) ?? liveUrl(app.artistPhotosLow[key]);
+    if (low || dataSaver) return low;
+    const photo = liveUrl(app.artistPhotos[key]);
+    return liveUrl(app.artistPhotosMedium[key]) ?? (photo ? liveUrl(lowBannerUrl(photo)) : null);
   });
-  let loaded = $state<string | null>(initialWarmHero);
+  // A missing tier is never a loaded image. Keep the highest rank for URLs
+  // shared between tiers, and start with the smallest available preview.
+  const sources = $derived.by(() => {
+    const urls = [portraitPreview, lowSrc, medSrc, highSrc];
+    return urls.flatMap((url, rank) => url && urls.lastIndexOf(url) === rank ? [{ url, rank }] : []);
+  });
+  function warmHero(key: string) {
+    const remembered = knownHero.get(key);
+    return [...sources].reverse().find(({ url }) => url === remembered || app.isImageWarm(url));
+  }
+  const initialWarmHero = untrack(() => warmHero(name.toLowerCase()));
+  let loaded = $state<string | null>(initialWarmHero?.url ?? null);
   let loadedArtist = $state(untrack(() => name));
   let heroInstant = $state(Boolean(initialWarmHero));
-  // How sharp the picture on screen is (1 low, 2 medium, 3 high): a new link
-  // never swaps it for a blurrier one.
-  let shownRank = 0;
+  let shownRank = $state(initialWarmHero?.rank ?? 0);
   $effect(() => {
     const who = name;
     const k = who.toLowerCase();
-    if (loadedArtist !== who) {
+    const warm = warmHero(k);
+    if (untrack(() => loadedArtist) !== who) {
       loadedArtist = who;
-      const remembered = knownHero.get(k) ?? null;
-      const candidates = [highSrc, medSrc, lowSrc].filter((u): u is string => Boolean(u));
-      const warm = candidates.find((c) => c === remembered || app.isImageWarm(c)) ?? null;
-      loaded = warm;
-      shownRank = !warm ? 0 : warm === highSrc ? 3 : warm === medSrc ? 2 : 1;
+      loaded = null;
+      shownRank = 0;
       heroInstant = Boolean(warm);
     }
-    const low = lowSrc;
-    const med = medSrc && medSrc !== low && medSrc !== highSrc ? medSrc : null;
-    const high = highSrc;
-    if (!low && !med && !high) {
+    if (!sources.length) {
       loaded = null;
       shownRank = 0;
       return;
     }
-    if (high && (app.isImageWarm(high) || knownHero.get(k) === high)) {
-      loaded = high;
-      shownRank = 3;
-      rememberHero(k, high);
-      return;
+    if (warm && warm.rank >= untrack(() => shownRank)) {
+      loaded = warm.url;
+      shownRank = warm.rank;
     }
-    if (med && (app.isImageWarm(med) || knownHero.get(k) === med) && loaded !== high && shownRank <= 2) {
-      loaded = med;
-      shownRank = 2;
-    } else if (low && (app.isImageWarm(low) || knownHero.get(k) === low) && loaded !== high && loaded !== med && shownRank <= 1) {
-      loaded = low;
-      shownRank = 1;
-    }
-    let active = true;
-    let lowIm: HTMLImageElement | null = null;
-    let medIm: HTMLImageElement | null = null;
-    let highIm: HTMLImageElement | null = null;
-    let medDone = loaded === med || loaded === high;
-    let highDone = loaded === high;
-
-    if (low && loaded !== high && loaded !== med && loaded !== low && shownRank < 1) {
-      lowIm = new Image();
-      lowIm.decoding = "async";
-      lowIm.onload = () => {
-        if (active && !medDone && !highDone && shownRank <= 1) {
-          app.markImageWarm(low);
-          rememberHero(k, low);
-          loaded = low;
-          shownRank = 1;
-        }
-      };
-      lowIm.onerror = () => {
-        if (active) markHeroFailed(low);
-      };
-      lowIm.src = low;
-    }
-
-    if (med && !medDone && !highDone) {
-      medIm = new Image();
-      medIm.decoding = "async";
-      const promoteMed = () => {
-        if (!active || highDone || shownRank > 2) return;
-        medDone = true;
-        app.markImageWarm(med);
-        rememberHero(k, med);
-        loaded = med;
-        shownRank = 2;
-      };
-      medIm.onload = () => {
-        if (medIm && typeof medIm.decode === "function") medIm.decode().then(promoteMed, promoteMed);
-        else promoteMed();
-      };
-      medIm.onerror = () => {
-        if (active) markHeroFailed(med);
-      };
-      medIm.src = med;
-    }
-
-    if (high && !highDone) {
-      highIm = new Image();
-      highIm.decoding = "async";
-      const promoteHigh = () => {
-        if (!active) return;
-        highDone = true;
-        app.markImageWarm(high);
-        rememberHero(k, high);
-        loaded = high;
-        shownRank = 3;
-      };
-      highIm.onload = () => {
-        if (highIm && typeof highIm.decode === "function") highIm.decode().then(promoteHigh, promoteHigh);
-        else promoteHigh();
-      };
-      highIm.onerror = () => {
-        if (active) {
-          markHeroFailed(high);
-          if (!low && !med) { loaded = null; shownRank = 0; }
-        }
-      };
-      highIm.src = high;
-    }
-
-    return () => {
-      active = false;
-      if (lowIm) { lowIm.onload = null; lowIm.onerror = null; lowIm.src = ""; }
-      if (medIm) { medIm.onload = null; medIm.onerror = null; medIm.src = ""; }
-      if (highIm) { highIm.onload = null; highIm.onerror = null; highIm.src = ""; }
-    };
   });
+  // Keep each download independent. A preview arriving or failing must not
+  // cancel and restart a sharper image that is still in flight.
+  for (const rank of [0, 1, 2, 3]) {
+    const candidate = $derived(sources.find(source => source.rank === rank)?.url);
+    const request = $derived(rank < shownRank || candidate === loaded ? null : candidate);
+    $effect(() => {
+      const url = request;
+      if (!url) return;
+      const k = name.toLowerCase();
+      let active = true;
+      const image = new Image();
+      image.decoding = "async";
+      if (url === untrack(() => lowSrc ?? medSrc ?? highSrc)) image.fetchPriority = "high";
+      const promote = () => {
+        if (!active || rank < shownRank) return;
+        app.markImageWarm(url);
+        rememberHero(k, url);
+        loaded = url;
+        shownRank = rank;
+      };
+      image.onload = () => {
+        if (rank > 1 && image.decode) image.decode().then(promote, promote);
+        else promote();
+      };
+      image.onerror = () => { if (active) markHeroFailed(url); };
+      image.src = url;
+      return () => {
+        active = false;
+        image.onload = image.onerror = null;
+        if (!image.complete) image.removeAttribute("src");
+      };
+    });
+  }
   // The picture on screen stays while a sharper one (or the cached copy of the
   // same one) loads, so the hero never drops back to the skeleton.
   const heroReady = $derived(!!loaded && loadedArtist === name && !failedHeroUrls.has(loaded));
-  const stillLoading = $derived(!heroReady && (!!src || infoLoading || loading));
+  const stillLoading = $derived(!heroReady && (sources.length > 0 || infoLoading || loading));
   const heroE = $derived.by(() => {
     if (!heroReady) return 0;
     if (heroInstant) return 1;

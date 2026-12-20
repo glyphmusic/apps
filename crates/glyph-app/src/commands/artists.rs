@@ -3,7 +3,7 @@
 use super::{err, now_s, Res, C};
 use crate::controller::Core;
 use crate::dto;
-use futures::StreamExt;
+use futures::{FutureExt, StreamExt};
 use glyph_core::providers::deezer::Release;
 use glyph_protocol::{SearchEvent, Track};
 use serde_json::{json, Value};
@@ -329,12 +329,24 @@ pub async fn artist(core: C<'_>, name: String, quiet: Option<bool>) -> Res<Value
             artist_event(&core, &page, refresh);
         }
     }
+    // Load the discography once alongside search. The song fallback can join
+    // that lookup or use releases already supplied by the server.
+    let releases = async {
+        if !have_releases {
+            if let Ok(v) = b.artist_releases(&name).await {
+                lock().releases = v;
+                artist_event(&core, &page, suppress_partial);
+            }
+        }
+    }.shared();
+    let song_releases = releases.clone();
     // Songs (direct/no-server fallback only): search + fill from releases when few hits came back.
     let songs = async {
         if have_songs {
             return;
         }
         let mut found: Vec<Track> = Vec::new();
+        let mut titles = std::collections::HashSet::new();
         let mut stream = b.search(&name);
         let deadline = Instant::now() + Duration::from_secs(12);
         loop {
@@ -344,8 +356,7 @@ pub async fn artist(core: C<'_>, name: String, quiet: Option<bool>) -> Res<Value
                 SearchEvent::Results { tracks, .. } => {
                     let mut changed = false;
                     for tr in tracks {
-                        let dup = found.iter().any(|x| glyph_core::dedupe::normalize_title(&x.title) == glyph_core::dedupe::normalize_title(&tr.title));
-                        if glyph_core::dedupe::by_artist(&tr.artist, &name) && !dup {
+                        if glyph_core::dedupe::by_artist(&tr.artist, &name) && titles.insert(glyph_core::dedupe::normalize_title(&tr.title)) {
                             found.push(tr);
                             changed = true;
                         }
@@ -361,27 +372,29 @@ pub async fn artist(core: C<'_>, name: String, quiet: Option<bool>) -> Res<Value
         }
         // Pull unique songs from releases whenever search returned few songs (direct mode).
         if found.len() < 20 {
-            if let Ok(releases) = b.artist_releases(&name).await {
-                for r in releases.iter().take(12) {
-                    let Ok(tracks) = b.release_tracks(r).await else { continue };
-                    for tr in tracks {
-                        let n = glyph_core::dedupe::normalize_title(&tr.title);
-                        if !found.iter().any(|x| glyph_core::dedupe::normalize_title(&x.title) == n) {
-                            found.push(tr);
-                        }
-                    }
-                    if found.len() >= 40 {
-                        break;
-                    }
+            song_releases.await;
+            let albums: Vec<_> = lock().releases.iter().take(12).cloned().collect();
+            // Overlap requests but retain release order and first-match deduplication.
+            let requests: Vec<_> = albums.iter().map(|r| b.release_tracks(r)).collect();
+            let mut lists = futures::stream::iter(requests).buffered(3);
+            while let Some(result) = lists.next().await {
+                let Ok(tracks) = result else { continue };
+                let first = found.is_empty();
+                found.extend(tracks.into_iter().filter(|tr| titles.insert(glyph_core::dedupe::normalize_title(&tr.title))));
+                if found.len() >= 40 {
+                    break;
+                }
+                if first && !found.is_empty() {
+                    lock().tracks = found.clone();
+                    artist_event(&core, &page, suppress_partial);
                 }
             }
         }
         if found.is_empty() {
             let st = core.st();
             let mut push_local = |tr: &Track| {
-                let n = glyph_core::dedupe::normalize_title(&tr.title);
                 if glyph_core::dedupe::by_artist(&tr.artist, &name)
-                    && !found.iter().any(|x| glyph_core::dedupe::normalize_title(&x.title) == n)
+                    && titles.insert(glyph_core::dedupe::normalize_title(&tr.title))
                 {
                     found.push(tr.clone());
                 }
@@ -435,15 +448,6 @@ pub async fn artist(core: C<'_>, name: String, quiet: Option<bool>) -> Res<Value
         if let Ok(v) = b.similar_artists(&name).await {
             // The artist itself is never its own suggestion.
             lock().similar = v.into_iter().filter(|n| !n.eq_ignore_ascii_case(&name)).collect();
-            artist_event(&core, &page, suppress_partial);
-        }
-    };
-    let releases = async {
-        if have_releases {
-            return;
-        }
-        if let Ok(v) = b.artist_releases(&name).await {
-            lock().releases = v;
             artist_event(&core, &page, suppress_partial);
         }
     };

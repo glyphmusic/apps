@@ -153,10 +153,10 @@ export function pickArtistBanner(
   coverFallback: string | null,
   failedUrls: ReadonlySet<string>,
 ): string | null {
-  const banner = nonEmptyUrl(info?.banner, failedUrls);
-  if (banner) return banner;
-  const photo = nonEmptyUrl(info?.photo, failedUrls);
-  if (photo) return photo;
+  for (const url of [info?.banner, info?.banner_medium, info?.banner_low, info?.photo, info?.photo_medium, info?.photo_low]) {
+    const usable = nonEmptyUrl(url, failedUrls);
+    if (usable) return usable;
+  }
   if (!infoLoading) {
     const cover = nonEmptyUrl(coverFallback, failedUrls);
     if (cover) return cover;

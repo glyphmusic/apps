@@ -125,10 +125,8 @@
     }
   });
   const bannerReady = $derived(!!banner && (bannerOk === banner || app.isImageWarm(banner)));
-  const showBannerSkeleton = $derived(
-    infoLoading || coverFallbackLoading || (!!banner && !bannerReady),
-  );
-  const usablePhoto = $derived(info?.photo && !failedSet.has(info.photo) ? info.photo : null);
+  const showBannerSkeleton = $derived(!bannerReady && (infoLoading || coverFallbackLoading || !!banner));
+  const usablePhoto = $derived([info?.photo_low, info?.photo_medium, info?.photo].find(url => url && !failedSet.has(url)) ?? null);
   const verified = $derived(info && typeof info.verified === "boolean" ? info.verified : app.isVerifiedArtist(main));
   const stats = $derived.by(() => {
     const parts: string[] = [];

@@ -107,6 +107,9 @@ describe("artist-cache", () => {
     expect(isArtistInfoLoading(undefined, false, true)).toBe(false);
 
     const info = { name: "Muse", banner: "asset://banner.webp", photo: "asset://photo.webp" };
+    const preview = { ...info, banner: null, banner_medium: "medium.jpg", banner_low: "low.jpg" };
+    expect(pickArtistBanner(preview, true, null, new Set())).toBe("medium.jpg");
+    expect(pickArtistBanner(preview, true, null, new Set(["medium.jpg"]))).toBe("low.jpg");
     expect(pickArtistBanner({ name: "Muse", photo: null, banner: null }, true, "asset://cover.webp", new Set())).toBeNull();
     expect(pickArtistBanner({ name: "Muse", photo: null, banner: null }, false, "asset://cover.webp", new Set())).toBe("asset://cover.webp");
     expect(pickArtistBanner(info, false, "asset://cover.webp", new Set())).toBe("asset://banner.webp");

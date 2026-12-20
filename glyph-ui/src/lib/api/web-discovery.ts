@@ -44,7 +44,7 @@ interface DiscoveryHost {
   editLibrary(edit: (library: Library) => boolean): Promise<void>;
   scheduleSync(delay: number): void;
   rememberSearch(tracks: Track[]): void;
-  emit<K extends "home" | "search">(event: K, value: BackendEvents[K]): void;
+  emit<K extends "home" | "search" | "artist">(event: K, value: BackendEvents[K]): void;
 }
 
 const HOME_TTL = 10 * 60_000;
@@ -81,9 +81,13 @@ export class WebDiscovery {
   private search: { query: string; page: number; results: SearchResults; abort: AbortController } | null = null;
   private home: { at: number; feeds: HomeFeeds } | null = null;
   private artists = new Map<string, ArtistPage>();
+  private artistRequests = new Map<string, Promise<ArtistPage>>();
   private artistMetaCache = new Map<string, ArtistMetaItem & { savedAt?: number }>(loadWebArtistMeta());
 
-  clearArtistPages() { this.artists.clear(); }
+  clearArtistPages() {
+    this.artists.clear();
+    this.artistRequests = new Map();
+  }
   cachedArtist(key: string) { return this.artists.get(key); }
   invalidateHome() { this.home = null; }
   resetLikesSync() { this.syncedLikesKey = ""; }
@@ -312,8 +316,8 @@ export class WebDiscovery {
       .map((c) => ({ name: c.name, track: c.track, fans: null }));
   }
 
-  /** Every result of one search (pages 0 and 1), without progress events. */
-  async searchAll(query: string): Promise<Track[]> {
+  /** Every result of one search (pages 0 and 1), without updating the search view. */
+  async searchAll(query: string, onResults?: (tracks: Track[]) => void): Promise<Track[]> {
     if (!norm(query)) return [];
     const out: Track[] = [];
     const ctl = new AbortController();
@@ -321,7 +325,10 @@ export class WebDiscovery {
     const once = (page: number) => server.search(query, page, (e) => {
       if (e.event !== "results") return;
       const tracks = e.tracks.map((t) => filterTrackByEnabled(t, enabled)).filter((t): t is Track => t !== null);
-      if (tracks.length) mergeInto(out, tracks);
+      if (tracks.length) {
+        mergeInto(out, tracks);
+        onResults?.(out);
+      }
     }, ctl.signal).catch(() => {});
     await once(0);
     if (out.length < 25) await once(1);
@@ -359,12 +366,23 @@ export class WebDiscovery {
     if (!k) return { name, tracks: [], loading: false, similar: [], releases: [], info: null };
     const hit = this.artists.get(k);
     if (hit) return hit;
-    const infoRes = await server.artist(name, this.config.language || "en").catch(() => null);
-    let tracks: Track[] = infoRes?.top?.length ? infoRes.top : [];
-    if (!tracks.length) {
-      const all = await this.searchAll(name);
-      tracks = all.filter((t) => norm(primaryArtist(t.artist)) === k || norm(t.artist).includes(k));
+    // Hover, playback and navigation can all request the same page at once.
+    const pending = this.artistRequests.get(k);
+    if (pending) return pending;
+    const requests = this.artistRequests;
+    const request = this.loadArtistPage(name, k, () => requests === this.artistRequests);
+    requests.set(k, request);
+    try {
+      return await request;
+    } finally {
+      requests.delete(k);
     }
+  }
+
+  private async loadArtistPage(name: string, k: string, current: () => boolean): Promise<ArtistPage> {
+    const infoRes = await server.artist(name, this.config.language || "en").catch(() => null);
+    if (!current()) return this.artistPage(name);
+    const tracks = infoRes?.top ?? [];
     const similarArtists: ArtistMetaItem[] = (infoRes?.similar_artists ?? []).filter((a) => norm(a.name) !== k);
     for (const sim of similarArtists) {
       const sk = norm(sim.name);
@@ -379,11 +397,7 @@ export class WebDiscovery {
         });
       }
     }
-    const similar = infoRes?.similar?.length
-      ? infoRes.similar.filter((a) => norm(a) !== k)
-      : tracks[0]
-        ? await server.similar(name, tracks[0].title).then((s) => [...new Set(s.map((t) => primaryArtist(t.artist)).filter((a) => norm(a) !== k))].slice(0, 12), () => [] as string[])
-        : [];
+    const similar = (infoRes?.similar ?? []).filter((a) => norm(a) !== k);
     const parseKind = (raw?: string | null): ReleaseKind => {
       const s = (raw ?? "").toLowerCase();
       if (s === "ep") return "ep";
@@ -452,7 +466,37 @@ export class WebDiscovery {
       releases,
       info,
     };
+    if (!tracks.length) {
+      // Show the profile before fallback search finishes. Use the requested
+      // name for events, since the server can return a different spelling.
+      if (infoRes) this.host.emit("artist", { ...page, name, loading: true, info_loading: false });
+      const byArtist = (t: Track) => norm(primaryArtist(t.artist)) === k || norm(t.artist).includes(k);
+      let shown = false;
+      const all = await this.searchAll(name, results => {
+        if (shown || !current()) return;
+        const first = results.filter(byArtist);
+        if (!first.length) return;
+        shown = true;
+        this.host.emit("artist", { ...page, name, tracks: first, loading: true, info_loading: false });
+      });
+      if (!current()) return this.artistPage(name);
+      page.tracks = all.filter(byArtist);
+      if (!releases.length) page.releases = albumsOf(page.tracks, name);
+      info.total_songs ??= page.tracks.length || null;
+      info.total_releases ??= page.releases.length || null;
+    }
     this.artists.set(k, page);
+    // Recommendations are optional. A slow provider must not hold up playback
+    // or the rest of the profile, or repopulate a cleared cache.
+    if (!similar.length && page.tracks.length) {
+      void server.similar(name, page.tracks[0].title).then(results => {
+        if (this.artists.get(k) !== page) return;
+        const names = [...new Set(results.map(t => primaryArtist(t.artist)).filter(a => norm(a) !== k))].slice(0, 12);
+        if (!names.length) return;
+        page.similar = names;
+        this.host.emit("artist", { ...page, name });
+      }).catch(() => {});
+    }
     return page;
   }
 

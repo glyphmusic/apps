@@ -1,7 +1,44 @@
 import { expect, it, vi } from "vitest";
+import { WebDiscovery } from "../api/web-discovery";
 import { server } from "../api/web-server";
+import type { ArtistPage, Track } from "../api/types";
 
-vi.mock("../api/web-store", () => ({ installId: () => "metadata-test" }));
+vi.mock("../api/web-store", () => ({ installId: () => "metadata-test", load: () => null, save: vi.fn() }));
+
+it("shares an opening with a preload and shows artwork and songs before slow fallbacks finish", async () => {
+  vi.useFakeTimers();
+  vi.stubGlobal("window", globalThis);
+  const song: Track = { id: "1", source: "deezer", title: "Time", artist: "Example" };
+  const events: ArtistPage[] = [];
+  const discovery = new WebDiscovery({
+    config: () => ({ providers: { enabled: ["deezer"] }, storage: {} }),
+    emit: (_: string, page: ArtistPage) => events.push(page),
+  } as unknown as ConstructorParameters<typeof WebDiscovery>[0]);
+  const profile = vi.spyOn(server, "artist").mockResolvedValue({ name: "Example", banner: "banner.jpg" });
+  vi.spyOn(server, "search").mockImplementation(async (_, page, emit) => {
+    if (page === 0) emit({ event: "results", provider: "deezer", tracks: [song] });
+    await new Promise(resolve => setTimeout(resolve, 100));
+  });
+  vi.spyOn(server, "similar").mockImplementation(async () => {
+    await new Promise(resolve => setTimeout(resolve, 500));
+    return [{ ...song, artist: "Related" }];
+  });
+  try {
+    const opening = Promise.all([discovery.artistPage("Example"), discovery.artistPage("EXAMPLE")]);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(profile).toHaveBeenCalledTimes(1);
+    expect(events[0]).toMatchObject({ loading: true, tracks: [], info: { banner: "banner.jpg" } });
+    expect(events[1]).toMatchObject({ loading: true, tracks: [song] });
+    await vi.advanceTimersByTimeAsync(200);
+    expect((await opening)[0]).toMatchObject({ loading: false, tracks: [song], similar: [] });
+    await vi.advanceTimersByTimeAsync(500);
+    expect(events.at(-1)?.similar).toEqual(["Related"]);
+  } finally {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+  }
+});
 
 it("shares portrait and badge batches, matches by name and honors the longer server pause", async () => {
   vi.useFakeTimers();
