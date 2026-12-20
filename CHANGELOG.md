@@ -7,6 +7,9 @@
 - Discord Rich Presence clears its activity when playback pauses instead of keeping a stale countdown (#108).
 - New: control Glyph with an Elgato Stream Deck. Turn it on in Settings > Integrations > Stream Deck and open the `.streamDeckPlugin` file from this release: play and pause, skip, like, volume, shuffle, repeat, playlists and sound output.
 - Glyph no longer freezes when an AI assistant asks for your playlists.
+- Identify music from audio or video on desktop. Compare against local songs or send fingerprints to Shazam.
+- Artist pages show previews sooner and list songs before recommendations. You can open individual artists on collaborations.
+- Mixes take your preferences for different versions of songs into account.
 
 ## 0.20.5 - 2026-12-18
 
@@ -1630,4 +1633,3 @@ The first stable release for every platform.
 ### Added
 
 - The first public release: search, play, lyrics, library and playlists, with optional account sync.
-
