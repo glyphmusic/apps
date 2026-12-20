@@ -12,7 +12,7 @@
 # MusicBrainz and LRCLIB need no key).
 
 # glyph-server instance used for metadata (search cache, shared keys).
-# Empty = direct mode: the app queries the providers itself with the keys below.
+# Empty uses the public Glyph server. Set "off" to query providers directly.
 server_url = ""
 
 # Service domain for links and update checks (only set here, not in Settings).
